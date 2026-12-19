@@ -8,7 +8,6 @@ Class A comes from the frozen COPT screening (zero solves); Class B from the
 Link outage sweep on frozen capacities when Links carry occurrence data and
 the budget affords ``n + 2`` solves.
 """
-
 from __future__ import annotations
 
 import queue
@@ -33,9 +32,7 @@ def _run(n, pack, *, stages, budget=30, cfg=None):
 
     PyPSAService.set_network(n)
     return S.run_eh_study(
-        n,
-        pack,
-        cfg or SolverConfig(voll=VOLL),
+        n, pack, cfg or SolverConfig(voll=VOLL),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -45,11 +42,9 @@ def _run(n, pack, *, stages, budget=30, cfg=None):
 
 
 def _pack(cap: float):
-    return default_strong_grid_pack().model_copy(
-        update={
-            "availability": AvailabilityTarget(ens_cap_permyriad=cap),
-        }
-    )
+    return default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=cap),
+    })
 
 
 def test_note_is_owned_by_eh_stages_and_reexported_by_the_driver():
@@ -87,9 +82,8 @@ def test_fmea_top_ranks_class_a_and_class_b_on_the_fixed_plan():
     contingency; budget 30 affords the frozen base + 1 (no restore, Q4).
     """
     n = certifiable_weak_network()
-    report = _run(
-        n, _pack(10.0), stages=("apply_pack", "ens_solve", "fmea_top", "assemble")
-    )
+    report = _run(n, _pack(10.0),
+                  stages=("apply_pack", "ens_solve", "fmea_top", "assemble"))
     assert report.completeness["fmea_top"] == "ok"
     sec = report.sections["fmea_top"]
     rows = sec.payload["rows"]
@@ -97,13 +91,10 @@ def test_fmea_top_ranks_class_a_and_class_b_on_the_fixed_plan():
     assert rows and class_a["rows"]
     _assert_ranked(rows, ranked=False)
     _assert_ranked(class_a["rows"])
-    assert any(
-        m["component_class"] == "Link" and m["failure_class"] == "B" for m in rows
-    )
-    assert any(
-        m["component_class"] == "Generator" and m["failure_class"] == "A"
-        for m in class_a["rows"]
-    )
+    assert any(m["component_class"] == "Link" and m["failure_class"] == "B"
+               for m in rows)
+    assert any(m["component_class"] == "Generator" and m["failure_class"] == "A"
+               for m in class_a["rows"])
     assert class_a["status"] == "ok" and class_a["solves_charged"] == 0
     assert "Link-primary" in (sec.note or "") and "SCLOPF" in (sec.note or "")
     rec = next(s for s in report.pipeline.stages if s.stage == "fmea_top")
@@ -115,12 +106,9 @@ def test_fmea_top_ranks_class_a_and_class_b_on_the_fixed_plan():
 @pytest.mark.live_solve
 def test_fmea_top_falls_back_to_class_a_when_budget_cannot_afford_class_b():
     n = certifiable_weak_network()
-    report = _run(
-        n,
-        _pack(10.0),
-        stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
-        budget=2,
-    )  # 1 left after ens_solve; Class B needs 2
+    report = _run(n, _pack(10.0),
+                  stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
+                  budget=2)  # 1 left after ens_solve; Class B needs 2
     # P12: no partial Link ranking — the section is not established …
     assert report.completeness["fmea_top"] == "not_established"
     sec = report.sections["fmea_top"]
@@ -128,7 +116,8 @@ def test_fmea_top_falls_back_to_class_a_when_budget_cannot_afford_class_b():
     # … but the zero-solve class-A screening still reports.
     class_a = sec.payload["class_a"]
     assert class_a["status"] == "ok"
-    assert class_a["rows"] and all(m["failure_class"] == "A" for m in class_a["rows"])
+    assert class_a["rows"] and all(m["failure_class"] == "A"
+                                   for m in class_a["rows"])
     rec = next(s for s in report.pipeline.stages if s.stage == "fmea_top")
     assert rec.solves_charged == 0
     assert report.pipeline.solves_consumed == 1 <= report.pipeline.budget_solves
@@ -137,9 +126,8 @@ def test_fmea_top_falls_back_to_class_a_when_budget_cannot_afford_class_b():
 @pytest.mark.live_solve
 def test_fmea_top_class_a_only_when_no_link_carries_occurrence_data():
     n = islanded_certify_network()  # its PoC Link has no occurrence data
-    report = _run(
-        n, _pack(2000.0), stages=("apply_pack", "ens_solve", "fmea_top", "assemble")
-    )
+    report = _run(n, _pack(2000.0),
+                  stages=("apply_pack", "ens_solve", "fmea_top", "assemble"))
     assert report.completeness["fmea_top"] == "not_established"
     sec = report.sections["fmea_top"]
     assert "no Class-B-eligible Links" in (sec.note or "")
@@ -150,12 +138,9 @@ def test_fmea_top_class_a_only_when_no_link_carries_occurrence_data():
 @pytest.mark.live_solve
 def test_fmea_top_not_established_when_fleet_has_no_occurrence_data():
     n = no_occurrence_network()
-    report = _run(
-        n,
-        _pack(1000.0),
-        stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
-        cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
-    )
+    report = _run(n, _pack(1000.0),
+                  stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
+                  cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0))
     assert report.completeness["fmea_top"] == "not_established"
     assert "occurrence" in (report.sections["fmea_top"].note or "")
     rec = next(s for s in report.pipeline.stages if s.stage == "fmea_top")
@@ -165,12 +150,8 @@ def test_fmea_top_not_established_when_fleet_has_no_occurrence_data():
 @pytest.mark.live_solve
 def test_fmea_top_skipped_note_keeps_link_primary_wording():
     n = no_occurrence_network()
-    report = _run(
-        n,
-        _pack(1000.0),
-        stages=("apply_pack", "ens_solve", "assemble"),
-        cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
-    )
+    report = _run(n, _pack(1000.0), stages=("apply_pack", "ens_solve", "assemble"),
+                  cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0))
     assert report.completeness["fmea_top"] == "skipped"
     note = report.sections["fmea_top"].note or ""
     assert "Link-primary" in note and "SCLOPF" in note and "not requested" in note

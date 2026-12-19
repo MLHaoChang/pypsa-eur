@@ -13,7 +13,6 @@ they used to assert against `settings_path()`. `local-settings.json` is still
 read — as a migration source, and for any future non-secret setting — so the
 robustness tests on `read_settings` stay exactly as they were.
 """
-
 import json
 import logging
 import os
@@ -227,9 +226,7 @@ def test_migration_moves_a_legacy_key_and_publishes_it(appdata, monkeypatch):
 
     assert local_settings.stored_api_key() == "sk-ant-from-the-json-file"
     assert os.environ["ANTHROPIC_API_KEY"] == "sk-ant-from-the-json-file"
-    assert local_settings.legacy_stored_api_key() is None, (
-        "the legacy entry must be dropped"
-    )
+    assert local_settings.legacy_stored_api_key() is None, "the legacy entry must be dropped"
 
 
 def test_migration_never_overwrites_a_key_already_in_user_env(appdata, monkeypatch):

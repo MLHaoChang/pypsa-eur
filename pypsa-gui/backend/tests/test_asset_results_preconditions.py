@@ -1,5 +1,4 @@
 """The five causes of `blocked`, each reached by constructing the state."""
-
 import pandas as pd
 import pytest
 
@@ -68,33 +67,18 @@ def test_preconditions_returns_exactly_the_declared_set():
     """
     n = build_network(solve=True)
     got = set(C.preconditions(n, "Generator", "gas"))
-    assert got == {
-        reg.REQ_DISPATCH,
-        reg.REQ_AC_PF,
-        reg.REQ_DUALS,
-        reg.REQ_COMMITTABLE,
-        reg.REQ_CO2,
-        reg.REQ_ANNUITY,
-        reg.REQ_PORT2,
-        reg.REQ_PORT3,
-        reg.REQ_PORT4,
-    }
+    assert got == {reg.REQ_DISPATCH, reg.REQ_AC_PF, reg.REQ_DUALS,
+                   reg.REQ_COMMITTABLE, reg.REQ_CO2, reg.REQ_ANNUITY,
+                   reg.REQ_PORT2, reg.REQ_PORT3, reg.REQ_PORT4}
     declared = {r for m in reg.METRICS for r in m.requires}
-    assert declared <= got, (
-        f"metrics require unevaluated preconditions: {declared - got}"
-    )
+    assert declared <= got, f"metrics require unevaluated preconditions: {declared - got}"
 
 
 def test_attr_for_maps_every_class():
     for cls, attr in [
-        ("Bus", "buses"),
-        ("Generator", "generators"),
-        ("Load", "loads"),
-        ("Line", "lines"),
-        ("Transformer", "transformers"),
-        ("Link", "links"),
-        ("StorageUnit", "storage_units"),
-        ("Store", "stores"),
+        ("Bus", "buses"), ("Generator", "generators"), ("Load", "loads"),
+        ("Line", "lines"), ("Transformer", "transformers"), ("Link", "links"),
+        ("StorageUnit", "storage_units"), ("Store", "stores"),
     ]:
         assert C.attr_for(cls) == attr
     with pytest.raises(KeyError):

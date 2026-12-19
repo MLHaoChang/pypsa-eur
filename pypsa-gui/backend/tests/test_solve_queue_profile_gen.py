@@ -14,7 +14,6 @@ process. The stop_event the queue already owns reaches the downloader
 (`ensure_cutout(stop_event=…)` → `CutoutDownloadAborted`) and is polled
 between stages — the abort here proves the whole chain.
 """
-
 import json
 import time
 import uuid
@@ -44,10 +43,8 @@ def _clean_queue():
 
 def _spec(**over):
     spec = {
-        "points": [
-            {"id": "site-a", "lon": 8.0, "lat": 50.0},
-            {"id": "site-b", "lon": 9.5, "lat": 51.2},
-        ],
+        "points": [{"id": "site-a", "lon": 8.0, "lat": 50.0},
+                   {"id": "site-b", "lon": 9.5, "lat": 51.2}],
         "technology": "wind",
         "preset": "default",
         "source": "synthetic",
@@ -127,7 +124,8 @@ def test_the_network_is_never_touched(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_aborting_a_profile_job_stops_it_and_writes_no_artifact(tmp_path, monkeypatch):
+def test_aborting_a_profile_job_stops_it_and_writes_no_artifact(tmp_path,
+                                                                monkeypatch):
     import threading
 
     from services.profile_gen.cutout_cache import CutoutDownloadAborted
@@ -239,7 +237,6 @@ def test_eviction_keeps_only_the_last_n_pending_profiles(tmp_path):
         # mtimes decide age; make them strictly increasing
         t = 1_700_000_000 + i
         import os
-
         os.utime(pending / f"{jid}.nc", (t, t))
         os.utime(pending / f"{jid}.json", (t, t))
 
@@ -255,29 +252,25 @@ def test_eviction_keeps_only_the_last_n_pending_profiles(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_a_running_profile_job_is_interrupted_on_boot(
-    _auth_db, seeded_identity, tmp_path
-):
+def test_a_running_profile_job_is_interrupted_on_boot(_auth_db, seeded_identity,
+                                                      tmp_path):
     from services import solve_job_store
 
     _engine, session_local = _auth_db
     job_id = uuid.uuid4()
     from datetime import datetime, timezone
-
     with session_local() as db:
-        db.add(
-            SolveJobRow(
-                id=job_id,
-                project_id="profile-project",
-                project_key="profile-project",
-                kind=sq.KIND_PROFILE_GEN,
-                status="running",
-                storage_dir=str(tmp_path),
-                solver_config=json.dumps(_spec()),
-                enqueued_by_user_id=seeded_identity["user_id"],
-                enqueued_at=datetime.now(tz=timezone.utc),
-            )
-        )
+        db.add(SolveJobRow(
+            id=job_id,
+            project_id="profile-project",
+            project_key="profile-project",
+            kind=sq.KIND_PROFILE_GEN,
+            status="running",
+            storage_dir=str(tmp_path),
+            solver_config=json.dumps(_spec()),
+            enqueued_by_user_id=seeded_identity["user_id"],
+            enqueued_at=datetime.now(tz=timezone.utc),
+        ))
         db.commit()
 
     interrupted, _resumed = solve_job_store.reconcile_on_boot()

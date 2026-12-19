@@ -14,7 +14,6 @@ worked by hand:
   scenario, and reports each cost, their differences, and the binding rows
   with their hours and duals.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -56,10 +55,8 @@ def _uc(units, **kw):
 def _solve_uc(n, island, **kw):
     with linearised_uc(n, island) as uc_kw:
         status, cond = n.optimize(
-            solver_name="highs",
-            extra_functionality=island_extra_functionality(island, **kw),
-            **uc_kw,
-        )
+            solver_name="highs", extra_functionality=island_extra_functionality(island, **kw),
+            **uc_kw)
     assert (status, cond) == ("ok", "optimal")
     return n
 
@@ -72,12 +69,10 @@ def _infeasible_hint(n, island, *, uc=True, **kw) -> str:
 
     from services.solver.diagnostics import _diagnose_infeasibility
 
-    with linearised_uc(n, island) if uc else contextlib.nullcontext({}) as uc_kw:
+    with (linearised_uc(n, island) if uc else contextlib.nullcontext({})) as uc_kw:
         status, cond = n.optimize(
-            solver_name="highs",
-            extra_functionality=island_extra_functionality(island, **kw),
-            **uc_kw,
-        )
+            solver_name="highs", extra_functionality=island_extra_functionality(island, **kw),
+            **uc_kw)
     assert status != "ok" and "infeasible" in str(cond).lower(), (status, cond)
     log = queue.SimpleQueue()
     _diagnose_infeasibility(n, None, log)
@@ -125,29 +120,19 @@ def test_without_uc_the_genset_must_run_to_cut_the_step():
     With the event rows the cold case cannot hold E2, the 10 MW load as a
     step: running the genset does not shrink it, and a cold genset gives
     nothing at 0⁺, so the capped 7 MW BESS is 3 MW short. The hints say so."""
-
     def case():
         n = _hub(load=10.0, gensets=[("g", 6.0)])
         n.storage_units.at["bess", "p_nom_max"] = 7.0
         return n
-
     cold = case()
-    status, _ = cold.optimize(
-        solver_name="highs",
-        extra_functionality=island_extra_functionality(
-            _seamless(_units(gensets={"g": _committed_genset()})), event_rows=False
-        ),
-    )
+    status, _ = cold.optimize(solver_name="highs", extra_functionality=island_extra_functionality(
+        _seamless(_units(gensets={"g": _committed_genset()})), event_rows=False))
     assert status == "ok"
     assert cold.generators_t.p["g"].to_numpy() == pytest.approx([3.0] * 4, abs=TOL)
-    warm = _solve_uc(
-        case(), _uc(_units(gensets={"g": _committed_genset()})), event_rows=False
-    )
+    warm = _solve_uc(case(), _uc(_units(gensets={"g": _committed_genset()})), event_rows=False)
     # 4 h × (3 − 1.125) MW × (1000 − 10) of fuel over import.
     assert cold.objective - warm.objective == pytest.approx(4 * 1.875 * 990.0, abs=1e-3)
-    hint = _infeasible_hint(
-        case(), _seamless(_units(gensets={"g": _committed_genset()})), uc=False
-    )
+    hint = _infeasible_hint(case(), _seamless(_units(gensets={"g": _committed_genset()})), uc=False)
     assert "Island-e2-up: the largest load step is 10.00 MW" in hint
     assert "at most 7.00 MW" in hint and "3.00 MW is missing" in hint
 
@@ -159,13 +144,11 @@ def test_a_committed_gensets_headroom_is_scaled_by_its_availability():
 
     With the event rows E2's 10 MW step gets 8 + min(3u − 1.8u, 3u) ≤ 9.2 MW
     at u = 1: infeasible, 0.8 MW short, and the hints say so."""
-
     def case():
         n = _hub(load=10.0, gensets=[("g", 6.0)])
         n.generators.at["g", "p_max_pu"] = 0.5
         n.storage_units.at["bess", "p_nom_max"] = 8.0
         return n
-
     island = _uc(_units(gensets={"g": _committed_genset()}))
     n = _solve_uc(case(), island, event_rows=False)
     assert _status(n).to_numpy() == pytest.approx([2 / 3] * 4, abs=TOL)
@@ -181,9 +164,7 @@ def test_linearised_uc_counts_the_committed_inertia_in_rocof():
     to 4 − 1.8·u. So 188 + 22.5·u ≥ 200 − 90·u: u = 12/112.5 = 8/75."""
     n = _hub(load=4.0, gensets=[("g", 6.0)])
     n.storage_units.at["bess", "p_nom_max"] = 23.5
-    n = _solve_uc(
-        n, _uc(_units(bess=_VSM, gensets={"g": _committed_genset()}), rocof=1.0)
-    )
+    n = _solve_uc(n, _uc(_units(bess=_VSM, gensets={"g": _committed_genset()}), rocof=1.0))
     assert _status(n).to_numpy() == pytest.approx([8 / 75] * 4, abs=TOL)
 
 
@@ -195,12 +176,10 @@ def test_linearised_uc_counts_the_committed_mva_at_the_instant():
     With the event rows the 10 MW critical load is also E2's step (the
     override is the islanding step's only): 4.75 + min(4.2u, 3u) ≤ 7.75 MW,
     infeasible, 2.25 MW short, and the hints say so."""
-
     def case():
         n = _hub(crit=10.0, gensets=[("g", 6.0)])
         n.storage_units.at["bess", "p_nom_max"] = 4.75
         return n
-
     island = _uc(_units(gensets={"g": _committed_genset()}))
     n = _solve_uc(case(), island, delta_p_plus=0.0, event_rows=False)
     assert _status(n).to_numpy() == pytest.approx([2 / 3] * 4, abs=TOL)
@@ -216,11 +195,8 @@ def test_a_committed_genset_takes_its_minimum_load_from_pypsa_not_the_spinning_r
     for event_rows, u in ((False, 5 / 8), (True, 1.0)):
         n = _hub(load=10.0, gensets=[("g", 6.0)])
         n.storage_units.at["bess", "p_nom_max"] = 7.0
-        n = _solve_uc(
-            n,
-            _uc(_units(gensets={"g": _committed_genset(spinning=True)})),
-            event_rows=event_rows,
-        )
+        n = _solve_uc(n, _uc(_units(gensets={"g": _committed_genset(spinning=True)})),
+                      event_rows=event_rows)
         assert not any(c.startswith("Island-min-load") for c in n.model.constraints)
         assert _status(n).to_numpy() == pytest.approx([u] * 4, abs=TOL)
 
@@ -247,12 +223,8 @@ def test_an_extendable_genset_is_not_committed():
     It may still be spinning (I2b)."""
     n = _hub(load=10.0, gensets=[("g", 6.0)])
     _extendable_genset(n, "gx", p_nom_max=10.0)
-    units = _units(
-        gensets={
-            "g": _committed_genset(),
-            "gx": _committed_genset(unit_mw=_a(5.0), spinning=True),
-        }
-    )
+    units = _units(gensets={"g": _committed_genset(),
+                            "gx": _committed_genset(unit_mw=_a(5.0), spinning=True)})
     n = _solve_uc(n, _uc(units))
     uc = n._island_facts["uc"]
     assert uc["committed"] == ["g"]
@@ -267,12 +239,8 @@ def test_uc_on_without_a_committed_genset_is_refused_at_the_rows():
     fall-back to the spinning flag."""
     n = _hub(load=10.0, gensets=[("g", 6.0)])
     with pytest.raises(IslandRefusal, match="committ"):
-        n.optimize(
-            solver_name="highs",
-            extra_functionality=island_extra_functionality(
-                _uc(_units(gensets={"g": _committed_genset()}))
-            ),
-        )
+        n.optimize(solver_name="highs", extra_functionality=island_extra_functionality(
+            _uc(_units(gensets={"g": _committed_genset()}))))
 
 
 def test_a_committed_link_genset_counts_its_electrical_output():
@@ -286,35 +254,24 @@ def test_a_committed_link_genset_counts_its_electrical_output():
         n.add("Link", "g", bus0="fuel", bus1="site", p_nom=15.0, efficiency=0.4)
         n.links.at["g", "eh_role"] = ""
         n.storage_units.at["bess", "p_nom_max"] = 7.0
-        n = _solve_uc(
-            n, _uc(_units(gensets={"g": _committed_genset()})), event_rows=event_rows
-        )
+        n = _solve_uc(n, _uc(_units(gensets={"g": _committed_genset()})), event_rows=event_rows)
         assert n.links_t.status["g"].to_numpy() == pytest.approx([u] * 4, abs=TOL)
 
 
-@pytest.mark.parametrize(
-    "strategy,sclopf", [("rolling", False), ("full", True), ("myopic", False)]
-)
-def test_uc_on_rolling_scopf_and_myopic_is_refused_with_a_reason(
-    strategy, sclopf, monkeypatch
-):
+@pytest.mark.parametrize("strategy,sclopf", [("rolling", False), ("full", True),
+                                             ("myopic", False)])
+def test_uc_on_rolling_scopf_and_myopic_is_refused_with_a_reason(strategy, sclopf,
+                                                                  monkeypatch):
     from services.solver import island as island_mod
-
-    monkeypatch.setattr(
-        island_mod,
-        "_effective_path",
-        lambda n, cfg: {"solve_strategy": strategy, "sclopf": sclopf},
-    )
+    monkeypatch.setattr(island_mod, "_effective_path",
+                        lambda n, cfg: {"solve_strategy": strategy, "sclopf": sclopf})
     with pytest.raises(IslandRefusal, match="linearised unit commitment"):
-        _wrap_with_island(
-            _net(), None, SolverConfig(island_constraints=True), island=_uc(_units())
-        )
+        _wrap_with_island(_net(), None, SolverConfig(island_constraints=True),
+                          island=_uc(_units()))
 
 
 @pytest.mark.parametrize("event_rows, u", [(False, 5 / 8), (True, 1.0)])
-def test_run_simulation_passes_linearised_uc_and_restores_the_network(
-    monkeypatch, event_rows, u
-):
+def test_run_simulation_passes_linearised_uc_and_restores_the_network(monkeypatch, event_rows, u):
     """The run_simulation path; u as in the first linearised-UC toy (1 with the
     event rows). The test seam reaches it through island_extra_functionality's
     default; run_simulation itself takes no such keyword."""
@@ -322,17 +279,12 @@ def test_run_simulation_passes_linearised_uc_and_restores_the_network(
 
     from services.solver import island as island_mod
 
-    monkeypatch.setattr(
-        island_mod,
-        "island_extra_functionality",
-        functools.partial(island_mod.island_extra_functionality, event_rows=event_rows),
-    )
+    monkeypatch.setattr(island_mod, "island_extra_functionality", functools.partial(
+        island_mod.island_extra_functionality, event_rows=event_rows))
     n = _hub(load=10.0, gensets=[("g", 6.0)])
     n.storage_units.at["bess", "p_nom_max"] = 7.0
     island = _uc(_units(gensets={"g": _committed_genset()}))
-    status, condition, _ = _run(
-        n, SolverConfig(island_constraints=True), monkeypatch, island
-    )
+    status, condition, _ = _run(n, SolverConfig(island_constraints=True), monkeypatch, island)
     assert status in ("ok", "optimal"), condition
     assert _status(n).to_numpy() == pytest.approx([u] * 4, abs=TOL)
     assert not bool(n.generators.at["g", "committable"])
@@ -345,15 +297,8 @@ def test_run_simulation_passes_linearised_uc_and_restores_the_network(
 def _both(units, **kw):
     """Both unplanned scenarios; blocks small enough that a 20 MW genset
     passes ups_bridged on its own."""
-    return _island(
-        units=units,
-        k=0,
-        scenarios=("ups_bridged", "seamless"),
-        blocks=[1.0],
-        sustained_h=1.0,
-        bridge_s=1.0,
-        **{**SLACK, **kw},
-    )
+    return _island(units=units, k=0, scenarios=("ups_bridged", "seamless"), blocks=[1.0],
+                   sustained_h=1.0, bridge_s=1.0, **{**SLACK, **kw})
 
 
 def test_the_cost_of_seamless_is_the_extra_bess_headroom():
@@ -363,18 +308,12 @@ def test_the_cost_of_seamless_is_the_extra_bess_headroom():
     n = _hub(load=10.0, gensets=[("g", 20.0)])
     out = island_study(n, _both(_units(gensets={"g": _genset()})))
     v = out["variants"]
-    assert v["ups_bridged"]["objective"] == pytest.approx(
-        v["baseline"]["objective"], abs=TOL
-    )
-    assert out["cost_of_island_capability"]["ups_bridged"] == pytest.approx(
-        0.0, abs=TOL
-    )
-    assert out["cost_of_island_capability"]["seamless"] == pytest.approx(
-        1000.0, abs=TOL
-    )
+    assert v["ups_bridged"]["objective"] == pytest.approx(v["baseline"]["objective"], abs=TOL)
+    assert out["cost_of_island_capability"]["ups_bridged"] == pytest.approx(0.0, abs=TOL)
+    assert out["cost_of_island_capability"]["seamless"] == pytest.approx(1000.0, abs=TOL)
     assert out["cost_of_seamless"] == pytest.approx(1000.0, abs=TOL)
     assert v["seamless"]["facts"]["instant"]["scenarios"] == ["seamless"]
-    assert _p_nom(n) == 0.0  # the study solves copies
+    assert _p_nom(n) == 0.0                       # the study solves copies
 
 
 def test_the_cost_of_island_capability_is_the_reserve():
@@ -396,16 +335,12 @@ def test_binding_rows_report_their_hours_and_duals():
     assert up["hours"] and len(up["hours"]) == len(up["duals"])
     # A slack row (the steady-island MVA, with no critical load) is built but
     # not binding, and no reported hour has a zero dual.
-    assert (
-        "Island-mva-steady" in out["variants"]["seamless"]["facts"]["instant"]["rows"]
-    )
+    assert "Island-mva-steady" in out["variants"]["seamless"]["facts"]["instant"]["rows"]
     assert "Island-mva-steady" not in rows
     assert all(abs(d) > 1e-6 for r in rows.values() for d in r["duals"])
     assert sum(up["duals"]) == pytest.approx(100.0, abs=TOL)
-    assert all(
-        not r["row"].startswith("Island-headroom")
-        for r in out["variants"]["ups_bridged"]["binding"]
-    )
+    assert all(not r["row"].startswith("Island-headroom")
+               for r in out["variants"]["ups_bridged"]["binding"])
 
 
 def test_a_static_row_reports_its_dual_without_hours():
@@ -414,23 +349,14 @@ def test_a_static_row_reports_its_dual_without_hours():
     n = _hub(load=1.0)
     _extendable_genset(n, "gx", p_nom_max=100.0)
     units = _units(bess=None, gensets={"gx": _genset(unit_mw=_a(50.0))})
-    island = _island(
-        units=units,
-        k=0,
-        scenarios=("ups_bridged",),
-        blocks=[10.0],
-        sustained_h=1.0,
-        bridge_s=1.0,
-        **SLACK,
-    )
+    island = _island(units=units, k=0, scenarios=("ups_bridged",), blocks=[10.0],
+                     sustained_h=1.0, bridge_s=1.0, **SLACK)
     out = island_study(n, island)
     rows = {r["row"]: r for r in out["variants"]["ups_bridged"]["binding"]}
     assert rows["Island-pickup"]["hours"] is None
     # ls 50 %: 0.5·p ≥ 10 → p = 20 at capital 1/MW, so the dual is 2.
     assert rows["Island-pickup"]["duals"] == pytest.approx([2.0], abs=TOL)
-    assert out["cost_of_island_capability"]["ups_bridged"] == pytest.approx(
-        20.0, abs=TOL
-    )
+    assert out["cost_of_island_capability"]["ups_bridged"] == pytest.approx(20.0, abs=TOL)
 
 
 def test_a_refused_variant_is_reported_and_has_no_cost():
@@ -447,15 +373,8 @@ def test_a_refused_variant_is_reported_and_has_no_cost():
 
 def test_the_study_can_compare_scenarios_the_sidecar_does_not_ship():
     n = _hub(load=10.0, gensets=[("g", 20.0)])
-    island = _island(
-        units=_units(gensets={"g": _genset()}),
-        k=0,
-        scenarios=("ups_bridged",),
-        blocks=[1.0],
-        sustained_h=1.0,
-        bridge_s=1.0,
-        **SLACK,
-    )
+    island = _island(units=_units(gensets={"g": _genset()}), k=0, scenarios=("ups_bridged",),
+                     blocks=[1.0], sustained_h=1.0, bridge_s=1.0, **SLACK)
     out = island_study(n, island, scenarios=("ups_bridged", "seamless"))
     assert out["cost_of_seamless"] == pytest.approx(1000.0, abs=TOL)
 
@@ -473,8 +392,7 @@ def test_the_template_cost_of_island_capability():
     assert v["baseline"]["objective"] == pytest.approx(3.754e7, rel=1e-3)
     assert v["ups_bridged"]["objective"] == pytest.approx(3.975e7, rel=1e-3)
     assert out["cost_of_island_capability"]["ups_bridged"] == pytest.approx(
-        v["ups_bridged"]["objective"] - v["baseline"]["objective"]
-    )
+        v["ups_bridged"]["objective"] - v["baseline"]["objective"])
     assert "Island-rocof-block" in {r["row"] for r in v["ups_bridged"]["binding"]}
 
 
@@ -496,34 +414,19 @@ def test_a_unit_commitment_solve_reports_its_binding_rows_as_not_available():
     from services.solver.island import BINDING_NOT_AVAILABLE
 
     island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
-    spec = DataCentreLoadSpec.model_validate(
-        {**T.dc_load_preset("eh_datacenter"), "ccgt_candidate": True}
-    )
+    spec = DataCentreLoadSpec.model_validate({**T.dc_load_preset("eh_datacenter"), "ccgt_candidate": True})
     out = island_study(T.build_eh_datacenter(load_spec=spec), island)
     v = out["variants"]["ups_bridged"]
     assert v["status"] == "ok"
     assert v["binding"] is None and v["binding_note"] == BINDING_NOT_AVAILABLE
     # The linear default keeps its rows (test_the_template_cost_of_island_capability).
-    assert (
-        "binding_note"
-        not in island_study(T.build_eh_datacenter(), island)["variants"]["ups_bridged"]
-    )
+    assert "binding_note" not in island_study(T.build_eh_datacenter(), island)["variants"]["ups_bridged"]
 
 
 def test_the_report_says_not_available_rather_than_no_limit_reached():
     from services.campus_island_report import _binding
     from services.solver.island import BINDING_NOT_AVAILABLE
 
-    study = {
-        "variants": {
-            "baseline": {"status": "ok", "binding": []},
-            "ups_bridged": {
-                "status": "ok",
-                "binding": None,
-                "binding_note": BINDING_NOT_AVAILABLE,
-            },
-        }
-    }
-    assert _binding(study)["rows"] == [
-        ["ups_bridged", BINDING_NOT_AVAILABLE, None, None]
-    ]
+    study = {"variants": {"baseline": {"status": "ok", "binding": []},
+                          "ups_bridged": {"status": "ok", "binding": None, "binding_note": BINDING_NOT_AVAILABLE}}}
+    assert _binding(study)["rows"] == [["ups_bridged", BINDING_NOT_AVAILABLE, None, None]]

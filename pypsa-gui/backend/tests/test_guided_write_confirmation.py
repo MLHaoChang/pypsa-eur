@@ -17,7 +17,6 @@ blocks on each card, so the UI still shows one card at a time. They are not
 refused by the M7 one-destructive-per-response pre-scan, whose tier set is
 unchanged; a denial skips only that call.
 """
-
 from __future__ import annotations
 
 import contextvars
@@ -58,7 +57,6 @@ class _StressSpy:
     """put_stress_scenarios writes into a saved project; the question here is
     only WHETHER it runs, so the dispatcher is replaced by a recorder. Its card
     still reads the real project ("P", saved by `world`)."""
-
     def __init__(self):
         self.calls: list[dict] = []
 
@@ -69,46 +67,19 @@ class _StressSpy:
 
 # tool, args, read the state, the state it has once applied
 CASES = [
-    (
-        "update_component",
-        {"component_class": "Bus", "name": "B1", "attrs": {"eh_poc": True}},
-        lambda spy: _bus_flag("eh_poc"),
-        True,
-    ),
-    (
-        "bulk_update_components",
-        {
-            "component_class": "Bus",
-            "names": ["B1", "B2"],
-            "updates": {"eh_critical": True},
-        },
-        lambda spy: _bus_flag("eh_critical"),
-        True,
-    ),
-    (
-        "update_solver_config",
-        {"partial": {"voll": 4321.0}},
-        lambda spy: _voll(),
-        4321.0,
-    ),
-    (
-        "put_stress_scenarios",
-        {
-            "name": "P",
-            "scenarios": [
-                {
-                    "id": "dunkel",
-                    "name": "Dunkel",
-                    "kind": "parametric",
-                    "frequency_per_year": 2.0,
-                    "electrical_load_multiplier": 1.1,
-                    "renewable_availability_multiplier": 0.2,
-                }
-            ],
-        },
-        lambda spy: len(spy.calls),
-        1,
-    ),
+    ("update_component",
+     {"component_class": "Bus", "name": "B1", "attrs": {"eh_poc": True}},
+     lambda spy: _bus_flag("eh_poc"), True),
+    ("bulk_update_components",
+     {"component_class": "Bus", "names": ["B1", "B2"], "updates": {"eh_critical": True}},
+     lambda spy: _bus_flag("eh_critical"), True),
+    ("update_solver_config", {"partial": {"voll": 4321.0}},
+     lambda spy: _voll(), 4321.0),
+    ("put_stress_scenarios",
+     {"name": "P", "scenarios": [{"id": "dunkel", "name": "Dunkel", "kind": "parametric",
+                                  "frequency_per_year": 2.0, "electrical_load_multiplier": 1.1,
+                                  "renewable_availability_multiplier": 0.2}]},
+     lambda spy: len(spy.calls), 1),
 ]
 
 
@@ -126,23 +97,12 @@ def world(tmp_projects_dir, install_network, api_project, monkeypatch):
 
 
 def _client(calls: list[tuple[str, dict]]) -> FakeAnthropicClient:
-    t1 = (
-        [
-            _tool_use_event(f"tu-{i}", name, args)
-            for i, (name, args) in enumerate(calls)
-        ],
-        _FakeFinalMessage(
-            content=[
-                _tool_use_block(f"tu-{i}", name, args)
-                for i, (name, args) in enumerate(calls)
-            ],
-            usage=_FakeUsage(),
-        ),
-    )
-    t2 = (
-        [_text_event("done")],
-        _FakeFinalMessage(content=[_text_block("done")], usage=_FakeUsage()),
-    )
+    t1 = ([_tool_use_event(f"tu-{i}", name, args) for i, (name, args) in enumerate(calls)],
+          _FakeFinalMessage(content=[_tool_use_block(f"tu-{i}", name, args)
+                                     for i, (name, args) in enumerate(calls)],
+                            usage=_FakeUsage()))
+    t2 = ([_text_event("done")], _FakeFinalMessage(content=[_text_block("done")],
+                                                   usage=_FakeUsage()))
     return FakeAnthropicClient([t1, t2])
 
 
@@ -154,15 +114,12 @@ def _run(session, client, ui_context, decisions, *, observe=None):
     done = threading.Event()
 
     def go():
-        for ev in chat_service.run_turn(
-            session, "do it", client=client, ui_context=ui_context
-        ):
+        for ev in chat_service.run_turn(session, "do it", client=client,
+                                        ui_context=ui_context):
             streamed.append(ev)
         done.set()
 
-    t = threading.Thread(
-        target=contextvars.copy_context().run, args=(go,)
-    )  # the acting user, as the server's thread pool keeps it
+    t = threading.Thread(target=contextvars.copy_context().run, args=(go,))  # the acting user, as the server's thread pool keeps it
     t.start()
     for decision in decisions:
         deadline = time.monotonic() + 5.0
@@ -176,9 +133,7 @@ def _run(session, client, ui_context, decisions, *, observe=None):
         assert token, "no confirmation card appeared"
         if observe:
             seen_while_pending.append(observe())
-        if isinstance(
-            decision, tuple
-        ):  # LC-47: a change-set card's decision and its ticked rows
+        if isinstance(decision, tuple):  # LC-47: a change-set card's decision and its ticked rows
             session.record_decision(token, decision[0], decision[1])
         else:
             session.record_decision(token, decision)
@@ -197,13 +152,8 @@ def test_guided_write_waits_for_the_card_then_applies(world, tool, args, read, a
     before = read(world)
     assert before != applied
     session = chat_service.ChatSession()
-    events, pending_states = _run(
-        session,
-        _client([(tool, args)]),
-        GUIDED,
-        ["approve"],
-        observe=lambda: read(world),
-    )
+    events, pending_states = _run(session, _client([(tool, args)]), GUIDED, ["approve"],
+                                  observe=lambda: read(world))
     names = _names(events)
     assert "tool_pending_confirmation" in names
     card = next(p for e, p in events if e == "tool_pending_confirmation")
@@ -228,15 +178,9 @@ def test_guided_write_denied_changes_nothing(world, tool, args, read, applied):
     assert read(world) == before
 
 
-@pytest.mark.parametrize(
-    "ctx",
-    [
-        None,
-        {"panel": "hubDesign"},
-        {"ui_mode": "expert", "panel": "hubDesign"},
-        {"ui_mode": "GUIDED"},
-    ],
-)
+@pytest.mark.parametrize("ctx", [None, {"panel": "hubDesign"},
+                                 {"ui_mode": "expert", "panel": "hubDesign"},
+                                 {"ui_mode": "GUIDED"}])
 @pytest.mark.parametrize("tool,args,read,applied", CASES, ids=[c[0] for c in CASES])
 def test_expert_edit_waits_for_its_card_too(world, tool, args, read, applied, ctx):
     """LC-04, owner decision Q3: an old→new card before EVERY chat edit, in
@@ -253,27 +197,15 @@ def test_expert_edit_waits_for_its_card_too(world, tool, args, read, applied, ct
 
 def test_an_expert_write_that_is_not_an_edit_still_runs_directly(world):
     session = chat_service.ChatSession()
-    events = list(
-        chat_service.run_turn(
-            session,
-            "do it",
-            client=_client([("discuss_project_run", {"run_id": "missing"})]),
-            ui_context=None,
-        )
-    )
+    events = list(chat_service.run_turn(session, "do it", client=_client(
+        [("discuss_project_run", {"run_id": "missing"})]), ui_context=None))
     assert "tool_pending_confirmation" not in _names(events)
 
 
 def test_guided_read_tools_are_not_carded(world):
     session = chat_service.ChatSession()
-    events = list(
-        chat_service.run_turn(
-            session,
-            "look",
-            client=_client([("get_solver_config", {})]),
-            ui_context=GUIDED,
-        )
-    )
+    events = list(chat_service.run_turn(
+        session, "look", client=_client([("get_solver_config", {})]), ui_context=GUIDED))
     assert "tool_pending_confirmation" not in _names(events)
     assert "tool_result" in _names(events)
 
@@ -285,14 +217,10 @@ def test_several_guided_writes_in_one_response_share_one_change_set_card(world):
     as the first does, so it keeps its own card (K2) and is still never run
     silently."""
     calls = [
-        (
-            "update_component",
-            {"component_class": "Bus", "name": "B1", "attrs": {"eh_poc": True}},
-        ),
-        (
-            "update_component",
-            {"component_class": "Bus", "name": "B2", "attrs": {"eh_critical": True}},
-        ),
+        ("update_component", {"component_class": "Bus", "name": "B1",
+                              "attrs": {"eh_poc": True}}),
+        ("update_component", {"component_class": "Bus", "name": "B2",
+                              "attrs": {"eh_critical": True}}),
         ("update_solver_config", {"partial": {"voll": 4321.0}}),
     ]
     voll0 = _voll()
@@ -300,66 +228,36 @@ def test_several_guided_writes_in_one_response_share_one_change_set_card(world):
     events, _ = _run(session, _client(calls), GUIDED, [("approve", ["tu-2"]), "deny"])
     names = _names(events)
     # never refused as a parallel batch, never run silently
-    assert not any(
-        p.get("error_kind") == "parallel_destructive_not_allowed"
-        for e, p in events
-        if e == "tool_error"
-    )
+    assert not any(p.get("error_kind") == "parallel_destructive_not_allowed"
+                   for e, p in events if e == "tool_error")
     cards = [p for e, p in events if e == "tool_pending_confirmation"]
     assert [c["tool_name"] for c in cards] == ["change_set", "update_component"]
-    assert [i["tool_use_id"] for i in cards[0]["change_set"]["items"]] == [
-        "tu-0",
-        "tu-2",
-    ]
+    assert [i["tool_use_id"] for i in cards[0]["change_set"]["items"]] == ["tu-0", "tu-2"]
     # the set's card comes first; each call then has its own outcome, and one receipt closes the set
-    order = [
-        (e, p.get("tool_use_id"))
-        for e, p in events
-        if e
-        in (
-            "tool_pending_confirmation",
-            "tool_result",
-            "tool_error",
-            "change_set_receipt",
-        )
-    ]
-    assert order == [
-        ("tool_pending_confirmation", "tu-0"),
-        ("tool_error", "tu-0"),
-        ("tool_pending_confirmation", "tu-1"),
-        ("tool_error", "tu-1"),
-        ("tool_result", "tu-2"),
-        ("change_set_receipt", None),
-    ]
+    order = [(e, p.get("tool_use_id")) for e, p in events
+             if e in ("tool_pending_confirmation", "tool_result", "tool_error", "change_set_receipt")]
+    assert order == [("tool_pending_confirmation", "tu-0"), ("tool_error", "tu-0"),
+                     ("tool_pending_confirmation", "tu-1"), ("tool_error", "tu-1"),
+                     ("tool_result", "tu-2"), ("change_set_receipt", None)]
     assert [p["error_kind"] for e, p in events if e == "tool_error"] == [
-        "change_unticked",
-        "confirmation_denied",
-    ]
+        "change_unticked", "confirmation_denied"]
     receipt = next(p for e, p in events if e == "change_set_receipt")
     assert [(r["tool_use_id"], r["status"]) for r in receipt["rows"]] == [
-        ("tu-0", "unticked"),
-        ("tu-2", "applied"),
-    ]
+        ("tu-0", "unticked"), ("tu-2", "applied")]
     assert (receipt["ticked"], receipt["landed"], receipt["failed"]) == (1, 1, 0)
     buses = PyPSAService.get_network().buses
     assert "eh_poc" not in buses.columns or bool(buses.at["B1", "eh_poc"]) is False
-    assert (
-        "eh_critical" not in buses.columns
-        or bool(buses.at["B2", "eh_critical"]) is False
-    )
+    assert "eh_critical" not in buses.columns or bool(buses.at["B2", "eh_critical"]) is False
     assert _voll() == 4321.0 != voll0
     assert "tool_running" in names
 
 
 def test_m7_still_refuses_two_destructives_in_guided(world):
-    calls = [
-        ("delete_component", {"component_class": "Bus", "name": "B1"}),
-        ("delete_component", {"component_class": "Bus", "name": "B2"}),
-    ]
+    calls = [("delete_component", {"component_class": "Bus", "name": "B1"}),
+             ("delete_component", {"component_class": "Bus", "name": "B2"})]
     session = chat_service.ChatSession()
-    events = list(
-        chat_service.run_turn(session, "x", client=_client(calls), ui_context=GUIDED)
-    )
+    events = list(chat_service.run_turn(session, "x", client=_client(calls),
+                                        ui_context=GUIDED))
     kinds = [p.get("error_kind") for e, p in events if e == "tool_error"]
     assert kinds == ["parallel_destructive_not_allowed"] * 2
     assert "tool_pending_confirmation" not in _names(events)

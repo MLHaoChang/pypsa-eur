@@ -18,7 +18,6 @@ forbidden list, because it carries a password hash.
 The three harnesses also each carried their own copy of the guard (4, 4 and 7
 assertions), which is the drift this consolidates.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -38,14 +37,9 @@ def test_a_fully_isolated_environment_is_accepted(tmp_path):
     require_isolated_environment(_ok(tmp_path))
 
 
-@pytest.mark.parametrize(
-    "missing",
-    [
-        "PYPSAGUI_APP_DATA_DIR",
-        "PYPSAGUI_PROJECTS_ROOT",
-        "DATABASE_URL",
-    ],
-)
+@pytest.mark.parametrize("missing", [
+    "PYPSAGUI_APP_DATA_DIR", "PYPSAGUI_PROJECTS_ROOT", "DATABASE_URL",
+])
 def test_every_variable_is_required(tmp_path, missing):
     env = _ok(tmp_path)
     del env[missing]
@@ -72,7 +66,6 @@ def test_a_path_inside_documents_is_refused(tmp_path, var):
 
 def test_a_sqlite_database_inside_documents_is_refused(tmp_path):
     from pathlib import Path
-
     env = _ok(tmp_path)
     target = (Path.home() / "Documents" / "scratch" / "db.sqlite").as_posix()
     env["DATABASE_URL"] = f"sqlite+pysqlite:///{target}"
@@ -111,7 +104,6 @@ def test_a_bare_settings_name_is_refused(tmp_path, bare):
 
 def test_the_real_projects_tree_is_refused(tmp_path):
     from pathlib import Path
-
     backend = Path(__file__).resolve().parent.parent
     env = _ok(tmp_path)
     env["PYPSAGUI_PROJECTS_ROOT"] = str(backend / "projects")
@@ -124,7 +116,6 @@ def test_a_subdirectory_of_the_real_projects_tree_is_refused(tmp_path):
     # 113 MB real tree would have passed there. The shared guard checks
     # ancestry too, which is what accept_downloads.py's copy already did.
     from pathlib import Path
-
     backend = Path(__file__).resolve().parent.parent
     env = _ok(tmp_path)
     env["PYPSAGUI_PROJECTS_ROOT"] = str(backend / "projects" / "scratch")
@@ -159,7 +150,6 @@ def test_a_windows_relative_sqlite_path_is_still_refused(tmp_path):
 # unset: IsolationError — from 4ba89699, which introduced both halves in one
 # commit, until the opt-out below.
 
-
 def test_the_exemption_accepts_an_unset_database_url(tmp_path):
     env = _ok(tmp_path)
     del env["DATABASE_URL"]
@@ -180,7 +170,7 @@ def test_the_exemption_still_polices_a_database_url_that_IS_set(tmp_path):
     """The opt-out says "may be absent", not "is not checked". A harness that
     opts out and is then run with a bad URL anyway must still be refused."""
     env = _ok(tmp_path)
-    env["DATABASE_URL"] = "sqlite+pysqlite:///./auth_dev.db"  # cwd-relative
+    env["DATABASE_URL"] = "sqlite+pysqlite:///./auth_dev.db"     # cwd-relative
     with pytest.raises(IsolationError, match="DATABASE_URL"):
         require_isolated_environment(env, require_database_url=False)
 

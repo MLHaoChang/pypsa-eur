@@ -9,7 +9,6 @@ no guard at all. ScenariosPanel's own comment records the cost: a double click
 "really does run every project in the branch twice … with the second run
 overwriting the first's results".
 """
-
 from __future__ import annotations
 
 import threading
@@ -51,10 +50,7 @@ def _block_the_dispatcher(monkeypatch):
 
 
 def test_a_second_enqueue_returns_the_first_job_and_creates_nothing(
-    client,
-    install_network,
-    tmp_projects_dir,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, monkeypatch,
 ):
     install_network(build_network(), name="Dup")
     _save_project(client, "Dup")
@@ -77,10 +73,7 @@ def test_a_second_enqueue_returns_the_first_job_and_creates_nothing(
 
 
 def test_a_project_with_no_active_job_gets_a_new_job(
-    client,
-    install_network,
-    tmp_projects_dir,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, monkeypatch,
 ):
     install_network(build_network(), name="Fresh")
     _save_project(client, "Fresh")
@@ -95,23 +88,18 @@ def test_a_project_with_no_active_job_gets_a_new_job(
 
 
 def test_a_terminal_job_does_not_block_a_new_one(
-    client,
-    install_network,
-    tmp_projects_dir,
+    client, install_network, tmp_projects_dir,
 ):
     """Dedupe is on ACTIVE jobs only — a finished project must be requeueable."""
     install_network(build_network(), name="Again")
     _save_project(client, "Again")
     first = client.post("/api/simulation/queue", json={"project_id": "Again"}).json()
     _wait_until(
-        lambda: (
-            (solve_queue.get_job(uuid.UUID(str(first["id"]))) or {}).get("status")
-            # `_TERMINAL` in services/solve_queue.py — no "interrupted" status
-            # exists on `SolveJob` as of Increment 2 (that's Increment 3).
-            in ("completed", "failed", "aborted")
-        ),
-        timeout=90,
-        interval=0.2,
+        lambda: (solve_queue.get_job(uuid.UUID(str(first["id"]))) or {}).get("status")
+        # `_TERMINAL` in services/solve_queue.py — no "interrupted" status
+        # exists on `SolveJob` as of Increment 2 (that's Increment 3).
+        in ("completed", "failed", "aborted"),
+        timeout=90, interval=0.2,
     )
     second = client.post("/api/simulation/queue", json={"project_id": "Again"}).json()
     assert second["already_queued"] is False
@@ -119,10 +107,7 @@ def test_a_terminal_job_does_not_block_a_new_one(
 
 
 def test_the_chat_tool_is_refused_the_same_duplicate(
-    client,
-    install_network,
-    tmp_projects_dir,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, monkeypatch,
 ):
     """
     R16 — the server is the enforcement point for EVERY caller. The chat tool

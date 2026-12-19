@@ -13,7 +13,6 @@ Modes covered:
   * handle_snapshot_lineage(mode='create')  — snapshot bundle includes chat.jsonl
   * handle_snapshot_lineage(mode='restore') — restore overwrites chat.jsonl
 """
-
 from __future__ import annotations
 
 import json
@@ -34,9 +33,7 @@ def _make_bound_ctx(name: str, projects_dir: pathlib.Path) -> ProjectContext:
     return ctx
 
 
-def _write_chat(
-    projects_dir: pathlib.Path, project: str, lines: list[dict]
-) -> pathlib.Path:
+def _write_chat(projects_dir: pathlib.Path, project: str, lines: list[dict]) -> pathlib.Path:
     """Write a deterministic chat.jsonl into `projects_dir / project /`."""
     path = projects_dir / project / chat_service.CHAT_FILENAME
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -52,9 +49,7 @@ def _write_chat(
 # ─────────────────────────────────────────────────────────────────────────
 
 
-def test_save_lineage_uses_explicit_source_name_after_rebind(
-    tmp_projects_dir, monkeypatch
-):
+def test_save_lineage_uses_explicit_source_name_after_rebind(tmp_projects_dir, monkeypatch):
     """
     Phase 4 walkthrough bug: by the time _save_context calls
     handle_save_lineage(rebind_move) at its tail, ctx.loaded_project has
@@ -66,7 +61,6 @@ def test_save_lineage_uses_explicit_source_name_after_rebind(
     old dir to the new one.
     """
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     n = pypsa.Network()
@@ -78,16 +72,14 @@ def test_save_lineage_uses_explicit_source_name_after_rebind(
     # Seed the OLD project dir with chat history
     (tmp_projects_dir / "OldName").mkdir(exist_ok=True)
     (tmp_projects_dir / "NewName").mkdir(exist_ok=True)
-    src_path = _write_chat(
-        tmp_projects_dir, "OldName", [{"role": "user", "content": "ten turns"}]
-    )
+    src_path = _write_chat(tmp_projects_dir, "OldName",
+                            [{"role": "user", "content": "ten turns"}])
 
     # Without explicit source_name, src would resolve to NewName/chat.jsonl
     # (doesn't exist) and the move would be a no-op. With explicit source,
     # the MOVE actually happens.
     chat_service.handle_save_lineage(
-        ctx,
-        target_name="NewName",
+        ctx, target_name="NewName",
         mode=chat_service.SAVE_LINEAGE_REBIND_MOVE,
         source_name="OldName",
     )
@@ -103,14 +95,12 @@ def test_save_lineage_uses_explicit_source_name_after_rebind(
 def test_save_lineage_rebind_move_moves_chat_jsonl(tmp_projects_dir, monkeypatch):
     """Save-As moves chat.jsonl from source dir to target dir + invalidates cache."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("A", tmp_projects_dir)
     chat_service.get_persist_path(ctx)  # cache populated to A/chat.jsonl
-    src_path = _write_chat(
-        tmp_projects_dir, "A", [{"role": "user", "content": "hello"}]
-    )
+    src_path = _write_chat(tmp_projects_dir, "A",
+                            [{"role": "user", "content": "hello"}])
     (tmp_projects_dir / "B").mkdir()  # post-save dest dir already exists
 
     # Now apply Save-As: rebind_move from A → B (the route handler would
@@ -118,9 +108,7 @@ def test_save_lineage_rebind_move_moves_chat_jsonl(tmp_projects_dir, monkeypatch
     # the SOURCE = ctx.loaded_project BEFORE the rebind. We pass the live
     # ctx pre-rebind to match production semantics).
     chat_service.handle_save_lineage(
-        ctx,
-        target_name="B",
-        mode=chat_service.SAVE_LINEAGE_REBIND_MOVE,
+        ctx, target_name="B", mode=chat_service.SAVE_LINEAGE_REBIND_MOVE,
     )
 
     # Source chat.jsonl gone; target has the content
@@ -133,12 +121,9 @@ def test_save_lineage_rebind_move_moves_chat_jsonl(tmp_projects_dir, monkeypatch
     assert ctx.chat_state.persist_path is None
 
 
-def test_save_lineage_rebind_move_overwrites_existing_target(
-    tmp_projects_dir, monkeypatch
-):
+def test_save_lineage_rebind_move_overwrites_existing_target(tmp_projects_dir, monkeypatch):
     """rebind_move into a target that already has chat.jsonl: target is replaced."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("A", tmp_projects_dir)
@@ -146,9 +131,7 @@ def test_save_lineage_rebind_move_overwrites_existing_target(
     dst_path = _write_chat(tmp_projects_dir, "B", [{"dst": "old"}])
 
     chat_service.handle_save_lineage(
-        ctx,
-        target_name="B",
-        mode=chat_service.SAVE_LINEAGE_REBIND_MOVE,
+        ctx, target_name="B", mode=chat_service.SAVE_LINEAGE_REBIND_MOVE,
     )
 
     assert not src_path.exists()
@@ -157,12 +140,9 @@ def test_save_lineage_rebind_move_overwrites_existing_target(
     assert "old" not in dst_path.read_text(encoding="utf-8")
 
 
-def test_save_lineage_rebind_move_carries_rotation_backup(
-    tmp_projects_dir, monkeypatch
-):
+def test_save_lineage_rebind_move_carries_rotation_backup(tmp_projects_dir, monkeypatch):
     """If chat.jsonl.1 exists at source, it MOVES too."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("A", tmp_projects_dir)
@@ -171,9 +151,7 @@ def test_save_lineage_rebind_move_carries_rotation_backup(
     backup_src.write_text('{"rotated":true}\n', encoding="utf-8")
 
     chat_service.handle_save_lineage(
-        ctx,
-        target_name="B",
-        mode=chat_service.SAVE_LINEAGE_REBIND_MOVE,
+        ctx, target_name="B", mode=chat_service.SAVE_LINEAGE_REBIND_MOVE,
     )
 
     backup_dst = tmp_projects_dir / "B" / (chat_service.CHAT_FILENAME + ".1")
@@ -187,24 +165,18 @@ def test_save_lineage_rebind_move_carries_rotation_backup(
 # ─────────────────────────────────────────────────────────────────────────
 
 
-def test_save_lineage_copy_preserves_source_and_creates_target(
-    tmp_projects_dir, monkeypatch
-):
+def test_save_lineage_copy_preserves_source_and_creates_target(tmp_projects_dir, monkeypatch):
     """Save-a-Copy: source chat.jsonl preserved, target gets a copy."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("A", tmp_projects_dir)
-    src_path = _write_chat(
-        tmp_projects_dir, "A", [{"role": "user", "content": "hello"}]
-    )
+    src_path = _write_chat(tmp_projects_dir, "A",
+                            [{"role": "user", "content": "hello"}])
     chat_service.get_persist_path(ctx)
 
     chat_service.handle_save_lineage(
-        ctx,
-        target_name="B",
-        mode=chat_service.SAVE_LINEAGE_COPY,
+        ctx, target_name="B", mode=chat_service.SAVE_LINEAGE_COPY,
     )
 
     # Source intact
@@ -226,16 +198,13 @@ def test_save_lineage_copy_preserves_source_and_creates_target(
 def test_save_lineage_scenario_copy_uses_copy_behavior(tmp_projects_dir, monkeypatch):
     """scenario_copy mode behaves like copy — source preserved, target created."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("A", tmp_projects_dir)
     src_path = _write_chat(tmp_projects_dir, "A", [{"src": True}])
 
     chat_service.handle_save_lineage(
-        ctx,
-        target_name="A_scenario",
-        mode=chat_service.SAVE_LINEAGE_SCENARIO_COPY,
+        ctx, target_name="A_scenario", mode=chat_service.SAVE_LINEAGE_SCENARIO_COPY,
     )
 
     assert src_path.exists()
@@ -252,14 +221,11 @@ def test_save_lineage_scenario_copy_uses_copy_behavior(tmp_projects_dir, monkeyp
 def test_save_lineage_no_source_chat_is_noop(tmp_projects_dir, monkeypatch):
     """Source has no chat.jsonl — lineage is a clean no-op (no errors)."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("A", tmp_projects_dir)
     chat_service.handle_save_lineage(
-        ctx,
-        target_name="B",
-        mode=chat_service.SAVE_LINEAGE_REBIND_MOVE,
+        ctx, target_name="B", mode=chat_service.SAVE_LINEAGE_REBIND_MOVE,
     )
     # Cache still invalidated for rebind_move; for copy it stays as None
     assert (tmp_projects_dir / "B" / chat_service.CHAT_FILENAME).exists() is False
@@ -267,23 +233,18 @@ def test_save_lineage_no_source_chat_is_noop(tmp_projects_dir, monkeypatch):
 
 def test_save_lineage_unbound_ctx_is_noop(tmp_projects_dir, monkeypatch):
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     n = pypsa.Network()
     ctx = ProjectContext(network=n, loaded_project=None)
-    chat_service.handle_save_lineage(
-        ctx, target_name="B", mode=chat_service.SAVE_LINEAGE_REBIND_MOVE
-    )
+    chat_service.handle_save_lineage(ctx, target_name="B",
+                                       mode=chat_service.SAVE_LINEAGE_REBIND_MOVE)
     # Nothing should be created or moved.
     assert not (tmp_projects_dir / "B").exists()
 
 
-def test_save_lineage_unknown_mode_is_noop_with_warning(
-    tmp_projects_dir, monkeypatch, caplog
-):
+def test_save_lineage_unknown_mode_is_noop_with_warning(tmp_projects_dir, monkeypatch, caplog):
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
     ctx = _make_bound_ctx("A", tmp_projects_dir)
     src_path = _write_chat(tmp_projects_dir, "A", [{"hi": 1}])
@@ -304,7 +265,6 @@ def test_save_lineage_unknown_mode_is_noop_with_warning(
 def test_rename_lineage_invalidates_persist_path_cache(tmp_projects_dir, monkeypatch):
     """rename_project must clear the cached persist_path so next resolve picks the new dir."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("Old", tmp_projects_dir)
@@ -332,14 +292,12 @@ def test_rename_lineage_invalidates_persist_path_cache(tmp_projects_dir, monkeyp
 def test_snapshot_lineage_create_includes_chat_jsonl(tmp_projects_dir, monkeypatch):
     """create_project_snapshot copies chat.jsonl + chat.jsonl.1 into snap dir."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("P", tmp_projects_dir)
     _write_chat(tmp_projects_dir, "P", [{"main": True}])
     (tmp_projects_dir / "P" / (chat_service.CHAT_FILENAME + ".1")).write_text(
-        '{"rotated":true}\n',
-        encoding="utf-8",
+        '{"rotated":true}\n', encoding="utf-8",
     )
     snap_dir = tmp_projects_dir / "P" / "_snapshots" / "snap1"
 
@@ -352,12 +310,9 @@ def test_snapshot_lineage_create_includes_chat_jsonl(tmp_projects_dir, monkeypat
     assert (tmp_projects_dir / "P" / chat_service.CHAT_FILENAME).exists()
 
 
-def test_snapshot_lineage_create_handles_missing_chat_gracefully(
-    tmp_projects_dir, monkeypatch
-):
+def test_snapshot_lineage_create_handles_missing_chat_gracefully(tmp_projects_dir, monkeypatch):
     """If the project has no chat.jsonl yet, snapshot create is a no-op."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("P", tmp_projects_dir)
@@ -377,7 +332,6 @@ def test_snapshot_lineage_create_handles_missing_chat_gracefully(
 def test_snapshot_lineage_restore_overwrites_active_chat(tmp_projects_dir, monkeypatch):
     """restore_project_snapshot replaces active chat.jsonl with snapshot copy."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("P", tmp_projects_dir)
@@ -388,8 +342,7 @@ def test_snapshot_lineage_restore_overwrites_active_chat(tmp_projects_dir, monke
     snap_dir = tmp_projects_dir / "P" / "_snapshots" / "older"
     snap_dir.mkdir(parents=True)
     (snap_dir / chat_service.CHAT_FILENAME).write_text(
-        '{"snapshot":"older"}\n',
-        encoding="utf-8",
+        '{"snapshot":"older"}\n', encoding="utf-8",
     )
 
     chat_service.handle_snapshot_lineage(ctx, snap_dir, mode="restore")
@@ -403,12 +356,9 @@ def test_snapshot_lineage_restore_overwrites_active_chat(tmp_projects_dir, monke
     assert ctx.chat_state.persist_path is None
 
 
-def test_snapshot_lineage_restore_with_no_snap_chat_clears_active(
-    tmp_projects_dir, monkeypatch
-):
+def test_snapshot_lineage_restore_with_no_snap_chat_clears_active(tmp_projects_dir, monkeypatch):
     """If the snapshot has no chat.jsonl, restore wipes the active one to match."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("P", tmp_projects_dir)
@@ -456,7 +406,6 @@ def test_save_context_rebind_invokes_lineage_rebind_move(tmp_projects_dir, monke
     target than ctx.loaded_project, handle_save_lineage runs with mode='rebind_move'.
     """
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     calls: list[tuple[str, str, str | None]] = []
@@ -473,7 +422,6 @@ def test_save_context_rebind_invokes_lineage_rebind_move(tmp_projects_dir, monke
     # Set up a bound ctx + create the destination dir up-front (the save
     # also _safe_project_dir.mkdir's it, but pre-existence is harmless).
     from services.pypsa_service import PyPSAService
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     PyPSAService.set_network(n)
@@ -500,25 +448,19 @@ def test_save_context_rebind_invokes_lineage_rebind_move(tmp_projects_dir, monke
     )
 
 
-def test_save_context_no_rebind_diff_target_invokes_lineage_copy(
-    tmp_projects_dir, monkeypatch
-):
+def test_save_context_no_rebind_diff_target_invokes_lineage_copy(tmp_projects_dir, monkeypatch):
     """Save-a-Copy semantics: loaded != name AND rebind=False → mode='copy'."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     calls: list[tuple[str, str, str | None]] = []
     monkeypatch.setattr(
-        chat_service,
-        "handle_save_lineage",
-        lambda ctx, target_name, mode, source_name=None, **kwargs: calls.append(
-            (target_name, mode, source_name)
-        ),
+        chat_service, "handle_save_lineage",
+        lambda ctx, target_name, mode, source_name=None, **kwargs:
+            calls.append((target_name, mode, source_name)),
     )
 
     from services.pypsa_service import PyPSAService
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     PyPSAService.set_network(n)
@@ -538,18 +480,15 @@ def test_save_context_no_rebind_diff_target_invokes_lineage_copy(
 def test_save_context_same_name_no_lineage_call(tmp_projects_dir, monkeypatch):
     """Routine re-save (loaded == name) → no lineage transition."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     calls: list = []
     monkeypatch.setattr(
-        chat_service,
-        "handle_save_lineage",
+        chat_service, "handle_save_lineage",
         lambda *a, **k: calls.append((a, k)),
     )
 
     from services.pypsa_service import PyPSAService
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     PyPSAService.set_network(n)
@@ -567,9 +506,7 @@ def test_save_context_same_name_no_lineage_call(tmp_projects_dir, monkeypatch):
 # ─────────────────────────────────────────────────────────────────────────
 
 
-def test_create_snapshot_internal_no_shutil_unboundlocalerror(
-    tmp_projects_dir, monkeypatch
-):
+def test_create_snapshot_internal_no_shutil_unboundlocalerror(tmp_projects_dir, monkeypatch):
     """
     E2E walkthrough bug 2026-06-07: a function-local `import shutil` inside the
     non-active-ctx branch of `_create_snapshot_internal` shadowed the module-
@@ -601,9 +538,7 @@ def test_create_snapshot_internal_no_shutil_unboundlocalerror(
     snap_dir = proj_dir / "snapshots" / info.id
     assert (snap_dir / "network.nc").exists()
     assert (snap_dir / chat_service.CHAT_FILENAME).exists()
-    assert "hello" in (snap_dir / chat_service.CHAT_FILENAME).read_text(
-        encoding="utf-8"
-    )
+    assert "hello" in (snap_dir / chat_service.CHAT_FILENAME).read_text(encoding="utf-8")
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -612,8 +547,7 @@ def test_create_snapshot_internal_no_shutil_unboundlocalerror(
 
 
 def test_concurrent_append_turn_no_torn_writes_no_lost_writes(
-    tmp_projects_dir,
-    monkeypatch,
+    tmp_projects_dir, monkeypatch,
 ):
     """
     M9 lock contract: N threads writing turns to the same ctx must all
@@ -625,7 +559,6 @@ def test_concurrent_append_turn_no_torn_writes_no_lost_writes(
     import threading
 
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("Concur", tmp_projects_dir)
@@ -635,17 +568,14 @@ def test_concurrent_append_turn_no_torn_writes_no_lost_writes(
 
     def write_one(i: int) -> None:
         try:
-            chat_service.append_turn(
-                ctx,
-                {
-                    "ts": 1.0 + i * 0.001,
-                    "session_id": f"s{i:03d}",
-                    "model": "fake",
-                    "user": f"concur-msg-{i:03d}",
-                    "assistant": [],
-                    "usage": {},
-                },
-            )
+            chat_service.append_turn(ctx, {
+                "ts": 1.0 + i * 0.001,
+                "session_id": f"s{i:03d}",
+                "model": "fake",
+                "user": f"concur-msg-{i:03d}",
+                "assistant": [],
+                "usage": {},
+            })
         except Exception as exc:  # noqa: BLE001
             errors.append((i, repr(exc)))
 
@@ -685,9 +615,7 @@ def test_concurrent_append_turn_no_torn_writes_no_lost_writes(
 # ─────────────────────────────────────────────────────────────────────────
 
 
-def test_save_lineage_honours_explicitly_resolved_directories(
-    tmp_projects_dir, tmp_path
-):
+def test_save_lineage_honours_explicitly_resolved_directories(tmp_projects_dir, tmp_path):
     """
     QA-P1. `_project_chat_paths` builds a flat `PROJECTS_DIR / name` path,
     which is the pre-tenancy shape — `get_persist_path` says so in its own
@@ -740,9 +668,7 @@ def test_save_lineage_without_explicit_dirs_still_uses_the_flat_path(tmp_project
     ctx = _make_bound_ctx("Source", tmp_projects_dir)
 
     chat_service.handle_save_lineage(
-        ctx,
-        target_name="Target",
-        mode=chat_service.SAVE_LINEAGE_COPY,
+        ctx, target_name="Target", mode=chat_service.SAVE_LINEAGE_COPY,
         source_name="Source",
     )
 
@@ -750,9 +676,7 @@ def test_save_lineage_without_explicit_dirs_still_uses_the_flat_path(tmp_project
     assert dst.exists() and "legacy" in dst.read_text(encoding="utf-8")
 
 
-def test_snapshot_lineage_reads_the_contexts_own_storage_dir(
-    tmp_projects_dir, tmp_path
-):
+def test_snapshot_lineage_reads_the_contexts_own_storage_dir(tmp_projects_dir, tmp_path):
     """
     QA-P1, same root on the snapshot path: `handle_snapshot_lineage` resolved
     the ACTIVE project flat, although the context it is handed already knows
@@ -781,9 +705,7 @@ def test_snapshot_lineage_reads_the_contexts_own_storage_dir(
 
 
 def test_a_scenario_fork_inherits_the_conversation(
-    client,
-    api_project,
-    project_storage_dir,
+    client, api_project, project_storage_dir,
 ):
     """
     QA-P1, second half. `SAVE_LINEAGE_SCENARIO_COPY` documents that a
@@ -805,8 +727,7 @@ def test_a_scenario_fork_inherits_the_conversation(
     )
 
     r = client.post(
-        f"/api/projects/{name}/scenarios",
-        json={"name": "chatparent_child"},
+        f"/api/projects/{name}/scenarios", json={"name": "chatparent_child"},
     )
     assert r.status_code in (200, 201), r.text
     child = r.json().get("name") or "chatparent_child"

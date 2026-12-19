@@ -20,7 +20,6 @@ than a feature:
   app — the CLI is the retry path, and an app that will not boot is a worse
   outcome than an import that did not happen.
 """
-
 from __future__ import annotations
 
 import json
@@ -249,9 +248,7 @@ def test_the_outcome_is_written_where_a_human_can_find_it(desktop):
     with TestClient(main.app):
         pass
 
-    report_path = (
-        get_settings().projects_root.parent / "appdata" / "last-import-report.json"
-    )
+    report_path = get_settings().projects_root.parent / "appdata" / "last-import-report.json"
     payload = _json.loads(report_path.read_text(encoding="utf-8"))
     assert payload["imported"] == ["Belgium Grid"]
     assert payload["source"] == str(legacy)

@@ -20,7 +20,6 @@ since U2 WP6; `tests/u2_targets.ic_solve`), injected as the tornado's
 (`u2_targets.ic_site_option`). The queue and the throw-away forks are
 `test_study_tornado_routes.py`'s.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -62,18 +61,11 @@ def _ctx(ledger, options: dict, question) -> F.TornadoContext:
     tariff = sf.site_tariff(ledger)
     nb, _ = ic_site_option("none", ledger)
     ctx = F.TornadoContext(
-        study_id=sf.SITE_STUDY_ID,
-        question=question,
-        intake=sf.site_intake(),
-        ledger=ledger,
-        library=sf.site_library(),
-        tariff=tariff,
-        baseline_network=nb,
-        baseline_bill=None,
-        fidelity="full_study",
+        study_id=sf.SITE_STUDY_ID, question=question, intake=sf.site_intake(),
+        ledger=ledger, library=sf.site_library(), tariff=tariff, baseline_network=nb,
+        baseline_bill=None, fidelity="full_study",
         options={oid: F.OptionInput(oid, n, None) for oid, n in options.items()},
-        export_series=FAKE_REF,
-    )
+        export_series=FAKE_REF)
     ctx.baseline_bill = F._bill_of(ctx, nb)
     for opt in ctx.options.values():
         opt.bill = F._bill_of(ctx, opt.network)
@@ -84,27 +76,18 @@ def _ctx(ledger, options: dict, question) -> F.TornadoContext:
 @pytest.fixture(scope="module")
 def dear_storage():
     """The 2-hour battery solved at a user's storage quote of 400 EUR/kWh."""
-    ledger = L.apply_user_row(
-        sf.site_ledger(),
-        "battery_storage_eur_per_kwh",
-        400.0,
-        unit="EUR/kWh",
-        changed_by="test",
-    )
+    ledger = L.apply_user_row(sf.site_ledger(), "battery_storage_eur_per_kwh", 400.0,
+                              unit="EUR/kWh", changed_by="test")
     n, c = bound_option(sf.site_intake(), ledger, "bess_2h", sf.site_library())
     lp_solve(n, packs.option_solver_config(ledger, c), "centre")
     return ledger, n
 
 
-def test_the_sign_flips_at_the_high_storage_cost_bound_so_the_verdict_is_marginal(
-    dear_storage,
-):
+def test_the_sign_flips_at_the_high_storage_cost_bound_so_the_verdict_is_marginal(dear_storage):
     ledger, n = dear_storage
     ctx = _ctx(ledger, {"bess_2h": n}, _question("battery_storage_eur_per_kwh"))
     calls = []
-    out = F.run_tornado(
-        ctx, lambda net, cfg, vid: calls.append(vid) or lp_solve(net, cfg, vid)
-    )
+    out = F.run_tornado(ctx, lambda net, cfg, vid: calls.append(vid) or lp_solve(net, cfg, vid))
     [att] = out.attributions
     assert att.status == "ok" and att.battery_p_nom_mw > 0.5
     assert 0.0 < att.battery_npv < 1e5, att.battery_npv
@@ -117,12 +100,8 @@ def test_the_sign_flips_at_the_high_storage_cost_bound_so_the_verdict_is_margina
     assert row.npv_low > att.battery_npv > 0.0 > row.npv_high
     # Sizes held fixed: a cost row solves nothing.
     assert calls == [] and out.robustness.solves_charged == 0
-    v = F.verdict(
-        out.attributions,
-        out.robustness,
-        option_networks={"bess_2h": n},
-        fidelity="full_study",
-    )
+    v = F.verdict(out.attributions, out.robustness, option_networks={"bess_2h": n},
+                  fidelity="full_study")
     assert v.class_ == "marginal", v
     assert v.drivers == ["battery_storage_eur_per_kwh"]
 
@@ -144,9 +123,7 @@ def test_the_bess_pv_battery_is_valued_against_a_pv_only_reference():
     ledger = sf.site_ledger()
     ctx = _ctx(ledger, {"bess_pv_2h": n}, _question())
     calls = []
-    out = F.run_tornado(
-        ctx, lambda net, cfg, vid: calls.append((vid, net)) or lp_solve(net, cfg, vid)
-    )
+    out = F.run_tornado(ctx, lambda net, cfg, vid: calls.append((vid, net)) or lp_solve(net, cfg, vid))
     [(vid, ref_net)] = calls
     assert vid == "ref-bess_pv_2h"
     # The reference OMITS the battery (BC-1) and FIXES PV at the option's size.
@@ -160,28 +137,19 @@ def test_the_bess_pv_battery_is_valued_against_a_pv_only_reference():
     # The PV rows cancel exactly: what is left is the battery's own rows.
     p_bat = F.battery_size(n)
     up = packs.battery_upfront_eur_per_mw(ledger, 2.0)
-    assert case.years[0].capex - ref.years[0].capex == pytest.approx(
-        up["total"] * p_bat, rel=1e-12
-    )
+    assert case.years[0].capex - ref.years[0].capex == pytest.approx(up["total"] * p_bat, rel=1e-12)
     assert case.upfront_gaps[0].asset == "battery"
     pv_capex = case.kpis.capex_total - up["total"] * p_bat
     assert ref.kpis.capex_total == pytest.approx(pv_capex, rel=1e-12)
     assert case.years[10].replacements - ref.years[10].replacements == pytest.approx(
-        up["inverter"] * p_bat, rel=1e-12
-    )
+        up["inverter"] * p_bat, rel=1e-12)
     fom_bat = packs.battery_fom_eur_per_mw(ledger) * p_bat
-    assert case.years[1].opex_fixed - ref.years[1].opex_fixed == pytest.approx(
-        fom_bat, rel=1e-6
-    )
+    assert case.years[1].opex_fixed - ref.years[1].opex_fixed == pytest.approx(fom_bat, rel=1e-6)
     # By construction (the reference is feasible for the option's LP) and
     # smaller than the option's value, most of which is PV's.
     assert 0.0 <= att.battery_npv < case.kpis.npv
-    v = F.verdict(
-        out.attributions,
-        out.robustness,
-        option_networks={"bess_pv_2h": n},
-        fidelity="full_study",
-    )
+    v = F.verdict(out.attributions, out.robustness, option_networks={"bess_pv_2h": n},
+                  fidelity="full_study")
     assert v.class_ == "recommended"
     assert "battery_value_against_pv_only_reference" in v.disclosures
     assert "{{pv_p_nom_mw}}" in v.sentence and "pv_p_nom_mw" in v.facts
@@ -203,14 +171,8 @@ def test_the_discount_rate_bar_reaches_the_ledger_and_the_solver_config():
 
     variant = F._with_value(ledger, "discount_rate", 0.091)
     with pytest.raises(A.EngineRefused) as exc:
-        A.option_case(
-            n,
-            cfg,
-            variant,
-            compiled=F._compiled(ctx, variant, n.snapshots),
-            option_id="bess_2h",
-            study_id=sf.SITE_STUDY_ID,
-        )
+        A.option_case(n, cfg, variant, compiled=F._compiled(ctx, variant, n.snapshots),
+                      option_id="bess_2h", study_id=sf.SITE_STUDY_ID)
     assert exc.value.code == "discount_rate_differs_from_lp"
 
 
@@ -255,10 +217,8 @@ def test_an_identity_redispatch_on_a_study_context_is_refused_never_valued_on_gs
     # The bound's first re-dispatch carried the perturbed price in its own
     # SolverConfig (the engine's demand item, EUR/kW-month, U2 WP6).
     [cfg] = calls
-    [item] = [
-        i for i in cfg.commercial["import_tariff"]["items"] if i["id"] == "demand"
-    ]
-    assert not hasattr(cfg, "demand_charge")  # U2 WP10: the field is gone
+    [item] = [i for i in cfg.commercial["import_tariff"]["items"] if i["id"] == "demand"]
+    assert not hasattr(cfg, "demand_charge")            # U2 WP10: the field is gone
     assert item["periods"][0]["rate"] * 1000.0 == pytest.approx(row.low_value)
 
 
@@ -303,23 +263,12 @@ def test_an_engine_price_bound_bills_the_baseline_at_the_variant_tariff():
     want = ctx.baseline_bill.annual_bill + (low - centre_price) * monthly_peaks
     assert abs(want - ctx.baseline_bill.annual_bill) > 1000.0
     assert case.years[1].bill_baseline == pytest.approx(want, rel=1e-9)
-    meter = A.bill_meter(
-        net,
-        F._compiled(ctx, vl, n.snapshots),
-        A._served_load(net),
-        np.zeros(len(net.snapshots)),
-        fidelity=ctx.fidelity,
-    )
+    meter = A.bill_meter(net, F._compiled(ctx, vl, n.snapshots), A._served_load(net),
+                         np.zeros(len(net.snapshots)), fidelity=ctx.fidelity)
     assert case.years[1].bill_baseline == pytest.approx(meter.annual_bill, rel=1e-12)
-    centre_case = F._case(
-        ctx,
-        n,
-        centre_cfg,
-        ledger,
-        {"baseline": ctx.baseline_bill, "option": ctx.options["bess_2h"].bill},
-        "bess_2h",
-        keep=False,
-    )
+    centre_case = F._case(ctx, n, centre_cfg, ledger, {"baseline": ctx.baseline_bill,
+                                                "option": ctx.options["bess_2h"].bill},
+                          "bess_2h", keep=False)
     assert case.kpis.npv < centre_case.kpis.npv
 
 
@@ -334,25 +283,17 @@ def test_a_zero_size_battery_is_judged_by_its_size_not_its_npv_sign():
     tiny = F.copy_network(n)
     tiny.storage_units.loc["battery", "p_nom_opt"] = 0.5 * F.EPSILON_MW
     ctx = _ctx(sf.site_ledger(), {"bess_2h": tiny}, _question("demand_charge_price"))
-    out = F.run_tornado(
-        ctx, lambda *_a: pytest.fail("a zero-size battery is never re-dispatched")
-    )
+    out = F.run_tornado(ctx, lambda *_a: pytest.fail("a zero-size battery is never re-dispatched"))
     [att] = out.attributions
-    assert out.cases["bess_2h"].kpis.npv > 0  # what a sign test would read
+    assert out.cases["bess_2h"].kpis.npv > 0            # what a sign test would read
     assert "size_zero_no_investment" in out.cases["bess_2h"].honesty_notes
     assert att.status == "skipped" and att.battery_npv is None
     assert att.unavailable["battery_npv"] == "size_zero_no_investment"
     assert "size_zero_no_investment" in att.notes
-    assert (
-        out.robustness.status == "skipped"
-        and out.robustness.note == "no_battery_candidate"
-    )
+    assert out.robustness.status == "skipped" and out.robustness.note == "no_battery_candidate"
     v = F.verdict(out.attributions, out.robustness, fidelity="full_study")
-    assert (v.status, v.class_, v.sentence_template) == (
-        "ok",
-        "not_recommended",
-        "not_recommended_none",
-    )
+    assert (v.status, v.class_, v.sentence_template) == ("ok", "not_recommended",
+                                                         "not_recommended_none")
 
 
 def test_every_tornado_solve_keeps_the_studys_export_price():

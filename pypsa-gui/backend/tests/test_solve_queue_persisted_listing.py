@@ -16,7 +16,6 @@ persisted TERMINAL rows for ids that are NOT resident. Nothing is re-admitted
 into `_jobs` — the merge happens only at this read boundary, so R25's guard is
 untouched.
 """
-
 from __future__ import annotations
 
 import queue
@@ -72,9 +71,7 @@ def _parked_dispatcher(monkeypatch):
 def _enqueue(test_client, install_network, name: str) -> dict:
     """Create a saved project owned by `test_client`'s org and queue it."""
     install_network(build_network(), name=name)
-    r = test_client.post(
-        f"/api/projects/{name}", params={"force": True, "rebind": True}
-    )
+    r = test_client.post(f"/api/projects/{name}", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
     r = test_client.post("/api/simulation/queue", json={"project_id": name})
     assert r.status_code == 200, r.text
@@ -89,11 +86,7 @@ def _by_id(payload: dict, job_id) -> dict:
 
 
 def _persist_terminal(
-    job_id,
-    *,
-    status: str,
-    condition: str | None = None,
-    objective: float | None = None,
+    job_id, *, status: str, condition: str | None = None, objective: float | None = None,
     solve_time: float | None = None,
 ) -> None:
     """
@@ -125,9 +118,7 @@ def _simulate_restart() -> None:
 
 
 def test_an_interrupted_job_appears_in_the_listing(
-    client,
-    install_network,
-    tmp_projects_dir,
+    client, install_network, tmp_projects_dir,
 ):
     """
     Drives it the way reconciliation actually does: a job left `running`,
@@ -171,14 +162,10 @@ def test_an_interrupted_job_appears_in_the_listing(
 
 
 def test_a_completed_job_survives_a_restart_in_the_listing(
-    client,
-    install_network,
-    tmp_projects_dir,
+    client, install_network, tmp_projects_dir,
 ):
     job = _enqueue(client, install_network, "FinishedBeforeRestart")
-    _persist_terminal(
-        job["id"], status="completed", condition="optimal", objective=123.5
-    )
+    _persist_terminal(job["id"], status="completed", condition="optimal", objective=123.5)
 
     _simulate_restart()
     try:
@@ -199,9 +186,7 @@ def test_a_completed_job_survives_a_restart_in_the_listing(
 
 
 def test_a_live_running_jobs_state_wins_over_its_persisted_row(
-    client,
-    install_network,
-    tmp_projects_dir,
+    client, install_network, tmp_projects_dir,
 ):
     """
     `record_status` runs OUTSIDE the dispatcher's lock and is best-effort, so
@@ -247,10 +232,7 @@ def test_a_live_running_jobs_state_wins_over_its_persisted_row(
 
 
 def test_a_persisted_terminal_job_is_redacted_for_another_org(
-    client,
-    other_org_client,
-    install_network,
-    tmp_projects_dir,
+    client, other_org_client, install_network, tmp_projects_dir,
 ):
     """
     Same boundary `test_solve_queue_authz.py` pins for LIVE jobs (`_may_see`,
@@ -270,13 +252,8 @@ def test_a_persisted_terminal_job_is_redacted_for_another_org(
     system cost, forever.
     """
     mine = _enqueue(client, install_network, "PersistedAlpha")
-    _persist_terminal(
-        mine["id"],
-        status="completed",
-        objective=7.0,
-        condition="optimal",
-        solve_time=12.5,
-    )
+    _persist_terminal(mine["id"], status="completed", objective=7.0, condition="optimal",
+                       solve_time=12.5)
 
     _simulate_restart()
     try:
@@ -308,10 +285,7 @@ def test_a_persisted_terminal_job_is_redacted_for_another_org(
 
 
 def test_persisted_history_is_capped_and_shows_the_most_recent(
-    client,
-    install_network,
-    tmp_projects_dir,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, monkeypatch,
 ):
     """
     Review round 1, Important 3: `load_by_status(_TERMINAL)` had no `LIMIT`,
@@ -336,9 +310,7 @@ def test_persisted_history_is_capped_and_shows_the_most_recent(
     base = time.time()
     for i in range(5):
         job = SolveJob(id=uuid.uuid4(), project_id=f"Old{i}", enqueued_at=base + i)
-        solve_job_store.record_enqueued(
-            job, enqueued_by_user_id=None, solver_config_json=None
-        )
+        solve_job_store.record_enqueued(job, enqueued_by_user_id=None, solver_config_json=None)
         job.status = "completed"
         job.finished_at = base + i
         solve_job_store.record_status(job)
@@ -357,9 +329,7 @@ def test_persisted_history_is_capped_and_shows_the_most_recent(
 
 
 def test_persisted_and_live_jobs_are_merged_in_chronological_order(
-    client,
-    install_network,
-    tmp_projects_dir,
+    client, install_network, tmp_projects_dir,
 ):
     """
     A caller's history should read oldest-enqueued-first, restart or not — the
@@ -407,9 +377,7 @@ def _interrupted_after_restart(client, install_network, name: str) -> dict:
 
 
 def test_a_persisted_only_jobs_log_history_is_not_a_404(
-    client,
-    install_network,
-    tmp_projects_dir,
+    client, install_network, tmp_projects_dir,
 ):
     """
     The listing serves this job (that is Task 16a's whole point), so clicking
@@ -433,9 +401,7 @@ def test_a_persisted_only_jobs_log_history_is_not_a_404(
 
 
 def test_aborting_a_persisted_only_terminal_job_is_a_no_op_not_a_404(
-    client,
-    install_network,
-    tmp_projects_dir,
+    client, install_network, tmp_projects_dir,
 ):
     """
     Same boundary, destructive route. A persisted-only job is terminal by
@@ -447,16 +413,16 @@ def test_aborting_a_persisted_only_terminal_job_is_a_no_op_not_a_404(
     job = _interrupted_after_restart(client, install_network, "RestartedAbortMe")
     try:
         r = client.post(f"/api/simulation/queue/{job['id']}/abort")
-        assert r.status_code == 200, f"listing-visible job 404s on abort: {r.text}"
+        assert r.status_code == 200, (
+            f"listing-visible job 404s on abort: {r.text}"
+        )
         assert r.json()["status"] == "interrupted"
     finally:
         solve_queue.reset_for_tests()
 
 
 def test_deleting_a_project_with_an_active_queue_job_is_refused(
-    client,
-    install_network,
-    tmp_projects_dir,
+    client, install_network, tmp_projects_dir,
 ):
     """
     `_delete_project_db` rmtrees the storage dir and drops the row with no

@@ -5,7 +5,6 @@ Design: docs/superpowers/specs/2026-09-14-eh-reference-design.md decision 8
 Plan: Phase 4a — fixed-plan islanding re-dispatch; critical unmet vs
 non-critical at **bus** aggregate; no per-load shed attribution.
 """
-
 from __future__ import annotations
 
 import json
@@ -43,38 +42,15 @@ def _weak_network() -> pypsa.Network:
     n.add("Bus", "grid", carrier="AC")
     n.add("Load", "critical", bus="crit", p_set=40.0)
     n.add("Load", "comfort", bus="flex", p_set=60.0)
-    n.add(
-        "Generator", "local", bus="crit", carrier="gas", p_nom=30.0, marginal_cost=80.0
-    )
-    n.add(
-        "Generator",
-        "remote",
-        bus="grid",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=10.0,
-    )
-    n.add(
-        "Link",
-        "crit_flex",
-        bus0="crit",
-        bus1="flex",
-        p_nom=200.0,
-        p_nom_extendable=False,
-        efficiency=1.0,
-        carrier="AC",
-    )
-    n.add(
-        "Link",
-        "import_poc",
-        bus0="grid",
-        bus1="crit",
-        p_nom=100.0,
-        p_nom_extendable=False,
-        p_nom_max=100.0,
-        efficiency=1.0,
-        carrier="AC",
-    )
+    n.add("Generator", "local", bus="crit", carrier="gas",
+          p_nom=30.0, marginal_cost=80.0)
+    n.add("Generator", "remote", bus="grid", carrier="gas",
+          p_nom=200.0, marginal_cost=10.0)
+    n.add("Link", "crit_flex", bus0="crit", bus1="flex",
+          p_nom=200.0, p_nom_extendable=False, efficiency=1.0, carrier="AC")
+    n.add("Link", "import_poc", bus0="grid", bus1="crit",
+          p_nom=100.0, p_nom_extendable=False, p_nom_max=100.0,
+          efficiency=1.0, carrier="AC")
     n.links["eh_role"] = ""
     n.links.at["import_poc", "eh_role"] = "grid_import"
     n.buses["eh_poc"] = False
@@ -112,8 +88,10 @@ def test_apply_islanding_zeros_import_and_undo_restores_static_and_ts():
     if "p_max_pu" not in n.links.columns:
         n.links["p_max_pu"] = 1.0
     # Seed a time-series overlay so undo has something to restore.
-    n.links_t.p_max_pu = pd.DataFrame(1.0, index=n.snapshots, columns=["import_poc"])
-    n.links_t.p_min_pu = pd.DataFrame(0.0, index=n.snapshots, columns=["import_poc"])
+    n.links_t.p_max_pu = pd.DataFrame(
+        1.0, index=n.snapshots, columns=["import_poc"])
+    n.links_t.p_min_pu = pd.DataFrame(
+        0.0, index=n.snapshots, columns=["import_poc"])
     before_static = float(n.links.at["import_poc", "p_max_pu"])
     before_ts = n.links_t.p_max_pu["import_poc"].copy()
     undo, mut = D.apply_islanding_contingency(n, "import_poc")
@@ -139,8 +117,7 @@ def test_islanding_stress_separates_critical_and_noncritical_unserved():
     )
     store: dict = {}
     table = D.run_dtc_stress(
-        n,
-        SolverConfig(voll=500.0),
+        n, SolverConfig(voll=500.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -169,20 +146,16 @@ def test_run_eh_study_dtc_stage_default_on_weak_flexible():
     from services.pypsa_service import PyPSAService
 
     n = _weak_network()
-    pack = default_weak_flexible_pack().model_copy(
-        update={
-            "availability": AvailabilityTarget(ens_cap_permyriad=5000.0),
-            "mc_certify_required": False,
-            "dtc_stress_default": True,
-        }
-    )
+    pack = default_weak_flexible_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=5000.0),
+        "mc_certify_required": False,
+        "dtc_stress_default": True,
+    })
     assert pack.dtc_stress_default is True
     PyPSAService.set_network(n)
     store: dict = {}
     report = S.run_eh_study(
-        n,
-        pack,
-        SolverConfig(voll=500.0, ens_cap_permyriad=5000.0),
+        n, pack, SolverConfig(voll=500.0, ens_cap_permyriad=5000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -204,18 +177,14 @@ def test_strong_grid_without_dtc_leaves_section_skipped():
     from services.pypsa_service import PyPSAService
 
     n = _weak_network()
-    pack = default_strong_grid_pack().model_copy(
-        update={
-            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-            "dtc_stress_default": False,
-        }
-    )
+    pack = default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+        "dtc_stress_default": False,
+    })
     PyPSAService.set_network(n)
     store: dict = {}
     report = S.run_eh_study(
-        n,
-        pack,
-        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        n, pack, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),

@@ -16,7 +16,6 @@ delete crashed with `PermissionError` on `stat(<fork>/metadata.json)`.
 The check is on the mode bits, so it holds when the suite runs as root too,
 where the missing read bit would not show as an error.
 """
-
 from __future__ import annotations
 
 import errno

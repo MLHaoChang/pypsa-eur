@@ -9,7 +9,6 @@ recovery path: the flat directories inside ``projects_root`` are surfaced by
 ``POST /api/projects/unclaimed/{name}/import`` — which provisions a personal
 organization when the caller has none (the bootstrapped super-admin case).
 """
-
 from __future__ import annotations
 
 import contextlib
@@ -34,7 +33,6 @@ pytestmark = pytest.mark.auth_smoke
 
 # ── Environment / session fixtures ───────────────────────────────────────────
 
-
 @pytest.fixture
 def unclaimed_env(tmp_path, monkeypatch):
     monkeypatch.setenv("PYPSA_GUI_AUTH_ENABLED", "true")
@@ -48,9 +46,7 @@ def unclaimed_env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def session_local(db_engine, monkeypatch, unclaimed_env):
-    testing_session_local = sessionmaker(
-        autocommit=False, autoflush=False, bind=db_engine
-    )
+    testing_session_local = sessionmaker(autocommit=False, autoflush=False, bind=db_engine)
     monkeypatch.setattr(db_session_module, "SessionLocal", testing_session_local)
     return testing_session_local
 
@@ -68,7 +64,6 @@ def _now() -> datetime:
 
 # ── Seeding helpers ──────────────────────────────────────────────────────────
 
-
 def _write_flat_project(root, name: str, *, parent_project: str | None = None):
     """Write a pre-auth project directory the way the single-user app did."""
     project_dir = root / name
@@ -78,9 +73,7 @@ def _write_flat_project(root, name: str, *, parent_project: str | None = None):
             {
                 "name": name,
                 "parent_project": parent_project,
-                "scenario_description": "[scenario] variant"
-                if parent_project
-                else None,
+                "scenario_description": "[scenario] variant" if parent_project else None,
                 "bus_count": 3,
             }
         ),
@@ -106,9 +99,7 @@ def _create_user(session_local, *, email: str, is_super_admin: bool = False) -> 
         return user
 
 
-def _create_org_member(
-    session_local, *, email: str, role: str = "admin"
-) -> tuple[User, Organization]:
+def _create_org_member(session_local, *, email: str, role: str = "admin") -> tuple[User, Organization]:
     user = _create_user(session_local, email=email)
     with session_local() as db:
         org = Organization(name=f"Org {uuid.uuid4()}", created_at=_now())
@@ -123,9 +114,7 @@ def _create_org_member(
 @contextlib.contextmanager
 def _client_for(email: str):
     with TestClient(main.app) as client:
-        resp = client.post(
-            "/api/auth/login", json={"email": email, "password": "secret-pass"}
-        )
+        resp = client.post("/api/auth/login", json={"email": email, "password": "secret-pass"})
         assert resp.status_code == 200, resp.text
         # Step 0a: state-changing routes require the double-submit CSRF
         # token. The login response carries it in the body precisely so a
@@ -135,7 +124,6 @@ def _client_for(email: str):
 
 
 # ── Discovery ────────────────────────────────────────────────────────────────
-
 
 def test_flat_dir_in_projects_root_is_listed(session_local, projects_root):
     _create_org_member(session_local, email="member@example.com", role="member")
@@ -184,17 +172,12 @@ def test_unclaimed_requires_authentication(anon_client):
     or claim pre-auth projects.
     """
     assert anon_client.get("/api/projects/unclaimed").status_code == 401
-    assert (
-        anon_client.post("/api/projects/unclaimed/Whatever/import").status_code == 401
-    )
+    assert anon_client.post("/api/projects/unclaimed/Whatever/import").status_code == 401
 
 
 # ── Import ───────────────────────────────────────────────────────────────────
 
-
-def test_import_auto_creates_workspace_for_orgless_super_admin(
-    session_local, projects_root
-):
+def test_import_auto_creates_workspace_for_orgless_super_admin(session_local, projects_root):
     _create_user(session_local, email="alice@example.com", is_super_admin=True)
     _write_flat_project(projects_root, "Old Study")
 
@@ -221,9 +204,7 @@ def test_import_auto_creates_workspace_for_orgless_super_admin(
         org = db.get(Organization, uuid.UUID(body["root"]["org_id"]))
         assert org is not None
         assert org.name == "alice's workspace"
-        membership = db.scalar(
-            select(OrgMembership).where(OrgMembership.org_id == org.id)
-        )
+        membership = db.scalar(select(OrgMembership).where(OrgMembership.org_id == org.id))
         assert membership is not None
         assert membership.role == "admin"
 
@@ -257,9 +238,7 @@ def test_import_relinks_scenario_child_to_root(session_local, projects_root):
     _write_flat_project(projects_root, "Variant", parent_project="Base")
 
     with _client_for("admin@example.com") as client:
-        assert {
-            row["name"] for row in client.get("/api/projects/unclaimed").json()
-        } == {
+        assert {row["name"] for row in client.get("/api/projects/unclaimed").json()} == {
             "Base",
             "Variant",
         }
@@ -288,9 +267,7 @@ def test_importing_same_name_twice_conflicts(session_local, projects_root):
     _write_flat_project(projects_root, "Old Study")
 
     with _client_for("admin@example.com") as client:
-        assert (
-            client.post("/api/projects/unclaimed/Old Study/import").status_code == 201
-        )
+        assert client.post("/api/projects/unclaimed/Old Study/import").status_code == 201
 
         # A stale copy of the same pre-auth directory reappears (restored from a
         # backup, say) — importing it must not collide with the claimed row.

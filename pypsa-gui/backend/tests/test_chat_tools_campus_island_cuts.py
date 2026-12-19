@@ -11,7 +11,6 @@ like the other multi-solve jobs, so it goes through the confirmation card in
 Expert and in Guided, and it checks the edit lock of the project it NAMES
 before it starts, as the HTTP handler does.
 """
-
 import pytest
 from fastapi import HTTPException
 
@@ -57,9 +56,7 @@ def test_the_descriptions_say_what_the_model_must_say_and_what_apply_does():
     read, apply = desc["campus_island_cuts"], desc["campus_apply_island_cuts"]
     assert "heuristic" in read and "estimate" in read and "bridge" in read.lower()
     assert "assumed" in read
-    assert (
-        "re-solve" in apply and "campus file" in apply and "campus_island_cuts" in apply
-    )
+    assert "re-solve" in apply and "campus file" in apply and "campus_island_cuts" in apply
     assert "3" in apply or "three" in apply
     assert read.rstrip().endswith("Safety: read.")
     assert apply.rstrip().endswith("Safety: execution_long_running.")
@@ -68,45 +65,25 @@ def test_the_descriptions_say_what_the_model_must_say_and_what_apply_does():
 def test_the_read_tool_answers_the_cuts_and_the_job(hub, monkeypatch):
     from routers import projects
 
-    monkeypatch.setattr(
-        projects, "_check_project_lock", lambda *a: pytest.fail("a read checks no lock")
-    )
+    monkeypatch.setattr(projects, "_check_project_lock", lambda *a: pytest.fail("a read checks no lock"))
     seen = []
-    monkeypatch.setattr(
-        cic, "get_cuts", lambda p: seen.append(p) or {"proposed": [], "applied": []}
-    )
-    monkeypatch.setattr(
-        cic, "apply_status", lambda p: {"state": "running", "trials": 1}
-    )
+    monkeypatch.setattr(cic, "get_cuts", lambda p: seen.append(p) or {"proposed": [], "applied": []})
+    monkeypatch.setattr(cic, "apply_status", lambda p: {"state": "running", "trials": 1})
     out = chat_tools.DISPATCHERS["campus_island_cuts"](project_id="Cut Chat Hub")
-    assert out == {
-        "proposed": [],
-        "applied": [],
-        "job": {"state": "running", "trials": 1},
-    }
+    assert out == {"proposed": [], "applied": [], "job": {"state": "running", "trials": 1}}
     assert isinstance(seen[0], Project) and seen[0].name == "Cut Chat Hub"
 
 
-def test_the_apply_tool_starts_the_job_for_the_named_project_as_its_user(
-    hub, seeded_identity, monkeypatch
-):
+def test_the_apply_tool_starts_the_job_for_the_named_project_as_its_user(hub, seeded_identity, monkeypatch):
     calls = []
-    monkeypatch.setattr(
-        cic,
-        "start_apply_job",
-        lambda p, user_id: calls.append((p, user_id)) or {"state": "running"},
-    )
-    assert chat_tools.DISPATCHERS["campus_apply_island_cuts"](
-        project_id="Cut Chat Hub"
-    ) == {"state": "running"}
+    monkeypatch.setattr(cic, "start_apply_job", lambda p, user_id: calls.append((p, user_id)) or {"state": "running"})
+    assert chat_tools.DISPATCHERS["campus_apply_island_cuts"](project_id="Cut Chat Hub") == {"state": "running"}
     ((project, user_id),) = calls
     assert isinstance(project, Project) and project.name == "Cut Chat Hub"
     assert user_id == seeded_identity["user_id"]
 
 
-def test_the_apply_tool_checks_the_named_projects_lock_before_starting(
-    hub, monkeypatch
-):
+def test_the_apply_tool_checks_the_named_projects_lock_before_starting(hub, monkeypatch):
     from routers import projects
 
     checked = []
@@ -116,9 +93,7 @@ def test_the_apply_tool_checks_the_named_projects_lock_before_starting(
         raise HTTPException(status_code=409, detail="locked by someone else")
 
     monkeypatch.setattr(projects, "_check_project_lock", refuse)
-    monkeypatch.setattr(
-        cic, "start_apply_job", lambda *a, **k: pytest.fail("the job must not start")
-    )
+    monkeypatch.setattr(cic, "start_apply_job", lambda *a, **k: pytest.fail("the job must not start"))
     with pytest.raises(HTTPException) as exc:
         chat_tools.DISPATCHERS["campus_apply_island_cuts"](project_id="Cut Chat Hub")
     assert exc.value.status_code == 409 and checked == ["Cut Chat Hub"]
@@ -126,10 +101,7 @@ def test_the_apply_tool_checks_the_named_projects_lock_before_starting(
 
 def test_a_refusal_of_the_job_reaches_the_model_with_its_reason(hub, monkeypatch):
     def nothing(*a, **k):
-        raise HTTPException(
-            status_code=422,
-            detail="nothing to apply: the last campus run proposes no cut",
-        )
+        raise HTTPException(status_code=422, detail="nothing to apply: the last campus run proposes no cut")
 
     monkeypatch.setattr(cic, "start_apply_job", nothing)
     with pytest.raises(HTTPException) as exc:

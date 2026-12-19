@@ -11,7 +11,6 @@ This drives the real `/api/simulation/log_stream` endpoint with a hand-built
 queue + a deliberately-delayed terminal-status flip and asserts the `done`
 payload carries the TRUE outcome.
 """
-
 from __future__ import annotations
 
 import json
@@ -70,12 +69,8 @@ def test_sse_done_waits_for_terminal_status(client):
     run_ctx = PyPSAService.get_active_context()
     _write_state(
         run_ctx,
-        status="running",
-        condition=None,
-        objective=None,
-        solve_time=None,
-        last_failure=None,
-        log_queue=q,
+        status="running", condition=None, objective=None,
+        solve_time=None, last_failure=None, log_queue=q,
     )
     q.put("[PHASE] Solve complete")
     q.put(None)  # sentinel emitted BEFORE the terminal status is written
@@ -86,11 +81,8 @@ def test_sse_done_waits_for_terminal_status(client):
         time.sleep(0.25)
         _write_state(
             run_ctx,
-            status="completed",
-            condition="optimal",
-            objective=123.0,
-            solve_time=1.5,
-            last_failure=None,
+            status="completed", condition="optimal",
+            objective=123.0, solve_time=1.5, last_failure=None,
         )
 
     threading.Thread(target=_finalize, daemon=True).start()
@@ -107,20 +99,12 @@ def test_sse_done_terminal_status_passes_through_immediately(client):
     # When status is ALREADY terminal at sentinel time, `done` fires without
     # waiting (the common path) and carries a failure card when present.
     q = sim.BufferedLogQueue()
-    fail = {
-        "category": "infeasible",
-        "title": "No feasible solution",
-        "hint": "Relax a binding limit.",
-        "detail": "infeasible",
-    }
+    fail = {"category": "infeasible", "title": "No feasible solution",
+            "hint": "Relax a binding limit.", "detail": "infeasible"}
     _write_state(
         PyPSAService.get_active_context(),
-        status="failed",
-        condition="infeasible",
-        objective=None,
-        solve_time=0.3,
-        last_failure=fail,
-        log_queue=q,
+        status="failed", condition="infeasible", objective=None,
+        solve_time=0.3, last_failure=fail, log_queue=q,
     )
     q.put(None)
 

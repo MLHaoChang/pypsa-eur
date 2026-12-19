@@ -11,7 +11,6 @@ contracts). Every difference the model explains is a cause with a computed
 amount. What is left is `unattributed`; above the threshold (default 5 %) it
 raises the `billing_gap_unexplained` warn gate.
 """
-
 from __future__ import annotations
 
 import copy
@@ -30,52 +29,22 @@ from services.commercial import lp_bindings as L
 from tests.fixtures.investment_case.edge_15min import build_edge_15min
 from tests.test_commercial_objective_reconciliation import CASES, TOU
 
-FIXED = {
-    "id": "standing",
-    "kind": "fixed",
-    "unit": "per_month",
-    "periods": [{"name": "all", "rate": 250.0}],
-}
-KVA = {
-    "id": "kva",
-    "kind": "capacity",
-    "unit": "per_kva_year",
-    "periods": [{"name": "all", "rate": 20.0}],
-}
-NONCONVEX = {
-    "id": "falling",
-    "kind": "energy",
-    "unit": "per_kwh",
-    "measured_on": "import",
-    "periods": [{"name": "all", "rate": 0.0}],
-    "tiers": [{"threshold": 0, "rate": 0.08}, {"threshold": 200_000, "rate": 0.03}],
-}
-NET = {
-    "id": "net",
-    "kind": "energy",
-    "unit": "per_kwh",
-    "measured_on": "net",
-    "periods": [{"name": "all", "rate": 0.01}],
-}
-LEASE = {
-    "type": "lease",
-    "id": "lease1",
-    "lessor": "Leasing GmbH",
-    "lessee": "site",
-    "annual_payment": 52_000.0,
-    "tenor_years": 10,
-    "asset_ids": ["bess"],
-}
+FIXED = {"id": "standing", "kind": "fixed", "unit": "per_month",
+         "periods": [{"name": "all", "rate": 250.0}]}
+KVA = {"id": "kva", "kind": "capacity", "unit": "per_kva_year",
+       "periods": [{"name": "all", "rate": 20.0}]}
+NONCONVEX = {"id": "falling", "kind": "energy", "unit": "per_kwh", "measured_on": "import",
+             "periods": [{"name": "all", "rate": 0.0}],
+             "tiers": [{"threshold": 0, "rate": 0.08}, {"threshold": 200_000, "rate": 0.03}]}
+NET = {"id": "net", "kind": "energy", "unit": "per_kwh", "measured_on": "net",
+       "periods": [{"name": "all", "rate": 0.01}]}
+LEASE = {"type": "lease", "id": "lease1", "lessor": "Leasing GmbH", "lessee": "site",
+         "annual_payment": 52_000.0, "tenor_years": 10, "asset_ids": ["bess"]}
 
 
 def _tariff(*items):
-    return {
-        "id": "t",
-        "name": "t",
-        "jurisdiction": "DE",
-        "valid_from": "2029-01-01",
-        "items": [copy.deepcopy(i) for i in items],
-    }
+    return {"id": "t", "name": "t", "jurisdiction": "DE", "valid_from": "2029-01-01",
+            "items": [copy.deepcopy(i) for i in items]}
 
 
 def _edge():
@@ -90,14 +59,8 @@ def _solve(n, commercial, **kw):
 
     PyPSAService.set_network(n)
     cfg = SolverConfig(commercial=commercial, **kw)
-    status, cond = run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **k: None,
-    )
+    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
+                                  queue.SimpleQueue(), state_update=lambda **k: None)
     assert status in ("ok", "optimal"), (status, cond)
     return cfg
 
@@ -107,12 +70,8 @@ def _lines(n, commercial):
     the seam; here the generators' output is enough)."""
     cfg = CommercialConfig.model_validate(commercial)
     w = n.snapshot_weightings.objective.to_numpy(dtype=float)
-    inp = K.SettlementInputs(
-        period=None,
-        index=pd.DatetimeIndex(n.snapshots),
-        weights=w,
-        generators=n.generators_t.p,
-    )
+    inp = K.SettlementInputs(period=None, index=pd.DatetimeIndex(n.snapshots), weights=w,
+                             generators=n.generators_t.p)
     return [line for c in cfg.contracts for line in K.settle(c, inp)]
 
 
@@ -143,10 +102,8 @@ def test_every_lp_fixture_is_fully_attributed(case):
     if case == "windowed_tiers":
         (per,) = gap["periods"].values()
         tiers = per["tiers"]
-        lp = sum(
-            float(r["rate_eur_per_mwh"]) * float(r["q_mwh"])
-            for r in n.meta[L.META_TIERS].values()
-        )
+        lp = sum(float(r["rate_eur_per_mwh"]) * float(r["q_mwh"])
+                 for r in n.meta[L.META_TIERS].values())
         billed = bill.per_period[None].per_item_sampled["wtiers"]
         (cause,) = [c for c in tiers["causes"] if c["cause"] == "tier_allocation"]
         assert cause["amount"] == pytest.approx(billed - lp, rel=1e-9, abs=1e-6)
@@ -155,7 +112,7 @@ def test_every_lp_fixture_is_fully_attributed(case):
         (per,) = gap["periods"].values()
         causes = {c["cause"]: c for c in per["demand"]["causes"]}
         assert len(causes["months_not_established"]["months"]) == 10
-        assert causes["months_not_established"]["amount"] == 0.0  # sampled to sampled
+        assert causes["months_not_established"]["amount"] == 0.0   # sampled to sampled
     if isinstance(n.snapshots, pd.MultiIndex):
         # Disclosures belong to their own period (review L5).
         for p, per in gap["periods"].items():
@@ -179,10 +136,10 @@ def test_an_adder_mismatch_is_unattributed_and_raises_the_warn_gate(monkeypatch)
     _solve(n, commercial)
     monkeypatch.setattr(L, "_rates", real)
     bill = B.bill_site(n, commercial)
-    assert "config_changed_since_solve" not in bill.flags  # the config did not change
+    assert "config_changed_since_solve" not in bill.flags   # the config did not change
     gap = G.billing_vs_lp_gap(n, commercial, bill)
     energy = gap["periods"][None]["energy"]
-    assert energy["unattributed_pct"] == pytest.approx(20.0, rel=1e-6)  # 1 − 1/1.25
+    assert energy["unattributed_pct"] == pytest.approx(20.0, rel=1e-6)   # 1 − 1/1.25
     assert energy["causes"] == []
     (gate,) = gap["gates"]
     assert gate["gate"] == "billing_gap_unexplained"
@@ -202,12 +159,8 @@ def test_an_edited_tariff_is_attributed_to_the_config_change_without_a_gate():
     gap = G.billing_vs_lp_gap(n, edited, bill)
     energy = gap["periods"][None]["energy"]
     assert energy["gap"] > 0
-    assert energy["causes"] == [
-        {
-            "cause": "config_changed_since_solve",
-            "amount": pytest.approx(energy["gap"], rel=1e-12),
-        }
-    ]
+    assert energy["causes"] == [{"cause": "config_changed_since_solve",
+                                 "amount": pytest.approx(energy["gap"], rel=1e-12)}]
     assert energy["unattributed"] == pytest.approx(0.0, abs=1e-9)
     assert gap["gates"] == []
     assert "config_changed_since_solve" in gap["flags"]
@@ -219,31 +172,19 @@ def test_an_edited_tariff_is_attributed_to_the_config_change_without_a_gate():
 @pytest.mark.live_solve
 def test_fixed_items_and_items_outside_the_lp_are_causes_with_their_billed_amount():
     n = _edge()
-    commercial = {
-        "poc_link": "import",
-        "import_tariff": _tariff(TOU, FIXED, KVA),
-        "power_factor": 0.95,
-    }
+    commercial = {"poc_link": "import", "import_tariff": _tariff(TOU, FIXED, KVA),
+                  "power_factor": 0.95}
     _solve(n, commercial)
     bill = B.bill_site(n, commercial)
     res = bill.per_period[None]
     gap = G.billing_vs_lp_gap(n, commercial, bill)
     per = gap["periods"][None]
     assert per["fixed"]["lp"] == 0.0
-    assert per["fixed"]["causes"] == [
-        {
-            "cause": "fixed",
-            "item": "standing",
-            "amount": pytest.approx(res.per_item_sampled["standing"]),
-        }
-    ]
+    assert per["fixed"]["causes"] == [{"cause": "fixed", "item": "standing",
+                                       "amount": pytest.approx(res.per_item_sampled["standing"])}]
     (cap,) = per["capacity"]["causes"]
-    assert cap == {
-        "cause": "not_in_lp",
-        "item": "kva",
-        "reason": "per_kva_year_not_in_lp",
-        "amount": pytest.approx(res.per_item_sampled["kva"]),
-    }
+    assert cap == {"cause": "not_in_lp", "item": "kva", "reason": "per_kva_year_not_in_lp",
+                   "amount": pytest.approx(res.per_item_sampled["kva"])}
     assert per["fixed"]["unattributed"] == pytest.approx(0.0, abs=1e-9)
     assert per["capacity"]["unattributed"] == pytest.approx(0.0, abs=1e-9)
     assert gap["gates"] == []
@@ -261,7 +202,7 @@ def test_a_nonconvex_tier_is_the_billed_minus_the_lp_amount():
     (cause,) = tiers["causes"]
     assert cause["cause"] == "nonconvex_tier" and cause["item"] == "falling"
     assert cause["amount"] == pytest.approx(tiers["billed"] - tiers["lp"], rel=1e-9)
-    assert cause["amount"] != pytest.approx(0.0)  # the LP priced the first tier
+    assert cause["amount"] != pytest.approx(0.0)   # the LP priced the first tier
     # The predicted-tier adder is taken out of the energy kind: TOU alone.
     assert per["energy"]["unattributed_pct"] < 1e-6
     assert gap["gates"] == []
@@ -270,11 +211,7 @@ def test_a_nonconvex_tier_is_the_billed_minus_the_lp_amount():
 @pytest.mark.live_solve
 def test_a_settlement_only_contract_is_its_site_view_amount():
     n = _edge()
-    commercial = {
-        "poc_link": "import",
-        "import_tariff": _tariff(TOU),
-        "contracts": [LEASE],
-    }
+    commercial = {"poc_link": "import", "import_tariff": _tariff(TOU), "contracts": [LEASE]}
     _solve(n, commercial)
     bill = B.bill_site(n, commercial)
     lines = _lines(n, commercial)
@@ -283,13 +220,8 @@ def test_a_settlement_only_contract_is_its_site_view_amount():
     paid = sum(line.amount for line in lines)
     assert paid > 0
     assert c["lp"] == 0.0 and c["billed"] == pytest.approx(paid)
-    assert c["causes"] == [
-        {
-            "cause": "settlement_only",
-            "contract": "lease1",
-            "amount": pytest.approx(paid),
-        }
-    ]
+    assert c["causes"] == [{"cause": "settlement_only", "contract": "lease1",
+                            "amount": pytest.approx(paid)}]
     assert gap["gates"] == []
     # Without the settlement the contracts' billed side is unknown, never 0.
     none = G.billing_vs_lp_gap(n, commercial, bill)["periods"][None]["contracts"]
@@ -301,11 +233,8 @@ def test_a_settlement_only_contract_is_its_site_view_amount():
 def test_simultaneous_flows_on_a_net_item_are_the_net_split():
     n = _edge()
     n.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0, carrier="AC")
-    commercial = {
-        "poc_link": "import",
-        "export_link": "export",
-        "import_tariff": _tariff(TOU, NET),
-    }
+    commercial = {"poc_link": "import", "export_link": "export",
+                  "import_tariff": _tariff(TOU, NET)}
     _solve(n, commercial)
     # The dispatch as stored, with export beside import in some intervals: the
     # LP charged the net item on import, the meter nets per interval.
@@ -329,9 +258,7 @@ def test_an_lp_record_that_is_gone_is_not_established():
     n = _edge()
     commercial = {"poc_link": "import", "import_tariff": _tariff(TOU)}
     _solve(n, commercial)
-    n.links_t[L.ENERGY_PRICE_ATTR] = n.links_t[L.ENERGY_PRICE_ATTR].drop(
-        columns=["import"]
-    )
+    n.links_t[L.ENERGY_PRICE_ATTR] = n.links_t[L.ENERGY_PRICE_ATTR].drop(columns=["import"])
     bill = B.bill_site(n, commercial)
     gap = G.billing_vs_lp_gap(n, commercial, bill)
     energy = gap["periods"][None]["energy"]
@@ -354,13 +281,8 @@ def test_a_coarser_axis_than_the_settlement_carries_the_resolution_risk():
     idx = n.snapshots[::4]
     n.set_snapshots(idx)
     n.snapshot_weightings.loc[:, :] = 1.0
-    demand = {
-        "id": "demand",
-        "kind": "demand",
-        "unit": "per_kw_month",
-        "periods": [{"name": "all", "rate": 12.0}],
-        "measured_on": "import",
-    }
+    demand = {"id": "demand", "kind": "demand", "unit": "per_kw_month",
+              "periods": [{"name": "all", "rate": 12.0}], "measured_on": "import"}
     commercial = {"poc_link": "import", "import_tariff": _tariff(TOU, demand)}
     gap = G.billing_vs_lp_gap(n, commercial, B.bill_site(n, commercial))
     (risk,) = gap["resolution_risk"]
@@ -369,11 +291,9 @@ def test_a_coarser_axis_than_the_settlement_carries_the_resolution_risk():
 
 
 def test_the_gap_percentages_are_defined_on_known_amounts():
-    assert G._unattributed_pct(-10.0, 100.0, 110.0) == pytest.approx(
-        100.0 * 10.0 / 110.0
-    )
+    assert G._unattributed_pct(-10.0, 100.0, 110.0) == pytest.approx(100.0 * 10.0 / 110.0)
     assert G._unattributed_pct(0.0, 0.0, 0.0) == 0.0
-    assert G._gap_pct(0.0, 5.0) is None  # an LP of 0 with a bill: undefined
+    assert G._gap_pct(0.0, 5.0) is None      # an LP of 0 with a bill: undefined
     assert G._gap_pct(0.0, 0.0) == 0.0
     assert G._gap_pct(100.0, 110.0) == pytest.approx(10.0)
 
@@ -381,17 +301,9 @@ def test_the_gap_percentages_are_defined_on_known_amounts():
 # ── review round 1 ─────────────────────────────────────────────────────────
 
 
-FIT = {
-    "id": "fit",
-    "kind": "energy",
-    "unit": "per_kwh",
-    "measured_on": "export",
-    "direction": "revenue",
-    "periods": [
-        {"name": "day", "rate": 0.08, "start_hour": 8, "end_hour": 18},
-        {"name": "rest", "rate": 0.03},
-    ],
-}
+FIT = {"id": "fit", "kind": "energy", "unit": "per_kwh", "measured_on": "export",
+       "direction": "revenue", "periods": [{"name": "day", "rate": 0.08, "start_hour": 8,
+                                            "end_hour": 18}, {"name": "rest", "rate": 0.03}]}
 
 
 @pytest.mark.live_solve
@@ -399,31 +311,19 @@ def test_export_revenue_on_a_site_clock_is_fully_attributed():
     """L9: export items with TOU windows on Europe/Berlin."""
     n = _edge()
     n.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0, carrier="AC")
-    n.generators.loc["pv", "p_nom"] = 400.0  # a winter week with midday surplus
-    n.add(
-        "Generator",
-        "grid_sink",
-        bus="grid",
-        carrier="grid",
-        p_nom=500.0,
-        p_min_pu=-1.0,
-        p_max_pu=0.0,
-    )  # the grid takes the export
-    commercial = {
-        "poc_link": "import",
-        "export_link": "export",
-        "timezone": "Europe/Berlin",
-        "import_tariff": _tariff(TOU, FIT),
-    }
+    n.generators.loc["pv", "p_nom"] = 400.0      # a winter week with midday surplus
+    n.add("Generator", "grid_sink", bus="grid", carrier="grid", p_nom=500.0, p_min_pu=-1.0,
+          p_max_pu=0.0)                           # the grid takes the export
+    commercial = {"poc_link": "import", "export_link": "export", "timezone": "Europe/Berlin",
+                  "import_tariff": _tariff(TOU, FIT)}
     _solve(n, commercial)
     assert float(n.links_t.p0["export"].sum()) > 0
     gap = G.billing_vs_lp_gap(n, commercial, B.bill_site(n, commercial))
     energy = gap["periods"][None]["energy"]
     assert energy["unattributed_pct"] < 1e-6 and gap["gates"] == []
     assert energy["items"]["fit"]["billed"] < 0
-    assert energy["items"]["fit"]["lp"] == pytest.approx(
-        energy["items"]["fit"]["billed"], rel=1e-9
-    )
+    assert energy["items"]["fit"]["lp"] == pytest.approx(energy["items"]["fit"]["billed"],
+                                                         rel=1e-9)
 
 
 @pytest.mark.live_solve
@@ -432,9 +332,7 @@ def test_a_nonconvex_tier_without_its_committed_record_is_not_established():
     n = _edge()
     commercial = {"poc_link": "import", "import_tariff": _tariff(NONCONVEX)}
     _solve(n, commercial)
-    n.links_t[L.ENERGY_PRICE_ATTR] = n.links_t[L.ENERGY_PRICE_ATTR].drop(
-        columns=["import"]
-    )
+    n.links_t[L.ENERGY_PRICE_ATTR] = n.links_t[L.ENERGY_PRICE_ATTR].drop(columns=["import"])
     gap = G.billing_vs_lp_gap(n, commercial, B.bill_site(n, commercial))
     tiers = gap["periods"][None]["tiers"]
     assert tiers["lp"] is None and "lp_not_established" in tiers["flags"]
@@ -446,23 +344,13 @@ def test_a_config_change_is_scoped_to_the_kinds_whose_record_drifted():
     """M2: an edited TOU rate does not hide a demand-record mismatch, nor
     relabel the fixed item or a settlement-only contract."""
     n = _edge()
-    demand = {
-        "id": "demand",
-        "kind": "demand",
-        "unit": "per_kw_month",
-        "periods": [{"name": "all", "rate": 12.0}],
-        "measured_on": "import",
-    }
-    commercial = {
-        "poc_link": "import",
-        "import_tariff": _tariff(TOU, demand, FIXED),
-        "contracts": [LEASE],
-    }
+    demand = {"id": "demand", "kind": "demand", "unit": "per_kw_month",
+              "periods": [{"name": "all", "rate": 12.0}], "measured_on": "import"}
+    commercial = {"poc_link": "import", "import_tariff": _tariff(TOU, demand, FIXED),
+                  "contracts": [LEASE]}
     _solve(n, commercial)
     for v in n.meta[L.META_DEMAND].values():
-        v["billed_mw"] = (
-            float(v.get("billed_mw", v["peak_mw"])) * 0.7
-        )  # an LP-record bug
+        v["billed_mw"] = float(v.get("billed_mw", v["peak_mw"])) * 0.7   # an LP-record bug
     edited = copy.deepcopy(commercial)
     edited["import_tariff"]["items"][0]["periods"][2]["rate"] = 0.30
     bill = B.bill_site(n, edited)
@@ -490,9 +378,7 @@ def test_a_tier_record_that_does_not_match_the_dispatch_is_unattributed():
     tiers = gap["periods"][None]["tiers"]
     (cause,) = tiers["causes"]
     assert cause["amount"] is None
-    assert any(
-        f.startswith("tier_allocation_not_established:wtiers:") for f in tiers["flags"]
-    )
+    assert any(f.startswith("tier_allocation_not_established:wtiers:") for f in tiers["flags"])
     assert (None, "tiers") in {(g["period"], g["kind"]) for g in gap["gates"]}
 
 
@@ -500,15 +386,9 @@ def test_a_tier_record_that_does_not_match_the_dispatch_is_unattributed():
 def test_a_contract_without_settlement_lines_is_unknown_not_zero():
     """M4."""
     n = _edge()
-    commercial = {
-        "poc_link": "import",
-        "import_tariff": _tariff(TOU),
-        "contracts": [LEASE],
-    }
+    commercial = {"poc_link": "import", "import_tariff": _tariff(TOU), "contracts": [LEASE]}
     _solve(n, commercial)
-    gap = G.billing_vs_lp_gap(
-        n, commercial, B.bill_site(n, commercial), settlement_lines=[]
-    )
+    gap = G.billing_vs_lp_gap(n, commercial, B.bill_site(n, commercial), settlement_lines=[])
     c = gap["periods"][None]["contracts"]
     assert c["billed"] is None and "settlement_lines_missing:lease1" in c["flags"]
 
@@ -517,25 +397,15 @@ def test_a_contract_without_settlement_lines_is_unknown_not_zero():
 def test_contracts_compare_without_an_import_tariff():
     """L6: a dispatch PPA's LP row against its settlement, no tariff."""
     n = _edge()
-    ppa = {
-        "type": "ppa",
-        "id": "ppa1",
-        "kind": "pay_as_produced",
-        "price": 10.0,
-        "tenor_years": 10,
-        "seller": "Solar BV",
-        "buyer": "site",
-        "asset_ids": ["pv"],
-        "changes_dispatch": True,
-    }
-    n.generators.loc["grid_supply", "marginal_cost"] = 50.0  # the PV runs at 10
+    ppa = {"type": "ppa", "id": "ppa1", "kind": "pay_as_produced", "price": 10.0,
+           "tenor_years": 10, "seller": "Solar BV", "buyer": "site", "asset_ids": ["pv"],
+           "changes_dispatch": True}
+    n.generators.loc["grid_supply", "marginal_cost"] = 50.0   # the PV runs at 10
     commercial = {"poc_link": "import", "contracts": [ppa]}
     _solve(n, commercial)
     bill = B.bill_site(n, commercial)
     assert bill.per_period == {}
-    gap = G.billing_vs_lp_gap(
-        n, commercial, bill, settlement_lines=_lines(n, commercial)
-    )
+    gap = G.billing_vs_lp_gap(n, commercial, bill, settlement_lines=_lines(n, commercial))
     c = gap["periods"][None]["contracts"]
     assert c["lp"] > 0 and c["lp"] == pytest.approx(c["billed"], rel=1e-9)
     assert set(gap["periods"][None]) == {"contracts"}
@@ -548,12 +418,9 @@ def test_an_energy_edit_does_not_hide_a_tier_record_mismatch(corrupt):
     R2 (rate and width guards on the windowed record)."""
     build, extra = CASES["windowed_tiers"]
     n = build()
-    commercial = {
-        "poc_link": "import",
-        **copy.deepcopy(
-            {**extra, "import_tariff": _tariff(TOU, *extra["import_tariff"]["items"])}
-        ),
-    }
+    commercial = {"poc_link": "import",
+                  **copy.deepcopy({**extra, "import_tariff": _tariff(
+                      TOU, *extra["import_tariff"]["items"])})}
     _solve(n, commercial)
     recs = list(n.meta[L.META_TIERS].values())
     if corrupt == "volume":
@@ -562,7 +429,7 @@ def test_an_energy_edit_does_not_hide_a_tier_record_mismatch(corrupt):
     elif corrupt == "rate":
         for v in recs:
             v["rate_eur_per_mwh"] = float(v["rate_eur_per_mwh"]) * 0.8
-    else:  # every window's volume moved to its cheapest tier: sums kept, widths broken
+    else:   # every window's volume moved to its cheapest tier: sums kept, widths broken
         by = {}
         for v in recs:
             by.setdefault((v["month"], v["period"]), []).append(v)
@@ -578,7 +445,5 @@ def test_an_energy_edit_does_not_hide_a_tier_record_mismatch(corrupt):
     gap = G.billing_vs_lp_gap(n, edited, bill)
     tiers = gap["periods"][None]["tiers"]
     assert all(c["cause"] != "config_changed_since_solve" for c in tiers["causes"])
-    assert any(
-        f.startswith("tier_allocation_not_established:wtiers:") for f in tiers["flags"]
-    )
+    assert any(f.startswith("tier_allocation_not_established:wtiers:") for f in tiers["flags"])
     assert (None, "tiers") in {(g["period"], g["kind"]) for g in gap["gates"]}

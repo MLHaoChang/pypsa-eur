@@ -12,7 +12,6 @@ autouse `_reset_chat_sessions` fixture below calls
 `chat_service._reset_sessions_for_tests()`, which folds in the metrics reset —
 so each test starts from a zeroed snapshot.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -45,14 +44,8 @@ class _FakeFinalMessage:
 
 
 class _FakeUsage:
-    def __init__(
-        self,
-        *,
-        input_tokens=10,
-        output_tokens=20,
-        cache_read_input_tokens=0,
-        cache_creation_input_tokens=0,
-    ):
+    def __init__(self, *, input_tokens=10, output_tokens=20,
+                  cache_read_input_tokens=0, cache_creation_input_tokens=0):
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
         self.cache_read_input_tokens = cache_read_input_tokens
@@ -122,15 +115,8 @@ def test_metrics_endpoint_shape(client):
     resp = client.get("/api/chat/metrics")
     assert resp.status_code == 200
     body = resp.json()
-    for key in (
-        "turns",
-        "retries",
-        "errors_by_kind",
-        "p50_ms",
-        "p95_ms",
-        "cumulative_tokens",
-        "samples",
-    ):
+    for key in ("turns", "retries", "errors_by_kind", "p50_ms", "p95_ms",
+                "cumulative_tokens", "samples"):
         assert key in body, f"missing metrics key {key!r}"
     assert isinstance(body["errors_by_kind"], dict)
     assert set(body["cumulative_tokens"]) == {"input", "output"}
@@ -139,16 +125,13 @@ def test_metrics_endpoint_shape(client):
 def test_metrics_increments_on_turn(tmp_projects_dir, install_network):
     """A happy-path turn bumps `turns` and accrues cumulative tokens + duration."""
     import pypsa
-
-    n = pypsa.Network()
-    n.add("Bus", "B1")
+    n = pypsa.Network(); n.add("Bus", "B1")
     install_network(n, name=None)
 
     session = chat_service.ChatSession()
     turn_events = [_text_event("hi")]
     turn_final = _FakeFinalMessage(
-        content=[_text_block("hi")],
-        usage=_FakeUsage(input_tokens=11, output_tokens=7),
+        content=[_text_block("hi")], usage=_FakeUsage(input_tokens=11, output_tokens=7),
     )
     client_fake = FakeAnthropicClient([(turn_events, turn_final)])
     list(chat_service.run_turn(session, "hello", client=client_fake))
@@ -164,9 +147,7 @@ def test_metrics_records_error_kind(tmp_projects_dir, monkeypatch, install_netwo
     """A missing-API-key turn records errors_by_kind['missing_api_key']."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     import pypsa
-
-    n = pypsa.Network()
-    n.add("Bus", "B1")
+    n = pypsa.Network(); n.add("Bus", "B1")
     install_network(n, name=None)
 
     session = chat_service.ChatSession()

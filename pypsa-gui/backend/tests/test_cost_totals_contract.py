@@ -13,7 +13,6 @@ Covers the three network shapes whose statistics frames differ in structure —
 flat, multi-period perfect foresight, multi-period myopic — because the
 period-level detection and years-weighting is where they would diverge.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -37,17 +36,10 @@ def _flat_network() -> pypsa.Network:
     n.add("Bus", "B")
     n.add("Carrier", "gas")
     n.add("Load", "L", bus="B", p_set=100.0)
-    n.add(
-        "Generator",
-        "g",
-        bus="B",
-        carrier="gas",
-        p_nom_extendable=True,
-        capital_cost=120.0,
-        marginal_cost=10.0,
-        p_nom_max=10_000.0,
-    )
-    n.add("Generator", "firm", bus="B", carrier="gas", p_nom=50.0, marginal_cost=200.0)
+    n.add("Generator", "g", bus="B", carrier="gas", p_nom_extendable=True,
+          capital_cost=120.0, marginal_cost=10.0, p_nom_max=10_000.0)
+    n.add("Generator", "firm", bus="B", carrier="gas", p_nom=50.0,
+          marginal_cost=200.0)
     return n
 
 
@@ -67,43 +59,20 @@ def _multi_period_network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Carrier", "solar")
     growth = {2030: 1.0, 2035: 1.25, 2040: 1.5}
-    n.add(
-        "Load",
-        "L",
-        bus="B",
-        p_set=pd.Series([100.0 * growth[p] for p, _ in n.snapshots], index=n.snapshots),
-    )
-    n.add(
-        "Generator",
-        "g",
-        bus="B",
-        carrier="gas",
-        p_nom_extendable=True,
-        capital_cost=120.0,
-        marginal_cost=10.0,
-        p_nom_max=10_000.0,
-    )
-    n.add(
-        "Generator",
-        "pv",
-        bus="B",
-        carrier="solar",
-        p_nom_extendable=True,
-        capital_cost=300.0,
-        marginal_cost=0.1,
-        p_nom_max=10_000.0,
-    )
-    n.add("Generator", "firm", bus="B", carrier="gas", p_nom=50.0, marginal_cost=200.0)
+    n.add("Load", "L", bus="B", p_set=pd.Series(
+        [100.0 * growth[p] for p, _ in n.snapshots], index=n.snapshots))
+    n.add("Generator", "g", bus="B", carrier="gas", p_nom_extendable=True,
+          capital_cost=120.0, marginal_cost=10.0, p_nom_max=10_000.0)
+    n.add("Generator", "pv", bus="B", carrier="solar", p_nom_extendable=True,
+          capital_cost=300.0, marginal_cost=0.1, p_nom_max=10_000.0)
+    n.add("Generator", "firm", bus="B", carrier="gas", p_nom=50.0,
+          marginal_cost=200.0)
     return n
 
 
 def _myopic_cfg() -> SolverConfig:
-    return SolverConfig(
-        solve_strategy="myopic",
-        multi_investment_periods=True,
-        investment_periods=PERIODS,
-        voll=0.0,
-    )
+    return SolverConfig(solve_strategy="myopic", multi_investment_periods=True,
+                        investment_periods=PERIODS, voll=0.0)
 
 
 def _solve_myopic(n: pypsa.Network, cfg: SolverConfig) -> None:
@@ -111,15 +80,8 @@ def _solve_myopic(n: pypsa.Network, cfg: SolverConfig) -> None:
     tmp.touch()
     try:
         status, condition, _ = _run_myopic_foresight(
-            n,
-            cfg,
-            lambda m: None,
-            merged_solver_options={},
-            extra_fn=None,
-            tmp_log=tmp,
-            stop_event=None,
-            iteration_undo=[],
-        )
+            n, cfg, lambda m: None, merged_solver_options={}, extra_fn=None,
+            tmp_log=tmp, stop_event=None, iteration_undo=[])
         assert (status, condition) == ("ok", "optimal")
     finally:
         tmp.unlink(missing_ok=True)
@@ -141,8 +103,7 @@ def test_flat_network_totals_agree(install_network):
     n.optimize(solver_name="highs")
     cfg = SolverConfig()
     assert horizon_system_cost(n, cfg) == pytest.approx(
-        _endpoint_total(n, install_network, cfg), rel=1e-9
-    )
+        _endpoint_total(n, install_network, cfg), rel=1e-9)
 
 
 def test_multi_period_perfect_foresight_totals_agree(install_network):
@@ -150,8 +111,7 @@ def test_multi_period_perfect_foresight_totals_agree(install_network):
     n.optimize(solver_name="highs", multi_investment_periods=True)
     cfg = SolverConfig(multi_investment_periods=True, investment_periods=PERIODS)
     assert horizon_system_cost(n, cfg) == pytest.approx(
-        _endpoint_total(n, install_network, cfg), rel=1e-9
-    )
+        _endpoint_total(n, install_network, cfg), rel=1e-9)
 
 
 def test_multi_period_myopic_totals_agree(install_network):
@@ -159,8 +119,7 @@ def test_multi_period_myopic_totals_agree(install_network):
     cfg = _myopic_cfg()
     _solve_myopic(n, cfg)
     assert horizon_system_cost(n, cfg) == pytest.approx(
-        _endpoint_total(n, install_network, cfg), rel=1e-9
-    )
+        _endpoint_total(n, install_network, cfg), rel=1e-9)
 
 
 def test_the_reported_objective_matches_the_economics_tab_for_myopic(install_network):
@@ -194,9 +153,9 @@ def test_uneven_period_weights_are_actually_applied(install_network):
     # (annual capital_cost / fom_cost scaled to the modelled share of a year),
     # just without the per-period years multiplier.
     from services.solver_service import with_periodized_cost_defaults
-
     with with_periodized_cost_defaults(n, cfg):
         unweighted = float(n.statistics().sum().sum())
     assert total > unweighted * 2.0, (
-        f"years-weighting looks absent: total={total:,.0f} vs raw sum {unweighted:,.0f}"
+        f"years-weighting looks absent: total={total:,.0f} vs raw sum "
+        f"{unweighted:,.0f}"
     )

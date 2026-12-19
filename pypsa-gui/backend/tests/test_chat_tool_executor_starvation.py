@@ -29,7 +29,6 @@ isolation stays an open item.
 
 Found by an independent QA review, 2026-09-12; ported from #59.
 """
-
 import threading
 import time
 
@@ -77,30 +76,20 @@ def _probe(monkeypatch, name: str, handler) -> None:
     would wait on a confirmation card (tests/test_uncatalogued_tool_tier.py),
     so the probe is declared like any real tool."""
     monkeypatch.setitem(chat_tools.DISPATCHERS, name, handler)
-    monkeypatch.setattr(
-        catalogue,
-        "TOOLS",
-        [
-            *catalogue.TOOLS,
-            {
-                "name": name,
-                "description": "Test probe. Safety: read",
-                "input_schema": {"type": "object", "properties": {}, "required": []},
-            },
-        ],
-    )
+    monkeypatch.setattr(catalogue, "TOOLS", [*catalogue.TOOLS, {
+        "name": name, "description": "Test probe. Safety: read",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    }])
 
 
 def _dispatch(tool_name: str):
     """Drive one tool_use through the real dispatch path; return (frames, results)."""
     collector: list[dict] = []
-    frames = list(
-        chat_service._dispatch_real_tool_call(
-            chat_service.ChatSession(),
-            {"id": "t1", "name": tool_name, "input": {}},
-            collector,
-        )
-    )
+    frames = list(chat_service._dispatch_real_tool_call(
+        chat_service.ChatSession(),
+        {"id": "t1", "name": tool_name, "input": {}},
+        collector,
+    ))
     return frames, collector
 
 
@@ -109,8 +98,7 @@ def _errors(frames):
 
 
 def test_a_tool_reported_as_failed_is_never_run_afterwards(
-    saturated_pool,
-    monkeypatch,
+    saturated_pool, monkeypatch,
 ):
     """
     The headline. Read this as: the user approved a destructive tool, was told it
@@ -139,8 +127,7 @@ def test_a_tool_reported_as_failed_is_never_run_afterwards(
 
 
 def test_a_starved_tool_does_not_claim_it_exceeded_a_deadline(
-    saturated_pool,
-    monkeypatch,
+    saturated_pool, monkeypatch,
 ):
     """
     Accuracy of the report, separately from the execution bug.
@@ -168,8 +155,7 @@ def test_a_starved_tool_does_not_claim_it_exceeded_a_deadline(
 
 
 def test_the_execution_deadline_is_measured_from_the_handler_start(
-    saturated_pool,
-    monkeypatch,
+    saturated_pool, monkeypatch,
 ):
     """
     Queue time must not be charged to the handler.

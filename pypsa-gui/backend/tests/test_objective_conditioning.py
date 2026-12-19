@@ -7,7 +7,6 @@ cost coefficients and recommends a power-of-10 scale — used by the always-on
 the recommend-only-when-poor behaviour (so auto-scale is a no-op for healthy
 models) and the integration that an auto-scaled solve still reports € correctly.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -30,16 +29,10 @@ def test_healthy_network_recommends_no_scale():
     # marginal_cost ~50, capital_cost ~1e5 → geomean ~2e3, inside the healthy
     # band → recommended_scale is exactly 1.0 (auto-scale would be a no-op).
     n = _net()
-    n.add("Generator", "gas", bus="B1", carrier="gas", p_nom=200.0, marginal_cost=50.0)
-    n.add(
-        "Generator",
-        "wind",
-        bus="B1",
-        carrier="wind",
-        p_nom_extendable=True,
-        p_nom_max=500.0,
-        capital_cost=1.0e5,
-    )
+    n.add("Generator", "gas", bus="B1", carrier="gas",
+          p_nom=200.0, marginal_cost=50.0)
+    n.add("Generator", "wind", bus="B1", carrier="wind",
+          p_nom_extendable=True, p_nom_max=500.0, capital_cost=1.0e5)
     cond = _objective_conditioning(n)
     assert cond is not None
     assert cond["recommended_scale"] == 1.0, cond
@@ -51,15 +44,8 @@ def test_ill_conditioned_high_magnitude_recommends_downscale():
     # sub-1 power of 10 (clamped at 1e-6) to pull magnitudes back down.
     n = _net()
     for i in range(3):
-        n.add(
-            "Generator",
-            f"g{i}",
-            bus="B1",
-            carrier="gas",
-            p_nom_extendable=True,
-            p_nom_max=500.0,
-            capital_cost=1.0e9,
-        )
+        n.add("Generator", f"g{i}", bus="B1", carrier="gas",
+              p_nom_extendable=True, p_nom_max=500.0, capital_cost=1.0e9)
     cond = _objective_conditioning(n)
     assert cond is not None
     assert cond["recommended_scale"] < 1.0, cond
@@ -76,28 +62,15 @@ def test_insufficient_coefficients_returns_none():
 def test_card_shape():
     n = _net()
     n.add("Generator", "gas", bus="B1", p_nom=200.0, marginal_cost=50.0)
-    n.add(
-        "Generator",
-        "wind",
-        bus="B1",
-        p_nom_extendable=True,
-        p_nom_max=500.0,
-        capital_cost=1.0e5,
-    )
+    n.add("Generator", "wind", bus="B1", p_nom_extendable=True,
+          p_nom_max=500.0, capital_cost=1.0e5)
     cond = _objective_conditioning(n)
     assert set(cond.keys()) == {
-        "count",
-        "min",
-        "max",
-        "geomean",
-        "spread_log10",
-        "recommended_scale",
+        "count", "min", "max", "geomean", "spread_log10", "recommended_scale"
     }
 
 
-def test_auto_scale_run_keeps_objective_in_euros(
-    client, install_network, session_state
-):
+def test_auto_scale_run_keeps_objective_in_euros(client, install_network, session_state):
     # A feasible solve with auto_objective_scale=True must still report the
     # objective in € (the post-solve rescale divides the scale back out). We
     # don't assert a specific value (scale is data-dependent) — only that the

@@ -22,7 +22,6 @@ rules disagree:
 is Task 7's job: `Project.name` is `String(64)` but SQLite does not enforce it
 (constraint #1), so the two limits are enforced in different places.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -31,7 +30,6 @@ from services.safe_names import _MAX_LEN, safe_dir_name, unique_dir_name
 
 
 # ── safe_dir_name ────────────────────────────────────────────────────────────
-
 
 @pytest.mark.parametrize(
     "name",
@@ -66,16 +64,10 @@ def test_control_characters_are_replaced(name):
 @pytest.mark.parametrize(
     "name",
     [
-        "CON",
-        "PRN",
-        "AUX",
-        "NUL",
-        "COM1",
-        "COM9",
-        "LPT1",
-        "LPT9",
-        "CON.nc",  # the extension does NOT make it safe on Windows
-        "con",  # matching is case-insensitive
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM9", "LPT1", "LPT9",
+        "CON.nc",          # the extension does NOT make it safe on Windows
+        "con",             # matching is case-insensitive
         "nul.txt",
     ],
 )
@@ -83,10 +75,7 @@ def test_reserved_device_names_are_defused(name):
     result = safe_dir_name(name)
     stem = result.split(".")[0]
     assert stem.upper() not in {
-        "CON",
-        "PRN",
-        "AUX",
-        "NUL",
+        "CON", "PRN", "AUX", "NUL",
         *(f"COM{i}" for i in range(1, 10)),
         *(f"LPT{i}" for i in range(1, 10)),
     }
@@ -142,7 +131,6 @@ def test_truncation_cannot_leave_a_trailing_dot():
 
 # ── unique_dir_name ──────────────────────────────────────────────────────────
 
-
 def test_no_collision_returns_the_plain_name():
     assert unique_dir_name("Belgium Grid", []) == "Belgium Grid"
 
@@ -188,10 +176,7 @@ def test_taken_accepts_any_iterable():
     Annotated `Iterable[str]`, and the body iterates it. A one-shot generator
     must work, so the implementation may not iterate `taken` twice.
     """
-    assert (
-        unique_dir_name("Belgium Grid", (n for n in ["Belgium Grid"]))
-        == "Belgium Grid (2)"
-    )
+    assert unique_dir_name("Belgium Grid", (n for n in ["Belgium Grid"])) == "Belgium Grid (2)"
     assert unique_dir_name("Belgium Grid", {"Belgium Grid"}) == "Belgium Grid (2)"
     assert unique_dir_name("Belgium Grid", frozenset()) == "Belgium Grid"
 
@@ -203,7 +188,6 @@ def test_a_suffixed_name_is_never_a_reserved_device_name():
 
 
 # ── Unicode normalisation (review finding C1) ────────────────────────────────
-
 
 def test_nfc_and_nfd_forms_of_one_name_collide():
     """

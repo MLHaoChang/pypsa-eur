@@ -1,7 +1,6 @@
 """The PoC Link's state (H4): an open PoC (the island's normally open subsea
 tie) has no grid in operation, so the Investment detail hides the connection,
 tariff and export fields. Read-only."""
-
 from __future__ import annotations
 
 import pathlib
@@ -47,8 +46,7 @@ def test_the_route_reads_the_resident_network(client, reset_backend):
 
     install_network_into_backend(T.BUILDERS["eh_microgrid_staged"]())
     sim_router._state["solver_config"] = _solver_config_from_dict(
-        T.solver_config("eh_microgrid_staged")
-    )
+        T.solver_config("eh_microgrid_staged"))
     r = client.get("/api/simulation/commercial/poc")
     assert r.status_code == 200, r.text
     assert r.json() == {"poc_link": "subsea_tie", "open": True}
@@ -67,8 +65,7 @@ def test_the_route_never_waits_on_a_running_solve(client, reset_backend, monkeyp
 
     install_network_into_backend(T.BUILDERS["eh_microgrid_staged"]())
     sim_router._state["solver_config"] = _solver_config_from_dict(
-        T.solver_config("eh_microgrid_staged")
-    )
+        T.solver_config("eh_microgrid_staged"))
     monkeypatch.setattr(sim_router, "_POC_LOCK_WAIT_S", 0.5)
     held, done = threading.Event(), threading.Event()
 
@@ -85,11 +82,7 @@ def test_the_route_never_waits_on_a_running_solve(client, reset_backend, monkeyp
         r = client.get("/api/simulation/commercial/poc")
         assert time.monotonic() - start < 3.0
         assert r.status_code == 200
-        assert r.json() == {
-            "poc_link": "subsea_tie",
-            "open": None,
-            "reason": "network_busy",
-        }
+        assert r.json() == {"poc_link": "subsea_tie", "open": None, "reason": "network_busy"}
     finally:
         done.set()
         t.join()

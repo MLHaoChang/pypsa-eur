@@ -28,7 +28,6 @@ redactor is secrets-only by design and its docstring says bare addresses are
 intentionally left alone, because that pattern over-redacts project and
 component names. The repair belongs where the payload is built.
 """
-
 from __future__ import annotations
 
 import json
@@ -45,13 +44,10 @@ def _model_facing(result):
 
 
 def test_holder_email_does_not_reach_the_model(*_):
-    body = _model_facing(
-        {
-            "activated": "P",
-            "evicted": None,
-            "lock": {"holder_email": EMAIL, "yours": False},
-        }
-    )
+    body = _model_facing({
+        "activated": "P", "evicted": None,
+        "lock": {"holder_email": EMAIL, "yours": False},
+    })
     assert EMAIL not in body
     assert "holder_email" not in body
 
@@ -59,12 +55,9 @@ def test_holder_email_does_not_reach_the_model(*_):
 def test_the_lock_signal_itself_survives(*_):
     # Scrubbing the identity must not scrub the FACT. The model still needs
     # to know the project is held against this caller.
-    body = _model_facing(
-        {
-            "activated": "P",
-            "lock": {"holder_email": EMAIL, "yours": False},
-        }
-    )
+    body = _model_facing({
+        "activated": "P", "lock": {"holder_email": EMAIL, "yours": False},
+    })
     assert '"yours": false' in body.lower().replace(" ", " ")
     assert "activated" in body
 
@@ -72,15 +65,11 @@ def test_the_lock_signal_itself_survives(*_):
 def test_a_nested_holder_email_is_also_scrubbed():
     # The member travels inside `detail` on some payloads, so the scrub has
     # to be recursive rather than a top-level key check.
-    body = _model_facing(
-        {
-            "ok": False,
-            "detail": {
-                "error_kind": "project_locked",
-                "lock": {"holder_email": EMAIL, "yours": False},
-            },
-        }
-    )
+    body = _model_facing({
+        "ok": False,
+        "detail": {"error_kind": "project_locked",
+                   "lock": {"holder_email": EMAIL, "yours": False}},
+    })
     assert EMAIL not in body
 
 

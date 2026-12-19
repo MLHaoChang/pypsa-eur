@@ -6,7 +6,6 @@ passed against a never-reset deque and asserted nothing; an oracle that calls
 the helper it is checking is the same failure with better manners. The AST test
 below makes the independence mechanical rather than aspirational.
 """
-
 from __future__ import annotations
 
 import ast

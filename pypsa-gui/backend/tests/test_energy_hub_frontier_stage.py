@@ -5,7 +5,6 @@ Plan: docs/superpowers/plans/2026-09-26-eh-wire-skipped-stages.md WP2
 Spec: decision 3 (cost axis excludes shed, period basis on every cost field),
 decision 17 (budget), decision 18 (stage order).
 """
-
 from __future__ import annotations
 
 import queue
@@ -25,9 +24,7 @@ def _run(n, pack, *, stages, budget=30, cfg=None):
 
     PyPSAService.set_network(n)
     return S.run_eh_study(
-        n,
-        pack,
-        cfg or SolverConfig(voll=VOLL),
+        n, pack, cfg or SolverConfig(voll=VOLL),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -58,10 +55,8 @@ def test_ladder_trims_to_budget_keeping_the_target_point():
 
 @pytest.mark.parametrize("remaining", [0, 1])
 def test_ladder_skips_below_minimum_points(remaining):
-    assert (
-        S.frontier_point_count(remaining=remaining, budget_solves=30)
+    assert S.frontier_point_count(remaining=remaining, budget_solves=30) \
         < ST.MIN_EH_FRONTIER_POINTS
-    )
 
 
 def test_ladder_needs_a_positive_cap():
@@ -74,19 +69,16 @@ def test_ladder_needs_a_positive_cap():
 
 
 def _pack(cap: float):
-    return default_strong_grid_pack().model_copy(
-        update={
-            "availability": AvailabilityTarget(ens_cap_permyriad=cap),
-        }
-    )
+    return default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=cap),
+    })
 
 
 @pytest.mark.live_solve
 def test_frontier_stage_fills_points_with_shed_exclusion_and_period_basis():
     n = certifiable_weak_network()
-    report = _run(
-        n, _pack(10.0), stages=("apply_pack", "ens_solve", "frontier", "assemble")
-    )
+    report = _run(n, _pack(10.0),
+                  stages=("apply_pack", "ens_solve", "frontier", "assemble"))
     assert report.completeness["cost"] == "ok"
     assert report.completeness["frontier"] == "ok"
     sec = report.sections["frontier"]
@@ -119,12 +111,9 @@ def test_frontier_skipped_when_budget_cannot_afford_two_points():
     # cannot afford one is 2 (ens_solve takes 1 → 1 left). A requested stage
     # that produced nothing is not_established (spec §4), its record skipped.
     n = certifiable_weak_network()
-    report = _run(
-        n,
-        _pack(10.0),
-        stages=("apply_pack", "ens_solve", "frontier", "assemble"),
-        budget=2,
-    )
+    report = _run(n, _pack(10.0),
+                  stages=("apply_pack", "ens_solve", "frontier", "assemble"),
+                  budget=2)
     assert report.completeness["cost"] == "ok"
     assert report.completeness["frontier"] == "not_established"
     rec = next(s for s in report.pipeline.stages if s.stage == "frontier")
@@ -147,17 +136,12 @@ def test_stage_order_is_still_decision_18():
 
     assert tuple(S.DEFAULT_STAGES) == EH_PIPELINE_STAGES
     order = list(EH_PIPELINE_STAGES)
-    assert (
-        order.index("ens_solve")
-        < order.index("frontier")
-        < order.index("mc_certify")
-        < order.index("fmea_top")
+    assert order.index("ens_solve") < order.index("frontier") \
+        < order.index("mc_certify") < order.index("fmea_top") \
         < order.index("redundancy")
-    )
 
 
 # ── pack-level ladder / top-N (cleanup after WP2/WP3) ────────────────────
-
 
 def test_pack_defaults_match_stage_constants_and_engine_cap():
     from models.energy_hub import (
@@ -176,23 +160,15 @@ def test_pack_defaults_match_stage_constants_and_engine_cap():
     assert pack.fmea_top_n == DEFAULT_EH_FMEA_TOP_N
 
 
-@pytest.mark.parametrize(
-    "ladder",
-    [
-        (),
-        (1.0, 1.0, 2.0),
-        (1.0, -2.0, 4.0),
-        (1.0, float("inf"), 2.0),
-        tuple(float(i + 1) for i in range(13)),
-    ],
-)
+@pytest.mark.parametrize("ladder", [(), (1.0, 1.0, 2.0), (1.0, -2.0, 4.0),
+                                    (1.0, float("inf"), 2.0),
+                                    tuple(float(i + 1) for i in range(13))])
 def test_pack_refuses_an_unusable_frontier_ladder(ladder):
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        default_strong_grid_pack().model_validate(
-            {**default_strong_grid_pack().model_dump(), "frontier_ladder": ladder}
-        )
+        default_strong_grid_pack().model_validate({
+            **default_strong_grid_pack().model_dump(), "frontier_ladder": ladder})
 
 
 def test_pack_refuses_an_out_of_range_top_n():
@@ -200,9 +176,8 @@ def test_pack_refuses_an_out_of_range_top_n():
 
     for bad in (0, 51):
         with pytest.raises(ValidationError):
-            default_strong_grid_pack().model_validate(
-                {**default_strong_grid_pack().model_dump(), "fmea_top_n": bad}
-            )
+            default_strong_grid_pack().model_validate({
+                **default_strong_grid_pack().model_dump(), "fmea_top_n": bad})
 
 
 def test_trim_keeps_the_points_nearest_the_target_on_both_sides():
@@ -211,10 +186,12 @@ def test_trim_keeps_the_points_nearest_the_target_on_both_sides():
 
 
 def test_a_custom_ladder_is_used_and_needs_two_points():
-    targets = sorted(S.frontier_targets(10.0, 5, ladder=(3.0, 1.0, 0.3)), reverse=True)
+    targets = sorted(S.frontier_targets(10.0, 5, ladder=(3.0, 1.0, 0.3)),
+                     reverse=True)
     assert targets == pytest.approx([30.0, 10.0, 3.0])
     # Two points (×1 is always one) are the P12 minimum curve.
-    assert S.frontier_targets(10.0, 5, ladder=(2.0, 1.0)) == pytest.approx([10.0, 20.0])
+    assert S.frontier_targets(10.0, 5, ladder=(2.0, 1.0)) == pytest.approx(
+        [10.0, 20.0])
 
 
 @pytest.mark.live_solve
@@ -225,7 +202,7 @@ def test_the_pack_ladder_drives_the_study_frontier():
     payload = report.sections["frontier"].payload
     assert payload["targets_permyriad"] == pytest.approx([30.0, 10.0, 5.0])
     rec = next(s for s in report.pipeline.stages if s.stage == "frontier")
-    assert rec.solves_charged == 3  # no closing restore
+    assert rec.solves_charged == 3                  # no closing restore
 
 
 # ── owner's Q3 rule (2026-09-29): a curve from 2 points, a knee from 3 ─────
@@ -233,26 +210,18 @@ def test_the_pack_ladder_drives_the_study_frontier():
 # the engine's ``knee_index`` returns 0 whenever it is asked; the stage must
 # not ask (and must say why) below three solved points.
 
-
 def _ok_points_with_a_crossing(targets, n_ok):
     t = sorted(targets, reverse=True)[:n_ok]
     costs = [100.0, 1e9, 2e9][:n_ok]
     ens = [10.0, 9.0, 8.0][:n_ok]
     return {
         "points": [
-            {
-                "target_permyriad": t[i],
-                "status": "ok",
-                "period_basis": "single_period",
-                "point": {
-                    "total_system_cost_eur": costs[i],
-                    "achieved_ens_mwh": ens[i],
-                },
-            }
-            for i in range(n_ok)
-        ],
-        "warning": None,
-        "aborted": False,
+            {"target_permyriad": t[i], "status": "ok",
+             "period_basis": "single_period",
+             "point": {"total_system_cost_eur": costs[i],
+                       "achieved_ens_mwh": ens[i]}}
+            for i in range(n_ok)],
+        "warning": None, "aborted": False,
     }
 
 
@@ -261,19 +230,14 @@ def test_frontier_with_two_points_reports_the_curve_but_no_knee(monkeypatch):
     from services.adequacy import frontier as fr
 
     monkeypatch.setattr(
-        fr,
-        "run_frontier_sweep",
-        lambda net, lock, cfg, targets, **kw: _ok_points_with_a_crossing(targets, 2),
-    )
-    report = _run(
-        certifiable_weak_network(),
-        _pack(10.0),
-        stages=("apply_pack", "ens_solve", "frontier", "assemble"),
-    )
+        fr, "run_frontier_sweep",
+        lambda net, lock, cfg, targets, **kw: _ok_points_with_a_crossing(targets, 2))
+    report = _run(certifiable_weak_network(), _pack(10.0),
+                  stages=("apply_pack", "ens_solve", "frontier", "assemble"))
     sec = report.sections["frontier"]
-    assert report.completeness["frontier"] == "ok"  # curve from 2 points
+    assert report.completeness["frontier"] == "ok"          # curve from 2 points
     assert len([p for p in sec.payload["points"] if p["status"] == "ok"]) == 2
-    assert sec.payload["knee_index"] is None  # the knee needs 3
+    assert sec.payload["knee_index"] is None                # the knee needs 3
     assert sec.payload["knee_status"] == "not_established"
     assert "3" in sec.payload["knee_note"]
 
@@ -284,15 +248,10 @@ def test_frontier_with_three_points_reports_the_knee(monkeypatch):
     from services.adequacy import frontier as fr
 
     monkeypatch.setattr(
-        fr,
-        "run_frontier_sweep",
-        lambda net, lock, cfg, targets, **kw: _ok_points_with_a_crossing(targets, 3),
-    )
-    report = _run(
-        certifiable_weak_network(),
-        _pack(10.0),
-        stages=("apply_pack", "ens_solve", "frontier", "assemble"),
-    )
+        fr, "run_frontier_sweep",
+        lambda net, lock, cfg, targets, **kw: _ok_points_with_a_crossing(targets, 3))
+    report = _run(certifiable_weak_network(), _pack(10.0),
+                  stages=("apply_pack", "ens_solve", "frontier", "assemble"))
     p = report.sections["frontier"].payload
     assert p["knee_index"] == 0
     assert p["knee_status"] == "ok"

@@ -28,7 +28,6 @@ Determinism: the module-autouse fixture below neuters the dispatcher, so an
 enqueued job parks in `queued` forever and positions are stable. No LP is ever
 solved here — `test_solve_queue.py` covers the dispatcher itself.
 """
-
 from __future__ import annotations
 
 import queue
@@ -120,7 +119,9 @@ def _seed_user(session_local, org_id, *, email: str, role: str, super_admin: boo
         db.add(user)
         db.flush()
         db.add(
-            OrgMembership(id=uuid.uuid4(), user_id=user.id, org_id=org_id, role=role)
+            OrgMembership(
+                id=uuid.uuid4(), user_id=user.id, org_id=org_id, role=role
+            )
         )
         db.commit()
         return user.id
@@ -180,9 +181,7 @@ def org_member_client(_auth_db, seeded_identity):
 def _enqueue(test_client, install_network, name: str) -> dict:
     """Create a saved project owned by `test_client`'s org and queue it."""
     install_network(build_network(), name=name)
-    r = test_client.post(
-        f"/api/projects/{name}", params={"force": True, "rebind": True}
-    )
+    r = test_client.post(f"/api/projects/{name}", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
     r = test_client.post("/api/simulation/queue", json={"project_id": name})
     assert r.status_code == 200, r.text
@@ -384,12 +383,9 @@ def test_list_shows_a_project_shared_by_root_membership(
     from db.models import ProjectMembership
 
     theirs = _enqueue(client, install_network, "Alpha")
-    assert (
-        _by_id(org_member_client.get("/api/simulation/queue").json(), theirs["id"])[
-            "project_id"
-        ]
-        is None
-    )
+    assert _by_id(
+        org_member_client.get("/api/simulation/queue").json(), theirs["id"]
+    )["project_id"] is None
 
     _engine, session_local = _auth_db
     row = project_row("Alpha")
@@ -416,11 +412,7 @@ def test_list_shows_a_project_shared_by_root_membership(
 
 
 def test_list_queue_query_count_does_not_grow_with_the_job_count(
-    client,
-    other_org_client,
-    org_member_client,
-    install_network,
-    tmp_projects_dir,
+    client, other_org_client, org_member_client, install_network, tmp_projects_dir,
     count_queries,
 ):
     """
@@ -592,8 +584,7 @@ def test_clear_finished_also_deletes_the_persisted_row(
 
 
 def test_clear_finished_deletes_a_non_resident_persisted_row(
-    client,
-    super_admin_client,
+    client, super_admin_client,
 ):
     """
     Review round 1, Important 1: the FIRST version of the clear_finished fix
@@ -615,12 +606,8 @@ def test_clear_finished_deletes_a_non_resident_persisted_row(
     from services import solve_job_store
     from services.solve_queue import SolveJob
 
-    orphan = SolveJob(
-        id=uuid.uuid4(), project_id="NeverResident", enqueued_at=time.time()
-    )
-    solve_job_store.record_enqueued(
-        orphan, enqueued_by_user_id=None, solver_config_json=None
-    )
+    orphan = SolveJob(id=uuid.uuid4(), project_id="NeverResident", enqueued_at=time.time())
+    solve_job_store.record_enqueued(orphan, enqueued_by_user_id=None, solver_config_json=None)
     orphan.status = "interrupted"
     orphan.condition = "process_exited"
     orphan.finished_at = time.time()
@@ -820,11 +807,7 @@ def test_unkeyed_job_is_redacted_under_auth(client, install_network, tmp_project
 
 
 def test_another_orgs_history_cannot_evict_the_callers_own(
-    client,
-    other_org_client,
-    install_network,
-    tmp_projects_dir,
-    monkeypatch,
+    client, other_org_client, install_network, tmp_projects_dir, monkeypatch,
 ):
     """
     The persisted-history cap was applied globally BEFORE the visibility

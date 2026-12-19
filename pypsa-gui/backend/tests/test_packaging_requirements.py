@@ -28,7 +28,6 @@ and friends run in the pixi environment, where all six modules are present. No
 test executing against pixi can observe this defect — the difference lives in
 the packaging manifest, so the check has to read the manifest.
 """
-
 from __future__ import annotations
 
 import ast
@@ -164,18 +163,14 @@ def _catches_import_error(handler: ast.ExceptHandler) -> bool:
     names = caught.elts if isinstance(caught, ast.Tuple) else [caught]
     for node in names:
         if isinstance(node, ast.Name) and node.id in {
-            "ImportError",
-            "ModuleNotFoundError",
-            "Exception",
-            "BaseException",
+            "ImportError", "ModuleNotFoundError", "Exception", "BaseException",
         }:
             return True
     return False
 
 
-def _collect(
-    node: ast.AST, guarded: bool, out: dict[str, set[tuple[str, bool]]], where: str
-) -> None:
+def _collect(node: ast.AST, guarded: bool, out: dict[str, set[tuple[str, bool]]],
+             where: str) -> None:
     """
     Walk `node`, recording every import as (file, guarded).
 
@@ -186,14 +181,14 @@ def _collect(
     """
     for child in ast.iter_child_nodes(node):
         if isinstance(child, ast.Try):
-            protected = guarded or any(_catches_import_error(h) for h in child.handlers)
+            protected = guarded or any(
+                _catches_import_error(h) for h in child.handlers
+            )
             # Wrap each statement so the walk visits the statement itself:
             # `_collect` looks at children, and an import placed directly in a
             # try body has none.
             for stmt in child.body:
-                _collect(
-                    ast.Module(body=[stmt], type_ignores=[]), protected, out, where
-                )
+                _collect(ast.Module(body=[stmt], type_ignores=[]), protected, out, where)
             for stmt in child.orelse + child.finalbody:
                 _collect(ast.Module(body=[stmt], type_ignores=[]), guarded, out, where)
             for handler in child.handlers:
@@ -267,7 +262,8 @@ def test_every_unguarded_third_party_import_is_pinned_for_the_build():
 
     assert not problems, (
         "These modules will NOT be in the frozen app, and nothing catches "
-        "their absence — the feature 500s at runtime:\n  " + "\n  ".join(problems)
+        "their absence — the feature 500s at runtime:\n  "
+        + "\n  ".join(problems)
     )
 
 
@@ -280,7 +276,8 @@ def test_every_optional_dependency_has_a_recorded_consequence():
     undocumented = sorted(
         module
         for module, sites in _shipped_imports().items()
-        if all(guarded for _, guarded in sites) and module not in OPTIONAL_AT_RUNTIME
+        if all(guarded for _, guarded in sites)
+        and module not in OPTIONAL_AT_RUNTIME
     )
 
     assert not undocumented, (
@@ -341,7 +338,9 @@ def test_a_guard_that_does_not_catch_importerror_is_not_a_guard():
     protects = ast.parse("try:\n import x\nexcept ImportError:\n pass").body[0]
     does_not = ast.parse("try:\n import x\nexcept ValueError:\n pass").body[0]
     bare = ast.parse("try:\n import x\nexcept:\n pass").body[0]
-    tupled = ast.parse("try:\n import x\nexcept (OSError, ImportError):\n pass").body[0]
+    tupled = ast.parse(
+        "try:\n import x\nexcept (OSError, ImportError):\n pass"
+    ).body[0]
 
     assert _catches_import_error(protects.handlers[0])
     assert not _catches_import_error(does_not.handlers[0])
@@ -406,12 +405,7 @@ def test_the_spec_ships_the_generic_defaults_pack_data():
 
     text = SPEC.read_text(encoding="utf-8")
     assert '"services/library/defaults_pack/versions"' in text
-    assert VERSIONS_DIR.parts[-4:] == (
-        "services",
-        "library",
-        "defaults_pack",
-        "versions",
-    )
+    assert VERSIONS_DIR.parts[-4:] == ("services", "library", "defaults_pack", "versions")
     assert any(VERSIONS_DIR.iterdir())
 
 
@@ -483,21 +477,12 @@ def test_the_decision_studys_template_and_library_are_in_the_spec_and_the_bundle
     """
     datas = _spec_backend_datas()
     assert datas.get("templates/decision_report.html.j2") == "templates", datas
-    assert datas.get("study_library/load_profiles") == "study_library/load_profiles", (
-        datas
-    )
+    assert datas.get("study_library/load_profiles") == "study_library/load_profiles", datas
     assert "study_library" not in datas, datas
     expected = set(_check_bundle().EXPECTED)
-    assert {
-        "decision_report.html.j2",
-        "study_library",
-        "load_profiles",
-        "commercial_office.csv",
-        "industrial_two_shift.csv",
-    } <= expected
-    assert (
-        not {"technology_costs.csv", "tariffs.csv", "finance_defaults.yaml"} & expected
-    )
+    assert {"decision_report.html.j2", "study_library", "load_profiles",
+            "commercial_office.csv", "industrial_two_shift.csv"} <= expected
+    assert not {"technology_costs.csv", "tariffs.csv", "finance_defaults.yaml"} & expected
     shipped = {p.name for p in (BACKEND / "study_library").iterdir()}
     assert shipped == {"load_profiles"}, shipped
 
@@ -543,12 +528,9 @@ def test_the_decision_studys_data_resolves_in_a_frozen_layout(tmp_path):
     frozen.mkdir(parents=True)
     modules = {}
     for name in ("render_html", "packs"):
-        shutil.copy2(
-            BACKEND / "services" / "study" / f"{name}.py", frozen / f"{name}.py"
-        )
+        shutil.copy2(BACKEND / "services" / "study" / f"{name}.py", frozen / f"{name}.py")
         spec = importlib.util.spec_from_file_location(
-            f"_frozen_probe_{name}", frozen / f"{name}.py"
-        )
+            f"_frozen_probe_{name}", frozen / f"{name}.py")
         module = importlib.util.module_from_spec(spec)
         # dataclasses resolve their annotations through `sys.modules`
         sys.modules[spec.name] = module
@@ -565,11 +547,8 @@ def test_the_decision_studys_data_resolves_in_a_frozen_layout(tmp_path):
 
     profiles = packs._PROFILE_DIR
     assert profiles == meipass / "study_library" / "load_profiles"
-    shipped = {
-        p.name
-        for p in (BACKEND / "study_library" / "load_profiles").iterdir()
-        if p.is_file()
-    }
+    shipped = {p.name for p in (BACKEND / "study_library" / "load_profiles").iterdir()
+               if p.is_file()}
     assert shipped and shipped <= {p.name for p in profiles.iterdir()}
 
 
@@ -594,9 +573,8 @@ def test_python_docx_ships_its_templates_and_renders_in_a_frozen_layout(tmp_path
 
     meipass = tmp_path / "_MEIPASS"
     source = Path(importlib.util.find_spec("docx").origin).parent
-    shutil.copytree(
-        source, meipass / "docx", ignore=shutil.ignore_patterns("__pycache__")
-    )
+    shutil.copytree(source, meipass / "docx",
+                    ignore=shutil.ignore_patterns("__pycache__"))
     from tests.test_study_decision_report import _report
 
     report_json = tmp_path / "report.json"
@@ -614,20 +592,13 @@ def test_python_docx_ships_its_templates_and_renders_in_a_frozen_layout(tmp_path
         "doc.sections[0].header.paragraphs[0].text = 'header'   # parts/../templates\n"
         f"pathlib.Path({str(out)!r}).write_bytes(render_docx(r, charts={{}}))\n"
     )
-    proc = subprocess.run(
-        [sys.executable, "-c", probe],
-        capture_output=True,
-        text=True,
-        cwd=str(tmp_path),
-        timeout=300,
-    )
+    proc = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True,
+                          cwd=str(tmp_path), timeout=300)
     assert proc.returncode == 0, proc.stderr[-2000:]
     import docx
 
     doc = docx.Document(str(out))
     assert any(t.rows[0].cells[0].text == "Assumption" for t in doc.tables)
-
-
 def _guarded_gridspine_modules() -> set[str]:
     """Every `gridspine.*` module the backend's import guard names.
 
@@ -672,7 +643,9 @@ def test_the_spec_names_every_gridspine_module_the_backend_guard_imports():
     """
     text = SPEC.read_text(encoding="utf-8")
     missing = sorted(
-        module for module in _guarded_gridspine_modules() if f'"{module}"' not in text
+        module
+        for module in _guarded_gridspine_modules()
+        if f'"{module}"' not in text
     )
     assert not missing, (
         "pypsa-gui.spec's hiddenimports does not name "

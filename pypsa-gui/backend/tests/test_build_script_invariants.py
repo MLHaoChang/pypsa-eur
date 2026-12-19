@@ -26,9 +26,7 @@ def script_text() -> str:
     return SCRIPT.read_text(encoding="utf-8")
 
 
-def test_launch_instruction_uses_an_absolute_path_not_the_app_name(
-    script_text: str,
-) -> None:
+def test_launch_instruction_uses_an_absolute_path_not_the_app_name(script_text: str) -> None:
     """`open -a 'PyPSA Studio'` starts the WRONG bundle after a build.
 
     `-a` asks LaunchServices to resolve the name, and building registers the
@@ -100,6 +98,4 @@ def test_gate_runs_after_the_spa_build_and_before_the_freeze(script_text: str) -
         "the gate runs before the SPA is built, so the local-mode e2e tests "
         "skip and the suite reads green without covering the packaged seam"
     )
-    assert gate < freeze, (
-        "the gate runs after the freeze, wasting a build on a red suite"
-    )
+    assert gate < freeze, "the gate runs after the freeze, wasting a build on a red suite"

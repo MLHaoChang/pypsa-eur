@@ -21,7 +21,6 @@ Covers:
       asserted there is containment: the directory stays under the
       projects root.
 """
-
 from __future__ import annotations
 
 import json
@@ -114,7 +113,6 @@ def _force_cleanup(*names: str) -> None:
 
 # ── Test 1 — happy path: project renamed, metadata refreshed ────────────────
 
-
 def test_happy_path() -> None:
     print("\n[1] rename renames the project + refreshes metadata.json")
     old_name = "_qa_rename_src"
@@ -129,11 +127,7 @@ def test_happy_path() -> None:
         _force_cleanup(old_name, new_name)
         return
     info = r.json()
-    _step(
-        "response.name == new_name",
-        info.get("name") == new_name,
-        f"got {info.get('name')}",
-    )
+    _step("response.name == new_name", info.get("name") == new_name, f"got {info.get('name')}")
 
     # On disk. The old assertions here were "old dir removed / new dir exists",
     # which is LOCAL-mode behaviour: `project_registry._may_move_directory` only
@@ -146,32 +140,28 @@ def test_happy_path() -> None:
     dest = _project_dir(new_name)
     _step("renamed project resolves to a directory", dest is not None)
     _step("its directory exists", dest is not None and dest.exists())
-    _step(
-        "its directory still holds network.nc",
-        dest is not None and (dest / "network.nc").exists(),
-    )
+    _step("its directory still holds network.nc",
+          dest is not None and (dest / "network.nc").exists())
     _step("the old name resolves to nothing", _project_dir(old_name) is None)
 
     # metadata.json was refreshed with the new name.
     meta = _meta_of(new_name)
     if meta is not None:
-        _step(
-            "metadata.json.name == new_name",
-            meta.get("name") == new_name,
-            f"got {meta.get('name')!r}",
-        )
+        _step("metadata.json.name == new_name",
+              meta.get("name") == new_name, f"got {meta.get('name')!r}")
     else:
         _step("metadata.json exists for the renamed project", False)
 
     # Old path is gone → 404 via GET; new path works.
-    _step("GET old → 404", client.get(f"/api/projects/{old_name}").status_code == 404)
-    _step("GET new → 200", client.get(f"/api/projects/{new_name}").status_code == 200)
+    _step("GET old → 404",
+          client.get(f"/api/projects/{old_name}").status_code == 404)
+    _step("GET new → 200",
+          client.get(f"/api/projects/{new_name}").status_code == 200)
 
     _force_cleanup(old_name, new_name)
 
 
 # ── Test 2 — in-memory n.name syncs when renaming the active project ─────────
-
 
 def test_in_memory_name_sync() -> None:
     print("\n[2] in-memory n.name updates when renaming the active project")
@@ -188,11 +178,8 @@ def test_in_memory_name_sync() -> None:
     # a different context from the one the client's requests resolve to — and
     # asserting on the wrong one makes a working rename hook look like a no-op.
     ctx = qa_support.session_context()
-    _step(
-        "the client's context is bound to the saved project",
-        ctx.loaded_project == old_name,
-        f"got {ctx.loaded_project!r}",
-    )
+    _step("the client's context is bound to the saved project",
+          ctx.loaded_project == old_name, f"got {ctx.loaded_project!r}")
     ctx.network.name = old_name  # the hook keys off the bound project, not this
     _step("pre-rename n.name == old_name", ctx.network.name == old_name)
 
@@ -201,17 +188,13 @@ def test_in_memory_name_sync() -> None:
     _step("HTTP 200", r.status_code == 200, f"got {r.status_code}")
     if r.status_code == 200:
         live2 = qa_support.session_context().network
-        _step(
-            "post-rename n.name == new_name",
-            live2.name == new_name,
-            f"got {live2.name!r}",
-        )
+        _step("post-rename n.name == new_name",
+              live2.name == new_name, f"got {live2.name!r}")
 
     _force_cleanup(old_name, new_name)
 
 
 # ── Test 3 — child scenarios reparented ──────────────────────────────────────
-
 
 def test_child_reparent() -> None:
     print("\n[3] direct-child scenarios are reparented")
@@ -236,9 +219,7 @@ def test_child_reparent() -> None:
 
     def _branch(base: str, name: str) -> None:
         r = client.post(f"/api/projects/{base}/scenarios", json={"name": name})
-        assert r.status_code == 201, (
-            f"branch {name} off {base}: {r.status_code} {r.text[:200]}"
-        )
+        assert r.status_code == 201, f"branch {name} off {base}: {r.status_code} {r.text[:200]}"
 
     _branch(parent, child)
     _branch(child, grandchild)
@@ -248,12 +229,9 @@ def test_child_reparent() -> None:
     def _parent_of_now(name: str) -> str | None:
         meta = _meta_of(name)
         return None if meta is None else meta.get("parent_project")
-
-    _step(
-        f"PRE: child's parent_project is set to '{parent}'",
-        _parent_of_now(child) == parent,
-        f"got {_parent_of_now(child)!r}",
-    )
+    _step(f"PRE: child's parent_project is set to '{parent}'",
+          _parent_of_now(child) == parent,
+          f"got {_parent_of_now(child)!r}")
 
     client = qa_support.client()
     r = client.post(f"/api/projects/{parent}/rename", json={"new_name": new_parent})
@@ -266,22 +244,17 @@ def test_child_reparent() -> None:
         meta = _meta_of(name)
         return None if meta is None else meta.get("parent_project")
 
-    _step(
-        "child's parent_project updated → new_parent",
-        _parent_of(child) == new_parent,
-        f"got {_parent_of(child)!r}",
-    )
-    _step(
-        "grandchild's parent_project unchanged (was child, still child)",
-        _parent_of(grandchild) == child,
-        f"got {_parent_of(grandchild)!r}",
-    )
+    _step("child's parent_project updated → new_parent",
+          _parent_of(child) == new_parent,
+          f"got {_parent_of(child)!r}")
+    _step("grandchild's parent_project unchanged (was child, still child)",
+          _parent_of(grandchild) == child,
+          f"got {_parent_of(grandchild)!r}")
 
     _force_cleanup(parent, new_parent, child, grandchild)
 
 
 # ── Test 4 — error paths ────────────────────────────────────────────────────
-
 
 def test_error_paths() -> None:
     print("\n[4] error paths: 404 / 409 / 400")
@@ -294,9 +267,7 @@ def test_error_paths() -> None:
     client = qa_support.client()
 
     # 404 — source missing.
-    r = client.post(
-        "/api/projects/_does_not_exist_xyz/rename", json={"new_name": "anything"}
-    )
+    r = client.post("/api/projects/_does_not_exist_xyz/rename", json={"new_name": "anything"})
     _step("404 for missing source", r.status_code == 404, f"got {r.status_code}")
 
     # 409 — target already exists.
@@ -328,19 +299,14 @@ def test_error_paths() -> None:
         _step("traversal-shaped name rejected outright", True, f"got {r.status_code}")
         escaped_as = name
     else:
-        _step(
-            "traversal-shaped name accepted (see the finding)",
-            r.status_code == 200,
-            f"got {r.status_code}: {r.text[:160]}",
-        )
+        _step("traversal-shaped name accepted (see the finding)",
+              r.status_code == 200, f"got {r.status_code}: {r.text[:160]}")
         escaped_as = "../escape"
     landed = _project_dir(escaped_as)
     root = pathlib.Path(get_settings().projects_root).resolve()
-    _step(
-        "the project directory stays inside the projects root",
-        landed is not None and landed.resolve().is_relative_to(root),
-        f"dir={landed} root={root}",
-    )
+    _step("the project directory stays inside the projects root",
+          landed is not None and landed.resolve().is_relative_to(root),
+          f"dir={landed} root={root}")
 
     _force_cleanup(name, other, escaped_as)
 

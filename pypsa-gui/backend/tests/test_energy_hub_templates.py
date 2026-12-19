@@ -5,7 +5,6 @@ Each template must be usable straight away: feasible, tagged, carrying the
 outage data its archetype needs, and arriving in a new project with its
 stress registry, solver settings (VOLL) and study metadata.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -39,17 +38,14 @@ def _optimize(n):
         probe.snapshots.name = "snapshot"
     from services.adequacy.energization import apply_energization
 
-    apply_energization(probe)  # as run_simulation does
+    apply_energization(probe)                     # as run_simulation does
     # A committable process unit is planned as the app does (process_uc auto): linearised, or plain on the
     # year base.
     from services.solver.process_uc import planning_uc_kwargs, relax_for_plan
 
     relax_for_plan(probe, None)
-    status, cond = probe.optimize(
-        solver_name="highs",
-        multi_investment_periods=_multi(n),
-        **planning_uc_kwargs(probe, None),
-    )
+    status, cond = probe.optimize(solver_name="highs", multi_investment_periods=_multi(n),
+                                  **planning_uc_kwargs(probe, None))
     return probe, status, cond
 
 
@@ -81,18 +77,12 @@ def test_readiness_predicts_every_default_stage_runs(tid):
         _PACK_FACTORY,
         apply_pack_overrides,
     )
-
     meta = T.TEMPLATE_META[tid]
-    pack = apply_pack_overrides(
-        _PACK_FACTORY[meta["recommended_archetype"]](), meta["pack_overrides"]
-    )
-    ready = eh_readiness(
-        T.BUILDERS[tid](),
-        pack,
-        budget_solves=30,
-        voll=T.SOLVER_CONFIG["voll"],
-        dtc_attribution=meta["dtc_attribution"],
-    )
+    pack = apply_pack_overrides(_PACK_FACTORY[meta["recommended_archetype"]](),
+                                meta["pack_overrides"])
+    ready = eh_readiness(T.BUILDERS[tid](), pack, budget_solves=30,
+                         voll=T.SOLVER_CONFIG["voll"],
+                         dtc_attribution=meta["dtc_attribution"])
     requested = [r for r in ready["stages"] if r["prediction"] != "not_requested"]
     assert requested and all(r["prediction"] == "run" for r in requested), requested
     assert ready["mc_boundary"]["ok"] is True
@@ -109,7 +99,6 @@ def test_committed_sidecars_match_the_builder(tid, tmp_path):
 
 def test_sidecar_schema_and_registry_are_valid():
     from services.adequacy import stress
-
     assert T.SCHEMA == stress.SCHEMA
     for tid in IDS:
         stress._validate(T.STRESS_SCENARIOS[tid])
@@ -119,72 +108,63 @@ def test_sidecar_schema_and_registry_are_valid():
 
 def test_every_template_is_registered_and_listed():
     from routers.projects import _TEMPLATE_DEFAULT_NAMES
-
-    wizard = (
-        BACKEND.parent / "frontend" / "src" / "layout" / "NewProjectWizard.tsx"
-    ).read_text()
+    wizard = (BACKEND.parent / "frontend" / "src" / "layout"
+              / "NewProjectWizard.tsx").read_text()
     for tid in IDS:
         assert _TEMPLATE_DEFAULT_NAMES[tid] == T.TEMPLATE_META[tid]["name"]
         assert f"id: '{tid}'" in wizard
 
 
 def test_from_template_copies_sidecars_and_solver_settings(
-    client, tmp_path, monkeypatch, tmp_projects_dir
-):
+        client, tmp_path, monkeypatch, tmp_projects_dir):
     from routers import projects as projects_router
-
     tid = "eh_datacenter"
     src = tmp_path / tid
     src.mkdir()
     T.BUILDERS[tid]().export_to_netcdf(str(src / "network.nc"))
     T.write_sidecars(src, tid)
-    (src / "stray.json").write_text("{}")  # not allow-listed
+    (src / "stray.json").write_text("{}")          # not allow-listed
     monkeypatch.setattr(projects_router, "_PROJECT_TEMPLATES_DIR", tmp_path)
 
     r = client.post(f"/api/projects/from_template/{tid}", params={"name": "dc1"})
     assert r.status_code == 200, r.text
     name = r.json().get("name", "dc1")
     meta = client.get(f"/api/projects/{name}/eh_template")
-    assert (
-        meta.status_code == 200
-        and meta.json()["recommended_archetype"] == "weak_flexible"
-    )
+    assert meta.status_code == 200 and meta.json()["recommended_archetype"] == \
+        "weak_flexible"
     reg = client.get(f"/api/projects/{name}/stress_scenarios").json()
     assert [s["id"] for s in reg["scenarios"]] == ["heatwave", "dunkelflaute"]
     cfg = client.get("/api/simulation/solver_config").json()
     assert cfg["voll"] == 5000.0
     # untagged / non-EH projects answer 204
-    r2 = client.post("/api/projects/from_template/eh_h2_hub", params={"name": "h2x"})
-    assert r2.status_code == 404  # no network.nc staged
+    r2 = client.post("/api/projects/from_template/eh_h2_hub",
+                     params={"name": "h2x"})
+    assert r2.status_code == 404                     # no network.nc staged
 
 
 def test_chat_names_every_template():
     from routers.projects import _TEMPLATE_DEFAULT_NAMES
     from services.chat_tools_schema import TOOLS
-
     tool = next(t for t in TOOLS if t["name"] == "create_project_from_template")
     enum = tool["input_schema"]["properties"]["template_id"]["enum"]
     assert set(enum) == set(_TEMPLATE_DEFAULT_NAMES)
 
 
 def test_eh_templates_build_on_demand_when_network_nc_is_missing(
-    client, tmp_path, monkeypatch, tmp_projects_dir
-):
+        client, tmp_path, monkeypatch, tmp_projects_dir):
     """network.nc is a gitignored build artifact (only build-macos.sh makes
     it). The EH templates are pure builders, so a fresh checkout / dev start
     must still create them instead of 404-ing."""
     import shutil
 
     from routers import projects as projects_router
-
     shutil.copy(TPL_DIR / "eh_templates.py", tmp_path / "eh_templates.py")
     src = tmp_path / "eh_microgrid"
     src.mkdir()
-    T.write_sidecars(src, "eh_microgrid")  # sidecars, no .nc
+    T.write_sidecars(src, "eh_microgrid")               # sidecars, no .nc
     monkeypatch.setattr(projects_router, "_PROJECT_TEMPLATES_DIR", tmp_path)
-    r = client.post(
-        "/api/projects/from_template/eh_microgrid", params={"name": "mg_fresh"}
-    )
+    r = client.post("/api/projects/from_template/eh_microgrid",
+                    params={"name": "mg_fresh"})
     assert r.status_code == 200, r.text
     links = {r["name"]: r for r in client.get("/api/network/links").json()}
     assert links["subsea_tie"]["eh_role"] == "grid_import"
@@ -193,12 +173,8 @@ def test_eh_templates_build_on_demand_when_network_nc_is_missing(
     name = r.json().get("name", "mg_fresh")
     assert client.get(f"/api/projects/{name}/eh_template").status_code == 200
     # a non-EH template still needs its prebuilt network.nc
-    assert (
-        client.post(
-            "/api/projects/from_template/3bus", params={"name": "x"}
-        ).status_code
-        == 404
-    )
+    assert client.post("/api/projects/from_template/3bus",
+                       params={"name": "x"}).status_code == 404
 
 
 @pytest.mark.parametrize("tid", IDS)
@@ -210,13 +186,10 @@ def test_template_buses_start_unplaced(tid):
     the user's first click — never at a placeholder in the Gulf of Guinea.
     """
     from services.network_geometry import _bus_coord
-
     n = T.BUILDERS[tid]()
     assert len(n.buses) >= 2
     for bus in n.buses.index:
-        assert _bus_coord(n, str(bus)) is None, (
-            f"{tid}: bus {bus!r} has a real coordinate"
-        )
+        assert _bus_coord(n, str(bus)) is None, f"{tid}: bus {bus!r} has a real coordinate"
 
 
 @pytest.mark.parametrize("tid", IDS)
@@ -227,14 +200,12 @@ def test_templates_validate_without_gen_zero_costs(tid):
     weather-profiled renewables."""
     from services.solver_service import SolverConfig
     from services.validation_service import validate_for_run
-
     cfg = SolverConfig(**T.SOLVER_CONFIG)
     codes = [i.code for i in validate_for_run(T.BUILDERS[tid](), cfg)]
     assert "gen_zero_costs" not in codes, codes
 
 
 # ── S0 (plan 2026-10-07 campus island): storage integrates physical hours ──
-
 
 @pytest.mark.parametrize("tid", IDS)
 def test_storage_integrates_physical_hours_while_costs_still_scale_to_a_year(tid):
@@ -254,12 +225,8 @@ def test_storage_integrates_physical_hours_while_costs_still_scale_to_a_year(tid
     assert (status, cond) == ("ok", "optimal")
     su_t = probe.storage_units_t
     # each period's first snapshot wraps cyclically within its period; skip it
-    first = (
-        n.snapshots.get_level_values(0)
-        != pd.Index(n.snapshots.get_level_values(0)).to_series().shift().to_numpy()
-        if _multi(n)
-        else n.snapshots == n.snapshots[0]
-    )
+    first = (n.snapshots.get_level_values(0) != pd.Index(n.snapshots.get_level_values(0)).to_series().shift().to_numpy()
+             if _multi(n) else n.snapshots == n.snapshots[0])
     for s in probe.storage_units.index:
         eff_in = float(probe.storage_units.at[s, "efficiency_store"])
         eff_out = float(probe.storage_units.at[s, "efficiency_dispatch"])
@@ -280,9 +247,5 @@ def test_the_datacenter_ups_carries_the_it_load_it_protects():
     assert float(ups["p_nom"]) >= it_peak
     assert float(ups["max_hours"]) == 0.25
     bridge_s = T.ISLAND_CONFIG["eh_datacenter"]["requirements"]["bridge_s"]["value"]
-    energy = (
-        float(ups["p_nom"])
-        * float(ups["max_hours"])
-        * float(ups["efficiency_dispatch"])
-    )
+    energy = float(ups["p_nom"]) * float(ups["max_hours"]) * float(ups["efficiency_dispatch"])
     assert energy >= it_peak * bridge_s / 3600.0

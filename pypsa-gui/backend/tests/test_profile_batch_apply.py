@@ -5,7 +5,6 @@
 writes each through `assign_profile`. A write that fails midway is a typed
 409 `batch_partially_applied`; one Undo reverts the batch.
 """
-
 from __future__ import annotations
 
 import time
@@ -19,11 +18,9 @@ from harness.catalogue import TOOL_ROUTES, TOOLS, safety_tier_for
 from services import chat_tools
 
 SNAPS = pd.date_range("2025-01-01", periods=8760, freq="h", name="snapshot")
-POINTS = [
-    {"id": "g_a", "lon": 8.0, "lat": 50.0},
-    {"id": "g_b", "lon": 9.0, "lat": 51.0},
-    {"id": "g_c", "lon": 10.0, "lat": 52.0},
-]
+POINTS = [{"id": "g_a", "lon": 8.0, "lat": 50.0},
+          {"id": "g_b", "lon": 9.0, "lat": 51.0},
+          {"id": "g_c", "lon": 10.0, "lat": 52.0}]
 
 
 def _network() -> pypsa.Network:
@@ -43,9 +40,8 @@ def _network() -> pypsa.Network:
 @pytest.fixture
 def project(client, install_network):
     install_network(_network())
-    resp = client.post(
-        "/api/projects/Batch Farm", params={"force": True, "rebind": True}
-    )
+    resp = client.post("/api/projects/Batch Farm",
+                       params={"force": True, "rebind": True})
     assert resp.status_code == 200, resp.text
     return "Batch Farm"
 
@@ -53,10 +49,8 @@ def project(client, install_network):
 def _job(client, project, points=POINTS) -> str:
     from services import solve_queue as sq
 
-    resp = client.post(
-        f"/api/projects/{project}/profiles/generate",
-        json={"points": points, "technology": "wind", "year": 2023},
-    )
+    resp = client.post(f"/api/projects/{project}/profiles/generate", json={
+        "points": points, "technology": "wind", "year": 2023})
     assert resp.status_code in (200, 202), resp.text
     job_id = resp.json()["id"]
     deadline = time.time() + 60
@@ -70,10 +64,8 @@ def _job(client, project, points=POINTS) -> str:
 
 
 def _batch(client, project, job_id, members, **kw):
-    return client.post(
-        f"/api/projects/{project}/profiles/apply-batch",
-        json={"job_id": job_id, "members": members, **kw},
-    )
+    return client.post(f"/api/projects/{project}/profiles/apply-batch",
+                       json={"job_id": job_id, "members": members, **kw})
 
 
 def _stored(ctx, name):
@@ -81,17 +73,11 @@ def _stored(ctx, name):
 
 
 def test_a_carrier_mismatch_refuses_the_whole_batch(client, project, session_ctx):
-    job_id = _job(
-        client, project, [*POINTS[:2], {"id": "g_gas", "lon": 8.0, "lat": 50.0}]
-    )
+    job_id = _job(client, project, [*POINTS[:2], {"id": "g_gas", "lon": 8.0, "lat": 50.0}])
     depth = client.get("/api/network/undo/info").json()["depth"]
     before = session_ctx(client).user_ts.get(("generators", "p_max_pu", "g_a"))
-    resp = _batch(
-        client,
-        project,
-        job_id,
-        [{"component": "g_a"}, {"component": "g_b"}, {"component": "g_gas"}],
-    )
+    resp = _batch(client, project, job_id,
+                  [{"component": "g_a"}, {"component": "g_b"}, {"component": "g_gas"}])
     assert resp.status_code == 422, resp.text
     detail = resp.json()["detail"]
     assert detail["error_kind"] == "batch_refused"
@@ -105,12 +91,9 @@ def test_a_carrier_mismatch_refuses_the_whole_batch(client, project, session_ctx
 
 
 def test_three_valid_members_write_and_one_undo_restores_all(
-    client, project, session_ctx
-):
+        client, project, session_ctx):
     job_id = _job(client, project)
-    resp = _batch(
-        client, project, job_id, [{"component": c} for c in ("g_a", "g_b", "g_c")]
-    )
+    resp = _batch(client, project, job_id, [{"component": c} for c in ("g_a", "g_b", "g_c")])
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["count"] == 3
@@ -134,11 +117,9 @@ def test_duplicate_and_empty_member_lists_are_refused(client, project):
     assert empty.status_code == 422
 
 
-def test_a_failure_midway_is_a_typed_partial_write(
-    client, project, session_ctx, monkeypatch
-):
+def test_a_failure_midway_is_a_typed_partial_write(client, project, session_ctx,
+                                                   monkeypatch):
     from routers import profiles
-
     real = profiles.assign_profile
     calls = []
 
@@ -150,9 +131,7 @@ def test_a_failure_midway_is_a_typed_partial_write(
 
     monkeypatch.setattr(profiles, "assign_profile", flaky)
     job_id = _job(client, project)
-    resp = _batch(
-        client, project, job_id, [{"component": c} for c in ("g_a", "g_b", "g_c")]
-    )
+    resp = _batch(client, project, job_id, [{"component": c} for c in ("g_a", "g_b", "g_c")])
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
     assert detail["error_kind"] == "batch_partially_applied"
@@ -163,13 +142,9 @@ def test_a_failure_midway_is_a_typed_partial_write(
 
 
 def test_all_from_job_lists_what_it_left_out(client, project):
-    job_id = _job(
-        client, project, [*POINTS[:2], {"id": "site_x", "lon": 8.0, "lat": 50.0}]
-    )
-    resp = client.post(
-        f"/api/projects/{project}/profiles/apply-batch",
-        json={"job_id": job_id, "all_from_job": True},
-    )
+    job_id = _job(client, project, [*POINTS[:2], {"id": "site_x", "lon": 8.0, "lat": 50.0}])
+    resp = client.post(f"/api/projects/{project}/profiles/apply-batch",
+                       json={"job_id": job_id, "all_from_job": True})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert [a["component"] for a in body["applied"]] == ["g_a", "g_b"]
@@ -178,10 +153,8 @@ def test_all_from_job_lists_what_it_left_out(client, project):
 
 def test_all_from_job_with_nothing_to_apply_is_refused_by_name(client, project):
     job_id = _job(client, project, [{"id": "site_x", "lon": 8.0, "lat": 50.0}])
-    resp = client.post(
-        f"/api/projects/{project}/profiles/apply-batch",
-        json={"job_id": job_id, "all_from_job": True},
-    )
+    resp = client.post(f"/api/projects/{project}/profiles/apply-batch",
+                       json={"job_id": job_id, "all_from_job": True})
     assert resp.status_code == 422
     assert resp.json()["detail"]["error_kind"] == "no_members"
 
@@ -190,32 +163,25 @@ def test_the_chat_tool_is_a_write_with_one_card(client, project, bound_ctx):
     assert "apply_generated_profiles" in [t["name"] for t in TOOLS]
     assert safety_tier_for("apply_generated_profiles") == "write"
     assert TOOL_ROUTES["apply_generated_profiles"] == [
-        ("POST", "/api/projects/{name}/profiles/apply-batch")
-    ]
+        ("POST", "/api/projects/{name}/profiles/apply-batch")]
     job_id = _job(client, project)
     with bound_ctx(client):
         out = chat_tools.DISPATCHERS["apply_generated_profiles"](
-            project_id=project, job_id=job_id, components=["g_a", "g_b"]
-        )
+            project_id=project, job_id=job_id, components=["g_a", "g_b"])
     assert out["count"] == 2
 
 
 def test_the_card_and_the_route_pick_the_same_members(client, project, bound_ctx):
     from services.profile_gen import card
 
-    points = [
-        *POINTS[:2],
-        {"id": "g_gas", "lon": 8.0, "lat": 50.0},
-        {"id": "site_x", "lon": 8.0, "lat": 50.0},
-    ]
+    points = [*POINTS[:2], {"id": "g_gas", "lon": 8.0, "lat": 50.0},
+              {"id": "site_x", "lon": 8.0, "lat": 50.0}]
     job_id = _job(client, project, points)
     args = {"project_id": project, "job_id": job_id, "all_from_job": True}
     with bound_ctx(client):
         shown = {r["name"] for r in card.preview_members(args)}
-    resp = client.post(
-        f"/api/projects/{project}/profiles/apply-batch",
-        json={"job_id": job_id, "all_from_job": True},
-    )
+    resp = client.post(f"/api/projects/{project}/profiles/apply-batch",
+                       json={"job_id": job_id, "all_from_job": True})
     assert resp.status_code == 200, resp.text
     written = {a["component"] for a in resp.json()["applied"]}
     assert written == {"g_a", "g_b"} and shown == written
@@ -223,13 +189,7 @@ def test_the_card_and_the_route_pick_the_same_members(client, project, bound_ctx
 
 def test_members_together_with_all_from_job_is_refused(client, project):
     job_id = _job(client, project)
-    resp = client.post(
-        f"/api/projects/{project}/profiles/apply-batch",
-        json={
-            "job_id": job_id,
-            "all_from_job": True,
-            "members": [{"component": "g_a"}],
-        },
-    )
+    resp = client.post(f"/api/projects/{project}/profiles/apply-batch", json={
+        "job_id": job_id, "all_from_job": True, "members": [{"component": "g_a"}]})
     assert resp.status_code == 422
     assert resp.json()["detail"]["error_kind"] == "ambiguous_members"

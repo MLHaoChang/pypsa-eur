@@ -9,7 +9,6 @@ poll inside that window saw the slack in `n.generators` but not in
 eh_h2_hub FMEA sweep, which the Guided greeting then showed as "Solved
 earlier, but the results are stale — the network changed since."
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -36,18 +35,16 @@ def test_solved_network_is_fresh():
 
 def test_slack_added_mid_solve_is_not_stale():
     n = _solved_net()
-    n.add("Generator", "__voll_l", bus="b", p_nom=10.0)  # the add window
+    n.add("Generator", "__voll_l", bus="b", p_nom=10.0)   # the add window
     tr = {"Generator": {"__voll_l"}}
     assert dispatch_status(n, transient=tr) == "fresh"
     assert dispatch_status_detail(n, transient=tr) == {
-        "state": "fresh",
-        "mismatched_classes": [],
-    }
+        "state": "fresh", "mismatched_classes": []}
 
 
 def test_slack_in_dispatch_but_gone_from_static_is_not_stale():
     n = _solved_net()
-    n.generators_t.p["__voll_l"] = 0.0  # the remove window
+    n.generators_t.p["__voll_l"] = 0.0                  # the remove window
     assert dispatch_status(n, transient={"Generator": {"__voll_l"}}) == "fresh"
 
 
@@ -55,17 +52,14 @@ def test_a_real_edit_is_still_stale():
     n = _solved_net()
     n.add("Generator", "g2", bus="b", p_nom=1.0)
     assert dispatch_status(n, transient={"Generator": {"__voll_l"}}) == "stale"
-    assert dispatch_status_detail(n, transient={})["mismatched_classes"] == [
-        "generators"
-    ]
+    assert dispatch_status_detail(n, transient={})["mismatched_classes"] == ["generators"]
 
 
 def test_default_reads_the_transient_registry():
     from services.pypsa_service import PyPSAService
-
     n = _solved_net()
     n.add("Generator", "__voll_l", bus="b", p_nom=10.0)
-    assert dispatch_status(n) == "stale"  # unmarked → a real mismatch
+    assert dispatch_status(n) == "stale"      # unmarked → a real mismatch
     PyPSAService.mark_transient("Generator", "__voll_l")
     try:
         assert dispatch_status(n) == "fresh"

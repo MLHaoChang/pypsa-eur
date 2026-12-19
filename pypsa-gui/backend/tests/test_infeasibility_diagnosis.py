@@ -2,7 +2,6 @@
 Solver explainability: heuristic "why infeasible" hints + binding global-
 constraint shadow prices. Pure analysis over a pypsa.Network — no solve needed.
 """
-
 from __future__ import annotations
 
 import queue
@@ -62,14 +61,8 @@ def test_diagnose_global_constraint_mentioned():
     n.add("Carrier", "gas", co2_emissions=0.2)
     n.add("Generator", "g", bus="B", carrier="gas", p_nom=5000.0)
     n.add("Load", "L", bus="B", p_set=100.0)
-    n.add(
-        "GlobalConstraint",
-        "co2",
-        type="primary_energy",
-        carrier_attribute="co2_emissions",
-        sense="<=",
-        constant=0.0,
-    )
+    n.add("GlobalConstraint", "co2", type="primary_energy",
+          carrier_attribute="co2_emissions", sense="<=", constant=0.0)
     q: queue.SimpleQueue = queue.SimpleQueue()
     _diagnose_infeasibility(n, SolverConfig(voll=0.0), q)
     lines = _drain(q)
@@ -109,14 +102,8 @@ def test_global_constraint_shadow_price_binding_and_not():
     n = _net()
     n.add("Bus", "B")
     n.add("Carrier", "gas", co2_emissions=0.2)
-    n.add(
-        "GlobalConstraint",
-        "co2",
-        type="primary_energy",
-        carrier_attribute="co2_emissions",
-        sense="<=",
-        constant=100.0,
-    )
+    n.add("GlobalConstraint", "co2", type="primary_energy",
+          carrier_attribute="co2_emissions", sense="<=", constant=100.0)
     # Non-binding (mu = 0) → no line.
     n.global_constraints.loc["co2", "mu"] = 0.0
     q: queue.SimpleQueue = queue.SimpleQueue()
@@ -127,6 +114,4 @@ def test_global_constraint_shadow_price_binding_and_not():
     q = queue.SimpleQueue()
     _log_global_constraint_shadow_prices(n, q)
     lines = _drain(q)
-    assert any(
-        ln.startswith("[GLOBAL-CONSTRAINT]") and "BINDS" in ln for ln in lines
-    ), lines
+    assert any(ln.startswith("[GLOBAL-CONSTRAINT]") and "BINDS" in ln for ln in lines), lines

@@ -9,7 +9,6 @@ in the sidecar: they regenerate from /results/copt, so overlays surviving
 "a re-solve" is simply overlays surviving unchanged on disk while the
 computed side changes underneath them.
 """
-
 from __future__ import annotations
 
 import json
@@ -22,13 +21,8 @@ from services.adequacy import worksheet as W
 
 
 def _proj(tmp_path: pathlib.Path) -> AuthorizedProject:
-    return AuthorizedProject(
-        name="Demo",
-        directory=tmp_path,
-        uuid="u-1",
-        org_id="o-1",
-        registry_key="o-1/u-1",
-    )
+    return AuthorizedProject(name="Demo", directory=tmp_path,
+                             uuid="u-1", org_id="o-1", registry_key="o-1/u-1")
 
 
 def _expert_row(name="ops_error", occ=0.5, sev=2.0e5) -> dict:
@@ -50,34 +44,28 @@ def _expert_row(name="ops_error", occ=0.5, sev=2.0e5) -> dict:
 
 def test_missing_sidecar_is_empty_state_not_an_error(tmp_path):
     state = W.load_worksheet(tmp_path)
-    assert state == {"__schema__": 1, "version": 0, "manual_rows": [], "overlays": {}}
+    assert state == {"__schema__": 1, "version": 0,
+                     "manual_rows": [], "overlays": {}}
 
 
 def test_round_trip_and_version_monotonicity(tmp_path):
-    s1 = W.save_worksheet(
-        tmp_path,
-        manual_rows=[_expert_row()],
-        overlays={
-            "generator:g1:forced_outage": {"mitigability": "N-1 reserve covers it"}
-        },
-    )
+    s1 = W.save_worksheet(tmp_path, manual_rows=[_expert_row()],
+                          overlays={"generator:g1:forced_outage":
+                                    {"mitigability": "N-1 reserve covers it"}})
     assert s1["version"] == 1
     s2 = W.save_worksheet(tmp_path, manual_rows=[], overlays=s1["overlays"])
     assert s2["version"] == 2
     loaded = W.load_worksheet(tmp_path)
     assert loaded["manual_rows"] == []
-    assert (
-        loaded["overlays"]["generator:g1:forced_outage"]["mitigability"]
+    assert loaded["overlays"]["generator:g1:forced_outage"]["mitigability"] \
         == "N-1 reserve covers it"
-    )
 
 
 def test_overlays_survive_regeneration_by_construction(tmp_path):
     """The sidecar stores no computed rows, so a re-solve cannot wipe an
     overlay — the file is untouched by solving. Pin the file contents."""
-    W.save_worksheet(
-        tmp_path, manual_rows=[], overlays={"m1": {"mitigability": "spares on site"}}
-    )
+    W.save_worksheet(tmp_path, manual_rows=[],
+                     overlays={"m1": {"mitigability": "spares on site"}})
     raw = json.loads((tmp_path / "adequacy_worksheet.json").read_text())
     assert "computed" not in raw and "per_mode" not in raw
     assert raw["overlays"]["m1"]["mitigability"] == "spares on site"
@@ -85,26 +73,24 @@ def test_overlays_survive_regeneration_by_construction(tmp_path):
 
 def test_manual_rows_validate_against_the_contract(tmp_path):
     bad = _expert_row()
-    bad["engine"] = "copt"  # expert rows must be labelled expert
+    bad["engine"] = "copt"          # expert rows must be labelled expert
     with pytest.raises(W.WorksheetValidationError):
         W.save_worksheet(tmp_path, manual_rows=[bad], overlays={})
     bad2 = _expert_row()
-    bad2["severity_eur"] = -5.0  # contract: never negative
+    bad2["severity_eur"] = -5.0     # contract: never negative
     with pytest.raises(W.WorksheetValidationError):
         W.save_worksheet(tmp_path, manual_rows=[bad2], overlays={})
 
 
 def test_size_caps_reject_rather_than_truncate(tmp_path):
     with pytest.raises(W.WorksheetValidationError):
-        W.save_worksheet(
-            tmp_path, manual_rows=[], overlays={"m1": {"mitigability": "x" * 2001}}
-        )
+        W.save_worksheet(tmp_path, manual_rows=[],
+                         overlays={"m1": {"mitigability": "x" * 2001}})
     with pytest.raises(W.WorksheetValidationError):
-        W.save_worksheet(
-            tmp_path,
-            manual_rows=[_expert_row(name=f"r{i}") for i in range(201)],
-            overlays={},
-        )
+        W.save_worksheet(tmp_path,
+                         manual_rows=[_expert_row(name=f"r{i}")
+                                      for i in range(201)],
+                         overlays={})
 
 
 def test_atomic_write_leaves_no_partial_file(tmp_path):
@@ -118,16 +104,13 @@ def test_atomic_write_leaves_no_partial_file(tmp_path):
 
 # ── the routes ────────────────────────────────────────────────────────────
 
-
 def test_routes_round_trip(tmp_path):
     import routers.adequacy_worksheet as R
-
     proj = _proj(tmp_path)
     out = R.get_worksheet(project=proj)
     assert out["manual_rows"] == [] and out["version"] == 0
-    body = R.WorksheetPut(
-        manual_rows=[_expert_row()], overlays={"m1": {"mitigability": "spares"}}
-    )
+    body = R.WorksheetPut(manual_rows=[_expert_row()],
+                          overlays={"m1": {"mitigability": "spares"}})
     saved = R.put_worksheet(body=body, project=proj)
     assert saved["version"] == 1
     again = R.get_worksheet(project=proj)
@@ -138,12 +121,9 @@ def test_routes_round_trip(tmp_path):
 def test_routes_422_on_invalid_rows(tmp_path):
     import routers.adequacy_worksheet as R
     from fastapi import HTTPException
-
     proj = _proj(tmp_path)
-    bad = _expert_row()
-    bad["failure_class"] = "Z"
+    bad = _expert_row(); bad["failure_class"] = "Z"
     with pytest.raises(HTTPException) as e:
-        R.put_worksheet(
-            body=R.WorksheetPut(manual_rows=[bad], overlays={}), project=proj
-        )
+        R.put_worksheet(body=R.WorksheetPut(manual_rows=[bad], overlays={}),
+                        project=proj)
     assert e.value.status_code == 422

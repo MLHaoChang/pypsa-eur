@@ -12,7 +12,6 @@ Both now add the surcharge onto the dense cost — the series where there is
 one, the scalar elsewhere — and `restore` puts every value back exactly
 (gatekeeper finding on ticket 03, 2026-10-20).
 """
-
 from __future__ import annotations
 
 import numpy as np
@@ -34,24 +33,10 @@ def _add(n):
     n.add("Bus", "B")
     n.add("Load", "L", bus="B", p_set=50.0)
     n.add("Carrier", "gas", co2_emissions=0.2)
-    n.add(
-        "Generator",
-        "G_series",
-        bus="B",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=10.0,
-        efficiency=0.5,
-    )
-    n.add(
-        "Generator",
-        "G_scalar",
-        bus="B",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=10.0,
-        efficiency=0.5,
-    )
+    n.add("Generator", "G_series", bus="B", carrier="gas", p_nom=100.0,
+          marginal_cost=10.0, efficiency=0.5)
+    n.add("Generator", "G_scalar", bus="B", carrier="gas", p_nom=100.0,
+          marginal_cost=10.0, efficiency=0.5)
 
 
 def _single():
@@ -66,8 +51,7 @@ def _multi():
     n = pypsa.Network()
     idx = pd.MultiIndex.from_product(
         [[2030, 2040], pd.date_range("2030-01-01", periods=2, freq="h")],
-        names=["period", "timestep"],
-    )
+        names=["period", "timestep"])
     n.set_snapshots(idx)
     n.investment_periods = [2030, 2040]
     _add(n)
@@ -97,13 +81,10 @@ def test_a_per_period_co2_price_adds_onto_the_users_series():
     cfg = _cfg(co2_price=50.0, co2_price_per_period={2030: 50.0, 2040: 100.0})
     restore, _ = _apply_modelling_assumptions(n, cfg, lambda m: None)
     dense = _dense(n)
-    assert np.allclose(
-        dense["G_series"],
-        [1 + SURCHARGE, 2 + SURCHARGE, 3 + 2 * SURCHARGE, 4 + 2 * SURCHARGE],
-    )
-    assert np.allclose(
-        dense["G_scalar"], [10 + SURCHARGE] * 2 + [10 + 2 * SURCHARGE] * 2
-    )
+    assert np.allclose(dense["G_series"],
+                       [1 + SURCHARGE, 2 + SURCHARGE, 3 + 2 * SURCHARGE, 4 + 2 * SURCHARGE])
+    assert np.allclose(dense["G_scalar"],
+                       [10 + SURCHARGE] * 2 + [10 + 2 * SURCHARGE] * 2)
     restore()
     assert list(n.generators_t.marginal_cost["G_series"]) == [1.0, 2.0, 3.0, 4.0]
     assert "G_scalar" not in n.generators_t.marginal_cost.columns

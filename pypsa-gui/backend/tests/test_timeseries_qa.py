@@ -7,7 +7,6 @@ downstream of the LP will ever mention them, and the user gets a confident
 wrong answer. These are warnings by the module's severity policy and must
 never block a run.
 """
-
 from __future__ import annotations
 
 import numpy as np
@@ -47,7 +46,8 @@ def _profile(n, frame_attr: str, attribute: str, name: str, values) -> None:
 
 def test_all_zero_availability_is_flagged(install_network=None):
     n = _network()
-    n.add("Generator", "solar", bus="B1", p_nom_extendable=True, capital_cost=1.0)
+    n.add("Generator", "solar", bus="B1", p_nom_extendable=True,
+          capital_cost=1.0)
     _profile(n, "generators_t", "p_max_pu", "solar", np.zeros(48))
     issue = _for(Q.check_timeseries_quality(n), "timeseries_all_zero", "solar")
     assert issue is not None
@@ -129,7 +129,7 @@ def test_negative_demand_is_named_an_injection_not_an_error():
 def test_a_decimal_point_typo_is_flagged():
     n = _network()
     values = np.full(48, 100.0)
-    values[10] = 100_000.0  # a stray thousands separator
+    values[10] = 100_000.0          # a stray thousands separator
     _profile(n, "loads_t", "p_set", "L1", values)
     issue = _for(Q.check_timeseries_quality(n), "timeseries_spike", "L1")
     assert issue is not None
@@ -179,7 +179,8 @@ def test_a_load_in_kilowatts_among_megawatts_is_flagged():
     # so this lands on EXACTLY the 1000x boundary — which is where a strict
     # comparison would have a blind spot precisely on the real case.
     n.add("Load", "kw_load", bus="B1", p_set=110_000.0)
-    issue = _for(Q.check_timeseries_quality(n), "timeseries_scale_outlier", "kw_load")
+    issue = _for(Q.check_timeseries_quality(n),
+                 "timeseries_scale_outlier", "kw_load")
     assert issue is not None
     assert "unit error" in issue.message
     assert "1000x" in issue.message.replace(",", "")
@@ -190,7 +191,8 @@ def test_a_load_in_megawatts_among_gigawatt_peers_is_flagged():
     for name in ("L2", "L3"):
         n.add("Load", name, bus="B1", p_set=200_000.0)
     n.loads.loc["L1", "p_set"] = 150.0
-    issue = _for(Q.check_timeseries_quality(n), "timeseries_scale_outlier", "L1")
+    issue = _for(Q.check_timeseries_quality(n),
+                 "timeseries_scale_outlier", "L1")
     assert issue is not None
 
 
@@ -218,10 +220,8 @@ def test_the_scale_check_reads_the_profile_not_the_static_value():
     for name in ("L2", "L3"):
         n.add("Load", name, bus="B1", p_set=100.0)
     _profile(n, "loads_t", "p_set", "L1", np.full(48, 120_000.0))
-    assert (
-        _for(Q.check_timeseries_quality(n), "timeseries_scale_outlier", "L1")
-        is not None
-    )
+    assert _for(Q.check_timeseries_quality(n),
+                "timeseries_scale_outlier", "L1") is not None
 
 
 # ── Integration with the run gate ──────────────────────────────────────────
@@ -253,9 +253,8 @@ def test_a_clean_network_produces_no_findings():
     n = _network()
     _profile(n, "loads_t", "p_set", "L1", 100 + 20 * np.sin(np.arange(48) / 3))
     n.add("Generator", "wind", bus="B1", p_nom=50.0)
-    _profile(
-        n, "generators_t", "p_max_pu", "wind", 0.35 + 0.25 * np.cos(np.arange(48) / 5)
-    )
+    _profile(n, "generators_t", "p_max_pu", "wind",
+             0.35 + 0.25 * np.cos(np.arange(48) / 5))
     assert Q.check_timeseries_quality(n) == []
 
 

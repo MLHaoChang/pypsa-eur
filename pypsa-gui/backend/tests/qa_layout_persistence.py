@@ -28,7 +28,6 @@ Test plan:
 
 Files written under projects/_qa_layout_*/. All cleaned up at the end.
 """
-
 from __future__ import annotations
 
 import io
@@ -79,11 +78,9 @@ def _crashed(label: str, exc: BaseException) -> None:
     """
     _step(f"{label} ran without crashing", False, f"{type(exc).__name__}: {exc}")
 
-
 def _seed_minimal_network() -> pypsa.Network:
     """Save_project refuses an empty network — give it the smallest valid one."""
     import pandas as pd
-
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2025-01-01", periods=2, freq="h"))
     n.add("Bus", "B1")
@@ -158,28 +155,21 @@ def test_put_and_get_round_trip() -> None:
     qa_support.install_network(_seed_minimal_network())
     # Save the project so the layout endpoint has a directory to write into.
     r = client.post(f"/api/projects/{PROJECT_A}")
-    _step(
-        "project save returns 200",
-        r.status_code == 200,
-        f"status={r.status_code} body={r.text[:120]}",
-    )
+    _step("project save returns 200", r.status_code == 200,
+          f"status={r.status_code} body={r.text[:120]}")
 
     layout = _sample_layout()
     r = client.put(f"/api/projects/{PROJECT_A}/layout", json=layout)
-    _step(
-        "PUT layout returns 200",
-        r.status_code == 200,
-        f"status={r.status_code} body={r.text[:120]}",
-    )
+    _step("PUT layout returns 200", r.status_code == 200,
+          f"status={r.status_code} body={r.text[:120]}")
 
     r = client.get(f"/api/projects/{PROJECT_A}/layout")
-    _step("GET layout returns 200", r.status_code == 200, f"status={r.status_code}")
+    _step("GET layout returns 200", r.status_code == 200,
+          f"status={r.status_code}")
     body = r.json()
-    _step(
-        "layout round-trips byte-for-byte",
-        body == layout,
-        f"got keys={list(body.keys()) if isinstance(body, dict) else type(body).__name__}",
-    )
+    _step("layout round-trips byte-for-byte",
+          body == layout,
+          f"got keys={list(body.keys()) if isinstance(body, dict) else type(body).__name__}")
 
 
 def test_put_to_missing_project_404() -> None:
@@ -187,11 +177,9 @@ def test_put_to_missing_project_404() -> None:
     client = _make_client()
     _cleanup_projects()
     r = client.put("/api/projects/_qa_layout_missing/layout", json=_sample_layout())
-    _step(
-        "PUT on missing project returns 404",
-        r.status_code == 404,
-        f"status={r.status_code} body={r.text[:200]}",
-    )
+    _step("PUT on missing project returns 404",
+          r.status_code == 404,
+          f"status={r.status_code} body={r.text[:200]}")
 
 
 def test_get_on_no_layout_returns_empty() -> None:
@@ -204,7 +192,8 @@ def test_get_on_no_layout_returns_empty() -> None:
     # Don't PUT a layout — GET should return empty dict, not 404.
     r = client.get(f"/api/projects/{PROJECT_A}/layout")
     _step("GET returns 200 (not 404)", r.status_code == 200)
-    _step("GET returns empty object", r.json() == {}, f"got {r.json()}")
+    _step("GET returns empty object", r.json() == {},
+          f"got {r.json()}")
 
 
 def test_get_on_corrupt_layout_returns_empty() -> None:
@@ -218,12 +207,12 @@ def test_get_on_corrupt_layout_returns_empty() -> None:
     layout_path = _project_dir(PROJECT_A) / "layout.json"
     layout_path.write_text("{ not valid json ::: }")
     r = client.get(f"/api/projects/{PROJECT_A}/layout")
-    _step(
-        "GET on corrupt file returns 200 (defensive degradation)",
-        r.status_code == 200,
-        f"status={r.status_code}",
-    )
-    _step("GET on corrupt file returns empty dict", r.json() == {}, f"got {r.json()}")
+    _step("GET on corrupt file returns 200 (defensive degradation)",
+          r.status_code == 200,
+          f"status={r.status_code}")
+    _step("GET on corrupt file returns empty dict",
+          r.json() == {},
+          f"got {r.json()}")
 
 
 def test_layout_in_bundle() -> None:
@@ -237,21 +226,20 @@ def test_layout_in_bundle() -> None:
     _step("PUT layout returns 200", r.status_code == 200)
 
     r = client.get(f"/api/projects/{PROJECT_A}/bundle")
-    _step(
-        "bundle download returns 200", r.status_code == 200, f"status={r.status_code}"
-    )
+    _step("bundle download returns 200", r.status_code == 200,
+          f"status={r.status_code}")
     if r.status_code != 200:
         return
     zf = zipfile.ZipFile(io.BytesIO(r.content))
     names = zf.namelist()
-    _step("bundle contains layout.json", "layout.json" in names, f"names = {names}")
+    _step("bundle contains layout.json",
+          "layout.json" in names,
+          f"names = {names}")
     if "layout.json" in names:
         body = json.loads(zf.read("layout.json"))
-        _step(
-            "bundled layout.json matches what was PUT",
-            body == _sample_layout(),
-            f"keys={list(body.keys()) if isinstance(body, dict) else '?'}",
-        )
+        _step("bundled layout.json matches what was PUT",
+              body == _sample_layout(),
+              f"keys={list(body.keys()) if isinstance(body, dict) else '?'}")
 
 
 def test_re_put_overwrites() -> None:
@@ -274,11 +262,9 @@ def test_re_put_overwrites() -> None:
     _step("second PUT returns 200", r.status_code == 200)
     r = client.get(f"/api/projects/{PROJECT_A}/layout")
     body = r.json()
-    _step(
-        "GET returns the second PUT exactly (no merge artefacts)",
-        body == layout_v2,
-        f"got nodes count = {len(body.get('nodes', []))}, expected 1",
-    )
+    _step("GET returns the second PUT exactly (no merge artefacts)",
+          body == layout_v2,
+          f"got nodes count = {len(body.get('nodes', []))}, expected 1")
 
 
 def test_layout_per_project_isolation() -> None:
@@ -291,32 +277,23 @@ def test_layout_per_project_isolation() -> None:
     client.post(f"/api/projects/{PROJECT_B}")
 
     layout_a = {**_sample_layout(), "savedAt": 111}
-    layout_b = {
-        **_sample_layout(),
-        "savedAt": 222,
-        "nodes": [{"id": "OnlyInB", "canvasX": 999.0, "canvasY": 999.0}],
-        "edges": [],
-    }
+    layout_b = {**_sample_layout(), "savedAt": 222,
+                "nodes": [{"id": "OnlyInB", "canvasX": 999.0, "canvasY": 999.0}],
+                "edges": []}
     client.put(f"/api/projects/{PROJECT_A}/layout", json=layout_a)
     client.put(f"/api/projects/{PROJECT_B}/layout", json=layout_b)
 
     body_a = client.get(f"/api/projects/{PROJECT_A}/layout").json()
     body_b = client.get(f"/api/projects/{PROJECT_B}/layout").json()
-    _step(
-        "project A layout matches what was PUT to A",
-        body_a == layout_a,
-        f"A.savedAt = {body_a.get('savedAt')}",
-    )
-    _step(
-        "project B layout matches what was PUT to B",
-        body_b == layout_b,
-        f"B.savedAt = {body_b.get('savedAt')}",
-    )
-    _step(
-        "project B's 'OnlyInB' node did NOT leak into A",
-        all(n.get("id") != "OnlyInB" for n in body_a.get("nodes", [])),
-        f"A.nodes = {body_a.get('nodes')}",
-    )
+    _step("project A layout matches what was PUT to A",
+          body_a == layout_a,
+          f"A.savedAt = {body_a.get('savedAt')}")
+    _step("project B layout matches what was PUT to B",
+          body_b == layout_b,
+          f"B.savedAt = {body_b.get('savedAt')}")
+    _step("project B's 'OnlyInB' node did NOT leak into A",
+          all(n.get("id") != "OnlyInB" for n in body_a.get("nodes", [])),
+          f"A.nodes = {body_a.get('nodes')}")
 
 
 def test_save_load_cycle_preserves_layout() -> None:
@@ -340,31 +317,20 @@ def test_save_load_cycle_preserves_layout() -> None:
     # page or switching projects. Then load the saved project back.
     PyPSAService.reset_network()
     r = client.get(f"/api/projects/{PROJECT_A}")
-    _step(
-        "project load returns 200",
-        r.status_code == 200,
-        f"status={r.status_code} body={r.text[:120]}",
-    )
+    _step("project load returns 200", r.status_code == 200,
+          f"status={r.status_code} body={r.text[:120]}")
     # Network is back in memory (load happens server-side). Now GET layout —
     # this is what the canvas does on mount via fetchLayoutFor().
     r = client.get(f"/api/projects/{PROJECT_A}/layout")
     body = r.json()
-    _step(
-        "post-load layout matches pre-save layout",
-        body == layout,
-        f"savedAt={body.get('savedAt')} (expected {layout['savedAt']})",
-    )
+    _step("post-load layout matches pre-save layout",
+          body == layout,
+          f"savedAt={body.get('savedAt')} (expected {layout['savedAt']})")
     if isinstance(body, dict):
-        _step(
-            "post-load node count survives",
-            len(body.get("nodes", [])) == 4,
-            f"got {len(body.get('nodes', []))}",
-        )
-        _step(
-            "post-load edge count survives",
-            len(body.get("edges", [])) == 2,
-            f"got {len(body.get('edges', []))}",
-        )
+        _step("post-load node count survives", len(body.get("nodes", [])) == 4,
+              f"got {len(body.get('nodes', []))}")
+        _step("post-load edge count survives", len(body.get("edges", [])) == 2,
+              f"got {len(body.get('edges', []))}")
 
 
 def test_unload_keepalive_put_accepted() -> None:
@@ -393,13 +359,12 @@ def test_unload_keepalive_put_accepted() -> None:
         content=json.dumps(layout),
         headers={"Content-Type": "application/json"},
     )
-    _step(
-        "unload-style PUT (raw body, JSON content-type) returns 200",
-        r.status_code == 200,
-        f"status={r.status_code} body={r.text[:120]}",
-    )
+    _step("unload-style PUT (raw body, JSON content-type) returns 200",
+          r.status_code == 200,
+          f"status={r.status_code} body={r.text[:120]}")
     r = client.get(f"/api/projects/{PROJECT_A}/layout")
-    _step("layout round-trips through the unload path", r.json() == layout)
+    _step("layout round-trips through the unload path",
+          r.json() == layout)
 
 
 def test_oversized_payload_413() -> None:
@@ -411,7 +376,6 @@ def test_oversized_payload_413() -> None:
     # Build a payload larger than _MAX_LAYOUT_BYTES — read the cap dynamically
     # so the test stays correct if the limit changes.
     from routers.projects import _MAX_LAYOUT_BYTES
-
     huge_node_count = _MAX_LAYOUT_BYTES // 50 + 100
     fat_payload = {
         "version": 1,
@@ -423,11 +387,9 @@ def test_oversized_payload_413() -> None:
         "edges": [],
     }
     r = client.put(f"/api/projects/{PROJECT_A}/layout", json=fat_payload)
-    _step(
-        "oversized PUT returns 413 (Request Entity Too Large)",
-        r.status_code == 413,
-        f"status={r.status_code} body={r.text[:200]}",
-    )
+    _step("oversized PUT returns 413 (Request Entity Too Large)",
+          r.status_code == 413,
+          f"status={r.status_code} body={r.text[:200]}")
 
 
 # ── Driver ─────────────────────────────────────────────────────────────
@@ -451,9 +413,7 @@ def main() -> int:
                 fn()
             except Exception as e:
                 _crashed("scenario", e)
-                import traceback
-
-                traceback.print_exc()
+                import traceback; traceback.print_exc()
     finally:
         _cleanup_projects()
     print()

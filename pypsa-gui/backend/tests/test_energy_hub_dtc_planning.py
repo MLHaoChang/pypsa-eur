@@ -5,7 +5,6 @@ Spike decision (spec §10): islanded topology + system ENS under retained
 critical demand — NOT per-load slack redesign. Critical vs non-critical loads
 must sit on different buses (same honesty boundary as P4a).
 """
-
 from __future__ import annotations
 
 import queue
@@ -37,49 +36,18 @@ def _planning_network() -> pypsa.Network:
     n.add("Bus", "grid", carrier="AC")
     n.add("Load", "critical", bus="crit", p_set=40.0)
     n.add("Load", "comfort", bus="flex", p_set=60.0)
-    n.add(
-        "Generator", "local", bus="crit", carrier="gas", p_nom=10.0, marginal_cost=80.0
-    )
-    n.add(
-        "Generator",
-        "build",
-        bus="crit",
-        carrier="gas",
-        p_nom=0.0,
-        p_nom_extendable=True,
-        p_nom_max=100.0,
-        capital_cost=50.0,
-        marginal_cost=100.0,
-    )
-    n.add(
-        "Generator",
-        "remote",
-        bus="grid",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=10.0,
-    )
-    n.add(
-        "Link",
-        "crit_flex",
-        bus0="crit",
-        bus1="flex",
-        p_nom=200.0,
-        p_nom_extendable=False,
-        efficiency=1.0,
-        carrier="AC",
-    )
-    n.add(
-        "Link",
-        "import_poc",
-        bus0="grid",
-        bus1="crit",
-        p_nom=100.0,
-        p_nom_extendable=False,
-        p_nom_max=100.0,
-        efficiency=1.0,
-        carrier="AC",
-    )
+    n.add("Generator", "local", bus="crit", carrier="gas",
+          p_nom=10.0, marginal_cost=80.0)
+    n.add("Generator", "build", bus="crit", carrier="gas",
+          p_nom=0.0, p_nom_extendable=True, p_nom_max=100.0,
+          capital_cost=50.0, marginal_cost=100.0)
+    n.add("Generator", "remote", bus="grid", carrier="gas",
+          p_nom=200.0, marginal_cost=10.0)
+    n.add("Link", "crit_flex", bus0="crit", bus1="flex",
+          p_nom=200.0, p_nom_extendable=False, efficiency=1.0, carrier="AC")
+    n.add("Link", "import_poc", bus0="grid", bus1="crit",
+          p_nom=100.0, p_nom_extendable=False, p_nom_max=100.0,
+          efficiency=1.0, carrier="AC")
     n.links["eh_role"] = ""
     n.links.at["import_poc", "eh_role"] = "grid_import"
     n.buses["eh_poc"] = False
@@ -123,8 +91,7 @@ def test_run_dtc_planning_expands_under_islanded_critical_demand():
     )
     store: dict = {}
     table = D.run_dtc_planning(
-        n,
-        SolverConfig(voll=500.0, ens_cap_permyriad=500.0),
+        n, SolverConfig(voll=500.0, ens_cap_permyriad=500.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -139,10 +106,7 @@ def test_run_dtc_planning_expands_under_islanded_critical_demand():
     assert len(rows) >= 1
     row = rows[0]
     assert row["applied_island"]["method"] == "p_max_pu_p_min_pu_zero"
-    assert (
-        row["retained_critical_buses"] == ["crit"]
-        or "crit" in row["retained_critical_buses"]
-    )
+    assert row["retained_critical_buses"] == ["crit"] or "crit" in row["retained_critical_buses"]
     assert row["cost_at_target_eur"] is not None
     # Islanded + only critical 40 MW load → builder should add capacity.
     assert row.get("built_p_nom_mw") is not None
@@ -155,20 +119,16 @@ def test_run_eh_study_dtc_planning_stage():
     from services.pypsa_service import PyPSAService
 
     n = _planning_network()
-    pack = default_weak_flexible_pack().model_copy(
-        update={
-            "availability": AvailabilityTarget(ens_cap_permyriad=500.0),
-            "mc_certify_required": False,
-            "dtc_stress_default": False,
-            "dtc_planning_default": True,
-        }
-    )
+    pack = default_weak_flexible_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=500.0),
+        "mc_certify_required": False,
+        "dtc_stress_default": False,
+        "dtc_planning_default": True,
+    })
     PyPSAService.set_network(n)
     store: dict = {}
     report = S.run_eh_study(
-        n,
-        pack,
-        SolverConfig(voll=500.0, ens_cap_permyriad=500.0),
+        n, pack, SolverConfig(voll=500.0, ens_cap_permyriad=500.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -191,19 +151,15 @@ def test_default_pipeline_skips_dtc_planning_unless_pack_flag():
     from services.pypsa_service import PyPSAService
 
     n = _planning_network()
-    pack = default_strong_grid_pack().model_copy(
-        update={
-            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-        }
-    )
+    pack = default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+    })
     assert pack.dtc_planning_default is False
     PyPSAService.set_network(n)
     stop = threading.Event()
     stop.set()  # abort early; only need stage filtering
     report = S.run_eh_study(
-        n,
-        pack,
-        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        n, pack, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=stop,
         log_queue=queue.SimpleQueue(),
@@ -237,8 +193,7 @@ def test_run_dtc_planning_refuses_missing_ens_cap():
     )
     with pytest.raises(D.DtcPlanningError, match="ens_cap_permyriad"):
         D.run_dtc_planning(
-            n,
-            SolverConfig(voll=500.0, ens_cap_permyriad=None),
+            n, SolverConfig(voll=500.0, ens_cap_permyriad=None),
             lock=PyPSAService.get_lock(),
             stop_event=threading.Event(),
             log_queue=queue.SimpleQueue(),
@@ -246,31 +201,20 @@ def test_run_dtc_planning_refuses_missing_ens_cap():
         )
 
 
+
 def test_planning_note_names_each_contingency_condition():
     """P20 finding: 'no DtC planning contingency solved' gave no reason. An
     infeasible islanded plan must say which contingency and what to change."""
-    table = {
-        "contingencies": [
-            {
-                "contingency": "grid_import",
-                "status": "warning",
-                "condition": "infeasible",
-            },
-            {"contingency": "tie_b", "status": "error", "condition": "boom"},
-        ]
-    }
+    table = {"contingencies": [
+        {"contingency": "grid_import", "status": "warning",
+         "condition": "infeasible"},
+        {"contingency": "tie_b", "status": "error", "condition": "boom"}]}
     status, note = D.dtc_planning_section_status(table)
     assert status == "not_established"
     assert "grid_import: infeasible" in note and "tie_b: boom" in note
     assert "p_nom_max" in note and "ENS target" in note
-    stress = {
-        "contingencies": [
-            {
-                "contingency": "grid_import",
-                "status": "warning",
-                "condition": "infeasible",
-            }
-        ]
-    }
+    stress = {"contingencies": [
+        {"contingency": "grid_import", "status": "warning",
+         "condition": "infeasible"}]}
     status, note = D.dtc_section_status(stress)
     assert "grid_import: infeasible" in note

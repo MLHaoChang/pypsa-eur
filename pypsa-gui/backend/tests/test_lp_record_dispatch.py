@@ -17,7 +17,6 @@ written for a metered Link is refused too.
 
 Written red first: the helper did not exist.
 """
-
 from __future__ import annotations
 
 import queue
@@ -32,60 +31,26 @@ from tests.fixtures.investment_case import edge_15min as F
 
 
 def _tariff(*items) -> Tariff:
-    return Tariff.model_validate(
-        {
-            "id": "t",
-            "name": "t",
-            "jurisdiction": "US",
-            "valid_from": "2030-01-01",
-            "items": list(items),
-        }
-    )
+    return Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "US",
+                                  "valid_from": "2030-01-01", "items": list(items)})
 
 
-ENERGY = {
-    "id": "energy",
-    "kind": "energy",
-    "unit": "per_kwh",
-    "measured_on": "import",
-    "periods": [{"name": "all", "rate": 0.05}],
-}
-DEMAND = {
-    "id": "demand",
-    "kind": "demand",
-    "unit": "per_kw_month",
-    "measured_on": "import",
-    "periods": [{"name": "all", "rate": 15.0}],
-    "ratchet": {"lookback_months": 11, "share": 0.8},
-}
-PEAK_CAP = {
-    "id": "lp",
-    "kind": "capacity",
-    "unit": "per_kw_year",
-    "measured_on": "peak_import",
-    "periods": [{"name": "all", "rate": 400.0}],
-}
-CONTRACTED = {
-    "id": "cap",
-    "kind": "capacity",
-    "unit": "per_kw_year",
-    "periods": [{"name": "all", "rate": 40.0}],
-}
-TIERED = {
-    "id": "tiered",
-    "kind": "energy",
-    "unit": "per_kwh",
-    "measured_on": "import",
-    "periods": [{"name": "all", "rate": 0.0}],
-    "tiers": [{"threshold": 0, "rate": 0.10}, {"threshold": 100_000, "rate": 0.30}],
-}
+ENERGY = {"id": "energy", "kind": "energy", "unit": "per_kwh", "measured_on": "import",
+          "periods": [{"name": "all", "rate": 0.05}]}
+DEMAND = {"id": "demand", "kind": "demand", "unit": "per_kw_month", "measured_on": "import",
+          "periods": [{"name": "all", "rate": 15.0}],
+          "ratchet": {"lookback_months": 11, "share": 0.8}}
+PEAK_CAP = {"id": "lp", "kind": "capacity", "unit": "per_kw_year", "measured_on": "peak_import",
+            "periods": [{"name": "all", "rate": 400.0}]}
+CONTRACTED = {"id": "cap", "kind": "capacity", "unit": "per_kw_year",
+              "periods": [{"name": "all", "rate": 40.0}]}
+TIERED = {"id": "tiered", "kind": "energy", "unit": "per_kwh", "measured_on": "import",
+          "periods": [{"name": "all", "rate": 0.0}],
+          "tiers": [{"threshold": 0, "rate": 0.10}, {"threshold": 100_000, "rate": 0.30}]}
 
 
 def _commercial(*items):
-    return {
-        "poc_link": "import",
-        "import_tariff": _tariff(*items).model_dump(mode="json"),
-    }
+    return {"poc_link": "import", "import_tariff": _tariff(*items).model_dump(mode="json")}
 
 
 def _site():
@@ -99,14 +64,9 @@ def _solve(n, commercial):
     from services.solver_service import SolverConfig, run_simulation
 
     PyPSAService.set_network(n)
-    status, condition = run_simulation(
-        SolverConfig(commercial=commercial),
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **kw: None,
-    )
+    status, condition = run_simulation(SolverConfig(commercial=commercial), n,
+                                       PyPSAService.get_lock(), threading.Event(),
+                                       queue.SimpleQueue(), state_update=lambda **kw: None)
     assert status in ("ok", "optimal"), (status, condition)
 
 
@@ -140,24 +100,21 @@ def test_the_record_equals_what_the_solve_of_that_dispatch_commits():
     for key in (L.META_DEMAND, L.META_DEMAND_INFO, L.META_CAPACITY, L.META_LINKS):
         assert key in solved.meta, key
         _approx(fake.meta[key], solved.meta[key], key)
-    pd.testing.assert_frame_equal(
-        fake.links_t[L.ENERGY_PRICE_ATTR], solved.links_t[L.ENERGY_PRICE_ATTR]
-    )
+    pd.testing.assert_frame_equal(fake.links_t[L.ENERGY_PRICE_ATTR],
+                                  solved.links_t[L.ENERGY_PRICE_ATTR])
     # The prices were undone: the Link costs what it cost before.
     pd.testing.assert_frame_equal(fake.links_t.marginal_cost, mc_before)
     base = float(fake.links.at["import", "marginal_cost"])
     pd.testing.assert_series_equal(
-        priced["import"],
-        base + solved.links_t[L.ENERGY_PRICE_ATTR]["import"],
-        check_names=False,
-    )
+        priced["import"], base + solved.links_t[L.ENERGY_PRICE_ATTR]["import"],
+        check_names=False)
     for attr in (L.DEMAND_SPEC_ATTR, L.CAPACITY_SPEC_ATTR):
         assert not hasattr(fake, attr)
 
 
 def _two_month_site():
     old = F.START
-    F.START = "2030-01-28 00:00"  # a week across January and February
+    F.START = "2030-01-28 00:00"                     # a week across January and February
     try:
         n = F.build_edge_15min()
     finally:
@@ -170,34 +127,20 @@ def _two_month_site():
 def test_binding_ratchets_and_demand_tiers_record_the_rule_value():
     """Two months, a demand-tier item with a months-mode ratchet seeded from
     July's history (it binds: billed above the peak) and a lookback item."""
-    tiered = {
-        "id": "a",
-        "kind": "demand",
-        "unit": "per_kw_month",
-        "measured_on": "import",
-        "periods": [{"name": "all", "rate": 0.0}],
-        "tiers": [{"threshold": 0, "rate": 5.0}, {"threshold": 30_000, "rate": 20.0}],
-        "ratchet": {"months": [1, 7], "share": 0.8},
-    }
-    lookback = {
-        "id": "b",
-        "kind": "demand",
-        "unit": "per_kw_month",
-        "measured_on": "import",
-        "periods": [{"name": "all", "rate": 12.0}],
-        "ratchet": {"lookback_months": 1, "share": 0.9},
-    }
-    commercial = {
-        **_commercial(tiered, lookback, PEAK_CAP),
-        "meter_history_peaks_kw": {"2030-07": 9e4},
-    }
+    tiered = {"id": "a", "kind": "demand", "unit": "per_kw_month", "measured_on": "import",
+              "periods": [{"name": "all", "rate": 0.0}],
+              "tiers": [{"threshold": 0, "rate": 5.0}, {"threshold": 30_000, "rate": 20.0}],
+              "ratchet": {"months": [1, 7], "share": 0.8}}
+    lookback = {"id": "b", "kind": "demand", "unit": "per_kw_month", "measured_on": "import",
+                "periods": [{"name": "all", "rate": 12.0}],
+                "ratchet": {"lookback_months": 1, "share": 0.9}}
+    commercial = {**_commercial(tiered, lookback, PEAK_CAP),
+                  "meter_history_peaks_kw": {"2030-07": 9e4}}
     solved = _two_month_site()
     _solve(solved, commercial)
     peaks = solved.meta[L.META_DEMAND]
     assert len({v["month"] for v in peaks.values()}) == 2
-    assert any(
-        v["billed_mw"] > v["peak_mw"] + 1.0 for v in peaks.values()
-    )  # a ratchet binds
+    assert any(v["billed_mw"] > v["peak_mw"] + 1.0 for v in peaks.values())   # a ratchet binds
     fake = _two_month_site()
     fake.links_t.p0 = solved.links_t.p0.copy()
     L.record_dispatch_as_solve(fake, commercial)

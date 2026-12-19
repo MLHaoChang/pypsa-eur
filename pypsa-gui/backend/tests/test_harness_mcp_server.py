@@ -19,7 +19,6 @@ the running app through `/api/mcp` (Streamable HTTP, JSON responses):
   `GET /api/chat/external/pending` and is answered through the existing
   `POST /api/chat/{session_id}/confirm`, with the usual 300 s TTL.
 """
-
 from __future__ import annotations
 
 import json
@@ -64,47 +63,22 @@ def endpoint(local_client, tmp_path):
 def probes(monkeypatch):
     calls: list[str] = []
     entries = []
-    for name, tier in (
-        ("probe_read", "read"),
-        ("probe_write", "write"),
-        ("probe_wipe", "destructive"),
-    ):
-        monkeypatch.setitem(
-            chat_tools.DISPATCHERS,
-            name,
-            lambda _n=name, **kw: (calls.append(_n), {"ok": _n})[1],
-        )
-        entries.append(
-            {
-                "name": name,
-                "description": f"Test probe. Safety: {tier}",
-                "input_schema": {"type": "object", "properties": {}, "required": []},
-            }
-        )
+    for name, tier in (("probe_read", "read"), ("probe_write", "write"),
+                       ("probe_wipe", "destructive")):
+        monkeypatch.setitem(chat_tools.DISPATCHERS, name,
+                            lambda _n=name, **kw: (calls.append(_n), {"ok": _n})[1])
+        entries.append({"name": name, "description": f"Test probe. Safety: {tier}",
+                        "input_schema": {"type": "object", "properties": {}, "required": []}})
     monkeypatch.setattr(catalogue, "TOOLS", [*catalogue.TOOLS, *entries])
     # Issue 04 S4a: a declared effectful tool also needs its required guard.
     from harness import guards
-
     for entry in entries:
-        monkeypatch.setitem(
-            guards.REQUIRED_GUARDS,
-            entry["name"],
-            guards.schema_guards(entry["input_schema"]),
-        )
+        monkeypatch.setitem(guards.REQUIRED_GUARDS, entry["name"],
+                            guards.schema_guards(entry["input_schema"]))
     return calls
 
 
-def _rpc(
-    client,
-    endpoint,
-    method,
-    params=None,
-    *,
-    sid=None,
-    rid=1,
-    headers=None,
-    path="/api/mcp",
-):
+def _rpc(client, endpoint, method, params=None, *, sid=None, rid=1, headers=None, path="/api/mcp"):
     h = {"Authorization": f"Bearer {endpoint['token']}"}
     if sid:
         h["Mcp-Session-Id"] = sid
@@ -116,35 +90,19 @@ def _rpc(
 
 
 def _open(client, endpoint):
-    r = _rpc(
-        client,
-        endpoint,
-        "initialize",
-        {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "test-agent", "version": "1"},
-        },
-    )
+    r = _rpc(client, endpoint, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                              "clientInfo": {"name": "test-agent", "version": "1"}})
     assert r.status_code == 200, r.text
     return r.headers["Mcp-Session-Id"], r.json()
 
 
 def _call(client, endpoint, sid, name, args=None):
-    r = _rpc(
-        client,
-        endpoint,
-        "tools/call",
-        {"name": name, "arguments": args or {}},
-        sid=sid,
-        rid=7,
-    )
+    r = _rpc(client, endpoint, "tools/call", {"name": name, "arguments": args or {}}, sid=sid, rid=7)
     assert r.status_code == 200, r.text
     return r.json()["result"]
 
 
 # ── where it exists, who may call it ───────────────────────────────────────
-
 
 def test_web_mode_has_no_mcp_endpoint(client):
     r = client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
@@ -161,9 +119,7 @@ def test_the_endpoint_file_is_private_and_names_the_url(endpoint, tmp_path):
 @pytest.mark.parametrize("auth", [None, "Bearer wrong"])
 def test_a_missing_or_wrong_token_is_refused(local_client, endpoint, auth):
     headers = {"Authorization": auth} if auth else {}
-    r = local_client.post(
-        "/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers=headers
-    )
+    r = local_client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers=headers)
     assert r.status_code == 401
 
 
@@ -174,22 +130,14 @@ def test_a_foreign_origin_is_refused(local_client, endpoint):
 
 # ── the protocol ───────────────────────────────────────────────────────────
 
-
-def test_initialize_opens_a_chat_session_and_negotiates_the_version(
-    local_client, endpoint
-):
+def test_initialize_opens_a_chat_session_and_negotiates_the_version(local_client, endpoint):
     sid, body = _open(local_client, endpoint)
     assert sid.startswith("mcp-")
     assert body["result"]["protocolVersion"] == "2025-06-18"
     assert "tools" in body["result"]["capabilities"]
     session = chat_service.get_session(sid)
     assert session is not None and session.mcp_client == "test-agent"
-    r = _rpc(
-        local_client,
-        endpoint,
-        "initialize",
-        {"protocolVersion": "1999-01-01", "capabilities": {}},
-    )
+    r = _rpc(local_client, endpoint, "initialize", {"protocolVersion": "1999-01-01", "capabilities": {}})
     assert r.json()["result"]["protocolVersion"] in ("2025-11-25", "2025-06-18")
 
 
@@ -200,91 +148,51 @@ def test_a_call_needs_an_open_session(local_client, endpoint):
 
 def test_notifications_are_accepted_and_unknown_methods_refused(local_client, endpoint):
     sid, _ = _open(local_client, endpoint)
-    assert (
-        _rpc(
-            local_client, endpoint, "notifications/initialized", sid=sid, rid=None
-        ).status_code
-        == 202
-    )
+    assert _rpc(local_client, endpoint, "notifications/initialized", sid=sid, rid=None).status_code == 202
     r = _rpc(local_client, endpoint, "resources/list", sid=sid)
     assert r.json()["error"]["code"] == -32601
 
 
 def test_delete_ends_the_session(local_client, endpoint):
     sid, _ = _open(local_client, endpoint)
-    r = local_client.delete(
-        "/api/mcp",
-        headers={"Authorization": f"Bearer {endpoint['token']}", "Mcp-Session-Id": sid},
-    )
+    r = local_client.delete("/api/mcp", headers={"Authorization": f"Bearer {endpoint['token']}",
+                                                 "Mcp-Session-Id": sid})
     assert r.status_code == 204
     assert _rpc(local_client, endpoint, "tools/list", sid=sid).status_code == 404
 
 
 # ── what is exposed ────────────────────────────────────────────────────────
 
-
-def test_the_catalogue_without_the_harness_controls_or_the_panel_tools(
-    local_client, endpoint, probes
-):
+def test_the_catalogue_without_the_harness_controls_or_the_panel_tools(local_client, endpoint, probes):
     sid, _ = _open(local_client, endpoint)
-    tools = {
-        t["name"]: t
-        for t in _rpc(local_client, endpoint, "tools/list", sid=sid).json()["result"][
-            "tools"
-        ]
-    }
-    for control in (
-        "ask_user",
-        "use_skill",
-        "start_workflow",
-        "set_goal",
-        "use_toolset",
-    ):
+    tools = {t["name"]: t for t in _rpc(local_client, endpoint, "tools/list", sid=sid).json()["result"]["tools"]}
+    for control in ("ask_user", "use_skill", "start_workflow", "set_goal", "use_toolset"):
         assert control not in tools
-    ui_tools = [
-        n for n, route in catalogue.TOOL_ROUTES.items() if route == catalogue._UI_EVENT
-    ]
+    ui_tools = [n for n, route in catalogue.TOOL_ROUTES.items() if route == catalogue._UI_EVENT]
     assert ui_tools and not [n for n in ui_tools if n in tools]
     assert "read_result" in tools and "list_projects" in tools
     assert not [n for n in tools if n.startswith("mcp__")]
-    assert tools["probe_read"]["annotations"] == {
-        "readOnlyHint": True,
-        "destructiveHint": False,
-    }
-    assert tools["probe_wipe"]["annotations"] == {
-        "readOnlyHint": False,
-        "destructiveHint": True,
-    }
-    assert tools["probe_write"]["inputSchema"] == {
-        "type": "object",
-        "properties": {},
-        "required": [],
-    }
+    assert tools["probe_read"]["annotations"] == {"readOnlyHint": True, "destructiveHint": False}
+    assert tools["probe_wipe"]["annotations"] == {"readOnlyHint": False, "destructiveHint": True}
+    assert tools["probe_write"]["inputSchema"] == {"type": "object", "properties": {}, "required": []}
 
 
 def test_a_toolset_narrows_the_list(local_client, endpoint):
     sid, _ = _open(local_client, endpoint)
-    everything = _rpc(local_client, endpoint, "tools/list", sid=sid).json()["result"][
-        "tools"
-    ]
-    narrowed = _rpc(
-        local_client, endpoint, "tools/list", sid=sid, path="/api/mcp?toolset=results"
-    ).json()["result"]["tools"]
+    everything = _rpc(local_client, endpoint, "tools/list", sid=sid).json()["result"]["tools"]
+    narrowed = _rpc(local_client, endpoint, "tools/list", sid=sid,
+                    path="/api/mcp?toolset=results").json()["result"]["tools"]
     assert 0 < len(narrowed) < len(everything)
 
 
 # ── calls ──────────────────────────────────────────────────────────────────
-
 
 def test_a_read_runs_at_once_and_is_logged(local_client, endpoint, probes):
     sid, _ = _open(local_client, endpoint)
     result = _call(local_client, endpoint, sid, "probe_read")
     assert result["isError"] is False and "probe_read" in result["content"][0]["text"]
     assert probes == ["probe_read"]
-    kinds = [
-        e["type"]
-        for e in eventlog.read_events(eventlog.path_for(chat_service.get_session(sid)))
-    ]
+    kinds = [e["type"] for e in eventlog.read_events(eventlog.path_for(chat_service.get_session(sid)))]
     assert "mcp/call" in kinds and "mcp/result" in kinds
 
 
@@ -292,13 +200,7 @@ def test_a_tool_that_is_not_exposed_never_runs(local_client, endpoint, monkeypat
     ran = []
     monkeypatch.setitem(chat_tools.DISPATCHERS, "ask_user", lambda **kw: ran.append(1))
     sid, _ = _open(local_client, endpoint)
-    result = _call(
-        local_client,
-        endpoint,
-        sid,
-        "ask_user",
-        {"question": "q", "options": ["a", "b"]},
-    )
+    result = _call(local_client, endpoint, sid, "ask_user", {"question": "q", "options": ["a", "b"]})
     assert result["isError"] is True and "tool_not_offered" in json.dumps(result)
     assert ran == []
 
@@ -308,7 +210,6 @@ def _call_in_background(client, endpoint, sid, name):
 
     def run():
         out["result"] = _call(client, endpoint, sid, name)
-
     t = threading.Thread(target=run, daemon=True)
     t.start()
     return t, out
@@ -317,11 +218,8 @@ def _call_in_background(client, endpoint, sid, name):
 def _wait_for_pending(client, sid, timeout=10.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        cards = [
-            c
-            for c in client.get("/api/chat/external/pending").json()["pending"]
-            if c["session_id"] == sid
-        ]
+        cards = [c for c in client.get("/api/chat/external/pending").json()["pending"]
+                 if c["session_id"] == sid]
         if cards:
             return cards[0]
         time.sleep(0.05)
@@ -329,19 +227,15 @@ def _wait_for_pending(client, sid, timeout=10.0):
 
 
 @pytest.mark.parametrize("decision, ran", [("approve", True), ("deny", False)])
-def test_a_write_waits_for_its_card_in_the_app(
-    local_client, endpoint, probes, decision, ran
-):
+def test_a_write_waits_for_its_card_in_the_app(local_client, endpoint, probes, decision, ran):
     sid, _ = _open(local_client, endpoint)
     t, out = _call_in_background(local_client, endpoint, sid, "probe_write")
     card = _wait_for_pending(local_client, sid)
     assert card["tool_name"] == "probe_write" and card["safety_tier"] == "write"
     assert card["client"] == "test-agent" and card["ttl_seconds"] > 0
-    assert probes == []  # nothing ran before the answer
-    r = local_client.post(
-        f"/api/chat/{sid}/confirm",
-        json={"token": card["confirmation_token"], "decision": decision},
-    )
+    assert probes == []                                          # nothing ran before the answer
+    r = local_client.post(f"/api/chat/{sid}/confirm",
+                          json={"token": card["confirmation_token"], "decision": decision})
     assert r.status_code == 200, r.text
     t.join(10)
     assert (probes == ["probe_write"]) is ran
@@ -352,59 +246,40 @@ def test_a_write_waits_for_its_card_in_the_app(
 
 def test_the_pending_list_shows_only_external_sessions(local_client, endpoint, probes):
     in_app = chat_service.get_or_create_session("in-app-session", owner_user_id=None)
-    in_app.issue_confirmation(
-        tool_name="probe_wipe", args={}, safety_tier="destructive"
-    )
+    in_app.issue_confirmation(tool_name="probe_wipe", args={}, safety_tier="destructive")
     assert local_client.get("/api/chat/external/pending").json()["pending"] == []
 
 
 # ── hardening (the coordinator's review of #237) ───────────────────────────
 
-
 def test_a_non_ascii_token_is_refused_not_a_server_error(local_client, endpoint):
-    r = local_client.post(
-        "/api/mcp",
-        json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
-        headers={"Authorization": "Bearer caf\u00e9".encode("latin-1")},
-    )
+    r = local_client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+                          headers={"Authorization": "Bearer caf\u00e9".encode("latin-1")})
     assert r.status_code == 401
 
 
-def test_sessions_per_user_are_capped_evicting_the_oldest_idle(
-    local_client, endpoint, monkeypatch
-):
+def test_sessions_per_user_are_capped_evicting_the_oldest_idle(local_client, endpoint, monkeypatch):
     from harness import mcp_server
-
     monkeypatch.setattr(mcp_server, "MAX_SESSIONS_PER_USER", 3)
     sids = [_open(local_client, endpoint)[0] for _ in range(3)]
-    newest, _ = _open(local_client, endpoint)  # the fourth evicts the oldest
+    newest, _ = _open(local_client, endpoint)                    # the fourth evicts the oldest
     assert chat_service.get_session(sids[0]) is None
     assert all(chat_service.get_session(s) is not None for s in sids[1:] + [newest])
     assert _rpc(local_client, endpoint, "tools/list", sid=sids[0]).status_code == 404
 
 
-def test_a_session_waiting_on_a_card_is_never_evicted(
-    local_client, endpoint, probes, monkeypatch
-):
+def test_a_session_waiting_on_a_card_is_never_evicted(local_client, endpoint, probes, monkeypatch):
     from harness import mcp_server
-
     monkeypatch.setattr(mcp_server, "MAX_SESSIONS_PER_USER", 1)
     busy, _ = _open(local_client, endpoint)
     t, out = _call_in_background(local_client, endpoint, busy, "probe_write")
     card = _wait_for_pending(local_client, busy)
     try:
-        r = _rpc(
-            local_client,
-            endpoint,
-            "initialize",
-            {"protocolVersion": "2025-06-18", "capabilities": {}},
-        )
-        assert r.status_code == 429  # no idle session to evict
+        r = _rpc(local_client, endpoint, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+        assert r.status_code == 429                              # no idle session to evict
     finally:
-        local_client.post(
-            f"/api/chat/{busy}/confirm",
-            json={"token": card["confirmation_token"], "decision": "deny"},
-        )
+        local_client.post(f"/api/chat/{busy}/confirm", json={"token": card["confirmation_token"],
+                                                             "decision": "deny"})
         t.join(10)
 
 
@@ -413,22 +288,12 @@ def test_one_call_at_a_time_per_session(local_client, endpoint, probes):
     t, out = _call_in_background(local_client, endpoint, sid, "probe_write")
     card = _wait_for_pending(local_client, sid)
     try:
-        second = _rpc(
-            local_client,
-            endpoint,
-            "tools/call",
-            {"name": "probe_read", "arguments": {}},
-            sid=sid,
-            rid=8,
-        )
+        second = _rpc(local_client, endpoint, "tools/call", {"name": "probe_read", "arguments": {}},
+                      sid=sid, rid=8)
         assert second.status_code == 409 and second.json()["error"]["code"] == -32002
         assert probes == []
     finally:
-        local_client.post(
-            f"/api/chat/{sid}/confirm",
-            json={"token": card["confirmation_token"], "decision": "deny"},
-        )
+        local_client.post(f"/api/chat/{sid}/confirm", json={"token": card["confirmation_token"],
+                                                            "decision": "deny"})
         t.join(10)
-    assert (
-        _call(local_client, endpoint, sid, "probe_read")["isError"] is False
-    )  # free again
+    assert _call(local_client, endpoint, sid, "probe_read")["isError"] is False   # free again

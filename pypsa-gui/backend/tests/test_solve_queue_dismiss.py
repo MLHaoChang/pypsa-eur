@@ -13,7 +13,6 @@ gated instance-wide, and this is the per-caller variant its docstring says it
 deliberately does not have — a separate operation, not a weaker path into that
 one.
 """
-
 from __future__ import annotations
 
 import time
@@ -50,9 +49,7 @@ def _seed_user(session_local, org_id, *, email: str, role: str):
         )
         db.add(user)
         db.flush()
-        db.add(
-            OrgMembership(id=uuid.uuid4(), user_id=user.id, org_id=org_id, role=role)
-        )
+        db.add(OrgMembership(id=uuid.uuid4(), user_id=user.id, org_id=org_id, role=role))
         db.commit()
         return user.id
 
@@ -126,9 +123,7 @@ def _acting_user_id(test_client) -> uuid.UUID:
 def _seed(status: str, name: str, key: str, owner) -> uuid.UUID:
     jid = uuid.uuid4()
     with solve_queue._lock:
-        job = SolveJob(
-            id=jid, project_id=name, project_key=key, enqueued_at=time.time()
-        )
+        job = SolveJob(id=jid, project_id=name, project_key=key, enqueued_at=time.time())
         job.status = status
         job.finished_at = time.time()
         job.enqueued_by_user_id = owner
@@ -138,10 +133,7 @@ def _seed(status: str, name: str, key: str, owner) -> uuid.UUID:
 
 
 def test_a_dismissed_row_leaves_the_owners_listing(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, install_network, tmp_projects_dir, registry_key_for,
 ):
     install_network(build_network(), name="Mine")
     _save_project(client, "Mine")
@@ -150,26 +142,19 @@ def test_a_dismissed_row_leaves_the_owners_listing(
         me = _acting_user_id(client)
         jid = _seed("completed", "Mine", registry_key_for("Mine"), me)
 
-        assert any(
-            j["id"] == str(jid)
-            for j in client.get("/api/simulation/queue").json()["jobs"]
-        )
+        assert any(j["id"] == str(jid) for j in client.get("/api/simulation/queue").json()["jobs"])
         r = client.post(f"/api/simulation/queue/{jid}/dismiss")
         assert r.status_code == 200, r.text
         assert r.json() == {"dismissed": True}
         assert not any(
-            j["id"] == str(jid)
-            for j in client.get("/api/simulation/queue").json()["jobs"]
+            j["id"] == str(jid) for j in client.get("/api/simulation/queue").json()["jobs"]
         )
     finally:
         solve_queue.reset_for_tests()
 
 
 def test_every_terminal_status_is_dismissible_interrupted_included(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, install_network, tmp_projects_dir, registry_key_for,
 ):
     install_network(build_network(), name="Mine")
     _save_project(client, "Mine")
@@ -186,10 +171,7 @@ def test_every_terminal_status_is_dismissible_interrupted_included(
 
 
 def test_a_queued_or_running_job_is_not_dismissible(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, install_network, tmp_projects_dir, registry_key_for,
 ):
     install_network(build_network(), name="Mine")
     _save_project(client, "Mine")
@@ -208,11 +190,7 @@ def test_a_queued_or_running_job_is_not_dismissible(
 
 
 def test_dismissal_does_not_affect_another_users_listing(
-    client,
-    org_member_client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, org_member_client, install_network, tmp_projects_dir, registry_key_for,
 ):
     install_network(build_network(), name="Shared")
     _save_project(client, "Shared")
@@ -236,10 +214,7 @@ def test_dismissal_does_not_affect_another_users_listing(
 
 
 def test_a_user_cannot_dismiss_a_job_someone_else_queued(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, install_network, tmp_projects_dir, registry_key_for,
 ):
     install_network(build_network(), name="Theirs")
     _save_project(client, "Theirs")
@@ -253,11 +228,7 @@ def test_a_user_cannot_dismiss_a_job_someone_else_queued(
 
 
 def test_dismissal_survives_a_restart_ruling_2(
-    client,
-    org_member_client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, org_member_client, install_network, tmp_projects_dir, registry_key_for,
 ):
     """
     R32 durability (Ruling 2). Dismiss a TERMINAL job while it is still
@@ -291,9 +262,7 @@ def test_dismissal_survives_a_restart_ruling_2(
         with solve_queue._lock:
             job = solve_queue._jobs[jid]
         solve_job_store.record_enqueued(
-            job,
-            enqueued_by_user_id=me,
-            solver_config_json=None,
+            job, enqueued_by_user_id=me, solver_config_json=None,
         )
         r = client.post(f"/api/simulation/queue/{jid}/dismiss")
         assert r.status_code == 200, r.text
@@ -334,30 +303,23 @@ def _seed_persisted_only(session_local, name, key, owner, *, status="completed")
 
     jid = uuid.uuid4()
     with session_local() as db:
-        db.add(
-            SolveJobRow(
-                id=jid,
-                project_id=name,
-                project_key=key,
-                storage_dir=None,
-                status=status,
-                enqueued_by_user_id=owner,
-                solver_config=None,
-                enqueued_at=datetime.now(tz=timezone.utc),
-                finished_at=datetime.now(tz=timezone.utc),
-            )
-        )
+        db.add(SolveJobRow(
+            id=jid,
+            project_id=name,
+            project_key=key,
+            storage_dir=None,
+            status=status,
+            enqueued_by_user_id=owner,
+            solver_config=None,
+            enqueued_at=datetime.now(tz=timezone.utc),
+            finished_at=datetime.now(tz=timezone.utc),
+        ))
         db.commit()
     return jid
 
 
 def test_a_persisted_only_job_can_be_dismissed_by_its_true_owner_fix_round_1(
-    client,
-    org_member_client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    _auth_db,
+    client, org_member_client, install_network, tmp_projects_dir, registry_key_for, _auth_db,
 ):
     """
     Fix round 1. A job that is persisted but NOT resident in `_jobs` (every
@@ -402,12 +364,7 @@ def test_a_persisted_only_job_can_be_dismissed_by_its_true_owner_fix_round_1(
 
 
 def test_a_persisted_only_job_cannot_be_dismissed_by_someone_else_fix_round_1(
-    client,
-    org_member_client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    _auth_db,
+    client, org_member_client, install_network, tmp_projects_dir, registry_key_for, _auth_db,
 ):
     """
     Fix round 1, negative case. A persisted-only job (see above) whose true
@@ -472,10 +429,7 @@ def test_a_persisted_only_job_cannot_be_dismissed_by_someone_else_fix_round_1(
 
 
 def test_the_listing_marks_your_own_terminal_job_dismissible(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, install_network, tmp_projects_dir, registry_key_for,
 ):
     install_network(build_network(), name="Mine")
     _save_project(client, "Mine")
@@ -485,8 +439,7 @@ def test_the_listing_marks_your_own_terminal_job_dismissible(
         jid = _seed("completed", "Mine", registry_key_for("Mine"), me)
 
         row = next(
-            j
-            for j in client.get("/api/simulation/queue").json()["jobs"]
+            j for j in client.get("/api/simulation/queue").json()["jobs"]
             if j["id"] == str(jid)
         )
         assert row["can_dismiss"] is True, row
@@ -497,10 +450,7 @@ def test_the_listing_marks_your_own_terminal_job_dismissible(
 
 
 def test_the_listing_marks_another_users_job_not_dismissible(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, install_network, tmp_projects_dir, registry_key_for,
 ):
     """
     FULLY VISIBLE and still not the caller's to dismiss. That combination is
@@ -526,8 +476,7 @@ def test_the_listing_marks_another_users_job_not_dismissible(
         jid = _seed("completed", "Theirs", registry_key_for("Theirs"), uuid.uuid4())
 
         row = next(
-            j
-            for j in client.get("/api/simulation/queue").json()["jobs"]
+            j for j in client.get("/api/simulation/queue").json()["jobs"]
             if j["id"] == str(jid)
         )
         # Not redacted — the caller genuinely sees this job in full.
@@ -540,10 +489,7 @@ def test_the_listing_marks_another_users_job_not_dismissible(
 
 
 def test_a_live_job_is_never_marked_dismissible_even_for_its_owner(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, install_network, tmp_projects_dir, registry_key_for,
 ):
     """
     Terminal-only is the other half of the route's precondition. Owning a
@@ -562,23 +508,19 @@ def test_a_live_job_is_never_marked_dismissible_even_for_its_owner(
             with solve_queue._lock:
                 solve_queue._jobs[jid].finished_at = None
             row = next(
-                j
-                for j in client.get("/api/simulation/queue").json()["jobs"]
+                j for j in client.get("/api/simulation/queue").json()["jobs"]
                 if j["id"] == str(jid)
             )
             assert row["can_dismiss"] is False, (status, row)
-            assert (
-                client.post(f"/api/simulation/queue/{jid}/dismiss").status_code == 409
-            ), status
+            assert client.post(
+                f"/api/simulation/queue/{jid}/dismiss"
+            ).status_code == 409, status
     finally:
         solve_queue.reset_for_tests()
 
 
 def test_a_persisted_only_job_still_answers_can_dismiss(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, install_network, tmp_projects_dir, registry_key_for,
 ):
     """
     The row-only path, and the reason `load_by_status` had to start carrying
@@ -605,9 +547,7 @@ def test_a_persisted_only_job_still_answers_can_dismiss(
         with solve_queue._lock:
             job = solve_queue._jobs[jid]
         solve_job_store.record_enqueued(
-            job,
-            enqueued_by_user_id=me,
-            solver_config_json=None,
+            job, enqueued_by_user_id=me, solver_config_json=None,
         )
         solve_job_store.record_status(job)
 
@@ -615,8 +555,7 @@ def test_a_persisted_only_job_still_answers_can_dismiss(
         solve_queue.reset_for_tests()
 
         row = next(
-            j
-            for j in client.get("/api/simulation/queue").json()["jobs"]
+            j for j in client.get("/api/simulation/queue").json()["jobs"]
             if j["id"] == str(jid)
         )
         assert row["can_dismiss"] is True, (
@@ -629,10 +568,7 @@ def test_a_persisted_only_job_still_answers_can_dismiss(
 
 
 def test_the_listing_never_emits_the_raw_owner_id(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
+    client, install_network, tmp_projects_dir, registry_key_for,
 ):
     """
     The owner travels from `_merged_jobs` to `list_queue` on the job dict

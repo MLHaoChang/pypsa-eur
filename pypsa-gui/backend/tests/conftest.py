@@ -13,7 +13,6 @@ Isolation: the backend holds ONE shared in-memory `pypsa.Network` singleton plus
 a module-level `_state` dict (in routers.simulation). The autouse `reset_backend`
 fixture resets both before AND after every test so state can't bleed between tests.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -115,9 +114,7 @@ def _dump_stall_diagnostics(unfinished: int) -> pathlib.Path:
     # Under pytest-xdist several workers can stall at once; one file per worker
     # keeps a later dump from overwriting (or interleaving with) an earlier one.
     worker = os.environ.get("PYTEST_XDIST_WORKER")
-    out = _RESULTS_DIR / (
-        f"solve-queue-stall-{worker}.txt" if worker else "solve-queue-stall.txt"
-    )
+    out = _RESULTS_DIR / (f"solve-queue-stall-{worker}.txt" if worker else "solve-queue-stall.txt")
     names = {t.ident: t.name for t in threading.enumerate()}
     with out.open("w") as f:
         f.write(f"unfinished_tasks={unfinished}\n")
@@ -147,8 +144,7 @@ def _kill_child_processes() -> None:
     try:
         ps = subprocess.Popen(
             ["ps", "-o", "pid=", "--ppid", str(os.getpid())],
-            stdout=subprocess.PIPE,
-            text=True,
+            stdout=subprocess.PIPE, text=True,
         )
         out, _ = ps.communicate(timeout=10)
     except Exception:  # noqa: BLE001 — best effort, the watchdog still follows
@@ -217,9 +213,7 @@ def _reset_solve_queue_or_exit() -> None:
     q = getattr(solve_queue, "_q", None)
     # Mirror reset_for_tests: a stand-in `_q` without `all_tasks_done` is never
     # waited on, so it is never "stalled" (and a Mock's attributes aren't ints).
-    unfinished = (
-        getattr(q, "unfinished_tasks", 0) if hasattr(q, "all_tasks_done") else 0
-    )
+    unfinished = getattr(q, "unfinished_tasks", 0) if hasattr(q, "all_tasks_done") else 0
     if isinstance(unfinished, int) and unfinished > 0:
         out = _dump_stall_diagnostics(unfinished)
         _kill_child_processes()
@@ -261,13 +255,10 @@ def _reset_backend_state() -> None:
     # _RESULTS_STATE_KEYS, which this key is not one of. So without this a
     # campaign opened by one test keeps spending in the next.
     from services.adequacy import campaign as _campaign
-
     _campaign.reset()
     sim_router._state["solver_config"] = SolverConfig()
     sim_router._state_update(**{k: None for k in _RESULTS_STATE_KEYS})
-    sim_router._state_update(
-        status="idle", condition=None, objective=None, solve_time=None
-    )
+    sim_router._state_update(status="idle", condition=None, objective=None, solve_time=None)
     # Clear solver-worker handles too, so a FUTURE test that exercises
     # POST /api/simulation/run can't observe a stale in-flight worker via
     # `_solver_in_flight()` (the current suite doesn't run a solve through the
@@ -314,17 +305,12 @@ def isolated_chat_events(tmp_path, monkeypatch):
     logs. On teardown this also checks the shared dir holds no damaged log.
     """
     import app_paths
-
     shared = app_paths.app_data_dir() / "chat-events"
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path))
     yield tmp_path / "chat-events"
     monkeypatch.undo()
-    damaged = [
-        p
-        for p in shared.rglob("*")
-        if p.is_file()
-        and "{not-json" in p.read_text(encoding="utf-8", errors="replace")
-    ]
+    damaged = [p for p in shared.rglob("*") if p.is_file()
+               and "{not-json" in p.read_text(encoding="utf-8", errors="replace")]
     assert not damaged, f"damaged chat-event logs in the shared app-data dir: {damaged}"
 
 
@@ -382,7 +368,6 @@ def _clean_assurance_records():
 
 _SEED = {"password": "test-password-123"}
 
-
 def pytest_addoption(parser):
     """
     `--record-chat-frames` writes tests/golden/chat_turn_frames.json.
@@ -392,11 +377,11 @@ def pytest_addoption(parser):
     is being gated against. See tests/test_chat_turn_frame_contract.py.
     """
     parser.addoption(
-        "--record-chat-frames",
-        action="store_true",
-        default=False,
+        "--record-chat-frames", action="store_true", default=False,
         help="re-record the chat turn frame contract (deliberate; read the diff)",
     )
+
+
 
 
 def make_auth_db(url: str | None = None):
@@ -499,9 +484,7 @@ def _auth_db():
 
     tmp_dir = _tempfile.mkdtemp(prefix="pypsa-gui-test-authdb-")
     db_path = pathlib.Path(tmp_dir) / "auth.db"
-    engine, testing_session_local, original = make_auth_db(
-        f"sqlite+pysqlite:///{db_path}"
-    )
+    engine, testing_session_local, original = make_auth_db(f"sqlite+pysqlite:///{db_path}")
     try:
         yield engine, testing_session_local
     finally:
@@ -519,9 +502,8 @@ def _seed_org_and_user(session_local, *, email: str, org_name: str):
     from services.auth_service import hash_password
 
     with session_local() as db:
-        org = Organization(
-            id=_uuid.uuid4(), name=org_name, created_at=datetime.now(tz=timezone.utc)
-        )
+        org = Organization(id=_uuid.uuid4(), name=org_name,
+                           created_at=datetime.now(tz=timezone.utc))
         user = User(
             id=_uuid.uuid4(),
             email=email,
@@ -532,11 +514,8 @@ def _seed_org_and_user(session_local, *, email: str, org_name: str):
         )
         db.add_all([org, user])
         db.flush()
-        db.add(
-            OrgMembership(
-                id=_uuid.uuid4(), user_id=user.id, org_id=org.id, role="admin"
-            )
-        )
+        db.add(OrgMembership(id=_uuid.uuid4(), user_id=user.id,
+                             org_id=org.id, role="admin"))
         db.commit()
         return user.id, org.id
 
@@ -632,22 +611,11 @@ def _reset_tenant_tables(_auth_db):
         # revision counter must not carry from one test into the next.
         # `live_fetch_*` (SCU 05 L4): audit rows, org hosts and the deployment
         # kill switch are per test.
-        for table in (
-            "project_locks",
-            "project_memberships",
-            "projects",
-            "solve_jobs",
-            "library_items",
-            "assurance_record_seq",
-            "memory_item_versions",
-            "memory_items",
-            "memory_revisions",
-            "live_fetch_audit",
-            "live_fetch_org_hosts",
-            "live_fetch_settings",
-        ):
+        for table in ("project_locks", "project_memberships", "projects", "solve_jobs",
+                      "library_items", "assurance_record_seq", "memory_item_versions",
+                      "memory_items", "memory_revisions", "live_fetch_audit",
+                      "live_fetch_org_hosts", "live_fetch_settings"):
             conn.execute(text(f"DELETE FROM {table}"))
-
 
 @pytest.fixture(autouse=True)
 def _acting_user(_auth_db, seeded_identity):
@@ -711,7 +679,6 @@ def other_org_client(_auth_db, second_identity):
 # the same resolution the app performs, so an assertion here fails for exactly
 # the reasons a user would notice.
 
-
 @pytest.fixture
 def session_ctx(_auth_db):
     """Factory: the `ProjectContext` a given test client's session resolves to."""
@@ -729,17 +696,14 @@ def session_ctx(_auth_db):
             assert row is not None, "client's session is not live"
             ctx, _slot = active_project.resolve_for_session(db, row)
             return ctx
-
     return _ctx
 
 
 @pytest.fixture
 def session_state(session_ctx):
     """Factory: the solver-lifecycle dict for a client's own context."""
-
     def _state(test_client):
         return session_ctx(test_client).solver_state
-
     return _state
 
 
@@ -768,7 +732,6 @@ def bound_ctx(session_ctx):
             yield ctx
         finally:
             PyPSAService.reset_request_context(token)
-
     return _bound
 
 
@@ -782,7 +745,6 @@ def api_project(client, install_network):
     projects root is no longer a project, because the routes resolve names
     through the registry inside the caller's org rather than by path join.
     """
-
     def _make(name: str = "demo") -> str:
         install_network(build_network(), name=name)
         resp = client.post(
@@ -790,7 +752,6 @@ def api_project(client, install_network):
         )
         assert resp.status_code == 200, resp.text
         return name
-
     return _make
 
 
@@ -809,26 +770,22 @@ def project_row(_auth_db, seeded_identity):
                     Project.name == name,
                 )
             )
-
     return _row
 
 
 @pytest.fixture
 def registry_key_for(project_row):
     """Name → the `org:uuid` key the resident registry uses."""
-
     def _key(name: str, org_id=None) -> str:
         row = project_row(name, org_id)
         assert row is not None, f"no project row named {name!r}"
         return f"{row.org_id}:{row.id}"
-
     return _key
 
 
 @pytest.fixture
 def project_storage_dir(project_row):
     """Name → the org-scoped directory the project's files actually live in."""
-
     def _dir(name: str, org_id=None) -> pathlib.Path:
         row = project_row(name, org_id)
         assert row is not None, f"no project row named {name!r}"
@@ -836,7 +793,6 @@ def project_storage_dir(project_row):
         # and once `storage_path` is relative the raw value resolves against
         # pytest's CWD — `pypsa-gui/backend`, inside the checkout.
         return project_registry.project_dir(row)
-
     return _dir
 
 
@@ -889,9 +845,7 @@ def db_session(db_engine):
     """Transaction-scoped SQLAlchemy session that rolls back after each test."""
     connection = db_engine.connect()
     transaction = connection.begin()
-    testing_session_local = sessionmaker(
-        autocommit=False, autoflush=False, bind=connection
-    )
+    testing_session_local = sessionmaker(autocommit=False, autoflush=False, bind=connection)
     session = testing_session_local()
     try:
         yield session
@@ -901,9 +855,7 @@ def db_session(db_engine):
         connection.close()
 
 
-def build_network(
-    *, solve: bool = False, gens_weight=None, obj_weight=None
-) -> pypsa.Network:
+def build_network(*, solve: bool = False, gens_weight=None, obj_weight=None) -> pypsa.Network:
     """
     Tiny single-bus network. `solve=True` runs HiGHS so `_dispatch_ready` is
     True and the /results endpoints return data. `gens_weight` / `obj_weight`
@@ -916,25 +868,10 @@ def build_network(
     n.set_snapshots(pd.date_range("2025-01-01", periods=4, freq="h"))
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=100.0)
-    n.add(
-        "Generator",
-        "gas",
-        bus="B1",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=50.0,
-        capital_cost=100_000.0,
-    )
-    n.add(
-        "Generator",
-        "solar",
-        bus="B1",
-        carrier="solar",
-        p_nom=50.0,
-        marginal_cost=0.0,
-        capital_cost=60_000.0,
-        p_max_pu=0.6,
-    )
+    n.add("Generator", "gas", bus="B1", carrier="gas",
+          p_nom=200.0, marginal_cost=50.0, capital_cost=100_000.0)
+    n.add("Generator", "solar", bus="B1", carrier="solar",
+          p_nom=50.0, marginal_cost=0.0, capital_cost=60_000.0, p_max_pu=0.6)
     if gens_weight is not None:
         n.snapshot_weightings["generators"] = float(gens_weight)
     if obj_weight is not None:
@@ -944,9 +881,7 @@ def build_network(
     return n
 
 
-def install_network_into_backend(
-    n: pypsa.Network, name: str | None = None
-) -> pypsa.Network:
+def install_network_into_backend(n: pypsa.Network, name: str | None = None) -> pypsa.Network:
     """
     Install a network as the live singleton, optionally binding it to a project
     name (mimics a load: sets n.name + _loaded_project). Without `name` the
@@ -1022,9 +957,8 @@ def install_network():
 from tests import _source_watch as _sw  # noqa: E402
 
 _SOURCE_SNAPSHOT: dict[str, float] = {}
-_WATCH_ROOTS = [
-    pathlib.Path(__file__).resolve().parent.parent / r for r in _sw.WATCHED_ROOTS
-]
+_WATCH_ROOTS = [pathlib.Path(__file__).resolve().parent.parent / r
+                for r in _sw.WATCHED_ROOTS]
 
 
 def pytest_sessionstart(session):  # noqa: ARG001
@@ -1081,15 +1015,9 @@ def _returned_assurance_shapes():
         if isinstance(record, dict) and record.get("record_kind") == "evidence":
             model = shapes.evidence_model(shown)
             if model is None:
-                mismatches.append(
-                    f"evidence {shown.get('adapter_version')!r} has no shape"
-                )
+                mismatches.append(f"evidence {shown.get('adapter_version')!r} has no shape")
             else:
-                check(
-                    f"evidence {shown.get('adapter_version')}",
-                    model.model_validate,
-                    shown,
-                )
+                check(f"evidence {shown.get('adapter_version')}", model.model_validate, shown)
         return shown
 
     def checked_save(record, record_id):
@@ -1122,9 +1050,8 @@ def _returned_assurance_shapes():
         patch.setattr(records, "save", checked_save)
         patch.setattr(assurance.Turn, "result_projection", checked_projection)
         yield
-    assert not mismatches, (
-        "Returned assurance shape outside its frozen v1 contract:\n"
-        + "\n".join(mismatches[:5])
+    assert not mismatches, "Returned assurance shape outside its frozen v1 contract:\n" + "\n".join(
+        mismatches[:5]
     )
 
 

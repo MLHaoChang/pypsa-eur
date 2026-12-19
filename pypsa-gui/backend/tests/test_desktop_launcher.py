@@ -27,7 +27,6 @@ therefore true for every test in this suite whatever the implementation does —
 it would pass against a function whose body is `pass`. Each direction gets its
 own interpreter.
 """
-
 from __future__ import annotations
 
 import socket
@@ -100,9 +99,7 @@ def test_the_shell_does_not_pin_any_storage_location(name):
     assert name not in launcher.build_environment(51234)
 
 
-def test_the_shell_pins_the_database_because_a_stray_dotenv_outranks_the_default(
-    monkeypatch,
-):
+def test_the_shell_pins_the_database_because_a_stray_dotenv_outranks_the_default(monkeypatch):
     """
     Measured, cwd `/`, nothing else changed:
 
@@ -269,7 +266,9 @@ def test_the_default_probe_is_actually_the_one_resolve_uses(tmp_path):
     elsewhere = tmp_path / "somewhere-else"
     elsewhere.mkdir()
 
-    with unittest.mock.patch.object(launcher, "PRE_DESKTOP_PROJECTS_DIR", elsewhere):
+    with unittest.mock.patch.object(
+        launcher, "PRE_DESKTOP_PROJECTS_DIR", elsewhere
+    ):
         assert launcher.resolve_legacy_root() == elsewhere.resolve()
 
 

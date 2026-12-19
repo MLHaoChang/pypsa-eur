@@ -3,7 +3,6 @@ Energy-vs-cost weighting basis: energy/MWh quantities must use
 snapshot_weightings.generators (PyPSA's energy basis); cost uses .objective.
 Locks in the migration (economics dispatch GWh, losses years scaling, etc.).
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -19,12 +18,8 @@ def test_economics_dispatch_gwh_uses_generators_basis(client, install_network):
     live = install_network(build_network(solve=True, gens_weight=2.0, obj_weight=5.0))
 
     p_gas = live.generators_t.p["gas"]
-    expected_generators = (
-        float((p_gas * live.snapshot_weightings["generators"]).sum()) / 1000.0
-    )
-    expected_objective = (
-        float((p_gas * live.snapshot_weightings["objective"]).sum()) / 1000.0
-    )
+    expected_generators = float((p_gas * live.snapshot_weightings["generators"]).sum()) / 1000.0
+    expected_objective = float((p_gas * live.snapshot_weightings["objective"]).sum()) / 1000.0
     # Sanity: the two bases really do differ for this fixture.
     assert abs(expected_generators - expected_objective) > 1e-6
 
@@ -34,9 +29,7 @@ def test_economics_dispatch_gwh_uses_generators_basis(client, install_network):
 
     # Economics GWh must match the GENERATORS-weighted energy (not objective).
     assert abs(gas - expected_generators) < 1e-3, (gas, expected_generators)
-    assert abs(gas - expected_objective) > 1e-3, (
-        "economics energy is still on the objective basis"
-    )
+    assert abs(gas - expected_objective) > 1e-3, "economics energy is still on the objective basis"
 
 
 def test_build_snapshot_weights_flat_has_no_years_factor():

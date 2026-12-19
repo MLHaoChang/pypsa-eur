@@ -17,7 +17,6 @@ destroys itself when the user clicks Export.
 `downloads.py` is webview-free for the same reason `launcher.py` and
 `bootstrap.py` are: the backend suite covers it on a headless box.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -142,7 +141,6 @@ def test_the_gui_enables_downloads_BEFORE_any_window_exists(tmp_path, monkeypatc
 
     monkeypatch.setattr(launcher, "bind_socket", bind_and_record)
     monkeypatch.setitem(webview.settings, "ALLOW_DOWNLOADS", False)
-
     def fake_create_window(*_args, **_kwargs):
         seen.setdefault("at_first_window", webview.settings["ALLOW_DOWNLOADS"])
         return object()

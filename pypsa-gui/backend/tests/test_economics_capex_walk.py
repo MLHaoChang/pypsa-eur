@@ -19,7 +19,6 @@ with real consequences at the edges — which is exactly what the parity
 suites measure. This extraction removes the duplication that is safe to
 remove and leaves those suites pinning the rest.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -36,13 +35,8 @@ def test_capex_walk_is_importable_from_the_leaf_module():
     empty = pd.DataFrame()
 
     out = annuitised_capex_by_carrier(
-        gens,
-        empty,
-        empty,
-        empty,
-        periods=[],
-        is_multi=False,
-        years_map={},
+        gens, empty, empty, empty,
+        periods=[], is_multi=False, years_map={},
         capital_cost_of=lambda row, comp_attr: 50_000.0,
     )
 
@@ -66,13 +60,8 @@ def test_capex_walk_expands_across_investment_periods():
     empty = pd.DataFrame()
 
     out = annuitised_capex_by_carrier(
-        gens,
-        empty,
-        empty,
-        empty,
-        periods=[2030, 2040],
-        is_multi=True,
-        years_map={2030: 10.0, 2040: 5.0},
+        gens, empty, empty, empty,
+        periods=[2030, 2040], is_multi=True, years_map={2030: 10.0, 2040: 5.0},
         capital_cost_of=lambda row, comp_attr: 50_000.0,
     )
 
@@ -105,13 +94,8 @@ def test_capex_walk_counts_non_extendable_links():
     empty = pd.DataFrame()
 
     out = annuitised_capex_by_carrier(
-        empty,
-        empty,
-        empty,
-        links,
-        periods=[],
-        is_multi=False,
-        years_map={},
+        empty, empty, empty, links,
+        periods=[], is_multi=False, years_map={},
         capital_cost_of=lambda row, comp_attr: 10_000.0,
     )
 

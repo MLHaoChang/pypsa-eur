@@ -15,7 +15,6 @@ not catch this: §7 compared Asset Detail's `capex_annual` against
 surfaces' identically-named `fixed_cost_eur` fields were never put side by
 side. These tests are that missing comparison.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -40,24 +39,15 @@ def golden(reset_backend):
 
 def _detail_scalars(cls: str, name: str, category: str = "economics", **kw):
     detail = AR.get_asset_results(
-        component_class=cls,
-        name=name,
-        category=category,
-        source="lopf",
-        from_=kw.pop("from_", None),
-        to=kw.pop("to", None),
-        period=kw.pop("period", None),
-        mode="chronological",
-        metrics="",
+        component_class=cls, name=name, category=category, source="lopf",
+        from_=kw.pop("from_", None), to=kw.pop("to", None),
+        period=kw.pop("period", None), mode="chronological", metrics="",
     )
     return detail.get("scalars", {})
 
 
-_BUCKETS = (
-    ("generators", "Generator"),
-    ("links", "Link"),
-    ("storage_units", "StorageUnit"),
-)
+_BUCKETS = (("generators", "Generator"), ("links", "Link"),
+            ("storage_units", "StorageUnit"))
 
 
 def _pairs(econ, field):
@@ -70,7 +60,6 @@ def _pairs(econ, field):
 
 # ── the comparison the audit never made ─────────────────────────────────────
 
-
 def test_fixed_cost_agrees_with_the_economics_tab_on_every_asset(golden):
     econ = R.get_asset_economics()
     checked = 0
@@ -79,8 +68,7 @@ def test_fixed_cost_agrees_with_the_economics_tab_on_every_asset(golden):
         if panel is None:
             continue
         assert panel == pytest.approx(tab, rel=1e-9), (
-            f"{cls}/{name}: Asset Detail {panel} != Economics tab {tab}"
-        )
+            f"{cls}/{name}: Asset Detail {panel} != Economics tab {tab}")
         checked += 1
     assert checked >= 4, f"only {checked} assets compared — fixture shrank?"
 
@@ -93,8 +81,7 @@ def test_net_profit_agrees_with_the_economics_tab_on_every_asset(golden):
         if panel is None:
             continue
         assert panel == pytest.approx(tab, rel=1e-9), (
-            f"{cls}/{name}: Asset Detail {panel} != Economics tab {tab}"
-        )
+            f"{cls}/{name}: Asset Detail {panel} != Economics tab {tab}")
         checked += 1
     assert checked >= 3, f"only {checked} assets compared — fixture shrank?"
 
@@ -106,20 +93,16 @@ def test_the_electrolyzer_reports_the_oracle_verified_horizon_capex(golden):
     15-year horizon (see the findings doc's headline table). Two surfaces
     agreeing on a wrong number would pass the tests above; this one wouldn't.
     """
-    assert _detail_scalars("Link", "electrolyzer").get(
-        "fixed_cost_eur"
-    ) == pytest.approx(166249.77136776928, rel=1e-9)
+    assert _detail_scalars("Link", "electrolyzer").get("fixed_cost_eur") == \
+        pytest.approx(166249.77136776928, rel=1e-9)
 
 
 # ── additivity: the property the user asked to be checked ───────────────────
 
-
 def test_per_period_fixed_costs_sum_to_the_whole_horizon(golden):
     whole = _detail_scalars("Generator", "solar")["fixed_cost_eur"]
-    parts = [
-        _detail_scalars("Generator", "solar", period=str(p))["fixed_cost_eur"]
-        for p in gf.GOLDEN_PERIODS
-    ]
+    parts = [_detail_scalars("Generator", "solar", period=str(p))["fixed_cost_eur"]
+             for p in gf.GOLDEN_PERIODS]
     assert sum(parts) == pytest.approx(whole, rel=1e-9)
     # And each period carries its OWN weighting, not an even split: 2030 is
     # worth 5 years and 2035 is worth 10, so the second is twice the first.
@@ -128,18 +111,16 @@ def test_per_period_fixed_costs_sum_to_the_whole_horizon(golden):
 
 def test_per_period_net_profits_sum_to_the_whole_horizon(golden):
     whole = _detail_scalars("Generator", "solar")["net_profit_eur"]
-    parts = [
-        _detail_scalars("Generator", "solar", period=str(p))["net_profit_eur"]
-        for p in gf.GOLDEN_PERIODS
-    ]
+    parts = [_detail_scalars("Generator", "solar", period=str(p))["net_profit_eur"]
+             for p in gf.GOLDEN_PERIODS]
     assert sum(parts) == pytest.approx(whole, rel=1e-9)
 
 
 # ── the window factor itself ────────────────────────────────────────────────
 
-
 def test_horizon_years_is_the_full_span_for_the_full_horizon(golden):
-    ctx = C.build_ctx(golden, "Generator", "solar", source="lopf", sns=golden.snapshots)
+    ctx = C.build_ctx(golden, "Generator", "solar", source="lopf",
+                      sns=golden.snapshots)
     assert C.horizon_years(ctx) == pytest.approx(HORIZON_YEARS)
 
 
@@ -172,7 +153,6 @@ def test_a_flat_network_is_one_year_matching_the_economics_tab(golden):
 
 
 # ── the rate must stay a rate ───────────────────────────────────────────────
-
 
 def test_capex_annual_stays_annual(golden):
     """

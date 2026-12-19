@@ -31,7 +31,6 @@ except (AttributeError, ValueError):
     pass
 
 from routers import simulation as sim_router
-
 # The results serializers live in `routers/results.py` — they were carved out
 # of `routers/simulation.py` and this driver still reached for them there, so
 # every scenario below crashed on an AttributeError. `sim_router` is still the
@@ -43,9 +42,7 @@ from services.solver_service import SolverConfig
 # ── Tiny helpers ──────────────────────────────────────────────────────────
 
 
-def _approx(
-    actual: float, expected: float, rel: float = 0.02, abs_eps: float = 1.0
-) -> bool:
+def _approx(actual: float, expected: float, rel: float = 0.02, abs_eps: float = 1.0) -> bool:
     """
     Tolerant compare — accepts either relative or absolute tolerance.
 
@@ -84,14 +81,11 @@ def _crashed(label: str, exc: BaseException) -> None:
     """
     _step(f"{label} ran without crashing", False, f"{type(exc).__name__}: {exc}")
 
-
 PASS_COUNT = 0
 FAIL_COUNT = 0
 
 
-def assert_close(
-    label: str, actual: float, expected: float, rel: float = 0.02, abs_eps: float = 1.0
-) -> bool:
+def assert_close(label: str, actual: float, expected: float, rel: float = 0.02, abs_eps: float = 1.0) -> bool:
     global PASS_COUNT, FAIL_COUNT
     ok = _approx(actual, expected, rel, abs_eps)
     if ok:
@@ -99,11 +93,7 @@ def assert_close(
         _step(label, True, f"actual={actual:.2f}, expected={expected:.2f}")
     else:
         FAIL_COUNT += 1
-        _step(
-            label,
-            False,
-            f"actual={actual:.2f}, expected={expected:.2f} (Δ={actual - expected:.2f})",
-        )
+        _step(label, False, f"actual={actual:.2f}, expected={expected:.2f} (Δ={actual - expected:.2f})")
     return ok
 
 
@@ -145,23 +135,13 @@ def scenario_generator_lcoe() -> None:
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=100.0)
     n.add(
-        "Generator",
-        "thermal",
-        bus="B1",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=50.0,
-        capital_cost=100_000.0,
+        "Generator", "thermal", bus="B1", carrier="gas",
+        p_nom=200.0, marginal_cost=50.0, capital_cost=100_000.0,
         committable=False,
     )
     n.add(
-        "Generator",
-        "solar",
-        bus="B1",
-        carrier="solar",
-        p_nom=50.0,
-        marginal_cost=0.0,
-        capital_cost=60_000.0,
+        "Generator", "solar", bus="B1", carrier="solar",
+        p_nom=50.0, marginal_cost=0.0, capital_cost=60_000.0,
         p_max_pu=0.6,
     )
 
@@ -186,18 +166,11 @@ def scenario_generator_lcoe() -> None:
     solar_fixed = 60_000.0 * 50.0 * share
     solar = rows["solar"]
     assert_close("solar energy MWh", solar["energy_mwh"], 720.0, abs_eps=0.5)
-    assert_close("solar revenue €", solar["revenue_eur"], 36_000.0, abs_eps=50.0)
-    assert_close("solar vom €", solar["vom_cost_eur"], 0.0, abs_eps=1.0)
-    assert_close("solar fixed €", solar["fixed_cost_eur"], solar_fixed, abs_eps=1.0)
-    assert_close(
-        "solar net profit €",
-        solar["net_profit_eur"],
-        36_000.0 - solar_fixed,
-        abs_eps=100.0,
-    )
-    assert_close(
-        "solar LCOE €/MWh", solar["lcoe_eur_per_mwh"], solar_fixed / 720.0, rel=0.01
-    )
+    assert_close("solar revenue €",  solar["revenue_eur"], 36_000.0, abs_eps=50.0)
+    assert_close("solar vom €",      solar["vom_cost_eur"], 0.0, abs_eps=1.0)
+    assert_close("solar fixed €",    solar["fixed_cost_eur"], solar_fixed, abs_eps=1.0)
+    assert_close("solar net profit €", solar["net_profit_eur"], 36_000.0 - solar_fixed, abs_eps=100.0)
+    assert_close("solar LCOE €/MWh", solar["lcoe_eur_per_mwh"], solar_fixed / 720.0, rel=0.01)
 
     # Thermal: energy = 70 × 24          = 1,680 MWh
     #          revenue = 1,680 × 50      = 84,000 €
@@ -207,22 +180,13 @@ def scenario_generator_lcoe() -> None:
     #          LCOE  = (54,794.52 + 84,000) / 1,680 = 82.62 €/MWh
     therm_fixed = 100_000.0 * 200.0 * share
     therm = rows["thermal"]
-    assert_close("thermal energy MWh", therm["energy_mwh"], 1_680.0, abs_eps=2.0)
-    assert_close("thermal revenue €", therm["revenue_eur"], 84_000.0, abs_eps=200.0)
-    assert_close("thermal vom €", therm["vom_cost_eur"], 84_000.0, abs_eps=200.0)
-    assert_close("thermal fixed €", therm["fixed_cost_eur"], therm_fixed, abs_eps=1.0)
-    assert_close(
-        "thermal net profit €", therm["net_profit_eur"], -therm_fixed, abs_eps=400.0
-    )
-    assert_close(
-        "thermal LCOE €/MWh",
-        therm["lcoe_eur_per_mwh"],
-        (therm_fixed + 84_000.0) / 1_680.0,
-        rel=0.01,
-    )
-    assert_close(
-        "thermal avg price €/MWh", therm["avg_price_eur_per_mwh"], 50.0, abs_eps=0.5
-    )
+    assert_close("thermal energy MWh",     therm["energy_mwh"], 1_680.0, abs_eps=2.0)
+    assert_close("thermal revenue €",      therm["revenue_eur"], 84_000.0, abs_eps=200.0)
+    assert_close("thermal vom €",          therm["vom_cost_eur"], 84_000.0, abs_eps=200.0)
+    assert_close("thermal fixed €",        therm["fixed_cost_eur"], therm_fixed, abs_eps=1.0)
+    assert_close("thermal net profit €",   therm["net_profit_eur"], -therm_fixed, abs_eps=400.0)
+    assert_close("thermal LCOE €/MWh",     therm["lcoe_eur_per_mwh"], (therm_fixed + 84_000.0) / 1_680.0, rel=0.01)
+    assert_close("thermal avg price €/MWh", therm["avg_price_eur_per_mwh"], 50.0, abs_eps=0.5)
 
 
 # ── Scenario 2: Storage arbitrage on a single bus ─────────────────────────
@@ -255,35 +219,15 @@ def scenario_storage_arbitrage() -> None:
     load_profile.iloc[6:18] = 200.0
     n.add("Load", "L1", bus="B1")
     n.loads_t.p_set["L1"] = load_profile
+    n.add("Generator", "cheap_thermal", bus="B1", carrier="gas",
+          p_nom=100.0, marginal_cost=20.0, capital_cost=0.0)
+    n.add("Generator", "peaker", bus="B1", carrier="oil",
+          p_nom=200.0, marginal_cost=200.0, capital_cost=0.0)
     n.add(
-        "Generator",
-        "cheap_thermal",
-        bus="B1",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=20.0,
-        capital_cost=0.0,
-    )
-    n.add(
-        "Generator",
-        "peaker",
-        bus="B1",
-        carrier="oil",
-        p_nom=200.0,
-        marginal_cost=200.0,
-        capital_cost=0.0,
-    )
-    n.add(
-        "StorageUnit",
-        "Battery 1",
-        bus="B1",
-        carrier="battery",
-        p_nom=100.0,
-        max_hours=4.0,
-        efficiency_store=1.0,
-        efficiency_dispatch=1.0,
-        marginal_cost=0.0,
-        capital_cost=0.0,
+        "StorageUnit", "Battery 1", bus="B1", carrier="battery",
+        p_nom=100.0, max_hours=4.0,
+        efficiency_store=1.0, efficiency_dispatch=1.0,
+        marginal_cost=0.0, capital_cost=0.0,
         cyclic_state_of_charge=True,
     )
 
@@ -310,70 +254,37 @@ def scenario_storage_arbitrage() -> None:
     #      because the battery is the only marginal flexibility.
     global PASS_COUNT, FAIL_COUNT
     rte = 1.0
-    if not _approx(
-        batt["charge_mwh"] * rte, batt["discharge_mwh"], rel=0.01, abs_eps=1.0
-    ):
+    if not _approx(batt["charge_mwh"] * rte, batt["discharge_mwh"], rel=0.01, abs_eps=1.0):
         FAIL_COUNT += 1
-        _step(
-            "RTE consistency: charge × η_rt == discharge",
-            False,
-            f"charge={batt['charge_mwh']:.1f}, discharge={batt['discharge_mwh']:.1f}",
-        )
+        _step("RTE consistency: charge × η_rt == discharge", False,
+              f"charge={batt['charge_mwh']:.1f}, discharge={batt['discharge_mwh']:.1f}")
     else:
         PASS_COUNT += 1
-        _step(
-            "RTE consistency: charge × η_rt == discharge",
-            True,
-            f"charge={batt['charge_mwh']:.1f}, discharge={batt['discharge_mwh']:.1f}",
-        )
+        _step("RTE consistency: charge × η_rt == discharge", True,
+              f"charge={batt['charge_mwh']:.1f}, discharge={batt['discharge_mwh']:.1f}")
 
-    cashflow_net = (
-        batt["discharge_revenue_eur"]
-        - batt["charge_cost_eur"]
-        - batt["vom_cost_eur"]
-        - batt["fixed_cost_eur"]
-    )
-    assert_close(
-        "net_profit identity (rev - charge - vom - fixed)",
-        batt["net_profit_eur"],
-        cashflow_net,
-        abs_eps=0.5,
-    )
-    assert_close(
-        "battery net profit € (LP-optimal savings)",
-        batt["net_profit_eur"],
-        72_000.0,
-        abs_eps=500.0,
-    )
+    cashflow_net = batt["discharge_revenue_eur"] - batt["charge_cost_eur"] - batt["vom_cost_eur"] - batt["fixed_cost_eur"]
+    assert_close("net_profit identity (rev - charge - vom - fixed)",
+                 batt["net_profit_eur"], cashflow_net, abs_eps=0.5)
+    assert_close("battery net profit € (LP-optimal savings)",
+                 batt["net_profit_eur"], 72_000.0, abs_eps=500.0)
 
     lcos_recomputed = batt["charge_cost_eur"] / batt["discharge_mwh"]
-    assert_close(
-        "LCOS identity (= (fixed + vom + charge_cost) / discharge_mwh)",
-        batt["lcos_eur_per_mwh"],
-        lcos_recomputed,
-        rel=0.01,
-    )
+    assert_close("LCOS identity (= (fixed + vom + charge_cost) / discharge_mwh)",
+                 batt["lcos_eur_per_mwh"], lcos_recomputed, rel=0.01)
 
     if batt["spread_eur_per_mwh"] is not None:
-        spread_recomputed = (
-            batt["avg_discharge_price_eur_per_mwh"]
-            - batt["avg_charge_price_eur_per_mwh"]
-        )
-        assert_close(
-            "spread identity (= avg_d - avg_c)",
-            batt["spread_eur_per_mwh"],
-            spread_recomputed,
-            rel=0.01,
-        )
+        spread_recomputed = (batt["avg_discharge_price_eur_per_mwh"]
+                              - batt["avg_charge_price_eur_per_mwh"])
+        assert_close("spread identity (= avg_d - avg_c)",
+                     batt["spread_eur_per_mwh"], spread_recomputed, rel=0.01)
 
 
 # ── Scenario 3: Storage with curtailment_cost subsidy (the live bug) ──────
 
 
 def scenario_storage_with_curtailment_subsidy() -> None:
-    _hdr(
-        "Scenario 3: curtailment_cost > 0 distorts LP duals → charge cost goes negative"
-    )
+    _hdr("Scenario 3: curtailment_cost > 0 distorts LP duals → charge cost goes negative")
 
     # Reproduces what the user saw on the live network: the curtailment_cost
     # wrapper adds `-cost × p` to the LP objective, which makes the LP dual
@@ -399,38 +310,16 @@ def scenario_storage_with_curtailment_subsidy() -> None:
     pmax.iloc[6:9] = 0.5
     pmax.iloc[9:15] = 0.9
     pmax.iloc[15:18] = 0.5
-    n.add(
-        "Generator",
-        "solar",
-        bus="B1",
-        carrier="solar",
-        p_nom=100.0,
-        marginal_cost=0.0,
-        capital_cost=0.0,
-    )
+    n.add("Generator", "solar", bus="B1", carrier="solar",
+          p_nom=100.0, marginal_cost=0.0, capital_cost=0.0)
     n.generators_t.p_max_pu["solar"] = pmax
-    n.add(
-        "Generator",
-        "thermal",
-        bus="B1",
-        carrier="gas",
-        p_nom=300.0,
-        marginal_cost=30.0,
-        capital_cost=0.0,
-    )
-    n.add(
-        "StorageUnit",
-        "Battery 1",
-        bus="B1",
-        carrier="battery",
-        p_nom=100.0,
-        max_hours=4.0,
-        efficiency_store=1.0,
-        efficiency_dispatch=1.0,
-        marginal_cost=0.0,
-        capital_cost=0.0,
-        cyclic_state_of_charge=True,
-    )
+    n.add("Generator", "thermal", bus="B1", carrier="gas",
+          p_nom=300.0, marginal_cost=30.0, capital_cost=0.0)
+    n.add("StorageUnit", "Battery 1", bus="B1", carrier="battery",
+          p_nom=100.0, max_hours=4.0,
+          efficiency_store=1.0, efficiency_dispatch=1.0,
+          marginal_cost=0.0, capital_cost=0.0,
+          cyclic_state_of_charge=True)
 
     # Apply the curtailment subsidy via the dedicated PyPSA-GUI custom column.
     # /asset_economics walks `n.generators["curtailment_cost"]` to find which
@@ -455,9 +344,7 @@ def scenario_storage_with_curtailment_subsidy() -> None:
     avg_c = batt["avg_charge_price_eur_per_mwh"]
     avg_d = batt["avg_discharge_price_eur_per_mwh"]
     print(f"  diag: charge_cost={charge_cost:.0f} €, avg_charge_price={avg_c}")
-    print(
-        f"  diag: discharge_revenue={discharge_rev:.0f} €, avg_discharge_price={avg_d}"
-    )
+    print(f"  diag: discharge_revenue={discharge_rev:.0f} €, avg_discharge_price={avg_d}")
 
     # After applying the merit-order adjustment, the renewable's
     # curtailment_cost (= 100 €/MWh) should be added back to the bus price
@@ -466,37 +353,27 @@ def scenario_storage_with_curtailment_subsidy() -> None:
     global PASS_COUNT, FAIL_COUNT
     if charge_cost >= -1.0:  # 1€ tolerance for solver round-off
         PASS_COUNT += 1
-        _step(
-            "charge_cost >= 0 after merit-order adjustment",
-            True,
-            f"got {charge_cost:.2f} €",
-        )
+        _step("charge_cost >= 0 after merit-order adjustment", True,
+              f"got {charge_cost:.2f} €")
     else:
         FAIL_COUNT += 1
-        _step(
-            "charge_cost >= 0 after merit-order adjustment",
-            False,
-            f"got {charge_cost:.2f} € — the adjustment failed to undo the subsidy",
-        )
+        _step("charge_cost >= 0 after merit-order adjustment", False,
+              f"got {charge_cost:.2f} € — the adjustment failed to undo the subsidy")
     if avg_c is None or avg_c >= -0.01:
         PASS_COUNT += 1
-        _step("avg_charge_price >= 0 after adjustment", True, f"got {avg_c}")
+        _step("avg_charge_price >= 0 after adjustment", True,
+              f"got {avg_c}")
     else:
         FAIL_COUNT += 1
-        _step(
-            "avg_charge_price >= 0 after adjustment",
-            False,
-            f"got {avg_c} — bus price is still negative",
-        )
+        _step("avg_charge_price >= 0 after adjustment", False,
+              f"got {avg_c} — bus price is still negative")
 
 
 # ── Scenario 3b: Subsidy must NOT over-correct when not setting the dual ──
 
 
 def scenario_subsidy_no_overcorrect() -> None:
-    _hdr(
-        "Scenario 3b: Adjustment must NOT fire when subsidised renewable isn't setting the LP dual"
-    )
+    _hdr("Scenario 3b: Adjustment must NOT fire when subsidised renewable isn't setting the LP dual")
 
     # Setup designed to expose the over-correction bug observed in production:
     #   - A subsidised renewable that operates STRICTLY between 0 and ceiling
@@ -523,55 +400,31 @@ def scenario_subsidy_no_overcorrect() -> None:
     n.add("Bus", "B2")
     n.add("Load", "L1", bus="B1", p_set=60.0)
     n.add("Load", "L2", bus="B2", p_set=100.0)
-    n.add(
-        "Generator",
-        "solar_B1",
-        bus="B1",
-        carrier="solar",
-        p_nom=100.0,
-        marginal_cost=0.0,
-        capital_cost=0.0,
-        p_max_pu=0.8,
-    )
+    n.add("Generator", "solar_B1", bus="B1", carrier="solar",
+          p_nom=100.0, marginal_cost=0.0, capital_cost=0.0, p_max_pu=0.8)
     # Apply the curtailment subsidy by setting LP-time effective MC negative,
     # mimicking what solver_service does in the live network.
     n.generators["curtailment_cost"] = 0.0
     n.generators.at["solar_B1", "curtailment_cost"] = 2000.0
     n.generators.at["solar_B1", "marginal_cost"] = -2000.0
-    n.add(
-        "Generator",
-        "thermal_B2",
-        bus="B2",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=30.0,
-        capital_cost=0.0,
-    )
+    n.add("Generator", "thermal_B2", bus="B2", carrier="gas",
+          p_nom=200.0, marginal_cost=30.0, capital_cost=0.0)
     # Storage at B2 — its charge cost SHOULD reflect thermal's 30 €/MWh,
     # NOT 30 + 2000 = 2030.
-    n.add(
-        "StorageUnit",
-        "Battery_B2",
-        bus="B2",
-        carrier="battery",
-        p_nom=20.0,
-        max_hours=4.0,
-        efficiency_store=1.0,
-        efficiency_dispatch=1.0,
-        marginal_cost=0.0,
-        capital_cost=0.0,
-        cyclic_state_of_charge=True,
-    )
-    n.add("Line", "L_B1_B2", bus0="B1", bus1="B2", s_nom=50.0, x=0.1, r=0.0)
+    n.add("StorageUnit", "Battery_B2", bus="B2", carrier="battery",
+          p_nom=20.0, max_hours=4.0,
+          efficiency_store=1.0, efficiency_dispatch=1.0,
+          marginal_cost=0.0, capital_cost=0.0,
+          cyclic_state_of_charge=True)
+    n.add("Line", "L_B1_B2", bus0="B1", bus1="B2",
+          s_nom=50.0, x=0.1, r=0.0)
 
     n.optimize(solver_name="highs")
     _install_test_network(n)
 
     payload = _call_endpoint()
     batt = next(r for r in payload["storage_units"] if r["name"] == "Battery_B2")
-    print(
-        f"  diag: B2 storage avg_charge_price={batt['avg_charge_price_eur_per_mwh']}, avg_discharge_price={batt['avg_discharge_price_eur_per_mwh']}"
-    )
+    print(f"  diag: B2 storage avg_charge_price={batt['avg_charge_price_eur_per_mwh']}, avg_discharge_price={batt['avg_discharge_price_eur_per_mwh']}")
 
     global PASS_COUNT, FAIL_COUNT
     avg_c = batt["avg_charge_price_eur_per_mwh"]
@@ -583,18 +436,12 @@ def scenario_subsidy_no_overcorrect() -> None:
         _step("B2 charge price not corrupted by B1's subsidy", True, "no charging")
     elif avg_c > 1000:
         FAIL_COUNT += 1
-        _step(
-            "B2 charge price not corrupted by B1's subsidy",
-            False,
-            f"got {avg_c:.1f} €/MWh — adjustment fired at B2 (over-correction)",
-        )
+        _step("B2 charge price not corrupted by B1's subsidy", False,
+              f"got {avg_c:.1f} €/MWh — adjustment fired at B2 (over-correction)")
     else:
         PASS_COUNT += 1
-        _step(
-            "B2 charge price not corrupted by B1's subsidy",
-            True,
-            f"got {avg_c:.1f} €/MWh — within expected merit-order range",
-        )
+        _step("B2 charge price not corrupted by B1's subsidy", True,
+              f"got {avg_c:.1f} €/MWh — within expected merit-order range")
 
 
 # ── Scenario 4: Single-period (flat) — by_period should be empty list ─────
@@ -607,15 +454,8 @@ def scenario_flat_period_no_by_period() -> None:
     n.set_snapshots(pd.date_range("2025-01-01", periods=4, freq="h"))
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=10.0)
-    n.add(
-        "Generator",
-        "thermal",
-        bus="B1",
-        carrier="gas",
-        p_nom=20.0,
-        marginal_cost=50.0,
-        capital_cost=10_000.0,
-    )
+    n.add("Generator", "thermal", bus="B1", carrier="gas",
+          p_nom=20.0, marginal_cost=50.0, capital_cost=10_000.0)
     n.optimize(solver_name="highs")
     _install_test_network(n)
 
@@ -654,8 +494,7 @@ def scenario_multi_period_distribution() -> None:
     base = pd.date_range("2025-01-01", periods=12, freq="h")
     # Two periods, same operational range.
     n.snapshots = pd.MultiIndex.from_product(
-        [[2025, 2030], base],
-        names=["period", "timestep"],
+        [[2025, 2030], base], names=["period", "timestep"],
     )
     n.snapshots.name = "snapshot"
     n.investment_periods = [2025, 2030]
@@ -665,13 +504,8 @@ def scenario_multi_period_distribution() -> None:
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=5.0)
     n.add(
-        "Generator",
-        "thermal",
-        bus="B1",
-        carrier="gas",
-        p_nom=10.0,
-        marginal_cost=20.0,
-        capital_cost=100_000.0,
+        "Generator", "thermal", bus="B1", carrier="gas",
+        p_nom=10.0, marginal_cost=20.0, capital_cost=100_000.0,
         committable=False,
     )
 
@@ -699,9 +533,7 @@ def scenario_multi_period_distribution() -> None:
     # 12/8760 of a year, so the per-period charge is that share of it
     # (services/solver/periodized_costs.py, `nyears` scaling).
     annual = 1_000_000.0 * 12 / 8760
-    assert_close(
-        "multi-period fixed total €", therm["fixed_cost_eur"], annual * 7, abs_eps=1.0
-    )
+    assert_close("multi-period fixed total €", therm["fixed_cost_eur"], annual * 7, abs_eps=1.0)
     if not therm["by_period"]:
         global FAIL_COUNT
         FAIL_COUNT += 1
@@ -710,12 +542,8 @@ def scenario_multi_period_distribution() -> None:
     by_p = {row["period"]: row for row in therm["by_period"]}
     # Per period: the annual cost times THAT period's years, summing to the
     # horizon total above — not the total sliced into proportional shares.
-    assert_close(
-        "by_period[2025].fixed €", by_p[2025]["fixed_cost_eur"], annual * 2, abs_eps=1.0
-    )
-    assert_close(
-        "by_period[2030].fixed €", by_p[2030]["fixed_cost_eur"], annual * 5, abs_eps=1.0
-    )
+    assert_close("by_period[2025].fixed €", by_p[2025]["fixed_cost_eur"], annual * 2, abs_eps=1.0)
+    assert_close("by_period[2030].fixed €", by_p[2030]["fixed_cost_eur"], annual * 5, abs_eps=1.0)
 
 
 # ── Driver ────────────────────────────────────────────────────────────────
@@ -749,9 +577,7 @@ def main() -> int:
 
     print()
     print("=" * 72)
-    print(
-        f"Total: {PASS_COUNT + FAIL_COUNT}  ·  Pass: {PASS_COUNT}  ·  Fail: {FAIL_COUNT}"
-    )
+    print(f"Total: {PASS_COUNT + FAIL_COUNT}  ·  Pass: {PASS_COUNT}  ·  Fail: {FAIL_COUNT}")
     print("=" * 72)
     return 1 if FAIL_COUNT > 0 else 0
 

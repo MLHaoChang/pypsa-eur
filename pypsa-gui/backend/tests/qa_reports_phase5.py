@@ -34,7 +34,6 @@ Plan: docs/superpowers/plans/2026-09-28-llm-report-generation-increment-1.md
 (phase 5 gate: WP12–WP14). Runs through ``tests/run_qa_drivers.py``. Exit 0 =
 every step that ran passed.
 """
-
 from __future__ import annotations
 
 import copy
@@ -48,7 +47,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 # THE load-bearing import, and it must come first: `qa_support` pins the
 # sandbox before anything imports `main` or `settings`.
-from tests import qa_support  # noqa: E402
+from tests import qa_support          # noqa: E402
 from services.reports.evidence import fmea_top_modes  # noqa: E402
 
 from tests.eh_stage_fixtures import VOLL, certifiable_weak_network  # noqa: E402
@@ -119,25 +118,19 @@ def _as_session(fn, *args, **kwargs):
 
 
 def _poll_job(*, timeout: float = JOB_TIMEOUT) -> dict:
-    return _poll_http(
-        f"/api/projects/{PROJECT}/reports/generate/status", timeout=timeout
-    )
+    return _poll_http(f"/api/projects/{PROJECT}/reports/generate/status", timeout=timeout)
 
 
 def _turn(payload: dict | str) -> dict:
     from services.llm_provider import LLMEvent
 
     text = payload if isinstance(payload, str) else json.dumps(payload)
-    return {
-        "events": [LLMEvent(type="text_delta", text=text)],
-        "blocks": [{"type": "text", "text": text}],
-    }
+    return {"events": [LLMEvent(type="text_delta", text=text)],
+            "blocks": [{"type": "text", "text": text}]}
 
 
 def _draft(section_id: str, *paragraphs: str) -> dict:
-    return _turn(
-        {"section_id": section_id, "paragraphs": list(paragraphs), "bullets": []}
-    )
+    return _turn({"section_id": section_id, "paragraphs": list(paragraphs), "bullets": []})
 
 
 def _blob(file_id: str) -> bytes | None:
@@ -163,15 +156,12 @@ class _Seam:
         self.jobs._provider_for_profile = lambda profile: (provider, None)
         try:
             self.orig_resolve()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:                                  # noqa: BLE001
             from types import SimpleNamespace
 
-            print(
-                f"  ! active profile unresolvable ({type(exc).__name__}); using a stand-in"
-            )
+            print(f"  ! active profile unresolvable ({type(exc).__name__}); using a stand-in")
             self.jobs._resolve_profile = lambda: SimpleNamespace(
-                id="qa-fake-profile", model="qa-fake-model", max_output_tokens=None
-            )
+                id="qa-fake-profile", model="qa-fake-model", max_output_tokens=None)
 
     def restore(self) -> None:
         self.jobs._provider_for_profile = self.orig_provider
@@ -179,7 +169,6 @@ class _Seam:
 
 
 # ── editing the Word file ─────────────────────────────────────────────────
-
 
 def _section_paragraphs(word, section_id: str) -> list:
     """The body paragraphs between the ``sec:<id>`` bookmark and the next one."""
@@ -266,34 +255,22 @@ def _edit_export(blob: bytes) -> tuple[bytes, dict]:
 
 # ── the journey ───────────────────────────────────────────────────────────
 
-
 def section_1_real_study() -> dict | None:
     print("\n[1] a real strong_grid study on the certifiable weak network")
     c = qa_support.client()
     qa_support.install_network(certifiable_weak_network())
     qa_support.save_project(PROJECT)
 
-    r = c.put(
-        "/api/simulation/solver_config", json={"solver_name": "highs", "voll": VOLL}
-    )
+    r = c.put("/api/simulation/solver_config", json={"solver_name": "highs", "voll": VOLL})
     _step("the solver config takes the VoLL", r.status_code == 200, r.text[:200])
-    r = c.post(
-        "/api/results/eh_study",
-        json={
-            "archetype": "strong_grid",
-            "budget_solves": BUDGET_SOLVES,
-            "stages": STAGES,
-        },
-    )
+    r = c.post("/api/results/eh_study", json={
+        "archetype": "strong_grid", "budget_solves": BUDGET_SOLVES, "stages": STAGES})
     _step("the study starts", r.status_code == 200, r.text[:200])
     if r.status_code != 200:
         return None
     study = _poll_http("/api/results/eh_study")
-    _step(
-        "the study finishes",
-        study.get("status") == "done",
-        f"status={study.get('status')} error={str(study.get('error'))[:200]}",
-    )
+    _step("the study finishes", study.get("status") == "done",
+          f"status={study.get('status')} error={str(study.get('error'))[:200]}")
     if study.get("status") != "done":
         return None
     r = c.get("/api/results/eh_reference_design")
@@ -302,14 +279,10 @@ def section_1_real_study() -> dict | None:
         return None
     rep = r.json()
     comp = rep.get("completeness") or {}
-    top = fmea_top_modes(
-        ((rep.get("sections") or {}).get("fmea_top") or {}).get("payload")
-    )
-    _step(
-        "fmea_top is established with at least one ranked mode",
-        comp.get("fmea_top") == "ok" and len(top) >= 1,
-        f"status={comp.get('fmea_top')} rows={len(top)}",
-    )
+    top = fmea_top_modes(((rep.get("sections") or {}).get("fmea_top") or {}).get("payload"))
+    _step("fmea_top is established with at least one ranked mode",
+          comp.get("fmea_top") == "ok" and len(top) >= 1,
+          f"status={comp.get('fmea_top')} rows={len(top)}")
     return rep
 
 
@@ -320,61 +293,35 @@ def section_2_generate_and_export(seam: _Seam) -> tuple[str, dict, bytes] | None
     from services.reports.assemble import EXECUTIVE_SUMMARY_ID
 
     c = qa_support.client()
-    r = c.post(
-        f"/api/projects/{PROJECT}/reports",
-        json={"mode": "evidence_only", "title": "QA phase-5 evidence-only"},
-    )
+    r = c.post(f"/api/projects/{PROJECT}/reports",
+               json={"mode": "evidence_only", "title": "QA phase-5 evidence-only"})
     _step("the evidence-only report is created", r.status_code == 200, r.text[:200])
 
-    provider = FakeProvider(
-        [
-            _draft(EXECUTIVE_SUMMARY_ID, "The plan is summarised here."),
-            _draft(
-                "fmea_top",
-                "Generator g dominates the residual risk.",
-                "A second paragraph on the residual modes.",
-            ),
-        ]
-    )
+    provider = FakeProvider([
+        _draft(EXECUTIVE_SUMMARY_ID, "The plan is summarised here."),
+        _draft("fmea_top", "Generator g dominates the residual risk.",
+               "A second paragraph on the residual modes."),
+    ])
     seam.install(provider)
-    started = _as_session(
-        chat_tools.generate_report,
-        title="QA phase-5 report",
-        sections=[EXECUTIVE_SUMMARY_ID, "fmea_top"],
-    )
+    started = _as_session(chat_tools.generate_report, title="QA phase-5 report",
+                          sections=[EXECUTIVE_SUMMARY_ID, "fmea_top"])
     rid = started.get("report_id") or ""
-    _step(
-        "generate_report starts",
-        started.get("status") == "running" and len(rid) == 16,
-        str(started)[:200],
-    )
+    _step("generate_report starts", started.get("status") == "running" and len(rid) == 16,
+          str(started)[:200])
     if len(rid) != 16:
         return None
     status = _poll_job()
-    _step(
-        "the job reaches done",
-        status.get("status") == "done",
-        f"status={status.get('status')} error={status.get('error')}",
-    )
+    _step("the job reaches done", status.get("status") == "done",
+          f"status={status.get('status')} error={status.get('error')}")
     doc = c.get(f"/api/projects/{PROJECT}/reports/{rid}").json()
     by_id = _by_id(doc)
-    _step(
-        "fmea_top carries the fake's prose (source llm)",
-        by_id.get("fmea_top", {}).get("source") == "llm"
-        and any(
-            b.get("type") == "paragraph"
-            for b in by_id.get("fmea_top", {}).get("blocks", [])
-        ),
-        str(by_id.get("fmea_top", {}).get("source")),
-    )
-    r = c.post(
-        f"/api/projects/{PROJECT}/reports/{rid}/export", json={"filename": "qa-phase5"}
-    )
-    _step(
-        "the export answers an agent_export chip",
-        r.status_code == 200 and r.json().get("kind") == "agent_export",
-        r.text[:200],
-    )
+    _step("fmea_top carries the fake's prose (source llm)",
+          by_id.get("fmea_top", {}).get("source") == "llm"
+          and any(b.get("type") == "paragraph" for b in by_id.get("fmea_top", {}).get("blocks", [])),
+          str(by_id.get("fmea_top", {}).get("source")))
+    r = c.post(f"/api/projects/{PROJECT}/reports/{rid}/export", json={"filename": "qa-phase5"})
+    _step("the export answers an agent_export chip",
+          r.status_code == 200 and r.json().get("kind") == "agent_export", r.text[:200])
     if r.status_code != 200:
         return None
     blob = _blob(r.json()["file_id"])
@@ -387,105 +334,63 @@ def section_2_generate_and_export(seam: _Seam) -> tuple[str, dict, bytes] | None
 def section_3_edit_and_upload(blob: bytes) -> str | None:
     print("\n[3] edit the Word file with python-docx → upload as report_roundtrip")
     edited, notes = _edit_export(blob)
-    _step(
-        "a paragraph of fmea_top was rewritten",
-        notes.get("fmea_original") is not None,
-        f"was: {str(notes.get('fmea_original'))[:60]!r}",
-    )
-    _step(
-        "a comment was anchored on a run of certification",
-        notes.get("certification_original") is not None,
-        f"on: {str(notes.get('certification_original'))[:60]!r}",
-    )
-    _step(
-        f"a w:del + w:ins pair was written in {TRACKED_SECTION}",
-        bool(notes.get("tracked")),
-        f"on: {str(notes.get('tracked_original'))[:60]!r}",
-    )
+    _step("a paragraph of fmea_top was rewritten", notes.get("fmea_original") is not None,
+          f"was: {str(notes.get('fmea_original'))[:60]!r}")
+    _step("a comment was anchored on a run of certification",
+          notes.get("certification_original") is not None,
+          f"on: {str(notes.get('certification_original'))[:60]!r}")
+    _step(f"a w:del + w:ins pair was written in {TRACKED_SECTION}", bool(notes.get("tracked")),
+          f"on: {str(notes.get('tracked_original'))[:60]!r}")
     c = qa_support.client()
-    r = c.post(
-        f"/api/projects/{PROJECT}/uploads",
-        params={"kind": "report_roundtrip"},
-        files={"file": ("qa-phase5-edited.docx", edited, DOCX_MIME)},
-    )
+    r = c.post(f"/api/projects/{PROJECT}/uploads", params={"kind": "report_roundtrip"},
+               files={"file": ("qa-phase5-edited.docx", edited, DOCX_MIME)})
     ok = r.status_code == 200 and r.json().get("kind") == "report_roundtrip"
     _step("the edited copy uploads as kind report_roundtrip", ok, r.text[:200])
     if not ok:
         return None
     fid = r.json()["file_id"]
     r = c.get(f"/api/projects/{PROJECT}/uploads", params={"kind": "report_roundtrip"})
-    _step(
-        "GET /uploads?kind=report_roundtrip lists it",
-        r.status_code == 200 and [u["file_id"] for u in r.json()] == [fid],
-        r.text[:160],
-    )
+    _step("GET /uploads?kind=report_roundtrip lists it",
+          r.status_code == 200 and [u["file_id"] for u in r.json()] == [fid], r.text[:160])
     return fid
 
 
 def section_4_roundtrip(rid: str, base: dict, fid: str) -> int | None:
     print("\n[4] POST …/roundtrip → the merged version")
     if not _roundtrip_available():
-        for label in (
-            "POST roundtrip",
-            "fmea_top is user_edit with the edited text",
-            "certification carries the pending instruction",
-            "accepted_tracked_changes == 2",
-            "the file is bound as the template",
-        ):
+        for label in ("POST roundtrip", "fmea_top is user_edit with the edited text",
+                      "certification carries the pending instruction",
+                      "accepted_tracked_changes == 2", "the file is bound as the template"):
             _skip(label)
         return None
     c = qa_support.client()
-    r = c.post(
-        f"/api/projects/{PROJECT}/reports/{rid}/roundtrip", json={"file_id": fid}
-    )
+    r = c.post(f"/api/projects/{PROJECT}/reports/{rid}/roundtrip", json={"file_id": fid})
     _step("POST roundtrip answers 200", r.status_code == 200, r.text[:400])
     if r.status_code != 200:
         return None
     body = r.json()
     result = body.get("result") or {}
-    _step(
-        "the version stepped by one",
-        body.get("version") == base.get("version", 0) + 1,
-        f"version={body.get('version')} base={base.get('version')}",
-    )
-    _step(
-        "the file is bound as the template",
-        body.get("template_file_id") == fid,
-        str(body.get("template_file_id")),
-    )
-    _step(
-        "accepted_tracked_changes == 2",
-        result.get("accepted_tracked_changes") == 2,
-        f"accepted={result.get('accepted_tracked_changes')} unmatched={result.get('unmatched')}",
-    )
+    _step("the version stepped by one",
+          body.get("version") == base.get("version", 0) + 1,
+          f"version={body.get('version')} base={base.get('version')}")
+    _step("the file is bound as the template", body.get("template_file_id") == fid,
+          str(body.get("template_file_id")))
+    _step("accepted_tracked_changes == 2", result.get("accepted_tracked_changes") == 2,
+          f"accepted={result.get('accepted_tracked_changes')} unmatched={result.get('unmatched')}")
     doc = c.get(f"/api/projects/{PROJECT}/reports/{rid}").json()
     by_id = _by_id(doc)
     fmea = by_id.get("fmea_top", {})
-    texts = [
-        b.get("md", "") for b in fmea.get("blocks", []) if b.get("type") == "paragraph"
-    ]
-    _step(
-        "fmea_top is user_edit with the edited text",
-        fmea.get("source") == "user_edit" and any(EDITED_TEXT in t for t in texts),
-        f"source={fmea.get('source')} paragraphs={[t[:40] for t in texts]}",
-    )
+    texts = [b.get("md", "") for b in fmea.get("blocks", []) if b.get("type") == "paragraph"]
+    _step("fmea_top is user_edit with the edited text",
+          fmea.get("source") == "user_edit" and any(EDITED_TEXT in t for t in texts),
+          f"source={fmea.get('source')} paragraphs={[t[:40] for t in texts]}")
     cert = by_id.get("certification", {})
-    _step(
-        "certification.pending_instruction == 'shorten this'",
-        cert.get("pending_instruction") == COMMENT,
-        f"pending={cert.get('pending_instruction')!r} comments={cert.get('comments')}",
-    )
-    _step(
-        "the pending instruction is on the merged version only",
-        _by_id(
-            c.get(
-                f"/api/projects/{PROJECT}/reports/{rid}/versions/{base['version']}"
-            ).json()
-        )
-        .get("certification", {})
-        .get("pending_instruction")
-        is None,
-    )
+    _step("certification.pending_instruction == 'shorten this'",
+          cert.get("pending_instruction") == COMMENT,
+          f"pending={cert.get('pending_instruction')!r} comments={cert.get('comments')}")
+    _step("the pending instruction is on the merged version only",
+          _by_id(c.get(f"/api/projects/{PROJECT}/reports/{rid}/versions/{base['version']}").json())
+          .get("certification", {}).get("pending_instruction") is None)
     return body.get("version")
 
 
@@ -501,36 +406,23 @@ def section_5_diff(rid: str, a: int, b: int) -> None:
         return
     rows = {row["section_id"]: row for row in r.json().get("sections") or []}
     changed = sorted(sid for sid, row in rows.items() if row["change"] != "unchanged")
-    _step(
-        "fmea_top is changed and the rest unchanged (the tracked pair was net-neutral)",
-        changed == ["fmea_top"],
-        f"changed={changed}",
-    )
-    _step(
-        "fmea_top: source_a llm → source_b user_edit",
-        rows.get("fmea_top", {}).get("source_a") == "llm"
-        and rows.get("fmea_top", {}).get("source_b") == "user_edit",
-        str({k: rows.get("fmea_top", {}).get(k) for k in ("source_a", "source_b")}),
-    )
-    _step(
-        "certification's row carries the pending instruction",
-        rows.get("certification", {}).get("pending_instruction") == COMMENT,
-        str(rows.get("certification", {}).get("pending_instruction")),
-    )
+    _step("fmea_top is changed and the rest unchanged (the tracked pair was net-neutral)",
+          changed == ["fmea_top"], f"changed={changed}")
+    _step("fmea_top: source_a llm → source_b user_edit",
+          rows.get("fmea_top", {}).get("source_a") == "llm"
+          and rows.get("fmea_top", {}).get("source_b") == "user_edit",
+          str({k: rows.get("fmea_top", {}).get(k) for k in ("source_a", "source_b")}))
+    _step("certification's row carries the pending instruction",
+          rows.get("certification", {}).get("pending_instruction") == COMMENT,
+          str(rows.get("certification", {}).get("pending_instruction")))
     r = c.get(f"/api/projects/{PROJECT}/reports/{rid}/versions/{a}/diff/{b + 50}")
-    _step(
-        "an unknown version is 404 report_version_not_found",
-        r.status_code == 404
-        and (r.json().get("detail") or {}).get("error_kind")
-        == "report_version_not_found",
-        r.text[:160],
-    )
+    _step("an unknown version is 404 report_version_not_found",
+          r.status_code == 404 and (r.json().get("detail") or {}).get("error_kind")
+          == "report_version_not_found", r.text[:160])
 
 
 def section_6_regenerate_with_pending(rid: str, seam: _Seam) -> None:
-    print(
-        "\n[6] regenerate certification with no instruction → the pending one is used and cleared"
-    )
+    print("\n[6] regenerate certification with no instruction → the pending one is used and cleared")
     if not _roundtrip_available():
         _skip("regenerate uses and clears pending_instruction")
         return
@@ -540,33 +432,22 @@ def section_6_regenerate_with_pending(rid: str, seam: _Seam) -> None:
     before = c.get(f"/api/projects/{PROJECT}/reports/{rid}").json()
     provider = FakeProvider([_draft("certification", "Certification, shortened.")])
     seam.install(provider)
-    r = c.post(
-        f"/api/projects/{PROJECT}/reports/{rid}/sections/certification/regenerate",
-        json={},
-    )
+    r = c.post(f"/api/projects/{PROJECT}/reports/{rid}/sections/certification/regenerate", json={})
     _step("POST regenerate (no instruction) starts", r.status_code == 200, r.text[:200])
     if r.status_code != 200:
         return
     status = _poll_job()
-    _step(
-        "the job reaches done at version+1",
-        status.get("status") == "done"
-        and status.get("version") == before.get("version", 0) + 1,
-        f"status={status.get('status')} version={status.get('version')} error={status.get('error')}",
-    )
+    _step("the job reaches done at version+1",
+          status.get("status") == "done" and status.get("version") == before.get("version", 0) + 1,
+          f"status={status.get('status')} version={status.get('version')} error={status.get('error')}")
     sent = json.dumps([r.messages for r in provider.requests], default=str)
-    _step(
-        "the fake saw the pending instruction in the request",
-        len(provider.requests) == 1 and COMMENT in sent,
-        f"requests={len(provider.requests)}",
-    )
+    _step("the fake saw the pending instruction in the request",
+          len(provider.requests) == 1 and COMMENT in sent, f"requests={len(provider.requests)}")
     after = _by_id(c.get(f"/api/projects/{PROJECT}/reports/{rid}").json())
     cert = after.get("certification", {})
-    _step(
-        "the new version's pending_instruction is null",
-        cert.get("pending_instruction") is None and cert.get("source") == "llm",
-        f"pending={cert.get('pending_instruction')!r} source={cert.get('source')}",
-    )
+    _step("the new version's pending_instruction is null",
+          cert.get("pending_instruction") is None and cert.get("source") == "llm",
+          f"pending={cert.get('pending_instruction')!r} source={cert.get('source')}")
 
 
 def section_7_pdf(rid: str) -> None:
@@ -574,60 +455,34 @@ def section_7_pdf(rid: str) -> None:
     c = qa_support.client()
     r = c.get(f"/api/projects/{PROJECT}/reports/capabilities")
     caps = r.json() if r.status_code == 200 else {}
-    _step(
-        "GET capabilities answers {pdf: bool}",
-        r.status_code == 200 and isinstance(caps.get("pdf"), bool),
-        r.text[:120],
-    )
+    _step("GET capabilities answers {pdf: bool}", r.status_code == 200 and isinstance(caps.get("pdf"), bool),
+          r.text[:120])
     from services.reports import pdf as pdf_mod
 
     binary = pdf_mod.soffice_binary()
-    _step(
-        "pdf reflects soffice/libreoffice on PATH",
-        caps.get("pdf") == (binary is not None),
-        f"binary={binary}",
-    )
-    r = c.post(
-        f"/api/projects/{PROJECT}/reports/{rid}/export",
-        json={"format": "pdf", "filename": "qa-phase5"},
-    )
+    _step("pdf reflects soffice/libreoffice on PATH", caps.get("pdf") == (binary is not None),
+          f"binary={binary}")
+    r = c.post(f"/api/projects/{PROJECT}/reports/{rid}/export",
+               json={"format": "pdf", "filename": "qa-phase5"})
     if not caps.get("pdf"):
-        _step(
-            "export pdf is 501 pdf_not_available without soffice",
-            r.status_code == 501
-            and (r.json().get("detail") or {}).get("error_kind") == "pdf_not_available",
-            r.text[:200],
-        )
+        _step("export pdf is 501 pdf_not_available without soffice",
+              r.status_code == 501 and (r.json().get("detail") or {}).get("error_kind")
+              == "pdf_not_available", r.text[:200])
         return
     if r.status_code == 200:
         meta = r.json()
         blob = _blob(meta.get("file_id", ""))
         print("  → this LibreOffice converted the document: a PDF chip came back")
-        _step(
-            "export pdf answers a PDF agent_export chip (working LibreOffice)",
-            meta.get("kind") == "agent_export"
-            and meta.get("mime") == "application/pdf"
-            and meta.get("filename", "").endswith(".pdf")
-            and blob is not None
-            and blob.startswith(b"%PDF-"),
-            str(meta)[:200],
-        )
+        _step("export pdf answers a PDF agent_export chip (working LibreOffice)",
+              meta.get("kind") == "agent_export" and meta.get("mime") == "application/pdf"
+              and meta.get("filename", "").endswith(".pdf")
+              and blob is not None and blob.startswith(b"%PDF-"), str(meta)[:200])
         return
-    detail = (
-        (r.json().get("detail") or {})
-        if r.headers.get("content-type", "").startswith("application/json")
-        else {}
-    )
-    print(
-        "  → this container's soffice could not load the .docx: the conversion failed"
-    )
-    _step(
-        "export pdf is 500 pdf_conversion_failed with the stderr head (this container)",
-        r.status_code == 500
-        and detail.get("error_kind") == "pdf_conversion_failed"
-        and bool(detail.get("message")),
-        f"HTTP {r.status_code} {r.text[:200]}",
-    )
+    detail = (r.json().get("detail") or {}) if r.headers.get("content-type", "").startswith("application/json") else {}
+    print("  → this container's soffice could not load the .docx: the conversion failed")
+    _step("export pdf is 500 pdf_conversion_failed with the stderr head (this container)",
+          r.status_code == 500 and detail.get("error_kind") == "pdf_conversion_failed"
+          and bool(detail.get("message")), f"HTTP {r.status_code} {r.text[:200]}")
 
 
 def section_8_chat_tools(rid: str, a: int | None, b: int | None, fid: str) -> None:
@@ -635,39 +490,28 @@ def section_8_chat_tools(rid: str, a: int | None, b: int | None, fid: str) -> No
     from services import chat_tools
 
     listed = _as_session(chat_tools.list_report_roundtrips)
-    _step(
-        "list_report_roundtrips lists the edited copy",
-        [u.get("file_id") for u in listed] == [fid]
-        and listed[0].get("kind") == "report_roundtrip",
-        str(listed)[:200],
-    )
+    _step("list_report_roundtrips lists the edited copy",
+          [u.get("file_id") for u in listed] == [fid]
+          and listed[0].get("kind") == "report_roundtrip", str(listed)[:200])
     if a is None or b is None:
         base = qa_support.client().get(f"/api/projects/{PROJECT}/reports/{rid}").json()
         a = b = base.get("version", 1)
     out = _as_session(chat_tools.diff_report_versions, rid, a, b)
     rows = {row["section_id"]: row["change"] for row in out.get("sections") or []}
     expected_changed = ["fmea_top"] if a != b else []
-    _step(
-        "diff_report_versions agrees with the route",
-        out.get("a") == a
-        and out.get("b") == b
-        and out.get("changed") == expected_changed
-        and set(rows.values()) <= {"changed", "unchanged"},
-        f"changed={out.get('changed')} added={out.get('added')} removed={out.get('removed')}",
-    )
+    _step("diff_report_versions agrees with the route",
+          out.get("a") == a and out.get("b") == b and out.get("changed") == expected_changed
+          and set(rows.values()) <= {"changed", "unchanged"},
+          f"changed={out.get('changed')} added={out.get('added')} removed={out.get('removed')}")
 
 
 def main() -> int:
     print("=" * 60)
-    print(
-        "QA: reports phase 5 — EH study → export → edit in Word → round trip → diff → regenerate → PDF"
-    )
+    print("QA: reports phase 5 — EH study → export → edit in Word → round trip → diff → regenerate → PDF")
     print("=" * 60)
     if not _roundtrip_available():
-        print(
-            f"  {SKIP_NOTE}: services.reports.roundtrip is not importable in this "
-            "checkout; legs 4–6 are reported as SKIP, not FAIL"
-        )
+        print(f"  {SKIP_NOTE}: services.reports.roundtrip is not importable in this "
+              "checkout; legs 4–6 are reported as SKIP, not FAIL")
     crashed = False
     seam: _Seam | None = None
     try:
@@ -685,18 +529,13 @@ def main() -> int:
                 fid = section_3_edit_and_upload(blob)
                 if fid is not None:
                     merged = section_4_roundtrip(rid, base, fid)
-                    section_5_diff(
-                        rid, base["version"], merged if merged else base["version"] + 1
-                    )
+                    section_5_diff(rid, base["version"], merged if merged else base["version"] + 1)
                     section_6_regenerate_with_pending(rid, seam)
                     section_7_pdf(rid)
-                    section_8_chat_tools(
-                        rid, base["version"] if merged else None, merged, fid
-                    )
-    except Exception as exc:  # noqa: BLE001
+                    section_8_chat_tools(rid, base["version"] if merged else None, merged, fid)
+    except Exception as exc:                                     # noqa: BLE001
         crashed = True
         import traceback
-
         print(f"\n  [FAIL] the journey raised {type(exc).__name__}: {exc}")
         traceback.print_exc()
     finally:
@@ -708,7 +547,7 @@ def main() -> int:
             chat_tools.set_acting_user(None)
             qa_support.delete_project(PROJECT)
             qa_support.reset_backend()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:                                 # noqa: BLE001
             print(f"  ! cleanup raised {type(exc).__name__}: {exc}")
 
     total = PASS + FAIL + (1 if crashed else 0)
@@ -716,10 +555,7 @@ def main() -> int:
     print(f"Total: {total}")
     print(f"Pass:  {PASS}")
     print(f"Fail:  {FAIL + (1 if crashed else 0)}")
-    print(
-        f"Skip:  {SKIP}"
-        + ("  (round-trip legs — roundtrip module not present)" if SKIP else "")
-    )
+    print(f"Skip:  {SKIP}" + ("  (round-trip legs — roundtrip module not present)" if SKIP else ""))
     print("=" * 60)
     return 1 if (FAIL or crashed) else 0
 

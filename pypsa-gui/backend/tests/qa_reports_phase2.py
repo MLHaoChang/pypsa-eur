@@ -26,7 +26,6 @@ model failing a section is an honest result the note records, not a failure.
 
 Runs in CI through ``tests/run_qa_drivers.py``. Exit 0 = every step passed.
 """
-
 from __future__ import annotations
 
 import io
@@ -41,7 +40,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 # THE load-bearing import, and it must come first: `qa_support` pins the
 # sandbox before anything imports `main` or `settings`.
-from tests import qa_support  # noqa: E402
+from tests import qa_support          # noqa: E402
 from services.reports.evidence import fmea_top_modes  # noqa: E402
 
 from tests.eh_stage_fixtures import VOLL, certifiable_weak_network  # noqa: E402
@@ -128,16 +127,12 @@ def _turn(payload: dict | str) -> dict:
     from services.llm_provider import LLMEvent
 
     text = payload if isinstance(payload, str) else json.dumps(payload)
-    return {
-        "events": [LLMEvent(type="text_delta", text=text)],
-        "blocks": [{"type": "text", "text": text}],
-    }
+    return {"events": [LLMEvent(type="text_delta", text=text)],
+            "blocks": [{"type": "text", "text": text}]}
 
 
 def _draft(section_id: str, *paragraphs: str) -> dict:
-    return _turn(
-        {"section_id": section_id, "paragraphs": list(paragraphs), "bullets": []}
-    )
+    return _turn({"section_id": section_id, "paragraphs": list(paragraphs), "bullets": []})
 
 
 class _Holding:
@@ -176,17 +171,14 @@ class _Seam:
         self.jobs._provider_for_profile = lambda profile: (provider, None)
         try:
             self.orig_resolve()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:                                  # noqa: BLE001
             # No active profile in this sandbox: the fake needs only an id and
             # a model to name on the report.
             from types import SimpleNamespace
 
-            print(
-                f"  ! active profile unresolvable ({type(exc).__name__}); using a stand-in"
-            )
+            print(f"  ! active profile unresolvable ({type(exc).__name__}); using a stand-in")
             self.jobs._resolve_profile = lambda: SimpleNamespace(
-                id="qa-fake-profile", model="qa-fake-model", max_output_tokens=None
-            )
+                id="qa-fake-profile", model="qa-fake-model", max_output_tokens=None)
 
     def live(self, profile_id: str) -> None:
         from services import llm_config
@@ -201,7 +193,6 @@ class _Seam:
 
 # ── the journey ───────────────────────────────────────────────────────────
 
-
 def section_1_real_study() -> dict | None:
     print("\n[1] a real strong_grid study on the certifiable weak network")
     c = qa_support.client()
@@ -210,27 +201,17 @@ def section_1_real_study() -> dict | None:
     qa_support.install_network(certifiable_weak_network())
     qa_support.save_project(PROJECT)
 
-    r = c.put(
-        "/api/simulation/solver_config", json={"solver_name": "highs", "voll": VOLL}
-    )
+    r = c.put("/api/simulation/solver_config",
+              json={"solver_name": "highs", "voll": VOLL})
     _step("the solver config takes the VoLL", r.status_code == 200, r.text[:200])
-    r = c.post(
-        "/api/results/eh_study",
-        json={
-            "archetype": "strong_grid",
-            "budget_solves": BUDGET_SOLVES,
-            "stages": STAGES,
-        },
-    )
+    r = c.post("/api/results/eh_study", json={
+        "archetype": "strong_grid", "budget_solves": BUDGET_SOLVES, "stages": STAGES})
     _step("the study starts", r.status_code == 200, r.text[:200])
     if r.status_code != 200:
         return None
     study = _poll_http("/api/results/eh_study")
-    _step(
-        "the study finishes",
-        study.get("status") == "done",
-        f"status={study.get('status')} error={str(study.get('error'))[:200]}",
-    )
+    _step("the study finishes", study.get("status") == "done",
+          f"status={study.get('status')} error={str(study.get('error'))[:200]}")
     if study.get("status") != "done":
         return None
     r = c.get("/api/results/eh_reference_design")
@@ -241,18 +222,12 @@ def section_1_real_study() -> dict | None:
     comp = rep.get("completeness") or {}
     fmea = (rep.get("sections") or {}).get("fmea_top") or {}
     top = fmea_top_modes(fmea.get("payload"))
-    _step(
-        "fmea_top is established with at least one ranked mode",
-        comp.get("fmea_top") == "ok" and len(top) >= 1,
-        f"status={comp.get('fmea_top')} rows={len(top)}",
-    )
+    _step("fmea_top is established with at least one ranked mode",
+          comp.get("fmea_top") == "ok" and len(top) >= 1,
+          f"status={comp.get('fmea_top')} rows={len(top)}")
     ok = [k for k in comp if comp[k] == "ok"]
-    _step(
-        "at least three EH sections are established (summary + repair + failure "
-        "need distinct targets)",
-        len(ok) >= 3,
-        f"ok={ok}",
-    )
+    _step("at least three EH sections are established (summary + repair + failure "
+          "need distinct targets)", len(ok) >= 3, f"ok={ok}")
     return rep
 
 
@@ -272,9 +247,7 @@ def _plan_script(rep: dict) -> tuple[list[str], list[dict], dict]:
     others = [s for s in ok_sections if s != "fmea_top"]
     repair_section = others[0]
     garbage_section = others[1] if len(others) > 1 else "fmea_top"
-    top = fmea_top_modes(
-        ((rep.get("sections") or {}).get("fmea_top") or {}).get("payload")
-    )
+    top = fmea_top_modes(((rep.get("sections") or {}).get("fmea_top") or {}).get("payload"))
     right_value = float(top[0].get("criticality_eur_per_year") or 0.0)
     right_number = f"{right_value:.1f}"
 
@@ -282,13 +255,10 @@ def _plan_script(rep: dict) -> tuple[list[str], list[dict], dict]:
     script: list[dict] = []
     for sid in targets:
         if sid == EXECUTIVE_SUMMARY_ID:
-            script.append(
-                _draft(
-                    sid,
-                    f"The dominant residual failure mode carries a criticality of "
-                    f"{right_number} per year, and {WRONG_NUMBER_SENTENCE}.",
-                )
-            )
+            script.append(_draft(
+                sid,
+                f"The dominant residual failure mode carries a criticality of "
+                f"{right_number} per year, and {WRONG_NUMBER_SENTENCE}."))
         elif sid == repair_section:
             script.append(_turn("Here is the section you asked for, in prose."))
             script.append(_draft(sid, f"The {sid} section, established by the study."))
@@ -297,16 +267,10 @@ def _plan_script(rep: dict) -> tuple[list[str], list[dict], dict]:
             script.append(_turn("{still: not json"))
         else:
             script.append(_draft(sid, f"The {sid} section, established by the study."))
-    return (
-        targets,
-        script,
-        {
-            "repair": repair_section,
-            "garbage": garbage_section,
-            "right_number": right_number,
-            "ok": ok_sections,
-        },
-    )
+    return targets, script, {
+        "repair": repair_section, "garbage": garbage_section,
+        "right_number": right_number, "ok": ok_sections,
+    }
 
 
 def section_2_generate(rep: dict, seam: _Seam) -> tuple[str, dict] | None:
@@ -316,179 +280,110 @@ def section_2_generate(rep: dict, seam: _Seam) -> tuple[str, dict] | None:
     from services.reports.assemble import EXECUTIVE_SUMMARY_ID
 
     targets, script, plan = _plan_script(rep)
-    print(
-        f"      targets={targets} repair={plan['repair']} garbage={plan['garbage']} "
-        f"right_number={plan['right_number']}"
-    )
+    print(f"      targets={targets} repair={plan['repair']} garbage={plan['garbage']} "
+          f"right_number={plan['right_number']}")
     provider = FakeProvider(script)
     seam.install(provider)
 
     st = _as_session(chat_tools.get_report_status)
-    _step(
-        "get_report_status is no_data before any run",
-        st.get("status") == "no_data" and "generate_report" in str(st.get("message")),
-        str(st)[:160],
-    )
-    started = _as_session(
-        chat_tools.generate_report, title="QA phase-2 client report", sections=targets
-    )
+    _step("get_report_status is no_data before any run",
+          st.get("status") == "no_data" and "generate_report" in str(st.get("message")),
+          str(st)[:160])
+    started = _as_session(chat_tools.generate_report, title="QA phase-2 client report",
+                          sections=targets)
     rid = started.get("report_id") or ""
-    _step(
-        "generate_report answers running with a report id",
-        started.get("status") == "running"
-        and len(rid) == 16
-        and "get_report_status" in str(started.get("message")),
-        str(started)[:200],
-    )
+    _step("generate_report answers running with a report id",
+          started.get("status") == "running" and len(rid) == 16
+          and "get_report_status" in str(started.get("message")), str(started)[:200])
     if len(rid) != 16:
         return None
     body = _poll_job()
-    _step(
-        "the job reaches done",
-        body.get("status") == "done",
-        f"status={body.get('status')} error={body.get('error')}",
-    )
+    _step("the job reaches done", body.get("status") == "done",
+          f"status={body.get('status')} error={body.get('error')}")
     if body.get("status") != "done":
         return None
-    _step(
-        "the record carries version 1, the profile and the model, no thread",
-        body.get("version") == 1
-        and body.get("profile_id")
-        and body.get("model")
-        and "thread" not in body
-        and "stop_event" not in body,
-        str(body)[:200],
-    )
+    _step("the record carries version 1, the profile and the model, no thread",
+          body.get("version") == 1 and body.get("profile_id") and body.get("model")
+          and "thread" not in body and "stop_event" not in body, str(body)[:200])
     # The record counts repair TURNS: the repaired section's one, plus the
     # garbage section's failed attempt (WP3's own failure test pins 2).
-    _step(
-        "two repair turns were counted (one succeeded, the garbage section's failed)",
-        body.get("repairs") == 2,
-        f"repairs={body.get('repairs')}",
-    )
+    _step("two repair turns were counted (one succeeded, the garbage section's failed)",
+          body.get("repairs") == 2, f"repairs={body.get('repairs')}")
     failures = [f.get("section_id") for f in body.get("prose_failures") or []]
-    _step(
-        "the garbage section is the one prose failure",
-        failures == [plan["garbage"]],
-        f"prose_failures={failures}",
-    )
-    _step(
-        "the fake saw one request per section plus the two extra turns",
-        len(provider.requests) == len(targets) + 2,
-        f"requests={len(provider.requests)} targets={len(targets)}",
-    )
-    _step("no request carried tools", all(r.tools == [] for r in provider.requests))
+    _step("the garbage section is the one prose failure", failures == [plan["garbage"]],
+          f"prose_failures={failures}")
+    _step("the fake saw one request per section plus the two extra turns",
+          len(provider.requests) == len(targets) + 2,
+          f"requests={len(provider.requests)} targets={len(targets)}")
+    _step("no request carried tools",
+          all(r.tools == [] for r in provider.requests))
 
     doc = _as_session(chat_tools.get_report)
     size = len(json.dumps(doc, default=str))
-    _step(
-        "get_report (default: the newest report) fits the 4000-char result cap",
-        size < 4000,
-        f"size={size} outline={doc.get('outline')}",
-    )
-    _step(
-        "it is the generated report, version 1",
-        doc.get("report_id") == rid
-        and doc.get("version") == 1
-        and doc.get("mode") == "generated"
-        and doc.get("title") == "QA phase-2 client report",
-        str({k: doc.get(k) for k in ("report_id", "version", "mode", "title")}),
-    )
+    _step("get_report (default: the newest report) fits the 4000-char result cap",
+          size < 4000, f"size={size} outline={doc.get('outline')}")
+    _step("it is the generated report, version 1",
+          doc.get("report_id") == rid and doc.get("version") == 1
+          and doc.get("mode") == "generated" and doc.get("title") == "QA phase-2 client report",
+          str({k: doc.get(k) for k in ("report_id", "version", "mode", "title")}))
     by_id = {s.get("section_id"): s for s in doc.get("sections") or []}
-    bad_source = [
-        sid
-        for sid in targets
-        if by_id.get(sid, {}).get("source")
-        != ("code" if sid == plan["garbage"] else "llm")
-    ]
-    _step(
-        "every target section is llm-sourced except the garbage one",
-        not bad_source,
-        f"wrong={bad_source}",
-    )
+    bad_source = [sid for sid in targets
+                  if by_id.get(sid, {}).get("source") != ("code" if sid == plan["garbage"] else "llm")]
+    _step("every target section is llm-sourced except the garbage one",
+          not bad_source, f"wrong={bad_source}")
     garbage = _as_session(chat_tools.get_report, rid, section_id=plan["garbage"])
     gsec = (garbage.get("sections") or [{}])[0]
-    _step(
-        "the garbage section keeps its status and says 'prose not established'",
-        gsec.get("source") == "code"
-        and gsec.get("status") == "ok"
-        and str(gsec.get("note", "")).startswith("prose not established")
-        and body["profile_id"] in str(gsec.get("note")),
-        f"note={str(gsec.get('note'))[:160]}",
-    )
+    _step("the garbage section keeps its status and says 'prose not established'",
+          gsec.get("source") == "code" and gsec.get("status") == "ok"
+          and str(gsec.get("note", "")).startswith("prose not established")
+          and body["profile_id"] in str(gsec.get("note")),
+          f"note={str(gsec.get('note'))[:160]}")
     summary = _as_session(chat_tools.get_report, rid, section_id=EXECUTIVE_SUMMARY_ID)
     ssec = (summary.get("sections") or [{}])[0]
     audit = ssec.get("audit") or {}
     unverified = [str(u) for u in audit.get("unverified") or []]
     verified = [str(v) for v in audit.get("verified") or []]
-    _step(
-        "the planted wrong number is in audit.unverified",
-        any("99.9" in u for u in unverified),
-        f"unverified={unverified}",
-    )
+    _step("the planted wrong number is in audit.unverified",
+          any("99.9" in u for u in unverified), f"unverified={unverified}")
     # AA-05 S4 (P1): the assistant's generate is strict, so the summary may
     # quote only its own slice's numbers; the FMEA criticality it copies from
     # another section is withheld with the planted one.
-    _step(
-        "the right number copied from another section is withheld, not verified (strict)",
-        any(plan["right_number"] in u for u in unverified)
-        and not verified
-        and audit.get("withheld") is True,
-        f"unverified={unverified} verified={verified}",
-    )
+    _step("the right number copied from another section is withheld, not verified (strict)",
+          any(plan["right_number"] in u for u in unverified) and not verified
+          and audit.get("withheld") is True,
+          f"unverified={unverified} verified={verified}")
     blocks = ssec.get("blocks") or []
-    _step(
-        "the summary's statement is withheld behind a placeholder that names no value",
-        any(
-            b.get("type") == "callout"
-            and b.get("kind") == "gap"
-            and b.get("text")
-            == "Withheld: 2 numbers could not be checked against the study; "
-            "see Numbers to check."
-            for b in blocks
-        )
-        and not any(
-            WRONG_NUMBER_SENTENCE in json.dumps(b)
-            or "99.9" in json.dumps(b)
-            or plan["right_number"] in json.dumps(b)  # GK B (33) W3
-            for b in blocks
-        ),
-        f"blocks={[b.get('type') for b in blocks]}",
-    )
+    _step("the summary's statement is withheld behind a placeholder that names no value",
+          any(b.get("type") == "callout" and b.get("kind") == "gap"
+              and b.get("text") == "Withheld: 2 numbers could not be checked against the study; "
+                                   "see Numbers to check." for b in blocks)
+          and not any(WRONG_NUMBER_SENTENCE in json.dumps(b) or "99.9" in json.dumps(b)
+                      or plan["right_number"] in json.dumps(b)  # GK B (33) W3
+                      for b in blocks),
+          f"blocks={[b.get('type') for b in blocks]}")
 
     listed = _as_session(chat_tools.list_reports)
     meta = next((m for m in listed if m.get("report_id") == rid), {})
     generation = meta.get("generation") or {}
-    _step(
-        "list_reports shows it as generated with the job's generation summary",
-        meta.get("mode") == "generated"
-        and meta.get("latest_version") == 1
-        and generation.get("repairs") == 2
-        and [f.get("section_id") for f in generation.get("prose_failures") or []]
-        == [plan["garbage"]],
-        f"mode={meta.get('mode')} latest_version={meta.get('latest_version')} "
-        f"generation={str(generation)[:160]}",
-    )
+    _step("list_reports shows it as generated with the job's generation summary",
+          meta.get("mode") == "generated" and meta.get("latest_version") == 1
+          and generation.get("repairs") == 2
+          and [f.get("section_id") for f in generation.get("prose_failures") or []]
+          == [plan["garbage"]],
+          f"mode={meta.get('mode')} latest_version={meta.get('latest_version')} "
+          f"generation={str(generation)[:160]}")
 
-    top = fmea_top_modes(
-        ((rep.get("sections") or {}).get("fmea_top") or {}).get("payload")
-    )
+    top = fmea_top_modes(((rep.get("sections") or {}).get("fmea_top") or {}).get("payload"))
     page = _as_session(chat_tools.get_report_table, rid, "fmea_top", limit=1)
-    _step(
-        "get_report_table pages the fmea_top rows",
-        page.get("total_count") == len(top)
-        and page.get("returned") == 1
-        and page.get("has_more") == (len(top) > 1)
-        and isinstance(page.get("columns"), list)
-        and page.get("items"),
-        f"total={page.get('total_count')} returned={page.get('returned')} "
-        f"has_more={page.get('has_more')}",
-    )
+    _step("get_report_table pages the fmea_top rows",
+          page.get("total_count") == len(top) and page.get("returned") == 1
+          and page.get("has_more") == (len(top) > 1)
+          and isinstance(page.get("columns"), list) and page.get("items"),
+          f"total={page.get('total_count')} returned={page.get('returned')} "
+          f"has_more={page.get('has_more')}")
     rest = _as_session(chat_tools.get_report_table, rid, "fmea_top", offset=1)
-    _step(
-        "the second page is the rest",
-        rest.get("returned") == max(len(top) - 1, 0) and rest.get("has_more") is False,
-    )
+    _step("the second page is the rest",
+          rest.get("returned") == max(len(top) - 1, 0) and rest.get("has_more") is False)
     return rid, plan
 
 
@@ -497,72 +392,42 @@ def section_3_regenerate(rid: str, plan: dict, seam: _Seam) -> None:
     from services import chat_tools
     from services.llm_fake import FakeProvider
 
-    provider = FakeProvider(
-        [_draft("fmea_top", "One paragraph on the residual modes.")]
-    )
+    provider = FakeProvider([_draft("fmea_top", "One paragraph on the residual modes.")])
     seam.install(provider)
-    started = _as_session(
-        chat_tools.regenerate_report_section,
-        rid,
-        "fmea_top",
-        instruction="one paragraph",
-    )
-    _step(
-        "the rewrite starts",
-        started.get("status") == "running" and started.get("report_id") == rid,
-        str(started)[:200],
-    )
+    started = _as_session(chat_tools.regenerate_report_section, rid, "fmea_top",
+                          instruction="one paragraph")
+    _step("the rewrite starts", started.get("status") == "running"
+          and started.get("report_id") == rid, str(started)[:200])
     body = _poll_job()
-    _step(
-        "the job reaches done with version 2",
-        body.get("status") == "done" and body.get("version") == 2,
-        f"status={body.get('status')} version={body.get('version')}",
-    )
-    _step(
-        "the instruction travelled inside the fence of the one request",
-        len(provider.requests) == 1
-        and "one paragraph" in json.dumps(provider.requests[0].messages, default=str),
-        f"requests={len(provider.requests)}",
-    )
+    _step("the job reaches done with version 2",
+          body.get("status") == "done" and body.get("version") == 2,
+          f"status={body.get('status')} version={body.get('version')}")
+    _step("the instruction travelled inside the fence of the one request",
+          len(provider.requests) == 1
+          and "one paragraph" in json.dumps(provider.requests[0].messages, default=str),
+          f"requests={len(provider.requests)}")
     c = qa_support.client()
     v1 = c.get(f"/api/projects/{PROJECT}/reports/{rid}/versions/1").json()
     v2 = c.get(f"/api/projects/{PROJECT}/reports/{rid}/versions/2").json()
-    s1 = {
-        s["section_id"]: json.dumps(s, sort_keys=True) for s in v1.get("sections") or []
-    }
-    s2 = {
-        s["section_id"]: json.dumps(s, sort_keys=True) for s in v2.get("sections") or []
-    }
+    s1 = {s["section_id"]: json.dumps(s, sort_keys=True) for s in v1.get("sections") or []}
+    s2 = {s["section_id"]: json.dumps(s, sort_keys=True) for s in v2.get("sections") or []}
     changed = [sid for sid in s1 if s1[sid] != s2.get(sid)]
-    _step(
-        "every other section is byte-identical between the versions",
-        changed == ["fmea_top"],
-        f"changed={changed}",
-    )
-    fmea2 = next(
-        (s for s in v2.get("sections") or [] if s["section_id"] == "fmea_top"), {}
-    )
-    _step(
-        "fmea_top carries the new paragraph before its table and figure",
-        fmea2.get("source") == "llm"
-        and (fmea2.get("blocks") or [{}])[0].get("md")
-        == "One paragraph on the residual modes."
-        and [b["type"] for b in fmea2.get("blocks") or []][1:3]
-        == ["table_ref", "figure_ref"],
-        str([b.get("type") for b in fmea2.get("blocks") or []]),
-    )
-    _step(
-        "the document's tables are the software's, unchanged by the rewrite",
-        v1.get("tables") == v2.get("tables"),
-    )
+    _step("every other section is byte-identical between the versions",
+          changed == ["fmea_top"], f"changed={changed}")
+    fmea2 = next((s for s in v2.get("sections") or [] if s["section_id"] == "fmea_top"), {})
+    _step("fmea_top carries the new paragraph before its table and figure",
+          fmea2.get("source") == "llm"
+          and (fmea2.get("blocks") or [{}])[0].get("md") == "One paragraph on the residual modes."
+          and [b["type"] for b in fmea2.get("blocks") or []][1:3] == ["table_ref", "figure_ref"],
+          str([b.get("type") for b in fmea2.get("blocks") or []]))
+    _step("the document's tables are the software's, unchanged by the rewrite",
+          v1.get("tables") == v2.get("tables"))
     latest = _as_session(chat_tools.get_report, rid)
     _step("get_report reads version 2 by default", latest.get("version") == 2)
 
 
 def section_4_abort_and_in_flight(rep: dict, seam: _Seam) -> None:
-    print(
-        "\n[4] a generate held on an Event: second generate → 409; abort → partial version"
-    )
+    print("\n[4] a generate held on an Event: second generate → 409; abort → partial version")
     from fastapi import HTTPException
 
     from services import chat_tools
@@ -575,146 +440,91 @@ def section_4_abort_and_in_flight(rep: dict, seam: _Seam) -> None:
     try:
         started = _as_session(chat_tools.generate_report, sections=targets)
         rid = started.get("report_id") or ""
-        _step(
-            "the held generate starts",
-            started.get("status") == "running" and len(rid) == 16,
-        )
+        _step("the held generate starts", started.get("status") == "running" and len(rid) == 16)
         try:
             _as_session(chat_tools.generate_report, sections=targets)
-            _step(
-                "a second generate_report is refused with report_job_in_flight",
-                False,
-                "no exception",
-            )
+            _step("a second generate_report is refused with report_job_in_flight", False,
+                  "no exception")
         except HTTPException as exc:
             detail = exc.detail if isinstance(exc.detail, dict) else {}
-            _step(
-                "a second generate_report is refused with report_job_in_flight",
-                exc.status_code == 409
-                and detail.get("error_kind") == "report_job_in_flight",
-                f"HTTP {exc.status_code} {detail}",
-            )
+            _step("a second generate_report is refused with report_job_in_flight",
+                  exc.status_code == 409 and detail.get("error_kind") == "report_job_in_flight",
+                  f"HTTP {exc.status_code} {detail}")
         st = _as_session(chat_tools.get_report_status)
-        _step(
-            "the status is running for that report",
-            st.get("status") == "running" and st.get("report_id") == rid,
-            str(st)[:160],
-        )
+        _step("the status is running for that report",
+              st.get("status") == "running" and st.get("report_id") == rid, str(st)[:160])
         ab = _as_session(chat_tools.abort_report_generation)
-        _step(
-            "abort_report_generation answers aborting",
-            ab == {"status": "running", "aborting": True},
-            str(ab),
-        )
+        _step("abort_report_generation answers aborting", ab == {"status": "running", "aborting": True},
+              str(ab))
     finally:
         hold.set()
     body = _poll_job()
-    _step(
-        "the job ends aborted",
-        body.get("status") == "aborted",
-        f"status={body.get('status')} error={body.get('error')}",
-    )
+    _step("the job ends aborted", body.get("status") == "aborted",
+          f"status={body.get('status')} error={body.get('error')}")
     ab2 = _as_session(chat_tools.abort_report_generation)
     _step("abort is idempotent once finished", ab2.get("aborting") is False, str(ab2))
     if len(rid) != 16:
         return
     c = qa_support.client()
     r = c.get(f"/api/projects/{PROJECT}/reports/{rid}")
-    _step(
-        "a partial version 1 was saved",
-        r.status_code == 200 and r.json().get("version") == 1,
-        f"HTTP {r.status_code}",
-    )
+    _step("a partial version 1 was saved", r.status_code == 200 and r.json().get("version") == 1,
+          f"HTTP {r.status_code}")
     if r.status_code != 200:
         return
     doc = r.json()
     by_id = {s["section_id"]: s for s in doc.get("sections") or []}
     written = [sid for sid in targets if by_id.get(sid, {}).get("source") == "llm"]
     rest = [sid for sid in targets if sid not in written]
-    _step(
-        "the sections written before the abort are llm, the rest code and noted aborted",
-        len(written) >= 1
-        and rest
-        and all("aborted" in str(by_id[sid].get("note")) for sid in rest),
-        f"written={written} rest={rest}",
-    )
-    _step(
-        "list_reports records the abort in the generation summary",
-        any(
-            m.get("report_id") == rid
-            and (m.get("generation") or {}).get("aborted") is True
-            for m in _as_session(chat_tools.list_reports)
-        ),
-    )
+    _step("the sections written before the abort are llm, the rest code and noted aborted",
+          len(written) >= 1 and rest
+          and all("aborted" in str(by_id[sid].get("note")) for sid in rest),
+          f"written={written} rest={rest}")
+    _step("list_reports records the abort in the generation summary",
+          any(m.get("report_id") == rid and (m.get("generation") or {}).get("aborted") is True
+              for m in _as_session(chat_tools.list_reports)))
 
 
 def section_5_export(rid: str, plan: dict) -> None:
-    print(
-        "\n[5] export_report_docx → chip → blob → Word with the 'Numbers to check' appendix"
-    )
+    print("\n[5] export_report_docx → chip → blob → Word with the 'Numbers to check' appendix")
     from services import chat_tools
     from services.reports.docx_writer import APPENDIX_HEADING, SECTION_TITLES
 
     meta = _as_session(chat_tools.export_report_docx, rid, filename="qa-phase2-report")
-    _step(
-        "the tool returns an agent_export chip named as asked",
-        meta.get("kind") == "agent_export"
-        and meta.get("filename") == "qa-phase2-report.docx"
-        and meta.get("report_id") == rid
-        and "file strip" in str(meta.get("message")),
-        str(meta)[:200],
-    )
+    _step("the tool returns an agent_export chip named as asked",
+          meta.get("kind") == "agent_export" and meta.get("filename") == "qa-phase2-report.docx"
+          and meta.get("report_id") == rid and "file strip" in str(meta.get("message")),
+          str(meta)[:200])
     c = qa_support.client()
     r = c.get(f"/api/projects/{PROJECT}/uploads/{meta.get('file_id')}/blob")
-    _step(
-        "the blob route serves it with the Word MIME",
-        r.status_code == 200
-        and r.headers.get("content-type", "").startswith(
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        ),
-        f"HTTP {r.status_code} {r.headers.get('content-type')}",
-    )
+    _step("the blob route serves it with the Word MIME",
+          r.status_code == 200 and r.headers.get("content-type", "").startswith(
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+          f"HTTP {r.status_code} {r.headers.get('content-type')}")
     if r.status_code != 200:
         return
     text = _docx_text(r.content)
     _step("the document re-opens with python-docx", bool(text))
-    _step(
-        "it carries the regenerated paragraph",
-        "One paragraph on the residual modes." in text,
-    )
-    _step(
-        f"it carries the '{APPENDIX_HEADING}' appendix with the planted number",
-        APPENDIX_HEADING in text and "99.9" in text.split(APPENDIX_HEADING, 1)[-1],
-        f"appendix present={APPENDIX_HEADING in text}",
-    )
+    _step("it carries the regenerated paragraph", "One paragraph on the residual modes." in text)
+    _step(f"it carries the '{APPENDIX_HEADING}' appendix with the planted number",
+          APPENDIX_HEADING in text and "99.9" in text.split(APPENDIX_HEADING, 1)[-1],
+          f"appendix present={APPENDIX_HEADING in text}")
     # The writer states a note only for a section whose STATUS is not ok; the
     # garbage section's evidence is ok (its table is there), so its "prose not
     # established" note is the viewer's and the status record's, not Word's.
-    _step(
-        "the garbage section is in the document under its title, with its evidence",
-        SECTION_TITLES[plan["garbage"]] in text,
-        f"title={SECTION_TITLES[plan['garbage']]!r}",
-    )
+    _step("the garbage section is in the document under its title, with its evidence",
+          SECTION_TITLES[plan["garbage"]] in text, f"title={SECTION_TITLES[plan['garbage']]!r}")
     r = c.get(f"/api/projects/{PROJECT}/uploads")
-    kinds = {
-        u.get("file_id"): u.get("kind")
-        for u in (r.json() if r.status_code == 200 else [])
-    }
-    _step(
-        "the uploads list shows the chip as an agent export",
-        kinds.get(meta.get("file_id")) == "agent_export",
-        str(kinds)[:200],
-    )
+    kinds = {u.get("file_id"): u.get("kind") for u in (r.json() if r.status_code == 200 else [])}
+    _step("the uploads list shows the chip as an agent export",
+          kinds.get(meta.get("file_id")) == "agent_export", str(kinds)[:200])
 
 
 def section_6_live_probe(seam: _Seam) -> None:
     profile_id = os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_PROFILE")
     if not profile_id:
-        print(
-            "\n[6] live probe SKIPPED — set PYPSA_GUI_TEST_LIVE_OPENAI_PROFILE (and _MODEL) "
-            "to run one real generate on a local openai-wire model; this means the wire "
-            "is UNPROBED here, not that it passed"
-        )
+        print("\n[6] live probe SKIPPED — set PYPSA_GUI_TEST_LIVE_OPENAI_PROFILE (and _MODEL) "
+              "to run one real generate on a local openai-wire model; this means the wire "
+              "is UNPROBED here, not that it passed")
         return
     print(f"\n[6] ONE real generate on the live openai-wire profile {profile_id!r}")
     from services import chat_tools, llm_config
@@ -724,50 +534,29 @@ def section_6_live_probe(seam: _Seam) -> None:
     except llm_config.ProfileNotConfiguredError:
         model = os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_MODEL")
         if not model:
-            _step(
-                "the live profile exists or PYPSA_GUI_TEST_LIVE_OPENAI_MODEL lets it be created",
-                False,
-                f"profile {profile_id!r} unknown and _MODEL unset",
-            )
+            _step("the live profile exists or PYPSA_GUI_TEST_LIVE_OPENAI_MODEL lets it be created",
+                  False, f"profile {profile_id!r} unknown and _MODEL unset")
             return
-        llm_config.save_profiles(
-            [
-                llm_config.LLMProfile(
-                    id=profile_id,
-                    label="Live probe endpoint",
-                    preset=os.environ.get(
-                        "PYPSA_GUI_TEST_LIVE_OPENAI_PRESET", "ollama"
-                    ),
-                    wire="openai",
-                    base_url=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_BASE_URL"),
-                    model=model,
-                    tools=False,
-                    vision=False,
-                    auth=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_AUTH", "none"),
-                    fallback_model=None,
-                    max_output_tokens=None,
-                )
-            ],
-            profile_id,
-        )
+        llm_config.save_profiles([llm_config.LLMProfile(
+            id=profile_id, label="Live probe endpoint",
+            preset=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_PRESET", "ollama"),
+            wire="openai", base_url=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_BASE_URL"),
+            model=model, tools=False, vision=False,
+            auth=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_AUTH", "none"),
+            fallback_model=None, max_output_tokens=None,
+        )], profile_id)
     seam.live(profile_id)
     started = _as_session(chat_tools.generate_report, title="QA phase-2 live probe")
     rid = started.get("report_id") or ""
-    _step(
-        "the live generate starts",
-        started.get("status") == "running" and len(rid) == 16,
-        str(started)[:200],
-    )
+    _step("the live generate starts", started.get("status") == "running" and len(rid) == 16,
+          str(started)[:200])
     if len(rid) != 16:
         return
     body = _poll_job(timeout=900.0)
-    _step(
-        "the live job reaches done or failed (a model that cannot write a section is "
-        "recorded, not retried)",
-        body.get("status") in ("done", "failed"),
-        f"status={body.get('status')} error={str(body.get('error'))[:200]} "
-        f"failures={[f.get('section_id') for f in body.get('prose_failures') or []]}",
-    )
+    _step("the live job reaches done or failed (a model that cannot write a section is "
+          "recorded, not retried)", body.get("status") in ("done", "failed"),
+          f"status={body.get('status')} error={str(body.get('error'))[:200]} "
+          f"failures={[f.get('section_id') for f in body.get('prose_failures') or []]}")
     if body.get("status") != "done":
         return
     listed = _as_session(chat_tools.list_reports)
@@ -776,21 +565,11 @@ def section_6_live_probe(seam: _Seam) -> None:
     c = qa_support.client()
     doc = c.get(f"/api/projects/{PROJECT}/reports/{rid}").json()
     by_id = {s["section_id"]: s for s in doc.get("sections") or []}
-    bad = [
-        sid
-        for sid in targets
-        if not (
-            by_id.get(sid, {}).get("source") == "llm"
-            or str(by_id.get(sid, {}).get("note", "")).startswith(
-                "prose not established"
-            )
-        )
-    ]
-    _step(
-        "every target section is llm or carries a 'prose not established' note",
-        not bad,
-        f"bad={bad} model={body.get('model')}",
-    )
+    bad = [sid for sid in targets
+           if not (by_id.get(sid, {}).get("source") == "llm"
+                   or str(by_id.get(sid, {}).get("note", "")).startswith("prose not established"))]
+    _step("every target section is llm or carries a 'prose not established' note",
+          not bad, f"bad={bad} model={body.get('model')}")
 
 
 def main() -> int:
@@ -815,10 +594,9 @@ def main() -> int:
                 section_4_abort_and_in_flight(rep, seam)
                 section_5_export(rid, plan)
             section_6_live_probe(seam)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:                                     # noqa: BLE001
         crashed = True
         import traceback
-
         print(f"\n  [FAIL] the journey raised {type(exc).__name__}: {exc}")
         traceback.print_exc()
     finally:
@@ -830,7 +608,7 @@ def main() -> int:
             chat_tools.set_acting_user(None)
             qa_support.delete_project(PROJECT)
             qa_support.reset_backend()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:                                 # noqa: BLE001
             print(f"  ! cleanup raised {type(exc).__name__}: {exc}")
 
     total = PASS + FAIL + (1 if crashed else 0)

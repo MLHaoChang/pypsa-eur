@@ -18,7 +18,6 @@ Every ★ test names, in its docstring, the broken variant of ``mc.py`` it is
 required to FAIL against (spec §6). Those bite checks are run by hand at
 implementation time; the docstring is the record of what was checked.
 """
-
 from __future__ import annotations
 
 import math
@@ -43,16 +42,8 @@ UNITS3 = (
 )
 
 
-def _inputs(
-    residual,
-    *,
-    units=(),
-    storage=(),
-    weight=1.0,
-    periods=None,
-    nyears=None,
-    vre_profiles=None,
-) -> "M.MCInputs":
+def _inputs(residual, *, units=(), storage=(), weight=1.0, periods=None,
+            nyears=None, vre_profiles=None) -> "M.MCInputs":
     """An MCInputs built by hand — the dispatch tests must not depend on the
     network-extraction path (which has its own tests below)."""
     res = np.ascontiguousarray(np.asarray(residual, dtype=np.float64))
@@ -78,7 +69,7 @@ def _down_runs(down: np.ndarray) -> np.ndarray:
         pad = np.concatenate(([0], row.astype(np.int8), [0]))
         d = np.diff(pad)
         starts = np.flatnonzero(d == 1)
-        ends = np.flatnonzero(d == -1)  # exclusive
+        ends = np.flatnonzero(d == -1)          # exclusive
         keep = (starts > 0) & (ends < row.size)
         out.append(ends[keep] - starts[keep])
     return np.concatenate(out) if out else np.array([], dtype=int)
@@ -102,7 +93,6 @@ def _iid_sampler(units, h, draws, seed, *, exclude=frozenset(), periods=None):
 
 # ── §2.2 transition math ──────────────────────────────────────────────────
 
-
 def test_transition_math_is_exact():
     """★ T-trans (part 1). MTTF = MTTR·(1−q)/q, p_fail = 1/MTTF,
     p_repair = 1/MTTR, and the stationary identity p_fail/(p_fail+p_repair) = q.
@@ -116,7 +106,7 @@ def test_transition_math_is_exact():
     """
     t = M.transition_probs(0.1, 50.0, name="u")
     assert t.mttr_hours == 50.0
-    assert t.mttf_hours == pytest.approx(50.0 * 0.9 / 0.1)  # 450 h
+    assert t.mttf_hours == pytest.approx(50.0 * 0.9 / 0.1)      # 450 h
     assert t.p_repair == pytest.approx(1.0 / 50.0)
     assert t.p_fail == pytest.approx(1.0 / 450.0)
     assert t.p_fail / (t.p_fail + t.p_repair) == pytest.approx(0.1, rel=1e-12)
@@ -164,13 +154,12 @@ def test_a_perfectly_available_unit_needs_no_transitions():
     assert t.p_fail == 0.0
     assert math.isinf(t.mttf_hours) or t.mttf_hours > 1e12
     cap = M.sample_capacity(
-        (C.CoptUnit(name="p", capacity_mw=64.0, q=0.0, mttr_hours=50.0),), 8, 5, seed=3
-    )
+        (C.CoptUnit(name="p", capacity_mw=64.0, q=0.0, mttr_hours=50.0),),
+        8, 5, seed=3)
     assert np.array_equal(cap, np.full((5, 8), 64.0, dtype=np.float32))
 
 
 # ── §2.3 sampling: stationary start, sojourn law, CRN ─────────────────────
-
 
 def test_hour_zero_availability_is_stationary():
     """★ T6: the initial state is drawn from the stationary distribution (up
@@ -201,7 +190,7 @@ def test_sojourns_are_geometric_with_the_right_mean():
     units = (C.CoptUnit(name="u", capacity_mw=cap, q=q, mttr_hours=mttr),)
     sampled = M.sample_capacity(units, 2000, 200, seed=7)
     runs = _down_runs(sampled == 0.0)
-    assert runs.size > 5_000, runs.size  # sized for a stable CI
+    assert runs.size > 5_000, runs.size          # sized for a stable CI
     # sd of a geometric(0.1) is 9.49 → SE of the mean ≈ 0.11 over ~8000 runs.
     assert abs(runs.mean() - mttr) < 0.6, runs.mean()
     p1 = float((runs == 1).mean())
@@ -222,7 +211,8 @@ def test_every_included_units_path_is_bit_identical_under_exclusion():
     h, draws, seed = 64, 32, 5
     full = M.sample_capacity(UNITS3, h, draws, seed)
     for i, u in enumerate(UNITS3):
-        contribution = full - M.sample_capacity(UNITS3, h, draws, seed, exclude={i})
+        contribution = full - M.sample_capacity(UNITS3, h, draws, seed,
+                                                exclude={i})
         # A two-state unit contributes exactly 0 or its capacity.
         assert set(np.unique(contribution)) <= {0.0, np.float32(u.capacity_mw)}
         for j in range(len(UNITS3)):
@@ -241,16 +231,13 @@ def test_a_perfect_unit_still_occupies_its_stream_slot():
     BROKEN VARIANT (bite): the same joint-sampling variant as above.
     """
     h, draws, seed = 48, 16, 9
-    alt = (C.CoptUnit(name="a0", capacity_mw=100.0, q=0.0, mttr_hours=10.0),) + UNITS3[
-        1:
-    ]
+    alt = (C.CoptUnit(name="a0", capacity_mw=100.0, q=0.0, mttr_hours=10.0),
+           ) + UNITS3[1:]
     for i in (1, 2):
-        ref = M.sample_capacity(UNITS3, h, draws, seed) - M.sample_capacity(
-            UNITS3, h, draws, seed, exclude={i}
-        )
-        got = M.sample_capacity(alt, h, draws, seed) - M.sample_capacity(
-            alt, h, draws, seed, exclude={i}
-        )
+        ref = (M.sample_capacity(UNITS3, h, draws, seed)
+               - M.sample_capacity(UNITS3, h, draws, seed, exclude={i}))
+        got = (M.sample_capacity(alt, h, draws, seed)
+               - M.sample_capacity(alt, h, draws, seed, exclude={i}))
         assert np.array_equal(ref, got)
 
 
@@ -272,7 +259,6 @@ def test_outage_states_reinitialise_at_period_boundaries():
 
 # ── §2.4 dispatch: exact hand arithmetic ──────────────────────────────────
 
-
 def test_deterministic_fleet_with_storage_is_exact_both_efficiencies():
     """★ T1: q = 0 everywhere → EUE and shed hours equal hand-computed
     arithmetic exactly, including losses in BOTH directions.
@@ -290,9 +276,8 @@ def test_deterministic_fleet_with_storage_is_exact_both_efficiencies():
     — EUE becomes 43.75 MWh.
     """
     units = (C.CoptUnit(name="firm", capacity_mw=50.0, q=0.0, mttr_hours=10.0),)
-    store = M.StorageSpec(
-        name="batt", p_nom_mw=100.0, e_nom_mwh=100.0, eff_store=0.8, eff_dispatch=0.5
-    )
+    store = M.StorageSpec(name="batt", p_nom_mw=100.0, e_nom_mwh=100.0,
+                          eff_store=0.8, eff_dispatch=0.5)
     inp = _inputs([100.0, 100.0, -60.0, 100.0], units=units, storage=(store,))
     lole, eue = M.simulate(inp, draws=3, seed=0, initial_soc_frac=1.0)
     assert lole.dtype == np.float64 and eue.dtype == np.float64
@@ -318,9 +303,8 @@ def test_the_charge_path_is_exact_from_empty():
     BROKEN VARIANT (bite): store the drawn power rather than the stored energy
     (``soc += take`` instead of ``soc += take·eff_store``) — EUE becomes 320.
     """
-    store = M.StorageSpec(
-        name="batt", p_nom_mw=50.0, e_nom_mwh=60.0, eff_store=0.5, eff_dispatch=1.0
-    )
+    store = M.StorageSpec(name="batt", p_nom_mw=50.0, e_nom_mwh=60.0,
+                          eff_store=0.5, eff_dispatch=1.0)
     inp = _inputs([-30.0, -80.0, -80.0, 200.0, 200.0], storage=(store,))
     lole, eue = M.simulate(inp, draws=2, seed=0, initial_soc_frac=0.0)
     assert eue == pytest.approx(np.full(2, 340.0))
@@ -339,11 +323,11 @@ def test_state_of_charge_does_not_cross_a_period_boundary():
     BROKEN VARIANT (bite): remove the per-block re-initialisation (carry SoC
     across the boundary) — h2 is covered and EUE falls to 100 MWh.
     """
-    store = M.StorageSpec(
-        name="batt", p_nom_mw=100.0, e_nom_mwh=100.0, eff_store=1.0, eff_dispatch=1.0
-    )
+    store = M.StorageSpec(name="batt", p_nom_mw=100.0, e_nom_mwh=100.0,
+                          eff_store=1.0, eff_dispatch=1.0)
     blocks = ((2030, 0, 2), (2035, 2, 4))
-    inp = _inputs([-100.0, -100.0, 100.0, 100.0], storage=(store,), periods=blocks)
+    inp = _inputs([-100.0, -100.0, 100.0, 100.0], storage=(store,),
+                  periods=blocks)
     lole, eue = M.simulate(inp, draws=2, seed=0, initial_soc_frac=0.0)
     assert eue == pytest.approx(np.full(2, 200.0))
     assert lole == pytest.approx(np.full(2, 2.0))
@@ -362,12 +346,10 @@ def test_storage_limits_degenerate_to_firm_capacity_and_to_absence():
     100 MW of firm capacity and the "≡ absent" equality fails.
     """
     residual = [120.0, 40.0, 160.0, 90.0, 200.0, 30.0]
-    inf_store = M.StorageSpec(
-        name="inf", p_nom_mw=100.0, e_nom_mwh=1e9, eff_store=1.0, eff_dispatch=1.0
-    )
-    dead_store = M.StorageSpec(
-        name="dead", p_nom_mw=100.0, e_nom_mwh=0.0, eff_store=1.0, eff_dispatch=1.0
-    )
+    inf_store = M.StorageSpec(name="inf", p_nom_mw=100.0, e_nom_mwh=1e9,
+                              eff_store=1.0, eff_dispatch=1.0)
+    dead_store = M.StorageSpec(name="dead", p_nom_mw=100.0, e_nom_mwh=0.0,
+                               eff_store=1.0, eff_dispatch=1.0)
     with_inf = _inputs(residual, units=UNITS3, storage=(inf_store,))
     bare = _inputs(residual, units=UNITS3)
     with_dead = _inputs(residual, units=UNITS3, storage=(dead_store,))
@@ -386,25 +368,23 @@ def test_storage_can_only_help_on_identical_draws():
     sampled outage paths, dispatched with and without the battery, can never
     make the battery case worse — per draw, not on average."""
     residual = [80.0, 150.0, 20.0, 175.0, 60.0, 190.0, 100.0, 40.0]
-    store = M.StorageSpec(
-        name="batt", p_nom_mw=40.0, e_nom_mwh=80.0, eff_store=0.9, eff_dispatch=0.9
-    )
+    store = M.StorageSpec(name="batt", p_nom_mw=40.0, e_nom_mwh=80.0,
+                          eff_store=0.9, eff_dispatch=0.9)
     with_s = _inputs(residual, units=UNITS3, storage=(store,))
     without = _inputs(residual, units=UNITS3)
     lw, ew = M.simulate(with_s, draws=128, seed=33, initial_soc_frac=1.0)
     lo, eo = M.simulate(without, draws=128, seed=33)
     assert (lw <= lo + 1e-12).all()
     assert (ew <= eo + 1e-12).all()
-    assert ew.sum() < eo.sum()  # and it does help on this fixture
+    assert ew.sum() < eo.sum()          # and it does help on this fixture
 
 
 def test_storage_can_be_excluded_from_dispatch():
     """ELCC's ``storage_unit`` removal semantics (spec §3): excluding the only
     store must reproduce the storage-free run exactly, draws included."""
     residual = [80.0, 150.0, 20.0, 175.0, 60.0, 190.0]
-    store = M.StorageSpec(
-        name="batt", p_nom_mw=40.0, e_nom_mwh=80.0, eff_store=0.9, eff_dispatch=0.9
-    )
+    store = M.StorageSpec(name="batt", p_nom_mw=40.0, e_nom_mwh=80.0,
+                          eff_store=0.9, eff_dispatch=0.9)
     with_s = _inputs(residual, units=UNITS3, storage=(store,))
     without = _inputs(residual, units=UNITS3)
     a = M.simulate(with_s, draws=32, seed=4, exclude_storage={0})
@@ -431,7 +411,6 @@ def test_excluding_a_unit_removes_exactly_its_capacity():
 
 # ── weights scale accounting, not dynamics ────────────────────────────────
 
-
 def test_weights_scale_accounting_but_not_dynamics():
     """Spec §2.4 closing line / plan [e2e]: snapshot weights multiply the
     shortfall ACCOUNTING; MTTR, sojourns and SoC evolve in modelled hours. A
@@ -440,9 +419,8 @@ def test_weights_scale_accounting_but_not_dynamics():
     exactly (a power-of-two factor, hence bit-exact) and changes nothing else.
     """
     residual = [80.0, 150.0, 20.0, 175.0, 60.0, 190.0, 100.0, 40.0]
-    store = M.StorageSpec(
-        name="batt", p_nom_mw=40.0, e_nom_mwh=80.0, eff_store=0.9, eff_dispatch=0.9
-    )
+    store = M.StorageSpec(name="batt", p_nom_mw=40.0, e_nom_mwh=80.0,
+                          eff_store=0.9, eff_dispatch=0.9)
     one = _inputs(residual, units=UNITS3, storage=(store,), weight=1.0)
     two = _inputs(residual, units=UNITS3, storage=(store,), weight=2.0)
     l1, e1 = M.simulate(one, draws=64, seed=55, initial_soc_frac=1.0)
@@ -453,13 +431,11 @@ def test_weights_scale_accounting_but_not_dynamics():
 
 # ── §2.5 cross-checks, CI, convergence ────────────────────────────────────
 
-
 def _copt_exact(units, residual, weight=1.0):
     idx = pd.date_range("2030-01-01", periods=len(residual), freq="h")
     dist = C.build_copt(list(units), delta_mw=1.0)
-    return C.hourly_adequacy(
-        dist, pd.Series(residual, index=idx), weights=pd.Series(weight, index=idx)
-    )
+    return C.hourly_adequacy(dist, pd.Series(residual, index=idx),
+                             weights=pd.Series(weight, index=idx))
 
 
 def test_thermal_only_mc_agrees_with_the_exact_convolution():
@@ -476,12 +452,10 @@ def test_thermal_only_mc_agrees_with_the_exact_convolution():
     directly (``p_fail = q``) — the stationary unavailability becomes
     q/(q + 1/MTTR) and LOLE lands nowhere near the exact value.
     """
-    units = (
-        C.CoptUnit(name="u1", capacity_mw=60.0, q=0.1, mttr_hours=50.0),
-        C.CoptUnit(name="u2", capacity_mw=40.0, q=0.2, mttr_hours=40.0),
-    )
+    units = (C.CoptUnit(name="u1", capacity_mw=60.0, q=0.1, mttr_hours=50.0),
+             C.CoptUnit(name="u2", capacity_mw=40.0, q=0.2, mttr_hours=40.0))
     h, draws = 168, 1200
-    residual = [70.0] * h  # the canonical COPT fixture
+    residual = [70.0] * h                       # the canonical COPT fixture
     exact = _copt_exact(units, residual)
     inp = _inputs(residual, units=units)
     lole, eue = M.simulate(inp, draws=draws, seed=11)
@@ -509,64 +483,49 @@ def test_persistence_changes_a_storage_metric_but_not_a_thermal_one():
     units = (C.CoptUnit(name="lonely", capacity_mw=cap, q=q, mttr_hours=mttr),)
     h, draws = 500, 400
     residual = [load] * h
-    store = M.StorageSpec(
-        name="batt", p_nom_mw=100.0, e_nom_mwh=200.0, eff_store=1.0, eff_dispatch=1.0
-    )
+    store = M.StorageSpec(name="batt", p_nom_mw=100.0, e_nom_mwh=200.0,
+                          eff_store=1.0, eff_dispatch=1.0)
     bare = _inputs(residual, units=units)
     batt = _inputs(residual, units=units, storage=(store,))
 
     persistent_bare = M.simulate(bare, draws=draws, seed=17)[1]
-    persistent_batt = M.simulate(batt, draws=draws, seed=17, initial_soc_frac=1.0)[1]
+    persistent_batt = M.simulate(batt, draws=draws, seed=17,
+                                 initial_soc_frac=1.0)[1]
     saved = M.sample_capacity
     try:
         M.sample_capacity = _iid_sampler
         iid_bare = M.simulate(bare, draws=draws, seed=17)[1]
-        iid_batt = M.simulate(batt, draws=draws, seed=17, initial_soc_frac=1.0)[1]
+        iid_batt = M.simulate(batt, draws=draws, seed=17,
+                              initial_soc_frac=1.0)[1]
     finally:
         M.sample_capacity = saved
 
     # 1. Thermal-only: statistically indistinguishable (the theorem).
     diff = abs(persistent_bare.mean() - iid_bare.mean())
-    se = math.hypot(persistent_bare.std(ddof=1), iid_bare.std(ddof=1)) / math.sqrt(
-        draws
-    )
+    se = math.hypot(persistent_bare.std(ddof=1), iid_bare.std(ddof=1)) / math.sqrt(draws)
     assert diff < 4.0 * se, (persistent_bare.mean(), iid_bare.mean(), se)
 
     # 2. With the battery: persistence costs real energy — a factor, not noise.
     assert persistent_batt.mean() > 3.0 * iid_batt.mean(), (
-        persistent_batt.mean(),
-        iid_batt.mean(),
-    )
+        persistent_batt.mean(), iid_batt.mean())
 
 
 def test_mc_adequacy_reports_two_intervals_and_the_standing_warning():
     """Spec §2.5: per-metric CIs, n_samples, the derived time basis, the
     resolution floor and the three-clause warning — every field always."""
-    units = (
-        C.CoptUnit(name="u1", capacity_mw=60.0, q=0.1, mttr_hours=50.0),
-        C.CoptUnit(name="u2", capacity_mw=40.0, q=0.2, mttr_hours=40.0),
-    )
+    units = (C.CoptUnit(name="u1", capacity_mw=60.0, q=0.1, mttr_hours=50.0),
+             C.CoptUnit(name="u2", capacity_mw=40.0, q=0.2, mttr_hours=40.0))
     inp = _inputs([70.0] * 168, units=units)
     out = M.mc_adequacy(inp, draws=200, seed=3, cov_target=0.10)
-    for key in (
-        "lole_hours",
-        "lole_ci",
-        "eue_mwh",
-        "eue_ci",
-        "by_period",
-        "n_samples",
-        "converged",
-        "time_basis",
-        "horizon_years",
-        "resolution_floor_h",
-        "warning",
-    ):
+    for key in ("lole_hours", "lole_ci", "eue_mwh", "eue_ci", "by_period",
+                "n_samples", "converged", "time_basis", "horizon_years",
+                "resolution_floor_h", "warning"):
         assert key in out, key
     lo, hi = out["lole_ci"]
     assert lo <= out["lole_hours"] <= hi and lo >= 0.0
     elo, ehi = out["eue_ci"]
     assert elo <= out["eue_mwh"] <= ehi and elo >= 0.0
-    assert out["time_basis"] == "hours_per_horizon"  # a week is not a year
+    assert out["time_basis"] == "hours_per_horizon"       # a week is not a year
     assert out["horizon_years"] == pytest.approx(168 / HOURS_PER_YEAR)
     # The floor lives in lole_hours' OWN units (per horizon, weight-aware):
     # min positive weight / n. This line previously pinned 1/(n·nyears) — a
@@ -576,7 +535,8 @@ def test_mc_adequacy_reports_two_intervals_and_the_standing_warning():
     assert out["warning"] == M.MC_WARNING_V1
     low = M.MC_WARNING_V1.lower()
     assert "weather" in low and "independent" in low and "demand response" in low
-    assert out["by_period"]["ALL"]["lole_hours"] == pytest.approx(out["lole_hours"])
+    assert out["by_period"]["ALL"]["lole_hours"] == pytest.approx(
+        out["lole_hours"])
 
 
 def test_an_annualised_week_is_labelled_per_year():
@@ -606,32 +566,26 @@ def test_a_shortfall_free_system_reports_a_resolution_floor_not_a_bare_zero():
 def test_convergence_stops_at_the_target_or_at_the_draw_cap():
     """Batches until CoV(mean LOLE) ≤ cov_target, capped by max_draws — and
     the cap reports ``converged: False`` rather than pretending."""
-    units = (
-        C.CoptUnit(name="u1", capacity_mw=60.0, q=0.1, mttr_hours=50.0),
-        C.CoptUnit(name="u2", capacity_mw=40.0, q=0.2, mttr_hours=40.0),
-    )
+    units = (C.CoptUnit(name="u1", capacity_mw=60.0, q=0.1, mttr_hours=50.0),
+             C.CoptUnit(name="u2", capacity_mw=40.0, q=0.2, mttr_hours=40.0))
     inp = _inputs([70.0] * 24, units=units)
-    lax = M.mc_adequacy(
-        inp, draws=100, seed=2, cov_target=0.5, max_draws=400, batch=100
-    )
+    lax = M.mc_adequacy(inp, draws=100, seed=2, cov_target=0.5, max_draws=400,
+                        batch=100)
     assert lax["converged"] is True and lax["n_samples"] == 100
-    tight = M.mc_adequacy(
-        inp, draws=100, seed=2, cov_target=1e-9, max_draws=300, batch=100
-    )
+    tight = M.mc_adequacy(inp, draws=100, seed=2, cov_target=1e-9,
+                          max_draws=300, batch=100)
     assert tight["converged"] is False and tight["n_samples"] == 300
     assert M.MAX_DRAWS == 2000
 
 
 # ── §2.1 the input snapshot ───────────────────────────────────────────────
 
-
 def _network(multi: bool = False) -> pypsa.Network:
     n = pypsa.Network()
     base = pd.date_range("2030-01-01", periods=3, freq="h")
     if multi:
-        mi = pd.MultiIndex.from_product(
-            [[2030, 2035], base], names=["period", "timestep"]
-        )
+        mi = pd.MultiIndex.from_product([[2030, 2035], base],
+                                        names=["period", "timestep"])
         mi.name = "snapshot"
         n.snapshots = mi
         n.investment_periods = [2030, 2035]
@@ -644,54 +598,25 @@ def _network(multi: bool = False) -> pypsa.Network:
     n.add("Bus", "b", carrier="AC")
     n.add("Bus", "b_h2", carrier="H2")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator",
-        "thermal",
-        bus="b",
-        carrier="gas",
-        p_nom=60.0,
-        outage_rate_value=0.1,
-        outage_rate_basis="EFORd",
-        mttr_hours=50.0,
-    )
+    n.add("Generator", "thermal", bus="b", carrier="gas", p_nom=60.0,
+          outage_rate_value=0.1, outage_rate_basis="EFORd", mttr_hours=50.0)
     n.add("Generator", "windfarm", bus="b", carrier="wind", p_nom=50.0)
     n.generators_t.p_max_pu = pd.DataFrame(
-        {"windfarm": [0.6] * len(n.snapshots)}, index=n.snapshots
-    )
+        {"windfarm": [0.6] * len(n.snapshots)}, index=n.snapshots)
     # Storage: one real battery (built by the LP → p_nom_opt wins), one that
     # was never built, one slack-carrier row, one slack-NAMED row, and one on
     # a non-electrical bus. Only the first two may survive.
-    n.add(
-        "StorageUnit",
-        "batt",
-        bus="b",
-        carrier="battery",
-        p_nom=10.0,
-        max_hours=4.0,
-        efficiency_store=0.9,
-        efficiency_dispatch=0.8,
-    )
+    n.add("StorageUnit", "batt", bus="b", carrier="battery", p_nom=10.0,
+          max_hours=4.0, efficiency_store=0.9, efficiency_dispatch=0.8)
     n.storage_units.loc["batt", "p_nom_opt"] = 25.0
-    n.add("StorageUnit", "batt2", bus="b", carrier="battery", p_nom=8.0, max_hours=2.0)
-    n.add(
-        "StorageUnit",
-        "shed_store",
-        bus="b",
-        carrier="load_shedding",
-        p_nom=99.0,
-        max_hours=1.0,
-    )
-    n.add(
-        "StorageUnit", "__voll_b", bus="b", carrier="battery", p_nom=99.0, max_hours=1.0
-    )
-    n.add(
-        "StorageUnit",
-        "h2_store",
-        bus="b_h2",
-        carrier="battery",
-        p_nom=99.0,
-        max_hours=1.0,
-    )
+    n.add("StorageUnit", "batt2", bus="b", carrier="battery", p_nom=8.0,
+          max_hours=2.0)
+    n.add("StorageUnit", "shed_store", bus="b", carrier="load_shedding",
+          p_nom=99.0, max_hours=1.0)
+    n.add("StorageUnit", "__voll_b", bus="b", carrier="battery", p_nom=99.0,
+          max_hours=1.0)
+    n.add("StorageUnit", "h2_store", bus="b_h2", carrier="battery", p_nom=99.0,
+          max_hours=1.0)
     return n
 
 
@@ -729,11 +654,11 @@ def test_storage_extraction_applies_the_capacity_rule_and_the_slack_tests():
     inp = M.snapshot_inputs(_network())
     by_name = {s.name: s for s in inp.storage}
     assert sorted(by_name) == ["batt", "batt2"]
-    assert by_name["batt"].p_nom_mw == pytest.approx(25.0)  # p_nom_opt
-    assert by_name["batt"].e_nom_mwh == pytest.approx(100.0)  # 4 h × 25 MW
+    assert by_name["batt"].p_nom_mw == pytest.approx(25.0)      # p_nom_opt
+    assert by_name["batt"].e_nom_mwh == pytest.approx(100.0)    # 4 h × 25 MW
     assert by_name["batt"].eff_store == pytest.approx(0.9)
     assert by_name["batt"].eff_dispatch == pytest.approx(0.8)
-    assert by_name["batt2"].p_nom_mw == pytest.approx(8.0)  # never built
+    assert by_name["batt2"].p_nom_mw == pytest.approx(8.0)      # never built
     assert by_name["batt2"].e_nom_mwh == pytest.approx(16.0)
 
 
@@ -753,16 +678,13 @@ def test_snapshot_inputs_exports_requested_vre_profiles_only():
     assert inp.vre_profiles["windfarm"] == pytest.approx([30.0, 30.0, 30.0])
     # Un-netting it must give back the gross demand.
     assert inp.residual + inp.vre_profiles["windfarm"] == pytest.approx(
-        [100.0, 100.0, 100.0]
-    )
+        [100.0, 100.0, 100.0])
 
 
 # ── solved-capacity semantics + the superset fleet (coupling-loop spec §1) ─
 
-
-def _capacity_network(
-    *, store_opt: float, store_extendable: bool = True, peaker_opt: float = 80.0
-) -> pypsa.Network:
+def _capacity_network(*, store_opt: float, store_extendable: bool = True,
+                      peaker_opt: float = 80.0) -> pypsa.Network:
     """Two networks that differ ONLY in what the LP built. ``peaker`` is FIRST
     in generator order so that dropping it (the pre-§1.2 behaviour) shifts
     ``base``'s position — and with it ``base``'s whole RNG substream."""
@@ -773,38 +695,14 @@ def _capacity_network(
     n.add("Carrier", "battery")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator",
-        "peaker",
-        bus="b",
-        carrier="gas",
-        p_nom=80.0,
-        p_nom_extendable=True,
-        p_nom_max=200.0,
-        outage_rate_value=0.08,
-        outage_rate_basis="EFORd",
-        mttr_hours=20.0,
-    )
+    n.add("Generator", "peaker", bus="b", carrier="gas", p_nom=80.0,
+          p_nom_extendable=True, p_nom_max=200.0,
+          outage_rate_value=0.08, outage_rate_basis="EFORd", mttr_hours=20.0)
     n.generators.loc["peaker", "p_nom_opt"] = peaker_opt
-    n.add(
-        "Generator",
-        "base",
-        bus="b",
-        carrier="gas",
-        p_nom=60.0,
-        outage_rate_value=0.1,
-        outage_rate_basis="EFORd",
-        mttr_hours=50.0,
-    )
-    n.add(
-        "StorageUnit",
-        "cand_batt",
-        bus="b",
-        carrier="battery",
-        p_nom=50.0,
-        p_nom_extendable=store_extendable,
-        max_hours=4.0,
-    )
+    n.add("Generator", "base", bus="b", carrier="gas", p_nom=60.0,
+          outage_rate_value=0.1, outage_rate_basis="EFORd", mttr_hours=50.0)
+    n.add("StorageUnit", "cand_batt", bus="b", carrier="battery", p_nom=50.0,
+          p_nom_extendable=store_extendable, max_hours=4.0)
     n.storage_units.loc["cand_batt", "p_nom_opt"] = store_opt
     return n
 
@@ -820,9 +718,8 @@ def test_an_extendable_store_the_lp_declined_is_absent_from_the_snapshot():
     ``copt.solved_capacity``) — ``cand_batt`` reappears at 50 MW / 200 MWh.
     """
     inp = M.snapshot_inputs(_capacity_network(store_opt=0.0))
-    assert [s.name for s in inp.storage] == [], [
-        (s.name, s.p_nom_mw, s.e_nom_mwh) for s in inp.storage
-    ]
+    assert [s.name for s in inp.storage] == [], \
+        [(s.name, s.p_nom_mw, s.e_nom_mwh) for s in inp.storage]
 
 
 def test_a_built_extendable_store_is_sized_by_the_solve_not_the_nameplate():
@@ -838,7 +735,8 @@ def test_a_non_extendable_store_keeps_the_nameplate_fallback():
     """PyPSA leaves ``p_nom_opt`` at its 0.0 default until a solve writes it,
     so a NON-extendable row must still be its nameplate — otherwise every
     unsolved network reports no storage at all."""
-    inp = M.snapshot_inputs(_capacity_network(store_opt=0.0, store_extendable=False))
+    inp = M.snapshot_inputs(
+        _capacity_network(store_opt=0.0, store_extendable=False))
     batt = next(s for s in inp.storage if s.name == "cand_batt")
     assert batt.p_nom_mw == pytest.approx(50.0)
     assert batt.e_nom_mwh == pytest.approx(200.0)
@@ -877,12 +775,10 @@ def test_keep_zero_capacity_holds_the_crn_substreams_across_a_rebuilt_plan():
     ``np.array_equal`` on its path fails.
     """
     H, draws, seed = 16, 64, 4
-    declined = M.snapshot_inputs(
-        _capacity_network(store_opt=0.0, peaker_opt=0.0), keep_zero_capacity=True
-    )
-    built = M.snapshot_inputs(
-        _capacity_network(store_opt=0.0, peaker_opt=80.0), keep_zero_capacity=True
-    )
+    declined = M.snapshot_inputs(_capacity_network(store_opt=0.0, peaker_opt=0.0),
+                                 keep_zero_capacity=True)
+    built = M.snapshot_inputs(_capacity_network(store_opt=0.0, peaker_opt=80.0),
+                              keep_zero_capacity=True)
 
     # Membership is invariant; only the capacity moved.
     assert [u.name for u in declined.units] == ["peaker", "base"]
@@ -895,9 +791,8 @@ def test_keep_zero_capacity_holds_the_crn_substreams_across_a_rebuilt_plan():
     # this is the unit's real path, not a re-seeded one).
     def _path(inputs, i):
         others = set(range(len(inputs.units))) - {i}
-        return M.sample_capacity(
-            inputs.units, H, draws, seed, exclude=others, periods=inputs.periods
-        )
+        return M.sample_capacity(inputs.units, H, draws, seed, exclude=others,
+                                 periods=inputs.periods)
 
     path_declined = _path(declined, 1)
     path_built = _path(built, 1)
@@ -919,9 +814,8 @@ def test_keep_zero_capacity_admits_a_declined_store_as_a_dispatch_inert_row():
     ``p_nom_mw = 0.0`` and ``e_nom_mwh = 0.0`` — present so the fleet vector
     (and the plan hash over it) keeps a stable shape, and provably unable to
     move a single MWh."""
-    declined = M.snapshot_inputs(
-        _capacity_network(store_opt=0.0), keep_zero_capacity=True
-    )
+    declined = M.snapshot_inputs(_capacity_network(store_opt=0.0),
+                                 keep_zero_capacity=True)
     assert [s.name for s in declined.storage] == ["cand_batt"]
     assert declined.storage[0].p_nom_mw == 0.0
     assert declined.storage[0].e_nom_mwh == 0.0
@@ -956,19 +850,13 @@ def test_resolution_floor_shares_units_with_lole_hours():
     # Unit weights, sub-year horizon: smallest observable LOLE is one hour in
     # one draw = 1/n horizon-hours. The old formula said 1/(n·(24/8760)) —
     # 365× larger.
-    res = M.mc_adequacy(
-        _inputs(np.full(H, 50.0), units=units), draws=n, max_draws=n, batch=n, seed=1
-    )
+    res = M.mc_adequacy(_inputs(np.full(H, 50.0), units=units),
+                        draws=n, max_draws=n, batch=n, seed=1)
     assert res["resolution_floor_h"] == pytest.approx(1.0 / n)
 
     # Weighted representative week: one shortfall hour in one draw carries
     # its WEIGHT into the mean, so the floor scales with it.
     w = 8760.0 / H
-    res_w = M.mc_adequacy(
-        _inputs(np.full(H, 50.0), units=units, weight=w),
-        draws=n,
-        max_draws=n,
-        batch=n,
-        seed=1,
-    )
+    res_w = M.mc_adequacy(_inputs(np.full(H, 50.0), units=units, weight=w),
+                          draws=n, max_draws=n, batch=n, seed=1)
     assert res_w["resolution_floor_h"] == pytest.approx(w / n)

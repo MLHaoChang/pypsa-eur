@@ -35,9 +35,7 @@ def test_generator_profile_answers_the_lp_after_an_ac_power_flow(solved, checked
     frames = run(checked, LP)
     assert approval(frames)["verdict"] == "passed"
     # The LP's 17 MWh, not the flow's 18.7.
-    assert (
-        approval(run(checked, {**LP, "dispatch_energy": 18.7}))["verdict"] == "limited"
-    )
+    assert approval(run(checked, {**LP, "dispatch_energy": 18.7}))["verdict"] == "limited"
 
 
 def test_generator_profile_refuses_a_half_record(solved, checked):
@@ -49,11 +47,8 @@ def test_generator_profile_refuses_a_half_record(solved, checked):
 
 def test_storage_profile_answers_after_an_ac_power_flow(storage, checked):
     after_ac_pf(storage, "ac_pf")
-    frames = checked.run(
-        NumericalProvider(VALUES),
-        message="Check battery results.",
-        checked_scope=scope(storage),
-    )
+    frames = checked.run(NumericalProvider(VALUES), message="Check battery results.",
+                         checked_scope=scope(storage))
     assert (approval(frames).get("receipt") or {}).get("request_complete") is True
 
 
@@ -61,9 +56,7 @@ def test_without_a_power_flow_the_profile_still_answers(solved, checked):
     assert approval(run(checked, LP))["verdict"] == "passed"
 
 
-def test_a_fresh_solve_after_a_power_flow_answers_again(
-    baseline, checked, client, session_state
-):
+def test_a_fresh_solve_after_a_power_flow_answers_again(baseline, checked, client, session_state):
     """The guard never latches: a flow record without its LP record refuses,
     and every solve claim wipes the PF result keys."""
     from services.solver_service import SolverConfig

@@ -87,22 +87,12 @@ def main():
     for name, (mutant, sites) in MUTANTS.items():
         for site in sites:
             rc = pytest.main(
-                [
-                    "-q",
-                    "-p",
-                    "no:cacheprovider",
-                    "-W",
-                    "ignore",
-                    "-x",
-                    "--no-header",
-                    *SITES[site],
-                ],
+                ["-q", "-p", "no:cacheprovider", "-W", "ignore", "-x", "--no-header",
+                 *SITES[site]],
                 plugins=[Patch(at_site(site, mutant))],
             )
             # Only a test failure kills; a collection or usage error proves nothing.
-            status = {1: "killed", 0: "SURVIVED", 5: "SURVIVED"}.get(
-                rc, f"ERROR rc={rc}"
-            )
+            status = {1: "killed", 0: "SURVIVED", 5: "SURVIVED"}.get(rc, f"ERROR rc={rc}")
             print(f"{name} @ {site}: {status}", file=sys.stderr)
             if status != "killed":
                 survivors.append((name, site))

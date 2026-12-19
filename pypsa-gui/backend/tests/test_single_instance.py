@@ -28,7 +28,6 @@ This is NOT the lock `main.run_first_run_import` takes. That one guards a
 after an hour; this one is held for the life of the process. Sharing them would
 make a second launch skip the import *and* run.
 """
-
 from __future__ import annotations
 
 import errno
@@ -86,11 +85,8 @@ def test_the_lock_dies_with_the_process_that_held_it(lock_path, tmp_path):
     runs, no cleanup happens, and the next launch still gets the lock.
     """
     ready = tmp_path / "ready"
-    holder = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            textwrap.dedent(f"""
+    holder = subprocess.Popen([
+        sys.executable, "-c", textwrap.dedent(f"""
             import sys, time
             sys.path.insert(0, {str(Path(__file__).resolve().parent.parent)!r})
             from desktop.single_instance import SingleInstance
@@ -99,14 +95,12 @@ def test_the_lock_dies_with_the_process_that_held_it(lock_path, tmp_path):
             open({str(ready)!r}, "w").close()
             time.sleep(120)
         """),
-        ]
-    )
+    ])
     try:
         for _ in range(200):
             if ready.exists():
                 break
             import time as _t
-
             _t.sleep(0.05)
         assert ready.exists(), "the holder never acquired the lock"
 
@@ -165,7 +159,6 @@ def test_a_lock_that_is_unsupported_is_not_reported_as_a_second_instance(lock_pa
     to delete that helps. Harder to escape than the stale-pid-file failure this
     design was chosen to avoid.
     """
-
     def unsupported(fd):
         raise OSError(errno.ENOLCK, "No locks available")
 
@@ -179,7 +172,6 @@ def test_a_lock_that_is_unsupported_is_not_reported_as_a_second_instance(lock_pa
 
 def test_real_contention_is_still_reported_as_a_second_instance(lock_path):
     """The discrimination must not swallow the case the lock exists for."""
-
     def contended(fd):
         raise OSError(errno.EWOULDBLOCK, "Resource temporarily unavailable")
 
@@ -222,7 +214,6 @@ def test_a_lock_still_held_by_a_dead_process_is_retried_briefly(lock_path):
 
 def test_the_retry_does_not_hold_the_launch_indefinitely(lock_path):
     """A genuine second instance must still be refused promptly."""
-
     def contended(fd):
         raise OSError(errno.EWOULDBLOCK, "held")
 
@@ -241,7 +232,6 @@ def test_a_failed_acquire_leaks_no_file_descriptor(lock_path):
     than once. A launcher that retried and then raised would leak one fd per
     attempt.
     """
-
     def contended(fd):
         raise OSError(errno.EWOULDBLOCK, "held")
 
@@ -279,7 +269,6 @@ def test_every_contention_errno_is_recognised(lock_path, code):
     That is the errno by which a second Windows launch is recognised at all,
     on the platform this whole design was reasoned from.
     """
-
     def contended(fd):
         raise OSError(getattr(errno, code), "held")
 
@@ -343,7 +332,7 @@ def test_acquiring_twice_on_one_instance_does_not_orphan_a_locked_handle(lock_pa
     """
     lock = SingleInstance(lock_path)
     lock.acquire()
-    lock.acquire()  # must not orphan the first descriptor
+    lock.acquire()          # must not orphan the first descriptor
     lock.release()
 
     with SingleInstance(lock_path, retry_for=0.2, retry_interval=0.02) as second:
@@ -362,13 +351,12 @@ def test_release_still_drops_the_lock_when_closing_the_descriptor_fails(lock_pat
     lock.acquire()
 
     real_close = os.close
-
     def flaky_close(fd):
         real_close(fd)
         raise OSError(errno.EIO, "deferred write error")
 
     with mock.patch.object(os, "close", flaky_close):
-        lock.release()  # must not raise
+        lock.release()          # must not raise
 
     assert not lock.held
 

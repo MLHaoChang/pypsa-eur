@@ -24,7 +24,6 @@ failed.
 `str(exc)` goes too. It is the second flow CodeQL reported on the same line and
 it leaks for the same reason — a `FileNotFoundError` renders as its path.
 """
-
 from __future__ import annotations
 
 import logging
@@ -53,9 +52,7 @@ def _exploding_rollup(monkeypatch):
     """
     import services.results.economics_by_carrier as rollup
 
-    boom = FileNotFoundError(
-        2, "No such file or directory", "/srv/tenants/acme/secret.nc"
-    )
+    boom = FileNotFoundError(2, "No such file or directory", "/srv/tenants/acme/secret.nc")
 
     def _raise(*_a, **_kw):
         raise boom

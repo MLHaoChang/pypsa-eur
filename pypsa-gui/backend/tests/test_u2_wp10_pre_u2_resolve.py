@@ -28,7 +28,6 @@ refusal; and the refusal's way out is a step any copy can take (clear the two
 Links' prices, or start a new study), not "re-run the study", which never
 rewrites a pre-U2 study's base.
 """
-
 from __future__ import annotations
 
 import json
@@ -48,12 +47,9 @@ def _fixture_nc(sub: str) -> pathlib.Path:
     """The stored netCDF, or a failure that says why it is missing (gate U1)."""
     path = FIXTURE / sub / "network.nc"
     if not path.is_file():
-        pytest.fail(
-            f"fixture {path} missing: it is committed with git add -f because *.nc "
-            "is gitignored, and it cannot be rebuilt (its recorder needs the code U2 "
-            "deleted); restore it from git (git checkout -- that path)",
-            pytrace=False,
-        )
+        pytest.fail(f"fixture {path} missing: it is committed with git add -f because *.nc "
+                    "is gitignored, and it cannot be rebuilt (its recorder needs the code U2 "
+                    "deleted); restore it from git (git checkout -- that path)", pytrace=False)
     return path
 
 
@@ -91,9 +87,7 @@ def _solve(cfg, n) -> tuple[tuple[str, str], list[str]]:
 def test_the_fixture_is_a_pre_u2_network():
     """The stored pieces are what W4 names: the demand charge in the config, prices in the Links."""
     for sub in ("base", "fork"):
-        raw = json.loads(
-            (FIXTURE / sub / "solver_config.json").read_text(encoding="utf-8")
-        )
+        raw = json.loads((FIXTURE / sub / "solver_config.json").read_text(encoding="utf-8"))
         assert raw["demand_charge"]["price_per_mw_per_period"] > 0
         assert raw.get("commercial") is None
         n = pypsa.Network(str(_fixture_nc(sub)))
@@ -126,9 +120,7 @@ def test_an_expert_resolve_of_a_stored_pre_u2_network_refuses(tmp_path, sub):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("variant", ["as_stored", "config_resaved", "commercial_added"])
-def test_the_demand_charge_is_never_dropped_while_the_link_prices_stay(
-    tmp_path, variant
-):
+def test_the_demand_charge_is_never_dropped_while_the_link_prices_stay(tmp_path, variant):
     """
     Whatever the config now says — the file as stored, the file re-saved
     without the old key (any save does that once the field is gone), or an
@@ -139,9 +131,7 @@ def test_the_demand_charge_is_never_dropped_while_the_link_prices_stay(
 
     n, cfg, raw = _stored(tmp_path, "base")
     if variant == "config_resaved":
-        cfg = _solver_config_from_dict(
-            {k: v for k, v in raw.items() if k != "demand_charge"}
-        )
+        cfg = _solver_config_from_dict({k: v for k, v in raw.items() if k != "demand_charge"})
     elif variant == "commercial_added":
         import dataclasses
 
@@ -153,12 +143,9 @@ def test_the_demand_charge_is_never_dropped_while_the_link_prices_stay(
 
         defaults = L.load_defaults()
         ledger = L.seed_ledger(Q.BESS_AT_SITE, sf.site_intake(), defaults)
-        compiled = C.commercial_from_ledger(
-            sf.site_intake(), ledger, defaults, n.snapshots, export_series=FAKE_REF
-        )
-        compiled = C.bind_on_network(
-            n, compiled, resolve_ref=flat_resolver(40.0, n.snapshots)
-        )
+        compiled = C.commercial_from_ledger(sf.site_intake(), ledger, defaults, n.snapshots,
+                                            export_series=FAKE_REF)
+        compiled = C.bind_on_network(n, compiled, resolve_ref=flat_resolver(40.0, n.snapshots))
         cfg = dataclasses.replace(cfg, commercial=compiled.commercial())
     (status, lines) = _solve(cfg, n)
     assert status == ("error", "validation_failed"), (variant, status, lines[-5:])
@@ -200,9 +187,8 @@ def test_a_network_the_study_writes_now_is_not_refused():
     defaults = L.load_defaults()
     ledger = L.seed_ledger(Q.BESS_AT_SITE, sf.site_intake(), defaults)
     n = packs.build_site_network(sf.site_intake(), ledger, "bess_2h", library=defaults)
-    cfg = packs.option_solver_config(
-        ledger, packs.option_commercial(sf.site_intake(), ledger, defaults, n.snapshots)
-    )
+    cfg = packs.option_solver_config(ledger, packs.option_commercial(
+        sf.site_intake(), ledger, defaults, n.snapshots))
     assert CODE not in {i.code for i in validate_for_run(n, cfg)}
 
 
@@ -235,9 +221,8 @@ def _post_u2(option: str = "bess_2h"):
     defaults = L.load_defaults()
     ledger = L.seed_ledger(Q.BESS_AT_SITE, sf.site_intake(), defaults)
     n = packs.build_site_network(sf.site_intake(), ledger, option, library=defaults)
-    cfg = packs.option_solver_config(
-        ledger, packs.option_commercial(sf.site_intake(), ledger, defaults, n.snapshots)
-    )
+    cfg = packs.option_solver_config(ledger, packs.option_commercial(
+        sf.site_intake(), ledger, defaults, n.snapshots))
     return n, cfg
 
 
@@ -246,17 +231,13 @@ def test_a_network_the_study_writes_now_carries_the_engine_mark(tmp_path):
 
     for option in ("none", "bess_2h"):
         n, _cfg = _post_u2(option)
-        assert (
-            n.meta[packs.PACK_META_KEY][packs.TARIFF_ON_KEY] == packs.TARIFF_ON_ENGINE
-        )
+        assert n.meta[packs.PACK_META_KEY][packs.TARIFF_ON_KEY] == packs.TARIFF_ON_ENGINE
         # It lives inside the pack record, so it travels wherever the pack
         # marker does (netCDF, Save-As, a copy, a scenario, a bundle).
         path = tmp_path / f"{option}.nc"
         n.export_to_netcdf(str(path))
         m = pypsa.Network(str(path))
-        assert (
-            m.meta[packs.PACK_META_KEY][packs.TARIFF_ON_KEY] == packs.TARIFF_ON_ENGINE
-        )
+        assert m.meta[packs.PACK_META_KEY][packs.TARIFF_ON_KEY] == packs.TARIFF_ON_ENGINE
         assert not pre_u2.is_pre_u2(m)
     assert pre_u2.TARIFF_ON_KEY == packs.TARIFF_ON_KEY
     assert pre_u2.TARIFF_ON_ENGINE == packs.TARIFF_ON_ENGINE
@@ -264,9 +245,7 @@ def test_a_network_the_study_writes_now_carries_the_engine_mark(tmp_path):
 
 @pytest.mark.parametrize("how", ["static", "hourly", "both_links"])
 @pytest.mark.parametrize("with_commercial", [True, False])
-def test_a_post_u2_network_with_a_user_typed_link_price_is_not_refused(
-    how, with_commercial
-):
+def test_a_post_u2_network_with_a_user_typed_link_price_is_not_refused(how, with_commercial):
     """
     Gate U2 / S2 (a): a price a user types on a post-U2 study network's
     meter Link is an ordinary Expert edit. W4 does not call it an earlier
@@ -330,9 +309,7 @@ def test_a_static_pre_u2_price_points_at_properties(tmp_path):
     from services.validation_service import validate_for_run
 
     n, cfg, _raw = _stored(tmp_path, "base")
-    n.links_t.marginal_cost = n.links_t.marginal_cost.drop(
-        columns=["grid_import", "grid_export"]
-    )
+    n.links_t.marginal_cost = n.links_t.marginal_cost.drop(columns=["grid_import", "grid_export"])
     n.links.loc["grid_import", "marginal_cost"] = 130.0
     [issue] = [i for i in validate_for_run(n, cfg) if i.code == CODE]
     msg = issue.message.lower()
@@ -347,8 +324,7 @@ def studies_on(monkeypatch):
 
 
 def test_the_studys_own_networks_carry_the_mark_through_every_save_path(
-    client, api_project, studies_on, monkeypatch, project_storage_dir
-):
+        client, api_project, studies_on, monkeypatch, project_storage_dir):
     """
     Gate U2 (a), through the routes: the base the study creates and the
     forks its run writes carry the engine mark, and so do a Save-As of a
@@ -367,10 +343,7 @@ def test_the_studys_own_networks_carry_the_mark_through_every_save_path(
     r = create_pack_study(client, "mk-src", "mk-base")
     assert r.status_code == 201, r.text
     sid = r.json()["study_id"]
-    assert (
-        client.post(f"/api/projects/mk-base/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/mk-base/studies/{sid}/run", json={}).status_code == 202
     wait_run(client, "mk-base", sid)
 
     def mark(name):
@@ -381,38 +354,24 @@ def test_the_studys_own_networks_carry_the_mark_through_every_save_path(
     assert mark("mk-base") == "engine"
     assert mark(fork) == "engine"
     assert client.get(f"/api/projects/{fork}").status_code == 200
-    assert (
-        client.post(
-            "/api/projects/mk-copy", params={"force": True, "rebind": True}
-        ).status_code
-        == 200
-    )
+    assert client.post("/api/projects/mk-copy",
+                       params={"force": True, "rebind": True}).status_code == 200
     assert mark("mk-copy") == "engine"
     r = client.post("/api/projects/mk-copy/scenarios", json={"name": "mk-scen"})
     assert r.status_code < 300, r.text
     assert mark("mk-scen") == "engine"
     bundle = client.get("/api/projects/mk-copy/bundle")
     assert bundle.status_code == 200
-    r = client.post(
-        "/api/projects/import_bundle",
-        params={"name": "mk-bundle"},
-        files={
-            "file": ("mk.pypsaproj.zip", io.BytesIO(bundle.content), "application/zip")
-        },
-    )
+    r = client.post("/api/projects/import_bundle", params={"name": "mk-bundle"},
+                    files={"file": ("mk.pypsaproj.zip", io.BytesIO(bundle.content),
+                                    "application/zip")})
     assert r.status_code < 300, r.text
     assert mark("mk-bundle") == "engine"
 
     assert client.get("/api/projects/mk-copy").status_code == 200
-    r = client.put(
-        "/api/network/links/grid_import",
-        json={
-            "name": "grid_import",
-            "bus0": "grid",
-            "bus1": "site",
-            "marginal_cost": 100.0,
-        },
-    )
+    r = client.put("/api/network/links/grid_import",
+                   json={"name": "grid_import", "bus0": "grid", "bus1": "site",
+                         "marginal_cost": 100.0})
     assert r.status_code == 200, r.text
     issues = client.post("/api/simulation/preflight").json()["issues"]
     assert CODE not in {i["code"] for i in issues}
@@ -422,11 +381,8 @@ def test_every_cause_in_u2_deltas_leads_with_a_stable_code():
     """Gate N7: each recorded delta's cause starts with a snake_case code."""
     import re
 
-    rows = json.loads(
-        (
-            pathlib.Path(__file__).resolve().parent / "fixtures" / "u2_deltas.json"
-        ).read_text(encoding="utf-8")
-    )
+    rows = json.loads((pathlib.Path(__file__).resolve().parent / "fixtures"
+                       / "u2_deltas.json").read_text(encoding="utf-8"))
     rows = rows["deltas"] if isinstance(rows, dict) else rows
     assert rows
     for row in rows:

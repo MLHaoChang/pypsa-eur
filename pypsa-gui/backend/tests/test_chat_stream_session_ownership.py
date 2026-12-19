@@ -29,7 +29,6 @@ client uses the id it sent for `/abort` and `/confirm` (the handler docstring
 says so), so handing back a different one would leave those pointing at a
 session that is not running the turn.
 """
-
 from __future__ import annotations
 
 import json
@@ -63,18 +62,15 @@ def fake_provider(monkeypatch):
 def _ok_turn(text="ok"):
     from services.llm_provider import LLMEvent
 
-    return {
-        "events": [LLMEvent(type="text_delta", text=text)],
-        "blocks": [{"type": "text", "text": text}],
-        "usage": {"input_tokens": 1, "output_tokens": 1},
-    }
+    return {"events": [LLMEvent(type="text_delta", text=text)],
+            "blocks": [{"type": "text", "text": text}],
+            "usage": {"input_tokens": 1, "output_tokens": 1}}
 
 
 @pytest.fixture
 def alices_session(seeded_identity):
     sess = chat_service.get_or_create_session(
-        ALICE_SESSION,
-        owner_user_id=str(seeded_identity["user_id"]),
+        ALICE_SESSION, owner_user_id=str(seeded_identity["user_id"]),
     )
     sess.messages.clear()
     sess.append_history_message({"role": "user", "content": "alice's private question"})
@@ -85,20 +81,14 @@ def alices_session(seeded_identity):
 
 
 def test_a_stranger_cannot_stream_into_that_session(
-    other_org_client,
-    alices_session,
-    fake_provider,
+    other_org_client, alices_session, fake_provider,
 ):
     fake_provider([_ok_turn("should never run")])
     before = list(alices_session.messages)
 
-    r = other_org_client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": ALICE_SESSION,
-            "message": "whose conversation is this?",
-        },
-    )
+    r = other_org_client.post("/api/chat/stream", json={
+        "session_id": ALICE_SESSION, "message": "whose conversation is this?",
+    })
 
     assert r.status_code == 403, (
         f"a stranger ran a turn in another user's session: {r.status_code} "
@@ -111,25 +101,18 @@ def test_a_stranger_cannot_stream_into_that_session(
 
 
 def test_the_owner_can_still_stream_on_their_own_session(
-    client,
-    alices_session,
-    fake_provider,
+    client, alices_session, fake_provider,
 ):
     """The control. The check must refuse strangers, not owners."""
     fake_provider([_ok_turn("hello back")])
-    r = client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": ALICE_SESSION,
-            "message": "hello",
-        },
-    )
+    r = client.post("/api/chat/stream", json={
+        "session_id": ALICE_SESSION, "message": "hello",
+    })
     assert r.status_code == 200, r.text
 
 
 def test_an_unknown_session_id_is_created_for_the_caller(
-    other_org_client,
-    fake_provider,
+    other_org_client, fake_provider,
 ):
     """
     The second control, and the reason the check is scoped to sessions that
@@ -137,13 +120,9 @@ def test_an_unknown_session_id_is_created_for_the_caller(
     id, and refusing that would break every first turn.
     """
     fake_provider([_ok_turn("brand new")])
-    r = other_org_client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-brand-new",
-            "message": "hi",
-        },
-    )
+    r = other_org_client.post("/api/chat/stream", json={
+        "session_id": "sess-brand-new", "message": "hi",
+    })
     assert r.status_code == 200, r.text
     sess = chat_service.get_session("sess-brand-new")
     assert sess is not None and sess.owner_user_id is not None

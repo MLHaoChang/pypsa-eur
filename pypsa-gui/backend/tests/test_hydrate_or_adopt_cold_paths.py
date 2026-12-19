@@ -11,7 +11,6 @@ nearly true: it runs TWICE per authenticated request on EVERY route (the
 dependency at `deps.py:78`), so under the 1.5 s queue poll it is by a wide
 margin the most frequently executed context builder in the process.
 """
-
 from __future__ import annotations
 
 import threading
@@ -65,12 +64,7 @@ def _evict(key: str) -> None:
 
 
 def test_resolve_project_context_builds_one_context_under_a_race(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    _auth_db,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, registry_key_for, _auth_db, monkeypatch,
 ):
     from db.models import User
     from routers import deps
@@ -94,12 +88,7 @@ def test_resolve_project_context_builds_one_context_under_a_race(
 
 
 def test_resolve_for_session_builds_one_context_under_a_race(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    _auth_db,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, registry_key_for, _auth_db, monkeypatch,
 ):
     from services import active_project
     from services.auth_service import resolve_session_row
@@ -130,12 +119,7 @@ def test_resolve_for_session_builds_one_context_under_a_race(
 
 
 def test_activate_builds_one_context_under_a_race(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    _auth_db,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, registry_key_for, _auth_db, monkeypatch,
 ):
     from db.models import User
     from routers import projects as projects_router

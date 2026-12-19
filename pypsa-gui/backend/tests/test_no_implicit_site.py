@@ -8,7 +8,6 @@ save a new project, create from a template, branch a scenario, import a
 bundle — must leave `sites.json` absent (or empty) and `sites/` absent (or
 empty). Expected green today; this is the guard that keeps it so.
 """
-
 from __future__ import annotations
 
 import io
@@ -36,16 +35,13 @@ def _assert_no_site(pdir) -> None:
     assert pdir.exists(), pdir
     assert ss.read_sites(pdir)["sites"] == []
     sites_dir = pdir / ss.SITES_DIR
-    assert not sites_dir.exists() or not any(sites_dir.iterdir()), list(
-        sites_dir.iterdir()
-    )
+    assert not sites_dir.exists() or not any(sites_dir.iterdir()), list(sites_dir.iterdir())
 
 
 def test_every_template_id_has_a_builder_under_test():
     """A template added to the registry must be covered here too."""
-    assert set(_TEMPLATE_DEFAULT_NAMES) == (
-        set(_CLASSIC_BUILDERS) | set(eh.BUILDERS) | {site.TEMPLATE_ID}
-    )
+    assert set(_TEMPLATE_DEFAULT_NAMES) == (set(_CLASSIC_BUILDERS) | set(eh.BUILDERS)
+                                            | {site.TEMPLATE_ID})
 
 
 def test_shipped_template_dirs_carry_no_sites_sidecar():
@@ -66,9 +62,7 @@ def test_eh_sidecar_writer_writes_no_sites(tmp_path):
 
 
 @pytest.mark.parametrize("tid", sorted(_TEMPLATE_DEFAULT_NAMES))
-def test_create_from_template_creates_no_site(
-    client, project_storage_dir, tmp_path, monkeypatch, tid
-):
+def test_create_from_template_creates_no_site(client, project_storage_dir, tmp_path, monkeypatch, tid):
     if tid == site.TEMPLATE_ID:
         # The generic site is built at create from its parameters: the route
         # needs only the two modules, no prebuilt network.
@@ -92,10 +86,7 @@ def test_create_from_template_creates_no_site(
     r = client.post(f"/api/projects/from_template/{tid}", params={"name": f"t_{tid}"})
     assert r.status_code == 200, r.text
     name = r.json().get("name", f"t_{tid}")
-    assert client.get(f"/api/projects/{name}/sites").json() == {
-        "version": 1,
-        "sites": [],
-    }
+    assert client.get(f"/api/projects/{name}/sites").json() == {"version": 1, "sites": []}
     _assert_no_site(project_storage_dir(name))
 
 
@@ -113,10 +104,7 @@ def test_save_as_creates_no_site(client, api_project, project_storage_dir):
 
 def test_scenario_creates_no_site(client, api_project, project_storage_dir):
     name = api_project("base_nosite")
-    r = client.post(
-        f"/api/projects/{name}/scenarios",
-        json={"name": "child_nosite", "description": "x"},
-    )
+    r = client.post(f"/api/projects/{name}/scenarios", json={"name": "child_nosite", "description": "x"})
     assert r.status_code in (200, 201), r.text
     child = r.json().get("name") or "child_nosite"
     _assert_no_site(project_storage_dir(child))
@@ -129,10 +117,8 @@ def test_bundle_import_creates_no_site(client, api_project, project_storage_dir)
     names = set(zipfile.ZipFile(io.BytesIO(r.content)).namelist())
     assert ss.SITES_FILE not in names
     assert not any(n.startswith(f"{ss.SITES_DIR}/") for n in names)
-    r = client.post(
-        "/api/projects/import_bundle?name=imp_nosite",
-        files={"file": ("exp.pypsaproj.zip", r.content, "application/zip")},
-    )
+    r = client.post("/api/projects/import_bundle?name=imp_nosite",
+                    files={"file": ("exp.pypsaproj.zip", r.content, "application/zip")})
     assert r.status_code in (200, 201), r.text
     imported = r.json().get("imported") or r.json().get("name") or "imp_nosite"
     _assert_no_site(project_storage_dir(imported))

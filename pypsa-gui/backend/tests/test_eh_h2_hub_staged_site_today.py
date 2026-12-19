@@ -8,7 +8,6 @@ by year. The baseline re-solve keeps the existing 30 MW electrolyser (about
 counterfactual buys exactly that shed at the reference price, and its CO2 is
 priced per operating year; the engine's yearly cash is checked by hand.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -26,11 +25,8 @@ import eh_templates as T  # noqa: E402
 
 TID = "eh_h2_hub_staged"
 PRICE_KG, CO2_KG, LHV = 2.0, 0.010, 33.33
-CO2 = {
-    "eur_per_t_by_year": {"2027": 80.0, "2030": 120.0},
-    "money_year": 2020,
-    "source": "test: an ETS path",
-}
+CO2 = {"eur_per_t_by_year": {"2027": 80.0, "2030": 120.0}, "money_year": 2020,
+       "source": "test: an ETS path"}
 
 
 @pytest.fixture
@@ -50,40 +46,22 @@ def h2_site_today(reset_backend, monkeypatch):
     monkeypatch.setattr(I, "load_project_island", lambda: None)
     raw = T.solver_config(TID)
     raw["commercial"]["reference_purchases"] = [
-        {
-            "load": "h2_offtake",
-            "price_eur_per_kg": PRICE_KG,
-            "lhv_kwh_per_kg": LHV,
-            "co2_t_per_kg": CO2_KG,
-            "source": "test: grey H2 by SMR",
-        }
-    ]
+        {"load": "h2_offtake", "price_eur_per_kg": PRICE_KG, "lhv_kwh_per_kg": LHV,
+         "co2_t_per_kg": CO2_KG, "source": "test: grey H2 by SMR"}]
     raw["commercial"]["co2_price"] = CO2
     install_network_into_backend(T.BUILDERS[TID]())
     cfg = _solver_config_from_dict(raw)
     sim_router._state["solver_config"] = cfg
     n = PyPSAService.get_network()
     state: dict = {}
-    status, cond = run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **k: state.update(k),
-    )
+    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
+                                  queue.SimpleQueue(), state_update=lambda **k: state.update(k))
     assert status in ("ok", "optimal"), (status, cond)
     Bl.clear_cache()
     base = Bl.solve_baseline(n, cfg, baseline_plan(n, cfg))
     fin = FinanceInputs.model_validate(cfg.finance)
-    case = build_finance_case(
-        n,
-        cfg,
-        fin,
-        result_df=R._result_df,
-        lost_load=state.get("last_lost_load"),
-        baseline=base,
-    )
+    case = build_finance_case(n, cfg, fin, result_df=R._result_df,
+                              lost_load=state.get("last_lost_load"), baseline=base)
     yield n, state, base, fin, case, run_case(case)
     Bl.clear_cache()
 
@@ -105,16 +83,8 @@ def test_the_staged_h2_hub_buys_its_unmet_h2_and_prices_its_co2(h2_site_today):
     assert "electrolyser" not in removed
     assert "counterfactual_basis:site_today" in case.flags
     assert "counterfactual_buys:h2_offtake" in case.flags
-    assert not any(
-        f.startswith(
-            (
-                "counterfactual_not_established",
-                "co2_price_not_applied",
-                "reference_purchases_not_applied",
-            )
-        )
-        for f in case.flags
-    )
+    assert not any(f.startswith(("counterfactual_not_established", "co2_price_not_applied",
+                                 "reference_purchases_not_applied")) for f in case.flags)
     # The supply is in the baseline copy only, never the project network.
     assert "reference_supply:h2_offtake" not in n.generators.index
     kg = {p: _period_kg(base, p) for p in (2027, 2030, 2035)}
@@ -130,32 +100,25 @@ def test_the_staged_h2_hub_buys_its_unmet_h2_and_prices_its_co2(h2_site_today):
     years = list(r.op.tl.years)
     cf = r.op_counterfactual.lines
     assert "counterfactual:shed_at_voll" not in cf or all(
-        v == 0 for v in cf["counterfactual:shed_at_voll"]
-    )
+        v == 0 for v in cf["counterfactual:shed_at_voll"])
     # (2) The purchase: base-year (2027) money, escalating as fuel at 2 %.
     base_year = case.base_year
     esc = fin.escalation["fuel"]
     for p, y in ((2030, 2030), (2030, 2031), (2035, 2035), (2035, 2036)):
         want = -kg[p] * PRICE_KG * (1 + esc) ** (y - base_year)
-        assert cf["counterfactual:purchase:h2_offtake"][
-            years.index(y)
-        ] == pytest.approx(want, rel=1e-6), y
+        assert cf["counterfactual:purchase:h2_offtake"][years.index(y)] == pytest.approx(
+            want, rel=1e-6), y
     assert cf["counterfactual:purchase:h2_offtake"][years.index(2027)] == pytest.approx(
-        0.0, abs=1.0
-    )
+        0.0, abs=1.0)
     # The CO2: real prices in 2020 money, escalated at the case's inflation;
     # 2030 to 2036 take the 2030 price (the last listed year at or before).
     for p, y in ((2030, 2030), (2035, 2036)):
         want = -kg[p] * CO2_KG * 120.0 * (1 + fin.inflation) ** (y - 2020)
-        assert cf["co2:purchase:h2_offtake"][years.index(y)] == pytest.approx(
-            want, rel=1e-6
-        ), y
+        assert cf["co2:purchase:h2_offtake"][years.index(y)] == pytest.approx(want, rel=1e-6), y
     # The supply's LP cost is never a cash line of the baseline's own side.
     assert not any("reference_supply" in k for k in cf)
     # Purchase CO2 sits on the counterfactual side only.
-    assert not any(
-        ln.key.startswith("co2:purchase") for t in case.templates for ln in t.lines
-    )
+    assert not any(ln.key.startswith("co2:purchase") for t in case.templates for ln in t.lines)
 
 
 @pytest.mark.live_solve

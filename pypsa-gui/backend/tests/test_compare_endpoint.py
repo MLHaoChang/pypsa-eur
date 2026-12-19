@@ -18,7 +18,6 @@ provably correct (every other test in this suite checks that) but never
 gets wired into the endpoint's return statement is a live failure mode
 none of the existing tests are positioned to catch. This file is.
 """
-
 from __future__ import annotations
 
 import copy
@@ -97,9 +96,7 @@ def test_the_summary_endpoint_serialises_every_tab(client, golden_project):
     # HTTP/Pydantic serialisation layer intact.
     expected = cs.summarise(n)["capacity"].capex_meur_by_carrier
     got = payload["capacity"]["capex_meur_by_carrier"]
-    assert expected, (
-        "golden network reported no capex_meur_by_carrier at all — fixture regressed"
-    )
+    assert expected, "golden network reported no capex_meur_by_carrier at all — fixture regressed"
     assert set(got) == set(expected), (
         f"capacity.capex_meur_by_carrier carriers differ between the live "
         f"endpoint {sorted(got)} and compare_support.summarise {sorted(expected)}"
@@ -107,6 +104,6 @@ def test_the_summary_endpoint_serialises_every_tab(client, golden_project):
     for carrier, cpv in expected.items():
         assert got[carrier]["total"] == pytest.approx(cpv.total, rel=1e-9), carrier
         for period, value in cpv.by_period.items():
-            assert got[carrier]["by_period"][period] == pytest.approx(
-                value, rel=1e-9
-            ), f"{carrier} by_period[{period}]"
+            assert got[carrier]["by_period"][period] == pytest.approx(value, rel=1e-9), (
+                f"{carrier} by_period[{period}]"
+            )

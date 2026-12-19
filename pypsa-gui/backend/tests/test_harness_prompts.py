@@ -11,7 +11,6 @@ for the plain-names line (expert-catalogue 05, RAW-NAMES-1), and the
 confirmation-card contract for the "unverified" outcome sentence (assistant
 assurance issue 11 S2); all other hashes remain the pre-move values.
 """
-
 from __future__ import annotations
 
 import hashlib
@@ -73,18 +72,13 @@ def test_prompt_fragment_bytes_unchanged(name):
 
 def test_the_golden_is_red_on_a_planted_byte():
     value = "x"
-    assert (
-        hashlib.sha256(value.encode()).hexdigest() != EXPECTED_SHA256["_STYLE_GUIDANCE"]
-    )
+    assert hashlib.sha256(value.encode()).hexdigest() != EXPECTED_SHA256["_STYLE_GUIDANCE"]
 
 
 def _status(monkeypatch, running, armed):
     from routers import simulation
     from services import chat_tools
-
-    monkeypatch.setattr(
-        simulation, "get_status", lambda: {"running": running, "status": "x"}
-    )
+    monkeypatch.setattr(simulation, "get_status", lambda: {"running": running, "status": "x"})
     monkeypatch.setattr(chat_tools, "_continuation_armed_here", lambda: armed)
     return chat_tools.get_simulation_status()
 
@@ -106,12 +100,7 @@ def test_not_running_status_has_no_hint(monkeypatch):
 def test_continuation_armed_reads_this_conversations_steps(monkeypatch):
     from types import SimpleNamespace as NS
     from services import assistant_tasks
-
-    task = {
-        "steps": [
-            {"job": {"job_id": "fg:1", "session_id": "s1", "continuation": "armed"}}
-        ]
-    }
+    task = {"steps": [{"job": {"job_id": "fg:1", "session_id": "s1", "continuation": "armed"}}]}
     monkeypatch.setattr(assistant_tasks, "_owned_tasks", lambda: [("p", task)])
     assert assistant_tasks.continuation_armed(NS(session_id="s1"))
     assert not assistant_tasks.continuation_armed(NS(session_id="s2"))
@@ -123,11 +112,6 @@ def test_continuation_armed_ignores_a_plan_on_another_kind_of_job(monkeypatch):
     """U1: an ad:-armed study plan does not cover the foreground solve; kills the dropped-filter mutant."""
     from types import SimpleNamespace as NS
     from services import assistant_tasks
-
-    task = {
-        "steps": [
-            {"job": {"job_id": "ad:7", "session_id": "s1", "continuation": "armed"}}
-        ]
-    }
+    task = {"steps": [{"job": {"job_id": "ad:7", "session_id": "s1", "continuation": "armed"}}]}
     monkeypatch.setattr(assistant_tasks, "_owned_tasks", lambda: [("p", task)])
     assert not assistant_tasks.continuation_armed(NS(session_id="s1"))

@@ -16,7 +16,6 @@ Plan: docs/superpowers/plans/2026-10-05-guided-study-u2-engine-rewire.md WP9
 * the ledger CSV carries `engine_path` (WP5 status: "no engine_path column
   yet (WP9)").
 """
-
 from __future__ import annotations
 
 import csv
@@ -63,10 +62,8 @@ def _npv_cell(ws):
 
 # ── the routes ───────────────────────────────────────────────────────────
 
-
 def test_the_case_route_serves_the_engines_workbook_with_the_guided_sheets(
-    client, api_project, studies_on, fake
-):
+        client, api_project, studies_on, fake):
     from services.http_filenames import content_disposition
     from tests.test_study_tornado_routes import _run
 
@@ -78,8 +75,7 @@ def test_the_case_route_serves_the_engines_workbook_with_the_guided_sheets(
     assert x.status_code == 200, x.text
     study = client.get(base).json()
     assert x.headers["content-disposition"] == content_disposition(
-        f"{study['name']} - bess_2h - investment case.xlsx"
-    )
+        f"{study['name']} - bess_2h - investment case.xlsx")
     wb = openpyxl.load_workbook(io.BytesIO(x.content))
     assert wb.sheetnames[:2] == ["About", "Summary"]
     assert wb.sheetnames[-4:] == ["KPIs", SHEET, "Assumptions", "Provenance"]
@@ -94,8 +90,7 @@ def test_the_case_route_serves_the_engines_workbook_with_the_guided_sheets(
 
 
 def test_the_report_workbook_values_each_option_on_the_engines_cash_series(
-    client, api_project, studies_on, fake, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_storage_dir):
     from routers.studies import REPORT_AUX
     from services.study import store
     from tests.test_study_report_routes import _full, _post
@@ -105,11 +100,8 @@ def test_the_report_workbook_values_each_option_on_the_engines_cash_series(
     _post(client, name, sid)
     base = f"/api/projects/{name}/studies/{sid}"
     record = store.load_aux(project_storage_dir(name), sid, REPORT_AUX)
-    assert (
-        set(record["engine_cash"])
-        == {k for k, c in record["cases"].items() if c["status"] == "ok"}
-        != set()
-    )
+    assert set(record["engine_cash"]) == {k for k, c in record["cases"].items()
+                                          if c["status"] == "ok"} != set()
     x = client.get(f"{base}/report.xlsx")
     assert x.status_code == 200, x.text
     wb = openpyxl.load_workbook(io.BytesIO(x.content))
@@ -119,8 +111,7 @@ def test_the_report_workbook_values_each_option_on_the_engines_cash_series(
         ws = wb[f"Cash flows {oid}"]
         _find(ws, "Operating cash (engine)")
         assert ev.value(ws.title, _npv_cell(ws).coordinate) == pytest.approx(
-            case["kpis"]["npv"], abs=1e-6
-        )
+            case["kpis"]["npv"], abs=1e-6)
         kpis = wb[f"KPIs {oid}"]
         row = _find(kpis, "npv").row
         assert kpis[f"B{row}"].value.startswith(f"='Cash flows {oid}'!")
@@ -137,15 +128,11 @@ def test_the_report_workbook_values_each_option_on_the_engines_cash_series(
         with pytest.raises(AssertionError):
             _find(ws, "Operating cash (engine)")
         _find(ws, "Savings")
-        assert any(
-            isinstance(c.value, str) and "assembled before" in c.value
-            for row in ws.iter_rows()
-            for c in row
-        )
+        assert any(isinstance(c.value, str) and "assembled before" in c.value
+                   for row in ws.iter_rows() for c in row)
 
 
 # ── the report workbook, in process ──────────────────────────────────────
-
 
 @pytest.fixture(scope="module")
 def golden():
@@ -163,21 +150,12 @@ def test_the_report_sheet_is_the_case_workbooks_view_of_the_same_series(golden):
     bundle, ledger = golden
     series = A.cash_series(bundle)
     report = _report(ledger=ledger)
-    wb = openpyxl.load_workbook(
-        io.BytesIO(
-            write_report_xlsx(
-                report,
-                {"bess_2h": bundle.view},
-                ledger,
-                engine_cash={"bess_2h": series},
-            )
-        )
-    )
+    wb = openpyxl.load_workbook(io.BytesIO(write_report_xlsx(
+        report, {"bess_2h": bundle.view}, ledger, engine_cash={"bess_2h": series})))
     case_wb = openpyxl.load_workbook(io.BytesIO(A.case_workbook(bundle, ledger)))
     ws, cs = wb["Cash flows bess_2h"], case_wb[SHEET]
-    assert [[c.value for c in r] for r in ws.iter_rows()] == [
-        [c.value for c in r] for r in cs.iter_rows()
-    ]
+    assert [[c.value for c in r] for r in ws.iter_rows()] == \
+        [[c.value for c in r] for r in cs.iter_rows()]
     got = FormulaEvaluator(wb).value(ws.title, _npv_cell(ws).coordinate)
     assert got == pytest.approx(bundle.result.metrics["project_pre_tax_npv"], abs=1e-6)
 
@@ -190,43 +168,25 @@ def test_an_engine_series_is_never_paired_with_another_case(golden):
 
     bundle, ledger = golden
     series = {**A.cash_series(bundle), "case_id": "another.case"}
-    wb = openpyxl.load_workbook(
-        io.BytesIO(
-            write_report_xlsx(
-                _report(ledger=ledger),
-                {"bess_2h": bundle.view},
-                ledger,
-                engine_cash={"bess_2h": series},
-            )
-        )
-    )
+    wb = openpyxl.load_workbook(io.BytesIO(write_report_xlsx(
+        _report(ledger=ledger), {"bess_2h": bundle.view}, ledger,
+        engine_cash={"bess_2h": series})))
     with pytest.raises(AssertionError):
         _find(wb["Cash flows bess_2h"], "Operating cash (engine)")
 
 
 # ── rows 21-34: the guided study is the rule's author (gate WP8a N9) ─────
 
-_RULES = (
-    "financial_close_year",
-    "contingency_share",
-    "escalation_tariff",
-    "salvage_rule",
-    "tax_pack",
-    "value_flows_template",
-)
+_RULES = ("financial_close_year", "contingency_share", "escalation_tariff", "salvage_rule",
+          "tax_pack", "value_flows_template")
 
 
 def _edited_ledger():
     from services.study import ledger as LG
     from tests.test_study_decision_report import _ledger
 
-    return LG.apply_user_row(
-        _ledger(),
-        "battery_storage_eur_per_kwh",
-        450.0,
-        unit="EUR/kWh",
-        changed_by="test",
-    )
+    return LG.apply_user_row(_ledger(), "battery_storage_eur_per_kwh", 450.0,
+                             unit="EUR/kWh", changed_by="test")
 
 
 def _provenance_column(ws) -> dict:
@@ -243,20 +203,16 @@ def test_the_workbooks_name_each_default_by_its_author():
     ledger = _edited_ledger()
     own = openpyxl.Workbook()
     assumptions(own.active, ledger)
-    rep = openpyxl.load_workbook(
-        io.BytesIO(write_report_xlsx(_report(ledger=ledger), {}, ledger))
-    )
+    rep = openpyxl.load_workbook(io.BytesIO(write_report_xlsx(_report(ledger=ledger), {},
+                                                              ledger)))
     for ws in (own.active, rep["Assumptions"]):
         prov = _provenance_column(ws)
         for key in _RULES:
             assert prov[key] == "guided study rule", (key, prov[key])
         for key in ("tariff", "demand_charge_price", "export_series"):
             assert prov[key] == "tariff", key
-        for key in (
-            "battery_inverter_eur_per_kw",
-            "discount_rate",
-            "sizing_limit_connection_multiple",
-        ):
+        for key in ("battery_inverter_eur_per_kw", "discount_rate",
+                    "sizing_limit_connection_multiple"):
             assert prov[key] == "defaults pack", key
         assert prov["battery_storage_eur_per_kwh"] == "user"
         assert "library" not in set(prov.values())
@@ -271,10 +227,7 @@ def test_a_legacy_ledgers_defaults_are_the_earlier_study_library():
     legacy = legacy_ledger("de")
     assert not legacy.ledger_version.startswith("generic-defaults")
     row = next(r for r in legacy.rows if r.key == "battery_storage_eur_per_kwh")
-    assert (
-        provenance_label(row, legacy.ledger_version)
-        == "study library (earlier version)"
-    )
+    assert provenance_label(row, legacy.ledger_version) == "study library (earlier version)"
 
 
 def test_the_html_and_docx_appendix_say_default_range_not_library_range():
@@ -294,7 +247,6 @@ def test_the_html_and_docx_appendix_say_default_range_not_library_range():
 
 # ── the ledger CSV ───────────────────────────────────────────────────────
 
-
 def test_the_ledger_csv_carries_engine_path_and_round_trips_it():
     from services.study import ledger as LG
     from tests.test_study_decision_report import _ledger
@@ -304,21 +256,15 @@ def test_the_ledger_csv_carries_engine_path_and_round_trips_it():
     text = LG.ledger_to_csv(led)
     rows = {r["key"]: r for r in csv.DictReader(io.StringIO(text))}
     assert rows["salvage_rule"]["engine_path"] == "finance.terminal_value"
-    assert (
-        rows["battery_storage_degradation_calendar_pct_per_year"]["engine_path"] == ""
-    )
+    assert rows["battery_storage_degradation_calendar_pct_per_year"]["engine_path"] == ""
     assert LG.ledger_rows_from_csv(text) == led.rows
 
 
 # ── gate WP8b N2: the HTML and DOCX name engines in words ────────────────
 
-
 def test_the_report_pages_name_each_figures_engine_in_words():
     from services.study.render_html import ENGINE_LABELS, provenance
-    from tests.test_u2_wp8b_gate_conditions import (
-        _engine_case_without_lcos,
-        _report_over,
-    )
+    from tests.test_u2_wp8b_gate_conditions import _engine_case_without_lcos, _report_over
 
     report = _report_over(_engine_case_without_lcos())
     fig = report.sections["economics"].facts["case_npv"]
@@ -333,14 +279,9 @@ def test_the_engine_labels_mirror_the_frontends():
 
     from services.study.render_html import ENGINE_LABELS
 
-    ts = (
-        pathlib.Path(__file__).resolve().parents[2]
-        / "frontend"
-        / "src"
-        / "utils"
-        / "decisionVocabulary.ts"
-    ).read_text(encoding="utf-8")
-    block = ts[ts.index("export const ENGINE_LABELS") :]
-    block = block[: block.index("\n}")]
+    ts = (pathlib.Path(__file__).resolve().parents[2] / "frontend" / "src" / "utils"
+          / "decisionVocabulary.ts").read_text(encoding="utf-8")
+    block = ts[ts.index("export const ENGINE_LABELS"):]
+    block = block[:block.index("\n}")]
     front = dict(re.findall(r"^\s+(\w+): '([^']*)',", block, flags=re.M))
     assert front and ENGINE_LABELS == front

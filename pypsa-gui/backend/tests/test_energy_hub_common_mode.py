@@ -8,7 +8,6 @@ fire, a storm on the shared corridor) was not modelled. It is now, from
 opt-in data on the Link — ``common_mode_rate`` / ``common_mode_mttr_hours``
 (``common_mode_basis`` optional, default ``FOR``) — and never defaulted.
 """
-
 from __future__ import annotations
 
 import threading
@@ -30,20 +29,12 @@ SEED = 9
 
 
 def _freeze(n, **kw):
-    return ST.freeze_fixed_plan(
-        n, SolverConfig(voll=VOLL), threading.Lock(), overlay=OVERLAY, **kw
-    )
+    return ST.freeze_fixed_plan(n, SolverConfig(voll=VOLL), threading.Lock(),
+                                overlay=OVERLAY, **kw)
 
 
-def _weak(
-    *,
-    rate=None,
-    mttr=None,
-    basis=None,
-    grid_sampled=True,
-    firm_link=False,
-    islanded=False,
-):
+def _weak(*, rate=None, mttr=None, basis=None, grid_sampled=True,
+          firm_link=False, islanded=False):
     n = certifiable_weak_network()
     n.links.at["import_poc", "p_nom"] = 50.0
     if rate is not None:
@@ -79,15 +70,8 @@ def _eue(blocks):
 
 def _oracle(z):
     a = Z.single_area(z)
-    return legacy_zonal_blocks(
-        z.hub,
-        a.grid,
-        a.import_idx,
-        a.firm_import_mw,
-        a.delivery_ratio,
-        draws=DRAWS,
-        seed=SEED,
-    )
+    return legacy_zonal_blocks(z.hub, a.grid, a.import_idx, a.firm_import_mw,
+                               a.delivery_ratio, draws=DRAWS, seed=SEED)
 
 
 def _same(a, b):
@@ -106,15 +90,9 @@ def test_a_common_mode_event_raises_eue_draw_by_draw():
     base = _freeze(_weak())
     cm = _freeze(_weak(rate=0.05, mttr=24.0))
     [entry] = cm.scope["import_common_mode"]
-    assert entry == {
-        "link": "import_poc",
-        "rate": 0.05,
-        "mttr_hours": 24.0,
-        "basis": "FOR",
-        "area": 0,
-        "applied": True,
-        "reason": None,
-    }
+    assert entry == {"link": "import_poc", "rate": 0.05, "mttr_hours": 24.0,
+                     "basis": "FOR", "area": 0, "applied": True,
+                     "reason": None}
     e_cm, e_base = _eue(_blocks(cm.zonal_inputs)), _eue(_blocks(base.zonal_inputs))
     assert np.all(e_cm >= e_base - 1e-9)
     assert e_cm.mean() > e_base.mean()
@@ -181,10 +159,9 @@ def test_the_copt_mixes_the_event_and_ranks_it_as_its_own_mode():
     base = _freeze(_weak())
     assert cm.copt_metrics["lole_hours"] > base.copt_metrics["lole_hours"]
     link = next(u for u in cm.screening_units if u.name == "link:import_poc")
-    assert link.q == pytest.approx(0.03)  # the Link's own rate only
-    row = next(
-        r for r in cm.copt_rows if r["failure_mode"]["component_class"] == "CommonMode"
-    )
+    assert link.q == pytest.approx(0.03)          # the Link's own rate only
+    row = next(r for r in cm.copt_rows
+               if r["failure_mode"]["component_class"] == "CommonMode")
     fm = row["failure_mode"]
     assert fm["name"] == "common_mode:import_poc"
     assert fm["failure_class"] == "A"
@@ -200,16 +177,12 @@ def test_the_event_row_is_priced_per_year_on_a_two_year_horizon():
     n.snapshot_weightings.loc[:, :] *= 2.0
     hours = float(n.snapshot_weightings.generators.sum())
     assert hours == pytest.approx(2 * 8760.0)
-    row = next(
-        r
-        for r in _freeze(n).copt_rows
-        if r["failure_mode"]["component_class"] == "CommonMode"
-    )
+    row = next(r for r in _freeze(n).copt_rows
+               if r["failure_mode"]["component_class"] == "CommonMode")
     fm = row["failure_mode"]
     assert row["delta_eue_mwh"] > 0.0
     assert fm["criticality_eur_per_year"] == pytest.approx(
-        row["delta_eue_mwh"] * 8760.0 / hours * VOLL, rel=1e-9
-    )
+        row["delta_eue_mwh"] * 8760.0 / hours * VOLL, rel=1e-9)
     assert fm["horizon_years"] == pytest.approx(2.0)
     assert fm["criticality_basis"] == "annualised"
 
@@ -224,7 +197,8 @@ def test_a_firm_link_with_common_mode_is_mixed_not_converted():
     assert cm.scope["import_common_mode_sampled"] is True
     # R2: on the event-only path (no sampled grid area) a firm block under a
     # sampled event is not "planning_limit_only" any more.
-    only = _freeze(_weak(firm_link=True, grid_sampled=False, rate=0.05, mttr=24.0))
+    only = _freeze(_weak(firm_link=True, grid_sampled=False, rate=0.05,
+                         mttr=24.0))
     assert only.scope["import_model"] == "firm_block"
     assert only.scope["import_firmness"] == "common_mode_sampled"
     assert only.scope["copt_common_mode"] == "event_mixture"
@@ -250,20 +224,16 @@ def test_the_event_takes_every_link_of_its_area_down():
     assert frozen.copt_metrics["lole_hours"] == pytest.approx(exact, rel=1e-9)
 
 
-@pytest.mark.parametrize(
-    "kw",
-    [
-        {"rate": 0.05, "mttr": 24.0},
-        {"rate": 0.05, "mttr": 24.0, "grid_sampled": False},
-        {"rate": 0.05, "mttr": 24.0, "firm_link": True},
-    ],
-)
+@pytest.mark.parametrize("kw", [
+    {"rate": 0.05, "mttr": 24.0},
+    {"rate": 0.05, "mttr": 24.0, "grid_sampled": False},
+    {"rate": 0.05, "mttr": 24.0, "firm_link": True},
+])
 def test_the_exact_metric_with_common_mode_is_the_mc_expectation(kw):
     frozen = _freeze(_weak(**kw))
     exact = frozen.copt_metrics["import_exact"]
-    res = Z.zonal_mc_adequacy(
-        frozen.zonal_inputs, draws=4000, seed=21, cov_target=0.0, max_draws=4000
-    )
+    res = Z.zonal_mc_adequacy(frozen.zonal_inputs, draws=4000, seed=21,
+                              cov_target=0.0, max_draws=4000)
     lo, hi = res["lole_ci"]
     half = (hi - lo) / 2.0
     assert lo - half <= exact["lole_hours"] <= hi + half, (exact, res["lole_hours"])
@@ -273,7 +243,6 @@ def test_the_exact_metric_with_common_mode_is_the_mc_expectation(kw):
 
 
 # ── review of WP4 ─────────────────────────────────────────────────────────
-
 
 @pytest.mark.parametrize("mode", ["sampled_unit", "firm_block"])
 def test_an_event_is_not_reported_applied_on_a_path_that_ignores_it(mode):
@@ -321,59 +290,33 @@ def test_the_grid_does_not_charge_during_an_event():
     battery charges strictly less than without the event (a kernel that
     only zeroed the Link offer would let it charge MORE).
     """
-
     def net(rate):
         n = _weak(firm_link=True, rate=rate, mttr=24.0)
         n.generators.at["grid_supply", "outage_rate_value"] = 0.0
-        n.add(
-            "StorageUnit",
-            "grid_bat",
-            bus="grid",
-            carrier="battery",
-            p_nom=100.0,
-            max_hours=100.0,
-            outage_rate_value=0.0,
-            outage_rate_basis="FOR",
-            mttr_hours=24.0,
-        )
+        n.add("StorageUnit", "grid_bat", bus="grid", carrier="battery",
+              p_nom=100.0, max_hours=100.0, outage_rate_value=0.0,
+              outage_rate_basis="FOR", mttr_hours=24.0)
         return _freeze(n)
 
     t_cm, t_no = {}, {}
-    Z.simulate_zonal_blocks(
-        net(0.3).zonal_inputs, draws=DRAWS, seed=SEED, initial_soc_frac=0.0, trace=t_cm
-    )
-    Z.simulate_zonal_blocks(
-        net(None).zonal_inputs, draws=DRAWS, seed=SEED, initial_soc_frac=0.0, trace=t_no
-    )
+    Z.simulate_zonal_blocks(net(0.3).zonal_inputs, draws=DRAWS, seed=SEED,
+                            initial_soc_frac=0.0, trace=t_cm)
+    Z.simulate_zonal_blocks(net(None).zonal_inputs, draws=DRAWS, seed=SEED,
+                            initial_soc_frac=0.0, trace=t_no)
     assert t_cm["areas"][0]["charge_mwh"] < t_no["areas"][0]["charge_mwh"]
 
 
 def test_two_events_in_one_area_draw_from_their_own_streams():
     n = _weak(rate=0.3, mttr=24.0)
-    n.add(
-        "Link",
-        "poc_2",
-        bus0="grid",
-        bus1="hub",
-        p_nom=10.0,
-        carrier="AC",
-        common_mode_rate=0.3,
-        common_mode_mttr_hours=24.0,
-    )
+    n.add("Link", "poc_2", bus0="grid", bus1="hub", p_nom=10.0, carrier="AC",
+          common_mode_rate=0.3, common_mode_mttr_hours=24.0)
     n.links.at["poc_2", "eh_role"] = "grid_import"
     z = _freeze(n).zonal_inputs
     [area] = z.areas
     assert [c.stream for c in area.common_mode] == [0, 1]
-    st = Z._AreaState(
-        area,
-        z.hub,
-        tuple(z.hub.units),
-        np.random.SeedSequence(1),
-        len(z.hub.residual),
-        20000,
-        True,
-        1.0,
-    )
+    st = Z._AreaState(area, z.hub, tuple(z.hub.units),
+                      np.random.SeedSequence(1), len(z.hub.residual), 20000,
+                      True, 1.0)
     # Two independent chains: P(up) = 0.7² = 0.49 (one shared stream: 0.7).
     assert float(st.cm_up.mean()) == pytest.approx(0.49, abs=0.02)
 
@@ -387,9 +330,8 @@ def test_events_in_two_areas_match_the_mc_expectation():
     frozen = _freeze(n)
     assert [len(a.common_mode) for a in frozen.zonal_inputs.areas] == [1, 1]
     exact = frozen.copt_metrics["import_exact"]
-    res = Z.zonal_mc_adequacy(
-        frozen.zonal_inputs, draws=4000, seed=23, cov_target=0.0, max_draws=4000
-    )
+    res = Z.zonal_mc_adequacy(frozen.zonal_inputs, draws=4000, seed=23,
+                              cov_target=0.0, max_draws=4000)
     lo, hi = res["lole_ci"]
     half = (hi - lo) / 2.0
     assert lo - half <= exact["lole_hours"] <= hi + half, (exact, res["lole_hours"])
@@ -398,23 +340,14 @@ def test_events_in_two_areas_match_the_mc_expectation():
 def test_two_events_in_one_area_match_the_mc_expectation():
     """Both chains of one area enter the exact metric (P(up) = Π(1 − q_j))."""
     n = _weak(rate=0.2, mttr=24.0)
-    n.add(
-        "Link",
-        "poc_2",
-        bus0="grid",
-        bus1="hub",
-        p_nom=10.0,
-        carrier="AC",
-        common_mode_rate=0.2,
-        common_mode_mttr_hours=24.0,
-    )
+    n.add("Link", "poc_2", bus0="grid", bus1="hub", p_nom=10.0, carrier="AC",
+          common_mode_rate=0.2, common_mode_mttr_hours=24.0)
     n.links.at["poc_2", "eh_role"] = "grid_import"
     frozen = _freeze(n)
     assert len(frozen.zonal_inputs.areas[0].common_mode) == 2
     exact = frozen.copt_metrics["import_exact"]
-    res = Z.zonal_mc_adequacy(
-        frozen.zonal_inputs, draws=4000, seed=29, cov_target=0.0, max_draws=4000
-    )
+    res = Z.zonal_mc_adequacy(frozen.zonal_inputs, draws=4000, seed=29,
+                              cov_target=0.0, max_draws=4000)
     lo, hi = res["lole_ci"]
     half = (hi - lo) / 2.0
     assert lo - half <= exact["lole_hours"] <= hi + half, (exact, res["lole_hours"])

@@ -13,7 +13,6 @@ the feeder bay and the two yards, the setting on; the site route PUT
 through the map_layout route; the derivation; a save; and the campus
 electrical draft's cable carrying the derived length.
 """
-
 from __future__ import annotations
 
 import math
@@ -36,9 +35,7 @@ def _from_local(origin: tuple[float, float], x_m: float, y_m: float) -> list[flo
     return [origin[0] + x_m / per_lng, origin[1] + y_m / per_lat]
 
 
-def test_a_site_route_with_the_setting_on_reaches_the_campus_draft(
-    client, install_network, project_storage_dir, session_ctx
-):
+def test_a_site_route_with_the_setting_on_reaches_the_campus_draft(client, install_network, project_storage_dir, session_ctx):
     pytest.importorskip("gridspine")
     import numpy as np
     import pandas as pd
@@ -59,17 +56,7 @@ def test_a_site_route_with_the_setting_on_reaches_the_campus_draft(
     n.add("Bus", "mv2", v_nom=20.0, x=mv2_xy[0], y=mv2_xy[1])
     n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=500.0)
     n.add("Link", "grid_import", bus0="grid", bus1="mv", p_nom=60.0, efficiency=0.99)
-    n.add(
-        "Line",
-        "feeder",
-        bus0="mv",
-        bus1="mv2",
-        length=1.0,
-        r=0.2,
-        x=0.1,
-        b=0.0,
-        s_nom=10.0,
-    )
+    n.add("Line", "feeder", bus0="mv", bus1="mv2", length=1.0, r=0.2, x=0.1, b=0.0, s_nom=10.0)
     n.add("Load", "dc_load", bus="mv2", p_set=40.0)
     n.buses["eh_poc"] = [True, False, False]
     n.buses["eh_sk_mva"] = [2000.0, float("nan"), float("nan")]
@@ -81,62 +68,35 @@ def test_a_site_route_with_the_setting_on_reaches_the_campus_draft(
 
     name = "Campus Site Lengths"
     install_network(n, name=name)
-    assert (
-        client.post(
-            f"/api/projects/{name}", params={"force": True, "rebind": True}
-        ).status_code
-        == 200
-    )
+    assert client.post(f"/api/projects/{name}", params={"force": True, "rebind": True}).status_code == 200
 
     # The site: both yards placed at their buses, the feeder bay in the mv
     # yard turned towards mv2 (heading 90), its connection anchor 6 m on.
     site = {
         "version": 1,
-        "sites": [
-            {
-                "id": "campus",
-                "name": "Campus",
-                "buses": ["mv", "mv2"],
-                "boundary": [
-                    _from_local(origin, -100, -100),
-                    _from_local(origin, 300, -100),
-                    _from_local(origin, 300, 100),
-                    _from_local(origin, -100, 100),
-                ],
-                "origin": {"lng": origin[0], "lat": origin[1]},
-                "placements": {
-                    "Bus:mv": {"x": 0.0, "y": 0.0, "heading": 0},
-                    "Bus:mv2": {"x": 200.0, "y": 0.0, "heading": 0},
-                    "Line:feeder": {"x": 30.0, "y": 0.0, "heading": 90},
-                },
-            }
-        ],
+        "sites": [{
+            "id": "campus",
+            "name": "Campus",
+            "buses": ["mv", "mv2"],
+            "boundary": [_from_local(origin, -100, -100), _from_local(origin, 300, -100), _from_local(origin, 300, 100), _from_local(origin, -100, 100)],
+            "origin": {"lng": origin[0], "lat": origin[1]},
+            "placements": {
+                "Bus:mv": {"x": 0.0, "y": 0.0, "heading": 0},
+                "Bus:mv2": {"x": 200.0, "y": 0.0, "heading": 0},
+                "Line:feeder": {"x": 30.0, "y": 0.0, "heading": 90},
+            },
+        }],
     }
-    assert client.put(f"/api/projects/{name}/sites", json=site).status_code == 200, (
-        "site document"
-    )
-    assert (
-        client.patch(
-            f"/api/projects/{name}/settings",
-            json={"derive_lengths_from_geometry": True},
-        ).status_code
-        == 200
-    )
+    assert client.put(f"/api/projects/{name}/sites", json=site).status_code == 200, "site document"
+    assert client.patch(f"/api/projects/{name}/settings", json={"derive_lengths_from_geometry": True}).status_code == 200
 
     # What the site writes for the feeder (siteDistances.siteRoutePoints):
     # its connection anchor and the far yard, source `site`.
     anchor, far = _from_local(origin, 36.0, 0.0), _from_local(origin, 200.0, 0.0)
-    doc = {
-        "version": 1,
-        "routes": {"line:feeder": {"points": [anchor, far], "source": "site"}},
-        "bubbles": {},
-    }
+    doc = {"version": 1, "routes": {"line:feeder": {"points": [anchor, far], "source": "site"}}, "bubbles": {}}
     r = client.put(f"/api/projects/{name}/map_layout", json=doc)
     assert r.status_code == 200, r.text
-    assert (
-        ml.read_map_layout(project_storage_dir(name))["routes"]["line:feeder"]["source"]
-        == "site"
-    )
+    assert ml.read_map_layout(project_storage_dir(name))["routes"]["line:feeder"]["source"] == "site"
 
     ctx = session_ctx(client)
     token = PyPSAService.bind_request_context(ctx)
@@ -147,14 +107,10 @@ def test_a_site_route_with_the_setting_on_reaches_the_campus_draft(
     assert body["sources"] == {"line:feeder": "route"}
     derived = float(ctx.network.lines.at["feeder", "length"])
     # bus0 → anchor → far yard → bus1: the far leg is zero because the yard stands at its bus.
-    assert derived == pytest.approx(
-        route_length_km([mv_xy, anchor, far, mv2_xy]), rel=1e-9
-    )
-    assert derived == pytest.approx(0.2, rel=0.02)  # 36 m + 164 m on the tangent plane
+    assert derived == pytest.approx(route_length_km([mv_xy, anchor, far, mv2_xy]), rel=1e-9)
+    assert derived == pytest.approx(0.2, rel=0.02)          # 36 m + 164 m on the tangent plane
     assert derived != 1.0
-    assert (
-        client.post(f"/api/projects/{name}", params={"force": True}).status_code == 200
-    )
+    assert client.post(f"/api/projects/{name}", params={"force": True}).status_code == 200
 
     draft = draft_from_project(project_storage_dir(name) / "network.nc")
     cables = draft.spec["campus"]["cables"]
@@ -164,51 +120,21 @@ def test_a_site_route_with_the_setting_on_reaches_the_campus_draft(
     # The provenance beside the route says the length is the route's; the route is still the site's.
     sidecar = ml.read_map_layout(project_storage_dir(name))
     assert ml.length_source(sidecar, "line:feeder") == "route"
-    assert sidecar["routes"]["line:feeder"] == {
-        "points": [anchor, far],
-        "source": "site",
-    }
+    assert sidecar["routes"]["line:feeder"] == {"points": [anchor, far], "source": "site"}
 
 
 def test_a_site_route_is_measured_like_any_other_by_the_endpoint(client, api_project):
     """`source: site` changes nothing for the derivation: a route is a route."""
     name = api_project("site-route")
     for bus, xy in (("A", (6.0, 53.0)), ("B", (7.0, 53.0))):
-        assert (
-            client.post(
-                "/api/network/buses",
-                json={"name": bus, "v_nom": 110.0, "x": xy[0], "y": xy[1]},
-            ).status_code
-            == 201
-        )
-    assert (
-        client.post(
-            "/api/network/lines",
-            json={
-                "name": "L1",
-                "bus0": "A",
-                "bus1": "B",
-                "length": 1.0,
-                "r": 0.3,
-                "x": 1.7,
-                "b": 1e-5,
-                "s_nom": 100.0,
-            },
-        ).status_code
-        == 201
-    )
+        assert client.post("/api/network/buses", json={"name": bus, "v_nom": 110.0, "x": xy[0], "y": xy[1]}).status_code == 201
+    assert client.post("/api/network/lines", json={
+        "name": "L1", "bus0": "A", "bus1": "B", "length": 1.0, "r": 0.3, "x": 1.7, "b": 1e-5, "s_nom": 100.0,
+    }).status_code == 201
     bend = [6.5, 53.5]
-    doc = {
-        "version": 1,
-        "routes": {"line:L1": {"points": [bend], "source": "site"}},
-        "bubbles": {},
-    }
+    doc = {"version": 1, "routes": {"line:L1": {"points": [bend], "source": "site"}}, "bubbles": {}}
     assert client.put(f"/api/projects/{name}/map_layout", json=doc).status_code == 200
-    body = client.post(
-        "/api/network/lengths/from_geometry", json={"keys": ["line:L1"]}
-    ).json()
+    body = client.post("/api/network/lengths/from_geometry", json={"keys": ["line:L1"]}).json()
     assert body["sources"] == {"line:L1": "route"}
     (line,) = client.get("/api/network/lines").json()
-    assert line["length"] == pytest.approx(
-        route_length_km([[6.0, 53.0], bend, [7.0, 53.0]])
-    )
+    assert line["length"] == pytest.approx(route_length_km([[6.0, 53.0], bend, [7.0, 53.0]]))

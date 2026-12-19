@@ -53,7 +53,6 @@ this is not a detail the seam may drop. And the once-only flag is per TURN while
 this seam runs once per assistant STEP, so it travels in and back out; the last
 case here is what pins that.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -109,11 +108,9 @@ def _seam():
 
 def _request():
     return llm_provider.LLMRequest(
-        model="m",
-        max_tokens=16,
+        model="m", max_tokens=16,
         system_blocks=[{"type": "text", "text": "sys", "stable": True}],
-        tools=[],
-        tools_stable=True,
+        tools=[], tools_stable=True,
         messages=[{"role": "user", "content": "hi"}],
         history_stable_anchor=None,
     )
@@ -131,8 +128,7 @@ def _drive(provider, session=None, profile=None, model_fallback_used=False):
     session = session or chat_service.ChatSession()
     frames = []
     gen = _seam()(
-        session,
-        provider,
+        session, provider,
         request=_request(),
         profile=profile or _Profile(),
         model_fallback_used=model_fallback_used,
@@ -161,16 +157,10 @@ def test_the_seam_is_a_generator_returning_an_outcome():
 def test_a_completed_stream_returns_the_blocks_and_usage():
     blocks = [{"type": "text", "text": "hi"}]
     usage = {"input_tokens": 3, "output_tokens": 4}
-    frames, out = _drive(
-        _Provider(
-            [
-                [
-                    _ev("text_delta", text="hi"),
-                    _ev("message_done", blocks=blocks, usage=usage),
-                ]
-            ]
-        )
-    )
+    frames, out = _drive(_Provider([[
+        _ev("text_delta", text="hi"),
+        _ev("message_done", blocks=blocks, usage=usage),
+    ]]))
     assert out.stop_turn is False
     assert out.final_blocks == blocks
     assert out.final_usage == usage
@@ -182,12 +172,10 @@ def test_a_retriable_error_before_any_emission_retries_silently():
     Nothing has reached the client, so a second attempt is safe and the user
     sees one clean answer — no error frame for the swallowed failure.
     """
-    provider = _Provider(
-        [
-            llm_provider.ProviderError("upstream_error", "transient"),
-            [_ev("text_delta", text="second try"), _ev("message_done")],
-        ]
-    )
+    provider = _Provider([
+        llm_provider.ProviderError("upstream_error", "transient"),
+        [_ev("text_delta", text="second try"), _ev("message_done")],
+    ])
     frames, out = _drive(provider)
     assert provider.attempts == 2
     assert out.stop_turn is False
@@ -201,7 +189,6 @@ def test_a_retriable_error_AFTER_emission_does_not_retry():
     replay the answer. The seam must surface the error instead — and the text
     must appear EXACTLY ONCE.
     """
-
     def _dies_mid_stream():
         yield _ev("text_delta", text="half an ans")
         raise llm_provider.ProviderError("upstream_error", "died mid-stream")
@@ -294,9 +281,8 @@ def test_the_fallback_is_granted_at_most_once_within_one_step():
     session = chat_service.ChatSession()
     session.model = "big-model"
     provider = _Provider([_rate_limited()] * 20)
-    frames, out = _drive(
-        provider, session=session, profile=_Profile(fallback_model="small-model")
-    )
+    frames, out = _drive(provider, session=session,
+                         profile=_Profile(fallback_model="small-model"))
     assert sum(1 for n, _ in frames if n == "model_fallback") == 1
     assert out.stop_turn is True
 
@@ -319,20 +305,16 @@ def test_the_once_only_flag_travels_in_and_back_out_across_steps():
     session.model = "big-model"
     profile = _Profile(fallback_model="small-model")
 
-    _frames, first = _drive(
-        _Provider([_rate_limited()] * 20), session=session, profile=profile
-    )
+    _frames, first = _drive(_Provider([_rate_limited()] * 20),
+                            session=session, profile=profile)
     assert first.model_fallback_used is True, (
         "the outcome does not carry the flag back, so the caller cannot bound "
         "the downgrade across the turn"
     )
 
-    frames, out = _drive(
-        _Provider([_rate_limited()] * 20),
-        session=session,
-        profile=profile,
-        model_fallback_used=first.model_fallback_used,
-    )
+    frames, out = _drive(_Provider([_rate_limited()] * 20), session=session,
+                         profile=profile,
+                         model_fallback_used=first.model_fallback_used)
     assert not [n for n, _ in frames if n == "model_fallback"], (
         "a second assistant step downgraded again — the bound is per turn"
     )

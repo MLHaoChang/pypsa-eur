@@ -14,7 +14,6 @@ Every assertion here reads back on a fresh request (or through `session_ctx`,
 which is the same resolution the app performs), because the defect is
 invisible to anything that inspects the request's own context.
 """
-
 from __future__ import annotations
 
 import contextlib
@@ -45,7 +44,8 @@ def _move_bus(client, bus, dx=2.5):
 def _ctxs_bound_to(name):
     with PyPSAService._registry_lock:
         return {
-            k: c for k, c in PyPSAService._contexts.items() if c.loaded_project == name
+            k: c for k, c in PyPSAService._contexts.items()
+            if c.loaded_project == name
         }
 
 
@@ -106,9 +106,7 @@ def test_a_chat_undo_is_read_by_the_next_request(
 
     # `undo_last` is destructive: approve it without a human round-trip. The
     # tunable lives in `harness.confirm` since the chat harness (issue 08).
-    monkeypatch.setattr(
-        harness_confirm, "AUTO_APPROVE_TIERS", frozenset({"destructive"})
-    )
+    monkeypatch.setattr(harness_confirm, "AUTO_APPROVE_TIERS", frozenset({"destructive"}))
 
     name = api_project("chat-undo-probe")
     key = registry_key_for(name)
@@ -169,9 +167,7 @@ def test_a_restore_of_another_resident_project_rekeys_under_that_project(
 
 def test_an_undo_on_an_unbound_draft_stays_in_scratch(client, session_ctx):
     assert client.post("/api/network/reset").status_code == 200
-    r = client.post(
-        "/api/network/buses", json={"name": "draft-bus", "x": 1.0, "y": 2.0}
-    )
+    r = client.post("/api/network/buses", json={"name": "draft-bus", "x": 1.0, "y": 2.0})
     assert r.status_code in (200, 201), r.text
     before_keys = set(PyPSAService._contexts)
 

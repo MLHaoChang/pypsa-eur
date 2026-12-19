@@ -5,7 +5,6 @@ unresolvable figure must never be indistinguishable from a real zero. Every
 block therefore carries `available`, and `available=False` is the only way to
 ship the default zeros.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -38,8 +37,7 @@ def test_every_comparison_block_declares_available():
 
 def test_available_defaults_to_false():
     wrong = [
-        n
-        for n, m in _comparison_models()
+        n for n, m in _comparison_models()
         if m.model_fields["available"].default is not False
     ]
     assert wrong == [], (
@@ -97,7 +95,6 @@ def test_solved_golden_project_reports_available(golden_summary):
 # it fails against the pre-fix code (see task-4-report.md for the captured
 # RED run) because capacity reported `available=True` here regardless.
 
-
 def test_unsolved_network_reports_every_block_as_unavailable():
     """An unsolved network has resolved nothing anywhere — every block must say so."""
     from services.dispatch_status import dispatch_status as classify_dispatch
@@ -134,7 +131,6 @@ def test_unsolved_network_reports_every_block_as_unavailable():
 # Built locally rather than added to `compare_local_networks.py` — this
 # task's file list is limited to `test_compare_availability.py` itself.
 
-
 def _build_network_with_no_curtailable_capacity():
     """
     One bus, one thermal generator that serves the whole load (no
@@ -160,21 +156,14 @@ def _build_network_with_no_curtailable_capacity():
     n.add("Carrier", "gas")
     n.add("Carrier", "wind")
     n.add(
-        "Generator",
-        "gas",
-        bus="b1",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=50.0,
+        "Generator", "gas",
+        bus="b1", carrier="gas",
+        p_nom=100.0, marginal_cost=50.0,
     )
     n.add(
-        "Generator",
-        "wind",
-        bus="b1",
-        carrier="wind",
-        p_nom=50.0,
-        p_nom_extendable=False,
-        marginal_cost=0.0,
+        "Generator", "wind",
+        bus="b1", carrier="wind",
+        p_nom=50.0, p_nom_extendable=False, marginal_cost=0.0,
         p_max_pu=[0.0, 0.0, 0.0, 0.0],
     )
     n.add("Load", "load1", bus="b1", p_set=20.0)
@@ -188,16 +177,12 @@ def test_curtailment_and_storage_cycling_are_real_zeros_when_structurally_empty_
     summary = cs.summarise(n)
 
     curt = summary["curtailment"]
-    assert curt.available is True, (
-        "solved network with a real zero must not read as unavailable"
-    )
+    assert curt.available is True, "solved network with a real zero must not read as unavailable"
     assert curt.total_gwh.total == 0.0
     assert curt.by_carrier_gwh == {}
 
     cyc = summary["storage_cycling"]
-    assert cyc.available is True, (
-        "solved network with a real zero must not read as unavailable"
-    )
+    assert cyc.available is True, "solved network with a real zero must not read as unavailable"
     assert cyc.cycles_by_carrier == {}
     assert cyc.by_unit == []
 
@@ -235,9 +220,7 @@ def test_curtailment_is_a_real_zero_on_a_solved_network_with_no_generators_at_al
     n = pypsa.Network()  # no components at all — gens.empty is trivially True
 
     solved = CMP._compute_curtailment_summary(n, [], False, True)
-    assert solved.available is True, (
-        "solved network with a real zero must not read as unavailable"
-    )
+    assert solved.available is True, "solved network with a real zero must not read as unavailable"
     assert solved.total_gwh.total == 0.0
 
     unsolved = CMP._compute_curtailment_summary(n, [], False, False)
@@ -254,7 +237,6 @@ def test_curtailment_is_a_real_zero_on_a_solved_network_with_no_generators_at_al
 # `sus.empty`): every carrier is zero-emitting by definition, so 0 kt is the
 # real answer, not an unresolved one. This site was missed by that ruling.
 
-
 def test_emissions_is_a_real_zero_on_a_solved_network_with_no_carriers_frame():
     """
     Same convention as the curtailment test above — `has_solve` passed
@@ -269,9 +251,7 @@ def test_emissions_is_a_real_zero_on_a_solved_network_with_no_carriers_frame():
     n = pypsa.Network()  # no carriers frame at all — co2_map is trivially empty
 
     solved = CMP._compute_emissions_summary(n, [], False, True)
-    assert solved.available is True, (
-        "solved network with a real zero must not read as unavailable"
-    )
+    assert solved.available is True, "solved network with a real zero must not read as unavailable"
     assert solved.total_kt.total == 0.0
 
     unsolved = CMP._compute_emissions_summary(n, [], False, False)
@@ -294,7 +274,6 @@ def test_emissions_is_a_real_zero_on_a_solved_network_with_no_carriers_frame():
 # compare_invariants.py`'s `_solved_lost_load` and this file's curtailment
 # test above use — has_solve passed explicitly, bypassing the
 # dispatch-freshness classifier, since no LP runs for either fixture).
-
 
 def test_lost_load_reports_uncaptured_when_the_capture_is_unreadable(tmp_path):
     """
@@ -325,8 +304,7 @@ def test_lost_load_reports_captured_on_a_genuine_zero(tmp_path):
 
     n = cln.build_lost_load_network()
     cln.write_lost_load_capture(
-        tmp_path,
-        n,
+        tmp_path, n,
         per_bus_mwh={"bus_elec": [0.0, 0.0, 0.0, 0.0], "bus_h2": [0.0, 0.0, 0.0, 0.0]},
         voll=3000.0,
     )
@@ -349,12 +327,8 @@ def test_lost_load_reports_uncaptured_when_the_reindexed_total_is_non_finite(tmp
 
     n = cln.build_lost_load_network()
     cln.write_lost_load_capture(
-        tmp_path,
-        n,
-        per_bus_mwh={
-            "bus_elec": [float("inf"), 0.0, 0.0, 0.0],
-            "bus_h2": [0.0, 0.0, 0.0, 0.0],
-        },
+        tmp_path, n,
+        per_bus_mwh={"bus_elec": [float("inf"), 0.0, 0.0, 0.0], "bus_h2": [0.0, 0.0, 0.0, 0.0]},
         voll=3000.0,
     )
     block = CMP._compute_lost_load_summary(tmp_path, n, [], False, True)
@@ -391,7 +365,6 @@ def test_lost_load_reports_uncaptured_when_the_reindexed_total_is_non_finite(tmp
 # into a non-finite total (a failure) — so neither assertion is satisfiable
 # by a flag that ignores which of those happened.
 
-
 def test_curtailment_is_unavailable_when_every_generator_failed_to_compute():
     """
     Path 5: the one profiled generator's weighted total goes non-finite.
@@ -425,21 +398,14 @@ def test_curtailment_is_unavailable_when_every_generator_failed_to_compute():
     n.add("Carrier", "gas")
     n.add("Carrier", "wind")
     n.add(
-        "Generator",
-        "gas",
-        bus="b1",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=50.0,
+        "Generator", "gas",
+        bus="b1", carrier="gas",
+        p_nom=100.0, marginal_cost=50.0,
     )
     n.add(
-        "Generator",
-        "wind",
-        bus="b1",
-        carrier="wind",
-        p_nom=50.0,
-        p_nom_extendable=False,
-        marginal_cost=0.0,
+        "Generator", "wind",
+        bus="b1", carrier="wind",
+        p_nom=50.0, p_nom_extendable=False, marginal_cost=0.0,
         p_max_pu=[0.5, 0.6, 0.4, 0.7],
     )
     n.add("Load", "load1", bus="b1", p_set=40.0)
@@ -491,12 +457,9 @@ def test_curtailment_is_a_real_zero_when_every_skip_was_legitimate():
     n.add("Carrier", "AC")
     n.add("Carrier", "gas")
     n.add(
-        "Generator",
-        "gas",
-        bus="b1",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=50.0,
+        "Generator", "gas",
+        bus="b1", carrier="gas",
+        p_nom=100.0, marginal_cost=50.0,
     )
     n.add("Load", "load1", bus="b1", p_set=20.0)
     n.optimize(solver_name="highs")
@@ -539,31 +502,20 @@ def test_curtailment_flags_the_partial_case_when_some_generators_failed():
     n.add("Carrier", "wind")
     n.add("Carrier", "solar")
     n.add(
-        "Generator",
-        "gas",
-        bus="b1",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=50.0,
+        "Generator", "gas",
+        bus="b1", carrier="gas",
+        p_nom=100.0, marginal_cost=50.0,
     )
     n.add(
-        "Generator",
-        "wind",
-        bus="b1",
-        carrier="wind",
-        p_nom=50.0,
-        p_nom_extendable=False,
-        marginal_cost=0.0,
+        "Generator", "wind",
+        bus="b1", carrier="wind",
+        p_nom=50.0, p_nom_extendable=False, marginal_cost=0.0,
         p_max_pu=[0.5, 0.6, 0.4, 0.7],
     )
     n.add(
-        "Generator",
-        "solar",
-        bus="b1",
-        carrier="solar",
-        p_nom=50.0,
-        p_nom_extendable=False,
-        marginal_cost=0.0,
+        "Generator", "solar",
+        bus="b1", carrier="solar",
+        p_nom=50.0, p_nom_extendable=False, marginal_cost=0.0,
         p_max_pu=[0.3, 0.8, 0.2, 0.9],
     )
     n.add("Load", "load1", bus="b1", p_set=20.0)

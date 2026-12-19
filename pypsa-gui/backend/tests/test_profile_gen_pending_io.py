@@ -3,7 +3,6 @@
 process. Two previews in flight on the API's worker threads failed with a
 PermissionError or crashed the process before, and a pending write must not
 run beside a project save/load either."""
-
 from __future__ import annotations
 
 import threading
@@ -18,10 +17,8 @@ from services.pypsa_service import PyPSAService
 
 
 def test_pending_writes_beside_each_other_and_a_network_save_load_all_land(tmp_path):
-    frame = pd.DataFrame(
-        {"x": np.random.default_rng(0).random(8760)},
-        index=pd.date_range("2025-01-01", periods=8760, freq="h"),
-    )
+    frame = pd.DataFrame({"x": np.random.default_rng(0).random(8760)},
+                         index=pd.date_range("2025-01-01", periods=8760, freq="h"))
     errors: list[str] = []
     written: list[str] = []
 
@@ -50,9 +47,7 @@ def test_pending_writes_beside_each_other_and_a_network_save_load_all_land(tmp_p
             except Exception as exc:  # noqa: BLE001
                 errors.append(repr(exc))
 
-    threads = [threading.Thread(target=writer) for _ in range(3)] + [
-        threading.Thread(target=saver)
-    ]
+    threads = [threading.Thread(target=writer) for _ in range(3)] + [threading.Thread(target=saver)]
     for t in threads:
         t.start()
     for t in threads:
@@ -73,10 +68,8 @@ def test_cutout_month_merges_beside_a_network_save_load(tmp_path):
     for m in range(1, 4):
         idx = pd.date_range(f"2025-{m:02d}-01", periods=24 * 28, freq="h")
         p = tmp_path / f"m{m}.nc"
-        xr.Dataset(
-            {"t": ("time", np.random.default_rng(m).random(len(idx)))},
-            coords={"time": idx},
-        ).to_netcdf(p)
+        xr.Dataset({"t": ("time", np.random.default_rng(m).random(len(idx)))},
+                   coords={"time": idx}).to_netcdf(p)
         months.append(p)
     errors: list[str] = []
 

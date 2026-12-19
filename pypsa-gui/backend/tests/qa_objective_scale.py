@@ -5,7 +5,6 @@ n.objective and dispatch as scale = 1.0 (the LP optimum is invariant).
 Builds a tiny network, solves it twice with different scales, asserts
 results match within numerical tolerance.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -46,15 +45,8 @@ def _build_tiny_network() -> pypsa.Network:
     n.snapshot_weightings.loc[:, ["objective", "generators", "stores"]] = 1460.0
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=120.0)
-    n.add(
-        "Generator",
-        "thermal",
-        bus="B1",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=50.0,
-        capital_cost=80_000.0,
-    )
+    n.add("Generator", "thermal", bus="B1", carrier="gas",
+          p_nom=200.0, marginal_cost=50.0, capital_cost=80_000.0)
     return n
 
 
@@ -93,31 +85,21 @@ def main() -> int:
             return True
         return abs(a - b) / max(abs(b), 1e-9) <= rel
 
-    _step(
-        "objective at scale=1e-6 matches scale=1",
-        _close(obj_a, obj_b),
-        f"|{obj_a:,.2f} - {obj_b:,.2f}|",
-    )
-    _step(
-        "objective at scale=1e3 matches scale=1",
-        _close(obj_a, obj_c),
-        f"|{obj_a:,.2f} - {obj_c:,.2f}|",
-    )
-    _step(
-        "dispatch at scale=1e-6 matches scale=1",
-        ((p_a - p_b).abs() < 1e-3).all().all(),
-        f"max delta = {(p_a - p_b).abs().max().max():.6f}",
-    )
-    _step(
-        "marginal_price at scale=1e-6 matches scale=1",
-        ((mp_a - mp_b).abs() < 1e-3).all().all(),
-        f"max delta = {(mp_a - mp_b).abs().max().max():.6f}",
-    )
-    _step(
-        "marginal_price at scale=1e3 matches scale=1",
-        ((mp_a - mp_c).abs() < 1e-3).all().all(),
-        f"max delta = {(mp_a - mp_c).abs().max().max():.6f}",
-    )
+    _step("objective at scale=1e-6 matches scale=1",
+          _close(obj_a, obj_b),
+          f"|{obj_a:,.2f} - {obj_b:,.2f}|")
+    _step("objective at scale=1e3 matches scale=1",
+          _close(obj_a, obj_c),
+          f"|{obj_a:,.2f} - {obj_c:,.2f}|")
+    _step("dispatch at scale=1e-6 matches scale=1",
+          ((p_a - p_b).abs() < 1e-3).all().all(),
+          f"max delta = {(p_a - p_b).abs().max().max():.6f}")
+    _step("marginal_price at scale=1e-6 matches scale=1",
+          ((mp_a - mp_b).abs() < 1e-3).all().all(),
+          f"max delta = {(mp_a - mp_b).abs().max().max():.6f}")
+    _step("marginal_price at scale=1e3 matches scale=1",
+          ((mp_a - mp_c).abs() < 1e-3).all().all(),
+          f"max delta = {(mp_a - mp_c).abs().max().max():.6f}")
     print()
     print("=" * 60)
     print(f"Total: {PASS_COUNT + FAIL_COUNT}  Pass: {PASS_COUNT}  Fail: {FAIL_COUNT}")

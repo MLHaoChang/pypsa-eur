@@ -11,7 +11,6 @@ The label bug is fixed in the same place: `shutdown.py` read
 `job["project_name"]`, a key `SolveJob.to_public` has never emitted, so every
 queue solve appeared in the quit confirmation as `job <id>`.
 """
-
 from __future__ import annotations
 
 import threading
@@ -38,7 +37,6 @@ def _unwind_on_signal(jid: uuid.UUID, stop_event: threading.Event) -> threading.
     terminal a moment later. Without this, a directly-seeded `running` job stays
     `running` forever and any wait keyed on it burns its full timeout.
     """
-
     def _worker() -> None:
         stop_event.wait(15)
         with solve_queue._lock:
@@ -56,9 +54,7 @@ def test_the_quit_confirmation_names_the_project_not_the_job_id():
     solve_queue.reset_for_tests()
     try:
         _seed("running", "Belgium Grid")
-        labels = [
-            s.label for s in shutdown_service.solves_in_flight() if s.path == "queue"
-        ]
+        labels = [s.label for s in shutdown_service.solves_in_flight() if s.path == "queue"]
         assert labels == ["Belgium Grid"], labels
     finally:
         solve_queue.reset_for_tests()

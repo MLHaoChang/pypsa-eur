@@ -7,7 +7,6 @@ its own network, off the foreground, with its Library series resolved in the
 fork's own org: `ctx.org_id`, which a fork inherits from its base project
 (`project_registry.create_scenario`), and which is `local_mode.LOCAL_ORG_ID` in local mode.
 """
-
 from __future__ import annotations
 
 import threading
@@ -30,15 +29,9 @@ def _with_export(n):
 
 def _series_ref(client, n, name="fork_px"):
     idx = n.snapshots.tz_localize("UTC")
-    r = client.post(
-        "/api/library/series",
-        json={
-            "name": name,
-            "timestamps": [t.isoformat() for t in idx],
-            "values": [float(i % 96) for i in range(len(idx))],
-            "meta": {"source": "t"},
-        },
-    )
+    r = client.post("/api/library/series", json={
+        "name": name, "timestamps": [t.isoformat() for t in idx],
+        "values": [float(i % 96) for i in range(len(idx))], "meta": {"source": "t"}})
     assert r.status_code in (200, 201), r.text
     return r.json()
 
@@ -50,24 +43,20 @@ def _cfg(ref=None, **kw):
     return CommercialConfig.model_validate(body)
 
 
-def test_a_fork_context_binds_its_own_network_in_its_own_org(
-    client, install_network, session_ctx, seeded_identity
-):
+def test_a_fork_context_binds_its_own_network_in_its_own_org(client, install_network,
+                                                             session_ctx, seeded_identity):
     active = _with_export(build_edge_15min())
     install_network(active)
     ref = _series_ref(client, active)
-    fork = ProjectContext(
-        network=_with_export(build_edge_15min()), org_id=str(seeded_identity["org_id"])
-    )
+    fork = ProjectContext(network=_with_export(build_edge_15min()),
+                          org_id=str(seeded_identity["org_id"]))
     out = binding.bind_commercial_on_context(fork, _cfg(ref))
     assert out["poc_link"] == "import" and out["export_price_ref"]["id"] == ref["id"]
     got = fork.network.links_t[L.EXPORT_PRICE_ATTR]["export"].to_numpy()
     assert np.allclose(got, [float(i % 96) for i in range(len(got))])
     live = session_ctx(client).network
-    assert (
-        L.EXPORT_PRICE_ATTR not in live.links_t
-        or "export" not in live.links_t[L.EXPORT_PRICE_ATTR].columns
-    )
+    assert L.EXPORT_PRICE_ATTR not in live.links_t or \
+        "export" not in live.links_t[L.EXPORT_PRICE_ATTR].columns
 
 
 def test_the_resolver_uses_the_contexts_org_not_the_users(monkeypatch):

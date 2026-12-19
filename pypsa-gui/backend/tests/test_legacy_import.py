@@ -23,7 +23,6 @@ Every rule tested here came from a confirmed finding, not from imagination:
   **Copy, never move.** The source is authoritative until the user runs
   `--forget-legacy`, which is a separate action this module never takes.
 """
-
 from __future__ import annotations
 
 import json
@@ -80,15 +79,8 @@ def source(tmp_path):
 @pytest.fixture
 def identity(db_session):
     db_session.add(Organization(id=_ORG, name="Local", created_at=_now()))
-    db_session.add(
-        User(
-            id=_USER,
-            email="local@example.com",
-            password_hash=None,
-            status="active",
-            created_at=_now(),
-        )
-    )
+    db_session.add(User(id=_USER, email="local@example.com", password_hash=None,
+                        status="active", created_at=_now()))
     db_session.commit()
     return _ORG, _USER
 
@@ -119,23 +111,12 @@ def _rows(db) -> dict[str, Project]:
 
 # ── The happy path ───────────────────────────────────────────────────────────
 
-
-def test_a_clean_import_copies_every_file_and_inserts_rows(
-    db_session, identity, source, dest_root
-):
-    _write_project(
-        source,
-        "Belgium Grid",
-        extras=(
-            "user_ts.json",
-            "layout.json",
-            "solver_config.json",
-            "chat.jsonl",
-            "results_state.pkl",
-            "snapshots/2026-01-01-a/network.nc",
-            "uploads/file-1/ref.csv",
-        ),
-    )
+def test_a_clean_import_copies_every_file_and_inserts_rows(db_session, identity, source, dest_root):
+    _write_project(source, "Belgium Grid", extras=(
+        "user_ts.json", "layout.json", "solver_config.json", "chat.jsonl",
+        "results_state.pkl", "snapshots/2026-01-01-a/network.nc",
+        "uploads/file-1/ref.csv",
+    ))
 
     report = _run(db_session, source)
 
@@ -143,17 +124,9 @@ def test_a_clean_import_copies_every_file_and_inserts_rows(
     row = _rows(db_session)["Belgium Grid"]
     directory = project_registry.project_dir(row)
     assert directory.name == "Belgium Grid"
-    for relative in (
-        "network.nc",
-        "metadata.json",
-        "user_ts.json",
-        "layout.json",
-        "solver_config.json",
-        "chat.jsonl",
-        "results_state.pkl",
-        "snapshots/2026-01-01-a/network.nc",
-        "uploads/file-1/ref.csv",
-    ):
+    for relative in ("network.nc", "metadata.json", "user_ts.json", "layout.json",
+                     "solver_config.json", "chat.jsonl", "results_state.pkl",
+                     "snapshots/2026-01-01-a/network.nc", "uploads/file-1/ref.csv"):
         assert (directory / relative).exists(), relative
 
 
@@ -178,9 +151,7 @@ def test_dry_run_changes_nothing(db_session, identity, source, dest_root):
     assert _rows(db_session) == {}
 
 
-def test_names_that_sanitise_alike_get_distinct_directories(
-    db_session, identity, source, dest_root
-):
+def test_names_that_sanitise_alike_get_distinct_directories(db_session, identity, source, dest_root):
     """
     `taken` accumulates ACROSS the loop. Seeded once and never updated, both of
     these target `Study_1`; the second is then caught by the exists-check and
@@ -195,19 +166,14 @@ def test_names_that_sanitise_alike_get_distinct_directories(
     assert sorted(report.imported) == ["Study:1", "Study_1"]
     directories = sorted(p.name for p in dest_root.iterdir())
     assert directories == ["Study_1", "Study_1 (2)"]
-    payloads = {
-        (d / "network.nc").read_text(encoding="utf-8") for d in dest_root.iterdir()
-    }
+    payloads = {(d / "network.nc").read_text(encoding="utf-8") for d in dest_root.iterdir()}
     assert payloads == {"first", "second"}
 
 
 # ── Parents ──────────────────────────────────────────────────────────────────
 
-
 @pytest.mark.parametrize("order", [("Base", "Variant"), ("Variant", "Base")])
-def test_parents_resolve_in_either_inventory_order(
-    db_session, identity, source, dest_root, order
-):
+def test_parents_resolve_in_either_inventory_order(db_session, identity, source, dest_root, order):
     """Two-pass: the child can be inventoried before its parent exists as a
     row, so the links are made after every row is in."""
     for name in order:
@@ -219,9 +185,7 @@ def test_parents_resolve_in_either_inventory_order(
     assert rows["Variant"].parent_project_id == rows["Base"].id
 
 
-def test_a_dangling_parent_is_reported_and_the_child_still_imports(
-    db_session, identity, source, dest_root
-):
+def test_a_dangling_parent_is_reported_and_the_child_still_imports(db_session, identity, source, dest_root):
     _write_project(source, "Orphan Child", parent="Never Existed")
 
     report = _run(db_session, source)
@@ -232,7 +196,6 @@ def test_a_dangling_parent_is_reported_and_the_child_still_imports(
 
 
 # ── Idempotence ──────────────────────────────────────────────────────────────
-
 
 def test_a_second_run_imports_nothing_new(db_session, identity, source, dest_root):
     _write_project(source, "Belgium Grid")
@@ -245,9 +208,7 @@ def test_a_second_run_imports_nothing_new(db_session, identity, source, dest_roo
     assert len(_rows(db_session)) == 1
 
 
-def test_identical_sizes_are_not_treated_as_already_imported(
-    db_session, identity, source, dest_root
-):
+def test_identical_sizes_are_not_treated_as_already_imported(db_session, identity, source, dest_root):
     """
     In the real tree `KeepA` and `KeepB` are both 39,716 bytes. A size-based
     check calls the second one already-imported and drops it.
@@ -261,9 +222,7 @@ def test_identical_sizes_are_not_treated_as_already_imported(
     assert len(_rows(db_session)) == 2
 
 
-def test_a_different_destination_root_is_a_different_import(
-    db_session, identity, source, tmp_path, monkeypatch
-):
+def test_a_different_destination_root_is_a_different_import(db_session, identity, source, tmp_path, monkeypatch):
     """
     The synced-checkout case. Machine A's receipt names A's destination; on
     machine B the destination differs, so the project must still be imported
@@ -288,7 +247,6 @@ def test_a_different_destination_root_is_a_different_import(
 
 
 # ── Crash recovery ───────────────────────────────────────────────────────────
-
 
 def test_a_crash_before_the_rename_leaves_staging_the_next_run_discards(
     db_session, identity, source, dest_root
@@ -326,9 +284,7 @@ def test_a_live_project_named_like_the_old_staging_suffix_is_never_deleted(
     _write_project(source, "Belgium Grid")
     victim = dest_root / f"Belgium Grid{STAGING_SUFFIX}"
     victim.mkdir()
-    (victim / "network.nc").write_text(
-        "THE USER'S IRREPLACEABLE WORK", encoding="utf-8"
-    )
+    (victim / "network.nc").write_text("THE USER'S IRREPLACEABLE WORK", encoding="utf-8")
 
     _run(db_session, source)
 
@@ -339,16 +295,14 @@ def test_a_live_project_named_like_the_old_staging_suffix_is_never_deleted(
     assert not STAGING_PREFIX.startswith(tuple("abcdefghijklmnopqrstuvwxyz"))
 
 
-def test_a_crash_after_the_rename_is_completed_not_refused(
-    db_session, identity, source, dest_root
-):
+def test_a_crash_after_the_rename_is_completed_not_refused(db_session, identity, source, dest_root):
     """
     The destination is populated and carries a matching receipt, but no row
     exists. That is "copied, needs row" — not the foreign collision the naive
     exists-check would report and skip forever.
     """
     _write_project(source, "Belgium Grid")
-    _run(db_session, source, apply=False)  # nothing yet
+    _run(db_session, source, apply=False)          # nothing yet
 
     # Simulate the crash: run the import, then delete the row it inserted.
     _run(db_session, source)
@@ -366,9 +320,7 @@ def test_a_crash_after_the_rename_is_completed_not_refused(
     assert sorted(p.name for p in dest_root.iterdir()) == ["Belgium Grid"]
 
 
-def test_a_foreign_directory_is_never_written_into(
-    db_session, identity, source, dest_root
-):
+def test_a_foreign_directory_is_never_written_into(db_session, identity, source, dest_root):
     """
     Never write into a destination it cannot prove it created.
 
@@ -386,9 +338,7 @@ def test_a_foreign_directory_is_never_written_into(
     report = _run(db_session, source)
 
     assert report.imported == ["Belgium Grid"]
-    assert (squatter / "network.nc").read_text(
-        encoding="utf-8"
-    ) == "somebody else's work"
+    assert (squatter / "network.nc").read_text(encoding="utf-8") == "somebody else's work"
     row = _rows(db_session)["Belgium Grid"]
     assert project_registry.project_dir(row).name == "Belgium Grid (2)"
 
@@ -416,9 +366,7 @@ def test_a_destination_that_appears_after_allocation_is_refused(
 
     assert report.imported == []
     assert any("Belgium Grid" in c for c in report.collisions)
-    assert (squatter / "network.nc").read_text(
-        encoding="utf-8"
-    ) == "somebody else's work"
+    assert (squatter / "network.nc").read_text(encoding="utf-8") == "somebody else's work"
     assert _rows(db_session) == {}
 
 
@@ -430,9 +378,7 @@ def test_a_verification_failure_leaves_no_partial_destination(
 
     from services import legacy_import
 
-    monkeypatch.setattr(
-        legacy_import, "_verify_copy", lambda *a, **k: "mismatched size"
-    )
+    monkeypatch.setattr(legacy_import, "_verify_copy", lambda *a, **k: "mismatched size")
 
     report = _run(db_session, source)
 
@@ -444,10 +390,7 @@ def test_a_verification_failure_leaves_no_partial_destination(
 
 # ── The row ──────────────────────────────────────────────────────────────────
 
-
-def test_the_row_name_is_truncated_but_the_directory_is_the_cap(
-    db_session, identity, source, dest_root
-):
+def test_the_row_name_is_truncated_but_the_directory_is_the_cap(db_session, identity, source, dest_root):
     long_name = "L" * 200
     _write_project(source, long_name)
 
@@ -458,9 +401,7 @@ def test_the_row_name_is_truncated_but_the_directory_is_the_cap(
     assert len(project_registry.project_dir(row).name) <= 96
 
 
-def test_world_writable_source_modes_are_not_carried_over(
-    db_session, identity, source, dest_root
-):
+def test_world_writable_source_modes_are_not_carried_over(db_session, identity, source, dest_root):
     """Three legacy directories are `drwxrwxrwx`. Under `~/Documents` that is
     a permission grant the user never made."""
     directory = _write_project(source, "Wide Open")
@@ -487,17 +428,12 @@ def test_the_receipt_records_what_was_copied(db_session, identity, source, dest_
     assert receipt["dest_root"] == str(dest_root)
     names = {entry["path"] for entry in receipt["files"]}
     assert "network.nc" in names
-    assert all(
-        "sha256" in entry for entry in receipt["files"] if entry["path"] == "network.nc"
-    )
+    assert all("sha256" in entry for entry in receipt["files"] if entry["path"] == "network.nc")
 
 
 # ── Manifest + rollback ──────────────────────────────────────────────────────
 
-
-def test_rollback_removes_exactly_what_the_run_created(
-    db_session, identity, source, dest_root, tmp_path
-):
+def test_rollback_removes_exactly_what_the_run_created(db_session, identity, source, dest_root, tmp_path):
     """
     Rows are identifiable ONLY because the manifest carries their ids.
     `parent_project_id` is `ondelete="SET NULL"`, so cleaning up by hand
@@ -507,9 +443,7 @@ def test_rollback_removes_exactly_what_the_run_created(
     _write_project(source, "Variant", parent="Base")
     report = _run(db_session, source)
     manifest = write_manifest(
-        report,
-        source_root=source,
-        dest_root=dest_root,
+        report, source_root=source, dest_root=dest_root,
         path=tmp_path / "manifest.json",
     )
     destinations = [project_registry.project_dir(r) for r in _rows(db_session).values()]
@@ -524,9 +458,7 @@ def test_rollback_removes_exactly_what_the_run_created(
     assert (source / "Base" / "network.nc").exists()
 
 
-def test_rollback_will_not_delete_a_directory_it_did_not_create(
-    db_session, identity, source, dest_root, tmp_path
-):
+def test_rollback_will_not_delete_a_directory_it_did_not_create(db_session, identity, source, dest_root, tmp_path):
     """Proved by the receipt, not by the path in the manifest — a manifest can
     be edited, and `rmtree` is not something to run on a name alone."""
     _write_project(source, "Belgium Grid")
@@ -536,9 +468,7 @@ def test_rollback_will_not_delete_a_directory_it_did_not_create(
     (foreign / "network.nc").write_text("somebody else's", encoding="utf-8")
     report.records[0]["destination"] = str(foreign)
     manifest = write_manifest(
-        report,
-        source_root=source,
-        dest_root=dest_root,
+        report, source_root=source, dest_root=dest_root,
         path=tmp_path / "manifest.json",
     )
 
@@ -549,10 +479,7 @@ def test_rollback_will_not_delete_a_directory_it_did_not_create(
 
 # ── --rebase-db ──────────────────────────────────────────────────────────────
 
-
-def test_rebase_copies_verifies_and_repoints_the_row(
-    db_session, identity, tmp_path, dest_root
-):
+def test_rebase_copies_verifies_and_repoints_the_row(db_session, identity, tmp_path, dest_root):
     """
     The only thing that delivers E2 for a row pointing OUTSIDE `projects_root`
     — which 0003 leaves alone by design, and which is the single most valuable
@@ -561,15 +488,8 @@ def test_rebase_copies_verifies_and_repoints_the_row(
     outside = tmp_path / "checkout" / "projects" / "860edcb4" / "e8645aba"
     outside.mkdir(parents=True)
     (outside / "network.nc").write_text("irreplaceable", encoding="utf-8")
-    row = Project(
-        id=uuid.uuid4(),
-        org_id=_ORG,
-        name="3_nodes_system",
-        created_by=_USER,
-        storage_path=str(outside),
-        created_at=_now(),
-        updated_at=_now(),
-    )
+    row = Project(id=uuid.uuid4(), org_id=_ORG, name="3_nodes_system", created_by=_USER,
+                  storage_path=str(outside), created_at=_now(), updated_at=_now())
     db_session.add(row)
     db_session.commit()
 
@@ -583,29 +503,18 @@ def test_rebase_copies_verifies_and_repoints_the_row(
     assert (outside / "network.nc").read_text(encoding="utf-8") == "irreplaceable"
 
 
-def test_rebase_removes_the_copy_when_verification_fails(
-    db_session, identity, tmp_path, dest_root, monkeypatch
-):
+def test_rebase_removes_the_copy_when_verification_fails(db_session, identity, tmp_path, dest_root, monkeypatch):
     outside = tmp_path / "checkout" / "projects" / "old"
     outside.mkdir(parents=True)
     (outside / "network.nc").write_text("irreplaceable", encoding="utf-8")
-    row = Project(
-        id=uuid.uuid4(),
-        org_id=_ORG,
-        name="3_nodes_system",
-        created_by=_USER,
-        storage_path=str(outside),
-        created_at=_now(),
-        updated_at=_now(),
-    )
+    row = Project(id=uuid.uuid4(), org_id=_ORG, name="3_nodes_system", created_by=_USER,
+                  storage_path=str(outside), created_at=_now(), updated_at=_now())
     db_session.add(row)
     db_session.commit()
 
     from services import legacy_import
 
-    monkeypatch.setattr(
-        legacy_import, "_verify_copy", lambda *a, **k: "content differs"
-    )
+    monkeypatch.setattr(legacy_import, "_verify_copy", lambda *a, **k: "content differs")
 
     with pytest.raises(OSError):
         rebase_row(db_session, row)
@@ -616,23 +525,14 @@ def test_rebase_removes_the_copy_when_verification_fails(
     assert (outside / "network.nc").read_text(encoding="utf-8") == "irreplaceable"
 
 
-def test_rebase_removes_the_copy_when_the_commit_fails(
-    db_session, identity, tmp_path, dest_root, monkeypatch
-):
+def test_rebase_removes_the_copy_when_the_commit_fails(db_session, identity, tmp_path, dest_root, monkeypatch):
     """The source is still authoritative and untouched, so the failure costs
     the copy and nothing else."""
     outside = tmp_path / "checkout" / "projects" / "old"
     outside.mkdir(parents=True)
     (outside / "network.nc").write_text("irreplaceable", encoding="utf-8")
-    row = Project(
-        id=uuid.uuid4(),
-        org_id=_ORG,
-        name="3_nodes_system",
-        created_by=_USER,
-        storage_path=str(outside),
-        created_at=_now(),
-        updated_at=_now(),
-    )
+    row = Project(id=uuid.uuid4(), org_id=_ORG, name="3_nodes_system", created_by=_USER,
+                  storage_path=str(outside), created_at=_now(), updated_at=_now())
     db_session.add(row)
     db_session.commit()
 
@@ -659,7 +559,6 @@ def test_rebase_removes_the_copy_when_the_commit_fails(
 # four of its checks could be deleted and the suite stayed green. It is the
 # ONLY gate between "copytree finished" and "tell the user 113 MB is safely
 # imported".
-
 
 def _staged_copy(tmp_path, extras=()):
     import shutil as _shutil
@@ -715,9 +614,7 @@ def test_verify_rejects_same_size_different_bytes_in_the_network(tmp_path):
     assert problem is not None and "content" in problem
 
 
-def test_a_symlinked_source_is_copied_as_real_bytes(
-    db_session, identity, source, dest_root, tmp_path
-):
+def test_a_symlinked_source_is_copied_as_real_bytes(db_session, identity, source, dest_root, tmp_path):
     """
     `copytree(symlinks=True)` preserved the link, so `_verify_copy` hashed the
     SAME file on both sides — a tautology — and the `--forget-legacy` step this
@@ -732,10 +629,7 @@ def test_a_symlinked_source_is_copied_as_real_bytes(
 
     _run(db_session, source)
 
-    copied = (
-        project_registry.project_dir(_rows(db_session)["Symlinked Project"])
-        / "network.nc"
-    )
+    copied = project_registry.project_dir(_rows(db_session)["Symlinked Project"]) / "network.nc"
     assert not copied.is_symlink(), "the copy must not depend on the source"
     assert copied.read_text(encoding="utf-8") == "irreplaceable"
 
@@ -744,9 +638,7 @@ def test_a_symlinked_source_is_copied_as_real_bytes(
     assert copied.read_text(encoding="utf-8") == "irreplaceable"
 
 
-def test_normalising_modes_never_touches_the_source(
-    db_session, identity, source, dest_root, tmp_path
-):
+def test_normalising_modes_never_touches_the_source(db_session, identity, source, dest_root, tmp_path):
     """`Path.chmod` FOLLOWS symlinks, so the mode normalisation was writing
     into the user's original tree."""
     vault = tmp_path / "vault"
@@ -764,7 +656,6 @@ def test_normalising_modes_never_touches_the_source(
 
 
 # ── The wedge and the resurrection (review finding C4/C5) ────────────────────
-
 
 def _manifest(tmp_path, name="import-manifest-20260101T000000.json"):
     return get_settings().projects_root.parent / "appdata" / name
@@ -785,7 +676,6 @@ def test_a_deleted_project_is_not_re_imported_on_the_next_run(
 
     row = _rows(db_session)["KeepA"]
     import shutil as _shutil
-
     _shutil.rmtree(project_registry.project_dir(row))
     db_session.delete(row)
     db_session.commit()
@@ -810,13 +700,8 @@ def test_a_name_collision_does_not_wedge_the_rest_of_the_run(
     _write_project(source, "ZZZ Innocent")
     # The user already has a project by that name.
     _seed = Project(
-        id=uuid.uuid4(),
-        org_id=_ORG,
-        name="AAA Conflict",
-        created_by=_USER,
-        storage_path="Something Else",
-        created_at=_now(),
-        updated_at=_now(),
+        id=uuid.uuid4(), org_id=_ORG, name="AAA Conflict", created_by=_USER,
+        storage_path="Something Else", created_at=_now(), updated_at=_now(),
     )
     db_session.add(_seed)
     db_session.commit()
@@ -830,7 +715,6 @@ def test_a_name_collision_does_not_wedge_the_rest_of_the_run(
 
 
 # ── _receipt_matches, discriminated (review finding T2) ─────────────────────
-
 
 def test_a_populated_destination_from_another_root_is_not_recognised(
     db_session, identity, source, dest_root, tmp_path, monkeypatch
@@ -875,11 +759,8 @@ def test_a_receipt_from_another_source_root_is_not_recognised(
 
 # ── Defects the FIRST remediation introduced (found by re-review) ────────────
 
-
-@pytest.mark.parametrize(
-    "body",
-    ["[]", "null", '{"records": "oops"}', '{"records": [null]}', "not json at all"],
-)
+@pytest.mark.parametrize("body", ["[]", "null", '{"records": "oops"}',
+                                  '{"records": [null]}', "not json at all"])
 def test_a_malformed_manifest_never_blocks_a_future_import(
     db_session, identity, source, dest_root, tmp_path, body
 ):
@@ -922,9 +803,7 @@ def test_a_parent_imported_in_an_earlier_run_still_adopts_its_child(
     assert rows["Child"].parent_project_id == rows["Parent"].id
 
 
-def test_rebase_copies_a_symlink_as_real_bytes(
-    db_session, identity, tmp_path, dest_root
-):
+def test_rebase_copies_a_symlink_as_real_bytes(db_session, identity, tmp_path, dest_root):
     """
     The first remediation fixed `_stage_and_rename` and left `rebase_row` — the
     one path that delivers E2 for an absolute row, which on the machine this
@@ -936,15 +815,8 @@ def test_rebase_copies_a_symlink_as_real_bytes(
     outside = tmp_path / "checkout" / "old"
     outside.mkdir(parents=True)
     (outside / "network.nc").symlink_to(vault / "real.nc")
-    row = Project(
-        id=uuid.uuid4(),
-        org_id=_ORG,
-        name="3_nodes_system",
-        created_by=_USER,
-        storage_path=str(outside),
-        created_at=_now(),
-        updated_at=_now(),
-    )
+    row = Project(id=uuid.uuid4(), org_id=_ORG, name="3_nodes_system", created_by=_USER,
+                  storage_path=str(outside), created_at=_now(), updated_at=_now())
     db_session.add(row)
     db_session.commit()
 
@@ -955,9 +827,7 @@ def test_rebase_copies_a_symlink_as_real_bytes(
     assert (destination / "network.nc").read_text(encoding="utf-8") == "irreplaceable"
 
 
-def test_the_manifest_is_written_atomically(
-    db_session, identity, source, dest_root, tmp_path
-):
+def test_the_manifest_is_written_atomically(db_session, identity, source, dest_root, tmp_path):
     """It is rewritten after every project and is the only record `--rollback`
     has; a bare `write_text` truncates first, so a kill mid-rewrite loses both
     the rollback record and the ledger for the whole run."""
@@ -989,10 +859,7 @@ def test_both_entry_points_spell_the_source_root_the_same_way(tmp_path):
 
 # ── Final-gate findings ─────────────────────────────────────────────────────
 
-
-def test_a_project_inside_an_org_tree_is_actually_imported(
-    db_session, identity, source, dest_root
-):
+def test_a_project_inside_an_org_tree_is_actually_imported(db_session, identity, source, dest_root):
     """
     End to end for the F1 finding: the classification change is worthless if
     the copy machinery cannot handle a nested source path.
@@ -1002,9 +869,7 @@ def test_a_project_inside_an_org_tree_is_actually_imported(
     nested.mkdir(parents=True)
     (nested / "network.nc").write_text("solved 8760-snapshot network", encoding="utf-8")
     (nested / "chat.jsonl").write_text("{}", encoding="utf-8")
-    (nested / "metadata.json").write_text(
-        json.dumps({"bus_count": 3}), encoding="utf-8"
-    )
+    (nested / "metadata.json").write_text(json.dumps({"bus_count": 3}), encoding="utf-8")
 
     report = _run(db_session, source)
 
@@ -1038,15 +903,8 @@ def test_rebase_does_not_suffix_the_row_out_of_its_own_name(
     outside = tmp_path / "checkout" / "3_nodes_system"
     outside.mkdir(parents=True)
     (outside / "network.nc").write_text("irreplaceable", encoding="utf-8")
-    row = Project(
-        id=uuid.uuid4(),
-        org_id=_ORG,
-        name="3_nodes_system",
-        created_by=_USER,
-        storage_path=str(outside),
-        created_at=_now(),
-        updated_at=_now(),
-    )
+    row = Project(id=uuid.uuid4(), org_id=_ORG, name="3_nodes_system", created_by=_USER,
+                  storage_path=str(outside), created_at=_now(), updated_at=_now())
     db_session.add(row)
     db_session.commit()
 
@@ -1069,23 +927,14 @@ def test_a_failed_rebase_leaves_no_partial_project_at_the_final_name(
     outside = tmp_path / "checkout" / "3_nodes_system"
     outside.mkdir(parents=True)
     (outside / "network.nc").write_text("irreplaceable", encoding="utf-8")
-    row = Project(
-        id=uuid.uuid4(),
-        org_id=_ORG,
-        name="3_nodes_system",
-        created_by=_USER,
-        storage_path=str(outside),
-        created_at=_now(),
-        updated_at=_now(),
-    )
+    row = Project(id=uuid.uuid4(), org_id=_ORG, name="3_nodes_system", created_by=_USER,
+                  storage_path=str(outside), created_at=_now(), updated_at=_now())
     db_session.add(row)
     db_session.commit()
 
     from services import legacy_import
 
-    monkeypatch.setattr(
-        legacy_import, "_verify_copy", lambda *a, **k: "content differs"
-    )
+    monkeypatch.setattr(legacy_import, "_verify_copy", lambda *a, **k: "content differs")
 
     with pytest.raises(OSError):
         rebase_row(db_session, row)
@@ -1111,9 +960,7 @@ def test_rollback_leaves_a_renamed_project_alone(
     _write_project(source, "Belgium Grid")
     report = _run(db_session, source)
     manifest = write_manifest(
-        report,
-        source_root=source,
-        dest_root=dest_root,
+        report, source_root=source, dest_root=dest_root,
         path=tmp_path / "manifest.json",
     )
 

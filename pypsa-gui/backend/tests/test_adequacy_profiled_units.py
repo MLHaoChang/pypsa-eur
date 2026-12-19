@@ -17,7 +17,6 @@ Every ★ test was run against a named broken variant and failed (recorded in
 the plan). M1/M2 pin membership and the scalar sampling path by hash,
 computed on `1bce9da` before any engine edit.
 """
-
 from __future__ import annotations
 
 import hashlib
@@ -42,17 +41,10 @@ BENCH = pathlib.Path(__file__).parent / "benchmark_data"
 
 def _units_csv(path: pathlib.Path) -> list[C.CoptUnit]:
     df = pd.read_csv(path, comment="#")
-    return [
-        C.CoptUnit(
-            str(r["name"]),
-            float(r["capacity_mw"]),
-            float(r["forced_outage_rate"]),
-            "FOR",
-            float(r["mttr_hours"]),
-            path.name,
-        )
-        for _, r in df.iterrows()
-    ]
+    return [C.CoptUnit(str(r["name"]), float(r["capacity_mw"]),
+                       float(r["forced_outage_rate"]), "FOR",
+                       float(r["mttr_hours"]), path.name)
+            for _, r in df.iterrows()]
 
 
 def _rts79_minus_one_400() -> list[C.CoptUnit]:
@@ -67,25 +59,18 @@ def _rts_load() -> np.ndarray:
 
 def _series(arr) -> tuple[pd.Series, pd.Series]:
     idx = pd.RangeIndex(len(arr))
-    return pd.Series(np.asarray(arr, dtype=np.float64), index=idx), pd.Series(
-        1.0, index=idx
-    )
+    return pd.Series(np.asarray(arr, dtype=np.float64), index=idx), pd.Series(1.0, index=idx)
 
 
 def _hand_mixture_lole(dist: C.CapacityDistribution, load, a, q: float) -> float:
     """Σ_h [q·(1 − S(r_h)) + (1−q)·(1 − S(r_h − a_h))] with the SCALAR
     survival function — independent of `mixture_hourly`."""
-    return float(
-        sum(
-            q * (1.0 - dist.survival(float(r)))
-            + (1.0 - q) * (1.0 - dist.survival(float(r - ah)))
-            for r, ah in zip(load, a)
-        )
-    )
+    return float(sum(q * (1.0 - dist.survival(float(r)))
+                     + (1.0 - q) * (1.0 - dist.survival(float(r - ah)))
+                     for r, ah in zip(load, a)))
 
 
 # ── the membership fixture (M1, A4′, A8) ─────────────────────────────────
-
 
 def _m1_network() -> pypsa.Network:
     """A must-take farm, a thermal with a static 0.9, a thermal with an
@@ -98,51 +83,19 @@ def _m1_network() -> pypsa.Network:
         n.add("Carrier", c)
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator", "wind_mt", bus="b", carrier="wind", p_nom=100.0, marginal_cost=0.0
-    )
-    n.add(
-        "Generator",
-        "gas_static",
-        bus="b",
-        carrier="gas",
-        p_nom=80.0,
-        marginal_cost=10.0,
-        p_max_pu=0.9,
-        outage_rate_value=0.10,
-        outage_rate_basis="EFORd",
-        mttr_hours=24.0,
-    )
-    n.add(
-        "Generator",
-        "gas_ones",
-        bus="b",
-        carrier="gas",
-        p_nom=50.0,
-        marginal_cost=12.0,
-        outage_rate_value=0.06,
-        outage_rate_basis="EFORd",
-        mttr_hours=30.0,
-    )
-    n.add(
-        "Generator",
-        "wind_for",
-        bus="b",
-        carrier="wind",
-        p_nom=100.0,
-        marginal_cost=0.0,
-        outage_rate_value=0.10,
-        outage_rate_basis="EFORd",
-        mttr_hours=24.0,
-    )
-    n.add(
-        "Generator",
-        "hydro_const",
-        bus="b",
-        carrier="hydro",
-        p_nom=60.0,
-        marginal_cost=0.0,
-    )
+    n.add("Generator", "wind_mt", bus="b", carrier="wind", p_nom=100.0,
+          marginal_cost=0.0)
+    n.add("Generator", "gas_static", bus="b", carrier="gas", p_nom=80.0,
+          marginal_cost=10.0, p_max_pu=0.9, outage_rate_value=0.10,
+          outage_rate_basis="EFORd", mttr_hours=24.0)
+    n.add("Generator", "gas_ones", bus="b", carrier="gas", p_nom=50.0,
+          marginal_cost=12.0, outage_rate_value=0.06,
+          outage_rate_basis="EFORd", mttr_hours=30.0)
+    n.add("Generator", "wind_for", bus="b", carrier="wind", p_nom=100.0,
+          marginal_cost=0.0, outage_rate_value=0.10,
+          outage_rate_basis="EFORd", mttr_hours=24.0)
+    n.add("Generator", "hydro_const", bus="b", carrier="hydro", p_nom=60.0,
+          marginal_cost=0.0)
     prof = np.tile([0.05, 0.15, 0.35, 0.45], 2)
     n.generators_t.p_max_pu["wind_mt"] = prof
     n.generators_t.p_max_pu["gas_ones"] = np.ones(8)
@@ -153,16 +106,10 @@ def _m1_network() -> pypsa.Network:
 
 def _row_hash(u: C.CoptUnit) -> str:
     prof = u.profile
-    ph = (
-        None
-        if prof is None
-        else hashlib.sha256(
-            np.ascontiguousarray(np.asarray(prof, np.float64)).tobytes()
-        ).hexdigest()[:16]
-    )
+    ph = None if prof is None else hashlib.sha256(
+        np.ascontiguousarray(np.asarray(prof, np.float64)).tobytes()).hexdigest()[:16]
     return hashlib.sha256(
-        repr((u.name, float(u.capacity_mw), float(u.q), ph)).encode()
-    ).hexdigest()[:16]
+        repr((u.name, float(u.capacity_mw), float(u.q), ph)).encode()).hexdigest()[:16]
 
 
 # Computed on 1bce9da (before any engine edit) by scratchpad/m1m2_pins.py.
@@ -173,8 +120,8 @@ def _row_hash(u: C.CoptUnit) -> str:
 # alike, so a unit carrying one is never folded.
 M1_UNCHANGED = {"gas_static": "70ae1a094eccb6af", "gas_ones": "afe1cb4666dd076f"}
 M1_RESIDUAL = "5f4edc3d7480ab0e"
-M1_OLD_WIND_FOR = "827dc271a04917a1"  # profile None — must NOT hold now
-M1_OLD_HYDRO_CONST = "24ad1c55c5c08a04"  # profile None — must NOT hold now
+M1_OLD_WIND_FOR = "827dc271a04917a1"       # profile None — must NOT hold now
+M1_OLD_HYDRO_CONST = "24ad1c55c5c08a04"    # profile None — must NOT hold now
 
 
 def test_M1_membership_pin_and_A4_which_rows_carry_a_profile():
@@ -193,16 +140,13 @@ def test_M1_membership_pin_and_A4_which_rows_carry_a_profile():
         assert _row_hash(by[name]) == h, (name, _row_hash(by[name]))
         assert by[name].profile is None
     res_hash = hashlib.sha256(
-        np.ascontiguousarray(residual.to_numpy(np.float64)).tobytes()
-    ).hexdigest()[:16]
+        np.ascontiguousarray(residual.to_numpy(np.float64)).tobytes()).hexdigest()[:16]
     assert res_hash == M1_RESIDUAL
     assert _row_hash(by["wind_for"]) != M1_OLD_WIND_FOR
     assert _row_hash(by["hydro_const"]) != M1_OLD_HYDRO_CONST
-    np.testing.assert_array_equal(
-        by["wind_for"].profile, np.tile([0.05, 0.15, 0.35, 0.45], 2)
-    )
+    np.testing.assert_array_equal(by["wind_for"].profile, np.tile([0.05, 0.15, 0.35, 0.45], 2))
     np.testing.assert_array_equal(by["hydro_const"].profile, np.full(8, 0.8))
-    assert "wind_mt" not in by  # still must-take
+    assert "wind_mt" not in by                    # still must-take
 
 
 def test_a_NaN_hour_is_availability_zero_at_attachment():
@@ -225,7 +169,6 @@ def test_series_is_informative_is_not_identically_one():
 
 # ── A1: the MC uses the profile ──────────────────────────────────────────
 
-
 def test_A1_the_MC_samples_outages_ON_the_series():
     """★ A1: one 100 MW unit, q = 0.5, profile [1,0,1,0], residual 60 MW —
     hours 1 and 3 are short with probability 1 (the series is 0 there, up or
@@ -233,10 +176,9 @@ def test_A1_the_MC_samples_outages_ON_the_series():
 
     Bite (verified): ignore the profile → hours 1, 3 short with ≈ 0.5.
     """
-    u = C.CoptUnit(
-        "p", 100.0, 0.5, "FOR", 2.0, "x", profile=np.array([1.0, 0.0, 1.0, 0.0])
-    )
-    cap = M.sample_capacity([u], 4, 4000, seed=7)  # (draws, H)
+    u = C.CoptUnit("p", 100.0, 0.5, "FOR", 2.0, "x",
+                   profile=np.array([1.0, 0.0, 1.0, 0.0]))
+    cap = M.sample_capacity([u], 4, 4000, seed=7)          # (draws, H)
     assert cap.shape == (4000, 4)
     assert (cap[:, 1] == 0.0).all() and (cap[:, 3] == 0.0).all()
     short0 = float((cap[:, 0] < 60.0).mean())
@@ -278,7 +220,6 @@ def test_M2_scalar_sampling_path_is_byte_identical():
 
 # ── A12 / A13: the vectorised evaluators and their cost ──────────────────
 
-
 def test_A12_vectorised_survival_and_shortfall_equal_the_scalar_pair():
     """★ A12: on the RBTS table, `survival_vec` / `expected_shortfall_vec`
     equal the scalar methods to 1e-12 on grid points, the 1e-12 edge,
@@ -290,37 +231,20 @@ def test_A12_vectorised_survival_and_shortfall_equal_the_scalar_pair():
     """
     dist = C.build_copt(_units_csv(BENCH / "rbts_units.csv"), 1.0)
     n = len(dist.probs)
-    xs = np.concatenate(
-        [
-            # …and it must be checked where the grid point CARRIES mass: on RBTS
-            # 200 = one 40 MW unit down (P ≈ 0.02); at 1 or 40 the state is empty
-            # and a wrong index reads an identical value.
-            [
-                -5.0,
-                0.0,
-                1e-9,
-                0.5,
-                1.0,
-                1.0 - 1e-13,
-                1.0 + 5e-13,
-                2.0,
-                40.0,
-                40.5,
-                200.0 + 5e-13,
-                220.0 + 5e-13,
-                240.0 + 5e-13,
-            ],
-            np.arange(0, n + 3, dtype=float),  # every grid point and past the table
-            [n - 1e-13, n + 0.5, 1e9],
-        ]
-    )
+    xs = np.concatenate([
+        # …and it must be checked where the grid point CARRIES mass: on RBTS
+        # 200 = one 40 MW unit down (P ≈ 0.02); at 1 or 40 the state is empty
+        # and a wrong index reads an identical value.
+        [-5.0, 0.0, 1e-9, 0.5, 1.0, 1.0 - 1e-13, 1.0 + 5e-13, 2.0, 40.0, 40.5,
+         200.0 + 5e-13, 220.0 + 5e-13, 240.0 + 5e-13],
+        np.arange(0, n + 3, dtype=float),          # every grid point and past the table
+        [n - 1e-13, n + 0.5, 1e9],
+    ])
     s_vec = dist.survival_vec(xs)
     es_vec = dist.expected_shortfall_vec(xs)
     for x, sv, ev in zip(xs, s_vec, es_vec):
         assert abs(sv - dist.survival(float(x))) < 1e-12, x
-        assert abs(ev - dist.expected_shortfall(float(x))) < 1e-12 * max(
-            1.0, abs(ev)
-        ), x
+        assert abs(ev - dist.expected_shortfall(float(x))) < 1e-12 * max(1.0, abs(ev)), x
     load = np.asarray(rbts_load.build_hourly_load(185.0), dtype=np.float64)
     res, w = _series(load)
     got = C.hourly_adequacy(dist, res, weights=w)
@@ -336,25 +260,14 @@ def test_A13_the_256_state_mixture_on_a_300_unit_table_is_under_a_second():
     review, finding 5). The gate is 1 s.
     """
     rng = np.random.default_rng(12)
-    units = [
-        C.CoptUnit(f"u{i}", float(rng.integers(5, 41)), 0.05, "FOR", 50.0, "x")
-        for i in range(300)
-    ]
+    units = [C.CoptUnit(f"u{i}", float(rng.integers(5, 41)), 0.05, "FOR", 50.0, "x")
+             for i in range(300)]
     dist = C.build_copt(units, 1.0)
     H = 8760
     hrs = np.arange(H)
-    mixed = [
-        C.CoptUnit(
-            f"p{i}",
-            150.0,
-            0.05,
-            "FOR",
-            40.0,
-            "x",
-            profile=np.clip(0.55 + 0.45 * np.cos(2 * np.pi * hrs / H + i), 0, 1),
-        )
-        for i in range(8)
-    ]
+    mixed = [C.CoptUnit(f"p{i}", 150.0, 0.05, "FOR", 40.0, "x",
+                        profile=np.clip(0.55 + 0.45 * np.cos(2 * np.pi * hrs / H + i), 0, 1))
+             for i in range(8)]
     residual = 0.6 * dist.mean() + 0.35 * dist.mean() * np.cos(2 * np.pi * hrs / H)
     t0 = time.perf_counter()
     lolp, eue = C.mixture_hourly(dist, residual, mixed)
@@ -384,27 +297,16 @@ def test_a_unit_available_nowhere_costs_no_mixture_state():
     """
     H = 24
     hrs = np.arange(H)
-    table = [
-        C.CoptUnit("t1", 120.0, 0.08, "FOR", 40.0, "x"),
-        C.CoptUnit("t2", 90.0, 0.05, "FOR", 40.0, "x"),
-    ]
+    table = [C.CoptUnit("t1", 120.0, 0.08, "FOR", 40.0, "x"),
+             C.CoptUnit("t2", 90.0, 0.05, "FOR", 40.0, "x")]
     dist = C.build_copt(table, 1.0)
-    real = [
-        C.CoptUnit(
-            f"p{i}",
-            60.0,
-            0.06,
-            "FOR",
-            30.0,
-            "x",
-            profile=np.clip(0.5 + 0.4 * np.cos(2 * np.pi * hrs / H + i), 0, 1),
-        )
-        for i in range(2)
-    ]
+    real = [C.CoptUnit(f"p{i}", 60.0, 0.06, "FOR", 30.0, "x",
+                       profile=np.clip(0.5 + 0.4 * np.cos(2 * np.pi * hrs / H + i),
+                                       0, 1))
+            for i in range(2)]
     # The all-NaN column's image: zero availability, a real outage rate.
-    silent = C.CoptUnit(
-        "all_nan_column", 200.0, 0.10, "FOR", 30.0, "x", profile=np.zeros(H)
-    )
+    silent = C.CoptUnit("all_nan_column", 200.0, 0.10, "FOR", 30.0, "x",
+                        profile=np.zeros(H))
     residual = np.full(H, 200.0)
 
     base_l, base_e = C.mixture_hourly(dist, residual, real)
@@ -433,12 +335,10 @@ def test_a_unit_available_nowhere_costs_no_mixture_state():
         C.itertools = monkey
     assert calls == [2 ** len(real)], (
         f"{calls} states enumerated for {len(real)} real units plus one that "
-        "is available nowhere"
-    )
+        "is available nowhere")
 
 
 # ── A3′ / A7: the COPT mixes exactly; continuity at the constant boundary ─
-
 
 def test_A3_the_COPT_mixes_exactly_and_is_neither_netting_nor_today():
     """★ A3′: RTS-79 minus one 400 MW unit plus a 500 MW q = 0.05 unit on a
@@ -460,14 +360,10 @@ def test_A3_the_COPT_mixes_exactly_and_is_neither_netting_nor_today():
     hand = _hand_mixture_lole(table, load, prof * 500.0, 0.05)
     assert abs(got["metrics"]["lole_hours"] - hand) < 1e-12
     assert got["metrics"]["lole_hours"] == pytest.approx(3.9746, abs=5e-4)
-    netting = C.hourly_adequacy(table, res - 0.95 * prof * 500.0, weights=w)[
-        "lole_hours"
-    ]
+    netting = C.hourly_adequacy(table, res - 0.95 * prof * 500.0, weights=w)["lole_hours"]
     today = C.hourly_adequacy(
         C.build_copt(thermal + [C.CoptUnit("u", 500.0, 0.05, "FOR", 40.0, "x")], 1.0),
-        res,
-        weights=w,
-    )["lole_hours"]
+        res, weights=w)["lole_hours"]
     assert netting == pytest.approx(1.28, abs=0.01)
     assert today == pytest.approx(3.88, abs=0.01)
     assert [u.name for u in got["split"].mixed] == ["u"]
@@ -487,28 +383,12 @@ def _rts_network(level_series: np.ndarray) -> pypsa.Network:
     n.add("Load", "l", bus="b")
     n.loads_t.p_set["l"] = load
     for u in thermal:
-        n.add(
-            "Generator",
-            u.name,
-            bus="b",
-            carrier="coal",
-            p_nom=u.capacity_mw,
-            marginal_cost=10.0,
-            outage_rate_value=u.q,
-            outage_rate_basis="FOR",
-            mttr_hours=u.mttr_hours,
-        )
-    n.add(
-        "Generator",
-        "u",
-        bus="b",
-        carrier="coal",
-        p_nom=500.0,
-        marginal_cost=5.0,
-        outage_rate_value=0.05,
-        outage_rate_basis="FOR",
-        mttr_hours=40.0,
-    )
+        n.add("Generator", u.name, bus="b", carrier="coal", p_nom=u.capacity_mw,
+              marginal_cost=10.0, outage_rate_value=u.q, outage_rate_basis="FOR",
+              mttr_hours=u.mttr_hours)
+    n.add("Generator", "u", bus="b", carrier="coal", p_nom=500.0,
+          marginal_cost=5.0, outage_rate_value=0.05, outage_rate_basis="FOR",
+          mttr_hours=40.0)
     n.generators_t.p_max_pu["u"] = level_series
     return n
 
@@ -541,7 +421,7 @@ def test_A7_attribution_is_continuous_at_the_constant_boundary_and_exact():
     lv, dv, an_v = out["varying"]
     assert abs(lv - lc) / lc < 1e-3, (lc, lv)
     assert abs(dv - dc) / dc < 5e-3, (dc, dv)
-    assert lc == pytest.approx(11.77, abs=0.01)  # not 3.877 (at cap)
+    assert lc == pytest.approx(11.77, abs=0.01)         # not 3.877 (at cap)
     # The varying row IS EUE(mixture) − EUE(s ≡ 1):
     split = an_v["split"]
     r = an_v["residual"].to_numpy(dtype=np.float64)
@@ -551,7 +431,6 @@ def test_A7_attribution_is_continuous_at_the_constant_boundary_and_exact():
 
 
 # ── A5′: expectation, pooled over per-draw means ─────────────────────────
-
 
 def test_A5_sampled_availability_matches_its_expectation_pooled_and_per_hour():
     """★ A5′ (v2.1 C3): q = 0.05, D = 2000, H = 8760, seed pinned. The mean
@@ -569,7 +448,7 @@ def test_A5_sampled_availability_matches_its_expectation_pooled_and_per_hour():
     prof = np.clip(0.55 + 0.45 * np.cos(2 * np.pi * hrs / H), 0, 1)
     a = prof * cap
     u = C.CoptUnit("p", cap, q, "FOR", 24.0, "x", profile=prof)
-    s = M.sample_capacity([u], H, D, seed=20260902).astype(np.float64)  # (D, H)
+    s = M.sample_capacity([u], H, D, seed=20260902).astype(np.float64)   # (D, H)
     diff = s - (1.0 - q) * a[None, :]
     per_draw = diff.mean(axis=1)
     se = float(per_draw.std(ddof=1) / math.sqrt(D))
@@ -578,14 +457,11 @@ def test_A5_sampled_availability_matches_its_expectation_pooled_and_per_hour():
     se_h = a * math.sqrt(q * (1.0 - q) / D)
     diff_h = np.abs(diff.mean(axis=0))
     pos = a > 0
-    assert (diff_h[pos] <= 4.87 * se_h[pos]).all(), float(
-        (diff_h[pos] / se_h[pos]).max()
-    )
+    assert (diff_h[pos] <= 4.87 * se_h[pos]).all(), float((diff_h[pos] / se_h[pos]).max())
     assert (diff_h[~pos] == 0.0).all()
 
 
 # ── the cap, the split, and the refusal ──────────────────────────────────
-
 
 def test_split_fleet_mixes_the_largest_and_nets_the_rest_and_says_so():
     """Beyond `K_EXACT` the smallest-mean profiled units are netted at
@@ -595,18 +471,9 @@ def test_split_fleet_mixes_the_largest_and_nets_the_rest_and_says_so():
     hrs = np.arange(H)
     load = np.full(H, 300.0)
     table = [C.CoptUnit(f"t{i}", 100.0, 0.05, "FOR", 50.0, "x") for i in range(3)]
-    prof = [
-        C.CoptUnit(
-            f"p{i}",
-            50.0,
-            0.1,
-            "FOR",
-            24.0,
-            "x",
-            profile=np.clip(0.9 - 0.1 * i + 0.05 * np.sin(hrs + i), 0, 1),
-        )
-        for i in range(4)
-    ]
+    prof = [C.CoptUnit(f"p{i}", 50.0, 0.1, "FOR", 24.0, "x",
+                       profile=np.clip(0.9 - 0.1 * i + 0.05 * np.sin(hrs + i), 0, 1))
+            for i in range(4)]
     res, w = _series(load)
     an = C.screening_analysis(table + prof, res, weights=w, voll=0.0, k_exact=2)
     split = an["split"]
@@ -628,9 +495,8 @@ def test_split_fleet_mixes_the_largest_and_nets_the_rest_and_says_so():
     # (shipped-code review, finding 8 — the old line was vacuous).
     for u in an["split"].netted:
         r = an["residual"].to_numpy(dtype=float)
-        _l, perfect = C.mixture_hourly(
-            an["dist"], r - u.q * C._availability_mw(u, len(r)), an["split"].mixed
-        )
+        _l, perfect = C.mixture_hourly(an["dist"], r - u.q * C._availability_mw(u, len(r)),
+                                       an["split"].mixed)
         assert float(perfect.sum()) <= an["metrics"]["eue_mwh"] + 1e-9
 
 
@@ -658,26 +524,18 @@ def test_an_unprofiled_fleet_is_unchanged_through_screening_analysis():
 
 # ── A8: ELCC nameplate ───────────────────────────────────────────────────
 
-
 def test_A8_elcc_nameplate_is_the_best_hour_and_zero_peak_is_excluded():
     """A8 (pin): a profiled unit's bracket top is `max_h(a_{i,h})` — never a
     (1−q)-derated figure — in `_resolve` and in the candidates; a zero-peak
     profile is not a candidate (as the vre branch already excludes it)."""
-    u = C.CoptUnit("p", 200.0, 0.1, "FOR", 24.0, "x", profile=np.array([0.2, 0.6, 0.4]))
+    u = C.CoptUnit("p", 200.0, 0.1, "FOR", 24.0, "x",
+                   profile=np.array([0.2, 0.6, 0.4]))
     assert E.unit_nameplate_mw(u) == pytest.approx(120.0)
     assert E.unit_nameplate_mw(C.CoptUnit("t", 200.0, 0.1)) == 200.0
     n = _m1_network()
-    n.add(
-        "Generator",
-        "wind_zero",
-        bus="b",
-        carrier="wind",
-        p_nom=100.0,
-        marginal_cost=0.0,
-        outage_rate_value=0.10,
-        outage_rate_basis="EFORd",
-        mttr_hours=24.0,
-    )
+    n.add("Generator", "wind_zero", bus="b", carrier="wind", p_nom=100.0,
+          marginal_cost=0.0, outage_rate_value=0.10,
+          outage_rate_basis="EFORd", mttr_hours=24.0)
     n.generators_t.p_max_pu["wind_zero"] = np.zeros(8)
     cands = {r["name"]: r for r in E.elcc_candidates(n)}
     assert cands["wind_for"]["nameplate_mw"] == pytest.approx(45.0)
@@ -694,7 +552,6 @@ def test_A8_elcc_nameplate_is_the_best_hour_and_zero_peak_is_excluded():
 
 # ── A6′: the margin credits the same expectation ─────────────────────────
 
-
 def test_A6_the_margin_derate_is_the_window_mean_of_the_same_expectation():
     """A6′ (pin, not a bite): the reserve margin's `derate` for the varying
     farm equals `mean((1−q)·profile over the gross window)` — the margin is
@@ -708,17 +565,13 @@ def test_A6_the_margin_derate_is_the_window_mean_of_the_same_expectation():
     assert facts is not None
     rows = [a for a in facts["stash"]["assets"] if a["name"] == "wind_for"]
     assert rows, facts["stash"]["assets"]
-    win = peak_window(
-        n.loads_t.p_set.sum(axis=1)
-        if not n.loads_t.p_set.empty
-        else pd.Series(100.0, index=n.snapshots)
-    )
+    win = peak_window(n.loads_t.p_set.sum(axis=1) if not n.loads_t.p_set.empty
+                      else pd.Series(100.0, index=n.snapshots))
     expect = 0.9 * float(n.generators_t.p_max_pu["wind_for"].reindex(win).mean())
     assert rows[0]["derate"] == pytest.approx(expect)
 
 
 # ── the route ────────────────────────────────────────────────────────────
-
 
 def test_the_copt_route_discloses_profile_units_and_counts_must_take_from_the_walk():
     """★ A11′'s unit half: on 12a's two-farm fixture, `GET /results/copt`
@@ -733,13 +586,10 @@ def test_the_copt_route_discloses_profile_units_and_counts_must_take_from_the_wa
     out = R.get_copt()
     prof = [0.05, 0.15, 0.35, 0.45] * 2
 
-    def surv(x):  # gas1 alone: 80 MW, q = 0.10
+    def surv(x):                      # gas1 alone: 80 MW, q = 0.10
         return 1.0 if x <= 0 else (0.9 if x <= 80.0 else 0.0)
-
-    expected = sum(
-        0.1 * (1.0 - surv(100.0 - 100.0 * p)) + 0.9 * (1.0 - surv(100.0 - 200.0 * p))
-        for p in prof
-    )
+    expected = sum(0.1 * (1.0 - surv(100.0 - 100.0 * p))
+                   + 0.9 * (1.0 - surv(100.0 - 200.0 * p)) for p in prof)
     assert out["metrics"]["lole_hours"] == pytest.approx(expected, abs=1e-9)
     assert out["fleet"]["profile_units"] == ["wind_with_for"]
     assert out["fleet"]["netted_beyond_cap"] == []
@@ -749,7 +599,7 @@ def test_the_copt_route_discloses_profile_units_and_counts_must_take_from_the_wa
     assert "wind_with_for" in out["fidelity_note"]
     assert {r["name"] for r in out["per_mode"]} == {"gas1", "wind_with_for"}
     assert not any("note" in r for r in out["per_mode"])
-    assert out["fidelity"] == "analytic_convolution"  # the enum is untouched
+    assert out["fidelity"] == "analytic_convolution"   # the enum is untouched
 
 
 def test_a_NON_FINITE_hour_in_the_series_is_availability_zero_and_serves():
@@ -778,9 +628,7 @@ def test_a_NON_FINITE_hour_in_the_series_is_availability_zero_and_serves():
     u = {x.name: x for x in units}["wind_with_for"]
     assert np.isfinite(u.profile).all()
     assert u.profile[1] == 0.0 and u.profile[3] == 0.0 and u.profile[5] == 0.0
-    assert math.isfinite(unit_nameplate_mw(u)) and unit_nameplate_mw(
-        u
-    ) == pytest.approx(45.0)
+    assert math.isfinite(unit_nameplate_mw(u)) and unit_nameplate_mw(u) == pytest.approx(45.0)
     PyPSAService.set_network(n)
     out = R.get_copt()
     assert math.isfinite(out["metrics"]["lole_hours"])

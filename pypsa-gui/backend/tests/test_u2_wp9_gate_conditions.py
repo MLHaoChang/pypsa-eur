@@ -13,7 +13,6 @@ Gate note: docs/superpowers/notes/2026-10-12-u2-wp9-gate.md (S2, V2).
 
 V1 (the bill-note scan) is `test_decision_vocabulary_parity.py`'s.
 """
-
 from __future__ import annotations
 
 import threading
@@ -53,8 +52,7 @@ def _hdf_error(monkeypatch, on_read=None):
 
 
 def test_a_precheck_failure_while_a_run_now_holds_the_base_is_409_study_running(
-    client, api_project, studies_on, fake, monkeypatch, project_row
-):
+        client, api_project, studies_on, fake, monkeypatch, project_row):
     from services.study import runner as R
 
     name = "v2-race"
@@ -82,8 +80,7 @@ def test_a_precheck_failure_while_a_run_now_holds_the_base_is_409_study_running(
 
 
 def test_a_precheck_failure_without_a_run_is_a_typed_error(
-    client, api_project, studies_on, fake, monkeypatch
-):
+        client, api_project, studies_on, fake, monkeypatch):
     name = "v2-typed"
     sid = _run(client, api_project, name)
     _hdf_error(monkeypatch)
@@ -93,15 +90,11 @@ def test_a_precheck_failure_without_a_run_is_a_typed_error(
     assert detail["error_kind"] == "findings_unreadable", detail
     assert "re-run the study" in detail["message"].lower()
     never = client.get(f"/api/projects/{name}/studies/{sid}/findings/tornado")
-    assert (
-        never.status_code == 404
-        and never.json()["detail"]["error_kind"] == "tornado_never_run"
-    )
+    assert never.status_code == 404 and never.json()["detail"]["error_kind"] == "tornado_never_run"
 
 
 def test_the_worker_does_not_value_the_centre_a_second_time(
-    client, api_project, studies_on, fake, monkeypatch
-):
+        client, api_project, studies_on, fake, monkeypatch):
     """
     V2 (b): the pre-check values every centre case (≈ the findings GET); the
     worker's `run_tornado` reuses them instead of valuing them again (the
@@ -131,7 +124,6 @@ def test_the_worker_does_not_value_the_centre_a_second_time(
 
 # ── V3: recorded or fixed (gate U2-WP9 N2, N6, N8, G7) ───────────────────
 
-
 def _stored_case_on_the_engine(vom: float, grant: float):
     """
     The S8 stored case as the engine would hand it to the formula view, with a
@@ -144,45 +136,24 @@ def _stored_case_on_the_engine(vom: float, grant: float):
 
     from models.study import InvestmentCase
 
-    raw = json.loads(
-        (
-            pathlib.Path(__file__).resolve().parent
-            / "fixtures"
-            / "pre_u2_study"
-            / "case.json"
-        ).read_text(encoding="utf-8")
-    )
+    raw = json.loads((pathlib.Path(__file__).resolve().parent / "fixtures" / "pre_u2_study"
+                      / "case.json").read_text(encoding="utf-8"))
     raw.pop("available", None)
     case = InvestmentCase.model_validate(raw)
-    years = [
-        y.model_copy(update={"opex_variable": 0.0 if y.year == 0 else vom})
-        for y in case.years
-    ]
+    years = [y.model_copy(update={"opex_variable": 0.0 if y.year == 0 else vom}) for y in case.years]
     case = case.model_copy(update={"engine": "finance_engine", "years": years})
     n = len(years)
-    op = [
-        0.0 if y.year == 0 else y.savings - y.opex_fixed - y.opex_variable
-        for y in years
-    ]
+    op = [0.0 if y.year == 0 else y.savings - y.opex_fixed - y.opex_variable for y in years]
     grants = [grant if y.year == 1 else 0.0 for y in years]
     capex = [y.capex for y in years]
     repl = [y.replacements for y in years]
     term = [y.salvage for y in years]
     cash = [op[t] + term[t] - capex[t] - repl[t] + grants[t] for t in range(n)]
     rate = case.discount_rate
-    series = {
-        "engine": "finance_engine",
-        "case_id": case.case_id,
-        "rate": rate,
-        "years": list(range(n)),
-        "capex": capex,
-        "replacements": repl,
-        "operating": op,
-        "terminal": term,
-        "grants": grants,
-        "cash": cash,
-        "npv": sum(c / (1 + rate) ** t for t, c in enumerate(cash)),
-    }
+    series = {"engine": "finance_engine", "case_id": case.case_id, "rate": rate,
+              "years": list(range(n)), "capex": capex, "replacements": repl, "operating": op,
+              "terminal": term, "grants": grants, "cash": cash,
+              "npv": sum(c / (1 + rate) ** t for t, c in enumerate(cash))}
     return case, series
 
 
@@ -245,19 +216,11 @@ def test_no_user_facing_sentence_says_library():
 
     from services.study import report as R
 
-    words = [
-        s
-        for s in list(R.HELP.values()) + [t for _p, t in R._PREFIX_HELP]
-        if re.search(r"\blibrary\b", s, re.I)
-    ]
+    words = [s for s in list(R.HELP.values()) + [t for _p, t in R._PREFIX_HELP]
+             if re.search(r"\blibrary\b", s, re.I)]
     assert words == []
-    ts = (
-        pathlib.Path(__file__).resolve().parents[2]
-        / "frontend"
-        / "src"
-        / "utils"
-        / "decisionVocabulary.ts"
-    ).read_text(encoding="utf-8")
+    ts = (pathlib.Path(__file__).resolve().parents[2] / "frontend" / "src" / "utils"
+          / "decisionVocabulary.ts").read_text(encoding="utf-8")
     fidelity = re.search(r"screening: '([^']*)'", ts).group(1)
     assert "library" not in fidelity.lower()
 
@@ -269,9 +232,7 @@ def test_the_provenance_shows_the_defaults_version_label():
 
     report = _report(ledger=_ledger())
     html = render_html.render_html(report, charts={})
-    assert (
-        "<th>defaults_version</th>" in html and "<th>library_version</th>" not in html
-    )
+    assert "<th>defaults_version</th>" in html and "<th>library_version</th>" not in html
     import io
 
     import docx
@@ -280,8 +241,6 @@ def test_the_provenance_shows_the_defaults_version_label():
     doc = docx.Document(io.BytesIO(render_docx.render_docx(report, charts={})))
     cells = [c.text for t in doc.tables for r in t.rows for c in r.cells]
     assert "defaults_version" in cells and "library_version" not in cells
-    wb = openpyxl.load_workbook(
-        io.BytesIO(report_xlsx.write_report_xlsx(report, {}, _ledger()))
-    )
+    wb = openpyxl.load_workbook(io.BytesIO(report_xlsx.write_report_xlsx(report, {}, _ledger())))
     keys = [r[0].value for r in wb["Provenance"].iter_rows(min_row=2)]
     assert "defaults_version" in keys and "library_version" not in keys

@@ -22,7 +22,6 @@ Two things about how the comparison is made:
   arrive as `fastapi.params.Query` objects rather than `None`; `wants_slice`
   handles that on both sides identically, which is why it moved with the body.
 """
-
 from __future__ import annotations
 
 import json
@@ -53,12 +52,8 @@ def _assert_seam(handler_out, compute_out, *, label: str):
             f"{label}: handler returned 204 but compute returned a payload"
         )
         return
-    assert compute_out is not None, (
-        f"{label}: compute returned None but handler had a payload"
-    )
-    assert _canon(handler_out) == _canon(compute_out), (
-        f"{label}: payloads differ across the seam"
-    )
+    assert compute_out is not None, f"{label}: compute returned None but handler had a payload"
+    assert _canon(handler_out) == _canon(compute_out), f"{label}: payloads differ across the seam"
 
 
 def _cfg():
@@ -68,11 +63,8 @@ def _cfg():
 def test_cost_breakdown(golden):
     from services.results.cost_breakdown import compute_cost_breakdown
 
-    _assert_seam(
-        R.get_cost_breakdown(),
-        compute_cost_breakdown(golden, _cfg()),
-        label="cost_breakdown",
-    )
+    _assert_seam(R.get_cost_breakdown(), compute_cost_breakdown(golden, _cfg()),
+                 label="cost_breakdown")
 
 
 def test_asset_economics(golden):
@@ -153,11 +145,8 @@ def test_line_duals(golden):
 def test_curtailment(golden):
     from services.results.curtailment import compute_curtailment
 
-    _assert_seam(
-        R.get_curtailment(),
-        compute_curtailment(golden, None, None),
-        label="curtailment",
-    )
+    _assert_seam(R.get_curtailment(), compute_curtailment(golden, None, None),
+                 label="curtailment")
 
 
 def test_unit_commitment(golden):
@@ -173,9 +162,8 @@ def test_unit_commitment(golden):
 def test_statistics(golden):
     from services.results.statistics import compute_statistics
 
-    _assert_seam(
-        R.get_statistics(), compute_statistics(golden, _cfg()), label="statistics"
-    )
+    _assert_seam(R.get_statistics(), compute_statistics(golden, _cfg()),
+                 label="statistics")
 
 
 def test_load_results(golden):
@@ -183,9 +171,7 @@ def test_load_results(golden):
 
     _assert_seam(
         R.get_load_results(source="lopf"),
-        compute_load_results(
-            golden, _cfg(), "lopf", None, None, result_df=R._result_df
-        ),
+        compute_load_results(golden, _cfg(), "lopf", None, None, result_df=R._result_df),
         label="loads",
     )
 
@@ -202,9 +188,7 @@ def test_load_frame_helpers(golden):
 
     a = R.lp_scaled_load_frame(golden, _cfg(), "lopf")
     b = lp_scaled_load_frame(golden, _cfg(), "lopf", result_df=R._result_df)
-    assert (a is None and b is None) or a.equals(b), (
-        "lp_scaled_load_frame differs across the seam"
-    )
+    assert (a is None and b is None) or a.equals(b), "lp_scaled_load_frame differs across the seam"
 
 
 def test_the_arithmetic_runs_with_no_router_state_at_all(golden):
@@ -231,27 +215,19 @@ def test_billing_and_cfe_score_without_a_commercial_config(golden):
     from services.results.billing import compute_billing
     from services.results.cfe_score import compute_cfe_score
 
-    _assert_seam(
-        R.get_billing(),
-        compute_billing(golden, _cfg(), result_df=R._result_df),
-        label="billing",
-    )
-    _assert_seam(
-        R.get_cfe_score(),
-        compute_cfe_score(golden, _cfg(), result_df=R._result_df),
-        label="cfe_score",
-    )
+    _assert_seam(R.get_billing(), compute_billing(golden, _cfg(), result_df=R._result_df),
+                 label="billing")
+    _assert_seam(R.get_cfe_score(), compute_cfe_score(golden, _cfg(), result_df=R._result_df),
+                 label="cfe_score")
 
 
 def test_value_flows_without_a_commercial_config(golden):
     """P3 WP3.4: no commercial config — 204 / None on both sides."""
     from services.results.value_flows import compute_value_flows
 
-    _assert_seam(
-        R.get_value_flows(),
-        compute_value_flows(golden, _cfg(), result_df=R._result_df),
-        label="value_flows",
-    )
+    _assert_seam(R.get_value_flows(),
+                 compute_value_flows(golden, _cfg(), result_df=R._result_df),
+                 label="value_flows")
 
 
 def test_investment_case_report_before_a_run(golden):

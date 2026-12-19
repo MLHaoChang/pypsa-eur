@@ -31,7 +31,6 @@ Bites (each verified red against the named removal):
   negative LOLE;
 * the margin's range test → `test_margin_treats_*` prices the unit.
 """
-
 from __future__ import annotations
 
 import dataclasses
@@ -47,13 +46,8 @@ from models import schemas as S
 from services.adequacy import copt as C
 from services.adequacy.occurrence import OutageRateError, rate_is_usable
 
-MODELS = [
-    S.GeneratorCreate,
-    S.StorageUnitCreate,
-    S.StoreCreate,
-    S.LinkCreate,
-    S.LineCreate,
-]
+MODELS = [S.GeneratorCreate, S.StorageUnitCreate, S.StoreCreate,
+          S.LinkCreate, S.LineCreate]
 BAD = [-0.1, 1.0, 1.5, float("nan"), float("inf"), float("-inf")]
 
 
@@ -73,60 +67,30 @@ def _network(rate: float | None = 0.1, *, with_bad: bool = True) -> pypsa.Networ
     n.set_snapshots(pd.date_range("2030-01-01", periods=8, freq="h"))
     n.add("Bus", "b", carrier="AC")
     n.add("Carrier", "gas")
-    n.add(
-        "Generator",
-        "good",
-        bus="b",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=10.0,
-        outage_rate_value=0.1,
-        outage_rate_basis="EFORd",
-        mttr_hours=24.0,
-    )
+    n.add("Generator", "good", bus="b", carrier="gas", p_nom=100.0,
+          marginal_cost=10.0, outage_rate_value=0.1, outage_rate_basis="EFORd",
+          mttr_hours=24.0)
     if with_bad:
         # Written straight to the frame — the bundle / netCDF path the
         # schemas never see.
-        n.add(
-            "Generator",
-            "bad",
-            bus="b",
-            carrier="gas",
-            p_nom=100.0,
-            marginal_cost=12.0,
-            outage_rate_value=rate,
-            outage_rate_basis="EFORd",
-            mttr_hours=24.0,
-        )
+        n.add("Generator", "bad", bus="b", carrier="gas", p_nom=100.0,
+              marginal_cost=12.0, outage_rate_value=rate,
+              outage_rate_basis="EFORd", mttr_hours=24.0)
     n.add("Load", "l", bus="b", p_set=150.0)
     return n
 
 
 # ── the predicate ─────────────────────────────────────────────────────────
 
-
-@pytest.mark.parametrize(
-    "v,ok",
-    [
-        (0.0, True),
-        (0.5, True),
-        (0.999, True),
-        (1.0, False),
-        (1.5, False),
-        (-0.1, False),
-        (float("nan"), False),
-        (float("inf"), False),
-        ("0.2", True),
-        ("x", False),
-        (None, False),
-    ],
-)
+@pytest.mark.parametrize("v,ok", [(0.0, True), (0.5, True), (0.999, True),
+                                  (1.0, False), (1.5, False), (-0.1, False),
+                                  (float("nan"), False), (float("inf"), False),
+                                  ("0.2", True), ("x", False), (None, False)])
 def test_rate_is_usable(v, ok):
     assert rate_is_usable(v) is ok
 
 
 # ── schema ────────────────────────────────────────────────────────────────
-
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda m: m.__name__)
 @pytest.mark.parametrize("bad", BAD, ids=lambda v: repr(v))
@@ -149,50 +113,32 @@ def test_schema_keeps_null_and_the_unit_interval(model):
 
 def test_create_route_refuses_and_names_the_field(client, install_network):
     install_network(_network(with_bad=False))
-    r = client.post(
-        "/api/network/generators",
-        json={
-            "name": "x",
-            "bus": "b",
-            "carrier": "gas",
-            "p_nom": 10.0,
-            "outage_rate_value": 1.5,
-        },
-    )
+    r = client.post("/api/network/generators",
+                    json={"name": "x", "bus": "b", "carrier": "gas",
+                          "p_nom": 10.0, "outage_rate_value": 1.5})
     assert r.status_code == 422, r.text
     assert "outage_rate_value" in r.text
-    r = client.post(
-        "/api/network/generators",
-        json={
-            "name": "x",
-            "bus": "b",
-            "carrier": "gas",
-            "p_nom": 10.0,
-            "outage_rate_value": 0.2,
-        },
-    )
+    r = client.post("/api/network/generators",
+                    json={"name": "x", "bus": "b", "carrier": "gas",
+                          "p_nom": 10.0, "outage_rate_value": 0.2})
     assert r.status_code in (200, 201), r.text
 
 
 # ── bulk ──────────────────────────────────────────────────────────────────
 
-
-@pytest.mark.parametrize("bad", [-0.1, 1.0, 1.5, "nan", "inf"], ids=lambda v: repr(v))
-def test_bulk_refuses_a_rate_outside_the_unit_interval(client, install_network, bad):
+@pytest.mark.parametrize("bad", [-0.1, 1.0, 1.5, "nan", "inf"],
+                         ids=lambda v: repr(v))
+def test_bulk_refuses_a_rate_outside_the_unit_interval(client, install_network,
+                                                        bad):
     """★ `PATCH /_bulk` numeric path. Strings "nan"/"inf" pass `float()`
     and the finite-default rule does not know this custom column.
 
     Bite (verified): drop the `outage_rate_value` clause — 200, written."""
     n = _network(with_bad=False)
     install_network(n)
-    r = client.patch(
-        "/api/network/_bulk",
-        json={
-            "component_class": "Generator",
-            "names": ["good"],
-            "updates": {"outage_rate_value": bad},
-        },
-    )
+    r = client.patch("/api/network/_bulk",
+                     json={"component_class": "Generator", "names": ["good"],
+                           "updates": {"outage_rate_value": bad}})
     assert r.status_code == 422, r.text
     assert "[0, 1)" in r.text
     assert float(n.generators.at["good", "outage_rate_value"]) == pytest.approx(0.1)
@@ -201,30 +147,19 @@ def test_bulk_refuses_a_rate_outside_the_unit_interval(client, install_network, 
 def test_bulk_keeps_null_and_the_unit_interval(client, install_network):
     n = _network(with_bad=False)
     install_network(n)
-    r = client.patch(
-        "/api/network/_bulk",
-        json={
-            "component_class": "Generator",
-            "names": ["good"],
-            "updates": {"outage_rate_value": 0.3},
-        },
-    )
+    r = client.patch("/api/network/_bulk",
+                     json={"component_class": "Generator", "names": ["good"],
+                           "updates": {"outage_rate_value": 0.3}})
     assert r.status_code == 200, r.text
     assert float(n.generators.at["good", "outage_rate_value"]) == pytest.approx(0.3)
-    r = client.patch(
-        "/api/network/_bulk",
-        json={
-            "component_class": "Generator",
-            "names": ["good"],
-            "updates": {"outage_rate_value": None},
-        },
-    )
+    r = client.patch("/api/network/_bulk",
+                     json={"component_class": "Generator", "names": ["good"],
+                           "updates": {"outage_rate_value": None}})
     assert r.status_code == 200, r.text
     assert math.isnan(float(n.generators.at["good", "outage_rate_value"]))
 
 
 # ── engines ───────────────────────────────────────────────────────────────
-
 
 @pytest.mark.parametrize("rate", [1.5, -0.1, 1.0])
 def test_the_walk_refuses_and_names_the_unit(rate):
@@ -270,15 +205,14 @@ def test_copt_route_refuses_and_names_the_unit(client, install_network):
     assert r.json()["metrics"]["lole_hours"] >= 0.0
 
 
-def test_mc_and_loop_routes_refuse_the_same_way(client, install_network, session_state):
+def test_mc_and_loop_routes_refuse_the_same_way(client, install_network,
+                                                 session_state):
     install_network(_network(1.5))
     st = session_state(client)
     st["solver_config"] = dataclasses.replace(st["solver_config"], voll=1000.0)
-    for path, body in (
-        ("/api/results/mc", {"draws": 10}),
-        ("/api/results/coupling_loop", {"target_lole_h": 1.0}),
-        ("/api/results/margin_loop", {"target_lole_h": 1.0}),
-    ):
+    for path, body in (("/api/results/mc", {"draws": 10}),
+                       ("/api/results/coupling_loop", {"target_lole_h": 1.0}),
+                       ("/api/results/margin_loop", {"target_lole_h": 1.0})):
         r = client.post(path, json=body)
         assert r.status_code == 422, (path, r.text)
         assert "bad" in r.json()["detail"], (path, r.text)
@@ -286,8 +220,8 @@ def test_mc_and_loop_routes_refuse_the_same_way(client, install_network, session
 
 # ── margin ────────────────────────────────────────────────────────────────
 
-
-def test_margin_treats_the_rate_as_unpriceable(client, install_network, session_state):
+def test_margin_treats_the_rate_as_unpriceable(client, install_network,
+                                                session_state):
     """★ With a reserve margin set, preflight ERRORS on the unit as
     unpriceable — the same refusal as no rate — instead of crediting it at
     `(1 − 1.5) × p_nom`, a negative firm contribution.
@@ -295,7 +229,8 @@ def test_margin_treats_the_rate_as_unpriceable(client, install_network, session_
     Bite (verified): `if math.isnan(q):` alone — the unit is priced."""
     install_network(_network(1.5))
     st = session_state(client)
-    st["solver_config"] = dataclasses.replace(st["solver_config"], reserve_margin=0.2)
+    st["solver_config"] = dataclasses.replace(st["solver_config"],
+                                              reserve_margin=0.2)
     out = client.post("/api/simulation/preflight").json()
     codes = {i["code"]: i for i in out["issues"]}
     assert "reserve_margin_unpriceable_assets" in codes, list(codes)

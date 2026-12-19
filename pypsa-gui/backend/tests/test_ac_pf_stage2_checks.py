@@ -5,7 +5,6 @@ edit after the solve still passes the dispatch checks. `/run_ac_pf` and the
 `loadflow` verdict also read the Stage-2 errors of
 ``validation_service._check_stage2_ac_pf``; its warnings do not refuse.
 """
-
 from __future__ import annotations
 
 from services import run_separability as RS
@@ -24,15 +23,10 @@ def _refused(client, bound_ctx, kind):
     assert v["ready"] is False and v["blocker"]["code"] == kind
     r = client.post("/api/simulation/run_ac_pf")
     assert r.status_code == 400, r.text
-    assert r.json()["detail"] == {
-        "error_kind": kind,
-        "message": v["blocker"]["message"],
-    }
+    assert r.json()["detail"] == {"error_kind": kind, "message": v["blocker"]["message"]}
 
 
-def test_a_zero_impedance_edit_after_the_solve_is_refused(
-    client, site, bound_ctx, edit
-):
+def test_a_zero_impedance_edit_after_the_solve_is_refused(client, site, bound_ctx, edit):
     site(_line_network(), name="pf_zimp")
     _solve(client)
     with edit() as n:
@@ -51,7 +45,7 @@ def test_a_stage_2_warning_does_not_refuse(client, site, bound_ctx, edit):
     site(_line_network(), name="pf_warn")
     _solve(client)
     with edit() as n:
-        n.generators.loc["g", "control"] = "PQ"  # stage2_no_explicit_slack (warning)
+        n.generators.loc["g", "control"] = "PQ"   # stage2_no_explicit_slack (warning)
     with bound_ctx(client):
         assert RS.loadflow_verdict()["ready"] is True
     assert client.post("/api/simulation/run_ac_pf").status_code == 200
@@ -62,10 +56,6 @@ def test_a_valid_solved_network_still_starts(client, site, bound_ctx):
     site(_line_network(), name="pf_ok")
     _solve(client)
     with bound_ctx(client):
-        assert RS.loadflow_verdict() == {
-            "ready": True,
-            "deferred": False,
-            "blocker": None,
-        }
+        assert RS.loadflow_verdict() == {"ready": True, "deferred": False, "blocker": None}
     assert client.post("/api/simulation/run_ac_pf").status_code == 200
     assert _wait_idle(client)["status"] == "completed"

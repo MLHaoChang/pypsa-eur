@@ -4,7 +4,6 @@ pointer, adoption, receipts, the asset_footprints takeover and the legacy-PUT
 guard (tests/site_scene_proto/scene_store.py), over the real
 `services.site_service` sites.json.
 """
-
 from __future__ import annotations
 
 import copy
@@ -17,38 +16,17 @@ from services import site_service
 from tests.site_scene_proto import scene_store as store
 from tests.site_scene_proto.contract import SceneError
 
-SITE = {
-    "id": "campus",
-    "name": "Campus",
-    "buses": [],
-    "origin": {"lng": 11.58, "lat": 48.14},
-    "boundary": [[11.579, 48.139], [11.581, 48.139], [11.581, 48.141]],
-    "placements": {"Generator:pv": {"x": 1.0, "y": 2.0, "heading": 0.0}},
-}
-OTHER = {
-    "id": "yard",
-    "name": "Yard",
-    "buses": ["b1"],
-    "origin": {"lng": 5.0, "lat": 52.0},
-    "boundary": [[5.0, 52.0], [5.001, 52.0], [5.001, 52.001]],
-    "placements": {},
-}
-DOC = {
-    "version": 1,
-    "sites": [SITE, OTHER],
-    "asset_footprints": {
-        "Generator:pv": {"width_m": 4, "depth_m": 2, "height_m": 1.5},
-        "Store:h2": {"width_m": 3, "depth_m": 3},
-    },
-}
-BUILDING = {
-    "id": "greenfield:a",
-    "source": {"namespace": "greenfield", "source_id": "a"},
-    "footprint": [[0, 0], [10, 0], [10, 20], [0, 20]],
-    "height_m": 8,
-    "height_evidence": "greenfield",
-    "levels": None,
-}
+SITE = {"id": "campus", "name": "Campus", "buses": [], "origin": {"lng": 11.58, "lat": 48.14},
+        "boundary": [[11.579, 48.139], [11.581, 48.139], [11.581, 48.141]],
+        "placements": {"Generator:pv": {"x": 1.0, "y": 2.0, "heading": 0.0}}}
+OTHER = {"id": "yard", "name": "Yard", "buses": ["b1"], "origin": {"lng": 5.0, "lat": 52.0},
+         "boundary": [[5.0, 52.0], [5.001, 52.0], [5.001, 52.001]], "placements": {}}
+DOC = {"version": 1, "sites": [SITE, OTHER],
+       "asset_footprints": {"Generator:pv": {"width_m": 4, "depth_m": 2, "height_m": 1.5},
+                            "Store:h2": {"width_m": 3, "depth_m": 3}}}
+BUILDING = {"id": "greenfield:a", "source": {"namespace": "greenfield", "source_id": "a"},
+            "footprint": [[0, 0], [10, 0], [10, 20], [0, 20]], "height_m": 8, "height_evidence": "greenfield",
+            "levels": None}
 
 
 @pytest.fixture
@@ -58,27 +36,15 @@ def project(tmp_path):
 
 
 def _adopt(project):
-    return store.adopt(
-        project,
-        "campus",
-        store.legacy_site_digest(site_service.read_sites(project), "campus"),
-    )
+    return store.adopt(project, "campus", store.legacy_site_digest(site_service.read_sites(project), "campus"))
 
 
 def _proposal(pid, base, changes):
-    return {
-        "id": pid,
-        "base_revision": base,
-        "input_hash": store.sha256(changes),
-        "changes": changes,
-    }
+    return {"id": pid, "base_revision": base, "input_hash": store.sha256(changes), "changes": changes}
 
 
 def test_reading_never_adopts(project):
-    assert store.read_scene(project, "campus") == {
-        "state": "unadopted",
-        "site_id": "campus",
-    }
+    assert store.read_scene(project, "campus") == {"state": "unadopted", "site_id": "campus"}
     assert store.enabled_site_ids(project) == set()
     assert not (project / "sites").exists()
 
@@ -90,9 +56,7 @@ def test_adoption_snapshots_the_exact_legacy_site_and_its_owned_footprints(proje
     assert pointer["revision"] == 1 and scene["state"] == "enabled"
     assert scene["site"] == SITE and scene["buildings"] == []
     # Only the footprints of equipment placed on THIS site move into the generation.
-    assert scene["asset_footprints"] == {
-        "Generator:pv": {"width_m": 4, "depth_m": 2, "height_m": 1.5}
-    }
+    assert scene["asset_footprints"] == {"Generator:pv": {"width_m": 4, "depth_m": 2, "height_m": 1.5}}
     assert (project / "sites.json").read_bytes() == before  # no rewrite of sites.json
     assert store.enabled_site_ids(project) == {"campus"}
 
@@ -110,27 +74,15 @@ def test_adoption_refuses_a_stale_digest_and_a_second_adoption(project):
 def test_buildings_only_save_and_resume_without_any_model(project):
     # V79: apply buildings, "reload" (fresh read), the same Site and generation chain resume.
     _adopt(project)
-    receipt = store.apply(
-        project, "campus", _proposal("p1", 1, {"buildings": [BUILDING]}), 1
-    )
+    receipt = store.apply(project, "campus", _proposal("p1", 1, {"buildings": [BUILDING]}), 1)
     again = store.read_scene(project, "campus")
-    assert receipt == {
-        "proposal_id": "p1",
-        "input_hash": store.sha256({"buildings": [BUILDING]}),
-        "revision": 2,
-        "changed": ["buildings"],
-    }
-    assert (
-        again["revision"] == 2
-        and again["buildings"] == [BUILDING]
-        and again["site"]["buses"] == []
-    )
+    assert receipt == {"proposal_id": "p1", "input_hash": store.sha256({"buildings": [BUILDING]}),
+                       "revision": 2, "changed": ["buildings"]}
+    assert again["revision"] == 2 and again["buildings"] == [BUILDING] and again["site"]["buses"] == []
     assert again["last_receipt"] == receipt
 
 
-def test_reapplying_returns_the_committed_receipt_and_a_changed_input_is_refused(
-    project,
-):
+def test_reapplying_returns_the_committed_receipt_and_a_changed_input_is_refused(project):
     _adopt(project)
     changes = {"buildings": [BUILDING]}
     first = store.apply(project, "campus", _proposal("p1", 1, changes), 1)
@@ -146,20 +98,14 @@ def test_a_stale_expected_or_base_revision_is_refused(project, expected, base):
     # V64: a preview against another base never applies.
     _adopt(project)
     with pytest.raises(SceneError) as e:
-        store.apply(
-            project, "campus", _proposal("p", base, {"buildings": [BUILDING]}), expected
-        )
-    assert e.value.kind == "revision_conflict" and e.value.detail == {
-        "current_revision": 1
-    }
+        store.apply(project, "campus", _proposal("p", base, {"buildings": [BUILDING]}), expected)
+    assert e.value.kind == "revision_conflict" and e.value.detail == {"current_revision": 1}
 
 
 def test_changes_outside_the_scene_are_refused(project):
     _adopt(project)
     with pytest.raises(SceneError):
-        store.apply(
-            project, "campus", _proposal("p", 1, {"network": {"Bus": ["x"]}}), 1
-        )
+        store.apply(project, "campus", _proposal("p", 1, {"network": {"Bus": ["x"]}}), 1)
 
 
 def test_a_crash_before_the_pointer_commit_keeps_the_old_generation(project):
@@ -167,45 +113,23 @@ def test_a_crash_before_the_pointer_commit_keeps_the_old_generation(project):
     _adopt(project)
     before = store.read_scene(project, "campus")
     with pytest.raises(OSError, match="before the pointer"):
-        store.apply(
-            project,
-            "campus",
-            _proposal("p1", 1, {"buildings": [BUILDING]}),
-            1,
-            crash="before_commit",
-        )
+        store.apply(project, "campus", _proposal("p1", 1, {"buildings": [BUILDING]}), 1, crash="before_commit")
     assert store.read_scene(project, "campus") == before
     # The orphan generation exists on disk but is not in the closure.
     gens = list((store.scene_dir(project, "campus") / "generations").iterdir())
     assert len(gens) == 2 and len(store.closure(project, "campus")) == 2
     # The retry succeeds normally.
-    assert (
-        store.apply(
-            project, "campus", _proposal("p1", 1, {"buildings": [BUILDING]}), 1
-        )["revision"]
-        == 2
-    )
+    assert store.apply(project, "campus", _proposal("p1", 1, {"buildings": [BUILDING]}), 1)["revision"] == 2
 
 
 def test_a_crash_after_the_pointer_commit_is_read_back_not_reapplied(project):
     _adopt(project)
     with pytest.raises(OSError, match="after the pointer"):
-        store.apply(
-            project,
-            "campus",
-            _proposal("p1", 1, {"buildings": [BUILDING]}),
-            1,
-            crash="after_commit",
-        )
+        store.apply(project, "campus", _proposal("p1", 1, {"buildings": [BUILDING]}), 1, crash="after_commit")
     scene = store.read_scene(project, "campus")
     assert scene["revision"] == 2 and scene["last_receipt"]["proposal_id"] == "p1"
     # The client's retry with its old expected revision returns the receipt.
-    assert (
-        store.apply(
-            project, "campus", _proposal("p1", 1, {"buildings": [BUILDING]}), 1
-        )["revision"]
-        == 2
-    )
+    assert store.apply(project, "campus", _proposal("p1", 1, {"buildings": [BUILDING]}), 1)["revision"] == 2
 
 
 def test_a_tampered_generation_is_an_integrity_error(project):
@@ -228,14 +152,7 @@ def test_concurrent_applies_on_one_revision_let_exactly_one_win(project):
     def worker(i):
         barrier.wait()
         try:
-            results.append(
-                store.apply(
-                    project,
-                    "campus",
-                    _proposal(f"p{i}", 1, {"buildings": [{**BUILDING, "levels": i}]}),
-                    1,
-                )
-            )
+            results.append(store.apply(project, "campus", _proposal(f"p{i}", 1, {"buildings": [{**BUILDING, "levels": i}]}), 1))
         except SceneError as e:
             results.append(e.kind)
 
@@ -251,30 +168,13 @@ def test_concurrent_applies_on_one_revision_let_exactly_one_win(project):
 
 # ── the legacy sites.json seam (#712 asset_footprints takeover) ─────────────
 
-
 def test_get_projects_enabled_sites_from_the_generation_in_one_shape(project):
     _adopt(project)
-    store.apply(
-        project,
-        "campus",
-        _proposal(
-            "p",
-            1,
-            {
-                "placements": {"Generator:pv": {"x": 9.0, "y": 9.0, "heading": 90.0}},
-                "asset_footprints": {
-                    "Generator:pv": {"width_m": 5, "depth_m": 2, "height_m": 1.5}
-                },
-            },
-        ),
-        1,
-    )
+    store.apply(project, "campus", _proposal("p", 1, {
+        "placements": {"Generator:pv": {"x": 9.0, "y": 9.0, "heading": 90.0}},
+        "asset_footprints": {"Generator:pv": {"width_m": 5, "depth_m": 2, "height_m": 1.5}}}), 1)
     got = store.project_sites(project)
-    assert got["sites"][0]["placements"]["Generator:pv"] == {
-        "x": 9.0,
-        "y": 9.0,
-        "heading": 90.0,
-    }
+    assert got["sites"][0]["placements"]["Generator:pv"] == {"x": 9.0, "y": 9.0, "heading": 90.0}
     assert got["sites"][1] == OTHER
     assert got["asset_footprints"]["Generator:pv"]["width_m"] == 5
     assert got["asset_footprints"]["Store:h2"] == {"width_m": 3, "depth_m": 3}
@@ -286,19 +186,12 @@ def test_legacy_put_echoing_the_projection_is_accepted(project):
     store.guard_legacy_put(project, store.project_sites(project))
 
 
-@pytest.mark.parametrize(
-    "mutate",
-    [
-        lambda d: d["sites"][0]["placements"].update(
-            {"Generator:pv": {"x": 0, "y": 0, "heading": 0}}
-        ),
-        lambda d: d["sites"].pop(0),
-        lambda d: d["asset_footprints"].update(
-            {"Generator:pv": {"width_m": 1, "depth_m": 1}}
-        ),
-        lambda d: d["asset_footprints"].pop("Generator:pv"),
-    ],
-)
+@pytest.mark.parametrize("mutate", [
+    lambda d: d["sites"][0]["placements"].update({"Generator:pv": {"x": 0, "y": 0, "heading": 0}}),
+    lambda d: d["sites"].pop(0),
+    lambda d: d["asset_footprints"].update({"Generator:pv": {"width_m": 1, "depth_m": 1}}),
+    lambda d: d["asset_footprints"].pop("Generator:pv"),
+])
 def test_legacy_put_that_changes_an_enabled_site_is_refused(project, mutate):
     # V54: a stale tab's debounce or unload whole-document PUT after adoption.
     _adopt(project)
@@ -333,12 +226,6 @@ def test_rename_and_delete_hooks_rekey_inside_a_new_generation(project):
     assert list(scene["asset_footprints"]) == ["Generator:pv_roof"]
     assert store.remove_component(project, "Generator", "pv_roof") == ["campus"]
     scene = store.read_scene(project, "campus")
-    assert (
-        scene["revision"] == 3
-        and scene["site"]["placements"] == {}
-        and scene["asset_footprints"] == {}
-    )
+    assert scene["revision"] == 3 and scene["site"]["placements"] == {} and scene["asset_footprints"] == {}
     assert store.rename_component(project, "Generator", "absent", "x") == []
-    assert (
-        project / "sites.json"
-    ).read_bytes() == legacy_before  # never edited behind the pointer
+    assert (project / "sites.json").read_bytes() == legacy_before  # never edited behind the pointer

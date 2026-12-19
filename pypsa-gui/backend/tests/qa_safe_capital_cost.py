@@ -16,7 +16,6 @@ into that precomputed dict, so this QA script checks the LOOKUP contract
 (present entry -> its value; absent / wrong-bucket -> 0.0) rather than
 re-deriving annuity arithmetic that no longer lives in this function.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -67,11 +66,7 @@ def test_wrong_comp_attr_bucket_returns_zero() -> None:
     row = pd.Series({"overnight_cost": 900_000.0}, name="gas")
     pcc = {"links": {"gas": {"capital_cost": 12_345.67}}}
     got = _safe_capital_cost(row, pcc, "generators")
-    _step(
-        "bucket mismatch is treated as absent, not cross-matched",
-        got == 0.0,
-        f"got {got}",
-    )
+    _step("bucket mismatch is treated as absent, not cross-matched", got == 0.0, f"got {got}")
 
 
 def test_row_without_a_name_returns_zero() -> None:

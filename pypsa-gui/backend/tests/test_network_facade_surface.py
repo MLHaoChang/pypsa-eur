@@ -22,7 +22,6 @@ refactor breaks paths". Re-exporting it is safe only while nothing rebinds it;
 router and the service, so a future `_user_ts = {}` fails here rather than
 silently splitting the store in two.
 """
-
 import ast
 import importlib
 import inspect
@@ -45,11 +44,13 @@ _MOVED: dict[str, str] = {
     "_impedance_preview": "services.network_geometry",
     "_RecomputeResult": "services.network_geometry",
     "_recompute_lengths_for_bus": "services.network_geometry",
+
     # ── transformer voltage / type rules ─────────────────────────────────────
     "_VNOM_TOL_KV": "services.transformer_rules",
     "_validate_transformer_voltage": "services.transformer_rules",
     "_enrich_transformer_voltage": "services.transformer_rules",
     "_sanitise_transformer_type": "services.transformer_rules",
+
     # ── synthetic profile shapes + carrier classification ────────────────────
     "_ELEC_CARRIERS": "services.profile_shapes",
     "_H2_CARRIERS_LOAD": "services.profile_shapes",
@@ -70,11 +71,13 @@ _MOVED: dict[str, str] = {
     "_flat_cf_profile": "services.profile_shapes",
     "_H2_CARRIERS": "services.profile_shapes",
     "_link_category": "services.profile_shapes",
+
     # ── the snapshot MultiIndex builder ──────────────────────────────────────
     # Its own module: the routes use it AND `_ensure_snapshots_cover_user_ts`
     # does, so it belongs to neither and sits below both — the same reasoning
     # that gave `services/solver/vintage_store.py` its own file in Phase 1.
     "_build_period_multiindex": "services.snapshot_index",
+
     # ── the user time-series store ───────────────────────────────────────────
     "_user_ts": "services.user_timeseries",
     "_user_ts_lock": "services.user_timeseries",
@@ -93,6 +96,7 @@ _MOVED: dict[str, str] = {
     "_reapply_snapshot_weights": "services.user_timeseries",
     "_flatten_snapshot_state": "services.user_timeseries",
     "_parse_upload": "services.user_timeseries",
+
     # ── bulk edit (`PATCH /_bulk`) ───────────────────────────────────────────
     # Body + coerce / finite-default rules. The FastAPI handler stays thin in
     # the router; see `_LIFTED_HANDLERS` below.
@@ -102,8 +106,10 @@ _MOVED: dict[str, str] = {
     "_finite_bound_default": "services.network_bulk",
     "_bool_input_default": "services.network_bulk",
     "_coerce_bulk_value": "services.network_bulk",
+
     # ── undo capture (middleware + /undo routes) ──────────────────────────────
     "_push_undo_snapshot": "services.network_undo",
+
     # ── generic CRUD factory ──────────────────────────────────────────────────
     "_serialize_component": "services.network_crud",
     "_get_component": "services.network_crud",
@@ -122,7 +128,8 @@ _MOVED: dict[str, str] = {
 # Names other modules import from `routers.network` that must remain exported.
 # The CRUD factory now lives in services.network_crud (see `_MOVED`); this list
 # is empty — kept so the parametrized stay tests still collect.
-_STAYS = []
+_STAYS = [
+    ]
 
 # Thin FastAPI handlers whose bodies live in services. The handler name stays
 # on `routers.network` (chat_tools imports them by name); the compute function
@@ -132,31 +139,18 @@ _LIFTED_HANDLERS: dict[str, tuple] = {
     "bulk_update": ("services.network_bulk", "apply_bulk_update"),
     "undo_info": ("services.network_undo", "get_undo_info"),
     "undo_last": ("services.network_undo", "apply_undo"),
-    "update_bus": (
-        "services.network_buses",
-        "apply_update_bus",
-        ("_update_component",),
-    ),
+    "update_bus": ("services.network_buses", "apply_update_bus", ("_update_component",)),
     "delete_bus_cascade": ("services.network_buses", "apply_delete_bus_cascade"),
     "rename_bus": ("services.network_buses", "apply_rename_bus"),
-    "recalculate_line_lengths": (
-        "services.network_lines",
-        "apply_recalculate_line_lengths",
-    ),
+    "recalculate_line_lengths": ("services.network_lines", "apply_recalculate_line_lengths"),
     "rescale_impedances": ("services.network_lines", "apply_rescale_impedances"),
-    "create_global_constraint": (
-        "services.network_global_constraints",
-        "apply_create_global_constraint",
-    ),
+    "create_global_constraint": ("services.network_global_constraints", "apply_create_global_constraint"),
     "update_global_constraint": (
         "services.network_global_constraints",
         "apply_update_global_constraint",
         ("_merge_partial_update",),
     ),
-    "delete_global_constraint": (
-        "services.network_global_constraints",
-        "apply_delete_global_constraint",
-    ),
+    "delete_global_constraint": ("services.network_global_constraints", "apply_delete_global_constraint"),
 }
 
 # `_filter_transient_names` was in the list above until Phase 5, and came out
@@ -227,10 +221,8 @@ def test_the_user_ts_store_is_never_rebound():
     backend = pathlib.Path(__file__).resolve().parent.parent
     targets = {"_user_ts", "_user_ts_lock"}
     offenders = []
-    for rel, allow_definition in (
-        ("routers/network.py", False),
-        ("services/user_timeseries.py", True),
-    ):
+    for rel, allow_definition in (("routers/network.py", False),
+                                  ("services/user_timeseries.py", True)):
         path = backend / rel
         tree = ast.parse(path.read_text())
         defined_at = set()
@@ -238,9 +230,7 @@ def test_the_user_ts_store_is_never_rebound():
             binds = []
             if isinstance(node, ast.Assign):
                 binds = [t for t in node.targets if isinstance(t, ast.Name)]
-            elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and isinstance(
-                node.target, ast.Name
-            ):
+            elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and isinstance(node.target, ast.Name):
                 binds = [node.target]
             for t in binds:
                 if t.id not in targets:
@@ -320,3 +310,4 @@ def test_each_lifted_handler_stays_thin_and_delegates(handler, target):
         f"in {module_name}"
     )
     assert fn_name in code.co_names
+

@@ -9,7 +9,6 @@ Pins three contracts the lift must not silently undo:
 3. The POST handlers stay thin — mesh refuse + runner call — so the FMEA
    controllers cannot quietly grow back into the results router.
 """
-
 from __future__ import annotations
 
 import ast

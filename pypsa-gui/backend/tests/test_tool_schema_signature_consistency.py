@@ -28,7 +28,6 @@ What this test does NOT cover (other tests do):
   - Import resolution (handler renames): test_chat_tools_imports.py.
   - Schema description matches Pydantic field names: test_chat_tools_schema_match.py.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -84,10 +83,8 @@ def _python_params(fn: Any) -> dict[str, inspect.Parameter]:
     """Return ordered map of param name -> Parameter, excluding *args/**kwargs."""
     sig = inspect.signature(fn)
     return {
-        name: p
-        for name, p in sig.parameters.items()
-        if p.kind
-        not in (
+        name: p for name, p in sig.parameters.items()
+        if p.kind not in (
             inspect.Parameter.VAR_POSITIONAL,
             inspect.Parameter.VAR_KEYWORD,
         )
@@ -97,7 +94,10 @@ def _python_params(fn: Any) -> dict[str, inspect.Parameter]:
 def _has_var_keyword(fn: Any) -> bool:
     """True if the function accepts **kwargs."""
     sig = inspect.signature(fn)
-    return any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    return any(
+        p.kind == inspect.Parameter.VAR_KEYWORD
+        for p in sig.parameters.values()
+    )
 
 
 def _required_set(tool: dict[str, Any]) -> set[str]:
@@ -252,7 +252,6 @@ def test_schema_property_names_are_valid_python_identifiers(tool):
     """
     bad: list[str] = []
     import keyword
-
     for prop in _property_set(tool):
         if not prop.isidentifier() or keyword.iskeyword(prop):
             bad.append(prop)
@@ -308,7 +307,8 @@ def test_coerce_jsonable_handles_dict_with_pydantic_values():
         "summary": _SampleImportSummary(buses=10, generators=5, snapshots=24),
         "scalar": 42,
         "nested": {
-            "inner": _SampleProjectInfo(name="X", bus_count=1, has_solver_config=False),
+            "inner": _SampleProjectInfo(name="X", bus_count=1,
+                                         has_solver_config=False),
         },
     }
     out = _coerce_jsonable(payload)
@@ -394,7 +394,6 @@ def test_truncate_result_handles_pydantic_with_datetime_field():
     to convert. The two-layer fix in chat_service.py is meant for exactly
     this scenario.
     """
-
     class _DatedInfo(BaseModel):
         name: str
         when: datetime

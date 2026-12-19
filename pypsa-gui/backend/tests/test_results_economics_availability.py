@@ -17,7 +17,6 @@ Two drop sites, not one:
 Both are covered below. Fixing only the second would leave the unsolved case
 still lying, which is the case a user hits first.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -34,13 +33,9 @@ def _two_bus_network(solve: bool) -> pypsa.Network:
     n.add("Carrier", "AC")
     n.add("Carrier", "gas")
     n.add(
-        "Generator",
-        "gas",
-        bus="b1",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=50.0,
-        capital_cost=1000.0,
+        "Generator", "gas",
+        bus="b1", carrier="gas",
+        p_nom=100.0, marginal_cost=50.0, capital_cost=1000.0,
     )
     n.add("Load", "load1", bus="b1", p_set=20.0)
     if solve:

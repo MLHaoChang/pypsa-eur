@@ -24,7 +24,6 @@ took it for "no return". These tests pin:
 Each test fails if the caveat is removed from the surface it names, or if
 the note is emitted for any extendable asset regardless of where it sits.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -41,11 +40,8 @@ from services.results.economics_caveats import ZERO_PROFIT_BY_CONSTRUCTION
 
 
 def _network(
-    *,
-    extendable: bool = True,
-    p_nom_opt: float = 100.0,
-    p_nom_min: float = 0.0,
-    p_nom_max: float | None = None,
+    *, extendable: bool = True, p_nom_opt: float = 100.0,
+    p_nom_min: float = 0.0, p_nom_max: float | None = None,
     dispatched: bool = True,
 ) -> pypsa.Network:
     """
@@ -60,16 +56,9 @@ def _network(
     if p_nom_max is not None:
         kw["p_nom_max"] = p_nom_max
     n.add(
-        "Generator",
-        "G",
-        bus="elec",
-        p_nom=100.0,
-        p_nom_extendable=extendable,
-        p_nom_min=p_nom_min,
-        marginal_cost=10.0,
-        capital_cost=1000.0,
-        fom_cost=20.0,
-        **kw,
+        "Generator", "G", bus="elec", p_nom=100.0, p_nom_extendable=extendable,
+        p_nom_min=p_nom_min, marginal_cost=10.0, capital_cost=1000.0,
+        fom_cost=20.0, **kw,
     )
     sns = n.snapshots
     n.generators["p_nom_opt"] = p_nom_opt
@@ -95,25 +84,14 @@ def _economics(n) -> dict:
 
 
 def _summary(n) -> dict:
-    return _with_network(
-        n,
-        lambda: build_response(
-            n,
-            "Generator",
-            "G",
-            category="summary",
-            metric_ids=[],
-            source="lopf",
-            from_iso=None,
-            to_iso=None,
-            period=None,
-            mode="chronological",
-        ),
-    )
+    return _with_network(n, lambda: build_response(
+        n, "Generator", "G", category="summary", metric_ids=[],
+        source="lopf", from_iso=None, to_iso=None, period=None,
+        mode="chronological",
+    ))
 
 
 # ── The positive case, on both surfaces ────────────────────────────────────
-
 
 def test_interior_optimum_carries_the_zero_profit_note():
     """Fails if `reading_notes` is dropped from the payload or never filled."""
@@ -149,7 +127,6 @@ def test_asset_detail_is_silent_when_the_asset_is_not_an_interior_optimum(case):
 # The Asset Detail summary has no dispatch-readiness gate of its own, so
 # these run on that surface, where the wrong rule was reachable.
 
-
 def test_an_unsolved_network_carries_no_note_even_with_a_positive_floor():
     """
     PyPSA gives every network a `p_nom_opt` column (default 0). With a
@@ -173,7 +150,6 @@ def test_a_dispatch_cleared_network_carries_no_note():
 
 # ── One implementation ─────────────────────────────────────────────────────
 
-
 def test_the_chat_tool_and_the_surfaces_share_one_classifier_and_one_sentence():
     """
     Fails if `chat_tools` keeps its own `_sizing` or its own copy of the
@@ -182,8 +158,6 @@ def test_the_chat_tool_and_the_surfaces_share_one_classifier_and_one_sentence():
     """
     assert T._sizing is sizing.classify_sizing
     notes = T._reading_notes(
-        {"binding_constraint": "interior"},
-        co2=[],
-        buses=["elec"],
+        {"binding_constraint": "interior"}, co2=[], buses=["elec"],
     )
     assert ZERO_PROFIT_BY_CONSTRUCTION in notes

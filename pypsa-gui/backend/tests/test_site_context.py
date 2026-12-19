@@ -6,7 +6,6 @@ response (this container cannot reach overpass-api.de); it covers every
 branch of the height rule, a degenerate way, a relation and a node. The
 Terrarium tiles are built in the tests from known height fields.
 """
-
 from __future__ import annotations
 
 import io
@@ -45,19 +44,13 @@ def terrarium_png(height_fn) -> bytes:
 
 # ── padded bbox / query ─────────────────────────────────────────────────────
 
-
 def test_padded_bbox_pads_by_the_larger_of_150m_or_a_quarter():
     b = sc.padded_bbox(BOUNDARY)
     # The boundary is ~400 m × ~345 m: a quarter is 100 / 86 m, so the 150 m floor wins.
     m_lat = 111_319.5
     assert (53.4381 - b[1]) * m_lat == pytest.approx(150, rel=0.02)
     assert (b[3] - 53.4412) * m_lat == pytest.approx(150, rel=0.02)
-    big = [
-        [6.80, 53.40],
-        [6.90, 53.40],
-        [6.90, 53.48],
-        [6.80, 53.48],
-    ]  # ~6.6 km × 8.9 km
+    big = [[6.80, 53.40], [6.90, 53.40], [6.90, 53.48], [6.80, 53.48]]  # ~6.6 km × 8.9 km
     bb = sc.padded_bbox(big)
     assert (53.40 - bb[1]) * m_lat == pytest.approx(8_900 * 0.25, rel=0.05)
 
@@ -65,15 +58,7 @@ def test_padded_bbox_pads_by_the_larger_of_150m_or_a_quarter():
 def test_overpass_query_names_every_selector_in_overpass_order():
     q = sc.overpass_query((6.8, 53.43, 6.84, 53.45), timeout_s=20)
     assert q.startswith("[out:json][timeout:20];(")
-    for sel in (
-        'way["building"]',
-        'way["highway"]',
-        'way["railway"]',
-        'way["barrier"]',
-        'way["landuse"]',
-        'way["power"]',
-        'way["natural"="water"]',
-    ):
+    for sel in ('way["building"]', 'way["highway"]', 'way["railway"]', 'way["barrier"]', 'way["landuse"]', 'way["power"]', 'way["natural"="water"]'):
         assert sel in q
     # (south, west, north, east)
     assert "(53.430000,6.800000,53.450000,6.840000)" in q
@@ -82,13 +67,10 @@ def test_overpass_query_names_every_selector_in_overpass_order():
 
 # ── elements → context ──────────────────────────────────────────────────────
 
-
 def test_elements_to_context_reads_ways_only_and_drops_degenerate_ones():
     ctx = sc.elements_to_context(elements())
     ids = {b["id"] for b in ctx["buildings"]}
-    assert ids == {1001, 1002, 1003, 1004, 1005}, (
-        ids
-    )  # 1006 has two vertices; 9001 is a relation
+    assert ids == {1001, 1002, 1003, 1004, 1005}, ids   # 1006 has two vertices; 9001 is a relation
     assert {l["id"] for l in ctx["lines"]} == {2001, 2002, 2003, 2004}
     assert {a["id"] for a in ctx["areas"]} == {3001, 3002, 3003}
     assert {l["kind"] for l in ctx["lines"]} == {"road", "rail", "fence", "power_line"}
@@ -98,41 +80,19 @@ def test_elements_to_context_reads_ways_only_and_drops_degenerate_ones():
 def test_height_rule_every_branch():
     by_id = {b["id"]: b for b in sc.elements_to_context(elements())["buildings"]}
     assert (by_id[1001]["height_m"], by_id[1001]["height_source"]) == (12.5, "tag")
-    assert (by_id[1002]["height_m"], by_id[1002]["height_source"]) == (
-        pytest.approx(9.9),
-        "levels",
-    )
-    assert (by_id[1003]["height_m"], by_id[1003]["height_source"]) == (
-        8.0,
-        "landuse",
-    )  # warehouse type
-    assert (by_id[1004]["height_m"], by_id[1004]["height_source"]) == (
-        6.0,
-        "landuse",
-    )  # house type
+    assert (by_id[1002]["height_m"], by_id[1002]["height_source"]) == (pytest.approx(9.9), "levels")
+    assert (by_id[1003]["height_m"], by_id[1003]["height_source"]) == (8.0, "landuse")   # warehouse type
+    assert (by_id[1004]["height_m"], by_id[1004]["height_source"]) == (6.0, "landuse")   # house type
     # An unparsable height tag falls through; 1005 sits outside the landuse
     # area and has a plain `building=yes`, so it takes the fallback.
     assert (by_id[1005]["height_m"], by_id[1005]["height_source"]) == (5.0, "default")
 
 
-@pytest.mark.parametrize(
-    "raw, expected",
-    [
-        ("12", 12.0),
-        ("12 m", 12.0),
-        ("12m", 12.0),
-        ("12,5", 12.5),
-        ("3 metres", 3.0),
-        ("40 ft", pytest.approx(12.192)),
-        ("40'", pytest.approx(12.192)),
-        ("0", None),
-        ("-5", None),
-        ("nan", None),
-        ("12 cm", None),
-        ("tall", None),
-        (None, None),
-    ],
-)
+@pytest.mark.parametrize("raw, expected", [
+    ("12", 12.0), ("12 m", 12.0), ("12m", 12.0), ("12,5", 12.5), ("3 metres", 3.0),
+    ("40 ft", pytest.approx(12.192)), ("40'", pytest.approx(12.192)),
+    ("0", None), ("-5", None), ("nan", None), ("12 cm", None), ("tall", None), (None, None),
+])
 def test_height_tag_parsing_handles_units(raw, expected):
     assert sc._parse_float(raw) == expected
 
@@ -140,19 +100,8 @@ def test_height_tag_parsing_handles_units(raw, expected):
 def test_landuse_containment_supplies_a_height_for_a_plain_building():
     els = elements()
     # A plain building inside the industrial landuse polygon.
-    els.append(
-        {
-            "type": "way",
-            "id": 1007,
-            "tags": {"building": "yes"},
-            "geometry": [
-                {"lat": 53.4400, "lon": 6.8310},
-                {"lat": 53.4400, "lon": 6.8312},
-                {"lat": 53.4398, "lon": 6.8312},
-                {"lat": 53.4398, "lon": 6.8310},
-            ],
-        }
-    )
+    els.append({"type": "way", "id": 1007, "tags": {"building": "yes"},
+                "geometry": [{"lat": 53.4400, "lon": 6.8310}, {"lat": 53.4400, "lon": 6.8312}, {"lat": 53.4398, "lon": 6.8312}, {"lat": 53.4398, "lon": 6.8310}]})
     b = {x["id"]: x for x in sc.elements_to_context(els)["buildings"]}[1007]
     assert (b["height_m"], b["height_source"]) == (8.0, "landuse")
 
@@ -166,15 +115,12 @@ def test_closing_vertex_is_dropped_from_rings():
 
 # ── terrain ─────────────────────────────────────────────────────────────────
 
-
 def test_decode_terrarium_recovers_the_height():
     png = terrarium_png(lambda x, y: 12.5)
     grid = sc.decode_terrarium(png)
     assert len(grid) == 256 and len(grid[0]) == 256
     assert grid[10][10] == pytest.approx(12.5, abs=0.01)
-    assert sc.decode_terrarium(terrarium_png(lambda x, y: -4.5))[0][0] == pytest.approx(
-        -4.5, abs=0.01
-    )
+    assert sc.decode_terrarium(terrarium_png(lambda x, y: -4.5))[0][0] == pytest.approx(-4.5, abs=0.01)
 
 
 def test_terrain_grid_flat_and_ramp_and_missing_tile():
@@ -193,9 +139,7 @@ def test_terrain_grid_flat_and_ramp_and_missing_tile():
         assert all(a <= b + 1e-9 for a, b in zip(row0, row0[1:]))
     # A missing tile is filled with the mean of the known cells: a bbox that
     # straddles two tile columns, one of which never arrived.
-    edge_lng = (
-        keys[0][1] / 2**sc.TERRAIN_ZOOM * 360.0 - 180.0
-    )  # west edge of the first tile
+    edge_lng = keys[0][1] / 2 ** sc.TERRAIN_ZOOM * 360.0 - 180.0  # west edge of the first tile
     two = (edge_lng - 0.002, bbox[1], edge_lng + 0.002, bbox[3])
     two_keys = sc.terrain_tiles_for(two)
     assert len({k[1] for k in two_keys}) == 2
@@ -210,7 +154,6 @@ def test_terrain_grid_flat_and_ramp_and_missing_tile():
 
 # ── document ────────────────────────────────────────────────────────────────
 
-
 def test_context_document_carries_attribution_and_version():
     doc = sc.context_document((1, 2, 3, 4), sc.elements_to_context(elements()), None)
     assert doc["version"] == 1 and doc["source"] == "overpass"
@@ -223,39 +166,24 @@ def test_context_document_carries_attribution_and_version():
 
 # ── the wire (Task 5.2) ─────────────────────────────────────────────────────
 
-
 def _transport(overpass_status=200, overpass_body=None, tile_status=200, seen=None):
     seen = seen if seen is not None else []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         if "overpass" in request.url.host or request.url.path.endswith("interpreter"):
-            body = (
-                overpass_body
-                if overpass_body is not None
-                else json.dumps({"elements": elements()})
-            )
-            return httpx.Response(
-                overpass_status,
-                content=body,
-                headers={"content-type": "application/json"},
-            )
+            body = overpass_body if overpass_body is not None else json.dumps({"elements": elements()})
+            return httpx.Response(overpass_status, content=body, headers={"content-type": "application/json"})
         if "elevation-tiles-prod" in request.url.path:
             if tile_status != 200:
                 return httpx.Response(tile_status)
-            return httpx.Response(
-                200,
-                content=terrarium_png(lambda x, y: 2.0),
-                headers={"content-type": "image/png"},
-            )
+            return httpx.Response(200, content=terrarium_png(lambda x, y: 2.0), headers={"content-type": "image/png"})
         return httpx.Response(404)
 
     return httpx.MockTransport(handler), seen
 
 
-def test_fetch_posts_once_to_overpass_with_a_user_agent_and_returns_the_document(
-    monkeypatch,
-):
+def test_fetch_posts_once_to_overpass_with_a_user_agent_and_returns_the_document(monkeypatch):
     monkeypatch.delenv(sc.OVERPASS_URL_ENV, raising=False)
     transport, seen = _transport()
     doc = sc.fetch_context(BOUNDARY, transport=transport)
@@ -272,9 +200,7 @@ def test_fetch_posts_once_to_overpass_with_a_user_agent_and_returns_the_document
 
 
 def test_env_overrides_the_overpass_endpoint(monkeypatch):
-    monkeypatch.setenv(
-        sc.OVERPASS_URL_ENV, "https://overpass.example.org/api/interpreter"
-    )
+    monkeypatch.setenv(sc.OVERPASS_URL_ENV, "https://overpass.example.org/api/interpreter")
     transport, seen = _transport()
     sc.fetch_context(BOUNDARY, transport=transport)
     assert seen[0].url.host == "overpass.example.org"
@@ -306,24 +232,16 @@ def test_a_missing_terrain_tile_is_tolerated(monkeypatch):
     transport, _ = _transport(tile_status=404)
     doc = sc.fetch_context(BOUNDARY, transport=transport)
     assert doc["terrain"]["missing_tiles"] >= 1
-    assert doc["terrain"]["heights_m"] == [0.0] * (sc.TERRAIN_GRID**2)
+    assert doc["terrain"]["heights_m"] == [0.0] * (sc.TERRAIN_GRID ** 2)
 
 
 def test_the_budget_stops_terrain_fetching(monkeypatch):
     monkeypatch.delenv(sc.OVERPASS_URL_ENV, raising=False)
     transport, seen = _transport()
-    ticks = iter(
-        [0.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0]
-    )
-    doc = sc.fetch_context(
-        BOUNDARY, transport=transport, budget_s=25.0, clock=lambda: next(ticks, 100.0)
-    )
-    assert not [r for r in seen if r.method == "GET"], (
-        "no tile may be fetched once the budget is spent"
-    )
-    assert doc["terrain"]["missing_tiles"] == len(
-        sc.terrain_tiles_for(sc.padded_bbox(BOUNDARY))
-    )
+    ticks = iter([0.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0])
+    doc = sc.fetch_context(BOUNDARY, transport=transport, budget_s=25.0, clock=lambda: next(ticks, 100.0))
+    assert not [r for r in seen if r.method == "GET"], "no tile may be fetched once the budget is spent"
+    assert doc["terrain"]["missing_tiles"] == len(sc.terrain_tiles_for(sc.padded_bbox(BOUNDARY)))
 
 
 def test_budget_is_under_the_frontend_timeout():
@@ -331,7 +249,6 @@ def test_budget_is_under_the_frontend_timeout():
 
 
 # ── cache ───────────────────────────────────────────────────────────────────
-
 
 def test_cache_round_trip_and_clear(tmp_path):
     site_dir = tmp_path / "sites" / "s1"
@@ -346,9 +263,7 @@ def test_cache_round_trip_and_clear(tmp_path):
 
 
 def test_terrain_url_env_override_points_the_tile_fetch_at_a_mirror(monkeypatch):
-    monkeypatch.setenv(
-        sc.TERRAIN_URL_ENV, "https://tiles.example.test/dem/{z}/{x}/{y}.png"
-    )
+    monkeypatch.setenv(sc.TERRAIN_URL_ENV, "https://tiles.example.test/dem/{z}/{x}/{y}.png")
     monkeypatch.delenv(sc.OVERPASS_URL_ENV, raising=False)
     assert sc.terrain_url() == "https://tiles.example.test/dem/{z}/{x}/{y}.png"
     seen = []
@@ -356,29 +271,19 @@ def test_terrain_url_env_override_points_the_tile_fetch_at_a_mirror(monkeypatch)
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(str(request.url))
         if request.url.path.endswith("interpreter"):
-            return httpx.Response(
-                200,
-                content=json.dumps({"elements": []}),
-                headers={"content-type": "application/json"},
-            )
-        return httpx.Response(
-            200,
-            content=terrarium_png(lambda x, y: 1.0),
-            headers={"content-type": "image/png"},
-        )
+            return httpx.Response(200, content=json.dumps({"elements": []}), headers={"content-type": "application/json"})
+        return httpx.Response(200, content=terrarium_png(lambda x, y: 1.0), headers={"content-type": "image/png"})
 
     doc = sc.fetch_context(BOUNDARY, transport=httpx.MockTransport(handler))
     tile_urls = [u for u in seen if "/dem/" in u]
-    assert tile_urls and all(
-        u.startswith("https://tiles.example.test/dem/12/") for u in tile_urls
-    )
+    assert tile_urls and all(u.startswith("https://tiles.example.test/dem/12/") for u in tile_urls)
     assert doc["terrain"]["missing_tiles"] == 0
     monkeypatch.delenv(sc.TERRAIN_URL_ENV)
     assert sc.terrain_url() == sc.TERRARIUM_URL
 
 
-# ── gate fixes: budget, ceilings, edge cases ────────────────────────────────
 
+# ── gate fixes: budget, ceilings, edge cases ────────────────────────────────
 
 def test_a_tile_started_late_is_clamped_to_the_remaining_budget(monkeypatch):
     """Overpass answers at 24 s of a 25 s budget: the first tile may take at most 1 s."""
@@ -393,12 +298,7 @@ def test_a_tile_started_late_is_clamped_to_the_remaining_budget(monkeypatch):
         return httpx.Response(200, content=json.dumps({"elements": []}))
 
     ticks = iter([0.0, 24.0])
-    sc.fetch_context(
-        BOUNDARY,
-        transport=httpx.MockTransport(handler),
-        budget_s=25.0,
-        clock=lambda: next(ticks, 24.0),
-    )
+    sc.fetch_context(BOUNDARY, transport=httpx.MockTransport(handler), budget_s=25.0, clock=lambda: next(ticks, 24.0))
     assert timeouts and all(t == pytest.approx(1.0) for t in timeouts)
 
 
@@ -408,15 +308,8 @@ def test_overpass_connect_plus_read_fits_the_budget():
 
 def test_a_district_sized_boundary_is_refused_before_any_request():
     seen = []
-    transport = httpx.MockTransport(
-        lambda r: seen.append(r) or httpx.Response(200, content=b"{}")
-    )
-    big = [
-        [6.70, 53.40],
-        [6.80, 53.40],
-        [6.80, 53.45],
-        [6.70, 53.45],
-    ]  # ~6.6 km × 5.6 km
+    transport = httpx.MockTransport(lambda r: seen.append(r) or httpx.Response(200, content=b"{}"))
+    big = [[6.70, 53.40], [6.80, 53.40], [6.80, 53.45], [6.70, 53.45]]  # ~6.6 km × 5.6 km
     assert sc.bbox_area_km2(sc.padded_bbox(big)) > sc.MAX_BBOX_KM2
     with pytest.raises(sc.SiteContextTooLarge, match="smaller boundary"):
         sc.fetch_context(big, transport=transport)
@@ -428,9 +321,7 @@ def test_an_oversized_overpass_answer_is_cut_off(monkeypatch):
     monkeypatch.setattr(sc, "MAX_OVERPASS_BYTES", 1000)
 
     def declared(request):
-        return httpx.Response(
-            200, headers={"content-length": "5000"}, content=b"x" * 5000
-        )
+        return httpx.Response(200, headers={"content-length": "5000"}, content=b"x" * 5000)
 
     with pytest.raises(sc.SiteContextTooLarge, match="MB"):
         sc.fetch_context(BOUNDARY, transport=httpx.MockTransport(declared))

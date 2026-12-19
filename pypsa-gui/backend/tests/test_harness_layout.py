@@ -7,7 +7,6 @@ The chat harness's structural guards (chat harness phase 0, 2026-10-05).
   * every workflow and skill file loads and is well-formed, and every
     tool an active workflow names exists in the catalogue.
 """
-
 from __future__ import annotations
 
 import ast
@@ -52,7 +51,6 @@ def test_chat_service_shim_is_the_loop_module():
     assert chat_service.ChatSession is loop.ChatSession
     assert chat_service.CONFIRMATION_TTL_SECONDS is loop.CONFIRMATION_TTL_SECONDS
     from harness import sse
-
     assert chat_service.sse_frame is sse.sse_frame
 
 
@@ -79,20 +77,14 @@ def _vendor_word_code_sites(path: pathlib.Path) -> int:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [a.name for a in node.names]
             mod = getattr(node, "module", None) or ""
-            if _PROVIDER_WORDS.search(mod) or any(
-                _PROVIDER_WORDS.search(x) for x in names
-            ):
+            if _PROVIDER_WORDS.search(mod) or any(_PROVIDER_WORDS.search(x) for x in names):
                 n += 1
     for node in ast.walk(tree):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             continue
         for child in ast.iter_child_nodes(node):
-            if (
-                isinstance(child, ast.Constant)
-                and isinstance(child.value, str)
-                and not isinstance(node, ast.Expr)
-                and _PROVIDER_WORDS.search(child.value)
-            ):
+            if isinstance(child, ast.Constant) and isinstance(child.value, str) \
+                    and not isinstance(node, ast.Expr) and _PROVIDER_WORDS.search(child.value):
                 n += 1
     return n
 
@@ -125,9 +117,7 @@ def test_no_provider_word_above_the_provider_layer():
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 names = [a.name for a in node.names]
                 mod = getattr(node, "module", None) or ""
-                if _PROVIDER_WORDS.search(mod) or any(
-                    _PROVIDER_WORDS.search(n) for n in names
-                ):
+                if _PROVIDER_WORDS.search(mod) or any(_PROVIDER_WORDS.search(n) for n in names):
                     offenders.append(f"{path.name}:{node.lineno} import")
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 # String constants that are docstrings are skipped below.
@@ -138,13 +128,10 @@ def test_no_provider_word_above_the_provider_layer():
             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
                 continue  # a docstring / bare string statement
             for child in ast.iter_child_nodes(node):
-                if (
-                    isinstance(child, ast.Constant)
-                    and isinstance(child.value, str)
-                    and not isinstance(node, ast.Expr)
-                    and _PROVIDER_WORDS.search(child.value)
-                    and path.name != "catalogue.py"
-                ):
+                if isinstance(child, ast.Constant) and isinstance(child.value, str) \
+                        and not isinstance(node, ast.Expr) \
+                        and _PROVIDER_WORDS.search(child.value) \
+                        and path.name != "catalogue.py":
                     offenders.append(f"{path.name}:{child.lineno} {child.value[:40]!r}")
     assert offenders == [], "\n".join(offenders)
 
@@ -170,11 +157,7 @@ def test_catalogue_names_no_vendor_in_code_outside_tool_descriptions():
 def _yielded_frame_names(source: str) -> set[str]:
     names: set[str] = set()
     for node in ast.walk(ast.parse(source)):
-        if (
-            isinstance(node, ast.Yield)
-            and isinstance(node.value, ast.Tuple)
-            and node.value.elts
-        ):
+        if isinstance(node, ast.Yield) and isinstance(node.value, ast.Tuple) and node.value.elts:
             first = node.value.elts[0]
             if isinstance(first, ast.Constant) and isinstance(first.value, str):
                 names.add(first.value)
@@ -228,8 +211,7 @@ def _progress_route_frames() -> set[str]:
     for node in ast.walk(route):
         if (
             isinstance(node, ast.Call)
-            and getattr(node.func, "attr", getattr(node.func, "id", None))
-            == "sse_frame"
+            and getattr(node.func, "attr", getattr(node.func, "id", None)) == "sse_frame"
         ):
             first = node.args[0] if node.args else None
             names.add(
@@ -264,14 +246,8 @@ def test_every_workflow_loads():
 
     reg = workflows.load_all()
     assert set(reg) >= {
-        "open-project",
-        "build-network",
-        "import-data",
-        "run-study",
-        "explain-results",
-        "improve-design",
-        "hub-design",
-        "investment-decision",
+        "open-project", "build-network", "import-data", "run-study",
+        "explain-results", "improve-design", "hub-design", "investment-decision",
     }
     for wf in reg.values():
         assert wf.steps
@@ -304,9 +280,7 @@ def test_hub_design_carries_the_guided_rules_as_its_preamble():
 
     wf = workflows.get("hub-design")
     assert wf.preamble.startswith("Guided mode is on.")
-    assert "never apply a change the user has not asked for" in " ".join(
-        wf.preamble.split()
-    )
+    assert "never apply a change the user has not asked for" in " ".join(wf.preamble.split())
     assert [s.id for s in wf.steps] == ["start", "site", "goal", "results", "improve"]
     # Owner decisions Q11/Q13: offered in Expert too, but the Guided rules
     # are bound to Guided mode, not to the workflow.
@@ -315,31 +289,20 @@ def test_hub_design_carries_the_guided_rules_as_its_preamble():
     assert wf.preamble_for("expert") == ""
 
 
-@pytest.mark.parametrize(
-    "context,expect_present,expect_absent",
-    [
-        ("unbound", {"open-project"}, {"build-network", "hub-design"}),
-        (
-            "expert",
-            {"build-network", "explain-results", "hub-design"},
-            {"open-project"},
-        ),
-        (
-            "guided",
-            {"hub-design", "explain-results", "investment-decision"},
-            {"open-project", "build-network"},
-        ),
-    ],
-)
+@pytest.mark.parametrize("context,expect_present,expect_absent", [
+    ("unbound", {"open-project"}, {"build-network", "hub-design"}),
+    ("expert", {"build-network", "explain-results", "hub-design"}, {"open-project"}),
+    ("guided", {"hub-design", "explain-results", "investment-decision"},
+     {"open-project", "build-network"}),
+])
 def test_menu_per_context(context, expect_present, expect_absent):
     from harness import workflows
 
     ids = [wf.id for wf in workflows.menu(context)]
     assert expect_present <= set(ids)
     assert not (expect_absent & set(ids))
-    assert all(workflows.get(i).status == "active" for i in ids), (
+    assert all(workflows.get(i).status == "active" for i in ids), \
         "planned workflows are never offered"
-    )
     assert ids == sorted(ids, key=lambda i: (workflows.get(i).order, i))
 
 
@@ -349,8 +312,7 @@ def test_a_malformed_workflow_fails_at_load(tmp_path):
     (tmp_path / "broken.md").write_text(
         "---\nid: broken\ntitle: x\nintent: y\nwhen: [expert]\norder: 1\n"
         "opening_request: go\nsteps:\n  - id: a\n    title: A\n    done_when: z\n---\n"
-        "## Step: b\nwrong heading\n",
-        encoding="utf-8",
+        "## Step: b\nwrong heading\n", encoding="utf-8",
     )
     with pytest.raises(workflows.WorkflowError, match="has no '## Step: a'"):
         workflows.load_all(tmp_path)
@@ -362,8 +324,7 @@ def test_preamble_when_must_be_within_when(tmp_path):
     (tmp_path / "w.md").write_text(
         "---\nid: w\ntitle: x\nintent: y\nwhen: [expert]\npreamble_when: [guided]\norder: 1\n"
         "opening_request: go\nsteps:\n  - id: a\n    title: A\n    done_when: z\n---\n"
-        "rules\n\n## Step: a\nbody\n",
-        encoding="utf-8",
+        "rules\n\n## Step: a\nbody\n", encoding="utf-8",
     )
     with pytest.raises(workflows.WorkflowError, match="preamble_when"):
         workflows.load_all(tmp_path)
@@ -389,9 +350,7 @@ def test_a_skill_whose_name_differs_from_its_folder_fails(tmp_path):
 
     d = tmp_path / "foo"
     d.mkdir()
-    (d / "SKILL.md").write_text(
-        "---\nname: bar\ndescription: d\n---\nbody\n", encoding="utf-8"
-    )
+    (d / "SKILL.md").write_text("---\nname: bar\ndescription: d\n---\nbody\n", encoding="utf-8")
     with pytest.raises(skills.SkillError, match="must equal the folder name"):
         skills.load_all(tmp_path)
 
@@ -435,17 +394,13 @@ def test_no_test_patches_a_moved_tunable_through_the_alias():
     for path in sorted((BACKEND / "tests").glob("test_*.py")):
         text = path.read_text(encoding="utf-8")
         for name, home in MOVED_TUNABLES.items():
-            for pat in (
-                rf'setattr\(\s*chat_service\s*,\s*"{name}"',
-                rf"chat_service\.{name}\s*=[^=]",
-                rf'"services\.chat_service\.{name}"',
-                rf'"harness\.loop\.{name}"',
-            ):
+            for pat in (rf'setattr\(\s*chat_service\s*,\s*"{name}"',
+                        rf'chat_service\.{name}\s*=[^=]',
+                        rf'"services\.chat_service\.{name}"',
+                        rf'"harness\.loop\.{name}"'):
                 for m in re.finditer(pat, text):
                     line = text.count("\n", 0, m.start()) + 1
-                    offenders.append(
-                        f"{path.name}:{line}: patch {name} on {home}, not the alias"
-                    )
+                    offenders.append(f"{path.name}:{line}: patch {name} on {home}, not the alias")
     assert offenders == [], "\n".join(offenders)
 
 
@@ -481,13 +436,7 @@ def test_the_loop_has_no_bare_read_of_a_moved_tunable():
     (`harness_session.CONFIRMATION_TTL_SECONDS`), or a patch on the home
     would not reach it."""
     tree = ast.parse((HARNESS / "loop.py").read_text(encoding="utf-8"))
-    bare = sorted(
-        {
-            n.id
-            for n in ast.walk(tree)
-            if isinstance(n, ast.Name) and n.id in MOVED_TUNABLES
-        }
-    )
+    bare = sorted({n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in MOVED_TUNABLES})
     assert bare == []
 
 
@@ -501,9 +450,7 @@ def _plan_one(monkeypatch, reg):
     from harness import workflows
 
     monkeypatch.setattr(workflows, "registry", lambda: reg)
-    monkeypatch.setattr(
-        sys.modules["harness.workflows.registry"], "registry", lambda: reg
-    )
+    monkeypatch.setattr(sys.modules["harness.workflows.registry"], "registry", lambda: reg)
 
 
 def test_a_planned_workflow_is_never_offered(monkeypatch):
@@ -516,9 +463,7 @@ def test_a_planned_workflow_is_never_offered(monkeypatch):
     from harness import workflows
 
     reg = dict(workflows.registry())
-    reg["investment-decision"] = dataclasses.replace(
-        reg["investment-decision"], status="planned"
-    )
+    reg["investment-decision"] = dataclasses.replace(reg["investment-decision"], status="planned")
     _plan_one(monkeypatch, reg)
     for context in ("expert", "guided"):
         assert "investment-decision" not in [wf.id for wf in workflows.menu(context)]
@@ -536,14 +481,8 @@ def test_renewable_profile_workflow_shape():
     assert wf.offered_in("guided") and wf.offered_in("expert")
     assert not wf.offered_in("unbound")
     assert [s.id for s in wf.steps] == [
-        "scope",
-        "technology",
-        "parameters",
-        "weather",
-        "resolution",
-        "preview",
-        "generate",
-        "apply",
+        "scope", "technology", "parameters", "weather",
+        "resolution", "preview", "generate", "apply",
     ]
     weather = wf.step("weather").body
     assert "cds.climate.copernicus.eu" in weather

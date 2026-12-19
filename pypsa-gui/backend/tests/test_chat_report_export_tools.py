@@ -2,7 +2,6 @@
 WP0 — ``export_eh_report_docx``: the stored ``ReferenceDesignReport`` as an
 agent-export ``.docx`` chip in the chat file strip.
 """
-
 from __future__ import annotations
 
 import io
@@ -34,37 +33,19 @@ def install_with_uploads(tmp_projects_dir, install_network):
 
 def _store_report() -> None:
     from routers.simulation import _state
-
     sections = empty_section_map(default="skipped")
-    sections["fmea_top"] = SectionState(
-        status="ok",
-        payload={
-            "top": [
-                {
-                    "rank": 1,
-                    "mode_id": "gen:g:forced_outage",
-                    "component_class": "Generator",
-                    "name": "g",
-                    "failure_class": "A",
-                    "occurrence_per_year": 1.0,
-                    "occurrence_basis": "FOR",
-                    "severity_eur": 10.0,
-                    "criticality_eur_per_year": 10.0,
-                    "delta_eue_mwh": 0.5,
-                    "engine": "copt",
-                    "fidelity": "analytic_convolution",
-                }
-            ],
-            "classes_included": ["A"],
-            "note": "Link-primary residual risk",
-        },
-    )
+    sections["fmea_top"] = SectionState(status="ok", payload={
+        "top": [{"rank": 1, "mode_id": "gen:g:forced_outage",
+                 "component_class": "Generator", "name": "g",
+                 "failure_class": "A", "occurrence_per_year": 1.0,
+                 "occurrence_basis": "FOR", "severity_eur": 10.0,
+                 "criticality_eur_per_year": 10.0, "delta_eue_mwh": 0.5,
+                 "engine": "copt", "fidelity": "analytic_convolution"}],
+        "classes_included": ["A"], "note": "Link-primary residual risk",
+    })
     report = ReferenceDesignReport(
-        archetype="strong_grid",
-        pack_hash="p",
-        assumptions_hash="a",
-        sections=sections,
-        ens_cap_permyriad=10.0,
+        archetype="strong_grid", pack_hash="p", assumptions_hash="a",
+        sections=sections, ens_cap_permyriad=10.0,
     )
     R.store_eh_report(_state, report)
 
@@ -99,7 +80,6 @@ def test_custom_filename_gets_the_docx_suffix(install_with_uploads):
 
 def test_no_active_project_raises_400(tmp_projects_dir, monkeypatch):
     from services.pypsa_service import PyPSAService
-
     monkeypatch.setattr(PyPSAService, "get_loaded_project", staticmethod(lambda: None))
     with pytest.raises(HTTPException) as exc:
         chat_tools.export_eh_report_docx()
@@ -108,7 +88,6 @@ def test_no_active_project_raises_400(tmp_projects_dir, monkeypatch):
 
 def test_tool_is_registered_with_a_write_tier():
     from services import chat_tools_schema as S
-
     tool = next(t for t in S.TOOLS if t["name"] == "export_eh_report_docx")
     assert S.safety_tier_for(tool["name"]) == "write"
     assert "export_eh_report_docx" in chat_tools.DISPATCHERS

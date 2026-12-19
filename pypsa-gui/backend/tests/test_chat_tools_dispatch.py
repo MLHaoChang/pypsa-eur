@@ -26,7 +26,6 @@ Covers the v6 exit-criteria items (a)-(o):
   (o) v6-F2 list_projects.resident snapshot semantics doc'd in description
       (assertion below).
 """
-
 from __future__ import annotations
 
 import base64
@@ -73,29 +72,18 @@ def test_update_component_partial_attrs_without_bus(install_network):
     n.add("Bus", "B1")
     n.add("Bus", "B3")
     n.add(
-        "StorageUnit",
-        "BESS_B3",
-        bus="B3",
-        p_nom=100.0,
-        p_nom_extendable=False,
-        p_nom_max=float("inf"),
+        "StorageUnit", "BESS_B3", bus="B3", p_nom=100.0,
+        p_nom_extendable=False, p_nom_max=float("inf"),
     )
     n.add("Generator", "PV_B3", bus="B3", p_nom=300.0, p_nom_extendable=True)
     n.add(
-        "Line",
-        "L1",
-        bus0="B3",
-        bus1="B1",
-        x=0.1,
-        r=0.01,
-        s_nom=500.0,
+        "Line", "L1", bus0="B3", bus1="B1", x=0.1, r=0.01, s_nom=500.0,
         s_nom_extendable=True,
     )
     install_network(n, name=None)
 
     chat_tools.update_component(
-        "StorageUnit",
-        "BESS_B3",
+        "StorageUnit", "BESS_B3",
         attrs={
             "p_nom_extendable": True,
             "p_nom_min": 100.0,
@@ -108,17 +96,13 @@ def test_update_component_partial_attrs_without_bus(install_network):
     assert n.storage_units.at["BESS_B3", "bus"] == "B3"
 
     chat_tools.update_component(
-        "Generator",
-        "PV_B3",
-        attrs={"p_nom_max": 1500.0},
+        "Generator", "PV_B3", attrs={"p_nom_max": 1500.0},
     )
     assert float(n.generators.at["PV_B3", "p_nom_max"]) == 1500.0
     assert n.generators.at["PV_B3", "bus"] == "B3"
 
     chat_tools.update_component(
-        "Line",
-        "L1",
-        attrs={"s_nom_max": 2000.0},
+        "Line", "L1", attrs={"s_nom_max": 2000.0},
     )
     assert float(n.lines.at["L1", "s_nom_max"]) == 2000.0
     assert n.lines.at["L1", "bus0"] == "B3"
@@ -176,9 +160,7 @@ def test_update_component_bus_rename_via_attrs_name_with_other_attrs(install_net
     n = _install_bus_with_dependents(install_network)
 
     chat_tools.update_component(
-        "Bus",
-        "B1",
-        attrs={"name": "B1_new", "v_nom": 220.0},
+        "Bus", "B1", attrs={"name": "B1_new", "v_nom": 220.0},
     )
 
     assert float(n.buses.at["B1_new", "v_nom"]) == 220.0
@@ -186,21 +168,16 @@ def test_update_component_bus_rename_via_attrs_name_with_other_attrs(install_net
     assert n.generators.at["G1", "bus"] == "B1_new"
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"attrs": {"name": "ic:B1"}},
-        {"new_name": "ic:B1"},
-        {"attrs": {"v_nom": 220.0}, "new_name": "ic:B1"},
-    ],
-)
+@pytest.mark.parametrize("kwargs", [
+    {"attrs": {"name": "ic:B1"}},
+    {"new_name": "ic:B1"},
+    {"attrs": {"v_nom": 220.0}, "new_name": "ic:B1"},
+])
 def test_update_component_bus_rename_refuses_reserved_ic_prefix(
-    install_network,
-    kwargs,
+    install_network, kwargs,
 ):
     """`ic:` bus names are reserved on every rename route; nothing changes."""
     from fastapi import HTTPException
-
     n = _install_bus_with_dependents(install_network)
 
     with pytest.raises(HTTPException) as exc:
@@ -217,7 +194,6 @@ def test_update_component_bus_rename_refuses_reserved_ic_prefix(
 
 def test_update_component_bus_rename_refuses_occupied_name(install_network):
     from fastapi import HTTPException
-
     n = _install_bus_with_dependents(install_network)
 
     with pytest.raises(HTTPException) as exc:
@@ -229,55 +205,32 @@ def test_update_component_bus_rename_refuses_occupied_name(install_network):
 
 def test_update_component_rename_rejects_conflicting_targets(install_network):
     from fastapi import HTTPException
-
     n = _install_minimal_network(install_network)
 
     with pytest.raises(HTTPException) as exc:
         chat_tools.update_component(
-            "Bus",
-            "B1",
-            attrs={"name": "X"},
-            new_name="Y",
+            "Bus", "B1", attrs={"name": "X"}, new_name="Y",
         )
 
     assert exc.value.status_code == 400
     assert "B1" in n.buses.index
 
 
-@pytest.mark.parametrize(
-    "component_class,attr,add_kwargs,attrs",
-    [
-        ("Generator", "generators", {"bus": "B1", "p_nom": 10.0}, {}),
-        ("Load", "loads", {"bus": "B1", "p_set": 5.0}, {}),
-        ("Line", "lines", {"bus0": "B1", "bus1": "B2", "x": 0.1}, {}),
-        ("Link", "links", {"bus0": "B1", "bus1": "B2", "p_nom": 10.0}, {}),
-        ("StorageUnit", "storage_units", {"bus": "B1", "p_nom": 10.0}, {}),
-        ("Store", "stores", {"bus": "B1", "e_nom": 10.0}, {}),
-        (
-            "Transformer",
-            "transformers",
-            {"bus0": "B1", "bus1": "B2", "x": 0.1},
-            {"bus0": "B1", "bus1": "B2"},
-        ),
-        (
-            "GlobalConstraint",
-            "global_constraints",
-            {
-                "type": "primary_energy",
-                "sense": "<=",
-                "constant": 5.0,
-                "carrier_attribute": "co2_emissions",
-            },
-            {},
-        ),
-    ],
-)
+@pytest.mark.parametrize("component_class,attr,add_kwargs,attrs", [
+    ("Generator", "generators", {"bus": "B1", "p_nom": 10.0}, {}),
+    ("Load", "loads", {"bus": "B1", "p_set": 5.0}, {}),
+    ("Line", "lines", {"bus0": "B1", "bus1": "B2", "x": 0.1}, {}),
+    ("Link", "links", {"bus0": "B1", "bus1": "B2", "p_nom": 10.0}, {}),
+    ("StorageUnit", "storage_units", {"bus": "B1", "p_nom": 10.0}, {}),
+    ("Store", "stores", {"bus": "B1", "e_nom": 10.0}, {}),
+    ("Transformer", "transformers", {"bus0": "B1", "bus1": "B2", "x": 0.1},
+     {"bus0": "B1", "bus1": "B2"}),
+    ("GlobalConstraint", "global_constraints",
+     {"type": "primary_energy", "sense": "<=", "constant": 5.0,
+      "carrier_attribute": "co2_emissions"}, {}),
+])
 def test_update_component_rename_via_attrs_name_other_classes(
-    install_network,
-    component_class,
-    attr,
-    add_kwargs,
-    attrs,
+    install_network, component_class, attr, add_kwargs, attrs,
 ):
     """
     Every Create schema was built as `Schema(name=name, **attrs)`, so
@@ -287,9 +240,7 @@ def test_update_component_rename_via_attrs_name_other_classes(
     n.add(component_class, "C1", **add_kwargs)
 
     result = chat_tools.update_component(
-        component_class,
-        "C1",
-        attrs={**attrs, "name": "C1_new"},
+        component_class, "C1", attrs={**attrs, "name": "C1_new"},
     )
 
     assert result["name"] == "C1_new"
@@ -298,32 +249,18 @@ def test_update_component_rename_via_attrs_name_other_classes(
     assert "C1" not in df.index
 
 
-@pytest.mark.parametrize(
-    "component_class,attr,add_kwargs",
-    [
-        (
-            "GlobalConstraint",
-            "global_constraints",
-            {
-                "type": "primary_energy",
-                "sense": "<=",
-                "carrier_attribute": "co2_emissions",
-            },
-        ),
-        ("Generator", "generators", {"bus": "B1"}),
-    ],
-)
+@pytest.mark.parametrize("component_class,attr,add_kwargs", [
+    ("GlobalConstraint", "global_constraints",
+     {"type": "primary_energy", "sense": "<=", "carrier_attribute": "co2_emissions"}),
+    ("Generator", "generators", {"bus": "B1"}),
+])
 def test_update_component_rename_onto_an_occupied_name_is_refused(
-    install_network,
-    component_class,
-    attr,
-    add_kwargs,
+    install_network, component_class, attr, add_kwargs,
 ):
     """P2 gate assessor round 2: a rename onto an existing name is a 409 and
     changes nothing. GlobalConstraint removed the source and re-added it
     under the target, silently replacing the existing constraint."""
     from fastapi import HTTPException
-
     n = _install_minimal_network(install_network)
     key = "constant" if component_class == "GlobalConstraint" else "p_nom"
     n.add(component_class, "C1", **add_kwargs, **{key: 5.0})
@@ -352,7 +289,8 @@ def test_update_component_bus_non_rename_does_not_recompute_lengths(install_netw
     n = pypsa.Network()
     n.add("Bus", "B1", x=10.0, y=50.0)
     n.add("Bus", "B2", x=20.0, y=50.0)
-    n.add("Line", "L1", bus0="B1", bus1="B2", x=0.1, r=0.01, s_nom=100.0, length=42.0)
+    n.add("Line", "L1", bus0="B1", bus1="B2", x=0.1, r=0.01, s_nom=100.0,
+          length=42.0)
     install_network(n, name=None)
     assert n.lines.at["L1", "length"] == 42.0
 
@@ -376,7 +314,6 @@ def test_update_component_transformer_runs_voltage_validation(install_network):
     of 380/220 → passes. Mismatch → raises HTTPException.
     """
     from fastapi import HTTPException
-
     n = pypsa.Network()
     n.add("Bus", "B1", v_nom=380.0)
     n.add("Bus", "B2", v_nom=220.0)
@@ -385,24 +322,18 @@ def test_update_component_transformer_runs_voltage_validation(install_network):
 
     # Matching voltages → succeeds
     chat_tools.update_component(
-        "Transformer",
-        "T1",
-        attrs={
-            "bus0": "B1",
-            "bus1": "B2",
-            "s_nom": 150.0,
-            "v_nom_0": 380.0,
-            "v_nom_1": 220.0,
-        },
+        "Transformer", "T1",
+        attrs={"bus0": "B1", "bus1": "B2", "s_nom": 150.0,
+               "v_nom_0": 380.0, "v_nom_1": 220.0},
     )
     assert n.transformers.at["T1", "s_nom"] == 150.0
 
     # Mismatched voltages → _validate_transformer_voltage raises
     with pytest.raises(HTTPException) as exc:
         chat_tools.update_component(
-            "Transformer",
-            "T1",
-            attrs={"bus0": "B1", "bus1": "B2", "v_nom_0": 999.0, "v_nom_1": 220.0},
+            "Transformer", "T1",
+            attrs={"bus0": "B1", "bus1": "B2",
+                   "v_nom_0": 999.0, "v_nom_1": 220.0},
         )
     # 4xx voltage mismatch
     assert 400 <= exc.value.status_code < 500
@@ -423,16 +354,14 @@ def test_update_component_global_constraint_partial_put_mitigation(install_netwo
     n = pypsa.Network()
     n.add("Bus", "B1")
     n.add(
-        "GlobalConstraint",
-        "CO2",
-        type="primary_energy",
-        sense="<=",
-        constant=500.0,
+        "GlobalConstraint", "CO2",
+        type="primary_energy", sense="<=", constant=500.0,
         carrier_attribute="co2_emissions",
     )
     install_network(n, name=None)
 
-    chat_tools.update_component("GlobalConstraint", "CO2", attrs={"constant": 100.0})
+    chat_tools.update_component("GlobalConstraint", "CO2",
+                                 attrs={"constant": 100.0})
 
     # constant updated
     assert float(n.global_constraints.at["CO2", "constant"]) == 100.0
@@ -463,12 +392,9 @@ def test_save_project_as_blocks_overwrite_via_pre_check(
     n_b = pypsa.Network()
     n_b.add("Bus", "B1")
     install_network(n_b, name="B")
-    assert (
-        client.post(
-            "/api/projects/B", params={"force": True, "rebind": True}
-        ).status_code
-        == 200
-    )
+    assert client.post(
+        "/api/projects/B", params={"force": True, "rebind": True}
+    ).status_code == 200
     stored_b = project_storage_dir("B") / "network.nc"
     before = stored_b.read_bytes()
 
@@ -499,7 +425,6 @@ def test_upload_load_profile_decodes_base64_and_dispatches(install_network):
     """
     n = pypsa.Network()
     import pandas as pd
-
     n.set_snapshots(pd.date_range("2025-01-01", periods=3, freq="h"))
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1")
@@ -509,7 +434,8 @@ def test_upload_load_profile_decodes_base64_and_dispatches(install_network):
     csv = "snapshot,L1,L2\n2025-01-01 00:00:00,100,200\n2025-01-01 01:00:00,110,210\n2025-01-01 02:00:00,120,220\n"
     b64 = base64.b64encode(csv.encode("utf-8")).decode("ascii")
 
-    result = chat_tools.upload_load_profile(csv_content_b64=b64, filename="loads.csv")
+    result = chat_tools.upload_load_profile(csv_content_b64=b64,
+                                             filename="loads.csv")
     # Result shape: matched + unmatched (route returns these fields)
     assert "matched" in result or "applied" in result or isinstance(result, dict)
 
@@ -552,9 +478,7 @@ def test_generate_exemplary_timeseries_builds_year_without_inline_csv(install_ne
     assert pv_res["profile"] == "pv_solar"
     assert 0.0 <= pv_res["value_min"] <= pv_res["value_max"] <= 1.0 + 1e-9
     # Night hours should be ~0 for a January 00:00 start.
-    assert float(n.generators_t.p_max_pu["PV_B3"].iloc[0]) == pytest.approx(
-        0.0, abs=1e-9
-    )
+    assert float(n.generators_t.p_max_pu["PV_B3"].iloc[0]) == pytest.approx(0.0, abs=1e-9)
 
     assert "generate_exemplary_timeseries" in chat_tools.DISPATCHERS
     desc = _tool_description("generate_exemplary_timeseries")
@@ -581,7 +505,6 @@ def test_delete_project_passes_cascade_param(tmp_projects_dir, monkeypatch):
         return {"deleted": [name]}
 
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "delete_project", fake_delete)
 
     chat_tools.delete_project("Foo", cascade=True)
@@ -616,18 +539,13 @@ def test_dispatch_status_calls_service_function_directly(install_network, monkey
         return sentinel
 
     from services import dispatch_status as ds_module
-
     monkeypatch.setattr(ds_module, "dispatch_status_detail", fake_ds)
 
     result = chat_tools.dispatch_status()
     assert call_count["n"] == 1
     # LC-12: the service's shape plus the solve-fingerprint comparison (None:
     # this network was never solved, so no claim either way).
-    assert result == {
-        **sentinel,
-        "inputs_changed_since_solve": None,
-        "results_current": False,
-    }
+    assert result == {**sentinel, "inputs_changed_since_solve": None, "results_current": False}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -651,7 +569,6 @@ def test_get_component_single_row_lookup(install_network):
     # NaN/Inf coerced to None per the contract
     for v in row.values():
         import math
-
         if isinstance(v, float):
             assert not math.isnan(v), f"NaN leaked: {v!r}"
             assert not math.isinf(v), f"Inf leaked: {v!r}"
@@ -659,7 +576,6 @@ def test_get_component_single_row_lookup(install_network):
 
 def test_get_component_404_for_missing(install_network):
     from fastapi import HTTPException
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name=None)
@@ -681,10 +597,10 @@ def test_list_projects_description_documents_resident_snapshot_semantic():
     activate_project, with the cold path still succeeding.
     """
     desc = _tool_description("list_projects")
-    assert (
-        "SNAPSHOT AT READ TIME" in desc.upper()
-        or "snapshot at read time" in desc.lower()
-    ), f"list_projects description missing resident-snapshot semantic: {desc[:300]}"
+    assert "SNAPSHOT AT READ TIME" in desc.upper() or \
+           "snapshot at read time" in desc.lower(), (
+        f"list_projects description missing resident-snapshot semantic: {desc[:300]}"
+    )
     assert "cold path" in desc.lower(), (
         f"list_projects description missing cold-path fallback note: {desc[:300]}"
     )
@@ -745,7 +661,6 @@ def test_get_results_resolves_known_kinds(install_network):
             # handlers tolerate this without raising. We only verify the
             # dispatcher itself works — handler-internal errors are acceptable.
             from fastapi import HTTPException
-
             if isinstance(e, HTTPException):
                 continue
             # Otherwise re-raise — would indicate a real dispatcher bug.
@@ -757,7 +672,6 @@ def test_get_results_resolves_known_kinds(install_network):
 
 def test_get_results_rejects_unknown_kind():
     from fastapi import HTTPException
-
     with pytest.raises(HTTPException) as exc:
         chat_tools.get_results(result_kind="not_a_real_kind")
     assert exc.value.status_code == 400
@@ -900,12 +814,9 @@ def _save_and_bind_project(client, install_network, name: str) -> None:
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name=name)
-    assert (
-        client.post(
-            f"/api/projects/{name}", params={"force": True, "rebind": True}
-        ).status_code
-        == 200
-    )
+    assert client.post(
+        f"/api/projects/{name}", params={"force": True, "rebind": True}
+    ).status_code == 200
 
 
 def _project_row_id(session_local, name: str):
@@ -1214,7 +1125,9 @@ def test_an_agent_export_is_refused_under_a_foreign_lock(
     )
 
 
-def test_none_of_them_is_refused_without_a_foreign_lock(foreign_locked_active_project):
+def test_none_of_them_is_refused_without_a_foreign_lock(
+    foreign_locked_active_project
+):
     """
     The control, and it is load-bearing: the gate is CHECK-ONLY, so the
     acting user's own lock (which `_save_and_bind_project`'s save acquires)
@@ -1234,11 +1147,6 @@ def test_the_gate_lists_every_one_of_them(foreign_locked_active_project):
     """Pins the mutator-set membership so a future edit that drops one is a
     failure here and not a silent reopening."""
     gated = chat_tools._lock_gated_tool_names()
-    for name in (
-        "delete_upload",
-        "clear_uploads",
-        "clear_chat_history",
-        "start_campaign",
-        "end_campaign",
-    ):
+    for name in ("delete_upload", "clear_uploads", "clear_chat_history",
+                 "start_campaign", "end_campaign"):
         assert name in gated, f"{name} is no longer lock-gated"

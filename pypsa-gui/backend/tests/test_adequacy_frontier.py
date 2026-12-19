@@ -12,7 +12,6 @@ by building, and cost must rise monotonically as the target tightens. That
 monotonicity is the property the whole study exists to show, so it is
 asserted rather than eyeballed off a chart.
 """
-
 from __future__ import annotations
 
 import queue
@@ -47,38 +46,22 @@ def _network(committable: bool = False) -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=LOAD_MW)
-    n.add(
-        "Generator",
-        "cheap",
-        bus="b",
-        carrier="gas",
-        p_nom=CHEAP_MW,
-        marginal_cost=10.0,
-        committable=committable,
-    )
-    n.add(
-        "Generator",
-        "peak",
-        bus="b",
-        carrier="gas",
-        p_nom=0.0,
-        p_nom_extendable=True,
-        p_nom_max=200.0,
-        # Annual; the model covers N x WEIGHT hours of a year, so the LP
-        # charges 400_000 EUR/MW for them (capital_cost is annual and scaled
-        # by the modelled share of a year).
-        capital_cost=400_000.0 * 8760 / (N * WEIGHT),
-        marginal_cost=250.0,
-    )
+    n.add("Generator", "cheap", bus="b", carrier="gas", p_nom=CHEAP_MW,
+          marginal_cost=10.0, committable=committable)
+    n.add("Generator", "peak", bus="b", carrier="gas", p_nom=0.0,
+          p_nom_extendable=True, p_nom_max=200.0,
+          # Annual; the model covers N x WEIGHT hours of a year, so the LP
+          # charges 400_000 EUR/MW for them (capital_cost is annual and scaled
+          # by the modelled share of a year).
+          capital_cost=400_000.0 * 8760 / (N * WEIGHT), marginal_cost=250.0)
     return n
 
 
 def _run(n, targets, **cfg_kw):
     PyPSAService.set_network(n)
     cfg = SolverConfig(**{"solver_name": "highs", "voll": VOLL, **cfg_kw})
-    return run_frontier_sweep(
-        n, PyPSAService.get_lock(), cfg, targets, log_queue=queue.SimpleQueue()
-    )
+    return run_frontier_sweep(n, PyPSAService.get_lock(), cfg, targets,
+                              log_queue=queue.SimpleQueue())
 
 
 def _ok(res):
@@ -97,8 +80,7 @@ def test_the_curve_is_monotone_in_cost_as_the_target_tightens():
     # and the study must actually MOVE, or it is measuring nothing
     assert costs[-1] > costs[0], (
         "no cost gradient across the swept range — the fixture no longer "
-        "makes reliability something you have to pay for"
-    )
+        "makes reliability something you have to pay for")
     assert ens[0] > ens[-1]
 
 
@@ -141,20 +123,14 @@ def test_the_study_leaves_the_foreground_on_the_users_own_config():
     sink: dict = {}
     PyPSAService.set_network(n)
     cfg = SolverConfig(solver_name="highs", voll=VOLL, ens_cap_permyriad=None)
-    run_frontier_sweep(
-        n,
-        PyPSAService.get_lock(),
-        cfg,
-        [200.0, 50.0],
-        log_queue=queue.SimpleQueue(),
-        final_state_update=lambda **kw: sink.update(kw),
-    )
+    run_frontier_sweep(n, PyPSAService.get_lock(), cfg, [200.0, 50.0],
+                       log_queue=queue.SimpleQueue(),
+                       final_state_update=lambda **kw: sink.update(kw))
     # cfg carried no target, so the restored foreground must carry no report
     assert sink.get("adequacy_report") is None
 
 
 # ── restore exception-safety (coupling-loop spec §1.3, plan [S8-b]) ───────
-
 
 def _fake_report() -> dict:
     """The shape ``run_frontier_sweep`` reads out of a solved sink — enough of
@@ -164,14 +140,9 @@ def _fake_report() -> dict:
     return {
         "engine": "lp_proxy",
         "fidelity": "deterministic_scenario",
-        "target": {
-            "binding": "system_cap",
-            "system": {
-                "cap_mwh": 10.0,
-                "achieved_ens_mwh": 1.0,
-                "achieved_shed_hours": 1.0,
-            },
-        },
+        "target": {"binding": "system_cap",
+                   "system": {"cap_mwh": 10.0, "achieved_ens_mwh": 1.0,
+                              "achieved_shed_hours": 1.0}},
         "cost": {"total_system_cost_eur": 42.0, "period_basis": "horizon"},
     }
 
@@ -222,19 +193,14 @@ def test_an_exception_mid_sweep_still_attempts_the_base_restore(monkeypatch):
     PyPSAService.set_network(n)
     cfg = SolverConfig(solver_name="highs", voll=VOLL)
     with pytest.raises(RuntimeError) as exc:
-        run_frontier_sweep(
-            n,
-            PyPSAService.get_lock(),
-            cfg,
-            [200.0, 50.0, 20.0],
-            log_queue=queue.SimpleQueue(),
-        )
-    assert calls["solves"] == 2, calls  # stopped where it blew up
-    assert calls["restores"] == 1, calls  # …and the restore still ran
+        run_frontier_sweep(n, PyPSAService.get_lock(), cfg, [200.0, 50.0, 20.0],
+                           log_queue=queue.SimpleQueue())
+    assert calls["solves"] == 2, calls          # stopped where it blew up
+    assert calls["restores"] == 1, calls        # …and the restore still ran
     rec = getattr(exc.value, "frontier_result", None)
     assert rec is not None, "the failed record never reached the caller"
-    assert rec["base_restored"] is True  # the restore itself succeeded
-    assert len(rec["points"]) == 1  # point 1 survived the failure
+    assert rec["base_restored"] is True         # the restore itself succeeded
+    assert len(rec["points"]) == 1              # point 1 survived the failure
 
 
 def test_a_failed_restore_is_reported_rather_than_claimed(monkeypatch):
@@ -249,9 +215,8 @@ def test_a_failed_restore_is_reported_rather_than_claimed(monkeypatch):
     n = _network()
     PyPSAService.set_network(n)
     cfg = SolverConfig(solver_name="highs", voll=VOLL)
-    res = run_frontier_sweep(
-        n, PyPSAService.get_lock(), cfg, [200.0, 50.0], log_queue=queue.SimpleQueue()
-    )
+    res = run_frontier_sweep(n, PyPSAService.get_lock(), cfg, [200.0, 50.0],
+                             log_queue=queue.SimpleQueue())
     assert calls["restores"] == 1
     assert res["base_restored"] is False
     # The sweep's own answer is not thrown away because the restore failed.
@@ -264,9 +229,8 @@ def test_a_clean_sweep_still_reports_a_successful_restore(monkeypatch):
     n = _network()
     PyPSAService.set_network(n)
     cfg = SolverConfig(solver_name="highs", voll=VOLL)
-    res = run_frontier_sweep(
-        n, PyPSAService.get_lock(), cfg, [200.0, 50.0], log_queue=queue.SimpleQueue()
-    )
+    res = run_frontier_sweep(n, PyPSAService.get_lock(), cfg, [200.0, 50.0],
+                             log_queue=queue.SimpleQueue())
     assert calls == {"solves": 2, "restores": 1}
     assert res["base_restored"] is True
     assert res["base_restore_status"] == "ok"
@@ -290,8 +254,7 @@ def test_a_clean_sweep_still_reports_a_successful_restore(monkeypatch):
     ],
 )
 def test_F1i_a_frontier_restore_that_ran_without_restoring_says_so(
-    monkeypatch, returned, word
-):
+        monkeypatch, returned, word):
     """★ F1i (shipped-code review, findings 13 and S1). `_restore_base` called
     `run_simulation` and discarded its return value, reporting a bare `True`
     for "it did not raise" — and the first fix kept the STATUS, which is the
@@ -314,7 +277,7 @@ def test_F1i_a_frontier_restore_that_ran_without_restoring_says_so(
 
     def fake_run_simulation(*args, **kwargs):
         calls["restores"] += 1
-        return returned  # did not raise; did not restore
+        return returned                      # did not raise; did not restore
 
     monkeypatch.setattr(_sweep, "_solve_once", fake_solve_once)
     monkeypatch.setattr(_solver, "run_simulation", fake_run_simulation)
@@ -322,18 +285,16 @@ def test_F1i_a_frontier_restore_that_ran_without_restoring_says_so(
     n = _network()
     PyPSAService.set_network(n)
     cfg = SolverConfig(solver_name="highs", voll=VOLL)
-    res = run_frontier_sweep(
-        n, PyPSAService.get_lock(), cfg, [200.0, 50.0], log_queue=queue.SimpleQueue()
-    )
+    res = run_frontier_sweep(n, PyPSAService.get_lock(), cfg, [200.0, 50.0],
+                             log_queue=queue.SimpleQueue())
 
     assert calls["restores"] == 1
     assert res["base_restore_status"] == word, res
     assert res["base_restored"] is False, res
 
 
-@pytest.mark.parametrize(
-    "returned", [("ok", "optimal"), ("ok", "ok"), ("ok", "lopf+ac_pf_ok")]
-)
+@pytest.mark.parametrize("returned", [("ok", "optimal"), ("ok", "ok"),
+                                      ("ok", "lopf+ac_pf_ok")])
 def test_F1i2_the_conditions_that_do_mean_the_plan_is_back(monkeypatch, returned):
     """The other side of F1i, so the predicate is not simply "always false".
     `ok`/`ok` is what a `mode="pf"` run reports and `lopf+ac_pf_ok` what a
@@ -347,14 +308,14 @@ def test_F1i2_the_conditions_that_do_mean_the_plan_is_back(monkeypatch, returned
         sink["adequacy_report"] = _fake_report()
 
     monkeypatch.setattr(_sweep, "_solve_once", fake_solve_once)
-    monkeypatch.setattr(_solver, "run_simulation", lambda *a, **k: returned)
+    monkeypatch.setattr(_solver, "run_simulation",
+                        lambda *a, **k: returned)
 
     n = _network()
     PyPSAService.set_network(n)
     cfg = SolverConfig(solver_name="highs", voll=VOLL)
-    res = run_frontier_sweep(
-        n, PyPSAService.get_lock(), cfg, [200.0], log_queue=queue.SimpleQueue()
-    )
+    res = run_frontier_sweep(n, PyPSAService.get_lock(), cfg, [200.0],
+                             log_queue=queue.SimpleQueue())
     assert res["base_restored"] is True, res
 
 
@@ -366,21 +327,13 @@ def test_a_refused_config_never_touches_the_network(monkeypatch):
     n = _network()
     PyPSAService.set_network(n)
     with pytest.raises(FrontierConfigError):
-        run_frontier_sweep(
-            n,
-            PyPSAService.get_lock(),
-            SolverConfig(solver_name="highs", voll=VOLL),
-            [],
-            log_queue=queue.SimpleQueue(),
-        )
+        run_frontier_sweep(n, PyPSAService.get_lock(),
+                           SolverConfig(solver_name="highs", voll=VOLL), [],
+                           log_queue=queue.SimpleQueue())
     with pytest.raises(FrontierConfigError):
-        run_frontier_sweep(
-            n,
-            PyPSAService.get_lock(),
-            SolverConfig(solver_name="highs", voll=0.0),
-            [50.0],
-            log_queue=queue.SimpleQueue(),
-        )
+        run_frontier_sweep(n, PyPSAService.get_lock(),
+                           SolverConfig(solver_name="highs", voll=0.0), [50.0],
+                           log_queue=queue.SimpleQueue())
     assert calls == {"solves": 0, "restores": 0}
 
 
@@ -414,40 +367,27 @@ def test_non_convexity_is_warned_not_hidden():
     read off the curve may be a MIP-gap artefact — the spec requires that be
     surfaced.
     """
-    plain = non_convexity_warning(
-        _network(committable=False), SolverConfig(solver_name="highs", voll=VOLL)
-    )
+    plain = non_convexity_warning(_network(committable=False),
+                                  SolverConfig(solver_name="highs", voll=VOLL))
     assert plain is None
 
-    uc = non_convexity_warning(
-        _network(committable=True), SolverConfig(solver_name="highs", voll=VOLL)
-    )
+    uc = non_convexity_warning(_network(committable=True),
+                               SolverConfig(solver_name="highs", voll=VOLL))
     assert uc and "committable" in uc
 
     gap = non_convexity_warning(
         _network(committable=False),
-        SolverConfig(
-            solver_name="highs", voll=VOLL, solver_options={"mip_rel_gap": 0.01}
-        ),
-    )
+        SolverConfig(solver_name="highs", voll=VOLL,
+                     solver_options={"mip_rel_gap": 0.01}))
     assert gap and "MIP gap" in gap
 
 
 def test_knee_is_the_crossing_and_absent_when_there_is_none():
     # cost per avoided MWh: 1 -> 2 costs 100/10 = 10; 2 -> 3 costs 900/10 = 90
     pts = [
-        {
-            "status": "ok",
-            "point": {"total_system_cost_eur": 1000.0, "achieved_ens_mwh": 30.0},
-        },
-        {
-            "status": "ok",
-            "point": {"total_system_cost_eur": 1100.0, "achieved_ens_mwh": 20.0},
-        },
-        {
-            "status": "ok",
-            "point": {"total_system_cost_eur": 2000.0, "achieved_ens_mwh": 10.0},
-        },
+        {"status": "ok", "point": {"total_system_cost_eur": 1000.0, "achieved_ens_mwh": 30.0}},
+        {"status": "ok", "point": {"total_system_cost_eur": 1100.0, "achieved_ens_mwh": 20.0}},
+        {"status": "ok", "point": {"total_system_cost_eur": 2000.0, "achieved_ens_mwh": 10.0}},
     ]
     # VoLL 50 €/MWh: the second step (90 €/MWh) is where cost overtakes value
     assert knee_index(pts, 50.0) == 1
@@ -460,9 +400,8 @@ def test_knee_is_the_crossing_and_absent_when_there_is_none():
 
 def test_default_targets_are_ordered_and_within_the_budget():
     assert len(DEFAULT_TARGETS_PERMYRIAD) <= 12
-    assert list(DEFAULT_TARGETS_PERMYRIAD) == sorted(
-        DEFAULT_TARGETS_PERMYRIAD, reverse=True
-    )
+    assert list(DEFAULT_TARGETS_PERMYRIAD) == sorted(DEFAULT_TARGETS_PERMYRIAD,
+                                                     reverse=True)
     assert all(t > 0 for t in DEFAULT_TARGETS_PERMYRIAD)
 
 
@@ -480,10 +419,8 @@ def test_a_point_whose_cost_was_not_established_is_not_an_ok_point(monkeypatch):
         seen["n"] += 1
         rep = _fake_report()
         if seen["n"] == 2:
-            rep["cost"].update(
-                total_system_cost_eur=None,
-                total_system_cost_reason="objective_not_finite",
-            )
+            rep["cost"].update(total_system_cost_eur=None,
+                               total_system_cost_reason="objective_not_finite")
         sink["_status"] = "ok"
         sink["adequacy_report"] = rep
 
@@ -491,18 +428,12 @@ def test_a_point_whose_cost_was_not_established_is_not_an_ok_point(monkeypatch):
     monkeypatch.setattr(_solver, "run_simulation", lambda *a, **k: ("ok", None))
     n = _network()
     PyPSAService.set_network(n)
-    res = run_frontier_sweep(
-        n,
-        PyPSAService.get_lock(),
-        SolverConfig(solver_name="highs", voll=VOLL),
-        [200.0, 50.0, 20.0],
-        log_queue=queue.SimpleQueue(),
-    )
+    res = run_frontier_sweep(n, PyPSAService.get_lock(),
+                             SolverConfig(solver_name="highs", voll=VOLL),
+                             [200.0, 50.0, 20.0], log_queue=queue.SimpleQueue())
     p = res["points"]
     assert [x["status"] for x in p] == ["ok", "cost_not_established", "ok"], p
     assert p[1]["point"] is None and p[1]["reason"] == "objective_not_finite"
-    assert all(
-        x["point"]["total_system_cost_eur"] == 42.0 for x in p if x["status"] == "ok"
-    )
+    assert all(x["point"]["total_system_cost_eur"] == 42.0 for x in p if x["status"] == "ok")
     # The knee reads only the ok points; the dropped one cannot raise or bend it.
     assert knee_index(p, VOLL) is None

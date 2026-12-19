@@ -10,7 +10,6 @@ the ends are the two buses' coordinates and are not stored, so a bus drag
 keeps the interior intact. One bend is a valid route, which is why the
 minimum is one vertex, not two.
 """
-
 from __future__ import annotations
 
 import copy
@@ -43,22 +42,11 @@ def _doc(**top):
 
 # ── read ────────────────────────────────────────────────────────────────────
 
-
 def test_empty_document_when_missing(tmp_path):
     assert ml.read_map_layout(tmp_path) == {"version": 1, "routes": {}, "bubbles": {}}
 
 
-@pytest.mark.parametrize(
-    "raw",
-    [
-        "{not json",
-        "[1, 2]",
-        "42",
-        "",
-        '{"version": 1}',
-        '{"routes": [], "bubbles": {}}',
-    ],
-)
+@pytest.mark.parametrize("raw", ["{not json", "[1, 2]", "42", "", '{"version": 1}', '{"routes": [], "bubbles": {}}'])
 def test_corrupt_file_degrades_to_empty(tmp_path, raw):
     (tmp_path / ml.MAP_LAYOUT_FILE).write_text(raw)
     assert ml.read_map_layout(tmp_path) == ml.empty_document()
@@ -91,7 +79,6 @@ def test_read_returns_what_was_written(tmp_path):
 
 # ── validate ────────────────────────────────────────────────────────────────
 
-
 def test_validate_accepts_example():
     ml.validate_map_layout(EXAMPLE)  # no raise
 
@@ -110,122 +97,34 @@ def test_validate_accepts_the_empty_document():
         (lambda d: d.__setitem__("bubbles", []), "bubbles must be an object"),
         (lambda d: d.pop("bubbles"), "bubbles must be an object"),
         # route keys
-        (
-            lambda d: d["routes"].__setitem__(
-                "L1", {"points": [[1, 1]], "source": "user"}
-            ),
-            "routes: key 'L1'",
-        ),
-        (
-            lambda d: d["routes"].__setitem__(
-                "line:", {"points": [[1, 1]], "source": "user"}
-            ),
-            "routes: key 'line:'",
-        ),
-        (
-            lambda d: d["routes"].__setitem__(
-                "Line:L1", {"points": [[1, 1]], "source": "user"}
-            ),
-            "routes: key 'Line:L1'",
-        ),
-        (
-            lambda d: d["routes"].__setitem__(
-                "bus:B1", {"points": [[1, 1]], "source": "user"}
-            ),
-            "routes: key 'bus:B1'",
-        ),
+        (lambda d: d["routes"].__setitem__("L1", {"points": [[1, 1]], "source": "user"}), "routes: key 'L1'"),
+        (lambda d: d["routes"].__setitem__("line:", {"points": [[1, 1]], "source": "user"}), "routes: key 'line:'"),
+        (lambda d: d["routes"].__setitem__("Line:L1", {"points": [[1, 1]], "source": "user"}), "routes: key 'Line:L1'"),
+        (lambda d: d["routes"].__setitem__("bus:B1", {"points": [[1, 1]], "source": "user"}), "routes: key 'bus:B1'"),
         # route values
-        (
-            lambda d: d["routes"].__setitem__("line:L1", "not an object"),
-            "routes['line:L1']: must be an object",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("points", []),
-            "routes['line:L1'].points",
-        ),
+        (lambda d: d["routes"].__setitem__("line:L1", "not an object"), "routes['line:L1']: must be an object"),
+        (lambda d: d["routes"]["line:L1"].__setitem__("points", []), "routes['line:L1'].points"),
         (lambda d: d["routes"]["line:L1"].pop("points"), "routes['line:L1'].points"),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("points", [[1.0]]),
-            "routes['line:L1'].points",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("points", [[1.0, 2.0, 3.0]]),
-            "routes['line:L1'].points",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("points", [["6.8", 53.4]]),
-            "routes['line:L1'].points",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("points", [[True, 53.4]]),
-            "routes['line:L1'].points",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__(
-                "points", [[float("nan"), 53.4]]
-            ),
-            "routes['line:L1'].points",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__(
-                "points", [[float("inf"), 53.4]]
-            ),
-            "routes['line:L1'].points",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("points", [[181.0, 53.4]]),
-            "out of range",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("points", [[6.8, -91.0]]),
-            "out of range",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__(
-                "points", {"lng": 6.8, "lat": 53.4}
-            ),
-            "routes['line:L1'].points",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("source", "guess"),
-            "routes['line:L1'].source",
-        ),
+        (lambda d: d["routes"]["line:L1"].__setitem__("points", [[1.0]]), "routes['line:L1'].points"),
+        (lambda d: d["routes"]["line:L1"].__setitem__("points", [[1.0, 2.0, 3.0]]), "routes['line:L1'].points"),
+        (lambda d: d["routes"]["line:L1"].__setitem__("points", [["6.8", 53.4]]), "routes['line:L1'].points"),
+        (lambda d: d["routes"]["line:L1"].__setitem__("points", [[True, 53.4]]), "routes['line:L1'].points"),
+        (lambda d: d["routes"]["line:L1"].__setitem__("points", [[float("nan"), 53.4]]), "routes['line:L1'].points"),
+        (lambda d: d["routes"]["line:L1"].__setitem__("points", [[float("inf"), 53.4]]), "routes['line:L1'].points"),
+        (lambda d: d["routes"]["line:L1"].__setitem__("points", [[181.0, 53.4]]), "out of range"),
+        (lambda d: d["routes"]["line:L1"].__setitem__("points", [[6.8, -91.0]]), "out of range"),
+        (lambda d: d["routes"]["line:L1"].__setitem__("points", {"lng": 6.8, "lat": 53.4}), "routes['line:L1'].points"),
+        (lambda d: d["routes"]["line:L1"].__setitem__("source", "guess"), "routes['line:L1'].source"),
         (lambda d: d["routes"]["line:L1"].pop("source"), "routes['line:L1'].source"),
         # bubbles
-        (
-            lambda d: d["bubbles"].__setitem__("Campus 33kV", {"dx": 1, "dy": 1}),
-            "bubbles: key 'Campus 33kV'",
-        ),
-        (
-            lambda d: d["bubbles"].__setitem__("|Thermal", {"dx": 1, "dy": 1}),
-            "bubbles: key '|Thermal'",
-        ),
-        (
-            lambda d: d["bubbles"].__setitem__("B1|", {"dx": 1, "dy": 1}),
-            "bubbles: key 'B1|'",
-        ),
-        (
-            lambda d: d["bubbles"].__setitem__("B1|Thermal", [1, 1]),
-            "bubbles['B1|Thermal']",
-        ),
-        (
-            lambda d: d["bubbles"].__setitem__("B1|Thermal", {"dx": 1}),
-            "bubbles['B1|Thermal']",
-        ),
-        (
-            lambda d: d["bubbles"].__setitem__("B1|Thermal", {"dx": "1", "dy": 1}),
-            "bubbles['B1|Thermal']",
-        ),
-        (
-            lambda d: d["bubbles"].__setitem__(
-                "B1|Thermal", {"dx": float("nan"), "dy": 1}
-            ),
-            "bubbles['B1|Thermal']",
-        ),
-        (
-            lambda d: d["bubbles"].__setitem__("B1|Thermal", {"dx": True, "dy": 1}),
-            "bubbles['B1|Thermal']",
-        ),
+        (lambda d: d["bubbles"].__setitem__("Campus 33kV", {"dx": 1, "dy": 1}), "bubbles: key 'Campus 33kV'"),
+        (lambda d: d["bubbles"].__setitem__("|Thermal", {"dx": 1, "dy": 1}), "bubbles: key '|Thermal'"),
+        (lambda d: d["bubbles"].__setitem__("B1|", {"dx": 1, "dy": 1}), "bubbles: key 'B1|'"),
+        (lambda d: d["bubbles"].__setitem__("B1|Thermal", [1, 1]), "bubbles['B1|Thermal']"),
+        (lambda d: d["bubbles"].__setitem__("B1|Thermal", {"dx": 1}), "bubbles['B1|Thermal']"),
+        (lambda d: d["bubbles"].__setitem__("B1|Thermal", {"dx": "1", "dy": 1}), "bubbles['B1|Thermal']"),
+        (lambda d: d["bubbles"].__setitem__("B1|Thermal", {"dx": float("nan"), "dy": 1}), "bubbles['B1|Thermal']"),
+        (lambda d: d["bubbles"].__setitem__("B1|Thermal", {"dx": True, "dy": 1}), "bubbles['B1|Thermal']"),
     ],
 )
 def test_validate_rejects(mutate, needle):
@@ -258,7 +157,7 @@ def test_a_single_interior_waypoint_is_a_valid_route():
 
 def test_validate_preserves_unknown_keys(tmp_path):
     d = _doc(top_level_extra="kept")
-    d["routes"]["line:L1"]["length_source"] = "route"  # M2's field, unknown today
+    d["routes"]["line:L1"]["length_source"] = "route"   # M2's field, unknown today
     d["bubbles"]["Campus 33kV|Thermal"]["pinned"] = True
     ml.validate_map_layout(d)
     ml.write_map_layout(tmp_path, d)
@@ -269,7 +168,6 @@ def test_validate_preserves_unknown_keys(tmp_path):
 
 
 # ── write ───────────────────────────────────────────────────────────────────
-
 
 def test_write_is_atomic_and_compact(tmp_path):
     ml.write_map_layout(tmp_path, EXAMPLE)
@@ -296,10 +194,7 @@ def test_write_honours_a_caller_supplied_cap(tmp_path):
 
 # ── rename ──────────────────────────────────────────────────────────────────
 
-
-@pytest.mark.parametrize(
-    "cls, kind", [("Line", "line"), ("Link", "link"), ("Transformer", "tr")]
-)
+@pytest.mark.parametrize("cls, kind", [("Line", "line"), ("Link", "link"), ("Transformer", "tr")])
 def test_route_key_maps_the_three_branch_classes(cls, kind):
     assert ml.route_key(cls, "X") == f"{kind}:X"
 
@@ -320,12 +215,10 @@ def test_rename_component_moves_the_route_key():
 
 
 def test_rename_component_is_scoped_to_one_kind():
-    d = _doc(
-        routes={
-            "line:X": {"points": [[1, 1]], "source": "user"},
-            "link:X": {"points": [[2, 2]], "source": "user"},
-        }
-    )
+    d = _doc(routes={
+        "line:X": {"points": [[1, 1]], "source": "user"},
+        "link:X": {"points": [[2, 2]], "source": "user"},
+    })
     assert ml.rename_component(d, "Link", "X", "Y") is True
     assert sorted(d["routes"]) == ["line:X", "link:Y"]
 
@@ -364,9 +257,7 @@ def test_rename_on_disk_without_a_project_dir_is_a_noop():
 
 
 def test_rename_on_disk_same_name_does_not_read(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        ml, "read_map_layout", lambda *a, **k: pytest.fail("must not read")
-    )
+    monkeypatch.setattr(ml, "read_map_layout", lambda *a, **k: pytest.fail("must not read"))
     ml.rename_component_on_disk(tmp_path, "Line", "same", "same")
 
 
@@ -378,9 +269,7 @@ def test_rename_on_disk_swallows_and_logs_failures(tmp_path, monkeypatch, caplog
 
     monkeypatch.setattr(ml, "write_map_layout", boom)
     ml.rename_component_on_disk(tmp_path, "Line", "L1", "L2")  # must not raise
-    assert any(
-        "map_layout.json rename hook failed" in r.getMessage() for r in caplog.records
-    ), caplog.text
+    assert any("map_layout.json rename hook failed" in r.getMessage() for r in caplog.records), caplog.text
 
 
 # ── M2: length provenance beside the route ──────────────────────────────────
@@ -389,12 +278,9 @@ def test_rename_on_disk_swallows_and_logs_failures(tmp_path, monkeypatch, caplog
 # A document without the key (the M1 migration, any pre-M2 file) reads as
 # "unknown", which is treated as `typed` — nothing was ever derived for it.
 
-
 def test_a_site_route_validates_and_an_unknown_source_does_not():
     """S3: the 3D site writes two-point routes with source `site`; a route is a route to the length derivation."""
-    d = _doc(
-        routes={"line:L1": {"points": [[6.83, 53.43], [6.84, 53.44]], "source": "site"}}
-    )
+    d = _doc(routes={"line:L1": {"points": [[6.83, 53.43], [6.84, 53.44]], "source": "site"}})
     ml.validate_map_layout(d)
     assert ml.ROUTE_SOURCES == {"user", "import", "osm", "site"}
     assert ml.route_points(d, "line:L1") == [[6.83, 53.43], [6.84, 53.44]]
@@ -414,10 +300,7 @@ def test_set_length_source_creates_the_table_and_reads_back():
     d = copy.deepcopy(EXAMPLE)
     ml.set_length_source(d, "line:L1", "route")
     ml.set_length_source(d, "link:HVDC", "chord")
-    assert d["lengths"] == {
-        "line:L1": {"source": "route"},
-        "link:HVDC": {"source": "chord"},
-    }
+    assert d["lengths"] == {"line:L1": {"source": "route"}, "link:HVDC": {"source": "chord"}}
     assert ml.length_source(d, "line:L1") == "route"
     assert ml.length_source(d, "link:HVDC") == "chord"
     ml.validate_map_layout(d)  # what we write must pass what PUT checks
@@ -432,10 +315,7 @@ def test_length_source_tolerates_a_malformed_table():
     """A hand-edited or partial table degrades to 'typed', never raises."""
     assert ml.length_source(_doc(lengths="nope"), "line:L1") == "typed"
     assert ml.length_source(_doc(lengths={"line:L1": "route"}), "line:L1") == "typed"
-    assert (
-        ml.length_source(_doc(lengths={"line:L1": {"source": "magic"}}), "line:L1")
-        == "typed"
-    )
+    assert ml.length_source(_doc(lengths={"line:L1": {"source": "magic"}}), "line:L1") == "typed"
 
 
 def test_validate_accepts_lengths_and_keeps_unknown_keys_inside():
@@ -463,9 +343,7 @@ def test_validate_rejects_a_bad_lengths_table(lengths, needle):
 def test_rename_component_moves_the_length_provenance_too():
     d = _doc(lengths={"line:L1": {"source": "route"}, "link:HVDC": {"source": "chord"}})
     assert ml.rename_component(d, "Line", "L1", "L9") is True
-    assert "line:L1" not in d["lengths"] and d["lengths"]["line:L9"] == {
-        "source": "route"
-    }
+    assert "line:L1" not in d["lengths"] and d["lengths"]["line:L9"] == {"source": "route"}
     assert d["lengths"]["link:HVDC"] == {"source": "chord"}
 
 
@@ -480,6 +358,4 @@ def test_route_points_returns_interior_lnglat_or_none():
     d = copy.deepcopy(EXAMPLE)
     assert ml.route_points(d, "line:L1") == [[6.8321, 53.4396], [6.8340, 53.4401]]
     assert ml.route_points(d, "line:nope") is None
-    assert (
-        ml.route_points(_doc(routes={"line:L1": {"points": "bad"}}), "line:L1") is None
-    )
+    assert ml.route_points(_doc(routes={"line:L1": {"points": "bad"}}), "line:L1") is None

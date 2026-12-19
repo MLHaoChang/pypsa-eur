@@ -14,7 +14,6 @@ same asset built 977 / +195 / +234 MW and unserved stayed 47 -> 56 -> 68.
 Freezing is legitimate when the user means "decide the fleet once, then operate
 it", so this is a warning, not a block.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -39,26 +38,15 @@ def _network(periods=PERIODS, extendable=True) -> pypsa.Network:
     n.add("Bus", "B")
     n.add("Carrier", "gas")
     n.add("Load", "L", bus="B", p_set=100.0)
-    n.add(
-        "Generator",
-        "GAS",
-        bus="B",
-        carrier="gas",
-        p_nom_extendable=extendable,
-        p_nom=500.0,
-        capital_cost=120.0,
-        marginal_cost=10.0,
-        p_nom_max=10_000.0,
-    )
+    n.add("Generator", "GAS", bus="B", carrier="gas",
+          p_nom_extendable=extendable, p_nom=500.0,
+          capital_cost=120.0, marginal_cost=10.0, p_nom_max=10_000.0)
     return n
 
 
 def _cfg(periods=PERIODS) -> SolverConfig:
-    return SolverConfig(
-        solve_strategy="myopic",
-        multi_investment_periods=True,
-        investment_periods=periods,
-    )
+    return SolverConfig(solve_strategy="myopic", multi_investment_periods=True,
+                        investment_periods=periods)
 
 
 def _codes(n, cfg) -> list[str]:
@@ -79,9 +67,8 @@ def test_no_warning_when_the_asset_has_per_period_vintage_bounds():
     """The supported way to expand in more than one period."""
     n = _network()
     n.meta["vintage_bounds"] = {
-        "Generator": {
-            "GAS": {str(p): {"p_nom_min": 0.0, "p_nom_max": 5000.0} for p in PERIODS}
-        }
+        "Generator": {"GAS": {str(p): {"p_nom_min": 0.0, "p_nom_max": 5000.0}
+                              for p in PERIODS}}
     }
     assert CODE not in _codes(n, _cfg())
 
@@ -100,9 +87,8 @@ def test_no_warning_on_a_single_period_horizon():
 def test_no_warning_for_a_full_horizon_solve():
     """Perfect foresight never freezes — the check must not fire outside myopic."""
     n = _network()
-    cfg = SolverConfig(
-        solve_strategy="full", multi_investment_periods=True, investment_periods=PERIODS
-    )
+    cfg = SolverConfig(solve_strategy="full", multi_investment_periods=True,
+                       investment_periods=PERIODS)
     assert CODE not in _codes(n, cfg)
 
 
@@ -113,17 +99,9 @@ def test_an_asset_dated_into_a_later_period_is_not_reported_as_locked():
     locked out and must not be listed.
     """
     n = _network()
-    n.add(
-        "Generator",
-        "GAS_LATE",
-        bus="B",
-        carrier="gas",
-        p_nom_extendable=True,
-        build_year=2035,
-        capital_cost=120.0,
-        marginal_cost=10.0,
-        p_nom_max=10_000.0,
-    )
+    n.add("Generator", "GAS_LATE", bus="B", carrier="gas", p_nom_extendable=True,
+          build_year=2035, capital_cost=120.0, marginal_cost=10.0,
+          p_nom_max=10_000.0)
     hit = [i for i in validate_for_run(n, _cfg()) if i.code == CODE]
     assert hit, "the build_year=0 asset should still be reported"
     assert "GAS_LATE" not in hit[0].message
@@ -133,16 +111,8 @@ def test_an_asset_dated_into_a_later_period_is_not_reported_as_locked():
 def test_the_warning_counts_covered_assets_separately():
     """A partially-configured network should say so rather than imply all-or-nothing."""
     n = _network()
-    n.add(
-        "Generator",
-        "PV",
-        bus="B",
-        carrier="gas",
-        p_nom_extendable=True,
-        capital_cost=300.0,
-        marginal_cost=0.1,
-        p_nom_max=10_000.0,
-    )
+    n.add("Generator", "PV", bus="B", carrier="gas", p_nom_extendable=True,
+          capital_cost=300.0, marginal_cost=0.1, p_nom_max=10_000.0)
     n.meta["vintage_bounds"] = {
         "Generator": {"PV": {str(p): {"p_nom_max": 5000.0} for p in PERIODS}}
     }

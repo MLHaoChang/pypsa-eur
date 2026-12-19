@@ -12,7 +12,6 @@ second is deterministically still queued, then cancels it.
 Run with the pixi env python:
     pixi run python -m pytest pypsa-gui/backend/tests/test_solve_queue.py
 """
-
 from __future__ import annotations
 
 import threading
@@ -40,10 +39,8 @@ def _wait_for_terminal(job_id, timeout: float = 90.0) -> dict:
     # UUID-keyed, so it must be parsed before it can find anything.
     job_id = uuid.UUID(str(job_id))
     _wait_until(
-        lambda: (
-            (solve_queue.get_job(job_id) or {}).get("status")
-            in ("completed", "failed", "aborted")
-        ),
+        lambda: (solve_queue.get_job(job_id) or {}).get("status")
+        in ("completed", "failed", "aborted"),
         timeout=timeout,
         interval=0.2,
     )
@@ -129,9 +126,7 @@ def test_fifo_two_distinct_projects_start_in_enqueue_order(
     assert da["started_at"] <= db["started_at"]
 
 
-def test_abort_queued_job_is_skipped(
-    client, install_network, tmp_projects_dir, monkeypatch, session_ctx
-):
+def test_abort_queued_job_is_skipped(client, install_network, tmp_projects_dir, monkeypatch, session_ctx):
     install_network(build_network(), name="P1")
     _save_project(client, "P1")
     # Move the foreground OFF P1 so the queued P1 jobs take the BACKGROUND path
@@ -168,9 +163,7 @@ def test_abort_queued_job_is_skipped(
     b_id = solve_queue.enqueue("P1", project_key=a["project_key"]).id
 
     # Job A is now running (blocked in hydrate); job B must be queued behind it.
-    _wait_until(
-        lambda: solve_queue.get_job(uuid.UUID(str(a["id"])))["status"] == "running"
-    )
+    _wait_until(lambda: solve_queue.get_job(uuid.UUID(str(a["id"])))["status"] == "running")
     assert solve_queue.get_job(b_id)["status"] == "queued"
 
     # Cancel the queued job B.
@@ -212,26 +205,12 @@ def _slow_network() -> pypsa.Network:
     rng = np.random.default_rng(7)
     n.add("Load", "L1", bus="B1", p_set=100 + 80 * rng.random(T))
     for i in range(90):
-        n.add(
-            "Generator",
-            f"g{i}",
-            bus="B1",
-            carrier="gas",
-            p_nom=500.0,
-            marginal_cost=float(10 + i),
-            p_max_pu=rng.random(T),
-        )
-        n.add(
-            "Generator",
-            f"e{i}",
-            bus="B1",
-            carrier="wind",
-            p_nom_extendable=True,
-            p_nom_max=2000.0,
-            capital_cost=float(1e5 + i),
-            marginal_cost=float(5 + i),
-            p_max_pu=rng.random(T),
-        )
+        n.add("Generator", f"g{i}", bus="B1", carrier="gas",
+              p_nom=500.0, marginal_cost=float(10 + i), p_max_pu=rng.random(T))
+        n.add("Generator", f"e{i}", bus="B1", carrier="wind",
+              p_nom_extendable=True, p_nom_max=2000.0,
+              capital_cost=float(1e5 + i), marginal_cost=float(5 + i),
+              p_max_pu=rng.random(T))
     return n
 
 
@@ -276,9 +255,7 @@ def test_abort_running_solve_is_fast_and_next_job_starts(
     assert da["status"] == "aborted", da
     # Generous bound for CI; the mechanism aborts in ~0.1-1s, NOT the minutes a
     # full solve-to-completion would take. 15s catches a regression to wait-out.
-    assert abort_latency < 15.0, (
-        f"abort took {abort_latency:.1f}s — interrupt not working"
-    )
+    assert abort_latency < 15.0, f"abort took {abort_latency:.1f}s — interrupt not working"
 
     # The next queued job auto-starts and completes (dispatcher freed promptly).
     db = _wait_for_terminal(b["id"], timeout=60)
@@ -323,9 +300,7 @@ def test_disowned_queue_job_reports_superseded(
 
     import services.solver_service as ss
 
-    def _disowning_stub(
-        config, n, lock, stop_event, log_queue, state_update=None, **kw
-    ):
+    def _disowning_stub(config, n, lock, stop_event, log_queue, state_update=None, **kw):
         # A successor "claims" this ctx by setting a different thread handle.
         if state_update is not None:
             state_update(thread="successor-sentinel")
@@ -340,9 +315,7 @@ def test_disowned_queue_job_reports_superseded(
     assert "Superseded" in (done.get("error") or ""), done
 
 
-def test_abort_completed_job_is_noop(
-    client, install_network, tmp_projects_dir, session_ctx
-):
+def test_abort_completed_job_is_noop(client, install_network, tmp_projects_dir, session_ctx):
     install_network(build_network(), name="P1")
     _save_project(client, "P1")
     job = client.post("/api/simulation/queue", json={"project_id": "P1"}).json()
@@ -445,9 +418,7 @@ def test_abort_watcher_injects_exactly_once():
 
 
 # ── A6: background results-bundle reader (view a finished job WITHOUT loading) ──
-def test_results_bundle_after_queue_solve(
-    client, install_network, tmp_projects_dir, session_ctx
-):
+def test_results_bundle_after_queue_solve(client, install_network, tmp_projects_dir, session_ctx):
     install_network(build_network(), name="P1")
     _save_project(client, "P1")
     job = client.post("/api/simulation/queue", json={"project_id": "P1"}).json()
@@ -467,9 +438,7 @@ def test_results_bundle_after_queue_solve(
     assert isinstance(b["objective"], (int, float))
 
 
-def test_results_bundle_unsolved_is_204(
-    client, install_network, tmp_projects_dir, session_ctx
-):
+def test_results_bundle_unsolved_is_204(client, install_network, tmp_projects_dir, session_ctx):
     install_network(build_network(), name="P1")  # never solved
     _save_project(client, "P1")
     r = client.get("/api/projects/P1/results_bundle")
@@ -481,9 +450,7 @@ def test_results_bundle_missing_project_404(client, tmp_projects_dir, session_ct
     assert r.status_code == 404, r.text
 
 
-def test_results_bundle_does_not_touch_active_slot(
-    client, install_network, tmp_projects_dir, session_ctx
-):
+def test_results_bundle_does_not_touch_active_slot(client, install_network, tmp_projects_dir, session_ctx):
     # Solve + persist P1 via the queue so it has dispatch on disk.
     install_network(build_network(), name="P1")
     _save_project(client, "P1")
@@ -498,9 +465,7 @@ def test_results_bundle_does_not_touch_active_slot(
     assert session_ctx(client).loaded_project == before == "Foreground"
 
 
-def test_results_bundle_invalid_source_coerces_to_lopf(
-    client, install_network, tmp_projects_dir, session_ctx
-):
+def test_results_bundle_invalid_source_coerces_to_lopf(client, install_network, tmp_projects_dir, session_ctx):
     install_network(build_network(), name="P1")
     _save_project(client, "P1")
     job = client.post("/api/simulation/queue", json={"project_id": "P1"}).json()
@@ -528,9 +493,7 @@ def test_background_solve_does_not_touch_foreground(
     # A becomes the active foreground ctx; mutate it in memory WITHOUT saving.
     install_network(build_network(), name="A")
     a_network = session_ctx(client).network
-    r = client.put(
-        "/api/network/loads/L1", json={"name": "L1", "bus": "B1", "p_set": 999.0}
-    )
+    r = client.put("/api/network/loads/L1", json={"name": "L1", "bus": "B1", "p_set": 999.0})
     assert r.status_code == 200, r.text
     assert session_ctx(client).network.loads.at["L1", "p_set"] == 999.0
     a_status_before = client.get("/api/simulation/status").json()
@@ -545,10 +508,7 @@ def test_background_solve_does_not_touch_foreground(
     assert session_ctx(client).network is a_network
     assert session_ctx(client).network.loads.at["L1", "p_set"] == 999.0
     # A's lifecycle state was not co-opted by B's solve.
-    assert (
-        client.get("/api/simulation/status").json()["status"]
-        == a_status_before["status"]
-    )
+    assert client.get("/api/simulation/status").json()["status"] == a_status_before["status"]
     # No transient LP-scaffolding rows leaked into the foreground ctx.
     assert not PyPSAService.has_any_transient_rows()
 
@@ -582,9 +542,7 @@ def test_two_independent_projects_each_persist_own_results(
         assert n.generators_t.p.to_numpy().sum() > 0
 
 
-def test_enqueue_resident_foreground_solves_in_place(
-    client, install_network, tmp_projects_dir, session_ctx
-):
+def test_enqueue_resident_foreground_solves_in_place(client, install_network, tmp_projects_dir, session_ctx):
     """
     Enqueuing the project that IS the active foreground ctx solves the resident
     in-memory instance in place — dispatch lands on the live network AND the
@@ -624,7 +582,9 @@ def test_enqueue_foreground_surfaces_status_for_run_button(
     assert session_ctx(client).registry_key == registry_key_for("P1")
 
     # Enqueue the FOREGROUND project — the project the active ctx is bound to.
-    job = client.post("/api/simulation/queue", json={"project_id": "P1"}).json()
+    job = client.post(
+        "/api/simulation/queue", json={"project_id": "P1"}
+    ).json()
     assert job["project_id"] == "P1"
     done = _wait_for_terminal(job["id"])
     assert done["status"] == "completed", done
@@ -637,7 +597,5 @@ def test_enqueue_foreground_surfaces_status_for_run_button(
     s = client.get("/api/simulation/status").json()
     assert s["status"] == "completed", s
     assert s["running"] is False, s
-    assert (
-        isinstance(s["objective"], (int, float)) and s["objective"] == s["objective"]
-    ), s
+    assert isinstance(s["objective"], (int, float)) and s["objective"] == s["objective"], s
     assert s["solve_time"] is not None, s

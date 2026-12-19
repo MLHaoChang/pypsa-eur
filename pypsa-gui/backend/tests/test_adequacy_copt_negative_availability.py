@@ -18,7 +18,6 @@ The reference here is a brute-force enumeration of the full `2^k` state
 space with no freezing at all: the definition `mixture_hourly` optimises,
 computed the slow way.
 """
-
 from __future__ import annotations
 
 import itertools
@@ -56,9 +55,8 @@ def _brute_force(dist, residual, mixed):
 
 
 def _base_dist():
-    return C.build_copt(
-        [C.CoptUnit(name="base", capacity_mw=50.0, q=0.1)], delta_mw=1.0
-    )
+    return C.build_copt([C.CoptUnit(name="base", capacity_mw=50.0, q=0.1)],
+                        delta_mw=1.0)
 
 
 RESIDUAL = [40.0, 60.0, 25.0]
@@ -67,9 +65,8 @@ RESIDUAL = [40.0, 60.0, 25.0]
 def test_all_negative_availability_is_still_enumerated_over_both_states():
     # avail = -0.5 × 40 = -20 MW every hour. Not capacity-neutral, so the
     # unit must keep both of its states.
-    unit = C.CoptUnit(
-        name="neg", capacity_mw=40.0, q=0.2, profile=np.array([-0.5, -0.5, -0.5])
-    )
+    unit = C.CoptUnit(name="neg", capacity_mw=40.0, q=0.2,
+                      profile=np.array([-0.5, -0.5, -0.5]))
     dist = _base_dist()
     got_lolp, got_eue = C.mixture_hourly(dist, RESIDUAL, [unit])
     want_lolp, want_eue = _brute_force(dist, RESIDUAL, [unit])
@@ -80,9 +77,8 @@ def test_all_negative_availability_is_still_enumerated_over_both_states():
 def test_mixed_sign_availability_is_still_enumerated_over_both_states():
     # `max() <= 0` also catches a profile that is negative in some hours and
     # zero in the rest — the shape a clipped-at-zero column would have had.
-    unit = C.CoptUnit(
-        name="mixed", capacity_mw=40.0, q=0.2, profile=np.array([-0.5, 0.0, -0.25])
-    )
+    unit = C.CoptUnit(name="mixed", capacity_mw=40.0, q=0.2,
+                      profile=np.array([-0.5, 0.0, -0.25]))
     dist = _base_dist()
     got_lolp, got_eue = C.mixture_hourly(dist, RESIDUAL, [unit])
     want_lolp, want_eue = _brute_force(dist, RESIDUAL, [unit])
@@ -93,7 +89,8 @@ def test_mixed_sign_availability_is_still_enumerated_over_both_states():
 def test_truly_silent_unit_is_still_collapsed_and_still_exact():
     # The control: an identically-zero availability MUST keep collapsing —
     # that is the optimisation the fix has to preserve, not remove.
-    unit = C.CoptUnit(name="silent", capacity_mw=40.0, q=0.2, profile=np.zeros(3))
+    unit = C.CoptUnit(name="silent", capacity_mw=40.0, q=0.2,
+                      profile=np.zeros(3))
     dist = _base_dist()
     got_lolp, got_eue = C.mixture_hourly(dist, RESIDUAL, [unit])
     want_lolp, want_eue = _brute_force(dist, RESIDUAL, [unit])

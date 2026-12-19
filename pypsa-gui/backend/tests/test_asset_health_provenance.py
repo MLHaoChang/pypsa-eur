@@ -8,7 +8,6 @@ every condition-based reliability number. These tests pin the two properties
 that make the ledger worth having: it REFUSES a record that is not provenance,
 and it can be CONTRADICTED by the network it describes.
 """
-
 from __future__ import annotations
 
 import json
@@ -76,7 +75,8 @@ def test_a_free_text_date_is_refused():
 
 
 def test_a_record_carrying_no_number_is_refused():
-    with pytest.raises(H.AssetHealthValidationError, match="provenance for no number"):
+    with pytest.raises(H.AssetHealthValidationError,
+                       match="provenance for no number"):
         H.validate_entries([_entry(outage_rate_value=None, mttr_hours=None)])
 
 
@@ -123,17 +123,10 @@ def test_expert_judgement_is_an_allowed_method():
 
 
 def test_a_valid_entry_normalises_every_optional_field():
-    [entry] = H.validate_entries(
-        [
-            {
-                "component": "lines",
-                "name": "L1",
-                "mttr_hours": 12.0,
-                "method": "sensor",
-                "measured_at": "2030-01-01",
-            }
-        ]
-    )
+    [entry] = H.validate_entries([{
+        "component": "lines", "name": "L1", "mttr_hours": 12.0,
+        "method": "sensor", "measured_at": "2030-01-01",
+    }])
     assert entry["outage_rate_value"] is None
     assert entry["confidence"] is None
     assert entry["source_ref"] is None
@@ -246,14 +239,14 @@ def test_tools_are_registered_and_tiered():
     from services import chat_tools_schema as S
 
     assert {"get_asset_health", "record_asset_health"} <= set(T.DISPATCHERS)
-    assert {t["name"] for t in S.TOOLS} >= {"get_asset_health", "record_asset_health"}
+    assert {t["name"] for t in S.TOOLS} >= {"get_asset_health",
+                                            "record_asset_health"}
     assert chat_service._safety_tier_for("get_asset_health") == "read"
     assert chat_service._safety_tier_for("record_asset_health") == "write"
 
 
 def test_record_then_read_reconciles_against_the_live_network(
-    api_project, install_network
-):
+        api_project, install_network):
     name = api_project("health-demo")
     install_network(_network(), name=name)
 
@@ -270,8 +263,7 @@ def test_record_then_read_reconciles_against_the_live_network(
 
 
 def test_reading_a_project_that_is_not_in_the_foreground_reports_no_provenance(
-    api_project, install_network
-):
+        api_project, install_network):
     """
     Reconciling an on-disk ledger against somebody else's network would answer
     a question nobody asked, and look authoritative doing it.
@@ -279,7 +271,7 @@ def test_reading_a_project_that_is_not_in_the_foreground_reports_no_provenance(
     other = api_project("other-project")
     install_network(_network(), name=other)
     mine = api_project("health-demo")
-    install_network(_network(), name=other)  # foreground stays on `other`
+    install_network(_network(), name=other)   # foreground stays on `other`
 
     T.record_asset_health(mine, [_entry()])
     out = T.get_asset_health(mine)
@@ -295,13 +287,13 @@ def test_the_write_tool_rejects_a_bad_batch_with_422(api_project):
     assert exc.value.status_code == 422
 
 
-def test_the_ledger_never_writes_a_rate_onto_the_network(api_project, install_network):
+def test_the_ledger_never_writes_a_rate_onto_the_network(
+        api_project, install_network):
     """The split that lets the network contradict the ledger."""
     name = api_project("health-demo")
     n = _network(rate=None)
     install_network(n, name=name)
     T.record_asset_health(name, [_entry()])
     from services.pypsa_service import PyPSAService
-
     live = PyPSAService.get_network()
     assert not (live.generators["outage_rate_value"] > 0).any()

@@ -12,7 +12,6 @@ toy_network()`: no prices on the Links), priced by the
 compiled toy tariff. WP0's GS-wrapper record is the oracle: objective
 ≤ 1e-7 relative, equal monthly peaks, the same battery size.
 """
-
 from __future__ import annotations
 
 import queue
@@ -36,9 +35,7 @@ def _money_year_factor():
     from services.library.defaults_pack.loader import VERSIONS_DIR
     from services.study import library as L
 
-    manifest = json.loads(
-        (VERSIONS_DIR / L.PACK_VERSION / "manifest.json").read_text("utf-8")
-    )
+    manifest = json.loads((VERSIONS_DIR / L.PACK_VERSION / "manifest.json").read_text("utf-8"))
     return Decimal(manifest["money_year_conversion"]["factor"])
 
 
@@ -68,9 +65,7 @@ def _run(n, cfg):
 
     PyPSAService.set_network(n)
     q: queue.SimpleQueue = queue.SimpleQueue()
-    status, condition = run_simulation(
-        cfg, n, PyPSAService.get_lock(), threading.Event(), q
-    )
+    status, condition = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(), q)
     lines = []
     while not q.empty():
         lines.append(str(q.get()))
@@ -106,7 +101,7 @@ def test_the_solver_config_carries_the_commercial_block_through_the_queue_snapsh
 
     n = REC.toy_network()
     cfg = _C().solver_config(None, _compiled(n), discount_rate=0.07)
-    assert not hasattr(cfg, "demand_charge")  # U2 WP10: the GS field is gone
+    assert not hasattr(cfg, "demand_charge")          # U2 WP10: the GS field is gone
     assert cfg.commercial["poc_link"] == "grid_import"
     again = _solver_config_from_dict(json.loads(json.dumps(asdict(cfg))))
     assert again.commercial == cfg.commercial
@@ -145,16 +140,9 @@ def test_the_committed_peaks_equal_the_max_import_per_month_and_wp0(solved):
 def test_the_objective_equals_the_gs_wrappers_wp0_record(solved):
     """§4.7 / wrapper order → the IC chain: objective ≤ 1e-7, size 1e-4 MW."""
     _, (charged, _, _) = solved
-    assert abs(float(charged.objective) - TOY["objective"]) <= 1e-7 * abs(
-        TOY["objective"]
-    )
-    assert (
-        abs(
-            float(charged.storage_units.at["bess", "p_nom_opt"])
-            - TOY["battery_p_nom_mw"]
-        )
-        <= 1e-4
-    )
+    assert abs(float(charged.objective) - TOY["objective"]) <= 1e-7 * abs(TOY["objective"])
+    assert abs(float(charged.storage_units.at["bess", "p_nom_opt"])
+               - TOY["battery_p_nom_mw"]) <= 1e-4
 
 
 def test_objective_delta_is_the_charge_plus_the_cost_delta(solved):
@@ -182,11 +170,9 @@ def test_objective_scale_leaves_sizes_and_the_charge_unchanged(solved):
     _, (charged, _, c) = solved
     scaled, _, cs = _solve(user_objective_scale=10.0)
     assert float(scaled.storage_units.at["bess", "p_nom_opt"]) == pytest.approx(
-        float(charged.storage_units.at["bess", "p_nom_opt"]), rel=1e-5
-    )
+        float(charged.storage_units.at["bess", "p_nom_opt"]), rel=1e-5)
     assert _A().demand_charge_eur(scaled, cs) == pytest.approx(
-        _A().demand_charge_eur(charged, c), rel=1e-5
-    )
+        _A().demand_charge_eur(charged, c), rel=1e-5)
 
 
 def test_the_decomposition_closes_with_the_commercial_component(solved):
@@ -195,15 +181,11 @@ def test_the_decomposition_closes_with_the_commercial_component(solved):
     from services.results.objective_decomposition import compute_objective_decomposition
 
     _, (charged, cfg, _) = solved
-    d = compute_objective_decomposition(
-        charged, compute_cost_breakdown(charged, cfg), cfg
-    )
+    d = compute_objective_decomposition(charged, compute_cost_breakdown(charged, cfg), cfg)
     assert abs(d["residual_gap_eur"]) <= 1e-6 * abs(d["lp_total"])
 
 
-def test_a_config_changed_after_the_solve_reads_the_committed_amount_and_flags_drift(
-    solved,
-):
+def test_a_config_changed_after_the_solve_reads_the_committed_amount_and_flags_drift(solved):
     """
     F1-B4 ports 2 and 3: the committed record (`ic_demand_peaks`) prices
     the charge the solve carried; the bill flags `config_changed_since_solve`.
@@ -232,19 +214,15 @@ def test_a_failed_solve_leaves_the_previous_record_beside_the_previous_dispatch(
     assert n.meta[LP.META_DEMAND] == rec and n.links_t.p0.equals(p0)
 
 
-@pytest.mark.parametrize(
-    "over, code",
-    [
-        # A flat single-period network: the solver's own preflight refuses
-        # myopic before any commercial term (IC's `refuse_windowed_terms` does
-        # not window a single-period myopic solve).
-        ({"solve_strategy": "myopic"}, "myopic_no_periods"),
-        # Rolling windows: IC refuses the demand term (`refuse_windowed_terms`),
-        # surfaced by the commercial preflight.
-        ({"solve_strategy": "rolling"}, "commercial.binding_invalid"),
-    ],
-    ids=["myopic", "rolling"],
-)
+@pytest.mark.parametrize("over, code", [
+    # A flat single-period network: the solver's own preflight refuses
+    # myopic before any commercial term (IC's `refuse_windowed_terms` does
+    # not window a single-period myopic solve).
+    ({"solve_strategy": "myopic"}, "myopic_no_periods"),
+    # Rolling windows: IC refuses the demand term (`refuse_windowed_terms`),
+    # surfaced by the commercial preflight.
+    ({"solve_strategy": "rolling"}, "commercial.binding_invalid"),
+], ids=["myopic", "rolling"])
 def test_refused_modes(over, code):
     n = REC.toy_network()
     cfg = _C().solver_config(None, _compiled(n), discount_rate=0.07, **over)
@@ -272,17 +250,14 @@ def test_the_pack_writes_no_prices_and_the_solve_materialises_them():
     ledger = L.seed_ledger(Q.BESS_AT_SITE, SF.site_intake(), defaults)
     n = packs.build_site_network(SF.site_intake(), ledger, "bess_2h", library=defaults)
     assert "grid_import" not in n.links_t.marginal_cost.columns
-    c = _C().commercial_from_ledger(
-        SF.site_intake(), ledger, defaults, n.snapshots, export_series=FAKE_REF
-    )
+    c = _C().commercial_from_ledger(SF.site_intake(), ledger, defaults, n.snapshots,
+                                    export_series=FAKE_REF)
     c = _C().bind_on_network(n, c, resolve_ref=flat_resolver(40.0, n.snapshots))
     applied = materialise_poc_prices(n, c.config)
     try:
         # The seed tariff's 130 EUR/MWh (2020) in the pin's money: x the manifest factor.
-        assert np.allclose(
-            n.links_t.marginal_cost["grid_import"].to_numpy(),
-            float(Decimal(130) * _money_year_factor()),
-        )
+        assert np.allclose(n.links_t.marginal_cost["grid_import"].to_numpy(),
+                           float(Decimal(130) * _money_year_factor()))
         assert np.allclose(n.links_t.marginal_cost["grid_export"].to_numpy(), -40.0)
     finally:
         applied.undo()

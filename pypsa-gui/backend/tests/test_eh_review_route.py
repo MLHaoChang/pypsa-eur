@@ -8,7 +8,6 @@ study is 200 ``{"status": "running", ...}``. ``stale`` is a boolean — true
 when the stored report was cleared by a later solve and the study record's
 copy was reviewed — so the frontend never parses the ``source`` prose.
 """
-
 from __future__ import annotations
 
 import threading
@@ -26,11 +25,9 @@ STUDY_URL = "/api/results/eh_study"
 
 def _setup(client, install_network):
     from tests.test_energy_hub_frontier_fmea import _feeder_hub
-
     install_network(_feeder_hub())
-    r = client.put(
-        "/api/simulation/solver_config", json={"solver_name": "highs", "voll": 3000.0}
-    )
+    r = client.put("/api/simulation/solver_config",
+                   json={"solver_name": "highs", "voll": 3000.0})
     assert r.status_code == 200, r.text
 
 
@@ -39,7 +36,6 @@ def _tool(ctx):
     project is per session; the test thread would read the process
     foreground otherwise — see conftest ``session_ctx``)."""
     from services.pypsa_service import PyPSAService
-
     token = PyPSAService.bind_request_context(ctx)
     try:
         return T.review_eh_study()
@@ -61,9 +57,8 @@ def test_tool_routes_pins_the_review_route():
     assert TOOL_ROUTES["review_eh_study"] == [("GET", REVIEW_URL)]
 
 
-def test_no_study_is_204_and_the_tool_says_no_data(
-    client, install_network, session_ctx
-):
+def test_no_study_is_204_and_the_tool_says_no_data(client, install_network,
+                                                    session_ctx):
     _setup(client, install_network)
     r = client.get(REVIEW_URL)
     assert r.status_code == 204
@@ -71,9 +66,8 @@ def test_no_study_is_204_and_the_tool_says_no_data(
     assert _tool(session_ctx(client))["status"] == "no_data"
 
 
-def test_running_is_200_running_and_equals_the_tool(
-    client, install_network, monkeypatch, session_ctx
-):
+def test_running_is_200_running_and_equals_the_tool(client, install_network,
+                                                    monkeypatch, session_ctx):
     reached, release = threading.Event(), threading.Event()
 
     def fake_run(network, pack, cfg, **kw):
@@ -84,10 +78,8 @@ def test_running_is_200_running_and_equals_the_tool(
     monkeypatch.setattr("services.adequacy.eh_study.run_eh_study", fake_run)
     _setup(client, install_network)
     try:
-        assert (
-            client.post(STUDY_URL, json={"archetype": "weak_flexible"}).status_code
-            == 200
-        )
+        assert client.post(STUDY_URL,
+                           json={"archetype": "weak_flexible"}).status_code == 200
         assert reached.wait(10)
         r = client.get(REVIEW_URL)
         assert r.status_code == 200, r.text
@@ -102,16 +94,11 @@ def test_running_is_200_running_and_equals_the_tool(
 
 @pytest.mark.live_solve
 def test_done_route_equals_tool_and_stale_follows_the_stored_report(
-    client, install_network, session_ctx
-):
+        client, install_network, session_ctx):
     _setup(client, install_network)
-    r = client.post(
-        STUDY_URL,
-        json={
-            "archetype": "weak_flexible",
-            "stages": ["apply_pack", "ens_solve", "assemble"],
-        },
-    )
+    r = client.post(STUDY_URL, json={
+        "archetype": "weak_flexible",
+        "stages": ["apply_pack", "ens_solve", "assemble"]})
     assert r.status_code == 200, r.text
     assert _poll(client)["status"] == "done"
 
@@ -120,11 +107,11 @@ def test_done_route_equals_tool_and_stale_follows_the_stored_report(
     body = r.json()
     assert body["status"] == "ok"
     assert body["stale"] is False
-    assert body["edited_since_study"] is False  # P33b: no edit since the study
+    assert body["edited_since_study"] is False   # P33b: no edit since the study
     assert body["source"] == "stored report"
     assert {"summary", "findings", "next_steps"} <= set(body)
     ctx = session_ctx(client)
-    assert body == _tool(ctx)  # one source, deep-equal
+    assert body == _tool(ctx)                          # one source, deep-equal
 
     # A later solve clears the stored report: the study record's copy is
     # reviewed and ``stale`` says so as a boolean.
@@ -191,9 +178,8 @@ def _run_fake(client, install_network, monkeypatch, fake, *, abort=False):
 
     monkeypatch.setattr("services.adequacy.eh_study.run_eh_study", run)
     _setup(client, install_network)
-    assert (
-        client.post(STUDY_URL, json={"archetype": "weak_flexible"}).status_code == 200
-    )
+    assert client.post(STUDY_URL,
+                       json={"archetype": "weak_flexible"}).status_code == 200
     assert started.wait(10)
     if abort:
         assert client.post(f"{STUDY_URL}/abort").status_code == 200
@@ -210,9 +196,8 @@ def test_a_study_whose_worker_raised_is_204(client, install_network, monkeypatch
     assert r.status_code == 204, r.text
 
 
-def test_an_aborted_study_is_200_ok_with_a_null_verdict(
-    client, install_network, monkeypatch
-):
+def test_an_aborted_study_is_200_ok_with_a_null_verdict(client, install_network,
+                                                         monkeypatch):
     def fake(stop):
         assert stop.wait(30)
         return dict(_PARTIAL)
@@ -226,22 +211,11 @@ def test_an_aborted_study_is_200_ok_with_a_null_verdict(
     assert body["summary"]["verdict"] is None
 
 
-def test_an_aborted_study_keeps_a_verdict_mc_already_reached(
-    client, install_network, monkeypatch
-):
-    certified = {
-        **_PARTIAL,
-        "sections": {
-            "certification": {
-                "status": "ok",
-                "payload": {
-                    "verdict": "pass",
-                    "lole_h_per_year": 0.5,
-                    "target_lole_h": 3.0,
-                },
-            }
-        },
-    }
+def test_an_aborted_study_keeps_a_verdict_mc_already_reached(client, install_network,
+                                                             monkeypatch):
+    certified = {**_PARTIAL, "sections": {"certification": {
+        "status": "ok", "payload": {"verdict": "pass", "lole_h_per_year": 0.5,
+                                    "target_lole_h": 3.0}}}}
 
     def fake(stop):
         assert stop.wait(30)
@@ -266,19 +240,15 @@ def test_a_stage_failed_study_is_200_ok(client, install_network, monkeypatch):
 
 
 def test_a_study_clears_an_earlier_stored_report_so_a_raised_study_is_204(
-    client, install_network, monkeypatch, session_ctx
-):
+        client, install_network, monkeypatch, session_ctx):
     """P31 gate S-1: the docstring's "a study clears the stored report when it
     starts". An earlier stored report is reviewed (200); then the REAL
     ``run_eh_study`` raises right after its clear, and the review is 204 —
     not the previous study's report as ``ok``."""
     _setup(client, install_network)
     ctx = session_ctx(client)
-    ctx.solver_state[EH_REPORT_STORE_KEY] = {
-        **_PARTIAL,
-        "pack_hash": "h",
-        "assumptions_hash": "a",
-    }
+    ctx.solver_state[EH_REPORT_STORE_KEY] = {**_PARTIAL, "pack_hash": "h",
+                                             "assumptions_hash": "a"}
     before = client.get(REVIEW_URL)
     assert before.status_code == 200, before.text
     assert before.json()["stale"] is False
@@ -287,9 +257,8 @@ def test_a_study_clears_an_earlier_stored_report_so_a_raised_study_is_204(
         raise RuntimeError("after the clear")
 
     monkeypatch.setattr("services.adequacy.redundancy._detach_solver_model", boom)
-    assert (
-        client.post(STUDY_URL, json={"archetype": "weak_flexible"}).status_code == 200
-    )
+    assert client.post(STUDY_URL,
+                       json={"archetype": "weak_flexible"}).status_code == 200
     rec = _poll(client)
     assert rec["status"] == "failed" and "after the clear" in (rec["error"] or "")
     r = client.get(REVIEW_URL)
@@ -298,8 +267,7 @@ def test_a_study_clears_an_earlier_stored_report_so_a_raised_study_is_204(
 
 @pytest.mark.live_solve
 def test_the_workbook_about_carries_the_real_study_verdict(
-    client, install_network, session_ctx
-):
+        client, install_network, session_ctx):
     """template-e2e 46: the real review over a held study built by the runner (not a stub): About's
     Verdict row is the lead of what the Guided card reads; a cleared report (stale) gives none."""
     import io
@@ -309,13 +277,9 @@ def test_the_workbook_about_carries_the_real_study_verdict(
     from services.adequacy.verdict_line import verdict_line
 
     _setup(client, install_network)
-    r = client.post(
-        STUDY_URL,
-        json={
-            "archetype": "weak_flexible",
-            "stages": ["apply_pack", "ens_solve", "assemble"],
-        },
-    )
+    r = client.post(STUDY_URL, json={
+        "archetype": "weak_flexible",
+        "stages": ["apply_pack", "ens_solve", "assemble"]})
     assert r.status_code == 200, r.text
     assert _poll(client)["status"] == "done"
     expected = verdict_line(client.get(REVIEW_URL).json()["summary"])
@@ -328,7 +292,5 @@ def test_the_workbook_about_carries_the_real_study_verdict(
         return {row[0].value: row[1].value for row in sheet.iter_rows() if row[0].value}
 
     assert about()["Verdict"] == expected
-    session_ctx(client).solver_state.pop(
-        EH_REPORT_STORE_KEY, None
-    )  # a later solve cleared the report
+    session_ctx(client).solver_state.pop(EH_REPORT_STORE_KEY, None)  # a later solve cleared the report
     assert "Verdict" not in about()

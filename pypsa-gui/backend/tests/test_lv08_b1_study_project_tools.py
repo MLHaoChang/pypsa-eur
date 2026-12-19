@@ -8,7 +8,6 @@ pin (a) the tier against the HTTP method of every route the tool declares,
 own refusals passing through, including for a caller outside the project's
 organization, and (d) that the intake preview writes nothing (GK B P2).
 """
-
 from __future__ import annotations
 
 import functools
@@ -63,9 +62,8 @@ def _spy(monkeypatch, module, name: str, calls: list, result=None):
 
 
 def _start(project: str, base: str) -> tuple[str, str]:
-    out = chat_tools.start_decision_study(
-        project, "bess_at_site", "Site battery", NO_PV_TOU, base_project_name=base
-    )
+    out = chat_tools.start_decision_study(project, "bess_at_site", "Site battery", NO_PV_TOU,
+                                          base_project_name=base)
     return out["study_id"], out["project"]
 
 
@@ -88,15 +86,9 @@ def test_the_tools_are_registered_with_tiers_matching_their_routes():
 def test_the_view_and_stage_enums_list_exactly_the_routed_views():
     schema = {t["name"]: t["input_schema"]["properties"] for t in catalogue.TOOLS}
     assert schema["get_decision_study"]["view"]["enum"] == list(chat_tools._STUDY_VIEWS)
-    assert len(catalogue.TOOL_ROUTES["get_decision_study"]) == len(
-        chat_tools._STUDY_VIEWS
-    )
-    assert schema["abort_decision_study"]["stage"]["enum"] == list(
-        chat_tools._STUDY_STAGES
-    )
-    assert len(catalogue.TOOL_ROUTES["abort_decision_study"]) == len(
-        chat_tools._STUDY_STAGES
-    )
+    assert len(catalogue.TOOL_ROUTES["get_decision_study"]) == len(chat_tools._STUDY_VIEWS)
+    assert schema["abort_decision_study"]["stage"]["enum"] == list(chat_tools._STUDY_STAGES)
+    assert len(catalogue.TOOL_ROUTES["abort_decision_study"]) == len(chat_tools._STUDY_STAGES)
 
 
 def test_the_study_abort_is_not_refused_under_a_foreign_lock_in_chat_as_over_http():
@@ -110,51 +102,36 @@ def test_the_study_abort_is_not_refused_under_a_foreign_lock_in_chat_as_over_htt
 
 
 def test_the_delete_description_names_the_cascade():
-    desc = next(
-        t["description"]
-        for t in catalogue.TOOLS
-        if t["name"] == "delete_decision_study"
-    )
+    desc = next(t["description"] for t in catalogue.TOOLS if t["name"] == "delete_decision_study")
     assert "CASCADES to the option forks the study owns" in desc
 
 
 # ── each view and stage reaches its route ───────────────────────────────────
 
 
-@pytest.mark.parametrize(
-    "view, handler, extra",
-    [
-        ("summary", "get_study", ()),
-        ("ledger", "get_ledger", ()),
-        ("option_case", "get_option_case", ("bess_1h",)),
-        ("report", "get_report", ()),
-    ],
-)
-def test_each_view_reaches_its_route(
-    client, api_project, monkeypatch, view, handler, extra
-):
+@pytest.mark.parametrize("view, handler, extra", [
+    ("summary", "get_study", ()),
+    ("ledger", "get_ledger", ()),
+    ("option_case", "get_option_case", ("bess_1h",)),
+    ("report", "get_report", ()),
+])
+def test_each_view_reaches_its_route(client, api_project, monkeypatch, view, handler, extra):
     from routers import studies as R
 
     name = api_project("b1-view")
     calls: list = []
     _spy(monkeypatch, R, handler, calls, {"view": view})
-    out = chat_tools.get_decision_study(
-        name, "s1", view=view, option_id=extra[0] if extra else None
-    )
+    out = chat_tools.get_decision_study(name, "s1", view=view,
+                                        option_id=extra[0] if extra else None)
     assert out == {"view": view}
     assert calls == [(handler, ("s1", *extra))]
 
 
-@pytest.mark.parametrize(
-    "stage, handler",
-    [
-        ("options", "abort_study_run"),
-        ("tornado", "abort_findings_tornado"),
-    ],
-)
-def test_each_abort_stage_reaches_its_route(
-    client, api_project, monkeypatch, stage, handler
-):
+@pytest.mark.parametrize("stage, handler", [
+    ("options", "abort_study_run"),
+    ("tornado", "abort_findings_tornado"),
+])
+def test_each_abort_stage_reaches_its_route(client, api_project, monkeypatch, stage, handler):
     from routers import studies as R
 
     name = api_project("b1-abort")
@@ -174,21 +151,13 @@ def test_the_list_reads_the_library_only_on_request(client, api_project, monkeyp
     _spy(monkeypatch, R, "get_study_library", calls, {"tariffs": []})
     assert chat_tools.list_decision_studies(name) == {"studies": []}
     assert chat_tools.list_decision_studies(name, include_library=True) == {
-        "studies": [],
-        "library": {"tariffs": []},
-    }
-    assert [c[0] for c in calls] == [
-        "list_studies",
-        "list_studies",
-        "get_study_library",
-    ]
+        "studies": [], "library": {"tariffs": []}}
+    assert [c[0] for c in calls] == ["list_studies", "list_studies", "get_study_library"]
 
 
 def test_bad_view_stage_and_missing_option_are_typed_refusals():
-    for call in (
-        lambda: chat_tools.get_decision_study("p", "s", view="everything"),
-        lambda: chat_tools.get_decision_study("p", "s", view="option_case"),
-    ):
+    for call in (lambda: chat_tools.get_decision_study("p", "s", view="everything"),
+                 lambda: chat_tools.get_decision_study("p", "s", view="option_case")):
         with pytest.raises(HTTPException) as exc:
             call()
         assert exc.value.detail["error_kind"] == "study_view_invalid"
@@ -200,9 +169,7 @@ def test_bad_view_stage_and_missing_option_are_typed_refusals():
 # ── the real routes ─────────────────────────────────────────────────────────
 
 
-def test_a_study_is_listed_read_renamed_and_deleted_by_chat(
-    client, api_project, studies_on
-):
+def test_a_study_is_listed_read_renamed_and_deleted_by_chat(client, api_project, studies_on):
     sid, base = _start(api_project("b1-src"), "b1-base")
 
     listed = chat_tools.list_decision_studies(base, include_library=True)
@@ -216,21 +183,15 @@ def test_a_study_is_listed_read_renamed_and_deleted_by_chat(
     renamed = chat_tools.update_decision_study(base, sid, name="Renamed battery")
     assert renamed["name"] == "Renamed battery"
     with pytest.raises(HTTPException) as exc:
-        chat_tools.update_decision_study(
-            base, sid, settings={"perspective": "investor"}
-        )
+        chat_tools.update_decision_study(base, sid, settings={"perspective": "investor"})
     assert exc.value.status_code == 422
 
-    with pytest.raises(
-        HTTPException
-    ) as exc:  # never ran: the route's 404 passes through
+    with pytest.raises(HTTPException) as exc:  # never ran: the route's 404 passes through
         chat_tools.abort_decision_study(base, sid)
     assert exc.value.status_code == 404
 
     assert chat_tools.delete_decision_study(base, sid) == {"deleted": sid}
-    assert sid not in {
-        s["study_id"] for s in chat_tools.list_decision_studies(base)["studies"]
-    }
+    assert sid not in {s["study_id"] for s in chat_tools.list_decision_studies(base)["studies"]}
 
 
 def test_the_intake_preview_writes_nothing(client, api_project, studies_on):
@@ -238,20 +199,14 @@ def test_the_intake_preview_writes_nothing(client, api_project, studies_on):
 
     sid, base = _start(api_project("b1-prev-src"), "b1-prev")
     directory = chat_tools._authorized_project(base).directory
-    before = (
-        dir_hash(directory),
-        chat_tools.list_decision_studies(base),
-        dirty_state.is_dirty(),
-    )
+    before = (dir_hash(directory), chat_tools.list_decision_studies(base),
+              dirty_state.is_dirty())
 
     out = chat_tools.preview_decision_study_intake(base, NO_PV_TOU)
     assert out
 
-    assert (
-        dir_hash(directory),
-        chat_tools.list_decision_studies(base),
-        dirty_state.is_dirty(),
-    ) == before
+    assert (dir_hash(directory), chat_tools.list_decision_studies(base),
+            dirty_state.is_dirty()) == before
     assert chat_tools.get_decision_study(base, sid)["study_id"] == sid
 
 
@@ -286,9 +241,7 @@ def test_scenario_metadata_and_settings_write_only_what_is_sent(client, api_proj
     from services import project_settings
 
     chat_tools.update_project_settings(name, derive_lengths_from_geometry=True)
-    meta = json.loads(
-        (chat_tools._authorized_project(name).directory / "metadata.json").read_text()
-    )
+    meta = json.loads((chat_tools._authorized_project(name).directory / "metadata.json").read_text())
     assert meta[project_settings.SETTINGS_KEY]["derive_lengths_from_geometry"] is True
 
 
@@ -303,29 +256,19 @@ def test_the_site_template_form_needs_a_user():
 # ── a caller outside the project's organization (GK B P6) ───────────────────
 
 
-@pytest.mark.parametrize(
-    "call",
-    [
-        lambda p: chat_tools.list_decision_studies(p),
-        lambda p: chat_tools.get_decision_study(p, "s1"),
-        lambda p: chat_tools.preview_decision_study_intake(p, NO_PV_TOU),
-        lambda p: chat_tools.update_decision_study(p, "s1", name="x"),
-        lambda p: chat_tools.abort_decision_study(p, "s1"),
-        lambda p: chat_tools.delete_decision_study(p, "s1"),
-        lambda p: chat_tools.get_project_flow_scope(p),
-        lambda p: chat_tools.update_project_flow_scope(p, {}),
-        lambda p: chat_tools.update_project_scenario_metadata(
-            p, scenario_type="stress"
-        ),
-        lambda p: chat_tools.update_project_settings(
-            p, derive_lengths_from_geometry=True
-        ),
-    ],
-    ids=[n for n in TOOLS if n != "get_site_template_form"],
-)
-def test_a_non_member_gets_the_routes_refusal(
-    client, api_project, studies_on, call, request
-):
+@pytest.mark.parametrize("call", [
+    lambda p: chat_tools.list_decision_studies(p),
+    lambda p: chat_tools.get_decision_study(p, "s1"),
+    lambda p: chat_tools.preview_decision_study_intake(p, NO_PV_TOU),
+    lambda p: chat_tools.update_decision_study(p, "s1", name="x"),
+    lambda p: chat_tools.abort_decision_study(p, "s1"),
+    lambda p: chat_tools.delete_decision_study(p, "s1"),
+    lambda p: chat_tools.get_project_flow_scope(p),
+    lambda p: chat_tools.update_project_flow_scope(p, {}),
+    lambda p: chat_tools.update_project_scenario_metadata(p, scenario_type="stress"),
+    lambda p: chat_tools.update_project_settings(p, derive_lengths_from_geometry=True),
+], ids=[n for n in TOOLS if n != "get_site_template_form"])
+def test_a_non_member_gets_the_routes_refusal(client, api_project, studies_on, call, request):
     name = api_project("b1-acl")
     request.getfixturevalue("outsider")
     with pytest.raises(HTTPException) as exc:

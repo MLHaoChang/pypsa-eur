@@ -16,7 +16,6 @@ Covers:
   * UploadMeta schema v1/v2 round-trip.
   * DeleteUploadResponse validator contract.
 """
-
 from __future__ import annotations
 
 import threading
@@ -49,9 +48,7 @@ def demo_project(tmp_projects_dir):
     proj = tmp_projects_dir / "demo"
     proj.mkdir(parents=True, exist_ok=True)
     (proj / "network.nc").write_bytes(b"fake nc")
-    (proj / "metadata.json").write_text(
-        '{"name":"demo","bus_count":0}', encoding="utf-8"
-    )
+    (proj / "metadata.json").write_text('{"name":"demo","bus_count":0}', encoding="utf-8")
     return "demo"
 
 
@@ -120,10 +117,7 @@ class TestSafeUploadFilename:
 class TestAddUpload:
     def test_first_write_returns_meta(self, demo_project):
         meta = upload_service.add_upload(
-            demo_project,
-            _XLSX_LIKE,
-            "sample.xlsx",
-            _XLSX_MIME,
+            demo_project, _XLSX_LIKE, "sample.xlsx", _XLSX_MIME,
         )
         assert isinstance(meta, UploadMeta)
         assert meta.blob_ready is True
@@ -152,10 +146,7 @@ class TestAddUpload:
         def writer(i: int) -> None:
             try:
                 m = upload_service.add_upload(
-                    demo_project,
-                    _XLSX_LIKE,
-                    f"file_{i}.xlsx",
-                    _XLSX_MIME,
+                    demo_project, _XLSX_LIKE, f"file_{i}.xlsx", _XLSX_MIME,
                 )
                 results.append(m)
             except Exception as e:  # noqa: BLE001
@@ -179,10 +170,7 @@ class TestAddUpload:
         big = b"P" * (2 * 1024)  # 2 KiB, exceeds the 1 KiB cap
         with pytest.raises(HTTPException) as ei:
             upload_service.add_upload(
-                demo_project,
-                big,
-                "big.csv",
-                "text/csv",
+                demo_project, big, "big.csv", "text/csv",
                 quota_bytes=1024,
             )
         assert ei.value.status_code == 507
@@ -207,55 +195,29 @@ class TestListUploads:
 
     # WP11 — the `report_template` kind.
     def test_add_with_kind_report_template_is_listed_by_kind(self, demo_project):
-        t = upload_service.add_upload(
-            demo_project,
-            b"PK\x03\x04tpl" * 4,
-            "t.docx",
-            _DOCX_MIME,
-            kind="report_template",
-        )
+        t = upload_service.add_upload(demo_project, b"PK\x03\x04tpl" * 4, "t.docx",
+                                      _DOCX_MIME, kind="report_template")
         u = upload_service.add_upload(demo_project, b"alpha" * 10, "a.csv", "text/csv")
         assert t.kind == "report_template" and u.kind == "user_upload"
-        assert [
-            m.file_id
-            for m in upload_service.list_uploads(demo_project, kind="report_template")
-        ] == [t.file_id]
-        assert [
-            m.file_id
-            for m in upload_service.list_uploads(demo_project, kind="user_upload")
-        ] == [u.file_id]
+        assert [m.file_id for m in upload_service.list_uploads(
+            demo_project, kind="report_template")] == [t.file_id]
+        assert [m.file_id for m in upload_service.list_uploads(
+            demo_project, kind="user_upload")] == [u.file_id]
         assert {m.file_id for m in upload_service.list_uploads(demo_project)} == {
-            t.file_id,
-            u.file_id,
-        }
+            t.file_id, u.file_id}
         assert upload_service.list_uploads(demo_project, kind="agent_export") == []
-        assert (
-            UploadMeta.model_validate_json(t.model_dump_json()).kind
-            == "report_template"
-        )
+        assert UploadMeta.model_validate_json(t.model_dump_json()).kind == "report_template"
 
     def test_dedup_promotes_a_user_upload_re_sent_as_a_template(self, demo_project):
         """Dedup is on bytes; the template kind must win so the picker lists it."""
-        first = upload_service.add_upload(
-            demo_project, b"PK\x03\x04same" * 4, "a.docx", _DOCX_MIME
-        )
-        again = upload_service.add_upload(
-            demo_project,
-            b"PK\x03\x04same" * 4,
-            "b.docx",
-            _DOCX_MIME,
-            kind="report_template",
-        )
+        first = upload_service.add_upload(demo_project, b"PK\x03\x04same" * 4, "a.docx", _DOCX_MIME)
+        again = upload_service.add_upload(demo_project, b"PK\x03\x04same" * 4, "b.docx", _DOCX_MIME,
+                                          kind="report_template")
         assert again.file_id == first.file_id and again.kind == "report_template"
         assert again.filename == "a.docx" and again.uploaded_at == first.uploaded_at
-        assert (
-            upload_service.get_upload_meta(demo_project, first.file_id).kind
-            == "report_template"
-        )
+        assert upload_service.get_upload_meta(demo_project, first.file_id).kind == "report_template"
         # The other direction never demotes.
-        third = upload_service.add_upload(
-            demo_project, b"PK\x03\x04same" * 4, "c.docx", _DOCX_MIME
-        )
+        third = upload_service.add_upload(demo_project, b"PK\x03\x04same" * 4, "c.docx", _DOCX_MIME)
         assert third.kind == "report_template"
 
 
@@ -281,26 +243,20 @@ class TestPruneOrphans:
         gets reaped after the grace period.
         """
         from services.upload_service import _resolve_paths
-
         paths = _resolve_paths(demo_project)
         paths.uploads_dir.mkdir(exist_ok=True)
         # Hand-build an orphan
         orphan = paths.uploads_dir / "fake000000000000"
         orphan.mkdir()
         m = UploadMeta(
-            file_id="fake000000000000",
-            filename="orphan.bin",
-            mime="application/octet-stream",
-            size=0,
-            sha256="x" * 64,
-            uploaded_at=time.time() - 120,  # 2 min old
+            file_id="fake000000000000", filename="orphan.bin", mime="application/octet-stream",
+            size=0, sha256="x" * 64, uploaded_at=time.time() - 120,  # 2 min old
             blob_ready=False,
         )
         (orphan / "meta.json").write_text(m.model_dump_json(), encoding="utf-8")
         # Force the dir mtime back so it's outside the grace period
         old = time.time() - 120
         import os
-
         os.utime(orphan, (old, old))
 
         reaped = upload_service.prune_orphans(demo_project, grace_seconds=60.0)
@@ -310,7 +266,6 @@ class TestPruneOrphans:
     def test_prune_respects_grace_period(self, demo_project):
         """A fresh in-progress upload mid-write is NOT reaped."""
         from services.upload_service import _resolve_paths
-
         paths = _resolve_paths(demo_project)
         paths.uploads_dir.mkdir(exist_ok=True)
         fresh = paths.uploads_dir / "fresh00000000000"
@@ -329,12 +284,8 @@ class TestPruneOrphans:
 class TestUploadMeta:
     def test_v1_round_trip(self):
         m = UploadMeta(
-            file_id="abc",
-            filename="x.xlsx",
-            mime="application/xml",
-            size=100,
-            sha256="0" * 64,
-            uploaded_at=1.0,
+            file_id="abc", filename="x.xlsx", mime="application/xml",
+            size=100, sha256="0" * 64, uploaded_at=1.0,
         )
         d = m.model_dump_json()
         m2 = UploadMeta.model_validate_json(d)
@@ -409,9 +360,7 @@ class TestUploadsEndpoints:
         assert r.json()["detail"]["error_kind"] == "file_too_large"
 
     def test_post_real_xlsx_accepted_via_zip_extension_upgrade(
-        self,
-        client,
-        route_project,
+        self, client, route_project,
     ):
         """
         Office Open XML files (xlsx, docx, …) are zip archives — libmagic
@@ -423,7 +372,6 @@ class TestUploadsEndpoints:
         """
         import io as _io
         from openpyxl import Workbook
-
         wb = Workbook()
         ws = wb.active
         ws.title = "Sheet1"
@@ -461,7 +409,6 @@ class TestUploadsEndpoints:
         # establish that real Word uploads pass the MIME guard.
         import io as _io
         from docx import Document
-
         buf = _io.BytesIO()
         document = Document()
         document.add_paragraph("Synthetic chatbot upload fixture.")
@@ -483,9 +430,7 @@ class TestUploadsEndpoints:
         )
 
     def test_post_renamed_exe_as_xlsx_still_rejected(
-        self,
-        client,
-        route_project,
+        self, client, route_project,
     ):
         """
         Defence: the extension upgrade ONLY fires when libmagic sniffs
@@ -505,8 +450,7 @@ class TestUploadsEndpoints:
             f"/api/projects/{route_project}/uploads",
             files={
                 "file": (
-                    "report.xlsx",
-                    exe_bytes,
+                    "report.xlsx", exe_bytes,
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 ),
             },
@@ -542,11 +486,11 @@ class TestUploadsEndpoints:
         # A 64-bit ELF header is the portable choice: libmagic identifies it
         # identically across platforms and it never degrades to a text type.
         elf_header = (
-            b"\x7fELF\x02\x01\x01\x00"  # magic + 64-bit + little-endian + SysV
-            + b"\x00" * 8  # padding
-            + b"\x02\x00"  # e_type  = ET_EXEC
-            + b"\x3e\x00"  # e_machine = x86-64
-            + b"\x01\x00\x00\x00"  # e_version
+            b"\x7fELF\x02\x01\x01\x00"      # magic + 64-bit + little-endian + SysV
+            + b"\x00" * 8                     # padding
+            + b"\x02\x00"                     # e_type  = ET_EXEC
+            + b"\x3e\x00"                     # e_machine = x86-64
+            + b"\x01\x00\x00\x00"             # e_version
             + b"\x00" * 64
         )
         r = client.post(
@@ -557,10 +501,7 @@ class TestUploadsEndpoints:
         # Either unsupported_mime or mime_type_mismatch is acceptable here —
         # the sniff lands on application/octet-stream or an x-executable variant
         # depending on libmagic version; neither is in ALLOWED_MIME_TYPES.
-        assert r.json()["detail"]["error_kind"] in {
-            "unsupported_mime",
-            "mime_type_mismatch",
-        }
+        assert r.json()["detail"]["error_kind"] in {"unsupported_mime", "mime_type_mismatch"}
 
     def test_get_list_after_post(self, client, route_project):
         client.post(
@@ -630,7 +571,6 @@ class TestBundleInclusion:
     def test_copy_bundle_dirs_no_op_when_src_missing(self, tmp_projects_dir):
         """Legacy project without uploads/ → _copy_bundle_dirs is a no-op."""
         from routers.projects import _copy_bundle_dirs
-
         src = tmp_projects_dir / "src"
         dst = tmp_projects_dir / "dst"
         src.mkdir()
@@ -640,7 +580,6 @@ class TestBundleInclusion:
 
     def test_copy_bundle_dirs_copies_existing(self, tmp_projects_dir):
         from routers.projects import _copy_bundle_dirs
-
         src = tmp_projects_dir / "src"
         dst = tmp_projects_dir / "dst"
         (src / "uploads" / "abc").mkdir(parents=True)
@@ -652,7 +591,6 @@ class TestBundleInclusion:
 
     def test_copy_bundle_dirs_replaces_existing_target(self, tmp_projects_dir):
         from routers.projects import _copy_bundle_dirs
-
         src = tmp_projects_dir / "src"
         dst = tmp_projects_dir / "dst"
         (src / "uploads").mkdir(parents=True)

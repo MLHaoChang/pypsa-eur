@@ -31,7 +31,6 @@ configured profile to write with instead of the active one.
 Plan: docs/superpowers/plans/2026-09-28-llm-report-generation-increment-1.md
 (phase-2 row: "live probe"). Findings §7.
 """
-
 from __future__ import annotations
 
 import io
@@ -45,7 +44,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 # THE load-bearing import, and it must come first: `qa_support` pins the
 # sandbox before anything imports `main` or `settings`.
-from tests import qa_support  # noqa: E402
+from tests import qa_support          # noqa: E402
 from services.reports.evidence import fmea_top_modes  # noqa: E402
 
 from tests.eh_stage_fixtures import VOLL, certifiable_weak_network  # noqa: E402
@@ -136,13 +135,11 @@ def _appendix(blob: bytes) -> dict[str, list[str]] | None:
 
     word = Document(io.BytesIO(blob))
     paragraphs = list(word.paragraphs)
-    start = next(
-        (i for i, p in enumerate(paragraphs) if p.text == APPENDIX_HEADING), None
-    )
+    start = next((i for i, p in enumerate(paragraphs) if p.text == APPENDIX_HEADING), None)
     if start is None:
         return None
     out: dict[str, list[str]] = {}
-    for p in paragraphs[start + 1 :]:
+    for p in paragraphs[start + 1:]:
         # The writer's rows are `<bold heading>: ` + the numbers; the
         # introductory sentence is a Disclosure paragraph, not a row.
         if not p.runs or not p.runs[0].bold or p.style.name == "Disclosure":
@@ -176,34 +173,22 @@ class _Seam:
 
 # ── the journey ───────────────────────────────────────────────────────────
 
-
 def section_1_real_study() -> dict | None:
     print("\n[1] a real strong_grid study on the certifiable weak network")
     c = qa_support.client()
     qa_support.install_network(certifiable_weak_network())
     qa_support.save_project(PROJECT)
 
-    r = c.put(
-        "/api/simulation/solver_config", json={"solver_name": "highs", "voll": VOLL}
-    )
+    r = c.put("/api/simulation/solver_config", json={"solver_name": "highs", "voll": VOLL})
     _step("the solver config takes the VoLL", r.status_code == 200, r.text[:200])
-    r = c.post(
-        "/api/results/eh_study",
-        json={
-            "archetype": "strong_grid",
-            "budget_solves": BUDGET_SOLVES,
-            "stages": STAGES,
-        },
-    )
+    r = c.post("/api/results/eh_study", json={
+        "archetype": "strong_grid", "budget_solves": BUDGET_SOLVES, "stages": STAGES})
     _step("the study starts", r.status_code == 200, r.text[:200])
     if r.status_code != 200:
         return None
     study = _poll_http("/api/results/eh_study")
-    _step(
-        "the study finishes",
-        study.get("status") == "done",
-        f"status={study.get('status')} error={str(study.get('error'))[:200]}",
-    )
+    _step("the study finishes", study.get("status") == "done",
+          f"status={study.get('status')} error={str(study.get('error'))[:200]}")
     if study.get("status") != "done":
         return None
     r = c.get("/api/results/eh_reference_design")
@@ -212,59 +197,36 @@ def section_1_real_study() -> dict | None:
         return None
     rep = r.json()
     comp = rep.get("completeness") or {}
-    top = fmea_top_modes(
-        ((rep.get("sections") or {}).get("fmea_top") or {}).get("payload")
-    )
-    _step(
-        "fmea_top is established with at least one ranked mode",
-        comp.get("fmea_top") == "ok" and len(top) >= 1,
-        f"status={comp.get('fmea_top')} rows={len(top)}",
-    )
+    top = fmea_top_modes(((rep.get("sections") or {}).get("fmea_top") or {}).get("payload"))
+    _step("fmea_top is established with at least one ranked mode",
+          comp.get("fmea_top") == "ok" and len(top) >= 1,
+          f"status={comp.get('fmea_top')} rows={len(top)}")
     return rep
 
 
 def section_2_generate(sections: list[str] | None = None) -> tuple[str, dict] | None:
-    print(
-        "\n[2] generate_report (chat tool) on the live profile → get_report_status until done"
-    )
+    print("\n[2] generate_report (chat tool) on the live profile → get_report_status until done")
     from services import chat_tools
 
-    started = _as_session(
-        chat_tools.generate_report,
-        title="Live probe report",
-        language="en",
-        sections=sections,
-    )
+    started = _as_session(chat_tools.generate_report, title="Live probe report", language="en",
+                          sections=sections)
     rid = started.get("report_id") or ""
-    _step(
-        "generate_report starts",
-        started.get("status") == "running" and len(rid) == 16,
-        str(started)[:300],
-    )
+    _step("generate_report starts", started.get("status") == "running" and len(rid) == 16,
+          str(started)[:300])
     if len(rid) != 16:
         return None
     record = _poll_tool()
-    _step(
-        "get_report_status leaves running",
-        record.get("status") in ("done", "aborted", "failed"),
-        f"status={record.get('status')}",
-    )
-    _step(
-        "the job is done",
-        record.get("status") == "done",
-        f"status={record.get('status')} error={str(record.get('error'))[:300]} "
-        f"progress={record.get('progress')}",
-    )
-    _step(
-        "the record names the writer (profile + model)",
-        bool(record.get("profile_id")) and bool(record.get("model")),
-        f"profile={record.get('profile_id')} model={record.get('model')}",
-    )
-    print(
-        f"  → written by profile {record.get('profile_id')!r}, model {record.get('model')!r}; "
-        f"repairs={record.get('repairs')} "
-        f"prose_failures={[f.get('section_id') for f in record.get('prose_failures') or []]}"
-    )
+    _step("get_report_status leaves running", record.get("status") in ("done", "aborted", "failed"),
+          f"status={record.get('status')}")
+    _step("the job is done", record.get("status") == "done",
+          f"status={record.get('status')} error={str(record.get('error'))[:300]} "
+          f"progress={record.get('progress')}")
+    _step("the record names the writer (profile + model)",
+          bool(record.get("profile_id")) and bool(record.get("model")),
+          f"profile={record.get('profile_id')} model={record.get('model')}")
+    print(f"  → written by profile {record.get('profile_id')!r}, model {record.get('model')!r}; "
+          f"repairs={record.get('repairs')} "
+          f"prose_failures={[f.get('section_id') for f in record.get('prose_failures') or []]}")
     if record.get("status") != "done":
         return None
     return rid, record
@@ -281,52 +243,30 @@ def section_3_audit(rid: str, record: dict) -> dict:
     listed = _as_session(chat_tools.list_reports)
     meta = next((m for m in listed if m.get("report_id") == rid), {})
     targets = (meta.get("generation") or {}).get("sections") or []
-    bad = [
-        sid
-        for sid in targets
-        if not (
-            by_id.get(sid, {}).get("source") == "llm"
-            or str(by_id.get(sid, {}).get("note", "")).startswith(
-                "prose not established"
-            )
-        )
-    ]
-    _step(
-        "every target section is llm or carries a 'prose not established' note",
-        not bad,
-        f"targets={len(targets)} bad={bad}",
-    )
+    bad = [sid for sid in targets
+           if not (by_id.get(sid, {}).get("source") == "llm"
+                   or str(by_id.get(sid, {}).get("note", "")).startswith("prose not established"))]
+    _step("every target section is llm or carries a 'prose not established' note",
+          not bad, f"targets={len(targets)} bad={bad}")
 
     tool_view = _as_session(chat_tools.get_report, rid)
-    _step(
-        "get_report (chat tool) serves the same version",
-        tool_view.get("report_id") == rid
-        and tool_view.get("version") == raw.get("version"),
-        f"outline={tool_view.get('outline')} chars={len(json.dumps(tool_view))}",
-    )
+    _step("get_report (chat tool) serves the same version",
+          tool_view.get("report_id") == rid and tool_view.get("version") == raw.get("version"),
+          f"outline={tool_view.get('outline')} chars={len(json.dumps(tool_view))}")
     one = _as_session(chat_tools.get_report, rid, None, targets[0]) if targets else {}
-    _step(
-        "get_report(section_id=…) reads one section in full",
-        bool(one.get("sections"))
-        and one["sections"][0].get("section_id") == (targets[0] if targets else None),
-    )
+    _step("get_report(section_id=…) reads one section in full",
+          bool(one.get("sections")) and one["sections"][0].get("section_id") == (targets[0] if targets else None))
 
     llm_sections = [s for s in raw.get("sections") or [] if s.get("source") == "llm"]
-    _step(
-        "at least one section carries model prose",
-        len(llm_sections) >= 1,
-        f"llm sections={[s['section_id'] for s in llm_sections]}",
-    )
+    _step("at least one section carries model prose", len(llm_sections) >= 1,
+          f"llm sections={[s['section_id'] for s in llm_sections]}")
     flagged: dict[str, list[str]] = {}
     silently_accepted: list[str] = []
     silently_dropped: list[str] = []
     tokens_total = 0
     for s in llm_sections:
         audit = s.get("audit") or {}
-        verified = {
-            v.get("text") if isinstance(v, dict) else v
-            for v in audit.get("verified") or []
-        }
+        verified = {v.get("text") if isinstance(v, dict) else v for v in audit.get("verified") or []}
         unverified = list(audit.get("unverified") or [])
         if unverified:
             flagged[s["heading"]] = unverified
@@ -340,22 +280,14 @@ def section_3_audit(rid: str, record: dict) -> dict:
         for text in list(verified) + unverified:
             if text not in seen:
                 silently_dropped.append(f"{s['section_id']}:{text}")
-    _step(
-        "every number in the prose is either verified (with an evidence path) or flagged",
-        not silently_accepted,
-        f"tokens={tokens_total} silently accepted={silently_accepted[:10]}",
-    )
-    _step(
-        "the audit lists only numbers that are in the prose",
-        not silently_dropped,
-        f"not in the prose={silently_dropped[:10]}",
-    )
+    _step("every number in the prose is either verified (with an evidence path) or flagged",
+          not silently_accepted, f"tokens={tokens_total} silently accepted={silently_accepted[:10]}")
+    _step("the audit lists only numbers that are in the prose", not silently_dropped,
+          f"not in the prose={silently_dropped[:10]}")
     n_flagged = sum(len(v) for v in flagged.values())
-    print(
-        f"  → {tokens_total} numeric tokens in {len(llm_sections)} model-written sections; "
-        f"{n_flagged} flagged as not in the evidence: "
-        + (json.dumps(flagged, ensure_ascii=False) if flagged else "none")
-    )
+    print(f"  → {tokens_total} numeric tokens in {len(llm_sections)} model-written sections; "
+          f"{n_flagged} flagged as not in the evidence: "
+          + (json.dumps(flagged, ensure_ascii=False) if flagged else "none"))
     return flagged
 
 
@@ -364,48 +296,24 @@ def section_4_export(rid: str, flagged: dict[str, list[str]]) -> None:
     from services import chat_tools
 
     out = _as_session(chat_tools.export_report_docx, rid)
-    _step(
-        "export_report_docx answers an agent_export chip",
-        out.get("kind") == "agent_export",
-        str(out)[:200],
-    )
+    _step("export_report_docx answers an agent_export chip", out.get("kind") == "agent_export", str(out)[:200])
     blob = _blob(out.get("file_id", ""))
     if blob is None:
         _step("the blob route serves the export", False)
         return
     appendix = _appendix(blob)
     if not flagged:
-        _step(
-            "no number was flagged → no appendix",
-            appendix is None,
-            f"appendix={appendix}",
-        )
+        _step("no number was flagged → no appendix", appendix is None,
+              f"appendix={appendix}")
         return
     _step("the appendix is present because numbers were flagged", appendix is not None)
     if appendix is None:
         return
-    missing = [
-        f"{h}: {n}"
-        for h, nums in flagged.items()
-        for n in nums
-        if n not in (appendix.get(h) or [])
-    ]
-    extra = [
-        f"{h}: {n}"
-        for h, nums in appendix.items()
-        for n in nums
-        if n not in (flagged.get(h) or [])
-    ]
-    _step(
-        "every unverified number of every section is listed under its heading",
-        not missing,
-        f"missing={missing[:10]}",
-    )
-    _step(
-        "the appendix lists nothing the audit did not flag",
-        not extra,
-        f"extra={extra[:10]}",
-    )
+    missing = [f"{h}: {n}" for h, nums in flagged.items() for n in nums if n not in (appendix.get(h) or [])]
+    extra = [f"{h}: {n}" for h, nums in appendix.items() for n in nums if n not in (flagged.get(h) or [])]
+    _step("every unverified number of every section is listed under its heading", not missing,
+          f"missing={missing[:10]}")
+    _step("the appendix lists nothing the audit did not flag", not extra, f"extra={extra[:10]}")
 
 
 def section_5_regenerate(rid: str) -> None:
@@ -414,71 +322,37 @@ def section_5_regenerate(rid: str) -> None:
 
     c = qa_support.client()
     before = c.get(f"/api/projects/{PROJECT}/reports/{rid}").json()
-    target = next(
-        (
-            s["section_id"]
-            for s in before.get("sections") or []
-            if s.get("source") == "llm"
-        ),
-        None,
-    )
+    target = next((s["section_id"] for s in before.get("sections") or [] if s.get("source") == "llm"), None)
     if target is None:
         _step("a model-written section to regenerate", False)
         return
-    started = _as_session(
-        chat_tools.regenerate_report_section, rid, target, INSTRUCTION
-    )
-    _step(
-        f"regenerate_report_section({target!r}) starts",
-        started.get("status") == "running",
-        str(started)[:200],
-    )
+    started = _as_session(chat_tools.regenerate_report_section, rid, target, INSTRUCTION)
+    _step(f"regenerate_report_section({target!r}) starts", started.get("status") == "running", str(started)[:200])
     record = _poll_tool()
-    _step(
-        "the regenerate job is done at version + 1",
-        record.get("status") == "done"
-        and record.get("version") == before.get("version", 0) + 1,
-        f"status={record.get('status')} version={record.get('version')} error={str(record.get('error'))[:200]}",
-    )
+    _step("the regenerate job is done at version + 1",
+          record.get("status") == "done" and record.get("version") == before.get("version", 0) + 1,
+          f"status={record.get('status')} version={record.get('version')} error={str(record.get('error'))[:200]}")
     if record.get("status") != "done":
         return
     after = c.get(f"/api/projects/{PROJECT}/reports/{rid}").json()
     a = {s["section_id"]: s for s in before.get("sections") or []}
     b = {s["section_id"]: s for s in after.get("sections") or []}
-    same = [
-        sid
-        for sid in a
-        if sid != target
-        and json.dumps(a[sid], sort_keys=True) == json.dumps(b.get(sid), sort_keys=True)
-    ]
-    _step(
-        "every other section is byte-identical",
-        len(same) == len(a) - 1,
-        f"identical={len(same)}/{len(a) - 1}",
-    )
-    _step(
-        "the regenerated section is still model prose",
-        b.get(target, {}).get("source") == "llm",
-        f"source={b.get(target, {}).get('source')} unverified={b.get(target, {}).get('audit', {}).get('unverified')}",
-    )
+    same = [sid for sid in a if sid != target and json.dumps(a[sid], sort_keys=True) == json.dumps(b.get(sid), sort_keys=True)]
+    _step("every other section is byte-identical", len(same) == len(a) - 1, f"identical={len(same)}/{len(a) - 1}")
+    _step("the regenerated section is still model prose", b.get(target, {}).get("source") == "llm",
+          f"source={b.get(target, {}).get('source')} unverified={b.get(target, {}).get('audit', {}).get('unverified')}")
 
 
 def main() -> int:
     require_key = "--require-key" in sys.argv[1:]
     print("=" * 60)
-    print(
-        "QA: reports LIVE probe — one real generation on the active profile, audit inspected"
-    )
+    print("QA: reports LIVE probe — one real generation on the active profile, audit inspected")
     print("=" * 60)
     if not os.environ.get(KEY_VAR):
-        print(
-            f"\n  UNPROBED: {KEY_VAR} is not set in this environment, so the active "
-            "anthropic-wire profile has no key and generate_report would answer "
-            "missing_api_key. Nothing was generated; this is not a pass."
-        )
-        print(
-            "  Set the variable (the backend reads it, so does this driver) and re-run."
-        )
+        print(f"\n  UNPROBED: {KEY_VAR} is not set in this environment, so the active "
+              "anthropic-wire profile has no key and generate_report would answer "
+              "missing_api_key. Nothing was generated; this is not a pass.")
+        print("  Set the variable (the backend reads it, so does this driver) and re-run.")
         return 2 if require_key else 0
     crashed = False
     seam: _Seam | None = None
@@ -498,10 +372,9 @@ def main() -> int:
                 flagged = section_3_audit(rid, record)
                 section_4_export(rid, flagged)
                 section_5_regenerate(rid)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:                                     # noqa: BLE001
         crashed = True
         import traceback
-
         print(f"\n  [FAIL] the journey raised {type(exc).__name__}: {exc}")
         traceback.print_exc()
     finally:
@@ -513,7 +386,7 @@ def main() -> int:
             chat_tools.set_acting_user(None)
             qa_support.delete_project(PROJECT)
             qa_support.reset_backend()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:                                 # noqa: BLE001
             print(f"  ! cleanup raised {type(exc).__name__}: {exc}")
 
     total = PASS + FAIL + (1 if crashed else 0)

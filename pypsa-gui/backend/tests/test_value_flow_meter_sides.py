@@ -7,7 +7,6 @@ Plan: docs/superpowers/plans/2026-09-29-edge-investment-case-p3.md WP3.1
 except the meter Links — from the meter's site buses and from its grid buses; a
 bus both reach is behind a meter bypass (flagged, on the nearer side).
 """
-
 from __future__ import annotations
 
 from models.commercial import CommercialConfig
@@ -30,7 +29,7 @@ def test_the_edge_site():
     assert P.asset_side(n, "Generator", "grid_supply", sides) == ("grid", [])
     assert P.asset_side(n, "Generator", "pv", sides) == ("site", [])
     assert P.asset_side(n, "StorageUnit", "bess", sides) == ("site", [])
-    assert P.asset_side(n, "Link", "import", sides) == ("site", [])  # the meter Link
+    assert P.asset_side(n, "Link", "import", sides) == ("site", [])      # the meter Link
     assert P.asset_side(n, "Link", "poc_site", sides) == ("site", [])
 
 
@@ -59,7 +58,7 @@ def test_a_bypass_through_an_intermediate_grid_bus():
     assert P.asset_side(n, "Generator", "hv_gen", sides) == ("grid", ["meter_bypass"])
     assert P.asset_side(n, "Generator", "pv", sides) == ("site", ["meter_bypass"])
     side, flags = P.asset_side(n, "Line", "hv_site", sides)
-    assert side == "site" and "meter_bypass" in flags  # it crosses the meter
+    assert side == "site" and "meter_bypass" in flags                  # it crosses the meter
 
 
 def test_a_fuel_bus_behind_a_chp_link_is_site_side():
@@ -80,7 +79,7 @@ def test_an_export_link_to_another_grid_bus():
     cfg = _cfg(export_link="export")
     sides = P.classify_buses(n, cfg)
     assert "grid2" in sides.grid
-    assert P.asset_side(n, "Link", "export", sides) == ("site", [])  # a meter Link
+    assert P.asset_side(n, "Link", "export", sides) == ("site", [])    # a meter Link
     assert P.asset_side(n, "Generator", "grid2_sink", sides) == ("grid", [])
 
 
@@ -104,9 +103,7 @@ def test_a_group_connection_starts_from_every_member():
     n.add("Bus", "poc2", carrier="AC")
     n.add("Link", "import2", bus0="grid", bus1="poc2", p_nom=10.0)
     n.add("Generator", "pv2", bus="poc2", p_nom=3.0)
-    cfg = _cfg(
-        group_contract="g", group_members=["import", "import2"], group_cap_mw=50.0
-    )
+    cfg = _cfg(group_contract="g", group_members=["import", "import2"], group_cap_mw=50.0)
     sides = P.classify_buses(n, cfg)
     assert {"poc", "site", "poc2"} <= sides.site
     assert P.asset_side(n, "Link", "import2", sides) == ("site", [])
@@ -120,7 +117,7 @@ def test_pv_on_a_low_voltage_or_dc_bus_is_not_a_fuel_supply():
     from services.results.value_flows import is_fuel_supply
 
     n = build_edge_15min()
-    n.buses.loc["site", "carrier"] = "low voltage"  # PyPSA-Eur convention
+    n.buses.loc["site", "carrier"] = "low voltage"               # PyPSA-Eur convention
     assert not is_fuel_supply(n, _cfg(), "pv")
     n.add("Bus", "dc", carrier="DC")
     n.add("Generator", "pv_dc", bus="dc", p_nom=2.0)
@@ -136,7 +133,7 @@ def test_gas_behind_a_chp_link_is_a_fuel_supply():
     n.add("Generator", "gas_supply", bus="gas", p_nom=50.0)
     n.add("Link", "chp", bus0="gas", bus1="site", p_nom=10.0, efficiency=0.4)
     assert is_fuel_supply(n, _cfg(), "gas_supply")
-    n.add("Load", "gas_load", bus="gas", p_set=1.0)  # gas is also consumed
+    n.add("Load", "gas_load", bus="gas", p_set=1.0)               # gas is also consumed
     assert not is_fuel_supply(n, _cfg(), "gas_supply")
 
 
@@ -146,5 +143,5 @@ def test_a_heat_bus_fed_by_a_link_is_not_a_fuel_supply():
     n = build_edge_15min()
     n.add("Bus", "heat", carrier="heat")
     n.add("Generator", "boiler", bus="heat", p_nom=5.0)
-    n.add("Link", "hp", bus0="site", bus1="heat", p_nom=2.0)  # delivers into heat
+    n.add("Link", "hp", bus0="site", bus1="heat", p_nom=2.0)        # delivers into heat
     assert not is_fuel_supply(n, _cfg(), "boiler")

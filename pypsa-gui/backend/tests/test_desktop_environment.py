@@ -39,7 +39,6 @@ environment ended up 85-105 packages from it. Same defect, relocated.
 `doc` is deliberately OUT: it is `no-default-feature = true` with its own pypsa
 1.0.3, so it shares nothing and a group would only over-constrain it.
 """
-
 from __future__ import annotations
 
 import re
@@ -60,17 +59,8 @@ _GROUPED = ("default", "desktop", "test", "dev")
 # Packages that MUST be present for the comparison below to mean anything. A
 # parity assertion is satisfied perfectly by an empty environment, and by a
 # parser that matches nothing.
-_MUST_BE_PRESENT = (
-    "pypsa",
-    "highspy",
-    "linopy",
-    "numpy",
-    "scipy",
-    "uvicorn",
-    "sqlalchemy",
-    "python",
-    "libblas",
-)
+_MUST_BE_PRESENT = ("pypsa", "highspy", "linopy", "numpy", "scipy", "uvicorn",
+                    "sqlalchemy", "python", "libblas")
 
 
 def _packages(env: str, platform: str) -> tuple[dict[str, str], set[str]]:
@@ -185,10 +175,8 @@ def test_every_shared_package_is_identical_across_the_solve_group(platform, othe
     }
     assert not differing, (
         f"{len(differing)} package(s) differ on {platform}: "
-        + ", ".join(
-            f"{n} default={d} desktop={k}"
-            for n, (d, k) in sorted(differing.items())[:12]
-        )
+        + ", ".join(f"{n} default={d} desktop={k}"
+                    for n, (d, k) in sorted(differing.items())[:12])
     )
 
     missing = default.keys() - desktop.keys()
@@ -211,13 +199,13 @@ def test_the_optimisation_stack_is_pinned_not_floating(platform):
 
     for name, version in (
         ("pypsa", "1.1.2"),
-        ("highspy", "1.14.0"),  # the LP solver
-        ("linopy", "0.8.0"),  # the modelling layer between them
-        ("scip", "10.0.2"),  # the OTHER solver — missed on the first pass,
+        ("highspy", "1.14.0"),   # the LP solver
+        ("linopy", "0.8.0"),     # the modelling layer between them
+        ("scip", "10.0.2"),      # the OTHER solver — missed on the first pass,
         ("pyscipopt", "6.2.0"),  # while claiming "both are pinned"
-        ("atlite", "0.6.1"),  # builds renewable capacity factors
-        ("tsam", "2.3.9"),  # temporal aggregation; took a MAJOR jump to
-    ):  # 3.4.1 on win-64 alone while unpinned
+        ("atlite", "0.6.1"),     # builds renewable capacity factors
+        ("tsam", "2.3.9"),       # temporal aggregation; took a MAJOR jump to
+    ):                           # 3.4.1 on win-64 alone while unpinned
         assert default[name].startswith(f"{version}="), f"{name}={default[name]}"
 
 

@@ -17,7 +17,6 @@ import (tickets 02, 07), two financial pay-as-produced PPAs (ticket 01). Pinned 
   changes the solve or the case, with no shadow copy;
 * create-from-template: the series are minted and every commercial block binds.
 """
-
 from __future__ import annotations
 
 import copy
@@ -54,13 +53,10 @@ def test_it_is_registered_with_its_sidecars_and_series():
     assert TID in T.BUILDERS and TID in T.TEMPLATE_META and TID in T.PRICE_SERIES
     meta = json.loads((TPL_DIR / TID / T.META_FILE).read_text())
     assert meta == json.loads(json.dumps(T.TEMPLATE_META[TID]))
-    assert json.loads((TPL_DIR / TID / T.SOLVER_FILE).read_text()) == json.loads(
-        json.dumps(T.solver_config(TID))
-    )
+    assert json.loads((TPL_DIR / TID / T.SOLVER_FILE).read_text()) == \
+        json.loads(json.dumps(T.solver_config(TID)))
     shipped = json.loads((TPL_DIR / TID / "price_series" / "meta.json").read_text())
-    for entry in shipped[
-        "series"
-    ]:  # the generator adds each file's hash (study harness 14)
+    for entry in shipped["series"]:  # the generator adds each file's hash (study harness 14)
         assert entry.pop("sha256")
     assert shipped == json.loads(json.dumps(M.series_meta()))
 
@@ -73,13 +69,9 @@ def test_the_shipped_series_are_the_shapes_and_read_as_illustrative():
     base = series[M.SERIES["base"]]
     assert np.allclose(base.series.to_numpy(), M.price_shape("base").to_numpy())
     assert "illustrative" in base.meta["notes"] and len(base.series) == 8760
-    assert TS.note_values(base.meta) == {
-        "currency": "EUR",
-        "price_basis": "real",
-        "currency_year": "2030",
-        "region": "DE-LU",
-        "source_time_basis": "UTC",
-    }
+    assert TS.note_values(base.meta) == {"currency": "EUR", "price_basis": "real",
+                                         "currency_year": "2030", "region": "DE-LU",
+                                         "source_time_basis": "UTC"}
     fin = T.solver_config(TID)["finance"]
     assert TS.basis_conflicts(list(series.values()), fin) == []
 
@@ -87,20 +79,10 @@ def test_the_shipped_series_are_the_shapes_and_read_as_illustrative():
 def test_the_network_matches_the_spec():
     n = T.BUILDERS[TID]()
     assert len(n.snapshots) == 8760 and n.snapshots[0] == pd.Timestamp("2030-01-01")
-    assert (
-        n.links.at["grid_export", "p_nom"] == 70.0
-        and n.links.at["grid_import", "p_nom"] == 20.0
-    )
-    for g, mw in (
-        ("wind_farm", 60.0),
-        ("pv_plant", 50.0 / 1.2),
-    ):  # TCU06-AC-1: p_nom is the AC rating
+    assert n.links.at["grid_export", "p_nom"] == 70.0 and n.links.at["grid_import", "p_nom"] == 20.0
+    for g, mw in (("wind_farm", 60.0), ("pv_plant", 50.0 / 1.2)):  # TCU06-AC-1: p_nom is the AC rating
         assert n.generators.at[g, "p_nom_extendable"]
-        assert (
-            n.generators.at[g, "p_nom_min"]
-            == n.generators.at[g, "p_nom_max"]
-            == pytest.approx(mw)
-        )
+        assert n.generators.at[g, "p_nom_min"] == n.generators.at[g, "p_nom_max"] == pytest.approx(mw)
         if g == "pv_plant":
             assert n.generators.at[g, "dc_ac_ratio"] == 1.2
         assert n.generators.at[g, "overnight_cost"] > 0
@@ -108,19 +90,9 @@ def test_the_network_matches_the_spec():
     assert n.storage_units.at["bess", "max_hours"] == 2.0
     # The throughput cost prices discharge only (G5 trap 5).
     assert n.storage_units.at["bess", "marginal_cost"] == M.BESS_THROUGHPUT_EUR_PER_MWH
-    assert (
-        float(
-            n.storage_units.get("marginal_cost_storage", pd.Series({"bess": 0.0}))[
-                "bess"
-            ]
-        )
-        == 0.0
-    )
+    assert float(n.storage_units.get("marginal_cost_storage", pd.Series({"bess": 0.0}))["bess"]) == 0.0
     # The grid slack and the meter carry no cost of their own (G5 traps 1, 2).
-    assert (
-        n.generators.at["grid", "marginal_cost"] == 0.0
-        and n.generators.at["grid", "p_min_pu"] == -1.0
-    )
+    assert n.generators.at["grid", "marginal_cost"] == 0.0 and n.generators.at["grid", "p_min_pu"] == -1.0
     assert (n.links.loc[["grid_import", "grid_export"], "marginal_cost"] == 0.0).all()
     assert n.loads.empty
 
@@ -147,10 +119,8 @@ def _bind_prices(n, cfg_dict):
     da = M.price_shape("base")
     assert LP.write_export_price(n, "grid_export", da) == 0
     assert LP.write_import_price(n, ["grid_import"], da) == 0
-    refs = {
-        SI.contract_column(c["id"]): (da.to_numpy(), c["reference_price"])
-        for c in cfg_dict["commercial"]["contracts"]
-    }
+    refs = {SI.contract_column(c["id"]): (da.to_numpy(), c["reference_price"])
+            for c in cfg_dict["commercial"]["contracts"]}
     SI.write_reference_series(n, refs, frame=SI.REF_PRICE_ATTR)
     return da
 
@@ -168,14 +138,8 @@ def _solve(cfg_dict, *, network=None):
     cfg = _solver_config_from_dict(cfg_dict)
     sim_router._state["solver_config"] = cfg
     state: dict = {}
-    status, cond = run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **k: state.update(k),
-    )
+    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
+                                  queue.SimpleQueue(), state_update=lambda **k: state.update(k))
     assert status in ("ok", "optimal"), (status, cond)
     _STATE.clear()
     _STATE.update(state)
@@ -194,18 +158,10 @@ def _case(n, cfg, fin=None):
 
     from services.finance.packs.base import load_pack
 
-    case = build_finance_case(
-        n,
-        cfg,
-        FinanceInputs.model_validate(fin or cfg.finance),
-        result_df=R._result_df,
-        lost_load=_STATE.get("last_lost_load"),
-    )
-    pack = (
-        load_pack(case.inputs.tax_pack_id, as_of=case.inputs.financial_close)
-        if case.inputs.tax_pack_id
-        else None
-    )  # as the investment-case runner does
+    case = build_finance_case(n, cfg, FinanceInputs.model_validate(fin or cfg.finance),
+                              result_df=R._result_df, lost_load=_STATE.get("last_lost_load"))
+    pack = (load_pack(case.inputs.tax_pack_id, as_of=case.inputs.financial_close)
+            if case.inputs.tax_pack_id else None)        # as the investment-case runner does
     return case, run_case(case, pack)
 
 
@@ -248,9 +204,8 @@ def test_the_plants_curtail_at_the_limit_and_at_negative_prices(solved):
     from services.commercial import lp_bindings as LP
     from services.commercial.preflight import commercial_findings
 
-    assert "commercial.arbitrage_loop" not in {
-        c for _s, c, *_ in commercial_findings(n, _cfg.commercial)
-    }
+    assert "commercial.arbitrage_loop" not in {c for _s, c, *_ in
+                                               commercial_findings(n, _cfg.commercial)}
     # The count the solve itself reports (`simultaneous_flow_risk_snapshots`), built as it is.
     com = LP._parse(_cfg.commercial)
     adders = LP._adders(n, com)[0]
@@ -270,13 +225,9 @@ def test_curtailment_splits_by_cause_on_the_base_case(solved):
     w = n.snapshot_weightings.generators.to_numpy()
     for i, plant in enumerate(hourly["columns"]):
         total = float(sum(row[i] * w[k] for k, row in enumerate(hourly["data"])))
-        assert sum(out["plants"][plant]["by_cause_mwh"].values()) == pytest.approx(
-            total
-        )
-    causes = {
-        c: sum(p["by_cause_mwh"][c] for p in out["plants"].values())
-        for c in ("export_limit", "negative_price")
-    }
+        assert sum(out["plants"][plant]["by_cause_mwh"].values()) == pytest.approx(total)
+    causes = {c: sum(p["by_cause_mwh"][c] for p in out["plants"].values())
+              for c in ("export_limit", "negative_price")}
     assert causes["export_limit"] > 0 and causes["negative_price"] > 0, causes
 
 
@@ -308,8 +259,7 @@ def test_curtailment_by_cause_survives_a_reload(solved, tmp_path):
     n.export_to_netcdf(str(tmp_path / "n.nc"))
     reopened = pypsa.Network(str(tmp_path / "n.nc"))
     assert curtailment_by_cause(reopened, cfg.commercial) == curtailment_by_cause(
-        n, cfg.commercial
-    )
+        n, cfg.commercial)
 
 
 @pytest.mark.live_solve
@@ -326,7 +276,7 @@ def test_the_investment_case_is_the_developers_standalone_case(solved):
     # Every asset is a candidate: the counterfactual site builds and bills nothing.
     assert all(ln.amount == 0.0 for t in case.counterfactual for ln in t.lines)
     assert {a.name for a in case.assets} == {"wind_farm", "pv_plant", "bess"}
-    assert "grid" not in {a.name for a in case.assets}  # the slack (trap 1)
+    assert "grid" not in {a.name for a in case.assets}                 # the slack (trap 1)
     assert res.metrics["equity_post_tax_npv"] is not None
     assert res.metrics["project_post_tax_irr"] is not None
     assert res.reasons == {} or all(not v for v in res.reasons.values())
@@ -351,9 +301,8 @@ def test_no_load_metric_divides_by_zero(solved):
             assert np.isfinite(v), k
     # The load-normalised figure (the 24/7 CFE score, matched / load) is None, with its reason.
     cfe = compute_cfe_score(n, cfg)
-    assert cfe["per_period"] and all(
-        p["score"] is None and p["load_mwh"] == 0.0 for p in cfe["per_period"].values()
-    )
+    assert cfe["per_period"] and all(p["score"] is None and p["load_mwh"] == 0.0
+                                     for p in cfe["per_period"].values())
     assert any(f.startswith("no_site_load") for f in cfe["flags"])
 
 
@@ -386,16 +335,13 @@ def test_the_network_charge_in_7a_reaches_the_solve(_module_backend):
     from services.commercial import lp_bindings as LP
 
     hi = copy.deepcopy(T.solver_config(TID))
-    hi["commercial"]["import_tariff"]["items"][0]["periods"][0]["rate"] = (
-        0.2  # 200 EUR/MWh
-    )
+    hi["commercial"]["import_tariff"]["items"][0]["periods"][0]["rate"] = 0.2   # 200 EUR/MWh
     n, cfg, _da = _solve(hi)
     rows = LP.energy_cost_rows(n, cfg.commercial)
     w = n.snapshot_weightings.objective.to_numpy(dtype=float)
     imp = n.links_t.p0["grid_import"].to_numpy(dtype=float)
     assert rows["energy_import"] == pytest.approx(
-        float((w * imp * (M.price_shape("base").to_numpy() + 200.0)).sum()), rel=1e-9
-    )
+        float((w * imp * (M.price_shape("base").to_numpy() + 200.0)).sum()), rel=1e-9)
 
 
 # ── create from template ───────────────────────────────────────────────────
@@ -409,18 +355,15 @@ def _create(client, name: str = "ipp"):
     return r
 
 
-def test_from_template_mints_the_series_and_binds_every_block(
-    client, tmp_projects_dir, bound_ctx
-):
+def test_from_template_mints_the_series_and_binds_every_block(client, tmp_projects_dir,
+                                                             bound_ctx):
     r = _create(client)
     assert r.json().get("solver_config_issues", []) == []
     com = client.get("/api/simulation/solver_config").json()["commercial"]
     assert com["export_price_ref"]["id"] == M.SERIES["base"]
     assert com["export_price_ref"]["hash"] != "template-placeholder"
     assert com["import_price_ref"] == com["export_price_ref"]
-    assert all(
-        c["reference_price"] == com["export_price_ref"] for c in com["contracts"]
-    )
+    assert all(c["reference_price"] == com["export_price_ref"] for c in com["contracts"])
     assert client.get("/api/simulation/finance").json()["status"] == "ok"
     assert client.get("/api/simulation/commercial/value_flows").json()["status"] == "ok"
     # The minted refs are pinned at create, as a save pins them: none reads stale.
@@ -433,19 +376,15 @@ def test_from_template_mints_the_series_and_binds_every_block(
     cfg = json.loads((project_dir / T.SOLVER_FILE).read_text())
     assert issues == [] and pins == bundle_pins.collect_pins(cfg) and pins
     flow = client.get("/api/projects/ipp/flow").json()
-    assert "library_ref_stale" not in {
-        i["code"] for s in flow["sections"] for i in s["items"]
-    }
+    assert "library_ref_stale" not in {i["code"] for s in flow["sections"] for i in s["items"]}
 
 
-def test_a_project_reopened_before_its_first_save_binds_its_prices(
-    client, tmp_projects_dir
-):
+def test_a_project_reopened_before_its_first_save_binds_its_prices(client, tmp_projects_dir):
     """The minted series' prices travel in the created project's network.nc: reopened from
     disk before any save (a restart, another tab), it still prices its export (ticket 02)."""
     _create(client)
     assert client.post("/api/simulation/preflight").json()["ok"] is True
-    assert client.get("/api/projects/ipp").status_code == 200  # reload from disk
+    assert client.get("/api/projects/ipp").status_code == 200           # reload from disk
     pre = client.post("/api/simulation/preflight").json()
     assert pre["ok"] is True, pre["issues"]
 
@@ -459,24 +398,14 @@ def test_the_flow_states_at_create_hold_spec_8_2(client, tmp_projects_dir):
     states = {s["section"]: s["state"] for s in body["sections"]}
     codes = {s["section"]: [i["code"] for i in s["items"]] for s in body["sections"]}
     assert {s: states[s] for s in list(states)[:8]} == {
-        "project": "warning",
-        "carriers": "complete",
-        "connection": "warning",
-        "loads": "not_needed",
-        "assets": "complete",
-        "profiles": "complete",
-        "commercial": "warning",
-        "scenarios": "complete",
-    }, json.dumps(codes, indent=1)
+        "project": "warning", "carriers": "complete", "connection": "warning",
+        "loads": "not_needed", "assets": "complete", "profiles": "complete",
+        "commercial": "warning", "scenarios": "complete"}, json.dumps(codes, indent=1)
     loads = next(s for s in body["sections"] if s["section"] == "loads")
     assert loads["summary"] == "Generation-only: export through the POI in section 3"
     assert loads["required"] is False
     # No reliability study for a generation-only site; the optimisation verdict is the server's.
-    assert body["run_request"] == {
-        "optimisation": True,
-        "study": False,
-        "loadflow": False,
-    }
+    assert body["run_request"] == {"optimisation": True, "study": False, "loadflow": False}
     assert body["verdicts"]["study"] is None
     assert body["run_ready"] is True
     assert body["run_ready"] == client.post("/api/simulation/preflight").json()["ok"]
@@ -501,25 +430,13 @@ def test_solve_ppa_names_the_wind_ppa_and_an_unnamed_call_is_ambiguous(solved):
 
     n, cfg, _da = solved
     case, res = _case(n, cfg)
-    assert res.metrics["solved_equity_irr_at_target_year"] == pytest.approx(
-        0.08, abs=1e-6
-    )
+    assert res.metrics["solved_equity_irr_at_target_year"] == pytest.approx(0.08, abs=1e-6)
     import dataclasses
 
-    unnamed = dataclasses.replace(
-        case,
-        inputs=case.inputs.model_copy(
-            update={
-                "solve_ppa": case.inputs.solve_ppa.model_copy(
-                    update={"contract_id": None}
-                )
-            }
-        ),
-    )
+    unnamed = dataclasses.replace(case, inputs=case.inputs.model_copy(update={
+        "solve_ppa": case.inputs.solve_ppa.model_copy(update={"contract_id": None})}))
     pack = load_pack(case.inputs.tax_pack_id, as_of=case.inputs.financial_close)
-    assert (
-        solve_ppa(unnamed, pack)["solve_ppa_status"] == "solve_ppa_ambiguous_contract"
-    )
+    assert solve_ppa(unnamed, pack)["solve_ppa_status"] == "solve_ppa_ambiguous_contract"
 
 
 @pytest.mark.live_solve
@@ -532,20 +449,14 @@ def test_a_negative_price_hour_settles_nothing_and_the_plants_curtail(solved):
     neg = np.flatnonzero(da.to_numpy() < 0)
     assert len(neg) > 0
     h = int(neg[0])
-    avail = float(
-        n.generators_t.p_max_pu["pv_plant"].iloc[h]
-        * n.generators.at["pv_plant", "p_nom_opt"]
-    )
+    avail = float(n.generators_t.p_max_pu["pv_plant"].iloc[h] * n.generators.at["pv_plant",
+                                                                                  "p_nom_opt"])
     assert float(n.generators_t.p["pv_plant"].iloc[h]) <= avail
     wind_c = next(c for c in cfg.commercial["contracts"] if c["id"] == "ppa_wind")
-    one = n.snapshots[h : h + 1]
-    inputs = K.SettlementInputs(
-        period=None,
-        index=one,
-        weights=np.array([1.0]),
-        generators=n.generators_t.p.loc[one],
-        references={"ppa_wind": (da.loc[one], [])},
-    )
+    one = n.snapshots[h:h + 1]
+    inputs = K.SettlementInputs(period=None, index=one, weights=np.array([1.0]),
+                                generators=n.generators_t.p.loc[one],
+                                references={"ppa_wind": (da.loc[one], [])})
     (line,) = K.settle(PpaContract.model_validate(wind_c), inputs)
     assert line.amount == 0.0 and line.quantity_mwh == 0.0
 
@@ -554,47 +465,38 @@ def test_a_negative_price_hour_settles_nothing_and_the_plants_curtail(solved):
 
 
 def _row(client, path: str, name: str) -> dict:
-    return next(
-        r for r in client.get(f"/api/network/{path}").json() if r["name"] == name
-    )
+    return next(r for r in client.get(f"/api/network/{path}").json() if r["name"] == name)
 
 
 def _edit_component(path: str, name: str, field: str, value):
     """The asset or Link form (section 3 or 5): the same editor in Guided and Expert."""
-
     def edit(client):
-        body = {
-            k: v for k, v in _row(client, path, name).items() if not k.endswith("_opt")
-        } | {field: value}
+        body = {k: v for k, v in _row(client, path, name).items()
+                if not k.endswith("_opt")} | {field: value}
         r = client.put(f"/api/network/{path}/{name}", json=body)
         assert r.status_code == 200, r.text
         return _row(client, path, name)[field]
-
     return edit
 
 
 def _edit_commercial(change):
     """A section 7a/7b/7e editor: the commercial block through the config route."""
-
     def edit(client):
         com = client.get("/api/simulation/solver_config").json()["commercial"]
         want = change(com)
         r = client.put("/api/simulation/solver_config", json={"commercial": com})
         assert r.status_code == 200, r.text
         return want(client.get("/api/simulation/solver_config").json()["commercial"])
-
     return edit
 
 
 def _edit_finance(field: str, value):
     """The 7d `FinanceInputs` editor."""
-
     def edit(client):
         fin = client.get("/api/simulation/finance").json()["finance"] | {field: value}
         r = client.put("/api/simulation/finance", json={"finance": fin})
         assert r.status_code == 200, r.text
         return client.get("/api/simulation/finance").json()["finance"][field]
-
     return edit
 
 
@@ -602,7 +504,6 @@ def _ppa(field, value, **also):
     def change(com):
         com["contracts"][0].update({field: value, **also})
         return lambda c: c["contracts"][0][field]
-
     return _edit_commercial(change), value
 
 
@@ -613,16 +514,11 @@ def _tariff_rate(com):
 
 def _import_series(client):
     """7a import price: another minted series, picked from the Library list."""
-    low = next(
-        s
-        for s in client.get("/api/library/series").json()
-        if s["id"] == M.SERIES["low"]
-    )
+    low = next(s for s in client.get("/api/library/series").json() if s["id"] == M.SERIES["low"])
 
     def change(com):
         com["import_price_ref"] = low
         return lambda c: c["import_price_ref"]["id"]
-
     return _edit_commercial(change)(client)
 
 
@@ -630,14 +526,9 @@ def _parties(client):
     """7e, the party board: its own route (it validates the parties)."""
     got = client.get("/api/simulation/commercial/value_flows").json()
     vf = got["value_flows"]
-    vf["participants"].append(
-        {"id": "investor", "name": "Co-investor", "role": "investor"}
-    )
-    r = client.put(
-        "/api/simulation/commercial/value_flows",
-        json={"value_flows": vf},
-        headers={"If-Match": got["digest"]},
-    )
+    vf["participants"].append({"id": "investor", "name": "Co-investor", "role": "investor"})
+    r = client.put("/api/simulation/commercial/value_flows", json={"value_flows": vf},
+                   headers={"If-Match": got["digest"]})
     assert r.status_code == 200, r.text
     vf = client.get("/api/simulation/commercial/value_flows").json()["value_flows"]
     return [p["id"] for p in vf["participants"]]
@@ -645,87 +536,41 @@ def _parties(client):
 
 #: (spec §8.3 row, editor, expected value read back).
 BOTH_MODES = [
-    (
-        "export limit 70 MW",
-        _edit_component("links", "grid_export", "p_nom", 80.0),
-        80.0,
-    ),
-    (
-        "import limit 20 MW",
-        _edit_component("links", "grid_import", "p_nom", 10.0),
-        10.0,
-    ),
-    (
-        "wind 60 MW (forced size)",
-        _edit_component("generators", "wind_farm", "p_nom_max", 90.0),
-        90.0,
-    ),
-    (
-        "PV 50 MWp (forced size)",
-        _edit_component("generators", "pv_plant", "p_nom_min", 40.0),
-        40.0,
-    ),
-    (
-        "plant lifetime",
-        _edit_component("generators", "wind_farm", "lifetime", 30.0),
-        30.0,
-    ),
-    (
-        "battery max 50 MW",
-        _edit_component("storage_units", "bess", "p_nom_max", 30.0),
-        30.0,
-    ),
-    (
-        "battery duration 2 h",
-        _edit_component("storage_units", "bess", "max_hours", 4.0),
-        4.0,
-    ),
-    (
-        "battery efficiency",
-        _edit_component("storage_units", "bess", "efficiency_store", 0.95),
-        0.95,
-    ),
-    (
-        "battery throughput cost",
-        _edit_component("storage_units", "bess", "marginal_cost", 3.0),
-        3.0,
-    ),
-    (
-        "battery power cost (pack)",
-        _edit_component("storage_units", "bess", "inv_power_overnight", 150_000.0),
-        150_000.0,
-    ),
+    ("export limit 70 MW", _edit_component("links", "grid_export", "p_nom", 80.0), 80.0),
+    ("import limit 20 MW", _edit_component("links", "grid_import", "p_nom", 10.0), 10.0),
+    ("wind 60 MW (forced size)", _edit_component("generators", "wind_farm", "p_nom_max", 90.0),
+     90.0),
+    ("PV 50 MWp (forced size)", _edit_component("generators", "pv_plant", "p_nom_min", 40.0),
+     40.0),
+    ("plant lifetime", _edit_component("generators", "wind_farm", "lifetime", 30.0), 30.0),
+    ("battery max 50 MW", _edit_component("storage_units", "bess", "p_nom_max", 30.0), 30.0),
+    ("battery duration 2 h", _edit_component("storage_units", "bess", "max_hours", 4.0), 4.0),
+    ("battery efficiency", _edit_component("storage_units", "bess", "efficiency_store", 0.95),
+     0.95),
+    ("battery throughput cost", _edit_component("storage_units", "bess", "marginal_cost", 3.0),
+     3.0),
+    ("battery power cost (pack)",
+     _edit_component("storage_units", "bess", "inv_power_overnight", 150_000.0), 150_000.0),
     ("import price series (G7)", _import_series, M.SERIES["low"]),
     ("import tariff network charge", _edit_commercial(_tariff_rate), 0.035),
     ("PPA price", *_ppa("price", 70.0)),
     ("PPA share 70 %", *_ppa("share", 0.5)),
     ("PPA tenor 10 y", *_ppa("tenor_years", 15)),
     # Physical has no negative-price clause (the model validator): the editor clears it.
-    (
-        "PPA settlement financial",
-        *_ppa("settlement", "physical", suspend_on_negative_price=None),
-    ),
+    ("PPA settlement financial",
+     *_ppa("settlement", "physical", suspend_on_negative_price=None)),
     ("PPA negative-price clause", *_ppa("suspend_on_negative_price", False)),
     ("PPA indexation", *_ppa("indexation_pct_per_year", 1.5)),
     ("parties", _parties, ["ipp", "investor"]),
     ("WACC", _edit_finance("wacc_nominal", 0.08), 0.08),
     ("inflation", _edit_finance("inflation", 0.025), 0.025),
     ("analysis years 25", _edit_finance("analysis_years", 20), 20),
-    (
-        "COD",
-        _edit_finance(
-            "cod_by_asset",
-            {"bess": "2031-01-01", "pv_plant": "2030-01-01", "wind_farm": "2030-01-01"},
-        ),
-        {"bess": "2031-01-01", "pv_plant": "2030-01-01", "wind_farm": "2030-01-01"},
-    ),
-    (
-        "degradation",
-        _edit_finance(
-            "degradation_by_asset", {"bess": 0.0, "pv_plant": 0.01, "wind_farm": 0.006}
-        ),
-        {"bess": 0.0, "pv_plant": 0.01, "wind_farm": 0.006},
-    ),
+    ("COD", _edit_finance("cod_by_asset", {"bess": "2031-01-01", "pv_plant": "2030-01-01",
+                                           "wind_farm": "2030-01-01"}),
+     {"bess": "2031-01-01", "pv_plant": "2030-01-01", "wind_farm": "2030-01-01"}),
+    ("degradation", _edit_finance("degradation_by_asset", {"bess": 0.0, "pv_plant": 0.01,
+                                                           "wind_farm": 0.006}),
+     {"bess": 0.0, "pv_plant": 0.01, "wind_farm": 0.006}),
     ("tax pack", _edit_finance("hebesatz_pct", 450.0), 450.0),
 ]
 
@@ -752,13 +597,10 @@ def test_each_ppa_line_is_its_two_legs(solved):
     n, cfg, _da = solved
     case, _res = _case(n, cfg)
     op = build_operating(case, build_timeline(case))
-    assert sorted(op.legs) == sorted(
-        f"contract:{cid}:ppa_energy" for cid, _p in M.PPA.values()
-    )
+    assert sorted(op.legs) == sorted(f"contract:{cid}:ppa_energy" for cid, _p in M.PPA.values())
     for key, (price_leg, reference_leg) in op.legs.items():
-        np.testing.assert_allclose(
-            price_leg + reference_leg, op.lines[key], rtol=1e-12, atol=1e-9
-        )
+        np.testing.assert_allclose(price_leg + reference_leg, op.lines[key], rtol=1e-12,
+                                   atol=1e-9)
         assert (price_leg[op.tl.operating_mask()] > 0).any()
 
 
@@ -774,14 +616,11 @@ def test_revenue_by_stream_on_the_base_case(solved):
     out = revenue_by_stream(res.op)
     assert out["other_keys"] == []
     rows = {r["id"]: np.array(r["values"], dtype=float) for r in out["rows"]}
-    np.testing.assert_allclose(
-        sum(rows.values()), res.op.revenue - res.op.costs, rtol=1e-9, atol=1e-6
-    )
+    np.testing.assert_allclose(sum(rows.values()), res.op.revenue - res.op.costs,
+                               rtol=1e-9, atol=1e-6)
     on = res.op.tl.operating_mask()
-    tenor = np.flatnonzero(on)[: M.PPA_TENOR]  # the PPAs end after their tenor
-    assert (rows["ppa"][tenor] > 0).all() and not rows["ppa"][
-        np.flatnonzero(on)[M.PPA_TENOR :]
-    ].any()
+    tenor = np.flatnonzero(on)[:M.PPA_TENOR]                  # the PPAs end after their tenor
+    assert (rows["ppa"][tenor] > 0).all() and not rows["ppa"][np.flatnonzero(on)[M.PPA_TENOR:]].any()
     assert (rows["merchant"][on] > 0).all()
     assert not rows["cfd"].any() and not rows["other"].any()
     assert (rows["om"][on] < 0).all()
@@ -809,9 +648,7 @@ def test_the_arbitrage_warning_reads_in_plain_words(client, tmp_projects_dir):
     assert len(hit) == 1
     title, msg = hit[0]["title"], hit[0]["message"]
     assert "." not in title and "_" not in title, title
-    assert msg.startswith(
-        "With the storage bess, the site can buy electricity from the grid at -31.44 per MWh"
-    ), msg
+    assert msg.startswith("With the storage bess, the site can buy electricity from the grid at -31.44 per MWh"), msg
     assert "sell it back at 184.46 per MWh" in msg and "193.74 per MWh" in msg
     assert "snapshot" not in msg and "Link" not in msg and "LP" not in msg, msg
     # Walk process 05: the template charges from the grid on purpose, so the warning says so.

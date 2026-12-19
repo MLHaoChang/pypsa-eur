@@ -15,7 +15,6 @@ tool-using turn failed with:
 These tests use plain stand-in objects (the function reads attributes), so the
 suite never needs the `anthropic` package, a network, or an API key.
 """
-
 from __future__ import annotations
 
 import sys
@@ -82,10 +81,7 @@ def test_redacted_thinking_block_keeps_data(factory) -> None:
 def test_tool_use_block_round_trips_unchanged(factory) -> None:
     """Regression guard on the behaviour the allowlist already had right."""
     block = factory(
-        type="tool_use",
-        id="tu-1",
-        name="get_meta",
-        input={"project": "p1"},
+        type="tool_use", id="tu-1", name="get_meta", input={"project": "p1"},
     )
 
     out = chat_service._serialise_for_anthropic(block)
@@ -217,15 +213,13 @@ def test_status_500_still_retryable_upstream_error(fake_anthropic_module) -> Non
 def test_malformed_thinking_block_dropped_from_rehydrated_history() -> None:
     session = chat_service.ChatSession()
 
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [
-                {"type": "thinking"},  # written by the old bug
-                {"type": "text", "text": "the answer"},
-            ],
-        }
-    )
+    session.append_history_message({
+        "role": "assistant",
+        "content": [
+            {"type": "thinking"},                     # written by the old bug
+            {"type": "text", "text": "the answer"},
+        ],
+    })
 
     (msg,) = list(session.messages)
     assert msg["content"] == [{"type": "text", "text": "the answer"}]
@@ -234,15 +228,13 @@ def test_malformed_thinking_block_dropped_from_rehydrated_history() -> None:
 def test_malformed_redacted_thinking_block_dropped() -> None:
     session = chat_service.ChatSession()
 
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [
-                {"type": "redacted_thinking"},
-                {"type": "text", "text": "kept"},
-            ],
-        }
-    )
+    session.append_history_message({
+        "role": "assistant",
+        "content": [
+            {"type": "redacted_thinking"},
+            {"type": "text", "text": "kept"},
+        ],
+    })
 
     (msg,) = list(session.messages)
     assert msg["content"] == [{"type": "text", "text": "kept"}]
@@ -261,12 +253,10 @@ def test_signed_thinking_block_with_empty_text_is_kept() -> None:
     session = chat_service.ChatSession()
     signed_empty = {"type": "thinking", "thinking": "", "signature": "s" * 436}
 
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [signed_empty, {"type": "text", "text": "the answer"}],
-        }
-    )
+    session.append_history_message({
+        "role": "assistant",
+        "content": [signed_empty, {"type": "text", "text": "the answer"}],
+    })
 
     (msg,) = list(session.messages)
     assert msg["content"] == [signed_empty, {"type": "text", "text": "the answer"}]
@@ -276,15 +266,13 @@ def test_thinking_block_missing_signature_is_dropped() -> None:
     """Presence is still required — only the *value* may be empty."""
     session = chat_service.ChatSession()
 
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [
-                {"type": "thinking", "thinking": "reasoned"},  # no signature
-                {"type": "text", "text": "kept"},
-            ],
-        }
-    )
+    session.append_history_message({
+        "role": "assistant",
+        "content": [
+            {"type": "thinking", "thinking": "reasoned"},   # no signature
+            {"type": "text", "text": "kept"},
+        ],
+    })
 
     (msg,) = list(session.messages)
     assert msg["content"] == [{"type": "text", "text": "kept"}]
@@ -293,15 +281,13 @@ def test_thinking_block_missing_signature_is_dropped() -> None:
 def test_thinking_field_of_wrong_type_is_dropped() -> None:
     session = chat_service.ChatSession()
 
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [
-                {"type": "thinking", "thinking": None, "signature": "sig"},
-                {"type": "text", "text": "kept"},
-            ],
-        }
-    )
+    session.append_history_message({
+        "role": "assistant",
+        "content": [
+            {"type": "thinking", "thinking": None, "signature": "sig"},
+            {"type": "text", "text": "kept"},
+        ],
+    })
 
     (msg,) = list(session.messages)
     assert msg["content"] == [{"type": "text", "text": "kept"}]
@@ -334,15 +320,13 @@ def test_wellformed_thinking_block_is_preserved() -> None:
 def test_tool_use_blocks_are_never_dropped() -> None:
     session = chat_service.ChatSession()
 
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [
-                {"type": "thinking"},
-                {"type": "tool_use", "id": "tu-1", "name": "get_meta", "input": {}},
-            ],
-        }
-    )
+    session.append_history_message({
+        "role": "assistant",
+        "content": [
+            {"type": "thinking"},
+            {"type": "tool_use", "id": "tu-1", "name": "get_meta", "input": {}},
+        ],
+    })
 
     (msg,) = list(session.messages)
     assert msg["content"] == [
@@ -381,8 +365,7 @@ def test_message_arriving_with_empty_content_is_not_appended() -> None:
 
 
 def test_generation_with_no_blocks_is_not_recorded_in_history(
-    tmp_projects_dir,
-    install_network,
+    tmp_projects_dir, install_network,
 ) -> None:
     """
     A refused / aborted generation returns `final_message.content == []`. The
@@ -412,8 +395,7 @@ def test_generation_with_no_blocks_is_not_recorded_in_history(
 
 
 def test_empty_content_does_not_reach_the_outbound_payload(
-    tmp_projects_dir,
-    install_network,
+    tmp_projects_dir, install_network,
 ) -> None:
     """
     The same guard on the array actually handed to the SDK. Seeding is the
@@ -435,19 +417,15 @@ def test_empty_content_does_not_reach_the_outbound_payload(
 
     history = [
         {"role": "user", "content": "earlier question"},
-        {"role": "assistant", "content": []},  # aborted generation
+        {"role": "assistant", "content": []},          # aborted generation
     ]
     final = _FakeFinalMessage(content=[_text_block("ok")], usage=_FakeUsage())
     client = FakeAnthropicClient([([], final)])
 
-    list(
-        chat_service.run_turn(
-            chat_service.ChatSession(),
-            "next question",
-            client=client,
-            message_history=history,
-        )
-    )
+    list(chat_service.run_turn(
+        chat_service.ChatSession(), "next question",
+        client=client, message_history=history,
+    ))
 
     sent = client.calls[0]["messages"]
     assert not [m for m in sent if m.get("content") == []]
@@ -477,8 +455,7 @@ def test_string_content_is_untouched() -> None:
 
 
 def test_streamed_thinking_block_survives_into_replayed_history(
-    tmp_projects_dir,
-    install_network,
+    tmp_projects_dir, install_network,
 ) -> None:
     """
     The whole outage in one assertion: the assistant turn that run_turn
@@ -519,8 +496,7 @@ def test_streamed_thinking_block_survives_into_replayed_history(
 
 
 def test_malformed_history_is_sanitised_out_of_the_outbound_payload(
-    tmp_projects_dir,
-    install_network,
+    tmp_projects_dir, install_network,
 ) -> None:
     """
     The array actually sent to `client.messages.stream(...)` — not just
@@ -543,34 +519,22 @@ def test_malformed_history_is_sanitised_out_of_the_outbound_payload(
 
     history = [
         {"role": "user", "content": "earlier question"},
-        {
-            "role": "assistant",
-            "content": [
-                {"type": "thinking"},  # written by the old bug
-                {"type": "text", "text": "earlier answer"},
-            ],
-        },
+        {"role": "assistant", "content": [
+            {"type": "thinking"},                       # written by the old bug
+            {"type": "text", "text": "earlier answer"},
+        ]},
     ]
     final = _FakeFinalMessage(content=[_text_block("ok")], usage=_FakeUsage())
     client = FakeAnthropicClient([([], final)])
 
-    list(
-        chat_service.run_turn(
-            chat_service.ChatSession(),
-            "next question",
-            client=client,
-            message_history=history,
-        )
-    )
+    list(chat_service.run_turn(
+        chat_service.ChatSession(), "next question",
+        client=client, message_history=history,
+    ))
 
     sent = client.calls[0]["messages"]
-    blocks = [
-        b
-        for m in sent
-        if isinstance(m.get("content"), list)
-        for b in m["content"]
-        if isinstance(b, dict)
-    ]
+    blocks = [b for m in sent if isinstance(m.get("content"), list)
+              for b in m["content"] if isinstance(b, dict)]
     assert not [b for b in blocks if b.get("type") == "thinking"]
     # The valid neighbour survives. Compared on its own fields, because
     # _with_history_cache_breakpoint stamps cache_control onto the anchor.

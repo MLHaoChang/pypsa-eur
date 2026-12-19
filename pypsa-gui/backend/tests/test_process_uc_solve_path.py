@@ -7,7 +7,6 @@ binary operational check re-solves one week per period with binary UC on the pla
 start-up and shut-down costs unweighted, so the template rules refuse them on a weighted network and the solver
 warns on a user network. The MIP settings apply when only a Link is committable.
 """
-
 from __future__ import annotations
 
 import contextlib
@@ -28,16 +27,8 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 TPL_DIR = BACKEND / "project_templates"
 
 
-def _process_net(
-    *,
-    load=3.0,
-    store=True,
-    p_nom=10.0,
-    p_min_pu=0.4,
-    min_down_time=3,
-    lost_cost=2000.0,
-    weight=1.0,
-) -> pypsa.Network:
+def _process_net(*, load=3.0, store=True, p_nom=10.0, p_min_pu=0.4, min_down_time=3,
+                 lost_cost=2000.0, weight=1.0) -> pypsa.Network:
     """An electrolyser-like unit (el → NH3) with price spikes that make it want to stop, a product tank, a
     delivery Load and the lost-production slack on the product bus."""
     n = pypsa.Network()
@@ -48,30 +39,13 @@ def _process_net(
     n.add("Bus", "nh3", carrier="NH3", unit="t")
     price = np.where((np.arange(24) % 12) < 4, 500.0, 20.0)
     n.add("Generator", "grid", bus="el", p_nom=100.0, marginal_cost=price, carrier="AC")
-    n.add(
-        "Link",
-        "hb",
-        bus0="el",
-        bus1="nh3",
-        p_nom=p_nom,
-        efficiency=0.5,
-        committable=True,
-        p_min_pu=p_min_pu,
-        min_down_time=min_down_time,
-        carrier="NH3",
-    )
+    n.add("Link", "hb", bus0="el", bus1="nh3", p_nom=p_nom, efficiency=0.5, committable=True,
+          p_min_pu=p_min_pu, min_down_time=min_down_time, carrier="NH3")
     n.links["eh_process"] = True
     n.add("Load", "offtake", bus="nh3", p_set=load, carrier="NH3")
     if store:
         n.add("Store", "tank", bus="nh3", e_nom=20.0, e_cyclic=True, carrier="NH3")
-    n.add(
-        "Generator",
-        "__lost_NH3",
-        bus="nh3",
-        p_nom=1e3,
-        marginal_cost=lost_cost,
-        carrier="NH3",
-    )
+    n.add("Generator", "__lost_NH3", bus="nh3", p_nom=1e3, marginal_cost=lost_cost, carrier="NH3")
     n.generators["process_role"] = ""
     n.generators.loc["__lost_NH3", "process_role"] = "shortfall"
     return n
@@ -89,14 +63,8 @@ def _run(n, **cfg_kw):
     n = PyPSAService.get_network()
     log = queue.SimpleQueue()
     state: dict = {}
-    status, cond = run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        log,
-        state_update=lambda **k: state.update(k),
-    )
+    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(), log,
+                                  state_update=lambda **k: state.update(k))
     lines = []
     while not log.empty():
         lines.append(str(log.get()))
@@ -122,7 +90,7 @@ def test_a_binary_plan_keeps_min_load_and_every_stop_lasts_min_down_time(reset_b
     assert status in ("ok", "optimal")
     p, u = n.links_t.p0["hb"], n.links_t.status["hb"].round()
     assert set(u.unique()) <= {0.0, 1.0}
-    assert 0.0 in set(u.unique())  # it does stop
+    assert 0.0 in set(u.unique())                                     # it does stop
     assert (p >= 0.4 * 10.0 * u - 1e-6).all()
     runs, cur = [], 0
     for v in u.to_numpy():
@@ -166,11 +134,7 @@ def test_the_solver_warns_on_a_weighted_user_network_and_does_not_refuse():
 
     n = _process_net(weight=8760 / 168)
     n.links.loc["hb", "start_up_cost"] = 500.0
-    issues = [
-        i
-        for i in validate_for_run(n, SolverConfig())
-        if i.code == "uc_start_cost_unweighted"
-    ]
+    issues = [i for i in validate_for_run(n, SolverConfig()) if i.code == "uc_start_cost_unweighted"]
     assert issues and all(i.severity == "warning" for i in issues)
     assert "hb" in issues[0].message or issues[0].name == "hb"
 
@@ -181,11 +145,7 @@ def test_an_unweighted_network_passes_silently():
 
     n = _process_net()
     n.links.loc["hb", "start_up_cost"] = 500.0
-    assert not [
-        i
-        for i in validate_for_run(n, SolverConfig())
-        if i.code == "uc_start_cost_unweighted"
-    ]
+    assert not [i for i in validate_for_run(n, SolverConfig()) if i.code == "uc_start_cost_unweighted"]
     assert refusals(n, {"voll": 0.0}) == []
 
 
@@ -194,14 +154,7 @@ def test_an_unweighted_network_passes_silently():
 
 def test_the_template_rules_refuse_lost_priced_at_or_below_buy_in():
     n = _process_net(lost_cost=400.0)
-    n.add(
-        "Generator",
-        "__buy_NH3",
-        bus="nh3",
-        p_nom=10.0,
-        marginal_cost=400.0,
-        carrier="NH3",
-    )
+    n.add("Generator", "__buy_NH3", bus="nh3", p_nom=10.0, marginal_cost=400.0, carrier="NH3")
     n.generators.loc["__buy_NH3", "process_role"] = "buy_in"
     out = refusals(n, {"voll": 0.0})
     assert any("__lost_NH3" in r and "__buy_NH3" in r for r in out), out
@@ -263,9 +216,8 @@ def test_the_binary_check_flags_a_unit_below_its_minimum_load(reset_backend):
 
 @pytest.mark.live_solve
 def test_the_binary_check_stays_quiet_when_the_relaxation_is_tight(reset_backend):
-    n, (status, _), state, _ = _run(
-        _process_net(load=4.0, store=False, min_down_time=0, p_min_pu=0.4)
-    )
+    n, (status, _), state, _ = _run(_process_net(load=4.0, store=False, min_down_time=0,
+                                                 p_min_pu=0.4))
     assert status in ("ok", "optimal")
     (row,) = state["last_process_uc_check"]["periods"]
     assert row["flagged"] is False
@@ -279,9 +231,7 @@ def test_the_binary_check_reports_every_period(reset_backend):
     n.investment_periods = [2030, 2040]
     n.loads_t.p_set = pd.DataFrame({"offtake": 1.0}, index=n.snapshots)
     n.generators_t.marginal_cost = pd.DataFrame(
-        {"grid": np.tile(np.where((np.arange(24) % 12) < 4, 500.0, 20.0), 2)},
-        index=n.snapshots,
-    )
+        {"grid": np.tile(np.where((np.arange(24) % 12) < 4, 500.0, 20.0), 2)}, index=n.snapshots)
     n, (status, _), state, _ = _run(n, multi_investment_periods=True)
     assert status in ("ok", "optimal")
     rows = state["last_process_uc_check"]["periods"]
@@ -302,9 +252,7 @@ def test_no_binary_check_without_a_committable_process_unit(reset_backend):
 
 
 @pytest.mark.live_solve
-def test_the_mip_settings_apply_when_only_a_link_is_committable(
-    reset_backend, monkeypatch
-):
+def test_the_mip_settings_apply_when_only_a_link_is_committable(reset_backend, monkeypatch):
     import services.solver_service as SS
 
     seen = {}
@@ -318,9 +266,7 @@ def test_the_mip_settings_apply_when_only_a_link_is_committable(
     _, (status, _), _, lines = _run(_process_net(), process_uc="binary")
     assert status in ("ok", "optimal")
     assert seen.get("called")
-    assert any(
-        "0 committable generator(s), 1 committable link(s)" in ln for ln in lines
-    )
+    assert any("0 committable generator(s), 1 committable link(s)" in ln for ln in lines)
 
 
 def test_committable_counts_name_both_components():
@@ -339,19 +285,16 @@ def test_the_planning_kwargs_compose_with_the_island_kwargs():
     proc = PU.planning_uc_kwargs(n, SolverConfig())
     assert proc == {"linearized_unit_commitment": True}
     assert PU.planning_uc_kwargs(n, SolverConfig(process_uc="binary")) == {}
-    assert PU.merge_uc_kwargs({"linearized_unit_commitment": True}, proc) == {
-        "linearized_unit_commitment": True
-    }
+    assert PU.merge_uc_kwargs({"linearized_unit_commitment": True}, proc) == \
+        {"linearized_unit_commitment": True}
     assert PU.merge_uc_kwargs({}, proc) == proc
-    assert PU.merge_uc_kwargs({"linearized_unit_commitment": True}, {}) == {
-        "linearized_unit_commitment": True
-    }
+    assert PU.merge_uc_kwargs({"linearized_unit_commitment": True}, {}) == \
+        {"linearized_unit_commitment": True}
 
 
 @pytest.mark.live_solve
-def test_the_solve_passes_linearised_uc_once_and_the_island_restores_once(
-    reset_backend, monkeypatch
-):
+def test_the_solve_passes_linearised_uc_once_and_the_island_restores_once(reset_backend,
+                                                                         monkeypatch):
     import services.solver_service as SS
 
     restores = []
@@ -375,7 +318,7 @@ def test_the_solve_passes_linearised_uc_once_and_the_island_restores_once(
     _, (status, _), _, _ = _run(_process_net())
     assert status in ("ok", "optimal")
     assert restores == [1]
-    assert calls[0] is True  # the plan; the check's own solves follow
+    assert calls[0] is True                    # the plan; the check's own solves follow
 
 
 # ── process_uc auto / linearised with other committable units ──────────────
@@ -385,21 +328,12 @@ def test_auto_keeps_a_network_with_other_committable_units_binary():
     from services.solver_service import SolverConfig
 
     n = _process_net()
-    n.add(
-        "Generator",
-        "genset",
-        bus="el",
-        p_nom=5.0,
-        committable=True,
-        marginal_cost=100.0,
-    )
+    n.add("Generator", "genset", bus="el", p_nom=5.0, committable=True, marginal_cost=100.0)
     assert PU.planning_uc_kwargs(n, SolverConfig()) == {}
     assert "binary" in PU.planning_uc_note(n, SolverConfig())
     explicit = SolverConfig(process_uc="linearised")
     assert PU.planning_uc_kwargs(n, explicit) == {"linearized_unit_commitment": True}
-    assert "WARN: also relaxes 1 committable generator(s)" in PU.planning_uc_note(
-        n, explicit
-    )
+    assert "WARN: also relaxes 1 committable generator(s)" in PU.planning_uc_note(n, explicit)
 
 
 def test_a_network_without_process_units_gets_no_uc_keyword():
@@ -421,9 +355,7 @@ def _two_period(n):
     n.investment_periods = [2030, 2040]
     n.loads_t.p_set = pd.DataFrame({"offtake": 3.0}, index=n.snapshots)
     n.generators_t.marginal_cost = pd.DataFrame(
-        {"grid": np.tile(np.where((np.arange(24) % 12) < 4, 500.0, 20.0), 2)},
-        index=n.snapshots,
-    )
+        {"grid": np.tile(np.where((np.arange(24) % 12) < 4, 500.0, 20.0), 2)}, index=n.snapshots)
     return n
 
 
@@ -440,11 +372,8 @@ def _meshed(n):
 def _spy_optimize(monkeypatch):
     calls = []
     acc = pypsa.optimization.OptimizationAccessor
-    real_call, real_sc, real_rh = (
-        acc.__call__,
-        acc.optimize_security_constrained,
-        acc.optimize_with_rolling_horizon,
-    )
+    real_call, real_sc, real_rh = (acc.__call__, acc.optimize_security_constrained,
+                                   acc.optimize_with_rolling_horizon)
 
     def call(self, *a, **k):
         calls.append(("optimize", k))
@@ -474,9 +403,7 @@ BRANCHES = {
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("branch", sorted(BRANCHES))
-def test_no_process_unit_means_no_uc_keyword_on_any_branch(
-    reset_backend, monkeypatch, branch
-):
+def test_no_process_unit_means_no_uc_keyword_on_any_branch(reset_backend, monkeypatch, branch):
     n = _meshed(_process_net())
     n.links["eh_process"] = False
     if branch == "myopic":
@@ -493,9 +420,7 @@ def test_no_process_unit_means_no_uc_keyword_on_any_branch(
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("branch", sorted(BRANCHES))
-def test_a_process_unit_reaches_every_branch_linearised(
-    reset_backend, monkeypatch, branch
-):
+def test_a_process_unit_reaches_every_branch_linearised(reset_backend, monkeypatch, branch):
     n = _meshed(_process_net())
     if branch == "myopic":
         n = _two_period(n)
@@ -515,9 +440,8 @@ def test_a_process_unit_reaches_every_branch_linearised(
 
 
 @pytest.mark.live_solve
-def test_a_failing_binary_check_leaves_the_run_ok_and_the_plan_unchanged(
-    reset_backend, monkeypatch
-):
+def test_a_failing_binary_check_leaves_the_run_ok_and_the_plan_unchanged(reset_backend,
+                                                                       monkeypatch):
     n, (status, _), state, _ = _run(_process_net(load=1.0, store=False))
     assert status in ("ok", "optimal")
     objective, p0 = n.objective, n.links_t.p0.copy()
@@ -542,21 +466,11 @@ def test_an_infeasible_binary_window_is_unverified_not_a_number():
 
     n = _process_net()
     n.optimize(solver_name="highs", linearized_unit_commitment=True)
-    check = PU.binary_check(
-        n,
-        SolverConfig(),
-        solve=lambda m, sns, multi, cfg, opts, kw: ("warning", "infeasible", 0.0),
-    )
+    check = PU.binary_check(n, SolverConfig(),
+                            solve=lambda m, sns, multi, cfg, opts, kw: ("warning", "infeasible", 0.0))
     (row,) = check["periods"]
-    assert (
-        row["status"] == "unverified"
-        and row["pct"] is None
-        and "infeasible" in row["reason"]
-    )
-    assert any(
-        r["item"] == "window: window" and "first 24 snapshots" in r["value"]
-        for r in check["ledger"]
-    )
+    assert row["status"] == "unverified" and row["pct"] is None and "infeasible" in row["reason"]
+    assert any(r["item"] == "window: window" and "first 24 snapshots" in r["value"] for r in check["ledger"])
     assert any("extra_functionality not applied" in r["value"] for r in check["ledger"])
     assert any("capex is excluded" in r["value"] for r in check["ledger"])
 
@@ -570,26 +484,15 @@ def test_the_check_endpoint_serves_strict_json(reset_backend):
     import routers.results as R
     from fastapi import Response
 
-    assert isinstance(R.get_process_uc_check(), Response)  # nothing solved: 204
+    assert isinstance(R.get_process_uc_check(), Response)          # nothing solved: 204
     R._state["last_process_uc_check"] = {
-        "status": "ok",
-        "flagged": True,
-        "periods": [
-            {
-                "period": 2030,
-                "pct": float("inf"),
-                "cost_lin": 0.0,
-                "extra_shortfall": {"nh3": {"value": np.float64("nan"), "unit": "t"}},
-            }
-        ],
-    }
+        "status": "ok", "flagged": True, "periods": [
+            {"period": 2030, "pct": float("inf"), "cost_lin": 0.0,
+             "extra_shortfall": {"nh3": {"value": np.float64("nan"), "unit": "t"}}}]}
     out = R.get_process_uc_check()
     json.dumps(out, allow_nan=False)
     assert out["periods"][0]["pct"] is None
-    assert set(out["non_finite_paths"]) == {
-        "periods[0].pct",
-        "periods[0].extra_shortfall.nh3.value",
-    }
+    assert set(out["non_finite_paths"]) == {"periods[0].pct", "periods[0].extra_shortfall.nh3.value"}
 
 
 # ── review follow-ups ──────────────────────────────────────────────────────
@@ -601,7 +504,7 @@ def test_an_intermediate_product_needs_no_shortfall_slack():
     n.add("Link", "electrolyser", bus0="el", bus1="h2", p_nom=5.0, efficiency=0.7)
     n.add("Link", "h2_to_nh3", bus0="h2", bus1="nh3", p_nom=5.0, efficiency=0.5)
     n.links.loc[["electrolyser", "h2_to_nh3"], "eh_process"] = True
-    assert refusals(n, {"voll": 0.0}) == []  # h2 carries no Load: intermediate
+    assert refusals(n, {"voll": 0.0}) == []          # h2 carries no Load: intermediate
 
 
 def test_the_island_relaxing_a_binary_plan_is_said():
@@ -611,28 +514,17 @@ def test_the_island_relaxing_a_binary_plan_is_said():
     cfg = SolverConfig(process_uc="binary")
     assert PU.island_relaxes_binary_note(n, cfg, {}) is None
     assert "relaxes the 1 process link(s)" in PU.island_relaxes_binary_note(
-        n, cfg, {"linearized_unit_commitment": True}
-    )
-    assert (
-        PU.island_relaxes_binary_note(
-            n, SolverConfig(), {"linearized_unit_commitment": True}
-        )
-        is None
-    )
+        n, cfg, {"linearized_unit_commitment": True})
+    assert PU.island_relaxes_binary_note(n, SolverConfig(), {"linearized_unit_commitment": True}) is None
 
 
 def test_sclopf_takes_the_keyword_as_itself_without_passive_branches():
     n = _process_net()
-    assert PU.sclopf_model_kwargs(n, {"linearized_unit_commitment": True}) == {
-        "linearized_unit_commitment": True
-    }
+    assert PU.sclopf_model_kwargs(n, {"linearized_unit_commitment": True}) == \
+        {"linearized_unit_commitment": True}
     m = _meshed(_process_net())
-    assert (
-        PU.sclopf_model_kwargs(m, {"linearized_unit_commitment": True})["model_kwargs"][
-            "linearized_unit_commitment"
-        ]
-        is True
-    )
+    assert PU.sclopf_model_kwargs(m, {"linearized_unit_commitment": True})["model_kwargs"][
+        "linearized_unit_commitment"] is True
 
 
 @pytest.mark.live_solve
@@ -641,11 +533,7 @@ def test_the_ledger_carries_each_periods_result(reset_backend):
     assert status in ("ok", "optimal")
     check = state["last_process_uc_check"]
     results = [r["value"] for r in check["ledger"] if r["item"].endswith(": result")]
-    assert (
-        len(results) == 1
-        and "binary − linearised" in results[0]
-        and "FLAGGED" in results[0]
-    )
+    assert len(results) == 1 and "binary − linearised" in results[0] and "FLAGGED" in results[0]
     assert check["cost_basis"].startswith("operating cost")
     (row,) = check["periods"]
     assert row["extra_shortfall"]["nh3"]["value_window"] == pytest.approx(24.0)
@@ -662,26 +550,11 @@ def test_an_unverified_payload_has_the_checks_shape():
     assert bad["status"] == "unverified" and bad["flagged"] is False
 
 
-@pytest.mark.parametrize(
-    "v, want",
-    [
-        (True, True),
-        (False, False),
-        (None, False),
-        (np.nan, False),
-        (1, True),
-        (0, False),
-        ("True", True),
-        ("true", True),
-        ("1", True),
-        ("1.0", True),
-        (" yes ", True),
-        ("False", False),
-        ("0", False),
-        ("0.0", False),
-        ("", False),
-    ],
-)
+@pytest.mark.parametrize("v, want", [
+    (True, True), (False, False), (None, False), (np.nan, False), (1, True), (0, False),
+    ("True", True), ("true", True), ("1", True), ("1.0", True), (" yes ", True),
+    ("False", False), ("0", False), ("0.0", False), ("", False),
+])
 def test_flag_column_reads_strings_as_written(v, want):
     from services.solver.process_uc import flag_column
 
@@ -689,10 +562,7 @@ def test_flag_column_reads_strings_as_written(v, want):
     assert bool(flag_column(df, "eh_process")["u"]) is want
 
 
-@pytest.mark.parametrize(
-    "v, want",
-    [("yes", True), ("YES", True), ("true", True), ("no", False), ("", False)],
-)
+@pytest.mark.parametrize("v, want", [("yes", True), ("YES", True), ("true", True), ("no", False), ("", False)])
 def test_flag_column_and_process_chain_share_one_rule(v, want):
     from gridspine.drivers import process_chain
     from services.solver import process_uc
@@ -701,28 +571,8 @@ def test_flag_column_and_process_chain_share_one_rule(v, want):
     assert process_uc.truthy is process_chain.truthy
 
 
-_FLAG_VALUES = [
-    True,
-    False,
-    None,
-    np.nan,
-    1,
-    0,
-    2,
-    "True",
-    "true",
-    "TRUE",
-    "1",
-    "1.0",
-    " yes ",
-    "YES",
-    "False",
-    "0",
-    "0.0",
-    "",
-    "no",
-    "y",
-]
+_FLAG_VALUES = [True, False, None, np.nan, 1, 0, 2, "True", "true", "TRUE", "1", "1.0", " yes ", "YES",
+                "False", "0", "0.0", "", "no", "y"]
 
 
 def test_the_partial_build_fallback_and_the_gridspine_rule_read_every_value_alike():
@@ -737,13 +587,5 @@ def test_flag_column_without_gridspine_still_reads_committable(monkeypatch):
     from services.solver import process_uc
 
     monkeypatch.setattr(process_uc, "truthy", None)
-    df = pd.DataFrame(
-        {"committable": pd.Series([True, "yes", "False", "", None], dtype=object)}
-    )
-    assert process_uc.flag_column(df, "committable").tolist() == [
-        True,
-        True,
-        False,
-        False,
-        False,
-    ]
+    df = pd.DataFrame({"committable": pd.Series([True, "yes", "False", "", None], dtype=object)})
+    assert process_uc.flag_column(df, "committable").tolist() == [True, True, False, False, False]

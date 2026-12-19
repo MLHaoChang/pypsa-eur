@@ -13,7 +13,6 @@ concurrency").
 in-flight solve's stop event and the others would bleed into the next test —
 the precise failure its docstring says it exists to prevent.
 """
-
 from __future__ import annotations
 
 import os
@@ -37,9 +36,7 @@ def test_the_default_is_one():
     assert sq.MAX_CONCURRENT_SOLVES == int(
         os.environ.get("PYPSA_GUI_MAX_CONCURRENT_SOLVES", "1")
     )
-    assert (
-        "PYPSA_GUI_MAX_CONCURRENT_SOLVES" in open(sq.__file__, encoding="utf-8").read()
-    )
+    assert "PYPSA_GUI_MAX_CONCURRENT_SOLVES" in open(sq.__file__, encoding="utf-8").read()
 
 
 def test_reset_for_tests_signals_every_in_flight_solve():
@@ -72,11 +69,7 @@ def test_reset_for_tests_signals_every_in_flight_solve():
 
 
 def test_two_concurrent_jobs_share_no_context_and_no_mutation_lock(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, registry_key_for, monkeypatch,
 ):
     """R35 — and the netCDF I/O lock is still one shared instance."""
     import services.solve_queue as sq
@@ -113,9 +106,9 @@ def test_two_concurrent_jobs_share_no_context_and_no_mutation_lock(
         locks = list(seen.values())
         assert networks[0] != networks[1], "the two solves shared a network"
         assert locks[0] is not locks[1], "the two solves shared a mutation lock"
-        assert PyPSAService.get_netcdf_io_lock() is PyPSAService._netcdf_io_lock, (
-            "the netCDF I/O lock is no longer a single shared instance"
-        )
+        assert (
+            PyPSAService.get_netcdf_io_lock() is PyPSAService._netcdf_io_lock
+        ), "the netCDF I/O lock is no longer a single shared instance"
 
         ctx1 = PyPSAService.get_context(registry_key_for("Par1"))
         ctx2 = PyPSAService.get_context(registry_key_for("Par2"))
@@ -138,12 +131,7 @@ def test_every_running_jobs_context_is_protected_from_eviction(monkeypatch):
         for key in keys:
             jid = uuid.uuid4()
             with solve_queue._lock:
-                job = SolveJob(
-                    id=jid,
-                    project_id=key.split(":")[1],
-                    project_key=key,
-                    enqueued_at=0.0,
-                )
+                job = SolveJob(id=jid, project_id=key.split(":")[1], project_key=key, enqueued_at=0.0)
                 job.status = "running"
                 solve_queue._jobs[jid] = job
                 solve_queue._order.append(jid)
@@ -189,7 +177,7 @@ def test_a_freed_slot_wakes_a_worker_parked_on_the_cap(monkeypatch):
         started.append(job.id)
         if len(started) == 1:
             first_running.set()
-            release.wait(timeout=30)  # hold slot until the test frees it
+            release.wait(timeout=30)      # hold slot until the test frees it
         with solve_queue._lock:
             job.status = "completed"
 
@@ -212,7 +200,7 @@ def test_a_freed_slot_wakes_a_worker_parked_on_the_cap(monkeypatch):
         time.sleep(0.2)
         assert len(started) == 1, f"the cap did not hold: {started}"
 
-        release.set()  # first job finishes -> its `finally` must notify
+        release.set()   # first job finishes -> its `finally` must notify
 
         deadline = time.time() + 30
         while time.time() < deadline and len(started) < 2:
@@ -245,7 +233,7 @@ def test_reset_for_tests_returns_only_after_the_aborted_job_has_unwound(monkeypa
     def slow_to_unwind(job):
         started.set()
         job.stop_event.wait(10)
-        time.sleep(0.5)  # the abort path's own teardown and status write
+        time.sleep(0.5)        # the abort path's own teardown and status write
         unwound.set()
 
     monkeypatch.setattr(solve_queue, "_run_job", slow_to_unwind)

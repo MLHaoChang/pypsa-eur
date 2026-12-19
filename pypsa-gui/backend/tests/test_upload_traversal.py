@@ -24,7 +24,6 @@ Two reachability notes that decide where the fix belongs:
 So the guard belongs at the SERVICE boundary, where both callers converge. A
 route-level fix would look complete and leave the worse path open.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -53,11 +52,7 @@ def project(tmp_path: pathlib.Path):
     (victim / "keepme.txt").write_text("another project's data")
 
     meta = upload_service.add_upload(
-        "P1",
-        b"hello world",
-        "hello.txt",
-        "text/plain",
-        project_dir=proj_dir,
+        "P1", b"hello world", "hello.txt", "text/plain", project_dir=proj_dir,
     )
     return proj_dir, victim, meta.file_id
 
@@ -81,9 +76,7 @@ def test_delete_upload_refuses_a_traversal_escaping_the_project(project):
     proj_dir, victim, _file_id = project
 
     resp = upload_service.delete_upload(
-        "P1",
-        "../../victim",
-        project_dir=proj_dir,
+        "P1", "../../victim", project_dir=proj_dir,
     )
 
     assert victim.exists(), "traversal escaped the project and destroyed a sibling"
@@ -93,18 +86,8 @@ def test_delete_upload_refuses_a_traversal_escaping_the_project(project):
 
 @pytest.mark.parametrize(
     "bad_id",
-    [
-        "..",
-        "../../victim",
-        "/etc",
-        "a/b",
-        "",
-        ".",
-        "ABCDEF0123456789",
-        "0123456789abcde",
-        "0123456789abcdef0",
-        "0123456789abcdeg",
-    ],
+    ["..", "../../victim", "/etc", "a/b", "", ".", "ABCDEF0123456789",
+     "0123456789abcde", "0123456789abcdef0", "0123456789abcdeg"],
 )
 def test_read_paths_refuse_a_malformed_file_id(project, bad_id):
     """
@@ -137,17 +120,10 @@ def test_read_path_cannot_reach_another_projects_upload(tmp_path):
     theirs.mkdir(parents=True)
 
     upload_service.add_upload(
-        "Mine",
-        b"my own file",
-        "mine.txt",
-        "text/plain",
-        project_dir=mine,
+        "Mine", b"my own file", "mine.txt", "text/plain", project_dir=mine,
     )
     secret = upload_service.add_upload(
-        "Theirs",
-        b"SECRET NEIGHBOUR DATA",
-        "secret.txt",
-        "text/plain",
+        "Theirs", b"SECRET NEIGHBOUR DATA", "secret.txt", "text/plain",
         project_dir=theirs,
     )
 
@@ -196,22 +172,12 @@ def test_a_real_file_id_still_works(project):
     """The sibling assertion: the guard must refuse traversal, not everything."""
     proj_dir, _victim, file_id = project
 
-    assert (
-        upload_service.get_upload_meta(
-            "P1",
-            file_id,
-            project_dir=proj_dir,
-        ).file_id
-        == file_id
-    )
-    assert (
-        upload_service.get_upload_bytes(
-            "P1",
-            file_id,
-            project_dir=proj_dir,
-        )
-        == b"hello world"
-    )
+    assert upload_service.get_upload_meta(
+        "P1", file_id, project_dir=proj_dir,
+    ).file_id == file_id
+    assert upload_service.get_upload_bytes(
+        "P1", file_id, project_dir=proj_dir,
+    ) == b"hello world"
 
     resp = upload_service.delete_upload("P1", file_id, project_dir=proj_dir)
     assert resp.deleted is True

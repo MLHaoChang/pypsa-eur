@@ -7,7 +7,6 @@ so every other report keeps its evidence hash; a scorecard that cannot be
 read is a chapter stated not established; and the screening alone is never
 "something measured".
 """
-
 import pathlib
 import sys
 
@@ -20,72 +19,22 @@ import eh_templates as T  # noqa: E402
 
 def _scorecard(envelope=True):
     return {
-        "schema": 1,
-        "profile": {"id": "eu_rfg_dcc_ce", "title": "EU RfG and DCC", "error": None},
-        "template_id": "eh_datacenter",
-        "envelope": envelope,
-        "basis": "advisory",
-        "summary": {
-            "pass": 1,
-            "warn": 0,
-            "fail": 1,
-            "unknown": 2,
-            "assumed": 2,
-            "red_flags": 1,
-        },
+        "schema": 1, "profile": {"id": "eu_rfg_dcc_ce", "title": "EU RfG and DCC", "error": None},
+        "template_id": "eh_datacenter", "envelope": envelope, "basis": "advisory",
+        "summary": {"pass": 1, "warn": 0, "fail": 1, "unknown": 2, "assumed": 2, "red_flags": 1},
         "rows": [
-            {
-                "id": "ramp_rate",
-                "requirement": "Load ramp rate at the PoC",
-                "limit": 4.0,
-                "unit": "MW/min",
-                "source": "template ledger (assumed)",
-                "project_value": 1404.0,
-                "verdict": "fail",
-                "assumed": True,
-                "note": "n",
-                "section": "connection",
-                "target": {},
-            },
-            {
-                "id": "scr",
-                "requirement": "Short-circuit ratio at the connection point",
-                "limit": 3.0,
-                "unit": "SCR",
-                "source": "EH product rule",
-                "project_value": 8.333,
-                "verdict": "pass",
-                "assumed": False,
-                "note": "n",
-                "section": "connection",
-                "target": {},
-            },
-            {
-                "id": "lole",
-                "requirement": "LOLE within the goal",
-                "limit": 3.0,
-                "unit": "h/yr",
-                "source": "ledger",
-                "project_value": {"lole_h_per_year": 1.2, "horizon_years": 1.0},
-                "verdict": "unknown",
-                "assumed": True,
-                "note": "n",
-                "section": "scenarios",
-                "target": {},
-            },
-            {
-                "id": "dynamic:frt",
-                "requirement": "Fault ride-through",
-                "limit": "TSO profile",
-                "unit": None,
-                "source": "DCC",
-                "project_value": None,
-                "verdict": "unknown",
-                "assumed": False,
-                "note": "n",
-                "section": "assets",
-                "target": {},
-            },
+            {"id": "ramp_rate", "requirement": "Load ramp rate at the PoC", "limit": 4.0, "unit": "MW/min",
+             "source": "template ledger (assumed)", "project_value": 1404.0, "verdict": "fail",
+             "assumed": True, "note": "n", "section": "connection", "target": {}},
+            {"id": "scr", "requirement": "Short-circuit ratio at the connection point", "limit": 3.0, "unit": "SCR",
+             "source": "EH product rule", "project_value": 8.333, "verdict": "pass", "assumed": False,
+             "note": "n", "section": "connection", "target": {}},
+            {"id": "lole", "requirement": "LOLE within the goal", "limit": 3.0, "unit": "h/yr",
+             "source": "ledger", "project_value": {"lole_h_per_year": 1.2, "horizon_years": 1.0},
+             "verdict": "unknown", "assumed": True, "note": "n", "section": "scenarios", "target": {}},
+            {"id": "dynamic:frt", "requirement": "Fault ride-through", "limit": "TSO profile", "unit": None,
+             "source": "DCC", "project_value": None, "verdict": "unknown", "assumed": False, "note": "n",
+             "section": "assets", "target": {}},
         ],
     }
 
@@ -105,22 +54,9 @@ def test_the_chapter_has_its_table_and_disclosures():
     sec = ev.sections[chapters.GRID_READINESS]
     assert sec.status == "ok" and sec.kind == "grid_readiness"
     table = ev.tables[chapters.GRID_READINESS]
-    assert table.columns == [
-        "Requirement",
-        "Limit",
-        "Project",
-        "Verdict",
-        "Assumed",
-        "Source",
-    ]
-    assert table.rows[0][:5] == [
-        "Load ramp rate at the PoC",
-        "4 MW/min",
-        "1404 MW/min",
-        "Fail",
-        "assumed",
-    ]
-    assert table.rows[2][2] == "1.2 h/yr"  # LOLE: the annual figure
+    assert table.columns == ["Requirement", "Limit", "Project", "Verdict", "Assumed", "Source"]
+    assert table.rows[0][:5] == ["Load ramp rate at the PoC", "4 MW/min", "1404 MW/min", "Fail", "assumed"]
+    assert table.rows[2][2] == "1.2 h/yr"                              # LOLE: the annual figure
     text = " ".join(ev.required_disclosures)
     assert "advisory screening" in text and "never a pass" in text
     assert "before UPS/BESS smoothing" in text
@@ -139,20 +75,13 @@ def test_the_envelope_disclosure_names_the_load_the_scorecard_names():
     ev = _collect(grid_readiness={**_scorecard(), "load_words": "inference load"})
     text = " ".join(ev.required_disclosures)
     assert "read the inference load envelope" in text and "AI-training" not in text
-    site = " ".join(
-        _collect(
-            grid_readiness={**_scorecard(), "load_words": "site load"}
-        ).required_disclosures
-    )
+    site = " ".join(_collect(grid_readiness={**_scorecard(), "load_words": "site load"}).required_disclosures)
     assert "read the site load envelope" in site and "before BESS smoothing" in site
     assert "UPS" not in site.split("the ramp, oscillation")[1].split("mitigation")[0]
     assert "envelope load-side at the point" in site and "IT-side" not in site
     plain = " ".join(_collect(grid_readiness=_scorecard()).required_disclosures)
-    assert "read the AI-training load envelope" in plain  # no key: the report as it was
-    assert (
-        "envelope IT-side at the point" in plain
-        and "envelope IT-side at the point" in text
-    )
+    assert "read the AI-training load envelope" in plain      # no key: the report as it was
+    assert "envelope IT-side at the point" in plain and "envelope IT-side at the point" in text
 
 
 def test_an_unreadable_scorecard_is_a_not_established_chapter():
@@ -175,9 +104,7 @@ def test_the_chapter_is_in_the_grid_plan_category_and_titled_for_the_docx():
     doc = assemble.evidence_only_document(ev, title="t", report_id="r", figure_pngs={})
     sec = next(s for s in doc.sections if s.section_id == chapters.GRID_READINESS)
     assert sec.heading == "Grid readiness (screening)" and sec.status == "ok"
-    assert any(
-        getattr(b, "table_id", None) == chapters.GRID_READINESS for b in sec.blocks
-    )
+    assert any(getattr(b, "table_id", None) == chapters.GRID_READINESS for b in sec.blocks)
     assert assemble.section_category(chapters.GRID_READINESS) == "grid_plan"
     assert chapters.GRID_READINESS in E.SECTION_TITLES
     assert chapters.GRID_READINESS in docx_writer.SECTION_TITLES
@@ -187,16 +114,12 @@ def test_the_chapter_is_in_the_grid_plan_category_and_titled_for_the_docx():
 
 
 def _post(client, name):
-    r = client.post(
-        f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "Demo"}
-    )
+    r = client.post(f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "Demo"})
     assert r.status_code == 200, r.text[:400]
     return r.json()
 
 
-def test_the_route_adds_the_chapter_for_a_hub_project(
-    client, api_project, project_storage_dir
-):
+def test_the_route_adds_the_chapter_for_a_hub_project(client, api_project, project_storage_dir):
     name = api_project("rep-gr")
     d = project_storage_dir(name)
     T.BUILDERS["eh_datacenter"]().export_to_netcdf(str(d / "network.nc"))
@@ -204,10 +127,7 @@ def test_the_route_adds_the_chapter_for_a_hub_project(
     by_id = {s["section_id"]: s for s in _post(client, name)["document"]["sections"]}
     gr = by_id[chapters.GRID_READINESS]
     assert gr["status"] == "ok"
-    assert any(
-        b["type"] == "table_ref" and b["table_id"] == chapters.GRID_READINESS
-        for b in gr["blocks"]
-    )
+    assert any(b["type"] == "table_ref" and b["table_id"] == chapters.GRID_READINESS for b in gr["blocks"])
 
 
 def test_a_project_without_the_template_keeps_its_report(client, api_project):
@@ -218,20 +138,10 @@ def test_a_project_without_the_template_keeps_its_report(client, api_project):
 
 def _mitigated():
     s = _scorecard()
-    s["rows"][0]["after_battery"] = {
-        "value": 3.2,
-        "verdict": "pass",
-        "rule": {},
-        "units": ["BESS"],
-        "note": "n",
-    }
-    s["rows"][1]["after_battery"] = {
-        "value": None,
-        "verdict": "unknown",
-        "rule": {},
-        "units": ["BESS"],
-        "note": "not known yet",
-    }
+    s["rows"][0]["after_battery"] = {"value": 3.2, "verdict": "pass", "rule": {}, "units": ["BESS"],
+                                     "note": "n"}
+    s["rows"][1]["after_battery"] = {"value": None, "verdict": "unknown", "rule": {}, "units": ["BESS"],
+                                     "note": "not known yet"}
     s["summary"]["pass_after_mitigation"] = 1
     return s
 
@@ -239,15 +149,8 @@ def _mitigated():
 def test_the_after_battery_value_is_its_own_column_beside_the_before_verdict():
     ev = _collect(grid_readiness=_mitigated())
     table = ev.tables[chapters.GRID_READINESS]
-    assert table.columns == [
-        "Requirement",
-        "Limit",
-        "Project",
-        "Verdict",
-        "After battery/UPS",
-        "Assumed",
-        "Source",
-    ]
+    assert table.columns == ["Requirement", "Limit", "Project", "Verdict", "After battery/UPS",
+                             "Assumed", "Source"]
     assert table.rows[0][3:5] == ["Fail", "3.2 MW/min, Pass"]
     assert table.rows[1][4] == "not known yet"
     assert table.rows[2][4] == ""
@@ -278,8 +181,6 @@ def test_a_site_load_scorecard_reads_load_side_in_the_report_end_to_end(tmp_path
     card = G.grid_readiness(tmp_path, n, "eu_rfg_dcc_ce")
     assert card["load_words"] == "site load" and card["envelope"]
     text = " ".join(_collect(grid_readiness=card).required_disclosures)
-    assert (
-        "the ramp, oscillation and voltage-change rows read the site load envelope load-side "
-        "at the point of connection, before BESS smoothing"
-    ) in text
+    assert ("the ramp, oscillation and voltage-change rows read the site load envelope load-side "
+            "at the point of connection, before BESS smoothing") in text
     assert "IT-side" not in text and "AI-training" not in text

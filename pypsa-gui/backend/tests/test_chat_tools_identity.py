@@ -13,7 +13,6 @@ The conftest binds the seeded user for the rest of the suite (the whole suite
 runs as that user), so these tests unbind explicitly to prove the closed case
 still exists underneath.
 """
-
 from __future__ import annotations
 
 import contextlib
@@ -38,10 +37,7 @@ def unbound_identity():
     "call",
     [
         pytest.param(lambda: chat_tools.list_projects(), id="list_projects"),
-        pytest.param(
-            lambda: chat_tools.resolve_project_target("anything"),
-            id="resolve_project_target",
-        ),
+        pytest.param(lambda: chat_tools.resolve_project_target("anything"), id="resolve_project_target"),
         pytest.param(lambda: chat_tools.load_project("anything"), id="load_project"),
         pytest.param(lambda: chat_tools.save_project("anything"), id="save_project"),
         pytest.param(
@@ -51,19 +47,15 @@ def unbound_identity():
             lambda: chat_tools.activate_project("anything"), id="activate_project"
         ),
         # Library tools (P2 WP2.4c review M5).
-        pytest.param(
-            lambda: chat_tools.list_library_items("tariff"), id="list_library_items"
-        ),
-        pytest.param(
-            lambda: chat_tools.get_library_item("tariff", "x"), id="get_library_item"
-        ),
+        pytest.param(lambda: chat_tools.list_library_items("tariff"),
+                     id="list_library_items"),
+        pytest.param(lambda: chat_tools.get_library_item("tariff", "x"),
+                     id="get_library_item"),
         pytest.param(lambda: chat_tools.attach_tariff("x"), id="attach_tariff"),
-        pytest.param(
-            lambda: chat_tools.set_site_connection("x"), id="set_site_connection"
-        ),
-        pytest.param(
-            lambda: chat_tools.import_urdb_tariff("f", "x"), id="import_urdb_tariff"
-        ),
+        pytest.param(lambda: chat_tools.set_site_connection("x"),
+                     id="set_site_connection"),
+        pytest.param(lambda: chat_tools.import_urdb_tariff("f", "x"),
+                     id="import_urdb_tariff"),
     ],
 )
 def test_project_tools_refuse_without_an_acting_user(unbound_identity, call):
@@ -110,10 +102,7 @@ def _account_status(session_local, user_id, status: str):
     "call",
     [
         pytest.param(lambda: chat_tools.list_projects(), id="list_projects"),
-        pytest.param(
-            lambda: chat_tools.resolve_project_target("anything"),
-            id="resolve_project_target",
-        ),
+        pytest.param(lambda: chat_tools.resolve_project_target("anything"), id="resolve_project_target"),
         pytest.param(lambda: chat_tools.load_project("anything"), id="load_project"),
         pytest.param(lambda: chat_tools.save_project("anything"), id="save_project"),
     ],
@@ -159,12 +148,9 @@ def test_tools_see_only_the_acting_user_org(client, install_network, second_iden
     from tests.conftest import build_network
 
     install_network(build_network(), name="OrgOneProject")
-    assert (
-        client.post(
-            "/api/projects/OrgOneProject", params={"force": True, "rebind": True}
-        ).status_code
-        == 200
-    )
+    assert client.post(
+        "/api/projects/OrgOneProject", params={"force": True, "rebind": True}
+    ).status_code == 200
 
     assert "OrgOneProject" in {p["name"] for p in chat_tools.list_projects()}
 

@@ -24,7 +24,6 @@ Found by an independent QA review, 2026-09-12, which also identified the same
 class on the client-disconnect path (GeneratorExit) — covered here by asserting
 the invariant on the collected results rather than only on the cap path.
 """
-
 import pytest
 
 from services import chat_service
@@ -44,21 +43,15 @@ def _pairing_problems(messages) -> list[str]:
         content = m.get("content")
         if not isinstance(content, list):
             continue
-        ids = [
-            b.get("id")
-            for b in content
-            if isinstance(b, dict) and b.get("type") == "tool_use"
-        ]
+        ids = [b.get("id") for b in content
+               if isinstance(b, dict) and b.get("type") == "tool_use"]
         if not ids:
             continue
         nxt = msgs[i + 1] if i + 1 < len(msgs) else None
         answered: set = set()
         if nxt is not None and isinstance(nxt.get("content"), list):
-            answered = {
-                b.get("tool_use_id")
-                for b in nxt["content"]
-                if isinstance(b, dict) and b.get("type") == "tool_result"
-            }
+            answered = {b.get("tool_use_id") for b in nxt["content"]
+                        if isinstance(b, dict) and b.get("type") == "tool_result"}
         for tid in ids:
             if tid not in answered:
                 problems.append(f"tool_use {tid} has no tool_result")
@@ -119,34 +112,24 @@ def test_a_stopped_turn_still_records_the_results_it_collected():
     sess = chat_service.ChatSession()
     sess.messages.clear()
     sess.messages.append({"role": "user", "content": "hello"})
-    sess.messages.append(
-        {
-            "role": "assistant",
-            "content": [
-                {"type": "text", "text": "working"},
-                {"type": "tool_use", "id": "t1", "name": "list_buses", "input": {}},
-            ],
-        }
-    )
+    sess.messages.append({
+        "role": "assistant",
+        "content": [
+            {"type": "text", "text": "working"},
+            {"type": "tool_use", "id": "t1", "name": "list_buses", "input": {}},
+        ],
+    })
     # A turn that stopped WITHOUT pairing is exactly the poisoned shape.
     problems = _pairing_problems(sess.messages)
     assert problems == ["tool_use t1 has no tool_result"], (
         f"the checker itself is wrong: {problems}"
     )
     # ...and once paired, the same history is clean.
-    sess.messages.append(
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "tool_result",
-                    "tool_use_id": "t1",
-                    "is_error": True,
-                    "content": "tool_call_cap_exceeded",
-                }
-            ],
-        }
-    )
+    sess.messages.append({
+        "role": "user",
+        "content": [{"type": "tool_result", "tool_use_id": "t1",
+                     "is_error": True, "content": "tool_call_cap_exceeded"}],
+    })
     assert _pairing_problems(sess.messages) == [], (
         "a paired history should raise no problems"
     )
@@ -189,7 +172,9 @@ def test_a_capped_turn_leaves_a_replayable_history(install_network, monkeypatch)
 
     frames = list(chat_service.run_turn(session, "describe", client=client))
     kinds = [p.get("error_kind") for ev, p in frames if ev == "tool_error"]
-    assert "tool_call_cap_exceeded" in kinds, f"expected the cap to trip; got {kinds}"
+    assert "tool_call_cap_exceeded" in kinds, (
+        f"expected the cap to trip; got {kinds}"
+    )
 
     problems = _pairing_problems(session.messages)
     assert problems == [], (

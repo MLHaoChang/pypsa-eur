@@ -6,7 +6,6 @@ Measured against PyPSA 1.1.2: defaults carries nine columns and NO default_text,
 so default_text is derived here as str(raw_default). That derivation is the only
 reason an inf default survives clean_scalar's non-finite → null scrub.
 """
-
 from __future__ import annotations
 
 import pypsa
@@ -20,7 +19,7 @@ def test_unknown_component_is_400(client, install_network):
     install_network(build_network())
     r = client.get(f"{CATALOG}/Widget")
     assert r.status_code == 400
-    assert "Generator" in r.json()["detail"]  # lists the valid set
+    assert "Generator" in r.json()["detail"]        # lists the valid set
 
 
 def test_payload_carries_exactly_the_nine_specified_fields(client, install_network):
@@ -30,17 +29,10 @@ def test_payload_carries_exactly_the_nine_specified_fields(client, install_netwo
     body = r.json()
     assert body["component"] == "Generator"
     attrs = body["attributes"]
-    assert len(attrs) > 40  # Generator has 53
+    assert len(attrs) > 40                           # Generator has 53
     assert set(attrs[0]) == {
-        "name",
-        "status",
-        "varying",
-        "dtype",
-        "unit",
-        "description",
-        "type",
-        "default",
-        "default_text",
+        "name", "status", "varying", "dtype", "unit",
+        "description", "type", "default", "default_text",
     }
     # `static` and `typ` are deliberately NOT served (D24).
     assert "static" not in attrs[0]
@@ -55,8 +47,8 @@ def _attr(client, component: str, name: str) -> dict:
 def test_an_inf_default_is_null_but_default_text_says_inf(client, install_network):
     install_network(build_network())
     a = _attr(client, "Generator", "p_nom_max")
-    assert a["default"] is None  # clean_scalar scrubbed it
-    assert a["default_text"] == "inf"  # …and this is why D23 can show it
+    assert a["default"] is None                      # clean_scalar scrubbed it
+    assert a["default_text"] == "inf"                # …and this is why D23 can show it
     assert a["unit"] == "MW"
     assert a["dtype"] == "float64"
     assert a["status"].startswith("Input")
@@ -95,17 +87,8 @@ def test_boolean_dtype_is_reported_as_bool(client, install_network):
 
 def test_every_grid_component_class_is_served(client, install_network):
     install_network(build_network())
-    for cls in [
-        "Bus",
-        "Carrier",
-        "Line",
-        "Link",
-        "Transformer",
-        "Generator",
-        "StorageUnit",
-        "Store",
-        "Load",
-    ]:
+    for cls in ["Bus", "Carrier", "Line", "Link", "Transformer",
+                "Generator", "StorageUnit", "Store", "Load"]:
         r = client.get(f"{CATALOG}/{cls}")
         assert r.status_code == 200, cls
         assert len(r.json()["attributes"]) > 0, cls
@@ -129,9 +112,6 @@ def test_timeseries_listing_still_covers_the_original_six(client, install_networ
     n.generators_t.p_max_pu["solar"] = [0.5, 0.6, 0.7, 0.8]
     install_network(n)
     listed = client.get("/api/network/timeseries").json()
-    entry = next(
-        e
-        for e in listed
-        if e["component"] == "generators" and e["attribute"] == "p_max_pu"
-    )
+    entry = next(e for e in listed
+                 if e["component"] == "generators" and e["attribute"] == "p_max_pu")
     assert "solar" in entry["columns"]

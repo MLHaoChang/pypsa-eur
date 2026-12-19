@@ -10,7 +10,6 @@ and export adders; the record and the `energy_net_group` row recompute
 max(0, Σ members − export) from the dispatch, so the LP row equals the bill to
 the cent and the objective gap is 0. The bill (`bill_site`) is unchanged.
 """
-
 from __future__ import annotations
 
 import queue
@@ -23,41 +22,19 @@ import pytest
 from services.commercial import lp_bindings as L
 from tests.fixtures.investment_case.edge_15min import build_edge_15min
 
-NET_TOU = {
-    "id": "net_energy",
-    "kind": "energy",
-    "unit": "per_kwh",
-    "measured_on": "net",
-    "periods": [
-        {"name": "night", "rate": 0.05, "start_hour": 0, "end_hour": 6},
-        {"name": "peak", "rate": 0.40, "start_hour": 17, "end_hour": 21},
-        {"name": "day", "rate": 0.20},
-    ],
-}
-LEVY = {
-    "id": "levy",
-    "kind": "tax_levy",
-    "unit": "per_kwh",
-    "periods": [{"name": "all", "rate": 0.01}],
-}
-NET_REVENUE = {
-    "id": "net_credit",
-    "kind": "energy",
-    "unit": "per_kwh",
-    "measured_on": "net",
-    "direction": "revenue",
-    "periods": [{"name": "all", "rate": 0.03}],
-}
+NET_TOU = {"id": "net_energy", "kind": "energy", "unit": "per_kwh", "measured_on": "net",
+           "periods": [{"name": "night", "rate": 0.05, "start_hour": 0, "end_hour": 6},
+                       {"name": "peak", "rate": 0.40, "start_hour": 17, "end_hour": 21},
+                       {"name": "day", "rate": 0.20}]}
+LEVY = {"id": "levy", "kind": "tax_levy", "unit": "per_kwh",
+        "periods": [{"name": "all", "rate": 0.01}]}
+NET_REVENUE = {"id": "net_credit", "kind": "energy", "unit": "per_kwh", "measured_on": "net",
+               "direction": "revenue", "periods": [{"name": "all", "rate": 0.03}]}
 
 
 def _tariff(*items):
-    return {
-        "id": "t",
-        "name": "t",
-        "jurisdiction": "DE",
-        "valid_from": "2029-01-01",
-        "items": list(items),
-    }
+    return {"id": "t", "name": "t", "jurisdiction": "DE", "valid_from": "2029-01-01",
+            "items": list(items)}
 
 
 def v6_network():
@@ -69,55 +46,23 @@ def v6_network():
     for tag, load in (("b", 0.8), ("c", None)):
         n.add("Bus", f"poc_{tag}", carrier="AC")
         n.add("Bus", f"site_{tag}", carrier="AC")
-        n.add(
-            "Link",
-            f"import_{tag}",
-            bus0="grid",
-            bus1=f"poc_{tag}",
-            p_nom=80.0,
-            carrier="AC",
-        )
-        n.add(
-            "Link",
-            f"poc_site_{tag}",
-            bus0=f"poc_{tag}",
-            bus1=f"site_{tag}",
-            p_nom=200.0,
-            bus2="",
-            carrier="AC",
-            p_min_pu=-1.0,
-        )
+        n.add("Link", f"import_{tag}", bus0="grid", bus1=f"poc_{tag}", p_nom=80.0, carrier="AC")
+        n.add("Link", f"poc_site_{tag}", bus0=f"poc_{tag}", bus1=f"site_{tag}", p_nom=200.0,
+              bus2="", carrier="AC", p_min_pu=-1.0)
         if load is not None:
-            n.add(
-                "Load",
-                f"site_{tag}_load",
-                bus=f"site_{tag}",
-                p_set=n.loads_t.p_set["site_load"] * load,
-            )
+            n.add("Load", f"site_{tag}_load", bus=f"site_{tag}",
+                  p_set=n.loads_t.p_set["site_load"] * load)
     # Must-run: the group net-EXPORTS at midday, so the meter's max(0, ·) clips.
-    n.add(
-        "Generator",
-        "pv_c",
-        bus="site_c",
-        carrier="solar",
-        p_nom=60.0,
-        p_max_pu=n.generators_t.p_max_pu["pv"],
-        p_min_pu=n.generators_t.p_max_pu["pv"],
-    )
+    n.add("Generator", "pv_c", bus="site_c", carrier="solar", p_nom=60.0,
+          p_max_pu=n.generators_t.p_max_pu["pv"], p_min_pu=n.generators_t.p_max_pu["pv"])
     n.add("Link", "export", bus0="poc_c", bus1="grid", p_nom=80.0, carrier="AC")
     return n
 
 
 def v6_commercial(*items, **extra):
-    return {
-        "poc_link": "import",
-        "export_link": "export",
-        "group_contract": "hub",
-        "group_members": ["import", "import_b", "import_c"],
-        "group_cap_mw": 150.0,
-        "import_tariff": _tariff(*(items or (NET_TOU, LEVY))),
-        **extra,
-    }
+    return {"poc_link": "import", "export_link": "export", "group_contract": "hub",
+            "group_members": ["import", "import_b", "import_c"], "group_cap_mw": 150.0,
+            "import_tariff": _tariff(*(items or (NET_TOU, LEVY))), **extra}
 
 
 def _solve(n, commercial, **cfg_kw):
@@ -126,14 +71,8 @@ def _solve(n, commercial, **cfg_kw):
 
     PyPSAService.set_network(n)
     cfg = SolverConfig(commercial=commercial, **cfg_kw)
-    status, condition = run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **kw: None,
-    )
+    status, condition = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
+                                       queue.SimpleQueue(), state_update=lambda **kw: None)
     assert status in ("ok", "optimal"), (status, condition)
     return cfg
 
@@ -150,10 +89,10 @@ def test_the_net_item_leaves_the_member_and_export_adders():
     n = v6_network()
     applied = L.materialise_poc_prices(n, v6_commercial())
     mc = n.links_t.marginal_cost
-    levy = 0.01 * 1000.0  # only the levy rides the members
+    levy = 0.01 * 1000.0                                   # only the levy rides the members
     for member in ("import", "import_b", "import_c"):
         assert np.allclose(mc[member], levy), member
-    assert "export" not in mc.columns  # nothing priced on export
+    assert "export" not in mc.columns                      # nothing priced on export
     spec = getattr(n, L.GROUP_NET_SPEC_ATTR)
     assert spec["items"] == ["net_energy"] and spec["export"] == "export"
     assert applied.facts["group_net_items"] == ["net_energy"]
@@ -168,11 +107,8 @@ def test_a_negative_net_rate_is_refused_naming_the_item():
         L.materialise_poc_prices(v6_network(), v6_commercial(bad))
 
 
-@pytest.mark.parametrize(
-    "items",
-    [(NET_REVENUE,), (NET_TOU, LEVY, NET_REVENUE)],
-    ids=["alone", "beside_the_net_cost_item"],
-)
+@pytest.mark.parametrize("items", [(NET_REVENUE,), (NET_TOU, LEVY, NET_REVENUE)],
+                         ids=["alone", "beside_the_net_cost_item"])
 def test_a_net_revenue_item_on_the_group_stays_refused(items):
     """Review #1: priced on gross export beside a circulation-neutral net cost
     item, it pays the LP to import through a member and export at once."""
@@ -214,8 +150,8 @@ def test_v6_the_lp_row_is_the_bill_to_the_cent_and_the_gap_is_zero():
     net = _net_mwh(n)
     p0 = n.links_t.p0
     both = (p0["export"] > 1e-6) & ((p0["import"] + p0["import_b"]) > 1e-6)
-    assert both.any()  # it nets: export and import at once
-    assert (net < -1e-6).any() and (net > 1e-6).any()  # and net-exports at times
+    assert both.any()                                     # it nets: export and import at once
+    assert (net < -1e-6).any() and (net > 1e-6).any()     # and net-exports at times
     rec = n.meta[L.META_GROUP_NET]
     assert rec["items"] == ["net_energy"] and rec["lp_recipe"] == L.GROUP_NET_RECIPE
     cb = compute_cost_breakdown(n, cfg)
@@ -223,20 +159,11 @@ def test_v6_the_lp_row_is_the_bill_to_the_cent_and_the_gap_is_zero():
     bill = bill_site(n, commercial).per_period[None]
     assert abs(row - bill.per_item["net_energy"]) < 0.005
     # No billing change: the bill still rates Σ members − export as the engine does.
-    direct = rate(
-        pd.DataFrame(
-            {
-                "import_mw": (
-                    p0["import"] + p0["import_b"] + p0["import_c"]
-                ).to_numpy(),
-                "export_mw": p0["export"].to_numpy(),
-            },
-            index=n.snapshots,
-        ),
-        Tariff.model_validate(commercial["import_tariff"]),
-        step_hours=0.25,
-        timezone=None,
-    )
+    direct = rate(pd.DataFrame({"import_mw": (p0["import"] + p0["import_b"] + p0["import_c"])
+                                .to_numpy(), "export_mw": p0["export"].to_numpy()},
+                               index=n.snapshots),
+                  Tariff.model_validate(commercial["import_tariff"]), step_hours=0.25,
+                  timezone=None)
     assert bill.per_item == pytest.approx(direct.per_item, rel=1e-12)
     assert abs(compute_objective_decomposition(n, cb)["gap_pct"]) < 1e-6
     # Members importing while another exports is metering here, not a

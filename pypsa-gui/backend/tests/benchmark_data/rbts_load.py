@@ -62,7 +62,6 @@ KNOWN SENSITIVITIES
     not be compared with the hourly-model figures above.
   * Week alignment and 8736 vs 8760: identical to rts79_load; see there.
 """
-
 from __future__ import annotations
 
 import numpy as np

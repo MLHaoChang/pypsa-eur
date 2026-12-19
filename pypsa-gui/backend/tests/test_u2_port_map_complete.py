@@ -7,7 +7,6 @@ Plan: docs/superpowers/plans/2026-10-05-guided-study-u2-engine-rewire.md WP2.
 After WP10 deleted the source files, the map is the record and only the
 target check runs; since WP10 no test may carry `pending()` (gate C8 c).
 """
-
 from __future__ import annotations
 
 import ast
@@ -18,22 +17,15 @@ import pytest
 
 TESTS = pathlib.Path(__file__).resolve().parent
 MAP = json.loads((TESTS / "fixtures" / "u2_port_map.json").read_text(encoding="utf-8"))
-SOURCES = (
-    "test_tariff_bill.py",
-    "test_tariff_demand_charge.py",
-    "test_demand_charge_absent_is_noop.py",
-    "test_proforma_golden.py",
-    "test_proforma_xlsx.py",
-)
+SOURCES = ("test_tariff_bill.py", "test_tariff_demand_charge.py",
+           "test_demand_charge_absent_is_noop.py", "test_proforma_golden.py",
+           "test_proforma_xlsx.py")
 
 
 def _tests_in(path: pathlib.Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    return {
-        n.name
-        for n in tree.body
-        if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")
-    }
+    return {n.name for n in tree.body
+            if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")}
 
 
 @pytest.mark.parametrize("source", SOURCES)
@@ -77,11 +69,8 @@ def _pending_calls(path: pathlib.Path) -> list[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             f = node.func
-            name = (
-                f.id
-                if isinstance(f, ast.Name)
-                else (f.attr if isinstance(f, ast.Attribute) else None)
-            )
+            name = f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute)
+                                                          else None)
             if name == "pending":
                 out.append(f"{path.name}:{node.lineno}")
     return out
@@ -93,12 +82,8 @@ def test_no_target_carries_pending_any_more():
     nor any other test — still waits on a seam (`pending()`, a strict xfail),
     whatever package it names.
     """
-    targets = {
-        row.partition("::")[0]
-        for rows in MAP["map"].values()
-        for row in rows.values()
-        if not row.startswith("dropped: ")
-    }
+    targets = {row.partition("::")[0] for rows in MAP["map"].values() for row in rows.values()
+               if not row.startswith("dropped: ")}
     assert targets, "the port map names no target"
     found = sorted(c for p in TESTS.glob("test_*.py") for c in _pending_calls(p))
     assert found == []
@@ -107,10 +92,7 @@ def test_no_target_carries_pending_any_more():
 def test_the_pending_scan_sees_a_pending_mark(tmp_path):
     """The scan's own guard: a `pending("WP11")` mark, in any spelling, is found."""
     probe = tmp_path / "test_probe.py"
-    probe.write_text(
-        "import u2_targets as T\nfrom u2_targets import pending\n"
-        "@pending('WP11')\ndef test_a(): pass\n"
-        '@T.pending("WP10", "why")\ndef test_b(): pass\n',
-        encoding="utf-8",
-    )
+    probe.write_text("import u2_targets as T\nfrom u2_targets import pending\n"
+                     "@pending('WP11')\ndef test_a(): pass\n"
+                     "@T.pending(\"WP10\", \"why\")\ndef test_b(): pass\n", encoding="utf-8")
     assert _pending_calls(probe) == ["test_probe.py:3", "test_probe.py:5"]

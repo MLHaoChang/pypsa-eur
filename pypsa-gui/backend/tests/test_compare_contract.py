@@ -1,5 +1,4 @@
 """Contract-level checks: the payload is populated, deterministic, classified."""
-
 from __future__ import annotations
 
 import pytest
@@ -9,20 +8,11 @@ from tests import compare_support as cs
 from tests.golden import fixture as gf
 
 MODELS_WITH_PERIOD_VALUES = (
-    "CapacityComparison",
-    "DispatchComparison",
-    "LineLoadingEntry",
-    "PricesComparison",
-    "CarrierPriceStats",
-    "EmissionsComparison",
-    "CarrierEconomics",
-    "AssetLCOHEntry",
-    "CurtailmentComparison",
-    "LostLoadComparison",
-    "LostLoadBus",
-    "LostLoadByCarrier",
-    "StorageCyclingComparison",
-    "StorageUnitCycles",
+    "CapacityComparison", "DispatchComparison", "LineLoadingEntry",
+    "PricesComparison", "CarrierPriceStats", "EmissionsComparison",
+    "CarrierEconomics", "AssetLCOHEntry", "CurtailmentComparison",
+    "LostLoadComparison", "LostLoadBus", "LostLoadByCarrier",
+    "StorageCyclingComparison", "StorageUnitCycles",
 )
 
 
@@ -91,5 +81,4 @@ def test_summarising_twice_gives_an_identical_payload(golden):
     first, second = cs.summarise(golden), cs.summarise(golden)
     for field in cs.TAB_FIELDS:
         assert first[field].model_dump() == second[field].model_dump(), (
-            f"{field} differs between two summarisations of one network"
-        )
+            f"{field} differs between two summarisations of one network")

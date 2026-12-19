@@ -32,7 +32,6 @@ The oracle is the picks, not a tolerance: every criterion's top two
 differ by at least 1 MW (the closest are consumption 45 and 44 MW). The
 mutation moves the picks themselves.
 """
-
 from __future__ import annotations
 
 import time
@@ -59,23 +58,8 @@ def _network(load=LOAD):
     n.set_snapshots(pd.date_range("2030-07-01", periods=len(load), freq="h"))
     n.add("Bus", "grid", v_nom=110.0)
     n.add("Bus", "mv", v_nom=20.0)
-    n.add(
-        "Generator",
-        "grid_supply",
-        bus="grid",
-        carrier="grid",
-        p_nom=500.0,
-        marginal_cost=50.0,
-    )
-    n.add(
-        "Link",
-        "grid_import",
-        bus0="grid",
-        bus1="mv",
-        p_nom=60.0,
-        p_min_pu=-1.0,
-        efficiency=0.99,
-    )
+    n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=500.0, marginal_cost=50.0)
+    n.add("Link", "grid_import", bus0="grid", bus1="mv", p_nom=60.0, p_min_pu=-1.0, efficiency=0.99)
     n.add("Load", "dc_load", bus="mv", p_set=40.0)
     n.add("Generator", "pv", bus="mv", carrier="solar", p_nom=60.0)
     n.add("StorageUnit", "bess", bus="mv", carrier="battery", p_nom=10.0, max_hours=2.0)
@@ -83,9 +67,7 @@ def _network(load=LOAD):
     n.buses["eh_sk_mva"] = [2000.0, float("nan")]
     load, pv, bess = np.array(load), np.array(PV), np.array(BESS)
     net = load - pv - bess
-    n.generators_t.p = pd.DataFrame(
-        {"pv": pv, "grid_supply": net / 0.99}, index=n.snapshots
-    )
+    n.generators_t.p = pd.DataFrame({"pv": pv, "grid_supply": net / 0.99}, index=n.snapshots)
     n.storage_units_t.p = pd.DataFrame({"bess": bess}, index=n.snapshots)
     n.loads_t.p = pd.DataFrame({"dc_load": load}, index=n.snapshots)
     n.links_t.p0 = pd.DataFrame({"grid_import": net / 0.99}, index=n.snapshots)
@@ -99,9 +81,7 @@ def rank(user_and_db, client):
     row = project_registry.create_root(db, user, P)
 
     def run(k, load=LOAD):
-        _network(load).export_to_netcdf(
-            str(project_registry.ensure_project_dir(row) / "network.nc")
-        )
+        _network(load).export_to_netcdf(str(project_registry.ensure_project_dir(row) / "network.nc"))
         chat_tools.campus_draft_campus(P, overwrite=True)
         job = chat_tools.campus_run_study(P, k=k, invest=False)
         deadline = time.time() + 300
@@ -114,9 +94,8 @@ def rank(user_and_db, client):
         resp = client.get(f"/api/campus-electrical/{P}")
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        assert body["settings"]["k"] == k  # k as the job ran it
+        assert body["settings"]["k"] == k                     # k as the job ran it
         return {s["hour"]: set(s["reasons"]) for s in body["results"]["selection"]}
-
     return run
 
 
@@ -130,11 +109,9 @@ def test_k1_picks_each_criterions_extreme_hour_and_unions_the_reasons(rank):
 
 def test_k2_adds_each_criterions_runner_up(rank):
     picks = rank(2)
-    assert {"max_import_mw", "max_trafo_GRID_IMPORT_mw"} <= picks[
-        5
-    ]  # 41.41 / 41 after 45.45 / 45
-    assert "max_consumption_mw" in picks[0]  # 45 after 48
-    assert "max_renewable_mw" in picks[2]  # 30 after 50
+    assert {"max_import_mw", "max_trafo_GRID_IMPORT_mw"} <= picks[5]       # 41.41 / 41 after 45.45 / 45
+    assert "max_consumption_mw" in picks[0]                                # 45 after 48
+    assert "max_renewable_mw" in picks[2]                                  # 30 after 50
     assert {0, 2, 3, 5} <= set(picks)
     assert picks[3] >= {"max_export_mw", "max_renewable_mw"}
 
@@ -142,7 +119,5 @@ def test_k2_adds_each_criterions_runner_up(rank):
 def test_more_load_in_the_last_hour_moves_the_import_pick(rank):
     """Mutation: hour 5 at 50 MW makes its net 47 (import 47.47), above hour 0's 45."""
     picks = rank(1, load=[*LOAD[:5], 50.0])
-    assert {"max_import_mw", "max_trafo_GRID_IMPORT_mw", "max_consumption_mw"} <= picks[
-        5
-    ]  # 50 + 0 > 48
+    assert {"max_import_mw", "max_trafo_GRID_IMPORT_mw", "max_consumption_mw"} <= picks[5]   # 50 + 0 > 48
     assert 0 not in picks

@@ -28,7 +28,6 @@ Phase 1's contract):
     these return ad-hoc dicts assembled in the route handler.
   * Project snapshots — SnapshotInfo not present in schemas.py (Phase 1+ add).
 """
-
 from __future__ import annotations
 
 import csv
@@ -45,24 +44,23 @@ from services.chat_tools_schema import TOOLS
 
 # (tool_name, Pydantic model class) — auditable returns only.
 AUDIT_TABLE: list[tuple[str, type[BaseModel]]] = [
-    ("load_project", model_schemas.ImportSummary),
-    ("import_network_nc", model_schemas.ImportSummary),
-    ("import_csv_bundle", model_schemas.ImportSummary),
-    ("import_excel", model_schemas.ImportSummary),
-    ("import_matpower", model_schemas.ImportSummary),
-    ("list_projects", model_schemas.ProjectInfo),
-    ("list_scenarios", model_schemas.ProjectInfo),
+    ("load_project",        model_schemas.ImportSummary),
+    ("import_network_nc",   model_schemas.ImportSummary),
+    ("import_csv_bundle",   model_schemas.ImportSummary),
+    ("import_excel",        model_schemas.ImportSummary),
+    ("import_matpower",     model_schemas.ImportSummary),
+    ("list_projects",       model_schemas.ProjectInfo),
+    ("list_scenarios",      model_schemas.ProjectInfo),
     # Edge Investment Case P2 WP2.4c (review M5).
-    ("list_library_items", _commercial.LibraryItemRef),
-    ("get_library_item", _commercial.LibraryItemRef),
-    ("import_urdb_tariff", _library.UrdbImportOut),
+    ("list_library_items",  _commercial.LibraryItemRef),
+    ("get_library_item",    _commercial.LibraryItemRef),
+    ("import_urdb_tariff",  _library.UrdbImportOut),
 ]
 
 
 CSV_OUT = (
     pathlib.Path(__file__).resolve().parent
-    / "fixtures"
-    / "tool_schema_audit_phase1.csv"
+    / "fixtures" / "tool_schema_audit_phase1.csv"
 )
 
 
@@ -93,15 +91,13 @@ def _audit_rows() -> list[AuditRow]:
             # verbatim. Allow surrounding punctuation (e.g. "buses,",
             # "{buses}").
             match = field_name in desc
-            rows.append(
-                AuditRow(
-                    tool_name=tool_name,
-                    pydantic_model=model_cls.__name__,
-                    claimed_field=field_name,
-                    actual_field=field_name,
-                    match=match,
-                )
-            )
+            rows.append(AuditRow(
+                tool_name=tool_name,
+                pydantic_model=model_cls.__name__,
+                claimed_field=field_name,
+                actual_field=field_name,
+                match=match,
+            ))
     return rows
 
 
@@ -109,25 +105,15 @@ def _write_csv(rows: list[AuditRow]) -> None:
     CSV_OUT.parent.mkdir(parents=True, exist_ok=True)
     with CSV_OUT.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow(
-            [
-                "tool_name",
-                "pydantic_model",
-                "claimed_field",
-                "actual_field",
-                "match",
-            ]
-        )
+        w.writerow([
+            "tool_name", "pydantic_model", "claimed_field",
+            "actual_field", "match",
+        ])
         for r in rows:
-            w.writerow(
-                [
-                    r.tool_name,
-                    r.pydantic_model,
-                    r.claimed_field,
-                    r.actual_field,
-                    "True" if r.match else "False",
-                ]
-            )
+            w.writerow([
+                r.tool_name, r.pydantic_model, r.claimed_field,
+                r.actual_field, "True" if r.match else "False",
+            ])
 
 
 def test_schema_match_audit_produces_csv():
@@ -166,18 +152,11 @@ def test_load_project_description_matches_import_summary_literally():
     wrong shape.
     """
     desc = _tool_description("load_project")
-    for f in (
-        "buses",
-        "generators",
-        "lines",
-        "links",
-        "storage_units",
-        "stores",
-        "loads",
-        "transformers",
-        "snapshots",
-    ):
-        assert f in desc, f"load_project description missing ImportSummary field {f!r}"
+    for f in ("buses", "generators", "lines", "links", "storage_units",
+              "stores", "loads", "transformers", "snapshots"):
+        assert f in desc, (
+            f"load_project description missing ImportSummary field {f!r}"
+        )
     # ImportSummary model name itself should appear so the LLM has a stable handle.
     assert "ImportSummary" in desc
 
@@ -188,29 +167,20 @@ def test_list_projects_description_matches_project_info_literally():
     schemas.py:467-491.
     """
     desc = _tool_description("list_projects")
-    required_fields = (
-        "name",
-        "created_at",
-        "has_solver_config",
-        "bus_count",
-        "snapshot_count",
-        "objective",
-        "has_orphan_tmp",
-        "parent_project",
-    )
+    required_fields = ("name", "created_at", "has_solver_config",
+                       "bus_count", "snapshot_count", "objective",
+                       "has_orphan_tmp", "parent_project")
     for f in required_fields:
-        assert f in desc, f"list_projects description missing ProjectInfo field {f!r}"
+        assert f in desc, (
+            f"list_projects description missing ProjectInfo field {f!r}"
+        )
     assert "ProjectInfo" in desc
 
 
 def test_import_tools_describe_import_summary():
     """All 4 import_* tools return ImportSummary — explicit string check."""
-    for tool_name in (
-        "import_network_nc",
-        "import_csv_bundle",
-        "import_excel",
-        "import_matpower",
-    ):
+    for tool_name in ("import_network_nc", "import_csv_bundle",
+                       "import_excel", "import_matpower"):
         desc = _tool_description(tool_name)
         assert "ImportSummary" in desc, (
             f"{tool_name} description missing ImportSummary handle"

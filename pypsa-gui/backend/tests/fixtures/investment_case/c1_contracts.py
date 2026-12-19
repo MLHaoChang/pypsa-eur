@@ -19,15 +19,14 @@ the test writes out independently of `services/commercial/contracts.py`:
     events; the BESS discharges 2 MW 18:00–20:00 every day; a Link `chp`
     delivers 1 MW at bus1 all week.
 """
-
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-START = "2030-03-04 00:00"  # a Monday in March (no DST in UTC)
+START = "2030-03-04 00:00"   # a Monday in March (no DST in UTC)
 STEPS = 96 * 7
-W = 0.25  # represented hours per row (a plain week)
+W = 0.25                     # represented hours per row (a plain week)
 
 
 def build():
@@ -37,41 +36,26 @@ def build():
     pv = np.clip(np.sin((hour - 7.0) / 12.0 * np.pi), 0.0, None) * 8.0
     pv[(hour < 7) | (hour >= 19)] = 0.0
     wind = np.full(STEPS, 2.0)
-    export = np.where(
-        np.isin(day, [1, 3, 5]) & (hour >= 11) & (hour < 13), 0.8 * pv, 0.0
-    )
+    export = np.where(np.isin(day, [1, 3, 5]) & (hour >= 11) & (hour < 13), 0.8 * pv, 0.0)
     ref = np.where((hour >= 7) & (hour < 17), 60.0, 40.0)
     ref = np.where((hour >= 17) & (hour < 21), 90.0, ref)
     ref = np.where(np.isin(day, [2, 4]) & (hour >= 12) & (hour < 13), -15.0, ref)
     gens = pd.DataFrame({"pv": pv, "wind": wind}, index=idx)
     loads = pd.DataFrame({"site_load": 20.0, "aux": 5.0, "far": 10.0}, index=idx)
-    dsr_on = (np.isin(day, [0, 2]) & (hour >= 18) & (hour < 19.5)) | (
-        (day == 4) & (hour >= 18) & (hour < 18.5)
-    )
+    dsr_on = (np.isin(day, [0, 2]) & (hour >= 18) & (hour < 19.5)) | \
+        ((day == 4) & (hour >= 18) & (hour < 18.5))
     dsr = pd.DataFrame({"site": np.where(dsr_on, 4.0, 0.0)}, index=idx)
-    bess = pd.DataFrame(
-        {"bess": np.where((hour >= 18) & (hour < 20), 2.0, 0.0)}, index=idx
-    )
+    bess = pd.DataFrame({"bess": np.where((hour >= 18) & (hour < 20), 2.0, 0.0)}, index=idx)
     # The BESS charges from PV 10:00–14:00 (up to 3 MW): on-site use of the
     # PV that an as_consumed_btm PPA counts as consumed.
-    bess_charge = pd.DataFrame(
-        {"bess": np.where((hour >= 10) & (hour < 14), np.minimum(pv, 3.0), 0.0)},
-        index=idx,
-    )
+    bess_charge = pd.DataFrame({"bess": np.where((hour >= 10) & (hour < 14),
+                                                 np.minimum(pv, 3.0), 0.0)}, index=idx)
     chp = pd.DataFrame({"chp": 1.0}, index=idx)
     return {
-        "loads": loads,
-        "load_bus": {"site_load": "site", "aux": "site", "far": "other"},
-        "dsr": dsr,
-        "storage_discharge": bess,
-        "storage_charge": bess_charge,
-        "link_output": chp,
-        "site_generators": ["pv", "wind"],
-        "index": idx,
-        "weights": np.full(STEPS, W),
-        "generators": gens,
-        "export_mw": pd.Series(export, index=idx),
-        "ref": pd.Series(ref, index=idx),
-        "hour": hour,
-        "day": day,
+        "loads": loads, "load_bus": {"site_load": "site", "aux": "site", "far": "other"},
+        "dsr": dsr, "storage_discharge": bess, "storage_charge": bess_charge,
+        "link_output": chp, "site_generators": ["pv", "wind"],
+        "index": idx, "weights": np.full(STEPS, W), "generators": gens,
+        "export_mw": pd.Series(export, index=idx), "ref": pd.Series(ref, index=idx),
+        "hour": hour, "day": day,
     }

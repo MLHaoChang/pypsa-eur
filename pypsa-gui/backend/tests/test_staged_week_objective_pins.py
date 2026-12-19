@@ -3,7 +3,6 @@
 Every staged template's objective, solved as `test_eh_ammonia_staged._lin_plan` does (energization applied, HiGHS,
 linearised UC), pinned to the unit from master 610f1c78, before `stage_network` took a time base.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -35,9 +34,7 @@ def _build(tid):
 
 
 def test_every_staged_template_is_pinned():
-    assert {t for t in T.BUILDERS if t.endswith("_staged")} | {"eh_site"} == set(
-        PINS
-    ) | YEAR_BASE
+    assert {t for t in T.BUILDERS if t.endswith("_staged")} | {"eh_site"} == set(PINS) | YEAR_BASE
     assert not YEAR_BASE & set(PINS)
 
 
@@ -50,10 +47,7 @@ def test_week_template_objective_is_unchanged(tid):
     assert len(n.snapshots) == 3 * T.HOURS
     n.snapshots.name = "snapshot"
     apply_energization(n)
-    status, cond = n.optimize(
-        solver_name="highs",
-        multi_investment_periods=True,
-        linearized_unit_commitment=True,
-    )
+    status, cond = n.optimize(solver_name="highs", multi_investment_periods=True,
+                              linearized_unit_commitment=True)
     assert (status, cond) == ("ok", "optimal")
     assert n.objective == pytest.approx(PINS[tid], abs=1.0)

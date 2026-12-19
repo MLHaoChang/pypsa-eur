@@ -16,7 +16,6 @@ one index step):
   3 page break, 4 TOC field, 5/7/9/11 Heading 1 with a body paragraph after
   each, 13 Heading 2, 14 table, 15 Heading 1, 16 body.
 """
-
 from __future__ import annotations
 
 import importlib.util
@@ -72,21 +71,13 @@ def corporate(fixtures) -> TemplateOutline:
 
 def _png_1x1() -> bytes:
     def chunk(kind: bytes, body: bytes) -> bytes:
-        return (
-            struct.pack(">I", len(body))
-            + kind
-            + body
-            + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
-        )
+        return (struct.pack(">I", len(body)) + kind + body
+                + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF))
 
     ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
     idat = zlib.compress(b"\x00\x80")
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", ihdr)
-        + chunk(b"IDAT", idat)
-        + chunk(b"IEND", b"")
-    )
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", idat) + chunk(b"IEND", b""))
 
 
 # ── tagged fixture ───────────────────────────────────────────────────────
@@ -102,10 +93,7 @@ def test_tagged_every_tag_found_including_the_split_one(fixtures, tagged):
     # The fixture really splits the tag: three runs in the paragraph.
     doc = Document(io.BytesIO(fixtures["tagged_minimal.docx"]))
     assert [r.text for r in doc.paragraphs[2].runs] == [
-        "{{ fields.",
-        "executive_summary",
-        ".text }}",
-    ]
+        "{{ fields.", "executive_summary", ".text }}"]
     texts = [t.text for t in tagged.tags]
     assert texts == [
         "{{ meta.title }}",
@@ -121,9 +109,8 @@ def test_tagged_every_tag_found_including_the_split_one(fixtures, tagged):
 
 
 def test_tagged_split_tag_has_its_paragraph_index(tagged):
-    split = next(
-        t for t in tagged.tags if t.text == "{{ fields.executive_summary.text }}"
-    )
+    split = next(t for t in tagged.tags
+                 if t.text == "{{ fields.executive_summary.text }}")
     assert split.paragraph_index == 2
     title = next(t for t in tagged.tags if t.text == "{{ meta.title }}")
     assert title.paragraph_index == 0
@@ -237,10 +224,7 @@ def test_content_control_and_object_and_field_code_are_reported():
     r = OxmlElement("w:r")
     t = OxmlElement("w:t")
     t.text = "controlled"
-    r.append(t)
-    p.append(r)
-    content.append(p)
-    sdt.append(content)
+    r.append(t); p.append(r); content.append(p); sdt.append(content)
     doc.element.body.insert(1, sdt)
     obj_p = doc.add_paragraph()
     obj_p.add_run()._r.append(OxmlElement("w:object"))
@@ -252,8 +236,7 @@ def test_content_control_and_object_and_field_code_are_reported():
     page = OxmlElement("w:fldSimple")
     page.set(qn("w:instr"), " PAGE ")
     page_p._p.append(page)
-    buf = io.BytesIO()
-    doc.save(buf)
+    buf = io.BytesIO(); doc.save(buf)
     outline = read_template(buf.getvalue())
     assert outline.unsupported == ["content control", "embedded object", "field code"]
     assert outline.has_toc is False
@@ -269,58 +252,25 @@ def test_detect_language_english(corporate):
 
 def test_detect_language_german(fixtures):
     outline = read_template(fixtures["corporate_untagged_de.docx"])
-    assert [h.text for h in outline.headings][1:3] == [
-        "1 Zusammenfassung",
-        "2 Einleitung",
-    ]
+    assert [h.text for h in outline.headings][1:3] == ["1 Zusammenfassung", "2 Einleitung"]
     assert detect_language(outline) == "de"
     assert outline.language == "de"
 
 
 def test_detect_language_undecidable_is_none():
     empty = TemplateOutline(
-        mode="untagged",
-        language=None,
-        headings=[],
-        tags=[],
-        placeholders=[],
-        tables=[],
-        header_text="",
-        footer_text="",
-        body_start_index=None,
-        n_paragraphs=0,
-        has_toc=False,
-        unsupported=[],
-    )
+        mode="untagged", language=None, headings=[], tags=[], placeholders=[],
+        tables=[], header_text="", footer_text="", body_start_index=None,
+        n_paragraphs=0, has_toc=False, unsupported=[])
     assert detect_language(empty) is None
-    lorem = empty.model_copy(
-        update={
-            "headings": [
-                TemplateHeading(
-                    index=0,
-                    level=1,
-                    text="Lorem ipsum",
-                    style="Heading 1",
-                    is_body_start=True,
-                )
-            ]
-        }
-    )
+    lorem = empty.model_copy(update={"headings": [
+        TemplateHeading(index=0, level=1, text="Lorem ipsum", style="Heading 1",
+                        is_body_start=True)]})
     assert detect_language(lorem) is None
     # One vote is not enough: "Summary" alone stays undecided.
-    one = empty.model_copy(
-        update={
-            "headings": [
-                TemplateHeading(
-                    index=0,
-                    level=1,
-                    text="Summary",
-                    style="Heading 1",
-                    is_body_start=True,
-                )
-            ]
-        }
-    )
+    one = empty.model_copy(update={"headings": [
+        TemplateHeading(index=0, level=1, text="Summary", style="Heading 1",
+                        is_body_start=True)]})
     assert detect_language(one) is None
 
 
@@ -362,8 +312,7 @@ def test_empty_bytes_raise():
 
 def test_empty_document_gives_an_untagged_outline():
     doc = Document()
-    buf = io.BytesIO()
-    doc.save(buf)
+    buf = io.BytesIO(); doc.save(buf)
     outline = read_template(buf.getvalue())
     assert outline.mode == "untagged"
     assert outline.headings == []
@@ -378,8 +327,7 @@ def test_body_start_falls_back_to_first_heading_without_toc():
     doc.add_paragraph("intro")
     doc.add_heading("Only a level 2", 2)
     doc.add_paragraph("text")
-    buf = io.BytesIO()
-    doc.save(buf)
+    buf = io.BytesIO(); doc.save(buf)
     outline = read_template(buf.getvalue())
     assert outline.has_toc is False
     assert outline.body_start_index == 1
@@ -392,12 +340,10 @@ def test_outline_level_marks_a_heading_without_a_heading_style():
     lvl = OxmlElement("w:outlineLvl")
     lvl.set(qn("w:val"), "1")
     p._p.get_or_add_pPr().append(lvl)
-    buf = io.BytesIO()
-    doc.save(buf)
+    buf = io.BytesIO(); doc.save(buf)
     outline = read_template(buf.getvalue())
     assert [(h.level, h.text, h.style) for h in outline.headings] == [
-        (2, "Custom styled heading", "Normal")
-    ]
+        (2, "Custom styled heading", "Normal")]
 
 
 def test_merged_paragraph_text_joins_runs_inside_hyperlink_wrappers():
@@ -414,8 +360,7 @@ def test_merged_paragraph_text_joins_runs_inside_hyperlink_wrappers():
     p.add_run(" }}")
     assert merged_paragraph_text(p) == "{{ meta.title }}"
     assert merged_paragraph_text(p._p) == "{{ meta.title }}"
-    buf = io.BytesIO()
-    doc.save(buf)
+    buf = io.BytesIO(); doc.save(buf)
     outline = read_template(buf.getvalue())
     assert [t.text for t in outline.tags] == ["{{ meta.title }}"]
     assert outline.mode == "tagged"
@@ -424,8 +369,7 @@ def test_merged_paragraph_text_joins_runs_inside_hyperlink_wrappers():
 def test_if_endif_and_other_block_tags_are_classified():
     doc = Document()
     doc.add_paragraph("{% if fields.cost %}x{% endif %}{% set y = 1 %}")
-    buf = io.BytesIO()
-    doc.save(buf)
+    buf = io.BytesIO(); doc.save(buf)
     outline = read_template(buf.getvalue())
     assert [t.kind for t in outline.tags] == ["if", "endif", "other"]
     # if/endif alone do not make a template "tagged": nothing gets filled.

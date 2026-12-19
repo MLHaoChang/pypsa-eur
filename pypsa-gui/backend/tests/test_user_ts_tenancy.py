@@ -23,7 +23,6 @@ someone else's in-flight upload, and two contexts sharing one dict. They are
 deliberately NOT written as "the one path the reproduction used is blocked":
 a test shaped like that goes green on a containment that leaves the class open.
 """
-
 from __future__ import annotations
 
 import io
@@ -60,7 +59,8 @@ def _net_with_one_load() -> pypsa.Network:
     n.add("Bus", "B1")
     n.add("Carrier", "gas")
     n.add("Generator", "g", bus="B1", carrier="gas", p_nom=500.0, marginal_cost=10.0)
-    n.add("Load", "L1", bus="B1", p_set=pd.Series([STATIC_P_SET] * len(idx), index=idx))
+    n.add("Load", "L1", bus="B1",
+          p_set=pd.Series([STATIC_P_SET] * len(idx), index=idx))
     return n
 
 
@@ -108,12 +108,8 @@ def org_b_project(other_org_client, install_network):
 
 # ── 1. a series uploaded in one project is never readable from another ────────
 
-
 def test_a_second_org_cannot_read_the_first_orgs_uploaded_column(
-    client,
-    other_org_client,
-    install_network,
-    org_b_project,
+    client, other_org_client, install_network, org_b_project,
 ):
     """
     The finding's own reproduction, as a test.
@@ -126,10 +122,9 @@ def test_a_second_org_cannot_read_the_first_orgs_uploaded_column(
     install_network(_net_with_one_load())
     _upload_load_profile(client)
 
-    assert (
-        other_org_client.post(f"/api/projects/{org_b_project}/activate").status_code
-        == 200
-    )
+    assert other_org_client.post(
+        f"/api/projects/{org_b_project}/activate"
+    ).status_code == 200
     values = _values_for(_p_set_payload(other_org_client), "L1")
 
     assert UPLOADED_P_SET not in values, (
@@ -141,13 +136,8 @@ def test_a_second_org_cannot_read_the_first_orgs_uploaded_column(
 
 # ── 2. a save writes only series belonging to the project being saved ─────────
 
-
 def test_a_save_writes_only_the_saved_projects_own_series(
-    client,
-    other_org_client,
-    install_network,
-    org_b_project,
-    project_storage_dir,
+    client, other_org_client, install_network, org_b_project, project_storage_dir,
     second_identity,
 ):
     """
@@ -160,10 +150,9 @@ def test_a_save_writes_only_the_saved_projects_own_series(
     install_network(_net_with_one_load())
     _upload_load_profile(client)
 
-    assert (
-        other_org_client.post(f"/api/projects/{org_b_project}/activate").status_code
-        == 200
-    )
+    assert other_org_client.post(
+        f"/api/projects/{org_b_project}/activate"
+    ).status_code == 200
     _save_as(other_org_client, org_b_project)
 
     user_ts_path = (
@@ -172,7 +161,9 @@ def test_a_save_writes_only_the_saved_projects_own_series(
     if not user_ts_path.exists():
         return  # nothing persisted at all is trivially not a leak
     saved = json.loads(user_ts_path.read_text())
-    leaked = saved.get("loads", {}).get("p_set", {}).get("L1", {}).get("values") or []
+    leaked = (
+        saved.get("loads", {}).get("p_set", {}).get("L1", {}).get("values") or []
+    )
     assert UPLOADED_P_SET not in leaked, (
         f"org A's uploaded values were written into {user_ts_path} — a save "
         f"persisted another tenant's series (got {leaked!r})"
@@ -181,12 +172,8 @@ def test_a_save_writes_only_the_saved_projects_own_series(
 
 # ── 3. a load/activate cannot discard another session's in-flight upload ──────
 
-
 def test_loading_a_project_does_not_discard_another_sessions_upload(
-    client,
-    other_org_client,
-    install_network,
-    org_b_project,
+    client, other_org_client, install_network, org_b_project,
 ):
     """
     The symmetric half of the same defect. ``load_project`` calls
@@ -201,7 +188,9 @@ def test_loading_a_project_does_not_discard_another_sessions_upload(
     install_network(_net_with_one_load())
     _upload_load_profile(client)
 
-    assert other_org_client.get(f"/api/projects/{org_b_project}").status_code == 200
+    assert other_org_client.get(
+        f"/api/projects/{org_b_project}"
+    ).status_code == 200
 
     values = _values_for(_p_set_payload(client), "L1")
     assert values == [UPLOADED_P_SET] * len(SNAPS), (
@@ -211,7 +200,6 @@ def test_loading_a_project_does_not_discard_another_sessions_upload(
 
 
 # ── 4. the store itself is per-context, not per-process ──────────────────────
-
 
 def test_two_project_contexts_do_not_share_one_user_ts_store():
     """
@@ -268,7 +256,6 @@ def test_the_module_level_store_resolves_to_the_active_contexts_own_store():
 
 # ── 5. the lifecycle the per-context move had to preserve ────────────────────
 
-
 def test_re_clustering_a_network_keeps_that_projects_uploaded_profiles():
     """
     ``set_network`` (spatial clustering) replaces the network object for the SAME
@@ -308,10 +295,10 @@ def test_re_clustering_a_network_keeps_that_projects_uploaded_profiles():
         PyPSAService.reset_request_context(token)
 
 
-@pytest.mark.parametrize(
-    "carry,kept", [("same", True), ("copy", True), ("fresh", False)]
-)
-def test_reset_network_carries_the_store_only_within_the_same_workspace(carry, kept):
+@pytest.mark.parametrize("carry,kept", [("same", True), ("copy", True),
+                                        ("fresh", False)])
+def test_reset_network_carries_the_store_only_within_the_same_workspace(
+        carry, kept):
     """
     P33b x #71 (master merge): `reset_network(carry=...)` decides per mode.
     "same" (undo) and "copy" (io import into the open draft) keep the
@@ -336,7 +323,6 @@ def test_reset_network_carries_the_store_only_within_the_same_workspace(carry, k
 
 
 # ── 6. the save reads the store of the context it is saving ──────────────────
-
 
 def test_a_save_persists_the_saved_contexts_series_not_the_active_ones(
     tmp_projects_dir,

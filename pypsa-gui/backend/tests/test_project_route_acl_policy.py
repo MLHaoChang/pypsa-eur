@@ -42,7 +42,6 @@ the routers that act on the session's ACTIVE project (`/api/network/*` and
 the rest) name no project, and their ACL is established once, at `activate`.
 That route is in the checked set below.
 """
-
 from __future__ import annotations
 
 import ast
@@ -91,30 +90,15 @@ UNAMBIGUOUS_PROJECT_ARGS = frozenset({"project_id", "base", "project_name"})
 # does not reach the ACL must be listed here, or it fails.
 _COMPONENT = "a component on the ACTIVE project, whose ACL was established at activate"
 TOOL_NAME_IS_NOT_A_PROJECT: dict[str, str] = {
-    **{
-        t: _COMPONENT
-        for t in (
-            "apply_library_reference",
-            "preview_library_reference",  # LV08 B2b
-            "attach_tariff",
-            "cascade_delete_bus",
-            "create_carrier",
-            "create_component",
-            "delete_component",
-            "delete_timeseries",
-            "delete_vintage_bounds",
-            "explain_investment",
-            "generate_exemplary_timeseries",
-            "get_asset_results",
-            "get_component",
-            "get_timeseries",
-            "set_vintage_bounds",
-            "ui_open_asset_detail",
-            "ui_select_component",
-            "update_component",
-            "upload_timeseries",
-        )
-    },
+    **{t: _COMPONENT for t in (
+        "apply_library_reference", "preview_library_reference",  # LV08 B2b
+        "attach_tariff", "cascade_delete_bus", "create_carrier",
+        "create_component", "delete_component", "delete_timeseries",
+        "delete_vintage_bounds", "explain_investment",
+        "generate_exemplary_timeseries", "get_asset_results", "get_component",
+        "get_timeseries", "set_vintage_bounds", "ui_open_asset_detail",
+        "ui_select_component", "update_component", "upload_timeseries",
+    )},
     "get_library_item": "an org Library item",
     # LV08 B2a: org Library series and items, scoped by the Library ACL.
     "get_library_series": "an org Library series",
@@ -133,7 +117,6 @@ TOOL_NAME_IS_NOT_A_PROJECT: dict[str, str] = {
 
 
 # ── reach ───────────────────────────────────────────────────────────────────
-
 
 def _reaches_acl(fn, depth: int = 0, seen: set | None = None) -> list[str] | None:
     """
@@ -203,7 +186,6 @@ def _dependency_calls(dependant, seen=None):
 
 # ── enumeration ─────────────────────────────────────────────────────────────
 
-
 @lru_cache(maxsize=None)
 def _routes() -> tuple:
     from fastapi.routing import APIRoute
@@ -214,9 +196,7 @@ def _routes() -> tuple:
             out.append((r.path, frozenset(r.methods or ()), r.endpoint, r.dependant))
         elif hasattr(r, "effective_route_contexts"):
             for c in r.effective_route_contexts():
-                out.append(
-                    (c.path, frozenset(c.methods or ()), c.endpoint, c.dependant)
-                )
+                out.append((c.path, frozenset(c.methods or ()), c.endpoint, c.dependant))
     return tuple(out)
 
 
@@ -253,16 +233,11 @@ def _project_routes():
 
 # ── HTTP routes ─────────────────────────────────────────────────────────────
 
-
 def test_the_route_enumeration_is_complete():
     """Guard on the guard: the lazy-router trap would let this pass on nothing."""
     spec = main.app.openapi()
-    openapi = {
-        (m.upper(), p)
-        for p, ops in spec["paths"].items()
-        for m in ops
-        if m.upper() in {"GET", "POST", "PUT", "PATCH", "DELETE"}
-    }
+    openapi = {(m.upper(), p) for p, ops in spec["paths"].items() for m in ops
+               if m.upper() in {"GET", "POST", "PUT", "PATCH", "DELETE"}}
     seen = {(m, path) for path, methods, _e, _d in _routes() for m in methods}
     missing = sorted(openapi - seen)
     assert not missing, f"routes in OpenAPI this file never sees: {missing}"
@@ -274,13 +249,8 @@ def test_every_family_declares_what_name_means():
     `{name}` fails here until someone says what it names. If it names a
     project, every route in it is then held to the ACL below.
     """
-    undeclared = sorted(
-        {
-            _family(p)
-            for p, _m, _e, _d in _routes()
-            if "name" in _path_params(p) and _family(p) not in NAME_MEANS
-        }
-    )
+    undeclared = sorted({_family(p) for p, _m, _e, _d in _routes()
+                         if "name" in _path_params(p) and _family(p) not in NAME_MEANS})
     assert not undeclared, (
         f"these API families use `{{name}}` without declaring what it means: "
         f"{undeclared}. Add them to NAME_MEANS. If it is a project, the ACL test "
@@ -294,11 +264,8 @@ def test_every_project_naming_route_runs_the_project_acl():
     `ensure_project_access` nor an ACL_POLICY reason fails here, which is what
     a route resolving its project with `find_project` alone looks like.
     """
-    missing = sorted(
-        key
-        for key, ep, dep in _project_routes()
-        if key not in ACL_POLICY and _route_acl_chain(ep, dep) is None
-    )
+    missing = sorted(key for key, ep, dep in _project_routes()
+                     if key not in ACL_POLICY and _route_acl_chain(ep, dep) is None)
     assert not missing, (
         "these routes name a project but never run the per-project ACL:\n  "
         + "\n  ".join(f"{m} {p}" for m, p in missing)
@@ -332,22 +299,17 @@ def test_the_verifier_sees_each_way_the_acl_is_reached():
     assert via_dep and "resolve_project" in via_dep, f"ProjectAccessDep path: {via_dep}"
     via_handler = _route_acl_chain(*by_key[("GET", "/api/projects/{name}")])
     assert via_handler, "in-handler `project_registry.resolve_project` (module call)"
-    via_projectdep = _route_acl_chain(
-        *by_key[("GET", "/api/projects/{project_id}/network/meta")]
-    )
+    via_projectdep = _route_acl_chain(*by_key[("GET", "/api/projects/{project_id}/network/meta")])
     assert via_projectdep, "ProjectDep / resolve_project_context"
     from services import chat_tools
 
-    via_proxy = _reaches_acl(
-        inspect.unwrap(chat_tools.DISPATCHERS["campus_cancel_milp"])
-    )
+    via_proxy = _reaches_acl(inspect.unwrap(chat_tools.DISPATCHERS["campus_cancel_milp"]))
     assert via_proxy and via_proxy[1] == "_campus_route", (
         f"a moved dispatcher through its chat_tools proxy: {via_proxy}"
     )
 
 
 # ── chat tools ──────────────────────────────────────────────────────────────
-
 
 def _project_taking_tools():
     from services import chat_tools
@@ -383,29 +345,19 @@ def test_every_project_taking_tool_runs_the_project_acl():
 
 def test_an_unambiguous_project_argument_is_never_waved_through():
     """`project_id`/`base` always mean a project; no entry can excuse them."""
-    excused = sorted(
-        name
-        for name, _fn, params in _project_taking_tools()
-        if name in TOOL_NAME_IS_NOT_A_PROJECT and params & UNAMBIGUOUS_PROJECT_ARGS
-    )
-    assert not excused, (
-        f"these take an unambiguous project arg yet are excused: {excused}"
-    )
+    excused = sorted(name for name, _fn, params in _project_taking_tools()
+                     if name in TOOL_NAME_IS_NOT_A_PROJECT
+                     and params & UNAMBIGUOUS_PROJECT_ARGS)
+    assert not excused, f"these take an unambiguous project arg yet are excused: {excused}"
 
 
 def test_no_tool_name_entry_is_stale_or_redundant():
     tools = {name: fn for name, fn, _p in _project_taking_tools()}
     from services import chat_tools
 
-    gone = sorted(
-        t for t in TOOL_NAME_IS_NOT_A_PROJECT if t not in chat_tools.DISPATCHERS
-    )
-    assert not gone, (
-        f"TOOL_NAME_IS_NOT_A_PROJECT names tools that no longer exist: {gone}"
-    )
-    covered = sorted(
-        t for t in TOOL_NAME_IS_NOT_A_PROJECT if t in tools and _reaches_acl(tools[t])
-    )
+    gone = sorted(t for t in TOOL_NAME_IS_NOT_A_PROJECT if t not in chat_tools.DISPATCHERS)
+    assert not gone, f"TOOL_NAME_IS_NOT_A_PROJECT names tools that no longer exist: {gone}"
+    covered = sorted(t for t in TOOL_NAME_IS_NOT_A_PROJECT if t in tools and _reaches_acl(tools[t]))
     assert not covered, (
         f"these reach the ACL now, so `name` may be a project after all; "
         f"re-check and delete their entries: {covered}"

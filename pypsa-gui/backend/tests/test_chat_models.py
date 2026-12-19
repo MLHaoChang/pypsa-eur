@@ -6,7 +6,6 @@ rather than referencing `DEFAULT_MODEL`, so it did not move when the constants
 did. The literal-scan test below is the one that catches that class of defect;
 asserting the constants alone would pass against a stranded vision path.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -22,7 +21,6 @@ def test_models_are_the_current_generation():
 
 def test_legacy_model_strings_resolve_to_builtin_profiles():
     from services import llm_config
-
     assert llm_config.resolve_legacy_model("claude-sonnet-5").id == "anthropic-sonnet"
     assert llm_config.resolve_legacy_model("claude-opus-5").id == "anthropic-opus"
     # unknown → active profile, not a refusal (documented passthrough contract)

@@ -7,7 +7,6 @@ plant meant to serve it — and the LP answers that with `infeasible` and a
 traceback naming neither. These tests pin the two claims the module is allowed
 to make, and the several it is not.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -65,15 +64,8 @@ def test_multi_port_link_buses_connect_too():
     n = pypsa.Network()
     for bus in ("elec", "h2", "heat"):
         n.add("Bus", bus)
-    n.add(
-        "Link",
-        "electrolyser",
-        bus0="elec",
-        bus1="h2",
-        bus2="heat",
-        p_nom=50.0,
-        efficiency2=0.3,
-    )
+    n.add("Link", "electrolyser", bus0="elec", bus1="h2", bus2="heat",
+          p_nom=50.0, efficiency2=0.3)
     assert A.analyse_topology(n)["n_islands"] == 1
 
 
@@ -119,10 +111,9 @@ def test_an_island_with_no_load_is_no_demand():
 
 def test_a_certain_shortfall_is_reported():
     n = _two_islands()
-    n.generators.loc["gen_b", "p_nom"] = 10.0  # 100 MW of demand
-    island = next(
-        i for i in A.analyse_topology(n)["islands"] if i["verdict"] == "under_capacity"
-    )
+    n.generators.loc["gen_b", "p_nom"] = 10.0     # 100 MW of demand
+    island = next(i for i in A.analyse_topology(n)["islands"]
+                  if i["verdict"] == "under_capacity")
     assert island["peak_load_mw"] == pytest.approx(100.0)
     assert island["nameplate_mw"] == pytest.approx(10.0)
     assert "certain, not indicative" in island["reason"]
@@ -146,7 +137,8 @@ def test_a_store_withdraws_the_shortfall_claim():
     n = _two_islands()
     n.generators.loc["gen_b", "p_nom"] = 10.0
     n.add("Store", "battery", bus="b1", e_nom=500.0)
-    island = next(i for i in A.analyse_topology(n)["islands"] if "b1" in i["buses"])
+    island = next(i for i in A.analyse_topology(n)["islands"]
+                  if "b1" in i["buses"])
     assert island["verdict"] != "under_capacity"
     assert island["nameplate_mw"] == pytest.approx(10.0)
 
@@ -154,7 +146,8 @@ def test_a_store_withdraws_the_shortfall_claim():
 def test_storage_units_count_toward_nameplate():
     n = _two_islands(supply_on_b=False)
     n.add("StorageUnit", "battery", bus="b1", p_nom=250.0)
-    island = next(i for i in A.analyse_topology(n)["islands"] if "b1" in i["buses"])
+    island = next(i for i in A.analyse_topology(n)["islands"]
+                  if "b1" in i["buses"])
     assert island["nameplate_mw"] == pytest.approx(250.0)
     assert island["verdict"] == "ok"
 
@@ -169,13 +162,12 @@ def test_peak_is_taken_per_snapshot_not_per_load():
     """
     n = _two_islands(supply_on_b=False)
     n.add("Load", "load_b2", bus="b1", p_set=0.0)
-    n.loads_t.p_set["load_b"] = pd.Series(
-        [100, 0, 100, 0], index=n.snapshots, dtype=float
-    )
-    n.loads_t.p_set["load_b2"] = pd.Series(
-        [0, 100, 0, 100], index=n.snapshots, dtype=float
-    )
-    island = next(i for i in A.analyse_topology(n)["islands"] if "b1" in i["buses"])
+    n.loads_t.p_set["load_b"] = pd.Series([100, 0, 100, 0], index=n.snapshots,
+                                          dtype=float)
+    n.loads_t.p_set["load_b2"] = pd.Series([0, 100, 0, 100], index=n.snapshots,
+                                           dtype=float)
+    island = next(i for i in A.analyse_topology(n)["islands"]
+                  if "b1" in i["buses"])
     assert island["peak_load_mw"] == pytest.approx(100.0)
 
 
@@ -183,7 +175,8 @@ def test_a_profile_wins_over_the_static_value():
     """It is what PyPSA reads."""
     n = _two_islands(supply_on_b=False)
     n.loads_t.p_set["load_b"] = pd.Series([250.0] * 4, index=n.snapshots)
-    island = next(i for i in A.analyse_topology(n)["islands"] if "b1" in i["buses"])
+    island = next(i for i in A.analyse_topology(n)["islands"]
+                  if "b1" in i["buses"])
     assert island["peak_load_mw"] == pytest.approx(250.0)
 
 
@@ -232,10 +225,8 @@ def test_the_shipped_tool_and_this_module_agree_on_island_count(install_network)
 
     n = _two_islands(supply_on_b=False)
     install_network(n)
-    assert (
-        chat_tools.diagnose_network()["island_count"]
-        == A.analyse_topology(n)["n_islands"]
-    )
+    assert chat_tools.diagnose_network()["island_count"] == \
+        A.analyse_topology(n)["n_islands"]
 
 
 def test_ports_beyond_bus4_connect():
@@ -243,17 +234,8 @@ def test_ports_beyond_bus4_connect():
     n = pypsa.Network()
     for bus in ("elec", "h2", "heat", "o2", "water", "far"):
         n.add("Bus", bus)
-    n.add(
-        "Link",
-        "plant",
-        bus0="elec",
-        bus1="h2",
-        bus2="heat",
-        bus3="o2",
-        bus4="water",
-        bus5="far",
-        p_nom=50.0,
-    )
+    n.add("Link", "plant", bus0="elec", bus1="h2", bus2="heat", bus3="o2",
+          bus4="water", bus5="far", p_nom=50.0)
     report = A.analyse_topology(n)
     assert report["n_islands"] == 1
     assert report["isolated_buses"] == []
@@ -267,7 +249,7 @@ def test_unused_ports_are_not_buses():
     n.add("Link", "multi", bus0="a", bus1="b", bus2="c", p_nom=1.0)
     n.add("Link", "plain", bus0="b", bus1="a", p_nom=1.0)
     assert n.links.at["plain", "bus2"] == ""
-    n.links["bus3"] = float("nan")  # a port column left as NaN
+    n.links["bus3"] = float("nan")            # a port column left as NaN
     report = A.analyse_topology(n)
     assert report["n_islands"] == 1
 

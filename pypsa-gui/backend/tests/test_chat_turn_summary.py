@@ -20,7 +20,6 @@ turn rather than once per attempt or it would pay twice and move the
 breakpoint under itself. A record of WHICH turns went and WHICH tools ran
 recovers the referent, which is the actual failure; better prose does not.
 """
-
 from __future__ import annotations
 
 import collections
@@ -74,13 +73,11 @@ def test_nothing_is_summarised_when_nothing_is_dropped():
 
 
 def test_a_dropped_turn_leaves_a_summary_at_the_head():
-    d = _deque(
-        [
-            _turn("size the battery", "sized it", ["batch_create_components"]),
-            _turn("now solve", "solved"),
-            _turn("show me the cost", "here"),
-        ]
-    )
+    d = _deque([
+        _turn("size the battery", "sized it", ["batch_create_components"]),
+        _turn("now solve", "solved"),
+        _turn("show me the cost", "here"),
+    ])
     chat_service.trim_session_messages(d, max_len=4)
 
     assert chat_service.is_turn_summary(d[0]), "oldest turns vanished without trace"
@@ -90,12 +87,10 @@ def test_a_dropped_turn_leaves_a_summary_at_the_head():
 
 def test_the_summary_names_the_user_messages_that_were_dropped():
     """The referent is what the user lost — 'that generator' has to resolve."""
-    d = _deque(
-        [
-            _turn("size the battery for the German node", "ok"),
-            _turn("keep this one", "ok"),
-        ]
-    )
+    d = _deque([
+        _turn("size the battery for the German node", "ok"),
+        _turn("keep this one", "ok"),
+    ])
     chat_service.trim_session_messages(d, max_len=2)
 
     assert "size the battery for the German node" in d[0]["content"]
@@ -106,12 +101,10 @@ def test_the_summary_names_the_tools_that_ran():
     What the agent DID is as load-bearing as what was said: "put it back"
     is unanswerable without knowing a batch_create ran.
     """
-    d = _deque(
-        [
-            _turn("build it", "done", ["batch_create_components", "run_simulation"]),
-            _turn("later", "ok"),
-        ]
-    )
+    d = _deque([
+        _turn("build it", "done", ["batch_create_components", "run_simulation"]),
+        _turn("later", "ok"),
+    ])
     chat_service.trim_session_messages(d, max_len=2)
 
     assert "batch_create_components" in d[0]["content"]
@@ -167,9 +160,8 @@ def test_the_summary_cannot_grow_without_bound():
     """
     d: collections.deque = collections.deque()
     for i in range(200):
-        d.extend(
-            _turn(f"a fairly wordy user message number {i} " * 4, "ok", [f"tool_{i}"])
-        )
+        d.extend(_turn(f"a fairly wordy user message number {i} " * 4, "ok",
+                       [f"tool_{i}"]))
         chat_service.trim_session_messages(d, max_len=6)
 
     assert len(d[0]["content"]) <= chat_service.TURN_SUMMARY_MAX_CHARS
@@ -181,13 +173,11 @@ def test_trimming_still_never_orphans_a_tool_use():
     assistant tool_use whose tool_result was trimmed away is a 400 from
     Anthropic on the very next request.
     """
-    d = _deque(
-        [
-            _turn("one", "ok", ["run_simulation"]),
-            _turn("two", "ok", ["get_meta"]),
-            _turn("three", "ok"),
-        ]
-    )
+    d = _deque([
+        _turn("one", "ok", ["run_simulation"]),
+        _turn("two", "ok", ["get_meta"]),
+        _turn("three", "ok"),
+    ])
     chat_service.trim_session_messages(d, max_len=4)
 
     open_ids = set()
@@ -209,12 +199,10 @@ def test_the_first_surviving_message_is_one_anthropic_accepts():
     tool_result block as message[0] is rejected. The summary has to be
     plain user text.
     """
-    d = _deque(
-        [
-            _turn("one", "ok", ["run_simulation"]),
-            _turn("two", "ok"),
-        ]
-    )
+    d = _deque([
+        _turn("one", "ok", ["run_simulation"]),
+        _turn("two", "ok"),
+    ])
     chat_service.trim_session_messages(d, max_len=2)
 
     assert d[0]["role"] == "user"

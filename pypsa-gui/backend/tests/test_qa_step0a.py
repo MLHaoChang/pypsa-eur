@@ -10,7 +10,6 @@ reason they are stronger survives with them.
 S0.10 is deliberately absent: it asserts the session-bound active project, which
 is Step 0b.
 """
-
 from __future__ import annotations
 
 import logging
@@ -27,7 +26,6 @@ from tests.conftest import build_network
 
 # ── helpers ─────────────────────────────────────────────────────────────────
 
-
 def _save(client, name: str, install_network, network=None) -> None:
     install_network(network or build_network(), name=name)
     resp = client.post(f"/api/projects/{name}", params={"force": True, "rebind": True})
@@ -35,7 +33,6 @@ def _save(client, name: str, install_network, network=None) -> None:
 
 
 # ── S0.1 — per-router tenant sweep ──────────────────────────────────────────
-
 
 def test_s0_1_cross_tenant_project_routes_return_404_never_403_or_200(
     client, other_org_client, install_network, project_row
@@ -102,7 +99,6 @@ def test_s0_1_cross_tenant_project_routes_return_404_never_403_or_200(
 
 # ── S0.2 — public-path guard ────────────────────────────────────────────────
 
-
 def test_s0_2_auth_public_paths_are_exactly_the_five_known_members():
     """
     S0.2 — the unauthenticated surface is a closed set.
@@ -127,17 +123,13 @@ def test_s0_2b_every_public_path_is_reachable_anonymously(anon_client):
     """The set is not just declared — each member really is open, and a
     non-member really is not."""
     assert anon_client.get("/api/health").status_code == 200
-    assert (
-        anon_client.post(
-            "/api/auth/login", json={"email": "nobody@example.com", "password": "x"}
-        ).status_code
-        == 401
-    )  # reached the handler, not the gate
+    assert anon_client.post(
+        "/api/auth/login", json={"email": "nobody@example.com", "password": "x"}
+    ).status_code == 401  # reached the handler, not the gate
     assert anon_client.get("/api/projects/").status_code == 401
 
 
 # ── S0.3 — name-key collision ───────────────────────────────────────────────
-
 
 def test_s0_3_same_named_projects_in_two_orgs_do_not_share_a_context(
     client, other_org_client, install_network
@@ -173,7 +165,6 @@ def test_s0_3_same_named_projects_in_two_orgs_do_not_share_a_context(
 
 # ── S0.4 — ProjectDep resolves per-org ──────────────────────────────────────
 
-
 def test_s0_4_project_dep_routes_serve_each_org_its_own_data(
     client, other_org_client, install_network
 ):
@@ -197,9 +188,7 @@ def test_s0_4_project_dep_routes_serve_each_org_its_own_data(
     b_meta = other_org_client.get("/api/projects/Shared/network/meta")
     assert a_meta.status_code == 200 and b_meta.status_code == 200
 
-    a_buses = {
-        r["name"] for r in client.get("/api/projects/Shared/network/buses").json()
-    }
+    a_buses = {r["name"] for r in client.get("/api/projects/Shared/network/buses").json()}
     b_buses = {
         r["name"]
         for r in other_org_client.get("/api/projects/Shared/network/buses").json()
@@ -209,7 +198,6 @@ def test_s0_4_project_dep_routes_serve_each_org_its_own_data(
 
 
 # ── S0.5 — changelog tenancy ────────────────────────────────────────────────
-
 
 def test_s0_5_changelog_is_scoped_to_the_reading_org(
     client, other_org_client, install_network, anon_client
@@ -243,7 +231,6 @@ def test_s0_5_changelog_is_scoped_to_the_reading_org(
 
 
 # ── S0.6 — solver log leak ──────────────────────────────────────────────────
-
 
 def test_s0_6_solve_log_excludes_other_threads_but_keeps_pypsa_lines():
     """
@@ -327,7 +314,6 @@ def test_s0_6_solve_log_excludes_other_threads_but_keeps_pypsa_lines():
 
 # ── S0.7 — replica header ───────────────────────────────────────────────────
 
-
 def test_s0_7a_replica_header_is_stable_across_calls(client):
     """
     S0.7 (first half) — STABLE across N calls to a directly-addressed replica.
@@ -363,10 +349,7 @@ def test_s0_7b_replica_header_differs_between_processes():
     backend = Path(__file__).resolve().parent.parent
     other = subprocess.run(
         [sys.executable, "-c", program],
-        cwd=str(backend),
-        capture_output=True,
-        text=True,
-        timeout=120,
+        cwd=str(backend), capture_output=True, text=True, timeout=120,
     )
     assert other.returncode == 0, other.stderr
     assert other.stdout.strip() != security.replica_id(), (
@@ -390,7 +373,6 @@ def test_s0_7c_replica_header_does_not_leak_topology():
 
 
 # ── S0.8 — CSRF ─────────────────────────────────────────────────────────────
-
 
 def test_s0_8_state_changing_routes_reject_a_session_without_a_token(
     client, install_network
@@ -467,7 +449,6 @@ def test_s0_8d_cors_allowlist_has_no_wildcard():
 
 # ── S0.9 — login throttle ───────────────────────────────────────────────────
 
-
 def test_s0_9_repeated_failed_logins_are_throttled(anon_client, seeded_identity):
     """
     S0.9 — N failed logins from one source are throttled after the threshold,
@@ -515,7 +496,6 @@ def test_s0_9_repeated_failed_logins_are_throttled(anon_client, seeded_identity)
 
 # ── S0.11 — foreign keys ────────────────────────────────────────────────────
 
-
 def test_s0_11_sqlite_enforces_on_delete_set_null(_auth_db):
     """
     S0.11 — deleting a parent row nulls `parent_project_id` on SQLite.
@@ -539,41 +519,25 @@ def test_s0_11_sqlite_enforces_on_delete_set_null(_auth_db):
             "PRAGMA foreign_keys is OFF — ON DELETE clauses never fire"
         )
 
-        org = Organization(
-            id=_uuid.uuid4(),
-            name=f"FK Org {_uuid.uuid4()}",
-            created_at=datetime.now(tz=timezone.utc),
-        )
-        owner = User(
-            id=_uuid.uuid4(),
-            email=f"{_uuid.uuid4()}@example.com",
-            password_hash=None,
-            status="active",
-            is_super_admin=False,
-            created_at=datetime.now(tz=timezone.utc),
-        )
+        org = Organization(id=_uuid.uuid4(), name=f"FK Org {_uuid.uuid4()}",
+                           created_at=datetime.now(tz=timezone.utc))
+        owner = User(id=_uuid.uuid4(), email=f"{_uuid.uuid4()}@example.com",
+                     password_hash=None, status="active", is_super_admin=False,
+                     created_at=datetime.now(tz=timezone.utc))
         db.add_all([org, owner])
         db.flush()
 
         parent = Project(
-            id=_uuid.uuid4(),
-            org_id=org.id,
-            name="FKParent",
-            created_by=owner.id,
-            storage_path="/tmp/fk-parent",
-            parent_project_id=None,
+            id=_uuid.uuid4(), org_id=org.id, name="FKParent", created_by=owner.id,
+            storage_path="/tmp/fk-parent", parent_project_id=None,
             created_at=datetime.now(tz=timezone.utc),
             updated_at=datetime.now(tz=timezone.utc),
         )
         db.add(parent)
         db.flush()
         child = Project(
-            id=_uuid.uuid4(),
-            org_id=org.id,
-            name="FKChild",
-            created_by=owner.id,
-            storage_path="/tmp/fk-child",
-            parent_project_id=parent.id,
+            id=_uuid.uuid4(), org_id=org.id, name="FKChild", created_by=owner.id,
+            storage_path="/tmp/fk-child", parent_project_id=parent.id,
             created_at=datetime.now(tz=timezone.utc),
             updated_at=datetime.now(tz=timezone.utc),
         )

@@ -45,7 +45,6 @@ Every ★ test names, in its docstring, the broken variant of ``elcc.py`` it is
 required to FAIL against (spec §6). Those bite checks are run by hand at
 implementation time; the docstring is the record of what was checked.
 """
-
 from __future__ import annotations
 
 import numpy as np
@@ -59,16 +58,8 @@ from services.adequacy.metrics import HOURS_PER_YEAR
 # ── fixtures / helpers ────────────────────────────────────────────────────
 
 
-def _inputs(
-    residual,
-    *,
-    units=(),
-    storage=(),
-    weight=1.0,
-    periods=None,
-    nyears=None,
-    vre_profiles=None,
-) -> "M.MCInputs":
+def _inputs(residual, *, units=(), storage=(), weight=1.0, periods=None,
+            nyears=None, vre_profiles=None) -> "M.MCInputs":
     """An MCInputs built by hand (same helper as ``test_adequacy_mc.py`` — the
     two files are deliberately independent, per the one-file-per-worker rule)."""
     res = np.ascontiguousarray(np.asarray(residual, dtype=np.float64))
@@ -107,9 +98,8 @@ def _inputs(
 # integer load and integer capacities the smallest margin would be 1 MW and the
 # true answer would be 99 — outside the 0.5 MW tolerance, and the test would be
 # asserting the fixture's arithmetic rather than the engine's CRN.
-PERFECT = C.CoptUnit(
-    name="perfect", capacity_mw=100.0, q=0.0, basis="FOR", mttr_hours=10.0
-)
+PERFECT = C.CoptUnit(name="perfect", capacity_mw=100.0, q=0.0,
+                     basis="FOR", mttr_hours=10.0)
 STOCH = (
     C.CoptUnit(name="a", capacity_mw=60.0, q=0.20, basis="FOR", mttr_hours=20.0),
     C.CoptUnit(name="b", capacity_mw=40.0, q=0.10, basis="FOR", mttr_hours=10.0),
@@ -123,7 +113,6 @@ def _crn_inputs():
 
 
 # ── ★ CRN: a perfect unit is worth exactly its nameplate ──────────────────
-
 
 def test_a_perfect_units_elcc_is_its_capacity_under_common_random_numbers():
     """★ T-elcc (clause 1), spec §3 + §6. A q = 0 unit's ELCC equals its
@@ -142,7 +131,8 @@ def test_a_perfect_units_elcc_is_its_capacity_under_common_random_numbers():
     closure) — the answer becomes noise (and half the time the nameplate probe
     itself lands above the baseline and the row degrades to ``not_bracketed``).
     """
-    row = E.elcc_for_asset(_crn_inputs(), "generator", "perfect", seed=4, draws=200)
+    row = E.elcc_for_asset(_crn_inputs(), "generator", "perfect",
+                           seed=4, draws=200)
     assert row["status"] == "ok", row
     assert row["nameplate_mw"] == pytest.approx(100.0)
     tol = E.default_tol_mw(100.0)
@@ -171,15 +161,9 @@ def test_a_full_nameplate_firm_block_dominates_the_asset_on_identical_draws():
     inp = _crn_inputs()
     base = M.mc_adequacy(inp, draws=200, seed=4)
     n = base["n_samples"]
-    at_nameplate = M.mc_adequacy(
-        inp,
-        draws=200,
-        seed=4,
-        cov_target=-1.0,
-        max_draws=n,
-        exclude=frozenset({0}),
-        extra_firm_mw=100.0,
-    )
+    at_nameplate = M.mc_adequacy(inp, draws=200, seed=4, cov_target=-1.0,
+                                 max_draws=n, exclude=frozenset({0}),
+                                 extra_firm_mw=100.0)
     assert at_nameplate["n_samples"] == n
     # Identical in every hour of every draw ⇒ identical means, bit for bit.
     assert at_nameplate["lole_hours"] == base["lole_hours"]
@@ -212,26 +196,19 @@ def test_every_candidate_evaluation_runs_at_the_baselines_draw_count():
 
     E.mc_adequacy = counting
     try:
-        row = E.elcc_for_asset(
-            _crn_inputs(),
-            "generator",
-            "perfect",
-            seed=4,
-            draws=100,
-            cov_target=1e-9,
-            max_draws=400,
-            batch=100,
-        )
+        row = E.elcc_for_asset(_crn_inputs(), "generator", "perfect",
+                               seed=4, draws=100, cov_target=1e-9,
+                               max_draws=400, batch=100)
     finally:
         E.mc_adequacy = real
 
     assert row["status"] == "ok", row
     baseline, *candidates = seen
-    assert baseline["n"] == 400, baseline  # the baseline DID adapt
-    assert len(candidates) >= 8, len(candidates)  # bracket probes + bisection
+    assert baseline["n"] == 400, baseline          # the baseline DID adapt
+    assert len(candidates) >= 8, len(candidates)   # bracket probes + bisection
     for call in candidates:
         assert call["n"] == baseline["n"], call
-        assert call["kw"]["seed"] == 4, call  # same seed, every time
+        assert call["kw"]["seed"] == 4, call       # same seed, every time
         assert call["kw"]["max_draws"] == baseline["n"], call
 
 
@@ -255,21 +232,16 @@ _LADDER = np.array([160.0 + 4.0 * k for k in range(10)])
 _CALM_MW, _WINDY_MW = 10.0, 100.0
 WIND_PROFILE = np.concatenate([np.full(10, _CALM_MW), np.full(10, _WINDY_MW)])
 GROSS_LOAD = np.concatenate([_LADDER, _LADDER])
-FIRM150 = (
-    C.CoptUnit(name="firm", capacity_mw=150.0, q=0.0, basis="FOR", mttr_hours=10.0),
-)
+FIRM150 = (C.CoptUnit(name="firm", capacity_mw=150.0, q=0.0, basis="FOR",
+                      mttr_hours=10.0),)
 
 
 def _wind_inputs(n_farms: int):
     """``n_farms`` identical must-take farms netted out of the residual."""
     names = [f"w{i + 1}" for i in range(n_farms)]
     residual = GROSS_LOAD - n_farms * WIND_PROFILE
-    return _inputs(
-        residual,
-        units=FIRM150,
-        nyears=1.0,
-        vre_profiles={nm: WIND_PROFILE.copy() for nm in names},
-    )
+    return _inputs(residual, units=FIRM150, nyears=1.0,
+                   vre_profiles={nm: WIND_PROFILE.copy() for nm in names})
 
 
 def test_the_second_wind_tranche_earns_less_than_the_first():
@@ -301,7 +273,7 @@ def test_the_second_wind_tranche_earns_less_than_the_first():
 
     for row in (first, second):
         assert row["status"] == "ok", row
-        assert row["nameplate_mw"] == pytest.approx(100.0)  # peak must-take
+        assert row["nameplate_mw"] == pytest.approx(100.0)   # peak must-take
     assert first["baseline_lole_h"] == pytest.approx(9.0)
     assert second["baseline_lole_h"] == pytest.approx(7.0)
 
@@ -342,20 +314,14 @@ def test_portfolio_credit_is_not_the_sum_of_marginal_credits():
     inequality flips.
     """
     inp = _wind_inputs(2)
-    marginal = [
-        E.elcc_for_asset(inp, "vre", nm, seed=0, draws=8)["elcc_mw"]
-        for nm in ("w1", "w2")
-    ]
+    marginal = [E.elcc_for_asset(inp, "vre", nm, seed=0, draws=8)["elcc_mw"]
+                for nm in ("w1", "w2")]
 
     from dataclasses import replace
-
     portfolio = E.elcc_of_removal(
         inp,
         reduced=replace(inp, residual=inp.residual + 2.0 * WIND_PROFILE),
-        nameplate_mw=200.0,
-        seed=0,
-        draws=8,
-    )
+        nameplate_mw=200.0, seed=0, draws=8)
 
     assert portfolio["status"] == "ok", portfolio
     assert abs(portfolio["elcc_mw"] - 34.0) <= E.default_tol_mw(200.0)
@@ -366,9 +332,8 @@ def test_portfolio_credit_is_not_the_sum_of_marginal_credits():
 
 # ── ★ battery credit: long event vs short events ─────────────────────────
 
-BATT = M.StorageSpec(
-    name="batt", p_nom_mw=50.0, e_nom_mwh=200.0, eff_store=1.0, eff_dispatch=1.0
-)
+BATT = M.StorageSpec(name="batt", p_nom_mw=50.0, e_nom_mwh=200.0,
+                     eff_store=1.0, eff_dispatch=1.0)
 
 
 def test_a_battery_on_a_long_event_earns_less_than_its_power_rating():
@@ -392,9 +357,8 @@ def test_a_battery_on_a_long_event_earns_less_than_its_power_rating():
     becomes 10, and the credit collapses to 0 MW.
     """
     inp = _inputs([20.0] * 10, storage=(BATT,), nyears=1.0)
-    row = E.elcc_for_asset(
-        inp, "storage_unit", "batt", seed=0, draws=4, initial_soc_frac=0.5
-    )
+    row = E.elcc_for_asset(inp, "storage_unit", "batt", seed=0, draws=4,
+                           initial_soc_frac=0.5)
 
     assert row["status"] == "ok", row
     assert row["nameplate_mw"] == pytest.approx(50.0)
@@ -427,11 +391,11 @@ def test_a_battery_on_short_events_earns_its_full_power_rating():
     bracket) — the answer is unchanged here but ``elcc_share`` becomes 0.25 and
     the "full credit" claim silently disappears from the payload.
     """
-    residual = [50.0, 50.0, -50.0, -50.0, -50.0, -50.0, 50.0, 50.0, 300.0, 300.0]
+    residual = [50.0, 50.0, -50.0, -50.0, -50.0, -50.0, 50.0, 50.0, 300.0,
+                300.0]
     inp = _inputs(residual, storage=(BATT,), nyears=1.0)
-    row = E.elcc_for_asset(
-        inp, "storage_unit", "batt", seed=0, draws=4, initial_soc_frac=0.5
-    )
+    row = E.elcc_for_asset(inp, "storage_unit", "batt", seed=0, draws=4,
+                           initial_soc_frac=0.5)
 
     assert row["status"] == "ok", row
     assert row["baseline_lole_h"] == pytest.approx(2.0)
@@ -440,7 +404,6 @@ def test_a_battery_on_short_events_earns_its_full_power_rating():
 
 
 # ── ★ honest refusals ────────────────────────────────────────────────────
-
 
 def test_a_shortfall_free_baseline_refuses_to_state_a_credit():
     """★ T-elcc (clause 4): baseline LOLE at or below the resolution floor →
@@ -471,12 +434,8 @@ def test_a_shortfall_free_baseline_refuses_to_state_a_credit():
     """
     all_clear = _inputs(
         [70.0] * 168,
-        units=(
-            C.CoptUnit(
-                name="huge", capacity_mw=500.0, q=0.0, basis="FOR", mttr_hours=10.0
-            ),
-        ),
-    )
+        units=(C.CoptUnit(name="huge", capacity_mw=500.0, q=0.0, basis="FOR",
+                          mttr_hours=10.0),))
     row = E.elcc_for_asset(all_clear, "generator", "huge", seed=0, draws=50)
     assert row["status"] == "unidentifiable"
     assert row["elcc_mw"] is None and row["elcc_share"] is None
@@ -488,16 +447,13 @@ def test_a_shortfall_free_baseline_refuses_to_state_a_credit():
     # (b) positive, but under the floor at this draw count.
     rare = _inputs(
         [100.0] * 168,
-        units=(
-            C.CoptUnit(
-                name="rare", capacity_mw=100.0, q=1.2e-4, basis="FOR", mttr_hours=1.0
-            ),
-        ),
-    )
-    floor = 1.0 / 50  # min positive weight (1.0) / n draws
+        units=(C.CoptUnit(name="rare", capacity_mw=100.0, q=1.2e-4, basis="FOR",
+                          mttr_hours=1.0),))
+    floor = 1.0 / 50                      # min positive weight (1.0) / n draws
     # seed=1 pinned: exactly one shortfall hour in 50 draws (seed-hunted, so
     # the assertion is deterministic, not statistical).
-    thin = E.elcc_for_asset(rare, "generator", "rare", seed=1, draws=50, max_draws=50)
+    thin = E.elcc_for_asset(rare, "generator", "rare", seed=1, draws=50,
+                            max_draws=50)
     assert 0.0 < thin["baseline_lole_h"] <= floor, (thin, floor)
     assert thin["status"] == "unidentifiable", thin
     assert thin["elcc_mw"] is None and thin["elcc_share"] is None
@@ -523,9 +479,8 @@ def test_a_bracket_that_cannot_restore_the_baseline_is_reported_not_bracketed():
     nameplate with ``status="ok"`` when the top probe fails) — the row then
     reports 40 MW of credit for an asset the bracket never priced.
     """
-    row = E.elcc_of_removal(
-        _crn_inputs(), nameplate_mw=40.0, exclude=frozenset({0}), seed=4, draws=200
-    )
+    row = E.elcc_of_removal(_crn_inputs(), nameplate_mw=40.0,
+                            exclude=frozenset({0}), seed=4, draws=200)
     assert row["status"] == "not_bracketed"
     assert row["elcc_mw"] is None and row["elcc_share"] is None
     assert row["nameplate_mw"] == pytest.approx(40.0)
@@ -546,16 +501,10 @@ def test_vre_is_rejected_for_an_occurrence_bearing_name():
     BROKEN VARIANT (bite): drop the membership check — the call succeeds and
     returns a credit for an asset that is in the model twice.
     """
-    units = (
-        C.CoptUnit(
-            name="windfarm", capacity_mw=100.0, q=0.05, basis="FOR", mttr_hours=10.0
-        ),
-    ) + STOCH
-    inp = _inputs(
-        np.linspace(155.0, 165.0, 168),
-        units=units,
-        vre_profiles={"windfarm": np.full(168, 40.0)},
-    )
+    units = (C.CoptUnit(name="windfarm", capacity_mw=100.0, q=0.05,
+                        basis="FOR", mttr_hours=10.0),) + STOCH
+    inp = _inputs(np.linspace(155.0, 165.0, 168), units=units,
+                  vre_profiles={"windfarm": np.full(168, 40.0)})
     with pytest.raises(ValueError) as e:
         E.elcc_for_asset(inp, "vre", "windfarm", seed=0, draws=50)
     msg = str(e.value)
@@ -580,42 +529,24 @@ def test_unknown_names_raise_keyerror_for_the_routes_404():
 
 # ── the row contract the endpoint serialises ─────────────────────────────
 
-
 def test_the_row_shape_is_the_same_whatever_the_status():
     """Spec §3's row, plus ``reason`` (the panel renders status rows' reasons,
     spec §5). Every key present in every outcome — a payload whose shape
     depends on the answer is a payload the frontend has to branch on."""
-    keys = {
-        "kind",
-        "name",
-        "nameplate_mw",
-        "elcc_mw",
-        "elcc_share",
-        "status",
-        "reason",
-        "baseline_lole_h",
-        "baseline_lole_ci",
-    }
-    ok = E.elcc_for_asset(_crn_inputs(), "generator", "perfect", seed=4, draws=100)
+    keys = {"kind", "name", "nameplate_mw", "elcc_mw", "elcc_share", "status",
+            "reason", "baseline_lole_h", "baseline_lole_ci"}
+    ok = E.elcc_for_asset(_crn_inputs(), "generator", "perfect", seed=4,
+                          draws=100)
     refused = E.elcc_for_asset(
-        _inputs(
-            [70.0] * 168,
-            units=(
-                C.CoptUnit(
-                    name="huge", capacity_mw=500.0, q=0.0, basis="FOR", mttr_hours=10.0
-                ),
-            ),
-        ),
-        "generator",
-        "huge",
-        seed=0,
-        draws=50,
-    )
+        _inputs([70.0] * 168,
+                units=(C.CoptUnit(name="huge", capacity_mw=500.0, q=0.0,
+                                  basis="FOR", mttr_hours=10.0),)),
+        "generator", "huge", seed=0, draws=50)
     for row in (ok, refused):
         assert set(row) == keys, sorted(set(row) ^ keys)
         assert isinstance(row["baseline_lole_ci"], tuple)
         assert len(row["baseline_lole_ci"]) == 2
-    assert ok["reason"] is None  # nothing to explain
+    assert ok["reason"] is None                    # nothing to explain
     assert refused["reason"] is not None
     assert E.MAX_ELCC_ASSETS == 10
 
@@ -631,12 +562,12 @@ def test_the_tolerance_default_scales_with_the_nameplate_and_has_a_floor():
     # An explicit tolerance overrides, and a tighter one may only move the
     # answer toward the true smallest Δ (which is 20 MW on this fixture).
     inp = _inputs([20.0] * 10, storage=(BATT,), nyears=1.0)
-    tight = E.elcc_for_asset(
-        inp, "storage_unit", "batt", seed=0, draws=4, tol_mw=0.01, initial_soc_frac=0.5
-    )
+    tight = E.elcc_for_asset(inp, "storage_unit", "batt", seed=0, draws=4,
+                             tol_mw=0.01, initial_soc_frac=0.5)
     assert abs(tight["elcc_mw"] - 20.0) <= 0.01
     with pytest.raises(ValueError):
-        E.elcc_for_asset(inp, "storage_unit", "batt", seed=0, draws=4, tol_mw=0.0)
+        E.elcc_for_asset(inp, "storage_unit", "batt", seed=0, draws=4,
+                         tol_mw=0.0)
 
 
 def test_an_asset_that_carries_no_credit_is_reported_as_exactly_zero():
@@ -651,9 +582,8 @@ def test_an_asset_that_carries_no_credit_is_reported_as_exactly_zero():
     LOLE, not about the battery's worth in EUE.
     """
     inp = _inputs([300.0], storage=(BATT,), nyears=1.0)
-    row = E.elcc_for_asset(
-        inp, "storage_unit", "batt", seed=0, draws=4, initial_soc_frac=0.5
-    )
+    row = E.elcc_for_asset(inp, "storage_unit", "batt", seed=0, draws=4,
+                           initial_soc_frac=0.5)
     assert row["status"] == "ok", row
     assert row["elcc_mw"] == 0.0
     assert row["elcc_share"] == 0.0
@@ -669,10 +599,8 @@ def test_an_asset_that_carries_no_credit_is_reported_as_exactly_zero():
 # thermal unit each marginal saturates at its own bracket ceiling.
 
 H20 = 20
-_A = np.zeros(H20)
-_A[:10] = 1.0  # farm A: hours 0–9
-_B = np.zeros(H20)
-_B[10:] = 1.0  # farm B: hours 10–19
+_A = np.zeros(H20); _A[:10] = 1.0          # farm A: hours 0–9
+_B = np.zeros(H20); _B[10:] = 1.0          # farm B: hours 10–19
 NONOVERLAP_CAP = 100.0
 NONOVERLAP_LOAD = 250.0
 
@@ -682,36 +610,21 @@ def _nonoverlap_inputs(n_units: int):
     250 MW load, against ``n_units`` × 30 MW at q = 0.15, MTTR 20 h."""
     prof = {"a": _A * NONOVERLAP_CAP, "b": _B * NONOVERLAP_CAP}
     tot = prof["a"] + prof["b"]
-    units = tuple(
-        C.CoptUnit(
-            name=f"u{i}",
-            capacity_mw=30.0,
-            q=0.15,
-            basis="EFORd",
-            mttr_hours=20.0,
-            source="asset",
-        )
-        for i in range(n_units)
-    )
-    return M.MCInputs(
-        units=units,
-        residual=np.maximum(NONOVERLAP_LOAD - tot, 0.0),
-        weights=np.ones(H20),
-        periods=(("ALL", 0, H20),),
-        storage=(),
-        nyears=1.0,
-        vre_profiles=prof,
-    ), tot
+    units = tuple(C.CoptUnit(name=f"u{i}", capacity_mw=30.0, q=0.15,
+                             basis="EFORd", mttr_hours=20.0, source="asset")
+                  for i in range(n_units))
+    return M.MCInputs(units=units,
+                      residual=np.maximum(NONOVERLAP_LOAD - tot, 0.0),
+                      weights=np.ones(H20), periods=(("ALL", 0, H20),),
+                      storage=(), nyears=1.0, vre_profiles=prof), tot
 
 
-@pytest.mark.parametrize(
-    "n_units, marg_each, portfolio",
-    [
-        (5, 60.15625, 100.0),  # tight: shared-hour LOLE trades some back
-        (6, 100.0, 100.0),  # +30 MW slack: each marginal at its own ceiling
-    ],
-)
-def test_a_sum_of_marginals_can_OVERSTATE_the_portfolio(n_units, marg_each, portfolio):
+@pytest.mark.parametrize("n_units, marg_each, portfolio", [
+    (5, 60.15625, 100.0),      # tight: shared-hour LOLE trades some back
+    (6, 100.0, 100.0),         # +30 MW slack: each marginal at its own ceiling
+])
+def test_a_sum_of_marginals_can_OVERSTATE_the_portfolio(n_units, marg_each,
+                                                         portfolio):
     """★ Non-overlapping members: the sum of last-in credits OVERSTATES the
     portfolio — 120.31 vs 100.00 at zero slack, 200 vs 100 at +30 MW — and
     the overstatement GROWS as the fleet loosens. Pins the exact values so
@@ -726,17 +639,14 @@ def test_a_sum_of_marginals_can_OVERSTATE_the_portfolio(n_units, marg_each, port
 
     inp, tot = _nonoverlap_inputs(n_units)
     tol = E.default_tol_mw(float(tot.max()))
-    marg = {nm: E.elcc_for_asset(inp, "vre", nm, seed=0, draws=64) for nm in ("a", "b")}
+    marg = {nm: E.elcc_for_asset(inp, "vre", nm, seed=0, draws=64)
+            for nm in ("a", "b")}
     for nm, r in marg.items():
         assert r["status"] == "ok", (nm, r)
         assert abs(r["elcc_mw"] - marg_each) <= tol, (nm, r["elcc_mw"])
     port = E.elcc_of_removal(
-        inp,
-        reduced=replace(inp, residual=inp.residual + tot),
-        nameplate_mw=float(tot.max()),
-        seed=0,
-        draws=64,
-    )
+        inp, reduced=replace(inp, residual=inp.residual + tot),
+        nameplate_mw=float(tot.max()), seed=0, draws=64)
     assert port["status"] == "ok", port
     assert abs(port["elcc_mw"] - portfolio) <= tol, port["elcc_mw"]
     s = sum(r["elcc_mw"] for r in marg.values())

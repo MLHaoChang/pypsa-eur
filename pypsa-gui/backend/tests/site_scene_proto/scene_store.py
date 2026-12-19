@@ -1,6 +1,5 @@
 """SC-01a promoted this prototype module to production: `services.site_scene.store`.
 This alias keeps the SC-00 N tests running against the production code."""
-
 import sys
 
 from services.site_scene import store as _production

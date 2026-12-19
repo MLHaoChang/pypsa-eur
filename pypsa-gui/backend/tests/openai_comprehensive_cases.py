@@ -1,5 +1,4 @@
 """Schema-derived API-contract inputs, enhanced by captured offline samples."""
-
 import inspect
 import json
 from pathlib import Path
@@ -27,15 +26,10 @@ def minimal_value(schema, key=""):
     if isinstance(kind, list):
         kind = next((k for k in kind if k != "null"), "null")
     if kind == "object":
-        return {
-            k: minimal_value(schema.get("properties", {}).get(k, {}), k)
-            for k in schema.get("required", [])
-        }
+        return {k: minimal_value(schema.get("properties", {}).get(k, {}), k)
+                for k in schema.get("required", [])}
     if kind == "array":
-        return [
-            minimal_value(schema.get("items", {}), key)
-            for _ in range(schema.get("minItems", 0))
-        ]
+        return [minimal_value(schema.get("items", {}), key) for _ in range(schema.get("minItems", 0))]
     if kind == "boolean":
         return False
     if kind == "null":
@@ -45,20 +39,12 @@ def minimal_value(schema, key=""):
     if schema.get("pattern") == "^[0-9a-f]{64}$":
         # A contract sample must satisfy the same digest shape as a real call.
         return "0" * 64
-    values = {
-        "component_class": "Bus",
-        "name": "B1",
-        "new_name": "B3",
-        "start": "2026-01-01T00:00:00",
-        "end": "2026-01-01T02:00:00",
-        "workflow_id": "build-network",
-        "step": "components",
-        "csv_content": "snapshot,value\n2026-01-01,1\n",
-    }
+    values = {"component_class": "Bus", "name": "B1", "new_name": "B3",
+              "start": "2026-01-01T00:00:00", "end": "2026-01-01T02:00:00",
+              "workflow_id": "build-network", "step": "components",
+              "csv_content": "snapshot,value\n2026-01-01,1\n"}
     value = values.get(key, "eA==" if "b64" in key else "fixture")
-    return value.ljust(schema.get("minLength", 0), "x")[
-        : schema.get("maxLength", len(value))
-    ]
+    return value.ljust(schema.get("minLength", 0), "x")[:schema.get("maxLength", len(value))]
 
 
 def contract_arguments(tool, capture_path="/tmp/tool-handler-coverage.json"):
@@ -68,12 +54,7 @@ def contract_arguments(tool, capture_path="/tmp/tool-handler-coverage.json"):
     candidates = []
     path = Path(capture_path)
     if path.is_file():
-        candidates = (
-            json.loads(path.read_text())
-            .get("tools", {})
-            .get(tool["name"], {})
-            .get("samples", [])
-        )
+        candidates = json.loads(path.read_text()).get("tools", {}).get(tool["name"], {}).get("samples", [])
     for args in candidates + [minimal_value(schema)]:
         if list(validator.iter_errors(args)):
             continue
@@ -82,9 +63,7 @@ def contract_arguments(tool, capture_path="/tmp/tool-handler-coverage.json"):
         except TypeError:
             continue
         return args
-    raise ValueError(
-        f"No schema- and signature-compatible arguments for {tool['name']}"
-    )
+    raise ValueError(f"No schema- and signature-compatible arguments for {tool['name']}")
 
 
 def canonical_arguments(handler, args):

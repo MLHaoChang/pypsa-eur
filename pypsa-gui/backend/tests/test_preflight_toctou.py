@@ -36,7 +36,6 @@ solve already holding the lock makes the route answer `deferred` instantly
 rather than block the UI for its whole duration, which is why the route never
 took the lock before; a solve arriving mid-validation waits one validation.
 """
-
 from __future__ import annotations
 
 import threading
@@ -55,7 +54,8 @@ def _network() -> pypsa.Network:
     n.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
     n.add("Bus", "b", carrier="AC")
     n.add("Carrier", "gas")
-    n.add("Generator", "g", bus="b", carrier="gas", p_nom=200.0, marginal_cost=10.0)
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=200.0,
+          marginal_cost=10.0)
     n.add("Load", "l", bus="b", p_set=100.0)
     return n
 
@@ -72,10 +72,12 @@ def test_preflight_answers_normally_when_nothing_is_running(install_network):
     out = SIM.preflight()
     assert out.get("deferred") is not True
     assert isinstance(out["issues"], list)
-    assert out["errors"] == sum(1 for i in out["issues"] if i["severity"] == "error")
+    assert out["errors"] == sum(1 for i in out["issues"]
+                                if i["severity"] == "error")
 
 
-def test_preflight_defers_when_a_solver_worker_is_alive(install_network, monkeypatch):
+def test_preflight_defers_when_a_solver_worker_is_alive(install_network,
+                                                        monkeypatch):
     """Gate 1, the pre-existing guard, still fires first."""
     install_network(_network())
     monkeypatch.setattr(SIM, "_solver_in_flight", lambda: True)
@@ -85,8 +87,7 @@ def test_preflight_defers_when_a_solver_worker_is_alive(install_network, monkeyp
 
 
 def test_preflight_defers_when_the_lock_is_held_and_no_worker_is_registered(
-    install_network,
-):
+        install_network):
     """★ Gate 3 — THE window. Another thread holds the mutation lock while
     `_solver_in_flight()` is False at every check: the shape of a worker
     that `force_reset` disowned, and of any mutation the worker registry
@@ -167,7 +168,8 @@ def test_preflight_defers_while_an_adequacy_study_is_running(install_network):
     state = PyPSAService.get_solver_state()
     key = STUDY.STUDY_KEYS[0]
     stop = threading.Event()
-    worker = threading.Thread(target=stop.wait, kwargs={"timeout": 10.0}, daemon=True)
+    worker = threading.Thread(target=stop.wait, kwargs={"timeout": 10.0},
+                              daemon=True)
     worker.start()
     prev = state.get(key)
     state[key] = {"status": "running", "thread": worker}
@@ -188,8 +190,7 @@ def test_preflight_defers_while_an_adequacy_study_is_running(install_network):
 
 
 def test_the_deferred_answer_still_distinguishes_a_stuck_abort(
-    install_network, monkeypatch
-):
+        install_network, monkeypatch):
     """The two remediations stay distinct: a solve aborted but still in
     native solver code needs a backend restart, and the route says so rather
     than telling the user to wait. Status is saved and RESTORED, not reset
@@ -209,8 +210,7 @@ def test_the_deferred_answer_still_distinguishes_a_stuck_abort(
 
 
 def test_validation_reads_the_scaled_demand_from_a_copy_and_writes_nothing(
-    install_network,
-):
+        install_network):
     """★ The half of the finding that bounds its severity — pinned on the
     branch that actually matters. The first version of this test used
     `SolverConfig()` on a flat index, where `lp_demand_frame` returns the
@@ -231,22 +231,20 @@ def test_validation_reads_the_scaled_demand_from_a_copy_and_writes_nothing(
     n = pypsa.Network()
     idx = pd.MultiIndex.from_product(
         [[2030, 2040], pd.date_range("2030-01-01", periods=3, freq="h")],
-        names=["period", "timestep"],
-    )
+        names=["period", "timestep"])
     n.set_snapshots(idx)
     n.investment_periods = [2030, 2040]
     n.add("Bus", "b", carrier="AC")
     n.add("Carrier", "gas")
-    n.add("Generator", "g", bus="b", carrier="gas", p_nom=200.0, marginal_cost=10.0)
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=200.0,
+          marginal_cost=10.0)
     n.add("Load", "l", bus="b", p_set=100.0)
     n.loads_t.p_set = pd.DataFrame({"l": [100.0] * 6}, index=n.snapshots)
     install_network(n)
 
-    cfg = SolverConfig(
-        multi_investment_periods=True,
-        investment_periods=[2030, 2040],
-        load_scalers={"2030": 1.25},
-    )
+    cfg = SolverConfig(multi_investment_periods=True,
+                       investment_periods=[2030, 2040],
+                       load_scalers={"2030": 1.25})
     before = n.loads_t.p_set.copy(deep=True)
 
     got = lp_demand_frame(n, cfg)

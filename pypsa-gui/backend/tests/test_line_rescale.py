@@ -12,31 +12,19 @@ Length stays automatic — it follows from coordinates. Impedance is a modelling
 choice and is never written without consent, so these endpoints PREVIEW and a
 separate one applies.
 """
-
 from __future__ import annotations
 
 
 def _bus(client, name, x, y):
-    r = client.post(
-        "/api/network/buses", json={"name": name, "v_nom": 380.0, "x": x, "y": y}
-    )
+    r = client.post("/api/network/buses", json={"name": name, "v_nom": 380.0, "x": x, "y": y})
     assert r.status_code == 201, r.text
 
 
 def _line(client, name, bus0, bus1, length, r_ohm, x_ohm, b_s):
-    resp = client.post(
-        "/api/network/lines",
-        json={
-            "name": name,
-            "bus0": bus0,
-            "bus1": bus1,
-            "length": length,
-            "r": r_ohm,
-            "x": x_ohm,
-            "b": b_s,
-            "s_nom": 500.0,
-        },
-    )
+    resp = client.post("/api/network/lines", json={
+        "name": name, "bus0": bus0, "bus1": bus1, "length": length,
+        "r": r_ohm, "x": x_ohm, "b": b_s, "s_nom": 500.0,
+    })
     assert resp.status_code == 201, resp.text
 
 
@@ -91,37 +79,24 @@ def test_apply_writes_only_the_named_lines(client):
     _line(client, "L1", "COLOGNE", "BERLIN", 1.0, 3.0, 17.5, 0.00015)
     _line(client, "L2", "COLOGNE", "BERLIN", 1.0, 9.0, 21.0, 0.00030)
 
-    r = client.post(
-        "/api/network/lines/rescale_impedances",
-        json={
-            "lines": [{"name": "L1", "r": 100.0, "x": 200.0, "b": 0.5}],
-        },
-    )
+    r = client.post("/api/network/lines/rescale_impedances", json={
+        "lines": [{"name": "L1", "r": 100.0, "x": 200.0, "b": 0.5}],
+    })
     assert r.status_code == 200, r.text
     assert r.json() == {"updated": 1, "skipped": []}
 
     after = _lines(client)
     assert (after["L1"]["r"], after["L1"]["x"], after["L1"]["b"]) == (100.0, 200.0, 0.5)
-    assert (after["L2"]["r"], after["L2"]["x"], after["L2"]["b"]) == (
-        9.0,
-        21.0,
-        0.00030,
-    )
+    assert (after["L2"]["r"], after["L2"]["x"], after["L2"]["b"]) == (9.0, 21.0, 0.00030)
 
 
 def test_apply_reports_an_unknown_line_instead_of_creating_it(client):
     _bus(client, "COLOGNE", 6.960, 50.938)
-    r = client.post(
-        "/api/network/lines/rescale_impedances",
-        json={
-            "lines": [{"name": "GHOST", "r": 1.0, "x": 2.0, "b": 3.0}],
-        },
-    )
+    r = client.post("/api/network/lines/rescale_impedances", json={
+        "lines": [{"name": "GHOST", "r": 1.0, "x": 2.0, "b": 3.0}],
+    })
     assert r.status_code == 200, r.text
-    assert r.json() == {
-        "updated": 0,
-        "skipped": [{"name": "GHOST", "reason": "unknown-line"}],
-    }
+    assert r.json() == {"updated": 0, "skipped": [{"name": "GHOST", "reason": "unknown-line"}]}
     assert "GHOST" not in _lines(client)
 
 
@@ -135,14 +110,9 @@ def test_a_zero_length_line_is_reported_not_guessed(client):
     _bus(client, "COLOGNE", 6.960, 50.938)
     _bus(client, "BERLIN", 13.405, 52.520)
     _line(client, "L1", "COLOGNE", "BERLIN", 1.0, 3.0, 17.5, 0.00015)
-    r = client.put(
-        "/api/network/lines/L1",
-        json={"name": "L1", "bus0": "COLOGNE", "bus1": "BERLIN", "length": 0.0},
-    )
+    r = client.put("/api/network/lines/L1", json={"name": "L1", "bus0": "COLOGNE", "bus1": "BERLIN", "length": 0.0})
     assert r.status_code == 200, r.text
-    assert _lines(client)["L1"]["length"] == 0.0, (
-        "setup failed: length is not actually 0"
-    )
+    assert _lines(client)["L1"]["length"] == 0.0, "setup failed: length is not actually 0"
 
     body = client.post("/api/network/lines/recalculate_lengths").json()
     (prev,) = body["rescale"]
@@ -165,15 +135,9 @@ def test_moving_a_bus_previews_its_connected_lines(client):
     _bus(client, "BERLIN", 13.405, 52.520)
     _line(client, "L1", "COLOGNE", "BERLIN", 1.0, 3.0, 17.5, 0.00015)
 
-    r = client.put(
-        "/api/network/buses/BERLIN",
-        json={
-            "name": "BERLIN",
-            "v_nom": 380.0,
-            "x": 2.35,
-            "y": 48.86,  # -> Paris
-        },
-    )
+    r = client.put("/api/network/buses/BERLIN", json={
+        "name": "BERLIN", "v_nom": 380.0, "x": 2.35, "y": 48.86,   # -> Paris
+    })
     assert r.status_code == 200, r.text
     (prev,) = r.json()["rescale"]
     assert prev["name"] == "L1"
@@ -207,20 +171,14 @@ def test_shrinking_a_line_reports_the_positive_magnitude(client):
     assert old_length > 900.0
 
     # Move ROME to Berlin's position -- much closer to Cologne (~477 km).
-    r = client.put(
-        "/api/network/buses/ROME",
-        json={
-            "name": "ROME",
-            "v_nom": 380.0,
-            "x": 13.405,
-            "y": 52.520,
-        },
-    )
+    r = client.put("/api/network/buses/ROME", json={
+        "name": "ROME", "v_nom": 380.0, "x": 13.405, "y": 52.520,
+    })
     assert r.status_code == 200, r.text
     (prev,) = r.json()["rescale"]
     assert prev["name"] == "L1"
     assert prev["old_length"] == old_length
-    assert prev["new_length"] < old_length  # genuinely shrank
+    assert prev["new_length"] < old_length            # genuinely shrank
     ratio = prev["new_length"] / prev["old_length"]
     assert ratio < 1.0
 
@@ -231,9 +189,7 @@ def test_shrinking_a_line_reports_the_positive_magnitude(client):
     assert prev["rel_change"] > 0.05
 
 
-def test_moving_a_bus_logs_the_true_rewrite_count_even_for_a_zero_impedance_line(
-    client, session_ctx
-):
+def test_moving_a_bus_logs_the_true_rewrite_count_even_for_a_zero_impedance_line(client, session_ctx):
     # _recompute_lengths_for_bus rewrites `length` for every line it touches,
     # but _impedance_preview only returns an entry when the line's impedance
     # is non-zero (an all-zero line has nothing to rescale). The changelog
@@ -259,26 +215,17 @@ def test_moving_a_bus_logs_the_true_rewrite_count_even_for_a_zero_impedance_line
     # quietly start passing for a different reason than the one it exists
     # to pin.
     before_line = _lines(client)["L1"]
-    assert (before_line["r"], before_line["x"], before_line["b"]) == (0.0, 0.0, 0.0), (
+    assert (before_line["r"], before_line["x"], before_line["b"]) == (0.0, 0.0, 0.0), \
         "setup failed: line is not actually zero-impedance"
-    )
 
     # Baseline so the post-move assertion is scoped to entries THIS move
     # produced, not the whole accumulated (process-global, cross-test)
     # changelog history.
-    baseline_id = max(
-        (e["id"] for e in client.get("/api/changelog/").json()), default=0
-    )
+    baseline_id = max((e["id"] for e in client.get("/api/changelog/").json()), default=0)
 
-    r = client.put(
-        "/api/network/buses/ZURICH",
-        json={
-            "name": "ZURICH",
-            "v_nom": 380.0,
-            "x": 11.576,
-            "y": 48.137,  # -> Munich
-        },
-    )
+    r = client.put("/api/network/buses/ZURICH", json={
+        "name": "ZURICH", "v_nom": 380.0, "x": 11.576, "y": 48.137,   # -> Munich
+    })
     assert r.status_code == 200, r.text
     # No rescale to offer -- the line has zero impedance.
     assert r.json()["rescale"] == []
@@ -288,12 +235,9 @@ def test_moving_a_bus_logs_the_true_rewrite_count_even_for_a_zero_impedance_line
     # ...and the changelog must say so: an empty rescale list must not mean
     # "log nothing" or "log 0 lines rewritten". Scoped to entries with
     # id > baseline_id, i.e. only what this test's own PUT produced.
-    new_entries = [
-        e for e in client.get("/api/changelog/").json() if e["id"] > baseline_id
-    ]
+    new_entries = [e for e in client.get("/api/changelog/").json() if e["id"] > baseline_id]
     assert any(
-        e["component_type"] == "Lines"
-        and e["name"] == "(auto)"
+        e["component_type"] == "Lines" and e["name"] == "(auto)"
         and "Auto-rewrote 1 line length(s)" in e["description"]
         for e in new_entries
     ), f"expected a true rewrite-count changelog entry, got: {new_entries}"

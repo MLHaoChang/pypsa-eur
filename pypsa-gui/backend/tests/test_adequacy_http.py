@@ -9,7 +9,6 @@ exercised the way production meets them: real session, real CSRF, real
 `require_project_access`, real router mounting (including whether the
 `/{name}` catch-all shadows `/{name}/worksheet`).
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -27,17 +26,9 @@ def _network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator",
-        "g",
-        bus="b",
-        carrier="gas",
-        p_nom=90.0,
-        marginal_cost=10.0,
-        outage_rate_value=0.05,
-        outage_rate_basis="EFORd",
-        mttr_hours=50.0,
-    )
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=90.0,
+          marginal_cost=10.0,
+          outage_rate_value=0.05, outage_rate_basis="EFORd", mttr_hours=50.0)
     return n
 
 
@@ -47,68 +38,40 @@ def _expandable_network() -> pypsa.Network:
     tighter than the fixed fleet can serve is correctly INFEASIBLE — it is the
     ability to invest that makes a target meaningful."""
     n = _network()
-    n.add(
-        "Generator",
-        "peaker",
-        bus="b",
-        carrier="gas",
-        p_nom=0.0,
-        p_nom_extendable=True,
-        p_nom_min=0.0,
-        p_nom_max=50.0,
-        capital_cost=1000.0,
-        marginal_cost=200.0,
-    )
+    n.add("Generator", "peaker", bus="b", carrier="gas", p_nom=0.0,
+          p_nom_extendable=True, p_nom_min=0.0, p_nom_max=50.0,
+          capital_cost=1000.0, marginal_cost=200.0)
     return n
 
 
 def _expert_row() -> dict:
     return {
-        "mode_id": "manual:cyber",
-        "component_class": "Network",
-        "name": "cyber",
-        "failure_class": "D",
-        "occurrence_per_year": 0.5,
-        "occurrence_basis": "expert",
-        "severity_eur": 200.0,
-        "criticality_eur_per_year": 100.0,
-        "in_metric_scope": False,
-        "mitigability": "segmentation",
-        "engine": "expert",
-        "fidelity": "expert_judgement",
+        "mode_id": "manual:cyber", "component_class": "Network",
+        "name": "cyber", "failure_class": "D",
+        "occurrence_per_year": 0.5, "occurrence_basis": "expert",
+        "severity_eur": 200.0, "criticality_eur_per_year": 100.0,
+        "in_metric_scope": False, "mitigability": "segmentation",
+        "engine": "expert", "fidelity": "expert_judgement",
     }
 
 
 # ── worksheet + stress registry through the ACL ───────────────────────────
 
-
 def test_worksheet_routes_round_trip_through_the_real_stack(
-    client, install_network, tmp_projects_dir
-):
+        client, install_network, tmp_projects_dir):
     install_network(_network(), name="WS")
-    assert (
-        client.post(
-            "/api/projects/WS", params={"force": True, "rebind": True}
-        ).status_code
-        == 200
-    )
+    assert client.post("/api/projects/WS", params={"force": True, "rebind": True}
+                       ).status_code == 200
 
     r = client.get("/api/projects/WS/worksheet")
     assert r.status_code == 200, r.text
-    assert r.json() == {
-        "__schema__": 1,
-        "version": 0,
-        "manual_rows": [],
-        "overlays": {},
-    }
+    assert r.json() == {"__schema__": 1, "version": 0,
+                        "manual_rows": [], "overlays": {}}
 
-    r = client.put(
-        "/api/projects/WS/worksheet",
-        json={
-            "manual_rows": [_expert_row()],
-            "overlays": {"generator:g:forced_outage": {"mitigability": "spares"}},
-        },
-    )
+    r = client.put("/api/projects/WS/worksheet", json={
+        "manual_rows": [_expert_row()],
+        "overlays": {"generator:g:forced_outage": {"mitigability": "spares"}},
+    })
     assert r.status_code == 200, r.text
     assert r.json()["version"] == 1
 
@@ -118,50 +81,35 @@ def test_worksheet_routes_round_trip_through_the_real_stack(
 
 
 def test_worksheet_put_rejects_forged_provenance_with_422(
-    client, install_network, tmp_projects_dir
-):
+        client, install_network, tmp_projects_dir):
     install_network(_network(), name="WS2")
     client.post("/api/projects/WS2", params={"force": True, "rebind": True})
     bad = _expert_row() | {"engine": "copt"}
-    r = client.put(
-        "/api/projects/WS2/worksheet", json={"manual_rows": [bad], "overlays": {}}
-    )
+    r = client.put("/api/projects/WS2/worksheet",
+                   json={"manual_rows": [bad], "overlays": {}})
     assert r.status_code == 422, r.text
 
 
 def test_stress_registry_round_trips_and_validates(
-    client, install_network, tmp_projects_dir
-):
+        client, install_network, tmp_projects_dir):
     install_network(_network(), name="WS3")
     client.post("/api/projects/WS3", params={"force": True, "rebind": True})
-    assert client.get("/api/projects/WS3/stress_scenarios").json() == {
-        "scenarios": [],
-        "error": None,
-    }
-    good = {
-        "id": "cold_snap",
-        "name": "1-in-20",
-        "kind": "parametric",
-        "frequency_per_year": 0.05,
-        "electrical_load_multiplier": 1.3,
-        "renewable_availability_multiplier": 0.5,
-    }
+    assert client.get("/api/projects/WS3/stress_scenarios").json() == {"scenarios": [], "error": None}
+    good = {"id": "cold_snap", "name": "1-in-20", "kind": "parametric",
+            "frequency_per_year": 0.05,
+            "electrical_load_multiplier": 1.3,
+            "renewable_availability_multiplier": 0.5}
     r = client.put("/api/projects/WS3/stress_scenarios", json={"scenarios": [good]})
     assert r.status_code == 200, r.text
-    assert (
-        client.get("/api/projects/WS3/stress_scenarios").json()["scenarios"][0]["id"]
+    assert client.get("/api/projects/WS3/stress_scenarios").json()["scenarios"][0]["id"] \
         == "cold_snap"
-    )
-    r = client.put(
-        "/api/projects/WS3/stress_scenarios",
-        json={"scenarios": [good | {"frequency_per_year": 0}]},
-    )
+    r = client.put("/api/projects/WS3/stress_scenarios",
+                   json={"scenarios": [good | {"frequency_per_year": 0}]})
     assert r.status_code == 422
 
 
 def test_worksheet_is_not_shadowed_by_the_project_catch_all(
-    client, install_network, tmp_projects_dir
-):
+        client, install_network, tmp_projects_dir):
     """`/{name}/worksheet` is mounted before projects.router; a regression in
     mount ORDER would make this return the project payload (or 404/405)."""
     install_network(_network(), name="WS4")
@@ -184,7 +132,6 @@ def test_worksheet_requires_a_session(anon_client, tmp_projects_dir):
 
 # ── the results surfaces ──────────────────────────────────────────────────
 
-
 def test_copt_and_fmea_modes_over_http(client, install_network):
     install_network(_network())
     r = client.get("/api/results/copt")
@@ -202,7 +149,7 @@ def test_copt_and_fmea_modes_over_http(client, install_network):
 def test_copt_204_without_occurrence_data(client, install_network):
     n = _network()
     n.generators.at["g", "outage_rate_value"] = float("nan")
-    n.generators.at["g", "carrier"] = "unobtainium"  # no library default
+    n.generators.at["g", "carrier"] = "unobtainium"   # no library default
     install_network(n)
     assert client.get("/api/results/copt").status_code == 204
 
@@ -213,7 +160,7 @@ def test_adequacy_204_before_a_target_solve(client, install_network):
 
 
 def test_fmea_sweep_requires_voll_over_http(client, install_network):
-    install_network(_network())  # install_network sets a default cfg
+    install_network(_network())          # install_network sets a default cfg
     r = client.post("/api/results/fmea_sweep", json={"scenarios": []})
     assert r.status_code == 422, r.text
     assert "VOLL" in r.json()["detail"]
@@ -225,7 +172,6 @@ def test_sweep_status_204_before_any_run(client, install_network):
 
 
 # ── the full chain: target solve → report → worksheet merge inputs ─────────
-
 
 def test_target_solve_produces_a_report_over_http(client, install_network):
     """The end-to-end loop the feature exists for: set a target, solve, read
@@ -243,7 +189,6 @@ def test_target_solve_produces_a_report_over_http(client, install_network):
         if st.get("status") in ("completed", "failed", "aborted"):
             break
         import time
-
         time.sleep(0.5)
     assert st["status"] == "completed", st
 
@@ -254,7 +199,7 @@ def test_target_solve_produces_a_report_over_http(client, install_network):
     assert body["target"]["binding"] in ("system_cap", "zone_cap", "voll")
     # The cost axis excludes shed cost by construction (Literal[True]).
     assert body["cost"]["excludes_shed_cost"] is True
-    assert body["target"]["zone_field_populated"] is True  # bus.country = "AA"
+    assert body["target"]["zone_field_populated"] is True   # bus.country = "AA"
     # The target drove investment: the peaker got built to honour the cap.
     caps = client.get("/api/results/capacity_expansion")
     if caps.status_code == 200:

@@ -8,7 +8,6 @@ name/signature/endpoint agreement, not response keys — so a new key arrives at
 the model undeclared and nothing flags the drift. A model trusts a description
 over the data, which makes a stale one worse than none.
 """
-
 from __future__ import annotations
 
 from services import chat_tools_schema

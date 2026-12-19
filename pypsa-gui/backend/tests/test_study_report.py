@@ -11,7 +11,6 @@ So the fusion's whole job is to stop the fusion laundering anything, and these
 tests are about the guards rather than the assembly: every section labelled,
 the disclosures that must be carried, and the negative space stated.
 """
-
 from __future__ import annotations
 
 import json
@@ -49,7 +48,6 @@ def _empty_read(section: str) -> dict:
 def _read_with(**payloads):
     def read(section: str):
         return payloads.get(section, _empty_read(section))
-
     return read
 
 
@@ -63,18 +61,10 @@ def test_every_section_appears_present_or_not():
 
 def test_a_section_carries_the_provenance_its_engine_states():
     """Read, never asserted: the engine owns its own label."""
-    read = _read_with(
-        copt={
-            "engine": "copt",
-            "fidelity": "analytic_convolution",
-            "metrics": {"lole_hours": 4.0},
-        }
-    )
-    section = next(
-        s
-        for s in R.build_study_report(_network(), read)["sections"]
-        if s["id"] == "copt"
-    )
+    read = _read_with(copt={"engine": "copt", "fidelity": "analytic_convolution",
+                            "metrics": {"lole_hours": 4.0}})
+    section = next(s for s in R.build_study_report(_network(), read)["sections"]
+                   if s["id"] == "copt")
     assert section["engine"] == "copt"
     assert section["fidelity"] == "analytic_convolution"
     assert section["stated_by_engine"] is True
@@ -82,15 +72,11 @@ def test_a_section_carries_the_provenance_its_engine_states():
 
 def test_provenance_is_read_out_of_a_nested_result_block():
     """The MC's own labels live under `result`, where the study record puts them."""
-    read = _read_with(
-        mc={
-            "status": "done",
-            "result": {"engine": "mc", "fidelity": "sequential_mc", "metrics": {}},
-        }
-    )
-    section = next(
-        s for s in R.build_study_report(_network(), read)["sections"] if s["id"] == "mc"
-    )
+    read = _read_with(mc={"status": "done",
+                          "result": {"engine": "mc", "fidelity": "sequential_mc",
+                                     "metrics": {}}})
+    section = next(s for s in R.build_study_report(_network(), read)["sections"]
+                   if s["id"] == "mc")
     assert (section["engine"], section["fidelity"]) == ("mc", "sequential_mc")
 
 
@@ -101,11 +87,8 @@ def test_a_section_without_a_stated_engine_is_labelled_and_marked_assumed():
     to prevent — but it must be visible that the label is ours.
     """
     read = _read_with(frontier={"status": "done", "points": [{"eps": 1.0}]})
-    section = next(
-        s
-        for s in R.build_study_report(_network(), read)["sections"]
-        if s["id"] == "frontier"
-    )
+    section = next(s for s in R.build_study_report(_network(), read)["sections"]
+                   if s["id"] == "frontier")
     assert section["engine"] and section["fidelity"]
     assert section["stated_by_engine"] is False
 
@@ -126,15 +109,15 @@ def test_the_engine_naming_rule_is_always_required():
 def test_a_reserve_margin_forces_the_not_a_reliability_target_sentence():
     read = _read_with(reserve_margin={"margin": 0.15, "by_period": []})
     report = R.build_study_report(_network(), read)
-    assert any(
-        "NOT a met reliability target" in d for d in report["required_disclosures"]
-    )
+    assert any("NOT a met reliability target" in d
+               for d in report["required_disclosures"])
 
 
 def test_a_copt_result_forces_the_screening_sentence():
     read = _read_with(copt={"engine": "copt", "fidelity": "analytic_convolution"})
     report = R.build_study_report(_network(), read)
-    assert any("screening estimate" in d for d in report["required_disclosures"])
+    assert any("screening estimate" in d
+               for d in report["required_disclosures"])
 
 
 def test_an_unconverged_mc_must_be_reported_as_an_interval():
@@ -142,38 +125,22 @@ def test_an_unconverged_mc_must_be_reported_as_an_interval():
     An unconverged mean quoted as a point value is the most quotable wrong
     number a reliability study can produce.
     """
-    read = _read_with(
-        mc={
-            "result": {
-                "engine": "mc",
-                "fidelity": "sequential_mc",
-                "metrics": {
-                    "converged": False,
-                    "n_samples": 200,
-                    "lole_ci": [1.0, 9.0],
-                },
-            }
-        }
-    )
+    read = _read_with(mc={"result": {
+        "engine": "mc", "fidelity": "sequential_mc",
+        "metrics": {"converged": False, "n_samples": 200,
+                    "lole_ci": [1.0, 9.0]}}})
     report = R.build_study_report(_network(), read)
-    assert any("did not converge" in d.lower() for d in report["required_disclosures"])
-    assert any("never as a point value" in d for d in report["required_disclosures"])
+    assert any("did not converge" in d.lower()
+               for d in report["required_disclosures"])
+    assert any("never as a point value" in d
+               for d in report["required_disclosures"])
 
 
 def test_a_converged_mc_still_carries_its_interval():
-    read = _read_with(
-        mc={
-            "result": {
-                "engine": "mc",
-                "fidelity": "sequential_mc",
-                "metrics": {
-                    "converged": True,
-                    "n_samples": 2000,
-                    "lole_ci": [3.1, 3.4],
-                },
-            }
-        }
-    )
+    read = _read_with(mc={"result": {
+        "engine": "mc", "fidelity": "sequential_mc",
+        "metrics": {"converged": True, "n_samples": 2000,
+                    "lole_ci": [3.1, 3.4]}}})
     report = R.build_study_report(_network(), read)
     assert any("interval" in d for d in report["required_disclosures"])
 
@@ -187,18 +154,16 @@ def test_an_annual_loop_is_not_told_its_hours_are_per_horizon():
     `hours_per_year`. Hardcoding "horizon-basis, not h/yr" made a MANDATORY
     disclosure FALSE on exactly the annual networks a client study uses.
     """
-    read = _read_with(
-        margin_loop={"status": "done", "iterations": [], "basis": "hours_per_year"}
-    )
+    read = _read_with(margin_loop={"status": "done", "iterations": [],
+                                   "basis": "hours_per_year"})
     disclosures = R.build_study_report(_network(), read)["required_disclosures"]
     assert any("hours per YEAR" in d for d in disclosures)
     assert not any("per HORIZON" in d for d in disclosures)
 
 
 def test_a_multi_year_loop_is_told_to_convert():
-    read = _read_with(
-        coupling_loop={"status": "done", "iterations": [], "basis": "hours_per_horizon"}
-    )
+    read = _read_with(coupling_loop={"status": "done", "iterations": [],
+                                     "basis": "hours_per_horizon"})
     disclosures = R.build_study_report(_network(), read)["required_disclosures"]
     assert any("per HORIZON" in d and "convert" in d for d in disclosures)
 
@@ -214,9 +179,8 @@ def test_a_loop_with_no_stated_basis_refuses_to_pick_one():
 
 
 def test_the_basis_is_read_out_of_a_nested_result_block():
-    read = _read_with(
-        coupling_loop={"status": "done", "result": {"basis": "hours_per_year"}}
-    )
+    read = _read_with(coupling_loop={"status": "done",
+                                     "result": {"basis": "hours_per_year"}})
     disclosures = R.build_study_report(_network(), read)["required_disclosures"]
     assert any("hours per YEAR" in d for d in disclosures)
 
@@ -230,29 +194,17 @@ def test_an_engine_standing_warning_becomes_a_required_disclosure():
     consumer surfaces them. The one module whose job is forcing caveats into
     the prose must not drop the caveats the engines insist travel.
     """
-    read = _read_with(
-        mc={
-            "result": {
-                "engine": "mc",
-                "fidelity": "sequential_mc",
-                "metrics": {},
-                "warning": "one weather realisation; no inter-annual variability",
-            }
-        }
-    )
+    read = _read_with(mc={"result": {
+        "engine": "mc", "fidelity": "sequential_mc", "metrics": {},
+        "warning": "one weather realisation; no inter-annual variability"}})
     disclosures = R.build_study_report(_network(), read)["required_disclosures"]
     assert any("one weather realisation" in d for d in disclosures)
     assert any("the engine's own standing warning" in d for d in disclosures)
 
 
 def test_a_top_level_warning_is_surfaced_too():
-    read = _read_with(
-        frontier={
-            "status": "done",
-            "points": [],
-            "warning": "a margin is a standing standard",
-        }
-    )
+    read = _read_with(frontier={"status": "done", "points": [],
+                                "warning": "a margin is a standing standard"})
     disclosures = R.build_study_report(_network(), read)["required_disclosures"]
     assert any("a margin is a standing standard" in d for d in disclosures)
 
@@ -273,31 +225,24 @@ def test_a_loop_section_says_its_provenance_is_mixed():
     are not interchangeable.
     """
     read = _read_with(margin_loop={"status": "done", "iterations": []})
-    section = next(
-        s
-        for s in R.build_study_report(_network(), read)["sections"]
-        if s["id"] == "margin_loop"
-    )
+    section = next(s for s in R.build_study_report(_network(), read)["sections"]
+                   if s["id"] == "margin_loop")
     assert "MIXED" in section["provenance_note"]
     assert "lp_proxy" in section["provenance_note"]
 
 
 def test_a_single_provenance_section_carries_no_such_note():
     read = _read_with(copt={"engine": "copt", "fidelity": "analytic_convolution"})
-    section = next(
-        s
-        for s in R.build_study_report(_network(), read)["sections"]
-        if s["id"] == "copt"
-    )
+    section = next(s for s in R.build_study_report(_network(), read)["sections"]
+                   if s["id"] == "copt")
     assert "provenance_note" not in section
 
 
 def test_disclosures_are_not_claimed_for_absent_sections():
     """A caveat about a number nobody produced is noise."""
     report = R.build_study_report(_network(), _empty_read)
-    assert not any(
-        "reserve margin" in d.lower() for d in report["required_disclosures"]
-    )
+    assert not any("reserve margin" in d.lower()
+                   for d in report["required_disclosures"])
 
 
 # ── The negative space ─────────────────────────────────────────────────────
@@ -310,15 +255,15 @@ def test_what_was_never_run_is_stated():
     """
     report = R.build_study_report(_network(), _empty_read)
     assert len(report["not_established"]) == len(R.SECTION_ORDER)
-    assert any("probabilistic LOLE" in line for line in report["not_established"])
+    assert any("probabilistic LOLE" in line
+               for line in report["not_established"])
 
 
 def test_an_established_section_leaves_the_negative_space():
     read = _read_with(copt={"engine": "copt", "fidelity": "analytic_convolution"})
     report = R.build_study_report(_network(), read)
-    assert not any(
-        line.startswith("a zero-solve screening") for line in report["not_established"]
-    )
+    assert not any(line.startswith("a zero-solve screening")
+                   for line in report["not_established"])
     assert report["counts"]["sections_established"] == 1
     assert report["counts"]["sections_missing"] == len(R.SECTION_ORDER) - 1
 
@@ -387,7 +332,8 @@ def test_the_tool_reports_against_the_live_network(install_network):
     established = [s["id"] for s in report["sections"] if s["status"] == "ok"]
     assert established == ["copt"]
     assert report["counts"]["sections_missing"] == len(R.SECTION_ORDER) - 1
-    assert any("probabilistic LOLE" in line for line in report["not_established"])
+    assert any("probabilistic LOLE" in line
+               for line in report["not_established"])
     json.dumps(report, default=str)
 
 
@@ -410,7 +356,8 @@ def test_the_copt_section_brings_its_own_screening_disclosure(install_network):
     """The one section available without a solve must not arrive unlabelled."""
     install_network(_network())
     report = T.build_study_report()
-    assert any("screening estimate" in d for d in report["required_disclosures"])
+    assert any("screening estimate" in d
+               for d in report["required_disclosures"])
 
 
 def test_the_writing_note_forbids_inventing_beyond_the_payload(install_network):

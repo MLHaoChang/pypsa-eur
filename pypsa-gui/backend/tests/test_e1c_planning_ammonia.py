@@ -13,7 +13,6 @@ The staged H2 hub's planning entry (E1b, ``tests/test_e1b_planning_staged_hubs.p
 5. a start before the CO2 path's first year holds the first point (ledgered "assumed, held from 2027"):
    the plan's grey-NH3 purchase, the case and the baseline read that one path.
 """
-
 from __future__ import annotations
 
 import json
@@ -42,12 +41,10 @@ def _plan(raw):
 
 
 def _canonical(n) -> dict:
-    out = {
-        "snapshots": [str(s) for s in n.snapshots],
-        "periods": list(map(int, n.investment_periods)),
-        "ipw": n.investment_period_weightings.to_dict(),
-        "sw": n.snapshot_weightings.to_dict(),
-    }
+    out = {"snapshots": [str(s) for s in n.snapshots],
+           "periods": list(map(int, n.investment_periods)),
+           "ipw": n.investment_period_weightings.to_dict(),
+           "sw": n.snapshot_weightings.to_dict()}
     for c in n.iterate_components():
         out[c.name] = c.static.sort_index(axis=0).sort_index(axis=1).to_json()
         for attr, df in c.dynamic.items():
@@ -62,7 +59,6 @@ def _buy_cost(n) -> dict[int, float]:
 
 
 # ── the planning entry ──────────────────────────────────────────────────────
-
 
 def test_it_takes_planning_at_the_examples_years():
     assert T.NATIVE_PLANNING[NH3] == NATIVE
@@ -82,7 +78,6 @@ def test_the_module_names_keep_the_examples_values():
 
 # ── 2. the default build is unchanged ───────────────────────────────────────
 
-
 def test_the_native_planning_builds_the_default_network():
     # The first build in a process leaves ``efficiency2`` NaN on the links without a bus2 (1.0 on
     # every later build; as on master): compare two later builds.
@@ -95,13 +90,10 @@ def test_the_default_sidecars_are_the_shipped_bytes(tmp_path, planning):
     T.write_sidecars(tmp_path, NH3, planning)
     assert T.island_config(NH3, planning) is None
     for name in T.SIDECAR_FILES:
-        assert (tmp_path / name).read_bytes() == (TPL_DIR / NH3 / name).read_bytes(), (
-            name
-        )
+        assert (tmp_path / name).read_bytes() == (TPL_DIR / NH3 / name).read_bytes(), name
 
 
 # ── 1 and 4. weights and the case's horizon ─────────────────────────────────
-
 
 def test_the_period_years_are_the_cases_operating_years():
     p = _plan(UNEVEN)
@@ -133,22 +125,12 @@ def test_the_delivery_follows_the_stage():
 
 def test_the_tariff_is_valid_from_the_start_year_and_held_ledgered():
     p = _plan(UNEVEN)
-    assert (
-        T.solver_config(NH3, p)["commercial"]["import_tariff"]["valid_from"]
-        == "2026-01-01"
-    )
-    row = next(
-        r
-        for r in T.template_meta(NH3, p)["ledger"]
-        if r["item"] == "import tariff before its year"
-    )
-    assert row["source"] == "assumed" and row["note"].startswith(
-        "assumed, held from 2027"
-    )
-    assert not any(
-        r["item"] == "import tariff before its year"
-        for r in T.template_meta(NH3, _plan(SHIFTED))["ledger"]
-    )
+    assert T.solver_config(NH3, p)["commercial"]["import_tariff"]["valid_from"] == "2026-01-01"
+    row = next(r for r in T.template_meta(NH3, p)["ledger"]
+               if r["item"] == "import tariff before its year")
+    assert row["source"] == "assumed" and row["note"].startswith("assumed, held from 2027")
+    assert not any(r["item"] == "import tariff before its year"
+                   for r in T.template_meta(NH3, _plan(SHIFTED))["ledger"])
 
 
 def test_the_ledger_states_the_entered_period_and_the_money_year():
@@ -158,73 +140,42 @@ def test_the_ledger_states_the_entered_period_and_the_money_year():
     assert "does not re-date" in rows["money year"]["note"]
     assert "close 2025-01-01, to 2050" in rows["finance inputs"]["value"]
     assert rows["NH3 delivery"]["value"] == "50 / 100 / 150 t/d (2026 / 2029 / 2040)"
-    assert (
-        "on the example's plan (2027 / 2030 / 2035)"
-        in rows["unit commitment in planning"]["note"]
-    )
-    assert (
-        "128 EUR/MWh_NH3 at 80 EUR/t, 143 at 120 EUR/t"
-        in rows["grey NH3 buy-in (__buy_nh3)"]["note"]
-    )
+    assert "on the example's plan (2027 / 2030 / 2035)" in rows["unit commitment in planning"]["note"]
+    assert "128 EUR/MWh_NH3 at 80 EUR/t, 143 at 120 EUR/t" in rows["grey NH3 buy-in (__buy_nh3)"]["note"]
     assert meta["period_years"] == {"2026": 3, "2029": 11, "2040": 10}
     assert [e["year"] for e in meta["energization"]] == [2026, 2029, 2040]
     assert meta["description"].startswith(
         "The hydrogen hub making green ammonia for a contracted delivery of 50 → 100 → 150 t/d "
-        "over 2026, 2029 and 2040"
-    )
+        "over 2026, 2029 and 2040")
 
 
 # ── 5. the CO2 path holds its first point ───────────────────────────────────
-
 
 def test_a_start_before_the_co2_path_holds_its_first_point_ledgered():
     p = _plan(UNEVEN)
     co2 = T.solver_config(NH3, p)["commercial"]["co2_price"]
     assert {int(y): v for y, v in co2["eur_per_t_by_year"].items()} == {
-        2026: 80.0,
-        2027: 80.0,
-        2030: 120.0,
-    }
-    row = next(
-        r
-        for r in T.template_meta(NH3, p)["ledger"]
-        if r["item"] == "CO2 price before the path"
-    )
-    assert row["source"] == "assumed" and row["note"].startswith(
-        "assumed, held from 2027"
-    )
+        2026: 80.0, 2027: 80.0, 2030: 120.0}
+    row = next(r for r in T.template_meta(NH3, p)["ledger"]
+               if r["item"] == "CO2 price before the path")
+    assert row["source"] == "assumed" and row["note"].startswith("assumed, held from 2027")
     shifted = _plan(SHIFTED)
-    assert (
-        T.solver_config(NH3, shifted)["commercial"]["co2_price"]
-        == T.solver_config(NH3)["commercial"]["co2_price"]
-    )
-    assert not any(
-        r["item"] == "CO2 price before the path"
-        for r in T.template_meta(NH3, shifted)["ledger"]
-    )
+    assert T.solver_config(NH3, shifted)["commercial"]["co2_price"] == \
+        T.solver_config(NH3)["commercial"]["co2_price"]
+    assert not any(r["item"] == "CO2 price before the path"
+                   for r in T.template_meta(NH3, shifted)["ledger"])
 
 
 def test_the_grey_purchase_in_the_plan_carries_the_held_co2():
     """``buy_cost_eur_per_mwh``: 97 EUR/MWh plus 2 t/t at the period's CO2 price, per MWh_NH3."""
     per_t = 2.0 / 5.166
     assert _buy_cost(T.BUILDERS[NH3](planning=_plan(UNEVEN))) == pytest.approx(
-        {
-            2026: 97.0 + per_t * 80.0,
-            2029: 97.0 + per_t * 80.0,
-            2040: 97.0 + per_t * 120.0,
-        }
-    )
+        {2026: 97.0 + per_t * 80.0, 2029: 97.0 + per_t * 80.0, 2040: 97.0 + per_t * 120.0})
     assert _buy_cost(T.BUILDERS[NH3]()) == pytest.approx(
-        {
-            2027: 97.0 + per_t * 80.0,
-            2030: 97.0 + per_t * 120.0,
-            2035: 97.0 + per_t * 120.0,
-        }
-    )
+        {2027: 97.0 + per_t * 80.0, 2030: 97.0 + per_t * 120.0, 2035: 97.0 + per_t * 120.0})
 
 
 # ── 3. placeholders ─────────────────────────────────────────────────────────
-
 
 def test_the_native_years_carry_no_placeholder():
     from services.adequacy import site_peak as SP
@@ -237,50 +188,28 @@ def test_the_native_years_carry_no_placeholder():
 def test_a_shifted_delivery_is_a_placeholder_by_stage():
     meta = T.template_meta(NH3, _plan(SHIFTED))
     assert meta["growth_inputs"] == [
-        {
-            "kind": "nh3_delivery_tpd",
-            "year": y,
-            "value": v,
-            "set": False,
-            "example_value": v,
-            "source": "unset",
-        }
-        for y, v in ((2029, 50.0), (2032, 100.0), (2037, 150.0))
-    ]
+        {"kind": "nh3_delivery_tpd", "year": y, "value": v, "set": False, "example_value": v,
+         "source": "unset"} for y, v in ((2029, 50.0), (2032, 100.0), (2037, 150.0))]
     rows = [r for r in meta["ledger"] if r["item"].startswith("placeholder")]
-    assert [r["item"] for r in rows] == [
-        f"placeholder nh3_delivery_tpd {y}" for y in (2029, 2032, 2037)
-    ]
+    assert [r["item"] for r in rows] == [f"placeholder nh3_delivery_tpd {y}"
+                                         for y in (2029, 2032, 2037)]
     for r in rows:
-        assert (
-            r["source"] == "assumed" and r["section"] == "loads" and r["unit"] == "t/d"
-        )
+        assert r["source"] == "assumed" and r["section"] == "loads" and r["unit"] == "t/d"
         assert r["entity"] == "nh3_delivery"
         assert "investment case flags it" in r["note"] and "peak check" not in r["note"]
     assert all(s["note"].startswith("placeholder") for s in meta["projected_load"])
 
 
 def test_an_example_year_keeps_its_value_set():
-    meta = T.template_meta(
-        NH3, _plan({"start_year": 2027, "end_year": 2045, "dates": [2030, 2038]})
-    )
+    meta = T.template_meta(NH3, _plan({"start_year": 2027, "end_year": 2045,
+                                       "dates": [2030, 2038]}))
     rows = {g["year"]: g for g in meta["growth_inputs"]}
     assert rows[2027]["set"] and rows[2030]["set"]
-    assert rows[2038] == {
-        "kind": "nh3_delivery_tpd",
-        "year": 2038,
-        "value": 150.0,
-        "set": False,
-        "example_value": 150.0,
-        "source": "unset",
-    }
-    row = next(
-        r for r in meta["ledger"] if r["item"] == "placeholder nh3_delivery_tpd 2038"
-    )
-    assert (
-        "the example has no NH3 delivery for 2038; it takes its stage 3 value, 150 t/d"
+    assert rows[2038] == {"kind": "nh3_delivery_tpd", "year": 2038, "value": 150.0,
+                          "set": False, "example_value": 150.0, "source": "unset"}
+    row = next(r for r in meta["ledger"] if r["item"] == "placeholder nh3_delivery_tpd 2038")
+    assert "the example has no NH3 delivery for 2038; it takes its stage 3 value, 150 t/d" \
         in row["note"]
-    )
 
 
 def test_an_unset_delivery_leaves_the_electric_peak_as_it_was():
@@ -298,17 +227,14 @@ def test_the_investment_case_flags_each_placeholder_in_plain_words():
     from services.finance.baseline_text import flag_text
 
     flags = R._growth_flags_of(T.template_meta(NH3, _plan(SHIFTED)))
-    assert flags == (
-        "growth_placeholder:nh3_delivery_tpd_2029",
-        "growth_placeholder:nh3_delivery_tpd_2032",
-        "growth_placeholder:nh3_delivery_tpd_2037",
-    )
+    assert flags == ("growth_placeholder:nh3_delivery_tpd_2029",
+                     "growth_placeholder:nh3_delivery_tpd_2032",
+                     "growth_placeholder:nh3_delivery_tpd_2037")
     words = flag_text(flags[0])
     assert words.startswith("The NH3 delivery in 2029 is a placeholder")
 
 
 # ── it builds, passes the rules and solves ──────────────────────────────────
-
 
 def test_it_passes_the_template_rules():
     from services.process_template_rules import refusals
@@ -339,30 +265,17 @@ def test_it_solves_and_its_case_builds_from_2026(reset_backend):
     sim_router._state["solver_config"] = cfg
     n = PyPSAService.get_network()
     state: dict = {}
-    status, cond = run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **k: state.update(k),
-    )
+    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
+                                  queue.SimpleQueue(), state_update=lambda **k: state.update(k))
     assert status in ("ok", "optimal"), (status, cond)
     assert list(n.investment_periods) == [2026, 2029, 2040]
     assert [r["period"] for r in state["last_process_uc_check"]["periods"]] in (
-        [2026, 2029, 2040],
-        ["2026", "2029", "2040"],
-    )
+        [2026, 2029, 2040], ["2026", "2029", "2040"])
     Bl.clear_cache()
     base = Bl.solve_baseline(n, cfg, baseline_plan(n, cfg))
-    case = build_finance_case(
-        n,
-        cfg,
-        FinanceInputs.model_validate(cfg.finance),
-        result_df=R._result_df,
-        lost_load=state.get("last_lost_load"),
-        baseline=base,
-    )
+    case = build_finance_case(n, cfg, FinanceInputs.model_validate(cfg.finance),
+                              result_df=R._result_df, lost_load=state.get("last_lost_load"),
+                              baseline=base)
     Bl.clear_cache()
     assert not any(f.startswith("co2_price_year_uncovered") for f in case.flags)
     assert run_case(case).metrics["project_pre_tax_npv"] is not None
@@ -370,29 +283,22 @@ def test_it_solves_and_its_case_builds_from_2026(reset_backend):
 
 # ── create from the template with ``planning`` ──────────────────────────────
 
-
 def test_create_builds_the_entered_years_and_writes_their_sidecars(
-    client, tmp_projects_dir, bound_ctx
-):
+        client, tmp_projects_dir, bound_ctx):
     import pypsa
 
     from services import network_lengths
 
-    r = client.post(
-        f"/api/projects/from_template/{NH3}",
-        params={"name": "nh3_e1c"},
-        json={"planning": SHIFTED},
-    )
+    r = client.post(f"/api/projects/from_template/{NH3}", params={"name": "nh3_e1c"},
+                    json={"planning": SHIFTED})
     assert r.status_code == 200, r.text
     with bound_ctx(client):
         d = network_lengths.active_project_dir()
     n = pypsa.Network(str(d / "network.nc"))
     assert list(n.investment_periods) == [2029, 2032, 2037]
     p = _plan(SHIFTED)
-    for name, want in (
-        (T.META_FILE, T.template_meta(NH3, p)),
-        (T.SOLVER_FILE, T.solver_config(NH3, p)),
-    ):
+    for name, want in ((T.META_FILE, T.template_meta(NH3, p)),
+                       (T.SOLVER_FILE, T.solver_config(NH3, p))):
         assert json.loads((d / name).read_text()) == json.loads(json.dumps(want)), name
     body = client.get("/api/projects/nh3_e1c/flow").json()
     codes = {i["code"] for s in body["sections"] for i in s["items"]}

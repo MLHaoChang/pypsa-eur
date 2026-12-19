@@ -4,7 +4,6 @@ WP4 — LCOH in ``compute_tea`` via ``services.results.lcoh`` (spec decision 9).
 Plan: docs/superpowers/plans/2026-09-26-eh-wire-skipped-stages.md WP4
 ADR-0001: an unresolvable LCOH is ``None`` + ``lcoh_status`` flag, never 0.
 """
-
 from __future__ import annotations
 
 import math
@@ -52,9 +51,8 @@ def test_compute_tea_flags_not_established_when_links_never_ran():
     """Electrolyser Links exist but the network is unsolved → no H₂, no 0."""
     n = electrolyser_network()
     assert R.has_electrolyser_links(n) is True
-    tea = R.compute_tea(
-        cost_eur=100.0, served_energy_mwh=10.0, network=n, cfg=SolverConfig(voll=VOLL)
-    )
+    tea = R.compute_tea(cost_eur=100.0, served_energy_mwh=10.0, network=n,
+                        cfg=SolverConfig(voll=VOLL))
     assert tea.lcoh_eur_per_kg is None
     assert tea.lcoh_status == "not_established"
     assert tea.lcoh_note
@@ -63,16 +61,12 @@ def test_compute_tea_flags_not_established_when_links_never_ran():
 def _run(n, *, cap=10.0):
     from services.pypsa_service import PyPSAService
 
-    pack = default_strong_grid_pack().model_copy(
-        update={
-            "availability": AvailabilityTarget(ens_cap_permyriad=cap),
-        }
-    )
+    pack = default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=cap),
+    })
     PyPSAService.set_network(n)
     return S.run_eh_study(
-        n,
-        pack,
-        SolverConfig(voll=VOLL),
+        n, pack, SolverConfig(voll=VOLL),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),

@@ -8,7 +8,6 @@ stored on the component DataFrame, no PyPSA meaning, netCDF round-trip for
 free. NaN/None means "unset → fall back to the carrier default library".
 The basis (FOR vs EFORd) is a label and is NEVER silently converted.
 """
-
 from __future__ import annotations
 
 import math
@@ -26,17 +25,10 @@ from services.adequacy import occurrence
 
 # ── schema declarations ───────────────────────────────────────────────────
 
-
-@pytest.mark.parametrize(
-    "schema_cls",
-    [
-        schemas.GeneratorCreate,
-        schemas.StorageUnitCreate,
-        schemas.StoreCreate,
-        schemas.LinkCreate,
-        schemas.LineCreate,
-    ],
-)
+@pytest.mark.parametrize("schema_cls", [
+    schemas.GeneratorCreate, schemas.StorageUnitCreate, schemas.StoreCreate,
+    schemas.LinkCreate, schemas.LineCreate,
+])
 def test_all_five_schemas_declare_the_outage_fields(schema_cls):
     """Pydantic's extra="ignore" silently drops undeclared fields on POST/PUT,
     so a missing declaration means the attribute can never be written."""
@@ -52,21 +44,12 @@ def test_basis_rejects_unknown_values():
 
 # ── persistence ───────────────────────────────────────────────────────────
 
-
 def _net_with_outage_gen() -> pypsa.Network:
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
     n.add("Bus", "b", carrier="AC")
-    n.add(
-        "Generator",
-        "g_set",
-        bus="b",
-        carrier="gas",
-        p_nom=100.0,
-        outage_rate_value=0.05,
-        outage_rate_basis="EFORd",
-        mttr_hours=50.0,
-    )
+    n.add("Generator", "g_set", bus="b", carrier="gas", p_nom=100.0,
+          outage_rate_value=0.05, outage_rate_basis="EFORd", mttr_hours=50.0)
     n.add("Generator", "g_unset", bus="b", carrier="gas", p_nom=50.0)
     return n
 
@@ -83,12 +66,7 @@ def test_netcdf_round_trip_preserves_values_and_nan():
     # Unset stays unset — custom columns get no fillna(default) on import,
     # so NaN must survive rather than becoming a fake 0.0.
     unset = m.generators.at["g_unset", "outage_rate_value"]
-    assert (
-        unset is None
-        or (isinstance(unset, float) and math.isnan(unset))
-        or unset == ""
-        or str(unset) == "nan"
-    )
+    assert unset is None or (isinstance(unset, float) and math.isnan(unset)) or unset == "" or str(unset) == "nan"
 
 
 def test_partial_put_preserves_outage_attributes():
@@ -101,7 +79,6 @@ def test_partial_put_preserves_outage_attributes():
     (07b32c2, PR #4). Strict was the point: an unexpected PASS is a failure,
     so the dependency could not be forgotten once the merge made it moot."""
     import routers.network as NET
-
     n = _net_with_outage_gen()
     merged = NET._merge_partial_update(n, "generators", "g_set", {"p_nom": 7.0})
     assert merged["p_nom"] == 7.0
@@ -111,7 +88,6 @@ def test_partial_put_preserves_outage_attributes():
 
 
 # ── resolution: asset → carrier default → missing ─────────────────────────
-
 
 def test_resolve_prefers_asset_values():
     n = _net_with_outage_gen()
@@ -161,7 +137,6 @@ def test_every_default_names_its_source():
 
 # ── the consistency validator ─────────────────────────────────────────────
 
-
 def _params_df(**row) -> pd.DataFrame:
     base = {"rate": 0.05, "basis": "EFORd", "mttr_hours": 50.0, "source": "asset"}
     base.update(row)
@@ -169,9 +144,7 @@ def _params_df(**row) -> pd.DataFrame:
 
 
 def test_validator_passes_a_plausible_pair():
-    assert (
-        occurrence.validate_outage_params(_params_df(rate=0.05, mttr_hours=72.0)) == []
-    )
+    assert occurrence.validate_outage_params(_params_df(rate=0.05, mttr_hours=72.0)) == []
 
 
 def test_validator_flags_the_specs_canonical_bad_pair():
@@ -194,37 +167,24 @@ def test_validator_ignores_missing_rows():
 
 # ── preflight wiring ──────────────────────────────────────────────────────
 
-
 def test_preflight_warns_on_implausible_asset_pair():
     from services import validation_service as VS
-
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=1.0)
-    n.add(
-        "Generator",
-        "bad_pair",
-        bus="b",
-        carrier="gas",
-        p_nom=10.0,
-        marginal_cost=1.0,
-        outage_rate_value=0.10,
-        outage_rate_basis="EFORd",
-        mttr_hours=24.0,
-    )
+    n.add("Generator", "bad_pair", bus="b", carrier="gas", p_nom=10.0,
+          marginal_cost=1.0,
+          outage_rate_value=0.10, outage_rate_basis="EFORd", mttr_hours=24.0)
     issues = VS._check_outage_params(n)
     assert issues, "implausible pair produced no preflight warning"
     assert all(i.severity == "warning" for i in issues)
-    assert any(
-        "bad_pair" in i.message and i.code == "outage_params_implausible"
-        for i in issues
-    )
+    assert any("bad_pair" in i.message and i.code == "outage_params_implausible"
+               for i in issues)
 
 
 def test_preflight_is_silent_without_outage_data():
     from services import validation_service as VS
-
     n = pypsa.Network()
     n.add("Bus", "b", carrier="AC")
     n.add("Generator", "g", bus="b", carrier="gas", p_nom=10.0)
@@ -233,19 +193,17 @@ def test_preflight_is_silent_without_outage_data():
 
 # ── ★ a profile SHADOWED by outage data ───────────────────────────────────
 
-
 def _profiled(n, name, *, outage: bool, profile=None):
     """A 100 MW generator carrying an hourly p_max_pu profile, optionally with
     an outage rate entered as well."""
     kw = dict(bus="b", carrier="wind", p_nom=100.0, marginal_cost=0.0)
     if outage:
-        kw.update(outage_rate_value=0.10, outage_rate_basis="EFORd", mttr_hours=24.0)
+        kw.update(outage_rate_value=0.10, outage_rate_basis="EFORd",
+                  mttr_hours=24.0)
     n.add("Generator", name, **kw)
     n.generators_t.p_max_pu[name] = (
-        profile
-        if profile is not None
-        else np.tile([0.05, 0.15, 0.35, 0.45], len(n.snapshots) // 4)
-    )
+        profile if profile is not None
+        else np.tile([0.05, 0.15, 0.35, 0.45], len(n.snapshots) // 4))
 
 
 def _two_farm_network():
@@ -254,21 +212,12 @@ def _two_farm_network():
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=8, freq="h"))
     n.snapshot_weightings.loc[:, :] = 1.0
-    n.add("Carrier", "wind")
-    n.add("Carrier", "gas")
+    n.add("Carrier", "wind"); n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator",
-        "gas1",
-        bus="b",
-        carrier="gas",
-        p_nom=80.0,
-        marginal_cost=10.0,
-        outage_rate_value=0.10,
-        outage_rate_basis="EFORd",
-        mttr_hours=24.0,
-    )
+    n.add("Generator", "gas1", bus="b", carrier="gas", p_nom=80.0,
+          marginal_cost=10.0, outage_rate_value=0.10,
+          outage_rate_basis="EFORd", mttr_hours=24.0)
     _profiled(n, "wind_no_for", outage=False)
     _profiled(n, "wind_with_for", outage=True)
     return n
@@ -295,7 +244,6 @@ def test_preflight_DISCLOSES_how_a_profile_plus_outage_unit_is_modelled():
     reappears on `wind_with_for`.
     """
     from services import validation_service as VS
-
     issues = VS._check_profiled_occurrence_units(_two_farm_network())
     assert not [i for i in issues if i.code == "outage_shadows_profile"], issues
     msg = _codes(issues, "profile_and_outage_modelled")
@@ -306,7 +254,6 @@ def test_preflight_DISCLOSES_how_a_profile_plus_outage_unit_is_modelled():
     assert all(i.severity == "warning" for i in issues), issues
     # …and the engines really do carry the series in (the disclosure is true).
     from services.adequacy.copt import fleet_and_residual
-
     units, _res, _w = fleet_and_residual(_two_farm_network())
     by = {u.name: u for u in units}
     assert by["wind_with_for"].profile is not None
@@ -322,21 +269,13 @@ def test_a_flat_profile_is_not_disclosed():
     """
     from services import validation_service as VS
     from services.adequacy.copt import fleet_and_residual
-
     n = _two_farm_network()
-    n.add(
-        "Generator",
-        "gas2",
-        bus="b",
-        carrier="gas",
-        p_nom=50.0,
-        marginal_cost=12.0,
-        outage_rate_value=0.06,
-        outage_rate_basis="EFORd",
-        mttr_hours=30.0,
-    )
+    n.add("Generator", "gas2", bus="b", carrier="gas", p_nom=50.0,
+          marginal_cost=12.0, outage_rate_value=0.06,
+          outage_rate_basis="EFORd", mttr_hours=30.0)
     n.generators_t.p_max_pu["gas2"] = np.ones(len(n.snapshots))
-    msg = _codes(VS._check_profiled_occurrence_units(n), "profile_and_outage_modelled")
+    msg = _codes(VS._check_profiled_occurrence_units(n),
+                 "profile_and_outage_modelled")
     assert "gas2" not in msg, msg
     units, _r, _w = fleet_and_residual(n)
     assert {u.name: u.profile is None for u in units}["gas2"]
@@ -349,22 +288,15 @@ def _hydro_library_network():
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=8, freq="h"))
     n.snapshot_weightings.loc[:, :] = 1.0
-    n.add("Carrier", "hydro")
-    n.add("Carrier", "gas")
+    n.add("Carrier", "hydro"); n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator", "gas_lib", bus="b", carrier="gas", p_nom=50.0, marginal_cost=10.0
-    )
-    n.add(
-        "Generator",
-        "hydro_inflow",
-        bus="b",
-        carrier="hydro",
-        p_nom=100.0,
-        marginal_cost=0.0,
-    )
-    n.generators_t.p_max_pu["hydro_inflow"] = np.tile([0.05, 0.15, 0.35, 0.45], 2)
+    n.add("Generator", "gas_lib", bus="b", carrier="gas", p_nom=50.0,
+          marginal_cost=10.0)
+    n.add("Generator", "hydro_inflow", bus="b", carrier="hydro", p_nom=100.0,
+          marginal_cost=0.0)
+    n.generators_t.p_max_pu["hydro_inflow"] = np.tile(
+        [0.05, 0.15, 0.35, 0.45], 2)
     return n
 
 
@@ -380,7 +312,6 @@ def test_a_CARRIER_DEFAULT_profiled_unit_is_modelled_but_not_warned_about():
     """
     from services import validation_service as VS
     from services.adequacy.copt import fleet_and_residual
-
     n = _hydro_library_network()
     units, _r, _w = fleet_and_residual(n)
     by = {u.name: u for u in units}
@@ -410,21 +341,13 @@ def test_a_STATIC_derate_below_one_is_applied_and_names_the_flag():
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator",
-        "gas_static",
-        bus="b",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=10.0,
-        p_max_pu=0.5,
-        outage_rate_value=0.10,
-        outage_rate_basis="EFORd",
-        mttr_hours=24.0,
-    )
+    n.add("Generator", "gas_static", bus="b", carrier="gas", p_nom=100.0,
+          marginal_cost=10.0, p_max_pu=0.5, outage_rate_value=0.10,
+          outage_rate_basis="EFORd", mttr_hours=24.0)
 
     issues = VS._check_profiled_occurrence_units(n)
-    assert not [i for i in issues if i.code == "static_p_max_pu_not_applied"], issues
+    assert not [i for i in issues
+                if i.code == "static_p_max_pu_not_applied"], issues
     msg = _codes(issues, "availability_may_include_outages")
     assert "gas_static" in msg, msg
     assert "p_max_pu_includes_outages" in msg, msg
@@ -449,19 +372,11 @@ def test_the_static_warning_reaches_an_import_with_NO_outage_columns():
     n.add("Carrier", "nuclear")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator",
-        "nuc",
-        bus="b",
-        carrier="nuclear",
-        p_nom=1000.0,
-        marginal_cost=5.0,
-        p_max_pu=0.8,
-    )
+    n.add("Generator", "nuc", bus="b", carrier="nuclear", p_nom=1000.0,
+          marginal_cost=5.0, p_max_pu=0.8)
     assert "outage_rate_value" not in n.generators.columns
-    msg = _codes(
-        VS._check_profiled_occurrence_units(n), "availability_may_include_outages"
-    )
+    msg = _codes(VS._check_profiled_occurrence_units(n),
+                 "availability_may_include_outages")
     assert "nuc" in msg, msg
 
 
@@ -476,21 +391,12 @@ def test_a_static_p_max_pu_of_ONE_is_still_silent():
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator",
-        "plain",
-        bus="b",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=10.0,
-        outage_rate_value=0.10,
-        outage_rate_basis="EFORd",
-        mttr_hours=24.0,
-    )
+    n.add("Generator", "plain", bus="b", carrier="gas", p_nom=100.0,
+          marginal_cost=10.0, outage_rate_value=0.10,
+          outage_rate_basis="EFORd", mttr_hours=24.0)
     issues = VS._check_profiled_occurrence_units(n)
-    assert not [i for i in issues if i.code == "availability_may_include_outages"], (
-        issues
-    )
+    assert not [i for i in issues
+                if i.code == "availability_may_include_outages"], issues
 
 
 def test_a_static_value_BESIDE_a_series_is_superseded_not_flagged():
@@ -504,14 +410,12 @@ def test_a_static_value_BESIDE_a_series_is_superseded_not_flagged():
     Bite (verified): drop the `not has_series` guard on the static arm.
     """
     from services import validation_service as VS
-
     n = _two_farm_network()
     n.generators.at["wind_with_for", "p_max_pu"] = 0.7
     issues = VS._check_profiled_occurrence_units(n)
     assert "wind_with_for" in _codes(issues, "profile_and_outage_modelled")
-    assert "wind_with_for" not in _codes(issues, "availability_may_include_outages"), (
-        issues
-    )
+    assert "wind_with_for" not in _codes(
+        issues, "availability_may_include_outages"), issues
 
 
 def test_a_typed_q_of_ZERO_gets_no_sampled_outages_disclosure():
@@ -523,7 +427,6 @@ def test_a_typed_q_of_ZERO_gets_no_sampled_outages_disclosure():
     Bite (verified): drop the `q > 0` test.
     """
     from services import validation_service as VS
-
     n = _two_farm_network()
     n.generators.at["wind_with_for", "outage_rate_value"] = 0.0
     issues = VS._check_profiled_occurrence_units(n)

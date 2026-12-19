@@ -4,7 +4,6 @@ P11 — mc_certify stage (spec decisions 1–2, §4 amendment; plan P11).
 Certifying fixtures run ≥ 168 h with every unit's MTTR (gas default 50 h)
 inside the horizon — the MVP-B 4 h / 12 h fixtures are refused by design (Q2).
 """
-
 from __future__ import annotations
 
 import queue
@@ -30,14 +29,8 @@ from services.solver_service import SolverConfig
 CERT_STAGES = ("apply_pack", "ens_solve", "mc_certify", "assemble")
 
 
-def _cert_network(
-    *,
-    hours: int = 168,
-    units: int = 4,
-    unit_mw: float = 40.0,
-    load_mw: float = 100.0,
-    tag: str = "role",
-) -> pypsa.Network:
+def _cert_network(*, hours: int = 168, units: int = 4, unit_mw: float = 40.0,
+                  load_mw: float = 100.0, tag: str = "role") -> pypsa.Network:
     """Hub (bus `hub`) behind one grid-import Link from `grid`.
 
     `units` local gas units (carrier default: EFORd 0.05, MTTR 50 h); a 300 MW
@@ -53,32 +46,12 @@ def _cert_network(
     n.add("Bus", "grid", carrier="AC")
     n.add("Load", "hub_load", bus="hub", p_set=load_mw)
     for i in range(units):
-        n.add(
-            "Generator",
-            f"local{i}",
-            bus="hub",
-            carrier="gas",
-            p_nom=unit_mw,
-            marginal_cost=50.0,
-        )
-    n.add(
-        "Generator",
-        "remote",
-        bus="grid",
-        carrier="gas",
-        p_nom=300.0,
-        marginal_cost=10.0,
-    )
-    n.add(
-        "Link",
-        "import",
-        bus0="grid",
-        bus1="hub",
-        p_nom=100.0,
-        p_nom_max=100.0,
-        efficiency=1.0,
-        carrier="AC",
-    )
+        n.add("Generator", f"local{i}", bus="hub", carrier="gas",
+              p_nom=unit_mw, marginal_cost=50.0)
+    n.add("Generator", "remote", bus="grid", carrier="gas",
+          p_nom=300.0, marginal_cost=10.0)
+    n.add("Link", "import", bus0="grid", bus1="hub", p_nom=100.0,
+          p_nom_max=100.0, efficiency=1.0, carrier="AC")
     n.links["eh_role"] = ""
     n.buses["eh_poc"] = False
     n.buses["eh_critical"] = False
@@ -90,37 +63,26 @@ def _cert_network(
     return n
 
 
-def _pack(kind: str = "off_grid", *, target: float | None = 3.0, ens: float = 5000.0):
-    factory = {
-        "off_grid": default_off_grid_pack,
-        "weak_flexible": default_weak_flexible_pack,
-        "strong_grid": default_strong_grid_pack,
-    }[kind]
-    return factory().model_copy(
-        update={
-            "availability": AvailabilityTarget(
-                ens_cap_permyriad=ens,
-                target_lole_h=target,
-                certification_metric="mc_lole" if target is not None else "none",
-            ),
-        }
-    )
+def _pack(kind: str = "off_grid", *, target: float | None = 3.0,
+          ens: float = 5000.0):
+    factory = {"off_grid": default_off_grid_pack,
+               "weak_flexible": default_weak_flexible_pack,
+               "strong_grid": default_strong_grid_pack}[kind]
+    return factory().model_copy(update={
+        "availability": AvailabilityTarget(
+            ens_cap_permyriad=ens, target_lole_h=target,
+            certification_metric="mc_lole" if target is not None else "none"),
+    })
 
 
 def _run(n, pack, *, stages=CERT_STAGES, cfg=None, **kw):
     from services.pypsa_service import PyPSAService
-
     PyPSAService.set_network(n)
     kw.setdefault("stop_event", threading.Event())
     return S.run_eh_study(
-        n,
-        pack,
-        cfg or SolverConfig(voll=5000.0),
-        lock=PyPSAService.get_lock(),
-        log_queue=queue.SimpleQueue(),
-        stages=stages,
-        **kw,
-    )
+        n, pack, cfg or SolverConfig(voll=5000.0),
+        lock=PyPSAService.get_lock(), log_queue=queue.SimpleQueue(),
+        stages=stages, **kw)
 
 
 def _cert(report):
@@ -146,12 +108,9 @@ def test_off_grid_certifies_on_the_hub_side_only():
     manual.remove("Bus", ["grid"])
     inputs = MC.snapshot_inputs(manual)
     assert "remote" not in {u.name for u in inputs.units}
-    ref = MC.mc_adequacy(
-        inputs,
-        draws=S.DEFAULT_MC_DRAWS,
-        seed=S.DEFAULT_MC_SEED,
-        cov_target=S.DEFAULT_MC_COV_TARGET,
-    )
+    ref = MC.mc_adequacy(inputs, draws=S.DEFAULT_MC_DRAWS,
+                         seed=S.DEFAULT_MC_SEED,
+                         cov_target=S.DEFAULT_MC_COV_TARGET)
     assert sec.payload["lole_h_per_horizon"] == pytest.approx(ref["lole_hours"])
 
 
@@ -184,7 +143,8 @@ def test_import_link_without_outage_data_is_excluded_from_the_mc_fleet():
     assert info["import_units"] == []
     assert info["excluded_import_links"][0]["link"] == "import"
     assert "decision 6" in info["excluded_import_links"][0]["reason"]
-    assert not any(str(g).startswith(A.IMPORT_UNIT_PREFIX) for g in mc.generators.index)
+    assert not any(str(g).startswith(A.IMPORT_UNIT_PREFIX)
+                   for g in mc.generators.index)
 
 
 def test_import_link_with_outage_data_enters_as_one_two_state_unit():
@@ -194,7 +154,7 @@ def test_import_link_with_outage_data_enters_as_one_two_state_unit():
     n.links.at["import", "outage_rate_value"] = 0.02
     n.links.at["import", "mttr_hours"] = 10.0
     pack = _pack("weak_flexible")
-    undo = A.apply_archetype_pack(n, pack)  # import capped at 50 MW
+    undo = A.apply_archetype_pack(n, pack)          # import capped at 50 MW
     try:
         mc, info = A.hub_boundary_copy(n, pack)
     finally:
@@ -228,15 +188,14 @@ def test_off_grid_closed_import_never_enters_even_with_outage_data():
 def test_lole_failure_fails_certification_even_when_ens_is_met():
     # 4 × 40 MW gas for 100 MW: two outages already short → LOLE ≫ 3 h/yr.
     report = _run(_cert_network(units=4), _pack(target=3.0))
-    assert report.completeness["target"] == "ok"  # ENS met
+    assert report.completeness["target"] == "ok"            # ENS met
     sec = _cert(report)
     assert sec.status == "ok"
     assert sec.payload["verdict"] == "fail"
     assert sec.payload["lole_ci"][0] > sec.payload["target_lole_h_per_horizon"]
     assert report.certified is False
     assert report.mc_lole_h == pytest.approx(
-        sec.payload["lole_h_per_horizon"] / sec.payload["horizon_years"]
-    )
+        sec.payload["lole_h_per_horizon"] / sec.payload["horizon_years"])
 
 
 @pytest.mark.live_solve
@@ -286,7 +245,8 @@ def test_target_is_compared_per_horizon():
     p = _cert(report).payload
     assert p["target_basis"] == "h_per_year"
     assert p["target_unit"] == "h"
-    assert p["target_lole_h_per_horizon"] == pytest.approx(3.0 * p["horizon_years"])
+    assert p["target_lole_h_per_horizon"] == pytest.approx(
+        3.0 * p["horizon_years"])
     assert p["horizon_years"] == pytest.approx(168 / 8760)
 
 
@@ -337,7 +297,8 @@ def test_abort_during_mc_leaves_no_verdict(monkeypatch):
 
 @pytest.mark.live_solve
 def test_default_pipeline_certifies_only_packs_that_ask_for_it():
-    strong = _run(_cert_network(), _pack("strong_grid", target=None), stages=None)
+    strong = _run(_cert_network(), _pack("strong_grid", target=None),
+                  stages=None)
     assert strong.completeness["certification"] == "skipped"
     assert strong.certified is None
     off = _run(_cert_network(), _pack("off_grid"), stages=None)
@@ -350,11 +311,9 @@ def test_default_pipeline_certifies_only_packs_that_ask_for_it():
 def test_stages_execute_in_decision_18_order(monkeypatch):
     order: list[str] = []
     for name, fn in list(S._STAGE_HANDLERS.items()):
-
         def wrapped(st, _fn=fn, _name=name):
             order.append(_name)
             return _fn(st)
-
         monkeypatch.setitem(S._STAGE_HANDLERS, name, wrapped)
     _run(_cert_network(), _pack("off_grid"), stages=None)
     assert order[:3] == ["apply_pack", "ens_solve", "mc_certify"]
@@ -376,16 +335,12 @@ def test_redundancy_discloses_that_finalists_are_not_mc_certified():
     n = _ens_bind_network()
     PyPSAService.set_network(n)
     table = R.compare_redundancy_scenarios(
-        n,
-        SolverConfig(voll=150.0),
-        lock=PyPSAService.get_lock(),
-        stop_event=threading.Event(),
-        log_queue=queue.SimpleQueue(),
+        n, SolverConfig(voll=150.0), lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(), log_queue=queue.SimpleQueue(),
         scenarios=["base"],
-        availability=AvailabilityTarget(ens_cap_permyriad=1000.0),
-    )
+        availability=AvailabilityTarget(ens_cap_permyriad=1000.0))
     assert table["finalists_mc_certified"] is False
-    assert R.MC_CERTIFY_CADENCE == "finalists_only"  # pin unchanged
+    assert R.MC_CERTIFY_CADENCE == "finalists_only"      # pin unchanged
 
 
 # ── HTTP (unstubbed) ────────────────────────────────────────────────────────
@@ -394,9 +349,8 @@ def test_redundancy_discloses_that_finalists_are_not_mc_certified():
 @pytest.mark.live_solve
 def test_http_off_grid_record_carries_the_certification(client, install_network):
     install_network(_cert_network())
-    r = client.put(
-        "/api/simulation/solver_config", json={"solver_name": "highs", "voll": 5000.0}
-    )
+    r = client.put("/api/simulation/solver_config",
+                   json={"solver_name": "highs", "voll": 5000.0})
     assert r.status_code == 200, r.text
     r = client.post("/api/results/eh_study", json={"archetype": "off_grid"})
     assert r.status_code == 200, r.text
@@ -409,7 +363,7 @@ def test_http_off_grid_record_carries_the_certification(client, install_network)
     assert body["status"] == "done", body.get("error")
     rep = body["report"]
     assert rep["completeness"]["certification"] == "ok"
-    assert rep["certified"] is False  # 4 × 40 MW vs 3 h/yr
+    assert rep["certified"] is False          # 4 × 40 MW vs 3 h/yr
     exported = client.get("/api/results/eh_reference_design").json()
     assert "certified" in exported and exported["certified"] is False
 
@@ -423,7 +377,8 @@ def test_import_links_that_do_not_split_the_network_are_refused(parallel):
     if parallel == "line":
         n.add("Line", "tie", bus0="grid", bus1="hub", x=0.1, s_nom=100.0)
     else:
-        n.add("Link", "second", bus0="grid", bus1="hub", p_nom=50.0, carrier="DC")
+        n.add("Link", "second", bus0="grid", bus1="hub", p_nom=50.0,
+              carrier="DC")
     with pytest.raises(A.HubBoundaryError, match="does not separate"):
         A.hub_boundary_copy(n, _pack())
 
@@ -449,7 +404,7 @@ def test_poc_tagged_on_the_hub_side_is_refused_not_inverted():
 def test_a_hub_with_no_load_is_refused():
     n = _cert_network(tag="poc")
     n.buses.at["hub", "eh_critical"] = False
-    n.loads.at["hub_load", "bus"] = "grid"  # all demand beyond the PoC
+    n.loads.at["hub_load", "bus"] = "grid"          # all demand beyond the PoC
     with pytest.raises(A.HubBoundaryError, match="no load"):
         A.hub_boundary_copy(n, _pack())
 
@@ -472,7 +427,8 @@ def test_a_ci_straddling_the_target_is_inconclusive():
     first = _cert(_run(_cert_network(units=4), _pack(target=3.0))).payload
     # Target exactly at the mean: the CI (non-degenerate here) straddles it.
     assert first["lole_ci"][0] < first["lole_h_per_horizon"] < first["lole_ci"][1]
-    report = _run(_cert_network(units=4), _pack(target=first["lole_h_per_year"]))
+    report = _run(_cert_network(units=4),
+                  _pack(target=first["lole_h_per_year"]))
     sec = _cert(report)
     assert sec.payload["verdict"] == "inconclusive"
     assert "straddles" in (sec.note or "")
@@ -484,30 +440,18 @@ def test_a_ci_straddling_the_target_is_inconclusive():
 def test_default_pipeline_certification_gating(gate):
     base = _pack("strong_grid", target=None)
     if gate == "metric_only":
-        pack = base.model_copy(
-            update={
-                "availability": AvailabilityTarget(
-                    ens_cap_permyriad=5000.0, certification_metric="mc_lole"
-                )
-            }
-        )
+        pack = base.model_copy(update={"availability": AvailabilityTarget(
+            ens_cap_permyriad=5000.0, certification_metric="mc_lole")})
     elif gate == "target_only":
-        pack = base.model_copy(
-            update={
-                "availability": AvailabilityTarget(
-                    ens_cap_permyriad=5000.0,
-                    target_lole_h=3.0,
-                    certification_metric="none",
-                )
-            }
-        )
+        pack = base.model_copy(update={"availability": AvailabilityTarget(
+            ens_cap_permyriad=5000.0, target_lole_h=3.0,
+            certification_metric="none")})
     else:
         pack = base.model_copy(update={"mc_certify_required": True})
     assert S.certification_wanted(pack)
     report = _run(_cert_network(), pack, stages=None)
-    assert "mc_certify" in [
-        r.stage for r in report.pipeline.stages if r.status == "run"
-    ]
+    assert "mc_certify" in [r.stage for r in report.pipeline.stages
+                            if r.status == "run"]
 
 
 @pytest.mark.live_solve
@@ -540,9 +484,10 @@ def test_abort_before_mc_certify_leaves_a_reason_on_the_section():
 
         def is_set(self):
             self.checks += 1
-            return self.checks > 2  # apply_pack + ens_solve pass
+            return self.checks > 2        # apply_pack + ens_solve pass
 
-    report = _run(_cert_network(), _pack(), stages=None, stop_event=_AbortAfterSolve())
+    report = _run(_cert_network(), _pack(), stages=None,
+                  stop_event=_AbortAfterSolve())
     assert report.pipeline.aborted is True
     sec = _cert(report)
     assert sec.status == "not_established"
@@ -560,7 +505,6 @@ def test_pre_run_weights_match_the_runs_floor():
     """The study start's w_min (`copt.fleet_weights`) is what the run's floor
     reports: floor × n_samples."""
     from services.adequacy.copt import fleet_weights
-
     n = _cert_network(units=8)
     w = fleet_weights(n)
     report = _run(n, _pack(target=3.0), mc_draws=1)
@@ -575,8 +519,7 @@ def test_pre_run_weights_match_the_runs_floor():
         "Simulation runs per check: the 0.01 h/yr goal cannot be decided. A "
         "check that finds no shortfall cannot show it is met. Even 2000 runs "
         "(the most allowed) have a smallest step of 0.0261 h/yr. Allow more "
-        "shortfall in the goal."
-    )
+        "shortfall in the goal.")
     assert S.draws_short_of_target(n, _pack(target=0.03), 1) is None
 
 
@@ -585,7 +528,7 @@ def test_pre_run_weights_match_the_runs_floor():
 def test_the_minimum_draws_put_the_floor_at_the_target(draws, below, min_draws):
     report = _run(_cert_network(units=8), _pack(target=3.0), mc_draws=draws)
     p = _cert(report).payload
-    assert p["n_samples"] == draws  # an all-zero first batch converges
+    assert p["n_samples"] == draws          # an all-zero first batch converges
     assert (p["resolution_floor_h"] > p["target_lole_h_per_horizon"]) is below
     assert p["below_floor"] is below
     assert p["min_draws"] == min_draws
@@ -593,26 +536,24 @@ def test_the_minimum_draws_put_the_floor_at_the_target(draws, below, min_draws):
         assert p["verdict"] == "inconclusive"
         assert _cert(report).note == (
             "target 3 h/yr is below the MC resolution floor 3.06723 h/yr at "
-            "17 draws: at least 18 draws resolve it"
-        )
+            "17 draws: at least 18 draws resolve it")
 
 
 # GK A ask 1 and the owner decision on #1927: the start refuses only past
 # the 2000-draw cap, and then names no draw count. A weight of 20 h on one
 # year resolves 0.01 h/yr at exactly 2000 draws; 20.01 h needs 2001.
-@pytest.mark.parametrize("w_min,refused", [(20.0, False), (20.01, True), (168.0, True)])
+@pytest.mark.parametrize("w_min,refused", [(20.0, False), (20.01, True),
+                                           (168.0, True)])
 @pytest.mark.parametrize("draws", [1, 2000])
 def test_the_start_refuses_only_a_goal_past_the_draw_cap(w_min, refused, draws):
     msg = S.draws_short_for((w_min, 1.0), _pack(target=0.01), draws)
     if not refused:
         assert msg is None
         return
-    assert msg.startswith(
-        "Simulation runs per check: the 0.01 h/yr goal "
-        "cannot be decided. A check that finds no shortfall "
-        "cannot show it is met. Even 2000 runs (the most "
-        "allowed) have a smallest step of"
-    )
+    assert msg.startswith("Simulation runs per check: the 0.01 h/yr goal "
+                          "cannot be decided. A check that finds no shortfall "
+                          "cannot show it is met. Even 2000 runs (the most "
+                          "allowed) have a smallest step of")
     assert msg.endswith(" h/yr. Allow more shortfall in the goal.")
     assert "16800" not in msg and "set at least" not in msg
 
@@ -622,29 +563,18 @@ def test_the_start_refuses_only_a_goal_past_the_draw_cap(w_min, refused, draws):
 # floor and the fewest draws.
 @pytest.mark.live_solve
 def test_a_study_started_below_the_floor_runs_and_ends_with_the_floor_note(
-    client, install_network
-):
+        client, install_network):
     import time
-
     install_network(_cert_network(units=8))
-    r = client.put(
-        "/api/simulation/solver_config",
-        json={"solver_name": "highs", "voll": 5000.0, "mc_draws": 17},
-    )
+    r = client.put("/api/simulation/solver_config",
+                   json={"solver_name": "highs", "voll": 5000.0, "mc_draws": 17})
     assert r.status_code == 200, r.text
-    r = client.post(
-        "/api/results/eh_study",
-        json={
-            "archetype": "off_grid",
-            "stages": list(CERT_STAGES),
-            "pack_overrides": {"ens_cap_permyriad": 5000.0, "target_lole_h": 3.0},
-        },
-    )
+    r = client.post("/api/results/eh_study", json={
+        "archetype": "off_grid", "stages": list(CERT_STAGES),
+        "pack_overrides": {"ens_cap_permyriad": 5000.0, "target_lole_h": 3.0}})
     assert r.status_code == 200, r.text
     deadline = time.monotonic() + 180
-    while (body := client.get("/api/results/eh_study").json()).get(
-        "status"
-    ) == "running":
+    while (body := client.get("/api/results/eh_study").json()).get("status") == "running":
         assert time.monotonic() < deadline, "eh_study never finished"
         time.sleep(0.05)
     assert body["status"] == "done", body.get("error")
@@ -665,11 +595,11 @@ def test_a_target_at_the_floor_is_a_straddle_not_below_the_floor():
     assert S.below_floor(None, 0.05) is False
     assert S.below_floor(0.05, None) is False
     assert S.certification_verdict(
-        lole_ci=(0.0, 0.1), target_h=0.05, resolution_floor_h=0.05, n_samples=20
-    ) == ("inconclusive", "the LOLE 95% CI straddles the target")
+        lole_ci=(0.0, 0.1), target_h=0.05, resolution_floor_h=0.05,
+        n_samples=20) == ("inconclusive", "the LOLE 95% CI straddles the target")
     verdict, note = S.certification_verdict(
-        lole_ci=(0.0, 0.1), target_h=0.05, resolution_floor_h=0.0500001, n_samples=20
-    )
+        lole_ci=(0.0, 0.1), target_h=0.05, resolution_floor_h=0.0500001,
+        n_samples=20)
     assert verdict == "inconclusive" and "below the MC resolution floor" in note
 
 

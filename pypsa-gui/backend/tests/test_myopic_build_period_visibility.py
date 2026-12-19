@@ -14,7 +14,6 @@ afterwards.
 The fix routes the freeze period through the existing `vintage_results` channel
 the view already reads, so no frontend change is needed.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -46,43 +45,19 @@ def _network(growth=(1.0, 1.3, 1.6)) -> pypsa.Network:
     n.investment_period_weightings["objective"] = 5.0
     n.add("Bus", "B")
     n.add("Carrier", "gas")
-    n.add(
-        "Load",
-        "L",
-        bus="B",
-        p_set=pd.Series(
-            [100.0 * dict(zip(PERIODS, growth))[p] for p, _ in n.snapshots],
-            index=n.snapshots,
-        ),
-    )
-    n.add(
-        "Generator",
-        "GAS",
-        bus="B",
-        carrier="gas",
-        p_nom_extendable=True,
-        capital_cost=120.0,
-        marginal_cost=10.0,
-        p_nom_max=10_000.0,
-    )
-    n.add(
-        "Generator",
-        "VOLL",
-        bus="B",
-        carrier="gas",
-        p_nom=5_000.0,
-        marginal_cost=5_000.0,
-    )
+    n.add("Load", "L", bus="B", p_set=pd.Series(
+        [100.0 * dict(zip(PERIODS, growth))[p] for p, _ in n.snapshots],
+        index=n.snapshots))
+    n.add("Generator", "GAS", bus="B", carrier="gas", p_nom_extendable=True,
+          capital_cost=120.0, marginal_cost=10.0, p_nom_max=10_000.0)
+    n.add("Generator", "VOLL", bus="B", carrier="gas", p_nom=5_000.0,
+          marginal_cost=5_000.0)
     return n
 
 
 def _cfg() -> SolverConfig:
-    return SolverConfig(
-        solve_strategy="myopic",
-        multi_investment_periods=True,
-        investment_periods=PERIODS,
-        voll=0.0,
-    )
+    return SolverConfig(solve_strategy="myopic", multi_investment_periods=True,
+                        investment_periods=PERIODS, voll=0.0)
 
 
 def _solve(n: pypsa.Network, cfg: SolverConfig) -> list:
@@ -91,15 +66,8 @@ def _solve(n: pypsa.Network, cfg: SolverConfig) -> list:
     tmp.touch()
     try:
         status, condition, undo = _run_myopic_foresight(
-            n,
-            cfg,
-            lambda m: None,
-            merged_solver_options={},
-            extra_fn=None,
-            tmp_log=tmp,
-            stop_event=None,
-            iteration_undo=[],
-        )
+            n, cfg, lambda m: None, merged_solver_options={}, extra_fn=None,
+            tmp_log=tmp, stop_event=None, iteration_undo=[])
         assert (status, condition) == ("ok", "optimal"), f"{status}/{condition}"
         return undo
     finally:
@@ -143,8 +111,7 @@ def test_the_deciding_period_is_recorded_for_a_frozen_asset():
     # The frontend accumulates p_nom_opt onto initial_capacity, so this field
     # is the period's OWN contribution, not the cumulative total.
     assert entry["periods"][0]["p_nom_opt"] == pytest.approx(
-        float(n.generators.at["GAS", "p_nom_opt"]), rel=1e-6
-    )
+        float(n.generators.at["GAS", "p_nom_opt"]), rel=1e-6)
     assert entry["initial_capacity"] == pytest.approx(0.0)
     assert entry["capacity_field"] == "p_nom"
 
@@ -170,7 +137,7 @@ def test_a_second_run_replaces_rather_than_accumulates():
     undo = _solve(n, _cfg())
     first = _entry(n)
     assert first is not None
-    _revert(n, undo)  # what run_simulation's finally block does
+    _revert(n, undo)          # what run_simulation's finally block does
     _solve(n, _cfg())
     second = _entry(n)
     assert second is not None, "the re-solve produced no build record at all"
@@ -202,9 +169,8 @@ def test_real_vintages_keep_vintage_service_breakdown():
     """
     n = _network()
     n.meta["vintage_bounds"] = {
-        "Generator": {
-            "GAS": {str(p): {"p_nom_min": 0.0, "p_nom_max": 5000.0} for p in PERIODS}
-        }
+        "Generator": {"GAS": {str(p): {"p_nom_min": 0.0, "p_nom_max": 5000.0}
+                              for p in PERIODS}}
     }
     cfg = _cfg()
     restore, _captured = _apply_modelling_assumptions(n, cfg, lambda m: None)

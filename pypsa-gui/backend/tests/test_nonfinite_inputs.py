@@ -13,7 +13,6 @@ LP components plus GlobalConstraint, whose NaN `constant` deletes a CO2 cap.
 Every ★ names the broken variant it must fail against, and each was applied
 and demonstrated RED before this file was allowed to go green.
 """
-
 from __future__ import annotations
 
 import math
@@ -50,36 +49,16 @@ def _all_components_network():
     n.add("Transformer", "tr", bus0="b2", bus1="b3", s_nom=100.0, x=0.1, r=0.01)
     n.add("StorageUnit", "su", bus="b", p_nom=50.0, max_hours=2.0)
     n.add("Store", "st", bus="b", e_nom=100.0)
-    n.add(
-        "GlobalConstraint",
-        "co2",
-        sense="<=",
-        constant=100.0,
-        carrier_attribute="co2_emissions",
-    )
+    n.add("GlobalConstraint", "co2", sense="<=", constant=100.0,
+          carrier_attribute="co2_emissions")
     return n
 
 
-_LIST = {
-    "Generator": "generators",
-    "Link": "links",
-    "Line": "lines",
-    "Transformer": "transformers",
-    "StorageUnit": "storage_units",
-    "Store": "stores",
-    "Load": "loads",
-    "GlobalConstraint": "global_constraints",
-}
-_ASSET = {
-    "Generator": "g",
-    "Link": "lk",
-    "Line": "ln",
-    "Transformer": "tr",
-    "StorageUnit": "su",
-    "Store": "st",
-    "Load": "l",
-    "GlobalConstraint": "co2",
-}
+_LIST = {"Generator": "generators", "Link": "links", "Line": "lines",
+         "Transformer": "transformers", "StorageUnit": "storage_units",
+         "Store": "stores", "Load": "loads", "GlobalConstraint": "global_constraints"}
+_ASSET = {"Generator": "g", "Link": "lk", "Line": "ln", "Transformer": "tr",
+          "StorageUnit": "su", "Store": "st", "Load": "l", "GlobalConstraint": "co2"}
 
 
 def _has_finite_default_input(comp: str, attr: str, n=None) -> bool:
@@ -97,7 +76,6 @@ def _has_finite_default_input(comp: str, attr: str, n=None) -> bool:
     ever run against 1.3.0.
     """
     import pypsa as _pypsa
-
     if n is None:
         n = _pypsa.Network()
     return attr in V.finite_default_inputs(n.components[comp])
@@ -105,19 +83,15 @@ def _has_finite_default_input(comp: str, attr: str, n=None) -> bool:
 
 # ── J1: the preflight, per category, through validate_for_run ─────────────
 
-
-@pytest.mark.parametrize(
-    "comp,attr,code",
-    [
-        ("Generator", "marginal_cost", "nonfinite_cost"),
-        ("StorageUnit", "standing_loss", "nonfinite_efficiency"),
-        ("StorageUnit", "state_of_charge_initial", "nonfinite_storage_constant"),
-        ("Store", "e_initial", "nonfinite_storage_constant"),
-        ("GlobalConstraint", "constant", "nonfinite_storage_constant"),
-        ("Generator", "sign", "nonfinite_input"),
-        ("Link", "delay", "nonfinite_input"),
-    ],
-)
+@pytest.mark.parametrize("comp,attr,code", [
+    ("Generator", "marginal_cost", "nonfinite_cost"),
+    ("StorageUnit", "standing_loss", "nonfinite_efficiency"),
+    ("StorageUnit", "state_of_charge_initial", "nonfinite_storage_constant"),
+    ("Store", "e_initial", "nonfinite_storage_constant"),
+    ("GlobalConstraint", "constant", "nonfinite_storage_constant"),
+    ("Generator", "sign", "nonfinite_input"),
+    ("Link", "delay", "nonfinite_input"),
+])
 def test_J1a_a_static_nan_is_refused_with_its_category(comp, attr, code):
     """★ J1a. One code per consequence category, through `validate_for_run`
     (not the helper — this program's recurring error). Bite (verified):
@@ -157,13 +131,11 @@ def test_J1b_a_partial_inflow_series_is_a_coverage_error():
     dispatch from an empty store). Bite (verified): judge dynamic columns
     only for the five bounds."""
     n = _all_components_network()
-    n.storage_units_t["inflow"] = pd.DataFrame(
-        {"su": [1.0, 1.0]}, index=n.snapshots[:2]
-    )
+    n.storage_units_t["inflow"] = pd.DataFrame({"su": [1.0, 1.0]},
+                                               index=n.snapshots[:2])
     errs = _errors(n)
-    assert [i.code for i in errs] == ["nonfinite_storage_constant_partial_coverage"], [
-        (i.code, i.message) for i in errs
-    ]
+    assert [i.code for i in errs] == ["nonfinite_storage_constant_partial_coverage"], \
+        [(i.code, i.message) for i in errs]
     assert "covers 2 of 3 snapshots" in errs[0].message
 
 
@@ -171,9 +143,7 @@ def _cases():
     n = _all_components_network()
     out = []
     for comp in V.NONFINITE_INPUT_COMPONENTS:
-        for attr, (dv, varying, typ) in V.finite_default_inputs(
-            n.components[comp]
-        ).items():
+        for attr, (dv, varying, typ) in V.finite_default_inputs(n.components[comp]).items():
             out.append((comp, attr, "static"))
             if varying:
                 out.append((comp, attr, "dynamic"))
@@ -196,8 +166,7 @@ def test_J1c_every_finite_default_input_is_refused_exactly_once(comp, attr, wher
     else:
         cur = float(getattr(n, _LIST[comp]).at[name, attr])
         getattr(n, f"{_LIST[comp]}_t")[attr] = pd.DataFrame(
-            {name: [cur, np.nan, cur]}, index=n.snapshots
-        )
+            {name: [cur, np.nan, cur]}, index=n.snapshots)
     errs = [i for i in _errors(n) if i.name == name]
     assert len(errs) == 1, [(i.code, i.message) for i in errs]
     assert errs[0].component_class == comp
@@ -213,9 +182,8 @@ def test_J1d_two_nans_on_one_line_are_two_errors():
     n.lines.at["ln", "x"] = np.nan
     n.lines.at["ln", "b"] = np.nan
     errs = [i for i in _errors(n) if i.name == "ln"]
-    assert sorted(i.code for i in errs) == ["line_x_invalid", "nonfinite_input"], [
-        (i.code, i.message) for i in errs
-    ]
+    assert sorted(i.code for i in errs) == ["line_x_invalid", "nonfinite_input"], \
+        [(i.code, i.message) for i in errs]
 
 
 def test_J1e_the_golden_network_is_silent_and_the_set_is_the_metadata_s():
@@ -227,7 +195,6 @@ def test_J1e_the_golden_network_is_silent_and_the_set_is_the_metadata_s():
     (verified): drop the status clause — GlobalConstraint grows past 1 and
     Generator past 24."""
     from tests.golden import fixture as gf
-
     n = gf.build_golden_network()
     assert V._check_nonfinite_inputs(n) == []
     # The three clauses, asserted on whatever the INSTALLED table carries
@@ -237,16 +204,13 @@ def test_J1e_the_golden_network_is_silent_and_the_set_is_the_metadata_s():
     # here — an Output attribute, a non-numeric one or a NaN-default one would
     # appear in the derived set and be caught per entry — and the set going
     # empty, the other way a clause can "pass", is caught too.
-    counts = {
-        c: len(V.finite_default_inputs(n.components[c]))
-        for c in V.NONFINITE_INPUT_COMPONENTS
-    }
+    counts = {c: len(V.finite_default_inputs(n.components[c]))
+              for c in V.NONFINITE_INPUT_COMPONENTS}
     assert all(v > 0 for v in counts.values()), counts
     for c in V.NONFINITE_INPUT_COMPONENTS:
         defaults = n.components[c].defaults
         for attr, (dv, _varying, typ) in V.finite_default_inputs(
-            n.components[c]
-        ).items():
+                n.components[c]).items():
             row = defaults.loc[attr]
             assert str(row["status"]).strip().startswith("Input"), (c, attr)
             assert typ in V._NUMERIC_TYPES, (c, attr, typ)
@@ -266,9 +230,7 @@ def test_J1f2_a_multi_port_efficiency_is_owned_by_the_link_check():
     n.add("Link", "lk3", bus0="b", bus1="b2", bus2="b4", p_nom=10.0, efficiency2=0.5)
     n.links.at["lk3", "efficiency2"] = np.nan
     errs = [i for i in _errors(n) if i.name == "lk3"]
-    assert [i.code for i in errs] == ["link_efficiency_invalid"], [
-        (i.code, i.message) for i in errs
-    ]
+    assert [i.code for i in errs] == ["link_efficiency_invalid"], [(i.code, i.message) for i in errs]
 
 
 def test_J1f_a_multi_port_attribute_is_judged_only_where_the_port_exists():
@@ -280,21 +242,18 @@ def test_J1f_a_multi_port_attribute_is_judged_only_where_the_port_exists():
     n.add("Bus", "b4")
     n.add("Link", "lk3", bus0="b", bus1="b2", bus2="b4", p_nom=10.0, efficiency2=0.5)
     assert "efficiency2" in V.finite_default_inputs(n.components["Link"])
-    n.links.at["lk", "efficiency2"] = np.nan  # two-port: no bus2
+    n.links.at["lk", "efficiency2"] = np.nan          # two-port: no bus2
     assert [i for i in _errors(n) if i.name == "lk"] == []
     # The generic walk's own multi-port attribute — `efficiency2` is owned by
     # `link_efficiency_invalid` (J1f2), so this needs a different one, and
     # which ones exist is version-dependent (`delay2` is on 1.3.0 and not on
     # the pinned 1.1.2). Take it from the installed table.
     owned = {"efficiency2", "efficiency3"}
-    generic = sorted(
-        a
-        for a in V.finite_default_inputs(n.components["Link"])
-        if a[-1:] in ("2", "3") and a not in owned
-    )
+    generic = sorted(a for a in V.finite_default_inputs(n.components["Link"])
+                     if a[-1:] in ("2", "3") and a not in owned)
     if not generic:
         pytest.skip("this PyPSA has no generic multi-port Link input to judge")
-    n.links.at["lk3", generic[0]] = np.nan  # three-port: bus2 set
+    n.links.at["lk3", generic[0]] = np.nan            # three-port: bus2 set
     errs = [i for i in _errors(n) if i.name == "lk3"]
     assert [i.code for i in errs] == ["nonfinite_input"], errs
 
@@ -311,9 +270,7 @@ def test_J1g_a_nominal_on_an_extendable_row_is_the_generic_walk_s():
     n.generators.at["g", "p_nom_max"] = 500.0
     n.generators.at["g", "capital_cost"] = 100.0
     errs = [i for i in _errors(n) if i.name == "g"]
-    assert [i.code for i in errs] == ["nonfinite_input"], [
-        (i.code, i.message) for i in errs
-    ]
+    assert [i.code for i in errs] == ["nonfinite_input"], [(i.code, i.message) for i in errs]
     assert "cannot represent 'unset'" in errs[0].message
 
 
@@ -330,9 +287,7 @@ def test_J1i_a_partial_demand_series_is_refused_by_its_owner_against_the_horizon
     n = _all_components_network()
     n.loads_t["p_set"] = pd.DataFrame({"l": [100.0, 100.0]}, index=n.snapshots[:2])
     errs = [i for i in _errors(n) if i.name == "l"]
-    assert [i.code for i in errs] == ["load_p_set_nan"], [
-        (i.code, i.message) for i in errs
-    ]
+    assert [i.code for i in errs] == ["load_p_set_nan"], [(i.code, i.message) for i in errs]
     assert "covers 2 of 3 snapshots" in errs[0].message
     # a full-horizon NaN cell is still exactly one error, the owner's
     n.loads_t["p_set"] = pd.DataFrame({"l": [100.0, np.nan, 100.0]}, index=n.snapshots)
@@ -344,7 +299,6 @@ def test_J1i2_run_simulation_refuses_the_partial_demand_series():
     returned `('ok', 'optimal')` with the load zeroed. Bite (verified): as
     J1i."""
     from tests.test_nonfinite_bounds import _run
-
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
     n.add("Bus", "b")
@@ -358,20 +312,14 @@ def test_J1i2_run_simulation_refuses_the_partial_demand_series():
 
 # ── J2: clearing a field writes PyPSA's default ───────────────────────────
 
-
-@pytest.mark.parametrize(
-    "comp,cls,name,col,expect",
-    [
-        ("storage_units", "StorageUnit", "su", "state_of_charge_initial", 0.0),
-        ("generators", "Generator", "g", "marginal_cost", 0.0),
-        ("generators", "Generator", "g", "sign", 1.0),
-        ("stores", "Store", "st", "e_initial", 0.0),
-        ("transformers", "Transformer", "tr", "phase_shift_max", 0.0),
-    ],
-)
-def test_J2a_bulk_clears_a_finite_default_input_to_its_default(
-    comp, cls, name, col, expect
-):
+@pytest.mark.parametrize("comp,cls,name,col,expect", [
+    ("storage_units", "StorageUnit", "su", "state_of_charge_initial", 0.0),
+    ("generators", "Generator", "g", "marginal_cost", 0.0),
+    ("generators", "Generator", "g", "sign", 1.0),
+    ("stores", "Store", "st", "e_initial", 0.0),
+    ("transformers", "Transformer", "tr", "phase_shift_max", 0.0),
+])
+def test_J2a_bulk_clears_a_finite_default_input_to_its_default(comp, cls, name, col, expect):
     """★ J2a. 12f mapped five columns; every other numeric null still wrote
     NaN, and `phase_shift_max` (default 0.0) took the `_max` suffix rule and
     wrote `inf`, which the next solve refused. The metadata decides first.
@@ -394,13 +342,8 @@ def test_J2b_the_rule_does_not_widen_to_custom_or_nan_default_columns():
     n.generators.at["g", "discount_rate"] = 0.07
     n.generators.at["g", "ramp_limit_up"] = 0.5
     PyPSAService.set_network(n)
-    N.bulk_update(
-        {
-            "component_class": "Generator",
-            "names": ["g"],
-            "updates": {"discount_rate": None, "ramp_limit_up": None},
-        }
-    )
+    N.bulk_update({"component_class": "Generator", "names": ["g"],
+                   "updates": {"discount_rate": None, "ramp_limit_up": None}})
     g = PyPSAService.get_network().generators
     assert np.isnan(g.at["g", "discount_rate"]) and np.isnan(g.at["g", "ramp_limit_up"])
 
@@ -415,13 +358,8 @@ def test_J2c_an_int_column_keeps_its_dtype_after_a_clear():
     n.generators.at["g", "build_year"] = 2030
     assert str(n.generators["build_year"].dtype) == "int64"
     PyPSAService.set_network(n)
-    N.bulk_update(
-        {
-            "component_class": "Generator",
-            "names": ["g"],
-            "updates": {"build_year": None},
-        }
-    )
+    N.bulk_update({"component_class": "Generator", "names": ["g"],
+                   "updates": {"build_year": None}})
     g = PyPSAService.get_network().generators
     assert g.at["g", "build_year"] == 0 and str(g["build_year"].dtype) == "int64"
 
@@ -431,71 +369,44 @@ def test_J2d_a_non_finite_literal_in_any_finite_default_input_is_refused():
     `discount_rate` they still write (custom column, NaN is its unset). Bite
     (verified): restrict the literal check to the five."""
     from fastapi import HTTPException
-
     n = _all_components_network()
     PyPSAService.set_network(n)
     with pytest.raises(HTTPException) as e:
-        N.bulk_update(
-            {
-                "component_class": "StorageUnit",
-                "names": ["su"],
-                "updates": {"inflow": float("nan")},
-            }
-        )
+        N.bulk_update({"component_class": "StorageUnit", "names": ["su"],
+                       "updates": {"inflow": float("nan")}})
     assert e.value.status_code == 422
     assert PyPSAService.get_network().storage_units.at["su", "inflow"] == 0.0
-    N.bulk_update(
-        {
-            "component_class": "Generator",
-            "names": ["g"],
-            "updates": {"discount_rate": float("nan")},
-        }
-    )
+    N.bulk_update({"component_class": "Generator", "names": ["g"],
+                   "updates": {"discount_rate": float("nan")}})
     assert np.isnan(PyPSAService.get_network().generators.at["g", "discount_rate"])
 
 
 # ── J3: the time-series boundary already follows the rule — pinned ────────
 
-
 def test_J3a_a_null_inflow_hour_is_refused_at_the_put():
     """Pin of R4 for this phase's attributes: `storage_units/inflow` has a
     finite default, so a null is 422 at the boundary."""
     from fastapi import HTTPException
-
     n = _all_components_network()
     PyPSAService.set_network(n)
     with pytest.raises(HTTPException) as e:
-        N.set_timeseries(
-            "storage_units",
-            "inflow",
-            {
-                "index": [str(x) for x in n.snapshots],
-                "columns": ["su"],
-                "data": [[1.0], [None], [1.0]],
-            },
-        )
+        N.set_timeseries("storage_units", "inflow",
+                         {"index": [str(x) for x in n.snapshots], "columns": ["su"],
+                          "data": [[1.0], [None], [1.0]]})
     assert e.value.status_code == 422
 
 
 # ── J4: the create schemas ───────────────────────────────────────────────
 
-
 def _finite_schema_fields():
     from models import schemas as S
-
     n = pypsa.Network()
-    MAP = {
-        "GeneratorCreate": "Generator",
-        "LinkCreate": "Link",
-        "LineCreate": "Line",
-        "TransformerCreate": "Transformer",
-        "StorageUnitCreate": "StorageUnit",
-        "StoreCreate": "Store",
-        "LoadCreate": "Load",
-        # 12g shipped-code review, finding 3: the headline defect's own
-        # boundary — `n.add` coerced a NaN `constant` to a 0 t cap silently.
-        "GlobalConstraintCreate": "GlobalConstraint",
-    }
+    MAP = {"GeneratorCreate": "Generator", "LinkCreate": "Link", "LineCreate": "Line",
+           "TransformerCreate": "Transformer", "StorageUnitCreate": "StorageUnit",
+           "StoreCreate": "Store", "LoadCreate": "Load",
+           # 12g shipped-code review, finding 3: the headline defect's own
+           # boundary — `n.add` coerced a NaN `constant` to a 0 t cap silently.
+           "GlobalConstraintCreate": "GlobalConstraint"}
     expected, annotated, ints = set(), set(), set()
     for cls, comp in MAP.items():
         m = getattr(S, cls)
@@ -537,21 +448,14 @@ def test_J4a_the_finite_annotation_covers_exactly_the_metadata_s_float_fields():
 def test_J4b_a_non_finite_value_in_a_finite_default_field_is_refused(value):
     import pydantic
     from models import schemas as S
-
     with pytest.raises(pydantic.ValidationError):
         S.StorageUnitCreate.model_validate({"name": "s", "bus": "b", "inflow": value})
     with pytest.raises(pydantic.ValidationError):
         S.GeneratorCreate.model_validate({"name": "g", "bus": "b", "build_year": value})
-    assert (
-        S.StorageUnitCreate.model_validate(
-            {"name": "s", "bus": "b", "inflow": 3.0}
-        ).inflow
-        == 3.0
-    )
+    assert S.StorageUnitCreate.model_validate({"name": "s", "bus": "b", "inflow": 3.0}).inflow == 3.0
 
 
 # ── J6: end to end through run_simulation ────────────────────────────────
-
 
 def test_J6a_run_simulation_refuses_a_partial_inflow_on_a_background_solve():
     """★ J6a. The bite the plan's review reproduced on shipped code: a 2-of-3
@@ -560,35 +464,27 @@ def test_J6a_run_simulation_refuses_a_partial_inflow_on_a_background_solve():
     store. Now refused with the storage unit named. Bite (verified): restrict
     the walk to the five — `('ok', 'optimal')`."""
     from tests.test_nonfinite_bounds import _run
-
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
     n.add("Bus", "b")
     n.add("Load", "l", bus="b", p_set=100.0)
     n.add("Generator", "g", bus="b", p_nom=200.0, marginal_cost=10.0)
     n.add("StorageUnit", "su", bus="b", p_nom=100.0, max_hours=2.0)
-    n.storage_units_t["inflow"] = pd.DataFrame(
-        {"su": [0.0, 0.0]}, index=n.snapshots[:2]
-    )
+    n.storage_units_t["inflow"] = pd.DataFrame({"su": [0.0, 0.0]}, index=n.snapshots[:2])
     status, cond, lines = _run(n, SolverConfig(), foreground=False)
     assert (status, cond) == ("error", "validation_failed"), (status, cond)
-    assert any(
-        "[VALIDATION] ERROR: StorageUnit 'su'" in ln and "inflow" in ln for ln in lines
-    ), lines
+    assert any("[VALIDATION] ERROR: StorageUnit 'su'" in ln and "inflow" in ln
+               for ln in lines), lines
 
 
 # ── J5: both planning loops refuse every category up front ────────────────
 
-
 @pytest.mark.parametrize("which", ["coupling", "margin"])
-@pytest.mark.parametrize(
-    "attr,code",
-    [
-        ("state_of_charge_initial", "nonfinite_storage_constant"),
-        ("marginal_cost", "nonfinite_cost"),
-        ("sign", "nonfinite_input"),
-    ],
-)
+@pytest.mark.parametrize("attr,code", [
+    ("state_of_charge_initial", "nonfinite_storage_constant"),
+    ("marginal_cost", "nonfinite_cost"),
+    ("sign", "nonfinite_input"),
+])
 def test_J5a_both_loops_refuse_every_category_up_front(which, attr, code):
     """★ J5a. The margin loop's guard filtered on a literal tuple of 12f's two
     codes (plan-v1 review, finding 1), so every category 12g adds would have
@@ -602,18 +498,9 @@ def test_J5a_both_loops_refuse_every_category_up_front(which, attr, code):
     from tests.test_nonfinite_bounds import _cfg_with_margin, _margin_ready_network
 
     n = _margin_ready_network()
-    n.generators_t.p_max_pu["g"] = [1.0, 1.0, 1.0]  # 12f's own defect out
-    n.add(
-        "StorageUnit",
-        "su",
-        bus="b",
-        p_nom=10.0,
-        max_hours=2.0,
-        carrier="gas",
-        outage_rate_value=0.05,
-        outage_rate_basis="EFORd",
-        mttr_hours=24.0,
-    )
+    n.generators_t.p_max_pu["g"] = [1.0, 1.0, 1.0]        # 12f's own defect out
+    n.add("StorageUnit", "su", bus="b", p_nom=10.0, max_hours=2.0, carrier="gas",
+          outage_rate_value=0.05, outage_rate_basis="EFORd", mttr_hours=24.0)
     comp = "storage_units" if attr == "state_of_charge_initial" else "generators"
     name = "su" if comp == "storage_units" else "g"
     getattr(n, comp).at[name, attr] = np.nan

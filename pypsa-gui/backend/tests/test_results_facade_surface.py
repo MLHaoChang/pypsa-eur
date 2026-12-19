@@ -22,7 +22,6 @@ consumers depend on them and none of them would fail at the seam:
 Plus one layering rule stricter than Phase 1's: nothing under
 `services/results/` imports anything under `routers/`.
 """
-
 import importlib
 import pathlib
 import re
@@ -63,12 +62,12 @@ _HANDLER_PARAMS: dict[str, list[str]] = {
     "get_lost_load": ["from_", "to_"],
     "get_load_results": ["source", "from_", "to_"],
     "get_asset_economics": [],
-    "get_billing": [],  # P2 WP2.5
-    "get_cfe_score": [],  # P2 WP2.5
-    "get_value_flows": [],  # P3 WP3.4
-    "get_investment_case": [],  # IC P4 WP4.6b
-    "get_investment_case_report": ["detail"],  # IC P4 WP4.6b; detail=full WP4.7b
-    "get_investment_case_export": [],  # IC P4 WP4.6d
+    "get_billing": [],          # P2 WP2.5
+    "get_cfe_score": [],        # P2 WP2.5
+    "get_value_flows": [],      # P3 WP3.4
+    "get_investment_case": [],          # IC P4 WP4.6b
+    "get_investment_case_report": ["detail"],   # IC P4 WP4.6b; detail=full WP4.7b
+    "get_investment_case_export": [],   # IC P4 WP4.6d
 }
 
 # Non-route names other modules import from `routers.results`.
@@ -79,10 +78,7 @@ _EXPORTED_HELPERS = ("_result_df", "corrected_marginal_prices", "lp_scaled_load_
 # `_dispatch_ready` gate, the `_state` reads and the None -> 204 mapping.
 _LIFTED: dict[str, tuple[str, str]] = {
     "get_cost_breakdown": ("services.results.cost_breakdown", "compute_cost_breakdown"),
-    "get_asset_economics": (
-        "services.results.asset_economics",
-        "compute_asset_economics",
-    ),
+    "get_asset_economics": ("services.results.asset_economics", "compute_asset_economics"),
     "get_emissions": ("services.results.emissions", "compute_emissions"),
     "get_lcoh": ("services.results.lcoh", "compute_lcoh"),
     "get_carrier_kpis": ("services.results.carrier_kpis", "compute_carrier_kpis"),
@@ -90,10 +86,7 @@ _LIFTED: dict[str, tuple[str, str]] = {
     "get_price_drivers": ("services.results.prices", "compute_price_drivers"),
     "get_line_duals": ("services.results.line_duals", "compute_line_duals"),
     "get_curtailment": ("services.results.curtailment", "compute_curtailment"),
-    "get_unit_commitment": (
-        "services.results.unit_commitment",
-        "compute_unit_commitment",
-    ),
+    "get_unit_commitment": ("services.results.unit_commitment", "compute_unit_commitment"),
     "get_statistics": ("services.results.statistics", "compute_statistics"),
     "get_load_results": ("services.results.loads", "compute_load_results"),
     "get_lost_load": ("services.results.lost_load", "compute_lost_load"),
@@ -107,10 +100,7 @@ _LIFTED: dict[str, tuple[str, str]] = {
 # untouched.
 _LIFTED_HELPERS: dict[str, tuple[str, str]] = {
     "lp_scaled_load_frame": ("services.results.load_frames", "lp_scaled_load_frame"),
-    "corrected_marginal_prices": (
-        "services.results.load_frames",
-        "corrected_marginal_prices",
-    ),
+    "corrected_marginal_prices": ("services.results.load_frames", "corrected_marginal_prices"),
 }
 
 
@@ -186,9 +176,7 @@ def test_services_results_never_imports_routers():
         for i, line in enumerate(p.read_text().splitlines(), 1)
         if pat.match(line)
     ]
-    assert not offenders, "services/results imports a router:\n  " + "\n  ".join(
-        offenders
-    )
+    assert not offenders, "services/results imports a router:\n  " + "\n  ".join(offenders)
 
 
 def test_the_package_reexports_nothing():
@@ -202,18 +190,7 @@ def test_the_package_reexports_nothing():
     """
     import ast
 
-    init = (
-        pathlib.Path(__file__).resolve().parent.parent
-        / "services"
-        / "results"
-        / "__init__.py"
-    )
+    init = pathlib.Path(__file__).resolve().parent.parent / "services" / "results" / "__init__.py"
     tree = ast.parse(init.read_text())
-    stmts = [
-        type(s).__name__
-        for s in tree.body
-        if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))
-    ]
-    assert stmts == [], (
-        f"services/results/__init__.py contains {stmts}; it must hold only a docstring"
-    )
+    stmts = [type(s).__name__ for s in tree.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+    assert stmts == [], f"services/results/__init__.py contains {stmts}; it must hold only a docstring"

@@ -15,7 +15,6 @@ credit is `ic_export_price` (C3). So the codes a study discloses are
 storage` (across hours through site storage); GS's two raw codes stay IC's
 answer for networks WITHOUT a commercial config (IC's own tests).
 """
-
 from __future__ import annotations
 
 import numpy as np
@@ -30,6 +29,7 @@ SAME = "commercial.arbitrage_loop"
 CROSS = "commercial.arbitrage_loop_via_storage"
 
 
+
 def _C():
     from services.study import compile as C
 
@@ -37,17 +37,9 @@ def _C():
 
 
 def _form(bands, *, export_price=None, series_ref=None) -> Tariff:
-    return Tariff.model_validate(
-        dict(
-            tariff_id="t",
-            name="toy",
-            source="user",
-            currency="EUR",
-            currency_year=2026,
-            energy_bands=bands,
-            export={"price_per_mwh": export_price, "series_ref": series_ref},
-        )
-    )
+    return Tariff.model_validate(dict(
+        tariff_id="t", name="toy", source="user", currency="EUR", currency_year=2026,
+        energy_bands=bands, export={"price_per_mwh": export_price, "series_ref": series_ref}))
 
 
 def _site(idx, *, storage: str | None = None, eta_rt: float = 0.9) -> pypsa.Network:
@@ -55,41 +47,14 @@ def _site(idx, *, storage: str | None = None, eta_rt: float = 0.9) -> pypsa.Netw
     n.set_snapshots(idx)
     n.add("Bus", "grid")
     n.add("Bus", "site")
-    n.add(
-        "Generator",
-        "grid_supply",
-        bus="grid",
-        p_nom=100.0,
-        p_min_pu=-1.0,
-        eh_role="grid_supply",
-    )
-    n.add(
-        "Link",
-        "grid_import",
-        bus0="grid",
-        bus1="site",
-        p_nom=10.0,
-        eh_role="grid_import",
-    )
-    n.add(
-        "Link",
-        "grid_export",
-        bus0="site",
-        bus1="grid",
-        p_nom=10.0,
-        eh_role="grid_export",
-    )
+    n.add("Generator", "grid_supply", bus="grid", p_nom=100.0, p_min_pu=-1.0,
+          eh_role="grid_supply")
+    n.add("Link", "grid_import", bus0="grid", bus1="site", p_nom=10.0, eh_role="grid_import")
+    n.add("Link", "grid_export", bus0="site", bus1="grid", p_nom=10.0, eh_role="grid_export")
     n.add("Load", "l", bus="site", p_set=1.0)
     if storage == "su":
-        n.add(
-            "StorageUnit",
-            "bess",
-            bus="site",
-            p_nom_extendable=True,
-            max_hours=2.0,
-            efficiency_store=eta_rt**0.5,
-            efficiency_dispatch=eta_rt**0.5,
-        )
+        n.add("StorageUnit", "bess", bus="site", p_nom_extendable=True, max_hours=2.0,
+              efficiency_store=eta_rt ** 0.5, efficiency_dispatch=eta_rt ** 0.5)
     elif storage == "store":
         n.add("Store", "bess_store", bus="site", e_nom_extendable=True)
     return n
@@ -101,24 +66,16 @@ def _issues(n, form, export: pd.Series):
 
     c = _C().commercial_from_form(form, n.snapshots, export_series=FAKE_REF)
     c = _C().bind_on_network(n, c, resolve_ref=series_resolver(export))
-    assert (
-        "grid_import" not in n.links_t.marginal_cost.columns
-    )  # no prices in the network
-    return validate_for_run(
-        n, SolverConfig(commercial=c.config.model_dump(mode="json"))
-    )
+    assert "grid_import" not in n.links_t.marginal_cost.columns   # no prices in the network
+    return validate_for_run(n, SolverConfig(commercial=c.config.model_dump(mode="json")))
 
 
 def _same_hour(export_price: float, *, storage=None):
     idx = pd.date_range("2030-01-01", periods=24, freq="h")
     n = _site(idx, storage=storage)
-    form = _form(
-        [
-            {"label": "cheap", "price_per_mwh": 30.0, "applies": {"hours": [3]}},
-            {"label": "dear", "price_per_mwh": 80.0, "applies": {}},
-        ],
-        export_price=export_price,
-    )
+    form = _form([{"label": "cheap", "price_per_mwh": 30.0, "applies": {"hours": [3]}},
+                  {"label": "dear", "price_per_mwh": 80.0, "applies": {}}],
+                 export_price=export_price)
     return _issues(n, form, pd.Series(export_price, index=idx))
 
 
@@ -131,20 +88,9 @@ def _cross_hour(*, storage: str | None = "su", eta_rt: float = 0.9):
     """
     idx = pd.date_range("2030-01-01", periods=48, freq="h")
     n = _site(idx, storage=storage, eta_rt=eta_rt)
-    form = _form(
-        [
-            {
-                "label": "night",
-                "price_per_mwh": 50.0,
-                "applies": {"hours": list(range(6))},
-            },
-            {"label": "day", "price_per_mwh": 120.0, "applies": {}},
-        ],
-        series_ref="spot",
-    )
-    credit = pd.Series(
-        np.where((idx.hour >= 17) & (idx.hour <= 20), 100.0, 0.0), index=idx
-    )
+    form = _form([{"label": "night", "price_per_mwh": 50.0, "applies": {"hours": list(range(6))}},
+                  {"label": "day", "price_per_mwh": 120.0, "applies": {}}], series_ref="spot")
+    credit = pd.Series(np.where((idx.hour >= 17) & (idx.hour <= 20), 100.0, 0.0), index=idx)
     return _issues(n, form, credit)
 
 
@@ -183,7 +129,7 @@ def test_the_study_keeps_the_cycling_codes_through_the_engines_filter():
 
 def test_cross_hour_cycling_needs_storage_and_a_gain_after_losses():
     assert _codes(_cross_hour(storage=None)) == []
-    assert _codes(_cross_hour(eta_rt=0.4)) == []  # 100 × 0.4 = 40 < 50
+    assert _codes(_cross_hour(eta_rt=0.4)) == []           # 100 × 0.4 = 40 < 50
 
 
 def test_a_pair_flagged_in_the_same_hour_is_not_flagged_twice():
@@ -200,6 +146,4 @@ def test_the_seed_tariffs_do_not_flag_cycling_with_a_battery_at_the_site(tid):
     idx = pd.date_range("2025-01-01", periods=8760, freq="h")
     n = _site(idx, storage="su")
     n.storage_units.at["bess", "max_hours"] = 4.0
-    assert (
-        _codes(_issues(n, form, pd.Series(form.export.price_per_mwh, index=idx))) == []
-    )
+    assert _codes(_issues(n, form, pd.Series(form.export.price_per_mwh, index=idx))) == []

@@ -13,7 +13,6 @@ The peaker's marginal cost sits ABOVE the VOLL these tests configure, so the
 ENS cap BINDS (shedding is cheaper than the peaker up to the cap) — a
 frontier over a non-binding target is a flat line and proves nothing.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -36,61 +35,22 @@ def certifiable_weak_network() -> pypsa.Network:
         n.add("Carrier", c)
     n.add("Bus", "grid", carrier="AC")
     n.add("Bus", "hub", carrier="AC")
-    n.add(
-        "Load",
-        "hub_load",
-        bus="hub",
-        p_set=pd.Series(
-            [90.0, 100.0, 110.0, 120.0, 110.0, 100.0, 90.0, 80.0], index=n.snapshots
-        ),
-    )
-    n.add(
-        "Generator",
-        "base",
-        bus="hub",
-        carrier="gas",
-        p_nom=60.0,
-        marginal_cost=10.0,
-        outage_rate_value=0.05,
-        outage_rate_basis="EFORd",
-        mttr_hours=50.0,
-    )
-    n.add(
-        "Generator",
-        "peaker",
-        bus="hub",
-        carrier="gas",
-        p_nom=40.0,
-        marginal_cost=300.0,
-        outage_rate_value=0.10,
-        outage_rate_basis="EFORd",
-        mttr_hours=20.0,
-    )
-    n.add(
-        "Generator",
-        "grid_supply",
-        bus="grid",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=5.0,
-        outage_rate_value=0.02,
-        outage_rate_basis="EFORd",
-        mttr_hours=100.0,
-    )
-    n.add(
-        "Link",
-        "import_poc",
-        bus0="grid",
-        bus1="hub",
-        p_nom=100.0,
-        p_nom_extendable=False,
-        p_nom_max=100.0,
-        efficiency=1.0,
-        carrier="AC",
-        outage_rate_value=0.03,
-        outage_rate_basis="FOR",
-        mttr_hours=48.0,
-    )
+    n.add("Load", "hub_load", bus="hub",
+          p_set=pd.Series([90.0, 100.0, 110.0, 120.0, 110.0, 100.0, 90.0, 80.0],
+                          index=n.snapshots))
+    n.add("Generator", "base", bus="hub", carrier="gas", p_nom=60.0,
+          marginal_cost=10.0, outage_rate_value=0.05,
+          outage_rate_basis="EFORd", mttr_hours=50.0)
+    n.add("Generator", "peaker", bus="hub", carrier="gas", p_nom=40.0,
+          marginal_cost=300.0, outage_rate_value=0.10,
+          outage_rate_basis="EFORd", mttr_hours=20.0)
+    n.add("Generator", "grid_supply", bus="grid", carrier="gas", p_nom=200.0,
+          marginal_cost=5.0, outage_rate_value=0.02,
+          outage_rate_basis="EFORd", mttr_hours=100.0)
+    n.add("Link", "import_poc", bus0="grid", bus1="hub", p_nom=100.0,
+          p_nom_extendable=False, p_nom_max=100.0, efficiency=1.0,
+          carrier="AC", outage_rate_value=0.03, outage_rate_basis="FOR",
+          mttr_hours=48.0)
     n.links["eh_role"] = ""
     n.links.at["import_poc", "eh_role"] = "grid_import"
     n.buses["eh_poc"] = False
@@ -112,41 +72,18 @@ def islanded_certify_network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator",
-        "base",
-        bus="b",
-        carrier="gas",
-        p_nom=60.0,
-        marginal_cost=10.0,
-        outage_rate_value=0.05,
-        outage_rate_basis="EFORd",
-        mttr_hours=50.0,
-    )
-    n.add(
-        "Generator",
-        "peaker",
-        bus="b",
-        carrier="gas",
-        p_nom=45.0,
-        marginal_cost=300.0,
-        outage_rate_value=0.10,
-        outage_rate_basis="EFORd",
-        mttr_hours=20.0,
-    )
+    n.add("Generator", "base", bus="b", carrier="gas", p_nom=60.0,
+          marginal_cost=10.0, outage_rate_value=0.05,
+          outage_rate_basis="EFORd", mttr_hours=50.0)
+    n.add("Generator", "peaker", bus="b", carrier="gas", p_nom=45.0,
+          marginal_cost=300.0, outage_rate_value=0.10,
+          outage_rate_basis="EFORd", mttr_hours=20.0)
     # The off_grid pack needs an identifiable PoC Link to island (spec §6);
     # nothing sits behind it, so the MC's single-area fleet is the two units.
     n.add("Carrier", "AC")
     n.add("Bus", "grid", carrier="AC")
-    n.add(
-        "Link",
-        "import_poc",
-        bus0="grid",
-        bus1="b",
-        p_nom=50.0,
-        efficiency=1.0,
-        carrier="AC",
-    )
+    n.add("Link", "import_poc", bus0="grid", bus1="b", p_nom=50.0,
+          efficiency=1.0, carrier="AC")
     n.links["eh_role"] = ""
     n.links.at["import_poc", "eh_role"] = "grid_import"
     return n
@@ -165,22 +102,10 @@ def no_occurrence_network() -> pypsa.Network:
     n.add("Carrier", "custom_fuel")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator",
-        "cheap",
-        bus="b",
-        carrier="custom_fuel",
-        p_nom=60.0,
-        marginal_cost=10.0,
-    )
-    n.add(
-        "Generator",
-        "backup",
-        bus="b",
-        carrier="custom_fuel",
-        p_nom=40.0,
-        marginal_cost=200.0,
-    )
+    n.add("Generator", "cheap", bus="b", carrier="custom_fuel",
+          p_nom=60.0, marginal_cost=10.0)
+    n.add("Generator", "backup", bus="b", carrier="custom_fuel",
+          p_nom=40.0, marginal_cost=200.0)
     return n
 
 
@@ -194,26 +119,16 @@ def electrolyser_network() -> pypsa.Network:
     n.add("Carrier", "electrolysis")
     n.add("Bus", "h2", carrier="H2")
     n.add("Load", "h2_demand", bus="h2", carrier="H2", p_set=10.0)
-    n.add(
-        "Link",
-        "electrolyser",
-        bus0="hub",
-        bus1="h2",
-        p_nom=20.0,
-        efficiency=0.7,
-        carrier="electrolysis",
-        marginal_cost=1.0,
-        capital_cost=1000.0,
-    )
+    n.add("Link", "electrolyser", bus0="hub", bus1="h2", p_nom=20.0,
+          efficiency=0.7, carrier="electrolysis", marginal_cost=1.0,
+          capital_cost=1000.0)
     n.links.at["electrolyser", "eh_role"] = ""
     return n
 
 
-def firm_vs_sampled_import_pair(
-    *,
-    islanded: bool = False,
-    peaker_mw: float = 45.0,
-) -> tuple[pypsa.Network, pypsa.Network]:
+def firm_vs_sampled_import_pair(*, islanded: bool = False,
+                                peaker_mw: float = 45.0,
+                                ) -> tuple[pypsa.Network, pypsa.Network]:
     """
     Two otherwise identical hubs behind a RELIABLE PoC Link (q = 0.02,
     MTTR 24 h): in the first the Link carries that occurrence data, in the
@@ -238,59 +153,21 @@ def firm_vs_sampled_import_pair(
             n.add("Carrier", c)
         n.add("Bus", "grid", carrier="AC")
         n.add("Bus", "hub", carrier="AC")
-        n.add(
-            "Load",
-            "hub_load",
-            bus="hub",
-            p_set=pd.Series(
-                [90.0, 100.0, 110.0, 120.0, 110.0, 100.0, 90.0, 80.0], index=n.snapshots
-            ),
-        )
-        n.add(
-            "Generator",
-            "base",
-            bus="hub",
-            carrier="gas",
-            p_nom=60.0,
-            marginal_cost=10.0,
-            outage_rate_value=0.05,
-            outage_rate_basis="EFORd",
-            mttr_hours=50.0,
-        )
-        n.add(
-            "Generator",
-            "peaker",
-            bus="hub",
-            carrier="gas",
-            p_nom=peaker_mw,
-            marginal_cost=300.0,
-            outage_rate_value=0.10,
-            outage_rate_basis="EFORd",
-            mttr_hours=20.0,
-        )
-        n.add(
-            "Generator",
-            "grid_supply",
-            bus="grid",
-            carrier="grid_mix",
-            p_nom=500.0,
-            marginal_cost=5.0,
-        )
-        link_kw = (
-            dict(outage_rate_value=0.02, outage_rate_basis="FOR", mttr_hours=24.0)
-            if with_data
-            else {}
-        )
-        n.add(
-            "Link",
-            "import_poc",
-            bus0="grid",
-            bus1="hub",
-            p_nom=100.0,
-            efficiency=1.0,
-            carrier="AC",
-            **link_kw,
-        )
+        n.add("Load", "hub_load", bus="hub",
+              p_set=pd.Series([90.0, 100.0, 110.0, 120.0, 110.0, 100.0, 90.0,
+                               80.0], index=n.snapshots))
+        n.add("Generator", "base", bus="hub", carrier="gas", p_nom=60.0,
+              marginal_cost=10.0, outage_rate_value=0.05,
+              outage_rate_basis="EFORd", mttr_hours=50.0)
+        n.add("Generator", "peaker", bus="hub", carrier="gas", p_nom=peaker_mw,
+              marginal_cost=300.0, outage_rate_value=0.10,
+              outage_rate_basis="EFORd", mttr_hours=20.0)
+        n.add("Generator", "grid_supply", bus="grid", carrier="grid_mix",
+              p_nom=500.0, marginal_cost=5.0)
+        link_kw = dict(outage_rate_value=0.02, outage_rate_basis="FOR",
+                       mttr_hours=24.0) if with_data else {}
+        n.add("Link", "import_poc", bus0="grid", bus1="hub", p_nom=100.0,
+              efficiency=1.0, carrier="AC", **link_kw)
         if islanded:
             n.links.at["import_poc", "p_max_pu"] = 0.0
             n.links.at["import_poc", "p_min_pu"] = 0.0
@@ -305,7 +182,6 @@ def firm_vs_sampled_import_pair(
 
 
 # ── 2026-09-28: the zonal open items, as HTTP-drivable networks ──────────
-
 
 def grid_battery_network(*, battery: bool = True) -> pypsa.Network:
     """
@@ -322,18 +198,9 @@ def grid_battery_network(*, battery: bool = True) -> pypsa.Network:
     n.add("Load", "grid_load", bus="grid", p_set=150.0)
     if battery:
         n.add("Carrier", "battery")
-        n.add(
-            "StorageUnit",
-            "grid_bat",
-            bus="grid",
-            carrier="battery",
-            p_nom=200.0,
-            max_hours=8.0,
-            outage_rate_value=0.0,
-            outage_rate_basis="FOR",
-            mttr_hours=24.0,
-            marginal_cost=0.0,
-        )
+        n.add("StorageUnit", "grid_bat", bus="grid", carrier="battery",
+              p_nom=200.0, max_hours=8.0, outage_rate_value=0.0,
+              outage_rate_basis="FOR", mttr_hours=24.0, marginal_cost=0.0)
     return n
 
 
@@ -351,81 +218,34 @@ def two_grid_network() -> pypsa.Network:
         n.add("Carrier", c)
     for b in ("grid_a", "grid_b", "hub"):
         n.add("Bus", b, carrier="AC")
-    n.add(
-        "Load",
-        "hub_load",
-        bus="hub",
-        p_set=pd.Series(
-            [90.0, 100.0, 110.0, 120.0, 110.0, 100.0, 90.0, 80.0], index=n.snapshots
-        ),
-    )
-    n.add(
-        "Generator",
-        "base",
-        bus="hub",
-        carrier="gas",
-        p_nom=60.0,
-        marginal_cost=10.0,
-        outage_rate_value=0.05,
-        outage_rate_basis="EFORd",
-        mttr_hours=50.0,
-    )
-    n.add(
-        "Generator",
-        "peaker",
-        bus="hub",
-        carrier="gas",
-        p_nom=40.0,
-        marginal_cost=300.0,
-        outage_rate_value=0.10,
-        outage_rate_basis="EFORd",
-        mttr_hours=20.0,
-    )
-    n.add(
-        "Generator",
-        "gen_a",
-        bus="grid_a",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=5.0,
-        outage_rate_value=0.05,
-        outage_rate_basis="EFORd",
-        mttr_hours=50.0,
-    )
+    n.add("Load", "hub_load", bus="hub",
+          p_set=pd.Series([90.0, 100.0, 110.0, 120.0, 110.0, 100.0, 90.0, 80.0],
+                          index=n.snapshots))
+    n.add("Generator", "base", bus="hub", carrier="gas", p_nom=60.0,
+          marginal_cost=10.0, outage_rate_value=0.05,
+          outage_rate_basis="EFORd", mttr_hours=50.0)
+    n.add("Generator", "peaker", bus="hub", carrier="gas", p_nom=40.0,
+          marginal_cost=300.0, outage_rate_value=0.10,
+          outage_rate_basis="EFORd", mttr_hours=20.0)
+    n.add("Generator", "gen_a", bus="grid_a", carrier="gas", p_nom=200.0,
+          marginal_cost=5.0, outage_rate_value=0.05,
+          outage_rate_basis="EFORd", mttr_hours=50.0)
     n.add("Load", "load_a", bus="grid_a", p_set=185.0)
-    n.add(
-        "Generator",
-        "gen_b",
-        bus="grid_b",
-        carrier="gas",
-        p_nom=60.0,
-        marginal_cost=6.0,
-        outage_rate_value=0.1,
-        outage_rate_basis="EFORd",
-        mttr_hours=30.0,
-    )
+    n.add("Generator", "gen_b", bus="grid_b", carrier="gas", p_nom=60.0,
+          marginal_cost=6.0, outage_rate_value=0.1,
+          outage_rate_basis="EFORd", mttr_hours=30.0)
     for name, g in (("poc_a", "grid_a"), ("poc_b", "grid_b")):
-        n.add(
-            "Link",
-            name,
-            bus0=g,
-            bus1="hub",
-            p_nom=100.0,
-            efficiency=1.0,
-            carrier="AC",
-            outage_rate_value=0.02,
-            outage_rate_basis="FOR",
-            mttr_hours=24.0,
-        )
+        n.add("Link", name, bus0=g, bus1="hub", p_nom=100.0, efficiency=1.0,
+              carrier="AC", outage_rate_value=0.02, outage_rate_basis="FOR",
+              mttr_hours=24.0)
     n.links["eh_role"] = "grid_import"
     n.buses["eh_critical"] = False
     n.buses.at["hub", "eh_critical"] = True
     return n
 
 
-def common_mode_network(
-    rate: float = 0.05, mttr_hours: float = 24.0, *, event_only: bool = False
-) -> pypsa.Network:
+def common_mode_network(rate: float = 0.05, mttr_hours: float = 24.0, *,
+                        event_only: bool = False) -> pypsa.Network:
     """
     The weak_flexible hub whose PoC Link carries an opt-in common-mode
     event: the Link AND the grid behind it down together (WP4).

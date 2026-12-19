@@ -6,7 +6,6 @@ meeting the ENS target; MC certify cadence pinned to finalists-only.
 Reuse coupling-loop *control-flow* only — not continuous bisection math.
 Out of scope: joint MILP with UC + redundancy.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -80,38 +79,36 @@ def _table(*, options):
 
 def test_select_least_cost_meeting_target_and_losers_fail_metric():
     """Acceptance 3b: selected meets target; losers fail the same ENS metric."""
-    table = _table(
-        options=[
-            {
-                "scenario_id": "base",
-                "status": "ok",
-                "cost_at_target_eur": 100.0,
-                "meets_target": False,
-                "not_applicable": False,
-            },
-            {
-                "scenario_id": "parallel_storage@1",
-                "status": "ok",
-                "cost_at_target_eur": 500.0,
-                "meets_target": True,
-                "not_applicable": False,
-            },
-            {
-                "scenario_id": "parallel_storage@2",
-                "status": "ok",
-                "cost_at_target_eur": 300.0,
-                "meets_target": True,
-                "not_applicable": False,
-            },
-            {
-                "scenario_id": "n1_generation",
-                "status": "ok",
-                "cost_at_target_eur": 50.0,
-                "meets_target": False,
-                "not_applicable": False,
-            },
-        ]
-    )
+    table = _table(options=[
+        {
+            "scenario_id": "base",
+            "status": "ok",
+            "cost_at_target_eur": 100.0,
+            "meets_target": False,
+            "not_applicable": False,
+        },
+        {
+            "scenario_id": "parallel_storage@1",
+            "status": "ok",
+            "cost_at_target_eur": 500.0,
+            "meets_target": True,
+            "not_applicable": False,
+        },
+        {
+            "scenario_id": "parallel_storage@2",
+            "status": "ok",
+            "cost_at_target_eur": 300.0,
+            "meets_target": True,
+            "not_applicable": False,
+        },
+        {
+            "scenario_id": "n1_generation",
+            "status": "ok",
+            "cost_at_target_eur": 50.0,
+            "meets_target": False,
+            "not_applicable": False,
+        },
+    ])
     sel = R.select_redundancy_option(table)
     assert sel["selected_id"] == "parallel_storage@2"
     assert sel["selected"]["meets_target"] is True
@@ -125,17 +122,15 @@ def test_select_least_cost_meeting_target_and_losers_fail_metric():
 
 
 def test_select_raises_when_no_feasible_option():
-    table = _table(
-        options=[
-            {
-                "scenario_id": "base",
-                "status": "ok",
-                "cost_at_target_eur": 10.0,
-                "meets_target": False,
-                "not_applicable": False,
-            },
-        ]
-    )
+    table = _table(options=[
+        {
+            "scenario_id": "base",
+            "status": "ok",
+            "cost_at_target_eur": 10.0,
+            "meets_target": False,
+            "not_applicable": False,
+        },
+    ])
     with pytest.raises(R.RedundancyScenarioError, match="no feasible"):
         R.select_redundancy_option(table)
 
@@ -145,7 +140,6 @@ def test_compare_attaches_selection_when_requested():
     domain = R.expand_redundancy_domain(None)
     assert any(s.startswith("parallel_storage@") for s in domain)
     import inspect
-
     sig = inspect.signature(R.compare_redundancy_scenarios)
     assert "select" in sig.parameters
     assert sig.parameters["select"].default is True
@@ -171,36 +165,23 @@ def test_run_eh_study_redundancy_selection_on_lever():
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add("Generator", "cheap", bus="b", carrier="gas", p_nom=60.0, marginal_cost=10.0)
-    n.add(
-        "Generator",
-        "peak",
-        bus="b",
-        carrier="gas",
-        p_nom=0.0,
-        p_nom_extendable=True,
-        p_nom_max=80.0,
-        capital_cost=200.0,
-        marginal_cost=200.0,
-    )
+    n.add("Generator", "cheap", bus="b", carrier="gas",
+          p_nom=60.0, marginal_cost=10.0)
+    n.add("Generator", "peak", bus="b", carrier="gas",
+          p_nom=0.0, p_nom_extendable=True, p_nom_max=80.0,
+          capital_cost=200.0, marginal_cost=200.0)
 
-    pack = default_strong_grid_pack().model_copy(
-        update={
-            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-            "mc_certify_required": False,
-            "levers": default_strong_grid_pack().levers.model_copy(
-                update={
-                    "redundancy": True,
-                }
-            ),
-        }
-    )
+    pack = default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+        "mc_certify_required": False,
+        "levers": default_strong_grid_pack().levers.model_copy(update={
+            "redundancy": True,
+        }),
+    })
     PyPSAService.set_network(n)
     store: dict = {}
     report = S.run_eh_study(
-        n,
-        pack,
-        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        n, pack, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),

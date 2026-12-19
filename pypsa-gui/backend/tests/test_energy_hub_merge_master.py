@@ -16,7 +16,6 @@ come in on top of it:
 * the pack's ``mc_*`` fields drive the MC unless the request overrides them;
 * the TEA carries LCOH.
 """
-
 from __future__ import annotations
 
 import queue
@@ -44,17 +43,11 @@ CERT = ("apply_pack", "ens_solve", "mc_certify", "assemble")
 
 
 def _weak(target: float = 8760.0, **upd):
-    return default_weak_flexible_pack().model_copy(
-        update={
-            "availability": AvailabilityTarget(
-                ens_cap_permyriad=10.0,
-                target_lole_h=target,
-                certification_metric="mc_lole",
-            ),
-            "mc_draws": 50,
-            **upd,
-        }
-    )
+    return default_weak_flexible_pack().model_copy(update={
+        "availability": AvailabilityTarget(
+            ens_cap_permyriad=10.0, target_lole_h=target,
+            certification_metric="mc_lole"),
+        "mc_draws": 50, **upd})
 
 
 def _run(n, pack, *, stages=CERT, cfg=None, **kw):
@@ -63,14 +56,8 @@ def _run(n, pack, *, stages=CERT, cfg=None, **kw):
     PyPSAService.set_network(n)
     kw.setdefault("stop_event", threading.Event())
     return S.run_eh_study(
-        n,
-        pack,
-        cfg or SolverConfig(voll=VOLL),
-        lock=PyPSAService.get_lock(),
-        log_queue=queue.SimpleQueue(),
-        stages=stages,
-        **kw,
-    )
+        n, pack, cfg or SolverConfig(voll=VOLL), lock=PyPSAService.get_lock(),
+        log_queue=queue.SimpleQueue(), stages=stages, **kw)
 
 
 # ── the fleet: the P11 boundary decides, PR #55 samples ─────────────────────
@@ -99,10 +86,8 @@ def test_a_link_without_outage_data_is_not_counted_never_firm():
     assert float(np.max(scope.import_cap_mw)) == 0.0
     assert scope.import_units == []
     # Master's default (no boundary) still reads it as a firm block.
-    assert (
-        ST.hub_fleet_scope(without, _weak().import_overlay).import_model()
+    assert ST.hub_fleet_scope(without, _weak().import_overlay).import_model() \
         == "firm_block"
-    )
 
 
 def test_a_link_with_its_own_outage_data_is_a_sampled_unit():
@@ -116,13 +101,8 @@ def test_a_link_with_its_own_outage_data_is_a_sampled_unit():
 def test_an_energy_limited_import_is_not_counted():
     with_data, _without = firm_vs_sampled_import_pair()
     pack = _weak()
-    pack = pack.model_copy(
-        update={
-            "import_overlay": pack.import_overlay.model_copy(
-                update={"import_energy_mwh_per_year": 1000.0}
-            )
-        }
-    )
+    pack = pack.model_copy(update={"import_overlay": pack.import_overlay.model_copy(
+        update={"import_energy_mwh_per_year": 1000.0})})
     info, scope = _boundary(with_data, pack)
     assert "energy budget" in info["excluded_import_links"][0]["reason"]
     assert scope.link_models[0].model == "excluded"
@@ -168,14 +148,10 @@ def test_a_hub_without_link_data_certifies_on_its_own_fleet_only():
 
 @pytest.mark.live_solve
 def test_fmea_top_carries_the_class_a_screening_beside_class_b():
-    pack = default_strong_grid_pack().model_copy(
-        update={"availability": AvailabilityTarget(ens_cap_permyriad=10.0)}
-    )
-    report = _run(
-        certifiable_weak_network(),
-        pack,
-        stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
-    )
+    pack = default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=10.0)})
+    report = _run(certifiable_weak_network(), pack,
+                  stages=("apply_pack", "ens_solve", "fmea_top", "assemble"))
     sec = report.sections["fmea_top"]
     assert sec.status == "ok", sec.note
     p = sec.payload
@@ -186,7 +162,8 @@ def test_fmea_top_carries_the_class_a_screening_beside_class_b():
     assert a["rows"] and all(r["failure_class"] == "A" for r in a["rows"])
     # The sampled PoC Link is ranked ONCE — by its Class-B row.
     assert a["import_link_ranking"] == {"import_poc": "class_b"}
-    assert not any(r["name"] in ("import_poc", "link:import_poc") for r in a["rows"])
+    assert not any(r["name"] in ("import_poc", "link:import_poc")
+                   for r in a["rows"])
     # The class-A block charges nothing: base + 1 Link, no restore.
     rec = next(s for s in report.pipeline.stages if s.stage == "fmea_top")
     assert rec.solves_charged == 2
@@ -194,17 +171,11 @@ def test_fmea_top_carries_the_class_a_screening_beside_class_b():
 
 @pytest.mark.live_solve
 def test_the_pack_top_n_bounds_both_rankings():
-    pack = default_strong_grid_pack().model_copy(
-        update={
-            "availability": AvailabilityTarget(ens_cap_permyriad=10.0),
-            "fmea_top_n": 1,
-        }
-    )
-    report = _run(
-        certifiable_weak_network(),
-        pack,
-        stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
-    )
+    pack = default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=10.0),
+        "fmea_top_n": 1})
+    report = _run(certifiable_weak_network(), pack,
+                  stages=("apply_pack", "ens_solve", "fmea_top", "assemble"))
     p = report.sections["fmea_top"].payload
     assert p["top_n"] == 1 and len(p["rows"]) <= 1
     assert len(p["class_a"]["rows"]) <= 1
@@ -216,12 +187,10 @@ def test_the_pack_top_n_bounds_both_rankings():
 def test_frontier_targets_come_from_the_pack_ladder():
     assert S.frontier_targets(10.0, 5) == pytest.approx([10.0, 20.0, 5.0, 40.0, 2.5])
     assert S.frontier_targets(10.0, 2, ladder=(3.0, 1.0, 0.5)) == pytest.approx(
-        [10.0, 5.0]
-    )
+        [10.0, 5.0])
     # ×1 is always a point, whether or not the ladder lists it.
     assert S.frontier_targets(10.0, 3, ladder=(2.0, 0.5)) == pytest.approx(
-        [10.0, 20.0, 5.0]
-    )
+        [10.0, 20.0, 5.0])
 
 
 @pytest.mark.live_solve
@@ -241,12 +210,10 @@ def test_default_mc_draws_are_the_p13_study_default():
 
 @pytest.mark.live_solve
 def test_the_tea_carries_the_lcoh_flag_on_the_private_copy():
-    pack = default_strong_grid_pack().model_copy(
-        update={"availability": AvailabilityTarget(ens_cap_permyriad=10.0)}
-    )
-    report = _run(
-        certifiable_weak_network(), pack, stages=("apply_pack", "ens_solve", "assemble")
-    )
+    pack = default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=10.0)})
+    report = _run(certifiable_weak_network(), pack,
+                  stages=("apply_pack", "ens_solve", "assemble"))
     tea = report.sections["tea"].payload
     assert tea["lcoh_eur_per_kg"] is None
     assert tea["lcoh_status"] == "skipped"
@@ -263,14 +230,10 @@ def test_class_a_survives_a_failed_class_b_sweep(monkeypatch):
         raise RuntimeError("sweep exploded")
 
     monkeypatch.setattr(SW, "run_class_b_sweep", boom)
-    pack = default_strong_grid_pack().model_copy(
-        update={"availability": AvailabilityTarget(ens_cap_permyriad=10.0)}
-    )
-    report = _run(
-        certifiable_weak_network(),
-        pack,
-        stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
-    )
+    pack = default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=10.0)})
+    report = _run(certifiable_weak_network(), pack,
+                  stages=("apply_pack", "ens_solve", "fmea_top", "assemble"))
     sec = report.sections["fmea_top"]
     assert sec.status == "not_established" and "sweep failed" in sec.note
     assert sec.payload["rows"] == []
@@ -289,14 +252,10 @@ def test_class_a_survives_an_aborted_class_b_sweep(monkeypatch):
         return rows, {**restore, "aborted": True}
 
     monkeypatch.setattr(SW, "run_class_b_sweep", aborting)
-    pack = default_strong_grid_pack().model_copy(
-        update={"availability": AvailabilityTarget(ens_cap_permyriad=10.0)}
-    )
-    report = _run(
-        certifiable_weak_network(),
-        pack,
-        stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
-    )
+    pack = default_strong_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=10.0)})
+    report = _run(certifiable_weak_network(), pack,
+                  stages=("apply_pack", "ens_solve", "fmea_top", "assemble"))
     sec = report.sections["fmea_top"]
     assert report.pipeline.aborted is True
     assert sec.payload["rows"] == []

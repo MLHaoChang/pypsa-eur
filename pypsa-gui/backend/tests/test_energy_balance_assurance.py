@@ -29,28 +29,16 @@ def private_store(tmp_path, monkeypatch):
 
 def solve(ctx):
     n = ctx.network
-    assert n.optimize(solver_name="highs", include_objective_constant=False) == (
-        "ok",
-        "optimal",
-    )
+    assert n.optimize(solver_name="highs", include_objective_constant=False) == ("ok", "optimal")
     ctx.solver_state.update(status="completed", condition="optimal")
     workflow_tools._record_solve_inputs(n, ctx.solver_state["solver_config"])
     return ctx
 
 
 def ask(checked, ctx, values):
-    scope = {
-        "version": 1,
-        "profile": PROFILE,
-        "project_id": ctx.project_uuid,
-        "entity_id": "network",
-        "retain": False,
-    }
-    return checked.run(
-        NumericalProvider(values),
-        message="Check the energy balance.",
-        checked_scope=scope,
-    )
+    scope = {"version": 1, "profile": PROFILE, "project_id": ctx.project_uuid,
+             "entity_id": "network", "retain": False}
+    return checked.run(NumericalProvider(values), message="Check the energy balance.", checked_scope=scope)
 
 
 def answered(checked, frames):
@@ -65,9 +53,7 @@ def profile_facts(ctx):
     from harness import calculations
 
     scope = {"version": 1, "profile": PROFILE, "entity_id": "network"}
-    facts, _ = calculations.scoped_calculate(
-        calculations.scoped_source(ctx, scope), scope
-    )
+    facts, _ = calculations.scoped_calculate(calculations.scoped_source(ctx, scope), scope)
     return {f["metric"]: f["value"] for f in facts}
 
 
@@ -81,9 +67,7 @@ def tab(n):
         "generation_energy": p["conservation"]["generation_mwh"],
         "served_energy": sum(r["mwh"] for r in rows if r["destination"] in loads),
         "storage_change": p["conservation"]["storage_delta_mwh"],
-        "export_losses_and_conversion": sum(
-            r["mwh"] for r in rows if r["destination"] not in loads
-        ),
+        "export_losses_and_conversion": sum(r["mwh"] for r in rows if r["destination"] not in loads),
         "unserved_product": sum(p["unserved_product_mwh"].values()),
     }
 
@@ -97,15 +81,8 @@ def shortfall(baseline):
     n.add("Bus", "prod")
     n.add("Carrier", ["product_shortfall"])
     n.add("Link", "unit", bus0="B1", bus1="prod", p_nom=3, efficiency=1.0)
-    n.add(
-        "Generator",
-        "__lost_prod",
-        bus="prod",
-        carrier="product_shortfall",
-        p_nom=100,
-        marginal_cost=1e4,
-        process_role="shortfall",
-    )
+    n.add("Generator", "__lost_prod", bus="prod", carrier="product_shortfall", p_nom=100,
+          marginal_cost=1e4, process_role="shortfall")
     n.add("Load", "delivery", bus="prod", p_set=5.0)
     return ctx
 
@@ -113,13 +90,8 @@ def shortfall(baseline):
 def test_mixed_carriers_are_split_beside_the_totals(shortfall, checked):
     shortfall.network.buses.at["prod", "carrier"] = "NH3"
     ctx = solve(shortfall)
-    values = {
-        "generation_energy": 6,
-        "served_energy": 6,
-        "unserved_energy": 4,
-        "storage_change": 0,
-        "export_losses_and_conversion": 0,
-    }
+    values = {"generation_energy": 6, "served_energy": 6, "unserved_energy": 4,
+              "storage_change": 0, "export_losses_and_conversion": 0}
     text = public_text(ask(checked, ctx, values))
     assert "These totals add MWh of different carriers." in text
     assert "Generation by carrier: AC 6 MWh." in text
@@ -131,31 +103,18 @@ def test_mixed_carriers_are_split_beside_the_totals(shortfall, checked):
 def test_a_shortfall_comes_off_served_as_it_comes_off_generation(shortfall, checked):
     ctx = solve(shortfall)
     # G1 makes 3 MW for two unit-weight hours; the delivery is served 6 of 10 MWh.
-    values = {
-        "generation_energy": 6,
-        "served_energy": 6,
-        "unserved_energy": 4,
-        "storage_change": 0,
-        "export_losses_and_conversion": 0,
-    }
+    values = {"generation_energy": 6, "served_energy": 6, "unserved_energy": 4,
+              "storage_change": 0, "export_losses_and_conversion": 0}
     frames = ask(checked, ctx, values)
     assert answered(checked, frames) == pytest.approx(values)
     assert answered(checked, frames) == pytest.approx(values, abs=SERVED_TOL)
     expected = tab(ctx.network)
     assert expected["unserved_product"] == pytest.approx(4)
-    for metric in (
-        "generation_energy",
-        "served_energy",
-        "storage_change",
-        "export_losses_and_conversion",
-    ):
+    for metric in ("generation_energy", "served_energy", "storage_change", "export_losses_and_conversion"):
         assert values[metric] == pytest.approx(expected[metric], abs=SERVED_TOL)
     text = public_text(frames)
     assert "split by source and route is its own attribution" in text
-    assert (
-        "derived as generation minus served minus storage change, and is not separately measured"
-        in text
-    )
+    assert "derived as generation minus served minus storage change, and is not separately measured" in text
 
 
 @pytest.fixture
@@ -167,15 +126,8 @@ def exporting(baseline):
     n.generators_t.p_max_pu = pd.DataFrame({"G1": [1.0, 0.0]}, index=n.snapshots)
     n.add("Bus", "grid")
     n.add("Carrier", ["grid"])
-    n.add(
-        "Generator",
-        "grid_supply",
-        bus="grid",
-        carrier="grid",
-        p_nom=100,
-        p_min_pu=-1,
-        marginal_cost=20,
-    )
+    n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=100, p_min_pu=-1,
+          marginal_cost=20)
     n.add("Link", "tie", bus0="grid", bus1="B1", p_nom=6, p_min_pu=-1, efficiency=0.98)
     return ctx
 
@@ -186,12 +138,7 @@ def test_export_and_losses_equal_the_tabs_export_and_losses_rows(exporting, chec
     assert expected["export_losses_and_conversion"] > 0
     values = profile_facts(ctx)
     # The rebuild equals the tab's totals; only the summation order differs (~1e-15).
-    for metric in (
-        "generation_energy",
-        "served_energy",
-        "storage_change",
-        "export_losses_and_conversion",
-    ):
+    for metric in ("generation_energy", "served_energy", "storage_change", "export_losses_and_conversion"):
         assert values[metric] == pytest.approx(expected[metric], abs=1e-9)
     assert values["unserved_energy"] == 0
     assert answered(checked, ask(checked, ctx, values)) == values
@@ -205,17 +152,8 @@ def battery(baseline):
     n.generators_t.marginal_cost = pd.DataFrame({"G1": [1, 100]}, index=n.snapshots)
     n.generators_t.p_max_pu = pd.DataFrame({"G1": [1.0, 0.0]}, index=n.snapshots)
     n.loads_t.p_set = pd.DataFrame({"L1": [0, 4]}, index=n.snapshots)
-    n.add(
-        "StorageUnit",
-        "Battery",
-        bus="B1",
-        p_nom=10,
-        max_hours=2,
-        efficiency_store=0.9,
-        efficiency_dispatch=0.9,
-        state_of_charge_initial=0,
-        cyclic_state_of_charge=False,
-    )
+    n.add("StorageUnit", "Battery", bus="B1", p_nom=10, max_hours=2, efficiency_store=0.9,
+          efficiency_dispatch=0.9, state_of_charge_initial=0, cyclic_state_of_charge=False)
     n.snapshot_weightings.loc[:, "stores"] = [2, 1]
     return ctx
 
@@ -225,12 +163,7 @@ def test_storage_change_converts_state_as_the_tab_does(battery, checked):
     expected = tab(ctx.network)
     values = profile_facts(ctx)
     assert expected["storage_change"] != 0
-    for metric in (
-        "generation_energy",
-        "served_energy",
-        "storage_change",
-        "export_losses_and_conversion",
-    ):
+    for metric in ("generation_energy", "served_energy", "storage_change", "export_losses_and_conversion"):
         assert values[metric] == pytest.approx(expected[metric], abs=1e-9)
     assert answered(checked, ask(checked, ctx, values)) == values
 
@@ -239,39 +172,25 @@ def test_a_bus_that_does_not_balance_gives_no_figure(battery, checked):
     ctx = solve(battery)
     ctx.network.generators_t.p.iloc[0, 0] += 1  # one MW appears from nowhere
     frames = ask(checked, ctx, {})
-    assert {s["reason"] for s in approval(frames)["receipt"]["result_slots"]} == {
-        "balance_not_established"
-    }
+    assert {s["reason"] for s in approval(frames)["receipt"]["result_slots"]} == {"balance_not_established"}
 
 
 def test_a_commodity_bus_is_refused_as_the_tab_refuses_it(shortfall, checked):
     shortfall.network.buses.at["prod", "unit"] = "t/h"
     ctx = solve(shortfall)
     frames = ask(checked, ctx, {})
-    assert {s["reason"] for s in approval(frames)["receipt"]["result_slots"]} == {
-        "non_energy_bus"
-    }
+    assert {s["reason"] for s in approval(frames)["receipt"]["result_slots"]} == {"non_energy_bus"}
 
 
 def test_storage_inflow_is_refused_as_the_tab_refuses_it(baseline, checked):
     # Inflow fills the state without touching a bus: a derived remainder would read -8 MWh.
     ctx = baseline[0]
-    ctx.network.add(
-        "StorageUnit",
-        "Hydro",
-        bus="B1",
-        p_nom=10,
-        max_hours=4,
-        inflow=4,
-        state_of_charge_initial=0,
-        cyclic_state_of_charge=False,
-    )
+    ctx.network.add("StorageUnit", "Hydro", bus="B1", p_nom=10, max_hours=4, inflow=4,
+                    state_of_charge_initial=0, cyclic_state_of_charge=False)
     ctx = solve(ctx)
     assert energy_flows(ctx.network)["status"] != "ok"
     frames = ask(checked, ctx, {})
-    assert {s["reason"] for s in approval(frames)["receipt"]["result_slots"]} == {
-        "unsupported_storage_inflow"
-    }
+    assert {s["reason"] for s in approval(frames)["receipt"]["result_slots"]} == {"unsupported_storage_inflow"}
 
 
 def test_a_state_off_its_own_dispatch_gives_no_figure(battery, checked):
@@ -279,9 +198,7 @@ def test_a_state_off_its_own_dispatch_gives_no_figure(battery, checked):
     soc = ctx.network.storage_units_t.state_of_charge
     soc.iloc[:, 0] += 1  # each state 1 MWh above what its dispatch makes
     frames = ask(checked, ctx, {})
-    assert {s["reason"] for s in approval(frames)["receipt"]["result_slots"]} == {
-        "balance_not_established"
-    }
+    assert {s["reason"] for s in approval(frames)["receipt"]["result_slots"]} == {"balance_not_established"}
 
 
 def test_no_carrier_split_beside_withheld_totals(shortfall):
@@ -292,13 +209,9 @@ def test_no_carrier_split_beside_withheld_totals(shortfall):
     scope = {"version": 1, "profile": PROFILE, "entity_id": "network"}
     raw = calculations.scoped_source(ctx, scope)
     assert any("different carriers" in line for line in balance.notes(raw, scope, str))
-    raw["w_store"] = [0.0] * len(
-        raw["w_store"]
-    )  # a gate calculate applies, past the bus balance
+    raw["w_store"] = [0.0] * len(raw["w_store"])  # a gate calculate applies, past the bus balance
     assert balance.calculate(raw, scope)[0] == []
-    assert not any(
-        "different carriers" in line for line in balance.notes(raw, scope, str)
-    )
+    assert not any("different carriers" in line for line in balance.notes(raw, scope, str))
 
 
 # ── AA-10 R2: storage change and the remainder against hand-worked LPs (GK B (72) R2) ──
@@ -315,16 +228,10 @@ def test_storage_change_and_remainder_equal_the_hand_lp(battery):
     assert values["storage_change"] == pytest.approx(-20 / 9, abs=SERVED_TOL)
     assert values["generation_energy"] == pytest.approx(200 / 81, abs=SERVED_TOL)
     assert values["served_energy"] == pytest.approx(4.0, abs=SERVED_TOL)
-    assert values["export_losses_and_conversion"] == pytest.approx(
-        56 / 81, abs=SERVED_TOL
-    )
+    assert values["export_losses_and_conversion"] == pytest.approx(56 / 81, abs=SERVED_TOL)
     # The balance closes with a zero residual.
-    residual = (
-        values["generation_energy"]
-        - values["served_energy"]
-        - values["storage_change"]
-        - values["export_losses_and_conversion"]
-    )
+    residual = (values["generation_energy"] - values["served_energy"] - values["storage_change"]
+                - values["export_losses_and_conversion"])
     assert residual == 0
 
 
@@ -336,10 +243,6 @@ def test_the_remainder_is_the_export_and_tie_loss_of_the_hand_lp(exporting):
     storage change 0, remainder 0.88 + 5/0.98."""
     values = profile_facts(solve(exporting))
     assert values["storage_change"] == 0
-    assert values["generation_energy"] == pytest.approx(
-        10.88 + 5 / 0.98, abs=SERVED_TOL
-    )
+    assert values["generation_energy"] == pytest.approx(10.88 + 5 / 0.98, abs=SERVED_TOL)
     assert values["served_energy"] == pytest.approx(10.0, abs=SERVED_TOL)
-    assert values["export_losses_and_conversion"] == pytest.approx(
-        0.88 + 5 / 0.98, abs=SERVED_TOL
-    )
+    assert values["export_losses_and_conversion"] == pytest.approx(0.88 + 5 / 0.98, abs=SERVED_TOL)

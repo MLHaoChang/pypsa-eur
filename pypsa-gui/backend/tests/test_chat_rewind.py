@@ -16,7 +16,6 @@ leaves a tool_use with no matching tool_result — the exact 400 that
 A turn START is a user message carrying no tool_result block, and that is what
 this rewinds to.
 """
-
 from __future__ import annotations
 
 import collections
@@ -33,21 +32,15 @@ def _assistant(text: str) -> dict:
 
 
 def _assistant_tool_use(tool_id: str) -> dict:
-    return {
-        "role": "assistant",
-        "content": [
-            {"type": "tool_use", "id": tool_id, "name": "get_meta", "input": {}},
-        ],
-    }
+    return {"role": "assistant", "content": [
+        {"type": "tool_use", "id": tool_id, "name": "get_meta", "input": {}},
+    ]}
 
 
 def _tool_result(tool_id: str) -> dict:
-    return {
-        "role": "user",
-        "content": [
-            {"type": "tool_result", "tool_use_id": tool_id, "content": "ok"},
-        ],
-    }
+    return {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tool_id, "content": "ok"},
+    ]}
 
 
 def _session_with(msgs: list[dict]) -> chat_service.ChatSession:
@@ -57,14 +50,10 @@ def _session_with(msgs: list[dict]) -> chat_service.ChatSession:
 
 
 def test_rewinding_one_turn_drops_the_question_and_its_answer():
-    s = _session_with(
-        [
-            _user("first"),
-            _assistant("first answer"),
-            _user("second"),
-            _assistant("second answer"),
-        ]
-    )
+    s = _session_with([
+        _user("first"), _assistant("first answer"),
+        _user("second"), _assistant("second answer"),
+    ])
 
     dropped = chat_service.rewind_session(s, turns=1)
 
@@ -77,36 +66,28 @@ def test_rewinding_takes_the_whole_tool_using_turn_with_it():
     # The invariant this function exists for. Truncating at the last
     # role=="user" message would stop at the tool_result and leave the
     # assistant's tool_use above it unanswered — a 400 on the next call.
-    s = _session_with(
-        [
-            _user("first"),
-            _assistant("first answer"),
-            _user("size the battery"),
-            _assistant_tool_use("tu-1"),
-            _tool_result("tu-1"),
-            _assistant_tool_use("tu-2"),
-            _tool_result("tu-2"),
-            _assistant("done"),
-        ]
-    )
+    s = _session_with([
+        _user("first"), _assistant("first answer"),
+        _user("size the battery"),
+        _assistant_tool_use("tu-1"), _tool_result("tu-1"),
+        _assistant_tool_use("tu-2"), _tool_result("tu-2"),
+        _assistant("done"),
+    ])
 
     chat_service.rewind_session(s, turns=1)
 
     assert [m["role"] for m in s.messages] == ["user", "assistant"]
-    assert not any(chat_service._message_is_tool_results(m) for m in s.messages)
+    assert not any(
+        chat_service._message_is_tool_results(m) for m in s.messages
+    )
 
 
 def test_rewinding_several_turns():
-    s = _session_with(
-        [
-            _user("a"),
-            _assistant("A"),
-            _user("b"),
-            _assistant("B"),
-            _user("c"),
-            _assistant("C"),
-        ]
-    )
+    s = _session_with([
+        _user("a"), _assistant("A"),
+        _user("b"), _assistant("B"),
+        _user("c"), _assistant("C"),
+    ])
 
     chat_service.rewind_session(s, turns=2)
 

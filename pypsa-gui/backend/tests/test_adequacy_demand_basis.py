@@ -15,7 +15,6 @@ scaler; the post-solve snapshot equal to the pre-solve raw residual.
 Every ★ names its bite; D1 is a regression ANCHOR (its "bite" — multiplying by
 1.0 — is exact in IEEE-754 and cannot bite; recorded as such by the review).
 """
-
 from __future__ import annotations
 
 import base64
@@ -42,8 +41,7 @@ H = 24
 
 def _h(a) -> str:
     return hashlib.sha256(
-        np.ascontiguousarray(a, dtype=np.float64).tobytes()
-    ).hexdigest()
+        np.ascontiguousarray(a, dtype=np.float64).tobytes()).hexdigest()
 
 
 # The fixture's two profiles, as the exact float64 bits the D1 hashes were
@@ -81,17 +79,15 @@ def _profile(b64: str) -> np.ndarray:
     return np.frombuffer(base64.b64decode(b64), dtype="<f8").copy()
 
 
-def two_period_network(
-    *, static_load: bool = False, wind_build_year: int | None = None
-) -> pypsa.Network:
+def two_period_network(*, static_load: bool = False,
+                       wind_build_year: int | None = None) -> pypsa.Network:
     """The v3 review's fixture: two 24 h periods, one series load (or one
     static load), a firm base unit, a wind farm with a profile, an
     extendable peaker with outage data."""
     n = pypsa.Network()
     sns = pd.MultiIndex.from_product(
         [[2030, 2035], pd.date_range("2030-01-01", periods=H, freq="h")],
-        names=["period", "timestep"],
-    )
+        names=["period", "timestep"])
     n.set_snapshots(sns)
     n.investment_periods = [2030, 2035]
     n.add("Carrier", "gas")
@@ -102,47 +98,18 @@ def two_period_network(
     else:
         prof = _profile(_LOAD_PROFILE_B64)
         n.add("Load", "l", bus="b", p_set=prof)
-    n.add(
-        "Generator",
-        "base",
-        bus="b",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=10.0,
-        build_year=2000,
-        lifetime=100,
-        outage_rate_value=0.05,
-        outage_rate_basis="FOR",
-        mttr_hours=24.0,
-    )
-    n.add(
-        "Generator",
-        "wind",
-        bus="b",
-        carrier="wind",
-        p_nom=100.0,
-        marginal_cost=0.0,
-        lifetime=100,
-        build_year=2000 if wind_build_year is None else int(wind_build_year),
-    )
+    n.add("Generator", "base", bus="b", carrier="gas", p_nom=200.0,
+          marginal_cost=10.0, build_year=2000, lifetime=100,
+          outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=24.0)
+    n.add("Generator", "wind", bus="b", carrier="wind", p_nom=100.0,
+          marginal_cost=0.0, lifetime=100,
+          build_year=2000 if wind_build_year is None else int(wind_build_year))
     wp = _profile(_WIND_PROFILE_B64)
     n.generators_t.p_max_pu["wind"] = wp
-    n.add(
-        "Generator",
-        "peaker",
-        bus="b",
-        carrier="gas",
-        p_nom=0.0,
-        p_nom_extendable=True,
-        p_nom_max=500.0,
-        capital_cost=5e6,
-        marginal_cost=500.0,
-        build_year=2000,
-        lifetime=100,
-        outage_rate_value=0.05,
-        outage_rate_basis="FOR",
-        mttr_hours=24.0,
-    )
+    n.add("Generator", "peaker", bus="b", carrier="gas", p_nom=0.0,
+          p_nom_extendable=True, p_nom_max=500.0, capital_cost=5e6,
+          marginal_cost=500.0, build_year=2000, lifetime=100,
+          outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=24.0)
     return n
 
 
@@ -154,7 +121,7 @@ def _per_period(arr, n):
 # ── D1: regression anchor, pinned on 52d4244 (the pre-change code) ──────
 
 D1_MC_RESIDUAL = "2f328808042a94140c1238749e2bccc8041edf435f8444bde4d6a714130d3e06"
-D1_COPT_RESIDUAL = D1_MC_RESIDUAL  # one construction, one hash
+D1_COPT_RESIDUAL = D1_MC_RESIDUAL      # one construction, one hash
 D1_STASH_DEMAND = {
     "2030": "11f8b4476be30b970982db4b29a5a2b9db2f38c2984f33581801f6b046e7f28d",
     "2035": "c6d7c3746ff863381064a997e379b987db18b3ed3da3e45bec626a07295e317a",
@@ -183,7 +150,6 @@ def test_D1_without_scalers_every_engine_is_bit_identical_to_before():
 
 # ── D2: a scaler moves the numbers in its period only, on all three ─────
 
-
 def test_D2_a_scaler_moves_every_engine_in_its_period_only():
     """★ D2. `load_scalers = {"2035": 1.25}` on a SERIES load: the MC
     residual, the COPT residual and the margin `peak_mw` are ×1.25 in 2035
@@ -195,9 +161,8 @@ def test_D2_a_scaler_moves_every_engine_in_its_period_only():
     """
     n = two_period_network()
     raw = SolverConfig(multi_investment_periods=True, reserve_margin=0.15)
-    cfg = SolverConfig(
-        multi_investment_periods=True, reserve_margin=0.15, load_scalers={"2035": 1.25}
-    )
+    cfg = SolverConfig(multi_investment_periods=True, reserve_margin=0.15,
+                       load_scalers={"2035": 1.25})
     inp0, inp1 = snapshot_inputs(n, cfg=raw), snapshot_inputs(n, cfg=cfg)
     _u, res0, _w = fleet_and_residual(n, cfg=raw)
     _u, res1, _w = fleet_and_residual(n, cfg=cfg)
@@ -206,10 +171,8 @@ def test_D2_a_scaler_moves_every_engine_in_its_period_only():
     # residual = demand − must-take; the must-take leg is unchanged, so the
     # DEMAND ratio is what must read 1.25 / 1.0.
     mt = load - inp0.residual
-    for label, r0, r1 in (
-        ("mc", inp0.residual, inp1.residual),
-        ("copt", res0.to_numpy(dtype=float), res1.to_numpy(dtype=float)),
-    ):
+    for label, r0, r1 in (("mc", inp0.residual, inp1.residual),
+                          ("copt", res0.to_numpy(dtype=float), res1.to_numpy(dtype=float))):
         d0, d1 = _per_period(r0 + mt, n), _per_period(r1 + mt, n)
         assert np.allclose(d1[2035], 1.25 * d0[2035]), label
         assert np.array_equal(d1[2030], d0[2030]), label
@@ -222,7 +185,6 @@ def test_D2_a_scaler_moves_every_engine_in_its_period_only():
 
 # ── D3: the wrapper path and the route path agree ───────────────────────
 
-
 def test_D3_the_in_place_path_and_the_route_path_stash_the_same_demand():
     """★ D3. Inside the solve the transforms are applied IN PLACE and the
     wrapper calls the facts with `demand_scaled_in_place=True`; from a
@@ -233,9 +195,8 @@ def test_D3_the_in_place_path_and_the_route_path_stash_the_same_demand():
     (measured 281.15 against 224.92).
     """
     n = two_period_network()
-    cfg = SolverConfig(
-        multi_investment_periods=True, reserve_margin=0.15, load_scalers={"2035": 1.25}
-    )
+    cfg = SolverConfig(multi_investment_periods=True, reserve_margin=0.15,
+                       load_scalers={"2035": 1.25})
     raw_p_set = n.loads_t.p_set.copy(deep=True)
     route = reserve_margin_facts(n, cfg)
     restore, _captured = _apply_modelling_assumptions(n, cfg, lambda m: None)
@@ -243,14 +204,13 @@ def test_D3_the_in_place_path_and_the_route_path_stash_the_same_demand():
         wrapper = reserve_margin_facts(n, cfg, demand_scaled_in_place=True)
     finally:
         restore()
-    assert n.loads_t.p_set.equals(raw_p_set)  # reverted bit-identical
+    assert n.loads_t.p_set.equals(raw_p_set)          # reverted bit-identical
     for P in ("2030", "2035"):
         a = route["stash"]["periods"][P]["demand_mw"].to_numpy(dtype=float)
         b = wrapper["stash"]["periods"][P]["demand_mw"].to_numpy(dtype=float)
         assert np.array_equal(a, b), P
     assert wrapper["stash"]["periods"]["2035"]["peak_mw"] == pytest.approx(
-        1.25 * float(raw_p_set["l"].loc[2035].max())
-    )
+        1.25 * float(raw_p_set["l"].loc[2035].max()))
 
 
 def test_D3b_a_real_solve_stashes_the_LP_basis_once_and_the_loops_read_it():
@@ -272,41 +232,27 @@ def test_D3b_a_real_solve_stashes_the_LP_basis_once_and_the_loops_read_it():
     n = two_period_network()
     raw_p_set = n.loads_t.p_set.copy(deep=True)
     raw_peak = float(raw_p_set["l"].loc[2035].max())
-    cfg = SolverConfig(
-        multi_investment_periods=True, reserve_margin=0.15, load_scalers={"2035": 1.25}
-    )
+    cfg = SolverConfig(multi_investment_periods=True, reserve_margin=0.15,
+                       load_scalers={"2035": 1.25})
     PyPSAService.set_network(n)
     sink: dict = {}
     status, cond = run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **kw: sink.update(kw),
-    )
+        cfg, n, PyPSAService.get_lock(), threading.Event(),
+        queue.SimpleQueue(), state_update=lambda **kw: sink.update(kw))
     assert status in ("ok", "optimal"), (status, cond)
-    peaks = {
-        r["period"]: r["peak_mw"]
-        for r in (sink.get("last_reserve_margin") or {}).get("by_period", [])
-    }
+    peaks = {r["period"]: r["peak_mw"]
+             for r in (sink.get("last_reserve_margin") or {}).get("by_period", [])}
     assert peaks["2035"] == pytest.approx(1.25 * raw_peak)
     assert peaks["2030"] == pytest.approx(float(raw_p_set["l"].loc[2030].max()))
     assert n.loads_t.p_set.equals(raw_p_set)
     # the loops' snapshot, taken as they now take it
     inp = snapshot_inputs(n, keep_zero_capacity=True, cfg=cfg)
-    mt = (
-        raw_p_set["l"].to_numpy(dtype=float)
-        - snapshot_inputs(n, keep_zero_capacity=True).residual
-    )
+    mt = raw_p_set["l"].to_numpy(dtype=float) - snapshot_inputs(n, keep_zero_capacity=True).residual
     d = _per_period(inp.residual + mt, n)
-    assert np.allclose(
-        d[2035], 1.25 * _per_period(raw_p_set["l"].to_numpy(dtype=float), n)[2035]
-    )
+    assert np.allclose(d[2035], 1.25 * _per_period(raw_p_set["l"].to_numpy(dtype=float), n)[2035])
 
 
 # ── D4: the LP never scales a static load, and neither do the engines ───
-
 
 def test_D4_a_static_load_is_untouched_on_every_surface():
     """★ D4 (v3 review, finding 1 — the blocker). The LP scales
@@ -320,19 +266,16 @@ def test_D4_a_static_load_is_untouched_on_every_surface():
     `reserve_margin_facts` when a factor is configured.
     """
     n = two_period_network(static_load=True)
-    cfg = SolverConfig(
-        multi_investment_periods=True, reserve_margin=0.15, load_scalers={"2035": 1.25}
-    )
-    assert D.load_scale_factors(n, cfg) == []  # nothing to scale
+    cfg = SolverConfig(multi_investment_periods=True, reserve_margin=0.15,
+                       load_scalers={"2035": 1.25})
+    assert D.load_scale_factors(n, cfg) == []           # nothing to scale
     inp = snapshot_inputs(n, cfg=cfg)
     load = np.full(2 * H, 150.0)
     mt = load - snapshot_inputs(n).residual
     assert np.allclose(inp.residual + mt, 150.0)
     facts = reserve_margin_facts(n, cfg)
-    assert {P: v["peak_mw"] for P, v in facts["stash"]["periods"].items()} == {
-        "2030": 150.0,
-        "2035": 150.0,
-    }
+    assert {P: v["peak_mw"] for P, v in facts["stash"]["periods"].items()} \
+        == {"2030": 150.0, "2035": 150.0}
     # and the LP itself leaves it alone
     restore, _c = _apply_modelling_assumptions(n, cfg, lambda m: None)
     try:
@@ -342,7 +285,6 @@ def test_D4_a_static_load_is_untouched_on_every_surface():
 
 
 # ── the helper IS the LP's rule ─────────────────────────────────────────
-
 
 @pytest.mark.parametrize("mip", [True, False])
 def test_the_helper_and_the_LP_apply_the_same_factors(mip):
@@ -355,9 +297,8 @@ def test_the_helper_and_the_LP_apply_the_same_factors(mip):
     helper's gate.
     """
     n = two_period_network()
-    cfg = SolverConfig(
-        multi_investment_periods=mip, reserve_margin=0.15, load_scalers={"2035": 1.25}
-    )
+    cfg = SolverConfig(multi_investment_periods=mip, reserve_margin=0.15,
+                       load_scalers={"2035": 1.25})
     helper = D.lp_demand_frame(n, cfg).copy(deep=True)
     restore, _c = _apply_modelling_assumptions(n, cfg, lambda m: None)
     try:
@@ -365,10 +306,8 @@ def test_the_helper_and_the_LP_apply_the_same_factors(mip):
     finally:
         restore()
     pd.testing.assert_frame_equal(helper, in_place)
-    scaled = not np.array_equal(
-        helper["l"].loc[2035].to_numpy(),
-        two_period_network().loads_t.p_set["l"].loc[2035].to_numpy(),
-    )
+    scaled = not np.array_equal(helper["l"].loc[2035].to_numpy(),
+                                two_period_network().loads_t.p_set["l"].loc[2035].to_numpy())
     assert scaled is mip
 
 
@@ -377,26 +316,22 @@ def test_non_finite_and_unparseable_factors_are_identity_like_the_LP():
     router's copy used `f == f`, which let `inf` through. One rule now."""
     n = two_period_network()
     for bad in (float("inf"), float("nan"), "abc", None):
-        cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": bad})
+        cfg = SolverConfig(multi_investment_periods=True,
+                           load_scalers={"2035": bad})
         assert D.load_scale_factors(n, cfg) == [], bad
 
 
 def test_per_carrier_overrides_the_legacy_global_and_falls_back_to_it():
     n = two_period_network()
     n.loads.at["l", "carrier"] = "AC"
-    cfg = SolverConfig(
-        multi_investment_periods=True,
-        load_scalers={"2035": 1.25, "2030": 1.1},
-        load_scalers_by_carrier={"electrical": {"2035": 1.5}},
-    )
+    cfg = SolverConfig(multi_investment_periods=True,
+                       load_scalers={"2035": 1.25, "2030": 1.1},
+                       load_scalers_by_carrier={"electrical": {"2035": 1.5}})
     assert D.load_scale_factors(n, cfg) == [
-        (2030, "l", "electrical", 1.1),
-        (2035, "l", "electrical", 1.5),
-    ]
+        (2030, "l", "electrical", 1.1), (2035, "l", "electrical", 1.5)]
 
 
 # ── D5: /copt reads under the mutation lock ─────────────────────────────
-
 
 def test_D5_copt_route_waits_for_the_mutation_lock():
     """★ D5 (v3 review, finding 8). A solve holds the mutation lock and
@@ -425,9 +360,7 @@ def test_D5_copt_route_waits_for_the_mutation_lock():
         t = threading.Thread(target=call, daemon=True)
         t.start()
         time.sleep(0.3)
-        assert not done.is_set(), (
-            "get_copt read the network while a solve held the lock"
-        )
+        assert not done.is_set(), "get_copt read the network while a solve held the lock"
     assert done.wait(10.0)
     assert result["out"]["engine"] == "copt"
 
@@ -453,24 +386,12 @@ def test_D6_a_margin_less_solve_clears_the_previous_margin_payload():
     sink: dict = {}
     upd = lambda **kw: sink.update(kw)  # noqa: E731
     with_margin = SolverConfig(multi_investment_periods=True, reserve_margin=0.15)
-    status, cond = run_simulation(
-        with_margin,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=upd,
-    )
+    status, cond = run_simulation(with_margin, n, PyPSAService.get_lock(),
+                                  threading.Event(), queue.SimpleQueue(), state_update=upd)
     assert status in ("ok", "optimal"), (status, cond)
     assert sink.get("last_reserve_margin"), "the margin solve must publish a payload"
     without = SolverConfig(multi_investment_periods=True)
-    status, cond = run_simulation(
-        without,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=upd,
-    )
+    status, cond = run_simulation(without, n, PyPSAService.get_lock(),
+                                  threading.Event(), queue.SimpleQueue(), state_update=upd)
     assert status in ("ok", "optimal"), (status, cond)
     assert "last_reserve_margin" in sink and sink["last_reserve_margin"] is None

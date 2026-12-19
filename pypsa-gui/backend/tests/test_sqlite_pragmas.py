@@ -8,7 +8,6 @@ returned as a 503 telling a desktop user to start Postgres. `chat_tools` opens
 its own SessionLocal on a pool worker and commits while the request path reads,
 so contention is routine rather than theoretical.
 """
-
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
@@ -52,9 +51,7 @@ def test_sqlite_uses_nullpool(monkeypatch, tmp_path):
     In-memory URLs are exempt — NullPool discards the database between
     connections, which is exactly how conftest's shared `:memory:` DB works.
     """
-    monkeypatch.setenv(
-        "DATABASE_URL", f"sqlite+pysqlite:///{(tmp_path / 'p.db').as_posix()}"
-    )
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+pysqlite:///{(tmp_path / 'p.db').as_posix()}")
     import settings as settings_module
 
     settings_module.get_settings.cache_clear()

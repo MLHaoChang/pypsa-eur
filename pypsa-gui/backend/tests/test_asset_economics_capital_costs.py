@@ -28,7 +28,6 @@ nulls mean a consumer that ignores the flag still cannot print a zero.
 Each test below names the production change that makes it fail; every one of
 them was verified by making that change, not by reading the code.
 """
-
 from __future__ import annotations
 
 import logging
@@ -38,7 +37,6 @@ import pypsa
 import pytest
 
 import routers.results as R
-
 # The resolve this suite breaks on purpose moved with the arithmetic:
 # `periodized_capital_costs` is called in the service, so patching the
 # router would patch a name nobody reads and every test would pass
@@ -51,9 +49,7 @@ from services.pypsa_service import PyPSAService
 # entry) — showing it beside an unavailable fixed cost invites the reader to
 # treat it as the whole annualised cost, so it goes dark with the rest.
 CAPITAL_DERIVED_TOTAL = (
-    "fixed_cost_eur",
-    "fom_cost_eur",
-    "net_profit_eur",
+    "fixed_cost_eur", "fom_cost_eur", "net_profit_eur",
 )
 # Fields that owe nothing to capital cost and must keep their real values —
 # nulling the whole row would be just as dishonest in the other direction.
@@ -110,22 +106,12 @@ def _flat_network() -> pypsa.Network:
     n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
     n.add("Bus", "elec")
     n.add(
-        "Generator",
-        "G",
-        bus="elec",
-        p_nom=100.0,
-        marginal_cost=10.0,
-        capital_cost=1000.0,
-        fom_cost=20.0,
+        "Generator", "G", bus="elec", p_nom=100.0,
+        marginal_cost=10.0, capital_cost=1000.0, fom_cost=20.0,
     )
     n.add(
-        "StorageUnit",
-        "B",
-        bus="elec",
-        p_nom=50.0,
-        max_hours=4.0,
-        marginal_cost=5.0,
-        capital_cost=500.0,
+        "StorageUnit", "B", bus="elec", p_nom=50.0, max_hours=4.0,
+        marginal_cost=5.0, capital_cost=500.0,
     )
     sns = n.snapshots
     n.generators["p_nom_opt"] = 100.0
@@ -149,21 +135,15 @@ def _multi_period_network() -> pypsa.Network:
     n = pypsa.Network()
     hours = pd.date_range("2030-01-01", periods=2, freq="h")
     mi = pd.MultiIndex.from_product(
-        [[2030, 2040], hours],
-        names=["period", "timestep"],
+        [[2030, 2040], hours], names=["period", "timestep"],
     )
     mi.name = "snapshot"
     n.set_snapshots(mi)
     n.investment_periods = [2030, 2040]
     n.add("Bus", "elec")
     n.add(
-        "Generator",
-        "G",
-        bus="elec",
-        p_nom=100.0,
-        marginal_cost=10.0,
-        capital_cost=1000.0,
-        fom_cost=20.0,
+        "Generator", "G", bus="elec", p_nom=100.0,
+        marginal_cost=10.0, capital_cost=1000.0, fom_cost=20.0,
     )
     n.generators["p_nom_opt"] = 100.0
     n.generators_t["p"] = pd.DataFrame({"G": [50.0] * len(mi)}, index=mi)
@@ -198,7 +178,6 @@ def healthy() -> dict:
 
 # ── The flag ──────────────────────────────────────────────────────────────
 
-
 def test_a_failed_resolve_is_flagged_in_the_response(broken):
     """
     Fails if: the `capital_costs_available` key is dropped from the response
@@ -224,12 +203,8 @@ def test_the_happy_path_still_reports_the_flag_true_with_real_numbers(healthy):
     gen = healthy["generators"][0]
     assert gen["fixed_cost_eur"] == pytest.approx(CAPEX_EUR + FOM_EUR)
     assert gen["fom_cost_eur"] == pytest.approx(FOM_EUR)
-    assert gen["net_profit_eur"] == pytest.approx(
-        4_000.0 - CAPEX_EUR - FOM_EUR - 1_000.0
-    )
-    assert gen["lcoe_eur_per_mwh"] == pytest.approx(
-        (CAPEX_EUR + FOM_EUR + 1_000.0) / 100
-    )
+    assert gen["net_profit_eur"] == pytest.approx(4_000.0 - CAPEX_EUR - FOM_EUR - 1_000.0)
+    assert gen["lcoe_eur_per_mwh"] == pytest.approx((CAPEX_EUR + FOM_EUR + 1_000.0) / 100)
 
     su = healthy["storage_units"][0]
     assert su["fixed_cost_eur"] == pytest.approx(500.0 * SHARE * 50.0)
@@ -237,7 +212,6 @@ def test_the_happy_path_still_reports_the_flag_true_with_real_numbers(healthy):
 
 
 # ── The wire signal: null, never 0.0 ──────────────────────────────────────
-
 
 def test_capital_derived_generator_fields_are_null_not_zero(broken):
     """
@@ -347,7 +321,6 @@ def test_by_period_keeps_real_numbers_on_the_happy_path():
 
 # ── The log ───────────────────────────────────────────────────────────────
 
-
 def test_the_swallowed_exception_is_logged_with_a_traceback(monkeypatch, caplog):
     """
     Fails if: the `except` branch drops `logger.exception(...)` (including a
@@ -365,8 +338,7 @@ def test_the_swallowed_exception_is_logged_with_a_traceback(monkeypatch, caplog)
         payload = _run(_flat_network())
 
     records = [
-        r
-        for r in caplog.records
+        r for r in caplog.records
         if r.name == "pypsa_gui.results" and r.levelno >= logging.ERROR
     ]
     assert records, "the capital-cost resolver failed and nothing was logged"
@@ -391,7 +363,6 @@ def test_nothing_is_logged_on_the_happy_path(caplog):
         _run(_flat_network())
 
     assert not [
-        r
-        for r in caplog.records
+        r for r in caplog.records
         if r.name == "pypsa_gui.results" and r.levelno >= logging.ERROR
     ]

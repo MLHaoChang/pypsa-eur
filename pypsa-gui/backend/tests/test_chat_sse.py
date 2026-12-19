@@ -17,7 +17,6 @@ Exit criteria covered:
 (d) uses a SHORT test-time TTL injected via monkeypatching
 `CONFIRMATION_TTL_SECONDS` so we never literally wait 5 minutes.
 """
-
 from __future__ import annotations
 
 import concurrent.futures
@@ -301,14 +300,10 @@ def test_late_confirm_after_ttl_returns_409(client, seeded_identity, monkeypatch
 
     # Pre-issue a token directly on a session WITHOUT routing through SSE so
     # we control the timing precisely.
-    sess = chat_service.get_or_create_session(
-        "sess-late", owner_user_id=str(seeded_identity["user_id"])
-    )
+    sess = chat_service.get_or_create_session("sess-late", owner_user_id=str(seeded_identity["user_id"]))
     pc = sess.issue_confirmation(
-        tool_name="delete_project",
-        args={"name": "P"},
-        safety_tier="destructive",
-        ttl_seconds=0.05,
+        tool_name="delete_project", args={"name": "P"},
+        safety_tier="destructive", ttl_seconds=0.05,
     )
     time.sleep(0.2)  # let TTL elapse
 
@@ -323,8 +318,7 @@ def test_late_confirm_after_ttl_returns_409(client, seeded_identity, monkeypatch
     detail = body.get("detail")
     assert isinstance(detail, dict)
     assert detail.get("error_kind") in {
-        "confirmation_expired",
-        "unknown_confirmation_token",
+        "confirmation_expired", "unknown_confirmation_token",
     }
 
 
@@ -335,12 +329,9 @@ def test_late_confirm_after_ttl_returns_409(client, seeded_identity, monkeypatch
 
 def test_replay_after_consume_returns_404(client, seeded_identity):
     """Second /confirm against an already-consumed token returns 404."""
-    sess = chat_service.get_or_create_session(
-        "sess-replay", owner_user_id=str(seeded_identity["user_id"])
-    )
+    sess = chat_service.get_or_create_session("sess-replay", owner_user_id=str(seeded_identity["user_id"]))
     pc = sess.issue_confirmation(
-        tool_name="delete_project",
-        args={"name": "P"},
+        tool_name="delete_project", args={"name": "P"},
         safety_tier="destructive",
         # EXPLICIT, not the module default. `issue_confirmation` reads the
         # module-level `CONFIRMATION_TTL_SECONDS` at call time, and several
@@ -424,9 +415,7 @@ def test_parallel_destructive_batch_rejects_both(client):
 
 def test_abort_endpoint_sets_abort_event(client, seeded_identity):
     """Synthetic abort_event check — POST /abort sets the flag."""
-    sess = chat_service.get_or_create_session(
-        "sess-abort", owner_user_id=str(seeded_identity["user_id"])
-    )
+    sess = chat_service.get_or_create_session("sess-abort", owner_user_id=str(seeded_identity["user_id"]))
     assert not sess.abort_event.is_set()
     r = client.post("/api/chat/sess-abort/abort")
     assert r.status_code == 200
@@ -447,12 +436,9 @@ def test_concurrent_confirm_one_succeeds_one_404(client, seeded_identity, monkey
     # The autouse 0.3s TTL made this race expiry on a loaded runner (the loser
     # saw 409 `confirmation_expired`, not 404); same fix as the "within ttl" test.
     monkeypatch.setattr(harness_session, "CONFIRMATION_TTL_SECONDS", 60.0)
-    sess = chat_service.get_or_create_session(
-        "sess-race", owner_user_id=str(seeded_identity["user_id"])
-    )
+    sess = chat_service.get_or_create_session("sess-race", owner_user_id=str(seeded_identity["user_id"]))
     pc = sess.issue_confirmation(
-        tool_name="delete_project",
-        args={"name": "X"},
+        tool_name="delete_project", args={"name": "X"},
         safety_tier="destructive",
     )
 
@@ -509,8 +495,7 @@ def test_confirm_unknown_session_returns_404(client):
 
 
 def test_invalid_decision_returns_400_and_preserves_token(
-    client, seeded_identity, monkeypatch
-):
+        client, seeded_identity, monkeypatch):
     """An unknown decision string returns 400 + leaves the token usable."""
     # Same race as `test_approve_within_ttl_executes_tool`: the autouse
     # `_short_confirmation_ttl` pins the TTL at 0.3s, and this test spends two
@@ -520,11 +505,9 @@ def test_invalid_decision_returns_400_and_preserves_token(
     monkeypatch.setattr(harness_session, "CONFIRMATION_TTL_SECONDS", 60.0)
     # The session records its owner, as production does (master 7a6edcc2f).
     sess = chat_service.get_or_create_session(
-        "sess-invalid", owner_user_id=str(seeded_identity["user_id"])
-    )
+        "sess-invalid", owner_user_id=str(seeded_identity["user_id"]))
     pc = sess.issue_confirmation(
-        tool_name="delete_project",
-        args={"name": "Q"},
+        tool_name="delete_project", args={"name": "Q"},
         safety_tier="destructive",
     )
     r = client.post(
@@ -598,3 +581,4 @@ def test_check_rate_limit_unit_refill_allows_again(monkeypatch):
     time.sleep(0.02)  # 0.02s * 1000/s = 20 tokens refilled → allowed again
     allowed4, _ = chat_service.check_rate_limit("k")
     assert allowed4
+

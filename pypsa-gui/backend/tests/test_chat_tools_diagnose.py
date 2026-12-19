@@ -15,7 +15,6 @@ Deliberately NOT re-implemented here: dangling bus refs. The preflight
 already reports those, and a second, differently-worded copy of that check
 is how two sources of truth start disagreeing.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -161,7 +160,8 @@ def test_a_multi_port_links_third_bus_is_joined_too(install_network):
     n.add("Bus", "AC")
     n.add("Bus", "Heat")
     n.add("Bus", "Gas")
-    n.add("Link", "chp", bus0="Gas", bus1="AC", bus2="Heat", p_nom=10, efficiency2=0.4)
+    n.add("Link", "chp", bus0="Gas", bus1="AC", bus2="Heat",
+          p_nom=10, efficiency2=0.4)
     n.add("Generator", "G", bus="Gas", p_nom=10)
     install_network(n, name="CHP")
 
@@ -201,7 +201,6 @@ def test_a_big_fragmented_network_stays_inside_the_result_budget(install_network
     declared rather than silently applied.
     """
     import json
-
     n = _net()
     for i in range(400):
         n.add("Bus", f"B{i:03d}")
@@ -230,7 +229,8 @@ def test_peak_load_is_simultaneous_not_a_sum_of_each_loads_own_peak(install_netw
     out = chat_tools.diagnose_network()
 
     assert out["islands"][0]["peak_load_mw"] == pytest.approx(100.0)
-    assert out["islands_without_generation"][0]["peak_load_mw"] == pytest.approx(100.0)
+    assert out["islands_without_generation"][0]["peak_load_mw"] == \
+        pytest.approx(100.0)
 
 
 def test_a_link_port_beyond_bus4_is_joined(install_network):
@@ -238,17 +238,8 @@ def test_a_link_port_beyond_bus4_is_joined(install_network):
     n = _net()
     for b in ("AC", "H2", "Heat", "O2", "Water", "Far"):
         n.add("Bus", b)
-    n.add(
-        "Link",
-        "plant",
-        bus0="AC",
-        bus1="H2",
-        bus2="Heat",
-        bus3="O2",
-        bus4="Water",
-        bus5="Far",
-        p_nom=10,
-    )
+    n.add("Link", "plant", bus0="AC", bus1="H2", bus2="Heat", bus3="O2",
+          bus4="Water", bus5="Far", p_nom=10)
     n.add("Generator", "G", bus="AC", p_nom=10)
     n.add("Load", "L", bus="Far", p_set=[1.0, 1.0])
     install_network(n, name="SixPort")
@@ -288,21 +279,12 @@ def test_payload_keys_are_unchanged(install_network):
     out = chat_tools.diagnose_network()
 
     assert set(out) == {
-        "bus_count",
-        "island_count",
-        "islands",
-        "islands_truncated",
-        "isolated_buses",
-        "isolated_buses_truncated",
-        "islands_without_generation",
-        "verdict",
+        "bus_count", "island_count", "islands", "islands_truncated",
+        "isolated_buses", "isolated_buses_truncated",
+        "islands_without_generation", "verdict",
     }
     assert set(out["islands"][0]) == {
-        "size",
-        "buses",
-        "has_generation",
-        "has_load",
-        "peak_load_mw",
+        "size", "buses", "has_generation", "has_load", "peak_load_mw",
     }
     assert out["isolated_buses"] == ["A", "B"]
     assert out["verdict"] == "infeasible_topology"
@@ -312,11 +294,7 @@ def test_an_empty_network_payload_is_unchanged(install_network):
     install_network(_net(), name="EmptyKeys")
 
     assert chat_tools.diagnose_network() == {
-        "bus_count": 0,
-        "island_count": 0,
-        "islands": [],
-        "isolated_buses": [],
-        "islands_without_generation": [],
-        "islands_truncated": False,
-        "verdict": "empty",
+        "bus_count": 0, "island_count": 0, "islands": [],
+        "isolated_buses": [], "islands_without_generation": [],
+        "islands_truncated": False, "verdict": "empty",
     }

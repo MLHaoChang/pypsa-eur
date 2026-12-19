@@ -8,7 +8,6 @@ is registered, routed as a service call, declares its safety tier, and calls
 ONE function in ``services/campus_island_tuning.py``, the one the panel's
 routes call. The two writes check the edit lock of the project they NAME.
 """
-
 import pytest
 from fastapi import HTTPException
 
@@ -20,11 +19,8 @@ from services import campus_island_tuning as cit
 from services import chat_tools, project_registry
 from services.chat_tools_schema import TOOL_ROUTES, TOOLS, safety_tier_for
 
-READ, RECOMMEND, APPLY = (
-    "campus_island_gfm_settings",
-    "campus_recommend_gfm_settings",
-    "campus_apply_gfm_settings",
-)
+READ, RECOMMEND, APPLY = ("campus_island_gfm_settings", "campus_recommend_gfm_settings",
+                          "campus_apply_gfm_settings")
 
 
 @pytest.fixture
@@ -48,9 +44,7 @@ def test_the_tools_are_registered_routed_and_tiered():
     assert safety_tier_for(READ) == "read"
     assert safety_tier_for(RECOMMEND) == "execution_long_running"
     assert safety_tier_for(APPLY) == "write"
-    assert (
-        APPLY in _SERVICE_CALL_NON_NETWORK_WRITES
-    )  # files beside the network, never the live one
+    assert APPLY in _SERVICE_CALL_NON_NETWORK_WRITES          # files beside the network, never the live one
 
 
 def test_the_writes_go_through_the_card_in_guided_and_the_read_never():
@@ -76,55 +70,33 @@ def test_the_descriptions_say_what_the_model_must_say():
 def test_the_read_tool_answers_the_settings_and_the_job(hub, monkeypatch):
     from routers import projects
 
-    monkeypatch.setattr(
-        projects, "_check_project_lock", lambda *a: pytest.fail("a read checks no lock")
-    )
+    monkeypatch.setattr(projects, "_check_project_lock", lambda *a: pytest.fail("a read checks no lock"))
     seen = []
-    monkeypatch.setattr(
-        cit, "get_settings", lambda p: seen.append(p) or {"state": "not_run"}
-    )
-    monkeypatch.setattr(
-        ce,
-        "run_job_state",
-        lambda p: {"id": "j", "stage": cit.STAGE, "status": "running"},
-    )
+    monkeypatch.setattr(cit, "get_settings", lambda p: seen.append(p) or {"state": "not_run"})
+    monkeypatch.setattr(ce, "run_job_state", lambda p: {"id": "j", "stage": cit.STAGE, "status": "running"})
     out = chat_tools.DISPATCHERS[READ](project_id="GFM Chat Hub")
-    assert out == {
-        "state": "not_run",
-        "job": {"id": "j", "stage": cit.STAGE, "status": "running"},
-    }
+    assert out == {"state": "not_run", "job": {"id": "j", "stage": cit.STAGE, "status": "running"}}
     assert isinstance(seen[0], Project) and seen[0].name == "GFM Chat Hub"
 
 
 def test_the_read_tool_names_no_job_of_another_stage(hub, monkeypatch):
     monkeypatch.setattr(cit, "get_settings", lambda p: {"state": "ready"})
-    monkeypatch.setattr(
-        ce, "run_job_state", lambda p: {"id": "j", "stage": "rank", "status": "running"}
-    )
+    monkeypatch.setattr(ce, "run_job_state", lambda p: {"id": "j", "stage": "rank", "status": "running"})
     assert chat_tools.DISPATCHERS[READ](project_id="GFM Chat Hub")["job"] is None
 
 
-@pytest.mark.parametrize(
-    "tool, function, kw",
-    [
-        (RECOMMEND, "enqueue_settings", {"allow_i_max": True}),
-        (APPLY, "apply_settings", {}),
-    ],
-)
+@pytest.mark.parametrize("tool, function, kw", [
+    (RECOMMEND, "enqueue_settings", {"allow_i_max": True}),
+    (APPLY, "apply_settings", {}),
+])
 def test_each_write_calls_its_service_for_the_named_project_after_its_lock(
-    hub, seeded_identity, monkeypatch, tool, function, kw
-):
+        hub, seeded_identity, monkeypatch, tool, function, kw):
     from routers import projects
 
     order = []
-    monkeypatch.setattr(
-        projects,
-        "_check_project_lock",
-        lambda db, target, user: order.append(("lock", target.name)),
-    )
-    monkeypatch.setattr(
-        cit, function, lambda *a, **k: order.append(("call", a, k)) or {"ok": True}
-    )
+    monkeypatch.setattr(projects, "_check_project_lock",
+                        lambda db, target, user: order.append(("lock", target.name)))
+    monkeypatch.setattr(cit, function, lambda *a, **k: order.append(("call", a, k)) or {"ok": True})
     assert chat_tools.DISPATCHERS[tool](project_id="GFM Chat Hub", **kw) == {"ok": True}
     assert order[0] == ("lock", "GFM Chat Hub")
     _call, args, k = order[1]
@@ -135,12 +107,8 @@ def test_each_write_calls_its_service_for_the_named_project_after_its_lock(
 
 def test_a_refusal_reaches_the_model_with_its_reason(hub, monkeypatch):
     def refuse(*a, **k):
-        raise HTTPException(
-            status_code=422,
-            detail="no setting within the bounds passes: capacity "
-            "is needed (I7), so there is nothing to apply",
-        )
-
+        raise HTTPException(status_code=422, detail="no setting within the bounds passes: capacity "
+                                                    "is needed (I7), so there is nothing to apply")
     monkeypatch.setattr(cit, "apply_settings", refuse)
     with pytest.raises(HTTPException) as exc:
         chat_tools.DISPATCHERS[APPLY](project_id="GFM Chat Hub")

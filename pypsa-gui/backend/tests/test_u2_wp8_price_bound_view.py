@@ -9,7 +9,6 @@ bound is −61,423 EUR while its view said `npv_nonnegative_at_optimum`).
 Mutation: `_price_bound` without `centre=False` → the findings test red;
 `option_case` ignoring `centre` → the live test red.
 """
-
 from __future__ import annotations
 
 import types
@@ -40,9 +39,8 @@ def test_a_price_bound_values_its_case_off_the_centre(monkeypatch):
     ctx = types.SimpleNamespace(ledger=None, export_series={"ref": "x"})
     monkeypatch.setattr(F.study_engine, "engine_ready", lambda n: True)
     n_centre = types.SimpleNamespace(snapshots=None)
-    out = F._price_bound(
-        ctx, n_centre, "bess_2h", "demand_charge_price", 1.0, None, "v", reference=False
-    )
+    out = F._price_bound(ctx, n_centre, "bess_2h", "demand_charge_price", 1.0, None, "v",
+                         reference=False)
     assert out == "the bound's view"
     assert seen["network"] is solved
     assert seen["centre"] is False and seen["keep"] is False
@@ -60,9 +58,8 @@ def test_the_findings_case_passes_centre_to_the_engine(monkeypatch):
     monkeypatch.setattr(F, "_on_engine", lambda ctx, n: True)
     monkeypatch.setattr(F, "_compiled", lambda ctx, ledger, snapshots: "compiled")
     monkeypatch.setattr(F.study_engine, "option_case", option_case)
-    ctx = types.SimpleNamespace(
-        study_id="s", fidelity=None, question=None, study_currency_year=None, bundles={}
-    )
+    ctx = types.SimpleNamespace(study_id="s", fidelity=None, question=None,
+                                study_currency_year=None, bundles={})
     n = types.SimpleNamespace(snapshots=None)
     F._case(ctx, n, "cfg", None, {}, "bess_2h", keep=False, centre=False)
     assert seen["centre"] is False
@@ -75,18 +72,13 @@ def test_an_off_centre_view_carries_no_by_construction_code():
     from services.study import engine_adapter as A
 
     n, cfg, compiled, ledger = ic_case_option("bess_2h")
-    kw = dict(
-        compiled=compiled,
-        option_id="bess_2h",
-        study_id=sf.SITE_STUDY_ID,
-        fidelity="full_study",
-    )
+    kw = dict(compiled=compiled, option_id="bess_2h", study_id=sf.SITE_STUDY_ID,
+              fidelity="full_study")
     centre = A.option_case(n, cfg, ledger, **kw).view
     off = A.option_case(n, cfg, ledger, centre=False, **kw).view
     assert set(A.BY_CONSTRUCTION) <= set(centre.honesty_notes)
     assert not set(A.BY_CONSTRUCTION) & set(off.honesty_notes)
     # Only the claim moves: the same notes otherwise, the same figures.
-    assert [c for c in centre.honesty_notes if c not in A.BY_CONSTRUCTION] == list(
-        off.honesty_notes
-    )
+    assert [c for c in centre.honesty_notes if c not in A.BY_CONSTRUCTION] == \
+        list(off.honesty_notes)
     assert off.kpis == centre.kpis and off.years == centre.years

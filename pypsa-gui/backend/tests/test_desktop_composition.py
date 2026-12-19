@@ -19,7 +19,6 @@ The storage variables are pinned by the HARNESS, never by the launcher — the
 shell deliberately leaves those to `app_paths` (see Task 2). Pinning them here
 is what keeps a test run out of the developer's real app-data directory.
 """
-
 from __future__ import annotations
 
 import json
@@ -52,15 +51,10 @@ def _run_chain(tmp_path: Path, body: str, timeout: int = 240):
     env.pop("PYPSAGUI_LEGACY_IMPORT_ROOT", None)
     appdata.mkdir(parents=True, exist_ok=True)
 
-    script = f"import sys; sys.path.insert(0, {str(_BACKEND)!r})\n" + textwrap.dedent(
-        body
-    )
+    script = f"import sys; sys.path.insert(0, {str(_BACKEND)!r})\n" + textwrap.dedent(body)
     return subprocess.run(
         [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        env=env,
+        capture_output=True, text=True, timeout=timeout, env=env,
     )
 
 
@@ -114,11 +108,7 @@ def test_the_whole_chain_starts_serves_stops_and_the_process_exits(tmp_path):
     no connection until it returns, so a short timeout here would be a flaky
     test that looked like a broken launcher.
     """
-    result = _run_chain(
-        tmp_path,
-        _chain(
-            tmp_path,
-            """
+    result = _run_chain(tmp_path, _chain(tmp_path, """
         # `http.client`, NOT `urllib.request.urlopen` — the harness must not
         # reintroduce the hazard the launcher was rewritten to avoid. `urlopen`
         # builds a default opener whose ProxyHandler reads `getproxies()`, and
@@ -139,9 +129,7 @@ def test_the_whole_chain_starts_serves_stops_and_the_process_exits(tmp_path):
         result["stage"] = server.stop()
         lock.release()
         print("RESULT " + json.dumps(result))
-    """,
-        ),
-    )
+    """))
 
     assert result.returncode == 0, result.stdout + result.stderr
     payload = json.loads(
@@ -167,11 +155,7 @@ def test_the_chain_stops_within_its_bound_with_the_REAL_log_stream_open(tmp_path
     an unbounded shutdown. Both are seeded, and the first chunk is read back
     before `stop()` is called, so the connection is provably live.
     """
-    result = _run_chain(
-        tmp_path,
-        _chain(
-            tmp_path,
-            """
+    result = _run_chain(tmp_path, _chain(tmp_path, """
         import http.client, time
         from routers import simulation as sim
 
@@ -195,9 +179,7 @@ def test_the_chain_stops_within_its_bound_with_the_REAL_log_stream_open(tmp_path
         conn.close()
         lock.release()
         print("RESULT " + json.dumps(result))
-    """,
-        ),
-    )
+    """))
 
     assert result.returncode == 0, result.stdout + result.stderr
     payload = json.loads(
@@ -205,9 +187,7 @@ def test_the_chain_stops_within_its_bound_with_the_REAL_log_stream_open(tmp_path
     )
     assert payload["healthy"] is True
     assert payload["stream_status"] == 200
-    assert payload["stream_first_line"].startswith("data:"), payload[
-        "stream_first_line"
-    ]
+    assert payload["stream_first_line"].startswith("data:"), payload["stream_first_line"]
     # See the unit test: accepting "forced" would pass against an unbounded
     # graceful timeout, because the ladder rescues it either way.
     assert payload["stage"] == "clean", payload["stage"]
@@ -230,25 +210,16 @@ def test_the_process_still_exits_if_the_shell_never_calls_stop(tmp_path):
     Caught by mutation: with a non-daemon server thread every other test in
     this file still passed.
     """
-    result = _run_chain(
-        tmp_path,
-        _chain(
-            tmp_path,
-            """
+    result = _run_chain(tmp_path, _chain(tmp_path, """
         print("RESULT " + json.dumps(result))
         # deliberately no server.stop(), no lock.release()
-    """,
-        ),
-        timeout=180,
-    )
+    """), timeout=180)
 
     assert result.returncode == 0, result.stdout + result.stderr
     payload = json.loads(
         [ln for ln in result.stdout.splitlines() if ln.startswith("RESULT ")][-1][7:]
     )
-    assert payload["healthy"] is True, (
-        "the backend never came up, so nothing was proven"
-    )
+    assert payload["healthy"] is True, "the backend never came up, so nothing was proven"
 
 
 def test_a_second_launch_is_refused_while_the_first_is_serving(tmp_path):
@@ -257,11 +228,7 @@ def test_a_second_launch_is_refused_while_the_first_is_serving(tmp_path):
     user is actually in when they double-click the icon twice. Task 7 Step 6
     asserts the same thing through the window.
     """
-    result = _run_chain(
-        tmp_path,
-        _chain(
-            tmp_path,
-            """
+    result = _run_chain(tmp_path, _chain(tmp_path, """
         from desktop.single_instance import AlreadyRunning
 
         try:
@@ -274,9 +241,7 @@ def test_a_second_launch_is_refused_while_the_first_is_serving(tmp_path):
         result["stage"] = server.stop()
         lock.release()
         print("RESULT " + json.dumps(result))
-    """,
-        ),
-    )
+    """))
 
     assert result.returncode == 0, result.stdout + result.stderr
     payload = json.loads(
@@ -300,11 +265,7 @@ def test_the_first_window_would_have_a_page_to_load(tmp_path):
     Skipped rather than failed when the SPA is absent: a checkout that has not
     run the build is not a broken launcher.
     """
-    result = _run_chain(
-        tmp_path,
-        _chain(
-            tmp_path,
-            """
+    result = _run_chain(tmp_path, _chain(tmp_path, """
         import http.client
         conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=30)
         conn.request("GET", "/")
@@ -316,9 +277,7 @@ def test_the_first_window_would_have_a_page_to_load(tmp_path):
         result["stage"] = server.stop()
         lock.release()
         print("RESULT " + json.dumps(result))
-    """,
-        ),
-    )
+    """))
 
     assert result.returncode == 0, result.stdout + result.stderr
     payload = json.loads(

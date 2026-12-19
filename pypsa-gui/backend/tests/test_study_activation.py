@@ -1,14 +1,11 @@
 """Networkless studies must bind authenticated sessions and chat tool selection."""
-
 from services import chat_tools, gridspine_service, project_registry
 from services.pypsa_service import PyPSAService
 from harness.providers import wiring
 
 
 def test_study_activation_survives_cold_session_resolution(client, session_ctx):
-    study = chat_tools.gridspine_create_study(
-        "Networkless Study", {"hours": 24, "k": 1}
-    )
+    study = chat_tools.gridspine_create_study("Networkless Study", {"hours": 24, "k": 1})
     response = client.post(f"/api/projects/{study['id']}/activate")
     assert response.status_code == 200, response.text
     ctx = session_ctx(client)

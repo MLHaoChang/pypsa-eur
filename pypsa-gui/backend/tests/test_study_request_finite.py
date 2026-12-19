@@ -24,7 +24,6 @@ Bites (verified red against the named removal):
   routes' own finite checks either way);
 * the positive-target check → `[-1, 0, 1]` is admitted.
 """
-
 from __future__ import annotations
 
 import dataclasses
@@ -42,11 +41,7 @@ CASES = [
     ("mc", "/api/results/mc", {"cov_target": float("nan"), "draws": 5}),
     ("mc", "/api/results/mc", {"cov_target": float("inf"), "draws": 5}),
     ("coupling_loop", "/api/results/coupling_loop", {"target_lole_h": float("inf")}),
-    (
-        "coupling_loop",
-        "/api/results/coupling_loop",
-        {"target_lole_h": 1.0, "eps0": float("nan")},
-    ),
+    ("coupling_loop", "/api/results/coupling_loop", {"target_lole_h": 1.0, "eps0": float("nan")}),
     ("margin_loop", "/api/results/margin_loop", {"target_lole_h": float("nan")}),
     ("margin_loop", "/api/results/margin_loop", {"target_lole_h": float("-inf")}),
 ]
@@ -55,17 +50,14 @@ CASES = [
 def _post_raw(client, path, body):
     """`json.dumps` writes the bare `NaN`/`Infinity` literals starlette's
     parser accepts — the exact wire shape the review sent."""
-    return client.post(
-        path, content=json.dumps(body), headers={"content-type": "application/json"}
-    )
+    return client.post(path, content=json.dumps(body),
+                       headers={"content-type": "application/json"})
 
 
-@pytest.mark.parametrize(
-    "key,path,body", CASES, ids=[f"{k}:{list(b)[-1]}" for k, _, b in CASES]
-)
+@pytest.mark.parametrize("key,path,body", CASES,
+                         ids=[f"{k}:{list(b)[-1]}" for k, _, b in CASES])
 def test_non_finite_study_floats_are_refused_before_publish(
-    client, install_network, session_state, monkeypatch, key, path, body
-):
+        client, install_network, session_state, monkeypatch, key, path, body):
     """★ S6. 422, a JSON body that parses, and NO study record published.
 
     Bite (verified): `_Finite` back to `float` — the four mc and coupling
@@ -78,12 +70,11 @@ def test_non_finite_study_floats_are_refused_before_publish(
     st = session_state(client)
     _voll(st)
     import services.adequacy.sweep as SW
-
     monkeypatch.setattr(SW, "run_class_b_sweep", _slow_sweep)
     try:
         r = _post_raw(client, path, body)
         assert r.status_code == 422, (r.status_code, r.text[:300])
-        detail = r.json()["detail"]  # the body must itself be encodable
+        detail = r.json()["detail"]      # the body must itself be encodable
         assert detail
         assert not record_is_running(st.get(key)), "study published anyway"
         assert st.get(key) is None or st.get(key).get("status") != "running"
@@ -92,9 +83,8 @@ def test_non_finite_study_floats_are_refused_before_publish(
 
 
 @pytest.mark.parametrize("targets", [[-1.0, 1.0], [0.0], [1.0, -0.5, 2.0]])
-def test_frontier_refuses_a_non_positive_target(
-    client, install_network, session_state, targets
-):
+def test_frontier_refuses_a_non_positive_target(client, install_network,
+                                                 session_state, targets):
     """★ A zero or negative ENS cap is not a point on the frontier; refused
     before the record is published.
 
@@ -113,16 +103,14 @@ def test_frontier_refuses_a_non_positive_target(
         _drain(st)
 
 
-def test_finite_study_floats_still_pass_validation(
-    client, install_network, session_state, monkeypatch
-):
+def test_finite_study_floats_still_pass_validation(client, install_network,
+                                                    session_state, monkeypatch):
     """The types are a refusal of non-finite only: a finite body reaches the
     route's own checks (here the sweep, which we stub, runs)."""
     install_network(build_network())
     st = session_state(client)
     _voll(st)
     import services.adequacy.sweep as SW
-
     monkeypatch.setattr(SW, "run_class_b_sweep", _slow_sweep)
     try:
         r = client.post("/api/results/fmea_sweep", json={"scenarios": []})

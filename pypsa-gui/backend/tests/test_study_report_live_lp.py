@@ -25,7 +25,6 @@ replaced by the same objects built in memory; the route level is the S7
 tests' and the QA driver's (`tests/qa_decision_study.py`). The tornado's
 drivers are the no-solve rows, so the whole module is four LP solves.
 """
-
 from __future__ import annotations
 
 import html
@@ -48,15 +47,8 @@ OPTIONS = ("none", "bess_4h", "bess_pv_2h")
 SID = "9" * 32
 # the tornado's drivers: the no-solve rows (the dispatch rows are the
 # driver's and the S6 LP tests')
-QUESTION = Q.BESS_AT_SITE.model_copy(
-    update={
-        "key_drivers": [
-            "battery_storage_eur_per_kwh",
-            "battery_inverter_eur_per_kw",
-            "discount_rate",
-        ]
-    }
-)
+QUESTION = Q.BESS_AT_SITE.model_copy(update={"key_drivers": [
+    "battery_storage_eur_per_kwh", "battery_inverter_eur_per_kw", "discount_rate"]})
 
 
 def _lp(net, cfg, _variant_id=None):
@@ -70,16 +62,10 @@ def live(tmp_path_factory):
     intake = sf.site_intake()
     library = sf.site_library()
     ledger = sf.site_ledger()
-    ledger = LG.apply_user_row(
-        ledger, "battery_storage_eur_per_kwh", 400.0, unit="EUR/kWh", changed_by="test"
-    )
-    ledger = LG.apply_user_row(
-        ledger,
-        "sizing_limit_connection_multiple",
-        1.0,
-        unit="multiple of connection limit",
-        changed_by="test",
-    )
+    ledger = LG.apply_user_row(ledger, "battery_storage_eur_per_kwh", 400.0,
+                               unit="EUR/kWh", changed_by="test")
+    ledger = LG.apply_user_row(ledger, "sizing_limit_connection_multiple", 1.0,
+                               unit="multiple of connection limit", changed_by="test")
     from tests.u2_targets import FAKE_REF, bound_option
 
     tariff = packs.effective_tariff(intake, ledger, library)
@@ -88,132 +74,59 @@ def live(tmp_path_factory):
         n, compiled = bound_option(intake, ledger, oid, library)
         cfg = packs.option_solver_config(ledger, compiled)
         _lp(n, cfg)
-        d = RN._read_option(
-            n,
-            cfg,
-            Q.option(QUESTION, oid),
-            "full_study",
-            tariff.currency_year,
-            compiled=compiled,
-        )
+        d = RN._read_option(n, cfg, Q.option(QUESTION, oid), "full_study",
+                            tariff.currency_year, compiled=compiled)
         res = d.pop("result").model_copy(update={"project_ref": f"fork-{oid}"})
         nets[oid], details[oid], results[oid] = n, d, res
     # U2 WP8 (gate C6): the run record's bills are the engine's on each
     # solved meter, and the findings read them from there.
     bill = {oid: Bill.model_validate(details[oid]["bill"]) for oid in OPTIONS}
     ctx = F.TornadoContext(
-        study_id=SID,
-        question=QUESTION,
-        intake=intake,
-        ledger=ledger,
-        library=library,
-        tariff=tariff,
-        baseline_network=nets["none"],
-        baseline_bill=bill["none"],
-        fidelity="full_study",
-        options={
-            oid: F.OptionInput(
-                oid,
-                nets[oid],
-                bill[oid],
-                details[oid]["asset_economics"],
-                tuple(details[oid]["caveats"]),
-            )
-            for oid in OPTIONS
-            if oid != "none"
-        },
-        export_series=FAKE_REF,
-    )
+        study_id=SID, question=QUESTION, intake=intake, ledger=ledger, library=library,
+        tariff=tariff, baseline_network=nets["none"],
+        baseline_bill=bill["none"], fidelity="full_study",
+        options={oid: F.OptionInput(oid, nets[oid], bill[oid],
+                                    details[oid]["asset_economics"],
+                                    tuple(details[oid]["caveats"]))
+                 for oid in OPTIONS if oid != "none"},
+        export_series=FAKE_REF)
     ref_calls: list[str] = []
-    outcome = F.run_tornado(
-        ctx, lambda net, c, vid: ref_calls.append(vid) or _lp(net, c, vid)
-    )
+    outcome = F.run_tornado(ctx, lambda net, c, vid: ref_calls.append(vid) or _lp(net, c, vid))
 
     # what the run and the tornado would have written beside the study
     base_dir = tmp_path_factory.mktemp("live-base")
-    hashes = {
-        "ledger_hash": packs.ledger_hash(ledger),
-        "intake_hash": run_hashes.intake_hash(intake),
-        "option_network_hashes": {f"fork-{o}": "h" * 16 for o in OPTIONS},
-    }
-    faux = {
-        "options": [results[o].model_dump(mode="json") for o in OPTIONS],
-        "options_status": "ok",
-        "pending_options": [],
-        "hashes": hashes,
-        "baseline": BaselineResult(
-            project_ref="fork-none", solve_status="ok", bill=results["none"].bill
-        ).model_dump(mode="json"),
-        "honesty_notes": [],
-    }
-    store.save_aux(
-        base_dir,
-        SID,
-        F.TORNADO_AUX,
-        {
-            "status": "done",
-            "kind": "tornado",
-            "ledger_hash": hashes["ledger_hash"],
-            "option_network_hashes": hashes["option_network_hashes"],
-            "robustness": outcome.robustness.model_dump(mode="json"),
-            "attributions": [a.model_dump(mode="json") for a in outcome.attributions],
-            "reference_bills": {
-                k: b.model_dump(mode="json") for k, b in outcome.reference_bills.items()
-            },
-        },
-    )
+    hashes = {"ledger_hash": packs.ledger_hash(ledger),
+              "intake_hash": run_hashes.intake_hash(intake),
+              "option_network_hashes": {f"fork-{o}": "h" * 16 for o in OPTIONS}}
+    faux = {"options": [results[o].model_dump(mode="json") for o in OPTIONS],
+            "options_status": "ok", "pending_options": [], "hashes": hashes,
+            "baseline": BaselineResult(project_ref="fork-none", solve_status="ok",
+                                       bill=results["none"].bill).model_dump(mode="json"),
+            "honesty_notes": []}
+    store.save_aux(base_dir, SID, F.TORNADO_AUX, {
+        "status": "done", "kind": "tornado", "ledger_hash": hashes["ledger_hash"],
+        "option_network_hashes": hashes["option_network_hashes"],
+        "robustness": outcome.robustness.model_dump(mode="json"),
+        "attributions": [a.model_dump(mode="json") for a in outcome.attributions],
+        "reference_bills": {k: b.model_dump(mode="json")
+                            for k, b in outcome.reference_bills.items()}})
     now = datetime(2026, 9, 30, tzinfo=UTC)
-    study = DecisionStudy(
-        study_id=SID,
-        name="Live site battery",
-        question_id="bess_at_site",
-        base_project="b" * 32,
-        intake=intake,
-        ledger=ledger,
-        currency_year=2020,
-        created_at=now,
-        updated_at=now,
-    )
-    inp = F.StudyInputs(
-        study,
-        QUESTION,
-        {"details": details, "intake": intake},
-        faux,
-        ledger,
-        library,
-        tariff,
-        rows={o: f"fork-{o}" for o in OPTIONS},
-        recorded={o: "h" * 16 for o in OPTIONS},
-        current={o: "h" * 16 for o in OPTIONS},
-    )
+    study = DecisionStudy(study_id=SID, name="Live site battery", question_id="bess_at_site",
+                          base_project="b" * 32, intake=intake, ledger=ledger,
+                          currency_year=2020, created_at=now, updated_at=now)
+    inp = F.StudyInputs(study, QUESTION, {"details": details, "intake": intake}, faux, ledger,
+                        library, tariff, rows={o: f"fork-{o}" for o in OPTIONS},
+                        recorded={o: "h" * 16 for o in OPTIONS},
+                        current={o: "h" * 16 for o in OPTIONS})
     findings = F.assemble_findings(study, base_dir, None, "b" * 32, loaded=(inp, ctx))
     _atts, cases = F.centre_attributions(ctx)
-    report = REP.build_decision_report(
-        REP.ReportInputs(
-            study=study,
-            question=QUESTION,
-            findings=findings,
-            cases=cases,
-            ledger=ledger,
-            tariff=tariff,
-            details=details,
-            option_forks={f"fork-{o}": o for o in OPTIONS},
-            generated_at=now,
-            run_intake=intake,
-        )
-    )
-    return {
-        "nets": nets,
-        "details": details,
-        "findings": findings,
-        "report": report,
-        "cases": cases,
-        "ledger": ledger,
-        "ref_calls": ref_calls,
-        "outcome": outcome,
-        "intake": intake,
-        "library": library,
-    }
+    report = REP.build_decision_report(REP.ReportInputs(
+        study=study, question=QUESTION, findings=findings, cases=cases, ledger=ledger,
+        tariff=tariff, details=details, option_forks={f"fork-{o}": o for o in OPTIONS},
+        generated_at=now, run_intake=intake))
+    return {"nets": nets, "details": details, "findings": findings, "report": report,
+            "cases": cases, "ledger": ledger, "ref_calls": ref_calls, "outcome": outcome,
+            "intake": intake, "library": library}
 
 
 def test_the_real_solves_reach_the_three_states_the_report_must_disclose(live):
@@ -228,9 +141,7 @@ def test_the_real_solves_reach_the_three_states_the_report_must_disclose(live):
     assert live["ref_calls"] == ["ref-bess_pv_2h"]
 
 
-def test_the_findings_judge_the_zero_size_battery_by_size_and_value_bess_pv_by_reference(
-    live,
-):
+def test_the_findings_judge_the_zero_size_battery_by_size_and_value_bess_pv_by_reference(live):
     f = live["findings"]
     atts = {a.option_id: a for a in f.battery_attribution}
     assert atts["bess_4h"].status == "skipped"
@@ -246,14 +157,12 @@ def test_the_findings_judge_the_zero_size_battery_by_size_and_value_bess_pv_by_r
 def test_the_live_report_discloses_bess_pv_zero_size_and_the_size_bound(live):
     report = live["report"]
     codes = [d.code for d in report.required_disclosures]
-    for code in (
-        "battery_value_against_pv_only_reference",
-        "battery_only_options_sized_to_zero",
-        "size_at_upper_bound",
-        "market_revenue_at_duals_exceeds_cost_at_size_limit",
-        "value_streams_increment_over_pv_only",
-        "npv_nonnegative_at_optimum_by_construction",
-    ):
+    for code in ("battery_value_against_pv_only_reference",
+                 "battery_only_options_sized_to_zero",
+                 "size_at_upper_bound",
+                 "market_revenue_at_duals_exceeds_cost_at_size_limit",
+                 "value_streams_increment_over_pv_only",
+                 "npv_nonnegative_at_optimum_by_construction"):
         assert code in codes, (code, codes)
     # at a size bound the zero-profit sentence must NOT be claimed (BC-S7-1)
     assert "market_revenue_at_duals_zero_profit_at_optimum" not in codes
@@ -275,34 +184,24 @@ def test_the_live_report_renders_to_html_docx_and_xlsx_with_those_disclosures(li
     from services.study.report_xlsx import write_report_xlsx
 
     report = live["report"]
-    wanted = [
-        d
-        for d in report.required_disclosures
-        if d.code
-        in (
-            "battery_value_against_pv_only_reference",
-            "battery_only_options_sized_to_zero",
-            "size_at_upper_bound",
-        )
-    ]
+    wanted = [d for d in report.required_disclosures
+              if d.code in ("battery_value_against_pv_only_reference",
+                            "battery_only_options_sized_to_zero", "size_at_upper_bound")]
     assert len(wanted) == 3
     page = html.unescape(render_html(report))
-    body = page[page.index("<body") :]
+    body = page[page.index("<body"):]
     for d in wanted:
         assert d.text in body, d.code
     assert body.count("data:image/png;base64,") >= 3
 
     doc = docx.Document(io.BytesIO(render_docx(report)))
-    text = "\n".join(
-        [p.text for p in doc.paragraphs]
-        + [c.text for t in doc.tables for r in t.rows for c in r.cells]
-    )
+    text = "\n".join([p.text for p in doc.paragraphs]
+                     + [c.text for t in doc.tables for r in t.rows for c in r.cells])
     for d in wanted:
         assert d.text in text, d.code
 
-    wb = openpyxl.load_workbook(
-        io.BytesIO(write_report_xlsx(report, live["cases"], live["ledger"]))
-    )
+    wb = openpyxl.load_workbook(io.BytesIO(
+        write_report_xlsx(report, live["cases"], live["ledger"])))
     assert {"Verdict", "Tornado", "Cash flows bess_pv_2h"} <= set(wb.sheetnames)
 
 
@@ -325,20 +224,14 @@ def test_the_findings_and_the_report_value_the_engine_solved_forks_on_the_engine
     out = live["outcome"]
     assert set(out.cases) == {"bess_4h", "bess_pv_2h"}
     assert set(out.reference_cases) == {"bess_pv_2h"}
-    for case in (
-        *out.cases.values(),
-        *out.reference_cases.values(),
-        *live["cases"].values(),
-    ):
+    for case in (*out.cases.values(), *out.reference_cases.values(), *live["cases"].values()):
         assert case.engine == "finance_engine", case.case_id
 
     report = live["report"]
     econ = report.sections["economics"]
     oid = econ.payload["option_id"]
     assert oid == "bess_pv_2h"
-    assert (
-        "lcos_finance_engine" in econ.facts and "lcos_excl_charging" not in econ.facts
-    )
+    assert "lcos_finance_engine" in econ.facts and "lcos_excl_charging" not in econ.facts
     codes = [d.code for d in report.required_disclosures]
     assert "lcos_includes_charging_energy_cost" in codes
     assert "lcos_two_definitions" not in codes
@@ -346,52 +239,29 @@ def test_the_findings_and_the_report_value_the_engine_solved_forks_on_the_engine
     assert "{{lcos_finance_engine}}" in prose and "export income" in prose
     # X5 (a): imported charge at what the site paid, PV charge at the export
     # income given up, and why the optimisation's figure differs.
-    [lcos_help] = [
-        d.text
-        for d in report.required_disclosures
-        if d.code == "lcos_includes_charging_energy_cost"
-    ]
-    for words in (
-        "price the site paid",
-        "export income the site gave up",
-        "model's hourly price",
-        "demand charge",
-    ):
+    [lcos_help] = [d.text for d in report.required_disclosures
+                   if d.code == "lcos_includes_charging_energy_cost"]
+    for words in ("price the site paid", "export income the site gave up",
+                  "model's hourly price", "demand charge"):
         assert words in lcos_help and words in prose, words
     assert REP.validate_prose(report)["economics"]
-    for key in (
-        "case_npv",
-        "case_irr",
-        "case_payback_simple",
-        "case_payback_discounted",
-        "case_capex_total",
-        "lcos_finance_engine",
-    ):
+    for key in ("case_npv", "case_irr", "case_payback_simple", "case_payback_discounted",
+                "case_capex_total", "lcos_finance_engine"):
         assert econ.facts[key].engine == "finance_engine", key
         assert report.facts[key].engine == "finance_engine", key
 
     n = live["nets"][oid]
     ledger = live["ledger"]
-    compiled = packs.option_commercial(
-        live["intake"], ledger, live["library"], n.snapshots, export_series=FAKE_REF
-    )
+    compiled = packs.option_commercial(live["intake"], ledger, live["library"], n.snapshots,
+                                       export_series=FAKE_REF)
     assert A.engine_ready(n)
-    route = A.option_case(
-        n,
-        packs.option_solver_config(ledger, compiled),
-        ledger,
-        compiled=compiled,
-        option_id=oid,
-        study_id=SID,
-        fidelity="full_study",
-        asset_economics=live["details"][oid]["asset_economics"],
-        question=QUESTION,
-        study_currency_year=2020,
-    ).view
+    route = A.option_case(n, packs.option_solver_config(ledger, compiled), ledger,
+                          compiled=compiled, option_id=oid, study_id=SID,
+                          fidelity="full_study",
+                          asset_economics=live["details"][oid]["asset_economics"],
+                          question=QUESTION, study_currency_year=2020).view
     assert route.engine == "finance_engine"
-    assert route.kpis.levelised_cost == pytest.approx(
-        econ.facts["lcos_finance_engine"].value, rel=1e-12
-    )
+    assert route.kpis.levelised_cost == pytest.approx(econ.facts["lcos_finance_engine"].value, rel=1e-12)
 
 
 def test_every_bill_and_value_on_the_live_report_names_the_engine_that_made_it(live):

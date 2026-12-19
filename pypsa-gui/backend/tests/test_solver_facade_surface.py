@@ -22,7 +22,6 @@ map doubles as the running record of where the decomposition has got to.
 Names here were enumerated by AST-walking every `from services.solver_service
 import ...` in the backend, not by reading imports by eye.
 """
-
 import importlib
 
 import pytest
@@ -38,11 +37,12 @@ _FACADE_ORIGINS: dict[str, str | None] = {
     # against it without importing it. Moving it would buy nothing and put the
     # most widely imported name in the backend into every task's blast radius.
     "SolverConfig": None,
-    "run_simulation": None,  # the orchestrator
+    "run_simulation": None,               # the orchestrator
     "user_code_enabled": None,
     # _canonical_load_carrier_key moved WITH assumptions (Task 3): its only
     # in-module caller is _apply_modelling_assumptions, and leaving it behind
     # would have made assumptions.py import back from the façade.
+
     # ── Task 1 → services/solver/periodized_costs.py ─────────────────────────
     "_annuity": "services.solver.periodized_costs",
     "_reference_build_year": "services.solver.periodized_costs",
@@ -55,26 +55,32 @@ _FACADE_ORIGINS: dict[str, str | None] = {
     "fom_horizon_factor": "services.solver.periodized_costs",
     "fom_is_scaled": "services.solver.periodized_costs",
     "fom_per_horizon": "services.solver.periodized_costs",
+
     # ── Task 4 → services/solver/diagnostics.py ──────────────────────────────
     "_diagnose_infeasibility": "services.solver.diagnostics",
     "_log_global_constraint_shadow_prices": "services.solver.diagnostics",
+
     # ── Task 6 → services/solver/objective.py ────────────────────────────────
     "_objective_conditioning": "services.solver.objective",
+
     # ── Task 3 → services/solver/assumptions.py ──────────────────────────────
     "resolve_branch_outages": "services.solver.assumptions",
     "_apply_modelling_assumptions": "services.solver.assumptions",
     "_normalise_dynamic_indexes": "services.solver.assumptions",
     "_DISPATCH_FIX_ACCESSORS": "services.solver.assumptions",
     "_canonical_load_carrier_key": "services.solver.assumptions",  # routers/results.py
+
     # ── Task 2 → services/solver/vintage_store.py ────────────────────────────
     # Its own module because BOTH assumptions and myopic read this store, so it
     # belongs to neither; that is what makes the rest of the cut a DAG.
     "_frozen_vintage_store": "services.solver.vintage_store",
+
     # ── Task 7 → services/solver/myopic.py ───────────────────────────────────
     "_run_myopic_foresight": "services.solver.myopic",
     "_freeze_period_capacities": "services.solver.myopic",
     "_defer_future_vintage_builds": "services.solver.myopic",
     "_outages_active_in_period": "services.solver.myopic",
+
     # ── Task 5 → services/solver/runtime.py ──────────────────────────────────
     "check_solver_availability": "services.solver.runtime",
     "_AbortWatcher": "services.solver.runtime",
@@ -204,22 +210,10 @@ def test_no_call_site_was_left_behind_by_a_move():
 
     backend = pathlib.Path(__file__).resolve().parent.parent
     proc = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "ruff",
-            "check",
-            "--isolated",
-            "--select",
-            "F821",
-            "--output-format",
-            "concise",
-            "services",
-            "routers",
-        ],
-        cwd=backend,
-        capture_output=True,
-        text=True,
+        [sys.executable, "-m", "ruff", "check", "--isolated",
+         "--select", "F821", "--output-format", "concise",
+         "services", "routers"],
+        cwd=backend, capture_output=True, text=True,
     )
     assert "No module named" not in proc.stderr, (
         "ruff is not importable here. It ships with the `dev` feature, which "
@@ -227,7 +221,8 @@ def test_no_call_site_was_left_behind_by_a_move():
     )
 
     findings = [
-        line for line in proc.stdout.splitlines() if line.strip() and "F821" in line
+        line for line in proc.stdout.splitlines()
+        if line.strip() and "F821" in line
     ]
     unexpected = [f for f in findings if "Undefined name `SolverConfig`" not in f]
 

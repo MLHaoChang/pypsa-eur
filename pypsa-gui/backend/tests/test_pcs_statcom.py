@@ -11,7 +11,6 @@ storage and a STATCOM split into a steady slice Q_ss and a dynamic slice Q_dyn. 
 The hand values below use generic engineering parameters marked "assumed" (SAGC-1) and the illustrative
 constants of the AS prototype (`.scratch/datacenter-grid-readiness/research/prototype-as-loop/`).
 """
-
 from __future__ import annotations
 
 import math
@@ -37,84 +36,35 @@ from services.solver.split_storage import _wrap_with_split_storage, add_split_st
 # Prototype constants (illustrative, "assumed").
 X_TR, PF_TR, S_N, P_CAP, PF_REQ, PF_LOAD = 0.12, 0.98, 125.0, 122.5, 0.98, 0.95
 C_PCS, C_STATCOM = 6_000.0, 8_000.0
-K_LOSS = X_TR * P_CAP / (PF_TR**2 * S_N)  # 0.122449 Mvar per MW of |p_tr|
-TAN_REQ = math.tan(math.acos(PF_REQ))  # 0.203069 Mvar per MW of p_tr
-TAN_LOAD = math.tan(math.acos(PF_LOAD))  # 0.328684
+K_LOSS = X_TR * P_CAP / (PF_TR**2 * S_N)                    # 0.122449 Mvar per MW of |p_tr|
+TAN_REQ = math.tan(math.acos(PF_REQ))                       # 0.203069 Mvar per MW of p_tr
+TAN_LOAD = math.tan(math.acos(PF_LOAD))                     # 0.328684
 
 
-def _campus(
-    load_p,
-    load_q,
-    *,
-    link_p_nom=S_N,
-    link_p_max_pu=PF_TR,
-    link_p_min_pu=0.0,
-    campus_gen=None,
-):
+def _campus(load_p, load_q, *, link_p_nom=S_N, link_p_max_pu=PF_TR, link_p_min_pu=0.0, campus_gen=None):
     """grid -> trafo Link -> campus. The load's Q is the native `q_set`; the Link carries the PQ tags."""
     n = pypsa.Network()
     n.set_snapshots(pd.RangeIndex(len(load_p)))
-    n.snapshot_weightings.loc[:, "objective"] = 8760 / len(
-        load_p
-    )  # one modelled year: annual costs as typed
+    n.snapshot_weightings.loc[:, "objective"] = 8760 / len(load_p)      # one modelled year: annual costs as typed
     n.add("Bus", "grid", carrier="AC")
     n.add("Bus", "campus", carrier="AC")
-    n.add(
-        "Generator", "import", bus="grid", p_nom=1e3, p_min_pu=-1.0, marginal_cost=10.0
-    )
-    n.add(
-        "Link",
-        "trafo",
-        bus0="grid",
-        bus1="campus",
-        p_nom=link_p_nom,
-        p_max_pu=link_p_max_pu,
-        p_min_pu=link_p_min_pu,
-    )
-    n.add(
-        "Load",
-        "dc",
-        bus="campus",
-        p_set=pd.Series(load_p, n.snapshots, dtype=float),
-        q_set=pd.Series(load_q, n.snapshots, dtype=float),
-    )
+    n.add("Generator", "import", bus="grid", p_nom=1e3, p_min_pu=-1.0, marginal_cost=10.0)
+    n.add("Link", "trafo", bus0="grid", bus1="campus", p_nom=link_p_nom, p_max_pu=link_p_max_pu,
+          p_min_pu=link_p_min_pu)
+    n.add("Load", "dc", bus="campus", p_set=pd.Series(load_p, n.snapshots, dtype=float),
+          q_set=pd.Series(load_q, n.snapshots, dtype=float))
     if campus_gen is not None:
-        prof = pd.Series(campus_gen, n.snapshots, dtype=float) / max(
-            max(campus_gen), 1e-9
-        )
-        n.add(
-            "Generator",
-            "pv",
-            bus="campus",
-            p_nom=max(campus_gen),
-            p_max_pu=prof,
-            p_min_pu=prof,
-        )
-    tag_pq_link(
-        n,
-        "trafo",
-        x_pu=X_TR,
-        pf=PF_TR,
-        s_n_mva=S_N,
-        p_cap_mw=P_CAP,
-        pf_req=PF_REQ,
-        statcom_capital_cost=C_STATCOM,
-    )
+        prof = pd.Series(campus_gen, n.snapshots, dtype=float) / max(max(campus_gen), 1e-9)
+        n.add("Generator", "pv", bus="campus", p_nom=max(campus_gen), p_max_pu=prof, p_min_pu=prof)
+    tag_pq_link(n, "trafo", x_pu=X_TR, pf=PF_TR, s_n_mva=S_N, p_cap_mw=P_CAP, pf_req=PF_REQ,
+                statcom_capital_cost=C_STATCOM)
     return n
 
 
 def _bess(n, name, p_mw, r=0.2, technology="high_c_bess"):
     """A split storage with P fixed at `p_mw` that never dispatches, so the transformer flow is the load."""
-    add_split_storage(
-        n,
-        name,
-        "campus",
-        technology,
-        p_nom=p_mw,
-        power_capital_cost=0.0,
-        energy_capital_cost=1.0,
-        e_nom_max=1e3,
-    )
+    add_split_storage(n, name, "campus", technology, p_nom=p_mw, power_capital_cost=0.0,
+                      energy_capital_cost=1.0, e_nom_max=1e3)
     for end in ("charger", "discharger"):
         n.links.at[f"{name} {end}", "p_max_pu"] = 0.0
     tag_pcs(n, name, r=r, capital_cost=C_PCS)
@@ -133,9 +83,7 @@ def _then(n, after):
 
 
 def _solve(n, after=None, **solver_options):
-    status, _ = n.optimize(
-        solver_name="highs", extra_functionality=_then(n, after), **solver_options
-    )
+    status, _ = n.optimize(solver_name="highs", extra_functionality=_then(n, after), **solver_options)
     assert status == "ok"
     return solution(n)
 
@@ -168,20 +116,16 @@ def _hand_case():
 
 # Q need at p_tr = 105 MW: Q_load + K_LOSS |p| - TAN_REQ p = 34.5118 + 12.8571 - 21.3222 = 26.0467 Mvar.
 HAND_Q_NEED = 105.0 * TAN_LOAD + K_LOSS * 105.0 - TAN_REQ * 105.0
-HAND_S_X = HAND_Q_NEED / math.sqrt(11.0)  # 7.8535 MVA
+HAND_S_X = HAND_Q_NEED / math.sqrt(11.0)                    # 7.8535 MVA
 
 
 def check_hand_case():
     sol = _solve(_hand_case())
     assert HAND_Q_NEED == pytest.approx(26.047, abs=1e-3)
     assert sol["s_x"]["highC"] == pytest.approx(HAND_S_X, rel=1e-6)
-    assert sol["s_x"]["highC"] == pytest.approx(
-        7.854, abs=1e-3
-    )  # the prototype's final S_x
-    assert sol["q_ss"] == pytest.approx(
-        0.0, abs=1e-6
-    )  # PCS Mvar is cheaper than STATCOM Mvar
-    assert sol["q_dyn"] == pytest.approx(0.0, abs=1e-6)  # no Pst cut in AS-05
+    assert sol["s_x"]["highC"] == pytest.approx(7.854, abs=1e-3)   # the prototype's final S_x
+    assert sol["q_ss"] == pytest.approx(0.0, abs=1e-6)               # PCS Mvar is cheaper than STATCOM Mvar
+    assert sol["q_dyn"] == pytest.approx(0.0, abs=1e-6)              # no Pst cut in AS-05
 
 
 def test_hand_case_sizes_the_pcs_oversize_not_a_statcom():
@@ -209,20 +153,14 @@ def test_prototype_pst_row_on_q_dyn_gives_3_4_mvar_and_leaves_s_x():
     def pst(n, sns):
         m = n.model
         q_res = m.add_variables(lower=0, name="Pst-q_res")
-        m.add_constraints(
-            q_res + m["Statcom-q_dyn"] >= 0.1 * 40.0, name="Pst-q_res_floor"
-        )
-        m.add_constraints(
-            math.cos(psi) * 2 * 0.1 + math.sin(psi) * q_res <= bound, name="Pst-cut"
-        )
+        m.add_constraints(q_res + m["Statcom-q_dyn"] >= 0.1 * 40.0, name="Pst-q_res_floor")
+        m.add_constraints(math.cos(psi) * 2 * 0.1 + math.sin(psi) * q_res <= bound, name="Pst-cut")
 
     sol = _solve(n, pst)
-    q_dyn = 4.0 - (bound - math.cos(psi) * 0.2) / math.sin(psi)  # 3.3547 Mvar by hand
+    q_dyn = 4.0 - (bound - math.cos(psi) * 0.2) / math.sin(psi)              # 3.3547 Mvar by hand
     assert sol["q_dyn"] == pytest.approx(q_dyn, rel=1e-6)
     assert sol["q_dyn"] == pytest.approx(3.4, abs=0.05)
-    assert sol["s_x"]["highC"] == pytest.approx(
-        HAND_S_X, rel=1e-6
-    )  # not 28 Mvar of STATCOM
+    assert sol["s_x"]["highC"] == pytest.approx(HAND_S_X, rel=1e-6)          # not 28 Mvar of STATCOM
     assert sol["q_ss"] == pytest.approx(0.0, abs=1e-6)
 
 
@@ -234,9 +172,7 @@ def test_a_dynamic_floor_is_not_met_by_pcs_oversize():
         n = _hand_case()
 
         def dyn(n, sns, floor=floor):
-            n.model.add_constraints(
-                n.model["Statcom-q_dyn"] >= floor, name="Test-q_dyn_floor"
-            )
+            n.model.add_constraints(n.model["Statcom-q_dyn"] >= floor, name="Test-q_dyn_floor")
 
         out.append(_solve(n, dyn))
     for floor, sol in zip((0.0, 3.0, 6.0), out):
@@ -256,9 +192,7 @@ def check_per_hour_cut_reads_the_flow():
     sol = _solve(n)
     need = {p: q + K_LOSS * p - TAN_REQ * p for p in (50.0, 100.0)}
     assert need[50.0] - need[100.0] == pytest.approx((TAN_REQ - K_LOSS) * 50.0)
-    assert sol["s_x"]["highC"] == pytest.approx(
-        max(need.values()) / math.sqrt(11.0), rel=1e-6
-    )
+    assert sol["s_x"]["highC"] == pytest.approx(max(need.values()) / math.sqrt(11.0), rel=1e-6)
     # The row's coefficient on Link-p is the PF allowance, on the flow variable, not a constant.
     con = n.model.constraints["PQ-pq"]
     assert "Link-p" in str(con.lhs)
@@ -311,14 +245,7 @@ def test_a_pcs_with_no_battery_is_priced_as_a_statcom():
 def test_an_extendable_battery_sizes_p_and_s_x_together():
     # P is free (priced): S_x <= 0.2 P reads the P variable, so the LP buys enough P to carry the oversize.
     n = _campus([105.0], [105.0 * TAN_LOAD])
-    add_split_storage(
-        n,
-        "bess",
-        "campus",
-        "high_c_bess",
-        power_capital_cost=100.0,
-        energy_capital_cost=1.0,
-    )
+    add_split_storage(n, "bess", "campus", "high_c_bess", power_capital_cost=100.0, energy_capital_cost=1.0)
     for end in ("charger", "discharger"):
         n.links.at[f"bess {end}", "p_max_pu"] = 0.0
     tag_pcs(n, "bess", r=0.2, capital_cost=C_PCS)
@@ -337,9 +264,7 @@ def check_mixed_r_gives_each_store_its_own_credit():
     sol = _solve(n)
     assert sol["s_x"]["a"] == pytest.approx(2.0, rel=1e-6)
     assert sol["s_x"]["b"] == pytest.approx(5.0, rel=1e-6)
-    assert sol["q_ss"] == pytest.approx(
-        HAND_Q_NEED - 2.0 * math.sqrt(11.0) - 5.0 * math.sqrt(5.0), rel=1e-6
-    )
+    assert sol["q_ss"] == pytest.approx(HAND_Q_NEED - 2.0 * math.sqrt(11.0) - 5.0 * math.sqrt(5.0), rel=1e-6)
 
 
 def test_mixed_r_gives_each_store_its_own_credit():
@@ -355,13 +280,7 @@ def check_objective_carries_both_costs():
     _bess(base, "small", 10.0)
     base.links.loc["trafo", list(LINK_COLUMNS)] = np.nan
     base.stores.loc["small", list(STORE_COLUMNS)] = np.nan
-    assert (
-        base.optimize(
-            solver_name="highs",
-            extra_functionality=_wrap_with_split_storage(base, None),
-        )[0]
-        == "ok"
-    )
+    assert base.optimize(solver_name="highs", extra_functionality=_wrap_with_split_storage(base, None))[0] == "ok"
     extra = C_PCS * sol["s_x"]["small"] + C_STATCOM * (sol["q_ss"] + sol["q_dyn"])
     assert sol["q_ss"] > 1.0 and sol["s_x"]["small"] > 1.0
     assert with_rows - float(base.objective) == pytest.approx(extra, rel=1e-6)
@@ -374,20 +293,17 @@ def test_objective_carries_both_costs():
 # ── mutation: drop each row, its own test fails (GK A condition 6) ──────────
 
 
-@pytest.mark.parametrize(
-    "row, check",
-    [
-        ("sx_cap", check_sx_cap_and_statcom_tops_up),
-        ("sx_cap", check_mixed_r_gives_each_store_its_own_credit),
-        ("pq", check_hand_case),
-        ("abs_pos", check_hand_case),
-        ("abs_neg", check_export_hour_counts_the_loss_and_no_allowance),
-        ("pcs_cost", check_objective_carries_both_costs),
-        ("statcom_cost", check_hand_case),
-    ],
-)
+@pytest.mark.parametrize("row, check", [
+    ("sx_cap", check_sx_cap_and_statcom_tops_up),
+    ("sx_cap", check_mixed_r_gives_each_store_its_own_credit),
+    ("pq", check_hand_case),
+    ("abs_pos", check_hand_case),
+    ("abs_neg", check_export_hour_counts_the_loss_and_no_allowance),
+    ("pcs_cost", check_objective_carries_both_costs),
+    ("statcom_cost", check_hand_case),
+])
 def test_dropping_a_row_fails_its_own_test(monkeypatch, row, check):
-    check()  # passes with every row
+    check()                                                      # passes with every row
     monkeypatch.setattr(ps, "ROWS", tuple(r for r in ps.ROWS if r != row))
     with pytest.raises(AssertionError):
         check()
@@ -451,15 +367,10 @@ def test_two_pq_links_are_refused():
         _wrap_with_pcs_statcom(n, None)
 
 
-@pytest.mark.parametrize(
-    "link",
-    [
-        dict(link_p_nom=130.0, link_p_max_pu=1.0),  # 130 MW > p_cap 122.5
-        dict(
-            link_p_nom=125.0, link_p_max_pu=0.5, link_p_min_pu=-1.0
-        ),  # export reach 125 MW
-    ],
-)
+@pytest.mark.parametrize("link", [
+    dict(link_p_nom=130.0, link_p_max_pu=1.0),                # 130 MW > p_cap 122.5
+    dict(link_p_nom=125.0, link_p_max_pu=0.5, link_p_min_pu=-1.0),   # export reach 125 MW
+])
 def test_a_link_that_can_exceed_the_chord_range_is_refused(link):
     n = _campus([105.0], [30.0], **link)
     with pytest.raises(PcsStatcomRefusal, match="trafo.*122.5"):
@@ -476,17 +387,8 @@ def test_an_extendable_link_is_checked_on_its_p_nom_max():
     assert _wrap_with_pcs_statcom(n, None) is not None
 
 
-@pytest.mark.parametrize(
-    "col, value",
-    [
-        ("pq_pf", 1.2),
-        ("pq_s_n_mva", 0.0),
-        ("pq_p_cap_mw", -1.0),
-        ("pq_pf_req", 0.0),
-        ("pq_x_pu", -0.1),
-        ("statcom_capital_cost", -1.0),
-    ],
-)
+@pytest.mark.parametrize("col, value", [("pq_pf", 1.2), ("pq_s_n_mva", 0.0), ("pq_p_cap_mw", -1.0),
+                                        ("pq_pf_req", 0.0), ("pq_x_pu", -0.1), ("statcom_capital_cost", -1.0)])
 def test_bad_link_values_are_refused(col, value):
     n = _campus([105.0], [30.0])
     n.links.at["trafo", col] = value
@@ -506,32 +408,18 @@ def test_bad_store_values_are_refused(col, value):
 def test_a_multi_period_solve_is_refused():
     periods = [2030, 2035]
     n = pypsa.Network()
-    n.set_snapshots(
-        pd.MultiIndex.from_product(
-            [periods, pd.RangeIndex(2)], names=["period", "timestep"]
-        )
-    )
+    n.set_snapshots(pd.MultiIndex.from_product([periods, pd.RangeIndex(2)], names=["period", "timestep"]))
     n.investment_periods = periods
     n.add("Bus", "grid")
     n.add("Bus", "campus")
     n.add("Generator", "import", bus="grid", p_nom=1e3, marginal_cost=10.0)
     n.add("Link", "trafo", bus0="grid", bus1="campus", p_nom=S_N, p_max_pu=PF_TR)
     n.add("Load", "dc", bus="campus", p_set=50.0, q_set=10.0)
-    tag_pq_link(
-        n,
-        "trafo",
-        x_pu=X_TR,
-        pf=PF_TR,
-        s_n_mva=S_N,
-        p_cap_mw=P_CAP,
-        pf_req=PF_REQ,
-        statcom_capital_cost=C_STATCOM,
-    )
+    tag_pq_link(n, "trafo", x_pu=X_TR, pf=PF_TR, s_n_mva=S_N, p_cap_mw=P_CAP, pf_req=PF_REQ,
+                statcom_capital_cost=C_STATCOM)
     fn = _wrap_with_pcs_statcom(n, None)
     with pytest.raises(PcsStatcomRefusal, match="one investment period"):
-        n.optimize(
-            solver_name="highs", extra_functionality=fn, multi_investment_periods=True
-        )
+        n.optimize(solver_name="highs", extra_functionality=fn, multi_investment_periods=True)
 
 
 # ── persistence and fingerprint (GK A conditions 4 and 5) ───────────────────
@@ -545,14 +433,8 @@ def test_the_tags_survive_a_netcdf_round_trip(tmp_path):
     PyPSAService.export_network_to_netcdf(n, path)
     back = pypsa.Network()
     PyPSAService.import_network_from_netcdf(back, path)
-    assert (
-        back.stores.loc["highC", list(STORE_COLUMNS)].tolist()
-        == n.stores.loc["highC", list(STORE_COLUMNS)].tolist()
-    )
-    assert (
-        back.links.loc["trafo", list(LINK_COLUMNS)].tolist()
-        == n.links.loc["trafo", list(LINK_COLUMNS)].tolist()
-    )
+    assert back.stores.loc["highC", list(STORE_COLUMNS)].tolist() == n.stores.loc["highC", list(STORE_COLUMNS)].tolist()
+    assert back.links.loc["trafo", list(LINK_COLUMNS)].tolist() == n.links.loc["trafo", list(LINK_COLUMNS)].tolist()
     assert _solve(back)["s_x"]["highC"] == pytest.approx(HAND_S_X, rel=1e-6)
 
 
@@ -562,9 +444,7 @@ def _fingerprints(n):
     from services import workflow_tools as wt
 
     ctx = SimpleNamespace(network=n, solver_state={"solver_config": {}}, user_ts={})
-    return wt._network_input_fingerprint(ctx), wt._network_input_fingerprint(
-        ctx, exact=True
-    )
+    return wt._network_input_fingerprint(ctx), wt._network_input_fingerprint(ctx, exact=True)
 
 
 def test_an_untagged_network_keeps_masters_fingerprint():
@@ -575,10 +455,8 @@ def test_an_untagged_network_keeps_masters_fingerprint():
     n.add("Bus", "campus")
     n.add("Generator", "import", bus="campus", p_nom=200, marginal_cost=10.0)
     n.add("Load", "dc", bus="campus", p_set=[100.0, 105.0], q_set=[30.0, 34.5])
-    assert _fingerprints(n) == (
-        "ae6082a31962e2c70073341e1662b3259204edc0a0c09052bf2a5298d44fa922",
-        "a5561ccbaa135de5db22096dd74899f7a92be69b854b85cdf2c71176ce0196ed",
-    )
+    assert _fingerprints(n) == ("ae6082a31962e2c70073341e1662b3259204edc0a0c09052bf2a5298d44fa922",
+                                "a5561ccbaa135de5db22096dd74899f7a92be69b854b85cdf2c71176ce0196ed")
 
 
 def _link_network():
@@ -604,10 +482,8 @@ def test_an_untagged_link_network_keeps_masters_fingerprint():
     # Computed with master's `_network_input_fingerprint` (b421ad19) in a fresh process, before any network
     # registered extra Link ports. It must hold whatever ran before it in this process.
     _load_a_three_port_link()
-    assert _fingerprints(_link_network()) == (
-        "b610fc3f01d827edf11e351450d8c9f48cc40feb0753b875ded5d27404866fa6",
-        "a9ab52d602e68025d493832ed1838e56d04a0d0e4876cbe062b741d1d0945dc0",
-    )
+    assert _fingerprints(_link_network()) == ("b610fc3f01d827edf11e351450d8c9f48cc40feb0753b875ded5d27404866fa6",
+                                              "a9ab52d602e68025d493832ed1838e56d04a0d0e4876cbe062b741d1d0945dc0")
 
 
 def test_a_link_networks_fingerprint_ignores_ports_another_network_registered():
@@ -617,10 +493,7 @@ def test_a_link_networks_fingerprint_ignores_ports_another_network_registered():
     assert {"bus2", "efficiency2"} <= set(after.links.columns)
     assert _fingerprints(after) == before
     # As built before any registration, whatever this process loaded earlier.
-    after.links.drop(
-        columns=[c for c in after.links.columns if c in ("bus2", "efficiency2")],
-        inplace=True,
-    )
+    after.links.drop(columns=[c for c in after.links.columns if c in ("bus2", "efficiency2")], inplace=True)
     after.links_t.pop("efficiency2", None)
     assert _fingerprints(after) == before
 
@@ -656,14 +529,11 @@ def test_an_untagged_link_network_appends_nothing(monkeypatch):
     assert _fingerprints(n) == with_append
 
 
-@pytest.mark.parametrize(
-    "frame, name, col, value",
-    [
-        ("stores", "highC", "pcs_r_max", 0.3),
-        ("stores", "highC", "pcs_capital_cost", 7_000.0),
-        *[("links", "trafo", col, 0.5) for col in LINK_COLUMNS],
-    ],
-)
+@pytest.mark.parametrize("frame, name, col, value", [
+    ("stores", "highC", "pcs_r_max", 0.3),
+    ("stores", "highC", "pcs_capital_cost", 7_000.0),
+    *[("links", "trafo", col, 0.5) for col in LINK_COLUMNS],
+])
 def test_editing_a_tag_or_cost_changes_both_fingerprints(frame, name, col, value):
     n = _hand_case()
     before = _fingerprints(n)
@@ -686,20 +556,12 @@ def test_run_simulation_applies_the_pcs_statcom_rows():
     PyPSAService.set_network(n)
     log_q: queue.SimpleQueue = queue.SimpleQueue()
     status, condition = solver_service.run_simulation(
-        solver_service.SolverConfig(),
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        log_q,
-        state_update=lambda **kw: None,
-    )
+        solver_service.SolverConfig(), n, PyPSAService.get_lock(), threading.Event(), log_q,
+        state_update=lambda **kw: None)
     lines = []
     while not log_q.empty():
         lines.append(str(log_q.get()))
-    assert status == "ok", (
-        condition,
-        [ln for ln in lines if "ERROR" in ln or "TRACEBACK" in ln],
-    )
+    assert status == "ok", (condition, [ln for ln in lines if "ERROR" in ln or "TRACEBACK" in ln])
     assert any("[PQ]" in ln and "PCS/STATCOM rows" in ln for ln in lines)
 
 
@@ -715,7 +577,7 @@ def test_prototype_week_regression():
     load = 70 + 30.0 * train + 5 * np.sin(2 * np.pi * (hours - 14) / 24)
     n = _campus(load, load * TAN_LOAD)
     _bess(n, "highC", 119.9)
-    sol = _solve(n, time_limit=120.0)  # HiGHS stops the run after 120 s
+    sol = _solve(n, time_limit=120.0)                       # HiGHS stops the run after 120 s
     assert sol["s_x"]["highC"] == pytest.approx(7.854, abs=0.05)
     assert sol["q_ss"] == pytest.approx(0.0, abs=1e-6)
 
@@ -727,9 +589,7 @@ def test_annual_costs_are_charged_per_modelled_horizon_on_a_168_h_week():
 
     rng = np.random.default_rng(7)
     hours = np.arange(168)
-    load = (
-        70 + 30.0 * (rng.random(168) > 0.2) + 5 * np.sin(2 * np.pi * (hours - 14) / 24)
-    )
+    load = 70 + 30.0 * (rng.random(168) > 0.2) + 5 * np.sin(2 * np.pi * (hours - 14) / 24)
 
     def week(tagged):
         n = _campus(load, load * TAN_LOAD)
@@ -743,20 +603,10 @@ def test_annual_costs_are_charged_per_modelled_horizon_on_a_168_h_week():
     n, base = week(True), week(False)
     assert fom_horizon_factor(n) == pytest.approx(168 / 8760)
     sol = _solve(n, time_limit=120.0)
-    assert (
-        base.optimize(
-            solver_name="highs",
-            extra_functionality=_wrap_with_split_storage(base, None),
-        )[0]
-        == "ok"
-    )
+    assert base.optimize(solver_name="highs", extra_functionality=_wrap_with_split_storage(base, None))[0] == "ok"
     assert sol["s_x"]["small"] == pytest.approx(2.0, rel=1e-6)
     assert sol["q_ss"] > 1.0
-    extra = (
-        168
-        / 8760
-        * (C_PCS * sol["s_x"]["small"] + C_STATCOM * (sol["q_ss"] + sol["q_dyn"]))
-    )
+    extra = 168 / 8760 * (C_PCS * sol["s_x"]["small"] + C_STATCOM * (sol["q_ss"] + sol["q_dyn"]))
     assert float(n.objective) - float(base.objective) == pytest.approx(extra, rel=1e-6)
 
 
@@ -774,13 +624,7 @@ def _run(n, cfg=None, expect="ok"):
     cfg = cfg if cfg is not None else solver_service.SolverConfig()
     PyPSAService.set_network(n)
     status, condition = solver_service.run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **kw: None,
-    )
+        cfg, n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(), state_update=lambda **kw: None)
     assert (status == "ok") == (expect == "ok"), condition
     return cfg
 
@@ -796,11 +640,8 @@ def _round_trip(n, tmp_path):
 
 
 def _persisted(n):
-    return (
-        n.stores["pcs_s_x_opt"].dropna().to_dict(),
-        float(n.links.at["trafo", "statcom_q_ss_opt"]),
-        float(n.links.at["trafo", "statcom_q_dyn_opt"]),
-    )
+    return (n.stores["pcs_s_x_opt"].dropna().to_dict(), float(n.links.at["trafo", "statcom_q_ss_opt"]),
+            float(n.links.at["trafo", "statcom_q_dyn_opt"]))
 
 
 def test_result_columns_are_not_tags():
@@ -822,21 +663,16 @@ def test_persist_solution_keeps_q_dyn_and_survives_a_netcdf_round_trip(tmp_path)
     n = _hand_case()
 
     def dyn(n, sns):
-        n.model.add_constraints(
-            n.model["Statcom-q_dyn"] >= 3.0, name="Test-q_dyn_floor"
-        )
+        n.model.add_constraints(n.model["Statcom-q_dyn"] >= 3.0, name="Test-q_dyn_floor")
 
     sol = _solve(n, dyn)
     ps.persist_solution(n)
-    del n.model  # what the forward check and AS-06 see later
+    del n.model                                             # what the forward check and AS-06 see later
     assert _persisted(n) == (sol["s_x"].to_dict(), sol["q_ss"], sol["q_dyn"])
     assert _persisted(n)[2] == pytest.approx(3.0, abs=1e-6)
     back = _round_trip(n, tmp_path)
     assert _persisted(back) == _persisted(n)
-    assert (
-        back.stores.loc["highC", list(STORE_COLUMNS)].tolist()
-        == n.stores.loc["highC", list(STORE_COLUMNS)].tolist()
-    )
+    assert back.stores.loc["highC", list(STORE_COLUMNS)].tolist() == n.stores.loc["highC", list(STORE_COLUMNS)].tolist()
 
 
 def test_persisted_results_leave_both_fingerprints_unchanged():
@@ -854,12 +690,7 @@ def test_an_untagged_solve_clears_stale_results():
     ps.persist_solution(n)
     n.links.loc["trafo", list(LINK_COLUMNS)] = np.nan
     n.stores.loc["highC", list(STORE_COLUMNS)] = np.nan
-    assert (
-        n.optimize(
-            solver_name="highs", extra_functionality=_wrap_with_split_storage(n, None)
-        )[0]
-        == "ok"
-    )
+    assert n.optimize(solver_name="highs", extra_functionality=_wrap_with_split_storage(n, None))[0] == "ok"
     ps.persist_solution(n)
     assert n.stores["pcs_s_x_opt"].isna().all()
     assert n.links[list(ps.RESULT_LINK_COLUMNS)].isna().all().all()
@@ -880,20 +711,15 @@ def test_a_failed_re_solve_leaves_no_stale_sizes():
     _bess(n, "small", 10.0)
     _run(n)
     assert ps.cost_terms(n)
-    n.loads_t.p_set.loc[:, "dc"] = 1_000.0  # beyond the transformer: infeasible
+    n.loads_t.p_set.loc[:, "dc"] = 1_000.0                 # beyond the transformer: infeasible
     _run(n, expect="fail")
     assert n.stores["pcs_s_x_opt"].isna().all()
     assert n.links[list(ps.RESULT_LINK_COLUMNS)].isna().all().all()
     assert ps.cost_terms(n) == {}
 
 
-@pytest.mark.parametrize(
-    "weight, years, scale",
-    [(8760.0, 1.0, 1.0), (1.0, 1 / 8760, 1.0), (8760.0, 1.0, 1e-3)],
-)
-def test_cost_breakdown_carries_pcs_and_statcom_cost_and_the_objective_reconciles(
-    tmp_path, weight, years, scale
-):
+@pytest.mark.parametrize("weight, years, scale", [(8760.0, 1.0, 1.0), (1.0, 1 / 8760, 1.0), (8760.0, 1.0, 1e-3)])
+def test_cost_breakdown_carries_pcs_and_statcom_cost_and_the_objective_reconciles(tmp_path, weight, years, scale):
     """One snapshot weighted as a year, the same snapshot unweighted (one hour: the typed annual costs are
     charged x 1/8760, as the LP charged them), and a user objective scale, which the solve reverts."""
     from services.solver_service import SolverConfig
@@ -912,12 +738,8 @@ def test_cost_breakdown_carries_pcs_and_statcom_cost_and_the_objective_reconcile
     for net in (n, _round_trip(n, tmp_path)):
         cb = compute_cost_breakdown(net, cfg)
         rows = {(r["component"], r["carrier"]): r for r in cb["by_carrier"]}
-        assert rows[("PCS/STATCOM", "PCS oversize")]["capex"] == pytest.approx(
-            pcs, rel=1e-6
-        )
-        assert rows[("PCS/STATCOM", "STATCOM")]["capex"] == pytest.approx(
-            statcom, rel=1e-6
-        )
+        assert rows[("PCS/STATCOM", "PCS oversize")]["capex"] == pytest.approx(pcs, rel=1e-6)
+        assert rows[("PCS/STATCOM", "STATCOM")]["capex"] == pytest.approx(statcom, rel=1e-6)
         comp = {r["component"]: r for r in cb["by_component"]}
         assert comp["PCS/STATCOM"]["total"] == pytest.approx(pcs + statcom, rel=1e-6)
         dec = compute_objective_decomposition(net, cb, cfg)
@@ -929,16 +751,12 @@ def test_cost_terms_include_q_dyn():
     n = _hand_case()
 
     def dyn(n, sns):
-        n.model.add_constraints(
-            n.model["Statcom-q_dyn"] >= 3.0, name="Test-q_dyn_floor"
-        )
+        n.model.add_constraints(n.model["Statcom-q_dyn"] >= 3.0, name="Test-q_dyn_floor")
 
     sol = _solve(n, dyn)
     ps.persist_solution(n)
-    assert ps.cost_terms(n) == {
-        "PCS oversize": pytest.approx(C_PCS * sol["s_x"]["highC"], rel=1e-9),
-        "STATCOM": pytest.approx(C_STATCOM * (sol["q_ss"] + sol["q_dyn"]), rel=1e-9),
-    }
+    assert ps.cost_terms(n) == {"PCS oversize": pytest.approx(C_PCS * sol["s_x"]["highC"], rel=1e-9),
+                                "STATCOM": pytest.approx(C_STATCOM * (sol["q_ss"] + sol["q_dyn"]), rel=1e-9)}
 
 
 # ── GK A conditions on AS-12: no silent zero, and the basis of a rolling solve ──
@@ -946,17 +764,10 @@ def test_cost_terms_include_q_dyn():
 
 def test_a_tagged_network_solved_without_the_rows_stays_blank_and_says_so():
     n = _hand_case()
-    assert (
-        n.optimize(
-            solver_name="highs", extra_functionality=_wrap_with_split_storage(n, None)
-        )[0]
-        == "ok"
-    )
+    assert n.optimize(solver_name="highs", extra_functionality=_wrap_with_split_storage(n, None))[0] == "ok"
     warnings = ps.persist_solution(n)
     assert any("highC" in w for w in warnings) and any("trafo" in w for w in warnings)
-    assert (
-        n.stores.reindex(columns=["pcs_s_x_opt"]).isna().all().all()
-    )  # blank, never 0
+    assert n.stores.reindex(columns=["pcs_s_x_opt"]).isna().all().all()          # blank, never 0
     assert n.links.reindex(columns=list(ps.RESULT_LINK_COLUMNS)).isna().all().all()
     assert ps.cost_terms(n) == {}
     notes = ps.cost_notes(n)
@@ -970,28 +781,20 @@ def test_a_store_tagged_after_the_solve_is_left_blank_and_not_counted():
     warnings = ps.persist_solution(n)
     assert warnings == [w for w in warnings if "late" in w] and warnings
     assert np.isnan(n.stores.at["late", "pcs_s_x_opt"])
-    assert ps.cost_terms(n)["PCS oversize"] == pytest.approx(
-        C_PCS * sol["s_x"]["highC"], rel=1e-9
-    )
+    assert ps.cost_terms(n)["PCS oversize"] == pytest.approx(C_PCS * sol["s_x"]["highC"], rel=1e-9)
     assert [s for s in ps.cost_notes(n) if "late" in s]
 
 
 # ── AS-14 (owner decision AS14-MAX-1): keep the max over the LPs, cost it once ──
 
-Q_SS_105 = HAND_Q_NEED - 2.0 * math.sqrt(
-    11.0
-)  # the hand case: 105 MW, S_x capped at r x P = 2 MVA
+Q_SS_105 = HAND_Q_NEED - 2.0 * math.sqrt(11.0)     # the hand case: 105 MW, S_x capped at r x P = 2 MVA
 Q_SS_100 = 100.0 * (TAN_LOAD + K_LOSS - TAN_REQ) - 2.0 * math.sqrt(11.0)
 
 
 def _periodic(loads, periods):
     """The campus with one snapshot per investment period, each weighted as a year."""
     n = _campus(loads, [p * TAN_LOAD for p in loads])
-    n.set_snapshots(
-        pd.MultiIndex.from_arrays(
-            [periods, [0] * len(periods)], names=["period", "timestep"]
-        )
-    )
+    n.set_snapshots(pd.MultiIndex.from_arrays([periods, [0] * len(periods)], names=["period", "timestep"]))
     n.investment_periods = periods
     n.snapshot_weightings.loc[:, "objective"] = 8760.0
     n.loads_t.p_set.loc[:, "dc"] = loads
@@ -1001,21 +804,12 @@ def _periodic(loads, periods):
 
 
 def _pq_rows(cb):
-    rows = {
-        (r["component"], r["carrier"]): r["capex"]
-        for r in cb["by_carrier"]
-        if r["component"] == "PCS/STATCOM"
-    }
-    by_period = {
-        p["period"]: {c["component"]: c["capex"] for c in p["by_component"]}
-        for p in cb["by_period"]
-    }
+    rows = {(r["component"], r["carrier"]): r["capex"] for r in cb["by_carrier"] if r["component"] == "PCS/STATCOM"}
+    by_period = {p["period"]: {c["component"]: c["capex"] for c in p["by_component"]} for p in cb["by_period"]}
     return rows, by_period
 
 
-def test_a_rolling_solve_persists_the_largest_size_over_its_windows_and_costs_it_once(
-    tmp_path,
-):
+def test_a_rolling_solve_persists_the_largest_size_over_its_windows_and_costs_it_once(tmp_path):
     """Two one-hour windows; the first needs the larger STATCOM. The last window alone would size it smaller."""
     from services.results.cost_breakdown import compute_cost_breakdown
     from services.results.objective_decomposition import compute_objective_decomposition
@@ -1024,41 +818,27 @@ def test_a_rolling_solve_persists_the_largest_size_over_its_windows_and_costs_it
 
     n = _campus([105.0, 100.0], [105.0 * TAN_LOAD, 100.0 * TAN_LOAD])
     _bess(n, "small", 10.0)
-    cfg = _run(
-        n, SolverConfig(solve_strategy="rolling", rolling_horizon=1, rolling_overlap=0)
-    )
+    cfg = _run(n, SolverConfig(solve_strategy="rolling", rolling_horizon=1, rolling_overlap=0))
     s_x, q_ss, q_dyn = _persisted(n)
     assert q_ss == pytest.approx(Q_SS_105, rel=1e-6)
-    assert s_x == {"small": pytest.approx(2.0, rel=1e-6)} and q_dyn == pytest.approx(
-        0.0, abs=1e-6
-    )
+    assert s_x == {"small": pytest.approx(2.0, rel=1e-6)} and q_dyn == pytest.approx(0.0, abs=1e-6)
     years = fom_horizon_factor(n)
     for net in (n, _round_trip(n, tmp_path)):
         assert net.meta.get("pcs_statcom_basis") == "max_over_solves"
         assert _persisted(net)[1] == pytest.approx(Q_SS_105, rel=1e-6)
         cb = compute_cost_breakdown(net, cfg)
         rows, _ = _pq_rows(cb)
-        assert rows[("PCS/STATCOM", "STATCOM")] == pytest.approx(
-            years * C_STATCOM * Q_SS_105, rel=1e-6
-        )
-        assert rows[("PCS/STATCOM", "PCS oversize")] == pytest.approx(
-            years * C_PCS * 2.0, rel=1e-6
-        )
+        assert rows[("PCS/STATCOM", "STATCOM")] == pytest.approx(years * C_STATCOM * Q_SS_105, rel=1e-6)
+        assert rows[("PCS/STATCOM", "PCS oversize")] == pytest.approx(years * C_PCS * 2.0, rel=1e-6)
         notes = cb["pcs_statcom_notes"]
-        assert any(
-            "largest over 2 LPs" in s
-            and "counted once" in s
-            and "differs from the sum of the window objectives" in s
-            for s in notes
-        ), notes
+        assert any("largest over 2 LPs" in s and "counted once" in s and "differs from the sum of the window "
+                   "objectives" in s for s in notes), notes
         # The decomposition skips its LP bridge on a rolling run, so the once-counted cost is never reconciled
         # against the summed window objectives.
         assert compute_objective_decomposition(net, cb, cfg)["lp_basis_total"] is None
 
 
-def test_a_myopic_solve_persists_the_largest_size_and_books_it_in_the_period_that_needs_it(
-    tmp_path,
-):
+def test_a_myopic_solve_persists_the_largest_size_and_books_it_in_the_period_that_needs_it(tmp_path):
     from services.results.cost_breakdown import compute_cost_breakdown
     from services.solver_service import SolverConfig
 
@@ -1070,13 +850,9 @@ def test_a_myopic_solve_persists_the_largest_size_and_books_it_in_the_period_tha
         cb = compute_cost_breakdown(net, cfg)
         rows, by_period = _pq_rows(cb)
         pq = rows[("PCS/STATCOM", "STATCOM")] + rows[("PCS/STATCOM", "PCS oversize")]
-        assert rows[("PCS/STATCOM", "STATCOM")] == pytest.approx(
-            C_STATCOM * Q_SS_105, rel=1e-6
-        )
+        assert rows[("PCS/STATCOM", "STATCOM")] == pytest.approx(C_STATCOM * Q_SS_105, rel=1e-6)
         assert by_period[2030]["PCS/STATCOM"] == pytest.approx(pq, rel=1e-9)
-        assert (
-            "PCS/STATCOM" not in by_period[2035]
-        )  # the smaller later period adds nothing
+        assert "PCS/STATCOM" not in by_period[2035]          # the smaller later period adds nothing
 
 
 def test_a_size_that_grows_in_a_later_period_books_only_the_growth_there():
@@ -1089,29 +865,19 @@ def test_a_size_that_grows_in_a_later_period_books_only_the_growth_there():
     assert _persisted(n)[1] == pytest.approx(Q_SS_105, rel=1e-6)
     cb = compute_cost_breakdown(n, cfg)
     _, by_period = _pq_rows(cb)
-    assert by_period[2030]["PCS/STATCOM"] == pytest.approx(
-        C_STATCOM * Q_SS_100 + C_PCS * 2.0, rel=1e-6
-    )
-    assert by_period[2035]["PCS/STATCOM"] == pytest.approx(
-        C_STATCOM * (Q_SS_105 - Q_SS_100), rel=1e-6
-    )
-    assert by_period[2030]["PCS/STATCOM"] + by_period[2035][
-        "PCS/STATCOM"
-    ] == pytest.approx(sum(ps.cost_terms(n).values()), rel=1e-12)
+    assert by_period[2030]["PCS/STATCOM"] == pytest.approx(C_STATCOM * Q_SS_100 + C_PCS * 2.0, rel=1e-6)
+    assert by_period[2035]["PCS/STATCOM"] == pytest.approx(C_STATCOM * (Q_SS_105 - Q_SS_100), rel=1e-6)
+    assert by_period[2030]["PCS/STATCOM"] + by_period[2035]["PCS/STATCOM"] == pytest.approx(
+        sum(ps.cost_terms(n).values()), rel=1e-12)
 
 
 def test_q_ss_and_q_dyn_are_maxed_apart_and_split_by_period():
     """Q_dyn peaks in the period Q_ss does not: the persisted pair is the larger of each (GK A condition 5)."""
-    readings = [
-        (2030, {"q_ss": 5.0, "q_dyn": 0.0, "s_x": pd.Series({"a": 1.0})}),
-        (2035, {"q_ss": 3.0, "q_dyn": 4.0, "s_x": pd.Series({"a": 2.0})}),
-    ]
+    readings = [(2030, {"q_ss": 5.0, "q_dyn": 0.0, "s_x": pd.Series({"a": 1.0})}),
+                (2035, {"q_ss": 3.0, "q_dyn": 4.0, "s_x": pd.Series({"a": 2.0})})]
     sol, split = ps._max_over(readings)
     assert (sol["q_ss"], sol["q_dyn"], sol["s_x"]["a"]) == (5.0, 4.0, 2.0)
-    assert split["statcom"] == [
-        [2030, pytest.approx(5 / 9)],
-        [2035, pytest.approx(4 / 9)],
-    ]
+    assert split["statcom"] == [[2030, pytest.approx(5 / 9)], [2035, pytest.approx(4 / 9)]]
     assert split["stores"]["a"] == [[2030, 0.5], [2035, 0.5]]
     assert ps._increments([(None, 2.0), (None, 3.0)]) == [[None, 1.0]]
 
@@ -1122,13 +888,11 @@ def test_each_lp_is_read_once_and_a_build_with_no_solution_is_named(tmp_path):
     n = _hand_case()
     fn = _then(n, None)
     n.optimize.create_model()
-    fn(n, n.snapshots)  # LP 1: built, never solved
+    fn(n, n.snapshots)                                          # LP 1: built, never solved
     lps = n._pcs_statcom_lps
-    lps.read(n.model)  # its own model: not read
+    lps.read(n.model)                                           # its own model: not read
     assert lps.solved == [] and lps.skipped == []
-    assert (
-        n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
-    )  # LP 2 reads LP 1 first
+    assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"     # LP 2 reads LP 1 first
     assert lps.skipped == [1] and lps.solved == []
     ps.persist_solution(n, basis=ps.MAX_BASIS)
     assert lps.solved and n.meta[ps.LPS_KEY] == 1 and n.meta[ps.SKIPPED_KEY] == [1]
@@ -1141,7 +905,7 @@ def test_a_max_basis_with_no_record_of_the_earlier_lps_says_so():
     """A model the wrap's record does not hold (an earlier wrap, rebuilt since) is persisted alone, with a warning."""
     n = _hand_case()
     _solve(n)
-    _wrap_with_pcs_statcom(n, None)  # a new record, which never saw the solved model
+    _wrap_with_pcs_statcom(n, None)                            # a new record, which never saw the solved model
     warnings = ps.persist_solution(n, basis=ps.MAX_BASIS)
     assert any("last LP's only" in w for w in warnings), warnings
     assert n.meta[ps.LPS_KEY] == 1
@@ -1153,11 +917,7 @@ def test_a_rolling_solve_with_an_infeasible_window_fails_and_persists_nothing():
 
     n = _campus([105.0, 400.0], [105.0 * TAN_LOAD, 400.0 * TAN_LOAD])
     _bess(n, "small", 10.0)
-    _run(
-        n,
-        SolverConfig(solve_strategy="rolling", rolling_horizon=1, rolling_overlap=0),
-        expect="fail",
-    )
+    _run(n, SolverConfig(solve_strategy="rolling", rolling_horizon=1, rolling_overlap=0), expect="fail")
     assert n.stores.reindex(columns=["pcs_s_x_opt"]).isna().all().all()
     assert "pcs_statcom_basis" not in n.meta
 
@@ -1172,10 +932,7 @@ def test_a_network_persisted_before_as_14_still_reads_as_last_solve(tmp_path):
         n.meta.pop(key, None)
     back = _round_trip(n, tmp_path)
     assert ps.LAST_SOLVE_NOTE in ps.cost_notes(back)
-    assert {(label, period) for label, period, _ in ps.cost_items(back)} == {
-        ("PCS oversize", None),
-        ("STATCOM", None),
-    }
+    assert {(label, period) for label, period, _ in ps.cost_items(back)} == {("PCS oversize", None), ("STATCOM", None)}
     assert ps.cost_terms(back) == pytest.approx(ps.cost_terms(n), rel=1e-12)
 
 
@@ -1189,9 +946,7 @@ def test_a_one_period_multi_index_solve_puts_the_cost_in_its_period():
     cb = compute_cost_breakdown(n, cfg)
     rows, by_period = _pq_rows(cb)
     assert by_period[2030]["PCS/STATCOM"] == pytest.approx(sum(rows.values()), rel=1e-9)
-    assert sum(p["capex"] for p in cb["by_period"]) == pytest.approx(
-        cb["capex"], rel=1e-9
-    )
+    assert sum(p["capex"] for p in cb["by_period"]) == pytest.approx(cb["capex"], rel=1e-9)
 
 
 def test_a_full_horizon_solve_carries_no_basis_note():

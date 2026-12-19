@@ -13,7 +13,6 @@ register) so the policy is verified without standing up a full solve. The
 autouse `reset_backend` fixture clears `_contexts` + drains the solve queue
 around every test; `RESIDENT_CAP` is set per-test and restored.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -30,15 +29,12 @@ def _bus_network(bus_name: str) -> pypsa.Network:
     n.set_snapshots(pd.date_range("2025-01-01", periods=2, freq="h"))
     n.add("Bus", bus_name)
     n.add("Load", "L1", bus=bus_name, p_set=100.0)
-    n.add(
-        "Generator", "gas", bus=bus_name, carrier="gas", p_nom=200.0, marginal_cost=50.0
-    )
+    n.add("Generator", "gas", bus=bus_name, carrier="gas",
+          p_nom=200.0, marginal_cost=50.0)
     return n
 
 
-def _bound_ctx(
-    name: str, *, bus: str | None = None, stamp: float | None = None
-) -> ProjectContext:
+def _bound_ctx(name: str, *, bus: str | None = None, stamp: float | None = None) -> ProjectContext:
     """A bound resident-shaped ctx with one bus, optionally a fixed recency stamp."""
     n = _bus_network(bus or f"{name}_BUS")
     n.name = name
@@ -112,9 +108,9 @@ def test_active_never_evicted_even_if_lru(cap2, tmp_projects_dir):
     evicted = PyPSAService.register("C", c)
 
     assert "ACTIVE" not in evicted
-    assert PyPSAService.get_context("ACTIVE") is active  # active survives
+    assert PyPSAService.get_context("ACTIVE") is active        # active survives
     assert PyPSAService.get_active_id() == "ACTIVE"
-    assert evicted == ["B"]  # next-LRU goes
+    assert evicted == ["B"]                                     # next-LRU goes
     assert set(PyPSAService.list_ids()) == {"ACTIVE", "C"}
 
 
@@ -127,8 +123,7 @@ def test_queued_running_solve_is_protected(cap2, tmp_projects_dir, monkeypatch):
     # since Step 0a — `project_id` stays the display name for the UI. These
     # contexts are registered under bare names, so key == name here.
     monkeypatch.setattr(
-        sq_mod.solve_queue,
-        "list_jobs",
+        sq_mod.solve_queue, "list_jobs",
         lambda: [{"project_id": "X", "project_key": "X", "status": "running"}],
     )
 
@@ -141,9 +136,9 @@ def test_queued_running_solve_is_protected(cap2, tmp_projects_dir, monkeypatch):
     z = _bound_ctx("Z", stamp=3.0)
     evicted = PyPSAService.register("Z", z)
 
-    assert "X" not in evicted  # protected by running solve
+    assert "X" not in evicted                       # protected by running solve
     assert PyPSAService.get_context("X") is x
-    assert evicted == ["Y"]  # next-LRU evicted
+    assert evicted == ["Y"]                          # next-LRU evicted
     assert set(PyPSAService.list_ids()) == {"X", "Z"}
 
 
@@ -154,8 +149,7 @@ def test_eviction_stops_when_all_protected(cap2, tmp_projects_dir, monkeypatch):
     from services import solve_queue as sq_mod
 
     monkeypatch.setattr(
-        sq_mod.solve_queue,
-        "list_jobs",
+        sq_mod.solve_queue, "list_jobs",
         lambda: [
             {"project_id": "RUN1", "project_key": "RUN1", "status": "running"},
             {"project_id": "RUN2", "project_key": "RUN2", "status": "queued"},
@@ -169,7 +163,7 @@ def test_eviction_stops_when_all_protected(cap2, tmp_projects_dir, monkeypatch):
     # cap is 2, registry holds 3, but all 3 are protected → nothing evicted.
     assert evicted == []
     assert set(PyPSAService.list_ids()) == {"ACTIVE", "RUN1", "RUN2"}
-    assert len(PyPSAService._contexts) == 3  # intentionally left over-cap
+    assert len(PyPSAService._contexts) == 3          # intentionally left over-cap
 
 
 def test_save_before_drop_persists_victim(cap2, tmp_projects_dir):
@@ -203,9 +197,9 @@ def test_save_before_drop_persists_victim(cap2, tmp_projects_dir):
 def test_unbound_empty_victim_no_save(cap2, tmp_projects_dir):
     # An UNBOUND/empty victim has no disk state — eviction drops it without a
     # save (and doesn't crash trying to persist a nameless empty network).
-    empty = ProjectContext(network=pypsa.Network())  # loaded_project None, no buses
+    empty = ProjectContext(network=pypsa.Network())   # loaded_project None, no buses
     empty.last_interacted_at = 1.0
-    PyPSAService._contexts["__empty__"] = empty  # park directly (unbound id)
+    PyPSAService._contexts["__empty__"] = empty        # park directly (unbound id)
 
     b = _bound_ctx("B", stamp=2.0)
     PyPSAService.register("B", b)
@@ -213,7 +207,7 @@ def test_unbound_empty_victim_no_save(cap2, tmp_projects_dir):
     c = _bound_ctx("C", stamp=3.0)
     evicted = PyPSAService.register("C", c)
 
-    assert evicted == ["__empty__"]  # LRU, dropped without save
+    assert evicted == ["__empty__"]                    # LRU, dropped without save
     assert "__empty__" not in PyPSAService.list_ids()
     # No A/B/C folder for __empty__ was created (nothing to save).
     assert not (tmp_projects_dir / "__empty__").exists()
@@ -249,9 +243,7 @@ def test_dropping_the_ACTIVE_project_unbinds_it_so_the_flush_cannot_resurrect_it
 
     PyPSAService.reset_network()
     PyPSAService.bind_project(
-        "Doomed",
-        org_id="org-1",
-        project_uuid="uuid-1",
+        "Doomed", org_id="org-1", project_uuid="uuid-1",
         storage_dir="/tmp/does-not-matter/Doomed",
     )
     key = PyPSAService._active.registry_key
@@ -264,9 +256,7 @@ def test_dropping_the_ACTIVE_project_unbinds_it_so_the_flush_cannot_resurrect_it
         "the active context is still bound to a deleted project — the quit-flush "
         "will recreate it inside projects_root"
     )
-    assert active.storage_dir is None, (
-        "a dangling storage_dir still names the deleted directory"
-    )
+    assert active.storage_dir is None, "a dangling storage_dir still names the deleted directory"
 
 
 def test_dropping_a_DIFFERENT_project_leaves_the_active_one_alone():
@@ -278,9 +268,7 @@ def test_dropping_a_DIFFERENT_project_leaves_the_active_one_alone():
 
     PyPSAService.reset_network()
     PyPSAService.bind_project(
-        "Keeper",
-        org_id="org-1",
-        project_uuid="uuid-keeper",
+        "Keeper", org_id="org-1", project_uuid="uuid-keeper",
         storage_dir="/tmp/does-not-matter/Keeper",
     )
 

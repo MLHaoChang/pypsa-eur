@@ -5,7 +5,6 @@
 `dirty_state.capture` before its thread starts, so each variant's campaign
 entry carries it and reads stale after an edit, as the decision study's do.
 """
-
 from __future__ import annotations
 
 import threading
@@ -25,8 +24,7 @@ def _tornado(client, base, sid):
 
 
 def test_tornado_campaign_entries_read_stale_after_an_http_edit_and_fresh_after_a_re_run(
-    client, api_project, studies_on, fake, session_ctx
-):
+        client, api_project, studies_on, fake, session_ctx):
     sid = _run(client, api_project, "lc40c-tor")
     r = client.post("/api/projects/lc40c-tor/activate")
     assert r.status_code == 200, r.text
@@ -35,11 +33,8 @@ def test_tornado_campaign_entries_read_stale_after_an_http_edit_and_fresh_after_
     R._on_ctx(ctx, campaign.start, "LC-40c tornado", 20)
 
     def flags():
-        return [
-            e["edited_since_study"]
-            for e in R._on_ctx(ctx, campaign.status)["entries"]
-            if e["study"] == R.STUDY_KEY
-        ]
+        return [e["edited_since_study"] for e in R._on_ctx(ctx, campaign.status)["entries"]
+                if e["study"] == R.STUDY_KEY]
 
     _tornado(client, "lc40c-tor", sid)
     first = flags()
@@ -51,8 +46,7 @@ def test_tornado_campaign_entries_read_stale_after_an_http_edit_and_fresh_after_
 
 
 def test_the_tornado_record_holds_its_revision_before_the_thread_starts(
-    client, api_project, studies_on, fake, monkeypatch
-):
+        client, api_project, studies_on, fake, monkeypatch):
     sid = _run(client, api_project, "lc40c-start")
     seen = []
     real_start = threading.Thread.start
@@ -60,12 +54,8 @@ def test_the_tornado_record_holds_its_revision_before_the_thread_starts(
     def start(self):
         if self.name.startswith("decision-tornado-"):
             # The record reaches the worker through the target lambda's closure.
-            cells = dict(
-                zip(
-                    self._target.__code__.co_freevars,
-                    (c.cell_contents for c in self._target.__closure__ or ()),
-                )
-            )
+            cells = dict(zip(self._target.__code__.co_freevars,
+                             (c.cell_contents for c in self._target.__closure__ or ())))
             assert "record" in cells, f"the tornado thread's target changed: {cells}"
             seen.append(cells["record"]["network_revision"])
         return real_start(self)
@@ -76,8 +66,7 @@ def test_the_tornado_record_holds_its_revision_before_the_thread_starts(
 
 
 def test_the_tornado_record_holds_its_revision_when_it_enters_the_registry(
-    client, api_project, studies_on, fake, monkeypatch
-):
+        client, api_project, studies_on, fake, monkeypatch):
     """A reader of the registry never sees `network_revision` None.
 
     The capture must come before the registry insert, not just before the
@@ -88,11 +77,7 @@ def test_the_tornado_record_holds_its_revision_when_it_enters_the_registry(
 
     class Recording(dict):
         def __setitem__(self, key, value):
-            if (
-                key == R.STUDY_KEY
-                and isinstance(value, dict)
-                and value.get("kind") == "tornado"
-            ):
+            if key == R.STUDY_KEY and isinstance(value, dict) and value.get("kind") == "tornado":
                 seen.append(value.get("network_revision"))
             super().__setitem__(key, value)
 

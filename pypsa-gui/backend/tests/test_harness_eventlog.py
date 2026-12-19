@@ -12,7 +12,6 @@ history the next provider request is seeded from (`session.messages`).
 Not yet the source of truth: chat.jsonl, the pending-turn WAL and the frames
 are unchanged here (the switch is part b).
 """
-
 from __future__ import annotations
 
 import json
@@ -27,44 +26,32 @@ BIG_SECRET = "sk-ant-api03-" + "x" * 40
 
 
 def _tool_turn(name, args, tool_id="tu_1"):
-    return {
-        "blocks": [{"type": "tool_use", "id": tool_id, "name": name, "input": args}],
-        "usage": {"input_tokens": 10, "output_tokens": 5},
-    }
+    return {"blocks": [{"type": "tool_use", "id": tool_id, "name": name, "input": args}],
+            "usage": {"input_tokens": 10, "output_tokens": 5}}
 
 
 def _text_turn(text="ok"):
-    return {
-        "blocks": [{"type": "text", "text": text}],
-        "usage": {"input_tokens": 3, "output_tokens": 2},
-    }
+    return {"blocks": [{"type": "text", "text": text}],
+            "usage": {"input_tokens": 3, "output_tokens": 2}}
 
 
 @pytest.fixture
 def tools(monkeypatch):
     from services import chat_tools
-
-    monkeypatch.setitem(
-        chat_tools.DISPATCHERS,
-        "list_projects",
-        lambda **kw: {"rows": [{"name": "P1"}, {"name": "P2"}]},
-    )
+    monkeypatch.setitem(chat_tools.DISPATCHERS, "list_projects",
+                        lambda **kw: {"rows": [{"name": "P1"}, {"name": "P2"}]})
 
 
 def _session(owner="u1"):
     from harness.session import ChatSession
-
     return ChatSession(model="m", owner_user_id=owner)
 
 
 def _turn(session, message, *turns, ui_context=None):
     from harness.providers.fake import FakeProvider
     from services import chat_service
-
     fake = FakeProvider(list(turns))
-    return list(
-        chat_service.run_turn(session, message, provider=fake, ui_context=ui_context)
-    )
+    return list(chat_service.run_turn(session, message, provider=fake, ui_context=ui_context))
 
 
 def _events(session):
@@ -77,56 +64,30 @@ def _types(events):
 
 # ── what a turn writes ─────────────────────────────────────────────────────
 
-
 def test_a_tool_turn_is_logged_in_order(tools):
     session = _session()
-    _turn(
-        session, "list my projects", _tool_turn("list_projects", {}), _text_turn("two")
-    )
+    _turn(session, "list my projects", _tool_turn("list_projects", {}), _text_turn("two"))
     events = _events(session)
-    assert _types(events) == [
-        "turn/start",
-        "user/message",
-        "assistant/attempt",
-        "tool/result",
-        "assistant/attempt",
-        "turn/record",
-        "turn/end",
-    ]
+    assert _types(events) == ["turn/start", "user/message", "assistant/attempt",
+                              "tool/result", "assistant/attempt", "turn/record", "turn/end"]
     assert [e["seq"] for e in events] == sorted({e["seq"] for e in events})
     assert events[0]["user"] == "list my projects"
     assert events[-1]["reason"] == "completed"
     assert events[-1]["usage"]["output_tokens"] == 7
     header = eventlog.read_header(eventlog.path_for(session))
-    assert (
-        header["format"] == eventlog.FORMAT
-        and header["session_id"] == session.session_id
-    )
+    assert header["format"] == eventlog.FORMAT and header["session_id"] == session.session_id
     assert header["parent"] is None and header["inherited_event_count"] == 0
 
 
 def test_every_addendum_has_a_context_event(tools):
     session = _session()
-    _turn(
-        session,
-        "hello",
-        _text_turn(),
-        ui_context={"ui_mode": "guided", "active_tab": "results"},
-    )
+    _turn(session, "hello", _text_turn(), ui_context={"ui_mode": "guided", "active_tab": "results"})
     injected = [e for e in _events(session) if e["type"] == "context/injected"]
-    assert injected and {e["kind"] for e in injected} <= {
-        "ui_context",
-        "workflow_step",
-        "checked_request",
-    }
+    assert injected and {e["kind"] for e in injected} <= {"ui_context", "workflow_step", "checked_request"}
     ui = next(e for e in injected if e["kind"] == "ui_context")
     user = next(e for e in _events(session) if e["type"] == "user/message")
     content = user["message"]["content"]
-    text = (
-        content
-        if isinstance(content, str)
-        else " ".join(b.get("text", "") for b in content)
-    )
+    text = content if isinstance(content, str) else " ".join(b.get("text", "") for b in content)
     assert ui["text"] in text
 
 
@@ -140,7 +101,6 @@ def test_the_turns_messages_are_written_once_at_turn_end(tools, monkeypatch):
     def peek(**kw):
         seen["types"] = _types(_events(session))
         return {"rows": []}
-
     monkeypatch.setitem(chat_tools.DISPATCHERS, "list_projects", peek)
     session = _session()
     _turn(session, "x", _tool_turn("list_projects", {}), _text_turn())
@@ -150,34 +110,22 @@ def test_the_turns_messages_are_written_once_at_turn_end(tools, monkeypatch):
 
 # ── derive_messages ────────────────────────────────────────────────────────
 
-
 def _scenario_plain(session, tools_):
     _turn(session, "hello", _text_turn("hi"))
 
 
 def _scenario_tools(session, tools_):
     _turn(session, "list", _tool_turn("list_projects", {}), _text_turn("two"))
-    _turn(
-        session,
-        "again",
-        _tool_turn("list_projects", {}, "tu_2"),
-        _text_turn("still two"),
-    )
+    _turn(session, "again", _tool_turn("list_projects", {}, "tu_2"), _text_turn("still two"))
 
 
 def _scenario_trim(session, tools_):
     for i in range(5):
-        _turn(
-            session,
-            f"turn {i}",
-            _tool_turn("list_projects", {}, f"tu_{i}"),
-            _text_turn(f"a{i}"),
-        )
+        _turn(session, f"turn {i}", _tool_turn("list_projects", {}, f"tu_{i}"), _text_turn(f"a{i}"))
 
 
 def _scenario_rewind(session, tools_):
     from harness.history import rewind_session
-
     _turn(session, "one", _text_turn("1"))
     _turn(session, "two", _tool_turn("list_projects", {}), _text_turn("2"))
     assert rewind_session(session, turns=1) > 0
@@ -188,31 +136,15 @@ def _scenario_reset(session, tools_):
     _turn(session, "one", _text_turn("1"))
     session.reset_history()
     session.append_history_message({"role": "user", "content": "rehydrated question"})
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [{"type": "text", "text": "rehydrated answer"}],
-        }
-    )
+    session.append_history_message({"role": "assistant", "content": [{"type": "text", "text": "rehydrated answer"}]})
     _turn(session, "two", _text_turn("2"))
 
 
-@pytest.mark.parametrize(
-    "scenario",
-    [
-        _scenario_plain,
-        _scenario_tools,
-        _scenario_trim,
-        _scenario_rewind,
-        _scenario_reset,
-    ],
-    ids=["plain", "tools", "trim", "rewind", "reset"],
-)
-def test_derive_messages_equals_the_history_the_provider_is_seeded_from(
-    scenario, tools, monkeypatch
-):
+@pytest.mark.parametrize("scenario", [_scenario_plain, _scenario_tools, _scenario_trim,
+                                      _scenario_rewind, _scenario_reset],
+                         ids=["plain", "tools", "trim", "rewind", "reset"])
+def test_derive_messages_equals_the_history_the_provider_is_seeded_from(scenario, tools, monkeypatch):
     from harness import history
-
     monkeypatch.setattr(history, "SESSION_MESSAGES_MAX", 6)
     session = _session()
     scenario(session, tools)
@@ -222,18 +154,8 @@ def test_derive_messages_equals_the_history_the_provider_is_seeded_from(
 def test_a_checked_turns_replaced_tool_results_are_what_is_logged():
     session = _session()
     session.assurance_turn = object()
-    session.append_history_message(
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "tool_result",
-                    "tool_use_id": "t1",
-                    "content": "raw diagnostic",
-                }
-            ],
-        }
-    )
+    session.append_history_message({"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "t1", "content": "raw diagnostic"}]})
     session.assurance_turn = None
     eventlog.flush(session)
     logged = _events(session)[-1]["message"]["content"][0]["content"]
@@ -242,24 +164,13 @@ def test_a_checked_turns_replaced_tool_results_are_what_is_logged():
 
 # ── crash recovery ─────────────────────────────────────────────────────────
 
-
 def _torn_log(session):
     """A turn that started, ran a tool call, and never ended (the process died)."""
     eventlog.turn_start(session, "list")
-    eventlog.record(
-        session, "user/message", message={"role": "user", "content": "list"}
-    )
-    eventlog.record(
-        session,
-        "assistant/attempt",
-        message={
-            "role": "assistant",
-            "content": [
-                {"type": "tool_use", "id": "tu_9", "name": "list_projects", "input": {}}
-            ],
-        },
-    )
-    eventlog.flush(session)  # the batch reached disk; turn/end never did
+    eventlog.record(session, "user/message", message={"role": "user", "content": "list"})
+    eventlog.record(session, "assistant/attempt", message={"role": "assistant", "content": [
+        {"type": "tool_use", "id": "tu_9", "name": "list_projects", "input": {}}]})
+    eventlog.flush(session)                      # the batch reached disk; turn/end never did
     path = eventlog.path_for(session)
     with open(path, "a", encoding="utf-8") as f:
         f.write('{"seq": 99, "type": "tool/res')  # and the last write was torn
@@ -271,16 +182,13 @@ def test_a_torn_tail_gets_synthetic_closers():
     path = _torn_log(session)
     events = eventlog.read_events(path, repair=True)
     closers = events[-2:]
-    assert (
-        closers[0]["type"] == "tool/result"
-        and closers[0]["error_kind"] == "interrupted"
-    )
+    assert closers[0]["type"] == "tool/result" and closers[0]["error_kind"] == "interrupted"
     assert closers[0]["message"]["content"][0]["tool_use_id"] == "tu_9"
     assert closers[1] == {**closers[1], "type": "turn/end", "reason": "interrupted"}
     # appended as an ordinary batch: a second read sees the same log
     assert eventlog.read_events(path, repair=True) == events
     msgs = eventlog.derive_messages(events)
-    assert msgs[-1]["content"][0]["type"] == "tool_result"  # paired, no orphan tool_use
+    assert msgs[-1]["content"][0]["type"] == "tool_result"   # paired, no orphan tool_use
 
 
 def test_reading_without_repair_never_writes():
@@ -313,7 +221,6 @@ def test_a_corrupt_line_in_the_middle_is_not_a_history(isolated_chat_events):
     assert path.read_bytes() == before
 
     from harness.session import ChatSession
-
     fresh = ChatSession(model="m", owner_user_id=session.owner_user_id)
     fresh.session_id = session.session_id
     fresh.messages.append({"role": "user", "content": "keep me"})
@@ -322,7 +229,6 @@ def test_a_corrupt_line_in_the_middle_is_not_a_history(isolated_chat_events):
 
 
 # ── fork ───────────────────────────────────────────────────────────────────
-
 
 def test_a_fork_shares_the_prefix_and_owns_nothing_else(tools):
     parent = _session()
@@ -334,9 +240,7 @@ def test_a_fork_shares_the_prefix_and_owns_nothing_else(tools):
     child_path = eventlog.path_for(child)
     header = eventlog.read_header(child_path)
     assert header["parent"]["session_id"] == parent.session_id
-    assert header["inherited_event_count"] == len(
-        [e for e in events if e["seq"] < second["seq"]]
-    )
+    assert header["inherited_event_count"] == len([e for e in events if e["seq"] < second["seq"]])
     # shared, not copied: the child's own file holds only its header
     assert len(child_path.read_text().splitlines()) == 1
     prefix = [e for e in events if e["seq"] < second["seq"]]
@@ -357,11 +261,10 @@ def test_a_fork_continues_on_its_own_log(tools):
     child_events = eventlog.read_events(eventlog.path_for(child))
     assert child_events[0]["user"] == "different first question"
     assert eventlog.derive_messages(child_events) == list(child.messages)
-    assert _events(parent)[0]["user"] == "one"  # the parent is untouched
+    assert _events(parent)[0]["user"] == "one"           # the parent is untouched
 
 
 # ── safety ─────────────────────────────────────────────────────────────────
-
 
 def test_secrets_are_redacted_before_the_write(tools):
     session = _session()
@@ -371,7 +274,6 @@ def test_secrets_are_redacted_before_the_write(tools):
 
 def test_the_log_lives_under_app_data_owner_and_session_bound(tools):
     import app_paths
-
     session = _session(owner="u1")
     _turn(session, "x", _text_turn())
     path = eventlog.path_for(session)
@@ -384,7 +286,6 @@ def test_the_log_lives_under_app_data_owner_and_session_bound(tools):
 def test_a_log_that_cannot_be_written_never_costs_the_turn(tools, monkeypatch):
     def broken(*a, **k):
         raise OSError("disk full")
-
     monkeypatch.setattr(eventlog, "_write_lines", broken)
     session = _session()
     frames = _turn(session, "x", _text_turn("still answered"))

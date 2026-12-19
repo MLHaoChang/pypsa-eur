@@ -19,7 +19,6 @@ snapshot-level existence check would have to re-implement the tenancy
 resolution those routes do, and CLAUDE.md's 403→404 rule makes a
 second, sloppier existence oracle exactly the wrong thing to add.
 """
-
 from __future__ import annotations
 
 import pypsa
@@ -49,13 +48,11 @@ def _dispatch(tool_name: str, args: dict):
     """Drive one tool_use and return (frames, tool_results)."""
     session = chat_service.ChatSession()
     collected: list[dict] = []
-    frames = list(
-        chat_service._dispatch_real_tool_call(
-            session,
-            {"id": "tu-1", "name": tool_name, "input": args},
-            collected,
-        )
-    )
+    frames = list(chat_service._dispatch_real_tool_call(
+        session,
+        {"id": "tu-1", "name": tool_name, "input": args},
+        collected,
+    ))
     return frames, collected
 
 
@@ -65,8 +62,7 @@ def test_deleting_a_component_that_is_not_there_never_reaches_the_user(net):
     no approval — just an error the agent can act on.
     """
     frames, results = _dispatch(
-        "delete_component",
-        {"component_class": "Generator", "name": "Solar_typo"},
+        "delete_component", {"component_class": "Generator", "name": "Solar_typo"},
     )
 
     events = [e for e, _ in frames]
@@ -85,8 +81,7 @@ def test_the_rejection_is_reported_back_to_the_model(net):
     the turn, not this one — a failure that surfaces far from its cause.
     """
     _frames, results = _dispatch(
-        "delete_component",
-        {"component_class": "Generator", "name": "Solar_typo"},
+        "delete_component", {"component_class": "Generator", "name": "Solar_typo"},
     )
 
     assert len(results) == 1
@@ -106,11 +101,8 @@ def test_a_real_component_still_gets_its_confirmation_card(net):
     collected: list[dict] = []
     gen = chat_service._dispatch_real_tool_call(
         session,
-        {
-            "id": "tu-2",
-            "name": "delete_component",
-            "input": {"component_class": "Generator", "name": "Solar"},
-        },
+        {"id": "tu-2", "name": "delete_component",
+         "input": {"component_class": "Generator", "name": "Solar"}},
         collected,
     )
     events = []
@@ -130,8 +122,7 @@ def test_an_unknown_component_class_is_rejected_before_the_prompt(net):
     inside the dispatcher — after the card. Same class of waste.
     """
     frames, _results = _dispatch(
-        "delete_component",
-        {"component_class": "Reactor", "name": "R1"},
+        "delete_component", {"component_class": "Reactor", "name": "R1"},
     )
 
     events = [e for e, _ in frames]
@@ -201,7 +192,6 @@ def test_every_validated_class_names_a_real_pypsa_frame(net):
     None for that class and rejects every delete of it as non-existent.
     """
     from services.pypsa_service import PyPSAService
-
     n = PyPSAService.get_network()
     missing = [
         f"{cls} -> n.{attr}"
@@ -217,14 +207,11 @@ def test_a_validator_that_raises_does_not_block_the_tool(net, monkeypatch):
     outcome is the old behaviour (prompt, dispatch, let the real handler
     answer) — never a destructive tool that has become uncallable.
     """
-
     def _boom(_args):
         raise RuntimeError("validator is broken")
 
     monkeypatch.setitem(
-        chat_tools.PRE_DISPATCH_VALIDATORS,
-        "cascade_delete_bus",
-        _boom,
+        chat_tools.PRE_DISPATCH_VALIDATORS, "cascade_delete_bus", _boom,
     )
 
     session = chat_service.ChatSession()

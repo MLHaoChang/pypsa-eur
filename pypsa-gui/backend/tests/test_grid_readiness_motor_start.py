@@ -1,7 +1,6 @@
 """The motor-start rows of the grid-readiness scorecard (grid-to-process issue 18): one row per process unit, the
 voltage change its motor's start causes at the PoC (``gridspine.static.motor_start``), judged on the profile's
 rapid-voltage-change limit. Hand values in each test."""
-
 from __future__ import annotations
 
 import json
@@ -41,101 +40,44 @@ def _row(d, n, unit="mill"):
 def test_a_dol_start_warns_and_a_vfd_start_passes_by_hand(tmp_path):
     dol = _row(tmp_path, _site(method="dol"))
     # 13.467372 / (150 / 1.1) · 100 = 9.876076 % > the demo 3 %.
-    assert (
-        dol["project_value"] == pytest.approx(9.8761, abs=1e-4) and dol["limit"] == 3.0
-    )
-    assert (
-        dol["verdict"] == "warn"
-        and dol["unit"] == "% of nominal"
-        and dol["section"] == "assets"
-    )
+    assert dol["project_value"] == pytest.approx(9.8761, abs=1e-4) and dol["limit"] == 3.0
+    assert dol["verdict"] == "warn" and dol["unit"] == "% of nominal" and dol["section"] == "assets"
     assert dol["motor_start"]["sk_case"] == "entered" and dol["motor_start"]["c"] == 1.1
-    assert (
-        "planning level, not an emission limit allocated to this installation"
-        in dol["source"]
-    )
-    assert (
-        "Q_gfm 0 (conservative)" in dol["note"]
-        and "entered S_k'' 150 MVA / c_max 1.1" in dol["note"]
-    )
-    assert dol["target"] == {
-        **dol["target"],
-        "component": "Link",
-        "entity": "mill",
-        "field": "start_method",
-    }
+    assert "planning level, not an emission limit allocated to this installation" in dol["source"]
+    assert "Q_gfm 0 (conservative)" in dol["note"] and "entered S_k'' 150 MVA / c_max 1.1" in dol["note"]
+    assert dol["target"] == {**dol["target"], "component": "Link", "entity": "mill", "field": "start_method"}
     assert dol["rule"]["comparator"] == "<=" and dol["assumed"] is True
     # 2.352941 · 0.312250 / 136.3636 · 100 = 0.538784 %.
     vfd = _row(tmp_path, _site(method="vfd"))
-    assert (
-        vfd["project_value"] == pytest.approx(0.5388, abs=1e-4)
-        and vfd["verdict"] == "pass"
-    )
+    assert vfd["project_value"] == pytest.approx(0.5388, abs=1e-4) and vfd["verdict"] == "pass"
 
 
 def test_the_campus_minimum_case_is_used_when_the_poc_has_one(tmp_path):
     (tmp_path / "campus_electrical").mkdir()
-    (tmp_path / "campus_electrical" / "campus_input.yaml").write_text(
-        json.dumps(
-            {
-                "campus": {
-                    "pcc": {
-                        "bus": "PCC",
-                        "pypsa_name": "grid",
-                        "vn_kv": 110.0,
-                        "sk_min_mva": 120.0,
-                        "sk_max_mva": 150.0,
-                    }
-                }
-            }
-        )
-    )
+    (tmp_path / "campus_electrical" / "campus_input.yaml").write_text(json.dumps(
+        {"campus": {"pcc": {"bus": "PCC", "pypsa_name": "grid", "vn_kv": 110.0, "sk_min_mva": 120.0,
+                            "sk_max_mva": 150.0}}}))
     row = _row(tmp_path, _site())
     # 13.467372 / (120 / 1.0) · 100 = 11.222810 %.
     assert row["motor_start"]["sk_case"] == "min" and row["motor_start"]["c"] == 1.0
     assert row["project_value"] == pytest.approx(11.2228, abs=1e-4)
-    assert (
-        "minimum case s_k''min 120 mva" in row["note"].lower()
-        and "entered" not in row["note"]
-    )
+    assert "minimum case s_k''min 120 mva" in row["note"].lower() and "entered" not in row["note"]
 
 
 def test_a_campus_minimum_copied_from_the_bus_is_not_a_minimum_case(tmp_path):
     (tmp_path / "campus_electrical").mkdir()
-    (tmp_path / "campus_electrical" / "campus_input.yaml").write_text(
-        json.dumps(
-            {
-                "campus": {
-                    "pcc": {
-                        "bus": "PCC",
-                        "pypsa_name": "grid",
-                        "vn_kv": 110.0,
-                        "sk_min_mva": 150.0,
-                    }
-                }
-            }
-        )
-    )
+    (tmp_path / "campus_electrical" / "campus_input.yaml").write_text(json.dumps(
+        {"campus": {"pcc": {"bus": "PCC", "pypsa_name": "grid", "vn_kv": 110.0, "sk_min_mva": 150.0}}}))
     assert _row(tmp_path, _site())["motor_start"]["sk_case"] == "entered"
 
 
-@pytest.mark.parametrize(
-    "kw, method, field, note",
-    [
-        (math.nan, "", "motor_kw", "no input: Motor rating and Start method not set"),
-        (2000.0, "", "start_method", "no input: Start method not set"),
-        (math.nan, "vfd", "motor_kw", "no input: Motor rating not set"),
-    ],
-)
-def test_a_unit_with_no_motor_fields_is_unknown_not_pass(
-    tmp_path, kw, method, field, note
-):
+@pytest.mark.parametrize("kw, method, field, note", [
+    (math.nan, "", "motor_kw", "no input: Motor rating and Start method not set"),
+    (2000.0, "", "start_method", "no input: Start method not set"),
+    (math.nan, "vfd", "motor_kw", "no input: Motor rating not set")])
+def test_a_unit_with_no_motor_fields_is_unknown_not_pass(tmp_path, kw, method, field, note):
     row = _row(tmp_path, _site(kw=kw, method=method))
-    assert (
-        row["verdict"] == "unknown"
-        and row["project_value"] is None
-        and row["note"] == note[0].upper() + note[1:] + "."
-    )
+    assert row["verdict"] == "unknown" and row["project_value"] is None and row["note"] == note[0].upper() + note[1:] + "."
     assert row["target"]["entity"] == "mill" and row["target"]["field"] == field
 
 
@@ -147,10 +89,7 @@ def test_a_unit_without_the_motor_columns_is_unknown(tmp_path):
 
 def test_no_fault_level_is_unknown(tmp_path):
     row = _row(tmp_path, _site(sk=math.nan))
-    assert (
-        row["verdict"] == "unknown"
-        and row["note"] == "No short-circuit level at the point of connection."
-    )
+    assert row["verdict"] == "unknown" and row["note"] == "No short-circuit level at the point of connection."
     assert row["target"]["field"] == "eh_sk_mva"
 
 
@@ -177,29 +116,15 @@ def test_the_gui_and_gridspine_start_methods_are_equal():
 def test_one_row_per_process_unit(tmp_path):
     n = _site()
     n.add("Link", "kiln", bus0="mv", bus1="ore", p_nom=1.0)
-    n.links.loc["kiln", ["eh_process", "motor_kw", "start_method"]] = [
-        True,
-        500.0,
-        "soft",
-    ]
-    ids = [
-        r["id"]
-        for r in G.grid_readiness(tmp_path, n, PROFILE)["rows"]
-        if r["id"].startswith("motor_start")
-    ]
+    n.links.loc["kiln", ["eh_process", "motor_kw", "start_method"]] = [True, 500.0, "soft"]
+    ids = [r["id"] for r in G.grid_readiness(tmp_path, n, PROFILE)["rows"] if r["id"].startswith("motor_start")]
     assert ids == ["motor_start:mill", "motor_start:kiln"]
 
 
 def test_no_process_unit_is_one_unknown_row(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
-    rows = [
-        r
-        for r in G.grid_readiness(d, n, PROFILE)["rows"]
-        if r["id"].startswith("motor_start")
-    ]
-    assert [r["id"] for r in rows] == ["motor_start"] and rows[0][
-        "verdict"
-    ] == "unknown"
+    rows = [r for r in G.grid_readiness(d, n, PROFILE)["rows"] if r["id"].startswith("motor_start")]
+    assert [r["id"] for r in rows] == ["motor_start"] and rows[0]["verdict"] == "unknown"
     assert rows[0]["note"].startswith("No process unit on this project")
 
 
@@ -210,31 +135,19 @@ def test_the_grid_forming_battery_supplies_q_gfm(tmp_path):
     bus0 = n.links.at[n.links.index[0], "bus1"]
     n.add("Link", "mill", bus0=bus0, bus1="ore", p_nom=5.0)
     n.links["eh_process"] = [name == "mill" for name in n.links.index]
-    n.links["motor_kw"] = [
-        2000.0 if name == "mill" else math.nan for name in n.links.index
-    ]
-    n.links["start_method"] = [
-        "dol" if name == "mill" else "" for name in n.links.index
-    ]
+    n.links["motor_kw"] = [2000.0 if name == "mill" else math.nan for name in n.links.index]
+    n.links["start_method"] = ["dol" if name == "mill" else "" for name in n.links.index]
     # bess_new (gfm_droop) is extendable and unsized: it cannot be stated, so it counts zero and says so.
     row = _row(d, n)
-    assert (
-        row["motor_start"]["q_gfm_mvar"] == 0.0
-        and "bess_new counted zero" in row["note"]
-    )
+    assert row["motor_start"]["q_gfm_mvar"] == 0.0 and "bess_new counted zero" in row["note"]
     assert row["project_value"] == pytest.approx(Q_DOL / (sk / 1.1) * 100, abs=1e-4)
     n.storage_units.at["bess_new", "p_nom_extendable"] = False
     n.storage_units.at["bess_new", "p_nom"] = 10.0
     row = _row(d, n)
-    q = 10.0 * math.tan(math.acos(0.95))  # 3.286841 Mvar at the battery's rated pf
+    q = 10.0 * math.tan(math.acos(0.95))                  # 3.286841 Mvar at the battery's rated pf
     assert row["motor_start"]["q_gfm_mvar"] == pytest.approx(q, rel=1e-9)
-    assert row["project_value"] == pytest.approx(
-        (Q_DOL - q) / (sk / 1.1) * 100, abs=1e-4
-    )
-    assert (
-        f"Q_gfm {q:.4g} Mvar (bess_new" in row["note"]
-        and "conservative" not in row["note"]
-    )
+    assert row["project_value"] == pytest.approx((Q_DOL - q) / (sk / 1.1) * 100, abs=1e-4)
+    assert f"Q_gfm {q:.4g} Mvar (bess_new" in row["note"] and "conservative" not in row["note"]
 
 
 def test_without_a_limit_the_row_is_unknown(tmp_path):
@@ -259,7 +172,4 @@ def test_a_string_yes_flagged_process_unit_gets_its_motor_start_row(tmp_path):
     n = _site()
     n.links["eh_process"] = pd.Series([False, "yes"], index=n.links.index, dtype=object)
     row = _row(tmp_path, n)
-    assert (
-        row["project_value"] == pytest.approx(9.8761, abs=1e-4)
-        and row["verdict"] == "warn"
-    )
+    assert row["project_value"] == pytest.approx(9.8761, abs=1e-4) and row["verdict"] == "warn"

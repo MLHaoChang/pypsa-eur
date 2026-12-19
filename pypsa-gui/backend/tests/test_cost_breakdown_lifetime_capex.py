@@ -40,7 +40,6 @@ Two things follow, and this file pins both:
 Every test below names the production change that makes it fail, and each was
 verified by making that change rather than by reading the code.
 """
-
 from __future__ import annotations
 
 import logging
@@ -50,7 +49,6 @@ import pypsa
 import pytest
 
 import routers.results as R
-
 # `_upfront_cost_series` is the deliberate fault-injection seam, and it
 # moved into the service with the walk it guards — patch it there or the
 # failure path these tests exist for is never reached (PR #6).
@@ -62,16 +60,14 @@ from services.solver_service import SolverConfig
 # Textbook capital recovery factor, written out here rather than imported so
 # the expectation is an independent restatement of the arithmetic and not a
 # copy of whatever the implementation happens to call.
-DISCOUNT_RATE = 0.07  # SolverConfig default
+DISCOUNT_RATE = 0.07          # SolverConfig default
 LINE_LIFETIME = 40.0
 GEN_LIFETIME = 25.0
-CRF_40 = (
-    DISCOUNT_RATE
-    * (1 + DISCOUNT_RATE) ** LINE_LIFETIME
-    / ((1 + DISCOUNT_RATE) ** LINE_LIFETIME - 1)
+CRF_40 = DISCOUNT_RATE * (1 + DISCOUNT_RATE) ** LINE_LIFETIME / (
+    (1 + DISCOUNT_RATE) ** LINE_LIFETIME - 1
 )
 
-LINE_CAPITAL_COST = 1_165_000.0  # EUR/MW for the modelled horizon
+LINE_CAPITAL_COST = 1_165_000.0   # EUR/MW for the modelled horizon
 LINE_S_NOM = 500.0
 GEN_OVERNIGHT_COST = 1_200_000.0  # EUR/MW upfront, typed by the user
 GEN_P_NOM = 500.0
@@ -111,7 +107,7 @@ def _solved_network() -> pypsa.Network:
     """
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq="h"))
-    n.snapshot_weightings.loc[:, :] = 2190.0  # -> n.nyears == 1.0
+    n.snapshot_weightings.loc[:, :] = 2190.0   # -> n.nyears == 1.0
     n.add("Bus", "A", v_nom=380.0)
     n.add("Bus", "B", v_nom=380.0)
     n.add("Carrier", "gas")
@@ -119,27 +115,14 @@ def _solved_network() -> pypsa.Network:
     n.add("Load", "L", bus="B", p_set=50.0)
     # Priced through `overnight_cost` — resolves without any fill widening.
     n.add(
-        "Generator",
-        "G",
-        bus="A",
-        carrier="gas",
-        p_nom=GEN_P_NOM,
-        marginal_cost=10.0,
-        overnight_cost=GEN_OVERNIGHT_COST,
-        lifetime=GEN_LIFETIME,
-        discount_rate=DISCOUNT_RATE,
+        "Generator", "G", bus="A", carrier="gas", p_nom=GEN_P_NOM,
+        marginal_cost=10.0, overnight_cost=GEN_OVERNIGHT_COST,
+        lifetime=GEN_LIFETIME, discount_rate=DISCOUNT_RATE,
     )
     # Priced through `capital_cost` only — the shape that broke.
     n.add(
-        "Line",
-        "L1",
-        bus0="A",
-        bus1="B",
-        carrier="ac",
-        x=0.1,
-        r=0.01,
-        s_nom=LINE_S_NOM,
-        capital_cost=LINE_CAPITAL_COST,
+        "Line", "L1", bus0="A", bus1="B", carrier="ac", x=0.1, r=0.01,
+        s_nom=LINE_S_NOM, capital_cost=LINE_CAPITAL_COST,
         lifetime=LINE_LIFETIME,
     )
     n.optimize(solver_name="highs")
@@ -203,7 +186,6 @@ def line_unresolvable(install_network, monkeypatch) -> dict:
 
 # ── 1. The dominant component reports a real number ───────────────────────
 
-
 def test_a_line_priced_by_capital_cost_reports_a_real_lifetime_capex(payload):
     """
     Fails if: the `except Exception: continue` around the upfront-cost resolve
@@ -262,7 +244,8 @@ def test_the_widened_fill_does_not_retire_an_asset_on_a_multi_period_network(
     """
     n = pypsa.Network()
     hours = pd.date_range("2030-01-01", periods=2, freq="h")
-    mi = pd.MultiIndex.from_product([[2030, 2035], hours], names=["period", "timestep"])
+    mi = pd.MultiIndex.from_product(
+        [[2030, 2035], hours], names=["period", "timestep"])
     mi.name = "snapshot"
     n.set_snapshots(mi)
     n.investment_periods = [2030, 2035]
@@ -271,16 +254,8 @@ def test_the_widened_fill_does_not_retire_an_asset_on_a_multi_period_network(
     n.add("Load", "L", bus="B", p_set=50.0)
     n.add("Generator", "G", bus="A", p_nom=500.0, marginal_cost=10.0)
     # No `lifetime`, no `build_year` — both left at PyPSA's defaults (inf, 0).
-    n.add(
-        "Line",
-        "L1",
-        bus0="A",
-        bus1="B",
-        x=0.1,
-        r=0.01,
-        s_nom=LINE_S_NOM,
-        capital_cost=LINE_CAPITAL_COST,
-    )
+    n.add("Line", "L1", bus0="A", bus1="B", x=0.1, r=0.01,
+          s_nom=LINE_S_NOM, capital_cost=LINE_CAPITAL_COST)
     n.optimize(solver_name="highs", multi_investment_periods=True)
     install_network(n)
     sim_router._state["solver_config"] = SolverConfig()
@@ -343,7 +318,6 @@ def test_the_flag_is_true_when_every_class_resolved(payload):
 
 
 # ── 2. When it truly cannot be resolved: null, never 0.0 ──────────────────
-
 
 def test_an_unresolvable_class_is_null_not_zero(line_unresolvable):
     """
@@ -412,8 +386,7 @@ def test_a_nan_upfront_cost_is_null_not_a_partial_total(install_network, monkeyp
     assert out["capex_lifetime_available"] is False
     # The class that resolved cleanly is untouched by its neighbour's NaN.
     assert _by_component(out)["Generator"]["capex_lifetime"] == pytest.approx(
-        GEN_LIFETIME_CAPEX, rel=1e-9
-    )
+        GEN_LIFETIME_CAPEX, rel=1e-9)
 
 
 def test_a_non_finite_total_is_null_not_zero(install_network, monkeypatch):
@@ -465,10 +438,7 @@ def test_classes_that_did_resolve_keep_their_real_values(line_unresolvable):
 
 # ── 3. The log ────────────────────────────────────────────────────────────
 
-
-def test_the_failed_resolve_is_logged_with_a_traceback(
-    install_network, monkeypatch, caplog
-):
+def test_the_failed_resolve_is_logged_with_a_traceback(install_network, monkeypatch, caplog):
     """
     Fails if: the `except` branch drops `logger.exception(...)` (including a
     downgrade to `logger.debug`, which would not reach `pypsa-gui.log`).
@@ -487,8 +457,7 @@ def test_the_failed_resolve_is_logged_with_a_traceback(
         out = get_cost_breakdown()
 
     records = [
-        r
-        for r in caplog.records
+        r for r in caplog.records
         if r.name == "pypsa_gui.results" and r.levelno >= logging.ERROR
     ]
     assert records, "the upfront-cost resolve failed and nothing was logged"
@@ -534,8 +503,7 @@ def test_compare_logs_when_the_capital_cost_resolver_fails(install_network, capl
         _svc.periodized_capital_costs = original
 
     records = [
-        r
-        for r in caplog.records
+        r for r in caplog.records
         if r.name == "pypsa_gui.compare" and r.levelno >= logging.ERROR
     ]
     assert records, "compare swallowed the resolver failure without a word"
@@ -567,8 +535,7 @@ def test_asset_costs_logs_when_the_capital_cost_resolver_fails(install_network, 
         sim_router.periodized_capital_costs = monkey
 
     records = [
-        r
-        for r in caplog.records
+        r for r in caplog.records
         if r.name == "pypsa_gui.results" and r.levelno >= logging.ERROR
     ]
     assert records, "asset_costs swallowed the resolver failure without a word"
@@ -592,7 +559,6 @@ def test_nothing_is_logged_when_every_class_resolves(install_network, caplog):
         get_cost_breakdown()
 
     assert not [
-        r
-        for r in caplog.records
+        r for r in caplog.records
         if r.name == "pypsa_gui.results" and r.levelno >= logging.ERROR
     ]

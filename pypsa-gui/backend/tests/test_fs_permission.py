@@ -31,7 +31,6 @@ probe finishes in microseconds, `wait_for_access` returns immediately, and no
 request pays anything measurable. The 503 only exists on a machine where the
 alternative was an infinite hang.
 """
-
 from __future__ import annotations
 
 import threading
@@ -130,7 +129,6 @@ def test_an_unrelated_oserror_does_not_masquerade_as_a_permission_problem():
 
 
 # ── the guard ───────────────────────────────────────────────────────────────
-
 
 def test_the_guard_passes_when_access_is_granted():
     fs_permission.start_probe(lambda: None)

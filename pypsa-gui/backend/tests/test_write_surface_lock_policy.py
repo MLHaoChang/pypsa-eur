@@ -53,7 +53,6 @@ same `project_registry.resolve_project`. The five large routers act on the
 session's ACTIVE project, which no path-param dependency can resolve; their
 ACL is established at activate. See the item-6 plan.
 """
-
 from __future__ import annotations
 
 import ast
@@ -73,13 +72,10 @@ WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _LOCK_PRIMITIVES = frozenset({"_check_project_lock", "_enforce_project_lock"})
 # The same two primitives reached as `projects.<name>` (a function-local
 # `from routers import projects`), as `run_sensitivity_sweep` does.
-_LOCK_ATTR_PRIMITIVES = frozenset(
-    {
-        "project_locks.get_lock",
-        "projects._check_project_lock",
-        "projects._enforce_project_lock",
-    }
-)
+_LOCK_ATTR_PRIMITIVES = frozenset({
+    "project_locks.get_lock",
+    "projects._check_project_lock", "projects._enforce_project_lock",
+})
 _OUR_MODULES = ("routers.", "services.", "harness.")
 # Any canonical uuid: `_foreign_lock_gate_exempt` matches REAL request paths,
 # and its job-scoped patterns are anchored to the dashed-uuid shape.
@@ -93,17 +89,10 @@ NOT_PROJECT_DATA = "not-project-data"
 CHAT_SESSION = "chat-session"
 STUDY_NOT_LOCK_COORDINATED = "study-not-lock-coordinated"
 IN_MEMORY_BOOKKEEPING = "in-memory-bookkeeping"
-CATEGORIES = frozenset(
-    {
-        LOCK_PROTOCOL,
-        CREATES_PROJECT,
-        STOPS_WORK,
-        NOT_PROJECT_DATA,
-        CHAT_SESSION,
-        STUDY_NOT_LOCK_COORDINATED,
-        IN_MEMORY_BOOKKEEPING,
-    }
-)
+CATEGORIES = frozenset({
+    LOCK_PROTOCOL, CREATES_PROJECT, STOPS_WORK, NOT_PROJECT_DATA,
+    CHAT_SESSION, STUDY_NOT_LOCK_COORDINATED, IN_MEMORY_BOOKKEEPING,
+})
 
 _R_LOCK_PROTOCOL = (
     "the lock protocol itself. Acquire/heartbeat/release refuse a foreign "
@@ -150,13 +139,9 @@ _R_SKILL_REGISTRY = (
     "`<app data>/skills/` into the in-process registry (chat harness issue 14). "
     "Writes nothing to disk and touches no project. Not project data."
 )
-_R_MEMORY = (
-    "assistant memory (`services/memory_store.py`): app-database rows owned by a user or "
-    "an org, never a project's files; no project holder applies."
-)
-_R_LOCAL = (
-    "desktop-only (`reject_unless_local_mode` on the router); one identity, no holder."
-)
+_R_MEMORY = ("assistant memory (`services/memory_store.py`): app-database rows owned by a user or "
+             "an org, never a project's files; no project holder applies.")
+_R_LOCAL = "desktop-only (`reject_unless_local_mode` on the router); one identity, no holder."
 _R_MCP = (
     "local MCP exposure (issue 11): acts on the caller's own `mcp-` chat "
     "session, local mode and a per-launch token only. Every tool a call runs "
@@ -207,7 +192,7 @@ _R_STUDY = (
     "product question, not a gap in a control that exists."
 )
 _R_SCENE_EXPORT = (
-    'SC-04 "Export for Blender": a POST only because the body names the format and media policy. '
+    "SC-04 \"Export for Blender\": a POST only because the body names the format and media policy. "
     "It READS one scene generation behind `ProjectAccessDep` and returns the zip; it persists nothing "
     "(test_site_scene_export asserts the project tree is unchanged), so viewers may call it and no lock applies."
 )
@@ -260,27 +245,15 @@ ROUTE_POLICY: dict[tuple[str, str], tuple[str, str]] = {
     # lock protocol
     ("POST", "/api/projects/{project_id}/activate"): (LOCK_PROTOCOL, _R_LOCK_PROTOCOL),
     ("POST", "/api/projects/{project_id}/lock"): (LOCK_PROTOCOL, _R_LOCK_PROTOCOL),
-    ("POST", "/api/projects/{project_id}/lock/heartbeat"): (
-        LOCK_PROTOCOL,
-        _R_LOCK_PROTOCOL,
-    ),
+    ("POST", "/api/projects/{project_id}/lock/heartbeat"): (LOCK_PROTOCOL, _R_LOCK_PROTOCOL),
     ("DELETE", "/api/projects/{project_id}/lock"): (LOCK_PROTOCOL, _R_LOCK_PROTOCOL),
     # new projects
     ("POST", "/api/projects/import-folder"): (CREATES_PROJECT, _R_CREATES),
-    ("POST", "/api/projects/unclaimed/{legacy_name}/import"): (
-        CREATES_PROJECT,
-        _R_CREATES,
-    ),
+    ("POST", "/api/projects/unclaimed/{legacy_name}/import"): (CREATES_PROJECT, _R_CREATES),
     ("POST", "/api/projects/import_bundle"): (CREATES_PROJECT, _R_CREATES),
-    ("POST", "/api/projects/from_template/{template_id}"): (
-        CREATES_PROJECT,
-        _R_CREATES,
-    ),
+    ("POST", "/api/projects/from_template/{template_id}"): (CREATES_PROJECT, _R_CREATES),
     ("POST", "/api/projects/{base}/scenarios"): (CREATES_PROJECT, _R_CREATES),
-    ("POST", "/api/admin/legacy-projects/{legacy_name}/claim"): (
-        CREATES_PROJECT,
-        _R_CREATES,
-    ),
+    ("POST", "/api/admin/legacy-projects/{legacy_name}/claim"): (CREATES_PROJECT, _R_CREATES),
     ("POST", "/api/gridspine/projects"): (CREATES_PROJECT, _R_CREATES),
     # stops work
     ("POST", "/api/projects/{name}/reports/generate/abort"): (STOPS_WORK, _R_STOP),
@@ -292,10 +265,7 @@ ROUTE_POLICY: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/api/auth/reset-password"): (NOT_PROJECT_DATA, _R_IDENTITY),
     ("POST", "/api/admin/organizations"): (NOT_PROJECT_DATA, _R_ADMIN),
     ("POST", "/api/admin/users"): (NOT_PROJECT_DATA, _R_ADMIN),
-    ("POST", "/api/admin/users/{user_id}/resend-set-password"): (
-        NOT_PROJECT_DATA,
-        _R_ADMIN,
-    ),
+    ("POST", "/api/admin/users/{user_id}/resend-set-password"): (NOT_PROJECT_DATA, _R_ADMIN),
     ("POST", "/api/admin/email/test"): (NOT_PROJECT_DATA, _R_ADMIN),
     ("POST", "/api/library/series"): (NOT_PROJECT_DATA, _R_LIBRARY),
     ("POST", "/api/library/series/upload"): (NOT_PROJECT_DATA, _R_LIBRARY),
@@ -304,148 +274,81 @@ ROUTE_POLICY: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/api/library/items/tariff/import_urdb"): (NOT_PROJECT_DATA, _R_LIBRARY),
     ("DELETE", "/api/changelog/"): (NOT_PROJECT_DATA, _R_CHANGELOG),
     ("PUT", "/api/chat/settings/api-key"): (NOT_PROJECT_DATA, _R_LLM_SETTINGS),
-    ("PUT", "/api/chat/restrictions"): (
-        NOT_PROJECT_DATA,
+    ("PUT", "/api/chat/restrictions"): (NOT_PROJECT_DATA,
         "Changes only the authenticated user's personal restriction row for the current authorized project. "
         "It changes no shared project inputs, results or configuration and must remain usable while another "
-        "member holds the edit lock. Native handlers retain their own edit-lock and ACL checks.",
-    ),
+        "member holds the edit lock. Native handlers retain their own edit-lock and ACL checks."),
     ("DELETE", "/api/chat/settings/api-key"): (NOT_PROJECT_DATA, _R_LLM_SETTINGS),
-    ("PUT", "/api/chat/settings/llm/profiles/{profile_id}"): (
-        NOT_PROJECT_DATA,
-        _R_LLM_SETTINGS,
-    ),
-    ("DELETE", "/api/chat/settings/llm/profiles/{profile_id}"): (
-        NOT_PROJECT_DATA,
-        _R_LLM_SETTINGS,
-    ),
-    ("PUT", "/api/chat/settings/llm/profiles/{profile_id}/key"): (
-        NOT_PROJECT_DATA,
-        _R_LLM_SETTINGS,
-    ),
-    ("DELETE", "/api/chat/settings/llm/profiles/{profile_id}/key"): (
-        NOT_PROJECT_DATA,
-        _R_LLM_SETTINGS,
-    ),
+    ("PUT", "/api/chat/settings/llm/profiles/{profile_id}"): (NOT_PROJECT_DATA, _R_LLM_SETTINGS),
+    ("DELETE", "/api/chat/settings/llm/profiles/{profile_id}"): (NOT_PROJECT_DATA, _R_LLM_SETTINGS),
+    ("PUT", "/api/chat/settings/llm/profiles/{profile_id}/key"): (NOT_PROJECT_DATA, _R_LLM_SETTINGS),
+    ("DELETE", "/api/chat/settings/llm/profiles/{profile_id}/key"): (NOT_PROJECT_DATA, _R_LLM_SETTINGS),
     ("POST", "/api/chat/settings/llm/active"): (NOT_PROJECT_DATA, _R_LLM_SETTINGS),
     ("POST", "/api/chat/settings/llm/roles"): (NOT_PROJECT_DATA, _R_LLM_SETTINGS),
-    ("POST", "/api/chat/settings/llm/profiles/{profile_id}/test"): (
-        NOT_PROJECT_DATA,
-        _R_LLM_SETTINGS,
-    ),
-    ("PUT", "/api/chat/settings/mcp/servers/{server_id}"): (
-        NOT_PROJECT_DATA,
-        _R_MCP_SETTINGS,
-    ),
-    ("DELETE", "/api/chat/settings/mcp/servers/{server_id}"): (
-        NOT_PROJECT_DATA,
-        _R_MCP_SETTINGS,
-    ),
-    ("POST", "/api/chat/settings/mcp/servers/{server_id}/test"): (
-        NOT_PROJECT_DATA,
-        _R_MCP_SETTINGS,
-    ),
-    ("PUT", "/api/chat/settings/mcp/servers/{server_id}/keys/{key_name}"): (
-        NOT_PROJECT_DATA,
-        _R_MCP_SETTINGS,
-    ),
-    ("DELETE", "/api/chat/settings/mcp/servers/{server_id}/keys/{key_name}"): (
-        NOT_PROJECT_DATA,
-        _R_MCP_SETTINGS,
-    ),
+    ("POST", "/api/chat/settings/llm/profiles/{profile_id}/test"): (NOT_PROJECT_DATA, _R_LLM_SETTINGS),
+    ("PUT", "/api/chat/settings/mcp/servers/{server_id}"): (NOT_PROJECT_DATA, _R_MCP_SETTINGS),
+    ("DELETE", "/api/chat/settings/mcp/servers/{server_id}"): (NOT_PROJECT_DATA, _R_MCP_SETTINGS),
+    ("POST", "/api/chat/settings/mcp/servers/{server_id}/test"): (NOT_PROJECT_DATA, _R_MCP_SETTINGS),
+    ("PUT", "/api/chat/settings/mcp/servers/{server_id}/keys/{key_name}"): (NOT_PROJECT_DATA, _R_MCP_SETTINGS),
+    ("DELETE", "/api/chat/settings/mcp/servers/{server_id}/keys/{key_name}"): (NOT_PROJECT_DATA, _R_MCP_SETTINGS),
     ("PUT", "/api/local-settings/anthropic-key"): (NOT_PROJECT_DATA, _R_LOCAL),
     ("POST", "/api/memory/items"): (NOT_PROJECT_DATA, _R_MEMORY),
     ("POST", "/api/memory/dismissals"): (NOT_PROJECT_DATA, _R_MEMORY),
-    ("POST", "/api/memory/dream"): (
-        NOT_PROJECT_DATA,
-        _R_MEMORY + " It queues a dream job row; "
-        "the worker reads chats and runs and writes only proposed memory rows.",
-    ),
-    ("PUT", "/api/memory/dream/settings"): (
-        NOT_PROJECT_DATA,
-        _R_MEMORY + " It writes the caller's own automatic-review opt-in row.",
-    ),
+    ("POST", "/api/memory/dream"): (NOT_PROJECT_DATA, _R_MEMORY + " It queues a dream job row; "
+        "the worker reads chats and runs and writes only proposed memory rows."),
+    ("PUT", "/api/memory/dream/settings"): (NOT_PROJECT_DATA, _R_MEMORY + " It writes the "
+        "caller's own automatic-review opt-in row."),
     ("PATCH", "/api/memory/items/{item_id}"): (NOT_PROJECT_DATA, _R_MEMORY),
     ("POST", "/api/memory/items/{item_id}/{action}"): (NOT_PROJECT_DATA, _R_MEMORY),
-    ("POST", "/api/memory/parameters"): (
-        NOT_PROJECT_DATA,
-        _R_MEMORY + " Save for reuse reads "
-        "the ACTIVE project's field and writes only a memory row.",
-    ),
-    ("POST", "/api/memory/suggestions/{item_id}/preview"): (
-        NOT_PROJECT_DATA,
+    ("POST", "/api/memory/parameters"): (NOT_PROJECT_DATA, _R_MEMORY + " Save for reuse reads "
+        "the ACTIVE project's field and writes only a memory row."),
+    ("POST", "/api/memory/suggestions/{item_id}/preview"): (NOT_PROJECT_DATA,
         "a POST only to carry a body (the target asset and item version): it plans the saved "
         "value on the ACTIVE project's network, builds the edit card on a copy, and writes "
-        "nothing. The write is `/api/network/memory_parameter/apply`, behind the foreign-lock gate.",
-    ),
+        "nothing. The write is `/api/network/memory_parameter/apply`, behind the foreign-lock gate."),
     ("POST", "/api/local-settings/reveal-log"): (NOT_PROJECT_DATA, _R_LOCAL),
     ("POST", "/api/dictation/transcribe"): (NOT_PROJECT_DATA, _R_NO_PROJECT),
-    ("POST", "/api/projects/{name}/intent-comparison"): (
-        NOT_PROJECT_DATA,
-        _R_INTENT_COMPARISON,
-    ),
+    ("POST", "/api/projects/{name}/intent-comparison"): (NOT_PROJECT_DATA, _R_INTENT_COMPARISON),
     ("POST", "/api/projects/{name}/intent-comparison/abort"): (STOPS_WORK, _R_STOP),
-    ("POST", "/api/projects/{name}/studies/preview"): (
-        NOT_PROJECT_DATA,
-        _R_READ_ONLY_PREVIEW,
-    ),
-    ("POST", "/api/projects/{name}/sites/{site_id}/scene/exports"): (
-        NOT_PROJECT_DATA,
-        _R_SCENE_EXPORT,
-    ),
-    ("POST", "/api/profiles/estimate"): (
-        NOT_PROJECT_DATA,
+    ("POST", "/api/projects/{name}/studies/preview"): (NOT_PROJECT_DATA, _R_READ_ONLY_PREVIEW),
+    ("POST", "/api/projects/{name}/sites/{site_id}/scene/exports"): (NOT_PROJECT_DATA, _R_SCENE_EXPORT),
+    ("POST", "/api/profiles/estimate"): (NOT_PROJECT_DATA,
         "a POST only to carry a body: it generates a SYNTHETIC preview series "
         "in memory and returns it downsampled, writes nothing, resolves no "
         "project — the same shape as studies/preview, without even the path "
-        "project.",
-    ),
-    ("POST", "/api/equipment_table/preview"): (
-        NOT_PROJECT_DATA,
+        "project."),
+    ("POST", "/api/equipment_table/preview"): (NOT_PROJECT_DATA,
         "a POST only to carry a body (the column mapping): it reads an upload of "
         "the ACTIVE project and plans the mapping on a copy of the network, "
         "returns the edit card, and writes nothing. The write is "
-        "`/api/network/equipment_table/apply`, behind the foreign-lock gate.",
-    ),
-    ("POST", "/api/library_reference/preview"): (
-        NOT_PROJECT_DATA,
+        "`/api/network/equipment_table/apply`, behind the foreign-lock gate."),
+    ("POST", "/api/library_reference/preview"): (NOT_PROJECT_DATA,
         "a POST only to carry a body (the asset, the reference and the confirmations): "
         "it plans the reference on the ACTIVE project's network, builds the edit card "
         "on a copy, and writes nothing. The write is `/api/network/library_reference/apply`, "
-        "behind the foreign-lock gate.",
-    ),
+        "behind the foreign-lock gate."),
     ("POST", "/api/projects/{name}/studies/{study_id}/grid-extension-break-even"): (
         NOT_PROJECT_DATA,
         "a POST only to carry a body (the grid-side cost and basis): it reads the study "
         "and its stored supply-architecture table through the path project's ACL, "
-        "derives a number, and writes nothing (homer-parity 03d).",
-    ),
-    ("POST", "/api/spectrum/trace"): (
-        NOT_PROJECT_DATA,
+        "derives a number, and writes nothing (homer-parity 03d)."),
+    ("POST", "/api/spectrum/trace"): (NOT_PROJECT_DATA,
         "a POST only to carry the upload (a power trace): it reads the trace in memory, "
         "never stores it, and returns its spectrum and a dry-run smoothing-tier split of "
         "the ACTIVE project's network; it writes nothing. The write is "
-        "`/api/network/spectrum/tier_split`, behind the foreign-lock gate.",
-    ),
-    ("POST", "/api/document_values/preview"): (
-        NOT_PROJECT_DATA,
+        "`/api/network/spectrum/tier_split`, behind the foreign-lock gate."),
+    ("POST", "/api/document_values/preview"): (NOT_PROJECT_DATA,
         "a POST only to carry a body (the citations): it reads a PDF upload of the "
         "ACTIVE project in a child process, checks each quote on a copy of the "
         "network, returns the edit card, and writes nothing. The write is "
-        "`/api/network/document_values/apply`, behind the foreign-lock gate.",
-    ),
-    ("POST", "/api/document_values/commercial/preview"): (
-        NOT_PROJECT_DATA,
+        "`/api/network/document_values/apply`, behind the foreign-lock gate."),
+    ("POST", "/api/document_values/commercial/preview"): (NOT_PROJECT_DATA,
         "a POST only to carry a body (the citations): it reads a PDF upload of the "
         "ACTIVE project in a child process, checks each quote against the stored "
         "commercial config, returns the edit card, and writes nothing. The write is "
         "`/api/simulation/document_values/apply`, behind the foreign-lock gate as "
-        "`PUT /api/simulation/solver_config` is.",
-    ),
-    ("POST", "/api/chat/operations/{operation_id}/reconcile"): (
-        NOT_PROJECT_DATA,
-        _R_ASSURANCE,
-    ),
+        "`PUT /api/simulation/solver_config` is."),
+    ("POST", "/api/chat/operations/{operation_id}/reconcile"): (NOT_PROJECT_DATA, _R_ASSURANCE),
     ("POST", "/api/chat/ui-ack"): (NOT_PROJECT_DATA, _R_ASSURANCE),
     # chat session
     ("POST", "/api/chat/stream"): (CHAT_SESSION, _R_CHAT_OWNED),
@@ -455,10 +358,7 @@ ROUTE_POLICY: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/api/chat/{session_id}/rewind"): (CHAT_SESSION, _R_CHAT_OWNED),
     ("POST", "/api/chat/{session_id}/abort"): (CHAT_SESSION, _R_CHAT_OWNED),
     ("POST", "/api/chat/{session_id}/progress/stop"): (CHAT_SESSION, _R_CHAT_OWNED),
-    ("POST", "/api/chat/{session_id}/continuations/{job_id}/dismiss"): (
-        CHAT_SESSION,
-        _R_CHAT_OWNED,
-    ),
+    ("POST", "/api/chat/{session_id}/continuations/{job_id}/dismiss"): (CHAT_SESSION, _R_CHAT_OWNED),
     ("POST", "/api/chat/{session_id}/goal"): (CHAT_SESSION, _R_CHAT_OWNED),
     ("POST", "/api/chat/runs/{task_id}/pause"): (STOPS_WORK, _R_RUN_STOP),
     ("POST", "/api/chat/runs/{task_id}/stop"): (STOPS_WORK, _R_RUN_STOP),
@@ -468,74 +368,26 @@ ROUTE_POLICY: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/api/chat/import"): (CHAT_SESSION, _R_CHAT_HISTORY),
     ("POST", "/api/chat/skills/reload"): (NOT_PROJECT_DATA, _R_SKILL_REGISTRY),
     ("POST", "/api/durable-conversations"): (CHAT_SESSION, _R_DURABLE_THREAD),
-    ("POST", "/api/durable-conversations/{thread_id}/checkpoint"): (
-        CHAT_SESSION,
-        _R_DURABLE_THREAD,
-    ),
-    ("POST", "/api/durable-conversations/{thread_id}/resume"): (
-        CHAT_SESSION,
-        _R_DURABLE_THREAD,
-    ),
-    ("POST", "/api/durable-conversations/{thread_id}/rebind"): (
-        CHAT_SESSION,
-        _R_DURABLE_THREAD,
-    ),
-    ("POST", "/api/durable-conversations/{thread_id}/profile"): (
-        CHAT_SESSION,
-        _R_DURABLE_THREAD,
-    ),
-    ("POST", "/api/durable-conversations/{thread_id}/reconcile"): (
-        CHAT_SESSION,
-        _R_DURABLE_THREAD,
-    ),
-    ("POST", "/api/durable-conversations/{thread_id}/speech/start"): (
-        CHAT_SESSION,
-        _R_SPEECH_SESSION,
-    ),
-    ("POST", "/api/durable-conversations/{thread_id}/speech/end"): (
-        CHAT_SESSION,
-        _R_SPEECH_SESSION,
-    ),
-    ("POST", "/api/durable-conversations/{thread_id}/speech/segment"): (
-        CHAT_SESSION,
-        _R_SPEECH_SESSION,
-    ),
-    ("POST", "/api/durable-conversations/{thread_id}/speech/usage"): (
-        CHAT_SESSION,
-        _R_SPEECH_SESSION,
-    ),
-    ("POST", "/api/durable-conversations/{thread_id}/speech/output/claim"): (
-        CHAT_SESSION,
-        _R_SPEECH_SESSION,
-    ),
-    ("POST", "/api/durable-conversations/{thread_id}/speech/barge-in"): (
-        CHAT_SESSION,
-        _R_SPEECH_SESSION,
-    ),
+    ("POST", "/api/durable-conversations/{thread_id}/checkpoint"): (CHAT_SESSION, _R_DURABLE_THREAD),
+    ("POST", "/api/durable-conversations/{thread_id}/resume"): (CHAT_SESSION, _R_DURABLE_THREAD),
+    ("POST", "/api/durable-conversations/{thread_id}/rebind"): (CHAT_SESSION, _R_DURABLE_THREAD),
+    ("POST", "/api/durable-conversations/{thread_id}/profile"): (CHAT_SESSION, _R_DURABLE_THREAD),
+    ("POST", "/api/durable-conversations/{thread_id}/reconcile"): (CHAT_SESSION, _R_DURABLE_THREAD),
+    ("POST", "/api/durable-conversations/{thread_id}/speech/start"): (CHAT_SESSION, _R_SPEECH_SESSION),
+    ("POST", "/api/durable-conversations/{thread_id}/speech/end"): (CHAT_SESSION, _R_SPEECH_SESSION),
+    ("POST", "/api/durable-conversations/{thread_id}/speech/segment"): (CHAT_SESSION, _R_SPEECH_SESSION),
+    ("POST", "/api/durable-conversations/{thread_id}/speech/usage"): (CHAT_SESSION, _R_SPEECH_SESSION),
+    ("POST", "/api/durable-conversations/{thread_id}/speech/output/claim"): (CHAT_SESSION, _R_SPEECH_SESSION),
+    ("POST", "/api/durable-conversations/{thread_id}/speech/barge-in"): (CHAT_SESSION, _R_SPEECH_SESSION),
     # gridspine studies
-    ("POST", "/api/gridspine/{name}/dispatch-source"): (
-        STUDY_NOT_LOCK_COORDINATED,
-        _R_STUDY,
-    ),
+    ("POST", "/api/gridspine/{name}/dispatch-source"): (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
     ("PUT", "/api/gridspine/{name}/config"): (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
     ("POST", "/api/gridspine/{name}/run"): (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
-    ("PUT", "/api/gridspine/{name}/templates/{unit_id}/{param}"): (
-        STUDY_NOT_LOCK_COORDINATED,
-        _R_STUDY,
-    ),
-    ("POST", "/api/gridspine/{name}/readback/{hour}"): (
-        STUDY_NOT_LOCK_COORDINATED,
-        _R_STUDY,
-    ),
-    ("POST", "/api/gridspine/{name}/dispatch-source/external"): (
-        STUDY_NOT_LOCK_COORDINATED,
-        _R_STUDY,
-    ),
+    ("PUT", "/api/gridspine/{name}/templates/{unit_id}/{param}"): (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
+    ("POST", "/api/gridspine/{name}/readback/{hour}"): (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
+    ("POST", "/api/gridspine/{name}/dispatch-source/external"): (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
     ("POST", "/api/gridspine/{name}/capacity"): (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
-    ("POST", "/api/gridspine/{name}/connection"): (
-        STUDY_NOT_LOCK_COORDINATED,
-        _R_STUDY,
-    ),
+    ("POST", "/api/gridspine/{name}/connection"): (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
 }
 
 # Non-read chat tools that are neither seam-gated nor covered through an HTTP
@@ -544,54 +396,33 @@ ROUTE_POLICY: dict[tuple[str, str], tuple[str, str]] = {
 TOOL_POLICY: dict[str, tuple[str, str]] = {
     "load_project": (LOCK_PROTOCOL, _R_LOCK_PROTOCOL),
     "propose_memory": (NOT_PROJECT_DATA, _R_MEMORY),
-    "set_active_profile": (
-        NOT_PROJECT_DATA,
-        (
-            "selects among already-configured LLM profiles; super-admin-only, "
-            "matching `POST /api/chat/settings/llm/active`. Instance scope."
-        ),
-    ),
+    "set_active_profile": (NOT_PROJECT_DATA, (
+        "selects among already-configured LLM profiles; super-admin-only, "
+        "matching `POST /api/chat/settings/llm/active`. Instance scope."
+    )),
     "gridspine_create_study": (CREATES_PROJECT, _R_CREATES),
-    "discuss_project_run": (
-        CHAT_SESSION,
-        (
-            "binds the chat session's discussed run (and its durable thread's "
-            "copy, see `_R_DURABLE_THREAD`); it never restores historical inputs "
-            "onto the network and changes no project input."
-        ),
-    ),
-    "set_requirement": (
-        CHAT_SESSION,
-        (
-            "study harness issue 23: records a user-confirmed requirement on the chat's "
-            "durable thread (see `_R_DURABLE_THREAD`); it changes no project input. Its "
-            "only network write is minting the bound component's identity uid "
-            "(`component_identity.uid_for`, network lock held), which no edit reads as a value."
-        ),
-    ),
+    "discuss_project_run": (CHAT_SESSION, (
+        "binds the chat session's discussed run (and its durable thread's "
+        "copy, see `_R_DURABLE_THREAD`); it never restores historical inputs "
+        "onto the network and changes no project input."
+    )),
+    "set_requirement": (CHAT_SESSION, (
+        "study harness issue 23: records a user-confirmed requirement on the chat's "
+        "durable thread (see `_R_DURABLE_THREAD`); it changes no project input. Its "
+        "only network write is minting the bound component's identity uid "
+        "(`component_identity.uid_for`, network lock held), which no edit reads as a value."
+    )),
     "start_experiment": (CHAT_SESSION, _R_EXPERIMENT_PLAN),
-    "advance_experiment": (
-        CHAT_SESSION,
-        "arms one owned case ledger and offers an ordinary call; no case effect or execution approval",
-    ),
-    "refresh_experiment": (
-        CHAT_SESSION,
-        "checkpoints authorized job/evidence reads in the owner's ledger; no live network writes",
-    ),
-    "cancel_experiment": (
-        CHAT_SESSION,
-        "stops future owned case advancement; neither edits inputs nor aborts a job",
-    ),
+    "advance_experiment": (CHAT_SESSION, "arms one owned case ledger and offers an ordinary call; no case effect or execution approval"),
+    "refresh_experiment": (CHAT_SESSION, "checkpoints authorized job/evidence reads in the owner's ledger; no live network writes"),
+    "cancel_experiment": (CHAT_SESSION, "stops future owned case advancement; neither edits inputs nor aborts a job"),
     "cancel_job": (STOPS_WORK, _R_STOP),
-    "prepare_experiment": (
-        CHAT_SESSION,
-        (
-            "validates an owner-scoped experiment plan on private network copies "
-            "and records input/evidence fingerprints in `experiments/`. It "
-            "executes no case, changes no live network or solver config, and "
-            "grants no permission to dispatch a later effect."
-        ),
-    ),
+    "prepare_experiment": (CHAT_SESSION, (
+        "validates an owner-scoped experiment plan on private network copies "
+        "and records input/evidence fingerprints in `experiments/`. It "
+        "executes no case, changes no live network or solver config, and "
+        "grants no permission to dispatch a later effect."
+    )),
     "gridspine_set_dispatch_source": (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
     "gridspine_update_config": (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
     "gridspine_run_pipeline": (STUDY_NOT_LOCK_COORDINATED, _R_STUDY),
@@ -603,7 +434,8 @@ TOOL_POLICY: dict[str, tuple[str, str]] = {
 
 # Recorded, reproduced, open defects. Each MUST still be a gap. When one is
 # fixed, `test_every_known_gap_is_still_a_gap` fails until its line is deleted.
-KNOWN_GAPS: dict[str, str] = {}
+KNOWN_GAPS: dict[str, str] = {
+}
 
 
 # ── enumeration ─────────────────────────────────────────────────────────────
@@ -616,16 +448,9 @@ PYTHON_TABLES = (ROUTE_POLICY, TOOL_POLICY, KNOWN_GAPS)
 
 
 def _decision(_key, row) -> tuple[str, str]:
-    if not (
-        isinstance(row, dict)
-        and set(row) == {"category", "reason"}
-        and row["category"] in CATEGORIES
-        and isinstance(row["reason"], str)
-        and row["reason"].strip()
-    ):
-        raise ValueError(
-            f'needs {{"category": one of {sorted(CATEGORIES)}, "reason": text}}, not {row!r}'
-        )
+    if not (isinstance(row, dict) and set(row) == {"category", "reason"}
+            and row["category"] in CATEGORIES and isinstance(row["reason"], str) and row["reason"].strip()):
+        raise ValueError(f'needs {{"category": one of {sorted(CATEGORIES)}, "reason": text}}, not {row!r}')
     return row["category"], row["reason"]
 
 
@@ -638,12 +463,7 @@ def _gap(key, text):
 def policy_tables(base: Path = POLICY_FILE) -> tuple[dict, dict, dict]:
     """ROUTE_POLICY, TOOL_POLICY and KNOWN_GAPS: the rows above plus the fragments'."""
     return (
-        extend(
-            PYTHON_TABLES[0],
-            base,
-            "routes",
-            lambda k, v: (route_key(k), _decision(k, v)),
-        ),
+        extend(PYTHON_TABLES[0], base, "routes", lambda k, v: (route_key(k), _decision(k, v))),
         extend(PYTHON_TABLES[1], base, "tools", lambda k, v: (k, _decision(k, v))),
         extend(PYTHON_TABLES[2], base, "known_gaps", _gap),
     )
@@ -686,7 +506,6 @@ def _middleware_refuses(path: str) -> bool:
 
 
 # ── verification: does a function reach a lock check? ───────────────────────
-
 
 def _function_ast(fn):
     return ast.parse(textwrap.dedent(inspect.getsource(fn))).body[0]
@@ -775,15 +594,12 @@ def _lock_check_path(fn, depth: int = 0, seen: set | None = None) -> list[str] |
 
 def _route_is_covered(key) -> bool:
     _method, path = key
-    return (
-        _middleware_gated(path)
-        or _lock_check_path(_write_routes()[key]) is not None
-        or key in ROUTE_POLICY
-    )
+    return (_middleware_gated(path)
+            or _lock_check_path(_write_routes()[key]) is not None
+            or key in ROUTE_POLICY)
 
 
 # ── HTTP routes ─────────────────────────────────────────────────────────────
-
 
 def test_the_route_enumeration_is_complete():
     """
@@ -793,9 +609,7 @@ def test_the_route_enumeration_is_complete():
     """
     spec = main.app.openapi()
     openapi_writes = {
-        (m.upper(), p)
-        for p, ops in spec["paths"].items()
-        for m in ops
+        (m.upper(), p) for p, ops in spec["paths"].items() for m in ops
         if m.upper() in WRITE_METHODS
     }
     enumerated = set(_write_routes())
@@ -833,9 +647,7 @@ def test_no_route_policy_entry_is_stale_or_redundant():
     """
     routes = _write_routes()
     gone = sorted(k for k in ROUTE_POLICY if k not in routes)
-    assert not gone, (
-        f"ROUTE_POLICY names routes that no longer exist: {named_with_file(POLICY_FILE, ('routes',), gone)}"
-    )
+    assert not gone, f"ROUTE_POLICY names routes that no longer exist: {named_with_file(POLICY_FILE, ('routes',), gone)}"
     gated = sorted(k for k in ROUTE_POLICY if _middleware_gated(k[1]))
     assert not gated, f"ROUTE_POLICY names middleware-gated routes: {gated}"
     checked = sorted(k for k in ROUTE_POLICY if _lock_check_path(routes[k]))
@@ -858,18 +670,10 @@ def test_the_verifier_sees_through_helpers():
     That would fail loudly above, but here it fails with the actual cause.
     """
     routes = _write_routes()
-    assert _lock_check_path(routes[("POST", "/api/projects/{name}/reports")]), (
-        "local helper `_check_lock`"
-    )
-    assert _lock_check_path(
-        routes[("POST", "/api/projects/{name}/reports/generate")]
-    ), "cross-module helper"
-    assert _lock_check_path(routes[("DELETE", "/api/projects/{name}")]), (
-        "`_delete_project_db`"
-    )
-    assert _lock_check_path(routes[("PUT", "/api/projects/{name}/asset_health")]), (
-        "OPEN-ITEMS item 16"
-    )
+    assert _lock_check_path(routes[("POST", "/api/projects/{name}/reports")]), "local helper `_check_lock`"
+    assert _lock_check_path(routes[("POST", "/api/projects/{name}/reports/generate")]), "cross-module helper"
+    assert _lock_check_path(routes[("DELETE", "/api/projects/{name}")]), "`_delete_project_db`"
+    assert _lock_check_path(routes[("PUT", "/api/projects/{name}/asset_health")]), "OPEN-ITEMS item 16"
     from services import chat_tools
 
     via_proxy = _lock_check_path(chat_tools.DISPATCHERS["campus_set_library"])
@@ -880,7 +684,6 @@ def test_the_verifier_sees_through_helpers():
 
 # ── chat tools ──────────────────────────────────────────────────────────────
 
-
 def _tool_tables():
     from services import chat_tools
     from services.chat_tools_schema import TOOL_ROUTES, safety_tier_for
@@ -890,13 +693,8 @@ def _tool_tables():
 
 
 def _tool_write_routes(TOOL_ROUTES, name) -> list[tuple[str, str]]:
-    return [
-        (m.upper(), p)
-        for r in TOOL_ROUTES.get(name, ())
-        if isinstance(r, tuple)
-        for m, p in [r]
-        if m.upper() in WRITE_METHODS
-    ]
+    return [(m.upper(), p) for r in TOOL_ROUTES.get(name, ())
+            if isinstance(r, tuple) for m, p in [r] if m.upper() in WRITE_METHODS]
 
 
 def _tool_is_covered(name, chat_tools, TOOL_ROUTES, gated) -> bool:
@@ -926,13 +724,9 @@ def test_every_write_tool_has_a_lock_decision():
     TOOL_POLICY reason or a KNOWN_GAPS entry. Routeless tools always do.
     """
     chat_tools, TOOL_ROUTES, nonread, gated = _tool_tables()
-    undecided = [
-        n
-        for n in nonread
-        if not _tool_is_covered(n, chat_tools, TOOL_ROUTES, gated)
-        and n not in TOOL_POLICY
-        and n not in KNOWN_GAPS
-    ]
+    undecided = [n for n in nonread
+                 if not _tool_is_covered(n, chat_tools, TOOL_ROUTES, gated)
+                 and n not in TOOL_POLICY and n not in KNOWN_GAPS]
     assert not undecided, (
         f"these non-read chat tools reach no edit-lock decision: {undecided}\n"
         "Gate them at the seam (`chat_tools._lock_gated_tool_names`), route them "
@@ -949,11 +743,8 @@ def test_no_tool_reaches_a_gated_route_around_the_seam():
     """
     chat_tools, TOOL_ROUTES, nonread, gated = _tool_tables()
     bypass = sorted(
-        (n, k)
-        for n in nonread
-        if n not in gated
-        for k in _tool_write_routes(TOOL_ROUTES, n)
-        if _middleware_refuses(k[1])
+        (n, k) for n in nonread if n not in gated
+        for k in _tool_write_routes(TOOL_ROUTES, n) if _middleware_refuses(k[1])
     )
     assert not bypass, f"tools that reach a middleware-gated route ungated: {bypass}"
 
@@ -962,15 +753,10 @@ def test_no_tool_policy_entry_is_stale_or_redundant():
     chat_tools, TOOL_ROUTES, nonread, gated = _tool_tables()
     for table, label in ((TOOL_POLICY, "TOOL_POLICY"), (KNOWN_GAPS, "KNOWN_GAPS")):
         gone = sorted(n for n in table if n not in chat_tools.DISPATCHERS)
-        assert not gone, (
-            f"{label} names tools that no longer exist: {named_with_file(POLICY_FILE, ('tools', 'known_gaps'), gone)}"
-        )
-    covered = sorted(
-        n for n in TOOL_POLICY if _tool_is_covered(n, chat_tools, TOOL_ROUTES, gated)
-    )
-    assert not covered, (
-        f"these are covered now; delete their TOOL_POLICY entries: {covered}"
-    )
+        assert not gone, f"{label} names tools that no longer exist: {named_with_file(POLICY_FILE, ('tools', 'known_gaps'), gone)}"
+    covered = sorted(n for n in TOOL_POLICY
+                     if _tool_is_covered(n, chat_tools, TOOL_ROUTES, gated))
+    assert not covered, f"these are covered now; delete their TOOL_POLICY entries: {covered}"
     both = sorted(set(TOOL_POLICY) & set(KNOWN_GAPS))
     assert not both, f"a tool is either decided or a known gap, not both: {both}"
 
@@ -983,10 +769,8 @@ def test_every_known_gap_is_still_a_gap(tool):
     worse, re-open it to "match". Delete the entry in the fix's commit.
     """
     chat_tools, TOOL_ROUTES, _nonread, gated = _tool_tables()
-    fixed = (
-        _tool_is_covered(tool, chat_tools, TOOL_ROUTES, gated)
-        or _lock_check_path(chat_tools.DISPATCHERS[tool]) is not None
-    )
+    fixed = (_tool_is_covered(tool, chat_tools, TOOL_ROUTES, gated)
+             or _lock_check_path(chat_tools.DISPATCHERS[tool]) is not None)
     assert not fixed, (
         f"{tool!r} is lock-checked now ({KNOWN_GAPS[tool]}). Delete its "
         f"KNOWN_GAPS entry, and close the OPEN-ITEMS entry in the same change."
@@ -999,10 +783,7 @@ def test_the_commercial_document_values_apply_is_gated_as_the_solver_config_save
     solver_config`, and its chat tool is gated at the seam."""
     from services import chat_tools
 
-    for path in (
-        "/api/simulation/document_values/apply",
-        "/api/simulation/solver_config",
-    ):
+    for path in ("/api/simulation/document_values/apply", "/api/simulation/solver_config"):
         assert any(path.startswith(p) for p in main._FOREIGN_LOCK_GATE_PREFIXES), path
         assert not main._foreign_lock_gate_exempt(path), path
     assert "apply_commercial_document_values" in chat_tools._lock_gated_tool_names()

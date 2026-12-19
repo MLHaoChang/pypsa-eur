@@ -7,7 +7,6 @@ Every template is built here with python-docx into ``tmp_path``; no binary
 fixture is committed. The fixture document mirrors the shape of
 ``tests/test_report_docx_writer.py::_document`` (copied, not imported).
 """
-
 from __future__ import annotations
 
 import io
@@ -41,21 +40,13 @@ from services.reports.template_tagged import TaggedRenderError, render_tagged
 
 def _png_1x1() -> bytes:
     def chunk(kind: bytes, body: bytes) -> bytes:
-        return (
-            struct.pack(">I", len(body))
-            + kind
-            + body
-            + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
-        )
+        return (struct.pack(">I", len(body)) + kind + body
+                + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF))
 
     ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
     idat = zlib.compress(b"\x00\x80")
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", ihdr)
-        + chunk(b"IDAT", idat)
-        + chunk(b"IEND", b"")
-    )
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", idat) + chunk(b"IEND", b""))
 
 
 _PNG = _png_1x1()
@@ -65,84 +56,48 @@ _FIGURES = {"fmea_pareto": _PNG}
 def _document() -> ReportDocument:
     """Three sections, every block type, a table and a figure."""
     return ReportDocument(
-        report_id="0123456789abcdef",
-        version=2,
-        title="Client study report",
-        created_at="2026-09-28T10:00:00+00:00",
-        evidence_hash="c" * 64,
-        profile_id="local-llama",
-        model="llama-3.1-8b",
-        mode="generated",
+        report_id="0123456789abcdef", version=2, title="Client study report",
+        created_at="2026-09-28T10:00:00+00:00", evidence_hash="c" * 64,
+        profile_id="local-llama", model="llama-3.1-8b", mode="generated",
         sections=[
-            Section(
-                section_id="executive_summary",
-                heading="Executive summary",
-                source="code",
-                status="ok",
-                blocks=[
-                    Callout(kind="gap", text="the demand profile is frozen"),
-                    Callout(kind="disclosure", text="excludes load-shedding cost"),
-                    Field(key="Cost at target", value="1,234,568 €"),
-                    TableRef(table_id="headline"),
-                ],
-            ),
-            Section(
-                section_id="fmea_top",
-                heading="Residual failure modes",
-                source="llm",
-                status="ok",
-                audit=SectionAudit(unverified=["42 h"]),
-                blocks=[
-                    Paragraph(md="The **top mode** is *backup* at `100,000 €/yr`."),
-                    Paragraph(md="A second paragraph."),
-                    Bullets(items=["first point", "second point"]),
-                    TableRef(table_id="fmea_top", caption="Ranked modes"),
-                    FigureRef(figure_id="fmea_pareto", caption="Pareto"),
-                    Field(key="Engine", value="copt"),
-                ],
-            ),
-            Section(
-                section_id="certification",
-                heading="Certification",
-                source="code",
-                status="skipped",
-                note="budget exhausted",
-                blocks=[
-                    Callout(
-                        kind="not_established",
-                        text="this section was not run in this study "
-                        "(budget exhausted).",
-                    )
-                ],
-            ),
+            Section(section_id="executive_summary", heading="Executive summary",
+                    source="code", status="ok", blocks=[
+                        Callout(kind="gap", text="the demand profile is frozen"),
+                        Callout(kind="disclosure", text="excludes load-shedding cost"),
+                        Field(key="Cost at target", value="1,234,568 €"),
+                        TableRef(table_id="headline"),
+                    ]),
+            Section(section_id="fmea_top", heading="Residual failure modes",
+                    source="llm", status="ok",
+                    audit=SectionAudit(unverified=["42 h"]),
+                    blocks=[
+                        Paragraph(md="The **top mode** is *backup* at `100,000 €/yr`."),
+                        Paragraph(md="A second paragraph."),
+                        Bullets(items=["first point", "second point"]),
+                        TableRef(table_id="fmea_top", caption="Ranked modes"),
+                        FigureRef(figure_id="fmea_pareto", caption="Pareto"),
+                        Field(key="Engine", value="copt"),
+                    ]),
+            Section(section_id="certification", heading="Certification",
+                    source="code", status="skipped", note="budget exhausted",
+                    blocks=[Callout(kind="not_established",
+                                    text="this section was not run in this study "
+                                         "(budget exhausted).")]),
         ],
         tables={
-            "headline": Table(
-                table_id="headline",
-                columns=["Item", "Value"],
-                rows=[
-                    ["MC LOLE (h/yr)", "not established"],
-                    ["Cost at target", "1,234,568 €"],
-                ],
-                caption="Headline results",
-            ),
-            "fmea_top": Table(
-                table_id="fmea_top",
-                columns=["Rank", "Name", "Criticality"],
-                rows=[
-                    ["1", "backup", "100,000 €/yr"],
-                    ["2", "import", "25,000 €/yr"],
-                    ["3", "spare", "not established"],
-                ],
-            ),
+            "headline": Table(table_id="headline", columns=["Item", "Value"],
+                              rows=[["MC LOLE (h/yr)", "not established"],
+                                    ["Cost at target", "1,234,568 €"]],
+                              caption="Headline results"),
+            "fmea_top": Table(table_id="fmea_top",
+                              columns=["Rank", "Name", "Criticality"],
+                              rows=[["1", "backup", "100,000 €/yr"],
+                                    ["2", "import", "25,000 €/yr"],
+                                    ["3", "spare", "not established"]]),
         },
-        figures={
-            "fmea_pareto": Figure(
-                figure_id="fmea_pareto",
-                png_file="figures/fmea_pareto.png",
-                caption="criticality by mode",
-            )
-        },
+        figures={"fmea_pareto": Figure(figure_id="fmea_pareto",
+                                       png_file="figures/fmea_pareto.png",
+                                       caption="criticality by mode")},
     )
 
 
@@ -156,7 +111,8 @@ def _template(tmp_path: Path, build: Callable[[object], None]) -> bytes:
 
 
 def _render(tmp_path: Path, build: Callable[[object], None]) -> Document:
-    data = render_tagged(_document(), _template(tmp_path, build), figure_bytes=_FIGURES)
+    data = render_tagged(_document(), _template(tmp_path, build),
+                         figure_bytes=_FIGURES)
     return Document(io.BytesIO(data))
 
 
@@ -221,10 +177,7 @@ def test_row_loop_with_endfor_in_a_following_row(tmp_path):
     doc = _render(tmp_path, build)
     table = doc.tables[0]
     assert len(table.rows) == 4  # 2 items × 2 template rows, endfor row gone
-    assert [c.text for c in table.rows[0].cells] == [
-        "MC LOLE (h/yr)",
-        "not established",
-    ]
+    assert [c.text for c in table.rows[0].cells] == ["MC LOLE (h/yr)", "not established"]
     assert table.rows[1].cells[0].text == "1"
     assert table.rows[3].cells[0].text == "2"
 
@@ -247,11 +200,8 @@ def test_fields_text_becomes_paragraphs_with_bold_runs(tmp_path):
 
     doc = _render(tmp_path, build)
     texts = [p.text for p in doc.paragraphs]
-    assert texts == [
-        "The top mode is backup at 100,000 €/yr.",
-        "A second paragraph.",
-        "after",
-    ]
+    assert texts == ["The top mode is backup at 100,000 €/yr.",
+                     "A second paragraph.", "after"]
     first = doc.paragraphs[0]
     assert first.style.name == "List Number"
     assert doc.paragraphs[1].style.name == "List Number"
@@ -278,12 +228,8 @@ def test_unknown_table_lists_the_known_table_ids(tmp_path):
 
 def test_for_without_endfor_is_a_syntax_error(tmp_path):
     with pytest.raises(TaggedRenderError) as exc:
-        _render(
-            tmp_path,
-            lambda d: d.add_paragraph(
-                "{% for row in tables.fmea_top.rows %}{{ row[0] }}"
-            ),
-        )
+        _render(tmp_path, lambda d: d.add_paragraph(
+            "{% for row in tables.fmea_top.rows %}{{ row[0] }}"))
     assert "endfor" in str(exc.value)
 
 
@@ -324,12 +270,10 @@ def test_template_without_tags_renders_its_text_unchanged(tmp_path):
 
 def test_if_hides_the_paragraph_on_a_skipped_section(tmp_path):
     def build(d):
-        d.add_paragraph(
-            '{% if fields.certification.status == "ok" %}Certified.{% endif %}'
-        )
-        d.add_paragraph(
-            '{% if fields.fmea_top.status == "ok" %}FMEA established.{% endif %}'
-        )
+        d.add_paragraph('{% if fields.certification.status == "ok" %}'
+                        "Certified.{% endif %}")
+        d.add_paragraph('{% if fields.fmea_top.status == "ok" %}'
+                        "FMEA established.{% endif %}")
 
     doc = _render(tmp_path, build)
     assert [p.text for p in doc.paragraphs] == ["FMEA established."]
@@ -345,13 +289,10 @@ def test_context_exposes_headline_fields_section_fields_and_callouts(tmp_path):
         d.add_paragraph("{{ fields.certification.note }}")
         d.add_paragraph("{{ disclosures | join('; ') }} | {{ gaps | join('; ') }}")
         d.add_paragraph("{{ unverified.fmea_top | join(', ') }}")
-        d.add_paragraph(
-            "{{ tables.fmea_top.columns | join('/') }} {{ tables.headline.caption }}"
-        )
-        d.add_paragraph(
-            "{{ meta.version }} {{ meta.mode }} {{ meta.language }} "
-            "{{ meta.profile_id }} {{ meta.model }} {{ meta.created_at }}"
-        )
+        d.add_paragraph("{{ tables.fmea_top.columns | join('/') }} "
+                        "{{ tables.headline.caption }}")
+        d.add_paragraph("{{ meta.version }} {{ meta.mode }} {{ meta.language }} "
+                        "{{ meta.profile_id }} {{ meta.model }} {{ meta.created_at }}")
 
     doc = _render(tmp_path, build)
     assert [p.text for p in doc.paragraphs] == [
@@ -369,9 +310,7 @@ def test_context_exposes_headline_fields_section_fields_and_callouts(tmp_path):
 
 
 def test_a_figure_without_bytes_states_it_was_not_produced(tmp_path):
-    template = _template(
-        tmp_path, lambda d: d.add_paragraph("{{ figures.fmea_pareto }}")
-    )
+    template = _template(tmp_path, lambda d: d.add_paragraph("{{ figures.fmea_pareto }}"))
     data = render_tagged(_document(), template, figure_bytes={})
     doc = Document(io.BytesIO(data))
     assert len(doc.inline_shapes) == 0
@@ -381,11 +320,8 @@ def test_a_figure_without_bytes_states_it_was_not_produced(tmp_path):
 def test_settings_and_section_properties_are_untouched(tmp_path):
     template = _template(tmp_path, lambda d: d.add_paragraph("{{ meta.title }}"))
     before = Document(io.BytesIO(template))
-    after = Document(
-        io.BytesIO(render_tagged(_document(), template, figure_bytes=_FIGURES))
-    )
+    after = Document(io.BytesIO(render_tagged(_document(), template,
+                                              figure_bytes=_FIGURES)))
     assert after.settings.element.xml == before.settings.element.xml
-    assert (
-        after.element.body.find(qn("w:sectPr")).xml
-        == before.element.body.find(qn("w:sectPr")).xml
-    )
+    assert (after.element.body.find(qn("w:sectPr")).xml
+            == before.element.body.find(qn("w:sectPr")).xml)

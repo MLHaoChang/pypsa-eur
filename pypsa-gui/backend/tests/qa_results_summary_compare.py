@@ -27,7 +27,6 @@ Covers capacity + dispatch payloads:
       test_economics_by_carrier_h2_capex_agrees_with_asset_economics` for
       the regression this replaced).
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -87,56 +86,35 @@ def _build_multi_period_network() -> pypsa.Network:
 
     n.add("Bus", "B1")
     n.add("Carrier", "solar", co2_emissions=0.0)
-    n.add("Carrier", "gas", co2_emissions=0.2)
+    n.add("Carrier", "gas",   co2_emissions=0.2)
     n.add("Carrier", "battery", co2_emissions=0.0)
 
     # Solar uses overnight_cost path (capital_cost = 0 — common GUI setup).
     n.add(
-        "Generator",
-        "Solar",
-        bus="B1",
-        carrier="solar",
-        p_nom=100.0,
-        p_nom_extendable=True,
-        p_nom_min=100.0,
-        p_nom_max=2000.0,
-        marginal_cost=1.0,
-        efficiency=1.0,
-        capital_cost=0.0,
-        overnight_cost=1_000_000.0,
-        discount_rate=0.07,
-        lifetime=25.0,
+        "Generator", "Solar", bus="B1", carrier="solar",
+        p_nom=100.0, p_nom_extendable=True,
+        p_nom_min=100.0, p_nom_max=2000.0,
+        marginal_cost=1.0, efficiency=1.0,
+        capital_cost=0.0, overnight_cost=1_000_000.0,
+        discount_rate=0.07, lifetime=25.0,
         build_year=2025,
     )
     # Battery uses capital_cost directly.
     n.add(
-        "StorageUnit",
-        "Bat",
-        bus="B1",
-        carrier="battery",
-        p_nom=10.0,
-        p_nom_extendable=True,
-        p_nom_min=10.0,
-        p_nom_max=500.0,
-        max_hours=4.0,
-        marginal_cost=0.0,
-        capital_cost=50_000.0,
-        build_year=2025,
+        "StorageUnit", "Bat", bus="B1", carrier="battery",
+        p_nom=10.0, p_nom_extendable=True,
+        p_nom_min=10.0, p_nom_max=500.0,
+        max_hours=4.0, marginal_cost=0.0,
+        capital_cost=50_000.0, build_year=2025,
         cyclic_state_of_charge=True,
     )
     # Backup gas — non-extendable, exists to provide a positive-OPEX
     # dispatch path so the dispatch.opex_meur assertion isn't trivially 0.
     n.add(
-        "Generator",
-        "Gas",
-        bus="B1",
-        carrier="gas",
-        p_nom=500.0,
-        p_nom_extendable=False,
-        marginal_cost=80.0,
-        efficiency=1.0,
-        build_year=2025,
-        lifetime=30,
+        "Generator", "Gas", bus="B1", carrier="gas",
+        p_nom=500.0, p_nom_extendable=False,
+        marginal_cost=80.0, efficiency=1.0,
+        build_year=2025, lifetime=30,
     )
     # Per-period vintage bounds — vintage_service expands these at solve.
     n.meta["vintage_bounds"] = {
@@ -159,14 +137,12 @@ def _build_multi_period_network() -> pypsa.Network:
     # Solar profile — constant 0.5 capacity factor, so dispatch ≈ p_nom × 0.5.
     n.generators_t.p_max_pu = pd.DataFrame(
         {"Solar": pd.Series(0.5, index=mi)},
-        index=mi,
-        dtype=float,
+        index=mi, dtype=float,
     )
     n.add("Load", "L", bus="B1")
     n.loads_t.p_set = pd.DataFrame(
         {"L": pd.Series(300.0, index=mi)},
-        index=mi,
-        dtype=float,
+        index=mi, dtype=float,
     )
     return n
 
@@ -209,12 +185,7 @@ def _solve(n: pypsa.Network, multi_period: bool = True) -> tuple[str, str]:
                 break
             m = getattr(rec, "message", None) or getattr(rec, "msg", None) or str(rec)
             s = str(m).strip()
-            if (
-                "VALIDATION" in s
-                or "ERROR" in s
-                or "PHASE" in s.upper()
-                or "Validation" in s
-            ):
+            if "VALIDATION" in s or "ERROR" in s or "PHASE" in s.upper() or "Validation" in s:
                 msgs.append(s)
         for m in msgs[-12:]:
             print(f"        log: {m}")
@@ -232,23 +203,19 @@ def test_endpoint_shape_unsolved() -> None:
         print(r.text[:500])
         return
     payload = r.json()
-    _step("payload has 'project'", payload.get("project") == PROJECT_NAME)
-    _step("is_multi_period == True", payload.get("is_multi_period") is True)
-    _step("periods == [2026, 2027, 2028]", payload.get("periods") == [2026, 2027, 2028])
-    _step("has_solve == False (unsolved)", payload.get("has_solve") is False)
-    _step("capacity payload present", isinstance(payload.get("capacity"), dict))
-    _step("dispatch payload present", isinstance(payload.get("dispatch"), dict))
+    _step("payload has 'project'",           payload.get("project") == PROJECT_NAME)
+    _step("is_multi_period == True",         payload.get("is_multi_period") is True)
+    _step("periods == [2026, 2027, 2028]",   payload.get("periods") == [2026, 2027, 2028])
+    _step("has_solve == False (unsolved)",   payload.get("has_solve") is False)
+    _step("capacity payload present",        isinstance(payload.get("capacity"), dict))
+    _step("dispatch payload present",        isinstance(payload.get("dispatch"), dict))
 
 
 def test_solved_network_capacity_per_period() -> None:
     print("\n[2] Solved network — per-period vintage capacity attribution")
     n = _build_multi_period_network()
     status, condition = _solve(n)
-    _step(
-        "solve ok",
-        status in ("ok", "optimal"),
-        f"status={status} condition={condition}",
-    )
+    _step("solve ok", status in ("ok", "optimal"), f"status={status} condition={condition}")
     if status not in ("ok", "optimal"):
         return
     _save_under(PROJECT_NAME, n)
@@ -268,16 +235,12 @@ def test_solved_network_capacity_per_period() -> None:
     # periods, hence "at least one").
     solar_pp = (cap.get("solar") or {}).get("by_period") or {}
     has_any_period = any(k in solar_pp for k in ("2026", "2027", "2028"))
-    _step(
-        "solar capacity has per-period breakdown",
-        has_any_period,
-        f"solar.by_period keys: {list(solar_pp.keys())}",
-    )
+    _step("solar capacity has per-period breakdown",
+          has_any_period, f"solar.by_period keys: {list(solar_pp.keys())}")
     # Total should be >= parent's 100 MW (pre-existing).
     solar_total = (cap.get("solar") or {}).get("total", 0.0)
-    _step(
-        "solar capacity total ≥ 100 MW", solar_total >= 100.0, f"got {solar_total:.1f}"
-    )
+    _step("solar capacity total ≥ 100 MW", solar_total >= 100.0,
+          f"got {solar_total:.1f}")
     # CAPEX: with overnight_cost=1M and annuity(7%, 25y) ≈ 0.0858, per-MW
     # annuity ≈ €85.8k/MW/yr. That's the LP-effective rate PyPSA's own
     # `capital_cost` accessor reports, i.e. `overnight × annuity × n.nyears`
@@ -293,15 +256,11 @@ def test_solved_network_capacity_per_period() -> None:
     # fixture carries the same unit weighting (12 hourly snapshots each), so
     # any one period's value is representative.
     nyears = float(n.nyears.iloc[0]) if hasattr(n.nyears, "iloc") else float(n.nyears)
-    expected_capex = (
-        (solar_total - 100.0) * 1_000_000 * _annuity(0.07, 25.0) * nyears / 1e6
-    )
+    expected_capex = (solar_total - 100.0) * 1_000_000 * _annuity(0.07, 25.0) * nyears / 1e6
     if expected_capex > 0:
-        _step(
-            "solar new_capex ≈ Δp_nom × annuity × n.nyears (within 5 %)",
-            abs(capex_solar - expected_capex) / expected_capex < 0.05,
-            f"got {capex_solar:.2f}M€, expected ≈ {expected_capex:.2f}M€",
-        )
+        _step("solar new_capex ≈ Δp_nom × annuity × n.nyears (within 5 %)",
+              abs(capex_solar - expected_capex) / expected_capex < 0.05,
+              f"got {capex_solar:.2f}M€, expected ≈ {expected_capex:.2f}M€")
     else:
         _step("solar new_capex (skipped — LP didn't build any)", True)
 
@@ -317,29 +276,19 @@ def test_solved_network_dispatch() -> None:
     dispatch = payload.get("dispatch") or {}
     by_carrier = dispatch.get("dispatch_gwh_by_carrier") or {}
     # Solar is the cheap dispatcher (marginal_cost=1), so it should appear.
-    _step(
-        "solar dispatch reported",
-        "solar" in by_carrier,
-        f"carriers: {list(by_carrier.keys())}",
-    )
+    _step("solar dispatch reported", "solar" in by_carrier,
+          f"carriers: {list(by_carrier.keys())}")
     solar_total_gwh = (by_carrier.get("solar") or {}).get("total", 0.0)
-    _step(
-        "solar dispatch > 0 GWh", solar_total_gwh > 0, f"got {solar_total_gwh:.2f} GWh"
-    )
+    _step("solar dispatch > 0 GWh", solar_total_gwh > 0,
+          f"got {solar_total_gwh:.2f} GWh")
 
     # OPEX should be positive (gas is in the merit order at 80 €/MWh).
-    opex = dispatch.get("opex_meur") or {}
-    _step(
-        "opex_meur.total > 0",
-        float(opex.get("total", 0)) > 0,
-        f"got {opex.get('total')} M€",
-    )
+    opex = (dispatch.get("opex_meur") or {})
+    _step("opex_meur.total > 0", float(opex.get("total", 0)) > 0,
+          f"got {opex.get('total')} M€")
     # Multi-period: by_period populated.
-    _step(
-        "opex has by_period entries",
-        isinstance(opex.get("by_period"), dict)
-        and len(opex.get("by_period") or {}) >= 1,
-    )
+    _step("opex has by_period entries",
+          isinstance(opex.get("by_period"), dict) and len(opex.get("by_period") or {}) >= 1)
 
 
 def test_404_on_missing_project() -> None:
@@ -368,23 +317,16 @@ def _build_two_bus_network_for_loading() -> pypsa.Network:
     n.add("Line", "L_main", bus0="B1", bus1="B2", x=0.01, s_nom=100.0)
     n.add("Carrier", "gas", co2_emissions=0.2)
     n.add(
-        "Generator",
-        "Gas",
-        bus="B1",
-        carrier="gas",
-        p_nom=500.0,
-        p_nom_extendable=False,
-        marginal_cost=50.0,
-        efficiency=1.0,
-        build_year=2025,
-        lifetime=30,
+        "Generator", "Gas", bus="B1", carrier="gas",
+        p_nom=500.0, p_nom_extendable=False,
+        marginal_cost=50.0, efficiency=1.0,
+        build_year=2025, lifetime=30,
     )
     n.add("Load", "L1", bus="B2")
     # Ramp from 50 → 100 MW over 12 hours so peak hour = 100 MW load = 100 % line loading.
     n.loads_t.p_set = pd.DataFrame(
         {"L1": [50, 55, 60, 65, 70, 80, 90, 100, 95, 85, 70, 60]},
-        index=n.snapshots,
-        dtype=float,
+        index=n.snapshots, dtype=float,
     )
     return n
 
@@ -393,11 +335,7 @@ def test_loading_summary_identifies_binding_line() -> None:
     print("\n[5] loading: identifies binding line (100 % peak, binding hours > 0)")
     n = _build_two_bus_network_for_loading()
     status, condition = _solve(n, multi_period=False)
-    _step(
-        "solve ok",
-        status in ("ok", "optimal"),
-        f"status={status} condition={condition}",
-    )
+    _step("solve ok", status in ("ok", "optimal"), f"status={status} condition={condition}")
     if status not in ("ok", "optimal"):
         return
     _save_under(PROJECT_NAME_P2, n)
@@ -409,30 +347,24 @@ def test_loading_summary_identifies_binding_line() -> None:
     payload = r.json()
     loading = payload.get("loading") or {}
     lines = loading.get("lines") or []
-    _step("loading.lines is non-empty", len(lines) >= 1, f"len={len(lines)}")
+    _step("loading.lines is non-empty",      len(lines) >= 1, f"len={len(lines)}")
     if not lines:
         return
     # Top-of-list should be our 100 MW line at exactly the peak demand.
     top = lines[0]
-    _step("top entry is 'L_main'", top["name"] == "L_main")
-    _step("s_nom_opt == 100 MW", abs(top["s_nom_opt"] - 100.0) < 1e-6)
-    _step(
-        "peak_loading.total ≈ 1.00 (100 %)",
-        abs(top["peak_loading"]["total"] - 1.0) < 1e-3,
-        f"got {top['peak_loading']['total']:.4f}",
-    )
+    _step("top entry is 'L_main'",           top["name"] == "L_main")
+    _step("s_nom_opt == 100 MW",             abs(top["s_nom_opt"] - 100.0) < 1e-6)
+    _step("peak_loading.total ≈ 1.00 (100 %)",
+          abs(top["peak_loading"]["total"] - 1.0) < 1e-3,
+          f"got {top['peak_loading']['total']:.4f}")
     # With the ramp profile, one snapshot at 100 % → binding_hours ≈ 1.
-    _step(
-        "binding_hours.total ≥ 1",
-        top["binding_hours"]["total"] >= 0.99,
-        f"got {top['binding_hours']['total']:.2f}",
-    )
+    _step("binding_hours.total ≥ 1",
+          top["binding_hours"]["total"] >= 0.99,
+          f"got {top['binding_hours']['total']:.2f}")
     # Mean is the snapshot-weighted average — should be > 0 and < 1.
-    _step(
-        "mean_loading.total in (0, 1)",
-        0 < top["mean_loading"]["total"] < 1,
-        f"got {top['mean_loading']['total']:.4f}",
-    )
+    _step("mean_loading.total in (0, 1)",
+          0 < top["mean_loading"]["total"] < 1,
+          f"got {top['mean_loading']['total']:.4f}")
 
 
 def test_prices_summary_duration_curve_and_stats() -> None:
@@ -448,19 +380,14 @@ def test_prices_summary_duration_curve_and_stats() -> None:
     _step("duration_curve has 101 samples", len(dc) == 101, f"got {len(dc)}")
     # Sorted descending — head ≥ tail.
     if len(dc) >= 2:
-        _step(
-            "duration_curve sorted descending",
-            dc[0] >= dc[-1],
-            f"head={dc[0]:.2f}, tail={dc[-1]:.2f}",
-        )
-    _step("bus_count == 2", prices.get("bus_count") == 2)
+        _step("duration_curve sorted descending",
+              dc[0] >= dc[-1], f"head={dc[0]:.2f}, tail={dc[-1]:.2f}")
+    _step("bus_count == 2",                  prices.get("bus_count") == 2)
     mp = prices.get("mean_price") or {}
-    _step("mean_price.total is finite", isinstance(mp.get("total"), (int, float)))
+    _step("mean_price.total is finite",      isinstance(mp.get("total"), (int, float)))
     # Flat (single-period) network — by_period should be empty.
-    _step(
-        "mean_price.by_period empty (flat network)",
-        isinstance(mp.get("by_period"), dict) and len(mp.get("by_period") or {}) == 0,
-    )
+    _step("mean_price.by_period empty (flat network)",
+          isinstance(mp.get("by_period"), dict) and len(mp.get("by_period") or {}) == 0)
 
 
 def test_loading_multi_period_breakdown() -> None:
@@ -483,11 +410,8 @@ def test_loading_multi_period_breakdown() -> None:
     top = lines[0]
     by_period = top["peak_loading"]["by_period"] or {}
     has_any = any(k in by_period for k in ("2026", "2027", "2028"))
-    _step(
-        "top line has per-period peak entries",
-        has_any,
-        f"by_period keys: {list(by_period.keys())}",
-    )
+    _step("top line has per-period peak entries", has_any,
+          f"by_period keys: {list(by_period.keys())}")
 
 
 def _cleanup_p2() -> None:
@@ -496,7 +420,6 @@ def _cleanup_p2() -> None:
 
 
 # ── Phase 3 — emissions + economics ──────────────────────────────────────────
-
 
 def test_emissions_carrier_attribution() -> None:
     """
@@ -513,34 +436,22 @@ def test_emissions_carrier_attribution() -> None:
     payload = r.json()
     em = payload.get("emissions") or {}
     by_carrier = em.get("by_carrier_kt") or {}
-    _step(
-        "emissions.by_carrier_kt includes 'gas'",
-        "gas" in by_carrier,
-        f"keys: {list(by_carrier.keys())}",
-    )
-    _step(
-        "emissions.by_carrier_kt has no 'solar' (co2_emissions=0)",
-        "solar" not in by_carrier,
-    )
+    _step("emissions.by_carrier_kt includes 'gas'", "gas" in by_carrier,
+          f"keys: {list(by_carrier.keys())}")
+    _step("emissions.by_carrier_kt has no 'solar' (co2_emissions=0)",
+          "solar" not in by_carrier)
     total_kt = (em.get("total_kt") or {}).get("total", 0.0)
     gas_kt = (by_carrier.get("gas") or {}).get("total", 0.0)
-    _step(
-        "total_kt ≈ gas total (no other emitters)",
-        abs(total_kt - gas_kt) < 0.01,
-        f"total={total_kt:.2f}, gas={gas_kt:.2f}",
-    )
+    _step("total_kt ≈ gas total (no other emitters)",
+          abs(total_kt - gas_kt) < 0.01, f"total={total_kt:.2f}, gas={gas_kt:.2f}")
     intens = (em.get("intensity_kg_per_mwh") or {}).get("total", 0.0)
-    _step(
-        "intensity > 0 and finite",
-        intens > 0 and intens < 5000,
-        f"got {intens:.2f} kg/MWh",
-    )
+    _step("intensity > 0 and finite",
+          intens > 0 and intens < 5000, f"got {intens:.2f} kg/MWh")
     # Per-period coverage.
     gas_pp = (by_carrier.get("gas") or {}).get("by_period") or {}
     has_any_period = any(k in gas_pp for k in ("2026", "2027", "2028"))
-    _step(
-        "gas has per-period breakdown", has_any_period, f"keys: {list(gas_pp.keys())}"
-    )
+    _step("gas has per-period breakdown", has_any_period,
+          f"keys: {list(gas_pp.keys())}")
 
 
 def test_economics_per_carrier_lcoe() -> None:
@@ -559,11 +470,8 @@ def test_economics_per_carrier_lcoe() -> None:
     payload = r.json()
     ec = payload.get("economics") or {}
     by_carrier = ec.get("by_carrier") or {}
-    _step(
-        "economics.by_carrier non-empty",
-        len(by_carrier) >= 2,
-        f"carriers: {list(by_carrier.keys())}",
-    )
+    _step("economics.by_carrier non-empty", len(by_carrier) >= 2,
+          f"carriers: {list(by_carrier.keys())}")
     if "solar" not in by_carrier or "gas" not in by_carrier:
         return  # something is structurally off
 
@@ -573,8 +481,8 @@ def test_economics_per_carrier_lcoe() -> None:
     # Both should have dispatch.
     solar_disp = solar["dispatch_gwh"]["total"]
     gas_disp = gas["dispatch_gwh"]["total"]
-    _step("solar dispatch_gwh > 0", solar_disp > 0, f"got {solar_disp:.2f}")
-    _step("gas dispatch_gwh > 0", gas_disp > 0, f"got {gas_disp:.2f}")
+    _step("solar dispatch_gwh > 0", solar_disp > 0,   f"got {solar_disp:.2f}")
+    _step("gas dispatch_gwh > 0",   gas_disp > 0,     f"got {gas_disp:.2f}")
 
     # Both LCOEs should be finite + positive. We can't assert solar < gas
     # ordering here: the test network only has 12 hours/period, so solar's
@@ -586,20 +494,17 @@ def test_economics_per_carrier_lcoe() -> None:
     # without bloating the QA runtime.
     solar_lcoe = solar["lcoe_eur_per_mwh"]["total"]
     gas_lcoe = gas["lcoe_eur_per_mwh"]["total"]
-    _step(
-        "solar LCOE finite + positive",
-        solar_lcoe > 0 and solar_lcoe < 1e6,
-        f"solar={solar_lcoe:.2f} €/MWh",
-    )
-    _step(
-        "gas LCOE finite + positive",
-        gas_lcoe > 0 and gas_lcoe < 1e6,
-        f"gas={gas_lcoe:.2f} €/MWh",
-    )
+    _step("solar LCOE finite + positive",
+          solar_lcoe > 0 and solar_lcoe < 1e6,
+          f"solar={solar_lcoe:.2f} €/MWh")
+    _step("gas LCOE finite + positive",
+          gas_lcoe > 0 and gas_lcoe < 1e6,
+          f"gas={gas_lcoe:.2f} €/MWh")
 
     # CAPEX: solar should have annuitised capex > 0 (the LP built it).
     solar_capex = solar["capex_meur"]["total"]
-    _step("solar capex_meur > 0", solar_capex > 0, f"got {solar_capex:.2f} M€")
+    _step("solar capex_meur > 0",
+          solar_capex > 0, f"got {solar_capex:.2f} M€")
 
 
 def test_unsolved_emissions_economics_empty() -> None:
@@ -616,15 +521,14 @@ def test_unsolved_emissions_economics_empty() -> None:
     if r.status_code != 200:
         return
     payload = r.json()
-    _step("emissions field present", isinstance(payload.get("emissions"), dict))
-    _step("economics field present", isinstance(payload.get("economics"), dict))
+    _step("emissions field present",  isinstance(payload.get("emissions"), dict))
+    _step("economics field present",  isinstance(payload.get("economics"), dict))
     em = payload.get("emissions") or {}
     ec = payload.get("economics") or {}
-    _step(
-        "unsolved emissions.total_kt.total == 0",
-        (em.get("total_kt") or {}).get("total", 0.0) == 0.0,
-    )
-    _step("unsolved economics.by_carrier is empty", (ec.get("by_carrier") or {}) == {})
+    _step("unsolved emissions.total_kt.total == 0",
+          (em.get("total_kt") or {}).get("total", 0.0) == 0.0)
+    _step("unsolved economics.by_carrier is empty",
+          (ec.get("by_carrier") or {}) == {})
 
 
 def _cleanup() -> None:

@@ -12,7 +12,6 @@ Math reference (gas: co2=0.2 t/MWh primary, eff=0.5 → 0.4 tCO2/MWh_out):
   Period 2025 @ 20 €/tCO2 → +8 €/MWh
   Period 2030 @ 50 €/tCO2 → +20 €/MWh
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -56,7 +55,6 @@ def _crashed(label: str, exc: BaseException) -> None:
     """
     _step(f"{label} ran without crashing", False, f"{type(exc).__name__}: {exc}")
 
-
 def _approx(a: float, b: float, abs_eps: float = 0.5) -> bool:
     return abs(a - b) <= abs_eps
 
@@ -73,16 +71,8 @@ def _build_network() -> pypsa.Network:
     n.add("Carrier", "gas", co2_emissions=0.2)
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=100.0)
-    n.add(
-        "Generator",
-        "thermal",
-        bus="B1",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=30.0,
-        capital_cost=0.0,
-        efficiency=0.5,
-    )
+    n.add("Generator", "thermal", bus="B1", carrier="gas",
+          p_nom=200.0, marginal_cost=30.0, capital_cost=0.0, efficiency=0.5)
     return n
 
 
@@ -104,17 +94,13 @@ def test_uniform_co2_price() -> None:
     n = _solve(cfg)
     # After solve, generators_t.marginal_cost should be EMPTY (scalar path).
     mc_t = n.generators_t.marginal_cost
-    _step(
-        "generators_t.marginal_cost is empty after uniform-price solve",
-        "thermal" not in mc_t.columns,
-        f"mc_t columns = {list(mc_t.columns)}",
-    )
+    _step("generators_t.marginal_cost is empty after uniform-price solve",
+          "thermal" not in mc_t.columns,
+          f"mc_t columns = {list(mc_t.columns)}")
     # n.generators.marginal_cost should be back to the original 30 (restore happened).
-    _step(
-        "generators.marginal_cost restored to original (30.0)",
-        _approx(float(n.generators.at["thermal", "marginal_cost"]), 30.0),
-        f"got {n.generators.at['thermal', 'marginal_cost']}",
-    )
+    _step("generators.marginal_cost restored to original (30.0)",
+          _approx(float(n.generators.at["thermal", "marginal_cost"]), 30.0),
+          f"got {n.generators.at['thermal', 'marginal_cost']}")
 
 
 def test_per_period_overrides() -> None:
@@ -127,17 +113,13 @@ def test_per_period_overrides() -> None:
     n = _solve(cfg)
     # Post-solve restore should clear the time-varying column.
     mc_t_after = n.generators_t.marginal_cost
-    _step(
-        "generators_t.marginal_cost cleared after per-period solve",
-        "thermal" not in mc_t_after.columns,
-        f"mc_t columns = {list(mc_t_after.columns)}",
-    )
+    _step("generators_t.marginal_cost cleared after per-period solve",
+          "thermal" not in mc_t_after.columns,
+          f"mc_t columns = {list(mc_t_after.columns)}")
     # And the scalar marginal_cost stays at the original 30.
-    _step(
-        "generators.marginal_cost still original (30.0)",
-        _approx(float(n.generators.at["thermal", "marginal_cost"]), 30.0),
-        f"got {n.generators.at['thermal', 'marginal_cost']}",
-    )
+    _step("generators.marginal_cost still original (30.0)",
+          _approx(float(n.generators.at["thermal", "marginal_cost"]), 30.0),
+          f"got {n.generators.at['thermal', 'marginal_cost']}")
 
 
 def test_partial_dict_falls_back() -> None:
@@ -152,12 +134,11 @@ def test_partial_dict_falls_back() -> None:
     # We can't easily inspect the in-LP marginal_cost values post-restore, but
     # we CAN check the log surfaced both periods in the phase message.
     # For this test: just verify the solve completed and the restore worked.
-    _step("partial-dict solve completed", True, "ok")
-    _step(
-        "scalar marginal_cost restored",
-        _approx(float(n.generators.at["thermal", "marginal_cost"]), 30.0),
-        f"got {n.generators.at['thermal', 'marginal_cost']}",
-    )
+    _step("partial-dict solve completed",
+          True, "ok")
+    _step("scalar marginal_cost restored",
+          _approx(float(n.generators.at["thermal", "marginal_cost"]), 30.0),
+          f"got {n.generators.at['thermal', 'marginal_cost']}")
 
 
 def test_flat_network_ignores_dict() -> None:
@@ -167,16 +148,8 @@ def test_flat_network_ignores_dict() -> None:
     n.add("Carrier", "gas", co2_emissions=0.2)
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=100.0)
-    n.add(
-        "Generator",
-        "thermal",
-        bus="B1",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=30.0,
-        capital_cost=0.0,
-        efficiency=0.5,
-    )
+    n.add("Generator", "thermal", bus="B1", carrier="gas",
+          p_nom=200.0, marginal_cost=30.0, capital_cost=0.0, efficiency=0.5)
     cfg = SolverConfig(
         co2_price=0.0,
         co2_price_per_period={"2025": 99.0},  # dict ignored on flat
@@ -186,34 +159,24 @@ def test_flat_network_ignores_dict() -> None:
     stop = threading.Event()
     log_q: queue.SimpleQueue = queue.SimpleQueue()
     status, condition = run_simulation(cfg, n, lock, stop, log_q)
-    _step(
-        "flat-network solve succeeds when dict is set",
-        status in ("ok", "optimal"),
-        f"status={status} condition={condition}",
-    )
+    _step("flat-network solve succeeds when dict is set",
+          status in ("ok", "optimal"),
+          f"status={status} condition={condition}")
     # marginal_cost should be the original 30 — neither uniform nor per-period
     # was applied (uniform is 0; per-period dict ignored on flat).
-    _step(
-        "generators.marginal_cost untouched (=30.0)",
-        _approx(float(n.generators.at["thermal", "marginal_cost"]), 30.0),
-        f"got {n.generators.at['thermal', 'marginal_cost']}",
-    )
+    _step("generators.marginal_cost untouched (=30.0)",
+          _approx(float(n.generators.at["thermal", "marginal_cost"]), 30.0),
+          f"got {n.generators.at['thermal', 'marginal_cost']}")
 
 
 def main() -> int:
-    for fn in (
-        test_uniform_co2_price,
-        test_per_period_overrides,
-        test_partial_dict_falls_back,
-        test_flat_network_ignores_dict,
-    ):
+    for fn in (test_uniform_co2_price, test_per_period_overrides,
+               test_partial_dict_falls_back, test_flat_network_ignores_dict):
         try:
             fn()
         except Exception as e:
             _crashed("scenario", e)
-            import traceback
-
-            traceback.print_exc()
+            import traceback; traceback.print_exc()
     print()
     print("=" * 60)
     print(f"Total: {PASS + FAIL}  Pass: {PASS}  Fail: {FAIL}")

@@ -25,7 +25,6 @@ The network here is hand-built rather than solved: every quantity below is
 chosen so the expected euro figures can be written down in the assertions
 instead of being read back from whatever the solver happened to produce.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -60,14 +59,9 @@ def _solved_link_network() -> pypsa.Network:
     n.add("Bus", "h2", carrier="H2")
     n.add("Carrier", "H2")
     n.add(
-        "Link",
-        "Electrolyzer 1",
-        bus0="elec",
-        bus1="h2",
-        carrier="H2",
-        efficiency=0.5,
-        p_nom=200.0,
-        marginal_cost=10.0,
+        "Link", "Electrolyzer 1",
+        bus0="elec", bus1="h2", carrier="H2",
+        efficiency=0.5, p_nom=200.0, marginal_cost=10.0,
         capital_cost=1000.0 * 8760.0 / 2,  # annual; 1000 €/MW for 2 modelled hours
     )
     # A generator keeps the dispatch-freshness gate honest: it checks every
@@ -192,17 +186,8 @@ def test_a_multi_output_link_counts_every_port_it_delivers_to():
     n.set_snapshots(pd.date_range("2030-01-01", periods=1, freq="h"))
     for b in ("gas", "elec", "heat", "spare"):
         n.add("Bus", b)
-    n.add(
-        "Link",
-        "CHP",
-        bus0="gas",
-        bus1="elec",
-        bus2="heat",
-        efficiency=0.6,
-        efficiency2=0.4,
-        p_nom=100.0,
-        capital_cost=0.0,
-    )
+    n.add("Link", "CHP", bus0="gas", bus1="elec", bus2="heat",
+          efficiency=0.6, efficiency2=0.4, p_nom=100.0, capital_cost=0.0)
     n.add("Generator", "G", bus="gas", p_nom=500.0)
 
     sns = n.snapshots
@@ -213,8 +198,7 @@ def test_a_multi_output_link_counts_every_port_it_delivers_to():
     n.generators["p_nom_opt"] = 500.0
     n.generators_t["p"] = pd.DataFrame({"G": [100.0]}, index=sns)
     n.buses_t["marginal_price"] = pd.DataFrame(
-        {"gas": [30.0], "elec": [100.0], "heat": [20.0], "spare": [0.0]},
-        index=sns,
+        {"gas": [30.0], "elec": [100.0], "heat": [20.0], "spare": [0.0]}, index=sns,
     )
     n._objective = 0.0
 

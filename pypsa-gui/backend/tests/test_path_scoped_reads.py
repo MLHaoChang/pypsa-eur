@@ -19,7 +19,6 @@ while it's the live network, then install A as the live network again; B then
 exists only on disk (NOT in `PyPSAService._contexts`), exercising the
 hydrate-and-register path.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -34,9 +33,8 @@ def _bus_network(bus_name: str) -> pypsa.Network:
     n.set_snapshots(pd.date_range("2025-01-01", periods=4, freq="h"))
     n.add("Bus", bus_name)
     n.add("Load", "L1", bus=bus_name, p_set=100.0)
-    n.add(
-        "Generator", "gas", bus=bus_name, carrier="gas", p_nom=200.0, marginal_cost=50.0
-    )
+    n.add("Generator", "gas", bus=bus_name, carrier="gas",
+          p_nom=200.0, marginal_cost=50.0)
     return n
 
 
@@ -80,8 +78,8 @@ def _put_A_and_B_on_disk(client, install_network):
 
 
 def test_path_scoped_read_targets_named_project_not_active(
-    client, install_network, tmp_projects_dir, registry_key_for, session_ctx
-):
+    client, install_network, tmp_projects_dir, registry_key_for
+, session_ctx):
     a_bus, b_bus = _put_A_and_B_on_disk(client, install_network)
     assert session_ctx(client).registry_key == registry_key_for("A")
 
@@ -99,8 +97,8 @@ def test_path_scoped_read_targets_named_project_not_active(
 
 
 def test_path_scoped_reads_do_not_move_active(
-    client, install_network, tmp_projects_dir, registry_key_for, session_ctx
-):
+    client, install_network, tmp_projects_dir, registry_key_for
+, session_ctx):
     _put_A_and_B_on_disk(client, install_network)
     key_a = registry_key_for("A")
     assert session_ctx(client).registry_key == key_a
@@ -119,8 +117,8 @@ def test_path_scoped_reads_do_not_move_active(
 
 
 def test_path_scoped_read_makes_target_resident(
-    client, install_network, tmp_projects_dir, registry_key_for, session_ctx
-):
+    client, install_network, tmp_projects_dir, registry_key_for
+, session_ctx):
     _put_A_and_B_on_disk(client, install_network)
     key_a, key_b = registry_key_for("A"), registry_key_for("B")
     # B is on disk but not resident yet (save doesn't register into _contexts).
@@ -140,8 +138,8 @@ def test_path_scoped_read_makes_target_resident(
 
 
 def test_path_scoped_meta_reflects_target_project(
-    client, install_network, tmp_projects_dir, registry_key_for, session_ctx
-):
+    client, install_network, tmp_projects_dir, registry_key_for
+, session_ctx):
     _put_A_and_B_on_disk(client, install_network)
 
     mb = client.get("/api/projects/B/network/meta")
@@ -166,9 +164,7 @@ def test_shim_reads_stay_active(client, install_network, tmp_projects_dir, sessi
     assert client.get("/api/network/meta").json()["loaded_project"] == "A"
 
 
-def test_unknown_project_returns_404(
-    client, install_network, tmp_projects_dir, session_ctx
-):
+def test_unknown_project_returns_404(client, install_network, tmp_projects_dir, session_ctx):
     install_network(_bus_network("A_BUS"), name="A")
     _save_project(client, "A")
     r = client.get("/api/projects/DoesNotExist/network/buses")
@@ -178,8 +174,8 @@ def test_unknown_project_returns_404(
 
 
 def test_hostile_project_id_is_indistinguishable_from_absent(
-    client, install_network, tmp_projects_dir, session_ctx
-):
+    client, install_network, tmp_projects_dir
+, session_ctx):
     """
     Was `test_bad_project_id_returns_400`; Step 0a changed the contract.
 
@@ -205,8 +201,8 @@ def test_hostile_project_id_is_indistinguishable_from_absent(
 
 
 def test_unknown_component_class_returns_4xx(
-    client, install_network, tmp_projects_dir, session_ctx
-):
+    client, install_network, tmp_projects_dir
+, session_ctx):
     install_network(_bus_network("A_BUS"), name="A")
     _save_project(client, "A")
     r = client.get("/api/projects/A/network/wombats")
@@ -218,8 +214,8 @@ def test_unknown_component_class_returns_4xx(
 
 
 def test_path_scoped_serves_multiple_component_classes(
-    client, install_network, tmp_projects_dir, session_ctx
-):
+    client, install_network, tmp_projects_dir
+, session_ctx):
     _put_A_and_B_on_disk(client, install_network)
     # Generators + loads come back for the target project; links (none) is [].
     gens = client.get("/api/projects/B/network/generators")

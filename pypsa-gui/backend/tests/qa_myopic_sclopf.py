@@ -19,7 +19,6 @@ Verifies:
 Sanity-only. Doesn't probe LP correctness of contingency constraints —
 PyPSA's own tests cover that.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -68,7 +67,6 @@ def _crashed(label: str, exc: BaseException) -> None:
     """
     _step(f"{label} ran without crashing", False, f"{type(exc).__name__}: {exc}")
 
-
 def _build_two_bus_two_line_network(
     line2_build_year: int = 2025,
 ) -> pypsa.Network:
@@ -100,67 +98,22 @@ def _build_two_bus_two_line_network(
     # `_run_myopic_foresight` otherwise skips iterations where nothing
     # is extendable, and we'd never exercise the SCLOPF dispatch branch
     # for those iterations.
-    n.add(
-        "Generator",
-        "Gen_B1_2026",
-        bus="B1",
-        carrier="gas",
-        p_nom=10.0,
-        p_nom_extendable=True,
-        p_nom_max=200.0,
-        capital_cost=1000.0,
-        marginal_cost=30.0,
-        efficiency=1.0,
-        build_year=2026,
-        lifetime=1,
-    )
-    n.add(
-        "Generator",
-        "Gen_B1_2027",
-        bus="B1",
-        carrier="gas",
-        p_nom=10.0,
-        p_nom_extendable=True,
-        p_nom_max=200.0,
-        capital_cost=1000.0,
-        marginal_cost=30.0,
-        efficiency=1.0,
-        build_year=2027,
-        lifetime=1,
-    )
-    n.add(
-        "Generator",
-        "Gen_B2",
-        bus="B2",
-        carrier="gas",
-        p_nom=50.0,
-        marginal_cost=50.0,
-        efficiency=1.0,
-    )
+    n.add("Generator", "Gen_B1_2026", bus="B1", carrier="gas",
+          p_nom=10.0, p_nom_extendable=True, p_nom_max=200.0,
+          capital_cost=1000.0, marginal_cost=30.0, efficiency=1.0,
+          build_year=2026, lifetime=1)
+    n.add("Generator", "Gen_B1_2027", bus="B1", carrier="gas",
+          p_nom=10.0, p_nom_extendable=True, p_nom_max=200.0,
+          capital_cost=1000.0, marginal_cost=30.0, efficiency=1.0,
+          build_year=2027, lifetime=1)
+    n.add("Generator", "Gen_B2", bus="B2", carrier="gas",
+          p_nom=50.0, marginal_cost=50.0, efficiency=1.0)
     n.add("Load", "L_B2", bus="B2", p_set=60.0)
     # Two parallel lines so N-1 of either still allows transit.
-    n.add(
-        "Line",
-        "L1",
-        bus0="B1",
-        bus1="B2",
-        x=0.01,
-        r=0.001,
-        s_nom=100.0,
-        build_year=2025,
-        lifetime=20,
-    )
-    n.add(
-        "Line",
-        "L2",
-        bus0="B1",
-        bus1="B2",
-        x=0.01,
-        r=0.001,
-        s_nom=100.0,
-        build_year=line2_build_year,
-        lifetime=20,
-    )
+    n.add("Line", "L1", bus0="B1", bus1="B2", x=0.01, r=0.001,
+          s_nom=100.0, build_year=2025, lifetime=20)
+    n.add("Line", "L2", bus0="B1", bus1="B2", x=0.01, r=0.001,
+          s_nom=100.0, build_year=line2_build_year, lifetime=20)
     return n
 
 
@@ -387,20 +340,10 @@ def test_sclopf_with_curtailment_cost_and_limited_foresight() -> None:
     n.add("Carrier", "solar", co2_emissions=0.0)
     # 3 snapshots/day × 2 periods = 6 snapshots total; representative slice
     # is whatever lf_aggregate_future selects from period 2.
-    n.add(
-        "Generator",
-        "Solar",
-        bus="B1",
-        carrier="solar",
-        p_nom=20.0,
-        p_nom_extendable=True,
-        p_nom_max=200.0,
-        capital_cost=2000.0,
-        marginal_cost=0.0,
-        efficiency=1.0,
-        build_year=2025,
-        lifetime=30,
-    )
+    n.add("Generator", "Solar", bus="B1", carrier="solar",
+          p_nom=20.0, p_nom_extendable=True, p_nom_max=200.0,
+          capital_cost=2000.0, marginal_cost=0.0, efficiency=1.0,
+          build_year=2025, lifetime=30)
     # curtailment_cost is a custom column the GUI adds via the network
     # router; add it directly here.
     n.generators.loc["Solar", "curtailment_cost"] = 100.0
@@ -502,20 +445,10 @@ def test_horizon_vs_current_period_log_difference() -> None:
     n = _build_two_bus_two_line_network()
     # Match test 9's setup: a tiny Solar so the contingency LP has slack.
     n.add("Carrier", "solar", co2_emissions=0.0)
-    n.add(
-        "Generator",
-        "Solar",
-        bus="B1",
-        carrier="solar",
-        p_nom=20.0,
-        p_nom_extendable=True,
-        p_nom_max=200.0,
-        capital_cost=2000.0,
-        marginal_cost=0.0,
-        efficiency=1.0,
-        build_year=2025,
-        lifetime=30,
-    )
+    n.add("Generator", "Solar", bus="B1", carrier="solar",
+          p_nom=20.0, p_nom_extendable=True, p_nom_max=200.0,
+          capital_cost=2000.0, marginal_cost=0.0, efficiency=1.0,
+          build_year=2025, lifetime=30)
     cfg = SolverConfig(
         solve_strategy="myopic",
         multi_investment_periods=True,
@@ -613,11 +546,7 @@ def test_regression_objective_close_to_plain_myopic() -> None:
     stop = threading.Event()
     log_q1: queue.SimpleQueue = queue.SimpleQueue()
     status1, _ = run_simulation(cfg_plain, n1, lock, stop, log_q1)
-    obj_plain = (
-        float(n1.objective)
-        if hasattr(n1, "objective") and n1.objective is not None
-        else None
-    )
+    obj_plain = float(n1.objective) if hasattr(n1, "objective") and n1.objective is not None else None
 
     n2 = _build_two_bus_two_line_network()
     PyPSAService.set_network(n2)
@@ -630,11 +559,7 @@ def test_regression_objective_close_to_plain_myopic() -> None:
     )
     log_q2: queue.SimpleQueue = queue.SimpleQueue()
     status2, _ = run_simulation(cfg_sclopf, n2, PyPSAService.get_lock(), stop, log_q2)
-    obj_sclopf = (
-        float(n2.objective)
-        if hasattr(n2, "objective") and n2.objective is not None
-        else None
-    )
+    obj_sclopf = float(n2.objective) if hasattr(n2, "objective") and n2.objective is not None else None
 
     _step("plain myopic solved", status1 == "ok")
     _step("sclopf+myopic solved", status2 == "ok")
@@ -646,9 +571,8 @@ def test_regression_objective_close_to_plain_myopic() -> None:
             f"plain={obj_plain:.2f}, sclopf={obj_sclopf:.2f}, rel_gap={rel:.4f}",
         )
     else:
-        _step(
-            "both objectives non-null", False, f"plain={obj_plain}, sclopf={obj_sclopf}"
-        )
+        _step("both objectives non-null", False,
+              f"plain={obj_plain}, sclopf={obj_sclopf}")
 
 
 def main() -> int:
@@ -670,9 +594,7 @@ def main() -> int:
             fn()
         except Exception as e:
             _crashed("scenario", e)
-            import traceback
-
-            traceback.print_exc()
+            import traceback; traceback.print_exc()
     print()
     print("=" * 60)
     print(f"Total: {PASS + FAIL}  Pass: {PASS}  Fail: {FAIL}")

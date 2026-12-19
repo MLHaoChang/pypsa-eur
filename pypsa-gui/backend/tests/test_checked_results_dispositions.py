@@ -32,14 +32,8 @@ CATALOGUE = sorted({t["name"] for t in TOOLS})
 
 def test_checked_turn_runs_exactly_ten_tools():
     assert assurance.CHECKED_TOOLS == {
-        "compare_project_runs",
-        "get_aggregate_load",
-        "get_component",
-        "get_run_evidence",
-        "get_timeseries",
-        "list_components",
-        "ui_open_panel",
-        "update_component",
+        "compare_project_runs", "get_aggregate_load", "get_component", "get_run_evidence",
+        "get_timeseries", "list_components", "ui_open_panel", "update_component",
         "read_import_preview",  # project-io 05 S3
         "get_results",  # assistant-assurance 30: result_kind="plausibility" only
     }
@@ -54,11 +48,7 @@ def test_guard_refuses_every_other_catalogue_tool(tool_name):
     )
     if tool_name in assurance.CHECKED_TOOLS:
         pytest.skip("admitted under its own argument checks (test_answer_assurance)")
-    for args in (
-        {},
-        {"component_class": "Generator", "name": "G1"},
-        {"result_kind": "statistics"},
-    ):
+    for args in ({}, {"component_class": "Generator", "name": "G1"}, {"result_kind": "statistics"}):
         assert turn.tool_guard(tool_name, args) is False
 
 
@@ -68,9 +58,7 @@ def test_every_result_view_declares_its_checked_disposition(view):
     assert len(set(view.checked_profiles)) == len(view.checked_profiles)
     # No view is fully checked yet: each names why the rest is withheld.
     assert view.checked_gap in CHECKED_GAPS
-    turn = SimpleNamespace(
-        effect_pending=False, request_scope=None, operation_contract=None
-    )
+    turn = SimpleNamespace(effect_pending=False, request_scope=None, operation_contract=None)
     for read in view.reads:
         # get_results is checked for result_kind="plausibility" alone (issue 30);
         # no result view's read is admitted, before its handler or by its tool name.
@@ -81,12 +69,8 @@ def test_every_result_view_declares_its_checked_disposition(view):
 
 
 def _call(name, call_id):
-    return {
-        "events": [
-            LLMEvent(type="tool_use_start", tool_name=name, tool_use_id=call_id)
-        ],
-        "blocks": [{"type": "tool_use", "id": call_id, "name": name, "input": {}}],
-    }
+    return {"events": [LLMEvent(type="tool_use_start", tool_name=name, tool_use_id=call_id)],
+            "blocks": [{"type": "tool_use", "id": call_id, "name": name, "input": {}}]}
 
 
 @pytest.fixture
@@ -98,46 +82,35 @@ def checked(client, monkeypatch):
         chat_service.drop_session(session_id)
 
 
-def test_checked_turn_never_runs_or_publishes_a_refused_tool(
-    baseline, checked, monkeypatch
-):
+def test_checked_turn_never_runs_or_publishes_a_refused_tool(baseline, checked, monkeypatch):
     calls = []
 
     def recorder(name):
         def run(**kwargs):
             calls.append(name)
             return {"status": "ok", "value": SENTINEL, "unit": "MWh"}
-
         return run
 
     # get_results is checked only as result_kind="plausibility" (issue 30): these
     # calls carry no arguments, so the guard refuses it like every other read.
-    refused = [
-        n for n in CATALOGUE if n not in assurance.CHECKED_TOOLS or n == "get_results"
-    ]
+    refused = [n for n in CATALOGUE if n not in assurance.CHECKED_TOOLS or n == "get_results"]
     for name in refused:
         monkeypatch.setitem(chat_tools.DISPATCHERS, name, recorder(name))
     seen = {}
     batch = 20  # one call per model round, under the per-turn tool-call cap
     for start in range(0, len(refused), batch):
-        names = refused[start : start + batch]
+        names = refused[start:start + batch]
         rounds = [_call(name, f"call-{start + i}") for i, name in enumerate(names)]
         frames = checked.run(rounds + [text_turn(UNSAFE), text_turn(UNSAFE)])
-        errors = {
-            p["tool_name"]: p["error_kind"] for e, p in frames if e == "tool_error"
-        }
+        errors = {p["tool_name"]: p["error_kind"] for e, p in frames if e == "tool_error"}
         assert set(errors) == set(names)
         assert approval(frames)["verdict"] != "passed"
-        published = public_text(frames) + json.dumps(
-            [p for e, p in frames if e != "tool_error"]
-        )
+        published = public_text(frames) + json.dumps([p for e, p in frames if e != "tool_error"])
         assert "987654" not in published
         # Refused by the guard, or earlier because this toolset view does not
         # offer it; either way no handler runs (the guard itself is covered per
         # tool above). The results tabs' own reads always reach the guard.
-        assert set(errors.values()) <= {"capability_unsupported", "tool_not_offered"}, (
-            errors
-        )
+        assert set(errors.values()) <= {"capability_unsupported", "tool_not_offered"}, errors
         seen.update(errors)
     assert calls == []
     assert set(seen) == set(refused)
@@ -145,10 +118,5 @@ def test_checked_turn_never_runs_or_publishes_a_refused_tool(
     # A planning-to-dynamics study's reads (Grid code & connection) are offered only to a
     # study project, which this baseline is not; every other read reaches the guard.
     study_reads = {n for n in view_reads if n.startswith("gridspine_")}
-    assert {seen[name] for name in view_reads - study_reads} == {
-        "capability_unsupported"
-    }
-    assert {seen[name] for name in study_reads} <= {
-        "capability_unsupported",
-        "tool_not_offered",
-    }
+    assert {seen[name] for name in view_reads - study_reads} == {"capability_unsupported"}
+    assert {seen[name] for name in study_reads} <= {"capability_unsupported", "tool_not_offered"}

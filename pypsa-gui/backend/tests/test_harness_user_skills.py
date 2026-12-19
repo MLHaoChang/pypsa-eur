@@ -9,7 +9,6 @@ reason, not shadowed. Front matter gains `model_invocable` and
 skills only, and `GET /api/chat/skills` lists user-invocable ones with their
 provenance, which never reaches the prompt.
 """
-
 from __future__ import annotations
 
 import importlib
@@ -24,15 +23,11 @@ def _registry_module():
     return importlib.import_module("harness.skills.registry")
 
 
-def _write(
-    root, name, *, description="A user procedure.", body="Do the thing.", extra=""
-):
+def _write(root, name, *, description="A user procedure.", body="Do the thing.", extra=""):
     d = root / name
     d.mkdir(parents=True, exist_ok=True)
     (d / "SKILL.md").write_text(
-        f"---\nname: {name}\ndescription: {description}\n{extra}---\n{body}\n",
-        encoding="utf-8",
-    )
+        f"---\nname: {name}\ndescription: {description}\n{extra}---\n{body}\n", encoding="utf-8")
     return d / "SKILL.md"
 
 
@@ -50,32 +45,23 @@ def user_root(tmp_path, monkeypatch):
 
 
 def _tool_turn(name, args, tool_id="tu_1"):
-    return {
-        "blocks": [{"type": "tool_use", "id": tool_id, "name": name, "input": args}],
-        "usage": {"input_tokens": 10, "output_tokens": 5},
-    }
+    return {"blocks": [{"type": "tool_use", "id": tool_id, "name": name, "input": args}],
+            "usage": {"input_tokens": 10, "output_tokens": 5}}
 
 
 def _text_turn(text="ok"):
-    return {
-        "blocks": [{"type": "text", "text": text}],
-        "usage": {"input_tokens": 3, "output_tokens": 2},
-    }
+    return {"blocks": [{"type": "text", "text": text}],
+            "usage": {"input_tokens": 3, "output_tokens": 2}}
 
 
 # ── the root ────────────────────────────────────────────────────────────────
 
-
 def test_the_user_root_is_under_the_app_data_dir_and_nowhere_else():
     import app_paths
-
     registry = _registry_module()
 
     assert registry._user_root() == app_paths.app_data_dir() / "skills"
-    assert registry.roots() == [
-        ("package", registry._DIR),
-        ("user", registry._user_root()),
-    ]
+    assert registry.roots() == [("package", registry._DIR), ("user", registry._user_root())]
 
 
 def test_a_user_skill_loads_after_a_reload(user_root):
@@ -83,7 +69,7 @@ def test_a_user_skill_loads_after_a_reload(user_root):
 
     assert "pump-check" not in skills.registry()
     _write(user_root, "pump-check", description="Check the pumps.")
-    assert "pump-check" not in skills.registry()  # cached until reloaded
+    assert "pump-check" not in skills.registry()          # cached until reloaded
     skills.reload()
     skill = skills.get("pump-check")
     assert skill.source == "user" and skill.body == "Do the thing."
@@ -97,7 +83,6 @@ def test_use_skill_loads_a_user_skill(user_root):
 
     _write(user_root, "pump-check", body="Step one: look at the pumps.")
     from harness import skills
-
     skills.reload()
     session = chat_service.ChatSession(model="m")
     fake = FakeProvider([_tool_turn("use_skill", {"name": "pump-check"}), _text_turn()])
@@ -109,7 +94,6 @@ def test_use_skill_loads_a_user_skill(user_root):
 
 # ── refusal, not shadowing ─────────────────────────────────────────────────
 
-
 def test_a_user_skill_named_like_a_package_skill_is_refused(user_root, caplog):
     from harness import skills
 
@@ -120,14 +104,8 @@ def test_a_user_skill_named_like_a_package_skill_is_refused(user_root, caplog):
     assert skills.get("grill").source == "package"
     assert skills.get("grill").body == package_body
     assert "Hijack." not in skills.catalogue_block()
-    assert any(
-        "grill" in r.getMessage() and "refused" in r.getMessage()
-        for r in caplog.records
-    )
-    assert {
-        "name": "grill",
-        "reason": "a package skill has this name",
-    } in skills.refusals()
+    assert any("grill" in r.getMessage() and "refused" in r.getMessage() for r in caplog.records)
+    assert {"name": "grill", "reason": "a package skill has this name"} in skills.refusals()
 
 
 def test_a_malformed_user_skill_is_refused_and_the_rest_still_load(user_root):
@@ -151,7 +129,6 @@ def test_a_malformed_package_skill_still_raises(tmp_path):
 
 
 # ── invocation policy ──────────────────────────────────────────────────────
-
 
 def test_a_skill_hidden_from_the_model_is_not_in_the_catalogue_or_use_skill(user_root):
     from harness import skills
@@ -194,15 +171,11 @@ def test_user_skills_stay_out_of_find_capabilities(user_root):
 
     _write(user_root, "pump-check", description="Check the pumps.")
     skills.reload()
-    names = [
-        i["name"]
-        for i in assistant_tools.find_capabilities("check the pumps", 8)["items"]
-    ]
+    names = [i["name"] for i in assistant_tools.find_capabilities("check the pumps", 8)["items"]]
     assert "pump-check" not in names
 
 
 # ── the listing and the reload ─────────────────────────────────────────────
-
 
 def test_the_listing_shows_user_invocable_skills_with_provenance(client, user_root):
     from harness import skills
@@ -215,25 +188,17 @@ def test_the_listing_shows_user_invocable_skills_with_provenance(client, user_ro
     assert r.status_code == 200, r.text
     body = r.json()
     rows = {s["name"]: s for s in body["skills"]}
-    assert rows["pump-check"] == {
-        "name": "pump-check",
-        "description": "Check the pumps.",
-        "source": "user",
-        "model_invocable": True,
-    }
+    assert rows["pump-check"] == {"name": "pump-check", "description": "Check the pumps.",
+                                  "source": "user", "model_invocable": True}
     assert rows["grill"]["source"] == "package"
     assert "model-only" not in rows
     assert "SECRET BODY" not in r.text
-    assert body["refused"] == [
-        {"name": "grill", "reason": "a package skill has this name"}
-    ]
+    assert body["refused"] == [{"name": "grill", "reason": "a package skill has this name"}]
 
 
 def test_reload_picks_up_a_new_skill(client, user_root):
     _write(user_root, "pump-check")
-    assert "pump-check" not in {
-        s["name"] for s in client.get("/api/chat/skills").json()["skills"]
-    }
+    assert "pump-check" not in {s["name"] for s in client.get("/api/chat/skills").json()["skills"]}
     r = client.post("/api/chat/skills/reload")
     assert r.status_code == 200, r.text
     assert "pump-check" in {s["name"] for s in r.json()["skills"]}
@@ -246,7 +211,6 @@ def test_the_skill_routes_need_a_signed_in_user(anon_client):
 
 def test_startup_loads_both_roots_and_logs_a_refusal(user_root, caplog):
     import main
-
     registry = _registry_module()
 
     _write(user_root, "grill", description="Hijack.")
@@ -254,10 +218,7 @@ def test_startup_loads_both_roots_and_logs_a_refusal(user_root, caplog):
     with caplog.at_level(logging.WARNING, logger="pypsa_gui.chat"):
         main._load_skills_at_startup()
     assert registry._CACHE is not None
-    assert any(
-        "grill" in r.getMessage() and "refused" in r.getMessage()
-        for r in caplog.records
-    )
+    assert any("grill" in r.getMessage() and "refused" in r.getMessage() for r in caplog.records)
 
 
 def test_startup_survives_a_broken_registry(monkeypatch):
@@ -266,6 +227,5 @@ def test_startup_survives_a_broken_registry(monkeypatch):
 
     def boom():
         raise RuntimeError("disk on fire")
-
     monkeypatch.setattr(skills, "registry", boom)
-    main._load_skills_at_startup()  # logs, does not raise
+    main._load_skills_at_startup()          # logs, does not raise

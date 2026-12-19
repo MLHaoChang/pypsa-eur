@@ -9,7 +9,6 @@ kept, so weekdays shift by one day) and taken as 2030 real money: an assumption 
 states apart from the observed values. The price–weather correlation is not preserved: the
 prices are 2024's, the profiles synthetic.
 """
-
 from __future__ import annotations
 
 import hashlib
@@ -53,12 +52,8 @@ def test_the_re_dated_series_is_the_source_hour_for_hour(name):
     assert out.index.equals(M.snapshots())
     np.testing.assert_array_equal(out.to_numpy(), kept.to_numpy())
     # Hour of year and UTC hour kept: 1 Mar 2024 00:00 lands on 1 Mar 2030 00:00.
-    assert (
-        out[pd.Timestamp("2030-03-01 00:00")] == src[pd.Timestamp("2024-03-01 00:00")]
-    )
-    assert (
-        out[pd.Timestamp("2030-12-31 23:00")] == src[pd.Timestamp("2024-12-31 23:00")]
-    )
+    assert out[pd.Timestamp("2030-03-01 00:00")] == src[pd.Timestamp("2024-03-01 00:00")]
+    assert out[pd.Timestamp("2030-12-31 23:00")] == src[pd.Timestamp("2024-12-31 23:00")]
     shipped = _shipped()[name].series
     np.testing.assert_array_equal(shipped.to_numpy(), out.to_numpy())
     assert shipped.index.equals(out.index)
@@ -81,21 +76,11 @@ def test_the_observed_series_carry_their_attribution_and_fit_the_finance():
         meta = shipped[name].meta
         assert spec["attribution"] in meta["source"] and "CC BY 4.0" in meta["source"]
         assert "illustrative" not in meta["notes"]
-        assert TS.note_values(meta) == {
-            "currency": "EUR",
-            "price_basis": "real",
-            "currency_year": "2030",
-            "region": spec["region"],
-            "source_time_basis": "UTC",
-        }
-        for words in (
-            "observed 2024",
-            "data changed",
-            "29 feb dropped",
-            "weekdays shift",
-            "2030 real money (assumed)",
-            "price–weather correlation not preserved",
-        ):
+        assert TS.note_values(meta) == {"currency": "EUR", "price_basis": "real",
+                                        "currency_year": "2030", "region": spec["region"],
+                                        "source_time_basis": "UTC"}
+        for words in ("observed 2024", "data changed", "29 feb dropped", "weekdays shift",
+                      "2030 real money (assumed)", "price–weather correlation not preserved"):
             assert words in meta["description"].lower(), (name, words)
         assert shipped[name].targets == ()
     assert TS.basis_conflicts(list(shipped.values()), fin) == []
@@ -116,16 +101,13 @@ def test_the_ledger_states_the_observed_values_and_the_re_dating_apart():
     red = rows["observed prices re-dated to 2030"]
     assert red["source"] == "assumed"
     assert "2030 real money" in red["note"]
-    assert (
-        "price–weather correlation not preserved: prices are 2024, the profiles are "
-        "synthetic" in red["note"]
-    )
+    assert "price–weather correlation not preserved: prices are 2024, the profiles are " \
+           "synthetic" in red["note"]
 
 
 @pytest.mark.live_solve
-def test_create_mints_all_five_and_an_observed_one_binds_and_solves(
-    client, tmp_projects_dir, bound_ctx
-):
+def test_create_mints_all_five_and_an_observed_one_binds_and_solves(client, tmp_projects_dir,
+                                                                    bound_ctx):
     """Created, the project's Library holds the three shapes and the two observed years; the
     export price swapped to the SMARD year (the 7a picker) binds on the export Link, and the
     solve prices the export with it."""
@@ -142,27 +124,17 @@ def test_create_mints_all_five_and_an_observed_one_binds_and_solves(
     def change(com):
         com["export_price_ref"] = listed["ipp_da_smard_2024"]
         return lambda c: c["export_price_ref"]["id"]
-
     assert _edit_commercial(change)(client) == "ipp_da_smard_2024"
     want = M.observed_series("ipp_da_smard_2024").to_numpy()
     with bound_ctx(client):
         n = PyPSAService.get_network()
-        np.testing.assert_allclose(
-            n.links_t[LP.EXPORT_PRICE_ATTR]["grid_export"].to_numpy(), want
-        )
+        np.testing.assert_allclose(n.links_t[LP.EXPORT_PRICE_ATTR]["grid_export"].to_numpy(), want)
         cfg = sim_router._state["solver_config"]
-        status, cond = run_simulation(
-            cfg,
-            n,
-            PyPSAService.get_lock(),
-            threading.Event(),
-            queue.SimpleQueue(),
-            state_update=lambda **k: None,
-        )
+        status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
+                                      queue.SimpleQueue(), state_update=lambda **k: None)
         assert status in ("ok", "optimal"), (status, cond)
-        np.testing.assert_allclose(
-            n.links_t[LP.EXPORT_PRICE_ATTR]["grid_export"].to_numpy(), want
-        )
+        np.testing.assert_allclose(n.links_t[LP.EXPORT_PRICE_ATTR]["grid_export"].to_numpy(),
+                                   want)
         # The negative hours of 2024 reach the plants: they curtail in some of them.
         neg = want < 0
         assert neg.sum() >= 400

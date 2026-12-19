@@ -28,9 +28,7 @@ def auth_env(monkeypatch):
 
 @pytest.fixture
 def auth_session_local(db_engine, monkeypatch, auth_env):
-    testing_session_local = sessionmaker(
-        autocommit=False, autoflush=False, bind=db_engine
-    )
+    testing_session_local = sessionmaker(autocommit=False, autoflush=False, bind=db_engine)
     monkeypatch.setattr(db_session_module, "SessionLocal", testing_session_local)
     return testing_session_local
 
@@ -170,9 +168,7 @@ def test_login_allows_me_and_logout_revokes_session(
 def test_login_and_me_include_org_membership(auth_client, auth_session_local) -> None:
     organization = _create_org(auth_session_local, name="Northwind")
     user = _create_user(auth_session_local, password="secret-pass")
-    _add_membership(
-        auth_session_local, user_id=user.id, org_id=organization.id, role="admin"
-    )
+    _add_membership(auth_session_local, user_id=user.id, org_id=organization.id, role="admin")
 
     login_response = auth_client.post(
         "/api/auth/login",
@@ -325,9 +321,7 @@ def test_reset_password_consumes_token_and_revokes_existing_sessions(
 
 
 def _login(client, user, password="secret-pass"):
-    response = client.post(
-        "/api/auth/login", json={"email": user.email, "password": password}
-    )
+    response = client.post("/api/auth/login", json={"email": user.email, "password": password})
     assert response.status_code == 200
     client.headers["X-CSRF-Token"] = response.json()["csrf_token"]
     return response
@@ -336,9 +330,7 @@ def _login(client, user, password="secret-pass"):
 def test_account_lists_workspace_with_role(auth_client, auth_session_local) -> None:
     organization = _create_org(auth_session_local, name="Northwind")
     user = _create_user(auth_session_local, password="secret-pass")
-    _add_membership(
-        auth_session_local, user_id=user.id, org_id=organization.id, role="member"
-    )
+    _add_membership(auth_session_local, user_id=user.id, org_id=organization.id, role="member")
     _login(auth_client, user)
 
     body = auth_client.get("/api/auth/account").json()
@@ -414,25 +406,19 @@ def test_change_password_rejects_weak_new_password(
         assert verify_password("secret-pass", stored.password_hash)
 
 
-def test_account_leaves_out_orgs_the_user_is_not_in(
-    auth_client, auth_session_local
-) -> None:
+def test_account_leaves_out_orgs_the_user_is_not_in(auth_client, auth_session_local) -> None:
     mine = _create_org(auth_session_local, name="Mine")
     _create_org(auth_session_local, name="Someone else's")
     user = _create_user(auth_session_local, password="secret-pass")
     _add_membership(auth_session_local, user_id=user.id, org_id=mine.id, role="admin")
     _login(auth_client, user)
 
-    names = [
-        w["name"] for w in auth_client.get("/api/auth/account").json()["workspaces"]
-    ]
+    names = [w["name"] for w in auth_client.get("/api/auth/account").json()["workspaces"]]
 
     assert names == ["Mine"]
 
 
-def test_account_has_no_workspaces_without_membership(
-    auth_client, user_with_password
-) -> None:
+def test_account_has_no_workspaces_without_membership(auth_client, user_with_password) -> None:
     _login(auth_client, user_with_password)
 
     assert auth_client.get("/api/auth/account").json()["workspaces"] == []
@@ -463,9 +449,7 @@ def test_change_password_is_throttled_after_repeated_wrong_current_passwords(
     )
     assert right.status_code == 429
     with auth_session_local() as db:
-        assert verify_password(
-            "secret-pass", db.get(User, user_with_password.id).password_hash
-        )
+        assert verify_password("secret-pass", db.get(User, user_with_password.id).password_hash)
 
 
 def test_change_password_success_clears_the_failure_counter(
@@ -483,13 +467,10 @@ def test_change_password_success_clears_the_failure_counter(
 
     # The counter was cleared: a full allowance of wrong tries is available again.
     for _ in range(limit - 1):
-        assert (
-            auth_client.post(
-                "/api/auth/change-password",
-                json={"current_password": "not-it", "new_password": "brand-new-pass"},
-            ).status_code
-            == 400
-        )
+        assert auth_client.post(
+            "/api/auth/change-password",
+            json={"current_password": "not-it", "new_password": "brand-new-pass"},
+        ).status_code == 400
 
 
 def test_change_password_refuses_with_401_when_the_user_vanishes_mid_request(

@@ -5,7 +5,6 @@ carries), with the fake-solver pattern of `tests/test_adequacy_abort.py` —
 dispatch and returns ("ok", "optimal"), so the queue, the forks, the campaign,
 the mesh and the result reads are all real.
 """
-
 from __future__ import annotations
 
 import json
@@ -45,10 +44,8 @@ class FakeSolver:
         self.calls.append((n.name, config, storage))
         load = n.loads_t.p_set["site_load"]
         shave = 0.3 if storage else 0.0
-        n.links_t.p0 = pd.DataFrame(
-            {"grid_import": (load - shave).clip(lower=0.0), "grid_export": 0.0},
-            index=n.snapshots,
-        )
+        n.links_t.p0 = pd.DataFrame({"grid_import": (load - shave).clip(lower=0.0),
+                                     "grid_export": 0.0}, index=n.snapshots)
         # What a real solve leaves behind that the result reads need: the
         # storage dispatch and the site bus price (asset economics reads both).
         # U2 WP6: the pack writes no Link price; the import price is the one
@@ -57,8 +54,7 @@ class FakeSolver:
         # the engine like a real solve's (`record_engine_solve`).
         site_price = record_engine_solve(n, config.commercial)
         n.buses_t.marginal_price = pd.DataFrame(
-            {"site": site_price, "grid": 0.0}, index=n.snapshots
-        )
+            {"site": site_price, "grid": 0.0}, index=n.snapshots)
         gen_p = {"grid": n.links_t.p0["grid_import"]}
         if "pv" in n.generators.index:
             gen_p["pv"] = 0.2 * n.generators_t.p_max_pu["pv"]
@@ -67,8 +63,7 @@ class FakeSolver:
             n.storage_units["p_nom_opt"] = 0.3
             n.storage_units_t.p = pd.DataFrame(
                 {"battery": [0.1 if i % 2 else -0.1 for i in range(len(n.snapshots))]},
-                index=n.snapshots,
-            )
+                index=n.snapshots)
         n.generators["p_nom_opt"] = n.generators["p_nom"]
         if "pv" in n.generators.index:
             n.generators.loc["pv", "p_nom_opt"] = 0.5
@@ -105,21 +100,12 @@ def _setup(client, api_project, name):
 
 # ── five forks, five solves, one campaign on the study's context ─────────
 
-
 def test_five_options_five_forks_five_solves_charged_on_the_base_context(
-    client,
-    api_project,
-    studies_on,
-    fake,
-    project_row,
-    project_storage_dir,
-    registry_key_for,
-    session_ctx,
-):
+        client, api_project, studies_on, fake, project_row, project_storage_dir,
+        registry_key_for, session_ctx):
     sid = _setup(client, api_project, "run-five")
-    r = client.post(
-        f"/api/projects/run-five/studies/{sid}/run", json={"fidelity": "quick_screen"}
-    )
+    r = client.post(f"/api/projects/run-five/studies/{sid}/run",
+                    json={"fidelity": "quick_screen"})
     assert r.status_code == 202, r.text
     assert r.json()["solves_charged"] == 5
     rec = wait_run(client, "run-five", sid)
@@ -129,28 +115,21 @@ def test_five_options_five_forks_five_solves_charged_on_the_base_context(
     base = project_row("run-five")
     forks = _fork_rows(project_row, "run-five")
     assert all(f is not None and f.parent_project_id == base.id for f in forks.values())
-    assert sorted(c[0] for c in fake.calls) == sorted(
-        f"run-five-opt-{o}" for o in OPTIONS
-    )
+    assert sorted(c[0] for c in fake.calls) == sorted(f"run-five-opt-{o}" for o in OPTIONS)
     for _name, cfg, _storage in fake.calls:
         assert cfg.solve_strategy == "full" and cfg.sclopf is False
         # U2 WP6 (C6): the engine's commercial config, no GS demand charge.
-        assert not hasattr(cfg, "demand_charge")  # U2 WP10: the field is gone
+        assert not hasattr(cfg, "demand_charge")   # U2 WP10: the field is gone
         assert cfg.commercial["poc_link"] == "grid_import"
-        assert [
-            i["unit"]
-            for i in cfg.commercial["import_tariff"]["items"]
-            if i["id"] == "demand"
-        ] == ["per_kw_month"]
+        assert [i["unit"] for i in cfg.commercial["import_tariff"]["items"]
+                if i["id"] == "demand"] == ["per_kw_month"]
         assert cfg.discount_rate == 0.07
     storage_by_fork = {c[0]: c[2] for c in fake.calls}
-    assert storage_by_fork["run-five-opt-none"] == 0  # omitted, not zeroed
-    assert all(
-        storage_by_fork[f"run-five-opt-{o}"] == 1 for o in OPTIONS if o != "none"
-    )
+    assert storage_by_fork["run-five-opt-none"] == 0          # omitted, not zeroed
+    assert all(storage_by_fork[f"run-five-opt-{o}"] == 1 for o in OPTIONS if o != "none")
     for o, row in forks.items():
         meta = json.loads((project_storage_dir(row.name) / "metadata.json").read_text())
-        assert meta["owner_study_id"] == sid, o  # survived the queue save
+        assert meta["owner_study_id"] == sid, o               # survived the queue save
         assert not (project_storage_dir(row.name) / "studies").exists()
 
     # The campaign: charged on the BASE context, five solves, then closed.
@@ -159,14 +138,8 @@ def test_five_options_five_forks_five_solves_charged_on_the_base_context(
     # its freshness reads None).
     revision = dirty_state.revision(_base_ctx(registry_key_for, "run-five"))
     assert rec["campaign"]["entries"] == [
-        {
-            "study": "decision_study",
-            "solves_charged": 5,
-            "at": rec["campaign"]["entries"][0]["at"],
-            "network_revision": revision,
-            "edited_since_study": None,
-        }
-    ]
+        {"study": "decision_study", "solves_charged": 5, "at": rec["campaign"]["entries"][0]["at"],
+         "network_revision": revision, "edited_since_study": None}]
     assert rec["campaign"]["active"] is False
     fg = session_ctx(client)
     assert fg is not _base_ctx(registry_key_for, "run-five")
@@ -174,9 +147,7 @@ def test_five_options_five_forks_five_solves_charged_on_the_base_context(
 
     # Findings: every option ok, the baseline billed, `none` has no storage.
     study = client.get(f"/api/projects/run-five/studies/{sid}").json()
-    findings = json.loads(
-        (project_storage_dir("run-five") / study["findings_ref"]).read_text()
-    )
+    findings = json.loads((project_storage_dir("run-five") / study["findings_ref"]).read_text())
     assert findings["options_status"] == "ok" and findings["pending_options"] == []
     by_id = {o["option_id"]: o for o in findings["options"]}
     assert by_id["none"]["sizes"] == []
@@ -188,8 +159,7 @@ def test_five_options_five_forks_five_solves_charged_on_the_base_context(
 
 
 def test_the_bridge_reads_the_forks_config_and_equals_the_bill(
-    client, api_project, studies_on, fake
-):
+        client, api_project, studies_on, fake):
     """
     Gate S3 [S4]/N4, U2 WP6: the run's `demand_charge_eur` is the amount the
     ENGINE's solve committed (`engine_adapter.demand_charge_eur`), never GS's
@@ -201,18 +171,14 @@ def test_the_bridge_reads_the_forks_config_and_equals_the_bill(
     test_the_run_records_the_engines_committed_demand_charge`.
     """
     sid = _setup(client, api_project, "run-bridge")
-    assert (
-        client.post(f"/api/projects/run-bridge/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/run-bridge/studies/{sid}/run", json={}).status_code == 202
     rec = wait_run(client, "run-bridge", sid)
     assert rec["export_series"]["id"].endswith(f":{sid}:export")
     for o in OPTIONS:
         d = rec["details"][o]
         assert d["bill"]["by_component"]["demand"] > 0, o
-        assert d["demand_charge_eur"] == pytest.approx(
-            d["bill"]["by_component"]["demand"], rel=1e-12
-        ), o
+        assert d["demand_charge_eur"] == pytest.approx(d["bill"]["by_component"]["demand"],
+                                                       rel=1e-12), o
         assert "demand_charge_unavailable" not in d, o
 
 
@@ -227,39 +193,22 @@ def test_a_solve_without_the_engines_peaks_records_no_demand_charge(monkeypatch)
     ledger = sf.site_ledger()
     m, compiled = bound_option(sf.site_intake(), ledger, "none", sf.site_library())
     load = m.loads_t.p_set["site_load"]
-    m.links_t.p0 = pd.DataFrame(
-        {"grid_import": load, "grid_export": 0.0}, index=m.snapshots
-    )
-    assert A.demand_charge_eur(m, compiled) is None  # dispatched, never solved
-    d = R._read_option(
-        m,
-        packs.option_solver_config(ledger, compiled),
-        Q.option(Q.BESS_AT_SITE, "none"),
-        "full_study",
-        2020,
-        compiled=compiled,
-    )
+    m.links_t.p0 = pd.DataFrame({"grid_import": load, "grid_export": 0.0}, index=m.snapshots)
+    assert A.demand_charge_eur(m, compiled) is None      # dispatched, never solved
+    d = R._read_option(m, packs.option_solver_config(ledger, compiled),
+                       Q.option(Q.BESS_AT_SITE, "none"), "full_study", 2020, compiled=compiled)
     assert d["demand_charge_eur"] is None
     assert d["demand_charge_unavailable"] == "demand_charge_not_established"
 
 
 def test_an_open_agent_campaign_is_charged_not_replaced(
-    client, api_project, studies_on, fake, registry_key_for
-):
+        client, api_project, studies_on, fake, registry_key_for):
     sid = _setup(client, api_project, "run-agent")
-    ctx = R.base_context(
-        __import__("services.project_registry", fromlist=["x"]).find_project(
-            *_db_user(client), "run-agent"
-        )
-    )
+    ctx = R.base_context(__import__("services.project_registry", fromlist=["x"]).find_project(
+        *_db_user(client), "run-agent"))
     R._on_ctx(ctx, campaign.start, "agent objective", 20)
     try:
-        assert (
-            client.post(
-                f"/api/projects/run-agent/studies/{sid}/run", json={}
-            ).status_code
-            == 202
-        )
+        assert client.post(f"/api/projects/run-agent/studies/{sid}/run", json={}).status_code == 202
         wait_run(client, "run-agent", sid)
         snap = R._on_ctx(ctx, campaign.status)
         assert snap["active"] is True and snap["spent_solves"] == 5
@@ -280,14 +229,10 @@ def _db_user(client):
 
 # ── budget ───────────────────────────────────────────────────────────────
 
-
 def test_a_budget_of_two_refuses_before_the_first_solve(
-    client, api_project, studies_on, fake, project_row, registry_key_for
-):
+        client, api_project, studies_on, fake, project_row, registry_key_for):
     sid = _setup(client, api_project, "run-budget")
-    r = client.post(
-        f"/api/projects/run-budget/studies/{sid}/run", json={"budget_solves": 2}
-    )
+    r = client.post(f"/api/projects/run-budget/studies/{sid}/run", json={"budget_solves": 2})
     assert r.status_code == 409, r.text
     detail = r.json()["detail"]
     assert detail["error_kind"] == "campaign_budget_exhausted"
@@ -301,16 +246,9 @@ def test_a_budget_of_two_refuses_before_the_first_solve(
 
 # ── abort ────────────────────────────────────────────────────────────────
 
-
 def test_abort_after_the_first_solve_names_the_rest_and_removes_their_forks(
-    client,
-    api_project,
-    studies_on,
-    monkeypatch,
-    project_row,
-    project_storage_dir,
-    registry_key_for,
-):
+        client, api_project, studies_on, monkeypatch, project_row, project_storage_dir,
+        registry_key_for):
     from services import solver_service
 
     holder = {}
@@ -324,17 +262,12 @@ def test_abort_after_the_first_solve_names_the_rest_and_removes_their_forks(
     monkeypatch.setattr(solver_service, "run_simulation", solver)
     sid = _setup(client, api_project, "run-abort")
     holder["key"] = registry_key_for("run-abort")
-    assert (
-        client.post(f"/api/projects/run-abort/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/run-abort/studies/{sid}/run", json={}).status_code == 202
     rec = wait_run(client, "run-abort", sid)
     assert rec["status"] == "aborted"
     assert len(solver.calls) == 1
     study = client.get(f"/api/projects/run-abort/studies/{sid}").json()
-    findings = json.loads(
-        (project_storage_dir("run-abort") / study["findings_ref"]).read_text()
-    )
+    findings = json.loads((project_storage_dir("run-abort") / study["findings_ref"]).read_text())
     assert findings["options_status"] == "not_established"
     assert findings["pending_options"] == OPTIONS[1:]
     assert findings["completeness"]["options"] == "not_established"
@@ -358,10 +291,7 @@ def test_abort_after_the_first_solve_names_the_rest_and_removes_their_forks(
 # other error there (an `OSError` from the tree removal, a locked database)
 # sank the whole record.
 
-
-def _abort_after_the_first_solve(
-    client, api_project, monkeypatch, registry_key_for, base
-):
+def _abort_after_the_first_solve(client, api_project, monkeypatch, registry_key_for, base):
     from services import solver_service
 
     holder = {}
@@ -374,16 +304,12 @@ def _abort_after_the_first_solve(
     monkeypatch.setattr(solver_service, "run_simulation", FakeSolver(on_call=after))
     sid = _setup(client, api_project, base)
     holder["key"] = registry_key_for(base)
-    assert (
-        client.post(f"/api/projects/{base}/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/{base}/studies/{sid}/run", json={}).status_code == 202
     return sid
 
 
 def test_a_fork_that_will_not_go_away_does_not_sink_the_runs_record(
-    client, api_project, studies_on, monkeypatch, project_storage_dir, registry_key_for
-):
+        client, api_project, studies_on, monkeypatch, project_storage_dir, registry_key_for):
     import routers.projects as projects_router
 
     def stuck(target):
@@ -392,33 +318,26 @@ def test_a_fork_that_will_not_go_away_does_not_sink_the_runs_record(
     # Since 07f-a a fork's tree is first moved aside, and only that move can
     # keep the fork; the moved tree's own removal is logged, never raised.
     monkeypatch.setattr(projects_router, "_retire_closed_dir", stuck)
-    sid = _abort_after_the_first_solve(
-        client, api_project, monkeypatch, registry_key_for, "rm-stuck"
-    )
+    sid = _abort_after_the_first_solve(client, api_project, monkeypatch, registry_key_for,
+                                       "rm-stuck")
     rec = wait_run(client, "rm-stuck", sid)
     assert rec["status"] == "aborted"
     assert rec["pending"] == OPTIONS[1:]
-    assert rec["fork_removal_refused"] == ["fork_removal_failed:OSError"] * len(
-        OPTIONS[1:]
-    )
+    assert rec["fork_removal_refused"] == ["fork_removal_failed:OSError"] * len(OPTIONS[1:])
     study = client.get(f"/api/projects/rm-stuck/studies/{sid}").json()
     assert study["findings_ref"] is not None
-    findings = json.loads(
-        (project_storage_dir("rm-stuck") / study["findings_ref"]).read_text()
-    )
+    findings = json.loads((project_storage_dir("rm-stuck") / study["findings_ref"]).read_text())
     assert findings["pending_options"] == OPTIONS[1:]
 
 
 def test_a_run_whose_finish_fails_reads_failed_not_never_run(
-    client, api_project, studies_on, monkeypatch, registry_key_for
-):
+        client, api_project, studies_on, monkeypatch, registry_key_for):
     def boom(*_a, **_k):
         raise RuntimeError("the findings could not be built")
 
     monkeypatch.setattr(R.run_hashes, "intake_hash", boom)
-    sid = _abort_after_the_first_solve(
-        client, api_project, monkeypatch, registry_key_for, "fin-fails"
-    )
+    sid = _abort_after_the_first_solve(client, api_project, monkeypatch, registry_key_for,
+                                       "fin-fails")
     rec = wait_run(client, "fin-fails", sid)
     assert rec["status"] == "failed"
     assert "finishing the run failed" in rec["error"]
@@ -432,15 +351,10 @@ def test_a_run_whose_finish_fails_reads_failed_not_never_run(
 
 # ── re-run, mesh, delete ─────────────────────────────────────────────────
 
-
 def test_a_rerun_replaces_the_forks_without_a_409(
-    client, api_project, studies_on, fake, project_row
-):
+        client, api_project, studies_on, fake, project_row):
     sid = _setup(client, api_project, "run-twice")
-    assert (
-        client.post(f"/api/projects/run-twice/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/run-twice/studies/{sid}/run", json={}).status_code == 202
     wait_run(client, "run-twice", sid)
     first = {o: r.id for o, r in _fork_rows(project_row, "run-twice").items()}
     r = client.post(f"/api/projects/run-twice/studies/{sid}/run", json={})
@@ -452,8 +366,7 @@ def test_a_rerun_replaces_the_forks_without_a_409(
 
 
 def test_a_second_run_while_one_is_live_is_409_through_the_base_context_mesh(
-    client, api_project, studies_on, monkeypatch, registry_key_for
-):
+        client, api_project, studies_on, monkeypatch, registry_key_for):
     from services import solver_service
 
     release = threading.Event()
@@ -461,12 +374,7 @@ def test_a_second_run_while_one_is_live_is_409_through_the_base_context_mesh(
     monkeypatch.setattr(solver_service, "run_simulation", solver)
     sid = _setup(client, api_project, "run-mesh")
     try:
-        assert (
-            client.post(
-                f"/api/projects/run-mesh/studies/{sid}/run", json={}
-            ).status_code
-            == 202
-        )
+        assert client.post(f"/api/projects/run-mesh/studies/{sid}/run", json={}).status_code == 202
         r = client.post(f"/api/projects/run-mesh/studies/{sid}/run", json={})
         assert r.status_code == 409, r.text
         assert "a decision study" in r.json()["detail"]["message"]
@@ -479,8 +387,7 @@ def test_a_second_run_while_one_is_live_is_409_through_the_base_context_mesh(
 
 
 def test_another_study_on_the_base_context_refuses_the_run(
-    client, api_project, studies_on, fake, registry_key_for
-):
+        client, api_project, studies_on, fake, registry_key_for):
     sid = _setup(client, api_project, "run-other")
     ctx = _base_ctx(registry_key_for, "run-other")
     if ctx is None:
@@ -504,13 +411,9 @@ def test_another_study_on_the_base_context_refuses_the_run(
 
 
 def test_delete_cascades_only_to_verified_forks(
-    client, api_project, studies_on, fake, project_row, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_row, project_storage_dir):
     sid = _setup(client, api_project, "run-del")
-    assert (
-        client.post(f"/api/projects/run-del/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/run-del/studies/{sid}/run", json={}).status_code == 202
     wait_run(client, "run-del", sid)
     # A decoy: a user's own scenario of the base, whose uuid is written into
     # the study's list (as a copied or edited record could carry it).
@@ -533,26 +436,16 @@ def test_delete_cascades_only_to_verified_forks(
 
 # ── routes: 404s and the lock ────────────────────────────────────────────
 
-
 def test_run_routes_404(client, other_org_client, api_project, studies_on, fake):
     sid = _setup(client, api_project, "run-404")
     unknown = "0" * 32
-    assert (
-        client.post(f"/api/projects/run-404/studies/{unknown}/run", json={}).status_code
-        == 404
-    )
+    assert client.post(f"/api/projects/run-404/studies/{unknown}/run", json={}).status_code == 404
     assert client.get(f"/api/projects/run-404/studies/{sid}/run").status_code == 404
-    assert (
-        client.post(f"/api/projects/run-404/studies/{sid}/run/abort").status_code == 404
-    )
-    for method, url in (
-        ("post", f"/api/projects/run-404/studies/{sid}/run"),
-        ("get", f"/api/projects/run-404/studies/{sid}/run"),
-        ("post", f"/api/projects/run-404/studies/{sid}/run/abort"),
-    ):
-        r = getattr(other_org_client, method)(
-            url, **({"json": {}} if method == "post" and url.endswith("/run") else {})
-        )
+    assert client.post(f"/api/projects/run-404/studies/{sid}/run/abort").status_code == 404
+    for method, url in (("post", f"/api/projects/run-404/studies/{sid}/run"),
+                        ("get", f"/api/projects/run-404/studies/{sid}/run"),
+                        ("post", f"/api/projects/run-404/studies/{sid}/run/abort")):
+        r = getattr(other_org_client, method)(url, **({"json": {}} if method == "post" and url.endswith("/run") else {}))
         assert r.status_code == 404, (url, r.status_code)
     assert fake.calls == []
 
@@ -572,8 +465,7 @@ def test_every_run_handler_declares_access_and_refuses_when_disabled():
 
 
 def test_every_option_bill_is_the_engines_on_its_solved_meter(
-    client, api_project, studies_on, fake, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_storage_dir):
     """
     U2 WP8, gate C6: every option bill the run records is
     `engine_adapter.bill` on the fork the engine solved, with the compiled
@@ -592,37 +484,23 @@ def test_every_option_bill_is_the_engines_on_its_solved_meter(
     rec = wait_run(client, "run-bill", sid)
     for o in OPTIONS:
         bill = Bill.model_validate(rec["details"][o]["bill"])
-        assert bill.engine == "tariff_engine" and bill.annual_bill is not None, (
-            o,
-            bill.unavailable,
-        )
+        assert bill.engine == "tariff_engine" and bill.annual_bill is not None, (o, bill.unavailable)
         fork = project_storage_dir(f"run-bill-opt-{o}")
         n = pypsa.Network(str(fork / "network.nc"))
         cfg = json.loads((fork / "solver_config.json").read_text())
         compiled = C.CompiledCommercial(
             config=CommercialConfig.model_validate(cfg["commercial"]),
-            item_component={
-                "energy": "energy",
-                "network:energy:0": "network",
-                "demand": "demand",
-                "fixed": "fixed",
-            },
-            tariff_meta={
-                "currency": "EUR",
-                "currency_year": 2020,
-                "billing_period": "month",
-            },
-        )
+            item_component={"energy": "energy", "network:energy:0": "network",
+                            "demand": "demand", "fixed": "fixed"},
+            tariff_meta={"currency": "EUR", "currency_year": 2020, "billing_period": "month"})
         again = A.bill(n, compiled)
         assert again.total == pytest.approx(bill.total, rel=1e-12), o
         for key in ("energy", "demand", "fixed", "network", "export_credit"):
             assert getattr(again.by_component, key) == pytest.approx(
-                getattr(bill.by_component, key), rel=1e-12, abs=1e-9
-            ), (o, key)
+                getattr(bill.by_component, key), rel=1e-12, abs=1e-9), (o, key)
 
 
 # ── gate S4 binding conditions ───────────────────────────────────────────
-
 
 def _names(session_local):
     from sqlalchemy import select
@@ -635,15 +513,8 @@ def _names(session_local):
 
 @pytest.mark.parametrize("path", ["full_run", "refused_run"])
 def test_a_run_at_the_resident_cap_changes_no_user_project(
-    client,
-    api_project,
-    studies_on,
-    fake,
-    _auth_db,
-    registry_key_for,
-    project_storage_dir,
-    path,
-):
+        client, api_project, studies_on, fake, _auth_db, registry_key_for,
+        project_storage_dir, path):
     """
     BC-S4-1: no registration made for a study (the base context, each fork
     the queue registers) may evict — and so write back — a user context.
@@ -665,25 +536,15 @@ def test_a_run_at_the_resident_cap_changes_no_user_project(
     assert r.status_code == 201, r.text
     sid = r.json()["study_id"]
     names = _names(session_local)
-    before = {
-        k: dir_hash(d)
-        for k, d in all_project_dirs(session_local).items()
-        if names[k] != "cap-base"
-    }
+    before = {k: dir_hash(d) for k, d in all_project_dirs(session_local).items()
+              if names[k] != "cap-base"}
     resident_before = set(PyPSAService._contexts)
 
     if path == "full_run":
-        assert (
-            client.post(
-                f"/api/projects/cap-base/studies/{sid}/run", json={}
-            ).status_code
-            == 202
-        )
+        assert client.post(f"/api/projects/cap-base/studies/{sid}/run", json={}).status_code == 202
         assert wait_run(client, "cap-base", sid)["status"] == "done"
     else:
-        r = client.post(
-            f"/api/projects/cap-base/studies/{sid}/run", json={"budget_solves": 2}
-        )
+        r = client.post(f"/api/projects/cap-base/studies/{sid}/run", json={"budget_solves": 2})
         assert r.status_code == 409, r.text
         assert fake.calls == []
         # The checks come BEFORE any registration.
@@ -700,8 +561,7 @@ def test_a_run_at_the_resident_cap_changes_no_user_project(
 
 
 def test_findings_record_the_ledger_the_forks_were_built_from(
-    client, api_project, studies_on, monkeypatch, project_storage_dir
-):
+        client, api_project, studies_on, monkeypatch, project_storage_dir):
     """BC-S4-2: a ledger edit during a run is never attributed to its results."""
     import pypsa
 
@@ -713,53 +573,34 @@ def test_findings_record_the_ledger_the_forks_were_built_from(
         if k == 1:
             holder["put"] = client.put(
                 f"/api/projects/lh-base/studies/{holder['sid']}/ledger",
-                json={
-                    "rows": [
-                        {
-                            "key": "battery_storage_eur_per_kwh",
-                            "value": 100.0,
-                            "unit": "EUR/kWh",
-                        }
-                    ]
-                },
-            ).status_code
+                json={"rows": [{"key": "battery_storage_eur_per_kwh", "value": 100.0,
+                                "unit": "EUR/kWh"}]}).status_code
 
     monkeypatch.setattr(solver_service, "run_simulation", FakeSolver(on_call=after))
     api_project("lh-src")
     sid = create_pack_study(client, "lh-src", "lh-base").json()["study_id"]
     holder["sid"] = sid
-    assert (
-        client.post(f"/api/projects/lh-base/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/lh-base/studies/{sid}/run", json={}).status_code == 202
     wait_run(client, "lh-base", sid)
     assert holder["put"] == 200
     study = client.get(f"/api/projects/lh-base/studies/{sid}").json()
-    findings = json.loads(
-        (project_storage_dir("lh-base") / study["findings_ref"]).read_text()
-    )
+    findings = json.loads((project_storage_dir("lh-base") / study["findings_ref"]).read_text())
     n = pypsa.Network(str(project_storage_dir("lh-base-opt-bess_2h") / "network.nc"))
-    assert (
-        findings["hashes"]["ledger_hash"]
-        == n.meta["decision_study_pack"]["ledger_hash"]
-    )
+    assert findings["hashes"]["ledger_hash"] == n.meta["decision_study_pack"]["ledger_hash"]
     assert study["stale"] is True
     assert "ledger_changed_during_run" in study["stale_reasons"]
 
 
 def test_the_budget_follows_the_current_option_count(
-    client, api_project, studies_on, fake
-):
+        client, api_project, studies_on, fake):
     """BC-S4-3: enabling PV after creation adds an option; the run still runs."""
     api_project("pv-src")
     intake = {**INTAKE, "pv": {"enabled": False}}
     r = create_pack_study(client, "pv-src", "pv-base", intake=intake)
     sid = r.json()["study_id"]
     assert r.json()["budget"]["solves_max"] == 4
-    r = client.patch(
-        f"/api/projects/pv-base/studies/{sid}",
-        json={"step": "pv", "intake": {"pv": {"enabled": True, "kind": "rooftop"}}},
-    )
+    r = client.patch(f"/api/projects/pv-base/studies/{sid}", json={
+        "step": "pv", "intake": {"pv": {"enabled": True, "kind": "rooftop"}}})
     assert r.status_code == 200, r.text
     r = client.post(f"/api/projects/pv-base/studies/{sid}/run", json={})
     assert r.status_code == 202, r.text
@@ -769,29 +610,21 @@ def test_the_budget_follows_the_current_option_count(
 
 
 def test_the_battery_asset_economics_arrive_with_fom(
-    client, api_project, studies_on, fake
-):
+        client, api_project, studies_on, fake):
     """BC-S4-5: read under the real per-class keys, never an empty list."""
     sid = _setup(client, api_project, "run-econ")
     client.post(f"/api/projects/run-econ/studies/{sid}/run", json={})
     rec = wait_run(client, "run-econ", sid)
     econ = rec["details"]["bess_2h"]["asset_economics"]
-    assert econ is not None, rec["details"]["bess_2h"].get(
-        "asset_economics_unavailable"
-    )
+    assert econ is not None, rec["details"]["bess_2h"].get("asset_economics_unavailable")
     [battery] = econ["storage_units"]
     assert battery["name"] == "battery"
-    assert battery["fom_cost_eur"] == pytest.approx(
-        0.3 * 213.9279 * 1000 * 0.3375 / 100, rel=1e-3
-    )
-    assert [
-        g["name"] for g in rec["details"]["bess_pv_2h"]["asset_economics"]["generators"]
-    ] == ["pv"]
+    assert battery["fom_cost_eur"] == pytest.approx(0.3 * 213.9279 * 1000 * 0.3375 / 100, rel=1e-3)
+    assert [g["name"] for g in rec["details"]["bess_pv_2h"]["asset_economics"]["generators"]] == ["pv"]
 
 
 def test_a_size_at_its_bound_is_flagged_by_the_shared_classifier(
-    client, api_project, studies_on, monkeypatch
-):
+        client, api_project, studies_on, monkeypatch):
     from services import solver_service
 
     class AtBound(FakeSolver):
@@ -806,10 +639,7 @@ def test_a_size_at_its_bound_is_flagged_by_the_shared_classifier(
     client.post(f"/api/projects/run-bound/studies/{sid}/run", json={})
     rec = wait_run(client, "run-bound", sid)
     assert "size_at_upper_bound:battery" in rec["details"]["bess_1h"]["caveats"]
-    assert (
-        rec["details"]["bess_1h"]["sizing"]["battery"]["binding_constraint"]
-        == "at_upper_bound"
-    )
+    assert rec["details"]["bess_1h"]["sizing"]["battery"]["binding_constraint"] == "at_upper_bound"
     assert rec["details"]["none"]["caveats"] == []
 
 
@@ -821,13 +651,10 @@ def test_a_size_at_its_bound_is_flagged_by_the_shared_classifier(
 # The worker thread inherits the request's context, which is bound to the
 # base, so "open" cannot be read from the request scope.
 
-
 def _left_behind(registry_key_for, base):
     key = registry_key_for(base)
-    return {
-        "exempt": key in PyPSAService._study_owned,
-        "resident": key in PyPSAService._contexts,
-    }
+    return {"exempt": key in PyPSAService._study_owned,
+            "resident": key in PyPSAService._contexts}
 
 
 def _user_contexts():
@@ -835,25 +662,17 @@ def _user_contexts():
 
 
 def test_a_finished_run_leaves_nothing_exempt_or_loaded(
-    client, api_project, studies_on, fake, registry_key_for
-):
+        client, api_project, studies_on, fake, registry_key_for):
     sid = _setup(client, api_project, "rel-done")
-    assert (
-        client.post(f"/api/projects/rel-done/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/rel-done/studies/{sid}/run", json={}).status_code == 202
     assert wait_run(client, "rel-done", sid)["status"] == "done"
     assert PyPSAService._study_owned == set(), sorted(PyPSAService._study_owned)
-    assert _left_behind(registry_key_for, "rel-done") == {
-        "exempt": False,
-        "resident": False,
-    }
+    assert _left_behind(registry_key_for, "rel-done") == {"exempt": False, "resident": False}
     assert _user_contexts() <= PyPSAService.RESIDENT_CAP
 
 
 def test_a_run_refused_when_its_campaign_cannot_start_releases_the_base(
-    client, api_project, studies_on, fake, monkeypatch, registry_key_for
-):
+        client, api_project, studies_on, fake, monkeypatch, registry_key_for):
     sid = _setup(client, api_project, "rel-camp")
 
     def refuse(*_a, **_k):
@@ -863,15 +682,11 @@ def test_a_run_refused_when_its_campaign_cannot_start_releases_the_base(
     r = client.post(f"/api/projects/rel-camp/studies/{sid}/run", json={})
     assert r.status_code == 422, r.text
     assert fake.calls == []
-    assert _left_behind(registry_key_for, "rel-camp") == {
-        "exempt": False,
-        "resident": False,
-    }
+    assert _left_behind(registry_key_for, "rel-camp") == {"exempt": False, "resident": False}
 
 
 def test_a_run_whose_worker_cannot_start_releases_the_base(
-    client, api_project, studies_on, fake, monkeypatch, registry_key_for
-):
+        client, api_project, studies_on, fake, monkeypatch, registry_key_for):
     sid = _setup(client, api_project, "rel-thread")
     original = threading.Thread.start
 
@@ -884,15 +699,11 @@ def test_a_run_whose_worker_cannot_start_releases_the_base(
     with pytest.raises(RuntimeError):
         client.post(f"/api/projects/rel-thread/studies/{sid}/run", json={})
     assert fake.calls == []
-    assert _left_behind(registry_key_for, "rel-thread") == {
-        "exempt": False,
-        "resident": False,
-    }
+    assert _left_behind(registry_key_for, "rel-thread") == {"exempt": False, "resident": False}
 
 
 def test_a_run_reports_done_only_after_it_has_released_everything(
-    client, api_project, studies_on, fake, monkeypatch, registry_key_for
-):
+        client, api_project, studies_on, fake, monkeypatch, registry_key_for):
     """
     Gate S6 (full-suite failure of the test above): the run published its
     terminal status BEFORE its `finally` released the base, so a poll could
@@ -909,16 +720,10 @@ def test_a_run_reports_done_only_after_it_has_released_everything(
 
     monkeypatch.setattr(PyPSAService, "_session_active_keys", classmethod(probe))
     sid = _setup(client, api_project, "rel-late")
-    assert (
-        client.post(f"/api/projects/rel-late/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/rel-late/studies/{sid}/run", json={}).status_code == 202
     assert wait_run(client, "rel-late", sid)["status"] == "done"
     assert PyPSAService._study_owned == set(), sorted(PyPSAService._study_owned)
-    assert _left_behind(registry_key_for, "rel-late") == {
-        "exempt": False,
-        "resident": False,
-    }
+    assert _left_behind(registry_key_for, "rel-late") == {"exempt": False, "resident": False}
 
 
 class _WatchedSet(set):
@@ -934,9 +739,7 @@ class _WatchedSet(set):
 
 
 @pytest.mark.parametrize("in_use", [False, True])
-def test_releasing_the_base_unmarks_and_drops_in_one_critical_section(
-    monkeypatch, in_use
-):
+def test_releasing_the_base_unmarks_and_drops_in_one_critical_section(monkeypatch, in_use):
     """
     Gate S6 re-gate BC-S6-v2-2: between a separate unmark and drop the base
     is resident but no longer exempt, so a concurrent registration at the cap
@@ -947,11 +750,8 @@ def test_releasing_the_base_unmarks_and_drops_in_one_critical_section(
     key = "org:release-atomic"
     watched = _WatchedSet()
     monkeypatch.setattr(PyPSAService, "_study_owned", watched)
-    monkeypatch.setattr(
-        PyPSAService,
-        "_session_active_keys",
-        classmethod(lambda cls: {key} if in_use else set()),
-    )
+    monkeypatch.setattr(PyPSAService, "_session_active_keys",
+                        classmethod(lambda cls: {key} if in_use else set()))
     seen: list[tuple[bool, bool]] = []
     real_drop = PyPSAService.drop.__func__
 
@@ -969,11 +769,9 @@ def test_releasing_the_base_unmarks_and_drops_in_one_critical_section(
 
 # ── U2 WP8: the production run on the engine and the pack (real LP) ───────
 
-
 @pytest.mark.live_solve
 def test_the_production_run_bills_on_the_engine_and_seeds_from_the_pack(
-    client, api_project, studies_on, project_row, project_storage_dir
-):
+        client, api_project, studies_on, project_row, project_storage_dir):
     """
     Gates C6 and C4 on the site golden through the production runner and the
     queue (the real LP, PV off): every bill the run records is the tariff
@@ -998,12 +796,8 @@ def test_the_production_run_bills_on_the_engine_and_seeds_from_the_pack(
     rows = {row["key"]: row for row in ledger["rows"]}
     assert rows["salvage_rule"]["source"] == (
         f"guided study rule guided.salvage.annuity_pv_remaining_life; not in pack "
-        f"{L.load_defaults().version}"
-    )
-    assert (
-        client.post(f"/api/projects/wp8-run/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+        f"{L.load_defaults().version}")
+    assert client.post(f"/api/projects/wp8-run/studies/{sid}/run", json={}).status_code == 202
     rec = wait_run(client, "wp8-run", sid, timeout=1200.0)
     assert rec["status"] == "done", rec
     run = client.get(f"/api/projects/wp8-run/studies/{sid}/run").json()
@@ -1014,9 +808,7 @@ def test_the_production_run_bills_on_the_engine_and_seeds_from_the_pack(
 
     from services.library.defaults_pack.loader import VERSIONS_DIR
 
-    manifest = json.loads(
-        (VERSIONS_DIR / L.PACK_VERSION / "manifest.json").read_text("utf-8")
-    )
+    manifest = json.loads((VERSIONS_DIR / L.PACK_VERSION / "manifest.json").read_text("utf-8"))
     factor = Decimal(manifest["money_year_conversion"]["factor"])
 
     def in_pin_money(v):
@@ -1025,33 +817,18 @@ def test_the_production_run_bills_on_the_engine_and_seeds_from_the_pack(
     tol = WP0["tolerances"]
     for option in ("none", "bess_2h"):
         bill = run["details"][option]["bill"]
-        assert bill["engine"] == "tariff_engine" and bill["unavailable"] == {}, bill[
-            "unavailable"
-        ]
+        assert bill["engine"] == "tariff_engine" and bill["unavailable"] == {}, bill["unavailable"]
         assert bill["currency_year"] == L.load_defaults().pack.finance.currency_year
         want = WP0["seed_bills"][DE][option]
-        assert close(
-            bill["total"], in_pin_money(want["total"]), rel=tol["arithmetic_rel"]
-        )
+        assert close(bill["total"], in_pin_money(want["total"]), rel=tol["arithmetic_rel"])
         for key, value in want["by_component"].items():
             if key != "unavailable":
-                assert close(
-                    bill["by_component"][key],
-                    in_pin_money(value),
-                    rel=tol["arithmetic_rel"],
-                    abs_=tol["arithmetic_abs"],
-                ), (option, key)
-        cfg = json.loads(
-            (
-                project_storage_dir(f"wp8-run-opt-{option}") / "solver_config.json"
-            ).read_text()
-        )
-        assert (
-            cfg["finance"]["price_basis"] == "real" and cfg["commercial"]["value_flows"]
-        )
-    case = client.get(
-        f"/api/projects/wp8-run/studies/{sid}/options/bess_2h/case"
-    ).json()
+                assert close(bill["by_component"][key], in_pin_money(value),
+                             rel=tol["arithmetic_rel"], abs_=tol["arithmetic_abs"]), (option, key)
+        cfg = json.loads((project_storage_dir(f"wp8-run-opt-{option}")
+                          / "solver_config.json").read_text())
+        assert cfg["finance"]["price_basis"] == "real" and cfg["commercial"]["value_flows"]
+    case = client.get(f"/api/projects/wp8-run/studies/{sid}/options/bess_2h/case").json()
     assert case["engine"] == "finance_engine" and case["status"] == "ok"
     assert "finance_rules_from_guided_defaults" not in case["honesty_notes"]
     # WP0's NPV re-priced on the pin: the bill savings x factor, the capex, FOM,
@@ -1061,9 +838,7 @@ def test_the_production_run_bills_on_the_engine_and_seeds_from_the_pack(
     rate, years = g["discount_rate"], g["horizon_years"]
 
     def npv(savings):
-        flows = [-g["capex_total"]] + [
-            savings - g["fom_annual"] - g["vom_annual"]
-        ] * years
+        flows = [-g["capex_total"]] + [savings - g["fom_annual"] - g["vom_annual"]] * years
         for year, cost in g["replacements"].items():
             flows[int(year)] -= cost
         flows[years] += g["salvage_eur"]
@@ -1075,8 +850,7 @@ def test_the_production_run_bills_on_the_engine_and_seeds_from_the_pack(
 
 
 def test_a_study_seeded_from_the_legacy_library_still_loads_and_runs(
-    client, api_project, studies_on, fake, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_storage_dir):
     """
     U2 WP8 (gate C4): new studies seed from the pinned pack, but a study
     stored with a ledger seeded from the legacy `study_library` (rows 1-20,
@@ -1095,49 +869,25 @@ def test_a_study_seeded_from_the_legacy_library_still_loads_and_runs(
 
     legacy = legacy_ledger("de")
     assert legacy.ledger_version == L.LIBRARY_VERSION
-    tariff_id = (study.intake.get("tariff") or {}).get(
-        "tariff_id", "de_industrial_illustrative"
-    )
+    tariff_id = (study.intake.get("tariff") or {}).get("tariff_id", "de_industrial_illustrative")
     assert next(r for r in legacy.rows if r.key == "tariff").technical_name == tariff_id
     # Stored before money-year 01, the study's money was the ledger's (2020).
-    store.save_study(
-        base,
-        study.model_copy(
-            update={
-                "ledger": legacy,
-                "ledger_version": legacy.ledger_version,
-                "currency_year": 2020,
-            }
-        ),
-    )
+    store.save_study(base, study.model_copy(update={"ledger": legacy,
+                                                    "ledger_version": legacy.ledger_version,
+                                                    "currency_year": 2020}))
     led = client.get(f"/api/projects/run-legacy/studies/{sid}/ledger").json()["ledger"]
     assert led["ledger_version"] == L.LIBRARY_VERSION
-    r = client.put(
-        f"/api/projects/run-legacy/studies/{sid}/ledger",
-        json={
-            "rows": [
-                {
-                    "key": "battery_storage_eur_per_kwh",
-                    "value": 300.0,
-                    "unit": "EUR/kWh",
-                }
-            ]
-        },
-    )
+    r = client.put(f"/api/projects/run-legacy/studies/{sid}/ledger", json={"rows": [
+        {"key": "battery_storage_eur_per_kwh", "value": 300.0, "unit": "EUR/kWh"}]})
     assert r.status_code == 200, r.text
-    assert (
-        client.post(f"/api/projects/run-legacy/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/run-legacy/studies/{sid}/run", json={}).status_code == 202
     assert wait_run(client, "run-legacy", sid)["status"] == "done"
     case = client.get(f"/api/projects/run-legacy/studies/{sid}/options/bess_2h/case")
     assert case.status_code == 200, case.text
     assert case.json()["engine"] == "finance_engine"
     assert "finance_rules_from_guided_defaults" in case.json()["honesty_notes"]
 
-    r = client.put(
-        f"/api/projects/run-legacy/studies/{sid}/ledger", json={"reseed": True}
-    )
+    r = client.put(f"/api/projects/run-legacy/studies/{sid}/ledger", json={"reseed": True})
     assert r.status_code == 200, r.text
     led = r.json()["ledger"]
     assert led["ledger_version"] == L.load_defaults().version
@@ -1152,8 +902,7 @@ def test_a_study_seeded_from_the_legacy_library_still_loads_and_runs(
 
 
 def test_a_study_seeded_on_an_older_pack_runs_on_its_own_tariff(
-    client, api_project, studies_on, fake, project_row, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_row, project_storage_dir):
     """
     Money-year issue 01 (GK B condition 3, plan A C3/C4): a study stored
     with a ledger seeded on 2026-10-05 (2020 EUR), or with a legacy
@@ -1176,9 +925,7 @@ def test_a_study_seeded_on_an_older_pack_runs_on_its_own_tariff(
     from services.study import store
     from tests.u2_targets import legacy_ledger
 
-    manifest = json.loads(
-        (VERSIONS_DIR / L.PACK_VERSION / "manifest.json").read_text("utf-8")
-    )
+    manifest = json.loads((VERSIONS_DIR / L.PACK_VERSION / "manifest.json").read_text("utf-8"))
     factor = float(Decimal(manifest["money_year_conversion"]["factor"]))
     old, pin = L.load_defaults(L.WP0_PACK_VERSION), L.load_defaults()
     for name in ("run-1005", "run-legacy-lv"):
@@ -1191,16 +938,8 @@ def test_a_study_seeded_on_an_older_pack_runs_on_its_own_tariff(
         else:
             ledger = legacy_ledger("de")
             assert ledger.ledger_version == L.LIBRARY_VERSION
-        store.save_study(
-            base,
-            study.model_copy(
-                update={
-                    "ledger": ledger,
-                    "ledger_version": ledger.ledger_version,
-                    "currency_year": 2020,
-                }
-            ),
-        )
+        store.save_study(base, study.model_copy(update={
+            "ledger": ledger, "ledger_version": ledger.ledger_version, "currency_year": 2020}))
         r = client.post(f"/api/projects/{name}/studies/{sid}/run", json={})
         assert r.status_code == 202, r.text
         rec = wait_run(client, name, sid)
@@ -1216,16 +955,8 @@ def test_a_study_seeded_on_an_older_pack_runs_on_its_own_tariff(
         n, _hash = R.fork_network_from_disk(project_row(f"{name}-opt-none"))
 
         def components(led, lib, n=n, intake=study.intake):
-            c = A.bill(
-                n,
-                packs.option_commercial(
-                    intake,
-                    led,
-                    lib,
-                    n.snapshots,
-                    export_series=run.get("export_series"),
-                ),
-            )
+            c = A.bill(n, packs.option_commercial(
+                intake, led, lib, n.snapshots, export_series=run.get("export_series")))
             return {k: getattr(c.by_component, k) for k in A.BILL_COMPONENT_KEYS}
 
         on_old = components(ledger, old)
@@ -1240,8 +971,7 @@ def test_a_study_seeded_on_an_older_pack_runs_on_its_own_tariff(
 
 
 def test_a_reset_row_on_an_older_ledger_comes_back_in_its_own_money_year(
-    client, api_project, studies_on, fake, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_storage_dir):
     """
     Money-year issue 01 (GK B plan A C1): resetting rows of a stored ledger
     seeded on 2026-10-05 brings them back from 2026-10-05 (2020 EUR), never
@@ -1258,32 +988,16 @@ def test_a_reset_row_on_an_older_ledger_comes_back_in_its_own_money_year(
     base = project_storage_dir("reset-1005")
     study = store.load_study(base, sid)
     question = Q.get_question(study.question_id)
-    old, pin = (
-        L.seed_ledger(question, study.intake, lib)
-        for lib in (L.load_defaults(L.WP0_PACK_VERSION), L.load_defaults())
-    )
+    old, pin = (L.seed_ledger(question, study.intake, lib)
+                for lib in (L.load_defaults(L.WP0_PACK_VERSION), L.load_defaults()))
     seed = {r.key: r for r in old.rows if r.key in keys}
     # The pin relabels the battery row 2025 (MONEY-YEAR-1) and converts the demand charge.
-    assert all(
-        (seed[k].value, seed[k].currency_year)
-        != next((r.value, r.currency_year) for r in pin.rows if r.key == k)
-        for k in keys
-    )
-    store.save_study(
-        base,
-        study.model_copy(
-            update={
-                "ledger": old,
-                "ledger_version": old.ledger_version,
-                "currency_year": 2020,
-            }
-        ),
-    )
+    assert all((seed[k].value, seed[k].currency_year) != next(
+        (r.value, r.currency_year) for r in pin.rows if r.key == k) for k in keys)
+    store.save_study(base, study.model_copy(update={
+        "ledger": old, "ledger_version": old.ledger_version, "currency_year": 2020}))
     url = f"/api/projects/reset-1005/studies/{sid}/ledger"
-    r = client.put(
-        url,
-        json={"rows": [{"key": k, "value": 1.0, "unit": seed[k].unit} for k in keys]},
-    )
+    r = client.put(url, json={"rows": [{"key": k, "value": 1.0, "unit": seed[k].unit} for k in keys]})
     assert r.status_code == 200, r.text
     r = client.put(url, json={"reset": list(keys)})
     assert r.status_code == 200, r.text
@@ -1291,14 +1005,9 @@ def test_a_reset_row_on_an_older_ledger_comes_back_in_its_own_money_year(
     assert led["ledger_version"] == old.ledger_version
     rows = {row["key"]: row for row in led["rows"]}
     for k in keys:
-        assert (
-            rows[k]["value"] == seed[k].value and rows[k]["provenance"] == "library"
-        ), k
+        assert rows[k]["value"] == seed[k].value and rows[k]["provenance"] == "library", k
         assert rows[k]["currency_year"] == seed[k].currency_year == 2020, k
-    assert (
-        client.post(f"/api/projects/reset-1005/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/reset-1005/studies/{sid}/run", json={}).status_code == 202
     assert wait_run(client, "reset-1005", sid)["status"] == "done"
     case = client.get(f"/api/projects/reset-1005/studies/{sid}/options/bess_2h/case")
     assert case.status_code == 200, case.text
@@ -1310,27 +1019,20 @@ def test_a_reset_row_on_an_older_ledger_comes_back_in_its_own_money_year(
     rows = {row["key"]: row for row in led["rows"]}
     for k in keys:
         want = next(r for r in pin.rows if r.key == k)
-        assert (rows[k]["value"], rows[k]["currency_year"]) == (
-            want.value,
-            want.currency_year,
-        ), k
+        assert (rows[k]["value"], rows[k]["currency_year"]) == (want.value, want.currency_year), k
     # Money-year 02: the study year followed the 2020 ledger, so the re-seed
     # moves it to the pin's 2025 and the case reads.
     assert not any(n.startswith("study_currency_year_") for n in led["honesty_notes"])
     got = client.get(f"/api/projects/reset-1005/studies/{sid}").json()
     assert got["currency_year"] == 2025
-    assert (
-        client.post(f"/api/projects/reset-1005/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert client.post(f"/api/projects/reset-1005/studies/{sid}/run", json={}).status_code == 202
     assert wait_run(client, "reset-1005", sid)["status"] == "done"
     case = client.get(f"/api/projects/reset-1005/studies/{sid}/options/bess_2h/case")
     assert case.status_code == 200, case.text
 
 
 def test_a_reseed_leaves_a_study_year_the_user_set_apart_from_the_ledger(
-    client, api_project, studies_on, fake, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_storage_dir):
     """
     Money-year issue 02: a study year that differed from the old ledger's
     money rows was the user's choice; the re-seed leaves it, and the ledger
@@ -1343,38 +1045,18 @@ def test_a_reseed_leaves_a_study_year_the_user_set_apart_from_the_ledger(
     sid = _setup(client, api_project, "reseed-kept")
     base = project_storage_dir("reseed-kept")
     study = store.load_study(base, sid)
-    old = L.seed_ledger(
-        Q.get_question(study.question_id),
-        study.intake,
-        L.load_defaults(L.WP0_PACK_VERSION),
-    )
-    store.save_study(
-        base,
-        study.model_copy(
-            update={
-                "ledger": old,
-                "ledger_version": old.ledger_version,
-                "currency_year": 2023,
-            }
-        ),
-    )
-    r = client.put(
-        f"/api/projects/reseed-kept/studies/{sid}/ledger", json={"reseed": True}
-    )
+    old = L.seed_ledger(Q.get_question(study.question_id), study.intake,
+                        L.load_defaults(L.WP0_PACK_VERSION))
+    store.save_study(base, study.model_copy(update={
+        "ledger": old, "ledger_version": old.ledger_version, "currency_year": 2023}))
+    r = client.put(f"/api/projects/reseed-kept/studies/{sid}/ledger", json={"reseed": True})
     assert r.status_code == 200, r.text
-    assert (
-        client.get(f"/api/projects/reseed-kept/studies/{sid}").json()["currency_year"]
-        == 2023
-    )
-    assert any(
-        n.startswith("study_currency_year_2023_differs")
-        for n in r.json()["ledger"]["honesty_notes"]
-    )
+    assert client.get(f"/api/projects/reseed-kept/studies/{sid}").json()["currency_year"] == 2023
+    assert any(n.startswith("study_currency_year_2023_differs")
+               for n in r.json()["ledger"]["honesty_notes"])
 
 
-def _old_ledger_study(
-    client, api_project, project_storage_dir, name, year, mixed=False
-):
+def _old_ledger_study(client, api_project, project_storage_dir, name, year, mixed=False):
     from services.study import library as L
     from services.study import questions as Q
     from services.study import store
@@ -1382,77 +1064,49 @@ def _old_ledger_study(
     sid = _setup(client, api_project, name)
     base = project_storage_dir(name)
     study = store.load_study(base, sid)
-    old = L.seed_ledger(
-        Q.get_question(study.question_id),
-        study.intake,
-        L.load_defaults(L.WP0_PACK_VERSION),
-    )
+    old = L.seed_ledger(Q.get_question(study.question_id), study.intake,
+                        L.load_defaults(L.WP0_PACK_VERSION))
     if mixed:  # one money row in another year: the ledger no longer has one money year
-        i = next(
-            i
-            for i, r in enumerate(old.rows)
-            if r.currency_year == year and r.unit.startswith("EUR")
-        )
+        i = next(i for i, r in enumerate(old.rows)
+                 if r.currency_year == year and r.unit.startswith("EUR"))
         rows = list(old.rows)
         rows[i] = rows[i].model_copy(update={"currency_year": year + 1})
         old = old.model_copy(update={"rows": rows})
-    store.save_study(
-        base,
-        study.model_copy(
-            update={
-                "ledger": old,
-                "ledger_version": old.ledger_version,
-                "currency_year": year,
-            }
-        ),
-    )
+    store.save_study(base, study.model_copy(update={
+        "ledger": old, "ledger_version": old.ledger_version, "currency_year": year}))
     return sid, study
 
 
 def test_a_tariff_patch_moves_the_study_year_that_followed_an_older_ledger(
-    client, api_project, studies_on, fake, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_storage_dir):
     """Money-year issue 03: the tariff re-seed moves the year as the ledger PUT does."""
     name = "tariff-year"
     sid, study = _old_ledger_study(client, api_project, project_storage_dir, name, 2020)
     tariff = dict(study.intake.get("tariff") or {})
-    r = client.patch(
-        f"/api/projects/{name}/studies/{sid}", json={"intake": {"tariff": tariff}}
-    )
+    r = client.patch(f"/api/projects/{name}/studies/{sid}", json={"intake": {"tariff": tariff}})
     assert r.status_code == 200, r.text
     assert r.json()["currency_year"] == 2025
-    assert not any(
-        n.startswith("study_currency_year_")
-        for n in r.json()["ledger"]["honesty_notes"]
-    )
-    assert (
-        client.post(f"/api/projects/{name}/studies/{sid}/run", json={}).status_code
-        == 202
-    )
+    assert not any(n.startswith("study_currency_year_")
+                   for n in r.json()["ledger"]["honesty_notes"])
+    assert client.post(f"/api/projects/{name}/studies/{sid}/run", json={}).status_code == 202
     assert wait_run(client, name, sid)["status"] == "done"
     case = client.get(f"/api/projects/{name}/studies/{sid}/options/bess_2h/case")
     assert case.status_code == 200, case.text
 
 
 def test_a_tariff_patch_with_settings_but_no_year_still_moves_the_followed_year(
-    client, api_project, studies_on, fake, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_storage_dir):
     name = "tariff-year-settings"
     sid, study = _old_ledger_study(client, api_project, project_storage_dir, name, 2020)
-    r = client.patch(
-        f"/api/projects/{name}/studies/{sid}",
-        json={
-            "intake": {"tariff": dict(study.intake.get("tariff") or {})},
-            "settings": {"perspective": study.perspective.value},
-        },
-    )
+    r = client.patch(f"/api/projects/{name}/studies/{sid}", json={
+        "intake": {"tariff": dict(study.intake.get("tariff") or {})},
+        "settings": {"perspective": study.perspective.value}})
     assert r.status_code == 200, r.text
     assert r.json()["currency_year"] == 2025
 
 
 def test_a_tariff_patch_leaves_a_year_the_user_set_or_the_patch_sets(
-    client, api_project, studies_on, fake, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_storage_dir):
     name = "tariff-year-kept"
     sid, study = _old_ledger_study(client, api_project, project_storage_dir, name, 2023)
     tariff = dict(study.intake.get("tariff") or {})
@@ -1460,27 +1114,19 @@ def test_a_tariff_patch_leaves_a_year_the_user_set_or_the_patch_sets(
     r = client.patch(url, json={"intake": {"tariff": tariff}})
     assert r.status_code == 200, r.text
     assert r.json()["currency_year"] == 2023
-    sid2, study2 = _old_ledger_study(
-        client, api_project, project_storage_dir, name + "-b", 2020
-    )
-    r = client.patch(
-        f"/api/projects/{name}-b/studies/{sid2}",
-        json={
-            "intake": {"tariff": dict(study2.intake.get("tariff") or {})},
-            "settings": {"currency_year": 2022},
-        },
-    )
+    sid2, study2 = _old_ledger_study(client, api_project, project_storage_dir,
+                                     name + "-b", 2020)
+    r = client.patch(f"/api/projects/{name}-b/studies/{sid2}", json={
+        "intake": {"tariff": dict(study2.intake.get("tariff") or {})},
+        "settings": {"currency_year": 2022}})
     assert r.status_code == 200, r.text
     assert r.json()["currency_year"] == 2022
     # A PATCH that sets the year the study already has still wins over the follow.
-    for suffix, year, extra, mixed in (
-        ("-c", 2020, {"currency_year": 2020}, False),
-        ("-d", 2020, {}, True),
-        ("-e", 2020, {"currency_year": None}, False),
-    ):
-        sid_x, study_x = _old_ledger_study(
-            client, api_project, project_storage_dir, name + suffix, year, mixed=mixed
-        )
+    for suffix, year, extra, mixed in (("-c", 2020, {"currency_year": 2020}, False),
+                                       ("-d", 2020, {}, True),
+                                       ("-e", 2020, {"currency_year": None}, False)):
+        sid_x, study_x = _old_ledger_study(client, api_project, project_storage_dir,
+                                           name + suffix, year, mixed=mixed)
         body = {"intake": {"tariff": dict(study_x.intake.get("tariff") or {})}}
         if extra:
             body["settings"] = extra
@@ -1492,8 +1138,7 @@ def test_a_tariff_patch_leaves_a_year_the_user_set_or_the_patch_sets(
 
 
 def test_a_ledger_naming_an_unshipped_pack_is_refused_never_read_on_the_pin(
-    client, api_project, studies_on, fake, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_storage_dir):
     """
     Money-year issue 01 (GK B plan A C2): a stored ledger whose defaults
     this build does not ship is refused by name (run 409, ledger read 500),
@@ -1506,17 +1151,13 @@ def test_a_ledger_naming_an_unshipped_pack_is_refused_never_read_on_the_pin(
     study = store.load_study(base, sid)
     label = "generic-defaults 2099-01-01 000000000000"
     ledger = study.ledger.model_copy(update={"ledger_version": label})
-    store.save_study(
-        base, study.model_copy(update={"ledger": ledger, "ledger_version": label})
-    )
+    store.save_study(base, study.model_copy(update={"ledger": ledger, "ledger_version": label}))
     r = client.post(f"/api/projects/unknown-pack/studies/{sid}/run", json={})
     assert r.status_code == 409, r.text
     assert r.json()["detail"]["error_kind"] == "ledger_defaults_unknown"
     assert label in r.json()["detail"]["message"]
-    r = client.put(
-        f"/api/projects/unknown-pack/studies/{sid}/ledger",
-        json={"reset": ["battery_storage_eur_per_kwh"]},
-    )
+    r = client.put(f"/api/projects/unknown-pack/studies/{sid}/ledger",
+                   json={"reset": ["battery_storage_eur_per_kwh"]})
     assert r.status_code == 500, r.text
     assert r.json()["detail"]["code"] == "study_library_unreadable"
     assert label in r.json()["detail"]["message"]
@@ -1524,10 +1165,8 @@ def test_a_ledger_naming_an_unshipped_pack_is_refused_never_read_on_the_pin(
 
 # ── LG-03 PR2 (GK B D3): both callers hand compile the semantics reader ────
 
-
 def test_create_and_run_bind_with_the_semantics_reader_of_the_base_project(
-    client, api_project, studies_on, fake, project_row, monkeypatch
-):
+        client, api_project, studies_on, fake, project_row, monkeypatch):
     """The study-create route (routers/studies.py) and the runner
     (services/study/runner.py) each build `library_semantics_reader` on the
     base project's directory (so a travelled record verifies) and pass that
@@ -1548,18 +1187,15 @@ def test_create_and_run_bind_with_the_semantics_reader_of_the_base_project(
 
     def spy_bind(n, compiled, *, resolve_ref, series_semantics=None):
         binds.append(series_semantics)
-        return bind(
-            n, compiled, resolve_ref=resolve_ref, series_semantics=series_semantics
-        )
+        return bind(n, compiled, resolve_ref=resolve_ref, series_semantics=series_semantics)
 
     monkeypatch.setattr(C, "library_semantics_reader", spy_make)
     monkeypatch.setattr(P, "bind_option", spy_bind)
     sid = _setup(client, api_project, "run-sem")
     base_dir = project_registry.project_dir(project_row("run-sem"))
     assert [d for d, _ in readers] == [base_dir] and binds == [readers[0][1]]  # create
-    r = client.post(
-        f"/api/projects/run-sem/studies/{sid}/run", json={"fidelity": "quick_screen"}
-    )
+    r = client.post(f"/api/projects/run-sem/studies/{sid}/run",
+                    json={"fidelity": "quick_screen"})
     assert r.status_code == 202, r.text
     assert wait_run(client, "run-sem", sid)["status"] == "done"
     assert [d for d, _ in readers] == [base_dir, base_dir]  # + the run

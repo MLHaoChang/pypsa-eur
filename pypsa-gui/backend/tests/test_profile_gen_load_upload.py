@@ -7,7 +7,6 @@ strict on what it cannot know (the unit, a coarse resolution, a long hole)
 and says what it did with what it could repair (sub-hourly means, short
 gaps, a timezone, a rescale).
 """
-
 from __future__ import annotations
 
 import io
@@ -29,9 +28,8 @@ NOW = "2026-10-20T00:00:00+00:00"
 
 
 def _year(year: int = 2023, freq: str = "h") -> pd.DatetimeIndex:
-    return pd.date_range(
-        f"{year}-01-01", f"{year + 1}-01-01", freq=freq, inclusive="left"
-    )
+    return pd.date_range(f"{year}-01-01", f"{year + 1}-01-01", freq=freq,
+                         inclusive="left")
 
 
 def _csv(frame: pd.DataFrame) -> bytes:
@@ -64,9 +62,8 @@ def test_an_hourly_mw_year_reads_as_is_with_measured_provenance():
 def test_quarter_hourly_kw_becomes_hourly_mw_means():
     idx = _year(freq="15min")
     vals = np.tile([1000.0, 2000.0, 3000.0, 4000.0], len(idx) // 4)
-    up = read_load_upload(
-        _csv(pd.DataFrame({"plant": vals}, index=idx)), "m.csv", unit="kW"
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"plant": vals}, index=idx)),
+                          "m.csv", unit="kW")
     assert len(up.frame) == 8760
     assert up.frame["plant"].iloc[0] == pytest.approx(2.5)
     assert up.meta["upload"]["resolution_in"] == "15min"
@@ -75,18 +72,16 @@ def test_quarter_hourly_kw_becomes_hourly_mw_means():
 
 def test_energy_per_step_is_turned_into_power():
     idx = _year(freq="15min")
-    up = read_load_upload(
-        _csv(pd.DataFrame({"plant": 250.0}, index=idx)), "m.csv", unit="kWh"
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"plant": 250.0}, index=idx)),
+                          "m.csv", unit="kWh")
     # 250 kWh per 15 min is 1 MW.
     assert float(up.frame["plant"].mean()) == pytest.approx(1.0)
 
 
 def test_the_unit_can_come_from_the_column_header():
     idx = _year()
-    up = read_load_upload(
-        _csv(pd.DataFrame({"office [kW]": 500.0}, index=idx)), "m.csv", unit=None
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"office [kW]": 500.0}, index=idx)),
+                          "m.csv", unit=None)
     assert list(up.frame.columns) == ["office"]
     assert float(up.frame["office"].iloc[0]) == pytest.approx(0.5)
 
@@ -94,25 +89,22 @@ def test_the_unit_can_come_from_the_column_header():
 def test_no_unit_anywhere_is_refused():
     idx = _year()
     with pytest.raises(UploadUnitError, match="unit"):
-        read_load_upload(
-            _csv(pd.DataFrame({"office": 1.0}, index=idx)), "m.csv", unit=None
-        )
+        read_load_upload(_csv(pd.DataFrame({"office": 1.0}, index=idx)),
+                         "m.csv", unit=None)
 
 
 def test_a_header_unit_disagreeing_with_the_stated_one_is_refused():
     idx = _year()
     with pytest.raises(UploadUnitError, match="kW"):
-        read_load_upload(
-            _csv(pd.DataFrame({"office (kW)": 1.0}, index=idx)), "m.csv", unit="MW"
-        )
+        read_load_upload(_csv(pd.DataFrame({"office (kW)": 1.0}, index=idx)),
+                         "m.csv", unit="MW")
 
 
 def test_an_unknown_unit_is_refused():
     idx = _year()
     with pytest.raises(UploadUnitError):
-        read_load_upload(
-            _csv(pd.DataFrame({"office": 1.0}, index=idx)), "m.csv", unit="horsepower"
-        )
+        read_load_upload(_csv(pd.DataFrame({"office": 1.0}, index=idx)),
+                         "m.csv", unit="horsepower")
 
 
 def test_offset_timestamps_land_on_utc_hours():
@@ -129,9 +121,8 @@ def test_a_stated_timezone_reads_naive_wall_clock_through_dst():
     # 25 h on the autumn one (the repeated hour appears twice, in order).
     utc = pd.date_range("2022-12-31T23:00", "2024-01-01T00:00", freq="h", tz="UTC")
     local = utc.tz_convert("Europe/Berlin").tz_localize(None)
-    frame = pd.DataFrame(
-        {"office": np.arange(len(utc), dtype=float) + 1.0}, index=local
-    )
+    frame = pd.DataFrame({"office": np.arange(len(utc), dtype=float) + 1.0},
+                         index=local)
     up = read_load_upload(_csv(frame), "m.csv", unit="MW", timezone="Europe/Berlin")
     assert len(up.frame) == 8760
     # Local midnight on 1 Jan is 23:00 UTC on 31 Dec: outside the UTC year.
@@ -141,9 +132,8 @@ def test_a_stated_timezone_reads_naive_wall_clock_through_dst():
 
 def test_naive_timestamps_without_a_timezone_are_read_as_utc_and_noted():
     idx = _year()
-    up = read_load_upload(
-        _csv(pd.DataFrame({"office": 1.0}, index=idx)), "m.csv", unit="MW"
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"office": 1.0}, index=idx)),
+                          "m.csv", unit="MW")
     assert up.meta["source_time_basis"] == "UTC (assumed; the file states no zone)"
     assert "time_basis_assumed_utc" in up.notes
 
@@ -154,10 +144,8 @@ def test_a_short_gap_is_interpolated():
     holed = vals.drop(idx[100:103])
     up = read_load_upload(_csv(holed.to_frame("office")), "m.csv", unit="MW")
     assert len(up.frame) == 8760
-    assert up.meta["upload"]["gaps_filled"]["office"] == {
-        "interpolated_h": 3,
-        "copied_week_h": 0,
-    }
+    assert up.meta["upload"]["gaps_filled"]["office"] == {"interpolated_h": 3,
+                                                          "copied_week_h": 0}
 
 
 def test_a_day_long_gap_is_copied_from_the_week_before():
@@ -181,9 +169,8 @@ def test_a_gap_longer_than_a_week_is_refused():
 def test_a_daily_series_is_refused_as_too_coarse():
     idx = _year(freq="D")
     with pytest.raises(UploadFormatError, match="hourly"):
-        read_load_upload(
-            _csv(pd.DataFrame({"office": 24.0}, index=idx)), "m.csv", unit="MW"
-        )
+        read_load_upload(_csv(pd.DataFrame({"office": 24.0}, index=idx)),
+                         "m.csv", unit="MW")
 
 
 def test_two_full_years_need_the_year_named():
@@ -198,23 +185,17 @@ def test_two_full_years_need_the_year_named():
 def test_a_partial_year_is_refused():
     idx = pd.date_range("2023-01-01", "2023-07-01", freq="h", inclusive="left")
     with pytest.raises(UploadCoverageError):
-        read_load_upload(
-            _csv(pd.DataFrame({"office": 1.0}, index=idx)), "m.csv", unit="MW"
-        )
+        read_load_upload(_csv(pd.DataFrame({"office": 1.0}, index=idx)),
+                         "m.csv", unit="MW")
 
 
 def test_scaling_to_an_annual_energy_is_recorded():
     idx = _year()
-    up = read_load_upload(
-        _csv(pd.DataFrame({"office": _ramp(idx)}, index=idx)),
-        "m.csv",
-        unit="MW",
-        annual_mwh=1000.0,
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"office": _ramp(idx)}, index=idx)),
+                          "m.csv", unit="MW", annual_mwh=1000.0)
     assert float(up.frame["office"].sum()) == pytest.approx(1000.0)
     assert up.meta["upload"]["rescaled_from_mwh"]["office"] == pytest.approx(
-        float(_ramp(idx).sum())
-    )
+        float(_ramp(idx).sum()))
 
 
 def test_a_negative_reading_is_refused():
@@ -222,9 +203,8 @@ def test_a_negative_reading_is_refused():
     vals = _ramp(idx)
     vals[5] = -1.0
     with pytest.raises(UploadFormatError, match="negative"):
-        read_load_upload(
-            _csv(pd.DataFrame({"office": vals}, index=idx)), "m.csv", unit="MW"
-        )
+        read_load_upload(_csv(pd.DataFrame({"office": vals}, index=idx)),
+                         "m.csv", unit="MW")
 
 
 def test_a_non_numeric_column_is_refused():
@@ -236,9 +216,8 @@ def test_a_non_numeric_column_is_refused():
 
 def test_qa_findings_ride_along():
     idx = _year()
-    up = read_load_upload(
-        _csv(pd.DataFrame({"office": 0.0}, index=idx)), "m.csv", unit="MW"
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"office": 0.0}, index=idx)),
+                          "m.csv", unit="MW")
     assert up.warnings and up.warnings[0]["column"] == "office"
 
 
@@ -258,39 +237,29 @@ def test_a_measured_series_applies_through_the_one_path():
     n.set_snapshots(snaps)
     n.add("Bus", "B1")
     n.add("Load", "office", bus="B1")
-    up = read_load_upload(
-        _csv(pd.DataFrame({"office": _ramp(idx)}, index=idx)), "m.csv", unit="MW"
-    )
-    out = assign_profile(
-        PyPSAService.get_active_context(),
-        "office",
-        up.frame["office"],
-        up.meta,
-        component_type="loads",
-        attribute="p_set",
-        now=NOW,
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"office": _ramp(idx)}, index=idx)),
+                          "m.csv", unit="MW")
+    out = assign_profile(PyPSAService.get_active_context(), "office",
+                         up.frame["office"], up.meta,
+                         component_type="loads", attribute="p_set", now=NOW)
     assert out["profile_annual_mwh"] == pytest.approx(float(_ramp(idx).sum()))
     assert np.allclose(n.loads_t.p_set["office"].to_numpy(), _ramp(idx))
 
 
 # ── review round 1 ──────────────────────────────────────────────────────────
 
-
 def _local_year(tz: str, year: int = 2023, freq: str = "h") -> pd.DatetimeIndex:
     """A meter's calendar year on its own wall clock, as exported with
     offsets (one row per real instant)."""
-    return pd.date_range(
-        f"{year}-01-01", f"{year + 1}-01-01", freq=freq, inclusive="left", tz=tz
-    )
+    return pd.date_range(f"{year}-01-01", f"{year + 1}-01-01", freq=freq,
+                         inclusive="left", tz=tz)
 
 
 @pytest.mark.parametrize("tz", ["Europe/Berlin", "America/New_York"])
 def test_a_local_calendar_year_with_offsets_is_read(tz):
     idx = _local_year(tz)
-    up = read_load_upload(
-        _csv(pd.DataFrame({"office": 1.0}, index=idx)), "m.csv", unit="MW"
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"office": 1.0}, index=idx)),
+                          "m.csv", unit="MW")
     assert up.meta["weather_year"] == 2023
     assert len(up.frame) == 8760
     # The few UTC hours outside the local year are filled from the adjacent week.
@@ -299,24 +268,16 @@ def test_a_local_calendar_year_with_offsets_is_read(tz):
 
 def test_a_naive_local_year_with_a_stated_timezone_is_read():
     idx = _local_year("Europe/Berlin").tz_localize(None)
-    up = read_load_upload(
-        _csv(pd.DataFrame({"office": 1.0}, index=idx)),
-        "m.csv",
-        unit="MW",
-        timezone="Europe/Berlin",
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"office": 1.0}, index=idx)),
+                          "m.csv", unit="MW", timezone="Europe/Berlin")
     assert len(up.frame) == 8760
 
 
 def test_a_collapsed_repeated_dst_hour_is_filled_not_refused():
     # One value per local wall-clock hour: the autumn 02:00 appears once.
     local = pd.date_range("2023-01-01", "2024-01-01", freq="h", inclusive="left")
-    up = read_load_upload(
-        _csv(pd.DataFrame({"office": 1.0}, index=local)),
-        "m.csv",
-        unit="MW",
-        timezone="Europe/Berlin",
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"office": 1.0}, index=local)),
+                          "m.csv", unit="MW", timezone="Europe/Berlin")
     assert len(up.frame) == 8760
     assert np.isfinite(up.frame["office"]).all()
 
@@ -324,12 +285,8 @@ def test_a_collapsed_repeated_dst_hour_is_filled_not_refused():
 def test_energy_per_step_follows_each_rows_own_step():
     hourly = pd.date_range("2023-01-01", "2023-05-01", freq="h", inclusive="left")
     quarter = pd.date_range("2023-05-01", "2024-01-01", freq="15min", inclusive="left")
-    frame = pd.concat(
-        [
-            pd.DataFrame({"plant": 1000.0}, index=hourly),
-            pd.DataFrame({"plant": 250.0}, index=quarter),
-        ]
-    )
+    frame = pd.concat([pd.DataFrame({"plant": 1000.0}, index=hourly),
+                       pd.DataFrame({"plant": 250.0}, index=quarter)])
     up = read_load_upload(_csv(frame), "m.csv", unit="kWh")
     assert np.allclose(up.frame["plant"].to_numpy(), 1.0)
 
@@ -338,12 +295,8 @@ def test_energy_per_step_follows_each_rows_own_step():
 def test_annual_mwh_must_be_positive(bad):
     idx = _year()
     with pytest.raises(UploadFormatError, match="annual_mwh"):
-        read_load_upload(
-            _csv(pd.DataFrame({"office": 1.0}, index=idx)),
-            "m.csv",
-            unit="MW",
-            annual_mwh=bad,
-        )
+        read_load_upload(_csv(pd.DataFrame({"office": 1.0}, index=idx)),
+                         "m.csv", unit="MW", annual_mwh=bad)
 
 
 def test_only_the_named_columns_are_read():
@@ -356,12 +309,8 @@ def test_only_the_named_columns_are_read():
 
 def test_a_header_that_is_a_load_name_keeps_its_name():
     idx = _year()
-    up = read_load_upload(
-        _csv(pd.DataFrame({"pump (W)": 2.0}, index=idx)),
-        "m.csv",
-        unit="MW",
-        only={"pump (W)"},
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"pump (W)": 2.0}, index=idx)),
+                          "m.csv", unit="MW", only={"pump (W)"})
     assert list(up.frame.columns) == ["pump (W)"]
     assert float(up.frame["pump (W)"].iloc[0]) == pytest.approx(2.0)
 
@@ -392,19 +341,14 @@ def test_a_european_csv_with_semicolons_and_decimal_commas_is_read():
 
 def test_lowercase_units_are_read():
     idx = _year()
-    up = read_load_upload(
-        _csv(pd.DataFrame({"office [kw]": 500.0}, index=idx)), "m.csv", unit=None
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"office [kw]": 500.0}, index=idx)),
+                          "m.csv", unit=None)
     assert float(up.frame["office"].iloc[0]) == pytest.approx(0.5)
 
 
 def test_a_stated_timezone_beside_offsets_is_ignored_and_says_so():
     idx = _local_year("Europe/Berlin")
-    up = read_load_upload(
-        _csv(pd.DataFrame({"office": 1.0}, index=idx)),
-        "m.csv",
-        unit="MW",
-        timezone="America/New_York",
-    )
+    up = read_load_upload(_csv(pd.DataFrame({"office": 1.0}, index=idx)),
+                          "m.csv", unit="MW", timezone="America/New_York")
     assert up.meta["upload"]["timezone"] is None
     assert "timezone_ignored_file_has_offsets" in up.notes

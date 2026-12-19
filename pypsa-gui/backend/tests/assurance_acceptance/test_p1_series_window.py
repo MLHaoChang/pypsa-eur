@@ -52,9 +52,7 @@ def test_full_precision_hourly_year_is_captured_in_a_small_record(
     assert records.MAX_SERIES_POINTS == 8784
     values = full_year(steps, LONG_NAME)
     label = index_labels(network().snapshots)[0][8000]
-    (evidence_id,) = evidence_ids(
-        read_series(harness, args={**ARGS, "name": LONG_NAME})
-    )
+    (evidence_id,) = evidence_ids(read_series(harness, args={**ARGS, "name": LONG_NAME}))
     assert "facts" not in stored(evidence_id)
     assert stored(evidence_id)["series"]["rows"] == steps
     # Far under save()'s 128 KiB: the per-step facts would be several MiB.
@@ -199,9 +197,7 @@ def test_an_extra_binding_is_unavailable(harness, captured):
         lambda n: n.set_snapshots(n.snapshots[[1, 0, 2, 3]]),
         lambda n: n.loads_t.p_set.iloc.__setitem__((3, 0), 6.5),
         lambda n: n.set_snapshots(n.snapshots[:3]),
-        lambda n: n.set_snapshots(
-            n.snapshots.append(pd.DatetimeIndex(["2026-01-01T04:00"]))
-        ),
+        lambda n: n.set_snapshots(n.snapshots.append(pd.DatetimeIndex(["2026-01-01T04:00"]))),
     ],
     ids=["relabelled", "reordered", "value", "one-short", "one-long"],
 )
@@ -261,9 +257,7 @@ def model_tool_result(provider, tool_use_id):
 
 
 @pytest.mark.parametrize("steps", [744, records.MAX_SERIES_POINTS])
-def test_a_full_year_reaches_the_model_bounded_with_its_assurance(
-    baseline, harness, steps
-):
+def test_a_full_year_reaches_the_model_bounded_with_its_assurance(baseline, harness, steps):
     full_year(steps, LONG_NAME)
     frames = read_series(harness, args={**ARGS, "name": LONG_NAME})
     (evidence_id,) = evidence_ids(frames)

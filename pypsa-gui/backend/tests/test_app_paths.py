@@ -5,7 +5,6 @@ Guards the invariant that nothing the application writes resolves inside the
 source tree — which is what breaks once the backend is frozen into a read-only
 app bundle.
 """
-
 import sys
 from pathlib import Path
 
@@ -22,6 +21,7 @@ import app_paths
 # use its signature. This branch's copy was removed as unreachable.
 
 
+
 @pytest.fixture()
 def _home_relative_app_data(monkeypatch, tmp_path):
     """Pin `home` to a tmpdir and force the home-relative branch everywhere."""
@@ -31,6 +31,7 @@ def _home_relative_app_data(monkeypatch, tmp_path):
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     monkeypatch.setattr(app_paths.Path, "home", staticmethod(lambda: tmp_path))
     return tmp_path
+
 
 
 def test_app_data_dir_is_absolute_and_outside_the_source_tree():
@@ -130,9 +131,7 @@ def test_a_fresh_install_uses_the_new_name(monkeypatch, tmp_path):
     assert app_paths.default_projects_root().parent.name == "PyPSA Studio"
 
 
-def test_an_EXISTING_install_keeps_its_data_after_the_rename(
-    _home_relative_app_data, monkeypatch
-):
+def test_an_EXISTING_install_keeps_its_data_after_the_rename(_home_relative_app_data, monkeypatch):
     """
     `APP_NAME` is not a label — it is the directory the user's projects live in.
     Renaming it outright points a working install at empty folders: the app
@@ -206,10 +205,7 @@ def test_preferred_falls_back_to_the_legacy_name_when_only_it_exists(tmp_path):
     old name with nothing saying so.
     """
     (tmp_path / app_paths.LEGACY_APP_NAME).mkdir()
-    assert (
-        app_paths._preferred(tmp_path)
-        == (tmp_path / app_paths.LEGACY_APP_NAME).resolve()
-    )
+    assert app_paths._preferred(tmp_path) == (tmp_path / app_paths.LEGACY_APP_NAME).resolve()
 
 
 def test_preferred_takes_the_new_name_on_a_fresh_machine(tmp_path):

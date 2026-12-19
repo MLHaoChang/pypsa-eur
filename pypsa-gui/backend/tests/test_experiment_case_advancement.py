@@ -1,5 +1,4 @@
 """One ordinary authorized case, real solver evidence, and bounded recovery."""
-
 # ruff: noqa: F811 -- imported pytest fixtures
 import json
 import time
@@ -8,12 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 from harness.session import ChatSession
-from services import (
-    chat_tools,
-    experiments as ex,
-    project_registry,
-    workflow_tools as wt,
-)
+from services import chat_tools, experiments as ex, project_registry, workflow_tools as wt
 from services.pypsa_service import PyPSAService
 from services.solve_queue import solve_queue
 from tests.test_workflow_tools import baseline  # noqa: F401
@@ -28,17 +22,9 @@ def tool(name, **args):
 
 
 def prepared(limits=None, path="Generator.G1.marginal_cost", value=20):
-    plan = ex.start_experiment(
-        title="One checked case",
-        request_id="one",
-        cases=[
-            {
-                "id": "cost",
-                "changes": [{"path": path, "value_type": "number", "value": value}],
-            }
-        ],
-        limits=limits,
-    )
+    plan = ex.start_experiment(title="One checked case", request_id="one",
+        cases=[{"id": "cost", "changes": [{"path": path,
+            "value_type": "number", "value": value}]}], limits=limits)
     return ex.prepare_experiment(plan["experiment_id"])["experiment_id"]
 
 
@@ -50,13 +36,8 @@ def arm(experiment_id):
 
 def invoke(session, call, handler=None):
     from harness import experiment_execution as engine
-
-    return engine.invoke(
-        session,
-        call["tool"],
-        call["args"],
-        handler or chat_tools.DISPATCHERS[call["tool"]],
-    )
+    return engine.invoke(session, call["tool"], call["args"],
+                         handler or chat_tools.DISPATCHERS[call["tool"]])
 
 
 def test_advance_only_arms_an_ordinary_call(baseline):
@@ -72,9 +53,7 @@ def test_advance_only_arms_an_ordinary_call(baseline):
 
 
 def test_approved_case_without_a_worker_reserves_nothing_and_cannot_run_later(
-    baseline,
-    saturated_pool,
-    monkeypatch,
+    baseline, saturated_pool, monkeypatch,
 ):
     from harness import budget
     from services import chat_service
@@ -88,13 +67,8 @@ def test_approved_case_without_a_worker_reserves_nothing_and_cannot_run_later(
     monkeypatch.setattr(session, "wait_for_decision", lambda _: "approve")
     monkeypatch.setattr(budget, "PER_TOOL_TIMEOUT_SECONDS", 0.05)
     results = []
-    frames = list(
-        chat_service._dispatch_real_tool_call(
-            session,
-            {"id": "starved-case", "name": call["tool"], "input": call["args"]},
-            results,
-        )
-    )
+    frames = list(chat_service._dispatch_real_tool_call(session,
+        {"id": "starved-case", "name": call["tool"], "input": call["args"]}, results))
     assert any(event == "tool_pending_confirmation" for event, _ in frames)
     errors = [p for event, p in frames if event == "tool_error"]
     assert len(errors) == 1 and errors[0]["error_kind"] == "tool_not_started"
@@ -117,27 +91,16 @@ def test_real_case_finishes_only_with_terminal_and_intact_evidence(baseline, cli
     waited = chat_tools.wait_for_job(child["job"]["id"], 25)
     assert waited["completed"], waited
     from services import run_evidence
-
     with chat_tools._acting() as (db, user):
         child_row = project_registry.resolve_project(db, user, child["project_id"])
-        manifest = run_evidence._load_run(
-            project_registry.project_dir(child_row),
-            str(child_row.id),
-            run_evidence.queue_run_id(child["job"]["id"]),
-        )
+        manifest = run_evidence._load_run(project_registry.project_dir(child_row),
+            str(child_row.id), run_evidence.queue_run_id(child["job"]["id"]))
         assert manifest is not None, "Queue evidence marker missing"
         assert manifest["status"] == "completed", manifest["status"]
-        assert manifest["actor_id"] == str(user.id), (
-            manifest["actor_id"],
-            str(user.id),
-        )
-        assert run_evidence._evidence_available(
-            project_registry.project_dir(child_row), manifest
-        )
+        assert manifest["actor_id"] == str(user.id), (manifest["actor_id"], str(user.id))
+        assert run_evidence._evidence_available(project_registry.project_dir(child_row), manifest)
     complete = tool("refresh_experiment", experiment_id=eid)
-    assert complete["status"] == "completed" and complete["executed"] is True, complete[
-        "last_error"
-    ]
+    assert complete["status"] == "completed" and complete["executed"] is True, complete["last_error"]
     assert complete["result_available"] is True
     assert complete["run_id"] and complete["evidence_sha256"]
     assert complete["objective"] == pytest.approx(200)  # 5 MW * 2 h * 20
@@ -156,13 +119,7 @@ def test_real_case_finishes_only_with_terminal_and_intact_evidence(baseline, cli
         invoke(resumed_session, state["next_call"])
     assert len(solve_queue.list_jobs()) == 1
     from harness import experiment_execution as engine
-
-    engine.invoke(
-        resumed_session,
-        "activate_project",
-        {"project_id": complete["case_project_id"]},
-        chat_tools.activate_project,
-    )
+    engine.invoke(resumed_session, "activate_project", {"project_id": complete["case_project_id"]}, chat_tools.activate_project)
     assert resumed_session.experiment_id is None
     exported = chat_tools.export_run_evidence(run_id=complete["run_id"])
     delivery = chat_tools.get_file_delivery(exported["file_id"])
@@ -171,12 +128,7 @@ def test_real_case_finishes_only_with_terminal_and_intact_evidence(baseline, cli
     payload = downloaded.json()
     assert payload["run_id"] == complete["run_id"]
     assert payload["metrics"]["objective"] == {"value": 200, "unit": "EUR"}
-    engine.invoke(
-        resumed_session,
-        "activate_project",
-        {"project_id": project_id},
-        chat_tools.activate_project,
-    )
+    engine.invoke(resumed_session, "activate_project", {"project_id": project_id}, chat_tools.activate_project)
     assert (root / "network.nc").read_bytes() == before
 
 
@@ -198,15 +150,11 @@ def test_reservation_survives_interruption_and_cannot_replay(baseline):
     _, _, root = baseline
     eid = prepared()
     session, state = arm(eid)
-
     def interrupted(**_):
-        checkpoint = json.loads(
-            (root / "experiment_execution" / (eid + ".json")).read_text()
-        )
+        checkpoint = json.loads((root / "experiment_execution" / (eid + ".json")).read_text())
         assert checkpoint["status"] == "submitting"
         assert checkpoint["attempts"][0]["status"] == "reserved"
         raise RuntimeError("interrupted before receipt")
-
     with pytest.raises(RuntimeError):
         invoke(session, state["next_call"], interrupted)
     resumed_session, resumed = arm(eid)
@@ -234,7 +182,6 @@ def test_elapsed_cap_refuses_new_effect_and_keeps_plan(baseline, monkeypatch):
     eid = prepared({"max_elapsed_seconds": 1})
     session, state = arm(eid)
     from harness import experiment_execution as engine
-
     now = time.time()
     monkeypatch.setattr(engine, "_clock", lambda: now + 10)
     with pytest.raises(HTTPException) as error:
@@ -256,29 +203,14 @@ def test_reserved_scenario_name_cannot_bypass_ledger(baseline):
 def test_real_dispatch_denial_creates_no_case(baseline, monkeypatch):
     from harness.providers.fake import FakeProvider
     from tests.test_openai_comprehensive_live import setup_profile, turn
-
     eid = prepared()
-    session = setup_profile(
-        monkeypatch, {"advance_experiment", "run_sensitivity_sweep"}
-    )
+    session = setup_profile(monkeypatch, {"advance_experiment", "run_sensitivity_sweep"})
     chat_tools.set_chat_session(session)
     state = tool("advance_experiment", experiment_id=eid)
     call = state["next_call"]
-    fake = FakeProvider(
-        [
-            {
-                "blocks": [
-                    {
-                        "type": "tool_use",
-                        "id": "case",
-                        "name": call["tool"],
-                        "input": call["args"],
-                    }
-                ]
-            },
-            {"blocks": [{"type": "text", "text": "Declined."}]},
-        ]
-    )
+    fake = FakeProvider([{"blocks": [{"type": "tool_use", "id": "case",
+        "name": call["tool"], "input": call["args"]}]},
+        {"blocks": [{"type": "text", "text": "Declined."}]}])
     frames = turn(session, "Run the prepared case", fake, decision="deny")
     assert any(event == "tool_pending_confirmation" for event, _ in frames)
     assert not solve_queue.list_jobs()
@@ -297,13 +229,7 @@ def test_queued_is_not_completed_and_attempt_cap_does_not_abort(baseline):
         assert not queued["result_available"] and "objective" not in queued
         assert "next_call" not in queued and queued["attempts_used"] == 1
         with pytest.raises(HTTPException) as error:
-            invoke(
-                session,
-                {
-                    "tool": "wait_for_job",
-                    "args": {"job_id": job_id, "timeout_seconds": 0},
-                },
-            )
+            invoke(session, {"tool": "wait_for_job", "args": {"job_id": job_id, "timeout_seconds": 0}})
         assert error.value.detail["error_kind"] == "experiment_budget_exhausted"
     finally:
         solve_queue.resume()
@@ -325,10 +251,7 @@ def test_infeasible_case_never_publishes_objective(baseline):
         invoke(session, state["next_call"])
 
 
-@pytest.mark.parametrize(
-    "damage",
-    ["json", "duplicate", "unknown", "false_complete", "ready_after_submission"],
-)
+@pytest.mark.parametrize("damage", ["json", "duplicate", "unknown", "false_complete", "ready_after_submission"])
 def test_corrupt_ledger_never_resets_or_replays(baseline, damage):
     _, _, root = baseline
     eid = prepared()
@@ -345,14 +268,7 @@ def test_corrupt_ledger_never_resets_or_replays(baseline, damage):
         elif damage == "false_complete":
             data["status"] = "completed"
         else:
-            data["attempts"] = [
-                {
-                    "id": "a" * 32,
-                    "tool": "run_sensitivity_sweep",
-                    "status": "returned",
-                    "started_at": time.time(),
-                }
-            ]
+            data["attempts"] = [{"id": "a" * 32, "tool": "run_sensitivity_sweep", "status": "returned", "started_at": time.time()}]
         payload = json.dumps(data)
     path.write_text(payload)
     with pytest.raises(HTTPException):
@@ -373,9 +289,7 @@ def test_completed_source_damage_withholds_values(baseline, damage):
         row = project_registry.resolve_project(db, user, child["project_id"])
         root = project_registry.project_dir(row)
         if damage == "evidence":
-            (
-                root / "run_evidence" / complete["run_id"] / "sections/summary.json"
-            ).write_text("{}")
+            (root / "run_evidence" / complete["run_id"] / "sections/summary.json").write_text("{}")
         else:
             saved = wt._load_context(row)
             if damage == "precision":
@@ -402,12 +316,7 @@ def test_foreign_actor_cannot_advance_refresh_cancel_or_read(baseline, second_id
     previous = chat_tools.acting_user_id()
     chat_tools.set_acting_user(second_identity["user_id"])
     try:
-        for name in (
-            "advance_experiment",
-            "refresh_experiment",
-            "cancel_experiment",
-            "get_experiment",
-        ):
+        for name in ("advance_experiment", "refresh_experiment", "cancel_experiment", "get_experiment"):
             with pytest.raises(HTTPException) as error:
                 tool(name, experiment_id=eid)
             assert error.value.status_code == 404
@@ -416,19 +325,11 @@ def test_foreign_actor_cannot_advance_refresh_cancel_or_read(baseline, second_id
 
 
 @pytest.mark.parametrize("decision", ["approve", "deny"])
-def test_authenticated_http_case_uses_real_confirmation_and_receipts(
-    baseline, client, monkeypatch, decision
-):
+def test_authenticated_http_case_uses_real_confirmation_and_receipts(baseline, client, monkeypatch, decision):
     from concurrent.futures import ThreadPoolExecutor
     from harness import experiment_execution as engine
     from services import chat_service
-    from tests.assurance_acceptance.support import (
-        Harness,
-        parse_sse,
-        text_turn,
-        tool_turn,
-    )
-
+    from tests.assurance_acceptance.support import Harness, parse_sse, text_turn, tool_turn
     ctx, _, root = baseline
     before = (root / "network.nc").read_bytes()
     eid = prepared()
@@ -436,46 +337,27 @@ def test_authenticated_http_case_uses_real_confirmation_and_receipts(
     call = armed["next_call"]
     sid = "case-http-" + decision
     harness = Harness(client, monkeypatch)
-    harness.install(
-        [
-            tool_turn("advance_experiment", {"experiment_id": eid}),
-            tool_turn(call["tool"], call["args"]),
-            text_turn("The case receipt is available."),
-        ]
-    )
+    harness.install([tool_turn("advance_experiment", {"experiment_id": eid}),
+        tool_turn(call["tool"], call["args"]), text_turn("The case receipt is available.")])
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
-            pending = pool.submit(
-                client.post,
-                "/api/chat/stream",
-                json={
-                    "session_id": sid,
-                    "message": "advance_experiment and run_sensitivity_sweep for this exact case",
-                },
-            )
+            pending = pool.submit(client.post, "/api/chat/stream", json={"session_id": sid,
+                "message": "advance_experiment and run_sensitivity_sweep for this exact case"})
             deadline = time.monotonic() + 10
             token = None
             while time.monotonic() < deadline and not pending.done():
                 session = chat_service.get_session(sid)
                 if session:
                     with session._lock:
-                        token = next(
-                            (
-                                k
-                                for k, c in session.pending_confirmations.items()
-                                if c.tool_name == "run_sensitivity_sweep"
-                            ),
-                            None,
-                        )
+                        token = next((k for k, c in session.pending_confirmations.items()
+                            if c.tool_name == "run_sensitivity_sweep"), None)
                 if token:
                     break
                 time.sleep(0.02)
             if token is None:
                 client.post(f"/api/chat/{sid}/abort")
             assert token, "The public execution confirmation was not issued"
-            confirmed = client.post(
-                f"/api/chat/{sid}/confirm", json={"token": token, "decision": decision}
-            )
+            confirmed = client.post(f"/api/chat/{sid}/confirm", json={"token": token, "decision": decision})
             assert confirmed.status_code == 200, confirmed.text
             response = pending.result(timeout=10)
         assert response.status_code == 200, response.text
@@ -488,52 +370,17 @@ def test_authenticated_http_case_uses_real_confirmation_and_receipts(
             assert tool("refresh_experiment", experiment_id=eid)["status"] == "ready"
         else:
             assert not errors, errors
-            outputs = [
-                p["result"]
-                for event, p in frames
-                if event == "tool_result" and p.get("tool_name") == call["tool"]
-            ]
+            outputs = [p["result"] for event, p in frames if event == "tool_result" and p.get("tool_name") == call["tool"]]
             assert outputs
             job_id = outputs[0]["cases"][0]["job"]["id"]
-            harness.install(
-                [
-                    tool_turn(
-                        "wait_for_job", {"job_id": job_id, "timeout_seconds": 20}
-                    ),
-                    text_turn("Job inspected."),
-                ]
-            )
-            response = client.post(
-                "/api/chat/stream",
-                json={
-                    "session_id": sid,
-                    "message": "wait_for_job for the existing case",
-                },
-            )
+            harness.install([tool_turn("wait_for_job", {"job_id": job_id, "timeout_seconds": 20}), text_turn("Job inspected.")])
+            response = client.post("/api/chat/stream", json={"session_id": sid, "message": "wait_for_job for the existing case"})
             assert response.status_code == 200
-            assert not [
-                p
-                for event, p in parse_sse(response.text)
-                if event in ("error", "tool_error")
-            ]
-            harness.install(
-                [
-                    tool_turn("refresh_experiment", {"experiment_id": eid}),
-                    text_turn("Verified receipt."),
-                ]
-            )
-            response = client.post(
-                "/api/chat/stream",
-                json={
-                    "session_id": sid,
-                    "message": "refresh_experiment and report its recorded outcome",
-                },
-            )
-            states = [
-                p["result"]
-                for event, p in parse_sse(response.text)
-                if event == "tool_result" and p.get("tool_name") == "refresh_experiment"
-            ]
+            assert not [p for event, p in parse_sse(response.text) if event in ("error", "tool_error")]
+            harness.install([tool_turn("refresh_experiment", {"experiment_id": eid}), text_turn("Verified receipt.")])
+            response = client.post("/api/chat/stream", json={"session_id": sid, "message": "refresh_experiment and report its recorded outcome"})
+            states = [p["result"] for event, p in parse_sse(response.text)
+                if event == "tool_result" and p.get("tool_name") == "refresh_experiment"]
             assert states and states[0]["status"] == "completed", states
             assert states[0]["objective"] == 200 and states[0]["attempts_used"] == 2
             assert len(solve_queue.list_jobs()) == 1
@@ -547,10 +394,8 @@ def test_authenticated_http_case_uses_real_confirmation_and_receipts(
 def test_partial_creation_preserves_child_and_forbids_retry(baseline, monkeypatch):
     eid = prepared()
     session, state = arm(eid)
-
     def refuse(*_, **__):
         raise HTTPException(409, {"error_kind": "queue_unavailable"})
-
     monkeypatch.setattr(chat_tools, "solve_queue_enqueue", refuse)
     partial = invoke(session, state["next_call"])
     assert partial["status"] == "partial"
@@ -564,45 +409,15 @@ def test_partial_creation_preserves_child_and_forbids_retry(baseline, monkeypatc
 
 
 def test_unprepared_and_larger_than_two_case_plans_cannot_arm(baseline):
-    plan = ex.start_experiment(
-        title="Unprepared",
-        request_id="u",
-        cases=[
-            {
-                "id": "a",
-                "changes": [
-                    {"path": "Generator.G1.p_nom", "value_type": "number", "value": 30}
-                ],
-            }
-        ],
-    )
+    plan = ex.start_experiment(title="Unprepared", request_id="u",
+        cases=[{"id": "a", "changes": [{"path": "Generator.G1.p_nom", "value_type": "number", "value": 30}]}])
     with pytest.raises(HTTPException) as error:
         arm(plan["experiment_id"])
     assert error.value.detail["error_kind"] == "experiment_preflight_required"
-    plan = ex.start_experiment(
-        title="Three",
-        request_id="three",
-        cases=[
-            {
-                "id": "a",
-                "changes": [
-                    {"path": "Generator.G1.p_nom", "value_type": "number", "value": 30}
-                ],
-            },
-            {
-                "id": "b",
-                "changes": [
-                    {"path": "Generator.G1.p_nom", "value_type": "number", "value": 40}
-                ],
-            },
-            {
-                "id": "c",
-                "changes": [
-                    {"path": "Generator.G1.p_nom", "value_type": "number", "value": 50}
-                ],
-            },
-        ],
-    )
+    plan = ex.start_experiment(title="Three", request_id="three", cases=[
+        {"id": "a", "changes": [{"path": "Generator.G1.p_nom", "value_type": "number", "value": 30}]},
+        {"id": "b", "changes": [{"path": "Generator.G1.p_nom", "value_type": "number", "value": 40}]},
+        {"id": "c", "changes": [{"path": "Generator.G1.p_nom", "value_type": "number", "value": 50}]}])
     ex.prepare_experiment(plan["experiment_id"])
     with pytest.raises(HTTPException) as error:
         arm(plan["experiment_id"])
@@ -639,26 +454,13 @@ def test_reserved_name_conflict_is_not_adopted_as_completed(baseline):
     assert not solve_queue.list_jobs()
 
 
-@pytest.mark.parametrize(
-    "name", ["advance_experiment", "refresh_experiment", "cancel_experiment"]
-)
+@pytest.mark.parametrize("name", ["advance_experiment", "refresh_experiment", "cancel_experiment"])
 def test_strict_checked_chat_does_not_admit_new_controls(baseline, checked, name):
-    from tests.assurance_acceptance.support import (
-        UNSAFE,
-        public_text,
-        text_turn,
-        tool_turn,
-    )
-
+    from tests.assurance_acceptance.support import UNSAFE, public_text, text_turn, tool_turn
     _, _, root = baseline
     eid = prepared()
-    frames = checked.run(
-        [tool_turn(name, {"experiment_id": eid}), text_turn(UNSAFE), text_turn(UNSAFE)]
-    )
-    assert any(
-        event == "tool_error" and payload.get("tool_name") == name
-        for event, payload in frames
-    )
+    frames = checked.run([tool_turn(name, {"experiment_id": eid}), text_turn(UNSAFE), text_turn(UNSAFE)])
+    assert any(event == "tool_error" and payload.get("tool_name") == name for event, payload in frames)
     assert UNSAFE not in public_text(frames)
     assert not list((root / "experiment_execution").glob("*.json"))
     assert not solve_queue.list_jobs()
@@ -670,11 +472,7 @@ def test_missing_reserved_ledger_cannot_be_recreated_or_reprepared(baseline):
     arm(eid)
     path = root / "experiment_execution" / (eid + ".json")
     path.unlink()
-    for call in (
-        lambda: arm(eid),
-        lambda: ex.get_experiment(eid),
-        lambda: ex.prepare_experiment(eid),
-    ):
+    for call in (lambda: arm(eid), lambda: ex.get_experiment(eid), lambda: ex.prepare_experiment(eid)):
         with pytest.raises(HTTPException):
             call()
         assert not path.exists()

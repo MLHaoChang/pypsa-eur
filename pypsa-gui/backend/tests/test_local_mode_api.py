@@ -15,7 +15,6 @@ Each fixture removes the seeded identity afterwards: conftest's
 memberships persist for the whole session by design — so seeding without
 cleanup leaks a super-admin into every later test.
 """
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -83,9 +82,7 @@ def test_web_mode_still_401s_without_a_cookie(_auth_db, monkeypatch):
 # ── a project whose folder the user deleted in Finder ───────────────────────
 
 
-def test_a_project_whose_directory_is_gone_is_reported_as_MISSING(
-    local_client, monkeypatch, tmp_path
-):
+def test_a_project_whose_directory_is_gone_is_reported_as_MISSING(local_client, monkeypatch, tmp_path):
     """
     D13 puts projects in `~/Documents/PyPSA GUI/Projects/<name>/` **so a human
     can navigate them**. So a local user deleting a folder in Finder is the
@@ -106,12 +103,9 @@ def test_a_project_whose_directory_is_gone_is_reported_as_MISSING(
     monkeypatch.setenv("PYPSAGUI_PROJECTS_ROOT", str(tmp_path / "projects"))
 
     assert local_client.post("/api/network/reset").status_code == 200
-    assert (
-        local_client.post(
-            "/api/network/buses", json={"name": "B0", "v_nom": 380.0}
-        ).status_code
-        == 201
-    )
+    assert local_client.post(
+        "/api/network/buses", json={"name": "B0", "v_nom": 380.0}
+    ).status_code == 201
     assert local_client.post("/api/projects/Vanishing").status_code == 200
 
     listed = {p["name"]: p for p in local_client.get("/api/projects/").json()}
@@ -158,9 +152,7 @@ def test_import_folder_is_REFUSED_when_auth_is_on(client, tmp_path):
     assert r.status_code == 404, r.text
 
 
-def test_import_folder_previews_without_copying_anything(
-    local_client, monkeypatch, tmp_path
-):
+def test_import_folder_previews_without_copying_anything(local_client, monkeypatch, tmp_path):
     """
     `apply=false` is the default because the destructive version of this button
     is one click on a path the user typed. `import_all(apply=False)` already
@@ -181,9 +173,7 @@ def test_import_folder_previews_without_copying_anything(
     assert body["applied"] is False
     assert "OldProject" in body["would_import"], body
     assert body["imported"] == [], body
-    assert not (tmp_path / "dest" / "OldProject").exists(), (
-        "a preview must copy nothing"
-    )
+    assert not (tmp_path / "dest" / "OldProject").exists(), "a preview must copy nothing"
 
 
 def test_import_folder_rejects_a_path_that_is_not_a_directory(local_client, tmp_path):
@@ -191,24 +181,18 @@ def test_import_folder_rejects_a_path_that_is_not_a_directory(local_client, tmp_
     A typed path is the input. Saying which of "does not exist" and "is a file"
     went wrong is the difference between a fixable mistake and a shrug.
     """
-    missing = local_client.post(
-        "/api/projects/import-folder", json={"path": str(tmp_path / "nope")}
-    )
+    missing = local_client.post("/api/projects/import-folder", json={"path": str(tmp_path / "nope")})
     assert missing.status_code == 400
     assert "does not exist" in missing.json()["detail"].lower()
 
     afile = tmp_path / "a.txt"
     afile.write_text("x")
-    not_dir = local_client.post(
-        "/api/projects/import-folder", json={"path": str(afile)}
-    )
+    not_dir = local_client.post("/api/projects/import-folder", json={"path": str(afile)})
     assert not_dir.status_code == 400
     assert "not a folder" in not_dir.json()["detail"].lower()
 
 
-def test_import_folder_actually_copies_when_applied(
-    local_client, monkeypatch, tmp_path
-):
+def test_import_folder_actually_copies_when_applied(local_client, monkeypatch, tmp_path):
     """
     The preview test passing says nothing about the path that writes. And the
     property that matters most here is that the SOURCE survives: this is the
@@ -233,9 +217,7 @@ def test_import_folder_actually_copies_when_applied(
     assert (source / "OldProject" / "network.nc").exists(), (
         "the importer moved the user's source instead of copying it"
     )
-    assert "OldProject" in {
-        p["name"] for p in local_client.get("/api/projects/").json()
-    }
+    assert "OldProject" in {p["name"] for p in local_client.get("/api/projects/").json()}
 
 
 def test_folder_import_splits_a_legacy_type_prefix(local_client, monkeypatch, tmp_path):
@@ -256,15 +238,10 @@ def test_folder_import_splits_a_legacy_type_prefix(local_client, monkeypatch, tm
     source = tmp_path / "legacy"
     (source / "Tagged").mkdir(parents=True)
     (source / "Tagged" / "network.nc").write_bytes(b"not really a network")
-    (source / "Tagged" / "metadata.json").write_text(
-        json.dumps(
-            {
-                "name": "Tagged",
-                "scenario_description": "[stress] cold winter, no imports",
-            }
-        ),
-        encoding="utf-8",
-    )
+    (source / "Tagged" / "metadata.json").write_text(json.dumps({
+        "name": "Tagged",
+        "scenario_description": "[stress] cold winter, no imports",
+    }), encoding="utf-8")
 
     r = local_client.post(
         "/api/projects/import-folder", json={"path": str(source), "apply": True}
@@ -280,9 +257,7 @@ def test_folder_import_splits_a_legacy_type_prefix(local_client, monkeypatch, tm
     assert "[stress]" not in (row["scenario_description"] or "")
 
 
-def test_folder_import_leaves_a_merely_bracketed_description_alone(
-    local_client, monkeypatch, tmp_path
-):
+def test_folder_import_leaves_a_merely_bracketed_description_alone(local_client, monkeypatch, tmp_path):
     # "[draft]" is prose, not an encoding. Eating the user's first word here
     # would be unrecoverable.
     import json
@@ -291,15 +266,10 @@ def test_folder_import_leaves_a_merely_bracketed_description_alone(
     source = tmp_path / "legacy"
     (source / "Prose").mkdir(parents=True)
     (source / "Prose" / "network.nc").write_bytes(b"not really a network")
-    (source / "Prose" / "metadata.json").write_text(
-        json.dumps(
-            {
-                "name": "Prose",
-                "scenario_description": "[draft] cut the gas fleet",
-            }
-        ),
-        encoding="utf-8",
-    )
+    (source / "Prose" / "metadata.json").write_text(json.dumps({
+        "name": "Prose",
+        "scenario_description": "[draft] cut the gas fleet",
+    }), encoding="utf-8")
 
     local_client.post(
         "/api/projects/import-folder", json={"path": str(source), "apply": True}
@@ -311,9 +281,7 @@ def test_folder_import_leaves_a_merely_bracketed_description_alone(
     assert row["scenario_description"] == "[draft] cut the gas fleet"
 
 
-def test_importing_the_same_folder_twice_does_not_duplicate(
-    local_client, monkeypatch, tmp_path
-):
+def test_importing_the_same_folder_twice_does_not_duplicate(local_client, monkeypatch, tmp_path):
     """
     A user who clicks Import twice, or points at the same folder next week,
     must not get `OldProject (2)`. Idempotence comes from the receipts the
@@ -358,10 +326,7 @@ def test_an_EMPTY_bundle_says_it_is_empty(local_client, tmp_path):
     empty.write_bytes(b"")
 
     with empty.open("rb") as fh:
-        r = local_client.post(
-            "/api/projects/import_bundle",
-            files={"file": (empty.name, fh, "application/zip")},
-        )
+        r = local_client.post("/api/projects/import_bundle", files={"file": (empty.name, fh, "application/zip")})
 
     assert r.status_code == 400
     detail = r.json()["detail"].lower()
@@ -378,10 +343,7 @@ def test_a_truncated_bundle_still_reports_the_underlying_reason(local_client, tm
     broken.write_bytes(b"PK\x03\x04 truncated junk that is not a zip")
 
     with broken.open("rb") as fh:
-        r = local_client.post(
-            "/api/projects/import_bundle",
-            files={"file": (broken.name, fh, "application/zip")},
-        )
+        r = local_client.post("/api/projects/import_bundle", files={"file": (broken.name, fh, "application/zip")})
 
     assert r.status_code == 400
     assert "empty" not in r.json()["detail"].lower(), r.json()

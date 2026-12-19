@@ -5,7 +5,6 @@ The #648 flake: `refresh_experiment` right after `wait_for_job` read
 before writing the evidence. A slow evidence write widens that window
 deterministically; with the evidence written first it cannot open.
 """
-
 # ruff: noqa: F811 -- imported pytest fixtures
 import time
 

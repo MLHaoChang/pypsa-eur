@@ -14,7 +14,6 @@ Fixture: load 100 MW on one bus, cheap gen 90 MW, voll=3000, weights 3 ×
 (load ×1.3, renewables ×0.5 — no renewables here): 130 − 90 = 40 short →
 EUE 240; ΔEUE = 180 MWh exactly.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -33,18 +32,13 @@ from services.solver_service import SolverConfig
 WEIGHT = 3.0
 N = 2
 VOLL = 3000.0
-BASE_EUE = 10.0 * N * WEIGHT  # 60
-SNAP_EUE = 40.0 * N * WEIGHT  # 240
+BASE_EUE = 10.0 * N * WEIGHT       # 60
+SNAP_EUE = 40.0 * N * WEIGHT       # 240
 
 
 def _proj(tmp_path: pathlib.Path) -> AuthorizedProject:
-    return AuthorizedProject(
-        name="Demo",
-        directory=tmp_path,
-        uuid="u-1",
-        org_id="o-1",
-        registry_key="o-1/u-1",
-    )
+    return AuthorizedProject(name="Demo", directory=tmp_path,
+                             uuid="u-1", org_id="o-1", registry_key="o-1/u-1")
 
 
 def _scenario(**kw) -> dict:
@@ -61,7 +55,6 @@ def _scenario(**kw) -> dict:
 
 
 # ── the registry sidecar ──────────────────────────────────────────────────
-
 
 def test_registry_round_trips(tmp_path):
     assert ST.load_scenarios(tmp_path) == []
@@ -86,16 +79,15 @@ def test_registry_validates(tmp_path):
 
 # ── the re-solve ──────────────────────────────────────────────────────────
 
-
 def _network() -> pypsa.Network:
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=N, freq="h"))
     n.snapshot_weightings.loc[:, :] = WEIGHT
-    n.add("Carrier", "gas")
-    n.add("Carrier", "wind")
+    n.add("Carrier", "gas"); n.add("Carrier", "wind")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add("Generator", "g", bus="b", carrier="gas", p_nom=90.0, marginal_cost=10.0)
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=90.0,
+          marginal_cost=10.0)
     return n
 
 
@@ -107,19 +99,14 @@ def test_events_that_overlap_the_year_are_noted_and_kept(tmp_path):
     n.snapshot_weightings.loc[:, :] = 24.0
     PyPSAService.set_network(n)
     rows, _restore = ST.run_class_c_sweep(
-        n,
-        PyPSAService.get_lock(),
-        SolverConfig(voll=VOLL),
-        [_scenario(frequency_per_year=365.0)],
-        log_queue=queue.SimpleQueue(),
-    )
+        n, PyPSAService.get_lock(), SolverConfig(voll=VOLL),
+        [_scenario(frequency_per_year=365.0)], log_queue=queue.SimpleQueue())
     (r,) = rows
     fm = r["failure_mode"]
     assert r["delta_eue_mwh"] == pytest.approx(30.0 * N * 24.0, rel=1e-3)
     assert fm["severity_eur"] == pytest.approx(30.0 * N * 24.0 * VOLL, rel=1e-3)
     assert fm["criticality_eur_per_year"] == pytest.approx(
-        365.0 * 30.0 * N * 24.0 * VOLL, rel=1e-3
-    )
+        365.0 * 30.0 * N * 24.0 * VOLL, rel=1e-3)
     assert fm["criticality_basis"] == "per_event"
     assert "17520 h" in r["note"] and "overlap" in r["note"]
 
@@ -128,12 +115,8 @@ def test_cold_snap_prices_exactly(tmp_path):
     n = _network()
     PyPSAService.set_network(n)
     rows, _restore = ST.run_class_c_sweep(
-        n,
-        PyPSAService.get_lock(),
-        SolverConfig(voll=VOLL),
-        [_scenario()],
-        log_queue=queue.SimpleQueue(),
-    )
+        n, PyPSAService.get_lock(), SolverConfig(voll=VOLL),
+        [_scenario()], log_queue=queue.SimpleQueue())
     assert len(rows) == 1
     r = rows[0]
     assert r["delta_eue_mwh"] == pytest.approx(SNAP_EUE - BASE_EUE, rel=1e-3)
@@ -144,19 +127,17 @@ def test_cold_snap_prices_exactly(tmp_path):
     # event lasts the 6 h horizon, so the severity is that horizon's ΔEUE ×
     # VoLL, NOT scaled to a year (× 8760/6 would be 1460× too large).
     assert fm["criticality_eur_per_year"] == pytest.approx(
-        0.05 * (SNAP_EUE - BASE_EUE) * VOLL, rel=1e-3
-    )
-    assert fm["severity_eur"] == pytest.approx((SNAP_EUE - BASE_EUE) * VOLL, rel=1e-3)
+        0.05 * (SNAP_EUE - BASE_EUE) * VOLL, rel=1e-3)
+    assert fm["severity_eur"] == pytest.approx(
+        (SNAP_EUE - BASE_EUE) * VOLL, rel=1e-3)
     assert fm["criticality_basis"] == "per_event"
     assert fm["horizon_years"] == pytest.approx(N * WEIGHT / 8760.0)
-    assert "note" not in r  # 0.05 × 6 h is far below a year
+    assert "note" not in r                      # 0.05 × 6 h is far below a year
     assert fm["severity_eur"] * fm["occurrence_per_year"] == pytest.approx(
-        fm["criticality_eur_per_year"], rel=1e-9
-    )
+        fm["criticality_eur_per_year"], rel=1e-9)
     # Parametric provenance is loud: the basis names it.
     assert "parametric" in fm["occurrence_basis"]
     from models.adequacy import FailureModeResult
-
     FailureModeResult.model_validate(fm)
     # The network is back at base afterwards.
     assert float(n.loads.at["l", "p_set"]) == pytest.approx(100.0)
@@ -175,60 +156,40 @@ def test_renewable_multiplier_hits_profile_borne_availability(tmp_path):
     n.generators_t.p_max_pu = pd.DataFrame({"wind1": [1.0, 1.0]}, index=n.snapshots)
     PyPSAService.set_network(n)
     rows, _restore = ST.run_class_c_sweep(
-        n,
-        PyPSAService.get_lock(),
-        SolverConfig(voll=VOLL),
-        [_scenario()],
-        log_queue=queue.SimpleQueue(),
-    )
-    assert rows[0]["delta_eue_mwh"] == pytest.approx(
-        (60.0 - 10.0) * N * WEIGHT, rel=1e-3
-    )
+        n, PyPSAService.get_lock(), SolverConfig(voll=VOLL),
+        [_scenario()], log_queue=queue.SimpleQueue())
+    assert rows[0]["delta_eue_mwh"] == pytest.approx((60.0 - 10.0) * N * WEIGHT, rel=1e-3)
     # Profile restored.
     assert float(n.generators_t.p_max_pu["wind1"].min()) == pytest.approx(1.0)
 
 
 # ── routes ────────────────────────────────────────────────────────────────
 
-
 def test_registry_routes(tmp_path):
     import routers.adequacy_worksheet as R
-
     proj = _proj(tmp_path)
     assert R.get_stress_scenarios(project=proj) == {"scenarios": [], "error": None}
     out = R.put_stress_scenarios(
-        body=R.StressScenariosPut(scenarios=[_scenario()]), project=proj
-    )
+        body=R.StressScenariosPut(scenarios=[_scenario()]), project=proj)
     assert out["scenarios"][0]["id"] == "cold_snap"
     from fastapi import HTTPException
-
     with pytest.raises(HTTPException) as e:
         R.put_stress_scenarios(
             body=R.StressScenariosPut(scenarios=[_scenario(frequency_per_year=-1)]),
-            project=proj,
-        )
+            project=proj)
     assert e.value.status_code == 422
 
 
 def test_sweep_route_runs_b_and_c_together():
     import routers.results as R
     from routers.simulation import _state
-
     n = _network()
     # Give it a class-B link too: second bus fed only via a tie.
     n.add("Bus", "b2", carrier="AC")
     n.add("Load", "l2", bus="b2", p_set=5.0)
-    n.generators.at["g", "p_nom"] = 200.0  # base fully served
-    n.add(
-        "Link",
-        "tie",
-        bus0="b",
-        bus1="b2",
-        p_nom=10.0,
-        outage_rate_value=0.02,
-        outage_rate_basis="FOR",
-        mttr_hours=24.0,
-    )
+    n.generators.at["g", "p_nom"] = 200.0   # base fully served
+    n.add("Link", "tie", bus0="b", bus1="b2", p_nom=10.0,
+          outage_rate_value=0.02, outage_rate_basis="FOR", mttr_hours=24.0)
     PyPSAService.set_network(n)
     _state.pop("fmea_sweep", None)
     _state["solver_config"] = SolverConfig(voll=VOLL)
@@ -237,9 +198,8 @@ def test_sweep_route_runs_b_and_c_together():
     _state["fmea_sweep"]["thread"].join(timeout=600)
     done = R.get_fmea_sweep()
     assert done["status"] == "done", done
-    classes = {
-        r["failure_mode"]["failure_class"] for r in done["rows"] if r["failure_mode"]
-    }
+    classes = {r["failure_mode"]["failure_class"]
+               for r in done["rows"] if r["failure_mode"]}
     assert classes == {"B", "C"}, classes
 
 
@@ -250,7 +210,6 @@ def test_fmea_modes_aggregates_all_computed_classes():
     class-A-bearing generator."""
     import routers.results as R
     from routers.simulation import _state
-
     n = _network()
     n.generators.at["g", "p_nom"] = 200.0
     # Class A: give the gas unit occurrence data.
@@ -259,16 +218,8 @@ def test_fmea_modes_aggregates_all_computed_classes():
     n.generators.at["g", "mttr_hours"] = 50.0
     n.add("Bus", "b2", carrier="AC")
     n.add("Load", "l2", bus="b2", p_set=5.0)
-    n.add(
-        "Link",
-        "tie",
-        bus0="b",
-        bus1="b2",
-        p_nom=10.0,
-        outage_rate_value=0.02,
-        outage_rate_basis="FOR",
-        mttr_hours=24.0,
-    )
+    n.add("Link", "tie", bus0="b", bus1="b2", p_nom=10.0,
+          outage_rate_value=0.02, outage_rate_basis="FOR", mttr_hours=24.0)
     PyPSAService.set_network(n)
     _state.pop("fmea_sweep", None)
     _state["solver_config"] = SolverConfig(voll=VOLL)
@@ -292,7 +243,6 @@ def test_fmea_modes_204_when_empty():
     import pypsa
     import routers.results as R
     from routers.simulation import _state
-
     n = pypsa.Network()
     n.add("Bus", "b", carrier="AC")
     PyPSAService.set_network(n)
@@ -332,13 +282,14 @@ def _tv_network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=pd.Series([100.0] * N, index=n.snapshots))
-    n.add("Generator", "cheap", bus="b", carrier="gas", p_nom=90.0, marginal_cost=10.0)
+    n.add("Generator", "cheap", bus="b", carrier="gas", p_nom=90.0,
+          marginal_cost=10.0)
     return n
 
 
 def test_contingency_mutation_survives_the_user_ts_reapply():
     n = _tv_network()
-    PyPSAService.set_network(n)  # makes the sweep's solves FOREGROUND
+    PyPSAService.set_network(n)          # makes the sweep's solves FOREGROUND
 
     # Populate the store exactly as a GUI profile upload does, with the
     # PRISTINE (unstressed) series — this is what used to clobber the
@@ -367,19 +318,12 @@ def test_contingency_mutation_survives_the_user_ts_reapply():
 
     _user_ts[("loads", "p_set", "l")] = pd.Series([100.0] * N, index=n.snapshots)
 
-    scenario = {
-        "id": "coldsnap",
-        "kind": "parametric",
-        "frequency_per_year": 2.0,
-        "electrical_load_multiplier": 1.3,
-    }
+    scenario = {"id": "coldsnap", "kind": "parametric",
+                "frequency_per_year": 2.0,
+                "electrical_load_multiplier": 1.3}
     rows, _restore = ST.run_class_c_sweep(
-        n,
-        PyPSAService.get_lock(),
-        SolverConfig(solver_name="highs", voll=VOLL),
-        [scenario],
-        log_queue=queue.SimpleQueue(),
-    )
+        n, PyPSAService.get_lock(), SolverConfig(solver_name="highs", voll=VOLL),
+        [scenario], log_queue=queue.SimpleQueue())
 
     assert len(rows) == 1, rows
     row = rows[0]
@@ -403,17 +347,8 @@ def test_the_reapply_marker_never_outlives_its_contingency():
     n = _tv_network()
     PyPSAService.set_network(n)
     ST.run_class_c_sweep(
-        n,
-        PyPSAService.get_lock(),
-        SolverConfig(solver_name="highs", voll=VOLL),
-        [
-            {
-                "id": "s",
-                "kind": "parametric",
-                "frequency_per_year": 1.0,
-                "electrical_load_multiplier": 1.3,
-            }
-        ],
-        log_queue=queue.SimpleQueue(),
-    )
+        n, PyPSAService.get_lock(), SolverConfig(solver_name="highs", voll=VOLL),
+        [{"id": "s", "kind": "parametric", "frequency_per_year": 1.0,
+          "electrical_load_multiplier": 1.3}],
+        log_queue=queue.SimpleQueue())
     assert not getattr(n, "_adequacy_transient_profiles", False)

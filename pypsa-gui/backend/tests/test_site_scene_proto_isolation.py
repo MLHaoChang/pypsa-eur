@@ -6,7 +6,6 @@ prototype package keeps aliases so its tests run against production code. No
 production module imports the prototype, and every frozen SC-01 scene route is
 mounted exactly once, with chat disposition "none".
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -43,43 +42,21 @@ def test_frozen_routes_are_mounted_exactly_once():
     # The deferred rows (sources: SC-06) stay unmounted. SC-04's exports route and
     # issue 06's stored-artifact and blender-jobs routes are in ROUTES above: mounted exactly once.
     assert not any("/scene/sources" in p for p in paths)
-    assert all(
-        p.endswith("/scene/artifacts/{artifact_id}")
-        for p in paths
-        if "/scene/artifacts" in p
-    )
+    assert all(p.endswith("/scene/artifacts/{artifact_id}") for p in paths if "/scene/artifacts" in p)
     # The legacy sites routes the guard wraps are the ones that exist today.
-    assert ("GET", "/api/projects/{}/sites") in mounted and (
-        "PUT",
-        "/api/projects/{}/sites",
-    ) in mounted
+    assert ("GET", "/api/projects/{}/sites") in mounted and ("PUT", "/api/projects/{}/sites") in mounted
 
 
 def test_every_error_kind_has_one_status_and_unclassified_kinds_are_refused():
     import pytest
 
-    assert set(contract.ERROR_STATUS) >= {
-        "invalid_geometry",
-        "revision_conflict",
-        "scene_managed_site",
-        "source_unavailable",
-        "worker_unavailable",
-        "resource_limit",
-        "proposal_expired",
-        "proposal_cancelled",
-        "integrity_error",
-        "not_found",
-        "forbidden",
-    }
+    assert set(contract.ERROR_STATUS) >= {"invalid_geometry", "revision_conflict", "scene_managed_site",
+                                          "source_unavailable", "worker_unavailable", "resource_limit",
+                                          "proposal_expired", "proposal_cancelled", "integrity_error",
+                                          "not_found", "forbidden"}
     e = contract.SceneError("revision_conflict", "reload", {"current_revision": 3})
     assert e.status == 409
-    assert e.to_body() == {
-        "detail": {
-            "error_kind": "revision_conflict",
-            "message": "reload",
-            "current_revision": 3,
-        }
-    }
+    assert e.to_body() == {"detail": {"error_kind": "revision_conflict", "message": "reload", "current_revision": 3}}
     with pytest.raises(ValueError):
         contract.SceneError("scene_oops", "x")
 
@@ -89,17 +66,8 @@ def test_the_numeric_null_contract():
     import pytest
 
     assert contract.quantity(None, "t/h", "conversion_factor_missing") == {
-        "value": None,
-        "available": False,
-        "reason": "conversion_factor_missing",
-        "unit": "t/h",
-    }
-    assert contract.quantity(0, "MW") == {
-        "value": 0,
-        "available": True,
-        "reason": None,
-        "unit": "MW",
-    }
+        "value": None, "available": False, "reason": "conversion_factor_missing", "unit": "t/h"}
+    assert contract.quantity(0, "MW") == {"value": 0, "available": True, "reason": None, "unit": "MW"}
     with pytest.raises(ValueError):
         contract.quantity(None, "MW")
     with pytest.raises(ValueError):

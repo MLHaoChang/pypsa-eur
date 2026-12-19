@@ -8,7 +8,6 @@ travels everywhere metadata.json does. These tests pin the validation (finite,
 > 0, bounded; 422 otherwise) and the round-trips: a save, a bundle
 export/import, a snapshot restore, a scenario fork, Save-a-Copy and Save-As.
 """
-
 from __future__ import annotations
 
 import io
@@ -17,11 +16,7 @@ import zipfile
 
 import pytest
 
-from models.design_intent import (
-    BACKUP_AUTONOMY_DEFAULT_H,
-    BACKUP_AUTONOMY_MAX_H,
-    DesignIntentSpec,
-)
+from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H, DesignIntentSpec
 from routers.projects import _read_meta, _write_meta
 from tests.test_worksheet_foreign_lock import _is_lock_refusal, same_org_other_user  # noqa: F401
 
@@ -46,7 +41,6 @@ def _set(client, name, hours) -> None:
 
 # ── the bound is one bound ──────────────────────────────────────────────────
 
-
 def test_the_stored_bound_is_the_comparison_bound():
     """The comparison request (DesignIntentSpec) and the stored setting share
     one default and one upper bound, so a stored value is always one the
@@ -60,7 +54,6 @@ def test_the_stored_bound_is_the_comparison_bound():
 
 # ── read, write, reset ──────────────────────────────────────────────────────
 
-
 def test_default_is_the_intent_default(client, api_project):
     name = api_project("aut-default")
     assert _autonomy(client, name) == BACKUP_AUTONOMY_DEFAULT_H
@@ -73,21 +66,12 @@ def test_patch_sets_and_persists(client, api_project, project_storage_dir):
     assert _read_meta(project_storage_dir(name))["settings"] == {KEY: 8.5}
 
 
-def test_patch_leaves_the_sibling_setting_alone(
-    client, api_project, project_storage_dir
-):
+def test_patch_leaves_the_sibling_setting_alone(client, api_project, project_storage_dir):
     name = api_project("aut-sibling")
-    assert (
-        client.patch(
-            URL.format(name), json={"derive_lengths_from_geometry": True}
-        ).status_code
-        == 200
-    )
+    assert client.patch(URL.format(name), json={"derive_lengths_from_geometry": True}).status_code == 200
     _set(client, name, 2)
     assert _read_meta(project_storage_dir(name))["settings"] == {
-        "derive_lengths_from_geometry": True,
-        KEY: 2,
-    }
+        "derive_lengths_from_geometry": True, KEY: 2}
     assert _info(client, name)["settings"]["derive_lengths_from_geometry"] is True
 
 
@@ -105,29 +89,22 @@ def test_the_upper_bound_itself_is_accepted(client, api_project):
     _set(client, name, BACKUP_AUTONOMY_MAX_H)
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        '{"backup_autonomy_h": 0}',
-        '{"backup_autonomy_h": -1}',
-        '{"backup_autonomy_h": 720.0001}',
-        '{"backup_autonomy_h": 1e309}',  # parses to inf
-        '{"backup_autonomy_h": NaN}',
-        '{"backup_autonomy_h": Infinity}',
-        '{"backup_autonomy_h": -Infinity}',
-        '{"backup_autonomy_h": true}',
-        '{"backup_autonomy_h": "4"}',
-        '{"backup_autonomy_h": [4]}',
-    ],
-)
-def test_an_invalid_value_is_422_and_writes_nothing(
-    client, api_project, project_storage_dir, body
-):
+@pytest.mark.parametrize("body", [
+    '{"backup_autonomy_h": 0}',
+    '{"backup_autonomy_h": -1}',
+    '{"backup_autonomy_h": 720.0001}',
+    '{"backup_autonomy_h": 1e309}',          # parses to inf
+    '{"backup_autonomy_h": NaN}',
+    '{"backup_autonomy_h": Infinity}',
+    '{"backup_autonomy_h": -Infinity}',
+    '{"backup_autonomy_h": true}',
+    '{"backup_autonomy_h": "4"}',
+    '{"backup_autonomy_h": [4]}',
+])
+def test_an_invalid_value_is_422_and_writes_nothing(client, api_project, project_storage_dir, body):
     name = api_project("aut-bad")
     _set(client, name, 6)
-    r = client.patch(
-        URL.format(name), content=body, headers={"Content-Type": "application/json"}
-    )
+    r = client.patch(URL.format(name), content=body, headers={"Content-Type": "application/json"})
     assert r.status_code == 422, r.text
     assert _read_meta(project_storage_dir(name))["settings"] == {KEY: 6}
 
@@ -139,9 +116,7 @@ def test_an_unknown_setting_is_422(client, api_project):
 
 
 @pytest.mark.parametrize("stored", [0, -3, 1e6, "8", True, None, [8], {"h": 8}])
-def test_a_bad_stored_value_reads_as_the_default(
-    client, api_project, project_storage_dir, stored
-):
+def test_a_bad_stored_value_reads_as_the_default(client, api_project, project_storage_dir, stored):
     """A hand-edited metadata.json never 500s and never reaches the UI as a
     value the comparison would refuse."""
     name = api_project("aut-corrupt")
@@ -155,20 +130,16 @@ def test_a_bad_stored_value_reads_as_the_default(
     assert settings["derive_lengths_from_geometry"] is True
 
 
-def test_a_non_finite_stored_value_reads_as_the_default(
-    client, api_project, project_storage_dir
-):
+def test_a_non_finite_stored_value_reads_as_the_default(client, api_project, project_storage_dir):
     name = api_project("aut-nan")
     d = project_storage_dir(name)
     meta = _read_meta(d)
     meta["settings"] = {KEY: float("nan")}
-    (d / "metadata.json").write_text(json.dumps(meta))  # NaN token on disk
+    (d / "metadata.json").write_text(json.dumps(meta))   # NaN token on disk
     assert _autonomy(client, name) == BACKUP_AUTONOMY_DEFAULT_H
 
 
-def test_patch_is_refused_under_a_foreign_lock(
-    client, api_project, same_org_other_user
-):  # noqa: F811
+def test_patch_is_refused_under_a_foreign_lock(client, api_project, same_org_other_user):  # noqa: F811
     name = api_project("aut-lock")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
     r = same_org_other_user.patch(URL.format(name), json={KEY: 9})
@@ -177,7 +148,6 @@ def test_patch_is_refused_under_a_foreign_lock(
 
 
 # ── round-trips ─────────────────────────────────────────────────────────────
-
 
 def test_a_save_keeps_it(client, api_project):
     name = api_project("aut-save")
@@ -193,10 +163,8 @@ def test_bundle_export_and_import_carry_it(client, api_project):
     assert r.status_code == 200
     meta = json.loads(zipfile.ZipFile(io.BytesIO(r.content)).read("metadata.json"))
     assert meta["settings"][KEY] == 10
-    r = client.post(
-        "/api/projects/import_bundle?name=aut_bundle_imported",
-        files={"file": ("a.pypsaproj.zip", r.content, "application/zip")},
-    )
+    r = client.post("/api/projects/import_bundle?name=aut_bundle_imported",
+                    files={"file": ("a.pypsaproj.zip", r.content, "application/zip")})
     assert r.status_code in (200, 201), r.text
     imported = r.json().get("imported") or r.json().get("name") or "aut_bundle_imported"
     assert _autonomy(client, imported) == 10
@@ -217,10 +185,7 @@ def test_snapshot_restore_brings_it_back(client, api_project):
 def test_a_scenario_fork_inherits_it(client, api_project):
     name = api_project("aut-parent")
     _set(client, name, 5)
-    r = client.post(
-        f"/api/projects/{name}/scenarios",
-        json={"name": "aut-child", "description": "x"},
-    )
+    r = client.post(f"/api/projects/{name}/scenarios", json={"name": "aut-child", "description": "x"})
     assert r.status_code in (200, 201), r.text
     child = r.json().get("name") or "aut-child"
     assert _autonomy(client, child) == 5
@@ -246,19 +211,17 @@ def test_a_forced_save_as_over_another_project_takes_the_sources(client, api_pro
     network, as its layout does not (`_carry_sidecars_on_move`)."""
     victim = api_project("aut-victim")
     _set(client, victim, 99)
-    src = api_project("aut-src2")  # now the bound project
+    src = api_project("aut-src2")           # now the bound project
     _set(client, src, 2)
     r = client.post(f"/api/projects/{victim}", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
     assert _autonomy(client, victim) == 2
 
 
-def test_a_forced_save_as_from_a_default_source_drops_the_victims(
-    client, api_project, project_storage_dir
-):
+def test_a_forced_save_as_from_a_default_source_drops_the_victims(client, api_project, project_storage_dir):
     victim = api_project("aut-victim2")
     _set(client, victim, 99)
-    api_project("aut-src3")  # never set: no settings table entry
+    api_project("aut-src3")                 # never set: no settings table entry
     r = client.post(f"/api/projects/{victim}", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
     assert _autonomy(client, victim) == BACKUP_AUTONOMY_DEFAULT_H
@@ -266,28 +229,11 @@ def test_a_forced_save_as_from_a_default_source_drops_the_victims(
 
 # ── GK B (16) plan conditions ───────────────────────────────────────────────
 
-_CORRUPT = [
-    True,
-    False,
-    "4",
-    "yes",
-    float("nan"),
-    float("inf"),
-    0,
-    -1,
-    721,
-    720.0001,
-    10**400,
-    None,
-    [4],
-    {"h": 4},
-]
+_CORRUPT = [True, False, "4", "yes", float("nan"), float("inf"), 0, -1, 721, 720.0001, 10**400, None, [4], {"h": 4}]
 
 
 @pytest.mark.parametrize("stored", _CORRUPT, ids=repr)
-def test_both_readers_agree_on_every_stored_value(
-    client, api_project, project_storage_dir, stored
-):
+def test_both_readers_agree_on_every_stored_value(client, api_project, project_storage_dir, stored):
     """Condition 1: `read_settings` (the network routes' reader) and
     `ProjectInfo.settings` share one validator, so they agree on every
     corrupt value, for both settings."""
@@ -297,19 +243,15 @@ def test_both_readers_agree_on_every_stored_value(
     d = project_storage_dir(name)
     meta = _read_meta(d)
     meta["settings"] = {KEY: stored, ps.DERIVE_LENGTHS: stored}
-    (d / "metadata.json").write_text(json.dumps(meta))  # NaN/Infinity tokens on disk
+    (d / "metadata.json").write_text(json.dumps(meta))   # NaN/Infinity tokens on disk
     expected = dict(ps.DEFAULTS)
-    if isinstance(stored, bool):  # a real flag value, corrupt only as hours
+    if isinstance(stored, bool):            # a real flag value, corrupt only as hours
         expected[ps.DERIVE_LENGTHS] = stored
     assert _info(client, name)["settings"] == ps.read_settings(d) == expected
 
 
-@pytest.mark.parametrize(
-    "stored,read", [(4, 4.0), (8.5, 8.5), (720, 720.0), (1e-9, 1e-9)]
-)
-def test_both_readers_agree_on_valid_values(
-    client, api_project, project_storage_dir, stored, read
-):
+@pytest.mark.parametrize("stored,read", [(4, 4.0), (8.5, 8.5), (720, 720.0), (1e-9, 1e-9)])
+def test_both_readers_agree_on_valid_values(client, api_project, project_storage_dir, stored, read):
     from services import project_settings as ps
 
     name = api_project("aut-agree-ok")
@@ -326,24 +268,15 @@ def test_the_dto_and_the_reader_name_the_same_settings():
     from models.schemas import ProjectSettings, UpdateProjectSettingsRequest
     from services import project_settings as ps
 
-    assert (
-        set(ProjectSettings.model_fields)
-        == set(ps.DEFAULTS)
-        == set(UpdateProjectSettingsRequest.model_fields)
-    )
+    assert set(ProjectSettings.model_fields) == set(ps.DEFAULTS) == set(UpdateProjectSettingsRequest.model_fields)
     assert ProjectSettings().model_dump() == ps.DEFAULTS
 
 
-def test_an_int_is_stored_as_a_float_and_a_resave_is_byte_stable(
-    client, api_project, project_storage_dir
-):
+def test_an_int_is_stored_as_a_float_and_a_resave_is_byte_stable(client, api_project, project_storage_dir):
     """Condition 2."""
     name = api_project("aut-int")
-    r = client.patch(
-        URL.format(name),
-        content='{"backup_autonomy_h": 4}',
-        headers={"Content-Type": "application/json"},
-    )
+    r = client.patch(URL.format(name), content='{"backup_autonomy_h": 4}',
+                     headers={"Content-Type": "application/json"})
     assert r.status_code == 200, r.text
     d = project_storage_dir(name)
     assert '"backup_autonomy_h": 4.0' in (d / "metadata.json").read_text()
@@ -369,8 +302,7 @@ def test_bound_constants_are_shared_and_enforced_by_both_models():
 
 
 def test_an_unbound_network_saved_over_a_project_writes_no_settings(
-    client, api_project, install_network, project_storage_dir
-):
+        client, api_project, install_network, project_storage_dir):
     """Condition 3: a network bound to no directory (new, never saved) has no
     settings table, so a forced save over a project writes none and never
     inherits the destination's leftovers."""
@@ -378,7 +310,7 @@ def test_an_unbound_network_saved_over_a_project_writes_no_settings(
 
     victim = api_project("aut-victim4")
     _set(client, victim, 99)
-    install_network(build_network())  # unbound: no name, no directory
+    install_network(build_network())        # unbound: no name, no directory
     r = client.post(f"/api/projects/{victim}", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
     assert "settings" not in _read_meta(project_storage_dir(victim))
@@ -391,10 +323,8 @@ def test_an_imported_bundle_keeps_it_through_its_own_save(client, api_project):
     name = api_project("aut-imp-src")
     _set(client, name, 11)
     blob = client.get(f"/api/projects/{name}/bundle").content
-    r = client.post(
-        "/api/projects/import_bundle?name=aut_imp_dst",
-        files={"file": ("a.pypsaproj.zip", blob, "application/zip")},
-    )
+    r = client.post("/api/projects/import_bundle?name=aut_imp_dst",
+                    files={"file": ("a.pypsaproj.zip", blob, "application/zip")})
     assert r.status_code in (200, 201), r.text
     dst = r.json().get("imported") or r.json().get("name") or "aut_imp_dst"
     r = client.post(f"/api/projects/{_info(client, dst)['id']}/activate")
@@ -403,9 +333,7 @@ def test_an_imported_bundle_keeps_it_through_its_own_save(client, api_project):
     assert _autonomy(client, dst) == 11
 
 
-def test_a_concurrent_save_and_patch_lose_neither_edit(
-    client, api_project, project_storage_dir, monkeypatch
-):
+def test_a_concurrent_save_and_patch_lose_neither_edit(client, api_project, project_storage_dir, monkeypatch):
     """Condition 4: the save holds the context's mutation lock across its
     metadata read-modify-write; the PATCH takes the same lock (after the
     project lock, as the save does), so a PATCH landing mid-save waits and
@@ -434,16 +362,10 @@ def test_a_concurrent_save_and_patch_lose_neither_edit(
 
     monkeypatch.setattr(projects, "_read_meta", slow_read)
     results = {}
-    saver = threading.Thread(
-        target=lambda: results.setdefault(
-            "save", client.post(f"/api/projects/{name}", params={"objective": 123.0})
-        )
-    )
-    patcher = threading.Thread(
-        target=lambda: results.setdefault(
-            "patch", client.patch(URL.format(name), json={KEY: 9})
-        )
-    )
+    saver = threading.Thread(target=lambda: results.setdefault(
+        "save", client.post(f"/api/projects/{name}", params={"objective": 123.0})))
+    patcher = threading.Thread(target=lambda: results.setdefault(
+        "patch", client.patch(URL.format(name), json={KEY: 9})))
     saver.daemon = patcher.daemon = True
     saver.start()
     try:
@@ -452,15 +374,15 @@ def test_a_concurrent_save_and_patch_lose_neither_edit(
         time.sleep(0.5)
         assert patcher.is_alive(), "the PATCH did not wait for the save's lock"
     finally:
-        go.set()  # never leave the save parked
+        go.set()                             # never leave the save parked
         saver.join(30)
         if patcher.is_alive() or patcher.ident:
             patcher.join(30)
     assert results["save"].status_code == 200, results["save"].text
     assert results["patch"].status_code == 200, results["patch"].text
     meta = real_read(d)
-    assert meta["settings"] == {KEY: 9.0}  # the PATCH's edit
-    assert meta["objective"] == 123.0  # the save's edit
+    assert meta["settings"] == {KEY: 9.0}          # the PATCH's edit
+    assert meta["objective"] == 123.0              # the save's edit
 
 
 def test_the_setting_is_inert_for_the_network_fingerprint(client, api_project):

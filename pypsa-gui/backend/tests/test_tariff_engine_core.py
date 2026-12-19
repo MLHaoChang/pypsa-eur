@@ -19,7 +19,6 @@ Conventions pinned here:
   * capacity items belong to the connection agreement and are reported unsupported here;
     single-rate demand items are rated since WP1.5a (test_tariff_engine_demand.py).
 """
-
 from __future__ import annotations
 
 import json
@@ -40,27 +39,17 @@ def _load(name):
     tariff = Tariff.model_validate(raw["tariff"])
     tz = raw["timezone"]
     if "dispatch" in raw:
-        idx = pd.DatetimeIndex(
-            [pd.Timestamp(r[0]) for r in raw["dispatch"]]
-        ).tz_localize(tz)
-        df = pd.DataFrame(
-            {
-                "import_mw": [r[1] for r in raw["dispatch"]],
-                "export_mw": [r[2] for r in raw["dispatch"]],
-            },
-            index=idx,
-        )
+        idx = pd.DatetimeIndex([pd.Timestamp(r[0]) for r in raw["dispatch"]]).tz_localize(tz)
+        df = pd.DataFrame({"import_mw": [r[1] for r in raw["dispatch"]],
+                           "export_mw": [r[2] for r in raw["dispatch"]]}, index=idx)
     else:
         d = raw["dispatch_range"]
         idx = pd.date_range(d["start"], d["end"], freq=d["freq"], tz=tz)
-        df = pd.DataFrame(
-            {"import_mw": d["import_mw"], "export_mw": d["export_mw"]}, index=idx
-        )
+        df = pd.DataFrame({"import_mw": d["import_mw"], "export_mw": d["export_mw"]}, index=idx)
         # Blocks on the base level, [start, end) on the local clock (IC P2 H1-H3).
         for o in d.get("overrides", []):
-            sel = (idx >= pd.Timestamp(o["start"]).tz_localize(tz)) & (
-                idx < pd.Timestamp(o["end"]).tz_localize(tz)
-            )
+            sel = (idx >= pd.Timestamp(o["start"]).tz_localize(tz)) & \
+                  (idx < pd.Timestamp(o["end"]).tz_localize(tz))
             assert sel.any(), o
             for col in ("import_mw", "export_mw"):
                 if col in o:
@@ -73,30 +62,18 @@ def test_hand_rated_bills_match_to_the_cent(name):
     from services.commercial.tariff_engine import rate
 
     raw, tariff, df = _load(name)
-    res = rate(
-        df,
-        tariff,
-        step_hours=raw["step_hours"],
-        timezone=raw["timezone"],
-        meter_history=raw.get("meter_history"),
-    )
+    res = rate(df, tariff, step_hours=raw["step_hours"], timezone=raw["timezone"],
+               meter_history=raw.get("meter_history"))
     exp = raw["expected"]
     assert res.complete, (name, res.flags, res.notes, res.unsupported_items)
     for item, amount in exp["per_item"].items():
-        assert round(res.per_item[item], 2) == pytest.approx(amount, abs=1e-9), (
-            name,
-            item,
-        )
+        assert round(res.per_item[item], 2) == pytest.approx(amount, abs=1e-9), (name, item)
     assert round(res.total, 2) == pytest.approx(exp["total"], abs=1e-9), name
     for month, items in exp.get("monthly", {}).items():
         for item, amount in items.items():
-            assert round(float(res.monthly.loc[month, item]), 2) == pytest.approx(
-                amount, abs=1e-9
-            )
+            assert round(float(res.monthly.loc[month, item]), 2) == pytest.approx(amount, abs=1e-9)
     for item, amounts in exp.get("per_interval", {}).items():
-        got = (
-            res.lines.loc[res.lines["tariff_item"] == item, "amount"].round(2).tolist()
-        )
+        got = res.lines.loc[res.lines["tariff_item"] == item, "amount"].round(2).tolist()
         assert got == amounts, (name, item)
     for key, by_month in exp.get("demand_billed_kw", {}).items():
         item, _, period = key.partition(":")
@@ -117,13 +94,10 @@ def test_the_h_bills_are_the_output_of_their_committed_arithmetic(tmp_path):
     script = BILLS / "h_bills_arithmetic.py"
     src = script.read_text()
     assert "from services" not in src and "import services" not in src
-    subprocess.run(
-        [sys.executable, str(script), str(tmp_path)], check=True, capture_output=True
-    )
+    subprocess.run([sys.executable, str(script), str(tmp_path)], check=True,
+                   capture_output=True)
     for name in ("h1_de_rlm.json", "h2_nl_business.json", "h3_us_ci.json"):
-        assert json.loads((tmp_path / name).read_text()) == json.loads(
-            (BILLS / name).read_text()
-        ), name
+        assert json.loads((tmp_path / name).read_text()) == json.loads((BILLS / name).read_text()), name
 
 
 def test_the_csv_cross_check_agrees_with_the_json_fixture():
@@ -132,36 +106,16 @@ def test_the_csv_cross_check_agrees_with_the_json_fixture():
     assert (rows["import_mw"] * rows["step_h"] * 1000 == rows["kwh"]).all()
     assert np.allclose(rows["kwh"] * rows["rate_eur_per_kwh"], rows["amount_eur"])
     raw = json.loads((BILLS / "tou_weekday_evening.json").read_text())
-    assert (
-        rows["amount_eur"].round(2).tolist()
-        == raw["expected"]["per_interval"]["energy_tou"]
-    )
-    assert (
-        float(csv.loc[csv["interval_local"] == "TOTAL", "amount_eur"].iloc[0])
-        == raw["expected"]["total"]
-    )
+    assert rows["amount_eur"].round(2).tolist() == raw["expected"]["per_interval"]["energy_tou"]
+    assert float(csv.loc[csv["interval_local"] == "TOTAL", "amount_eur"].iloc[0]) == raw["expected"]["total"]
 
 
 def _flat_tariff(rate_eur=0.2, **item_kw):
-    item = {
-        "id": "flat",
-        "kind": "energy",
-        "unit": "per_kwh",
-        "periods": [{"name": "all", "rate": rate_eur}],
-        "settlement": "15min",
-        "measured_on": "import",
-        "direction": "cost",
-        **item_kw,
-    }
-    return Tariff.model_validate(
-        {
-            "id": "t",
-            "name": "t",
-            "jurisdiction": "DE",
-            "valid_from": "2030-01-01",
-            "items": [item],
-        }
-    )
+    item = {"id": "flat", "kind": "energy", "unit": "per_kwh",
+            "periods": [{"name": "all", "rate": rate_eur}],
+            "settlement": "15min", "measured_on": "import", "direction": "cost", **item_kw}
+    return Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "DE",
+                                  "valid_from": "2030-01-01", "items": [item]})
 
 
 @pytest.mark.parametrize("day,n_intervals", [("2030-10-27", 100), ("2030-03-31", 92)])
@@ -194,27 +148,13 @@ def test_tou_window_uses_the_local_clock_not_utc():
 def test_an_interval_no_period_covers_is_flagged_not_priced_at_zero():
     from services.commercial.tariff_engine import rate
 
-    t = Tariff.model_validate(
-        {
-            "id": "t",
-            "name": "t",
-            "jurisdiction": "DE",
-            "valid_from": "2030-01-01",
-            "items": [
-                {
-                    "id": "peak_only",
-                    "kind": "energy",
-                    "unit": "per_kwh",
-                    "periods": [
-                        {"name": "peak", "rate": 0.3, "start_hour": 17, "end_hour": 21}
-                    ],
-                    "settlement": "15min",
-                    "measured_on": "import",
-                    "direction": "cost",
-                }
-            ],
-        }
-    )
+    t = Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "DE",
+                               "valid_from": "2030-01-01", "items": [{
+                                   "id": "peak_only", "kind": "energy", "unit": "per_kwh",
+                                   "periods": [{"name": "peak", "rate": 0.3,
+                                                "start_hour": 17, "end_hour": 21}],
+                                   "settlement": "15min", "measured_on": "import",
+                                   "direction": "cost"}]})
     idx = pd.date_range("2030-01-07 16:45", periods=2, freq="15min", tz="Europe/Berlin")
     df = pd.DataFrame({"import_mw": 4.0, "export_mw": 0.0}, index=idx)
     res = rate(df, t, step_hours=0.25, timezone="Europe/Berlin")
@@ -242,9 +182,7 @@ def test_a_ratcheted_demand_charge_without_history_withholds_the_total():
     (total withheld, total_supported given)."""
     from services.commercial.tariff_engine import rate
 
-    us = Tariff.model_validate_json(
-        (BILLS.parent / "us_tariff_demand_charge.json").read_text()
-    )
+    us = Tariff.model_validate_json((BILLS.parent / "us_tariff_demand_charge.json").read_text())
     idx = pd.date_range("2030-07-01", periods=8, freq="15min", tz="America/Chicago")
     df = pd.DataFrame({"import_mw": 1.0, "export_mw": 0.0}, index=idx)
     res = rate(df, us, step_hours=0.25, timezone="America/Chicago")
@@ -269,19 +207,10 @@ def test_step_hours_is_required():
 def test_a_15min_year_rates_in_under_a_second():
     from services.commercial.tariff_engine import rate
 
-    de = Tariff.model_validate_json(
-        (BILLS.parent / "de_tariff_capacity_tou.json").read_text()
-    )
-    idx = pd.date_range(
-        "2030-01-01", "2030-12-31 23:45", freq="15min", tz="Europe/Berlin"
-    )
-    df = pd.DataFrame(
-        {
-            "import_mw": np.random.default_rng(1).uniform(0, 50, len(idx)),
-            "export_mw": 0.0,
-        },
-        index=idx,
-    )
+    de = Tariff.model_validate_json((BILLS.parent / "de_tariff_capacity_tou.json").read_text())
+    idx = pd.date_range("2030-01-01", "2030-12-31 23:45", freq="15min", tz="Europe/Berlin")
+    df = pd.DataFrame({"import_mw": np.random.default_rng(1).uniform(0, 50, len(idx)),
+                       "export_mw": 0.0}, index=idx)
     # Best of three: a loaded CI runner (a 49-minute shard of ~4000 tests) inflates one wall-clock
     # sample by scheduling noise (1.017 s measured against ~0.25 s on a quiet machine), while a real
     # slowdown of `rate` raises every sample. The 1 s limit is unchanged.
@@ -308,6 +237,7 @@ def test_engine_is_pure_no_lp_or_router_imports():
         assert f"import {bad}" not in src and f"from {bad}" not in src, bad
 
 
+
 # ── review WP1.2: the oracle must never price bad input as a confident number ──
 
 
@@ -331,25 +261,12 @@ def test_nan_quantity_is_flagged_not_priced_as_zero():
 def test_an_unrated_month_makes_the_year_unrated_too():
     from services.commercial.tariff_engine import rate
 
-    t = Tariff.model_validate(
-        {
-            "id": "t",
-            "name": "t",
-            "jurisdiction": "DE",
-            "valid_from": "2030-01-01",
-            "items": [
-                {
-                    "id": "jan_only",
-                    "kind": "energy",
-                    "unit": "per_kwh",
-                    "periods": [{"name": "jan", "rate": 0.1, "months": [1]}],
-                    "settlement": "15min",
-                    "measured_on": "import",
-                    "direction": "cost",
-                }
-            ],
-        }
-    )
+    t = Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "DE",
+                               "valid_from": "2030-01-01", "items": [{
+                                   "id": "jan_only", "kind": "energy", "unit": "per_kwh",
+                                   "periods": [{"name": "jan", "rate": 0.1, "months": [1]}],
+                                   "settlement": "15min", "measured_on": "import",
+                                   "direction": "cost"}]})
     df = pd.concat([_dispatch("2030-01-15 00:00", 4), _dispatch("2030-12-15 00:00", 4)])
     res = rate(df, t, step_hours=0.25, timezone="Europe/Berlin")
     assert res.monthly.loc["2030-01", "jan_only"] == pytest.approx(4 * 250 * 0.1)
@@ -377,16 +294,13 @@ def test_a_naive_index_with_a_timezone_is_refused():
     assert res.total == pytest.approx(4 * 50.0)
 
 
-@pytest.mark.parametrize(
-    "mutate,match",
-    [
-        (lambda d: pd.concat([d, d.iloc[[0]]]).sort_index(), "increasing"),
-        (lambda d: d.iloc[::-1], "increasing"),
-        (lambda d: d.assign(import_mw=-5.0), "negative"),
-        (lambda d: d.drop(columns=["import_mw"]), "import_mw"),
-        (lambda d: d.drop(columns=["export_mw"]), "export_mw"),
-    ],
-)
+@pytest.mark.parametrize("mutate,match", [
+    (lambda d: pd.concat([d, d.iloc[[0]]]).sort_index(), "increasing"),
+    (lambda d: d.iloc[::-1], "increasing"),
+    (lambda d: d.assign(import_mw=-5.0), "negative"),
+    (lambda d: d.drop(columns=["import_mw"]), "import_mw"),
+    (lambda d: d.drop(columns=["export_mw"]), "export_mw"),
+])
 def test_invalid_dispatch_is_refused(mutate, match):
     from services.commercial.tariff_engine import rate
 
@@ -399,42 +313,23 @@ def test_per_row_durations_are_honoured():
     """Time-segmented snapshots: rows of 1 h and 3 h."""
     from services.commercial.tariff_engine import rate
 
-    idx = pd.DatetimeIndex(["2030-03-04 00:00", "2030-03-04 01:00"]).tz_localize(
-        "Europe/Berlin"
-    )
+    idx = pd.DatetimeIndex(["2030-03-04 00:00", "2030-03-04 01:00"]).tz_localize("Europe/Berlin")
     df = pd.DataFrame({"import_mw": [1.0, 1.0], "export_mw": 0.0}, index=idx)
     dur = pd.Series([1.0, 3.0], index=idx)
     res = rate(df, _flat_tariff(), step_hours=dur, timezone="Europe/Berlin")
     assert res.total == pytest.approx((1000 + 3000) * 0.2)
     with pytest.raises(ValueError, match="overlap"):
-        rate(
-            df,
-            _flat_tariff(),
-            step_hours=pd.Series([2.0, 1.0], index=idx),
-            timezone="Europe/Berlin",
-        )
+        rate(df, _flat_tariff(), step_hours=pd.Series([2.0, 1.0], index=idx),
+             timezone="Europe/Berlin")
 
 
 def _fixed_tariff(monthly=310.0):
-    return Tariff.model_validate(
-        {
-            "id": "t",
-            "name": "t",
-            "jurisdiction": "DE",
-            "valid_from": "2030-01-01",
-            "items": [
-                {
-                    "id": "meter",
-                    "kind": "fixed",
-                    "unit": "per_month",
-                    "periods": [{"name": "all", "rate": monthly}],
-                    "settlement": "15min",
-                    "measured_on": "import",
-                    "direction": "cost",
-                }
-            ],
-        }
-    )
+    return Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "DE",
+                                  "valid_from": "2030-01-01", "items": [{
+                                      "id": "meter", "kind": "fixed", "unit": "per_month",
+                                      "periods": [{"name": "all", "rate": monthly}],
+                                      "settlement": "15min", "measured_on": "import",
+                                      "direction": "cost"}]})
 
 
 def test_fixed_charge_prorates_by_local_hours_so_a_utc_year_bills_twelve_months():
@@ -455,12 +350,9 @@ def test_dst_months_have_their_real_number_of_hours():
     from services.commercial.tariff_engine import rate
 
     # All of March 2030 in Berlin = 743 h; covering it fully bills exactly one month.
-    idx = pd.date_range(
-        pd.Timestamp("2030-03-01").tz_localize("Europe/Berlin"),
-        pd.Timestamp("2030-04-01").tz_localize("Europe/Berlin"),
-        freq="15min",
-        inclusive="left",
-    )
+    idx = pd.date_range(pd.Timestamp("2030-03-01").tz_localize("Europe/Berlin"),
+                        pd.Timestamp("2030-04-01").tz_localize("Europe/Berlin"),
+                        freq="15min", inclusive="left")
     assert len(idx) == 743 * 4
     df = pd.DataFrame({"import_mw": 0.0, "export_mw": 0.0}, index=idx)
     res = rate(df, _fixed_tariff(), step_hours=0.25, timezone="Europe/Berlin")
@@ -470,19 +362,12 @@ def test_dst_months_have_their_real_number_of_hours():
 def test_representative_weeks_bill_fixed_charges_on_the_billing_period():
     from services.commercial.tariff_engine import rate
 
-    weeks = [
-        _dispatch(f"2030-{m:02d}-07 00:00", 7 * 96, imp=0.0) for m in (1, 4, 7, 10)
-    ]
+    weeks = [_dispatch(f"2030-{m:02d}-07 00:00", 7 * 96, imp=0.0) for m in (1, 4, 7, 10)]
     df = pd.concat(weeks)
     partial = rate(df, _fixed_tariff(), step_hours=0.25, timezone="Europe/Berlin")
     assert "fixed_prorated_on_partial_coverage" in partial.notes["meter"]
-    full = rate(
-        df,
-        _fixed_tariff(),
-        step_hours=0.25,
-        timezone="Europe/Berlin",
-        billing_period=("2030-01-01", "2031-01-01"),
-    )
+    full = rate(df, _fixed_tariff(), step_hours=0.25, timezone="Europe/Berlin",
+                billing_period=("2030-01-01", "2031-01-01"))
     assert full.per_item["meter"] == pytest.approx(12 * 310.0, rel=1e-9)
     assert "fixed_prorated_on_partial_coverage" not in full.notes.get("meter", [])
 
@@ -490,59 +375,22 @@ def test_representative_weeks_bill_fixed_charges_on_the_billing_period():
 def test_unsupported_items_say_why():
     from services.commercial.tariff_engine import rate
 
-    t = Tariff.model_validate(
-        {
-            "id": "t",
-            "name": "t",
-            "jurisdiction": "NL",
-            "valid_from": "2030-01-01",
-            "items": [
-                {
-                    "id": "tiered",
-                    "kind": "energy",
-                    "unit": "per_kwh",
-                    "periods": [{"name": "all", "rate": 0.1}],
-                    "tiers": [
-                        {"threshold": 0, "rate": 0.12},
-                        {"threshold": 10000, "rate": 0.05},
-                    ],
-                    "settlement": "15min",
-                    "measured_on": "import",
-                    "direction": "cost",
-                },
-                {
-                    "id": "demand",
-                    "kind": "demand",
-                    "unit": "per_kw_month",
-                    "periods": [{"name": "all", "rate": 10.0}],
-                    "settlement": "15min",
-                    "measured_on": "peak_import",
-                    "direction": "cost",
-                },
-                {
-                    "id": "kw_energy",
-                    "kind": "energy",
-                    "unit": "per_kw_year",
-                    "periods": [{"name": "all", "rate": 1.0}],
-                    "settlement": "15min",
-                    "measured_on": "import",
-                    "direction": "cost",
-                },
-                {
-                    "id": "windowed_fixed",
-                    "kind": "fixed",
-                    "unit": "per_month",
-                    "periods": [{"name": "win", "rate": 5.0, "months": [1]}],
-                    "settlement": "15min",
-                    "measured_on": "import",
-                    "direction": "cost",
-                },
-            ],
-        }
-    )
-    res = rate(
-        _dispatch("2030-01-07 00:00", 4), t, step_hours=0.25, timezone="Europe/Berlin"
-    )
+    t = Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "NL",
+                               "valid_from": "2030-01-01", "items": [
+        {"id": "tiered", "kind": "energy", "unit": "per_kwh",
+         "periods": [{"name": "all", "rate": 0.1}],
+         "tiers": [{"threshold": 0, "rate": 0.12}, {"threshold": 10000, "rate": 0.05}],
+         "settlement": "15min", "measured_on": "import", "direction": "cost"},
+        {"id": "demand", "kind": "demand", "unit": "per_kw_month",
+         "periods": [{"name": "all", "rate": 10.0}],
+         "settlement": "15min", "measured_on": "peak_import", "direction": "cost"},
+        {"id": "kw_energy", "kind": "energy", "unit": "per_kw_year",
+         "periods": [{"name": "all", "rate": 1.0}],
+         "settlement": "15min", "measured_on": "import", "direction": "cost"},
+        {"id": "windowed_fixed", "kind": "fixed", "unit": "per_month",
+         "periods": [{"name": "win", "rate": 5.0, "months": [1]}],
+         "settlement": "15min", "measured_on": "import", "direction": "cost"}]})
+    res = rate(_dispatch("2030-01-07 00:00", 4), t, step_hours=0.25, timezone="Europe/Berlin")
     assert res.flags["tiered"] == []  # WP1.5c: tiers are billed (test_tiers.py)
     # WP1.5a: a single-rate demand item is rated now (tests: test_tariff_engine_demand.py).
     assert res.flags["demand"] == []
@@ -567,34 +415,16 @@ def test_tou_window_on_the_fall_back_day_counts_both_repeated_hours():
     must see all 8 quarter-hours (2 × 4)."""
     from services.commercial.tariff_engine import rate
 
-    t = Tariff.model_validate(
-        {
-            "id": "t",
-            "name": "t",
-            "jurisdiction": "DE",
-            "valid_from": "2030-01-01",
-            "items": [
-                {
-                    "id": "night",
-                    "kind": "energy",
-                    "unit": "per_kwh",
-                    "periods": [
-                        {"name": "w", "rate": 1.0, "start_hour": 2, "end_hour": 3},
-                        {"name": "else", "rate": 0.0},
-                    ],
-                    "settlement": "15min",
-                    "measured_on": "import",
-                    "direction": "cost",
-                }
-            ],
-        }
-    )
-    idx = pd.date_range(
-        pd.Timestamp("2030-10-27").tz_localize("Europe/Berlin"),
-        pd.Timestamp("2030-10-28").tz_localize("Europe/Berlin"),
-        freq="15min",
-        inclusive="left",
-    )
+    t = Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "DE",
+                               "valid_from": "2030-01-01", "items": [{
+                                   "id": "night", "kind": "energy", "unit": "per_kwh",
+                                   "periods": [{"name": "w", "rate": 1.0, "start_hour": 2, "end_hour": 3},
+                                               {"name": "else", "rate": 0.0}],
+                                   "settlement": "15min", "measured_on": "import",
+                                   "direction": "cost"}]})
+    idx = pd.date_range(pd.Timestamp("2030-10-27").tz_localize("Europe/Berlin"),
+                        pd.Timestamp("2030-10-28").tz_localize("Europe/Berlin"),
+                        freq="15min", inclusive="left")
     df = pd.DataFrame({"import_mw": 1.0, "export_mw": 0.0}, index=idx.tz_convert("UTC"))
     res = rate(df, t, step_hours=0.25, timezone="Europe/Berlin")
     assert res.total == pytest.approx(8 * 250 * 1.0)
@@ -604,28 +434,13 @@ def test_net_revenue_item_pays_on_net_export_floored_at_zero():
     """Per-interval (instantaneous) netting — documented semantics."""
     from services.commercial.tariff_engine import rate
 
-    t = Tariff.model_validate(
-        {
-            "id": "t",
-            "name": "t",
-            "jurisdiction": "US",
-            "valid_from": "2030-01-01",
-            "items": [
-                {
-                    "id": "net_credit",
-                    "kind": "energy",
-                    "unit": "per_kwh",
-                    "periods": [{"name": "all", "rate": 0.04}],
-                    "settlement": "15min",
-                    "measured_on": "net",
-                    "direction": "revenue",
-                }
-            ],
-        }
-    )
-    idx = pd.date_range(
-        "2030-06-01 12:00", periods=2, freq="15min", tz="America/Chicago"
-    )
+    t = Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "US",
+                               "valid_from": "2030-01-01", "items": [{
+                                   "id": "net_credit", "kind": "energy", "unit": "per_kwh",
+                                   "periods": [{"name": "all", "rate": 0.04}],
+                                   "settlement": "15min", "measured_on": "net",
+                                   "direction": "revenue"}]})
+    idx = pd.date_range("2030-06-01 12:00", periods=2, freq="15min", tz="America/Chicago")
     df = pd.DataFrame({"import_mw": [1.0, 3.0], "export_mw": [3.0, 1.0]}, index=idx)
     res = rate(df, t, step_hours=0.25, timezone="America/Chicago")
     # interval 1: net export 2 MW → 500 kWh × 0.04 = 20 revenue; interval 2: net import → 0
@@ -638,60 +453,33 @@ def test_a_dispatch_step_different_from_settlement_is_disclosed():
     df = _dispatch("2030-03-04 12:00", 4, freq="h")
     res = rate(df, _flat_tariff(), step_hours=1.0, timezone="Europe/Berlin")
     assert res.notes["flat"] == ["resolution:dispatch_1h_settlement_0.25h"]
-    assert res.complete is True  # disclosed, not incomplete
+    assert res.complete is True     # disclosed, not incomplete
 
 
 # ── re-review WP1.2 conditions ────────────────────────────────────────────────
 
 
 def _mixed_tariff():
-    return Tariff.model_validate(
-        {
-            "id": "t",
-            "name": "t",
-            "jurisdiction": "DE",
-            "valid_from": "2030-01-01",
-            "items": [
-                {
-                    "id": "meter",
-                    "kind": "fixed",
-                    "unit": "per_month",
-                    "periods": [{"name": "all", "rate": 310.0}],
-                    "settlement": "15min",
-                    "measured_on": "import",
-                    "direction": "cost",
-                },
-                {
-                    "id": "energy",
-                    "kind": "energy",
-                    "unit": "per_kwh",
-                    "periods": [{"name": "all", "rate": 0.2}],
-                    "settlement": "15min",
-                    "measured_on": "import",
-                    "direction": "cost",
-                },
-            ],
-        }
-    )
+    return Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "DE",
+                                  "valid_from": "2030-01-01", "items": [
+        {"id": "meter", "kind": "fixed", "unit": "per_month",
+         "periods": [{"name": "all", "rate": 310.0}],
+         "settlement": "15min", "measured_on": "import", "direction": "cost"},
+        {"id": "energy", "kind": "energy", "unit": "per_kwh",
+         "periods": [{"name": "all", "rate": 0.2}],
+         "settlement": "15min", "measured_on": "import", "direction": "cost"}]})
 
 
 def _rep_weeks():
-    return pd.concat(
-        [_dispatch(f"2030-{m:02d}-07 00:00", 7 * 96) for m in (1, 4, 7, 10)]
-    )
+    return pd.concat([_dispatch(f"2030-{m:02d}-07 00:00", 7 * 96) for m in (1, 4, 7, 10)])
 
 
 def test_billing_period_with_gappy_energy_is_partial_not_a_confident_total():
     """C1: 12 months of fixed charges + 4 weeks of energy is not a bill."""
     from services.commercial.tariff_engine import rate
 
-    res = rate(
-        _rep_weeks(),
-        _mixed_tariff(),
-        step_hours=0.25,
-        timezone="Europe/Berlin",
-        billing_period=("2030-01-01", "2031-01-01"),
-    )
+    res = rate(_rep_weeks(), _mixed_tariff(), step_hours=0.25, timezone="Europe/Berlin",
+               billing_period=("2030-01-01", "2031-01-01"))
     assert "energy_on_partial_coverage" in res.notes["energy"]
     assert res.total is None and res.complete is False
     assert res.per_item["meter"] == pytest.approx(12 * 310.0)
@@ -708,37 +496,24 @@ def test_represents_hours_scales_representative_weeks_to_the_year():
 
     df = _rep_weeks()
     represents = pd.Series(8760.0 / len(df), index=df.index)
-    res = rate(
-        df,
-        _mixed_tariff(),
-        step_hours=0.25,
-        timezone="Europe/Berlin",
-        billing_period=("2030-01-01", "2031-01-01"),
-        represents_hours=represents,
-    )
+    res = rate(df, _mixed_tariff(), step_hours=0.25, timezone="Europe/Berlin",
+               billing_period=("2030-01-01", "2031-01-01"), represents_hours=represents)
     assert res.per_item["energy"] == pytest.approx(8760 * 1000 * 0.2)
     assert "energy_on_partial_coverage" not in res.notes.get("energy", [])
     assert res.total == pytest.approx(12 * 310.0 + 8760 * 1000 * 0.2)
     assert res.complete is True
 
 
-@pytest.mark.parametrize(
-    "bad,match",
-    [
-        (lambda d: d.assign(import_mw=np.inf), "finite"),
-        (lambda d: d.iloc[0:0], "empty"),
-    ],
-)
+@pytest.mark.parametrize("bad,match", [
+    (lambda d: d.assign(import_mw=np.inf), "finite"),
+    (lambda d: d.iloc[0:0], "empty"),
+])
 def test_infinite_and_empty_dispatch_are_refused(bad, match):
     from services.commercial.tariff_engine import rate
 
     with pytest.raises(ValueError, match=match):
-        rate(
-            bad(_dispatch("2030-03-04 12:00", 4)),
-            _flat_tariff(),
-            step_hours=0.25,
-            timezone="Europe/Berlin",
-        )
+        rate(bad(_dispatch("2030-03-04 12:00", 4)), _flat_tariff(), step_hours=0.25,
+             timezone="Europe/Berlin")
 
 
 def test_nan_step_hours_is_refused_and_arrays_are_accepted():
@@ -747,9 +522,7 @@ def test_nan_step_hours_is_refused_and_arrays_are_accepted():
     df = _dispatch("2030-03-04 12:00", 4)
     with pytest.raises(ValueError, match="step_hours"):
         rate(df, _flat_tariff(), step_hours=float("nan"), timezone="Europe/Berlin")
-    res = rate(
-        df, _flat_tariff(), step_hours=np.full(4, 0.25), timezone="Europe/Berlin"
-    )
+    res = rate(df, _flat_tariff(), step_hours=np.full(4, 0.25), timezone="Europe/Berlin")
     assert res.total == pytest.approx(4 * 50.0)
     with pytest.raises(ValueError, match="length"):
         rate(df, _flat_tariff(), step_hours=np.full(3, 0.25), timezone="Europe/Berlin")
@@ -762,19 +535,8 @@ def test_represents_hours_on_gappy_data_requires_a_billing_period():
     df = _rep_weeks()
     represents = pd.Series(8760.0 / len(df), index=df.index)
     with pytest.raises(ValueError, match="billing_period"):
-        rate(
-            df,
-            _mixed_tariff(),
-            step_hours=0.25,
-            timezone="Europe/Berlin",
-            represents_hours=represents,
-        )
-    res = rate(
-        df,
-        _mixed_tariff(),
-        step_hours=0.25,
-        timezone="Europe/Berlin",
-        billing_period=("2030-01-01", "2031-01-01"),
-        represents_hours=represents,
-    )
+        rate(df, _mixed_tariff(), step_hours=0.25, timezone="Europe/Berlin",
+             represents_hours=represents)
+    res = rate(df, _mixed_tariff(), step_hours=0.25, timezone="Europe/Berlin",
+               billing_period=("2030-01-01", "2031-01-01"), represents_hours=represents)
     assert "monthly_shows_sampled_months_only" in res.notes["energy"]

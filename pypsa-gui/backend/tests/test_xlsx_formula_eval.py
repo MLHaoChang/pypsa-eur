@@ -7,7 +7,6 @@ targets (`test_engine_adapter_workbook.py`, `test_u2_wp9_workbooks.py`)
 evaluate the guided workbooks with this evaluator, so its own tests outlive
 the pro forma's file, which WP10 deletes.
 """
-
 from __future__ import annotations
 
 import openpyxl
@@ -25,14 +24,10 @@ def test_the_evaluator_matches_excels_documented_npv_examples():
       10,000, 12,000, 14,500 is 1,922.06, and with a -9,000 loss in year six
       ``=NPV(8%, B3:B7, -9000) + B2`` is -3,749.47.
     """
-    assert excel_npv(0.10, [-10000, 3000, 4200, 6800]) == pytest.approx(
-        1188.44, abs=0.005
-    )
+    assert excel_npv(0.10, [-10000, 3000, 4200, 6800]) == pytest.approx(1188.44, abs=0.005)
     flows = [8000, 9200, 10000, 12000, 14500]
     assert excel_npv(0.08, flows) - 40000 == pytest.approx(1922.06, abs=0.005)
-    assert excel_npv(0.08, flows + [-9000]) - 40000 == pytest.approx(
-        -3749.47, abs=0.005
-    )
+    assert excel_npv(0.08, flows + [-9000]) - 40000 == pytest.approx(-3749.47, abs=0.005)
 
     wb = openpyxl.Workbook()
     ws = wb.active

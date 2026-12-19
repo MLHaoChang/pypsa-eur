@@ -20,45 +20,26 @@ Tool tiers frozen for SC-07 (proposed, none registered here):
 A scene approval authorizes only that scene revision: never a model write, a
 solve, a worker or a media transfer.
 """
-
 from __future__ import annotations
 
 from typing import Any
 
 MAX_BLOCK_BYTES = 1536
 MAX_VALUE_CHARS = 80
-FIELDS = (
-    "project",
-    "site",
-    "revision",
-    "anchor",
-    "part",
-    "entry",
-    "buildings",
-    "equipment",
-    "targets",
-)
+FIELDS = ("project", "site", "revision", "anchor", "part", "entry", "buildings", "equipment", "targets")
 
 
 def block(ctx: dict[str, Any], verdicts: list[dict[str, Any]]) -> str:
     """Render the block from finite fields and per-action verdict codes only."""
     unknown = set(ctx) - set(FIELDS)
     if unknown:
-        raise ValueError(
-            f"site context fields are closed; unexpected {sorted(unknown)}"
-        )
+        raise ValueError(f"site context fields are closed; unexpected {sorted(unknown)}")
     for k, v in ctx.items():
-        if v is not None and (
-            not isinstance(v, (str, int, bool)) or len(str(v)) > MAX_VALUE_CHARS
-        ):
-            raise ValueError(
-                f"site context field {k!r} must be a scalar of at most {MAX_VALUE_CHARS} characters"
-            )
+        if v is not None and (not isinstance(v, (str, int, bool)) or len(str(v)) > MAX_VALUE_CHARS):
+            raise ValueError(f"site context field {k!r} must be a scalar of at most {MAX_VALUE_CHARS} characters")
     head = ["[site 3d]"] + [f"{k}: {ctx[k]}" for k in FIELDS if ctx.get(k) is not None]
-    lines = [
-        f"- {v['action']}: {'available' if v['available'] else 'blocked ' + v['blocker']['code']}"
-        for v in verdicts
-    ]
+    lines = [f"- {v['action']}: {'available' if v['available'] else 'blocked ' + v['blocker']['code']}"
+             for v in verdicts]
     while lines:
         text = "\n".join(head + lines)
         if len(text.encode("utf-8")) <= MAX_BLOCK_BYTES:

@@ -28,7 +28,6 @@ miss an emitter that exists in the source, which is the property that matters
 here. It over-approximates instead (see below), and over-approximating costs
 a line of JSON.
 """
-
 from __future__ import annotations
 
 import ast
@@ -81,8 +80,7 @@ _NON_LITERAL_REFUSE_CALLS: list[tuple[int, str]] = []
 
 def _source_files() -> list[pathlib.Path]:
     return [
-        p
-        for p in sorted(BACKEND.rglob("*.py"))
+        p for p in sorted(BACKEND.rglob("*.py"))
         if not any(part in _SKIP_DIRS for part in p.relative_to(BACKEND).parts)
     ]
 
@@ -101,11 +99,8 @@ def _yielded_tool_error_kinds(tree: ast.AST) -> set[str]:
         if not isinstance(payload, ast.Dict):
             continue
         for key, value in zip(payload.keys, payload.values):
-            if (
-                isinstance(key, ast.Constant)
-                and key.value == "error_kind"
-                and isinstance(value, ast.Constant)
-            ):
+            if (isinstance(key, ast.Constant) and key.value == "error_kind"
+                    and isinstance(value, ast.Constant)):
                 found.add(value.value)
     return found
 
@@ -132,12 +127,9 @@ def _error_kind_dict_kinds(tree: ast.AST) -> set[str]:
         if not isinstance(node, ast.Dict):
             continue
         for key, value in zip(node.keys, node.values):
-            if (
-                isinstance(key, ast.Constant)
-                and key.value == "error_kind"
-                and isinstance(value, ast.Constant)
-                and isinstance(value.value, str)
-            ):
+            if (isinstance(key, ast.Constant) and key.value == "error_kind"
+                    and isinstance(value, ast.Constant)
+                    and isinstance(value.value, str)):
                 found.add(value.value)
     return found
 
@@ -146,11 +138,8 @@ def _refuse_helper_kinds(tree: ast.AST, kind_index: int = 0) -> set[str]:
     """Literal bare-helper calls only; dynamic kinds must be reviewed explicitly."""
     found: set[str] = set()
     for node in ast.walk(tree):
-        if not (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "_refuse"
-        ):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "_refuse"):
             continue
         arg = node.args[kind_index] if len(node.args) > kind_index else None
         if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
@@ -166,16 +155,10 @@ def _workflow_refuse_kinds(tree: ast.AST) -> set[str]:
     tools), so the bare-helper walk above never sees it."""
     found: set[str] = set()
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "_refuse"
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "workflow"
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)
-        ):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "_refuse" and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "workflow" and node.args
+                and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
             found.add(node.args[0].value)
     return found
 
@@ -189,15 +172,10 @@ def _workflow_refuse_kinds(tree: ast.AST) -> set[str]:
 # DC chain 72 PR 2a: and the maintenance windows' (MaintenanceError); the
 # RAM-input sidecars' shared core takes its kinds from the literal keywords of
 # each `_Sidecar(...)` (`ram_inputs.SIDECAR_KIND_FIELDS`).
-_TYPED_REFUSAL_CALLS = frozenset(
-    {
-        "EnergizationEditError",
-        "_energization_refused",
-        "CommonCauseError",
-        "RamInputError",
-        "MaintenanceError",
-    }
-)
+_TYPED_REFUSAL_CALLS = frozenset({
+    "EnergizationEditError", "_energization_refused", "CommonCauseError", "RamInputError",
+    "MaintenanceError",
+})
 
 
 def _sidecar_spec_kinds(tree: ast.AST) -> set[str]:
@@ -206,26 +184,17 @@ def _sidecar_spec_kinds(tree: ast.AST) -> set[str]:
 
     found: set[str] = set()
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "_Sidecar"
-        ):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "_Sidecar"):
             for kw in node.keywords:
-                if (
-                    kw.arg in SIDECAR_KIND_FIELDS
-                    and isinstance(kw.value, ast.Constant)
-                    and isinstance(kw.value.value, str)
-                    and kw.value.value
-                ):
+                if (kw.arg in SIDECAR_KIND_FIELDS and isinstance(kw.value, ast.Constant)
+                        and isinstance(kw.value.value, str) and kw.value.value):
                     found.add(kw.value.value)
     return found
 
 
 #: DC chain 72's typed refusals, each raised with its kind as a literal.
-_RAM_INPUT_REFUSALS = frozenset(
-    {"CommonCauseError", "RamInputError", "MaintenanceError"}
-)
+_RAM_INPUT_REFUSALS = frozenset({"CommonCauseError", "RamInputError", "MaintenanceError"})
 
 
 def _non_literal_typed_refusals(tree: ast.AST) -> list[int]:
@@ -239,22 +208,15 @@ def _non_literal_typed_refusals(tree: ast.AST) -> list[int]:
         if not isinstance(node, ast.Call) or not node.args:
             continue
         func = node.func
-        callee = (
-            func.id
-            if isinstance(func, ast.Name)
-            else (func.attr if isinstance(func, ast.Attribute) else None)
-        )
+        callee = func.id if isinstance(func, ast.Name) else (
+            func.attr if isinstance(func, ast.Attribute) else None)
         if callee not in _RAM_INPUT_REFUSALS:
             continue
         arg = node.args[0]
         if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
             continue
-        if (
-            isinstance(arg, ast.Attribute)
-            and isinstance(arg.value, ast.Name)
-            and arg.value.id == "spec"
-            and arg.attr in SIDECAR_KIND_FIELDS
-        ):
+        if (isinstance(arg, ast.Attribute) and isinstance(arg.value, ast.Name)
+                and arg.value.id == "spec" and arg.attr in SIDECAR_KIND_FIELDS):
             continue
         out.append(node.lineno)
     return out
@@ -284,17 +246,11 @@ def _typed_refusal_kinds(tree: ast.AST) -> set[str]:
         if not isinstance(node, ast.Call) or not node.args:
             continue
         func = node.func
-        callee = (
-            func.id
-            if isinstance(func, ast.Name)
-            else (func.attr if isinstance(func, ast.Attribute) else None)
-        )
+        callee = func.id if isinstance(func, ast.Name) else (
+            func.attr if isinstance(func, ast.Attribute) else None)
         arg = node.args[0]
-        if (
-            callee in _TYPED_REFUSAL_CALLS
-            and isinstance(arg, ast.Constant)
-            and isinstance(arg.value, str)
-        ):
+        if (callee in _TYPED_REFUSAL_CALLS and isinstance(arg, ast.Constant)
+                and isinstance(arg.value, str)):
             found.add(arg.value)
     return found
 
@@ -313,10 +269,7 @@ def derive_tool_error_kinds() -> set[str]:
         kinds |= _workflow_refuse_kinds(tree)
         kinds |= _typed_refusal_kinds(tree)
         kinds |= _sidecar_spec_kinds(tree)
-        if path.relative_to(BACKEND).as_posix() in (
-            *_REFUSE_HELPER_MODULES,
-            *_REFUSE_IMPORTING_MODULES,
-        ):
+        if path.relative_to(BACKEND).as_posix() in (*_REFUSE_HELPER_MODULES, *_REFUSE_IMPORTING_MODULES):
             kinds |= _refuse_helper_kinds(tree)
         if path.relative_to(BACKEND).as_posix() in _STATUS_REFUSE_MODULES:
             kinds |= _refuse_helper_kinds(tree, kind_index=1)
@@ -373,12 +326,11 @@ def test_the_forwarder_fallbacks_are_still_what_the_code_invents():
     a kind reach users that no test has ever seen.
     """
     source = (BACKEND / "harness" / "loop.py").read_text(encoding="utf-8")
-    block = source[source.index("# noqa: BLE001 — surface as tool_error") :]
+    block = source[source.index("# noqa: BLE001 — surface as tool_error"):]
     # The formatter may wrap the yield as `yield (\n "tool_error", ...`.
-    block = block[: re.search(r'yield\s*\(?\s*"tool_error"', block).start()]
+    block = block[:re.search(r'yield\s*\(?\s*"tool_error"', block).start()]
     assigned = {
-        value
-        for value in ("tool_error", "validation_error")
+        value for value in ("tool_error", "validation_error")
         if f'error_kind = "{value}"' in block
     }
     assert assigned == set(_FORWARDER_FALLBACKS), (
@@ -396,70 +348,52 @@ def test_the_derivation_finds_the_kinds_it_is_supposed_to_find():
     """
     derived = derive_tool_error_kinds()
     # One from each extraction path, so a broken extractor cannot hide.
-    assert "tool_not_offered" in derived  # yielded literal
-    assert "not_authorized" in derived  # dict literal in chat_tools
-    assert "upload_quota_exceeded" in derived  # dict literal in a SIBLING
+    assert "tool_not_offered" in derived        # yielded literal
+    assert "not_authorized" in derived          # dict literal in chat_tools
+    assert "upload_quota_exceeded" in derived   # dict literal in a SIBLING
     # Built in a helper and raised as a variable — the miss that made
     # the first version of this derivation under-approximate.
     assert "study_in_flight" in derived
-    assert "validation_error" in derived  # forwarder fallback
-    assert "task_paused_at_card" in derived  # assistant plan helper
-    assert "experiment_not_found" in derived  # experiment helper
-    assert "evidence_unavailable" in derived  # run evidence helper
-    assert "change_selection_empty" in derived  # workflow._refuse in assistant_tools
+    assert "validation_error" in derived        # forwarder fallback
+    assert "task_paused_at_card" in derived      # assistant plan helper
+    assert "experiment_not_found" in derived     # experiment helper
+    assert "evidence_unavailable" in derived     # run evidence helper
+    assert "change_selection_empty" in derived   # workflow._refuse in assistant_tools
     assert len(derived) > 40, f"suspiciously few kinds derived: {len(derived)}"
 
 
 @pytest.mark.parametrize("module", _REFUSE_HELPER_MODULES)
 def test_each_refuse_helper_module_still_raises_its_kind(module):
     tree = ast.parse((BACKEND / module).read_text(encoding="utf-8"))
-    helper = next(
-        (
-            n
-            for n in tree.body
-            if isinstance(n, ast.FunctionDef) and n.name == "_refuse"
-        ),
-        None,
-    )
+    helper = next((n for n in tree.body
+                   if isinstance(n, ast.FunctionDef) and n.name == "_refuse"), None)
     assert helper is not None, f"{module}: _refuse helper removed or renamed"
     assert helper.args.args and helper.args.args[0].arg == "kind", module
     assert any(
-        isinstance(node, ast.Dict)
-        and any(
-            isinstance(key, ast.Constant)
-            and key.value == "error_kind"
-            and isinstance(value, ast.Name)
-            and value.id == "kind"
+        isinstance(node, ast.Dict) and any(
+            isinstance(key, ast.Constant) and key.value == "error_kind"
+            and isinstance(value, ast.Name) and value.id == "kind"
             for key, value in zip(node.keys, node.values)
-        )
-        for node in ast.walk(helper)
+        ) for node in ast.walk(helper)
     ), f"{module}: _refuse no longer forwards kind to error_kind"
 
 
 def test_refuse_helper_calls_use_literal_kinds():
     failures = []
-    for module in (
-        *_REFUSE_HELPER_MODULES,
-        *_REFUSE_IMPORTING_MODULES,
-        *_STATUS_REFUSE_MODULES,
-    ):
+    for module in (*_REFUSE_HELPER_MODULES, *_REFUSE_IMPORTING_MODULES, *_STATUS_REFUSE_MODULES):
         _NON_LITERAL_REFUSE_CALLS.clear()
         _refuse_helper_kinds(
             ast.parse((BACKEND / module).read_text(encoding="utf-8")),
             1 if module in _STATUS_REFUSE_MODULES else 0,
         )
-        failures.extend(
-            (module, line, call) for line, call in _NON_LITERAL_REFUSE_CALLS
-        )
+        failures.extend((module, line, call) for line, call in _NON_LITERAL_REFUSE_CALLS)
     assert not failures, f"Unclassified dynamic _refuse calls: {failures}"
 
 
 def test_refuse_helper_extraction_reports_dynamic_calls_and_ignores_attributes():
     _NON_LITERAL_REFUSE_CALLS.clear()
-    tree = ast.parse(
-        '_refuse("literal", "reason"); _refuse(kind, "reason"); other._refuse("outside", "reason")'
-    )
+    tree = ast.parse('_refuse("literal", "reason"); _refuse(kind, "reason"); other._refuse("outside", "reason")')
     assert _refuse_helper_kinds(tree) == {"literal"}
     assert len(_NON_LITERAL_REFUSE_CALLS) == 1
-    assert "_refuse(kind," in _NON_LITERAL_REFUSE_CALLS[0][1]
+    assert '_refuse(kind,' in _NON_LITERAL_REFUSE_CALLS[0][1]
     _NON_LITERAL_REFUSE_CALLS.clear()

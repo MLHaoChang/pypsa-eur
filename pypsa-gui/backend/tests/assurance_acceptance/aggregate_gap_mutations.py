@@ -16,15 +16,9 @@ import pytest
 
 sys.path.insert(0, ".")
 
-KINDS = (
-    "no load named",
-    "no loads match",
-    "loads have no profile",
-    "do not share the network's snapshots",
-    "not a number",
-    "missing or non-finite",
-    "no steps",
-)
+KINDS = ("no load named", "no loads match", "loads have no profile",
+         "do not share the network's snapshots", "not a number",
+         "missing or non-finite", "no steps")
 
 # Kinds that never appear together, so their relative order is not
 # observable and swapping them is an equivalent mutant: "no loads match" only
@@ -46,7 +40,6 @@ def mutant(real, a, b):
             gaps = list(gaps)
             gaps[i], gaps[j] = gaps[j], gaps[i]
         return gaps, frame, values
-
     return swapped
 
 
@@ -67,24 +60,13 @@ def main():
     survivors = []
     for a, b in itertools.combinations(range(len(KINDS)), 2):
         if (a, b) in EXCLUSIVE:
-            print(
-                f"swap {KINDS[a]!r} <-> {KINDS[b]!r}: equivalent (never together)",
-                file=sys.stderr,
-            )
+            print(f"swap {KINDS[a]!r} <-> {KINDS[b]!r}: equivalent (never together)",
+                  file=sys.stderr)
             continue
         rc = pytest.main(
-            [
-                "-q",
-                "-p",
-                "no:cacheprovider",
-                "-W",
-                "ignore",
-                "-x",
-                "--no-header",
-                "tests/assurance_acceptance/test_p1_validity_aggregate.py",
-                "-k",
-                "both_paths or no_steps",
-            ],
+            ["-q", "-p", "no:cacheprovider", "-W", "ignore", "-x", "--no-header",
+             "tests/assurance_acceptance/test_p1_validity_aggregate.py",
+             "-k", "both_paths or no_steps"],
             plugins=[Patch(a, b)],
         )
         status = "killed" if rc != 0 else "SURVIVED"

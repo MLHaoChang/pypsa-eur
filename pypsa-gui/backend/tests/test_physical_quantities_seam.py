@@ -12,7 +12,6 @@ on the golden network, asset by asset.
 
 Written red first: `services.results.physical_quantities` did not exist.
 """
-
 from __future__ import annotations
 
 import math
@@ -56,20 +55,9 @@ def test_returns_frames_for_every_cost_bearing_class(golden):
     assert set(pq["components"]) >= {"generators", "storage_units", "stores", "links"}
     gens = pq["components"]["generators"]
     assert isinstance(gens, pd.DataFrame)
-    for col in (
-        "bus",
-        "carrier",
-        "p_nom_opt",
-        "build_year",
-        "lifetime",
-        "capital_cost_annualised",
-        "overnight_cost",
-        "overnight_cost_available",
-        "fom_cost_per_unit",
-        "energy_mwh",
-        "fixed_cost_eur",
-        "fom_cost_eur_annual",
-    ):
+    for col in ("bus", "carrier", "p_nom_opt", "build_year", "lifetime",
+                "capital_cost_annualised", "overnight_cost", "overnight_cost_available",
+                "fom_cost_per_unit", "energy_mwh", "fixed_cost_eur", "fom_cost_eur_annual"):
         assert col in gens.columns, col
     assert pq["is_multi_period"] is True
     assert list(pq["periods"]) == list(gf.GOLDEN_PERIODS)
@@ -135,22 +123,12 @@ def test_fixed_cost_is_the_lp_rate_times_capacity_times_active_years(golden):
     gens = pq["components"]["generators"]
     fom = fom_per_horizon(golden, golden.generators["fom_cost"]).rename(str)
     active = active_period_years(golden, "Generator")
-    years = (
-        active.sum(axis=1).rename(str)
-        if active is not None
-        else pd.Series(pq["total_years_factor"], index=gens.index)
-    )
-    expect = (
-        (gens["capital_cost_annualised"] + fom.reindex(gens.index))
-        * gens["p_nom_opt"]
+    years = (active.sum(axis=1).rename(str) if active is not None
+             else pd.Series(pq["total_years_factor"], index=gens.index))
+    expect = (gens["capital_cost_annualised"] + fom.reindex(gens.index)) * gens["p_nom_opt"] \
         * years.reindex(gens.index)
-    )
-    pd.testing.assert_series_equal(
-        gens["fixed_cost_eur"],
-        expect.rename("fixed_cost_eur"),
-        check_exact=False,
-        rtol=1e-9,
-    )
+    pd.testing.assert_series_equal(gens["fixed_cost_eur"], expect.rename("fixed_cost_eur"),
+                                   check_exact=False, rtol=1e-9)
 
 
 def test_energy_by_period_sums_to_horizon_total(golden):
@@ -160,9 +138,8 @@ def test_energy_by_period_sums_to_horizon_total(golden):
     by_p = pq["energy_by_period"]["generators"]
     assert list(by_p.columns) == list(gf.GOLDEN_PERIODS)
     total = pq["components"]["generators"]["energy_mwh"]
-    pd.testing.assert_series_equal(
-        by_p.sum(axis=1).rename("energy_mwh"), total, check_exact=False, rtol=1e-12
-    )
+    pd.testing.assert_series_equal(by_p.sum(axis=1).rename("energy_mwh"), total,
+                                   check_exact=False, rtol=1e-12)
 
 
 def test_poc_is_none_when_no_grid_import_link(golden):
@@ -185,8 +162,7 @@ def test_poc_flows_when_a_link_is_tagged_grid_import(golden):
     assert isinstance(imp, pd.Series) and len(imp) == len(golden.snapshots)
     assert (imp >= -1e-9).all()
     assert pq["poc"]["import_mwh"] == pytest.approx(
-        float((imp * pq["weights"]["energy"]).sum())
-    )
+        float((imp * pq["weights"]["energy"]).sum()))
 
 
 def test_reads_only_through_result_df(golden):
@@ -235,46 +211,14 @@ def _edge_network():
     n.add("Generator", "gas_supply", bus="gas", p_nom=500.0, marginal_cost=30.0)
     n.add("Generator", "grid_supply", bus="grid", p_nom=500.0, marginal_cost=80.0)
     n.add("Load", "grid_sink_price", bus="grid", p_set=0.0)
-    n.add(
-        "Link",
-        "chp",
-        bus0="gas",
-        bus1="elec",
-        bus2="heat",
-        efficiency=0.4,
-        efficiency2=0.45,
-        p_nom_extendable=True,
-        capital_cost=100.0,
-        fom_cost=5.0,
-    )
-    n.add(
-        "Store",
-        "tank",
-        bus="heat",
-        e_nom_extendable=True,
-        e_cyclic=True,
-        capital_cost=2.0,
-    )
-    n.add(
-        "Link",
-        "poc_a",
-        bus0="grid",
-        bus1="elec",
-        p_nom=60.0,
-        p_min_pu=-1.0,
-        eh_role="grid_import",
-        marginal_cost=0.1,
-    )
-    n.add(
-        "Link",
-        "poc_b",
-        bus0="grid",
-        bus1="elec",
-        p_nom=60.0,
-        p_min_pu=-1.0,
-        eh_role="import",
-        marginal_cost=0.2,
-    )
+    n.add("Link", "chp", bus0="gas", bus1="elec", bus2="heat", efficiency=0.4,
+          efficiency2=0.45, p_nom_extendable=True, capital_cost=100.0, fom_cost=5.0)
+    n.add("Store", "tank", bus="heat", e_nom_extendable=True, e_cyclic=True,
+          capital_cost=2.0)
+    n.add("Link", "poc_a", bus0="grid", bus1="elec", p_nom=60.0, p_min_pu=-1.0,
+          eh_role="grid_import", marginal_cost=0.1)
+    n.add("Link", "poc_b", bus0="grid", bus1="elec", p_nom=60.0, p_min_pu=-1.0,
+          eh_role="import", marginal_cost=0.2)
     elec = [40, 40, 40, 40, 90, 90, 40, 40]
     heat = [5, 5, 5, 5, 5, 60, 60, 5]
     n.add("Load", "elec_load", bus="elec", p_set=elec)
@@ -303,10 +247,8 @@ def test_edge_store_and_multiport_link_agree_with_asset_economics(edge, reset_ba
     assert len(econ["stores"]) == len(stores) == 1
     row = econ["stores"][0]
     assert stores.at["tank", "discharge_mwh"] > 0, "fixture must cycle the store"
-    assert _close(
-        row["p_nom_opt_mw"] if "p_nom_opt_mw" in row else row["e_nom_opt_mwh"],
-        stores.at["tank", "p_nom_opt"],
-    )
+    assert _close(row["p_nom_opt_mw"] if "p_nom_opt_mw" in row else row["e_nom_opt_mwh"],
+                  stores.at["tank", "p_nom_opt"])
     assert _close(row["discharge_mwh"], stores.at["tank", "discharge_mwh"])
     assert _close(row["charge_mwh"], stores.at["tank", "charge_mwh"])
     assert _close(row["fixed_cost_eur"], stores.at["tank", "fixed_cost_eur"])
@@ -325,12 +267,9 @@ def test_edge_flat_energy_by_period_is_a_single_column(edge, reset_backend):
     pq = physical_quantities(n, cfg, result_df=_plain_result_df)
     by_p = pq["energy_by_period"]["generators"]
     assert list(by_p.columns) == [None]
-    pd.testing.assert_series_equal(
-        by_p[None].rename("energy_mwh"),
-        pq["components"]["generators"]["energy_mwh"],
-        check_exact=False,
-        rtol=1e-12,
-    )
+    pd.testing.assert_series_equal(by_p[None].rename("energy_mwh"),
+                                   pq["components"]["generators"]["energy_mwh"],
+                                   check_exact=False, rtol=1e-12)
 
 
 def test_edge_two_poc_links_are_gross_and_net(edge, reset_backend):
@@ -339,16 +278,14 @@ def test_edge_two_poc_links_are_gross_and_net(edge, reset_backend):
     n, cfg = edge
     pq = physical_quantities(n, cfg, result_df=_plain_result_df)
     poc = pq["poc"]
-    assert poc["links"] == ["poc_a", "poc_b"]  # both role spellings count
+    assert poc["links"] == ["poc_a", "poc_b"]   # both role spellings count
     pd.testing.assert_series_equal(poc["net_mw"], poc["import_mw"] - poc["export_mw"])
     w = pq["weights"]["energy"]
     assert poc["import_mwh"] == pytest.approx(float((poc["import_mw"] * w).sum()))
-    assert (w == 2.0).all()  # energy basis = generators
+    assert (w == 2.0).all()                       # energy basis = generators
 
 
-def test_missing_p1_column_falls_back_to_p0_times_efficiency_per_link(
-    edge, reset_backend
-):
+def test_missing_p1_column_falls_back_to_p0_times_efficiency_per_link(edge, reset_backend):
     """Review WP0.3 #1: a p1 frame that lacks one Link's column must not zero
     that Link's output (asset_economics falls back per link)."""
     from services.results.physical_quantities import physical_quantities
@@ -381,9 +318,8 @@ def test_nan_snapshot_weight_counts_as_one(edge, reset_backend):
     assert not pq["weights"]["energy"].isna().any()
 
 
-def test_energy_follows_generators_weighting_and_cost_follows_objective(
-    edge, reset_backend
-):
+
+def test_energy_follows_generators_weighting_and_cost_follows_objective(edge, reset_backend):
     from services.results.physical_quantities import physical_quantities
 
     n, cfg = edge
@@ -396,9 +332,7 @@ def test_energy_follows_generators_weighting_and_cost_follows_objective(
         assert gens.at[g, "energy_mwh"] == pytest.approx(expect, rel=1e-12), g
     # Fixed cost owes nothing to snapshot weights (flat network: × 1 year).
     fixed = gens["capital_cost_annualised"] * gens["p_nom_opt"]
-    pd.testing.assert_series_equal(
-        gens["fixed_cost_eur"], fixed.rename("fixed_cost_eur")
-    )
+    pd.testing.assert_series_equal(gens["fixed_cost_eur"], fixed.rename("fixed_cost_eur"))
 
 
 # ── P2 WP2.0 review: degraded paths agree with asset_economics ─────────────
@@ -412,9 +346,7 @@ def test_a_failed_cost_resolve_nulls_fom_like_fixed_cost(golden, monkeypatch):
         raise RuntimeError("resolver down")
 
     monkeypatch.setattr(PQ, "periodized_capital_costs", boom)
-    gens = physical_quantities(golden, _cfg(), result_df=_plain_result_df)[
-        "components"
-    ]["generators"]
+    gens = physical_quantities(golden, _cfg(), result_df=_plain_result_df)["components"]["generators"]
     assert gens["fixed_cost_eur"].isna().all()
     assert gens["fom_cost_eur"].isna().all()
 
@@ -435,9 +367,8 @@ def test_a_class_missing_from_the_resolver_is_charged_fom_only(golden, monkeypat
     pq = physical_quantities(golden, _cfg(), result_df=_plain_result_df)
     gens = pq["components"]["generators"]
     assert gens["fixed_cost_eur"].notna().all()
-    pd.testing.assert_series_equal(
-        gens["fixed_cost_eur"], gens["fom_cost_eur"], check_names=False
-    )
+    pd.testing.assert_series_equal(gens["fixed_cost_eur"], gens["fom_cost_eur"],
+                                   check_names=False)
 
 
 def test_annual_fom_is_the_typed_figure_inside_a_fill(golden):
@@ -449,7 +380,5 @@ def test_annual_fom_is_the_typed_figure_inside_a_fill(golden):
     outside = physical_quantities(golden, _cfg(), result_df=_plain_result_df)
     with with_periodized_cost_defaults(golden, _cfg()):
         inside = physical_quantities(golden, _cfg(), result_df=_plain_result_df)
-    pd.testing.assert_series_equal(
-        inside["components"]["generators"]["fom_cost_eur_annual"],
-        outside["components"]["generators"]["fom_cost_eur_annual"],
-    )
+    pd.testing.assert_series_equal(inside["components"]["generators"]["fom_cost_eur_annual"],
+                                   outside["components"]["generators"]["fom_cost_eur_annual"])

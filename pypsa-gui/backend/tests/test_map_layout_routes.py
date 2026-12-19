@@ -14,7 +14,6 @@ the frontend re-homes the pending document to the new name through
 `flushPendingMapLayoutToServer(saved, { previousProject })`. That half is
 pinned in `frontend/src/pages/mapLayoutStore.test.ts`.
 """
-
 from __future__ import annotations
 
 import copy
@@ -49,7 +48,6 @@ def _get(client, name):
 
 # ── GET / PUT ───────────────────────────────────────────────────────────────
 
-
 def test_get_missing_project_404(client):
     assert client.get("/api/projects/does-not-exist/map_layout").status_code == 404
 
@@ -74,9 +72,7 @@ def test_put_then_get_round_trip(client, api_project):
     assert _get(client, name) == DOC
 
 
-def test_put_writes_the_sidecar_compactly_and_atomically(
-    client, api_project, project_storage_dir
-):
+def test_put_writes_the_sidecar_compactly_and_atomically(client, api_project, project_storage_dir):
     name = api_project("ondisk")
     assert client.put(f"/api/projects/{name}/map_layout", json=DOC).status_code == 200
     pdir = project_storage_dir(name)
@@ -85,42 +81,17 @@ def test_put_writes_the_sidecar_compactly_and_atomically(
     assert not any(p.name.endswith(".tmp") for p in pdir.iterdir())
 
 
-@pytest.mark.parametrize(
-    "mutate, field",
-    [
-        (lambda d: d.__setitem__("version", 2), "version"),
-        (lambda d: d.__setitem__("routes", []), "routes"),
-        (
-            lambda d: d["routes"].__setitem__(
-                "bus:B1", {"points": [[1, 1]], "source": "user"}
-            ),
-            "routes: key 'bus:B1'",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("points", []),
-            "routes['line:L1'].points",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("points", [[200, 0]]),
-            "routes['line:L1'].points",
-        ),
-        (
-            lambda d: d["routes"]["line:L1"].__setitem__("source", "magic"),
-            "routes['line:L1'].source",
-        ),
-        (
-            lambda d: d["bubbles"].__setitem__("B1", {"dx": 0, "dy": 0}),
-            "bubbles: key 'B1'",
-        ),
-        (
-            lambda d: d["bubbles"]["B1|Thermal"].__setitem__("dx", "1"),
-            "bubbles['B1|Thermal']",
-        ),
-    ],
-)
-def test_put_invalid_422_names_the_field_and_writes_nothing(
-    client, api_project, mutate, field
-):
+@pytest.mark.parametrize("mutate, field", [
+    (lambda d: d.__setitem__("version", 2), "version"),
+    (lambda d: d.__setitem__("routes", []), "routes"),
+    (lambda d: d["routes"].__setitem__("bus:B1", {"points": [[1, 1]], "source": "user"}), "routes: key 'bus:B1'"),
+    (lambda d: d["routes"]["line:L1"].__setitem__("points", []), "routes['line:L1'].points"),
+    (lambda d: d["routes"]["line:L1"].__setitem__("points", [[200, 0]]), "routes['line:L1'].points"),
+    (lambda d: d["routes"]["line:L1"].__setitem__("source", "magic"), "routes['line:L1'].source"),
+    (lambda d: d["bubbles"].__setitem__("B1", {"dx": 0, "dy": 0}), "bubbles: key 'B1'"),
+    (lambda d: d["bubbles"]["B1|Thermal"].__setitem__("dx", "1"), "bubbles['B1|Thermal']"),
+])
+def test_put_invalid_422_names_the_field_and_writes_nothing(client, api_project, mutate, field):
     name = api_project("bad")
     d = copy.deepcopy(DOC)
     mutate(d)
@@ -132,9 +103,7 @@ def test_put_invalid_422_names_the_field_and_writes_nothing(
 
 def test_put_a_list_body_is_422(client, api_project):
     name = api_project("list")
-    assert (
-        client.put(f"/api/projects/{name}/map_layout", json=[1, 2]).status_code == 422
-    )
+    assert client.put(f"/api/projects/{name}/map_layout", json=[1, 2]).status_code == 422
 
 
 def test_put_preserves_unknown_keys(client, api_project):
@@ -176,14 +145,10 @@ def test_get_permission_denied_is_access_error(client, api_project, monkeypatch)
 def test_other_org_cannot_read_or_write(client, other_org_client, api_project):
     name = api_project("mine")
     assert other_org_client.get(f"/api/projects/{name}/map_layout").status_code == 404
-    assert (
-        other_org_client.put(f"/api/projects/{name}/map_layout", json=DOC).status_code
-        == 404
-    )
+    assert other_org_client.put(f"/api/projects/{name}/map_layout", json=DOC).status_code == 404
 
 
 # ── pins ────────────────────────────────────────────────────────────────────
-
 
 def test_map_layout_writes_never_snapshot_undo(client, api_project):
     """(pin) `/api/projects/` is outside the undo middleware's prefixes."""
@@ -218,7 +183,6 @@ def test_put_409_while_solving(client, api_project, session_ctx):
 
 # ── bundle travel ───────────────────────────────────────────────────────────
 
-
 def test_map_layout_in_bundle_tuple():
     assert ml.MAP_LAYOUT_FILE in _BUNDLE_FILES
     assert ml.MAP_LAYOUT_FILE == "map_layout.json"
@@ -227,10 +191,7 @@ def test_map_layout_in_bundle_tuple():
 def test_scenario_copies_the_map_layout(client, api_project, project_storage_dir):
     name = api_project("base")
     assert client.put(f"/api/projects/{name}/map_layout", json=DOC).status_code == 200
-    r = client.post(
-        f"/api/projects/{name}/scenarios",
-        json={"name": "base_child", "description": "x"},
-    )
+    r = client.post(f"/api/projects/{name}/scenarios", json={"name": "base_child", "description": "x"})
     assert r.status_code in (200, 201), r.text
     child = r.json().get("name") or "base_child"
     assert (project_storage_dir(child) / ml.MAP_LAYOUT_FILE).exists()
@@ -238,9 +199,7 @@ def test_scenario_copies_the_map_layout(client, api_project, project_storage_dir
     # Diverge the child; the base is untouched.
     moved = copy.deepcopy(DOC)
     moved["routes"]["line:L1"]["points"] = [[7.0, 54.0]]
-    assert (
-        client.put(f"/api/projects/{child}/map_layout", json=moved).status_code == 200
-    )
+    assert client.put(f"/api/projects/{child}/map_layout", json=moved).status_code == 200
     assert _get(client, name) == DOC
 
 
@@ -250,10 +209,8 @@ def test_export_import_round_trips_the_map_layout(client, api_project):
     r = client.get(f"/api/projects/{name}/bundle")
     assert r.status_code == 200
     assert ml.MAP_LAYOUT_FILE in zipfile.ZipFile(io.BytesIO(r.content)).namelist()
-    r = client.post(
-        "/api/projects/import_bundle?name=exp_imported",
-        files={"file": ("exp.pypsaproj.zip", r.content, "application/zip")},
-    )
+    r = client.post("/api/projects/import_bundle?name=exp_imported",
+                    files={"file": ("exp.pypsaproj.zip", r.content, "application/zip")})
     assert r.status_code in (200, 201), r.text
     imported = r.json().get("imported") or r.json().get("name") or "exp_imported"
     assert _get(client, imported) == DOC
@@ -269,17 +226,13 @@ def test_an_older_bundle_without_the_sidecar_still_imports(client, api_project):
         for m in src.namelist():
             if m != ml.MAP_LAYOUT_FILE:
                 zf.writestr(m, src.read(m))
-    r = client.post(
-        "/api/projects/import_bundle?name=plain_imported",
-        files={"file": ("old.pypsaproj.zip", buf.getvalue(), "application/zip")},
-    )
+    r = client.post("/api/projects/import_bundle?name=plain_imported",
+                    files={"file": ("old.pypsaproj.zip", buf.getvalue(), "application/zip")})
     assert r.status_code in (200, 201), r.text
     assert _get(client, r.json().get("imported") or "plain_imported") == EMPTY
 
 
-def test_snapshot_restore_brings_the_map_layout_back(
-    client, api_project, project_storage_dir
-):
+def test_snapshot_restore_brings_the_map_layout_back(client, api_project, project_storage_dir):
     name = api_project("snap")
     assert client.put(f"/api/projects/{name}/map_layout", json=DOC).status_code == 200
     r = client.post(f"/api/projects/{name}/snapshots", json={"label": "v1"})
@@ -290,10 +243,7 @@ def test_snapshot_restore_brings_the_map_layout_back(
     assert any((p / ml.MAP_LAYOUT_FILE).exists() for p in snap_dirs), snap_dirs
     assert client.put(f"/api/projects/{name}/map_layout", json=EMPTY).status_code == 200
     assert _get(client, name) == EMPTY
-    assert (
-        client.post(f"/api/projects/{name}/snapshots/{snap_id}/restore").status_code
-        == 200
-    )
+    assert client.post(f"/api/projects/{name}/snapshots/{snap_id}/restore").status_code == 200
     assert _get(client, name) == DOC
 
 
@@ -304,7 +254,6 @@ def test_snapshot_restore_brings_the_map_layout_back(
 # in that seam so every caller — the properties panel, the grid, the chat
 # tools — keeps a branch's route across a rename.
 
-
 def _doc_with(key):
     d = copy.deepcopy(DOC)
     d["routes"] = {key: {"points": [[1.0, 2.0]], "source": "user"}}
@@ -312,95 +261,46 @@ def _doc_with(key):
 
 
 def _add_second_bus_and_branches(client):
-    assert client.post(
-        "/api/network/buses", json={"name": "B2", "v_nom": 110.0}
-    ).status_code in (200, 201)
+    assert client.post("/api/network/buses", json={"name": "B2", "v_nom": 110.0}).status_code in (200, 201)
     made = [
-        (
-            "lines",
-            {
-                "name": "ln1",
-                "bus0": "B1",
-                "bus1": "B2",
-                "s_nom": 10.0,
-                "r": 0.01,
-                "x": 0.1,
-            },
-        ),
+        ("lines", {"name": "ln1", "bus0": "B1", "bus1": "B2", "s_nom": 10.0, "r": 0.01, "x": 0.1}),
         ("links", {"name": "lk1", "bus0": "B1", "bus1": "B2", "p_nom": 10.0}),
-        (
-            "transformers",
-            {
-                "name": "tr1",
-                "bus0": "B1",
-                "bus1": "B2",
-                "s_nom": 10.0,
-                "r": 0.001,
-                "x": 0.1,
-            },
-        ),
+        ("transformers", {"name": "tr1", "bus0": "B1", "bus1": "B2", "s_nom": 10.0, "r": 0.001, "x": 0.1}),
     ]
     for collection, body in made:
         r = client.post(f"/api/network/{collection}", json=body)
         assert r.status_code in (200, 201), (collection, r.text)
 
 
-@pytest.mark.parametrize(
-    "collection, kind, old",
-    [
-        ("lines", "line", "ln1"),
-        ("links", "link", "lk1"),
-        ("transformers", "tr", "tr1"),
-    ],
-)
+@pytest.mark.parametrize("collection, kind, old", [
+    ("lines", "line", "ln1"),
+    ("links", "link", "lk1"),
+    ("transformers", "tr", "tr1"),
+])
 def test_rename_via_put_keeps_the_route(client, api_project, collection, kind, old):
     name = api_project("ren")
     _add_second_bus_and_branches(client)
-    assert (
-        client.put(
-            f"/api/projects/{name}/map_layout", json=_doc_with(f"{kind}:{old}")
-        ).status_code
-        == 200
-    )
-    r = client.put(
-        f"/api/network/{collection}/{old}",
-        json={"name": f"{old}_renamed", "bus0": "B1", "bus1": "B2"},
-    )
+    assert client.put(f"/api/projects/{name}/map_layout", json=_doc_with(f"{kind}:{old}")).status_code == 200
+    r = client.put(f"/api/network/{collection}/{old}", json={"name": f"{old}_renamed", "bus0": "B1", "bus1": "B2"})
     assert r.status_code == 200, r.text
     routes = _get(client, name)["routes"]
-    assert routes == {
-        f"{kind}:{old}_renamed": {"points": [[1.0, 2.0]], "source": "user"}
-    }
+    assert routes == {f"{kind}:{old}_renamed": {"points": [[1.0, 2.0]], "source": "user"}}
 
 
 def test_update_without_rename_leaves_the_route_alone(client, api_project):
     name = api_project("upd")
     _add_second_bus_and_branches(client)
-    assert (
-        client.put(
-            f"/api/projects/{name}/map_layout", json=_doc_with("line:ln1")
-        ).status_code
-        == 200
-    )
-    r = client.put(
-        "/api/network/lines/ln1",
-        json={"name": "ln1", "bus0": "B1", "bus1": "B2", "s_nom": 20.0},
-    )
+    assert client.put(f"/api/projects/{name}/map_layout", json=_doc_with("line:ln1")).status_code == 200
+    r = client.put("/api/network/lines/ln1", json={"name": "ln1", "bus0": "B1", "bus1": "B2", "s_nom": 20.0})
     assert r.status_code == 200, r.text
     assert "line:ln1" in _get(client, name)["routes"]
 
 
-def test_rename_of_a_non_branch_does_not_touch_the_sidecar(
-    client, api_project, monkeypatch
-):
+def test_rename_of_a_non_branch_does_not_touch_the_sidecar(client, api_project, monkeypatch):
     name = api_project("gen")
     assert client.put(f"/api/projects/{name}/map_layout", json=DOC).status_code == 200
-    monkeypatch.setattr(
-        ml, "write_map_layout", lambda *a, **k: pytest.fail("a generator has no route")
-    )
-    r = client.put(
-        "/api/network/generators/gas", json={"name": "gas_renamed", "bus": "B1"}
-    )
+    monkeypatch.setattr(ml, "write_map_layout", lambda *a, **k: pytest.fail("a generator has no route"))
+    r = client.put("/api/network/generators/gas", json={"name": "gas_renamed", "bus": "B1"})
     assert r.status_code == 200, r.text
     assert _get(client, name) == DOC
 
@@ -410,34 +310,13 @@ def test_rename_hook_noops_without_storage_dir(client, install_network, monkeypa
     from tests.conftest import build_network
 
     install_network(build_network())
-    assert client.post(
-        "/api/network/buses", json={"name": "B2", "v_nom": 110.0}
-    ).status_code in (200, 201)
-    assert client.post(
-        "/api/network/lines",
-        json={
-            "name": "ln1",
-            "bus0": "B1",
-            "bus1": "B2",
-            "s_nom": 10.0,
-            "r": 0.01,
-            "x": 0.1,
-        },
-    ).status_code in (200, 201)
+    assert client.post("/api/network/buses", json={"name": "B2", "v_nom": 110.0}).status_code in (200, 201)
+    assert client.post("/api/network/lines", json={"name": "ln1", "bus0": "B1", "bus1": "B2", "s_nom": 10.0, "r": 0.01, "x": 0.1}).status_code in (200, 201)
     seen = []
     real = ml.rename_component_on_disk
-    monkeypatch.setattr(
-        ml, "rename_component_on_disk", lambda d, *a: (seen.append(d), real(d, *a))
-    )
-    monkeypatch.setattr(
-        ml,
-        "write_map_layout",
-        lambda *a, **k: pytest.fail("nothing may be written for a scratch network"),
-    )
-    r = client.put(
-        "/api/network/lines/ln1",
-        json={"name": "ln1_scratch", "bus0": "B1", "bus1": "B2"},
-    )
+    monkeypatch.setattr(ml, "rename_component_on_disk", lambda d, *a: (seen.append(d), real(d, *a)))
+    monkeypatch.setattr(ml, "write_map_layout", lambda *a, **k: pytest.fail("nothing may be written for a scratch network"))
+    r = client.put("/api/network/lines/ln1", json={"name": "ln1_scratch", "bus0": "B1", "bus1": "B2"})
     assert r.status_code == 200, r.text
     assert seen == [None]
 
@@ -445,22 +324,12 @@ def test_rename_hook_noops_without_storage_dir(client, install_network, monkeypa
 def test_rename_hook_failure_never_fails_the_rename(client, api_project, monkeypatch):
     name = api_project("renfail")
     _add_second_bus_and_branches(client)
-    assert (
-        client.put(
-            f"/api/projects/{name}/map_layout", json=_doc_with("line:ln1")
-        ).status_code
-        == 200
-    )
+    assert client.put(f"/api/projects/{name}/map_layout", json=_doc_with("line:ln1")).status_code == 200
 
     def boom(*a, **k):
         raise OSError("sidecar unwritable")
 
     monkeypatch.setattr(ml, "write_map_layout", boom)
-    r = client.put(
-        "/api/network/lines/ln1",
-        json={"name": "ln1_still_renamed", "bus0": "B1", "bus1": "B2"},
-    )
+    r = client.put("/api/network/lines/ln1", json={"name": "ln1_still_renamed", "bus0": "B1", "bus1": "B2"})
     assert r.status_code == 200, r.text
-    assert "ln1_still_renamed" in [
-        ln["name"] for ln in client.get("/api/network/lines").json()
-    ]
+    assert "ln1_still_renamed" in [ln["name"] for ln in client.get("/api/network/lines").json()]

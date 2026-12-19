@@ -127,34 +127,15 @@ def test_draft_bounds_are_exact(baseline, harness, changes, passes):
         {"source": {"trusted": True}},
         {"source": {"project_id": "other-project"}},
     ],
-    ids=[
-        "verdict",
-        "receipt",
-        "answer-id",
-        "checked",
-        "owner",
-        "trusted-source",
-        "project",
-    ],
+    ids=["verdict", "receipt", "answer-id", "checked", "owner", "trusted-source", "project"],
 )
-def test_forged_trust_fields_anywhere_in_the_draft_are_refused(
-    baseline, harness, changes
-):
+def test_forged_trust_fields_anywhere_in_the_draft_are_refused(baseline, harness, changes):
     verdict, checked = _verdict(harness, _draft(**changes))
     assert verdict == "limited" and checked == []
 
 
 @pytest.mark.parametrize(
-    "kind",
-    [
-        "computed",
-        "action",
-        "proposal",
-        "limitation",
-        "clarification",
-        "interpretation",
-        "magic",
-    ],
+    "kind", ["computed", "action", "proposal", "limitation", "clarification", "interpretation", "magic"]
 )
 def test_only_admitted_block_kinds_reach_a_checked_label(baseline, harness, kind):
     # v1 admits observed blocks here; other kinds need a reviewed additive schema.
@@ -183,9 +164,7 @@ def test_unchecked_turn_states_unvalidated_and_never_advertises_checking(
     assert not any(event == "answer_approved" for event, _ in frames)
 
 
-def test_old_client_without_assurance_field_still_gets_the_checked_gate_on_strict(
-    harness,
-):
+def test_old_client_without_assurance_field_still_gets_the_checked_gate_on_strict(harness):
     frames = harness.run(
         [text_turn("Unsupported prose."), text_turn("Unsupported prose.")],
         assurance=OMIT,

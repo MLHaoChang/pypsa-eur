@@ -5,7 +5,6 @@ to 2025 money. technology-data v0.14.0 is built with `eur_year: 2025` (its confi
 Only the money year moves: every value, every other row (a row transcribed from a DEA workbook keeps its sheet's
 year), the finance defaults' currency year, the tariffs and the load profiles are as in 2026-10-24.
 """
-
 from __future__ import annotations
 
 import csv
@@ -38,9 +37,7 @@ RELABELLED = {
 def _rows(version: str) -> dict[str, dict]:
     from services.library.defaults_pack.loader import VERSIONS_DIR
 
-    with (VERSIONS_DIR / version / "values.csv").open(
-        encoding="utf-8", newline=""
-    ) as fh:
+    with (VERSIONS_DIR / version / "values.csv").open(encoding="utf-8", newline="") as fh:
         return {r["key"]: r for r in csv.DictReader(fh)}
 
 
@@ -49,9 +46,7 @@ def test_the_new_version_directly_succeeds_the_previous():
 
     pins = json.loads((FIXTURES / "pack_hashes.json").read_text())["generic_defaults"]
     versions = loader.available_versions()
-    assert (
-        versions[versions.index(PREV) + 1] == NEW
-    )  # 2026-10-26 follows it (money-year 01)
+    assert versions[versions.index(PREV) + 1] == NEW    # 2026-10-26 follows it (money-year 01)
     new, prev = loader.load_defaults_pack(NEW), loader.load_defaults_pack(PREV)
     assert new.hash == pins[NEW] != prev.hash == pins[PREV]
     assert new.typed and NEW not in loader.LEGACY_VERSIONS
@@ -80,12 +75,8 @@ def test_every_technology_data_money_row_is_2025_and_the_dea_workbook_rows_keep_
         if row["source_url"] == TD:
             assert row["money_year"] == "2025", key
     rows = _rows(NEW)
-    assert (
-        rows["electric-process-heater.investment.overnight"]["money_year"] == "2019"
-    )  # DEA 312.c
-    assert (
-        rows["thermal-storage-molten-salt.investment.overnight"]["money_year"] == "2020"
-    )  # DEA 143b
+    assert rows["electric-process-heater.investment.overnight"]["money_year"] == "2019"      # DEA 312.c
+    assert rows["thermal-storage-molten-salt.investment.overnight"]["money_year"] == "2020"  # DEA 143b
 
 
 @pytest.mark.parametrize("key", sorted(RELABELLED))
@@ -94,39 +85,22 @@ def test_the_loaded_rows_carry_2025_and_the_same_value(key):
 
     new, prev = load_defaults_pack(NEW).value(key), load_defaults_pack(PREV).value(key)
     assert (prev.money_year, new.money_year) == (2020, 2025)
-    assert new.model_dump(exclude={"currency_year"}) == prev.model_dump(
-        exclude={"currency_year"}
-    )
+    assert new.model_dump(exclude={"currency_year"}) == prev.model_dump(exclude={"currency_year"})
 
 
 def test_finance_tariffs_and_profiles_are_unchanged():
     from services.library.defaults_pack.loader import load_defaults_pack
 
     new, prev = load_defaults_pack(NEW), load_defaults_pack(PREV)
-    assert (
-        new.finance.currency_year == prev.finance.currency_year == 2020
-    )  # the seed tariffs' year
-    assert "2025" in new.finance.currency_year_source  # only its text is corrected
-    assert new.finance.model_dump(
-        exclude={"currency_year_source"}
-    ) == prev.finance.model_dump(exclude={"currency_year_source"})
-    assert (
-        new.tariff_ids() == prev.tariff_ids()
-        and new.load_profile_ids() == prev.load_profile_ids()
-    )
+    assert new.finance.currency_year == prev.finance.currency_year == 2020    # the seed tariffs' year
+    assert "2025" in new.finance.currency_year_source       # only its text is corrected
+    assert new.finance.model_dump(exclude={"currency_year_source"}) == \
+        prev.finance.model_dump(exclude={"currency_year_source"})
+    assert new.tariff_ids() == prev.tariff_ids() and new.load_profile_ids() == prev.load_profile_ids()
     for tid in new.tariff_ids():
         assert new.tariff_meta(tid) == prev.tariff_meta(tid)
-    manifest = json.loads(
-        (
-            pathlib.Path(__file__).parents[1]
-            / "services"
-            / "library"
-            / "defaults_pack"
-            / "versions"
-            / NEW
-            / "manifest.json"
-        ).read_text()
-    )
+    manifest = json.loads((pathlib.Path(__file__).parents[1] / "services" / "library" / "defaults_pack"
+                           / "versions" / NEW / "manifest.json").read_text())
     assert manifest["money_year_relabel"]["from"] == PREV
     assert sorted(manifest["money_year_relabel"]["relabelled"]) == sorted(RELABELLED)
 

@@ -36,7 +36,6 @@ Bites (each verified red before the fix, or against the named removal):
   are admitted.
 * M1 — drop the rollback: the surface is wedged after a failed `start()`.
 """
-
 from __future__ import annotations
 
 import contextvars
@@ -62,7 +61,8 @@ STUDY_POSTS = {
 
 
 def _voll(state):
-    state["solver_config"] = dataclasses.replace(state["solver_config"], voll=1000.0)
+    state["solver_config"] = dataclasses.replace(
+        state["solver_config"], voll=1000.0)
 
 
 def _drain(state):
@@ -116,11 +116,9 @@ def _slow_sweep(*args, **kwargs):
 
 # ── S4 ────────────────────────────────────────────────────────────────────
 
-
 @pytest.mark.parametrize("key", list(STUDY_POSTS))
 def test_study_refused_while_an_aborted_solver_worker_is_alive(
-    client, install_network, session_state, monkeypatch, key
-):
+        client, install_network, session_state, monkeypatch, key):
     """★ S4. `status == "aborted"` with a live worker thread is the state
     `/abort` leaves for seconds (restore) or forever (stuck native solve).
     Preflight answers `deferred_stuck`; every study POST must answer 409 —
@@ -133,13 +131,11 @@ def test_study_refused_while_an_aborted_solver_worker_is_alive(
     st = session_state(client)
     _voll(st)
     import services.adequacy.sweep as SW
-
     monkeypatch.setattr(SW, "run_class_b_sweep", _slow_sweep)
 
     release = threading.Event()
-    worker = threading.Thread(
-        target=release.wait, kwargs={"timeout": 10.0}, daemon=True, name="stuck-solver"
-    )
+    worker = threading.Thread(target=release.wait, kwargs={"timeout": 10.0},
+                              daemon=True, name="stuck-solver")
     worker.start()
     st["status"] = "aborted"
     st["thread"] = worker
@@ -158,22 +154,21 @@ def test_study_refused_while_an_aborted_solver_worker_is_alive(
         _drain(st)
 
 
-def test_mesh_sentences_name_the_running_study(client, install_network, session_state):
+def test_mesh_sentences_name_the_running_study(client, install_network,
+                                                session_state):
     """The refusal copy the frontend toasts verbatim is unchanged by the
     refactor: the study's own label, and "already running" for itself."""
     install_network(build_network())
     st = session_state(client)
     release = threading.Event()
-    t = threading.Thread(target=release.wait, kwargs={"timeout": 10.0}, daemon=True)
+    t = threading.Thread(target=release.wait, kwargs={"timeout": 10.0},
+                         daemon=True)
     t.start()
     st["mc"] = {"status": "running", "thread": t, "stop_event": release}
     try:
         r = client.post("/api/results/frontier", json={})
         assert r.status_code == 409
-        assert (
-            r.json()["detail"]
-            == "a sequential-MC study is running — wait for it to finish"
-        )
+        assert r.json()["detail"] == "a sequential-MC study is running — wait for it to finish"
         r = client.post("/api/results/mc", json={})
         assert r.status_code == 409
         assert r.json()["detail"] == "a sequential-MC study is already running"
@@ -184,10 +179,8 @@ def test_mesh_sentences_name_the_running_study(client, install_network, session_
 
 # ── S2 ────────────────────────────────────────────────────────────────────
 
-
-def test_two_study_posts_racing_admit_exactly_one(
-    client, install_network, session_state, monkeypatch
-):
+def test_two_study_posts_racing_admit_exactly_one(client, install_network,
+                                                   session_state, monkeypatch):
     """★ S2. Two `POST /fmea_sweep` rendezvous after their early gates and
     race to publish. Exactly one may win: the loser must read the winner's
     record INSIDE the publish hold and answer 409, and exactly one worker
@@ -202,7 +195,6 @@ def test_two_study_posts_racing_admit_exactly_one(
     _voll(st)
     import services.adequacy.fmea_sweep_runner as FSR
     import services.adequacy.sweep as SW
-
     monkeypatch.setattr(SW, "run_class_b_sweep", _slow_sweep)
     # The copy_context call lives in the runner since the MC/study router
     # lift — patching ``routers.results._contextvars`` after that cut is a
@@ -232,10 +224,8 @@ def test_two_study_posts_racing_admit_exactly_one(
 
 # ── S3 ────────────────────────────────────────────────────────────────────
 
-
-def test_run_and_study_racing_admit_exactly_one(
-    client, install_network, session_state, monkeypatch
-):
+def test_run_and_study_racing_admit_exactly_one(client, install_network,
+                                                 session_state, monkeypatch):
     """★ S3. A `/simulation/run` and a `POST /fmea_sweep` rendezvous after
     their early gates. Each side now re-checks the OTHER inside its own
     claim hold, and the two holds are the same RLock, so exactly one wins.
@@ -249,10 +239,10 @@ def test_run_and_study_racing_admit_exactly_one(
     st = session_state(client)
     _voll(st)
     import services.adequacy.sweep as SW
-
     monkeypatch.setattr(SW, "run_class_b_sweep", _slow_sweep)
 
-    def fake_run(config, n, lock, stop_event, log_queue, state_update=None, **kwargs):
+    def fake_run(config, n, lock, stop_event, log_queue, state_update=None,
+                 **kwargs):
         for _ in range(30):
             if stop_event.is_set():
                 break
@@ -261,7 +251,6 @@ def test_run_and_study_racing_admit_exactly_one(
 
     monkeypatch.setattr(RS, "run_simulation", fake_run)
     import services.adequacy.fmea_sweep_runner as FSR
-
     bar = _Barrier2(contextvars)
     monkeypatch.setattr(FSR, "_contextvars", bar)
     monkeypatch.setattr(RS, "contextvars", bar)
@@ -281,11 +270,11 @@ def test_run_and_study_racing_admit_exactly_one(
         for t in threads:
             t.join(timeout=20.0)
         codes = sorted(r.status_code for r in out.values())
-        assert codes == [200, 409], {
-            k: (v.status_code, v.text[:120]) for k, v in out.items()
-        }
+        assert codes == [200, 409], {k: (v.status_code, v.text[:120])
+                                     for k, v in out.items()}
         # And the state agrees with the answers: never BOTH running.
-        both = st.get("status") == "running" and record_is_running(st.get("fmea_sweep"))
+        both = (st.get("status") == "running"
+                and record_is_running(st.get("fmea_sweep")))
         assert not both
     finally:
         _drain(st)
@@ -293,10 +282,8 @@ def test_run_and_study_racing_admit_exactly_one(
 
 # ── M1 ────────────────────────────────────────────────────────────────────
 
-
-def test_a_failed_thread_start_rolls_the_record_back(
-    client, install_network, session_state, monkeypatch
-):
+def test_a_failed_thread_start_rolls_the_record_back(client, install_network,
+                                                      session_state, monkeypatch):
     """★ M1. If `Thread.start()` raises (thread limit), the record must not
     stay published: `record_is_running` counts `ident is None` as running by
     design, so a leaked record would 409 every guarded route for the rest of
@@ -309,7 +296,6 @@ def test_a_failed_thread_start_rolls_the_record_back(
     st = session_state(client)
     _voll(st)
     import services.adequacy.sweep as SW
-
     monkeypatch.setattr(SW, "run_class_b_sweep", _slow_sweep)
 
     real_start = threading.Thread.start

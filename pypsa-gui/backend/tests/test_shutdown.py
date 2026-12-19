@@ -34,7 +34,6 @@ context is therefore in NEITHER `_contexts` NOR `_active`. A test that
 hand-registers a context would pass against an implementation that only
 iterates the registry, which is precisely the bug this guards.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -128,16 +127,10 @@ class _Recorder:
 
     def run(self):
         return shutdown_service.shutdown_sequence(
-            gate=self.gate,
-            un_gate=self.un_gate,
-            confirm=self.confirm,
-            hide=self.hide,
-            abort_and_wait=self.abort_and_wait,
-            flush=self.flush,
-            release_locks=self.release_locks,
-            stop_executor=self.stop_executor,
-            stop_server=self.stop_server,
-            in_flight=self._in_flight,
+            gate=self.gate, un_gate=self.un_gate, confirm=self.confirm,
+            hide=self.hide, abort_and_wait=self.abort_and_wait, flush=self.flush,
+            release_locks=self.release_locks, stop_executor=self.stop_executor,
+            stop_server=self.stop_server, in_flight=self._in_flight,
         )
 
 
@@ -147,14 +140,14 @@ def test_the_eight_steps_run_in_order():
     report = rec.run()
 
     assert rec.calls == [
-        "gate",  # 1. reversible, no GUI
-        "confirm",  # 2. D12, only when a solve is in flight
-        "hide",  # 3. ONLY after the user chose Quit
-        "abort_and_wait",  # 4. before the flush, per constraint #4
+        "gate",              # 1. reversible, no GUI
+        "confirm",           # 2. D12, only when a solve is in flight
+        "hide",              # 3. ONLY after the user chose Quit
+        "abort_and_wait",    # 4. before the flush, per constraint #4
         "flush(safe=True)",  # 5.
-        "release_locks",  # 6.
-        "stop_executor",  # 7.
-        "stop_server",  # 8.
+        "release_locks",     # 6.
+        "stop_executor",     # 7.
+        "stop_server",       # 8.
     ]
     assert report.quit is True
 
@@ -169,9 +162,7 @@ def test_the_gate_comes_before_the_confirm_dialog():
     rec = _Recorder()
     rec.run()
 
-    assert (
-        rec.calls.index("gate") < rec.calls.index("confirm") < rec.calls.index("hide")
-    )
+    assert rec.calls.index("gate") < rec.calls.index("confirm") < rec.calls.index("hide")
 
 
 def test_cancelling_un_gates_and_leaves_the_app_usable():
@@ -222,14 +213,10 @@ def test_a_second_close_while_one_is_running_is_a_no_op():
 
     def run_one():
         shutdown_service.shutdown_sequence(
-            gate=lambda: None,
-            un_gate=lambda: None,
-            confirm=lambda in_flight: True,
-            hide=lambda: None,
-            abort_and_wait=lambda: True,
-            flush=slow_flush,
-            release_locks=lambda: None,
-            stop_executor=lambda: None,
+            gate=lambda: None, un_gate=lambda: None,
+            confirm=lambda in_flight: True, hide=lambda: None,
+            abort_and_wait=lambda: True, flush=slow_flush,
+            release_locks=lambda: None, stop_executor=lambda: None,
             stop_server=lambda: "clean",
         )
 
@@ -273,19 +260,14 @@ def test_the_process_still_exits_when_a_step_raises():
     the user is left with a window that will not close — worse than the failure
     it is reacting to. The report carries the error instead.
     """
-
     def exploding_release():
         raise RuntimeError("the database went away")
 
     report = shutdown_service.shutdown_sequence(
-        gate=lambda: None,
-        un_gate=lambda: None,
-        confirm=lambda in_flight: True,
-        hide=lambda: None,
-        abort_and_wait=lambda: True,
-        flush=lambda *, safe: [],
-        release_locks=exploding_release,
-        stop_executor=lambda: None,
+        gate=lambda: None, un_gate=lambda: None,
+        confirm=lambda in_flight: True, hide=lambda: None,
+        abort_and_wait=lambda: True, flush=lambda *, safe: [],
+        release_locks=exploding_release, stop_executor=lambda: None,
         stop_server=lambda: "clean",
     )
 
@@ -302,15 +284,11 @@ def test_the_confirm_dialog_is_skipped_when_nothing_is_solving():
     asked: list[bool] = []
 
     shutdown_service.shutdown_sequence(
-        gate=lambda: None,
-        un_gate=lambda: None,
+        gate=lambda: None, un_gate=lambda: None,
         confirm=lambda in_flight: (asked.append(True), True)[1],
-        hide=lambda: None,
-        abort_and_wait=lambda: True,
-        flush=lambda *, safe: [],
-        release_locks=lambda: None,
-        stop_executor=lambda: None,
-        stop_server=lambda: "clean",
+        hide=lambda: None, abort_and_wait=lambda: True,
+        flush=lambda *, safe: [], release_locks=lambda: None,
+        stop_executor=lambda: None, stop_server=lambda: "clean",
         in_flight=[],
     )
 
@@ -349,16 +327,12 @@ def test_each_context_persists_its_own_time_series_or_none():
         # therefore falling through to `repr(ctx)`, a multi-line dump of the
         # whole pypsa.Network, as the user-facing "which project was not
         # saved" string.
-        def __init__(self, name):
-            self.loaded_project = name
+        def __init__(self, name): self.loaded_project = name
 
     import pandas as _pd
 
     with_series, without, unreadable = (
-        _Ctx("with_series"),
-        _Ctx("without"),
-        _Ctx("unreadable"),
-    )
+        _Ctx("with_series"), _Ctx("without"), _Ctx("unreadable"))
     with_series.user_ts = {("loads", "p_set", "L1"): _pd.Series([1.0])}
     without.user_ts = {}
     unreadable.user_ts = {}
@@ -366,17 +340,13 @@ def test_each_context_persists_its_own_time_series_or_none():
 
     shutdown_service.flush_all(
         contexts=[with_series, without, unreadable],
-        save=lambda ctx, persist_user_ts: saved.append(
-            (ctx.loaded_project, persist_user_ts)
-        ),
+        save=lambda ctx, persist_user_ts: saved.append((ctx.loaded_project, persist_user_ts)),
         flush_chat=lambda: None,
         safe=True,
     )
 
     assert saved == [
-        ("with_series", True),
-        ("without", True),
-        ("unreadable", False),
+        ("with_series", True), ("without", True), ("unreadable", False),
     ], saved
 
 
@@ -390,8 +360,7 @@ def test_one_context_failing_does_not_strand_the_others():
         # therefore falling through to `repr(ctx)`, a multi-line dump of the
         # whole pypsa.Network, as the user-facing "which project was not
         # saved" string.
-        def __init__(self, name):
-            self.loaded_project = name
+        def __init__(self, name): self.loaded_project = name
 
     a, b, c = _Ctx("a"), _Ctx("b"), _Ctx("c")
 
@@ -401,10 +370,7 @@ def test_one_context_failing_does_not_strand_the_others():
         saved.append(ctx.loaded_project)
 
     problems = shutdown_service.flush_all(
-        contexts=[a, b, c],
-        save=save,
-        flush_chat=lambda: None,
-        safe=True,
+        contexts=[a, b, c], save=save, flush_chat=lambda: None, safe=True,
     )
 
     assert saved == ["a", "c"], saved
@@ -419,7 +385,6 @@ def test_a_409_is_caught_specifically_and_reported():
     would report it as a generic problem; the user needs to know their work is
     the thing at stake.
     """
-
     class _Ctx:
         loaded_project = "still-solving"
 
@@ -427,10 +392,7 @@ def test_a_409_is_caught_specifically_and_reported():
         raise HTTPException(status_code=409, detail="solver in flight")
 
     problems = shutdown_service.flush_all(
-        contexts=[_Ctx()],
-        save=save,
-        flush_chat=lambda: None,
-        safe=False,
+        contexts=[_Ctx()], save=save, flush_chat=lambda: None, safe=False,
     )
 
     assert len(problems) == 1
@@ -452,7 +414,6 @@ def test_a_non_409_failure_reads_differently_from_a_409():
     The other half of the distinction. Without this, one message could satisfy
     both tests and the branch would be decorative.
     """
-
     class _Ctx:
         loaded_project = "broken"
 
@@ -460,10 +421,7 @@ def test_a_non_409_failure_reads_differently_from_a_409():
         raise HTTPException(status_code=500, detail="something else entirely")
 
     problems = shutdown_service.flush_all(
-        contexts=[_Ctx()],
-        save=save,
-        flush_chat=lambda: None,
-        safe=True,
+        contexts=[_Ctx()], save=save, flush_chat=lambda: None, safe=True,
     )
 
     assert "still running" not in problems[0], problems
@@ -480,10 +438,8 @@ def test_the_chat_transcript_is_flushed_even_though_it_is_a_no_op_today():
     called: list[str] = []
 
     shutdown_service.flush_all(
-        contexts=[],
-        save=lambda ctx, persist_user_ts: None,
-        flush_chat=lambda: called.append("chat"),
-        safe=True,
+        contexts=[], save=lambda ctx, persist_user_ts: None,
+        flush_chat=lambda: called.append("chat"), safe=True,
     )
 
     assert called == ["chat"]
@@ -554,16 +510,11 @@ def test_the_gate_is_open_by_default():
 
     backend = str(pathlib.Path(__file__).resolve().parent.parent)
     result = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            f"import sys; sys.path.insert(0, {backend!r})\n"
-            "from services import shutdown\n"
-            "print('GATED' if shutdown.mutations_gated() else 'OPEN')",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=120,
+        [sys.executable, "-c",
+         f"import sys; sys.path.insert(0, {backend!r})\n"
+         "from services import shutdown\n"
+         "print('GATED' if shutdown.mutations_gated() else 'OPEN')"],
+        capture_output=True, text=True, timeout=120,
     )
 
     assert result.returncode == 0, result.stderr
@@ -615,7 +566,7 @@ def test_an_ac_pf_run_is_waited_for_but_never_signalled():
         in_flight=[shutdown_service.InFlightSolve("ac_pf", "AC power flow", False)],
         abort_active=lambda: signalled.append("active"),
         abort_queue=lambda: signalled.append("queue"),
-        wait=lambda timeout: False,  # never finishes in time
+        wait=lambda timeout: False,          # never finishes in time
         timeout=0.1,
     )
 
@@ -642,9 +593,7 @@ def test_interruptible_is_the_authority_not_the_path_name():
     signalled: list[str] = []
 
     shutdown_service.abort_and_wait(
-        in_flight=[
-            shutdown_service.InFlightSolve("active", "ac pf, active slot", False)
-        ],
+        in_flight=[shutdown_service.InFlightSolve("active", "ac pf, active slot", False)],
         abort_active=lambda: signalled.append("active"),
         abort_queue=lambda: signalled.append("queue"),
         wait=lambda timeout: True,
@@ -671,10 +620,8 @@ def test_a_solver_that_ignores_the_abort_is_reported_not_waited_on_forever():
 
     result = shutdown_service.abort_and_wait(
         in_flight=[shutdown_service.InFlightSolve("active", "stubborn", True)],
-        abort_active=lambda: None,
-        abort_queue=lambda: None,
-        wait=wait,
-        timeout=0.3,
+        abort_active=lambda: None, abort_queue=lambda: None,
+        wait=wait, timeout=0.3,
     )
 
     assert result is False
@@ -747,9 +694,7 @@ def _handler(**kwargs):
 def test_the_first_close_starts_the_sequence_and_vetoes_the_close():
     started = threading.Event()
 
-    handler = _handler(
-        run=lambda: (started.set(), shutdown_service.ShutdownReport(quit=True))[1]
-    )
+    handler = _handler(run=lambda: (started.set(), shutdown_service.ShutdownReport(quit=True))[1])
 
     assert handler.on_closing() is False, "the window must not close before the flush"
     assert started.wait(10), "the sequence never ran"
@@ -761,9 +706,7 @@ def test_the_handler_returns_immediately_rather_than_blocking_the_ui_thread():
     and `abort_and_wait` alone budgets 30 s. The handler must answer, not work.
     """
     release = threading.Event()
-    handler = _handler(
-        run=lambda: (release.wait(20), shutdown_service.ShutdownReport(quit=True))[1]
-    )
+    handler = _handler(run=lambda: (release.wait(20), shutdown_service.ShutdownReport(quit=True))[1])
 
     started = time.monotonic()
     handler.on_closing()
@@ -837,10 +780,8 @@ def test_a_cancelled_quit_resets_so_the_user_can_close_again_later():
     handler has to do the same or the window is stuck open forever — the user
     cancels once and can never quit.
     """
-    outcomes = [
-        shutdown_service.ShutdownReport(quit=False),
-        shutdown_service.ShutdownReport(quit=True),
-    ]
+    outcomes = [shutdown_service.ShutdownReport(quit=False),
+                shutdown_service.ShutdownReport(quit=True)]
     destroyed: list[int] = []
 
     handler = _handler(run=lambda: outcomes.pop(0), destroy=lambda: destroyed.append(1))
@@ -972,7 +913,7 @@ def test_the_executor_shutdown_does_not_WAIT_for_running_work():
 
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     executor.submit(time.sleep, 30)
-    time.sleep(0.1)  # let it actually start
+    time.sleep(0.1)                      # let it actually start
     started = time.monotonic()
 
     shutdown_service.stop_tool_executor(executor)
@@ -990,12 +931,11 @@ def test_a_failing_executor_shutdown_is_swallowed():
     no test passed an executor whose `shutdown` raises, so narrowing the
     `except` to a type that never fires changed nothing.
     """
-
     class _Hostile:
         def shutdown(self, **kwargs):
             raise RuntimeError("executor is in a bad way")
 
-    shutdown_service.stop_tool_executor(_Hostile())  # must not raise
+    shutdown_service.stop_tool_executor(_Hostile())   # must not raise
 
 
 def test_the_executor_it_stops_by_default_is_the_chat_tool_executor():
@@ -1046,8 +986,7 @@ def test_ac_pf_is_distinguished_from_an_lp_solve_by_the_REAL_state():
         assert [s.path for s in in_flight] == ["ac_pf"], in_flight
         assert in_flight[0].interruptible is False
     finally:
-        running.set()
-        worker.join(5)
+        running.set(); worker.join(5)
         PyPSAService._contexts.pop("ac-pf-ctx", None)
 
 
@@ -1073,8 +1012,7 @@ def test_an_lp_solve_is_reported_as_interruptible():
         assert [s.path for s in in_flight] == ["active"], in_flight
         assert in_flight[0].interruptible is True
     finally:
-        running.set()
-        worker.join(5)
+        running.set(); worker.join(5)
         PyPSAService._contexts.pop("lp-ctx", None)
 
 
@@ -1087,9 +1025,7 @@ def test_both_worker_claims_in_the_backend_set_a_kind():
     """
     import re
 
-    source = (
-        pathlib.Path(__file__).resolve().parent.parent / "routers" / "simulation.py"
-    )
+    source = pathlib.Path(__file__).resolve().parent.parent / "routers" / "simulation.py"
     text = source.read_text()
 
     claims = text.count("thread=t,")
@@ -1121,8 +1057,7 @@ def test_a_solve_on_a_NON_ACTIVE_context_is_seen():
 
         assert [s.path for s in shutdown_service.solves_in_flight()] == ["active"]
     finally:
-        running.set()
-        worker.join(5)
+        running.set(); worker.join(5)
         PyPSAService._contexts.pop("background-solve", None)
 
 
@@ -1168,10 +1103,8 @@ def test_a_confirm_that_raises_still_flushes_rather_than_quitting_clean():
         raise RuntimeError("the dialog blew up")
 
     report = shutdown_service.shutdown_sequence(
-        gate=lambda: calls.append("gate"),
-        un_gate=lambda: None,
-        confirm=confirm,
-        hide=lambda: calls.append("hide"),
+        gate=lambda: calls.append("gate"), un_gate=lambda: None,
+        confirm=confirm, hide=lambda: calls.append("hide"),
         abort_and_wait=lambda: (calls.append("abort"), True)[1],
         flush=lambda *, safe: (calls.append("flush"), [])[1],
         release_locks=lambda: calls.append("locks"),
@@ -1207,25 +1140,19 @@ def test_the_report_is_written_somewhere_a_human_can_read(tmp_path, monkeypatch)
     assert written["abort_timed_out"] is True
 
 
-def test_a_clean_quit_with_nothing_unsaved_writes_no_alarming_file(
-    tmp_path, monkeypatch
-):
+def test_a_clean_quit_with_nothing_unsaved_writes_no_alarming_file(tmp_path, monkeypatch):
     """
     A file that appears after every quit trains the user to ignore the one that
     matters — the same reasoning as only confirming when a solve is in flight.
     """
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path))
 
-    assert (
-        shutdown_service.persist_report(shutdown_service.ShutdownReport(quit=True))
-        is None
-    )
+    assert shutdown_service.persist_report(shutdown_service.ShutdownReport(quit=True)) is None
     assert not list(tmp_path.glob("*shutdown*"))
 
 
 def test_the_SEQUENCE_persists_a_report_when_something_could_not_be_saved(
-    tmp_path,
-    monkeypatch,
+    tmp_path, monkeypatch,
 ):
     """
     Testing `persist_report` in isolation proved only that the function works.
@@ -1238,16 +1165,11 @@ def test_the_SEQUENCE_persists_a_report_when_something_could_not_be_saved(
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path))
 
     shutdown_service.shutdown_sequence(
-        gate=lambda: None,
-        un_gate=lambda: None,
-        confirm=lambda in_flight: True,
-        hide=lambda: None,
+        gate=lambda: None, un_gate=lambda: None,
+        confirm=lambda in_flight: True, hide=lambda: None,
         abort_and_wait=lambda: False,
-        flush=lambda *, safe: [
-            "Belgium Grid: not saved (409 — a solve was still running)"
-        ],
-        release_locks=lambda: None,
-        stop_executor=lambda: None,
+        flush=lambda *, safe: ["Belgium Grid: not saved (409 — a solve was still running)"],
+        release_locks=lambda: None, stop_executor=lambda: None,
         stop_server=lambda: "clean",
         in_flight=[shutdown_service.InFlightSolve("active", "Belgium Grid", True)],
     )
@@ -1284,9 +1206,7 @@ def test_a_running_queue_job_is_seen_deterministically():
             jid = uuid.uuid4()
             with solve_queue._lock:
                 solve_queue._jobs[jid] = SolveJob(
-                    id=jid,
-                    project_id=f"project-{status}",
-                    enqueued_at=0.0,
+                    id=jid, project_id=f"project-{status}", enqueued_at=0.0,
                 )
                 solve_queue._jobs[jid].status = status
                 solve_queue._order.append(jid)
@@ -1315,9 +1235,7 @@ def test_a_finished_queue_job_is_not_reported_as_in_flight():
         for status in ("completed", "failed", "aborted"):
             jid = uuid.uuid4()
             with solve_queue._lock:
-                solve_queue._jobs[jid] = SolveJob(
-                    id=jid, project_id="done", enqueued_at=0.0
-                )
+                solve_queue._jobs[jid] = SolveJob(id=jid, project_id="done", enqueued_at=0.0)
                 solve_queue._jobs[jid].status = status
                 solve_queue._order.append(jid)
 
@@ -1339,22 +1257,17 @@ def test_an_unsaved_context_is_named_readably_not_by_its_repr():
     """
     from services.pypsa_service import PyPSAService
 
-    ctx = PyPSAService.build_context()  # unbound: loaded_project is None
+    ctx = PyPSAService.build_context()          # unbound: loaded_project is None
 
     def save(c, persist_user_ts):
         raise RuntimeError("disk full")
 
     problems = shutdown_service.flush_all(
-        contexts=[ctx],
-        save=save,
-        flush_chat=lambda: None,
-        safe=True,
+        contexts=[ctx], save=save, flush_chat=lambda: None, safe=True,
     )
 
     assert len(problems) == 1
-    assert "\n" not in problems[0], (
-        f"multi-line repr leaked into the report: {problems[0]!r}"
-    )
+    assert "\n" not in problems[0], f"multi-line repr leaked into the report: {problems[0]!r}"
     assert len(problems[0]) < 200, f"{len(problems[0])} chars: {problems[0][:120]}"
     assert "PyPSA" not in problems[0], problems[0]
 
@@ -1385,9 +1298,8 @@ def test_the_sequence_has_an_overall_deadline():
         assert handler.wait_for_completion(20), "the deadline never fired"
         assert destroyed == [1], "the window was never released"
         assert handler.report is not None
-        assert any(
-            "did not finish" in e or "abandoned" in e for e in handler.report.errors
-        ), handler.report.errors
+        assert any("did not finish" in e or "abandoned" in e
+                   for e in handler.report.errors), handler.report.errors
     finally:
         release.set()
 
@@ -1508,7 +1420,7 @@ def test_the_GUI_actually_uses_the_saver(monkeypatch):
 
     def fake_flush_all(**kw):
         seen["save"] = kw["save"]
-        return []  # `flush_all` returns the list of problem strings
+        return []          # `flush_all` returns the list of problem strings
 
     def fake_shutdown_sequence(**kw):
         seen["flush"] = kw["flush"]
@@ -1606,9 +1518,7 @@ def test_a_never_saved_draft_with_work_in_it_is_REPORTED_not_silently_dropped():
 
     problems = shutdown_service.flush_all(
         contexts=[draft],
-        save=lambda ctx, persist: None,
-        flush_chat=lambda: None,
-        safe=True,
+        save=lambda ctx, persist: None, flush_chat=lambda: None, safe=True,
     )
 
     assert len(problems) == 1, problems
@@ -1623,9 +1533,7 @@ def test_a_fresh_empty_scratch_context_is_not_reported():
     """
     problems = shutdown_service.flush_all(
         contexts=[_Draft(empty=True)],
-        save=lambda ctx, persist: None,
-        flush_chat=lambda: None,
-        safe=True,
+        save=lambda ctx, persist: None, flush_chat=lambda: None, safe=True,
     )
 
     assert problems == []
@@ -1645,15 +1553,11 @@ def test_a_409_reports_the_reason_it_was_given_not_an_assumed_one():
     ctx.loaded_project = "Baseline"
 
     def refuse(_ctx, _persist):
-        raise HTTPException(
-            409, "refusing to overwrite a 40-bus project with an empty network"
-        )
+        raise HTTPException(409, "refusing to overwrite a 40-bus project with an empty network")
 
     problems = shutdown_service.flush_all(
         contexts=[ctx],
-        save=refuse,
-        flush_chat=lambda: None,
-        safe=True,
+        save=refuse, flush_chat=lambda: None, safe=True,
     )
 
     assert "refusing to overwrite" in problems[0], problems

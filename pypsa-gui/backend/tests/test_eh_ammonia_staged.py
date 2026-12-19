@@ -7,7 +7,6 @@ Everything here is template data: the engine and the rules it must pass are tick
 The planning solves go through `run_simulation` (linearised UC, then the binary operational check), the way the app
 runs them; a variant re-solves a changed copy of the template.
 """
-
 from __future__ import annotations
 
 import json
@@ -51,14 +50,8 @@ def _plan(key: str, edit=None, **cfg_kw):
         n = PyPSAService.get_network()
         state: dict = {}
         t0 = time.monotonic()
-        status, cond = run_simulation(
-            cfg,
-            n,
-            PyPSAService.get_lock(),
-            threading.Event(),
-            queue.SimpleQueue(),
-            state_update=lambda **k: state.update(k),
-        )
+        status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
+                                      state_update=lambda **k: state.update(k))
         assert status in ("ok", "optimal"), (status, cond)
         _PLANS[key] = (n, state, time.monotonic() - t0)
     return _PLANS[key]
@@ -83,9 +76,7 @@ def test_it_is_registered_and_passes_the_template_rules(n0):
 
 def test_haber_bosch_is_a_fixed_size_committable_process_unit(n0):
     hb = n0.links.loc["haber_bosch"]
-    assert (
-        bool(hb.eh_process) and bool(hb.committable) and not bool(hb.p_nom_extendable)
-    )
+    assert bool(hb.eh_process) and bool(hb.committable) and not bool(hb.p_nom_extendable)
     assert (hb.bus0, hb.bus1, hb.bus2) == ("hub", "nh3", "h2")
     assert hb.p_min_pu == 0.4 and hb.min_up_time == 24 and hb.min_down_time == 8
     assert hb.ramp_limit_up == 0.2 and hb.ramp_limit_down == 0.2
@@ -94,14 +85,8 @@ def test_haber_bosch_is_a_fixed_size_committable_process_unit(n0):
     # 160 t/d of NH3 at 6.667 t/h: the link's p_nom is MW of electricity.
     t_per_h = 160.0 / 24.0
     assert hb.p_nom * hb.efficiency / A.MWH_PER_T == pytest.approx(t_per_h)
-    assert (
-        n0.links.loc[
-            [a for a in n0.links.index if a.startswith("electrolyser")],
-            "criticality_tier",
-        ]
-        .eq("process_flexible")
-        .all()
-    )
+    assert n0.links.loc[[a for a in n0.links.index if a.startswith("electrolyser")],
+                        "criticality_tier"].eq("process_flexible").all()
 
 
 def test_the_fuel_cell_and_the_h2_offtake_are_gone(n0):
@@ -119,16 +104,9 @@ def test_the_slacks_are_found_by_role_and_priced_above_the_buy_in(n0):
 
     assert list(roles(n0, "buy_in")) == ["__buy_nh3"]
     assert list(roles(n0, "shortfall")) == ["__lost_nh3"]
-    assert n0.generators.at["__buy_nh3", "marginal_cost"] * 5.166 == pytest.approx(
-        501.1, abs=0.1
-    )
-    assert n0.generators.at["__lost_nh3", "marginal_cost"] * 5.166 == pytest.approx(
-        800.0
-    )
-    assert (
-        n0.generators.at["__lost_nh3", "marginal_cost"]
-        > n0.generators.at["__buy_nh3", "marginal_cost"]
-    )
+    assert n0.generators.at["__buy_nh3", "marginal_cost"] * 5.166 == pytest.approx(501.1, abs=0.1)
+    assert n0.generators.at["__lost_nh3", "marginal_cost"] * 5.166 == pytest.approx(800.0)
+    assert n0.generators.at["__lost_nh3", "marginal_cost"] > n0.generators.at["__buy_nh3", "marginal_cost"]
 
 
 def test_the_delivery_is_50_100_150_tonnes_a_day(n0):
@@ -148,29 +126,11 @@ def test_both_tanks_are_extendable_priced_and_cyclic_per_period(n0):
 
 
 def test_the_ledger_has_a_row_for_every_ammonia_number(n0):
-    ledger = " | ".join(
-        f"{r['item']} {r['value']}" for r in T.TEMPLATE_META[TID]["ledger"]
-    )
-    for needle in (
-        "5.166",
-        "5.93",
-        "0.2473",
-        "160 t/d",
-        "0.4",
-        "24 h / 8 h",
-        "0.2",
-        "97",
-        "800",
-        "50 / 100 / 150",
-        "211.83",
-        "1842.99",
-        "60.05",
-    ):
+    ledger = " | ".join(f"{r['item']} {r['value']}" for r in T.TEMPLATE_META[TID]["ledger"])
+    for needle in ("5.166", "5.93", "0.2473", "160 t/d", "0.4", "24 h / 8 h", "0.2", "97", "800", "50 / 100 / 150",
+                   "211.83", "1842.99", "60.05"):
         assert needle in ledger, needle
-    assert all(
-        r["source"] in ("sourced", "synthetic", "assumed")
-        for r in T.TEMPLATE_META[TID]["ledger"]
-    )
+    assert all(r["source"] in ("sourced", "synthetic", "assumed") for r in T.TEMPLATE_META[TID]["ledger"])
 
 
 def test_the_electricity_unit_is_per_mwh_nh3_not_per_tonne():
@@ -178,15 +138,11 @@ def test_the_electricity_unit_is_per_mwh_nh3_not_per_tonne():
     assert A.EL_MWH_PER_MWH == 0.2473
     assert A.EL_MWH_PER_T == pytest.approx(1.2776, abs=1e-4)
     n = T.BUILDERS[TID]()
-    assert 1.0 / n.links.at["haber_bosch", "efficiency"] * 5.166 == pytest.approx(
-        1.2776, abs=1e-4
-    )
+    assert 1.0 / n.links.at["haber_bosch", "efficiency"] * 5.166 == pytest.approx(1.2776, abs=1e-4)
     from services.library.defaults_pack.loader import load_defaults_pack
 
     pack = load_defaults_pack(A.AMMONIA_PACK_VERSION)
-    assert {"haber-bosch", "nh3-tank", "h2-tank"} <= {
-        v.technology for v in pack.cost_values
-    }
+    assert {"haber-bosch", "nh3-tank", "h2-tank"} <= {v.technology for v in pack.cost_values}
 
 
 def test_the_sidecars_are_current():
@@ -194,9 +150,7 @@ def test_the_sidecars_are_current():
     out = TPL_DIR / TID
     meta = json.loads((out / T.META_FILE).read_text())
     assert meta == json.loads(json.dumps(T.template_meta(TID)))
-    assert json.loads((out / T.SOLVER_FILE).read_text()) == json.loads(
-        json.dumps(T.solver_config(TID))
-    )
+    assert json.loads((out / T.SOLVER_FILE).read_text()) == json.loads(json.dumps(T.solver_config(TID)))
 
 
 # ── the plan ───────────────────────────────────────────────────────────────
@@ -225,8 +179,7 @@ def test_mass_balance_per_period_and_the_h2_ratio(reset_backend):
     assert tank.abs().max() < 1e-6 * scale
     assert _by_period(made + buy + lost - delivered).abs().max() < 1e-6 * scale
     assert n.links_t.p2["haber_bosch"].to_numpy() == pytest.approx(
-        (A.H2_MWH_PER_T / A.MWH_PER_T) * made.to_numpy(), abs=1e-6
-    )
+        (A.H2_MWH_PER_T / A.MWH_PER_T) * made.to_numpy(), abs=1e-6)
 
 
 @pytest.mark.live_solve
@@ -234,7 +187,6 @@ def test_the_production_tiles_add_up_with_the_buy_in(reset_backend):
     """Control-strategy walkthrough issue 10: the tiles' own figures (process_view) show
     Made + Bought in + Lost = Delivered over the horizon, the buy-in priced at its marginal cost."""
     from services.results.process_view import compute_process_view
-
     n, _, _ = _plan("base")
     nh3 = next(p for p in compute_process_view(n)["products"] if p["bus"] == "nh3")
     made, bought, lost = nh3["production"]["t"], nh3["buy_in"]["t"], nh3["lost"]["t"]
@@ -242,14 +194,9 @@ def test_the_production_tiles_add_up_with_the_buy_in(reset_backend):
     assert made + bought + lost == pytest.approx(nh3["delivery"]["t"], rel=1e-6)
     # The objective basis × each period's years, undiscounted (as lost.eur and the tonnes are).
     years = n.investment_period_weightings["years"]
-    w = (
-        n.snapshot_weightings.objective
-        * years.reindex(n.snapshots.get_level_values(0)).to_numpy()
-    )
+    w = n.snapshot_weightings.objective * years.reindex(n.snapshots.get_level_values(0)).to_numpy()
     mc = n.get_switchable_as_dense("Generator", "marginal_cost")["__buy_nh3"]
-    assert nh3["buy_in"]["eur"] == pytest.approx(
-        float((n.generators_t.p["__buy_nh3"].clip(lower=0) * mc * w).sum())
-    )
+    assert nh3["buy_in"]["eur"] == pytest.approx(float((n.generators_t.p["__buy_nh3"].clip(lower=0) * mc * w).sum()))
     assert nh3["buy_in"]["carriers"] == [str(n.generators.at["__buy_nh3", "carrier"])]
 
 
@@ -258,8 +205,7 @@ def test_haber_bosch_electricity_is_the_pinned_unit_times_the_tonnes(reset_backe
     n, _, _ = _plan("base")
     tonnes = -n.links_t.p1["haber_bosch"] / A.MWH_PER_T
     assert n.links_t.p0["haber_bosch"].to_numpy() == pytest.approx(
-        A.EL_MWH_PER_T * tonnes.to_numpy(), abs=1e-6
-    )
+        A.EL_MWH_PER_T * tonnes.to_numpy(), abs=1e-6)
 
 
 @pytest.mark.live_solve
@@ -359,17 +305,11 @@ def test_the_re_fleet_scales_here_and_the_h2_hub_keeps_its_own(n0):
     building one never leaks into the other."""
     hub = T.BUILDERS["eh_h2_hub_staged"]()
     k = A.RE_FLEET_SCALE
-    assert (
-        hub.generators.at["wind_farm", "p_nom"] == 120.0
-        and hub.generators.at["solar_park", "p_nom"] == 80.0
-    )
+    assert hub.generators.at["wind_farm", "p_nom"] == 120.0 and hub.generators.at["solar_park", "p_nom"] == 80.0
     assert n0.generators.at["wind_farm", "p_nom"] == pytest.approx(k * 120.0)
     assert n0.generators.at["solar_park", "p_nom"] == pytest.approx(k * 80.0)
     again = T.BUILDERS["eh_h2_hub_staged"]()
-    assert (
-        again.generators.at["wind_farm", "p_nom"] == 120.0
-        and again.generators.at["solar_park", "p_nom"] == 80.0
-    )
+    assert again.generators.at["wind_farm", "p_nom"] == 120.0 and again.generators.at["solar_park", "p_nom"] == 80.0
 
 
 @pytest.mark.live_solve
@@ -379,9 +319,7 @@ def test_the_check_reports_a_finite_gap_in_every_period(reset_backend):
     assert [r["period"] for r in rows] == list(YEARS)
     for r in rows:
         assert r["status"] == "ok" and np.isfinite(r["delta"]) and np.isfinite(r["pct"])
-        assert r["delta"] >= -1e-6 * abs(
-            r["cost_lin"]
-        )  # binary never beats its relaxation
+        assert r["delta"] >= -1e-6 * abs(r["cost_lin"])                # binary never beats its relaxation
 
 
 def _week_2035(edit):
@@ -395,35 +333,22 @@ def _week_2035(edit):
     n.snapshots.name = "snapshot"
     apply_energization(n)
     sns = n.snapshots[n.snapshots.get_level_values(0) == YEARS[-1]]
-    status, cond = n.optimize(
-        snapshots=sns,
-        solver_name="highs",
-        multi_investment_periods=True,
-        solver_options={"mip_rel_gap": 1e-4},
-    )
+    status, cond = n.optimize(snapshots=sns, solver_name="highs", multi_investment_periods=True,
+                              solver_options={"mip_rel_gap": 1e-4})
     assert (status, cond) == ("ok", "optimal")
-    imported = float(
-        (
-            n.links_t.p0["grid_import"].loc[sns]
-            * n.snapshot_weightings.generators.loc[sns]
-        ).sum()
-    )
+    imported = float((n.links_t.p0["grid_import"].loc[sns] * n.snapshot_weightings.generators.loc[sns]).sum())
     return n.objective, float(n.stores.at["h2_storage", "e_nom_opt"]), imported
 
 
 @pytest.mark.live_solve
-def test_a_loop_that_never_stops_needs_at_least_as_much_h2_storage_or_grid_import(
-    reset_backend,
-):
+def test_a_loop_that_never_stops_needs_at_least_as_much_h2_storage_or_grid_import(reset_backend):
     """Design §3.A, inflexible HB. In the plan (linearised) `p_min_pu 1.0` with a free fractional u makes the loop
     MORE flexible: the relaxation flips the sign, and a binary re-plan of the three periods does not finish in
     ten minutes. So the sign is pinned on the 2035 week alone (delivery between the minimum load and the size,
     where a loop that cannot stop is feasible), binary where the loop can stop: a loop that never stops is a
     restriction of one that can, so it costs at least as much and needs at least as much H2 storage or import."""
     flex = _week_2035(lambda n: None)
-    never = _week_2035(
-        lambda n: n.links.loc.__setitem__(("haber_bosch", "committable"), False)
-    )
+    never = _week_2035(lambda n: n.links.loc.__setitem__(("haber_bosch", "committable"), False))
     assert never[0] >= flex[0] - 1e-6 * abs(flex[0])
     assert never[1] >= flex[1] - 1e-6 or never[2] >= flex[2] - 1e-6 * flex[2]
 
@@ -438,32 +363,23 @@ def _lin_plan(edit):
     edit(n)
     n.snapshots.name = "snapshot"
     apply_energization(n)
-    status, cond = n.optimize(
-        solver_name="highs",
-        multi_investment_periods=True,
-        linearized_unit_commitment=True,
-    )
+    status, cond = n.optimize(solver_name="highs", multi_investment_periods=True,
+                              linearized_unit_commitment=True)
     assert (status, cond) == ("ok", "optimal")
     return n
 
 
 def _per_period(n, g):
-    return (
-        (n.generators_t.p[g] * n.snapshot_weightings.generators).groupby(level=0).sum()
-    )
+    return (n.generators_t.p[g] * n.snapshot_weightings.generators).groupby(level=0).sum()
 
 
 @pytest.mark.live_solve
-def test_with_an_infinite_connection_and_free_tanks_nothing_is_bought_or_lost(
-    reset_backend,
-):
+def test_with_an_infinite_connection_and_free_tanks_nothing_is_bought_or_lost(reset_backend):
     def edit(n):
         n.links.loc["grid_import", "p_nom"] = 1e5
         n.links_t["eh_energization_mw"] = n.links_t["eh_energization_mw"] * 0 + 1e5
-        n.stores.loc[
-            ["h2_storage", "nh3_tank"],
-            ["overnight_cost", "fom_cost", "capital_cost", "e_nom_max"],
-        ] = [0.0, 0.0, 0.0, 1e7]
+        n.stores.loc[["h2_storage", "nh3_tank"],
+                     ["overnight_cost", "fom_cost", "capital_cost", "e_nom_max"]] = [0.0, 0.0, 0.0, 1e7]
 
     n = _lin_plan(edit)
     assert _per_period(n, "__buy_nh3").abs().max() < 1e-6
@@ -471,22 +387,14 @@ def test_with_an_infinite_connection_and_free_tanks_nothing_is_bought_or_lost(
 
 
 @pytest.mark.live_solve
-def test_without_electrolysers_the_whole_delivery_is_bought_and_nothing_is_lost(
-    reset_backend,
-):
+def test_without_electrolysers_the_whole_delivery_is_bought_and_nothing_is_lost(reset_backend):
     def edit(n):
         for link in [a for a in n.links.index if a.startswith("electrolyser")]:
             n.remove("Link", link)
 
     n = _lin_plan(edit)
-    delivered = (
-        (n.loads_t.p["nh3_delivery"] * n.snapshot_weightings.generators)
-        .groupby(level=0)
-        .sum()
-    )
-    assert (
-        _per_period(n, "__buy_nh3") - delivered
-    ).abs().max() < 1e-6 * delivered.max()
+    delivered = (n.loads_t.p["nh3_delivery"] * n.snapshot_weightings.generators).groupby(level=0).sum()
+    assert (_per_period(n, "__buy_nh3") - delivered).abs().max() < 1e-6 * delivered.max()
     assert _per_period(n, "__lost_nh3").abs().max() < 1e-6
 
 
@@ -518,22 +426,11 @@ def _ic_config(edit):
     edit(n)
     base = CommercialConfig.model_validate({**raw["commercial"], "value_flows": None})
     vf = VFT.build("single_owner", n, base).config
-    fin = {
-        **raw["finance"],
-        "cod_by_asset": {
-            a: d
-            for a, d in raw["finance"]["cod_by_asset"].items()
-            if a in n.links.index
-            or a in n.generators.index
-            or a in n.storage_units.index
-            or a in n.stores.index
-        },
-    }
-    return {
-        **raw,
-        "commercial": {**raw["commercial"], "value_flows": vf.model_dump(mode="json")},
-        "finance": fin,
-    }
+    fin = {**raw["finance"], "cod_by_asset": {a: d for a, d in raw["finance"]["cod_by_asset"].items()
+                                              if a in n.links.index or a in n.generators.index
+                                              or a in n.storage_units.index or a in n.stores.index}}
+    return {**raw, "commercial": {**raw["commercial"], "value_flows": vf.model_dump(mode="json")},
+            "finance": fin}
 
 
 def _case(key: str, edit=None, *, site_today: bool):
@@ -552,14 +449,8 @@ def _case(key: str, edit=None, *, site_today: bool):
         Bl.clear_cache()
         base = Bl.solve_baseline(n, cfg, baseline_plan(n, cfg))
     try:
-        case = build_finance_case(
-            n,
-            cfg,
-            FinanceInputs.model_validate(cfg.finance),
-            result_df=R._result_df,
-            lost_load=state.get("last_lost_load"),
-            baseline=base,
-        )
+        case = build_finance_case(n, cfg, FinanceInputs.model_validate(cfg.finance), result_df=R._result_df,
+                                  lost_load=state.get("last_lost_load"), baseline=base)
     finally:
         Bl.clear_cache()
     return n, case
@@ -584,72 +475,50 @@ def test_the_grey_purchase_carries_its_co2_only_in_its_cost_series(n0):
         assert n0.carriers.at[n0.generators.at[g, "carrier"], "co2_emissions"] == 0.0
     mc = n0.get_switchable_as_dense("Generator", "marginal_cost")["__buy_nh3"]
     for y in YEARS:
-        assert mc.loc[y].to_numpy() == pytest.approx(
-            A.buy_cost_eur_per_mwh(y), rel=1e-12
-        )
+        assert mc.loc[y].to_numpy() == pytest.approx(A.buy_cost_eur_per_mwh(y), rel=1e-12)
 
 
 @pytest.mark.live_solve
 def test_the_investment_case_computes_against_buying_grey_ammonia(reset_backend):
     n, case = _case("base", site_today=True)
     assert "counterfactual_basis:site_today" in case.flags
-    assert not [
-        f for f in case.flags if f.startswith("counterfactual_not_established")
-    ], case.flags
+    assert not [f for f in case.flags if f.startswith("counterfactual_not_established")], case.flags
     assert not {"__buy_nh3", "__lost_nh3"} & {a.name for a in case.assets}
     # The solved purchase price still carries the CO2 once (no adder on top), and the case books the purchase at it.
     mc = n.get_switchable_as_dense("Generator", "marginal_cost")["__buy_nh3"]
     for y in YEARS:
-        assert mc.loc[y].to_numpy() == pytest.approx(
-            A.buy_cost_eur_per_mwh(y), rel=1e-12
-        )
-        assert _line(case, BUY, y) == pytest.approx(
-            -_cost_per_year(n, "__buy_nh3", y), rel=1e-9, abs=1e-3
-        )
+        assert mc.loc[y].to_numpy() == pytest.approx(A.buy_cost_eur_per_mwh(y), rel=1e-12)
+        assert _line(case, BUY, y) == pytest.approx(-_cost_per_year(n, "__buy_nh3", y), rel=1e-9, abs=1e-3)
 
 
 @pytest.mark.live_solve
-def test_without_electrolysers_the_case_is_worth_nothing_against_grey_ammonia(
-    reset_backend,
-):
+def test_without_electrolysers_the_case_is_worth_nothing_against_grey_ammonia(reset_backend):
     """The site buys the same grey NH3 either way."""
     from services.finance.engine import run_case
 
     _n, case = _case("no_electrolysers", _no_electrolysers, site_today=True)
-    assert not [
-        f for f in case.flags if f.startswith("counterfactual_not_established")
-    ], case.flags
+    assert not [f for f in case.flags if f.startswith("counterfactual_not_established")], case.flags
     assert abs(run_case(case).metrics["project_pre_tax_npv"]) < 1e3
 
 
 @pytest.mark.live_solve
-def test_on_the_analytic_basis_the_purchase_and_its_co2_match_the_buy_in_per_period(
-    reset_backend,
-):
+def test_on_the_analytic_basis_the_purchase_and_its_co2_match_the_buy_in_per_period(reset_backend):
     """The buy-in (price plus CO2, in the plan) against the counterfactual's purchase plus its CO2 line: equal per
     period, so the CO2 is counted once on each side."""
     n, case = _case("no_electrolysers", _no_electrolysers, site_today=False)
     assert "counterfactual_buys:nh3_delivery" in case.flags
     # The purchase replaces the plan's own buy-in and shortfall; neither is copied into the counterfactual.
     assert "counterfactual_purchase_replaces:__buy_nh3,__lost_nh3" in case.flags
-    assert not [
-        ln
-        for c in case.counterfactual
-        for ln in c.lines
-        if "_nh3" in ln.key and ln.source == "asset"
-    ]
+    assert not [ln for c in case.counterfactual for ln in c.lines if "_nh3" in ln.key and ln.source == "asset"]
     for y in YEARS:
-        cf = _line(
-            case, "counterfactual:purchase:nh3_delivery", y, "counterfactual"
-        ) + _line(case, "co2:purchase:nh3_delivery", y, "counterfactual")
+        cf = _line(case, "counterfactual:purchase:nh3_delivery", y, "counterfactual") \
+            + _line(case, "co2:purchase:nh3_delivery", y, "counterfactual")
         assert _line(case, BUY, y) == pytest.approx(cf, rel=1e-9)
         assert _line(case, LOST, y) == 0.0
 
 
 @pytest.mark.live_solve
-def test_a_shortfall_is_lost_production_at_its_value_never_o_and_m_or_a_purchase(
-    reset_backend,
-):
+def test_a_shortfall_is_lost_production_at_its_value_never_o_and_m_or_a_purchase(reset_backend):
     """With half the delivery buyable and no electrolysis, the rest is short: the case books it once, as
     `lost_production` at the lost-production value the LP priced (never VoLL), beside the purchase. The
     counterfactual buys the whole delivery (grey NH3 is always there), so a lost tonne costs its value less the
@@ -667,28 +536,13 @@ def test_a_shortfall_is_lost_production_at_its_value_never_o_and_m_or_a_purchase
         tonnes_eur = float((w * n.generators_t.p["__lost_nh3"].loc[y]).sum()) * value
         assert tonnes_eur > 0
         assert lost.amount == pytest.approx(-tonnes_eur, rel=1e-9)
-        assert lost.amount == pytest.approx(
-            -_cost_per_year(n, "__lost_nh3", y), rel=1e-9
-        )
-        delivered_t = (
-            float((w * n.loads_t.p["nh3_delivery"].loc[y]).sum()) / A.MWH_PER_T
-        )
-        assert _line(
-            case, "counterfactual:purchase:nh3_delivery", y, "counterfactual"
-        ) == pytest.approx(
-            -delivered_t * 1000.0 * A.GREY_NH3["price_eur_per_kg"], rel=1e-9
-        )
-        assert not [
-            ln for c in case.counterfactual for ln in c.lines if "__lost_nh3" in ln.key
-        ]
-        assert _line(case, BUY, y) == pytest.approx(
-            -_cost_per_year(n, "__buy_nh3", y), rel=1e-9
-        )
-        assert not [
-            ln
-            for ln in t.lines
-            if "__lost_nh3" in ln.key and ln.stream in ("vom", "fuel", "capex")
-        ]
+        assert lost.amount == pytest.approx(-_cost_per_year(n, "__lost_nh3", y), rel=1e-9)
+        delivered_t = float((w * n.loads_t.p["nh3_delivery"].loc[y]).sum()) / A.MWH_PER_T
+        assert _line(case, "counterfactual:purchase:nh3_delivery", y, "counterfactual") == \
+            pytest.approx(-delivered_t * 1000.0 * A.GREY_NH3["price_eur_per_kg"], rel=1e-9)
+        assert not [ln for c in case.counterfactual for ln in c.lines if "__lost_nh3" in ln.key]
+        assert _line(case, BUY, y) == pytest.approx(-_cost_per_year(n, "__buy_nh3", y), rel=1e-9)
+        assert not [ln for ln in t.lines if "__lost_nh3" in ln.key and ln.stream in ("vom", "fuel", "capex")]
 
 
 @pytest.mark.live_solve
@@ -706,12 +560,8 @@ def test_the_two_leg_helper_leaves_the_ammonia_cash_alone():
     op = build_operating(case, build_timeline(case))
     assert op.legs == {}
     rows = revenue_by_stream(op)["rows"]
-    np.testing.assert_allclose(
-        sum(np.array(r["values"], dtype=float) for r in rows),
-        op.revenue - op.costs,
-        rtol=1e-12,
-        atol=1e-6,
-    )
+    np.testing.assert_allclose(sum(np.array(r["values"], dtype=float) for r in rows),
+                               op.revenue - op.costs, rtol=1e-12, atol=1e-6)
 
 
 @pytest.mark.live_solve

@@ -4,7 +4,6 @@ API (no stubbed driver): project from template → readiness → full-pipeline
 study with the template's recommended settings → report + JSON export →
 Class-C FMEA sweep with the template's stress registry.
 """
-
 from __future__ import annotations
 
 import os
@@ -19,37 +18,21 @@ sys.path.insert(0, str(BACKEND / "project_templates"))
 import eh_templates as T  # noqa: E402
 from tests._year_base import YEAR_BASE, build_for_solve  # noqa: E402
 
-ALL_STAGES = [
-    "apply_pack",
-    "ens_solve",
-    "frontier",
-    "mc_certify",
-    "fmea_top",
-    "redundancy",
-    "levers",
-    "dtc_stress",
-    "dtc_planning",
-    "assemble",
-]
+ALL_STAGES = ["apply_pack", "ens_solve", "frontier", "mc_certify", "fmea_top",
+              "redundancy", "levers", "dtc_stress", "dtc_planning", "assemble"]
 BUDGET = 60
 # The adequacy study needs a site with load; a generation-only template (the
 # IPP plant) is covered by test_eh_ipp.py instead.
-STUDY_IDS = sorted(
-    t for t in T.BUILDERS if not T.TEMPLATE_META.get(t, {}).get("generation_only")
-)
+STUDY_IDS = sorted(t for t in T.BUILDERS
+                   if not T.TEMPLATE_META.get(t, {}).get("generation_only"))
 # A year-base template's full study is about 20 year solves, too long for CI,
 # so it runs only under the year-budget opt-in (owner decision G2P-10-E2E-1);
 # CI keeps its one-period readiness and feasibility checks.
-_YEAR_BASE_OPT_IN = [
-    pytest.mark.slow,
-    pytest.mark.skipif(
-        os.environ.get("PYPSA_GUI_YEAR_BUDGET_LIVE") != "1",
-        reason="Explicit year-budget live opt-in required (year-base full study)",
-    ),
-]
-STUDY_PARAMS = [
-    pytest.param(t, marks=_YEAR_BASE_OPT_IN) if t in YEAR_BASE else t for t in STUDY_IDS
-]
+_YEAR_BASE_OPT_IN = [pytest.mark.slow, pytest.mark.skipif(
+    os.environ.get("PYPSA_GUI_YEAR_BUDGET_LIVE") != "1",
+    reason="Explicit year-budget live opt-in required (year-base full study)")]
+STUDY_PARAMS = [pytest.param(t, marks=_YEAR_BASE_OPT_IN) if t in YEAR_BASE else t
+                for t in STUDY_IDS]
 
 
 def _poll(client, url, timeout=900.0):
@@ -64,28 +47,24 @@ def _poll(client, url, timeout=900.0):
 
 def _project_from_template(client, tmp_path, monkeypatch, tid):
     from routers import projects as P
-
     src = tmp_path / tid
     src.mkdir()
     build_for_solve(T, tid).export_to_netcdf(str(src / "network.nc"))
     T.write_sidecars(src, tid)
     monkeypatch.setattr(P, "_PROJECT_TEMPLATES_DIR", tmp_path)
-    r = client.post(f"/api/projects/from_template/{tid}", params={"name": f"e2e_{tid}"})
+    r = client.post(f"/api/projects/from_template/{tid}",
+                    params={"name": f"e2e_{tid}"})
     assert r.status_code == 200, r.text
     return r.json().get("name", f"e2e_{tid}")
 
 
 def _network_fingerprint():
     from services.pypsa_service import PyPSAService
-
     n = PyPSAService.get_network()
-    return (
-        tuple(n.generators.index),
-        tuple(n.links.index),
-        tuple(n.links["p_nom"].round(6)),
-        tuple(n.links.get("p_max_pu", n.links["p_nom"] * 0).round(6)),
-        tuple(n.loads.index),
-    )
+    return (tuple(n.generators.index), tuple(n.links.index),
+            tuple(n.links["p_nom"].round(6)),
+            tuple(n.links.get("p_max_pu", n.links["p_nom"] * 0).round(6)),
+            tuple(n.loads.index))
 
 
 # template-e2e 22 S3 (GK A): on the H2 hubs only the default storage_duration
@@ -112,27 +91,20 @@ def _assert_levers_tie(section: dict, note: str) -> None:
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("tid", STUDY_PARAMS)
-def test_every_feature_on_the_template(
-    tid, client, tmp_path, monkeypatch, tmp_projects_dir
-):
+def test_every_feature_on_the_template(tid, client, tmp_path, monkeypatch,
+                                       tmp_projects_dir):
     name = _project_from_template(client, tmp_path, monkeypatch, tid)
     meta = client.get(f"/api/projects/{name}/eh_template").json()
-    body = {
-        "archetype": meta["recommended_archetype"],
-        "stages": ALL_STAGES,
-        "budget_solves": BUDGET,
-    }
+    body = {"archetype": meta["recommended_archetype"], "stages": ALL_STAGES,
+            "budget_solves": BUDGET}
     if meta["pack_overrides"]:
         body["pack_overrides"] = meta["pack_overrides"]
     if meta.get("dtc_attribution"):
         body["dtc_attribution"] = meta["dtc_attribution"]
 
     # 1. readiness predicts that every requested stage runs
-    params = {
-        "archetype": body["archetype"],
-        "budget_solves": BUDGET,
-        "stages": ",".join(ALL_STAGES),
-    }
+    params = {"archetype": body["archetype"], "budget_solves": BUDGET,
+              "stages": ",".join(ALL_STAGES)}
     if "dtc_attribution" in body:
         params["dtc_attribution"] = body["dtc_attribution"]
     ready = client.get("/api/results/eh_readiness", params=params).json()
@@ -145,7 +117,7 @@ def test_every_feature_on_the_template(
     assert r.status_code == 200, r.text
     study = _poll(client, "/api/results/eh_study")
     assert study["status"] == "done", study.get("error")
-    assert _network_fingerprint() == before  # P10 isolation
+    assert _network_fingerprint() == before          # P10 isolation
 
     # 3. the report — every stage ran, budget honoured, sections honest
     report = client.get("/api/results/eh_reference_design")
@@ -159,34 +131,21 @@ def test_every_feature_on_the_template(
         assert status in ("ok", "skipped", "not_established"), section
         if status == "not_established":
             assert rep["sections"][section]["note"], section
-    for must in (
-        "target",
-        "cost",
-        "sizing",
-        "frontier",
-        "fmea_top",
-        "redundancy",
-        "levers",
-        "dtc",
-        "certification",
-    ):
+    for must in ("target", "cost", "sizing", "frontier", "fmea_top",
+                 "redundancy", "levers", "dtc", "certification"):
         if must == "levers" and tid in LEVERS_TIE:
             _assert_levers_tie(rep["sections"]["levers"], LEVERS_TIE[tid])
             continue
         assert rep["completeness"][must] == "ok", (
-            must,
-            rep["sections"][must].get("note"),
-        )
+            must, rep["sections"][must].get("note"))
     cert = rep["sections"]["certification"]["payload"] or {}
-    assert rep["certified"] is (
-        True
-        if cert.get("verdict") == "pass"
-        else (None if cert.get("verdict") is None else False)
-    )
+    assert rep["certified"] is (True if cert.get("verdict") == "pass"
+                                else (None if cert.get("verdict") is None
+                                      else False))
     if meta.get("dtc_attribution") == "per_load":
         assert rep["sections"]["dtc"]["payload"]["attribution"] == "per_load"
     if body["archetype"] == "weak_flexible":
-        assert rep["completeness"]["gates"] == "ok"  # SCR inputs tagged
+        assert rep["completeness"]["gates"] == "ok"          # SCR inputs tagged
 
     # 4. the Class-C FMEA sweep with the template's own registry
     reg = client.get(f"/api/projects/{name}/stress_scenarios").json()
@@ -199,4 +158,4 @@ def test_every_feature_on_the_template(
     classes = {m["failure_class"] for m in modes}
     assert {"B", "C"} <= classes
     assert sum(m["failure_class"] == "C" for m in modes) == len(reg["scenarios"])
-    assert _network_fingerprint() == before  # sweep restores base
+    assert _network_fingerprint() == before          # sweep restores base

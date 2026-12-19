@@ -18,7 +18,6 @@ a stale line number silently points at the wrong code instead of failing
 loudly. A function name survives a reflow; `grep -n 'def <name>'` finds the
 current line in one step when you need it.
 """
-
 from __future__ import annotations
 
 SURFACES = (
@@ -75,11 +74,11 @@ COVERAGE: dict[str, set[str]] = {
     # 2026-07-31 ("Link block (converters: electrolysers, heat pumps,
     # P2X)"). No Line handling anywhere in the function (grep for
     # "lines_t"/"n.lines" in the function body: no hits).
-    "asset_economics": {"Generator", "StorageUnit", "Link"},
+    "asset_economics":      {"Generator", "StorageUnit", "Link"},
     # routers/results.py::get_cost_breakdown(). Pivots PyPSA's raw
     # n.statistics() output (class-agnostic) plus a per-class NOM_PAIRS walk
     # that explicitly includes ("lines", "Line", "s_nom").
-    "cost_breakdown": {"Generator", "StorageUnit", "Link", "Line"},
+    "cost_breakdown":       {"Generator", "StorageUnit", "Link", "Line"},
     # routers/results.py::get_economics_by_carrier() delegates directly to
     # routers/compare.py::_compute_economics_summary(). See compare_economics
     # below — that function never touches Line.
@@ -87,23 +86,23 @@ COVERAGE: dict[str, set[str]] = {
     # routers/results.py::get_statistics(). Raw pass-through of
     # n.statistics() (df_to_json(stats), no per-class filtering) — reports
     # every component class PyPSA's own statistics engine reports.
-    "statistics": {"Generator", "StorageUnit", "Link", "Line"},
+    "statistics":           {"Generator", "StorageUnit", "Link", "Line"},
     # routers/results.py::get_lcoh(). Iterates n.links filtered to
     # electrolyser-like carriers only.
-    "lcoh": {"Link"},
+    "lcoh":                 {"Link"},
     # routers/simulation.py::asset_costs() -> services/solver_service.py::
     # periodized_capital_costs(), which walks a fixed component tuple
     # including ("lines", "Line").
-    "asset_costs": {"Generator", "StorageUnit", "Link", "Line"},
+    "asset_costs":          {"Generator", "StorageUnit", "Link", "Line"},
     # routers/asset_results.py::get_asset_results(). Generic per
     # component_class, gated on ALL_CLASSES (services/asset_results/
     # registry.py), which includes Bus/Generator/Load/Line/Transformer/
     # Link/StorageUnit/Store.
-    "asset_results": {"Generator", "StorageUnit", "Link", "Line"},
+    "asset_results":        {"Generator", "StorageUnit", "Link", "Line"},
     # routers/asset_results.py::export_asset_results_xlsx(). Same
     # ALL_CLASSES gate and same compute path as asset_results, just
     # rendered to a workbook instead of JSON.
-    "asset_results_xlsx": {"Generator", "StorageUnit", "Link", "Line"},
+    "asset_results_xlsx":   {"Generator", "StorageUnit", "Link", "Line"},
     # routers/compare.py::get_results_summary()'s `economics` field is built
     # by _compute_economics_summary(). Its CAPEX walk
     # (_walk_capex_vintage / _walk_capex_plain closures) and its
@@ -111,7 +110,7 @@ COVERAGE: dict[str, set[str]] = {
     # called once per class — Generator, StorageUnit, Store, Link — and
     # never for Line. Confirmed by grep: no "n.lines" / '"Line"' reference
     # anywhere in the function body.
-    "compare_economics": {"Generator", "StorageUnit", "Link"},
+    "compare_economics":    {"Generator", "StorageUnit", "Link"},
     # routers/compare.py::get_results_summary()'s `capacity` field is built
     # by _compute_capacity_summary(), which walks Generator, StorageUnit,
     # Store and Link (via _walk_vintages / _walk_plain, called once per
@@ -127,7 +126,7 @@ COVERAGE: dict[str, set[str]] = {
     # even though `capex_meur_by_carrier` does not — see
     # test_golden_economics.py::test_compare_capacity_agrees_with_asset_economics
     # for the field-level detail.
-    "compare_capacity": {"Generator", "StorageUnit", "Link"},
+    "compare_capacity":     {"Generator", "StorageUnit", "Link"},
     # ── Task 20 additions ───────────────────────────────────────────────
     # routers/compare.py::get_compare_state(). `installed_capacity_by_carrier`
     # / `optimised_capacity_by_carrier` come from `_carrier_sum(temp_n.
@@ -136,36 +135,36 @@ COVERAGE: dict[str, set[str]] = {
     # `len()` calls with no carrier attribution -- Line and Link are counted,
     # never reported per-carrier, so they don't count as "covered" here (see
     # EXCLUSIONS).
-    "compare_overview": {"Generator", "StorageUnit"},
+    "compare_overview":        {"Generator", "StorageUnit"},
     # routers/compare.py::_compute_dispatch_summary(). Walks
     # `n.generators_t.p` (energy-mix GWh + OPEX) and `n.storage_units_t.p`
     # (discharge-only dispatch + fleet cycling). No reference to `n.lines` /
     # `n.links` anywhere in the function body.
-    "compare_dispatch": {"Generator", "StorageUnit"},
+    "compare_dispatch":        {"Generator", "StorageUnit"},
     # routers/compare.py::_compute_loading_summary(). `_walk_branches` is
     # called for n.lines, n.transformers (not a FIXTURE_CLASS) and n.links --
     # a branch-loading metric (|p0| / nominal rating), so Generator and
     # StorageUnit never appear.
-    "compare_loading": {"Line", "Link"},
+    "compare_loading":         {"Line", "Link"},
     # routers/compare.py::_compute_prices_summary(). Purely bus-level:
     # marginal prices come from `n.buses_t.marginal_price` (via
     # `corrected_marginal_prices`) and are grouped by `n.buses.carrier`. None
     # of Generator/Line/Link/StorageUnit is ever referenced -- see
     # EXCLUSIONS for all four.
-    "compare_prices": set(),
+    "compare_prices":          set(),
     # routers/compare.py::_compute_emissions_summary(). Walks
     # `n.generators_t.p` x `carrier.co2_emissions` only -- emissions are a
     # generator-dispatch quantity in this model.
-    "compare_emissions": {"Generator"},
+    "compare_emissions":       {"Generator"},
     # routers/compare.py::_compute_curtailment_summary(). Walks
     # `n.generators_t.p` / `n.generators_t.p_max_pu` only (renewables with a
     # profile); no other component class contributes.
-    "compare_curtailment": {"Generator"},
+    "compare_curtailment":     {"Generator"},
     # routers/compare.py::_compute_lost_load_summary(). Reads the VOLL slack
     # DataFrame (bus x snapshot) out of `results_state.pkl` and groups by
     # `n.buses.carrier` -- no component-class walk at all, same structural
     # shape as compare_prices.
-    "compare_lost_load": set(),
+    "compare_lost_load":       set(),
     # routers/compare.py::_compute_storage_cycling_summary(). Walks
     # `n.storage_units` / `n.storage_units_t.p` only.
     "compare_storage_cycling": {"StorageUnit"},
@@ -174,20 +173,20 @@ COVERAGE: dict[str, set[str]] = {
     # the option's battery StorageUnit (its two upfront parts, C1; FOM from the
     # engine's asset lines, market revenue from asset_economics) and its PV
     # Generator (overnight cost).
-    "investment_case": {"Generator", "StorageUnit"},
+    "investment_case":         {"Generator", "StorageUnit"},
     # routers/studies.py::get_option_case_xlsx -> services/study/
     # engine_adapter.py::case_workbook over the same case (U2 WP9).
-    "investment_case_xlsx": {"Generator", "StorageUnit"},
+    "investment_case_xlsx":    {"Generator", "StorageUnit"},
     # routers/studies.py::get_findings -> services/study/findings.py::
     # assemble_findings. The battery StorageUnit (its NPV, alone or against a
     # PV-only reference) and the PV Generator (whose rows cancel in that
     # attribution) of each option's case.
-    "decision_findings": {"Generator", "StorageUnit"},
+    "decision_findings":       {"Generator", "StorageUnit"},
     # routers/studies.py::assemble_report / get_report / get_report_{html,
     # docx,xlsx} -> services/study/report.py::assemble_decision_report over
     # decision_findings and each option's investment_case: the battery
     # StorageUnit and the PV Generator of the named option.
-    "decision_report": {"Generator", "StorageUnit"},
+    "decision_report":         {"Generator", "StorageUnit"},
 }
 
 EXCLUSIONS: dict[tuple[str, str], str] = {

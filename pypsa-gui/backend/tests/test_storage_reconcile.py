@@ -12,7 +12,6 @@ exactly the ambiguous state where the app cannot know the user's intent, and
 the cost of guessing wrong is somebody's data. Task 9 must not mark E3
 delivered as written.
 """
-
 from __future__ import annotations
 
 import uuid
@@ -45,23 +44,13 @@ def _seed_row(db, *, name: str, storage_path: str) -> Project:
     if db.get(Organization, _ORG) is None:
         db.add(Organization(id=_ORG, name="Org", created_at=_now()))
         db.flush()
-    user = User(
-        id=uuid.uuid4(),
-        email=f"{uuid.uuid4()}@example.com",
-        password_hash=None,
-        status="active",
-        created_at=_now(),
-    )
+    user = User(id=uuid.uuid4(), email=f"{uuid.uuid4()}@example.com",
+                password_hash=None, status="active", created_at=_now())
     db.add(user)
     db.flush()
     project = Project(
-        id=uuid.uuid4(),
-        org_id=_ORG,
-        name=name,
-        created_by=user.id,
-        storage_path=storage_path,
-        created_at=_now(),
-        updated_at=_now(),
+        id=uuid.uuid4(), org_id=_ORG, name=name, created_by=user.id,
+        storage_path=storage_path, created_at=_now(), updated_at=_now(),
     )
     db.add(project)
     db.commit()
@@ -77,7 +66,6 @@ def _project_dir(root, name: str, *, network=True):
 
 
 # ── Orphans ──────────────────────────────────────────────────────────────────
-
 
 def test_a_directory_with_a_network_and_no_row_is_an_orphan(db_session, root):
     _project_dir(root, "Abandoned Study")
@@ -130,16 +118,13 @@ def test_orphans_are_found_one_level_down_when_the_org_segment_is_on(db_session,
 
 # ── Missing directories ──────────────────────────────────────────────────────
 
-
 def test_a_row_whose_directory_is_gone_is_reported(db_session, root):
     """
     Only reachable because Task 3 stopped `project_dir` from mkdir-ing. While
     it created on read, listing projects resurrected the directory and this
     state could not be observed.
     """
-    project = _seed_row(
-        db_session, name="Deleted In Finder", storage_path="Deleted In Finder"
-    )
+    project = _seed_row(db_session, name="Deleted In Finder", storage_path="Deleted In Finder")
     report = scan(db_session, root, org_segment=False)
     assert [row.id for row in report.missing_dirs] == [project.id]
 
@@ -151,7 +136,6 @@ def test_a_row_whose_directory_exists_is_not_reported(db_session, root):
 
 
 # ── Stale .tmp ───────────────────────────────────────────────────────────────
-
 
 def test_a_leftover_tmp_is_listed_but_not_touched(db_session, root):
     """
@@ -185,7 +169,6 @@ def test_a_missing_root_is_not_an_error(db_session, tmp_path):
 
 
 # ── sweep_tmp ────────────────────────────────────────────────────────────────
-
 
 def test_sweep_removes_only_the_tmp_files(db_session, root):
     directory = _project_dir(root, "Belgium Grid")

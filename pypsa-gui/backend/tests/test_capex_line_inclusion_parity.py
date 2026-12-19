@@ -25,7 +25,6 @@ Results' published figure does not move. The prior exclusion is recorded in
 carrier "nobody could reconcile with the Results panel" appeared in Compare —
 dissolves once both sides count it, which is the point of this change.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -63,24 +62,15 @@ def _network_with_costly_fixed_line() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Load", "L", bus="B", p_set=50.0)
     n.add(
-        "Generator",
-        "g",
-        bus="A",
-        carrier="gas",
-        p_nom=GEN_P_NOM,
-        marginal_cost=10.0,
-        capital_cost=GEN_CAPITAL_COST,
+        "Generator", "g",
+        bus="A", carrier="gas",
+        p_nom=GEN_P_NOM, marginal_cost=10.0, capital_cost=GEN_CAPITAL_COST,
     )
     n.add(
-        "Line",
-        "AC_line",
-        bus0="A",
-        bus1="B",
-        carrier="AC",
-        s_nom=LINE_S_NOM,
-        s_nom_extendable=False,
-        x=0.1,
-        r=0.01,
+        "Line", "AC_line",
+        bus0="A", bus1="B", carrier="AC",
+        s_nom=LINE_S_NOM, s_nom_extendable=False,
+        x=0.1, r=0.01,
         capital_cost=LINE_CAPITAL_COST,
     )
     return n

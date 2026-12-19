@@ -11,7 +11,6 @@ walking away.
 The reconciliation runs in `lifespan` and cannot fail the boot, following
 `_chatbot_startup_check`: a soft probe that logs and raises nothing.
 """
-
 from __future__ import annotations
 
 import time
@@ -27,9 +26,7 @@ from services.solve_queue import SolveJob, solve_queue
 
 def _seed(status: str, project_id: str = "Rebooted") -> uuid.UUID:
     job = SolveJob(id=uuid.uuid4(), project_id=project_id, enqueued_at=time.time())
-    solve_job_store.record_enqueued(
-        job, enqueued_by_user_id=None, solver_config_json=None
-    )
+    solve_job_store.record_enqueued(job, enqueued_by_user_id=None, solver_config_json=None)
     job.status = status
     if status == "running":
         job.started_at = time.time()
@@ -103,7 +100,6 @@ def test_a_terminal_job_is_left_alone():
 
 def test_reconciliation_never_raises_when_the_table_is_unreadable(monkeypatch):
     """R26 — it cannot fail the boot, following `_chatbot_startup_check`."""
-
     def boom(*_a, **_k):
         raise RuntimeError("no such table: solve_jobs")
 
@@ -131,9 +127,7 @@ def test_a_cancelled_queued_job_is_not_resurrected():
     job = SolveJob(id=jid, project_id="CancelledBeforeRestart", enqueued_at=time.time())
     solve_queue._jobs[jid] = job
     solve_queue._order.append(jid)
-    solve_job_store.record_enqueued(
-        job, enqueued_by_user_id=None, solver_config_json=None
-    )
+    solve_job_store.record_enqueued(job, enqueued_by_user_id=None, solver_config_json=None)
 
     result = solve_queue.abort(jid)
     assert result["status"] == "aborted"
@@ -233,8 +227,7 @@ def test_two_queued_rows_for_the_same_project_do_not_both_restore(monkeypatch):
         )
 
         active = [
-            j
-            for j in solve_queue.list_jobs()
+            j for j in solve_queue.list_jobs()
             if j["project_id"] == "DupeProject" and j["status"] in ("queued", "running")
         ]
         assert len(active) == 1, (
@@ -252,15 +245,9 @@ def test_two_queued_rows_for_the_same_project_do_not_both_restore(monkeypatch):
 
 
 def _seed_with_dir(storage_dir, project_id: str) -> uuid.UUID:
-    job = SolveJob(
-        id=uuid.uuid4(),
-        project_id=project_id,
-        enqueued_at=time.time(),
-        storage_dir=str(storage_dir),
-    )
-    solve_job_store.record_enqueued(
-        job, enqueued_by_user_id=None, solver_config_json=None
-    )
+    job = SolveJob(id=uuid.uuid4(), project_id=project_id, enqueued_at=time.time(),
+                   storage_dir=str(storage_dir))
+    solve_job_store.record_enqueued(job, enqueued_by_user_id=None, solver_config_json=None)
     return job.id
 
 
@@ -273,8 +260,7 @@ def _row_fields(job_id: uuid.UUID) -> tuple:
 
 
 def test_a_queued_job_whose_storage_dir_is_gone_fails_typed_and_is_not_restored(
-    monkeypatch,
-    tmp_path,
+    monkeypatch, tmp_path,
 ):
     """
     F1 B1 (gate S9 [N6]). A queued job whose project directory was swept
@@ -293,15 +279,10 @@ def test_a_queued_job_whose_storage_dir_is_gone_fails_typed_and_is_not_restored(
     try:
         interrupted, resumed = solve_job_store.reconcile_on_boot()
 
-        assert solve_queue.get_job(gone) is None, (
-            "a job on a missing directory was restored"
-        )
+        assert solve_queue.get_job(gone) is None, "a job on a missing directory was restored"
         status, condition, error = _row_fields(gone)
         assert (status, condition) == ("failed", "project_storage_missing"), (
-            status,
-            condition,
-            error,
-        )
+            status, condition, error)
         assert "FileNotFoundError" not in (error or "")
         assert solve_queue.get_job(kept) is not None
         assert (interrupted, resumed) == (0, 1), (interrupted, resumed)
@@ -309,14 +290,10 @@ def test_a_queued_job_whose_storage_dir_is_gone_fails_typed_and_is_not_restored(
         solve_queue.reset_for_tests()
 
 
-@pytest.mark.parametrize(
-    "exc",
-    [PermissionError(13, "Operation not permitted"), OSError(5, "Input/output error")],
-    ids=["permission", "io_error"],
-)
-def test_a_directory_that_cannot_be_read_is_not_failed_as_gone(
-    monkeypatch, tmp_path, exc
-):
+@pytest.mark.parametrize("exc", [PermissionError(13, "Operation not permitted"),
+                                 OSError(5, "Input/output error")],
+                         ids=["permission", "io_error"])
+def test_a_directory_that_cannot_be_read_is_not_failed_as_gone(monkeypatch, tmp_path, exc):
     """
     Gate F1 BC-F1-2. Only a directory that is provably absent fails the job.
     One that cannot be stat'ed (the macOS privacy gate before the projects
@@ -343,9 +320,7 @@ def test_a_directory_that_cannot_be_read_is_not_failed_as_gone(
     try:
         interrupted, resumed = solve_job_store.reconcile_on_boot()
         monkeypatch.setattr(os, "stat", real_stat)
-        assert solve_queue.get_job(jid) is not None, (
-            "an unreadable directory was failed as gone"
-        )
+        assert solve_queue.get_job(jid) is not None, "an unreadable directory was failed as gone"
         assert _row_fields(jid)[0] == "queued"
         assert (interrupted, resumed) == (0, 1)
     finally:
@@ -359,10 +334,8 @@ def test_a_path_that_is_a_file_is_gone(monkeypatch, tmp_path):
     solve_queue.reset_for_tests()
     afile = tmp_path / "not-a-dir"
     afile.write_text("x")
-    under = _seed_with_dir(
-        afile / "child", project_id="UnderAFile"
-    )  # NotADirectoryError
-    itself = _seed_with_dir(afile, project_id="IsAFile")  # stat ok, not a dir
+    under = _seed_with_dir(afile / "child", project_id="UnderAFile")   # NotADirectoryError
+    itself = _seed_with_dir(afile, project_id="IsAFile")               # stat ok, not a dir
     try:
         solve_job_store.reconcile_on_boot()
         for jid in (under, itself):

@@ -13,7 +13,6 @@ source of truth "rather than maintaining a parallel copy that can drift". Two
 parallel copies had grown anyway, because nothing made deriving them easier
 than typing them. Both claims now splat `cleared_result_state()`.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -30,13 +29,8 @@ def test_the_energy_hub_keys_are_in_the_wipe():
     # Named explicitly: these are the five that were missing, and a future
     # edit that drops them from the tuple should fail here, not silently.
     wipe = cleared_result_state()
-    for key in (
-        "eh_reference_design_report",
-        "eh_redundancy_comparison",
-        "eh_lever_comparison",
-        "eh_dtc_stress",
-        "eh_dtc_planning",
-    ):
+    for key in ("eh_reference_design_report", "eh_redundancy_comparison",
+                "eh_lever_comparison", "eh_dtc_stress", "eh_dtc_planning"):
         assert key in wipe, f"{key} is no longer cleared on a new claim"
 
 
@@ -57,4 +51,6 @@ def test_neither_claim_hand_lists_the_result_keys_any_more():
         # A hand-typed reset of a result key next to the derived splat means
         # someone started a third parallel copy.
         for key in ("eh_dtc_stress", "eh_lever_comparison"):
-            assert f"{key}=None" not in src, f"{mod.__name__} hand-lists {key} again"
+            assert f"{key}=None" not in src, (
+                f"{mod.__name__} hand-lists {key} again"
+            )

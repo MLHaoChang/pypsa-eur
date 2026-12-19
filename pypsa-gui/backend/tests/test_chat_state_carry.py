@@ -19,7 +19,6 @@ Tests intentionally avoid hitting the HTTP layer for the lifecycle pieces —
 that's Phase 2's TestClient harness. Phase 0 verifies the building blocks
 in isolation so a regression on either side is locally diagnosable.
 """
-
 from __future__ import annotations
 
 import json
@@ -131,8 +130,7 @@ def test_build_context_with_carry_flags_still_skips_chat_state():
     foreground.chat_state.session = ChatSession()
 
     background = PyPSAService.build_context(
-        carry_solver_state=True,
-        carry_undo=True,
+        carry_solver_state=True, carry_undo=True,
     )
 
     assert background.chat_state is not foreground.chat_state
@@ -180,14 +178,10 @@ def test_save_evicted_ctx_flush_failure_does_not_abort_eviction(monkeypatch, cap
     A flush failure logs and the eviction completes — must not propagate.
     """
     monkeypatch.setattr(
-        projects_router,
-        "_save_context",
-        lambda *a, **kw: None,
+        projects_router, "_save_context", lambda *a, **kw: None,
     )
-
     def boom(ctx):
         raise RuntimeError("flush failed")
-
     monkeypatch.setattr(chat_service, "flush_to_disk", boom)
 
     n = pypsa.Network()
@@ -202,13 +196,11 @@ def test_save_evicted_ctx_skips_unbound_ctx(monkeypatch):
     """Unbound victim (loaded_project=None) — no save, no flush."""
     sentinel = []
     monkeypatch.setattr(
-        projects_router,
-        "_save_context",
+        projects_router, "_save_context",
         lambda *a, **kw: sentinel.append("save"),
     )
     monkeypatch.setattr(
-        chat_service,
-        "flush_to_disk",
+        chat_service, "flush_to_disk",
         lambda c: sentinel.append("flush"),
     )
 
@@ -223,13 +215,11 @@ def test_save_evicted_ctx_skips_empty_ctx(monkeypatch):
     """Empty (no buses) victim — no save, no flush."""
     sentinel = []
     monkeypatch.setattr(
-        projects_router,
-        "_save_context",
+        projects_router, "_save_context",
         lambda *a, **kw: sentinel.append("save"),
     )
     monkeypatch.setattr(
-        chat_service,
-        "flush_to_disk",
+        chat_service, "flush_to_disk",
         lambda c: sentinel.append("flush"),
     )
 
@@ -246,7 +236,6 @@ def test_evict_if_over_cap_does_not_call_chat_flush_directly():
     must not reference chat_service.
     """
     import inspect
-
     src = inspect.getsource(PyPSAService._evict_if_over_cap)
     assert "chat_service" not in src, (
         "v4-MAJOR-2 violation: _evict_if_over_cap directly references "
@@ -359,7 +348,6 @@ def test_save_guard_blocks_cross_project_overwrite(tmp_projects_dir):
     _seed_existing_project(tmp_projects_dir, "B")
     ctx = _make_bound_ctx("A")
     from fastapi import HTTPException
-
     with pytest.raises(HTTPException) as exc:
         projects_router._save_context(ctx, "B")
     assert exc.value.status_code == 409
@@ -379,7 +367,8 @@ def test_save_guard_allows_same_project_resave(tmp_projects_dir):
         projects_router._save_context(ctx, "A")
     except Exception as e:
         assert "DIFFERENT project" not in str(e), (
-            f"v6 F1 false positive: same-project re-save hit cross-project guard: {e!r}"
+            f"v6 F1 false positive: same-project re-save hit cross-project "
+            f"guard: {e!r}"
         )
 
 
@@ -423,7 +412,8 @@ def test_save_guard_allows_first_save_unbound(tmp_projects_dir):
         projects_router._save_context(ctx, "B")
     except Exception as e:
         assert "DIFFERENT project" not in str(e), (
-            f"v6 F1 false positive: unbound first-save hit cross-project guard: {e!r}"
+            f"v6 F1 false positive: unbound first-save hit cross-project "
+            f"guard: {e!r}"
         )
 
 
@@ -586,8 +576,8 @@ def test_gitignore_covers_chat_jsonl_and_env_files():
     fails the test.
     """
     gi = (
-        pathlib.Path(projects_router.__file__).resolve().parent.parent.parent
-        / ".gitignore"
+        pathlib.Path(projects_router.__file__).resolve()
+        .parent.parent.parent / ".gitignore"
     )
     assert gi.exists(), f"missing .gitignore at {gi}"
     text = gi.read_text(encoding="utf-8")

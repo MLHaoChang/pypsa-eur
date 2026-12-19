@@ -10,7 +10,6 @@ No jsonschema dependency exists in the venv, so the input is checked with a
 minimal validator for exactly what `_t()` emits: an object schema with
 `required` names and per-property `type` / `enum`.
 """
-
 from __future__ import annotations
 
 from typing import Any
@@ -18,14 +17,8 @@ from typing import Any
 from services import chat_tools_schema
 from services.chat_tools_schema import SAFETY_PANEL_ENUM
 
-_PY_TYPES = {
-    "string": str,
-    "boolean": bool,
-    "integer": int,
-    "number": (int, float),
-    "object": dict,
-    "array": list,
-}
+_PY_TYPES = {"string": str, "boolean": bool, "integer": int, "number": (int, float),
+             "object": dict, "array": list}
 
 
 def _tool(name: str) -> dict[str, Any]:

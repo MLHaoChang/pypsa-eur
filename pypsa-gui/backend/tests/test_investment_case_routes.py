@@ -11,7 +11,6 @@ router's closure factory `_ic_build_case` is the seam (plan C1 — the runner
 takes `build_case` injected). S2 has no `tax_pack_id`, so the HTTP report has
 the tax section not established; the runner tests run S2 with SAM's layers.
 """
-
 from __future__ import annotations
 
 import io
@@ -54,13 +53,8 @@ def _live_thread(state: dict, key: str, record: bool = True):
     t.start()
     prev = state.get(key)
     if record:
-        state[key] = {
-            "status": "running",
-            "error": None,
-            "started_at": time.time(),
-            "thread": t,
-            "stop_event": threading.Event(),
-        }
+        state[key] = {"status": "running", "error": None, "started_at": time.time(),
+                      "thread": t, "stop_event": threading.Event()}
     else:
         state[key] = t
     try:
@@ -71,13 +65,8 @@ def _live_thread(state: dict, key: str, record: bool = True):
         state[key] = prev if not record else None
 
 
-def _fake_build(
-    monkeypatch,
-    *,
-    hold: threading.Event | None = None,
-    refuse: str | None = None,
-    case_fn=None,
-):
+def _fake_build(monkeypatch, *, hold: threading.Event | None = None, refuse: str | None = None,
+                case_fn=None):
     """Replace the router's adapter closure factory (plan C1 seam)."""
     import routers.results as R
     from services.finance.case import FinanceRefused
@@ -95,7 +84,6 @@ def _fake_build(
             if refuse:
                 raise FinanceRefused(refuse, "stated by the test")
             return (case_fn or (lambda: S.to_finance_case("s2")))()
-
         return build
 
     monkeypatch.setattr(R, "_ic_build_case", factory)
@@ -103,9 +91,7 @@ def _fake_build(
     return calls
 
 
-def _poll(
-    client, until=lambda b: b.get("status") != "running", timeout: float = 30.0
-) -> dict:
+def _poll(client, until=lambda b: b.get("status") != "running", timeout: float = 30.0) -> dict:
     deadline = time.time() + timeout
     body: dict = {}
     while time.time() < deadline:
@@ -129,9 +115,8 @@ def test_get_before_any_put_is_not_set(client, install_network):
     assert body["finance"] is None and body["status"] == "not_set" and body["digest"]
 
 
-def test_put_validates_stores_and_the_digest_guards_the_edit(
-    client, install_network, session_state
-):
+def test_put_validates_stores_and_the_digest_guards_the_edit(client, install_network,
+                                                             session_state):
     install_network(build_network())
     d0 = client.get(FIN_URL).json()["digest"]
     fin = _s2_inputs()
@@ -145,14 +130,9 @@ def test_put_validates_stores_and_the_digest_guards_the_edit(
     r = _put_fin(client, {**fin, "analysis_years": 10}, if_match=d0)
     assert r.status_code == 412, r.text
     assert r.json()["detail"]["code"] == "finance_changed"
-    assert (
-        session_state(client)["solver_config"].finance["analysis_years"]
-        == fin["analysis_years"]
-    )
+    assert session_state(client)["solver_config"].finance["analysis_years"] == fin["analysis_years"]
     # The current digest (weak and quoted forms too) is accepted.
-    r = _put_fin(
-        client, {**fin, "analysis_years": 10}, if_match=f'W/"{body["digest"]}"'
-    )
+    r = _put_fin(client, {**fin, "analysis_years": 10}, if_match=f'W/"{body["digest"]}"')
     assert r.status_code == 200, r.text
     assert r.json()["finance"]["analysis_years"] == 10
     # null clears.
@@ -161,9 +141,7 @@ def test_put_validates_stores_and_the_digest_guards_the_edit(
     assert session_state(client)["solver_config"].finance is None
 
 
-def test_put_refuses_invalid_inputs_with_field_paths(
-    client, install_network, session_state
-):
+def test_put_refuses_invalid_inputs_with_field_paths(client, install_network, session_state):
     install_network(build_network())
     bad = {**_s2_inputs(), "capex_phasing": [0.5, 0.2]}
     r = _put_fin(client, bad)
@@ -176,25 +154,19 @@ def test_put_refuses_invalid_inputs_with_field_paths(
     assert ["analysis_years"] in [e["loc"] for e in r.json()["detail"]["errors"]]
     assert session_state(client)["solver_config"].finance is None
     # An unknown (mistyped) key is refused, not silently dropped (review B3).
-    r = _put_fin(
-        client, {**_s2_inputs(), "terminalvalue": {"method": "fixed", "value": 5}}
-    )
-    assert (
-        r.status_code == 422 and r.json()["detail"]["code"] == "finance_inputs_invalid"
-    )
+    r = _put_fin(client, {**_s2_inputs(), "terminalvalue": {"method": "fixed", "value": 5}})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "finance_inputs_invalid"
     assert session_state(client)["solver_config"].finance is None
 
 
 def test_put_body_is_closed_and_required(client, install_network):
     install_network(build_network())
     assert client.put(FIN_URL, json={}).status_code == 422
-    assert client.put(FIN_URL, json=_s2_inputs()).status_code == 422  # unwrapped
+    assert client.put(FIN_URL, json=_s2_inputs()).status_code == 422          # unwrapped
     assert client.put(FIN_URL, json={"finance": None, "x": 1}).status_code == 422
 
 
-def test_put_is_refused_while_a_solve_is_in_flight(
-    client, install_network, session_state
-):
+def test_put_is_refused_while_a_solve_is_in_flight(client, install_network, session_state):
     install_network(build_network())
     with _live_thread(session_state(client), "thread", record=False):
         r = _put_fin(client, _s2_inputs())
@@ -203,9 +175,8 @@ def test_put_is_refused_while_a_solve_is_in_flight(
     assert session_state(client)["solver_config"].finance is None
 
 
-def test_the_solver_config_put_keeps_finance_and_refuses_a_change(
-    client, install_network, session_state
-):
+def test_the_solver_config_put_keeps_finance_and_refuses_a_change(client, install_network,
+                                                                   session_state):
     install_network(build_network())
     fin = _s2_inputs()
     assert _put_fin(client, fin).status_code == 200
@@ -249,32 +220,22 @@ def test_finance_is_in_no_solve_fingerprint(client, install_network, session_ctx
     assert dispatch_status(n) == "fresh" and n.is_solved
     assert dispatch_digest(n) == before_digest
     assert _config_hash(after_cfg) == _config_hash(before_cfg)
-    assert _config_hash(
-        dataclasses.replace(before_cfg, voll=before_cfg.voll + 1)
-    ) != _config_hash(before_cfg)  # the hash bites
+    assert _config_hash(dataclasses.replace(before_cfg, voll=before_cfg.voll + 1)) \
+        != _config_hash(before_cfg)                                         # the hash bites
 
 
 # ── persistence ──────────────────────────────────────────────────────────────
 
 
 def test_finance_persists_with_the_project_and_round_trips_the_bundle(
-    client, install_network, session_ctx
-):
+        client, install_network, session_ctx):
     install_network(build_network(), name="fin_persist")
-    assert (
-        client.post(
-            "/api/projects/fin_persist", params={"force": True, "rebind": True}
-        ).status_code
-        == 200
-    )
+    assert client.post("/api/projects/fin_persist",
+                       params={"force": True, "rebind": True}).status_code == 200
     fin = _s2_inputs()
     assert _put_fin(client, fin).status_code == 200
-    assert (
-        client.post(
-            "/api/projects/fin_persist", params={"expect": "fin_persist"}
-        ).status_code
-        == 200
-    )
+    assert client.post("/api/projects/fin_persist",
+                       params={"expect": "fin_persist"}).status_code == 200
     # Switch away (a fresh scratch network, default config), then load: the
     # finance inputs come back from disk.
     install_network(build_network())
@@ -287,10 +248,8 @@ def test_finance_persists_with_the_project_and_round_trips_the_bundle(
     assert b.status_code == 200, b.text
     cfg = json.loads(zipfile.ZipFile(io.BytesIO(b.content)).read("solver_config.json"))
     assert cfg["finance"] == fin
-    r = client.post(
-        "/api/projects/import_bundle?name=fin_imported",
-        files={"file": ("b.zip", b.content, "application/zip")},
-    )
+    r = client.post("/api/projects/import_bundle?name=fin_imported",
+                    files={"file": ("b.zip", b.content, "application/zip")})
     assert r.status_code == 200, r.text
     assert session_ctx(client).solver_state["solver_config"].finance == fin
     assert client.get(FIN_URL).json()["status"] == "ok"
@@ -306,33 +265,18 @@ def _edge(install_network, name=None):
 
 
 def _firm(fee_periods):
-    return {
-        "poc_link": "import",
-        "timezone": "UTC",
-        "connection": {
-            "kind": "firm",
-            "import_cap_mw": 60.0,
-            "available_from": "2030-01-01",
-            "capacity_fee": {
-                "id": "cap_fee",
-                "kind": "capacity",
-                "unit": "per_kw_year",
-                "periods": fee_periods,
-            },
-        },
-    }
+    return {"poc_link": "import", "timezone": "UTC",
+            "connection": {"kind": "firm", "import_cap_mw": 60.0,
+                           "available_from": "2030-01-01",
+                           "capacity_fee": {"id": "cap_fee", "kind": "capacity",
+                                            "unit": "per_kw_year", "periods": fee_periods}}}
 
 
-def test_a_windowed_capacity_fee_is_refused_at_save_not_at_the_solve(
-    client, install_network, session_state
-):
+def test_a_windowed_capacity_fee_is_refused_at_save_not_at_the_solve(client, install_network,
+                                                                     session_state):
     _edge(install_network)
-    r = client.put(
-        CFG_URL,
-        json={
-            "commercial": _firm([{"name": "winter", "rate": 50.0, "months": [1, 2]}])
-        },
-    )
+    r = client.put(CFG_URL, json={"commercial": _firm([{"name": "winter", "rate": 50.0,
+                                                        "months": [1, 2]}])})
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
     assert detail["code"] == "connection_capacity_fee_unsupported"
@@ -356,14 +300,8 @@ def test_a_per_kwh_capacity_fee_is_refused_at_save(client, install_network):
 def _tariff() -> dict:
     import pathlib
 
-    return json.loads(
-        (
-            pathlib.Path(__file__).parent
-            / "fixtures"
-            / "investment_case"
-            / "de_tariff_capacity_tou.json"
-        ).read_text()
-    )
+    return json.loads((pathlib.Path(__file__).parent / "fixtures" / "investment_case"
+                       / "de_tariff_capacity_tou.json").read_text())
 
 
 def test_tariff_ref_load_issue_unit():
@@ -372,17 +310,12 @@ def test_tariff_ref_load_issue_unit():
     from services.commercial.binding import tariff_ref_load_issue
 
     tariff = _tariff()
-    good = H.library_item_digest(
-        CommercialConfig.model_validate(
-            {"poc_link": "import", "import_tariff": tariff}
-        ).import_tariff
-    )
+    good = H.library_item_digest(CommercialConfig.model_validate(
+        {"poc_link": "import", "import_tariff": tariff}).import_tariff)
     ref = {"kind": "tariff", "id": "t", "version": 1, "hash": good}
     base = {"poc_link": "import", "import_tariff": tariff, "import_tariff_ref": ref}
     assert tariff_ref_load_issue(base) is None
-    assert (
-        tariff_ref_load_issue({"poc_link": "import", "import_tariff_ref": ref}) is None
-    )
+    assert tariff_ref_load_issue({"poc_link": "import", "import_tariff_ref": ref}) is None
     assert tariff_ref_load_issue(None) is None
     edited = json.loads(json.dumps(tariff))
     edited["items"][0]["periods"][0]["rate"] = 0.99
@@ -398,50 +331,27 @@ def test_an_unreadable_inline_tariff_names_no_exception_text():
     from services.commercial.binding import tariff_ref_load_issue
 
     ref = {"kind": "tariff", "id": "t", "version": 1, "hash": "x" * 64}
-    issue = tariff_ref_load_issue(
-        {
-            "poc_link": "import",
-            "import_tariff_ref": ref,
-            "import_tariff": {"items": "not a list"},
-        }
-    )
+    issue = tariff_ref_load_issue({"poc_link": "import", "import_tariff_ref": ref,
+                                   "import_tariff": {"items": "not a list"}})
     assert issue["reason"] == "inline_unreadable" and "'t'" in issue["message"]
     assert "validation error" not in issue["message"].lower()
     assert "not a list" not in issue["message"] and "(" not in issue["message"]
 
 
-def test_the_load_path_rechecks_the_tariff_ref_hash(
-    client, install_network, session_ctx
-):
+def test_the_load_path_rechecks_the_tariff_ref_hash(client, install_network, session_ctx):
     """A project whose saved inline tariff no longer hashes to its ref (edited
     on disk, or a bundle) is flagged on load; the frontend's `replacesInline`
     trusted the PUT, which a file on disk never went through."""
     _edge(install_network, name="tariff_ref_load")
-    assert (
-        client.post(
-            "/api/projects/tariff_ref_load", params={"force": True, "rebind": True}
-        ).status_code
-        == 200
-    )
+    assert client.post("/api/projects/tariff_ref_load",
+                       params={"force": True, "rebind": True}).status_code == 200
     edited = _tariff()
     edited["items"][0]["periods"][0]["rate"] = 0.99
     session_ctx(client).solver_state["solver_config"].commercial = {
-        "poc_link": "import",
-        "timezone": "UTC",
-        "import_tariff": edited,
-        "import_tariff_ref": {
-            "kind": "tariff",
-            "id": "t",
-            "version": 1,
-            "hash": "0" * 64,
-        },
-    }
-    assert (
-        client.post(
-            "/api/projects/tariff_ref_load", params={"expect": "tariff_ref_load"}
-        ).status_code
-        == 200
-    )
+        "poc_link": "import", "timezone": "UTC", "import_tariff": edited,
+        "import_tariff_ref": {"kind": "tariff", "id": "t", "version": 1, "hash": "0" * 64}}
+    assert client.post("/api/projects/tariff_ref_load",
+                       params={"expect": "tariff_ref_load"}).status_code == 200
     r = client.get("/api/projects/tariff_ref_load")
     assert r.status_code == 200, r.text
     codes = [i["code"] for i in r.json()["library_issues"]]
@@ -467,72 +377,40 @@ def test_post_refusals(client, install_network, monkeypatch):
     assert r.status_code == 409 and r.json()["detail"]["code"] == "not_solved"
     _solved(install_network)
     r = client.post(STUDY_URL, json={})
-    assert (
-        r.status_code == 422 and r.json()["detail"]["code"] == "finance_inputs_missing"
-    )
-    assert (
-        _put_fin(client, {**_s2_inputs(), "tax_pack_id": "xx_nowhere"}).status_code
-        == 200
-    )
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "finance_inputs_missing"
+    assert _put_fin(client, {**_s2_inputs(), "tax_pack_id": "xx_nowhere"}).status_code == 200
     r = client.post(STUDY_URL, json={})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "tax_pack_not_found"
     assert client.post(STUDY_URL, json={"bogus": 1}).status_code == 422
 
 
-def test_one_refusal_lists_every_need(
-    client, install_network, session_ctx, monkeypatch
-):
+def test_one_refusal_lists_every_need(client, install_network, session_ctx, monkeypatch):
     """Template-e2e issue 40: the refusal keeps the first blocker's code and
     status; `detail.needs` lists every need the start can tell, in one answer."""
     _fake_build(monkeypatch)
     install_network(build_network())
     d = client.post(STUDY_URL, json={}).json()["detail"]
     assert d["code"] == "not_solved"
-    assert d["needs"] == [
-        "not_solved",
-        "value_flows_not_configured",
-        "finance_inputs_missing",
-    ]
-    assert (
-        _put_fin(client, {**_s2_inputs(), "tax_pack_id": "xx_nowhere"}).status_code
-        == 200
-    )
+    assert d["needs"] == ["not_solved", "value_flows_not_configured", "finance_inputs_missing"]
+    assert _put_fin(client, {**_s2_inputs(), "tax_pack_id": "xx_nowhere"}).status_code == 200
     d = client.post(STUDY_URL, json={}).json()["detail"]
-    assert d["needs"] == [
-        "not_solved",
-        "value_flows_not_configured",
-        "tax_pack_not_found",
-    ]
+    assert d["needs"] == ["not_solved", "value_flows_not_configured", "tax_pack_not_found"]
     _solved(install_network)
-    assert (
-        _put_fin(client, {**_s2_inputs(), "tax_pack_id": "xx_nowhere"}).status_code
-        == 200
-    )
+    assert _put_fin(client, {**_s2_inputs(), "tax_pack_id": "xx_nowhere"}).status_code == 200
     r = client.post(STUDY_URL, json={})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "tax_pack_not_found"
-    assert r.json()["detail"]["needs"] == [
-        "tax_pack_not_found",
-        "value_flows_not_configured",
-    ]
+    assert r.json()["detail"]["needs"] == ["tax_pack_not_found", "value_flows_not_configured"]
     session_ctx(client).solver_state["solver_config"].finance = None
     r = client.post(STUDY_URL, json={})
     assert r.status_code == 422 and r.json()["detail"]["needs"] == [
-        "finance_inputs_missing",
-        "value_flows_not_configured",
-    ]
+        "finance_inputs_missing", "value_flows_not_configured"]
     session_ctx(client).solver_state["solver_config"].commercial = {
-        "poc_link": "x",
-        "value_flows": {"participants": "not a list"},
-    }
+        "poc_link": "x", "value_flows": {"participants": "not a list"}}
     assert client.post(STUDY_URL, json={}).json()["detail"]["needs"] == [
-        "finance_inputs_missing",
-        "value_flows_invalid",
-    ]
+        "finance_inputs_missing", "value_flows_invalid"]
 
 
-def test_a_need_that_cannot_be_read_leaves_the_refusal(
-    client, install_network, monkeypatch
-):
+def test_a_need_that_cannot_be_read_leaves_the_refusal(client, install_network, monkeypatch):
     """GK B2 N2/N3 on issue 40: reading the needs never changes the refusal. A
     reader that raises leaves the 409 `not_solved` with `needs: ["not_solved"]`;
     an unexpected error in `connection_need` is no need, never in the body."""
@@ -547,42 +425,28 @@ def test_a_need_that_cannot_be_read_leaves_the_refusal(
     monkeypatch.setattr(RUN, "finance_needs", lambda raw: (_ for _ in ()).throw(boom))
     r = client.post(STUDY_URL, json={})
     assert r.status_code == 409
-    assert r.json()["detail"] == {
-        "code": "not_solved",
-        "needs": ["not_solved"],
-        "message": "solve the network first: the investment case "
-        "values the solved dispatch",
-    }
+    assert r.json()["detail"] == {"code": "not_solved", "needs": ["not_solved"],
+                                  "message": "solve the network first: the investment case "
+                                             "values the solved dispatch"}
     monkeypatch.undo()
 
     def parse_raises(raw):
         raise boom
-
     monkeypatch.setattr(P, "parse_value_flows", parse_raises)
-    assert (
-        FC.connection_need(type("C", (), {"commercial": {"poc_link": "x"}})()) is None
-    )
+    assert FC.connection_need(type("C", (), {"commercial": {"poc_link": "x"}})()) is None
     assert FC.connection_need(None) == "value_flows_not_configured"
     # Set value flows are no need; unset ones are.
-    monkeypatch.setattr(
-        FC._lp, "_parse", lambda c: type("Parsed", (), {"value_flows": c})()
-    )
+    monkeypatch.setattr(FC._lp, "_parse", lambda c: type("Parsed", (), {"value_flows": c})())
     monkeypatch.setattr(P, "parse_value_flows", lambda raw: raw)
     assert FC.connection_need(type("C", (), {"commercial": {"set": 1}})()) is None
-    assert (
-        FC.connection_need(type("C", (), {"commercial": None})())
-        == "value_flows_not_configured"
-    )
+    assert FC.connection_need(type("C", (), {"commercial": None})()) == "value_flows_not_configured"
     monkeypatch.setattr(P, "parse_value_flows", lambda raw: None)
-    assert (
-        FC.connection_need(type("C", (), {"commercial": {"set": 1}})())
-        == "value_flows_not_configured"
-    )
+    assert FC.connection_need(type("C", (), {"commercial": {"set": 1}})()) == \
+        "value_flows_not_configured"
 
 
-def test_409_during_a_solve_or_another_study(
-    client, install_network, session_state, monkeypatch
-):
+def test_409_during_a_solve_or_another_study(client, install_network, session_state,
+                                             monkeypatch):
     _fake_build(monkeypatch)
     _solved(install_network)
     assert _put_fin(client, _s2_inputs()).status_code == 200
@@ -597,9 +461,8 @@ def test_409_during_a_solve_or_another_study(
     assert session_state(client).get("investment_case") is None
 
 
-def test_a_run_stores_the_report_and_it_is_current(
-    client, install_network, session_state, monkeypatch
-):
+def test_a_run_stores_the_report_and_it_is_current(client, install_network, session_state,
+                                                   monkeypatch):
     from services.finance.engine import run_case
 
     calls = _fake_build(monkeypatch)
@@ -611,13 +474,7 @@ def test_a_run_stores_the_report_and_it_is_current(
     assert r.json()["status"] == "running"
     body = _poll(client)
     assert body["status"] == "done", body
-    assert body["stages_done"] == [
-        "build_case",
-        "load_pack",
-        "run_engine",
-        "assemble",
-        "store",
-    ]
+    assert body["stages_done"] == ["build_case", "load_pack", "run_engine", "assemble", "store"]
     assert "thread" not in body and "stop_event" not in body
     assert calls == [{"owner": "owner", "finance": fin}]
     assert body["report"]["present"] and body["report"]["stale"] is False
@@ -633,9 +490,7 @@ def test_a_run_stores_the_report_and_it_is_current(
     assert out["project_irr_post_tax"] is None and out["npv_at_wacc"] is None
     assert out["lcoe_finance_consistent_eur_per_mwh"] is None
     assert out["completeness"]["tax"] == "not_established"
-    assert (
-        out["completeness"]["project"] == "ok" and out["completeness"]["debt"] == "ok"
-    )
+    assert out["completeness"]["project"] == "ok" and out["completeness"]["debt"] == "ok"
     for name in ("design", "commercial", "dispatch_modes", "tax_equity", "uncertainty"):
         assert out["completeness"][name] == "skipped"
     stored = session_state(client)["investment_case_report"]
@@ -643,16 +498,8 @@ def test_a_run_stores_the_report_and_it_is_current(
     prov = stored["sections"]["project"]["payload"]["provenance"]
     assert prov["finance_case_hash"] == "case-hash-for-test"
     # IC G3: the owner assets' investment columns (F-2) and the campus study (R-4).
-    assert set(prov["inputs"]) == {
-        "finance",
-        "value_flows",
-        "commercial",
-        "solver_config",
-        "dispatch",
-        "packs",
-        "owner_assets",
-        "extra_assets",
-    }
+    assert set(prov["inputs"]) == {"finance", "value_flows", "commercial", "solver_config",
+                                   "dispatch", "packs", "owner_assets", "extra_assets"}
     assert stored["cashflow_lines"], "cashflow lines missing"
     # detail=full: the sections with payloads and the cashflow lines (WP4.7b).
     full = client.get(REPORT_URL, params={"detail": "full"}).json()
@@ -662,7 +509,6 @@ def test_a_run_stores_the_report_and_it_is_current(
     import io
 
     import openpyxl
-
     x = client.get("/api/results/investment_case/export.xlsx")
     assert x.status_code == 200 and "spreadsheetml" in x.headers["content-type"]
     wb = openpyxl.load_workbook(io.BytesIO(x.content))
@@ -685,18 +531,13 @@ def test_the_workbook_names_the_open_project(client, install_network, monkeypatc
     assert _poll(client)["status"] == "done"
     x = client.get("/api/results/investment_case/export.xlsx")
     assert x.status_code == 200, x.text
-    about = {
-        r[0].value: r[1].value
-        for r in openpyxl.load_workbook(io.BytesIO(x.content))["About"].iter_rows()
-        if r[0].value
-    }
+    about = {r[0].value: r[1].value for r in
+             openpyxl.load_workbook(io.BytesIO(x.content))["About"].iter_rows() if r[0].value}
     assert about["Project"] == "walk-ic"
     assert 'filename="investment_case_walk-ic.xlsx"' in x.headers["content-disposition"]
 
 
-def test_staleness_follows_each_input(
-    client, install_network, session_ctx, monkeypatch
-):
+def test_staleness_follows_each_input(client, install_network, session_ctx, monkeypatch):
     import dataclasses
 
     _fake_build(monkeypatch)
@@ -717,23 +558,17 @@ def test_staleness_follows_each_input(
     st = session_ctx(client).solver_state
     cfg0 = st["solver_config"]
     st["solver_config"] = dataclasses.replace(
-        cfg0, commercial={"poc_link": "x", "value_flows": {"participants": []}}
-    )
+        cfg0, commercial={"poc_link": "x", "value_flows": {"participants": []}})
     rep = client.get(STUDY_URL).json()["report"]
     assert rep["stale"] is True and set(rep["changed"]) == {"value_flows", "commercial"}
     st["solver_config"] = dataclasses.replace(
-        cfg0, commercial={"poc_link": "x", "value_flows": None}
-    )
+        cfg0, commercial={"poc_link": "x", "value_flows": None})
     assert set(client.get(STUDY_URL).json()["report"]["changed"]) == {"commercial"}
     st["solver_config"] = cfg0
     assert client.get(STUDY_URL).json()["report"]["stale"] is False
 
     # 3b. the solver config the case reads at build time (WP4.6b review B1)
-    for field, val in (
-        ("discount_rate", 0.03),
-        ("voll", 9000.0),
-        ("dsr_share_of_load", 0.2),
-    ):
+    for field, val in (("discount_rate", 0.03), ("voll", 9000.0), ("dsr_share_of_load", 0.2)):
         st["solver_config"] = dataclasses.replace(cfg0, **{field: val})
         rep = client.get(STUDY_URL).json()["report"]
         assert rep["stale"] is True and rep["changed"] == ["solver_config"], field
@@ -755,41 +590,20 @@ def test_staleness_follows_each_input(
 
 def _owned_storage(n):
     """A battery with its two parts (IC S0b) beside build_network's generators."""
-    n.add(
-        "StorageUnit",
-        "bess",
-        bus="B1",
-        carrier="battery",
-        p_nom=1.0,
-        max_hours=2.0,
-        overnight_cost=600_000.0,
-        lifetime=15.0,
-        build_year=2030,
-        discount_rate=0.07,
-    )
-    for col, val in (
-        ("inv_power_overnight", 200_000.0),
-        ("inv_power_lifetime", 10.0),
-        ("inv_power_fom_share", 0.01),
-        ("inv_energy_overnight", 200_000.0),
-        ("inv_energy_lifetime", 15.0),
-        ("inv_energy_fom_share", 0.0),
-    ):
+    n.add("StorageUnit", "bess", bus="B1", carrier="battery", p_nom=1.0, max_hours=2.0,
+          overnight_cost=600_000.0, lifetime=15.0, build_year=2030, discount_rate=0.07)
+    for col, val in (("inv_power_overnight", 200_000.0), ("inv_power_lifetime", 10.0),
+                     ("inv_power_fom_share", 0.01), ("inv_energy_overnight", 200_000.0),
+                     ("inv_energy_lifetime", 15.0), ("inv_energy_fom_share", 0.0)):
         n.storage_units[col] = val
-    return {
-        "value_flows": {
-            "asset_owners": [
-                {"asset_id": "bess", "component": "StorageUnit", "owner": "owner"},
-                {"asset_id": "solar", "component": "Generator", "owner": "owner"},
-                {"asset_id": "gone", "component": "Generator", "owner": "owner"},
-            ]
-        }
-    }
+    return {"value_flows": {"asset_owners": [
+        {"asset_id": "bess", "component": "StorageUnit", "owner": "owner"},
+        {"asset_id": "solar", "component": "Generator", "owner": "owner"},
+        {"asset_id": "gone", "component": "Generator", "owner": "owner"}]}}
 
 
-def test_g3_an_owner_asset_investment_column_marks_the_report_stale(
-    client, install_network, session_ctx, monkeypatch
-):
+def test_g3_an_owner_asset_investment_column_marks_the_report_stale(client, install_network,
+                                                                     session_ctx, monkeypatch):
     """IC G3 F-2 (S0b findings limits 4 and 6): the raw investment columns of every
     `asset_owners` entry are in the key, a non-owner asset's are not."""
     import dataclasses
@@ -798,25 +612,18 @@ def test_g3_an_owner_asset_investment_column_marks_the_report_stale(
     n = _solved(install_network)
     commercial = _owned_storage(n)
     st = session_ctx(client).solver_state
-    st["solver_config"] = dataclasses.replace(
-        st["solver_config"], commercial=commercial
-    )
+    st["solver_config"] = dataclasses.replace(st["solver_config"], commercial=commercial)
     assert _put_fin(client, _s2_inputs()).status_code == 200
     assert client.post(STUDY_URL, json={}).status_code == 200
     assert _poll(client)["report"]["stale"] is False
 
-    edits = (
-        ("storage_units", "bess", "build_year", 2031),
-        ("storage_units", "bess", "inv_power_overnight", 250_000.0),
-        ("storage_units", "bess", "lifetime", 20.0),
-        ("storage_units", "bess", "max_hours", 4.0),
-        ("storage_units", "bess", "carrier", "li-ion"),
-        ("storage_units", "bess", "inv_energy_fom_share", 0.02),
-        ("storage_units", "bess", "capital_cost", 1.0),
-        ("storage_units", "bess", "discount_rate", 0.05),
-        ("storage_units", "bess", "p_nom", 2.0),
-        ("generators", "solar", "overnight_cost", 1.0),
-    )
+    edits = (("storage_units", "bess", "build_year", 2031), ("storage_units", "bess",
+             "inv_power_overnight", 250_000.0), ("storage_units", "bess", "lifetime", 20.0),
+             ("storage_units", "bess", "max_hours", 4.0), ("storage_units", "bess", "carrier",
+             "li-ion"), ("storage_units", "bess", "inv_energy_fom_share", 0.02),
+             ("storage_units", "bess", "capital_cost", 1.0), ("storage_units", "bess",
+             "discount_rate", 0.05), ("storage_units", "bess", "p_nom", 2.0),
+             ("generators", "solar", "overnight_cost", 1.0))
     for frame, name, col, val in edits:
         df = getattr(n, frame)
         old = df.at[name, col]
@@ -848,32 +655,20 @@ def test_g3_the_owner_assets_digest_reads_raw_columns_and_never_raises():
     # … except a Transformer's, which dispatch_digest does not cover.
     n.add("Bus", "B2")
     n.add("Transformer", "t1", bus0="B1", bus1="B2", s_nom=10.0, x=0.1)
-    owned_t = {
-        "value_flows": {
-            "asset_owners": [
-                *vf["value_flows"]["asset_owners"],
-                {"asset_id": "t1", "component": "Transformer", "owner": "owner"},
-            ]
-        }
-    }
+    owned_t = {"value_flows": {"asset_owners": [*vf["value_flows"]["asset_owners"],
+               {"asset_id": "t1", "component": "Transformer", "owner": "owner"}]}}
     t0 = owner_assets_digest(n, owned_t)
     n.transformers.at["t1", "s_nom_opt"] = 20.0
     assert owner_assets_digest(n, owned_t) != t0
     # Malformed raw config is digested, never raised.
-    for raw in (
-        None,
-        {},
-        {"value_flows": None},
-        {"value_flows": {"asset_owners": "x"}},
-        {"value_flows": {"asset_owners": [1, {"component": "Nope", "asset_id": "a"}]}},
-    ):
+    for raw in (None, {}, {"value_flows": None}, {"value_flows": {"asset_owners": "x"}},
+                {"value_flows": {"asset_owners": [1, {"component": "Nope", "asset_id": "a"}]}}):
         assert isinstance(owner_assets_digest(n, raw), str)
     assert owner_assets_digest(n, None) == owner_assets_digest(n, {"value_flows": None})
 
 
-def test_a_stored_report_without_a_record_is_served_and_checked(
-    client, install_network, session_ctx, monkeypatch
-):
+def test_a_stored_report_without_a_record_is_served_and_checked(client, install_network,
+                                                                session_ctx, monkeypatch):
     """After a project reload the report is back (result state) and the study
     record is not (study records are never persisted): GET still answers."""
     _fake_build(monkeypatch)
@@ -887,9 +682,8 @@ def test_a_stored_report_without_a_record_is_served_and_checked(
     assert body["status"] == "idle" and body["report"]["stale"] is False
 
 
-def test_a_refused_case_is_a_status_and_a_report_never_a_500(
-    client, install_network, monkeypatch
-):
+def test_a_refused_case_is_a_status_and_a_report_never_a_500(client, install_network,
+                                                             monkeypatch):
     _fake_build(monkeypatch, refuse="template_not_annual")
     _solved(install_network)
     assert _put_fin(client, _s2_inputs()).status_code == 200
@@ -901,9 +695,8 @@ def test_a_refused_case_is_a_status_and_a_report_never_a_500(
     assert out["completeness"]["project"] == "not_established"
 
 
-def test_abort_mid_run_stores_nothing_and_holds_the_mesh_meanwhile(
-    client, install_network, session_state, monkeypatch
-):
+def test_abort_mid_run_stores_nothing_and_holds_the_mesh_meanwhile(client, install_network,
+                                                                   session_state, monkeypatch):
     hold = threading.Event()
     _fake_build(monkeypatch, hold=hold)
     _solved(install_network)
@@ -919,10 +712,7 @@ def test_abort_mid_run_stores_nothing_and_holds_the_mesh_meanwhile(
         assert r.status_code == 409, r.text
         assert "investment-case run" in json.dumps(r.json()["detail"])
         r = client.post(ABORT_URL)
-        assert r.status_code == 200 and r.json() == {
-            "status": "running",
-            "aborting": True,
-        }
+        assert r.status_code == 200 and r.json() == {"status": "running", "aborting": True}
     finally:
         hold.set()
     body = _poll(client)
@@ -933,3 +723,4 @@ def test_abort_mid_run_stores_nothing_and_holds_the_mesh_meanwhile(
     # Idempotent after the end.
     r = client.post(ABORT_URL)
     assert r.status_code == 200 and r.json()["aborting"] is False
+

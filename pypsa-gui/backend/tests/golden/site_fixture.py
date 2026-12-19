@@ -34,7 +34,6 @@ production runner does (`compile.commercial_from_ledger`, bound with
 reference its figures are compared with (equal to solver tolerance, WP6/WP7,
 or a recorded delta). Each option is solved once per process.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -59,16 +58,13 @@ def site_load_series() -> list[float]:
 
 def site_intake() -> dict:
     return {
-        "site": {
-            "zone": "DE",
-            "connection_mw": CONNECTION_MW,
-            "year": SITE_YEAR,
-            "latitude": 51.0,
-        },
+        "site": {"zone": "DE", "connection_mw": CONNECTION_MW, "year": SITE_YEAR,
+                 "latitude": 51.0},
         "tariff": {"tariff_id": "de_industrial_illustrative"},
         "load": {"source": "upload", "series_mw": site_load_series()},
         "pv": {"enabled": True, "kind": "rooftop"},
     }
+
 
 
 def site_library():
@@ -90,19 +86,13 @@ def site_tariff(ledger=None):
     """The guided tariff form with the ledger applied (what the commercial config compiles)."""
     from services.study import packs
 
-    return packs.effective_tariff(
-        site_intake(), ledger or site_ledger(), site_library()
-    )
+    return packs.effective_tariff(site_intake(), ledger or site_ledger(), site_library())
 
 
 #: The study-shaped export series ref every golden option is bound to (no
 #: Library, no org: resolved as the tariff's flat export price).
-EXPORT_REF = {
-    "id": "decision-study:fake:" + "5" * 32 + ":export",
-    "version": 1,
-    "hash": "f" * 64,
-    "source": "decision_study",
-}
+EXPORT_REF = {"id": "decision-study:fake:" + "5" * 32 + ":export", "version": 1,
+              "hash": "f" * 64, "source": "decision_study"}
 
 _SOLVED: dict[str, tuple] = {}
 # The snapshot weightings each cached network was solved with. The cache is shared by
@@ -127,17 +117,15 @@ def site_case_option(option_id: str) -> tuple:
         ledger = site_ledger()
         defaults = site_library()
         n = packs.build_site_network(site_intake(), ledger, option_id, library=defaults)
-        compiled = C.commercial_from_ledger(
-            site_intake(), ledger, defaults, n.snapshots, export_series=EXPORT_REF
-        )
+        compiled = C.commercial_from_ledger(site_intake(), ledger, defaults, n.snapshots,
+                                            export_series=EXPORT_REF)
         price = float(compiled.tariff_meta["export_price_per_mwh"])
         series = pd.Series(price, index=pd.DatetimeIndex(n.snapshots), name="price")
         compiled = C.bind_on_network(n, compiled, resolve_ref=lambda _ref: series)
         compiled = C.with_value_flows(compiled, n)
         cfg = C.solver_config(ledger, compiled)
-        status = run_simulation(
-            cfg, n, threading.RLock(), threading.Event(), queue.SimpleQueue()
-        )
+        status = run_simulation(cfg, n, threading.RLock(), threading.Event(),
+                                queue.SimpleQueue())
         assert status == ("ok", "optimal"), (option_id, status)
         _SOLVED[option_id] = (n, cfg, compiled, ledger)
         _WEIGHTS[option_id] = n.snapshot_weightings.copy()
@@ -145,8 +133,7 @@ def site_case_option(option_id: str) -> tuple:
     if not n.snapshot_weightings.equals(_WEIGHTS[option_id]):
         raise AssertionError(
             f"the cached golden network {option_id!r} had its snapshot weightings edited "
-            "in place by an earlier test; edit a copy (tests.u2_targets.golden_copy)"
-        )
+            "in place by an earlier test; edit a copy (tests.u2_targets.golden_copy)")
     return _SOLVED[option_id]
 
 

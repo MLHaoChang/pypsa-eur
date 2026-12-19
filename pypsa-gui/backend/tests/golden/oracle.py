@@ -11,7 +11,6 @@ will be briefly ambiguous whether the app or this file is wrong. That is the
 intended behaviour: a SILENT convention change is what produced NaN CAPEX
 across every asset parameterised via overnight_cost.
 """
-
 from __future__ import annotations
 
 HOURS_PER_YEAR = 8760
@@ -48,14 +47,10 @@ def annualised_capital_cost(
     Multi-period normalises by ONE period's snapshot count, not the total:
     2 periods x 24 snapshots gives 24/8760, never 48/8760.
     """
-    return (
-        overnight_cost * crf(rate, lifetime) * (snapshots_per_period / HOURS_PER_YEAR)
-    )
+    return overnight_cost * crf(rate, lifetime) * (snapshots_per_period / HOURS_PER_YEAR)
 
 
-def horizon_capex(
-    rate_per_mw: float, p_nom_opt: float, years: tuple[int, ...]
-) -> float:
+def horizon_capex(rate_per_mw: float, p_nom_opt: float, years: tuple[int, ...]) -> float:
     """
     Total CAPEX over the planning horizon.
 
@@ -92,9 +87,7 @@ def fom_per_horizon(annual_fom: float, snapshots_per_period: int) -> float:
     return annual_fom * (snapshots_per_period / HOURS_PER_YEAR)
 
 
-def capital_cost_per_horizon(
-    annual_capital_cost: float, snapshots_per_period: int
-) -> float:
+def capital_cost_per_horizon(annual_capital_cost: float, snapshots_per_period: int) -> float:
     """
     A `capital_cost` typed directly (annualised EUR/MW/yr — the GUI's unit)
     on the per-period basis the LP charges. Same share-of-a-year scaling as
@@ -114,15 +107,13 @@ def capital_cost_per_horizon(
 # discounted). These are the textbook definitions, written out here so the
 # pro forma is checked against arithmetic it does not share.
 
-
 def npv(rate: float, cash_flows: list[float]) -> float:
     """Σ_t CF_t / (1 + r)^t, t = 0 .. n (year 0 undiscounted)."""
     return sum(cf / (1.0 + rate) ** t for t, cf in enumerate(cash_flows))
 
 
-def irr(
-    cash_flows: list[float], lo: float = -0.99, hi: float = 10.0, tol: float = 1e-12
-) -> float | None:
+def irr(cash_flows: list[float], lo: float = -0.99, hi: float = 10.0,
+        tol: float = 1e-12) -> float | None:
     """
     The rate at which `npv` is zero, by bisection on [lo, hi]; None when the
     NPV has the same sign at both ends (no root bracketed, e.g. no sign
@@ -172,8 +163,7 @@ def annuity_pv_factor(rate: float, years: float) -> float:
     return (1.0 - (1.0 + rate) ** -years) / rate
 
 
-def battery_upfront_per_mw(
-    inverter_eur_per_kw: float, storage_eur_per_kwh: float, max_hours: float
-) -> float:
+def battery_upfront_per_mw(inverter_eur_per_kw: float, storage_eur_per_kwh: float,
+                           max_hours: float) -> float:
     """The battery's upfront investment per MW of power: inverter + hours x storage."""
     return (inverter_eur_per_kw + max_hours * storage_eur_per_kwh) * 1000.0

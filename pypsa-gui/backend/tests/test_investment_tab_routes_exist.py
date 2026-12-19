@@ -7,7 +7,6 @@ toasts (the SPA fallback answering an unknown `/api` path).
 The clients are scanned, not listed by hand, so a new call without its route
 fails here instead of in the browser.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -18,9 +17,7 @@ import main
 _FRONTEND_API = pathlib.Path(__file__).resolve().parents[2] / "frontend" / "src" / "api"
 _CLIENTS = ("commercial.ts", "finance.ts")
 # client.get<T>('/x/y' …) / client.put(`/x/${k}` …) — the method and the path literal.
-_CALL = re.compile(
-    r"client\.(get|post|put|delete|patch)(?:<[^>]*>)?\(\s*(['`])(/[^'`]*)\2"
-)
+_CALL = re.compile(r"client\.(get|post|put|delete|patch)(?:<[^>]*>)?\(\s*(['`])(/[^'`]*)\2")
 # A path built on the base URL without a method (an <a href> download link).
 _BASE_URL = re.compile(r"baseURL \?\? ''\}(/[^`]*)`")
 

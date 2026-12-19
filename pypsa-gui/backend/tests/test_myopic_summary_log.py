@@ -11,7 +11,6 @@ This goes through `run_simulation` rather than `_run_myopic_foresight` on
 purpose: the Summary line lives in the outer driver, so a test that called the
 myopic function directly would not exercise it at all.
 """
-
 from __future__ import annotations
 
 import queue
@@ -44,19 +43,11 @@ def _network() -> pypsa.Network:
     n.add("Bus", "B")
     n.add("Carrier", "gas")
     n.add("Load", "L", bus="B", p_set=100.0)
-    n.add(
-        "Generator",
-        "g",
-        bus="B",
-        carrier="gas",
-        p_nom_extendable=True,
-        # Annual 100 x 8760 EUR/MW/yr: each period models one hour, so the
-        # LP charges 100 EUR/MW per period (capital_cost is annual and
-        # scaled by the modelled share of a year).
-        capital_cost=100.0 * 8760,
-        marginal_cost=10.0,
-        p_nom_max=10_000.0,
-    )
+    n.add("Generator", "g", bus="B", carrier="gas", p_nom_extendable=True,
+          # Annual 100 x 8760 EUR/MW/yr: each period models one hour, so the
+          # LP charges 100 EUR/MW per period (capital_cost is annual and
+          # scaled by the modelled share of a year).
+          capital_cost=100.0 * 8760, marginal_cost=10.0, p_nom_max=10_000.0)
     return n
 
 
@@ -79,8 +70,7 @@ def _run(cfg: SolverConfig, n: pypsa.Network) -> list[str]:
     PyPSAService.set_network(n)
     log_q: queue.SimpleQueue = queue.SimpleQueue()
     status, condition = run_simulation(
-        cfg, n, PyPSAService.get_lock(), threading.Event(), log_q
-    )
+        cfg, n, PyPSAService.get_lock(), threading.Event(), log_q)
     assert status in ("ok", "optimal"), f"{status}/{condition}"
     return _drain(log_q)
 
@@ -92,12 +82,8 @@ def _euros(line: str) -> float:
 
 
 def test_myopic_summary_reports_the_horizon_total_not_the_last_period():
-    cfg = SolverConfig(
-        solve_strategy="myopic",
-        multi_investment_periods=True,
-        investment_periods=PERIODS,
-        voll=0.0,
-    )
+    cfg = SolverConfig(solve_strategy="myopic", multi_investment_periods=True,
+                       investment_periods=PERIODS, voll=0.0)
     line = _summary_line(_run(cfg, _network()))
 
     assert _euros(line) == pytest.approx(TRUE_HORIZON_COST, rel=1e-6), line
@@ -108,12 +94,8 @@ def test_myopic_summary_reports_the_horizon_total_not_the_last_period():
 
 def test_full_horizon_summary_keeps_the_lp_wording():
     """The control: a single LP prices the horizon, so nothing should change."""
-    cfg = SolverConfig(
-        solve_strategy="full",
-        multi_investment_periods=True,
-        investment_periods=PERIODS,
-        voll=0.0,
-    )
+    cfg = SolverConfig(solve_strategy="full", multi_investment_periods=True,
+                       investment_periods=PERIODS, voll=0.0)
     line = _summary_line(_run(cfg, _network()))
 
     assert _euros(line) == pytest.approx(TRUE_HORIZON_COST, rel=1e-6), line
@@ -129,28 +111,13 @@ def test_a_full_run_after_a_myopic_run_is_not_still_flagged_myopic():
     in place and the full run was reported through the myopic path.
     """
     n = _network()
-    _run(
-        SolverConfig(
-            solve_strategy="myopic",
-            multi_investment_periods=True,
-            investment_periods=PERIODS,
-            voll=0.0,
-        ),
-        n,
-    )
+    _run(SolverConfig(solve_strategy="myopic", multi_investment_periods=True,
+                      investment_periods=PERIODS, voll=0.0), n)
     assert getattr(n, "_myopic_period_objectives", None), "myopic marker expected"
 
-    line = _summary_line(
-        _run(
-            SolverConfig(
-                solve_strategy="full",
-                multi_investment_periods=True,
-                investment_periods=PERIODS,
-                voll=0.0,
-            ),
-            n,
-        )
-    )
+    line = _summary_line(_run(
+        SolverConfig(solve_strategy="full", multi_investment_periods=True,
+                     investment_periods=PERIODS, voll=0.0), n))
     assert not getattr(n, "_myopic_period_objectives", None), (
         "the full-horizon run must clear the previous run's myopic marker"
     )

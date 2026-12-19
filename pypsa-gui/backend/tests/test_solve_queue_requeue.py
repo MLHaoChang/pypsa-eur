@@ -8,7 +8,6 @@ process cannot crash-loop it), never a user's explicit decision to try again.
 Subject to R15: requeueing a project that already has an active job returns that
 job with `already_queued: true` rather than creating a duplicate.
 """
-
 from __future__ import annotations
 
 import time
@@ -30,11 +29,8 @@ def _seed_terminal(status: str, name: str, key: str, storage_dir: str) -> uuid.U
     jid = uuid.uuid4()
     with solve_queue._lock:
         job = SolveJob(
-            id=jid,
-            project_id=name,
-            project_key=key,
-            storage_dir=storage_dir,
-            enqueued_at=time.time(),
+            id=jid, project_id=name, project_key=key,
+            storage_dir=storage_dir, enqueued_at=time.time(),
         )
         job.status = status
         job.finished_at = time.time()
@@ -45,11 +41,7 @@ def _seed_terminal(status: str, name: str, key: str, storage_dir: str) -> uuid.U
 
 
 def test_every_terminal_status_is_requeueable_interrupted_included(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    project_storage_dir,
+    client, install_network, tmp_projects_dir, registry_key_for, project_storage_dir,
 ):
     install_network(build_network(), name="Retry")
     _save_project(client, "Retry")
@@ -69,11 +61,7 @@ def test_every_terminal_status_is_requeueable_interrupted_included(
 
 
 def test_the_new_job_inherits_the_original_config_snapshot(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    project_storage_dir,
+    client, install_network, tmp_projects_dir, registry_key_for, project_storage_dir,
 ):
     import json as _json
     from sqlalchemy import select
@@ -85,17 +73,12 @@ def test_the_new_job_inherits_the_original_config_snapshot(
     _save_project(client, "Retry2")
     solve_queue.reset_for_tests()
     old = _seed_terminal(
-        "failed",
-        "Retry2",
-        registry_key_for("Retry2"),
-        str(project_storage_dir("Retry2")),
+        "failed", "Retry2", registry_key_for("Retry2"), str(project_storage_dir("Retry2")),
     )
     try:
         body = client.post(f"/api/simulation/queue/{old}/requeue").json()
         with SessionLocal() as db:
-            row = db.scalar(
-                select(SolveJobRow).where(SolveJobRow.id == uuid.UUID(body["id"]))
-            )
+            row = db.scalar(select(SolveJobRow).where(SolveJobRow.id == uuid.UUID(body["id"])))
         assert row is not None
         assert _json.loads(row.solver_config)["co2_price"] == 7.0, (
             "requeue re-resolved the config instead of reproducing the run"
@@ -105,11 +88,7 @@ def test_the_new_job_inherits_the_original_config_snapshot(
 
 
 def test_a_queued_or_running_job_is_not_requeueable(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    project_storage_dir,
+    client, install_network, tmp_projects_dir, registry_key_for, project_storage_dir,
 ):
     install_network(build_network(), name="Busy")
     _save_project(client, "Busy")
@@ -129,11 +108,7 @@ def test_a_queued_or_running_job_is_not_requeueable(
 
 
 def test_requeue_is_subject_to_the_duplicate_rule(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    project_storage_dir,
+    client, install_network, tmp_projects_dir, registry_key_for, project_storage_dir,
 ):
     install_network(build_network(), name="Once")
     _save_project(client, "Once")
@@ -153,37 +128,23 @@ def test_requeue_is_subject_to_the_duplicate_rule(
 
 
 def test_a_job_the_caller_may_not_see_404s(
-    client,
-    other_org_client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    project_storage_dir,
+    client, other_org_client, install_network, tmp_projects_dir,
+    registry_key_for, project_storage_dir,
 ):
     install_network(build_network(), name="Hidden")
     _save_project(client, "Hidden")
     solve_queue.reset_for_tests()
     try:
         old = _seed_terminal(
-            "completed",
-            "Hidden",
-            registry_key_for("Hidden"),
-            str(project_storage_dir("Hidden")),
+            "completed", "Hidden", registry_key_for("Hidden"), str(project_storage_dir("Hidden")),
         )
-        assert (
-            other_org_client.post(f"/api/simulation/queue/{old}/requeue").status_code
-            == 404
-        )
+        assert other_org_client.post(f"/api/simulation/queue/{old}/requeue").status_code == 404
     finally:
         solve_queue.reset_for_tests()
 
 
 def test_requeue_of_a_persisted_only_interrupted_job_survives_a_restart(
-    client,
-    install_network,
-    tmp_projects_dir,
-    registry_key_for,
-    project_storage_dir,
+    client, install_network, tmp_projects_dir, registry_key_for, project_storage_dir,
 ):
     """
     Ruling 2: an `interrupted` job's in-memory `SolveJob` does not survive a
@@ -209,9 +170,7 @@ def test_requeue_of_a_persisted_only_interrupted_job_survives_a_restart(
         with solve_queue._lock:
             job = solve_queue._jobs[old]
         solve_job_store.record_enqueued(
-            job,
-            enqueued_by_user_id=None,
-            solver_config_json=job.solver_config_json,
+            job, enqueued_by_user_id=None, solver_config_json=job.solver_config_json,
         )
         solve_job_store.record_status(job)
         solve_queue.reset_for_tests()
@@ -231,9 +190,7 @@ def test_requeue_of_a_persisted_only_interrupted_job_survives_a_restart(
         from db.session import SessionLocal
 
         with SessionLocal() as db:
-            row = db.scalar(
-                select(SolveJobRow).where(SolveJobRow.id == uuid.UUID(body["id"]))
-            )
+            row = db.scalar(select(SolveJobRow).where(SolveJobRow.id == uuid.UUID(body["id"])))
         assert row is not None
         assert row.storage_dir == where
         assert _json.loads(row.solver_config)["co2_price"] == 7.0
@@ -242,10 +199,7 @@ def test_requeue_of_a_persisted_only_interrupted_job_survives_a_restart(
 
 
 def test_requeue_after_rename_uses_the_current_directory_and_name(
-    _auth_db,
-    monkeypatch,
-    tmp_path,
-    install_network,
+    _auth_db, monkeypatch, tmp_path, install_network,
 ):
     """
     Fix round 1 (review finding). In LOCAL mode, `project_registry.rename_project`
@@ -290,11 +244,8 @@ def test_requeue_after_rename_uses_the_current_directory_and_name(
             jid = _uuid.uuid4()
             with solve_queue._lock:
                 job = SolveJob(
-                    id=jid,
-                    project_id="Alpha",
-                    project_key=key,
-                    storage_dir=str(old_dir),
-                    enqueued_at=time.time(),
+                    id=jid, project_id="Alpha", project_key=key,
+                    storage_dir=str(old_dir), enqueued_at=time.time(),
                 )
                 job.status = "completed"
                 job.finished_at = time.time()
@@ -365,10 +316,7 @@ def test_requeue_after_rename_uses_the_current_directory_and_name(
 # Recorded here rather than only in the commit message because the next person
 # doing mutation checking will assume reaching the code is the easy part.
 def test_an_unkeyed_job_is_not_requeueable_under_auth(
-    client,
-    install_network,
-    tmp_projects_dir,
-    project_storage_dir,
+    client, install_network, tmp_projects_dir, project_storage_dir,
 ):
     """
     Pins the invariant that makes requeue's holder check COMPLETE.

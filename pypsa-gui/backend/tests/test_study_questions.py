@@ -7,7 +7,6 @@ Its key drivers are THE list the ledger seeds its sensitivity flags from
 equality test), and its `none` option OMITS the battery and the PV rather
 than fixing them at 0 (review v2 BC-1).
 """
-
 from __future__ import annotations
 
 from services.study import library as lib
@@ -19,25 +18,13 @@ def test_the_template_names_its_options_inputs_streams_and_drivers():
     assert q.question_id == "bess_at_site"
     assert q.mandatory_inputs == ["site", "tariff", "load", "connection_limit"]
     assert [o.option_id for o in q.options] == [
-        "none",
-        "bess_1h",
-        "bess_2h",
-        "bess_4h",
-        "bess_pv_2h",
-    ]
+        "none", "bess_1h", "bess_2h", "bess_4h", "bess_pv_2h"]
     assert q.headline_metrics == ["npv", "payback", "sizes"]
     assert q.value_streams == [
-        "demand_charge_reduction",
-        "energy_shift",
-        "export_credit",
-    ]
+        "demand_charge_reduction", "energy_shift", "export_credit"]
     assert q.key_drivers == [
-        "battery_storage_eur_per_kwh",
-        "battery_inverter_eur_per_kw",
-        "demand_charge_price",
-        "energy_price_level",
-        "discount_rate",
-    ]
+        "battery_storage_eur_per_kwh", "battery_inverter_eur_per_kw",
+        "demand_charge_price", "energy_price_level", "discount_rate"]
 
 
 def test_none_omits_the_assets_instead_of_fixing_them_at_zero():
@@ -48,18 +35,14 @@ def test_none_omits_the_assets_instead_of_fixing_them_at_zero():
 
 def test_durations_are_enumerated_per_option():
     hours = {o.option_id: Q.max_hours(o) for o in Q.BESS_AT_SITE.options}
-    assert hours == {
-        "none": None,
-        "bess_1h": 1.0,
-        "bess_2h": 2.0,
-        "bess_4h": 4.0,
-        "bess_pv_2h": 2.0,
-    }
+    assert hours == {"none": None, "bess_1h": 1.0, "bess_2h": 2.0,
+                     "bess_4h": 4.0, "bess_pv_2h": 2.0}
 
 
 def test_pv_option_only_when_pv_is_enabled():
     off = [o.option_id for o in Q.options_for(Q.BESS_AT_SITE, {})]
-    on = [o.option_id for o in Q.options_for(Q.BESS_AT_SITE, {"pv": {"enabled": True}})]
+    on = [o.option_id for o in Q.options_for(
+        Q.BESS_AT_SITE, {"pv": {"enabled": True}})]
     assert "bess_pv_2h" not in off and off[0] == "none"
     assert on[-1] == "bess_pv_2h" and len(on) == 5
 

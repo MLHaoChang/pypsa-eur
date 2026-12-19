@@ -30,7 +30,6 @@ any modelling difference (one MW moved across the corridor is 40 EUR). The AC
 values reuse LC-D07's tolerances and its X_TOL; that file records the measured
 agreement of the two Newton solves (2e-16 p.u., 3e-13 MW).
 """
-
 import math
 
 import pandas as pd
@@ -52,18 +51,16 @@ FLOW_TOL = 1e-6
 
 def parallel_network(s_nom: float) -> pypsa.Network:
     n = pypsa.Network()
-    n.set_snapshots(pd.date_range("2030-01-01", periods=1, freq="h"))
+    n.set_snapshots(pd.date_range('2030-01-01', periods=1, freq='h'))
     n.snapshot_weightings.loc[:, :] = 1.0
-    for bus in ("A", "B"):
-        n.add("Bus", bus, v_nom=110.0)
-    n.add("Carrier", "gas")
-    n.add(
-        "Generator", "cheap", bus="A", carrier="gas", p_nom=200.0, marginal_cost=CHEAP
-    )
-    n.add("Generator", "dear", bus="B", carrier="gas", p_nom=200.0, marginal_cost=DEAR)
-    for name in ("L1", "L2"):
-        n.add("Line", name, bus0="A", bus1="B", r=1.0, x=10.0, s_nom=s_nom)
-    n.add("Load", "load", bus="B", p_set=LOAD_MW)
+    for bus in ('A', 'B'):
+        n.add('Bus', bus, v_nom=110.0)
+    n.add('Carrier', 'gas')
+    n.add('Generator', 'cheap', bus='A', carrier='gas', p_nom=200.0, marginal_cost=CHEAP)
+    n.add('Generator', 'dear', bus='B', carrier='gas', p_nom=200.0, marginal_cost=DEAR)
+    for name in ('L1', 'L2'):
+        n.add('Line', name, bus0='A', bus1='B', r=1.0, x=10.0, s_nom=s_nom)
+    n.add('Load', 'load', bus='B', p_set=LOAD_MW)
     return n
 
 
@@ -74,61 +71,44 @@ def sclopf_oracle(s_nom: float, secure: bool) -> tuple[float, float]:
 
 
 def solve_lines(seam, s_nom: float, secure: bool) -> tuple[dict, pd.DataFrame]:
-    config = (
-        {"sclopf": True, "sclopf_include_all_lines": True}
-        if secure
-        else {"sclopf": False}
-    )
+    config = {'sclopf': True, 'sclopf_include_all_lines': True} if secure else {'sclopf': False}
     state = seam(parallel_network(s_nom), **config)()
-    assert state["status"] == "completed", state
-    return state, d07._frame(chat_tools.get_results("lines"))
+    assert state['status'] == 'completed', state
+    return state, d07._frame(chat_tools.get_results('lines'))
 
 
-@pytest.mark.parametrize(
-    "s_nom,secure",
-    [(60.0, True), (60.0, False), (80.0, True)],
-    ids=["n1", "n1_off", "n1_s_nom_80"],
-)
+@pytest.mark.parametrize('s_nom,secure', [(60.0, True), (60.0, False), (80.0, True)],
+                         ids=['n1', 'n1_off', 'n1_s_nom_80'])
 def test_n1_limits_the_corridor_to_one_lines_rating(seam, s_nom, secure):
     objective, flow = sclopf_oracle(s_nom, secure)
-    assert (objective, flow) == {
-        (60.0, True): (2600.0, 30.0),
-        (60.0, False): (1000.0, 50.0),
-        (80.0, True): (1800.0, 40.0),
-    }[(s_nom, secure)]
+    assert (objective, flow) == {(60.0, True): (2600.0, 30.0), (60.0, False): (1000.0, 50.0),
+                                 (80.0, True): (1800.0, 40.0)}[(s_nom, secure)]
     state, p0 = solve_lines(seam, s_nom, secure)
-    assert state["objective"] == pytest.approx(objective, abs=OBJ_TOL)
-    assert run_record()["objective"] == pytest.approx(objective, abs=OBJ_TOL)
-    for line in ("L1", "L2"):
+    assert state['objective'] == pytest.approx(objective, abs=OBJ_TOL)
+    assert run_record()['objective'] == pytest.approx(objective, abs=OBJ_TOL)
+    for line in ('L1', 'L2'):
         assert p0[line].iloc[0] == pytest.approx(flow, abs=FLOW_TOL)
     # Post-outage flow on the survivor: f + BODF x f_out, with BODF = x_out / x_out = 1
     # for two lines of equal reactance in parallel (the outaged line's flow
     # has no other path). N-1 holds it at s_nom; without N-1 it is 100 > 60.
     lines = parallel_network(s_nom).lines
-    bodf = lines.at["L1", "x"] / lines.at["L2", "x"]
-    post = p0["L2"].iloc[0] + bodf * p0["L1"].iloc[0]
+    bodf = lines.at['L1', 'x'] / lines.at['L2', 'x']
+    post = p0['L2'].iloc[0] + bodf * p0['L1'].iloc[0]
     assert post == pytest.approx(s_nom if secure else LOAD_MW, abs=FLOW_TOL)
 
 
 # ── the chained AC stage ─────────────────────────────────────────────────
 
 GEN_B_MW, GEN_B_COST = 30.0, 5.0
-GRID_COST = float(d07.network().generators.at["Grid", "marginal_cost"])
-LOADS_MW = [d07.LOADS["B"][0][t] + d07.LOADS["C"][0][t] for t in range(2)]
+GRID_COST = float(d07.network().generators.at['Grid', 'marginal_cost'])
+LOADS_MW = [d07.LOADS['B'][0][t] + d07.LOADS['C'][0][t] for t in range(2)]
 REL = 1e-9
 
 
 def ac_network(r_scale: float) -> pypsa.Network:
     n = d07.network()
-    n.lines["r"] *= r_scale
-    n.add(
-        "Generator",
-        "GenB",
-        bus="B",
-        carrier="grid",
-        p_nom=GEN_B_MW,
-        marginal_cost=GEN_B_COST,
-    )
+    n.lines['r'] *= r_scale
+    n.add('Generator', 'GenB', bus='B', carrier='grid', p_nom=GEN_B_MW, marginal_cost=GEN_B_COST)
     return n
 
 
@@ -140,81 +120,52 @@ def independent_oracle(monkeypatch):
 
     def solve(r_scale: float) -> list[dict]:
         with monkeypatch.context() as m:
-            m.setattr(
-                d07,
-                "LOADS",
-                {**loads, "B": ([p - GEN_B_MW for p in loads["B"][0]], loads["B"][1])},
-            )
-            m.setattr(
-                d07,
-                "LINES",
-                {
-                    k: (b0, b1, r * r_scale, x, b)
-                    for k, (b0, b1, r, x, b) in lines.items()
-                },
-            )
+            m.setattr(d07, 'LOADS', {**loads, 'B': ([p - GEN_B_MW for p in loads['B'][0]], loads['B'][1])})
+            m.setattr(d07, 'LINES', {k: (b0, b1, r * r_scale, x, b) for k, (b0, b1, r, x, b) in lines.items()})
             return [d07.independent_pf(t) for t in range(2)]
-
     return solve
 
 
 def solve_chained(seam, r_scale: float) -> dict:
-    state = seam(
-        ac_network(r_scale), run_ac_pf_after_lopf=True, ac_pf_x_tol=d07.X_TOL
-    )()
-    assert state["status"] == "completed" and state["condition"] == "lopf+ac_pf_ok", (
-        state
-    )
-    status = chat_tools.get_results("ac_pf_status", source="ac_pf")
-    assert status["converged_count"] == status["total_snapshots"] == 2
-    assert status["slack_bus_used"] == d07.SLACK
-    return {
-        "objective": state["objective"],
-        "ac": d07._frame(chat_tools.get_results("generators", source="ac_pf")),
-        "lp": d07._frame(chat_tools.get_results("generators", source="lopf")),
-        "v_mag": d07._frame(chat_tools.get_results("voltages", source="ac_pf")),
-    }
+    state = seam(ac_network(r_scale), run_ac_pf_after_lopf=True, ac_pf_x_tol=d07.X_TOL)()
+    assert state['status'] == 'completed' and state['condition'] == 'lopf+ac_pf_ok', state
+    status = chat_tools.get_results('ac_pf_status', source='ac_pf')
+    assert status['converged_count'] == status['total_snapshots'] == 2
+    assert status['slack_bus_used'] == d07.SLACK
+    return {'objective': state['objective'],
+            'ac': d07._frame(chat_tools.get_results('generators', source='ac_pf')),
+            'lp': d07._frame(chat_tools.get_results('generators', source='lopf')),
+            'v_mag': d07._frame(chat_tools.get_results('voltages', source='ac_pf'))}
 
 
 def losses_of(oracle: dict) -> float:
-    return sum((s0 + s1).real for s0, s1 in oracle["flows"].values())
+    return sum((s0 + s1).real for s0, s1 in oracle['flows'].values())
 
 
 def lp_objective() -> float:
-    return sum(
-        GEN_B_MW * GEN_B_COST + (load - GEN_B_MW) * GRID_COST for load in LOADS_MW
-    )
+    return sum(GEN_B_MW * GEN_B_COST + (load - GEN_B_MW) * GRID_COST for load in LOADS_MW)
 
 
 def check_against(run: dict, oracle: list[dict]) -> list[float]:
     """GenB keeps its LP setpoint exactly; the slack takes LP + losses; voltages
     match. Returns the engine's losses per snapshot."""
     losses = []
-    for t, snap in enumerate(run["ac"].index):
-        assert run["lp"].at[snap, "GenB"] == pytest.approx(GEN_B_MW, abs=FLOW_TOL)
-        assert run["lp"].at[snap, "Grid"] == pytest.approx(
-            LOADS_MW[t] - GEN_B_MW, abs=FLOW_TOL
-        )
-        assert run["ac"].at[snap, "GenB"] == run["lp"].at[snap, "GenB"]
-        assert run["ac"].at[snap, "Grid"] == pytest.approx(
-            LOADS_MW[t] - GEN_B_MW + losses_of(oracle[t]), abs=FLOW_TOL
-        )
+    for t, snap in enumerate(run['ac'].index):
+        assert run['lp'].at[snap, 'GenB'] == pytest.approx(GEN_B_MW, abs=FLOW_TOL)
+        assert run['lp'].at[snap, 'Grid'] == pytest.approx(LOADS_MW[t] - GEN_B_MW, abs=FLOW_TOL)
+        assert run['ac'].at[snap, 'GenB'] == run['lp'].at[snap, 'GenB']
+        assert run['ac'].at[snap, 'Grid'] == pytest.approx(LOADS_MW[t] - GEN_B_MW + losses_of(oracle[t]),
+                                                          abs=FLOW_TOL)
         for bus in d07.BUSES:
-            assert run["v_mag"].at[snap, bus] == pytest.approx(
-                oracle[t]["v_mag"][bus], abs=d07.V_TOL
-            )
-        losses.append(run["ac"].at[snap, "Grid"] - run["lp"].at[snap, "Grid"])
+            assert run['v_mag'].at[snap, bus] == pytest.approx(oracle[t]['v_mag'][bus], abs=d07.V_TOL)
+        losses.append(run['ac'].at[snap, 'Grid'] - run['lp'].at[snap, 'Grid'])
     return losses
 
 
-def test_the_chained_ac_stage_keeps_the_lp_setpoints_and_the_slack_takes_the_losses(
-    seam, independent_oracle
-):
-    assert (
-        lp_objective() == 30 * 5 * 2 + (100 - 30 + 50 - 30) * 10
-    )  # d07 loads 100 and 50 MW
+def test_the_chained_ac_stage_keeps_the_lp_setpoints_and_the_slack_takes_the_losses(seam, independent_oracle):
+    assert lp_objective() == 30 * 5 * 2 + (100 - 30 + 50 - 30) * 10   # d07 loads 100 and 50 MW
     run = solve_chained(seam, 1.0)
-    assert run["objective"] == pytest.approx(lp_objective(), rel=REL)
+    assert run['objective'] == pytest.approx(lp_objective(), rel=REL)
     assert all(loss > 0 for loss in check_against(run, independent_oracle(1.0)))
 
 
@@ -226,10 +177,8 @@ def test_doubling_the_resistance_moves_only_the_losses(seam, independent_oracle)
     base_losses = check_against(base, base_oracle)
     doubled = solve_chained(seam, 2.0)
     doubled_losses = check_against(doubled, doubled_oracle)
-    assert math.isclose(doubled["objective"], base["objective"], rel_tol=REL)
+    assert math.isclose(doubled['objective'], base['objective'], rel_tol=REL)
     for t in range(2):
         delta = losses_of(doubled_oracle[t]) - losses_of(base_oracle[t])
         assert delta > 1e-3
-        assert doubled_losses[t] - base_losses[t] == pytest.approx(
-            delta, abs=2 * FLOW_TOL
-        )
+        assert doubled_losses[t] - base_losses[t] == pytest.approx(delta, abs=2 * FLOW_TOL)

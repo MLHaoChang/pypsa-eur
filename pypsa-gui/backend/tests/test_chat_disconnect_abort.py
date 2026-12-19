@@ -25,7 +25,6 @@ consumers therefore observe the disconnect. A server whose `receive()` was
 edge-triggered would break this, which is why the watcher is written to be
 harmless when it never fires rather than depended on as the only stop.
 """
-
 from __future__ import annotations
 
 import asyncio
@@ -64,10 +63,7 @@ class _FakeRequest:
 
 def _watcher(request, session, finished=None, poll_seconds=0.001):
     return chat_router._DisconnectWatcher(
-        request,
-        session,
-        finished=finished,
-        poll_seconds=poll_seconds,
+        request, session, finished=finished, poll_seconds=poll_seconds,
     )
 
 
@@ -144,8 +140,7 @@ def test_watcher_survives_cancellation_without_touching_the_session():
 
 
 def test_chat_stream_arms_and_disarms_a_watcher_for_every_turn(
-    client,
-    monkeypatch,
+    client, monkeypatch,
 ):
     """
     Wiring, asserted behaviourally rather than by reading the source: a real
@@ -168,7 +163,8 @@ def test_chat_stream_arms_and_disarms_a_watcher_for_every_turn(
 
     resp = client.post(
         "/api/chat/stream",
-        json={"session_id": "sess-watch-1", "script": [{"type": "session_done"}]},
+        json={"session_id": "sess-watch-1",
+              "script": [{"type": "session_done"}]},
     )
 
     assert resp.status_code == 200

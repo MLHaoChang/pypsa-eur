@@ -17,36 +17,20 @@ what the project then offers (``get_island``'s ``services`` and
   typed reason; an island left with no grid former raises
   ``preset_leaves_no_grid_former`` (gatekeeper, 2026-10-20).
 """
-
 import json
 
 import pytest
 from fastapi import HTTPException
 
-from gridspine.schema.island import (
-    PRESETS,
-    offered_services,
-    select_preset,
-    validate_island_config,
-)
+from gridspine.schema.island import PRESETS, offered_services, select_preset, validate_island_config
 from services import campus_electrical_service as ce
-from services.adequacy.island_config import (
-    NO_GRID_FORMER,
-    PRESET_NOT_APPLIED,
-    island_warnings,
-)
+from services.adequacy.island_config import NO_GRID_FORMER, PRESET_NOT_APPLIED, island_warnings
 from services.solver.island import IslandRefusal, island_study
-from tests.test_campus_island_service import (
-    _config,
-    _sidecar_path,
-    project,
-    user_and_db,
-)  # noqa: F401
+from tests.test_campus_island_service import _config, _sidecar_path, project, user_and_db  # noqa: F401
 from tests.test_island_config import T
 
 
 # ── selecting a preset in a project ────────────────────────────────────────
-
 
 def test_get_island_lists_the_presets_and_what_the_project_offers(project):  # noqa: F811
     ce.save_island(project, _config())
@@ -72,11 +56,9 @@ def test_under_grid_following_the_bess_is_not_credited_and_the_genset_runs(proje
     ce.save_island(project, _config())
     out = ce.select_island_preset(project, "grid_following")
     assert out["services"]["services"] == []
-    assert out["warnings"] == []  # the genset still forms the island
+    assert out["warnings"] == []                       # the genset still forms the island
     study = ce.run_island_study(project)
-    assert study["variants"]["seamless"]["objective"] == pytest.approx(
-        10.0 * 4 * 1000.0, rel=1e-6
-    )
+    assert study["variants"]["seamless"]["objective"] == pytest.approx(10.0 * 4 * 1000.0, rel=1e-6)
     assert study["cost_of_seamless"] == pytest.approx(40000.0 - 400.0, rel=1e-6)
 
 
@@ -85,7 +67,7 @@ def test_ffr_leaves_an_extendable_bess_out_and_says_why(project):  # noqa: F811
     out = ce.select_island_preset(project, "fast_frequency_response")
     assert len(out["skipped"]) == 1 and out["skipped"][0].startswith("bess:")
     assert "fast_frequency_response" not in out["services"]["services"]
-    later = ce.get_island(project)["warnings"]  # the reason outlives the response
+    later = ce.get_island(project)["warnings"]               # the reason outlives the response
     assert [w["code"] for w in later] == [PRESET_NOT_APPLIED]
     assert "bess" in later[0]["message"] and "rating" in later[0]["message"]
 
@@ -96,10 +78,7 @@ def test_clearing_a_selected_preset_saves_and_keeps_the_island(project):  # noqa
     cleared = ce.select_island_preset(project, None)
     assert "preset" not in cleared["config"]
     assert cleared["config"]["units"]["bess"]["control"] == "gfm_vsm"
-    assert (
-        cleared["services"]["units"]["bess"]["services"]
-        == selected["services"]["units"]["bess"]["services"]
-    )
+    assert cleared["services"]["units"]["bess"]["services"] == selected["services"]["units"]["bess"]["services"]
 
 
 def test_an_unknown_preset_is_422_and_keeps_the_sidecar(project):  # noqa: F811
@@ -118,14 +97,9 @@ def test_selecting_a_preset_without_a_sidecar_is_422(project):  # noqa: F811
 
 # ── every committed template sidecar, under every preset ──────────────────
 
-
 def _fixed(n):
     su = n.storage_units
-    return {
-        x: float(su.at[x, "p_nom"])
-        for x in su.index
-        if not bool(su.at[x, "p_nom_extendable"])
-    }
+    return {x: float(su.at[x, "p_nom"]) for x in su.index if not bool(su.at[x, "p_nom_extendable"])}
 
 
 @pytest.mark.slow

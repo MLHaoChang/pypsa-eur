@@ -22,7 +22,6 @@ here rather than a constant:
 `_threshold_margin` derives that step from the fixture. A3 pins the other side
 of it: below the threshold EUE falls while LOLE does not.
 """
-
 from __future__ import annotations
 
 import queue
@@ -39,7 +38,7 @@ from services.solver_service import SolverConfig, run_simulation
 
 SNAPSHOTS = 48
 LOAD_MW = 150.0
-UNIT_MW = 100.0  # x2, and the largest single unit — the LOLE step
+UNIT_MW = 100.0          # x2, and the largest single unit — the LOLE step
 UNIT_EFORD = 0.12
 PEAKER_EFORD = 0.05
 DRAWS = 400
@@ -60,31 +59,13 @@ def _network() -> pypsa.Network:
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=LOAD_MW)
     for name in ("unit_1", "unit_2"):
-        n.add(
-            "Generator",
-            name,
-            bus="b",
-            carrier="gas",
-            p_nom=UNIT_MW,
-            marginal_cost=10.0,
-            outage_rate_value=UNIT_EFORD,
-            outage_rate_basis="EFORd",
-            mttr_hours=24.0,
-        )
-    n.add(
-        "Generator",
-        "peaker",
-        bus="b",
-        carrier="gas",
-        p_nom=0.0,
-        p_nom_extendable=True,
-        p_nom_max=500.0,
-        capital_cost=5_000_000.0,
-        marginal_cost=500.0,
-        outage_rate_value=PEAKER_EFORD,
-        outage_rate_basis="EFORd",
-        mttr_hours=12.0,
-    )
+        n.add("Generator", name, bus="b", carrier="gas", p_nom=UNIT_MW,
+              marginal_cost=10.0, outage_rate_value=UNIT_EFORD,
+              outage_rate_basis="EFORd", mttr_hours=24.0)
+    n.add("Generator", "peaker", bus="b", carrier="gas", p_nom=0.0,
+          p_nom_extendable=True, p_nom_max=500.0, capital_cost=5_000_000.0,
+          marginal_cost=500.0, outage_rate_value=PEAKER_EFORD,
+          outage_rate_basis="EFORd", mttr_hours=12.0)
     return n
 
 
@@ -95,10 +76,10 @@ def _threshold_margin() -> float:
     `peak + largest_unit - total_fixed_nameplate`, and the margin that forces
     exactly that much is what the derated LHS demands of the peak.
     """
-    firm_fixed = 2 * UNIT_MW * (1 - UNIT_EFORD)  # 176.0
-    needed_peaker = LOAD_MW + UNIT_MW - 2 * UNIT_MW  # 50.0
+    firm_fixed = 2 * UNIT_MW * (1 - UNIT_EFORD)              # 176.0
+    needed_peaker = LOAD_MW + UNIT_MW - 2 * UNIT_MW          # 50.0
     required = firm_fixed + needed_peaker * (1 - PEAKER_EFORD)
-    return required / LOAD_MW - 1.0  # ~0.49
+    return required / LOAD_MW - 1.0                          # ~0.49
 
 
 def _solve(n: pypsa.Network, margin: float) -> tuple[str, float]:
@@ -106,13 +87,8 @@ def _solve(n: pypsa.Network, margin: float) -> tuple[str, float]:
     PyPSAService.set_network(n)
     cfg = SolverConfig(solver_name="highs", reserve_margin=margin)
     _status, condition = run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **kw: None,
-    )
+        cfg, n, PyPSAService.get_lock(), threading.Event(),
+        queue.SimpleQueue(), state_update=lambda **kw: None)
     built = float(n.generators.at["peaker", "p_nom_opt"])
     return str(condition), built
 
@@ -138,11 +114,9 @@ def test_a1_the_margin_builds_capacity_a_zero_margin_solve_does_not():
     assert cond0 == "optimal" and cond1 == "optimal", (cond0, cond1)
     assert built0 == pytest.approx(0.0, abs=1e-6), (
         "the fixture is vacuous: the LP built the peaker on economics alone, "
-        f"so the margin proves nothing (built {built0} MW at m=0)"
-    )
+        f"so the margin proves nothing (built {built0} MW at m=0)")
     assert built1 > built0 + 1.0, (
-        f"m={m_star:.4f} must force capacity; built {built1} MW"
-    )
+        f"m={m_star:.4f} must force capacity; built {built1} MW")
 
 
 @pytest.mark.slow
@@ -165,18 +139,15 @@ def test_a2_that_capacity_lowers_mc_lole_with_separated_intervals():
 
     assert base["lole_hours"] > 0, (
         "vacuous fixture: nothing is ever short at m=0, so no margin could "
-        "lower anything"
-    )
+        "lower anything")
     lo_base, _hi_base = base["lole_ci"]
     _lo_kept, hi_kept = kept["lole_ci"]
     assert kept["lole_hours"] < base["lole_hours"], (
         f"LOLE did not fall: {base['lole_hours']} -> {kept['lole_hours']} "
-        f"with {built} MW built at m={m_star:.4f}"
-    )
+        f"with {built} MW built at m={m_star:.4f}")
     assert lo_base > hi_kept, (
         "the intervals overlap, so the improvement is not established: "
-        f"base CI {base['lole_ci']} vs margin CI {kept['lole_ci']}"
-    )
+        f"base CI {base['lole_ci']} vs margin CI {kept['lole_ci']}")
 
 
 @pytest.mark.slow
@@ -203,10 +174,8 @@ def test_a3_below_the_threshold_eue_falls_but_lole_does_not():
 
     assert built > 1.0, f"m={m_small} should still buy megawatts; got {built}"
     assert small["eue_mwh"] < base["eue_mwh"], (
-        f"EUE should fall continuously: {base['eue_mwh']} -> {small['eue_mwh']}"
-    )
+        f"EUE should fall continuously: {base['eue_mwh']} -> {small['eue_mwh']}")
     assert small["lole_hours"] == pytest.approx(base["lole_hours"], rel=1e-9), (
         "LOLE moved below the largest-unit threshold, so the step this test "
         f"documents is not where it was thought: {base['lole_hours']} -> "
-        f"{small['lole_hours']} with {built} MW built"
-    )
+        f"{small['lole_hours']} with {built} MW built")

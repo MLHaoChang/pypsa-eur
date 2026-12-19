@@ -11,14 +11,11 @@ class — a partial PUT whose Pydantic default made every bus look like it had
 moved to the origin. That one was fixed at the request layer. This is the
 remaining path: coordinates that genuinely are (0, 0).
 """
-
 from __future__ import annotations
 
 
 def _place(client, name: str, x: float, y: float):
-    r = client.post(
-        "/api/network/buses", json={"name": name, "v_nom": 380.0, "x": x, "y": y}
-    )
+    r = client.post("/api/network/buses", json={"name": name, "v_nom": 380.0, "x": x, "y": y})
     assert r.status_code == 201, r.text
 
 
@@ -32,16 +29,9 @@ def _line(client, name: str, bus0: str, bus1: str, length: float):
     # A positive length is the manual-override path (create_line only
     # auto-fills when the caller passes length <= 0), so this pins a value the
     # recalculation must be seen to leave alone.
-    r = client.post(
-        "/api/network/lines",
-        json={
-            "name": name,
-            "bus0": bus0,
-            "bus1": bus1,
-            "length": length,
-            "s_nom": 100.0,
-        },
-    )
+    r = client.post("/api/network/lines", json={
+        "name": name, "bus0": bus0, "bus1": bus1, "length": length, "s_nom": 100.0,
+    })
     assert r.status_code == 201, r.text
 
 
@@ -141,18 +131,13 @@ def test_recalculate_skips_a_line_touching_an_out_of_range_bus(client):
 #   bus_ref_unknown: bus='Bus 5' does not match any bus
 # and the orphaned load contributes nothing to the solve in the meantime.
 
-
 def _load(client, name: str, bus: str):
-    r = client.post(
-        "/api/network/loads", json={"name": name, "bus": bus, "p_set": 10.0}
-    )
+    r = client.post("/api/network/loads", json={"name": name, "bus": bus, "p_set": 10.0})
     assert r.status_code == 201, r.text
 
 
 def _gen(client, name: str, bus: str):
-    r = client.post(
-        "/api/network/generators", json={"name": name, "bus": bus, "p_nom": 5.0}
-    )
+    r = client.post("/api/network/generators", json={"name": name, "bus": bus, "p_nom": 5.0})
     assert r.status_code == 201, r.text
 
 
@@ -165,15 +150,9 @@ def test_bus_rename_via_put_repoints_every_dependent(client):
 
     # Exactly what PropertiesPanel's Bus card sends: the full current row with
     # `name` changed.
-    r = client.put(
-        "/api/network/buses/Bus 5",
-        json={
-            "name": "Bus 5 (Heat)",
-            "v_nom": 380.0,
-            "x": 6.960,
-            "y": 50.938,
-        },
-    )
+    r = client.put("/api/network/buses/Bus 5", json={
+        "name": "Bus 5 (Heat)", "v_nom": 380.0, "x": 6.960, "y": 50.938,
+    })
     assert r.status_code == 200, r.text
     assert r.json()["name"] == "Bus 5 (Heat)"
 
@@ -182,10 +161,7 @@ def test_bus_rename_via_put_repoints_every_dependent(client):
 
     loads = {ld["name"]: ld["bus"] for ld in client.get("/api/network/loads").json()}
     gens = {g["name"]: g["bus"] for g in client.get("/api/network/generators").json()}
-    lines = {
-        ln["name"]: (ln["bus0"], ln["bus1"])
-        for ln in client.get("/api/network/lines").json()
-    }
+    lines = {ln["name"]: (ln["bus0"], ln["bus1"]) for ln in client.get("/api/network/lines").json()}
 
     assert loads["H5 Heat"] == "Bus 5 (Heat)"
     assert gens["G5"] == "Bus 5 (Heat)"
@@ -204,15 +180,9 @@ def test_bus_rename_via_put_refuses_to_collide_with_an_existing_bus(client):
     _place(client, "Bus 6", 7.100, 51.000)
     _load(client, "H5 Heat", "Bus 5")
 
-    r = client.put(
-        "/api/network/buses/Bus 5",
-        json={
-            "name": "Bus 6",
-            "v_nom": 380.0,
-            "x": 6.960,
-            "y": 50.938,
-        },
-    )
+    r = client.put("/api/network/buses/Bus 5", json={
+        "name": "Bus 6", "v_nom": 380.0, "x": 6.960, "y": 50.938,
+    })
     # Renaming onto a name that already exists must not silently merge the two
     # buses (and re-point Bus 5's dependents onto Bus 6).
     assert r.status_code == 409, r.text

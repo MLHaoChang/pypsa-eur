@@ -10,7 +10,6 @@ exist, are one-way, and point grid → site and site → grid), and
 keeping the rest of a stored commercial config (tariff, contracts and the
 value flows, which the route keeps itself).
 """
-
 from __future__ import annotations
 
 import pytest
@@ -21,20 +20,9 @@ from services.chat_tools_schema import TOOL_ROUTES, safety_tier_for
 from services.commercial import binding
 from tests.fixtures.investment_case.edge_15min import build_edge_15min
 
-TARIFF = {
-    "id": "t",
-    "name": "t",
-    "jurisdiction": "DE",
-    "valid_from": "2030-01-01",
-    "items": [
-        {
-            "id": "e",
-            "kind": "energy",
-            "unit": "per_kwh",
-            "periods": [{"name": "all", "rate": 0.10}],
-        }
-    ],
-}
+TARIFF = {"id": "t", "name": "t", "jurisdiction": "DE", "valid_from": "2030-01-01",
+          "items": [{"id": "e", "kind": "energy", "unit": "per_kwh",
+                     "periods": [{"name": "all", "rate": 0.10}]}]}
 
 
 def _net(export=True, reverse_export=False):
@@ -53,15 +41,12 @@ def test_a_grid_to_site_poc_and_a_site_to_grid_export_pass():
     binding.check_site_connection(_net(export=False), "import", None)
 
 
-@pytest.mark.parametrize(
-    "poc,export,code",
-    [
-        ("ghost", None, "site_connection_link_missing"),
-        ("import", "ghost", "site_connection_link_missing"),
-        ("pv", None, "site_connection_link_missing"),  # a Generator, not a Link
-        ("import", "import", "site_connection_invalid"),  # one Link cannot be both
-    ],
-)
+@pytest.mark.parametrize("poc,export,code", [
+    ("ghost", None, "site_connection_link_missing"),
+    ("import", "ghost", "site_connection_link_missing"),
+    ("pv", None, "site_connection_link_missing"),          # a Generator, not a Link
+    ("import", "import", "site_connection_invalid"),        # one Link cannot be both
+])
 def test_missing_or_reused_links_are_refused(poc, export, code):
     with pytest.raises(binding.BindingRefusal) as exc:
         binding.check_site_connection(_net(), poc, export)
@@ -101,7 +86,7 @@ def test_candidates_rank_a_link_from_a_grid_bus_first():
     got = binding.site_connection_candidates(_net())
     assert got["poc_link"][0] == "import"
     assert got["export_link"][0] == "export"
-    assert "poc_site" not in got["poc_link"]  # two-way: never a meter
+    assert "poc_site" not in got["poc_link"]     # two-way: never a meter
 
 
 # ── the chat tool ──────────────────────────────────────────────────────────
@@ -110,48 +95,30 @@ def test_candidates_rank_a_link_from_a_grid_bus_first():
 def test_the_tool_is_registered_as_a_write_on_the_solver_config_route():
     assert "set_site_connection" in chat_tools.DISPATCHERS
     assert safety_tier_for("set_site_connection") == "write"
-    assert ("PUT", "/api/simulation/solver_config") in TOOL_ROUTES[
-        "set_site_connection"
-    ]
+    assert ("PUT", "/api/simulation/solver_config") in TOOL_ROUTES["set_site_connection"]
 
 
-def test_it_sets_the_root_on_a_project_without_a_commercial_config(
-    client, install_network, session_ctx
-):
+def test_it_sets_the_root_on_a_project_without_a_commercial_config(client, install_network,
+                                                                   session_ctx):
     install_network(_net(), name="sc_new")
     out = chat_tools.DISPATCHERS["set_site_connection"](
-        poc_link="import", export_link="export", timezone="Europe/Berlin"
-    )
-    assert out["commercial"] == {
-        "poc_link": "import",
-        "export_link": "export",
-        "timezone": "Europe/Berlin",
-    }
+        poc_link="import", export_link="export", timezone="Europe/Berlin")
+    assert out["commercial"] == {"poc_link": "import", "export_link": "export",
+                                 "timezone": "Europe/Berlin"}
     assert out["created"] is True
     from routers.simulation import get_solver_config
 
     stored = get_solver_config()["commercial"]
-    assert (stored["poc_link"], stored["export_link"], stored["timezone"]) == (
-        "import",
-        "export",
-        "Europe/Berlin",
-    )
+    assert (stored["poc_link"], stored["export_link"], stored["timezone"]) == \
+        ("import", "export", "Europe/Berlin")
 
 
 def test_it_keeps_the_rest_of_a_stored_commercial_config(client, install_network):
     install_network(_net(), name="sc_keep")
-    chat_tools.DISPATCHERS["update_solver_config"](
-        partial={
-            "commercial": {
-                "poc_link": "import",
-                "import_tariff": TARIFF,
-                "site_party": "owner",
-            }
-        }
-    )
-    out = chat_tools.DISPATCHERS["set_site_connection"](
-        poc_link="import", export_link="export"
-    )
+    chat_tools.DISPATCHERS["update_solver_config"](partial={"commercial": {
+        "poc_link": "import", "import_tariff": TARIFF, "site_party": "owner"}})
+    out = chat_tools.DISPATCHERS["set_site_connection"](poc_link="import",
+                                                        export_link="export")
     assert out["created"] is False
     from routers.simulation import get_solver_config
 
@@ -162,19 +129,13 @@ def test_it_keeps_the_rest_of_a_stored_commercial_config(client, install_network
     assert stored["timezone"] is None
 
 
-def test_an_omitted_export_link_and_timezone_keep_the_stored_values(
-    client, install_network
-):
+def test_an_omitted_export_link_and_timezone_keep_the_stored_values(client, install_network):
     install_network(_net(), name="sc_omit")
-    chat_tools.DISPATCHERS["set_site_connection"](
-        poc_link="import", export_link="export", timezone="UTC"
-    )
+    chat_tools.DISPATCHERS["set_site_connection"](poc_link="import", export_link="export",
+                                                  timezone="UTC")
     out = chat_tools.DISPATCHERS["set_site_connection"](poc_link="import")
-    assert out["commercial"] == {
-        "poc_link": "import",
-        "export_link": "export",
-        "timezone": "UTC",
-    }
+    assert out["commercial"] == {"poc_link": "import", "export_link": "export",
+                                 "timezone": "UTC"}
 
 
 def test_it_keeps_the_stored_value_flows(client, install_network):
@@ -185,26 +146,16 @@ def test_it_keeps_the_stored_value_flows(client, install_network):
 
     before = get_solver_config()["commercial"]["value_flows"]
     assert before is not None
-    chat_tools.DISPATCHERS["set_site_connection"](
-        poc_link="import", export_link="export"
-    )
+    chat_tools.DISPATCHERS["set_site_connection"](poc_link="import", export_link="export")
     assert get_solver_config()["commercial"]["value_flows"] == before
 
 
-@pytest.mark.parametrize(
-    "kwargs,kind",
-    [
-        ({"poc_link": "ghost"}, "site_connection_link_missing"),
-        (
-            {"poc_link": "import", "export_link": "export_rev"},
-            "site_connection_wrong_direction",
-        ),
-        ({"poc_link": "import", "timezone": "Mars/Olympus"}, "site_connection_invalid"),
-    ],
-)
-def test_refusals_carry_an_error_kind_and_write_nothing(
-    client, install_network, kwargs, kind
-):
+@pytest.mark.parametrize("kwargs,kind", [
+    ({"poc_link": "ghost"}, "site_connection_link_missing"),
+    ({"poc_link": "import", "export_link": "export_rev"}, "site_connection_wrong_direction"),
+    ({"poc_link": "import", "timezone": "Mars/Olympus"}, "site_connection_invalid"),
+])
+def test_refusals_carry_an_error_kind_and_write_nothing(client, install_network, kwargs, kind):
     n = _net()
     n.add("Link", "export_rev", bus0="grid", bus1="poc", p_nom=80.0, carrier="AC")
     install_network(n, name="sc_bad")
@@ -220,23 +171,11 @@ def test_refusals_carry_an_error_kind_and_write_nothing(
 def test_a_kept_export_link_that_became_two_way_is_refused(client, install_network):
     """An omitted export_link keeps the stored one, and the check runs on it."""
     install_network(_net(), name="sc_bind")
-    exp_item = {
-        "id": "x",
-        "kind": "energy",
-        "unit": "per_kwh",
-        "measured_on": "export",
-        "direction": "revenue",
-        "periods": [{"name": "all", "rate": 0.01}],
-    }
-    chat_tools.DISPATCHERS["update_solver_config"](
-        partial={
-            "commercial": {
-                "poc_link": "import",
-                "export_link": "export",
-                "import_tariff": {**TARIFF, "items": [*TARIFF["items"], exp_item]},
-            }
-        }
-    )
+    exp_item = {"id": "x", "kind": "energy", "unit": "per_kwh", "measured_on": "export",
+                "direction": "revenue", "periods": [{"name": "all", "rate": 0.01}]}
+    chat_tools.DISPATCHERS["update_solver_config"](partial={"commercial": {
+        "poc_link": "import", "export_link": "export",
+        "import_tariff": {**TARIFF, "items": [*TARIFF["items"], exp_item]}}})
     from services.pypsa_service import PyPSAService
 
     PyPSAService.get_network().links.loc["export", "p_min_pu"] = -1.0
@@ -273,9 +212,7 @@ def test_a_grid_import_tag_beats_a_site_bus_named_like_the_grid():
 
 def test_an_untagged_link_into_a_grid_named_bus_is_still_refused_by_the_name_check():
     with pytest.raises(binding.BindingRefusal) as exc:
-        binding.check_site_connection(
-            _microgrid(tag_import="", tag_export=""), "tie_in", None
-        )
+        binding.check_site_connection(_microgrid(tag_import="", tag_export=""), "tie_in", None)
     assert exc.value.code == "site_connection_wrong_direction"
 
 
@@ -283,10 +220,7 @@ def test_a_grid_export_tag_refusal_names_the_tag():
     n = _net()
     n.links["eh_role"] = ""
     n.links.loc["export", "eh_role"] = "grid_export"
-    n.links.loc["export", ["bus0", "bus1"]] = [
-        "grid",
-        "poc",
-    ]  # even pointing grid → site
+    n.links.loc["export", ["bus0", "bus1"]] = ["grid", "poc"]   # even pointing grid → site
     with pytest.raises(binding.BindingRefusal) as exc:
         binding.check_site_connection(n, "export", None)
     assert exc.value.code == "site_connection_wrong_direction"
@@ -297,14 +231,11 @@ def test_a_grid_export_tag_refusal_names_the_tag():
 # ── round 1 review: B1 (the form's PUT is checked too) ─────────────────────
 
 
-def test_the_solver_config_route_refuses_meter_links_the_wrong_way_round(
-    client, install_network
-):
+def test_the_solver_config_route_refuses_meter_links_the_wrong_way_round(client,
+                                                                          install_network):
     install_network(_net(), name="sc_route")
-    r = client.put(
-        "/api/simulation/solver_config",
-        json={"commercial": {"poc_link": "export", "export_link": "import"}},
-    )
+    r = client.put("/api/simulation/solver_config",
+                   json={"commercial": {"poc_link": "export", "export_link": "import"}})
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
     assert detail["code"] == "site_connection_wrong_direction"
@@ -315,35 +246,25 @@ def test_the_solver_config_route_refuses_meter_links_the_wrong_way_round(
     assert get_solver_config()["commercial"] is None
 
 
-def test_the_route_accepts_the_right_way_round_and_keeps_the_binding_codes(
-    client, install_network
-):
+def test_the_route_accepts_the_right_way_round_and_keeps_the_binding_codes(client,
+                                                                           install_network):
     install_network(_net(), name="sc_route_ok")
-    r = client.put(
-        "/api/simulation/solver_config",
-        json={"commercial": {"poc_link": "import", "export_link": "export"}},
-    )
+    r = client.put("/api/simulation/solver_config",
+                   json={"commercial": {"poc_link": "import", "export_link": "export"}})
     assert r.status_code == 200, r.text
     # A missing Link is still the binding's own refusal (its existing code).
-    r = client.put(
-        "/api/simulation/solver_config", json={"commercial": {"poc_link": "pv"}}
-    )
-    assert (
-        r.status_code == 422
-        and r.json()["detail"]["code"] == "commercial_binding_invalid"
-    )
+    r = client.put("/api/simulation/solver_config", json={"commercial": {"poc_link": "pv"}})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "commercial_binding_invalid"
 
 
-def test_the_route_does_not_recheck_unchanged_meter_links(
-    client, install_network, monkeypatch
-):
+def test_the_route_does_not_recheck_unchanged_meter_links(client, install_network,
+                                                          monkeypatch):
     install_network(_net(), name="sc_route_same")
     body = {"commercial": {"poc_link": "import", "export_link": "export"}}
     assert client.put("/api/simulation/solver_config", json=body).status_code == 200
     calls = []
-    monkeypatch.setattr(
-        binding, "check_site_connection", lambda *a, **k: calls.append(a)
-    )
+    monkeypatch.setattr(binding, "check_site_connection",
+                        lambda *a, **k: calls.append(a))
     body["commercial"]["site_party"] = "owner"
     assert client.put("/api/simulation/solver_config", json=body).status_code == 200
     assert calls == []
@@ -352,21 +273,13 @@ def test_the_route_does_not_recheck_unchanged_meter_links(
 # ── round 1 review: non-binding 5 ──────────────────────────────────────────
 
 
-def test_an_explicit_null_clears_the_export_link_and_the_timezone(
-    client, install_network
-):
+def test_an_explicit_null_clears_the_export_link_and_the_timezone(client, install_network):
     install_network(_net(), name="sc_clear")
-    chat_tools.DISPATCHERS["set_site_connection"](
-        poc_link="import", export_link="export", timezone="UTC"
-    )
-    out = chat_tools.DISPATCHERS["set_site_connection"](
-        poc_link="import", export_link=None, timezone=None
-    )
-    assert out["commercial"] == {
-        "poc_link": "import",
-        "export_link": None,
-        "timezone": None,
-    }
+    chat_tools.DISPATCHERS["set_site_connection"](poc_link="import", export_link="export",
+                                                  timezone="UTC")
+    out = chat_tools.DISPATCHERS["set_site_connection"](poc_link="import", export_link=None,
+                                                        timezone=None)
+    assert out["commercial"] == {"poc_link": "import", "export_link": None, "timezone": None}
 
 
 def test_the_schema_says_null_clears():
@@ -380,24 +293,18 @@ def test_the_schema_says_null_clears():
 
 
 def test_a_kept_config_refused_without_a_kind_of_its_own_is_site_connection_invalid(
-    client, install_network
-):
+        client, install_network):
     """The rewrap is reachable: a kept FCA agreement on an unsaved network is
     the binding's `fca_needs_saved_project`, which has no chat kind."""
     import dataclasses
 
     from routers.simulation import _state
 
-    install_network(_net())  # unbound: no project directory
-    fca = {
-        "kind": "fca",
-        "import_cap_mw": 50.0,
-        "curtailment_hours_per_year": 100,
-        "available_from": "2030-01-01",
-    }
+    install_network(_net())          # unbound: no project directory
+    fca = {"kind": "fca", "import_cap_mw": 50.0, "curtailment_hours_per_year": 100,
+           "available_from": "2030-01-01"}
     _state["solver_config"] = dataclasses.replace(
-        _state["solver_config"], commercial={"poc_link": "import", "connection": fca}
-    )
+        _state["solver_config"], commercial={"poc_link": "import", "connection": fca})
     with pytest.raises(HTTPException) as exc:
         chat_tools.DISPATCHERS["set_site_connection"](poc_link="import")
     assert exc.value.detail["error_kind"] == "site_connection_invalid"
@@ -407,7 +314,7 @@ def test_a_kept_config_refused_without_a_kind_of_its_own_is_site_connection_inva
 def test_a_link_tagged_for_the_other_side_is_never_a_candidate_for_this_one():
     n = _net()
     n.links["eh_role"] = ""
-    n.links.loc["export", "eh_role"] = "grid_import"  # mis-tagged, named grid-side
+    n.links.loc["export", "eh_role"] = "grid_import"      # mis-tagged, named grid-side
     got = binding.site_connection_candidates(n)
     assert "export" not in got["export_link"]
     n.links.loc["import", "eh_role"] = "grid_export"
@@ -415,21 +322,15 @@ def test_a_link_tagged_for_the_other_side_is_never_a_candidate_for_this_one():
 
 
 def test_during_a_solve_the_route_refuses_in_flight_before_reading_the_links(
-    client, install_network, monkeypatch
-):
+        client, install_network, monkeypatch):
     import routers.simulation as S
 
     install_network(_net(), name="sc_route_busy")
     monkeypatch.setattr(S, "_solver_in_flight_ctx", lambda ctx: True)
-    monkeypatch.setattr(
-        binding,
-        "check_site_connection",
-        lambda *a, **k: (_ for _ in ()).throw(AssertionError("read")),
-    )
-    r = client.put(
-        "/api/simulation/solver_config",
-        json={"commercial": {"poc_link": "export", "export_link": "import"}},
-    )
+    monkeypatch.setattr(binding, "check_site_connection",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("read")))
+    r = client.put("/api/simulation/solver_config",
+                   json={"commercial": {"poc_link": "export", "export_link": "import"}})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "solver_in_flight"
 
 
@@ -447,36 +348,27 @@ def _store_root(commercial):
 
     from routers.simulation import _state
 
-    _state["solver_config"] = dataclasses.replace(
-        _state["solver_config"], commercial=commercial
-    )
+    _state["solver_config"] = dataclasses.replace(_state["solver_config"],
+                                                  commercial=commercial)
 
 
-def test_adding_an_export_link_does_not_recheck_an_unchanged_poc(
-    client, install_network
-):
+def test_adding_an_export_link_does_not_recheck_an_unchanged_poc(client, install_network):
     """A config saved before the route check: an untagged PoC into a bus
     named like the grid. Adding the export Link must not refuse the PoC."""
     install_network(_microgrid_untagged_with_spare_export(), name="sc_side_exp")
     _store_root({"poc_link": "tie_in"})
-    r = client.put(
-        "/api/simulation/solver_config",
-        json={"commercial": {"poc_link": "tie_in", "export_link": "tie_out"}},
-    )
+    r = client.put("/api/simulation/solver_config",
+                   json={"commercial": {"poc_link": "tie_in", "export_link": "tie_out"}})
     assert r.status_code == 200, r.text
-    r = client.put(
-        "/api/simulation/solver_config",
-        json={"commercial": {"poc_link": "tie_in", "export_link": "tie_out2"}},
-    )
+    r = client.put("/api/simulation/solver_config",
+                   json={"commercial": {"poc_link": "tie_in", "export_link": "tie_out2"}})
     assert r.status_code == 200, r.text
 
 
 def test_changing_the_poc_to_that_link_is_still_refused(client, install_network):
     install_network(_microgrid_untagged_with_spare_export(), name="sc_side_poc")
     _store_root({"poc_link": "tie_out", "export_link": None})
-    r = client.put(
-        "/api/simulation/solver_config", json={"commercial": {"poc_link": "tie_in"}}
-    )
+    r = client.put("/api/simulation/solver_config", json={"commercial": {"poc_link": "tie_in"}})
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["code"] == "site_connection_wrong_direction"
 
@@ -484,10 +376,8 @@ def test_changing_the_poc_to_that_link_is_still_refused(client, install_network)
 def test_the_pair_check_runs_when_either_side_changes(client, install_network):
     install_network(_microgrid_untagged_with_spare_export(), name="sc_side_pair")
     _store_root({"poc_link": "tie_in"})
-    r = client.put(
-        "/api/simulation/solver_config",
-        json={"commercial": {"poc_link": "tie_in", "export_link": "tie_in"}},
-    )
+    r = client.put("/api/simulation/solver_config",
+                   json={"commercial": {"poc_link": "tie_in", "export_link": "tie_in"}})
     # Refused (the request model already refuses one Link as both; the
     # route's pair check is the same rule behind it).
     assert r.status_code == 422, r.text
@@ -498,10 +388,9 @@ def test_check_site_connection_can_skip_a_side():
     binding.check_site_connection(n, "tie_in", "tie_out", check_poc=False)
     with pytest.raises(binding.BindingRefusal):
         binding.check_site_connection(n, "tie_in", None, check_export=False)
-    with pytest.raises(binding.BindingRefusal) as exc:  # the pair check always runs
-        binding.check_site_connection(
-            n, "tie_in", "tie_in", check_poc=False, check_export=False
-        )
+    with pytest.raises(binding.BindingRefusal) as exc:   # the pair check always runs
+        binding.check_site_connection(n, "tie_in", "tie_in", check_poc=False,
+                                      check_export=False)
     assert exc.value.code == "site_connection_invalid"
 
 
@@ -509,9 +398,8 @@ def test_a_new_poc_rechecks_the_unchanged_export_link_against_its_site_side():
     """The export Link's site-side test is a pair check: a new PoC moves the
     site side, so it runs even when only the PoC changed."""
     with pytest.raises(binding.BindingRefusal) as exc:
-        binding.check_site_connection(
-            _net(reverse_export=True), "import", "export", check_export=False
-        )
+        binding.check_site_connection(_net(reverse_export=True), "import", "export",
+                                      check_export=False)
     assert exc.value.code == "site_connection_wrong_direction"
 
 
@@ -526,7 +414,7 @@ def test_a_group_export_link_from_a_members_bus_is_on_the_site_side():
     n = v6_network()
     members = ["import", "import_b", "import_c"]
     binding.check_site_connection(n, "import", "export", group_members=members)
-    with pytest.raises(binding.BindingRefusal):  # the PoC alone does not reach poc_c
+    with pytest.raises(binding.BindingRefusal):   # the PoC alone does not reach poc_c
         binding.check_site_connection(n, "import", "export")
 
 
@@ -534,7 +422,5 @@ def test_the_route_accepts_a_group_contract_config(client, install_network):
     from tests.test_group_net_import import v6_commercial, v6_network
 
     install_network(v6_network(), name="sc_group_v6")
-    r = client.put(
-        "/api/simulation/solver_config", json={"commercial": v6_commercial()}
-    )
+    r = client.put("/api/simulation/solver_config", json={"commercial": v6_commercial()})
     assert r.status_code == 200, r.text

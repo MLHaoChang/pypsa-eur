@@ -10,7 +10,6 @@ capacity and economics roll-ups walk that store.
 
 Both callers now share `vintage_service.prune_orphaned_entries`.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -36,24 +35,16 @@ def live(install_network):
 
 def test_bounds_for_a_missing_asset_are_dropped(live):
     vintage_service.set_bounds_for_asset(
-        live,
-        "Generator",
-        "ghost",
-        {2030: {"p_nom_max": 100.0}},
+        live, "Generator", "ghost", {2030: {"p_nom_max": 100.0}},
     )
     cleanup_orphan_vintages()
-    assert "ghost" not in (live.meta or {}).get("vintage_bounds", {}).get(
-        "Generator", {}
-    )
+    assert "ghost" not in (live.meta or {}).get("vintage_bounds", {}).get("Generator", {})
 
 
 def test_bounds_for_a_live_asset_survive(live):
     # The control: the sweep must not take anything that still has an asset.
     vintage_service.set_bounds_for_asset(
-        live,
-        "Generator",
-        "G",
-        {2030: {"p_nom_max": 250.0}},
+        live, "Generator", "G", {2030: {"p_nom_max": 250.0}},
     )
     cleanup_orphan_vintages()
     bounds = (live.meta or {}).get("vintage_bounds", {}).get("Generator", {})

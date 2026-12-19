@@ -23,7 +23,6 @@ The provider is the scripted `llm_fake` installed at the seam the route
 looks up (`routers.report_jobs._provider_for_profile`), so no key and no
 network are involved.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -38,12 +37,7 @@ from fastapi import HTTPException
 
 from models.energy_hub import ReferenceDesignReport, SectionState, empty_section_map
 from models.report import Paragraph, ReportDocument, Section, Table, TableRef
-from services import (
-    chat_service,
-    chat_tools as T,
-    chat_tools_schema as S,
-    upload_service,
-)
+from services import chat_service, chat_tools as T, chat_tools_schema as S, upload_service
 from services.adequacy import eh_report as R
 from services.llm_fake import FakeProvider
 from services.llm_provider import LLMEvent
@@ -66,7 +60,6 @@ PROJECT = "report-tools"
 
 
 # ── fixtures ────────────────────────────────────────────────────────────────
-
 
 @pytest.fixture
 def project(client, api_project, project_storage_dir, session_ctx):
@@ -97,64 +90,40 @@ def _store_eh_report() -> None:
     from routers.simulation import _state
 
     sections = empty_section_map(default="skipped")
-    sections["fmea_top"] = SectionState(
-        status="ok",
-        payload={
-            "top": [
-                {
-                    "rank": 1,
-                    "mode_id": "gen:g:forced_outage",
-                    "component_class": "Generator",
-                    "name": "g",
-                    "failure_class": "A",
-                    "occurrence_per_year": 1.0,
-                    "occurrence_basis": "FOR",
-                    "severity_eur": 10.0,
-                    "criticality_eur_per_year": 10.0,
-                    "delta_eue_mwh": 0.5,
-                    "engine": "copt",
-                    "fidelity": "analytic_convolution",
-                }
-            ],
-            "classes_included": ["A"],
-            "note": "Link-primary residual risk",
-        },
-    )
+    sections["fmea_top"] = SectionState(status="ok", payload={
+        "top": [{"rank": 1, "mode_id": "gen:g:forced_outage",
+                 "component_class": "Generator", "name": "g",
+                 "failure_class": "A", "occurrence_per_year": 1.0,
+                 "occurrence_basis": "FOR", "severity_eur": 10.0,
+                 "criticality_eur_per_year": 10.0, "delta_eue_mwh": 0.5,
+                 "engine": "copt", "fidelity": "analytic_convolution"}],
+        "classes_included": ["A"], "note": "Link-primary residual risk",
+    })
     report = ReferenceDesignReport(
-        archetype="strong_grid",
-        pack_hash="p",
-        assumptions_hash="a",
-        sections=sections,
-        ens_cap_permyriad=10.0,
-        mc_lole_h=3.21,
+        archetype="strong_grid", pack_hash="p", assumptions_hash="a",
+        sections=sections, ens_cap_permyriad=10.0, mc_lole_h=3.21,
     )
     R.store_eh_report(_state, report)
 
 
 def _turn(payload: dict | str) -> dict:
     text = payload if isinstance(payload, str) else json.dumps(payload)
-    return {
-        "events": [LLMEvent(type="text_delta", text=text)],
-        "blocks": [{"type": "text", "text": text}],
-    }
+    return {"events": [LLMEvent(type="text_delta", text=text)],
+            "blocks": [{"type": "text", "text": text}]}
 
 
 def _draft(section_id: str, *paragraphs: str) -> dict:
-    return _turn(
-        {"section_id": section_id, "paragraphs": list(paragraphs), "bullets": []}
-    )
+    return _turn({"section_id": section_id, "paragraphs": list(paragraphs),
+                  "bullets": []})
 
 
 def _script() -> list[dict]:
-    return [
-        _draft(EXECUTIVE_SUMMARY_ID, "The plan meets 3.2 h/yr."),
-        _draft("fmea_top", "Generator g dominates."),
-    ]
+    return [_draft(EXECUTIVE_SUMMARY_ID, "The plan meets 3.2 h/yr."),
+            _draft("fmea_top", "Generator g dominates.")]
 
 
 def _install_provider(monkeypatch, provider):
     import routers.report_jobs as jobs
-
     monkeypatch.setattr(jobs, "_provider_for_profile", lambda profile: (provider, None))
     return provider
 
@@ -180,73 +149,44 @@ def _poll(timeout: float = 10.0) -> dict:
     raise AssertionError(f"report job never finished: {body!r}")
 
 
-def _big_doc(
-    report_id: str = "0123456789abcdef",
-    *,
-    n_sections: int = 12,
-    n_rows: int = 50,
-    paragraph: str = "Short prose for section {i}.",
-    mode: str = "generated",
-    title: str = "Big report",
-) -> ReportDocument:
+def _big_doc(report_id: str = "0123456789abcdef", *, n_sections: int = 12,
+             n_rows: int = 50, paragraph: str = "Short prose for section {i}.",
+             mode: str = "generated", title: str = "Big report") -> ReportDocument:
     sections = [
-        Section(
-            section_id=f"s{i}",
-            heading=f"Section {i}",
-            source="llm",
-            status="ok",
-            blocks=[
-                Paragraph(md=paragraph.format(i=i)),
-                TableRef(table_id="big" if i == 0 else f"t{i}", caption=f"T{i}"),
-            ],
-        )
+        Section(section_id=f"s{i}", heading=f"Section {i}", source="llm", status="ok",
+                blocks=[Paragraph(md=paragraph.format(i=i)),
+                        TableRef(table_id="big" if i == 0 else f"t{i}", caption=f"T{i}")])
         for i in range(n_sections)
     ]
-    tables = {
-        "big": Table(
-            table_id="big",
-            columns=["rank", "mode", "value"],
-            rows=[[str(r), f"mode-{r}", f"{r}.0"] for r in range(n_rows)],
-            caption="The big one",
-        )
-    }
+    tables = {"big": Table(table_id="big", columns=["rank", "mode", "value"],
+                           rows=[[str(r), f"mode-{r}", f"{r}.0"] for r in range(n_rows)],
+                           caption="The big one")}
     for i in range(1, n_sections):
         tables[f"t{i}"] = Table(table_id=f"t{i}", columns=["k", "v"], rows=[["a", "1"]])
     return ReportDocument(
-        report_id=report_id,
-        version=1,
-        title=title,
-        created_at="2026-09-28T10:00:00+00:00",
-        evidence_hash="a" * 64,
-        profile_id="fake-profile",
-        model="fake-model",
-        mode=mode,
-        sections=sections,
-        tables=tables,
-        figures={},
+        report_id=report_id, version=1, title=title,
+        created_at="2026-09-28T10:00:00+00:00", evidence_hash="a" * 64,
+        profile_id="fake-profile", model="fake-model", mode=mode,
+        sections=sections, tables=tables, figures={},
     )
 
 
 # ── registration ────────────────────────────────────────────────────────────
-
 
 def test_every_report_tool_is_registered_with_its_tier():
     for name, tier in REPORT_TOOLS.items():
         assert any(t["name"] == name for t in S.TOOLS), f"{name} missing from TOOLS"
         assert callable(T.DISPATCHERS.get(name)), f"{name} missing from DISPATCHERS"
         assert name in S.TOOL_ROUTES, f"{name} missing from TOOL_ROUTES"
-        assert S.safety_tier_for(name) == tier, (
-            f"{name}: tier {S.safety_tier_for(name)}"
-        )
+        assert S.safety_tier_for(name) == tier, f"{name}: tier {S.safety_tier_for(name)}"
 
 
 def test_every_report_tool_maps_to_a_real_report_route():
     for name in REPORT_TOOLS:
         routes = S.TOOL_ROUTES[name]
         assert routes and all(isinstance(r, tuple) for r in routes), f"{name}: {routes}"
-        assert all(
-            path.startswith("/api/projects/{name}/reports") for _m, path in routes
-        ), f"{name}: {routes}"
+        assert all(path.startswith("/api/projects/{name}/reports") for _m, path in routes), (
+            f"{name}: {routes}")
 
 
 def test_schema_optional_fields_all_have_python_defaults():
@@ -257,8 +197,7 @@ def test_schema_optional_fields_all_have_python_defaults():
             assert field in sig.parameters, f"{name}: {field!r} is not a parameter"
             if field not in sch["required"]:
                 assert sig.parameters[field].default is not inspect.Parameter.empty, (
-                    f"{name}: optional {field!r} has no Python default"
-                )
+                    f"{name}: optional {field!r} has no Python default")
 
 
 def test_the_report_tools_are_not_lock_gated_by_the_chat_seam():
@@ -275,16 +214,12 @@ def test_system_prompt_routes_a_document_to_generate_report_and_a_summary_to_bui
 
 def test_chatbot_md_documents_every_report_tool():
     import pathlib
-
-    text = (pathlib.Path(__file__).resolve().parents[2] / "CHATBOT.md").read_text(
-        "utf-8"
-    )
+    text = (pathlib.Path(__file__).resolve().parents[2] / "CHATBOT.md").read_text("utf-8")
     for name in REPORT_TOOLS:
         assert f"`{name}`" in text, f"CHATBOT.md does not document {name}"
 
 
 # ── generate → status → done ────────────────────────────────────────────────
-
 
 def test_status_before_any_run_is_no_data_and_abort_is_not_found(project):
     st = T.get_report_status()
@@ -300,8 +235,7 @@ def test_generate_report_runs_to_done_through_the_dispatchers(project, monkeypat
     provider = _install_provider(monkeypatch, FakeProvider(_script()))
 
     started = T.DISPATCHERS["generate_report"](
-        title="Client report", sections=[EXECUTIVE_SUMMARY_ID, "fmea_top"]
-    )
+        title="Client report", sections=[EXECUTIVE_SUMMARY_ID, "fmea_top"])
     assert started["status"] == "running"
     rid = started["report_id"]
     assert "get_report_status" in started["message"]
@@ -317,7 +251,7 @@ def test_generate_report_runs_to_done_through_the_dispatchers(project, monkeypat
     assert [m["report_id"] for m in listed] == [rid]
     assert listed[0]["mode"] == "generated" and listed[0]["latest_version"] == 1
 
-    doc = T.DISPATCHERS["get_report"]()  # default: the newest report
+    doc = T.DISPATCHERS["get_report"]()          # default: the newest report
     assert len(json.dumps(doc, default=str)) < 4000
     assert doc["report_id"] == rid and doc["version"] == 1
     assert doc["mode"] == "generated" and doc["title"] == "Client report"
@@ -334,15 +268,10 @@ def test_generate_report_runs_to_done_through_the_dispatchers(project, monkeypat
     assert "blocks" not in by_id["copt"] and by_id["copt"]["source"] == "code"
     summary = by_id[EXECUTIVE_SUMMARY_ID]
     assert summary["source"] == "llm" and "blocks" in summary
-    assert summary["blocks"][0] == {
-        "type": "paragraph",
-        "md": "The plan meets 3.2 h/yr.",
-    }
+    assert summary["blocks"][0] == {"type": "paragraph", "md": "The plan meets 3.2 h/yr."}
     assert summary["audit"] == {"unverified": [], "verified": ["3.2 h/yr"]}
     assert by_id["fmea_top"]["source"] == "llm" and "blocks" not in by_id["fmea_top"]
-    assert by_id["fmea_top"]["paragraphs"] == 1 and by_id["fmea_top"]["figures"] == [
-        "fmea_pareto"
-    ]
+    assert by_id["fmea_top"]["paragraphs"] == 1 and by_id["fmea_top"]["figures"] == ["fmea_pareto"]
 
     # One section at a time is always in full.
     one = T.get_report(rid, section_id="fmea_top")
@@ -358,35 +287,27 @@ def test_generate_report_runs_to_done_through_the_dispatchers(project, monkeypat
     assert T.get_report(rid, section_id=EXECUTIVE_SUMMARY_ID)["sections"] == [summary]
 
 
-def test_generate_report_with_an_empty_section_list_means_the_default(
-    project, monkeypatch
-):
+def test_generate_report_with_an_empty_section_list_means_the_default(project, monkeypatch):
     """A model that passes `sections: []` means "all of them", not a 422."""
     _store_eh_report()
     import routers.report_jobs as jobs
-
     seen: dict = {}
 
     def fake_start(project, **kwargs):
         seen.update(kwargs)
         return "0123456789abcdef"
-
     monkeypatch.setattr(jobs, "_start", fake_start)
     _install_provider(monkeypatch, FakeProvider([]))
     assert T.generate_report(sections=[])["report_id"] == "0123456789abcdef"
     assert seen["sections"] is None
 
 
-def test_a_second_generate_while_running_is_in_flight_and_abort_ends_it(
-    project, monkeypatch
-):
+def test_a_second_generate_while_running_is_in_flight_and_abort_ends_it(project, monkeypatch):
     _store_eh_report()
     hold = threading.Event()
     _install_provider(monkeypatch, _Holding(_script(), hold))
     try:
-        rid = T.generate_report(sections=[EXECUTIVE_SUMMARY_ID, "fmea_top"])[
-            "report_id"
-        ]
+        rid = T.generate_report(sections=[EXECUTIVE_SUMMARY_ID, "fmea_top"])["report_id"]
         with pytest.raises(HTTPException) as exc:
             T.generate_report()
         assert exc.value.status_code == 409
@@ -405,7 +326,6 @@ def test_a_second_generate_while_running_is_in_flight_and_abort_ends_it(
 
 def test_no_evidence_and_seam_errors_pass_through(project, monkeypatch):
     import routers.report_jobs as jobs
-
     monkeypatch.setattr(jobs, "_current_study_report", lambda: None)
     _install_provider(monkeypatch, FakeProvider([]))
     with pytest.raises(HTTPException) as exc:
@@ -413,16 +333,13 @@ def test_no_evidence_and_seam_errors_pass_through(project, monkeypatch):
     assert exc.value.status_code == 400
     assert exc.value.detail["error_kind"] == "no_evidence"
 
-    monkeypatch.setattr(
-        jobs, "_provider_for_profile", lambda profile: (None, "missing_api_key")
-    )
+    monkeypatch.setattr(jobs, "_provider_for_profile", lambda profile: (None, "missing_api_key"))
     with pytest.raises(HTTPException) as exc:
         T.generate_report()
     assert exc.value.detail["error_kind"] == "missing_api_key"
 
 
 # ── reading ─────────────────────────────────────────────────────────────────
-
 
 def test_get_report_with_no_reports_names_generate_report(project):
     assert T.list_reports() == []
@@ -456,23 +373,16 @@ def test_get_report_fits_the_cap_on_twelve_sections_and_a_fifty_row_table(projec
     doc = T.get_report("0123456789abcdef")
     assert len(json.dumps(doc, default=str)) < 4000
     assert len(doc["sections"]) == 12
-    assert doc["sections"][3]["blocks"][0] == {
-        "type": "paragraph",
-        "md": "Short prose for section 3.",
-    }
+    assert doc["sections"][3]["blocks"][0] == {"type": "paragraph",
+                                               "md": "Short prose for section 3."}
     big = doc["sections"][0]["blocks"][1]
-    assert big == {
-        "type": "table",
-        "table_id": "big",
-        "columns": ["rank", "mode", "value"],
-        "n_rows": 50,
-        "caption": "T0",
-    }
+    assert big == {"type": "table", "table_id": "big", "columns": ["rank", "mode", "value"],
+                   "n_rows": 50, "caption": "T0"}
     assert "get_report_table" in doc["message"]
 
 
 def test_get_report_degrades_to_an_outline_when_the_prose_alone_would_not_fit(project):
-    long = "Section {i}: " + "x" * 900
+    long = ("Section {i}: " + "x" * 900)
     store.create_report(project, _big_doc(paragraph=long))
     doc = T.get_report("0123456789abcdef")
     assert len(json.dumps(doc, default=str)) < 4000
@@ -502,11 +412,7 @@ def test_get_report_table_pages_the_rows(project):
     page = T.DISPATCHERS["get_report_table"]("0123456789abcdef", "big", limit=20)
     assert page["table_id"] == "big" and page["columns"] == ["rank", "mode", "value"]
     assert page["caption"] == "The big one"
-    assert (
-        page["total_count"] == 50
-        and page["returned"] == 20
-        and page["has_more"] is True
-    )
+    assert page["total_count"] == 50 and page["returned"] == 20 and page["has_more"] is True
     assert page["items"][0] == ["0", "mode-0", "0.0"]
     last = T.get_report_table("0123456789abcdef", "big", offset=40, limit=20)
     assert last["returned"] == 10 and last["has_more"] is False
@@ -520,22 +426,15 @@ def test_get_report_table_pages_the_rows(project):
 
 # ── regenerate ──────────────────────────────────────────────────────────────
 
-
-def test_regenerate_section_saves_version_2_through_the_dispatchers(
-    project, monkeypatch
-):
+def test_regenerate_section_saves_version_2_through_the_dispatchers(project, monkeypatch):
     _store_eh_report()
     _install_provider(monkeypatch, FakeProvider(_script()))
     rid = T.generate_report(sections=[EXECUTIVE_SUMMARY_ID, "fmea_top"])["report_id"]
     assert _poll()["status"] == "done"
 
-    provider = _install_provider(
-        monkeypatch,
-        FakeProvider([_draft("fmea_top", "Generator g dominates, said shorter.")]),
-    )
-    started = T.DISPATCHERS["regenerate_report_section"](
-        rid, "fmea_top", instruction="shorter"
-    )
+    provider = _install_provider(monkeypatch, FakeProvider([
+        _draft("fmea_top", "Generator g dominates, said shorter.")]))
+    started = T.DISPATCHERS["regenerate_report_section"](rid, "fmea_top", instruction="shorter")
     assert started["status"] == "running" and started["report_id"] == rid
     assert "get_report_status" in started["message"]
     body = _poll()
@@ -544,9 +443,7 @@ def test_regenerate_section_saves_version_2_through_the_dispatchers(
     v2 = T.get_report(rid, section_id="fmea_top")
     v1 = T.get_report(rid, version=1, section_id="fmea_top")
     assert v2["version"] == 2 and v1["version"] == 1
-    assert (
-        v2["sections"][0]["blocks"][0]["md"] == "Generator g dominates, said shorter."
-    )
+    assert v2["sections"][0]["blocks"][0]["md"] == "Generator g dominates, said shorter."
     assert v1["sections"][0]["blocks"][0]["md"] == "Generator g dominates."
     # The summary is untouched between the versions.
     s2 = T.get_report(rid, section_id=EXECUTIVE_SUMMARY_ID)["sections"]
@@ -560,7 +457,6 @@ def test_regenerate_section_saves_version_2_through_the_dispatchers(
 
 # ── export and delete ───────────────────────────────────────────────────────
 
-
 def _current(doc):
     """The doc as written from the project's evidence now, so its export is not stale (LC48B-STALE-1)."""
     doc.evidence_hash = T.get_report_evidence_hash()["evidence_hash"]
@@ -569,22 +465,18 @@ def _current(doc):
 
 def test_export_report_docx_returns_an_agent_export_chip(project):
     store.create_report(project, _current(_big_doc()))
-    meta = T.DISPATCHERS["export_report_docx"]()  # default: the newest report
+    meta = T.DISPATCHERS["export_report_docx"]()       # default: the newest report
     assert meta["kind"] == "agent_export"
     assert meta["filename"] == "report_0123456789abcdef_v1.docx"
     assert meta["mime"].startswith("application/vnd.openxmlformats")
     assert meta["size"] > 0 and "file strip" in meta["message"]
-    blob = upload_service.get_upload_bytes(
-        PROJECT, meta["file_id"], project_dir=project
-    )
+    blob = upload_service.get_upload_bytes(PROJECT, meta["file_id"], project_dir=project)
     text = "\n".join(p.text for p in Document(io.BytesIO(blob)).paragraphs)
     assert "Big report" in text and "Section 3" in text
 
     # A byte-identical .docx is a dedup hit in the upload store (the first
     # chip comes back), so the named export is of a second report.
-    store.create_report(
-        project, _current(_big_doc("fedcba9876543210", title="Second report"))
-    )
+    store.create_report(project, _current(_big_doc("fedcba9876543210", title="Second report")))
     named = T.export_report_docx("fedcba9876543210", filename="client-report")
     assert named["filename"] == "client-report.docx"
     assert named["report_id"] == "fedcba9876543210"
@@ -605,9 +497,7 @@ def test_export_with_no_reports_names_generate_report(project):
 def test_delete_report_removes_it(project):
     store.create_report(project, _big_doc())
     assert T.DISPATCHERS["delete_report"]("0123456789abcdef") == {
-        "deleted": True,
-        "report_id": "0123456789abcdef",
-    }
+        "deleted": True, "report_id": "0123456789abcdef"}
     assert T.list_reports() == []
     with pytest.raises(HTTPException) as exc:
         T.delete_report("0123456789abcdef")
@@ -633,47 +523,28 @@ def test_out_of_range_n_is_denied_before_any_handler_runs():
     from harness import guards
 
     for bad in (0, 11, -1):
-        denied = guards.check(
-            "generate_report", {"variant": "top_npv", "n": bad}, "execution"
-        )
+        denied = guards.check("generate_report", {"variant": "top_npv", "n": bad}, "execution")
         assert denied is not None and "n" in denied[1], bad
-    assert (
-        guards.check("generate_report", {"variant": "top_npv", "n": 3}, "execution")
-        is None
-    )
+    assert guards.check("generate_report", {"variant": "top_npv", "n": 3}, "execution") is None
 
 
 def test_list_report_variants_returns_the_routes_payload(project):
     from services.chat_dispatchers.report_variants import list_report_variants
-
     out = list_report_variants()
     assert out["study_id"] is None
-    assert (
-        out["rankable_npv"] == 0 and out["rankable_irr"] == 0 and out["stale"] is False
-    )
+    assert out["rankable_npv"] == 0 and out["rankable_irr"] == 0 and out["stale"] is False
 
 
-def test_generate_report_forwards_the_variant_and_a_422_reaches_the_model(
-    project, monkeypatch
-):
+def test_generate_report_forwards_the_variant_and_a_422_reaches_the_model(project, monkeypatch):
     import routers.studies as studies
-
     seen: dict = {}
 
     def fake_ranking(project, sid, db, variant, n):
         seen.update(study_id=sid, variant=variant, n=n)
-        raise HTTPException(
-            422,
-            {
-                "error_kind": "report_variant_too_few_options",
-                "message": "No compared options.",
-            },
-        )
-
+        raise HTTPException(422, {"error_kind": "report_variant_too_few_options",
+                                  "message": "No compared options."})
     monkeypatch.setattr(studies, "ranking_for_study", fake_ranking)
-    monkeypatch.setattr(
-        studies, "report_variants", lambda project, db: {"study_id": "s1"}
-    )
+    monkeypatch.setattr(studies, "report_variants", lambda project, db: {"study_id": "s1"})
     _install_provider(monkeypatch, FakeProvider([]))
     _store_eh_report()
     with pytest.raises(HTTPException) as exc:
@@ -698,12 +569,9 @@ def test_an_unknown_study_id_is_refused(project, monkeypatch):
 def test_empty_variant_and_study_id_mean_the_standard_report(project, monkeypatch):
     """A model that passes "" for the optional variant fields means "none", not a 422."""
     import routers.report_jobs as jobs
-
     _store_eh_report()
     seen: dict = {}
-    monkeypatch.setattr(
-        jobs, "_start", lambda project, **kw: seen.update(kw) or "0123456789abcdef"
-    )
+    monkeypatch.setattr(jobs, "_start", lambda project, **kw: seen.update(kw) or "0123456789abcdef")
     _install_provider(monkeypatch, FakeProvider([]))
     assert T.generate_report(variant="", study_id="")["report_id"] == "0123456789abcdef"
     assert seen.get("option_ranking") is None
@@ -719,11 +587,7 @@ def test_generate_report_forwards_the_participant(project, monkeypatch):
     def fake_route(handler, body=None, **_kw):
         seen["body"] = body
         return {"status": "running", "report_id": "r1"}
-
     monkeypatch.setattr(T, "_route", fake_route)
     T.generate_report(variant="per_participant", participant="dso")
     assert isinstance(seen["body"], rj.GenerateReportBody)
-    assert (seen["body"].variant, seen["body"].participant) == (
-        "per_participant",
-        "dso",
-    )
+    assert (seen["body"].variant, seen["body"].participant) == ("per_participant", "dso")

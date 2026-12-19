@@ -8,7 +8,6 @@ service boundary with an anchored regex, as upload ids are, so a path can only
 ever be joined from a 16-hex-character token; an unreadable `meta.json` is
 skipped with one warning rather than hiding every other report.
 """
-
 from __future__ import annotations
 
 import json
@@ -24,25 +23,12 @@ from services.reports import store
 
 def _doc(report_id: str = "0123456789abcdef", title: str = "Report") -> ReportDocument:
     return ReportDocument(
-        report_id=report_id,
-        version=1,
-        title=title,
-        created_at="2026-09-28T10:00:00+00:00",
-        evidence_hash="a" * 64,
-        profile_id=None,
-        model=None,
-        mode="evidence_only",
-        sections=[
-            Section(
-                section_id="s",
-                heading="S",
-                source="code",
-                status="ok",
-                blocks=[Paragraph(md="v1 text")],
-            )
-        ],
-        tables={},
-        figures={},
+        report_id=report_id, version=1, title=title,
+        created_at="2026-09-28T10:00:00+00:00", evidence_hash="a" * 64,
+        profile_id=None, model=None, mode="evidence_only",
+        sections=[Section(section_id="s", heading="S", source="code", status="ok",
+                          blocks=[Paragraph(md="v1 text")])],
+        tables={}, figures={},
     )
 
 
@@ -56,7 +42,6 @@ def project_dir(tmp_path: pathlib.Path) -> pathlib.Path:
 
 # ── ids ─────────────────────────────────────────────────────────────────────
 
-
 def test_new_report_id_is_sixteen_lowercase_hex_and_fresh():
     a, b = store.new_report_id(), store.new_report_id()
     assert re.fullmatch(store.REPORT_ID_RE, a)
@@ -64,23 +49,11 @@ def test_new_report_id_is_sixteen_lowercase_hex_and_fresh():
     assert a != b
 
 
-@pytest.mark.parametrize(
-    "bad",
-    [
-        "..",
-        "../x",
-        "0123456789abcde/",
-        "a/b",
-        "0123456789abcde",  # 15 chars
-        "0123456789abcdef0",
-        "0123456789ABCDEF",
-        "0123456789abcdef\n",
-        "",
-        "0123456789abcdeg",
-        None,
-        42,
-    ],
-)
+@pytest.mark.parametrize("bad", [
+    "..", "../x", "0123456789abcde/", "a/b", "0123456789abcde",       # 15 chars
+    "0123456789abcdef0", "0123456789ABCDEF", "0123456789abcdef\n",
+    "", "0123456789abcdeg", None, 42,
+])
 def test_a_malformed_id_is_refused_before_any_path_is_joined(project_dir, bad):
     with pytest.raises(store.InvalidReportId):
         store.load_report(project_dir, bad)
@@ -111,13 +84,11 @@ def test_an_accepted_id_is_rebuilt_from_the_alphabet_and_equals_the_input():
         out = store.validate_figure_id(fid)
         assert out == fid
     assert set("0123456789abcdef") <= set(store._ID_ALPHABET)
-    assert set(
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
-    ) <= set(store._ID_ALPHABET)
+    assert set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") \
+        <= set(store._ID_ALPHABET)
 
 
 # ── create / save / load ────────────────────────────────────────────────────
-
 
 def test_create_writes_meta_and_v1(project_dir):
     meta = store.create_report(project_dir, _doc())
@@ -148,19 +119,10 @@ def test_save_version_bumps_and_never_overwrites(project_dir):
     store.create_report(project_dir, _doc())
     v1_bytes = (project_dir / "reports" / "0123456789abcdef" / "v1.json").read_bytes()
 
-    doc2 = _doc().model_copy(
-        update={
-            "sections": [
-                Section(
-                    section_id="s",
-                    heading="S",
-                    source="llm",
-                    status="ok",
-                    blocks=[Paragraph(md="v2 text")],
-                )
-            ],
-        }
-    )
+    doc2 = _doc().model_copy(update={
+        "sections": [Section(section_id="s", heading="S", source="llm", status="ok",
+                             blocks=[Paragraph(md="v2 text")])],
+    })
     # The caller does not pick the number: whatever `version` it carries, the
     # store assigns latest + 1 and echoes it.
     doc2.version = 1
@@ -169,11 +131,7 @@ def test_save_version_bumps_and_never_overwrites(project_dir):
     assert store.save_version(project_dir, doc3) == 3
 
     rdir = project_dir / "reports" / "0123456789abcdef"
-    assert sorted(p.name for p in rdir.glob("v*.json")) == [
-        "v1.json",
-        "v2.json",
-        "v3.json",
-    ]
+    assert sorted(p.name for p in rdir.glob("v*.json")) == ["v1.json", "v2.json", "v3.json"]
     assert (rdir / "v1.json").read_bytes() == v1_bytes
     assert json.loads((rdir / "v2.json").read_text(encoding="utf-8"))["version"] == 2
     meta = store.load_meta(project_dir, "0123456789abcdef")
@@ -187,7 +145,7 @@ def test_save_version_refuses_a_stray_file_at_the_next_number(project_dir):
     """
     store.create_report(project_dir, _doc())
     rdir = project_dir / "reports" / "0123456789abcdef"
-    (rdir / "v2.json").write_text('{"stray": true}', encoding="utf-8")
+    (rdir / "v2.json").write_text("{\"stray\": true}", encoding="utf-8")
     # The store looks at the files, not only the meta, so the next number is 3.
     assert store.save_version(project_dir, _doc()) == 3
     assert json.loads((rdir / "v2.json").read_text(encoding="utf-8")) == {"stray": True}
@@ -195,19 +153,10 @@ def test_save_version_refuses_a_stray_file_at_the_next_number(project_dir):
 
 def test_load_latest_and_specific_versions(project_dir):
     store.create_report(project_dir, _doc())
-    doc2 = _doc().model_copy(
-        update={
-            "sections": [
-                Section(
-                    section_id="s",
-                    heading="S",
-                    source="llm",
-                    status="ok",
-                    blocks=[Paragraph(md="v2 text")],
-                )
-            ],
-        }
-    )
+    doc2 = _doc().model_copy(update={
+        "sections": [Section(section_id="s", heading="S", source="llm", status="ok",
+                             blocks=[Paragraph(md="v2 text")])],
+    })
     store.save_version(project_dir, doc2)
 
     latest = store.load_report(project_dir, "0123456789abcdef")
@@ -239,15 +188,12 @@ def test_missing_report_is_not_found(project_dir):
 
 # ── list / delete ───────────────────────────────────────────────────────────
 
-
 def test_list_is_newest_first_and_empty_without_a_reports_dir(project_dir):
     assert store.list_reports(project_dir) == []
     older = _doc("aaaaaaaaaaaaaaaa", "older").model_copy(
-        update={"created_at": "2026-09-28T09:00:00+00:00"}
-    )
+        update={"created_at": "2026-09-28T09:00:00+00:00"})
     newer = _doc("bbbbbbbbbbbbbbbb", "newer").model_copy(
-        update={"created_at": "2026-09-28T11:00:00+00:00"}
-    )
+        update={"created_at": "2026-09-28T11:00:00+00:00"})
     store.create_report(project_dir, older)
     store.create_report(project_dir, newer)
     assert [m.title for m in store.list_reports(project_dir)] == ["newer", "older"]
@@ -280,15 +226,11 @@ def test_delete_removes_the_directory_and_nothing_else(project_dir):
 
 # ── figures ─────────────────────────────────────────────────────────────────
 
-
 def test_write_and_resolve_a_figure(project_dir):
     store.create_report(project_dir, _doc())
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
     path = store.write_figure(project_dir, "0123456789abcdef", "fmea_pareto", png)
-    assert (
-        path
-        == project_dir / "reports" / "0123456789abcdef" / "figures" / "fmea_pareto.png"
-    )
+    assert path == project_dir / "reports" / "0123456789abcdef" / "figures" / "fmea_pareto.png"
     assert path.read_bytes() == png
     assert store.figure_path(project_dir, "0123456789abcdef", "fmea_pareto") == path
     assert not list(path.parent.glob("*.tmp"))
@@ -313,7 +255,6 @@ def test_an_unknown_figure_is_not_found(project_dir):
 
 # ── WP6: the job's `generation` object survives a later save_version ─────────
 
-
 def test_generation_meta_survives_save_version_and_is_listed(project_dir):
     """
     WP3 writes `generation{repairs, prose_failures, …}` into `meta.json`
@@ -324,13 +265,8 @@ def test_generation_meta_survives_save_version_and_is_listed(project_dir):
     path = project_dir / "reports" / "0123456789abcdef" / "meta.json"
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert raw["generation"] is None
-    generation = {
-        "repairs": 1,
-        "prose_failures": [{"section_id": "s", "reason": "no_json"}],
-        "sections": ["s"],
-        "language": "en",
-        "aborted": False,
-    }
+    generation = {"repairs": 1, "prose_failures": [{"section_id": "s", "reason": "no_json"}],
+                  "sections": ["s"], "language": "en", "aborted": False}
     raw["generation"] = generation
     path.write_text(json.dumps(raw), encoding="utf-8")
 
@@ -346,7 +282,6 @@ def test_generation_meta_survives_save_version_and_is_listed(project_dir):
 
 # ── WP11: the template binding and the mapping plan survive save_version ─────
 
-
 def test_template_fields_and_mapping_plan_survive_save_version(project_dir):
     """
     `ReportMeta.template_mode`, `template_language` and `mapping_plan` are
@@ -358,27 +293,11 @@ def test_template_fields_and_mapping_plan_survive_save_version(project_dir):
     meta = store.load_meta(project_dir, "0123456789abcdef")
     assert meta.template_mode is None and meta.template_language is None
     assert meta.mapping_plan is None
-    plan = {
-        "entries": [
-            {
-                "heading_index": 5,
-                "action": "keep",
-                "new_text": None,
-                "section_ids": ["s"],
-            }
-        ],
-        "inserted": [],
-        "placeholders": {},
-        "unmapped_sections": [],
-        "notes": [],
-    }
-    updated = store.update_meta(
-        project_dir,
-        "0123456789abcdef",
-        template_mode="untagged",
-        template_language="de",
-        mapping_plan=plan,
-    )
+    plan = {"entries": [{"heading_index": 5, "action": "keep", "new_text": None,
+                         "section_ids": ["s"]}],
+            "inserted": [], "placeholders": {}, "unmapped_sections": [], "notes": []}
+    updated = store.update_meta(project_dir, "0123456789abcdef", template_mode="untagged",
+                                template_language="de", mapping_plan=plan)
     assert updated.template_mode == "untagged" and updated.template_language == "de"
     assert updated.mapping_plan == plan
     assert store.load_meta(project_dir, "0123456789abcdef").mapping_plan == plan
@@ -394,13 +313,8 @@ def test_template_fields_and_mapping_plan_survive_save_version(project_dir):
 
     # Clearing goes through the same helper and is honoured explicitly (None
     # is a value here, not "leave as is").
-    cleared = store.update_meta(
-        project_dir,
-        "0123456789abcdef",
-        template_mode=None,
-        template_language=None,
-        mapping_plan=None,
-    )
+    cleared = store.update_meta(project_dir, "0123456789abcdef", template_mode=None,
+                                template_language=None, mapping_plan=None)
     assert cleared.template_mode is None and cleared.mapping_plan is None
     assert cleared.latest_version == 2
     with pytest.raises(store.ReportNotFound):
@@ -417,13 +331,9 @@ def test_roundtrip_file_id_survives_save_version(project_dir):
     `save_version` (the regenerate that follows a round trip) dropped it.
     """
     store.create_report(project_dir, _doc())
-    updated = store.update_meta(
-        project_dir, "0123456789abcdef", roundtrip_file_id="fedcba9876543210"
-    )
+    updated = store.update_meta(project_dir, "0123456789abcdef",
+                                roundtrip_file_id="fedcba9876543210")
     assert updated.roundtrip_file_id == "fedcba9876543210"
     assert store.save_version(project_dir, _doc()) == 2
-    assert (
-        store.load_meta(project_dir, "0123456789abcdef").roundtrip_file_id
-        == "fedcba9876543210"
-    )
+    assert store.load_meta(project_dir, "0123456789abcdef").roundtrip_file_id == "fedcba9876543210"
     assert store.list_reports(project_dir)[0].roundtrip_file_id == "fedcba9876543210"

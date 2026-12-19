@@ -9,7 +9,6 @@ curtailment hours are a stress condition on the PoC LINK, so the schema gains a
 Link slot with the same validate / mutate / undo discipline. It is a small,
 disclosed extension, not a new kind.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -33,30 +32,18 @@ def _net() -> pypsa.Network:
 
 
 def _entry(**links):
-    return {
-        "id": "fca_import",
-        "kind": "profiles",
-        "frequency_per_year": 1.0,
-        "links_p_max_pu": links or {"import": [1, 1, 0, 0, 1, 1]},
-    }
+    return {"id": "fca_import", "kind": "profiles", "frequency_per_year": 1.0,
+            "links_p_max_pu": links or {"import": [1, 1, 0, 0, 1, 1]}}
 
 
 def test_a_links_slot_validates_and_round_trips(tmp_path):
     ST.save_scenarios(tmp_path, [_entry()])
-    assert ST.load_scenarios(tmp_path)[0]["links_p_max_pu"] == {
-        "import": [1, 1, 0, 0, 1, 1]
-    }
+    assert ST.load_scenarios(tmp_path)[0]["links_p_max_pu"] == {"import": [1, 1, 0, 0, 1, 1]}
 
 
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"import": []},
-        {"import": [1, "x"]},
-        {"import": [1, float("nan")]},
-        ["import"],
-    ],
-)
+@pytest.mark.parametrize("bad", [
+    {"import": []}, {"import": [1, "x"]}, {"import": [1, float("nan")]}, ["import"],
+])
 def test_a_malformed_links_slot_is_refused(tmp_path, bad):
     sc = _entry()
     sc["links_p_max_pu"] = bad
@@ -79,9 +66,7 @@ def test_a_links_only_entry_is_ready_and_matched_to_the_horizon():
 
 def test_mutate_sets_link_availability_and_undo_restores_it():
     n = _net()
-    undo = ST._profiles_mutate(
-        _entry(**{"import": [1, 1, 0, 0, 1, 1], "shaped": [0.2] * N})
-    )(n)
+    undo = ST._profiles_mutate(_entry(**{"import": [1, 1, 0, 0, 1, 1], "shaped": [0.2] * N}))(n)
     assert n.links_t.p_max_pu["import"].tolist() == [1, 1, 0, 0, 1, 1]
     assert n.links_t.p_max_pu["shaped"].tolist() == [0.2] * N
     undo()

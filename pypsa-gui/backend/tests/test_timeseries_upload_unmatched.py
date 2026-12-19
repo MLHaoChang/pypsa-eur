@@ -18,7 +18,6 @@ mode reached by a different route.
 The chat tool `upload_timeseries` is the caller that pays most: an agent that
 mistypes an asset name used to get a success dict back.
 """
-
 from __future__ import annotations
 
 import io
@@ -51,14 +50,9 @@ def _csv(cols: list[str], snapshots) -> UploadFile:
 
 def _upload(component, attribute, cols, snapshots):
     import asyncio
-
-    return asyncio.run(
-        upload_timeseries(
-            component=component,
-            attribute=attribute,
-            file=_csv(cols, snapshots),
-        )
-    )
+    return asyncio.run(upload_timeseries(
+        component=component, attribute=attribute, file=_csv(cols, snapshots),
+    ))
 
 
 @pytest.fixture

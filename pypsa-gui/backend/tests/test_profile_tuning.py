@@ -46,15 +46,11 @@ def test_untuned_generation_matches_master(technology):
         assert actual.dtype == expected.dtype
         np.testing.assert_array_equal(np.isnan(actual), np.isnan(expected))
         np.testing.assert_allclose(
-            actual,
-            expected,
-            rtol=1e-9,
-            atol=0,
-            equal_nan=False,
+            actual, expected,
+            rtol=1e-9, atol=0, equal_nan=False,
         )
     pd.testing.assert_index_equal(
-        result.series.index,
-        pd.date_range("2023-01-01", periods=8760, freq="h"),
+        result.series.index, pd.date_range("2023-01-01", periods=8760, freq="h"),
     )
     pd.testing.assert_index_equal(result.series.columns, pd.Index(["g"], dtype=object))
     assert result.meta == {

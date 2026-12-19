@@ -6,7 +6,6 @@ tables, so the frequency tables never reached the model. ``table`` names one by
 id; the ids come from one constant that the schema enum, the description and
 the refusal all read.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -15,15 +14,9 @@ from fastapi import HTTPException
 from services import campus_island_report as cir
 from services import chat_tools
 from services.chat_tools_schema import TOOLS
-
 # The hub builder is another file's fixture; imported, not edited.
 from tests.test_lc06_d16_frequency_events import (  # noqa: F401
-    P,
-    _network,
-    _sidecar,
-    make_hub,
-    user_and_db,
-)
+    P, _network, _sidecar, make_hub, user_and_db)
 
 
 def _tool() -> dict:
@@ -43,20 +36,9 @@ def test_schema_enum_description_and_constant_agree():
 
 
 def test_the_id_literal_matches_the_builders_title_maps():
-    derived = [
-        *(f"static_{k}" for k in cir._STATIC_TITLES),
-        *(f"freq_{k}" for k in cir._FREQ_TITLES),
-    ]
-    fixed = [
-        "requirements",
-        "units",
-        "costs",
-        "binding",
-        "facts",
-        "island_hours",
-        "static_summary",
-        "freq_summary",
-    ]
+    derived = [*(f"static_{k}" for k in cir._STATIC_TITLES), *(f"freq_{k}" for k in cir._FREQ_TITLES)]
+    fixed = ["requirements", "units", "costs", "binding", "facts", "island_hours",
+             "static_summary", "freq_summary"]
     assert sorted(cir.TABLE_IDS) == sorted(fixed + derived)
 
 
@@ -86,9 +68,7 @@ def test_without_table_the_answer_is_the_same_two_tables_plus_the_ids(make_hub):
     assert out["table_ids"] == ids
 
 
-@pytest.mark.parametrize(
-    "bad", ["nope", "", "FREQ_EVENTS", " freq_events", 5, ["freq_events"]]
-)
+@pytest.mark.parametrize("bad", ["nope", "", "FREQ_EVENTS", " freq_events", 5, ["freq_events"]])
 def test_an_unknown_empty_wrong_case_or_non_string_id_is_refused(make_hub, bad):
     make_hub(_network(), _sidecar())
     with pytest.raises(HTTPException) as exc:
@@ -114,22 +94,15 @@ def test_an_unknown_campus_is_refused_the_same_way_with_and_without_table(make_h
         chat_tools.campus_island_report("No Such Hub", table="freq_events")
     with pytest.raises(HTTPException) as bad_id:
         chat_tools.campus_island_report("No Such Hub", table="nope")
-    assert (
-        (plain.value.status_code, plain.value.detail)
-        == (narrowed.value.status_code, narrowed.value.detail)
-        == (bad_id.value.status_code, bad_id.value.detail)
-    )
+    assert (plain.value.status_code, plain.value.detail) == (
+        narrowed.value.status_code, narrowed.value.detail) == (
+        bad_id.value.status_code, bad_id.value.detail)
 
 
-def test_a_table_over_the_budget_says_rows_shown_of_total_and_where_the_rest_is(
-    monkeypatch,
-):
+def test_a_table_over_the_budget_says_rows_shown_of_total_and_where_the_rest_is(monkeypatch):
     rows = [[i, "x" * 40] for i in range(2000)]
-    payload = {
-        "caveat": "c",
-        "missing": [],
-        "tables": [{"id": "freq_events", "columns": ["a", "b"], "rows": rows}],
-    }
+    payload = {"caveat": "c", "missing": [], "tables": [
+        {"id": "freq_events", "columns": ["a", "b"], "rows": rows}]}
     monkeypatch.setattr(chat_tools, "_campus_route", lambda *a, **k: payload)
     out = chat_tools.campus_island_report(P, table="freq_events")
     shown = len(out["table"]["rows"])

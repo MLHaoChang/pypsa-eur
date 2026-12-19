@@ -7,7 +7,6 @@ Inventory: docs/superpowers/findings/2026-09-18-eh-p7-ram-v1-inventory.md
 Acceptance: library loads; MC/COPT show library vs override provenance;
 no claim of full RAM/CMMS.
 """
-
 from __future__ import annotations
 
 import time
@@ -27,20 +26,11 @@ def _network_with_library_and_override() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add(
-        "Generator", "lib_gas", bus="b", carrier="gas", p_nom=60.0, marginal_cost=20.0
-    )
-    n.add(
-        "Generator",
-        "typed_gas",
-        bus="b",
-        carrier="gas",
-        p_nom=40.0,
-        marginal_cost=30.0,
-        outage_rate_value=0.12,
-        outage_rate_basis="EFORd",
-        mttr_hours=40.0,
-    )
+    n.add("Generator", "lib_gas", bus="b", carrier="gas",
+          p_nom=60.0, marginal_cost=20.0)
+    n.add("Generator", "typed_gas", bus="b", carrier="gas",
+          p_nom=40.0, marginal_cost=30.0,
+          outage_rate_value=0.12, outage_rate_basis="EFORd", mttr_hours=40.0)
     return n
 
 

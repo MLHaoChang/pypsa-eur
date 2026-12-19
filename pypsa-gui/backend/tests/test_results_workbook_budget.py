@@ -11,7 +11,6 @@ no bucket crosses a period; one resolution per sheet, named in the note and
 About; keys from full data; charts on coarsened number cells; fallback (b);
 the MAX_BYTES backstop drops a whole sheet and says so in About.
 """
-
 from __future__ import annotations
 
 import io
@@ -39,9 +38,7 @@ def _table(values, *, snaps=DAY, weights=W, periods=None, time="mean") -> Table:
     if periods is not None:
         labels = {"Period": periods, **labels}
     frame = pd.concat([pd.DataFrame(labels), pd.DataFrame({"g": values})], axis=1)
-    return Table(
-        "Generator dispatch", "MW", frame, len(labels), time=time, weights=weights
-    )
+    return Table("Generator dispatch", "MW", frame, len(labels), time=time, weights=weights)
 
 
 def _cell(t: Table, row: int = 0):
@@ -49,7 +46,6 @@ def _cell(t: Table, row: int = 0):
 
 
 # ── the arithmetic, on hand values ───────────────────────────────────────
-
 
 def test_a_daily_mw_value_is_the_hour_weighted_mean():
     t, name = budget.coarsen(_table([10.0, 40.0, 20.0]), 0)
@@ -74,14 +70,10 @@ def test_an_energy_bucket_with_any_missing_cell_is_blank_never_a_partial_total()
 
 
 def test_prices_and_the_state_of_charge_say_how_they_are_averaged():
-    assert (
-        budget.coarsen(_table([1.0, 2.0, 3.0], time="price"), 0)[0].resolution
-        == "daily, time-weighted means, not load-weighted"
-    )
-    assert (
-        budget.coarsen(_table([1.0, 2.0, 3.0], time="state"), 0)[0].resolution
-        == "daily, weighted means of the state"
-    )
+    assert budget.coarsen(_table([1.0, 2.0, 3.0], time="price"), 0)[0].resolution == \
+        "daily, time-weighted means, not load-weighted"
+    assert budget.coarsen(_table([1.0, 2.0, 3.0], time="state"), 0)[0].resolution == \
+        "daily, weighted means of the state"
 
 
 def test_a_missing_cell_drops_out_of_both_sums():
@@ -94,52 +86,33 @@ def test_a_missing_cell_drops_out_of_both_sums():
 def test_an_empty_or_zero_hour_bucket_is_blank_never_zero(time):
     t, _ = budget.coarsen(_table([math.nan] * 3, time=time), 0)
     assert math.isnan(_cell(t))
-    t, _ = budget.coarsen(
-        _table([5.0, 6.0, 7.0], weights=[0.0, 0.0, 0.0], time=time), 0
-    )
+    t, _ = budget.coarsen(_table([5.0, 6.0, 7.0], weights=[0.0, 0.0, 0.0], time=time), 0)
     assert math.isnan(_cell(t))
 
 
 def test_a_day_straddling_a_period_boundary_is_two_rows():
     t, _ = budget.coarsen(_table([10.0, 40.0, 20.0], periods=[2030, 2030, 2040]), 0)
     assert list(zip(t.frame["Period"], t.frame["Snapshot"])) == [
-        (2030, "2030-01-01"),
-        (2040, "2030-01-01"),
-    ]
+        (2030, "2030-01-01"), (2040, "2030-01-01")]
     assert list(t.frame["g"]) == pytest.approx([20.0, 20.0])  # (20+40)/3, 60/3
 
 
 def test_weeks_and_months_never_cross_a_period():
     snaps = ["2030-01-30T00:00:00", "2030-02-02T00:00:00", "2030-02-02T00:00:00"]
-    t, name = budget.coarsen(
-        _table([1.0, 2.0, 3.0], snaps=snaps, periods=[2030, 2030, 2040]), 2
-    )
+    t, name = budget.coarsen(_table([1.0, 2.0, 3.0], snaps=snaps, periods=[2030, 2030, 2040]), 2)
     assert name == "monthly"
     assert list(zip(t.frame["Period"], t.frame["Snapshot"])) == [
-        (2030, "2030-01-01"),
-        (2030, "2030-02-01"),
-        (2040, "2030-02-01"),
-    ]
+        (2030, "2030-01-01"), (2030, "2030-02-01"), (2040, "2030-02-01")]
 
 
 def test_integer_snapshots_go_in_named_blocks_per_period():
     snaps = list(range(30)) * 2
-    t, name = budget.coarsen(
-        _table(
-            [1.0] * 60,
-            snaps=snaps,
-            weights=[1.0] * 60,
-            periods=[2030] * 30 + [2040] * 30,
-        ),
-        0,
-    )
+    t, name = budget.coarsen(_table([1.0] * 60, snaps=snaps, weights=[1.0] * 60,
+                                    periods=[2030] * 30 + [2040] * 30), 0)
     assert name == "blocks of 24 snapshots"
     assert list(zip(t.frame["Period"], t.frame["Snapshot"])) == [
-        (2030, "snapshots 1–24"),
-        (2030, "snapshots 25–48"),
-        (2040, "snapshots 1–24"),
-        (2040, "snapshots 25–48"),
-    ]
+        (2030, "snapshots 1–24"), (2030, "snapshots 25–48"),
+        (2040, "snapshots 1–24"), (2040, "snapshots 25–48")]
 
 
 def test_the_hours_are_the_generators_weighting_never_the_objective():
@@ -155,21 +128,14 @@ def test_the_hours_are_the_generators_weighting_never_the_objective():
 
 # ── the sheet ────────────────────────────────────────────────────────────
 
-
 def _ctx(names, cells_left):
-    return SimpleNamespace(
-        runs=[SimpleNamespace(name=n, reasons=[]) for n in names],
-        cells_left=cells_left,
-        resolution={},
-        sheets={},
-    )
+    return SimpleNamespace(runs=[SimpleNamespace(name=n, reasons=[]) for n in names],
+                           cells_left=cells_left, resolution={}, sheets={})
 
 
 def _data(scale: float) -> ViewData:
     t = _table([10.0 * scale, 40.0 * scale, 20.0 * scale])
-    return ViewData(
-        keys=[Key("Generation", "MWh", {"horizon": 120.0 * scale})], tables=[t]
-    )
+    return ViewData(keys=[Key("Generation", "MWh", {"horizon": 120.0 * scale})], tables=[t])
 
 
 def _rows(ws):
@@ -181,16 +147,11 @@ def test_a_sheet_over_its_budget_is_daily_for_every_run_and_says_so():
     assert write_view(wb, ctx, "dispatch", "Dispatch", [_data(1.0), _data(2.0)])
     ws = wb["Dispatch"]
     text = " ".join(str(c) for r in _rows(ws) for c in r if c)
-    assert (
-        "at daily resolution" in text
-        and ctx.resolution["dispatch"] == "resolution daily"
-    )
+    assert "at daily resolution" in text and ctx.resolution["dispatch"] == "resolution daily"
     assert "Generator dispatch (MW; daily, time-weighted means)" in text
     data = [r for r in _rows(ws) if r[0] in ("Base", "High") and r[1] == "2030-01-01"]
-    assert [(r[0], r[2]) for r in data] == [
-        ("Base", pytest.approx(20.0)),
-        ("High", pytest.approx(40.0)),
-    ]
+    assert [(r[0], r[2]) for r in data] == [("Base", pytest.approx(20.0)),
+                                            ("High", pytest.approx(40.0))]
     # The keys are the full data's.
     key = next(r for r in _rows(ws) if r[0] == "Generation")
     assert key[3:5] == (120.0, 240.0)
@@ -202,17 +163,15 @@ def test_fallback_b_keeps_the_base_table_and_the_scenarios_keys():
     ws = wb["Dispatch"]
     text = " ".join(str(c) for r in _rows(ws) for c in r if c)
     assert "the other scenarios are at key-results level" in text
-    assert ctx.resolution["dispatch"] == (
-        "resolution monthly; other scenarios at key results only"
-    )
+    assert ctx.resolution["dispatch"] == ("resolution monthly; other scenarios at key "
+                                          "results only")
     assert any(r[0] == "Base" and r[1] == "2030-01-01" for r in _rows(ws))
     assert not any(r[0] == "High" and r[1] == "2030-01-01" for r in _rows(ws))
     assert next(r for r in _rows(ws) if r[0] == "Generation")[3:5] == (120.0, 240.0)
 
 
 def test_a_table_past_the_row_limit_that_cannot_be_coarsened_leaves_key_results_only(
-    monkeypatch,
-):
+        monkeypatch):
     monkeypatch.setattr(budget, "EXCEL_ROWS", 12)
     wb, ctx = Workbook(), _ctx(["Base", "High"], cells_left=budget.CELL_BUDGET)
     datas = [_data(1.0), _data(2.0)]
@@ -237,38 +196,23 @@ def test_a_sheet_within_budget_is_untouched():
 
 # ── the whole workbook ───────────────────────────────────────────────────
 
-
 @pytest.fixture(scope="module")
 def solved():
     from tests.test_results_workbook_views import _network
-
     return _network()
 
 
 def _build(n, views, **kw):
     from tests.test_results_workbook_views import _rdf
-
-    return RW.build_results_workbook(
-        RW.WorkbookInputs(
-            network=n,
-            cfg=SolverConfig(),
-            lost_load=None,
-            result_df=_rdf,
-            views=list(views),
-            project="Base",
-            scenarios=None,
-            solved_settings=lambda: {"voll_eur_per_mwh": 3000.0},
-            **kw,
-        )
-    )
+    return RW.build_results_workbook(RW.WorkbookInputs(
+        network=n, cfg=SolverConfig(), lost_load=None, result_df=_rdf, views=list(views),
+        project="Base", scenarios=None, solved_settings=lambda: {"voll_eur_per_mwh": 3000.0},
+        **kw))
 
 
 def _about(wb) -> dict:
     from services.result_views import view
-
-    by_label = {
-        r[0]: r[2] for r in wb["About"].iter_rows(values_only=True) if r and r[0]
-    }
+    by_label = {r[0]: r[2] for r in wb["About"].iter_rows(values_only=True) if r and r[0]}
     return {v: by_label.get(view(v).label) for v in ("dispatch", "storage", "prices")}
 
 
@@ -276,10 +220,8 @@ VIEWS = ["dispatch", "storage", "prices"]
 
 
 def test_a_coarsened_workbook_keeps_its_keys_names_each_resolution_and_charts_number_cells(
-    solved, monkeypatch
-):
+        solved, monkeypatch):
     from tests.test_results_workbook_views import TITLES, _cells
-
     full = load_workbook(io.BytesIO(_build(solved, VIEWS)))
     monkeypatch.setattr(budget, "CELL_BUDGET", 1)
     coarse = load_workbook(io.BytesIO(_build(solved, VIEWS)))
@@ -288,9 +230,7 @@ def test_a_coarsened_workbook_keeps_its_keys_names_each_resolution_and_charts_nu
         ws, ref = coarse[TITLES[view]], full[TITLES[view]]
         assert "resolution" in str(about[view]), about[view]
         # Keys come from full data: the key block is unchanged.
-        keys = lambda s: [
-            r[:5] for r in s.iter_rows(min_row=4, max_row=12, values_only=True)
-        ]  # noqa: E731
+        keys = lambda s: [r[:5] for r in s.iter_rows(min_row=4, max_row=12, values_only=True)]  # noqa: E731
         assert keys(ws) == keys(ref)
         assert ws.max_row < ref.max_row
         for chart in ws._charts:
@@ -299,12 +239,8 @@ def test_a_coarsened_workbook_keeps_its_keys_names_each_resolution_and_charts_nu
                     sheet, cells = _cells(s.val.numRef.f)
                     assert sheet == ws.title
                     assert all(isinstance(ws[c].value, (int, float)) for c in cells)
-    soc = " ".join(
-        str(c)
-        for r in coarse[TITLES["storage"]].iter_rows(values_only=True)
-        for c in r
-        if c
-    )
+    soc = " ".join(str(c) for r in coarse[TITLES["storage"]].iter_rows(values_only=True)
+                   for c in r if c)
     assert "State of charge (MWh; monthly, weighted means of the state)" in soc
 
 
@@ -315,7 +251,6 @@ def test_over_max_bytes_drops_a_whole_sheet_and_says_so_in_about(solved, monkeyp
     monkeypatch.setattr(RW, "MAX_BYTES", (small + big) // 2)
     wb = load_workbook(io.BytesIO(_build(solved, ["dispatch"])))
     from tests.test_results_workbook_views import TITLES
-
     assert TITLES["dispatch"] not in wb.sheetnames
     status = str(_about(wb)["dispatch"])
     assert status.startswith("error: over the 25 MB export limit")

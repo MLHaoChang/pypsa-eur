@@ -20,7 +20,6 @@ assertions intact rather than blowing up. Against a real uvicorn it raises
 reply. So asserting "no control characters" here is asserting exactly the
 property that keeps the real server working.
 """
-
 from __future__ import annotations
 
 import pytest

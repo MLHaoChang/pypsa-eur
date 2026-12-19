@@ -34,7 +34,6 @@ is org-scoped, so `_safe_project_dir(loaded)` names a flat path that is wrong (o
 absent) once a DB and user are in play. Copying from there silently carries
 nothing, or the wrong project's uploads.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -64,13 +63,11 @@ def spy(monkeypatch):
     """Record what the seam asks of the lineage helper and the dir copier."""
     calls: dict[str, list] = {"lineage": [], "copy": []}
     monkeypatch.setattr(
-        chat_service,
-        "handle_save_lineage",
+        chat_service, "handle_save_lineage",
         lambda ctx, **kw: calls["lineage"].append(kw),
     )
     monkeypatch.setattr(
-        projects_router,
-        "_copy_bundle_dirs",
+        projects_router, "_copy_bundle_dirs",
         lambda src, dst, **_kw: calls["copy"].append((str(src), str(dst))),
     )
     return calls
@@ -78,13 +75,8 @@ def spy(monkeypatch):
 
 def _run(loaded, name, *, rebind=False, dest="/tmp/dest", db=None, user=None):
     return _seam()(
-        _Ctx(name),
-        loaded=loaded,
-        name=name,
-        rebind=rebind,
-        dest=pathlib.Path(dest),
-        db=db,
-        user=user,
+        _Ctx(name), loaded=loaded, name=name, rebind=rebind,
+        dest=pathlib.Path(dest), db=db, user=user,
     )
 
 
@@ -153,12 +145,11 @@ def test_a_lineage_failure_does_not_abort_the_save(monkeypatch, spy):
     The network is already on disk by the time this runs. Raising here would
     report failure for a save that succeeded.
     """
-
     def _boom(ctx, **kw):
         raise RuntimeError("lineage exploded")
 
     monkeypatch.setattr(chat_service, "handle_save_lineage", _boom)
-    _run("A", "B", rebind=True)  # must not raise
+    _run("A", "B", rebind=True)          # must not raise
     assert len(spy["copy"]) == 1, (
         "a lineage failure stopped the uploads copy; the two halves are "
         "independent best-effort steps"
@@ -179,7 +170,7 @@ def test_a_copy_failure_does_not_abort_the_save_and_IS_logged(monkeypatch, caplo
 
     monkeypatch.setattr(projects_router, "_copy_bundle_dirs", _boom)
     with caplog.at_level(logging.ERROR):
-        _run("A", "B")  # must not raise
+        _run("A", "B")                    # must not raise
     logged = "\n".join(r.getMessage() + (r.exc_text or "") for r in caplog.records)
     assert "disk full" in logged or "_copy_bundle_dirs" in logged, (
         "the uploads copy failed silently; nothing tells the user or the log why "
@@ -194,18 +185,15 @@ def test_the_source_dir_resolves_through_the_registry_in_auth_mode(monkeypatch, 
     another project's uploads.
     """
     monkeypatch.setattr(chat_service, "handle_save_lineage", lambda ctx, **kw: None)
-    monkeypatch.setattr(
-        projects_router, "_safe_project_dir", lambda n: pathlib.Path("/flat/WRONG") / n
-    )
+    monkeypatch.setattr(projects_router, "_safe_project_dir",
+                        lambda n: pathlib.Path("/flat/WRONG") / n)
 
     from services import project_registry
 
-    monkeypatch.setattr(
-        project_registry, "find_project", lambda db, user, name: object()
-    )
-    monkeypatch.setattr(
-        project_registry, "project_dir", lambda row: pathlib.Path("/org/abc/uuid-of-A")
-    )
+    monkeypatch.setattr(project_registry, "find_project",
+                        lambda db, user, name: object())
+    monkeypatch.setattr(project_registry, "project_dir",
+                        lambda row: pathlib.Path("/org/abc/uuid-of-A"))
 
     _run("A", "B", db=object(), user=object())
     src, _dst = spy["copy"][0]
@@ -218,9 +206,8 @@ def test_the_source_dir_resolves_through_the_registry_in_auth_mode(monkeypatch, 
 def test_the_flat_path_is_still_used_without_a_db(monkeypatch, spy):
     """Legacy / desktop mode has no registry to consult."""
     monkeypatch.setattr(chat_service, "handle_save_lineage", lambda ctx, **kw: None)
-    monkeypatch.setattr(
-        projects_router, "_safe_project_dir", lambda n: pathlib.Path("/flat") / n
-    )
+    monkeypatch.setattr(projects_router, "_safe_project_dir",
+                        lambda n: pathlib.Path("/flat") / n)
     _run("A", "B")
     assert spy["copy"][0][0] == "/flat/A"
 
@@ -233,14 +220,8 @@ def test_the_flat_path_is_still_used_without_a_db(monkeypatch, spy):
 # sites.json). These run the REAL copier against real directories — the `spy`
 # fixture stubs `_copy_bundle_dirs`, so it is not used here.
 
-SAVE_WRITTEN = {
-    "network.nc",
-    "metadata.json",
-    "solver_config.json",
-    "user_ts.json",
-    "results_state.pkl",
-    "solve_snapshot.nc",
-}
+SAVE_WRITTEN = {"network.nc", "metadata.json", "solver_config.json", "user_ts.json", "results_state.pkl",
+                "solve_snapshot.nc"}
 
 
 @pytest.fixture
@@ -271,17 +252,13 @@ def test_carry_on_move_copies_and_replaces_every_bundle_sidecar(real_dirs, rebin
     _run("A", "B", rebind=rebind, dest=str(dest))
     for f in projects_router._BUNDLE_FILES:
         if f in SAVE_WRITTEN:
-            assert not (dest / f).exists(), (
-                f"{f} is written by the save itself, not carried"
-            )
+            assert not (dest / f).exists(), f"{f} is written by the save itself, not carried"
         else:
             assert (dest / f).read_text() == f"source:{f}", f
     assert (dest / "sites" / "s1" / "context.json").read_text() == "source:context"
     assert (dest / "uploads" / "u1" / "f.txt").read_text() == "source:upload"
     # History travels with a copy (SR-1, F10), unlike a fork or a snapshot.
-    assert (
-        dest / "run_evidence" / "r1" / "manifest.json"
-    ).read_text() == "source:evidence"
+    assert (dest / "run_evidence" / "r1" / "manifest.json").read_text() == "source:evidence"
 
 
 def test_carry_on_move_is_best_effort(real_dirs, monkeypatch):
@@ -298,6 +275,4 @@ def test_carry_on_move_is_best_effort(real_dirs, monkeypatch):
     monkeypatch.setattr(shutil, "copy2", flaky)
     _run("A", "B", rebind=False, dest=str(dest))  # must not raise
     assert (dest / "layout.json").read_text() == "source:layout.json"
-    assert (
-        dest / "adequacy_worksheet.json"
-    ).read_text() == "source:adequacy_worksheet.json"
+    assert (dest / "adequacy_worksheet.json").read_text() == "source:adequacy_worksheet.json"

@@ -1,5 +1,4 @@
 """Shared support for the Compare tab correctness suite. NOT a test module."""
-
 from __future__ import annotations
 
 EXTENSIVE, INTENSIVE, STOCK = "extensive", "intensive", "stock"
@@ -110,9 +109,7 @@ def summarise(n) -> dict:
     # `is_multi = isinstance(n.snapshots, pd.MultiIndex)` — `is_multi_period`
     # is that exact check, factored into services/period_utils.py.
     is_multi = period_utils.is_multi_period(n)
-    periods = (
-        sorted({int(p) for p in n.snapshots.get_level_values(0)}) if is_multi else []
-    )
+    periods = sorted({int(p) for p in n.snapshots.get_level_values(0)}) if is_multi else []
     # `has_solve` is NOT "generators_t.p is not None" (that's always a
     # DataFrame, never None, so the naive check is always True). The endpoint
     # asks the same dispatch-freshness classifier `/results/*` uses elsewhere
@@ -133,39 +130,23 @@ def summarise(n) -> dict:
     return {
         "periods": periods,
         "is_multi": is_multi,
-        "capacity": CMP._compute_capacity_summary(n, periods, is_multi, has_solve),
-        "dispatch": CMP._compute_dispatch_summary(n, periods, is_multi, has_solve),
-        "loading": CMP._compute_loading_summary(n, periods, is_multi, has_solve),
-        "prices": CMP._compute_prices_summary(n, periods, is_multi, has_solve),
-        "emissions": CMP._compute_emissions_summary(n, periods, is_multi, has_solve),
+        "capacity":        CMP._compute_capacity_summary(n, periods, is_multi, has_solve),
+        "dispatch":        CMP._compute_dispatch_summary(n, periods, is_multi, has_solve),
+        "loading":         CMP._compute_loading_summary(n, periods, is_multi, has_solve),
+        "prices":          CMP._compute_prices_summary(n, periods, is_multi, has_solve),
+        "emissions":       CMP._compute_emissions_summary(n, periods, is_multi, has_solve),
         # prices_from_state=False is what the endpoint passes for a loaded
         # bundle (routers/compare.py:2700) — read the network's own duals,
         # never the live singleton's cached snapshot.
-        "economics": CMP._compute_economics_summary(
-            n, periods, is_multi, has_solve, prices_from_state=False
-        ),
-        "curtailment": CMP._compute_curtailment_summary(
-            n, periods, is_multi, has_solve
-        ),
+        "economics":       CMP._compute_economics_summary(n, periods, is_multi, has_solve,
+                                                          prices_from_state=False),
+        "curtailment":     CMP._compute_curtailment_summary(n, periods, is_multi, has_solve),
         # NOTE: signature is (project_dir, n, periods, is_multi, has_solve) —
         # the only compute function with a leading path argument.
-        "lost_load": CMP._compute_lost_load_summary(
-            no_project_dir, n, periods, is_multi, has_solve
-        ),
-        "storage_cycling": CMP._compute_storage_cycling_summary(
-            n, periods, is_multi, has_solve
-        ),
+        "lost_load":       CMP._compute_lost_load_summary(no_project_dir, n, periods, is_multi, has_solve),
+        "storage_cycling": CMP._compute_storage_cycling_summary(n, periods, is_multi, has_solve),
     }
 
 
-TAB_FIELDS = (
-    "capacity",
-    "dispatch",
-    "loading",
-    "prices",
-    "emissions",
-    "economics",
-    "curtailment",
-    "lost_load",
-    "storage_cycling",
-)
+TAB_FIELDS = ("capacity", "dispatch", "loading", "prices", "emissions",
+              "economics", "curtailment", "lost_load", "storage_cycling")

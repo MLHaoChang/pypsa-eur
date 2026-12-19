@@ -16,7 +16,6 @@ that the flag was set.
 Runtime: one real 24-hour study through the dispatcher (~20 s), plus a
 deliberately-aborted one that never finishes its first window.
 """
-
 import json
 import time
 import uuid
@@ -43,9 +42,7 @@ def study(_auth_db, seeded_identity):
     with session_local() as db:
         user = db.get(User, seeded_identity["user_id"])
         created = gs.create_study(
-            db,
-            user,
-            "Queued Study",
+            db, user, "Queued Study",
             config={"hours": 24, "k": 1, "window": 24, "overlap": 0, "screen": False},
         )
         yield db, user, db.get(Project, uuid.UUID(created["id"]))
@@ -61,7 +58,6 @@ def _clean_queue():
 # --------------------------------------------------------------------------
 # the kind
 # --------------------------------------------------------------------------
-
 
 def test_an_ordinary_solve_job_still_has_the_default_kind():
     job = sq.solve_queue.enqueue("Some Project")
@@ -81,12 +77,8 @@ def test_a_gridspine_job_carries_its_kind_through_public_view_and_row(study):
 def test_a_restored_job_keeps_the_kind_it_was_enqueued_with():
     """A restart must not turn a study into a network solve."""
     row = {
-        "id": uuid.uuid4(),
-        "project_id": "Restored",
-        "project_key": None,
-        "storage_dir": None,
-        "solver_config": None,
-        "enqueued_at": None,
+        "id": uuid.uuid4(), "project_id": "Restored", "project_key": None,
+        "storage_dir": None, "solver_config": None, "enqueued_at": None,
         "kind": sq.KIND_GRIDSPINE,
     }
     # `restore` returns `(job, created)` on this line, not a bare job: the LLM
@@ -101,12 +93,8 @@ def test_a_restored_job_keeps_the_kind_it_was_enqueued_with():
 def test_a_row_without_a_kind_restores_as_a_solve(study):
     """Rows written before the column exists carry NULL; NULL is a solve."""
     row = {
-        "id": uuid.uuid4(),
-        "project_id": "Legacy",
-        "project_key": None,
-        "storage_dir": None,
-        "solver_config": None,
-        "enqueued_at": None,
+        "id": uuid.uuid4(), "project_id": "Legacy", "project_key": None,
+        "storage_dir": None, "solver_config": None, "enqueued_at": None,
     }
     job, _created = sq.solve_queue.restore(row)
     assert job.kind == sq.KIND_SOLVE
@@ -115,7 +103,6 @@ def test_a_row_without_a_kind_restores_as_a_solve(study):
 # --------------------------------------------------------------------------
 # running
 # --------------------------------------------------------------------------
-
 
 def test_a_queued_study_runs_to_completion_and_the_artifacts_are_there(study):
     db, user, project = study
@@ -138,34 +125,26 @@ def test_the_stage_progress_reaches_the_jobs_log(study):
     job_id = uuid.UUID(gs.run_pipeline(db, project, user=user)["id"])
     assert _wait(lambda: sq.solve_queue.get_job(job_id)["status"] in sq._TERMINAL)
 
-    history = " ".join(
-        str(line) for line in sq.solve_queue.get_log_queue(job_id).history()
-    )
+    history = " ".join(str(line) for line in sq.solve_queue.get_log_queue(job_id).history())
     for stage in ("ingest", "dispatch", "ranking", "loadflow", "handoff"):
         assert stage in history, stage
-    assert "1/1" in history or "/1" in history  # done/total, machine-readable
+    assert "1/1" in history or "/1" in history        # done/total, machine-readable
 
 
 def test_aborting_a_running_study_stops_it_and_records_the_abort(study):
     db, user, project = study
     job_id = uuid.UUID(gs.run_pipeline(db, project, user=user)["id"])
 
-    assert _wait(
-        lambda: sq.solve_queue.get_job(job_id)["status"] == "running", timeout=60
-    )
+    assert _wait(lambda: sq.solve_queue.get_job(job_id)["status"] == "running", timeout=60)
     # Wait for real work to have started, so the abort lands mid-run rather
     # than in the claim window — the case the stop_event exists for.
     assert _wait(
-        lambda: any(
-            "dispatch" in str(x) for x in sq.solve_queue.get_log_queue(job_id).history()
-        ),
+        lambda: any("dispatch" in str(x) for x in sq.solve_queue.get_log_queue(job_id).history()),
         timeout=120,
     )
     sq.solve_queue.abort(job_id)
 
-    assert _wait(
-        lambda: sq.solve_queue.get_job(job_id)["status"] in sq._TERMINAL, timeout=120
-    )
+    assert _wait(lambda: sq.solve_queue.get_job(job_id)["status"] in sq._TERMINAL, timeout=120)
     assert sq.solve_queue.get_job(job_id)["status"] == "aborted"
 
     status = gs.get_stage_status(project)
@@ -173,25 +152,17 @@ def test_aborting_a_running_study_stops_it_and_records_the_abort(study):
     assert status["error"] and "abort" in status["error"]["cause"].lower()
 
 
-def test_a_failed_study_records_the_error_and_the_status_reads_failed(
-    study, monkeypatch
-):
+def test_a_failed_study_records_the_error_and_the_status_reads_failed(study, monkeypatch):
     db, user, project = study
     # A config the driver refuses at run time: the directory it must resume
     # from has no dispatch in it.
-    (gs.gridspine_dir(project) / "config.json").write_text(
-        json.dumps(
-            {
-                **json.loads((gs.gridspine_dir(project) / "config.json").read_text()),
-                "from_dispatch": str(gs.gridspine_dir(project) / "nowhere"),
-            }
-        )
-    )
+    (gs.gridspine_dir(project) / "config.json").write_text(json.dumps({
+        **json.loads((gs.gridspine_dir(project) / "config.json").read_text()),
+        "from_dispatch": str(gs.gridspine_dir(project) / "nowhere"),
+    }))
     job_id = uuid.UUID(gs.run_pipeline(db, project, user=user)["id"])
 
-    assert _wait(
-        lambda: sq.solve_queue.get_job(job_id)["status"] in sq._TERMINAL, timeout=120
-    )
+    assert _wait(lambda: sq.solve_queue.get_job(job_id)["status"] in sq._TERMINAL, timeout=120)
     job = sq.solve_queue.get_job(job_id)
     assert job["status"] == "failed"
     assert job["error"] and "dispatch.csv" in job["error"]
@@ -203,10 +174,7 @@ def test_two_studies_of_one_project_do_not_queue_twice(study):
     first = gs.run_pipeline(db, project, user=user)
     second = gs.run_pipeline(db, project, user=user)
     assert first["id"] == second["id"]
-    assert (
-        len([j for j in sq.solve_queue.list_jobs() if j["project_id"] == project.name])
-        == 1
-    )
+    assert len([j for j in sq.solve_queue.list_jobs() if j["project_id"] == project.name]) == 1
 
 
 def test_running_a_study_synchronously_is_still_possible_for_callers_that_wait(study):

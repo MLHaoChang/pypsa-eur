@@ -9,7 +9,6 @@ that operates BOTH mid-range and at its ceiling, then verifies:
   - /results/prices `data_adjusted` matches `data` only on UNAFFECTED hours
     and differs only on hours where the subsidy actually distorts the dual
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -25,7 +24,6 @@ except (AttributeError, ValueError):
 import pandas as pd
 import pypsa
 from routers import simulation as sim_router
-
 # The results serializers live in `routers/results.py` — they were carved out
 # of `routers/simulation.py` and this driver still reached for them there, so
 # every scenario below crashed on an AttributeError. `sim_router` is still the
@@ -58,7 +56,6 @@ def _crashed(label: str, exc: BaseException) -> None:
     """
     _step(f"{label} ran without crashing", False, f"{type(exc).__name__}: {exc}")
 
-
 def _install(n: pypsa.Network) -> None:
     PyPSAService.set_network(n)
     sim_router._state["solver_config"] = SolverConfig()
@@ -86,51 +83,23 @@ def _build_multi_period_network() -> pypsa.Network:
     # Solar at B1 — real user-typed marginal_cost = 0, curtailment_cost = 100.
     # solver_service in production subtracts curtailment_cost during solve
     # and restores marginal_cost afterwards — we mimic in `_solve_with_subsidy`.
-    n.add(
-        "Generator",
-        "solar",
-        bus="B1",
-        carrier="solar",
-        p_nom=100.0,
-        marginal_cost=0.0,
-        capital_cost=50_000.0,
-        p_max_pu=0.9,
-    )
+    n.add("Generator", "solar", bus="B1", carrier="solar",
+          p_nom=100.0, marginal_cost=0.0, capital_cost=50_000.0,
+          p_max_pu=0.9)
     n.generators["curtailment_cost"] = 0.0
     n.generators.at["solar", "curtailment_cost"] = 100.0
-    n.add(
-        "Generator",
-        "thermal_B1",
-        bus="B1",
-        carrier="gas",
-        p_nom=100.0,
-        marginal_cost=30.0,
-        capital_cost=80_000.0,
-    )
-    n.add(
-        "Generator",
-        "thermal_B2",
-        bus="B2",
-        carrier="gas",
-        p_nom=200.0,
-        marginal_cost=30.0,
-        capital_cost=80_000.0,
-    )
-    n.add(
-        "StorageUnit",
-        "Battery_B2",
-        bus="B2",
-        carrier="battery",
-        p_nom=30.0,
-        max_hours=4.0,
-        efficiency_store=1.0,
-        efficiency_dispatch=1.0,
-        marginal_cost=0.0,
-        capital_cost=10_000.0,
-        cyclic_state_of_charge=True,
-    )
+    n.add("Generator", "thermal_B1", bus="B1", carrier="gas",
+          p_nom=100.0, marginal_cost=30.0, capital_cost=80_000.0)
+    n.add("Generator", "thermal_B2", bus="B2", carrier="gas",
+          p_nom=200.0, marginal_cost=30.0, capital_cost=80_000.0)
+    n.add("StorageUnit", "Battery_B2", bus="B2", carrier="battery",
+          p_nom=30.0, max_hours=4.0,
+          efficiency_store=1.0, efficiency_dispatch=1.0,
+          marginal_cost=0.0, capital_cost=10_000.0,
+          cyclic_state_of_charge=True)
     # Tight line to keep markets somewhat decoupled
-    n.add("Line", "L_B1_B2", bus0="B1", bus1="B2", s_nom=50.0, x=0.1, r=0.0)
+    n.add("Line", "L_B1_B2", bus0="B1", bus1="B2",
+          s_nom=50.0, x=0.1, r=0.0)
     return n
 
 
@@ -159,21 +128,15 @@ def test_carrier_kpis_multi_period() -> None:
     _install(n)
     payload = results_router.get_carrier_kpis()
     rows = payload.get("rows", []) if isinstance(payload, dict) else []
-    _step(
-        "returns non-empty rows on multi-period", len(rows) > 0, f"got {len(rows)} rows"
-    )
+    _step("returns non-empty rows on multi-period",
+          len(rows) > 0,
+          f"got {len(rows)} rows")
     # Should include at least Generator+gas, Generator+solar, StorageUnit+battery.
     seen_pairs = {(r.get("component"), r.get("carrier")) for r in rows}
-    expected = {
-        ("Generator", "gas"),
-        ("Generator", "solar"),
-        ("StorageUnit", "battery"),
-    }
-    _step(
-        "includes Generator+gas, Generator+solar, StorageUnit+battery",
-        expected.issubset(seen_pairs),
-        f"got {seen_pairs}",
-    )
+    expected = {("Generator", "gas"), ("Generator", "solar"), ("StorageUnit", "battery")}
+    _step("includes Generator+gas, Generator+solar, StorageUnit+battery",
+          expected.issubset(seen_pairs),
+          f"got {seen_pairs}")
     # Energy_mwh should be positive on dispatching carriers.
     if rows:
         any_energy = any((r.get("energy_mwh") or 0) > 0 for r in rows)
@@ -212,21 +175,15 @@ def test_prices_merit_order_relaxed() -> None:
                 n_neg_adj += 1
             if r is not None and a is not None and abs(r - a) > 1e-3:
                 n_changed += 1
-    print(
-        f"  diag: raw_negative_cells={n_neg_raw}, adj_negative_cells={n_neg_adj}, total_changed={n_changed}"
-    )
+    print(f"  diag: raw_negative_cells={n_neg_raw}, adj_negative_cells={n_neg_adj}, total_changed={n_changed}")
     # Fewer negatives after adjustment (subsidy was distorting at least some).
-    _step(
-        "merit-order adjustment reduces negative-price cell count",
-        n_neg_adj <= n_neg_raw,
-        f"raw={n_neg_raw}, adj={n_neg_adj}",
-    )
+    _step("merit-order adjustment reduces negative-price cell count",
+          n_neg_adj <= n_neg_raw,
+          f"raw={n_neg_raw}, adj={n_neg_adj}")
     # The adjustment must change at least some cells (else fix is dead-code).
-    _step(
-        "adjustment touches at least one cell",
-        n_changed > 0 or n_neg_raw == 0,
-        f"changed={n_changed}, raw_neg={n_neg_raw}",
-    )
+    _step("adjustment touches at least one cell",
+          n_changed > 0 or n_neg_raw == 0,
+          f"changed={n_changed}, raw_neg={n_neg_raw}")
 
 
 def test_overview_voll_currency() -> None:
@@ -237,20 +194,13 @@ def test_overview_voll_currency() -> None:
     path = repo / "frontend" / "src" / "pages" / "results" / "AggregatedOverview.tsx"
     text = path.read_text(encoding="utf-8")
     has_voll_mult = ".positive * voll" in text
-    has_voll_def = (
-        "total_cost_eur / total_mwh" in text
-        or "total_cost_eur / llMeta.total_mwh" in text
-    )
-    _step(
-        "VOLL coefficient is multiplied into per-period values",
-        has_voll_mult,
-        "found '.positive * voll'" if has_voll_mult else "missing multiplication",
-    )
-    _step(
-        "VOLL coefficient is derived from total_cost_eur / total_mwh",
-        has_voll_def,
-        "found ratio" if has_voll_def else "missing ratio",
-    )
+    has_voll_def = "total_cost_eur / total_mwh" in text or "total_cost_eur / llMeta.total_mwh" in text
+    _step("VOLL coefficient is multiplied into per-period values",
+          has_voll_mult,
+          "found '.positive * voll'" if has_voll_mult else "missing multiplication")
+    _step("VOLL coefficient is derived from total_cost_eur / total_mwh",
+          has_voll_def,
+          "found ratio" if has_voll_def else "missing ratio")
 
 
 def main() -> int:

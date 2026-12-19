@@ -13,7 +13,6 @@ reproduced locally rather than imported from `test_solve_queue_authz.py`, same
 convention this suite already uses for `_parked_dispatcher` (duplicated across
 `test_solve_queue_authz.py` and `test_solve_queue_persisted_listing.py`).
 """
-
 from __future__ import annotations
 
 import time
@@ -78,7 +77,9 @@ def _seed_user(session_local, org_id, *, email: str, role: str, super_admin: boo
         db.add(user)
         db.flush()
         db.add(
-            OrgMembership(id=uuid.uuid4(), user_id=user.id, org_id=org_id, role=role)
+            OrgMembership(
+                id=uuid.uuid4(), user_id=user.id, org_id=org_id, role=role
+            )
         )
         db.commit()
         return user.id
@@ -122,9 +123,7 @@ def test_pause_and_resume_round_trip(super_admin_client):
         solve_queue.reset_for_tests()
 
 
-def test_a_paused_queue_starts_nothing(
-    super_admin_client, install_network, tmp_projects_dir
-):
+def test_a_paused_queue_starts_nothing(super_admin_client, install_network, tmp_projects_dir):
     solve_queue.reset_for_tests()
     try:
         assert super_admin_client.post("/api/simulation/queue/pause").status_code == 200
@@ -136,9 +135,9 @@ def test_a_paused_queue_starts_nothing(
 
         # Give a dispatcher that ignored the pause ample time to start it.
         time.sleep(1.5)
-        assert (solve_queue.get_job(uuid.UUID(job["id"])) or {})[
-            "status"
-        ] == "queued", "the dispatcher started a job while the queue was paused"
+        assert (solve_queue.get_job(uuid.UUID(job["id"])) or {})["status"] == "queued", (
+            "the dispatcher started a job while the queue was paused"
+        )
     finally:
         solve_queue.resume()
         solve_queue.reset_for_tests()
@@ -165,16 +164,11 @@ def test_resuming_lets_the_queued_job_run(
         time.sleep(0.5)
         assert (solve_queue.get_job(jid) or {})["status"] == "queued"
 
-        assert (
-            super_admin_client.post("/api/simulation/queue/resume").status_code == 200
-        )
+        assert super_admin_client.post("/api/simulation/queue/resume").status_code == 200
         deadline = time.time() + 60
         while time.time() < deadline:
             if (solve_queue.get_job(jid) or {}).get("status") in (
-                "completed",
-                "failed",
-                "aborted",
-                "interrupted",
+                "completed", "failed", "aborted", "interrupted",
             ):
                 break
             time.sleep(0.1)

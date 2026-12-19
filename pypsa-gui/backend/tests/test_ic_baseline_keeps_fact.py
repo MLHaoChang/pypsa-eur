@@ -3,7 +3,6 @@ existing assets the microgrid case's baseline keeps (the island as it stands
 today, owner decision M2e (a)), guarded against the template's own
 `MG_EXISTING`, read from the stored case through
 `GET /results/investment_case`, never by re-running it."""
-
 from __future__ import annotations
 
 import json
@@ -15,28 +14,12 @@ from services import ic_counterfactual as F
 IDS = ("eh_microgrid", "eh_microgrid_staged")
 SITE_TODAY = ["counterfactual_basis:site_today"]
 #: The disclosed baseline flags that keep a case established (GK A).
-SHEDS = [
-    "counterfactual_basis:site_today",
-    "counterfactual_shed_at_voll:12.5",
-    "baseline_island_rows_relaxed",
-]
-RULES = [
-    {
-        "id": "ic.counterfactual",
-        "fact": "ic.counterfactual",
-        "op": "eq",
-        "value": "established",
-        "severity": "warn",
-        "basis": "issue 12",
-    },
-    {
-        "id": "ic.baseline_keeps",
-        "fact": "ic.baseline_keeps",
-        "op": "nonempty",
-        "severity": "warn",
-        "basis": "issue 12",
-    },
-]
+SHEDS = ["counterfactual_basis:site_today", "counterfactual_shed_at_voll:12.5",
+         "baseline_island_rows_relaxed"]
+RULES = [{"id": "ic.counterfactual", "fact": "ic.counterfactual", "op": "eq",
+          "value": "established", "severity": "warn", "basis": "issue 12"},
+         {"id": "ic.baseline_keeps", "fact": "ic.baseline_keeps", "op": "nonempty",
+          "severity": "warn", "basis": "issue 12"}]
 
 
 def _template(tid):
@@ -61,7 +44,6 @@ def _rename_diesel_1(n):
 
 
 # ── the fact over a built network (no solve) ─────────────────────────────────
-
 
 @pytest.mark.parametrize("tid", IDS)
 def test_both_microgrids_keep_the_island_as_it_stands(tid):
@@ -106,23 +88,14 @@ def test_the_text_discloses_the_shed_and_the_relaxed_island_rows():
     from services.finance.export_xlsx import BASELINE_CAVEATS
 
     caveats = dict(BASELINE_CAVEATS)
-    assert (
-        F.classify(
-            {
-                "status": "done",
-                "flags": SHEDS,
-                "report": {"present": True, "stale": False},
-            }
-        )["state"]
-        == F.ESTABLISHED
-    )
+    assert F.classify({"status": "done", "flags": SHEDS,
+                       "report": {"present": True, "stale": False}})["state"] == F.ESTABLISHED
     text = F.counterfactual_text(SHEDS)
     assert caveats["counterfactual_shed_at_voll"] in text
     assert flag_text("baseline_island_rows_relaxed") in text
 
 
 # ── through the real investment-case route (case builder stubbed) ────────────
-
 
 @pytest.fixture
 def ic(client, install_network, session_ctx, monkeypatch, tmp_path):
@@ -149,26 +122,18 @@ def ic(client, install_network, session_ctx, monkeypatch, tmp_path):
         ctx = session_ctx(client)
         ctx.solver_state["solver_config"] = cfg
         ctx.solver_state.update(status="completed", condition="optimal")
-        run_gates._on(
-            ctx, lambda: workflow_tools._record_solve_inputs(ctx.network, cfg)
-        )
+        run_gates._on(ctx, lambda: workflow_tools._record_solve_inputs(ctx.network, cfg))
         assert workflow_tools.solve_freshness(ctx)["results_current"] is True
         (tmp_path / TEMPLATE_FILE).write_text(json.dumps({"id": tid}), "utf-8")
 
     def run(flags):
-        _fake_build(
-            monkeypatch,
-            case_fn=lambda: dataclasses.replace(
-                S.to_finance_case("s2"), flags=tuple(flags)
-            ),
-        )
+        _fake_build(monkeypatch, case_fn=lambda: dataclasses.replace(
+            S.to_finance_case("s2"), flags=tuple(flags)))
         assert client.post(STUDY_URL, json={}).status_code == 200
         _poll(client)
 
     def gate():
-        env = run_gates.Env(
-            task={}, ctx=session_ctx(client), project=None, project_dir=tmp_path
-        )
+        env = run_gates.Env(task={}, ctx=session_ctx(client), project=None, project_dir=tmp_path)
         return run_gates.evaluate([run_gates.check_rule(r) for r in RULES], env)
 
     return setup, run, gate
@@ -184,15 +149,10 @@ def test_a_finished_case_evaluates_the_investment_rules(ic, tid, flags):
     assert cf["verdict"] == "pass" and cf["facts"][0]["value"] == "established"
     assert keeps["verdict"] == "pass" and "reason" not in keeps
     assert sorted(keeps["facts"][0]["value"]) == sorted(F.existing_assets(tid))
-    assert (
-        keeps["facts"][0]["source"]
-        == "services.ic_counterfactual.read_baseline_keeps:kept"
-    )
+    assert keeps["facts"][0]["source"] == "services.ic_counterfactual.read_baseline_keeps:kept"
 
 
-@pytest.mark.parametrize(
-    "mutate", [_price_diesel_1, _rename_diesel_1], ids=["priced", "renamed"]
-)
+@pytest.mark.parametrize("mutate", [_price_diesel_1, _rename_diesel_1], ids=["priced", "renamed"])
 def test_a_dropped_existing_asset_leaves_the_rule_unevaluated_with_its_name(ic, mutate):
     setup, run, gate = ic
     setup("eh_microgrid", mutate)
@@ -207,9 +167,7 @@ def test_no_case_is_not_run(ic):
     setup, _run, gate = ic
     setup("eh_microgrid")
     _cf, keeps = gate()
-    assert (
-        keeps["verdict"] == "not_evaluated" and keeps["facts"][0]["value"] == F.NOT_RUN
-    )
+    assert keeps["verdict"] == "not_evaluated" and keeps["facts"][0]["value"] == F.NOT_RUN
     assert keeps["reason"] == "No investment case has been run"
 
 
@@ -227,12 +185,10 @@ def test_a_case_whose_network_was_edited_is_not_run(ic, client, session_ctx):
 
 # ── one live solve through the real route ───────────────────────────────────
 
-
 @pytest.mark.live_solve
 @pytest.mark.slow
 def test_the_live_microgrid_case_keeps_the_island_and_evaluates_the_rules(
-    client, install_network, session_ctx, tmp_path
-):
+        client, install_network, session_ctx, tmp_path):
     """The real case (no stub) on a solved `eh_microgrid`: both rules pass,
     and the fact's kept names are the case's own baseline plan for the run
     (the route's call, `baseline_plan(n, cfg, owner)`) as well as MG_EXISTING."""
@@ -255,23 +211,13 @@ def test_the_live_microgrid_case_keeps_the_island_and_evaluates_the_rules(
 
     def solve():
         from services.pypsa_service import PyPSAService
-
-        return run_simulation(
-            cfg,
-            PyPSAService.get_network(),
-            PyPSAService.get_lock(),
-            threading.Event(),
-            queue.SimpleQueue(),
-            state_update=lambda **k: state.update(k),
-        )
-
+        return run_simulation(cfg, PyPSAService.get_network(), PyPSAService.get_lock(),
+                              threading.Event(), queue.SimpleQueue(),
+                              state_update=lambda **k: state.update(k))
     status, cond = run_gates._on(ctx, solve)
     assert status in ("ok", "optimal"), (status, cond)
-    ctx.solver_state.update(
-        status="completed",
-        condition="optimal",
-        last_lost_load=state.get("last_lost_load"),
-    )
+    ctx.solver_state.update(status="completed", condition="optimal",
+                            last_lost_load=state.get("last_lost_load"))
     run_gates._on(ctx, lambda: workflow_tools._record_solve_inputs(ctx.network, cfg))
     (tmp_path / TEMPLATE_FILE).write_text(json.dumps({"id": "eh_microgrid"}), "utf-8")
     Bl.clear_cache()
@@ -285,10 +231,6 @@ def test_the_live_microgrid_case_keeps_the_island_and_evaluates_the_rules(
         Bl.clear_cache()
     assert cf["verdict"] == "pass", cf
     assert keeps["verdict"] == "pass", keeps
-    plan = run_gates._on(
-        ctx, lambda: baseline_plan(ctx.network, cfg, body.get("owner"))
-    )
+    plan = run_gates._on(ctx, lambda: baseline_plan(ctx.network, cfg, body.get("owner")))
     assert keeps["facts"][0]["value"] == [name for _c, name in plan.kept]
-    assert sorted(keeps["facts"][0]["value"]) == sorted(
-        F.existing_assets("eh_microgrid")
-    )
+    assert sorted(keeps["facts"][0]["value"]) == sorted(F.existing_assets("eh_microgrid"))

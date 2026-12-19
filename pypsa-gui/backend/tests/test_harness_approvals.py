@@ -12,7 +12,6 @@ Fail closed: an approval that cannot be put on record does not run the tool
 (`approval_unavailable`); a card whose `asked` cannot be recorded is never
 shown.
 """
-
 from __future__ import annotations
 
 import json
@@ -27,26 +26,17 @@ from harness import session as harness_session
 
 def _session(owner="u1"):
     from harness.session import ChatSession
-
     return ChatSession(model="m", owner_user_id=owner)
 
 
-def _gate(
-    session, *, tier="destructive", tool_name="delete_project", args=None, guided=False
-):
+def _gate(session, *, tier="destructive", tool_name="delete_project", args=None, guided=False):
     """Run the gate in a thread; return (frames, collector, result holder, thread)."""
     frames, collector, out = [], [], {}
 
     def run():
         gen = harness_confirm._confirm_destructive_tool(
-            session,
-            tool_use_id="tu-7",
-            tool_name=tool_name,
-            args=args or {"name": "P"},
-            tier=tier,
-            tool_results_collector=collector,
-            guided=guided,
-        )
+            session, tool_use_id="tu-7", tool_name=tool_name, args=args or {"name": "P"},
+            tier=tier, tool_results_collector=collector, guided=guided)
         try:
             while True:
                 frames.append(next(gen))
@@ -70,16 +60,12 @@ def _wait_for_card(frames, timeout=5.0):
 
 def _records(session):
     from harness import approvals
-
     return approvals.read(session)
 
 
 # ── the user's decision ────────────────────────────────────────────────────
 
-
-@pytest.mark.parametrize(
-    "decision,outcome", [("approve", "approved"), ("deny", "rejected")]
-)
+@pytest.mark.parametrize("decision,outcome", [("approve", "approved"), ("deny", "rejected")])
 def test_a_card_records_asked_and_the_users_decision(decision, outcome):
     session = _session()
     frames, collector, out, t = _gate(session, args={"name": "secret-project"})
@@ -92,14 +78,8 @@ def test_a_card_records_asked_and_the_users_decision(decision, outcome):
     assert asked["call_id"] == "tu-7" and asked["tool"] == "delete_project"
     assert asked["tier"] == "destructive"
     assert asked["token6"] == card["confirmation_token"][:6]
-    assert decided == {
-        **decided,
-        "type": "approval/decided",
-        "call_id": "tu-7",
-        "tool": "delete_project",
-        "outcome": outcome,
-        "by": "user",
-    }
+    assert decided == {**decided, "type": "approval/decided", "call_id": "tu-7",
+                       "tool": "delete_project", "outcome": outcome, "by": "user"}
     # arguments are never repeated in the log
     assert "secret-project" not in json.dumps([asked, decided])
 
@@ -122,10 +102,7 @@ def test_an_aborted_turn_records_aborted():
     session.abort_event.set()
     t.join(5)
     assert out["proceed"] is False
-    assert (_records(session)[-1]["outcome"], _records(session)[-1]["by"]) == (
-        "aborted",
-        "session",
-    )
+    assert (_records(session)[-1]["outcome"], _records(session)[-1]["by"]) == ("aborted", "session")
 
 
 def test_a_revoked_card_is_recorded_and_released_at_once():
@@ -135,26 +112,14 @@ def test_a_revoked_card_is_recorded_and_released_at_once():
     started = time.monotonic()
     session.revoke_confirmations()
     t.join(5)
-    assert time.monotonic() - started < 2.0  # not left to time out
+    assert time.monotonic() - started < 2.0          # not left to time out
     assert out["proceed"] is False
-    assert (
-        "tool_error",
-        {
-            "tool_use_id": "tu-7",
-            "tool_name": "delete_project",
+    assert ("tool_error", {"tool_use_id": "tu-7", "tool_name": "delete_project",
             "error_kind": "confirmation_revoked",
             "message": "revoked on confirmation for 'delete_project'",
-            "_outcome": {
-                "version": 2,
-                "outcome": "denied",
-                "reason": "confirmation_revoked",
-            },
-        },
-    ) in frames
-    assert (_records(session)[-1]["outcome"], _records(session)[-1]["by"]) == (
-        "revoked",
-        "system",
-    )
+            "_outcome": {"version": 2, "outcome": "denied",
+                         "reason": "confirmation_revoked"}}) in frames
+    assert (_records(session)[-1]["outcome"], _records(session)[-1]["by"]) == ("revoked", "system")
 
 
 def test_rebind_scope_revokes_open_cards(monkeypatch):
@@ -170,21 +135,14 @@ def test_rebind_scope_revokes_open_cards(monkeypatch):
 
 # ── the policy path ────────────────────────────────────────────────────────
 
-
 def test_an_auto_approved_tier_records_a_policy_decision_without_asked(monkeypatch):
     monkeypatch.setattr(harness_confirm, "AUTO_APPROVE_TIERS", frozenset({"execution"}))
     session = _session()
-    frames, collector, out, t = _gate(
-        session, tier="execution", tool_name="run_simulation"
-    )
+    frames, collector, out, t = _gate(session, tier="execution", tool_name="run_simulation")
     t.join(5)
     assert out["proceed"] is True and frames == []
     (decided,) = _records(session)
-    assert (decided["type"], decided["outcome"], decided["by"]) == (
-        "approval/decided",
-        "approved",
-        "policy",
-    )
+    assert (decided["type"], decided["outcome"], decided["by"]) == ("approval/decided", "approved", "policy")
     assert decided["call_id"] == "tu-7" and decided["tier"] == "execution"
 
 
@@ -197,13 +155,11 @@ def test_a_read_tier_tool_records_nothing():
 
 # ── fail closed ────────────────────────────────────────────────────────────
 
-
 def _break_writes(monkeypatch):
     from harness import approvals
 
     def broken(*a, **k):
         raise OSError("disk full")
-
     monkeypatch.setattr(approvals, "_append", broken)
 
 
@@ -213,18 +169,14 @@ def test_an_approval_that_cannot_be_recorded_does_not_run(monkeypatch):
     session = _session()
     frames, collector, out, t = _gate(session)
     card = _wait_for_card(frames)
-    _break_writes(monkeypatch)  # asked was written; decided cannot be
+    _break_writes(monkeypatch)                     # asked was written; decided cannot be
     session.record_decision(card["confirmation_token"], "approve")
     t.join(5)
     assert out["proceed"] is False
     errors = [p for e, p in frames if e == "tool_error"]
     assert errors and errors[0]["error_kind"] == "approval_unavailable"
-    assert collector[-1] == {
-        "type": "tool_result",
-        "tool_use_id": "tu-7",
-        "is_error": True,
-        "content": "approval_unavailable",
-    }
+    assert collector[-1] == {"type": "tool_result", "tool_use_id": "tu-7",
+                             "is_error": True, "content": "approval_unavailable"}
 
 
 def test_a_card_whose_asked_cannot_be_recorded_is_never_shown(monkeypatch):
@@ -234,9 +186,7 @@ def test_a_card_whose_asked_cannot_be_recorded_is_never_shown(monkeypatch):
     t.join(5)
     assert out["proceed"] is False
     assert not any(e == "tool_pending_confirmation" for e, _ in frames)
-    assert [p["error_kind"] for e, p in frames if e == "tool_error"] == [
-        "approval_unavailable"
-    ]
+    assert [p["error_kind"] for e, p in frames if e == "tool_error"] == ["approval_unavailable"]
     assert session.pending_confirmations == {}
 
 
@@ -244,14 +194,10 @@ def test_a_policy_approval_that_cannot_be_recorded_does_not_run(monkeypatch):
     monkeypatch.setattr(harness_confirm, "AUTO_APPROVE_TIERS", frozenset({"execution"}))
     _break_writes(monkeypatch)
     session = _session()
-    frames, collector, out, t = _gate(
-        session, tier="execution", tool_name="run_simulation"
-    )
+    frames, collector, out, t = _gate(session, tier="execution", tool_name="run_simulation")
     t.join(5)
     assert out["proceed"] is False
-    assert [p["error_kind"] for e, p in frames if e == "tool_error"] == [
-        "approval_unavailable"
-    ]
+    assert [p["error_kind"] for e, p in frames if e == "tool_error"] == ["approval_unavailable"]
 
 
 def test_a_denial_that_cannot_be_recorded_still_denies(monkeypatch):
@@ -262,13 +208,10 @@ def test_a_denial_that_cannot_be_recorded_still_denies(monkeypatch):
     session.record_decision(card["confirmation_token"], "deny")
     t.join(5)
     assert out["proceed"] is False
-    assert [p["error_kind"] for e, p in frames if e == "tool_error"] == [
-        "confirmation_denied"
-    ]
+    assert [p["error_kind"] for e, p in frames if e == "tool_error"] == ["confirmation_denied"]
 
 
 # ── the store ──────────────────────────────────────────────────────────────
-
 
 def test_the_log_is_owner_and_session_bound_under_app_data():
     import app_paths
@@ -292,17 +235,10 @@ def test_the_outcomes_are_a_closed_set():
     from harness import approvals
 
     assert approvals.OUTCOMES == frozenset(
-        {"approved", "rejected", "expired", "aborted", "revoked", "unavailable"}
-    )
+        {"approved", "rejected", "expired", "aborted", "revoked", "unavailable"})
     with pytest.raises(ValueError):
-        approvals.decided(
-            _session(),
-            call_id="x",
-            tool="t",
-            tier="destructive",
-            outcome="maybe",
-            by="user",
-        )
+        approvals.decided(_session(), call_id="x", tool="t", tier="destructive",
+                          outcome="maybe", by="user")
 
 
 def test_the_new_error_kinds_are_registered():
@@ -314,18 +250,11 @@ def test_the_new_error_kinds_are_registered():
 
 # ── links ──────────────────────────────────────────────────────────────────
 
-
 def test_a_preview_confirmation_records_the_preview_id_not_the_diff():
     session = _session()
-    args = {
-        "preview_id": "3f2b1c4e-0000-4000-8000-000000000001",
-        "project_id": "p",
-        "changes_total": 1,
-        "reviewed_changes": [{"component": "SECRET-DIFF"}],
-    }
-    frames, collector, out, t = _gate(
-        session, tool_name="apply_project_changes", args=args
-    )
+    args = {"preview_id": "3f2b1c4e-0000-4000-8000-000000000001", "project_id": "p",
+            "changes_total": 1, "reviewed_changes": [{"component": "SECRET-DIFF"}]}
+    frames, collector, out, t = _gate(session, tool_name="apply_project_changes", args=args)
     card = _wait_for_card(frames)
     session.record_decision(card["confirmation_token"], "approve")
     t.join(5)
@@ -340,12 +269,9 @@ def test_a_checked_turn_links_the_decision_to_its_operation():
 
     session = _session()
     session.assurance_turn = _Turn()
-    frames, collector, out, t = _gate(
-        session, tier="write", tool_name="update_component", guided=True
-    )
+    frames, collector, out, t = _gate(session, tier="write", tool_name="update_component",
+                                      guided=True)
     card = _wait_for_card(frames)
     session.record_decision(card["confirmation_token"], "approve")
     t.join(5)
-    assert (
-        _records(session)[-1]["operation_id"] == "8c1d6a3e-1111-4222-8333-444455556666"
-    )
+    assert _records(session)[-1]["operation_id"] == "8c1d6a3e-1111-4222-8333-444455556666"

@@ -107,10 +107,7 @@ def test_set_password_token_one_time(db) -> None:
     resolved_user = consume_password_token(db, raw_token, "set_password")
 
     assert resolved_user.id == user.id
-    assert (
-        db.scalar(select(AuthToken.used_at).where(AuthToken.id == stored.id))
-        is not None
-    )
+    assert db.scalar(select(AuthToken.used_at).where(AuthToken.id == stored.id)) is not None
     assert consume_password_token(db, raw_token, "set_password") is None
 
 
@@ -185,9 +182,9 @@ def test_set_password_from_token_allows_only_one_concurrent_consumer(tmp_path) -
 
         assert stored_user is not None
         assert stored_user.password_hash is not None
-        assert verify_password(
-            "first-secret-pass", stored_user.password_hash
-        ) != verify_password("second-secret-pass", stored_user.password_hash)
+        assert verify_password("first-secret-pass", stored_user.password_hash) != verify_password(
+            "second-secret-pass", stored_user.password_hash
+        )
         assert stored_token is not None
         assert stored_token.used_at is not None
     finally:

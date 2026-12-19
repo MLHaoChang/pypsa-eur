@@ -22,7 +22,6 @@ the unreadable half.
 Written before the fix and proven red against it. See
 `docs/superpowers/findings/2026-09-28-every-shutdown-flush-saves-with-persist-user-ts-false.md`.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -107,18 +106,14 @@ def test_every_context_is_judged_on_its_own_series_not_on_being_active():
     """
     unreadable = _ctx("Unreadable", with_series=False)
     unreadable.user_ts_unreadable = True
-    saved = _flush(
-        [
-            _ctx("HasUploads", with_series=True),
-            unreadable,
-            _ctx("Empty", with_series=False),
-        ]
-    )
+    saved = _flush([
+        _ctx("HasUploads", with_series=True),
+        unreadable,
+        _ctx("Empty", with_series=False),
+    ])
 
     assert saved == [
-        ("HasUploads", True),
-        ("Unreadable", False),
-        ("Empty", True),
+        ("HasUploads", True), ("Unreadable", False), ("Empty", True),
     ], saved
 
 

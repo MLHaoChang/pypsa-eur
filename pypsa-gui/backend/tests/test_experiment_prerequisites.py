@@ -20,26 +20,16 @@ def cases(path="Generator.G1.p_nom", value=30, value_type="number", unit="MW"):
 
 
 def start(**kwargs):
-    return ex.start_experiment(
-        title="Bounded case", cases=cases(), request_id="same", **kwargs
-    )
+    return ex.start_experiment(title="Bounded case", cases=cases(), request_id="same", **kwargs)
 
 
-@pytest.mark.parametrize(
-    "limits",
-    [
-        {"max_cases": True},
-        {"max_cases": 0},
-        {"max_cases": 9},
-        {"max_tool_attempts": 0},
-        {"max_elapsed_seconds": 3601},
-        {"max_cost_usd": -1},
-        {"max_cost_usd": float("nan")},
-        {"max_cost_usd": float("inf")},
-        {"failure_policy": "guess"},
-        {"arbitrary": {"execute": True}},
-    ],
-)
+@pytest.mark.parametrize("limits", [
+    {"max_cases": True}, {"max_cases": 0}, {"max_cases": 9},
+    {"max_tool_attempts": 0}, {"max_elapsed_seconds": 3601},
+    {"max_cost_usd": -1}, {"max_cost_usd": float("nan")},
+    {"max_cost_usd": float("inf")}, {"failure_policy": "guess"},
+    {"arbitrary": {"execute": True}},
+])
 def test_bad_limits_refuse_before_any_checkpoint(roots, limits, tmp_path):
     with pytest.raises(HTTPException) as error:
         start(limits=limits)
@@ -57,15 +47,9 @@ def test_changed_request_payload_cannot_reuse_original(roots):
     assert ex.list_experiments()["total_count"] == 1
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
-        "{",
-        '{"by_request":[],"order":[]}',
-        '{"by_request":{},"order":["../../outside"]}',
-        '{"by_request":{},"by_request":{},"order":[]}',
-    ],
-)
+@pytest.mark.parametrize("content", ["{", '{"by_request":[],"order":[]}',
+    '{"by_request":{},"order":["../../outside"]}',
+    '{"by_request":{},"by_request":{},"order":[]}'])
 def test_corrupt_index_does_not_create_a_replacement(roots, tmp_path, content):
     first = start()
     index = next(tmp_path.rglob("index.json"))
@@ -93,78 +77,49 @@ def test_preflight_checks_real_candidate_without_changing_inputs(baseline):
     assert prepared["cases"][0]["status"] == "planned"
 
 
-@pytest.mark.parametrize(
-    "path,value,value_type,unit",
-    [
-        ("Generator.Missing.p_nom", 1, "number", "MW"),
-        ("Generator.G1.p", 1, "number", "MW"),
-        ("Generator.G1.p_nom", -1, "number", "MW"),
-        ("Generator.G1.p_nom", 1, "number", "kW"),
-        ("Generator.G1.p_nom_extendable", 1, "number", None),
-        ("Generator.G1.carrier", "invented", "enum", None),
-        ("Generator.G1.p_nom", 2**53 + 1, "number", "MW"),
-    ],
-)
-def test_invalid_actual_target_cannot_be_prepared(
-    baseline, path, value, value_type, unit
-):
+@pytest.mark.parametrize("path,value,value_type,unit", [
+    ("Generator.Missing.p_nom", 1, "number", "MW"),
+    ("Generator.G1.p", 1, "number", "MW"),
+    ("Generator.G1.p_nom", -1, "number", "MW"),
+    ("Generator.G1.p_nom", 1, "number", "kW"),
+    ("Generator.G1.p_nom_extendable", 1, "number", None),
+    ("Generator.G1.carrier", "invented", "enum", None),
+    ("Generator.G1.p_nom", 2**53 + 1, "number", "MW"),
+])
+def test_invalid_actual_target_cannot_be_prepared(baseline, path, value, value_type, unit):
     ctx, _, _ = baseline
     before = workflow_tools._network_input_fingerprint(ctx)
-    plan = ex.start_experiment(
-        title="Bad target", cases=cases(path, value, value_type, unit), request_id="bad"
-    )
+    plan = ex.start_experiment(title="Bad target", cases=cases(path, value, value_type, unit), request_id="bad")
     with pytest.raises(HTTPException):
         ex.prepare_experiment(plan["experiment_id"])
-    assert (
-        ex.get_experiment(plan["experiment_id"])["preflight"]["status"]
-        == "not_prepared"
-    )
+    assert ex.get_experiment(plan["experiment_id"])["preflight"]["status"] == "not_prepared"
     assert workflow_tools._network_input_fingerprint(ctx) == before
 
 
-@pytest.mark.parametrize(
-    "state", ["missing", "running", "failed", "other_project", "stale", "corrupt"]
-)
+@pytest.mark.parametrize("state", ["missing", "running", "failed", "other_project", "stale", "corrupt"])
 def test_unavailable_baseline_cannot_be_prepared(baseline, state):
     ctx, project, root = baseline
     fp = workflow_tools._network_input_fingerprint(ctx)
     if state == "running":
-        run_evidence.start_run(
-            root, project, run_id="base", kind="simulation", fingerprint=fp
-        )
+        run_evidence.start_run(root, project, run_id="base", kind="simulation", fingerprint=fp)
     elif state != "missing":
-        run_evidence.publish_run(
-            root,
-            "other" if state == "other_project" else project,
-            run_id="base",
-            kind="simulation",
-            status="failed" if state == "failed" else "completed",
+        run_evidence.publish_run(root, "other" if state == "other_project" else project,
+            run_id="base", kind="simulation", status="failed" if state == "failed" else "completed",
             fingerprint="different" if state == "stale" else fp,
-            sections={"summary": {"objective": 100}},
-        )
+            sections={"summary": {"objective": 100}})
         if state == "corrupt":
             (root / "run_evidence/base/sections/summary.json").write_text("{}")
     plan = start(baseline_run_id="base")
     with pytest.raises(HTTPException):
         ex.prepare_experiment(plan["experiment_id"])
-    assert (
-        ex.get_experiment(plan["experiment_id"])["preflight"]["status"]
-        == "not_prepared"
-    )
+    assert ex.get_experiment(plan["experiment_id"])["preflight"]["status"] == "not_prepared"
 
 
 def test_recorded_matching_baseline_and_source_drift(baseline):
     ctx, project, root = baseline
     fp = workflow_tools._network_input_fingerprint(ctx)
-    run_evidence.publish_run(
-        root,
-        project,
-        run_id="base",
-        kind="simulation",
-        status="completed",
-        fingerprint=fp,
-        sections={"summary": {"objective": 100}},
-    )
+    run_evidence.publish_run(root, project, run_id="base", kind="simulation", status="completed",
+        fingerprint=fp, sections={"summary": {"objective": 100}})
     plan = start(baseline_run_id="base")
     prepared = ex.prepare_experiment(plan["experiment_id"])
     assert prepared["preflight"]["baseline"]["run_id"] == "base"
@@ -176,33 +131,32 @@ def test_recorded_matching_baseline_and_source_drift(baseline):
 
 def test_sub_json_precision_change_invalidates_preflight(baseline):
     ctx, _, _ = baseline
-    ctx.network.generators.at["G1", "marginal_cost"] = 10.1234567890123
+    ctx.network.generators.at['G1', 'marginal_cost'] = 10.1234567890123
     old_marker = workflow_tools._network_input_fingerprint(ctx)
     plan = start()
-    prepared = ex.prepare_experiment(plan["experiment_id"])
-    old_exact = prepared["preflight"]["exact_input_fingerprint"]
-    ctx.network.generators.at["G1", "marginal_cost"] = 10.1234567890124
+    prepared = ex.prepare_experiment(plan['experiment_id'])
+    old_exact = prepared['preflight']['exact_input_fingerprint']
+    ctx.network.generators.at['G1', 'marginal_cost'] = 10.1234567890124
     assert workflow_tools._network_input_fingerprint(ctx) == old_marker
     assert workflow_tools._network_input_fingerprint(ctx, exact=True) != old_exact
-    assert ex.get_experiment(plan["experiment_id"])["preflight"]["status"] == "stale"
+    assert ex.get_experiment(plan['experiment_id'])['preflight']['status'] == 'stale'
 
 
 def test_exact_codec_preserves_integer_precision_in_mixed_numeric_tables():
     import pandas as pd
-
-    frame = pd.DataFrame({"integer": [2**53], "float": [1.0]})
+    frame = pd.DataFrame({'integer': [2**53], 'float': [1.0]})
     first = workflow_tools._exact_frame_json(frame)
-    frame.at[0, "integer"] = 2**53 + 1
+    frame.at[0, 'integer'] = 2**53 + 1
     assert workflow_tools._exact_frame_json(frame) != first
 
 
 def test_exact_codec_preserves_missing_values_separately_from_zero():
     import pandas as pd
-
-    frame = pd.DataFrame({"value": [0.0]})
+    frame = pd.DataFrame({'value': [0.0]})
     zero = workflow_tools._exact_frame_json(frame)
-    frame.at[0, "value"] = float("nan")
+    frame.at[0, 'value'] = float('nan')
     assert workflow_tools._exact_frame_json(frame) != zero
+
 
 
 def test_legacy_plan_is_readable_and_migrates_only_after_preflight(baseline):
@@ -225,7 +179,6 @@ def test_legacy_plan_is_readable_and_migrates_only_after_preflight(baseline):
 
 def test_concurrent_same_request_has_one_owned_record(roots):
     from concurrent.futures import ThreadPoolExecutor
-
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda _: start(), range(8)))
     assert len({row["experiment_id"] for row in results}) == 1
@@ -234,33 +187,23 @@ def test_concurrent_same_request_has_one_owned_record(roots):
 
 def test_equal_integral_float_retry_is_not_a_changed_plan(roots):
     first = start()
-    second = ex.start_experiment(
-        title="Bounded case", cases=cases(value=30.0), request_id="same"
-    )
-    assert first["experiment_id"] == second["experiment_id"]
+    second = ex.start_experiment(title='Bounded case', cases=cases(value=30.0), request_id='same')
+    assert first['experiment_id'] == second['experiment_id']
 
 
-def test_candidate_readback_cannot_silently_change_requested_value(
-    baseline, monkeypatch
-):
+def test_candidate_readback_cannot_silently_change_requested_value(baseline, monkeypatch):
     from services import assistant_tools
-
     original = assistant_tools._candidate
-
     def mismatched(ctx, changes):
         candidate, diffs, validation = original(ctx, changes)
-        candidate.network.generators.at["G1", "p_nom"] = 29
+        candidate.network.generators.at['G1', 'p_nom'] = 29
         return candidate, diffs, validation
-
-    monkeypatch.setattr(assistant_tools, "_candidate", mismatched)
+    monkeypatch.setattr(assistant_tools, '_candidate', mismatched)
     plan = start()
     with pytest.raises(HTTPException) as error:
-        ex.prepare_experiment(plan["experiment_id"])
-    assert error.value.detail["error_kind"] == "experiment_target_invalid"
-    assert (
-        ex.get_experiment(plan["experiment_id"])["preflight"]["status"]
-        == "not_prepared"
-    )
+        ex.prepare_experiment(plan['experiment_id'])
+    assert error.value.detail['error_kind'] == 'experiment_target_invalid'
+    assert ex.get_experiment(plan['experiment_id'])['preflight']['status'] == 'not_prepared'
 
 
 def test_legacy_ambiguous_budget_remains_readable_but_cannot_be_prepared(baseline):
@@ -281,15 +224,8 @@ def test_legacy_ambiguous_budget_remains_readable_but_cannot_be_prepared(baselin
 
 def test_pruned_evidence_invalidates_preflight(baseline):
     ctx, project, root = baseline
-    run_evidence.publish_run(
-        root,
-        project,
-        run_id="base",
-        kind="simulation",
-        status="completed",
-        fingerprint=workflow_tools._network_input_fingerprint(ctx),
-        sections={"summary": {"objective": 100}},
-    )
+    run_evidence.publish_run(root, project, run_id="base", kind="simulation", status="completed",
+        fingerprint=workflow_tools._network_input_fingerprint(ctx), sections={"summary": {"objective": 100}})
     plan = start(baseline_run_id="base")
     ex.prepare_experiment(plan["experiment_id"])
     (root / "run_evidence/base/sections/summary.json").unlink()
@@ -301,10 +237,7 @@ def test_unknown_domain_preflight_preserves_plan(baseline):
     with pytest.raises(HTTPException) as error:
         ex.prepare_experiment(plan["experiment_id"])
     assert error.value.detail["error_kind"] == "experiment_adapter_unavailable"
-    assert (
-        ex.get_experiment(plan["experiment_id"])["preflight"]["status"]
-        == "not_prepared"
-    )
+    assert ex.get_experiment(plan["experiment_id"])["preflight"]["status"] == "not_prepared"
 
 
 def test_deleted_index_and_record_cannot_restart_request(roots, tmp_path):
@@ -320,68 +253,41 @@ def test_case_cap_is_checked_against_complete_plan(roots):
     two = cases()
     two.append({**two[0], "id": "case-b"})
     with pytest.raises(HTTPException) as error:
-        ex.start_experiment(
-            title="Two", cases=two, request_id="two", limits={"max_cases": 1}
-        )
+        ex.start_experiment(title="Two", cases=two, request_id="two", limits={"max_cases": 1})
     assert error.value.detail["error_kind"] == "invalid_experiment_limits"
 
 
 def test_default_store_cap_retains_old_plan_and_allows_exact_retry(roots):
     for index in range(100):
-        ex.start_experiment(
-            title="Bounded case", cases=cases(), request_id=f"request-{index}"
-        )
+        ex.start_experiment(title="Bounded case", cases=cases(), request_id=f"request-{index}")
     with pytest.raises(HTTPException) as error:
         ex.start_experiment(title="Over cap", cases=cases(), request_id="over")
     assert error.value.detail["error_kind"] == "experiment_storage_full"
-    repeat = ex.start_experiment(
-        title="Bounded case", cases=cases(), request_id="request-0"
-    )
+    repeat = ex.start_experiment(title="Bounded case", cases=cases(), request_id="request-0")
     assert repeat["executed"] is False
     assert ex.list_experiments(limit=1)["total_count"] == 100
     assert ex.list_experiments(limit=1)["has_more"] is True
 
 
-def test_authenticated_stream_uses_new_tool_without_execution(
-    baseline, client, monkeypatch
-):
+def test_authenticated_stream_uses_new_tool_without_execution(baseline, client, monkeypatch):
     from services import chat_service
-    from tests.assurance_acceptance.support import (
-        Harness,
-        tool_turn,
-        text_turn,
-        parse_sse,
-    )
-
+    from tests.assurance_acceptance.support import Harness, tool_turn, text_turn, parse_sse
     ctx, _, _ = baseline
     plan = start()
     before = workflow_tools._network_input_fingerprint(ctx)
     harness = Harness(client, monkeypatch)
     try:
-        harness.install(
-            [
-                tool_turn(
-                    "prepare_experiment", {"experiment_id": plan["experiment_id"]}
-                ),
-                text_turn("The prerequisites were checked; no cases ran."),
-            ]
-        )
-        response = client.post(
-            "/api/chat/stream",
-            json={
-                "message": "prepare_experiment for this network plan",
-                "session_id": "experiment-preflight-stream",
-            },
-        )
-        harness.session_ids.append("experiment-preflight-stream")
+        harness.install([
+            tool_turn("prepare_experiment", {"experiment_id": plan["experiment_id"]}),
+            text_turn("The prerequisites were checked; no cases ran."),
+        ])
+        response = client.post('/api/chat/stream', json={
+            'message': 'prepare_experiment for this network plan', 'session_id': 'experiment-preflight-stream'})
+        harness.session_ids.append('experiment-preflight-stream')
         assert response.status_code == 200, response.text
         frames = parse_sse(response.text)
-        results = [
-            payload["result"]
-            for event, payload in frames
-            if event == "tool_result"
-            and payload.get("tool_name") == "prepare_experiment"
-        ]
+        results = [payload["result"] for event, payload in frames
+                   if event == "tool_result" and payload.get("tool_name") == "prepare_experiment"]
         assert results and results[0]["preflight"]["status"] == "validated"
         assert results[0]["executed"] is False
         assert workflow_tools._network_input_fingerprint(ctx) == before
@@ -394,33 +300,13 @@ def test_authenticated_stream_uses_new_tool_without_execution(
 def test_guided_denial_does_not_prepare_plan(baseline, monkeypatch):
     from harness.providers.fake import FakeProvider
     from tests.test_openai_comprehensive_live import setup_profile, turn
-
     plan = start()
     session = setup_profile(monkeypatch, {"prepare_experiment"})
-    fake = FakeProvider(
-        [
-            {
-                "blocks": [
-                    {
-                        "type": "tool_use",
-                        "id": "prepare",
-                        "name": "prepare_experiment",
-                        "input": {"experiment_id": plan["experiment_id"]},
-                    }
-                ]
-            },
-            {"blocks": [{"type": "text", "text": "Declined."}]},
-        ]
-    )
-    frames = turn(
-        session,
-        "Check the experiment",
-        fake,
-        decision="deny",
-        ui_context={"ui_mode": "guided"},
-    )
+    fake = FakeProvider([
+        {"blocks": [{"type": "tool_use", "id": "prepare", "name": "prepare_experiment",
+                     "input": {"experiment_id": plan["experiment_id"]}}]},
+        {"blocks": [{"type": "text", "text": "Declined."}]},
+    ])
+    frames = turn(session, "Check the experiment", fake, decision="deny", ui_context={"ui_mode": "guided"})
     assert any(event == "tool_pending_confirmation" for event, _ in frames)
-    assert (
-        ex.get_experiment(plan["experiment_id"])["preflight"]["status"]
-        == "not_prepared"
-    )
+    assert ex.get_experiment(plan["experiment_id"])["preflight"]["status"] == "not_prepared"

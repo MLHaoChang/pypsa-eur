@@ -39,7 +39,6 @@ Test plan:
       version), `_reapply_user_ts_to_network` skips it instead of writing
       it back onto fresh dispatch.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -100,14 +99,9 @@ def _build_solvable_network() -> pypsa.Network:
     n.add("Line", "L", bus0="B1", bus1="B2", x=0.01, s_nom=500.0)
     n.add("Carrier", "gas", co2_emissions=0.2)
     n.add(
-        "Generator",
-        "Gas",
-        bus="B1",
-        carrier="gas",
-        p_nom=0.0,
-        p_nom_extendable=True,
-        p_nom_max=2000.0,
-        marginal_cost=50.0,
+        "Generator", "Gas", bus="B1", carrier="gas",
+        p_nom=0.0, p_nom_extendable=True,
+        p_nom_max=2000.0, marginal_cost=50.0,
         capital_cost=100.0,
     )
     n.add("Load", "L1", bus="B2")
@@ -115,8 +109,7 @@ def _build_solvable_network() -> pypsa.Network:
     # different load level so dispatch is non-trivial.
     n.loads_t.p_set = pd.DataFrame(
         {"L1": [100, 120, 150, 180, 200, 220, 240, 220, 180, 150, 120, 100]},
-        index=n.snapshots,
-        dtype=float,
+        index=n.snapshots, dtype=float,
     )
     return n
 
@@ -135,29 +128,26 @@ def test_backup_skips_output_attributes() -> None:
     _reset_user_ts()
     n = _build_solvable_network()
     status, condition = _run_solve(n)
-    _step(
-        "solve ok",
-        status in ("ok", "optimal"),
-        f"status={status} condition={condition}",
-    )
+    _step("solve ok", status in ("ok", "optimal"),
+          f"status={status} condition={condition}")
     if status not in ("ok", "optimal"):
         return
 
     # Pre-conditions: dispatch is populated on the live network.
     _step("generators_t.p has dispatch", not n.generators_t.p.empty)
-    _step("lines_t.p0 has dispatch", not n.lines_t.p0.empty)
+    _step("lines_t.p0 has dispatch",     not n.lines_t.p0.empty)
 
     # The fix under test.
     _backup_network_ts_to_user_ts(n)
     captured_attrs = {(comp, attr) for (comp, attr, _) in _user_ts.keys()}
 
     output_attrs = [
-        ("generators", "p"),
-        ("generators", "mu_upper"),
-        ("generators", "mu_lower"),
-        ("lines", "p0"),
-        ("lines", "p1"),
-        ("lines", "mu_upper"),
+        ("generators",    "p"),
+        ("generators",    "mu_upper"),
+        ("generators",    "mu_lower"),
+        ("lines",         "p0"),
+        ("lines",         "p1"),
+        ("lines",         "mu_upper"),
         ("storage_units", "state_of_charge"),
     ]
     # Storage isn't in the test network so its (storage_units, *) keys
@@ -165,11 +155,8 @@ def test_backup_skips_output_attributes() -> None:
     # populated _t entries.
     for comp, attr in output_attrs:
         present = (comp, attr) in captured_attrs
-        _step(
-            f"  NOT captured: {comp}_t.{attr}",
-            not present,
-            f"saw {(comp, attr)} in _user_ts" if present else "",
-        )
+        _step(f"  NOT captured: {comp}_t.{attr}", not present,
+              f"saw {(comp, attr)} in _user_ts" if present else "")
 
 
 def test_backup_captures_input_attributes() -> None:
@@ -179,13 +166,10 @@ def test_backup_captures_input_attributes() -> None:
     # The legacy use case — capture an input profile BEFORE any solve so
     # there's no chance of conflating with output state.
     _backup_network_ts_to_user_ts(n)
-    _step(
-        "loads_t.p_set captured (L1)",
-        ("loads", "p_set", "L1") in _user_ts,
-        msg=""
-        if ("loads", "p_set", "L1") in _user_ts
-        else f"keys: {sorted(_user_ts.keys())[:8]}",
-    )
+    _step("loads_t.p_set captured (L1)",
+          ("loads", "p_set", "L1") in _user_ts,
+          msg="" if ("loads", "p_set", "L1") in _user_ts
+              else f"keys: {sorted(_user_ts.keys())[:8]}")
 
 
 def test_repeated_autosave_preserves_dispatch() -> None:
@@ -214,18 +198,13 @@ def test_repeated_autosave_preserves_dispatch() -> None:
         _reapply_user_ts_to_network(n)
         cur = n.generators_t.p["Gas"]
         ok = cur.equals(baseline)
-        _step(
-            f"autosave {i}: generators_t.p unchanged",
-            ok,
-            f"max drift = {(cur - baseline).abs().max():.4f}",
-        )
+        _step(f"autosave {i}: generators_t.p unchanged",
+              ok, f"max drift = {(cur - baseline).abs().max():.4f}")
         # Also confirm dispatch column-set didn't drift (orphan column
         # detection — the failure mode that flipped dispatch_status to
         # 'stale' and gated /results/* endpoints to 204).
-        _step(
-            f"autosave {i}: generators_t.p columns match topology",
-            set(n.generators_t.p.columns) == set(n.generators.index),
-        )
+        _step(f"autosave {i}: generators_t.p columns match topology",
+              set(n.generators_t.p.columns) == set(n.generators.index))
 
 
 def test_reapply_skips_stale_output_keys_in_user_ts() -> None:
@@ -249,11 +228,9 @@ def test_reapply_skips_stale_output_keys_in_user_ts() -> None:
     _reapply_user_ts_to_network(n)
     after = n.generators_t.p["Gas"].copy()
 
-    _step(
-        "dispatch unchanged despite stale output key in _user_ts",
-        after.equals(fresh_dispatch),
-        f"unexpected reapply — max delta = {(after - fresh_dispatch).abs().max():.2f}",
-    )
+    _step("dispatch unchanged despite stale output key in _user_ts",
+          after.equals(fresh_dispatch),
+          f"unexpected reapply — max delta = {(after - fresh_dispatch).abs().max():.2f}")
 
 
 def main() -> int:

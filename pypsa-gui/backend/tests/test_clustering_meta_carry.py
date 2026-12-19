@@ -16,7 +16,6 @@ says what it pruned.
 
 There were no clustering tests at all before this file.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -57,16 +56,10 @@ def clustered(install_network):
     # the three lines collapse to one renamed branch, so `L01`'s bounds have
     # no asset left to apply to and must go.
     vintage_service.set_bounds_for_asset(
-        live,
-        "Generator",
-        "G0",
-        {2030: {"p_nom_min": 10.0, "p_nom_max": 500.0}},
+        live, "Generator", "G0", {2030: {"p_nom_min": 10.0, "p_nom_max": 500.0}},
     )
     vintage_service.set_bounds_for_asset(
-        live,
-        "Line",
-        "L01",
-        {2030: {"p_nom_min": 0.0, "p_nom_max": 300.0}},
+        live, "Line", "L01", {2030: {"p_nom_min": 0.0, "p_nom_max": 300.0}},
     )
     live.meta["parent_project"] = "base-study"
     body = apply_clustering(ClusterRequest(mode="region"))

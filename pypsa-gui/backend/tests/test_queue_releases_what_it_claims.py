@@ -19,7 +19,6 @@ Separately, the gridspine runner's "no storage directory" early return ran AFTER
 `_claim` had published the log queue but BEFORE the try/finally that closes it,
 so anything streaming the job's log waited for an end-of-stream that never came.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -104,9 +103,7 @@ def test_the_dispatcher_survives_the_escape_and_runs_the_next_job(monkeypatch):
     try:
         first = SQ.solve_queue.enqueue("next", project_key="next-key", storage_dir=None)
         _wait_terminal(first.id)
-        second = SQ.solve_queue.enqueue(
-            "next", project_key="next-key", storage_dir=None
-        )
+        second = SQ.solve_queue.enqueue("next", project_key="next-key", storage_dir=None)
         j = _wait_terminal(second.id)
         assert calls["n"] == 2, "the dispatcher stopped after the escaping job"
         assert j is not None and j["status"] != "queued", j
@@ -124,7 +121,7 @@ def test_the_restore_guard_marks_done_only_after_the_restore_ran():
     """
     src = inspect.getsource(SS)
     i = src.index("def _guarded_restore")
-    body = src[i : i + 900]
+    body = src[i:i + 900]
     assert body.index("_real_restore()") < body.index('_restore_done["v"] = True'), (
         "the restore guard is marked done before the restore runs again"
     )
@@ -134,9 +131,7 @@ def test_the_restore_guard_marks_done_only_after_the_restore_ran():
 
 
 def _gridspine_job(**kw) -> SQ.SolveJob:
-    return SQ.SolveJob(
-        id=uuid.uuid4(), project_id="study", kind=SQ.KIND_GRIDSPINE, **kw
-    )
+    return SQ.SolveJob(id=uuid.uuid4(), project_id="study", kind=SQ.KIND_GRIDSPINE, **kw)
 
 
 def test_claim_parks_a_job_while_the_queue_drains():
@@ -162,9 +157,8 @@ def test_a_parked_gridspine_job_is_left_queued_not_finished(monkeypatch):
     from services import gridspine_service
 
     ran = []
-    monkeypatch.setattr(
-        gridspine_service, "run_study_dir", lambda *a, **k: ran.append(a)
-    )
+    monkeypatch.setattr(gridspine_service, "run_study_dir",
+                        lambda *a, **k: ran.append(a))
     SQ.solve_queue._draining.set()
     job = _gridspine_job(storage_dir="/nonexistent")
     SQ.solve_queue._run_gridspine_job(job)

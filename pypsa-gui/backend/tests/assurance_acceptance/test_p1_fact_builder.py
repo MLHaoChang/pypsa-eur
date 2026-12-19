@@ -25,9 +25,7 @@ def test_static_path_is_unchanged_for_every_input_metric():
     for metrics in records.INPUT_METRICS.values():
         for metric in metrics:
             assert "~" not in metric and "/" not in metric
-            assert (
-                records._fact("L1", metric, 1.0, "MW", metric)["path"] == "/" + metric
-            )
+            assert records._fact("L1", metric, 1.0, "MW", metric)["path"] == "/" + metric
 
 
 def test_fact_names_entity_metric_value_unit_and_escaped_path():

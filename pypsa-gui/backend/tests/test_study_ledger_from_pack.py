@@ -13,7 +13,6 @@ rule as its provenance. U2 WP10 deleted the legacy library; the WP0 side of
 each comparison is its frozen record (`fixtures/legacy_study_library.json`,
 gate U2-S1 C8 a, written by the deleted loader at 14d0281f).
 """
-
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
@@ -24,53 +23,20 @@ from tests.golden import site_fixture as SF
 
 DE, TOU = "de_industrial_illustrative", "tou_reference_illustrative"
 NOW = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
-FIELDS = (
-    "key",
-    "value",
-    "unit",
-    "basis",
-    "currency_year",
-    "range",
-    "domain",
-    "source",
-    "source_year",
-    "sensitivity_flag",
-)
+FIELDS = ("key", "value", "unit", "basis", "currency_year", "range", "domain", "source",
+          "source_year", "sensitivity_flag")
 ROWS_21_34 = (
-    "financial_close_year",
-    "cod_year",
-    "contingency_share",
-    "escalation_tariff",
-    "escalation_export",
-    "escalation_opex",
-    "escalation_capex",
-    "escalation_fuel",
-    "escalation_ppa",
-    "inflation",
-    "cost_of_equity_rule",
-    "analysis_years_rule",
-    "value_flows_template",
-    "salvage_rule",
-    "pv_degradation_pct_per_year",
-    "tax_pack",
-    "incentives_rule",
-    "export_series",
-)
-DESCRIPTORS = (
-    "inflation",
-    "cost_of_equity_rule",
-    "analysis_years_rule",
-    "value_flows_template",
-    "salvage_rule",
-    "tax_pack",
-    "incentives_rule",
-    "export_series",
-)
-NETWORK_ONLY = (
-    "battery_inverter_efficiency",
-    "battery_storage_degradation_calendar_pct_per_year",
-    "battery_storage_degradation_cycling_pct_per_cycle",
-)
+    "financial_close_year", "cod_year", "contingency_share",
+    "escalation_tariff", "escalation_export", "escalation_opex", "escalation_capex",
+    "escalation_fuel", "escalation_ppa", "inflation", "cost_of_equity_rule",
+    "analysis_years_rule", "value_flows_template", "salvage_rule",
+    "pv_degradation_pct_per_year", "tax_pack", "incentives_rule", "export_series")
+DESCRIPTORS = ("inflation", "cost_of_equity_rule", "analysis_years_rule",
+               "value_flows_template", "salvage_rule", "tax_pack", "incentives_rule",
+               "export_series")
+NETWORK_ONLY = ("battery_inverter_efficiency",
+                "battery_storage_degradation_calendar_pct_per_year",
+                "battery_storage_degradation_cycling_pct_per_cycle")
 
 
 def _L():
@@ -96,16 +62,10 @@ def _intake(tariff_id=DE, **over):
 
 
 USER_TARIFF = {
-    "tariff_id": "site_a_contract",
-    "name": "Site A supply contract",
-    "source": "user bill",
-    "source_year": 2026,
-    "currency": "EUR",
-    "currency_year": 2020,
+    "tariff_id": "site_a_contract", "name": "Site A supply contract", "source": "user bill",
+    "source_year": 2026, "currency": "EUR", "currency_year": 2020,
     "energy_bands": [{"label": "flat", "price_per_mwh": 120.0, "applies": {}}],
-    "demand_charge": {"price_per_mw_per_period": 8000.0},
-    "export": {"price_per_mwh": 35.0},
-}
+    "demand_charge": {"price_per_mw_per_period": 8000.0}, "export": {"price_per_mwh": 35.0}}
 
 
 @pytest.fixture(scope="module")
@@ -127,9 +87,7 @@ def _legacy():
 
     from tests.u2_targets import FIXTURES
 
-    return json.loads(
-        (FIXTURES / "legacy_study_library.json").read_text(encoding="utf-8")
-    )
+    return json.loads((FIXTURES / "legacy_study_library.json").read_text(encoding="utf-8"))
 
 
 def _pair(name, intake, defaults):
@@ -138,32 +96,17 @@ def _pair(name, intake, defaults):
     return legacy_ledger(name), _L().seed_ledger(_Q(), intake, defaults)
 
 
-@pytest.mark.parametrize(
-    "name,intake",
-    [
-        ("de", _intake(DE)),
-        ("tou", _intake(TOU)),
-        ("user", _intake(tariff={"custom": USER_TARIFF})),
-    ],
-    ids=["de", "tou", "user"],
-)
+@pytest.mark.parametrize("name,intake", [("de", _intake(DE)), ("tou", _intake(TOU)),
+                                         ("user", _intake(tariff={"custom": USER_TARIFF}))],
+                         ids=["de", "tou", "user"])
 def test_rows_1_to_20_equal_the_wp0_ledger_row_for_row(wp0_defaults, name, intake):
     legacy, pack = _pair(name, intake, wp0_defaults)
     n = len(legacy.rows)
     assert [r.key for r in pack.rows[:n]] == [r.key for r in legacy.rows]
     for a, b in zip(legacy.rows, pack.rows[:n]):
         for f in FIELDS:
-            assert getattr(b, f) == getattr(a, f), (
-                a.key,
-                f,
-                getattr(a, f),
-                getattr(b, f),
-            )
-        assert (b.provenance, b.status, b.unavailable) == (
-            a.provenance,
-            a.status,
-            a.unavailable,
-        )
+            assert getattr(b, f) == getattr(a, f), (a.key, f, getattr(a, f), getattr(b, f))
+        assert (b.provenance, b.status, b.unavailable) == (a.provenance, a.status, a.unavailable)
         assert (b.label, b.technical_name) == (a.label, a.technical_name)
     assert pack.honesty_notes == legacy.honesty_notes
 
@@ -176,30 +119,22 @@ def test_the_pack_tariffs_are_the_wp0_seed_tariffs(wp0_defaults):
     assert wp0_defaults.default_tariff_id == legacy["default_tariff_id"]
 
 
-def test_rows_21_to_34_follow_with_engine_paths_and_the_pack_rule_as_provenance(
-    defaults,
-):
+def test_rows_21_to_34_follow_with_engine_paths_and_the_pack_rule_as_provenance(defaults):
     led = _L().seed_ledger(_Q(), _intake(DE), defaults)
     keys = [r.key for r in led.rows]
-    assert keys[-len(ROWS_21_34) :] == list(ROWS_21_34)
+    assert keys[-len(ROWS_21_34):] == list(ROWS_21_34)
     rows = {r.key: r for r in led.rows}
     for key in ROWS_21_34:
         r = rows[key]
         assert r.engine_path, key
-        assert (r.provenance, r.status, r.sensitivity_flag) == (
-            "library",
-            "default",
-            False,
-        )
+        assert (r.provenance, r.status, r.sensitivity_flag) == ("library", "default", False)
         assert r.source and r.source_year
     assert rows["financial_close_year"].value == SF.SITE_YEAR - 1
     assert rows["financial_close_year"].engine_path == "finance.financial_close"
     assert rows["cod_year"].value == SF.SITE_YEAR
     assert rows["contingency_share"].value == 0.0
-    assert all(
-        rows[f"escalation_{c}"].value == 0.0
-        for c in ("tariff", "export", "opex", "capex", "fuel", "ppa")
-    )
+    assert all(rows[f"escalation_{c}"].value == 0.0 for c in
+               ("tariff", "export", "opex", "capex", "fuel", "ppa"))
     assert rows["escalation_tariff"].engine_path == "finance.escalation.tariff"
     assert rows["pv_degradation_pct_per_year"].value == 0.0
     # Gate U2-S1 C4: the pack carries none of these rules (Q7), so they are the
@@ -211,33 +146,23 @@ def test_rows_21_to_34_follow_with_engine_paths_and_the_pack_rule_as_provenance(
     stamp = load_defaults_pack(_L().PACK_VERSION).stamp
     for key in ROWS_21_34:
         if key == "export_series":
-            continue  # the tariff's own source
+            continue                                   # the tariff's own source
         rule = rows[key].help.rsplit("Guided-study rule ", 1)[1].rstrip(".")
         assert rows[key].source == (
-            f"guided study rule {rule}; not in pack {defaults.version}"
-        ), key
-        assert (
-            stamp not in rows[key].source
-            and "generic_defaults@" not in rows[key].source
-        )
+            f"guided study rule {rule}; not in pack {defaults.version}"), key
+        assert stamp not in rows[key].source and "generic_defaults@" not in rows[key].source
     assert "guided.salvage.annuity_pv_remaining_life" in rows["salvage_rule"].help
     assert rows["export_series"].source.startswith("Tariff ")
     assert rows["export_series"].engine_path == "commercial.export_price_ref"
     for key in DESCRIPTORS:
-        assert rows[key].value is None and rows[key].unavailable == {
-            "value": "rule_descriptor"
-        }
-    assert "export_cap_mw" not in rows  # row 34 only when the tariff states a cap
+        assert rows[key].value is None and rows[key].unavailable == {"value": "rule_descriptor"}
+    assert "export_cap_mw" not in rows            # row 34 only when the tariff states a cap
 
 
 def test_the_export_cap_row_appears_when_the_tariff_states_one(defaults):
     tariff = {**USER_TARIFF, "export": {"price_per_mwh": 35.0, "cap_mw": 0.5}}
-    rows = {
-        r.key: r
-        for r in _L()
-        .seed_ledger(_Q(), _intake(tariff={"custom": tariff}), defaults)
-        .rows
-    }
+    rows = {r.key: r for r in _L().seed_ledger(
+        _Q(), _intake(tariff={"custom": tariff}), defaults).rows}
     assert rows["export_cap_mw"].value == 0.5
     assert rows["export_cap_mw"].engine_path == "commercial.connection.export_cap_mw"
 
@@ -250,10 +175,7 @@ def test_every_row_names_the_engine_field_it_compiles_to(defaults):
         else:
             assert r.engine_path, r.key
     paths = {r.key: r.engine_path for r in led.rows}
-    assert (
-        paths["demand_charge_price"]
-        == "commercial.import_tariff.items[demand].periods[0].rate"
-    )
+    assert paths["demand_charge_price"] == "commercial.import_tariff.items[demand].periods[0].rate"
     assert paths["discount_rate"] == "solver_config.discount_rate"
 
 
@@ -262,31 +184,17 @@ def test_rule_rows_cannot_be_typed_over(defaults, key):
     led = _L().seed_ledger(_Q(), _intake(DE), defaults)
     row = next(r for r in led.rows if r.key == key)
     with pytest.raises(_LG().LedgerEditError, match=key):
-        _LG().apply_user_row(
-            led, key, 1.0, unit=row.unit, changed_by="u1", changed_at=NOW
-        )
+        _LG().apply_user_row(led, key, 1.0, unit=row.unit, changed_by="u1", changed_at=NOW)
 
 
 def test_a_numeric_engine_row_is_editable_within_its_domain(defaults):
     led = _L().seed_ledger(_Q(), _intake(DE), defaults)
-    led = _LG().apply_user_row(
-        led,
-        "escalation_tariff",
-        0.02,
-        unit="per unit per year",
-        changed_by="u1",
-        changed_at=NOW,
-    )
+    led = _LG().apply_user_row(led, "escalation_tariff", 0.02, unit="per unit per year",
+                               changed_by="u1", changed_at=NOW)
     assert next(r for r in led.rows if r.key == "escalation_tariff").value == 0.02
     with pytest.raises(_LG().LedgerEditError):
-        _LG().apply_user_row(
-            led,
-            "contingency_share",
-            -0.1,
-            unit="share of capex",
-            changed_by="u1",
-            changed_at=NOW,
-        )
+        _LG().apply_user_row(led, "contingency_share", -0.1, unit="share of capex",
+                             changed_by="u1", changed_at=NOW)
 
 
 def test_the_ledger_version_names_the_pack_version_and_hash(defaults):
@@ -302,9 +210,8 @@ def test_the_ledger_hash_keeps_its_shape_and_ignores_engine_paths(defaults):
     from services.study import packs
 
     led = _L().seed_ledger(_Q(), _intake(DE), defaults)
-    stripped = led.model_copy(
-        update={"rows": [r.model_copy(update={"engine_path": None}) for r in led.rows]}
-    )
+    stripped = led.model_copy(update={"rows": [r.model_copy(update={"engine_path": None})
+                                               for r in led.rows]})
     assert packs.ledger_hash(led) == packs.ledger_hash(stripped)
     assert len(packs.ledger_hash(led)) == 16
 
@@ -319,24 +226,19 @@ def test_the_pack_tariff_row_is_illustrative_and_holds_the_badge(defaults):
     rows = []
     for r in led.rows:
         if r.sensitivity_flag and r.value is not None:
-            r = r.model_copy(
-                update={"status": "customised", "provenance": "user", "changed_at": NOW}
-            )
+            r = r.model_copy(update={"status": "customised", "provenance": "user",
+                                     "changed_at": NOW})
         if r.key == "tariff":
             r = r.model_copy(update={"provenance": "imported", "source": "pack tariff"})
         rows.append(r)
     m = _LG().maturity_from_ledger(led.model_copy(update={"rows": rows}), "uploaded")
     assert m.class_ == "screening"
-    assert any(x.startswith("tariff: de_industrial_illustrative") for x in m.reasons), (
-        m.reasons
-    )
+    assert any(x.startswith("tariff: de_industrial_illustrative") for x in m.reasons), m.reasons
 
 
 def test_the_rows_carry_the_packs_illustrative_flag(defaults):
     rows = {r.key: r for r in _L().seed_ledger(_Q(), _intake(DE), defaults).rows}
-    assert (
-        rows["tariff"].illustrative is True and rows["demand_charge_price"].illustrative
-    )
+    assert rows["tariff"].illustrative is True and rows["demand_charge_price"].illustrative
     assert rows["battery_storage_eur_per_kwh"].illustrative is False
     assert rows["sizing_limit_connection_multiple"].illustrative is True
 
@@ -364,19 +266,12 @@ def test_the_pack_builds_the_same_site_network(defaults):
 
 # ── F1-B5's three ledger branches, on the pack-backed library ─────────────
 
-
 def test_reset_clears_the_needs_attention_note(defaults):
     from services.study.packs import needs_attention_rows
 
     seeded = _L().seed_ledger(_Q(), _intake(DE), defaults)
-    led = _LG().apply_user_row(
-        seeded,
-        "demand_charge_price",
-        8000.0,
-        unit="EUR/MW/month",
-        changed_by="u1",
-        changed_at=NOW,
-    )
+    led = _LG().apply_user_row(seeded, "demand_charge_price", 8000.0, unit="EUR/MW/month",
+                               changed_by="u1", changed_at=NOW)
     tou = _intake(TOU)
     again = _LG().reseed_ledger(led, _Q(), tou, defaults)
     note = "needs_attention:demand_charge_price:"
@@ -389,14 +284,9 @@ def test_reset_clears_the_needs_attention_note(defaults):
 def test_a_user_tariff_whose_source_says_illustrative_holds_the_badge(defaults):
     tariff = {**USER_TARIFF, "source": "Illustrative"}
     led = _L().seed_ledger(_Q(), _intake(tariff={"custom": tariff}), defaults)
-    rows = [
-        r.model_copy(
-            update={"status": "customised", "provenance": "user", "changed_at": NOW}
-        )
-        if r.sensitivity_flag and r.value is not None
-        else r
-        for r in led.rows
-    ]
+    rows = [r.model_copy(update={"status": "customised", "provenance": "user",
+                                 "changed_at": NOW})
+            if r.sensitivity_flag and r.value is not None else r for r in led.rows]
     m = _LG().maturity_from_ledger(led.model_copy(update={"rows": rows}), "uploaded")
     assert m.class_ == "screening"
     assert m.reasons == ["tariff: site_a_contract (Illustrative, user)"]
@@ -407,17 +297,13 @@ def test_a_reseed_re_derives_a_supplied_tariffs_prices(defaults):
     to_seed = _LG().reseed_ledger(seeded, _Q(), _intake(DE), defaults)
     row = next(r for r in to_seed.rows if r.key == "demand_charge_price")
     # the pack's DE demand charge: 9000 (2020 money) x 1.2573346011408 = 2025 money (money-year 01)
-    assert (row.value, row.provenance, row.status) == (
-        11316.0114102672,
-        "library",
-        "default",
-    )
+    assert (row.value, row.provenance, row.status) == (11316.0114102672, "library", "default")
     changed = {**USER_TARIFF, "demand_charge": {"price_per_mw_per_period": 9100.0}}
-    again = _LG().reseed_ledger(
-        seeded, _Q(), _intake(tariff={"custom": changed}), defaults
-    )
+    again = _LG().reseed_ledger(seeded, _Q(), _intake(tariff={"custom": changed}), defaults)
     assert next(r for r in again.rows if r.key == "demand_charge_price").value == 9100.0
     assert not any(n.startswith("needs_attention:") for n in again.honesty_notes)
+
+
 
 
 @pytest.fixture()
@@ -430,14 +316,10 @@ def _uncached():
 def _row(**update):
     from services.library.defaults_pack.loader import load_defaults_pack
 
-    return (
-        load_defaults_pack(_L().PACK_VERSION).cost_values[0].model_copy(update=update)
-    )
+    return load_defaults_pack(_L().PACK_VERSION).cost_values[0].model_copy(update=update)
 
 
-def test_the_defaults_are_read_from_the_pinned_pack_never_the_newest(
-    monkeypatch, _uncached
-):
+def test_the_defaults_are_read_from_the_pinned_pack_never_the_newest(monkeypatch, _uncached):
     """
     Coordinating session, 2026-10-08: the report states the defaults it used,
     so the pack version is an input. A newer vendored pack (IC's 2026-10-07
@@ -462,61 +344,34 @@ def test_an_unmapped_pack_row_is_refused_whatever_its_technology():
     from services.library.defaults_pack.loader import load_defaults_pack
 
     pack = load_defaults_pack(_L().PACK_VERSION)
-    for extra in (
-        _row(key="battery.power.augmentation"),
-        _row(key="transformer.tx_33_11.overnight", technology="transformer", part=None),
-    ):
+    for extra in (_row(key="battery.power.augmentation"),
+                  _row(key="transformer.tx_33_11.overnight", technology="transformer",
+                       part=None)):
         bumped = pack.model_copy(update={"cost_values": [*pack.cost_values, extra]})
         assert _L().unmapped_pack_rows(bumped) == [extra.key]
         with pytest.raises(_L().LibraryError, match=extra.key.replace(".", r"\.")):
             _L()._pack_technology(bumped, 2020)
 
 
+
 #: A version after the pin, for the tripwire's synthetic "newer" packs.
 _AFTER_PIN = "2026-10-27"
 
 #: The fields of a pack cost row the guided ledger reads (`library._pack_technology`).
-_READ_ROW_FIELDS = (
-    "value",
-    "unit",
-    "original_value",
-    "original_unit",
-    "conversion_factor",
-    "basis",
-    "price_basis",
-    "currency",
-    "currency_year",
-    "range",
-    "domain",
-    "projection_year",
-    "illustrative",
-    "derived",
-    "note",
-    "source",
-    "source_year",
-    "source_url",
-)
+_READ_ROW_FIELDS = ("value", "unit", "original_value", "original_unit", "conversion_factor",
+                    "basis", "price_basis", "currency", "currency_year", "range", "domain",
+                    "projection_year", "illustrative", "derived", "note", "source",
+                    "source_year", "source_url")
 #: The pack finance fields the guided study uses (`library._load_defaults` and its
 #: readers). `*_source`, `seed_library` and `degradation` are copied into the
 #: library view but read by nothing downstream: a reworded citation is no input.
-_READ_FINANCE_FIELDS = (
-    "currency",
-    "currency_year",
-    "basis",
-    "perspective",
-    "discount_rate",
-    "sizing_limit",
-    "horizon_rule",
-    "replacement_rules",
-)
+_READ_FINANCE_FIELDS = ("currency", "currency_year", "basis", "perspective", "discount_rate",
+                        "sizing_limit", "horizon_rule", "replacement_rules")
 
 
 def _dump(x):
-    return (
-        x.model_dump(mode="json")
-        if hasattr(x, "model_dump")
-        else ([_dump(v) for v in x] if isinstance(x, (list, tuple)) else x)
-    )
+    return x.model_dump(mode="json") if hasattr(x, "model_dump") else (
+        [_dump(v) for v in x] if isinstance(x, (list, tuple)) else x)
 
 
 def _bump_changes(pinned, newer) -> tuple[list[str], list[str]]:
@@ -537,11 +392,8 @@ def _bump_changes(pinned, newer) -> tuple[list[str], list[str]]:
             changes.append(f"{key}: missing")
             continue
         a, b = old[key].model_dump(mode="json"), new[key].model_dump(mode="json")
-        changes += [
-            f"{key}.{f}: {a.get(f)!r} -> {b.get(f)!r}"
-            for f in _READ_ROW_FIELDS
-            if a.get(f) != b.get(f)
-        ]
+        changes += [f"{key}.{f}: {a.get(f)!r} -> {b.get(f)!r}"
+                    for f in _READ_ROW_FIELDS if a.get(f) != b.get(f)]
     for f in _READ_FINANCE_FIELDS:
         a, b = _dump(getattr(pinned.finance, f)), _dump(getattr(newer.finance, f))
         if a != b:
@@ -550,16 +402,12 @@ def _bump_changes(pinned, newer) -> tuple[list[str], list[str]]:
         if tid not in newer.tariffs:
             changes.append(f"tariff {tid}: missing")
         elif tid not in pinned.tariffs:
-            changes.append(
-                f"tariff {tid}: added (the guided library lists every pack tariff)"
-            )
+            changes.append(f"tariff {tid}: added (the guided library lists every pack tariff)")
         elif _dump(pinned.tariffs[tid]) != _dump(newer.tariffs[tid]):
             changes.append(f"tariff {tid}: changed")
     if pinned.default_tariff_id != newer.default_tariff_id:
-        changes.append(
-            f"default_tariff_id: {pinned.default_tariff_id!r} -> "
-            f"{newer.default_tariff_id!r}"
-        )
+        changes.append(f"default_tariff_id: {pinned.default_tariff_id!r} -> "
+                       f"{newer.default_tariff_id!r}")
     return changes, sorted(set(new) - set(read))
 
 
@@ -577,13 +425,11 @@ def _bump_blocker(newest: str, pack, pinned=None) -> str | None:
     changes, _unread = _bump_changes(pinned, pack)
     if not changes:
         return None
-    return (
-        f"defaults pack {newest} is vendored, newer than the guided study's pin "
-        f"{_L().PACK_VERSION}, and changes the study's inputs ({len(changes)}: "
-        f"{changes[:8]}). A newer pack changes what the study reads: bump U2's "
-        f"services/study/library.PACK_VERSION deliberately and re-run the WP0 parity "
-        f"(test_u2_pre_numbers_recorded.py, qa_decision_study.py)."
-    )
+    return (f"defaults pack {newest} is vendored, newer than the guided study's pin "
+            f"{_L().PACK_VERSION}, and changes the study's inputs ({len(changes)}: "
+            f"{changes[:8]}). A newer pack changes what the study reads: bump U2's "
+            f"services/study/library.PACK_VERSION deliberately and re-run the WP0 parity "
+            f"(test_u2_pre_numbers_recorded.py, qa_decision_study.py).")
 
 
 def test_a_newer_vendored_pack_is_noticed_before_the_pin_is_bumped():
@@ -596,10 +442,7 @@ def test_a_newer_vendored_pack_is_noticed_before_the_pin_is_bumped():
     conscious U2 bump with its parity re-run. Rows the study does not read
     pass; they are only reported.
     """
-    from services.library.defaults_pack.loader import (
-        available_versions,
-        load_defaults_pack,
-    )
+    from services.library.defaults_pack.loader import available_versions, load_defaults_pack
 
     pinned = load_defaults_pack(_L().PACK_VERSION)
     for version in available_versions():
@@ -609,10 +452,8 @@ def test_a_newer_vendored_pack_is_noticed_before_the_pin_is_bumped():
         message = _bump_blocker(version, pack, pinned)
         assert message is None, message
         _changes, unread = _bump_changes(pinned, pack)
-        print(
-            f"defaults pack {version}: {len(unread)} row(s) the guided study does not read "
-            f"(first: {unread[:5]})"
-        )
+        print(f"defaults pack {version}: {len(unread)} row(s) the guided study does not read "
+              f"(first: {unread[:5]})")
 
 
 def test_the_bump_tripwire_guards_only_what_the_study_reads():
@@ -621,24 +462,14 @@ def test_the_bump_tripwire_guards_only_what_the_study_reads():
     pack = load_defaults_pack(_L().PACK_VERSION)
     newer = _AFTER_PIN
     # A campus row the study does not read passes (and is reported).
-    campus = _row(
-        key="transformer.tx_33_11.overnight",
-        technology="transformer",
-        part=None,
-        basis="lump",
-    )
+    campus = _row(key="transformer.tx_33_11.overnight", technology="transformer", part=None,
+                  basis="lump")
     added = pack.model_copy(update={"cost_values": [*pack.cost_values, campus]})
     assert _bump_blocker(newer, added, pack) is None
     assert _bump_changes(pack, added)[1] == ["transformer.tx_33_11.overnight"]
     # A changed value of a mapped row fails, naming the key and the field.
-    rows = [
-        v.model_copy(
-            update={"value": v.value * 1.1, "original_value": v.original_value * 1.1}
-        )
-        if v.key == "battery.power.overnight"
-        else v
-        for v in pack.cost_values
-    ]
+    rows = [v.model_copy(update={"value": v.value * 1.1, "original_value": v.original_value * 1.1})
+            if v.key == "battery.power.overnight" else v for v in pack.cost_values]
     message = _bump_blocker(newer, pack.model_copy(update={"cost_values": rows}), pack)
     assert message and newer in message and "battery.power.overnight.value" in message
     assert "PACK_VERSION" in message and "changes what the study reads" in message
@@ -663,44 +494,15 @@ def test_the_bump_tripwire_guards_only_what_the_study_reads():
 # mutations G4, G11) then still has its case below, and goes red. They are
 # the fields `library._pack_technology` and `_load_defaults` read (gate
 # note [N12]).
-_ROW_FIELDS_READ = (
-    "value",
-    "unit",
-    "original_value",
-    "original_unit",
-    "conversion_factor",
-    "basis",
-    "price_basis",
-    "currency",
-    "currency_year",
-    "range",
-    "domain",
-    "projection_year",
-    "illustrative",
-    "derived",
-    "note",
-    "source",
-    "source_year",
-    "source_url",
-)
-_FINANCE_FIELDS_READ = (
-    "currency",
-    "currency_year",
-    "basis",
-    "perspective",
-    "discount_rate",
-    "sizing_limit",
-    "horizon_rule",
-    "replacement_rules",
-)
+_ROW_FIELDS_READ = ("value", "unit", "original_value", "original_unit", "conversion_factor",
+                    "basis", "price_basis", "currency", "currency_year", "range", "domain",
+                    "projection_year", "illustrative", "derived", "note", "source",
+                    "source_year", "source_url")
+_FINANCE_FIELDS_READ = ("currency", "currency_year", "basis", "perspective", "discount_rate",
+                        "sizing_limit", "horizon_rule", "replacement_rules")
 #: Copied into the library view, read by nothing: a change never blocks.
-_FINANCE_FIELDS_UNREAD = (
-    "currency_year_source",
-    "basis_source",
-    "perspective_source",
-    "seed_library",
-    "degradation",
-)
+_FINANCE_FIELDS_UNREAD = ("currency_year_source", "basis_source", "perspective_source",
+                          "seed_library", "degradation")
 
 
 def _other(v):
@@ -721,14 +523,8 @@ def _other(v):
         return {**v, "changed": next(iter(v.values()), 1)}
     if hasattr(v, "model_dump"):
         dumped = v.model_dump()
-        f = next(
-            (
-                k
-                for k, x in dumped.items()
-                if x is not None and not isinstance(x, (dict, list))
-            ),
-            None,
-        ) or next(iter(dumped))
+        f = next((k for k, x in dumped.items() if x is not None
+                  and not isinstance(x, (dict, list))), None) or next(iter(dumped))
         return v.model_copy(update={f: _other(getattr(v, f))})
     raise AssertionError(f"no change for {v!r}")
 
@@ -744,9 +540,7 @@ def test_each_read_row_field_changed_alone_blocks_the_bump(field):
     pack = load_defaults_pack(_L().PACK_VERSION)
     key = "battery.power.overnight"
     rows = [_with(v, field) if v.key == key else v for v in pack.cost_values]
-    message = _bump_blocker(
-        _AFTER_PIN, pack.model_copy(update={"cost_values": rows}), pack
-    )
+    message = _bump_blocker(_AFTER_PIN, pack.model_copy(update={"cost_values": rows}), pack)
     assert message and f"{key}.{field}:" in message, (field, message)
 
 
@@ -774,11 +568,8 @@ def _tariff_fields():
 
     pack = load_defaults_pack(_L().PACK_VERSION)
     t = pack.tariffs[pack.default_tariff_id]
-    return [
-        (part, f)
-        for part in ("tariff", "meta")
-        for f in type(getattr(t, part)).model_fields
-    ]
+    return [(part, f) for part in ("tariff", "meta")
+            for f in type(getattr(t, part)).model_fields]
 
 
 @pytest.mark.parametrize("part,field", _tariff_fields())
@@ -792,13 +583,10 @@ def test_each_tariff_field_changed_alone_blocks_the_bump(part, field):
     if (part, field) == ("meta", "default"):
         # The pack has exactly one default: the flag moves to another tariff.
         other = next(k for k in tariffs if k != tid)
-        tariffs[other] = tariffs[other].model_copy(
-            update={"meta": tariffs[other].meta.model_copy(update={"default": True})}
-        )
+        tariffs[other] = tariffs[other].model_copy(update={
+            "meta": tariffs[other].meta.model_copy(update={"default": True})})
     tariffs[tid] = t.model_copy(update={part: _with(getattr(t, part), field)})
-    message = _bump_blocker(
-        _AFTER_PIN, pack.model_copy(update={"tariffs": tariffs}), pack
-    )
+    message = _bump_blocker(_AFTER_PIN, pack.model_copy(update={"tariffs": tariffs}), pack)
     assert message and f"tariff {tid}: changed" in message, (part, field, message)
 
 
@@ -823,7 +611,5 @@ def test_a_change_to_any_pack_tariff_blocks_the_bump(tid, part):
     model = getattr(t, part)
     field = next(f for f in type(model).model_fields if f != "default")
     tariffs = {**pack.tariffs, tid: t.model_copy(update={part: _with(model, field)})}
-    message = _bump_blocker(
-        _AFTER_PIN, pack.model_copy(update={"tariffs": tariffs}), pack
-    )
+    message = _bump_blocker(_AFTER_PIN, pack.model_copy(update={"tariffs": tariffs}), pack)
     assert message and f"tariff {tid}: changed" in message, (tid, part, field, message)

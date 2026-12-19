@@ -21,7 +21,6 @@ test files depend on that, directly or via the fixture.
 Only the DEFAULT changes here — it was `__file__`-relative, which lands inside
 a read-only app bundle once the backend is frozen.
 """
-
 from pathlib import Path
 
 import app_paths
@@ -44,9 +43,7 @@ def test_flat_root_is_env_overridable(monkeypatch, tmp_path):
     monkeypatch.setenv("FLAT_PROJECTS_ROOT", str(tmp_path / "flat"))
     settings_module.get_settings.cache_clear()
     try:
-        assert (
-            Path(settings_module.get_settings().flat_projects_root) == tmp_path / "flat"
-        )
+        assert Path(settings_module.get_settings().flat_projects_root) == tmp_path / "flat"
     finally:
         settings_module.get_settings.cache_clear()
 

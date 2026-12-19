@@ -7,7 +7,6 @@ next request. Background paths (the solve queue, which has no session) and
 path-scoped reads (`resolve_project_context`) deliberately do NOT move the
 pointer — the last test here pins that.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -39,9 +38,7 @@ def test_load_project_moves_the_pointer(client, api_project, project_row, _auth_
     )
 
 
-def test_create_from_template_moves_the_pointer(
-    client, api_project, _auth_db, tmp_path, monkeypatch
-):
+def test_create_from_template_moves_the_pointer(client, api_project, _auth_db, tmp_path, monkeypatch):
     # NOTE: the brief's route used `/from-template/blank`. The real decorator is
     # `@router.post("/from_template/{template_id}")` (underscore) and `"blank"`
     # is not a registered template id (`_TEMPLATE_DEFAULT_NAMES` only has

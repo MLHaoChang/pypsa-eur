@@ -6,7 +6,6 @@ on disk. A restart lost every queued job silently, and a shared instance could
 not say who queued a solve. Increment 3's boot reconciliation, requeue, dismiss
 and config snapshot all read this table.
 """
-
 from __future__ import annotations
 
 import json
@@ -54,15 +53,10 @@ def test_the_table_carries_a_uuid_pk_a_user_and_a_config():
     assert SolveJobRow.__tablename__ == "solve_jobs"
 
 
-def test_record_enqueued_writes_the_row_with_the_acting_user_and_config(
-    seeded_identity,
-):
+def test_record_enqueued_writes_the_row_with_the_acting_user_and_config(seeded_identity):
     job = SolveJob(
-        id=uuid.uuid4(),
-        project_id="Persisted",
-        project_key="org:proj",
-        storage_dir="/tmp/persisted",
-        enqueued_at=time.time(),
+        id=uuid.uuid4(), project_id="Persisted", project_key="org:proj",
+        storage_dir="/tmp/persisted", enqueued_at=time.time(),
     )
     # A REAL seeded user, not a fabricated `uuid.uuid4()`: `enqueued_by_user_id`
     # is a genuine foreign key to `users.id` (ON DELETE SET NULL), and SQLite
@@ -73,9 +67,7 @@ def test_record_enqueued_writes_the_row_with_the_acting_user_and_config(
     # would fail for a reason that has nothing to do with the code under test.
     actor = seeded_identity["user_id"]
     solve_job_store.record_enqueued(
-        job,
-        enqueued_by_user_id=actor,
-        solver_config_json=json.dumps({"solver_name": "highs"}),
+        job, enqueued_by_user_id=actor, solver_config_json=json.dumps({"solver_name": "highs"}),
     )
     row = _row(job.id)
     assert row is not None, "no solve_jobs row was written"
@@ -98,17 +90,13 @@ def test_record_enqueued_refuses_a_non_uuid_id_loudly():
     bogus = SolveJob(id=7, project_id="Wrong", enqueued_at=time.time())
     with pytest.raises(TypeError, match="UUID"):
         solve_job_store.record_enqueued(
-            bogus,
-            enqueued_by_user_id=None,
-            solver_config_json=None,
+            bogus, enqueued_by_user_id=None, solver_config_json=None,
         )
 
 
 def test_record_status_mirrors_the_terminal_record():
     job = SolveJob(id=uuid.uuid4(), project_id="Finished", enqueued_at=time.time())
-    solve_job_store.record_enqueued(
-        job, enqueued_by_user_id=None, solver_config_json=None
-    )
+    solve_job_store.record_enqueued(job, enqueued_by_user_id=None, solver_config_json=None)
     job.status = "completed"
     job.objective = 1234.5
     job.solve_time = 2.0
@@ -138,9 +126,7 @@ def test_record_status_reports_whether_it_actually_committed():
 
     # A genuine commit.
     job = SolveJob(id=uuid.uuid4(), project_id="Lands", enqueued_at=time.time())
-    solve_job_store.record_enqueued(
-        job, enqueued_by_user_id=None, solver_config_json=None
-    )
+    solve_job_store.record_enqueued(job, enqueued_by_user_id=None, solver_config_json=None)
     job.status = "aborted"
     job.finished_at = time.time()
     assert solve_job_store.record_status(job) is True
@@ -152,18 +138,14 @@ def test_record_status_reports_whether_it_actually_committed():
     job.status = "running"
     job.finished_at = None
     assert solve_job_store.record_status(job) is False
-    assert _row(job.id).status == "aborted", (
-        "the regression guard let a stale mirror through"
-    )
+    assert _row(job.id).status == "aborted", "the regression guard let a stale mirror through"
 
 
 def test_load_by_status_returns_only_the_asked_for_statuses():
     queued = SolveJob(id=uuid.uuid4(), project_id="Q", enqueued_at=time.time())
     done = SolveJob(id=uuid.uuid4(), project_id="D", enqueued_at=time.time())
     for j in (queued, done):
-        solve_job_store.record_enqueued(
-            j, enqueued_by_user_id=None, solver_config_json=None
-        )
+        solve_job_store.record_enqueued(j, enqueued_by_user_id=None, solver_config_json=None)
     done.status = "completed"
     solve_job_store.record_status(done)
 
@@ -173,9 +155,7 @@ def test_load_by_status_returns_only_the_asked_for_statuses():
 
 
 def test_enqueuing_through_the_route_persists_the_row(
-    client,
-    install_network,
-    tmp_projects_dir,
+    client, install_network, tmp_projects_dir,
 ):
     install_network(build_network(), name="Durable")
     _save_project(client, "Durable")
@@ -205,9 +185,7 @@ def test_record_enqueued_refuses_a_non_uuid_actor_loudly():
         job = SolveJob(id=uuid.uuid4(), project_id="BadActor", enqueued_at=time.time())
         with pytest.raises(TypeError, match="UUID"):
             solve_job_store.record_enqueued(
-                job,
-                enqueued_by_user_id=bad_actor,
-                solver_config_json=None,
+                job, enqueued_by_user_id=bad_actor, solver_config_json=None,
             )
         assert _row(job.id) is None, (
             f"a row was written for actor={bad_actor!r} despite the raised TypeError"
@@ -237,9 +215,7 @@ def test_aborting_a_queued_job_persists_as_aborted():
     job = SolveJob(id=jid, project_id="CancelMe", enqueued_at=time.time())
     sq._jobs[jid] = job
     sq._order.append(jid)
-    solve_job_store.record_enqueued(
-        job, enqueued_by_user_id=None, solver_config_json=None
-    )
+    solve_job_store.record_enqueued(job, enqueued_by_user_id=None, solver_config_json=None)
     assert _row(jid).status == "queued"
 
     result = sq.abort(jid)
@@ -253,9 +229,7 @@ def test_aborting_a_queued_job_persists_as_aborted():
     )
 
 
-def test_abort_logs_a_warning_when_the_terminal_mirror_does_not_land(
-    monkeypatch, caplog
-):
+def test_abort_logs_a_warning_when_the_terminal_mirror_does_not_land(monkeypatch, caplog):
     """
     Final whole-branch review, fix round 2 (Important 2 — precondition for the
     `restore()` per-project dedupe fix). `abort()` used to swallow a failed
@@ -286,8 +260,7 @@ def test_abort_logs_a_warning_when_the_terminal_mirror_does_not_land(
 
 
 def test_cancel_if_queued_logs_a_warning_when_the_terminal_mirror_does_not_land(
-    monkeypatch,
-    caplog,
+    monkeypatch, caplog,
 ):
     """Same divergence risk as `abort()`'s WARNING, for the bulk-cancel path."""
     from services.solve_queue import SolveQueue
@@ -312,9 +285,7 @@ def test_cancel_if_queued_logs_a_warning_when_the_terminal_mirror_does_not_land(
     )
 
 
-def test_the_row_exists_before_the_dispatcher_can_run_the_job(
-    monkeypatch, seeded_identity
-):
+def test_the_row_exists_before_the_dispatcher_can_run_the_job(monkeypatch, seeded_identity):
     """
     The insert must happen-before `_q.put` publishes the job. The route used
     to insert AFTER `enqueue_unique` returned — the mirror image of the
@@ -374,9 +345,7 @@ def test_a_terminal_row_never_regresses_to_a_live_status(seeded_identity):
     assert set(solve_job_store._TERMINAL) == set(queue_terminal)
 
     job = SolveJob(id=uuid.uuid4(), project_id="NoRegress", enqueued_at=time.time())
-    solve_job_store.record_enqueued(
-        job, enqueued_by_user_id=None, solver_config_json=None
-    )
+    solve_job_store.record_enqueued(job, enqueued_by_user_id=None, solver_config_json=None)
     try:
         job.status = "completed"
         job.objective = 42.0

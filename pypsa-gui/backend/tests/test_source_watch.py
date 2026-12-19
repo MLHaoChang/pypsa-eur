@@ -29,7 +29,6 @@ Nothing here can prevent that. What it can do is stop the failure lying:
 `assert "with ctx.chat_state.lock:" in src` reads as a locking regression
 and sends the next person hunting a bug that does not exist.
 """
-
 from __future__ import annotations
 
 import time

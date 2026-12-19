@@ -14,7 +14,6 @@ does: off (the default) keeps today's behaviour — every touching Line's
 length becomes the chord, Links are untouched; on, Lines and Links follow the
 route when there is one, else the chord.
 """
-
 from __future__ import annotations
 
 import json
@@ -28,62 +27,33 @@ from tests.test_worksheet_foreign_lock import _is_lock_refusal, same_org_other_u
 URL = "/api/network/lengths/from_geometry"
 A = (6.0, 53.0)
 B = (7.0, 53.0)
-BEND = [6.5, 53.5]  # [lng, lat], the document's order
+BEND = [6.5, 53.5]                                   # [lng, lat], the document's order
 ROUTE_KM = route_length_km([list(A), BEND, list(B)])
 CHORD_KM = route_length_km([list(A), list(B)])
 
 
 def _bus(client, name, xy):
-    r = client.post(
-        "/api/network/buses",
-        json={"name": name, "v_nom": 110.0, "x": xy[0], "y": xy[1]},
-    )
+    r = client.post("/api/network/buses", json={"name": name, "v_nom": 110.0, "x": xy[0], "y": xy[1]})
     assert r.status_code == 201, r.text
 
 
 def _line(client, name, bus0, bus1, length=1.0, r=0.3, x=1.7, b=1e-5):
-    resp = client.post(
-        "/api/network/lines",
-        json={
-            "name": name,
-            "bus0": bus0,
-            "bus1": bus1,
-            "length": length,
-            "r": r,
-            "x": x,
-            "b": b,
-            "s_nom": 100.0,
-        },
-    )
+    resp = client.post("/api/network/lines", json={
+        "name": name, "bus0": bus0, "bus1": bus1, "length": length, "r": r, "x": x, "b": b, "s_nom": 100.0,
+    })
     assert resp.status_code == 201, resp.text
 
 
 def _link(client, name, bus0, bus1, length=0.0):
-    resp = client.post(
-        "/api/network/links",
-        json={
-            "name": name,
-            "bus0": bus0,
-            "bus1": bus1,
-            "p_nom": 50.0,
-            "carrier": "DC",
-            "length": length,
-        },
-    )
+    resp = client.post("/api/network/links", json={
+        "name": name, "bus0": bus0, "bus1": bus1, "p_nom": 50.0, "carrier": "DC", "length": length,
+    })
     assert resp.status_code == 201, resp.text
 
 
 def _lengths(client) -> dict[str, float]:
-    out = {
-        f"line:{ln['name']}": ln["length"]
-        for ln in client.get("/api/network/lines").json()
-    }
-    out.update(
-        {
-            f"link:{k['name']}": k["length"]
-            for k in client.get("/api/network/links").json()
-        }
-    )
+    out = {f"line:{ln['name']}": ln["length"] for ln in client.get("/api/network/lines").json()}
+    out.update({f"link:{k['name']}": k["length"] for k in client.get("/api/network/links").json()})
     return out
 
 
@@ -94,9 +64,7 @@ def _routes(client, name, routes: dict):
 
 
 def _setting(client, name, on: bool):
-    r = client.patch(
-        f"/api/projects/{name}/settings", json={"derive_lengths_from_geometry": on}
-    )
+    r = client.patch(f"/api/projects/{name}/settings", json={"derive_lengths_from_geometry": on})
     assert r.status_code == 200, r.text
 
 
@@ -126,10 +94,7 @@ def routed_project(client, api_project):
 
 # ── the endpoint ────────────────────────────────────────────────────────────
 
-
-def test_route_wins_over_chord_and_links_are_included(
-    client, routed_project, project_storage_dir
-):
+def test_route_wins_over_chord_and_links_are_included(client, routed_project, project_storage_dir):
     r = client.post(URL, json={})
     assert r.status_code == 200, r.text
     body = r.json()
@@ -138,17 +103,15 @@ def test_route_wins_over_chord_and_links_are_included(
     got = _lengths(client)
     assert got["line:L1"] == pytest.approx(ROUTE_KM)
     assert got["link:K1"] == pytest.approx(CHORD_KM)
-    assert ROUTE_KM > CHORD_KM  # the bend is why the two differ
+    assert ROUTE_KM > CHORD_KM          # the bend is why the two differ
     doc = _doc(project_storage_dir, routed_project)
     assert ml.length_source(doc, "line:L1") == "route"
     assert ml.length_source(doc, "link:K1") == "chord"
-    assert doc["routes"]["line:L1"]["points"] == [BEND]  # the route itself is untouched
+    assert doc["routes"]["line:L1"]["points"] == [BEND]      # the route itself is untouched
 
 
 def test_keys_scope_the_rewrite(client, routed_project):
-    r = client.post(
-        URL, json={"keys": ["link:K1", "line:nope", "tr:T1", "bus:A", "junk"]}
-    )
+    r = client.post(URL, json={"keys": ["link:K1", "line:nope", "tr:T1", "bus:A", "junk"]})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["updated"] == 1 and body["sources"] == {"link:K1": "chord"}
@@ -159,13 +122,11 @@ def test_keys_scope_the_rewrite(client, routed_project):
         "junk": "no-length",
     }
     got = _lengths(client)
-    assert got["line:L1"] == 1.0  # not named, not touched
+    assert got["line:L1"] == 1.0                          # not named, not touched
     assert got["link:K1"] == pytest.approx(CHORD_KM)
 
 
-def test_rescale_previews_are_offered_for_lines_only_and_nothing_is_applied(
-    client, routed_project
-):
+def test_rescale_previews_are_offered_for_lines_only_and_nothing_is_applied(client, routed_project):
     before = {ln["name"]: ln for ln in client.get("/api/network/lines").json()}["L1"]
     r = client.post(URL, json={})
     (prev,) = r.json()["rescale"]
@@ -176,11 +137,7 @@ def test_rescale_previews_are_offered_for_lines_only_and_nothing_is_applied(
     assert prev["skipped_reason"] is None
     # Preview only: r/x/b unchanged until the user consents.
     after = {ln["name"]: ln for ln in client.get("/api/network/lines").json()}["L1"]
-    assert (after["r"], after["x"], after["b"]) == (
-        before["r"],
-        before["x"],
-        before["b"],
-    )
+    assert (after["r"], after["x"], after["b"]) == (before["r"], before["x"], before["b"])
 
 
 def test_the_change_log_names_the_rewrite(client, routed_project):
@@ -188,11 +145,9 @@ def test_the_change_log_names_the_rewrite(client, routed_project):
     client.post(URL, json={})
     entries = _new_log_entries(client, baseline)
     assert any(
-        e["component_type"] == "Branches"
-        and e["name"] == "(geometry)"
+        e["component_type"] == "Branches" and e["name"] == "(geometry)"
         and "2 branch length(s) from map geometry" in e["description"]
-        and "1 route" in e["description"]
-        and "1 chord" in e["description"]
+        and "1 route" in e["description"] and "1 chord" in e["description"]
         for e in entries
     ), entries
 
@@ -202,9 +157,7 @@ def test_an_unplaced_bus_is_skipped_not_measured_to_null_island(client, routed_p
     assert r.status_code == 201
     _line(client, "L2", "A", "NOWHERE", length=42.0)
     body = client.post(URL, json={"keys": ["line:L2"]}).json()
-    assert body["updated"] == 0 and body["skipped"] == [
-        {"key": "line:L2", "reason": "unplaced"}
-    ]
+    assert body["updated"] == 0 and body["skipped"] == [{"key": "line:L2", "reason": "unplaced"}]
     assert _lengths(client)["line:L2"] == 42.0
 
 
@@ -233,18 +186,13 @@ def test_a_malformed_body_is_422(client, routed_project):
 
 # ── a bus drag, setting off / on ────────────────────────────────────────────
 
-
 def _drag_b(client):
-    r = client.put(
-        "/api/network/buses/B", json={"name": "B", "v_nom": 110.0, "x": 7.2, "y": 53.1}
-    )
+    r = client.put("/api/network/buses/B", json={"name": "B", "v_nom": 110.0, "x": 7.2, "y": 53.1})
     assert r.status_code == 200, r.text
     return r.json()
 
 
-def test_bus_drag_with_the_setting_off_is_todays_behaviour(
-    client, routed_project, project_storage_dir
-):
+def test_bus_drag_with_the_setting_off_is_todays_behaviour(client, routed_project, project_storage_dir):
     """Lines get the chord (the route is ignored), Links are never touched."""
     body = _drag_b(client)
     got = _lengths(client)
@@ -252,16 +200,11 @@ def test_bus_drag_with_the_setting_off_is_todays_behaviour(
     assert got["line:L1"] == pytest.approx(chord)
     assert got["link:K1"] == 0.0
     assert body["length_sources"] == {"line:L1": "chord"}
-    assert (
-        ml.length_source(_doc(project_storage_dir, routed_project), "line:L1")
-        == "chord"
-    )
+    assert ml.length_source(_doc(project_storage_dir, routed_project), "line:L1") == "chord"
     assert len(body["rescale"]) == 1 and body["rescale"][0]["name"] == "L1"
 
 
-def test_bus_drag_with_the_setting_on_follows_the_route_and_covers_links(
-    client, routed_project, project_storage_dir
-):
+def test_bus_drag_with_the_setting_on_follows_the_route_and_covers_links(client, routed_project, project_storage_dir):
     _setting(client, routed_project, True)
     baseline = _baseline(client)
     body = _drag_b(client)
@@ -271,10 +214,7 @@ def test_bus_drag_with_the_setting_on_follows_the_route_and_covers_links(
     assert got["link:K1"] == pytest.approx(route_length_km([list(A), moved]))
     assert body["length_sources"] == {"line:L1": "route", "link:K1": "chord"}
     doc = _doc(project_storage_dir, routed_project)
-    assert (
-        ml.length_source(doc, "line:L1") == "route"
-        and ml.length_source(doc, "link:K1") == "chord"
-    )
+    assert ml.length_source(doc, "line:L1") == "route" and ml.length_source(doc, "link:K1") == "chord"
     # The rescale is still offered exactly as before (lines only: links carry no impedance).
     assert [p["name"] for p in body["rescale"]] == ["L1"]
     assert any(
@@ -291,13 +231,10 @@ def test_bus_drag_with_the_setting_on_and_no_route_is_the_chord(client, api_proj
     _setting(client, name, True)
     body = _drag_b(client)
     assert body["length_sources"] == {"line:L1": "chord"}
-    assert _lengths(client)["line:L1"] == pytest.approx(
-        route_length_km([list(A), [7.2, 53.1]])
-    )
+    assert _lengths(client)["line:L1"] == pytest.approx(route_length_km([list(A), [7.2, 53.1]]))
 
 
 # ── the pure recompute ──────────────────────────────────────────────────────
-
 
 def _net():
     import pypsa
@@ -317,38 +254,29 @@ def test_recompute_default_is_lines_by_chord():
     res = _recompute_lengths_for_bus(n, "B")
     assert res.updated == 2 and res.sources == {"line:L1": "chord", "line:L2": "chord"}
     assert float(n.links.at["K1", "length"]) == 0.0
-    assert [p["name"] for p in res.previews] == ["L1"]  # L2 is zero-impedance: no offer
+    assert [p["name"] for p in res.previews] == ["L1"]         # L2 is zero-impedance: no offer
 
 
 def test_recompute_prefers_a_route_and_takes_links_when_asked():
     n = _net()
-    res = _recompute_lengths_for_bus(
-        n, "B", routes={"line:L1": [BEND], "link:K1": [BEND]}, include_links=True
-    )
+    res = _recompute_lengths_for_bus(n, "B", routes={"line:L1": [BEND], "link:K1": [BEND]}, include_links=True)
     assert res.updated == 3
     assert res.sources == {"line:L1": "route", "line:L2": "chord", "link:K1": "route"}
     assert float(n.lines.at["L1", "length"]) == pytest.approx(ROUTE_KM)
     assert float(n.links.at["K1", "length"]) == pytest.approx(ROUTE_KM)
-    assert float(n.lines.at["L2", "length"]) == pytest.approx(
-        route_length_km([list(B), [8.0, 53.0]])
-    )
-    assert [p["name"] for p in res.previews] == ["L1"]  # links carry no r/x/b
+    assert float(n.lines.at["L2", "length"]) == pytest.approx(route_length_km([list(B), [8.0, 53.0]]))
+    assert [p["name"] for p in res.previews] == ["L1"]         # links carry no r/x/b
 
 
 def test_recompute_ignores_a_route_for_another_kind():
     n = _net()
-    res = _recompute_lengths_for_bus(
-        n, "B", routes={"link:L1": [BEND]}, include_links=False
-    )
+    res = _recompute_lengths_for_bus(n, "B", routes={"link:L1": [BEND]}, include_links=False)
     assert res.sources == {"line:L1": "chord", "line:L2": "chord"}
 
 
 # ── the campus study reads derived lengths ──────────────────────────────────
 
-
-def test_the_campus_draft_reads_the_derived_length(
-    client, install_network, project_storage_dir, session_ctx
-):
+def test_the_campus_draft_reads_the_derived_length(client, install_network, project_storage_dir, session_ctx):
     """
     End to end: a routed line in a saved hub project, the setting on, the
     lengths derived, the project saved — and the campus electrical draft's
@@ -378,17 +306,7 @@ def test_the_campus_draft_reads_the_derived_length(
     n.add("Bus", "mv2", v_nom=20.0, x=B[0], y=B[1])
     n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=500.0)
     n.add("Link", "grid_import", bus0="grid", bus1="mv", p_nom=60.0, efficiency=0.99)
-    n.add(
-        "Line",
-        "feeder",
-        bus0="mv",
-        bus1="mv2",
-        length=1.0,
-        r=0.2,
-        x=0.1,
-        b=0.0,
-        s_nom=10.0,
-    )
+    n.add("Line", "feeder", bus0="mv", bus1="mv2", length=1.0, r=0.2, x=0.1, b=0.0, s_nom=10.0)
     n.add("Load", "dc_load", bus="mv2", p_set=40.0)
     n.buses["eh_poc"] = [True, False, False]
     n.buses["eh_sk_mva"] = [2000.0, float("nan"), float("nan")]
@@ -400,12 +318,7 @@ def test_the_campus_draft_reads_the_derived_length(
 
     name = "Campus Lengths"
     install_network(n, name=name)
-    assert (
-        client.post(
-            f"/api/projects/{name}", params={"force": True, "rebind": True}
-        ).status_code
-        == 200
-    )
+    assert client.post(f"/api/projects/{name}", params={"force": True, "rebind": True}).status_code == 200
     _routes(client, name, {"line:feeder": {"points": [BEND], "source": "import"}})
     _setting(client, name, True)
     ctx = session_ctx(client)
@@ -416,12 +329,8 @@ def test_the_campus_draft_reads_the_derived_length(
         PyPSAService.reset_request_context(token)
     assert body["sources"] == {"line:feeder": "route"}
     derived = float(ctx.network.lines.at["feeder", "length"])
-    assert derived == pytest.approx(
-        route_length_km([[A[0] + 0.001, A[1]], BEND, list(B)])
-    )
-    assert (
-        client.post(f"/api/projects/{name}", params={"force": True}).status_code == 200
-    )
+    assert derived == pytest.approx(route_length_km([[A[0] + 0.001, A[1]], BEND, list(B)]))
+    assert client.post(f"/api/projects/{name}", params={"force": True}).status_code == 200
 
     draft = draft_from_project(project_storage_dir(name) / "network.nc")
     cables = draft.spec["campus"]["cables"]
@@ -430,8 +339,6 @@ def test_the_campus_draft_reads_the_derived_length(
     assert cable["length_km"]["value"] != 1.0
     # The sidecar carries the provenance the study could later cite.
     assert ml.length_source(_doc(project_storage_dir, name), "line:feeder") == "route"
-    assert json.loads((project_storage_dir(name) / "metadata.json").read_text())[
-        "settings"
-    ] == {
+    assert json.loads((project_storage_dir(name) / "metadata.json").read_text())["settings"] == {
         "derive_lengths_from_geometry": True,
     }

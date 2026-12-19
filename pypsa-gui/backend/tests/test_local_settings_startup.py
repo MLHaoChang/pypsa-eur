@@ -31,7 +31,6 @@ imports `dotenv_values` from the same module at IMPORT time
 return "nothing to load", which is the correct model for a `.env`-less
 packaged app either way.
 """
-
 import json
 import os
 import subprocess
@@ -65,8 +64,7 @@ def _run_probe(tmp_path, *, env_key: str | None, file_key: str | None) -> str:
     appdata.mkdir(parents=True, exist_ok=True)
     if file_key is not None:
         (appdata / "local-settings.json").write_text(
-            json.dumps({"anthropic_api_key": file_key}),
-            encoding="utf-8",
+            json.dumps({"anthropic_api_key": file_key}), encoding="utf-8",
         )
 
     env = dict(os.environ)
@@ -80,16 +78,12 @@ def _run_probe(tmp_path, *, env_key: str | None, file_key: str | None) -> str:
 
     result = subprocess.run(
         [sys.executable, "-c", PROBE % str(BACKEND)],
-        cwd=str(BACKEND),
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=300,
+        cwd=str(BACKEND), env=env, capture_output=True, text=True, timeout=300,
     )
     assert result.returncode == 0, result.stderr[-4000:]
     for line in result.stdout.splitlines():
         if line.startswith("KEY="):
-            return line[len("KEY=") :]
+            return line[len("KEY="):]
     raise AssertionError(f"probe printed no KEY= line:\n{result.stdout[-4000:]}")
 
 
@@ -101,14 +95,9 @@ def test_stored_key_is_published_on_import(tmp_path):
 
 def test_environment_wins_over_the_stored_key(tmp_path):
     """A shell that exported a key must not be overridden by app-data."""
-    assert (
-        _run_probe(
-            tmp_path,
-            env_key="sk-ant-from-the-shell",
-            file_key="sk-ant-from-the-file",
-        )
-        == "sk-ant-from-the-shell"
-    )
+    assert _run_probe(
+        tmp_path, env_key="sk-ant-from-the-shell", file_key="sk-ant-from-the-file",
+    ) == "sk-ant-from-the-shell"
 
 
 def test_no_stored_key_leaves_the_variable_unset(tmp_path):

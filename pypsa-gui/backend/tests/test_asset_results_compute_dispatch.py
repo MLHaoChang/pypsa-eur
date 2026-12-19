@@ -1,5 +1,4 @@
 """Generator capacity + dispatch metrics, checked against direct frame reads."""
-
 import pytest
 
 from services.asset_results import compute as C
@@ -79,19 +78,16 @@ def test_ramp_metrics_read_consecutive_differences(ctx):
 def test_capacity_scalars_read_the_static_columns(ctx):
     assert C.gen_p_nom(ctx) == pytest.approx(200.0)
     assert C.gen_p_nom_opt(ctx) == pytest.approx(
-        float(ctx.n.generators.at["gas", "p_nom_opt"])
-    )
+        float(ctx.n.generators.at["gas", "p_nom_opt"]))
     assert C.gen_p_nom_delta(ctx) == pytest.approx(
-        C.gen_p_nom_opt(ctx) - C.gen_p_nom(ctx)
-    )
+        C.gen_p_nom_opt(ctx) - C.gen_p_nom(ctx))
 
 
 def test_capex_annual_is_capital_cost_times_optimised_capacity(ctx):
     # capital_cost is annual (EUR/MW/yr); the LP charges the share of a year
     # the snapshots model — PyPSA's own `n.nyears`.
     assert C.gen_capex_annual(ctx) == pytest.approx(
-        100_000.0 * float(ctx.n.nyears) * float(ctx.n.generators.at["gas", "p_nom_opt"])
-    )
+        100_000.0 * float(ctx.n.nyears) * float(ctx.n.generators.at["gas", "p_nom_opt"]))
 
 
 def test_vintage_breakdown_is_none_on_a_flat_network(ctx):

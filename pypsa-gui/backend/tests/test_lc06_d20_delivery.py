@@ -21,7 +21,6 @@ L1 5 MW, two hourly snapshots.
   text ``'=HYPERLINK(1)`` in the CSV bundle and the workbook, and the workbook holds no
   formula cell; a number stays a number.
 """
-
 # ruff: noqa: F811 -- shared public harness fixtures
 import hashlib
 import io
@@ -62,23 +61,14 @@ def test_the_network_file_is_the_hand_network(baseline, client, tmp_path):
 
 
 def test_the_csv_bundle_and_the_workbook_carry_the_same_rows(baseline, client):
-    bundle = zipfile.ZipFile(
-        io.BytesIO(delivered(client, chat_tools.export_csv_bundle()))
-    )
-    generators = pd.read_csv(io.BytesIO(bundle.read("generators.csv"))).set_index(
-        "name"
-    )
+    bundle = zipfile.ZipFile(io.BytesIO(delivered(client, chat_tools.export_csv_bundle())))
+    generators = pd.read_csv(io.BytesIO(bundle.read("generators.csv"))).set_index("name")
     loads = pd.read_csv(io.BytesIO(bundle.read("loads.csv"))).set_index("name")
-    assert (generators.at["G1", "p_nom"], generators.at["G1", "marginal_cost"]) == (
-        20.0,
-        10.0,
-    )
+    assert (generators.at["G1", "p_nom"], generators.at["G1", "marginal_cost"]) == (20.0, 10.0)
     assert loads.at["L1", "p_set"] == 5.0
     assert len(pd.read_csv(io.BytesIO(bundle.read("snapshots.csv")))) == 2
 
-    sheets = pd.read_excel(
-        io.BytesIO(delivered(client, chat_tools.export_excel())), sheet_name=None
-    )
+    sheets = pd.read_excel(io.BytesIO(delivered(client, chat_tools.export_excel())), sheet_name=None)
     book = sheets["generators"].set_index("name")
     assert (book.at["G1", "p_nom"], book.at["G1", "marginal_cost"]) == (20.0, 10.0)
     assert sheets["loads"].set_index("name").at["L1", "p_set"] == 5.0
@@ -90,16 +80,12 @@ def test_the_matpower_case_holds_the_hand_numbers(baseline, client):
 
     def rows(block):
         body = re.search(rf"mpc\.{block} = \[\n(.*?)\];", text, re.S).group(1)
-        return [
-            [float(v) for v in line.strip().rstrip(";").split()]
-            for line in body.splitlines()
-            if line.strip()
-        ]
+        return [[float(v) for v in line.strip().rstrip(";").split()] for line in body.splitlines() if line.strip()]
 
     (bus,), (gen,), (cost,) = rows("bus"), rows("gen"), rows("gencost")
-    assert (bus[0], bus[2], bus[9]) == (1.0, 5.0, 110.0)  # bus_i, Pd, baseKV
-    assert gen[0] == 1.0 and gen[8] == 20.0  # bus, Pmax
-    assert cost[4] == 10.0  # c1
+    assert (bus[0], bus[2], bus[9]) == (1.0, 5.0, 110.0)    # bus_i, Pd, baseKV
+    assert gen[0] == 1.0 and gen[8] == 20.0                 # bus, Pmax
+    assert cost[4] == 10.0                                  # c1
     assert rows("branch") == []
 
 
@@ -115,31 +101,13 @@ def test_a_bundle_of_two_deliveries_holds_each_file_byte_for_byte(baseline, clie
 
 
 def test_a_formula_looking_asset_name_is_delivered_as_text(baseline, client):
-    chat_tools.create_component(
-        "Generator", "=HYPERLINK(1)", {"bus": "B1", "p_nom": 7.0, "marginal_cost": -3.0}
-    )
-    bundle = zipfile.ZipFile(
-        io.BytesIO(delivered(client, chat_tools.export_csv_bundle()))
-    )
-    generators = pd.read_csv(
-        io.BytesIO(bundle.read("generators.csv")), dtype=str
-    ).set_index("name")
-    assert (
-        "'=HYPERLINK(1)" in generators.index and "=HYPERLINK(1)" not in generators.index
-    )
-    assert (
-        generators.at["'=HYPERLINK(1)", "marginal_cost"] == "-3.0"
-    )  # a negative number stays a number
+    chat_tools.create_component("Generator", "=HYPERLINK(1)", {"bus": "B1", "p_nom": 7.0, "marginal_cost": -3.0})
+    bundle = zipfile.ZipFile(io.BytesIO(delivered(client, chat_tools.export_csv_bundle())))
+    generators = pd.read_csv(io.BytesIO(bundle.read("generators.csv")), dtype=str).set_index("name")
+    assert "'=HYPERLINK(1)" in generators.index and "=HYPERLINK(1)" not in generators.index
+    assert generators.at["'=HYPERLINK(1)", "marginal_cost"] == "-3.0"   # a negative number stays a number
 
-    book = openpyxl.load_workbook(
-        io.BytesIO(delivered(client, chat_tools.export_excel()))
-    )
-    cells = [
-        c
-        for sheet in book
-        for row in sheet.iter_rows()
-        for c in row
-        if c.value is not None
-    ]
+    book = openpyxl.load_workbook(io.BytesIO(delivered(client, chat_tools.export_excel())))
+    cells = [c for sheet in book for row in sheet.iter_rows() for c in row if c.value is not None]
     assert [c.value for c in cells if c.data_type == "f"] == []
     assert "'=HYPERLINK(1)" in [c.value for c in book["generators"]["A"]]

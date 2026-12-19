@@ -10,7 +10,6 @@ The tests work directly against `BufferedLogQueue` + `chat_service.
 solver_log_bridge` so they exercise the contract without spinning up a
 real solver thread.
 """
-
 from __future__ import annotations
 
 import threading
@@ -36,7 +35,6 @@ def _bind_log_queue_to_ctx(install_network, q: BufferedLogQueue) -> ProjectConte
     n.add("Bus", "B1")
     install_network(n, name=None)
     from services.pypsa_service import PyPSAService
-
     ctx = PyPSAService.get_active_context()
     with ctx.solver_state_lock:
         ctx.solver_state["log_queue"] = q
@@ -88,8 +86,7 @@ def test_solver_bridge_streams_phase_lines(install_network):
 
     payloads: list[dict] = []
     for payload in chat_service.solver_log_bridge(
-        session,
-        ctx,
+        session, ctx,
         poll_interval=0.01,
         is_solver_done=done_flag.is_set,
     ):
@@ -123,7 +120,7 @@ def test_solver_bridge_skips_none_sentinel(install_network):
     def producer():
         assert _wait_for_subscriber(q), "bridge never subscribed"
         q.put("[PHASE] Started")
-        q.put(None)  # close-signal: must NOT reach subscriber
+        q.put(None)   # close-signal: must NOT reach subscriber
         q.put("[PHASE] Completed")  # one more after the sentinel
         time.sleep(0.05)
         done_flag.set()
@@ -133,8 +130,7 @@ def test_solver_bridge_skips_none_sentinel(install_network):
 
     payloads: list[dict] = []
     for payload in chat_service.solver_log_bridge(
-        session,
-        ctx,
+        session, ctx,
         poll_interval=0.01,
         is_solver_done=done_flag.is_set,
     ):
@@ -175,8 +171,7 @@ def test_solver_bridge_unsubscribes_on_early_close(install_network):
     t.start()
 
     bridge = chat_service.solver_log_bridge(
-        session,
-        ctx,
+        session, ctx,
         poll_interval=0.01,
         is_solver_done=lambda: False,
     )
@@ -215,10 +210,7 @@ def test_solver_bridge_unsubscribes_on_exception_propagation(install_network):
     t = threading.Thread(target=producer)
     t.start()
     bridge = chat_service.solver_log_bridge(
-        session,
-        ctx,
-        poll_interval=0.01,
-        is_solver_done=lambda: False,
+        session, ctx, poll_interval=0.01, is_solver_done=lambda: False,
     )
     try:
         next(bridge)
@@ -249,8 +241,7 @@ def test_solver_bridge_abort_event_terminates(install_network):
 
     payloads: list[dict] = []
     for payload in chat_service.solver_log_bridge(
-        session,
-        ctx,
+        session, ctx,
         poll_interval=0.01,
         is_solver_done=lambda: False,
     ):
@@ -274,7 +265,6 @@ def test_solver_bridge_noop_when_no_active_solver(install_network):
     n.add("Bus", "B1")
     install_network(n, name=None)
     from services.pypsa_service import PyPSAService
-
     ctx = PyPSAService.get_active_context()
     # Ensure no log_queue
     with ctx.solver_state_lock:
@@ -357,8 +347,7 @@ def test_it_really_is_a_drop_in_for_simplequeue():
     import queue as _queue
 
     expected = {
-        name
-        for name in dir(_queue.SimpleQueue)
+        name for name in dir(_queue.SimpleQueue)
         if not name.startswith("_") and callable(getattr(_queue.SimpleQueue, name))
     }
     missing = sorted(name for name in expected if not hasattr(BufferedLogQueue, name))

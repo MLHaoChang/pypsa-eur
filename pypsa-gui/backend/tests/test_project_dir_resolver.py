@@ -24,7 +24,6 @@ Citations below name FUNCTIONS rather than line numbers wherever the line sits
 in a file this phase edits: a review found nine stale `file:line` references,
 most of them shifted by the very commits that wrote them.
 """
-
 from __future__ import annotations
 
 import ast
@@ -51,20 +50,18 @@ _BACKEND = pathlib.Path(__file__).resolve().parent.parent
 # `routers/projects.py::rename_project` — a DIFFERENT function that happens to
 # share a name with an exempt one — and this test still passed. Five of the six
 # original offenders lived in exactly that file.
-_EXEMPT_FUNCTIONS = frozenset(
-    {
-        # The resolver itself, and the one predicate that needs the distinction
-        # `project_dir` deliberately erases.
-        "services/project_registry.py::project_dir",
-        "services/project_registry.py::ensure_project_dir",
-        "services/project_registry.py::stores_absolute_path",
-        # These legitimately read the old value and write the new one, because E1
-        # makes the directory move with the name.
-        "services/project_registry.py::rename_project",
-        "services/project_registry.py::_compensate",
-        "services/legacy_import.py::rebase_row",
-    }
-)
+_EXEMPT_FUNCTIONS = frozenset({
+    # The resolver itself, and the one predicate that needs the distinction
+    # `project_dir` deliberately erases.
+    "services/project_registry.py::project_dir",
+    "services/project_registry.py::ensure_project_dir",
+    "services/project_registry.py::stores_absolute_path",
+    # These legitimately read the old value and write the new one, because E1
+    # makes the directory move with the name.
+    "services/project_registry.py::rename_project",
+    "services/project_registry.py::_compensate",
+    "services/legacy_import.py::rebase_row",
+})
 
 
 @pytest.fixture
@@ -78,13 +75,11 @@ def projects_root(tmp_path, monkeypatch):
 
 def _project(storage_path) -> Project:
     """A detached row. `project_dir` reads nothing but `storage_path`."""
-    return Project(
-        id=uuid.uuid4(), org_id=uuid.uuid4(), name="X", storage_path=str(storage_path)
-    )
+    return Project(id=uuid.uuid4(), org_id=uuid.uuid4(), name="X",
+                   storage_path=str(storage_path))
 
 
 # ── The resolver ─────────────────────────────────────────────────────────────
-
 
 def test_project_dir_does_not_create_anything(projects_root):
     """
@@ -133,7 +128,6 @@ def test_ensure_project_dir_is_idempotent(projects_root):
 
 # ── The behaviour change this task deliberately makes ────────────────────────
 
-
 def test_layout_put_404s_when_the_directory_is_gone(client, _auth_db, seeded_identity):
     """
     `PUT /{name}/layout` has always guarded `if not dest.exists(): 404`, but
@@ -162,7 +156,6 @@ def test_layout_put_404s_when_the_directory_is_gone(client, _auth_db, seeded_ide
 
 
 # ── The guard ────────────────────────────────────────────────────────────────
-
 
 def _scanned_files() -> list[pathlib.Path]:
     """
@@ -229,7 +222,8 @@ def test_nothing_reads_storage_path_except_the_resolver():
         offenders.extend(visitor.hits)
 
     assert offenders == [], (
-        "Direct `storage_path` reads outside the resolver:\n  " + "\n  ".join(offenders)
+        "Direct `storage_path` reads outside the resolver:\n  "
+        + "\n  ".join(offenders)
     )
 
 

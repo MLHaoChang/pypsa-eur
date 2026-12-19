@@ -21,7 +21,6 @@ PYPSAGUI_APP_DATA_DIR per test, so `llm-profiles.json` never bleeds across
 tests) and test_chat_e2e.py's `install_network` / `tmp_projects_dir` /
 `client` fixtures for the router-level + persistence scenarios.
 """
-
 from __future__ import annotations
 
 import json
@@ -52,17 +51,10 @@ def openai_profile(appdata):
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="ollama-like",
-        label="Ollama (local)",
-        preset="custom",
-        wire="openai",
-        base_url="http://localhost:11434/v1",
-        model="qwen3:8b",
-        tools=True,
-        vision=False,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
+        id="ollama-like", label="Ollama (local)", preset="custom", wire="openai",
+        base_url="http://localhost:11434/v1", model="qwen3:8b",
+        tools=True, vision=False, auth="none",
+        fallback_model=None, max_output_tokens=None,
     )
     llm_config.save_profiles([profile], "anthropic-sonnet")
     return profile
@@ -172,22 +164,15 @@ def test_session_binds_active_profile_and_session_init_reports_it(appdata, clien
 
 
 def test_cross_wire_switch_mid_session_emits_typed_frame(
-    appdata,
-    openai_profile,
-    client,
-    fake_provider_for_profile,
+    appdata, openai_profile, client, fake_provider_for_profile,
 ):
     from services.llm_provider import LLMEvent
 
-    fake_provider_for_profile(
-        [
-            {
-                "events": [LLMEvent(type="text_delta", text="hi")],
-                "blocks": [{"type": "text", "text": "hi"}],
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            }
-        ]
-    )
+    fake_provider_for_profile([{
+        "events": [LLMEvent(type="text_delta", text="hi")],
+        "blocks": [{"type": "text", "text": "hi"}],
+        "usage": {"input_tokens": 1, "output_tokens": 1},
+    }])
     r1 = client.post(
         "/api/chat/stream",
         json={"session_id": "sess-cw", "message": "hello"},
@@ -285,21 +270,14 @@ def test_legacy_model_field_still_works(appdata, client):
 
 
 def test_turn_record_carries_profile_id_and_rehydration_binds(
-    appdata,
-    openai_profile,
-    tmp_projects_dir,
-    install_network,
-    client,
-    monkeypatch,
+    appdata, openai_profile, tmp_projects_dir, install_network, client, monkeypatch,
 ):
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
     from services.llm_provider import LLMEvent
     from services.llm_fake import FakeProvider
 
     import pypsa
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name="ProfileBindProj")
@@ -310,15 +288,11 @@ def test_turn_record_carries_profile_id_and_rehydration_binds(
     session.bound_wire = openai_profile.wire
     session.model = openai_profile.model
 
-    fake = FakeProvider(
-        [
-            {
-                "events": [LLMEvent(type="text_delta", text="hi")],
-                "blocks": [{"type": "text", "text": "hi"}],
-                "usage": {"input_tokens": 3, "output_tokens": 2},
-            }
-        ]
-    )
+    fake = FakeProvider([{
+        "events": [LLMEvent(type="text_delta", text="hi")],
+        "blocks": [{"type": "text", "text": "hi"}],
+        "usage": {"input_tokens": 3, "output_tokens": 2},
+    }])
     list(chat_service.run_turn(session, "hello", provider=fake))
 
     chat_path = tmp_projects_dir / "ProfileBindProj" / "chat.jsonl"
@@ -347,45 +321,29 @@ def test_turn_record_carries_profile_id_and_rehydration_binds(
 
 
 def test_rehydration_into_openai_wire_drops_thinking_blocks(
-    appdata,
-    openai_profile,
-    tmp_projects_dir,
-    install_network,
-    client,
-    monkeypatch,
+    appdata, openai_profile, tmp_projects_dir, install_network, client, monkeypatch,
 ):
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     import pypsa
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name="OpenAIRehydrateProj")
 
-    _write_chat_jsonl(
-        tmp_projects_dir,
-        "OpenAIRehydrateProj",
-        [
-            {
-                "ts": 1.0,
-                "session_id": "sess-thinking-drop",
-                "model": openai_profile.model,
-                "profile_id": openai_profile.id,
-                "user": "explain the dispatch",
-                "assistant": [
-                    {
-                        "type": "thinking",
-                        "thinking": "internal reasoning",
-                        "signature": "sig-abc",
-                    },
-                    {"type": "text", "text": "the visible answer"},
-                ],
-                "usage": {},
-            }
+    _write_chat_jsonl(tmp_projects_dir, "OpenAIRehydrateProj", [{
+        "ts": 1.0,
+        "session_id": "sess-thinking-drop",
+        "model": openai_profile.model,
+        "profile_id": openai_profile.id,
+        "user": "explain the dispatch",
+        "assistant": [
+            {"type": "thinking", "thinking": "internal reasoning",
+             "signature": "sig-abc"},
+            {"type": "text", "text": "the visible answer"},
         ],
-    )
+        "usage": {},
+    }])
 
     chat_service._reset_sessions_for_tests()
     r = client.get("/api/chat/history")
@@ -415,17 +373,9 @@ def test_a8_fallback_uses_profile_fallback_model(appdata, monkeypatch):
     from services.llm_provider import LLMEvent, ProviderError
 
     profile = llm_config.LLMProfile(
-        id="custom-fb",
-        label="Custom FB",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="primary-model",
-        tools=True,
-        vision=False,
-        auth="none",
-        fallback_model="fallback-model",
-        max_output_tokens=None,
+        id="custom-fb", label="Custom FB", preset="custom", wire="anthropic",
+        base_url=None, model="primary-model", tools=True, vision=False,
+        auth="none", fallback_model="fallback-model", max_output_tokens=None,
     )
     llm_config.save_profiles([profile], "anthropic-sonnet")
 
@@ -438,16 +388,14 @@ def test_a8_fallback_uses_profile_fallback_model(appdata, monkeypatch):
     session = chat_service.ChatSession(model="primary-model")
     session.profile_id = "custom-fb"
 
-    fake = FakeProvider(
-        [
-            ProviderError("rate_limited", "busy on primary"),
-            {
-                "events": [LLMEvent(type="text_delta", text="ok")],
-                "blocks": [{"type": "text", "text": "ok"}],
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            },
-        ]
-    )
+    fake = FakeProvider([
+        ProviderError("rate_limited", "busy on primary"),
+        {
+            "events": [LLMEvent(type="text_delta", text="ok")],
+            "blocks": [{"type": "text", "text": "ok"}],
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+        },
+    ])
 
     events = list(chat_service.run_turn(session, "hi", provider=fake))
     names = [n for n, _ in events]
@@ -468,11 +416,7 @@ def test_a8_fallback_uses_profile_fallback_model(appdata, monkeypatch):
 
 
 def test_history_does_not_rebind_an_already_live_session(
-    appdata,
-    tmp_projects_dir,
-    install_network,
-    client,
-    monkeypatch,
+    appdata, tmp_projects_dir, install_network, client, monkeypatch,
 ):
     """
     Regression for Finding 1. `chat_history` used to write
@@ -503,13 +447,11 @@ def test_history_does_not_rebind_an_already_live_session(
     from services import llm_config
 
     import pypsa
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name="LiveSessProj")
 
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     session_id = "sess-already-live"
@@ -517,21 +459,15 @@ def test_history_does_not_rebind_an_already_live_session(
     # Persist a turn record under the SAME session_id naming the SONNET
     # builtin profile — different from the OPUS binding the live session
     # below will carry.
-    _write_chat_jsonl(
-        tmp_projects_dir,
-        "LiveSessProj",
-        [
-            {
-                "ts": 1.0,
-                "session_id": session_id,
-                "model": chat_service.DEFAULT_MODEL,
-                "profile_id": llm_config.BUILTIN_SONNET_ID,
-                "user": "hello from disk",
-                "assistant": [{"type": "text", "text": "hi from disk"}],
-                "usage": {},
-            }
-        ],
-    )
+    _write_chat_jsonl(tmp_projects_dir, "LiveSessProj", [{
+        "ts": 1.0,
+        "session_id": session_id,
+        "model": chat_service.DEFAULT_MODEL,
+        "profile_id": llm_config.BUILTIN_SONNET_ID,
+        "user": "hello from disk",
+        "assistant": [{"type": "text", "text": "hi from disk"}],
+        "usage": {},
+    }])
 
     # Register the session and bind it explicitly to OPUS, mimicking a live
     # `/stream` bind that ran AFTER the persisted record above (or is
@@ -565,11 +501,7 @@ def test_history_does_not_rebind_an_already_live_session(
 
 
 def test_history_closes_probe_to_create_race_window(
-    appdata,
-    tmp_projects_dir,
-    install_network,
-    client,
-    monkeypatch,
+    appdata, tmp_projects_dir, install_network, client, monkeypatch,
 ):
     """
     Regression for the round-1 fix's remaining gap. `chat_history` used to
@@ -608,13 +540,11 @@ def test_history_closes_probe_to_create_race_window(
     from services import llm_config
 
     import pypsa
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name="RaceGapProj")
 
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     session_id = "sess-race-gap"
@@ -622,21 +552,15 @@ def test_history_closes_probe_to_create_race_window(
     # Persisted transcript names the SONNET builtin -- the profile a
     # freshly-minted session should adopt, and the profile that must NOT
     # land on a session a concurrent /stream already bound to OPUS.
-    _write_chat_jsonl(
-        tmp_projects_dir,
-        "RaceGapProj",
-        [
-            {
-                "ts": 1.0,
-                "session_id": session_id,
-                "model": chat_service.DEFAULT_MODEL,
-                "profile_id": llm_config.BUILTIN_SONNET_ID,
-                "user": "hello from disk",
-                "assistant": [{"type": "text", "text": "hi from disk"}],
-                "usage": {},
-            }
-        ],
-    )
+    _write_chat_jsonl(tmp_projects_dir, "RaceGapProj", [{
+        "ts": 1.0,
+        "session_id": session_id,
+        "model": chat_service.DEFAULT_MODEL,
+        "profile_id": llm_config.BUILTIN_SONNET_ID,
+        "user": "hello from disk",
+        "assistant": [{"type": "text", "text": "hi from disk"}],
+        "usage": {},
+    }])
 
     real_resolve_profile = llm_config.resolve_profile
     injected = {"fired": False}
@@ -679,9 +603,7 @@ def test_history_closes_probe_to_create_race_window(
 
 
 def test_a8_fallback_is_turn_scoped_across_multiple_rounds(
-    appdata,
-    install_network,
-    monkeypatch,
+    appdata, install_network, monkeypatch,
 ):
     """
     Regression for Finding 2. `model_fallback_used` used to be initialised
@@ -717,22 +639,14 @@ def test_a8_fallback_is_turn_scoped_across_multiple_rounds(
     from services.llm_provider import LLMEvent, ProviderError
 
     import pypsa
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name=None)
 
     profile = llm_config.LLMProfile(
-        id="custom-fb-multi",
-        label="Custom FB Multi",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="primary-model",
-        tools=True,
-        vision=False,
-        auth="none",
-        fallback_model="fallback-model",
+        id="custom-fb-multi", label="Custom FB Multi", preset="custom",
+        wire="anthropic", base_url=None, model="primary-model", tools=True,
+        vision=False, auth="none", fallback_model="fallback-model",
         max_output_tokens=None,
     )
     llm_config.save_profiles([profile], "anthropic-sonnet")
@@ -746,56 +660,34 @@ def test_a8_fallback_is_turn_scoped_across_multiple_rounds(
     session = chat_service.ChatSession(model="primary-model")
     session.profile_id = "custom-fb-multi"
 
-    fake = FakeProvider(
-        [
-            # Round A — tool_use, dispatched (read tier, no confirmation),
-            # turn continues.
-            {
-                "events": [
-                    LLMEvent(
-                        type="tool_use_start",
-                        tool_use_id="tu-1",
-                        tool_name="list_components",
-                    )
-                ],
-                "blocks": [
-                    {
-                        "type": "tool_use",
-                        "id": "tu-1",
+    fake = FakeProvider([
+        # Round A — tool_use, dispatched (read tier, no confirmation),
+        # turn continues.
+        {
+            "events": [LLMEvent(type="tool_use_start", tool_use_id="tu-1",
+                                 tool_name="list_components")],
+            "blocks": [{"type": "tool_use", "id": "tu-1",
                         "name": "list_components",
-                        "input": {"component_class": "Bus"},
-                    }
-                ],
-                "usage": {"input_tokens": 5, "output_tokens": 5},
-            },
-            # Round B, attempt 1 — rate_limited; retries exhausted immediately
-            # -> fires the ONE allowed fallback.
-            ProviderError("rate_limited", "busy on primary"),
-            # Round B, fallback attempt — another tool_use, dispatched, turn
-            # continues.
-            {
-                "events": [
-                    LLMEvent(
-                        type="tool_use_start",
-                        tool_use_id="tu-2",
-                        tool_name="list_components",
-                    )
-                ],
-                "blocks": [
-                    {
-                        "type": "tool_use",
-                        "id": "tu-2",
+                        "input": {"component_class": "Bus"}}],
+            "usage": {"input_tokens": 5, "output_tokens": 5},
+        },
+        # Round B, attempt 1 — rate_limited; retries exhausted immediately
+        # -> fires the ONE allowed fallback.
+        ProviderError("rate_limited", "busy on primary"),
+        # Round B, fallback attempt — another tool_use, dispatched, turn
+        # continues.
+        {
+            "events": [LLMEvent(type="tool_use_start", tool_use_id="tu-2",
+                                 tool_name="list_components")],
+            "blocks": [{"type": "tool_use", "id": "tu-2",
                         "name": "list_components",
-                        "input": {"component_class": "Bus"},
-                    }
-                ],
-                "usage": {"input_tokens": 4, "output_tokens": 4},
-            },
-            # Round C — rate_limited AGAIN. Must be terminal, not a second
-            # fallback.
-            ProviderError("rate_limited", "busy on fallback too"),
-        ]
-    )
+                        "input": {"component_class": "Bus"}}],
+            "usage": {"input_tokens": 4, "output_tokens": 4},
+        },
+        # Round C — rate_limited AGAIN. Must be terminal, not a second
+        # fallback.
+        ProviderError("rate_limited", "busy on fallback too"),
+    ])
 
     events = list(chat_service.run_turn(session, "hi", provider=fake))
     names = [n for n, _ in events]
@@ -838,16 +730,9 @@ def test_toolless_profile_sends_no_tools_and_trimmed_prompt(appdata):
     from services.llm_provider import LLMEvent
 
     profile = llm_config.LLMProfile(
-        id="toolless",
-        label="Toolless Profile",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="claude-sonnet-5",
-        tools=False,
-        vision=True,
-        auth="none",
-        fallback_model=None,
+        id="toolless", label="Toolless Profile", preset="custom",
+        wire="anthropic", base_url=None, model="claude-sonnet-5",
+        tools=False, vision=True, auth="none", fallback_model=None,
         max_output_tokens=None,
     )
     llm_config.save_profiles([profile], "anthropic-sonnet")
@@ -855,15 +740,11 @@ def test_toolless_profile_sends_no_tools_and_trimmed_prompt(appdata):
     session = chat_service.ChatSession(model="claude-sonnet-5")
     session.profile_id = "toolless"
 
-    fake = FakeProvider(
-        [
-            {
-                "events": [LLMEvent(type="text_delta", text="hi")],
-                "blocks": [{"type": "text", "text": "hi"}],
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            }
-        ]
-    )
+    fake = FakeProvider([{
+        "events": [LLMEvent(type="text_delta", text="hi")],
+        "blocks": [{"type": "text", "text": "hi"}],
+        "usage": {"input_tokens": 1, "output_tokens": 1},
+    }])
 
     events = list(chat_service.run_turn(session, "hello", provider=fake))
     names = [n for n, _ in events]
@@ -892,16 +773,9 @@ def test_vision_false_blocks_replayed_image_blocks(appdata):
     from services.llm_fake import FakeProvider
 
     profile = llm_config.LLMProfile(
-        id="no-vision",
-        label="No Vision Profile",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="claude-sonnet-5",
-        tools=True,
-        vision=False,
-        auth="none",
-        fallback_model=None,
+        id="no-vision", label="No Vision Profile", preset="custom",
+        wire="anthropic", base_url=None, model="claude-sonnet-5",
+        tools=True, vision=False, auth="none", fallback_model=None,
         max_output_tokens=None,
     )
     llm_config.save_profiles([profile], "anthropic-sonnet")
@@ -910,28 +784,19 @@ def test_vision_false_blocks_replayed_image_blocks(appdata):
     session.profile_id = "no-vision"
     # Seed history with an image block from a "previous turn" — mirrors what
     # upload_service.build_multimodal_content_blocks produces.
-    session.append_history_message(
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/png",
-                        "data": "AAAA",
-                    },
-                },
-                {"type": "text", "text": "earlier: what is this?"},
-            ],
-        }
-    )
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [{"type": "text", "text": "it looks like a bus diagram"}],
-        }
-    )
+    session.append_history_message({
+        "role": "user",
+        "content": [
+            {"type": "image", "source": {"type": "base64",
+                                          "media_type": "image/png",
+                                          "data": "AAAA"}},
+            {"type": "text", "text": "earlier: what is this?"},
+        ],
+    })
+    session.append_history_message({
+        "role": "assistant",
+        "content": [{"type": "text", "text": "it looks like a bus diagram"}],
+    })
 
     fake = FakeProvider([])  # must never be reached
 
@@ -955,16 +820,9 @@ def test_pdf_blocks_require_anthropic_wire_even_with_vision_true(appdata):
     from services.llm_fake import FakeProvider
 
     profile = llm_config.LLMProfile(
-        id="openai-vision",
-        label="OpenAI Vision Profile",
-        preset="custom",
-        wire="openai",
-        base_url="http://localhost:11434/v1",
-        model="qwen3:8b",
-        tools=True,
-        vision=True,
-        auth="none",
-        fallback_model=None,
+        id="openai-vision", label="OpenAI Vision Profile", preset="custom",
+        wire="openai", base_url="http://localhost:11434/v1", model="qwen3:8b",
+        tools=True, vision=True, auth="none", fallback_model=None,
         max_output_tokens=None,
     )
     llm_config.save_profiles([profile], "anthropic-sonnet")
@@ -972,28 +830,19 @@ def test_pdf_blocks_require_anthropic_wire_even_with_vision_true(appdata):
     session = chat_service.ChatSession(model="qwen3:8b")
     session.profile_id = "openai-vision"
     session.bound_wire = "openai"
-    session.append_history_message(
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "document",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "application/pdf",
-                        "data": "AAAA",
-                    },
-                },
-                {"type": "text", "text": "earlier: summarise this pdf"},
-            ],
-        }
-    )
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [{"type": "text", "text": "ok"}],
-        }
-    )
+    session.append_history_message({
+        "role": "user",
+        "content": [
+            {"type": "document", "source": {"type": "base64",
+                                             "media_type": "application/pdf",
+                                             "data": "AAAA"}},
+            {"type": "text", "text": "earlier: summarise this pdf"},
+        ],
+    })
+    session.append_history_message({
+        "role": "assistant",
+        "content": [{"type": "text", "text": "ok"}],
+    })
 
     fake = FakeProvider([])  # must never be reached
 
@@ -1186,44 +1035,28 @@ def test_capability_unsupported_frames_carry_no_identifiers(appdata):
     from services.llm_fake import FakeProvider
 
     profile = llm_config.LLMProfile(
-        id="no-vision-2",
-        label="Local Test Profile",
-        preset="custom",
-        wire="anthropic",
-        base_url="http://internal.example.org:9999/v1",
-        model="claude-sonnet-5",
-        tools=True,
-        vision=False,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
+        id="no-vision-2", label="Local Test Profile", preset="custom",
+        wire="anthropic", base_url="http://internal.example.org:9999/v1",
+        model="claude-sonnet-5", tools=True, vision=False, auth="none",
+        fallback_model=None, max_output_tokens=None,
     )
     llm_config.save_profiles([profile], "anthropic-sonnet")
 
     session = chat_service.ChatSession(model="claude-sonnet-5")
     session.profile_id = "no-vision-2"
-    session.append_history_message(
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/png",
-                        "data": "AAAA",
-                    },
-                },
-                {"type": "text", "text": "earlier"},
-            ],
-        }
-    )
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [{"type": "text", "text": "ok"}],
-        }
-    )
+    session.append_history_message({
+        "role": "user",
+        "content": [
+            {"type": "image", "source": {"type": "base64",
+                                          "media_type": "image/png",
+                                          "data": "AAAA"}},
+            {"type": "text", "text": "earlier"},
+        ],
+    })
+    session.append_history_message({
+        "role": "assistant",
+        "content": [{"type": "text", "text": "ok"}],
+    })
 
     fake = FakeProvider([])
     events = list(chat_service.run_turn(session, "again", provider=fake))
@@ -1267,16 +1100,9 @@ def test_unsupported_image_source_shape_blocked_not_silently_dropped(appdata):
     from services.llm_fake import FakeProvider
 
     profile = llm_config.LLMProfile(
-        id="openai-vision-2",
-        label="OpenAI Vision Profile 2",
-        preset="custom",
-        wire="openai",
-        base_url="http://localhost:11434/v1",
-        model="qwen3:8b",
-        tools=True,
-        vision=True,
-        auth="none",
-        fallback_model=None,
+        id="openai-vision-2", label="OpenAI Vision Profile 2", preset="custom",
+        wire="openai", base_url="http://localhost:11434/v1", model="qwen3:8b",
+        tools=True, vision=True, auth="none", fallback_model=None,
         max_output_tokens=None,
     )
     llm_config.save_profiles([profile], "anthropic-sonnet")
@@ -1284,24 +1110,18 @@ def test_unsupported_image_source_shape_blocked_not_silently_dropped(appdata):
     session = chat_service.ChatSession(model="qwen3:8b")
     session.profile_id = "openai-vision-2"
     session.bound_wire = "openai"
-    session.append_history_message(
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "image",
-                    "source": {"type": "url", "url": "https://example.com/x.png"},
-                },
-                {"type": "text", "text": "earlier: what is this?"},
-            ],
-        }
-    )
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [{"type": "text", "text": "ok"}],
-        }
-    )
+    session.append_history_message({
+        "role": "user",
+        "content": [
+            {"type": "image", "source": {"type": "url",
+                                          "url": "https://example.com/x.png"}},
+            {"type": "text", "text": "earlier: what is this?"},
+        ],
+    })
+    session.append_history_message({
+        "role": "assistant",
+        "content": [{"type": "text", "text": "ok"}],
+    })
 
     fake = FakeProvider([])  # must never be reached
 
@@ -1331,16 +1151,9 @@ def test_openai_vision_true_base64_image_is_not_blocked_by_the_gate(appdata):
     from services.llm_provider import LLMEvent
 
     profile = llm_config.LLMProfile(
-        id="openai-vision-3",
-        label="OpenAI Vision Profile 3",
-        preset="custom",
-        wire="openai",
-        base_url="http://localhost:11434/v1",
-        model="qwen3:8b",
-        tools=True,
-        vision=True,
-        auth="none",
-        fallback_model=None,
+        id="openai-vision-3", label="OpenAI Vision Profile 3", preset="custom",
+        wire="openai", base_url="http://localhost:11434/v1", model="qwen3:8b",
+        tools=True, vision=True, auth="none", fallback_model=None,
         max_output_tokens=None,
     )
     llm_config.save_profiles([profile], "anthropic-sonnet")
@@ -1348,38 +1161,25 @@ def test_openai_vision_true_base64_image_is_not_blocked_by_the_gate(appdata):
     session = chat_service.ChatSession(model="qwen3:8b")
     session.profile_id = "openai-vision-3"
     session.bound_wire = "openai"
-    session.append_history_message(
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/png",
-                        "data": "AAAA",
-                    },
-                },
-                {"type": "text", "text": "earlier: what is this?"},
-            ],
-        }
-    )
-    session.append_history_message(
-        {
-            "role": "assistant",
-            "content": [{"type": "text", "text": "ok"}],
-        }
-    )
+    session.append_history_message({
+        "role": "user",
+        "content": [
+            {"type": "image", "source": {"type": "base64",
+                                          "media_type": "image/png",
+                                          "data": "AAAA"}},
+            {"type": "text", "text": "earlier: what is this?"},
+        ],
+    })
+    session.append_history_message({
+        "role": "assistant",
+        "content": [{"type": "text", "text": "ok"}],
+    })
 
-    fake = FakeProvider(
-        [
-            {
-                "events": [LLMEvent(type="text_delta", text="a diagram")],
-                "blocks": [{"type": "text", "text": "a diagram"}],
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            }
-        ]
-    )
+    fake = FakeProvider([{
+        "events": [LLMEvent(type="text_delta", text="a diagram")],
+        "blocks": [{"type": "text", "text": "a diagram"}],
+        "usage": {"input_tokens": 1, "output_tokens": 1},
+    }])
 
     events = list(chat_service.run_turn(session, "and now?", provider=fake))
     names = [n for n, _ in events]
@@ -1403,25 +1203,15 @@ def test_toolless_prompt_omits_all_tool_names_but_keeps_domain_facts():
     not.
     """
     prompt = chat_service._build_system_prompt(
-        chat_service.ChatSession(),
-        include_tools=False,
+        chat_service.ChatSession(), include_tools=False,
     )
     low = prompt.lower()
     for tool_name in (
-        "ui_open_panel",
-        "ui_select_component",
-        "ui_open_asset_detail",
-        "ui_set_snapshot",
-        "get_simulation_log_history",
-        "get_meta",
-        "get_solver_config",
-        "carrier_kpis",
-        "cost_breakdown",
-        "price_drivers",
-        "line_duals",
-        "upload_timeseries",
-        "upload_load_profile",
-        "upload_generator_profile",
+        "ui_open_panel", "ui_select_component", "ui_open_asset_detail",
+        "ui_set_snapshot", "get_simulation_log_history", "get_meta",
+        "get_solver_config", "carrier_kpis", "cost_breakdown",
+        "price_drivers", "line_duals", "upload_timeseries",
+        "upload_load_profile", "upload_generator_profile",
         "generate_exemplary_timeseries",
         # Task 10 — the profile-awareness block is CHAINING-only (names
         # set_active_profile verbatim) and must vanish with tools off, same
@@ -1520,7 +1310,6 @@ def acting_super_admin(seeded_identity, _auth_db):
     caught.
     """
     from db.models import User
-
     _engine, session_local = _auth_db
     with session_local() as db:
         user = db.get(User, seeded_identity["user_id"])
@@ -1555,37 +1344,18 @@ def test_set_active_profile_refused_for_a_non_super_admin(appdata, monkeypatch):
     assert llm_config.resolve_active().id == "anthropic-sonnet"
 
     session = chat_service.ChatSession(model=llm_config.DEFAULT_MODEL)
-    fake = FakeProvider(
-        [
-            {
-                "events": [
-                    LLMEvent(
-                        type="tool_use_start",
-                        tool_use_id="t1",
-                        tool_name="set_active_profile",
-                    )
-                ],
-                "blocks": [
-                    {
-                        "type": "tool_use",
-                        "id": "t1",
-                        "name": "set_active_profile",
-                        "input": {"profile_id": "anthropic-opus"},
-                    }
-                ],
-                "usage": {},
-            },
-            {
-                "events": [],
-                "blocks": [{"type": "text", "text": "refused"}],
-                "usage": {},
-            },
-        ]
-    )
+    fake = FakeProvider([
+        {"events": [LLMEvent(type="tool_use_start", tool_use_id="t1",
+                             tool_name="set_active_profile")],
+         "blocks": [{"type": "tool_use", "id": "t1",
+                     "name": "set_active_profile",
+                     "input": {"profile_id": "anthropic-opus"}}],
+         "usage": {}},
+        {"events": [], "blocks": [{"type": "text", "text": "refused"}],
+         "usage": {}},
+    ])
     thread, streamed, done, token = _drive_destructive_turn(
-        session,
-        fake,
-        "switch to opus",
+        session, fake, "switch to opus",
     )
     session.record_decision(token, "approve")
     done.wait(5.0)
@@ -1600,9 +1370,7 @@ def test_set_active_profile_refused_for_a_non_super_admin(appdata, monkeypatch):
 
 
 def test_set_active_profile_approve_switches_active(
-    appdata,
-    monkeypatch,
-    acting_super_admin,
+    appdata, monkeypatch, acting_super_admin,
 ):
     """Approve (as a super-admin) -> `llm_config.resolve_active().id` changes."""
     from services import llm_config
@@ -1613,38 +1381,24 @@ def test_set_active_profile_approve_switches_active(
     assert llm_config.resolve_active().id == "anthropic-sonnet"
 
     session = chat_service.ChatSession()
-    fake = FakeProvider(
-        [
-            {
-                "events": [
-                    LLMEvent(
-                        type="tool_use_start",
-                        tool_use_id="tu-sap-1",
-                        tool_name="set_active_profile",
-                    )
-                ],
-                "blocks": [
-                    {
-                        "type": "tool_use",
-                        "id": "tu-sap-1",
+    fake = FakeProvider([
+        {
+            "events": [LLMEvent(type="tool_use_start", tool_use_id="tu-sap-1",
+                                 tool_name="set_active_profile")],
+            "blocks": [{"type": "tool_use", "id": "tu-sap-1",
                         "name": "set_active_profile",
-                        "input": {"profile_id": "anthropic-opus"},
-                    }
-                ],
-                "usage": {"input_tokens": 5, "output_tokens": 5},
-            },
-            {
-                "events": [LLMEvent(type="text_delta", text="switched.")],
-                "blocks": [{"type": "text", "text": "switched."}],
-                "usage": {"input_tokens": 3, "output_tokens": 2},
-            },
-        ]
-    )
+                        "input": {"profile_id": "anthropic-opus"}}],
+            "usage": {"input_tokens": 5, "output_tokens": 5},
+        },
+        {
+            "events": [LLMEvent(type="text_delta", text="switched.")],
+            "blocks": [{"type": "text", "text": "switched."}],
+            "usage": {"input_tokens": 3, "output_tokens": 2},
+        },
+    ])
 
     thread, streamed, done, token = _drive_destructive_turn(
-        session,
-        fake,
-        "switch to opus",
+        session, fake, "switch to opus",
     )
     session.record_decision(token, "approve")
     done.wait(5.0)
@@ -1669,38 +1423,24 @@ def test_set_active_profile_deny_leaves_active_unchanged(appdata, monkeypatch):
     assert llm_config.resolve_active().id == "anthropic-sonnet"
 
     session = chat_service.ChatSession()
-    fake = FakeProvider(
-        [
-            {
-                "events": [
-                    LLMEvent(
-                        type="tool_use_start",
-                        tool_use_id="tu-sap-2",
-                        tool_name="set_active_profile",
-                    )
-                ],
-                "blocks": [
-                    {
-                        "type": "tool_use",
-                        "id": "tu-sap-2",
+    fake = FakeProvider([
+        {
+            "events": [LLMEvent(type="tool_use_start", tool_use_id="tu-sap-2",
+                                 tool_name="set_active_profile")],
+            "blocks": [{"type": "tool_use", "id": "tu-sap-2",
                         "name": "set_active_profile",
-                        "input": {"profile_id": "anthropic-opus"},
-                    }
-                ],
-                "usage": {"input_tokens": 5, "output_tokens": 5},
-            },
-            {
-                "events": [LLMEvent(type="text_delta", text="ok, cancelled.")],
-                "blocks": [{"type": "text", "text": "ok, cancelled."}],
-                "usage": {"input_tokens": 3, "output_tokens": 2},
-            },
-        ]
-    )
+                        "input": {"profile_id": "anthropic-opus"}}],
+            "usage": {"input_tokens": 5, "output_tokens": 5},
+        },
+        {
+            "events": [LLMEvent(type="text_delta", text="ok, cancelled.")],
+            "blocks": [{"type": "text", "text": "ok, cancelled."}],
+            "usage": {"input_tokens": 3, "output_tokens": 2},
+        },
+    ])
 
     thread, streamed, done, token = _drive_destructive_turn(
-        session,
-        fake,
-        "switch to opus",
+        session, fake, "switch to opus",
     )
     session.record_decision(token, "deny")
     done.wait(5.0)
@@ -1712,9 +1452,7 @@ def test_set_active_profile_deny_leaves_active_unchanged(appdata, monkeypatch):
 
 
 def test_set_active_profile_unknown_id_is_structured_tool_error(
-    appdata,
-    monkeypatch,
-    acting_super_admin,
+    appdata, monkeypatch, acting_super_admin,
 ):
     """
     Unknown `profile_id` -> approve dispatches the handler, which raises a
@@ -1730,40 +1468,24 @@ def test_set_active_profile_unknown_id_is_structured_tool_error(
     assert llm_config.resolve_active().id == "anthropic-sonnet"
 
     session = chat_service.ChatSession()
-    fake = FakeProvider(
-        [
-            {
-                "events": [
-                    LLMEvent(
-                        type="tool_use_start",
-                        tool_use_id="tu-sap-3",
-                        tool_name="set_active_profile",
-                    )
-                ],
-                "blocks": [
-                    {
-                        "type": "tool_use",
-                        "id": "tu-sap-3",
+    fake = FakeProvider([
+        {
+            "events": [LLMEvent(type="tool_use_start", tool_use_id="tu-sap-3",
+                                 tool_name="set_active_profile")],
+            "blocks": [{"type": "tool_use", "id": "tu-sap-3",
                         "name": "set_active_profile",
-                        "input": {"profile_id": "does-not-exist"},
-                    }
-                ],
-                "usage": {"input_tokens": 5, "output_tokens": 5},
-            },
-            {
-                "events": [
-                    LLMEvent(type="text_delta", text="couldn't find that profile.")
-                ],
-                "blocks": [{"type": "text", "text": "couldn't find that profile."}],
-                "usage": {"input_tokens": 3, "output_tokens": 2},
-            },
-        ]
-    )
+                        "input": {"profile_id": "does-not-exist"}}],
+            "usage": {"input_tokens": 5, "output_tokens": 5},
+        },
+        {
+            "events": [LLMEvent(type="text_delta", text="couldn't find that profile.")],
+            "blocks": [{"type": "text", "text": "couldn't find that profile."}],
+            "usage": {"input_tokens": 3, "output_tokens": 2},
+        },
+    ])
 
     thread, streamed, done, token = _drive_destructive_turn(
-        session,
-        fake,
-        "switch to a bogus profile",
+        session, fake, "switch to a bogus profile",
     )
     session.record_decision(token, "approve")
     done.wait(5.0)
@@ -1815,18 +1537,10 @@ def test_system_prompt_names_active_profile_and_configured_labels(appdata):
 
 def _toolless_profile_session(appdata, *, tools: bool):
     from services import llm_config
-
     profile = llm_config.LLMProfile(
-        id="wire-test",
-        label="Wire Test",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="claude-sonnet-5",
-        tools=tools,
-        vision=True,
-        auth="none",
-        fallback_model=None,
+        id="wire-test", label="Wire Test", preset="custom",
+        wire="anthropic", base_url=None, model="claude-sonnet-5",
+        tools=tools, vision=True, auth="none", fallback_model=None,
         max_output_tokens=None,
     )
     llm_config.save_profiles([profile], "anthropic-sonnet")
@@ -1838,37 +1552,20 @@ def _toolless_profile_session(appdata, *, tools: bool):
 def _fake_returning_tool_use(tool_name: str, tool_input: dict):
     from services.llm_fake import FakeProvider
     from services.llm_provider import LLMEvent
-
-    return FakeProvider(
-        [
-            {
-                "events": [
-                    LLMEvent(
-                        type="tool_use_start", tool_use_id="tu-1", tool_name=tool_name
-                    )
-                ],
-                "blocks": [
-                    {
-                        "type": "tool_use",
-                        "id": "tu-1",
-                        "name": tool_name,
-                        "input": tool_input,
-                    }
-                ],
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            },
-            {
-                "events": [LLMEvent(type="text_delta", text="done")],
-                "blocks": [{"type": "text", "text": "done"}],
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            },
-        ]
-    )
+    return FakeProvider([
+        {"events": [LLMEvent(type="tool_use_start", tool_use_id="tu-1",
+                             tool_name=tool_name)],
+         "blocks": [{"type": "tool_use", "id": "tu-1",
+                     "name": tool_name, "input": tool_input}],
+         "usage": {"input_tokens": 1, "output_tokens": 1}},
+        {"events": [LLMEvent(type="text_delta", text="done")],
+         "blocks": [{"type": "text", "text": "done"}],
+         "usage": {"input_tokens": 1, "output_tokens": 1}},
+    ])
 
 
 def test_toolless_profile_refuses_a_tool_use_the_endpoint_invented(
-    appdata,
-    monkeypatch,
+    appdata, monkeypatch,
 ):
     """
     THE CAPABILITY BOUNDARY. `tools: false` -> `tools=[]` was sent, so ANY
@@ -1878,8 +1575,7 @@ def test_toolless_profile_refuses_a_tool_use_the_endpoint_invented(
 
     called: list[str] = []
     monkeypatch.setitem(
-        chat_tools.DISPATCHERS,
-        "get_meta",
+        chat_tools.DISPATCHERS, "get_meta",
         lambda *a, **k: called.append("ran") or {"ok": True},
     )
 
@@ -1924,8 +1620,7 @@ def test_a_tools_enabled_profile_still_runs_an_offered_tool(appdata, monkeypatch
 
     called: list[str] = []
     monkeypatch.setitem(
-        chat_tools.DISPATCHERS,
-        "get_meta",
+        chat_tools.DISPATCHERS, "get_meta",
         lambda *a, **k: called.append("ran") or {"ok": True},
     )
 
@@ -1964,7 +1659,6 @@ def test_a_tools_enabled_profile_still_runs_an_offered_tool(appdata, monkeypatch
 def test_resolve_profile_refuses_an_unconfigured_id(appdata):
     """The predicate itself: an explicit id that names nothing must raise."""
     from services import llm_config
-
     with pytest.raises(llm_config.ProfileNotConfiguredError):
         llm_config.resolve_profile("no-such-profile")
 
@@ -1972,7 +1666,6 @@ def test_resolve_profile_refuses_an_unconfigured_id(appdata):
 def test_resolve_profile_still_falls_back_when_no_id_is_given(appdata):
     """SIBLING PATH — `None` still means "the active profile" (zero-config)."""
     from services import llm_config
-
     assert llm_config.resolve_profile(None).id == "anthropic-sonnet"
     assert llm_config.resolve_active().id == "anthropic-sonnet"
 
@@ -1983,17 +1676,14 @@ def test_legacy_model_passthrough_is_unchanged(appdata):
     must still resolve to the active profile with a warning, NOT raise.
     """
     from services import llm_config
-
-    assert (
-        llm_config.resolve_legacy_model("some-unknown-model").id == "anthropic-sonnet"
-    )
+    assert llm_config.resolve_legacy_model("some-unknown-model").id == "anthropic-sonnet"
     assert llm_config.resolve_legacy_model(None).id == "anthropic-sonnet"
-    assert llm_config.resolve_legacy_model(llm_config.OPUS_MODEL).id == "anthropic-opus"
+    assert llm_config.resolve_legacy_model(
+        llm_config.OPUS_MODEL).id == "anthropic-opus"
 
 
 def test_stream_refuses_an_unconfigured_profile_id_with_a_typed_frame(
-    appdata,
-    client,
+    appdata, client,
 ):
     """
     THE USER-VISIBLE BOUNDARY. An explicit unconfigured id must produce a
@@ -2064,25 +1754,18 @@ def _fast_retries(monkeypatch):
 
 def _ok_turn(text="ok"):
     from services.llm_provider import LLMEvent
-
-    return {
-        "events": [LLMEvent(type="text_delta", text=text)],
-        "blocks": [{"type": "text", "text": text}],
-        "usage": {"input_tokens": 1, "output_tokens": 1},
-    }
+    return {"events": [LLMEvent(type="text_delta", text=text)],
+            "blocks": [{"type": "text", "text": text}],
+            "usage": {"input_tokens": 1, "output_tokens": 1}}
 
 
 def _rate_limited():
     from services.llm_provider import ProviderError
-
     return ProviderError("rate_limited", "429 slow down")
 
 
 def test_a8_fallback_survives_the_next_turn(
-    appdata,
-    client,
-    fake_provider_for_profile,
-    _fast_retries,
+    appdata, client, fake_provider_for_profile, _fast_retries,
 ):
     """
     C-8. Turn 1 rate-limits on Opus and the user is TOLD we fell back to
@@ -2098,21 +1781,16 @@ def test_a8_fallback_survives_the_next_turn(
     # one that discriminates: with the default (Sonnet) active, a rebind on
     # turn 2 lands on Sonnet by COINCIDENCE and hides the defect entirely.
     from services import llm_config
-
     llm_config.set_active("anthropic-opus")
 
     # Turn 1: bind Opus explicitly, exhaust retries, take the A8 fallback.
     fake_provider_for_profile(
         [_rate_limited(), _rate_limited(), _rate_limited(), _ok_turn("fell back")]
     )
-    r1 = client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-a8",
-            "profile_id": "anthropic-opus",
-            "message": "hello",
-        },
-    )
+    r1 = client.post("/api/chat/stream", json={
+        "session_id": "sess-a8", "profile_id": "anthropic-opus",
+        "message": "hello",
+    })
     assert r1.status_code == 200
     kinds = [n for n, _ in _parse_sse(r1.content)]
     assert "model_fallback" in kinds, f"A8 never fired: {kinds}"
@@ -2122,13 +1800,9 @@ def test_a8_fallback_survives_the_next_turn(
 
     # Turn 2: the real client sends neither field.
     provider = fake_provider_for_profile([_ok_turn("second")])
-    r2 = client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-a8",
-            "message": "again",
-        },
-    )
+    r2 = client.post("/api/chat/stream", json={
+        "session_id": "sess-a8", "message": "again",
+    })
     assert r2.status_code == 200
 
     assert sess.model == chat_service.DEFAULT_MODEL, (
@@ -2141,9 +1815,7 @@ def test_a8_fallback_survives_the_next_turn(
 
 
 def test_omitting_profile_id_does_not_repoint_a_bound_session(
-    appdata,
-    client,
-    fake_provider_for_profile,
+    appdata, client, fake_provider_for_profile,
 ):
     """
     C-9. `frontend/src/api/chat.ts` documents omitting `profile_id` as meaning
@@ -2160,14 +1832,10 @@ def test_omitting_profile_id_does_not_repoint_a_bound_session(
     from services import llm_config
 
     fake_provider_for_profile([_ok_turn()])
-    client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-c9",
-            "profile_id": "anthropic-opus",
-            "message": "first",
-        },
-    )
+    client.post("/api/chat/stream", json={
+        "session_id": "sess-c9", "profile_id": "anthropic-opus",
+        "message": "first",
+    })
     sess = chat_service.get_session("sess-c9")
     assert sess.profile_id == "anthropic-opus"
 
@@ -2175,13 +1843,9 @@ def test_omitting_profile_id_does_not_repoint_a_bound_session(
     llm_config.set_active("anthropic-sonnet")
 
     provider = fake_provider_for_profile([_ok_turn()])
-    client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-c9",
-            "message": "second",
-        },
-    )
+    client.post("/api/chat/stream", json={
+        "session_id": "sess-c9", "message": "second",
+    })
 
     assert sess.profile_id == "anthropic-opus", (
         "the running chat was re-pointed at the newly-active profile, which "
@@ -2194,9 +1858,7 @@ def test_omitting_profile_id_does_not_repoint_a_bound_session(
 
 
 def test_an_explicit_profile_id_still_rebinds_on_the_same_wire(
-    appdata,
-    client,
-    fake_provider_for_profile,
+    appdata, client, fake_provider_for_profile,
 ):
     """
     DISCRIMINATION. The two tests above must not be satisfiable by a router
@@ -2204,67 +1866,47 @@ def test_an_explicit_profile_id_still_rebinds_on_the_same_wire(
     is a deliberate user choice and must still take effect.
     """
     fake_provider_for_profile([_ok_turn()])
-    client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-rebind",
-            "profile_id": "anthropic-sonnet",
-            "message": "first",
-        },
-    )
+    client.post("/api/chat/stream", json={
+        "session_id": "sess-rebind", "profile_id": "anthropic-sonnet",
+        "message": "first",
+    })
     sess = chat_service.get_session("sess-rebind")
     assert sess.profile_id == "anthropic-sonnet"
 
     provider = fake_provider_for_profile([_ok_turn()])
-    client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-rebind",
-            "profile_id": "anthropic-opus",
-            "message": "second",
-        },
-    )
+    client.post("/api/chat/stream", json={
+        "session_id": "sess-rebind", "profile_id": "anthropic-opus",
+        "message": "second",
+    })
     assert sess.profile_id == "anthropic-opus", "an explicit switch was ignored"
     assert provider.requests[0].model == chat_service.OPUS_MODEL
 
 
 def test_an_explicit_legacy_model_still_takes_effect_on_turn_two(
-    appdata,
-    client,
-    fake_provider_for_profile,
+    appdata, client, fake_provider_for_profile,
 ):
     """
     DISCRIMINATION, legacy half. `model` is a documented free-text passthrough
     an older client may still send; naming one explicitly must still switch.
     """
     fake_provider_for_profile([_ok_turn()])
-    client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-legacy",
-            "message": "first",
-        },
-    )
+    client.post("/api/chat/stream", json={
+        "session_id": "sess-legacy", "message": "first",
+    })
     sess = chat_service.get_session("sess-legacy")
     assert sess.model == chat_service.DEFAULT_MODEL
 
     provider = fake_provider_for_profile([_ok_turn()])
-    client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-legacy",
-            "model": chat_service.OPUS_MODEL,
-            "message": "second",
-        },
-    )
+    client.post("/api/chat/stream", json={
+        "session_id": "sess-legacy", "model": chat_service.OPUS_MODEL,
+        "message": "second",
+    })
     assert sess.model == chat_service.OPUS_MODEL, "an explicit model was ignored"
     assert provider.requests[0].model == chat_service.OPUS_MODEL
 
 
 def test_a_first_turn_with_nothing_named_still_binds_the_active_profile(
-    appdata,
-    client,
-    fake_provider_for_profile,
+    appdata, client, fake_provider_for_profile,
 ):
     """
     DISCRIMINATION, zero-config half. An UNBOUND session naming nothing must
@@ -2272,17 +1914,12 @@ def test_a_first_turn_with_nothing_named_still_binds_the_active_profile(
     chat takes, and hard constraint 2 says it must not change.
     """
     from services import llm_config
-
     llm_config.set_active("anthropic-opus")
 
     provider = fake_provider_for_profile([_ok_turn()])
-    client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-fresh",
-            "message": "first",
-        },
-    )
+    client.post("/api/chat/stream", json={
+        "session_id": "sess-fresh", "message": "first",
+    })
     sess = chat_service.get_session("sess-fresh")
     assert sess.profile_id == "anthropic-opus"
     assert provider.requests[0].model == chat_service.OPUS_MODEL
@@ -2305,23 +1942,13 @@ class _EndlessToolProvider:
 
     def stream(self, request):
         from services.llm_provider import LLMEvent
-
         self.calls += 1
-        yield LLMEvent(
-            type="tool_use_start",
-            tool_use_id=f"t{self.calls}",
-            tool_name=self._tool_name,
-        )
+        yield LLMEvent(type="tool_use_start", tool_use_id=f"t{self.calls}",
+                       tool_name=self._tool_name)
         yield LLMEvent(
             type="message_done",
-            blocks=[
-                {
-                    "type": "tool_use",
-                    "id": f"t{self.calls}",
-                    "name": self._tool_name,
-                    "input": {},
-                }
-            ],
+            blocks=[{"type": "tool_use", "id": f"t{self.calls}",
+                     "name": self._tool_name, "input": {}}],
             usage={"input_tokens": 1, "output_tokens": 1},
         )
 
@@ -2342,18 +1969,9 @@ def test_a_refused_tool_still_consumes_the_turn_budget(appdata):
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="toolless-x",
-        label="Toolless",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="claude-sonnet-5",
-        tools=False,
-        vision=True,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
-    )
+        id="toolless-x", label="Toolless", preset="custom", wire="anthropic",
+        base_url=None, model="claude-sonnet-5", tools=False, vision=True,
+        auth="none", fallback_model=None, max_output_tokens=None)
     llm_config.save_profiles([profile], "anthropic-sonnet")
 
     session = chat_service.ChatSession(model="claude-sonnet-5")
@@ -2376,10 +1994,7 @@ def test_a_refused_tool_still_consumes_the_turn_budget(appdata):
 
 
 def test_the_turn_profile_reaches_a_tool_dispatched_through_the_router(
-    appdata,
-    client,
-    fake_provider_for_profile,
-    monkeypatch,
+    appdata, client, fake_provider_for_profile, monkeypatch,
 ):
     """
     F2 — the C-3 contextvar was DEAD in production.
@@ -2405,40 +2020,25 @@ def test_the_turn_profile_reaches_a_tool_dispatched_through_the_router(
 
     seen: list = []
     monkeypatch.setitem(
-        chat_tools.DISPATCHERS,
-        "get_meta",
+        chat_tools.DISPATCHERS, "get_meta",
         lambda *a, **k: (seen.append(chat_tools.turn_profile()), {"ok": True})[1],
     )
 
-    fake_provider_for_profile(
-        [
-            {
-                "events": [
-                    LLMEvent(
-                        type="tool_use_start", tool_use_id="t1", tool_name="get_meta"
-                    )
-                ],
-                "blocks": [
-                    {"type": "tool_use", "id": "t1", "name": "get_meta", "input": {}}
-                ],
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            },
-            {
-                "events": [LLMEvent(type="text_delta", text="done")],
-                "blocks": [{"type": "text", "text": "done"}],
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            },
-        ]
-    )
+    fake_provider_for_profile([
+        {"events": [LLMEvent(type="tool_use_start", tool_use_id="t1",
+                             tool_name="get_meta")],
+         "blocks": [{"type": "tool_use", "id": "t1", "name": "get_meta",
+                     "input": {}}],
+         "usage": {"input_tokens": 1, "output_tokens": 1}},
+        {"events": [LLMEvent(type="text_delta", text="done")],
+         "blocks": [{"type": "text", "text": "done"}],
+         "usage": {"input_tokens": 1, "output_tokens": 1}},
+    ])
 
-    resp = client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-ctxvar",
-            "profile_id": "anthropic-opus",
-            "message": "read the meta",
-        },
-    )
+    resp = client.post("/api/chat/stream", json={
+        "session_id": "sess-ctxvar", "profile_id": "anthropic-opus",
+        "message": "read the meta",
+    })
     assert resp.status_code == 200
     assert seen, "the tool never ran, so this test proves nothing"
     assert seen[0] is not None, (
@@ -2450,9 +2050,7 @@ def test_the_turn_profile_reaches_a_tool_dispatched_through_the_router(
 
 
 def test_a_session_bound_to_a_deleted_profile_refuses_cleanly(
-    appdata,
-    client,
-    fake_provider_for_profile,
+    appdata, client, fake_provider_for_profile,
 ):
     """
     F4 — C-4 taught `resolve_profile` to raise and taught the ROUTER to catch,
@@ -2468,41 +2066,23 @@ def test_a_session_bound_to_a_deleted_profile_refuses_cleanly(
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="doomed",
-        label="Doomed",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="claude-sonnet-5",
-        tools=False,
-        vision=True,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
-    )
+        id="doomed", label="Doomed", preset="custom", wire="anthropic",
+        base_url=None, model="claude-sonnet-5", tools=False, vision=True,
+        auth="none", fallback_model=None, max_output_tokens=None)
     llm_config.save_profiles([profile], "anthropic-sonnet")
 
     fake_provider_for_profile([_ok_turn()])
-    client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-doomed",
-            "profile_id": "doomed",
-            "message": "first",
-        },
-    )
+    client.post("/api/chat/stream", json={
+        "session_id": "sess-doomed", "profile_id": "doomed", "message": "first",
+    })
     assert chat_service.get_session("sess-doomed").profile_id == "doomed"
 
     # The super-admin deletes it. The chat is still open and still bound.
     llm_config.save_profiles([], "anthropic-sonnet")
 
-    r2 = client.post(
-        "/api/chat/stream",
-        json={
-            "session_id": "sess-doomed",
-            "message": "second",
-        },
-    )
+    r2 = client.post("/api/chat/stream", json={
+        "session_id": "sess-doomed", "message": "second",
+    })
     assert r2.status_code == 200
     frames = _parse_sse(r2.content)
     kinds = [p.get("error_kind") for n, p in frames if n == "error"]
@@ -2525,32 +2105,19 @@ class _EndlessParallelDestructiveProvider:
 
     def stream(self, request):
         from services.llm_provider import LLMEvent
-
         self.calls += 1
         n = self.calls
         blocks = [
-            {
-                "type": "tool_use",
-                "id": f"d{n}a",
-                "name": "delete_project",
-                "input": {"name": "a"},
-            },
-            {
-                "type": "tool_use",
-                "id": f"d{n}b",
-                "name": "delete_project",
-                "input": {"name": "b"},
-            },
+            {"type": "tool_use", "id": f"d{n}a", "name": "delete_project",
+             "input": {"name": "a"}},
+            {"type": "tool_use", "id": f"d{n}b", "name": "delete_project",
+             "input": {"name": "b"}},
         ]
         for b in blocks:
-            yield LLMEvent(
-                type="tool_use_start", tool_use_id=b["id"], tool_name=b["name"]
-            )
-        yield LLMEvent(
-            type="message_done",
-            blocks=blocks,
-            usage={"input_tokens": 1, "output_tokens": 1},
-        )
+            yield LLMEvent(type="tool_use_start", tool_use_id=b["id"],
+                           tool_name=b["name"])
+        yield LLMEvent(type="message_done", blocks=blocks,
+                       usage={"input_tokens": 1, "output_tokens": 1})
 
 
 def test_a_refused_parallel_destructive_batch_also_consumes_the_budget(appdata):
@@ -2571,18 +2138,9 @@ def test_a_refused_parallel_destructive_batch_also_consumes_the_budget(appdata):
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="par-x",
-        label="Par",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="claude-sonnet-5",
-        tools=True,
-        vision=True,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
-    )
+        id="par-x", label="Par", preset="custom", wire="anthropic",
+        base_url=None, model="claude-sonnet-5", tools=True, vision=True,
+        auth="none", fallback_model=None, max_output_tokens=None)
     llm_config.save_profiles([profile], "anthropic-sonnet")
 
     session = chat_service.ChatSession(model="claude-sonnet-5")
@@ -2611,17 +2169,14 @@ class _NoUsageProvider:
 
     def stream(self, request):
         from services.llm_provider import LLMEvent
-
         self.calls += 1
         yield LLMEvent(type="text_delta", text="ok")
-        yield LLMEvent(
-            type="message_done", blocks=[{"type": "text", "text": "ok"}], usage={}
-        )
+        yield LLMEvent(type="message_done",
+                       blocks=[{"type": "text", "text": "ok"}], usage={})
 
 
 def test_an_endpoint_that_reports_no_usage_still_hits_a_session_ceiling(
-    appdata,
-    monkeypatch,
+    appdata, monkeypatch,
 ):
     """
     W-3 established the ground truth and then did not use it.
@@ -2641,18 +2196,9 @@ def test_an_endpoint_that_reports_no_usage_still_hits_a_session_ceiling(
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="nousage",
-        label="No Usage",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="claude-sonnet-5",
-        tools=False,
-        vision=True,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
-    )
+        id="nousage", label="No Usage", preset="custom", wire="anthropic",
+        base_url=None, model="claude-sonnet-5", tools=False, vision=True,
+        auth="none", fallback_model=None, max_output_tokens=None)
     llm_config.save_profiles([profile], "anthropic-sonnet")
     monkeypatch.setattr(harness_budget, "MAX_TURNS_PER_SESSION", 5)
 
@@ -2688,25 +2234,14 @@ def test_the_turn_ceiling_does_not_fire_when_usage_IS_reported(appdata, monkeypa
         def stream(self, request):
             self.calls += 1
             yield LLMEvent(type="text_delta", text="ok")
-            yield LLMEvent(
-                type="message_done",
-                blocks=[{"type": "text", "text": "ok"}],
-                usage={"input_tokens": 1, "output_tokens": 1},
-            )
+            yield LLMEvent(type="message_done",
+                           blocks=[{"type": "text", "text": "ok"}],
+                           usage={"input_tokens": 1, "output_tokens": 1})
 
     profile = llm_config.LLMProfile(
-        id="withusage",
-        label="With Usage",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="claude-sonnet-5",
-        tools=False,
-        vision=True,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
-    )
+        id="withusage", label="With Usage", preset="custom", wire="anthropic",
+        base_url=None, model="claude-sonnet-5", tools=False, vision=True,
+        auth="none", fallback_model=None, max_output_tokens=None)
     llm_config.save_profiles([profile], "anthropic-sonnet")
     monkeypatch.setattr(harness_budget, "MAX_TURNS_PER_SESSION", 5)
 
@@ -2746,18 +2281,9 @@ def test_turn_done_carries_the_usage_availability_flag(appdata):
     from services.llm_provider import LLMEvent
 
     profile = llm_config.LLMProfile(
-        id="flagged",
-        label="Flagged",
-        preset="custom",
-        wire="anthropic",
-        base_url=None,
-        model="claude-sonnet-5",
-        tools=False,
-        vision=True,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
-    )
+        id="flagged", label="Flagged", preset="custom", wire="anthropic",
+        base_url=None, model="claude-sonnet-5", tools=False, vision=True,
+        auth="none", fallback_model=None, max_output_tokens=None)
     llm_config.save_profiles([profile], "anthropic-sonnet")
 
     def _run(usage):
@@ -2766,19 +2292,14 @@ def test_turn_done_carries_the_usage_availability_flag(appdata):
 
             def stream(self, request):
                 yield LLMEvent(type="text_delta", text="ok")
-                yield LLMEvent(
-                    type="message_done",
-                    blocks=[{"type": "text", "text": "ok"}],
-                    usage=usage,
-                )
+                yield LLMEvent(type="message_done",
+                               blocks=[{"type": "text", "text": "ok"}],
+                               usage=usage)
 
         session = chat_service.ChatSession(model="claude-sonnet-5")
         session.profile_id = "flagged"
-        done = [
-            p
-            for n, p in chat_service.run_turn(session, "hi", provider=_P())
-            if n == "turn_done"
-        ]
+        done = [p for n, p in chat_service.run_turn(session, "hi", provider=_P())
+                if n == "turn_done"]
         assert done, "no turn_done frame"
         return done[0]["usage"]
 
@@ -2818,30 +2339,17 @@ def test_one_wrongly_typed_label_does_not_empty_the_awareness_block(appdata):
 
     from services import chat_service, llm_config
 
-    base = {
-        "preset": "custom",
-        "wire": "openai",
-        "base_url": "http://localhost:11434/v1",
-        "model": "m",
-        "tools": True,
-        "vision": False,
-        "auth": "none",
-        "fallback_model": None,
-        "max_output_tokens": None,
-    }
-    llm_config.profiles_path().write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "active_profile_id": "anthropic-sonnet",
-                "profiles": [
-                    dict(base, id="good", label="Perfectly Fine"),
-                    dict(base, id="broken", label=123),
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
+    base = {"preset": "custom", "wire": "openai",
+            "base_url": "http://localhost:11434/v1", "model": "m",
+            "tools": True, "vision": False, "auth": "none",
+            "fallback_model": None, "max_output_tokens": None}
+    llm_config.profiles_path().write_text(json.dumps({
+        "version": 1, "active_profile_id": "anthropic-sonnet",
+        "profiles": [
+            dict(base, id="good", label="Perfectly Fine"),
+            dict(base, id="broken", label=123),
+        ],
+    }), encoding="utf-8")
 
     block = chat_service._profile_awareness_block()
 
@@ -2887,50 +2395,22 @@ def _profiles_where_listing_others_explodes(appdata):
             raise RuntimeError("label comparison blew up")
 
     good = llm_config.LLMProfile(
-        id="active-one",
-        label="The Active One",
-        preset="custom",
-        wire="openai",
-        base_url="http://localhost:11434/v1",
-        model="m",
-        tools=True,
-        vision=False,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
-    )
+        id="active-one", label="The Active One", preset="custom", wire="openai",
+        base_url="http://localhost:11434/v1", model="m", tools=True,
+        vision=False, auth="none", fallback_model=None, max_output_tokens=None)
     hostile = llm_config.LLMProfile(
-        id="other-one",
-        label=_Hostile("Other"),
-        preset="custom",
-        wire="openai",
-        base_url="http://localhost:11434/v1",
-        model="m",
-        tools=True,
-        vision=False,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
-    )
+        id="other-one", label=_Hostile("Other"), preset="custom", wire="openai",
+        base_url="http://localhost:11434/v1", model="m", tools=True,
+        vision=False, auth="none", fallback_model=None, max_output_tokens=None)
     another = llm_config.LLMProfile(
-        id="third-one",
-        label="Third",
-        preset="custom",
-        wire="openai",
-        base_url="http://localhost:11434/v1",
-        model="m",
-        tools=True,
-        vision=False,
-        auth="none",
-        fallback_model=None,
-        max_output_tokens=None,
-    )
+        id="third-one", label="Third", preset="custom", wire="openai",
+        base_url="http://localhost:11434/v1", model="m", tools=True,
+        vision=False, auth="none", fallback_model=None, max_output_tokens=None)
     return [good, hostile, another], "active-one"
 
 
 def test_a_failure_listing_the_others_still_names_the_active_profile(
-    appdata,
-    monkeypatch,
+    appdata, monkeypatch,
 ):
     """
     The active profile's label is known BEFORE the list of others is built.
@@ -2940,10 +2420,8 @@ def test_a_failure_listing_the_others_still_names_the_active_profile(
     from services import chat_service, llm_config
 
     monkeypatch.setattr(
-        llm_config,
-        "load_profiles",
-        lambda: _profiles_where_listing_others_explodes(appdata),
-    )
+        llm_config, "load_profiles",
+        lambda: _profiles_where_listing_others_explodes(appdata))
 
     block = chat_service._profile_awareness_block()
 
@@ -2953,8 +2431,7 @@ def test_a_failure_listing_the_others_still_names_the_active_profile(
 
 
 def test_a_failure_listing_the_others_still_explains_how_to_switch(
-    appdata,
-    monkeypatch,
+    appdata, monkeypatch,
 ):
     """
     The switching instructions are a constant. No store failure makes them
@@ -2963,17 +2440,14 @@ def test_a_failure_listing_the_others_still_explains_how_to_switch(
     from services import chat_service, llm_config
 
     monkeypatch.setattr(
-        llm_config,
-        "load_profiles",
-        lambda: _profiles_where_listing_others_explodes(appdata),
-    )
+        llm_config, "load_profiles",
+        lambda: _profiles_where_listing_others_explodes(appdata))
 
     assert "set_active_profile" in chat_service._profile_awareness_block()
 
 
 def test_the_block_still_never_raises_when_the_store_itself_fails(
-    appdata,
-    monkeypatch,
+    appdata, monkeypatch,
 ):
     """
     DISCRIMINATION. The docstring's promise — "a broken profile store must
@@ -2991,8 +2465,7 @@ def test_the_block_still_never_raises_when_the_store_itself_fails(
 
 
 def test_others_that_sort_but_cannot_be_joined_still_leave_the_block_intact(
-    appdata,
-    monkeypatch,
+    appdata, monkeypatch,
 ):
     """
     The gap my first staging left. `sorted()` succeeds on a homogeneous list
@@ -3006,17 +2479,10 @@ def test_others_that_sort_but_cannot_be_joined_still_leave_the_block_intact(
     from services import chat_service, llm_config
 
     def _int_labelled():
-        base = dict(
-            preset="custom",
-            wire="openai",
-            base_url="http://localhost:11434/v1",
-            model="m",
-            tools=True,
-            vision=False,
-            auth="none",
-            fallback_model=None,
-            max_output_tokens=None,
-        )
+        base = dict(preset="custom", wire="openai",
+                    base_url="http://localhost:11434/v1", model="m", tools=True,
+                    vision=False, auth="none", fallback_model=None,
+                    max_output_tokens=None)
         return [
             llm_config.LLMProfile(id="active-one", label="The Active One", **base),
             llm_config.LLMProfile(id="other-one", label=1, **base),
@@ -3042,11 +2508,8 @@ def test_others_that_sort_but_cannot_be_joined_still_leave_the_block_intact(
 
 def _one_turn(session_id: str, profile_id: str | None, model: str) -> dict:
     rec = {
-        "ts": 1.0,
-        "session_id": session_id,
-        "model": model,
-        "user": "hi",
-        "assistant": [{"type": "text", "text": "hello"}],
+        "ts": 1.0, "session_id": session_id, "model": model,
+        "user": "hi", "assistant": [{"type": "text", "text": "hello"}],
         "usage": {},
     }
     if profile_id is not None:
@@ -3055,26 +2518,16 @@ def _one_turn(session_id: str, profile_id: str | None, model: str) -> dict:
 
 
 def test_history_reports_bound_profile(
-    appdata,
-    openai_profile,
-    tmp_projects_dir,
-    install_network,
-    client,
-    monkeypatch,
+    appdata, openai_profile, tmp_projects_dir, install_network, client, monkeypatch,
 ):
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
     import pypsa
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name="BoundProfProj")
-    _write_chat_jsonl(
-        tmp_projects_dir,
-        "BoundProfProj",
-        [_one_turn("sess-bound", openai_profile.id, openai_profile.model)],
-    )
+    _write_chat_jsonl(tmp_projects_dir, "BoundProfProj",
+                      [_one_turn("sess-bound", openai_profile.id, openai_profile.model)])
 
     body = client.get("/api/chat/history").json()
     assert body["bound_profile_id"] == openai_profile.id
@@ -3083,17 +2536,11 @@ def test_history_reports_bound_profile(
 
 
 def test_history_bound_profile_is_null_with_no_turns(
-    appdata,
-    tmp_projects_dir,
-    install_network,
-    client,
-    monkeypatch,
+    appdata, tmp_projects_dir, install_network, client, monkeypatch,
 ):
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
     import pypsa
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name="NoTurnsProj")
@@ -3103,12 +2550,7 @@ def test_history_bound_profile_is_null_with_no_turns(
 
 
 def test_history_reports_the_fallback_binding_when_the_recorded_profile_was_deleted(
-    appdata,
-    openai_profile,
-    tmp_projects_dir,
-    install_network,
-    client,
-    monkeypatch,
+    appdata, openai_profile, tmp_projects_dir, install_network, client, monkeypatch,
 ):
     """C-4 (P28 gate N-c, adopted from the reviewer's repro): the profile the
     last turn ran under was deleted. `/history` still binds the freshly
@@ -3118,21 +2560,16 @@ def test_history_reports_the_fallback_binding_when_the_recorded_profile_was_dele
     the panel follow the ACTIVE profile while the next turn ran on another."""
     from services import llm_config
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
     import pypsa
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name="GoneProfProj")
     # Active: the local openai profile. The transcript's profile is gone and
     # its model is the Sonnet literal, so the legacy translation is Sonnet.
     llm_config.set_active(openai_profile.id)
-    _write_chat_jsonl(
-        tmp_projects_dir,
-        "GoneProfProj",
-        [_one_turn("sess-gone", "deleted-profile", chat_service.DEFAULT_MODEL)],
-    )
+    _write_chat_jsonl(tmp_projects_dir, "GoneProfProj",
+                      [_one_turn("sess-gone", "deleted-profile", chat_service.DEFAULT_MODEL)])
     body = client.get("/api/chat/history").json()
     sess = chat_service.get_session("sess-gone")
     assert body["last_session_id"] == "sess-gone"
@@ -3142,28 +2579,18 @@ def test_history_reports_the_fallback_binding_when_the_recorded_profile_was_dele
 
 
 def test_history_bound_profile_is_null_when_a_live_binding_names_a_deleted_profile(
-    appdata,
-    openai_profile,
-    tmp_projects_dir,
-    install_network,
-    client,
-    monkeypatch,
+    appdata, openai_profile, tmp_projects_dir, install_network, client, monkeypatch,
 ):
     """A LIVE session still bound to a profile deleted since: `/stream` refuses
     it (`unknown_profile_id`), so there is no usable binding to report."""
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
     import pypsa
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name="LiveGoneProj")
-    _write_chat_jsonl(
-        tmp_projects_dir,
-        "LiveGoneProj",
-        [_one_turn("sess-live-gone", openai_profile.id, openai_profile.model)],
-    )
+    _write_chat_jsonl(tmp_projects_dir, "LiveGoneProj",
+                      [_one_turn("sess-live-gone", openai_profile.id, openai_profile.model)])
     live = chat_service.get_or_create_session("sess-live-gone")
     live.profile_id = "deleted-since"
     live.bound_wire = "openai"
@@ -3173,36 +2600,20 @@ def test_history_bound_profile_is_null_when_a_live_binding_names_a_deleted_profi
 
 
 def test_history_reports_a_live_sessions_own_binding(
-    appdata,
-    openai_profile,
-    tmp_projects_dir,
-    install_network,
-    client,
-    monkeypatch,
+    appdata, openai_profile, tmp_projects_dir, install_network, client, monkeypatch,
 ):
     """An already-live session keeps the binding `/stream` gave it (the
     round-1 rule); `bound_profile_id` reports THAT binding, not the older
     profile the transcript names."""
     from services import llm_config
     from routers import projects as projects_router
-
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
     import pypsa
-
     n = pypsa.Network()
     n.add("Bus", "B1")
     install_network(n, name="LiveBoundProj")
-    _write_chat_jsonl(
-        tmp_projects_dir,
-        "LiveBoundProj",
-        [
-            _one_turn(
-                "sess-live-bound",
-                llm_config.BUILTIN_SONNET_ID,
-                chat_service.DEFAULT_MODEL,
-            )
-        ],
-    )
+    _write_chat_jsonl(tmp_projects_dir, "LiveBoundProj", [_one_turn(
+        "sess-live-bound", llm_config.BUILTIN_SONNET_ID, chat_service.DEFAULT_MODEL)])
     live = chat_service.get_or_create_session("sess-live-bound")
     live.profile_id = llm_config.BUILTIN_OPUS_ID
     live.bound_wire = "anthropic"
@@ -3210,7 +2621,4 @@ def test_history_reports_a_live_sessions_own_binding(
 
     body = client.get("/api/chat/history").json()
     assert body["bound_profile_id"] == llm_config.BUILTIN_OPUS_ID
-    assert (
-        chat_service.get_session("sess-live-bound").profile_id
-        == llm_config.BUILTIN_OPUS_ID
-    )
+    assert chat_service.get_session("sess-live-bound").profile_id == llm_config.BUILTIN_OPUS_ID

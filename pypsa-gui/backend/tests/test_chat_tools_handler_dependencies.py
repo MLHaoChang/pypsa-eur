@@ -21,7 +21,6 @@ any dependency it cannot satisfy. These tests pin:
   user-code admin gate: an admin may set ``extra_functionality_code``, a
   plain member gets 403 ``user_code_forbidden`` (never an AttributeError).
 """
-
 from __future__ import annotations
 
 import ast
@@ -52,11 +51,8 @@ def _router_aliases(fn: ast.FunctionDef) -> tuple[dict, dict]:
     and ``{local_name: module}`` for ``import routers.x as m``."""
     names, modules = {}, {}
     for node in ast.walk(fn):
-        if (
-            isinstance(node, ast.ImportFrom)
-            and node.module
-            and node.module.startswith("routers")
-        ):
+        if isinstance(node, ast.ImportFrom) and node.module \
+                and node.module.startswith("routers"):
             for a in node.names:
                 names[a.asname or a.name] = (node.module, a.name)
         elif isinstance(node, ast.Import):
@@ -72,14 +68,11 @@ def _unsupplied(handler, call: ast.Call) -> list[str]:
     except (TypeError, ValueError):
         return []
     given = {k.arg for k in call.keywords if k.arg}
-    given |= set(list(ps)[: len(call.args)])
+    given |= set(list(ps)[:len(call.args)])
     if any(k.arg is None for k in call.keywords):
-        return []  # **kwargs: cannot tell
-    return [
-        p
-        for p, v in ps.items()
-        if isinstance(v.default, fastapi_params.Depends) and p not in given
-    ]
+        return []                                   # **kwargs: cannot tell
+    return [p for p, v in ps.items()
+            if isinstance(v.default, fastapi_params.Depends) and p not in given]
 
 
 def direct_calls_missing_dependencies() -> list[str]:
@@ -94,11 +87,9 @@ def direct_calls_missing_dependencies() -> list[str]:
             target = None
             if isinstance(node.func, ast.Name) and node.func.id in names:
                 target = names[node.func.id]
-            elif (
-                isinstance(node.func, ast.Attribute)
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id in modules
-            ):
+            elif isinstance(node.func, ast.Attribute) \
+                    and isinstance(node.func.value, ast.Name) \
+                    and node.func.value.id in modules:
                 target = (modules[node.func.value.id], node.func.attr)
             if target is None:
                 continue
@@ -116,14 +107,12 @@ def direct_calls_missing_dependencies() -> list[str]:
 
 def test_no_chat_tool_leaves_a_handler_dependency_unsupplied():
     assert direct_calls_missing_dependencies() == [], (
-        "call these through _route(...) or pass the dependency explicitly"
-    )
+        "call these through _route(...) or pass the dependency explicitly")
 
 
 def test_the_guard_sees_a_direct_call_that_misses_a_dependency():
     """Self-test: the scan flags the exact shape of the B1 bug."""
     from routers.adequacy_worksheet import put_stress_scenarios as h
-
     call = ast.parse("_h(body=b, project=p)").body[0].value
     assert set(_unsupplied(h, call)) == {"db", "user"}
     ok = ast.parse("_h(body=b, project=p, db=d, user=u)").body[0].value
@@ -135,29 +124,25 @@ def test_the_guard_sees_a_direct_call_that_misses_a_dependency():
 
 def test_chat_resolves_a_real_project_uuid(client, api_project):
     proj = chat_tools._authorized_project(api_project("chat-ss-uuid"))
-    _uuid.UUID(proj.uuid)  # a real uuid, unlike the "u-1" unit double
+    _uuid.UUID(proj.uuid)       # a real uuid, unlike the "u-1" unit double
 
 
 def test_the_lock_holder_can_put_stress_scenarios_via_chat(client, api_project):
     name = api_project("chat-ss-holder")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
     # HTTP control: the holder may write.
-    assert (
-        client.put(
-            f"/api/projects/{name}/stress_scenarios", json={"scenarios": []}
-        ).status_code
-        == 200
-    )
+    assert client.put(f"/api/projects/{name}/stress_scenarios",
+                      json={"scenarios": []}).status_code == 200
     # The chat tool, acting as the same (holder) user.
     assert chat_tools.put_stress_scenarios(name, []) == {"scenarios": []}
 
 
 def test_a_non_holder_chat_write_is_refused_with_409(
-    client, api_project, same_org_other_user
-):
+        client, api_project, same_org_other_user):
     name = api_project("chat-ss-foreign")
     client.delete(f"/api/projects/{name}/lock")
-    assert same_org_other_user.post(f"/api/projects/{name}/lock").status_code == 200
+    assert same_org_other_user.post(
+        f"/api/projects/{name}/lock").status_code == 200
     with pytest.raises(HTTPException) as exc:
         chat_tools.put_stress_scenarios(name, [])
     assert exc.value.status_code == 409
@@ -181,20 +166,13 @@ def _member_id(_auth_db, seeded_identity):
             id=_uuid.uuid4(),
             email=f"member-{_uuid.uuid4().hex[:8]}@example.com",
             password_hash=hash_password("irrelevant"),
-            status="active",
-            is_super_admin=False,
+            status="active", is_super_admin=False,
             created_at=datetime.now(tz=timezone.utc),
         )
         db.add(user)
         db.flush()
-        db.add(
-            OrgMembership(
-                id=_uuid.uuid4(),
-                user_id=user.id,
-                org_id=seeded_identity["org_id"],
-                role="member",
-            )
-        )
+        db.add(OrgMembership(id=_uuid.uuid4(), user_id=user.id,
+                             org_id=seeded_identity["org_id"], role="member"))
         db.commit()
         return str(user.id)
 

@@ -15,7 +15,6 @@ case: 10 MW import, a GFM droop BESS at 100/MW and nothing else, so the
 seamless headroom alone buys p_nom = 10. Per MW the BESS gives
 M = τ_f/(2R) = 0.1/(2·0.04) = 1.25 MW·s and K = 1/(R·f0) = 0.5 MW/Hz.
 """
-
 import pytest
 
 from services.solver.island import IslandRefusal
@@ -23,13 +22,7 @@ from tests.test_island_rows import TOL, _hub, _p_nom, _seamless, _solve, _units
 
 
 def _cut(kind, required, hour=0, period=2030, scenario="seamless"):
-    return {
-        "period": period,
-        "hour": hour,
-        "scenario": scenario,
-        "kind": kind,
-        "required": required,
-    }
+    return {"period": period, "hour": hour, "scenario": scenario, "kind": kind, "required": required}
 
 
 def _with(cuts, **kw):
@@ -71,45 +64,26 @@ def test_a_headroom_cut_buys_the_headroom(kind):
 def test_a_cut_is_one_row_at_its_own_hour():
     n = _hub(load=10.0)
     _solve(n, _with([_cut("inertia", 25.0, hour=2), _cut("droop_gain", 1.0, hour=3)]))
-    rows = {
-        name: c
-        for name, c in n.model.constraints.items()
-        if name.startswith("Island-cut-")
-    }
+    rows = {name: c for name, c in n.model.constraints.items() if name.startswith("Island-cut-")}
     assert sorted(rows) == ["Island-cut-droop_gain-2030-3", "Island-cut-inertia-2030-2"]
     assert all(c.data.sizes.get("snapshot", 1) == 1 for c in rows.values())
-    assert n._island_facts["cuts"] == {
-        "applied": ["Island-cut-droop_gain-2030-3", "Island-cut-inertia-2030-2"],
-        "not_applied": [],
-    }
+    assert n._island_facts["cuts"] == {"applied": ["Island-cut-droop_gain-2030-3", "Island-cut-inertia-2030-2"],
+                                       "not_applied": []}
 
 
 def test_the_tightest_cut_wins_and_a_slack_one_changes_nothing():
-    n = _solve(
-        _hub(load=10.0),
-        _with([_cut("inertia", 5.0, hour=0), _cut("inertia", 25.0, hour=1)]),
-    )
+    n = _solve(_hub(load=10.0), _with([_cut("inertia", 5.0, hour=0), _cut("inertia", 25.0, hour=1)]))
     assert _p_nom(n) == pytest.approx(20.0, abs=TOL)
 
 
 def test_a_cut_for_another_period_or_scenario_is_kept_out_and_said_so():
     n = _hub(load=10.0)
-    _solve(
-        n,
-        _with(
-            [
-                _cut("inertia", 1e6, period=2040),
-                _cut("inertia", 1e6, scenario="planned"),
-            ]
-        ),
-    )
+    _solve(n, _with([_cut("inertia", 1e6, period=2040), _cut("inertia", 1e6, scenario="planned")]))
     assert _p_nom(n) == pytest.approx(10.0, abs=TOL)
     out = n._island_facts["cuts"]
     assert out["applied"] == []
     assert [c["reason"] for c in out["not_applied"]] == [
-        "no period 2040 in this solve",
-        "planned: only seamless cuts have rows (the 0⁺ rows I2b builds)",
-    ]
+        "no period 2040 in this solve", "planned: only seamless cuts have rows (the 0⁺ rows I2b builds)"]
 
 
 def test_a_cut_past_the_periods_hours_is_refused():
@@ -141,11 +115,9 @@ def test_the_estimate_is_the_shortfall_over_the_bess_coefficient_times_its_cost(
     """Inertia: ΔM = 25 − 12.5 at 1.25 MW·s/MW is 10 MW at 100/MW = 1000.
     Droop: ΔK = 15 − 5 at 0.5 MW/Hz per MW is 20 MW = 2000. Headroom up:
     12 − 10 = 2 MW = 200."""
-    for kind, required, current, mw, cost in (
-        ("inertia", 25.0, 12.5, 10.0, 1000.0),
-        ("droop_gain", 15.0, 5.0, 20.0, 2000.0),
-        ("headroom_up", 12.0, 10.0, 2.0, 200.0),
-    ):
+    for kind, required, current, mw, cost in (("inertia", 25.0, 12.5, 10.0, 1000.0),
+                                              ("droop_gain", 15.0, 5.0, 20.0, 2000.0),
+                                              ("headroom_up", 12.0, 10.0, 2.0, 200.0)):
         row = _estimate({**_cut(kind, required), "current": current})
         assert row["candidate"] == "bess", kind
         assert row["added_mw"] == pytest.approx(mw), kind
@@ -158,14 +130,7 @@ def test_the_cheapest_candidate_wins():
     1.875 MW·s per MW: 12.5 MW·s of it is 6.667 MW = 800, below the BESS's
     1000."""
     n = _hub(load=10.0)
-    n.add(
-        "Generator",
-        "g",
-        bus="site",
-        p_nom_extendable=True,
-        capital_cost=120.0,
-        marginal_cost=1000.0,
-    )
+    n.add("Generator", "g", bus="site", p_nom_extendable=True, capital_cost=120.0, marginal_cost=1000.0)
     units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3))})
     row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n, units=units)
     assert row["candidate"] == "g"
@@ -173,12 +138,8 @@ def test_the_cheapest_candidate_wins():
     assert row["estimate"] == pytest.approx(800.0)
 
 
-@pytest.mark.parametrize(
-    "p_min_pu, step_pct, coef", [(0.3, 20.0, 0.2), (0.7, 50.0, 0.3)]
-)
-def test_a_spinning_gensets_headroom_is_credited_at_its_load_step(
-    p_min_pu, step_pct, coef
-):
+@pytest.mark.parametrize("p_min_pu, step_pct, coef", [(0.3, 20.0, 0.2), (0.7, 50.0, 0.3)])
+def test_a_spinning_gensets_headroom_is_credited_at_its_load_step(p_min_pu, step_pct, coef):
     """Headroom up on a spinning extendable genset is credited per MW at
     η·min(load_step_max_pct, max p_max_pu − p_min_pu), as the E1 and event
     rows credit it (frequency.py:632). At a 20 % step, below 1 − 0.3, the
@@ -187,25 +148,11 @@ def test_a_spinning_gensets_headroom_is_credited_at_its_load_step(
     1 − 0.7 = 0.3 below the 50 % step: 2/0.3 = 6.67 MW = 66.7 (without the
     minimum load, 0.5: 4 MW = 40). Both are below the BESS's 200."""
     n = _hub(load=10.0)
-    n.add(
-        "Generator",
-        "g",
-        bus="site",
-        p_nom_extendable=True,
-        capital_cost=10.0,
-        marginal_cost=1000.0,
-    )
-    units = _units(
-        gensets={
-            "g": _genset(
-                spinning=True, p_min_pu=_a(p_min_pu), load_step_max_pct=_a(step_pct)
-            )
-        }
-    )
+    n.add("Generator", "g", bus="site", p_nom_extendable=True, capital_cost=10.0, marginal_cost=1000.0)
+    units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(p_min_pu),
+                                         load_step_max_pct=_a(step_pct))})
     coefs = island_cut_coefficients(n, _seamless(units))["headroom_up"]
-    assert [c for c in coefs if c[0] == "g"] == [
-        ("g", "Generator", pytest.approx(coef))
-    ]
+    assert [c for c in coefs if c[0] == "g"] == [("g", "Generator", pytest.approx(coef))]
     row = _estimate({**_cut("headroom_up", 12.0), "current": 10.0}, n=n, units=units)
     assert row["candidate"] == "g"
     assert row["added_mw"] == pytest.approx(2.0 / coef)
@@ -214,27 +161,13 @@ def test_a_spinning_gensets_headroom_is_credited_at_its_load_step(
 
 def test_a_cold_genset_gives_no_inertia_at_the_instant_and_is_no_candidate():
     n = _hub(load=10.0)
-    n.add(
-        "Generator",
-        "g",
-        bus="site",
-        p_nom_extendable=True,
-        capital_cost=1.0,
-        marginal_cost=1000.0,
-    )
-    units = _units(gensets={"g": _genset()})  # not spinning
-    assert (
-        _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n, units=units)[
-            "candidate"
-        ]
-        == "bess"
-    )
+    n.add("Generator", "g", bus="site", p_nom_extendable=True, capital_cost=1.0, marginal_cost=1000.0)
+    units = _units(gensets={"g": _genset()})               # not spinning
+    assert _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n, units=units)["candidate"] == "bess"
 
 
 def test_a_met_cut_costs_nothing_and_one_without_a_candidate_says_so():
-    assert (
-        _estimate({**_cut("inertia", 10.0), "current": 12.5})["estimate"] == 0.0
-    )  # see also below
+    assert _estimate({**_cut("inertia", 10.0), "current": 12.5})["estimate"] == 0.0  # see also below
     n = _hub(load=10.0)
     n.storage_units.at["bess", "p_nom_extendable"] = False
     row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n)
@@ -255,16 +188,10 @@ from tests.test_campus_island_service import _config  # noqa: E402
 def _project_dir(tmp_path, monkeypatch, cuts=None):
     (tmp_path / "island_config.json").write_text(json.dumps(_config()))
     if cuts is not None:
-        (tmp_path / "island_cuts.json").write_text(
-            json.dumps({"cuts": cuts, "trials": []})
-        )
+        (tmp_path / "island_cuts.json").write_text(json.dumps({"cuts": cuts, "trials": []}))
     from services.pypsa_service import PyPSAService
-
-    monkeypatch.setattr(
-        PyPSAService,
-        "solve_target_context",
-        staticmethod(lambda: SimpleNamespace(storage_dir=str(tmp_path))),
-    )
+    monkeypatch.setattr(PyPSAService, "solve_target_context",
+                        staticmethod(lambda: SimpleNamespace(storage_dir=str(tmp_path))))
 
 
 def test_the_projects_applied_cuts_reach_the_solve(tmp_path, monkeypatch):
@@ -289,7 +216,6 @@ def test_the_bundle_carries_the_applied_cuts_and_a_template_ships_none():
     """The cuts change what the project solves, so they travel with it as
     the sidecar does; a template starts without any."""
     from routers.projects import _BUNDLE_FILES, _TEMPLATE_SIDECARS
-
     assert island_mod.CUTS_FILE == "island_cuts.json"
     assert island_mod.CUTS_FILE in _BUNDLE_FILES
     assert island_mod.CUTS_FILE not in _TEMPLATE_SIDECARS
@@ -311,10 +237,8 @@ def _spinning_genset_hub():
     return n, island
 
 
-@pytest.mark.parametrize(
-    "kind, p_nom, with_events",
-    [(None, 6.0, 7.5), ("headroom_up", 9.5, 9.5), ("headroom_down", 12.0, 12.0)],
-)
+@pytest.mark.parametrize("kind, p_nom, with_events", [
+    (None, 6.0, 7.5), ("headroom_up", 9.5, 9.5), ("headroom_down", 12.0, 12.0)])
 def test_upward_and_downward_headroom_are_told_apart(kind, p_nom, with_events):
     """A 12 MW cut: upward, the genset's 2.5 MW credit counts, so the BESS
     needs 9.5; downward only the BESS absorbs, so it needs 12. With no cut
@@ -337,10 +261,7 @@ def test_a_cut_with_dispatch_terms_is_taken_at_its_own_snapshot_only():
 
 
 def test_of_two_cuts_at_one_hour_and_kind_the_tighter_holds():
-    n = _solve(
-        _hub(load=10.0),
-        _with([_cut("inertia", 25.0, hour=1), _cut("inertia", 5.0, hour=1)]),
-    )
+    n = _solve(_hub(load=10.0), _with([_cut("inertia", 25.0, hour=1), _cut("inertia", 5.0, hour=1)]))
     assert _p_nom(n) == pytest.approx(20.0, abs=TOL)
 
 

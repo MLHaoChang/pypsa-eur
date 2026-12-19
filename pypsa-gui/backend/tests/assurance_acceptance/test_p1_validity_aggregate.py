@@ -201,6 +201,7 @@ def test_timezone_aware_member_is_a_gap_not_an_error(read, monkeypatch):
     assert_blocked(out)
 
 
+
 # The full ordered gap list the handler reports for each SCENARIOS case
 # (byte-equal to master's before the shared helper; see aggregate_json_dump).
 SNAPSHOTS = "the loads do not share the network's snapshots"
@@ -260,9 +261,7 @@ def test_gap_helper_names_no_steps_alone():
     "empty upload" reaches "no steps" through both paths.
     """
     empty = pd.DatetimeIndex([])
-    gaps, frame, values = records.aggregate_gaps(
-        empty, [], [pd.Series([], index=empty, dtype=float)]
-    )
+    gaps, frame, values = records.aggregate_gaps(empty, [], [pd.Series([], index=empty, dtype=float)])
     assert gaps == ["no steps"]
     assert frame is not None and frame.empty
     assert values.shape == (0, 1)

@@ -19,7 +19,6 @@ alone carries eight non-finite `ramp_limit_*` cells and zero on the five.
 Every ★ names the broken variant it must fail against, and each was applied and
 demonstrated RED before this file was allowed to go green.
 """
-
 from __future__ import annotations
 
 import numpy as np
@@ -43,7 +42,6 @@ def _net(load=500.0, snapshots=3):
 
 # ── K1: clearing a bound writes what PyPSA's own None coercion writes ──────
 
-
 def test_K1a_clearing_p_max_pu_writes_one_not_nan():
     """★ K1a. `_bulk` mapped a cleared numeric to NaN unless the column ended
     `_max`. For `p_max_pu` that is not "no bound" — PyPSA drops the row, so a
@@ -61,9 +59,8 @@ def test_K1a_clearing_p_max_pu_writes_one_not_nan():
     assert "g" not in getattr(n.generators_t, "p_max_pu", pd.DataFrame()).columns
     PyPSAService.set_network(n)
 
-    N.bulk_update(
-        {"component_class": "Generator", "names": ["g"], "updates": {"p_max_pu": None}}
-    )
+    N.bulk_update({"component_class": "Generator", "names": ["g"],
+                   "updates": {"p_max_pu": None}})
     live = PyPSAService.get_network()
     assert live.generators.at["g", "p_max_pu"] == 1.0
 
@@ -80,13 +77,8 @@ def test_K1b_storage_p_min_pu_clears_to_minus_one():
     n = _net()
     n.add("StorageUnit", "s", bus="b", p_nom=50.0, max_hours=4.0, p_min_pu=-0.5)
     PyPSAService.set_network(n)
-    N.bulk_update(
-        {
-            "component_class": "StorageUnit",
-            "names": ["s"],
-            "updates": {"p_min_pu": None},
-        }
-    )
+    N.bulk_update({"component_class": "StorageUnit", "names": ["s"],
+                   "updates": {"p_min_pu": None}})
     assert PyPSAService.get_network().storage_units.at["s", "p_min_pu"] == -1.0
 
 
@@ -111,23 +103,11 @@ def test_K1c_clearing_a_ramp_limit_still_writes_nan():
     that source.
     """
     n = _net(load=50.0)
-    n.add(
-        "Generator",
-        "g",
-        bus="b",
-        p_nom=100.0,
-        marginal_cost=10.0,
-        ramp_limit_up=0.1,
-        ramp_limit_down=0.1,
-    )
+    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0,
+          ramp_limit_up=0.1, ramp_limit_down=0.1)
     PyPSAService.set_network(n)
-    N.bulk_update(
-        {
-            "component_class": "Generator",
-            "names": ["g"],
-            "updates": {"ramp_limit_up": None},
-        }
-    )
+    N.bulk_update({"component_class": "Generator", "names": ["g"],
+                   "updates": {"ramp_limit_up": None}})
     live = PyPSAService.get_network()
     assert np.isnan(live.generators.at["g", "ramp_limit_up"])
     status, _cond = live.optimize(solver_name="highs")
@@ -142,17 +122,11 @@ def test_K1d_a_non_bound_column_still_clears_to_missing():
     fabricated 0.0. Bite (verified): apply the finite-default branch to every
     numeric column."""
     n = _net()
-    n.add(
-        "Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0, discount_rate=0.07
-    )
+    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0,
+          discount_rate=0.07)
     PyPSAService.set_network(n)
-    N.bulk_update(
-        {
-            "component_class": "Generator",
-            "names": ["g"],
-            "updates": {"discount_rate": None},
-        }
-    )
+    N.bulk_update({"component_class": "Generator", "names": ["g"],
+                   "updates": {"discount_rate": None}})
     assert np.isnan(PyPSAService.get_network().generators.at["g", "discount_rate"])
 
 
@@ -160,16 +134,15 @@ def test_K1e_the_existing_max_to_inf_rule_is_untouched():
     """The pre-12f behaviour this change sits beside: a cleared `*_max` is
     `inf`, which is PyPSA's own "no bound" for those."""
     n = _net()
-    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0, p_nom_max=200.0)
+    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0,
+          p_nom_max=200.0)
     PyPSAService.set_network(n)
-    N.bulk_update(
-        {"component_class": "Generator", "names": ["g"], "updates": {"p_nom_max": None}}
-    )
+    N.bulk_update({"component_class": "Generator", "names": ["g"],
+                   "updates": {"p_nom_max": None}})
     assert PyPSAService.get_network().generators.at["g", "p_nom_max"] == float("inf")
 
 
 # ── K4: preflight names what is already there ─────────────────────────────
-
 
 def test_K4a_a_nan_static_bound_is_an_error_naming_the_asset():
     """★ K4a. A NaN STATIC `p_max_pu` with no dynamic column dispatches five
@@ -234,7 +207,6 @@ def test_K4c_preflight_is_silent_on_the_golden_network():
     eight errors on a network that solves today.
     """
     from tests.golden import fixture as gf
-
     g = gf.build_golden_network()
 
     ramp_cells = sum(
@@ -243,7 +215,7 @@ def test_K4c_preflight_is_silent_on_the_golden_network():
         for a in ("ramp_limit_up", "ramp_limit_down")
         if a in g.static(c).columns
     )
-    assert ramp_cells == 8, ramp_cells  # the fixture really is this shape
+    assert ramp_cells == 8, ramp_cells          # the fixture really is this shape
     assert V._nonfinite_bound_hits(g) == []
     assert V._check_nonfinite_bounds(g) == []
 
@@ -256,8 +228,7 @@ def test_K4d_a_nan_ramp_limit_is_never_an_error():
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     n.generators.at["g", "ramp_limit_up"] = float("nan")
     n.generators_t.ramp_limit_down = pd.DataFrame(
-        {"g": [0.1, np.nan, 0.1]}, index=n.snapshots
-    )
+        {"g": [0.1, np.nan, 0.1]}, index=n.snapshots)
     assert V._check_nonfinite_bounds(n) == []
 
 
@@ -271,7 +242,6 @@ def test_K4e_a_clean_network_is_silent():
 
 # ── K2: a time series with a non-finite cell is refused at the write ───────
 
-
 def _idx(n):
     return [str(x) for x in n.snapshots]
 
@@ -281,20 +251,17 @@ def test_K2a_a_null_in_a_put_body_is_422_naming_the_column_and_row():
     the route wrote it straight into the store. Bite (verified): drop the
     validator call — the write succeeds and the LP is left unbounded there."""
     from fastapi import HTTPException
-
     n = _net(load=50.0)
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     PyPSAService.set_network(n)
     with pytest.raises(HTTPException) as e:
-        N.set_timeseries(
-            "generators",
-            "p_max_pu",
-            {"index": _idx(n), "columns": ["g"], "data": [[0.5], [None], [1.0]]},
-        )
+        N.set_timeseries("generators", "p_max_pu",
+                         {"index": _idx(n), "columns": ["g"],
+                          "data": [[0.5], [None], [1.0]]})
     assert e.value.status_code == 422
     detail = str(e.value.detail)
     assert "p_max_pu" in detail and "'g'" in detail
-    assert "2030-01-01" in detail  # it names WHERE, not just that
+    assert "2030-01-01" in detail          # it names WHERE, not just that
 
 
 def test_K2b_infinity_is_refused_too():
@@ -302,20 +269,13 @@ def test_K2b_infinity_is_refused_too():
     send one; `inf` masks a row exactly as NaN does. Bite (verified): test
     `isnan` instead of `isfinite` — the infinity sails through."""
     from fastapi import HTTPException
-
     n = _net(load=50.0)
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     PyPSAService.set_network(n)
     with pytest.raises(HTTPException) as e:
-        N.set_timeseries(
-            "generators",
-            "p_max_pu",
-            {
-                "index": _idx(n),
-                "columns": ["g"],
-                "data": [[0.5], [float("inf")], [1.0]],
-            },
-        )
+        N.set_timeseries("generators", "p_max_pu",
+                         {"index": _idx(n), "columns": ["g"],
+                          "data": [[0.5], [float("inf")], [1.0]]})
     assert e.value.status_code == 422
 
 
@@ -325,16 +285,11 @@ def test_K2c_the_guard_is_not_a_wall_a_finite_series_still_writes():
     n = _net(load=50.0)
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     PyPSAService.set_network(n)
-    N.set_timeseries(
-        "generators",
-        "p_max_pu",
-        {"index": _idx(n), "columns": ["g"], "data": [[0.5], [0.6], [0.7]]},
-    )
-    assert PyPSAService.get_network().generators_t.p_max_pu["g"].to_list() == [
-        0.5,
-        0.6,
-        0.7,
-    ]
+    N.set_timeseries("generators", "p_max_pu",
+                     {"index": _idx(n), "columns": ["g"],
+                      "data": [[0.5], [0.6], [0.7]]})
+    assert PyPSAService.get_network().generators_t.p_max_pu["g"].to_list() \
+        == [0.5, 0.6, 0.7]
 
 
 def test_K2d_the_profile_upload_path_refuses_before_user_ts_is_written():
@@ -347,7 +302,6 @@ def test_K2d_the_profile_upload_path_refuses_before_user_ts_is_written():
     NaN reaches `_user_ts`.
     """
     from fastapi import HTTPException
-
     n = _net(load=50.0)
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     PyPSAService.set_network(n)
@@ -370,20 +324,16 @@ def test_K2e_every_dynamic_column_is_checked_not_only_the_bounds():
     validator therefore checks every column it is given, not a bound list.
     Bite (verified): restrict the validator to `FINITE_DEFAULT_BOUNDS`."""
     from fastapi import HTTPException
-
     n = _net(load=50.0)
     PyPSAService.set_network(n)
     with pytest.raises(HTTPException) as e:
-        N.set_timeseries(
-            "loads",
-            "p_set",
-            {"index": _idx(n), "columns": ["l"], "data": [[50.0], [None], [50.0]]},
-        )
+        N.set_timeseries("loads", "p_set",
+                         {"index": _idx(n), "columns": ["l"],
+                          "data": [[50.0], [None], [50.0]]})
     assert e.value.status_code == 422
 
 
 # ── K6: both loops refuse up front rather than burning their budget ────────
-
 
 def _margin_ready_network():
     """A network the margin loop would otherwise accept, so that the refusal
@@ -400,17 +350,9 @@ def _margin_ready_network():
     n.add("Load", "l", bus="b", p_set=50.0)
     n.add("Carrier", "gas")
     for name, p_nom, cost in (("g", 100.0, 10.0), ("slack", 5000.0, 999.0)):
-        n.add(
-            "Generator",
-            name,
-            bus="b",
-            p_nom=p_nom,
-            marginal_cost=cost,
-            carrier="gas",
-            outage_rate_value=0.05,
-            outage_rate_basis="EFORd",
-            mttr_hours=24.0,
-        )
+        n.add("Generator", name, bus="b", p_nom=p_nom, marginal_cost=cost,
+              carrier="gas", outage_rate_value=0.05,
+              outage_rate_basis="EFORd", mttr_hours=24.0)
     n.generators_t.p_max_pu["g"] = [1.0, np.nan, 1.0]
     return n
 
@@ -456,7 +398,8 @@ def test_K6a_a_loop_refuses_a_nan_bound_up_front(which):
         # does NOT raise — it starts a real study instead. Cleaning up only on
         # the happy path leaks that study into the next parametrised case,
         # which then refuses 409 and fails for the wrong reason.
-        for _k in ("coupling_loop", "margin_loop", "mc", "frontier", "fmea_sweep"):
+        for _k in ("coupling_loop", "margin_loop", "mc", "frontier",
+                   "fmea_sweep"):
             rec = _state.pop(_k, None)
             th = (rec or {}).get("thread") if isinstance(rec, dict) else None
             if th is not None:
@@ -468,7 +411,6 @@ def test_K6a_a_loop_refuses_a_nan_bound_up_front(which):
 
 def _cfg_with_margin():
     from services.solver_service import SolverConfig
-
     return SolverConfig(solver_name="highs", voll=3000.0, reserve_margin=0.1)
 
 
@@ -498,9 +440,8 @@ def test_R1_a_static_nan_under_a_finite_profile_is_inert_and_not_flagged():
     assert V._check_nonfinite_bounds(n) == []
     # and the profile itself is still judged: a NaN hour in it is the K4b case
     n.generators_t.p_max_pu["g"] = [0.5, np.nan, 0.7]
-    assert [i.code for i in V._check_nonfinite_bounds(n)] == [
-        "nonfinite_bound_partial_coverage"
-    ]
+    assert [i.code for i in V._check_nonfinite_bounds(n)] \
+        == ["nonfinite_bound_partial_coverage"]
 
 
 def test_R2_a_ghost_column_is_not_an_asset():
@@ -526,7 +467,6 @@ def test_R3_the_walk_uses_the_supported_api_and_never_goes_quiet():
     restore the `return hits` — the bogus object yields `[]` instead of
     raising."""
     import warnings
-
     n = _net(load=50.0)
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     n.generators.at["g", "p_max_pu"] = np.nan
@@ -534,9 +474,8 @@ def test_R3_the_walk_uses_the_supported_api_and_never_goes_quiet():
         warnings.simplefilter("always")
         hits = V._nonfinite_bound_hits(n)
     assert hits == [("Generator", "p_max_pu", "g", 1, 1)]
-    assert not [x for x in w if "iterate_components" in str(x.message)], [
-        str(x.message) for x in w
-    ]
+    assert not [x for x in w if "iterate_components" in str(x.message)], \
+        [str(x.message) for x in w]
 
     class _NotANetwork:
         snapshots = None
@@ -545,29 +484,16 @@ def test_R3_the_walk_uses_the_supported_api_and_never_goes_quiet():
         V._nonfinite_bound_hits(_NotANetwork())
 
 
-@pytest.mark.parametrize(
-    "component,attribute,factory",
-    [
-        (
-            "generators",
-            "ramp_limit_up",
-            lambda n: n.add("Generator", "g", bus="b", p_nom=100.0),
-        ),
-        (
-            "generators",
-            "p_set",
-            lambda n: n.add("Generator", "g", bus="b", p_nom=100.0),
-        ),
-        (
-            "storage_units",
-            "state_of_charge_set",
-            lambda n: n.add("StorageUnit", "g", bus="b", p_nom=100.0, max_hours=4.0),
-        ),
-    ],
-)
+@pytest.mark.parametrize("component,attribute,factory", [
+    ("generators", "ramp_limit_up",
+     lambda n: n.add("Generator", "g", bus="b", p_nom=100.0)),
+    ("generators", "p_set",
+     lambda n: n.add("Generator", "g", bus="b", p_nom=100.0)),
+    ("storage_units", "state_of_charge_set",
+     lambda n: n.add("StorageUnit", "g", bus="b", p_nom=100.0, max_hours=4.0)),
+])
 def test_R4_a_nan_where_pypsa_s_own_default_is_nan_is_accepted(
-    component, attribute, factory
-):
+        component, attribute, factory):
     """★ R4. The write boundary follows the SAME rule as the preflight: NaN is
     corrupt only where the class default is finite. For these three the
     default IS NaN and it means "not fixed at this hour" — a `p_set` of
@@ -578,11 +504,9 @@ def test_R4_a_nan_where_pypsa_s_own_default_is_nan_is_accepted(
     n = _net(load=50.0)
     factory(n)
     PyPSAService.set_network(n)
-    N.set_timeseries(
-        component,
-        attribute,
-        {"index": _idx(n), "columns": ["g"], "data": [[None], [20.0], [None]]},
-    )
+    N.set_timeseries(component, attribute,
+                     {"index": _idx(n), "columns": ["g"],
+                      "data": [[None], [20.0], [None]]})
     got = getattr(PyPSAService.get_network(), f"{component}_t")[attribute]["g"]
     assert np.isnan(got.iloc[0]) and got.iloc[1] == 20.0
 
@@ -609,18 +533,12 @@ def test_R5_a_non_finite_literal_in_bulk_is_refused_not_written(value):
     phase removed for `PUT /timeseries`. Bite (verified): drop the `isfinite`
     check after `float(value)`."""
     from fastapi import HTTPException
-
     n = _net()
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     PyPSAService.set_network(n)
     with pytest.raises(HTTPException) as e:
-        N.bulk_update(
-            {
-                "component_class": "Generator",
-                "names": ["g"],
-                "updates": {"p_max_pu": value},
-            }
-        )
+        N.bulk_update({"component_class": "Generator", "names": ["g"],
+                       "updates": {"p_max_pu": value}})
     assert e.value.status_code == 422
     assert PyPSAService.get_network().generators.at["g", "p_max_pu"] == 1.0
 
@@ -629,29 +547,18 @@ def test_R5b_the_literal_rule_does_not_widen_past_the_five():
     """`discount_rate` may legitimately be NaN (K1d), and it must stay
     writable as such through the literal path too."""
     n = _net()
-    n.add(
-        "Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0, discount_rate=0.07
-    )
+    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0,
+          discount_rate=0.07)
     PyPSAService.set_network(n)
-    N.bulk_update(
-        {
-            "component_class": "Generator",
-            "names": ["g"],
-            "updates": {"discount_rate": float("nan")},
-        }
-    )
+    N.bulk_update({"component_class": "Generator", "names": ["g"],
+                   "updates": {"discount_rate": float("nan")}})
     assert np.isnan(PyPSAService.get_network().generators.at["g", "discount_rate"])
 
 
-@pytest.mark.parametrize(
-    "schema,field",
-    [
-        ("GeneratorCreate", "p_max_pu"),
-        ("GeneratorCreate", "p_min_pu"),
-        ("LinkCreate", "p_max_pu"),
-        ("StoreCreate", "e_min_pu"),
-    ],
-)
+@pytest.mark.parametrize("schema,field", [
+    ("GeneratorCreate", "p_max_pu"), ("GeneratorCreate", "p_min_pu"),
+    ("LinkCreate", "p_max_pu"), ("StoreCreate", "e_min_pu"),
+])
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), "inf"])
 def test_R6_the_create_schemas_refuse_a_non_finite_bound(schema, field, value):
     """★ R6. `POST`/`PUT` on a component go through the pydantic schema, whose
@@ -660,7 +567,6 @@ def test_R6_the_create_schemas_refuse_a_non_finite_bound(schema, field, value):
     boundary. Bite (verified): drop the `Field(allow_inf_nan=False)`."""
     import pydantic
     from models import schemas as S
-
     cls = getattr(S, schema)
     base = {"name": "x", "bus": "b"}
     if schema == "LinkCreate":
@@ -680,18 +586,15 @@ def test_R6b_the_schema_refusal_reaches_the_client_as_a_422_not_a_500(client):
     and renders a non-finite input as its repr. Bite (verified): remove the
     handler — the TestClient surfaces the encoder's ValueError."""
     import json as _json
-
     # raw body: httpx encodes `json=` with allow_nan=False and would refuse
     # to SEND the literal, so the app would never see it. `json.dumps` with
     # its default emits the bare `Infinity` the browser's JSON.stringify never
     # does but a scripted client can.
-    r = client.post(
-        "/api/network/generators",
-        content=_json.dumps(
-            {"name": "g_inf", "bus": "b", "p_nom": 10.0, "p_max_pu": float("inf")}
-        ),
-        headers={"Content-Type": "application/json"},
-    )
+    r = client.post("/api/network/generators",
+                    content=_json.dumps({"name": "g_inf", "bus": "b",
+                                         "p_nom": 10.0,
+                                         "p_max_pu": float("inf")}),
+                    headers={"Content-Type": "application/json"})
     assert r.status_code == 422, (r.status_code, r.text[:200])
     body = r.json()
     assert isinstance(body.get("detail"), list) and body["detail"]
@@ -705,20 +608,13 @@ def test_R7_a_duplicated_column_label_is_a_422_not_a_500():
     the JSON PUT can send one (`read_csv` mangles duplicates). Bite
     (verified): drop the `is_unique` guard — IndexError escapes."""
     from fastapi import HTTPException
-
     n = _net(load=50.0)
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     PyPSAService.set_network(n)
     with pytest.raises(HTTPException) as e:
-        N.set_timeseries(
-            "generators",
-            "p_max_pu",
-            {
-                "index": _idx(n),
-                "columns": ["g", "g"],
-                "data": [[0.5, 0.5], [None, 0.6], [1.0, 1.0]],
-            },
-        )
+        N.set_timeseries("generators", "p_max_pu",
+                         {"index": _idx(n), "columns": ["g", "g"],
+                          "data": [[0.5, 0.5], [None, 0.6], [1.0, 1.0]]})
     assert e.value.status_code == 422
     assert "duplicate" in str(e.value.detail)
 
@@ -729,7 +625,6 @@ def test_R8_the_preflight_wiring_reaches_validate_for_run():
     `out += _check_nonfinite_bounds(n)` — the code is absent here while every
     K4 case stays green."""
     from services.solver_service import SolverConfig
-
     n = _net(load=50.0)
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     n.generators_t.p_max_pu["g"] = [0.5, np.nan, 1.0]
@@ -746,27 +641,17 @@ def _two_period_network_with_flat_profile():
     n = pypsa.Network()
     sns = pd.MultiIndex.from_product(
         [[2030, 2035], pd.date_range("2030-01-01", periods=H, freq="h")],
-        names=["period", "timestep"],
-    )
+        names=["period", "timestep"])
     n.set_snapshots(sns)
     n.investment_periods = [2030, 2035]
     n.add("Carrier", "gas")
     n.add("Bus", "b")
     n.add("Load", "l", bus="b", p_set=50.0)
     for name, p_nom, cost in (("g", 100.0, 10.0), ("slack", 5000.0, 999.0)):
-        n.add(
-            "Generator",
-            name,
-            bus="b",
-            carrier="gas",
-            p_nom=p_nom,
-            marginal_cost=cost,
-            build_year=2000,
-            lifetime=100,
-        )
-    flat = pd.DataFrame(
-        {"g": [0.5, 0.6, 0.7]}, index=pd.date_range("2030-01-01", periods=H, freq="h")
-    )
+        n.add("Generator", name, bus="b", carrier="gas", p_nom=p_nom,
+              marginal_cost=cost, build_year=2000, lifetime=100)
+    flat = pd.DataFrame({"g": [0.5, 0.6, 0.7]},
+                        index=pd.date_range("2030-01-01", periods=H, freq="h"))
     n.generators_t["p_max_pu"] = flat
     return n
 
@@ -778,16 +663,14 @@ def _run(n, cfg, *, foreground=True):
     import queue
     import threading
     from services.solver_service import run_simulation
-
     PyPSAService.set_network(n if foreground else _net(load=50.0))
     with N._user_ts_lock:
         saved = dict(N._user_ts)
         N._user_ts.clear()
     lq: queue.SimpleQueue = queue.SimpleQueue()
     try:
-        status, cond = run_simulation(
-            cfg, n, PyPSAService.get_lock(), threading.Event(), lq
-        )
+        status, cond = run_simulation(cfg, n, PyPSAService.get_lock(),
+                                      threading.Event(), lq)
     finally:
         with N._user_ts_lock:
             N._user_ts.clear()
@@ -796,7 +679,7 @@ def _run(n, cfg, *, foreground=True):
     while True:
         try:
             lines.append(str(lq.get_nowait()))
-        except Exception:  # noqa: BLE001
+        except Exception:                                     # noqa: BLE001
             break
     return status, cond, lines
 
@@ -823,9 +706,8 @@ def test_R9_run_simulation_refuses_the_nan_the_reindex_manufactures():
     reported "after modelling assumptions"; delete both — the solve proceeds
     against the masked bound and returns `optimal`."""
     from services.solver_service import SolverConfig
-
     n = _two_period_network_with_flat_profile()
-    assert V._check_nonfinite_bounds(n) == []  # finite at preflight
+    assert V._check_nonfinite_bounds(n) == []          # finite at preflight
     cfg = SolverConfig(multi_investment_periods=True)
     status, cond, lines = _run(n, cfg, foreground=False)
     assert (status, cond) == ("error", "validation_failed"), (status, cond)
@@ -836,7 +718,8 @@ def test_R9_run_simulation_refuses_the_nan_the_reindex_manufactures():
     assert not [ln for ln in lines if "after modelling assumptions" in ln], lines
 
 
-def test_R9b_a_refusal_after_modelling_is_reported_as_one_not_as_a_crash(monkeypatch):
+def test_R9b_a_refusal_after_modelling_is_reported_as_one_not_as_a_crash(
+        monkeypatch):
     """★ R9b. The second and myopic checkpoints RAISE (the modelling
     transforms must be unwound), and the first version raised a bare
     `ValueError`: the generic handler dumped a `TRACEBACK:` block and set
@@ -850,27 +733,21 @@ def test_R9b_a_refusal_after_modelling_is_reported_as_one_not_as_a_crash(monkeyp
     condition is the sentence."""
     import services.solver_service as SS
     from services.solver_service import SolverConfig
-
     real = SS._check_nonfinite_bounds
     calls = {"n": 0}
 
     def fire_on_second(network):
         calls["n"] += 1
         if calls["n"] == 2:
-            return [
-                V._err(
-                    "nonfinite_bound",
-                    "Generator",
-                    "g",
-                    "Generator 'g': 'p_max_pu' is not a finite number",
-                )
-            ]
+            return [V._err("nonfinite_bound", "Generator", "g",
+                           "Generator 'g': 'p_max_pu' is not a finite number")]
         return real(network)
 
     monkeypatch.setattr(SS, "_check_nonfinite_bounds", fire_on_second)
     n = _net(load=50.0)
     n.add("Carrier", "gas")
-    n.add("Generator", "g", bus="b", carrier="gas", p_nom=100.0, marginal_cost=10.0)
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=100.0,
+          marginal_cost=10.0)
     n_gens_before = len(n.generators)
     status, cond, lines = _run(n, SolverConfig())
     assert calls["n"] >= 2, calls
@@ -894,7 +771,8 @@ def test_R10a_a_partial_index_frame_is_a_coverage_error():
     stands instead of reindexed onto the snapshots."""
     n = _net(load=500.0)
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
-    n.generators_t["p_max_pu"] = pd.DataFrame({"g": [0.5, 0.6]}, index=n.snapshots[:2])
+    n.generators_t["p_max_pu"] = pd.DataFrame({"g": [0.5, 0.6]},
+                                              index=n.snapshots[:2])
     issues = V._check_nonfinite_bounds(n)
     assert [i.code for i in issues] == ["nonfinite_bound_partial_coverage"], issues
     assert "covers 2 of 3 snapshots" in issues[0].message
@@ -909,7 +787,8 @@ def test_R10b_a_zero_row_frame_does_not_hide_a_static_nan():
     n = _net(load=500.0)
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     n.generators.at["g", "p_max_pu"] = np.nan
-    n.generators_t["p_max_pu"] = pd.DataFrame({"g": []}, index=pd.DatetimeIndex([]))
+    n.generators_t["p_max_pu"] = pd.DataFrame({"g": []},
+                                              index=pd.DatetimeIndex([]))
     issues = V._check_nonfinite_bounds(n)
     assert [i.code for i in issues] == ["nonfinite_bound"], issues
     assert "3 of 3 snapshots" in issues[0].message
@@ -924,11 +803,10 @@ def test_R10c_a_flat_frame_on_a_multi_period_network_is_read_as_the_reapply_read
     at preflight the very network the solve would have run. Bite
     (verified): replace the timestep broadcast with `reindex(snaps)` — the
     clean case reads "0 of 6"."""
-    n = _two_period_network_with_flat_profile()  # covers all 3 stamps
+    n = _two_period_network_with_flat_profile()          # covers all 3 stamps
     assert V._check_nonfinite_bounds(n) == []
-    short = pd.DataFrame(
-        {"g": [0.5, 0.6]}, index=pd.date_range("2030-01-01", periods=2, freq="h")
-    )
+    short = pd.DataFrame({"g": [0.5, 0.6]},
+                         index=pd.date_range("2030-01-01", periods=2, freq="h"))
     n.generators_t["p_max_pu"] = short
     issues = V._check_nonfinite_bounds(n)
     assert [i.code for i in issues] == ["nonfinite_bound_partial_coverage"], issues
@@ -942,7 +820,8 @@ def test_R10d_a_multi_index_frame_on_a_flat_network_is_not_in_force():
     n = _net(load=500.0)
     n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
     n.generators.at["g", "p_max_pu"] = np.nan
-    mi = pd.MultiIndex.from_product([[2030], n.snapshots], names=["period", "timestep"])
+    mi = pd.MultiIndex.from_product([[2030], n.snapshots],
+                                    names=["period", "timestep"])
     n.generators_t["p_max_pu"] = pd.DataFrame({"g": [0.5, np.nan, 0.7]}, index=mi)
     hits = V._nonfinite_bound_hits(n)
     assert hits == [("Generator", "p_max_pu", "g", 1, 1)], hits
@@ -954,7 +833,6 @@ def test_R10e_a_ghost_column_on_an_asset_less_component_is_still_a_ghost():
     named as one. Bite (verified): restore the truthiness test."""
     n = _net(load=50.0)
     assert len(n.stores) == 0
-    n.stores_t["e_max_pu"] = pd.DataFrame(
-        {"ghost": [1.0, np.nan, 1.0]}, index=n.snapshots
-    )
+    n.stores_t["e_max_pu"] = pd.DataFrame({"ghost": [1.0, np.nan, 1.0]},
+                                          index=n.snapshots)
     assert V._nonfinite_bound_hits(n) == []

@@ -21,7 +21,6 @@ stable level when committed, not a must-run, and is labelled so. Wind and
 solar generators are refused: an availability series would overwrite their
 weather profile.
 """
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -53,15 +52,11 @@ from services.user_timeseries import _user_ts_meta
 NOW = "2026-10-20T00:00:00+00:00"
 
 
-def _gen(kind: str, params: dict | None = None, *, year: int = 2023, ids=("CHP",)):
-    return generate_profile(
-        points=list(ids),
-        technology=kind,
-        params=dict(params or {}),
-        year=year,
-        now=NOW,
-        family="availability",
-    )
+def _gen(kind: str, params: dict | None = None, *, year: int = 2023,
+         ids=("CHP",)):
+    return generate_profile(points=list(ids), technology=kind,
+                            params=dict(params or {}), year=year, now=NOW,
+                            family="availability")
 
 
 def _at(s: pd.Series, ts: str) -> float:
@@ -72,13 +67,8 @@ def _ctx():
     return PyPSAService.get_active_context()
 
 
-def _net(
-    year: int = 2023,
-    *,
-    carrier: str = "gas",
-    committable: bool = False,
-    load_mw: float = 50.0,
-):
+def _net(year: int = 2023, *, carrier: str = "gas", committable: bool = False,
+         load_mw: float = 50.0):
     n = PyPSAService.get_network()
     idx = pd.date_range(f"{year}-01-01", f"{year}-12-31T23:00", freq="h")
     idx.name = "snapshot"
@@ -86,33 +76,19 @@ def _net(
     n.add("Bus", "B1")
     n.add("Carrier", carrier)
     n.add("Load", "L1", bus="B1", p_set=load_mw)
-    n.add(
-        "Generator",
-        "CHP",
-        bus="B1",
-        carrier=carrier,
-        p_nom=100.0,
-        committable=committable,
-    )
+    n.add("Generator", "CHP", bus="B1", carrier=carrier, p_nom=100.0,
+          committable=committable)
     return n
 
 
 def _apply(res, component="CHP"):
     ct, attr = default_target(res.meta, None, None)
-    return assign_profile(
-        _ctx(),
-        component,
-        res.series[component],
-        res.meta,
-        component_type=ct,
-        attribute=attr,
-        time_basis="UTC",
-        now=NOW,
-    )
+    return assign_profile(_ctx(), component, res.series[component], res.meta,
+                          component_type=ct, attribute=attr, time_basis="UTC",
+                          now=NOW)
 
 
 # ── maintenance ─────────────────────────────────────────────────────────────
-
 
 def test_a_month_day_window_takes_the_unit_out():
     res = _gen("maintenance", {"windows": [{"from": "07-03", "to": "07-16"}]})
@@ -127,16 +103,13 @@ def test_a_month_day_window_takes_the_unit_out():
 
 
 def test_a_window_can_derate_instead_of_stopping():
-    s = _gen(
-        "maintenance", {"windows": [{"from": "03-01", "to": "03-01", "available": 0.5}]}
-    ).series["CHP"]
+    s = _gen("maintenance", {"windows": [{"from": "03-01", "to": "03-01",
+                                          "available": 0.5}]}).series["CHP"]
     assert _at(s, "2023-03-01T12:00") == 0.5
 
 
 def test_a_window_may_wrap_the_new_year():
-    s = _gen("maintenance", {"windows": [{"from": "12-30", "to": "01-02"}]}).series[
-        "CHP"
-    ]
+    s = _gen("maintenance", {"windows": [{"from": "12-30", "to": "01-02"}]}).series["CHP"]
     assert _at(s, "2023-12-31T12:00") == 0.0
     assert _at(s, "2023-01-01T12:00") == 0.0
     assert _at(s, "2023-01-03T00:00") == 1.0
@@ -149,18 +122,15 @@ def test_a_seasonal_rule_places_n_weeks_mid_season():
     assert out.index.min().month in (7, 8)
 
 
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"windows": [{"from": "07-20", "to": "07-03"}]},  # not wrapping, reversed
-        {"windows": [{"from": "13-01", "to": "13-02"}]},
-        {"windows": [{"from": "07-01", "to": "07-02", "available": 1.5}]},
-        {"rule": {"weeks": 60, "season": "summer"}},
-        {"rule": {"weeks": 2, "season": "monsoon"}},
-        {},
-        {"windows": "07-01"},
-    ],
-)
+@pytest.mark.parametrize("params", [
+    {"windows": [{"from": "07-20", "to": "07-03"}]},     # not wrapping, reversed
+    {"windows": [{"from": "13-01", "to": "13-02"}]},
+    {"windows": [{"from": "07-01", "to": "07-02", "available": 1.5}]},
+    {"rule": {"weeks": 60, "season": "summer"}},
+    {"rule": {"weeks": 2, "season": "monsoon"}},
+    {},
+    {"windows": "07-01"},
+])
 def test_bad_maintenance_parameters_are_typed_refusals(params):
     with pytest.raises(InvalidAvailabilityParamsError):
         _gen("maintenance", params)
@@ -168,16 +138,13 @@ def test_bad_maintenance_parameters_are_typed_refusals(params):
 
 def test_month_day_windows_tile_into_every_period():
     n = PyPSAService.get_network()
-    idx = [
-        pd.date_range(f"{y}-01-01", f"{y}-12-31T23:00", freq="h") for y in (2030, 2031)
-    ]
+    idx = [pd.date_range(f"{y}-01-01", f"{y}-12-31T23:00", freq="h")
+           for y in (2030, 2031)]
     n.set_snapshots(_build_period_multiindex([2030, 2031], idx))
     n.add("Bus", "B1")
     n.add("Carrier", "gas")
     n.add("Generator", "CHP", bus="B1", carrier="gas", p_nom=100.0)
-    res = _gen(
-        "maintenance", {"windows": [{"from": "07-03", "to": "07-03"}]}, year=2030
-    )
+    res = _gen("maintenance", {"windows": [{"from": "07-03", "to": "07-03"}]}, year=2030)
     _apply(res)
     col = n.generators_t.p_max_pu["CHP"]
     assert float(col.loc[(2030, pd.Timestamp("2030-07-03T12:00"))]) == 0.0
@@ -188,10 +155,7 @@ def test_a_dated_window_in_the_source_year_applies():
     _net(2023)
     res = _gen("maintenance", {"windows": [{"from": "2023-07-03", "to": "2023-07-04"}]})
     _apply(res)
-    assert (
-        _user_ts_meta[("generators", "p_max_pu", "CHP")]["windows"][0]["from"]
-        == "2023-07-03"
-    )
+    assert _user_ts_meta[("generators", "p_max_pu", "CHP")]["windows"][0]["from"] == "2023-07-03"
 
 
 def test_a_dated_window_outside_the_source_year_is_refused():
@@ -201,24 +165,19 @@ def test_a_dated_window_outside_the_source_year_is_refused():
 
 def test_a_dated_window_is_refused_on_a_multi_period_network():
     n = PyPSAService.get_network()
-    idx = [
-        pd.date_range(f"{y}-01-01", f"{y}-12-31T23:00", freq="h") for y in (2030, 2031)
-    ]
+    idx = [pd.date_range(f"{y}-01-01", f"{y}-12-31T23:00", freq="h")
+           for y in (2030, 2031)]
     n.set_snapshots(_build_period_multiindex([2030, 2031], idx))
     n.add("Bus", "B1")
     n.add("Carrier", "gas")
     n.add("Generator", "CHP", bus="B1", carrier="gas", p_nom=100.0)
-    res = _gen(
-        "maintenance",
-        {"windows": [{"from": "2030-07-03", "to": "2030-07-04"}]},
-        year=2030,
-    )
+    res = _gen("maintenance", {"windows": [{"from": "2030-07-03", "to": "2030-07-04"}]},
+               year=2030)
     with pytest.raises(MaintenanceYearError, match="period"):
         _apply(res)
 
 
 # ── forced outages ──────────────────────────────────────────────────────────
-
 
 def test_forced_outages_are_refused_with_the_reason():
     with pytest.raises(ForcedOutagesNotWrittenError, match="reliability study"):
@@ -232,7 +191,6 @@ def test_an_unknown_kind_lists_the_known_ones():
 
 # ── must-run ────────────────────────────────────────────────────────────────
 
-
 def test_a_constant_must_run_floor_lands_on_p_min_pu():
     n = _net()
     res = _gen("must_run", {"share": 0.3})
@@ -240,9 +198,7 @@ def test_a_constant_must_run_floor_lands_on_p_min_pu():
     out = _apply(res)
     assert out["attribute"] == "p_min_pu"
     assert float(n.generators_t.p_min_pu["CHP"].iloc[0]) == pytest.approx(0.3)
-    assert (
-        _user_ts_meta[("generators", "p_min_pu", "CHP")]["meaning"] == "must-run floor"
-    )
+    assert _user_ts_meta[("generators", "p_min_pu", "CHP")]["meaning"] == "must-run floor"
 
 
 def test_a_seasonal_must_run_is_higher_in_winter():
@@ -285,7 +241,6 @@ def test_on_a_committable_unit_a_floor_is_a_min_stable_level():
 
 # ── derating ────────────────────────────────────────────────────────────────
 
-
 def test_derating_follows_the_dc_models_ambient():
     params = {"threshold_c": 15.0, "per_k": 0.01, "floor": 0.8}
     res = _gen("derating", params)
@@ -303,10 +258,10 @@ def test_derating_records_its_clock():
 
 # ── the apply path ──────────────────────────────────────────────────────────
 
-
 def test_writing_over_an_existing_p_max_pu_series_replaces_it_and_says_so():
     n = _net()
-    n.generators_t.p_max_pu = pd.DataFrame({"CHP": pd.Series(0.9, index=n.snapshots)})
+    n.generators_t.p_max_pu = pd.DataFrame(
+        {"CHP": pd.Series(0.9, index=n.snapshots)})
     out = _apply(_gen("maintenance", {"windows": [{"from": "07-03", "to": "07-04"}]}))
     assert any(w.startswith(REPLACES_SERIES_WARNING) for w in out["warnings"])
     meta = _user_ts_meta[("generators", "p_max_pu", "CHP")]
@@ -318,10 +273,7 @@ def test_regenerating_the_same_family_replaces_quietly():
     _apply(_gen("maintenance", {"windows": [{"from": "07-03", "to": "07-04"}]}))
     out = _apply(_gen("maintenance", {"windows": [{"from": "08-03", "to": "08-04"}]}))
     assert not any(w.startswith(REPLACES_SERIES_WARNING) for w in out["warnings"])
-    assert (
-        _user_ts_meta[("generators", "p_max_pu", "CHP")]["replaced_series"]
-        == "availability profile"
-    )
+    assert _user_ts_meta[("generators", "p_max_pu", "CHP")]["replaced_series"] == "availability profile"
 
 
 @pytest.mark.parametrize("carrier", ["onwind", "solar"])
@@ -332,7 +284,6 @@ def test_wind_and_solar_are_refused(carrier):
 
 
 # ── review round 1 ──────────────────────────────────────────────────────────
-
 
 def test_default_derating_derates_on_the_default_ambient():
     s = _gen("derating").series["CHP"]
@@ -351,19 +302,10 @@ def test_a_profile_timezone_is_the_snapshot_clock_when_the_project_states_none()
     # Without commercial.timezone the snapshots are the site clock; a profile
     # drawn on a stated zone lands back on that zone's wall clock, once.
     n = _net()
-    res = _gen(
-        "maintenance",
-        {"windows": [{"from": "07-03", "to": "07-03"}], "timezone": "Asia/Tokyo"},
-    )
-    out = assign_profile(
-        _ctx(),
-        "CHP",
-        res.series["CHP"],
-        res.meta,
-        component_type="generators",
-        attribute="p_max_pu",
-        now=NOW,
-    )
+    res = _gen("maintenance", {"windows": [{"from": "07-03", "to": "07-03"}],
+                               "timezone": "Asia/Tokyo"})
+    out = assign_profile(_ctx(), "CHP", res.series["CHP"], res.meta,
+                         component_type="generators", attribute="p_max_pu", now=NOW)
     p = n.generators_t.p_max_pu["CHP"]
     assert _at(p, "2023-07-03T00:00") == 0.0 and _at(p, "2023-07-03T23:00") == 0.0
     assert _at(p, "2023-07-02T23:00") == 1.0 and _at(p, "2023-07-04T00:00") == 1.0
@@ -383,10 +325,7 @@ def test_a_static_bound_that_is_not_the_default_is_replaced_with_a_warning():
     n.generators.loc["CHP", "p_max_pu"] = 0.5
     out = _apply(_gen("maintenance", {"windows": [{"from": "07-03", "to": "07-04"}]}))
     assert any(w.startswith(REPLACES_SERIES_WARNING) for w in out["warnings"])
-    assert (
-        _user_ts_meta[("generators", "p_max_pu", "CHP")]["replaced_series"]
-        == "static value 0.5"
-    )
+    assert _user_ts_meta[("generators", "p_max_pu", "CHP")]["replaced_series"] == "static value 0.5"
 
 
 def test_a_link_closed_by_a_series_absorbs_nothing():
@@ -415,11 +354,7 @@ def test_other_floors_on_the_bus_add_up():
 
 def test_an_extendable_unit_is_checked_at_its_largest_size():
     n = _net(load_mw=50.0)
-    n.generators.loc["CHP", ["p_nom", "p_nom_extendable", "p_nom_max"]] = [
-        0.0,
-        True,
-        100.0,
-    ]
+    n.generators.loc["CHP", ["p_nom", "p_nom_extendable", "p_nom_max"]] = [0.0, True, 100.0]
     out = _apply(_gen("must_run", {"share": 0.8}))
     assert any(w.startswith(MUST_RUN_SINK_WARNING) for w in out["warnings"])
 
@@ -435,21 +370,12 @@ def test_lines_off_the_bus_count_as_sink():
 def test_on_a_committable_unit_the_stored_kind_is_min_stable_level():
     _net(committable=True)
     _apply(_gen("must_run", {"share": 0.3}))
-    assert (
-        _user_ts_meta[("generators", "p_min_pu", "CHP")]["kind"] == "min_stable_level"
-    )
+    assert _user_ts_meta[("generators", "p_min_pu", "CHP")]["kind"] == "min_stable_level"
 
 
-@pytest.mark.parametrize(
-    "carrier, refused",
-    [
-        ("offwind-ac", True),
-        ("solar rooftop", True),
-        ("PV", True),
-        ("pvc plant", False),
-        ("gas", False),
-    ],
-)
+@pytest.mark.parametrize("carrier, refused", [
+    ("offwind-ac", True), ("solar rooftop", True), ("PV", True),
+    ("pvc plant", False), ("gas", False)])
 def test_the_weather_carrier_rule(carrier, refused):
     from services.profile_gen.families import is_weather_carrier
 

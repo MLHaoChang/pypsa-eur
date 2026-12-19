@@ -18,7 +18,6 @@ test, and what is under test here is the seam — sanitisation, storage, the
 config write, the refusal mapping — not the producer, which has its own 32
 tests in `tests/gridspine/test_external_source.py`.
 """
-
 import uuid
 from pathlib import Path
 
@@ -95,11 +94,7 @@ def stub_grid(monkeypatch):
 
 def test_an_upload_is_kept_validated_and_becomes_the_study_source(study):
     summary = gs.upload_external_dispatch(
-        study,
-        DISPATCH_CSV,
-        "market_dispatch.csv",
-        LOADS_CSV,
-        "market_loads.csv",
+        study, DISPATCH_CSV, "market_dispatch.csv", LOADS_CSV, "market_loads.csv",
     )
     assert summary["hours"] == 2 and summary["units"] == 2
 
@@ -120,11 +115,7 @@ def test_a_path_shaped_filename_cannot_escape_the_uploads_directory(study):
     """The increment-6 lesson: the `.csv` fallback masks this unless the name is
     path-shaped AND ends in a permitted suffix."""
     summary = gs.upload_external_dispatch(
-        study,
-        DISPATCH_CSV,
-        "../../../../etc/evil.csv",
-        LOADS_CSV,
-        "loads.csv",
+        study, DISPATCH_CSV, "../../../../etc/evil.csv", LOADS_CSV, "loads.csv",
     )
     kept = gs.gridspine_dir(study) / "uploads" / "external"
     stored = gs.read_config(study).to_json()["from_external"]
@@ -136,9 +127,7 @@ def test_a_path_shaped_filename_cannot_escape_the_uploads_directory(study):
 def test_two_uploads_that_would_collide_keep_both_files(study):
     """One name for both tables would otherwise overwrite the dispatch with the
     loads and then validate the loads against itself."""
-    gs.upload_external_dispatch(
-        study, DISPATCH_CSV, "tables.csv", LOADS_CSV, "tables.csv"
-    )
+    gs.upload_external_dispatch(study, DISPATCH_CSV, "tables.csv", LOADS_CSV, "tables.csv")
     cfg = gs.read_config(study).to_json()
     assert cfg["from_external"] != cfg["from_external_loads"]
     kept = gs.gridspine_dir(study) / "uploads" / "external"
@@ -172,11 +161,7 @@ def test_a_refused_upload_leaves_nothing_behind(study):
     """
     with pytest.raises(HTTPException):
         gs.upload_external_dispatch(
-            study,
-            DISPATCH_UNKNOWN_UNIT,
-            "dispatch.csv",
-            LOADS_CSV,
-            "loads.csv",
+            study, DISPATCH_UNKNOWN_UNIT, "dispatch.csv", LOADS_CSV, "loads.csv",
         )
     kept = gs.gridspine_dir(study) / "uploads" / "external"
     assert [p.name for p in kept.rglob("*") if p.is_file()] == []
@@ -188,19 +173,13 @@ def test_a_refused_upload_does_not_overwrite_the_accepted_one(study):
     file the config already pointed at — and then 422'd. The study was left
     queueable on bytes the server had just refused, which is precisely what
     `test_a_refused_file_does_not_become_the_study_source` exists to prevent."""
-    gs.upload_external_dispatch(
-        study, DISPATCH_CSV, "dispatch.csv", LOADS_CSV, "loads.csv"
-    )
+    gs.upload_external_dispatch(study, DISPATCH_CSV, "dispatch.csv", LOADS_CSV, "loads.csv")
     source = Path(gs.read_config(study).to_json()["from_external"])
     assert source.read_bytes() == DISPATCH_CSV
 
     with pytest.raises(HTTPException):
         gs.upload_external_dispatch(
-            study,
-            DISPATCH_UNKNOWN_UNIT,
-            "dispatch.csv",
-            LOADS_CSV,
-            "loads.csv",
+            study, DISPATCH_UNKNOWN_UNIT, "dispatch.csv", LOADS_CSV, "loads.csv",
         )
     # Same path, still the accepted bytes, still the study's source.
     assert Path(gs.read_config(study).to_json()["from_external"]) == source
@@ -213,11 +192,7 @@ def test_a_dispatch_named_loads_csv_is_not_overwritten_by_the_demand(study):
     the reassignment landed on the same file again, the demand bytes replaced the
     dispatch, and the demand table was validated against itself."""
     summary = gs.upload_external_dispatch(
-        study,
-        DISPATCH_CSV,
-        "loads.csv",
-        LOADS_CSV,
-        "loads.csv",
+        study, DISPATCH_CSV, "loads.csv", LOADS_CSV, "loads.csv",
     )
     assert summary["hours"] == 2 and summary["units"] == 2
     cfg = gs.read_config(study).to_json()
@@ -232,11 +207,7 @@ def test_a_name_too_long_for_the_filesystem_is_not_a_500(study):
     `write_bytes` and came back as an uncaught OSError — a 500 with a traceback
     where the action layer owes a 4xx or a usable file."""
     summary = gs.upload_external_dispatch(
-        study,
-        DISPATCH_CSV,
-        "d" * 5000 + ".csv",
-        LOADS_CSV,
-        "l" * 5000 + ".csv",
+        study, DISPATCH_CSV, "d" * 5000 + ".csv", LOADS_CSV, "l" * 5000 + ".csv",
     )
     assert summary["hours"] == 2
     for field in ("from_external", "from_external_loads"):
@@ -262,11 +233,7 @@ def test_the_source_cannot_be_swapped_while_a_study_is_queued(study, monkeypatch
 def test_a_refused_file_is_a_422_carrying_the_producers_reason(study):
     with pytest.raises(HTTPException) as exc:
         gs.upload_external_dispatch(
-            study,
-            DISPATCH_UNKNOWN_UNIT,
-            "dispatch.csv",
-            LOADS_CSV,
-            "loads.csv",
+            study, DISPATCH_UNKNOWN_UNIT, "dispatch.csv", LOADS_CSV, "loads.csv",
         )
     assert exc.value.status_code == 422
     assert "G99" in str(exc.value.detail)
@@ -278,11 +245,7 @@ def test_a_refused_file_does_not_become_the_study_source(study):
     already told at upload."""
     with pytest.raises(HTTPException):
         gs.upload_external_dispatch(
-            study,
-            DISPATCH_UNKNOWN_UNIT,
-            "dispatch.csv",
-            LOADS_CSV,
-            "loads.csv",
+            study, DISPATCH_UNKNOWN_UNIT, "dispatch.csv", LOADS_CSV, "loads.csv",
         )
     assert gs.read_config(study).to_json()["from_external"] is None
 
@@ -321,11 +284,7 @@ def test_the_config_reports_the_clients_filenames_not_just_server_paths(study):
     can say which project rather than which path. Same idea here: what the
     engineer recognises is the file they uploaded, not where the server put it."""
     gs.upload_external_dispatch(
-        study,
-        DISPATCH_CSV,
-        "jan_dispatch.csv",
-        LOADS_CSV,
-        "jan_loads.csv",
+        study, DISPATCH_CSV, "jan_dispatch.csv", LOADS_CSV, "jan_loads.csv",
     )
     cfg = gs.get_config(study)
     assert cfg["from_external_name"] == "jan_dispatch.csv"
@@ -338,9 +297,7 @@ def test_the_names_are_absent_when_there_is_no_external_source(study):
     assert cfg["from_external_loads_name"] is None
 
 
-def test_the_external_source_cannot_be_patched_through_update_config(
-    study, user_and_db
-):
+def test_the_external_source_cannot_be_patched_through_update_config(study, user_and_db):
     """The whole point of making this an upload is that the caller never names a
     path. `update_config` accepting `from_external` would reopen exactly the hole
     `_authorized_dispatch_dir` had to be written to close for `from_dispatch`."""
@@ -359,20 +316,14 @@ def test_a_demand_bus_the_grid_does_not_have_is_refused_at_upload(study):
     stage with a message about the DC artifact."""
     with pytest.raises(HTTPException) as exc:
         gs.upload_external_dispatch(
-            study,
-            DISPATCH_CSV,
-            "dispatch.csv",
-            LOADS_UNKNOWN_BUS,
-            "loads.csv",
+            study, DISPATCH_CSV, "dispatch.csv", LOADS_UNKNOWN_BUS, "loads.csv",
         )
     assert exc.value.status_code == 422
     assert "L_TYPO" in str(exc.value.detail)
     assert gs.read_config(study).to_json()["from_external"] is None
 
 
-def test_the_other_source_route_is_locked_while_a_study_is_queued(
-    study, user_and_db, monkeypatch
-):
+def test_the_other_source_route_is_locked_while_a_study_is_queued(study, user_and_db, monkeypatch):
     """The same lock on `set_dispatch_source`: three of the four sources go
     through it, so fixing only the upload would leave the hole open for the
     other three."""

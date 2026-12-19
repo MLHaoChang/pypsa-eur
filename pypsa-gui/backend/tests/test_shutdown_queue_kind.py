@@ -11,7 +11,6 @@ abortable through `/api/simulation/abort`, which it is not.
 The job table stays the single source for queue solves because it is the only
 one that also sees a job that is still `queued`.
 """
-
 from __future__ import annotations
 
 import threading
@@ -82,10 +81,7 @@ def test_a_foreground_solve_on_a_background_context_is_still_seen():
 
 
 def test_a_finished_queue_job_leaves_no_queue_mark_on_its_context(
-    client,
-    install_network,
-    tmp_projects_dir,
-    session_ctx,
+    client, install_network, tmp_projects_dir, session_ctx,
 ):
     """
     `kind` must be cleared with the worker handle it describes.

@@ -25,7 +25,6 @@ instead of positional kwargs) will pass this test once the name is fixed but
 still fail at call time with a TypeError. Those cases live in KNOWN_BROKEN
 below until fixed properly.
 """
-
 from __future__ import annotations
 
 import ast
@@ -60,14 +59,10 @@ def _delegated_imports() -> list[tuple[int, str, str]]:
     tree = tool_fragments.dispatcher_source_tree()
     out: list[tuple[int, str, str]] = []
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.ImportFrom)
-            and node.module
-            and (
-                node.module.startswith("routers.")
-                or node.module.startswith("services.")
-                or node.module.startswith("models.")
-            )
+        if isinstance(node, ast.ImportFrom) and node.module and (
+            node.module.startswith("routers.")
+            or node.module.startswith("services.")
+            or node.module.startswith("models.")
         ):
             for alias in node.names:
                 out.append((node.lineno, node.module, alias.name))
@@ -106,9 +101,7 @@ def test_all_chat_tool_delegations_resolve() -> None:
 
 
 @pytest.mark.parametrize(
-    "module,name",
-    sorted(KNOWN_BROKEN) or [(None, None)],
-    ids=lambda v: str(v),
+    "module,name", sorted(KNOWN_BROKEN) or [(None, None)], ids=lambda v: str(v),
 )
 def test_known_broken_still_broken(module, name) -> None:
     """Self-cleaning: once a KNOWN_BROKEN import resolves, remove it from the list."""

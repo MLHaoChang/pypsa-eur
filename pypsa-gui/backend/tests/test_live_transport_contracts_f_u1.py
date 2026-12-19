@@ -1,5 +1,4 @@
 """Issue 01 / F-U1 — mocked speech transport contracts (no network, no credentials)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -89,9 +88,7 @@ def test_adapters_satisfy_provider_isolated_protocols():
 
 
 def test_final_utterance_preserves_numbers_and_units():
-    adapter, rec = stt(
-        ok_text("  Limit battery to 7.5 MW, 1,200 MWh  ", language="en-US", final=True)
-    )
+    adapter, rec = stt(ok_text("  Limit battery to 7.5 MW, 1,200 MWh  ", language="en-US", final=True))
     out = transcribe(adapter)
     assert out == lm.Utterance(
         text="Limit battery to 7.5 MW, 1,200 MWh", language="en", final=True
@@ -104,11 +101,7 @@ def test_final_utterance_preserves_numbers_and_units():
 
 
 def test_single_attempt_no_retry_or_redirect_follow():
-    adapter, rec = stt(
-        lambda r: httpx.Response(
-            302, headers={"location": "https://elsewhere.invalid/"}
-        )
-    )
+    adapter, rec = stt(lambda r: httpx.Response(302, headers={"location": "https://elsewhere.invalid/"}))
     assert refusal(lambda: transcribe(adapter)).kind == "provider_error"
     assert len(rec.requests) == 1
 
@@ -152,15 +145,11 @@ def test_oversize_transcript_and_body_refused():
     adapter, _ = stt(ok_text("x" * 51), max_transcript_chars=50)
     assert refusal(lambda: transcribe(adapter)).kind == "oversize_output"
 
-    adapter, _ = stt(
-        lambda r: httpx.Response(200, content=b" " * 10_000), max_transcript_chars=50
-    )
+    adapter, _ = stt(lambda r: httpx.Response(200, content=b" " * 10_000), max_transcript_chars=50)
     assert refusal(lambda: transcribe(adapter)).kind == "oversize_output"
 
     adapter, _ = stt(
-        lambda r: httpx.Response(
-            200, headers={"content-length": "999999"}, content=b"{}"
-        ),
+        lambda r: httpx.Response(200, headers={"content-length": "999999"}, content=b"{}"),
         max_transcript_chars=50,
     )
     assert refusal(lambda: transcribe(adapter)).kind == "oversize_output"
@@ -169,38 +158,24 @@ def test_oversize_transcript_and_body_refused():
 def test_invalid_or_oversize_input_never_reaches_provider():
     adapter, rec = stt(ok_text(), max_audio_bytes=32)
     assert refusal(lambda: transcribe(adapter)).kind == "oversize_input"
-    assert (
-        refusal(
-            lambda: asyncio.run(
-                adapter.transcribe(b"", mime="audio/wav", language="en")
-            )
-        ).kind
-        == "invalid_request"
-    )
+    assert refusal(
+        lambda: asyncio.run(adapter.transcribe(b"", mime="audio/wav", language="en"))
+    ).kind == "invalid_request"
     small, rec2 = stt(ok_text())
-    assert (
-        refusal(lambda: transcribe(small, mime="text/plain")).kind == "invalid_request"
-    )
+    assert refusal(lambda: transcribe(small, mime="text/plain")).kind == "invalid_request"
     assert rec.requests == [] and rec2.requests == []
 
 
 def test_missing_credential_never_calls_provider():
     rec = Recorder(ok_text())
-    adapter = lm.HttpSttAdapter(
-        PROFILE, credential=lambda: None, client_factory=rec.factory
-    )
+    adapter = lm.HttpSttAdapter(PROFILE, credential=lambda: None, client_factory=rec.factory)
     assert refusal(lambda: transcribe(adapter)).kind == "not_configured"
     assert rec.requests == []
 
 
 @pytest.mark.parametrize(
     "status,kind",
-    [
-        (401, "provider_auth"),
-        (403, "provider_auth"),
-        (429, "provider_limit"),
-        (500, "provider_error"),
-    ],
+    [(401, "provider_auth"), (403, "provider_auth"), (429, "provider_limit"), (500, "provider_error")],
 )
 def test_provider_status_mapping_never_leaks_key(status, kind):
     adapter, _ = stt(lambda r: httpx.Response(status, text=f"echo {KEY}"))
@@ -226,20 +201,13 @@ def test_language_pin_is_sent_normalized_and_enforced():
     assert b"de-de" in rec.requests[0].content
 
     mismatch, _ = stt(ok_text("limit 7.5 MW", language="en"))
-    assert (
-        refusal(lambda: transcribe(mismatch, language="de")).kind == "language_mismatch"
-    )
+    assert refusal(lambda: transcribe(mismatch, language="de")).kind == "language_mismatch"
 
 
-@pytest.mark.parametrize(
-    "language", [None, "", "auto", "english please", "e", "en_US", 5]
-)
+@pytest.mark.parametrize("language", [None, "", "auto", "english please", "e", "en_US", 5])
 def test_language_must_be_pinned_never_auto(language):
     adapter, rec = stt(ok_text())
-    assert (
-        refusal(lambda: transcribe(adapter, language=language)).kind
-        == "invalid_language"
-    )
+    assert refusal(lambda: transcribe(adapter, language=language)).kind == "invalid_language"
     assert rec.requests == []
 
 
@@ -292,9 +260,7 @@ def test_tts_happy_path_and_language_pin():
             "response_format": "wav",
         }
         assert request.headers["authorization"] == f"Bearer {KEY}"
-        return httpx.Response(
-            200, content=AUDIO, headers={"content-type": "audio/wav; charset=x"}
-        )
+        return httpx.Response(200, content=AUDIO, headers={"content-type": "audio/wav; charset=x"})
 
     adapter, rec = tts(respond)
     out = asyncio.run(adapter.synthesize("Battery limit is 7.5 MW.", language="en-GB"))
@@ -303,14 +269,10 @@ def test_tts_happy_path_and_language_pin():
 
 
 def test_tts_refusals():
-    audio = lambda r: httpx.Response(
-        200, content=AUDIO, headers={"content-type": "audio/wav"}
-    )
+    audio = lambda r: httpx.Response(200, content=AUDIO, headers={"content-type": "audio/wav"})
 
     def synth(adapter, text="hello", language="en", cancel=None):
-        return lambda: asyncio.run(
-            adapter.synthesize(text, language=language, cancel=cancel)
-        )
+        return lambda: asyncio.run(adapter.synthesize(text, language=language, cancel=cancel))
 
     adapter, rec = tts(audio, max_text_chars=10)
     assert refusal(synth(adapter, text="  ")).kind == "invalid_request"
@@ -321,30 +283,18 @@ def test_tts_refusals():
     assert refusal(synth(adapter, cancel=token)).kind == "cancelled"
     assert rec.requests == []
 
-    empty, _ = tts(
-        lambda r: httpx.Response(
-            200, content=b"", headers={"content-type": "audio/wav"}
-        )
-    )
+    empty, _ = tts(lambda r: httpx.Response(200, content=b"", headers={"content-type": "audio/wav"}))
     assert refusal(synth(empty)).kind == "empty_audio"
-    html, _ = tts(
-        lambda r: httpx.Response(
-            200, content=b"<html>", headers={"content-type": "text/html"}
-        )
-    )
+    html, _ = tts(lambda r: httpx.Response(200, content=b"<html>", headers={"content-type": "text/html"}))
     assert refusal(synth(html)).kind == "malformed_response"
     big, _ = tts(
-        lambda r: httpx.Response(
-            200, content=AUDIO, headers={"content-type": "audio/wav"}
-        ),
+        lambda r: httpx.Response(200, content=AUDIO, headers={"content-type": "audio/wav"}),
         max_audio_bytes=16,
     )
     assert refusal(synth(big)).kind == "oversize_output"
     denied, _ = tts(lambda r: httpx.Response(401, text=KEY))
     assert refusal(synth(denied)).kind == "provider_auth"
-    nokey = lm.HttpTtsAdapter(
-        PROFILE, credential=lambda: "", client_factory=Recorder(audio).factory
-    )
+    nokey = lm.HttpTtsAdapter(PROFILE, credential=lambda: "", client_factory=Recorder(audio).factory)
     assert refusal(synth(nokey)).kind == "not_configured"
 
 

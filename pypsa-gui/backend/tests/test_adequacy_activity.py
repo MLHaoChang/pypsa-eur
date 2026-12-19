@@ -11,7 +11,6 @@ two 50 MW base units at q = 0.1, and ``new`` — 40 MW at q = 0.2 with
 2035 LOLP = 0.01 + 2·0.09·0.2 = 0.046, EUE/h = 1.56. Per period LOLE 4.56 h
 and 1.104 h. The blind reading was the 2035 numbers in both periods.
 """
-
 from __future__ import annotations
 
 import hashlib
@@ -32,81 +31,45 @@ from services.adequacy.copt import must_take_generators
 from services.solver_service import SolverConfig
 
 H = 24
-LOLE_2030 = 0.19 * H  # 4.56
-LOLE_2035 = 0.046 * H  # 1.104
-EUE_2030 = 6.2 * H  # 148.8
-EUE_2035 = 1.56 * H  # 37.44
+LOLE_2030 = 0.19 * H          # 4.56
+LOLE_2035 = 0.046 * H         # 1.104
+EUE_2030 = 6.2 * H            # 148.8
+EUE_2035 = 1.56 * H           # 37.44
 
 
 def _sha(a) -> str:
-    return hashlib.sha256(
-        np.ascontiguousarray(np.asarray(a, dtype=np.float64)).tobytes()
-    ).hexdigest()
+    return hashlib.sha256(np.ascontiguousarray(
+        np.asarray(a, dtype=np.float64)).tobytes()).hexdigest()
 
 
-def activity_network(
-    *,
-    new_build_year: int = 2035,
-    store: bool = False,
-    flat: bool = False,
-    new_active: bool = True,
-    new_profile=None,
-) -> pypsa.Network:
+def activity_network(*, new_build_year: int = 2035, store: bool = False,
+                     flat: bool = False, new_active: bool = True,
+                     new_profile=None) -> pypsa.Network:
     n = pypsa.Network()
     if flat:
         n.set_snapshots(pd.date_range("2030-01-01", periods=H, freq="h"))
     else:
-        n.set_snapshots(
-            pd.MultiIndex.from_product(
-                [[2030, 2035], pd.date_range("2030-01-01", periods=H, freq="h")],
-                names=["period", "timestep"],
-            )
-        )
+        n.set_snapshots(pd.MultiIndex.from_product(
+            [[2030, 2035], pd.date_range("2030-01-01", periods=H, freq="h")],
+            names=["period", "timestep"]))
     n.add("Carrier", "gas")
     n.add("Carrier", "battery")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=80.0)
     for nm in ("base_a", "base_b"):
-        n.add(
-            "Generator",
-            nm,
-            bus="b",
-            carrier="gas",
-            p_nom=50.0,
-            build_year=2000,
-            lifetime=100,
-            outage_rate_value=0.1,
-            outage_rate_basis="FOR",
-            mttr_hours=24.0,
-        )
+        n.add("Generator", nm, bus="b", carrier="gas", p_nom=50.0,
+              build_year=2000, lifetime=100, outage_rate_value=0.1,
+              outage_rate_basis="FOR", mttr_hours=24.0)
     # `new` LAST: E3's bit-identity with a fleet that lacks it needs the
     # positional substreams of the units before it unchanged.
-    n.add(
-        "Generator",
-        "new",
-        bus="b",
-        carrier="gas",
-        p_nom=40.0,
-        build_year=new_build_year,
-        lifetime=100,
-        active=new_active,
-        outage_rate_value=0.2,
-        outage_rate_basis="FOR",
-        mttr_hours=24.0,
-    )
+    n.add("Generator", "new", bus="b", carrier="gas", p_nom=40.0,
+          build_year=new_build_year, lifetime=100, active=new_active,
+          outage_rate_value=0.2, outage_rate_basis="FOR", mttr_hours=24.0)
     if new_profile is not None:
         n.generators_t.p_max_pu["new"] = np.asarray(new_profile, dtype=float)
     if store:
-        n.add(
-            "StorageUnit",
-            "batt",
-            bus="b",
-            carrier="battery",
-            p_nom=30.0,
-            max_hours=2.0,
-            build_year=2035,
-            lifetime=100,
-        )
+        n.add("StorageUnit", "batt", bus="b", carrier="battery", p_nom=30.0,
+              max_hours=2.0, build_year=2035, lifetime=100)
     return n
 
 
@@ -116,7 +79,6 @@ def _screen(n):
 
 
 # ── E1: the mask IS PyPSA's, and the vintage rule matches it on live rows ──
-
 
 def test_E1_active_mask_is_pypsas_and_the_vintage_rule_matches_it_on_live_rows():
     """★ E1. `active_mask` returns exactly `get_active_assets(P)` per period
@@ -129,76 +91,38 @@ def test_E1_active_mask_is_pypsas_and_the_vintage_rule_matches_it_on_live_rows()
     for P in (2030, 2035):
         pd.testing.assert_series_equal(
             A.active_mask(n, "generators", P),
-            n.components.generators.get_active_assets(P),
-        )
+            n.components.generators.get_active_assets(P))
     assert A.active_mask(n, "generators", 2030).to_dict() == {
-        "base_a": True,
-        "base_b": True,
-        "new": False,
-    }
+        "base_a": True, "base_b": True, "new": False}
     flat = activity_network(flat=True, new_active=False)
     pd.testing.assert_series_equal(
         A.active_mask(flat, "generators", "ALL"),
-        flat.components.generators.get_active_assets(),
-    )
+        flat.components.generators.get_active_assets())
     assert not A.active_mask(flat, "generators", "ALL")["new"]
 
     # the vintage rule vs PyPSA on live rows: a 2030 vintage with a 5-year
     # life and a 2035 one, beside a parent that carries the breakdown
     n = activity_network()
-    n.add(
-        "Generator",
-        "v2030",
-        bus="b",
-        carrier="gas",
-        p_nom=35.0,
-        build_year=2030,
-        lifetime=5,
-    )
-    n.add(
-        "Generator",
-        "v2035",
-        bus="b",
-        carrier="gas",
-        p_nom=35.0,
-        build_year=2035,
-        lifetime=5,
-    )
-    n.add(
-        "Generator",
-        "wind",
-        bus="b",
-        carrier="gas",
-        p_nom=0.0,
-        p_nom_extendable=True,
-        build_year=2030,
-        lifetime=100,
-    )
+    n.add("Generator", "v2030", bus="b", carrier="gas", p_nom=35.0,
+          build_year=2030, lifetime=5)
+    n.add("Generator", "v2035", bus="b", carrier="gas", p_nom=35.0,
+          build_year=2035, lifetime=5)
+    n.add("Generator", "wind", bus="b", carrier="gas", p_nom=0.0,
+          p_nom_extendable=True, build_year=2030, lifetime=100)
     n.generators.loc["wind", "p_nom_opt"] = 70.0
-    n.meta["vintage_results"] = {
-        "Generator": {
-            "wind": {
-                "initial_capacity": 0.0,
-                "capacity_field": "p_nom",
-                "periods": [
-                    {"build_year": 2030, "lifetime": 5.0, "p_nom_opt": 35.0},
-                    {"build_year": 2035, "lifetime": 5.0, "p_nom_opt": 35.0},
-                ],
-            }
-        }
-    }
+    n.meta["vintage_results"] = {"Generator": {"wind": {
+        "initial_capacity": 0.0, "capacity_field": "p_nom",
+        "periods": [{"build_year": 2030, "lifetime": 5.0, "p_nom_opt": 35.0},
+                    {"build_year": 2035, "lifetime": 5.0, "p_nom_opt": 35.0}]}}}
     ctx = A.ActivityContext(n, "generators", A.period_blocks(n.snapshots))
     got = ctx.capacity_by_period("wind", n.generators.loc["wind"])
-    want = [
-        35.0 * float(A.active_mask(n, "generators", P)["v2030"])
-        + 35.0 * float(A.active_mask(n, "generators", P)["v2035"])
-        for P in (2030, 2035)
-    ]
+    want = [35.0 * float(A.active_mask(n, "generators", P)["v2030"])
+            + 35.0 * float(A.active_mask(n, "generators", P)["v2035"])
+            for P in (2030, 2035)]
     assert got == want == [35.0, 35.0]
 
 
 # ── E2: the COPT per period, at the hand values ─────────────────────────
-
 
 def test_E2_the_copt_evaluates_each_period_with_the_fleet_active_in_it():
     """★ E2. On F1 the screening COPT reads 4.56 h / 148.8 MWh in 2030 (two
@@ -223,21 +147,13 @@ def test_E2_the_copt_evaluates_each_period_with_the_fleet_active_in_it():
     base = [u for u in units if u.name != "new"]
     new = next(u for u in units if u.name == "new")
     per_block = []
-    for start, end, fleet in (
-        (0, H, base),
-        (H, 2 * H, base + [replace(new, capacity_series=None)]),
-    ):
+    for start, end, fleet in ((0, H, base), (H, 2 * H, base + [replace(new, capacity_series=None)])):
         r = C.attribute_criticality(
-            fleet,
-            C.build_copt(fleet),
-            res.iloc[start:end],
-            weights=w.iloc[start:end],
-            voll=1000.0,
-        )
+            fleet, C.build_copt(fleet), res.iloc[start:end],
+            weights=w.iloc[start:end], voll=1000.0)
         per_block.append({x["name"]: x["delta_eue_mwh"] for x in r})
     assert rows["base_a"]["delta_eue_mwh"] == pytest.approx(
-        per_block[0]["base_a"] + per_block[1]["base_a"]
-    )
+        per_block[0]["base_a"] + per_block[1]["base_a"])
     assert per_block[0]["base_a"] == pytest.approx(76.8)
     assert per_block[1]["base_a"] == pytest.approx(23.04)
     # merged rows keep the contract shape and the € follow the ΔEUE, scaled
@@ -246,15 +162,13 @@ def test_E2_the_copt_evaluates_each_period_with_the_fleet_active_in_it():
     fm = rows["base_a"]["failure_mode"]
     assert float(w.sum()) == pytest.approx(2 * H)
     assert fm["criticality_eur_per_year"] == pytest.approx(
-        (76.8 + 23.04) * 8760.0 / (2 * H) * 1000.0
-    )
+        (76.8 + 23.04) * 8760.0 / (2 * H) * 1000.0)
     assert fm["horizon_years"] == pytest.approx(2 * H / 8760.0)
     # severity is re-derived from the merged criticality, not summed per
     # block (two blocks summed would read twice this)
     assert fm["occurrence_per_year"] == pytest.approx(8760.0 * 0.1 / 24.0)
     assert fm["severity_eur"] == pytest.approx(
-        fm["criticality_eur_per_year"] / fm["occurrence_per_year"]
-    )
+        fm["criticality_eur_per_year"] / fm["occurrence_per_year"])
     assert set(an["dist"]) == {2030, 2035} and set(an["residual"]) == {2030, 2035}
     assert an["fidelity_note"] is None
 
@@ -272,8 +186,7 @@ def test_E2c_criticality_counts_the_years_each_period_stands_for():
     fm = rows["base_a"]["failure_mode"]
     assert rows["base_a"]["delta_eue_mwh"] == pytest.approx((76.8 + 23.04) * 5)
     assert fm["criticality_eur_per_year"] == pytest.approx(
-        (76.8 + 23.04) * 5 * 1000.0 * 8760.0 / 240.0
-    )
+        (76.8 + 23.04) * 5 * 1000.0 * 8760.0 / 240.0)
     assert fm["horizon_years"] == pytest.approx(240.0 / 8760.0)
 
 
@@ -291,7 +204,6 @@ def test_E2b_the_single_block_path_is_literally_the_old_call():
 
 # ── E3: the sampler, bit-identical to exclusion in the inactive period ───
 
-
 def test_E3_the_mc_masks_the_unit_bit_for_bit_and_lands_on_the_hand_values():
     """★ E3. In 2030 the F1 sampler is bit-identical to `exclude={new}` and
     to a fleet WITHOUT `new` (positional substreams: `new` is last; a fixed
@@ -304,25 +216,20 @@ def test_E3_the_mc_masks_the_unit_bit_for_bit_and_lands_on_the_hand_values():
     assert [u.name for u in inp.units] == ["base_a", "base_b", "new"]
     new = inp.units[2]
     assert new.capacity_mw == 40.0 and new.capacity_series is not None
-    assert (new.capacity_series[:H] == 0.0).all() and (
-        new.capacity_series[H:] == 40.0
-    ).all()
+    assert (new.capacity_series[:H] == 0.0).all() and (new.capacity_series[H:] == 40.0).all()
 
     kw = dict(draws=64, seed=0)
     full = M._simulate_blocks(inp, **kw)
     excl = M._simulate_blocks(inp, exclude=frozenset({2}), **kw)
-    without = M._simulate_blocks(
-        M.snapshot_inputs(activity_network(new_build_year=2100)), **kw
-    )
+    without = M._simulate_blocks(M.snapshot_inputs(activity_network(new_build_year=2100)), **kw)
     for other in (excl, without):
         assert np.array_equal(full[2030][0], other[2030][0])
         assert np.array_equal(full[2030][1], other[2030][1])
     assert not np.array_equal(full[2035][0], excl[2035][0])
     # a fleet whose `new` is NEVER active has the unit at 0 MW → cap_max 0 →
     # not in the fleet at all (membership by cap_max, plan §1)
-    assert [
-        u.name for u in M.snapshot_inputs(activity_network(new_build_year=2100)).units
-    ] == ["base_a", "base_b"]
+    assert [u.name for u in M.snapshot_inputs(activity_network(new_build_year=2100)).units] \
+        == ["base_a", "base_b"]
 
     mc = M.mc_adequacy(inp, draws=2000, seed=0, cov_target=0.05)
     lo, hi = mc["by_period"][2030]["lole_ci"]
@@ -350,7 +257,7 @@ def test_E3b_a_unit_with_BOTH_a_profile_and_a_series_is_sampled_on_their_product
     cap = M.sample_capacity([solo], 2 * H, 4, 0)
     want = np.asarray(new.profile) * np.asarray(new.capacity_series)
     assert np.allclose(cap[0], want.astype(np.float32))
-    assert cap[0][:H].max() == 0.0  # inactive in 2030
+    assert cap[0][:H].max() == 0.0                  # inactive in 2030
     assert cap[0][H:].max() == pytest.approx(0.6 * 40.0, rel=1e-6)
     # neither factor alone reproduces it
     assert not np.allclose(cap[0], np.asarray(new.profile) * 40.0)
@@ -373,21 +280,13 @@ def test_E5b_a_store_at_a_partial_vintage_dispatches_partial_energy():
     n = activity_network(store=True)
     n.storage_units.loc["batt", ["build_year", "p_nom_extendable"]] = (2000, True)
     n.storage_units.loc["batt", "p_nom_opt"] = 30.0
-    n.meta["vintage_results"] = {
-        "StorageUnit": {
-            "batt": {
-                "capacity_field": "p_nom",
-                "initial_capacity": 10.0,
-                "periods": [{"build_year": 2035, "p_nom_opt": 20.0, "lifetime": 100.0}],
-            }
-        }
-    }
+    n.meta["vintage_results"] = {"StorageUnit": {"batt": {
+        "capacity_field": "p_nom", "initial_capacity": 10.0,
+        "periods": [{"build_year": 2035, "p_nom_opt": 20.0, "lifetime": 100.0}]}}}
     inp = M.snapshot_inputs(n)
     s = inp.storage[0]
     assert (s.p_nom_mw, s.e_nom_mwh) == (30.0, 60.0)
-    assert (s.capacity_series[:H] == 10.0).all() and (
-        s.capacity_series[H:] == 30.0
-    ).all()
+    assert (s.capacity_series[:H] == 10.0).all() and (s.capacity_series[H:] == 30.0).all()
 
     # the arrays the dispatch actually runs on, per block — at the store's
     # availability (1 − q; whole-branch review M6: the battery's
@@ -396,34 +295,25 @@ def test_E5b_a_store_at_a_partial_vintage_dispatches_partial_energy():
     avail = 1.0 - s.q
     for label, start, end in inp.periods:
         n_st, p, e, _es, _ed = M.block_store_arrays(
-            inp.storage, start, end, any_series=True
-        )
-        want = (10.0, 20.0) if label == 2030 else (30.0, 60.0)  # 2 h × power
+            inp.storage, start, end, any_series=True)
+        want = (10.0, 20.0) if label == 2030 else (30.0, 60.0)   # 2 h × power
         assert (n_st, p[0], e[0]) == (
-            1,
-            pytest.approx(want[0] * avail),
-            pytest.approx(want[1] * avail),
-        )
+            1, pytest.approx(want[0] * avail), pytest.approx(want[1] * avail))
 
     # …and it shows in the EUE: against a store held at the FULL reservoir
     # (the bite's behaviour) the 2030 shortfall is strictly larger.
-    bug = replace(
-        s,
-        capacity_series=np.where(np.asarray(s.capacity_series) < 30.0, 10.0, 30.0),
-        e_nom_mwh=60.0,
-    )
+    bug = replace(s, capacity_series=np.where(
+        np.asarray(s.capacity_series) < 30.0, 10.0, 30.0), e_nom_mwh=60.0)
     real = M._simulate_blocks(inp, draws=64, seed=7)
     unscaled = M._simulate_blocks(
         replace(inp, storage=(replace(bug, capacity_series=None, p_nom_mw=10.0),)),
-        draws=64,
-        seed=7,
-    )
+        draws=64, seed=7)
     assert real[2030][1].sum() > unscaled[2030][1].sum()
 
 
 # ── E4: a must-take farm built later; the portfolio agrees with the margin ─
 
-E4_ELCC_MW = 83.203125  # draws 32 seed 1 AND draws 128 seed 0, on the code
+E4_ELCC_MW = 83.203125     # draws 32 seed 1 AND draws 128 seed 0, on the code
 
 
 def test_E4_a_farm_built_in_2035_is_netted_nowhere_in_2030_and_the_block_is_ok():
@@ -437,7 +327,6 @@ def test_E4_a_farm_built_in_2035_is_netted_nowhere_in_2030_and_the_block_is_ok()
     and the block refuses with `activity_mismatch`, 12c's outcome."""
     from tests.test_adequacy_demand_basis import two_period_network
     from tests.test_adequacy_portfolio import _block_for, _solved
-
     n = two_period_network(wind_build_year=2035)
     cfg = SolverConfig(multi_investment_periods=True, reserve_margin=0.3)
     inp = M.snapshot_inputs(n, vre_assets=must_take_generators(n), cfg=cfg)
@@ -467,40 +356,23 @@ def test_E4b_a_margin_row_the_snapshot_does_not_know_is_still_a_mismatch():
     import copy
     from tests.test_adequacy_demand_basis import two_period_network
     from tests.test_adequacy_portfolio import _solved
-
     n = two_period_network(wind_build_year=2035)
     cfg = SolverConfig(multi_investment_periods=True, reserve_margin=0.3)
     sink = _solved(n, reserve_margin=0.3, multi_investment_periods=True)
     payload = copy.deepcopy(sink["last_reserve_margin"])
-    payload["assets"].append(
-        {
-            "period": "2030",
-            "name": "ghost",
-            "kind": "generator",
-            "capacity_mw": 10.0,
-            "derate": 1.0,
-            "extendable": False,
-        }
-    )
+    payload["assets"].append({"period": "2030", "name": "ghost", "kind": "generator",
+                              "capacity_mw": 10.0, "derate": 1.0, "extendable": False})
     inp = M.snapshot_inputs(n, vre_assets=must_take_generators(n), cfg=cfg)
     pop = P.portfolio_population(n, inp)
-    block = P.portfolio_block(
-        inp,
-        pop,
-        margin_payload=payload,
-        snapshot_fingerprint=P.network_fingerprint(n),
-        seed=1,
-        draws=32,
-        cov_target=1.0,
-        baseline=None,
-        baseline_key=None,
-    )
+    block = P.portfolio_block(inp, pop, margin_payload=payload,
+                              snapshot_fingerprint=P.network_fingerprint(n),
+                              seed=1, draws=32, cov_target=1.0,
+                              baseline=None, baseline_key=None)
     assert block["status"] == "activity_mismatch", block
     assert "ghost" in block["reason"] and "2030" in block["reason"]
 
 
 # ── E5: a store built later is not dispatched before it exists ──────────
-
 
 def test_E5_a_store_built_in_2035_is_not_dispatched_in_2030():
     """★ E5. F1 plus a 30 MW / 2 h store with `build_year=2035`: the 2030
@@ -511,39 +383,25 @@ def test_E5_a_store_built_in_2035_is_not_dispatched_in_2030():
     no_store = M.snapshot_inputs(activity_network())
     s = with_store.storage[0]
     assert s.p_nom_mw == 30.0 and s.e_nom_mwh == 60.0
-    assert (s.capacity_series[:H] == 0.0).all() and (
-        s.capacity_series[H:] == 30.0
-    ).all()
+    assert (s.capacity_series[:H] == 0.0).all() and (s.capacity_series[H:] == 30.0).all()
     a = M._simulate_blocks(with_store, draws=64, seed=3)
     b = M._simulate_blocks(no_store, draws=64, seed=3)
-    assert np.array_equal(a[2030][0], b[2030][0]) and np.array_equal(
-        a[2030][1], b[2030][1]
-    )
+    assert np.array_equal(a[2030][0], b[2030][0]) and np.array_equal(a[2030][1], b[2030][1])
     assert not np.array_equal(a[2035][1], b[2035][1])
-    assert a[2035][1].sum() < b[2035][1].sum()  # the store helps in 2035
+    assert a[2035][1].sum() < b[2035][1].sum()      # the store helps in 2035
 
 
 # ── E6: the vintage breakdown, on a real solve ──────────────────────────
 
-
-def _vintage(
-    *, lifetime: float, alternating: bool = True, min_2040: float | None = None
-):
+def _vintage(*, lifetime: float, alternating: bool = True, min_2040: float | None = None):
     from services.vintage_service import set_bounds_for_asset
     from tests.test_adequacy_reserve_margin import _vintage_network
-
     n = _vintage_network(alternating=alternating)
     n.generators.loc["wind", "lifetime"] = float(lifetime)
     if min_2040 is not None:
-        set_bounds_for_asset(
-            n,
-            "Generator",
-            "wind",
-            {
-                "2030": {"p_nom_min": 0.0, "p_nom_max": 100.0},
-                "2040": {"p_nom_min": float(min_2040), "p_nom_max": 100.0},
-            },
-        )
+        set_bounds_for_asset(n, "Generator", "wind",
+                             {"2030": {"p_nom_min": 0.0, "p_nom_max": 100.0},
+                              "2040": {"p_nom_min": float(min_2040), "p_nom_max": 100.0}})
     return n
 
 
@@ -561,33 +419,22 @@ def test_E6_a_vintage_built_per_period_is_scored_per_period():
     aggregate in every period (`solved_capacity`) — the 2030 residual reads
     150 − 140 and the block is `capacity_basis_mismatch`."""
     from tests.test_adequacy_portfolio import _solved
-
     n = _vintage(lifetime=10)
     sink = _solved(n, reserve_margin=0.5, multi_investment_periods=True)
     assert n.generators.at["wind", "p_nom_opt"] == pytest.approx(140.0)
     bd = n.meta["vintage_results"]["Generator"]["wind"]
-    assert [
-        (p["build_year"], p["p_nom_opt"], p["lifetime"]) for p in bd["periods"]
-    ] == [(2030, 70.0, 10.0), (2040, 70.0, 10.0)]
+    assert [(p["build_year"], p["p_nom_opt"], p["lifetime"]) for p in bd["periods"]] \
+        == [(2030, 70.0, 10.0), (2040, 70.0, 10.0)]
     assert _ctx(n).capacity_by_period("wind", n.generators.loc["wind"]) == [70.0, 70.0]
     cfg = SolverConfig(multi_investment_periods=True, reserve_margin=0.5)
     inp = M.snapshot_inputs(n, vre_assets=must_take_generators(n), cfg=cfg)
     assert np.array_equal(inp.residual, np.array([80.0, 150.0] * 4))
     pop = P.portfolio_population(n, inp)
-    assert pop["members"] == [
-        P.Member("vre", "wind", 70.0, (("2030", 70.0), ("2040", 70.0)))
-    ]
-    block = P.portfolio_block(
-        inp,
-        pop,
-        margin_payload=sink["last_reserve_margin"],
-        snapshot_fingerprint=P.network_fingerprint(n),
-        seed=1,
-        draws=32,
-        cov_target=1.0,
-        baseline=None,
-        baseline_key=None,
-    )
+    assert pop["members"] == [P.Member("vre", "wind", 70.0, (("2030", 70.0), ("2040", 70.0)))]
+    block = P.portfolio_block(inp, pop, margin_payload=sink["last_reserve_margin"],
+                              snapshot_fingerprint=P.network_fingerprint(n),
+                              seed=1, draws=32, cov_target=1.0,
+                              baseline=None, baseline_key=None)
     assert block["status"] == "ok", block["reason"]
     assert [r["credit_gross_mw"] for r in block["periods"]] == [pytest.approx(35.0)] * 2
 
@@ -600,7 +447,6 @@ def test_E6b_a_partially_built_vintage_scores_its_size_in_each_period():
     active ONLY in its build period (`==` for the lifetime rule) — 2040
     reads 20."""
     from tests.test_adequacy_portfolio import _solved
-
     n = _vintage(lifetime=100, min_2040=20.0)
     _solved(n, reserve_margin=0.5, multi_investment_periods=True)
     assert n.generators.at["wind", "p_nom_opt"] == pytest.approx(90.0)
@@ -611,9 +457,7 @@ def test_E6b_a_partially_built_vintage_scores_its_size_in_each_period():
     assert (series[:4] == 70.0).all() and (series[4:] == 90.0).all()
     cfg = SolverConfig(multi_investment_periods=True, reserve_margin=0.5)
     inp = M.snapshot_inputs(n, vre_assets=must_take_generators(n), cfg=cfg)
-    assert np.array_equal(
-        inp.residual, np.array([80.0, 150.0, 80.0, 150.0, 60.0, 150.0, 60.0, 150.0])
-    )
+    assert np.array_equal(inp.residual, np.array([80.0, 150.0, 80.0, 150.0, 60.0, 150.0, 60.0, 150.0]))
     summary = A.activity_summary(n, inp.periods)
     assert summary["by_period"]["2030"] == {"inactive": [], "partial": ["wind"]}
     assert summary["by_period"]["2040"] == {"inactive": [], "partial": []}
@@ -625,34 +469,16 @@ def test_E6c_a_breakdown_without_lifetime_falls_back_to_the_parents():
     phase, or a myopic entry) expires with the PARENT's finite lifetime, and
     never with an infinite one. Bite (verified): fall back to `inf`
     unconditionally."""
-
     def _net(parent_lifetime):
         n = activity_network()
-        n.add(
-            "Generator",
-            "wind",
-            bus="b",
-            carrier="gas",
-            p_nom=0.0,
-            p_nom_extendable=True,
-            build_year=2030,
-            lifetime=parent_lifetime,
-        )
+        n.add("Generator", "wind", bus="b", carrier="gas", p_nom=0.0,
+              p_nom_extendable=True, build_year=2030, lifetime=parent_lifetime)
         n.generators.loc["wind", "p_nom_opt"] = 70.0
-        n.meta["vintage_results"] = {
-            "Generator": {
-                "wind": {
-                    "initial_capacity": 0.0,
-                    "capacity_field": "p_nom",
-                    "periods": [
-                        {"build_year": 2030, "p_nom_opt": 35.0},
-                        {"build_year": 2035, "p_nom_opt": 35.0},
-                    ],
-                }
-            }
-        }
+        n.meta["vintage_results"] = {"Generator": {"wind": {
+            "initial_capacity": 0.0, "capacity_field": "p_nom",
+            "periods": [{"build_year": 2030, "p_nom_opt": 35.0},
+                        {"build_year": 2035, "p_nom_opt": 35.0}]}}}
         return n
-
     n = _net(5.0)
     assert _ctx(n).capacity_by_period("wind", n.generators.loc["wind"]) == [35.0, 35.0]
     n = _net(100.0)
@@ -666,13 +492,10 @@ def test_E6d_a_stale_breakdown_is_ignored():
     10) being inactive in 2040 by PyPSA's own mask. Bite (verified): drop the
     consistency test — the stale 70/70 is used against a row that says 90."""
     from tests.test_adequacy_portfolio import _solved
-
     n = _vintage(lifetime=10)
     _solved(n, reserve_margin=0.5, multi_investment_periods=True)
     n.generators.loc["wind", "p_nom_opt"] = 90.0
-    assert (
-        A.vintage_breakdown(n, "generators", "wind", n.generators.loc["wind"]) is None
-    )
+    assert A.vintage_breakdown(n, "generators", "wind", n.generators.loc["wind"]) is None
     assert _ctx(n).capacity_by_period("wind", n.generators.loc["wind"]) == [90.0, 0.0]
 
 
@@ -683,31 +506,14 @@ def test_E6e_a_myopic_freeze_entry_is_a_breakdown():
     lifetime and not before. Bite (verified): skip entries that carry a
     `source`."""
     n = activity_network()
-    n.add(
-        "Generator",
-        "peaker",
-        bus="b",
-        carrier="gas",
-        p_nom=20.0,
-        p_nom_extendable=True,
-        build_year=2000,
-        lifetime=100,
-    )
+    n.add("Generator", "peaker", bus="b", carrier="gas", p_nom=20.0,
+          p_nom_extendable=True, build_year=2000, lifetime=100)
     n.generators.loc["peaker", "p_nom_opt"] = 50.0
-    n.meta["vintage_results"] = {
-        "Generator": {
-            "peaker": {
-                "capacity_field": "p_nom",
-                "initial_capacity": 20.0,
-                "source": "myopic_freeze",
-                "periods": [{"build_year": 2035, "p_nom_opt": 30.0}],
-            }
-        }
-    }
-    assert _ctx(n).capacity_by_period("peaker", n.generators.loc["peaker"]) == [
-        20.0,
-        50.0,
-    ]
+    n.meta["vintage_results"] = {"Generator": {"peaker": {
+        "capacity_field": "p_nom", "initial_capacity": 20.0,
+        "source": "myopic_freeze",
+        "periods": [{"build_year": 2035, "p_nom_opt": 30.0}]}}}
+    assert _ctx(n).capacity_by_period("peaker", n.generators.loc["peaker"]) == [20.0, 50.0]
 
 
 def test_E6f_the_vintage_breakdown_is_cleared_when_the_bounds_are_gone():
@@ -720,26 +526,18 @@ def test_E6f_the_vintage_breakdown_is_cleared_when_the_bounds_are_gone():
     clear behind the early returns."""
     from services.vintage_service import apply_vintage_bounds
     from tests.test_adequacy_portfolio import _solved
-
     n = _vintage(lifetime=10)
     _solved(n, reserve_margin=0.5, multi_investment_periods=True)
     assert "wind" in n.meta["vintage_results"]["Generator"]
-    n.meta["vintage_results"]["Generator"]["keep"] = {
-        "source": "myopic_freeze",
-        "initial_capacity": 0.0,
-        "periods": [],
-    }
+    n.meta["vintage_results"]["Generator"]["keep"] = {"source": "myopic_freeze",
+                                                       "initial_capacity": 0.0, "periods": []}
     n.meta["vintage_bounds"] = {}
     assert apply_vintage_bounds(n, [], lambda _m: None) == 0
-    assert n.meta["vintage_results"] == {
-        "Generator": {
-            "keep": {"source": "myopic_freeze", "initial_capacity": 0.0, "periods": []}
-        }
-    }
+    assert n.meta["vintage_results"] == {"Generator": {"keep": {
+        "source": "myopic_freeze", "initial_capacity": 0.0, "periods": []}}}
 
 
 # ── E7: the static `active` column on a flat network ────────────────────
-
 
 def test_E7_an_inactive_generator_on_a_flat_network_is_in_no_engine():
     """★ E7. `active=False` on a single-period network: not in the fleet,
@@ -747,7 +545,6 @@ def test_E7_an_inactive_generator_on_a_flat_network_is_in_no_engine():
     dispatch it either. Bite (verified): `active_mask` all-True for the
     "ALL" label."""
     from services.solver_service import reserve_margin_facts
-
     n = activity_network(flat=True, new_active=False)
     units, _res, _w = C.fleet_and_residual(n)
     assert [u.name for u in units] == ["base_a", "base_b"]
@@ -760,14 +557,12 @@ def test_E7_an_inactive_generator_on_a_flat_network_is_in_no_engine():
 
 # ── E8: the hashes the loops and the ELCC baseline rest on ──────────────
 
-
 def test_E8_the_loop_hash_and_the_baseline_key_cover_the_capacity_series():
     """★ E8 / E8b. Two snapshots differing only in one unit's capacity
     series — and, separately, one store's — hash differently under the
     loops' `snapshot_hash` and under `elcc.baseline_key`. Bite (verified):
     hash without the series bytes."""
     from services.adequacy.coupling import snapshot_hash
-
     inp = M.snapshot_inputs(activity_network(store=True))
     u = inp.units[2]
     other_u = replace(u, capacity_series=np.where(u.capacity_series > 0, 0.0, 40.0))
@@ -784,7 +579,6 @@ def test_E8_the_loop_hash_and_the_baseline_key_cover_the_capacity_series():
 
 # ── E9: the bracket top is the best ACTIVE hour ─────────────────────────
 
-
 def test_E9_the_nameplate_is_the_best_active_hour():
     """★ E9. `new` on F1 is a candidate at 40 MW (not a horizon mean, not 0);
     a profiled unit active in 2035 only brackets at `max_{h∈2035}(profile)
@@ -799,15 +593,11 @@ def test_E9_the_nameplate_is_the_best_active_hour():
     assert E.unit_nameplate_mw(new) == pytest.approx(0.6 * 40.0)
     st = M.snapshot_inputs(activity_network(store=True)).storage[0]
     assert E.elcc_candidates(activity_network(store=True))[-1] == {
-        "kind": "storage_unit",
-        "name": "batt",
-        "nameplate_mw": 30.0,
-    }
+        "kind": "storage_unit", "name": "batt", "nameplate_mw": 30.0}
     assert st.p_nom_mw == 30.0
 
 
 # ── E10: the fingerprint covers what now decides the capacity ───────────
-
 
 @pytest.mark.parametrize("edit", ["active", "vintage_lifetime", "store_build_year"])
 def test_E10_the_fingerprint_covers_activity_and_the_breakdown(edit):
@@ -815,14 +605,8 @@ def test_E10_the_fingerprint_covers_activity_and_the_breakdown(edit):
     lifetime, or a store's build year changes the fingerprint. Bite
     (verified): drop the fields."""
     n = activity_network(store=True)
-    n.meta["vintage_results"] = {
-        "Generator": {
-            "new": {
-                "initial_capacity": 0.0,
-                "periods": [{"build_year": 2035, "p_nom_opt": 40.0, "lifetime": 10.0}],
-            }
-        }
-    }
+    n.meta["vintage_results"] = {"Generator": {"new": {
+        "initial_capacity": 0.0, "periods": [{"build_year": 2035, "p_nom_opt": 40.0, "lifetime": 10.0}]}}}
     before = P.network_fingerprint(n)
     if edit == "active":
         n.generators.loc["base_a", "active"] = False
@@ -841,51 +625,30 @@ def test_E10b_a_payload_from_an_earlier_engine_version_says_so():
     would be untrue. Bite (verified): drop the version prefix — the reason
     then blames the user's network."""
     from tests.test_adequacy_demand_basis import two_period_network
-
-    n = two_period_network()  # `wind` is a real member
+    n = two_period_network()                       # `wind` is a real member
     fp = P.network_fingerprint(n)
     assert fp.startswith(f"{P.FINGERPRINT_VERSION}:")
     inp = M.snapshot_inputs(n, vre_assets=must_take_generators(n))
     pop = P.portfolio_population(n, inp)
     assert pop["members"], "the fixture must have a population to reach the check"
-    old_payload = {
-        "fingerprint": "d41d8cd98f00b204e9800998ecf8427e",
-        "assets": [],
-        "by_period": [],
-    }
-    block = P.portfolio_block(
-        inp,
-        pop,
-        margin_payload=old_payload,
-        snapshot_fingerprint=fp,
-        seed=1,
-        draws=8,
-        cov_target=1.0,
-        baseline=None,
-        baseline_key=None,
-    )
+    old_payload = {"fingerprint": "d41d8cd98f00b204e9800998ecf8427e", "assets": [],
+                   "by_period": []}
+    block = P.portfolio_block(inp, pop, margin_payload=old_payload,
+                              snapshot_fingerprint=fp, seed=1, draws=8,
+                              cov_target=1.0, baseline=None, baseline_key=None)
     assert block["status"] == "stale_report"
     assert "earlier version of the adequacy engines" in block["reason"]
     assert "has since changed" not in block["reason"]
     # …while a same-version fingerprint that differs IS a changed network
     changed = {**old_payload, "fingerprint": f"{P.FINGERPRINT_VERSION}:deadbeef"}
-    block2 = P.portfolio_block(
-        inp,
-        pop,
-        margin_payload=changed,
-        snapshot_fingerprint=fp,
-        seed=1,
-        draws=8,
-        cov_target=1.0,
-        baseline=None,
-        baseline_key=None,
-    )
+    block2 = P.portfolio_block(inp, pop, margin_payload=changed,
+                               snapshot_fingerprint=fp, seed=1, draws=8,
+                               cov_target=1.0, baseline=None, baseline_key=None)
     assert block2["status"] == "stale_report"
     assert "has since changed" in block2["reason"]
 
 
 # ── E11: the routes disclose it ─────────────────────────────────────────
-
 
 def test_E11_the_copt_route_discloses_which_units_are_masked_where():
     """E11. `/results/copt` on F1 carries `activity.by_period["2030"]
@@ -893,23 +656,18 @@ def test_E11_the_copt_route_discloses_which_units_are_masked_where():
     note is None and nothing is listed."""
     import routers.results as R
     from services.pypsa_service import PyPSAService
-
     PyPSAService.set_network(activity_network())
     out = R.get_copt()
     assert out["activity"]["by_period"] == {
         "2030": {"inactive": ["new"], "partial": []},
-        "2035": {"inactive": [], "partial": []},
-    }
+        "2035": {"inactive": [], "partial": []}}
     assert "build year, lifetime and the active flag" in out["activity"]["note"]
     by = {str(k): v for k, v in out["metrics"]["by_period"].items()}
     assert by["2030"]["lole_hours"] == pytest.approx(LOLE_2030)
     assert by["2035"]["lole_hours"] == pytest.approx(LOLE_2035)
     PyPSAService.set_network(activity_network(flat=True))
     out = R.get_copt()
-    assert out["activity"] == {
-        "by_period": {"ALL": {"inactive": [], "partial": []}},
-        "note": None,
-    }
+    assert out["activity"] == {"by_period": {"ALL": {"inactive": [], "partial": []}}, "note": None}
 
 
 def test_E11b_the_disclosure_names_what_is_NOT_in_the_fleet():
@@ -929,7 +687,7 @@ def test_E11b_the_disclosure_names_what_is_NOT_in_the_fleet():
     n = two_period_network(wind_build_year=2035)
     cfg = SolverConfig(multi_investment_periods=True)
     inp = M.snapshot_inputs(n, vre_assets=must_take_generators(n), cfg=cfg)
-    assert "wind" not in {u.name for u in inp.units}  # not in the fleet
+    assert "wind" not in {u.name for u in inp.units}      # not in the fleet
     got = A.activity_summary(n, inp.periods)
     assert got["by_period"]["2030"]["inactive"] == ["wind"]
     assert got["by_period"]["2035"] == {"inactive": [], "partial": []}
@@ -953,40 +711,25 @@ def test_E11b_the_disclosure_names_what_is_NOT_in_the_fleet():
 
     # …and an UNBUILT extendable is not masked: it is absent, not listed
     n4 = activity_network(new_build_year=2000)
-    n4.generators.loc["new", ["p_nom", "p_nom_extendable", "p_nom_opt"]] = (
-        0.0,
-        True,
-        0.0,
-    )
+    n4.generators.loc["new", ["p_nom", "p_nom_extendable", "p_nom_opt"]] = (0.0, True, 0.0)
     i4 = M.snapshot_inputs(n4)
     got4 = A.activity_summary(n4, i4.periods)
-    assert got4 == {
-        "by_period": {
-            "2030": {"inactive": [], "partial": []},
-            "2035": {"inactive": [], "partial": []},
-        },
-        "note": None,
-    }
+    assert got4 == {"by_period": {"2030": {"inactive": [], "partial": []},
+                                 "2035": {"inactive": [], "partial": []}},
+                    "note": None}
 
 
 # ── E12: the margin's mask IS the engines' ──────────────────────────────
-
 
 def test_E12_the_reserve_margin_delegates_its_activity_mask(monkeypatch):
     """★ E12. With `activity.active_mask` patched to all-False the margin
     credits nothing: its `_active` calls the engines' function. Bite
     (verified): the margin keeping its own copy of the six lines."""
     from services.solver_service import reserve_margin_facts
-
     n = activity_network(flat=True)
     monkeypatch.setattr(
-        A,
-        "active_mask",
-        lambda n_, comp, P: pd.Series(False, index=getattr(n_, comp).index, dtype=bool),
-    )
+        A, "active_mask",
+        lambda n_, comp, P: pd.Series(False, index=getattr(n_, comp).index, dtype=bool))
     facts = reserve_margin_facts(n, SolverConfig(reserve_margin=0.1))
     assert facts["stash"]["assets"] == []
-    assert all(
-        per.get("firm_fixed_mw", 0.0) == 0.0
-        for per in facts["stash"]["periods"].values()
-    )
+    assert all(per.get("firm_fixed_mw", 0.0) == 0.0 for per in facts["stash"]["periods"].values())

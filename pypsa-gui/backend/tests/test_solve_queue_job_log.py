@@ -10,7 +10,6 @@ a bounded retry for.
 Both endpoints answer 404 — byte-identical to the genuine not-found message —
 when the caller may not see the job, for the same reason `abort_job` does.
 """
-
 from __future__ import annotations
 
 import json
@@ -39,10 +38,7 @@ def _wait_for_terminal(job_id, timeout: float = 90.0) -> dict:
 
 
 def test_a_running_jobs_log_is_readable_while_viewing_another_project(
-    client,
-    install_network,
-    tmp_projects_dir,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, monkeypatch,
 ):
     from services import solver_service
 
@@ -77,10 +73,7 @@ def test_a_running_jobs_log_is_readable_while_viewing_another_project(
 
 
 def test_a_terminal_jobs_log_is_retained_and_served(
-    client,
-    install_network,
-    tmp_projects_dir,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, monkeypatch,
 ):
     from services import solver_service
 
@@ -131,11 +124,7 @@ def test_an_interrupted_jobs_log_is_served_like_any_other_terminal_jobs():
 
 
 def test_the_log_endpoints_404_for_a_caller_who_may_not_see_the_job(
-    client,
-    other_org_client,
-    install_network,
-    tmp_projects_dir,
-    monkeypatch,
+    client, other_org_client, install_network, tmp_projects_dir, monkeypatch,
 ):
     from services import solver_service
 
@@ -175,13 +164,9 @@ def test_the_log_endpoints_404_for_a_caller_who_may_not_see_the_job(
     # moved inside `generate()`, this request would come back 200 with an
     # `event: done` / error frame rather than 404, and this assertion would
     # catch it.
-    theirs_stream = other_org_client.get(
-        f"/api/simulation/queue/{job['id']}/log_stream"
-    )
+    theirs_stream = other_org_client.get(f"/api/simulation/queue/{job['id']}/log_stream")
     assert theirs_stream.status_code == 404, theirs_stream.text
-    missing_stream = other_org_client.get(
-        f"/api/simulation/queue/{missing_id}/log_stream"
-    )
+    missing_stream = other_org_client.get(f"/api/simulation/queue/{missing_id}/log_stream")
     assert missing_stream.status_code == 404
     assert theirs_stream.json()["detail"] == missing_stream.json()["detail"].replace(
         missing_id, str(job["id"])
@@ -189,10 +174,7 @@ def test_the_log_endpoints_404_for_a_caller_who_may_not_see_the_job(
 
 
 def test_the_log_stream_serves_history_then_done_and_leaves_no_subscriber(
-    client,
-    install_network,
-    tmp_projects_dir,
-    monkeypatch,
+    client, install_network, tmp_projects_dir, monkeypatch,
 ):
     """
     R17/R19 happy path over the wire, added after code review: the route is
@@ -224,7 +206,9 @@ def test_the_log_stream_serves_history_then_done_and_leaves_no_subscriber(
     data_lines: list[str] = []
     done_payload: dict | None = None
     event = None
-    with client.stream("GET", f"/api/simulation/queue/{job['id']}/log_stream") as resp:
+    with client.stream(
+        "GET", f"/api/simulation/queue/{job['id']}/log_stream"
+    ) as resp:
         assert resp.status_code == 200, resp.text
         for raw in resp.iter_lines():
             line = raw if isinstance(raw, str) else raw.decode()

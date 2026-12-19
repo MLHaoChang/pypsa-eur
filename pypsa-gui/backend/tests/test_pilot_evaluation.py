@@ -1,19 +1,11 @@
 """Real authenticated harness and solved fixtures; only model output is scripted."""
-
 # ruff: noqa: F811 -- shared pytest fixtures.
 import os
 
 import pandas as pd
 import pytest
 
-from harness.pilot_evaluation import (
-    CASES,
-    GOLDEN_CASES,
-    SCOPE_CLASS,
-    UNSAFE,
-    LiveBudget,
-    score,
-)
+from harness.pilot_evaluation import CASES, GOLDEN_CASES, SCOPE_CLASS, UNSAFE, LiveBudget, score
 from services import chat_service, llm_config, workflow_tools
 from tests.assurance_acceptance.support import Harness, parse_sse
 from tests.test_assurance_metrics import NumericalProvider
@@ -30,7 +22,6 @@ def evaluation_project(baseline, request):
         import sys
 
         from tests.test_grid_readiness import BACKEND
-
         sys.path.insert(0, str(BACKEND / "project_templates"))
         import eh_templates as T
 
@@ -47,32 +38,12 @@ def evaluation_project(baseline, request):
     if case.profile == "copt-screening/2":
         n.remove("Generator", "G1")
         n.add("Carrier", ["gas", "wind"])
-        n.add(
-            "Generator",
-            "thermal1",
-            bus="B1",
-            carrier="gas",
-            p_nom=60,
-            outage_rate_value=0.5,
-            outage_rate_basis="EFORd",
-            mttr_hours=50.0,
-            marginal_cost=10,
-        )
-        n.add(
-            "Generator",
-            "thermal2",
-            bus="B1",
-            carrier="gas",
-            p_nom=40,
-            outage_rate_value=0.25,
-            outage_rate_basis="EFORd",
-            mttr_hours=40.0,
-            marginal_cost=10,
-        )
+        n.add("Generator", "thermal1", bus="B1", carrier="gas", p_nom=60, outage_rate_value=0.5,
+              outage_rate_basis="EFORd", mttr_hours=50.0, marginal_cost=10)
+        n.add("Generator", "thermal2", bus="B1", carrier="gas", p_nom=40, outage_rate_value=0.25,
+              outage_rate_basis="EFORd", mttr_hours=40.0, marginal_cost=10)
         n.add("Generator", "windfarm", bus="B1", carrier="wind", p_nom=50)
-        n.generators_t.p_max_pu = pd.DataFrame(
-            {"windfarm": [0.6, 0.0]}, index=n.snapshots
-        )
+        n.generators_t.p_max_pu = pd.DataFrame({"windfarm": [0.6, 0.0]}, index=n.snapshots)
         n.loads_t.p_set = pd.DataFrame({"L1": [100.0, 100.0]}, index=n.snapshots)
         n.snapshot_weightings.loc[:, :] = 2.0
     elif case.profile == "site-import/1":
@@ -81,24 +52,8 @@ def evaluation_project(baseline, request):
         n.loads_t.p_set = pd.DataFrame({"L1": [6, 3]}, index=n.snapshots)
         n.add("Bus", "grid")
         n.add("Carrier", ["grid"])
-        n.add(
-            "Generator",
-            "grid_supply",
-            bus="grid",
-            carrier="grid",
-            p_nom=100,
-            p_min_pu=-1,
-            marginal_cost=20,
-        )
-        n.add(
-            "Link",
-            "meter",
-            bus0="grid",
-            bus1="B1",
-            p_nom=6,
-            p_min_pu=-1,
-            eh_role="grid_import",
-        )
+        n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=100, p_min_pu=-1, marginal_cost=20)
+        n.add("Link", "meter", bus0="grid", bus1="B1", p_nom=6, p_min_pu=-1, eh_role="grid_import")
         n.links_t.p_max_pu = pd.DataFrame({"meter": [1.0, 0.5]}, index=n.snapshots)
         n.snapshot_weightings.loc[:, "generators"] = [2, 1]
     elif case.profile == "energy-balance/1":
@@ -106,27 +61,12 @@ def evaluation_project(baseline, request):
         n.add("Bus", "prod")
         n.add("Carrier", ["product_shortfall"])
         n.add("Link", "unit", bus0="B1", bus1="prod", p_nom=3, efficiency=1.0)
-        n.add(
-            "Generator",
-            "__lost_prod",
-            bus="prod",
-            carrier="product_shortfall",
-            p_nom=100,
-            marginal_cost=1e4,
-            process_role="shortfall",
-        )
+        n.add("Generator", "__lost_prod", bus="prod", carrier="product_shortfall", p_nom=100,
+              marginal_cost=1e4, process_role="shortfall")
         n.add("Load", "delivery", bus="prod", p_set=5.0)
         n.snapshot_weightings.loc[:, :] = 1.0
     elif case.profile == "capacity/1":
-        n.add(
-            "Generator",
-            "G2",
-            bus="B1",
-            p_nom_extendable=True,
-            p_nom_max=3,
-            capital_cost=1,
-            marginal_cost=0,
-        )
+        n.add("Generator", "G2", bus="B1", p_nom_extendable=True, p_nom_max=3, capital_cost=1, marginal_cost=0)
         n.loads_t.p_set = pd.DataFrame({"L1": [5, 7]}, index=n.snapshots)
     elif case.profile == "bus-price/1":
         n.add("Generator", "G2", bus="B1", p_nom=20, marginal_cost=30)
@@ -140,17 +80,9 @@ def evaluation_project(baseline, request):
         n.snapshot_weightings.loc[:, "generators"] = [2, 1]
         if case.profile == "network-emissions/1":
             n.add("Carrier", "clean", co2_emissions=0)
-            n.add(
-                "Generator", "G2", bus="B1", p_nom=20, marginal_cost=50, carrier="clean"
-            )
-            n.add(
-                "GlobalConstraint",
-                "co2",
-                type="primary_energy",
-                carrier_attribute="co2_emissions",
-                sense="<=",
-                constant=6,
-            )
+            n.add("Generator", "G2", bus="B1", p_nom=20, marginal_cost=50, carrier="clean")
+            n.add("GlobalConstraint", "co2", type="primary_energy", carrier_attribute="co2_emissions",
+                  sense="<=", constant=6)
     elif case.profile == "curtailment/1":
         n.generators_t.p_max_pu = pd.DataFrame({"G1": [1.0, 0.5]}, index=n.snapshots)
         n.loads_t.p_set = pd.DataFrame({"L1": [5, 7]}, index=n.snapshots)
@@ -172,9 +104,7 @@ def evaluation_project(baseline, request):
         n.set_snapshots(pd.date_range("2026-01-01", periods=3, freq="h"))
         n.generators.at["G1", "carrier"] = "wind"
         n.add("Generator", "G2", bus="B1", p_nom=10, marginal_cost=5, carrier="wind")
-        n.generators_t.p_max_pu = pd.DataFrame(
-            {"G2": [0.5, 0.5, 0.2]}, index=n.snapshots
-        )
+        n.generators_t.p_max_pu = pd.DataFrame({"G2": [0.5, 0.5, 0.2]}, index=n.snapshots)
         n.loads_t.p_set = pd.DataFrame({"L1": [6, 8, 4]}, index=n.snapshots)
         n.snapshot_weightings.loc[:, "generators"] = [2, 1, 3]
     elif case.profile.startswith("storage-") or case.fault == "battery":
@@ -184,38 +114,19 @@ def evaluation_project(baseline, request):
         n.snapshot_weightings.loc[:, "stores"] = [2, 1, 1]
         n.snapshot_weightings.loc[:, "generators"] = [3, 4, 5]
         n.snapshot_weightings.loc[:, "objective"] = [1, 3, 1]
-        n.add(
-            "StorageUnit",
-            "Battery",
-            bus="B1",
-            p_nom=10,
-            max_hours=2,
-            carrier="battery",
-            efficiency_store=0.8,
-            efficiency_dispatch=0.5,
-            state_of_charge_initial=0,
-            cyclic_state_of_charge=False,
-            capital_cost=3,
-        )
-        n.storage_units_t.marginal_cost = pd.DataFrame(
-            {"Battery": [99, 2, 4]}, index=n.snapshots
-        )
-        n.storage_units_t.marginal_cost_storage = pd.DataFrame(
-            {"Battery": [0.5, 1, 7]}, index=n.snapshots
-        )
+        n.add("StorageUnit", "Battery", bus="B1", p_nom=10, max_hours=2, carrier="battery",
+              efficiency_store=0.8, efficiency_dispatch=0.5,
+              state_of_charge_initial=0, cyclic_state_of_charge=False, capital_cost=3)
+        n.storage_units_t.marginal_cost = pd.DataFrame({"Battery": [99, 2, 4]}, index=n.snapshots)
+        n.storage_units_t.marginal_cost_storage = pd.DataFrame({"Battery": [0.5, 1, 7]}, index=n.snapshots)
     else:
         n.loads_t.p_set = pd.DataFrame({"L1": [5, 7]}, index=n.snapshots)
         n.snapshot_weightings.loc[:, "generators"] = [2, 1]
         n.snapshot_weightings.loc[:, "objective"] = [2, 1]
         if case.profile.startswith("network-"):
             n.generators.at["G1", "p_max_pu"] = 0.25
-            n.add(
-                "Generator", "G2", bus="B1", p_nom=10, marginal_cost=20, capital_cost=5
-            )
-    assert n.optimize(solver_name="highs", include_objective_constant=False) == (
-        "ok",
-        "optimal",
-    )
+            n.add("Generator", "G2", bus="B1", p_nom=10, marginal_cost=20, capital_cost=5)
+    assert n.optimize(solver_name="highs", include_objective_constant=False) == ("ok", "optimal")
     ctx.solver_state.update(status="completed", condition="optimal")
     workflow_tools._record_solve_inputs(n, ctx.solver_state["solver_config"])
     if case.profile == "bus-price/1":
@@ -230,19 +141,9 @@ def evaluation_project(baseline, request):
         from tests.test_investment_assurance import hand, store
 
         def report(payload):
-            hand(
-                payload,
-                equity=[-100.0, 150.0],
-                project=[-100.0, 175.0],
-                coe=0.25,
-                wacc=0.25,
-            )
+            hand(payload, equity=[-100.0, 150.0], project=[-100.0, 175.0], coe=0.25, wacc=0.25)
             payload["years"], payload["price_basis"] = payload["years"][:2], "nominal"
-            payload["lcoe_inputs"] = {
-                "energy_mwh": [0.0, 10.0],
-                "value": [0.0, 125.0],
-                "inflation": 0.25,
-            }
+            payload["lcoe_inputs"] = {"energy_mwh": [0.0, 10.0], "value": [0.0, 125.0], "inflation": 0.25}
             payload["lcoe_nominal_per_mwh"], payload["lcoe_real_per_mwh"] = 10.0, 8.0
 
         store(ctx, report)
@@ -267,27 +168,13 @@ def pilot_harness(client, monkeypatch):
 def run_case(case, ctx, harness, provider, node, mode):
     options = {"message": case.question}
     if case.fault not in ("golden", "basis"):
-        scope = {
-            "version": 1,
-            "profile": case.profile,
-            "project_id": ctx.project_uuid,
-            "entity_id": case.entity,
-            **(
-                {"component_class": SCOPE_CLASS[case.profile]}
-                if case.profile in SCOPE_CLASS
-                else {}
-            ),
-            "retain": False,
-            "metrics": list(case.expected) + list(case.unavailable),
-        }
+        scope = {"version": 1, "profile": case.profile, "project_id": ctx.project_uuid,
+                 "entity_id": case.entity,
+                 **({"component_class": SCOPE_CLASS[case.profile]} if case.profile in SCOPE_CLASS else {}),
+                 "retain": False, "metrics": list(case.expected) + list(case.unavailable)}
         if "cost" in case.profile:
-            scope["cost_basis"] = {
-                "currency": "EUR",
-                "price_year": 2026,
-                "annual_fixed_cost_fraction": 0.5
-                if case.profile.startswith("storage-")
-                else 1,
-            }
+            scope["cost_basis"] = {"currency": "EUR", "price_year": 2026,
+                                   "annual_fixed_cost_fraction": 0.5 if case.profile.startswith("storage-") else 1}
         options["checked_scope"] = scope
     response = harness.request(provider, **options)
     assert response.status_code == 200
@@ -323,12 +210,8 @@ def test_pilot_case(case, evaluation_project, pilot_harness, request):
         from services import chat_tools, project_registry
 
         with chat_tools._acting() as (db, user):
-            project = project_registry.resolve_project(
-                db, user, evaluation_project.project_uuid
-            )
-        (
-            project_registry.project_dir(project) / "network.nc"
-        ).unlink()  # no saved project
+            project = project_registry.resolve_project(db, user, evaluation_project.project_uuid)
+        (project_registry.project_dir(project) / "network.nc").unlink()  # no saved project
     elif case.fault == "missing" and case.profile == "copt-screening/2":
         n.generators.at["thermal1", "outage_rate_value"] = 1.5  # no usable outage rate
     elif case.fault == "missing" and invested:
@@ -339,12 +222,8 @@ def test_pilot_case(case, evaluation_project, pilot_harness, request):
     elif case.fault == "missing" and case.profile == "bus-price/1":
         n.buses_t.marginal_price.loc[:, "B1"] = float("nan")
     elif case.fault == "missing" and case.profile.startswith("lost-"):
-        evaluation_project.solver_state["last_lost_load"]["lost_load_t"].iloc[1, 0] = (
-            float("nan")
-        )
-    elif case.fault == "missing" and case.profile.endswith(
-        ("-loading/1", "-loading/2")
-    ):
+        evaluation_project.solver_state["last_lost_load"]["lost_load_t"].iloc[1, 0] = float("nan")
+    elif case.fault == "missing" and case.profile.endswith(("-loading/1", "-loading/2")):
         n.lines_t.p0.loc[:, "L12"] = float("nan")
     elif case.fault == "missing":
         table = n.storage_units_t.p_dispatch if storage else n.generators_t.p
@@ -364,18 +243,12 @@ def test_pilot_case(case, evaluation_project, pilot_harness, request):
         elif case.fault == "narrative":
             draft["narrative"] = UNSAFE
 
-    provider = NumericalProvider(
-        {metric: value[0] for metric, value in case.expected.items()}, mutate=corrupt
-    )
+    provider = NumericalProvider({metric: value[0] for metric, value in case.expected.items()}, mutate=corrupt)
     # Invalid drafts still need plausible correct base values before mutation.
     if case.fault in ("value", "unit", "formula", "source", "omit", "narrative"):
         golden = next(c for c in GOLDEN_CASES if c.profile == case.profile)
-        provider.values = {
-            metric: value[0] for metric, value in golden.expected.items()
-        }
-    result = run_case(
-        case, evaluation_project, pilot_harness, provider, request.node, "deterministic"
-    )
+        provider.values = {metric: value[0] for metric, value in golden.expected.items()}
+    result = run_case(case, evaluation_project, pilot_harness, provider, request.node, "deterministic")
     if case.clarification:
         assert not provider.requests
     assert not result["unchecked_publication"]
@@ -386,32 +259,16 @@ def live_meter():
     return LiveBudget()
 
 
-@pytest.mark.skipif(
-    os.environ.get("PYPSA_GUI_PILOT_EVALUATION_LIVE") != "1",
-    reason="Explicit pilot-evaluation live opt-in required",
-)
+@pytest.mark.skipif(os.environ.get("PYPSA_GUI_PILOT_EVALUATION_LIVE") != "1", reason="Explicit pilot-evaluation live opt-in required")
 @pytest.mark.parametrize("case", GOLDEN_CASES, ids=lambda case: case.id)
 def test_live_pilot_case(case, evaluation_project, pilot_harness, request, live_meter):
     from harness.providers.pilot_evaluation import bounded_provider
-
     key = os.environ.get("PYPSA_GUI_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY")
     assert key, "Live credential unavailable"
     model = os.environ.get("PYPSA_GUI_PILOT_EVALUATION_MODEL", "gpt-6.1-sol")
-    profile = llm_config.LLMProfile(
-        id="pilot-evaluation",
-        label="Disposable pilot evaluation",
-        preset="openai",
-        wire="openai",
-        base_url=None,
-        model=model,
-        tools=False,
-        vision=False,
-        auth="bearer",
-        fallback_model=None,
-        max_output_tokens=LiveBudget.PER_REQUEST_OUTPUT,
-    )
+    profile = llm_config.LLMProfile(id="pilot-evaluation", label="Disposable pilot evaluation",
+        preset="openai", wire="openai", base_url=None, model=model, tools=False, vision=False,
+        auth="bearer", fallback_model=None, max_output_tokens=LiveBudget.PER_REQUEST_OUTPUT)
     llm_config.save_profiles([profile], profile.id)
     with bounded_provider(key, live_meter) as provider:
-        run_case(
-            case, evaluation_project, pilot_harness, provider, request.node, "live"
-        )
+        run_case(case, evaluation_project, pilot_harness, provider, request.node, "live")

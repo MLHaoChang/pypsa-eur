@@ -48,7 +48,6 @@ everything else) and asserts the value NOW appears in both sinks — proving
 the first test's green run is actually caused by the widening, not by
 coincidence.
 """
-
 from __future__ import annotations
 
 import json
@@ -90,13 +89,8 @@ class _FakeFinalMessage:
 
 
 class _FakeUsage:
-    def __init__(
-        self,
-        input_tokens=5,
-        output_tokens=5,
-        cache_read_input_tokens=0,
-        cache_creation_input_tokens=0,
-    ):
+    def __init__(self, input_tokens=5, output_tokens=5,
+                 cache_read_input_tokens=0, cache_creation_input_tokens=0):
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
         self.cache_read_input_tokens = cache_read_input_tokens
@@ -188,9 +182,8 @@ def fake_anthropic_module(monkeypatch):
 SECRET = "qzB7nR3tY0pLxK9mWs2VhC8u"
 
 
-def _drive_one_turn(
-    tmp_projects_dir, install_network, fake_anthropic_module, monkeypatch
-):
+def _drive_one_turn(tmp_projects_dir, install_network, fake_anthropic_module,
+                     monkeypatch):
     """
     Shared drive: plant the non-pattern managed key, then run ONE
     `chat_service.run_turn` whose first attempt fails carrying the secret
@@ -222,9 +215,8 @@ def _drive_one_turn(
     session = chat_service.ChatSession()
     success = (
         [_FakeStreamEvent("text", text="noted.")],
-        _FakeFinalMessage(
-            content=[_FakeBlock("text", text="noted.")], usage=_FakeUsage()
-        ),
+        _FakeFinalMessage(content=[_FakeBlock("text", text="noted.")],
+                          usage=_FakeUsage()),
     )
     # A realistic transient-upstream shape: a gateway/proxy 500 whose body
     # echoes back the credential it rejected. rate_limited is RETRYABLE
@@ -276,7 +268,6 @@ def _drive_one_turn(
     # the same proof. The sanitiser is `_redact_for_persist` inside
     # `eventlog.record`, applied to every event before the write.
     from harness import eventlog
-
     pending_path = eventlog.path_for(session)
     pending_text = (
         pending_path.read_text(encoding="utf-8") if pending_path.exists() else ""
@@ -290,17 +281,11 @@ def _drive_one_turn(
 
 
 def test_non_pattern_secret_is_scrubbed_from_log_and_chat_jsonl(
-    tmp_projects_dir,
-    install_network,
-    fake_anthropic_module,
-    monkeypatch,
+    tmp_projects_dir, install_network, fake_anthropic_module, monkeypatch,
 ):
     """THE PROOF (module docstring). Both real sinks must be clean."""
     log_text, chat_text, pending_text = _drive_one_turn(
-        tmp_projects_dir,
-        install_network,
-        fake_anthropic_module,
-        monkeypatch,
+        tmp_projects_dir, install_network, fake_anthropic_module, monkeypatch,
     )
 
     assert SECRET not in pending_text, (
@@ -322,10 +307,7 @@ def test_non_pattern_secret_is_scrubbed_from_log_and_chat_jsonl(
 
 
 def test_without_the_value_substitution_widening_the_same_secret_leaks(
-    tmp_projects_dir,
-    install_network,
-    fake_anthropic_module,
-    monkeypatch,
+    tmp_projects_dir, install_network, fake_anthropic_module, monkeypatch,
 ):
     """
     THE DISCRIMINATION (module docstring). Disable ONLY the value-
@@ -345,10 +327,7 @@ def test_without_the_value_substitution_widening_the_same_secret_leaks(
     )
 
     log_text, chat_text, pending_text = _drive_one_turn(
-        tmp_projects_dir,
-        install_network,
-        fake_anthropic_module,
-        monkeypatch,
+        tmp_projects_dir, install_network, fake_anthropic_module, monkeypatch,
     )
 
     assert SECRET in pending_text, (
@@ -441,10 +420,8 @@ def test_the_durable_path_is_never_weaker_than_the_log(monkeypatch):
     for_log = redaction.redact_for_log(text)
     for_persist = redaction.redact_secrets_in_str(text)
 
-    for name, out in (
-        ("redact_for_log", for_log),
-        ("redact_secrets_in_str", for_persist),
-    ):
+    for name, out in (("redact_for_log", for_log),
+                      ("redact_secrets_in_str", for_persist)):
         assert "shortk" not in out, f"{name} leaked the live key: {out}"
         assert "hunter2secret" not in out, f"{name} leaked a password: {out}"
         assert "glpat-UNMANAGED-abcdef123456" not in out, (

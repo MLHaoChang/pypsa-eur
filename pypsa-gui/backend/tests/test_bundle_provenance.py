@@ -11,7 +11,6 @@ export/import and Save-As carry it, but snapshots do not, so restoring an older
 snapshot never deletes runs recorded after it. `experiments/` stays out of every
 list: its plans name other case projects' ids.
 """
-
 import io
 import json
 import zipfile
@@ -36,17 +35,14 @@ def test_the_lists_name_the_writers_files():
     assert CASE in projects._FORK_SKIPPED_FILES
     assert CASE in forks.SKIPPED
     assert projects._HISTORY_DIRS == ("run_evidence",)
-    assert (
-        run_evidence._evidence_path(projects.PROJECTS_DIR / "x", "r").parent.name
-        == projects._HISTORY_DIRS[0]
-    )
+    assert run_evidence._evidence_path(
+        projects.PROJECTS_DIR / "x", "r").parent.name == projects._HISTORY_DIRS[0]
     assert not set(projects._HISTORY_DIRS) & set(projects._BUNDLE_DIRS)
     assert "experiments" not in projects._BUNDLE_DIRS + projects._HISTORY_DIRS
 
 
 def test_a_bundle_round_trip_carries_the_case_record_and_run_evidence(
-    client, api_project, project_storage_dir
-):
+        client, api_project, project_storage_dir):
     name = api_project("prov-export")
     _write_case_and_evidence(project_storage_dir(name))
     r = client.get(f"/api/projects/{name}/bundle")
@@ -54,10 +50,8 @@ def test_a_bundle_round_trip_carries_the_case_record_and_run_evidence(
     members = set(zipfile.ZipFile(io.BytesIO(r.content)).namelist())
     assert {CASE, "run_evidence/run-1/manifest.json"} <= members, members
 
-    r = client.post(
-        "/api/projects/import_bundle?name=prov_imported",
-        files={"file": ("p.pypsaproj.zip", r.content, "application/zip")},
-    )
+    r = client.post("/api/projects/import_bundle?name=prov_imported",
+                    files={"file": ("p.pypsaproj.zip", r.content, "application/zip")})
     assert r.status_code in (200, 201), r.text
     imported = r.json().get("imported") or r.json().get("name") or "prov_imported"
     d = project_storage_dir(imported)
@@ -66,8 +60,7 @@ def test_a_bundle_round_trip_carries_the_case_record_and_run_evidence(
 
 
 def test_a_snapshot_restores_the_case_record_but_never_rolls_back_evidence(
-    client, api_project, project_storage_dir
-):
+        client, api_project, project_storage_dir):
     name = api_project("prov-snapshot")
     d = project_storage_dir(name)
     _write_case_and_evidence(d)
@@ -92,10 +85,8 @@ def test_a_snapshot_restores_the_case_record_but_never_rolls_back_evidence(
 def test_a_scenario_fork_inherits_neither(client, api_project, project_storage_dir):
     name = api_project("prov-parent")
     _write_case_and_evidence(project_storage_dir(name))
-    r = client.post(
-        f"/api/projects/{name}/scenarios",
-        json={"name": "prov-parent_child", "description": "x"},
-    )
+    r = client.post(f"/api/projects/{name}/scenarios",
+                    json={"name": "prov-parent_child", "description": "x"})
     assert r.status_code in (200, 201), r.text
     child = project_storage_dir(r.json().get("name") or "prov-parent_child")
     assert (child / "network.nc").exists()

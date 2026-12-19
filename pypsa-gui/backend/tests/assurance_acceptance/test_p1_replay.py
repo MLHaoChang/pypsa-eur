@@ -41,14 +41,8 @@ def private_store(tmp_path, monkeypatch):
 def owner():
     user_id = uuid.uuid4()
     with db_session.SessionLocal() as db:
-        db.add(
-            User(
-                id=user_id,
-                email=f"{user_id}@replay.test",
-                status="active",
-                created_at=datetime.now(UTC),
-            )
-        )
+        db.add(User(id=user_id, email=f"{user_id}@replay.test", status="active",
+                    created_at=datetime.now(UTC)))
         db.commit()
     yield str(user_id)
     with db_session.SessionLocal() as db:
@@ -58,20 +52,12 @@ def owner():
 
 
 def record(owner, kind, version, **extra):
-    return {
-        "version": 1,
-        "record_kind": kind,
-        "owner_id": owner,
-        "expires_at": time.time() + 3600,
-        "note": f"v{version}",
-        **extra,
-    }
+    return {"version": 1, "record_kind": kind, "owner_id": owner,
+            "expires_at": time.time() + 3600, "note": f"v{version}", **extra}
 
 
 def path_of(owner, record_id):
-    return (
-        app_paths.app_data_dir() / "assistant_assurance" / owner / f"{record_id}.json"
-    )
+    return app_paths.app_data_dir() / "assistant_assurance" / owner / f"{record_id}.json"
 
 
 def unavailable(owner, record_id, kind):
@@ -156,9 +142,7 @@ def test_a_record_with_no_mark_is_unavailable(owner, kind):
 
 
 @pytest.mark.parametrize("kind", MUTABLE)
-def test_a_crash_after_the_mark_commit_never_accepts_the_old_file(
-    owner, kind, monkeypatch
-):
+def test_a_crash_after_the_mark_commit_never_accepts_the_old_file(owner, kind, monkeypatch):
     rid = str(uuid.uuid4())
     records.save(record(owner, kind, 1), rid)
     real = records.os.replace
@@ -231,10 +215,8 @@ def test_the_sweep_drops_marks_with_their_records(owner):
     expired = str(uuid.uuid4())
     records.save(record(owner, "ui_action", 1, expires_at=time.time() + 1), expired)
     reserved = str(uuid.uuid4())
-    records.save(
-        record(owner, "operation", 1, outcome="reserved", expires_at=time.time() + 1),
-        reserved,
-    )
+    records.save(record(owner, "operation", 1, outcome="reserved",
+                        expires_at=time.time() + 1), reserved)
     age(path_of(owner, expired))
     age(path_of(owner, reserved))
     time.sleep(1.1)

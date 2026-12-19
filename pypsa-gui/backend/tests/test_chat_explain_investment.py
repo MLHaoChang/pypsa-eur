@@ -8,7 +8,6 @@ network built so that each outcome is reachable and unambiguous, plus the
 honesty properties: no verdict, no silent zero on an unsolved network, and
 reading notes that match the case.
 """
-
 from __future__ import annotations
 
 import json
@@ -24,9 +23,7 @@ from services import chat_tools_schema as S
 from services.results.sizing import BINDING_EXPLANATIONS
 
 
-def _sizing_network(
-    *, solve: bool = True, co2_cap: float | None = None
-) -> pypsa.Network:
+def _sizing_network(*, solve: bool = True, co2_cap: float | None = None) -> pypsa.Network:
     """
     One bus, four sizing outcomes.
 
@@ -42,46 +39,17 @@ def _sizing_network(
     n.add("Carrier", "wind")
     n.add("Carrier", "nuclear")
     n.add("Load", "L1", bus="B1", p_set=100.0)
-    n.add(
-        "Generator",
-        "wind1",
-        bus="B1",
-        carrier="wind",
-        p_nom_extendable=True,
-        capital_cost=10_000.0,
-        marginal_cost=0.0,
-        p_nom_max=40.0,
-    )
-    n.add(
-        "Generator",
-        "gas1",
-        bus="B1",
-        carrier="gas",
-        p_nom_extendable=True,
-        capital_cost=30_000.0,
-        marginal_cost=60.0,
-    )
-    n.add(
-        "Generator",
-        "nuclear1",
-        bus="B1",
-        carrier="nuclear",
-        p_nom_extendable=True,
-        capital_cost=900_000.0,
-        marginal_cost=5.0,
-    )
-    n.add(
-        "Generator", "diesel", bus="B1", carrier="gas", p_nom=30.0, marginal_cost=300.0
-    )
+    n.add("Generator", "wind1", bus="B1", carrier="wind", p_nom_extendable=True,
+          capital_cost=10_000.0, marginal_cost=0.0, p_nom_max=40.0)
+    n.add("Generator", "gas1", bus="B1", carrier="gas", p_nom_extendable=True,
+          capital_cost=30_000.0, marginal_cost=60.0)
+    n.add("Generator", "nuclear1", bus="B1", carrier="nuclear",
+          p_nom_extendable=True, capital_cost=900_000.0, marginal_cost=5.0)
+    n.add("Generator", "diesel", bus="B1", carrier="gas", p_nom=30.0,
+          marginal_cost=300.0)
     if co2_cap is not None:
-        n.add(
-            "GlobalConstraint",
-            "co2",
-            type="primary_energy",
-            carrier_attribute="co2_emissions",
-            sense="<=",
-            constant=co2_cap,
-        )
+        n.add("GlobalConstraint", "co2", type="primary_energy",
+              carrier_attribute="co2_emissions", sense="<=", constant=co2_cap)
     if solve:
         n.optimize(solver_name="highs")
     return n
@@ -115,15 +83,12 @@ def test_investment_enum_matches_the_sizeable_classes():
 # ── The classification ─────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize(
-    "name,expected",
-    [
-        ("wind1", "at_upper_bound"),
-        ("gas1", "interior"),
-        ("nuclear1", "not_built"),
-        ("diesel", "not_extendable"),
-    ],
-)
+@pytest.mark.parametrize("name,expected", [
+    ("wind1", "at_upper_bound"),
+    ("gas1", "interior"),
+    ("nuclear1", "not_built"),
+    ("diesel", "not_extendable"),
+])
 def test_binding_constraint_classification(name, expected, install_network):
     install_network(_sizing_network())
     out = T.explain_investment("Generator", name)
@@ -217,9 +182,8 @@ def test_a_binding_co2_cap_and_its_shadow_price_travel_with_the_asset(install_ne
     caps = out["system_signals"]["co2_caps"]
     assert caps, "an active CO2 cap must be reported"
     assert "shadow_price_eur_per_tCO2" in caps[0]
-    assert any("CO2 cap binds" in note for note in out["reading_notes"]), (
+    assert any("CO2 cap binds" in note for note in out["reading_notes"]), \
         "a binding cap must be called out — its shadow price is part of the economics"
-    )
 
 
 def test_a_buses_with_no_lines_says_so_rather_than_blaming_the_duals(install_network):
@@ -245,11 +209,10 @@ def test_missing_duals_are_reported_as_unknown_not_as_uncongested(install_networ
     n = _sizing_network(solve=False)
     n.add("Bus", "B2")
     n.add("Line", "l1", bus0="B1", bus1="B2", x=0.1, r=0.01, s_nom=500.0)
-    n.optimize(solver_name="highs")  # no assign_all_duals
+    n.optimize(solver_name="highs")           # no assign_all_duals
     install_network(n)
-    congestion = T.explain_investment("Generator", "gas1")["system_signals"][
-        "congestion"
-    ]
+    congestion = T.explain_investment(
+        "Generator", "gas1")["system_signals"]["congestion"]
     assert congestion["lines"] == []
     assert "duals" in congestion["note"].lower()
 
@@ -261,9 +224,8 @@ def test_a_solved_uncongested_network_says_nothing_binds(install_network):
     n.add("Line", "l1", bus0="B1", bus1="B2", x=0.1, r=0.01, s_nom=500.0)
     n.optimize(solver_name="highs", assign_all_duals=True)
     install_network(n)
-    congestion = T.explain_investment("Generator", "gas1")["system_signals"][
-        "congestion"
-    ]
+    congestion = T.explain_investment(
+        "Generator", "gas1")["system_signals"]["congestion"]
     assert congestion["lines"] == []
     assert "no line at this asset" in congestion["note"]
 
@@ -279,32 +241,20 @@ def test_a_binding_line_out_of_the_asset_bus_is_reported(install_network):
     n.add("Bus", "cheap")
     n.add("Bus", "demand")
     # 20 MW of wire between 100 MW of demand and the cheap side: it binds.
-    n.add("Line", "corridor", bus0="cheap", bus1="demand", x=0.1, r=0.01, s_nom=20.0)
+    n.add("Line", "corridor", bus0="cheap", bus1="demand", x=0.1, r=0.01,
+          s_nom=20.0)
     n.add("Load", "L1", bus="demand", p_set=100.0)
-    n.add(
-        "Generator",
-        "cheap_gen",
-        bus="cheap",
-        p_nom_extendable=True,
-        capital_cost=1_000.0,
-        marginal_cost=1.0,
-    )
-    n.add(
-        "Generator",
-        "local_gen",
-        bus="demand",
-        p_nom_extendable=True,
-        capital_cost=5_000.0,
-        marginal_cost=90.0,
-    )
+    n.add("Generator", "cheap_gen", bus="cheap", p_nom_extendable=True,
+          capital_cost=1_000.0, marginal_cost=1.0)
+    n.add("Generator", "local_gen", bus="demand", p_nom_extendable=True,
+          capital_cost=5_000.0, marginal_cost=90.0)
     # `assign_all_duals` is what writes lines_t.mu_upper — the real solver
     # path sets it, and without it there are no congestion duals to read.
     n.optimize(solver_name="highs", assign_all_duals=True)
     install_network(n)
 
-    congestion = T.explain_investment("Generator", "cheap_gen")["system_signals"][
-        "congestion"
-    ]
+    congestion = T.explain_investment(
+        "Generator", "cheap_gen")["system_signals"]["congestion"]
     assert congestion["lines"], "the binding corridor out of this bus must be reported"
     assert congestion["lines"][0]["name"] == "corridor"
     assert congestion["lines"][0]["binding_hours"] > 0
@@ -320,30 +270,17 @@ def test_congestion_is_filtered_to_the_asset_own_buses(install_network):
     n.add("Line", "ab", bus0="a", bus1="b", x=0.1, r=0.01, s_nom=20.0)
     n.add("Line", "bc", bus0="b", bus1="c", x=0.1, r=0.01, s_nom=1000.0)
     n.add("Load", "L1", bus="b", p_set=100.0)
-    n.add(
-        "Generator",
-        "on_a",
-        bus="a",
-        p_nom_extendable=True,
-        capital_cost=1_000.0,
-        marginal_cost=1.0,
-    )
-    n.add(
-        "Generator",
-        "on_c",
-        bus="c",
-        p_nom_extendable=True,
-        capital_cost=5_000.0,
-        marginal_cost=90.0,
-    )
+    n.add("Generator", "on_a", bus="a", p_nom_extendable=True,
+          capital_cost=1_000.0, marginal_cost=1.0)
+    n.add("Generator", "on_c", bus="c", p_nom_extendable=True,
+          capital_cost=5_000.0, marginal_cost=90.0)
     n.optimize(solver_name="highs", assign_all_duals=True)
     install_network(n)
 
     named = {
         r["name"]
-        for r in T.explain_investment("Generator", "on_c")["system_signals"][
-            "congestion"
-        ]["lines"]
+        for r in T.explain_investment("Generator", "on_c")[
+            "system_signals"]["congestion"]["lines"]
     }
     assert "ab" not in named, "a line at another bus is not this asset's evidence"
 

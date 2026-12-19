@@ -12,7 +12,6 @@ Two traps, both found in review before implementation:
     without an opt-out `ensure_schema(url)` migrates a DIFFERENT database than
     the one it was handed — under pytest, conftest's in-memory one.
 """
-
 from pathlib import Path
 
 from sqlalchemy import create_engine, inspect
@@ -178,9 +177,7 @@ def test_migrated_schema_matches_the_model_schema(tmp_path):
 
             m_pk = sorted(migrated.get_pk_constraint(table)["constrained_columns"])
             s_pk = sorted(model.get_pk_constraint(table)["constrained_columns"])
-            assert m_pk == s_pk, (
-                f"{table}: primary key drift, migrated={m_pk} models={s_pk}"
-            )
+            assert m_pk == s_pk, f"{table}: primary key drift, migrated={m_pk} models={s_pk}"
 
             m_fks = {
                 (tuple(sorted(fk["constrained_columns"])), fk["referred_table"])
@@ -195,12 +192,9 @@ def test_migrated_schema_matches_the_model_schema(tmp_path):
             )
 
             def _index_and_unique_cols(insp, tbl):
-                cols = {
-                    tuple(sorted(ix["column_names"])) for ix in insp.get_indexes(tbl)
-                }
+                cols = {tuple(sorted(ix["column_names"])) for ix in insp.get_indexes(tbl)}
                 cols |= {
-                    tuple(sorted(uc["column_names"]))
-                    for uc in insp.get_unique_constraints(tbl)
+                    tuple(sorted(uc["column_names"])) for uc in insp.get_unique_constraints(tbl)
                 }
                 return cols
 
@@ -265,13 +259,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     from sqlalchemy.orm import sessionmaker
 
     import local_bootstrap
-    from db.models import (
-        LibraryItem,
-        OrgMembership,
-        Organization,
-        Project,
-        ProjectMembership,
-    )
+    from db.models import LibraryItem, OrgMembership, Organization, Project, ProjectMembership
     from db.models import Session as SessionRow
     from db.models import SolveJobRow, User
     from db.session import enable_sqlite_foreign_keys
@@ -298,7 +286,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     # 0018 adds the live-fetch budget tables (SCU 05 L4 PR4b2): new tables
     # and triggers, no backfill.
     NEW_TABLE_NAME = "live_fetch_usage"
-    NEW_COLUMN = None  # (table, column) or None
+    NEW_COLUMN = None      # (table, column) or None
     # The value every pre-existing row reads after the upgrade: None for a
     # column with no backfill (0006, 0011), "editor" for 0016 (its server
     # default keeps every existing member an editor), false for 0017.
@@ -307,13 +295,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     # and a QUEUED job row surviving the migration is the thing that matters —
     # a restart restores those rows into the in-memory queue.
     PRE_EXISTING_TABLES = [
-        "organizations",
-        "users",
-        "org_memberships",
-        "projects",
-        "sessions",
-        "solve_jobs",
-        "library_items",
+        "organizations", "users", "org_memberships", "projects", "sessions", "solve_jobs", "library_items",
         "project_memberships",
     ]
 
@@ -334,9 +316,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
                 name: [
                     dict(row)
                     for row in conn.execute(
-                        select(md.tables[name]).order_by(
-                            *md.tables[name].primary_key.columns
-                        )
+                        select(md.tables[name]).order_by(*md.tables[name].primary_key.columns)
                     ).mappings()
                 ]
                 for name in table_names
@@ -348,9 +328,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     script = ScriptDirectory.from_config(cfg)
     head_id = script.get_current_head()
     predecessor = script.get_revision(head_id).down_revision
-    assert predecessor is not None, (
-        "chain has only one revision — nothing to seed as 'predecessor'"
-    )
+    assert predecessor is not None, "chain has only one revision — nothing to seed as 'predecessor'"
 
     # 1+2: a fresh SQLite DB, brought to the schema as it stood immediately
     # before the migration under test, via the real chain.
@@ -381,159 +359,94 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
             values = {}
             for column in obj.__table__.columns:
                 if column.key not in table.c:
-                    continue  # added by the migration under test
+                    continue                    # added by the migration under test
                 value = getattr(obj, column.key, None)
                 if value is None and column.server_default is not None:
-                    continue  # an unset ORM default: the DB fills it
-                values[column.key] = (
-                    value.hex if isinstance(value, uuid.UUID) else value
-                )
+                    continue                    # an unset ORM default: the DB fills it
+                values[column.key] = value.hex if isinstance(value, uuid.UUID) else value
             conn.execute(table.insert().values(**values))
 
     org_id, user_id = uuid.uuid4(), uuid.uuid4()
     project1_id, project2_id = uuid.uuid4(), uuid.uuid4()
     now = datetime.now(tz=timezone.utc)
     with engine.begin() as conn:
-        _seed(
-            conn,
-            [
-                Organization(id=org_id, name="Predecessor Org", created_at=now),
-                User(
-                    id=user_id,
-                    email="predecessor-seed@example.com",
-                    password_hash=None,
-                    status="active",
-                    is_super_admin=False,
-                    created_at=now,
-                ),
-            ],
-        )
-        _seed(
-            conn,
-            [
-                # role="admin" — the pairing `project_acl` actually needs.
-                OrgMembership(
-                    id=uuid.uuid4(), user_id=user_id, org_id=org_id, role="admin"
-                ),
-                # Two projects, both with a real `created_by` FK. A fabricated
-                # one would be rejected outright: `enable_sqlite_foreign_keys`
-                # above turns SQLite's FK enforcement on for this connection.
-                Project(
-                    id=project1_id,
-                    org_id=org_id,
-                    name="Project One",
-                    created_by=user_id,
-                    storage_path="predecessor-org/project-one",
-                    created_at=now,
-                    updated_at=now,
-                ),
-                Project(
-                    id=project2_id,
-                    org_id=org_id,
-                    name="Project Two",
-                    created_by=user_id,
-                    storage_path="predecessor-org/project-two",
-                    created_at=now,
-                    updated_at=now,
-                ),
-            ],
-        )
+        _seed(conn, [
+            Organization(id=org_id, name="Predecessor Org", created_at=now),
+            User(
+                id=user_id, email="predecessor-seed@example.com", password_hash=None,
+                status="active", is_super_admin=False, created_at=now,
+            ),
+        ])
+        _seed(conn, [
+            # role="admin" — the pairing `project_acl` actually needs.
+            OrgMembership(id=uuid.uuid4(), user_id=user_id, org_id=org_id, role="admin"),
+            # Two projects, both with a real `created_by` FK. A fabricated
+            # one would be rejected outright: `enable_sqlite_foreign_keys`
+            # above turns SQLite's FK enforcement on for this connection.
+            Project(
+                id=project1_id, org_id=org_id, name="Project One", created_by=user_id,
+                storage_path="predecessor-org/project-one", created_at=now, updated_at=now,
+            ),
+            Project(
+                id=project2_id, org_id=org_id, name="Project Two", created_by=user_id,
+                storage_path="predecessor-org/project-two", created_at=now, updated_at=now,
+            ),
+        ])
         session_live_id, session_expired_id, session_revoked_id = (
-            uuid.uuid4(),
-            uuid.uuid4(),
-            uuid.uuid4(),
+            uuid.uuid4(), uuid.uuid4(), uuid.uuid4(),
         )
-        _seed(
-            conn,
-            [
-                # Live: not revoked, expiry in the future. `active_project_id` is
-                # the column CLAUDE.md flags as the one test harnesses forget —
-                # populated here (pointed at a real project, so the FK is real)
-                # precisely because it's `None` on every row in the real 0004-era
-                # fixture this test replaces; the generated version now covers a
-                # case that database never did.
-                SessionRow(
-                    id=session_live_id,
-                    user_id=user_id,
-                    token_hash=uuid.uuid4().hex + uuid.uuid4().hex,
-                    expires_at=now + timedelta(hours=8),
-                    revoked_at=None,
-                    active_project_id=project1_id,
-                ),
-                # Expired: not revoked, expiry already in the past. Distinct
-                # `expires_at` null-ness/value from the live row.
-                SessionRow(
-                    id=session_expired_id,
-                    user_id=user_id,
-                    token_hash=uuid.uuid4().hex + uuid.uuid4().hex,
-                    expires_at=now - timedelta(hours=2),
-                    revoked_at=None,
-                    active_project_id=None,
-                ),
-                # Revoked: `revoked_at` set (before its natural expiry), the one
-                # nullable column with genuinely different content across all
-                # three rows.
-                SessionRow(
-                    id=session_revoked_id,
-                    user_id=user_id,
-                    token_hash=uuid.uuid4().hex + uuid.uuid4().hex,
-                    expires_at=now + timedelta(hours=8),
-                    revoked_at=now - timedelta(hours=1),
-                    active_project_id=None,
-                ),
-            ],
-        )
+        _seed(conn, [
+            # Live: not revoked, expiry in the future. `active_project_id` is
+            # the column CLAUDE.md flags as the one test harnesses forget —
+            # populated here (pointed at a real project, so the FK is real)
+            # precisely because it's `None` on every row in the real 0004-era
+            # fixture this test replaces; the generated version now covers a
+            # case that database never did.
+            SessionRow(
+                id=session_live_id, user_id=user_id,
+                token_hash=uuid.uuid4().hex + uuid.uuid4().hex,
+                expires_at=now + timedelta(hours=8), revoked_at=None,
+                active_project_id=project1_id,
+            ),
+            # Expired: not revoked, expiry already in the past. Distinct
+            # `expires_at` null-ness/value from the live row.
+            SessionRow(
+                id=session_expired_id, user_id=user_id,
+                token_hash=uuid.uuid4().hex + uuid.uuid4().hex,
+                expires_at=now - timedelta(hours=2), revoked_at=None,
+                active_project_id=None,
+            ),
+            # Revoked: `revoked_at` set (before its natural expiry), the one
+            # nullable column with genuinely different content across all
+            # three rows.
+            SessionRow(
+                id=session_revoked_id, user_id=user_id,
+                token_hash=uuid.uuid4().hex + uuid.uuid4().hex,
+                expires_at=now + timedelta(hours=8), revoked_at=now - timedelta(hours=1),
+                active_project_id=None,
+            ),
+        ])
         # One QUEUED job — the row `SolveQueue.restore` reads on boot, and the
         # one whose meaning 0007's new column carries.
-        _seed(
-            conn,
-            [
-                SolveJobRow(
-                    id=uuid.uuid4(),
-                    project_id="Project One",
-                    project_key=None,
-                    storage_dir=None,
-                    status="queued",
-                    enqueued_by_user_id=user_id,
-                    solver_config=None,
-                    enqueued_at=now,
-                ),
-            ],
-        )
-        _seed(
-            conn,
-            [
-                LibraryItem(
-                    id=uuid.uuid4(),
-                    org_id=org_id,
-                    kind="series",
-                    name="Existing curve",
-                    version=1,
-                    hash="a" * 64,
-                    path="existing/curve.json",
-                    meta_json='{"unit":"EUR/MWh"}',
-                    created_by=user_id,
-                    created_at=now,
-                )
-            ],
-        )
-        _seed(
-            conn,
-            [
-                ProjectMembership(
-                    id=uuid.uuid4(),
-                    project_id=project1_id,
-                    user_id=user_id,
-                    assigned_by=user_id,
-                    assigned_at=now,
-                )
-            ],
-        )
+        _seed(conn, [
+            SolveJobRow(
+                id=uuid.uuid4(), project_id="Project One", project_key=None,
+                storage_dir=None, status="queued", enqueued_by_user_id=user_id,
+                solver_config=None, enqueued_at=now,
+            ),
+        ])
+        _seed(conn, [LibraryItem(
+            id=uuid.uuid4(), org_id=org_id, kind='series', name='Existing curve',
+            version=1, hash='a' * 64, path='existing/curve.json', meta_json='{"unit":"EUR/MWh"}',
+            created_by=user_id, created_at=now,
+        )])
+        _seed(conn, [ProjectMembership(
+            id=uuid.uuid4(), project_id=project1_id, user_id=user_id,
+            assigned_by=user_id, assigned_at=now,
+        )])
 
     with engine.connect() as conn:
-        version_before = conn.execute(
-            text("SELECT version_num FROM alembic_version")
-        ).scalar()
+        version_before = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
     assert version_before == predecessor
 
     before = _dump_rows(engine, PRE_EXISTING_TABLES)
@@ -559,9 +472,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
         inspector = inspect(after_engine)
         table_names = set(inspector.get_table_names())
         if NEW_TABLE_NAME is not None:
-            assert NEW_TABLE_NAME in table_names, (
-                f"{NEW_TABLE_NAME} missing after upgrade to head"
-            )
+            assert NEW_TABLE_NAME in table_names, f"{NEW_TABLE_NAME} missing after upgrade to head"
         if NEW_COLUMN is not None:
             table, column = NEW_COLUMN
             assert column in {c["name"] for c in inspector.get_columns(table)}, (
@@ -569,9 +480,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
             )
 
         with after_engine.connect() as conn:
-            version_after = conn.execute(
-                text("SELECT version_num FROM alembic_version")
-            ).scalar()
+            version_after = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
         assert version_after == head_id
         assert version_after != version_before
 
@@ -588,19 +497,14 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
         # migration that quietly wrote a literal into existing rows would be
         # inventing a distinction the data does not have.
         table, column = NEW_COLUMN
-        added = {k for row in after[table] for k in row} - {
-            k for row in before[table] for k in row
-        }
-        assert added == {column}, (
-            f"the migration added unexpected column(s) to {table}: {sorted(added)}"
+        added = {k for row in after[table] for k in row} - {k for row in before[table] for k in row}
+        assert added == {column}, f"the migration added unexpected column(s) to {table}: {sorted(added)}"
+        assert after[table] and all(row[column] == NEW_COLUMN_BACKFILL for row in after[table]), (
+            f"{table}.{column} on pre-existing rows is not {NEW_COLUMN_BACKFILL!r}"
         )
-        assert after[table] and all(
-            row[column] == NEW_COLUMN_BACKFILL for row in after[table]
-        ), f"{table}.{column} on pre-existing rows is not {NEW_COLUMN_BACKFILL!r}"
         after = {
             name: [{k: v for k, v in row.items() if k != column} for row in rows]
-            if name == table
-            else rows
+            if name == table else rows
             for name, rows in after.items()
         }
 
@@ -616,9 +520,9 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     )
 
     sessions_after = {row["id"]: row for row in after["sessions"]}
-    assert (
-        sessions_after[session_live_id.hex]["active_project_id"] == project1_id.hex
-    ), "the live session's active_project_id was disturbed by the upgrade"
+    assert sessions_after[session_live_id.hex]["active_project_id"] == project1_id.hex, (
+        "the live session's active_project_id was disturbed by the upgrade"
+    )
     assert sessions_after[session_expired_id.hex]["revoked_at"] is None, (
         "the expired session's revoked_at was disturbed by the upgrade"
     )

@@ -10,7 +10,6 @@ and ``with_textbox.docx``; ``build_all(out_dir, language="de")`` writes
 ``corporate_untagged_de.docx`` (the corporate template with German headings).
 See README.md next to this file for what each fixture contains.
 """
-
 from __future__ import annotations
 
 import sys
@@ -91,17 +90,15 @@ def build_tagged(path: Path) -> Path:
     p.add_run(".text }}")
     table = doc.add_table(rows=2, cols=4)
     table.style = "Table Grid"
-    for cell, text in zip(table.rows[0].cells, ["Loop", "Rank", "Component", "End"]):
+    for cell, text in zip(table.rows[0].cells,
+                          ["Loop", "Rank", "Component", "End"]):
         cell.text = text
-    for cell, text in zip(
-        table.rows[1].cells,
-        [
-            "{% for row in tables.fmea_top.rows %}",
-            "{{ row[0] }}",
-            "{{ row[1] }}",
-            "{% endfor %}",
-        ],
-    ):
+    for cell, text in zip(table.rows[1].cells, [
+        "{% for row in tables.fmea_top.rows %}",
+        "{{ row[0] }}",
+        "{{ row[1] }}",
+        "{% endfor %}",
+    ]):
         cell.text = text
     doc.add_paragraph("Evidence hash in the footer.")
     footer = doc.sections[0].footer
@@ -125,7 +122,8 @@ def _build_corporate_document(language: str):
             doc.add_heading(str(words["subheading"]), 2)
             table = doc.add_table(rows=2, cols=3)
             table.style = "Table Grid"
-            for cell, text in zip(table.rows[0].cells, words["table_header"]):  # type: ignore[arg-type]
+            for cell, text in zip(table.rows[0].cells,
+                                  words["table_header"]):  # type: ignore[arg-type]
                 cell.text = text
             for cell in table.rows[1].cells:
                 cell.text = "…"

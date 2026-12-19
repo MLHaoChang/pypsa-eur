@@ -16,7 +16,6 @@ project (`campus_electrical_service.owner_assets_response`), pinned by its `sour
 `owner_assets_response`'s shape is a contract the IC route consumes (R-6): the end-to-end test below
 runs the real producer on a hand-made investment run (`fake_investment`, #97's own fixture).
 """
-
 from __future__ import annotations
 
 import dataclasses
@@ -40,9 +39,7 @@ REPORT_URL = "/api/results/investment_case/report"
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 
-def _poll(
-    client, until=lambda b: b.get("status") != "running", timeout: float = 60.0
-) -> dict:
+def _poll(client, until=lambda b: b.get("status") != "running", timeout: float = 60.0) -> dict:
     deadline = time.time() + timeout
     body: dict = {}
     while time.time() < deadline:
@@ -88,11 +85,9 @@ def _campus_dir(row):
 
 
 def _purchase():
-    return [
-        inv_row("transformer T", "TR_132_33_40", "transformer", 1),
-        inv_row("cable CBL_1", "CB_33_AL95", "cable", 1, length_km=2.5),
-        inv_row("switchgear G", "SG_132_31p5", "switchgear", 3),
-    ]
+    return [inv_row("transformer T", "TR_132_33_40", "transformer", 1),
+            inv_row("cable CBL_1", "CB_33_AL95", "cable", 1, length_km=2.5),
+            inv_row("switchgear G", "SG_132_31p5", "switchgear", 3)]
 
 
 def _fake_adapter(monkeypatch):
@@ -103,17 +98,8 @@ def _fake_adapter(monkeypatch):
 
     calls: list[dict] = []
 
-    def fake(
-        n,
-        cfg,
-        fin,
-        *,
-        result_df,
-        lost_load=None,
-        owner=None,
-        extra_assets=(),
-        baseline=None,
-    ):
+    def fake(n, cfg, fin, *, result_df, lost_load=None, owner=None, extra_assets=(),
+             baseline=None):
         calls.append({"extra_assets": tuple(extra_assets), "owner": owner})
         return S.to_finance_case("s2")
 
@@ -148,34 +134,14 @@ def _response(assets, *, source_hash="0123456789abcdef", stale=False):
 
 
 def _asset(name="campus:TR_132_33_40#1", *, currency="EUR", price_year=2025, meta=True):
-    a = {
-        "name": name,
-        "kind": "transformer",
-        "basis": "lump",
-        "quantity": 1.0,
-        "parts": [
-            {
-                "name": "investment",
-                "upfront_per_unit": 1_800_000.0,
-                "lifetime": 40.0,
-                "fom_share": 0.015,
-            }
-        ],
-        "build_year": 2030,
-        "source": "campus_study",
-        "source_hash": "0123456789abcdef",
-    }
+    a = {"name": name, "kind": "transformer", "basis": "lump", "quantity": 1.0,
+         "parts": [{"name": "investment", "upfront_per_unit": 1_800_000.0, "lifetime": 40.0,
+                    "fom_share": 0.015}],
+         "build_year": 2030, "source": "campus_study", "source_hash": "0123456789abcdef"}
     if meta:
-        a["meta"] = {
-            "need": "transformer T",
-            "library_id": "TR_132_33_40",
-            "units": 1,
-            "length_km": None,
-            "currency": currency,
-            "price_year": price_year,
-            "provenance": "assumed",
-            "illustrative": True,
-        }
+        a["meta"] = {"need": "transformer T", "library_id": "TR_132_33_40", "units": 1,
+                     "length_km": None, "currency": currency, "price_year": price_year,
+                     "provenance": "assumed", "illustrative": True}
     return a
 
 
@@ -184,15 +150,9 @@ def _asset(name="campus:TR_132_33_40#1", *, currency="EUR", price_year=2025, met
 
 @pytest.mark.live_solve
 def test_the_campus_study_assets_are_the_reports_extra_assets_and_its_capex(
-    client, install_network, session_ctx, _auth_db, reset_backend
-):
+        client, install_network, session_ctx, _auth_db, reset_backend):
     from services import campus_electrical_service as ce
-    from tests.test_finance_case_storage_and_meters import (
-        _commercial,
-        _fin,
-        _single_owner,
-        _site,
-    )
+    from tests.test_finance_case_storage_and_meters import _commercial, _fin, _single_owner, _site
     from tests.test_value_flow_reconciliation import _solve
 
     n, cfg = _solve(_site(), _commercial(_single_owner(_site())))
@@ -203,30 +163,21 @@ def test_the_campus_study_assets_are_the_reports_extra_assets_and_its_capex(
         fake_investment(row, _purchase())
         want_hash = ce.campus_study_hash(row)
         names = [a["name"] for a in ce.extra_owner_assets(row)]
-        want_capex = sum(
-            a["quantity"] * a["parts"][0]["upfront_per_unit"]
-            for a in ce.extra_owner_assets(row)
-        )
+        want_capex = sum(a["quantity"] * a["parts"][0]["upfront_per_unit"]
+                         for a in ce.extra_owner_assets(row))
         campus_dir = _campus_dir(row)
-    _put_fin(
-        client, _fin(currency_year=2025).model_dump(mode="json")
-    )  # the shipped library's money
+    _put_fin(client, _fin(currency_year=2025).model_dump(mode="json"))     # the shipped library's money
 
     body = _run(client)
     assert body["status"] == "done", (body["error_code"], body["error"])
-    assert (
-        "campus_study_network_unsaved" not in body["flags"]
-    )  # saved, not edited since
+    assert "campus_study_network_unsaved" not in body["flags"]      # saved, not edited since
     full = client.get(REPORT_URL, params={"detail": "full"}).json()
     block = full["sections"]["project"]["payload"]["extra_assets"]
     assert [b["name"] for b in block] == names
     assert {b["source_hash"] for b in block} == {want_hash}
-    capex = -sum(
-        ln["amount"]
-        for ln in full["cashflow_lines"]
-        if ln["provenance"]["source"] == "capex"
-    )
-    assert body["report"]["stale"] is False  # the key is current
+    capex = -sum(ln["amount"] for ln in full["cashflow_lines"]
+                 if ln["provenance"]["source"] == "capex")
+    assert body["report"]["stale"] is False                          # the key is current
 
     # The study removed: the report names `extra_assets`; the re-run drops exactly its capex.
     shutil.rmtree(campus_dir / "run")
@@ -235,11 +186,8 @@ def test_the_campus_study_assets_are_the_reports_extra_assets_and_its_capex(
     assert _run(client)["status"] == "done"
     full2 = client.get(REPORT_URL, params={"detail": "full"}).json()
     assert full2["sections"]["project"]["payload"]["extra_assets"] == []
-    capex2 = -sum(
-        ln["amount"]
-        for ln in full2["cashflow_lines"]
-        if ln["provenance"]["source"] == "capex"
-    )
+    capex2 = -sum(ln["amount"] for ln in full2["cashflow_lines"]
+                  if ln["provenance"]["source"] == "capex")
     assert capex - capex2 == pytest.approx(want_capex)
     assert not (campus_dir / "run").exists()
 
@@ -253,31 +201,24 @@ def test_a_scratch_context_has_no_campus_source(client, install_network, monkeyp
     _put_fin(client, _s2_inputs())
     assert _run(client)["status"] == "done"
     (src,) = seen
-    assert (
-        src.extras == ()
-        and src.run_flags == ()
-        and src.refusal is None
-        and src.digest is None
-    )
+    assert src.extras == () and src.run_flags == () and src.refusal is None and src.digest is None
 
 
-def test_no_run_directory_is_none_and_creates_nothing(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+def test_no_run_directory_is_none_and_creates_nothing(client, install_network, session_ctx,
+                                                      _auth_db, monkeypatch):
     seen = _capture_factory(monkeypatch)
     _save(client, install_network, "campus_ic_norun")
     _put_fin(client, _s2_inputs())
     body = _run(client)
     assert body["status"] == "done"
     assert seen[0].digest is None and seen[0].extras == () and seen[0].run_flags == ()
-    client.get(STUDY_URL)  # a GET poll reads it too
+    client.get(STUDY_URL)                                       # a GET poll reads it too
     with _row(_auth_db, session_ctx, client) as (_db, row):
         assert not _campus_dir(row).exists()
 
 
 def test_the_engine_absent_with_a_run_directory_is_flagged_unavailable(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        client, install_network, session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     seen = _capture_factory(monkeypatch)
@@ -285,11 +226,8 @@ def test_the_engine_absent_with_a_run_directory_is_flagged_unavailable(
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
     monkeypatch.setattr(ce, "CAMPUS_AVAILABLE", False)
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: pytest.fail("the producer is not called without the engine"),
-    )
+    monkeypatch.setattr(ce, "owner_assets_response",
+                        lambda p, **kw: pytest.fail("the producer is not called without the engine"))
     _put_fin(client, _s2_inputs())
     assert _run(client)["status"] == "done"
     (src,) = seen
@@ -298,8 +236,7 @@ def test_the_engine_absent_with_a_run_directory_is_flagged_unavailable(
 
 
 def test_a_project_of_another_kind_is_none_even_with_a_run_directory(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        client, install_network, session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
     from services.gridspine_service import PLANNING_DYNAMICS
 
@@ -309,7 +246,7 @@ def test_a_project_of_another_kind_is_none_even_with_a_run_directory(
         fake_investment(row, _purchase())
         row.project_kind = PLANNING_DYNAMICS
         db.commit()
-    monkeypatch.setattr(ce, "CAMPUS_AVAILABLE", False)  # not even the engine is asked
+    monkeypatch.setattr(ce, "CAMPUS_AVAILABLE", False)        # not even the engine is asked
     _put_fin(client, _s2_inputs())
     assert _run(client)["status"] == "done"
     assert seen[0].digest is None and seen[0].run_flags == ()
@@ -317,8 +254,7 @@ def test_a_project_of_another_kind_is_none_even_with_a_run_directory(
 
 @pytest.mark.parametrize("raise_", ["http422", "contract", "other"])
 def test_a_producer_error_is_a_refused_report_campus_assets_invalid(
-    raise_, client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        raise_, client, install_network, session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     calls = _fake_adapter(monkeypatch)
@@ -328,28 +264,19 @@ def test_a_producer_error_is_a_refused_report_campus_assets_invalid(
 
     def boom(project, **kw):
         if raise_ == "http422":
-            raise HTTPException(
-                422, "/secret/path: X is not in the library the run used"
-            )
+            raise HTTPException(422, "/secret/path: X is not in the library the run used")
         if raise_ == "contract":
             raise ce.ContractError("/secret/path: bad library")
         raise RuntimeError("/secret/path: disk")
-
     monkeypatch.setattr(ce, "owner_assets_response", boom)
     _put_fin(client, _s2_inputs())
     body = _run(client)
-    assert (
-        body["status"] == "refused" and body["error_code"] == "campus_assets_invalid"
-    ), body
+    assert body["status"] == "refused" and body["error_code"] == "campus_assets_invalid", body
     assert "/secret/path" not in (body["error"] or "")
-    assert calls == []  # refused before the adapter
-    refusal = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"][
-        "project"
-    ]["payload"]["refusal"]
-    assert (
-        refusal["code"] == "campus_assets_invalid"
-        and "/secret/path" not in refusal["detail"]
-    )
+    assert calls == []                                          # refused before the adapter
+    refusal = client.get(REPORT_URL, params={"detail": "full"}).json()[
+        "sections"]["project"]["payload"]["refusal"]
+    assert refusal["code"] == "campus_assets_invalid" and "/secret/path" not in refusal["detail"]
     # The GET key reads the same source: the refused report is current, never a 500.
     rep = client.get(STUDY_URL)
     assert rep.status_code == 200 and rep.json()["report"]["stale"] is False
@@ -372,42 +299,21 @@ def _missing_build_year():
     return a
 
 
-@pytest.mark.parametrize(
-    "resp,detail",
-    [
-        (_response(SECRET), NOT_A_LIST),  # `assets` not a list
-        (_response([_asset(), SECRET]), NOT_A_LIST),  # a non-dict entry
-        (
-            _response([{**_asset(), "quantity": SECRET}]),
-            "'campus:TR_132_33_40#1' is not a valid extra owner asset",
-        ),  # ExtraOwnerAsset refuses
-        (
-            _response([_missing_build_year()]),
-            "'campus:TR_132_33_40#1' is not a valid extra owner asset",
-        ),  # a missing field
-        (
-            _response([{**_asset(), "name": 7, "quantity": SECRET}]),
-            "asset 0 is not a valid extra owner asset",
-        ),  # no str name: the index
-        (
-            _response(
-                [{**_asset(), "name": "campus:" + "x" * 200, "quantity": SECRET}]
-            ),
-            repr("campus:" + "x" * 73) + " is not a valid extra owner asset",
-        ),  # a long name: cut at 80
-    ],
-    ids=[
-        "assets_not_a_list",
-        "non_dict_entry",
-        "rejected_value",
-        "missing_field",
-        "no_name",
-        "long_name",
-    ],
-)
+@pytest.mark.parametrize("resp,detail", [
+    (_response(SECRET), NOT_A_LIST),                                # `assets` not a list
+    (_response([_asset(), SECRET]), NOT_A_LIST),                    # a non-dict entry
+    (_response([{**_asset(), "quantity": SECRET}]),
+     "'campus:TR_132_33_40#1' is not a valid extra owner asset"),      # ExtraOwnerAsset refuses
+    (_response([_missing_build_year()]),
+     "'campus:TR_132_33_40#1' is not a valid extra owner asset"),      # a missing field
+    (_response([{**_asset(), "name": 7, "quantity": SECRET}]),
+     "asset 0 is not a valid extra owner asset"),                       # no str name: the index
+    (_response([{**_asset(), "name": "campus:" + "x" * 200, "quantity": SECRET}]),
+     repr("campus:" + "x" * 73) + " is not a valid extra owner asset"),  # a long name: cut at 80
+], ids=["assets_not_a_list", "non_dict_entry", "rejected_value", "missing_field", "no_name",
+        "long_name"])
 def test_a_malformed_or_rejected_campus_response_is_refused_without_its_values(
-    resp, detail, client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        resp, detail, client, install_network, session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     calls = _fake_adapter(monkeypatch)
@@ -417,40 +323,32 @@ def test_a_malformed_or_rejected_campus_response_is_refused_without_its_values(
     monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: resp)
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
     body = _run(client)
-    assert (
-        body["status"] == "refused" and body["error_code"] == "campus_assets_invalid"
-    ), body
+    assert body["status"] == "refused" and body["error_code"] == "campus_assets_invalid", body
     assert calls == []
-    refusal = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"][
-        "project"
-    ]["payload"]["refusal"]
+    refusal = client.get(REPORT_URL, params={"detail": "full"}).json()[
+        "sections"]["project"]["payload"]["refusal"]
     assert refusal == {"code": "campus_assets_invalid", "detail": detail}
     _no_secret(client, body)
 
 
-def test_a_money_year_refusal_names_data_not_exception_text(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+def test_a_money_year_refusal_names_data_not_exception_text(client, install_network, session_ctx,
+                                                            _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     _fake_adapter(monkeypatch)
     _save(client, install_network, "campus_ic_money_detail")
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: _response([{**_asset(), "meta": SECRET}]),
-    )
+    monkeypatch.setattr(ce, "owner_assets_response",
+                        lambda p, **kw: _response([{**_asset(), "meta": SECRET}]))
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
     body = _run(client)
     assert body["error_code"] == "campus_assets_money_year_mismatch", body
     _no_secret(client, body)
 
 
-def test_the_ppa_solve_refuses_through_the_real_build_without_the_values(
-    install_network, monkeypatch
-):
+def test_the_ppa_solve_refuses_through_the_real_build_without_the_values(install_network,
+                                                                         monkeypatch):
     """`solve_ppa_price` with the real factory and `build()`: the campus refusal is the
     tool's 422 `investment_case_refused`, its code `campus_assets_invalid`."""
     import routers.results as R
@@ -459,17 +357,11 @@ def test_the_ppa_solve_refuses_through_the_real_build_without_the_values(
     from services.results import finance_case as FC
 
     monkeypatch.setattr(
-        R,
-        "_ic_campus_source",
+        R, "_ic_campus_source",
         lambda finance: R._ic_campus_from_response(
-            _response([{**_asset(), "quantity": SECRET}]), None, unsaved=False
-        ),
-    )
-    monkeypatch.setattr(
-        FC,
-        "build_finance_case",
-        lambda *a, **k: pytest.fail("refused before the adapter"),
-    )
+            _response([{**_asset(), "quantity": SECRET}]), None, unsaved=False))
+    monkeypatch.setattr(FC, "build_finance_case",
+                        lambda *a, **k: pytest.fail("refused before the adapter"))
     install_network(build_network(solve=True))
     SIM.put_finance(SIM.FinanceIn(finance=_s2_inputs()), if_match=None)
     try:
@@ -484,45 +376,27 @@ def test_the_ppa_solve_refuses_through_the_real_build_without_the_values(
 
 
 def test_a_campus_refusal_never_precedes_the_runners_finance_inputs_422(
-    client, install_network, monkeypatch
-):
+        client, install_network, monkeypatch):
     import routers.results as R
 
     _capture_factory(monkeypatch)
-    monkeypatch.setattr(
-        R,
-        "_ic_campus_source",
-        lambda finance: R.CampusSource.refused("campus_assets_invalid", "test"),
-    )
+    monkeypatch.setattr(R, "_ic_campus_source",
+                        lambda finance: R.CampusSource.refused("campus_assets_invalid", "test"))
     install_network(build_network(solve=True))
     r = client.post(STUDY_URL, json={})
-    assert (
-        r.status_code == 422 and r.json()["detail"]["code"] == "finance_inputs_missing"
-    )
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "finance_inputs_missing"
 
 
-@pytest.mark.parametrize(
-    "assets,fin_over",
-    [
-        ([_asset(currency="USD")], {}),  # ≠ the case currency
-        ([_asset(price_year=2024)], {"currency_year": 2026}),  # ≠ the stated year
-        ([_asset(), _asset("campus:X#1", price_year=2024)], {}),  # assets disagree
-        ([_asset(), _asset("campus:X#1", currency="USD")], {}),
-        ([_asset(meta=False)], {}),  # no meta
-        ([{**_asset(), "meta": {"currency": "EUR"}}], {}),  # no price year
-    ],
-    ids=[
-        "currency",
-        "year",
-        "years_disagree",
-        "currencies_disagree",
-        "no_meta",
-        "no_year",
-    ],
-)
-def test_a_money_year_problem_is_refused(
-    assets, fin_over, client, install_network, session_ctx, _auth_db, monkeypatch
-):
+@pytest.mark.parametrize("assets,fin_over", [
+    ([_asset(currency="USD")], {}),                                       # ≠ the case currency
+    ([_asset(price_year=2024)], {"currency_year": 2026}),                 # ≠ the stated year
+    ([_asset(), _asset("campus:X#1", price_year=2024)], {}),              # assets disagree
+    ([_asset(), _asset("campus:X#1", currency="USD")], {}),
+    ([_asset(meta=False)], {}),                                           # no meta
+    ([{**_asset(), "meta": {"currency": "EUR"}}], {}),                    # no price year
+], ids=["currency", "year", "years_disagree", "currencies_disagree", "no_meta", "no_year"])
+def test_a_money_year_problem_is_refused(assets, fin_over, client, install_network, session_ctx,
+                                         _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     calls = _fake_adapter(monkeypatch)
@@ -537,8 +411,7 @@ def test_a_money_year_problem_is_refused(
 
 
 def test_a_money_year_refusal_names_both_years_and_what_to_change(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        client, install_network, session_ctx, _auth_db, monkeypatch):
     """Guided smoke 2026-10-16, issue 03 (owner: keep the refusal, say what to do):
     the library's 2026 money against the case's 2020 money, both named, and the way out."""
     from services import campus_electrical_service as ce
@@ -547,26 +420,18 @@ def test_a_money_year_refusal_names_both_years_and_what_to_change(
     _save(client, install_network, "campus_ic_money_text")
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: _response([_asset(price_year=2026)]),
-    )
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _response([_asset(price_year=2026)]))
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2020))
     body = _run(client)
     assert body["error_code"] == "campus_assets_money_year_mismatch" and calls == []
     text = body["error"]
     assert "2026 money (the campus asset library's price_year)" in text
     assert "the case's price data are 2020 (the finance inputs' currency_year)" in text
-    assert (
-        "no price index converts" in text
-        and "reprice the campus asset library in 2020" in text
-    )
+    assert "no price index converts" in text and "reprice the campus asset library in 2020" in text
 
 
 def test_a_case_in_2026_money_is_refused_against_the_shipped_2025_library(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        client, install_network, session_ctx, _auth_db, monkeypatch):
     """The shipped library moved from 2026 to 2025 money (issue 03 part B): a case stated in 2026 money,
     priced from the real library, is refused rather than mixed (R-3)."""
     calls = _fake_adapter(monkeypatch)
@@ -575,50 +440,33 @@ def test_a_case_in_2026_money_is_refused_against_the_shipped_2025_library(
         fake_investment(row, _purchase())
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2026))
     body = _run(client)
-    assert (
-        body["status"] == "refused"
-        and body["error_code"] == "campus_assets_money_year_mismatch"
-    ), body
+    assert body["status"] == "refused" and body["error_code"] == "campus_assets_money_year_mismatch", body
     assert calls == []
     assert "2025 money (the campus asset library's price_year)" in body["error"]
-    assert (
-        "the case's price data are 2026 (the finance inputs' currency_year)"
-        in body["error"]
-    )
-    _put_fin(
-        client, _s2_inputs(currency="EUR", currency_year=2025)
-    )  # the library's money: it passes
+    assert "the case's price data are 2026 (the finance inputs' currency_year)" in body["error"]
+    _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))   # the library's money: it passes
     body = _run(client)
     assert body["status"] == "done", (body["error_code"], body["error"])
-    assert [e.name for e in calls[0]["extra_assets"]] == [
-        "campus:TR_132_33_40#1",
-        "campus:CB_33_AL95#1",
-        "campus:SG_132_31p5#1",
-    ]
+    assert [e.name for e in calls[0]["extra_assets"]] == ["campus:TR_132_33_40#1", "campus:CB_33_AL95#1",
+                                                          "campus:SG_132_31p5#1"]
 
 
 def test_an_unstated_currency_year_takes_any_agreeing_price_year(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        client, install_network, session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     calls = _fake_adapter(monkeypatch)
     _save(client, install_network, "campus_ic_unstated")
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: _response([_asset(price_year=2019)]),
-    )
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _response([_asset(price_year=2019)]))
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=None))
     assert _run(client)["status"] == "done"
     assert [e.name for e in calls[0]["extra_assets"]] == ["campus:TR_132_33_40#1"]
 
 
-def test_a_stale_study_gives_no_extras_and_is_flagged(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+def test_a_stale_study_gives_no_extras_and_is_flagged(client, install_network, session_ctx,
+                                                       _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     calls = _fake_adapter(monkeypatch)
@@ -626,9 +474,7 @@ def test_a_stale_study_gives_no_extras_and_is_flagged(
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
     real = ce.owner_assets_response
-    monkeypatch.setattr(
-        ce, "owner_assets_response", lambda p, **kw: {**real(p, **kw), "stale": True}
-    )
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: {**real(p, **kw), "stale": True})
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
     body = _run(client)
     assert body["status"] == "done", body
@@ -643,44 +489,31 @@ def test_a_stale_study_gives_no_extras_and_is_flagged(
 
 
 def test_a_study_with_no_purchase_is_valid_and_its_hash_is_digested(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        client, install_network, session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     calls = _fake_adapter(monkeypatch)
     _save(client, install_network, "campus_ic_empty")
     with _row(_auth_db, session_ctx, client) as (_db, row):
-        fake_investment(
-            row,
-            [
-                inv_row(
-                    "transformer OLD", "TR_132_33_40", "transformer", 1, existing=True
-                )
-            ],
-        )
+        fake_investment(row, [inv_row("transformer OLD", "TR_132_33_40", "transformer", 1,
+                                      existing=True)])
         assert ce.owner_assets_response(row)["assets"] == []
         assert ce.owner_assets_response(row)["source_hash"]
     _put_fin(client, _s2_inputs())
     body = _run(client)
     assert body["status"] == "done" and calls[0]["extra_assets"] == ()
     stored = client.get(REPORT_URL, params={"detail": "full"}).json()
-    assert stored["sections"]["project"]["payload"]["provenance"]["inputs"][
-        "extra_assets"
-    ]
+    assert stored["sections"]["project"]["payload"]["provenance"]["inputs"]["extra_assets"]
     # Another (still empty) study is another source_hash: stale, `extra_assets` named.
     real = ce.owner_assets_response
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: {**real(p, **kw), "source_hash": "fedcba9876543210"},
-    )
+    monkeypatch.setattr(ce, "owner_assets_response",
+                        lambda p, **kw: {**real(p, **kw), "source_hash": "fedcba9876543210"})
     rep = client.get(STUDY_URL).json()["report"]
     assert rep["stale"] is True and rep["changed"] == ["extra_assets"]
 
 
 def test_an_unsaved_network_is_flagged_on_the_run_and_never_in_the_key(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        client, install_network, session_ctx, _auth_db, monkeypatch):
     calls = _fake_adapter(monkeypatch)
     _save(client, install_network, "campus_ic_unsaved")
     with _row(_auth_db, session_ctx, client) as (_db, row):
@@ -705,9 +538,8 @@ def test_an_unsaved_network_is_flagged_on_the_run_and_never_in_the_key(
 # ── R-4: staleness ───────────────────────────────────────────────────────────
 
 
-def test_a_new_source_hash_marks_the_report_stale(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+def test_a_new_source_hash_marks_the_report_stale(client, install_network, session_ctx,
+                                                  _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     _fake_adapter(monkeypatch)
@@ -717,11 +549,8 @@ def test_a_new_source_hash_marks_the_report_stale(
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
     assert _run(client)["report"]["stale"] is False
     real = ce.owner_assets_response
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: {**real(p, **kw), "source_hash": "fedcba9876543210"},
-    )
+    monkeypatch.setattr(ce, "owner_assets_response",
+                        lambda p, **kw: {**real(p, **kw), "source_hash": "fedcba9876543210"})
     rep = client.get(STUDY_URL).json()["report"]
     assert rep["stale"] is True and rep["changed"] == ["extra_assets"]
     monkeypatch.setattr(ce, "owner_assets_response", real)
@@ -729,8 +558,7 @@ def test_a_new_source_hash_marks_the_report_stale(
 
 
 def test_a_source_that_cannot_be_read_on_get_digests_as_an_error_never_a_500(
-    client, install_network, monkeypatch
-):
+        client, install_network, monkeypatch):
     import routers.results as R
     from services.finance.investment_case_runner import json_digest
 
@@ -741,7 +569,6 @@ def test_a_source_that_cannot_be_read_on_get_digests_as_an_error_never_a_500(
 
     def boom(finance):
         raise RuntimeError("the database is gone")
-
     monkeypatch.setattr(R, "_ic_campus_source", boom)
     r = client.get(STUDY_URL)
     assert r.status_code == 200, r.text
@@ -763,20 +590,10 @@ def test_the_factory_without_campus_behaves_as_before(monkeypatch):
 
     seen = {}
 
-    def fake(
-        n,
-        cfg,
-        fin,
-        *,
-        result_df,
-        lost_load=None,
-        owner=None,
-        extra_assets=(),
-        baseline=None,
-    ):
+    def fake(n, cfg, fin, *, result_df, lost_load=None, owner=None, extra_assets=(),
+             baseline=None):
         seen["extra_assets"] = extra_assets
         return S.to_finance_case("s2")
-
     monkeypatch.setattr(FC, "build_finance_case", fake)
     cfg = type("Cfg", (), {"finance": _s2_inputs()})()
     case = R._ic_build_case(None, cfg, owner="o", lost_load=None)()
@@ -791,48 +608,26 @@ def test_the_factory_applies_a_source_extras_flags_and_refusal(monkeypatch):
 
     seen = {}
 
-    def fake(
-        n,
-        cfg,
-        fin,
-        *,
-        result_df,
-        lost_load=None,
-        owner=None,
-        extra_assets=(),
-        baseline=None,
-    ):
+    def fake(n, cfg, fin, *, result_df, lost_load=None, owner=None, extra_assets=(),
+             baseline=None):
         seen["extra_assets"] = extra_assets
         return S.to_finance_case("s2")
-
     monkeypatch.setattr(FC, "build_finance_case", fake)
     cfg = type("Cfg", (), {"finance": _s2_inputs()})()
-    names = [
-        f.name
-        for f in dataclasses.fields(ExtraOwnerAsset)
-        if f.default is dataclasses.MISSING
-    ]
+    names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.default is dataclasses.MISSING]
     extra = ExtraOwnerAsset(**{k: _asset()[k] for k in names})
-    src = R.CampusSource(
-        extras=(extra,), flags=("campus_study_stale",), unsaved=True, digest="d"
-    )
+    src = R.CampusSource(extras=(extra,), flags=("campus_study_stale",), unsaved=True, digest="d")
     case = R._ic_build_case(None, cfg, owner="o", lost_load=None, campus=src)()
     assert seen["extra_assets"] == (extra,)
     assert case.flags[-2:] == ("campus_study_stale", "campus_study_network_unsaved")
     with pytest.raises(FinanceRefused) as exc:
-        R._ic_build_case(
-            None,
-            cfg,
-            owner="o",
-            lost_load=None,
-            campus=R.CampusSource.refused("campus_assets_invalid", "x"),
-        )()
+        R._ic_build_case(None, cfg, owner="o", lost_load=None,
+                         campus=R.CampusSource.refused("campus_assets_invalid", "x"))()
     assert exc.value.code == "campus_assets_invalid"
 
 
-def test_the_route_and_solve_ppa_price_hand_the_seam_the_same_source(
-    install_network, monkeypatch
-):
+def test_the_route_and_solve_ppa_price_hand_the_seam_the_same_source(install_network,
+                                                                     monkeypatch):
     """Both called the way the chat calls them (in process, on the active context)."""
     import routers.results as R
     import routers.simulation as SIM
@@ -841,11 +636,7 @@ def test_the_route_and_solve_ppa_price_hand_the_seam_the_same_source(
     from services.finance.case import ExtraOwnerAsset
     from services.results import finance_case as FC
 
-    names = [
-        f.name
-        for f in dataclasses.fields(ExtraOwnerAsset)
-        if f.default is dataclasses.MISSING
-    ]
+    names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.default is dataclasses.MISSING]
     extra = ExtraOwnerAsset(**{k: _asset()[k] for k in names})
     source = R.CampusSource(extras=(extra,), digest="campus-digest-for-test")
     finances: list = []
@@ -853,7 +644,6 @@ def test_the_route_and_solve_ppa_price_hand_the_seam_the_same_source(
     def seam(finance):
         finances.append(finance)
         return source
-
     monkeypatch.setattr(R, "_ic_campus_source", seam)
     seen: list = []
     real_factory = R._ic_build_case
@@ -861,18 +651,12 @@ def test_the_route_and_solve_ppa_price_hand_the_seam_the_same_source(
     def factory(n, cfg, *, owner, lost_load, campus=None, growth_flags=()):
         seen.append(campus)
         return real_factory(n, cfg, owner=owner, lost_load=lost_load, campus=campus)
-
     monkeypatch.setattr(R, "_ic_build_case", factory)
     monkeypatch.setattr(R, "_ic_case_hash", lambda case: "case-hash-for-test")
-    monkeypatch.setattr(
-        FC,
-        "build_finance_case",
-        lambda n, cfg, fin, *, result_df, lost_load=None, owner=None, extra_assets=(), baseline=None: (
-            dataclasses.replace(
-                S.to_finance_case("s1b", solve=True), extra_assets=tuple(extra_assets)
-            )
-        ),
-    )
+    monkeypatch.setattr(FC, "build_finance_case",
+                        lambda n, cfg, fin, *, result_df, lost_load=None, owner=None,
+                        extra_assets=(), baseline=None: dataclasses.replace(S.to_finance_case("s1b", solve=True),
+                                                             extra_assets=tuple(extra_assets)))
 
     install_network(build_network(solve=True))
     SIM.put_finance(SIM.FinanceIn(finance=_s2_inputs()), if_match=None)
@@ -883,9 +667,7 @@ def test_the_route_and_solve_ppa_price_hand_the_seam_the_same_source(
             assert time.time() < deadline
             time.sleep(0.05)
         assert R.get_investment_case()["status"] == "done"
-        prov = SIM._state["investment_case_report"]["sections"]["project"]["payload"][
-            "provenance"
-        ]
+        prov = SIM._state["investment_case_report"]["sections"]["project"]["payload"]["provenance"]
         assert prov["inputs"]["extra_assets"] == "campus-digest-for-test"
 
         # The PPA solve values the same case: the same source, its extras in the solved case.
@@ -893,19 +675,13 @@ def test_the_route_and_solve_ppa_price_hand_the_seam_the_same_source(
 
         def spy(case, pack=None, layers=None):
             solved_cases.append(case)
-            return {
-                "solved_ppa_price": None,
-                "solve_ppa_status": "solve_ppa_no_root:test",
-            }
-
+            return {"solved_ppa_price": None, "solve_ppa_status": "solve_ppa_no_root:test"}
         monkeypatch.setattr(E, "solve_ppa", spy)
         with pytest.raises(HTTPException) as exc:
             chat_tools.DISPATCHERS["solve_ppa_price"](target_irr=0.1, target_year=10)
         assert exc.value.detail["error_kind"] == "solve_ppa_no_root", exc.value.detail
         assert seen == [source, source]
-        assert [e.name for e in solved_cases[0].extra_assets] == [
-            "campus:TR_132_33_40#1"
-        ]
+        assert [e.name for e in solved_cases[0].extra_assets] == ["campus:TR_132_33_40#1"]
         # The seam is handed the finance inputs the caller already holds (POST, GETs, PPA).
         assert finances and all(f == _s2_inputs() for f in finances)
     finally:
@@ -923,23 +699,12 @@ def test_solve_ppa_price_carries_the_cases_campus_flags(install_network, monkeyp
 
     source = R.CampusSource(flags=("campus_study_stale",), unsaved=True, digest="d")
     monkeypatch.setattr(R, "_ic_campus_source", lambda finance: source)
-    monkeypatch.setattr(
-        FC,
-        "build_finance_case",
-        lambda n, cfg, fin, *, result_df, lost_load=None, owner=None, extra_assets=(), baseline=None: (
-            S.to_finance_case("s1b", solve=True)
-        ),
-    )
-    monkeypatch.setattr(
-        E,
-        "solve_ppa",
-        lambda case, pack=None, layers=None: {
-            "solved_ppa_price": 55.0,
-            "solve_ppa_status": "ok",
-            "solved_ppa_price_money_year": 2026,
-            "solve_ppa_flags": ["solve_ppa_flag_for_test"],
-        },
-    )
+    monkeypatch.setattr(FC, "build_finance_case",
+                        lambda n, cfg, fin, *, result_df, lost_load=None, owner=None,
+                        extra_assets=(), baseline=None: S.to_finance_case("s1b", solve=True))
+    monkeypatch.setattr(E, "solve_ppa", lambda case, pack=None, layers=None: {
+        "solved_ppa_price": 55.0, "solve_ppa_status": "ok", "solved_ppa_price_money_year": 2026,
+        "solve_ppa_flags": ["solve_ppa_flag_for_test"]})
     install_network(build_network(solve=True))
     SIM.put_finance(SIM.FinanceIn(finance=_s2_inputs()), if_match=None)
     try:
@@ -947,20 +712,14 @@ def test_solve_ppa_price_carries_the_cases_campus_flags(install_network, monkeyp
     finally:
         SIM.put_finance(SIM.FinanceIn(finance=None), if_match=None)
     assert out["status"] == "ok"
-    assert out["flags"] == [
-        "solve_ppa_flag_for_test",
-        "campus_study_stale",
-        "campus_study_network_unsaved",
-    ]
+    assert out["flags"] == ["solve_ppa_flag_for_test", "campus_study_stale",
+                            "campus_study_network_unsaved"]
 
 
 # ── campus-IC 05: unresolved needs flag the case; 02: the study's summary ────
 
-NEED = {
-    "need": "reactive",
-    "reason": "campus_voltage: 0.88 pu at MV; a reactive escalation did "
-    "not reduce the excursion.",
-}
+NEED = {"need": "reactive", "reason": "campus_voltage: 0.88 pu at MV; a reactive escalation did "
+                                      "not reduce the excursion."}
 
 
 def _with(resp, **over):
@@ -968,8 +727,7 @@ def _with(resp, **over):
 
 
 def test_unresolved_needs_flag_the_case_list_the_needs_and_keep_the_assets(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        client, install_network, session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     calls = _fake_adapter(monkeypatch)
@@ -980,54 +738,35 @@ def test_unresolved_needs_flag_the_case_list_the_needs_and_keep_the_assets(
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
     assert "campus_needs_unresolved" not in _run(client)["flags"]
     without = [e.name for e in calls[0]["extra_assets"]]
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: _with(real(p, **kw), unresolved=[NEED, NEED]),
-    )
+    monkeypatch.setattr(ce, "owner_assets_response",
+                        lambda p, **kw: _with(real(p, **kw), unresolved=[NEED, NEED]))
     body = _run(client)
     assert body["status"] == "done", body
     assert [e.name for e in calls[1]["extra_assets"]] == without and len(without) == 3
     assert calls[1]["extra_assets"] == calls[0]["extra_assets"]
     assert "campus_needs_unresolved" in body["flags"]
-    payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"][
-        "project"
-    ]["payload"]
+    payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"]["project"]["payload"]
     assert "campus_needs_unresolved" in payload["flags"]
     # Listed once (a repeated need and reason is one line), with the method it came from.
-    assert payload["campus_study"] == {
-        "study_method": "least_cost",
-        "unresolved": [NEED],
-    }
+    assert payload["campus_study"] == {"study_method": "least_cost", "unresolved": [NEED]}
 
 
 def test_a_study_with_only_an_unresolved_need_builds_without_extras_and_is_flagged(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        client, install_network, session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     calls = _fake_adapter(monkeypatch)
     _save(client, install_network, "campus_ic_only_need")
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: {
-            "assets": [],
-            "source_hash": "0123456789abcdef",
-            "stale": False,
-            "study_method": None,
-            "unresolved": [NEED],
-        },
-    )
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: {
+        "assets": [], "source_hash": "0123456789abcdef", "stale": False, "study_method": None,
+        "unresolved": [NEED]})
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
     _put_fin(client, _s2_inputs())
     body = _run(client)
     assert body["status"] == "done" and calls[0]["extra_assets"] == ()
     assert "campus_needs_unresolved" in body["flags"]
-    payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"][
-        "project"
-    ]["payload"]
+    payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"]["project"]["payload"]
     assert payload["campus_study"]["unresolved"] == [NEED]
 
 
@@ -1041,56 +780,41 @@ def test_a_study_that_states_nothing_new_keeps_the_digest_and_adds_no_flag():
     from services.finance.investment_case_runner import json_digest
 
     untagged = _asset()
-    untagged["meta"] = {
-        k: v
-        for k, v in untagged["meta"].items()
-        if k not in ("provenance", "illustrative")
-    }
+    untagged["meta"] = {k: v for k, v in untagged["meta"].items()
+                        if k not in ("provenance", "illustrative")}
     bare = [{k: v for k, v in untagged.items() if k != "meta"}]
-    before = json_digest(
-        {"source_hash": "0123456789abcdef", "stale": False, "flags": [], "assets": bare}
-    )
+    before = json_digest({"source_hash": "0123456789abcdef", "stale": False, "flags": [],
+                          "assets": bare})
     old = _response([untagged])
     old.pop("study_method", None)
     for resp in (old, _with(old, unresolved=[])):
         src = R._ic_campus_from_response(resp, None, unsaved=False)
         assert src.refusal is None and src.flags == ()
         assert src.digest == before
-        assert src.summary is None  # so the case keeps its hash (issue 05 test 3)
+        assert src.summary is None          # so the case keeps its hash (issue 05 test 3)
     # The same statements give the same digest; each one changes it.
     seen = {before}
-    for resp in (
-        _with(old, unresolved=[NEED]),
-        _with(old, study_method="milp"),
-        _with(old, study_method="least_cost"),
-        _response([_asset()]),
-    ):
+    for resp in (_with(old, unresolved=[NEED]), _with(old, study_method="milp"),
+                 _with(old, study_method="least_cost"), _response([_asset()])):
         a = R._ic_campus_from_response(resp, None, unsaved=False)
         assert a.digest == R._ic_campus_from_response(resp, None, unsaved=False).digest
         assert a.digest not in seen
         seen.add(a.digest)
-    with_need = R._ic_campus_from_response(
-        _with(old, unresolved=[NEED]), None, unsaved=False
-    )
+    with_need = R._ic_campus_from_response(_with(old, unresolved=[NEED]), None, unsaved=False)
     assert with_need.flags == ("campus_needs_unresolved",)
     lit = _asset()
     lit["meta"] = {**lit["meta"], "provenance": "literature", "illustrative": False}
-    assert (
-        R._ic_campus_from_response(_response([lit]), None, unsaved=False).digest
+    assert R._ic_campus_from_response(_response([lit]), None, unsaved=False).digest \
         != R._ic_campus_from_response(_response([_asset()]), None, unsaved=False).digest
-    )
 
 
-@pytest.mark.parametrize(
-    "meta",
-    [
-        {"provenance": 7},
-        {"provenance": ["assumed"]},
-        {"illustrative": "yes"},
-        {"illustrative": 1},
-        {"illustrative": SECRET},
-    ],
-)
+@pytest.mark.parametrize("meta", [
+    {"provenance": 7},
+    {"provenance": ["assumed"]},
+    {"illustrative": "yes"},
+    {"illustrative": 1},
+    {"illustrative": SECRET},
+])
 def test_a_cost_tag_of_the_wrong_type_is_refused_naming_the_asset_only(meta):
     """GK plan condition 2: `provenance` text, `illustrative` true or false, a
     missing key None; anything else refused with fixed text and the label."""
@@ -1112,9 +836,7 @@ def test_a_meta_that_is_no_record_is_refused():
 
     a = {**_asset(), "meta": SECRET}
     src = R._ic_campus_from_response(_response([a]), None, unsaved=False)
-    assert (
-        src.refusal == "campus_assets_money_year_mismatch" and SECRET not in src.detail
-    )
+    assert src.refusal == "campus_assets_money_year_mismatch" and SECRET not in src.detail
     assert src.summary is None and src.extras == ()
 
 
@@ -1132,40 +854,30 @@ def test_a_stale_or_refused_study_has_no_summary():
         assert refused.refusal == "campus_assets_invalid" and refused.summary is None
 
 
-@pytest.mark.parametrize(
-    "unresolved",
-    [
-        SECRET,  # not a list
-        [{"need": SECRET}],  # no reason
-        [{"need": 7, "reason": SECRET}],  # a need that is not a string
-        [SECRET],  # an entry that is not a record
-    ],
-)
+@pytest.mark.parametrize("unresolved", [
+    SECRET,                                         # not a list
+    [{"need": SECRET}],                             # no reason
+    [{"need": 7, "reason": SECRET}],                # a need that is not a string
+    [SECRET],                                       # an entry that is not a record
+])
 def test_a_malformed_unresolved_list_is_refused_without_its_values(
-    unresolved, client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        unresolved, client, install_network, session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     _fake_adapter(monkeypatch)
     _save(client, install_network, "campus_ic_bad_need")
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: _with(_response([_asset()]), unresolved=unresolved),
-    )
+    monkeypatch.setattr(ce, "owner_assets_response",
+                        lambda p, **kw: _with(_response([_asset()]), unresolved=unresolved))
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
     body = _run(client)
-    assert (
-        body["status"] == "refused" and body["error_code"] == "campus_assets_invalid"
-    ), body
+    assert body["status"] == "refused" and body["error_code"] == "campus_assets_invalid", body
     _no_secret(client, body)
 
 
-def test_a_stale_study_with_unresolved_needs_is_only_stale(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+def test_a_stale_study_with_unresolved_needs_is_only_stale(client, install_network, session_ctx,
+                                                           _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     calls = _fake_adapter(monkeypatch)
@@ -1173,25 +885,19 @@ def test_a_stale_study_with_unresolved_needs_is_only_stale(
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
     real = ce.owner_assets_response
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: _with(real(p, **kw), stale=True, unresolved=[NEED]),
-    )
+    monkeypatch.setattr(ce, "owner_assets_response",
+                        lambda p, **kw: _with(real(p, **kw), stale=True, unresolved=[NEED]))
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
     body = _run(client)
     assert body["status"] == "done" and calls[0]["extra_assets"] == ()
     assert "campus_study_stale" in body["flags"]
     assert "campus_needs_unresolved" not in body["flags"]
-    payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"][
-        "project"
-    ]["payload"]
+    payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"]["project"]["payload"]
     assert "campus_study" not in payload
 
 
-def test_a_changed_unresolved_list_alone_marks_the_report_stale(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+def test_a_changed_unresolved_list_alone_marks_the_report_stale(client, install_network,
+                                                               session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
 
     _fake_adapter(monkeypatch)
@@ -1199,26 +905,14 @@ def test_a_changed_unresolved_list_alone_marks_the_report_stale(
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
     real = ce.owner_assets_response
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: _with(real(p, **kw), unresolved=[NEED]),
-    )
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _with(real(p, **kw), unresolved=[NEED]))
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
     assert _run(client)["report"]["stale"] is False
     other = {**NEED, "reason": "another reason"}
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: _with(real(p, **kw), unresolved=[other]),
-    )
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _with(real(p, **kw), unresolved=[other]))
     rep = client.get(STUDY_URL).json()["report"]
     assert rep["stale"] is True and rep["changed"] == ["extra_assets"]
-    monkeypatch.setattr(
-        ce,
-        "owner_assets_response",
-        lambda p, **kw: _with(real(p, **kw), unresolved=[NEED]),
-    )
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _with(real(p, **kw), unresolved=[NEED]))
     assert client.get(STUDY_URL).json()["report"]["stale"] is False
 
 
@@ -1229,27 +923,15 @@ def test_solve_ppa_price_carries_campus_needs_unresolved(install_network, monkey
     from services.finance import engine as E
     from services.results import finance_case as FC
 
-    source = R._ic_campus_from_response(
-        _with(_response([]), unresolved=[NEED]), None, unsaved=False
-    )
+    source = R._ic_campus_from_response(_with(_response([]), unresolved=[NEED]), None,
+                                        unsaved=False)
     monkeypatch.setattr(R, "_ic_campus_source", lambda finance: source)
-    monkeypatch.setattr(
-        FC,
-        "build_finance_case",
-        lambda n, cfg, fin, *, result_df, lost_load=None, owner=None, extra_assets=(), baseline=None: (
-            S.to_finance_case("s1b", solve=True)
-        ),
-    )
-    monkeypatch.setattr(
-        E,
-        "solve_ppa",
-        lambda case, pack=None, layers=None: {
-            "solved_ppa_price": 55.0,
-            "solve_ppa_status": "ok",
-            "solved_ppa_price_money_year": 2026,
-            "solve_ppa_flags": [],
-        },
-    )
+    monkeypatch.setattr(FC, "build_finance_case",
+                        lambda n, cfg, fin, *, result_df, lost_load=None, owner=None,
+                        extra_assets=(), baseline=None: S.to_finance_case("s1b", solve=True))
+    monkeypatch.setattr(E, "solve_ppa", lambda case, pack=None, layers=None: {
+        "solved_ppa_price": 55.0, "solve_ppa_status": "ok", "solved_ppa_price_money_year": 2026,
+        "solve_ppa_flags": []})
     install_network(build_network(solve=True))
     SIM.put_finance(SIM.FinanceIn(finance=_s2_inputs()), if_match=None)
     try:
@@ -1265,31 +947,22 @@ def test_the_summary_states_the_method_and_each_assets_cost_tag_and_cuts_the_tex
     lit = _asset("campus:CB_33_AL95#1")
     lit["meta"] = {**lit["meta"], "provenance": "literature", "illustrative": False}
     odd = _asset("campus:SG_132_31p5#1")
-    odd["meta"] = {
-        k: v for k, v in odd["meta"].items() if k not in ("provenance", "illustrative")
-    }
+    odd["meta"] = {k: v for k, v in odd["meta"].items() if k not in ("provenance", "illustrative")}
     cut = _asset("campus:CB_33_AL240#1")
     cut["meta"] = {**cut["meta"], "provenance": "p" * 90, "illustrative": False}
     long = {"need": "n" * 500, "reason": "r" * 900}
     src = R._ic_campus_from_response(
-        _with(
-            _response([_asset(), lit, odd, cut]), study_method="milp", unresolved=[long]
-        ),
-        None,
-        unsaved=False,
-    )
+        _with(_response([_asset(), lit, odd, cut]), study_method="milp", unresolved=[long]), None,
+        unsaved=False)
     s = src.summary
     assert s.study_method == "milp"
-    assert s.assets == (
-        ("campus:TR_132_33_40#1", "assumed", True),
-        ("campus:CB_33_AL95#1", "literature", False),
-        ("campus:SG_132_31p5#1", None, None),
-        ("campus:CB_33_AL240#1", "p" * 40, False),
-    )
+    assert s.assets == (("campus:TR_132_33_40#1", "assumed", True),
+                        ("campus:CB_33_AL95#1", "literature", False),
+                        ("campus:SG_132_31p5#1", None, None),
+                        ("campus:CB_33_AL240#1", "p" * 40, False))
     assert s.unresolved == (("n" * 120, "r" * 300),)
-    unknown = R._ic_campus_from_response(
-        _with(_response([_asset()]), study_method=SECRET), None, unsaved=False
-    )
+    unknown = R._ic_campus_from_response(_with(_response([_asset()]), study_method=SECRET), None,
+                                         unsaved=False)
     assert unknown.summary.study_method is None
 
 
@@ -1299,40 +972,24 @@ def test_the_report_rows_carry_the_cost_tag_and_the_case_hash_ignores_no_summary
     from services.finance.report import _campus_study_block, _extra_assets_block
     from services.results.finance_case import finance_case_hash
 
-    names = [
-        f.name
-        for f in dataclasses.fields(ExtraOwnerAsset)
-        if f.default is dataclasses.MISSING
-    ]
+    names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.default is dataclasses.MISSING]
     extra = ExtraOwnerAsset(**{k: _asset()[k] for k in names})
     case = dataclasses.replace(S.to_finance_case("s2"), extra_assets=(extra,))
-    summary = CampusSummary(
-        "least_cost",
-        (("campus:TR_132_33_40#1", "assumed", True),),
-        (("reactive", "why"),),
-    )
+    summary = CampusSummary("least_cost", (("campus:TR_132_33_40#1", "assumed", True),),
+                            (("reactive", "why"),))
     rows = _extra_assets_block(dataclasses.replace(case, campus=summary))
     assert (rows[0]["provenance"], rows[0]["illustrative"]) == ("assumed", True)
-    assert (
-        _extra_assets_block(case)[0]["provenance"],
-        _extra_assets_block(case)[0]["illustrative"],
-    ) == (None, None)
-    assert _campus_study_block(summary) == {
-        "study_method": "least_cost",
-        "unresolved": [{"need": "reactive", "reason": "why"}],
-    }
+    assert (_extra_assets_block(case)[0]["provenance"], _extra_assets_block(case)[0]["illustrative"]) \
+        == (None, None)
+    assert _campus_study_block(summary) == {"study_method": "least_cost",
+                                            "unresolved": [{"need": "reactive", "reason": "why"}]}
     plain = S.to_finance_case("s2")
-    assert finance_case_hash(
-        dataclasses.replace(plain, campus=None)
-    ) == finance_case_hash(plain)
-    assert finance_case_hash(
-        dataclasses.replace(plain, campus=summary)
-    ) != finance_case_hash(plain)
+    assert finance_case_hash(dataclasses.replace(plain, campus=None)) == finance_case_hash(plain)
+    assert finance_case_hash(dataclasses.replace(plain, campus=summary)) != finance_case_hash(plain)
 
 
 def test_the_route_takes_the_studys_replacements_folded_into_their_lineage(
-    client, install_network, session_ctx, _auth_db, monkeypatch
-):
+        client, install_network, session_ctx, _auth_db, monkeypatch):
     """Campus-IC 04 (issue point 4): the route asks the producer for every
     purchase (`replacements=True`) and hands the case each lineage once, its
     renewals folded in."""
@@ -1345,16 +1002,13 @@ def test_the_route_takes_the_studys_replacements_folded_into_their_lineage(
         fake_c14(row, c14_rows())
     seen = []
     real = ce.owner_assets_response
-    monkeypatch.setattr(
-        ce, "owner_assets_response", lambda p, **kw: (seen.append(kw), real(p, **kw))[1]
-    )
+    monkeypatch.setattr(ce, "owner_assets_response",
+                        lambda p, **kw: (seen.append(kw), real(p, **kw))[1])
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
     body = _run(client)
     assert body["status"] == "done", body
     assert seen and all(kw == {"replacements": True} for kw in seen)
     by = {e.name: e for e in calls[0]["extra_assets"]}
     assert [r.name for r in by["campus:TR_132_33_63#1"].renewals] == [
-        "campus:TR_132_33_63#2",
-        "campus:TR_132_33_63#3",
-    ]
+        "campus:TR_132_33_63#2", "campus:TR_132_33_63#3"]
     assert "campus:TR_132_33_63#2" not in by

@@ -10,7 +10,6 @@ compares against the island as it stands today (the staged microgrid's
 basis, owner M2e (a)): the existing diesels, PV, wind and battery, without
 the candidates, re-solved.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -113,27 +112,16 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
     sim_router._state["solver_config"] = cfg
     n = PyPSAService.get_network()
     state: dict = {}
-    status, cond = run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **k: state.update(k),
-    )
+    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
+                                  queue.SimpleQueue(), state_update=lambda **k: state.update(k))
     assert status in ("ok", "optimal"), (status, cond)
     Bl.clear_cache()
     plan = baseline_plan(n, cfg)
     assert plan is not None and plan.needed
     base = Bl.solve_baseline(n, cfg, plan)
-    case = build_finance_case(
-        n,
-        cfg,
-        FinanceInputs.model_validate(cfg.finance),
-        result_df=R._result_df,
-        lost_load=state.get("last_lost_load"),
-        baseline=base,
-    )
+    case = build_finance_case(n, cfg, FinanceInputs.model_validate(cfg.finance),
+                              result_df=R._result_df, lost_load=state.get("last_lost_load"),
+                              baseline=base)
     Bl.clear_cache()
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith("counterfactual_not_established") for f in case.flags)
@@ -141,17 +129,13 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
     assert "counterfactual:shed_at_voll" not in keys
     assert {f"asset:opex:Generator:diesel_{i}" for i in (1, 2, 3)} <= keys
     assert case.base_year == 2030 and case.cod == date(2030, 1, 1)
-    built = {
-        c: float(df.at[c, "p_nom_opt"])
-        for df in (n.generators, n.storage_units)
-        for c in T.MG_CANDIDATES
-        if c in df.index
-    }
+    built = {c: float(df.at[c, "p_nom_opt"]) for df in (n.generators, n.storage_units)
+             for c in T.MG_CANDIDATES if c in df.index}
     assert built["bess_new"] == pytest.approx(7.519, rel=0.01)
     assert built["diesel_new"] == pytest.approx(0.0, abs=1e-6)
     r = run_case(case)
     years = list(r.op.tl.years)
-    assert (years[0], years[-1]) == (2029, 2044)  # close, then 15 operating years
+    assert (years[0], years[-1]) == (2029, 2044)           # close, then 15 operating years
     # The battery inverter (10 years) is re-bought once, in 2039, and (DC chain
     # 45) the battery's energy part at its 14-year cycling life, in 2043: the
     # cash then changes sign, which the IRR flags.

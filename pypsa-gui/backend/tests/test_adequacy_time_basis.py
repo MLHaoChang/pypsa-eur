@@ -15,7 +15,6 @@ way: a short horizon makes a system look far MORE reliable than it is.
 Found by an end-to-end QA run that set the weightings both ways and got the
 same label back.
 """
-
 from __future__ import annotations
 
 import pandas as pd
@@ -47,13 +46,13 @@ def _week(weight: float) -> pypsa.Network:
 def test_a_representative_week_at_unit_weights_is_not_a_year():
     n = _week(1.0)
     ny = horizon_years(n)
-    assert ny == pytest.approx(H / HOURS_PER_YEAR)  # ≈ 0.019
+    assert ny == pytest.approx(H / HOURS_PER_YEAR)          # ≈ 0.019
     assert resolve_time_basis(ny) == "hours_per_horizon"
 
 
 def test_the_same_week_annualised_reports_a_year():
     """The preflight warning's own remedy: weight the week up to 8760 h."""
-    n = _week(HOURS_PER_YEAR / H)  # 52.142857…
+    n = _week(HOURS_PER_YEAR / H)                            # 52.142857…
     ny = horizon_years(n)
     assert ny == pytest.approx(1.0)
     assert resolve_time_basis(ny) == "hours_per_year"
@@ -73,8 +72,7 @@ def test_the_investment_period_years_multiplier_counts():
     """
     n = pypsa.Network()
     sns = pd.MultiIndex.from_product(
-        [[2030, 2040], pd.date_range("2030-01-01", periods=H, freq="h")]
-    )
+        [[2030, 2040], pd.date_range("2030-01-01", periods=H, freq="h")])
     n.set_snapshots(sns)
     n.investment_periods = [2030, 2040]
     # each period's week weighted to half a year, x2 periods = one year
@@ -83,17 +81,14 @@ def test_the_investment_period_years_multiplier_counts():
     assert resolve_time_basis(horizon_years(n)) == "hours_per_year"
 
 
-@pytest.mark.parametrize(
-    "nyears, expected",
-    [
-        (1.0, "hours_per_year"),
-        (1.0 + NYEARS_TOLERANCE / 2, "hours_per_year"),
-        (8784 / HOURS_PER_YEAR, "hours_per_year"),  # a leap year, +0.27%
-        (1.0 + NYEARS_TOLERANCE * 2, "hours_per_horizon"),
-        (0.5, "hours_per_horizon"),  # half a year is NOT a year
-        (5.0, "hours_per_horizon"),
-    ],
-)
+@pytest.mark.parametrize("nyears, expected", [
+    (1.0, "hours_per_year"),
+    (1.0 + NYEARS_TOLERANCE / 2, "hours_per_year"),
+    (8784 / HOURS_PER_YEAR, "hours_per_year"),      # a leap year, +0.27%
+    (1.0 + NYEARS_TOLERANCE * 2, "hours_per_horizon"),
+    (0.5, "hours_per_horizon"),                     # half a year is NOT a year
+    (5.0, "hours_per_horizon"),
+])
 def test_the_tolerance_admits_rounding_but_not_a_different_horizon(nyears, expected):
     assert resolve_time_basis(nyears) == expected
 
@@ -113,15 +108,12 @@ def test_an_unknown_horizon_never_claims_a_year():
     assert resolve_time_basis(bare) == "hours_per_horizon"
 
 
-@pytest.mark.parametrize(
-    "nyears, scale, basis",
-    [
-        (H / HOURS_PER_YEAR, HOURS_PER_YEAR / H, "annualised"),  # a week → × 52.14
-        (2.0, 0.5, "annualised"),
-        (0.0, 1.0, "per_horizon"),  # no horizon: unscaled, and says so
-        (float("nan"), 1.0, "per_horizon"),
-    ],
-)
+@pytest.mark.parametrize("nyears, scale, basis", [
+    (H / HOURS_PER_YEAR, HOURS_PER_YEAR / H, "annualised"),   # a week → × 52.14
+    (2.0, 0.5, "annualised"),
+    (0.0, 1.0, "per_horizon"),                              # no horizon: unscaled, and says so
+    (float("nan"), 1.0, "per_horizon"),
+])
 def test_criticality_scale_turns_a_horizon_into_a_year(nyears, scale, basis):
     """LC-30: FMEA criticality is scaled by 1/nyears to match the annual
     occurrence; a horizon with no length is never divided by."""

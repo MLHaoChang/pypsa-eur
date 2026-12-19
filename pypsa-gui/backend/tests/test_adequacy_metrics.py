@@ -13,7 +13,6 @@ energy, "objective" for cost, per period_utils.snapshot_weights); the
 per-snapshot frame `lost_load_t` stays unweighted MW (it is a power series —
 consumers weight it).
 """
-
 from __future__ import annotations
 
 import queue
@@ -31,18 +30,19 @@ WEIGHT = 3.0
 N_SNAPSHOTS = 4
 LOAD_MW = 100.0
 GEN_MW = 60.0
-SHED_MW = LOAD_MW - GEN_MW  # 40 MW short every snapshot
+SHED_MW = LOAD_MW - GEN_MW          # 40 MW short every snapshot
 VOLL = 3000.0
 
 
 def _short_network() -> pypsa.Network:
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=N_SNAPSHOTS, freq="h"))
-    n.snapshot_weightings.loc[:, :] = WEIGHT  # non-unit on ALL columns
+    n.snapshot_weightings.loc[:, :] = WEIGHT   # non-unit on ALL columns
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=LOAD_MW)
-    n.add("Generator", "g", bus="b", carrier="gas", p_nom=GEN_MW, marginal_cost=10.0)
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=GEN_MW,
+          marginal_cost=10.0)
     return n
 
 
@@ -51,12 +51,8 @@ def _solve_with_capture(n: pypsa.Network) -> dict:
     sink: dict = {}
     cfg = SolverConfig(voll=VOLL)
     status, condition = run_simulation(
-        cfg,
-        n,
-        PyPSAService.get_lock(),
-        threading.Event(),
-        queue.SimpleQueue(),
-        state_update=lambda **kw: sink.update(kw),
+        cfg, n, PyPSAService.get_lock(), threading.Event(),
+        queue.SimpleQueue(), state_update=lambda **kw: sink.update(kw),
     )
     assert status in ("ok", "optimal"), (status, condition)
     cap = sink.get("last_lost_load")
@@ -94,18 +90,11 @@ def test_capture_cost_matches_economics_summary_cross_surface():
     n = _short_network()
     cap = _solve_with_capture(n)
     from routers.compare import _compute_economics_summary
-
     result = _compute_economics_summary(
-        n,
-        [],
-        False,
-        True,
-        prices_from_state=False,
-        lost_load_cap=cap,
+        n, [], False, True, prices_from_state=False, lost_load_cap=cap,
     )
     summary_meur = sum(
-        c.lost_load_cost_meur.total
-        for c in result.by_carrier.values()
+        c.lost_load_cost_meur.total for c in result.by_carrier.values()
         if c.lost_load_cost_meur is not None
     )
     assert summary_meur * 1e6 == pytest.approx(cap["lost_load_cost_eur"], rel=1e-6)
@@ -113,14 +102,13 @@ def test_capture_cost_matches_economics_summary_cross_surface():
 
 # ── the pure helper (unit level) ──────────────────────────────────────────
 
-
 def _ll_frame(values, cols=("b1",)) -> pd.DataFrame:
     idx = pd.date_range("2030-01-01", periods=len(values), freq="h")
     return pd.DataFrame({c: values for c in cols}, index=idx)
 
 
 def test_lost_load_totals_weights_and_clips():
-    ll = _ll_frame([10.0, 0.0, -0.001, 5.0])  # tiny negative = LP dust
+    ll = _ll_frame([10.0, 0.0, -0.001, 5.0])     # tiny negative = LP dust
     w = pd.Series(2.0, index=ll.index)
     out = metrics.lost_load_totals(ll, energy_weights=w, cost_weights=w, voll=1000.0)
     assert out["total_mwh"] == pytest.approx((10.0 + 5.0) * 2.0)
@@ -135,7 +123,6 @@ def test_lost_load_totals_empty_frame():
 
 
 # ── shed-hours (Task 4) ───────────────────────────────────────────────────
-
 
 def test_shed_hours_zero_frame():
     out = metrics.shed_hours(pd.DataFrame(), weights=pd.Series(dtype=float))
@@ -157,9 +144,7 @@ def test_shed_hours_ignores_numerical_dust():
     w = pd.Series(1.0, index=ll.index)
     assert metrics.shed_hours(ll, weights=w)["total"] == 0.0
     # ...but the threshold is an argument, not a buried constant.
-    assert metrics.shed_hours(ll, weights=w, threshold_mw=1e-8)[
-        "total"
-    ] == pytest.approx(1.0)
+    assert metrics.shed_hours(ll, weights=w, threshold_mw=1e-8)["total"] == pytest.approx(1.0)
 
 
 def test_shed_hours_sums_buses_before_thresholding():
@@ -173,7 +158,8 @@ def test_shed_hours_sums_buses_before_thresholding():
 
 def test_shed_hours_splits_by_period():
     base = pd.date_range("2030-01-01", periods=2, freq="h")
-    idx = pd.MultiIndex.from_product([[2030, 2035], base], names=["period", "timestep"])
+    idx = pd.MultiIndex.from_product([[2030, 2035], base],
+                                     names=["period", "timestep"])
     ll = pd.DataFrame({"b": [10.0, 0.0, 10.0, 10.0]}, index=idx)
     w = pd.Series(2.0, index=idx)
     out = metrics.shed_hours(ll, weights=w)

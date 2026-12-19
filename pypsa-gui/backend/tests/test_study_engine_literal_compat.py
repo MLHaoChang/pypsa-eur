@@ -20,7 +20,6 @@ route dumps (`b6566fa6`, the frontend's fixtures before this rename), kept
 verbatim. Mutation: remove `CaseKpis._legacy_names` → the stored-case tests
 and the stored report route go red.
 """
-
 from __future__ import annotations
 
 import copy
@@ -48,7 +47,7 @@ NEW_KPIS = {"levelised_cost", "levelised_cost_basis", "terminal_value_eur"}
 
 def _pre(name: str) -> dict:
     raw = json.loads((PRE / name).read_text(encoding="utf-8"))
-    raw.pop("available", None)  # the route's payload flag, not the model's
+    raw.pop("available", None)        # the route's payload flag, not the model's
     return raw
 
 
@@ -57,10 +56,7 @@ def test_the_fixture_is_a_pre_u2_payload():
     raw = _pre("case.json")
     assert OLD_KPIS <= set(raw["kpis"]) and not NEW_KPIS & set(raw["kpis"])
     assert raw["engine"] == "cash_flow_expander"
-    assert raw["sources"]["bill_refs"] == [
-        "bill_calculator:none",
-        "bill_calculator:bess_1h",
-    ]
+    assert raw["sources"]["bill_refs"] == ["bill_calculator:none", "bill_calculator:bess_1h"]
 
 
 def test_a_stored_pre_u2_case_loads_under_the_new_kpi_names():
@@ -82,22 +78,12 @@ def test_a_stored_pre_u2_case_loads_under_the_new_kpi_names():
 def test_a_stored_flag_moves_with_its_figure():
     """A null stored KPI keeps its reason under the new name (ADR-0001)."""
     raw = _pre("case.json")
-    raw["kpis"] = {
-        **raw["kpis"],
-        "lcos": None,
-        "salvage_eur": None,
-        "unavailable": {
-            **raw["kpis"]["unavailable"],
-            "lcos": "no_discharge",
-            "salvage_eur": "salvage_not_computed",
-        },
-    }
+    raw["kpis"] = {**raw["kpis"], "lcos": None, "salvage_eur": None,
+                   "unavailable": {**raw["kpis"]["unavailable"], "lcos": "no_discharge",
+                                   "salvage_eur": "salvage_not_computed"}}
     last = raw["years"][-1]
-    raw["years"][-1] = {
-        **last,
-        "salvage": None,
-        "unavailable": {**last["unavailable"], "salvage": "salvage_not_computed"},
-    }
+    raw["years"][-1] = {**last, "salvage": None,
+                        "unavailable": {**last["unavailable"], "salvage": "salvage_not_computed"}}
     raw["salvage_basis"] = None
     k = InvestmentCase.model_validate(raw).kpis
     assert k.levelised_cost is None and k.levelised_cost_basis is None
@@ -119,12 +105,8 @@ def test_an_old_and_a_new_name_together_are_refused():
     """A payload naming both is ambiguous: never silently one of them."""
     raw = _pre("case.json")["kpis"]
     with pytest.raises(ValidationError, match="both lcos and levelised_cost"):
-        CaseKpis.model_validate(
-            {**raw, "levelised_cost": 1.0, "levelised_cost_basis": "real"}
-        )
-    with pytest.raises(
-        ValidationError, match="both salvage_eur and terminal_value_eur"
-    ):
+        CaseKpis.model_validate({**raw, "levelised_cost": 1.0, "levelised_cost_basis": "real"})
+    with pytest.raises(ValidationError, match="both salvage_eur and terminal_value_eur"):
         CaseKpis.model_validate({**raw, "terminal_value_eur": 1.0})
 
 
@@ -132,17 +114,10 @@ def test_a_levelised_cost_states_its_basis():
     k = CaseKpis.model_validate(_pre("case.json")["kpis"]).model_dump(mode="json")
     with pytest.raises(ValidationError, match="needs its levelised_cost_basis"):
         CaseKpis.model_validate({**k, "levelised_cost_basis": None})
-    with pytest.raises(
-        ValidationError, match="null levelised_cost has no levelised_cost_basis"
-    ):
-        CaseKpis.model_validate(
-            {
-                **k,
-                "levelised_cost": None,
-                "levelised_cost_basis": "real",
-                "unavailable": {**k["unavailable"], "levelised_cost": "no_discharge"},
-            }
-        )
+    with pytest.raises(ValidationError, match="null levelised_cost has no levelised_cost_basis"):
+        CaseKpis.model_validate({**k, "levelised_cost": None, "levelised_cost_basis": "real",
+                                 "unavailable": {**k["unavailable"],
+                                                 "levelised_cost": "no_discharge"}})
 
 
 @pytest.mark.parametrize("name", ["findings.json", "findings_pv.json"])
@@ -159,14 +134,12 @@ def test_a_stored_pre_u2_report_and_bill_load():
     assert "cash_flow_expander" in {fig.engine for fig in report.facts.values()}
     bill = Bill.model_validate(_pre("preview_upload.json")["bill"]["bill"])
     assert bill.engine == "bill_calculator"
-    assert bill.by_component.taxes_levies == 0.0  # owner decision 7, read as 0.0
+    assert bill.by_component.taxes_levies == 0.0          # owner decision 7, read as 0.0
 
 
 def test_new_writes_name_the_engines():
     """Every default names the Investment Case engine; the old KPI names are gone."""
-    assert NEW_KPIS <= set(CaseKpis.model_fields) and not OLD_KPIS & set(
-        CaseKpis.model_fields
-    )
+    assert NEW_KPIS <= set(CaseKpis.model_fields) and not OLD_KPIS & set(CaseKpis.model_fields)
     assert InvestmentCase.model_fields["engine"].default == "finance_engine"
     assert BatteryAttribution.model_fields["engine"].default == "finance_engine"
     assert Bill.model_fields["engine"].default == "tariff_engine"
@@ -200,7 +173,6 @@ def test_nothing_writes_the_gs_labels_any_more():
 
 # ── the stored report record, through the routes ────────────────────────
 
-
 def _legacy(record: dict) -> dict:
     """A report record as a pre-U2 build wrote it (the old KPI names and labels)."""
     old = copy.deepcopy(record)
@@ -211,30 +183,22 @@ def _legacy(record: dict) -> dict:
             k["lcos"] = k.pop("levelised_cost")
             k["salvage_eur"] = k.pop("terminal_value_eur")
             un = k["unavailable"]
-            for new, was in (
-                ("levelised_cost", "lcos"),
-                ("terminal_value_eur", "salvage_eur"),
-            ):
+            for new, was in (("levelised_cost", "lcos"), ("terminal_value_eur", "salvage_eur")):
                 if new in un:
                     un[was] = un.pop(new)
         case["engine"] = "cash_flow_expander"
         case["sources"]["bill_refs"] = [
-            "bill_calculator:none",
-            f"bill_calculator:{case['option_id']}",
-        ]
+            "bill_calculator:none", f"bill_calculator:{case['option_id']}"]
         for s in case["value_streams"]:
             s["engine"] = "bill_calculator"
     for fig in old["report"]["facts"].values():
-        fig["engine"] = {
-            "finance_engine": "cash_flow_expander",
-            "tariff_engine": "bill_calculator",
-        }.get(fig["engine"], fig["engine"])
+        fig["engine"] = {"finance_engine": "cash_flow_expander",
+                         "tariff_engine": "bill_calculator"}.get(fig["engine"], fig["engine"])
     return old
 
 
 def test_a_stored_pre_u2_report_record_reads_through_the_routes(
-    client, api_project, studies_on, fake, project_storage_dir
-):
+        client, api_project, studies_on, fake, project_storage_dir):
     from routers.studies import REPORT_AUX
     from services.study import store
     from tests.test_study_report_routes import _full, _post
@@ -256,13 +220,8 @@ def test_a_stored_pre_u2_report_record_reads_through_the_routes(
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(x.content))
-    cells = {
-        c.value
-        for ws in wb.worksheets
-        for row in ws.iter_rows()
-        for c in row
-        if isinstance(c.value, str)
-    }
+    cells = {c.value for ws in wb.worksheets for row in ws.iter_rows() for c in row
+             if isinstance(c.value, str)}
     assert {"levelised_cost", "terminal_value_eur"} <= cells
     assert not OLD_KPIS & cells
 

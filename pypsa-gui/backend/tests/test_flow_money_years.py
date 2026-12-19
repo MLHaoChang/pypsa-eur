@@ -6,7 +6,6 @@ flow says so once, in Assets & sizing, as an acknowledgeable warning bound to
 the set of years: it re-raises when a year is added or removed, not when an
 asset joins a year already listed. It never blocks Run.
 """
-
 from __future__ import annotations
 
 from tests.test_project_flow import _flow, _site_network, edit, site  # noqa: F401 — fixtures
@@ -18,10 +17,7 @@ def _cost_year(n, klass: str, name: str, year: int) -> None:
     meta = n.meta if isinstance(n.meta, dict) else {}
     params = meta.setdefault("asset_params", {})
     params.setdefault(klass, {}).setdefault(name, {})["overnight_cost"] = {
-        "source": "defaults_pack",
-        "status": "default",
-        "currency_year": year,
-    }
+        "source": "defaults_pack", "status": "default", "currency_year": year}
     n.meta = meta
 
 
@@ -56,29 +52,21 @@ def test_two_years_is_one_warning_in_assets_and_never_blocks(client, site, edit)
     assert item["severity"] == "warning" and item["blocking"] is False
     assert item["target"]["section"] == "assets"
     assert item["target"]["component"] == "Generator"
-    assert item["target"]["entity"] == "pv"  # the newest year's first asset
-    assert (
-        item["target"]["field"] == "overnight_cost"
-    )  # the field that carries the year
-    assert item["message"] == (
-        "Asset costs use different money years (2020, 2025), "
-        "not adjusted for inflation."
-    )
+    assert item["target"]["entity"] == "pv"                 # the newest year's first asset
+    assert item["target"]["field"] == "overnight_cost"       # the field that carries the year
+    assert item["message"] == ("Asset costs use different money years (2020, 2025), "
+                               "not adjusted for inflation.")
     assert body["run_ready"] is ready
 
 
-def test_the_ack_holds_for_the_same_years_and_re_raises_on_a_new_one(
-    client, site, edit
-):  # noqa: F811
+def test_the_ack_holds_for_the_same_years_and_re_raises_on_a_new_one(client, site, edit):  # noqa: F811
     name = site(_net())
     with edit() as n:
         _cost_year(n, "Generator", "gas", 2020)
         _cost_year(n, "Generator", "pv", 2025)
     [item] = _items(_flow(client, name))
-    r = client.post(
-        f"/api/projects/{name}/flow/ack",
-        json={"code": CODE, "entity": item["target"]["entity"]},
-    )
+    r = client.post(f"/api/projects/{name}/flow/ack",
+                    json={"code": CODE, "entity": item["target"]["entity"]})
     assert r.status_code == 200, r.text
     assert _items(_flow(client, name))[0]["acknowledged"] is True
     # Another asset joins 2020: the set of years is the same, the ack holds.
@@ -121,8 +109,6 @@ def test_a_hand_typed_cost_carries_no_money_year(client, site, edit):  # noqa: F
     with edit() as n:
         _cost_year(n, "Generator", "wind", 2025)
     [item] = _items(_flow(client, name))
-    assert item["message"] == (
-        "Asset costs use different money years (2020, 2025), not "
-        "adjusted for inflation. 1 cost typed by hand: money year "
-        "not recorded."
-    )
+    assert item["message"] == ("Asset costs use different money years (2020, 2025), not "
+                               "adjusted for inflation. 1 cost typed by hand: money year "
+                               "not recorded.")

@@ -8,7 +8,6 @@ cost), so it could only type the annuity `capital_cost`, the one field the plan 
 name every typed column with its stored unit (the chat writes stored values, per MW and as fractions), list the
 derived columns as not to be sent, and name only attributes the create route accepts.
 """
-
 from __future__ import annotations
 
 import re
@@ -46,9 +45,7 @@ def test_the_generated_literal_is_current():
 
 
 def test_batch_create_points_at_the_same_docs():
-    components = _tool("batch_create_components")["input_schema"]["properties"][
-        "components"
-    ]
+    components = _tool("batch_create_components")["input_schema"]["properties"]["components"]
     assert "create_component's attrs" in components["description"]
 
 
@@ -58,12 +55,8 @@ def test_every_typed_column_is_listed_with_its_stored_unit(component):
     for f in fields_for(component):
         if f.key == "name":
             continue
-        listed = re.search(
-            rf"(?<![\w]){re.escape(f.key)}\b", derived if f.derived else typed
-        )
-        assert listed, (
-            f"{component}.{f.key} missing from the {'derived' if f.derived else 'typed'} list"
-        )
+        listed = re.search(rf"(?<![\w]){re.escape(f.key)}\b", derived if f.derived else typed)
+        assert listed, f"{component}.{f.key} missing from the {'derived' if f.derived else 'typed'} list"
         if not f.derived and f.unit_storage:
             assert f"{f.key}{'*' if f.required else ''} ({f.unit_storage})" in typed
 
@@ -73,9 +66,7 @@ def test_no_derived_column_is_offered_as_typed(component):
     typed, _ = _typed_and_derived(class_line(component))
     for f in fields_for(component):
         if f.derived:
-            assert not re.search(rf"(?<![\w]){re.escape(f.key)}\b", typed), (
-                f"{component}.{f.key}"
-            )
+            assert not re.search(rf"(?<![\w]){re.escape(f.key)}\b", typed), f"{component}.{f.key}"
 
 
 def test_the_units_are_the_stored_ones():
@@ -108,11 +99,7 @@ def test_every_listed_attribute_is_accepted_by_the_create_route(component):
 def test_the_outage_flag_is_a_generator_column_only():
     """Ported from the retired `includesOutages.test.tsx`: `p_max_pu_includes_outages` is described (so typed and
     documented) on the Generator only; the other classes carry no availability the adequacy engines read so."""
-    holders = [
-        c
-        for c in CLASSES
-        if any(f.key == "p_max_pu_includes_outages" for f in fields_for(c))
-    ]
+    holders = [c for c in CLASSES if any(f.key == "p_max_pu_includes_outages" for f in fields_for(c))]
     assert holders == ["Generator"]
 
 

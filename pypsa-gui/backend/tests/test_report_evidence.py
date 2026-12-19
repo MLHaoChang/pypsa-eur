@@ -10,7 +10,6 @@ a section that was not measured is stated with the hint the chat tool gives
 function of the numbers alone, every number the prose may quote has a path,
 and a section's prompt slice carries nothing from another section.
 """
-
 from __future__ import annotations
 
 import copy
@@ -54,189 +53,96 @@ def _populated() -> dict:
     (same dict as test_report_docx_writer's fixture — copied, not imported).
     """
     report = _skeleton()
-    report.update(
-        {
-            "ens_cap_permyriad": 10.0,
-            "achieved_ens_permyriad": 8.25,
-            "achieved_shed_hours": 12.5,
-            "mc_lole_h": 3.21,
-            "cost_at_target_eur": 1_234_567.89,
-            "period_basis": "single_period",
-            "tea": {
-                "lcoe_eur_per_mwh": 61.7,
-                "lcoh_eur_per_kg": None,
-                "notes": "LCOE = cost / served",
-                "lcoh_status": "skipped",
-                "lcoh_note": "LCOH skipped: the network has no electrolyser Links",
-            },
-            "gates": {"scr": "pass", "emt_recommended": False},
-        }
-    )
+    report.update({
+        "ens_cap_permyriad": 10.0,
+        "achieved_ens_permyriad": 8.25,
+        "achieved_shed_hours": 12.5,
+        "mc_lole_h": 3.21,
+        "cost_at_target_eur": 1_234_567.89,
+        "period_basis": "single_period",
+        "tea": {"lcoe_eur_per_mwh": 61.7, "lcoh_eur_per_kg": None,
+                "notes": "LCOE = cost / served", "lcoh_status": "skipped",
+                "lcoh_note": "LCOH skipped: the network has no electrolyser Links"},
+        "gates": {"scr": "pass", "emt_recommended": False},
+    })
     s = report["sections"]
-    s["target"] = {
-        "status": "ok",
-        "note": None,
-        "payload": {
-            "binding": "ens_cap",
-            "system": {
-                "cap_mwh": 990.0,
-                "achieved_ens_mwh": 816.75,
-                "achieved_shed_hours": 12.5,
-            },
-            "metrics": {"demand_mwh": 99_000.0, "ens_mwh": 816.75},
-        },
-    }
-    s["cost"] = {
-        "status": "ok",
-        "note": None,
-        "payload": {
-            "total_system_cost_eur": 1_234_567.89,
-            "period_basis": "single_period",
-            "excludes_shed_cost": True,
-        },
-    }
-    s["sizing"] = {
-        "status": "ok",
-        "note": None,
-        "payload": {
-            "by_carrier": {"gas": 100.0, "wind": 25.0},
-            "total_p_nom_mw": 125.0,
-        },
-    }
-    s["certification"] = {
-        "status": "ok",
-        "note": "certified at 200 draws",
-        "payload": {
-            "metric": "mc_lole",
-            "target_lole_h": 4.0,
-            "mc_lole_h": 3.21,
-            "lole_ci": [2.9, 3.5],
-            "eue_mwh": 41.2,
-            "eue_ci": [36.0, 46.0],
-            "n_samples": 200,
-            "draws_requested": 200,
-            "converged": True,
-            "verdict": "certified",
-            "engine": "mc",
-            "fidelity": "sequential_mc",
-            "warning": "MC LOLE is SAMPLED: the interval travels with the mean",
-        },
-    }
-    s["frontier"] = {
-        "status": "ok",
-        "note": "5 points around 10‱",
-        "payload": {
-            "points": [
-                {
-                    "target_permyriad": 40.0,
-                    "status": "ok",
-                    "period_basis": "single_period",
-                    "point": {
-                        "cap_mwh": 3960.0,
-                        "achieved_ens_mwh": 3900.0,
-                        "achieved_shed_hours": 60.0,
-                        "total_system_cost_eur": 900_000.0,
-                    },
-                },
-                {
-                    "target_permyriad": 10.0,
-                    "status": "ok",
-                    "period_basis": "single_period",
-                    "point": {
-                        "cap_mwh": 990.0,
-                        "achieved_ens_mwh": 816.75,
-                        "achieved_shed_hours": 12.5,
-                        "total_system_cost_eur": 1_234_567.89,
-                    },
-                },
-                {"target_permyriad": 2.5, "status": "infeasible", "point": None},
-            ],
-            "knee_index": 1,
-            "voll_eur_per_mwh": 3000.0,
-            "warning": None,
-            "period_basis": "single_period",
-            "excludes_shed_cost": True,
-            "engine": "lp_proxy",
-        },
-    }
-    s["fmea_top"] = {
-        "status": "ok",
-        "note": None,
-        "payload": {
-            "top": [
-                {
-                    "rank": 1,
-                    "mode_id": "gen:backup:forced_outage",
-                    "component_class": "Generator",
-                    "name": "backup",
-                    "failure_class": "A",
-                    "occurrence_per_year": 2.5,
-                    "occurrence_basis": "FOR",
-                    "severity_eur": 40_000.0,
-                    "criticality_eur_per_year": 100_000.0,
-                    "delta_eue_mwh": 13.3,
-                    "engine": "copt",
-                    "fidelity": "analytic_convolution",
-                },
-                {
-                    "rank": 2,
-                    "mode_id": "link:import:forced_outage",
-                    "component_class": "Link",
-                    "name": "import",
-                    "failure_class": "B",
-                    "occurrence_per_year": 1.0,
-                    "occurrence_basis": "FOR",
-                    "severity_eur": 25_000.0,
-                    "criticality_eur_per_year": 25_000.0,
-                    "delta_eue_mwh": None,
-                    "engine": "lp_proxy",
-                    "fidelity": "deterministic_scenario",
-                },
-            ],
-            "top_n": 10,
-            "n_total_modes": 2,
-            "classes_included": ["A", "B"],
-            "class_b": {"status": "run", "reason": None, "solves_charged": 3},
-            "voll_eur_per_mwh": 3000.0,
-            "note": (
-                "Link-primary residual risk (Class-B Link sweep); "
-                "AC Line/Transformer N-1 remains on SCLOPF and is omitted "
-                "from FMEA ranking"
-            ),
-        },
-    }
-    for name in ("target", "cost", "sizing", "certification", "frontier", "fmea_top"):
+    s["target"] = {"status": "ok", "note": None, "payload": {
+        "binding": "ens_cap",
+        "system": {"cap_mwh": 990.0, "achieved_ens_mwh": 816.75,
+                   "achieved_shed_hours": 12.5},
+        "metrics": {"demand_mwh": 99_000.0, "ens_mwh": 816.75},
+    }}
+    s["cost"] = {"status": "ok", "note": None, "payload": {
+        "total_system_cost_eur": 1_234_567.89, "period_basis": "single_period",
+        "excludes_shed_cost": True}}
+    s["sizing"] = {"status": "ok", "note": None, "payload": {
+        "by_carrier": {"gas": 100.0, "wind": 25.0}, "total_p_nom_mw": 125.0}}
+    s["certification"] = {"status": "ok", "note": "certified at 200 draws",
+                          "payload": {
+        "metric": "mc_lole", "target_lole_h": 4.0, "mc_lole_h": 3.21,
+        "lole_ci": [2.9, 3.5], "eue_mwh": 41.2, "eue_ci": [36.0, 46.0],
+        "n_samples": 200, "draws_requested": 200, "converged": True,
+        "verdict": "certified", "engine": "mc", "fidelity": "sequential_mc",
+        "warning": "MC LOLE is SAMPLED: the interval travels with the mean",
+    }}
+    s["frontier"] = {"status": "ok", "note": "5 points around 10‱", "payload": {
+        "points": [
+            {"target_permyriad": 40.0, "status": "ok", "period_basis": "single_period",
+             "point": {"cap_mwh": 3960.0, "achieved_ens_mwh": 3900.0,
+                       "achieved_shed_hours": 60.0,
+                       "total_system_cost_eur": 900_000.0}},
+            {"target_permyriad": 10.0, "status": "ok", "period_basis": "single_period",
+             "point": {"cap_mwh": 990.0, "achieved_ens_mwh": 816.75,
+                       "achieved_shed_hours": 12.5,
+                       "total_system_cost_eur": 1_234_567.89}},
+            {"target_permyriad": 2.5, "status": "infeasible", "point": None},
+        ],
+        "knee_index": 1, "voll_eur_per_mwh": 3000.0, "warning": None,
+        "period_basis": "single_period", "excludes_shed_cost": True,
+        "engine": "lp_proxy",
+    }}
+    s["fmea_top"] = {"status": "ok", "note": None, "payload": {
+        "top": [
+            {"rank": 1, "mode_id": "gen:backup:forced_outage",
+             "component_class": "Generator", "name": "backup",
+             "failure_class": "A", "occurrence_per_year": 2.5,
+             "occurrence_basis": "FOR", "severity_eur": 40_000.0,
+             "criticality_eur_per_year": 100_000.0, "delta_eue_mwh": 13.3,
+             "engine": "copt", "fidelity": "analytic_convolution"},
+            {"rank": 2, "mode_id": "link:import:forced_outage",
+             "component_class": "Link", "name": "import",
+             "failure_class": "B", "occurrence_per_year": 1.0,
+             "occurrence_basis": "FOR", "severity_eur": 25_000.0,
+             "criticality_eur_per_year": 25_000.0, "delta_eue_mwh": None,
+             "engine": "lp_proxy", "fidelity": "deterministic_scenario"},
+        ],
+        "top_n": 10, "n_total_modes": 2, "classes_included": ["A", "B"],
+        "class_b": {"status": "run", "reason": None, "solves_charged": 3},
+        "voll_eur_per_mwh": 3000.0,
+        "note": ("Link-primary residual risk (Class-B Link sweep); "
+                 "AC Line/Transformer N-1 remains on SCLOPF and is omitted "
+                 "from FMEA ranking"),
+    }}
+    for name in ("target", "cost", "sizing", "certification", "frontier",
+                 "fmea_top"):
         report["completeness"][name] = "ok"
     return report
 
 
 def _worksheet() -> dict:
     return {
-        "__schema__": 1,
-        "version": 3,
-        "manual_rows": [
-            {
-                "mode_id": "expert:control_room:cyber",
-                "component_class": "ControlSystem",
-                "name": "SCADA outage",
-                "failure_class": "D",
-                "occurrence_per_year": 0.2,
-                "occurrence_basis": "expert",
-                "severity_eur": 500_000.0,
-                "criticality_eur_per_year": 100_000.0,
-                "in_metric_scope": True,
-                "mitigability": "high",
-                "rate_source": "operator interview",
-                "engine": "expert",
-                "fidelity": "expert_judgement",
-            }
-        ],
-        "overlays": {
-            "gen:backup:forced_outage": {
-                "mitigability": "medium",
-                "notes": "spare on site",
-            }
-        },
+        "__schema__": 1, "version": 3,
+        "manual_rows": [{
+            "mode_id": "expert:control_room:cyber",
+            "component_class": "ControlSystem", "name": "SCADA outage",
+            "failure_class": "D", "occurrence_per_year": 0.2,
+            "occurrence_basis": "expert", "severity_eur": 500_000.0,
+            "criticality_eur_per_year": 100_000.0, "in_metric_scope": True,
+            "mitigability": "high", "rate_source": "operator interview",
+            "engine": "expert", "fidelity": "expert_judgement",
+        }],
+        "overlays": {"gen:backup:forced_outage": {"mitigability": "medium",
+                                                  "notes": "spare on site"}},
     }
 
 
@@ -246,7 +152,6 @@ def _read_with(**payloads):
         if payload is None:
             return {"status": "no_data", "message": f"no {section} yet"}
         return payload
-
     return read
 
 
@@ -301,10 +206,8 @@ def test_no_inputs_every_section_not_established_with_hint():
 def test_no_inputs_disclosures_say_nothing_was_measured():
     ev = collect_evidence(study_report=None, eh_report=None, worksheet=None)
     assert ev.required_disclosures
-    assert any(
-        "nothing" in d.lower() and "measured" in d.lower()
-        for d in ev.required_disclosures
-    )
+    assert any("nothing" in d.lower() and "measured" in d.lower()
+               for d in ev.required_disclosures)
 
 
 def test_skeleton_eh_report_states_every_section_with_title():
@@ -362,14 +265,10 @@ def test_a_multi_period_cost_reads_npv_discounted_in_every_place_it_is_named():
     report["period_basis"] = "npv_multi_period"
     report["sections"]["frontier"]["payload"]["period_basis"] = "npv_multi_period"
     ev = collect_evidence(study_report=None, eh_report=report, worksheet=None)
-    cost_row = next(
-        r for r in ev.tables["headline"].rows if r[0].startswith("Cost at target")
-    )
+    cost_row = next(r for r in ev.tables["headline"].rows if r[0].startswith("Cost at target"))
     assert "NPV-discounted multi-period" in cost_row[1]
     assert "NPV-discounted multi-period" in ev.tables["frontier"].caption
-    assert any(
-        "NPV-discounted multi-period basis" in d for d in ev.required_disclosures
-    )
+    assert any("NPV-discounted multi-period basis" in d for d in ev.required_disclosures)
     assert "npv_multi_period" not in cost_row[1] + ev.tables["frontier"].caption
 
 
@@ -381,22 +280,14 @@ def test_populated_sections_carry_status_engine_fidelity_and_note():
     assert (cert.engine, cert.fidelity) == ("mc", "sequential_mc")
     assert ev.sections["frontier"].engine == "lp_proxy"
     assert ev.sections["redundancy"].status == "not_established"
-    for name in (
-        "headline",
-        "completeness",
-        "certification",
-        "frontier",
-        "sizing",
-        "fmea_top",
-        "tea",
-        "gates",
-        "pipeline",
-    ):
+    for name in ("headline", "completeness", "certification", "frontier",
+                 "sizing", "fmea_top", "tea", "gates", "pipeline"):
         assert name in ev.tables, name
     assert "redundancy" not in ev.tables
     assert "adequacy_sections" not in ev.tables
     # The engine's own standing warning travels with the result.
-    assert any("interval travels with the mean" in d for d in ev.required_disclosures)
+    assert any("interval travels with the mean" in d
+               for d in ev.required_disclosures)
     assert any("Link-primary" in d for d in ev.required_disclosures)
 
 
@@ -414,12 +305,10 @@ def test_frontier_table_marks_knee_and_infeasible_point():
 
 
 def test_same_state_hashes_identically_and_one_number_changes_it():
-    a = collect_evidence(
-        study_report=None, eh_report=_populated(), worksheet=_worksheet()
-    )
-    b = collect_evidence(
-        study_report=None, eh_report=_populated(), worksheet=_worksheet()
-    )
+    a = collect_evidence(study_report=None, eh_report=_populated(),
+                         worksheet=_worksheet())
+    b = collect_evidence(study_report=None, eh_report=_populated(),
+                         worksheet=_worksheet())
     assert evidence_hash(a) == evidence_hash(b)
     assert len(evidence_hash(a)) == 64
     changed = _populated()
@@ -537,16 +426,15 @@ def test_none_in_payload_never_renders_as_zero_in_any_cell():
             continue
         for row in table.rows:
             for cell in row:
-                assert cell != "0" and cell != "0.00" and cell != "0.0", (table_id, row)
+                assert cell != "0" and cell != "0.00" and cell != "0.0", \
+                    (table_id, row)
                 assert not cell.startswith("0 "), (table_id, row)
     cert = {r[0]: r[1] for r in ev.tables["certification"].rows}
     assert cert["EUE"] == F.NOT_ESTABLISHED
     assert cert["EUE interval"] == F.NOT_ESTABLISHED
     sizing_total = ev.tables["sizing"].rows[-1]
     assert sizing_total[0] == "Total" and sizing_total[1] == F.NOT_ESTABLISHED
-    lole = next(
-        r for r in ev.tables["headline"].rows if r[0] == FW.label("expected_shortfall")
-    )
+    lole = next(r for r in ev.tables["headline"].rows if r[0] == FW.label("expected_shortfall"))
     assert lole[1] == F.NOT_ESTABLISHED
     # A pipeline stage with no note is an empty cell, never a zero; its
     # solves are the ints the runner recorded.
@@ -571,18 +459,12 @@ def test_worksheet_class_d_rows_become_fmea_expert_rows():
     section = ev.sections["fmea_expert_rows"]
     assert section.status == "ok"
     assert section.engine == "expert"
-    assert (
-        section.payload["overlays"]["gen:backup:forced_outage"]["notes"]
-        == "spare on site"
-    )
+    assert section.payload["overlays"]["gen:backup:forced_outage"]["notes"] == "spare on site"
 
 
 def test_empty_worksheet_gives_no_expert_table():
-    ev = collect_evidence(
-        study_report=None,
-        eh_report=None,
-        worksheet={"manual_rows": [], "overlays": {}, "version": 0},
-    )
+    ev = collect_evidence(study_report=None, eh_report=None,
+                          worksheet={"manual_rows": [], "overlays": {}, "version": 0})
     assert "fmea_expert_rows" not in ev.tables
     assert ev.sections["fmea_expert_rows"].status == "not_established"
 
@@ -592,23 +474,11 @@ def test_empty_worksheet_gives_no_expert_table():
 
 def test_adequacy_sections_union_with_engine_fidelity_and_reason():
     sr = _study_report(
-        copt={
-            "engine": "copt",
-            "fidelity": "analytic_convolution",
-            "metrics": {"lole_hours": 4.0, "eue_mwh": 12.5},
-        },
-        mc={
-            "result": {
-                "engine": "mc",
-                "fidelity": "sequential_mc",
-                "metrics": {
-                    "converged": False,
-                    "n_samples": 200,
-                    "lole_ci": [2.0, 5.0],
-                    "lole_hours": 3.5,
-                },
-            }
-        },
+        copt={"engine": "copt", "fidelity": "analytic_convolution",
+              "metrics": {"lole_hours": 4.0, "eue_mwh": 12.5}},
+        mc={"result": {"engine": "mc", "fidelity": "sequential_mc",
+                       "metrics": {"converged": False, "n_samples": 200,
+                                   "lole_ci": [2.0, 5.0], "lole_hours": 3.5}}},
     )
     ev = collect_evidence(study_report=sr, eh_report=None, worksheet=None)
     copt = ev.sections["copt"]
@@ -647,11 +517,8 @@ def test_adequacy_sections_union_with_engine_fidelity_and_reason():
 
 def test_slice_for_adequacy_section_carries_caveat_and_its_disclosures():
     sr = _study_report(
-        copt={
-            "engine": "copt",
-            "fidelity": "analytic_convolution",
-            "metrics": {"lole_hours": 4.0},
-        },
+        copt={"engine": "copt", "fidelity": "analytic_convolution",
+              "metrics": {"lole_hours": 4.0}},
         reserve_margin={"result": {"margin": 0.15}},
     )
     ev = collect_evidence(study_report=sr, eh_report=_populated(), worksheet=None)
@@ -670,23 +537,13 @@ def test_a_legacy_fmea_top_is_captioned_and_charted_per_horizon(monkeypatch):
     from services.reports.figures import fmea_pareto_png
     import services.reports.figures as FIG
 
-    legacy = {
-        "rows": [
-            {
-                "mode_id": "link:L1:forced_outage",
-                "name": "L1",
-                "criticality_eur_per_year": 5.0,
-            }
-        ]
-    }
+    legacy = {"rows": [{"mode_id": "link:L1:forced_outage", "name": "L1",
+                        "criticality_eur_per_year": 5.0}]}
     current = {"rows": [{**legacy["rows"][0], "criticality_basis": "annualised"}]}
     assert _t_fmea_top(legacy).caption.startswith(
-        "Saved before FMEA criticality was put on a per-year basis"
-    )
+        "Saved before FMEA criticality was put on a per-year basis")
     assert "per-year basis" not in _t_fmea_top(current).caption
-    assert [m["criticality_basis"] for m in fmea_top_modes(legacy)] == [
-        "per_horizon_legacy"
-    ]
+    assert [m["criticality_basis"] for m in fmea_top_modes(legacy)] == ["per_horizon_legacy"]
 
     seen = []
     real = FIG._style_axis
@@ -698,10 +555,8 @@ def test_a_legacy_fmea_top_is_captioned_and_charted_per_horizon(monkeypatch):
     monkeypatch.setattr(FIG, "_style_axis", spy)
     fmea_pareto_png(fmea_top_modes(legacy))
     fmea_pareto_png(fmea_top_modes(current))
-    assert seen == [
-        "Criticality (€ per modelled horizon, saved before the per-year basis)",
-        "Criticality (€/yr)",
-    ]
+    assert seen == ["Criticality (€ per modelled horizon, saved before the per-year basis)",
+                    "Criticality (€/yr)"]
 
 
 def test_fmea_top_modes_reads_the_per_class_shape_master_writes():
@@ -714,35 +569,20 @@ def test_fmea_top_modes_reads_the_per_class_shape_master_writes():
     from services.reports.evidence import fmea_top_modes
 
     per_class = {
-        "rows": [
-            {
-                "mode_id": "link:L1:forced_outage",
-                "name": "L1",
-                "criticality_eur_per_year": 5.0,
-            }
-        ],
+        "rows": [{"mode_id": "link:L1:forced_outage", "name": "L1",
+                  "criticality_eur_per_year": 5.0}],
         "top_n": 3,
-        "class_a": {
-            "status": "ok",
-            "rows": [
-                {
-                    "rank": 1,
-                    "mode_id": "gen:g:forced_outage",
-                    "name": "g",
-                    "failure_class": "A",
-                    "component_class": "Generator",
-                    "criticality_eur_per_year": 9.0,
-                },
-            ],
-        },
+        "class_a": {"status": "ok", "rows": [
+            {"rank": 1, "mode_id": "gen:g:forced_outage", "name": "g",
+             "failure_class": "A", "component_class": "Generator",
+             "criticality_eur_per_year": 9.0},
+        ]},
     }
     frozen = copy.deepcopy(per_class)
     modes = fmea_top_modes(per_class)
     assert per_class == frozen
     assert [(m["rank"], m["failure_class"], m["name"]) for m in modes] == [
-        (1, "B", "L1"),
-        (1, "A", "g"),
-    ]
+        (1, "B", "L1"), (1, "A", "g")]
     assert modes[0]["component_class"] == "Link"
 
     merged = {"top": [{"rank": 1, "mode_id": "x", "name": "x"}], "rows": []}
@@ -751,7 +591,5 @@ def test_fmea_top_modes_reads_the_per_class_shape_master_writes():
     assert fmea_top_modes({"rows": "not a list", "class_a": None}) == []
 
     table = _t_fmea_top(per_class)
-    assert (
-        len(table.rows) == 2 and table.source_path == "/sections/fmea_top/payload/rows"
-    )
+    assert len(table.rows) == 2 and table.source_path == "/sections/fmea_top/payload/rows"
     assert _t_fmea_top(merged).source_path == "/sections/fmea_top/payload/top"

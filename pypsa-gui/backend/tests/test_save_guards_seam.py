@@ -42,7 +42,6 @@ exception. That holds however the code is arranged, and it fails if a future
 refactor lifts a guard outside the lock, which is the regression the original
 test existed to catch.
 """
-
 from __future__ import annotations
 
 import pathlib
@@ -125,9 +124,7 @@ def _drive_guarded_save(tmp_projects_dir, *, loaded, name, **kw):
 
 def test_the_cross_project_guard_refuses_and_says_how_to_opt_in(saved_project):
     _events, _lock, exc = _drive_guarded_save(
-        saved_project,
-        loaded="other",
-        name="existing",
+        saved_project, loaded="other", name="existing",
     )
     assert exc.status_code == 409
     detail = str(exc.detail)
@@ -145,9 +142,7 @@ def test_the_guard_raises_while_the_mutation_lock_is_still_held(saved_project):
     exception never reaches `__exit__`.
     """
     events, lock, _exc = _drive_guarded_save(
-        saved_project,
-        loaded="other",
-        name="existing",
+        saved_project, loaded="other", name="existing",
     )
     assert lock.exception_seen is HTTPException, (
         f"the 409 was raised outside the mutation lock (lock saw "
@@ -163,14 +158,10 @@ def test_loaded_project_is_read_while_the_lock_is_held(saved_project):
     other half of the same race.
     """
     events, _lock, _exc = _drive_guarded_save(
-        saved_project,
-        loaded="other",
-        name="existing",
+        saved_project, loaded="other", name="existing",
     )
     reads = [e for e in events if e.startswith("loaded_read")]
-    assert reads, (
-        "loaded_project was never read; the fixture is not exercising the guard"
-    )
+    assert reads, "loaded_project was never read; the fixture is not exercising the guard"
     unlocked = [e for e in reads if e.endswith("UNLOCKED")]
     assert not unlocked, (
         f"loaded_project was read outside the mutation lock ({len(unlocked)} of "

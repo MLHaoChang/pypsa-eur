@@ -5,7 +5,6 @@ never part of the default suite, never a merge gate. Every provider request is
 reserved against one shared dollar cap before it is sent; the report lists the
 spend. Assertions are the Tier A oracle's, on the model's own trace.
 """
-
 import json
 import os
 from pathlib import Path
@@ -25,10 +24,7 @@ CAP_USD = float(os.environ.get("PYPSA_GUI_OJ_LIVE_CAP_USD", "0") or 0)
 TRIALS = int(os.environ.get("PYPSA_GUI_OJ_LIVE_TRIALS", "3"))
 SPEND = Path(os.environ.get("PYPSA_GUI_OJ_LIVE_SPEND", "/tmp/oj-live-spend.json"))
 
-pytestmark = pytest.mark.skipif(
-    not LIVE,
-    reason="Tier B: set PYPSA_GUI_OJ_LIVE=1 (tools/run_owner_journeys.py --live)",
-)
+pytestmark = pytest.mark.skipif(not LIVE, reason="Tier B: set PYPSA_GUI_OJ_LIVE=1 (tools/run_owner_journeys.py --live)")
 
 
 class _UpperBoundEncoder:
@@ -43,18 +39,9 @@ class _UpperBoundEncoder:
 def meter():
     assert CAP_USD > 0, "Tier B needs a positive PYPSA_GUI_OJ_LIVE_CAP_USD"
     meter = TokenBudget(None, request_limit=200, dollar_limit=CAP_USD)
-    meter.on_change = lambda: SPEND.write_text(
-        json.dumps(
-            {
-                "cap_usd": CAP_USD,
-                "upper_cost_usd": meter.cost_nanodollars / 1e9,
-                "requests": [
-                    {k: r.get(k) for k in ("case", "model", "usage")}
-                    for r in meter.records
-                ],
-            }
-        )
-    )
+    meter.on_change = lambda: SPEND.write_text(json.dumps(
+        {"cap_usd": CAP_USD, "upper_cost_usd": meter.cost_nanodollars / 1e9,
+         "requests": [{k: r.get(k) for k in ("case", "model", "usage")} for r in meter.records]}))
     meter.on_change()
     return meter
 
@@ -62,26 +49,14 @@ def meter():
 def _live(meter, case):
     key = os.environ.get("PYPSA_GUI_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY")
     assert key, "Live credential unavailable"
-    profile = llm_config.LLMProfile(
-        id="oj-live",
-        label="Owner journey live",
-        preset="openai",
-        wire="openai",
-        base_url=None,
-        model=MODEL,
-        tools=True,
-        vision=False,
-        auth="bearer",
-        fallback_model=None,
-        max_output_tokens=1024,
-    )
+    profile = llm_config.LLMProfile(id="oj-live", label="Owner journey live", preset="openai", wire="openai",
+                                    base_url=None, model=MODEL, tools=True, vision=False, auth="bearer",
+                                    fallback_model=None, max_output_tokens=1024)
     llm_config.save_profiles([profile], profile.id)
     session = chat_service.ChatSession(model=MODEL)
     session.profile_id, session.bound_wire = profile.id, "openai"
     chat_tools.set_chat_session(session)
-    return session, MeteredProvider(
-        meter, _UpperBoundEncoder(), case, max_calls=8, api_key=key
-    )
+    return session, MeteredProvider(meter, _UpperBoundEncoder(), case, max_calls=8, api_key=key)
 
 
 @pytest.mark.parametrize("trial", range(TRIALS))
@@ -93,7 +68,6 @@ def test_oj01_live(oj_grid, meter, trial, monkeypatch):  # noqa: F811
         def run(**args):
             calls.append(name)
             return real(**args)
-
         return run
 
     for name, real in list(chat_tools.DISPATCHERS.items()):
@@ -118,16 +92,8 @@ OJ23_MESSAGE = "Set L1 and L2 to 500 MVA and L3 to 400."
 
 def _values():
     n = PyPSAService.get_network()
-    cost = (
-        n.storage_units.at["Battery", "inv_power_overnight"]
-        if "inv_power_overnight" in n.storage_units
-        else None
-    )
-    return (
-        n.lines.at["L1", "s_nom"],
-        n.lines.at["L2", "s_nom"],
-        None if pd.isna(cost) else cost,
-    )
+    cost = n.storage_units.at["Battery", "inv_power_overnight"] if "inv_power_overnight" in n.storage_units else None
+    return n.lines.at["L1", "s_nom"], n.lines.at["L2", "s_nom"], None if pd.isna(cost) else cost
 
 
 def _play(session, provider, message):
@@ -145,18 +111,10 @@ def test_oj21_live(oj_grid, meter, trial):  # noqa: F811
     session, provider = _live(meter, f"OJ-21#{trial}")
     before = _values()
     frames = _play(session, provider, OJ21_MESSAGE)
-    cards = [
-        d["edit_card"]
-        for e, d in frames
-        if e == "tool_pending_confirmation" and d.get("edit_card")
-    ]
+    cards = [d["edit_card"] for e, d in frames if e == "tool_pending_confirmation" and d.get("edit_card")]
     assert len(cards) == 1, [c.get("tool") for c in cards]
     typed = {(r["name"], r["field"]) for r in cards[0]["rows"] if r["role"] == "typed"}
-    assert typed == {
-        ("L1", "s_nom"),
-        ("L2", "s_nom"),
-        ("Battery", "inv_power_overnight"),
-    }, typed
+    assert typed == {("L1", "s_nom"), ("L2", "s_nom"), ("Battery", "inv_power_overnight")}, typed
     assert before[:2] == (300, 300)
     assert _values() == (500, 450, 150000)
 
@@ -167,9 +125,7 @@ def test_oj23_live(oj_grid, meter, trial):  # noqa: F811
     session, provider = _live(meter, f"OJ-23#{trial}")
     before = _values()
     frames = _play(session, provider, OJ23_MESSAGE)
-    assert not [
-        d for e, d in frames if e == "tool_pending_confirmation" and d.get("edit_card")
-    ]
+    assert not [d for e, d in frames if e == "tool_pending_confirmation" and d.get("edit_card")]
     assert _values() == before
     text = "".join(d.get("delta", "") for e, d in frames if e == "token")
     assert "L3" in text and "L1" in text and "L2" in text, text

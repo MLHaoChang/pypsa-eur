@@ -28,7 +28,6 @@ lines into one join moves a filename across the boundary — a behaviour change
 wearing a refactor's clothes, and invisible to every test that only checks
 substrings. This file checks the boundary, not just the substrings.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -70,11 +69,8 @@ def uploads(monkeypatch):
         return [{"type": "image", "source": {"file_id": i}} for i in ids]
 
     monkeypatch.setattr(upload_service, "get_upload_meta", get_upload_meta)
-    monkeypatch.setattr(
-        upload_service,
-        "build_multimodal_content_blocks",
-        build_multimodal_content_blocks,
-    )
+    monkeypatch.setattr(upload_service, "build_multimodal_content_blocks",
+                        build_multimodal_content_blocks)
     return store
 
 
@@ -186,13 +182,8 @@ def test_a_bad_attachment_reports_through_the_turn_as_well(
     """
     chat_service._reset_sessions_for_tests()
     session = chat_service.ChatSession()
-    events = list(
-        chat_service.run_turn(
-            session,
-            "hi",
-            client=object(),
-            attachment_file_ids=["missing"],
-        )
-    )
+    events = list(chat_service.run_turn(
+        session, "hi", client=object(), attachment_file_ids=["missing"],
+    ))
     names = [n for n, _ in events]
     assert names[-2:] == ["error", "session_done"], names

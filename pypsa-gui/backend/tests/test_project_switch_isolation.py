@@ -17,7 +17,6 @@ never to the project the user is leaving. The gate's probes are kept here as
 tests, in local mode (the desktop build: no session) and under sessions, with
 the on-disk check after a save.
 """
-
 from __future__ import annotations
 
 import json
@@ -31,25 +30,18 @@ def _buses(c):
 
 
 def _xs(c):
-    return {
-        b["name"]: float(b.get("x") or 0.0) for b in c.get("/api/network/buses").json()
-    }
+    return {b["name"]: float(b.get("x") or 0.0) for b in c.get("/api/network/buses").json()}
 
 
 def _move(c, dx=1.0):
     b = c.get("/api/network/buses").json()[0]
-    r = c.put(
-        f"/api/network/buses/{b['name']}",
-        json={**b, "x": float(b.get("x") or 0.0) + dx},
-    )
+    r = c.put(f"/api/network/buses/{b['name']}", json={**b, "x": float(b.get("x") or 0.0) + dx})
     assert r.status_code == 200, r.text
 
 
 def _drop_resident(name):
     with PyPSAService._registry_lock:
-        for k in [
-            k for k, cc in PyPSAService._contexts.items() if cc.loaded_project == name
-        ]:
+        for k in [k for k, cc in PyPSAService._contexts.items() if cc.loaded_project == name]:
             PyPSAService._contexts.pop(k)
 
 
@@ -58,37 +50,23 @@ def _assert_no_bleed(c, a, a_buses, a_xs):
     in memory and, after a save and a cold re-activation, on disk."""
     info = c.get("/api/network/undo/info").json()
     assert info["depth"] == 0, (
-        f"project {a!r} offers B's edit as its own undo (depth {info['depth']})"
-    )
+        f"project {a!r} offers B's edit as its own undo (depth {info['depth']})")
     assert c.post("/api/network/undo").status_code == 409
     assert _buses(c) == a_buses and _xs(c) == a_xs
     r = c.post(f"/api/projects/{a}", params={"force": True})
     assert r.status_code == 200, r.text
     _drop_resident(a)
     assert c.post(f"/api/projects/{a}/activate").status_code == 200
-    assert _buses(c) == a_buses and _xs(c) == a_xs, (
-        "A's files no longer hold A's network"
-    )
+    assert _buses(c) == a_buses and _xs(c) == a_xs, "A's files no longer hold A's network"
 
 
 # ── B-1, local mode (the desktop build; the gate's repro) ─────────────────
 
-
 def test_local_mode_template_switch_does_not_share_the_undo_stack(local_client):
     c = local_client
-    assert (
-        c.post(
-            "/api/projects/from_template/eh_h2_hub", params={"name": "LA"}
-        ).status_code
-        == 200
-    )
+    assert c.post("/api/projects/from_template/eh_h2_hub", params={"name": "LA"}).status_code == 200
     a_buses, a_xs = _buses(c), _xs(c)
-    assert (
-        c.post(
-            "/api/projects/from_template/eh_microgrid", params={"name": "LB"}
-        ).status_code
-        == 200
-    )
+    assert c.post("/api/projects/from_template/eh_microgrid", params={"name": "LB"}).status_code == 200
     assert _buses(c) != a_buses
     _move(c)
     assert c.get("/api/network/undo/info").json()["depth"] == 1
@@ -99,10 +77,8 @@ def test_local_mode_template_switch_does_not_share_the_undo_stack(local_client):
 
 # ── B-1, sessions: template, load, another project's snapshot restore ─────
 
-
 def _hub_project(client, install_network, name):
     from tests.test_energy_hub_frontier_fmea import _feeder_hub
-
     install_network(_feeder_hub())
     r = client.post(f"/api/projects/{name}", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
@@ -125,11 +101,8 @@ def test_template_create_does_not_share_the_undo_stack(client, api_project):
     a = api_project("iso-tpl-a")
 
     def switch():
-        r = client.post(
-            "/api/projects/from_template/eh_h2_hub", params={"name": "iso-tpl-b"}
-        )
+        r = client.post("/api/projects/from_template/eh_h2_hub", params={"name": "iso-tpl-b"})
         assert r.status_code == 200, r.text
-
     _bleed_case(client, a, switch)
 
 
@@ -139,69 +112,48 @@ def test_load_does_not_share_the_undo_stack(client, api_project, install_network
 
     def switch():
         assert client.get("/api/projects/iso-load-b").status_code == 200
-
     _bleed_case(client, a, switch)
 
 
 def test_another_projects_restore_does_not_share_the_undo_stack(
-    client, api_project, install_network
-):
+        client, api_project, install_network):
     a = api_project("iso-rst-a")
     _hub_project(client, install_network, "iso-rst-b")
-    snap = client.post("/api/projects/iso-rst-b/snapshots", json={"label": "s"}).json()[
-        "id"
-    ]
+    snap = client.post("/api/projects/iso-rst-b/snapshots", json={"label": "s"}).json()["id"]
 
     def switch():
         r = client.post(f"/api/projects/iso-rst-b/snapshots/{snap}/restore")
         assert r.status_code == 200, r.text
-
     _bleed_case(client, a, switch)
 
 
-def test_bundle_import_does_not_share_the_undo_stack(
-    client, api_project, install_network
-):
+def test_bundle_import_does_not_share_the_undo_stack(client, api_project, install_network):
     a = api_project("iso-imp-a")
     _hub_project(client, install_network, "iso-imp-src")
     bundle = client.get("/api/projects/iso-imp-src/bundle").content
 
     def switch():
-        r = client.post(
-            "/api/projects/import_bundle",
-            files={"file": ("b.zip", bundle, "application/zip")},
-            params={"name": "iso-imp-b"},
-        )
+        r = client.post("/api/projects/import_bundle",
+                        files={"file": ("b.zip", bundle, "application/zip")},
+                        params={"name": "iso-imp-b"})
         assert r.status_code == 200, r.text
-
     _bleed_case(client, a, switch)
 
 
 # ── The outgoing project keeps its own state ──────────────────────────────
-
 
 def test_the_project_left_keeps_its_own_undo_history_and_unsaved_flag(local_client):
     """The routes cleared undo and the dirty flag BEFORE the swap, i.e. on the
     project being left — so a resident A with unsaved edits read clean and
     lost its own undo history. They now clear the new context."""
     c = local_client
-    assert (
-        c.post(
-            "/api/projects/from_template/eh_h2_hub", params={"name": "KA"}
-        ).status_code
-        == 200
-    )
+    assert c.post("/api/projects/from_template/eh_h2_hub", params={"name": "KA"}).status_code == 200
     xs0 = _xs(c)
     _move(c, 2.0)
     edited = _xs(c)
     info = c.get("/api/network/undo/info").json()
     assert info["depth"] == 1 and info["unsaved"] is True
-    assert (
-        c.post(
-            "/api/projects/from_template/eh_microgrid", params={"name": "KB"}
-        ).status_code
-        == 200
-    )
+    assert c.post("/api/projects/from_template/eh_microgrid", params={"name": "KB"}).status_code == 200
     info_b = c.get("/api/network/undo/info").json()
     assert info_b["depth"] == 0 and info_b["unsaved"] is False
     assert c.post("/api/projects/KA/activate").status_code == 200
@@ -214,8 +166,7 @@ def test_the_project_left_keeps_its_own_undo_history_and_unsaved_flag(local_clie
 
 
 def test_a_template_project_starts_with_no_results_and_a_zero_counter(
-    client, api_project, session_state, project_storage_dir
-):
+        client, api_project, session_state, project_storage_dir):
     """S-4 and the result-state half of the B-1 audit: a template project does
     not inherit the previous project's stored report or edit counter, and its
     metadata.json carries its counter from creation."""
@@ -234,8 +185,7 @@ def test_a_template_project_starts_with_no_results_and_a_zero_counter(
     assert r.status_code == 200, r.text
     assert client.get("/api/network/undo/info").json()["network_revision"] == 0
     assert client.get("/api/results/eh_reference_design").status_code == 204, (
-        "the template project inherited the previous project's stored report"
-    )
+        "the template project inherited the previous project's stored report")
     meta = json.loads((project_storage_dir("carry-b") / "metadata.json").read_text())
     assert meta["network_revision"] == 0
 
@@ -253,9 +203,7 @@ def test_template_create_does_not_evict_early(client, monkeypatch):
 
     monkeypatch.setattr(PyPSAService, "_save_evicted_ctx", staticmethod(spy))
     for i in range(3):
-        r = client.post(
-            "/api/projects/from_template/eh_h2_hub", params={"name": f"cap-{i}"}
-        )
+        r = client.post("/api/projects/from_template/eh_h2_hub", params={"name": f"cap-{i}"})
         assert r.status_code == 200, r.text
     assert evicted == [], f"evicted below the cap: {evicted}"
     with PyPSAService._registry_lock:
@@ -264,25 +212,18 @@ def test_template_create_does_not_evict_early(client, monkeypatch):
 
 
 def test_an_io_import_copies_the_undo_stack_rather_than_sharing_it(
-    local_client, tmp_path, monkeypatch
-):
+        local_client, tmp_path, monkeypatch):
     """An io import keeps the open workspace's history undoable (a COPY of the
     stack, including the capture pushed before the import), but the draft's
     later edits never reach the project it replaced."""
     import pypsa
 
     from services import undo_service
-
     # Every write gets its own capture (no 0.5 s coalescing), so the depths
     # below are exact rather than timing-dependent.
     monkeypatch.setattr(undo_service, "claim_push_slot", lambda *a, **k: True)
     c = local_client
-    assert (
-        c.post(
-            "/api/projects/from_template/eh_h2_hub", params={"name": "IA"}
-        ).status_code
-        == 200
-    )
+    assert c.post("/api/projects/from_template/eh_h2_hub", params={"name": "IA"}).status_code == 200
     xs0 = _xs(c)
     _move(c, 3.0)
     assert c.get("/api/network/undo/info").json()["depth"] == 1
@@ -290,16 +231,12 @@ def test_an_io_import_copies_the_undo_stack_rather_than_sharing_it(
     n.add("Bus", "imported", x=0.0, y=0.0)
     path = tmp_path / "in.nc"
     n.export_to_netcdf(path)
-    r = c.post(
-        "/api/io/import/netcdf",
-        files={"file": ("in.nc", path.read_bytes(), "application/x-netcdf")},
-    )
+    r = c.post("/api/io/import/netcdf",
+               files={"file": ("in.nc", path.read_bytes(), "application/x-netcdf")})
     assert r.status_code == 200, r.text
     assert _buses(c) == ["imported"]
-    assert (
-        c.get("/api/network/undo/info").json()["depth"] == 2
-    )  # the import is undoable
-    _move(c, 1.0)  # an edit in the draft
+    assert c.get("/api/network/undo/info").json()["depth"] == 2   # the import is undoable
+    _move(c, 1.0)                                                  # an edit in the draft
     assert c.get("/api/network/undo/info").json()["depth"] == 3
     edited = None
     assert c.post("/api/projects/IA/activate").status_code == 200
@@ -308,8 +245,7 @@ def test_an_io_import_copies_the_undo_stack_rather_than_sharing_it(
     # middleware pushed before the import replaced the workspace. The draft's
     # edit (depth 3 above) is not on it.
     assert c.get("/api/network/undo/info").json()["depth"] == 2, (
-        "the imported draft's edits landed on project IA's undo stack"
-    )
+        "the imported draft's edits landed on project IA's undo stack")
     assert c.post("/api/network/undo").status_code == 200
     assert _xs(c) == edited and "imported" not in _buses(c)
     assert c.post("/api/network/undo").status_code == 200
@@ -318,7 +254,6 @@ def test_an_io_import_copies_the_undo_stack_rather_than_sharing_it(
 
 
 # ── Re-gate RS-1: the project left keeps its state on every switch path ───
-
 
 def _left_keeps_state(client, a, switch, *, own_depth=1):
     assert client.post(f"/api/projects/{a}/activate").status_code == 200
@@ -330,55 +265,42 @@ def _left_keeps_state(client, a, switch, *, own_depth=1):
     assert client.post(f"/api/projects/{a}/activate").status_code == 200
     assert _xs(client) == edited
     info = client.get("/api/network/undo/info").json()
-    assert info["unsaved"] is True, (
-        f"{a}'s unsaved edit reads as clean after the switch"
-    )
+    assert info["unsaved"] is True, f"{a}'s unsaved edit reads as clean after the switch"
     assert info["depth"] == own_depth, f"{a} lost its own undo history to the switch"
 
 
 def test_load_of_another_project_leaves_the_left_projects_state(
-    client, api_project, install_network
-):
+        client, api_project, install_network):
     a = api_project("left-load-a")
     _hub_project(client, install_network, "left-load-b")
 
     def switch():
         assert client.get("/api/projects/left-load-b").status_code == 200
-
     _left_keeps_state(client, a, switch)
 
 
 def test_restore_of_another_project_leaves_the_left_projects_state(
-    client, api_project, install_network
-):
+        client, api_project, install_network):
     a = api_project("left-rst-a")
     _hub_project(client, install_network, "left-rst-b")
-    snap = client.post(
-        "/api/projects/left-rst-b/snapshots", json={"label": "s"}
-    ).json()["id"]
+    snap = client.post("/api/projects/left-rst-b/snapshots", json={"label": "s"}).json()["id"]
 
     def switch():
         r = client.post(f"/api/projects/left-rst-b/snapshots/{snap}/restore")
         assert r.status_code == 200, r.text
-
     _left_keeps_state(client, a, switch)
 
 
-def test_bundle_import_leaves_the_left_projects_state(
-    client, api_project, install_network
-):
+def test_bundle_import_leaves_the_left_projects_state(client, api_project, install_network):
     a = api_project("left-imp-a")
     _hub_project(client, install_network, "left-imp-src")
     bundle = client.get("/api/projects/left-imp-src/bundle").content
 
     def switch():
-        r = client.post(
-            "/api/projects/import_bundle",
-            files={"file": ("b.zip", bundle, "application/zip")},
-            params={"name": "left-imp-b"},
-        )
+        r = client.post("/api/projects/import_bundle",
+                        files={"file": ("b.zip", bundle, "application/zip")},
+                        params={"name": "left-imp-b"})
         assert r.status_code == 200, r.text
-
     _left_keeps_state(client, a, switch)
 
 
@@ -389,25 +311,16 @@ def test_io_import_leaves_the_left_projects_state(local_client, tmp_path, monkey
     import pypsa
 
     from services import undo_service
-
     monkeypatch.setattr(undo_service, "claim_push_slot", lambda *a, **k: True)
     c = local_client
-    assert (
-        c.post(
-            "/api/projects/from_template/eh_h2_hub", params={"name": "LIO"}
-        ).status_code
-        == 200
-    )
+    assert c.post("/api/projects/from_template/eh_h2_hub", params={"name": "LIO"}).status_code == 200
     n = pypsa.Network()
     n.add("Bus", "imported", x=0.0, y=0.0)
     path = tmp_path / "in.nc"
     n.export_to_netcdf(path)
 
     def switch():
-        r = c.post(
-            "/api/io/import/netcdf",
-            files={"file": ("in.nc", path.read_bytes(), "application/x-netcdf")},
-        )
+        r = c.post("/api/io/import/netcdf",
+                   files={"file": ("in.nc", path.read_bytes(), "application/x-netcdf")})
         assert r.status_code == 200, r.text
-
     _left_keeps_state(c, "LIO", switch, own_depth=2)

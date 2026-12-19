@@ -1,5 +1,4 @@
 """The scorecard's voltage-unbalance row (DC grid readiness 12, part 2)."""
-
 import json
 
 import pytest
@@ -26,9 +25,7 @@ LIMIT = {"value": 1.0, "clause": "unbalance clause", "source": "code"}
 def _row(tmp_path, n, limit=LIMIT):
     over = {} if limit is None else {"unbalance_limit_pct": limit}
     codes = _profile_dir(tmp_path, **over)
-    return _rows(
-        G.grid_readiness(tmp_path, n, "with_unbalance", profile_dirs=(codes,))
-    )["voltage_unbalance"]
+    return _rows(G.grid_readiness(tmp_path, n, "with_unbalance", profile_dirs=(codes,)))["voltage_unbalance"]
 
 
 def _site(share, rated=20.0, sk=1400.0):
@@ -39,11 +36,7 @@ def _site(share, rated=20.0, sk=1400.0):
 
 def test_without_an_unbalance_limit_the_row_is_unknown(tmp_path):
     row = _row(tmp_path, _site(0.5), limit=None)
-    assert (
-        row["verdict"] == "unknown"
-        and row["limit"] is None
-        and row["project_value"] is None
-    )
+    assert row["verdict"] == "unknown" and row["limit"] is None and row["project_value"] is None
     assert row["note"] == "The grid code sets no unbalance limit."
 
 
@@ -52,15 +45,13 @@ def test_u2_is_the_unbalanced_load_over_s_sc2_with_the_c_factor(tmp_path):
     expected = 100.0 * 0.5 * 20.0 / (1400.0 / 1.1)
     assert row["project_value"] == pytest.approx(expected, abs=1e-4)
     assert row["limit"] == 1.0 and row["verdict"] == "pass"
-    assert row["unit"] == "%\u00a0of\u00a0positive\u00a0sequence"  # wraps as one unit
+    assert row["unit"] == "%\u00a0of\u00a0positive\u00a0sequence"   # wraps as one unit
     assert row["note"].startswith("Screening upper bound: 10 MVA of single-phase load")
     assert "equal negative- and positive-sequence impedance" in row["note"]
     assert "IEC 60909 voltage factor" in row["note"]
     assert R.disposition(row) == ("checked", "pass")
     assert row["unbalance"]["margin_pct"] == pytest.approx(1.0 - expected, rel=1e-9)
-    assert row["unbalance"]["band"] == "PoC S_k''" and row["unbalance"][
-        "label"
-    ].startswith("screening")
+    assert row["unbalance"]["band"] == "PoC S_k''" and row["unbalance"]["label"].startswith("screening")
 
 
 def test_over_the_limit_warns(tmp_path):
@@ -73,15 +64,10 @@ def test_a_unit_without_its_share_is_unknown_and_points_at_it(tmp_path):
     n = _harmonic_site()
     row = _row(tmp_path, n)
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert row["note"].startswith(
-        "Compressor has no Single-phase share or Rated apparent power. "
-        "A unit without them blocks a pass."
-    )
+    assert row["note"].startswith("Compressor has no Single-phase share or Rated apparent power. "
+                                  "A unit without them blocks a pass.")
     assert "At least" not in row["note"] and "Screening upper bound" not in row["note"]
-    assert (
-        row["target"]["entity"] == "compressor"
-        and row["target"]["field"] == "single_phase_share"
-    )
+    assert row["target"]["entity"] == "compressor" and row["target"]["field"] == "single_phase_share"
 
 
 def test_a_partial_sum_is_said_as_a_floor_without_a_number(tmp_path):
@@ -105,10 +91,7 @@ def test_a_floor_already_over_the_limit_warns_without_a_number(tmp_path):
     row = _row(tmp_path, n)
     floor = 100.0 * 1.0 * 20.0 / (1000.0 / 1.1)
     assert floor > LIMIT["value"]
-    assert (
-        row["verdict"] == G.RULE_UNBALANCE["otherwise"] == "warn"
-        and row["project_value"] is None
-    )
+    assert row["verdict"] == G.RULE_UNBALANCE["otherwise"] == "warn" and row["project_value"] is None
     assert f"At least {floor:.4g} % from the units with inputs." in row["note"]
     assert row["target"]["entity"] == "pump"
 

@@ -26,27 +26,16 @@ def private_store(tmp_path, monkeypatch):
 
 def solve(ctx):
     n = ctx.network
-    assert n.optimize(solver_name="highs", include_objective_constant=False) == (
-        "ok",
-        "optimal",
-    )
+    assert n.optimize(solver_name="highs", include_objective_constant=False) == ("ok", "optimal")
     ctx.solver_state.update(status="completed", condition="optimal")
     workflow_tools._record_solve_inputs(n, ctx.solver_state["solver_config"])
     return ctx
 
 
 def ask(checked, ctx, values, **window):
-    scope = {
-        "version": 1,
-        "profile": PROFILE,
-        "project_id": ctx.project_uuid,
-        "entity_id": "network",
-        "retain": False,
-        **window,
-    }
-    return checked.run(
-        NumericalProvider(values), message="Check the grid import.", checked_scope=scope
-    )
+    scope = {"version": 1, "profile": PROFILE, "project_id": ctx.project_uuid,
+             "entity_id": "network", "retain": False, **window}
+    return checked.run(NumericalProvider(values), message="Check the grid import.", checked_scope=scope)
 
 
 def answered(checked, frames):
@@ -57,11 +46,8 @@ def answered(checked, frames):
 
 
 def reasons(frames):
-    return {
-        s["metric"]: s["reason"]
-        for s in approval(frames)["receipt"]["result_slots"]
-        if s["disposition"] != "answered"
-    }
+    return {s["metric"]: s["reason"] for s in approval(frames)["receipt"]["result_slots"]
+            if s["disposition"] != "answered"}
 
 
 def tab(n):
@@ -69,15 +55,9 @@ def tab(n):
     p = load_shape(n)
     assert p["status"] == "ok", p.get("reason")
     row = p["annual"][0]
-    peak = max(
-        max(load_shape(n, week=k)["week"]["series"]["grid"]["mw"])
-        for k in range(len(p["week"]["weeks"]))
-    )
-    return {
-        "grid_import_energy": row["grid"],
-        "export_energy": row["export"],
-        "peak_grid_import": peak,
-    }
+    peak = max(max(load_shape(n, week=k)["week"]["series"]["grid"]["mw"])
+               for k in range(len(p["week"]["weeks"])))
+    return {"grid_import_energy": row["grid"], "export_energy": row["export"], "peak_grid_import": peak}
 
 
 def site(baseline, load, local, limit_pu):
@@ -89,24 +69,8 @@ def site(baseline, load, local, limit_pu):
     n.loads_t.p_set = pd.DataFrame({"L1": load}, index=n.snapshots)
     n.add("Bus", "grid")
     n.add("Carrier", ["grid"])
-    n.add(
-        "Generator",
-        "grid_supply",
-        bus="grid",
-        carrier="grid",
-        p_nom=100,
-        p_min_pu=-1,
-        marginal_cost=20,
-    )
-    n.add(
-        "Link",
-        "meter",
-        bus0="grid",
-        bus1="B1",
-        p_nom=6,
-        p_min_pu=-1,
-        eh_role="grid_import",
-    )
+    n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=100, p_min_pu=-1, marginal_cost=20)
+    n.add("Link", "meter", bus0="grid", bus1="B1", p_nom=6, p_min_pu=-1, eh_role="grid_import")
     n.links_t.p_max_pu = pd.DataFrame({"meter": limit_pu}, index=n.snapshots)
     n.snapshot_weightings.loc[:, "generators"] = [2, 1]
     return ctx
@@ -127,33 +91,20 @@ def exporting(baseline):
 def test_import_and_its_limit_per_snapshot(importing, checked):
     ctx = solve(importing)
     # Import 6 MW x 2 h + 3 MW x 1 h; both snapshots at p_nom_opt x p_max_pu: 3 weighted hours.
-    values = {
-        "grid_import_energy": 15,
-        "peak_grid_import": 6,
-        "export_energy": 0,
-        "hours_at_import_limit": 3,
-    }
+    values = {"grid_import_energy": 15, "peak_grid_import": 6, "export_energy": 0, "hours_at_import_limit": 3}
     frames = ask(checked, ctx, values)
     assert answered(checked, frames) == pytest.approx(values)
     expected = tab(ctx.network)
     for metric in ("grid_import_energy", "peak_grid_import", "export_energy"):
         assert values[metric] == pytest.approx(expected[metric], abs=1e-4)
     text = public_text(frames)
-    assert (
-        "optimised capacity times the maximum loading factor in each time step" in text
-        and "not checked" in text
-    )
+    assert "optimised capacity times the maximum loading factor in each time step" in text and "not checked" in text
 
 
 def test_export_is_what_the_meter_delivers_into_the_grid_bus(exporting, checked):
     ctx = solve(exporting)
     assert list(ctx.network.links_t.p0["meter"]) == pytest.approx([6, -6])
-    values = {
-        "grid_import_energy": 12,
-        "peak_grid_import": 6,
-        "export_energy": 6,
-        "hours_at_import_limit": 2,
-    }
+    values = {"grid_import_energy": 12, "peak_grid_import": 6, "export_energy": 6, "hours_at_import_limit": 2}
     assert answered(checked, ask(checked, ctx, values)) == pytest.approx(values)
     assert answered(checked, ask(checked, ctx, values))["hours_at_import_limit"] == 2
     expected = tab(ctx.network)
@@ -164,25 +115,14 @@ def test_export_is_what_the_meter_delivers_into_the_grid_bus(exporting, checked)
 def test_a_window_bounds_every_figure(exporting, checked):
     ctx = solve(exporting)
     stamp = ctx.network.snapshots[1].isoformat()
-    values = {
-        "grid_import_energy": 0,
-        "peak_grid_import": 0,
-        "export_energy": 6,
-        "hours_at_import_limit": 0,
-    }
-    assert answered(
-        checked, ask(checked, ctx, values, start=stamp, end=stamp)
-    ) == pytest.approx(values)
+    values = {"grid_import_energy": 0, "peak_grid_import": 0, "export_energy": 6, "hours_at_import_limit": 0}
+    assert answered(checked, ask(checked, ctx, values, start=stamp, end=stamp)) == pytest.approx(values)
 
 
 def test_without_a_grid_import_link_the_limit_is_unavailable(exporting, checked):
     exporting.network.links.at["meter", "eh_role"] = ""
     ctx = solve(exporting)
-    frames = ask(
-        checked,
-        ctx,
-        {"grid_import_energy": 12, "peak_grid_import": 6, "export_energy": 6},
-    )
+    frames = ask(checked, ctx, {"grid_import_energy": 12, "peak_grid_import": 6, "export_energy": 6})
     assert reasons(frames) == {"hours_at_import_limit": "no_import_connection"}
     assert "p_max_pu per snapshot" not in public_text(frames)
 
@@ -196,9 +136,7 @@ def test_a_network_the_tab_refuses_gives_no_figure(importing, checked):
     importing.network.buses.at["B1", "unit"] = "t/h"
     ctx = solve(importing)
     assert load_shape(ctx.network)["status"] == "not_established"
-    assert set(reasons(ask(checked, ctx, {})).values()) == {
-        "load_shape_not_established"
-    }
+    assert set(reasons(ask(checked, ctx, {})).values()) == {"load_shape_not_established"}
 
 
 def test_a_stale_solve_gives_no_figure(importing, checked):

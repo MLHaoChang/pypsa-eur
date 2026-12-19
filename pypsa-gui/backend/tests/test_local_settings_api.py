@@ -6,7 +6,6 @@ surgery. `local_mode.is_local_mode()` reads os.environ per call, so the app
 object conftest already imported serves both modes and a fixture only has to
 flip the environment.
 """
-
 import os
 
 import pytest
@@ -73,7 +72,6 @@ def no_probe(monkeypatch):
 # and the log path is not theirs to learn. 404, not 403: the surface does not
 # exist there — matching every other door closed by reject_unless_local_mode.
 
-
 def test_get_is_404_in_web_mode(client):
     assert client.get("/api/local-settings").status_code == 404
 
@@ -88,7 +86,6 @@ def test_reveal_is_404_in_web_mode(client):
 
 
 # ── read ──────────────────────────────────────────────────────────────────
-
 
 def test_get_reports_no_key_on_a_fresh_profile(local_client):
     body = local_client.get("/api/local-settings").json()
@@ -110,11 +107,9 @@ def test_get_never_returns_the_key_itself(local_client, no_probe):
 
 # ── write ─────────────────────────────────────────────────────────────────
 
-
 def test_put_persists_and_publishes_the_key(local_client, no_probe):
     r = local_client.put(
-        "/api/local-settings/anthropic-key",
-        json={"api_key": "sk-ant-abc123def456"},
+        "/api/local-settings/anthropic-key", json={"api_key": "sk-ant-abc123def456"},
     )
 
     assert r.status_code == 200, r.text
@@ -126,25 +121,18 @@ def test_put_persists_and_publishes_the_key(local_client, no_probe):
 
 def test_put_takes_effect_without_a_restart(local_client, no_probe):
     """chat_health reads os.environ per request; setting the key must flip it."""
-    assert (
-        local_client.get("/api/chat/health").json()["anthropic_api_key_present"]
-        is False
-    )
+    assert local_client.get("/api/chat/health").json()["anthropic_api_key_present"] is False
 
     local_client.put(
-        "/api/local-settings/anthropic-key",
-        json={"api_key": "sk-ant-abc123def456"},
+        "/api/local-settings/anthropic-key", json={"api_key": "sk-ant-abc123def456"},
     )
 
-    assert (
-        local_client.get("/api/chat/health").json()["anthropic_api_key_present"] is True
-    )
+    assert local_client.get("/api/chat/health").json()["anthropic_api_key_present"] is True
 
 
 def test_empty_string_clears_key_and_environment(local_client, no_probe):
     local_client.put(
-        "/api/local-settings/anthropic-key",
-        json={"api_key": "sk-ant-abc123def456"},
+        "/api/local-settings/anthropic-key", json={"api_key": "sk-ant-abc123def456"},
     )
 
     r = local_client.put("/api/local-settings/anthropic-key", json={"api_key": ""})
@@ -156,10 +144,7 @@ def test_empty_string_clears_key_and_environment(local_client, no_probe):
 
 
 def test_a_shell_supplied_key_is_persisted_but_not_clobbered(
-    _auth_db,
-    monkeypatch,
-    tmp_path,
-    no_probe,
+    _auth_db, monkeypatch, tmp_path, no_probe,
 ):
     """
     Saving under a shell override persists without changing this process.
@@ -204,20 +189,16 @@ def test_an_unstorable_key_is_a_400_not_a_500(local_client, no_probe):
     has to come back as a 400 with the reason, not as an unhandled exception.
     """
     r = local_client.put(
-        "/api/local-settings/anthropic-key",
-        json={"api_key": "sk-ant-with-a\nnewline"},
+        "/api/local-settings/anthropic-key", json={"api_key": "sk-ant-with-a\nnewline"},
     )
 
     assert r.status_code == 400, r.text
     assert "cannot be stored" in r.json()["detail"]
-    assert local_settings.stored_api_key() is None, (
-        "a rejected value must not be stored"
-    )
+    assert local_settings.stored_api_key() is None, "a rejected value must not be stored"
 
 
 def test_key_is_saved_even_when_the_probe_cannot_reach_anthropic(
-    local_client,
-    monkeypatch,
+    local_client, monkeypatch,
 ):
     """
     Being offline is not a reason to discard what the user just typed — but
@@ -229,8 +210,7 @@ def test_key_is_saved_even_when_the_probe_cannot_reach_anthropic(
     )
 
     r = local_client.put(
-        "/api/local-settings/anthropic-key",
-        json={"api_key": "sk-ant-abc123def456"},
+        "/api/local-settings/anthropic-key", json={"api_key": "sk-ant-abc123def456"},
     )
 
     assert r.json()["status"] == "unreachable"
@@ -239,8 +219,7 @@ def test_key_is_saved_even_when_the_probe_cannot_reach_anthropic(
 
 
 def test_a_rejected_key_is_still_saved_and_reported_distinctly(
-    local_client,
-    monkeypatch,
+    local_client, monkeypatch,
 ):
     monkeypatch.setattr(
         "routers.local_settings.probe_api_key",
@@ -248,8 +227,7 @@ def test_a_rejected_key_is_still_saved_and_reported_distinctly(
     )
 
     r = local_client.put(
-        "/api/local-settings/anthropic-key",
-        json={"api_key": "sk-ant-abc123def456"},
+        "/api/local-settings/anthropic-key", json={"api_key": "sk-ant-abc123def456"},
     )
 
     assert r.json()["status"] == "rejected"
@@ -257,7 +235,6 @@ def test_a_rejected_key_is_still_saved_and_reported_distinctly(
 
 
 # ── probe mapping ─────────────────────────────────────────────────────────
-
 
 @pytest.mark.parametrize(
     "exc_name, expected",
@@ -346,11 +323,8 @@ def test_probe_reports_sdk_not_installed_when_anthropic_import_fails(monkeypatch
 
 # ── secret hygiene ────────────────────────────────────────────────────────
 
-
 def test_the_key_literal_never_reaches_a_log_or_a_response(
-    local_client,
-    monkeypatch,
-    caplog,
+    local_client, monkeypatch, caplog,
 ):
     """
     Drives the REAL probe code path — only the SDK client is faked, so the
@@ -376,8 +350,7 @@ def test_the_key_literal_never_reaches_a_log_or_a_response(
 
     with caplog.at_level(logging.DEBUG):
         put = local_client.put(
-            "/api/local-settings/anthropic-key",
-            json={"api_key": secret},
+            "/api/local-settings/anthropic-key", json={"api_key": secret},
         )
         get = local_client.get("/api/local-settings")
 
@@ -423,7 +396,6 @@ def test_probe_detail_never_carries_sdk_exception_text(monkeypatch, caplog):
 
 
 # ── reveal ────────────────────────────────────────────────────────────────
-
 
 def test_reveal_runs_a_fixed_command_with_no_request_input(local_client, monkeypatch):
     """
@@ -489,7 +461,6 @@ def test_reveal_creates_the_log_file_if_it_is_missing(local_client, monkeypatch)
     r = local_client.post("/api/local-settings/reveal-log")
 
     from pathlib import Path
-
     assert Path(r.json()["log_path"]).exists()
 
 
@@ -498,7 +469,6 @@ def test_reveal_failure_is_reported_not_raised(local_client, monkeypatch):
     200 with revealed=false, not a 500. The pane still shows the path and a
     Copy button, so the feature degrades instead of dead-ending.
     """
-
     def _boom(*args, **kwargs):
         raise OSError("no file manager on this box")
 
@@ -527,8 +497,7 @@ def test_reveal_argv_per_platform(monkeypatch, tmp_path, platform, expected_head
 
 
 def test_reveal_does_not_hand_provider_keys_to_the_spawned_process(
-    local_client,
-    monkeypatch,
+    local_client, monkeypatch,
 ):
     """
     C-18 — the spec's subprocess-env hardening was never implemented, and this
@@ -582,14 +551,12 @@ def test_reveal_does_not_hand_provider_keys_to_the_spawned_process(
 
 def test_the_state_reports_whether_the_key_can_be_redacted(local_client, no_probe):
     local_client.put(
-        "/api/local-settings/anthropic-key",
-        json={"api_key": "sk-x9k2"},
+        "/api/local-settings/anthropic-key", json={"api_key": "sk-x9k2"},
     )
     assert local_client.get("/api/local-settings").json()["key_redactable"] is False
 
     local_client.put(
-        "/api/local-settings/anthropic-key",
-        json={"api_key": "sk-ant-abc123def456"},
+        "/api/local-settings/anthropic-key", json={"api_key": "sk-ant-abc123def456"},
     )
     assert local_client.get("/api/local-settings").json()["key_redactable"] is True
 
@@ -606,7 +573,6 @@ def test_an_unset_key_claims_neither_here_either(local_client):
 # root). It is NOT `flat_projects_root` — that is the auth-disabled legacy
 # store, which a local-mode project never uses.
 
-
 def test_get_reports_the_projects_root_a_new_project_lands_in(local_client):
     import uuid
     from pathlib import Path
@@ -619,10 +585,6 @@ def test_get_reports_the_projects_root_a_new_project_lands_in(local_client):
     assert body["projects_root"] == str(root)
     assert body["projects_root"] != str(get_settings().flat_projects_root)
     rel = storage_paths.storage_path_for(
-        uuid.uuid4(),
-        uuid.uuid4(),
-        "Demo Hub",
-        set(),
-        org_segment=storage_paths.use_org_segment(),
-    )
+        uuid.uuid4(), uuid.uuid4(), "Demo Hub", set(),
+        org_segment=storage_paths.use_org_segment())
     assert str(root / rel) == str(Path(body["projects_root"]) / "Demo Hub")

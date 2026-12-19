@@ -23,7 +23,6 @@ Upload guards (ticket 33, ``LC-D03.upload_guards``), on a four-snapshot network:
 - the first upload to a blank network (PyPSA's placeholder ``now`` snapshot) is accepted
   and the snapshots become the CSV's.
 """
-
 # ruff: noqa: F811 -- shared public harness fixtures
 import pandas as pd
 import pypsa
@@ -62,17 +61,12 @@ def _objective():
     return n.objective
 
 
-@pytest.mark.parametrize(
-    "start, end, hours, objective",
-    [
-        ("2028-02-28 00:00", "2028-03-01 23:00", 72, 3600.0),
-        ("2027-02-28 00:00", "2027-03-01 23:00", 48, 2400.0),
-        ("2026-03-28 00:00", "2026-03-30 23:00", 72, 3600.0),
-    ],
-)
-def test_the_horizon_has_the_hand_counted_hours_and_cost(
-    alpha, start, end, hours, objective
-):
+@pytest.mark.parametrize("start, end, hours, objective", [
+    ("2028-02-28 00:00", "2028-03-01 23:00", 72, 3600.0),
+    ("2027-02-28 00:00", "2027-03-01 23:00", 48, 2400.0),
+    ("2026-03-28 00:00", "2026-03-30 23:00", 72, 3600.0),
+])
+def test_the_horizon_has_the_hand_counted_hours_and_cost(alpha, start, end, hours, objective):
     assert chat_tools.set_snapshots(start, end, "h") == {"count": hours}
     snaps = PyPSAService.get_network().snapshots
     assert len(snaps) == hours and snaps.is_unique and snaps.is_monotonic_increasing
@@ -86,11 +80,8 @@ def test_an_out_of_order_csv_is_aligned_by_its_timestamps(alpha):
     assert chat_tools.upload_timeseries("loads", "L1", "p_set", csv)["rows"] == 4
     series = PyPSAService.get_network().loads_t.p_set["L1"]
     assert {str(t): v for t, v in series.items()} == {
-        "2026-01-01 00:00:00": 1.0,
-        "2026-01-01 01:00:00": 2.0,
-        "2026-01-01 02:00:00": 3.0,
-        "2026-01-01 03:00:00": 4.0,
-    }
+        "2026-01-01 00:00:00": 1.0, "2026-01-01 01:00:00": 2.0,
+        "2026-01-01 02:00:00": 3.0, "2026-01-01 03:00:00": 4.0}
     assert _objective() == pytest.approx(100.0, rel=REL)
 
 
@@ -108,7 +99,6 @@ def _kind(result):
 
 def _refused(csv):
     from fastapi import HTTPException
-
     try:
         chat_tools.upload_timeseries("loads", "L1", "p_set", csv)
     except HTTPException as exc:
@@ -122,11 +112,7 @@ def test_a_repeated_timestamp_is_refused_and_stores_nothing(alpha):
     detail = _refused(csv)
     assert detail["error_kind"] == "timeseries_duplicate_timestamp"
     assert "2026-01-01 01:00" in detail["message"]
-    assert (
-        list(PyPSAService.get_network().loads_t.p_set["L1"])
-        == before
-        == [1.0, 2.0, 3.0, 4.0]
-    )
+    assert list(PyPSAService.get_network().loads_t.p_set["L1"]) == before == [1.0, 2.0, 3.0, 4.0]
 
 
 def test_a_missing_snapshot_is_forward_filled_and_named(alpha):
@@ -154,20 +140,16 @@ def test_an_off_horizon_csv_replaces_the_snapshots_once_confirmed(alpha):
     from fastapi import UploadFile
 
     from routers.network import upload_timeseries as route
-
     _four(alpha)
     csv = "snapshot,L1\n2026-06-01 00:00,8\n2026-06-01 01:00,9\n"
     upload = UploadFile(filename="L1.csv", file=io.BytesIO(csv.encode()))
-    result = chat_tools._sync(
-        route(component="loads", attribute="p_set", file=upload, replace_horizon=True)
-    )
+    result = chat_tools._sync(route(component="loads", attribute="p_set", file=upload,
+                                    replace_horizon=True))
     assert result["rows"] == 2
     assert len(PyPSAService.get_network().snapshots) == 2
 
 
-def test_the_first_upload_to_a_blank_network_adopts_the_csv_range(
-    alpha, install_network
-):
+def test_the_first_upload_to_a_blank_network_adopts_the_csv_range(alpha, install_network):
     n = pypsa.Network()
     n.add("Bus", "B1", v_nom=110)
     n.add("Load", "L1", bus="B1", p_set=5)
@@ -176,22 +158,16 @@ def test_the_first_upload_to_a_blank_network_adopts_the_csv_range(
     csv = "snapshot,L1\n2026-06-01 00:00,8\n2026-06-01 01:00,9\n"
     assert chat_tools.upload_timeseries("loads", "L1", "p_set", csv)["rows"] == 2
     assert [str(t) for t in PyPSAService.get_network().snapshots] == [
-        "2026-06-01 00:00:00",
-        "2026-06-01 01:00:00",
-    ]
+        "2026-06-01 00:00:00", "2026-06-01 01:00:00"]
 
 
-@pytest.mark.parametrize(
-    "csv",
-    [
-        "snapshot,L1\n2026-01-01 00:00+01:00,9\n2026-01-01 01:00+01:00,9\n",
-        "snapshot,L1\n2026-01-01T00:00:00+00:00,9\n2026-01-01T01:00:00+00:00,9\n"
-        "2026-01-01T02:00:00+00:00,9\n2026-01-01T03:00:00+00:00,9\n",
-        "snapshot,L1\n2026-01-01 00:00+01:00,9\n2026-01-01 01:00+02:00,9\n",
-        "snapshot,L1\n2026-01-01 00:00 Europe/Berlin,9\n2026-01-01 01:00 Europe/Berlin,9\n",
-    ],
-    ids=["offset", "utc", "mixed_offsets", "named_zone"],
-)
+@pytest.mark.parametrize("csv", [
+    "snapshot,L1\n2026-01-01 00:00+01:00,9\n2026-01-01 01:00+01:00,9\n",
+    "snapshot,L1\n2026-01-01T00:00:00+00:00,9\n2026-01-01T01:00:00+00:00,9\n"
+    "2026-01-01T02:00:00+00:00,9\n2026-01-01T03:00:00+00:00,9\n",
+    "snapshot,L1\n2026-01-01 00:00+01:00,9\n2026-01-01 01:00+02:00,9\n",
+    "snapshot,L1\n2026-01-01 00:00 Europe/Berlin,9\n2026-01-01 01:00 Europe/Berlin,9\n",
+], ids=["offset", "utc", "mixed_offsets", "named_zone"])
 def test_a_timezone_aware_csv_is_refused_typed_and_stores_nothing(alpha, csv):
     before = _four(alpha)
     snaps = list(PyPSAService.get_network().snapshots)
@@ -200,25 +176,14 @@ def test_a_timezone_aware_csv_is_refused_typed_and_stores_nothing(alpha, csv):
     assert list(n.snapshots) == snaps and list(n.loads_t.p_set["L1"]) == before
 
 
-@pytest.mark.parametrize(
-    "csv",
-    [
-        "snapshot,L1\nEurope/Berlin 2026-01-01 00:00,9\nEurope/Berlin 2026-01-01 01:00,9\n",
-        "snapshot,L1\nUTC 2026-01-01 00:00,9\nUTC 2026-01-01 01:00,9\n",
-        "snapshot,L1\nCET 2026-01-01 00:00,9\nCET 2026-01-01 01:00,9\n",
-        "snapshot,L1\n2026-01-01 00:00 CEST,9\n2026-01-01 01:00 CEST,9\n",
-        "snapshot,L1\n2026-01-01 00:00 EST,9\n2026-01-01 01:00 EST,9\n",
-        "snapshot,L1\n2026-01-01 00:00 PST,9\n2026-01-01 01:00 PST,9\n",
-    ],
-    ids=[
-        "zone_before_time",
-        "utc_before_time",
-        "cet_before",
-        "cest_after",
-        "est_after",
-        "pst_after",
-    ],
-)
+@pytest.mark.parametrize("csv", [
+    "snapshot,L1\nEurope/Berlin 2026-01-01 00:00,9\nEurope/Berlin 2026-01-01 01:00,9\n",
+    "snapshot,L1\nUTC 2026-01-01 00:00,9\nUTC 2026-01-01 01:00,9\n",
+    "snapshot,L1\nCET 2026-01-01 00:00,9\nCET 2026-01-01 01:00,9\n",
+    "snapshot,L1\n2026-01-01 00:00 CEST,9\n2026-01-01 01:00 CEST,9\n",
+    "snapshot,L1\n2026-01-01 00:00 EST,9\n2026-01-01 01:00 EST,9\n",
+    "snapshot,L1\n2026-01-01 00:00 PST,9\n2026-01-01 01:00 PST,9\n",
+], ids=["zone_before_time", "utc_before_time", "cet_before", "cest_after", "est_after", "pst_after"])
 def test_a_zone_name_before_the_time_is_refused_as_timezone_aware(alpha, csv):
     before = _four(alpha)
     detail = _refused(csv)
@@ -226,34 +191,19 @@ def test_a_zone_name_before_the_time_is_refused_as_timezone_aware(alpha, csv):
     assert list(PyPSAService.get_network().loads_t.p_set["L1"]) == before
 
 
-@pytest.mark.parametrize(
-    "first, second",
-    [
-        ("Thu 2026-01-01 00:00", "Jan 1 2026 01:00"),
-        ("Jan 1 2026 00:00", "Thu 2026-01-01 01:00"),
-        ("2026-01-01 00:00 Mon", "Jan 1 2026 01:00"),
-        ("1/1/2026 12:00 PM", "Thu 2026-01-01 01:00"),
-        ('"January 1, 2026 00:00"', "Thu 2026-01-01 01:00"),
-    ],
-    ids=[
-        "weekday_then_month",
-        "month_then_weekday",
-        "weekday_after",
-        "am_pm_after",
-        "month_name_then_weekday",
-    ],
-)
-def test_a_naive_timestamp_led_by_a_weekday_or_month_is_not_called_timezone_aware(
-    alpha, first, second
-):
+@pytest.mark.parametrize("first, second", [
+    ("Thu 2026-01-01 00:00", "Jan 1 2026 01:00"),
+    ("Jan 1 2026 00:00", "Thu 2026-01-01 01:00"),
+    ("2026-01-01 00:00 Mon", "Jan 1 2026 01:00"),
+    ("1/1/2026 12:00 PM", "Thu 2026-01-01 01:00"),
+    ('"January 1, 2026 00:00"', "Thu 2026-01-01 01:00"),
+], ids=["weekday_then_month", "month_then_weekday", "weekday_after", "am_pm_after",
+         "month_name_then_weekday"])
+def test_a_naive_timestamp_led_by_a_weekday_or_month_is_not_called_timezone_aware(alpha, first, second):
     import io
-
     csv = f"snapshot,L1\n{first},7\n{second},8\n"
     # Mixed formats keep the index object-typed, the only path that reaches the zone-name guard.
-    assert (
-        pd.read_csv(io.StringIO(csv), index_col=0, parse_dates=True).index.dtype
-        == object
-    )
+    assert pd.read_csv(io.StringIO(csv), index_col=0, parse_dates=True).index.dtype == object
     before = _four(alpha)
     # Mixed-format strings are never parsed to times, so the CSV cannot align to the
     # horizon: it is refused as off-horizon (pre-existing), not as a zone.
@@ -261,37 +211,21 @@ def test_a_naive_timestamp_led_by_a_weekday_or_month_is_not_called_timezone_awar
     assert list(PyPSAService.get_network().loads_t.p_set["L1"]) == before
 
 
-@pytest.mark.parametrize(
-    "component, attribute, name",
-    [
-        ("loads", "p_set", "L1"),
-        ("generators", "p_max_pu", "G1"),
-    ],
-    ids=["mw_valued", "per_unit"],
-)
-@pytest.mark.parametrize(
-    "stamp",
-    [
-        "2026-01-01 00:00+01:00",
-        "2026-01-01 00:00 Europe/Berlin",
-        "Europe/Berlin 2026-01-01 00:00",
-    ],
-    ids=["offset", "zone_after", "zone_before"],
-)
-def test_a_timezone_aware_column_is_refused_the_same_for_mw_and_per_unit(
-    alpha, component, attribute, name, stamp
-):
+@pytest.mark.parametrize("component, attribute, name", [
+    ("loads", "p_set", "L1"),
+    ("generators", "p_max_pu", "G1"),
+], ids=["mw_valued", "per_unit"])
+@pytest.mark.parametrize("stamp", [
+    "2026-01-01 00:00+01:00", "2026-01-01 00:00 Europe/Berlin", "Europe/Berlin 2026-01-01 00:00",
+], ids=["offset", "zone_after", "zone_before"])
+def test_a_timezone_aware_column_is_refused_the_same_for_mw_and_per_unit(alpha, component, attribute, name, stamp):
     from fastapi import HTTPException
-
     csv = f"snapshot,{name}\n{stamp},1\n"
     with pytest.raises(HTTPException) as exc:
         chat_tools.upload_timeseries(component, name, attribute, csv)
     assert exc.value.status_code == 422
     assert exc.value.detail["error_kind"] == "timeseries_timezone_aware"
-    assert (
-        name
-        not in getattr(PyPSAService.get_network(), f"{component}_t")[attribute].columns
-    )
+    assert name not in getattr(PyPSAService.get_network(), f"{component}_t")[attribute].columns
 
 
 @pytest.fixture
@@ -303,45 +237,33 @@ def two_periods(alpha):
     return n
 
 
-@pytest.mark.parametrize(
-    "kwargs", [{}, {"period": 2030}], ids=["broadcast", "per_period"]
-)
-def test_an_off_horizon_csv_on_a_period_network_is_refused_and_stores_nothing(
-    two_periods, kwargs
-):
+@pytest.mark.parametrize("kwargs", [{}, {"period": 2030}], ids=["broadcast", "per_period"])
+def test_an_off_horizon_csv_on_a_period_network_is_refused_and_stores_nothing(two_periods, kwargs):
     import io
 
     from fastapi import HTTPException, UploadFile
 
     from routers.network import upload_timeseries as route
     from services.user_timeseries import _user_ts
-
     snaps = list(two_periods.snapshots)
     csv = "snapshot,L1\n2026-06-01 00:00,8\n2026-06-01 01:00,9\n"
     upload = UploadFile(filename="L1.csv", file=io.BytesIO(csv.encode()))
     with pytest.raises(HTTPException) as exc:
-        chat_tools._sync(
-            route(component="loads", attribute="p_set", file=upload, **kwargs)
-        )
+        chat_tools._sync(route(component="loads", attribute="p_set", file=upload, **kwargs))
     assert exc.value.detail["error_kind"] == "timeseries_outside_horizon"
     assert list(PyPSAService.get_network().snapshots) == snaps
     assert ("loads", "p_set", "L1") not in _user_ts
 
 
-def test_an_integer_indexed_csv_on_a_range_snapshot_network_is_not_called_timezone_aware(
-    alpha,
-):
+def test_an_integer_indexed_csv_on_a_range_snapshot_network_is_not_called_timezone_aware(alpha):
     n = PyPSAService.get_network()
     n.set_snapshots(pd.RangeIndex(4))
-    result = chat_tools.upload_timeseries(
-        "loads", "L1", "p_set", "snapshot,L1\n0,1\n1,2\n2,3\n3,4\n"
-    )
+    result = chat_tools.upload_timeseries("loads", "L1", "p_set", "snapshot,L1\n0,1\n1,2\n2,3\n3,4\n")
     assert result["rows"] == 4
 
 
 def _refusal_or_none(csv):
     from fastapi import HTTPException
-
     try:
         chat_tools.upload_timeseries("loads", "L1", "p_set", csv)
     except HTTPException as exc:
@@ -353,24 +275,13 @@ def _refusal_or_none(csv):
 # an abbreviation that is also an ordinary word or data token when lower-cased
 # (cat, eat, wat, wet, west, ut, z, ist) stays case-sensitive, so 'west' or 'z' in
 # a data column is not taken for a zone. Unlisted zone-like tokens are refused.
-@pytest.mark.parametrize(
-    "zone", ["cet", "Cet", "cest", "est", "Est", "pst", "utc", "Utc", "gmt", "aest"]
-)
+@pytest.mark.parametrize("zone", ["cet", "Cet", "cest", "est", "Est", "pst", "utc", "Utc", "gmt", "aest"])
 @pytest.mark.parametrize("where", ["after", "before"])
-def test_a_lowercase_or_mixed_case_zone_abbreviation_is_refused_as_timezone_aware(
-    alpha, zone, where
-):
+def test_a_lowercase_or_mixed_case_zone_abbreviation_is_refused_as_timezone_aware(alpha, zone, where):
     t0, t1 = ("2026-01-01 00:00", "2026-01-01 01:00")
-    rows = (
-        [f"{t0} {zone}", f"{t1} {zone}"]
-        if where == "after"
-        else [f"{zone} {t0}", f"{zone} {t1}"]
-    )
+    rows = [f"{t0} {zone}", f"{t1} {zone}"] if where == "after" else [f"{zone} {t0}", f"{zone} {t1}"]
     before = _four(alpha)
-    assert (
-        _refused(f"snapshot,L1\n{rows[0]},9\n{rows[1]},9\n")["error_kind"]
-        == "timeseries_timezone_aware"
-    )
+    assert _refused(f"snapshot,L1\n{rows[0]},9\n{rows[1]},9\n")["error_kind"] == "timeseries_timezone_aware"
     assert list(PyPSAService.get_network().loads_t.p_set["L1"]) == before
 
 
@@ -382,32 +293,20 @@ def test_the_upper_case_form_of_a_case_sensitive_word_is_still_a_zone(alpha, wor
 
 def test_a_non_timestamp_row_with_a_zone_like_tail_is_not_called_a_zone(alpha):
     csv = "snapshot,L1\nQ1 Peak,9\nQ2 OFF,9\n"
-    assert (_refusal_or_none(csv) or {}).get(
-        "error_kind"
-    ) != "timeseries_timezone_aware"
+    assert (_refusal_or_none(csv) or {}).get("error_kind") != "timeseries_timezone_aware"
 
 
-@pytest.mark.parametrize(
-    "word", ["cat", "eat", "wat", "wet", "west", "ut", "z", "ist", "Cat", "West", "Ist"]
-)
+@pytest.mark.parametrize("word", ["cat", "eat", "wat", "wet", "west", "ut", "z", "ist", "Cat", "West", "Ist"])
 def test_an_ordinary_word_or_token_is_not_taken_for_a_zone(alpha, word):
     csv = f"snapshot,L1\n2026-01-01 00:00 {word},9\n2026-01-01 01:00 {word},9\n"
-    assert (_refusal_or_none(csv) or {}).get(
-        "error_kind"
-    ) != "timeseries_timezone_aware"
+    assert (_refusal_or_none(csv) or {}).get("error_kind") != "timeseries_timezone_aware"
 
 
 @pytest.mark.parametrize("token", ["ChST", "CHST", "SAMT", "ChsT", "NCT", "QXZT"])
 @pytest.mark.parametrize("where", ["after", "before"])
-def test_an_unlisted_zone_like_token_is_refused_with_a_reason_naming_it(
-    alpha, token, where
-):
+def test_an_unlisted_zone_like_token_is_refused_with_a_reason_naming_it(alpha, token, where):
     t0, t1 = ("2026-01-01 00:00", "2026-01-01 01:00")
-    rows = (
-        [f"{t0} {token}", f"{t1} {token}"]
-        if where == "after"
-        else [f"{token} {t0}", f"{token} {t1}"]
-    )
+    rows = [f"{t0} {token}", f"{t1} {token}"] if where == "after" else [f"{token} {t0}", f"{token} {t1}"]
     before = _four(alpha)
     detail = _refused(f"snapshot,L1\n{rows[0]},9\n{rows[1]},9\n")
     assert detail["error_kind"] == "timeseries_timezone_aware"
@@ -415,39 +314,16 @@ def test_an_unlisted_zone_like_token_is_refused_with_a_reason_naming_it(
     assert list(PyPSAService.get_network().loads_t.p_set["L1"]) == before
 
 
-@pytest.mark.parametrize(
-    "token",
-    [
-        "PM",
-        "AM",
-        "pm",
-        "A.M.",
-        "P.M.",
-        "Mon",
-        "MON",
-        "jan",
-        "THURS",
-        "Thurs",
-        "Tues",
-        "Thur",
-        "Sept",
-        "SEPT",
-        "Sun",
-    ],
-)
+@pytest.mark.parametrize("token", ["PM", "AM", "pm", "A.M.", "P.M.", "Mon", "MON", "jan", "THURS", "Thurs", "Tues", "Thur", "Sept", "SEPT", "Sun"])
 def test_a_naive_am_pm_weekday_or_month_token_is_not_called_a_zone(alpha, token):
     csv = f"snapshot,L1\n2026-01-01 00:00 {token},9\n2026-01-01 01:00 {token},9\n"
-    assert (_refusal_or_none(csv) or {}).get(
-        "error_kind"
-    ) != "timeseries_timezone_aware"
+    assert (_refusal_or_none(csv) or {}).get("error_kind") != "timeseries_timezone_aware"
 
 
 @pytest.mark.parametrize("token", ["Hr", "LT", "hr", "Xy"])
 def test_a_two_letter_token_is_not_an_unlisted_zone(alpha, token):
     csv = f"snapshot,L1\n2026-01-01 00:00 {token},9\n2026-01-01 01:00 {token},9\n"
-    assert (_refusal_or_none(csv) or {}).get(
-        "error_kind"
-    ) != "timeseries_timezone_aware"
+    assert (_refusal_or_none(csv) or {}).get("error_kind") != "timeseries_timezone_aware"
 
 
 def test_chst_is_still_refused_as_an_unlisted_zone(alpha):

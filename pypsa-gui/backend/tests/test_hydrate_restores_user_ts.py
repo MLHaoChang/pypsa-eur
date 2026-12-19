@@ -26,7 +26,6 @@ never touched. That is what the third test drives.
 Written before the fix and proven red against it. OPEN-ITEMS 13; background in
 `docs/superpowers/findings/2026-09-12-user-ts-is-a-process-global-shared-across-tenants.md`.
 """
-
 from __future__ import annotations
 
 import json
@@ -125,9 +124,7 @@ def test_opening_a_project_and_saving_it_does_not_narrow_its_series(tmp_projects
     _hydrate_context_from_disk(reopened, src, "Saved")
     _save_context(reopened, "Saved", expect="Saved")
 
-    values = json.loads((src / "user_ts.json").read_text())["loads"]["p_set"]["L1"][
-        "values"
-    ]
+    values = json.loads((src / "user_ts.json").read_text())["loads"]["p_set"]["L1"]["values"]
     assert len(values) == len(WIDE), (
         f"re-saving a project that was only opened narrowed its stored series "
         f"from {len(WIDE)} rows to {len(values)} — the part of the upload that "
@@ -181,12 +178,11 @@ def test_an_unreadable_sidecar_is_tolerated_and_not_overwritten(tmp_projects_dir
     sidecar.write_text("{ this is not json")
 
     ctx = ProjectContext(network=pypsa.Network())
-    _hydrate_context_from_disk(ctx, src, "Corrupt")  # must not raise
+    _hydrate_context_from_disk(ctx, src, "Corrupt")          # must not raise
     assert ctx.user_ts == {}, "a corrupt sidecar was partially believed"
 
-    _save_context(
-        ctx, "Corrupt", expect="Corrupt", persist_user_ts=may_rewrite_user_ts(ctx)
-    )
+    _save_context(ctx, "Corrupt", expect="Corrupt",
+                  persist_user_ts=may_rewrite_user_ts(ctx))
 
     assert sidecar.read_text() == "{ this is not json", (
         "an unattended save overwrote a sidecar it could not read, destroying "
@@ -216,9 +212,8 @@ def test_series_deleted_before_an_unattended_save_stay_deleted(tmp_projects_dir)
     del ctx.user_ts[KEY]
     ctx.network.loads_t.p_set.drop(columns=["L1"], inplace=True)
 
-    _save_context(
-        ctx, "Deleted", expect="Deleted", persist_user_ts=may_rewrite_user_ts(ctx)
-    )
+    _save_context(ctx, "Deleted", expect="Deleted",
+                  persist_user_ts=may_rewrite_user_ts(ctx))
 
     reopened = ProjectContext(network=pypsa.Network())
     _hydrate_context_from_disk(reopened, src, "Deleted")

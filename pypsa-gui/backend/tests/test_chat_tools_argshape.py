@@ -52,7 +52,6 @@ handler whose signature is `(attribute, file)` — the positional took
 dead at call time; the name-resolution guard passed throughout, because the
 NAME was never what drifted.
 """
-
 from __future__ import annotations
 
 import ast
@@ -99,10 +98,8 @@ def _delegated_calls() -> list[tuple[int, str, str, int, tuple[str, ...]]]:
     for fn in [x for x in ast.walk(tree) if isinstance(x, ast.FunctionDef)]:
         aliases: dict[str, tuple[str, str]] = {}
         for node in ast.walk(fn):
-            if (
-                isinstance(node, ast.ImportFrom)
-                and node.module
-                and node.module.startswith(("routers.", "services.", "models."))
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith(
+                ("routers.", "services.", "models.")
             ):
                 for a in node.names:
                     aliases[a.asname or a.name] = (node.module, a.name)
@@ -158,9 +155,7 @@ def test_the_scan_actually_found_delegations():
     matching, every parametrised case below silently vanishes and this suite
     reports green while checking nothing.
     """
-    assert len(ALL_CALLS) > 80, (
-        f"only {len(ALL_CALLS)} delegated calls found — walk is broken"
-    )
+    assert len(ALL_CALLS) > 80, f"only {len(ALL_CALLS)} delegated calls found — walk is broken"
     assert len(WITH_ARGS) > 40, f"only {len(WITH_ARGS)} argument-passing calls found"
 
 
@@ -169,16 +164,12 @@ def test_the_scan_actually_found_delegations():
     WITH_ARGS,
     ids=[f"{c[1].split('.')[-1]}.{c[2]}:L{c[0]}" for c in WITH_ARGS],
 )
-def test_delegated_call_binds_to_its_handler_signature(
-    lineno, module, name, npos, kwargs
-):
+def test_delegated_call_binds_to_its_handler_signature(lineno, module, name, npos, kwargs):
     if (module, name) in WAIVERS:
         pytest.skip(f"waived: {WAIVERS[(module, name)]}")
     handler = _resolve(module, name)
     if handler is None:
-        pytest.skip(
-            "name does not resolve — test_chat_tools_imports.py owns that failure"
-        )
+        pytest.skip("name does not resolve — test_chat_tools_imports.py owns that failure")
     sig = inspect.signature(handler)
     try:
         sig.bind(*[_Sentinel()] * npos, **{k: _Sentinel() for k in kwargs})
@@ -195,6 +186,4 @@ def test_waivers_reference_real_delegations():
     """A waiver for a delegation that no longer exists is stale — delete it."""
     present = {(m, n) for _, m, n, _, _ in ALL_CALLS}
     for key in WAIVERS:
-        assert key in present, (
-            f"stale waiver {key}: no such delegation in chat_tools.py"
-        )
+        assert key in present, f"stale waiver {key}: no such delegation in chat_tools.py"

@@ -13,7 +13,6 @@ network swap and emptied by `clear()`, and (d) the coalesce window is per-active
 exercise the stack mechanics without a real network. The autouse `reset_backend`
 fixture clears `_contexts` + the active undo around every test.
 """
-
 from __future__ import annotations
 
 import pypsa
@@ -84,7 +83,7 @@ def test_undo_across_reset_network_follows_the_carry_mode():
     assert undo_service.depth() == 1
     PyPSAService.reset_network()
     assert undo_service.depth() == 0
-    assert copied.stack and before.stack  # neither earlier stack was touched
+    assert copied.stack and before.stack   # neither earlier stack was touched
 
 
 def test_undo_carried_forward_across_set_network():
@@ -107,10 +106,8 @@ def test_clear_empties_active_undo_and_resets_coalesce():
 
 def test_coalesce_window_is_per_active():
     undo_service.clear()
-    assert undo_service.claim_push_slot(window_s=10.0) is True  # first push allowed
-    assert (
-        undo_service.claim_push_slot(window_s=10.0) is False
-    )  # within window → coalesced
+    assert undo_service.claim_push_slot(window_s=10.0) is True   # first push allowed
+    assert undo_service.claim_push_slot(window_s=10.0) is False  # within window → coalesced
 
 
 def test_byte_budget_eviction_trims_to_one(monkeypatch):
@@ -123,8 +120,8 @@ def test_byte_budget_eviction_trims_to_one(monkeypatch):
     undo_service.push(b"x" * 1000, {})
     undo_service.push(b"y" * 1000, {})
     undo_service.push(b"z" * 1000, {})
-    assert undo_service.depth() == 1  # trimmed to the single newest
+    assert undo_service.depth() == 1          # trimmed to the single newest
     assert undo_service.memory_bytes() > 100  # the retained jumbo exceeds the cap
     nc, _ = undo_service.pop()
-    assert nc == b"z" * 1000  # newest survived
+    assert nc == b"z" * 1000                  # newest survived
     assert undo_service.memory_bytes() == 0

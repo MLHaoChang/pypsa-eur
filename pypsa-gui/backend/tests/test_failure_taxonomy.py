@@ -4,7 +4,6 @@ Unit tests for the solve-failure taxonomy (services/failure_taxonomy.py).
 Pure mapping from a finished solve's ``(status, condition)`` to an actionable
 failure card (or None on success/abort). No PyPSA / network needed.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -31,10 +30,7 @@ def test_success_returns_none(status, condition):
     [
         ("aborted", "user_aborted:native_solve"),
         ("aborted", "user_aborted:before LP solve"),
-        (
-            "warning",
-            "user_aborted:whatever",
-        ),  # status non-success but aborted cond wins
+        ("warning", "user_aborted:whatever"),  # status non-success but aborted cond wins
     ],
 )
 def test_abort_returns_none(status, condition):

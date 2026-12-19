@@ -7,7 +7,6 @@ the flat DISPLAY NAME, while project data lives at
 a project's chat history sat somewhere other than the project — which is also
 why `chat.jsonl` could not be added to the export bundle.
 """
-
 from services import chat_service
 
 
@@ -32,9 +31,7 @@ def test_persist_path_is_none_when_truly_unbound():
     assert chat_service.get_persist_path(_Ctx(None, None)) is None
 
 
-def test_persist_path_falls_back_to_the_flat_root_without_storage_dir(
-    tmp_path, monkeypatch
-):
+def test_persist_path_falls_back_to_the_flat_root_without_storage_dir(tmp_path, monkeypatch):
     """Bound by name but with no storage_dir — the pre-tenancy shape."""
     from routers import projects as projects_router
 
