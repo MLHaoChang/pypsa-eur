@@ -246,3 +246,16 @@ def test_readiness_names_a_derived_store_and_still_asks_for_a_role():
         _split("generation_side", tier=True)
     )  # contradiction: not derived
     assert _bess_roles(_split("load_side", tier=True))["missing"] == []
+
+
+def test_readiness_reads_a_storage_unit_battery_by_its_own_layout():
+    """An unset StorageUnit battery is never derived, even beside a flagged Store of the same name's column."""
+    from services.adequacy.eh_readiness import _bess_roles
+
+    n = _split("", tier=True)
+    n.add(
+        "StorageUnit", "su_bess", bus="ac", carrier="battery", p_nom=1.0, max_hours=1.0
+    )
+    n.storage_units[R.COLUMN] = ""
+    r = _bess_roles(n)
+    assert set(r["missing"]) == {"bess", "su_bess"} and r["derived"] == ["bess"]
