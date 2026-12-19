@@ -3,7 +3,7 @@
 
 # 73 BESS requirement above the LP becomes a floor cut
 
-Status: needs-triage
+Status: ready-for-agent (needs a GK A plan GO before code)
 Review: GK A
 Blocked by: 19
 Size: M
@@ -20,3 +20,12 @@ Also settle where the sizing loop's split stores carry their battery role: `bess
 
 - A table shortfall becomes a floor cut and the next round closes it (test)
 - Template before/after results stated (MONEY-YR-SEED-1 pattern)
+
+## Triage (GK A (62), 2026-12-19)
+
+Ready: its blocker, 19, is done. Plan conditions for the GK A plan GO:
+- T1: each new key enters `sizing_loop.CUT_DIRECTIONS` as "floor", so `merge_cuts` never loosens it. A test shows that a lower proposal leaves the held floor alone.
+- T2: the cut enters the round's input fingerprint, appended only when present (the AS-02 pin).
+- T3: a run with no shortfall is byte-equal to master. Pin it with a literal or with master's function.
+- T4: one owner for a split Store's battery role. Today `split_storage.add_split_storage` moves `eh_bess_role` to the Store, but the sizing loop's own stores do not, and `bess_roles` reads StorageUnits. The plan names which module owns reading the Store role, with a test that the table's load-side group holds its units.
+- T5: the integer string count is rounded up, never down, with a hand case.
