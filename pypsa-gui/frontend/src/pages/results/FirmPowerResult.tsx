@@ -83,8 +83,10 @@ export function FirmPowerCard({ payload, loading = false, failed = false, outOfD
   else if (payload == null) body = <ResultState state="not_run" reason={NOT_RUN} />
   else body = (<>
     <FirmFacts payload={payload} />
-    {isRefused(payload.cost_split)
-      ? <p className="text-[11px] text-muted" data-testid="firm-power-split-refused">{reasonWords(payload.cost_split.code)}</p>
+    {/* A body without a split (not this route's shape) reads the generic sentence, never breaks the tab. */}
+    {payload.cost_split == null || isRefused(payload.cost_split)
+      ? <p className="text-[11px] text-muted" data-testid="firm-power-split-refused">
+        {reasonWords(payload.cost_split == null ? null : payload.cost_split.code)}</p>
       : <CostTable split={payload.cost_split} />}
   </>)
   return (

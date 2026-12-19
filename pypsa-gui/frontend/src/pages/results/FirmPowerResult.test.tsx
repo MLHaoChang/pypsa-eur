@@ -126,6 +126,13 @@ describe('Firm power after a unit trip card', () => {
     expect(text(screen.getByTestId('summary-firm-power'))).not.toContain('single-period')
   })
 
+  it('reads an empty body as not available, never breaking the tab', async () => {
+    api.get.mockResolvedValue({})
+    renderIt()
+    expect(text(await screen.findByTestId('firm-power-split-refused'))).toBe(GENERIC_REASON)
+    expect(text(screen.getByTestId('firm-power-unknown'))).toBe(GENERIC_REASON)
+  })
+
   it('reads Not run yet when nothing was solved', async () => {
     api.get.mockResolvedValue(null)
     renderIt()
