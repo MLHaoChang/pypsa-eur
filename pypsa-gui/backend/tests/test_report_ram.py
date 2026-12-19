@@ -737,6 +737,8 @@ def test_the_chapter_order_through_the_real_assemble_with_load_and_limitations_p
         C.STUDY_LOAD,
         *RAM_KINDS,
         C.STUDY_LIMITATIONS,
+        C.STUDY_RECOMMENDATIONS,
+        C.STUDY_RAM_BASIS,
     ]
 
 
