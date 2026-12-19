@@ -3,7 +3,7 @@
 
 # 08 Size harmonic filters, not only screen harmonics
 
-Status: ready-for-agent; PR1 (engine) merged (#2850); PR2 (schedule, service) merged (#2885); PR3 merged (#2910); PR2b (exports: RAW, DGS; PSCAD noted) in #2909
+Status: ready-for-agent; PR1 (engine) merged (#2850); PR2 (schedule, service) merged (#2885); PR3 merged (#2910); PR2b (exports: RAW, DGS; PSCAD noted) merged (#2909)
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: grid-compliance 01e
