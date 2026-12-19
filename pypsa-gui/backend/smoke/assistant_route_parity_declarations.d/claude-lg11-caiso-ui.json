@@ -1,0 +1,5 @@
+{
+  "limitations": [
+    {"method": "POST", "path": "/api/projects/{name}/market-prices/caiso-oasis", "reason": "binary-transfer"}
+  ]
+}
