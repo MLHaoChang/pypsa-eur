@@ -3,7 +3,7 @@
 
 # 73c A refused Store role on the grid side still certifies the study
 
-Status: ready-for-agent
+Status: done
 Review: GK A
 Blocked by: 73b
 Size: S
@@ -42,3 +42,7 @@ E4 (73d): `contradicted` appears only when non-empty, and the readiness payload 
 E5: hand mutants on the except clause (E1/E3), the readiness catch, and the `contradicted` gate, each shown killed. The Site card text goes to UX (56) for their OK; I review only the backend and the type. Generic fixtures only (SAGC-1). One release-note fragment.
 
 Send me the PR with its full head SHA when it's ready.
+
+## Delivery
+
+Branch `claude/dc-73cd-store-role-contradiction` (one PR with 73d). `bess_roles.StoreRoleError` (a ValueError subclass, same message) is raised by `store_role_source` on the contradiction; `eh_stages._grid_areas` re-raises `(OutageRateError, StoreRoleError)` (the OutageRateError arm is master's), and `freeze_fixed_plan` turns it into `mc_error` "MC snapshot refused: Store …", so MC certification reads not_established with the Store named and no unbounded-surplus note (GK A (63) E1–E3). Any other grid-side exception keeps its scope note. Tests: `tests/test_energy_hub_zonal_areas.py` (snapshot and certification, red on master), `tests/test_mc_store_role.py` (StoreRoleError vs plain ValueError). Hand mutants on the except clause (narrowed, widened to ValueError) and on the raise class: killed.

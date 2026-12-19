@@ -3,7 +3,7 @@
 
 # 73d Readiness shows a role the engines refuse
 
-Status: ready-for-agent
+Status: done
 Review: GK A
 Blocked by: 73b
 Size: S
@@ -43,3 +43,7 @@ UX (56), wording ruling (verbatim): GO on the logic. The store leaves its role g
 - 1: "1 battery with a conflicting role: Tier BESS. It smooths the load, but its role does not, so the study stops until the role is changed."
 - n: "2 batteries with conflicting roles: Tier a, Tier b. They smooth the load, but their roles do not, so the study stops until the roles are changed."
 If exactly one role allows smoothing (load side?), end with "…until it is set to load side." / "…until they are set to load side." instead. Pin both counts in SiteCard.test.tsx, and assert the store no longer appears under its role. No shot is needed: it's a text change in an existing row. Send me the PR head.
+
+## Delivery
+
+Branch `claude/dc-73cd-store-role-contradiction` (one PR with 73c), after #2959 merged. `eh_readiness._bess_roles` catches `StoreRoleError` only: the Store's entry in `units` is None, it is in `missing`, and in `contradicted` (present only when non-empty; the payload otherwise equals master's, pinned by literals). A stale unknown role keeps the None/missing path. The Site card's battery-role row has its own sentence in UX (56)'s wording, with the same fix and "Set role(s)" link. Tests: `tests/test_mc_store_role.py`, `SiteCard.test.tsx` (both counts). Hand mutants on the readiness catch, the `contradicted` gate and the `units` reset: killed.
