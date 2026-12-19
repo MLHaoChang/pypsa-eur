@@ -311,9 +311,13 @@ def test_a_frequency_summary_from_before_the_tie_state_shows_no_tie_rows(saved):
     assert "tie_open_hours" not in rows and "e1_bridge_note" not in rows
 
 
-#: GK A R3: the sentence a load flow carries in ``cable_r_basis`` once a cable has r_basis.
+#: GK A R3: the text a load flow's CSV carries in ``cable_r_basis`` once a cable has r_basis.
 CABLE_R_BASIS = ("conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; "
                  "upper bound at light load")
+#: ... and the sentence the report shows for it (house style).
+CABLE_R_SENTENCE = ("Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin "
+                    "effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the "
+                    "losses and voltage drop are an upper bound.")
 
 
 def test_an_island_flow_naming_its_cable_r_basis_is_shown_with_the_sentence(saved):
@@ -331,7 +335,7 @@ def test_an_island_flow_naming_its_cable_r_basis_is_shown_with_the_sentence(save
     report = island_report(saved)
     tables = _tables(report)
     flow = tables["static_flow"]
-    assert flow["cable_r_basis"] == CABLE_R_BASIS
+    assert flow["cable_r_basis"] == CABLE_R_SENTENCE
     assert flow["columns"] == list(cols) and flow["rows"] == plain["static_flow"]["rows"]
     # a header-only flow table has no sentence to show
     assert all("cable_r_basis" not in tables[f"static_{n}"] for n in ("flow_units", "flow_bus", "flow_branch"))
@@ -357,7 +361,7 @@ def test_the_frequency_losses_naming_their_cable_r_basis_show_the_sentence(saved
     report = island_report(saved)
     tables = _tables(report)
     losses = tables["freq_losses"]
-    assert losses["cable_r_basis"] == CABLE_R_BASIS
+    assert losses["cable_r_basis"] == CABLE_R_SENTENCE
     assert losses["columns"] == list(F.LOSSES_COLUMNS) and losses["rows"] == plain["freq_losses"]["rows"]
     assert "freq_bridge" not in tables
     assert f"{cs.FREQ_BRIDGE_CSV} (columns differ from the contract)" in report["missing"]

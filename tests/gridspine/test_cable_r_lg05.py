@@ -866,3 +866,39 @@ def test_the_island_frequency_losses_name_the_basis_only_with_a_converted_cable(
             _header((run / D.FREQ_LOSSES_CSV).read_bytes()) == MASTER_FREQ_LOSSES_HEADER
         )
     assert "cable_r_basis" not in pd.read_csv(run / D.FREQ_BRIDGE_CSV).columns
+
+
+@pytest.mark.parametrize("f_hz", [50, 60])
+def test_a_basis_note_reads_as_the_house_style_sentence_at_its_integer_frequency(f_hz):
+    """
+    The report shows the BASIS_NOTE text as a sentence a reader can follow (UX review);
+    the CSV keeps BASIS_NOTE, and the frequency stays an integer.
+    """
+    note = (
+        f"conductor R at 90 °C (assumed, XLPE continuous), AC {f_hz} Hz with skin effect; "
+        "upper bound at light load"
+    )
+    assert CR.BASIS_NOTE.format(f_hz=f_hz) == note
+    assert CR.display_note(note) == (
+        f"Cable resistance in this load flow: conductor resistance at 90 °C, AC {f_hz} Hz, "
+        "with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. "
+        "At light load the losses and voltage drop are an upper bound."
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "conductor R at 20 °C",
+        "conductor R at 90 °C (assumed, XLPE continuous), AC 50.0 Hz with skin effect; "
+        "upper bound at light load",
+        "conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; "
+        "upper bound at light load; conductor R at 90 °C (assumed, XLPE continuous), "
+        "AC 60 Hz with skin effect; upper bound at light load",
+        "",
+        None,
+    ],
+)
+def test_a_text_that_is_no_basis_note_has_no_sentence(text):
+    """A text matching no frequency's BASIS_NOTE is not shown as if it did."""
+    assert CR.display_note(text) is None

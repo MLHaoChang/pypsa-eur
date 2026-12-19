@@ -230,7 +230,7 @@ def _read(path, columns, missing, notes=None, note_column=None):
 def _static_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers.campus_study import ISLAND_STATIC_CSV, ISLAND_STATIC_SUMMARY_JSON
-        from gridspine.static.cable_r import BASIS_COLUMN
+        from gridspine.static.cable_r import BASIS_COLUMN, display_note
         from gridspine.static.island_hours import MODELS, SUMMARY_KEYS, TABLES
     except ImportError:                          # a build without gridspine has no island hours
         missing.append(STATIC_MISSING)
@@ -256,8 +256,10 @@ def _static_tables(run_dir, missing) -> list:
         assumed = [i for i, v in enumerate(df["assumed"]) if v] if "assumed" in columns else []
         table = _table(f"static_{name}", _STATIC_TITLES[name], models.get(fname, MODELS[name]),
                        columns, df.values.tolist(), assumed, group="static")
-        if BASIS_COLUMN in notes:  # only then, so a run without a library cable keeps its payload
-            table[BASIS_COLUMN] = notes[BASIS_COLUMN]
+        # only then, so a run without a library cable keeps its payload; the reader gets the
+        # sentence, and a text that is no BASIS_NOTE is not shown as if it were
+        if sentence := display_note(notes.get(BASIS_COLUMN)):
+            table[BASIS_COLUMN] = sentence
         tables.append(table)
     return tables
 
@@ -270,7 +272,7 @@ def _freq_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers import campus_study as cs
         from gridspine.static import frequency as F
-        from gridspine.static.cable_r import BASIS_COLUMN
+        from gridspine.static.cable_r import BASIS_COLUMN, display_note
     except ImportError:
         missing.append(FREQ_MISSING)
         return []
@@ -321,8 +323,9 @@ def _freq_tables(run_dir, missing) -> list:
             df = df.astype({"ok": object})
             df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
-        if BASIS_COLUMN in notes:  # only then, so a run without a library cable keeps its payload
-            table[BASIS_COLUMN] = notes[BASIS_COLUMN]
+        # only then, so a run without a library cable keeps its payload (as the flow tables)
+        if sentence := display_note(notes.get(BASIS_COLUMN)):
+            table[BASIS_COLUMN] = sentence
         tables.append(table)
     return tables
 

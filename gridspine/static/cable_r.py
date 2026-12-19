@@ -29,6 +29,7 @@ conductor is never converted with the aluminium coefficient.
 """
 
 import math
+import re
 
 from scipy.special import bei, beip, ber, berp
 
@@ -46,6 +47,24 @@ BASIS_NOTE = (
     "conductor R at 90 °C (assumed, XLPE continuous), AC {f_hz} Hz with skin effect; "
     "upper bound at light load"
 )
+#: How a report shows ``BASIS_NOTE`` to a reader (house style; ``display_note``).
+DISPLAY_NOTE = (
+    "Cable resistance in this load flow: conductor resistance at 90 °C, AC {f_hz} Hz, "
+    "with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. "
+    "At light load the losses and voltage drop are an upper bound."
+)
+_NOTE_RE = re.compile(
+    re.escape(BASIS_NOTE).replace(re.escape("{f_hz}"), r"([1-9][0-9]*)")
+)
+
+
+def display_note(text):
+    """
+    ``DISPLAY_NOTE`` for a ``BASIS_NOTE`` text at its frequency, or None
+    when ``text`` is no ``BASIS_NOTE`` at any integer frequency.
+    """
+    m = _NOTE_RE.fullmatch(text) if isinstance(text, str) else None
+    return DISPLAY_NOTE.format(f_hz=int(m.group(1))) if m else None
 
 
 def check_basis(where, basis):

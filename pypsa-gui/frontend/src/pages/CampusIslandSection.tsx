@@ -159,7 +159,7 @@ function ReportTable({ table }: { table: IslandTable }) {
       <p className="text-[11px] text-muted italic mb-1" data-testid="island-caveat">{table.caveat}</p>
       {table.cable_r_basis && (
         <p className="text-[11px] text-muted mb-1" data-testid="island-cable-r-basis">
-          Cable R in this load flow: {table.cable_r_basis}
+          {table.cable_r_basis}
         </p>
       )}
       {table.id === 'binding' && (

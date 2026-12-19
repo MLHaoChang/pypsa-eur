@@ -173,7 +173,7 @@ describe('island section: the report', () => {
   })
 
   it('names the cable R basis under an island load flow only when the report carries it (LG-05)', async () => {
-    const basis = 'conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; upper bound at light load'
+    const basis = 'Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound.'
     const { unmount } = renderReport()
     await screen.findByTestId('island-table-static_flow')
     expect(screen.queryByTestId('island-cable-r-basis')).toBeNull()
@@ -181,7 +181,7 @@ describe('island section: the report', () => {
     renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === 'static_flow' ? { ...t, cable_r_basis: basis } : t) })
     const flow = await screen.findByTestId('island-table-static_flow')
     expect(within(flow).getByTestId('island-cable-r-basis').textContent).toBe(
-      'Cable R in this load flow: conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; upper bound at light load')
+      'Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound.')
     expect(screen.getAllByTestId('island-cable-r-basis')).toHaveLength(1)
   })
 
