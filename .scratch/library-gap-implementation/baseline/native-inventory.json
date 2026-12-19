@@ -1,5 +1,5 @@
 {
-  "clearance_keys": 15,
+  "clearance_keys": 16,
   "common_items": [
     "contract/eu-cfd.json",
     "contract/eu-ppa-as-consumed-btm.json",
@@ -15,7 +15,7 @@
     "illustrative": 115
   },
   "cost_rows": 418,
-  "latest_generic_version": "2026-12-18",
+  "latest_generic_version": "2026-12-19",
   "load_profiles": [
     "commercial_office",
     "industrial_two_shift"
@@ -189,6 +189,12 @@
       "technologies": 113,
       "values_rows": 418,
       "version": "2026-12-18"
+    },
+    {
+      "region": null,
+      "technologies": 113,
+      "values_rows": 418,
+      "version": "2026-12-19"
     }
   ],
   "reference_snapshots": 24,
@@ -263,7 +269,7 @@
       }
     ]
   },
-  "research_register_records": 37,
+  "research_register_records": 38,
   "tariffs": 2,
   "technologies": [
     "battery",

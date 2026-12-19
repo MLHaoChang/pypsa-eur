@@ -1619,6 +1619,31 @@
         }
       ],
       "production_import_approved": false
+    },
+    {
+      "source_id": "NBS-109",
+      "title": "National Bureau of Standards Handbook 109, \"Aluminum Wire Tables\" (Feb. 1972)",
+      "regions": [
+        "Not region-specific (conductor material property); US federal publication"
+      ],
+      "parameter_ids": [],
+      "rights_status": "us_government_work_17_USC_105",
+      "usable_scope": "Table 1, p. 5 (pdf p. 13), column EC-H19 (61 % IACS), 20 degC row: temperature coefficient of resistance alpha20 = 0.00403 per degC (formula on p. 4). Used only for the campus cable operating resistance (gridspine/static/cable_r.py, r_basis dc20_al: 90 degC gives 1.2821 times the 20 degC value; fault paths keep 20 degC). Owner decision LG05-NBS109 (a), 2026-12-19.",
+      "admission_gaps": "Cleared for this single value only. Not a source for the 20 degC resistance values themselves (IEC 60228, paid, stays assumed), skin or proximity effect, or any other cable field. Research note: .scratch/library-gap-implementation/research/lg05-grid-technical-sources.md.",
+      "prior_source_ids": [],
+      "terms_evidence_ids": [],
+      "evidence": [
+        {
+          "id": "nbs_hb109",
+          "url": "https://nvlpubs.nist.gov/nistpubs/Legacy/hb/nbshandbook109.pdf",
+          "final_url": "https://nvlpubs.nist.gov/nistpubs/Legacy/hb/nbshandbook109.pdf",
+          "status": 200,
+          "content_type": "application/pdf",
+          "bytes": 4864765,
+          "sha256": "7a4610fd439c89d752f46c63b28ae9258da8401f91d8873ce5e5d95e2edc02bd"
+        }
+      ],
+      "production_import_approved": false
     }
   ]
 }

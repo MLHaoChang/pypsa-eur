@@ -202,12 +202,22 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 _LATER_COLUMNS = frozenset({"trip_s"})
 
 
-def _read(path, columns, missing):
+def _read(path, columns, missing, notes=None, note_column=None):
     """The CSV's rows, or None (listed in ``missing``) when its header is not
     ``columns``, or ``columns`` without the later ones (``_LATER_COLUMNS``).
     Those read as empty, and ``missing`` says the run predates them, so an
-    empty ``trip_s`` is not read as "no trip". Empty cells read as None."""
+    empty ``trip_s`` is not read as "no trip". Empty cells read as None.
+
+    A last column ``note_column`` (the cable R basis a load flow names when a
+    cable has ``r_basis``, LG-05 GK A R3) is no contract column: it leaves the
+    rows, and its distinct texts go in ``notes[note_column]`` in first-seen
+    order. An empty or whitespace-only cell holds no text; any other value is
+    one, read as a string."""
     df = pd.read_csv(path)
+    if note_column is not None and list(df.columns)[-1:] == [note_column]:
+        text = list(dict.fromkeys(str(v) for v in df.pop(note_column) if pd.notna(v) and str(v).strip()))
+        if text and notes is not None:
+            notes[note_column] = text
     have, want = list(df.columns), list(columns)
     if have != want:
         if have != [c for c in want if c not in _LATER_COLUMNS]:
@@ -219,9 +229,31 @@ def _read(path, columns, missing):
     return df.astype(object).where(pd.notna(df), None)
 
 
+#: LG-05 (GK A W1, UX 2): the line for a recorded cable R basis this version cannot read. It names no
+#: file: the app offers no download of the island CSVs.
+BASIS_UNREAD = "Cable resistance basis: this run recorded it in a form this version cannot show."
+
+
+def _basis_line(texts, display_note):
+    """The card line for a table's recorded cable R basis ``texts`` (the
+    distinct cells of its ``cable_r_basis`` column), or None when it has none.
+
+    Each text ``display_note`` reads gives its sentence (a run mixing 50 and
+    60 Hz gives both). A text it does not read, say one stored before a wording
+    change, is never dropped and never shown raw: it adds ``BASIS_UNREAD``."""
+    if not texts:
+        return None
+    sentences = [display_note(t) for t in texts]
+    lines = list(dict.fromkeys(s for s in sentences if s))
+    if None in sentences:
+        lines.append(BASIS_UNREAD)
+    return " ".join(lines)
+
+
 def _static_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers.campus_study import ISLAND_STATIC_CSV, ISLAND_STATIC_SUMMARY_JSON
+        from gridspine.static.cable_r import BASIS_COLUMN, display_note
         from gridspine.static.island_hours import MODELS, SUMMARY_KEYS, TABLES
     except ImportError:                          # a build without gridspine has no island hours
         missing.append(STATIC_MISSING)
@@ -239,13 +271,18 @@ def _static_tables(run_dir, missing) -> list:
         if not (run_dir / fname).is_file():
             missing.append(fname)
             continue
-        df = _read(run_dir / fname, columns, missing)
+        notes = {}
+        df = _read(run_dir / fname, columns, missing, notes, BASIS_COLUMN if name.startswith("flow") else None)
         if df is None:
             continue
         # an empty cell (no assumed input) reads as None
         assumed = [i for i, v in enumerate(df["assumed"]) if v] if "assumed" in columns else []
-        tables.append(_table(f"static_{name}", _STATIC_TITLES[name], models.get(fname, MODELS[name]),
-                             columns, df.values.tolist(), assumed, group="static"))
+        table = _table(f"static_{name}", _STATIC_TITLES[name], models.get(fname, MODELS[name]),
+                       columns, df.values.tolist(), assumed, group="static")
+        # only then, so a run without a library cable keeps its payload
+        if line := _basis_line(notes.get(BASIS_COLUMN), display_note):
+            table[BASIS_COLUMN] = line
+        tables.append(table)
     return tables
 
 
@@ -257,6 +294,7 @@ def _freq_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers import campus_study as cs
         from gridspine.static import frequency as F
+        from gridspine.static.cable_r import BASIS_COLUMN, display_note
     except ImportError:
         missing.append(FREQ_MISSING)
         return []
@@ -274,7 +312,9 @@ def _freq_tables(run_dir, missing) -> list:
         if not (run_dir / fname).is_file():
             missing.append(fname)
             continue
-        df = _read(run_dir / fname, columns, missing)
+        notes = {}   # LG-05 (GK A R3): the losses come from a load flow, which names its cable R basis
+        df = _read(run_dir / fname, columns, missing, notes,
+                   BASIS_COLUMN if fname == cs.FREQ_LOSSES_CSV else None)
         if df is None:
             continue
         key = fname.removeprefix("campus_freq_").removesuffix(".csv")
@@ -304,7 +344,11 @@ def _freq_tables(run_dir, missing) -> list:
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
             df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
-        tables.append(_table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency"))
+        table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
+        # only then, so a run without a library cable keeps its payload (as the flow tables)
+        if line := _basis_line(notes.get(BASIS_COLUMN), display_note):
+            table[BASIS_COLUMN] = line
+        tables.append(table)
     return tables
 
 

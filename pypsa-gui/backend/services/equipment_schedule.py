@@ -137,6 +137,7 @@ ASSUMPTION_LABELS = {
     "margin": "Margin",
     "bays": "Switchgear bays",
     "filter_price": "Harmonic filter price per Mvar",
+    "cable_r_basis": "Cable resistance for voltage drop",
 }
 
 

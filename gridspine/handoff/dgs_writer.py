@@ -80,6 +80,7 @@ import pandas as pd
 from gridspine.handoff.raw_writer import SBASE_MVA, cap_pu, fault_shorted, sgen_mbase
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
+from gridspine.static.cable_r import DGS_WRITTEN, export_note, line_r20
 from gridspine.static.harmonics import alpha, parse_spectrum
 
 DGS_VERSION = "5.0"
@@ -477,7 +478,9 @@ def write_dgs(
                 nm("TypLne", f"{dname}_type"),
                 vn,
                 float(ln["max_i_ka"]),
-                float(ln["r_ohm_per_km"]),
+                line_r20(
+                    ln
+                ),  # LG-05: PowerFactory's rline is at 20 degC; it corrects temperature itself
                 float(ln["x_ohm_per_km"]),
                 b_us,
                 g_us,
@@ -750,6 +753,12 @@ def write_dgs(
             )
 
     notes = _series_caps(net, rows, names, ids, nm, grid, cubic, keys)
+    r_note = export_note(
+        net,
+        f"TypLne rline is {DGS_WRITTEN}",
+    )
+    if r_note:  # only then, so a net without a library cable keeps its bytes
+        notes = (*notes, r_note)
     if filters:
         notes = (*notes, FILTER_PENDING)
 
