@@ -95,6 +95,7 @@ class Scenarios:
     runs: list[Run]                # the sensitivity runs, base excluded
     no_access: int = 0             # cases the acting user may not open
     over_cap: int = 0              # cases past `MAX_CASES`
+    unreadable: int = 0            # children whose case file is not a JSON object (15e)
     base_headline: dict | None = None
     # The open base differs from its saved run (the Compare-view rows read the saved one).
     base_unsaved: bool = False
@@ -110,7 +111,7 @@ class Scenarios:
 
     @property
     def not_shown(self) -> int:
-        return self.no_access + self.over_cap + self.unlisted
+        return self.no_access + self.over_cap + self.unlisted + self.unreadable
 
 
 # The Scenarios sheet's own reasons for an experiment case, beside
@@ -123,9 +124,11 @@ EXPERIMENT_REASONS = {
 }
 
 
-def _cases(base_project_id: str) -> tuple[Any, list[tuple[Any, dict]], int, dict[str, str]]:
+def _cases(base_project_id: str) -> tuple[Any, list[tuple[Any, dict]], int, dict[str, str], int]:
     """(base, [(case, spec)] the acting user may open, by name, count of the
-    others, the ids of the children named as experiment cases)."""
+    others, the ids of the children named as experiment cases, count of children
+    whose case file cannot be read: one such file never fails the others)."""
+    import logging
     from fastapi import HTTPException
 
     from harness import sensitivity_comparison as sc
@@ -133,7 +136,7 @@ def _cases(base_project_id: str) -> tuple[Any, list[tuple[Any, dict]], int, dict
     from services import chat_tools, project_registry, workflow_tools as wt
     with chat_tools._acting() as (db, user):
         base = sc._resolve(db, user, base_project_id)
-        cases, no_access, experiment_children = [], 0, {}
+        cases, no_access, experiment_children, unreadable = [], 0, {}, 0
         for child in project_registry.direct_children(db, base):
             if is_case_project_name(child.name):  # an experiment case: shown once, as one
                 experiment_children[str(child.id)] = child.name
@@ -143,10 +146,17 @@ def _cases(base_project_id: str) -> tuple[Any, list[tuple[Any, dict]], int, dict
             except HTTPException:
                 no_access += 1
                 continue
-            spec = wt._read_json(project_registry.project_dir(child) / wt.SENSITIVITY_CASE_FILE)
+            try:
+                spec = wt._read_json(project_registry.project_dir(child) / wt.SENSITIVITY_CASE_FILE)
+            except Exception as exc:  # noqa: BLE001 -- one bad file never fails the others
+                logging.getLogger(__name__).warning(
+                    "scenarios: %s's case file unreadable: %s", child.id, exc, exc_info=True)
+                unreadable += 1
+                continue
             if spec:
                 cases.append((child, spec))
-    return base, sorted(cases, key=lambda pair: pair[0].name.lower()), no_access, experiment_children
+    return (base, sorted(cases, key=lambda pair: pair[0].name.lower()), no_access,
+            experiment_children, unreadable)
 
 
 def _fill(run: Run, read: dict, *, result_df_for, ic_key, solved_settings_for, dispatch_ready) -> None:
@@ -193,8 +203,8 @@ def gather_scenarios(base_project_id: str, base_basis: dict, *,
     routes' own reads (`_solved_settings`, `_dispatch_ready`) over a run's
     context: a run whose dispatch the routes would not serve shows no figures."""
     from harness import sensitivity_comparison as sc
-    base, cases, no_access, experiment_children = _cases(base_project_id)
-    if not cases and not no_access and not experiment_children:
+    base, cases, no_access, experiment_children, unreadable = _cases(base_project_id)
+    if not cases and not no_access and not experiment_children and not unreadable:
         return None
     shown, over_cap = cases[:sc.MAX_CASES], max(0, len(cases) - sc.MAX_CASES)
     runs = []
@@ -207,7 +217,8 @@ def gather_scenarios(base_project_id: str, base_basis: dict, *,
               solved_settings_for=solved_settings_for, dispatch_ready=dispatch_ready)
         runs.append(run)
     return _with_base(base, base_basis, Scenarios(
-        runs=runs, no_access=no_access, over_cap=over_cap, experiment_children=experiment_children))
+        runs=runs, no_access=no_access, over_cap=over_cap, unreadable=unreadable,
+        experiment_children=experiment_children))
 
 
 def _with_base(base, base_basis: dict, scen: Scenarios) -> Scenarios:
@@ -489,6 +500,9 @@ def write_scenarios(ws, base: Run, scen: Scenarios) -> dict:
     notes = []
     if scen.no_access:
         notes.append(f"{scen.no_access} scenario(s) or experiment case(s) not shown: no access")
+    if scen.unreadable:
+        notes.append(f"{scen.unreadable} scenario(s) or experiment case(s) not shown: "
+                     "its case file cannot be read")
     if scen.over_cap:
         from harness import sensitivity_comparison as sc
         notes.append(f"{scen.over_cap} scenario(s) or experiment case(s) not shown: the sheet "
