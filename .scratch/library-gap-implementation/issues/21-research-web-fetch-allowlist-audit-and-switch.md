@@ -18,7 +18,7 @@ Baseline: found by LG-19 on master `587994d1`.
 
 `pypsa-gui/backend/harness/providers/research.py` lets the vendor's server tools search and fetch the open web in a study run.
 
-- **Allowlist missing.** `server_tools` (`research.py:69-86`) sends no `allowed_domains` or `blocked_domains`; any URL the model picks can be fetched. Only per-call `max_uses` 3/3 and `max_content_tokens` 20000 bound it (`:35`).
+- **Allowlist missing.** `server_tools` (`research.py:69-86`) sends no `allowed_domains` or `blocked_domains`; any URL the model picks can be fetched. Only per-call `max_uses` 3/3 and `max_content_tokens` 20000 bound it (`:37`).
 - **Audit missing.** `FetchedSource` (`:89-104`) and the `runner/frame` events (`harness/research.py:337`) are not an append-only, org-scoped decision log with host, refusal and bytes.
 - **Runtime kill switch missing.** Only the per-run envelope flag (`harness/research.py:160-167`, `harness/send_reservation.py:362`) and the cap stop it; no deployment or org switch.
 
