@@ -776,3 +776,120 @@ def test_an_old_record_without_the_key_reads_as_on_master():
 # sha256 on master c7f1842d (same test, run there).
 EVIDENCE_MASTER = "f7fb578846a3480e7653bb75b2855e8b557199cc5ba291f2adc3589b5566fba4"
 OLD_RECORD_MASTER = "1a93092c874f6dd1dcc59e433fcb9fab433406fd8c361634131a1a588faa227b"
+
+
+# ── mutants.py survivors (scripts/coord/mutants.py) ──────────────────────
+
+
+def _fmea_top_row(n):
+    from models.energy_hub import default_strong_grid_pack
+    from services.adequacy.eh_readiness import eh_readiness
+
+    out = eh_readiness(
+        n,
+        default_strong_grid_pack(),
+        budget_solves=50,
+        stages=["apply_pack", "ens_solve", "fmea_top"],
+        voll=VOLL,
+    )
+    return next(r for r in out["stages"] if r["stage"] == "fmea_top")
+
+
+def test_readiness_predicts_the_fmea_top_stage_naming_refused_links():
+    row = _fmea_top_row(_sweep_net({"bad": "EAF"}))
+    assert row["prediction"] == "not_established"
+    assert "bad: not evaluated: outage-rate basis 'EAF'" in row["reason"]
+    row = _fmea_top_row(_sweep_net({"good": "FOR"}))
+    assert "not evaluated" not in (row["reason"] or "")
+
+
+def test_a_refused_link_beside_a_valid_one_still_predicts_the_sweep_cost():
+    from services.adequacy import eh_study as S
+    from services.adequacy.eh_readiness import _stage_estimate
+
+    refused = [{"name": "bad", "basis": "EAF", "reason": _reason("EAF")}]
+    ctx = {
+        "voll_ok": True,
+        "class_b": {"k": 2, "error": None, "basis_refused": refused},
+    }
+    assert _stage_estimate("fmea_top", None, None, ctx) == (
+        S.fmea_solve_cost(2),
+        "exact",
+        None,
+    )
+
+
+def test_an_open_tie_with_a_usable_basis_still_counts():
+    from services.adequacy.eh_readiness import outage_scan
+
+    n = _ready_net("FOR")
+    n.links.at["tie", "p_max_pu"] = 0.0
+    by_class, _missing, refused = outage_scan(n, ["tie"])
+    assert by_class["Link"] == 1 and refused == []
+
+
+def test_an_eh_report_with_no_occurrence_link_reads_as_on_master(stage):
+    st = _FakeStudy(_sweep_net({}))
+    stage._stage_fmea_top(st)
+    status, payload, note = st.sections["fmea_top"]
+    assert status == "not_established" and "basis_refused" not in payload
+    assert note.endswith("no Class-B-eligible Links (no Link carries occurrence data)")
+
+
+@pytest.mark.parametrize("status", ["running", "failed"])
+def test_an_unfinished_sweep_record_serves_no_refused_list(status):
+    from services.adequacy.copt_endpoint import _sweep_fields
+
+    refused = [{"name": "bad", "basis": "EAF", "reason": _reason("EAF")}]
+    assert "sweep_basis_refused" not in _sweep_fields(
+        _record(basis_refused=refused) | {"status": status}
+    )
+    assert "sweep_basis_refused" not in _sweep_fields(None)
+
+
+def _checklist(outage_units):
+    from services.flow_service import OUTAGE_BASIS_CODE, _readiness_items
+
+    r = {"archetype": "off_grid", "critical_buses": ["site"]}
+    if outage_units is not None:
+        r["outage_units"] = outage_units
+    return [
+        i["message"]
+        for i in _readiness_items(r, voll_noted=False)
+        if i["code"] == OUTAGE_BASIS_CODE
+    ]
+
+
+@pytest.mark.parametrize(
+    "count, head, tail",
+    [
+        (1, "1 unit has ", "u0: not evaluated"),
+        (2, "2 units have ", "u1: not evaluated"),
+        (
+            5,
+            "5 units have ",
+            "u4: not evaluated: outage-rate basis 'EAF' is not FOR or EFORd)",
+        ),
+        (
+            6,
+            "6 units have ",
+            "u4: not evaluated: outage-rate basis 'EAF' is not FOR or EFORd; and 1 more)",
+        ),
+    ],
+)
+def test_the_checklist_item_counts_and_caps_the_named_units(count, head, tail):
+    refused = [
+        {"class": "Generator", "name": f"u{i}", "basis": "EAF"} for i in range(count)
+    ]
+    (msg,) = _checklist(
+        {"count": 0, "by_class": {}, "missing": [], "basis_refused": refused}
+    )
+    assert msg.startswith(head) and tail in msg
+    assert f"u{count}:" not in msg and ("u5:" not in msg)
+
+
+@pytest.mark.parametrize(
+    "units", [None, {"missing": []}, {"missing": [], "basis_refused": None}]
+)
+def test_a_readiness_payload_without_the_list_has_no_basis_item(units):
+    assert _checklist(units) == []
