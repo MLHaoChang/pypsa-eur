@@ -247,3 +247,41 @@ def test_a_section_note_is_read_too():
         )
     )
     assert [f.section_id for f in D.check(doc)] == ["n"]
+
+
+def test_a_seeded_caption_fails_and_a_missing_caption_is_read_as_empty():
+    from models.report import Table, TableRef
+
+    doc = _doc(_ev())
+    doc.tables["cap"] = Table(
+        table_id="cap", columns=["a"], rows=[["ok"]], caption="A = B / (B + C)"
+    )
+    doc.tables["nocap"] = Table(table_id="nocap", columns=["a"], rows=[["ok"]])
+    doc.sections.append(
+        Section(
+            section_id="c1",
+            heading="C1",
+            source="code",
+            status="ok",
+            blocks=[TableRef(table_id="cap")],
+        )
+    )
+    doc.sections.append(
+        Section(
+            section_id="c2",
+            heading="C2",
+            source="code",
+            status="ok",
+            blocks=[TableRef(table_id="nocap", caption="x = y * z + 2")],
+        )
+    )
+    doc.sections.append(
+        Section(
+            section_id="c3",
+            heading="C3",
+            source="code",
+            status="ok",
+            blocks=[TableRef(table_id="nocap")],
+        )
+    )
+    assert [f.section_id for f in D.check(doc)] == ["c1", "c2"]
