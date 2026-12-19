@@ -894,11 +894,20 @@
       "title": "JRC Clean Energy Technology Observatory"
     },
     {
-      "admission": "research_only",
+      "admission": "common_shipped",
       "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
       "aliases": [],
-      "best_consumer_status": "missing",
-      "links": [],
+      "best_consumer_status": "approved_apply",
+      "links": [
+        {
+          "anchor": "gridspine/static/cable_r.py::ALPHA20",
+          "note": "LG-05 PR2: the one cleared value alpha20 = 0.00403/degC (Table 1, EC-H19) converts a library cable's 20 degC R to its 90 degC operating R; fault paths keep 20 degC (owner decision LG05-NBS109).",
+          "status": "approved_apply",
+          "tests": [
+            "tests/gridspine/test_cable_r_lg05.py"
+          ]
+        }
+      ],
       "origin": ".scratch/gridspine-library-eu/source-register.json",
       "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
       "regions": [
