@@ -73,6 +73,9 @@ export function splitProblemWords(problem: string, ctx?: Items,
   if (twice) return `${streamLabel(twice[1], ctx)}: It is split twice.`
   const item = /^split names bill item (\S+), which the import tariff does not have/.exec(p)
   if (item) return `${streamLabel(`bill:${item[1]}`, ctx)}: The import tariff has no such item.`
+  if (/^split names bill item \S+, but the project has no import tariff$/.test(p)) {
+    return 'A split names a bill item, but the project has no import tariff. Remove that split.'
+  }
   if (/split shares must sum to 1/.test(p)) return 'Each split must sum to 100 %.'
   if (/each share is between 0 and 1/.test(p)) return 'Each share must be between 0 % and 100 %.'
   if (/unknown split stream/.test(p)) return 'A split names a stream this project does not have.'

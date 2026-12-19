@@ -44,6 +44,14 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('ParticipantsDesigner', () => {
+  it('names each tariff item by its bill words, never its id', async () => {
+    renderDesigner()
+    await screen.findByTestId('vf-designer')
+    const row = screen.getByLabelText('Payee of energy').closest('label')!
+    expect(row.textContent).toContain('Energy bill: energy import')
+    expect(row.textContent).not.toContain('(energy)')
+  })
+
   it('saves an edited config with the digest it read', async () => {
     api.putValueFlows.mockResolvedValue({ value_flows: null, digest: 'd1', status: 'ok' })
     const { container } = renderDesigner()
