@@ -128,9 +128,14 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
         )
     if not _positive(voll):
         out.append(f"voll: must be a finite number > 0, got {voll}")
-    loads = [str(x) for x in critical_loads or []]
-    if not loads:
-        out.append("critical_loads: no critical load to cover")
+    if isinstance(critical_loads, (str, bytes)):
+        # GK A N2: a bare name would split into characters.
+        out.append(f"critical_loads: a list of load names, not one string ({critical_loads!r})")
+        loads = []
+    else:
+        loads = [str(x) for x in critical_loads or []]
+        if not loads:
+            out.append("critical_loads: no critical load to cover")
     missing = sorted(x for x in loads if x not in n.loads.index)
     if missing:
         out.append(f"critical_loads: not in the network: {missing}")
@@ -246,15 +251,22 @@ def critical_demand(n, sns, critical_loads) -> pd.Series:
 
 
 def _import_price(n, sns, links) -> pd.DataFrame:
-    """c_l(t) = (mc_l + the cheapest marginal cost on bus0) / η_l, per delivered MWh."""
+    """c_l(t) = (mc_l + the cheapest marginal cost on bus0) / η_l, per delivered MWh. Only an active,
+    non-slack Generator prices the grid behind the link: the filter ``participants`` applies (GK A N1)."""
     mc = _dense(n, "Link", "marginal_cost", sns, links)
     eff = _dense(n, "Link", "efficiency", sns, links)
     gens = n.generators
-    gmc = _dense(n, "Generator", "marginal_cost", sns, [str(g) for g in gens.index])
+    slack = slack_generator_mask(gens) if len(gens) else pd.Series(dtype=bool)
+    live = [
+        str(g)
+        for g in gens.index
+        if bool(gens.at[g, "active"]) and not bool(slack.get(g, False))
+    ]
+    gmc = _dense(n, "Generator", "marginal_cost", sns, live)
     out = {}
     for link in links:
         bus0 = str(n.links.at[link, "bus0"])
-        behind = [str(g) for g in gens.index[gens["bus"].astype(str) == bus0]]
+        behind = [g for g in live if str(gens.at[g, "bus"]) == bus0]
         upstream = gmc[behind].min(axis=1) if behind else pd.Series(0.0, index=sns)
         out[link] = (mc[link] + upstream) / eff[link]
     return pd.DataFrame(out, index=sns, columns=links)

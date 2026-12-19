@@ -253,6 +253,24 @@ def test_import_is_priced_with_the_grid_behind_it():
     )
 
 
+
+def test_import_price_reads_only_active_generators_behind_it():
+    """N1 (GK A standing ruling): an inactive grid-side Generator does not price the import, in the rows or
+    in result(); the same active filter the participants use."""
+    trip = Scenario("diesel trip", "unit_trip", (("Generator", "diesel"),), 1.0, 8.0)
+    n = _site()
+    n.add("Generator", "retired_grid", bus="grid", p_nom=100.0, marginal_cost=1.0, active=False)
+    n.links.loc["import", "efficiency"] = 0.5
+    n.links.loc["import", "marginal_cost"] = 10.0
+    n.links.loc["import", "p_max_pu"] = 0.8
+    out = _solve(n, [trip])
+    # (10 + 50) / 0.5 = 120, not (10 + 1) / 0.5 = 22, per delivered MWh
+    assert out["cost"]["diesel trip"] == pytest.approx(8 * (8 * 120 + 2 * VOLL))
+    assert out["total"] == pytest.approx(
+        H * (8 * 120 + 2 * 200) + 2 * 100 + 8 * (8 * 120 + 2 * VOLL)
+    )
+
+
 def _bad(**kw):
     base = dict(
         name="x",
@@ -382,6 +400,7 @@ def _bad(**kw):
             "'x'.frequency_per_year: must be",
         ),
         ([_bad(duration_h="1")], ["dc"], VOLL, "'x'.duration_h: must be"),
+        ([_bad()], "dc", VOLL, "critical_loads: a list of load names, not one string"),
         (
             [
                 _bad(name="a", frequency_per_year=100.0, duration_h=43.8),
