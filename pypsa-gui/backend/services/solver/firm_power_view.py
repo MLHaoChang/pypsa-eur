@@ -30,6 +30,7 @@ PERIOD_KEYS = (
     "margin_after_trip_mw",
 )
 
+
 def _periods(rec: dict) -> list[dict[str, Any]]:
     out = []
     for period, per in rec["periods"].items():
@@ -49,9 +50,16 @@ def _cost_split(n, cfg) -> dict[str, Any]:
     except _fp.FirmPowerRefusal as exc:
         # The card words these by code; `refused` keeps the engine's sentence.
         if isinstance(n.snapshots, pd.MultiIndex):
-            return {"refused": str(exc), "code": "cost_split_multi_period",
-                    "error_kind": "cost_split_multi_period"}
-        return {"refused": str(exc), "code": "cost_split_refused", "error_kind": "cost_split_refused"}
+            return {
+                "refused": str(exc),
+                "code": "cost_split_multi_period",
+                "error_kind": "cost_split_multi_period",
+            }
+        return {
+            "refused": str(exc),
+            "code": "cost_split_refused",
+            "error_kind": "cost_split_refused",
+        }
 
 
 def read(n, cfg) -> dict[str, Any]:

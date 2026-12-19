@@ -74,8 +74,12 @@ def test_each_period_reads_its_solved_figures(solved):
     out = V.read(n, cfg)
     assert out["on"] is True and out["reason"] is None
     assert out["periods"] == [PERIOD]
-    assert (out["k_setting"], out["availability_target"], out["bess_duration_h"], out["starts_full"]) == (
-        1, None, None, True)
+    assert (
+        out["k_setting"],
+        out["availability_target"],
+        out["bess_duration_h"],
+        out["starts_full"],
+    ) == (1, None, None, True)
 
 
 def test_the_cost_split_closes_on_the_objective_with_its_hand_values(solved):
@@ -87,8 +91,12 @@ def test_the_cost_split_closes_on_the_objective_with_its_hand_values(solved):
     assert rows["fuel_cell_new"]["total_eur"] == 0.0
     assert split["residual"] == {"objective_constant": 0.0, "unexplained": 0.0}
     assert split["objective"] == pytest.approx(OBJECTIVE, rel=1e-9)
-    assert split["total_eur"] + split["residual"]["objective_constant"] + split["residual"]["unexplained"] == (
-        split["objective"])
+    assert (
+        split["total_eur"]
+        + split["residual"]["objective_constant"]
+        + split["residual"]["unexplained"]
+        == (split["objective"])
+    )
     assert set(split["by_carrier"]) == {"gas", "load_shedding"}
 
 
@@ -97,17 +105,32 @@ def test_a_record_whose_solve_never_finished_reads_its_figures_unknown(solved):
     m = _copy(n)
     rec = copy.deepcopy(n.meta[F.META_KEY])
     for per in rec["periods"].values():
-        for key in ("solved_firm_mw", "loss_built_mw", "forced_by_unbuilt_mw", "margin_after_trip_mw"):
+        for key in (
+            "solved_firm_mw",
+            "loss_built_mw",
+            "forced_by_unbuilt_mw",
+            "margin_after_trip_mw",
+        ):
             per.pop(key)
     for per in rec["periods"].values():
         per.pop("built_units_basis")
     m.meta[F.META_KEY] = rec
-    assert V.read(m, cfg)["periods"] == [{
-        **PERIOD, "solved_firm_mw": None, "loss_built_mw": None, "forced_by_unbuilt_mw": None,
-        "margin_after_trip_mw": None,
-        "unknown": ["solved_firm_mw", "loss_built_mw", "forced_by_unbuilt_mw", "margin_after_trip_mw"],
-        "built_units_basis": None,
-    }]
+    assert V.read(m, cfg)["periods"] == [
+        {
+            **PERIOD,
+            "solved_firm_mw": None,
+            "loss_built_mw": None,
+            "forced_by_unbuilt_mw": None,
+            "margin_after_trip_mw": None,
+            "unknown": [
+                "solved_firm_mw",
+                "loss_built_mw",
+                "forced_by_unbuilt_mw",
+                "margin_after_trip_mw",
+            ],
+            "built_units_basis": None,
+        }
+    ]
 
 
 def test_a_copy_and_a_saved_copy_read_the_same_figures(solved, tmp_path):
@@ -157,7 +180,10 @@ def test_a_multi_period_network_is_refused_by_code():
 
 def test_an_unsolved_network_is_refused_by_its_own_code():
     split = V.read(_site(), SolverConfig())["cost_split"]
-    assert (split["code"], split["error_kind"]) == ("cost_split_refused", "cost_split_refused")
+    assert (split["code"], split["error_kind"]) == (
+        "cost_split_refused",
+        "cost_split_refused",
+    )
     assert split["refused"] == "the cost split needs a solved network (no objective)"
 
 
@@ -169,7 +195,11 @@ def test_the_route_serves_the_view_and_never_solves(client, monkeypatch, solved)
     _serve(n, cfg)
     from pypsa.optimization.optimize import OptimizationAccessor
 
-    monkeypatch.setattr(OptimizationAccessor, "__call__", lambda *a, **k: pytest.fail("the route solved"))
+    monkeypatch.setattr(
+        OptimizationAccessor,
+        "__call__",
+        lambda *a, **k: pytest.fail("the route solved"),
+    )
     r = client.get("/api/results/firm_power")
     assert r.status_code == 200, r.text
     assert r.json() == json.loads(json.dumps(V.read(n, cfg)))
@@ -180,7 +210,10 @@ def test_the_route_writes_nothing_on_the_network(client, solved):
     n, cfg = solved
     _serve(n, cfg)
     before = copy.deepcopy(n.meta)
-    tables = {c: getattr(n, c).copy(deep=True) for c in ("generators", "storage_units", "links", "stores")}
+    tables = {
+        c: getattr(n, c).copy(deep=True)
+        for c in ("generators", "storage_units", "links", "stores")
+    }
     a = client.get("/api/results/firm_power").json()
     b = client.get("/api/results/firm_power").json()
     assert a == b
@@ -194,7 +227,9 @@ def test_the_route_reports_the_solves_k_not_an_edited_setting(client, solved):
     _serve(n, cfg)
     import routers.simulation as sim_router
 
-    sim_router._state["solver_config"] = SolverConfig(firm_power_k=2, firm_power_unit_mw={"fuel_cell_new": 25.0})
+    sim_router._state["solver_config"] = SolverConfig(
+        firm_power_k=2, firm_power_unit_mw={"fuel_cell_new": 25.0}
+    )
     # The live network still serves (its dispatch is ready); the settings shown are the ones its solve
     # recorded on n.meta, not the edited k. The cost split prices with ResultsRun.cfg, as every results route.
     r = client.get("/api/results/firm_power")
@@ -209,20 +244,28 @@ def _not_live(monkeypatch):
     monkeypatch.setattr(R, "_dispatch_ready", lambda n: False)
 
 
-def test_the_route_serves_the_kept_copy_of_an_out_of_date_run(client, monkeypatch, solved):
+def test_the_route_serves_the_kept_copy_of_an_out_of_date_run(
+    client, monkeypatch, solved
+):
     from services import solve_snapshot
 
     n, cfg = solved
     install_network_into_backend(_site())
     snap = _copy(n)
-    snap.meta[solve_snapshot.CFG_KEY] = json.dumps(__import__("dataclasses").asdict(cfg), default=str)
+    snap.meta[solve_snapshot.CFG_KEY] = json.dumps(
+        __import__("dataclasses").asdict(cfg), default=str
+    )
     snap.meta[solve_snapshot.BACKUP_KEY] = json.dumps(solve_snapshot._backup(n, cfg))
     _not_live(monkeypatch)
     monkeypatch.setattr(solve_snapshot, "for_stale_run", lambda live: snap)
     r = client.get("/api/results/firm_power")
     assert r.status_code == 200, r.text
     assert r.headers.get("X-Results-State") == "out_of_date"
-    assert (r.json()["on"], r.json()["k_setting"], r.json()["periods"]) == (True, 1, [PERIOD])
+    assert (r.json()["on"], r.json()["k_setting"], r.json()["periods"]) == (
+        True,
+        1,
+        [PERIOD],
+    )
 
 
 def test_the_route_serves_the_finished_studys_solve(client, monkeypatch, solved):
@@ -232,11 +275,19 @@ def test_the_route_serves_the_finished_studys_solve(client, monkeypatch, solved)
     install_network_into_backend(_site())
     _not_live(monkeypatch)
     monkeypatch.setattr(solve_snapshot, "for_stale_run", lambda live: None)
-    monkeypatch.setattr(study_solve, "fallback", lambda *a: {"network": _copy(n), "state": {}, "cfg": cfg})
+    monkeypatch.setattr(
+        study_solve,
+        "fallback",
+        lambda *a: {"network": _copy(n), "state": {}, "cfg": cfg},
+    )
     r = client.get("/api/results/firm_power")
     assert r.status_code == 200, r.text
     assert r.headers.get("X-Results-Source") == "study"
-    assert (r.json()["on"], r.json()["k_setting"], r.json()["periods"]) == (True, 1, [PERIOD])
+    assert (r.json()["on"], r.json()["k_setting"], r.json()["periods"]) == (
+        True,
+        1,
+        [PERIOD],
+    )
 
 
 def test_the_route_is_204_with_nothing_solved(client):
@@ -288,13 +339,28 @@ def _row(result):
     from services.compare.intent_table import build_row
     from models.design_intent import DesignIntentSpec
 
-    return build_row(DesignIntentSpec(intent="B"), {"status": "converged", "final": {}, **result}, 10.0, None)
+    return build_row(
+        DesignIntentSpec(intent="B"),
+        {"status": "converged", "final": {}, **result},
+        10.0,
+        None,
+    )
 
 
 def test_the_intent_row_carries_the_loops_firm_power_facts():
-    facts = {"ram": None, "periods": {"ALL": {"k": 1, "loss_assumed_mw": 25.0, "loss_built_mw": 20.0,
-                                             "forced_by_unbuilt_mw": 5.0, "solved_firm_mw": 80.0,
-                                             "margin_after_trip_mw": 10.0}}}
+    facts = {
+        "ram": None,
+        "periods": {
+            "ALL": {
+                "k": 1,
+                "loss_assumed_mw": 25.0,
+                "loss_built_mw": 20.0,
+                "forced_by_unbuilt_mw": 5.0,
+                "solved_firm_mw": 80.0,
+                "margin_after_trip_mw": 10.0,
+            }
+        },
+    }
     assert _row({"firm_power": facts})["firm_power"] == facts
 
 
