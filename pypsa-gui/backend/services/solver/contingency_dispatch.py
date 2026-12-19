@@ -644,7 +644,7 @@ def scenarios_from_entries(n, entries, *, groups=(), rates=None) -> list[Scenari
         )
         f, d = e.get("frequency_per_year"), e.get("duration_h")
         explicit = e.get("outaged")
-        if kind == "common_cause" and (explicit is None or f is None or d is None):
+        if kind == "common_cause":
             g = by_name.get(e.get("group"))
             if g is None:
                 raise ContingencyDispatchError(

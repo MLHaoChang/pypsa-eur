@@ -438,3 +438,118 @@ def test_the_solve_route_reports_the_refusal_by_name(
     assert str(state["condition"]).startswith(words), state["condition"]
     status = client.get("/api/simulation/status").json()
     assert str(status["condition"]).startswith(words), status
+
+
+def test_a_group_the_diagram_refuses_is_refused_by_name(tmp_path):
+    from services.adequacy import ram_inputs as R
+
+    n, storage = _dc_project(tmp_path)
+    R.save_groups(
+        tmp_path,
+        R.load_groups(tmp_path).version,
+        [
+            {
+                "name": "gas",
+                "kind": "gas_supply",
+                "members": ["genset_1", "nowhere"],
+                "beta": 0.1,
+            }
+        ],
+        lambda g: None,
+    )
+    island, groups = cd.project_inputs(storage)
+    with pytest.raises(cd.ContingencyDispatchError, match="^common cause groups: "):
+        cd.resolve(n, [CC], island=island, groups=groups)
+
+
+def test_an_unreadable_ram_sidecar_is_refused_by_name(tmp_path):
+    from services.adequacy.ram_inputs import CC_FILE
+
+    _project(tmp_path)
+    (tmp_path / CC_FILE).write_text("{not json")
+    with pytest.raises(cd.ContingencyDispatchError, match="^common cause groups: "):
+        cd.project_inputs(str(tmp_path))
+
+
+def test_only_the_groups_common_cause_entries_name_are_resolved(tmp_path):
+    n, storage = _dc_project(tmp_path)
+    island, groups = cd.project_inputs(storage)
+    _, _, sources = cd.resolve(
+        n, [{**GRID_LOSS, "group": "gas"}], island=island, groups=groups
+    )
+    assert sources == []
+    with pytest.raises(cd.ContingencyDispatchError, match="not a mapping"):
+        cd.resolve(n, ["grid_loss"], island=island, groups=groups)
+
+
+def test_project_inputs_reads_the_solving_projects_folder(tmp_path, monkeypatch):
+    from services.pypsa_service import PyPSAService
+
+    storage = str(_project(tmp_path))
+    monkeypatch.setattr(
+        PyPSAService, "solve_target_context", staticmethod(lambda: None)
+    )
+    assert cd.project_inputs() == (None, ())
+    monkeypatch.setattr(
+        PyPSAService,
+        "solve_target_context",
+        staticmethod(lambda: types.SimpleNamespace(storage_dir=None)),
+    )
+    assert cd.project_inputs() == (None, ())
+    monkeypatch.setattr(
+        PyPSAService,
+        "solve_target_context",
+        staticmethod(lambda: types.SimpleNamespace(storage_dir=storage)),
+    )
+    island, groups = cd.project_inputs()
+    assert island["units"]["dc"]["critical"] is True and groups == ()
+
+
+def test_a_none_field_or_strategy_reads_as_their_defaults():
+    n = _site()
+    seen = []
+    assert (
+        cd._wrap_with_contingency_dispatch(
+            n, seen.append, _cfg(contingency_scenarios=None)
+        )
+        == seen.append
+    )
+    island = {"units": {"dc": {"kind": "load", "critical": True}}}
+    cfg = _cfg(contingency_scenarios=[GRID_LOSS], solve_strategy=None)
+    assert (
+        cd._wrap_with_contingency_dispatch(n, None, cfg, inputs=(island, ()))
+        is not None
+    )
+
+
+def test_finish_without_a_model_is_none():
+    n = _site()
+    n.meta[cd.META_KEY] = {"inputs": {}}
+    assert cd.finish(n) is None
+
+
+def test_a_refused_run_leaves_the_network_as_it_was(monkeypatch):
+    """The refusal clause restores the modelling assumptions (the voll slack rows run_simulation adds)."""
+    import queue
+    import threading
+
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import run_simulation
+
+    monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
+    n = _site()
+    before = {
+        c: list(n.components[c].static.index)
+        for c in ("Generator", "Load", "Link", "Bus")
+    }
+    PyPSAService.set_network(n)
+    status, _ = run_simulation(
+        _cfg(contingency_scenarios=[GRID_LOSS]),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **k: None,
+    )
+    assert status == "error"
+    assert {c: list(n.components[c].static.index) for c in before} == before

@@ -929,6 +929,106 @@ def test_an_entry_with_nothing_to_outage_or_no_group_is_refused():
     ):
         cd.scenarios_from_entries(n, [{"kind": "common_cause", "group": "x"}])
     with pytest.raises(
-        cd.ContingencyDispatchError, match=re.escape("contingency_scenarios[0]")
+        cd.ContingencyDispatchError,
+        match=re.escape("contingency_scenarios[0]: an entry is not a mapping"),
     ):
         cd.scenarios_from_entries(n, ["grid_loss"])
+
+
+def test_a_slack_generator_does_not_price_the_import():
+    """The import price reads the participants' non-slack filter: a cheap slack row behind the import is not
+    the grid (GK A (63) D1, hand mutant 2)."""
+    from services.adequacy.slack import DSR_SLACK_CARRIER
+
+    trip = Scenario("diesel trip", "unit_trip", (("Generator", "diesel"),), 1.0, 8.0)
+    n = _site()
+    n.add(
+        "Generator",
+        "dsr",
+        bus="grid",
+        p_nom=100.0,
+        marginal_cost=1.0,
+        carrier=DSR_SLACK_CARRIER,
+    )
+    n.generators.loc["dsr", "p_max_pu"] = 0.0  # never dispatched in the normal stage
+    out = _solve(n, [trip])
+    # the import delivers 10 MW at 50 (the real grid), not at 1
+    assert out["cost"]["diesel trip"] == pytest.approx(8 * 10 * 50)
+
+
+def test_entry_defaults_and_odd_entries():
+    n = _fleet()
+    assert cd.scenarios_from_entries(n, None) == []
+    one = {"frequency_per_year": 1.0, "duration_h": 1.0}
+    got = cd.scenarios_from_entries(
+        n,
+        [
+            {
+                **one,
+                "kind": "grid_loss",
+                "group": "gas",
+            },  # a group on another kind is not its name
+            {**one, "kind": "storm"},  # an unknown kind has no builder
+            {**one, "outaged": [["Link", "import"]]},  # no kind, no name
+        ],
+    )
+    assert [s.name for s in got] == ["grid_loss", "storm", ""]
+    assert got[1].outaged == ()
+    msgs = cd.issues(n, got, ["dc"], VOLL)
+    assert any(m.startswith("scenario 'storm'.kind: unknown 'storm'") for m in msgs), (
+        msgs
+    )
+    assert "scenario ''.name: must be non-empty and unique" in msgs
+
+
+def test_a_common_cause_entry_names_its_group_and_its_own_values_win():
+    n = _fleet()
+    groups = [_group(["gas_a", "gas_b"])]
+    rates = {"gas_a": (1e-4, 10.0), "gas_b": (3e-4, 30.0)}
+    with pytest.raises(
+        cd.ContingencyDispatchError,
+        match=re.escape("no common cause group named 'None'"),
+    ):
+        cd.scenarios_from_entries(
+            n, [{"kind": "common_cause"}], groups=groups, rates=rates
+        )
+    with pytest.raises(
+        cd.ContingencyDispatchError,
+        match=re.escape("no failure rate for ['gas_a', 'gas_b']"),
+    ):
+        cd.scenarios_from_entries(
+            n, [{"kind": "common_cause", "group": "gas line"}], groups=groups
+        )
+    (got,) = cd.scenarios_from_entries(
+        n,
+        [
+            {
+                "kind": "common_cause",
+                "group": "gas line",
+                "frequency_per_year": 3.0,
+                "duration_h": 2.0,
+                "outaged": [["Generator", "gas_a"]],
+            }
+        ],
+        groups=groups,
+        rates=rates,
+    )
+    assert (got.name, got.outaged, got.frequency_per_year, got.duration_h) == (
+        "gas line",
+        (("Generator", "gas_a"),),
+        3.0,
+        2.0,
+    )
+
+
+def test_a_malformed_outaged_entry_is_refused_and_not_counted():
+    """stage2_variables skips what is not a (component, name) pair: such an entry never matches a
+    participant, so the count is the same with or without the shape filter (that line's survivors are
+    equivalent); the entry itself is refused."""
+    bad = Scenario("x", "grid_loss", (("Link", "import", "extra"), "ab"), 1.0, 1.0)
+    n = _site()
+    assert (
+        cd.stage2_variables(n, n.snapshots, [bad]) == (1 + 2) * 4
+    )  # diesel, import, shed
+    msgs = cd.issues(n, [bad], ["dc"], VOLL)
+    assert any("is not a (component, name) pair" in m for m in msgs)
