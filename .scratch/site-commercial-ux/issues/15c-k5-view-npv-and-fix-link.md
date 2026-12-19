@@ -3,7 +3,7 @@
 
 # 15c The party view shows no NPV of its own and links to a fix for one reason only
 
-Status: ready-for-agent
+Status: done
 Parent: issue 15 (K5), boxes 1 and 2. Found in the 2026-12-19 audit.
 Model: sonnet. Review: UX.
 
@@ -17,6 +17,6 @@ Results > Investment case > "My view against the counterfactual" lists a party's
 
 ## Acceptance criteria
 
-- [ ] The chosen party's view shows its NPV figure (from the same `party_npv` payload, whole units, `signedMoney`), not a pointer.
-- [ ] Each not-established reason links to where it is fixed (section 7 for the party-board reasons, Finance inputs for the WACC), as "NPV by party" does.
-- [ ] Tests pin the figure and each reason's link.
+- [x] The chosen party's view shows its NPV figure (from the same `party_npv` payload, whole units, `signedMoney`), not a pointer.
+- [x] Each not-established reason that the board or Finance inputs can fix links to where it is fixed: `party_lines_outside_owner_case` to section 7, `wacc_nominal_missing` to Finance inputs. The other reasons (`party_amount_unknown`, `counterfactual_not_established`, `party_has_no_lines`, `party_npv_not_established`) get no link: their causes are owner-level or have no named board field (UX (56) rule af; coordinator v94 ruling, replacing the earlier three-reason wording).
+- [x] Tests pin the figure and each reason's link.
