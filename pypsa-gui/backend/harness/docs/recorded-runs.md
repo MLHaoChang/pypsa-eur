@@ -237,6 +237,7 @@ does not queue a solve or apply a change. A later slice is what advances a
 case, through ordinary harness tools and approvals.
 
 - `domain` is one of `network`, `commercial`, `reliability`, `gridspine`.
+- A `commercial` plan, or a change whose path starts with `commercial`, `finance`, `business_case`, `investment_case` or `settings` (also under `solver_config.`, case-insensitive), is persisted but never runs: no isolated commercial recalculation is reachable from chat. Its view carries `unsupported: {error_kind, reason}` and stays `planned`; `prepare_experiment`, `advance_experiment` and a brief's `start_experiment` step refuse it with `experiment_domain_unsupported` before writing anything, and a comparison reads it unavailable.
 - One to eight cases. Each `id` matches `^[A-Za-z][A-Za-z0-9_-]{0,31}$` and is unique inside the plan. An optional `label` is 1–120 characters.
 - Each case has 1–12 changes: `{path, value, value_type}` and an optional `unit` of 1–24 characters.
 - `value_type` is `number` (finite, and not a boolean), `boolean`, `string`, or `enum`. String and enum values are 1–120 characters.

@@ -44,7 +44,7 @@ COMMERCIAL_UNSUPPORTED = (
     'Commercial/settings experiments cannot run from chat: no isolated commercial recalculation is '
     'reachable here, so a case would change the baseline. Run commercial sensitivities from the '
     "investment case's Sensitivities section in Results.")
-_COMMERCIAL_ROOTS = frozenset({'commercial', 'finance', 'business_case'})
+_COMMERCIAL_ROOTS = frozenset({'commercial', 'finance', 'business_case', 'investment_case', 'settings'})
 
 
 def unsupported_reason(domain: Any, cases: Any) -> str | None:
@@ -56,7 +56,10 @@ def unsupported_reason(domain: Any, cases: Any) -> str | None:
         changes = case.get('changes') if isinstance(case, dict) else None
         for change in changes if isinstance(changes, list) else []:
             path = change.get('path') if isinstance(change, dict) else None
-            if isinstance(path, str) and path.partition('.')[0] in _COMMERCIAL_ROOTS:
+            parts = path.lower().split('.') if isinstance(path, str) else []
+            if parts[:1] == ['solver_config']:  # the forked config's commercial/finance sections
+                parts = parts[1:]
+            if parts and parts[0] in _COMMERCIAL_ROOTS:
                 return COMMERCIAL_UNSUPPORTED
     return None
 

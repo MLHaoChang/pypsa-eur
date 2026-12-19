@@ -47,6 +47,9 @@ SHAPES = {
         "network", [{"id": "net", "changes": [NETWORK]}, {"id": "tariff", "changes": [TARIFF]}]),
     "finance target beside a network target": (
         "network", [{"id": "mixed", "changes": [NETWORK, DISCOUNT]}]),
+    "nested solver_config finance target in another domain": (
+        "reliability", [{"id": "nested", "changes": [{**DISCOUNT, "path": "solver_config.Finance.discount_rate"}]}]),
+    "settings target": ("gridspine", [{"id": "s", "changes": [{**TARIFF, "path": "settings.currency"}]}]),
 }
 
 
