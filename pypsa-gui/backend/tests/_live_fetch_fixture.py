@@ -15,6 +15,7 @@ import socket
 import ssl
 import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -33,6 +34,40 @@ PDF = b"%PDF-1.7\n" + b"x" * 200
 
 def _openssl(*args: str, cwd: Path) -> None:
     subprocess.run(["openssl", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def _sign_expired(root: Path, name: str) -> None:
+    """A leaf valid only in 2020. `openssl ca` takes explicit dates on every
+    OpenSSL 3.x; newer `x509 -days` refuses a negative count."""
+    (root / "ca.cnf").write_text(
+        "[ca]\ndefault_ca = test\n[test]\ndatabase = index.txt\n"
+        "new_certs_dir = .\nserial = ca.serial\ndefault_md = sha256\n"
+        "policy = any\n[any]\ncommonName = supplied\n"
+    )
+    (root / "index.txt").write_text("")
+    (root / "ca.serial").write_text("1000\n")
+    _openssl(
+        "ca",
+        "-batch",
+        "-notext",
+        "-config",
+        "ca.cnf",
+        "-cert",
+        "ca.pem",
+        "-keyfile",
+        "ca.key",
+        "-in",
+        f"{name}.csr",
+        "-startdate",
+        "20200101000000Z",
+        "-enddate",
+        "20200102000000Z",
+        "-extfile",
+        f"{name}.ext",
+        "-out",
+        f"{name}.pem",
+        cwd=root,
+    )
 
 
 def make_pki(root: Path) -> dict[str, Path]:
@@ -60,7 +95,7 @@ def make_pki(root: Path) -> dict[str, Path]:
     for name, sans, days in (
         ("good", HOSTS, "3650"),
         ("wrong", ("elsewhere.test",), "3650"),
-        ("expired", HOSTS, "-1"),  # notAfter one day before notBefore: expired
+        ("expired", HOSTS, None),  # signed below with fixed dates in the past
     ):
         (root / f"{name}.ext").write_text(
             "subjectAltName=" + ",".join(f"DNS:{h}" for h in sans)
@@ -78,6 +113,9 @@ def make_pki(root: Path) -> dict[str, Path]:
             f"{name}.csr",
             cwd=root,
         )
+        if days is None:
+            _sign_expired(root, name)
+            continue
         _openssl(
             "x509",
             "-req",
@@ -195,7 +233,11 @@ class Server:
             sock.settimeout(5)
             if sock.recv(7, socket.MSG_PEEK) == b"CONNECT":
                 self.connects.append(self._head(sock).split(b"\r\n")[0])
-                sock.sendall(self.proxy_reply)
+                parts = self.proxy_reply  # bytes, or a list sent part by part
+                for i, part in enumerate(parts if isinstance(parts, list) else [parts]):
+                    if i:
+                        time.sleep(0.05)
+                    sock.sendall(part)
             tls = self._context().wrap_socket(sock, server_side=True)
             head = self._head(tls).decode("latin-1").split("\r\n")
             target = head[0].split(" ")[1]
