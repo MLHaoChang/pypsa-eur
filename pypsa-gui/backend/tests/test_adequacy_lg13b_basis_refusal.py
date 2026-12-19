@@ -368,3 +368,47 @@ def test_margin_names_the_basis_before_the_rate():
     facts = reserve_margin_facts(n, SolverConfig(reserve_margin=0.2), emit=said.append)
     assert "imported" in facts["unpriceable"]
     assert "imported (basis 'EAF')" in said[0]
+
+
+# ── margin import Link, and the truncated lists (E7 survivors) ────────────
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_margin_leaves_an_import_link_unpriceable(basis):
+    from tests.test_margin_import_cap import _cfg
+    from tests.test_margin_import_cap import _net as _poc_net
+    n = _poc_net()
+    n.links.at["poc", "outage_rate_basis"] = basis
+    said: list[str] = []
+    f = reserve_margin_facts(n, _cfg(), emit=said.append)
+    assert "poc" in f["unpriceable"]
+    (m,) = said
+    assert f"poc (basis '{basis}')" in m
+    # …and a valid basis is priced as before.
+    n.links.at["poc", "outage_rate_basis"] = "FOR"
+    assert "poc" not in reserve_margin_facts(n, _cfg())["unpriceable"]
+
+
+@pytest.mark.parametrize("k,cut", [(10, False), (11, True)])
+def test_refuse_bases_lists_ten_then_cuts(k, cut):
+    from services.adequacy.occurrence import refuse_bases
+    bad = [f"g{i} (basis 'EAF')" for i in range(k)]
+    with pytest.raises(OutageBasisError) as ei:
+        refuse_bases(bad, "generator(s)")
+    msg = str(ei.value)
+    assert f"on {k} generator(s)" in msg and ("…" in msg) is cut
+    assert "g9 (basis 'EAF')" in msg and "g10 (basis" not in msg
+    refuse_bases([], "generator(s)")          # nothing to refuse: no raise
+
+
+@pytest.mark.parametrize("k,cut", [(20, False), (21, True)])
+def test_margin_lists_twenty_refused_bases_then_cuts(k, cut):
+    n = _gen_net("EFORd")
+    for i in range(k):
+        n.add("Generator", f"x{i:02d}", bus="b", carrier="gas", p_nom=1.0,
+              outage_rate_value=0.05, mttr_hours=24.0)
+        n.generators.at[f"x{i:02d}", "outage_rate_basis"] = "EAF"
+    said: list[str] = []
+    reserve_margin_facts(n, SolverConfig(reserve_margin=0.2), emit=said.append)
+    tail = said[0].split("(refused):", 1)[1]
+    assert tail.count("(basis 'EAF')") == min(k, 20)
+    assert ("…" in tail) is cut
