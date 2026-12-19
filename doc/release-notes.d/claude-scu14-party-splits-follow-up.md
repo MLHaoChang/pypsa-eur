@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Party splits name each party by its participant id in every ledger line, a bill-item split with no import tariff is refused, and the participants designer names each tariff item by its bill words.
