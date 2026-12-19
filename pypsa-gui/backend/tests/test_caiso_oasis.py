@@ -26,7 +26,12 @@ COLS = (
     "INTERVALSTARTTIME_GMT,INTERVALENDTIME_GMT,OPR_DT,OPR_HR,OPR_INTERVAL,NODE_ID_XML,"
     "NODE_ID,NODE,MARKET_RUN_ID,LMP_TYPE,XML_DATA_ITEM,PNODE_RESMRID,GRP_TYPE,POS,MW,GROUP"
 )
-ITEM = {"LMP": "LMP_PRC", "MCE": "LMP_ENE_PRC", "MCC": "LMP_CONG_PRC", "MCL": "LMP_LOSS_PRC"}
+ITEM = {
+    "LMP": "LMP_PRC",
+    "MCE": "LMP_ENE_PRC",
+    "MCC": "LMP_CONG_PRC",
+    "MCL": "LMP_LOSS_PRC",
+}
 
 # 24 literal hourly totals (negative and zero included), $/MWh.
 HOURLY = [
@@ -171,22 +176,29 @@ def test_a_missing_column_is_named_with_the_expected_layout():
 
 def test_dam_and_rtm_are_never_mixed_or_relabelled():
     assert kind(dam(), "RTM") == "caiso_market_mismatch"
-    mixed = csv_of(rows("DAM", HOURLY[:12], minutes=60), rows("RTM", HOURLY[:2], minutes=60,
-                   start=DAY + timedelta(hours=12)))
+    mixed = csv_of(
+        rows("DAM", HOURLY[:12], minutes=60),
+        rows("RTM", HOURLY[:2], minutes=60, start=DAY + timedelta(hours=12)),
+    )
     assert kind(mixed) == "caiso_market_mismatch"
 
 
 def test_a_node_other_than_the_one_asked_for_refuses():
     assert kind(dam(), node="OTHER_NODE") == "caiso_node_mismatch"
-    two = csv_of(rows("DAM", HOURLY[:12], minutes=60),
-                 rows("DAM", HOURLY[12:], minutes=60, node="OTHER_NODE",
-                      start=DAY + timedelta(hours=12)))
+    two = csv_of(
+        rows("DAM", HOURLY[:12], minutes=60),
+        rows(
+            "DAM",
+            HOURLY[12:],
+            minutes=60,
+            node="OTHER_NODE",
+            start=DAY + timedelta(hours=12),
+        ),
+    )
     assert kind(two) == "caiso_node_mismatch"
 
 
-@pytest.mark.parametrize(
-    "bad_node", ["", "a b", "x" * 49, "n;rm", "../etc"]
-)
+@pytest.mark.parametrize("bad_node", ["", "a b", "x" * 49, "n;rm", "../etc"])
 def test_a_malformed_node_request_refuses(bad_node):
     assert kind(dam(), node=bad_node) == "caiso_bad_request"
 
@@ -203,7 +215,9 @@ def test_an_unknown_lmp_type_and_a_type_item_mismatch_refuse():
 
 
 def test_components_without_a_total_refuse_and_are_never_summed():
-    raw = csv_of(*(rows("DAM", ["1"] * 24, minutes=60, typ=t) for t in ("MCE", "MCC", "MCL")))
+    raw = csv_of(
+        *(rows("DAM", ["1"] * 24, minutes=60, typ=t) for t in ("MCE", "MCC", "MCL"))
+    )
     assert kind(raw) == "caiso_components_only"
 
 
@@ -237,8 +251,12 @@ def test_the_component_tolerance_is_ten_cents_per_hundred_mwh_not_looser():
     assert C.COMPONENT_TOLERANCE == Decimal("0.01")
     ok = _with_components("30.01", "20", "5", "5")  # off by exactly 0.01
     assert parse(ok).components_checked is True
-    assert kind(_with_components("30.011", "20", "5", "5")) == "caiso_components_disagree"
-    assert kind(_with_components("29.989", "20", "5", "5")) == "caiso_components_disagree"
+    assert (
+        kind(_with_components("30.011", "20", "5", "5")) == "caiso_components_disagree"
+    )
+    assert (
+        kind(_with_components("29.989", "20", "5", "5")) == "caiso_components_disagree"
+    )
     assert kind(_with_components("35", "20", "5", "5")) == "caiso_components_disagree"
 
 
@@ -254,17 +272,28 @@ def test_a_gap_refuses():
 
 
 def test_a_dam_file_must_be_hourly_and_an_rtm_file_five_or_fifteen_minutes():
-    assert kind(csv_of(rows("DAM", ["1"] * 48, minutes=30)), "DAM") == "caiso_bad_interval"
-    assert kind(csv_of(rows("RTM", ["1"] * 6, minutes=10)), "RTM") == "caiso_bad_interval"
-    assert kind(csv_of(rows("RTM", ["1"] * 24, minutes=60)), "RTM") == "caiso_bad_interval"
-    mixed = csv_of(rows("RTM", ["1"] * 12, minutes=5), rows("RTM", ["1"] * 4, minutes=15,
-                   start=DAY + timedelta(hours=1)))
+    assert (
+        kind(csv_of(rows("DAM", ["1"] * 48, minutes=30)), "DAM") == "caiso_bad_interval"
+    )
+    assert (
+        kind(csv_of(rows("RTM", ["1"] * 6, minutes=10)), "RTM") == "caiso_bad_interval"
+    )
+    assert (
+        kind(csv_of(rows("RTM", ["1"] * 24, minutes=60)), "RTM") == "caiso_bad_interval"
+    )
+    mixed = csv_of(
+        rows("RTM", ["1"] * 12, minutes=5),
+        rows("RTM", ["1"] * 4, minutes=15, start=DAY + timedelta(hours=1)),
+    )
     assert kind(mixed, "RTM") == "caiso_bad_interval"
 
 
 def test_an_interval_off_its_boundary_or_in_another_zone_refuses():
-    shifted = dam().replace(b"2024-03-05T08:00:00-00:00,2024-03-05T09:00:00-00:00,",
-                            b"2024-03-05T08:00:00+01:00,2024-03-05T09:00:00+01:00,", 1)
+    shifted = dam().replace(
+        b"2024-03-05T08:00:00-00:00,2024-03-05T09:00:00-00:00,",
+        b"2024-03-05T08:00:00+01:00,2024-03-05T09:00:00+01:00,",
+        1,
+    )
     assert kind(shifted) == "caiso_bad_interval"
     off = rows("RTM", ["1"] * 12, minutes=5, start=DAY + timedelta(minutes=2))
     assert kind(csv_of(off), "RTM") == "caiso_bad_interval"
@@ -273,13 +302,15 @@ def test_an_interval_off_its_boundary_or_in_another_zone_refuses():
 def test_a_partial_hour_window_refuses():
     five = csv_of(rows("RTM", ["1"] * 13, minutes=5))
     assert kind(five, "RTM") == "caiso_partial_hours"
-    late = csv_of(rows("RTM", ["1"] * 12, minutes=15, start=DAY + timedelta(minutes=15)))
+    late = csv_of(
+        rows("RTM", ["1"] * 12, minutes=15, start=DAY + timedelta(minutes=15))
+    )
     assert kind(late, "RTM") == "caiso_partial_hours"
 
 
 @pytest.mark.parametrize("bad", ["", "nan", "inf", "-Infinity", "1,5", "abc"])
 def test_a_value_that_is_not_a_finite_number_refuses(bad):
-    raw = dam(HOURLY[:3] + [bad] + HOURLY[4:]).replace(b',1,\n', b',1,\n')
+    raw = dam(HOURLY[:3] + [bad] + HOURLY[4:]).replace(b",1,\n", b",1,\n")
     # a comma in a value must be quoted to stay one field; the others stand alone
     if bad == "1,5":
         raw = raw.replace(b",1,5,1", b',"1,5",1')
@@ -314,7 +345,7 @@ def test_the_csv_field_limit_is_left_alone():
 
     before = csv.field_size_limit()
     parse(dam())
-    kind(dam() + b'"' + b"x" * 200_000 + b'\n')
+    kind(dam() + b'"' + b"x" * 200_000 + b"\n")
     assert csv.field_size_limit() == before
 
 
@@ -330,7 +361,9 @@ def test_a_zip_must_hold_exactly_one_plain_csv():
     assert kind(zipped([("a.csv", dam()), ("b.csv", dam())])) == "caiso_bad_archive"
     assert kind(zipped([("a.xml", dam())])) == "caiso_bad_archive"
     assert kind(zipped([("dir/a.csv", dam())])) == "caiso_bad_archive"
-    assert kind(zipped([("inner.zip", zipped([("a.csv", dam())]))])) == "caiso_bad_archive"
+    assert (
+        kind(zipped([("inner.zip", zipped([("a.csv", dam())]))])) == "caiso_bad_archive"
+    )
     assert kind(b"PK\x03\x04 not a zip") == "caiso_bad_archive"
 
 
@@ -373,7 +406,9 @@ def db(_auth_db):
         yield s
 
 
-def test_dam_is_bound_as_a_day_ahead_usd_price_for_its_node(db, seeded_identity, tmp_path):
+def test_dam_is_bound_as_a_day_ahead_usd_price_for_its_node(
+    db, seeded_identity, tmp_path
+):
     from services.library import series_semantics as SS
 
     org = seeded_identity["org_id"]
@@ -387,7 +422,11 @@ def test_dam_is_bound_as_a_day_ahead_usd_price_for_its_node(db, seeded_identity,
         "USD",
         "nominal",
     )
-    assert (m.interval_label, m.resolution, m.timezone) == ("period_start", "PT1H", "UTC")
+    assert (m.interval_label, m.resolution, m.timezone) == (
+        "period_start",
+        "PT1H",
+        "UTC",
+    )
     assert m.revision.source_id == "CAISO-OASIS-LMP" and m.revision.resource_sha256
     assert m.revision.edition.startswith("fetched 2026-12-19; PRC_LMP DAM; sha256 ")
     assert SS.monetary_refusal(m, currency="USD", product="day_ahead") is None
@@ -409,7 +448,9 @@ def test_the_locator_states_the_source_segment_the_layout_risk_and_stays_in_boun
     assert "RESAMPLE" in loc and "not exact" in loc
 
 
-def test_rtm_binds_as_other_so_a_day_ahead_use_refuses_it(db, seeded_identity, tmp_path):
+def test_rtm_binds_as_other_so_a_day_ahead_use_refuses_it(
+    db, seeded_identity, tmp_path
+):
     from services.library import series_semantics as SS
 
     org = seeded_identity["org_id"]
@@ -417,7 +458,9 @@ def test_rtm_binds_as_other_so_a_day_ahead_use_refuses_it(db, seeded_identity, t
     ref = C.store(db, org, day, "2026-12-19", root=tmp_path)
     m = SS.resolve(db, org, ref, root=tmp_path)
     assert (m.product, m.resolution, m.currency) == ("other", "PT5M", "USD")
-    assert m.revision.edition.startswith("fetched 2026-12-19; PRC_INTVL_LMP RTM; sha256 ")
+    assert m.revision.edition.startswith(
+        "fetched 2026-12-19; PRC_INTVL_LMP RTM; sha256 "
+    )
     refusal = SS.monetary_refusal(m, currency="USD", product="day_ahead")
     assert refusal is not None and refusal[0] == "product_mismatch"
 
@@ -471,7 +514,9 @@ def test_a_dam_cashflow_equals_the_decimal_oracle_on_hourly_and_quarter_axes():
     )
     assert sum(Decimal(str(v)) * 2 for v in hourly) == expected
     quarter = LB.align_to_snapshots(
-        series, pd.date_range("2024-03-05 08:00", periods=96, freq="15min"), timezone="UTC"
+        series,
+        pd.date_range("2024-03-05 08:00", periods=96, freq="15min"),
+        timezone="UTC",
     )
     assert sum(Decimal(str(v)) * Decimal("0.5") for v in quarter) == expected
 
@@ -511,7 +556,9 @@ def test_the_route_lands_a_bound_series(db, seeded_identity, tmp_path):
     assert (out.first, out.last) == ("2024-03-05T08:00Z", "2024-03-06T07:00Z")
 
 
-def test_the_route_refuses_a_bad_file_with_its_kind_and_status(db, seeded_identity, tmp_path):
+def test_the_route_refuses_a_bad_file_with_its_kind_and_status(
+    db, seeded_identity, tmp_path
+):
     from fastapi import HTTPException
 
     with pytest.raises(HTTPException) as e:
@@ -543,7 +590,9 @@ def test_a_viewer_is_refused_with_403_and_nothing_is_stored(
     )
 
 
-def test_the_http_route_caps_the_body_and_reads_a_file(client, api_project, monkeypatch):
+def test_the_http_route_caps_the_body_and_reads_a_file(
+    client, api_project, monkeypatch
+):
     name = api_project("caiso1")
     url = f"/api/projects/{name}/market-prices/caiso-oasis"
     params = {"market": "DAM", "node": NODE}
@@ -567,7 +616,10 @@ def test_the_untrusted_input_bounds_are_the_stated_ones():
 
 @pytest.mark.parametrize(
     "market, node, status, expected",
-    [("RTM", NODE, 422, "caiso_market_mismatch"), ("DAM", "bad node", 400, "caiso_bad_request")],
+    [
+        ("RTM", NODE, 422, "caiso_market_mismatch"),
+        ("DAM", "bad node", 400, "caiso_bad_request"),
+    ],
 )
 def test_the_http_route_refusal_shape_is_status_kind_and_message(
     client, api_project, market, node, status, expected

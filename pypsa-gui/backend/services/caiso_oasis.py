@@ -138,8 +138,7 @@ def _member_bytes(raw: bytes) -> bytes:
             if len(infos) != 1:
                 raise _refuse(
                     "caiso_bad_archive",
-                    "The zip must hold exactly one CSV file; it holds "
-                    f"{len(infos)}.",
+                    f"The zip must hold exactly one CSV file; it holds {len(infos)}.",
                 )
             info = infos[0]
             name = info.filename
@@ -156,9 +155,7 @@ def _member_bytes(raw: bytes) -> bytes:
             if info.flag_bits & 0x1:
                 raise _refuse("caiso_bad_archive", "The zip is encrypted.")
             if info.file_size > MAX_CSV:
-                raise _refuse(
-                    "caiso_too_large", "The CSV inside the zip is too large."
-                )
+                raise _refuse("caiso_too_large", "The CSV inside the zip is too large.")
             with zf.open(info) as member:
                 data = member.read(MAX_CSV + 1)
     except CaisoOasisError:
@@ -180,7 +177,9 @@ def _member_bytes(raw: bytes) -> bytes:
 
 def _text(raw: bytes) -> str:
     if len(raw) > MAX_BODY:
-        raise _refuse("caiso_body_too_large", "The upload is larger than this app reads.")
+        raise _refuse(
+            "caiso_body_too_large", "The upload is larger than this app reads."
+        )
     data = _member_bytes(raw)
     try:
         text = data.decode("utf-8-sig")
@@ -200,11 +199,11 @@ def _lines(text: str):
     for line in io.StringIO(text, newline=""):
         n += 1
         if n > MAX_ROWS + 1:
-            raise _refuse(
-                "caiso_too_large", f"The file has more than {MAX_ROWS} rows."
-            )
+            raise _refuse("caiso_too_large", f"The file has more than {MAX_ROWS} rows.")
         if len(line) > MAX_LINE:
-            raise _refuse("caiso_bad_row", f"Line {n} is longer than {MAX_LINE} characters.")
+            raise _refuse(
+                "caiso_bad_row", f"Line {n} is longer than {MAX_LINE} characters."
+            )
         yield line
 
 
@@ -221,7 +220,9 @@ def _gmt(text: str, what: str, line: int) -> datetime:
     try:
         return datetime(*(int(g) for g in m.groups()), tzinfo=UTC)
     except ValueError as exc:
-        raise _refuse("caiso_bad_interval", f"Line {line}: {what} is not a real time.") from exc
+        raise _refuse(
+            "caiso_bad_interval", f"Line {line}: {what} is not a real time."
+        ) from exc
 
 
 def _value(text: str, line: int) -> Decimal:
@@ -292,7 +293,10 @@ def parse_lmp(raw: bytes, *, market: str, node: str) -> CaisoDay:
             if not row:
                 continue
             if len(row) != len(header):
-                raise _refuse("caiso_bad_row", f"Line {n} has {len(row)} fields, not {len(header)}.")
+                raise _refuse(
+                    "caiso_bad_row",
+                    f"Line {n} has {len(row)} fields, not {len(header)}.",
+                )
             f = {c: row[i].strip() for c, i in ix.items()}
             if f["MARKET_RUN_ID"] != market:
                 raise _refuse(
@@ -326,7 +330,9 @@ def parse_lmp(raw: bytes, *, market: str, node: str) -> CaisoDay:
             if step is None:
                 step = span
             elif span != step:
-                raise _refuse("caiso_bad_interval", f"Line {n}: the interval length changes.")
+                raise _refuse(
+                    "caiso_bad_interval", f"Line {n}: the interval length changes."
+                )
             if (start - datetime(2000, 1, 1, tzinfo=UTC)) % step:
                 raise _refuse(
                     "caiso_bad_interval",
@@ -346,7 +352,9 @@ def parse_lmp(raw: bytes, *, market: str, node: str) -> CaisoDay:
                 )
             values[typ][start] = _value(f["MW"], n)
     except csv.Error as exc:
-        raise _refuse("caiso_bad_row", f"Line {n + 1} could not be read as CSV.") from exc
+        raise _refuse(
+            "caiso_bad_row", f"Line {n + 1} could not be read as CSV."
+        ) from exc
 
     total = values["LMP"]
     comps = {t: values[t] for t in _COMPONENTS}
@@ -500,13 +508,26 @@ def check_fetched(fetched: str | None, now: datetime | None = None) -> str:
     try:
         d = date.fromisoformat(fetched)
     except (TypeError, ValueError):
-        raise _refuse("caiso_bad_request", "fetched must be a date like 2026-12-19.") from None
+        raise _refuse(
+            "caiso_bad_request", "fetched must be a date like 2026-12-19."
+        ) from None
     if d > today or d.isoformat() != fetched:
-        raise _refuse("caiso_bad_request", "fetched must be a past or current date like 2026-12-19.")
+        raise _refuse(
+            "caiso_bad_request",
+            "fetched must be a past or current date like 2026-12-19.",
+        )
     return d.isoformat()
 
 
-def store(db, org_id, day: CaisoDay, fetched: str, *, created_by=None, root: Path | None = None):
+def store(
+    db,
+    org_id,
+    day: CaisoDay,
+    fetched: str,
+    *,
+    created_by=None,
+    root: Path | None = None,
+):
     """Store `day` in the org's Library and bind its manifest; returns the ref."""
     from services.library import series_semantics, series_store
 
