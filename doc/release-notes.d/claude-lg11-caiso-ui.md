@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Library browser: add a CAISO OASIS prices panel. Pick DAM or RTM, type the OASIS node, choose your own downloaded CSV or zip and its download date; the series lands in the Library with its semantics (DAM as a day-ahead price, RTM as not day-ahead), a refused file shows the refusal, and a viewer sees the control disabled. Nothing is fetched from CAISO.
