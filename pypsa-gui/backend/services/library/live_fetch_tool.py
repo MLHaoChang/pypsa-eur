@@ -472,11 +472,13 @@ def _audit_links_capped(ctx, doc: lf.Document, dropped: int, key: bytes) -> None
 def _payload(ctx, doc, host, parsed, allow, key) -> dict:
     if parsed.links_dropped:
         _audit_links_capped(ctx, doc, parsed.links_dropped, key)
-    items = {r.item_id for r in host.profile.rules}
+    # Security (#2969): only the profile's own (item, period) pairs, period fenced;
+    # the parent already holds the child to these (_rules_match), this is the last gate.
+    pairs = {(r.item_id, r.period) for r in host.profile.rules}
     values = [
         {
             "item_id": v.item_id,
-            "period": v.period,
+            "period": _fence(v.period),
             "value": v.value,
             "unit": v.unit,
             "source_value": _fence(v.source_value),
@@ -484,7 +486,7 @@ def _payload(ctx, doc, host, parsed, allow, key) -> dict:
             "span": {"loc": _fence(v.span.loc), "quote": _fence(v.span.quote)},
         }
         for v in parsed.values
-        if v.item_id in items
+        if (v.item_id, v.period) in pairs
     ]
     refused = [
         {
