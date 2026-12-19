@@ -162,6 +162,7 @@ EXTRA_SOURCES = [
                     "2a Tarieven!61",
                 ],
                 "uncleared_row_count": 25,
+                "uncleared_applied": False,
                 "review": ".scratch/library-gap-implementation/research/lg08-eu-tariff-pilot.md",
             },
         },
@@ -474,7 +475,12 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
     gaps = [
         x["source_id"]
         for x in sorted(sources, key=lambda s: s["source_id"])
-        if x["admission"] in ("shipped_rights_gap", "common_shipped_partial")
+        if x["admission"] == "shipped_rights_gap"
+        or (
+            x["admission"] == "common_shipped_partial"
+            # A scope may state that no native consumer applies the uncleared rows: no open item.
+            and x["rights"]["scope"].get("uncleared_applied", True)
+        )
     ] + [
         f"{r['source_id']}@{r['pack_version']}"
         for r in regional

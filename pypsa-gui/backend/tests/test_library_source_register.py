@@ -77,11 +77,19 @@ def test_lg01_02_reference_apply_and_partial_tenneT_are_mapped_to_code():
         for c in COMMITTED["common_items"]
         if c["item"].startswith("tariff/")
     }
-    assert set(tariffs) == {"tariff/nl-tennet-2026-ehs", "tariff/nl-tennet-2026-hs"}
+    assert set(tariffs) == {
+        "tariff/nl-liander-2026-ms",
+        "tariff/nl-tennet-2026-ehs",
+        "tariff/nl-tennet-2026-hs",
+    }
     assert all(
         c["completeness"] == "partial" and c["unsupported_fields"] >= 1
-        for c in tariffs.values()
+        for k, c in tariffs.items()
+        if "tennet" in k
     )
+    # LG-08: the Liander MS pilot is a complete network-tariff bill (no unsupported field).
+    assert tariffs["tariff/nl-liander-2026-ms"]["unsupported_fields"] == 0
+    assert tariffs["tariff/nl-liander-2026-ms"]["completeness"] != "partial"
     nl = _source(COMMITTED, "NL-TSO")
     assert nl["best_consumer_status"] == "partial"
     assert all(s["best_consumer_status"] != "calibrated" for s in COMMITTED["sources"])

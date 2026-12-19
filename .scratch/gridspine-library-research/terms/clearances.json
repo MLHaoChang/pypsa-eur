@@ -165,7 +165,8 @@
             "2a Tarieven!61"
           ],
           "uncleared_row_count": 25,
-          "review": ".scratch/library-gap-implementation/research/lg08-eu-tariff-pilot.md"
+          "review": ".scratch/library-gap-implementation/research/lg08-eu-tariff-pilot.md",
+          "uncleared_applied": false
         }
       },
       "automatic_import_approved": false
