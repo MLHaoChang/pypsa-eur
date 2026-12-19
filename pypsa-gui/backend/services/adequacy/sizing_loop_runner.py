@@ -874,7 +874,44 @@ def forward_checks(result: dict, state: dict, inp: SizingInputs) -> list[dict]:
         fn = inp.campus.get(name)
         checks.append(_check(name, True, skipped=True, note="needs a campus model") if fn is None
                       else {**fn(n, result), "name": name})
+    bess = _bess_check(n, inp, state, sizes)
+    if bess is not None:
+        checks.append(bess)
     return checks
+
+
+BESS_CHECK = "bess_requirement"
+
+
+def _bess_present(n, sizes) -> bool:
+    """Whether a solved split store is a battery the table sizes: a set role or a smoothing_tier flag."""
+    tier = set(_flagged(n.stores, "smoothing_tier"))
+    for s in n.stores.index:
+        if f"charger:{s}" not in sizes:
+            continue
+        role = n.stores.at[s, bfs.bess_roles.COLUMN] if bfs.bess_roles.COLUMN in n.stores.columns else None
+        if str(s) in tier or (isinstance(role, str) and role.strip()):
+            return True
+    return False
+
+
+def _bess_check(n, inp, state, sizes) -> dict | None:
+    """DC chain 73: the four-stage table on this round's sizes as a forward check. A shortfall the LP can close
+    proposes its floors (`bess_four_stage.floor_cuts`); once a floor is held the check stays, passing when met.
+    None (no check, the run as before) when nothing is short and no floor is held, or no battery is in the
+    network. A refused table on a network with batteries is named, never dropped (GK A D7)."""
+    held = any(k in bfs.FLOOR_KEYS.values() for k in state["cuts"])
+    try:
+        table = _bess_table(n, sizes, inp, state["cuts"].get("bess_load_strings"))
+    except bfs.BessFourStageError as exc:
+        if not _bess_present(n, sizes):
+            return None
+        return _check(BESS_CHECK, True, skipped=True, note=f"could not be checked: {exc}")
+    proposed = bfs.floor_cuts(table)
+    if not proposed:
+        return _check(BESS_CHECK, True, note="the solved plant holds the BESS requirement") if held else None
+    return _check(BESS_CHECK, False, cut=proposed,
+                  note="the BESS requirement is above the solved plant: " + ", ".join(sorted(proposed)))
 
 
 # ── the loop ────────────────────────────────────────────────────────────────
@@ -997,19 +1034,26 @@ def firm_power_facts(n, ram: dict | None) -> dict | None:
 
 def bess_requirement(n, out: dict, inp: SizingInputs) -> dict | None:
     """DC chain 19: the four-stage BESS requirement table on the verdict row's solved sizes; None when no round
-    solved. An add-on: it enters no cut, fingerprint or basis. A refused input is `{"refused": reason}`."""
+    solved. Its shortfalls are cut each round by the `bess_requirement` check (DC chain 73); the verdict table
+    reads the held strings floor. A refused input is `{"refused": reason}`."""
     sizes = (out.get("final") or {}).get("sizes")
     if not sizes:
         return None
     try:
-        _, floors = _smoothing_floors(inp)
-        drivers = bfs.Drivers(smoothing_power_mw=floors["power_floor_mw"],
-                              smoothing_energy_mwh=floors["energy_floor_mwh"], backup=inp.backup_sizing,
-                              availability_target=inp.availability_target,
-                              string_reliability=inp.string_reliability,
-                              availability_basis=inp.availability_basis)
-        table = bfs.size(bfs.units_from_network(n, sizes), drivers)
-        table["notes"] = list(table["notes"]) + list(inp.bess_input_notes)
-        return table
+        return _bess_table(n, sizes, inp, (out.get("cuts") or {}).get("bess_load_strings"))
     except bfs.BessFourStageError as exc:
         return {"refused": str(exc)}
+
+
+def _bess_table(n, sizes, inp: SizingInputs, strings_floor) -> dict:
+    """The four-stage table on `sizes`, the held `bess_load_strings` floor (or None) applied."""
+    _, floors = _smoothing_floors(inp)
+    drivers = bfs.Drivers(smoothing_power_mw=floors["power_floor_mw"],
+                          smoothing_energy_mwh=floors["energy_floor_mwh"], backup=inp.backup_sizing,
+                          availability_target=inp.availability_target,
+                          string_reliability=inp.string_reliability,
+                          availability_basis=inp.availability_basis,
+                          strings_floor=None if strings_floor is None else int(strings_floor))
+    table = bfs.size(bfs.units_from_network(n, sizes), drivers)
+    table["notes"] = list(table["notes"]) + list(inp.bess_input_notes)
+    return table
