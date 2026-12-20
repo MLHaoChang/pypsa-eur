@@ -163,6 +163,7 @@ def test_an_event_without_a_result_reads_unknown(solved):
         "a string",
         [],
         {},
+        {"inputs": {"scenarios": {"grid_loss": {}}}, "result": {}},
         {"inputs": {}},
         {"result": {}},
         {"inputs": [], "result": {}},
@@ -391,8 +392,15 @@ def test_a_malformed_record_keeps_its_shape(solved):
         "Bus": ["b"],
     }
     rec["inputs"]["critical_loads"] = ["dc" * 100]
+    spec["kind"] = ["grid_loss"]  # unhashable
+    rec["result"]["total"] = 10**400  # an int beyond float range
     n.meta = {cd.META_KEY: rec}
     out = V.read(n)
+    assert out["total"] is None
+    assert (out["events"][0]["kind"], out["events"][0]["kind_label"]) == (
+        None,
+        V.OTHER_KIND,
+    )
     assert "evil" not in out and out["objective"] is None
     [ev] = out["events"]
     assert set(ev) == {

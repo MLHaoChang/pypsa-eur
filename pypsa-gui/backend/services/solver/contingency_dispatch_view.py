@@ -53,7 +53,10 @@ def _num(x: Any) -> float | None:
     """A finite stored number, else None (missing or unreadable is unknown, never 0). A bool or text is not one."""
     if isinstance(x, bool) or not isinstance(x, (int, float)):
         return None
-    v = float(x)
+    try:
+        v = float(x)
+    except OverflowError:  # an int beyond float range, as json.loads gives for 10**400
+        return None
     return v if math.isfinite(v) else None
 
 
@@ -98,7 +101,8 @@ def _outaged(items: list) -> list[dict[str, str]]:
 
 def _event(spec: dict, res: Any, cut: _Cut) -> dict[str, Any]:
     res = res if isinstance(res, dict) else {}
-    kind = spec.get("kind") if spec.get("kind") in KIND else None
+    raw = spec.get("kind")
+    kind = raw if isinstance(raw, str) and raw in KIND else None
     return {
         "name": _text(spec.get("name")),
         "kind": kind,
@@ -153,6 +157,7 @@ def read(n) -> dict[str, Any]:
     if (
         not isinstance(inputs, dict)
         or not isinstance(result, dict)
+        or (specs is not None and not isinstance(specs, (list, tuple)))
         or (isinstance(specs, (list, tuple)) and len(specs) > MAX_EVENTS)
     ):
         return {"title": TITLE, "on": True, "readable": False, "message": UNREADABLE}
