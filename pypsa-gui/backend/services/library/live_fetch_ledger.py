@@ -374,6 +374,24 @@ def _row(
     )
 
 
+def changed_row(
+    ctx: Context, key: bytes, switch_key: str, detail: str
+) -> LiveFetchAudit:
+    """An admin's setting change (decision `changed`), for the caller's own
+    transaction, so the change and its row commit together (live_fetch_admin)."""
+    return _row(
+        ctx,
+        "changed",
+        key,
+        uuid.uuid4(),
+        None,
+        None,
+        None,
+        None,
+        {"switch_key": switch_key, "detail": detail[:200]},
+    )
+
+
 def rows_for_attempt(
     attempt_id: uuid.UUID, sessions: SessionFactory | None = None
 ) -> list[LiveFetchAudit]:

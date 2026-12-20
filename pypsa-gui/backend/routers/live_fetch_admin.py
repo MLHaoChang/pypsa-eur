@@ -122,12 +122,20 @@ def _write(call):
         )
     except ValueError as exc:
         _refuse(422, {"error_kind": "live_fetch_cap_invalid", "message": str(exc)})
-    except LookupError:
+    except admin.NoOrg:
         _refuse(
             409,
             {
                 "error_kind": "live_fetch_no_org",
                 "message": "Your organization no longer exists.",
+            },
+        )
+    except admin.NotSaved:
+        _refuse(
+            503,
+            {
+                "error_kind": "live_fetch_setting_not_saved",
+                "message": "Live lookup could not be switched off. Try again, or ask your operator to suspend it.",
             },
         )
     except ledger.AuditFailed:
@@ -222,4 +230,12 @@ def get_audit(
     db: DBSession = Depends(get_db),
 ) -> dict:
     ctx = _org_admin(db, actor)
+    if before_id is not None and before is None:
+        _refuse(
+            422,
+            {
+                "error_kind": "live_fetch_audit_cursor_invalid",
+                "message": "before_id needs before: page with both from the last row.",
+            },
+        )
     return {"rows": admin.audit_page(ctx.org_id, limit, before, before_id)}

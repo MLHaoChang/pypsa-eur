@@ -4,8 +4,8 @@
    "id": "live_lookup_admin",
    "title": "Turn live lookup on or off, pick its official sources or lower its budget",
    "disposition": "out of chat",
-   "reason": "Live lookup's switches, sources and budgets are security settings, kept out of chat so no chat or fetched page can change them. An org admin changes them on the Admin page.",
-   "page": "Admin page, Live lookup (/admin/live-lookup)",
+   "reason": "Live lookup's switches, sources and budgets are security settings, kept out of chat so no chat or fetched page can change them. Only an org admin changes them, outside chat.",
+   "page": "Admin page (/admin), once its Live lookup settings ship",
    "panel": null,
    "keywords": [
     "lookup",

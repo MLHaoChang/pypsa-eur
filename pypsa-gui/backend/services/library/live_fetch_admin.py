@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import and_, delete as _sql_delete, or_, select
+from sqlalchemy import and_, delete as _sql_delete, or_, select, update
 
 from db.models import (
     LiveFetchAudit,
@@ -56,6 +56,14 @@ class Moved(Exception):
     reason = SETTINGS_MOVED
 
 
+class NoOrg(Exception):
+    """The actor's org no longer exists; nothing changed."""
+
+
+class NotSaved(Exception):
+    """A switch-off could not be written; nothing changed."""
+
+
 @dataclass(frozen=True)
 class Result:
     audit_failed: bool = False
@@ -78,19 +86,39 @@ def caps_revision(max_requests: int | None, max_bytes: int | None) -> str:
     return _revision("caps", max_requests, max_bytes)
 
 
-def hosts_detail(old: Iterable[str], new: Iterable[str]) -> str:
-    """`+a,b -c`, cut as `+N more` within 200 chars, never silently (K5)."""
+def hosts_detail(old: Iterable[str], new: Iterable[str], limit: int = _DETAIL) -> str:
+    """`+a -b`, cut as `(N more)` within `limit` chars, never silently (K5)."""
     old, new = set(old), set(new)
     added, removed = sorted(new - old), sorted(old - new)
     parts = [f"+{h}" for h in added] + [f"-{h}" for h in removed]
     out: list[str] = []
     for i, part in enumerate(parts):
         rest = len(parts) - i
-        tail = f" +{rest - 1} more" if rest > 1 else ""
-        if len(" ".join([*out, part])) + len(tail) > _DETAIL:
-            return " ".join([*out, f"+{rest} more"])
+        tail = f" ({rest - 1} more)" if rest > 1 else ""
+        if len(" ".join([*out, part])) + len(tail) > limit:
+            return " ".join([*out, f"({rest} more)"])
         out.append(part)
     return " ".join(out) or "no change"
+
+
+def hosts_change(old: Iterable[str], new: Iterable[str]) -> tuple[str, str]:
+    """(old, new) for the audit row: the diff, and the count, whole within 200 chars."""
+    count = f"{len(set(new))} hosts"
+    return hosts_detail(old, new, _DETAIL - len(f" -> {count}")), count
+
+
+def _lock_org(db, org_id) -> None:
+    """Take the org's row lock first (K3): a second writer waits, then reads
+    the first's committed settings, so a stale revision is refused, never lost.
+    On SQLite the write takes the database's write lock the same way."""
+    locked = db.execute(
+        update(Organization)
+        .where(Organization.id == org_id)
+        .values(live_fetch_enabled=Organization.live_fetch_enabled)
+        .execution_options(synchronize_session=False)
+    )
+    if locked.rowcount != 1:
+        raise NoOrg()
 
 
 def _audited(
@@ -111,32 +139,24 @@ def _audited(
     if not off:
         try:
             with factory() as db:
+                if ctx.org_id is not None and switch_key != KEY_SUSPENDED:
+                    _lock_org(db, ctx.org_id)
                 old, new = apply(db)
-                db.add(
-                    ledger._row(
-                        ctx,
-                        CHANGED,
-                        key,
-                        uuid.uuid4(),
-                        None,
-                        None,
-                        None,
-                        None,
-                        {
-                            "switch_key": switch_key,
-                            "detail": f"{old} -> {new}"[:_DETAIL],
-                        },
-                    )
-                )
+                db.add(ledger.changed_row(ctx, key, switch_key, f"{old} -> {new}"))
                 db.commit()
-        except (Moved, ValueError, LookupError, policy.Refused):
+        except (Moved, NoOrg, ValueError, policy.Refused):
             raise
         except Exception as exc:  # noqa: BLE001 - nothing changed, fail closed
             raise ledger.AuditFailed(type(exc).__name__) from None
         return Result()
-    with factory() as db:  # the OFF: its own transaction, committed first
-        old, new = apply(db)
-        db.commit()
+    try:
+        with factory() as db:  # the OFF: its own transaction, committed first
+            old, new = apply(db)
+            db.commit()
+    except NoOrg:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the switch did not change
+        raise NotSaved(type(exc).__name__) from None
     try:
         ledger.record(
             ctx,
@@ -180,7 +200,7 @@ def set_org_enabled(ctx, value: bool, env, sessions=None) -> Result:
     def apply(db):
         org = db.get(Organization, ctx.org_id)
         if org is None:
-            raise LookupError("no such org")
+            raise NoOrg()
         old = bool(org.live_fetch_enabled)
         org.live_fetch_enabled = value
         return str(old).lower(), str(value).lower()
@@ -226,8 +246,7 @@ def save_hosts(
             _sql_delete(LiveFetchOrgHost).where(LiveFetchOrgHost.org_id == ctx.org_id)
         )
         db.add_all(LiveFetchOrgHost(org_id=ctx.org_id, host_id=h) for h in ids)
-        detail = hosts_detail(old, ids)
-        return detail, f"{len(ids)} hosts"
+        return hosts_change(old, ids)
 
     return _audited(ctx, KEY_ORG_HOSTS, apply, env, off=False, sessions=sessions)
 

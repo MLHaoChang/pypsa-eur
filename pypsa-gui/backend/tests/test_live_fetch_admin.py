@@ -406,7 +406,15 @@ def test_the_hosts_detail_is_cut_with_a_count_never_silently():
     detail = A.hosts_detail([], many)
     assert len(detail) <= 200
     shown = len(re.findall(r"\+host-", detail))
-    assert detail.endswith(f" +{60 - shown} more") and shown > 0
+    assert detail.endswith(f" ({60 - shown} more)") and shown > 0
+
+
+def test_a_stored_hosts_row_keeps_its_new_side_whole():
+    # Review: the diff is cut to leave room for " -> N hosts", never the count.
+    many = [f"host-{i:03d}" for i in range(60)]
+    old, new = A.hosts_change([], many)
+    assert new == "60 hosts"
+    assert len(f"{old} -> {new}") <= 200 and old.endswith("more)")
 
 
 @contextlib.contextmanager
@@ -756,7 +764,7 @@ def test_a_change_is_audited_without_an_operator_audit_key(
 
 def test_a_vanished_org_changes_nothing(auth_session_local, env):
     ctx = ledger.Context(uuid.uuid4(), uuid.uuid4())
-    with pytest.raises(LookupError):
+    with pytest.raises(A.NoOrg):
         A.set_org_enabled(ctx, True, {})
     with auth_session_local() as db:
         assert not db.scalars(
@@ -797,3 +805,79 @@ def test_a_link_the_store_refuses_is_left_out_of_the_result(tool, monkeypatch):
     monkeypatch.setattr(links.STORE, "issue", lambda *a, **k: next(issued))
     found = _with_links(tool)
     assert [entry["link_id"] for entry in found] == ["lnk_kept"]
+
+
+def test_two_admins_racing_on_one_revision_lose_no_update(live, monkeypatch):
+    # K3 under concurrency: the second writer waits on the org lock, then sees
+    # the first's committed hosts and is refused; nothing is lost.
+    import threading
+
+    s, env_ = live["sessions"], live["env"]
+    caps = A.budget.Caps.from_env(env_)
+    ctx = ledger.Context(live["org"], None)
+    rev = A.state(live["org"], live["allow"], caps, env_, s)["hosts_revision"]
+    locked, release = threading.Event(), threading.Event()
+    original = A._lock_org
+
+    def slow_lock(db, org_id):
+        original(db, org_id)
+        if threading.current_thread().name == "first":
+            locked.set()
+            release.wait(5)
+
+    monkeypatch.setattr(A, "_lock_org", slow_lock)
+    out = {}
+
+    def save(name, ids):
+        try:
+            A.save_hosts(ctx, ids, rev, live["allow"], env_, s)
+            out[name] = "ok"
+        except A.Moved:
+            out[name] = "moved"
+
+    first = threading.Thread(target=save, args=("first", HOST_IDS[:1]), name="first")
+    second = threading.Thread(
+        target=save, args=("second", HOST_IDS[1:2]), name="second"
+    )
+    first.start()
+    assert locked.wait(5)
+    second.start()
+    second.join(0.3)  # it waits on the lock
+    release.set()
+    first.join(10)
+    second.join(10)
+    try:
+        assert out == {"first": "ok", "second": "moved"}
+        stored = A.state(live["org"], live["allow"], caps, env_, s)["hosts"]
+        assert [h["id"] for h in stored if h["selected"]] == HOST_IDS[:1]
+    finally:
+        now = A.state(live["org"], live["allow"], caps, env_, s)["hosts_revision"]
+        A.save_hosts(ctx, list(live["allow"].hosts), now, live["allow"], env_, s)
+
+
+def test_a_switch_off_that_cannot_be_written_says_so(
+    auth_session_local, env, monkeypatch
+):
+    with _as(auth_session_local, role="admin") as admin:
+        assert _put(admin, "/enabled", {"enabled": True}).status_code == 200
+
+        def broken(*_a, **_k):
+            raise RuntimeError("db down")
+
+        monkeypatch.setattr(
+            A.Organization, "live_fetch_enabled", property(lambda _s: True, broken)
+        )
+        r = _put(admin, "/enabled", {"enabled": False})
+        assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+            503,
+            "live_fetch_setting_not_saved",
+        )
+
+
+def test_an_audit_cursor_needs_its_time(auth_session_local, env):
+    with _as(auth_session_local, role="admin") as admin:
+        r = admin.get(f"{BASE}/audit?before_id={uuid.uuid4()}")
+        assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+            422,
+            "live_fetch_audit_cursor_invalid",
+        )
