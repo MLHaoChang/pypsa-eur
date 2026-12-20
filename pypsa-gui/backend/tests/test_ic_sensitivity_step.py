@@ -451,3 +451,78 @@ def test_a_change_between_card_and_approve_refuses_through_the_loop(env):
     frames, result, content = _dispatch(ARGS, on_card=change)
     assert result.get("is_error") and "sensitivity_step_card_stale" in content
     assert not env.q.jobs
+
+
+# ── edges the mutant run found untested (C9) ───────────────────────────────
+
+
+@pytest.mark.parametrize("args, kind", [
+    ({"driver": "capex", "side": "low", "step": "0.3"}, "sensitivity_step_numeric_step"),
+    ({"driver": ["capex"], "side": "low"}, "sensitivity_step_unknown_driver"),
+    ({"driver": "capex", "side": True}, "sensitivity_step_unknown_side"),
+    (None, "sensitivity_step_unknown_driver"),
+])
+def test_an_edge_argument_refuses_with_its_own_kind(env, args, kind):
+    refused(kind, ics.step_key, args)
+
+
+def test_a_finished_panel_run_does_not_block_a_chat_step(env):
+    S.new_record(env.root, BASE)
+    S.stop(env.root, S.read_record(env.root)["run_id"], status="aborted")
+    assert ics.card(ARGS)["key"] == "capex:high"
+
+
+def test_another_project_between_card_and_approve_revokes_it(env):
+    bound = ics.card(ARGS)
+    env.ctx.project_uuid = "p-2"
+    refused("sensitivity_step_card_stale", ics.require_current, ARGS, bound)
+
+
+def test_a_queue_that_raises_writes_its_outcome_row(env, monkeypatch):
+    def boom(*a, **kw):
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr(env.q, "enqueue_unique", boom)
+    with pytest.raises(RuntimeError):
+        _queue(ARGS, ics.card(ARGS))
+    (run,) = _runs(env.root).values()
+    assert run["status"] == "failed" and run["metrics"] == {}
+    assert run["error"]["error_kind"] == "sensitivity_step_not_queued"
+
+
+def test_a_step_without_a_finite_npv_publishes_no_values(queued, monkeypatch):
+    env, job, run_id = queued
+    monkeypatch.setattr(ics, "evaluate", lambda *a, **kw: {"npv": None, "irr": 0.1, "flags": []})
+    assert ics.run_queued(job, threading.Event()) == "failed"
+    run = RE._load_run(env.root, "p-1", run_id)
+    assert run["status"] == "failed" and run["metrics"] == {} and run["sections"] == {}
+
+
+def test_values_that_cannot_be_kept_still_get_an_outcome_row(queued, monkeypatch):
+    env, job, run_id = queued
+    monkeypatch.setattr(ics, "evaluate", lambda *a, **kw: {
+        "npv": 1.0, "irr": 0.1, "flags": ["f"], "assumptions_hash": "h1"})
+    real = RE.publish_run
+
+    def publish(*a, **kw):
+        if kw.get("status") == "completed":
+            raise RuntimeError("disk full")
+        return real(*a, **kw)
+
+    monkeypatch.setattr(RE, "publish_run", publish)
+    assert ics.run_queued(job, threading.Event()) == "failed"
+    run = RE._load_run(env.root, "p-1", run_id)
+    assert run["status"] == "failed" and run["metrics"] == {}
+
+
+def test_the_row_keeps_the_flags_and_states_a_missing_currency(env, monkeypatch):
+    env.state["base"]["currency"] = None
+    got = _queue(ARGS, ics.card(ARGS))
+    monkeypatch.setattr(ics, "evaluate", lambda *a, **kw: {
+        "npv": 2.0, "irr": None, "flags": ["capped"], "assumptions_hash": "h1"})
+    assert ics.run_queued(env.q.jobs[0], threading.Event()) == "completed"
+    run = RE._load_run(env.root, "p-1", got["run_id"])
+    assert run["metrics"] == {"npv": {"value": 2.0, "unit": ""}}
+    step = json.loads((env.root / "run_evidence" / got["run_id"] / "sections" / "step.json")
+                      .read_text())
+    assert step["flags"] == ["capped"]

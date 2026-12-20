@@ -858,6 +858,15 @@ def _publish_step(token: dict, status: str, *, error: dict | None = None,
         return None
 
 
+_PROJECT_LOCKS: dict[str, threading.Lock] = {}
+_PROJECT_LOCKS_GUARD = threading.Lock()
+
+
+def _project_lock(project) -> threading.Lock:
+    with _PROJECT_LOCKS_GUARD:
+        return _PROJECT_LOCKS.setdefault(str(project), threading.Lock())
+
+
 def queue_step(args: dict, *, user_id=None) -> dict:
     """Queue the approved card's one step. Every guard and the card's binding
     are read again under the record lock; the card is then spent."""
@@ -866,7 +875,10 @@ def queue_step(args: dict, *, user_id=None) -> dict:
         _refuse({"error_kind": "sensitivity_step_card_required", "message":
                  "a sensitivity step queues only from its confirmation card"})
     key = step_key(args)
-    with S._LOCK:
+    # The guards load the saved project and wait for the network lock: under
+    # the project's own lock, so the record lock every project shares is held
+    # only for the record, the card and the queue (as the panel's `start`).
+    with _project_lock(bound.get("project")):
         if bound.get("used"):
             _refuse({"error_kind": "sensitivity_step_card_used", "message":
                      "this card already queued its step; ask again for another"})
@@ -875,25 +887,31 @@ def queue_step(args: dict, *, user_id=None) -> dict:
             _refuse({"error_kind": "sensitivity_step_card_stale", "message":
                      "the project or its investment case changed after the card was shown; ask again"})
         sd = str(ctx.storage_dir)
-        _running_chain(sd)
-        bound["used"] = True
-        token = _start_step_run(ctx, binding, base)
-        spec = {"chat_step": token, "step": key, "base": base}
-        from services import solve_queue as sq
+        with S._LOCK:
+            return _queue_bound(bound, binding, ctx, base, sd, key, user_id)
 
-        try:
-            job, created = sq.solve_queue.enqueue_unique(
-                ctx.loaded_project, project_key=ctx.registry_key, storage_dir=sd,
-                solver_config_json=json.dumps(spec), enqueued_by_user_id=user_id, kind=KIND)
-        except BaseException:
-            _publish_step(token, "failed", error={"error_kind": "sensitivity_step_not_queued",
-                          "message": "the step could not be queued; nothing ran"})
-            raise
-        if not created:
-            _publish_step(token, "failed", error={"error_kind": "sensitivity_step_not_queued",
-                          "message": "the project already had a job; nothing ran"})
-            _refuse({"error_kind": "ic_sensitivity_project_busy", "message":
-                     f"the project already has a {job.kind} job {job.status}; wait for it or stop it"})
+
+def _queue_bound(bound, binding, ctx, base, sd, key, user_id) -> dict:
+    """Under the record lock: no panel run, the card spent, one job queued."""
+    _running_chain(sd)
+    bound["used"] = True
+    token = _start_step_run(ctx, binding, base)
+    spec = {"chat_step": token, "step": key, "base": base}
+    from services import solve_queue as sq
+
+    try:
+        job, created = sq.solve_queue.enqueue_unique(
+            ctx.loaded_project, project_key=ctx.registry_key, storage_dir=sd,
+            solver_config_json=json.dumps(spec), enqueued_by_user_id=user_id, kind=KIND)
+    except BaseException:
+        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_not_queued",
+                      "message": "the step could not be queued; nothing ran"})
+        raise
+    if not created:
+        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_not_queued",
+                      "message": "the project already had a job; nothing ran"})
+        _refuse({"error_kind": "ic_sensitivity_project_busy", "message":
+                 f"the project already has a {job.kind} job {job.status}; wait for it or stop it"})
     return {"status": "queued", "job_id": str(job.id), "run_id": token["run_id"],
             "driver": binding["driver"], "side": binding["side"], "step": binding["step"],
             "mode": binding["mode"], "unit": binding["unit"],
@@ -929,10 +947,12 @@ def run_step(job, spec: dict, stop_event: threading.Event, *, solve=None) -> str
     if stop_event.is_set():
         _publish_step(token, "interrupted", error=_STEP_GONE)
         return "aborted"
+    if vals.get("npv") is None:
+        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_failed",
+                      "message": "the step gave no finite NPV"})
+        return "failed"
     d, side = S.split_key(key)
-    metrics = {}
-    if vals.get("npv") is not None:
-        metrics["npv"] = {"value": vals["npv"], "unit": token.get("currency") or ""}
+    metrics = {"npv": {"value": vals["npv"], "unit": token.get("currency") or ""}}
     if vals.get("irr") is not None:
         metrics["irr"] = {"value": vals["irr"], "unit": "fraction"}
     step = {
@@ -943,5 +963,9 @@ def run_step(job, spec: dict, stop_event: threading.Event, *, solve=None) -> str
         "input_fingerprint": token["fingerprint"],
         "flags": [str(f) for f in vals.get("flags") or []][:20],
     }
-    _publish_step(token, "completed", metrics=metrics, sections={"step": step})
+    if _publish_step(token, "completed", metrics=metrics, sections={"step": step}) is None:
+        # The values could not be kept: the attempt still gets its outcome row.
+        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_failed",
+                      "message": "the step's values could not be recorded"})
+        return "failed"
     return "completed"
