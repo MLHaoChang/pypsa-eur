@@ -787,3 +787,13 @@ def test_the_audit_pages_by_time_alone(auth_session_local, env):
             "rows"
         ]
         assert [r["created_at"][:13] for r in page] == ["2026-12-19T10"]
+
+
+def test_a_link_the_store_refuses_is_left_out_of_the_result(tool, monkeypatch):
+    # Q2: a store full of other orgs' floors issues no id; the link is dropped.
+    from tests.test_live_fetch_tool import _with_links
+
+    issued = iter(["lnk_kept", None])
+    monkeypatch.setattr(links.STORE, "issue", lambda *a, **k: next(issued))
+    found = _with_links(tool)
+    assert [entry["link_id"] for entry in found] == ["lnk_kept"]
