@@ -697,6 +697,24 @@ class NetworkMeta(BaseModel):
     description: str = ""
 
 
+class ContingencyScenarioSchema(BaseModel):
+    """One normal-and-emergency co-optimisation scenario (DC study chain 26,
+    `services/solver/contingency_dispatch.py`). `outaged` None: the kind's
+    builder fills it from the network; a `common_cause` entry names its
+    `group` and takes f and D from the group's rates unless it sets them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["grid_loss", "unit_trip", "fuel_interruption", "common_cause"]
+    # Strict: a bool is not a number here (GK A (63) D4).
+    frequency_per_year: StrictFinite | None = Field(default=None, gt=0)
+    duration_h: StrictFinite | None = Field(default=None, gt=0)
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    outaged: list[tuple[Literal["Generator", "StorageUnit", "Link"], str]] | None = Field(
+        default=None, max_length=200)
+    group: str | None = Field(default=None, min_length=1, max_length=80)
+
+
 class SolverConfigSchema(BaseModel):
     solver_name: str = "highs"
     mode: str = "lopf"
@@ -816,6 +834,8 @@ class SolverConfigSchema(BaseModel):
     scuc: bool = False
     scuc_contingencies: list[str] = Field(default_factory=list)
     scuc_response_min: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    # Normal and emergency co-optimisation (DC study chain 26): off while empty.
+    contingency_scenarios: list[ContingencyScenarioSchema] = Field(default_factory=list, max_length=20)
     # Island ride-through rows (campus island I2a), opt-in per project (Q5).
     island_constraints: bool = False
     # Peak-coincidence window (snapshots) for must-take VRE credit; None ⇒ the

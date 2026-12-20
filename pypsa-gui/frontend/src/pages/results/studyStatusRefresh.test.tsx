@@ -12,6 +12,9 @@ import FmeaTab from './FmeaTab'
 import { EhReferenceDesignPanel } from './EhReferenceDesignPanel'
 import { FrontierPanel } from './FrontierPanel'
 
+// A5.2 S6a: the tab reads one bound view; it is built from the resultsApi mocks below.
+vi.mock('../../api/displayedResults', async (orig) =>
+  (await import('../../test/displayedFromRoutes')).displayedFromRoutes(await orig()))
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
   const none = () => vi.fn().mockResolvedValue(null)
@@ -49,13 +52,15 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('study completion refreshes simulationStatus', () => {
   it('FMEA sweep running → done', async () => {
-    const key = nk('Demo', 'results', 'fmea_modes')
+    // A5.2 S6a: the tab reads the modes inside its bound view, under the modes key.
+    const key = nk('Demo', 'results', 'fmea_modes', 'displayed')
     vi.mocked(resultsApi.getFmeaModes).mockResolvedValue(
       { per_mode: [], sweep_status: 'running', sweep_error: null } as never)
     mount(<FmeaTab />)
     await waitFor(() => expect(qc.getQueryData(key)).toBeTruthy())
     expect(statusInvalidations()).toBe(0)
-    set(key, { per_mode: [], sweep_status: 'done', sweep_error: null })
+    const view = qc.getQueryData(key) as { data: object }
+    set(key, { ...view, data: { ...view.data, fmea_modes: { per_mode: [], sweep_status: 'done', sweep_error: null } } })
     await waitFor(() => expect(statusInvalidations()).toBe(1))
   })
 

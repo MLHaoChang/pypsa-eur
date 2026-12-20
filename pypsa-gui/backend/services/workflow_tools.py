@@ -988,6 +988,13 @@ def _walk_digests(ctx, forms, recipes=None):
     if digest is not None:
         both("operational-sizes/1")
         both(digest)
+    # DC 26: the contingency scenarios' resolved inputs (outaged sets, f, D, the sidecar's critical loads, the
+    # common cause rates) live partly outside the network and the config. Appended only when scenarios are set.
+    from services.solver import contingency_dispatch as _cd
+    part = _cd.fingerprint_part(n, ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None))
+    if part is not None:
+        both("contingency-dispatch/1")
+        both(part)
     newest_only = recipes is None
     recipes = INPUT_RECIPES[:1] if newest_only else recipes
     cfg = ctx.solver_state["solver_config"]

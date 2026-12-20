@@ -29,7 +29,7 @@ The normal stage stays costed for the full year, not for (1 − Σ π_s): event 
 operation. This keeps a run without scenarios identical to the network's own LP.
 
 What is outaged is decided by one rule: the scenario's ``outaged`` set. ``kind`` is a label only (a grid_loss
-scenario that does not name an import keeps it); the builders that fill the set from the network come later.
+scenario that does not name an import keeps it); the builders below fill the set from the network.
 
 Expected shortfall ES_s = π_s · Σ_t w_t · shed_s[t] (MWh/yr). The shed variable keeps every scenario feasible:
 a contingency with no feasible corrective dispatch shows up as ES_s > 0, never as an infeasible LP. Coverage is
@@ -44,7 +44,9 @@ credited. Single-period networks only; a multi-period network is refused. Energy
 Σ_t w_t (``time_base_h`` in ``result``); they are per year only when that base is 8760 h.
 
 Size: stage 2 adds scenarios × (generators + storage units + imports + 1) × snapshots variables, the +1 being
-the shed. Nothing in the solve path calls this module yet; with no scenarios the LP is the network's own.
+the shed, refused above ``MAX_STAGE2_VARIABLES`` before any build. The solve chain wraps it from
+``SolverConfig.contingency_scenarios`` (``_wrap_with_contingency_dispatch``); with no scenarios the LP is the
+network's own.
 """
 
 from __future__ import annotations
@@ -64,6 +66,8 @@ from services.solver.operating_reserve import _dense
 from services.solver.runtime import _safe_log
 
 HOURS_PER_YEAR = 8760.0
+# Keys of result()'s cost split; a scenario of that name would overwrite one.
+RESERVED_NAMES = frozenset({"normal", "emergency"})
 KINDS = ("grid_loss", "unit_trip", "fuel_interruption", "common_cause")
 PREFIX = "Contingency"
 LABEL = "Contingency co-optimisation"
@@ -90,6 +94,15 @@ class Scenario:
 
     def lost(self, component: str) -> set[str]:
         return {x for c, x in self.outaged if c == component}
+
+
+def _is_pair(e) -> bool:
+    """A (component, name) pair of text: the only outaged entry that can name a network element."""
+    return (
+        isinstance(e, (tuple, list))
+        and len(e) == 2
+        and all(isinstance(y, str) for y in e)
+    )
 
 
 def _positive(x) -> bool:
@@ -128,9 +141,16 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
         )
     if not _positive(voll):
         out.append(f"voll: must be a finite number > 0, got {voll}")
-    loads = [str(x) for x in critical_loads or []]
-    if not loads:
-        out.append("critical_loads: no critical load to cover")
+    if isinstance(critical_loads, (str, bytes)):
+        # GK A N2: a bare name would split into characters.
+        out.append(
+            f"critical_loads: a list of load names, not one string ('{critical_loads}')"
+        )
+        loads = []
+    else:
+        loads = [str(x) for x in critical_loads or []]
+        if not loads:
+            out.append("critical_loads: no critical load to cover")
     missing = sorted(x for x in loads if x not in n.loads.index)
     if missing:
         out.append(f"critical_loads: not in the network: {missing}")
@@ -140,6 +160,11 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
     )
     if off:
         out.append(f"critical_loads: not on an electrical bus: {off}")
+    inactive = sorted(
+        x for x in loads if x in n.loads.index and not bool(n.loads.at[x, "active"])
+    )
+    if inactive:
+        out.append(f"critical_loads: not active: {inactive}")
     allowed = {k: set(v) for k, v in participants(n).items()}
     units = n.storage_units
     for u in allowed["StorageUnit"]:
@@ -151,6 +176,10 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
     seen: set[str] = set()
     for s in scenarios:
         label = f"scenario '{s.name}'"
+        if s.name in RESERVED_NAMES:
+            out.append(
+                f"{label}.name: '{s.name}' names a cost mode; choose another name"
+            )
         if not s.name or s.name in seen:
             out.append(f"{label}.name: must be non-empty and unique")
         seen.add(s.name)
@@ -159,7 +188,7 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
         if not s.outaged:
             out.append(f"{label}.outaged: nothing is outaged")
         for entry in s.outaged or ():
-            if not (isinstance(entry, (tuple, list)) and len(entry) == 2):
+            if not _is_pair(entry):
                 out.append(f"{label}.outaged: {entry} is not a (component, name) pair")
                 continue
             comp, name = entry
@@ -194,7 +223,29 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
         out.append(
             f"scenarios: their shares of the year must sum below 1 (Σ π = {sum(weights):g})"
         )
+    size = stage2_variables(n, n.snapshots, scenarios, base=allowed)
+    if size > MAX_STAGE2_VARIABLES:
+        out.append(
+            f"scenarios: stage 2 would add {size:,} variables, above the cap of "
+            f"{MAX_STAGE2_VARIABLES:,} (MAX_STAGE2_VARIABLES); use fewer scenarios or snapshots"
+        )
     return out
+
+
+# G10: the most stage-2 variables a solve may add; above it the inputs are refused before any build.
+MAX_STAGE2_VARIABLES = 2_000_000
+
+
+def stage2_variables(n, snapshots, scenarios, *, base=None) -> int:
+    """Σ_s (surviving generators + storage units + imports + 1 shed) × snapshots: the variables stage 2 adds."""
+    base = base if base is not None else {k: set(v) for k, v in participants(n).items()}
+    per = 0
+    for s in scenarios:
+        outaged = {tuple(e) for e in (s.outaged or ()) if _is_pair(e)}
+        per += 1 + sum(
+            1 for comp, names in base.items() for x in names if (comp, x) not in outaged
+        )
+    return per * len(snapshots)
 
 
 def check(n, scenarios, critical_loads, voll) -> None:
@@ -246,15 +297,22 @@ def critical_demand(n, sns, critical_loads) -> pd.Series:
 
 
 def _import_price(n, sns, links) -> pd.DataFrame:
-    """c_l(t) = (mc_l + the cheapest marginal cost on bus0) / η_l, per delivered MWh."""
+    """c_l(t) = (mc_l + the cheapest marginal cost on bus0) / η_l, per delivered MWh. Only an active,
+    non-slack Generator prices the grid behind the link: the filter ``participants`` applies (GK A N1)."""
     mc = _dense(n, "Link", "marginal_cost", sns, links)
     eff = _dense(n, "Link", "efficiency", sns, links)
     gens = n.generators
-    gmc = _dense(n, "Generator", "marginal_cost", sns, [str(g) for g in gens.index])
+    slack = slack_generator_mask(gens) if len(gens) else pd.Series(dtype=bool)
+    live = [
+        str(g)
+        for g in gens.index
+        if bool(gens.at[g, "active"]) and not bool(slack.get(g, False))
+    ]
+    gmc = _dense(n, "Generator", "marginal_cost", sns, live)
     out = {}
     for link in links:
         bus0 = str(n.links.at[link, "bus0"])
-        behind = [str(g) for g in gens.index[gens["bus"].astype(str) == bus0]]
+        behind = [g for g in live if str(gens.at[g, "bus"]) == bus0]
         upstream = gmc[behind].min(axis=1) if behind else pd.Series(0.0, index=sns)
         out[link] = (mc[link] + upstream) / eff[link]
     return pd.DataFrame(out, index=sns, columns=links)
@@ -437,7 +495,7 @@ def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
     w = n.snapshot_weightings["objective"].reindex(sns).astype(float)
     l_c = critical_demand(n, sns, critical_loads)
     annual_mwh = float((w * l_c).sum())
-    total = float(n.objective)
+    objective = float(n.objective)
     per: dict[str, dict[str, Any]] = {}
     for s in scenarios:
         tag = f"{PREFIX}-{s.name}"
@@ -467,11 +525,16 @@ def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
             "served_share": (1.0 - shed_mwh / annual_mwh) if annual_mwh > 0 else 1.0,
         }
     emergency = sum(v["cost"] for v in per.values())
+    normal = objective - emergency
+    # The stored total is normal + emergency, so the split adds up exactly; it equals the objective up to
+    # one rounding of the subtraction above.
+    total = normal + emergency
     es = sum(v["expected_shortfall_mwh_per_yr"] for v in per.values())
     return {
         "total": total,
+        "objective": objective,
         "cost": {
-            "normal": total - emergency,
+            "normal": normal,
             "emergency": emergency,
             **{k: v["cost"] for k, v in per.items()},
         },
@@ -491,3 +554,376 @@ def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
             "not_modelled_not_credited": not_modelled(n),
         },
     }
+
+
+# ── Scenario builders (DC 26 PR2) ─────────────────────────────────────────────
+# Each fills a scenario's ``outaged`` set from the network and nothing else (G11: ``kind`` stays a label).
+# An entry's own ``outaged`` list wins over its kind's builder; an empty result is refused by ``issues``.
+
+
+def grid_loss_outaged(n) -> tuple[tuple[str, str], ...]:
+    """Every active grid import."""
+    return tuple(("Link", x) for x in participants(n)["Link"])
+
+
+def largest_unit_outaged(n) -> tuple[tuple[str, str], ...]:
+    """The largest participating Generator(s), sized and tied as ``scuc._largest`` does; none when every size
+    is 0 (an extendable unit without a finite p_nom_max has no size before the solve)."""
+    from services.solver.scuc import _largest
+
+    gens = participants(n)["Generator"]
+    top = _largest(n.generators, gens)
+    if gens and not top:
+        raise ContingencyDispatchError(
+            "scenario kind unit_trip: no participating generator has a size before the solve (an extendable "
+            "unit is sized by a finite p_nom_max); name the unit in the entry's outaged list"
+        )
+    return tuple(("Generator", g) for g in top)
+
+
+def fuel_interruption_outaged(n) -> tuple[tuple[str, str], ...]:
+    """The participating Generators on a piped-gas carrier (``bop.fuel_kind`` is the gas supply line). Each
+    participant is classified by known kind: piped gas is lost; on-site oil (``fuel_kind`` the on-site store)
+    and a carrier that needs no fuel (``bop.NO_FUEL_CARRIERS``) ride through. A carrier of unknown kind is
+    never taken as riding through: it is refused by name, and the entry needs an explicit ``outaged``."""
+    from services.adequacy.bop import NO_FUEL_CARRIERS, fuel_kind
+
+    gens = n.generators
+    lost, unknown = [], []
+    for g in participants(n)["Generator"]:
+        carrier = gens.at[g, "carrier"]
+        kind = fuel_kind(carrier)
+        if kind == "gas_supply_line":
+            lost.append(g)
+        elif kind is None and str(carrier).strip().lower() not in NO_FUEL_CARRIERS:
+            unknown.append(f"{g} (carrier '{carrier}')")
+    if unknown:
+        raise ContingencyDispatchError(
+            f"scenario kind fuel_interruption: the fuel of {unknown} is not a known kind; "
+            "name the outaged units in the entry's outaged list"
+        )
+    return tuple(("Generator", g) for g in lost)
+
+
+def common_cause_terms(
+    n, group, rates
+) -> tuple[tuple[tuple[str, str], ...], float, float]:
+    """``(outaged, frequency_per_year, duration_h)`` of a ``common_cause.CommonCauseGroup``: its members that
+    take part in stage 2, f = λ_cc·8760 with λ_cc = β·mean λ, and D the mean MTTR (``common_cause._split``).
+    ``rates`` maps each member to its (λ per hour, MTTR hours). A member that is not a participating
+    Generator, StorageUnit or grid import, or has no rate, is refused by name."""
+    allowed = participants(n)
+    comp_of = {x: c for c, names in allowed.items() for x in names}
+    bad = [m for m in group.members if m not in comp_of]
+    if bad:
+        raise ContingencyDispatchError(
+            f"common cause group '{group.name}'.members: {bad} are not participating Generators, "
+            "StorageUnits or grid imports of the network"
+        )
+    norate = [m for m in group.members if m not in rates]
+    if norate or not group.members:
+        raise ContingencyDispatchError(
+            f"common cause group '{group.name}'.members: no failure rate for {norate or 'any member'}"
+        )
+    lam = [float(rates[m][0]) for m in group.members]
+    mttr = [float(rates[m][1]) for m in group.members]
+    f = float(group.beta) * sum(lam) / len(lam) * HOURS_PER_YEAR
+    d = sum(mttr) / len(mttr)
+    return tuple((comp_of[m], m) for m in group.members), f, d
+
+
+ENTRY_KEYS = frozenset(
+    {"kind", "frequency_per_year", "duration_h", "name", "outaged", "group"}
+)
+
+BUILDERS = {
+    "grid_loss": grid_loss_outaged,
+    "unit_trip": largest_unit_outaged,
+    "fuel_interruption": fuel_interruption_outaged,
+}
+
+
+def _check_raw(i, e) -> None:
+    """Shape checks for an entry that did not pass the schema (a saved file, a study compile): text where
+    text belongs and (component, name) pairs, so a malformed one is refused by name, never a TypeError."""
+    for key in ("kind", "name", "group"):
+        if e.get(key) is not None and not isinstance(e[key], str):
+            raise ContingencyDispatchError(
+                f"contingency_scenarios[{i}].{key}: must be text"
+            )
+    out = e.get("outaged")
+    if out is not None and not (
+        isinstance(out, (list, tuple)) and all(_is_pair(x) for x in out)
+    ):
+        raise ContingencyDispatchError(
+            f"contingency_scenarios[{i}].outaged: must be a list of [component, name] pairs"
+        )
+
+
+def scenarios_from_entries(n, entries, *, groups=(), rates=None) -> list[Scenario]:
+    """The ``SolverConfig.contingency_scenarios`` entries as ``Scenario``s on ``n``. An entry is
+    ``{kind, frequency_per_year, duration_h, name?, outaged?: [[component, name], ...], group?}``; ``name``
+    defaults to the kind, ``outaged`` to the kind's builder. A ``common_cause`` entry names one of ``groups``
+    by ``group`` and takes f and D from ``rates`` unless it sets them. Values are passed through as given:
+    ``issues`` refuses what is wrong, by scenario and field."""
+    by_name = {g.name: g for g in groups}
+    out = []
+    for i, e in enumerate(entries or ()):
+        if not isinstance(e, dict):
+            raise ContingencyDispatchError(
+                f"contingency_scenarios[{i}]: an entry is not a mapping"
+            )
+        extra = sorted(set(map(str, e)) - ENTRY_KEYS)
+        if extra:
+            raise ContingencyDispatchError(
+                f"contingency_scenarios[{i}]: unknown keys {extra}"
+            )
+        _check_raw(i, e)
+        kind = e.get("kind")
+        name = e.get("name") or (
+            str(e.get("group")) if kind == "common_cause" and e.get("group") else kind
+        )
+        f, d = e.get("frequency_per_year"), e.get("duration_h")
+        explicit = e.get("outaged")
+        if kind == "common_cause":
+            g = by_name.get(e.get("group"))
+            if g is None:
+                raise ContingencyDispatchError(
+                    f"scenario '{name}'.group: no common cause group named '{e.get('group')}'"
+                )
+            outaged, gf, gd = common_cause_terms(n, g, rates or {})
+            f = gf if f is None else f
+            d = gd if d is None else d
+        elif kind in BUILDERS and explicit is None:
+            outaged = BUILDERS[kind](n)
+        else:
+            outaged = ()
+        if (
+            explicit is not None
+        ):  # G11: an entry's own list wins over its kind's builder
+            outaged = tuple(tuple(x) if isinstance(x, list) else x for x in explicit)
+        out.append(Scenario(str(name or ""), str(kind), tuple(outaged), f, d))
+    return out
+
+
+# ── Solve-chain wiring (DC 26 PR2) ────────────────────────────────────────────
+
+META_KEY = "contingency_dispatch"
+SUPPORTED_STRATEGIES = ("full",)
+
+
+def common_cause_rates(n, groups) -> dict[str, tuple[float, float]]:
+    """(λ per hour, MTTR) of each group member, from the network's reliability diagram (``rbd.template_rbd``,
+    the model the RAM views read), after ``common_cause.split_tree`` has validated the groups against it."""
+    from services.adequacy import common_cause, rbd
+
+    if not groups:
+        return {}
+    try:
+        model = rbd.template_rbd(n)
+        common_cause.split_tree(model, groups)
+    except ValueError as exc:  # CommonCauseError and the diagram's own refusals
+        raise ContingencyDispatchError(f"common cause groups: {exc}") from exc
+    comps = {c.name: c for c in rbd.components(model.root)}
+    return {m: common_cause._rates(comps[m]) for g in groups for m in g.members}
+
+
+def resolve(
+    n, entries, *, island, groups=()
+) -> tuple[list[Scenario], list[str], list[dict]]:
+    """``(scenarios, critical loads, common cause sources)`` for ``entries`` on ``n``. Each value from outside
+    the network and the config has one reader: the critical loads the island sidecar marks
+    (``island_config.load_island_config`` → ``dc_backup.critical_loads``); the groups' β and members (the RAM
+    sidecar, ``ram_inputs.load_groups``), only those the entries name; and each member's λ and MTTR (the
+    network's outage columns through ``rbd.template_rbd``). Pure; ``project_inputs`` reads the files. A
+    project without an island sidecar is refused by name, never read as having no critical load."""
+    from services.adequacy.dc_backup import critical_loads
+
+    if island is None:
+        raise ContingencyDispatchError(
+            "critical_loads: the project has no island_config.json to mark its critical loads "
+            "(save the project and mark them in the island settings)"
+        )
+    named = {
+        e.get("group")
+        for e in entries or ()
+        if isinstance(e, dict) and e.get("kind") == "common_cause"
+    }
+    used = [g for g in groups if g.name in named]
+    rates = common_cause_rates(n, used)
+    scenarios = scenarios_from_entries(n, entries, groups=used, rates=rates)
+    sources = [
+        {
+            "group": g.name,
+            "beta": g.beta,
+            "members": {m: list(rates[m]) for m in g.members},
+        }
+        for g in used
+    ]
+    return scenarios, critical_loads(island), sources
+
+
+def project_inputs(storage=None, *, groups=True):
+    """``(island, groups)`` of the project in ``storage`` (default: the project being solved): its island
+    sidecar and common cause groups; ``(None, ())`` when unsaved. A sidecar that cannot be read is refused by
+    name, never read as empty."""
+    import pathlib
+
+    from services.adequacy.island_config import (
+        SIDECAR_NAME,
+        ContractError,
+        load_island_config,
+    )
+    from services.adequacy.ram_inputs import RamInputError, load_groups
+
+    if storage is None:
+        from services.pypsa_service import PyPSAService
+
+        ctx = PyPSAService.solve_target_context()
+        storage = getattr(ctx, "storage_dir", None) if ctx is not None else None
+    if not storage:
+        return None, ()
+    d = pathlib.Path(storage)
+    try:
+        island = load_island_config(d / SIDECAR_NAME)
+    except ContractError as exc:
+        raise ContingencyDispatchError(
+            f"critical_loads: {SIDECAR_NAME} is not a valid island config: {exc}"
+        ) from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ContingencyDispatchError(
+            f"critical_loads: {SIDECAR_NAME} cannot be read: {exc}"
+        ) from exc
+    if not groups:  # no common_cause entry: the RAM sidecar is not read
+        return island, ()
+    try:
+        return island, tuple(load_groups(d).groups)
+    except RamInputError as exc:
+        raise ContingencyDispatchError(f"common cause groups: {exc}") from exc
+
+
+def _needs_groups(entries) -> bool:
+    return any(isinstance(e, dict) and e.get("kind") == "common_cause" for e in entries)
+
+
+def fingerprint_part(n, cfg, storage) -> str | None:
+    """What the input fingerprint appends for this rule: None while it is off (every digest stays
+    byte-identical); else the resolved inputs as JSON, or ``invalid`` with the refusal, since the critical
+    loads and the groups' rates live outside the network and the config."""
+    import json
+
+    entries = entries_of(cfg)
+    if not entries:
+        return None
+    try:
+        # An unsaved project reads no sidecar (never the solving project's): it hashes as refused.
+        island, groups = (
+            project_inputs(storage, groups=_needs_groups(entries))
+            if storage
+            else (None, ())
+        )
+        scenarios, critical, sources = resolve(n, entries, island=island, groups=groups)
+    except ContingencyDispatchError as exc:
+        return json.dumps({"invalid": str(exc)})
+    return json.dumps(
+        inputs_record(scenarios, critical, getattr(cfg, "voll", None), sources),
+        sort_keys=True,
+    )
+
+
+def entries_of(cfg) -> list:
+    return list(getattr(cfg, "contingency_scenarios", None) or [])
+
+
+def inputs_record(scenarios, critical, voll, sources=()) -> dict[str, Any]:
+    """The resolved inputs as plain JSON: what the fingerprint hashes and the stored record repeats."""
+    return {
+        "scenarios": [
+            {
+                "name": s.name,
+                "kind": s.kind,
+                "outaged": [list(x) for x in s.outaged],
+                "frequency_per_year": s.frequency_per_year,
+                "duration_h": s.duration_h,
+            }
+            for s in scenarios
+        ],
+        "critical_loads": sorted(map(str, critical)),
+        "voll": voll,
+        "common_cause": list(sources),
+    }
+
+
+def _wrap_with_contingency_dispatch(
+    network, user_fn, cfg, log_queue=None, *, inputs=None
+):
+    """Chain stage 2 after ``user_fn`` when ``cfg.contingency_scenarios`` is set; ``user_fn`` itself when it is
+    not (and a stale record from an earlier run is dropped). Refuses, before any build, invalid inputs and a
+    solve strategy other than the full horizon (each rolling window would cost its own events)."""
+    entries = entries_of(cfg)
+    # A record is written only by finish, from this run's own inputs: an earlier run's goes now.
+    if isinstance(network.meta, dict):
+        network.meta.pop(META_KEY, None)
+    network.__dict__.pop(PENDING_ATTR, None)
+    if not entries:
+        return user_fn
+    strategy = str(getattr(cfg, "solve_strategy", "full") or "full")
+    if strategy not in SUPPORTED_STRATEGIES:
+        raise ContingencyDispatchError(
+            f"contingency_scenarios: not supported with the '{strategy}' solve strategy; "
+            "use the full horizon"
+        )
+    island, groups = (
+        project_inputs(groups=_needs_groups(entries)) if inputs is None else inputs
+    )
+    scenarios, critical, sources = resolve(
+        network, entries, island=island, groups=groups
+    )
+    voll = getattr(cfg, "voll", None)
+    fn = wrap(
+        network,
+        user_fn,
+        scenarios,
+        critical_loads=critical,
+        voll=voll,
+        log_queue=log_queue,
+    )
+    network.__dict__[PENDING_ATTR] = inputs_record(scenarios, critical, voll, sources)
+    return fn
+
+
+# This run's resolved inputs, held on the network object (not in n.meta, so never saved) until finish stores
+# them with the result: a refused or failed solve leaves no inputs-only record.
+PENDING_ATTR = "_contingency_dispatch_pending"
+
+
+def finish(n) -> dict[str, Any] | None:
+    """After a solve: ``result()`` with its scope disclosures, stored in ``n.meta`` next to the inputs that
+    produced it, so the saved network carries both. None when the rule was off for this run or the solve has
+    no stage-2 model."""
+    inp = n.__dict__.pop(PENDING_ATTR, None)
+    if inp is None or not isinstance(n.meta, dict):
+        return None
+    m = getattr(n, "model", None)
+    if m is None or any(
+        f"{PREFIX}-{s['name']}-shed" not in m.variables for s in inp["scenarios"]
+    ):
+        return None  # not this run's stage-2 model
+    scenarios = [
+        Scenario(
+            s["name"],
+            s["kind"],
+            tuple(tuple(x) for x in s["outaged"]),
+            s["frequency_per_year"],
+            s["duration_h"],
+        )
+        for s in inp["scenarios"]
+    ]
+    rec = {
+        "inputs": inp,
+        "result": result(
+            n, scenarios, critical_loads=inp["critical_loads"], voll=inp["voll"]
+        ),
+    }
+    n.meta[META_KEY] = rec
+    return rec

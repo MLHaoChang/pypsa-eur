@@ -82,3 +82,24 @@ GK A (62) plan GO, 2026-12-19, for the slicing (PR1 GK A engine `services/solver
 > - The persisted result carries G6's disclosures.
 
 DC 26 PR1 (session_01G7qCujFgDt9CWREaRYZJjP): engine module `services/solver/contingency_dispatch.py` and its hand-case tests; not yet wired into the solve path.
+
+GK A (63) PR2 plan GO, 2026-12-19, recorded verbatim:
+
+> DC 26 PR2 plan GO as planned, one PR, with the split point you named (the common_cause builder moves to PR2b if the PR goes over 1,500 lines). Before review, record this GO and D1–D9 verbatim under `## Comments` in the issue file.
+>
+> Answers:
+> - Cap: 2,000,000 is accepted as `MAX_STAGE2_VARIABLES`. The count must be the real one, though (D3).
+> - fuel_interruption: piped gas only is accepted. Classify the participants explicitly by known kind. A participant whose `bop.fuel_kind` is unknown or unreadable is never silently counted as riding through: refuse by name and ask for an explicit `outaged` (GK A (42): an unknown kind keeps the conservative value).
+>
+> Conditions:
+> D1 (N1): the failing test first, red on master. The import price reads the same active, non-slack set that `participants()` uses. Assert the LP row coefficient and result()'s emergency cost both, and add a hand mutant that drops the active filter and is killed. Standing ruling GK A (62) 4.
+> D2 (fingerprint/IC): your plan is accepted. The field is inert when empty: there is a pin test against values recorded on master for `_network_input_fingerprint` (plain and exact) and the IC digest. The pins are literals, never the same code run with the field monkeypatched to None (GK A (32) W1). When the field is set, the resolved inputs (scenarios, outaged sets, f, D, critical loads, plus the common_cause β/λ/MTTR sources) are hashed. Moving the sidecar's critical-load flag or a RAM rate moves the digest. Name the reader of each value that comes from outside the network and the config, and test that each one moves the digest.
+> D3 (G10): `stage2_variables` counts exactly what the builder adds. A test on a small network compares it with the model's real variable count before and after the wrap (==). Tests at the cap and at cap+1. The refusal happens before any variable is built.
+> D4 (schema): every float in an entry (frequency_per_year, duration_h, and β/λ when given) is Finite and > 0 in the pydantic mirror, and also in `issues()` for config that arrives outside pydantic. Unknown entry keys are refused (extra=forbid). Test inf, NaN, 0, negative, a bool, and an unknown key.
+> D5 (refusal text): `ContingencyDispatchError` reaches the user by name at every handler on the solve path: the solve route, the chat solve tool, the sizing/loop runners that call build_lp_chain, and the study runners. No handler maps it to a generic "solve failed" or to another error kind (GK A (62) 2). List the handlers in the PR body, and test the route and one runner.
+> D6 (critical loads): an unreadable or missing island sidecar while the field is set is a named refusal, never "no critical loads" (GK A (48) G4-2). A named critical load that is not in n.loads, or not active, is refused by `issues()` and never dropped.
+> D7 (persist): old run records without `contingency_dispatch` read as today, pinned. The stored scope carries every G6 disclosure in full, with no summary or count, and the stored per-mode split sums to the total exactly.
+> D8 (levers/routes): if the field is exposed as a run-profile lever, a settings route or a chat-editable setting, run `test_harness_run_monitor` and the route/inventory checks from review-gk.md at the trial merge. If it is not exposed, say so.
+> D9: G9 mutants plus the hand mutants you listed: the N1 filter, the cap, each builder's filter, the explicit-outaged-wins rule (G11) and OFF_WHEN_FALSY. List the survivors with a reason for each. Generic engineering fixtures only, citing the public SAGC (May 2026) at most (SAGC-1). Release-note fragment.
+
+DC 26 PR2 (session_01G7qCunUvXXPzjNkWw3JyzX), branch `claude/dc26-pr2-contingency-wiring`: wiring built to the GO above. Template before/after (`03/fc_table.py`, field off by default): all ten eh_datacenter / eh_datacenter_staged rows are identical on master e2c64f67 and the branch (objective 32.7405 / 58.3063 MEUR at template prices). Opt-in illustration, eh_datacenter with one grid_loss scenario (1/yr × 8 h, voll 10,000): normal cost unchanged at 32.7405 MEUR, emergency 0.0394 MEUR, covered, nothing extra built.

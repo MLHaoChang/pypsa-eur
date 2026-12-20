@@ -64,7 +64,9 @@ def test_a_denied_card_then_cancel_task_leaves_the_old_preview_unusable(
     args = prepared(session, monkeypatch)
     _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", args, "deny")
     assert asked and results[-1]["is_error"] and step(session)["status"] == "pending"
-    assert _status(args["proposal_id"]) == "ready"
+    assert (
+        _status(args["proposal_id"]) == "cancelled"
+    )  # a Deny cancels its own preview (site-scene issue 11)
     view = chat_tools.cancel_task(session.task_id)
     assert view["status"] == "cancelled" and "previews_not_cancelled" not in view
     assert _status(args["proposal_id"]) == "cancelled"

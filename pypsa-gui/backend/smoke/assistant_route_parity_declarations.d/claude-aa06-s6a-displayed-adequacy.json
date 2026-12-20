@@ -1,0 +1,12 @@
+{"binding_overrides": [
+ {"file": "api/displayedResults.ts", "method": "GET", "url": "/api/results/displayed/summary",
+  "routes": [["GET", "/api/results/statistics"], ["GET", "/api/results/cost_breakdown"], ["GET", "/api/results/emissions"],
+             ["GET", "/api/results/lost_load"], ["GET", "/api/results/reserve_margin"], ["GET", "/api/results/adequacy"]],
+  "reason": "the Summary tab's source-bound view (A5.2 S6a): the six /results/* payloads its cards render at their route defaults, read under one guard from one run through those routes' functions, plus one binding with each part's hash and state"},
+ {"file": "api/displayedResults.ts", "method": "GET", "url": "/api/results/displayed/lostload",
+  "routes": [["GET", "/api/results/lost_load"], ["GET", "/api/results/adequacy"]],
+  "reason": "the Lost load tab's source-bound view (A5.2 S6a): the lost load over one window and the whole-horizon adequacy report its empty-table words read, under one guard through those routes' functions, plus one binding"},
+ {"file": "api/displayedResults.ts", "method": "GET", "url": "/api/results/displayed/fmea",
+  "routes": [["GET", "/api/results/fmea_modes"], ["GET", "/api/projects/{name}/worksheet"]],
+  "reason": "the FMEA tab's source-bound view (A5.2 S6a): the computed failure modes and the open project's worksheet the tab merges them with, read under one guard through those routes' functions, plus one binding"}
+]}

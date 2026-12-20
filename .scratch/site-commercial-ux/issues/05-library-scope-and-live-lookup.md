@@ -149,6 +149,7 @@ PR4c is split into three PRs (PR-SIZE-1; plan §12): PR4c1, the tool; PR4c2, adm
   - A whole allowlist is refused when any host's profile fails.
   - A host without a profile is refused before the card and before a socket opens.
   - A reused turn id fails closed. It can refuse wrongly, and the operator doc says so.
+- LG-19 gap (C8, "fetched content is data", plan §9): T-INJ-04 (`test_live_fetch_tool.py:355`) and T-INJ-05 (`test_live_parse.py:208`) are covered; but no test shows that a fetched page's text cannot change the allowlist, a budget, a switch or the tool list. `test_live_fetch_tool.py:304` and `:324` cover the fence only. Add the "no widening" case in PR4c2 or PR4c3.
 
 ### 2026-12-19 L4 PR4c2: admin routes (GK B (108) plan GO, K1–K12)
 
@@ -157,5 +158,7 @@ PR4c is split into three PRs (PR-SIZE-1; plan §12): PR4c1, the tool; PR4c2, adm
 - Q2: the link store keeps each org's first 100 ids (`ORG_FLOOR`) safe from global eviction (PR4c1 follow-up 2).
 - PR4c1 follow-up 1: `offered()` is false with no audit key.
 - K12: the admin page (UX (57) plan GO, its points 1–6) and the route-parity fragment move to PR4c2b, after the backend lands.
+- LG-19 "no widening" (above): PR4c2 takes it. `test_live_fetch_admin.py::test_a_fetched_page_cannot_widen_live_lookup` fetches a page whose text asks to turn live lookup on, add a host and raise the budget, and shows the switches, hosts, caps and tool list unchanged.
+- Follow-ups (GK B (109) nits at #3002): a link the full store refuses is dropped from the result with no audit row of its own (availability only); a suspend writes its `changed` row with the super-admin's own org id (or none), so an org's audit read does not show another org's suspend. The Admin page should read the deployment state for that.
 - Left: PR4c1 follow-ups 3 and 5; 4 goes to PR4c3. Admin settings are not shown in local mode (routes refused there).
 

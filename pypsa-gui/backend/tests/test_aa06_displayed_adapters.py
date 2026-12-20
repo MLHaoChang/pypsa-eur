@@ -31,7 +31,8 @@ from tests.test_results_source_navigation import result_project  # noqa: F401
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
 
 LOADFLOW = {"panel_id": "results", "results_tab": "loadflow"}
-SUMMARY = {"panel_id": "results", "results_tab": "summary"}
+# A tab that still proves only its mount (economics: A5.2 S6b binds it).
+MOUNTED = {"panel_id": "results", "results_tab": "economics"}
 
 
 # ── Registry guard: displayed_data <=> an adapter exists ────────────────────
@@ -49,11 +50,11 @@ def test_a_view_claiming_displayed_data_without_an_adapter_fails():
 
     views = [
         dataclasses.replace(v, verification="displayed_data")
-        if v.tab == "summary"
+        if v.tab == "products"
         else v
         for v in result_views.RESULT_VIEWS
     ]
-    with pytest.raises(AssertionError, match="summary"):
+    with pytest.raises(AssertionError, match="products"):
         displayed_adapters.check_registry(views)
 
 
@@ -145,7 +146,7 @@ def test_a_source_binding_for_a_tab_without_an_adapter_is_invalid(
         "action_id": "a",
         "turn_id": "t",
         "binding_generation": 1,
-        "target": SUMMARY,
+        "target": MOUNTED,
         "source_binding": copy.deepcopy(get_loadflow_view()["binding"]),
     }
     response = client.post("/api/chat/ui-ack", json=body)
@@ -270,8 +271,8 @@ def test_newer_navigation_supersedes_so_a_late_ack_is_refused_and_stays_submitte
             threading.Thread(target=post).start()
             done.wait(5)
 
-    frames, issued = stream([LOADFLOW, SUMMARY], browser)
-    assert [a["target"] for a in issued] == [LOADFLOW, SUMMARY]
+    frames, issued = stream([LOADFLOW, MOUNTED], browser)
+    assert [a["target"] for a in issued] == [LOADFLOW, MOUNTED]
     assert late[0].status_code == 409
     assert late[0].json()["detail"]["error_kind"] == "ui_ack_mismatch"
     assert late[1].status_code == 200
@@ -335,7 +336,7 @@ def test_valid_binding_refuses_a_missing_key_and_a_non_dict():
         ({**LOADFLOW, "extra": 1}, False),
         ({"panel_id": "results", "results_tab": ["loadflow"]}, False),
         ({"panel_id": "results"}, False),
-        (SUMMARY, False),
+        (MOUNTED, False),
         ("results/loadflow", False),
     ],
 )
@@ -396,7 +397,7 @@ def test_display_of_a_mounted_view_never_says_showing(client, result_project):
     ctx = result_project[0]
     turn = OrdinaryTurn(ChatSession(owner_user_id=assurance_records.actor_id()), ctx, 3)
     navigation.begin_turn(turn, 3)
-    action = navigation.issue(turn, {"kind": "navigate", **SUMMARY})
+    action = navigation.issue(turn, {"kind": "navigate", **MOUNTED})
     assert action["version"] == 1
     body = {
         k: action[k]
@@ -406,7 +407,7 @@ def test_display_of_a_mounted_view_never_says_showing(client, result_project):
         client.post("/api/chat/ui-ack", json=body).json()["verification"]
         == "browser_mounted_view"
     )
-    turn.reads["summary"] = {}
+    turn.reads["economics"] = {}
     assert navigation.display(turn, action, wait=0) == {
         "verification": "browser_mounted_view",
         "say": "opened",

@@ -52,6 +52,30 @@ export interface DispatchParts {
 export type OverviewParts = Pick<DispatchParts,
   'generators' | 'storage_dispatch' | 'loads' | 'curtailment' | 'lost_load' | 'cost_breakdown'>
 
+/** The Summary's six parts at their route defaults (A5.2 S6a); null where a route answered 204 or its
+ *  source could not be read: the binding's `<part>_state` says which (GK B S1). */
+export interface SummaryParts {
+  statistics: Part<typeof resultsApi.getStatistics>
+  cost_breakdown: Part<typeof resultsApi.getCostBreakdown>
+  emissions: EmissionsPayload | null
+  lost_load: Part<typeof resultsApi.getLostLoad>
+  /** The raw route payload: `{configured: false}` is kept (the tab maps it to "none", as the old query did). */
+  reserve_margin: unknown
+  adequacy: unknown
+}
+
+/** Lost load over one window and the whole-horizon adequacy report its empty-table words read (A5.2 S6a). */
+export interface LostLoadParts {
+  lost_load: NonNullable<Part<typeof resultsApi.getLostLoad>>
+  adequacy: unknown
+}
+
+/** The computed FMEA modes (null: none) and the project worksheet the tab merges them with (A5.2 S6a). */
+export interface FmeaParts {
+  fmea_modes: unknown
+  worksheet: Part<typeof resultsApi.getWorksheet> | null
+}
+
 const windowParams = (range?: TSRange) => (range ? { from: range.from, to: range.to } : {})
 
 const bound = <T>(r: { status: number; data: Displayed<T> }) => (r.status === 204 || !r.data ? null : r.data)
@@ -74,6 +98,13 @@ export const displayedResultsApi = {
     '/results/displayed/dispatch', { params: { source, ...windowParams(range) } }).then(bound),
   /** The multi-period Overview's whole-horizon parts, read together (A5.2 S3b-2). */
   overview: () => client.get<Displayed<OverviewParts>>('/results/displayed/overview').then(bound),
+  /** The Summary's six parts, each with its state, read together (A5.2 S6a). */
+  summary: () => client.get<Displayed<SummaryParts>>('/results/displayed/summary').then(bound),
+  /** Lost load over one window and the adequacy report, read together (A5.2 S6a). */
+  lostload: (range?: TSRange) => client.get<Displayed<LostLoadParts>>('/results/displayed/lostload',
+    range ? { params: windowParams(range) } : undefined).then(bound),
+  /** The FMEA modes and the project worksheet, read together (A5.2 S6a). */
+  fmea: () => client.get<Displayed<FmeaParts>>('/results/displayed/fmea').then(bound),
   /** The storage units' LP dispatch over one window (A5.2 S3b). */
   storage: (range?: TSRange) => client.get<Displayed<NonNullable<Awaited<ReturnType<typeof resultsApi.getStorageDispatchResults>>>>>(
     '/results/displayed/storage', range ? { params: windowParams(range) } : undefined).then(bound),

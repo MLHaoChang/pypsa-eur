@@ -274,6 +274,7 @@ def advance_experiment(experiment_id: str) -> dict:
     with network_guard():
         root, record = _load(experiment_id)
         with ex._LOCK, ex._transaction(root):
+            ex.refuse_unsupported(record["domain"], record["cases"])
             if record["domain"] == "network" and len(record["cases"]) == 2:
                 from harness.experiment_two_case import advance
                 return advance(root, record, session)

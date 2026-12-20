@@ -136,6 +136,7 @@ from services.solver import cfe_constraint as _cfe
 from services.solver import linked_periods as _linked_periods
 from services.solver import firm_power as _firm_power
 from services.solver import scuc as _scuc
+from services.solver import contingency_dispatch as _contingency
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
@@ -292,6 +293,12 @@ class SolverConfig:
     scuc: bool = False
     scuc_contingencies: list[str] = field(default_factory=list)
     scuc_response_min: float | None = None
+    # ── Normal and emergency co-optimisation (DC study chain 26) ──────────
+    # Off while empty. Each entry {kind, frequency_per_year, duration_h, name?,
+    # outaged?, group?} adds a corrective dispatch of the island sidecar's
+    # critical loads, weighted by its share of the year, on the same
+    # capacities (`services/solver/contingency_dispatch.py`); needs voll > 0.
+    contingency_scenarios: list[dict] = field(default_factory=list)
     # ── Island ride-through (campus island plan 2026-10-07, I2a) ──────────
     # Opt-in per project (owner Q5): the ride-through, bridge and fuel rows of
     # `services/solver/island.py`, read from the project's island_config.json.
@@ -754,6 +761,9 @@ def build_lp_chain(network, config, log_queue):
     # Generator-contingency SCUC (DC study chain 22): one row per contingency
     # and snapshot, on top of the operating reserve. Adds work only when on.
     extra_fn = _scuc._wrap_with_scuc(network, extra_fn, config, log_queue=log_queue)
+    # Normal and emergency co-optimisation (DC study chain 26): a corrective dispatch of the
+    # critical load per contingency scenario on the same capacities. Adds work only when set.
+    extra_fn = _contingency._wrap_with_contingency_dispatch(network, extra_fn, config, log_queue=log_queue)
     # Island ride-through, bridge and fuel rows (campus island I2a).
     # Opt-in; refused, with the reason, on a path that is not the plain
     # LOPF as it will actually run (see `_wrap_with_island`).
@@ -1598,6 +1608,13 @@ def run_simulation(
                     # DC 20: the built fleet's actual trip and the margin left after it.
                     if getattr(network, "objective", None) is not None:
                         _firm_power.finish(network)
+                        # DC 26: the per-mode cost split, expected shortfall and scope, kept with the run.
+                        # Inside the finally: a failure here is reported, never hides the solve's own error
+                        # or skips the restores below.
+                        try:
+                            _contingency.finish(network)
+                        except Exception as _cexc:
+                            phase(f"Contingency co-optimisation result not stored: {_cexc}")
                     if _scuc_rec is not None:
                         phase(f"SCUC runtime: {len(_scuc_rec['builds'])} build(s), "
                               f"{_scuc_rec['build_s']:.2f} s building rows, "
@@ -2035,6 +2052,16 @@ def run_simulation(
                 log_queue.put(f"[PHASE] WARN: modelling restore after refusal failed: {_rexc}")
         log_queue.put(f"[PHASE] Refused: {exc}")
         status, condition = "error", f"linearised_modular_refused: {exc}"
+    except _contingency.ContingencyDispatchError as exc:
+        # A refusal, not a crash (DC 26): the contingency scenarios cannot be co-optimised as configured;
+        # the text names the scenario and field (GK A (63) D5).
+        if restore_modelling is not None:
+            try:
+                restore_modelling()
+            except Exception as _rexc:
+                log_queue.put(f"[PHASE] WARN: modelling restore after refusal failed: {_rexc}")
+        log_queue.put(f"[PHASE] Refused: {exc}")
+        status, condition = "error", f"contingency_refused: {exc}"
     except _dc_curtailment.DcCurtailmentRefused as exc:
         # A refusal, not a crash (DC 07 S2): the curtailable load cannot be modelled as asked.
         if restore_modelling is not None:

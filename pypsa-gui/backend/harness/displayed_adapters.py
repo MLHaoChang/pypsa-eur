@@ -501,6 +501,94 @@ ADAPTERS = MappingProxyType(
 )
 
 
+# ── Summary, Lost load and FMEA (A5.2 S6a) ──────────────────────────────────
+
+# The Summary's parts (routers/results_displayed.summary_view). Each binds its
+# hash and its state (shown, not_run, unreadable: GK B S1).
+SUMMARY_PARTS = (
+    "statistics",
+    "cost_breakdown",
+    "emissions",
+    "lost_load",
+    "reserve_margin",
+    "adequacy",
+)
+# The parts a get_results read of the same kind names; the reserve margin and
+# the adequacy report have no get_results kind, so no read claims them.
+SUMMARY_READ_PARTS = ("statistics", "cost_breakdown", "emissions", "lost_load")
+_SUMMARY_REFS = tuple(f"{part}_sha256" for part in SUMMARY_READ_PARTS)
+_SUMMARY_BINDING = (
+    _VIEW_BINDING
+    | {f"{part}_sha256" for part in SUMMARY_PARTS}
+    | {f"{part}_state" for part in SUMMARY_PARTS}
+)
+# Lost load: the windowed series and the adequacy report its empty-table words read.
+LOSTLOAD_PARTS = ("lost_load", "adequacy")
+_LOSTLOAD_BINDING = (
+    _VIEW_BINDING
+    | frozenset(_WINDOW)
+    | {"lost_load_sha256", "adequacy_sha256", "adequacy_state"}
+)
+# FMEA: the computed modes and the worksheet the browser merges them with.
+FMEA_PARTS = ("fmea_modes", "worksheet")
+_FMEA_BINDING = _VIEW_BINDING | {"fmea_modes_sha256", "worksheet_sha256"}
+FMEA_SCOPE = (
+    "The tab shows the computed failure modes this turn read, merged with the "
+    "project's FMEA worksheet (manual rows and mitigability notes), which the "
+    "read did not include."
+)
+
+
+def _is_fmea_modes(result):
+    """The fmea_modes payload (get_adequacy_results kind fmea_modes): live or a study's rows."""
+    return (
+        isinstance(result, dict)
+        and {"per_mode", "source"} <= _keys(result)
+        and result.get("source") in ("live", "eh_study")
+    )
+
+
+ADAPTERS = MappingProxyType(
+    {
+        **ADAPTERS,
+        "summary": DisplayedAdapter(
+            current=_params_view("summary", ()),
+            reread=_params_view("summary", ()),
+            binding_keys=_SUMMARY_BINDING,
+            read_tool="get_results",
+            ref_keys=_SUMMARY_REFS,
+            read_ref=_no_read_ref,
+            kind_read_ref=_kind_payload_ref(
+                {part: f"{part}_sha256" for part in SUMMARY_READ_PARTS}
+            ),
+            read_kinds=frozenset(SUMMARY_READ_PARTS),
+        ),
+        "lostload": DisplayedAdapter(
+            current=_params_view("lostload", _WINDOW),
+            reread=_params_view("lostload", _WINDOW),
+            binding_keys=_LOSTLOAD_BINDING,
+            read_tool="get_results",
+            ref_keys=("lost_load_sha256",),
+            read_ref=_no_read_ref,
+            kind_read_ref=_kind_payload_ref({"lost_load": "lost_load_sha256"}),
+            index_keys=frozenset(_WINDOW),
+            read_kinds=frozenset({"lost_load"}),
+        ),
+        # get_adequacy_results names its kind as `kind`, not `result_kind`, so
+        # the read is told apart by its payload's shape (no read_kinds).
+        "fmea": DisplayedAdapter(
+            current=_params_view("fmea", ()),
+            reread=_params_view("fmea", ()),
+            binding_keys=_FMEA_BINDING,
+            read_tool="get_adequacy_results",
+            ref_keys=("fmea_modes_sha256",),
+            read_ref=_payload_ref(_is_fmea_modes, "fmea_modes_sha256"),
+            read_scope=FMEA_SCOPE,
+        ),
+    }
+)
+
+
 def for_target(target) -> DisplayedAdapter | None:
     """The adapter for exactly a results-tab target, else None."""
     if (

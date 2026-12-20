@@ -128,7 +128,9 @@ def _case(root, record):
     out = _start(record)
     basis = None
     if not adapter_available(record):
-        out.update(status='unavailable', last_error='experiment_adapter_unavailable')
+        unsupported = ex.unsupported_reason(record['domain'], record['cases'])
+        out.update(status='unavailable', last_error='experiment_domain_unsupported' if unsupported
+                   else 'experiment_adapter_unavailable')
         return out, basis
     try:
         ledger = engine._read(root, record)

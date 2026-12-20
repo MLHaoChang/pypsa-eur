@@ -5,7 +5,7 @@ import ResultState from '../../components/ResultState'
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceDot,
 } from 'recharts'
-import { resultsApi } from '../../api/simulation'
+import { displayedResultsApi } from '../../api/displayedResults'
 import { networkApi } from '../../api/network'
 import { type AdequacyReportPayload } from './adequacy'
 import { useUIStore } from '../../store/uiStore'
@@ -73,22 +73,25 @@ export default function LostLoadTab() {
   // SNAPSHOT INDEX (not a results payload) — same hook Dispatch uses so the
   // lost-load query below can be windowed before any payload exists.
   const { win, winValid, fetchRange } = useResultsWindow(currentProject)
-  const { data: lostLoad, isSuccess: lostLoadRead } = useQuery({
-    queryKey: nk(currentProject, 'results', 'lost_load', win.from, win.to),
-    queryFn: () => resultsApi.getLostLoad(fetchRange),
+  // A5.2 S6a: the windowed lost load and the adequacy report come from one bound view, read
+  // together from one run, and the root carries its binding so a chat ACK proves these figures.
+  // The adequacy report is horizon-scope: the tab still asks whether a target existed at all,
+  // as "no unserved energy under a stated standard" and "no unserved energy because nothing
+  // could ever be shed" are different answers to an empty table, and only the second one
+  // means "set a VoLL". 204 or `configured: false` → the untargeted copy; a report that
+  // could not be read says so (adequacy_state), never "no target".
+  const { data: displayed, isSuccess: lostLoadRead } = useQuery({
+    queryKey: nk(currentProject, 'results', 'displayed', 'lostload', win.from, win.to),
+    queryFn: () => displayedResultsApi.lostload(fetchRange),
     enabled: winValid,
   })
-  // The achieved-vs-target READOUT moved to the Adequacy tab, but this tab
-  // still asks whether a target existed at all: "no unserved energy under a
-  // stated standard" and "no unserved energy because nothing could ever be
-  // shed" are different answers to an empty table, and only the second one
-  // means "set a VoLL". 204 → null → the untargeted copy. Horizon-scope, so
-  // no window params; same query key the Adequacy tab uses, so this is a
-  // cache read rather than a second round-trip.
-  const { data: adequacy } = useQuery({
-    queryKey: nk(currentProject, 'results', 'adequacy'),
-    queryFn: () => resultsApi.getAdequacy(),
-  })
+  const lostLoad = displayed?.data.lost_load ?? null
+  const rawAdequacy = displayed?.data.adequacy as { configured?: boolean } | null | undefined
+  const adequacy = rawAdequacy?.configured === false ? null : rawAdequacy
+  const adequacyUnreadable = displayed?.binding.adequacy_state === 'unreadable'
+  const bindingMark = displayed
+    ? { 'data-result-tab': 'lostload', 'data-result-binding': JSON.stringify(displayed.binding) }
+    : {}
   // WeightCtx + timeline from the shared hook (fetches /snapshots +
   // /investmentPeriods); refTs = the lost-load series.
   const { weightCtx, refIndex, refPeriods } = useWeightCtx(lostLoad as TSPayload | null)
@@ -198,7 +201,7 @@ export default function LostLoadTab() {
     const notRecorded = lostLoad != null && lostLoad.total_mwh == null
       && lostLoad.voll_applied !== false
     return (
-      <div data-testid="results-view-lostload" className="flex flex-col h-full overflow-auto p-4 gap-4">
+      <div data-testid="results-view-lostload" {...bindingMark} className="flex flex-col h-full overflow-auto p-4 gap-4">
         <header>
           <h3 className="text-h3 font-semibold text-text">Lost load</h3>
         </header>
@@ -230,6 +233,12 @@ export default function LostLoadTab() {
                 'No load was shed in this solve: the plan served all demand, so there is no lost-load breakdown to chart.'
               )}
             </p>
+          ) : adequacyUnreadable ? (
+            // GK B S1: an unreadable report is neither "no target" nor "not modelled".
+            <p data-testid="lostload-adequacy-unreadable">
+              No unserved energy in this solve. Whether a reliability target was applied could not be
+              read. Try again in a moment.
+            </p>
           ) : (
             <ResultState
               state="not_modelled"
@@ -245,7 +254,7 @@ export default function LostLoadTab() {
   const periodLabel = filter.selectedPeriod != null ? `period ${filter.selectedPeriod}` : 'horizon'
 
   return (
-    <div data-testid="results-view-lostload" className="flex flex-col h-full overflow-auto p-4 gap-4 results-scroll-clear">
+    <div data-testid="results-view-lostload" {...bindingMark} className="flex flex-col h-full overflow-auto p-4 gap-4 results-scroll-clear">
       {/* Truncated-window banner — see FIX 1 secondary in the
           results-tabs-window final review: a narrow-but-wide window can
           still hit the server's MAX_RESPONSE_VALUES cap. */}

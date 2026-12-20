@@ -229,8 +229,6 @@ def test_under_a_brief_continue_at_the_boundary_is_no_card(
     tasks.continue_at_card(
         session, task["task_id"]
     )  # the user's Continue on the plan card
-    _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", args, "deny")
-    assert asked and results[-1]["is_error"] and spy == []
     _, results, asked = dispatch(
         session, monkeypatch, "site_scene_apply", args, "approve"
     )
@@ -525,3 +523,19 @@ def test_a_fault_after_the_bindings_retries_to_one_set_of_bindings(
         ss.read_sites(scene)["bindings"] == after_fault
     )  # exactly one set: the same instance reused
     assert list(_get(client)["site"]["placements"]).count("Generator:pv_new") == 1
+
+
+def test_a_denied_card_cancels_its_preview_so_the_same_card_cannot_be_approved_later(
+    geo, session, monkeypatch, spy
+):
+    """Site-scene issue 11: the Deny cancels that card's own preview; a later Approve of it applies nothing."""
+    plan()
+    args = prepared(session, monkeypatch)
+    _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", args, "deny")
+    assert asked and results[-1]["is_error"] and spy == []
+    _, results, asked = dispatch(
+        session, monkeypatch, "site_scene_apply", args, "approve"
+    )
+    # refused before any card: the cancelled preview is not a card to show
+    assert not asked and results[-1]["is_error"] and spy == []
+    assert store.read_scene(geo, "campus")["revision"] == 1
