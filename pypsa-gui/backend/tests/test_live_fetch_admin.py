@@ -409,6 +409,24 @@ def test_the_hosts_detail_is_cut_with_a_count_never_silently():
     assert detail.endswith(f" ({60 - shown} more)") and shown > 0
 
 
+def test_a_diff_of_exactly_the_limit_is_kept_whole():
+    assert A.hosts_detail([], ["abc"], limit=4) == "+abc"
+    assert A.hosts_detail([], ["abcd"], limit=4) == "(1 more)"
+
+
+def test_an_unknown_host_without_an_audit_key_is_still_a_422(
+    auth_session_local, env, monkeypatch
+):
+    monkeypatch.setenv(ledger.AUDIT_KEY_ENV, "too-short")
+    with _as(auth_session_local, role="admin") as admin:
+        rev = _state(admin)["hosts_revision"]
+        r = _put(admin, "/hosts", {"host_ids": ["not-shipped"], "revision": rev})
+        assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+            422,
+            "live_fetch_host_not_allowed",
+        )
+
+
 def test_a_stored_hosts_row_keeps_its_new_side_whole():
     # Review: the diff is cut to leave room for " -> N hosts", never the count.
     many = [f"host-{i:03d}" for i in range(60)]
@@ -658,12 +676,29 @@ def test_the_scan_kills_a_dispatcher_that_reaches_a_setting():
     )
 
 
-def test_no_catalogue_tool_routes_to_the_admin_routes():
-    from services import chat_tools
+def _routes_reaching_admin(tool_routes) -> list[str]:
+    """Tools whose TOOL_ROUTES entry names an admin live-fetch route."""
+    return sorted(
+        tool
+        for tool, routes in tool_routes.items()
+        if isinstance(routes, list)
+        and any(
+            isinstance(r, tuple) and len(r) == 2 and str(r[1]).startswith(BASE)
+            for r in routes
+        )
+    )
 
-    routes = getattr(chat_tools, "TOOL_ROUTES", {})
-    flat = repr(routes)
-    assert "/api/admin/live-fetch" not in flat
+
+def test_no_catalogue_tool_routes_to_the_admin_routes():
+    from harness import catalogue
+
+    assert len(catalogue.TOOL_ROUTES) > 100  # the real table, not an empty stand-in
+    assert _routes_reaching_admin(catalogue.TOOL_ROUTES) == []
+    mapped = {
+        **catalogue.TOOL_ROUTES,
+        "live_fetch_tariff": [("PUT", f"{BASE}/enabled")],
+    }
+    assert _routes_reaching_admin(mapped) == ["live_fetch_tariff"]
 
 
 # --- follow-up 1: no audit key, no offer (K10) ------------------------------------
@@ -842,7 +877,8 @@ def test_two_admins_racing_on_one_revision_lose_no_update(live, monkeypatch):
     first.start()
     assert locked.wait(5)
     second.start()
-    second.join(0.3)  # it waits on the lock
+    second.join(0.3)
+    assert second.is_alive()  # it waits on the lock
     release.set()
     first.join(10)
     second.join(10)
