@@ -48,15 +48,29 @@ class _Queue:
     def __init__(self):
         self.jobs = []
 
-    def enqueue_unique(self, project_id, *, project_key, storage_dir,
-                       solver_config_json, enqueued_by_user_id=None, kind=None):
+    def enqueue_unique(
+        self,
+        project_id,
+        *,
+        project_key,
+        storage_dir,
+        solver_config_json,
+        enqueued_by_user_id=None,
+        kind=None,
+    ):
         for job in self.jobs:
             if job.project_id == project_id and job.status in ("queued", "running"):
                 return job, False
         job = types.SimpleNamespace(
-            id=uuid.uuid4(), project_id=project_id, project_key=project_key,
-            storage_dir=storage_dir, solver_config_json=solver_config_json,
-            enqueued_by_user_id=enqueued_by_user_id, kind=kind, status="queued")
+            id=uuid.uuid4(),
+            project_id=project_id,
+            project_key=project_key,
+            storage_dir=storage_dir,
+            solver_config_json=solver_config_json,
+            enqueued_by_user_id=enqueued_by_user_id,
+            kind=kind,
+            status="queued",
+        )
         self.jobs.append(job)
         return job, True
 
@@ -73,8 +87,9 @@ def env(tmp_path, monkeypatch):
     from routers import results as R
     from services import solve_queue as sq
 
-    ctx = types.SimpleNamespace(storage_dir=tmp_path, loaded_project="P",
-                                project_uuid="p-1", registry_key="o:u")
+    ctx = types.SimpleNamespace(
+        storage_dir=tmp_path, loaded_project="P", project_uuid="p-1", registry_key="o:u"
+    )
     state = {"base": dict(BASE), "calls": 0}
 
     def base():
@@ -108,16 +123,26 @@ ARGS = {"driver": "capex", "side": "high"}
 # ── C5: the arguments ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("args, kind", [
-    ({"driver": "wind_speed", "side": "low"}, "sensitivity_step_unknown_driver"),
-    ({"driver": "capex", "side": "middle"}, "sensitivity_step_unknown_side"),
-    ({"driver": "capex", "side": "low", "step": 0.3}, "sensitivity_step_numeric_step"),
-    ({"driver": "capex", "side": 0.3}, "sensitivity_step_numeric_step"),
-    ({"driver": "capex", "side": "low", "path": "commercial.ppa"},
-     "sensitivity_step_path_refused"),
-    ({"driver": "capex", "side": "low", "storage_dir": "/tmp"},
-     "sensitivity_step_path_refused"),
-])
+@pytest.mark.parametrize(
+    "args, kind",
+    [
+        ({"driver": "wind_speed", "side": "low"}, "sensitivity_step_unknown_driver"),
+        ({"driver": "capex", "side": "middle"}, "sensitivity_step_unknown_side"),
+        (
+            {"driver": "capex", "side": "low", "step": 0.3},
+            "sensitivity_step_numeric_step",
+        ),
+        ({"driver": "capex", "side": 0.3}, "sensitivity_step_numeric_step"),
+        (
+            {"driver": "capex", "side": "low", "path": "commercial.ppa"},
+            "sensitivity_step_path_refused",
+        ),
+        (
+            {"driver": "capex", "side": "low", "storage_dir": "/tmp"},
+            "sensitivity_step_path_refused",
+        ),
+    ],
+)
 def test_a_bad_argument_refuses_before_any_card(env, args, kind):
     refused(kind, ics.card, args)
     assert env.state["calls"] == 0 and not env.q.jobs
@@ -140,8 +165,9 @@ def guards(tmp_path, monkeypatch):
     from services.finance import investment_case_runner as icr
     from services.pypsa_service import PyPSAService
 
-    ctx = types.SimpleNamespace(storage_dir=tmp_path, loaded_project="P",
-                                project_uuid="p-1", registry_key="o:u")
+    ctx = types.SimpleNamespace(
+        storage_dir=tmp_path, loaded_project="P", project_uuid="p-1", registry_key="o:u"
+    )
     stored = {"npv_at_wacc": 1.0, "project_irr_post_tax": 0.1, "assumptions_hash": "r0"}
     monkeypatch.setattr(R, "_solver_in_flight", lambda: False)
     monkeypatch.setattr(R, "_state", {"investment_case": None, "solver_config": None})
@@ -150,8 +176,9 @@ def guards(tmp_path, monkeypatch):
     monkeypatch.setattr(icr, "staleness", lambda *a, **kw: {"stale": False})
     monkeypatch.setattr(PyPSAService, "get_active_context", staticmethod(lambda: ctx))
     monkeypatch.setattr(dirty_state, "is_dirty", lambda c: False)
-    monkeypatch.setattr(R, "_ic_read_campus",
-                        lambda f: types.SimpleNamespace(extras=(), digest=None))
+    monkeypatch.setattr(
+        R, "_ic_read_campus", lambda f: types.SimpleNamespace(extras=(), digest=None)
+    )
     monkeypatch.setattr(PyPSAService, "get_lock", staticmethod(threading.Lock))
     monkeypatch.setattr(PyPSAService, "get_network", staticmethod(lambda: None))
     import services.workflow_tools as wt
@@ -160,8 +187,9 @@ def guards(tmp_path, monkeypatch):
     monkeypatch.setattr(wt, "_network_copy", lambda n: n)
     monkeypatch.setattr(ics, "saved_base", lambda *a, **kw: ("h0", "f0"))
     monkeypatch.setattr(R, "_ic_growth_flags", lambda: ())
-    return types.SimpleNamespace(R=R, ctx=ctx, mp=monkeypatch, dirty=dirty_state,
-                                 icr=icr)
+    return types.SimpleNamespace(
+        R=R, ctx=ctx, mp=monkeypatch, dirty=dirty_state, icr=icr
+    )
 
 
 def test_every_guard_passing_gives_a_card(guards):
@@ -194,8 +222,11 @@ def test_a_project_never_saved_refuses(guards):
 
 
 def test_campus_equipment_in_the_case_refuses(guards):
-    guards.mp.setattr(guards.R, "_ic_read_campus",
-                      lambda f: types.SimpleNamespace(extras=("gfm",), digest="c"))
+    guards.mp.setattr(
+        guards.R,
+        "_ic_read_campus",
+        lambda f: types.SimpleNamespace(extras=("gfm",), digest="c"),
+    )
     refused("ic_sensitivity_campus_unsupported", ics.card, ARGS)
 
 
@@ -239,9 +270,15 @@ def test_a_change_between_card_and_approve_revokes_it(env, field):
 
 def test_another_step_than_the_card_is_refused(env):
     bound = ics.card(ARGS)
-    refused("sensitivity_step_card_stale", ics.require_current,
-            {"driver": "capex", "side": "low"}, bound)
-    refused("sensitivity_step_card_stale", _queue, {"driver": "opex", "side": "high"}, bound)
+    refused(
+        "sensitivity_step_card_stale",
+        ics.require_current,
+        {"driver": "capex", "side": "low"},
+        bound,
+    )
+    refused(
+        "sensitivity_step_card_stale", _queue, {"driver": "opex", "side": "high"}, bound
+    )
     assert not env.q.jobs
 
 
@@ -261,7 +298,9 @@ def test_a_guard_failing_at_queue_time_queues_nothing(env, monkeypatch):
     bound = ics.card(ARGS)
 
     def busy():
-        raise HTTPException(409, {"error_kind": "ic_sensitivity_unsaved", "message": "m"})
+        raise HTTPException(
+            409, {"error_kind": "ic_sensitivity_unsaved", "message": "m"}
+        )
 
     monkeypatch.setattr(R, "_ics_base", busy)
     refused("ic_sensitivity_unsaved", _queue, ARGS, bound)
@@ -272,9 +311,17 @@ def test_a_guard_failing_at_queue_time_queues_nothing(env, monkeypatch):
 
 
 def test_a_chat_step_refuses_while_the_panels_chain_runs(env, monkeypatch):
-    monkeypatch.setattr(ics, "_enqueue", lambda *a, **kw: env.q.enqueue_unique(
-        a[0], project_key=kw["project_key"], storage_dir=kw["storage_dir"],
-        solver_config_json="{}", kind=ics.KIND))
+    monkeypatch.setattr(
+        ics,
+        "_enqueue",
+        lambda *a, **kw: env.q.enqueue_unique(
+            a[0],
+            project_key=kw["project_key"],
+            storage_dir=kw["storage_dir"],
+            solver_config_json="{}",
+            kind=ics.KIND,
+        ),
+    )
     ics.start(project_name="P", project_key="o:u", storage_dir=str(env.root), base=BASE)
     env.q.jobs[0].status = "completed"  # between two of the chain's steps
     monkeypatch.setattr(env.q, "get_job", lambda jid: {"status": "completed"})
@@ -283,17 +330,33 @@ def test_a_chat_step_refuses_while_the_panels_chain_runs(env, monkeypatch):
 
 
 def test_the_panel_refuses_while_a_chat_step_runs(env, monkeypatch):
-    monkeypatch.setattr(ics, "_enqueue", lambda *a, **kw: env.q.enqueue_unique(
-        a[0], project_key=kw["project_key"], storage_dir=kw["storage_dir"],
-        solver_config_json="{}", kind=ics.KIND))
+    monkeypatch.setattr(
+        ics,
+        "_enqueue",
+        lambda *a, **kw: env.q.enqueue_unique(
+            a[0],
+            project_key=kw["project_key"],
+            storage_dir=kw["storage_dir"],
+            solver_config_json="{}",
+            kind=ics.KIND,
+        ),
+    )
     _queue(ARGS, ics.card(ARGS))
-    refused("ic_sensitivity_project_busy", ics.start, project_name="P", project_key="o:u",
-            storage_dir=str(env.root), base=BASE)
+    refused(
+        "ic_sensitivity_project_busy",
+        ics.start,
+        project_name="P",
+        project_key="o:u",
+        storage_dir=str(env.root),
+        base=BASE,
+    )
     assert S.read_record(env.root) is None and len(env.q.jobs) == 1
 
 
 def test_a_queue_refusal_writes_its_outcome_row_with_no_values(env):
-    env.q.enqueue_unique("P", project_key="o:u", storage_dir="", solver_config_json="{}")
+    env.q.enqueue_unique(
+        "P", project_key="o:u", storage_dir="", solver_config_json="{}"
+    )
     refused("ic_sensitivity_project_busy", _queue, ARGS, ics.card(ARGS))
     (run,) = _runs(env.root).values()
     assert run["status"] == "failed" and run["metrics"] == {} and run["sections"] == {}
@@ -315,21 +378,39 @@ def test_a_finished_step_publishes_its_values_and_digests(queued, monkeypatch):
 
     def fake_eval(sd, name, base, key, stop_event, *, solve=None, digest=False):
         seen.update(key=key, digest=digest, base=base)
-        return {"npv": 90.0, "irr": 0.07, "flags": [], "assets": ["pv"], "assumptions_hash": "h1"}
+        return {
+            "npv": 90.0,
+            "irr": 0.07,
+            "flags": [],
+            "assets": ["pv"],
+            "assumptions_hash": "h1",
+        }
 
     monkeypatch.setattr(ics, "evaluate", fake_eval)
     assert ics.run_queued(job, threading.Event()) == "completed"
     assert seen == {"key": "capex:high", "digest": True, "base": BASE}
     run = RE._load_run(env.root, "p-1", run_id)
     assert run["status"] == "completed" and run["kind"] == "ic_sensitivity_step"
-    assert run["metrics"] == {"npv": {"value": 90.0, "unit": "EUR"},
-                              "irr": {"value": 0.07, "unit": "fraction"}}
-    step = json.loads((env.root / "run_evidence" / run_id / "sections" / "step.json").read_text())
+    assert run["metrics"] == {
+        "npv": {"value": 90.0, "unit": "EUR"},
+        "irr": {"value": 0.07, "unit": "fraction"},
+    }
+    step = json.loads(
+        (env.root / "run_evidence" / run_id / "sections" / "step.json").read_text()
+    )
     assert step == {
-        "driver": "capex", "side": "high", "key": "capex:high", "step": 0.15,
-        "mode": "relative", "unit": "%", "basis": "absolute", "base_case": False,
-        "base_assumptions_hash": "h0", "step_assumptions_hash": "h1",
-        "input_fingerprint": "f0", "flags": [],
+        "driver": "capex",
+        "side": "high",
+        "key": "capex:high",
+        "step": 0.15,
+        "mode": "relative",
+        "unit": "%",
+        "basis": "absolute",
+        "base_case": False,
+        "base_assumptions_hash": "h0",
+        "step_assumptions_hash": "h1",
+        "input_fingerprint": "f0",
+        "flags": [],
     }
     ics.chain(job)  # a chat step is one job: nothing follows it
     assert len(env.q.jobs) == 1 and S.read_record(env.root) is None
@@ -342,15 +423,29 @@ def _failing(exc):
     return fake_eval
 
 
-@pytest.mark.parametrize("exc, status, queue_status, kind", [
-    (ics.StepStale("the saved project changed"), "failed", "failed", "sensitivity_step_stale"),
-    (ics.StepAborted(), "interrupted", "aborted", "sensitivity_step_interrupted"),
-    (S.StepRefused("not_solved", "no answer"), "failed", "failed", "sensitivity_step_failed"),
-    (FinanceRefused("no_owner"), "failed", "failed", "sensitivity_step_failed"),
-    (RuntimeError("boom"), "failed", "failed", "sensitivity_step_failed"),
-])
-def test_a_step_that_does_not_finish_publishes_no_values(queued, monkeypatch, exc,
-                                                         status, queue_status, kind):
+@pytest.mark.parametrize(
+    "exc, status, queue_status, kind",
+    [
+        (
+            ics.StepStale("the saved project changed"),
+            "failed",
+            "failed",
+            "sensitivity_step_stale",
+        ),
+        (ics.StepAborted(), "interrupted", "aborted", "sensitivity_step_interrupted"),
+        (
+            S.StepRefused("not_solved", "no answer"),
+            "failed",
+            "failed",
+            "sensitivity_step_failed",
+        ),
+        (FinanceRefused("no_owner"), "failed", "failed", "sensitivity_step_failed"),
+        (RuntimeError("boom"), "failed", "failed", "sensitivity_step_failed"),
+    ],
+)
+def test_a_step_that_does_not_finish_publishes_no_values(
+    queued, monkeypatch, exc, status, queue_status, kind
+):
     env, job, run_id = queued
     monkeypatch.setattr(ics, "evaluate", _failing(exc))
     assert ics.run_queued(job, threading.Event()) == queue_status
@@ -384,11 +479,20 @@ def test_a_job_cancelled_before_it_ran_reads_interrupted(queued):
 
 
 def test_the_panels_steps_still_record_no_run_evidence(env, monkeypatch):
-    monkeypatch.setattr(ics, "_enqueue", lambda *a, **kw: env.q.enqueue_unique(
-        a[0], project_key=kw["project_key"], storage_dir=kw["storage_dir"],
-        solver_config_json=json.dumps({"run_id": kw["run_id"], "step": kw["key"]}),
-        kind=ics.KIND))
-    monkeypatch.setattr(ics, "evaluate", lambda *a, **kw: {"npv": 1.0, "irr": 0.1, "flags": []})
+    monkeypatch.setattr(
+        ics,
+        "_enqueue",
+        lambda *a, **kw: env.q.enqueue_unique(
+            a[0],
+            project_key=kw["project_key"],
+            storage_dir=kw["storage_dir"],
+            solver_config_json=json.dumps({"run_id": kw["run_id"], "step": kw["key"]}),
+            kind=ics.KIND,
+        ),
+    )
+    monkeypatch.setattr(
+        ics, "evaluate", lambda *a, **kw: {"npv": 1.0, "irr": 0.1, "flags": []}
+    )
     ics.start(project_name="P", project_key="o:u", storage_dir=str(env.root), base=BASE)
     assert ics.run_queued(env.q.jobs[0], threading.Event()) == "completed"
     assert not (env.root / "run_evidence").exists()
@@ -406,7 +510,11 @@ def _dispatch(args, decision="approve", on_card=None):
     session = ChatSession()
     chat_tools.set_chat_session(session)
     frames, collector = [], []
-    call = {"id": uuid.uuid4().hex, "name": "run_investment_sensitivity_step", "input": args}
+    call = {
+        "id": uuid.uuid4().hex,
+        "name": "run_investment_sensitivity_step",
+        "input": args,
+    }
     try:
         for event, data in loop._dispatch_real_tool_call(session, call, collector):
             frames.append((event, data))
@@ -417,8 +525,11 @@ def _dispatch(args, decision="approve", on_card=None):
     finally:
         chat_tools.set_chat_session(None)
     (result,) = [r for r in collector if r.get("type") == "tool_result"]
-    content = result["content"] if isinstance(result["content"], str) else json.dumps(
-        result["content"])
+    content = (
+        result["content"]
+        if isinstance(result["content"], str)
+        else json.dumps(result["content"])
+    )
     return frames, result, content
 
 
@@ -456,12 +567,18 @@ def test_a_change_between_card_and_approve_refuses_through_the_loop(env):
 # ── edges the mutant run found untested (C9) ───────────────────────────────
 
 
-@pytest.mark.parametrize("args, kind", [
-    ({"driver": "capex", "side": "low", "step": "0.3"}, "sensitivity_step_numeric_step"),
-    ({"driver": ["capex"], "side": "low"}, "sensitivity_step_unknown_driver"),
-    ({"driver": "capex", "side": True}, "sensitivity_step_unknown_side"),
-    (None, "sensitivity_step_unknown_driver"),
-])
+@pytest.mark.parametrize(
+    "args, kind",
+    [
+        (
+            {"driver": "capex", "side": "low", "step": "0.3"},
+            "sensitivity_step_numeric_step",
+        ),
+        ({"driver": ["capex"], "side": "low"}, "sensitivity_step_unknown_driver"),
+        ({"driver": "capex", "side": True}, "sensitivity_step_unknown_side"),
+        (None, "sensitivity_step_unknown_driver"),
+    ],
+)
 def test_an_edge_argument_refuses_with_its_own_kind(env, args, kind):
     refused(kind, ics.step_key, args)
 
@@ -492,7 +609,9 @@ def test_a_queue_that_raises_writes_its_outcome_row(env, monkeypatch):
 
 def test_a_step_without_a_finite_npv_publishes_no_values(queued, monkeypatch):
     env, job, run_id = queued
-    monkeypatch.setattr(ics, "evaluate", lambda *a, **kw: {"npv": None, "irr": 0.1, "flags": []})
+    monkeypatch.setattr(
+        ics, "evaluate", lambda *a, **kw: {"npv": None, "irr": 0.1, "flags": []}
+    )
     assert ics.run_queued(job, threading.Event()) == "failed"
     run = RE._load_run(env.root, "p-1", run_id)
     assert run["status"] == "failed" and run["metrics"] == {} and run["sections"] == {}
@@ -500,8 +619,16 @@ def test_a_step_without_a_finite_npv_publishes_no_values(queued, monkeypatch):
 
 def test_values_that_cannot_be_kept_still_get_an_outcome_row(queued, monkeypatch):
     env, job, run_id = queued
-    monkeypatch.setattr(ics, "evaluate", lambda *a, **kw: {
-        "npv": 1.0, "irr": 0.1, "flags": ["f"], "assumptions_hash": "h1"})
+    monkeypatch.setattr(
+        ics,
+        "evaluate",
+        lambda *a, **kw: {
+            "npv": 1.0,
+            "irr": 0.1,
+            "flags": ["f"],
+            "assumptions_hash": "h1",
+        },
+    )
     real = RE.publish_run
 
     def publish(*a, **kw):
@@ -518,11 +645,22 @@ def test_values_that_cannot_be_kept_still_get_an_outcome_row(queued, monkeypatch
 def test_the_row_keeps_the_flags_and_states_a_missing_currency(env, monkeypatch):
     env.state["base"]["currency"] = None
     got = _queue(ARGS, ics.card(ARGS))
-    monkeypatch.setattr(ics, "evaluate", lambda *a, **kw: {
-        "npv": 2.0, "irr": None, "flags": ["capped"], "assumptions_hash": "h1"})
+    monkeypatch.setattr(
+        ics,
+        "evaluate",
+        lambda *a, **kw: {
+            "npv": 2.0,
+            "irr": None,
+            "flags": ["capped"],
+            "assumptions_hash": "h1",
+        },
+    )
     assert ics.run_queued(env.q.jobs[0], threading.Event()) == "completed"
     run = RE._load_run(env.root, "p-1", got["run_id"])
     assert run["metrics"] == {"npv": {"value": 2.0, "unit": ""}}
-    step = json.loads((env.root / "run_evidence" / got["run_id"] / "sections" / "step.json")
-                      .read_text())
+    step = json.loads(
+        (
+            env.root / "run_evidence" / got["run_id"] / "sections" / "step.json"
+        ).read_text()
+    )
     assert step["flags"] == ["capped"]

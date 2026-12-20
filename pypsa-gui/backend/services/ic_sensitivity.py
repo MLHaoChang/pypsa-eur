@@ -720,7 +720,9 @@ def abort(storage_dir: str) -> dict | None:
 
 _ARGS = frozenset({"driver", "side"})
 # Arguments a model might send to set the step itself: refused by name.
-_NUMERIC_ARGS = frozenset({"step", "value", "factor", "delta", "size", "percent", "amount"})
+_NUMERIC_ARGS = frozenset(
+    {"step", "value", "factor", "delta", "size", "percent", "amount"}
+)
 _BOUND = ("project", "fingerprint", "assumptions_hash", "key")
 _CARD: contextvars.ContextVar = contextvars.ContextVar("ic_step_card", default=None)
 STEP_UNAVAILABLE = {
@@ -748,20 +750,41 @@ def step_key(args: dict) -> str:
     args = args or {}
     extra = set(args) - _ARGS
     if extra & _NUMERIC_ARGS or any(
-        isinstance(args[k], (int, float)) and not isinstance(args[k], bool) for k in args
+        isinstance(args[k], (int, float)) and not isinstance(args[k], bool)
+        for k in args
     ):
-        _refuse({"error_kind": "sensitivity_step_numeric_step", "message":
-                 "the step size is the server's for each driver; name only a driver and a side"}, 422)
+        _refuse(
+            {
+                "error_kind": "sensitivity_step_numeric_step",
+                "message": "the step size is the server's for each driver; name only a driver and a side",
+            },
+            422,
+        )
     if extra:
-        _refuse({"error_kind": "sensitivity_step_path_refused", "message":
-                 "only a driver and a side are accepted; no path, target or other argument"}, 422)
+        _refuse(
+            {
+                "error_kind": "sensitivity_step_path_refused",
+                "message": "only a driver and a side are accepted; no path, target or other argument",
+            },
+            422,
+        )
     driver, side = args.get("driver"), args.get("side")
     if not isinstance(driver, str) or driver not in S.DRIVER_BY_KEY:
-        _refuse({"error_kind": "sensitivity_step_unknown_driver", "message":
-                 "unknown driver; use one of " + ", ".join(S.DRIVER_BY_KEY)}, 422)
+        _refuse(
+            {
+                "error_kind": "sensitivity_step_unknown_driver",
+                "message": "unknown driver; use one of " + ", ".join(S.DRIVER_BY_KEY),
+            },
+            422,
+        )
     if side not in S.SIDES:
-        _refuse({"error_kind": "sensitivity_step_unknown_side", "message":
-                 "unknown side; use low or high"}, 422)
+        _refuse(
+            {
+                "error_kind": "sensitivity_step_unknown_side",
+                "message": "unknown side; use low or high",
+            },
+            422,
+        )
     return f"{driver}:{side}"
 
 
@@ -789,8 +812,12 @@ def _binding(key: str) -> tuple[dict, object, dict]:
 def _running_chain(storage_dir: str) -> None:
     rec = settle(storage_dir)
     if rec and rec.get("status") == "running":
-        _refuse({"error_kind": "ic_sensitivity_project_busy", "message":
-                 "the investment case's sensitivities are running; wait for them or stop them"})
+        _refuse(
+            {
+                "error_kind": "ic_sensitivity_project_busy",
+                "message": "the investment case's sensitivities are running; wait for them or stop them",
+            }
+        )
 
 
 def card(args: dict) -> dict:
@@ -804,12 +831,20 @@ def require_current(args: dict, bound: dict | None) -> None:
     """At approve: the card's binding still holds (the saved project, its
     assumptions and the step), else `sensitivity_step_card_stale`."""
     if not bound:
-        _refuse({"error_kind": "sensitivity_step_card_required", "message":
-                 "a sensitivity step queues only from its confirmation card"})
+        _refuse(
+            {
+                "error_kind": "sensitivity_step_card_required",
+                "message": "a sensitivity step queues only from its confirmation card",
+            }
+        )
     now, _ctx, _base = _binding(step_key(args))
     if any(now[k] != bound.get(k) for k in _BOUND):
-        _refuse({"error_kind": "sensitivity_step_card_stale", "message":
-                 "the project or its investment case changed after the card was shown; ask again"})
+        _refuse(
+            {
+                "error_kind": "sensitivity_step_card_stale",
+                "message": "the project or its investment case changed after the card was shown; ask again",
+            }
+        )
 
 
 @contextmanager
@@ -830,31 +865,61 @@ def _start_step_run(ctx, binding: dict, base: dict) -> dict:
     root, project_id, actor = RE._authority()
     run_id = f"ics-{uuid.uuid4().hex[:24]}"
     started = RE._now()
-    RE.start_run(root, project_id, run_id=run_id, kind=RE.IC_SENSITIVITY_STEP_KIND,
-                 started_at=started, mode=binding["key"],
-                 fingerprint=binding["fingerprint"], job_id=run_id, actor_id=actor)
-    return {"root": str(root), "project_id": project_id, "actor_id": actor,
-            "run_id": run_id, "started_at": started, "key": binding["key"],
-            "fingerprint": binding["fingerprint"],
-            "base_assumptions_hash": base["assumptions_hash"],
-            "currency": base.get("currency")}
+    RE.start_run(
+        root,
+        project_id,
+        run_id=run_id,
+        kind=RE.IC_SENSITIVITY_STEP_KIND,
+        started_at=started,
+        mode=binding["key"],
+        fingerprint=binding["fingerprint"],
+        job_id=run_id,
+        actor_id=actor,
+    )
+    return {
+        "root": str(root),
+        "project_id": project_id,
+        "actor_id": actor,
+        "run_id": run_id,
+        "started_at": started,
+        "key": binding["key"],
+        "fingerprint": binding["fingerprint"],
+        "base_assumptions_hash": base["assumptions_hash"],
+        "currency": base.get("currency"),
+    }
 
 
-def _publish_step(token: dict, status: str, *, error: dict | None = None,
-                  metrics: dict | None = None, sections: dict | None = None):
+def _publish_step(
+    token: dict,
+    status: str,
+    *,
+    error: dict | None = None,
+    metrics: dict | None = None,
+    sections: dict | None = None,
+):
     """The outcome row. Best effort, as every publisher: a failure is logged."""
     from services import run_evidence as RE
 
     try:
         return RE.publish_run(
-            Path(token["root"]), token["project_id"], run_id=token["run_id"],
-            kind=RE.IC_SENSITIVITY_STEP_KIND, status=status,
-            started_at=token.get("started_at"), mode=token.get("key"),
-            fingerprint=token.get("fingerprint"), job_id=token["run_id"],
-            actor_id=token.get("actor_id"), error=error, metrics=metrics,
-            sections=sections)
+            Path(token["root"]),
+            token["project_id"],
+            run_id=token["run_id"],
+            kind=RE.IC_SENSITIVITY_STEP_KIND,
+            status=status,
+            started_at=token.get("started_at"),
+            mode=token.get("key"),
+            fingerprint=token.get("fingerprint"),
+            job_id=token["run_id"],
+            actor_id=token.get("actor_id"),
+            error=error,
+            metrics=metrics,
+            sections=sections,
+        )
     except Exception:  # noqa: BLE001 - the outcome stays unpublished, never invented
-        logger.exception("ic_sensitivity: step %s evidence not published", token.get("run_id"))
+        logger.exception(
+            "ic_sensitivity: step %s evidence not published", token.get("run_id")
+        )
         return None
 
 
@@ -872,20 +937,32 @@ def queue_step(args: dict, *, user_id=None) -> dict:
     are read again under the record lock; the card is then spent."""
     bound = _CARD.get()
     if not bound:
-        _refuse({"error_kind": "sensitivity_step_card_required", "message":
-                 "a sensitivity step queues only from its confirmation card"})
+        _refuse(
+            {
+                "error_kind": "sensitivity_step_card_required",
+                "message": "a sensitivity step queues only from its confirmation card",
+            }
+        )
     key = step_key(args)
     # The guards load the saved project and wait for the network lock: under
     # the project's own lock, so the record lock every project shares is held
     # only for the record, the card and the queue (as the panel's `start`).
     with _project_lock(bound.get("project")):
         if bound.get("used"):
-            _refuse({"error_kind": "sensitivity_step_card_used", "message":
-                     "this card already queued its step; ask again for another"})
+            _refuse(
+                {
+                    "error_kind": "sensitivity_step_card_used",
+                    "message": "this card already queued its step; ask again for another",
+                }
+            )
         binding, ctx, base = _binding(key)
         if any(binding[k] != bound.get(k) for k in _BOUND):
-            _refuse({"error_kind": "sensitivity_step_card_stale", "message":
-                     "the project or its investment case changed after the card was shown; ask again"})
+            _refuse(
+                {
+                    "error_kind": "sensitivity_step_card_stale",
+                    "message": "the project or its investment case changed after the card was shown; ask again",
+                }
+            )
         sd = str(ctx.storage_dir)
         with S._LOCK:
             return _queue_bound(bound, binding, ctx, base, sd, key, user_id)
@@ -901,23 +978,55 @@ def _queue_bound(bound, binding, ctx, base, sd, key, user_id) -> dict:
 
     try:
         job, created = sq.solve_queue.enqueue_unique(
-            ctx.loaded_project, project_key=ctx.registry_key, storage_dir=sd,
-            solver_config_json=json.dumps(spec), enqueued_by_user_id=user_id, kind=KIND)
+            ctx.loaded_project,
+            project_key=ctx.registry_key,
+            storage_dir=sd,
+            solver_config_json=json.dumps(spec),
+            enqueued_by_user_id=user_id,
+            kind=KIND,
+        )
     except BaseException:
-        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_not_queued",
-                      "message": "the step could not be queued; nothing ran"})
+        _publish_step(
+            token,
+            "failed",
+            error={
+                "error_kind": "sensitivity_step_not_queued",
+                "message": "the step could not be queued; nothing ran",
+            },
+        )
         raise
     if not created:
-        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_not_queued",
-                      "message": "the project already had a job; nothing ran"})
-        _refuse({"error_kind": "ic_sensitivity_project_busy", "message":
-                 f"the project already has a {job.kind} job {job.status}; wait for it or stop it"})
-    return {"status": "queued", "job_id": str(job.id), "run_id": token["run_id"],
-            "driver": binding["driver"], "side": binding["side"], "step": binding["step"],
-            "mode": binding["mode"], "unit": binding["unit"],
-            "base": {"npv": base.get("npv"), "irr": base.get("irr"), "currency": base.get("currency")},
-            "note": "One step, re-solved on a copy of the saved project; follow it with "
-                    "wait_for_job. Its NPV is this step's, not the base case's."}
+        _publish_step(
+            token,
+            "failed",
+            error={
+                "error_kind": "sensitivity_step_not_queued",
+                "message": "the project already had a job; nothing ran",
+            },
+        )
+        _refuse(
+            {
+                "error_kind": "ic_sensitivity_project_busy",
+                "message": f"the project already has a {job.kind} job {job.status}; wait for it or stop it",
+            }
+        )
+    return {
+        "status": "queued",
+        "job_id": str(job.id),
+        "run_id": token["run_id"],
+        "driver": binding["driver"],
+        "side": binding["side"],
+        "step": binding["step"],
+        "mode": binding["mode"],
+        "unit": binding["unit"],
+        "base": {
+            "npv": base.get("npv"),
+            "irr": base.get("irr"),
+            "currency": base.get("currency"),
+        },
+        "note": "One step, re-solved on a copy of the saved project; follow it with "
+        "wait_for_job. Its NPV is this step's, not the base case's.",
+    }
 
 
 def run_step(job, spec: dict, stop_event: threading.Event, *, solve=None) -> str:
@@ -926,46 +1035,89 @@ def run_step(job, spec: dict, stop_event: threading.Event, *, solve=None) -> str
     one publishes its outcome with none."""
     token, key, base = spec["chat_step"], spec.get("step"), spec.get("base") or {}
     try:
-        vals = evaluate(job.storage_dir, job.project_id, base, key, stop_event,
-                        solve=solve, digest=True)
+        vals = evaluate(
+            job.storage_dir,
+            job.project_id,
+            base,
+            key,
+            stop_event,
+            solve=solve,
+            digest=True,
+        )
     except StepStale as exc:
-        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_stale",
-                      "message": exc.reason})
+        _publish_step(
+            token,
+            "failed",
+            error={"error_kind": "sensitivity_step_stale", "message": exc.reason},
+        )
         return "failed"
     except StepAborted:
         _publish_step(token, "interrupted", error=_STEP_GONE)
         return "aborted"
     except (S.StepRefused, FinanceRefused) as exc:
-        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_failed",
-                      "message": f"the step could not be priced ({exc.code})"})
+        _publish_step(
+            token,
+            "failed",
+            error={
+                "error_kind": "sensitivity_step_failed",
+                "message": f"the step could not be priced ({exc.code})",
+            },
+        )
         return "failed"
     except Exception:  # noqa: BLE001 - recorded, never re-raised
         logger.exception("ic_sensitivity: chat step %s failed", key)
-        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_failed",
-                      "message": "the step stopped on an internal error"})
+        _publish_step(
+            token,
+            "failed",
+            error={
+                "error_kind": "sensitivity_step_failed",
+                "message": "the step stopped on an internal error",
+            },
+        )
         return "failed"
     if stop_event.is_set():
         _publish_step(token, "interrupted", error=_STEP_GONE)
         return "aborted"
     if vals.get("npv") is None:
-        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_failed",
-                      "message": "the step gave no finite NPV"})
+        _publish_step(
+            token,
+            "failed",
+            error={
+                "error_kind": "sensitivity_step_failed",
+                "message": "the step gave no finite NPV",
+            },
+        )
         return "failed"
     d, side = S.split_key(key)
     metrics = {"npv": {"value": vals["npv"], "unit": token.get("currency") or ""}}
     if vals.get("irr") is not None:
         metrics["irr"] = {"value": vals["irr"], "unit": "fraction"}
     step = {
-        "driver": d.key, "side": side, "key": key, "step": S.signed_step(key),
-        "mode": d.mode, "unit": d.unit, "basis": "absolute", "base_case": False,
+        "driver": d.key,
+        "side": side,
+        "key": key,
+        "step": S.signed_step(key),
+        "mode": d.mode,
+        "unit": d.unit,
+        "basis": "absolute",
+        "base_case": False,
         "base_assumptions_hash": token["base_assumptions_hash"],
         "step_assumptions_hash": vals.get("assumptions_hash"),
         "input_fingerprint": token["fingerprint"],
         "flags": [str(f) for f in vals.get("flags") or []][:20],
     }
-    if _publish_step(token, "completed", metrics=metrics, sections={"step": step}) is None:
+    if (
+        _publish_step(token, "completed", metrics=metrics, sections={"step": step})
+        is None
+    ):
         # The values could not be kept: the attempt still gets its outcome row.
-        _publish_step(token, "failed", error={"error_kind": "sensitivity_step_failed",
-                      "message": "the step's values could not be recorded"})
+        _publish_step(
+            token,
+            "failed",
+            error={
+                "error_kind": "sensitivity_step_failed",
+                "message": "the step's values could not be recorded",
+            },
+        )
         return "failed"
     return "completed"

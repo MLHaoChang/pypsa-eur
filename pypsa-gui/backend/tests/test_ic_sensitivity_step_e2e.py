@@ -6,6 +6,7 @@ own run evidence, the live solve is untouched (GK B (109) C4), the NPV equals
 the Results panel's step for the same driver and side, and the evidence binds
 the digests the card bound."""
 
+# ruff: noqa: F811 -- imported pytest fixtures
 from __future__ import annotations
 
 import json
@@ -20,7 +21,9 @@ ARGS = {"driver": "capex", "side": "high"}
 
 @pytest.mark.live_solve
 def test_one_chat_step_runs_on_a_copy_and_equals_the_panels_step(
-    ipp, session_ctx, seeded_identity  # noqa: F811
+    ipp,
+    session_ctx,
+    seeded_identity,  # noqa: F811
 ):
     from routers import results as R
     from services import chat_tools, ic_sensitivity as ics
@@ -48,22 +51,30 @@ def test_one_chat_step_runs_on_a_copy_and_equals_the_panels_step(
     _poll(lambda: manifest.exists() or None, 600, 0.5)
     run = json.loads(manifest.read_text())
     assert run["status"] == "completed", run.get("error")
-    step = json.loads((root / "run_evidence" / run_id / "sections" / "step.json").read_text())
+    step = json.loads(
+        (root / "run_evidence" / run_id / "sections" / "step.json").read_text()
+    )
     assert step["base_assumptions_hash"] == bound["assumptions_hash"]
     assert step["input_fingerprint"] == bound["fingerprint"]
-    assert step["step_assumptions_hash"] and step["step_assumptions_hash"] != step[
-        "base_assumptions_hash"]
+    assert (
+        step["step_assumptions_hash"]
+        and step["step_assumptions_hash"] != step["base_assumptions_hash"]
+    )
     assert step["basis"] == "absolute" and step["base_case"] is False
     assert run["metrics"]["npv"]["value"] != report["npv_at_wacc"]
 
     # The panel's own step function on the same base gives the same NPV.
-    panel = ics.evaluate(str(root), ctx.loaded_project, base, "capex:high", threading.Event())
+    panel = ics.evaluate(
+        str(root), ctx.loaded_project, base, "capex:high", threading.Event()
+    )
     assert run["metrics"]["npv"]["value"] == pytest.approx(panel["npv"], rel=1e-9)
     assert run["metrics"]["irr"]["value"] == pytest.approx(panel["irr"], rel=1e-9)
 
     # C4: only the step's run evidence is new; the live solve and the case cache are untouched.
     after = _tree_digest(root)
     changed = {k for k in set(tree) | set(after) if tree.get(k) != after.get(k)}
-    assert changed and all(k.startswith(f"run_evidence/{run_id}/") for k in changed), changed
+    assert changed and all(k.startswith(f"run_evidence/{run_id}/") for k in changed), (
+        changed
+    )
     assert _live_state(client, ctx) == live
     assert repr(R._state.get("investment_case_report")) == cache
