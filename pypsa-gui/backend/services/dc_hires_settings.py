@@ -150,7 +150,9 @@ def _bounds(model) -> dict:
         row = {k: o[k] for o in options for k in keys if k in o}
         row["nullable"] = any(o.get("type") == "null" for o in options)
         if any(o.get("type") == "boolean" for o in options):
-            row["boolean"] = True  # DC 08: the form shows a toggle (``torsional_shaping``)
+            row["boolean"] = (
+                True  # DC 08: the form shows a toggle (``torsional_shaping``)
+            )
         out[name] = row
     return out
 

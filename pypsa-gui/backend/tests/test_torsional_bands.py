@@ -387,7 +387,11 @@ def test_the_state_view_carries_the_bands_and_rows_only_for_a_run_made_on_bands(
     band = dict(BAND, f_lo_hz=1.2, mode_hz=1.5, f_hi_hz=1.8, clearance_hz=0.3)
     monkeypatch.setattr(V, "project_spec", lambda _d: _spec())
     monkeypatch.setattr(
-        V, "_hires", lambda _d: {"windows": [{"snapshot": "s", "event": "e", "resolution_s": 0.1}] * 1}
+        V,
+        "_hires",
+        lambda _d: {
+            "windows": [{"snapshot": "s", "event": "e", "resolution_s": 0.1}] * 1
+        },
     )
     _meta(tmp_path, [band])
     _store_with_bands(tmp_path, hires, n, [band])
@@ -396,7 +400,16 @@ def test_the_state_view_carries_the_bands_and_rows_only_for_a_run_made_on_bands(
         V, "current_manifest", lambda *a, **k: ("current", manifest, None)
     )
     monkeypatch.setattr(V, "_unchanged", lambda *a, **k: None)
-    monkeypatch.setattr(V, "_hires", lambda _d: {"windows": [{"snapshot": "s", "event": "e", "resolution_s": 0.1, "focus_s": None}] * len(manifest["windows"])})
+    monkeypatch.setattr(
+        V,
+        "_hires",
+        lambda _d: {
+            "windows": [
+                {"snapshot": "s", "event": "e", "resolution_s": 0.1, "focus_s": None}
+            ]
+            * len(manifest["windows"])
+        },
+    )
     out = V.state_view(tmp_path, n, RAMP, timezone=None)
     assert out["bands"] == [band] and out["torsional"] == manifest["torsional"]
     bare = {k: v for k, v in manifest.items() if k not in ("bands", "torsional")}

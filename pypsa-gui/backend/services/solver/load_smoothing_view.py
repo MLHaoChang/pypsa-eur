@@ -213,7 +213,9 @@ def state_view(
         "source": manifest["source"],
         "windows": windows,
     }
-    if "bands" in manifest:  # DC 08: only a run made on torsional bands; without them the view keeps its keys
+    if (
+        "bands" in manifest
+    ):  # DC 08: only a run made on torsional bands; without them the view keeps its keys
         out["bands"], out["torsional"] = manifest["bands"], manifest["torsional"]
     return out
 
