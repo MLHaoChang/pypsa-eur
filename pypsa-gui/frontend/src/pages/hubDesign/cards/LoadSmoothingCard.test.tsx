@@ -389,11 +389,11 @@ describe('Generate (06b PR2a)', () => {
     expect(screen.queryByTestId('load-smoothing-torsional')).toBeNull()
   })
   it.each([
-    [[TROW({})], 'Shaped to avoid shaft oscillation.'],
-    [[TROW({ state: 'pass', before_mw: 0.1 })], 'No shaping needed: the load stays within the shaft-oscillation limits.'],
-    [[TROW({}), TROW({ state: 'fail' })], 'A shaft-oscillation limit is still exceeded after shaping. The Expert view shows which.'],
-    [[TROW({}), TROW({ state: 'emt' })], 'Not every shaft-oscillation band could be checked. The Expert view shows which.'],
-    [[TROW({ assumed: ['eps'] })], 'Shaped to avoid shaft oscillation. Some limits rest on assumed values.'],
+    [[TROW({})], 'Shaped to avoid shaft oscillation in every checked band.'],
+    [[TROW({ state: 'pass', before_mw: 0.1 })], 'Every shaft-oscillation band is within its limit without shaping.'],
+    [[TROW({}), TROW({ state: 'fail' })], 'A shaft-oscillation limit is still exceeded after shaping. Add battery power or smooth the load profile further, then run again.'],
+    [[TROW({}), TROW({ state: 'emt' })], 'Not every shaft-oscillation band could be checked. A detailed (EMT) study or a finer load profile is needed for the rest.'],
+    [[TROW({ assumed: ['eps'] })], 'Shaped to avoid shaft oscillation in every checked band. Some limits rest on assumed values.'],
   ])('Guided: one line from the rows (%#), never green over a failed or unchecked band', async (rows, line) => {
     withRows(rows)
     renderIt()
@@ -406,7 +406,7 @@ describe('Generate (06b PR2a)', () => {
     renderIt(true)
     const t = await screen.findByTestId('load-smoothing-torsional')
     const a = within(screen.getByTestId('load-smoothing-torsional-row-0')).getAllByRole('cell').map(c => c.textContent?.trim())
-    expect(a.slice(0, 6)).toEqual(['G1', '9.5 Hz (8.5 to 10.5 Hz)', '0.250', '1.50', '0.100', 'Within the limit after shaping'])
+    expect(a.slice(0, 6)).toEqual(['G1', '9.5 Hz (8.5 to 10.5 Hz)', '0.250', '1.50', '0.100', 'Within limit after shaping'])
     expect(a[7]).toContain('oscillation tolerance, frequency clearance')
     const b = within(screen.getByTestId('load-smoothing-torsional-row-1')).getAllByRole('cell').map(c => c.textContent?.trim())
     expect(b).toEqual(['—', '8.5 to 10.5 Hz', '—', '—', '—', 'Not checked', 'no limit', ''])

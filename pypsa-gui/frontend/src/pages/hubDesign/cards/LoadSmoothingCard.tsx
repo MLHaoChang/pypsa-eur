@@ -16,6 +16,7 @@ import { PageSection } from '../../../components/PageKit'
 import ResultState from '../../../components/ResultState'
 import { errorKind } from '../../../api/profiles'
 import { blockerMessage } from '../../../utils/blockerMessage'
+import { displayName } from '../../../utils/displayName'
 import { openSectionInExpert, showGridReadinessFrom, withReturnFrom } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
@@ -235,7 +236,7 @@ function Torsional({ run, expert }: { run: CurrentSmoothing; expert: boolean }) 
         <span className="block text-[11px] text-muted">{TORSIONAL_HINT}</span></caption>
       <thead>
         <tr className="text-left text-muted">
-          <th className="py-1 font-normal">Machine</th><th className="py-1 font-normal">Mode / band</th>
+          <th className="py-1 font-normal">Machine</th><th className="py-1 font-normal">Band (Hz)</th>
           <th className="py-1 text-right font-normal">Limit (MW)</th><th className="py-1 text-right font-normal">Before (MW)</th>
           <th className="py-1 text-right font-normal">After (MW)</th><th className="py-1 pl-3 font-normal">State</th>
           <th className="py-1 pl-3 font-normal">Reason</th><th className="py-1 pl-3 font-normal">Assumed</th>
@@ -244,7 +245,7 @@ function Torsional({ run, expert }: { run: CurrentSmoothing; expert: boolean }) 
       <tbody>
         {rows.map((r, i) => (
           <tr key={i} data-testid={`load-smoothing-torsional-row-${i}`} className="border-t border-border align-top">
-            <td className="py-1">{r.machine ?? '—'}</td>
+            <td className="py-1">{r.machine ? displayName(r.machine) : '—'}</td>
             <td className="py-1 font-mono tabular-nums">{torsionalBandText(r)}</td>
             <td className="py-1 text-right font-mono tabular-nums">{r.limit_mw == null ? '—' : r.limit_mw.toPrecision(3)}</td>
             <td className="py-1 text-right font-mono tabular-nums">{r.before_mw == null ? '—' : r.before_mw.toPrecision(3)}</td>

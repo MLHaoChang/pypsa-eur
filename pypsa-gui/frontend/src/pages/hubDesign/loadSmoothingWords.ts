@@ -178,7 +178,7 @@ export const TORSIONAL_TITLE = 'Shaft oscillation'
 export const TORSIONAL_HINT = 'Each band is a frequency range where load swings could excite a generator shaft. The battery takes that content so the connection point stays within the limit.'
 export const SHAPING_TOGGLE_HINT = 'On: the battery also takes the load content inside the grid study\'s shaft-oscillation bands.'
 export const TORSIONAL_STATE_WORDS: Record<TorsionalRow['state'], string> = {
-  pass: 'Within the limit', pass_shaped: 'Within the limit after shaping', fail: 'Over the limit',
+  pass: 'Within limit', pass_shaped: 'Within limit after shaping', fail: 'Over limit',
   emt: 'Needs a detailed (EMT) study', not_evaluated: 'Not checked',
 }
 export const TORSIONAL_ASSUMED_WORDS: Record<string, string> = { eps: 'oscillation tolerance', clearance: 'frequency clearance' }
@@ -188,11 +188,12 @@ export const TORSIONAL_ASSUMED_WORDS: Record<string, string> = { eps: 'oscillati
 export function torsionalLine(rows: TorsionalRow[] | undefined): string | null {
   if (!rows || rows.length === 0) return null
   const assumed = rows.some(r => (r.assumed ?? []).length > 0) ? ' Some limits rest on assumed values.' : ''
-  if (rows.some(r => r.state === 'fail')) return `A shaft-oscillation limit is still exceeded after shaping. The Expert view shows which.${assumed}`
+  if (rows.some(r => r.state === 'fail'))
+    return `A shaft-oscillation limit is still exceeded after shaping. Add battery power or smooth the load profile further, then run again.${assumed}`
   if (rows.some(r => r.state === 'emt' || r.state === 'not_evaluated'))
-    return `Not every shaft-oscillation band could be checked. The Expert view shows which.${assumed}`
-  if (rows.some(r => r.state === 'pass_shaped')) return `Shaped to avoid shaft oscillation.${assumed}`
-  return `No shaping needed: the load stays within the shaft-oscillation limits.${assumed}`
+    return `Not every shaft-oscillation band could be checked. A detailed (EMT) study or a finer load profile is needed for the rest.${assumed}`
+  if (rows.some(r => r.state === 'pass_shaped')) return `Shaped to avoid shaft oscillation in every checked band.${assumed}`
+  return `Every shaft-oscillation band is within its limit without shaping.${assumed}`
 }
 
 export function torsionalBandText(r: TorsionalRow): string {
