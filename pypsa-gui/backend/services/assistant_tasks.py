@@ -1453,12 +1453,25 @@ def reopen_prepare_after_denied_apply(session, args, preview_live=False):
         previews = _own_previews(task)
         task["status"] = "cancelled"
         task["ended"] = {"reason": reason, "next": _ENDED_NEXT[reason]}
-        _save(path, task)
-        if getattr(session, "task_id", None) == task_id:
-            session.task_id = None
+        _save(path, task)  # an ended task lets go of its chats (`_release_sessions`)
     # Outside the task lock, as in cancel_task: the scene cancel takes its own locks.
     _cancel_previews(previews, project_uuid)
     return reason
+
+
+def _keep_stale_previews(task_id, stale, failed):
+    """Site-scene issue 13 (GK B P2): a kept preview whose cancel failed again stays kept, for
+    cancel_task or the plan's next step; never in the view."""
+    again = [p for p in stale if p[0] in failed]
+    if not again:
+        return
+    with _LOCK:
+        path, task = _read(task_id)
+        if task["status"] not in _ENDED_TASK:
+            task.setdefault("stale_previews", []).extend(again)
+            _save(path, task)
+            return
+    logging.getLogger(__name__).warning("plan %s ended; a denied card's preview is left to its TTL", task_id)
 
 
 def resolve_task_step(task_id: str, outcome: str, result: dict | None = None) -> dict:
@@ -2144,12 +2157,14 @@ def finish_step(ticket, result=None, error=None, error_kind=None, outcome=None):
         if task["status"] != "cancelled":
             task["status"] = "needs_review" if step["status"] == "uncertain" else "completed" if _done(task) else "ready"
             _pause_at_boundary(task, step)
-        stale = task.pop("stale_previews", None) if task["status"] == "completed" else None
-        if stale:  # site-scene issue 13 (GK B P2): the plan's end cancels a denied card's live preview
+        # Site-scene issue 13 (GK B P2): the plan's next settled step, at the latest its end, tries
+        # again to cancel a denied card's preview whose own cancel did not take.
+        stale = task.pop("stale_previews", None)
+        if stale:
             stale_project = (RUN_CONTEXT.get() or PyPSAService.get_active_context()).project_uuid
         _save(path, task)
     if stale:
-        _cancel_previews([tuple(p) for p in stale], stale_project)
+        _keep_stale_previews(ticket[0], stale, _cancel_previews([tuple(p) for p in stale], stale_project))
     if task.get("run"):
         _advance_run(path)
         with _LOCK:

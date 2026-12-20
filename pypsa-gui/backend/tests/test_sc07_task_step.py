@@ -689,31 +689,61 @@ def test_a_deny_loop_ends_the_plan_at_the_reopen_cap(geo, session, monkeypatch, 
     assert session.task_id is None and status_of(args) == "cancelled" and spy == []
 
 
-def failed_cancel(session, monkeypatch, request_id):
-    """The Deny's own cancel raises (GK B P2): the reopen still goes on."""
+def failed_cancel(session, monkeypatch, request_id, how="raises"):
+    """The Deny's own cancel does not take (GK B P2): it raises, or leaves the preview ready.
+    The reopen still goes on."""
     real = chat.cancel
 
-    def raising(*a, **k):
-        raise RuntimeError("cancel unavailable")
+    def not_cancelled(site_id, proposal_id, **k):
+        if how == "raises":
+            raise RuntimeError("cancel unavailable")
+        return {"proposal_id": proposal_id, "status": "ready", "changed": False}
 
-    monkeypatch.setattr(chat, "cancel", raising)
+    monkeypatch.setattr(chat, "cancel", not_cancelled)
     task_id, args = denied_at_the_card(session, monkeypatch, request_id)
     monkeypatch.setattr(chat, "cancel", real)
     assert status_of(args) == "ready" and step(session, "prep", task_id)["status"] == "pending"
     return task_id, args
 
 
-def test_a_failed_deny_cancel_is_kept_out_of_resume_and_cancelled_with_the_plan(geo, session, monkeypatch):
-    task_id, args = failed_cancel(session, monkeypatch, "scene-deny-raise")
+@pytest.mark.parametrize("how", ["raises", "left_ready"])
+def test_a_failed_deny_cancel_is_kept_out_of_resume_and_cancelled_with_the_plan(geo, session, monkeypatch, how):
+    task_id, args = failed_cancel(session, monkeypatch, f"scene-deny-{how}", how)
     assert args["proposal_id"] not in json.dumps(tasks.resume_task(task_id), default=str)
     view = tasks.cancel_task(task_id)
     assert "previews_not_cancelled" not in view and status_of(args) == "cancelled"
 
 
-def test_a_failed_deny_cancel_is_cancelled_when_the_plan_completes(geo, session, monkeypatch, spy):
-    task_id, old = failed_cancel(session, monkeypatch, "scene-deny-raise-done")
+def test_a_failed_deny_cancel_is_cancelled_at_the_plans_next_step(geo, session, monkeypatch, spy):
+    task_id, old = failed_cancel(session, monkeypatch, "scene-deny-raise-next")
     new = prepared(session, monkeypatch)
+    assert status_of(old) == "cancelled" and "stale_previews" not in tasks._read(task_id)[1]
     tasks.continue_at_card(session, task_id)
     _, results, _ = dispatch(session, monkeypatch, "site_scene_apply", new, "approve")
     assert not results[-1].get("is_error") and spy == [new["proposal_id"]]
-    assert tasks._read(task_id)[1]["status"] == "completed" and status_of(old) == "cancelled"
+    assert tasks._read(task_id)[1]["status"] == "completed"
+
+
+def test_a_cancel_that_fails_again_stays_kept_for_cancel_task(geo, session, monkeypatch):
+    task_id, old = failed_cancel(session, monkeypatch, "scene-deny-raise-twice")
+    real = chat.cancel
+    monkeypatch.setattr(chat, "cancel", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("still down")))
+    prepared(session, monkeypatch)
+    monkeypatch.setattr(chat, "cancel", real)
+    assert status_of(old) == "ready" and tasks._read(task_id)[1]["stale_previews"]
+    assert old["proposal_id"] not in json.dumps(tasks._view(tasks._read(task_id)[1]), default=str)
+    tasks.cancel_task(task_id)
+    assert status_of(old) == "cancelled"
+
+
+def test_a_deny_on_an_ended_plan_changes_nothing(geo, session, monkeypatch):
+    task = plan(request_id="scene-deny-ended", brief=BRIEF)
+    args = prepared(session, monkeypatch)
+    tasks.continue_at_card(session, task["task_id"])
+    path, stored = tasks._read(task["task_id"])
+    stored["status"] = "cancelled"
+    tasks._save(path, stored)
+    session.task_id = task["task_id"]  # a chat still bound to it
+    before = tasks._read(task["task_id"])[1]
+    assert tasks.reopen_prepare_after_denied_apply(session, args) is None
+    assert tasks._read(task["task_id"])[1] == before
