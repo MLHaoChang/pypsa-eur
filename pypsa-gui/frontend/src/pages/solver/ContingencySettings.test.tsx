@@ -168,4 +168,14 @@ describe('Normal and emergency events settings', () => {
     expect((screen.getByTestId('solver-contingency-add') as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByTestId('solver-contingency-at-max').textContent).toBe(AT_MAX)
   })
+
+  it('renders a draft without the field once, with no render loop', () => {
+    const patch = vi.fn()
+    const onError = vi.fn()
+    const { rerender } = render(<ContingencySettings draft={{} as SolverConfig} patch={patch} onError={onError} />)
+    rerender(<ContingencySettings draft={{} as SolverConfig} patch={patch} onError={onError} />)
+    expect(screen.getByTestId('solver-contingency-none')).toBeTruthy()
+    expect(onError.mock.calls).toEqual([[null]])
+    expect(patch).not.toHaveBeenCalled()
+  })
 })

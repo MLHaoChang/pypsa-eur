@@ -35,6 +35,8 @@ export const MAX_EVENTS = 20
 export const AT_MAX = `${MAX_EVENTS} events is the most a run takes.`
 
 type NumKey = 'frequency_per_year' | 'duration_h'
+// One empty list for a draft without the field, so the reset effect sees the same list on every render.
+const NONE: ContingencyScenario[] = []
 const NUM_KEYS: NumKey[] = ['frequency_per_year', 'duration_h']
 
 /** The name the engine gives an event (`scenarios_from_entries`): its own, else a common-cause group's, else its kind. */
@@ -90,13 +92,16 @@ export function ContingencySettings({ draft, patch, onError }: {
   patch: (p: Partial<SolverConfig>) => void
   onError?: (e: string | null) => void
 }) {
-  const events = draft.contingency_scenarios ?? []
+  const events = draft.contingency_scenarios ?? NONE
   // Typed text of a number field that does not parse, keyed `${row}:${field}`; it is never patched.
   const [typed, setTyped] = useState<Record<string, string>>({})
   // A list replaced from outside (Reset, a reload) drops the typed text of the old rows.
   const ours = useRef(events)
   useEffect(() => {
-    if (events !== ours.current) { ours.current = events; setTyped({}) }
+    if (events !== ours.current) {
+      ours.current = events
+      setTyped(t => (Object.keys(t).length ? {} : t))
+    }
   }, [events])
   const bad = Object.keys(typed).filter(k => Number(k.split(':')[0]) < events.length).sort(keyOrder)[0]
   const error = bad
