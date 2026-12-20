@@ -112,7 +112,7 @@ export default function ProductsTab() {
   if (view.isError) {
     // The whole view failed: never "nothing made" or "not solved".
     return <PageBody><p data-testid="products-unavailable" className="text-xs text-muted">
-      Products are not available: they could not be read for this solve. Try again in a moment.</p></PageBody>
+      The products could not be read. Try again in a moment.</p></PageBody>
   }
   if (view.isLoading) return <PageBody><p className="text-xs text-muted">Reading the products…</p></PageBody>
   // A process view not run (served only beside a cost that could not be read) is "not solved", never "no product".

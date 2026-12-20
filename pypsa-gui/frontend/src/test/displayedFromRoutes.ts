@@ -62,8 +62,8 @@ export function displayedFromRoutes(actual: typeof Displayed): typeof Displayed 
       },
       economics: async () => {
         const [assets, assetsState] = await part(() => resultsApi.getAssetEconomics())
-        if (assetsState === 'not_run') return null
         const [lcoh, lcohState] = await part(() => resultsApi.getLcoh())
+        if (assetsState === 'not_run' && lcohState === 'not_run') return null
         return { status: 'ok', data: { asset_economics: assets, lcoh },
           binding: binding('economics', { asset_economics_state: assetsState, lcoh_state: lcohState }) } as never
       },

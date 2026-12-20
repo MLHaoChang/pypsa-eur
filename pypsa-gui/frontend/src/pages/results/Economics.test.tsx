@@ -278,14 +278,14 @@ it('A5.2 S6b: an unreadable LCOH says so under the table, never hides as "no ele
   vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('500'))
   renderPage()
   await screen.findByText('Thermal')
-  expect(screen.getByTestId('economics-lcoh-unreadable').textContent).toContain('could not be read')
+  expect(screen.getByTestId('economics-lcoh-unreadable').textContent).toBe('The hydrogen cost could not be read. Try again in a moment.')
 })
 
 it('A5.2 S6b: unreadable asset economics say so and keep the LCOH readable on its own', async () => {
   vi.mocked(resultsApi.getAssetEconomics).mockRejectedValue(new Error('500'))
   vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('500'))
   renderPage()
-  expect((await screen.findByTestId('economics-assets-unreadable')).textContent).toContain('could not be read')
+  expect((await screen.findByTestId('economics-assets-unreadable')).textContent).toBe('The asset economics could not be read. Try again in a moment.')
   expect(screen.getByTestId('economics-lcoh-unreadable')).toBeTruthy()
   expect(screen.queryByText(/not solved|No results yet/i)).toBeNull()
 })
@@ -294,6 +294,15 @@ it('A5.2 S6b: a whole view that failed says it could not be read, never "not sol
   const { displayedResultsApi } = await import('../../api/displayedResults')
   const spy = vi.spyOn(displayedResultsApi, 'economics').mockRejectedValue(new Error('409'))
   renderPage()
-  expect((await screen.findByTestId('economics-unreadable')).textContent).toContain('could not be read')
+  expect((await screen.findByTestId('economics-unreadable')).textContent).toBe('The economics could not be read. Try again in a moment.')
   spy.mockRestore()
+})
+
+it('A5.2 S6b (GK B E1): asset economics not run beside a shown LCOH serve the LCOH, never "not solved" alone', async () => {
+  vi.mocked(resultsApi.getAssetEconomics).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ rows: [], total: null, currency: 'EUR' })
+  renderPage()
+  const root = await screen.findByTestId('results-view-economics')
+  expect(JSON.parse(root.getAttribute('data-result-binding') ?? '{}').asset_economics_state).toBe('not_run')
+  expect(screen.queryByTestId('economics-assets-unreadable')).toBeNull()
 })

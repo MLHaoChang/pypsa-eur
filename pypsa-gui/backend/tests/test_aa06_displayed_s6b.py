@@ -189,6 +189,7 @@ def test_economics_not_run_answers_204_with_its_results_state(
 ):
     stale = Response(status_code=204, headers={"X-Results-State": "out_of_date"})
     monkeypatch.setattr(results, "get_asset_economics", lambda: stale)
+    monkeypatch.setattr(results, "get_lcoh", _not_run)
     response = _get(client, "economics")
     assert response.status_code == 204
     assert response.headers["X-Results-State"] == "out_of_date"
@@ -509,3 +510,82 @@ def test_a_204_carries_the_gate_parts_results_state_never_another_parts(
     response = _get(client, "economics")
     assert response.status_code == 204
     assert "X-Results-State" not in response.headers
+
+
+# ── GK B (109) plan conditions E1–E4 ────────────────────────────────────────
+
+
+def test_assets_not_run_beside_a_shown_lcoh_serve_the_states_never_204(
+    client, solved, monkeypatch
+):
+    """E1: 204 only when every Economics part is not run."""
+    monkeypatch.setattr(results, "get_asset_economics", _not_run)
+    response = _get(client, "economics")
+    assert response.status_code == 200
+    binding = response.json()["binding"]
+    assert (binding["asset_economics_state"], binding["lcoh_state"]) == (
+        "not_run",
+        "shown",
+    )
+
+
+@pytest.mark.parametrize(
+    "served,state",
+    [
+        ({"available": False, "products": [], "process_units": []}, "not_run"),
+        # An error-shaped or partial payload is served as it is, never "not run".
+        ({"available": False, "error": "dispatch unreadable"}, "shown"),
+        (
+            {"available": False, "products": [{"bus": "x"}], "process_units": []},
+            "shown",
+        ),
+    ],
+)
+def test_only_the_routes_own_no_data_answer_is_not_run(
+    client, solved, monkeypatch, served, state
+):
+    """E2: `available: false` is "not run" only as the route's no-data branch
+    answers it; a raise is "unreadable" (the two states differ)."""
+    monkeypatch.setattr(results, "get_process_view", lambda: served)
+    assert _get(client, "products").json()["binding"]["process_view_state"] == state
+    monkeypatch.setattr(results, "get_process_view", _boom)
+    assert (
+        _get(client, "products").json()["binding"]["process_view_state"] == "unreadable"
+    )
+
+
+def test_the_routes_no_data_answer_is_the_one_the_view_maps():
+    from routers import results_displayed
+
+    assert results_displayed._PROCESS_VIEW_NOT_RUN == {
+        "available": False,
+        "products": [],
+        "process_units": [],
+    }
+
+
+def test_a_unit_basis_change_moves_the_binding_and_the_old_ack_is_refused(
+    client, solved
+):
+    """E3: the t basis (MWh per t on the product bus) is in the hashed
+    payloads; the currency is the constant "EUR" in all of them."""
+    _, ack = _issue(solved, "products")
+    before = ack["source_binding"]
+    solved.network.buses.loc["nh3", "mwh_per_t"] = 5.0
+    after = _get(client, "products").json()
+    assert after["data"]["process_view"]["products"][0]["production"]["t"] == (
+        pytest.approx(120.0 / 5.0)
+    )
+    for part in ("process_view", "lcoa"):
+        assert after["binding"][f"{part}_sha256"] != before[f"{part}_sha256"], part
+    _refused_409(client, _ack_body(ack), ack["action_id"])
+    for tab in TABS:
+        data = _get(client, tab).json()["data"]
+        assert data["lcoh"]["currency"] == "EUR"
+
+
+def test_both_tabs_bind_one_lcoh_for_one_run(client, solved):
+    """E4: the LCOH is read through the same function in both tabs."""
+    economics = _get(client, "economics").json()["binding"]
+    products = _get(client, "products").json()["binding"]
+    assert economics["lcoh_sha256"] == products["lcoh_sha256"]

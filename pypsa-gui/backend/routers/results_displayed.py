@@ -659,21 +659,27 @@ def economics_view() -> dict:
     per-asset table) and, under it, `/results/lcoh` (the electrolysers' LCOH
     section), both at their route defaults. Each part's state is bound; an
     LCOH that could not be read never reads as "no electrolysers". 204 only
-    when the asset economics are not run, as the tab then shows "not solved"."""
+    when both parts are not run (GK B E1): an LCOH shown beside asset
+    economics not run is served with its states."""
     from routers import results
 
     return _parts_bound(
         "economics",
         {"asset_economics": results.get_asset_economics, "lcoh": results.get_lcoh},
-        gate=("asset_economics",),
+        gate=("asset_economics", "lcoh"),
     )
 
 
+# `results.get_process_view`'s own no-data answer (nothing solved), exactly.
+_PROCESS_VIEW_NOT_RUN = {"available": False, "products": [], "process_units": []}
+
+
 def _process_view_not_run(parts, states) -> None:
-    """`/results/process_view` answers `{"available": false}` (not 204) when
-    nothing is solved: the same state as a 204, so the part reads "not_run"."""
-    view = parts["process_view"]
-    if isinstance(view, dict) and view.get("available") is False:
+    """`/results/process_view` answers exactly `_PROCESS_VIEW_NOT_RUN` (not
+    204) when nothing is solved: the same state as a 204, so the part reads
+    "not_run". Any other payload is kept as served; a raise is "unreadable"
+    (GK B E2)."""
+    if parts["process_view"] == _PROCESS_VIEW_NOT_RUN:
         parts["process_view"], states["process_view"] = None, "not_run"
 
 

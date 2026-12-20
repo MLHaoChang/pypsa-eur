@@ -164,7 +164,7 @@ it('A5.2 S6b: a whole view that failed says it could not be read, never "nothing
   const { displayedResultsApi } = await import('../../api/displayedResults')
   const spy = vi.spyOn(displayedResultsApi, 'products').mockRejectedValue(new Error('409'))
   mount()
-  expect((await screen.findByTestId('products-unavailable')).textContent).toContain('could not be read')
+  expect((await screen.findByTestId('products-unavailable')).textContent).toBe('The products could not be read. Try again in a moment.')
   expect(screen.queryByTestId('products-empty')).toBeNull()
   spy.mockRestore()
 })

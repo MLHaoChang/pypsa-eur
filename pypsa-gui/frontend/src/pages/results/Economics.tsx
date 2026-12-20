@@ -711,7 +711,7 @@ export default function Economics() {
     // The whole view failed: never "not solved" (GK B S1).
     return (
       <p data-testid="economics-unreadable" className="p-6 text-center text-xs text-muted">
-        Economics could not be read for this solve. Try again in a moment.
+        The economics could not be read. Try again in a moment.
       </p>
     )
   }
@@ -721,12 +721,16 @@ export default function Economics() {
     )
   }
   if (!payload) {
-    // Served only when the asset economics could not be read (a not-run part answers 204).
+    // The asset economics could not be read, or were not run beside an LCOH that was (GK B E1).
     return (
       <div data-testid="results-view-economics" {...bindingMark} className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm">
-        <p data-testid="economics-assets-unreadable" className="text-xs text-muted">
-          The asset economics could not be read for this solve. Try again in a moment.
-        </p>
+        {displayed.binding.asset_economics_state === 'unreadable'
+          ? (
+            <p data-testid="economics-assets-unreadable" className="text-xs text-muted">
+              The asset economics could not be read. Try again in a moment.
+            </p>
+          )
+          : <NotSolved what="Asset economics" why="They need its dispatch and bus prices." bare />}
         {lcohSection}
       </div>
     )
@@ -1312,7 +1316,7 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
     // GK B S1: an LCOH that could not be read is not "no electrolysers" (the section used to hide).
     return (
       <p data-testid="economics-lcoh-unreadable" className="text-xs text-muted">
-        The hydrogen cost (LCOH) could not be read for this solve. Try again in a moment.
+        The hydrogen cost could not be read. Try again in a moment.
       </p>
     )
   }

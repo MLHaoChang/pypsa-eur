@@ -127,8 +127,8 @@ Re-audit done case by case; results are in "Done (evidence)" and "Remaining scop
 Still `browser_mounted_view` after S6a: economics and products (bound in S6b, below), then the campus and GridSpine study-run tabs, and Investment, asset and reports.
 
 **S6b (2026-12-20, branch `claude/aa06-s6b-economics-products`).** Economics and Products now ACK as `browser_displayed_data`. Each view is in `routers/results_displayed.py` (`economics_view`, `products_view`) with its adapter in `harness/displayed_adapters.py`; the tests are in `tests/test_aa06_displayed_s6b.py`.
-- **Economics.** Two parts, the asset economics and the LCOH section, each bound by hash and state. 204 only when the asset economics are not run. A failed LCOH read says so under the table (it used to hide), and a failed view says "could not be read" (it used to read as not solved).
-- **Products.** Three parts, the process view (`available: false` is "not run"), the LCOH and the LCOA. 204 only when all three are not run; every part unreadable is served with its states.
+- **Economics.** Two parts, the asset economics and the LCOH section, each bound by hash and state. 204 only when both are not run (GK B E1). A failed LCOH read says so under the table (it used to hide), and a failed view says "could not be read" (it used to read as not solved).
+- **Products.** Three parts, the process view (only the route's own no-data answer is "not run", GK B E2), the LCOH and the LCOA. 204 only when all three are not run; every part unreadable is served with its states.
 - **Words.** A `get_results` read of `asset_economics` or `lcoh` names that Economics part; a `get_process_view` read names only Products' process view. No read claims Products' LCOH or LCOA.
 - **Run changed.** `economics_run_changed`, `products_run_changed` (409), including a same-input network copy swapped in mid-read.
 Still `browser_mounted_view`: the campus and GridSpine study-run tabs, and Investment, asset and reports. Exports stays unbound (below).
