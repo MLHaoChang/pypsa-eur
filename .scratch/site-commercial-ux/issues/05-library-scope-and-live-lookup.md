@@ -160,5 +160,6 @@ PR4c is split into three PRs (PR-SIZE-1; plan §12): PR4c1, the tool; PR4c2, adm
 - K12: the admin page (UX (57) plan GO, its points 1–6) and the route-parity fragment move to PR4c2b, after the backend lands.
 - LG-19 "no widening" (above): PR4c2 takes it. `test_live_fetch_admin.py::test_a_fetched_page_cannot_widen_live_lookup` fetches a page whose text asks to turn live lookup on, add a host and raise the budget, and shows the switches, hosts, caps and tool list unchanged.
 - Follow-ups (GK B (109) nits at #3002): a link the full store refuses is dropped from the result with no audit row of its own (availability only); a suspend writes its `changed` row with the super-admin's own org id (or none), so an org's audit read does not show another org's suspend. The Admin page should read the deployment state for that.
+- Follow-up (Security nit at #3002): on a write that fails closed, any database error reads as `live_fetch_audit_failed`; a separate kind for a failed setting write would say more.
 - Left: PR4c1 follow-ups 3 and 5; 4 goes to PR4c3. Admin settings are not shown in local mode (routes refused there).
 
