@@ -219,10 +219,10 @@ export function ContingencySettings({ draft, patch, onError }: {
               <label key={k} className="flex flex-col gap-1">
                 <span className="text-[10px] text-muted">{LABELS[k]}</span>
                 <input type="number" step="any" data-testid={`solver-contingency-${k}`}
-                  value={shown(k)} placeholder={common ? "Group's rate" : undefined}
+                  value={shown(k)} placeholder={common ? 'From group' : undefined}
                   aria-invalid={typed[`${i}:${k}`] !== undefined ? true : undefined}
                   onChange={ev => num(i, k, ev.target.value, !!ev.target.validity?.badInput)}
-                  className={`w-24 font-mono ${field}`} />
+                  className={`w-28 font-mono ${field}`} />
               </label>
             ))}
             <label className="flex flex-col gap-1">
