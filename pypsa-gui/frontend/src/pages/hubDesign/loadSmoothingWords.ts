@@ -1,6 +1,6 @@
 /** Words and figures for the step-2 load card (study-chain 09). Public grid-code and generic engineering terms only. */
 import { ownerWord } from '../../catalogue/fieldWords'
-import type { DcHiresSettings, DcLoadSmoothing, SmoothingRequirement } from '../../api/campusElectrical'
+import type { DcHiresSettings, DcLoadSmoothing, SmoothingRequirement, TorsionalRow } from '../../api/campusElectrical'
 import { MIX_FIELDS, MIX_SPEC_KEY, UTILISATION_OPTIONS, type DcUtilisation } from './dcLoadForm'
 
 export type CurrentSmoothing = Extract<DcLoadSmoothing, { state: 'current' }>
@@ -93,7 +93,8 @@ const FILTER_WORDS: Record<string, string> = { lowpass: 'Low-pass', band: 'Band-
 export const isAssumedSource = (source: string) => source.toLowerCase().startsWith('assumed')
 
 /** A controller setting's name: the one word list the read-only table and the settings form both use. */
-export const smoothingLabel = (key: string): string => SETTING_LABELS[key] ?? ownerWord(key, 'StorageUnit') ?? key
+export const smoothingLabel = (key: string): string =>
+  key === 'torsional_shaping' ? 'Shape the load around shaft-oscillation bands' : SETTING_LABELS[key] ?? ownerWord(key, 'StorageUnit') ?? key
 
 /** The settings Expert lists, in the order the run's controller reads them. */
 export const SETTING_LABELS: Record<string, string | null> = {
@@ -170,3 +171,33 @@ export const LOAD_FIELD_LABELS: Record<string, string> = {
   noise_share: 'Noise (share of IT load)', noise_corr_s: 'Noise correlation time (s)',
 }
 export const FILTER_OPTION_WORDS = FILTER_WORDS
+
+// -- shaft oscillation (torsional bands, DC study-chain 08) --------------------------------------------------------
+
+export const TORSIONAL_TITLE = 'Shaft oscillation'
+export const TORSIONAL_HINT = 'Each band is a frequency range where load swings could excite a generator shaft. The battery takes that content so the connection point stays within the limit.'
+export const SHAPING_TOGGLE_HINT = 'When on, the battery also takes the load content inside the grid study\'s shaft-oscillation bands.'
+export const TORSIONAL_STATE_WORDS: Record<TorsionalRow['state'], string> = {
+  pass: 'Within limit', pass_shaped: 'Within limit after shaping', fail: 'Over limit',
+  emt: 'Needs a detailed (EMT) study', not_evaluated: 'Not checked',
+}
+export const TORSIONAL_ASSUMED_WORDS: Record<string, string> = { eps: 'oscillation tolerance', clearance: 'frequency clearance' }
+
+/** Guided's one line under the requirement rows, from the same rows Expert's table lists. Nothing without bands.
+ *  Never a green claim over a band that fails or was not checked. */
+export function torsionalLine(rows: TorsionalRow[] | undefined): string | null {
+  if (!rows || rows.length === 0) return null
+  const assumed = rows.some(r => (r.assumed ?? []).length > 0) ? ' Some limits rest on assumed values.' : ''
+  if (rows.some(r => r.state === 'fail'))
+    return `A shaft-oscillation limit is still exceeded after shaping. Add battery power or smooth the load profile further, then run again.${assumed}`
+  if (rows.some(r => r.state === 'emt' || r.state === 'not_evaluated'))
+    return `Not every shaft-oscillation band could be checked. A detailed (EMT) study or a finer load profile is needed for the rest.${assumed}`
+  if (rows.some(r => r.state === 'pass_shaped')) return `Shaped to avoid shaft oscillation in every checked band.${assumed}`
+  return `Every shaft-oscillation band is within its limit without shaping.${assumed}`
+}
+
+/** The band cell under the "Band (Hz)" header: no unit repeated. "9.5 (8.5 to 10.5)", or "8.5 to 10.5" with no mode. */
+export function torsionalBandText(r: TorsionalRow): string {
+  const band = `${num(r.f_lo_hz, 3)} to ${num(r.f_hi_hz, 3)}`
+  return r.mode_hz == null ? band : `${num(r.mode_hz, 3)} (${band})`
+}

@@ -104,8 +104,8 @@ def test_a_square_step_reads_its_analytic_fundamental():
     [
         (2.0, DT, None),  # 1/T = 0.5 Hz = c/2: resolved, the edge included
         (1.9, DT, "frequency resolution"),  # 1/T just above c/2
-        (120.0, 1 / 16.4, "Nyquist"),  # upper edge 8.2 Hz exactly at Nyquist
-        (120.0, 0.1, "Nyquist"),
+        (120.0, 1 / 16.4, "highest frequency"),  # upper edge 8.2 Hz exactly at Nyquist
+        (120.0, 0.1, "highest frequency"),
     ],
 )
 def test_a_band_the_window_cannot_resolve_is_not_evaluated(seconds, dt, why):
@@ -377,6 +377,47 @@ def test_generate_and_store_with_bands_makes_a_current_run_with_its_rows(tmp_pat
     assert S._rows_readable(m["torsional"])
 
 
+def test_the_state_view_carries_the_bands_and_rows_only_for_a_run_made_on_bands(
+    tmp_path, hires, monkeypatch
+):
+    """DC 08 PR 2: the step-2 view hands the UI the manifest's rows; a run without bands keeps its keys."""
+    from services.solver import load_smoothing_view as V
+
+    n = _network()
+    band = dict(BAND, f_lo_hz=1.2, mode_hz=1.5, f_hi_hz=1.8, clearance_hz=0.3)
+    monkeypatch.setattr(V, "project_spec", lambda _d: _spec())
+    monkeypatch.setattr(
+        V,
+        "_hires",
+        lambda _d: {
+            "windows": [{"snapshot": "s", "event": "e", "resolution_s": 0.1}] * 1
+        },
+    )
+    _meta(tmp_path, [band])
+    _store_with_bands(tmp_path, hires, n, [band])
+    manifest = S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
+    monkeypatch.setattr(
+        V, "current_manifest", lambda *a, **k: ("current", manifest, None)
+    )
+    monkeypatch.setattr(V, "_unchanged", lambda *a, **k: None)
+    monkeypatch.setattr(
+        V,
+        "_hires",
+        lambda _d: {
+            "windows": [
+                {"snapshot": "s", "event": "e", "resolution_s": 0.1, "focus_s": None}
+            ]
+            * len(manifest["windows"])
+        },
+    )
+    out = V.state_view(tmp_path, n, RAMP, timezone=None)
+    assert out["bands"] == [band] and out["torsional"] == manifest["torsional"]
+    bare = {k: v for k, v in manifest.items() if k not in ("bands", "torsional")}
+    monkeypatch.setattr(V, "current_manifest", lambda *a, **k: ("current", bare, None))
+    out = V.state_view(tmp_path, n, RAMP, timezone=None)
+    assert "bands" not in out and "torsional" not in out
+
+
 def test_project_torsional_states(tmp_path, monkeypatch):
     from services.solver import load_smoothing_view as V
 
@@ -631,15 +672,21 @@ def test_a_loop_without_a_sourced_cut_has_no_cut_sources_key():
     }
 
 
-# -- the settings form and the stored block are unchanged until the UI follow-up ---------------------------------
+# -- the settings form lists the toggle; the stored block keeps its bytes -----------------------------------------
 
 
-def test_the_settings_view_hides_the_toggle_and_a_save_keeps_its_bytes(tmp_path):
+def test_the_settings_view_lists_the_toggle_and_a_save_keeps_its_bytes(tmp_path):
     from services import dc_hires_settings as D
 
     view = D.settings_view(tmp_path, None)
-    assert "torsional_shaping" not in view["defaults"]["smoothing"]
-    assert "torsional_shaping" not in view["bounds"]["smoothing"]
+    assert view["defaults"]["smoothing"]["torsional_shaping"] is True
+    assert view["smoothing"]["torsional_shaping"] is True
+    assert view["bounds"]["smoothing"]["torsional_shaping"] == {
+        "nullable": False,
+        "boolean": True,
+    }
+    assert "boolean" not in view["bounds"]["smoothing"]["filter"]
+    assert view["torsional_bands"] is False  # no grid study: nothing to shape
     from models.dc_hires_spec import HiresLoadSettings
 
     assert (
@@ -709,13 +756,16 @@ def test_an_unread_resonance_reads_its_reason():
         "not_evaluated",
         L.RESONANCE_UNREAD,
     )
-    # the band's own note wins (the grid study's wording); a missing note reads empty, never None
+    # the row's reason is this module's sentence, never the grid study's fragment (UX 57), whatever the note
     sizes = [(DT, 12000)]
     assert L.band_gate(dict(BAND, resonance_unread=True, note="why"), sizes) == (
         "not_evaluated",
-        "why",
+        L.RESONANCE_UNREAD,
     )
-    assert L.band_gate(dict(BAND, emt=True, note=None), sizes) == ("emt", "")
+    assert L.band_gate(dict(BAND, emt=True, note=None), sizes) == (
+        "emt",
+        L.EMT_NEEDED,
+    )
 
 
 @pytest.mark.parametrize(
@@ -773,13 +823,44 @@ def test_the_band_stop_starts_in_steady_state():
     assert np.allclose(out, 37.0, atol=1e-9)
 
 
-def test_a_band_carries_its_note_as_the_reason():
+def test_a_row_reason_is_a_whole_sentence_without_setting_keys_or_study_fragments():
+    """UX 57: the Expert table shows the reason as written. Pinned literally."""
+    assert L.NOT_SHAPED == (
+        "Shaping is switched off, so this band's oscillation reaches the connection point."
+    )
+    assert L.STILL_ABOVE == (
+        "Even after shaping, the connection point still exceeds this band's limit. "
+        "The ramp limit or the battery's charge recovery brings the oscillation back."
+    )
+    assert L.EMT_NEEDED == (
+        "A sub-synchronous resonance lies close to this band, so a detailed (EMT) study is needed. "
+        "This check cannot judge it."
+    )
+    for text in (
+        L.NOT_SHAPED,
+        L.STILL_ABOVE,
+        L.EMT_NEEDED,
+        L.NO_LIMIT_ROW,
+        L.NO_SHARE,
+        L.RESONANCE_UNREAD,
+    ):
+        assert text[0].isupper() and text.endswith(".")
+        assert "torsional_shaping" not in text and "PoC" not in text
+    why = L.resolvable(dict(BAND, clearance_hz=1.0), DT, 100)
+    assert why.startswith("The load profile's frequency resolution (")
+    assert why.endswith("Use a longer window.")
+    assert L.shapeable(dict(BAND, f_lo_hz=0.0), DT) == (
+        "This band reaches 0 Hz, so shaping cannot remove it."
+    )
+
+
+def test_a_band_with_no_study_row_reads_the_fixed_reason_not_the_studys_note():
     rows = _run(
         _square(7.0, 4.0),
         SmoothingSettings(cutoff_hz=0.05),
         [dict(BAND, machine="R", basis="no_row", limit_mw=None, note="no row here")],
     ).torsional
-    assert rows[0]["reason"] == "no row here"
+    assert rows[0]["reason"] == L.NO_LIMIT_ROW
 
 
 def test_a_sourced_cut_looser_than_the_merged_one_is_not_named():

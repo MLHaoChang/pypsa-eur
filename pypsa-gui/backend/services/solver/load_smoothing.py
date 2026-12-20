@@ -152,9 +152,12 @@ def _nyquist(f: float, dt: float, name: str) -> None:
 def shapeable(band: dict, dt: float) -> str | None:
     """Why the band-stop cannot be built for ``band`` at ``dt`` s, or None when it can."""
     if not band["f_lo_hz"] > 0:
-        return "the band reaches 0 Hz: no band-stop below it"
+        return "This band reaches 0 Hz, so shaping cannot remove it."
     if band["f_hi_hz"] >= 0.5 / dt:
-        return f"the band's upper edge {band['f_hi_hz']:g} Hz is at or above the window's Nyquist {0.5 / dt:g} Hz"
+        return (
+            f"This band's upper edge ({band['f_hi_hz']:g} Hz) is at or above the highest frequency the load "
+            f"profile resolves ({0.5 / dt:g} Hz). Use a finer resolution."
+        )
     return None
 
 
@@ -404,13 +407,17 @@ def smooth_windows(
 
 # -- torsional bands (DC study-chain 08) -------------------------------------------------------------------------
 
-NOT_SHAPED = "torsional_shaping is off: the band's content reaches the PoC"
-STILL_ABOVE = "the shaped PoC still exceeds the band's limit (the ramp limiter or the recovery term puts it back)"
-
-
-RESONANCE_UNREAD = (
-    "a sub-synchronous series resonance has no readable complement frequency"
+# The reasons a row shows (step 2's band table reads them as written): whole sentences, no setting keys.
+NOT_SHAPED = (
+    "Shaping is switched off, so this band's oscillation reaches the connection point."
 )
+STILL_ABOVE = "Even after shaping, the connection point still exceeds this band's limit. The ramp limit or the battery's charge recovery brings the oscillation back."
+EMT_NEEDED = "A sub-synchronous resonance lies close to this band, so a detailed (EMT) study is needed. This check cannot judge it."
+NO_LIMIT_ROW = "The grid study gives no limit for this band, so it was not checked."
+NO_SHARE = "This machine takes no share of the oscillation, so no limit applies."
+
+
+RESONANCE_UNREAD = "A sub-synchronous series resonance has no readable complement frequency, so this band was not checked."
 
 
 def segment_samples(clearance_hz: float, dt: float) -> int:
@@ -451,15 +458,14 @@ def band_gate(band: dict, sizes) -> tuple[str, str] | None:
       resolve the band (`resolvable`);
     * ``pass``: no limit (UIF 0: the machine takes no share).
     """
-    note = band.get("note") or ""
     if band.get("emt"):
-        return "emt", note
+        return "emt", EMT_NEEDED
     if band.get("resonance_unread"):
-        return "not_evaluated", note or RESONANCE_UNREAD
+        return "not_evaluated", RESONANCE_UNREAD
     if band.get("basis") == "no_row":
-        return "not_evaluated", note
+        return "not_evaluated", NO_LIMIT_ROW
     if band.get("limit_mw") is None:
-        return "pass", note
+        return "pass", NO_SHARE
     why = next((r for dt, n in sizes if (r := resolvable(band, dt, n))), None)
     return None if why is None else ("not_evaluated", why)
 
@@ -469,7 +475,10 @@ def resolvable(band: dict, dt: float, n: int) -> str | None:
     frequency resolution 1/T must be at most half the clearance and the upper edge below Nyquist."""
     df, half = 1.0 / (n * dt), band["clearance_hz"] / 2.0
     if df > half:
-        return f"the window's frequency resolution {df:g} Hz is coarser than half the clearance ({half:g} Hz)"
+        return (
+            f"The load profile's frequency resolution ({df:g} Hz) is too coarse to measure this band "
+            f"(it must be within {half:g} Hz, half the clearance). Use a longer window."
+        )
     return shapeable(band, dt)
 
 
@@ -501,7 +510,7 @@ def torsional_rows(
                 "assumed",
             )
         }
-        row.update(before_mw=None, after_mw=None, reason=band.get("note") or "")
+        row.update(before_mw=None, after_mw=None, reason="")
         gate = band_gate(band, [(w.resolution_s, len(w.load_mw)) for w in windows])
         if gate is not None:
             row["state"], row["reason"] = gate
