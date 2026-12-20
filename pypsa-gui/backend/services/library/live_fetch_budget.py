@@ -441,9 +441,7 @@ class Budget:
         return self._run(reservation.org_id, None, body)
 
 
-def check_org_caps(
-    max_requests: int | None, max_bytes: int | None, caps: Caps
-) -> None:
+def check_org_caps(max_requests: int | None, max_bytes: int | None, caps: Caps) -> None:
     """A cap is a positive whole number at most the deployment's, or None."""
     for value, ceiling in (
         (max_requests, caps.org_requests),

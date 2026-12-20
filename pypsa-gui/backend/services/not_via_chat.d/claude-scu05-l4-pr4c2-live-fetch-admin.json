@@ -11,7 +11,9 @@
     "lookup",
     "allowlist",
     "killswitch",
-    "tariffhost"
+    "tariffhost",
+    "fetch",
+    "budget"
    ],
    "routes": [
     [
@@ -42,7 +44,7 @@
   }
  ],
  "goals": {
-  "Turn on live lookup for my organization": "live_lookup_admin",
+  "Turn on live lookup": "live_lookup_admin",
   "Add a tariff website to live lookup": "live_lookup_admin",
   "Raise the live fetch budget": "live_lookup_admin"
  }
