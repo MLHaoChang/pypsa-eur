@@ -39,6 +39,9 @@ class SmoothingSettings(BaseModel):
     #: load-side unit's, else 0.1-0.9 (assumed). Give both or neither.
     soc_min_pu: Finite | None = Field(default=None, ge=0, lt=1)
     soc_max_pu: Finite | None = Field(default=None, gt=0, le=1)
+    #: DC study-chain 08: when the campus's grid study gives torsional bands, a band-stop on each band shapes
+    #: the PoC target so the battery takes that content (``load_smoothing``). Without bands it changes nothing.
+    torsional_shaping: bool = True
 
     @model_validator(mode="after")
     def _ordered(self) -> SmoothingSettings:
