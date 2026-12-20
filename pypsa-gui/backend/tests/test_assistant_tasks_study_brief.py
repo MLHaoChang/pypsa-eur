@@ -531,19 +531,21 @@ def test_sc08_run_waits_for_the_edits_verified_receipt_and_names_its_limit(sessi
     assert tasks.begin_step(session, 'run_simulation', {}) is None  # not the next step: never run as one
 
 
-@pytest.mark.parametrize('ask', ['three-cases', 'commercial'])
+@pytest.mark.parametrize('ask', ['three-cases', 'commercial', 'reliability'])
 def test_sc10_cases_execution_cannot_run_are_refused(session, baseline, ask):
     steps = [{'id': 'exp', 'tool': 'start_experiment', 'args': {
-        'title': 'Cases', 'request_id': 'sc10', 'domain': 'commercial' if ask == 'commercial' else 'network',
+        'title': 'Cases', 'request_id': 'sc10', 'domain': ask if ask in ('commercial', 'reliability') else 'network',
         'cases': [{'id': 'a', 'changes': []}]}}]
     plan = brief(steps)
     if ask == 'three-cases':
         plan['cases'] = [{'name': n} for n in ('Base', 'Battery', 'Bigger connection')]
-    kind = 'experiment_domain_unsupported' if ask == 'commercial' else 'brief_cases_not_runnable'
+    kind = 'experiment_domain_unsupported' if ask != 'three-cases' else 'brief_cases_not_runnable'
     detail = refused(kind, chat_tools.start_task, title='Cases', request_id='sc10-' + ask,
                      steps=steps, brief=plan)
     if ask == 'commercial':  # live-voice 10 PR1: the typed reason, before the case-count rule
         assert 'no isolated commercial recalculation' in detail['message']
+    elif ask == 'reliability':  # live-voice 10 PR2
+        assert 'no isolated path applies a reliability setting change' in detail['message']
     else:
         assert 'one or two network cases' in detail['message'] and 'follow-up brief' in detail['message']
     assert not (baseline[2] / 'assistant_tasks').exists() or not list((baseline[2] / 'assistant_tasks').glob('*.json'))
