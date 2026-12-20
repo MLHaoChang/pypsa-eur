@@ -5,6 +5,9 @@ import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 import Economics from './Economics'
 
+// A5.2 S6b: the tab reads one bound view; it is built from the per-route mocks below.
+vi.mock('../../api/displayedResults', async (orig) =>
+  (await import('../../test/displayedFromRoutes')).displayedFromRoutes(await orig()))
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
   return {
@@ -258,4 +261,39 @@ it('says LCOE and capture price do not apply when nothing was dispatched, rather
     expect(within(tile).getByText('Nothing was dispatched in this window.')).toBeTruthy()
     expect(within(tile).queryByText('—')).toBeNull()
   }
+})
+
+// ── A5.2 S6b: one bound view, each part's state ─────────────────────────────
+
+it('A5.2 S6b: the tab root carries the bound view\'s binding with each part\'s state', async () => {
+  renderPage()
+  await screen.findByText('Thermal')
+  const root = screen.getByTestId('results-view-economics')
+  expect(root.getAttribute('data-result-tab')).toBe('economics')
+  const binding = JSON.parse(root.getAttribute('data-result-binding') ?? '{}')
+  expect([binding.view, binding.asset_economics_state, binding.lcoh_state]).toEqual(['economics', 'shown', 'shown'])
+})
+
+it('A5.2 S6b: an unreadable LCOH says so under the table, never hides as "no electrolysers"', async () => {
+  vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('500'))
+  renderPage()
+  await screen.findByText('Thermal')
+  expect(screen.getByTestId('economics-lcoh-unreadable').textContent).toContain('could not be read')
+})
+
+it('A5.2 S6b: unreadable asset economics say so and keep the LCOH readable on its own', async () => {
+  vi.mocked(resultsApi.getAssetEconomics).mockRejectedValue(new Error('500'))
+  vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('500'))
+  renderPage()
+  expect((await screen.findByTestId('economics-assets-unreadable')).textContent).toContain('could not be read')
+  expect(screen.getByTestId('economics-lcoh-unreadable')).toBeTruthy()
+  expect(screen.queryByText(/not solved|No results yet/i)).toBeNull()
+})
+
+it('A5.2 S6b: a whole view that failed says it could not be read, never "not solved"', async () => {
+  const { displayedResultsApi } = await import('../../api/displayedResults')
+  const spy = vi.spyOn(displayedResultsApi, 'economics').mockRejectedValue(new Error('409'))
+  renderPage()
+  expect((await screen.findByTestId('economics-unreadable')).textContent).toContain('could not be read')
+  spy.mockRestore()
 })

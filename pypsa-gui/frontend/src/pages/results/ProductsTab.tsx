@@ -2,18 +2,20 @@
 // SPDX-License-Identifier: MIT
 // Results › Capacity expansion › Costs & prices › Products (guided-results 09, R8): what the site makes, in the
 // product's own unit, how long its process units ran and what a kg of hydrogen or a tonne of ammonia cost. Every figure
-// is READ from `GET /results/process_view`, `GET /results/lcoh` and `GET /results/lcoa` (the report's sources); nothing
-// here prices a product. Other products show their output only: no read gives their cost per tonne yet.
+// is READ from `GET /results/process_view`, `GET /results/lcoh` and `GET /results/lcoa` (the report's sources), served
+// together as one bound view (`GET /results/displayed/products`, A5.2 S6b); nothing here prices a product. Other
+// products show their output only: no read gives their cost per tonne yet.
 import { useQuery } from '@tanstack/react-query'
 import Kpi from '../../components/Kpi'
 import { PageBody, PageSection } from '../../components/PageKit'
 import { resultsApi } from '../../api/simulation'
+import { displayedResultsApi } from '../../api/displayedResults'
+import NotSolved from './NotSolved'
 import type { ProcessProduct, ProcessUnit } from '../../api/types'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { fmtTonnage } from '../../utils/format'
 import { unitPrice } from '../../utils/money'
-import { Skeleton } from '../../components/Skeleton'
 import { productionTiles, productName } from './ProductionTiles'
 
 /** A process unit in the panel's words: "haber_bosch" reads "Haber bosch" (never the engine key). */
@@ -85,40 +87,51 @@ function CostTile({ testId, kg, multiPeriod }: { testId: string; kg: number; mul
 
 export default function ProductsTab() {
   const project = useUIStore(s => s.currentProject)
+  // A5.2 S6b: the process view, the hydrogen cost and the cost of ammonia come from one bound view, read together
+  // from one run, and the root carries its binding so a chat ACK proves these figures. Each part's state is bound:
+  // a part that could not be read keeps its own "could not be read" words, never "none made".
   const view = useQuery({
-    queryKey: nk(project, 'results', 'process_view'), queryFn: resultsApi.getProcessView, retry: false,
+    queryKey: nk(project, 'results', 'displayed', 'products'), queryFn: displayedResultsApi.products, retry: false,
   })
-  const lcoh = useQuery({
-    queryKey: nk(project, 'results', 'lcoh'), queryFn: resultsApi.getLcoh, retry: false,
-  })
-  const lcoa = useQuery({
-    queryKey: nk(project, 'results', 'lcoa'), queryFn: resultsApi.getLcoa, retry: false,
-  })
-  const products = view.data?.products ?? []
-  const units = view.data?.process_units ?? []
-  const h2Kg = lcoh.data?.total?.lcoh_eur_per_kg_h2
+  const displayed = view.data
+  const states = displayed?.binding
+  const lcohFailed = states?.lcoh_state === 'unreadable'
+  const lcoaFailed = states?.lcoa_state === 'unreadable'
+  const lcoa = displayed?.data.lcoa ?? undefined
+  const products = displayed?.data.process_view?.products ?? []
+  const units = displayed?.data.process_view?.process_units ?? []
+  const h2Kg = displayed?.data.lcoh?.total?.lcoh_eur_per_kg_h2
   const hasH2Product = products.some(isHydrogen)
   // The basis is the server's own: the lcoh total lists `by_period` only on a multi-period solve (never inferred here).
-  const multiPeriod = (lcoh.data?.total?.by_period?.length ?? 0) > 0
+  const multiPeriod = (displayed?.data.lcoh?.total?.by_period?.length ?? 0) > 0
+  const bindingMark = displayed
+    ? { 'data-result-tab': 'products', 'data-result-binding': JSON.stringify(displayed.binding) }
+    : {}
 
   if (view.isError) {
+    // The whole view failed: never "nothing made" or "not solved".
     return <PageBody><p data-testid="products-unavailable" className="text-xs text-muted">
-      Products are not available: the process view could not be read for this solve.</p></PageBody>
+      Products are not available: they could not be read for this solve. Try again in a moment.</p></PageBody>
   }
   if (view.isLoading) return <PageBody><p className="text-xs text-muted">Reading the products…</p></PageBody>
+  if (!displayed) return <NotSolved what="Products" why="They need its process units' dispatch." />
+  if (states?.process_view_state === 'unreadable') {
+    return <PageBody><div {...bindingMark}><p data-testid="products-unavailable" className="text-xs text-muted">
+      Products are not available: the process view could not be read for this solve.</p></div></PageBody>
+  }
   if (!products.length && !units.length) {
-    return <PageBody><p data-testid="products-empty" className="text-xs text-muted">This solve has no product the site makes.</p></PageBody>
+    return <PageBody><div {...bindingMark}><p data-testid="products-empty" className="text-xs text-muted">
+      This solve has no product the site makes.</p></div></PageBody>
   }
   return (
     <PageBody>
-      <div data-testid="products-tab" className="flex flex-col gap-5">
+      <div data-testid="products-tab" {...bindingMark} className="flex flex-col gap-5">
         {products.map(p => {
           const mine = units.filter(u => u.product_bus === p.bus)
           const out = averageOutput(p, mine.find(u => u.weighted_hours != null)?.weighted_hours)
           const tiles = productionTiles(p)
           const made = tiles.find(t => t.id === 'made')
-          const perTonne = isHydrogen(p) ? null : costPerTonne(p, lcoa.data, lcoa.isError)
-          const readingCost = lcoa.isLoading && isAmmonia(p)
+          const perTonne = isHydrogen(p) ? null : costPerTonne(p, lcoa, lcoaFailed)
           return (
             <PageSection key={p.bus} title={productName(p.carrier || p.bus)} hint="what the site makes">
               <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
@@ -140,22 +153,16 @@ export default function ProductsTab() {
                 {isHydrogen(p) && (h2Kg != null && Number.isFinite(h2Kg)
                   ? <CostTile testId={`products-${p.bus}-cost`} kg={h2Kg} multiPeriod={multiPeriod} />
                   : <Kpi testId={`products-${p.bus}-cost`} label="Hydrogen cost" value="" state="not_modelled"
-                      reason={lcoh.isError
+                      reason={lcohFailed
                         ? 'Not available: the hydrogen cost could not be read for this solve.'
                         : 'The solve has no hydrogen produced by an electrolyser, so no cost per kg.'} />)}
-                {readingCost && (
-                  <div role="status" aria-busy="true" data-testid={`products-${p.bus}-cost-loading`}>
-                    <span className="sr-only">Reading the cost of ammonia…</span>
-                    <Skeleton className="h-full min-h-[64px]" />
-                  </div>
-                )}
-                {!readingCost && perTonne && ('value' in perTonne
+                {perTonne && ('value' in perTonne
                   ? <Kpi testId={`products-${p.bus}-cost`} label="Cost of ammonia" value={perTonne.value} state="ready"
                       basis="whole horizon" hint={LCOA_HINT} />
                   : <Kpi testId={`products-${p.bus}-cost`} label="Cost of ammonia" value="" state="not_modelled"
                       reason={perTonne.reason} hint={perTonne.detail} />)}
               </div>
-              {!isHydrogen(p) && !perTonne && !readingCost && (
+              {!isHydrogen(p) && !perTonne && (
                 <p data-testid={`products-${p.bus}-no-cost`} className="mt-2 text-[11px] text-muted">
                   No cost per tonne is worked out for this product, so only what the solve made is shown.
                 </p>

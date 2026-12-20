@@ -1,4 +1,4 @@
-// Test helper (A5.2 S6a): the Summary, Lost load and FMEA tabs read one bound view each
+// Test helper (A5.2 S6a, S6b): the Summary, Lost load, FMEA, Economics and Products tabs read one bound view each
 // (`displayedResultsApi`). Tests written against the per-route reads keep mocking
 // `resultsApi.*`; this builds each bound view from those mocks, as the server's view reads
 // the same routes, so their rendering assertions stand unchanged. A null read is a part
@@ -59,6 +59,24 @@ export function displayedFromRoutes(actual: typeof Displayed): typeof Displayed 
         const worksheet = project ? await resultsApi.getWorksheet(project) : null
         return { status: 'ok', data: { fmea_modes: modes ?? null, worksheet: worksheet ?? null },
           binding: binding('fmea') } as never
+      },
+      economics: async () => {
+        const [assets, assetsState] = await part(() => resultsApi.getAssetEconomics())
+        if (assetsState === 'not_run') return null
+        const [lcoh, lcohState] = await part(() => resultsApi.getLcoh())
+        return { status: 'ok', data: { asset_economics: assets, lcoh },
+          binding: binding('economics', { asset_economics_state: assetsState, lcoh_state: lcohState }) } as never
+      },
+      products: async () => {
+        // The process view answers `available: false`, not 204, when nothing is solved: a part not run.
+        const [view, viewRead] = await part(() => resultsApi.getProcessView())
+        const unsolved = (view as { available?: boolean } | null)?.available === false
+        const [processView, viewState] = unsolved ? [null, 'not_run' as State] : [view, viewRead]
+        const [lcoh, lcohState] = await part(() => resultsApi.getLcoh())
+        const [lcoa, lcoaState] = await part(() => resultsApi.getLcoa())
+        if ([viewState, lcohState, lcoaState].every(s => s === 'not_run')) return null
+        return { status: 'ok', data: { process_view: processView, lcoh, lcoa },
+          binding: binding('products', { process_view_state: viewState, lcoh_state: lcohState, lcoa_state: lcoaState }) } as never
       },
     },
   }
