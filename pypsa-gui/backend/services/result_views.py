@@ -120,6 +120,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                 _r("get_results", result_kind="cost_breakdown")),
                guided_label="Summary",
                historical_section="results_summary",
+               verification="displayed_data",
                units="EUR, MWh",
                checked_profiles=("generator-dispatch/1", "network-linear-cost/1",
                                  "carrier-energy/1")),
@@ -263,6 +264,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                "demand that could not be served", "results",
                (_r("get_results", result_kind="lost_load"),),
                units="MWh, MW", checked_profiles=("lost-load/1",),
+               verification="displayed_data",
                card="capacity", sub_option="dispatch", card_tab="operation"),
     ResultView("adequacy", _RESULTS, "adequacy", "Adequacy",
                "loss-of-load expectation against the reliability target", "adequacy",
@@ -284,6 +286,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                (_r("get_adequacy_results", kind="fmea_modes"),),
                guided_label="FMEA",
                units="MW, h/a",
+               verification="displayed_data",
                card="reliability", sub_option="stress", card_tab="stress_fmea"),
     # Grid-to-process ticket 13: each grid risk in t/yr, then EUR/yr; the total an upper bound.
     ResultView("grid_risk", _RESULTS, "grid_risk", "Grid risk to production",
@@ -507,8 +510,10 @@ def list_result_views(exclude_shown: bool = False, card: str | None = None) -> d
             row["read"] = [r.call() for r in v.reads]
             if data == "available" and v.tab not in shown:
                 row["shows"] = v.shows
-            # With the reads: what an opened tab can prove it showed (A5.2).
-            if v.verification == "displayed_data":
+            # With a card's reads: what an opened tab can prove it showed (A5.2). Never in
+            # the plain listing, not even for a view of no card (Summary, A5.2 S6a), so its
+            # reader cannot take a partial claim for a full one.
+            if card is not None and v.verification == "displayed_data":
                 row["verification"] = v.verification
         if reason:
             row["reason"] = reason

@@ -419,11 +419,11 @@ def issued_view(ctx):
     owner = assurance_records.actor_id()
     turn = assurance.Turn(ChatSession(owner_user_id=owner), ctx)
     navigation.begin_turn(turn, 7)
-    # Summary is still a mounted view (no displayed-data adapter), so its ACK
-    # is the version-1 one these tests pin.
-    issued = navigation.issue(
-        turn, {"kind": "navigate", "panel_id": "results", "results_tab": "summary"}
-    )
+    # Investment is a mounted view (no displayed-data adapter, out of AA06's
+    # scope), so its ACK is the version-1 one these tests pin. Summary was the
+    # example until A5.2 S6a bound it.
+    target = {"kind": "navigate", "panel_id": "results", "results_tab": "investment"}
+    issued = navigation.issue(turn, target)
     body = {
         k: issued[k]
         for k in ("version", "action_id", "turn_id", "binding_generation", "target")
@@ -741,7 +741,7 @@ def test_navigation_stream_issues_ack_and_never_claims_unconfirmed_completion(
     frames = checked.run(
         [
             tool_turn(
-                "ui_open_panel", {"panel_id": "results", "results_tab": "summary"}
+                "ui_open_panel", {"panel_id": "results", "results_tab": "investment"}
             ),
             text_turn('{"schema_version":1,"blocks":[]}'),
         ],

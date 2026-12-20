@@ -1,0 +1,20 @@
+{
+  "kinds": {
+    "summary_run_changed": {
+      "surface": "inline",
+      "why": "GET /api/results/displayed/summary refuses with 409 when the run its results routes read (live, study or a kept run's copy, and its input fingerprint) changed between the first and last of its six reads, so it never binds two runs' figures as one (assistant assurance 06, A5.2 S6a, GK B (97)); the tab reads the view again, and the assistant reads again before naming a figure."
+    },
+    "lostload_run_changed": {
+      "surface": "inline",
+      "why": "GET /api/results/displayed/lostload refuses with 409 when the run changed between its lost-load and adequacy reads (assistant assurance 06, A5.2 S6a); the tab reads the view again, and the assistant reads again before naming a figure."
+    },
+    "fmea_run_changed": {
+      "surface": "inline",
+      "why": "GET /api/results/displayed/fmea refuses with 409 when the run or the project's FMEA worksheet changed while the modes were read, so the merged rows shown are one state (assistant assurance 06, A5.2 S6a); the tab reads the view again, and the assistant reads again before naming a row."
+    },
+    "window_out_of_range": {
+      "surface": "inline",
+      "why": "GET /api/results/displayed/lostload refuses with 422 a window index past the solved run's last snapshot, never serving it clipped or empty (assistant assurance 06, A5.2 S6a, GK B S2); the assistant names a window inside the solved snapshots."
+    }
+  }
+}

@@ -23,8 +23,10 @@ const extraTick = new WeakMap<Query, { running: boolean; extraAt?: number }>()
  *  share (A5, deferred spec 2026-09-28 §2.2): 2 s while the sweep runs, 2 s
  *  ONCE more on the first sample after it leaves `running` (that sample can
  *  still carry the partial rows while the finished ones land), then off. */
-export function fmeaModesRefetchInterval(q: Query): number | false {
-  const status = (q.state.data as { sweep_status?: string } | null | undefined)?.sweep_status
+export function fmeaModesRefetchInterval(q: Query,
+  modesOf: (data: unknown) => unknown = data => data): number | false {
+  // `modesOf`: where the modes sit in the query's data (FmeaTab's bound view nests them, A5.2 S6a).
+  const status = (modesOf(q.state.data) as { sweep_status?: string } | null | undefined)?.sweep_status
   if (status === 'running') {
     extraTick.set(q, { running: true })
     return 2000
