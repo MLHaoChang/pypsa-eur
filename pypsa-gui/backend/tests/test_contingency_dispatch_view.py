@@ -192,6 +192,7 @@ def test_odd_kinds_and_outaged_entries_read_as_plain_words(solved):
         "x",
         "xy",
         {"a": 1, "b": 2},
+        ["Link", 5],  # a name that is not text
     ]
     n.meta = {cd.META_KEY: rec}
     [ev] = V.read(n)["events"]
@@ -414,6 +415,18 @@ def test_a_malformed_record_keeps_its_shape(solved):
     assert out["scope"][V.NOT_MODELLED] == {"Store": ["s"], "Link": []}
     assert out["critical_loads"] == [("dc" * 100)[: V.NAME_CAP]]
     json.dumps(out)
+
+
+def test_a_list_at_its_cap_is_whole_not_truncated(solved):
+    n = copy.copy(solved)
+    rec = copy.deepcopy(solved.meta[cd.META_KEY])
+    rec["inputs"]["scenarios"][0]["outaged"] = [
+        ["Link", f"l{i}"] for i in range(V.LIST_CAP)
+    ]
+    n.meta = {cd.META_KEY: rec}
+    out = V.read(n)
+    assert len(out["events"][0]["outaged"]) == V.LIST_CAP
+    assert out["truncated"] is False
 
 
 def test_more_events_than_the_schema_takes_read_unreadable(solved):
