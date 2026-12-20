@@ -87,6 +87,7 @@ def test_the_record_reads_as_stored(solved):
     assert out["common_cause"] == []
     # Every disclosure in full (D7).
     assert out["scope"] == res["scope"]
+    assert out["truncated"] is False
 
 
 def test_each_event_reads_its_inputs_and_its_result(solved):
@@ -194,7 +195,7 @@ def test_odd_kinds_and_outaged_entries_read_as_plain_words(solved):
     ]
     n.meta = {cd.META_KEY: rec}
     [ev] = V.read(n)["events"]
-    assert ev["kind_label"] == V.OTHER_KIND
+    assert (ev["kind"], ev["kind_label"]) == (None, V.OTHER_KIND)
     assert ev["outaged"] == [
         {"kind": V.OTHER_ASSET, "name": "h2"},
         {"kind": "Unit", "name": "diesel"},
@@ -208,7 +209,15 @@ def test_an_empty_record_reads_no_events_and_the_common_cause_sources_as_stored(
             "inputs": {
                 "scenarios": None,
                 "critical_loads": None,
-                "common_cause": ["groups.json"],
+                "common_cause": [
+                    {
+                        "group": "g",
+                        "beta": 0.1,
+                        "members": {"gt1": [1.0, 2.0], "bad": "x", 5: [1.0]},
+                        "x": 1,
+                    },
+                    "junk",
+                ],
             },
             "result": {},
         }
@@ -216,8 +225,17 @@ def test_an_empty_record_reads_no_events_and_the_common_cause_sources_as_stored(
     out = V.read(n)
     assert (out["on"], out["readable"], out["events"]) == (True, True, [])
     assert out["critical_loads"] == []
-    assert out["common_cause"] == ["groups.json"]
-    assert out["normal_cost"] is None and out["scope"] == {}
+    assert out["common_cause"] == [
+        {"group": "g", "beta": 0.1, "members": {"gt1": [1.0, 2.0], "bad": []}}
+    ]
+    assert out["normal_cost"] is None
+    assert out["scope"] == {
+        "coverage": None,
+        "normal_stage": None,
+        "network": None,
+        "time_base": None,
+        "not_modelled_not_credited": {"Store": [], "Link": []},
+    }
 
 
 def test_odd_stored_shapes_read_unknown_never_a_crash_or_letters():
@@ -348,3 +366,135 @@ def test_any_other_failure_is_not_swallowed(client, monkeypatch, solved):
     monkeypatch.setattr(V, "read", boom)
     with pytest.raises(KeyError):
         client.get(URL)
+
+
+# ── GK B (109) D2: a saved network's meta is file content ─────────────────────
+
+
+def test_a_malformed_record_keeps_its_shape(solved):
+    """Unknown keys go, wrong types read None, lists and texts are capped and the cut is said."""
+    n = copy.copy(solved)
+    rec = copy.deepcopy(solved.meta[cd.META_KEY])
+    rec["evil"] = {"x": 1}
+    rec["result"]["evil"] = [1] * 10
+    rec["result"]["objective"] = "5"  # text is not a number
+    spec = rec["inputs"]["scenarios"][0]
+    spec["extra"] = "x"
+    spec["outaged"] = [["Link", f"l{i}"] for i in range(10_000)]
+    rec["result"]["scenarios"]["grid_loss"]["extra"] = {"nested": [1, {"deep": 2}]}
+    rec["result"]["scope"]["coverage"] = {"nested": "junk"}
+    rec["result"]["scope"]["network"] = "x" * 10_000
+    rec["result"]["scope"]["evil"] = "y"
+    rec["result"]["scope"]["not_modelled_not_credited"] = {
+        "Store": ["s", 1, None],
+        "Bus": ["b"],
+    }
+    rec["inputs"]["critical_loads"] = ["dc" * 100]
+    n.meta = {cd.META_KEY: rec}
+    out = V.read(n)
+    assert "evil" not in out and out["objective"] is None
+    [ev] = out["events"]
+    assert set(ev) == {
+        "name",
+        "kind",
+        "kind_label",
+        "frequency_per_year",
+        "duration_h",
+        "outaged",
+        "weight",
+        "cost",
+        "covered",
+        "served_share",
+        "expected_shortfall_mwh_per_yr",
+    }
+    assert len(ev["outaged"]) == V.LIST_CAP and out["truncated"] is True
+    assert out["scope"]["coverage"] is None
+    assert len(out["scope"]["network"]) == V.TEXT_CAP
+    assert set(out["scope"]) == set(V.SCOPE_TEXTS) | {V.NOT_MODELLED}
+    assert out["scope"][V.NOT_MODELLED] == {"Store": ["s"], "Link": []}
+    assert out["critical_loads"] == [("dc" * 100)[: V.NAME_CAP]]
+    json.dumps(out)
+
+
+def test_more_events_than_the_schema_takes_read_unreadable(solved):
+    n = copy.copy(solved)
+    rec = copy.deepcopy(solved.meta[cd.META_KEY])
+    rec["inputs"]["scenarios"] = rec["inputs"]["scenarios"] * (V.MAX_EVENTS + 1)
+    n.meta = {cd.META_KEY: rec}
+    assert V.read(n)["readable"] is False
+    rec["inputs"]["scenarios"] = rec["inputs"]["scenarios"][: V.MAX_EVENTS]
+    assert len(V.read(n)["events"]) == V.MAX_EVENTS
+
+
+# ── GK B (109) D3: the solve's basis ──────────────────────────────────────────
+
+
+def test_the_route_reads_the_solves_inputs_not_an_edited_setting(client, solved):
+    """The events come from the stored record, never from today's solver config."""
+    import routers.simulation as sim_router
+
+    install_network_into_backend(solved)
+    sim_router._state["solver_config"] = _cfg(
+        contingency_scenarios=[
+            {"kind": "unit_trip", "frequency_per_year": 3.0, "duration_h": 1.0}
+        ]
+    )
+    [ev] = client.get(URL).json()["events"]
+    assert (ev["name"], ev["frequency_per_year"], ev["duration_h"]) == (
+        "grid_loss",
+        1.0,
+        8.0,
+    )
+
+
+def test_the_route_serves_the_kept_copy_of_an_out_of_date_run(
+    client, monkeypatch, solved
+):
+    import dataclasses
+
+    import routers.results as R
+    from services import solve_snapshot
+    from services.solve_snapshot import _copy
+
+    cfg = _cfg(contingency_scenarios=[GRID_LOSS])
+    install_network_into_backend(_site())
+    snap = _copy(solved)
+    snap.meta[solve_snapshot.CFG_KEY] = json.dumps(dataclasses.asdict(cfg), default=str)
+    snap.meta[solve_snapshot.BACKUP_KEY] = json.dumps(
+        solve_snapshot._backup(solved, cfg)
+    )
+    monkeypatch.setattr(R, "_dispatch_ready", lambda n: False)
+    monkeypatch.setattr(solve_snapshot, "for_stale_run", lambda live: snap)
+    r = client.get(URL)
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Results-State") == "out_of_date"
+    assert r.json()["events"][0]["name"] == "grid_loss"
+
+
+# ── GK B (109) D6: one validator for the form and chat ────────────────────────
+
+
+def _locs(errors):
+    return sorted((tuple(map(str, e["loc"]))[-2:], e["type"]) for e in errors)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"kind": "grid_loss", "frequency_per_year": 0, "duration_h": 8.0},
+        {"kind": "grid_loss", "frequency_per_year": 1.0, "duration_h": 8.0, "evil": 1},
+        {"kind": "meteor", "frequency_per_year": 1.0, "duration_h": 8.0},
+    ],
+)
+def test_the_form_route_and_chat_refuse_a_bad_event_alike(client, entry):
+    from pydantic import ValidationError
+
+    from services import chat_tools
+
+    r = client.put(
+        "/api/simulation/solver_config", json={"contingency_scenarios": [entry]}
+    )
+    assert r.status_code == 422, r.text
+    with pytest.raises(ValidationError) as exc:
+        chat_tools.update_solver_config({"contingency_scenarios": [entry]})
+    assert _locs(r.json()["detail"]) == _locs(exc.value.errors())

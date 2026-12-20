@@ -11,8 +11,12 @@
 // A number that is not above 0, a missing required number or a missing group
 // is refused inline, opening with the field's label, and never patched.
 import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import type { ContingencyScenario, SolverConfig } from '../../api/types'
+import { resultsApi, type CommonCausePayload } from '../../api/simulation'
 import { plainNameOf } from '../../catalogue/displayPlainNames'
+import { useUIStore } from '../../store/uiStore'
+import { nk } from '../../utils/queryKeys'
 
 export const EVENTS_TITLE = plainNameOf('reliability', 'contingency_scenarios') ?? 'Normal and emergency events'
 export const KINDS: { value: ContingencyScenario['kind']; label: string }[] = [
@@ -21,13 +25,21 @@ export const KINDS: { value: ContingencyScenario['kind']; label: string }[] = [
   { value: 'fuel_interruption', label: 'Fuel interruption' },
   { value: 'common_cause', label: 'Common-cause group' },
 ]
-export const NO_EVENTS = 'None: the run plans for normal operation only.'
-export const WORDS = {
-  kind: 'Event',
-  frequency: 'Times per year',
-  duration: 'Duration (h)',
-  name: 'Name (optional)',
-  group: 'Group',
+export const NO_EVENTS = 'No events. The run plans for normal operation only.'
+export const WORDS = { kind: 'Event', frequency: 'Frequency', duration: 'Duration', name: 'Name', group: 'Group' }
+/** Field labels, with units written as Response time writes them. */
+export const LABELS = {
+  frequency_per_year: `${WORDS.frequency} (per year)`,
+  duration_h: `${WORDS.duration} (h)`,
+  name: `${WORDS.name} (optional)`,
+}
+export const NO_GROUPS = 'No common-cause groups yet. Add them under Common-cause groups, then pick one here.'
+/** Whole-sentence refusals, each opening with the field's label. */
+export const REFUSAL = {
+  frequency_per_year: (i: number) => `Frequency must be above 0 per year in event ${i + 1}.`,
+  duration_h: (i: number) => `Duration must be above 0 h in event ${i + 1}.`,
+  group: (i: number) => `Group must be one of the project's common-cause groups in event ${i + 1}.`,
+  name: (i: number, n: string) => `Name "${n}" is already used by another event; give event ${i + 1} its own name.`,
 }
 export const NEW_EVENT: ContingencyScenario = { kind: 'grid_loss', frequency_per_year: 1, duration_h: 4 }
 /** The schema's cap (`models/schemas.py`, `contingency_scenarios` max_length). */
@@ -45,28 +57,28 @@ export function effectiveName(e: ContingencyScenario): string {
 }
 
 /** The first refusal for an event, or null. A common-cause event may leave its numbers blank (the group's rates). */
-export function eventProblem(e: ContingencyScenario, i: number): string | null {
-  const at = `Event ${i + 1}`
-  for (const [k, label] of [['frequency_per_year', WORDS.frequency], ['duration_h', WORDS.duration]] as const) {
+export function eventProblem(e: ContingencyScenario, i: number, groups?: string[] | null): string | null {
+  for (const k of NUM_KEYS) {
     const v = e[k]
     if (v == null) {
-      if (e.kind !== 'common_cause') return `${at}, ${label}: enter a number above 0.`
+      if (e.kind !== 'common_cause') return REFUSAL[k](i)
     } else if (!Number.isFinite(v) || v <= 0) {
-      return `${at}, ${label}: enter a number above 0.`
+      return REFUSAL[k](i)
     }
   }
-  if (e.kind === 'common_cause' && !e.group?.trim()) return `${at}, ${WORDS.group}: enter the common-cause group's name.`
+  // The engine matches the group by name to the project's saved groups; once they have loaded, any other is refused.
+  if (e.kind === 'common_cause' && (!e.group || (groups != null && !groups.includes(e.group)))) return REFUSAL.group(i)
   return null
 }
 
 /** The first refusal over the list: each event's own, then a name two events share (the engine refuses it). */
-export function listProblem(events: ContingencyScenario[]): string | null {
-  const own = events.map(eventProblem).find(p => p)
+export function listProblem(events: ContingencyScenario[], groups?: string[] | null): string | null {
+  const own = events.map((e, i) => eventProblem(e, i, groups)).find(p => p)
   if (own) return own
   const seen = new Set<string>()
   for (const [i, e] of events.entries()) {
     const n = effectiveName(e)
-    if (seen.has(n)) return `Event ${i + 1}, ${WORDS.name}: another event is also named "${n}"; give each event its own name.`
+    if (seen.has(n)) return REFUSAL.name(i, n)
     seen.add(n)
   }
   return null
@@ -93,6 +105,15 @@ export function ContingencySettings({ draft, patch, onError }: {
   onError?: (e: string | null) => void
 }) {
   const events = draft.contingency_scenarios ?? NONE
+  const project = useUIStore(s => s.currentProject)
+  // The project's saved common-cause groups (the same read as the Common-cause groups section).
+  const cc = useQuery<CommonCausePayload>({
+    queryKey: nk(project, 'results', 'fmeca', 'common_cause'),
+    queryFn: () => resultsApi.getCommonCause(),
+    retry: false,
+    enabled: events.some(e => e.kind === 'common_cause'),
+  })
+  const groups = cc.data ? cc.data.groups.map(g => g.name) : null
   // Typed text of a number field that does not parse, keyed `${row}:${field}`; it is never patched.
   const [typed, setTyped] = useState<Record<string, string>>({})
   // A list replaced from outside (Reset, a reload) drops the typed text of the old rows.
@@ -105,8 +126,8 @@ export function ContingencySettings({ draft, patch, onError }: {
   }, [events])
   const bad = Object.keys(typed).filter(k => Number(k.split(':')[0]) < events.length).sort(keyOrder)[0]
   const error = bad
-    ? `Event ${Number(bad.split(':')[0]) + 1}, ${bad.endsWith('duration_h') ? WORDS.duration : WORDS.frequency}: enter a number above 0.`
-    : listProblem(events)
+    ? REFUSAL[bad.endsWith('duration_h') ? 'duration_h' : 'frequency_per_year'](Number(bad.split(':')[0]))
+    : listProblem(events, groups)
   // The Save button's block follows the shown refusal, from the first render (a saved list may already be wrong).
   useEffect(() => { onError?.(error) }, [error, onError])
   const set = (next: ContingencyScenario[]) => { ours.current = next; patch({ contingency_scenarios: next }) }
@@ -151,7 +172,10 @@ export function ContingencySettings({ draft, patch, onError }: {
       <span className="text-xs text-text">{EVENTS_TITLE}</span>
       <p className="text-[10px] text-muted">
         Plan the build for normal operation and for each event below, weighted by how often it happens and how
-        long it lasts. The run picks the assets each kind of event takes out.
+        long it lasts.
+      </p>
+      <p className="text-[10px] text-muted" data-testid="solver-contingency-hint">
+        The run picks which assets go out from the event's kind, so there is no asset to choose.
       </p>
       {events.length === 0 && <p className="text-[10px] text-muted" data-testid="solver-contingency-none">{NO_EVENTS}</p>}
       {events.map((e, i) => {
@@ -173,17 +197,27 @@ export function ContingencySettings({ draft, patch, onError }: {
             {common && (
               <label className="flex flex-col gap-1">
                 <span className="text-[10px] text-muted">{WORDS.group}</span>
-                <input type="text" data-testid="solver-contingency-group" value={e.group ?? ''} className={`w-32 ${field}`}
-                  onChange={ev => edit(i, { group: ev.target.value || undefined })}
-                  onBlur={ev => {
-                    const t = ev.target.value.trim()
-                    if (t !== ev.target.value) edit(i, { group: t || undefined })
-                  }} />
+                <select data-testid="solver-contingency-group" value={e.group ?? ''} className={`w-36 ${field}`}
+                  onChange={ev => edit(i, { group: ev.target.value || undefined })}>
+                  <option value="">{cc.isLoading ? 'Loading groups…' : 'Choose a group'}</option>
+                  {(groups ?? []).map(g => <option key={g} value={g}>{g}</option>)}
+                  {e.group && groups != null && !groups.includes(e.group) && (
+                    <option value={e.group}>{e.group} (not in this project)</option>
+                  )}
+                </select>
+                {groups != null && groups.length === 0 && (
+                  <span className="text-[10px] text-muted" data-testid="solver-contingency-no-groups">{NO_GROUPS}</span>
+                )}
+                {cc.isError && (
+                  <span className="text-[10px] text-warn" data-testid="solver-contingency-groups-unread">
+                    The project's common-cause groups could not be read.
+                  </span>
+                )}
               </label>
             )}
             {(['frequency_per_year', 'duration_h'] as const).map(k => (
               <label key={k} className="flex flex-col gap-1">
-                <span className="text-[10px] text-muted">{k === 'duration_h' ? WORDS.duration : WORDS.frequency}</span>
+                <span className="text-[10px] text-muted">{LABELS[k]}</span>
                 <input type="number" step="any" data-testid={`solver-contingency-${k}`}
                   value={shown(k)} placeholder={common ? "Group's rate" : undefined}
                   aria-invalid={typed[`${i}:${k}`] !== undefined ? true : undefined}
@@ -192,11 +226,12 @@ export function ContingencySettings({ draft, patch, onError }: {
               </label>
             ))}
             <label className="flex flex-col gap-1">
-              <span className="text-[10px] text-muted">{WORDS.name}</span>
+              <span className="text-[10px] text-muted">{LABELS.name}</span>
               <input type="text" data-testid="solver-contingency-name" value={e.name ?? ''} maxLength={80} className={`w-32 ${field}`}
                 onChange={ev => edit(i, { name: ev.target.value || undefined })} />
             </label>
             <button type="button" data-testid="solver-contingency-remove" onClick={() => remove(i)}
+              aria-label={`Remove ${e.name || KINDS.find(k => k.value === e.kind)?.label || `event ${i + 1}`}`}
               className="text-[11px] text-muted underline underline-offset-2">Remove</button>
             {e.outaged != null && (
               <p className="basis-full text-[10px] text-muted" data-testid="solver-contingency-own-list">

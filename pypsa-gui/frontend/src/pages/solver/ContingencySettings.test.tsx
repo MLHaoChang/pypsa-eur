@@ -3,11 +3,33 @@
 // only; rows add, edit and remove; a number that is not above 0, a missing
 // required number or a missing group is refused inline with the field's label
 // and never patched, and the refusal blocks Save from the first render.
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render as rtlRender, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactElement } from 'react'
 import type { ContingencyScenario, SolverConfig } from '../../api/types'
 import MODEL_NAMES from '../../catalogue/modelNames.generated.json'
-import { AT_MAX, ContingencySettings, EVENTS_TITLE, MAX_EVENTS, NEW_EVENT, NO_EVENTS, WORDS, eventProblem, listProblem, newEvent } from './ContingencySettings'
+import { AT_MAX, ContingencySettings, EVENTS_TITLE, MAX_EVENTS, NEW_EVENT, NO_EVENTS, NO_GROUPS, REFUSAL, eventProblem, listProblem, newEvent } from './ContingencySettings'
+
+const cc = vi.hoisted(() => ({ getCommonCause: vi.fn() }))
+vi.mock('../../api/simulation', async () => {
+  const real = await vi.importActual<typeof import('../../api/simulation')>('../../api/simulation')
+  return { ...real, resultsApi: { ...real.resultsApi, ...cc } }
+})
+
+const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function wrap(ui: ReactElement, qc: QueryClient) {
+  return <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
+}
+function render(ui: ReactElement) {
+  const qc = client()
+  const r = rtlRender(wrap(ui, qc))
+  return { ...r, rerender: (next: ReactElement) => r.rerender(wrap(next, qc)) }
+}
+
+beforeEach(() => {
+  cc.getCommonCause.mockResolvedValue({ groups: [{ name: 'cooling', kind: 'x', members: [], beta: 0.1 }] })
+})
 
 const GRID: ContingencyScenario = { kind: 'grid_loss', frequency_per_year: 1, duration_h: 8 }
 
@@ -56,7 +78,7 @@ describe('Normal and emergency events settings', () => {
     const { patch, onError } = renderIt([GRID])
     fireEvent.change(screen.getByTestId('solver-contingency-frequency_per_year'), { target: { value: bad } })
     expect(patch).not.toHaveBeenCalled()
-    const msg = `Event 1, ${WORDS.frequency}: enter a number above 0.`
+    const msg = REFUSAL.frequency_per_year(0)
     expect(screen.getByRole('alert').textContent).toBe(msg)
     expect(onError).toHaveBeenLastCalledWith(msg)
   })
@@ -65,13 +87,13 @@ describe('Normal and emergency events settings', () => {
     const { patch, onError } = renderIt([GRID])
     fireEvent.change(screen.getByTestId('solver-contingency-duration_h'), { target: { value: '' } })
     expect(patch).not.toHaveBeenCalled()
-    expect(onError).toHaveBeenLastCalledWith(`Event 1, ${WORDS.duration}: enter a number above 0.`)
-    expect(eventProblem({ kind: 'grid_loss', frequency_per_year: 1 }, 0)).toBe(`Event 1, ${WORDS.duration}: enter a number above 0.`)
+    expect(onError).toHaveBeenLastCalledWith(REFUSAL.duration_h(0))
+    expect(eventProblem({ kind: 'grid_loss', frequency_per_year: 1 }, 0)).toBe(REFUSAL.duration_h(0))
   })
 
   it('blocks Save from the first render when a saved event is wrong', () => {
     const { onError } = renderIt([{ kind: 'unit_trip', frequency_per_year: 1 }])
-    expect(onError).toHaveBeenLastCalledWith(`Event 1, ${WORDS.duration}: enter a number above 0.`)
+    expect(onError).toHaveBeenLastCalledWith(REFUSAL.duration_h(0))
     expect(screen.getByRole('alert')).toBeTruthy()
   })
 
@@ -80,8 +102,8 @@ describe('Normal and emergency events settings', () => {
     expect(screen.getAllByTestId('solver-contingency-group')).toHaveLength(1)
     expect(screen.queryByRole('alert')).toBeNull()
     expect(eventProblem({ kind: 'common_cause', group: 'cooling' }, 1)).toBeNull()
-    expect(eventProblem({ kind: 'common_cause' }, 1)).toBe(`Event 2, ${WORDS.group}: enter the common-cause group's name.`)
-    expect(eventProblem({ kind: 'common_cause', group: 'g', duration_h: 0 }, 0)).toBe(`Event 1, ${WORDS.duration}: enter a number above 0.`)
+    expect(eventProblem({ kind: 'common_cause' }, 1)).toBe(REFUSAL.group(1))
+    expect(eventProblem({ kind: 'common_cause', group: 'g', duration_h: 0 }, 0)).toBe(REFUSAL.duration_h(0))
   })
 
   it('lets a common-cause event take a number from its group by leaving it blank', () => {
@@ -111,7 +133,7 @@ describe('Normal and emergency events settings', () => {
     const three = [GRID, { ...GRID, name: 'b' }, { ...GRID, name: 'c' }]
     const { rerender } = render(<ContingencySettings draft={{ contingency_scenarios: three } as SolverConfig} patch={patch} onError={onError} />)
     fireEvent.change(screen.getAllByTestId('solver-contingency-frequency_per_year')[2], { target: { value: '-1' } })
-    expect(onError).toHaveBeenLastCalledWith(`Event 3, ${WORDS.frequency}: enter a number above 0.`)
+    expect(onError).toHaveBeenLastCalledWith(REFUSAL.frequency_per_year(2))
     rerender(<ContingencySettings draft={{ contingency_scenarios: [GRID] } as SolverConfig} patch={patch} onError={onError} />)
     expect(onError).toHaveBeenLastCalledWith(null)
     expect(screen.queryByRole('alert')).toBeNull()
@@ -121,7 +143,7 @@ describe('Normal and emergency events settings', () => {
     const { onError } = renderIt([GRID, { ...GRID, name: 'b' }])
     fireEvent.change(screen.getAllByTestId('solver-contingency-duration_h')[1], { target: { value: '0' } })
     fireEvent.click(screen.getAllByTestId('solver-contingency-remove')[0])
-    expect(onError).toHaveBeenLastCalledWith(`Event 1, ${WORDS.duration}: enter a number above 0.`)
+    expect(onError).toHaveBeenLastCalledWith(REFUSAL.duration_h(0))
   })
 
   it('shows the first refusal by row number, then field order', () => {
@@ -130,7 +152,7 @@ describe('Normal and emergency events settings', () => {
     fireEvent.change(screen.getAllByTestId('solver-contingency-frequency_per_year')[10], { target: { value: '0' } })
     fireEvent.change(screen.getAllByTestId('solver-contingency-duration_h')[1], { target: { value: '0' } })
     fireEvent.change(screen.getAllByTestId('solver-contingency-frequency_per_year')[1], { target: { value: '0' } })
-    expect(onError).toHaveBeenLastCalledWith(`Event 2, ${WORDS.frequency}: enter a number above 0.`)
+    expect(onError).toHaveBeenLastCalledWith(REFUSAL.frequency_per_year(1))
   })
 
   it('refuses text a number input cannot read, even on a common-cause event', () => {
@@ -139,13 +161,13 @@ describe('Normal and emergency events settings', () => {
     Object.defineProperty(input, 'validity', { value: { badInput: true } })
     fireEvent.change(input, { target: { value: '' } })
     expect(patch).not.toHaveBeenCalled()
-    expect(onError).toHaveBeenLastCalledWith(`Event 1, ${WORDS.duration}: enter a number above 0.`)
+    expect(onError).toHaveBeenLastCalledWith(REFUSAL.duration_h(0))
   })
 
   it('refuses two events with the same name, as the engine names them', () => {
-    expect(listProblem([GRID, GRID])).toBe(`Event 2, ${WORDS.name}: another event is also named "grid_loss"; give each event its own name.`)
+    expect(listProblem([GRID, GRID])).toBe(REFUSAL.name(1, 'grid_loss'))
     expect(listProblem([GRID, { ...GRID, name: 'other' }])).toBeNull()
-    expect(listProblem([{ kind: 'common_cause', group: 'g' }, { ...GRID, name: 'g' }])).toContain('also named "g"')
+    expect(listProblem([{ kind: 'common_cause', group: 'g' }, { ...GRID, name: 'g' }])).toBe(REFUSAL.name(1, 'g'))
     // Adding never makes a clash: the second default event is named "Event 2" (or the next free number).
     expect(newEvent([GRID])).toEqual({ ...NEW_EVENT, name: 'Event 2' })
     expect(newEvent([GRID, { ...GRID, name: 'Event 3' }])).toEqual({ ...NEW_EVENT, name: 'Event 4' })
@@ -155,11 +177,31 @@ describe('Normal and emergency events settings', () => {
     expect(listProblem(next.contingency_scenarios)).toBeNull()
   })
 
-  it('trims the group name when the field is left', () => {
-    const cc: ContingencyScenario = { kind: 'common_cause', group: ' g ' }
-    const { patch } = renderIt([cc])
-    fireEvent.blur(screen.getByTestId('solver-contingency-group'))
-    expect(patch).toHaveBeenLastCalledWith({ contingency_scenarios: [{ kind: 'common_cause', group: 'g' }] })
+  it("picks the group from the project's saved groups and refuses one that is not there", async () => {
+    const { onError } = renderIt([{ kind: 'common_cause', group: 'gone' }])
+    const select = screen.getByTestId('solver-contingency-group') as HTMLSelectElement
+    await waitFor(() => expect(within(select).getByText('cooling')).toBeTruthy())
+    expect(within(select).getByText('gone (not in this project)')).toBeTruthy()
+    expect(onError).toHaveBeenLastCalledWith(REFUSAL.group(0))
+    expect(eventProblem({ kind: 'common_cause', group: 'cooling' }, 0, ['cooling'])).toBeNull()
+  })
+
+  it('says how to add a group when the project has none', async () => {
+    cc.getCommonCause.mockResolvedValue({ groups: [] })
+    renderIt([{ kind: 'common_cause' }])
+    await waitFor(() => expect(screen.getByTestId('solver-contingency-no-groups').textContent).toBe(NO_GROUPS))
+  })
+
+  it('reads no groups when no event is common cause', () => {
+    renderIt([GRID])
+    expect(cc.getCommonCause).not.toHaveBeenCalled()
+  })
+
+  it('names the row on its Remove button and says what picks the assets', () => {
+    renderIt([GRID, { ...GRID, kind: 'unit_trip', name: 'GT trip' }])
+    expect(screen.getByRole('button', { name: 'Remove Grid loss' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Remove GT trip' })).toBeTruthy()
+    expect(screen.getByTestId('solver-contingency-hint').textContent).toContain('no asset to choose')
   })
 
   it('stops adding at the schema cap and says why', () => {
