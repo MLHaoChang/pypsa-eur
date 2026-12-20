@@ -91,7 +91,8 @@ export default function ProductsTab() {
   // from one run, and the root carries its binding so a chat ACK proves these figures. Each part's state is bound:
   // a part that could not be read keeps its own "could not be read" words, never "none made".
   const view = useQuery({
-    queryKey: nk(project, 'results', 'displayed', 'products'), queryFn: displayedResultsApi.products, retry: false,
+    // The app's default retry reads the view again after a 409 `products_run_changed`.
+    queryKey: nk(project, 'results', 'displayed', 'products'), queryFn: displayedResultsApi.products,
   })
   const displayed = view.data
   const states = displayed?.binding
@@ -114,7 +115,10 @@ export default function ProductsTab() {
       Products are not available: they could not be read for this solve. Try again in a moment.</p></PageBody>
   }
   if (view.isLoading) return <PageBody><p className="text-xs text-muted">Reading the products…</p></PageBody>
-  if (!displayed) return <NotSolved what="Products" why="They need its process units' dispatch." />
+  // A process view not run (served only beside a cost that could not be read) is "not solved", never "no product".
+  if (!displayed || states?.process_view_state === 'not_run') {
+    return <NotSolved what="Products" why="They need its process units' dispatch." />
+  }
   if (states?.process_view_state === 'unreadable') {
     return <PageBody><div {...bindingMark}><p data-testid="products-unavailable" className="text-xs text-muted">
       Products are not available: the process view could not be read for this solve.</p></div></PageBody>

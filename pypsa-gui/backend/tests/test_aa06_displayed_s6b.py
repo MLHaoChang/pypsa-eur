@@ -141,7 +141,11 @@ def test_the_hand_oracle(client, solved):
     assert made["bus"] == "nh3"
     assert made["production"]["t"] == pytest.approx(120.0 / 5.166)
     (unit,) = products["process_view"]["process_units"]
-    assert (unit["name"], unit["running_hours"], unit["weighted_hours"]) == ("hb", 4.0, 6.0)
+    assert (unit["name"], unit["running_hours"], unit["weighted_hours"]) == (
+        "hb",
+        4.0,
+        6.0,
+    )
     assert products["lcoa"]["total"]["buses"] == ["nh3"]
     assert products["lcoa"]["total"]["nh3_t"] == pytest.approx(120.0 / 5.166)
     # The same LCOH payload in both tabs.
@@ -201,11 +205,14 @@ def test_an_lcoh_not_run_beside_shown_assets_keeps_its_state(
     )
 
 
-@pytest.mark.parametrize("part,module,name", [
-    ("process_view", results, "get_process_view"),
-    ("lcoh", results, "get_lcoh"),
-    ("lcoa", product_cost, "get_lcoa"),
-])
+@pytest.mark.parametrize(
+    "part,module,name",
+    [
+        ("process_view", results, "get_process_view"),
+        ("lcoh", results, "get_lcoh"),
+        ("lcoa", product_cost, "get_lcoa"),
+    ],
+)
 def test_one_products_part_unreadable_keeps_the_others_shown(
     client, solved, monkeypatch, part, module, name
 ):
@@ -404,7 +411,9 @@ def test_a_run_moved_during_the_read_is_refused_409(
 @pytest.mark.parametrize("kind", ["asset_economics", "lcoh"])
 def test_an_economics_read_names_only_the_part_read(client, solved, kind):
     turn, ack = _issue(solved, "economics")
-    turn.note_read("get_results", chat_tools.get_results(result_kind=kind), {"result_kind": kind})
+    turn.note_read(
+        "get_results", chat_tools.get_results(result_kind=kind), {"result_kind": kind}
+    )
     _ack_ok(client, ack)
     out = navigation.display(turn, ack, wait=0)
     assert (out["say"], out["parts"]) == (f"showing {kind}", [kind])
@@ -485,3 +494,18 @@ def test_the_served_binding_has_exactly_the_tables_keys(client, solved, tab):
     table = json.loads(TABLE.read_text())["tabs"]
     assert sorted(_get(client, tab).json()["binding"]) == sorted(table[tab])
     assert sorted(table[tab]) == sorted(displayed_adapters.ADAPTERS[tab].binding_keys)
+
+
+def test_a_204_carries_the_gate_parts_results_state_never_another_parts(
+    client, solved, monkeypatch
+):
+    # Review #4: the LCOH's own state never stands in for the asset economics'.
+    monkeypatch.setattr(results, "get_asset_economics", _not_run)
+    monkeypatch.setattr(
+        results,
+        "get_lcoh",
+        lambda: Response(status_code=204, headers={"X-Results-State": "out_of_date"}),
+    )
+    response = _get(client, "economics")
+    assert response.status_code == 204
+    assert "X-Results-State" not in response.headers

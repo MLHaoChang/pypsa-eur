@@ -608,13 +608,14 @@ def fmea_view() -> dict:
 # ── Economics and Products (A5.2 S6b) ────────────────────────────────────────
 
 
-def _answered(read, answers: list):
-    """`read`, keeping each 204 answer it gives, so a view's 204 carries the
-    results state of a read inside the run check (GK B S4)."""
+def _answered(read, answers: list | None):
+    """`read`, keeping each 204 answer it gives in `answers` (None: not kept),
+    so a view's 204 carries the results state of a gate part's read inside the
+    run check (GK B S4)."""
 
     def kept():
         out = read()
-        if isinstance(out, Response):
+        if answers is not None and isinstance(out, Response):
             answers.append(out)
         return out
 
@@ -632,13 +633,14 @@ def _parts_bound(tab: str, reads: dict, gate: tuple, states_of=None) -> dict:
         before = _run_digest()
         parts, states = {}, {}
         for part, read in reads.items():
-            parts[part], states[part] = _read_part(_answered(read, answers))
+            kept = answers if part in gate else None
+            parts[part], states[part] = _read_part(_answered(read, kept))
         if states_of is not None:
             states_of(parts, states)
         _same_run(tab, before, _run_digest())
         if all(states[k] == "not_run" for k in gate):
             return (
-                _unavailable(answers[-1])
+                _unavailable(answers[0])
                 if answers
                 else {"status": "unavailable", "results_state": None}
             )

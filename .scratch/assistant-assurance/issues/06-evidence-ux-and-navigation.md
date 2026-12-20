@@ -116,7 +116,7 @@ Re-audit done case by case; results are in "Done (evidence)" and "Remaining scop
 - A5.4's failure and retry trail is blocked on issue 04.
 - A5.3's external-URL, XSS and injected-markdown cases, and A5.5 on real screen readers and devices, were not re-audited in this close-out.
 
-**2026-12-18 audit (still open).** Slices S1-S5 merged; issues 28, 29, 31 are done but 30 is not. Still `browser_mounted_view` only: Results tabs ~~summary, lostload, fmea~~ (S6a, below), economics, products, exports; the campus and GridSpine study-run tabs; Investment, asset and reports. Also open: A5.4 failure/retry trail (blocked on issue 04), A5.3 external-URL/XSS/injected-markdown cases, A5.5 real screen readers and devices.
+**2026-12-18 audit (still open).** Slices S1-S5 merged; issues 28, 29, 31 are done but 30 is not. Still `browser_mounted_view` only: Results tabs ~~summary, lostload, fmea~~ (S6a, below), ~~economics, products~~ (S6b, below), exports (unbound, S9 below); the campus and GridSpine study-run tabs; Investment, asset and reports. Also open: A5.4 failure/retry trail (blocked on issue 04), A5.3 external-URL/XSS/injected-markdown cases, A5.5 real screen readers and devices.
 
 **S6a (2026-12-19, branch `claude/aa06-s6a-displayed-adequacy`).** Summary, Lost load and FMEA now ACK as `browser_displayed_data`. Each view is in `routers/results_displayed.py` (`summary_view`, `lostload_view`, `fmea_view`) with its adapter in `harness/displayed_adapters.py`. The tests are in `tests/test_aa06_displayed_s6a.py`. GK B's conditions:
 - **Summary (S1).** Six parts, each bound by hash and state (`shown`, `not_run`, `unreadable`). A card whose source could not be read says so and never says "none".
@@ -124,7 +124,7 @@ Re-audit done case by case; results are in "Done (evidence)" and "Remaining scop
 - **FMEA (S3).** The computed modes and the project worksheet are both bound. The tab merges the worksheet's manual rows and mitigability overlays into the rows shown (`FmeaTab.tsx` `mergeWorksheet`), so a worksheet edit after display is refused.
 - **Run changed (S4).** Each view re-checks the run after its reads and answers 409 `<tab>_run_changed`.
 - **Shared keys (S6).** `frontend/src/utils/displayedBindingKeys.json` pins the binding keys for both test suites, and the frontend ACK whitelist is built from it.
-Still `browser_mounted_view`: economics and products (S6b), then the campus and GridSpine study-run tabs, and Investment, asset and reports.
+Still `browser_mounted_view` after S6a: economics and products (bound in S6b, below), then the campus and GridSpine study-run tabs, and Investment, asset and reports.
 
 **S6b (2026-12-20, branch `claude/aa06-s6b-economics-products`).** Economics and Products now ACK as `browser_displayed_data`. Each view is in `routers/results_displayed.py` (`economics_view`, `products_view`) with its adapter in `harness/displayed_adapters.py`; the tests are in `tests/test_aa06_displayed_s6b.py`.
 - **Economics.** Two parts, the asset economics and the LCOH section, each bound by hash and state. 204 only when the asset economics are not run. A failed LCOH read says so under the table (it used to hide), and a failed view says "could not be read" (it used to read as not solved).

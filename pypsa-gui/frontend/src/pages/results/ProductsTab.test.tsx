@@ -169,6 +169,14 @@ it('A5.2 S6b: a whole view that failed says it could not be read, never "nothing
   spy.mockRestore()
 })
 
+it('A5.2 S6b: a process view not run beside an unreadable cost is not "no product"', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue({ available: false, products: [], process_units: [] } as never)
+  vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('500'))
+  mount()
+  await vi.waitFor(() => expect(screen.queryByText('Reading the products…')).toBeNull())
+  expect(screen.queryByTestId('products-empty')).toBeNull()
+})
+
 it('A5.2 S6b: nothing solved (every part not run) shows the not-solved state, not "no product"', async () => {
   vi.mocked(resultsApi.getProcessView).mockResolvedValue({ available: false, products: [], process_units: [] } as never)
   vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
