@@ -188,6 +188,7 @@ JOB_KINDS: dict[str, str] = {
     "generate_renewable_profile": QUEUE,  # a `profile_gen` job
     "gridspine_run_pipeline": QUEUE,
     "run_sensitivity_sweep": QUEUE,
+    "run_investment_sensitivity_step": QUEUE,  # live-voice 24: one ic_sensitivity step
     "solve_queue_enqueue": QUEUE,
     "solve_queue_requeue": QUEUE,
 }
@@ -198,6 +199,7 @@ QUEUE_JOB_KINDS: dict[str, tuple[str, ...]] = {
     "generate_renewable_profile": ("profile_gen",),
     "gridspine_run_pipeline": ("gridspine",),
     "run_sensitivity_sweep": ("solve",),
+    "run_investment_sensitivity_step": ("ic_sensitivity",),
     "solve_queue_enqueue": ("solve",),
     "solve_queue_requeue": ("solve", "gridspine", "campus", "profile_gen"),
 }

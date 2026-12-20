@@ -130,8 +130,9 @@ def test_every_job_tool_has_exactly_one_worker_kind():
 
     job_tools = {t["name"] for t in catalogue.TOOLS if job_holds.is_job_tool(t["name"])}
     assert (
-        len(job_tools) == 33
-    )  # +run_multi_objective_front (DC 01a), +live_fetch_tariff (SCU 05 L4)
+        len(job_tools) == 34
+    )  # +run_multi_objective_front (DC 01a), +live_fetch_tariff (SCU 05 L4),
+    # +run_investment_sensitivity_step (live-voice 24)
     assert set(job_holds.JOB_KINDS) == job_tools
     assert set(job_holds.JOB_KINDS.values()) == {
         job_holds.INPROC,

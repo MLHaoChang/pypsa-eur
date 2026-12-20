@@ -71,6 +71,10 @@ MAX_MANIFESTS = 200
 DEFAULT_LIMIT = 10
 MAX_LIMIT = 50
 TERMINAL_STATUSES = frozenset({'completed', 'failed', 'interrupted'})
+# Live-voice 24: one investment-case sensitivity step the chat queued
+# (`services.ic_sensitivity.queue_step`). Its NPV/IRR are the step's, never
+# the base case's; the panel's ten-step chain records no run evidence.
+IC_SENSITIVITY_STEP_KIND = 'ic_sensitivity_step'
 STATUSES = TERMINAL_STATUSES | {'running'}
 
 _LOCK = threading.RLock()
