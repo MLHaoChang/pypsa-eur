@@ -176,7 +176,7 @@ export const FILTER_OPTION_WORDS = FILTER_WORDS
 
 export const TORSIONAL_TITLE = 'Shaft oscillation'
 export const TORSIONAL_HINT = 'Each band is a frequency range where load swings could excite a generator shaft. The battery takes that content so the connection point stays within the limit.'
-export const SHAPING_TOGGLE_HINT = 'On: the battery also takes the load content inside the grid study\'s shaft-oscillation bands.'
+export const SHAPING_TOGGLE_HINT = 'When on, the battery also takes the load content inside the grid study\'s shaft-oscillation bands.'
 export const TORSIONAL_STATE_WORDS: Record<TorsionalRow['state'], string> = {
   pass: 'Within limit', pass_shaped: 'Within limit after shaping', fail: 'Over limit',
   emt: 'Needs a detailed (EMT) study', not_evaluated: 'Not checked',
