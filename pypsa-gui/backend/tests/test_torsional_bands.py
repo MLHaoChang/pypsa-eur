@@ -104,8 +104,8 @@ def test_a_square_step_reads_its_analytic_fundamental():
     [
         (2.0, DT, None),  # 1/T = 0.5 Hz = c/2: resolved, the edge included
         (1.9, DT, "frequency resolution"),  # 1/T just above c/2
-        (120.0, 1 / 16.4, "Nyquist"),  # upper edge 8.2 Hz exactly at Nyquist
-        (120.0, 0.1, "Nyquist"),
+        (120.0, 1 / 16.4, "highest frequency"),  # upper edge 8.2 Hz exactly at Nyquist
+        (120.0, 0.1, "highest frequency"),
     ],
 )
 def test_a_band_the_window_cannot_resolve_is_not_evaluated(seconds, dt, why):
@@ -756,13 +756,16 @@ def test_an_unread_resonance_reads_its_reason():
         "not_evaluated",
         L.RESONANCE_UNREAD,
     )
-    # the band's own note wins (the grid study's wording); a missing note reads empty, never None
+    # the row's reason is this module's sentence, never the grid study's fragment (UX 57), whatever the note
     sizes = [(DT, 12000)]
     assert L.band_gate(dict(BAND, resonance_unread=True, note="why"), sizes) == (
         "not_evaluated",
-        "why",
+        L.RESONANCE_UNREAD,
     )
-    assert L.band_gate(dict(BAND, emt=True, note=None), sizes) == ("emt", "")
+    assert L.band_gate(dict(BAND, emt=True, note=None), sizes) == (
+        "emt",
+        L.EMT_NEEDED,
+    )
 
 
 @pytest.mark.parametrize(
@@ -820,13 +823,44 @@ def test_the_band_stop_starts_in_steady_state():
     assert np.allclose(out, 37.0, atol=1e-9)
 
 
-def test_a_band_carries_its_note_as_the_reason():
+def test_a_row_reason_is_a_whole_sentence_without_setting_keys_or_study_fragments():
+    """UX 57: the Expert table shows the reason as written. Pinned literally."""
+    assert L.NOT_SHAPED == (
+        "Shaping is switched off, so this band's oscillation reaches the connection point."
+    )
+    assert L.STILL_ABOVE == (
+        "Even after shaping, the connection point still exceeds this band's limit. "
+        "The ramp limit or the battery's charge recovery brings the oscillation back."
+    )
+    assert L.EMT_NEEDED == (
+        "A sub-synchronous resonance lies close to this band, so a detailed (EMT) study is needed. "
+        "This check cannot judge it."
+    )
+    for text in (
+        L.NOT_SHAPED,
+        L.STILL_ABOVE,
+        L.EMT_NEEDED,
+        L.NO_LIMIT_ROW,
+        L.NO_SHARE,
+        L.RESONANCE_UNREAD,
+    ):
+        assert text[0].isupper() and text.endswith(".")
+        assert "torsional_shaping" not in text and "PoC" not in text
+    why = L.resolvable(dict(BAND, clearance_hz=1.0), DT, 100)
+    assert why.startswith("The load profile's frequency resolution (")
+    assert why.endswith("Use a longer window.")
+    assert L.shapeable(dict(BAND, f_lo_hz=0.0), DT) == (
+        "This band reaches 0 Hz, so shaping cannot remove it."
+    )
+
+
+def test_a_band_with_no_study_row_reads_the_fixed_reason_not_the_studys_note():
     rows = _run(
         _square(7.0, 4.0),
         SmoothingSettings(cutoff_hz=0.05),
         [dict(BAND, machine="R", basis="no_row", limit_mw=None, note="no row here")],
     ).torsional
-    assert rows[0]["reason"] == "no row here"
+    assert rows[0]["reason"] == L.NO_LIMIT_ROW
 
 
 def test_a_sourced_cut_looser_than_the_merged_one_is_not_named():

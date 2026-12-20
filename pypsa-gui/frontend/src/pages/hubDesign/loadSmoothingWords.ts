@@ -196,7 +196,8 @@ export function torsionalLine(rows: TorsionalRow[] | undefined): string | null {
   return `Every shaft-oscillation band is within its limit without shaping.${assumed}`
 }
 
+/** The band cell under the "Band (Hz)" header: no unit repeated. "9.5 (8.5 to 10.5)", or "8.5 to 10.5" with no mode. */
 export function torsionalBandText(r: TorsionalRow): string {
-  const band = `${num(r.f_lo_hz, 3)} to ${num(r.f_hi_hz, 3)} Hz`
-  return r.mode_hz == null ? band : `${num(r.mode_hz, 3)} Hz (${band})`
+  const band = `${num(r.f_lo_hz, 3)} to ${num(r.f_hi_hz, 3)}`
+  return r.mode_hz == null ? band : `${num(r.mode_hz, 3)} (${band})`
 }

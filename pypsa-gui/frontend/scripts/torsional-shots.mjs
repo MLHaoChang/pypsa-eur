@@ -31,8 +31,8 @@ import './index.css'
 if (new URLSearchParams(location.search).get('theme') === 'dark') document.documentElement.dataset.theme = 'dark'
 const R = (o: object) => ({ machine: 'genset_1', mode_hz: 9.5, f_lo_hz: 8.5, f_hi_hz: 10.5, limit_mw: 0.25, before_mw: 1.5, after_mw: 0.1, state: 'pass_shaped', reason: '', assumed: [], ...o })
 const ok = [R({}), R({ machine: 'genset_2', mode_hz: 14.2, f_lo_hz: 13.2, f_hi_hz: 15.2, limit_mw: 0.31, before_mw: 0.2, after_mw: 0.2, state: 'pass', assumed: ['eps'] })]
-const bad = [...ok, R({ machine: 'genset_3', state: 'fail', after_mw: 0.6, reason: 'the shaped PoC still exceeds the band limit' }),
-  R({ machine: null, mode_hz: null, limit_mw: null, before_mw: null, after_mw: null, state: 'emt', reason: 'a sub-synchronous resonance is near this band' })]
+const bad = [...ok, R({ machine: 'genset_3', state: 'fail', after_mw: 0.6, reason: "Even after shaping, the connection point still exceeds this band's limit. The ramp limit or the battery's charge recovery brings the oscillation back." }),
+  R({ machine: null, mode_hz: null, limit_mw: null, before_mw: null, after_mw: null, state: 'emt', reason: 'A sub-synchronous resonance lies close to this band, so a detailed (EMT) study is needed. This check cannot judge it.' })]
 const Box = ({ id, children }: any) => <div data-testid={id} className="bg-panel text-text text-xs border border-border rounded" style={{padding:16,width:760}}>{children}</div>
 createRoot(document.getElementById('root')!).render(<div className="flex flex-col gap-3" style={{padding:8}}>
   <Box id="guided-pass"><Torsional run={{ torsional: ok } as any} expert={false} /></Box>
