@@ -115,13 +115,19 @@ export default function ProductsTab() {
       The products could not be read. Try again in a moment.</p></PageBody>
   }
   if (view.isLoading) return <PageBody><p className="text-xs text-muted">Reading the products…</p></PageBody>
-  // A process view not run (served only beside a cost that could not be read) is "not solved", never "no product".
-  if (!displayed || states?.process_view_state === 'not_run') {
-    return <NotSolved what="Products" why="They need its process units' dispatch." />
+  if (!displayed) return <NotSolved what="Products" why="They need its process units' dispatch." />
+  if (states?.process_view_state === 'not_run') {
+    // GK B S1: a process view not run is served only beside a cost that is shown or could not be read. An unreadable
+    // cost keeps its own line (and the binding mark), never hidden as "not solved".
+    if (!lcohFailed && !lcoaFailed) return <NotSolved what="Products" why="They need its process units' dispatch." />
+    return <PageBody><div data-testid="products-part-unreadable" {...bindingMark} className="flex flex-col gap-1 text-xs text-muted">
+      {lcohFailed && <p>The hydrogen cost (LCOH) could not be read. Try again in a moment.</p>}
+      {lcoaFailed && <p>The cost of ammonia could not be read. Try again in a moment.</p>}
+    </div></PageBody>
   }
   if (states?.process_view_state === 'unreadable') {
     return <PageBody><div {...bindingMark}><p data-testid="products-unavailable" className="text-xs text-muted">
-      Products are not available: the process view could not be read for this solve.</p></div></PageBody>
+      The process view could not be read. Try again in a moment.</p></div></PageBody>
   }
   if (!products.length && !units.length) {
     return <PageBody><div {...bindingMark}><p data-testid="products-empty" className="text-xs text-muted">

@@ -589,3 +589,32 @@ def test_both_tabs_bind_one_lcoh_for_one_run(client, solved):
     economics = _get(client, "economics").json()["binding"]
     products = _get(client, "products").json()["binding"]
     assert economics["lcoh_sha256"] == products["lcoh_sha256"]
+
+
+@pytest.mark.parametrize(
+    "tab,module,name",
+    [
+        ("economics", results, "get_asset_economics"),
+        ("economics", results, "get_lcoh"),
+        ("products", results, "get_lcoh"),
+        ("products", product_cost, "get_lcoa"),
+    ],
+)
+def test_a_currency_change_in_a_served_part_moves_its_sha_and_the_old_ack_is_refused(
+    client, solved, monkeypatch, tab, module, name
+):
+    """E3 (GK B NOT OK 2): the currency field sits inside the hashed bytes."""
+    _, ack = _issue(solved, tab)
+    original = getattr(module, name)
+
+    def in_usd(*args):
+        return {**original(*args), "currency": "USD"}
+
+    monkeypatch.setattr(module, name, in_usd)
+    part = {"get_asset_economics": "asset_economics", "get_lcoh": "lcoh"}.get(
+        name, "lcoa"
+    )
+    after = _get(client, tab).json()
+    assert after["data"][part]["currency"] == "USD"
+    assert after["binding"][f"{part}_sha256"] != ack["source_binding"][f"{part}_sha256"]
+    _refused_409(client, _ack_body(ack), ack["action_id"])

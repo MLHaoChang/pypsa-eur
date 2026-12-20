@@ -169,11 +169,13 @@ it('A5.2 S6b: a whole view that failed says it could not be read, never "nothing
   spy.mockRestore()
 })
 
-it('A5.2 S6b: a process view not run beside an unreadable cost is not "no product"', async () => {
+it('A5.2 S6b (GK B S1): a process view not run beside an unreadable cost shows that cost\'s line, bound', async () => {
   vi.mocked(resultsApi.getProcessView).mockResolvedValue({ available: false, products: [], process_units: [] } as never)
   vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('500'))
   mount()
-  await vi.waitFor(() => expect(screen.queryByText('Reading the products…')).toBeNull())
+  const root = await screen.findByTestId('products-part-unreadable')
+  expect(root.textContent).toBe('The hydrogen cost (LCOH) could not be read. Try again in a moment.')
+  expect(JSON.parse(root.getAttribute('data-result-binding') ?? '{}').lcoh_state).toBe('unreadable')
   expect(screen.queryByTestId('products-empty')).toBeNull()
 })
 
@@ -211,7 +213,7 @@ it('a failed process view says "not available", never a blank or a zero', async 
   vi.mocked(resultsApi.getProcessView).mockRejectedValue(new Error('409'))
   vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
   mount()
-  expect((await screen.findByTestId('products-unavailable')).textContent).toMatch(/not available/i)
+  expect((await screen.findByTestId('products-unavailable')).textContent).toBe('The process view could not be read. Try again in a moment.')
 })
 
 it('a failed LCOH read shows the hydrogen cost as not available with the reason, never 0', async () => {

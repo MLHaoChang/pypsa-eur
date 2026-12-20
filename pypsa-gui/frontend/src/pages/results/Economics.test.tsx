@@ -278,7 +278,7 @@ it('A5.2 S6b: an unreadable LCOH says so under the table, never hides as "no ele
   vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('500'))
   renderPage()
   await screen.findByText('Thermal')
-  expect(screen.getByTestId('economics-lcoh-unreadable').textContent).toBe('The hydrogen cost could not be read. Try again in a moment.')
+  expect(screen.getByTestId('economics-lcoh-unreadable').textContent).toBe('The hydrogen cost (LCOH) could not be read. Try again in a moment.')
 })
 
 it('A5.2 S6b: unreadable asset economics say so and keep the LCOH readable on its own', async () => {

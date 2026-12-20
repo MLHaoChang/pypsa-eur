@@ -1316,7 +1316,7 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
     // GK B S1: an LCOH that could not be read is not "no electrolysers" (the section used to hide).
     return (
       <p data-testid="economics-lcoh-unreadable" className="text-xs text-muted">
-        The hydrogen cost could not be read. Try again in a moment.
+        The hydrogen cost (LCOH) could not be read. Try again in a moment.
       </p>
     )
   }
