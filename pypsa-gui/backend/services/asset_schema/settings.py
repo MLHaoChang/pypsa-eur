@@ -369,6 +369,22 @@ SETTINGS: tuple[Setting, ...] = (
         writes=(f"{SOLVER_CONFIG} scuc_response_min",),
         default=10.0,
     ),
+    # Normal and emergency co-optimisation (DC study chain 26, services/solver/contingency_dispatch.py).
+    Setting(
+        "reliability",
+        _s(
+            "contingency_scenarios",
+            "Normal and emergency events",
+            "Events the plan must also ride through, each with how often it happens and how long it lasts. "
+            "Empty: normal operation only.",
+            kind="list",
+            depth="advanced",
+            aliases=("contingency scenarios", "emergency mode", "co-optimisation"),
+        ),
+        "operation",
+        _DISPATCH,
+        writes=(f"{SOLVER_CONFIG} contingency_scenarios",),
+    ),
     # Reserve products (DC study chain 23, services/solver/operating_reserve.py).
     Setting(
         "reliability",
@@ -945,9 +961,6 @@ NOT_OFFERED_SETTINGS: dict[str, str] = {
     f"{SOLVER_CONFIG} firm_power_availability_target": "not offered yet: the firm-power availability target gets its control with the DC chain 20 results follow-up.",
     f"{SOLVER_CONFIG} firm_power_bess_duration_h": "not offered yet: the battery duration firm power credits gets its control with the DC chain 20 results follow-up.",
     f"{SOLVER_CONFIG} firm_power_unit_mw": "not offered yet: the per-asset unit ratings for firm power get their control with the DC chain 20 results follow-up.",
-    # DC chain 26: the opt-in contingency scenarios of normal and emergency co-optimisation. The solver
-    # reads them; their control lands with the read route and results view (DC chain 26 PR3).
-    f"{SOLVER_CONFIG} contingency_scenarios": "not offered yet: the contingency scenario list gets its control with the DC chain 26 results follow-up.",
     # DC chain 31: matched by the `PATCH .../scenario` prefix, but not a project setting.
     "PATCH /api/projects/{name}/scenario-bundle/forks/{slot} *": "not a project setting: one scenario fork's overrides, edited in the scenario bundle manager (DC chain 31).",
     # DC chain 12 slice 12b: matched by the `POST .../island` prefix, but not a project setting.
