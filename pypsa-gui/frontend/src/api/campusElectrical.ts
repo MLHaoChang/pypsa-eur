@@ -1521,7 +1521,19 @@ export type DcLoadSmoothing =
     load_settings: Record<string, number | string | null> | null
     schedule_note: string; notes: string[]; source: string
     windows: { index: number; snapshot: string; event: string; resolution_s: number; focus_s: number[] | null }[]
+    /** DC 08: only a run made on the grid study's torsional bands. `torsional` has one row per band. */
+    bands?: Record<string, unknown>[]
+    torsional?: TorsionalRow[]
   }
+
+/** One torsional band's verdict (`load_smoothing.torsional_rows`): worst amplitude at the load and the PoC (MW)
+ *  against the band's limit. `machine` and `mode_hz` are null on a series-resonance band. */
+export interface TorsionalRow {
+  machine: string | null; mode_hz: number | null; f_lo_hz: number; f_hi_hz: number; limit_mw: number | null
+  before_mw: number | null; after_mw: number | null
+  state: 'pass' | 'pass_shaped' | 'fail' | 'emt' | 'not_evaluated'
+  reason: string; assumed: string[] | null
+}
 
 /** GET .../dc-load/smoothing/windows/{i}: one window, thinned to at most 2000 points. */
 export interface SmoothingWindow {
@@ -1534,6 +1546,8 @@ export interface SmoothingWindow {
 export interface SettingBounds {
   minimum?: number; exclusiveMinimum?: number; maximum?: number; exclusiveMaximum?: number
   enum?: string[]; nullable: boolean
+  /** A true/false setting (DC 08 `torsional_shaping`): the form shows a toggle. */
+  boolean?: boolean
 }
 
 /** GET/PUT .../dc-load/hires-settings (study-chain 06b): the sub-second load (`load`) and smoothing settings
@@ -1542,13 +1556,15 @@ export interface SettingBounds {
 export interface DcHiresSettings {
   revision: string
   load: Record<string, number> | null
-  smoothing: Record<string, number | string | null> | null
+  smoothing: Record<string, number | string | boolean | null> | null
   assumed: boolean
+  /** The grid study gives torsional bands: only then has the shaping toggle an effect (DC 08). */
+  torsional_bands: boolean
   /** True while the stored block no longer validates: `load`/`smoothing` are then null and `stored` holds the
    *  block as stored, for the editor to repair (never the defaults). */
   stored_invalid: boolean
-  stored: { load: Record<string, number | string | null> | null; smoothing: Record<string, number | string | null> | null } | null
-  defaults: { load: Record<string, number>; smoothing: Record<string, number | string | null> }
+  stored: { load: Record<string, number | string | null> | null; smoothing: Record<string, number | string | boolean | null> | null } | null
+  defaults: { load: Record<string, number>; smoothing: Record<string, number | string | boolean | null> }
   bounds: { load: Record<string, SettingBounds>; smoothing: Record<string, SettingBounds> }
   workload: { utilisation: string; workload_mix: Record<string, number> | null } | null
 }
@@ -1671,7 +1687,7 @@ export const campusApi = {
    *  field; 409 `dc_hires_settings_changed` when `base` is not the stored revision. */
   saveDcHiresSettings: (
     project: string,
-    body: { base: string; load: Record<string, number>; smoothing: Record<string, number | string | null> },
+    body: { base: string; load: Record<string, number>; smoothing: Record<string, number | string | boolean | null> },
   ) =>
     client.put<DcHiresSettings>(`${base(project)}/dc-load/hires-settings`, body, quiet).then(r => r.data),
 

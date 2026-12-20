@@ -86,16 +86,12 @@ def test_unset_settings_read_as_the_assumed_defaults_with_bounds_and_workload(
         and out["stored"] is None
     )
     assert out["load"]["seed"] == 1 and out["load"]["resolution_s"] == 0.1
-    assert out["smoothing"] == SmoothingSettings().model_dump(
-        mode="json", exclude={"torsional_shaping"}
-    )  # DC 08: not on the form yet
+    assert out["smoothing"] == SmoothingSettings().model_dump(mode="json")
     assert (
         out["defaults"]["load"]["resolution_s"] == 0.1
         and "seed" not in out["defaults"]["load"]
     )
-    assert out["defaults"]["smoothing"] == SmoothingSettings().model_dump(
-        mode="json", exclude={"torsional_shaping"}
-    )
+    assert out["defaults"]["smoothing"] == SmoothingSettings().model_dump(mode="json")
     assert out["bounds"]["load"]["resolution_s"] == {
         "minimum": 0.02,
         "maximum": 1.0,

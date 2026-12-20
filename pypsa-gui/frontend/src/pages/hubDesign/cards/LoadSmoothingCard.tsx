@@ -24,7 +24,8 @@ import {
   DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GENERATE_AGAIN_LABEL, GENERATE_LABEL, GENERATING_LABEL, GENERATING_STATUS, GUIDED_ROWS,
   IDLE_NOTE, LOAD_TITLE, REMEDY_EXPERT, REMEDY_GUIDED, RUN_SETTINGS_TITLE, SETTINGS_LINK, SETTINGS_REMEDY_KINDS, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNREADABLE_KIND, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER,
   RUN_REFUSALS, RUN_WAIT_KINDS, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, WORKLOAD_TITLE, basisText, isAssumedSource,
-  rowFigure, settingRows, socBandText, windowLabel, workloadRows, type CurrentSmoothing,
+  rowFigure, settingRows, socBandText, torsionalBandText, torsionalLine, TORSIONAL_ASSUMED_WORDS, TORSIONAL_HINT,
+  TORSIONAL_STATE_WORDS, TORSIONAL_TITLE, windowLabel, workloadRows, type CurrentSmoothing,
 } from '../loadSmoothingWords'
 
 export const LOAD_SMOOTHING_PANEL_SECTION = 'dc-load-smoothing'
@@ -222,6 +223,44 @@ function Requirements({ run, expert }: { run: CurrentSmoothing; expert: boolean 
   )
 }
 
+/** Guided's one line and Expert's band table, both from the run's `torsional` rows (none: nothing). */
+function Torsional({ run, expert }: { run: CurrentSmoothing; expert: boolean }) {
+  const rows = run.torsional
+  const line = torsionalLine(rows)
+  if (!rows || !line) return null
+  if (!expert) return <p data-testid="load-smoothing-torsional-line" className="text-[11px] text-muted">{line}</p>
+  return (
+    <table data-testid="load-smoothing-torsional" aria-label={TORSIONAL_TITLE} className="w-full text-xs">
+      <caption className="pb-1 text-left"><span className="font-medium text-text">{TORSIONAL_TITLE}</span>
+        <span className="block text-[11px] text-muted">{TORSIONAL_HINT}</span></caption>
+      <thead>
+        <tr className="text-left text-muted">
+          <th className="py-1 font-normal">Machine</th><th className="py-1 font-normal">Mode / band</th>
+          <th className="py-1 text-right font-normal">Limit (MW)</th><th className="py-1 text-right font-normal">Before (MW)</th>
+          <th className="py-1 text-right font-normal">After (MW)</th><th className="py-1 pl-3 font-normal">State</th>
+          <th className="py-1 pl-3 font-normal">Reason</th><th className="py-1 pl-3 font-normal">Assumed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i} data-testid={`load-smoothing-torsional-row-${i}`} className="border-t border-border align-top">
+            <td className="py-1">{r.machine ?? '—'}</td>
+            <td className="py-1 font-mono tabular-nums">{torsionalBandText(r)}</td>
+            <td className="py-1 text-right font-mono tabular-nums">{r.limit_mw == null ? '—' : r.limit_mw.toPrecision(3)}</td>
+            <td className="py-1 text-right font-mono tabular-nums">{r.before_mw == null ? '—' : r.before_mw.toPrecision(3)}</td>
+            <td className="py-1 text-right font-mono tabular-nums">{r.after_mw == null ? '—' : r.after_mw.toPrecision(3)}</td>
+            <td className="py-1 pl-3">{TORSIONAL_STATE_WORDS[r.state] ?? r.state}</td>
+            <td className="py-1 pl-3 text-muted">{r.reason}</td>
+            <td className="py-1 pl-3 text-muted">
+              {(r.assumed ?? []).length > 0 && <AssumedChip bare />}{' '}
+              {(r.assumed ?? []).map(a => TORSIONAL_ASSUMED_WORDS[a] ?? a).join(', ')}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
 function Current({ project, run, expert, gen }: { project: string; run: CurrentSmoothing; expert: boolean; gen: Gen }) {
   const [picked, setPicked] = useState(0)
   const index = Math.min(picked, run.windows.length - 1)
@@ -241,6 +280,7 @@ function Current({ project, run, expert, gen }: { project: string; run: CurrentS
       </div>
       <WindowCharts project={project} run={run} index={index} />
       <Requirements run={run} expert={expert} />
+      <Torsional run={run} expert={expert} />
       {expert && (
         <table data-testid="load-smoothing-settings" aria-label={RUN_SETTINGS_TITLE} className="w-full text-xs">
           <caption className="pb-1 text-left font-medium text-text">{RUN_SETTINGS_TITLE}</caption>

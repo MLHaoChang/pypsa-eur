@@ -374,6 +374,63 @@ describe('Generate (06b PR2a)', () => {
     await waitFor(() => expect(campus.getDcLoadSmoothing.mock.calls.length).toBeGreaterThan(1))
     expect(screen.queryByTestId('load-settings-seed-assumed')).toBeNull()
   })
+  // ── DC 08 PR 2: shaft oscillation ──
+  const TROW = (o: object) => ({ machine: 'G1', mode_hz: 9.5, f_lo_hz: 8.5, f_hi_hz: 10.5, limit_mw: 0.25, before_mw: 1.5, after_mw: 0.1,
+    state: 'pass_shaped', reason: '', assumed: [], ...o })
+  const withRows = (rows: object[]) => campus.getDcLoadSmoothing.mockResolvedValue({ ...RUN, bands: [{}], torsional: rows })
+
+  it('torsional: no bands shows neither the line nor the table', async () => {
+    renderIt()
+    await screen.findByTestId('load-smoothing-requirements')
+    expect(screen.queryByTestId('load-smoothing-torsional-line')).toBeNull()
+    cleanup()
+    renderIt(true)
+    await screen.findByTestId('load-smoothing-requirements')
+    expect(screen.queryByTestId('load-smoothing-torsional')).toBeNull()
+  })
+  it.each([
+    [[TROW({})], 'Shaped to avoid shaft oscillation.'],
+    [[TROW({ state: 'pass', before_mw: 0.1 })], 'No shaping needed: the load stays within the shaft-oscillation limits.'],
+    [[TROW({}), TROW({ state: 'fail' })], 'A shaft-oscillation limit is still exceeded after shaping. The Expert view shows which.'],
+    [[TROW({}), TROW({ state: 'emt' })], 'Not every shaft-oscillation band could be checked. The Expert view shows which.'],
+    [[TROW({ assumed: ['eps'] })], 'Shaped to avoid shaft oscillation. Some limits rest on assumed values.'],
+  ])('Guided: one line from the rows (%#), never green over a failed or unchecked band', async (rows, line) => {
+    withRows(rows)
+    renderIt()
+    expect((await screen.findByTestId('load-smoothing-torsional-line')).textContent).toBe(line)
+    expect(screen.queryByTestId('load-smoothing-torsional')).toBeNull()
+  })
+  it('Expert: the band table lists machine, band, limit, before, after, state, reason and assumed inputs', async () => {
+    withRows([TROW({ assumed: ['eps', 'clearance'] }),
+      TROW({ machine: null, mode_hz: null, limit_mw: null, before_mw: null, after_mw: null, state: 'not_evaluated', reason: 'no limit' })])
+    renderIt(true)
+    const t = await screen.findByTestId('load-smoothing-torsional')
+    const a = within(screen.getByTestId('load-smoothing-torsional-row-0')).getAllByRole('cell').map(c => c.textContent?.trim())
+    expect(a.slice(0, 6)).toEqual(['G1', '9.5 Hz (8.5 to 10.5 Hz)', '0.250', '1.50', '0.100', 'Within the limit after shaping'])
+    expect(a[7]).toContain('oscillation tolerance, frequency clearance')
+    const b = within(screen.getByTestId('load-smoothing-torsional-row-1')).getAllByRole('cell').map(c => c.textContent?.trim())
+    expect(b).toEqual(['—', '8.5 to 10.5 Hz', '—', '—', '—', 'Not checked', 'no limit', ''])
+    expect(t.textContent).toContain('Shaft oscillation')
+    expect(screen.queryByTestId('load-smoothing-torsional-line')).toBeNull()
+  })
+  it('the shaping toggle shows only with bands; a save sends its value, true or false', async () => {
+    const S = { ...SETTINGS, torsional_bands: true,
+      smoothing: { ...SETTINGS.smoothing, torsional_shaping: true }, defaults: { ...SETTINGS.defaults, smoothing: { ...SETTINGS.defaults.smoothing, torsional_shaping: true } },
+      bounds: { ...SETTINGS.bounds, smoothing: { ...SETTINGS.bounds.smoothing, torsional_shaping: { boolean: true, nullable: false } } } }
+    campus.getDcHiresSettings.mockResolvedValue({ ...S, torsional_bands: false })
+    renderIt(true)
+    await screen.findByTestId('load-settings')
+    expect(screen.queryByTestId('load-settings-smoothing-torsional_shaping')).toBeNull()
+    cleanup()
+    campus.getDcHiresSettings.mockResolvedValue(S)
+    campus.saveDcHiresSettings.mockResolvedValue({ ...S, revision: 'r2' })
+    renderIt(true)
+    const box = (await screen.findByTestId('load-settings-smoothing-torsional_shaping')) as HTMLInputElement
+    expect(box.checked).toBe(true)
+    fireEvent.click(box)
+    fireEvent.click(screen.getByTestId('load-settings-save'))
+    await waitFor(() => expect(campus.saveDcHiresSettings.mock.calls[0][1].smoothing.torsional_shaping).toBe(false))
+  })
   it('an out-of-bounds value marks the field and blocks Save; Reset fills the defaults without saving', async () => {
     campus.getDcHiresSettings.mockResolvedValue({ ...SETTINGS, assumed: false, revision: 'r1' })
     renderIt(true)

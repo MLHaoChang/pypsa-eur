@@ -377,6 +377,34 @@ def test_generate_and_store_with_bands_makes_a_current_run_with_its_rows(tmp_pat
     assert S._rows_readable(m["torsional"])
 
 
+def test_the_state_view_carries_the_bands_and_rows_only_for_a_run_made_on_bands(
+    tmp_path, hires, monkeypatch
+):
+    """DC 08 PR 2: the step-2 view hands the UI the manifest's rows; a run without bands keeps its keys."""
+    from services.solver import load_smoothing_view as V
+
+    n = _network()
+    band = dict(BAND, f_lo_hz=1.2, mode_hz=1.5, f_hi_hz=1.8, clearance_hz=0.3)
+    monkeypatch.setattr(V, "project_spec", lambda _d: _spec())
+    monkeypatch.setattr(
+        V, "_hires", lambda _d: {"windows": [{"snapshot": "s", "event": "e", "resolution_s": 0.1}] * 1}
+    )
+    _meta(tmp_path, [band])
+    _store_with_bands(tmp_path, hires, n, [band])
+    manifest = S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
+    monkeypatch.setattr(
+        V, "current_manifest", lambda *a, **k: ("current", manifest, None)
+    )
+    monkeypatch.setattr(V, "_unchanged", lambda *a, **k: None)
+    monkeypatch.setattr(V, "_hires", lambda _d: {"windows": [{"snapshot": "s", "event": "e", "resolution_s": 0.1, "focus_s": None}] * len(manifest["windows"])})
+    out = V.state_view(tmp_path, n, RAMP, timezone=None)
+    assert out["bands"] == [band] and out["torsional"] == manifest["torsional"]
+    bare = {k: v for k, v in manifest.items() if k not in ("bands", "torsional")}
+    monkeypatch.setattr(V, "current_manifest", lambda *a, **k: ("current", bare, None))
+    out = V.state_view(tmp_path, n, RAMP, timezone=None)
+    assert "bands" not in out and "torsional" not in out
+
+
 def test_project_torsional_states(tmp_path, monkeypatch):
     from services.solver import load_smoothing_view as V
 
@@ -631,15 +659,21 @@ def test_a_loop_without_a_sourced_cut_has_no_cut_sources_key():
     }
 
 
-# -- the settings form and the stored block are unchanged until the UI follow-up ---------------------------------
+# -- the settings form lists the toggle; the stored block keeps its bytes -----------------------------------------
 
 
-def test_the_settings_view_hides_the_toggle_and_a_save_keeps_its_bytes(tmp_path):
+def test_the_settings_view_lists_the_toggle_and_a_save_keeps_its_bytes(tmp_path):
     from services import dc_hires_settings as D
 
     view = D.settings_view(tmp_path, None)
-    assert "torsional_shaping" not in view["defaults"]["smoothing"]
-    assert "torsional_shaping" not in view["bounds"]["smoothing"]
+    assert view["defaults"]["smoothing"]["torsional_shaping"] is True
+    assert view["smoothing"]["torsional_shaping"] is True
+    assert view["bounds"]["smoothing"]["torsional_shaping"] == {
+        "nullable": False,
+        "boolean": True,
+    }
+    assert "boolean" not in view["bounds"]["smoothing"]["filter"]
+    assert view["torsional_bands"] is False  # no grid study: nothing to shape
     from models.dc_hires_spec import HiresLoadSettings
 
     assert (

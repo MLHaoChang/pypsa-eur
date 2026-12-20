@@ -197,7 +197,7 @@ def state_view(
         }
         for i, r in enumerate(rows)
     ]
-    return {
+    out = {
         "state": "current",
         "digest": manifest["digest"],
         "settings": manifest["settings"],
@@ -213,6 +213,9 @@ def state_view(
         "source": manifest["source"],
         "windows": windows,
     }
+    if "bands" in manifest:  # DC 08: only a run made on torsional bands; without them the view keeps its keys
+        out["bands"], out["torsional"] = manifest["bands"], manifest["torsional"]
+    return out
 
 
 def _read_window(project_dir, name: str) -> dict[str, list[float | None]]:

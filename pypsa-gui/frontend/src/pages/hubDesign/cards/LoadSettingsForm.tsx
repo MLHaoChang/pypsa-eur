@@ -11,7 +11,7 @@ import { nk } from '../../../utils/queryKeys'
 import {
   FILTER_OPTION_WORDS, LOAD_FIELD_LABELS, SAVE_INVALID_FIELD, SAVE_INVALID_OTHER, SAVE_REFUSALS, SAVE_REFUSAL_OTHER,
   SETTINGS_ASSUMED_NOTE, SETTINGS_NOT_STORED, SETTINGS_UNSAVED, smoothingLabel, SETTINGS_HINT, SETTINGS_INVALID_NOTE, SETTINGS_RELOAD, SETTINGS_RESET,
-  SETTINGS_SAVE, SETTINGS_SAVED, SETTINGS_SAVING, SETTINGS_TITLE, SETTINGS_UNREADABLE,
+  SETTINGS_SAVE, SETTINGS_SAVED, SHAPING_TOGGLE_HINT, SETTINGS_SAVING, SETTINGS_TITLE, SETTINGS_UNREADABLE,
 } from '../loadSmoothingWords'
 
 type Group = 'load' | 'smoothing'
@@ -56,6 +56,7 @@ function defaultValues(d: DcHiresSettings, current: Values): Values {
 /** A client check against the bounds the server states; the server stays the judge (it also checks the pairs). */
 function fieldError(g: Group, k: string, raw: string, b: SettingBounds | undefined): boolean {
   const s = raw.trim()
+  if (b?.boolean) return s !== 'true' && s !== 'false'
   if (s === '') return !(b?.nullable)
   if (b?.enum) return !b.enum.includes(s)
   const n = Number(s)
@@ -102,7 +103,10 @@ function Field({ g, k, label, value, bounds, invalid, after, onChange }: {
       <label htmlFor={fid} className="text-muted">{label}</label>
       <div className="flex flex-col gap-0.5">
        <div className="flex items-center gap-2">
-        {bounds?.enum ? (
+        {bounds?.boolean ? (
+          <input id={fid} data-testid={fid} type="checkbox" checked={value === 'true'} aria-invalid={invalid}
+            onChange={e => onChange(e.target.checked ? 'true' : 'false')} />
+        ) : bounds?.enum ? (
           <select id={fid} data-testid={fid} value={value} aria-invalid={invalid} onChange={e => onChange(e.target.value)} className={cls}>
             {bounds.nullable ? <option value="">from the unit</option> : value === '' && <option value="" disabled>Choose…</option>}
             {value !== '' && !bounds.enum.includes(value) && <option value={value} disabled>{value}</option>}
@@ -114,6 +118,7 @@ function Field({ g, k, label, value, bounds, invalid, after, onChange }: {
             className={`w-28 text-right font-mono tabular-nums ${cls}`} />
         )}
         {hint && <span className="text-[10px] text-muted">{hint}</span>}
+        {bounds?.boolean && <span className="text-[10px] text-muted">{SHAPING_TOGGLE_HINT}</span>}
         {after}
        </div>
        {invalid && <span data-testid={`${fid}-reason`} className="text-[10px] text-danger">{reasonText(k, bounds)}</span>}
@@ -149,6 +154,9 @@ export function LoadSettingsForm({ project }: { project: string }) {
   if (!d || !d.defaults || !d.bounds) return null
 
   const keys = keysOf(d)
+  // DC 08: the shaping toggle is listed only when the grid study gives torsional bands (without them it changes
+  // nothing); a save still sends its value, so a stored "off" is kept.
+  const listed = (g: Group) => keys[g].filter(k => d.torsional_bands || k !== 'torsional_shaping')
   const labelOf = (g: Group, k: string) => g === 'load' ? LOAD_FIELD_LABELS[k] ?? k.replace(/_/g, ' ') : smoothingLabel(k)
   const bad = (g: Group, k: string) => fieldError(g, k, values[id(g, k)] ?? '', d.bounds[g][k])
   const anyBad = (['load', 'smoothing'] as const).some(g => keys[g].some(k => bad(g, k)))
@@ -162,8 +170,8 @@ export function LoadSettingsForm({ project }: { project: string }) {
       for (const k of keys[g]) {
         const s = (values[id(g, k)] ?? '').trim()
         const b = d.bounds[g][k]
-        const v = s === '' ? null : b?.enum ? s : Number(s)
-        ;(body[g] as Record<string, number | string | null>)[k] = v
+        const v = s === '' ? null : b?.boolean ? s === 'true' : b?.enum ? s : Number(s)
+        ;(body[g] as Record<string, number | string | boolean | null>)[k] = v
       }
     }
     m.mutate(body)
@@ -185,7 +193,7 @@ export function LoadSettingsForm({ project }: { project: string }) {
       {d.assumed && <p data-testid="load-settings-assumed" className="text-[11px] text-muted">{SETTINGS_ASSUMED_NOTE}</p>}
       {(['load', 'smoothing'] as const).map(g => (
         <div key={g} className="grid grid-cols-[minmax(0,14rem)_1fr] items-center gap-x-3 gap-y-1 text-[11px]">
-          {keys[g].map(k => (
+          {listed(g).map(k => (
             <Field key={k} g={g} k={k} label={labelOf(g, k)} value={values[id(g, k)] ?? ''} bounds={d.bounds[g][k]}
               invalid={bad(g, k) || serverBad(g, k)} after={g === 'load' && k === 'seed' && d.assumed && !dirty ? <AssumedChip bare testId="load-settings-seed-assumed" />
         : begin?.omitted.has(id(g, k)) && values[id(g, k)] === start?.[id(g, k)] ? <span data-testid={`load-settings-${g}-${k}-omitted`} className="text-[10px] text-muted">{SETTINGS_NOT_STORED}</span> : undefined} onChange={v => edit(g, k, v)} />
