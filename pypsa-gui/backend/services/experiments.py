@@ -37,6 +37,61 @@ MAX_CHANGES = contract.MAX_CHANGES
 MAX_RECORDS = 100
 MAX_RECORD_BYTES = 128 * 1024
 MAX_INDEX_BYTES = 32 * 1024
+# Commercial/settings cases have no execution adapter (live-voice 10 PR1, GK B option C): no isolated
+# commercial recalculation is reachable from chat. run_investment_case acts on the live project, and
+# run_sensitivity_sweep takes network attributes only. The isolated IC sensitivity runner is Results-only.
+COMMERCIAL_UNSUPPORTED = (
+    'Commercial/settings experiments cannot run from chat: no isolated commercial recalculation is '
+    'reachable here, so a case would change the baseline. Run commercial sensitivities from the '
+    "investment case's Sensitivities section in Results.")
+_COMMERCIAL_ROOTS = frozenset({'commercial', 'finance', 'business_case', 'investment_case', 'settings'})
+# Reliability/study cases have no execution adapter (live-voice 10 PR2, GK B option A): run_sensitivity_sweep
+# takes network attributes only, so no isolated path applies a reliability setting to a case, and the adequacy
+# study tools run on the unchanged baseline with no case changes.
+RELIABILITY_UNSUPPORTED = (
+    'Reliability/study experiments cannot run from chat: no isolated path applies a reliability setting '
+    'change to a case, so a case would change the baseline. Study the current network with run_fmea_sweep, '
+    'run_mc_study or run_eh_study, or make a scenario with create_scenario, set its reliability options '
+    'with update_solver_config and solve it.')
+_RELIABILITY_ROOTS = frozenset({'reliability', 'adequacy', 'voll', 'ens_cap_permyriad', 'target_lole_h',
+                                'mc_draws', 'site_archetype', 'redundancy'})
+_RELIABILITY_PREFIXES = ('scuc', 'reserve_')
+# One row per unsupported domain, checked in order (commercial first): (domain, reason, roots, prefixes).
+UNSUPPORTED_DOMAINS = (
+    ('commercial', COMMERCIAL_UNSUPPORTED, _COMMERCIAL_ROOTS, ()),
+    ('reliability', RELIABILITY_UNSUPPORTED, _RELIABILITY_ROOTS, _RELIABILITY_PREFIXES),
+)
+
+
+def _target_roots(cases: Any) -> list[str]:
+    """The first path segment of every change, lower-cased, past an optional `solver_config.` prefix."""
+    roots = []
+    for case in cases if isinstance(cases, list) else []:
+        changes = case.get('changes') if isinstance(case, dict) else None
+        for change in changes if isinstance(changes, list) else []:
+            path = change.get('path') if isinstance(change, dict) else None
+            parts = path.lower().split('.') if isinstance(path, str) else []
+            if parts[:1] == ['solver_config']:  # the forked config's commercial/reliability sections
+                parts = parts[1:]
+            if parts:
+                roots.append(parts[0])
+    return roots
+
+
+def unsupported_reason(domain: Any, cases: Any) -> str | None:
+    """Why this plan can never run, or None: an unsupported domain, or one of its targets beside supported
+    ones, matched on the whole first segment or a listed prefix. Reads malformed input without raising."""
+    roots = _target_roots(cases)
+    for name, reason, exact, prefixes in UNSUPPORTED_DOMAINS:
+        if domain == name or any(root in exact or root.startswith(prefixes) for root in roots):
+            return reason
+    return None
+
+
+def refuse_unsupported(domain: Any, cases: Any) -> None:
+    """Refuse before any state is written when `unsupported_reason` names one."""
+    if reason := unsupported_reason(domain, cases):
+        _refuse('experiment_domain_unsupported', reason, 422)
 
 
 def _refuse(kind: str, message: str, status: int = 409, **extra: Any) -> None:
@@ -371,6 +426,10 @@ def _view(record: dict[str, Any], *, detail: bool = False) -> dict[str, Any]:
         out['cases'] = copy.deepcopy(record.get('cases') or [])
         out['limits'] = copy.deepcopy(record.get('limits') or {})
         out['request_id'] = record.get('request_id')
+    if reason := unsupported_reason(record['domain'], record.get('cases')):
+        # A full experiment claim needs every required domain; this plan never reads ready or completed.
+        out.update(unsupported={'error_kind': 'experiment_domain_unsupported', 'reason': reason}, note=reason)
+        return out
     from harness.experiment_execution import describe
     execution = describe(record)
     if execution is not None:
@@ -519,6 +578,7 @@ def prepare_experiment(experiment_id: str) -> dict:
         with _LOCK, _transaction(root):
             _load_index(root)
             record = _read_record(root, experiment_id, project, owner)
+            refuse_unsupported(record['domain'], record['cases'])
             from harness.experiment_execution import _path
             if record.get('operations') or _path(root, experiment_id).exists():
                 _refuse('experiment_already_armed', 'Inspect the existing execution ledger; preparation cannot replace its frozen inputs.')

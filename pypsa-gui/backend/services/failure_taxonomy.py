@@ -64,6 +64,15 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "remove the product, then run again.",
     ),
     (
+        ("contingency_refused",),
+        "contingency_refused",
+        "Contingency scenarios refused before solving",
+        "The normal and emergency co-optimisation cannot run as configured: the detail names "
+        "the scenario and the field (no critical load in the island config, an unknown fuel, "
+        "a value of lost load not set, or more stage-2 variables than the cap). Fix that "
+        "setting or clear the contingency scenarios, then run again.",
+    ),
+    (
         ("curtailment_refused",),
         "curtailment_refused",
         "Curtailable load refused before solving",

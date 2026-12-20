@@ -93,6 +93,20 @@ const HAND = {
   '/api/results/displayed/overview': kind => bound(kind, 'overview',
     parts(kind, ['generators', 'storage_dispatch', 'loads', 'curtailment', 'lost_load', 'cost_breakdown'])),
   '/api/results/displayed/storage': kind => bound(kind, 'storage', rec(kind, '/api/results/storage_dispatch')),
+  // A5.2 S6a's bound views. Each Summary part says whether it was shown or not run (204), as the
+  // backend's `<part>_state` does; Lost load and FMEA read their parts together.
+  '/api/results/displayed/summary': kind => {
+    const names = ['statistics', 'cost_breakdown', 'emissions', 'lost_load', 'reserve_margin', 'adequacy']
+    const [status, body] = bound(kind, 'summary', parts(kind, names))
+    return [status, { ...body, binding: { ...body.binding,
+      ...Object.fromEntries(names.map(n => [`${n}_state`, body.data[n] == null ? 'not_run' : 'shown'])) } }]
+  },
+  '/api/results/displayed/lostload': kind => {
+    const [status, body] = bound(kind, 'lostload', { lost_load: rec(kind, '/api/results/lost_load'), adequacy: part(kind, '/api/results/adequacy') })
+    return [status, { ...body, binding: { ...body.binding, adequacy_state: body.data.adequacy == null ? 'not_run' : 'shown' } }]
+  },
+  '/api/results/displayed/fmea': kind => bound(kind, 'fmea', {
+    fmea_modes: part(kind, '/api/results/fmea_modes'), worksheet: part(kind, `${P}/worksheet`) }),
   // Contracts & revenue reads the CFE score too; the fixture's run has none (204), as billing does.
   '/api/results/cfe_score': () => [204, null],
   '/api/results/displayed/grid_risk': () => [200, { status: 'ok', data: GRID_RISK,
@@ -102,8 +116,7 @@ const HAND = {
 /** Each result tab's own data routes, read from its component (Results.tsx renderBody). The
  * journey fails when one of these is served by the catch-all instead of a mock above. */
 export const TAB_ROUTES = {
-  summary: ['/api/results/statistics', '/api/results/cost_breakdown', '/api/results/emissions', '/api/results/lost_load',
-    '/api/results/adequacy', '/api/results/reserve_margin', '/api/results/process_view', '/api/results/headline_kpis'],
+  summary: ['/api/results/displayed/summary', '/api/results/process_view', '/api/results/headline_kpis'],
   overview: ['/api/results/displayed/overview'],
   capex: ['/api/results/displayed/capex', '/api/simulation/asset_costs', '/api/network/vintage_results'],
   dispatch: ['/api/results/displayed/dispatch'],
@@ -119,12 +132,12 @@ export const TAB_ROUTES = {
   economics: ['/api/results/asset_economics', '/api/results/lcoh'],
   emissions: ['/api/results/displayed/emissions'],
   curtailment: ['/api/results/displayed/curtailment', '/api/results/curtailment/by_cause'],
-  lostload: ['/api/results/lost_load', '/api/results/adequacy'],
+  lostload: ['/api/results/displayed/lostload'],
   adequacy: ['/api/results/adequacy', '/api/results/copt'],
   storage: ['/api/results/displayed/storage', '/api/results/reserves'],
   grid_risk: ['/api/results/displayed/grid_risk'],
   products: ['/api/results/process_view', '/api/results/lcoh'],
-  fmea: ['/api/results/fmea_modes', `${P}/worksheet`, `${P}/stress_scenarios`, '/api/results/fmeca', '/api/results/fmeca/common_cause', '/api/results/fmeca/maintenance'],
+  fmea: ['/api/results/displayed/fmea', `${P}/stress_scenarios`, '/api/results/fmeca', '/api/results/fmeca/common_cause', '/api/results/fmeca/maintenance'],
   bill: ['/api/results/billing'],
   contracts_revenue: ['/api/results/billing', '/api/results/cfe_score'],
   investment: ['/api/simulation/commercial/poc', '/api/results/billing', '/api/results/value_flows', '/api/results/investment_case'],

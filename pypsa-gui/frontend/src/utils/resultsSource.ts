@@ -1,3 +1,8 @@
+import BINDING_TABLE from './displayedBindingKeys.json'
+
+/** A bound part's state: its route answered, answered 204, or its source could not be read. */
+export type PartState = 'shown' | 'not_run' | 'unreadable'
+
 export interface ResultsSourceBinding {
   version: 1
   project_id: string
@@ -31,6 +36,19 @@ export interface ResultsSourceBinding {
   loads_sha256?: string
   links_sha256?: string
   lost_load_sha256?: string
+  /** A5.2 S6a: Summary, Lost load and FMEA part hashes, and each Summary part's state (GK B S1). */
+  statistics_sha256?: string
+  emissions_sha256?: string
+  reserve_margin_sha256?: string
+  adequacy_sha256?: string
+  fmea_modes_sha256?: string
+  worksheet_sha256?: string
+  statistics_state?: PartState
+  cost_breakdown_state?: PartState
+  emissions_state?: PartState
+  lost_load_state?: PartState
+  reserve_margin_state?: PartState
+  adequacy_state?: PartState
   run_id?: string
   section?: string | null
   baseline_run_id?: string | null
@@ -43,8 +61,10 @@ export function sameResultsSource(a: ResultsSourceBinding, b: ResultsSourceBindi
   return keys.every(k => a[k as keyof ResultsSourceBinding] === b[k as keyof ResultsSourceBinding])
 }
 
-const DISPATCH_PART_HASHES = ['generators', 'curtailment', 'storage', 'storage_dispatch', 'store_dispatch',
-  'store_energy', 'loads', 'links', 'lost_load'].map(part => `${part}_sha256`)
+/** Every key a displayed-data tab binds (GK B S6): one table the backend tests pin to its adapters,
+ *  plus the historical load-flow keys no adapter binds. Never a hand-kept list. */
+const BINDING_KEYS = [...new Set([...Object.values(BINDING_TABLE.tabs).flat(),
+  'run_id', 'section', 'baseline_run_id'])]
 
 /** Read the adapter's fetched-and-rendered evidence marker, never a tab mount. */
 export function displayedResultsSource(tab: string, root: Document | HTMLElement = document): ResultsSourceBinding | null {
@@ -60,11 +80,7 @@ export function displayedResultsSource(tab: string, root: Document | HTMLElement
       const value = JSON.parse(element.dataset.resultBinding ?? '') as ResultsSourceBinding
       if (value.version === 1 && typeof value.project_id === 'string'
         && /^(?:current|historical)$/.test(value.scope) && /^[a-f0-9]{64}$/.test(value.data_sha256)) {
-        const keys = ['version', 'project_id', 'project_name', 'scope', 'data_sha256', 'input_sha256',
-          'source', 'window_from', 'window_to', 'run_id', 'section', 'baseline_run_id', 'view',
-          'period', 'week', 'read_sha256', 'threshold', 'limit', 'price_limit',
-          'cost_breakdown_sha256', 'economics_by_carrier_sha256', ...DISPATCH_PART_HASHES]
-        return Object.fromEntries(keys.filter(k => Object.prototype.hasOwnProperty.call(value, k)
+        return Object.fromEntries(BINDING_KEYS.filter(k => Object.prototype.hasOwnProperty.call(value, k)
           && (value[k as keyof ResultsSourceBinding] === null || typeof value[k as keyof ResultsSourceBinding] === 'string'
             || typeof value[k as keyof ResultsSourceBinding] === 'number' && Number.isFinite(value[k as keyof ResultsSourceBinding])))
           .map(k => [k, value[k as keyof ResultsSourceBinding]])) as unknown as ResultsSourceBinding

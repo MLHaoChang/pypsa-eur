@@ -51,6 +51,7 @@ VIEW_KEYS = (*LOADFLOW_KEYS, "results_period", "results_week")
 VIEW_PARAMS = {
     "curtailment": frozenset({"window_from", "window_to"}),
     "storage": frozenset({"window_from", "window_to"}),
+    "lostload": frozenset({"window_from", "window_to"}),
     "prices": frozenset({"window_from", "window_to"}),
     "dispatch": frozenset({"loadflow_source", "window_from", "window_to"}),
     # Positions inside one investment period's snapshots, as those tabs' routes

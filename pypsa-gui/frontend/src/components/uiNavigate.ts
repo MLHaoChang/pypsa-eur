@@ -153,7 +153,7 @@ export function navigationAnnouncement(d: NavigationRequest, startedAt?: string 
 }
 
 /** The Results tabs, besides Load flow, a navigate may name a window for (backend navigation.VIEW_PARAMS). */
-const SHARED_WINDOW_TABS = new Set(['dispatch', 'storage', 'curtailment', 'prices'])
+const SHARED_WINDOW_TABS = new Set(['dispatch', 'storage', 'curtailment', 'prices', 'lostload'])
 
 export function applyUiNavigate(d: NavigationRequest, expectedEpoch?: number,
   opts?: { fromModelTurn?: boolean }): boolean {

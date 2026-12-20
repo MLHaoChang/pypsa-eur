@@ -12,6 +12,9 @@ import FmeaTab from './FmeaTab'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
+// A5.2 S6a: the tab reads one bound view; it is built from the resultsApi mocks below.
+vi.mock('../../api/displayedResults', async (orig) =>
+  (await import('../../test/displayedFromRoutes')).displayedFromRoutes(await orig()))
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
   return {
@@ -387,4 +390,51 @@ it('A5: one extra read after the sweep ends (running → done: 3 reads, not 2)',
   } finally {
     vi.useRealTimers()
   }
+})
+
+// A5.2 S6a (GK B S3): the rows shown merge the computed modes with the worksheet, so both
+// come from one bound view and a saved edit reads that view again.
+it('marks its root with the bound view of the modes and the worksheet', async () => {
+  renderTab()
+  await screen.findByText('cyber')
+  const root = screen.getByTestId('results-view-fmea')
+  expect(root.dataset.resultTab).toBe('fmea')
+  expect(JSON.parse(root.dataset.resultBinding ?? '{}').view).toBe('fmea')
+})
+
+it('a saved worksheet edit reads the bound view again', async () => {
+  const user = userEvent.setup()
+  renderTab()
+  const input = await mitigabilityInputFor('g1')
+  const before = vi.mocked(resultsApi.getWorksheet).mock.calls.length
+  await user.click(input)
+  await user.type(input, 'N-1 reserve')
+  await user.tab()
+  await waitFor(() => expect(resultsApi.putWorksheet).toHaveBeenCalled())
+  await waitFor(() => expect(vi.mocked(resultsApi.getWorksheet).mock.calls.length).toBeGreaterThan(before))
+})
+
+it('a failed view keeps the worksheet\'s own rows, editable (GK B 109)', async () => {
+  vi.mocked(resultsApi.getFmeaModes).mockReset().mockRejectedValue(new Error('500'))
+  const user = userEvent.setup()
+  renderTab()
+  expect((await screen.findByTestId('fmea-unreadable')).textContent?.replace(/\s+/g, ' ').trim())
+    .toBe('The computed failure modes could not be read. Try again in a moment.')
+  expect(screen.queryByText(/No failure modes yet/)).toBeNull()
+  const input = await mitigabilityInputFor('cyber')
+  await user.clear(input)
+  await user.type(input, 'zero trust')
+  await user.tab()
+  await waitFor(() => expect(resultsApi.putWorksheet).toHaveBeenCalled())
+  const [, body] = vi.mocked(resultsApi.putWorksheet).mock.calls[0]
+  expect((body.manual_rows[0] as { mitigability: string }).mitigability).toBe('zero trust')
+})
+
+it('a failed view and worksheet say both could not be read', async () => {
+  vi.mocked(resultsApi.getFmeaModes).mockReset().mockRejectedValue(new Error('500'))
+  vi.mocked(resultsApi.getWorksheet).mockReset().mockRejectedValue(new Error('500'))
+  renderTab()
+  await waitFor(() => expect(screen.getByTestId('fmea-unreadable').textContent?.replace(/\s+/g, ' ').trim())
+    .toBe('The failure modes and your worksheet could not be read. Try again in a moment.'))
+  expect(screen.queryByText(/No failure modes yet/)).toBeNull()
 })

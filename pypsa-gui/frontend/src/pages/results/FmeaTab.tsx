@@ -5,10 +5,11 @@
 // Computed rows expose exactly one editable cell — mitigability — whose value
 // lives in the sidecar's overlays and therefore survives re-solves.
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type Query, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Download, Plus, RefreshCw, Square, Trash2 } from 'lucide-react'
 import { resultsApi } from '../../api/simulation'
+import { displayedResultsApi, type Displayed, type FmeaParts } from '../../api/displayedResults'
 import { useUIStore } from '../../store/uiStore'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { fmeaModesRefetchInterval, useStartFmeaSweep } from '../../hooks/useStartFmeaSweep'
@@ -98,14 +99,18 @@ function NotSetCell({ last = false }: { last?: boolean }) {
 // for them; live rows keep the criticality sort. The table's sort state is
 // set once, so the worksheet remounts when the rows' source changes. This
 // observer only reads the cache the worksheet's own query fills.
+/** Under the project's `fmea_modes` key, so every invalidation of the modes (a sweep's start or end,
+ *  its abort, the Improve card) refetches the bound view too. */
+const fmeaViewKey = (project: string | null) => nk(project, 'results', 'fmea_modes', 'displayed')
+
 export default function FmeaTab() {
   const currentProject = useUIStore(s => s.currentProject)
   const { data } = useQuery({
-    queryKey: nk(currentProject, 'results', 'fmea_modes'),
-    queryFn: () => resultsApi.getFmeaModes(),
+    queryKey: fmeaViewKey(currentProject),
+    queryFn: displayedResultsApi.fmea,
     enabled: false,
   })
-  const studyRows = isStudySourced(data as ModesPayload | null | undefined)
+  const studyRows = isStudySourced(data?.data.fmea_modes as ModesPayload | null | undefined)
   return <FmeaWorksheet key={studyRows ? 'study' : 'live'} studyRows={studyRows} />
 }
 
@@ -117,27 +122,35 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
 
   // All computed classes (A analytic + the last sweep's B/C) on one list;
   // polls while a sweep runs so rows land when it finishes.
-  const { data: modes, refetch: refetchModes } = useQuery({
-    queryKey: nk(currentProject, 'results', 'fmea_modes'),
-    queryFn: () => resultsApi.getFmeaModes(),
+  // A5.2 S6a: the computed modes and the worksheet come from one bound view, so the root's
+  // binding proves the merged rows shown (GK B S3: a worksheet edit moves the binding).
+  const { data: displayed, refetch: refetchModes, isError: fmeaUnreadable } = useQuery({
+    queryKey: fmeaViewKey(currentProject),
+    queryFn: displayedResultsApi.fmea,
     // One extra read after the sweep leaves `running` (A5): the first
     // non-running sample can still carry the partial rows.
-    refetchInterval: fmeaModesRefetchInterval,
+    refetchInterval: q => fmeaModesRefetchInterval(q as unknown as Query, d => (d as Displayed<FmeaParts> | null | undefined)?.data.fmea_modes),
   })
+  const modes = displayed === undefined ? undefined : displayed?.data.fmea_modes ?? null
   // The sweep's closing base re-solve leaves fresh dispatch: re-read status.
   useStudyFinishedInvalidation(modes === undefined ? undefined
     : (modes as { sweep_status?: string | null } | null)?.sweep_status ?? null)
   const sidecarKey = nk(currentProject, 'adequacy', 'worksheet')
-  const { data: sidecar } = useQuery({
+  // GK B (109): a failed view must not take the user's own rows with it. The worksheet is then
+  // read on its own so its rows still show and stay editable; nothing on the root claims them.
+  const { data: worksheetAlone, isError: worksheetUnreadable } = useQuery({
     queryKey: sidecarKey,
     queryFn: () => resultsApi.getWorksheet(currentProject ?? ''),
-    enabled: !!currentProject,
+    enabled: fmeaUnreadable && !!currentProject,
   })
+  const sidecar = !currentProject ? undefined
+    : fmeaUnreadable ? worksheetAlone : displayed?.data.worksheet
 
   const save = useMutation({
     mutationFn: (next: { manual_rows: Array<Record<string, unknown>>; overlays: WorksheetSidecar['overlays'] }) =>
       resultsApi.putWorksheet(currentProject ?? '', next),
-    onSuccess: () => qc.invalidateQueries({ queryKey: sidecarKey }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: sidecarKey }),
+      qc.invalidateQueries({ queryKey: fmeaViewKey(currentProject) })]),
     onError: (e: unknown) => toast.error(`Worksheet save failed: ${blockerMessage(e)}`),
   })
 
@@ -221,7 +234,8 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
   const repriceNote = studyRepriceText(modesPayload)
 
   return (
-    <div data-testid="results-view-fmea" className="flex flex-col h-full overflow-auto p-4 gap-3">
+    <div data-testid="results-view-fmea" className="flex flex-col h-full overflow-auto p-4 gap-3"
+      data-result-tab="fmea" data-result-binding={displayed ? JSON.stringify(displayed.binding) : undefined}>
       <header>
         <div className="flex items-center gap-2">
           <h3 className="text-h3 font-semibold text-text">
@@ -322,7 +336,15 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         </button>
       </div>
 
-      {rows.length === 0 ? (guided ? (
+      {fmeaUnreadable && (
+        // GK B S1: a failed view is never "no failure modes"; the worksheet's own rows still show.
+        <p data-testid="fmea-unreadable" className="text-[11px] text-muted">
+          {worksheetUnreadable
+            ? 'The failure modes and your worksheet could not be read. Try again in a moment.'
+            : 'The computed failure modes could not be read. Try again in a moment.'}
+        </p>
+      )}
+      {rows.length === 0 ? (fmeaUnreadable ? null : guided ? (
         <p className="text-[11px] text-muted">
           Nothing to show yet. Rows appear once the site's equipment has outage
           data; you can add your own rows below.

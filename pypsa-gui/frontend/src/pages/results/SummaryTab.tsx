@@ -11,6 +11,7 @@ import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight } from 'lucide-react'
 import { resultsApi, simulationApi } from '../../api/simulation'
+import { displayedResultsApi } from '../../api/displayedResults'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { useResultsFilter } from './filterContext'
@@ -128,6 +129,11 @@ function Absent({ children }: { children: ReactNode }) {
   return <p className="text-[11px] text-muted italic">{children}</p>
 }
 
+type SummaryPart = 'statistics' | 'cost_breakdown' | 'emissions' | 'lost_load' | 'reserve_margin' | 'adequacy'
+/** GK B S1: a part whose source could not be read says so, never "none". */
+const SUMMARY_GATES: SummaryPart[] = ['statistics', 'cost_breakdown', 'emissions']
+const unreadableText = (what: string) => `${what} could not be read. Try again in a moment.`
+
 export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   onOpenTab: (t: SummaryLink) => void
   /** A card with no tab yet (Control, Hand-off) opens as a group. */
@@ -139,13 +145,22 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const { selectedPeriod } = useResultsFilter()
   const { scope: flowScope, isSuccess: scopeRead } = useFlowScope()
   const { data: status } = useQuery({ queryKey: nk(project, 'simulationStatus'), queryFn: simulationApi.getStatus })
-  const { data: cost, isPending: costPending } = useQuery({ queryKey: nk(project, 'results', 'cost_breakdown'), queryFn: resultsApi.getCostBreakdown })
-  const { data: emissions } = useQuery({ queryKey: nk(project, 'results', 'emissions'), queryFn: resultsApi.getEmissions })
-  const { data: lostLoad, isSuccess: lostLoadRead } = useQuery({
-    queryKey: nk(project, 'results', 'lost_load'), queryFn: () => resultsApi.getLostLoad(),
+  // A5.2 S6a: the six result parts the cards show come from one bound view, read together from one
+  // run; the root carries its binding, so a chat ACK proves these figures. Each part's state says
+  // whether it was shown, not run (204) or could not be read (GK B S1): an unreadable part never
+  // reads as "none". `configured: false` maps to none, as the old reserve-margin and adequacy reads did.
+  const { data: displayed, isPending: costPending, isError: summaryUnreadable } = useQuery({
+    queryKey: nk(project, 'results', 'displayed', 'summary'), queryFn: displayedResultsApi.summary,
   })
-  const { data: margin } = useQuery({ queryKey: nk(project, 'results', 'reserve_margin'), queryFn: () => resultsApi.getReserveMargin() })
-  const { data: adequacy } = useQuery({ queryKey: nk(project, 'results', 'adequacy'), queryFn: resultsApi.getAdequacy })
+  const parts = displayed?.data
+  const unreadable = (part: SummaryPart) => displayed?.binding[`${part}_state`] === 'unreadable'
+  const configured = (v: unknown) => ((v as { configured?: boolean } | null | undefined)?.configured === false ? null : v)
+  const cost = parts?.cost_breakdown ?? null
+  const emissions = parts?.emissions ?? null
+  const lostLoad = parts?.lost_load ?? null
+  const lostLoadRead = displayed?.binding.lost_load_state === 'not_run' || displayed?.binding.lost_load_state === 'shown'
+  const margin = configured(parts?.reserve_margin)
+  const adequacy = configured(parts?.adequacy)
   const { data: processView } = useQuery({
     queryKey: nk(project, 'results', 'process_view'), queryFn: resultsApi.getProcessView, retry: false,
   })
@@ -154,7 +169,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const { flow, section: flowSection } = useProjectFlow()
   const gridNote = gridSupplyWords(flowSection('connection'))
   // Under the results root, so a solve's end refreshes it with the other results (issue 18, UX 34 item 2).
-  const { data: stats } = useQuery({ queryKey: nk(project, 'results', 'statistics'), queryFn: resultsApi.getStatistics })
+  const stats = parts?.statistics ?? null
 
   // A figure the headline strip shows is not repeated as a card headline below
   // (one figure, one place). A card narrowed to one period keeps its own.
@@ -229,9 +244,14 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       + (earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
         + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : ''))
 
-  if (!c && !e && !caps.length) {
+  // A part that could not be read keeps the cards, which say so: never "No results yet" (GK B S1).
+  if (!c && !e && !caps.length && !SUMMARY_GATES.some(unreadable)) {
     // Still reading the figures: no verdict yet, so a study's solve is never briefly called missing.
     if (costPending) return <div className="p-6" data-testid="summary-loading" />
+    // The whole view failed (a 500, or the run changed twice): say so, never "No results yet" (GK B S1).
+    if (summaryUnreadable) {
+      return <div className="p-6" data-testid="summary-unreadable"><Absent>{unreadableText('The summary')}</Absent></div>
+    }
     // A Guided study with no solve (control-strategy 06 / #1618-01): Guided's verdict, from the study, and
     // that the dispatch solve has not run, with one link to run it, never a bare "No results yet".
     if (studyHasResults(study) && review?.status === 'ok') {
@@ -269,7 +289,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
     : selectedPeriod != null ? ll.shed_hours.by_period[String(selectedPeriod)] ?? null : ll.shed_hours.total
 
   return (
-    <div className="p-4 flex flex-col gap-3" data-testid="results-summary">
+    <div className="p-4 flex flex-col gap-3" data-testid="results-summary"
+      data-result-tab="summary" data-result-binding={displayed ? JSON.stringify(displayed.binding) : undefined}>
       <HeadlineStrip />
       {!sourceKnown ? null : fromStudy ? (
         // The study's own solve when the project has no dispatch solve of its own (template-e2e 58).
@@ -347,7 +368,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
                 </span>
               )}
             </>
-          ) : <Absent>{resultsOutOfDate ? OUT_OF_DATE_TEXT : 'No cost breakdown for this solve.'}</Absent>}
+          ) : <Absent>{unreadable('cost_breakdown') ? unreadableText('The cost breakdown')
+            : resultsOutOfDate ? OUT_OF_DATE_TEXT : 'No cost breakdown for this solve.'}</Absent>}
         </Card>
 
         <Card title="Emissions" testId="summary-emissions" link="emissions" linkLabel="Emissions" onOpen={onOpenTab}
@@ -364,7 +386,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
                     : <>binding · <NotRecordedDash />/t</>} />
               )) : <Absent>No CO₂ cap set.</Absent>}
             </>
-          ) : <Absent>No emissions for this solve.</Absent>}
+          ) : <Absent>{unreadable('emissions') ? unreadableText('The emissions') : 'No emissions for this solve.'}</Absent>}
         </Card>
 
         <Card title="Adequacy" testId="summary-adequacy" link="lostload" linkLabel="Lost load" onOpen={onOpenTab}
@@ -379,10 +401,14 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
                 value={ll.total_cost_eur != null ? fmtCurrency(ll.total_cost_eur) : <NotRecordedDash />} />
               {shedHours != null && <Line label="Hours with shed load" value={shedHours.toFixed(1)} tone={shedHours > 0 ? 'warn' : 'ok'} />}
             </>
+          ) : unreadable('lost_load') ? (
+            <Absent>{unreadableText('The unserved energy')}</Absent>
           ) : lostLoadRead ? (
             <Absent>Unserved energy not modelled: no value of lost load was set, so the solve could not shed load.</Absent>
           ) : null}
-          {rm && <Line label="Reserve margin" value={rm.text} tone={rm.met ? 'ok' : 'warn'} />}
+          {rm ? <Line label="Reserve margin" value={rm.text} tone={rm.met ? 'ok' : 'warn'} />
+            : unreadable('reserve_margin') && <Absent>{unreadableText('The reserve margin')}</Absent>}
+          {!target && unreadable('adequacy') && <Absent>{unreadableText('The reliability target')}</Absent>}
           {target && (
             <Line label="Reliability target"
               value={`${fmtEnergy(target.target.system.achieved_ens_mwh)} of ${fmtEnergy(target.target.system.cap_mwh)}`}
@@ -413,7 +439,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
                 ))}
               </tbody>
             </table>
-          ) : <Absent>{resultsOutOfDate ? OUT_OF_DATE_TEXT : 'No capacities for this solve.'}</Absent>}
+          ) : <Absent>{unreadable('statistics') ? unreadableText('The capacities')
+            : resultsOutOfDate ? OUT_OF_DATE_TEXT : 'No capacities for this solve.'}</Absent>}
           {caps.length > MAX_CAPACITY_ROWS && (
             <p className="text-[10px] text-muted">and {caps.length - MAX_CAPACITY_ROWS} more</p>
           )}

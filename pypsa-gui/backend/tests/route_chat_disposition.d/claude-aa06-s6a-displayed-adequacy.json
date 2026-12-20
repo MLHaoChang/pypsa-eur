@@ -1,0 +1,7 @@
+{
+ "served_by_tool": {
+  "GET /api/results/displayed/summary": "get_results",
+  "GET /api/results/displayed/lostload": "get_results",
+  "GET /api/results/displayed/fmea": "get_adequacy_results"
+ }
+}
