@@ -72,9 +72,15 @@ def test_a_viewer_is_not_offered_the_tool(env, monkeypatch):
     session = ChatSession()
     chat_tools.set_chat_session(session)
     collector = []
-    call = {"id": uuid.uuid4().hex, "name": "run_investment_sensitivity_step", "input": ARGS}
+    call = {
+        "id": uuid.uuid4().hex,
+        "name": "run_investment_sensitivity_step",
+        "input": ARGS,
+    }
     try:
-        frames = list(loop.dispatch_tool_call(session, call, collector, offered_tool_names=set()))
+        frames = list(
+            loop.dispatch_tool_call(session, call, collector, offered_tool_names=set())
+        )
     finally:
         chat_tools.set_chat_session(None)
     (err,) = [d for e, d in frames if e == "tool_error"]
@@ -100,7 +106,6 @@ def test_the_loop_re_checks_the_card_before_the_handler(env, monkeypatch):
     frames, result, content = _dispatch(ARGS, on_card=change)
     assert seen and seen[0]["fingerprint"] == "f0"
     assert result.get("is_error") and "sensitivity_step_card_stale" in content
-
 
 
 def test_a_project_without_an_id_is_bound_by_its_name(env):
