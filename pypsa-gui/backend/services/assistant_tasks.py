@@ -1271,9 +1271,7 @@ def cancel_task(task_id: str) -> dict:
             task["status"] = "cancelled"
             if task.get("run"):
                 task["run"]["status"] = "cancelled"
-            for step in task["steps"]:
-                if step.get("job", {}).get("continuation") in ("armed", "due"):
-                    step["job"]["continuation"] = "withdrawn"  # never after a cancel
+            _withdraw_continuations(task)
             _save(path, task)
             if task.get("run"):
                 from services import run_envelope
@@ -1289,6 +1287,12 @@ def cancel_task(task_id: str) -> dict:
     if failed:
         view["previews_not_cancelled"] = failed
     return view
+
+
+def _withdraw_continuations(task):
+    for step in task["steps"]:
+        if step.get("job", {}).get("continuation") in ("armed", "due"):
+            step["job"]["continuation"] = "withdrawn"  # never after a cancel
 
 
 def _abort_engines(task):
@@ -1453,25 +1457,32 @@ def reopen_prepare_after_denied_apply(session, args, preview_live=False):
         previews = _own_previews(task)
         task["status"] = "cancelled"
         task["ended"] = {"reason": reason, "next": _ENDED_NEXT[reason]}
+        _withdraw_continuations(task)  # as cancel_task: nothing continues an ended plan
         _save(path, task)  # an ended task lets go of its chats (`_release_sessions`)
     # Outside the task lock, as in cancel_task: the scene cancel takes its own locks.
     _cancel_previews(previews, project_uuid)
     return reason
 
 
-def _keep_stale_previews(task_id, stale, failed):
-    """Site-scene issue 13 (GK B P2): a kept preview whose cancel failed again stays kept, for
-    cancel_task or the plan's next step; never in the view."""
-    again = [p for p in stale if p[0] in failed]
-    if not again:
+def _drop_cancelled_stale(task_id, stale, failed):
+    """Site-scene issue 13 (GK B P2): a kept preview leaves the plan's list only once its cancel
+    took; the rest stay kept, for cancel_task or the plan's next step, never in the view. A failed
+    read here is logged, and the ids stay kept."""
+    done = [p for p in stale if p[0] not in failed]
+    if not done:
         return
-    with _LOCK:
-        path, task = _read(task_id)
-        if task["status"] not in _ENDED_TASK:
-            task.setdefault("stale_previews", []).extend(again)
+    try:
+        with _LOCK:
+            path, task = _read(task_id)
+            kept = [p for p in task.get("stale_previews", []) if p not in done]
+            if kept:
+                task["stale_previews"] = kept
+            else:
+                task.pop("stale_previews", None)
             _save(path, task)
-            return
-    logging.getLogger(__name__).warning("plan %s ended; a denied card's preview is left to its TTL", task_id)
+    except Exception:  # noqa: BLE001 — the step is already settled; cancel_task retries the kept ids
+        logging.getLogger(__name__).warning("plan %s: a cancelled preview is still listed as kept",
+                                            task_id, exc_info=True)
 
 
 def resolve_task_step(task_id: str, outcome: str, result: dict | None = None) -> dict:
@@ -2159,12 +2170,12 @@ def finish_step(ticket, result=None, error=None, error_kind=None, outcome=None):
             _pause_at_boundary(task, step)
         # Site-scene issue 13 (GK B P2): the plan's next settled step, at the latest its end, tries
         # again to cancel a denied card's preview whose own cancel did not take.
-        stale = task.pop("stale_previews", None)
+        stale = list(task.get("stale_previews") or [])
         if stale:
             stale_project = (RUN_CONTEXT.get() or PyPSAService.get_active_context()).project_uuid
         _save(path, task)
     if stale:
-        _keep_stale_previews(ticket[0], stale, _cancel_previews([tuple(p) for p in stale], stale_project))
+        _drop_cancelled_stale(ticket[0], stale, _cancel_previews([tuple(p) for p in stale], stale_project))
     if task.get("run"):
         _advance_run(path)
         with _LOCK:

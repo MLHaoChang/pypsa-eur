@@ -816,3 +816,78 @@ def test_a_deny_on_an_ended_plan_changes_nothing(geo, session, monkeypatch):
     before = tasks._read(task["task_id"])[1]
     assert tasks.reopen_prepare_after_denied_apply(session, args) is None
     assert tasks._read(task["task_id"])[1] == before
+
+
+def test_the_prepare_step_named_by_the_refs_is_reopened_not_the_first_step(
+    geo, session, monkeypatch, spy
+):
+    """GK B #3003 ask 1: with a read step first, the reopen finds the refs' own prepare step."""
+    read = {"id": "read", "tool": "site_scene_read", "args": {"site_id": "campus"}}
+    task = chat_tools.start_task(
+        title="Generate the campus buildings",
+        steps=[
+            read,
+            {"id": "prep", "tool": "site_scene_prepare", "args": PREPARE},
+            {"id": "apply", "tool": "site_scene_apply", "args": REFS},
+        ],
+        request_id="scene-deny-read-first",
+    )
+    _, results, _ = dispatch(
+        session, monkeypatch, "site_scene_read", read["args"], "approve"
+    )
+    assert not results[-1].get("is_error"), results[-1]
+    args = prepared(session, monkeypatch)
+    deny(session, monkeypatch, args)
+    stored = tasks._read(task["task_id"])[1]
+    assert stored["status"] == "ready" and "ended" not in stored
+    assert step(session, "read", task["task_id"])["status"] == "completed"
+    assert step(session, "prep", task["task_id"])["reopened"] == "apply_card_denied"
+
+
+def test_a_failed_read_after_the_kept_cancel_keeps_the_id_for_cancel_task(
+    geo, session, monkeypatch, caplog
+):
+    """GK B #3003 ask 2: the kept list is read again after the cancel; a raise there is logged
+    and the id stays kept, so cancel_task still reaches it."""
+    task_id, old = failed_cancel(session, monkeypatch, "scene-deny-read-raise")
+    real_cancel, real_read = tasks._cancel_previews, tasks._read
+    after_cancel = []
+
+    def cancel_then_break(*a, **k):
+        after_cancel.append(True)
+        return real_cancel(*a, **k)
+
+    def read(task_id_, *a, **k):
+        if after_cancel:
+            after_cancel.clear()
+            raise RuntimeError("task store unavailable")
+        return real_read(task_id_, *a, **k)
+
+    monkeypatch.setattr(tasks, "_cancel_previews", cancel_then_break)
+    monkeypatch.setattr(tasks, "_read", read)
+    prepared(session, monkeypatch)
+    monkeypatch.setattr(tasks, "_read", real_read)
+    monkeypatch.setattr(tasks, "_cancel_previews", real_cancel)
+    assert "still listed as kept" in caplog.text
+    assert tasks._read(task_id)[1]["stale_previews"]  # kept, never dropped unread
+    assert old["proposal_id"] not in json.dumps(
+        tasks._view(tasks._read(task_id)[1]), default=str
+    )
+    assert "previews_not_cancelled" not in tasks.cancel_task(task_id)
+    assert status_of(old) == "cancelled"
+
+
+def test_an_ended_plan_withdraws_its_armed_continuations(geo, session, monkeypatch):
+    """GK B #3003 ask 3: path (b) withdraws an armed or due continuation, as cancel_task does."""
+    task_id, args = broken(session, monkeypatch, "scene-deny-armed", "literal_args")
+    path, stored = tasks._read(task_id)
+    stored["steps"][0]["job"] = {"continuation": "armed"}
+    stored["steps"][1]["job"] = {"continuation": "due"}
+    tasks._save(path, stored)
+    deny(session, monkeypatch, args)
+    ended = tasks._read(task_id)[1]
+    assert ended["ended"]["reason"] == tasks.ENDED_APPLY_DENIED
+    assert [s["job"]["continuation"] for s in ended["steps"]] == [
+        "withdrawn",
+        "withdrawn",
+    ]
