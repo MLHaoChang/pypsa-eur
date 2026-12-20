@@ -608,24 +608,24 @@ def fmea_view() -> dict:
 # ── Economics and Products (A5.2 S6b) ────────────────────────────────────────
 
 
-def _answered(read, answers: list | None):
-    """`read`, keeping each 204 answer it gives in `answers` (None: not kept),
-    so a view's 204 carries the results state of a gate part's read inside the
-    run check (GK B S4)."""
+def _answered(read, answers: list):
+    """`read`, keeping each 204 answer it gives in `answers`, so a view's 204
+    carries the results state of a read inside the run check (GK B S4)."""
 
     def kept():
         out = read()
-        if answers is not None and isinstance(out, Response):
+        if isinstance(out, Response):
             answers.append(out)
         return out
 
     return kept
 
 
-def _parts_bound(tab: str, reads: dict, gate: tuple, states_of=None) -> dict:
+def _parts_bound(tab: str, reads: dict, states_of=None) -> dict:
     """Read every part under one guard from one run (409 `<tab>_run_changed`),
-    bind each part's hash and state, and answer 204 only when every gate part
-    is "not_run" (never when one is unreadable: GK B S1)."""
+    bind each part's hash and state, and answer 204 only when every part is
+    "not_run" (GK B E1; never when one is unreadable: GK B S1). The 204 carries
+    the first part's 204 answer, so its results state."""
     from harness.durable import network_guard
 
     answers: list = []
@@ -633,17 +633,13 @@ def _parts_bound(tab: str, reads: dict, gate: tuple, states_of=None) -> dict:
         before = _run_digest()
         parts, states = {}, {}
         for part, read in reads.items():
-            kept = answers if part in gate else None
-            parts[part], states[part] = _read_part(_answered(read, kept))
+            parts[part], states[part] = _read_part(_answered(read, answers))
         if states_of is not None:
             states_of(parts, states)
         _same_run(tab, before, _run_digest())
-        if all(states[k] == "not_run" for k in gate):
-            return (
-                _unavailable(answers[0])
-                if answers
-                else {"status": "unavailable", "results_state": None}
-            )
+        if all(state == "not_run" for state in states.values()):
+            # Every view here has a part whose route answers 204 when not run.
+            return _unavailable(answers[0])
         return _bound(
             tab,
             parts,
@@ -666,7 +662,6 @@ def economics_view() -> dict:
     return _parts_bound(
         "economics",
         {"asset_economics": results.get_asset_economics, "lcoh": results.get_lcoh},
-        gate=("asset_economics", "lcoh"),
     )
 
 
@@ -698,7 +693,6 @@ def products_view() -> dict:
             "lcoh": results.get_lcoh,
             "lcoa": product_cost.get_lcoa,
         },
-        gate=("process_view", "lcoh", "lcoa"),
         states_of=_process_view_not_run,
     )
 
