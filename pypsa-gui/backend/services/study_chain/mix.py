@@ -38,6 +38,7 @@ CFE score. A figure that cannot be read is None with its reason, never 0.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from collections.abc import Mapping
 from typing import Any
@@ -359,6 +360,9 @@ def _names_in(value: Any, wanted: frozenset[str], found: set[str]) -> None:
     elif isinstance(value, (list, tuple, set, frozenset)):
         for v in value:
             _names_in(v, wanted, found)
+    elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+        # The solver config is a dataclass (``solver_service.SolverConfig``).
+        _names_in(dataclasses.asdict(value), wanted, found)
 
 
 def named_not_built(n, sources: Mapping[str, Any]) -> list[str]:
