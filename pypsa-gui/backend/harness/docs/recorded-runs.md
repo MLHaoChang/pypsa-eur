@@ -248,7 +248,7 @@ does not queue a solve or apply a change. A later slice is what advances a
 case, through ordinary harness tools and approvals.
 
 - `domain` is one of `network`, `commercial`, `reliability`, `gridspine`.
-- A `commercial` plan, or a change whose path starts with `commercial`, `finance`, `business_case`, `investment_case` or `settings` (also under `solver_config.`, case-insensitive), is persisted but never runs: no isolated commercial recalculation is reachable from chat. Its view carries `unsupported: {error_kind, reason}` and stays `planned`; `prepare_experiment`, `advance_experiment` and a brief's `start_experiment` step refuse it with `experiment_domain_unsupported` before writing anything, and a comparison reads it unavailable.
+- A `commercial` plan, or a change whose path starts with `commercial`, `finance`, `business_case`, `investment_case` or `settings` (also under `solver_config.`, case-insensitive), is persisted but never runs: no isolated commercial recalculation is reachable from chat. The one exception is described below (commercial sensitivity cases). Its view carries `unsupported: {error_kind, reason}` and stays `planned`; `prepare_experiment`, `advance_experiment` and a brief's `start_experiment` step refuse it with `experiment_domain_unsupported` before writing anything, and a comparison reads it unavailable.
 - A `reliability` plan, or a change whose first segment is `reliability`, `adequacy`, `voll`, `ens_cap_permyriad`, `target_lole_h`, `mc_draws`, `site_archetype` or `redundancy`, or starts with `scuc` or `reserve_` (whole segment, also under `solver_config.`, case-insensitive), is refused the same way with its own reason: no isolated path applies a reliability setting change to a case. `services/experiments.py` `UNSUPPORTED_DOMAINS` holds one row per domain; commercial is checked first. GridSpine still reads `experiment_adapter_unavailable`.
 - One to eight cases. Each `id` matches `^[A-Za-z][A-Za-z0-9_-]{0,31}$` and is unique inside the plan. An optional `label` is 1–120 characters.
 - Each case has 1–12 changes: `{path, value, value_type}` and an optional `unit` of 1–24 characters.
@@ -284,6 +284,32 @@ preflight upgrades compatible records. Old ambiguous caps must be replanned.
 
 `start_experiment` and `prepare_experiment` are write-tier, with the same Guided confirmation rule as
 `discuss_project_run`. `list_experiments` and `get_experiment` are read-tier.
+
+#### Commercial sensitivity cases (live-voice 24 PR-B)
+
+A `commercial` plan of ONE case with ONE change at `commercial.sensitivity.<driver>`
+(`value_type: enum`, value `low` or `high`; a driver of `services/finance/sensitivity.py:DRIVERS`)
+is the one commercial shape with an adapter (`services/experiments.py` `commercial_step`,
+`harness/experiment_commercial.py`). Every other commercial shape keeps `experiment_domain_unsupported`.
+
+- `start_experiment` refuses an unknown driver (`experiment_commercial_unknown_driver`), a non-enum
+  value such as a free numeric step (`experiment_commercial_numeric_step`) or another side
+  (`experiment_commercial_unknown_side`) before writing anything.
+- `prepare_experiment` goes through the Results panel's guards (`ic_sensitivity._binding`, each
+  refusal its own `ic_sensitivity_*` kind) and freezes the saved input fingerprint and the investment
+  case's assumptions hash in the preflight (`baseline.kind: investment_case`). A recorded-run baseline
+  refuses (`experiment_baseline_unavailable`). A later edit reads the preflight `stale`.
+- `advance_experiment` arms the ledger (`commercial-sensitivity-case-ledger`) and offers exactly
+  `run_investment_sensitivity_step {driver, side}`, then the bounded `wait_for_job`. The step still
+  shows its own card; a declined card queues nothing. The attempt is recorded before the handler runs,
+  so an interrupted or repeated submission is never replayed; reconciliation does not apply.
+- The case completes only when its `ic_sensitivity` job completed and its `ic_sensitivity_step` run
+  evidence is intact and binds the preflight: the same key, driver, side and server step, basis
+  `absolute`, `base_case: false`, the frozen base assumptions hash and input fingerprint. An aborted,
+  failed or stale step reads `failed` with no values.
+- `compare_experiments` pairs only two commercial cases (protocol `commercial-case-comparison/1`,
+  NPV and IRR deltas) on the same prepared baseline; a commercial case beside a network case is
+  `comparison_kind_differs`.
 
 New single-case submissions also carry a native fence and bounded submission
 checkpoints. `reconcile_experiment` is a destructive-tier, exact-receipt-bound

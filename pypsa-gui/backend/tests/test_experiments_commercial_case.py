@@ -1,0 +1,491 @@
+"""Live-voice 24 PR-B: commercial experiment cases through the carded IC sensitivity step.
+
+A commercial plan of one case with one `commercial.sensitivity.<driver>` change
+(value_type enum, low/high) prepares against the saved project and its current
+investment case, advances to exactly `run_investment_sensitivity_step`, then the
+bounded `wait_for_job`, and reads completed only when the step's run evidence is
+intact and binds the preflight's digests (GK B (109) C8). The panel's guards are
+the seam (`routers.results._ics_base`); the run queue is PR-A's fake.
+"""
+
+# ruff: noqa: F811 -- Imported pytest fixtures are used as test arguments.
+
+import json
+import threading
+import uuid
+
+import pytest
+from fastapi import HTTPException
+
+from harness import experiment_comparison as comparison
+from harness import experiment_execution as engine
+from services import chat_tools
+from services import experiments as ex
+from services import ic_sensitivity as ics
+from services import run_evidence as RE
+from services.chat_service import ChatSession
+from tests.test_experiments_commercial import snapshot
+from tests.test_ic_sensitivity_step import _Queue
+from tests.test_workflow_tools import baseline  # noqa: F401
+
+TOOL = "run_investment_sensitivity_step"
+FP = "a" * 64
+
+
+def step(driver="capex", value="high", value_type="enum", **extra):
+    return {"path": "commercial.sensitivity." + driver, "value_type": value_type, "value": value, **extra}
+
+
+def refused(kind, call, *args, **kwargs):
+    with pytest.raises(HTTPException) as error:
+        call(*args, **kwargs)
+    assert error.value.detail["error_kind"] == kind, error.value.detail
+    return error.value.detail
+
+
+@pytest.fixture
+def commercial(baseline, monkeypatch):
+    """The panel's guards pass on `state["base"]` (or raise `state["refuse"]`); the queue is a fake whose
+    jobs the solve-queue ACL read sees."""
+    from routers import results as R
+    from routers import solve_queue as sq_router
+    from services import project_registry
+    from services import solve_queue as sq
+
+    ctx, project_id, root = baseline
+    state = {"base": {"assumptions_hash": "h0", "fingerprint": FP, "npv": 100.0, "irr": 0.08,
+                      "currency": "EUR", "campus_digest": None, "owner": "IPP", "growth_flags": []},
+             "refuse": None}
+
+    def base():
+        if state["refuse"]:
+            raise HTTPException(409, {"error_kind": state["refuse"], "message": "refused"})
+        return ctx, dict(state["base"])
+
+    q = _Queue()
+    with chat_tools._acting() as (_db, _user):
+        key = project_registry.registry_key(project_registry.resolve_project(_db, _user, project_id))
+    q.list_jobs = lambda: [{"id": str(j.id), "status": j.status, "kind": j.kind, "project_key": key}
+                           for j in q.jobs]
+
+    def visible(_db, _user, job_id):
+        job = next((j for j in q.jobs if str(j.id) == str(job_id)), None)
+        if job is None:
+            raise HTTPException(404, {"error_kind": "job_not_found"})
+        return {"id": str(job.id), "status": job.status, "kind": job.kind, "project_key": key}
+
+    monkeypatch.setattr(R, "_ics_base", base)
+    monkeypatch.setattr(sq, "solve_queue", q)
+    monkeypatch.setattr(sq_router, "_visible_job_or_404", visible)
+    return type("Env", (), dict(ctx=ctx, project_id=project_id, root=root, state=state, q=q))
+
+
+def plan(cases=None, request_id="c", **kwargs):
+    return ex.start_experiment(title="Commercial step", request_id=request_id, domain="commercial",
+                               cases=cases or [{"id": "capex", "changes": [step()]}], **kwargs)
+
+
+def prepared(change=None, request_id="c"):
+    eid = plan([{"id": "capex", "changes": [change or step()]}], request_id=request_id)["experiment_id"]
+    return ex.prepare_experiment(eid)["experiment_id"]
+
+
+def arm(eid, session=None):
+    session = session or ChatSession()
+    chat_tools.set_chat_session(session)
+    return session, engine.advance_experiment(eid)
+
+
+def submit(session, call, bound="card"):
+    """The loop's approve path: the card's binding, then the engine's ordinary invoke under it."""
+    bound = ics.card(call["args"]) if bound == "card" else bound
+    with ics.card_scope(bound):
+        return engine.invoke(session, call["tool"], call["args"], chat_tools.DISPATCHERS[call["tool"]])
+
+
+def finish(env, job, monkeypatch, npv=90.0, irr=0.07, assumptions_hash="h1"):
+    monkeypatch.setattr(ics, "evaluate", lambda *a, **k: {
+        "npv": npv, "irr": irr, "flags": [], "assets": ["pv"], "assumptions_hash": assumptions_hash})
+    outcome = ics.run_queued(job, threading.Event())
+    job.status = {"completed": "completed", "aborted": "aborted"}.get(outcome, "failed")
+    return outcome
+
+
+def ledger(env, eid):
+    return json.loads((env.root / "experiment_execution" / (eid + ".json")).read_text())
+
+
+def completed_case(env, monkeypatch, driver="capex", value="high", request_id="c", npv=90.0):
+    eid = prepared(step(driver, value), request_id=request_id)
+    session, state = arm(eid)
+    submit(session, state["next_call"])
+    finish(env, env.q.jobs[-1], monkeypatch, npv=npv)
+    return eid, engine.refresh_experiment(eid)
+
+
+# ── the plan: one supported shape, typed refusals inside it ────────────────
+
+
+def test_the_supported_shape_reads_supported():
+    cases = [{"id": "c", "changes": [step()]}]
+    assert ex.commercial_step(cases) == step()
+    assert ex.unsupported_reason("commercial", cases) is None
+    assert ex.commercial_key(cases) == "capex:high"
+
+
+@pytest.mark.parametrize("change, kind", [
+    (step("wind_speed"), "experiment_commercial_unknown_driver"),
+    (step(value_type="number", value=0.3), "experiment_commercial_numeric_step"),
+    (step(value_type="string", value="high"), "experiment_commercial_numeric_step"),
+    (step(value="middle"), "experiment_commercial_unknown_side"),
+])
+def test_a_bad_step_refuses_with_its_own_kind_before_anything_is_written(commercial, change, kind):
+    before = snapshot(commercial.root)
+    refused(kind, plan, [{"id": "c", "changes": [change]}])
+    assert snapshot(commercial.root) == before
+
+
+def test_a_recorded_run_baseline_refuses_at_prepare(commercial):
+    eid = plan(baseline_run_id="q-" + "0" * 32)["experiment_id"]
+    refused("experiment_baseline_unavailable", ex.prepare_experiment, eid)
+    assert ex.get_experiment(eid)["preflight"] == {"status": "not_prepared"}
+
+
+# ── prepare: the panel's guards, the frozen digests ────────────────────────
+
+
+@pytest.mark.parametrize("kind", ["ic_sensitivity_unsaved", "ic_sensitivity_network_busy",
+                                  "ic_sensitivity_case_stale", "ic_sensitivity_campus_unsupported",
+                                  "ic_sensitivity_no_case"])
+def test_a_guard_refuses_prepare_with_its_own_kind(commercial, kind):
+    eid = plan()["experiment_id"]
+    commercial.state["refuse"] = kind
+    refused(kind, ex.prepare_experiment, eid)
+    assert ex.get_experiment(eid)["preflight"] == {"status": "not_prepared"}
+
+
+def test_prepare_binds_the_saved_fingerprint_and_the_base_assumptions_hash(commercial):
+    before = snapshot(commercial.root)
+    view = ex.get_experiment(prepared())
+    preflight = view["preflight"]
+    assert preflight["status"] == "validated"
+    assert preflight["input_fingerprint"] == preflight["exact_input_fingerprint"] == FP
+    assert preflight["baseline"] == {"kind": "investment_case", "input_fingerprint": FP, "assumptions_hash": "h0"}
+    assert not commercial.q.jobs
+    changed = {k for k in set(before) | set(snapshot(commercial.root)) if before.get(k) != snapshot(commercial.root).get(k)}
+    assert all(k.startswith("experiments/") or k.startswith("experiments\\") for k in changed), changed
+
+
+@pytest.mark.parametrize("field, value", [("assumptions_hash", "h-edited"), ("fingerprint", "b" * 64)])
+def test_a_changed_input_after_prepare_makes_it_stale_and_refuses_advance(commercial, field, value):
+    eid = prepared()
+    commercial.state["base"][field] = value
+    assert ex.get_experiment(eid)["preflight"] == {"status": "stale"}
+    refused("experiment_preflight_required", arm, eid)
+    assert not (commercial.root / "experiment_execution" / (eid + ".json")).exists()
+    assert ex.get_experiment(eid)["execution_available"] is False
+
+
+def test_a_guard_refusing_after_prepare_reads_stale(commercial):
+    eid = prepared()
+    commercial.state["refuse"] = "ic_sensitivity_unsaved"
+    assert ex.get_experiment(eid)["preflight"] == {"status": "stale"}
+    refused("experiment_preflight_required", arm, eid)
+
+
+# ── advance: the exact next_call, then the bounded wait ────────────────────
+
+
+def test_advance_offers_the_step_then_the_bounded_wait(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+    assert state["status"] == "ready" and state["executed"] is False
+    assert state["next_call"] == {"tool": TOOL, "args": {"driver": "capex", "side": "high"}}
+    assert not commercial.q.jobs
+    got = submit(session, state["next_call"])
+    assert got["status"] == "queued" and len(commercial.q.jobs) == 1
+    state = engine.advance_experiment(eid)
+    assert state["status"] == "submitted" and state["job_id"] == got["job_id"] and state["run_id"] == got["run_id"]
+    assert state["next_call"]["tool"] == "wait_for_job"
+    assert state["next_call"]["args"]["job_id"] == got["job_id"]
+    assert 0 <= state["next_call"]["args"]["timeout_seconds"] <= 20
+
+
+def test_a_different_step_than_the_next_call_is_refused(commercial):
+    eid = prepared()
+    session, _ = arm(eid)
+    call = {"tool": TOOL, "args": {"driver": "capex", "side": "low"}}
+    refused("experiment_call_mismatch", submit, session, call)
+    assert not commercial.q.jobs and ledger(commercial, eid)["status"] == "ready"
+
+
+def test_no_card_queues_nothing_and_leaves_the_case_ready(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+    refused("sensitivity_step_card_required", submit, session, state["next_call"], bound=None)
+    assert not commercial.q.jobs
+    data = ledger(commercial, eid)
+    assert data["status"] == "uncertain" and data["job_id"] is None  # reserved, never replayed
+    refused("experiment_effect_already_reserved", submit, session, state["next_call"])
+    assert not commercial.q.jobs
+
+
+def test_a_declined_card_through_the_loop_queues_nothing(commercial):
+    from harness import loop
+
+    eid = prepared()
+    session, state = arm(eid)
+    frames, collector = [], []
+    call = {"id": uuid.uuid4().hex, "name": TOOL, "input": state["next_call"]["args"]}
+    try:
+        for event, data in loop._dispatch_real_tool_call(session, call, collector):
+            frames.append(event)
+            if event == "tool_pending_confirmation":
+                session.record_decision(data["confirmation_token"], "deny")
+    finally:
+        chat_tools.set_chat_session(None)
+    assert "tool_pending_confirmation" in frames
+    assert not commercial.q.jobs and ledger(commercial, eid)["status"] == "ready"
+
+
+def test_an_approved_card_through_the_loop_queues_the_tracked_step(commercial):
+    from harness import loop
+
+    eid = prepared()
+    session, state = arm(eid)
+    collector = []
+    call = {"id": uuid.uuid4().hex, "name": TOOL, "input": state["next_call"]["args"]}
+    try:
+        for event, data in loop._dispatch_real_tool_call(session, call, collector):
+            if event == "tool_pending_confirmation":
+                session.record_decision(data["confirmation_token"], "approve")
+    finally:
+        chat_tools.set_chat_session(None)
+    assert len(commercial.q.jobs) == 1
+    data = ledger(commercial, eid)
+    assert data["status"] == "submitted" and data["job_id"] == str(commercial.q.jobs[0].id)
+
+
+def test_a_stale_input_between_advance_and_submit_queues_nothing(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+    bound = ics.card(state["next_call"]["args"])
+    commercial.state["base"]["assumptions_hash"] = "h-edited"
+    with ics.card_scope(bound):
+        refused("experiment_context_changed", engine.invoke, session, TOOL, state["next_call"]["args"],
+                chat_tools.DISPATCHERS[TOOL])
+    assert not commercial.q.jobs and ledger(commercial, eid)["status"] == "ready"
+
+
+def test_a_repeated_advance_cannot_resubmit(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+    submit(session, state["next_call"])
+    again = engine.advance_experiment(eid)
+    assert again["next_call"]["tool"] == "wait_for_job"
+    refused("experiment_effect_already_reserved", submit, session, state["next_call"])
+    assert len(commercial.q.jobs) == 1
+
+
+def test_a_handler_failure_reads_uncertain_and_is_never_retried(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+
+    def boom(**_args):
+        raise RuntimeError("lost")
+
+    with ics.card_scope(ics.card(state["next_call"]["args"])):
+        with pytest.raises(RuntimeError):
+            engine.invoke(session, TOOL, state["next_call"]["args"], boom)
+    view = engine.refresh_experiment(eid)
+    assert view["status"] == "uncertain" and "next_call" not in view
+    refused("experiment_effect_already_reserved", submit, session, state["next_call"])
+
+
+def test_a_network_bound_chat_runs_the_step_as_an_ordinary_call(commercial):
+    session = ChatSession()
+    session.experiment_id = None
+    got = submit(session, {"tool": TOOL, "args": {"driver": "opex", "side": "low"}})
+    assert got["status"] == "queued"
+
+
+def test_cancel_stops_advancement_not_the_job(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+    submit(session, state["next_call"])
+    view = engine.cancel_experiment(eid)
+    assert view["cancelled"] is True and "next_call" not in view
+    assert commercial.q.jobs[0].status == "queued"
+
+
+def test_reconcile_refuses_a_commercial_case(commercial):
+    from harness.experiment_reconciliation import reconcile_experiment
+
+    eid = prepared()
+    arm(eid)
+    refused("experiment_reconciliation_unavailable", reconcile_experiment, eid, "0" * 64)
+
+
+# ── completion: only intact evidence matching the frozen preflight (C8) ────
+
+
+def test_a_finished_step_completes_with_its_evidence(commercial, monkeypatch):
+    before = (commercial.root / "network.nc").read_bytes()
+    eid, view = completed_case(commercial, monkeypatch)
+    assert view["status"] == "completed" and view["result_available"] is True
+    assert view["npv"] == 90.0 and view["irr"] == 0.07 and view["currency"] == "EUR"
+    assert view["evidence_kind"] == "ic_sensitivity_step" and view["metric_basis"] == "absolute"
+    assert view["run_id"].startswith("ics-") and "next_call" not in view
+    run = RE._load_run(commercial.root, commercial.project_id, view["run_id"])
+    assert run["kind"] == "ic_sensitivity_step" and ex._digest(run) == view["evidence_sha256"]
+    detail = ex.get_experiment(eid)
+    assert detail["status"] == "completed" and detail["cases"][0]["run_id"] == view["run_id"]
+    assert (commercial.root / "network.nc").read_bytes() == before
+
+
+def _tamper(env, run_id, **fields):
+    """Rewrite the step section and its manifest reference, as a later writer could."""
+    import hashlib
+
+    section = env.root / "run_evidence" / run_id / "sections" / "step.json"
+    body = {**json.loads(section.read_text()), **fields}
+    blob = json.dumps(body).encode()
+    section.write_bytes(blob)
+    manifest_path = env.root / "run_evidence" / run_id / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["sections"]["step"] = {"sha256": hashlib.sha256(blob).hexdigest(), "bytes": len(blob)}
+    manifest_path.write_text(json.dumps(manifest))
+
+
+@pytest.mark.parametrize("fields", [
+    {"base_assumptions_hash": "h-other"},
+    {"input_fingerprint": "b" * 64},
+    {"basis": "incremental"},
+    {"key": "capex:low"},
+    {"side": "low"},
+    {"step": 0.3},
+    {"base_case": True},
+])
+def test_evidence_that_does_not_bind_the_preflight_never_completes(commercial, monkeypatch, fields):
+    eid = prepared()
+    session, state = arm(eid)
+    got = submit(session, state["next_call"])
+    finish(commercial, commercial.q.jobs[0], monkeypatch)
+    _tamper(commercial, got["run_id"], **fields)
+    view = engine.refresh_experiment(eid)
+    assert view["status"] == "unavailable" and view["last_error"] == "experiment_evidence_mismatch"
+    assert "npv" not in view and view["result_available"] is False
+
+
+def test_a_corrupt_section_never_completes(commercial, monkeypatch):
+    eid = prepared()
+    session, state = arm(eid)
+    got = submit(session, state["next_call"])
+    finish(commercial, commercial.q.jobs[0], monkeypatch)
+    (commercial.root / "run_evidence" / got["run_id"] / "sections" / "step.json").write_text("{}")
+    view = engine.refresh_experiment(eid)
+    assert view["status"] == "unavailable" and view["last_error"] == "experiment_evidence_unavailable"
+
+
+def test_evidence_changed_after_completion_reads_unavailable(commercial, monkeypatch):
+    eid, view = completed_case(commercial, monkeypatch)
+    manifest_path = commercial.root / "run_evidence" / view["run_id"] / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["metrics"]["npv"]["value"] = 1.0
+    manifest_path.write_text(json.dumps(manifest))
+    again = engine.refresh_experiment(eid)
+    assert again["status"] == "unavailable" and again["last_error"] == "experiment_evidence_changed"
+
+
+def test_a_completed_job_with_no_evidence_never_completes(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+    submit(session, state["next_call"])
+    commercial.q.jobs[0].status = "completed"  # the queue says done; no outcome row was published
+    view = engine.refresh_experiment(eid)
+    assert view["status"] == "unavailable" and view["last_error"] == "experiment_evidence_unavailable"
+
+
+def test_a_job_of_another_kind_never_completes(commercial, monkeypatch):
+    eid = prepared()
+    session, state = arm(eid)
+    submit(session, state["next_call"])
+    finish(commercial, commercial.q.jobs[0], monkeypatch)
+    commercial.q.jobs[0].kind = "solve"
+    view = engine.refresh_experiment(eid)
+    assert view["status"] == "unavailable" and view["last_error"] == "experiment_source_unavailable"
+
+
+# ── interruption and failure publish no values ─────────────────────────────
+
+
+def test_an_aborted_step_reads_not_completed_with_no_values(commercial, monkeypatch):
+    eid = prepared()
+    session, state = arm(eid)
+    got = submit(session, state["next_call"])
+
+    def stopped(*_a, **_k):
+        raise ics.StepAborted()
+
+    monkeypatch.setattr(ics, "evaluate", stopped)
+    assert ics.run_queued(commercial.q.jobs[0], threading.Event()) == "aborted"
+    commercial.q.jobs[0].status = "aborted"
+    view = engine.refresh_experiment(eid)
+    assert view["status"] == "failed" and view["executed"] is None and "npv" not in view
+    assert RE._load_run(commercial.root, commercial.project_id, got["run_id"])["metrics"] in (None, {})
+    refused("experiment_effect_already_reserved", submit, session, state["next_call"])
+
+
+def test_two_cases_one_fails_and_the_other_stays_intact(commercial, monkeypatch):
+    first, done = completed_case(commercial, monkeypatch, "capex", "high", request_id="a")
+    second = prepared(step("opex", "low"), request_id="b")
+    session, state = arm(second)
+    submit(session, state["next_call"])
+
+    def failing(*_a, **_k):
+        raise ics.StepStale("the saved project changed")
+
+    monkeypatch.setattr(ics, "evaluate", failing)
+    assert ics.run_queued(commercial.q.jobs[-1], threading.Event()) == "failed"
+    commercial.q.jobs[-1].status = "failed"
+    failed = engine.refresh_experiment(second)
+    assert failed["status"] == "failed" and "npv" not in failed
+    assert engine.refresh_experiment(first) == done
+    report = comparison.compare_experiments(second, first)
+    assert report["comparable"] is False and report["status"] == "partial"
+    assert "case_unavailable" in report["incomparable_reasons"] and not report["deltas"]
+
+
+# ── comparison and export: same kind and basis only ────────────────────────
+
+
+def test_two_completed_steps_compare_on_their_npv(commercial, monkeypatch):
+    first, _ = completed_case(commercial, monkeypatch, "capex", "high", request_id="a", npv=90.0)
+    second, _ = completed_case(commercial, monkeypatch, "capex", "low", request_id="b", npv=110.0)
+    report = comparison.compare_experiments(second, first)
+    assert report["comparable"] is True and report["protocol"] == "commercial-case-comparison/1"
+    assert report["basis"] == {"evidence_kind": "ic_sensitivity_step", "metric_basis": "absolute", "currency": "EUR"}
+    assert report["deltas"]["npv"]["delta"] == {"value": 20.0, "unit": "EUR"}
+    assert report["inputs_differ"] is True
+    exported = comparison.export_experiment_comparison(second, first, report["comparison_sha256"])
+    assert exported["comparable"] is True
+
+
+def test_a_commercial_step_never_pairs_with_a_network_case(commercial, monkeypatch):
+    first, _ = completed_case(commercial, monkeypatch)
+    network = ex.start_experiment(title="Net", request_id="n", cases=[{"id": "cost", "changes": [
+        {"path": "Generator.G1.marginal_cost", "value_type": "number", "value": 20}]}])["experiment_id"]
+    ex.prepare_experiment(network)
+    report = comparison.compare_experiments(first, network)
+    assert report["comparable"] is False and "comparison_kind_differs" in report["incomparable_reasons"]
+    assert report["deltas"] == {}
+
+
+def test_steps_on_different_prepared_bases_do_not_compare(commercial, monkeypatch):
+    first, _ = completed_case(commercial, monkeypatch, request_id="a")
+    commercial.state["base"]["assumptions_hash"] = "h-next"
+    second, _ = completed_case(commercial, monkeypatch, "opex", "low", request_id="b")
+    report = comparison.compare_experiments(second, first)
+    assert report["comparable"] is False and "baseline_evidence_differs" in report["incomparable_reasons"]
+    with pytest.raises(HTTPException):
+        comparison.export_experiment_comparison(second, first, "0" * 64)

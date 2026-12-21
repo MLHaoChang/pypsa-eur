@@ -39,11 +39,13 @@ MAX_RECORD_BYTES = 128 * 1024
 MAX_INDEX_BYTES = 32 * 1024
 # Commercial/settings cases have no execution adapter (live-voice 10 PR1, GK B option C): no isolated
 # commercial recalculation is reachable from chat. run_investment_case acts on the live project, and
-# run_sensitivity_sweep takes network attributes only. The isolated IC sensitivity runner is Results-only.
+# run_sensitivity_sweep takes network attributes only. The exception (live-voice 24 PR-B) is one
+# investment-case sensitivity step: see `commercial_step` below.
 COMMERCIAL_UNSUPPORTED = (
     'Commercial/settings experiments cannot run from chat: no isolated commercial recalculation is '
-    'reachable here, so a case would change the baseline. Run commercial sensitivities from the '
-    "investment case's Sensitivities section in Results.")
+    'reachable here, so a case would change the baseline. The one exception is a commercial plan of one '
+    'case with one commercial.sensitivity.<driver> change (enum low or high). Run other commercial '
+    "sensitivities from the investment case's Sensitivities section in Results.")
 _COMMERCIAL_ROOTS = frozenset({'commercial', 'finance', 'business_case', 'investment_case', 'settings'})
 # Reliability/study cases have no execution adapter (live-voice 10 PR2, GK B option A): run_sensitivity_sweep
 # takes network attributes only, so no isolated path applies a reliability setting to a case, and the adequacy
@@ -78,9 +80,51 @@ def _target_roots(cases: Any) -> list[str]:
     return roots
 
 
+# Live-voice 24 PR-B: the one commercial shape with an adapter. A commercial plan of ONE case with ONE change
+# at `commercial.sensitivity.<driver>`: one investment-case sensitivity step (run_investment_sensitivity_step)
+# on a copy of the saved project. Every other commercial shape keeps COMMERCIAL_UNSUPPORTED.
+COMMERCIAL_STEP_ADAPTER = 'commercial-sensitivity-case-ledger'
+
+
+def commercial_step(cases: Any) -> dict | None:
+    """The change of the one supported commercial shape, or None. Reads malformed input without raising."""
+    if not isinstance(cases, list) or len(cases) != 1 or not isinstance(cases[0], dict):
+        return None
+    changes = cases[0].get('changes')
+    if not isinstance(changes, list) or len(changes) != 1 or not isinstance(changes[0], dict):
+        return None
+    change = changes[0]
+    parts = change.get('path').split('.') if isinstance(change.get('path'), str) else []
+    if len(parts) != 3 or parts[:2] != ['commercial', 'sensitivity'] or 'unit' in change:
+        return None
+    return change
+
+
+def commercial_key(cases: Any) -> str:
+    """The step key (`driver:side`) of a supported commercial plan, or a typed refusal: an unknown driver,
+    a declared value that is not the enum low/high (a free numeric step), an unknown side."""
+    from services.finance import sensitivity as S
+
+    change = commercial_step(cases)
+    if change is None:
+        _refuse('experiment_domain_unsupported', COMMERCIAL_UNSUPPORTED, 422)
+    driver = change['path'].split('.')[2]
+    if driver not in S.DRIVER_BY_KEY:
+        _refuse('experiment_commercial_unknown_driver',
+                'Unknown sensitivity driver; use one of ' + ', '.join(S.DRIVER_BY_KEY) + '.', 422)
+    if change.get('value_type') != 'enum':
+        _refuse('experiment_commercial_numeric_step',
+                "The step size is the server's for each driver: declare value_type enum with low or high.", 422)
+    if change.get('value') not in S.SIDES:
+        _refuse('experiment_commercial_unknown_side', 'The side must be low or high.', 422)
+    return f"{driver}:{change['value']}"
+
+
 def unsupported_reason(domain: Any, cases: Any) -> str | None:
     """Why this plan can never run, or None: an unsupported domain, or one of its targets beside supported
     ones, matched on the whole first segment or a listed prefix. Reads malformed input without raising."""
+    if domain == 'commercial' and commercial_step(cases) is not None:
+        return None
     roots = _target_roots(cases)
     for name, reason, exact, prefixes in UNSUPPORTED_DOMAINS:
         if domain == name or any(root in exact or root.startswith(prefixes) for root in roots):
@@ -334,10 +378,13 @@ def _read_record(root, experiment_id, project, owner):
         operations = record.get('operations', [])
         if operations:
             count = len(record.get('cases', []))
-            reference = {'kind': 'single-network-case-ledger' if count == 1 else 'two-network-case-ledger',
+            commercial = record.get('domain') == 'commercial'
+            reference = {'kind': COMMERCIAL_STEP_ADAPTER if commercial
+                         else 'single-network-case-ledger' if count == 1 else 'two-network-case-ledger',
                          'version': 1 if count == 1 else 2,
                          'preflight_sha256': _digest(record.get('preflight'))}
-            if (record.get('version') != contract.VERSION or record.get('domain') != 'network'
+            if (record.get('version') != contract.VERSION or record.get('domain') not in ('network', 'commercial')
+                    or (commercial and commercial_step(record.get('cases')) is None)
                     or count not in (1, 2) or not isinstance(operations, list)
                     or len(operations) != 1 or _digest(operations[0]) != _digest(reference)):
                 raise ValueError()
@@ -379,10 +426,19 @@ def _read_record(root, experiment_id, project, owner):
             expected_baseline = {'kind', 'input_fingerprint'}
             if record.get('baseline_run_id'):
                 expected_baseline |= {'run_id', 'mode', 'evidence_sha256'}
+            kind = 'recorded_run' if record.get('baseline_run_id') else 'current_inputs'
             baseline = preflight['baseline']
+            if record['domain'] == 'commercial':
+                # The saved project and its investment case's assumptions (live-voice 24 PR-B).
+                expected_baseline, kind = {'kind', 'input_fingerprint', 'assumptions_hash'}, 'investment_case'
+                if (record.get('baseline_run_id') is not None
+                        or preflight['exact_input_fingerprint'] != preflight['input_fingerprint']
+                        or not isinstance(baseline.get('assumptions_hash'), str)
+                        or not 1 <= len(baseline['assumptions_hash']) <= 128):
+                    raise ValueError()
             if (set(baseline) != expected_baseline
                     or baseline['input_fingerprint'] != preflight['input_fingerprint']
-                    or baseline['kind'] != ('recorded_run' if record.get('baseline_run_id') else 'current_inputs')
+                    or baseline['kind'] != kind
                     or baseline.get('run_id') != record.get('baseline_run_id')):
                 raise ValueError()
             for check, case in zip(preflight['case_checks'], record['cases']):
@@ -464,6 +520,8 @@ def start_experiment(
     ):
         _refuse('invalid_experiment', 'baseline_run_id must be a short run id when set.', 422)
     validated = _validate_cases(cases)
+    if domain == 'commercial' and commercial_step(validated) is not None:
+        commercial_key(validated)  # a typed refusal before anything is written
     bounded_limits = _limits(limits, len(validated))
     plan = {'title': title.strip(), 'domain': domain, 'baseline_run_id': baseline_run_id,
             'cases': [{k: c[k] for k in ('id', 'label', 'changes') if k in c} for c in validated],
@@ -541,10 +599,35 @@ def list_experiments(limit: int = 10) -> dict:
                 'note': 'Most recent first. Plans are not executed by listing.'}
 
 
+def commercial_binding(key: str) -> dict:
+    """What a commercial step binds now (the saved project, its fingerprint, the investment case's
+    assumptions hash), through the Results panel's guards: each refuses with its own `ic_sensitivity_*` kind."""
+    from services import ic_sensitivity
+
+    binding, _ctx, _base = ic_sensitivity._binding(key)
+    return binding
+
+
+def commercial_current(record: dict) -> bool:
+    """Whether the saved project and its investment case are still the ones the preflight froze."""
+    preflight = record.get('preflight') or {}
+    try:
+        if str(PyPSAService.get_active_context().project_uuid) != record['project_id']:
+            return False
+        binding = commercial_binding(commercial_key(record['cases']))
+        return (binding['project'] == record['project_id']
+                and binding['fingerprint'] == preflight['input_fingerprint']
+                and binding['assumptions_hash'] == preflight['baseline']['assumptions_hash'])
+    except (KeyError, TypeError, AttributeError, RuntimeError, HTTPException):
+        return False
+
+
 def _public_preflight(record):
     preflight = record.get('preflight')
     if not preflight:
         return {'status': 'not_prepared'}
+    if record['domain'] == 'commercial':
+        return copy.deepcopy(preflight) if commercial_current(record) else {'status': 'stale'}
     try:
         ctx = PyPSAService.get_active_context()
         from services.workflow_tools import input_digest_set, one_input_walk
@@ -582,6 +665,8 @@ def prepare_experiment(experiment_id: str) -> dict:
             from harness.experiment_execution import _path
             if record.get('operations') or _path(root, experiment_id).exists():
                 _refuse('experiment_already_armed', 'Inspect the existing execution ledger; preparation cannot replace its frozen inputs.')
+            if record['domain'] == 'commercial':
+                return _prepare_commercial(root, project, owner, record)
             if record['domain'] != 'network':
                 _refuse('experiment_adapter_unavailable', 'This domain has no execution preflight adapter yet.')
             ctx = PyPSAService.get_active_context()
@@ -663,6 +748,44 @@ def prepare_experiment(experiment_id: str) -> dict:
             _save(root / 'experiments' / (experiment_id + '.json'), record)
             return _view(record, detail=True)
 
+
+
+def _prepare_commercial(root, project, owner, record):
+    """Freeze the saved project's input fingerprint and its investment case's assumptions hash for the one
+    sensitivity step (live-voice 24 PR-B); never queue. The panel's guards refuse with their own kinds."""
+    from services import assistant_tools
+
+    key = commercial_key(record['cases'])
+    if record.get('baseline_run_id') is not None:
+        _refuse('experiment_baseline_unavailable',
+                'A commercial case departs from the current investment case; a recorded run is not its baseline.')
+    ctx = PyPSAService.get_active_context()
+    if str(ctx.project_uuid) != project or ctx.network is None:
+        _refuse('experiment_context_changed', 'The active network does not match this experiment.')
+    actual_project, _, actual_owner = assistant_tools._project()
+    if str(actual_project.id) != project or actual_owner != owner:
+        _refuse('experiment_context_changed', 'Project or ownership changed.')
+    assistant_tools._idle(ctx, actual_project)
+    binding = commercial_binding(key)
+    fingerprint = binding['fingerprint']
+    if (binding['project'] != project or not isinstance(fingerprint, str)
+            or not re.fullmatch(r'[0-9a-f]{64}', fingerprint)
+            or not isinstance(binding['assumptions_hash'], str) or not 1 <= len(binding['assumptions_hash']) <= 128
+            or _authority() != (root, project, owner)):
+        _refuse('experiment_context_changed', 'Inputs or authority changed during preflight.')
+    plan = _plan(record)
+    record.update(version=contract.VERSION, limits=plan['limits'], plan_sha256=_digest(plan), operations=[],
+        preflight={'version': contract.PREFLIGHT_VERSION, 'status': 'validated', 'project_id': project,
+                   'input_fingerprint': fingerprint, 'exact_input_fingerprint': fingerprint,
+                   'plan_sha256': _digest(plan),
+                   'baseline': {'kind': 'investment_case', 'input_fingerprint': fingerprint,
+                                'assumptions_hash': binding['assumptions_hash']},
+                   'case_checks': [{'case_id': plan['cases'][0]['id'], 'input_fingerprint': fingerprint,
+                                    'exact_input_fingerprint': fingerprint, 'warning_count': 0}],
+                   'prepared_at': _now()},
+        updated_at=_now())
+    _save(root / 'experiments' / (record['experiment_id'] + '.json'), record)
+    return _view(record, detail=True)
 
 
 def _reset_for_tests() -> None:

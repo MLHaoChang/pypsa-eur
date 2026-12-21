@@ -25,6 +25,7 @@ TARIFF = {
     "value": "tariff-1",
 }
 DISCOUNT = {"path": "finance.discount_rate", "value_type": "number", "value": 0.07}
+STEP = {"path": "commercial.sensitivity.capex", "value_type": "enum", "value": "high"}
 
 
 def snapshot(root):
@@ -78,6 +79,36 @@ SHAPES = {
     "settings target": (
         "gridspine",
         [{"id": "s", "changes": [{**TARIFF, "path": "settings.currency"}]}],
+    ),
+    # Live-voice 24 PR-B: only ONE commercial case with ONE `commercial.sensitivity.<driver>` change
+    # runs (tests/test_experiments_commercial_case.py); every neighbouring shape stays refused.
+    "two commercial sensitivity cases": (
+        "commercial",
+        [{"id": "a", "changes": [STEP]}, {"id": "b", "changes": [{**STEP, "path": "commercial.sensitivity.opex"}]}],
+    ),
+    "two sensitivity changes in one case": (
+        "commercial",
+        [{"id": "a", "changes": [STEP, {**STEP, "path": "commercial.sensitivity.opex"}]}],
+    ),
+    "a sensitivity change beside a finance change": ("commercial", [{"id": "a", "changes": [STEP, DISCOUNT]}]),
+    "a sensitivity path one segment deeper": (
+        "commercial",
+        [{"id": "a", "changes": [{**STEP, "path": "commercial.sensitivity.capex.value"}]}],
+    ),
+    "a sensitivity path with a unit": ("commercial", [{"id": "a", "changes": [{**STEP, "unit": "%"}]}]),
+    "a sensitivity path under solver_config": (
+        "commercial",
+        [{"id": "a", "changes": [{**STEP, "path": "solver_config.commercial.sensitivity.capex"}]}],
+    ),
+    "a sensitivity path in another case": (
+        "commercial",
+        [{"id": "a", "changes": [{**STEP, "path": "Commercial.Sensitivity.capex"}]}],
+    ),
+    "a sensitivity path in the network domain": ("network", [{"id": "a", "changes": [STEP]}]),
+    "a sensitivity path in the reliability domain": ("reliability", [{"id": "a", "changes": [STEP]}]),
+    "a sensitivity path beside a network case": (
+        "commercial",
+        [{"id": "net", "changes": [NETWORK]}, {"id": "a", "changes": [STEP]}],
     ),
 }
 
