@@ -87,6 +87,68 @@ export interface TestEmailResult {
   to: string
 }
 
+/** Live lookup (SCU 05 L4): the org's state on the Admin page. The audit key
+ *  is only ever set/not set; nothing secret comes back. */
+export interface LiveFetchHost {
+  id: string
+  host: string
+  /** ISO 3166-1 alpha-2 code. */
+  country: string
+  operator: string
+  selected: boolean
+}
+
+export interface LiveFetchState {
+  opted_in: boolean
+  audit_key_set: boolean
+  suspended: boolean
+  org_enabled: boolean
+  allowlist_version: string
+  hosts: LiveFetchHost[]
+  /** Stored ids the shipped list no longer has: shown, never dropped. */
+  stale_host_ids: string[]
+  hosts_revision: string
+  caps: {
+    max_requests: number | null
+    max_bytes: number | null
+    deployment_requests: number
+    deployment_bytes: number
+  }
+  caps_revision: string
+  can_suspend: boolean
+}
+
+export interface LiveFetchWriteResult {
+  ok: true
+  /** A switch-off commits even when its audit row fails, and says so. */
+  audit_failed: boolean
+}
+
+export interface LiveFetchAuditRow {
+  id: string
+  created_at: string
+  user_id: string | null
+  host: string | null
+  template_id: string | null
+  hop: number | null
+  decision: string
+  reason: string | null
+  switch_key: string | null
+  status: number | null
+  bytes_read: number | null
+  detail: string | null
+  allowlist_version: string | null
+}
+
+export interface LiveFetchAuditPage {
+  rows: LiveFetchAuditRow[]
+}
+
+export interface LiveFetchAuditCursor {
+  before: string
+  before_id: string
+}
+
 export const adminApi = {
   listOrganizations: () =>
     client.get<AdminOrganization[]>('/admin/organizations').then(r => r.data),
@@ -111,4 +173,23 @@ export const adminApi = {
     client.get<EmailStatus>('/admin/email/status').then(r => r.data),
   sendTestEmail: (payload: TestEmailPayload) =>
     client.post<TestEmailResult>('/admin/email/test', payload).then(r => r.data),
+  getLiveFetch: () =>
+    client.get<LiveFetchState>('/admin/live-fetch', { skipErrorToast: true }).then(r => r.data),
+  setLiveFetchEnabled: (enabled: boolean) =>
+    client.put<LiveFetchWriteResult>('/admin/live-fetch/enabled', { enabled }, { skipErrorToast: true }).then(r => r.data),
+  setLiveFetchSuspended: (suspended: boolean) =>
+    client.put<LiveFetchWriteResult>('/admin/live-fetch/suspended', { suspended }, { skipErrorToast: true }).then(r => r.data),
+  saveLiveFetchHosts: (hostIds: string[], revision: string) =>
+    client.put<LiveFetchWriteResult>('/admin/live-fetch/hosts', { host_ids: hostIds, revision }, { skipErrorToast: true }).then(r => r.data),
+  saveLiveFetchCaps: (maxRequests: number | null, maxBytes: number | null, revision: string) =>
+    client.put<LiveFetchWriteResult>(
+      '/admin/live-fetch/caps',
+      { max_requests: maxRequests, max_bytes: maxBytes, revision },
+      { skipErrorToast: true },
+    ).then(r => r.data),
+  getLiveFetchAudit: (cursor?: LiveFetchAuditCursor, limit = 50) =>
+    client.get<LiveFetchAuditPage>('/admin/live-fetch/audit', {
+      params: { limit, ...(cursor ?? {}) },
+      skipErrorToast: true,
+    }).then(r => r.data),
 }

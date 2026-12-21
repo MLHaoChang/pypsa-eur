@@ -85,3 +85,21 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 UX and harness/schema review apply to their changed paths. An offline scripted-provider journey is not a live paid-provider, full browser/device or engineering calibration claim.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Comments
+
+PR1 (tests only, GK B (110) plan GO conditions T1-T6):
+
+- T1 real HTTP route and real chat loop with the scripted provider; chat and HTTP cards compared with `==` on digest and rows. The chat receipt is only in the spilled preview, so the chat side asserts outcome and digest there.
+- T2 each refusal asserts its literal kind: `reference_display_only` (battery; `battery_unavailable` is a read-view string, not an apply refusal), `reference_target_unsupported`, `reference_confirmation_needed`. `lifecycle_unavailable` is likewise a read-view string and has no apply refusal to pin. Mutants killed are listed in the PR body.
+- T3 every refusal, deny, cancel and stale case asserts inputs, revision, provenance and undo depth unchanged.
+- T4 the local edit lands after the digest is taken; apply returns 409 `edit_preview_stale`.
+- Status: LG-17-01 to -04 covered by `test_lg17_library_journeys.py`; -05 by running the existing discovery tests unchanged. Not a live-provider claim.
+
+Follow-ups (T6), one each:
+
+- No chat tool for `series_semantics` or `library_updates`.
+- `apply_library_reference` covers Generator and Link only.
+- Series meta has no currency or product label.
+- PR2 labels: `ReferenceApplyDrawer`/`LibraryReferences` show no version or `source_release` beyond the licence line.
+- Not done: a two-org test for references (shipped common data, not org-scoped; item isolation stays in `test_chat_tools_library.py`). Project switch: the old card applies in another project with identical rows, so that case is `_pending`: the test records the outcome and asserts only that the switch happened and the first project is unmoved; ticket `17a-reference-card-binds-no-project-identity.md`.

@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant can run one step of the investment case's sensitivities (a driver and a side, at the server's fixed step) on a copy of the saved project, after a confirmation card that names the step in the Sensitivities panel's words and is bound to the saved project and its case; the step's NPV and IRR are kept as run evidence.

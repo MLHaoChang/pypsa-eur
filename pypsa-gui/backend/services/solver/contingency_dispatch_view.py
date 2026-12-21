@@ -12,6 +12,13 @@ Rules:
   type-checked. A figure that is not a finite number reads None, never 0; a text that is not text reads None;
   texts and lists are capped; unknown keys are dropped. A list cut at its cap sets ``truncated``.
 - A record that is present but not readable reads ``on: True, readable: False`` with the reason, never off.
+- The stored disclosures go out as stored (``scope``) and, for people, as plain sentences (``disclosures``, the
+  not-modelled ``not_modelled`` lists; UX (57), DC 26 PR4). A sentence is served only while the stored text is
+  exactly the engine's (``ENGINE_TEXTS``): any other text gets None, so the page shows the stored words rather
+  than a sentence they may no longer say (GK B (110) P7).
+- A list keeps its readable items only (a malformed member is dropped, and not counted), cut to its cap, and
+  serves how many readable items it holds, so ``shown <= total`` and a page can say "the first N of M";
+  ``truncated`` is True exactly when some list shows fewer than its total (P9).
 """
 
 from __future__ import annotations
@@ -19,7 +26,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from services.solver.contingency_dispatch import META_KEY
+from services.solver.contingency_dispatch import HOURS_PER_YEAR, META_KEY
 
 TITLE = "Normal and emergency events"
 OFF = (
@@ -42,6 +49,39 @@ OTHER_ASSET = "Asset"
 SCOPE_TEXTS = ("coverage", "normal_stage", "network", "time_base")
 NOT_MODELLED = "not_modelled_not_credited"
 NOT_MODELLED_COMPONENTS = ("Store", "Link")
+# The engine's stored disclosure texts (`contingency_dispatch.result()["scope"]`), which the sentences below
+# restate; `test_contingency_dispatch_view` pins them to what the engine stores, so a change there fails it.
+ENGINE_TEXTS = {
+    "coverage": (
+        "economic: a scenario is covered only while its share of the year × weighted hours × voll "
+        "exceeds the avoided capacity and running cost"
+    ),
+    "normal_stage": "costed for the full year; event hours are costed on top of normal operation",
+    "network": "copper plate: no network flows in the corrective dispatch",
+    "time_base": "energy figures are over time_base_h; per year only when it is "
+    f"{HOURS_PER_YEAR:.0f} h",
+}
+# The plain sentence for each engine text (DC 26 PR4): the page shows these, never the engine's words.
+SENTENCES = {
+    "coverage": (
+        "An event counts as covered only when building enough backup costs less than the lost load it avoids, "
+        "at this run's value of lost load."
+    ),
+    "normal_stage": "Normal operation is costed for the whole year; each event's cost is added on top.",
+    "network": "Network flows are not modelled during an event; the site is treated as one node.",
+    # Resolved by `_time_base` against the served time base (UX (57)): per year at 8,760 h, else over N hours.
+    "time_base": "Energy figures are over the run's modelled hours; they are per year only when that is 8,760 h.",
+}
+TIME_BASE_YEAR = "Energy figures are per year ({hours} modelled hours)."
+TIME_BASE_OTHER = (
+    "Energy figures are over the run's {hours} modelled hours, not a full year."
+)
+# What each not-modelled list holds, in plain words, after `contingency_dispatch.not_modelled`: every Store, and
+# every Link that `participants` leaves out, i.e. any link but an active grid import (batteries are dispatched).
+NOT_MODELLED_LABELS = {
+    "Store": "Energy stores not modelled during events and given no credit",
+    "Link": "Connections other than active grid imports not modelled during events and given no credit",
+}
 # Caps: a name as the schema's (80), a disclosure text, the events as the schema's list (20), any other list.
 NAME_CAP = 80
 TEXT_CAP = 2000
@@ -84,8 +124,23 @@ class _Cut:
             self.truncated = True
         return list(x[:cap])
 
+    def take(self, readable: list, cap: int = LIST_CAP) -> tuple[list, int]:
+        """Readable items cut to ``cap``, and how many readable items there are."""
+        if len(readable) > cap:
+            self.truncated = True
+        return readable[:cap], len(readable)
+
+    def names_total(self, x: Any) -> tuple[list[str], int]:
+        """A stored list of names: its readable texts, cut to the cap, and how many there are."""
+        return self.take([t for t in (_text(v) for v in _listed(x)) if t is not None])
+
     def names(self, x: Any) -> list[str]:
-        return [t for t in (_text(v) for v in self.items(x)) if t is not None]
+        return self.names_total(x)[0]
+
+
+def _listed(x: Any) -> list:
+    """A stored list, or [] for anything else (a string is not read letter by letter)."""
+    return list(x) if isinstance(x, (list, tuple)) else []
 
 
 def _outaged(items: list) -> list[dict[str, str]]:
@@ -109,7 +164,12 @@ def _event(spec: dict, res: Any, cut: _Cut) -> dict[str, Any]:
         "kind_label": KIND.get(kind, OTHER_KIND),
         "frequency_per_year": _num(spec.get("frequency_per_year")),
         "duration_h": _num(spec.get("duration_h")),
-        "outaged": _outaged(cut.items(spec.get("outaged"))),
+        **dict(
+            zip(
+                ("outaged", "outaged_total"),
+                cut.take(_outaged(_listed(spec.get("outaged")))),
+            )
+        ),
         "weight": _num(res.get("weight")),
         "cost": _num(res.get("cost")),
         "covered": _flag(res.get("covered")),
@@ -123,7 +183,7 @@ def _source(src: Any, cut: _Cut) -> dict[str, Any] | None:
     if not isinstance(src, dict):
         return None
     members = src.get("members") if isinstance(src.get("members"), dict) else {}
-    keys = cut.items([k for k in members if isinstance(k, str)])
+    keys, named = cut.take([k for k in members if isinstance(k, str)])
     return {
         "group": _text(src.get("group")),
         "beta": _num(src.get("beta")),
@@ -133,6 +193,7 @@ def _source(src: Any, cut: _Cut) -> dict[str, Any] | None:
             else []
             for k in keys
         },
+        "members_total": named,
     }
 
 
@@ -142,6 +203,46 @@ def _scope(scope: Any, cut: _Cut) -> dict[str, Any]:
     out: dict[str, Any] = {k: _text(scope.get(k), TEXT_CAP) for k in SCOPE_TEXTS}
     nm = scope.get(NOT_MODELLED) if isinstance(scope.get(NOT_MODELLED), dict) else {}
     out[NOT_MODELLED] = {c: cut.names(nm.get(c)) for c in NOT_MODELLED_COMPONENTS}
+    return out
+
+
+def _time_base(h: float | None) -> str:
+    """The time-base sentence resolved against the served base; the unresolved one when the base is unknown."""
+    if h is None:
+        return SENTENCES["time_base"]
+    hours = f"{h:,.0f}" if float(h).is_integer() else f"{h:,.2f}"
+    return (TIME_BASE_YEAR if h == HOURS_PER_YEAR else TIME_BASE_OTHER).format(
+        hours=hours
+    )
+
+
+def _disclosures(scope: Any, time_base_h: float | None) -> dict[str, str | None]:
+    """The plain sentence for each stored text that is exactly the engine's; None for any other (P7)."""
+    scope = scope if isinstance(scope, dict) else {}
+    out = {
+        k: SENTENCES[k] if scope.get(k) == ENGINE_TEXTS[k] else None
+        for k in SCOPE_TEXTS
+    }
+    if out["time_base"] is not None:
+        out["time_base"] = _time_base(time_base_h)
+    return out
+
+
+def _not_modelled(scope: Any, cut: _Cut) -> list[dict[str, Any]]:
+    """Each not-modelled list with its plain label, its readable names (capped) and how many there are."""
+    scope = scope if isinstance(scope, dict) else {}
+    nm = scope.get(NOT_MODELLED) if isinstance(scope.get(NOT_MODELLED), dict) else {}
+    out = []
+    for c in NOT_MODELLED_COMPONENTS:
+        names, total = cut.names_total(nm.get(c))
+        out.append(
+            {
+                "component": c,
+                "label": NOT_MODELLED_LABELS[c],
+                "names": names,
+                "total": total,
+            }
+        )
     return out
 
 
@@ -169,11 +270,11 @@ def read(n) -> dict[str, Any]:
         for s in cut.items(specs)
         if isinstance(s, dict)
     ]
-    sources = [
-        x
-        for x in (_source(s, cut) for s in cut.items(inputs.get("common_cause")))
-        if x is not None
-    ]
+    sources, sources_total = cut.take(
+        [x for x in _listed(inputs.get("common_cause")) if isinstance(x, dict)]
+    )
+    sources = [_source(x, cut) for x in sources]
+    loads, loads_total = cut.names_total(inputs.get("critical_loads"))
     out = {
         "title": TITLE,
         "on": True,
@@ -189,11 +290,17 @@ def read(n) -> dict[str, Any]:
         "time_base_h": _num(result.get("time_base_h")),
         "availability": _num(result.get("availability")),
         "events": events,
-        "critical_loads": cut.names(inputs.get("critical_loads")),
+        "critical_loads": loads,
+        "critical_loads_total": loads_total,
         "voll": _num(inputs.get("voll")),
         "common_cause": sources,
+        "common_cause_total": sources_total,
         # Every disclosure in full (GK A (63) D7): no summary, no count.
         "scope": _scope(result.get("scope"), cut),
+        "not_modelled": _not_modelled(result.get("scope"), cut),
+        "disclosures": _disclosures(
+            result.get("scope"), _num(result.get("time_base_h"))
+        ),
     }
     out["truncated"] = cut.truncated
     return out

@@ -1,0 +1,5 @@
+{
+ "tool_families": {
+  "run_investment_sensitivity_step": "economics-investment"
+ }
+}
