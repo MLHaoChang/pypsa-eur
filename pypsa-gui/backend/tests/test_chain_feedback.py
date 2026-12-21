@@ -14,8 +14,15 @@ TARGETS = {"gt1", "gt2"}
 
 
 def _plan(cost=100.0, status="converged", cuts=None, **kw):
-    return {"status": status, "verdict": status, "cost_eur": cost, "sizes": {"gt1": 10.0}, "cuts": cuts or {},
-            "run_id": "r", **kw}
+    return {
+        "status": status,
+        "verdict": status,
+        "cost_eur": cost,
+        "sizes": {"gt1": 10.0},
+        "cuts": cuts or {},
+        "run_id": "r",
+        **kw,
+    }
 
 
 def _ok(**kw):
@@ -40,6 +47,7 @@ class Script:
         def make(name):
             seq = self.answers[name]
             return lambda p, s: seq[min(s["round"], len(seq)) - 1]
+
         return [(name, make(name)) for name in self.answers]
 
 
@@ -52,13 +60,18 @@ def run(script, **kw):
 
 
 def test_a_firm_floor_from_ram_re_plans_once_then_converges():
-    s = Script([_plan(100.0), _plan(104.0)],
-               ram=[_ok(firm={"value": 12.0, "k": 1}), _ok(firm={"value": 12.0, "k": 1})],
-               dispatch=[_ok(), _ok()])
+    s = Script(
+        [_plan(100.0), _plan(104.0)],
+        ram=[_ok(firm={"value": 12.0, "k": 1}), _ok(firm={"value": 12.0, "k": 1})],
+        dispatch=[_ok(), _ok()],
+    )
     out = run(s)
     assert out["status"] == "converged" and len(out["rounds"]) == 2
     assert s.states[1]["firm"] == {"value": 12.0, "k": 1}
-    assert out["rounds"][0]["added"]["firm_cover_mw"]["to"] == 12.0 and out["rounds"][1]["added"] == {}
+    assert (
+        out["rounds"][0]["added"]["firm_cover_mw"]["to"] == 12.0
+        and out["rounds"][1]["added"] == {}
+    )
     assert out["sources"]["firm"] == "round 1 ram: fake"
     assert out["warnings"] == [] and "cost_drop" not in out["rounds"][1]
 
@@ -75,7 +88,9 @@ def test_a_failing_check_that_tightens_nothing_stops_not_converged():
 
 
 def test_a_dispatch_cut_is_carried_into_the_next_plan():
-    s = Script([_plan(), _plan(101.0)], dispatch=[_fail(cuts={"p_floor_mw": 30.0}), _ok()])
+    s = Script(
+        [_plan(), _plan(101.0)], dispatch=[_fail(cuts={"p_floor_mw": 30.0}), _ok()]
+    )
     out = run(s)
     assert s.states[1]["cuts"] == {"p_floor_mw": 30.0}
     assert out["status"] == "converged"
@@ -86,26 +101,43 @@ def test_a_dispatch_cut_is_carried_into_the_next_plan():
 
 
 def test_the_inner_loops_cuts_carry_into_the_next_round_and_are_not_added():
-    s = Script([_plan(cuts={"pst_rhs_mva": 5.0}), _plan(cuts={"pst_rhs_mva": 5.0})],
-               ram=[_ok(firm={"value": 1.0}), _ok(cuts={"pst_rhs_mva": 9.0})])
+    s = Script(
+        [_plan(cuts={"pst_rhs_mva": 5.0}), _plan(cuts={"pst_rhs_mva": 5.0})],
+        ram=[_ok(firm={"value": 1.0}), _ok(cuts={"pst_rhs_mva": 9.0})],
+    )
     out = run(s)
     assert s.states[1]["cuts"] == {"pst_rhs_mva": 5.0}
     first, second = out["rounds"]
-    assert first["carried"] == {"pst_rhs_mva": 5.0} and "pst_rhs_mva" not in first["added"]
+    assert (
+        first["carried"] == {"pst_rhs_mva": 5.0} and "pst_rhs_mva" not in first["added"]
+    )
     # Round 2's check proposes a looser upper cut (9 > 5): the held cut stays, nothing is added, it settles.
     assert second["carried"] == {} and second["added"] == {}
     assert out["cuts"] == {"pst_rhs_mva": 5.0} and out["status"] == "converged"
     assert out["sources"]["cuts"]["pst_rhs_mva"] == "round 1 planning (r)"
 
 
-@pytest.mark.parametrize("key, held, looser, tighter", [("p_floor_mw", 10.0, 5.0, 15.0),
-                                                        ("import_cap_mw", 50.0, 60.0, 40.0)])
+@pytest.mark.parametrize(
+    "key, held, looser, tighter",
+    [("p_floor_mw", 10.0, 5.0, 15.0), ("import_cap_mw", 50.0, 60.0, 40.0)],
+)
 def test_a_cut_never_loosens_in_either_direction(key, held, looser, tighter):
-    s = Script([_plan()] * 3, dispatch=[_fail(cuts={key: held}), _fail(cuts={key: looser}),
-                                        _fail(cuts={key: tighter})])
+    s = Script(
+        [_plan()] * 3,
+        dispatch=[
+            _fail(cuts={key: held}),
+            _fail(cuts={key: looser}),
+            _fail(cuts={key: tighter}),
+        ],
+    )
     out = run(s, max_rounds=2)
     assert out["cuts"] == {key: held} and out["status"] == "not_converged"
-    out = run(Script([_plan()] * 3, dispatch=[_fail(cuts={key: held}), _fail(cuts={key: tighter}), _ok()]))
+    out = run(
+        Script(
+            [_plan()] * 3,
+            dispatch=[_fail(cuts={key: held}), _fail(cuts={key: tighter}), _ok()],
+        )
+    )
     assert out["cuts"] == {key: tighter}
 
 
@@ -113,13 +145,23 @@ def test_a_cut_never_loosens_in_either_direction(key, held, looser, tighter):
 
 
 def test_a_failed_plan_fails_the_run_and_keeps_the_finished_rounds():
-    out = run(Script([_plan(), _plan(status="failed")], dispatch=[_fail(cuts={"p_floor_mw": 1.0}), _ok()]))
+    out = run(
+        Script(
+            [_plan(), _plan(status="failed")],
+            dispatch=[_fail(cuts={"p_floor_mw": 1.0}), _ok()],
+        )
+    )
     assert out["status"] == "failed" and "round 2 plan failed" in out["verdict"]
     assert [r["round"] for r in out["rounds"]] == [1]
 
 
 def test_an_aborted_plan_aborts_the_run():
-    out = run(Script([_plan(), _plan(status="aborted")], dispatch=[_fail(cuts={"p_floor_mw": 1.0}), _ok()]))
+    out = run(
+        Script(
+            [_plan(), _plan(status="aborted")],
+            dispatch=[_fail(cuts={"p_floor_mw": 1.0}), _ok()],
+        )
+    )
     assert out["status"] == "aborted" and [r["round"] for r in out["rounds"]] == [1]
 
 
@@ -135,7 +177,9 @@ def test_a_settled_plan_is_marked_settled():
     assert out["rounds"][0]["plan"]["settled"] is True
 
 
-@pytest.mark.parametrize("bad", [{"status": "weird", "cost_eur": 1.0}, {"cost_eur": 1.0}])
+@pytest.mark.parametrize(
+    "bad", [{"status": "weird", "cost_eur": 1.0}, {"cost_eur": 1.0}]
+)
 def test_a_plan_with_an_unknown_status_fails(bad):
     out = F.run_feedback(lambda s: bad, [("dispatch", lambda p, s: _ok())])
     assert out["status"] == "failed" and "returned status" in out["verdict"]
@@ -150,19 +194,31 @@ def test_a_plan_without_a_finite_cost_fails(cost):
 # ── F3 / GK B F9: converged means judged ────────────────────────────────────
 
 
-@pytest.mark.parametrize("answer, words", [
-    ({"ok": True, "evaluated": 1, "skipped": "no reliability diagram"}, "ram skipped: no reliability diagram"),
-    ({"ok": True, "evaluated": 2, "not_evaluated": ["torsional"]}, "ram could not evaluate torsional"),
-    ({"ok": True, "evaluated": 0}, "ram compared nothing"),
-    ({"ok": True}, "ram compared nothing"),
-])
+@pytest.mark.parametrize(
+    "answer, words",
+    [
+        (
+            {"ok": True, "evaluated": 1, "skipped": "no reliability diagram"},
+            "ram skipped: no reliability diagram",
+        ),
+        (
+            {"ok": True, "evaluated": 2, "not_evaluated": ["torsional"]},
+            "ram could not evaluate torsional",
+        ),
+        ({"ok": True, "evaluated": 0}, "ram compared nothing"),
+        ({"ok": True}, "ram compared nothing"),
+    ],
+)
 def test_a_check_that_did_not_judge_blocks_converged(answer, words):
     out = run(Script([_plan()], ram=[answer], dispatch=[_ok()]))
     assert out["status"] == "not_converged" and words in out["verdict"]
 
 
 def test_an_unjudged_check_that_still_tightens_runs_another_round():
-    s = Script([_plan(), _plan()], ram=[{"ok": True, "evaluated": 0, "firm": {"value": 3.0}}, _ok()])
+    s = Script(
+        [_plan(), _plan()],
+        ram=[{"ok": True, "evaluated": 0, "firm": {"value": 3.0}}, _ok()],
+    )
     out = run(s)
     assert len(out["rounds"]) == 2 and out["status"] == "converged"
 
@@ -176,52 +232,85 @@ def test_no_checks_is_refused():
 
 
 def _ext(**kw):
-    return {"key": "gfm_mva_min", "direction": "floor", "value": 20.0,
-            "source": "external tool result, pack-1, case-3", **kw}
+    return {
+        "key": "gfm_mva_min",
+        "direction": "floor",
+        "value": 20.0,
+        "source": "external tool result, pack-1, case-3",
+        **kw,
+    }
 
 
 def test_an_external_cut_seeds_round_one_and_keeps_its_source():
     s = Script([_plan(), _plan()], ram=[_ok(firm={"value": 1.0}), _ok()])
     out = run(s, external_cuts=[_ext()])
-    assert s.states[0]["cuts"] == {"gfm_mva_min": 20.0} and s.states[1]["cuts"] == {"gfm_mva_min": 20.0}
-    assert out["sources"]["cuts"]["gfm_mva_min"] == "external tool result, pack-1, case-3"
+    assert s.states[0]["cuts"] == {"gfm_mva_min": 20.0} and s.states[1]["cuts"] == {
+        "gfm_mva_min": 20.0
+    }
+    assert (
+        out["sources"]["cuts"]["gfm_mva_min"] == "external tool result, pack-1, case-3"
+    )
     assert out["refused"] == []
 
 
-@pytest.mark.parametrize("row, words", [
-    ("not a row", "must be an object"),
-    (_ext(key="not_a_cut"), "unknown sizing cut"),
-    (_ext(direction="upper"), "is a floor cut, not 'upper'"),
-    (_ext(key="import_cap_mw", direction="floor"), "is an upper cut, not 'floor'"),
-    (_ext(value=float("nan")), "needs a finite number"),
-    (_ext(value=float("inf")), "needs a finite number"),
-    (_ext(value="20"), "needs a finite number"),
-    (_ext(value=True), "needs a finite number"),
-    (_ext(source=None), "needs its source"),
-    (_ext(source="  "), "needs its source"),
-])
+@pytest.mark.parametrize(
+    "row, words",
+    [
+        ("not a row", "must be an object"),
+        (_ext(key="not_a_cut"), "unknown sizing cut"),
+        (_ext(direction="upper"), "is a floor cut, not 'upper'"),
+        (_ext(key="import_cap_mw", direction="floor"), "is an upper cut, not 'floor'"),
+        (_ext(value=float("nan")), "needs a finite number"),
+        (_ext(value=float("inf")), "needs a finite number"),
+        (_ext(value="20"), "needs a finite number"),
+        (_ext(value=True), "needs a finite number"),
+        (_ext(source=None), "needs its source"),
+        (_ext(source="  "), "needs its source"),
+    ],
+)
 def test_a_bad_external_row_is_refused_by_name_never_raised_nor_dropped(row, words):
-    out = run(Script([_plan()], dispatch=[_ok()]), external_cuts=[row, _ext(key="p_floor_mw")])
+    out = run(
+        Script([_plan()], dispatch=[_ok()]), external_cuts=[row, _ext(key="p_floor_mw")]
+    )
     assert len(out["refused"]) == 1 and words in out["refused"][0]["reason"]
     assert out["refused"][0]["row"] == 0
     assert out["cuts"] == {"p_floor_mw": 20.0}
 
 
 def test_two_external_rows_on_one_key_keep_the_tighter_and_an_equal_keeps_the_earlier_source():
-    cuts, sources, refused = F.accept_external([_ext(value=10.0, source="a"), _ext(value=20.0, source="b"),
-                                                _ext(value=20.0, source="c"), _ext(value=15.0, source="d")])
-    assert cuts == {"gfm_mva_min": 20.0} and sources == {"gfm_mva_min": "b"} and refused == []
+    cuts, sources, refused = F.accept_external(
+        [
+            _ext(value=10.0, source="a"),
+            _ext(value=20.0, source="b"),
+            _ext(value=20.0, source="c"),
+            _ext(value=15.0, source="d"),
+        ]
+    )
+    assert (
+        cuts == {"gfm_mva_min": 20.0}
+        and sources == {"gfm_mva_min": "b"}
+        and refused == []
+    )
 
 
 # ── F5: firm floor and derates ──────────────────────────────────────────────
 
 
 def test_the_firm_floor_merges_by_max_and_an_equal_keeps_the_earlier_source():
-    s = Script([_plan()] * 4, ram=[_ok(firm={"value": 10.0, "k": 1, "source": "x"}),
-                                   _ok(firm={"value": 8.0, "k": 1}), _ok(firm={"value": 10.0, "k": 2}),
-                                   _ok(firm={"value": 10.0})])
+    s = Script(
+        [_plan()] * 4,
+        ram=[
+            _ok(firm={"value": 10.0, "k": 1, "source": "x"}),
+            _ok(firm={"value": 8.0, "k": 1}),
+            _ok(firm={"value": 10.0, "k": 2}),
+            _ok(firm={"value": 10.0}),
+        ],
+    )
     out = run(s)
-    assert out["firm"] == {"value": 10.0, "k": 1} and out["sources"]["firm"] == "round 1 ram: fake"
+    assert (
+        out["firm"] == {"value": 10.0, "k": 1}
+        and out["sources"]["firm"] == "round 1 ram: fake"
+    )
     assert out["status"] == "converged" and len(out["rounds"]) == 2
 
 
@@ -231,20 +320,35 @@ def test_a_firm_floor_without_a_finite_value_is_refused():
 
 
 def test_derates_merge_by_min_per_target():
-    s = Script([_plan()] * 4, ram=[_ok(derates={"gt1": 0.9, "gt2": 0.95}), _ok(derates={"gt1": 0.95}, firm={"value": 1.0}),
-                                   _ok(derates={"gt1": 0.9, "gt2": 0.8}), _ok()])
+    s = Script(
+        [_plan()] * 4,
+        ram=[
+            _ok(derates={"gt1": 0.9, "gt2": 0.95}),
+            _ok(derates={"gt1": 0.95}, firm={"value": 1.0}),
+            _ok(derates={"gt1": 0.9, "gt2": 0.8}),
+            _ok(),
+        ],
+    )
     out = run(s)
     assert out["derates"] == {"gt1": 0.9, "gt2": 0.8}
-    assert out["sources"]["derates"] == {"gt1": "round 1 ram: fake", "gt2": "round 3 ram: fake"}
+    assert out["sources"]["derates"] == {
+        "gt1": "round 1 ram: fake",
+        "gt2": "round 3 ram: fake",
+    }
     assert s.states[1]["derates"] == {"gt1": 0.9, "gt2": 0.95}
     assert list(out["rounds"][2]["added"]) == ["derate:gt2"]
 
 
-@pytest.mark.parametrize("derates, targets, words", [({"gt9": 0.5}, TARGETS, "unknown derate target 'gt9'"),
-                                                     ({"gt1": 0.5}, None, "unknown derate target 'gt1'"),
-                                                     ({"gt1": 1.5}, TARGETS, "must be from 0 to 1"),
-                                                     ({"gt1": -0.1}, TARGETS, "must be from 0 to 1"),
-                                                     ({"gt1": float("nan")}, TARGETS, "must be from 0 to 1")])
+@pytest.mark.parametrize(
+    "derates, targets, words",
+    [
+        ({"gt9": 0.5}, TARGETS, "unknown derate target 'gt9'"),
+        ({"gt1": 0.5}, None, "unknown derate target 'gt1'"),
+        ({"gt1": 1.5}, TARGETS, "must be from 0 to 1"),
+        ({"gt1": -0.1}, TARGETS, "must be from 0 to 1"),
+        ({"gt1": float("nan")}, TARGETS, "must be from 0 to 1"),
+    ],
+)
 def test_an_unknown_or_out_of_range_derate_is_refused_by_name(derates, targets, words):
     out = run(Script([_plan()], ram=[_ok(derates=derates)]), derate_targets=targets)
     assert out["derates"] == {} and words in out["refused"][0]["reason"]
@@ -255,19 +359,31 @@ def test_an_unknown_or_out_of_range_derate_is_refused_by_name(derates, targets, 
 
 
 def _two_rounds(second_cost):
-    return run(Script([_plan(1_000_000.0), _plan(second_cost)], dispatch=[_fail(cuts={"p_floor_mw": 1.0}),
-                                                                          _ok()]))
+    return run(
+        Script(
+            [_plan(1_000_000.0), _plan(second_cost)],
+            dispatch=[_fail(cuts={"p_floor_mw": 1.0}), _ok()],
+        )
+    )
 
 
 def test_a_cost_drop_beyond_the_tolerance_is_flagged_not_failed():
     out = _two_rounds(1_000_000.0 * (1 - 1e-6) - 0.01)
     assert out["status"] == "converged"
     drop = out["rounds"][1]["cost_drop"]
-    assert drop["from"] == 1_000_000.0 and drop["pct"] < 0
+    to = 1_000_000.0 * (1 - 1e-6) - 0.01
+    assert drop == {
+        "from": 1_000_000.0,
+        "to": to,
+        "pct": pytest.approx(100.0 * (to - 1e6) / 1e6),
+    }
+    assert drop["pct"] == pytest.approx(-1.01e-4)
     assert len(out["warnings"]) == 1 and "round 2: plan cost fell" in out["warnings"][0]
 
 
-@pytest.mark.parametrize("second", [1_000_000.0 * (1 - 1e-6) + 0.01, 1_000_000.0, 1_100_000.0])
+@pytest.mark.parametrize(
+    "second", [1_000_000.0 * (1 - 1e-6) + 0.01, 1_000_000.0, 1_100_000.0]
+)
 def test_no_flag_within_the_tolerance_or_on_a_rise(second):
     out = _two_rounds(second)
     assert "cost_drop" not in out["rounds"][1] and out["warnings"] == []
@@ -283,14 +399,20 @@ def test_the_first_round_has_no_cost_change():
 
 
 def _moving():
-    return Script([_plan()] * 9, dispatch=[_fail(cuts={"p_floor_mw": float(k)}) for k in range(1, 10)])
+    return Script(
+        [_plan()] * 9,
+        dispatch=[_fail(cuts={"p_floor_mw": float(k)}) for k in range(1, 10)],
+    )
 
 
 @pytest.mark.parametrize("rounds", [1, 4, 8])
 def test_the_round_budget_ends_not_converged_with_the_pending_cuts_named(rounds):
     out = run(_moving(), max_rounds=rounds)
     assert out["status"] == "not_converged" and len(out["rounds"]) == rounds
-    assert f"not converged in {rounds} rounds" in out["verdict"] and "p_floor_mw" in out["verdict"]
+    assert (
+        f"not converged in {rounds} rounds" in out["verdict"]
+        and "p_floor_mw" in out["verdict"]
+    )
 
 
 @pytest.mark.parametrize("bad", [0, 9, -1, 2.0, "4", True, None])
@@ -328,7 +450,11 @@ def test_a_stop_before_round_two_keeps_round_one():
 
     out = run(_moving(), stop_event=stop, on_round=on_round)
     assert out["status"] == "aborted" and out["verdict"] == "stopped before round 2"
-    assert saved == [1] and out["saved"] == [1] and [r["round"] for r in out["rounds"]] == [1]
+    assert (
+        saved == [1]
+        and out["saved"] == [1]
+        and [r["round"] for r in out["rounds"]] == [1]
+    )
 
 
 def test_a_stop_between_checks_never_passes_the_round_in_flight():
@@ -339,8 +465,12 @@ def test_a_stop_between_checks_never_passes_the_round_in_flight():
         stop.set()
         return _ok()
 
-    out = F.run_feedback(lambda s: _plan(), [("ram", ram), ("dispatch", lambda p, s: _ok())], stop_event=stop,
-                         on_round=lambda row: saved.append(row["round"]))
+    out = F.run_feedback(
+        lambda s: _plan(),
+        [("ram", ram), ("dispatch", lambda p, s: _ok())],
+        stop_event=stop,
+        on_round=lambda row: saved.append(row["round"]),
+    )
     assert out["status"] == "aborted" and "before the dispatch check" in out["verdict"]
     assert saved == [] and out["rounds"] == []
 
@@ -368,11 +498,23 @@ def test_a_round_that_cannot_be_saved_fails_the_run_and_is_not_counted_saved():
             raise OSError("disk full")
 
     out = run(_moving(), on_round=on_round)
-    assert out["status"] == "failed" and "round 2 could not be saved (OSError: disk full)" in out["verdict"]
+    assert (
+        out["status"] == "failed"
+        and "round 2 could not be saved (OSError: disk full)" in out["verdict"]
+    )
     assert out["saved"] == [1] and calls == [1, 2]
 
 
 def test_checks_the_plan_could_not_run_qualify_a_converged_verdict():
-    out = run(Script([_plan()], dispatch=[_ok(not_run=["campus_flow", "gfm_tuning"])], ram=[_ok()]))
+    out = run(
+        Script(
+            [_plan()],
+            dispatch=[_ok(not_run=["campus_flow", "gfm_tuning"])],
+            ram=[_ok()],
+        )
+    )
     assert out["status"] == "converged"
-    assert out["verdict"] == "converged in round 1 (checks not run: campus_flow, gfm_tuning)"
+    assert (
+        out["verdict"]
+        == "converged in round 1 (checks not run: campus_flow, gfm_tuning)"
+    )

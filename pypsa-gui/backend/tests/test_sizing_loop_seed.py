@@ -17,7 +17,12 @@ TIMES = ("seconds", "solve_s", "forward_s")
 
 
 def _ok(cost, **sizes):
-    return {"status": "ok", "condition": "optimal", "cost_eur": float(cost), "sizes": dict(sizes)}
+    return {
+        "status": "ok",
+        "condition": "optimal",
+        "cost_eur": float(cost),
+        "sizes": dict(sizes),
+    }
 
 
 def _check(name, ok, *, lever="cut", cut=None, **kw):
@@ -34,32 +39,55 @@ def _scrub(obj):
 
 
 def _digest(out) -> str:
-    return hashlib.sha256(json.dumps(_scrub(out), sort_keys=True, default=repr).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(_scrub(out), sort_keys=True, default=repr).encode()
+    ).hexdigest()
 
 
 def _accumulating(**kw):
     """Cuts accumulate over three rounds, a library size rounds up and freezes, and a full-year pass confirms."""
-    def solve(state):
-        return _ok(100.0 + 0.5 * len(state["cuts"]), p=40.0 + len(state["cuts"]), t=30.0)
 
-    rounds = [[_check("ramp", False, cut={"p_floor_mw": 40.0}), _check("tx", True, library={"t": 40.0})],
-              [_check("ramp", True), _check("pst", False, cut={"pst_rhs_mva": 5.0}), _check("tx", True)],
-              [_check("ramp", True), _check("pst", True), _check("tx", True)]]
-    return run_sizing_loop(solve, lambda r, s: rounds[min(s["round"], 3) - 1],
-                           final_solve=lambda s: _ok(101.5, p=42.0, t=40.0), **kw)
+    def solve(state):
+        return _ok(
+            100.0 + 0.5 * len(state["cuts"]), p=40.0 + len(state["cuts"]), t=30.0
+        )
+
+    rounds = [
+        [
+            _check("ramp", False, cut={"p_floor_mw": 40.0}),
+            _check("tx", True, library={"t": 40.0}),
+        ],
+        [
+            _check("ramp", True),
+            _check("pst", False, cut={"pst_rhs_mva": 5.0}),
+            _check("tx", True),
+        ],
+        [_check("ramp", True), _check("pst", True), _check("tx", True)],
+    ]
+    return run_sizing_loop(
+        solve,
+        lambda r, s: rounds[min(s["round"], 3) - 1],
+        final_solve=lambda s: _ok(101.5, p=42.0, t=40.0),
+        **kw,
+    )
 
 
 def _falling(**kw):
     """The LP cost falls between rounds (warned), then the loop converges."""
     solves = [_ok(100.0, p=1.0), _ok(99.0, p=1.0)]
     checks = [[_check("pst", False, cut={"pst_rhs_mva": 5.0})], [_check("pst", True)]]
-    return run_sizing_loop(lambda s: solves[s["round"] - 1], lambda r, s: checks[s["round"] - 1], **kw)
+    return run_sizing_loop(
+        lambda s: solves[s["round"] - 1], lambda r, s: checks[s["round"] - 1], **kw
+    )
 
 
 def _stale(**kw):
     """A failing check whose cut is no tighter: not converged."""
-    return run_sizing_loop(lambda s: _ok(10.0, p=1.0),
-                           lambda r, s: [_check("ramp", False, cut={"p_floor_mw": 5.0})], **kw)
+    return run_sizing_loop(
+        lambda s: _ok(10.0, p=1.0),
+        lambda r, s: [_check("ramp", False, cut={"p_floor_mw": 5.0})],
+        **kw,
+    )
 
 
 SCENARIOS = {"accumulating": _accumulating, "falling": _falling, "stale": _stale}
@@ -86,8 +114,11 @@ def test_a_seeded_cut_is_held_from_round_one_and_never_loosened():
         return _ok(100.0, p=1.0)
 
     checks = [[_check("ramp", False, cut={"p_floor_mw": 30.0})], [_check("ramp", True)]]
-    out = run_sizing_loop(solve, lambda r, s: checks[s["round"] - 1],
-                          initial_cuts={"p_floor_mw": 40.0, "import_cap_mw": 50.0})
+    out = run_sizing_loop(
+        solve,
+        lambda r, s: checks[s["round"] - 1],
+        initial_cuts={"p_floor_mw": 40.0, "import_cap_mw": 50.0},
+    )
     assert seen[0] == {"p_floor_mw": 40.0, "import_cap_mw": 50.0}
     assert out["rounds"][0]["cuts"] == {"p_floor_mw": 40.0, "import_cap_mw": 50.0}
     # A looser floor (30 < 40) proposed by a failing check leaves the seed; it is stale, so not converged.
@@ -98,8 +129,11 @@ def test_a_seeded_cut_is_held_from_round_one_and_never_loosened():
 
 def test_a_seed_is_tightened_by_a_tighter_check_cut():
     checks = [[_check("ramp", False, cut={"p_floor_mw": 45.0})], [_check("ramp", True)]]
-    out = run_sizing_loop(lambda s: _ok(100.0, p=1.0), lambda r, s: checks[s["round"] - 1],
-                          initial_cuts={"p_floor_mw": 40.0})
+    out = run_sizing_loop(
+        lambda s: _ok(100.0, p=1.0),
+        lambda r, s: checks[s["round"] - 1],
+        initial_cuts={"p_floor_mw": 40.0},
+    )
     assert out["status"] == "converged" and out["cuts"] == {"p_floor_mw": 45.0}
     assert out["seeded"] == {"p_floor_mw": 40.0}
 
@@ -109,9 +143,14 @@ def test_no_seed_echoes_no_seeded_key(seed):
     assert "seeded" not in _falling(initial_cuts=seed)
 
 
-@pytest.mark.parametrize("bad, words", [({"not_a_cut": 1.0}, "unknown sizing cut"),
-                                        ({"p_floor_mw": float("nan")}, "must be finite"),
-                                        ({"import_cap_mw": float("inf")}, "must be finite")])
+@pytest.mark.parametrize(
+    "bad, words",
+    [
+        ({"not_a_cut": 1.0}, "unknown sizing cut"),
+        ({"p_floor_mw": float("nan")}, "must be finite"),
+        ({"import_cap_mw": float("inf")}, "must be finite"),
+    ],
+)
 def test_an_unknown_or_non_finite_seed_raises_the_modules_error(bad, words):
     with pytest.raises(ValueError, match=words):
         run_sizing_loop(lambda s: _ok(1.0), lambda r, s: [], initial_cuts=bad)

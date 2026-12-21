@@ -20,9 +20,19 @@ from services.study_chain import feedback_template as FT
 from tests import test_sizing_loop_commercial as M
 
 ENVELOPE = {
-    "phases": [{"swing_mw": 0.0, "oscillation": {"amplitude_mw": 0.0, "period_s": 2.0},
-                "checkpoint": {"depth_mw": 0.0, "duration_s": 1.0}}],
-    "max": {"swing_mw": 0.0, "oscillation_amplitude_mw": 0.0, "oscillation_period_s": 2.0, "tan_phi_swing": 0.1},
+    "phases": [
+        {
+            "swing_mw": 0.0,
+            "oscillation": {"amplitude_mw": 0.0, "period_s": 2.0},
+            "checkpoint": {"depth_mw": 0.0, "duration_s": 1.0},
+        }
+    ],
+    "max": {
+        "swing_mw": 0.0,
+        "oscillation_amplitude_mw": 0.0,
+        "oscillation_period_s": 2.0,
+        "tan_phi_swing": 0.1,
+    },
 }
 
 
@@ -35,10 +45,19 @@ def _quiet():
 
 def _setup(target=0.99, **kw):
     n = M._campus()
-    cfg = SolverConfig(commercial=M._block(n, tariff=True), firm_power_bess_duration_h=4.0,
-                       firm_power_unit_mw={"genset_new": 10.0})
-    t = FT.Template(n, cfg, M._inputs(ramp_mw_per_min=1000.0, envelope=ENVELOPE), run_id="t",
-                    target_availability=target, **kw)
+    cfg = SolverConfig(
+        commercial=M._block(n, tariff=True),
+        firm_power_bess_duration_h=4.0,
+        firm_power_unit_mw={"genset_new": 10.0},
+    )
+    t = FT.Template(
+        n,
+        cfg,
+        M._inputs(ramp_mw_per_min=1000.0, envelope=ENVELOPE),
+        run_id="t",
+        target_availability=target,
+        **kw,
+    )
     return n, t
 
 
@@ -67,8 +86,13 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling():
     assert costs == sorted(costs)
     assert all("cost_drop" not in r for r in out["rounds"]) and out["warnings"] == []
     # Round 1 is the plain sizing run; the RAM floor and derates re-plan it.
-    assert "firm_cover_mw" in out["rounds"][0]["added"] and out["rounds"][-1]["added"] == {}
-    assert out["firm"]["k"] >= 1 and out["sources"]["firm"].startswith("round 1 ram: RAM run t/r1/ram")
+    assert (
+        "firm_cover_mw" in out["rounds"][0]["added"]
+        and out["rounds"][-1]["added"] == {}
+    )
+    assert out["firm"]["k"] >= 1 and out["sources"]["firm"].startswith(
+        "round 1 ram: RAM run t/r1/ram"
+    )
     # GK A F9: the network handed in is the same object, unchanged.
     assert t.network is n and _digest(n) == before
 
@@ -82,12 +106,17 @@ def test_a_target_the_topology_cannot_meet_stops_not_converged_naming_ram():
 
 def test_two_runs_on_the_same_inputs_give_the_same_rounds():
     def table(out):
-        return [(r["plan"]["cost_eur"], sorted(r["added"].items(), key=str)) for r in out["rounds"]]
+        return [
+            (r["plan"]["cost_eur"], sorted(r["added"].items(), key=str))
+            for r in out["rounds"]
+        ]
 
     _, t1 = _setup()
     _, t2 = _setup()
     a, b = _run(t1), _run(t2)
-    assert table(a) == table(b) and a["firm"] == b["firm"] and a["derates"] == b["derates"]
+    assert (
+        table(a) == table(b) and a["firm"] == b["firm"] and a["derates"] == b["derates"]
+    )
 
 
 def test_a_stop_after_round_one_keeps_it():

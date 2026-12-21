@@ -52,7 +52,12 @@ MAX_ROUNDS = 8
 #: Relative fall of the plan's cost that is flagged (solver noise sits well below it).
 COST_DROP_TOL = 1e-6
 
-CONVERGED, NOT_CONVERGED, FAILED, ABORTED = "converged", "not_converged", "failed", "aborted"
+CONVERGED, NOT_CONVERGED, FAILED, ABORTED = (
+    "converged",
+    "not_converged",
+    "failed",
+    "aborted",
+)
 STATUSES = (CONVERGED, NOT_CONVERGED, FAILED, ABORTED)
 #: The inner sizing loop's statuses, and the one a settled plan has.
 PLAN_STATUSES = ("converged", "not_converged", "unresolved", "failed", "aborted")
@@ -68,18 +73,28 @@ class FeedbackRefusal(ValueError):
 
 def _rounds(max_rounds) -> int:
     if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
-        raise FeedbackRefusal(f"max_rounds must be a whole number from 1 to {MAX_ROUNDS}, not {max_rounds!r}")
+        raise FeedbackRefusal(
+            f"max_rounds must be a whole number from 1 to {MAX_ROUNDS}, not {max_rounds!r}"
+        )
     if not 1 <= max_rounds <= MAX_ROUNDS:
-        raise FeedbackRefusal(f"max_rounds must be from 1 to {MAX_ROUNDS}, not {max_rounds}")
+        raise FeedbackRefusal(
+            f"max_rounds must be from 1 to {MAX_ROUNDS}, not {max_rounds}"
+        )
     return max_rounds
 
 
 def _budget_s(budget_s):
     if budget_s is None:
         return None
-    if isinstance(budget_s, bool) or not isinstance(budget_s, (int, float)) or not math.isfinite(budget_s) \
-            or budget_s <= 0:
-        raise FeedbackRefusal(f"budget_s must be a finite number of seconds above 0, or None, not {budget_s!r}")
+    if (
+        isinstance(budget_s, bool)
+        or not isinstance(budget_s, (int, float))
+        or not math.isfinite(budget_s)
+        or budget_s <= 0
+    ):
+        raise FeedbackRefusal(
+            f"budget_s must be a finite number of seconds above 0, or None, not {budget_s!r}"
+        )
     return float(budget_s)
 
 
@@ -99,8 +114,15 @@ def accept_external(rows) -> tuple[dict, dict, list[dict]]:
     sources: dict = {}
     refused: list[dict] = []
     for i, row in enumerate(rows or ()):
+
         def refuse(reason, row=row, i=i):
-            refused.append({"row": i, "reason": reason, "given": row if isinstance(row, Mapping) else repr(row)})
+            refused.append(
+                {
+                    "row": i,
+                    "reason": reason,
+                    "given": row if isinstance(row, Mapping) else repr(row),
+                }
+            )
 
         if not isinstance(row, Mapping):
             refuse("an external cut must be an object")
@@ -110,8 +132,10 @@ def accept_external(rows) -> tuple[dict, dict, list[dict]]:
             refuse(f"unknown sizing cut {key!r}")
             continue
         if row.get("direction") != CUT_DIRECTIONS[key]:
-            refuse(f"{key} is a{'n' if CUT_DIRECTIONS[key] == 'upper' else ''} {CUT_DIRECTIONS[key]} cut, "
-                   f"not {row.get('direction')!r}")
+            refuse(
+                f"{key} is a{'n' if CUT_DIRECTIONS[key] == 'upper' else ''} {CUT_DIRECTIONS[key]} cut, "
+                f"not {row.get('direction')!r}"
+            )
             continue
         value = _finite(row.get("value"))
         if value is None:
@@ -136,7 +160,9 @@ def _merge_firm(held, held_source, proposed, source):
         return held, held_source, False
     value = _finite(proposed.get("value"))
     if value is None:
-        raise FeedbackRefusal(f"a firm floor needs a finite value, not {proposed.get('value')!r} ({source})")
+        raise FeedbackRefusal(
+            f"a firm floor needs a finite value, not {proposed.get('value')!r} ({source})"
+        )
     if held is not None and value <= held["value"]:
         return held, held_source, False
     firm = {"value": value}
@@ -152,11 +178,22 @@ def _merge_derates(held, sources, proposed, source, targets, refused, k, name):
     for target, factor in (proposed or {}).items():
         v = _finite(factor)
         if targets is None or target not in targets:
-            refused.append({"round": k, "check": name, "reason": f"unknown derate target {target!r}"})
+            refused.append(
+                {
+                    "round": k,
+                    "check": name,
+                    "reason": f"unknown derate target {target!r}",
+                }
+            )
             continue
         if v is None or not 0.0 <= v <= 1.0:
-            refused.append({"round": k, "check": name, "reason": f"derate of {target} must be from 0 to 1, "
-                                                                 f"not {factor!r}"})
+            refused.append(
+                {
+                    "round": k,
+                    "check": name,
+                    "reason": f"derate of {target} must be from 0 to 1, not {factor!r}",
+                }
+            )
             continue
         if target not in held or v < held[target]:
             held[target] = v
@@ -166,16 +203,27 @@ def _merge_derates(held, sources, proposed, source, targets, refused, k, name):
 
 
 def _state(k, cuts, firm, derates) -> dict:
-    return {"round": k, "cuts": dict(cuts), "firm": dict(firm) if firm else None, "derates": dict(derates)}
+    return {
+        "round": k,
+        "cuts": dict(cuts),
+        "firm": dict(firm) if firm else None,
+        "derates": dict(derates),
+    }
 
 
 def _check_row(out) -> dict:
     out = dict(out or {})
-    return {"ok": bool(out.get("ok")), "evaluated": int(out.get("evaluated") or 0),
-            "skipped": out.get("skipped"), "not_evaluated": list(out.get("not_evaluated") or []),
-            "not_run": list(out.get("not_run") or []),
-            "cuts": dict(out.get("cuts") or {}), "firm": out.get("firm"), "derates": dict(out.get("derates") or {}),
-            "source": out.get("source")}
+    return {
+        "ok": bool(out.get("ok")),
+        "evaluated": int(out.get("evaluated") or 0),
+        "skipped": out.get("skipped"),
+        "not_evaluated": list(out.get("not_evaluated") or []),
+        "not_run": list(out.get("not_run") or []),
+        "cuts": dict(out.get("cuts") or {}),
+        "firm": out.get("firm"),
+        "derates": dict(out.get("derates") or {}),
+        "source": out.get("source"),
+    }
 
 
 def _unjudged(name, c) -> str | None:
@@ -192,9 +240,18 @@ def _unjudged(name, c) -> str | None:
 # ── the loop ────────────────────────────────────────────────────────────────
 
 
-def run_feedback(plan: Callable, checks, *, external_cuts=(), derate_targets=None,
-                 max_rounds: int = DEFAULT_ROUNDS, budget_s=None, stop_event=None, on_round=None,
-                 clock: Callable[[], float] = time.monotonic) -> dict:
+def run_feedback(
+    plan: Callable,
+    checks,
+    *,
+    external_cuts=(),
+    derate_targets=None,
+    max_rounds: int = DEFAULT_ROUNDS,
+    budget_s=None,
+    stop_event=None,
+    on_round=None,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict:
     """Run the outer loop (module docstring). Returns ``{"status", "verdict", "rounds", "saved", "cuts",
     "firm", "derates", "sources", "refused", "warnings", "seconds"}``: ``rounds`` are the finished rounds,
     ``saved`` the round numbers ``on_round`` took without raising, ``sources`` the provenance of every value in
@@ -215,10 +272,23 @@ def run_feedback(plan: Callable, checks, *, external_cuts=(), derate_targets=Non
     t0 = clock()
 
     def done(status, verdict):
-        return {"status": status, "verdict": verdict, "rounds": rounds, "saved": saved, "cuts": dict(cuts),
-                "firm": dict(firm) if firm else None, "derates": dict(derates),
-                "sources": {"cuts": dict(cut_sources), "firm": firm_source, "derates": dict(derate_sources)},
-                "refused": refused, "warnings": warnings, "seconds": clock() - t0}
+        return {
+            "status": status,
+            "verdict": verdict,
+            "rounds": rounds,
+            "saved": saved,
+            "cuts": dict(cuts),
+            "firm": dict(firm) if firm else None,
+            "derates": dict(derates),
+            "sources": {
+                "cuts": dict(cut_sources),
+                "firm": firm_source,
+                "derates": dict(derate_sources),
+            },
+            "refused": refused,
+            "warnings": warnings,
+            "seconds": clock() - t0,
+        }
 
     def stopped() -> bool:
         return stop_event is not None and stop_event.is_set()
@@ -227,7 +297,10 @@ def run_feedback(plan: Callable, checks, *, external_cuts=(), derate_targets=Non
         if stopped():
             return done(ABORTED, f"stopped before round {k}")
         if limit_s is not None and k > 1 and clock() - t0 >= limit_s:
-            return done(NOT_CONVERGED, f"not converged: the {limit_s:g} s budget ended after round {k - 1}")
+            return done(
+                NOT_CONVERGED,
+                f"not converged: the {limit_s:g} s budget ended after round {k - 1}",
+            )
         t = clock()
         state = _state(k, cuts, firm, derates)
         p = dict(plan(state) or {})
@@ -237,29 +310,54 @@ def run_feedback(plan: Callable, checks, *, external_cuts=(), derate_targets=Non
         if status == "aborted" or (stopped() and status != PLAN_SETTLED):
             return done(ABORTED, f"stopped during round {k}'s plan")
         if status == "failed":
-            return done(FAILED, f"failed: round {k} plan failed ({p.get('verdict') or 'no reason given'})")
+            return done(
+                FAILED,
+                f"failed: round {k} plan failed ({p.get('verdict') or 'no reason given'})",
+            )
         cost = _finite(p.get("cost_eur"))
         if cost is None:
-            return done(FAILED, f"failed: round {k} plan has no finite cost ({p.get('cost_eur')!r})")
-        row = {"round": k, "cuts_in": dict(cuts), "firm_in": dict(firm) if firm else None,
-               "derates_in": dict(derates),
-               "plan": {"status": status, "verdict": p.get("verdict"), "cost_eur": cost,
-                        "sizes": dict(p.get("sizes") or {}), "run_id": p.get("run_id"),
-                        "settled": status == PLAN_SETTLED}}
+            return done(
+                FAILED,
+                f"failed: round {k} plan has no finite cost ({p.get('cost_eur')!r})",
+            )
+        row = {
+            "round": k,
+            "cuts_in": dict(cuts),
+            "firm_in": dict(firm) if firm else None,
+            "derates_in": dict(derates),
+            "plan": {
+                "status": status,
+                "verdict": p.get("verdict"),
+                "cost_eur": cost,
+                "sizes": dict(p.get("sizes") or {}),
+                "run_id": p.get("run_id"),
+                "settled": status == PLAN_SETTLED,
+            },
+        }
         # GK A F1: the inner loop's final cuts carry into the next round; they are not "added" by a check.
         cuts, carried = merge_cuts(cuts, p.get("cuts") or {})
         for key in carried:
             cut_sources[key] = f"round {k} planning ({p.get('run_id') or 'no run id'})"
         row["carried"] = {key: cuts[key] for key in sorted(carried)}
         # What this round's plan holds, each value with its source: the planning record's constraints_out.
-        row["held"] = {"cuts": {key: {"value": v, "source": cut_sources.get(key)} for key, v in cuts.items()},
-                       "firm": {**firm, "source": firm_source} if firm else None,
-                       "derates": {t: {"value": v, "source": derate_sources.get(t)} for t, v in derates.items()}}
+        row["held"] = {
+            "cuts": {
+                key: {"value": v, "source": cut_sources.get(key)}
+                for key, v in cuts.items()
+            },
+            "firm": {**firm, "source": firm_source} if firm else None,
+            "derates": {
+                t: {"value": v, "source": derate_sources.get(t)}
+                for t, v in derates.items()
+            },
+        }
         results = {}
         added: dict = {}
         for name, fn in checks:
             if stopped():
-                return done(ABORTED, f"stopped during round {k}, before the {name} check")
+                return done(
+                    ABORTED, f"stopped during round {k}, before the {name} check"
+                )
             c = _check_row(fn(p, state))
             results[name] = c
             source = f"round {k} {name}: {c['source'] or 'no source given'}"
@@ -267,46 +365,94 @@ def run_feedback(plan: Callable, checks, *, external_cuts=(), derate_targets=Non
             cuts, changed = merge_cuts(cuts, c["cuts"])
             for key in sorted(changed):
                 cut_sources[key] = source
-                added[key] = {"from": before.get(key), "to": cuts[key], "source": source}
+                added[key] = {
+                    "from": before.get(key),
+                    "to": cuts[key],
+                    "source": source,
+                }
             old_firm = firm
-            firm, firm_source, firm_changed = _merge_firm(firm, firm_source, c["firm"], source)
+            firm, firm_source, firm_changed = _merge_firm(
+                firm, firm_source, c["firm"], source
+            )
             if firm_changed:
-                added["firm_cover_mw"] = {"from": (old_firm or {}).get("value"), "to": firm["value"],
-                                          "source": source}
+                added["firm_cover_mw"] = {
+                    "from": (old_firm or {}).get("value"),
+                    "to": firm["value"],
+                    "source": source,
+                }
             old = dict(derates)
-            for target in sorted(_merge_derates(derates, derate_sources, c["derates"], source, targets, refused,
-                                                k, name)):
-                added[f"derate:{target}"] = {"from": old.get(target), "to": derates[target], "source": source}
+            for target in sorted(
+                _merge_derates(
+                    derates,
+                    derate_sources,
+                    c["derates"],
+                    source,
+                    targets,
+                    refused,
+                    k,
+                    name,
+                )
+            ):
+                added[f"derate:{target}"] = {
+                    "from": old.get(target),
+                    "to": derates[target],
+                    "source": source,
+                }
         row.update(checks=results, added=added, seconds=clock() - t)
         prev = rounds[-1] if rounds else None
         if prev is not None:
             pc = prev["plan"]["cost_eur"]
             row["cost_change"] = (cost - pc) / max(abs(pc), 1e-9)
             if cost < pc - abs(pc) * COST_DROP_TOL:
-                row["cost_drop"] = {"from": pc, "to": cost, "pct": 100.0 * (cost - pc) / max(abs(pc), 1e-9)}
-                warnings.append(f"round {k}: plan cost fell from {pc:.6g} to {cost:.6g} EUR; cuts only tighten, "
-                                "so a cut was lost or the solve differs")
+                row["cost_drop"] = {
+                    "from": pc,
+                    "to": cost,
+                    "pct": 100.0 * (cost - pc) / max(abs(pc), 1e-9),
+                }
+                warnings.append(
+                    f"round {k}: plan cost fell from {pc:.6g} to {cost:.6g} EUR; cuts only tighten, "
+                    "so a cut was lost or the solve differs"
+                )
         rounds.append(row)
         if on_round is not None:
             try:
                 on_round(row)
             except Exception as exc:  # noqa: BLE001 - any failure to save ends the run, named
-                return done(FAILED, f"failed: round {k} could not be saved ({type(exc).__name__}: {exc})")
+                return done(
+                    FAILED,
+                    f"failed: round {k} could not be saved ({type(exc).__name__}: {exc})",
+                )
             saved.append(k)
 
         unjudged = [why for name, c in results.items() if (why := _unjudged(name, c))]
         failing = [name for name, c in results.items() if not c["ok"]]
         if not added and not failing and not unjudged:
             if row["plan"]["settled"]:
-                not_run = sorted({str(x) for c in results.values() for x in c["not_run"]})
-                return done(CONVERGED, f"converged in round {k}"
-                                       + (f" (checks not run: {', '.join(not_run)})" if not_run else ""))
-            return done(NOT_CONVERGED, f"not converged: round {k}'s plan reads {status} "
-                                       f"({p.get('verdict') or 'no verdict'})")
+                not_run = sorted(
+                    {str(x) for c in results.values() for x in c["not_run"]}
+                )
+                return done(
+                    CONVERGED,
+                    f"converged in round {k}"
+                    + (f" (checks not run: {', '.join(not_run)})" if not_run else ""),
+                )
+            return done(
+                NOT_CONVERGED,
+                f"not converged: round {k}'s plan reads {status} "
+                f"({p.get('verdict') or 'no verdict'})",
+            )
         if not added:
             stuck = [f"{name} fails" for name in failing] + unjudged
-            return done(NOT_CONVERGED, f"not converged: round {k} tightened nothing; {'; '.join(stuck)}")
+            return done(
+                NOT_CONVERGED,
+                f"not converged: round {k} tightened nothing; {'; '.join(stuck)}",
+            )
         if k == budget:
-            return done(NOT_CONVERGED, f"not converged in {budget} rounds; round {k} still tightened "
-                                       f"{', '.join(sorted(added))}")
-    raise AssertionError("unreachable")  # pragma: no cover - every round returns or continues
+            return done(
+                NOT_CONVERGED,
+                f"not converged in {budget} rounds; round {k} still tightened "
+                f"{', '.join(sorted(added))}",
+            )
+    raise AssertionError(
+        "unreachable"
+    )  # pragma: no cover - every round returns or continues

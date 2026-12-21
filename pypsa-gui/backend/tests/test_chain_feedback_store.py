@@ -22,8 +22,14 @@ def _meta(d):
 
 
 def _plan(cost=100.0, cuts=None):
-    return {"status": "converged", "verdict": "converged", "cost_eur": cost, "sizes": {"gt1": 10.0},
-            "cuts": cuts or {}, "run_id": "inner"}
+    return {
+        "status": "converged",
+        "verdict": "converged",
+        "cost_eur": cost,
+        "sizes": {"gt1": 10.0},
+        "cuts": cuts or {},
+        "run_id": "inner",
+    }
 
 
 def _ok(**kw):
@@ -31,9 +37,17 @@ def _ok(**kw):
 
 
 def _driver(checks, plans=None, **kw):
-    plans = plans or [_plan(100.0, {"pst_rhs_mva": 5.0}), _plan(103.0, {"pst_rhs_mva": 5.0})]
-    return lambda on_round: F.run_feedback(lambda s: plans[min(s["round"], len(plans)) - 1], checks,
-                                           derate_targets={"gt1"}, on_round=on_round, **kw)
+    plans = plans or [
+        _plan(100.0, {"pst_rhs_mva": 5.0}),
+        _plan(103.0, {"pst_rhs_mva": 5.0}),
+    ]
+    return lambda on_round: F.run_feedback(
+        lambda s: plans[min(s["round"], len(plans)) - 1],
+        checks,
+        derate_targets={"gt1"},
+        on_round=on_round,
+        **kw,
+    )
 
 
 RAM = ("ram", lambda p, s: _ok(firm={"value": 12.0, "k": 1}, derates={"gt1": 0.97}))
@@ -41,36 +55,67 @@ DISPATCH = ("dispatch", lambda p, s: _ok())
 
 
 def test_each_round_writes_the_planning_record_and_its_log_row_together(tmp_path):
-    out = S.run_and_persist(tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET)
+    out = S.run_and_persist(
+        tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET
+    )
     assert out["status"] == "converged" and out["saved"] == [1, 2]
     stored = _meta(tmp_path)[study_chain.META_KEY]
     log = stored["feedback"]
-    assert log["run_id"] == "run-1" and log["status"] == "converged" and log["verdict"] == "converged in round 2"
+    assert (
+        log["run_id"] == "run-1"
+        and log["status"] == "converged"
+        and log["verdict"] == "converged in round 2"
+    )
     assert [r["round"] for r in log["rounds"]] == [1, 2]
     rec = stored["records"]["planning"]
-    assert rec["artefacts"] == [{"kind": "run", "id": "feedback#run-1/r2",
-                                 "label": "chain feedback round 2: converged"}]
+    assert rec["artefacts"] == [
+        {
+            "kind": "run",
+            "id": "feedback#run-1/r2",
+            "label": "chain feedback round 2: converged",
+        }
+    ]
     assert log["rounds"][1]["record"] == R.record_fingerprint(rec)
     assert log["rounds"][0]["record"] != log["rounds"][1]["record"]
     rows = {(r["key"], r.get("target")): r for r in rec["constraints_out"]}
-    assert rows[("pst_rhs_mva", None)] == {"key": "pst_rhs_mva", "direction": "upper", "value": 5.0,
-                                           "source": "round 1 planning (inner)", "run": "feedback#run-1/r2"}
-    assert rows[("firm_cover_mw", None)]["value"] == 12.0 and rows[("firm_cover_mw", None)]["k"] == 1
+    assert rows[("pst_rhs_mva", None)] == {
+        "key": "pst_rhs_mva",
+        "direction": "upper",
+        "value": 5.0,
+        "source": "round 1 planning (inner)",
+        "run": "feedback#run-1/r2",
+    }
+    assert (
+        rows[("firm_cover_mw", None)]["value"] == 12.0
+        and rows[("firm_cover_mw", None)]["k"] == 1
+    )
     assert rows[("firm_cover_mw", None)]["source"] == "round 1 ram: fake"
-    assert rows[("derate", "gt1")]["value"] == 0.97 and rows[("derate", "gt1")]["direction"] == "derate"
+    assert (
+        rows[("derate", "gt1")]["value"] == 0.97
+        and rows[("derate", "gt1")]["direction"] == "derate"
+    )
 
 
 def test_round_one_holds_no_ram_rows_yet(tmp_path):
     S.start(tmp_path, "run-1")
-    out = F.run_feedback(lambda s: _plan(), [RAM], derate_targets={"gt1"}, max_rounds=1,
-                         on_round=lambda row: S.save_round(tmp_path, "run-1", row, network_fingerprint=NET))
+    out = F.run_feedback(
+        lambda s: _plan(),
+        [RAM],
+        derate_targets={"gt1"},
+        max_rounds=1,
+        on_round=lambda row: S.save_round(
+            tmp_path, "run-1", row, network_fingerprint=NET
+        ),
+    )
     assert out["saved"] == [1]
     rec = _meta(tmp_path)[study_chain.META_KEY]["records"]["planning"]
     assert rec["constraints_out"] == []
 
 
 def test_only_the_planning_record_is_written(tmp_path):
-    S.run_and_persist(tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET)
+    S.run_and_persist(
+        tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET
+    )
     assert set(_meta(tmp_path)[study_chain.META_KEY]["records"]) == {"planning"}
 
 
@@ -80,8 +125,12 @@ def test_only_the_planning_record_is_written(tmp_path):
 def test_a_later_run_takes_over_and_the_old_runs_late_round_writes_nothing(tmp_path):
     old_rounds = []
     S.start(tmp_path, "old")
-    F.run_feedback(lambda s: _plan(), [DISPATCH], max_rounds=1,
-                   on_round=lambda row: old_rounds.append(row))
+    F.run_feedback(
+        lambda s: _plan(),
+        [DISPATCH],
+        max_rounds=1,
+        on_round=lambda row: old_rounds.append(row),
+    )
     S.start(tmp_path, "new")
     before = (tmp_path / "metadata.json").read_bytes()
     with pytest.raises(S.FeedbackSuperseded, match="no longer the current run"):
@@ -95,11 +144,17 @@ def test_a_superseded_round_ends_the_old_run_failed_and_unsaved(tmp_path):
     S.start(tmp_path, "old")
 
     def on_round(row):
-        S.start(tmp_path, "new")  # the takeover lands while the old round is being saved
+        S.start(
+            tmp_path, "new"
+        )  # the takeover lands while the old round is being saved
         S.save_round(tmp_path, "old", row, network_fingerprint=NET)
 
     out = F.run_feedback(lambda s: _plan(), [DISPATCH], on_round=on_round)
-    assert out["status"] == "failed" and "FeedbackSuperseded" in out["verdict"] and out["saved"] == []
+    assert (
+        out["status"] == "failed"
+        and "FeedbackSuperseded" in out["verdict"]
+        and out["saved"] == []
+    )
     stored = _meta(tmp_path)[study_chain.META_KEY]
     assert stored["feedback"]["run_id"] == "new" and stored["feedback"]["rounds"] == []
     assert "planning" not in stored["records"]
@@ -136,28 +191,51 @@ def test_the_log_and_record_touch_only_the_study_chain_entry(tmp_path):
     project_meta.update_key(tmp_path, "other", lambda v: {"kept": True})
     (tmp_path / "network.nc").write_bytes(b"net")
     before = _meta(tmp_path)
-    S.run_and_persist(tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET)
+    S.run_and_persist(
+        tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET
+    )
     after = _meta(tmp_path)
     assert {k: v for k, v in after.items() if k != study_chain.META_KEY} == before
     assert (tmp_path / "network.nc").read_bytes() == b"net"
-    assert {p.name for p in tmp_path.iterdir() if not p.name.startswith(".")} == {"metadata.json", "network.nc"}
+    assert {p.name for p in tmp_path.iterdir() if not p.name.startswith(".")} == {
+        "metadata.json",
+        "network.nc",
+    }
 
 
 # ── F3: readers ─────────────────────────────────────────────────────────────
 
 
 def test_a_feedback_planning_record_never_reads_as_a_bundle_forks_result(tmp_path):
-    S.run_and_persist(tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET)
+    S.run_and_persist(
+        tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET
+    )
     rec = _meta(tmp_path)[study_chain.META_KEY]["records"]["planning"]
-    state = {"stages": [{"stage": "planning", "status": "done", "freshness": "fresh", "record": rec}]}
-    fig = option_ranking.bundle_figures([{"option_id": "o", "label": "O", "state": state,
-                                          "result": {"artefact_id": "scenario_bundle_result.json#b1",
-                                                     "lifecycle_cost": {"total": 1.0}}}])[0]
+    state = {
+        "stages": [
+            {"stage": "planning", "status": "done", "freshness": "fresh", "record": rec}
+        ]
+    }
+    fig = option_ranking.bundle_figures(
+        [
+            {
+                "option_id": "o",
+                "label": "O",
+                "state": state,
+                "result": {
+                    "artefact_id": "scenario_bundle_result.json#b1",
+                    "lifecycle_cost": {"total": 1.0},
+                },
+            }
+        ]
+    )[0]
     assert fig["cost"] is None and "table cannot be read" in fig["reason"]
 
 
 def test_the_ram_exchange_still_reads_the_ram_stages_own_record(tmp_path):
-    S.run_and_persist(tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET)
+    S.run_and_persist(
+        tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET
+    )
     records = study_chain.stored_records(tmp_path)
     assert "ram" not in records and "dispatch" not in records
 
@@ -174,7 +252,12 @@ def test_a_stop_keeps_the_finished_rounds_and_reads_stopped(tmp_path):
         return _ok(cuts={"p_floor_mw": float(s["round"])})
 
     checks = [("dispatch", dispatch)]
-    out = S.run_and_persist(tmp_path, "r", _driver(checks + [DISPATCH], stop_event=stop), network_fingerprint=NET)
+    out = S.run_and_persist(
+        tmp_path,
+        "r",
+        _driver(checks + [DISPATCH], stop_event=stop),
+        network_fingerprint=NET,
+    )
     assert out["status"] == "aborted"
     log = _meta(tmp_path)[study_chain.META_KEY]["feedback"]
     assert log["status"] == "stopped" and [r["round"] for r in log["rounds"]] == [1]
@@ -189,18 +272,33 @@ def test_a_raise_mid_round_keeps_the_finished_rounds_reads_failed_and_raises(tmp
         return _ok(cuts={"p_floor_mw": 1.0})
 
     with pytest.raises(RuntimeError, match="solver crashed"):
-        S.run_and_persist(tmp_path, "r", _driver([("dispatch", dispatch)]), network_fingerprint=NET)
+        S.run_and_persist(
+            tmp_path, "r", _driver([("dispatch", dispatch)]), network_fingerprint=NET
+        )
     log = _meta(tmp_path)[study_chain.META_KEY]["feedback"]
-    assert log["status"] == "failed" and "RuntimeError: solver crashed" in log["verdict"]
+    assert (
+        log["status"] == "failed" and "RuntimeError: solver crashed" in log["verdict"]
+    )
     assert [r["round"] for r in log["rounds"]] == [1]
 
 
-@pytest.mark.parametrize("status, logged", [("converged", "converged"), ("not_converged", "not_converged"),
-                                            ("failed", "failed"), ("aborted", "stopped")])
+@pytest.mark.parametrize(
+    "status, logged",
+    [
+        ("converged", "converged"),
+        ("not_converged", "not_converged"),
+        ("failed", "failed"),
+        ("aborted", "stopped"),
+    ],
+)
 def test_the_log_words_each_final_status_and_never_done(tmp_path, status, logged):
     S.start(tmp_path, "r")
     assert S.finish(tmp_path, "r", status, "v")["status"] == logged
-    assert S.read(tmp_path)["status"] == logged and logged in S.LOG_STATUSES and "done" not in S.LOG_STATUSES
+    assert (
+        S.read(tmp_path)["status"] == logged
+        and logged in S.LOG_STATUSES
+        and "done" not in S.LOG_STATUSES
+    )
 
 
 def test_an_unknown_final_status_is_refused(tmp_path):
@@ -212,11 +310,17 @@ def test_an_unknown_final_status_is_refused(tmp_path):
 def test_a_running_log_reads_running(tmp_path):
     S.start(tmp_path, "r", settings={"max_rounds": 4})
     log = S.read(tmp_path)
-    assert log["status"] == "running" and log["rounds"] == [] and log["settings"] == {"max_rounds": 4}
+    assert (
+        log["status"] == "running"
+        and log["rounds"] == []
+        and log["settings"] == {"max_rounds": 4}
+    )
 
 
 def test_an_unreadable_store_is_never_overwritten(tmp_path):
-    project_meta.update_key(tmp_path, study_chain.META_KEY, lambda v: {"schema_version": -1})
+    project_meta.update_key(
+        tmp_path, study_chain.META_KEY, lambda v: {"schema_version": -1}
+    )
     with pytest.raises(study_chain.StudyChainStoreError, match="schema version"):
         S.start(tmp_path, "r")
     assert _meta(tmp_path)[study_chain.META_KEY] == {"schema_version": -1}
