@@ -3,8 +3,10 @@ The chain feedback driver's round log and stage records (DC 32; GK B (110) F1-F4
 
 The log sits in the study chain's own project-meta entry (``study_chain["feedback"]``), so it is carried on
 save as the records are. ``start`` makes a run the current one; ``save_round`` writes one finished round, in
-one locked write, as the planning stage record (artefact ``feedback#<run>/r<k>``, ``constraints_out`` = every
-cut, firm floor and derate the round's plan held, each with its source) plus the round's row in the log;
+one locked write, as the round's row in the log plus, when the round's plan settled, the planning stage record
+(artefact ``feedback#<run>/r<k>``, ``constraints_out`` = every cut, firm floor and derate the round's plan held,
+each with its source). An unsettled plan writes no record, so the planning record shown stays the earlier one;
+a settled one stales the downstream records by the record's own rule, as any planning run does (GK B Q1, Q2);
 ``finish`` sets the run's final status. Each write runs only while its run is the current, running one: a run
 started later takes over, and the earlier run's late writes are refused (``FeedbackSuperseded``) and write
 nothing.
@@ -159,9 +161,10 @@ def _json(row: Mapping) -> dict:
 
 def save_round(
     project_dir, run_id: str, row: Mapping, *, network_fingerprint: str | None
-) -> dict:
-    """Write one finished round: its planning record and its log row, together, while ``run_id`` is current.
-    Returns the record written."""
+) -> dict | None:
+    """Write one finished round, while ``run_id`` is current: its log row and, when its plan settled, its
+    planning record, together in one locked write. An unsettled plan writes no record, so planning never
+    reads done on it and the stored record is left as it was (GK B Q2). Returns the record written, or None."""
     k = int(row["round"])
     logged = {**_json(row), "record": None}
 
@@ -172,13 +175,24 @@ def save_round(
             raise FeedbackSuperseded(
                 f"round {k} of feedback run {run_id} is already written; nothing written"
             )
+        return log
 
-    def also(stored, out):
-        log = _current(stored, run_id)
-        logged["record"] = R.record_fingerprint(out["records"]["planning"])
-        return {LOG_KEY: {**log, "rounds": [*(log.get("rounds") or []), logged]}}
+    def logged_with(log) -> dict:
+        return {**log, "rounds": [*(log.get("rounds") or []), logged]}
 
     plan = row.get("plan") or {}
+    if not plan.get("settled"):
+
+        def change(stored: Any) -> dict:
+            return {**_base(stored), LOG_KEY: logged_with(guard(stored))}
+
+        project_meta.update_key(project_dir, study_chain.META_KEY, change)
+        return None
+
+    def also(stored, out):
+        logged["record"] = R.record_fingerprint(out["records"]["planning"])
+        return {LOG_KEY: logged_with(_current(stored, run_id))}
+
     return study_chain.record_stage(
         project_dir,
         "planning",

@@ -330,9 +330,11 @@ def test_an_unreadable_store_is_never_overwritten(tmp_path):
 # ── defaults the rows fall back to ──────────────────────────────────────────
 
 
-def test_a_row_without_held_or_plan_writes_an_empty_record(tmp_path):
+def test_a_row_without_held_writes_an_empty_record(tmp_path):
     S.start(tmp_path, "r")
-    rec = S.save_round(tmp_path, "r", {"round": 1}, network_fingerprint=NET)
+    rec = S.save_round(
+        tmp_path, "r", {"round": 1, "plan": {"settled": True}}, network_fingerprint=NET
+    )
     assert rec["constraints_out"] == []
     assert rec["artefacts"][0]["label"] == "chain feedback round 1: None"
 
@@ -399,4 +401,97 @@ def test_a_stored_log_without_its_rounds_list_takes_its_first_round(tmp_path):
         },
     )
     S.save_round(tmp_path, "r", {"round": 1}, network_fingerprint=NET)
-    assert [r["round"] for r in S.read(tmp_path)["rounds"]] == [1]
+    S.save_round(
+        tmp_path, "r", {"round": 2, "plan": {"settled": True}}, network_fingerprint=NET
+    )
+    assert [r["round"] for r in S.read(tmp_path)["rounds"]] == [1, 2]
+
+
+# ── GK B (112) Q1, Q2: an unsettled plan writes no record; a settled one stales downstream ──
+
+
+def _chain(d):
+    """Every stage done and fresh on ``NET``, the way a normal chain run leaves it."""
+    for stage in R.STAGES:
+        kw = {"network_fingerprint": NET} if stage in R.READS_NETWORK else {}
+        study_chain.record_stage(d, stage, **kw)
+
+
+def _status(d) -> dict:
+    probe = study_chain.NetworkProbe(NET, None)
+    return {
+        s["stage"]: (s["status"], s.get("freshness"))
+        for s in study_chain.chain_state(d, probe)["stages"]
+    }
+
+
+def _row(k, status):
+    return {
+        "round": k,
+        "plan": {"status": status, "settled": status == "converged", "run_id": "inner"},
+        "held": {},
+    }
+
+
+@pytest.mark.parametrize("status", ["not_converged", "unresolved"])
+@pytest.mark.parametrize("earlier", [True, False])
+def test_an_unsettled_round_writes_its_log_row_and_no_record(tmp_path, status, earlier):
+    if earlier:
+        _chain(tmp_path)
+    before = _meta(tmp_path)[study_chain.META_KEY]["records"] if earlier else {}
+    states = _status(tmp_path)
+    S.start(tmp_path, "r")
+    assert S.save_round(tmp_path, "r", _row(1, status), network_fingerprint=NET) is None
+    stored = _meta(tmp_path)[study_chain.META_KEY]
+    assert stored["records"] == before  # byte-equal, or still absent
+    assert (
+        "planning" in stored["records"]
+        if earlier
+        else "planning" not in stored["records"]
+    )
+    (logged,) = stored["feedback"]["rounds"]
+    assert logged["round"] == 1 and logged["record"] is None
+    assert logged["plan"]["status"] == status
+    assert _status(tmp_path) == states  # downstream exactly as it was
+
+
+def test_an_unsettled_round_is_refused_once_written_and_after_a_takeover(tmp_path):
+    S.start(tmp_path, "r")
+    S.save_round(tmp_path, "r", _row(1, "unresolved"), network_fingerprint=NET)
+    with pytest.raises(S.FeedbackSuperseded, match="already written"):
+        S.save_round(tmp_path, "r", _row(1, "unresolved"), network_fingerprint=NET)
+    S.start(tmp_path, "r2")
+    with pytest.raises(S.FeedbackSuperseded):
+        S.save_round(tmp_path, "r", _row(2, "unresolved"), network_fingerprint=NET)
+    assert S.read(tmp_path)["rounds"] == []
+
+
+def test_a_settled_round_stales_the_downstream_records(tmp_path):
+    _chain(tmp_path)
+    assert _status(tmp_path)["dispatch"] == ("done", "fresh")
+    S.start(tmp_path, "r")
+    rec = S.save_round(tmp_path, "r", _row(1, "converged"), network_fingerprint=NET)
+    states = _status(tmp_path)
+    assert rec is not None and states["planning"] == ("done", "fresh")
+    for stage in ("dispatch", "dynamics", "report"):
+        assert states[stage][0] == "out_of_date", (stage, states[stage])
+    for stage in ("inputs", "load", "time_base", "ram"):
+        assert states[stage] == ("done", "fresh"), stage
+
+
+def test_a_run_that_ends_unsettled_never_shows_its_plan_as_planning(tmp_path):
+    _chain(tmp_path)
+    shown = _meta(tmp_path)[study_chain.META_KEY]["records"]["planning"]
+    unsettled = {**_plan(100.0), "status": "not_converged", "verdict": "not converged"}
+    out = S.run_and_persist(
+        tmp_path,
+        "run-1",
+        _driver([DISPATCH], plans=[unsettled]),
+        network_fingerprint=NET,
+    )
+    assert out["status"] == "not_converged" and out["saved"] == [1]
+    stored = _meta(tmp_path)[study_chain.META_KEY]
+    # The earlier plan is the one shown; no feedback#run-1 artefact reads as planning's result.
+    assert stored["records"]["planning"] == shown
+    assert stored["feedback"]["status"] == "not_converged"
+    assert [r["record"] for r in stored["feedback"]["rounds"]] == [None]
