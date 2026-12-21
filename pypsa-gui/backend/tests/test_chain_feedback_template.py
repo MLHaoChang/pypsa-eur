@@ -13,6 +13,7 @@ import threading
 
 import pytest
 
+from services.adequacy.portfolio import network_fingerprint
 from services.adequacy import sizing_loop_runner as slr
 from services.solver_service import SolverConfig
 from services.study_chain import feedback as F
@@ -76,9 +77,19 @@ def _digest(n) -> str:
     return h.hexdigest()
 
 
-def test_the_template_converges_within_four_rounds_with_cost_never_falling():
-    n, t = _setup()
-    before = _digest(n)
+def _tree(root) -> dict:
+    return {
+        str(p.relative_to(root)): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_path):
+    n, t = _setup(storage_dir=tmp_path)
+    before, fingerprint = _digest(n), network_fingerprint(n)
+    (tmp_path / "sidecar.json").write_text('{"kept": true}')
+    sidecars = _tree(tmp_path)
     out = _run(t)
     assert out["status"] == "converged", out["verdict"]
     assert len(out["rounds"]) <= 4
@@ -95,6 +106,9 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling():
     )
     # GK A F9: the network handed in is the same object, unchanged.
     assert t.network is n and _digest(n) == before
+    assert network_fingerprint(n) == fingerprint
+    # ... and the plan, reading its sidecars from the project directory, leaves that directory as it was.
+    assert _tree(tmp_path) == sidecars
 
 
 def test_a_target_the_topology_cannot_meet_stops_not_converged_naming_ram():

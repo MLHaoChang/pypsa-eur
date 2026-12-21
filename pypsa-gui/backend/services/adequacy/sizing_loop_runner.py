@@ -70,6 +70,8 @@ logger = logging.getLogger(__name__)
 
 #: The checks that need a campus model; each runs only through an adapter the caller supplies.
 CAMPUS_CHECKS = ("campus_flow", "campus_reactive", "grid_readiness", "gfm_tuning")
+# The note on a campus check skipped because the project has no campus model (not applicable, not unjudged).
+NO_CAMPUS_MODEL = "needs a campus model"
 #: The load's reactive swing per MW of active swing when the envelope gives none. Assumed: needs vendor data.
 TAN_PHI_SWING_ASSUMED = 0.1
 #: Fault-current credit per MVA of grid-forming converter, pu (assumed).
@@ -937,7 +939,7 @@ def forward_checks(result: dict, state: dict, inp: SizingInputs) -> list[dict]:
         checks.append(_check("harmonics", cost <= 0, lever="filter_cost", filter_cost_eur=cost))
     for name in CAMPUS_CHECKS:
         fn = inp.campus.get(name)
-        checks.append(_check(name, True, skipped=True, note="needs a campus model") if fn is None
+        checks.append(_check(name, True, skipped=True, note=NO_CAMPUS_MODEL) if fn is None
                       else {**fn(n, result), "name": name})
     bess = _bess_check(n, inp, state, sizes)
     if bess is not None:

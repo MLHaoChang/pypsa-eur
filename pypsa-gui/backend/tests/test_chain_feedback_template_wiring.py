@@ -179,39 +179,94 @@ def test_the_ram_check_reads_the_planned_capacities():
     assert (
         "genset_new" in with_new["derates"] and "genset_new" not in without["derates"]
     )
-    assert with_new["evaluated"] == 1 and with_new["source"] == "RAM run t/r1/ram"
+    # The template's diagram adds balance-of-plant library values, so its source says so (GK A F10).
+    assert with_new["evaluated"] == 1 and with_new["source"] == (
+        "RAM run t/r1/ram (assumed balance-of-plant and protection library values)"
+    )
 
 
 @pytest.mark.parametrize(
-    "checks, ok, evaluated, cuts",
+    "assumptions, note",
     [
-        ([], True, 0, {}),
+        ({}, ""),
+        ({"assumed_failed": [], "balance_of_plant": None}, ""),
+        (
+            {"assumed_failed": ["g1", "g2"]},
+            " (assumed g1 failed for want of outage data; g2 failed for want of outage data)",
+        ),
+        (
+            {"assumed_failed": ["g1"], "balance_of_plant": {"fuel_notes": []}},
+            " (assumed g1 failed for want of outage data; "
+            "balance-of-plant and protection library values)",
+        ),
+    ],
+)
+def test_a_ram_result_on_assumed_values_names_them_in_its_source(assumptions, note):
+    model = type("Model", (), {"assumptions": assumptions})()
+    assert FT._assumed(model) == note
+
+
+def test_the_plan_reads_the_project_sidecars_from_storage_dir(tmp_path):
+    sizing = Sizing()
+    _, t = _template(sizing, storage_dir=tmp_path)
+    t.plan({"round": 1})
+    assert sizing.calls[0]["storage_dir"] == tmp_path
+    sizing = Sizing()
+    _, t = _template(sizing)
+    t.plan({"round": 1})
+    assert sizing.calls[0]["storage_dir"] is None
+
+
+NO_CAMPUS = {
+    "name": "campus_flow",
+    "ok": True,
+    "skipped": True,
+    "note": slr.NO_CAMPUS_MODEL,
+}
+
+
+@pytest.mark.parametrize(
+    "checks, ok, evaluated, cuts, not_evaluated",
+    [
+        ([NO_CAMPUS], True, 0, {}, []),
         (
             [
                 {"name": "a", "ok": True},
                 {"name": "b", "ok": False, "cut": {"p_floor_mw": 3.0}},
                 {"name": "c", "ok": False, "cut": {"p_floor_mw": 4.0}},
                 {"name": "d", "ok": False, "skipped": "no data"},
+                {"name": "e", "ok": True, "skipped": True, "verdict": "not_evaluated"},
+                {
+                    "name": "f",
+                    "ok": True,
+                    "skipped": True,
+                    "note": "could not be checked",
+                },
+                {"name": "g", "ok": True, "skipped": True},
+                NO_CAMPUS,
             ],
             False,
             3,
             {"p_floor_mw": 4.0},
+            [
+                "d (no data)",
+                "e (not_evaluated)",
+                "f (could not be checked)",
+                "g (not evaluated)",
+            ],
         ),
     ],
 )
 def test_the_dispatch_check_reads_the_plans_final_forward_checks(
-    checks, ok, evaluated, cuts
+    checks, ok, evaluated, cuts, not_evaluated
 ):
     _, t = _template(Sizing())
-    t.inner = {
-        "final": {"checks": checks, "not_run": ["campus_flow"]},
-        "committed_basis": "project",
-    }
+    t.inner = {"final": {"checks": checks}, "committed_basis": "project"}
     out = t.dispatch({}, {"round": 1})
     assert (out["ok"], out["evaluated"], out["cuts"]) == (ok, evaluated, cuts)
-    assert out["not_run"] == ["campus_flow"] and out["source"].endswith(
-        "on the plan's project dispatch"
-    )
+    # Only a campus check with no campus model is "not run"; every other skip blocks converged (GK A F3).
+    assert out["not_run"] == ["campus_flow"] and out["not_evaluated"] == not_evaluated
+    assert out["source"].endswith("on the plan's project dispatch")
 
 
 def test_a_state_and_a_result_with_their_optional_parts_missing_read_as_empty():

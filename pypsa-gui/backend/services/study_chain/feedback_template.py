@@ -4,7 +4,7 @@ dispatch check that ``feedback.run_feedback`` drives. Every solve and every chec
 handed in is never changed (GK A F9).
 
 * **Plan**: ``sizing_loop_runner.run_sizing`` on a copy of the network with the round's derates applied
-  (``ram_exchange.apply_derates``), its sizing cuts seeded (``initial_cuts``) and its firm floor carried as the
+  (``ram_exchange.apply_derates``), reading the project's sidecars from ``storage_dir`` when given, its sizing cuts seeded (``initial_cuts``) and its firm floor carried as the
   RAM row ``run_sizing`` already takes (``SizingInputs.ram_rows``, which raises ``firm_power_k``). The plan's
   cost is the inner loop's ``final`` row LP cost (the full-year row when a full-year pass ran; GK A F7). Its
   capacities are read from the last solved copy the inner loop made.
@@ -75,6 +75,28 @@ def firm_row(firm: Mapping | None, run: str) -> tuple:
     return (row,)
 
 
+def _assumed(model) -> str:
+    """The ``(assumed <param>)`` note for a RAM result that rests on assumed values (GK A F10), or ""."""
+    a = getattr(model, "assumptions", None) or {}
+    params = [
+        f"{name} failed for want of outage data"
+        for name in a.get("assumed_failed") or []
+    ]
+    if a.get("balance_of_plant"):
+        params.append("balance-of-plant and protection library values")
+    return f" (assumed {'; '.join(params)})" if params else ""
+
+
+def _skip_reason(check: Mapping) -> str:
+    skipped = check.get("skipped")
+    return (
+        check.get("note")
+        or (skipped if isinstance(skipped, str) else None)
+        or check.get("verdict")
+        or "not evaluated"
+    )
+
+
 class Template:
     """The three callables for one run on ``network`` (left untouched). ``target_availability`` is the RAM
     check's target (the study basis's, read by the caller)."""
@@ -92,6 +114,7 @@ class Template:
         solver_options: dict | None = None,
         max_inner_rounds: int = slr.sl.MAX_ROUNDS,
         sizing=None,
+        storage_dir=None,
     ):
         self.network, self.config, self.inp = network, config, inp
         self.run_id, self.target = run_id, float(target_availability)
@@ -102,6 +125,7 @@ class Template:
         )
         self.max_inner_rounds = max_inner_rounds
         self.sizing = sizing or slr.run_sizing
+        self.storage_dir = storage_dir
         self.caps: dict = {}
         self.inner: dict = {}
 
@@ -143,6 +167,7 @@ class Template:
             solver_name=self.solver_name,
             solver_options=self.solver_options,
             solve=solve,
+            storage_dir=self.storage_dir,
             initial_cuts=state.get("cuts") or {},
         )
         self.caps, self.inner = dict(last.get("caps") or {}), out
@@ -177,7 +202,7 @@ class Template:
         out = {
             "ok": bool(check.get("meets_target")),
             "evaluated": 1,
-            "source": f"RAM run {run}",
+            "source": f"RAM run {run}{_assumed(model)}",
             "derates": {
                 r["target"]: r["value"] for r in ex["rows"] if r["key"] == R.DERATE
             },
@@ -193,7 +218,9 @@ class Template:
 
     def dispatch(self, plan: Mapping, state: Mapping) -> dict:
         final = self.inner.get("final") or {}
-        checks = [c for c in final.get("checks") or [] if not c.get("skipped")]
+        every = final.get("checks") or []
+        checks = [c for c in every if not c.get("skipped")]
+        skipped = [c for c in every if c.get("skipped")]
         failing = [c for c in checks if not c.get("ok")]
         cuts: dict = {}
         for c in failing:
@@ -203,7 +230,16 @@ class Template:
             "ok": not failing,
             "evaluated": len(checks),
             "cuts": cuts,
-            "not_run": list(final.get("not_run") or []),
+            # A campus check with no campus model is not applicable and is named; any other skipped check
+            # (torsional without bands, a BESS check that could not run) did not judge, so blocks (GK A F3).
+            "not_run": [
+                c["name"] for c in skipped if c.get("note") == slr.NO_CAMPUS_MODEL
+            ],
+            "not_evaluated": [
+                f"{c['name']} ({_skip_reason(c)})"
+                for c in skipped
+                if c.get("note") != slr.NO_CAMPUS_MODEL
+            ],
             "source": f"sizing-loop forward checks on the plan's {basis} dispatch",
         }
 
