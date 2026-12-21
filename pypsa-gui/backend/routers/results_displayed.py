@@ -772,27 +772,39 @@ def _campus_files(project) -> list:
     - the grid-forming settings (`cit.get_settings`): the run's recommendation
       and frequency events, the last apply's record and the solver settings;
     - the control strategy (`cst.proposal`): the run's grid-strength table
-      and manifest.
+      and manifest, the project's grid-code setting and its published
+      grid-code profiles (GK B (112) ask 2).
 
-    Every run output is a file directly under the campus run folder, so the
-    whole folder is listed rather than each part's table names."""
+    Every run output is a file directly under the campus run folder, and every
+    profile one under the grid-codes folder, so both folders are listed rather
+    than each part's file names."""
     from services import campus_electrical_service as ce
     from services import campus_island_cuts as cic
     from services import campus_island_tuning as cit
-    from services import project_registry
+    from services import grid_code_setting, project_registry
 
-    run = ce.campus_dir(project) / "run"
-    try:
-        outputs = sorted(p for p in run.iterdir() if p.is_file())
-    except (FileNotFoundError, NotADirectoryError):  # no run, or removed while listed
-        outputs = []
     return [
         *ce._island_paths(project),
         cic._cuts_path(project),
         cit._applied_path(project),
         project_registry.project_dir(project) / "solver_config.json",
-        *outputs,
+        grid_code_setting._dir(project) / grid_code_setting.GRID_CODE_FILE,
+        *_listed(ce.campus_dir(project) / "run"),
+        *_listed(ce.grid_codes_dir(project)),
     ]
+
+
+def _listed(folder) -> list:
+    """The files directly in `folder`: none when it is absent, not a folder or
+    removed while listed; the folder itself when it cannot be listed, which
+    the digest then stamps "unreadable" (a folder cannot be read as bytes)."""
+    try:
+        return sorted(p for p in folder.iterdir() if p.is_file())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError:
+        logger.exception("campus folder could not be listed: %s", folder.name)
+        return [folder]
 
 
 def _campus_digest(project):

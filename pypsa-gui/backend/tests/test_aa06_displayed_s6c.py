@@ -21,6 +21,7 @@ import copy
 import hashlib
 import json
 import os
+import shutil
 import pathlib
 
 import pytest
@@ -517,10 +518,15 @@ def _during_last_read(monkeypatch, tab, change):
 
 
 def _touch(path: pathlib.Path):
-    """A real content change: the digest hashes bytes, not st_mtime_ns."""
+    """A real content change with the mtime kept when the file exists: the
+    digest hashes bytes, not st_mtime_ns (GK B (112) ask 2)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    before = path.read_text() if path.is_file() else ""
-    path.write_text(before + " ")
+    if path.is_file():
+        st = path.stat()
+        path.write_text(path.read_text() + " ")
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    else:
+        path.write_text(" ")
 
 
 def _campus_file(project, name) -> pathlib.Path:
@@ -544,6 +550,8 @@ def _campus_file(project, name) -> pathlib.Path:
         "freq_summary": run / ce.cs.FREQ_SUMMARY_JSON,
         "strength": run / ce.cs.STRENGTH_CSV,
         "selected_hours": run / "campus_selected.csv",
+        "grid_code_setting": ce.campus_dir(project) / "grid_code.json",
+        "grid_code_profile": ce.grid_codes_dir(project) / "custom.yaml",
     }[name]
 
 
@@ -560,6 +568,8 @@ _CAMPUS_FILES = [
     "freq_summary",
     "strength",
     "selected_hours",
+    "grid_code_setting",
+    "grid_code_profile",
 ]
 
 
@@ -638,8 +648,9 @@ def _failing_read(monkeypatch, target, exc):
     monkeypatch.setattr(pathlib.Path, "read_bytes", read_bytes)
 
 
+@pytest.mark.parametrize("tab", TABS)
 def test_a_file_removed_between_listing_and_read_reads_as_absent(
-    client, hub, baseline, monkeypatch
+    client, hub, baseline, monkeypatch, tab
 ):
     """GK B (111) hand-off: removed after it was listed, never a 500."""
     from routers import results_displayed as RD
@@ -649,25 +660,64 @@ def test_a_file_removed_between_listing_and_read_reads_as_absent(
     _touch(path)
     _failing_read(monkeypatch, path, FileNotFoundError(str(path)))
     assert (str(path), None) in RD._campus_digest(project)[2]
+    assert _get(client, tab).status_code == 200
 
 
+def _failing_listing(monkeypatch, target, exc):
+    original = pathlib.Path.iterdir
+
+    def iterdir(self):
+        if self == target:
+            raise exc
+        return original(self)
+
+    monkeypatch.setattr(pathlib.Path, "iterdir", iterdir)
+
+
+@pytest.mark.parametrize("tab", TABS)
 def test_a_run_folder_removed_while_listed_lists_no_outputs(
-    client, hub, baseline, monkeypatch
+    client, hub, baseline, monkeypatch, tab
 ):
     from routers import results_displayed as RD
 
     project = _project(baseline[1])
     run = _campus_run(baseline[1])
     _touch(run / ce.cs.GFM_SETTINGS_JSON)
-    original = pathlib.Path.iterdir
-
-    def iterdir(self):
-        if self == run:
-            raise FileNotFoundError(str(run))
-        return original(self)
-
-    monkeypatch.setattr(pathlib.Path, "iterdir", iterdir)
+    _failing_listing(monkeypatch, run, FileNotFoundError(str(run)))
     assert not any(p.parent == run for p in RD._campus_files(project))
+    assert _get(client, tab).status_code == 200
+
+
+@pytest.mark.parametrize("tab", TABS)
+@pytest.mark.parametrize("folder", ["run", "grid_codes"])
+def test_a_folder_that_cannot_be_listed_is_unreadable_never_500(
+    client, hub, baseline, monkeypatch, tab, folder
+):
+    """GK B (112) ask 1: a PermissionError listing a folder stamps the folder
+    "unreadable" in both digests, so the view is served."""
+    from routers import results_displayed as RD
+
+    project = _project(baseline[1])
+    path = _campus_run(baseline[1]) if folder == "run" else ce.grid_codes_dir(project)
+    path.mkdir(parents=True, exist_ok=True)
+    _failing_listing(monkeypatch, path, PermissionError(str(path)))
+    assert (str(path), "unreadable") in RD._campus_digest(project)[2]
+    assert _get(client, tab).status_code == 200
+
+
+@pytest.mark.parametrize("tab", TABS)
+def test_a_run_path_that_is_a_file_lists_no_outputs(client, hub, baseline, tab):
+    """GK B (112) ask 1: `run` a file, not a folder, is no run; never a 500."""
+    from routers import results_displayed as RD
+
+    project = _project(baseline[1])
+    run = ce.campus_dir(project) / "run"
+    if run.is_dir():
+        shutil.rmtree(run)
+    run.parent.mkdir(parents=True, exist_ok=True)
+    run.write_text("not a folder")
+    assert not any(p.parent == run for p in RD._campus_files(project))
+    assert _get(client, tab).status_code == 200
 
 
 @pytest.mark.parametrize("tab", TABS)
