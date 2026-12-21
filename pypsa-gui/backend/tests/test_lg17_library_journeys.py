@@ -76,7 +76,13 @@ def test_preview_with_a_retained_solve_moves_nothing_and_labels_the_source(
     client, session_ctx, oj_grid
 ):  # noqa: F811
     before = _snapshot(client, session_ctx)
+    assert chat_tools.dispatch_status()["results_current"] is True
     body = client.post(PREVIEW, json=GAS).json()
+    status = chat_tools.dispatch_status()
+    assert (
+        status["results_current"] is True
+        and status["inputs_changed_since_solve"] is False
+    )
     card = body["card"]
     assert (
         body["missing"] == []
@@ -118,10 +124,13 @@ def test_an_approved_chat_apply_writes_once_and_matches_the_http_card(
     client, session_ctx, oj_grid
 ):  # noqa: F811
     http_card = client.post(PREVIEW, json=GAS).json()["card"]
-    cards = []
+    before, cards = _snapshot(client, session_ctx), []
     _, results, _, _ = run_journey(
         *PROVIDERS[1], _steps(), MESSAGE, on_frame=_decide("approve", cards)
     )
+    moved = _snapshot(client, session_ctx)
+    assert len(cards) == 1 and moved["undo"] == before["undo"] + 1
+    assert moved["revision"] != before["revision"]
     chat_card = cards[0]["edit_card"]
     # same digest, rows and receipt basis from both entry points; fields only one side returns are named
     assert chat_card["digest"] == http_card["digest"]
@@ -133,13 +142,14 @@ def test_an_approved_chat_apply_writes_once_and_matches_the_http_card(
     typed = {row["field"]: row for row in http_card["rows"] if row["role"] == "typed"}
     assert n.generators.at["Gas", "overnight_cost"] == typed["overnight_cost"]["new"]
     assert P.get(n, "Generator", "Gas")["overnight_cost"]["source"]
-    # re-applying the spent HTTP card writes nothing new: the asset moved, so the digest is stale
+    # re-applying the spent HTTP card: the asset moved, so the digest is stale on every run
     after = _snapshot(client, session_ctx)
     r = client.post(APPLY, json={**GAS, "digest": http_card["digest"]})
-    assert r.status_code in (200, 409)
-    if r.status_code == 409:
-        assert r.json()["detail"]["error_kind"] == "edit_preview_stale"
-        _same(after, _snapshot(client, session_ctx))
+    assert (
+        r.status_code == 409
+        and r.json()["detail"]["error_kind"] == "edit_preview_stale"
+    )
+    _same(after, _snapshot(client, session_ctx))
 
 
 # ── LG-17-03: an edit after the digest was taken refuses; another org never sees the reference ──
@@ -166,7 +176,10 @@ def test_another_component_with_the_same_digest_refuses(client, session_ctx, oj_
     card = client.post(PREVIEW, json=GAS).json()["card"]
     before = _snapshot(client, session_ctx)
     r = client.post(APPLY, json={**GAS, "name": "Solar", "digest": card["digest"]})
-    assert r.status_code in (409, 422)
+    assert (
+        r.status_code == 409
+        and r.json()["detail"]["error_kind"] == "edit_preview_stale"
+    )
     _same(before, _snapshot(client, session_ctx))
 
 
@@ -211,35 +224,56 @@ def test_a_refusal_names_its_kind_and_moves_nothing(
         MESSAGE,
         on_frame=_decide("approve", []),
     )
+    # the model is given a literal refusal. StorageUnit and Store are outside the tool's
+    # component_class enum, so chat refuses those at the schema guard before the handler.
+    chat_kind = (
+        kind if args["component_class"] == "Generator" else "required_guard_failed"
+    )
+    assert chat_kind in str(results[0]), results[0]
     assert "_edit_receipt" not in str(results)
     _same(before, _snapshot(client, session_ctx))
 
 
-# ── LG-17-03: a project switch between preview and apply refuses and writes nothing ──
+# ── LG-17-03: a project switch between preview and apply ──
 
 
-def test_a_project_switch_after_the_preview_refuses_and_writes_nothing(
-    client, session_ctx, install_network, oj_grid
+def _open_identical_other_project(client, api_project, install_network):
+    """A real second project whose Gas rows equal oj-grid's, opened as the live one."""
+    from tests.oj_grid import build_oj_grid
+
+    install_network(build_oj_grid(), name="lg17-other")
+    r = client.post("/api/projects/lg17-other", params={"force": True, "rebind": True})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="LG-17a: the edit-card digest binds no project identity (.scratch/library-gap-implementation/issues/17a-*)",
+)
+@pytest.mark.parametrize("entry", ["http", "chat"])
+def test_a_card_shown_for_one_project_refuses_in_another_with_identical_rows(
+    client, session_ctx, api_project, install_network, oj_grid, entry
 ):
-    from tests.test_library_reference_apply import _net
+    if entry == "http":
+        card = client.post(PREVIEW, json=GAS).json()["card"]
+        _open_identical_other_project(client, api_project, install_network)
+        before = _snapshot(client, session_ctx)
+        r = client.post(APPLY, json={**GAS, "digest": card["digest"]})
+        kind = r.json()["detail"]["error_kind"] if r.status_code >= 400 else None
+    else:
+        before = {}
 
-    card = client.post(PREVIEW, json=GAS).json()["card"]
-    install_network(
-        _net()
-    )  # another project becomes the open one; it has its own "Gas"-less network
-    n = PyPSAService.get_network()
-    before = (
-        n.generators.copy(deep=True),
-        n.links.copy(deep=True),
-        session_ctx(client).network_revision,
-    )
-    r = client.post(APPLY, json={**GAS, "digest": card["digest"]})
-    assert r.status_code in (404, 409, 422), r.text
-    assert r.json()["detail"]["error_kind"] in {
-        "edit_preview_stale",
-        "component_not_found",
-        "not_found",
-    }, r.text
-    n = PyPSAService.get_network()
-    assert n.generators.equals(before[0]) and n.links.equals(before[1])
-    assert session_ctx(client).network_revision == before[2]
+        def on_frame(event, data):
+            if event == "tool_pending_confirmation":
+                _open_identical_other_project(client, api_project, install_network)
+                before.update(_snapshot(client, session_ctx))
+                chat_tools.chat_session().record_decision(
+                    data["confirmation_token"], "approve"
+                )
+
+        _, results, _, _ = run_journey(
+            *PROVIDERS[1], _steps(), MESSAGE, on_frame=on_frame
+        )
+        kind = "edit_preview_stale" if "edit_preview_stale" in str(results) else None
+    assert kind == "edit_preview_stale"
+    _same(before, _snapshot(client, session_ctx))
