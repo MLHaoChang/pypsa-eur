@@ -602,6 +602,15 @@ def test_the_time_base_sentence_names_the_served_hours(solved):
         said(4380.5)
         == "Energy figures are over the run's 4,380.50 modelled hours, not a full year."
     )
+    # Only exactly 8,760 h reads per year: a leap year or a base a hair over is not a full year.
+    assert (
+        said(8784.0)
+        == "Energy figures are over the run's 8,784 modelled hours, not a full year."
+    )
+    assert (
+        said(8760.0000001)
+        == "Energy figures are over the run's 8,760.00 modelled hours, not a full year."
+    )
     for bad in ("8760", float("nan"), None):
         assert said(bad) == V.SENTENCES["time_base"]
 
