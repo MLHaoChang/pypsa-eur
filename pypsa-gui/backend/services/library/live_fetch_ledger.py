@@ -304,6 +304,9 @@ class AuditFailed(Exception):
 
 # "changed": an admin changed a setting (switch_key names it; live_fetch_admin).
 DECISIONS = ("attempt", "allowed", "refused", "cut", "aborted", "changed")
+# Which egress path a row is about (LG-21/LG-22, migration 0019): the L4 live
+# lookup, open-web research in a study run, or the ENTSO-E day-ahead fetch.
+CHANNELS = ("live_lookup", "research", "entsoe")
 
 
 def record(
@@ -317,6 +320,7 @@ def record(
     resolved_ips: Iterable[str] | None = None,
     proxy: str | None = None,
     sessions: SessionFactory | None = None,
+    channel: str = "live_lookup",
     **fields,
 ) -> uuid.UUID:
     """Append one audit row in its own committed transaction; return its attempt id.
@@ -325,11 +329,14 @@ def record(
     """
     if decision not in DECISIONS:
         raise ValueError(decision)
+    if channel not in CHANNELS:
+        raise ValueError(channel)
     attempt_id = attempt_id or uuid.uuid4()
     try:
         row = _row(
             ctx, decision, key, attempt_id, url, params, resolved_ips, proxy, fields
         )
+        row.channel = channel
         with _sessions(sessions)() as db:
             db.add(row)
             db.commit()

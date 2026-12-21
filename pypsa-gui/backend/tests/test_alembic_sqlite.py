@@ -271,7 +271,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     # the first migrations in this chain to do so, which is why this test
     # carries both forms and asserts whichever one the head migration uses. A
     # column migration also changes what "byte-identical rows" can mean: see
-    # NEW_COLUMN below.
+    # NEW_COLUMNS below.
     #
     # 0009 adds personal restrictions. Existing Library rows must survive too.
     # 0010 adds the replay marks of mutable assurance records (no backfill).
@@ -285,12 +285,19 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     # live-fetch tables: every existing org reads off (security plan §2).
     # 0018 adds the live-fetch budget tables (SCU 05 L4 PR4b2): new tables
     # and triggers, no backfill.
-    NEW_TABLE_NAME = "live_fetch_usage"
-    NEW_COLUMN = None      # (table, column) or None
-    # The value every pre-existing row reads after the upgrade: None for a
-    # column with no backfill (0006, 0011), "editor" for 0016 (its server
-    # default keeps every existing member an editor), false for 0017.
-    NEW_COLUMN_BACKFILL = False
+    # 0019 adds two org switches (LG-21/LG-22): research reads off and the
+    # ENTSO-E fetch reads on for every existing org (GK B pins that default).
+    # Its other columns are on tables this test does not seed; their
+    # backfill is in test_migration_0019.py.
+    NEW_TABLE_NAME = None
+    # {(table, column): the value every pre-existing row reads after the
+    # upgrade}: None for a column with no backfill (0006, 0011), "editor" for
+    # 0016 (its server default keeps every existing member an editor), false
+    # for 0017.
+    NEW_COLUMNS = {
+        ("organizations", "research_fetch_enabled"): False,
+        ("organizations", "market_prices_fetch_enabled"): True,
+    }
     # `solve_jobs` joined this list with 0007: the column under test is on it,
     # and a QUEUED job row surviving the migration is the thing that matters —
     # a restart restores those rows into the in-memory queue.
@@ -473,8 +480,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
         table_names = set(inspector.get_table_names())
         if NEW_TABLE_NAME is not None:
             assert NEW_TABLE_NAME in table_names, f"{NEW_TABLE_NAME} missing after upgrade to head"
-        if NEW_COLUMN is not None:
-            table, column = NEW_COLUMN
+        for table, column in NEW_COLUMNS:
             assert column in {c["name"] for c in inspector.get_columns(table)}, (
                 f"{table}.{column} missing after upgrade to head"
             )
@@ -488,7 +494,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     finally:
         after_engine.dispose()
 
-    if NEW_COLUMN is not None:
+    for table in {t for t, _ in NEW_COLUMNS}:
         # A column migration adds a KEY to every row of one table, so the
         # byte-identical comparison below has to be told which key that is —
         # and gets to assert the more interesting thing while it is here: that
@@ -496,14 +502,15 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
         # migration's stated design (NULL means capacity_expansion), and a
         # migration that quietly wrote a literal into existing rows would be
         # inventing a distinction the data does not have.
-        table, column = NEW_COLUMN
+        columns = {c: v for (t, c), v in NEW_COLUMNS.items() if t == table}
         added = {k for row in after[table] for k in row} - {k for row in before[table] for k in row}
-        assert added == {column}, f"the migration added unexpected column(s) to {table}: {sorted(added)}"
-        assert after[table] and all(row[column] == NEW_COLUMN_BACKFILL for row in after[table]), (
-            f"{table}.{column} on pre-existing rows is not {NEW_COLUMN_BACKFILL!r}"
-        )
+        assert added == set(columns), f"the migration added unexpected column(s) to {table}: {sorted(added)}"
+        for column, backfill in columns.items():
+            assert after[table] and all(row[column] == backfill for row in after[table]), (
+                f"{table}.{column} on pre-existing rows is not {backfill!r}"
+            )
         after = {
-            name: [{k: v for k, v in row.items() if k != column} for row in rows]
+            name: [{k: v for k, v in row.items() if k not in columns} for row in rows]
             if name == table else rows
             for name, rows in after.items()
         }
