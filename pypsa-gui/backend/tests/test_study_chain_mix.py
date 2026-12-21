@@ -659,3 +659,64 @@ def test_a_candidate_capped_at_zero_is_not_offered():
     n.links.at["fc_link", "p_nom_max"] = 0.0
     assert M.FC_PV_BESS not in M.offered(n)
     assert M.SCGT_HEAVY in M.offered(n) and M.FREE in M.offered(n)
+
+
+# ── GK A F2a-2/F2a-4: the offer and its refusals, engine level ────────────
+
+
+def test_a_default_dc_project_offers_scgt_heavy_and_free_only():
+    from models.flex_archetypes import DataCentreLoadSpec
+    from project_templates import eh_templates as T
+
+    spec = DataCentreLoadSpec.model_validate(T.dc_load_preset("eh_datacenter"))
+    assert M.offered(T.build_eh_datacenter(load_spec=spec)) == [M.SCGT_HEAVY, M.FREE]
+
+
+def test_the_dc_template_with_its_candidates_on_offers_every_mix(dc_base):
+    assert M.offered(dc_base) == list(M.MIXES)
+
+
+def test_too_few_offered_is_refused_naming_what_to_turn_on():
+    with pytest.raises(B.BundleError) as exc:
+        M.forks_for(None, [M.SCGT_HEAVY, M.FREE])
+    assert (exc.value.code, exc.value.status) == ("mix_comparison_too_few_offered", 409)
+    assert exc.value.message == (
+        "Only 2 of the candidate mixes can be compared on this project; a comparison "
+        "needs 3. Offer the combined-cycle (CCGT) candidate or the fuel cell candidate "
+        "in the data-centre load settings, then make the comparison again."
+    )
+
+
+def test_a_named_mix_that_is_not_offered_is_refused_by_name():
+    raw = [M.SCGT_HEAVY, M.CC_BESS, M.FREE]
+    with pytest.raises(B.BundleError) as exc:
+        M.forks_for(raw, [M.SCGT_HEAVY, M.FC_PV_BESS, M.FREE])
+    assert (exc.value.code, exc.value.status) == ("mix_not_offered", 409)
+    assert exc.value.message == (
+        "the Combined cycle + BESS mix has nothing of its own to build: offer "
+        "the combined-cycle (CCGT) candidate in the data-centre load settings"
+    )
+
+
+def test_the_offered_default_forks_are_in_slot_order(dc_base):
+    forks = M.forks_for(None, M.offered(dc_base))
+    assert [f[B.CANDIDATE_MIX] for f in forks] == list(M.DEFAULT_MIXES)
+
+
+# ── acceptance: each mix on the DC template solves and shows its figures ──
+
+
+@pytest.mark.parametrize("mix", list(M.MIXES))
+def test_each_mix_on_the_dc_template_solves_with_availability_and_co2(dc_base, mix):
+    import math
+
+    n = dc_base.copy()
+    M.apply_mix(n, mix)
+    status, condition = n.optimize(solver_name="highs")
+    assert (status, condition) == ("ok", "optimal")
+    assert math.isfinite(n.objective) and n.objective > 0
+    figures = M.planned_figures(n, {}, 0.9999)
+    assert 0.0 < figures["availability"]["value"] <= 1.0
+    assert figures["co2_t_per_yr"]["value"] >= 0.0
+    # No commercial set-up on a bare template: None with its reason, never 0.
+    assert figures["cfe"]["value"] is None and figures["cfe"]["reason"]
