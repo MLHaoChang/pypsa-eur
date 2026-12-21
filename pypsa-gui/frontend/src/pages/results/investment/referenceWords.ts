@@ -108,3 +108,18 @@ export function sourceWords(source: string): string {
   if (rest && /[\\/]|\.xlsx?$|\.csv$/i.test(rest)) return `${publisher} technology data`
   return source
 }
+
+const PRICE_BASIS: Record<string, string> = { real: 'in real terms', nominal: 'in nominal terms' }
+const CURRENCY: Record<string, string> = { EUR: 'euros' }
+
+/** "Prices in 2025 euros, in real terms." (no currency code; the basis word is optional). */
+export function pricesWords(year: number, currency: string, basis?: string): string {
+  const b = basis ? PRICE_BASIS[basis] : undefined
+  return `Prices in ${year} ${CURRENCY[currency] ?? currency}${b ? `, ${b}` : ''}.`
+}
+
+/** A sentence from a stored phrase: capital first, one full stop at the end. */
+export function sentence(text: string): string {
+  const t = text.trim().replace(/[.\s]+$/, '')
+  return t ? `${t[0].toUpperCase()}${t.slice(1)}.` : ''
+}

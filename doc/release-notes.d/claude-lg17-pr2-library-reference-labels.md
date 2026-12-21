@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The Library's cost references now state applicability, price year and pack version in plain words, the electrolyser lifecycle release and what the source does not state, and say plainly when lifecycle or battery details cannot be read; the detail view no longer fails on a battery reference.
