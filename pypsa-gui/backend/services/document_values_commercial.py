@@ -354,6 +354,8 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
             unmapped.append({**gap, **{k: v for k, v in _gap("", "", c).items() if k in ("name", "target", "entity")}})
             continue
         exact = number["value"] / Decimal(scale)
+        if src.get("kind") == LIVE:
+            _agree(doc["values"][page - 1], exact, target, slot, c)
         if slot["whole"]:
             if exact != exact.to_integral_value():
                 unmapped.append(_gap("invalid_edit_value", f"{slot['label']} is a whole number of years; the "
@@ -384,7 +386,7 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
             notes.append(f"The project's finance inputs set no currency; recorded as {money['currency']}, as stated.")
         if money and money["money_year"] is not None:
             notes.append("Copied as stated, not adjusted for inflation.")
-        lineage = {"upload_id": src["upload_id"], "filename": src["filename"], "sha256": src["sha256"],
+        lineage = {**_origin(src), "sha256": src["sha256"],
                    "page": page, "quote": raw_quote, "raw": number["text"], "raw_unit": str(c.get("unit")),
                    "scale": str(scale), "decimal_mark": decimal_mark}
         cells.append({"target": target, "entity": slot["entity"], "path": slot["path"], "where": slot["where"],
@@ -444,14 +446,71 @@ def stored_commercial() -> dict | None:
     return copy.deepcopy(commercial) if isinstance(commercial, dict) else commercial
 
 
+LIVE = "live_fetch"  # a source held by `live_fetch_values` (SCU 05 L4 PR4c3a)
+
+
+def source_document(args: dict) -> dict:
+    """The cited document: an upload's pages, or a live fetch's held values, one page per
+    value whose text is its quote (GK B (111)). Exactly one of upload_id and fetch_id (V4)."""
+    from services import chat_tools
+
+    upload_id, fetch_id = one_source(args)
+    if upload_id is not None:
+        return D.read_pages(chat_tools._require_active_project(), upload_id)
+    entry = _held(fetch_id, take=False)
+    values = [dict(v) for v in entry.values]
+    return {"source": {"kind": LIVE, "fetch_id": entry.fetch_id, **entry.source, "truncated": []},
+            "pages": [v["quote"] for v in values], "values": values}
+
+
+def one_source(args: dict) -> tuple:
+    """(upload_id, fetch_id), exactly one of them set; else `invalid_edit_value` (V4)."""
+    upload_id, fetch_id = args.get("upload_id"), args.get("fetch_id")
+    if (upload_id is None) == (fetch_id is None):
+        _refuse("invalid_edit_value", "Name one source: upload_id (an uploaded PDF) or fetch_id (a live "
+                "lookup), not both.")
+    return upload_id, fetch_id
+
+
+def _held(fetch_id, *, take: bool):
+    """The live fetch's entry in this chat's scope; any miss is the one `GONE` refusal (V2)."""
+    from services.library import live_fetch_values as V
+
+    scoped = V.request_scope()
+    entry = None if scoped is None else (V.STORE.take if take else V.STORE.peek)(fetch_id, *scoped)
+    if entry is None:
+        raise HTTPException(409, dict(V.GONE))
+    return entry
+
+
+def _origin(src: dict) -> dict:
+    """Where a cited value came from, for its lineage and provenance (V8: the path as held,
+    redacted with the query hashed)."""
+    if src.get("kind") == LIVE:
+        return {k: src[k] for k in ("fetch_id", "host", "path", "fetched_at")}
+    return {"upload_id": src["upload_id"], "filename": src["filename"]}
+
+
+def _agree(held: dict, exact: Decimal, target: str, slot: dict, c: dict) -> None:
+    """V5: a live value is written only as the parser's parent validated it: a tariff item in the
+    same unit, and the number read again from the held quote, in that unit, equal to the held value
+    (so a unit the model names differently, or another number in the quote, cannot slip in).
+    Else the whole call refuses and neither value is taken."""
+    same = (target == "tariff" and slot["unit_label"] == UNIT_LABELS.get(held["unit"])
+            and abs(exact - Decimal(repr(float(held["value"])))) <= Decimal("1e-9") * max(Decimal(1), abs(exact)))
+    if not same:
+        _refuse("live_fetch_values_disagree", "The cited number or unit is not the one read from the fetched "
+                "page; nothing was applied. Cite the value's quote and a tariff item in its unit.", 409,
+                page=c.get("page"))
+
+
 def plan_active(args: dict) -> dict:
     """`plan` for the active project, from the tools' arguments."""
-    from services import chat_tools
     from services.library import reference_apply as R
     from services.profile_gen.apply import _project_money
     from services.pypsa_service import PyPSAService
 
-    doc = D.read_pages(chat_tools._require_active_project(), args.get("upload_id"))
+    doc = source_document(args)
     want = args.get("source_sha256")
     if want is not None and want != doc["source"]["sha256"]:
         _refuse("source_changed", "The document's bytes differ from the ones previewed. Preview it again.",
@@ -590,12 +649,20 @@ def provenance(p: dict, *, approved_by: str | None) -> dict:
         if c["source"] is None:
             continue
         entry = {
-            "source": T.source_id(c["source"]), "value": c["value"], "unit": c["unit"], "currency": c["currency"],
+            "source": _source_id(c["source"]), "value": c["value"], "unit": c["unit"], "currency": c["currency"],
             "currency_year": c["money_year"], "approved_by": approved_by, "approved_at": when}
         if c["target"] == "tariff":
             entry["tariff_currency"] = _tariff_currency(p["after"])
         out[f"{c['target']}:{c['entity']}/{c['path']}"] = entry
     return out
+
+
+def _source_id(lineage: dict) -> str:
+    """`T.source_id`, and for a live fetch `live:<fetch_id>#<sha16> <host><redacted path> v<page> "<quote>"`."""
+    if "fetch_id" in lineage:
+        return (f'live:{lineage["fetch_id"]}#{lineage["sha256"][:16]} {lineage["host"]}{lineage["path"]} '
+                f'v{lineage["page"]} "{lineage["quote"]}"')
+    return T.source_id(lineage)
 
 
 #: What reading a provenance key raises when its item, period, tier or contract no longer exists.
@@ -661,6 +728,13 @@ def document_source(commercial: dict | None, key: str) -> dict | None:
     return entry if queries.cell_verdict(commercial, key).state == "fresh" else None
 
 
+def _put_back(held) -> None:
+    if held is not None:
+        from services.library import live_fetch_values as V
+
+        V.STORE.restore(held)
+
+
 def apply(p: dict, card: dict, *, approved_by: str | None) -> dict:
     """Write exactly the card's values, compare-and-set on the stored config's `basis`.
 
@@ -693,18 +767,25 @@ def apply(p: dict, card: dict, *, approved_by: str | None) -> dict:
             _refuse("commercial_preflight_failed", f"With these values the commercial preflight fails ({code}): "
                     f"{message[:300]}. Nothing is written.", findings=[e[0] for e in added][:10])
         after.pop("value_flows", None)  # owned by its own route, which keeps what is stored
+        # V1: a live fetch applies once. Taken here, under the store lock, after every check
+        # that can refuse; put back if the save itself refuses.
+        held = _held(p["source"]["fetch_id"], take=True) if p["source"].get("kind") == LIVE else None
         try:
             # The solver-config route's own save: it binds the config (its validation and
             # Library resolution) and merges under the solver-state lock, which is held here
             # already (an RLock), so nothing lands between this check and the readback.
             chat_tools._library_call(update_solver_config, SolverConfigSchema(commercial=after))
         except HTTPException as exc:
+            _put_back(held)
             d = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
             if "error_kind" in d:
                 raise
             raise HTTPException(exc.status_code, {"error_kind": "commercial_preflight_failed",
                                                   "code": str(d.get("code", ""))[:80],
                                                   "message": str(d.get("message", ""))[:500]}) from exc
+        except Exception:
+            _put_back(held)
+            raise
         written = stored_commercial() or {}
         readback = {k: read(written, c["target"], c["entity"], c["where"]) for k, c in todo.items()}
     return {"source": p["source"], "written": [{k: c[k] for k in ("target", "entity", "path", "value")}
@@ -722,10 +803,9 @@ def preview(args: dict) -> dict:
     `plan` (`summary`) and `card`, None while a confirmation is missing or nothing
     changes. Writes nothing."""
     from harness import edit_card
-    from services import chat_tools
     from services.pypsa_service import PyPSAService
 
-    doc = D.read_pages(chat_tools._require_active_project(), args.get("upload_id"))
+    doc = source_document(args)
     commercial = stored_commercial()
     out: dict = {"document": {"source": doc["source"]}, "targets": targets(commercial)}
     if args.get("find"):

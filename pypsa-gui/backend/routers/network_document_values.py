@@ -25,7 +25,8 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from pydantic_core import PydanticCustomError
 
 from db.models import User
 from deps import require_user
@@ -126,12 +127,20 @@ class CommercialCitation(BaseModel):
 
 
 class CommercialPreviewIn(BaseModel):
-    upload_id: str = Field(min_length=1)
+    # One source: an uploaded PDF, or a live lookup's server-held values (SCU 05 L4 PR4c3a).
+    upload_id: str | None = Field(default=None, min_length=1)
+    fetch_id: str | None = Field(default=None, min_length=1, max_length=64)
     citations: list[CommercialCitation] = Field(default_factory=list)
     decimal_mark: Literal[".", ","] | None = None
     currency: str | None = None
     money_year: int | None = None
     confirm: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _one_source(self):
+        if (self.upload_id is None) == (self.fetch_id is None):
+            raise PydanticCustomError("invalid_edit_value", "Name one source: upload_id or fetch_id, not both.")
+        return self
 
 
 class CommercialValuesIn(CommercialPreviewIn):

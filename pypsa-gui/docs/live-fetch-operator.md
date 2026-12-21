@@ -103,6 +103,12 @@ The assistant reaches the fetch core through one tool, `live_fetch_tariff` (`ser
 - **Parser isolation (issue 19).** The parser child has no netns or seccomp. This is accepted for local and single-tenant use only. Close issue 19 before turning live fetch on for a hosted multi-tenant deployment.
 - **Failed budget release.** A failed release now writes an audit row (decision `aborted`, reason `live_fetch_budget_release_failed`) as well as a log line. It only over-counts the budget.
 
+## Fetched values and the apply (PR4c3a)
+
+- **Held values.** A fetch whose audit time is recorded keeps the parser's checked values on the server, under its `fetch_id`. `preview_commercial_document_values` and `apply_commercial_document_values` take `fetch_id` in place of `upload_id` (exactly one of the two; both or neither is `invalid_edit_value`). The number written is read again from the held quote, and it must equal the parser's value in the same tariff unit, or the call refuses (`live_fetch_values_disagree`). A value the parser read in ct/kWh has no commercial unit and cannot be applied.
+- **Scope and lifetime.** The held values are in memory, per worker, bound to the chat, user, org and project of the fetch, and live 30 minutes from the fetch. Reads do not extend that. One fetch applies once: the values are taken at the write step and put back only if the save itself refuses. They are gone after a restart, after the apply, or on another worker of a multi-worker deployment. Every such miss, and an HTTP call outside a chat, reads as the one refusal `live_fetch_values_gone`; the user fetches the page again. The bounds are those of the link store (100 per chat, 150 per user, 200 per org, 500 in all, each org's first 100 safe), plus 50 values per fetch and 300 characters per quote.
+- **The card's time.** `fetched_at` is the audit time of the fetch's last `allowed` row (the final host), not the tool's clock. If that row cannot be read, `fetched_at` is null and nothing is held, so the values cannot be applied. A SQLite database drops the time zone; the ledger writes UTC only, so a time without a zone is read as UTC.
+
 ## Admin routes (PR4c2)
 
 An org admin manages live lookup on the Admin page through `/api/admin/live-fetch` (`routers/live_fetch_admin.py`). The routes are refused in local mode, every write needs the CSRF token, and each route acts on the admin's own org. No chat tool reaches them (`services/not_via_chat.d/`).

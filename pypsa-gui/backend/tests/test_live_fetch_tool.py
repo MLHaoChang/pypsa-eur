@@ -1556,3 +1556,80 @@ def test_budget_left_is_zero_not_negative_when_usage_is_over_the_cap(tool):
         assert left["turn"]["used"] == 2 and left["org_requests"]["used"] >= 2
     finally:
         budgets.set_org_caps(tool.live["org"], None, None, caps, sessions)
+
+
+# --- PR4c3a: the card's time from the fetch core, and the held values (GK B (111)) ---
+
+
+@pytest.fixture
+def held_tool(tool, monkeypatch):
+    from services.library import live_fetch_values as values_store
+
+    store = values_store.ValueStore()
+    monkeypatch.setattr(values_store, "STORE", store)
+    tool.active.project_uuid = "00000000-0000-4000-8000-000000000001"
+    return SimpleNamespace(tool=tool, store=store)
+
+
+def _held_entry(held_tool, out):
+    return held_tool.store.peek(
+        out["fetch_id"], T._scope(T.context()), held_tool.tool.active.project_uuid
+    )
+
+
+def test_fetched_at_is_the_ledger_time_of_the_last_allowed_row(held_tool, monkeypatch):
+    from datetime import UTC, datetime
+
+    frozen = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
+    monkeypatch.setattr(ledger, "_now", lambda: frozen)
+    _card, out = _run(held_tool.tool)
+    assert out["source"]["fetched_at"] == "2020-01-02T03:04:05Z"  # not wall-clock
+    entry = _held_entry(held_tool, out)
+    assert entry.source["fetched_at"] == "2020-01-02T03:04:05Z"
+    assert entry.source["host"] == out["source"]["host"]
+    assert out["next"] == T._NEXT
+
+
+@pytest.mark.parametrize(
+    "rows_for",
+    [
+        lambda real: lambda a, s=None: [r for r in real(a, s) if r.decision != "allowed"],
+        lambda real: lambda a, s=None: (_ for _ in ()).throw(RuntimeError("db down")),
+        lambda real: lambda a, s=None: [
+            SimpleNamespace(**{**vars(r), "host": "elsewhere.test"}) for r in real(a, s)
+        ],
+    ],
+    ids=["no_allowed_row", "reader_raises", "other_host"],
+)
+def test_no_ledger_time_gives_null_and_nothing_held(held_tool, monkeypatch, rows_for):
+    monkeypatch.setattr(ledger, "rows_for_attempt", rows_for(ledger.rows_for_attempt))
+    _card, out = _run(held_tool.tool)
+    assert out["source"]["fetched_at"] is None
+    assert held_tool.store._entries == {}
+    assert out["next"] == T._NOT_HELD
+    assert all(v["page"] is None for v in out["values"])
+
+
+def test_held_values_are_numbered_and_counted_before_the_cap(held_tool, monkeypatch):
+    _card, out = _run(held_tool.tool)
+    assert [v["page"] for v in out["values"]] == list(range(1, len(out["values"]) + 1))
+    assert out["values_total"] == len(out["values"])
+    assert out["refused_total"] == len(out["refused"])
+    entry = _held_entry(held_tool, out)
+    assert [v["quote"] for v in entry.values] == [
+        re.sub(r"^<untrusted_data>\n?|\n?</untrusted_data>$", "", v["span"]["quote"])
+        for v in out["values"]
+    ]
+    monkeypatch.setattr(T, "RESULT_MAX_CHARS", 400)
+    _card, cut = _run(held_tool.tool)
+    assert cut["truncated"] and cut["values_total"] == out["values_total"]
+    assert len(_held_entry(held_tool, cut).values) == out["values_total"]
+
+
+def test_without_a_project_nothing_is_held(tool, monkeypatch):
+    from services.library import live_fetch_values as values_store
+
+    store = values_store.ValueStore()
+    monkeypatch.setattr(values_store, "STORE", store)
+    _card, out = _run(tool)
+    assert store._entries == {} and out["next"] == T._NOT_HELD
