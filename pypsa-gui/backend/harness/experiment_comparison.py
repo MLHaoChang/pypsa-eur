@@ -183,6 +183,9 @@ def compare_experiments(experiment_id: str, baseline_experiment_id: str,
             if record['domain'] != reference['domain']:
                 # A step's absolute NPV and a solver objective are never paired (live-voice 24 PR-B, C8).
                 reasons.append('comparison_kind_differs')
+            elif (commercial and case_basis is not None and base_basis is not None
+                    and case_basis['currency'] != base_basis['currency']):
+                reasons.append('comparison_currency_differs')  # GK B (111) P7
             elif case_basis is not None and base_basis is not None and case_basis != base_basis:
                 reasons.append('comparison_basis_differs')
             out = dict(version=1, protocol='commercial-case-comparison/1' if commercial else 'network-case-comparison/1',

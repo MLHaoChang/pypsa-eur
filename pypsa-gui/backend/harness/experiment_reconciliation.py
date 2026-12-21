@@ -285,7 +285,9 @@ def reconcile_experiment(experiment_id: str, receipt_sha256: str, case_id: str |
     if _CURRENT.get() is not None:
         _refuse('running')
     root, record = engine._load(experiment_id, case_id)
-    if len(record["cases"]) != 1 or record["domain"] == "commercial":  # a commercial step has no native proof
+    if record["domain"] == "commercial":  # a commercial step has no native proof; uncertain stays uncertain
+        ex._refuse("experiment_adapter_unavailable", "A commercial sensitivity case has no reconciliation; its reservation is retained.")
+    if len(record["cases"]) != 1:
         _refuse("unavailable")
     # Authorize before looking up any edit-lock holder; foreign scopes are 404.
     from services.chat_tools import _check_foreign_lock

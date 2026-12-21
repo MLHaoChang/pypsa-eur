@@ -618,8 +618,8 @@ def commercial_current(record: dict) -> bool:
         return (binding['project'] == record['project_id']
                 and binding['fingerprint'] == preflight['input_fingerprint']
                 and binding['assumptions_hash'] == preflight['baseline']['assumptions_hash'])
-    except (KeyError, TypeError, AttributeError, RuntimeError, HTTPException):
-        return False
+    except (KeyError, TypeError, ValueError, AttributeError, RuntimeError, OSError, HTTPException):
+        return False  # an unreadable saved project reads stale, never current
 
 
 def _public_preflight(record):

@@ -84,28 +84,68 @@ SHAPES = {
     # runs (tests/test_experiments_commercial_case.py); every neighbouring shape stays refused.
     "two commercial sensitivity cases": (
         "commercial",
-        [{"id": "a", "changes": [STEP]}, {"id": "b", "changes": [{**STEP, "path": "commercial.sensitivity.opex"}]}],
+        [
+            {"id": "a", "changes": [STEP]},
+            {"id": "b", "changes": [{**STEP, "path": "commercial.sensitivity.opex"}]},
+        ],
     ),
     "two sensitivity changes in one case": (
         "commercial",
-        [{"id": "a", "changes": [STEP, {**STEP, "path": "commercial.sensitivity.opex"}]}],
+        [
+            {
+                "id": "a",
+                "changes": [STEP, {**STEP, "path": "commercial.sensitivity.opex"}],
+            }
+        ],
     ),
-    "a sensitivity change beside a finance change": ("commercial", [{"id": "a", "changes": [STEP, DISCOUNT]}]),
+    "a sensitivity change beside a finance change": (
+        "commercial",
+        [{"id": "a", "changes": [STEP, DISCOUNT]}],
+    ),
     "a sensitivity path one segment deeper": (
         "commercial",
-        [{"id": "a", "changes": [{**STEP, "path": "commercial.sensitivity.capex.value"}]}],
+        [
+            {
+                "id": "a",
+                "changes": [{**STEP, "path": "commercial.sensitivity.capex.value"}],
+            }
+        ],
     ),
-    "a sensitivity path with a unit": ("commercial", [{"id": "a", "changes": [{**STEP, "unit": "%"}]}]),
+    "a sensitivity path with a unit": (
+        "commercial",
+        [{"id": "a", "changes": [{**STEP, "unit": "%"}]}],
+    ),
     "a sensitivity path under solver_config": (
         "commercial",
-        [{"id": "a", "changes": [{**STEP, "path": "solver_config.commercial.sensitivity.capex"}]}],
+        [
+            {
+                "id": "a",
+                "changes": [
+                    {**STEP, "path": "solver_config.commercial.sensitivity.capex"}
+                ],
+            }
+        ],
     ),
     "a sensitivity path in another case": (
         "commercial",
         [{"id": "a", "changes": [{**STEP, "path": "Commercial.Sensitivity.capex"}]}],
     ),
-    "a sensitivity path in the network domain": ("network", [{"id": "a", "changes": [STEP]}]),
-    "a sensitivity path in the reliability domain": ("reliability", [{"id": "a", "changes": [STEP]}]),
+    "a sensitivity path with a trailing dot": (
+        "commercial",
+        [{"id": "a", "changes": [{**STEP, "path": "commercial.sensitivity.capex."}]}],
+    ),
+    "a sensitivity path with no driver": (
+        "commercial",
+        [{"id": "a", "changes": [{**STEP, "path": "commercial.sensitivity"}]}],
+    ),
+    "a sensitivity path in the network domain": (
+        "network",
+        [{"id": "a", "changes": [STEP]}],
+    ),
+    "a sensitivity path in the reliability domain": (
+        "reliability",
+        [{"id": "a", "changes": [STEP]}],
+    ),
     "a sensitivity path beside a network case": (
         "commercial",
         [{"id": "net", "changes": [NETWORK]}, {"id": "a", "changes": [STEP]}],
