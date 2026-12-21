@@ -394,7 +394,7 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
     since for the DC chain 04 battery roles and smoothing unit)."""
     import project_templates.eh_templates as P
     import tests.test_reserve_attestation as RA
-    from tests.test_energy_hub_template_staged import _digest
+    from tests.test_energy_hub_template_staged import _digest, _without_technology
 
     for m in (T, P):
         monkeypatch.setattr(m, "_genset_efficiency", lambda load_spec: 1.0)
@@ -420,7 +420,8 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
         df.loc[rows, ["overnight_cost", "discount_rate"]] = np.nan
     # DC01-OUTAGE-1's two grid-supply cells, back at master's NaN.
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
-    assert _digest(n) == "a8009428fe2aab95"
+    # DC 21 M1: without the `eh_technology` label, master's digest.
+    assert _digest(_without_technology(n)) == "a8009428fe2aab95"
 
 
 # ── branches the mutant runs left open ─────────────────────────────────────
