@@ -163,3 +163,10 @@ PR4c is split into three PRs (PR-SIZE-1; plan §12): PR4c1, the tool; PR4c2, adm
 - Follow-up (Security nit at #3002): on a write that fails closed, any database error reads as `live_fetch_audit_failed`; a separate kind for a failed setting write would say more.
 - Left: PR4c1 follow-ups 3 and 5; 4 goes to PR4c3. Admin settings are not shown in local mode (routes refused there).
 
+
+### 2026-12-21 L4 PR4c2b: the Live lookup admin page (UX (57) plan GO 1–6, GK B (108) K9)
+
+- Admin console nav item "Live lookup" after "Email settings" (`pages/admin/LiveFetchPage.tsx`, `liveFetchWords.ts`), with `api/admin.ts` calls for the six routes and the route-parity fragment (`limitations`, reason `admin`).
+- The org switch turns off always and on only when the deployment is opted in, not suspended and has an audit key; a locked switch says why and who can change it. The suspend switch shows only with `can_suspend` and confirms with every org's name.
+- Hosts by country name, operator beside each host; `stale_host_ids` disabled and labelled, dropped on the next save. Caps beside the deployment ceiling, whole-sentence errors, bytes in MiB (an untouched byte cap goes back as stored). Audit in words, "31 Oct, 14:05", "No live lookups yet.", paged by `before` + `before_id`.
+- Loading and error-with-retry states, no selection while loading; 409 `live_fetch_settings_moved` reloads.

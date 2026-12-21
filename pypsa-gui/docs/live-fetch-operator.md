@@ -121,3 +121,14 @@ An org admin manages live lookup on the Admin page through `/api/admin/live-fetc
 - **Two admins.** The hosts and caps writes carry the revision from the read they were built on. If the settings changed since, the write is refused with `live_fetch_settings_moved` (409) and changes nothing.
 - **No restart.** Every change takes effect at the fetch core's next check point, including a fetch whose card is already showing.
 - **Stored host no longer shipped.** It stays listed (`stale_host_ids`) until the admin removes it; fetches refuse until then.
+
+## Admin page (PR4c2b)
+
+Admin console → **Live lookup** (`/admin/live-lookup`, `frontend/src/pages/admin/LiveFetchPage.tsx`) is the page over these routes.
+
+- **Status.** Deployment opt-in, the audit key (set or not set) and the suspension, each with who can change it. The org switch can always be turned off; it cannot be turned on while the deployment is not opted in, is suspended or has no audit key, and says which.
+- **Suspend.** Shown to a super-admin only. It asks first and lists every organization it stops.
+- **Hosts.** The shipped hosts grouped by country, with the operator beside each. A stored id the list no longer has shows disabled under "No longer on the shipped list"; the next save drops it.
+- **Daily budget.** Requests and data read (MiB), each beside the deployment's ceiling; an empty box means the ceiling.
+- **Audit.** Newest first, decision and reason in words, 50 rows a page.
+- A write refused with `live_fetch_settings_moved` reloads the settings and says so.

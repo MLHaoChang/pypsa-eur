@@ -1,0 +1,10 @@
+{
+  "limitations": [
+    {"method": "GET", "path": "/api/admin/live-fetch", "reason": "admin"},
+    {"method": "PUT", "path": "/api/admin/live-fetch/enabled", "reason": "admin"},
+    {"method": "PUT", "path": "/api/admin/live-fetch/suspended", "reason": "admin"},
+    {"method": "PUT", "path": "/api/admin/live-fetch/hosts", "reason": "admin"},
+    {"method": "PUT", "path": "/api/admin/live-fetch/caps", "reason": "admin"},
+    {"method": "GET", "path": "/api/admin/live-fetch/audit", "reason": "admin"}
+  ]
+}

@@ -3,6 +3,7 @@ import { useAuth } from '../../auth/AuthProvider'
 import { getAdminDefaultPath } from './helpers'
 import EmailSettingsPage from './EmailSettingsPage'
 import LegacyMigratePage from './LegacyMigratePage'
+import LiveFetchPage from './LiveFetchPage'
 import OrgsPage from './OrgsPage'
 import UsersPage from './UsersPage'
 import { useUIStore } from '../../store/uiStore'
@@ -12,6 +13,7 @@ const NAV_ITEMS = [
   { to: '/admin/organizations', label: 'Organizations' },
   { to: '/admin/legacy-migrate', label: 'Legacy migrate' },
   { to: '/admin/email-settings', label: 'Email settings' },
+  { to: '/admin/live-lookup', label: 'Live lookup' },
 ]
 
 export default function AdminLayout() {
@@ -78,6 +80,7 @@ export default function AdminLayout() {
             <Route element={<OrgsPage />} path="organizations" />
             <Route element={<LegacyMigratePage />} path="legacy-migrate" />
             <Route element={<EmailSettingsPage />} path="email-settings" />
+            <Route element={<LiveFetchPage />} path="live-lookup" />
             <Route element={<Navigate replace to={defaultPath} />} path="*" />
           </Routes>
         </main>
