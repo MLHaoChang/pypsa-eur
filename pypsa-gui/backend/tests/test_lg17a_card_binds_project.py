@@ -223,6 +223,35 @@ def test_new_project_saved_between_preview_and_apply_refuses_once(active, probe)
     edit_card.require_current("lg17a_probe", {}, edit_card.preview("lg17a_probe", {}))
 
 
+def test_a_card_binds_the_project_its_adapter_reads_not_the_open_one(active, monkeypatch):
+    """A campus card names its project in `project_id`: it binds that row, wherever the user is,
+    and applies there however the open project changes (lc06 d17)."""
+    row_a = types.SimpleNamespace(org_id="o1", id="uA")
+    reads = {"rows": [row_a]}
+
+    def rows(args):
+        for row in reads["rows"]:
+            edit_card.shown_for(row)
+        return [{"component_class": "Bus", "name": "b", "field": "x", "label": "x",
+                 "old": 1, "new": 2, "unit": "", "role": "typed"}]
+
+    monkeypatch.setitem(edit_card.ADAPTERS, "lg17a_campus", edit_card.Adapter("component", rows, lambda a, r: [2]))
+    active(_ctx(org_id="o1", project_uuid="uB"))
+    card = edit_card.preview("lg17a_campus", {})
+    with edit_card.for_project(row_a):
+        assert card["project"] == edit_card._project_token()
+    active(_ctx(org_id="o1", project_uuid="uC"))
+    edit_card.require_current("lg17a_campus", {}, card)  # the open project is not this card's input
+    reads["rows"] = [types.SimpleNamespace(org_id="o1", id="uD")]
+    with pytest.raises(HTTPException) as exc:
+        edit_card.require_current("lg17a_campus", {}, card)
+    assert ANOTHER in _stale(exc)["message"]
+    reads["rows"] = [row_a, types.SimpleNamespace(org_id="o1", id="uD")]
+    two = edit_card.preview("lg17a_campus", {})
+    assert two["project"] != edit_card.preview("lg17a_campus", {})["project"]  # two projects: fails closed
+    assert edit_card._READ.get() is None  # the record never outlives its preview
+
+
 def test_the_card_carries_the_token_and_renders_it_as_no_row(active, probe):
     active(_ctx(org_id="o1", project_uuid="u1"))
     card = edit_card.preview("lg17a_probe", {})

@@ -293,11 +293,29 @@ def _scratch_identity(ctx) -> str:
             return f"scratch:{uuid.uuid4().hex}"
 
 
+# The project rows an adapter READ while building this card (a campus tool names its project
+# in `project_id`, which need not be the open one). Set by `preview`, filled by `shown_for`.
+_READ: ContextVar[list | None] = ContextVar("edit_card_read_projects", default=None)
+
+
+def shown_for(project) -> None:
+    """Record that the card being previewed reads this (already authorised) project row."""
+    read = _READ.get()
+    if read is not None and project is not None:
+        read.append(project)
+
+
 def _project_identity() -> str:
     """The project the card is shown for, from server state only, never from arguments:
-    the row a route authorised (`for_project`), else the active context. Both read
-    (org_id, project uuid), so one project has one identity whichever path reaches it."""
+    the row the adapter read (`shown_for`), else the row a route authorised (`for_project`),
+    else the active context. All read (org_id, project uuid), so one project has one identity
+    whichever path reaches it; an adapter that read two projects binds neither (fails closed)."""
     try:
+        read = {f"{row.org_id}:{row.id}" for row in (_READ.get() or ())}
+        if len(read) > 1:
+            return f"scratch:{uuid.uuid4().hex}"
+        if read:
+            return read.pop()
         named = _PROJECT.get()
         if named is not None:
             return f"{named.org_id}:{named.id}"
@@ -329,6 +347,14 @@ def _fingerprint() -> str | None:
 def preview(tool_name: str, args: dict, *, with_state: bool = True) -> dict:
     """The card for one edit call, or a refusal (HTTPException) before any card.
     `with_state=False` skips the section-state read (outside the digest)."""
+    read = _READ.set([])
+    try:
+        return _preview(tool_name, args, with_state=with_state)
+    finally:
+        _READ.reset(read)
+
+
+def _preview(tool_name: str, args: dict, *, with_state: bool) -> dict:
     adapter = ADAPTERS.get(tool_name, _ARGUMENTS)
     rows = adapter.preview(args or {})
     sections = _attach_targets(rows)
@@ -432,12 +458,12 @@ def require_current(tool_name: str, args: dict, card: dict) -> None:
         now = None
         project = _project_token()
     else:
-        project = now["project"]
+        project = now.get("project")
         now = now["digest"]
     if now != card["digest"]:
         # The digest compare above decides; the approved card's `project` only picks the
         # wording, and the token it is compared to is recomputed here (LG-17a).
-        if card.get("project") is not None and card["project"] != project:
+        if None not in (card.get("project"), project) and card["project"] != project:
             _refuse("edit_preview_stale", "This card was shown for another project; nothing was "
                     "applied. Open that project to apply it, or propose the edit again here.", 409)
         _refuse("edit_preview_stale", "The values changed since the card was shown; nothing was applied. "
@@ -1732,11 +1758,14 @@ def for_project(project):
 def _campus(args: dict, run: Callable[[Any], Any]):
     named = _PROJECT.get()
     if named is not None:
+        shown_for(named)
         return run(named)
     from services import chat_tools
 
     with chat_tools._acting() as (db, user):
-        return run(chat_tools._gridspine_project(db, user, (args or {}).get("project_id")))
+        project = chat_tools._gridspine_project(db, user, (args or {}).get("project_id"))
+        shown_for(project)
+        return run(project)
 
 
 def _gfm_preview(args: dict) -> list[dict]:

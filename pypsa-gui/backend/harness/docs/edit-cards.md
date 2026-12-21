@@ -32,8 +32,10 @@ component (`frontend/src/components/EditCard.tsx`).
   another project"), even with identical rows, and nothing moves. `preview`
   sets `project`, an HMAC of `org_id:project uuid` under
   `assurance_records.server_key` (16 hex, names no org or uuid), and the digest
-  covers it. The identity is the row a route authorised (`for_project`), else
-  the active context; both read (org_id, uuid), so the same project in another
+  covers it. The identity is the project row the adapter read (`shown_for`,
+  e.g. a campus tool's `project_id`), else the row a route authorised
+  (`for_project`), else the active context; all read (org_id, uuid), so the
+  same project in another
   session, or reopened, keeps its cards. An unbound (New Project) context gets
   its own scratch uuid, so its first save refuses its open cards once. A read
   that fails gives a fresh identity (refuses), never a shared one. Apply paths
