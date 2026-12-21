@@ -760,27 +760,51 @@ def _campus_freshness(project) -> str:
         return "unreadable"
 
 
-def _campus_digest(project):
-    """The campus run these tabs read, as one comparable value (GK B S2): the
-    open project, the island study's file (its `study_at`), the campus run's
-    manifest (its input pins), the campus freshness and the grid-forming
-    recommendation's file (its `recommended_at`)."""
-    from services import campus_electrical_service as ce
-    from services.pypsa_service import PyPSAService
+def _campus_files(project) -> list:
+    """The files the island and grid-forming parts read (GK B (111) ask 1):
 
-    def stamp(path):
-        return path.stat().st_mtime_ns if path.is_file() else None
+    - the island study (`ce.get_island`): the island sidecar and the last
+      study's JSON;
+    - the cuts (`cic.get_cuts`): the sidecar, the cuts state file and the
+      run's frequency-cut table;
+    - the island report (`cir.island_report`): `ce.get_island`'s files and the
+      run's static and frequency tables and summaries;
+    - the grid-forming settings (`cit.get_settings`): the run's recommendation
+      and frequency events, the last apply's record and the solver settings;
+    - the control strategy (`cst.proposal`): the run's grid-strength table
+      and manifest.
+
+    Every run output is a file directly under the campus run folder, so the
+    whole folder is listed rather than each part's table names."""
+    from services import campus_electrical_service as ce
+    from services import campus_island_cuts as cic
+    from services import campus_island_tuning as cit
+    from services import project_registry
 
     run = ce.campus_dir(project) / "run"
-    manifest = run / ce.cs.CAMPUS_MANIFEST
+    outputs = sorted(p for p in run.iterdir() if p.is_file()) if run.is_dir() else []
+    return [
+        *ce._island_paths(project),
+        cic._cuts_path(project),
+        cit._applied_path(project),
+        project_registry.project_dir(project) / "solver_config.json",
+        *outputs,
+    ]
+
+
+def _campus_digest(project):
+    """The campus run these tabs read, as one comparable value (GK B S2): the
+    open project, the campus freshness and each file the parts read
+    (`_campus_files`), by a sha256 of its bytes (None when absent)."""
+    from services.pypsa_service import PyPSAService
+
+    def content(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
     return (
         str(PyPSAService.get_active_context().project_uuid or ""),
-        stamp(ce._island_paths(project)[1]),
-        hashlib.sha256(manifest.read_bytes()).hexdigest()
-        if manifest.is_file()
-        else None,
         _campus_freshness(project),
-        stamp(run / ce.cs.GFM_SETTINGS_JSON),
+        tuple((str(path), content(path)) for path in _campus_files(project)),
     )
 
 

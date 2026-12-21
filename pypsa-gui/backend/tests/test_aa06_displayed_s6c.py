@@ -517,18 +517,54 @@ def _during_last_read(monkeypatch, tab, change):
 
 
 def _touch(path: pathlib.Path):
+    """A real content change: the digest hashes bytes, not st_mtime_ns."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file():
-        st = path.stat()
-        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
-    else:
-        path.write_text("{}")
+    before = path.read_text() if path.is_file() else ""
+    path.write_text(before + " ")
+
+
+def _campus_file(project, name) -> pathlib.Path:
+    """Each file a part reads (`_campus_files`), by the name the case uses."""
+    from services import campus_island_cuts as cic
+    from services import campus_island_tuning as cit
+    from services import project_registry
+
+    run = ce.campus_dir(project) / "run"
+    sidecar, study = ce._island_paths(project)
+    return {
+        "sidecar": sidecar,
+        "study": study,
+        "cuts_state": cic._cuts_path(project),
+        "applied": cit._applied_path(project),
+        "solver_config": project_registry.project_dir(project) / "solver_config.json",
+        "manifest": run / ce.cs.CAMPUS_MANIFEST,
+        "gfm_settings": run / ce.cs.GFM_SETTINGS_JSON,
+        "freq_events": run / ce.cs.FREQ_EVENTS_CSV,
+        "freq_cuts": run / cic.FREQ_CUTS_CSV,
+        "freq_summary": run / ce.cs.FREQ_SUMMARY_JSON,
+        "strength": run / ce.cs.STRENGTH_CSV,
+        "selected_hours": run / "campus_selected.csv",
+    }[name]
+
+
+_CAMPUS_FILES = [
+    "sidecar",
+    "study",
+    "cuts_state",
+    "applied",
+    "solver_config",
+    "manifest",
+    "gfm_settings",
+    "freq_events",
+    "freq_cuts",
+    "freq_summary",
+    "strength",
+    "selected_hours",
+]
 
 
 @pytest.mark.parametrize("tab", TABS)
-@pytest.mark.parametrize(
-    "component", ["project_id", "study_at", "campus_run", "freshness", "recommended_at"]
-)
+@pytest.mark.parametrize("component", ["project_id", "freshness", *_CAMPUS_FILES])
 def test_a_campus_run_moved_during_the_read_is_refused_409(
     client,
     hub,
@@ -538,22 +574,16 @@ def test_a_campus_run_moved_during_the_read_is_refused_409(
     component,
 ):
     ctx, pid, _path = baseline
-    run = _campus_run(pid)
-    study = ce._island_paths(_project(pid))[1]
-    for file in (study, run / ce.cs.CAMPUS_MANIFEST, run / ce.cs.GFM_SETTINGS_JSON):
-        _touch(file)
+    _campus_run(pid)
+    project = _project(pid)
 
     def change():
         if component == "project_id":
             ctx.project_uuid = "00000000-0000-4000-8000-000000000002"
-        elif component == "study_at":
-            _touch(study)
-        elif component == "campus_run":
-            (run / ce.cs.CAMPUS_MANIFEST).write_text('{"campus_sha256": "other"}')
         elif component == "freshness":
             hub.stale = True
         else:
-            _touch(run / ce.cs.GFM_SETTINGS_JSON)
+            _touch(_campus_file(project, component))
 
     original = ctx.project_uuid
     _during_last_read(monkeypatch, tab, change)
@@ -563,6 +593,39 @@ def test_a_campus_run_moved_during_the_read_is_refused_409(
         ctx.project_uuid = original
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["error_kind"] == f"{tab}_run_changed"
+
+
+@pytest.mark.parametrize("name", _CAMPUS_FILES)
+def test_a_file_rewritten_with_its_mtime_kept_moves_the_digest(
+    client, hub, baseline, name
+):
+    """By content (GK B (111) ask 2): same mtime, other bytes, other digest."""
+    from routers import results_displayed as RD
+
+    project = _project(baseline[1])
+    path = _campus_file(project, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("a")
+    st = path.stat()
+    before = RD._campus_digest(project)
+    path.write_text("b")
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert RD._campus_digest(project) != before
+
+
+def test_with_no_project_open_the_digest_names_none_as_empty(client, hub, baseline):
+    """Probe for the mutant `project_uuid or ''` -> `project_uuid`: no open
+    project reads as "", never the word "None"."""
+    from routers import results_displayed as RD
+
+    ctx, pid, _path = baseline
+    project = _project(pid)
+    original = ctx.project_uuid
+    ctx.project_uuid = None
+    try:
+        assert RD._campus_digest(project)[0] == ""
+    finally:
+        ctx.project_uuid = original
 
 
 @pytest.mark.parametrize("tab", TABS)
