@@ -304,6 +304,7 @@ def test_advance_offers_the_step_then_the_bounded_wait(commercial):
     assert not commercial.q.jobs
     got = submit(session, state["next_call"])
     assert got["status"] == "queued" and len(commercial.q.jobs) == 1
+    assert isinstance(commercial.q.jobs[0].enqueued_by_user_id, uuid.UUID)  # the queue's column type
     state = engine.advance_experiment(eid)
     assert (
         state["status"] == "submitted"
