@@ -151,7 +151,7 @@ export function ContingencyCard({ payload, outOfDate = false }: {
 function Figures({ r, expert }: { r: ContingencyReadable; expert: boolean }) {
   const currency = useProjectCurrency()
   const [sources, setSources] = useState(false)
-  const money = (v: number | null) => (v == null || !Number.isFinite(v) ? NOT_RECORDED : signedMoney(v, currency))
+  const amount = (v: number | null) => (v == null || !Number.isFinite(v) ? NOT_RECORDED : signedMoney(v, currency))
   const unit = energyUnit(r.time_base_h)
   const loadsCut = showing(r.critical_loads.length, r.critical_loads_total, 'critical loads')
   const sourcesCut = showing(r.common_cause.length, r.common_cause_total, 'common-cause groups')
@@ -160,11 +160,11 @@ function Figures({ r, expert }: { r: ContingencyReadable; expert: boolean }) {
     <>
       <dl data-testid="contingency-costs" className="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 text-[11px] max-w-sm">
         <dt className="text-muted">Normal operation</dt>
-        <dd data-testid="contingency-normal" className={cell}>{money(r.normal_cost)}</dd>
+        <dd data-testid="contingency-normal" className={cell}>{amount(r.normal_cost)}</dd>
         <dt className="text-muted">Emergency events</dt>
-        <dd data-testid="contingency-emergency" className={cell}>{money(r.emergency_cost)}</dd>
+        <dd data-testid="contingency-emergency" className={cell}>{amount(r.emergency_cost)}</dd>
         <dt className="text-text font-semibold">Total</dt>
-        <dd data-testid="contingency-total" className={`${cell} font-semibold`}>{money(r.total)}</dd>
+        <dd data-testid="contingency-total" className={`${cell} font-semibold`}>{amount(r.total)}</dd>
       </dl>
       <p className="text-[11px] text-muted" data-testid="contingency-shortfall">
         Expected shortfall: <span className="text-text">{plain(r.expected_shortfall_mwh_per_yr, ` ${unit}`)}</span>
@@ -197,7 +197,7 @@ function Figures({ r, expert }: { r: ContingencyReadable; expert: boolean }) {
         <tbody>
           {/* The currency is in the header, so the cells carry none. */}
           {r.events.map((e, i) => <EventRow key={i} e={e} i={i}
-            money={v => (v == null || !Number.isFinite(v) ? NOT_RECORDED : signedMoney(v, null))} />)}
+            amount={v => (v == null || !Number.isFinite(v) ? NOT_RECORDED : signedMoney(v, null))} />)}
         </tbody>
       </table>
       {!r.events.length && (
@@ -283,7 +283,7 @@ export function outagedGroups(outaged: { kind: string; name: string }[]): { name
   })
 }
 
-function EventRow({ e, i, money }: { e: ContingencyEvent; i: number; money: (v: number | null) => string }) {
+function EventRow({ e, i, amount }: { e: ContingencyEvent; i: number; amount: (v: number | null) => string }) {
   const cell = 'text-right font-mono tabular-nums'
   const cut = showing(e.outaged.length, e.outaged_total, 'assets')
   return (
@@ -308,7 +308,7 @@ function EventRow({ e, i, money }: { e: ContingencyEvent; i: number; money: (v: 
       <td className={cell}>{plain(e.frequency_per_year)}</td>
       <td className={cell}>{plain(e.duration_h)}</td>
       <td className={cell}>{share(e.weight)}</td>
-      <td className={cell}>{money(e.cost)}</td>
+      <td className={cell}>{amount(e.cost)}</td>
       <td className={cell}>{plain(e.expected_shortfall_mwh_per_yr)}</td>
       <td className={`${cell} ${e.covered === false ? 'text-warn font-semibold' : ''}`}>{covered(e.covered)}</td>
     </tr>
