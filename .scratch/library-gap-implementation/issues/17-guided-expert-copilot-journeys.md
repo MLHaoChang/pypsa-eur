@@ -102,4 +102,4 @@ Follow-ups (T6), one each:
 - `apply_library_reference` covers Generator and Link only.
 - Series meta has no currency or product label.
 - PR2 labels: `ReferenceApplyDrawer`/`LibraryReferences` show no version or `source_release` beyond the licence line.
-- Not done: a two-org test for references (references are shipped common data, not org-scoped; item isolation stays in `test_chat_tools_library.py`) and a project-switch test.
+- Not done: a two-org test for references (references are shipped common data, not org-scoped; item isolation stays in `test_chat_tools_library.py`). A project switch after the preview is covered (refuses, writes nothing).

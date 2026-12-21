@@ -213,3 +213,33 @@ def test_a_refusal_names_its_kind_and_moves_nothing(
     )
     assert "_edit_receipt" not in str(results)
     _same(before, _snapshot(client, session_ctx))
+
+
+# ── LG-17-03: a project switch between preview and apply refuses and writes nothing ──
+
+
+def test_a_project_switch_after_the_preview_refuses_and_writes_nothing(
+    client, session_ctx, install_network, oj_grid
+):
+    from tests.test_library_reference_apply import _net
+
+    card = client.post(PREVIEW, json=GAS).json()["card"]
+    install_network(
+        _net()
+    )  # another project becomes the open one; it has its own "Gas"-less network
+    n = PyPSAService.get_network()
+    before = (
+        n.generators.copy(deep=True),
+        n.links.copy(deep=True),
+        session_ctx(client).network_revision,
+    )
+    r = client.post(APPLY, json={**GAS, "digest": card["digest"]})
+    assert r.status_code in (404, 409, 422), r.text
+    assert r.json()["detail"]["error_kind"] in {
+        "edit_preview_stale",
+        "component_not_found",
+        "not_found",
+    }, r.text
+    n = PyPSAService.get_network()
+    assert n.generators.equals(before[0]) and n.links.equals(before[1])
+    assert session_ctx(client).network_revision == before[2]
