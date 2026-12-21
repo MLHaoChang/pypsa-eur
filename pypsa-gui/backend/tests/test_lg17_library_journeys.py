@@ -256,7 +256,10 @@ def test_a_card_shown_for_one_project_survives_a_switch_without_touching_the_fir
     to the project now open. What holds, and is asserted: the switch happened, and the first
     project's inputs and provenance are untouched. Ticket 17a adds the refusal assertions.
     """
+    from services import network_lengths
+
     first = PyPSAService.get_network()
+    first_dir = network_lengths.active_project_dir()
     first_inputs = first.generators.copy(deep=True), first.links.copy(deep=True)
     first_provenance = copy.deepcopy(P.get(first, "Generator", "Gas"))
     if entry == "http":
@@ -281,6 +284,9 @@ def test_a_card_shown_for_one_project_survives_a_switch_without_touching_the_fir
         )
     record_property("lg17a_outcome", outcome)  # recorded, not asserted
     assert PyPSAService.get_loaded_project() == "lg17-other"
+    switched_dir = network_lengths.active_project_dir()
+    assert switched_dir is not None and switched_dir != first_dir
+    assert switched_dir.name.startswith("lg17-other")
     assert PyPSAService.get_network() is not first
     assert first.generators.equals(first_inputs[0]) and first.links.equals(
         first_inputs[1]
