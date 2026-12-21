@@ -58,7 +58,8 @@ ENGINE_TEXTS = {
     ),
     "normal_stage": "costed for the full year; event hours are costed on top of normal operation",
     "network": "copper plate: no network flows in the corrective dispatch",
-    "time_base": "energy figures are over time_base_h; per year only when it is 8760 h",
+    "time_base": "energy figures are over time_base_h; per year only when it is "
+    f"{HOURS_PER_YEAR:.0f} h",
 }
 # The plain sentence for each engine text (DC 26 PR4): the page shows these, never the engine's words.
 SENTENCES = {
