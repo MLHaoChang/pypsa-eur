@@ -529,3 +529,30 @@ def test_a_converged_run_logs_the_checks_it_names_as_not_run(tmp_path):
     )
     log = S.read(tmp_path)
     assert log["status"] == "converged" and log["not_run"] == ["campus_flow"]
+
+
+def test_a_round_write_waits_for_the_project_lock_and_reads_under_it(tmp_path):
+    """GK B (112) 3: the log-only write is one locked read-modify-write. A round
+    written by another holder of the lock survives the write that waited for it."""
+    import time
+
+    S.start(tmp_path, "r")
+    started, done = threading.Event(), threading.Event()
+
+    def writer():
+        started.set()
+        S.save_round(tmp_path, "r", {"round": 2})
+        done.set()
+
+    with project_meta.locked(tmp_path):
+        t = threading.Thread(target=writer, daemon=True)
+        t.start()
+        assert started.wait(5)
+        time.sleep(0.3)
+        assert not done.is_set(), "the round write did not wait for the lock"
+        meta = project_meta.read_meta(tmp_path)
+        meta[study_chain.META_KEY]["feedback"]["rounds"].append({"round": 1})
+        (tmp_path / "metadata.json").write_text(json.dumps(meta))
+    t.join(10)
+    assert done.is_set()
+    assert [r["round"] for r in S.read(tmp_path)["rounds"]] == [1, 2]
