@@ -11,7 +11,10 @@ build. ``apply_mix`` runs on the fork's private network copy just before its
 solve (``bundle.apply_overrides``), never on the saved network. An extendable
 asset whose class is outside the mix is **held**: it is made not extendable
 at its built size (``p_nom``, or ``e_nom`` for a Store, never the solved
-``*_opt``), so it keeps what is built and nothing new. A minimum build above
+``*_opt``), so it keeps what is built and nothing new. With nothing built,
+the copy drops it (a held Store takes its charger and discharger with it):
+validation refuses both a fixed asset at 0 and an extendable one capped at
+0, and no reader can credit an asset that is not there. A minimum build above
 the built size cannot be held and is refused by name. ``free`` holds nothing.
 
 **What an asset is.** The class comes from what the asset is, never from its
@@ -49,6 +52,11 @@ GENSET = "genset"
 FUEL_CELL = "fuel_cell"
 PV = "pv"
 BESS = "bess"
+#: Classes a template prices but no mix allows: held in a restricted mix
+#: without being named unknown.
+WIND = "wind"
+DIESEL_GENSET = "diesel_genset"
+ELECTROLYSIS = "electrolysis"
 
 SCGT_HEAVY = "scgt_heavy"
 CC_BESS = "cc_bess"
@@ -81,8 +89,13 @@ TECHNOLOGY_CLASS: dict[str, str] = {
     "gas-genset": GENSET,
     "sofc": FUEL_CELL,
     "pemfc": FUEL_CELL,
+    "fuel-cell": FUEL_CELL,
     "battery": BESS,
-    "solar": PV,
+    "solar-utility": PV,
+    "solar-rooftop": PV,
+    "onwind": WIND,
+    "diesel-genset": DIESEL_GENSET,
+    "electrolysis": ELECTROLYSIS,
 }
 #: (component, carrier) -> class, for an asset with no technology. A carrier
 #: that several technologies share (``gas``) or none (blank) has no class.
@@ -319,16 +332,26 @@ def apply_mix(n, mix: str) -> list[str]:
             + ", ".join(refused)
             + ": a minimum build is above what is built. Lower the minimum or pick another mix.",
         )
+    unbuilt: dict[str, list[str]] = {}
     for cls, name in hold:
-        attr, size, flag, _low, high = frames[cls]
+        attr, size, flag, _low, _high = frames[cls]
         df = getattr(n, attr)
         if float(df.at[name, size]) > 0:
             df.at[name, flag] = False
         else:
-            # Nothing built: the solve refuses a fixed asset at 0, so it stays
-            # extendable with a maximum of 0. No build, no capex (GK A F1).
-            df.at[name, high] = 0.0
-    notes = [f"mix {label(mix)}: held at their built size: {', '.join(n for _, n in hold) or 'none'}"]
+            # Nothing built: validation refuses both a fixed asset at 0 and an
+            # extendable one capped at 0, so the private copy drops it.
+            unbuilt.setdefault(cls, []).append(name)
+    for cls, names in unbuilt.items():
+        n.remove(cls, names)
+    gone = {name for names in unbuilt.values() for name in names}
+    fixed = [name for _, name in hold if name not in gone]
+    notes = [f"mix {label(mix)}: held at their built size: {', '.join(fixed) or 'none'}"]
+    if gone:
+        notes.append(
+            f"mix {label(mix)}: not built in this mix: "
+            + ", ".join(name for _, name in hold if name in gone)
+        )
     if unknown:
         notes.append(
             f"mix {label(mix)}: held, no technology class: {', '.join(unknown)}"

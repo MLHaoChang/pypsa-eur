@@ -109,17 +109,13 @@ def _ext(n, attr, name) -> bool:
 
 
 def _held(n, attr, name) -> bool:
-    """Held (GK A F1): fixed at a built size above 0, or extendable with a
-    maximum of 0 when nothing is built."""
+    """Held (GK A F1): fixed at a built size above 0, or, with nothing built,
+    gone from the private copy (validation refuses either asset at 0)."""
     df = getattr(n, attr)
-    size, flag, high = (
-        ("e_nom", "e_nom_extendable", "e_nom_max")
-        if attr == "stores"
-        else ("p_nom", "p_nom_extendable", "p_nom_max")
-    )
-    if not bool(df.at[name, flag]):
-        return float(df.at[name, size]) > 0
-    return float(df.at[name, size]) == 0 and float(df.at[name, high]) == 0
+    if name not in df.index:
+        return True
+    size, flag = ("e_nom", "e_nom_extendable") if attr == "stores" else ("p_nom", "p_nom_extendable")
+    return not bool(df.at[name, flag]) and float(df.at[name, size]) > 0
 
 
 # ── M1: the classes ───────────────────────────────────────────────────────
@@ -132,9 +128,22 @@ def test_technology_class_is_pinned():
         "gas-genset": "genset",
         "sofc": "fuel_cell",
         "pemfc": "fuel_cell",
+        "fuel-cell": "fuel_cell",
         "battery": "bess",
-        "solar": "pv",
+        "solar-utility": "pv",
+        "solar-rooftop": "pv",
+        "onwind": "wind",
+        "diesel-genset": "diesel_genset",
+        "electrolysis": "electrolysis",
     }
+
+
+def test_every_technology_is_a_pack_id():
+    from project_templates.eh_templates import TEMPLATE_PACK_VERSION
+    from services.library.defaults_pack.pricing import load_defaults_pack
+
+    pack = load_defaults_pack(TEMPLATE_PACK_VERSION).technologies()
+    assert set(M.TECHNOLOGY_CLASS) <= set(pack)
 
 
 def test_carrier_class_is_pinned():
@@ -259,11 +268,8 @@ def test_future_vintage_candidate_is_held_at_zero():
     )
     n.generators.at["later", "p_nom_opt"] = 8.0
     M.apply_mix(n, M.SCGT_HEAVY)
-    # Nothing built: extendable with a maximum and minimum of 0 (GK A F1a-1).
-    assert _ext(n, "generators", "later")
-    assert float(n.generators.at["later", "p_nom"]) == 0.0
-    assert float(n.generators.at["later", "p_nom_max"]) == 0.0
-    assert float(n.generators.at["later", "p_nom_min"]) == 0.0
+    # Nothing built: gone from the private copy, and named (GK A F1).
+    assert "later" not in n.generators.index
 
 
 @pytest.mark.parametrize("build", [_gen, _link, _su, _store], ids=["gen", "link", "su", "store"])
@@ -354,7 +360,7 @@ def test_cc_bess_keeps_bess_and_ccgt_and_holds_the_other_gas(dc):
     assert _ext(dc, "generators", "ccgt_new")
     for g in ("genset_new", "scgt_new", "fuel_cell_new"):
         assert _held(dc, "generators", g)
-        assert float(dc.generators.at[g, "p_nom"]) == 0.0
+        assert g not in dc.generators.index
     assert not any("no technology class" in s for s in notes)
 
 
@@ -620,33 +626,27 @@ def _held_at_zero_net(*, committable: bool) -> pypsa.Network:
 
 
 @pytest.mark.parametrize("committable", [False, True], ids=["lp", "uc"])
-def test_a_candidate_held_at_zero_solves_at_exactly_zero_with_no_capex(committable):
+def test_a_candidate_held_at_zero_is_not_built_and_costs_nothing(committable):
     n = _held_at_zero_net(committable=committable)
     M.apply_mix(n, M.SCGT_HEAVY)
-    for attr, name in (("generators", "fc"), ("links", "fc_link"), ("storage_units", "bat")):
-        df = getattr(n, attr)
-        assert bool(df.at[name, "p_nom_extendable"])
-        assert float(df.at[name, "p_nom_max"]) == 0.0
-        assert float(df.at[name, "p_nom_min"]) == 0.0
+    assert "fc" not in n.generators.index
+    assert "fc_link" not in n.links.index
+    assert "bat" not in n.storage_units.index
     status, _ = n.optimize(solver_name="highs")
     assert status == "ok"
-    assert float(n.generators.at["fc", "p_nom_opt"]) == 0.0
-    assert float(n.links.at["fc_link", "p_nom_opt"]) == 0.0
-    assert float(n.storage_units.at["bat", "p_nom_opt"]) == 0.0
     # Only the SCGT is built: capex 100 x 12 MW, fuel 50 x 30 MWh.
     assert n.objective == pytest.approx(100.0 * 12.0 + 50.0 * 30.0)
 
 
-def test_a_store_held_at_zero_caps_its_charger_and_discharger_at_zero():
+def test_a_store_held_at_zero_goes_with_its_charger_and_discharger():
     n = _add_split_store(_net(), "x")
     n.stores.at["x", "e_nom"] = 0.0
     n.links.loc[["x_charger", "x_discharger"], "p_nom"] = 0.0
-    M.apply_mix(n, M.SCGT_HEAVY)
-    assert bool(n.stores.at["x", "e_nom_extendable"])
-    assert float(n.stores.at["x", "e_nom_max"]) == 0.0
-    for lk in ("x_charger", "x_discharger"):
-        assert bool(n.links.at[lk, "p_nom_extendable"])
-        assert float(n.links.at[lk, "p_nom_max"]) == 0.0
+    notes = M.apply_mix(n, M.SCGT_HEAVY)
+    assert "x" not in n.stores.index
+    assert not {"x_charger", "x_discharger"} & set(n.links.index)
+    assert notes[0].endswith("held at their built size: none")
+    assert notes[1].endswith("not built in this mix: x_charger, x_discharger, x")
 
 
 # ── GK A F2a-1: a candidate capped at 0 is not on offer ───────────────────

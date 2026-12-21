@@ -119,3 +119,10 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
 > - F2a-2: the 409 `mix_comparison_too_few_offered` names, in user words, the missing candidates and where to turn them on. A named mix that is not offered is refused by name, never run empty. Tests for both.
 > - F2a-3: if the base changes after create so that a fork's mix is no longer offered, that fork reads stale or refused by name at run, through the same staleness path as M11, never ranked on an empty mix.
 > - F2a-4: the body's template before/after shows which mixes a default DC project is offered (expected: scgt_heavy via the genset, and free) and therefore what a default project's create answers: the 409. Say whether the issue's acceptance needs a test project with the CCGT, SCGT and fuel-cell candidates on, and use that project for the ranking test.
+
+2026-12-21, GK A (64) on the PR 1 split, recorded verbatim:
+
+> GK A (64): (a). PR 1a is the engine, the template column and the ranking, reviewed by me. PR 1b is the routes, the stored choice, the chat tool and the fragments, reviewed by GK B after 1a merges. Two conditions for 1a:
+> 1. Nothing in 1a is reachable from a route or tool. KIND_MIX_COMPARISON and the Family descriptor may exist, but no route enqueues them yet. State that in the body, and grep for it.
+> 2. 1a's body carries everything M1–M12, M1a–e, F1a and F2a ask for that lives in the engine (the reader sweep for F1a-2, the template before/after, the mutants). Anything that only a route can show (F2a-2's 409 body, a refused-by-name HTTP answer) moves to 1b, with the engine-level refusal (its exception type and text) tested in 1a.
+> Record this pick in the issue too. Send me 1a's head when it's up.
