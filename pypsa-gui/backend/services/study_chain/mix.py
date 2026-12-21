@@ -97,6 +97,17 @@ TECHNOLOGY_CLASS: dict[str, str] = {
     "diesel-genset": DIESEL_GENSET,
     "electrolysis": ELECTROLYSIS,
 }
+def technology_problem(value: Any) -> str | None:
+    """Why ``value`` cannot be written to the ``TECHNOLOGY`` column, None when
+    it can: blank clears it, otherwise it must be a ``TECHNOLOGY_CLASS`` key.
+    Every write path (PUT, bulk edit, chat tools) runs this one check."""
+    text = _text(value).strip()
+    if not text or text in TECHNOLOGY_CLASS:
+        return None
+    return (f"technology {text!r} is not one the mix knows; use one of "
+            f"{', '.join(sorted(TECHNOLOGY_CLASS))}, or leave it blank")
+
+
 #: (component, carrier) -> class, for an asset with no technology. A carrier
 #: that several technologies share (``gas``) or none (blank) has no class.
 CARRIER_CLASS: dict[tuple[str, str], str | None] = {
@@ -281,6 +292,126 @@ def _store_links(n, store: str) -> list[str]:
     return list(links.index[at])
 
 
+#: How a candidate a mix removed reads wherever it is named (GK A R2, R4).
+NOT_BUILT = "not built in this mix"
+#: ``n.meta`` key holding the (class, name) pairs ``apply_mix`` removed, so a
+#: reader of the fork's copy exempts exactly those names (GK A R2).
+REMOVED_META = "mix_removed"
+
+_ONE_PORTS = (
+    ("Generator", "generators"),
+    ("Load", "loads"),
+    ("StorageUnit", "storage_units"),
+    ("Store", "stores"),
+    ("ShuntImpedance", "shunt_impedances"),
+)
+_BRANCHES = (("Link", "links"), ("Line", "lines"), ("Transformer", "transformers"))
+
+
+def removed_names(n) -> frozenset[str]:
+    """The names ``apply_mix`` removed from this copy (``REMOVED_META``);
+    empty on any other network. A reader that checks names against the
+    network exempts exactly these and reads them as ``NOT_BUILT``."""
+    meta = getattr(n, "meta", None) or {}
+    return frozenset(str(p[1]) for p in meta.get(REMOVED_META, ()))
+
+
+#: The sidecars beside a fork's network that name assets (GK A R2).
+NAMING_SIDECARS = (
+    "island_config.json",
+    "adequacy_common_cause.json",
+    "adequacy_maintenance.json",
+)
+
+
+def _names_in(value: Any, wanted: frozenset[str], found: set[str]) -> None:
+    if isinstance(value, str):
+        if value in wanted:
+            found.add(value)
+    elif isinstance(value, Mapping):
+        for k, v in value.items():
+            _names_in(k, wanted, found)
+            _names_in(v, wanted, found)
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        for v in value:
+            _names_in(v, wanted, found)
+
+
+def named_not_built(n, sources: Mapping[str, Any]) -> list[str]:
+    """One run note per source (a settings dict or a sidecar's JSON) that
+    names an asset this mix removed: ``"<source> names <names>: not built in
+    this mix"``, so no reference is dropped silently (GK A R2). Exact names
+    from ``removed_names``, never a pattern."""
+    wanted = removed_names(n)
+    if not wanted:
+        return []
+    notes = []
+    for source, value in sources.items():
+        found: set[str] = set()
+        _names_in(value, wanted, found)
+        if found:
+            notes.append(f"{source} names {', '.join(sorted(found))}: {NOT_BUILT}")
+    return notes
+
+
+def _bus_columns(df) -> list[str]:
+    return [c for c in df.columns if c == "bus" or (c.startswith("bus") and c[3:].isdigit())]
+
+
+def _at_bus(n, bus: str) -> list[tuple[str, str]]:
+    """Every (class, name) attached to ``bus``."""
+    out = []
+    for cls, attr in (*_ONE_PORTS, *_BRANCHES):
+        df = getattr(n, attr)
+        if df.empty:
+            continue
+        for col in _bus_columns(df):
+            out += [(cls, name) for name in df.index[df[col].astype(str) == bus]]
+    return out
+
+
+def _buses_of(n, cls: str, name: str) -> set[str]:
+    attr = dict((*_ONE_PORTS, *_BRANCHES))[cls]
+    df = getattr(n, attr)
+    return {
+        str(df.at[name, c]) for c in _bus_columns(df) if isinstance(df.at[name, c], str) and df.at[name, c]
+    }
+
+
+def _remove_whole(n, unbuilt: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Remove each unbuilt held candidate as a whole asset (GK A R1): a Store
+    takes its charger and discharger, and a bus the removed assets leave with
+    only Stores on it goes with those Stores. The removed (class, name) pairs,
+    in removal order, are also kept on ``n.meta[REMOVED_META]``."""
+    removed: list[tuple[str, str]] = []
+    todo = list(unbuilt)
+    for cls, name in unbuilt:
+        if cls == "Store":
+            todo += [("Link", lk) for lk in _store_links(n, name) if ("Link", lk) not in todo]
+    while todo:
+        touched: set[str] = set()
+        for cls, name in todo:
+            touched |= _buses_of(n, cls, name)
+        for cls, name in todo:
+            n.remove(cls, name)
+            removed.append((cls, name))
+        todo = []
+        for bus in sorted(touched):
+            if bus not in n.buses.index:
+                continue
+            left = _at_bus(n, bus)
+            if not left:
+                n.remove("Bus", bus)
+                removed.append(("Bus", bus))
+            elif all(c == "Store" for c, _ in left):
+                # Stores only the removed assets used: they go next pass,
+                # and their bus with them.
+                todo += [p for p in left if p not in todo]
+    if removed:
+        n.meta = {**(n.meta or {}), REMOVED_META: [list(p) for p in removed]}
+    return removed
+
+
 def apply_mix(n, mix: str) -> list[str]:
     """Hold, on ``n`` (a private copy), every extendable asset the mix may not
     build (module docstring); the run notes. Raises BundleError for a mix id
@@ -293,6 +424,7 @@ def apply_mix(n, mix: str) -> list[str]:
     kept = _kept_by_role(n)
     hold: list[tuple[str, str]] = []
     unknown: list[str] = []
+    diesel: list[str] = []
     for cls, attr, size, flag, low, _high in _FRAMES:
         df = getattr(n, attr)
         if df.empty or flag not in df.columns:
@@ -306,6 +438,8 @@ def apply_mix(n, mix: str) -> list[str]:
             hold.append((cls, name))
             if got is None:
                 unknown.append(name)
+            elif got == DIESEL_GENSET:
+                diesel.append(name)
     # A held battery Store holds its charger and discharger too (M2).
     for cls, name in list(hold):
         if cls == "Store":
@@ -332,7 +466,7 @@ def apply_mix(n, mix: str) -> list[str]:
             + ", ".join(refused)
             + ": a minimum build is above what is built. Lower the minimum or pick another mix.",
         )
-    unbuilt: dict[str, list[str]] = {}
+    unbuilt: list[tuple[str, str]] = []
     for cls, name in hold:
         attr, size, flag, _low, _high = frames[cls]
         df = getattr(n, attr)
@@ -341,20 +475,24 @@ def apply_mix(n, mix: str) -> list[str]:
         else:
             # Nothing built: validation refuses both a fixed asset at 0 and an
             # extendable one capped at 0, so the private copy drops it.
-            unbuilt.setdefault(cls, []).append(name)
-    for cls, names in unbuilt.items():
-        n.remove(cls, names)
-    gone = {name for names in unbuilt.values() for name in names}
+            unbuilt.append((cls, name))
+    removed = _remove_whole(n, unbuilt)
+    gone = {name for _, name in removed}
     fixed = [name for _, name in hold if name not in gone]
     notes = [f"mix {label(mix)}: held at their built size: {', '.join(fixed) or 'none'}"]
-    if gone:
+    if removed:
         notes.append(
-            f"mix {label(mix)}: not built in this mix: "
-            + ", ".join(name for _, name in hold if name in gone)
+            f"mix {label(mix)}: {NOT_BUILT}: "
+            + ", ".join(name for cls, name in removed if cls != "Bus")
         )
     if unknown:
         notes.append(
             f"mix {label(mix)}: held, no technology class: {', '.join(unknown)}"
+        )
+    if diesel:
+        notes.append(
+            f"mix {label(mix)}: {', '.join(diesel)}: a diesel genset is in no "
+            "restricted mix (the gensets of the gas simple-cycle mix are gas gensets)"
         )
     return notes
 

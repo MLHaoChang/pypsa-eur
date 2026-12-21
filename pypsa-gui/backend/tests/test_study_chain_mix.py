@@ -640,11 +640,17 @@ def test_a_candidate_held_at_zero_is_not_built_and_costs_nothing(committable):
 
 def test_a_store_held_at_zero_goes_with_its_charger_and_discharger():
     n = _add_split_store(_net(), "x")
+    n.add("Load", "l", bus="b", p_set=1.0)
     n.stores.at["x", "e_nom"] = 0.0
     n.links.loc[["x_charger", "x_discharger"], "p_nom"] = 0.0
     notes = M.apply_mix(n, M.SCGT_HEAVY)
     assert "x" not in n.stores.index
     assert not {"x_charger", "x_discharger"} & set(n.links.index)
+    # Its dedicated bus goes too; the shared bus stays (GK A R1).
+    assert list(n.buses.index) == ["b"]
+    assert n.meta[M.REMOVED_META] == [
+        ["Link", "x_charger"], ["Link", "x_discharger"], ["Store", "x"], ["Bus", "x_bus"]
+    ]
     assert notes[0].endswith("held at their built size: none")
     assert notes[1].endswith("not built in this mix: x_charger, x_discharger, x")
 
@@ -720,3 +726,132 @@ def test_each_mix_on_the_dc_template_solves_with_availability_and_co2(dc_base, m
     assert figures["co2_t_per_yr"]["value"] >= 0.0
     # No commercial set-up on a bare template: None with its reason, never 0.
     assert figures["cfe"]["value"] is None and figures["cfe"]["reason"]
+
+
+# ── GK A R1-R5: the removal is whole, named, unpriced and leaves the base ─
+
+_DC_CANDIDATES = {
+    "genset_new": M.SCGT_HEAVY,  # removed by a mix without gensets
+    "ccgt_new": M.CC_BESS,
+    "scgt_new": M.SCGT_HEAVY,
+    "fuel_cell_new": M.FC_PV_BESS,
+}
+
+
+def _references(n) -> set[str]:
+    """Every bus or component name any component of ``n`` points at."""
+    out: set[str] = set()
+    for _cls, attr in (*M._ONE_PORTS, *M._BRANCHES):
+        df = getattr(n, attr)
+        for col in M._bus_columns(df):
+            out |= {v for v in df[col].astype(str) if v}
+    return out
+
+
+@pytest.mark.parametrize("mix", [M.SCGT_HEAVY, M.CC_BESS, M.FC_PV_BESS])
+def test_r1_each_removal_on_the_template_leaves_a_consistent_network(dc_base, mix):
+    n = dc_base.copy()
+    M.apply_mix(n, mix)
+    gone = M.removed_names(n)
+    assert gone, "every restricted mix removes a template candidate"
+    n.consistency_check(strict=None)
+    assert not gone & _references(n)
+    for _cls, attr in (*M._ONE_PORTS, *M._BRANCHES):
+        assert not gone & set(getattr(n, attr).index)
+    assert _references(n) <= set(n.buses.index)
+
+
+@pytest.mark.parametrize("name,keeps", list(_DC_CANDIDATES.items()))
+def test_r1_each_dc_candidate_type_is_removed_by_a_mix_that_excludes_it(dc_base, name, keeps):
+    for mix in (M.SCGT_HEAVY, M.CC_BESS, M.FC_PV_BESS):
+        n = dc_base.copy()
+        notes = M.apply_mix(n, mix)
+        if mix == keeps or (mix == M.SCGT_HEAVY and name in ("genset_new", "scgt_new")):
+            assert name in n.generators.index
+        else:
+            assert name not in n.generators.index
+            assert name in M.removed_names(n)
+            assert any(s.startswith(f"mix {M.label(mix)}: {M.NOT_BUILT}: ") and name in s for s in notes)
+
+
+def test_r2_a_setting_or_sidecar_naming_a_removed_asset_is_a_note():
+    n = _held_at_zero_net(committable=False)
+    M.apply_mix(n, M.SCGT_HEAVY)
+    sources = {
+        "solver settings": {"firm_power_unit_mw": {"fc": 5.0}, "scuc_contingencies": ["sc"]},
+        "island_config.json": {"critical_loads": ["l"], "ride_through": ["bat"]},
+        "adequacy_common_cause.json": {"groups": [{"members": ["fc_link", "sc"]}]},
+        "adequacy_maintenance.json": {"windows": []},
+    }
+    assert M.named_not_built(n, sources) == [
+        "solver settings names fc: not built in this mix",
+        "island_config.json names bat: not built in this mix",
+        "adequacy_common_cause.json names fc_link: not built in this mix",
+    ]
+
+
+def test_r2_no_note_on_a_network_the_mix_did_not_touch():
+    n = _held_at_zero_net(committable=False)
+    assert M.removed_names(n) == frozenset()
+    assert M.named_not_built(n, {"solver settings": {"x": ["fc"]}}) == []
+
+
+def test_r3_a_removed_candidate_costs_nothing_in_the_forks_lifecycle_cost():
+    from services.solver_service import SolverConfig
+    from services.study_chain import lifecycle_cost as LC
+
+    n = _held_at_zero_net(committable=False)
+    M.apply_mix(n, M.SCGT_HEAVY)
+    n.optimize(solver_name="highs")
+    lc = LC.from_network(n, SolverConfig())
+    # Hand sum: the SCGT's capex 100 x 12 MW over the 3 h of a year the
+    # snapshots cover, and its fuel 50 x 30 MWh; nothing for the removed ones.
+    capex = 100.0 * 12.0 * 3.0 / 8760.0
+    assert lc.by_term.get("capex", 0.0) == pytest.approx(capex, abs=1e-5)
+    assert sum(lc.by_term.values()) == pytest.approx(capex + 1500.0, abs=1e-5)
+
+
+def test_r4_the_rbd_is_built_from_the_copy_without_the_removed_units(dc_base):
+    from services.adequacy.rbd import template_rbd
+
+    n = dc_base.copy()
+    M.apply_mix(n, M.CC_BESS)
+    text = json.dumps(template_rbd(n), default=str)
+    for name in M.removed_names(n):
+        assert f'"{name}"' not in text
+
+
+def test_r5_the_base_keeps_every_candidate_and_its_fingerprint(dc_base):
+    from services import workflow_tools
+    from services.solver_service import SolverConfig
+
+    def fp(n):
+        ctx = types.SimpleNamespace(
+            network=n, solver_state={"solver_config": SolverConfig()},
+            storage_dir=None, user_ts={}, network_revision=0,
+        )
+        return workflow_tools._network_input_fingerprint(ctx)
+
+    before, names = fp(dc_base), set(dc_base.generators.index)
+    for mix in M.MIXES:
+        M.apply_mix(dc_base.copy(), mix)
+    assert fp(dc_base) == before and set(dc_base.generators.index) == names
+    assert M.REMOVED_META not in (dc_base.meta or {})
+
+
+def test_a_diesel_genset_is_in_no_restricted_mix_and_the_notes_say_so():
+    n = _net()
+    n.add("Load", "l", bus="b", p_set=1.0)
+    n.add("Generator", "dg", bus="b", carrier="oil", p_nom=0.0, p_nom_extendable=True)
+    n.generators[M.TECHNOLOGY] = "diesel-genset"
+    for mix in (M.SCGT_HEAVY, M.CC_BESS, M.FC_PV_BESS):
+        m = n.copy()
+        notes = M.apply_mix(m, mix)
+        assert "dg" not in m.generators.index
+        assert notes[-1] == (
+            f"mix {M.label(mix)}: dg: a diesel genset is in no restricted mix "
+            "(the gensets of the gas simple-cycle mix are gas gensets)"
+        )
+    m = n.copy()
+    M.apply_mix(m, M.FREE)
+    assert "dg" in m.generators.index

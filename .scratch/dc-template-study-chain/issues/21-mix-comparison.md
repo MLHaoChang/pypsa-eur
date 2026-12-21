@@ -126,3 +126,18 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
 > 1. Nothing in 1a is reachable from a route or tool. KIND_MIX_COMPARISON and the Family descriptor may exist, but no route enqueues them yet. State that in the body, and grep for it.
 > 2. 1a's body carries everything M1–M12, M1a–e, F1a and F2a ask for that lives in the engine (the reader sweep for F1a-2, the template before/after, the mutants). Anything that only a route can show (F2a-2's 409 body, a refused-by-name HTTP answer) moves to 1b, with the engine-level refusal (its exception type and text) tested in 1a.
 > Record this pick in the issue too. Send me 1a's head when it's up.
+
+2026-12-21, GK A (64) on F1 (revised), recorded verbatim:
+
+> GK A (64) on DC 21 F1 (revised): (a). A held candidate with nothing built is removed from the fork's private copy (with a held Store's charger and discharger), and one with something built stays fixed at its built size. This replaces F1a-1/F1a-2. Record it, and the split pick (a) I sent at 02:2x, in the issue. Conditions R1–R6:
+>
+> R1 (whole asset): removal takes every component of the candidate: for a split BESS, the Store and both Links; for a fuel cell or CCGT modelled as a Link, the Link and any dedicated bus or Store that only it uses. A dangling bus or Link left behind is a defect. Test each candidate type on the template: after removal, n.consistency_check() is clean and no component references a removed name.
+> R2 (names elsewhere): every sidecar and setting that names assets is read against the fork's copy, and a removed name reads "not built in this mix", never a refusal and never silently dropped. That means common-cause groups (adequacy_common_cause.json members: GK B (98) wants unknown members flagged, so flag these as not built), maintenance windows, contingency_scenarios outaged pairs (`issues()` must not refuse them as unknown elements: say how you exempt them, by the fork's removed list, never by name pattern), bop fuel_pool members, switchgear branches, solver-config name references, island critical-load lists, and the readiness/smoothing role lookups. List each in the body with a test. Where a reader can't take a removed list, the fork passes its filtered copy.
+> R3 (cost): the shared ledger's rows for a removed entity price at 0 in that fork's lifecycle_cost (no capex, no fixed O&M) and are named on the row. They are never priced at a default or the base's p_nom. Test it with the fork's total cost against a hand sum.
+> R4 (results): the run notes and the ranking row list "not built in this mix: <names>". RAM and the RBD are built from the fork's copy, so the removed units are absent, not failed. Test the RBD on the copy.
+> R5 (base untouched): the base and the saved project keep every candidate (the identity and fingerprint test from M5 extends to this).
+> R6 (proof): mutants on the removal set (drop the Links, drop the Store, remove built > 0) and on the R2 exemption, each killed.
+>
+> Pack-id widening: fine, with the class table pinned as a whole-dict literal. One question to settle in the body, not with me: does scgt_heavy's "gensets" mean gas gensets only? If diesel-genset is its own class that no mix allows, a DC project with diesel backup has it held, and removed when unbuilt, in every restricted mix. Say so in the body and in the run notes.
+>
+> M1e: yes, allowed-set validation on both PUT and /_bulk, with a test each.

@@ -617,6 +617,15 @@ def _create_component(component_class: str, attr: str, name: str, kwargs: dict,
     return {"name": name, "notice": notice} if notice else {"name": name}
 
 
+def _refuse_bad_technology(component_class: str, name: str, kwargs: dict) -> None:
+    """M1e: the mix's technology label takes only the values the mix knows."""
+    from services.study_chain.mix import TECHNOLOGY, technology_problem
+
+    if TECHNOLOGY in kwargs and (problem := technology_problem(kwargs[TECHNOLOGY])):
+        raise HTTPException(422, {"error_kind": "invalid_edit_value",
+                                  "message": f"{component_class} '{name}': {problem}."})
+
+
 def _merge_partial_update(n, attr: str, name: str, submitted: dict) -> dict:
     """
     Merge a partial PUT onto the existing row for a remove+add update.
@@ -824,6 +833,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
     n = PyPSAService.get_network()
     typed = _typed_schema_fields(component_class, kwargs)
     kwargs, submitted_parts = split_parts(component_class, kwargs)
+    _refuse_bad_technology(component_class, name, kwargs)
     kwargs = _drop_unknown_extras(component_class, attr, kwargs)
     with PyPSAService.get_lock():
         df = getattr(n, attr)

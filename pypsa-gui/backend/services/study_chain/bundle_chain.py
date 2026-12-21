@@ -149,10 +149,30 @@ def _fork_network(r: StageRun, *, notes: bool = True):
     try:
         said = B.apply_overrides(n, r.overrides, member=member, scenarios=scenarios)
         if notes:
-            r.notes += said
+            r.notes += said + _named_not_built(r, n)
     except B.BundleError as exc:
         raise StepRefused(exc.message) from exc
     return n, member
+
+
+def _named_not_built(r: StageRun, n) -> list[str]:
+    """DC 21 (GK A R2): the settings and sidecars that name an asset the mix
+    removed from ``n``, each as a run note."""
+    from services.study_chain import mix as M
+
+    if not M.removed_names(n):
+        return []
+    cfg = r.ctx.solver_state.get("solver_config")
+    dump = cfg.model_dump() if hasattr(cfg, "model_dump") else cfg
+    sources: dict[str, Any] = {"solver settings": dump or {}}
+    for name in M.NAMING_SIDECARS:
+        try:
+            sources[name] = json.loads((pathlib.Path(r.fork_dir) / name).read_text("utf-8"))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            sources[name] = None  # unreadable: its own reader says so
+    return M.named_not_built(n, sources)
 
 
 def _limits(r: StageRun, stage: str) -> dict[str, dict]:
