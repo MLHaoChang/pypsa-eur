@@ -378,3 +378,25 @@ def test_start_and_finish_stamp_the_given_time_or_now(tmp_path):
         and S.read(tmp_path)["started_at"] != log["started_at"]
     )
     assert S.finish(tmp_path, "s", "failed", "v")["ended_at"].startswith("20")
+
+
+def test_a_round_with_no_run_started_writes_nothing(tmp_path):
+    with pytest.raises(S.FeedbackSuperseded, match="no longer the current run"):
+        S.save_round(tmp_path, "r", {"round": 1}, network_fingerprint=NET)
+    with pytest.raises(S.FeedbackSuperseded, match="no longer the current run"):
+        S.finish(tmp_path, "r", "converged", "v")
+    assert not (tmp_path / "metadata.json").exists() or S.read(tmp_path) is None
+
+
+def test_a_stored_log_without_its_rounds_list_takes_its_first_round(tmp_path):
+    project_meta.update_key(
+        tmp_path,
+        study_chain.META_KEY,
+        lambda v: {
+            "schema_version": R.SCHEMA_VERSION,
+            "records": {},
+            "feedback": {"run_id": "r", "status": "running"},
+        },
+    )
+    S.save_round(tmp_path, "r", {"round": 1}, network_fingerprint=NET)
+    assert [r["round"] for r in S.read(tmp_path)["rounds"]] == [1]
