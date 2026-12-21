@@ -18,6 +18,7 @@ const NO_TEXT = new Set([
   'components/runStatus/RunStatusLine.tsx:"w-1.5 h-1.5 rounded-full shrink-0 bg-warn motion-safe:animate-pulse"', // running dot, aria-hidden
   'components/runStatus/RunsIndicator.tsx:"w-1.5 h-1.5 rounded-full bg-warn"', // Runs indicator dot, aria-hidden; the count is the text
   "components/PageKit.tsx:on ? 'bg-success' : 'bg-border-2'}`", // toggle track; its knob is a white disc, not text
+  "pages/admin/LiveFetchPage.tsx:on ? 'bg-success' : 'bg-border-2'}`", // Live lookup switch track, same as PageKit's; its label sits beside it in theme text
   // the reliability bar's fill; its words ("Within goal", the title) sit outside it, in theme text
   "pages/hubDesign/cards/ResultsHeadline.tsx:target == null ? 'bg-accent' : pass && belowFloor ? 'bg-muted' : pass ? 'bg-success' : 'bg-danger'}`",
   "components/UploadProgressToast.tsx:'bg-warn'", // upload progress bar fill, no text on it
