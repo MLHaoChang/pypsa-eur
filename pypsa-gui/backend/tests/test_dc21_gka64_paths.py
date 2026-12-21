@@ -12,10 +12,9 @@ import json
 import threading
 from types import SimpleNamespace
 
-import pypsa
 import pytest
 
-from services import chat_tools, project_registry, study_chain
+from services import chat_tools, project_registry
 from services.solver import bess_roles, firm_power
 from services.solver import contingency_dispatch as cd
 from services.solver_service import SolverConfig
