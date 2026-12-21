@@ -33,6 +33,9 @@ vi.mock('../../components/flowScope/useFlowScope', () => ({
 
 import { IslandTab, GridFormingTab } from './ControlStudyTabs'
 import { islandReportShown } from '../../test/displayedFromRoutes'
+import CampusIslandCutsSection from '../CampusIslandCutsSection'
+import CampusIslandGfmSection from '../CampusIslandGfmSection'
+import CampusControlStrategySection from '../CampusControlStrategySection'
 import REPORT_CASES from '../../../../backend/tests/fixtures/aa06_island_report_cases.json'
 
 const REPORT = {
@@ -241,7 +244,8 @@ describe('Island: the bound view', () => {
       expect(islandReportShown(c.report)).toBe(c.shown)
       api.island.mockResolvedValue({ config: {}, study: null })
       // the shared table names only what the rule reads; the report view needs each table whole
-      const tables = (c.report.tables ?? []).map((t, i) => ({ ...REPORT.tables[0], group: undefined, id: `t${i}`, ...t }))
+      const tables = (c.report.tables ?? []).map((t, i) =>
+        ({ ...REPORT.tables[0], group: undefined, id: `t${i}`, ...(typeof t === 'object' ? t : {}) }))
       api.islandReport.mockResolvedValue({ caveat: '', missing: [], ...c.report, ...(c.report.tables ? { tables } : {}) })
       mount(<IslandTab />)
       if (c.shown) {
@@ -289,3 +293,51 @@ describe('Grid-forming: the bound view', () => {
   })
 })
 
+
+describe('Grid-forming with nothing run (GK B (110))', () => {
+  it('shows no value of a part whose state is not_run', async () => {
+    api.gfmSettings.mockResolvedValue({ state: 'not_run', reason: 'Run the campus study first.', recommendation: null,
+      recommended_at: null, applied: null })
+    mount(<GridFormingTab />)
+    const root = await screen.findByTestId('grid-forming-tab')
+    expect(bindingOf(root)).toMatchObject({ gfm_state: 'not_run', control_strategy_state: 'not_run' })
+    expect(screen.queryByTestId('grid-forming-from')).toBeNull()
+    expect(screen.queryByTestId('cs-proposal')).toBeNull()
+    expect(screen.queryByTestId('cs-unreadable')).toBeNull()
+    expect(screen.queryByTestId('gfm-unreadable')).toBeNull()
+  })
+})
+
+describe('the sections\' `shown` prop (GK B (110))', () => {
+  const GFM = { state: 'not_run', reason: 'Bound reason.', recommendation: null, recommended_at: null, applied: null }
+
+  it.each([
+    ['cuts', () => <CampusIslandCutsSection name="Hub A" mode="read" shown={{ data: CUTS as never, state: 'not_run' }} />,
+      () => api.islandCuts],
+    ['gfm', () => <CampusIslandGfmSection name="Hub A" shown={{ data: GFM as never, state: 'not_run' }} />,
+      () => api.gfmSettings],
+    ['control strategy', () => <CampusControlStrategySection name="Hub A" shown={{ data: CS_NOT_RUN as never, state: 'not_run' }} />,
+      () => api.controlStrategy],
+  ])('given, the %s section renders the bound payload and makes no fetch of its own', async (_n, el, read) => {
+    mount(el())
+    await new Promise(r => setTimeout(r, 50))
+    expect(read()).not.toHaveBeenCalled()
+  })
+
+  it('given, the gfm section shows the bound words, not a fetched answer', async () => {
+    api.gfmSettings.mockResolvedValue({ ...GFM, reason: 'Fetched reason.' })
+    mount(<CampusIslandGfmSection name="Hub A" shown={{ data: GFM as never, state: 'not_run' }} />)
+    expect((await screen.findByTestId('gfm-reason')).textContent).toContain('Bound reason.')
+    expect(screen.queryByText(/Fetched reason/)).toBeNull()
+  })
+
+  it.each([
+    ['cuts', () => <CampusIslandCutsSection name="Hub A" mode="read" />, () => api.islandCuts],
+    ['gfm', () => <CampusIslandGfmSection name="Hub A" />, () => api.gfmSettings],
+    ['control strategy', () => <CampusControlStrategySection name="Hub A" />, () => api.controlStrategy],
+  ])('without it, the %s section reads its own route as before', async (_n, el, read) => {
+    api.gfmSettings.mockResolvedValue(GFM)
+    mount(el())
+    await waitFor(() => expect(read()).toHaveBeenCalledWith('Hub A'))
+  })
+})

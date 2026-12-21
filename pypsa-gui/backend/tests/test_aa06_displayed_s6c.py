@@ -14,6 +14,7 @@ render the not-run payloads' own words and actions). Payloads are literals
 here, never the adapter's.
 """
 
+# ruff: noqa: F811 (the `baseline` fixture is imported, then taken as an argument)
 from __future__ import annotations
 
 import copy
@@ -164,7 +165,7 @@ class Campus:
 
 
 @pytest.fixture
-def hub(baseline, monkeypatch):  # noqa: F811
+def hub(baseline, monkeypatch):
     return Campus(monkeypatch)
 
 
@@ -376,7 +377,7 @@ def _make_planning(project_id):
 
 
 @pytest.mark.parametrize("tab", TABS)
-def test_a_project_that_is_not_a_hub_answers_as_the_island_route(client, baseline, tab):  # noqa: F811
+def test_a_project_that_is_not_a_hub_answers_as_the_island_route(client, baseline, tab):
     _make_planning(baseline[1])
     old = client.get(f"/api/campus-electrical/{PROJECT}/island")
     response = _get(client, tab)
@@ -387,7 +388,7 @@ def test_a_project_that_is_not_a_hub_answers_as_the_island_route(client, baselin
 
 def test_a_fresh_hub_with_nothing_run_answers_204_from_the_real_sources(
     client, baseline
-):  # noqa: F811
+):
     assert _get(client, "island").status_code == 204
 
 
@@ -397,7 +398,7 @@ def test_a_fresh_hub_with_nothing_run_answers_204_from_the_real_sources(
 @pytest.mark.parametrize("tab", TABS)
 def test_ack_of_the_rendered_default_binding_is_displayed_data(
     client, hub, baseline, tab
-):  # noqa: F811
+):
     _, ack = _issue(baseline[0], tab)
     assert ack["version"] == 2
     assert ack["source_binding"] == _get(client, tab).json()["binding"]
@@ -407,7 +408,7 @@ def test_ack_of_the_rendered_default_binding_is_displayed_data(
 @pytest.mark.parametrize("change", ["apply", "take_back"])
 def test_a_cut_applied_or_taken_back_after_display_refuses_the_ack(
     client, hub, baseline, change
-):  # noqa: F811
+):
     if change == "take_back":
         hub.payloads["cuts"]["applied"] = [
             {"period": 2030, "hour": 4, "kind": "inertia"}
@@ -424,7 +425,7 @@ def test_a_cut_applied_or_taken_back_after_display_refuses_the_ack(
 
 
 @pytest.mark.parametrize("tab,part", [(t, p) for t in TABS for p in PARTS[t]])
-def test_a_part_changed_after_display_refuses_the_ack(client, hub, baseline, tab, part):  # noqa: F811
+def test_a_part_changed_after_display_refuses_the_ack(client, hub, baseline, tab, part):
     _, ack = _issue(baseline[0], tab)
     hub.set(**{part: "not_run"})
     _refused_409(client, _ack_body(ack), ack["action_id"])
@@ -432,14 +433,14 @@ def test_a_part_changed_after_display_refuses_the_ack(client, hub, baseline, tab
 
 def test_the_freshness_changed_after_display_refuses_the_island_ack(
     client, hub, baseline
-):  # noqa: F811
+):
     _, ack = _issue(baseline[0], "island")
     hub.stale = True
     _refused_409(client, _ack_body(ack), ack["action_id"])
 
 
 @pytest.mark.parametrize("tab", TABS)
-def test_ack_from_another_open_project_is_refused(client, hub, baseline, tab):  # noqa: F811
+def test_ack_from_another_open_project_is_refused(client, hub, baseline, tab):
     ctx = baseline[0]
     _, ack = _issue(ctx, tab)
     original = ctx.project_uuid
@@ -464,7 +465,7 @@ def test_ack_from_another_open_project_is_refused(client, hub, baseline, tab):  
 )
 def test_ack_of_another_bound_value_is_refused_409(
     client, hub, baseline, tab, field, value
-):  # noqa: F811
+):
     _, ack = _issue(baseline[0], tab)
     body = copy.deepcopy(_ack_body(ack))
     body["source_binding"][field] = value
@@ -476,7 +477,7 @@ def test_ack_of_another_bound_value_is_refused_409(
 
 @pytest.mark.parametrize("tab", TABS)
 @pytest.mark.parametrize("change", ["drop_key", "extra_key", "bool_freshness"])
-def test_a_malformed_binding_is_refused(client, hub, baseline, tab, change):  # noqa: F811
+def test_a_malformed_binding_is_refused(client, hub, baseline, tab, change):
     _, ack = _issue(baseline[0], tab)
     binding = copy.deepcopy(ack["source_binding"])
     if change == "drop_key":
@@ -534,7 +535,7 @@ def test_a_campus_run_moved_during_the_read_is_refused_409(
     baseline,
     monkeypatch,
     tab,
-    component,  # noqa: F811
+    component,
 ):
     ctx, pid, _path = baseline
     run = _campus_run(pid)
@@ -565,7 +566,7 @@ def test_a_campus_run_moved_during_the_read_is_refused_409(
 
 
 @pytest.mark.parametrize("tab", TABS)
-def test_reads_of_one_campus_run_are_served(client, hub, baseline, tab):  # noqa: F811
+def test_reads_of_one_campus_run_are_served(client, hub, baseline, tab):
     _campus_run(baseline[1])
     assert _get(client, tab).status_code == 200
 
@@ -573,7 +574,7 @@ def test_reads_of_one_campus_run_are_served(client, hub, baseline, tab):  # noqa
 # ── GK B S7: read-to-words ──────────────────────────────────────────────────
 
 
-def test_an_island_config_read_names_only_the_study(client, hub, baseline):  # noqa: F811
+def test_an_island_config_read_names_only_the_study(client, hub, baseline):
     turn, ack = _issue(baseline[0], "island")
     turn.note_read(
         "campus_island_config", copy.deepcopy(SHOWN["study"]), {"project_id": PROJECT}
@@ -583,7 +584,7 @@ def test_an_island_config_read_names_only_the_study(client, hub, baseline):  # n
     assert (out["say"], out["parts"]) == ("showing study", ["study"])
 
 
-def test_a_gfm_settings_read_names_only_the_gfm_part(client, hub, baseline):  # noqa: F811
+def test_a_gfm_settings_read_names_only_the_gfm_part(client, hub, baseline):
     turn, ack = _issue(baseline[0], "grid_forming")
     turn.note_read(
         "campus_island_gfm_settings",
@@ -595,7 +596,7 @@ def test_a_gfm_settings_read_names_only_the_gfm_part(client, hub, baseline):  # 
     assert (out["say"], out["parts"]) == ("showing gfm", ["gfm"])
 
 
-def test_a_read_of_other_figures_names_nothing(client, hub, baseline):  # noqa: F811
+def test_a_read_of_other_figures_names_nothing(client, hub, baseline):
     turn, ack = _issue(baseline[0], "grid_forming")
     other = copy.deepcopy(SHOWN["gfm"])
     other["recommendation"]["units"][0]["h"] = 5.0
@@ -701,7 +702,7 @@ def test_each_part_is_read_once_in_order(client, hub, tab):
     assert hub.calls == list(PARTS[tab])
 
 
-def test_a_turn_with_no_read_says_nothing_about_a_part(client, hub, baseline):  # noqa: F811
+def test_a_turn_with_no_read_says_nothing_about_a_part(client, hub, baseline):
     turn = _turn(baseline[0])
     ack = navigation.issue(
         turn, {"kind": "navigate", "panel_id": "results", "results_tab": "island"}
@@ -709,3 +710,46 @@ def test_a_turn_with_no_read_says_nothing_about_a_part(client, hub, baseline):  
     _ack_ok(client, ack)
     out = navigation.display(turn, ack, wait=0)
     assert not out.get("parts")
+
+
+# ── GK B (110): a not-run payload is bound by hash ──────────────────────────
+
+
+@pytest.mark.parametrize("part", ["gfm", "control_strategy"])
+def test_a_not_run_reason_reworded_moves_its_hash(client, hub, part):
+    hub.set(gfm="not_run", control_strategy="not_run")
+    before = _get(client, "grid_forming").json()["binding"][f"{part}_sha256"]
+    hub.payloads[part] = {
+        **NOT_RUN[part],
+        "reason": "Run the campus study with island requirements first.",
+    }
+    after = _get(client, "grid_forming").json()["binding"]
+    assert after[f"{part}_state"] == "not_run"
+    assert after[f"{part}_sha256"] != before
+
+
+# ── Mutant survivors: the refs' shape tests ─────────────────────────────────
+
+
+def test_the_study_ref_needs_a_dict_with_its_keys():
+    ref = displayed_adapters.ADAPTERS["island"].read_ref
+    exact = {"config": {}, "study": {"rows": [1]}}
+    assert ref(exact) == {"study_sha256": _sha(exact)}
+    assert ref({"study": {"rows": [1]}}) is None
+    assert ref(["config", "study"]) is None
+
+
+def test_the_gfm_ref_needs_its_keys_a_run_and_a_recommendation():
+    ref = displayed_adapters.ADAPTERS["grid_forming"].read_ref
+    rec = {"units": [{"id": "b1"}]}
+    exact = {"state": "ready", "recommendation": rec, "job": None}
+    assert ref(exact) == {"gfm_sha256": _sha({"state": "ready", "recommendation": rec})}
+    assert ref({"state": "ready", "recommendation": rec}) is None
+    assert ref({**exact, "state": "not_run"}) is None
+    assert ref({**exact, "recommendation": None}) is None
+
+
+def test_a_read_with_freshness_words_claims_the_same_payload():
+    ref = displayed_adapters.ADAPTERS["grid_forming"].read_ref
+    base = {**SHOWN["gfm"], "job": None}
+    assert ref({**base, "results_current": True}) == ref(base)
