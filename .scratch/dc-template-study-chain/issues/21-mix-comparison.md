@@ -61,3 +61,61 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
 > M12 (proof): template before/after: the DC objective and the headline KPIs are identical (table in the body), and nothing runs a mix by default. Run mutants.py on mix.py and option_ranking.py, plus hand mutants on the class table, the hold (extendable flag and p_nom source), the role exemption, the meets-target gate, each tie level and the None ordering. Show each killed, or argue it equivalent against every entry point (GK A (63) 1). SAGC-1: template and generic engineering only. One release-note fragment.
 >
 > Send me the PR head when it's up.
+
+2026-12-21, UX (57) plan GO with conditions, placement (a), recorded verbatim:
+
+> UX (57) on DC chain 21: GO with conditions, and placement (a), inside the Plan stage as "Which mix" with one entry point and no jump away. For PR 1's read shape, so PR 2 can follow the UI rules without rebuilding strings (ca):
+> 1. Mix names in plain words from the route ("Gas simple cycle", "Gas combined cycle and battery", "Fuel cell, solar and battery", "Solver's choice"), never codes.
+> 2. Each sentence comes from the route as a whole sentence: the pick's reason (with the target formatted, e.g. "Lowest cost that meets the 99.99 % availability target."), each unranked reason (e.g. "Not ranked: its availability is not known yet." is fine, as one sentence), and the dominated note. Users never see the word "dominated"; say what it means, e.g. "Another mix costs less and is at least as good on every figure."
+> 3. "No mix meets the target" names a next action (rule ag), e.g. what to add or where to change the target.
+> 4. A missing figure is null with a reason, never 0, and the UI shows "Not known". Each mix carries a run state (not created / not run / running / done / failed) the UI can word.
+> 5. Money comes as raw numbers in EUR, which the UI formats with money() (ce). CO2 comes in t/yr, availability as a fraction with LOLE in h/yr; the UI formats them, with no arithmetic in the UI.
+> 6. Completion needs a chosen mix, so PR 1 should store the user's choice (POST) and return it in the GET. Don't rely on the recommended pick standing in for the choice.
+> 7. PR 2 notes: Expert's "Open" on a fork goes through withReturn so Back returns to Which mix. Guided's Run on four forks shows progress per mix and how long a run takes.
+> Send me PR 2's plan detail and shots when you get there.
+
+2026-12-21, GK B (110) plan GO with conditions for the route and tool, recorded verbatim:
+
+> GK B (110): GO with conditions for DC 21 PR 1's ROUTE + TOOL part (M1–M8). Record them in the issue file's ## Comments. GK A rules on the engine and ranking.
+>
+> M1. Settle-on-read. The GET's settle writes only run status, under the bundle's lock, and only when the lease has expired or the owner is gone (#1058, #1088). It is idempotent, and a viewer's GET settles exactly as an editor's does.
+> - Test: a GET during a live run with a held lease changes nothing.
+> M2. Write routes. POST create, run, abort and DELETE each get a viewer-role row and refuse a viewer. Run `test_route_chat_disposition`, `test_project_route_acl_policy`, `test_write_surface_lock_policy`, `test_golden_coverage`, `test_viewer_role_gate` and route-parity/inventory `--check` at the trial merge.
+> M3. States. Each state is distinct in the route and the tool, never empty or "nothing":
+> - no comparison;
+> - created but not run;
+> - running;
+> - stopped/failed;
+> - unreadable record;
+> - stale.
+> A malformed stored record reads unreadable, never a 500 (#1390 F2, #1384 N2b).
+> M4. Staleness. Each fork records the base's network-input fingerprint at creation. When the base has changed since, the comparison and the recommended pick read stale, the pick is withheld, and the tool says so. Test with an edit to the base after the run.
+> M5. Claims. The tool names a recommended mix only when the route serves one. It never infers rank 1 when no mix meets the target. Each unranked reason or not-meeting flag is a literal the tool passes through unchanged. Every cost carries its served currency (see the #3004 E3 hold), and CO2 and CFE carry their units.
+> M6. Scope. The tool takes `intent` only and reads the active DC project via chat_scope. A `project`-like argument is refused (#875), with a test that a non-DC or no-active project gets the typed no-data refusal.
+> M7. not_via_chat for the four writes matches a feature noun plus an ask word, with real read asks ("which mix is cheapest") tested as non-hits (#1343). Fork and mix names are user text and are passed as data, not as instructions.
+> M8. Mutants on the route's state mapping, the settle guard and the dispatcher's refusals, with survivors listed in the PR body.
+
+2026-12-21, GK A (64) answer on Q-M1, recorded verbatim:
+
+> GK A (64) on DC 21 Q-M1: (a), the typed `eh_technology` column written by the template builder from the pack technology it priced. Thresholds (b) misclassify after an ordinary edit, and (c) is the name link M1 forbids. Record this answer and M1a–M1e under the GO in the issue's ## Comments.
+>
+> M1a: the column is written only where `_price(...)` priced the asset, with exactly the pack technology id. The allowed values are pinned by a whole-set literal. A value outside the set reads unknown and is named on the row, never guessed.
+> M1b: the column survives every copy path the classifier reads after: the netcdf save/load round trip, Save-As, fork creation (create_bundle_fork), the bundle export/import round trip and the private run copy. One test per path on a template project. If a path drops it, fix the path or say why it can't reach the classifier.
+> M1c: template before/after: the objective and headline KPIs are identical, `write_sidecars` is byte-identical per TEMPLATE_META id, and the network differs only by this column (state it in the body). Saved projects' network fingerprints don't move; a newly made project's may, and the body says so. If the column enters `_network_input_fingerprint` or any digest, say whether that is wanted. Being label-only, it should probably be excluded, with a test that changing it leaves the fingerprint unchanged (the review-gk "inert fields" rule).
+> M1d: the fallbacks are as you listed (solar → PV, a battery StorageUnit → BESS, an H2 Generator → fuel cell). A gas asset without the column, including one a user added or a project saved before this change, is unknown: held in a restricted mix and named on the row with a sentence saying how to fix it (re-make from the template, or which value to set). That sentence carries no setting key (UX wording, their call).
+> M1e: if any write path (bulk edit, update_component, the Expert table) can set the column, it runs the same allowed-set validation. Otherwise say that it is read-only in the app.
+
+2026-12-21, GK A (64) answer on F1/F2, recorded verbatim:
+
+> GK A (64) on DC 21 F1/F2: (a) on both, with these conditions. Record them under the GO with M1a–M1e.
+>
+> F1a (hold at 0 as extendable with *_nom_max = 0):
+> - F1a-1: built > 0 → extendable False at the built p_nom. built == 0 → extendable True with p_nom_max = 0 (and e_nom_max = 0 for a Store; for split BESS, both charger and discharger Links as well), and p_nom_min = 0. Any p_nom_min > 0 on a held asset is refused by name. Test each component in both forms, and that the solved *_nom_opt is exactly 0 with zero capex on the row.
+> - F1a-2: a held-at-0 asset is still extendable, so sweep every reader that treats "extendable" as "on offer" or counts a candidate's capacity: the firm-capacity credit and grid_import cap (GK A (38) already counts a branch only when *_nom_max > 0; check the generator side), template_rbd and the RAM/RBD build, readiness, the four-stage BESS table, the planning table's candidate list and plausibility. List each one in the body with how it reads a nom_max-0 asset. Any that would credit it gets a fix and a test. It must read as not offered or 0, never as available capacity.
+> - F1a-3: committable candidates: state how a committable, extendable asset with p_nom_max = 0 behaves in the UC solve on your PyPSA version (no start-up cost or status variable that can be non-zero), and add a test on a committable template candidate held at 0.
+>
+> F2a (offer only the mixes the base can build):
+> - F2a-1: "offered" uses the M1 classifier on the base's saved network, read under the same freshness as create. A candidate held or capped at nom_max 0 in the base does not count as offered.
+> - F2a-2: the 409 `mix_comparison_too_few_offered` names, in user words, the missing candidates and where to turn them on. A named mix that is not offered is refused by name, never run empty. Tests for both.
+> - F2a-3: if the base changes after create so that a fork's mix is no longer offered, that fork reads stale or refused by name at run, through the same staleness path as M11, never ranked on an empty mix.
+> - F2a-4: the body's template before/after shows which mixes a default DC project is offered (expected: scgt_heavy via the genset, and free) and therefore what a default project's create answers: the 409. Say whether the issue's acceptance needs a test project with the CCGT, SCGT and fuel-cell candidates on, and use that project for the ranking test.
