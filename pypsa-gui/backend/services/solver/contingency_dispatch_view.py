@@ -158,7 +158,12 @@ def _event(spec: dict, res: Any, cut: _Cut) -> dict[str, Any]:
         "kind_label": KIND.get(kind, OTHER_KIND),
         "frequency_per_year": _num(spec.get("frequency_per_year")),
         "duration_h": _num(spec.get("duration_h")),
-        **dict(zip(("outaged", "outaged_total"), cut.take(_outaged(_listed(spec.get("outaged")))))),
+        **dict(
+            zip(
+                ("outaged", "outaged_total"),
+                cut.take(_outaged(_listed(spec.get("outaged")))),
+            )
+        ),
         "weight": _num(res.get("weight")),
         "cost": _num(res.get("cost")),
         "covered": _flag(res.get("covered")),
@@ -206,7 +211,9 @@ def _disclosures(scope: Any, time_base_h: float | None) -> dict[str, str | None]
     """The plain sentence for each stored text that is exactly the engine's; None for any other (P7)."""
     scope = scope if isinstance(scope, dict) else {}
     return {
-        k: SENTENCES[k].format(hours=_hours(time_base_h)) if scope.get(k) == ENGINE_TEXTS[k] else None
+        k: SENTENCES[k].format(hours=_hours(time_base_h))
+        if scope.get(k) == ENGINE_TEXTS[k]
+        else None
         for k in SCOPE_TEXTS
     }
 
@@ -218,7 +225,14 @@ def _not_modelled(scope: Any, cut: _Cut) -> list[dict[str, Any]]:
     out = []
     for c in NOT_MODELLED_COMPONENTS:
         names, total = cut.names_total(nm.get(c))
-        out.append({"component": c, "label": NOT_MODELLED_LABELS[c], "names": names, "total": total})
+        out.append(
+            {
+                "component": c,
+                "label": NOT_MODELLED_LABELS[c],
+                "names": names,
+                "total": total,
+            }
+        )
     return out
 
 
@@ -246,7 +260,9 @@ def read(n) -> dict[str, Any]:
         for s in cut.items(specs)
         if isinstance(s, dict)
     ]
-    sources, sources_total = cut.take([x for x in _listed(inputs.get("common_cause")) if isinstance(x, dict)])
+    sources, sources_total = cut.take(
+        [x for x in _listed(inputs.get("common_cause")) if isinstance(x, dict)]
+    )
     sources = [_source(x, cut) for x in sources]
     loads, loads_total = cut.names_total(inputs.get("critical_loads"))
     out = {
@@ -272,7 +288,9 @@ def read(n) -> dict[str, Any]:
         # Every disclosure in full (GK A (63) D7): no summary, no count.
         "scope": _scope(result.get("scope"), cut),
         "not_modelled": _not_modelled(result.get("scope"), cut),
-        "disclosures": _disclosures(result.get("scope"), _num(result.get("time_base_h"))),
+        "disclosures": _disclosures(
+            result.get("scope"), _num(result.get("time_base_h"))
+        ),
     }
     out["truncated"] = cut.truncated
     return out

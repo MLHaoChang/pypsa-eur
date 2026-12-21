@@ -229,7 +229,12 @@ def test_an_empty_record_reads_no_events_and_the_common_cause_sources_as_stored(
     assert (out["on"], out["readable"], out["events"]) == (True, True, [])
     assert out["critical_loads"] == []
     assert out["common_cause"] == [
-        {"group": "g", "beta": 0.1, "members": {"gt1": [1.0, 2.0], "bad": []}, "members_total": 2}
+        {
+            "group": "g",
+            "beta": 0.1,
+            "members": {"gt1": [1.0, 2.0], "bad": []},
+            "members_total": 2,
+        }
     ]
     assert out["normal_cost"] is None
     assert out["scope"] == {
@@ -560,7 +565,15 @@ def test_every_engine_text_has_its_plain_sentence(solved):
 
 @pytest.mark.parametrize(
     "bad",
-    [None, "", "  ", 5, ["x"], "copper plate: no network flows", V.ENGINE_TEXTS["network"] + " "],
+    [
+        None,
+        "",
+        "  ",
+        5,
+        ["x"],
+        "copper plate: no network flows",
+        V.ENGINE_TEXTS["network"] + " ",
+    ],
 )
 def test_any_text_but_the_engines_gets_no_sentence(solved, bad):
     """A changed, partial, padded or non-text disclosure gets None: the page then shows the stored words."""
@@ -579,9 +592,14 @@ def test_the_time_base_sentence_names_the_served_hours(solved):
 
     lead = "Energy figures are over the run's "
     tail = "modelled hours; they are per year only when that is 8,760 h."
-    assert _with(solved, base(8760.0))["disclosures"]["time_base"] == f"{lead}8,760 {tail}"
+    assert (
+        _with(solved, base(8760.0))["disclosures"]["time_base"] == f"{lead}8,760 {tail}"
+    )
     assert _with(solved, base(168.0))["disclosures"]["time_base"] == f"{lead}168 {tail}"
-    assert _with(solved, base(4380.5))["disclosures"]["time_base"] == f"{lead}4,380.50 {tail}"
+    assert (
+        _with(solved, base(4380.5))["disclosures"]["time_base"]
+        == f"{lead}4,380.50 {tail}"
+    )
     for bad in ("8760", float("nan"), None):
         assert _with(solved, base(bad))["disclosures"]["time_base"] == f"{lead}{tail}"
 
@@ -596,7 +614,9 @@ def test_the_shortfall_is_over_the_time_base_as_the_sentence_says(tmp_path_facto
     try:
         n = _site()
         n.snapshot_weightings.loc[:, :] = 42.0  # four snapshots: a 168 h base
-        n.generators.loc["diesel", "p_nom_max"] = 0.0  # nothing to cover with, so the event falls short
+        n.generators.loc["diesel", "p_nom_max"] = (
+            0.0  # nothing to cover with, so the event falls short
+        )
         fn = build_lp_chain(n, _cfg(contingency_scenarios=[GRID_LOSS]), None)
         assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
         assert cd.finish(n) is not None
@@ -620,7 +640,13 @@ def test_each_label_is_what_the_engine_selects(tmp_path_factory):
     under the Link label and an active one never is (P8)."""
     n = _site()
     [imp] = cd.imports(n)
-    n.add("Link", "spare_import", bus0=n.links.at[imp, "bus0"], bus1=n.links.at[imp, "bus1"], p_nom=5)
+    n.add(
+        "Link",
+        "spare_import",
+        bus0=n.links.at[imp, "bus0"],
+        bus1=n.links.at[imp, "bus1"],
+        p_nom=5,
+    )
     n.links.loc["spare_import", ["eh_role", "active"]] = ["grid_import", False]
     n.add("Bus", "heat")
     n.add("Store", "tank", bus="heat", e_nom=1)
@@ -632,7 +658,7 @@ def test_each_label_is_what_the_engine_selects(tmp_path_factory):
 
 
 def test_each_list_counts_its_readable_items_and_shows_at_most_that(solved):
-    """total counts the readable items, before the cap; shown <= total; a malformed member is dropped and not
+    """Total counts the readable items, before the cap; shown <= total; a malformed member is dropped and not
     counted; truncated is True exactly when some list shows fewer than its total (P9)."""
     cap = V.LIST_CAP
 
@@ -641,12 +667,19 @@ def test_each_list_counts_its_readable_items_and_shows_at_most_that(solved):
             bad = [None, 5, ["x"]] if extra_bad else []
             rec["inputs"]["critical_loads"] = [f"c{i}" for i in range(n_loads)] + bad
             rec["inputs"]["common_cause"] = [
-                {"group": "g", "beta": 0.1, "members": {**{f"m{i}": [1, 2] for i in range(n_links)}, 7: [1, 2]}}
+                {
+                    "group": "g",
+                    "beta": 0.1,
+                    "members": {**{f"m{i}": [1, 2] for i in range(n_links)}, 7: [1, 2]},
+                }
             ] * n_links + ([None, "x"] if extra_bad else [])
-            rec["inputs"]["scenarios"][0]["outaged"] = [["Link", f"l{i}"] for i in range(n_links)] + (
-                [["Link"], "x", ["Link", 5]] if extra_bad else []
-            )
-            rec["result"]["scope"][V.NOT_MODELLED] = {"Store": bad, "Link": [f"l{i}" for i in range(n_links)] + bad}
+            rec["inputs"]["scenarios"][0]["outaged"] = [
+                ["Link", f"l{i}"] for i in range(n_links)
+            ] + ([["Link"], "x", ["Link", 5]] if extra_bad else [])
+            rec["result"]["scope"][V.NOT_MODELLED] = {
+                "Store": bad,
+                "Link": [f"l{i}" for i in range(n_links)] + bad,
+            }
 
         return _with(solved, edit)
 
