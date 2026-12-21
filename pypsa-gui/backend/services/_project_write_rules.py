@@ -14,6 +14,10 @@ POST   /api/admin/organizations  none instance administration
 POST   /api/admin/users  none instance administration
 POST   /api/admin/users/{user_id}/resend-set-password  none instance administration
 POST   /api/admin/users/{user_id}/revoke-set-password  none instance administration
+PUT    /api/admin/live-fetch/caps  none live lookup administration (org admin)
+PUT    /api/admin/live-fetch/enabled  none live lookup administration (org admin)
+PUT    /api/admin/live-fetch/hosts  none live lookup administration (org admin)
+PUT    /api/admin/live-fetch/suspended  none live lookup administration, super-admin only
 POST   /api/auth/change-password  none sign-in and account
 POST   /api/auth/forgot-password  none sign-in and account
 POST   /api/auth/login  none sign-in and account

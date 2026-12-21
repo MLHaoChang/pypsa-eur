@@ -77,7 +77,7 @@ The server environment sets these, as `PYPSA_GUI_LIVE_FETCH_BUDGET_<NAME>` (secu
 | `ORG_BYTES` | 250 MB decoded | an org, rolling 24 h |
 | `HOST_INTERVAL` | 2 s | one request per host per interval, across the deployment |
 
-The model never sets them, and the fetch core refuses to start on a value that is not a positive number (the four counts are whole numbers). An org can lower its own org caps (`live_fetch_org_budget`; the route comes with PR4c) but never raise them above these. Every hop reserves one request and its byte cap before its socket opens, and afterwards releases the bytes it did not receive, a failed or cut hop included; its request always stays counted. A release counts only together with its reservation, so it never frees budget once the reservation has left the 24 h window. A refusal for the org's caps names when enough room frees for that hop. The use is stored in the append-only `live_fetch_usage` table, so it holds across workers and restarts. A refusal is `live_fetch_budget_exhausted` or, for the host rate, `live_fetch_rate_limited`; it names the budget and when it resets, and writes an audit row. If the budget state cannot be read, the fetch is refused.
+The model never sets them, and the fetch core refuses to start on a value that is not a positive number (the four counts are whole numbers). An org can lower its own org caps (`live_fetch_org_budget`, through `PUT /api/admin/live-fetch/caps`) but never raise them above these. Every hop reserves one request and its byte cap before its socket opens, and afterwards releases the bytes it did not receive, a failed or cut hop included; its request always stays counted. A release counts only together with its reservation, so it never frees budget once the reservation has left the 24 h window. A refusal for the org's caps names when enough room frees for that hop. The use is stored in the append-only `live_fetch_usage` table, so it holds across workers and restarts. A refusal is `live_fetch_budget_exhausted` or, for the host rate, `live_fetch_rate_limited`; it names the budget and when it resets, and writes an audit row. If the budget state cannot be read, the fetch is refused.
 
 ## Append-only tables and retention
 
@@ -97,8 +97,27 @@ The assistant reaches the fetch core through one tool, `live_fetch_tariff` (`ser
 - **Identity.** The org is the chat's project org, and the acting user must be one of its members. The turn is the user turn and the call is the loop's tool-call id; neither comes from the model.
 - **Turn counter.** The turn id is the session id plus its count of user turns. If that count restarts at a value it has already used (a session reload, say), the turn budget refuses the reused id as already used. That can refuse a fetch wrongly, but it never opens one.
 - **Local mode.** Local mode (desktop, no org) is always refused, because the budget is keyed on the org. The assistant uses the library default ("Live lookup isn't available here").
-- **Links.** A page's links are checked against the allowlist and the org's enabled hosts. Only the ones that pass get a link id. A link id is held in memory, bound to the chat, user and org, used once, and lives 30 minutes. The store holds at most 100 ids per chat, 150 per user, 200 per org and 500 in all; past a cap, that chat's, user's or org's own oldest ids go first. Its URL is checked again when it is fetched. A link issued under one allowlist version is refused (`live_fetch_card_stale`, audited) once the version changes.
+- **Links.** A page's links are checked against the allowlist and the org's enabled hosts. Only the ones that pass get a link id. A link id is held in memory, bound to the chat, user and org, used once, and lives 30 minutes. The store holds at most 100 ids per chat, 150 per user, 200 per org and 500 in all; past a cap, that chat's, user's or org's own oldest ids go first. Past the 500, the oldest id of the org holding the most goes, but only while that org holds more than 100; an org holding 100 or fewer never loses one to another org. If every org is at or under 100, the issuing org's own oldest goes, and an org with none gets no id for that link (it is left out of the result). Its URL is checked again when it is fetched. A link issued under one allowlist version is refused (`live_fetch_card_stale`, audited) once the version changes.
   - **Multi-worker deployments.** A link id issued by one API worker is unknown to the others, and to the same worker after a restart. On another worker the id is refused (`live_fetch_link_refused`) and the user fetches the page again. This fails closed.
 - **What the model sees.** The tool returns only the sandboxed parser's checked output, inside the untrusted-data fence, never the document. Each document string is capped by the parser, and the whole result is capped at 40,000 characters. Nothing is applied to the project.
 - **Parser isolation (issue 19).** The parser child has no netns or seccomp. This is accepted for local and single-tenant use only. Close issue 19 before turning live fetch on for a hosted multi-tenant deployment.
 - **Failed budget release.** A failed release now writes an audit row (decision `aborted`, reason `live_fetch_budget_release_failed`) as well as a log line. It only over-counts the budget.
+
+## Admin routes (PR4c2)
+
+An org admin manages live lookup on the Admin page through `/api/admin/live-fetch` (`routers/live_fetch_admin.py`). The routes are refused in local mode, every write needs the CSRF token, and each route acts on the admin's own org. No chat tool reaches them (`services/not_via_chat.d/`).
+
+| Route | Who | What |
+|---|---|---|
+| `GET /api/admin/live-fetch` | org admin | the three keys (the audit key only as set or not set), the shipped hosts with the org's choice, the caps, and a revision for hosts and caps |
+| `PUT /api/admin/live-fetch/enabled` | org admin | the org key |
+| `PUT /api/admin/live-fetch/suspended` | super-admin | the deployment kill switch, for every org |
+| `PUT /api/admin/live-fetch/hosts` | org admin | the org's subset of the shipped hosts (at most 200 ids) |
+| `PUT /api/admin/live-fetch/caps` | org admin | lower the org's daily requests and bytes; `null` means the deployment's cap |
+| `GET /api/admin/live-fetch/audit` | org admin | the org's audit rows, newest first, `limit` 1–200, paged with `before` and `before_id` |
+
+- **Audited.** Each change writes one audit row with decision `changed`, `switch_key` (`suspended`, `org_enabled`, `org_hosts` or `org_caps`), the actor and the old and new values, in the same transaction as the change. If that row cannot be written, nothing changes (`live_fetch_audit_failed`, 503).
+- **Switching off always works.** Turning the org key off or suspending the deployment is committed first. If its audit row then fails, the switch stays off, the server logs an error naming the actor, org, switch and values, and the response says `audit_failed: true`.
+- **Two admins.** The hosts and caps writes carry the revision from the read they were built on. If the settings changed since, the write is refused with `live_fetch_settings_moved` (409) and changes nothing.
+- **No restart.** Every change takes effect at the fetch core's next check point, including a fetch whose card is already showing.
+- **Stored host no longer shipped.** It stays listed (`stale_host_ids`) until the admin removes it; fetches refuse until then.

@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Admin routes for live lookup: an org admin can turn it on or off, pick its official sources from the shipped list, lower its daily budget and read its audit log, and a super-admin can suspend it for every organization. Every change is audited, and no chat path can change these settings. The Admin page for them follows in a later release.

@@ -302,7 +302,8 @@ class AuditFailed(Exception):
     reason = AUDIT_FAILED
 
 
-DECISIONS = ("attempt", "allowed", "refused", "cut", "aborted")
+# "changed": an admin changed a setting (switch_key names it; live_fetch_admin).
+DECISIONS = ("attempt", "allowed", "refused", "cut", "aborted", "changed")
 
 
 def record(
@@ -370,6 +371,24 @@ def _row(
         egress_mode=fields.pop("egress_mode", "direct"),
         hop=fields.pop("hop", 0),
         **fields,
+    )
+
+
+def changed_row(
+    ctx: Context, key: bytes, switch_key: str, detail: str
+) -> LiveFetchAudit:
+    """An admin's setting change (decision `changed`), for the caller's own
+    transaction, so the change and its row commit together (live_fetch_admin)."""
+    return _row(
+        ctx,
+        "changed",
+        key,
+        uuid.uuid4(),
+        None,
+        None,
+        None,
+        None,
+        {"switch_key": switch_key, "detail": detail[:200]},
     )
 
 
