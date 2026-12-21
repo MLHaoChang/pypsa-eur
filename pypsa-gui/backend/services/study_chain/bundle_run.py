@@ -56,11 +56,12 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from services import project_meta
-from services.solve_queue import KIND_SCENARIO_BUNDLE as KIND
+from services.solve_queue import KIND_MIX_COMPARISON, KIND_SCENARIO_BUNDLE
 from services.study_chain import bundle as B
 from services.study_chain.bundle_chain import StepAborted, StepRefused, run_fork
 
@@ -83,6 +84,110 @@ FORK_DELETED = "fork_deleted"
 DONE_WITH_FAILURES = "done_with_failures"
 
 
+# ── the families ───────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Family:
+    """What differs between two sets of forks run on this one lifecycle: the
+    scenario bundle (DC chain 31) and the mix comparison (DC chain 21). Every
+    rule above (one lock, RUN-NEVER-ORPHANED-1, one job queued at a time) is
+    the same for both; only the index's key, the job kind, the error-kind
+    prefix, the words and the override blocks differ."""
+
+    meta_key: str
+    kind: str
+    #: Error-kind prefix: ``<code>_missing``, ``<code>_running`` and so on.
+    code: str
+    #: The set and one fork in the user's words ("bundle", "future").
+    noun: str
+    fork_noun: str
+    plural: str
+    #: The log prefix.
+    log: str
+    missing: str
+    exists: str
+    distinct: str
+    separator: str
+    #: ``(slot, overrides) -> description`` of a new fork.
+    describe: Callable[[int, Mapping], str]
+    #: ``(forks_raw, base_dir, base_name) -> override blocks`` at create;
+    #: raises ``BundleError`` naming every problem.
+    blocks: Callable[[Any, Any, str], list[dict]]
+    #: ``(raw, base_dir) -> overrides`` for one fork's edit.
+    validate: Callable[[Any, Any], dict]
+
+
+def _bundle_blocks(forks_raw: Any, base_dir, base_name: str) -> list[dict]:
+    members = B.member_ids(base_dir)
+    blocks = (
+        B.check_forks(forks_raw, members)
+        if forks_raw is not None
+        else B.default_fork_overrides(members)
+    )
+    if any(B.STRESS_MEMBER in b for b in blocks):
+        _check_bundle(base_dir, base_name)
+    return blocks
+
+
+def _mix_blocks(forks_raw: Any, base_dir, base_name: str) -> list[dict]:
+    from services.study_chain import mix as M
+
+    return M.forks_for(forks_raw, M.offered_on_disk(base_dir))
+
+
+def _mix_validate(raw: Any, base_dir) -> dict:
+    from services.study_chain import mix as M
+
+    return M.validate_overrides(raw)
+
+
+def _mix_describe(slot: int, overrides: Mapping) -> str:
+    from services.study_chain import mix as M
+
+    return f"Mix comparison {slot}: {M.label(overrides.get(B.CANDIDATE_MIX))}"
+
+
+SCENARIO = Family(
+    meta_key=B.META_KEY,
+    kind=KIND_SCENARIO_BUNDLE,
+    code="scenario_bundle",
+    noun="bundle",
+    fork_noun="future",
+    plural="futures",
+    log="scenario bundle",
+    missing="The three futures have not been made for this project yet.",
+    exists="This project already has its three futures. Delete them first.",
+    distinct="the three forks must differ in their overrides",
+    separator="-future-",
+    describe=lambda slot, ov: f"Scenario bundle future {slot}: {_summary(ov)}",
+    blocks=_bundle_blocks,
+    validate=lambda raw, base_dir: B.validate_overrides(raw, B.member_ids(base_dir)),
+)
+MIX = Family(
+    meta_key=B.MIX_META_KEY,
+    kind=KIND_MIX_COMPARISON,
+    code="mix_comparison",
+    noun="mix comparison",
+    fork_noun="mix",
+    plural="mixes",
+    log="mix comparison",
+    missing="The candidate mixes have not been made for this project yet.",
+    exists="This project already has its candidate mixes. Delete them first.",
+    distinct="the forks must hold different mixes",
+    separator="-mix-",
+    describe=_mix_describe,
+    blocks=_mix_blocks,
+    validate=_mix_validate,
+)
+FAMILIES = (SCENARIO, MIX)
+_BY_KIND = {f.kind: f for f in FAMILIES}
+
+
+def _family(job) -> Family:
+    return _BY_KIND.get(getattr(job, "kind", None), SCENARIO)
+
+
 def _deleted_step(name: str) -> dict:
     return {
         "status": "failed",
@@ -98,16 +203,21 @@ def _now() -> str:
 # ── the index ──────────────────────────────────────────────────────────────
 
 
-def read(base_dir) -> dict | None:
+def read(base_dir, fam: Family = SCENARIO) -> dict | None:
     """The base's index, None when it has none; BundleError 409 when it
     cannot be read (unreadable is never absent, GK B 4)."""
-    idx, problem = B.read_index(base_dir)
+    idx, problem = B.read_index(base_dir, fam.meta_key)
     if problem:
-        raise B.BundleError("scenario_bundle_unreadable", problem, 409)
+        raise B.BundleError(f"{fam.code}_unreadable", problem, 409)
     return idx
 
 
-def _update(base_dir, bundle_id: str, change: Callable[[dict], None]) -> dict | None:
+def _update(
+    base_dir,
+    bundle_id: str,
+    change: Callable[[dict], None],
+    fam: Family = SCENARIO,
+) -> dict | None:
     """Apply ``change`` to the index when it is still ``bundle_id``'s; the new
     index, or None (nothing written) when it is gone or another's."""
     out: dict = {}
@@ -115,7 +225,7 @@ def _update(base_dir, bundle_id: str, change: Callable[[dict], None]) -> dict | 
     def write(cur: Any) -> Any:
         if (
             not isinstance(cur, Mapping)
-            or B.index_problems(cur)
+            or B.index_problems(cur, fam.meta_key)
             or cur.get("bundle_id") != bundle_id
         ):
             return cur
@@ -125,7 +235,7 @@ def _update(base_dir, bundle_id: str, change: Callable[[dict], None]) -> dict | 
         return new
 
     try:
-        project_meta.update_key(base_dir, B.META_KEY, write)
+        project_meta.update_key(base_dir, fam.meta_key, write)
     except FileNotFoundError:
         return None
     return out.get("idx")
@@ -169,21 +279,16 @@ def _check_bundle(base_dir, name: str) -> None:
         ) from exc
 
 
-def create(db, user_id, base_row, forks_raw: list | None = None) -> dict:
+def create(
+    db, user_id, base_row, forks_raw: list | None = None, fam: Family = SCENARIO
+) -> dict:
     """Make the bundle's three forks and its index (module docstring)."""
     from services import project_registry
     from services.atomic_io import atomic_write_text
     from services.study import forks as F
 
     base_dir = project_registry.project_dir(base_row)
-    members = B.member_ids(base_dir)
-    blocks = (
-        B.check_forks(forks_raw, members)
-        if forks_raw is not None
-        else B.default_fork_overrides(members)
-    )
-    if any(B.STRESS_MEMBER in b for b in blocks):
-        _check_bundle(base_dir, base_row.name)
+    blocks = fam.blocks(forks_raw, base_dir, base_row.name)
     bundle_id = uuid.uuid4().hex[:12]
     with project_meta.locked(base_dir):
         path = project_meta.meta_path(base_dir)
@@ -193,25 +298,21 @@ def create(db, user_id, base_row, forks_raw: list | None = None) -> dict:
             meta = {}
         except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
             raise B.BundleError(
-                "scenario_bundle_unreadable", "the base's metadata cannot be read", 409
+                f"{fam.code}_unreadable", "the base's metadata cannot be read", 409
             ) from exc
         if not isinstance(meta, dict):
             raise B.BundleError(
-                "scenario_bundle_unreadable",
+                f"{fam.code}_unreadable",
                 "the base's metadata is not an object",
                 409,
             )
-        cur = meta.get(B.META_KEY)
+        cur = meta.get(fam.meta_key)
         if cur is not None:
-            found = B.index_problems(cur)
+            found = B.index_problems(cur, fam.meta_key)
             if found:
-                raise B.BundleError("scenario_bundle_unreadable", found[0], 409)
-            raise B.BundleError(
-                "scenario_bundle_exists",
-                "This project already has its three futures. Delete them first.",
-                409,
-            )
-        meta[B.META_KEY] = {
+                raise B.BundleError(f"{fam.code}_unreadable", found[0], 409)
+            raise B.BundleError(f"{fam.code}_exists", fam.exists, 409)
+        meta[fam.meta_key] = {
             "schema_version": B.SCHEMA_VERSION,
             "bundle_id": bundle_id,
             "status": "creating",
@@ -229,7 +330,8 @@ def create(db, user_id, base_row, forks_raw: list | None = None) -> dict:
                 bundle_id=bundle_id,
                 slot=slot,
                 overrides=overrides,
-                description=f"Scenario bundle future {slot}: {_summary(overrides)}",
+                description=fam.describe(slot, overrides),
+                separator=fam.separator,
             )
             made.append(row)
         entries = [
@@ -241,11 +343,11 @@ def create(db, user_id, base_row, forks_raw: list | None = None) -> dict:
             idx["status"] = "ready"
             idx["forks"] = entries
 
-        idx = _update(base_dir, bundle_id, ready)
+        idx = _update(base_dir, bundle_id, ready, fam)
         if idx is None:
             raise B.BundleError(
-                "scenario_bundle_unreadable",
-                "the bundle index was changed while it was made",
+                f"{fam.code}_unreadable",
+                f"the {fam.noun} index was changed while it was made",
                 409,
             )
         return idx
@@ -257,14 +359,15 @@ def create(db, user_id, base_row, forks_raw: list | None = None) -> dict:
                 )
             except Exception:  # noqa: BLE001 - logged; the claim still goes
                 logger.exception(
-                    "scenario bundle: fork %s not removed after a failed create",
+                    "%s: fork %s not removed after a failed create",
+                    fam.log,
                     row.name,
                 )
-        _drop(base_dir, bundle_id)
+        _drop(base_dir, bundle_id, fam)
         raise
 
 
-def _drop(base_dir, bundle_id: str) -> None:
+def _drop(base_dir, bundle_id: str, fam: Family = SCENARIO) -> None:
     def write(cur: Any) -> Any:
         return (
             None
@@ -273,12 +376,12 @@ def _drop(base_dir, bundle_id: str) -> None:
         )
 
     try:
-        project_meta.update_key(base_dir, B.META_KEY, write)
+        project_meta.update_key(base_dir, fam.meta_key, write)
     except Exception:  # noqa: BLE001
-        logger.exception("scenario bundle: claim %s not dropped", bundle_id)
+        logger.exception("%s: claim %s not dropped", fam.log, bundle_id)
 
 
-def delete(db, base_row) -> dict:
+def delete(db, base_row, fam: Family = SCENARIO) -> dict:
     """Delete the bundle: its forks, then its index. 409 while it runs, or
     while a fork cannot be deleted (it is solving, or a project was branched
     from it). Forks already deleted stay deleted."""
@@ -287,16 +390,12 @@ def delete(db, base_row) -> dict:
 
     base_dir = project_registry.project_dir(base_row)
     with _LOCK:  # the check and the deletes are one step against a start
-        idx = _settle(base_dir)
+        idx = _settle(base_dir, fam)
         if idx is None:
-            raise B.BundleError(
-                "scenario_bundle_missing",
-                "The three futures have not been made for this project yet.",
-                404,
-            )
+            raise B.BundleError(f"{fam.code}_missing", fam.missing, 404)
         if (idx.get("run") or {}).get("status") == "running":
             raise B.BundleError(
-                "scenario_bundle_running", "the bundle is running; stop it first", 409
+                f"{fam.code}_running", f"the {fam.noun} is running; stop it first", 409
             )
         for row in F.bundle_forks(db, base_row, idx["bundle_id"]):
             try:
@@ -305,11 +404,13 @@ def delete(db, base_row) -> dict:
                 )
             except F.ForkError as exc:
                 raise B.BundleError(exc.code, exc.message, 409) from exc
-        _drop(base_dir, idx["bundle_id"])
+        _drop(base_dir, idx["bundle_id"], fam)
     return {"deleted": [f["name"] for f in idx.get("forks", [])]}
 
 
-def set_overrides(db, base_row, slot: int, raw: Any) -> dict:
+def set_overrides(
+    db, base_row, slot: int, raw: Any, fam: Family = SCENARIO
+) -> dict:
     """Replace one fork's overrides, checked as at create (the same bounds on
     every write path, OFFERED-FIELD-BOUNDS-1). A block equal to the fork's
     own is no change: nothing is written, so nothing goes out of date. 409
@@ -318,37 +419,32 @@ def set_overrides(db, base_row, slot: int, raw: Any) -> dict:
 
     base_dir = project_registry.project_dir(base_row)
     with _LOCK:
-        idx = _settle(base_dir)
+        idx = _settle(base_dir, fam)
         if idx is None:
-            raise B.BundleError(
-                "scenario_bundle_missing",
-                "The three futures have not been made for this project yet.",
-                404,
-            )
+            raise B.BundleError(f"{fam.code}_missing", fam.missing, 404)
         if (idx.get("run") or {}).get("status") == "running":
             raise B.BundleError(
-                "scenario_bundle_running", "the bundle is running; stop it first", 409
+                f"{fam.code}_running", f"the {fam.noun} is running; stop it first", 409
             )
         fork = next((f for f in idx["forks"] if f["slot"] == slot), None)
         if fork is None:
             raise B.BundleError(
-                "scenario_bundle_fork_missing", f"the bundle has no future {slot}", 404
+                f"{fam.code}_fork_missing",
+                f"the {fam.noun} has no {fam.fork_noun} {slot}",
+                404,
             )
-        overrides = B.validate_overrides(raw, B.member_ids(base_dir))
+        overrides = fam.validate(raw, base_dir)
         others = [
             tuple(sorted(f["overrides"].items()))
             for f in idx["forks"]
             if f["slot"] != slot
         ]
         if tuple(sorted(overrides.items())) in others:
-            raise B.BundleError(
-                "scenario_bundle_forks_not_distinct",
-                "the three forks must differ in their overrides",
-            )
+            raise B.BundleError(f"{fam.code}_forks_not_distinct", fam.distinct)
         row = _fork_by_id(db, fork, idx["bundle_id"], str(base_row.id))
         if row is None:
             raise B.BundleError(
-                "scenario_bundle_fork_missing",
+                f"{fam.code}_fork_missing",
                 f"the fork '{fork['name']}' is gone",
                 409,
             )
@@ -356,7 +452,7 @@ def set_overrides(db, base_row, slot: int, raw: Any) -> dict:
         own, problem = B.read_overrides(fork_dir)
         if problem:  # unreadable is never overwritten (GK B 4, GK B (83) 3)
             raise B.BundleError(
-                "scenario_bundle_unreadable",
+                f"{fam.code}_unreadable",
                 f"the fork '{fork['name']}' overrides cannot be read: {problem}",
                 409,
             )
@@ -369,18 +465,24 @@ def set_overrides(db, base_row, slot: int, raw: Any) -> dict:
                 if f["slot"] == slot:
                     f["overrides"] = dict(overrides)
 
-        return _update(base_dir, idx["bundle_id"], change) or read(base_dir)
+        return _update(base_dir, idx["bundle_id"], change, fam) or read(base_dir, fam)
 
 
 def forget_fork(base_dir, fork_id: str) -> None:
-    """Remove a deleted fork from the base's index (GK A C8). A running run
-    marks the fork's waiting step failed by name (GK B 1), and its chain
-    goes on to the next fork."""
+    """Remove a deleted fork from the base's index of every family (GK A C8).
+    A running run marks the fork's waiting step failed by name (GK B 1), and
+    its chain goes on to the next fork."""
+    for fam in FAMILIES:
+        _forget_fork(base_dir, fork_id, fam)
+
+
+def _forget_fork(base_dir, fork_id: str, fam: Family) -> None:
     with _LOCK:
-        idx, problem = B.read_index(base_dir)
+        idx, problem = B.read_index(base_dir, fam.meta_key)
         if problem:
             logger.warning(
-                "scenario bundle: fork %s not removed from %s: %s",
+                "%s: fork %s not removed from %s: %s",
+                fam.log,
                 fork_id,
                 base_dir,
                 problem,
@@ -399,7 +501,7 @@ def forget_fork(base_dir, fork_id: str) -> None:
                 if steps.get(str(f["slot"]), {}).get("status") in (None, "queued"):
                     steps[str(f["slot"])] = _deleted_step(f["name"])
 
-        _update(base_dir, idx["bundle_id"], change)
+        _update(base_dir, idx["bundle_id"], change, fam)
 
 
 # ── the run ────────────────────────────────────────────────────────────────
@@ -421,6 +523,7 @@ def _enqueue(
     base_dir: str,
     run_id: str,
     user_id=None,
+    fam: Family = SCENARIO,
 ):
     from services import solve_queue as sq
 
@@ -432,7 +535,7 @@ def _enqueue(
             {"run_id": run_id, "base_dir": str(base_dir), "slot": fork["slot"]}
         ),
         enqueued_by_user_id=user_id,
-        kind=KIND,
+        kind=fam.kind,
     )
 
 
@@ -445,7 +548,13 @@ def _stopped(run: dict, *, status: str, reason: str | None) -> None:
 
 
 def _stop(
-    base_dir, bundle_id: str, run_id: str, *, status: str, reason: str | None
+    base_dir,
+    bundle_id: str,
+    run_id: str,
+    *,
+    status: str,
+    reason: str | None,
+    fam: Family = SCENARIO,
 ) -> dict | None:
     def change(idx: dict) -> None:
         run = idx.get("run") or {}
@@ -453,10 +562,10 @@ def _stop(
             return
         _stopped(run, status=status, reason=reason)
 
-    return _update(base_dir, bundle_id, change)
+    return _update(base_dir, bundle_id, change, fam)
 
 
-def settle(base_dir, *, wait: bool = True) -> dict | None:
+def settle(base_dir, *, wait: bool = True, fam: Family = SCENARIO) -> dict | None:
     """The index, after stopping a running run whose current job is gone.
 
     Under ``_LOCK``, so it never reads a run between ``start``'s record and
@@ -465,23 +574,23 @@ def settle(base_dir, *, wait: bool = True) -> dict | None:
     next read that gets the lock settles. Writes only when it stops the
     run."""
     if not _LOCK.acquire(blocking=wait):
-        return peek(base_dir)
+        return peek(base_dir, fam)
     try:
-        return _settle(base_dir)
+        return _settle(base_dir, fam)
     finally:
         _LOCK.release()
 
 
-def peek(base_dir) -> dict | None:
+def peek(base_dir, fam: Family = SCENARIO) -> dict | None:
     """The index as ``settle`` would leave it, computed and never written
     (GK B c): a run whose job is gone reads ``interrupted`` even while
     ``_LOCK`` is busy. A run with no job id yet is a ``start`` holding the
     lock, so it reads as it is."""
-    idx = read(base_dir)
+    idx = read(base_dir, fam)
     run = (idx or {}).get("run") or {}
     if run.get("status") != "running" or not run.get("job_id"):
         return idx
-    verdict = _verdict(run)
+    verdict = _verdict(run, fam)
     if verdict is None:
         return idx
     shown = copy.deepcopy(idx)
@@ -489,7 +598,7 @@ def peek(base_dir) -> dict | None:
     return shown
 
 
-def _verdict(run: Mapping) -> tuple[str, str] | None:
+def _verdict(run: Mapping, fam: Family = SCENARIO) -> tuple[str, str] | None:
     """(status, reason) to stop a running ``run`` with, None while its job
     still moves it. Reads only: the job table and ``_PENDING``."""
     from services import solve_queue as sq
@@ -505,7 +614,7 @@ def _verdict(run: Mapping) -> tuple[str, str] | None:
             return None  # cleared from the queue; its chain is still to come
         return "interrupted", _GONE_REASON
     if state == "interrupted":
-        return "interrupted", "the app restarted while the bundle ran"
+        return "interrupted", f"the app restarted while the {fam.noun} ran"
     if state == "aborted":
         return "aborted", _GONE_REASON
     if state in ("completed", "failed") and job_id not in _PENDING:
@@ -513,23 +622,25 @@ def _verdict(run: Mapping) -> tuple[str, str] | None:
     return None
 
 
-def _settle(base_dir) -> dict | None:
+def _settle(base_dir, fam: Family = SCENARIO) -> dict | None:
     """``settle`` with ``_LOCK`` held."""
-    idx = read(base_dir)
+    idx = read(base_dir, fam)
     run = (idx or {}).get("run") or {}
     if run.get("status") != "running":
         return idx
-    verdict = _verdict(run)
+    verdict = _verdict(run, fam)
     if verdict is None:
         return idx
     status, reason = verdict
-    got = _stop(base_dir, idx["bundle_id"], run["run_id"], status=status, reason=reason)
+    got = _stop(
+        base_dir, idx["bundle_id"], run["run_id"], status=status, reason=reason, fam=fam
+    )
     if got is not None and status == "interrupted":
-        _fail_attempts(got, run)
-    return got or read(base_dir)
+        _fail_attempts(got, run, fam)
+    return got or read(base_dir, fam)
 
 
-def _fail_attempts(idx: Mapping, run: Mapping) -> None:
+def _fail_attempts(idx: Mapping, run: Mapping, fam: Family = SCENARIO) -> None:
     """Mark the current fork's running stages failed: the process that ran
     them is gone (GK A C5). Logged, never raised: the run is stopped."""
     from db import session as _db
@@ -552,33 +663,29 @@ def _fail_attempts(idx: Mapping, run: Mapping) -> None:
                 )
     except Exception:  # noqa: BLE001
         logger.exception(
-            "scenario bundle: running stages of %s not marked failed", fork["name"]
+            "%s: running stages of %s not marked failed", fam.log, fork["name"]
         )
 
 
-def start(db, user_id, base_row) -> dict:
+def start(db, user_id, base_row, fam: Family = SCENARIO) -> dict:
     """Record a run and queue its first fork; the index. 409 while one runs,
     while the bundle is being made, or when a fork is gone or busy."""
     from services import project_registry
 
     base_dir = project_registry.project_dir(base_row)
     with _LOCK:
-        idx = _settle(base_dir)
+        idx = _settle(base_dir, fam)
         if idx is None:
-            raise B.BundleError(
-                "scenario_bundle_missing",
-                "The three futures have not been made for this project yet.",
-                404,
-            )
+            raise B.BundleError(f"{fam.code}_missing", fam.missing, 404)
         if idx.get("status") != "ready":
             raise B.BundleError(
-                "scenario_bundle_not_ready", "the bundle is still being made", 409
+                f"{fam.code}_not_ready", f"the {fam.noun} is still being made", 409
             )
         prev = idx.get("run")
         if (prev or {}).get("status") == "running":
             raise B.BundleError(
-                "scenario_bundle_running",
-                "the bundle is already running; wait for it or stop it",
+                f"{fam.code}_running",
+                f"the {fam.noun} is already running; wait for it or stop it",
                 409,
             )
         forks = idx["forks"]
@@ -586,8 +693,8 @@ def start(db, user_id, base_row) -> dict:
         gone = [f["name"] for f, r in zip(forks, rows) if r is None]
         if gone or not forks:
             raise B.BundleError(
-                "scenario_bundle_fork_missing",
-                f"the bundle's forks are gone: {', '.join(gone) or 'all'}; delete the bundle and make it again",
+                f"{fam.code}_fork_missing",
+                f"the {fam.noun}'s forks are gone: {', '.join(gone) or 'all'}; delete the {fam.noun} and make it again",
                 409,
             )
         run_id = uuid.uuid4().hex[:12]
@@ -602,7 +709,7 @@ def start(db, user_id, base_row) -> dict:
         }
         # The run is written before its job is queued, so the job finds it;
         # `_LOCK` keeps `settle` off it until the job's id is written.
-        _update(base_dir, idx["bundle_id"], lambda i: i.__setitem__("run", run))
+        _update(base_dir, idx["bundle_id"], lambda i: i.__setitem__("run", run), fam)
         try:
             job, created = _enqueue(
                 forks[0],
@@ -611,14 +718,19 @@ def start(db, user_id, base_row) -> dict:
                 base_dir=base_dir,
                 run_id=run_id,
                 user_id=user_id,
+                fam=fam,
             )
         except BaseException:
-            _update(base_dir, idx["bundle_id"], lambda i: i.__setitem__("run", prev))
+            _update(
+                base_dir, idx["bundle_id"], lambda i: i.__setitem__("run", prev), fam
+            )
             raise
         if not created:
-            _update(base_dir, idx["bundle_id"], lambda i: i.__setitem__("run", prev))
+            _update(
+                base_dir, idx["bundle_id"], lambda i: i.__setitem__("run", prev), fam
+            )
             raise B.BundleError(
-                "scenario_bundle_fork_busy",
+                f"{fam.code}_fork_busy",
                 f"'{forks[0]['name']}' already has a {job.kind} job {job.status}; wait for it or stop it",
                 409,
             )
@@ -626,15 +738,16 @@ def start(db, user_id, base_row) -> dict:
             base_dir,
             idx["bundle_id"],
             lambda i: i["run"].__setitem__("job_id", str(job.id)),
-        ) or read(base_dir)
+            fam,
+        ) or read(base_dir, fam)
 
 
-def abort(base_dir) -> dict | None:
+def abort(base_dir, fam: Family = SCENARIO) -> dict | None:
     """Stop the running run and abort its job; None when nothing runs."""
     from services import solve_queue as sq
 
     with _LOCK:
-        idx = read(base_dir)
+        idx = read(base_dir, fam)
         run = (idx or {}).get("run") or {}
         if run.get("status") != "running":
             return None
@@ -644,6 +757,7 @@ def abort(base_dir) -> dict | None:
             run["run_id"],
             status="aborted",
             reason="stopped",
+            fam=fam,
         )
     try:
         sq.solve_queue.abort(uuid.UUID(run.get("job_id") or ""))
@@ -652,14 +766,14 @@ def abort(base_dir) -> dict | None:
     return got
 
 
-def _current(base_dir, spec: Mapping) -> tuple[dict, dict] | None:
+def _current(
+    base_dir, spec: Mapping, fam: Family = SCENARIO
+) -> tuple[dict, dict] | None:
     """(index, run) when the job's run is the base's running run on its slot."""
     try:
-        idx = read(base_dir)
+        idx = read(base_dir, fam)
     except B.BundleError:
-        logger.warning(
-            "scenario bundle: index of %s unreadable", base_dir, exc_info=True
-        )
+        logger.warning("%s: index of %s unreadable", fam.log, base_dir, exc_info=True)
         return None
     run = (idx or {}).get("run") or {}
     if run.get("run_id") != spec.get("run_id") or run.get("status") != "running":
@@ -669,20 +783,23 @@ def _current(base_dir, spec: Mapping) -> tuple[dict, dict] | None:
     return idx, run
 
 
-def _set_step(base_dir, bundle_id: str, run_id: str, slot: int, **values) -> None:
+def _set_step(
+    base_dir, bundle_id: str, run_id: str, slot: int, fam: Family = SCENARIO, **values
+) -> None:
     def change(idx: dict) -> None:
         run = idx.get("run") or {}
         if run.get("run_id") == run_id:
             run["steps"].setdefault(str(slot), {}).update(values)
 
-    _update(base_dir, bundle_id, change)
+    _update(base_dir, bundle_id, change, fam)
 
 
 def run_queued(job, stop_event: threading.Event, *, solve=None) -> str:
     """The queue's runner body for one fork; the queue status for the job."""
     spec = _spec(job)
+    fam = _family(job)
     base_dir = spec.get("base_dir")
-    got = _current(base_dir, spec) if base_dir else None
+    got = _current(base_dir, spec, fam) if base_dir else None
     if got is None or not job.storage_dir:
         return "aborted"  # superseded, stopped, or the base is gone
     idx, run = got
@@ -692,29 +809,30 @@ def run_queued(job, stop_event: threading.Event, *, solve=None) -> str:
         # Deleted after its job was queued, perhaps past the delete route's
         # checks (GK B d): never run on an orphaned folder.
         name = (fork or {}).get("name") or str(job.project_id)
-        _set_step(base_dir, bid, rid, slot, **_deleted_step(name))
+        _set_step(base_dir, bid, rid, slot, fam, **_deleted_step(name))
         return "failed"
-    _set_step(base_dir, bid, rid, slot, status="running", job_id=str(job.id))
+    _set_step(base_dir, bid, rid, slot, fam, status="running", job_id=str(job.id))
     try:
         notes = run_fork(job.storage_dir, job.project_id, rid, stop_event, solve=solve)
     except StepAborted:
-        _set_step(base_dir, bid, rid, slot, status="stopped")
+        _set_step(base_dir, bid, rid, slot, fam, status="stopped")
         return "aborted"
     except StepRefused as exc:
-        _set_step(base_dir, bid, rid, slot, status="failed", reason=exc.reason)
+        _set_step(base_dir, bid, rid, slot, fam, status="failed", reason=exc.reason)
         return "failed"
     except Exception:  # noqa: BLE001 - recorded; the chain goes on to the next fork
-        logger.exception("scenario bundle: fork %s failed", job.project_id)
+        logger.exception("%s: fork %s failed", fam.log, job.project_id)
         _set_step(
             base_dir,
             bid,
             rid,
             slot,
+            fam,
             status="failed",
             reason="the fork stopped on an internal error",
         )
         return "failed"
-    _set_step(base_dir, bid, rid, slot, status="done", notes=notes)
+    _set_step(base_dir, bid, rid, slot, fam, status="done", notes=notes)
     return "completed"
 
 
@@ -741,8 +859,9 @@ def _chain(job) -> None:
     from services import project_registry
 
     spec = _spec(job)
+    fam = _family(job)
     base_dir = spec.get("base_dir")
-    got = _current(base_dir, spec) if base_dir else None
+    got = _current(base_dir, spec, fam) if base_dir else None
     if got is None:
         return
     idx, run = got
@@ -753,7 +872,7 @@ def _chain(job) -> None:
             row = _fork_by_id(db, fork, bid)
             if row is None:
                 _set_step(
-                    base_dir, bid, rid, fork["slot"], **_deleted_step(fork["name"])
+                    base_dir, bid, rid, fork["slot"], fam, **_deleted_step(fork["name"])
                 )
                 continue
             # The slot first: with more than one dispatcher the next job can
@@ -765,7 +884,7 @@ def _chain(job) -> None:
                 if r.get("run_id") == rid and r.get("status") == "running":
                     r["slot"] = slot
 
-            now = (_update(base_dir, bid, to_slot) or {}).get("run") or {}
+            now = (_update(base_dir, bid, to_slot, fam) or {}).get("run") or {}
             if (now.get("run_id"), now.get("status")) != (rid, "running"):
                 return  # stopped, or replaced by a new run, meanwhile
             nxt, created = _enqueue(
@@ -775,6 +894,7 @@ def _chain(job) -> None:
                 base_dir=base_dir,
                 run_id=rid,
                 user_id=job.enqueued_by_user_id,
+                fam=fam,
             )
             if not created:
                 _stop(
@@ -782,7 +902,8 @@ def _chain(job) -> None:
                     bid,
                     rid,
                     status="aborted",
-                    reason=f"another job of '{fork['name']}' was queued while the bundle ran",
+                    reason=f"another job of '{fork['name']}' was queued while the {fam.noun} ran",
+                    fam=fam,
                 )
                 return
 
@@ -795,9 +916,9 @@ def _chain(job) -> None:
                 ):
                     r["job_id"] = jid
 
-            _update(base_dir, bid, moved)
+            _update(base_dir, bid, moved, fam)
             return
-    _finish(base_dir, bid, rid)
+    _finish(base_dir, bid, rid, fam)
 
 
 def _fork_by_id(db, fork: Mapping, bundle_id: str, base_id: str | None = None):
@@ -835,7 +956,7 @@ def _fork_present(fork: Mapping | None, bundle_id: str, storage_dir) -> bool:
     return fork_dir.is_dir() and fork_dir.resolve() == Path(storage_dir).resolve()
 
 
-def _finish(base_dir, bundle_id: str, run_id: str) -> None:
+def _finish(base_dir, bundle_id: str, run_id: str, fam: Family = SCENARIO) -> None:
     def change(idx: dict) -> None:
         run = idx.get("run") or {}
         if run.get("run_id") != run_id or run.get("status") != "running":
@@ -846,7 +967,9 @@ def _finish(base_dir, bundle_id: str, run_id: str) -> None:
         run.update(
             status=DONE_WITH_FAILURES if failed else "done",
             finished_at=_now(),
-            reason=(f"futures {', '.join(failed)} did not finish" if failed else None),
+            reason=(
+                f"{fam.plural} {', '.join(failed)} did not finish" if failed else None
+            ),
             failed=[
                 {
                     "slot": int(s),
@@ -858,14 +981,17 @@ def _finish(base_dir, bundle_id: str, run_id: str) -> None:
             ],
         )
 
-    _update(base_dir, bundle_id, change)
+    _update(base_dir, bundle_id, change, fam)
 
 
 def job_cancelled(job) -> None:
     """The queue cancelled this fork's job before it ran: stop the run."""
     spec = _spec(job)
+    fam = _family(job)
     with _LOCK:
-        got = _current(spec.get("base_dir"), spec) if spec.get("base_dir") else None
+        got = (
+            _current(spec.get("base_dir"), spec, fam) if spec.get("base_dir") else None
+        )
         if not got:
             return
         _stop(
@@ -874,18 +1000,21 @@ def job_cancelled(job) -> None:
             got[1]["run_id"],
             status="aborted",
             reason=_GONE_REASON,
+            fam=fam,
         )
 
 
 def chain_failed(job) -> None:
     """`chain` raised: no next fork will be queued, so stop the run."""
     spec = _spec(job)
+    fam = _family(job)
     with _LOCK:
         try:
-            idx = read(spec.get("base_dir")) if spec.get("base_dir") else None
+            idx = read(spec.get("base_dir"), fam) if spec.get("base_dir") else None
         except B.BundleError:
             logger.warning(
-                "scenario bundle: run of job %s not stopped, its index is unreadable",
+                "%s: run of job %s not stopped, its index is unreadable",
+                fam.log,
                 job.id,
                 exc_info=True,
             )
@@ -898,4 +1027,5 @@ def chain_failed(job) -> None:
                 run["run_id"],
                 status="aborted",
                 reason=_UNQUEUED_REASON,
+                fam=fam,
             )

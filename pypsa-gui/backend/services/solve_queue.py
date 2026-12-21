@@ -166,11 +166,14 @@ KIND_IC_SENSITIVITY = "ic_sensitivity"
 # and the fork's slot ride as `solver_config_json`; the next fork is queued
 # when this one has finished, as the sensitivities chain.
 KIND_SCENARIO_BUNDLE = "scenario_bundle"
+# One fork of a mix comparison (DC chain 21): the same lifecycle and runner as
+# the scenario bundle (`bundle_run.Family`), under its own index and kind.
+KIND_MIX_COMPARISON = "mix_comparison"
 KINDS = (KIND_SOLVE, KIND_GRIDSPINE, KIND_CAMPUS, KIND_PROFILE_GEN, KIND_BLENDER_SCENE,
-         KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE)
+         KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON)
 # Kinds that are steps of a chained run, not runs of their project: they
 # record no run evidence (business-case 20, GK B (80) C1).
-_CHAINED_KINDS = (KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE)
+_CHAINED_KINDS = (KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON)
 
 # Any other kind is refused, never run as a solve (SC-00 N, decision D04): a
 # kind added by a later build, or a corrupt row, must not fall through to
@@ -1169,7 +1172,7 @@ class SolveQueue:
             self._run_blender_scene_job(job)
         elif job.kind == KIND_IC_SENSITIVITY:
             self._run_ic_sensitivity_job(job)
-        elif job.kind == KIND_SCENARIO_BUNDLE:
+        elif job.kind in (KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON):
             self._run_scenario_bundle_job(job)
         elif job.kind == KIND_SOLVE:
             self._run_solve_job(job)
