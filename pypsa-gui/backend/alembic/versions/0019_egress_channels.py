@@ -29,6 +29,10 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
+# The research default is an open owner question kept in one place until it is
+# answered; this file is unmerged, so reading it here does not rewrite history.
+from db.models import RESEARCH_FETCH_DEFAULT
+
 revision: str = "0019_egress_channels"
 down_revision: str | None = "0018_live_fetch_budget"
 branch_labels: str | Sequence[str] | None = None
@@ -42,7 +46,7 @@ def upgrade() -> None:
                 "research_fetch_enabled",
                 sa.Boolean(),
                 nullable=False,
-                server_default=sa.false(),
+                server_default=sa.true() if RESEARCH_FETCH_DEFAULT else sa.false(),
             )
         )
         batch.add_column(

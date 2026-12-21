@@ -138,9 +138,12 @@ def test_downgrade_drops_the_columns_and_keeps_rows_and_triggers(seeded):
     )
     assert _TRIGGERS <= _triggers(engine)
     assert _one(engine, "SELECT count(*) AS n FROM live_fetch_audit")["n"] == 1
-    assert _one(engine, "SELECT live_fetch_enabled FROM organizations")[
-        "live_fetch_enabled"
-    ] == 1
+    assert (
+        _one(engine, "SELECT live_fetch_enabled FROM organizations")[
+            "live_fetch_enabled"
+        ]
+        == 1
+    )
 
 
 def test_model_defaults_for_new_rows(tmp_path):
@@ -217,3 +220,10 @@ def test_ledger_refuses_an_unknown_channel_and_writes_nothing(head_sessions, cha
 
 def test_channels_are_the_closed_set():
     assert ledger.CHANNELS == ("live_lookup", "research", "entsoe")
+
+
+def test_research_default_is_off_until_the_owner_answers():
+    """The one place the research default lives (models + 0019 read it)."""
+    from db import models
+
+    assert models.RESEARCH_FETCH_DEFAULT is False

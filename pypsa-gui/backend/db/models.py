@@ -9,6 +9,12 @@ from db.base import Base
 UUID = Uuid
 
 
+# LG-21: the per-org default of open-web research (`research_fetch_enabled`),
+# an open owner question. Off until answered; migration 0019 reads this too, so
+# flipping it here changes both (test_migration_0019 pins the value).
+RESEARCH_FETCH_DEFAULT = False
+
+
 class Organization(Base):
     __tablename__ = "organizations"
 
@@ -24,7 +30,9 @@ class Organization(Base):
     # fetch). Off until an org admin turns it on; the run envelope's grant is
     # no longer the only control.
     research_fetch_enabled: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=text("false")
+        Boolean,
+        default=RESEARCH_FETCH_DEFAULT,
+        server_default=text("true" if RESEARCH_FETCH_DEFAULT else "false"),
     )
     # LG-22: the ENTSO-E day-ahead fetch. On, because it works for every org
     # today; turning it off is the org's switch for that fetch.
