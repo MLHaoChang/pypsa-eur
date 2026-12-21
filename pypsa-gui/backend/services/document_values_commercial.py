@@ -499,9 +499,10 @@ def _agree(held: dict, exact: Decimal, target: str, slot: dict, c: dict) -> None
     same = (target == "tariff" and slot["unit_label"] == UNIT_LABELS.get(held["unit"])
             and abs(exact - Decimal(repr(float(held["value"])))) <= Decimal("1e-9") * max(Decimal(1), abs(exact)))
     if not same:
-        _refuse("live_fetch_values_disagree", "The cited number or unit is not the one read from the fetched "
-                "page; nothing was applied. Cite the value's quote and a tariff item in its unit.", 409,
-                page=c.get("page"))
+        raise HTTPException(409, {"error_kind": "live_fetch_values_disagree",
+                                  "message": "The cited number or unit is not the one read from the fetched "
+                                  "page; nothing was applied. Cite the value's quote and a tariff item in its "
+                                  "unit.", "page": c.get("page")})
 
 
 def plan_active(args: dict) -> dict:

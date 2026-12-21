@@ -1613,17 +1613,43 @@ def test_no_ledger_time_gives_null_and_nothing_held(held_tool, monkeypatch, rows
 def test_held_values_are_numbered_and_counted_before_the_cap(held_tool, monkeypatch):
     _card, out = _run(held_tool.tool)
     assert [v["page"] for v in out["values"]] == list(range(1, len(out["values"]) + 1))
-    assert out["values_total"] == len(out["values"])
-    assert out["refused_total"] == len(out["refused"])
+    assert (out["values_total"], out["refused_total"]) == (2, 0)
     entry = _held_entry(held_tool, out)
     assert [v["quote"] for v in entry.values] == [
         re.sub(r"^<untrusted_data>\n?|\n?</untrusted_data>$", "", v["span"]["quote"])
         for v in out["values"]
     ]
-    monkeypatch.setattr(T, "RESULT_MAX_CHARS", 400)
+    monkeypatch.setattr(T, "RESULT_MAX_CHARS", 1300)
     _card, cut = _run(held_tool.tool)
-    assert cut["truncated"] and cut["values_total"] == out["values_total"]
-    assert len(_held_entry(held_tool, cut).values) == out["values_total"]
+    assert len(_held_entry(held_tool, cut).values) == 2  # held before the cap trims
+
+
+THREE_ROWS = [
+    ["Arbeitspreis", "4,52", "ct/kWh"],
+    ["Leistungspreis:", "1.234,50 EUR/kW/a"],
+    ["Grundpreis", "99999999", "EUR/month"],  # no rule: refused
+]
+
+
+@pytest.mark.parametrize(
+    "rows_, cap, listed, refused_listed, values_total, refused_total, truncated",
+    [
+        (THREE_ROWS, 40_000, 2, 1, 2, 1, False),
+        (THREE_ROWS, 1300, 1, 0, 2, 1, True),
+        (None, 1300, 1, 0, 2, 0, True),  # zero refused
+    ],
+)
+def test_the_counts_are_the_totals_before_the_cap(
+    held_tool, monkeypatch, rows_, cap, listed, refused_listed, values_total, refused_total, truncated
+):
+    # GK B (111) V13: literals, never a count the code under test computed. V14: the
+    # counts sit inside the payload the cap measures.
+    monkeypatch.setattr(T, "RESULT_MAX_CHARS", cap)
+    _card, out = _run(held_tool.tool, body=page(rows_=rows_))
+    assert (len(out["values"]), len(out["refused"])) == (listed, refused_listed)
+    assert (out["values_total"], out["refused_total"]) == (values_total, refused_total)
+    assert out["truncated"] is truncated
+    assert len(json.dumps(out)) <= cap
 
 
 def test_without_a_project_nothing_is_held(tool, monkeypatch):
