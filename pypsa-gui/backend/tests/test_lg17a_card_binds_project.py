@@ -303,6 +303,58 @@ def test_a_card_binds_the_project_its_adapter_reads_not_the_open_one(
     assert edit_card._READ.get() is None  # the record never outlives its preview
 
 
+def test_a_campus_tool_card_binds_the_project_it_names(active, monkeypatch):
+    """`edit_card_campus._with_project` records the row it resolved for `project_id`."""
+    import contextlib
+
+    from harness import edit_card_campus
+
+    rows = {
+        "Hub A": types.SimpleNamespace(org_id="o1", id="uA"),
+        "Hub D": types.SimpleNamespace(org_id="o1", id="uD"),
+    }
+
+    @contextlib.contextmanager
+    def acting():
+        yield None, None
+
+    monkeypatch.setattr(chat_tools, "_acting", acting)
+    monkeypatch.setattr(
+        chat_tools, "_gridspine_project", lambda db, user, name: rows[name]
+    )
+
+    def preview(args):
+        return edit_card_campus._with_project(
+            args,
+            lambda project, db, user: [
+                {
+                    "component_class": "Bus",
+                    "name": "b",
+                    "field": "x",
+                    "label": "x",
+                    "old": 1,
+                    "new": 2,
+                    "unit": "",
+                    "role": "typed",
+                }
+            ],
+        )
+
+    monkeypatch.setitem(
+        edit_card.ADAPTERS,
+        "lg17a_hub",
+        edit_card.Adapter("component", preview, lambda a, r: [2]),
+    )
+    active(_ctx(org_id="o1", project_uuid="uB"))
+    card = edit_card.preview("lg17a_hub", {"project_id": "Hub A"})
+    with edit_card.for_project(rows["Hub A"]):
+        assert card["project"] == edit_card._project_token()
+    assert (
+        card["project"]
+        != edit_card.preview("lg17a_hub", {"project_id": "Hub D"})["project"]
+    )
+
+
 def test_the_card_carries_the_token_and_renders_it_as_no_row(active, probe):
     active(_ctx(org_id="o1", project_uuid="u1"))
     card = edit_card.preview("lg17a_probe", {})
