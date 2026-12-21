@@ -419,16 +419,6 @@ def test_a_malformed_record_keeps_its_shape(solved):
         "expected_shortfall_mwh_per_yr",
     }
     assert len(ev["outaged"]) == V.LIST_CAP and out["truncated"] is True
-    assert ev["outaged_total"] == 10_000
-    # A disclosure whose stored text is unreadable gets no sentence; the others keep theirs.
-    assert out["disclosures"]["coverage"] is None
-    assert out["disclosures"]["network"] == V.SENTENCES["network"]
-    assert out["not_modelled"][0] == {
-        "component": "Store",
-        "label": V.NOT_MODELLED_LABELS["Store"],
-        "names": ["s"],
-        "total": 3,
-    }
     assert out["scope"]["coverage"] is None
     assert len(out["scope"]["network"]) == V.TEXT_CAP
     assert set(out["scope"]) == set(V.SCOPE_TEXTS) | {V.NOT_MODELLED}
@@ -533,10 +523,25 @@ def test_the_form_route_and_chat_refuse_a_bad_event_alike(client, entry):
     assert _locs(r.json()["detail"]) == _locs(exc.value.errors())
 
 
-# ── the plain words (DC 26 PR4) ───────────────────────────────────────────────
+# ── the plain words and the counts (DC 26 PR4; GK B (110) P7–P10) ─────────────
 
 
-def test_every_stored_disclosure_has_its_plain_sentence(solved):
+def _with(solved, edit):
+    n = copy.copy(solved)
+    rec = copy.deepcopy(solved.meta[cd.META_KEY])
+    edit(rec)
+    n.meta = {cd.META_KEY: rec}
+    return V.read(n)
+
+
+def test_the_view_restates_exactly_the_texts_the_engine_stores(solved):
+    """ENGINE_TEXTS is the engine's stored scope, word for word: a change in the engine fails here (P7)."""
+    stored = solved.meta[cd.META_KEY]["result"]["scope"]
+    assert {k: stored[k] for k in V.SCOPE_TEXTS} == V.ENGINE_TEXTS
+    assert set(V.SENTENCES) == set(V.ENGINE_TEXTS) == set(V.SCOPE_TEXTS)
+
+
+def test_every_engine_text_has_its_plain_sentence(solved):
     out = V.read(solved)
     assert out["disclosures"] == {
         "coverage": V.SENTENCES["coverage"],
@@ -546,57 +551,129 @@ def test_every_stored_disclosure_has_its_plain_sentence(solved):
             "Energy figures are over the run's 8,760 modelled hours; they are per year only when that is 8,760 h."
         ),
     }
-    # The page never sees the engine's words.
     for text in out["disclosures"].values():
-        for word in ("voll", "time_base_h", "copper plate", "stage 2"):
+        for word in ("voll", "time_base_h", "copper plate", "stage 2", "corrective"):
             assert word not in text
-    assert set(V.SENTENCES) == set(V.SCOPE_TEXTS)
-    assert [x["component"] for x in out["not_modelled"]] == list(V.NOT_MODELLED_COMPONENTS)
-    stored = solved.meta[cd.META_KEY]["result"]["scope"][V.NOT_MODELLED]
-    for x in out["not_modelled"]:
-        assert x["label"] == V.NOT_MODELLED_LABELS[x["component"]]
-        assert x["names"] == stored[x["component"]]
-        assert x["total"] == len(stored[x["component"]])
+    # The stored words still go out as stored (D7).
+    assert out["scope"] == solved.meta[cd.META_KEY]["result"]["scope"]
 
 
-@pytest.mark.parametrize("bad", [None, "", 5, ["x"]])
-def test_a_missing_disclosure_reads_no_sentence_never_a_made_up_one(solved, bad):
-    n = copy.copy(solved)
-    rec = copy.deepcopy(solved.meta[cd.META_KEY])
-    for k in V.SCOPE_TEXTS:
-        rec["result"]["scope"][k] = bad
-    rec["result"]["time_base_h"] = None
-    n.meta = {cd.META_KEY: rec}
-    assert V.read(n)["disclosures"] == {k: None for k in V.SCOPE_TEXTS}
+@pytest.mark.parametrize(
+    "bad",
+    [None, "", "  ", 5, ["x"], "copper plate: no network flows", V.ENGINE_TEXTS["network"] + " "],
+)
+def test_any_text_but_the_engines_gets_no_sentence(solved, bad):
+    """A changed, partial, padded or non-text disclosure gets None: the page then shows the stored words."""
+
+    def edit(rec):
+        for k in V.SCOPE_TEXTS:
+            rec["result"]["scope"][k] = bad
+
+    out = _with(solved, edit)
+    assert out["disclosures"] == {k: None for k in V.SCOPE_TEXTS}
 
 
-def test_the_time_base_sentence_without_its_hours_names_no_number(solved):
-    n = copy.copy(solved)
-    rec = copy.deepcopy(solved.meta[cd.META_KEY])
-    rec["result"]["time_base_h"] = "8760"
-    n.meta = {cd.META_KEY: rec}
-    assert V.read(n)["disclosures"]["time_base"] == (
-        "Energy figures are over the run's modelled hours; they are per year only when that is 8,760 h."
-    )
+def test_the_time_base_sentence_names_the_served_hours(solved):
+    def base(h):
+        return lambda rec: rec["result"].__setitem__("time_base_h", h)
+
+    lead = "Energy figures are over the run's "
+    tail = "modelled hours; they are per year only when that is 8,760 h."
+    assert _with(solved, base(8760.0))["disclosures"]["time_base"] == f"{lead}8,760 {tail}"
+    assert _with(solved, base(168.0))["disclosures"]["time_base"] == f"{lead}168 {tail}"
+    assert _with(solved, base(4380.5))["disclosures"]["time_base"] == f"{lead}4,380.50 {tail}"
+    for bad in ("8760", float("nan"), None):
+        assert _with(solved, base(bad))["disclosures"]["time_base"] == f"{lead}{tail}"
 
 
-def test_each_cut_list_serves_its_stored_length(solved):
-    n = copy.copy(solved)
-    rec = copy.deepcopy(solved.meta[cd.META_KEY])
-    rec["inputs"]["critical_loads"] = [f"c{i}" for i in range(V.LIST_CAP + 1)]
-    rec["inputs"]["common_cause"] = [
-        {"group": "g", "beta": 0.1, "members": {f"m{i}": [1, 2] for i in range(V.LIST_CAP + 1)}}
-    ] * (V.LIST_CAP + 1)
-    rec["result"]["scope"][V.NOT_MODELLED] = {"Store": [], "Link": [f"l{i}" for i in range(V.LIST_CAP + 1)]}
-    n.meta = {cd.META_KEY: rec}
+def test_the_shortfall_is_over_the_time_base_as_the_sentence_says(tmp_path_factory):
+    """ES = π·Σw·shed with π = f·D/8760 (engine docstring): over a 168 h base it is not scaled to a year (P7, P10)."""
+
+    storage = str(_project(tmp_path_factory.mktemp("p")))
+    real = cd.project_inputs
+    mp = pytest.MonkeyPatch()
+    mp.setattr(cd, "project_inputs", lambda storage_=None, **_: real(storage))
+    try:
+        n = _site()
+        n.snapshot_weightings.loc[:, :] = 42.0  # four snapshots: a 168 h base
+        n.generators.loc["diesel", "p_nom_max"] = 0.0  # nothing to cover with, so the event falls short
+        fn = build_lp_chain(n, _cfg(contingency_scenarios=[GRID_LOSS]), None)
+        assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
+        assert cd.finish(n) is not None
+    finally:
+        mp.undo()
     out = V.read(n)
-    assert (len(out["critical_loads"]), out["critical_loads_total"]) == (V.LIST_CAP, V.LIST_CAP + 1)
-    assert (len(out["common_cause"]), out["common_cause_total"]) == (V.LIST_CAP, V.LIST_CAP + 1)
-    assert (len(out["common_cause"][0]["members"]), out["common_cause"][0]["members_total"]) == (
-        V.LIST_CAP,
-        V.LIST_CAP + 1,
-    )
-    store, link = out["not_modelled"]
-    assert (store["names"], store["total"]) == ([], 0)
-    assert (len(link["names"]), link["total"]) == (V.LIST_CAP, V.LIST_CAP + 1)
+    [ev] = out["events"]
+    assert out["time_base_h"] == 168.0
+    assert "168 modelled hours" in out["disclosures"]["time_base"]
+    # The served weight is f·D/8760 whatever the base: "Share of the year" names it.
+    assert ev["weight"] == pytest.approx(8.0 / 8760.0)
+    shed = ev["expected_shortfall_mwh_per_yr"]
+    critical = out["critical_energy_mwh_per_yr"]
+    assert critical == pytest.approx(168.0 * 10.0)  # over the 168 h base, not a year
+    assert ev["covered"] is False and shed > 0
+    assert shed == pytest.approx(ev["weight"] * critical * (1 - ev["served_share"]))
+
+
+def test_each_label_is_what_the_engine_selects(tmp_path_factory):
+    """`not_modelled`: every Store, and every Link but an active grid import, so an inactive import is listed
+    under the Link label and an active one never is (P8)."""
+    n = _site()
+    [imp] = cd.imports(n)
+    n.add("Link", "spare_import", bus0=n.links.at[imp, "bus0"], bus1=n.links.at[imp, "bus1"], p_nom=5)
+    n.links.loc["spare_import", ["eh_role", "active"]] = ["grid_import", False]
+    n.add("Bus", "heat")
+    n.add("Store", "tank", bus="heat", e_nom=1)
+    listed = cd.not_modelled(n)
+    assert imp not in listed["Link"] and "spare_import" in listed["Link"]
+    assert listed["Store"] == ["tank"]
+    assert "active grid imports" in V.NOT_MODELLED_LABELS["Link"]
+    assert V.NOT_MODELLED_LABELS["Store"].startswith("Energy stores")
+
+
+def test_each_list_counts_its_readable_items_and_shows_at_most_that(solved):
+    """total counts the readable items, before the cap; shown <= total; a malformed member is dropped and not
+    counted; truncated is True exactly when some list shows fewer than its total (P9)."""
+    cap = V.LIST_CAP
+
+    def lists(n_loads, n_links, extra_bad):
+        def edit(rec):
+            bad = [None, 5, ["x"]] if extra_bad else []
+            rec["inputs"]["critical_loads"] = [f"c{i}" for i in range(n_loads)] + bad
+            rec["inputs"]["common_cause"] = [
+                {"group": "g", "beta": 0.1, "members": {**{f"m{i}": [1, 2] for i in range(n_links)}, 7: [1, 2]}}
+            ] * n_links + ([None, "x"] if extra_bad else [])
+            rec["inputs"]["scenarios"][0]["outaged"] = [["Link", f"l{i}"] for i in range(n_links)] + (
+                [["Link"], "x", ["Link", 5]] if extra_bad else []
+            )
+            rec["result"]["scope"][V.NOT_MODELLED] = {"Store": bad, "Link": [f"l{i}" for i in range(n_links)] + bad}
+
+        return _with(solved, edit)
+
+    def counts(out):
+        [ev] = out["events"]
+        [st, ln] = out["not_modelled"]
+        pairs = [
+            (len(out["critical_loads"]), out["critical_loads_total"]),
+            (len(out["common_cause"]), out["common_cause_total"]),
+            (len(ev["outaged"]), ev["outaged_total"]),
+            (len(st["names"]), st["total"]),
+            (len(ln["names"]), ln["total"]),
+        ] + [(len(s["members"]), s["members_total"]) for s in out["common_cause"]]
+        assert all(a <= b for a, b in pairs)
+        assert out["truncated"] is any(a < b for a, b in pairs)
+        return pairs
+
+    # Malformed members are dropped and never counted: nothing reads as cut.
+    out = lists(3, 3, extra_bad=True)
+    assert counts(out)[:5] == [(3, 3), (3, 3), (3, 3), (0, 0), (3, 3)]
+    assert out["truncated"] is False
+    # At the cap: whole, even with malformed members past it.
+    out = lists(cap, cap, extra_bad=True)
+    assert counts(out)[:5] == [(cap, cap)] * 3 + [(0, 0), (cap, cap)]
+    assert out["truncated"] is False
+    # One readable item past the cap: shown is the cap, total says how many.
+    out = lists(cap + 1, cap + 1, extra_bad=False)
+    assert counts(out)[:5] == [(cap, cap + 1)] * 3 + [(0, 0), (cap, cap + 1)]
+    assert out["common_cause"][0]["members_total"] == cap + 1
     assert out["truncated"] is True

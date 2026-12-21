@@ -61,9 +61,17 @@ function share(v: number | null): string {
   return `${num(v * 100)} %`
 }
 
+/** A served figure in four significant digits, so a small one (0.04 per year) never prints as 0. */
 function plain(v: number | null, unit = ''): string {
   if (v == null || !Number.isFinite(v)) return NOT_RECORDED
-  return `${v.toLocaleString('en', { maximumFractionDigits: 1 })}${unit}`
+  return `${v.toLocaleString('en', { maximumSignificantDigits: 4 })}${unit}`
+}
+
+/** The energy unit of the shortfall: per year over a full-year time base; else over the served base
+ *  (the engine's figures are over the time base, per year only when it is 8,760 h). */
+export function energyUnit(timeBaseH: number | null): string {
+  if (timeBaseH == null || !Number.isFinite(timeBaseH)) return 'MWh'
+  return timeBaseH === 8760 ? 'MWh/yr' : `MWh over ${plain(timeBaseH)} h`
 }
 
 function covered(c: boolean | null): string {
@@ -74,19 +82,20 @@ export default function ContingencyResult() {
   const project = useUIStore(s => s.currentProject)
   const outOfDate = useResultsOutOfDate()
   const { data: status } = useQuery({ queryKey: nk(project, 'simulationStatus'), queryFn: simulationApi.getStatus })
-  const { data, error, isFetching } = useQuery({
+  const { data, error, isPending } = useQuery({
     queryKey: nk(project, 'results', 'contingency_dispatch'),
     queryFn: contingencyDispatchApi.get,
     retry: false,
     refetchOnWindowFocus: false,
   })
-  if (isFetching || status?.running) return null
+  // Hidden until the first read ends and while a solve runs; a background refetch keeps the card in place.
+  if (isPending || status?.running) return null
   if (error) {
     // A solve or a write in flight (409) is not a failure: no card, as SCUC.
     if (isAxiosError(error) && error.response?.status === 409) return null
     return (
       <Shell expert={false}>
-        <p className="text-[11px] text-muted" data-testid="contingency-error" role="status">{READ_ERROR}</p>
+        <p className="text-[11px] text-muted" data-testid="contingency-error" role="alert">{READ_ERROR}</p>
       </Shell>
     )
   }
@@ -143,6 +152,7 @@ function Figures({ r, expert }: { r: ContingencyReadable; expert: boolean }) {
   const currency = useProjectCurrency()
   const [sources, setSources] = useState(false)
   const money = (v: number | null) => (v == null || !Number.isFinite(v) ? NOT_RECORDED : signedMoney(v, currency))
+  const unit = energyUnit(r.time_base_h)
   const loadsCut = showing(r.critical_loads.length, r.critical_loads_total, 'critical loads')
   const sourcesCut = showing(r.common_cause.length, r.common_cause_total, 'common-cause groups')
   const cell = 'text-right font-mono tabular-nums'
@@ -157,7 +167,7 @@ function Figures({ r, expert }: { r: ContingencyReadable; expert: boolean }) {
         <dd data-testid="contingency-total" className={`${cell} font-semibold`}>{money(r.total)}</dd>
       </dl>
       <p className="text-[11px] text-muted" data-testid="contingency-shortfall">
-        Expected shortfall: <span className="text-text">{plain(r.expected_shortfall_mwh_per_yr, ' MWh')}</span>
+        Expected shortfall: <span className="text-text">{plain(r.expected_shortfall_mwh_per_yr, ` ${unit}`)}</span>
         {' · '}Critical energy served: <span className="text-text">{percent(r.availability)}</span>
         {' · '}Value of lost load:{' '}
         <span className="text-text">
@@ -171,17 +181,17 @@ function Figures({ r, expert }: { r: ContingencyReadable; expert: boolean }) {
           : <span className="text-text">{NOT_RECORDED}</span>}
         {loadsCut && <> {loadsCut}</>}
       </p>
-      <table className="w-full text-[11px]" data-testid="contingency-events">
+      <table className="w-full text-[11px]" data-testid="contingency-events" aria-label="Events">
         <thead>
           <tr className="text-[9.5px] text-muted text-left">
-            <th className="font-normal">Event</th>
-            <th className="font-normal">Out of service</th>
-            <th className="font-normal text-right">Frequency (per year)</th>
-            <th className="font-normal text-right">Duration (h)</th>
-            <th className="font-normal text-right">Share of the year (%)</th>
-            <th className="font-normal text-right">Cost ({currencySymbol(currency)})</th>
-            <th className="font-normal text-right">Expected shortfall (MWh)</th>
-            <th className="font-normal text-right">Covered</th>
+            <th scope="col" className="font-normal">Event</th>
+            <th scope="col" className="font-normal">Out of service</th>
+            <th scope="col" className="font-normal text-right">Frequency (per year)</th>
+            <th scope="col" className="font-normal text-right">Duration (h)</th>
+            <th scope="col" className="font-normal text-right">Share of the year (%)</th>
+            <th scope="col" className="font-normal text-right">Cost ({currencySymbol(currency)})</th>
+            <th scope="col" className="font-normal text-right">Expected shortfall ({unit})</th>
+            <th scope="col" className="font-normal text-right">Covered</th>
           </tr>
         </thead>
         <tbody>
@@ -208,9 +218,9 @@ function Figures({ r, expert }: { r: ContingencyReadable; expert: boolean }) {
                   </caption>
                   <thead>
                     <tr className="text-[9.5px] text-muted text-left">
-                      <th className="font-normal">Member</th>
-                      <th className="font-normal text-right">Frequency (per year)</th>
-                      <th className="font-normal text-right">Duration (h)</th>
+                      <th scope="col" className="font-normal">Member</th>
+                      <th scope="col" className="font-normal text-right">Frequency (per year)</th>
+                      <th scope="col" className="font-normal text-right">Duration (h)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -238,7 +248,7 @@ function Figures({ r, expert }: { r: ContingencyReadable; expert: boolean }) {
         <h4 className="text-[11px] font-semibold text-muted">What this result covers</h4>
         <ul className="list-disc pl-4 text-[11px] text-text">
           {DISCLOSURES.map(k => (
-            <li key={k} data-testid={`contingency-disclosure-${k}`}>{r.disclosures[k] ?? `${DISCLOSURE_SUBJECT[k]}: ${NOT_RECORDED}`}</li>
+            <li key={k} data-testid={`contingency-disclosure-${k}`}>{disclosure(r, k)}</li>
           ))}
           {r.not_modelled.filter(x => x.total > 0).map(x => (
             <li key={x.component} data-testid={`contingency-not-modelled-${x.component}`}>
@@ -250,6 +260,11 @@ function Figures({ r, expert }: { r: ContingencyReadable; expert: boolean }) {
       </div>
     </>
   )
+}
+
+/** The route's plain sentence; else the stored words, which were recorded (GK B (110) P7); else Not recorded. */
+function disclosure(r: ContingencyReadable, k: DisclosureKey): string {
+  return r.disclosures[k] ?? r.scope[k] ?? `${DISCLOSURE_SUBJECT[k]}: ${NOT_RECORDED}`
 }
 
 function EventRow({ e, i, money }: { e: ContingencyEvent; i: number; money: (v: number | null) => string }) {

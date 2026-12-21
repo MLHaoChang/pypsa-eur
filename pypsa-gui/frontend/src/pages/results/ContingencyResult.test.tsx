@@ -82,14 +82,14 @@ describe('Normal and emergency events card', () => {
     expect(text(row)).toContain('0.0913 %')
     expect(text(row)).toMatch(/Yes$/)
     expect(text(screen.getByTestId('contingency-shortfall'))).toBe(
-      'Expected shortfall: 0 MWh · Critical energy served: 100 % · Value of lost load: € 10,000 per MWh')
+      'Expected shortfall: 0 MWh/yr · Critical energy served: 100 % · Value of lost load: € 10,000 per MWh')
     expect(text(screen.getByTestId('contingency-disclosure-network'))).toBe(
       'Network flows are not modelled during an event; the site is treated as one node.')
     expect(text(screen.getByTestId('contingency-disclosure-time_base'))).toContain('8,760 modelled hours')
     // The engine's words never reach the page.
     expect(text(card)).not.toMatch(/voll|time_base|copper plate|stage 2|StorageUnit|Generator|not_modelled/i)
     for (const h of ['Frequency (per year)', 'Duration (h)', 'Share of the year (%)', 'Cost (€)',
-      'Expected shortfall (MWh)', 'Covered']) expect(screen.getByText(h)).toBeTruthy()
+      'Expected shortfall (MWh/yr)', 'Covered']) expect(screen.getByText(h)).toBeTruthy()
     expect(screen.getByTestId('contingency-open-settings')).toBeTruthy()
   })
 
@@ -118,7 +118,7 @@ describe('Normal and emergency events card', () => {
       const e = p.events[0]
       e.frequency_per_year = null; e.duration_h = null; e.weight = null; e.cost = null
       e.expected_shortfall_mwh_per_yr = null; e.covered = null
-      p.disclosures.coverage = null
+      p.disclosures.coverage = null; p.scope.coverage = null
     }))
     renderIt()
     await screen.findByTestId('summary-contingency')
@@ -154,7 +154,7 @@ describe('Normal and emergency events card', () => {
     expect(text(screen.getByTestId('contingency-critical-loads'))).toContain('Showing the first 1 of 501 critical loads.')
     expect(text(screen.getByTestId('contingency-event-0'))).toContain('Showing the first 1 of 3 assets.')
     expect(text(screen.getByTestId('contingency-not-modelled-Link'))).toBe(
-      'Connections other than grid imports not modelled during events and given no credit: HV transformer, Chiller feed. '
+      'Connections other than active grid imports not modelled during events and given no credit: HV transformer, Chiller feed. '
       + 'Showing the first 2 of 7 names.')
     expect(screen.queryByTestId('contingency-not-modelled-Store')).toBeNull()
     expect(showing(5, 5, 'x')).toBeNull()
@@ -231,8 +231,32 @@ describe('Normal and emergency events card', () => {
     sim.getStatus.mockResolvedValue({ running: true })
     api.get.mockResolvedValue(payload())
     renderIt()
+    await vi.waitFor(() => { expect(sim.getStatus).toHaveBeenCalled(); expect(api.get).toHaveBeenCalled() })
     await new Promise(r => setTimeout(r, 20))
     expect(screen.queryByTestId('summary-contingency')).toBeNull()
+  })
+
+  it('shows the stored words when the route has no sentence for them, never Not recorded', async () => {
+    api.get.mockResolvedValue(payload(p => { p.disclosures.network = null; p.scope.network = 'a newer engine text' }))
+    renderIt()
+    expect(text(await screen.findByTestId('contingency-disclosure-network'))).toBe('a newer engine text')
+  })
+
+  it('prints small served figures in significant digits, never as 0', async () => {
+    api.get.mockResolvedValue(payload(p => {
+      p.events[0].frequency_per_year = 0.04; p.events[0].expected_shortfall_mwh_per_yr = 0.03
+    }))
+    renderIt()
+    const cells = [...(await screen.findByTestId('contingency-event-0')).querySelectorAll('td')].map(c => text(c))
+    expect(cells[2]).toBe('0.04')
+    expect(cells[6]).toBe('0.03')
+  })
+
+  it('names the shortfall unit after the served time base', async () => {
+    api.get.mockResolvedValue(payload(p => { p.time_base_h = 168; p.expected_shortfall_mwh_per_yr = 4.6 }))
+    renderIt()
+    expect(text(await screen.findByTestId('contingency-shortfall'))).toContain('Expected shortfall: 4.6 MWh over 168 h')
+    expect(screen.getByText('Expected shortfall (MWh over 168 h)')).toBeTruthy()
   })
 
   it('writes a served fraction as a percent', () => {

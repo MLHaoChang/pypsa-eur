@@ -123,3 +123,19 @@ GK B (110) plan GO, 2026-12-21, recorded verbatim:
 > P5. Your null → "Not recorded", covered-null, truncated and served-total tests are accepted as planned. The card makes no claim the route does not serve; for example, an event's "covered" reads only the served boolean.
 >
 > P6. Run at the trial merge: `assistant_route_parity.py --check`, `assistant_inventory.py --check`, `assistant_control_matrix.py --check`, and the not_via_chat tests for the changed fragment.
+
+GK B (110) GO for the PR4 backend delta (plain sentences, labels, counts in `contingency_dispatch_view.py`), adding P7–P10, recorded verbatim:
+
+> P7. A plain sentence says only what the stored text says. A fixed sentence served whenever the key holds "a non-empty string" would claim "flows not modelled; one node" even after the engine's scope changes.
+> - Key each sentence on the engine's stored text: an exact match on the engine's own constant, imported rather than copied, or on a structured field.
+> - Any other text gets sentence None, and the UI shows the raw stored text instead of "Not recorded". The raw text was stored, so it is not missing.
+> - Tests: the engine constant maps to its sentence; a changed text gives None; a non-string gives None.
+> - time_base: N comes from a finite served `time_base_h`. Test N = 8760 and N ≠ 8760, and check that the sentence matches what the `_per_yr` fields actually are in the engine. If they are scaled to a year, the sentence must not say otherwise.
+>
+> P8. Each list label matches the engine's selection. Cite the engine line that builds each not_modelled_not_credited list. "Connections other than grid imports" stands only if the engine leaves grid imports out of that list, with a test that a grid-import Link never appears under that label. Otherwise word the label after what the engine actually selects.
+>
+> P9. Counts. `total` is the true count of the readable items in the stored list, not the list length after the cap (ruling #1353). State how a malformed member counts, and make shown ≤ total hold. Tests: at the cap, at cap+1, and a list containing a malformed member. Also test that `truncated` is true exactly when some shown < total.
+>
+> P10. Weight header. "Share of the year (%)" stands only if the served weight is f·D/8760. If the engine divides by time_base_h or anything else, the header names that base. Cite the engine line and test with time_base_h ≠ 8760.
+>
+> Also run `test_contingency_dispatch_view.py` and the route tests at the head, and keep PR3's malformed-record test passing unchanged.

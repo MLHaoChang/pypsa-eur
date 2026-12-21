@@ -46,7 +46,7 @@
   },
   {
    "component": "Link",
-   "label": "Connections other than grid imports not modelled during events and given no credit",
+   "label": "Connections other than active grid imports not modelled during events and given no credit",
    "names": [],
    "total": 0
   }
