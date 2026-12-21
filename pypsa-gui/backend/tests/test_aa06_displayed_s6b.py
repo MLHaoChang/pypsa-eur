@@ -277,7 +277,12 @@ def test_a_process_view_not_run_beside_a_shown_cost_is_refused_409(
 
 @pytest.mark.parametrize(
     "part,state",
-    [(None, None), ("process_view", "shown"), ("lcoh", "unreadable"), ("lcoa", "unreadable")],
+    [
+        (None, None),
+        ("process_view", "shown"),
+        ("lcoh", "unreadable"),
+        ("lcoa", "unreadable"),
+    ],
 )
 def test_products_answer_204_only_when_every_part_is_not_run(
     client, solved, monkeypatch, part, state
@@ -292,9 +297,7 @@ def test_products_answer_204_only_when_every_part_is_not_run(
             lambda: {"available": False, "products": [], "process_units": []},
         )
     monkeypatch.setattr(results, "get_lcoh", _boom if part == "lcoh" else _not_run)
-    monkeypatch.setattr(
-        product_cost, "get_lcoa", _boom if part == "lcoa" else _not_run
-    )
+    monkeypatch.setattr(product_cost, "get_lcoa", _boom if part == "lcoa" else _not_run)
     response = _get(client, "products")
     if part is None:
         assert response.status_code == 204
