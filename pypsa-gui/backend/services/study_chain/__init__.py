@@ -609,7 +609,7 @@ def ram_exchange(project_dir, probe: NetworkProbe | None = None) -> dict:
     }
 
 
-def _write(project_dir, stage: str, change, extra=None) -> Any:
+def _write(project_dir, stage: str, change, also=None) -> Any:
     if stage not in R.STAGES:
         raise R.StageRecordError(
             f"stage must be one of {', '.join(R.STAGES)}, not {stage}"
@@ -626,8 +626,8 @@ def _write(project_dir, stage: str, change, extra=None) -> Any:
             out["attempts"] = attempts
         else:
             out.pop("attempts", None)
-        if extra is not None:
-            out.update(extra(stored, out))
+        if also is not None:
+            out.update(also(stored, out))
         return out
 
     return project_meta.update_key(project_dir, META_KEY, write)
@@ -678,7 +678,7 @@ def record_stage(
     criteria: Iterable[str] = (),
     judged: Mapping[str, Mapping] | None = None,
     guard=None,
-    extra=None,
+    also=None,
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
@@ -697,7 +697,7 @@ def record_stage(
     or a ``criteria`` that names others, is refused), and a criterion whose fingerprint changed since the read is
     refused, so a pin is never taken from a basis the runner did not see
     (DC 40c). ``guard(stored)``, under the same lock, refuses the write by
-    raising; ``extra(stored, out)`` returns top-level keys written in the
+    raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
     record land together or not at all)."""
     ledger_keys = list(ledger_keys)
@@ -749,7 +749,7 @@ def record_stage(
         )
         attempts.pop(stage, None)
 
-    return _write(project_dir, stage, change, extra)["records"][stage]
+    return _write(project_dir, stage, change, also)["records"][stage]
 
 
 def mark_attempt(

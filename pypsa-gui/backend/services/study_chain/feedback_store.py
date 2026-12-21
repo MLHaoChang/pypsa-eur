@@ -173,7 +173,7 @@ def save_round(
                 f"round {k} of feedback run {run_id} is already written; nothing written"
             )
 
-    def extra(stored, out):
+    def also(stored, out):
         log = _current(stored, run_id)
         logged["record"] = R.record_fingerprint(out["records"]["planning"])
         return {LOG_KEY: {**log, "rounds": [*(log.get("rounds") or []), logged]}}
@@ -192,7 +192,7 @@ def save_round(
         ],
         constraints_out=constraints_out(row, run_id),
         guard=guard,
-        extra=extra,
+        also=also,
     )
 
 
