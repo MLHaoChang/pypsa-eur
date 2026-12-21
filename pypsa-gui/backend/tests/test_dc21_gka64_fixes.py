@@ -370,3 +370,42 @@ def test_t2_a_none_sorts_after_zero(key):
     )
     assert _order(out) == ["b", "a"]
     assert len(set(_ranks(out).values())) == 2
+
+
+# ── the workbook round trip keeps the technology (CI on c2d12d30) ─────────
+
+
+def _workbook(n):
+    from services import excel_workbook as X
+
+    return X._write(n, None, template=False)
+
+
+def test_a_workbook_round_trip_keeps_the_technology():
+    from project_templates.eh_templates import build_eh_datacenter
+    from services import excel_workbook as X
+
+    n = build_eh_datacenter()
+    back = X.prepare(_workbook(n), "x.xlsx", new_project=True).network
+    for attr in ("generators", "storage_units"):
+        live = getattr(n, attr)[M.TECHNOLOGY].map(M._text)
+        read = getattr(back, attr)[M.TECHNOLOGY]
+        assert read.to_dict() == live.to_dict(), attr
+    assert set(live) - {""}  # a stamped candidate went through
+
+
+@pytest.mark.parametrize("value", ["nuclear-fusion", "ccgt "])
+def test_an_import_with_a_technology_the_edit_refuses_is_refused(value):
+    from fastapi import HTTPException
+
+    from project_templates.eh_templates import build_eh_datacenter
+    from services import excel_workbook as X
+
+    n = build_eh_datacenter()
+    name = n.generators.index[n.generators[M.TECHNOLOGY] != ""][0]
+    n.generators.at[name, M.TECHNOLOGY] = value
+    with pytest.raises(HTTPException) as exc:
+        X.prepare(_workbook(n), "x.xlsx", new_project=True)
+    assert exc.value.status_code == 422
+    assert exc.value.detail["error_kind"] == "invalid_edit_value"
+    assert name in exc.value.detail["message"]
