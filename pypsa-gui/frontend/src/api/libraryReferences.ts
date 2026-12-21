@@ -51,16 +51,34 @@ export interface ReferenceComparisonRow {
   differs: boolean
 }
 
+/** Display-only lifecycle (electrolyser) and battery sections: the fields shown. */
+export interface ReferenceLifecycle {
+  source_release: string
+  currency: string
+  currency_year: number
+  price_basis: string
+  not_stated: string[]
+}
+export interface ReferenceBattery extends ReferenceLifecycle {
+  money_note: string
+  cycle_life_status: string
+}
+
 export interface ReferenceDetail {
   scope: 'common'
+  lifecycle?: ReferenceLifecycle | null
+  lifecycle_unavailable?: string | null
+  battery?: ReferenceBattery | null
+  battery_unavailable?: string | null
+  /** null for a battery selector: it has no pack row to compare with. */
   reference: ReferenceSummary & {
     included_costs: string
     unmapped_terms: string[]
     source_sheet: string
     source_cells: Record<string, { cell: string; label: string; value: number }>
-  }
-  pack: { stamp: string; version: string; chosen_by: 'asset_provenance' | 'latest_generic'; note: string | null }
-  comparison: ReferenceComparisonRow[]
+  } | null
+  pack: { stamp: string; version: string; chosen_by: 'asset_provenance' | 'latest_generic'; note: string | null } | null
+  comparison: ReferenceComparisonRow[] | null
 }
 
 export interface ReferenceNeed {

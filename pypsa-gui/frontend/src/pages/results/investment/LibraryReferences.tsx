@@ -12,9 +12,35 @@ import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { ReferenceApplyDrawer } from './ReferenceApplyDrawer'
 import {
-  basisWords, creditBadge, fmtNumber, gridWords, parameterWords, sourceWords, spellOutNotes, targetClass,
-  technologyWords,
+  basisWords, creditBadge, cycleLifeWords, fmtNumber, gridWords, parameterWords, pricesWords, sentence, sourceWords,
+  spellOutNotes, targetClass, technologyWords,
 } from './referenceWords'
+import type { ReferenceLifecycle } from '../../../api/libraryReferences'
+
+const FOLD_AFTER = 5
+
+/** Display-only source details (lifecycle boundary, battery): release, prices, what the source does not state. */
+function SourceDetails({ testid, title, data, extra }: {
+  testid: string; title: string; data: ReferenceLifecycle; extra?: React.ReactNode
+}) {
+  const [all, setAll] = useState(false)
+  const list = data.not_stated
+  const shownList = all ? list : list.slice(0, FOLD_AFTER)
+  return (
+    <div data-testid={testid}>
+      <h5 className="font-medium">{title}</h5>
+      <p className="text-muted">Source release: {data.source_release}. {pricesWords(data.currency_year, data.currency, data.price_basis)}</p>
+      {extra}
+      {list.length > 0 && <>
+        <p className="font-medium">Not stated by the source</p>
+        <ul className="list-disc pl-4" data-testid={`${testid}-not-stated`}>{shownList.map(n => <li key={n}>{sentence(n)}</li>)}</ul>
+        {list.length > FOLD_AFTER && !all && (
+          <button type="button" className="text-accent underline" onClick={() => setAll(true)}>
+            ({list.length - FOLD_AFTER} more) Show all</button>)}
+      </>}
+    </div>
+  )
+}
 
 function detailText(e: unknown): string {
   const d = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
@@ -52,10 +78,26 @@ function ReferenceDetailView({ refRow }: { refRow: ReferenceSummary }) {
   if (detail.isError) return <p role="alert" className="text-danger">{detailText(detail.error)}</p>
   const d = detail.data
   if (!d) return <p className="text-muted">Loading the reference…</p>
-  const notes = spellOutNotes([d.reference.included_costs, ...d.reference.unmapped_terms])
+  const ref = d.reference
+  if (!ref || !d.comparison || !d.pack) {
+    // A battery selector: display only, no pack row to compare with.
+    return (
+      <div className="space-y-2 border-l-2 border-border pl-2" data-testid="lib-reference-detail">
+        {d.battery && <SourceDetails testid="lib-reference-battery" title="Battery details" data={d.battery}
+          extra={<><p className="text-muted">{d.battery.money_note}</p>
+            <p className="text-muted">{cycleLifeWords(d.battery.cycle_life_status)}</p></>} />}
+        {d.battery_unavailable && <p role="status" className="text-muted" data-testid="lib-reference-battery-unavailable">
+          The battery details could not be read. Try again in a moment.</p>}
+        <p className="text-muted">Shown for reference only: a battery reference can't be applied to an asset yet.</p>
+      </div>
+    )
+  }
+  const notes = spellOutNotes([ref.included_costs, ...ref.unmapped_terms])
   return (
     <div className="space-y-2 border-l-2 border-border pl-2" data-testid="lib-reference-detail">
-      <p className="text-muted">{d.reference.applicability}.</p>
+      <p className="text-muted">{sentence(ref.applicability)}</p>
+      <p className="text-muted" data-testid="lib-reference-prices">
+        {pricesWords(ref.currency_year, ref.currency)} Compared with the defaults pack {d.pack.version}.</p>
       <table className="w-full text-left border-collapse" data-testid="lib-reference-comparison">
         <caption className="text-left font-semibold mb-1">
           Beside the default a new project uses ({d.pack.chosen_by === 'latest_generic' ? 'the current generic defaults' : 'its defaults'})
@@ -86,8 +128,11 @@ function ReferenceDetailView({ refRow }: { refRow: ReferenceSummary }) {
         <ul className="list-disc pl-4" data-testid="lib-reference-notes">{notes.map(n => <li key={n}>{n}</li>)}</ul>
       </div>
       <p className="text-muted" data-testid="lib-reference-credit">
-        {creditBadge(refRow.publisher, refRow.licence)}. {d.reference.attribution}{' '}
+        {creditBadge(refRow.publisher, refRow.licence)}. {ref.attribution}{' '}
         <a className="underline" href={refRow.source_url} target="_blank" rel="noreferrer">Source workbook</a></p>
+      {d.lifecycle && <SourceDetails testid="lib-reference-lifecycle" title="Lifecycle boundary" data={d.lifecycle} />}
+      {d.lifecycle_unavailable && <p role="status" className="text-muted" data-testid="lib-reference-lifecycle-unavailable">
+        The lifecycle details could not be read. Try again in a moment. The cost comparison above is not affected.</p>}
       <div className="flex items-center gap-2">
         <label className="flex items-center gap-1">
           <span>Use on</span>

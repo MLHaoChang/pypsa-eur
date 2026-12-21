@@ -156,6 +156,80 @@ describe('ReferenceApplyDrawer', () => {
   })
 })
 
+const LIFE = { source_release: 'August 2026', currency: 'EUR', currency_year: 2025, price_basis: 'real',
+  not_stated: ['stack replacement cost is not published', 'a', 'b', 'c', 'd', 'e', 'f'] }
+const BATTERY = { ...LIFE, money_note: 'EUR 2020, real; no conversion to nominal.',
+  cycle_life_status: 'reference_only_conditions_unstated', not_stated: ['cycle life states no depth of discharge'] }
+const openPv = async () => {
+  wrap(<LibraryReferences />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Utility-scale PV, fixed tilt, 2030' }))
+  return screen.findByTestId('lib-reference-detail')
+}
+
+describe('LibraryReferences labels (LG-17)', () => {
+  for (const mode of ['guided', 'expert'] as const) {
+    it(`states applicability, prices and pack version in words, never ids or hashes (${mode})`, async () => {
+      useUIStore.setState({ mode } as never)
+      const detail = await openPv()
+      expect(screen.getByTestId('lib-reference-prices').textContent)
+        .toBe('Prices in 2025 euros. Compared with the defaults pack 2026-10-20.')
+      expect(detail.textContent).toContain('DEA Danish representative technology benchmark.')
+      expect(detail.textContent).not.toContain('..')
+      expect(detail.textContent).not.toMatch(/sha256|[0-9a-f]{8,}/)
+    })
+  }
+
+  it('shows the lifecycle release, prices and a folded not-stated list', async () => {
+    api.detail.mockResolvedValue({ ...DETAIL, lifecycle: LIFE } as never)
+    await openPv()
+    const box = screen.getByTestId('lib-reference-lifecycle')
+    expect(box.textContent).toContain('Source release: August 2026. Prices in 2025 euros, in real terms.')
+    expect(box.textContent).not.toMatch(/\bEUR\b|\breal\b(?! terms)/)
+    const list = screen.getByTestId('lib-reference-lifecycle-not-stated')
+    expect(list.querySelectorAll('li')).toHaveLength(5)
+    expect(list.textContent).toContain('Stack replacement cost is not published.')
+    fireEvent.click(screen.getByRole('button', { name: '(2 more) Show all' }))
+    expect(list.querySelectorAll('li')).toHaveLength(7)
+  })
+
+  it('says in the standing words when the lifecycle details are unavailable, with no exception text', async () => {
+    api.detail.mockResolvedValue({ ...DETAIL, lifecycle: null, lifecycle_unavailable: 'Traceback boom' } as never)
+    const detail = await openPv()
+    const note = screen.getByTestId('lib-reference-lifecycle-unavailable')
+    expect(note.getAttribute('role')).toBe('status')
+    expect(note.textContent).toBe('The lifecycle details could not be read. Try again in a moment. The cost comparison above is not affected.')
+    expect(detail.textContent).not.toContain('boom')
+    expect(screen.getByTestId('lib-reference-comparison')).toBeTruthy()
+  })
+
+  const NULLS = { scope: 'common', reference: null, pack: null, comparison: null }
+  it('renders a battery selector with every comparison field null, display only', async () => {
+    api.detail.mockResolvedValue({ ...NULLS, battery: BATTERY } as never)
+    const detail = await openPv()
+    expect(screen.getByTestId('lib-reference-battery').textContent).toContain('Source release: August 2026.')
+    expect(detail.textContent).toContain('Reference only. The test conditions are not stated.')
+    expect(detail.textContent).not.toContain('reference_only')
+    expect(detail.textContent).toContain("Shown for reference only: a battery reference can't be applied to an asset yet.")
+    expect(screen.queryByTestId('lib-reference-use')).toBeNull()
+  })
+
+  it('says a battery could not be read in the standing words', async () => {
+    api.detail.mockResolvedValue({ ...NULLS, battery: null, battery_unavailable: 'file malformed' } as never)
+    const detail = await openPv()
+    expect(screen.getByTestId('lib-reference-battery-unavailable').textContent)
+      .toBe('The battery details could not be read. Try again in a moment.')
+    expect(detail.textContent).not.toContain('malformed')
+  })
+
+  it('the apply drawer states applicability and prices once, before the checklist', async () => {
+    api.preview.mockResolvedValue(preview({}))
+    wrap(<ReferenceApplyDrawer open onClose={() => {}} componentClass="Generator" name="pv"
+      technology="solar-utility" projectionYear={2030} />)
+    const scope = await screen.findByTestId('ref-apply-scope')
+    expect(scope.textContent).toBe('DEA Danish representative technology benchmark. Prices in 2025 euros.')
+  })
+})
+
 describe('spellOutNotes', () => {
   it('spells out an abbreviation the first time only', () => {
     expect(spellOutNotes(['FOM a', 'FOM b', 'LHV c'])).toEqual(['fixed O&M (FOM) a', 'FOM b', 'lower heating value (LHV) c'])
