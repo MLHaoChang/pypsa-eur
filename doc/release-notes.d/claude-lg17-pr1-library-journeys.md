@@ -1,0 +1,1 @@
+* Test(pypsa-gui): LG-17 journey tests show a library cost reference moves nothing on preview, deny, cancel, a stale card or a refusal, and applies once when approved, the same through the HTTP route and scripted chat.
