@@ -354,6 +354,7 @@ def _run_planning(r: StageRun) -> None:
     solve path, and record its lifecycle cost as the planning record's table."""
     from services.pypsa_service import PyPSAService
     from services.study_chain import lifecycle_cost as LC
+    from services.study_chain import mix as M
 
     solve = r.solve
     if solve is None:
@@ -407,6 +408,9 @@ def _run_planning(r: StageRun) -> None:
     lc = LC.from_network(n, cfg)
     if lc is None:
         raise StepRefused("the solved network has no lifecycle cost")
+    # The planned design's availability, CO2 and CFE (DC chain 21): additive
+    # fields the mix comparison ranks on; the bundle's ranking ignores them.
+    figures = M.planned_figures(n, cfg, _ram_target(r)[0])
     artefact_id = f"{RESULT_FILE}#{r.run_id}"
     table = (
         pathlib.Path(r.fork_dir) / RESULT_FILE,
@@ -415,6 +419,7 @@ def _run_planning(r: StageRun) -> None:
                 "artefact_id": artefact_id,
                 "run_id": r.run_id,
                 "lifecycle_cost": lc.to_dict(),
+                "figures": figures,
                 "notes": r.notes,
             },
             indent=2,

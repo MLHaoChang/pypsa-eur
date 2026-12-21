@@ -1,0 +1,340 @@
+"""
+The candidate mixes of a mix comparison (DC chain 21, spec §2.5).
+
+A mix comparison is a set of forks of the DC base, run on the scenario
+bundle's lifecycle (``bundle_run.MIX``). Each fork holds one override, its
+candidate mix (``bundle.CANDIDATE_MIX``), and nothing else: the forks share
+the base's ledger exactly as the scenario bundle's do.
+
+**What a mix is.** A mix names the technology classes the planning solve may
+build. ``apply_mix`` runs on the fork's private network copy just before its
+solve (``bundle.apply_overrides``), never on the saved network. An extendable
+asset whose class is outside the mix is **held**: it is made not extendable
+at its built size (``p_nom``, or ``e_nom`` for a Store, never the solved
+``*_opt``), so it keeps what is built and nothing new. A minimum build above
+the built size cannot be held and is refused by name. ``free`` holds nothing.
+
+**What an asset is.** The class comes from what the asset is, never from its
+name: the pack technology the template priced it as (``TECHNOLOGY``), else
+its component and carrier (``CARRIER_CLASS``). In the DC template every gas
+candidate is carrier ``gas``, so a gas asset without a technology has no
+class. In a restricted mix an asset with no class is held, and named in the
+run notes; in ``free`` it is left as it is.
+
+**Kept in every mix.** The load-side smoothing battery of the 4-stage BESS
+(issue 19) is found by its role (``bess_roles``), not its class, and is
+never held. The firm-power and availability rows (issue 20) are solver rows,
+not assets, so a mix does not touch them.
+
+**What a planned mix shows.** ``planned_figures`` reads three figures off a
+fork's solved network for its planning table: the availability of the planned
+design through the agreed metric (``availability.system_metric`` on the
+issue 13 diagram), the CO2 per year as the front reads it, and the hourly
+CFE score. A figure that cannot be read is None with its reason, never 0.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from typing import Any
+
+from services.study_chain import bundle as B
+
+# ── the mixes ─────────────────────────────────────────────────────────────
+
+GAS_SC = "gas_simple_cycle"
+GAS_CC = "gas_combined_cycle"
+GENSET = "genset"
+FUEL_CELL = "fuel_cell"
+PV = "pv"
+BESS = "bess"
+
+SCGT_HEAVY = "scgt_heavy"
+CC_BESS = "cc_bess"
+FC_PV_BESS = "fc_pv_bess"
+FREE = "free"
+
+#: Each mix: its label and the classes it may build (None: any).
+MIXES: dict[str, dict[str, Any]] = {
+    SCGT_HEAVY: {
+        "label": "Gas simple-cycle heavy",
+        "classes": frozenset({GAS_SC, GENSET}),
+    },
+    CC_BESS: {"label": "Combined cycle + BESS", "classes": frozenset({GAS_CC, BESS})},
+    FC_PV_BESS: {
+        "label": "Fuel cell + PV + BESS",
+        "classes": frozenset({FUEL_CELL, PV, BESS}),
+    },
+    FREE: {"label": "Solver's free choice", "classes": None},
+}
+#: The forks a mix comparison makes when none are named, in slot order.
+DEFAULT_MIXES = (SCGT_HEAVY, CC_BESS, FC_PV_BESS, FREE)
+MIN_FORKS = 3
+
+#: The asset column holding the pack technology the template priced it as.
+TECHNOLOGY = "eh_technology"
+#: Pack technology -> class.
+TECHNOLOGY_CLASS: dict[str, str] = {
+    "scgt": GAS_SC,
+    "ccgt": GAS_CC,
+    "gas-genset": GENSET,
+    "sofc": FUEL_CELL,
+    "pemfc": FUEL_CELL,
+    "battery": BESS,
+    "solar": PV,
+}
+#: (component, carrier) -> class, for an asset with no technology. A carrier
+#: that several technologies share (``gas``) or none (blank) has no class.
+CARRIER_CLASS: dict[tuple[str, str], str | None] = {
+    ("Generator", "solar"): PV,
+    ("Generator", "H2"): FUEL_CELL,
+    ("Generator", "gas"): None,
+    ("Generator", ""): None,
+    ("Link", "fuel_cell"): FUEL_CELL,
+    ("Link", "H2 Fuel Cell"): FUEL_CELL,
+    ("Link", "OCGT"): GAS_SC,
+    ("Link", "CCGT"): GAS_CC,
+    ("Link", "battery charger"): BESS,
+    ("Link", "battery discharger"): BESS,
+    ("StorageUnit", "battery"): BESS,
+    ("Store", "battery"): BESS,
+}
+
+#: (pypsa class, frame attribute, size, extendable flag, minimum).
+_FRAMES = (
+    ("Generator", "generators", "p_nom", "p_nom_extendable", "p_nom_min"),
+    ("Link", "links", "p_nom", "p_nom_extendable", "p_nom_min"),
+    ("StorageUnit", "storage_units", "p_nom", "p_nom_extendable", "p_nom_min"),
+    ("Store", "stores", "e_nom", "e_nom_extendable", "e_nom_min"),
+)
+
+
+def label(mix: Any) -> str:
+    return MIXES[mix]["label"] if mix in MIXES else str(mix)
+
+
+def mix_problems(raw: Any) -> list[str]:
+    """Why ``raw`` is not a mix id (empty when it is)."""
+    if isinstance(raw, str) and raw in MIXES:
+        return []
+    return [f"candidate_mix must be one of {', '.join(MIXES)}"]
+
+
+def validate_overrides(raw: Any) -> dict:
+    """A mix fork's override block: ``{candidate_mix: <mix>}`` and nothing
+    else. Raises BundleError naming every problem."""
+    problems = B.override_problems(raw, None, (B.CANDIDATE_MIX,))
+    if isinstance(raw, Mapping) and B.CANDIDATE_MIX not in raw:
+        problems.append("candidate_mix is required")
+    if problems:
+        raise B.BundleError("mix_overrides_invalid", "; ".join(problems))
+    return {B.CANDIDATE_MIX: raw[B.CANDIDATE_MIX]}
+
+
+def check_forks(raw: Any) -> list[dict]:
+    """The forks to make: one per mix in ``DEFAULT_MIXES`` when ``raw`` is
+    None, else ``raw`` as a list of at least ``MIN_FORKS`` distinct mix ids."""
+    if raw is None:
+        return [{B.CANDIDATE_MIX: m} for m in DEFAULT_MIXES]
+    if not isinstance(raw, list) or len(raw) < MIN_FORKS or len(raw) > len(MIXES):
+        raise B.BundleError(
+            "mix_comparison_fork_count",
+            f"a mix comparison has {MIN_FORKS} to {len(MIXES)} mixes",
+        )
+    problems = [f"mix {i}: {p}" for i, m in enumerate(raw, 1) for p in mix_problems(m)]
+    if problems:
+        raise B.BundleError("mix_overrides_invalid", "; ".join(problems))
+    if len(set(raw)) != len(raw):
+        raise B.BundleError(
+            "mix_comparison_forks_not_distinct", "the forks must hold different mixes"
+        )
+    return [{B.CANDIDATE_MIX: m} for m in raw]
+
+
+# ── classes and the hold ──────────────────────────────────────────────────
+
+
+def _text(v: Any) -> str:
+    return "" if v is None or (isinstance(v, float) and math.isnan(v)) else str(v)
+
+
+def class_of(component: str, row: Mapping) -> str | None:
+    """The asset's class from what it is (module docstring), None when it
+    has none."""
+    tech = _text(row.get(TECHNOLOGY))
+    if tech:
+        return TECHNOLOGY_CLASS.get(tech)
+    return CARRIER_CLASS.get((component, _text(row.get("carrier"))))
+
+
+def _kept_by_role(n) -> set[tuple[str, str]]:
+    """The load-side smoothing batteries (issue 19 stage 4), by role: the
+    StorageUnits that take the smoothing schedule, and the split Stores whose
+    role is load-side, with their charger and discharger Links."""
+    from services.solver import bess_roles
+
+    kept = {("StorageUnit", s) for s in bess_roles.scheduled(n)}
+    for s in n.stores.index:
+        try:
+            role = bess_roles.store_role(n.stores, s)
+        except bess_roles.StoreRoleError as exc:
+            raise B.BundleError("mix_role_refused", str(exc)) from exc
+        if bess_roles.SMOOTHING in bess_roles.constraint_sets(
+            role
+        ) and not bess_roles.hourly_credit(role):
+            kept.add(("Store", s))
+            kept |= {("Link", lk) for lk in _store_links(n, s)}
+    return kept
+
+
+def _store_links(n, store: str) -> list[str]:
+    """The Links at a Store's bus: its charger and discharger where split."""
+    bus = n.stores.at[store, "bus"]
+    links = n.links
+    if links.empty:
+        return []
+    at = (links["bus0"] == bus) | (links["bus1"] == bus)
+    return list(links.index[at])
+
+
+def apply_mix(n, mix: str) -> list[str]:
+    """Hold, on ``n`` (a private copy), every extendable asset the mix may not
+    build (module docstring); the run notes. Raises BundleError for a mix id
+    that is not one, or a minimum build above the built size."""
+    if mix not in MIXES:
+        raise B.BundleError("mix_overrides_invalid", mix_problems(mix)[0])
+    allowed = MIXES[mix]["classes"]
+    if allowed is None:
+        return [f"mix {label(mix)}: every candidate may be built"]
+    kept = _kept_by_role(n)
+    hold: list[tuple[str, str]] = []
+    unknown: list[str] = []
+    for cls, attr, size, flag, low in _FRAMES:
+        df = getattr(n, attr)
+        if df.empty or flag not in df.columns:
+            continue
+        for name in df.index[df[flag].astype(bool)]:
+            if (cls, name) in kept:
+                continue
+            got = class_of(cls, df.loc[name])
+            if got is not None and got in allowed:
+                continue
+            hold.append((cls, name))
+            if got is None:
+                unknown.append(name)
+    # A held battery Store holds its charger and discharger too (M2).
+    for cls, name in list(hold):
+        if cls == "Store":
+            for lk in _store_links(n, name):
+                if (
+                    ("Link", lk) not in hold
+                    and ("Link", lk) not in kept
+                    and bool(n.links.at[lk, "p_nom_extendable"])
+                ):
+                    hold.append(("Link", lk))
+    frames = {c: (a, s, f, lo) for c, a, s, f, lo in _FRAMES}
+    refused = []
+    for cls, name in hold:
+        attr, size, _flag, low = frames[cls]
+        df = getattr(n, attr)
+        built = float(df.at[name, size])
+        floor = float(df.at[name, low]) if low in df.columns else 0.0
+        if floor > built:
+            refused.append(f"'{name}' (minimum {floor:g}, built {built:g})")
+    if refused:
+        raise B.BundleError(
+            "mix_hold_refused",
+            f"The {label(mix)} mix cannot hold "
+            + ", ".join(refused)
+            + ": a minimum build is above what is built. Lower the minimum or pick another mix.",
+        )
+    for cls, name in hold:
+        attr, _size, flag, _low = frames[cls]
+        getattr(n, attr).at[name, flag] = False
+    notes = [f"mix {label(mix)}: held at their built size: {', '.join(n for _, n in hold) or 'none'}"]
+    if unknown:
+        notes.append(
+            f"mix {label(mix)}: held, no technology class: {', '.join(unknown)}"
+        )
+    return notes
+
+
+# ── the planned mix's figures ─────────────────────────────────────────────
+
+NOT_RECORDED = "not recorded: the planning table predates the mix figures"
+CFE_GRID_ASSUMED = "assumed: the grid counted as not carbon-free"
+
+
+def _figure(value: float | None, reason: str | None, **extra) -> dict:
+    v = value if isinstance(value, (int, float)) and math.isfinite(value) else None
+    return {
+        "value": v,
+        "reason": None if v is not None else (reason or "not a finite number"),
+        **extra,
+    }
+
+
+def _co2(n) -> dict:
+    from services.adequacy import front
+
+    try:
+        t = front._co2(n, [])[0]
+    except Exception:  # noqa: BLE001 - a figure, never the run
+        t = None
+    return _figure(t, "the emissions cannot be read off the solved network")
+
+
+def _cfe(n, cfg) -> dict:
+    from services.results.cfe_score import compute_cfe_score
+
+    try:
+        got = compute_cfe_score(n, cfg)
+    except Exception:  # noqa: BLE001
+        return _figure(None, "the CFE score cannot be computed on this network")
+    if got is None:
+        return _figure(None, "no commercial set-up: the CFE score needs one")
+    periods = list((got.get("per_period") or {}).values())
+    if not periods or any(p.get("score") is None for p in periods):
+        return _figure(None, "the site load of a period is not established")
+    load = sum(float(p["load_mwh"]) for p in periods)
+    matched = sum(float(p["matched_mwh"]) for p in periods)
+    flags = list(got.get("flags") or [])
+    assumed = [CFE_GRID_ASSUMED] if "grid_cfe_share_missing" in flags else []
+    return _figure(
+        matched / load if load > 0 else None,
+        "no site load",
+        assumed=assumed,
+        flags=flags,
+    )
+
+
+def _availability(n, target: float | None) -> dict:
+    from services.adequacy.rbd import template_rbd
+    from services.study_chain import availability as AV
+
+    try:
+        m = AV.system_metric(template_rbd(n), target=target)
+    except (ValueError, AV.MetricInputError) as exc:
+        return _figure(None, f"the planned design has no availability: {exc}")
+    return _figure(
+        m["availability"],
+        None,
+        metric=m["metric"],
+        value_pct=m["value_pct"],
+        lole_hours_per_year=m["lole_hours_per_year"],
+        eue_mwh_per_year=m["eue_mwh_per_year"],
+        target=m["target"],
+        meets_target=m["meets_target"],
+        note=m["note"],
+    )
+
+
+def planned_figures(n, cfg, target: float | None) -> dict:
+    """The planned design's availability, CO2 (t/yr) and CFE share, read off
+    the fork's solved network (module docstring)."""
+    return {
+        "availability": _availability(n, target),
+        "co2_t_per_yr": _co2(n),
+        "cfe": _cfe(n, cfg),
+    }

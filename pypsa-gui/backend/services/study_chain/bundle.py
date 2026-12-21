@@ -71,6 +71,15 @@ LOAD_GROWTH = "load_growth"
 FUEL_PRICE = "fuel_price"
 AVAILABILITY_TARGET = "availability_target"
 OVERRIDE_KEYS = (STRESS_MEMBER, LOAD_GROWTH, FUEL_PRICE, AVAILABILITY_TARGET)
+#: The mix comparison (DC chain 21) runs its forks on this module's lifecycle
+#: under its own index key. Its forks hold one override, the candidate mix
+#: (``services/study_chain/mix.py``), which a scenario bundle never accepts.
+MIX_META_KEY = "mix_comparison"
+CANDIDATE_MIX = "candidate_mix"
+#: Every key a fork's override block may hold when it is READ.
+READ_KEYS = OVERRIDE_KEYS + (CANDIDATE_MIX,)
+#: The index noun per index key, for the index's own problems.
+_INDEX_NOUN = {META_KEY: "scenario bundle", MIX_META_KEY: "mix comparison"}
 
 #: Inclusive bounds of the numeric overrides. The two factors multiply the
 #: base's values; the availability target is a fraction of the hours.
@@ -84,6 +93,7 @@ _LABELS = {
     LOAD_GROWTH: ("Scenario load growth factor", "factor"),
     FUEL_PRICE: ("Scenario fuel price factor", "factor"),
     AVAILABILITY_TARGET: ("Scenario availability target", "fraction"),
+    CANDIDATE_MIX: ("Candidate mix", None),
 }
 
 
@@ -98,16 +108,19 @@ class BundleError(ValueError):
 # ── overrides ─────────────────────────────────────────────────────────────
 
 
-def override_problems(raw: Any, members: Iterable[str] | None) -> list[str]:
+def override_problems(
+    raw: Any, members: Iterable[str] | None, keys: tuple[str, ...] = OVERRIDE_KEYS
+) -> list[str]:
     """Every reason ``raw`` is not a valid override block, in key order.
     ``members`` are the base bundle's member ids; None when they cannot be
-    read, which refuses any ``stress_member``."""
+    read, which refuses any ``stress_member``. ``keys`` are the keys allowed
+    (``READ_KEYS`` when a stored block is read)."""
     if not isinstance(raw, Mapping):
         return ["the overrides must be an object"]
     problems = [
-        f"unknown override '{k}' (allowed: {', '.join(OVERRIDE_KEYS)})"
+        f"unknown override '{k}' (allowed: {', '.join(keys)})"
         for k in sorted(map(str, raw))
-        if k not in OVERRIDE_KEYS
+        if k not in keys
     ]
     if STRESS_MEMBER in raw:
         member = raw[STRESS_MEMBER]
@@ -135,6 +148,10 @@ def override_problems(raw: Any, members: Iterable[str] | None) -> list[str]:
             problems.append(f"{key} must be a finite number")
         elif not lo <= v <= hi:
             problems.append(f"{key} must be between {lo:g} and {hi:g}, not {v:g}")
+    if CANDIDATE_MIX in raw and CANDIDATE_MIX in keys:
+        from services.study_chain import mix as M
+
+        problems += M.mix_problems(raw[CANDIDATE_MIX])
     return problems
 
 
@@ -162,18 +179,18 @@ def read_overrides(project_dir) -> tuple[dict | None, str | None]:
         return {}, None
     found = [
         p
-        for p in override_problems(raw, None)
+        for p in override_problems(raw, None, READ_KEYS)
         if not p.startswith("stress_member cannot")
     ]
     if found:
         return None, "the scenario overrides cannot be read: " + "; ".join(found)
-    return {k: raw[k] for k in OVERRIDE_KEYS if k in raw}, None
+    return {k: raw[k] for k in READ_KEYS if k in raw}, None
 
 
 def override_rows(overrides: Mapping[str, Any]) -> list[dict]:
     """The overrides as ledger rows, one per key, keyed ``scenario/<key>``."""
     rows = []
-    for key in OVERRIDE_KEYS:
+    for key in READ_KEYS:
         if key not in overrides:
             continue
         item, unit = _LABELS[key]
@@ -338,17 +355,17 @@ def assumptions(overrides: Mapping[str, Any]) -> list[dict]:
 # ── the base's index ──────────────────────────────────────────────────────
 
 
-def index_problems(raw: Any) -> list[str]:
-    """Why a stored index is not the documented shape (empty when it is)."""
+def index_problems(raw: Any, meta_key: str = META_KEY) -> list[str]:
+    """Why a stored index is not the documented shape (empty when it is).
+    ``meta_key`` names the family whose index it is (``MIX_META_KEY``)."""
+    noun = _INDEX_NOUN[meta_key]
     if not isinstance(raw, Mapping):
-        return ["the scenario bundle index is not an object"]
+        return [f"the {noun} index is not an object"]
     if raw.get("schema_version") != SCHEMA_VERSION:
-        return [
-            f"the scenario bundle index has schema version {raw.get('schema_version')}"
-        ]
+        return [f"the {noun} index has schema version {raw.get('schema_version')}"]
     forks = raw.get("forks")
     if not isinstance(raw.get("bundle_id"), str) or not isinstance(forks, list):
-        return ["the scenario bundle index has no bundle id or fork list"]
+        return [f"the {noun} index has no bundle id or fork list"]
     for f in forks:
         if not (
             isinstance(f, Mapping)
@@ -356,26 +373,26 @@ def index_problems(raw: Any) -> list[str]:
             and isinstance(f.get("name"), str)
             and isinstance(f.get("overrides"), Mapping)
         ):
-            return ["a scenario bundle fork entry is not readable"]
+            return [f"a {noun} fork entry is not readable"]
     run = raw.get("run")
     if run is not None and not (
         isinstance(run, Mapping) and isinstance(run.get("run_id"), str)
     ):
-        return ["the scenario bundle run record is not readable"]
+        return [f"the {noun} run record is not readable"]
     return []
 
 
-def read_index(base_dir) -> tuple[dict | None, str | None]:
+def read_index(base_dir, meta_key: str = META_KEY) -> tuple[dict | None, str | None]:
     """(index, problem): None and no problem when the base has no bundle; an
     index that is there but unreadable is a named problem, never absent."""
     from services import project_meta
 
-    raw, problem = project_meta.read_key_checked(base_dir, META_KEY)
+    raw, problem = project_meta.read_key_checked(base_dir, meta_key)
     if problem:
         return None, problem
     if raw is None:
         return None, None
-    found = index_problems(raw)
+    found = index_problems(raw, meta_key)
     return (None, found[0]) if found else (dict(raw), None)
 
 
@@ -653,4 +670,8 @@ def apply_overrides(
         apply_load_growth(n, float(overrides[LOAD_GROWTH]))
     if FUEL_PRICE in overrides:
         notes += apply_fuel_price(n, float(overrides[FUEL_PRICE]))
+    if CANDIDATE_MIX in overrides:
+        from services.study_chain import mix as M
+
+        notes += M.apply_mix(n, overrides[CANDIDATE_MIX])
     return notes

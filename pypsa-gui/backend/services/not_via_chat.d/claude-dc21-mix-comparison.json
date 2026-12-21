@@ -1,0 +1,36 @@
+{
+ "entries": [
+  {
+   "id": "mix_comparison",
+   "title": "Mix comparison: make, run, stop or delete the candidate generation mixes",
+   "disposition": "unbuilt",
+   "reason": "Making, running or deleting a mix comparison is not available from chat yet; its screen in the Plan stage lands next. Chat reads the ranking with get_mix_comparison.",
+   "page": "Study chain",
+   "panel": null,
+   "keywords": [
+    "mix",
+    "mixes",
+    "candidate",
+    "generation"
+   ],
+   "routes": [
+    [
+     "POST",
+     "/api/projects/{name}/mix-comparison"
+    ],
+    [
+     "DELETE",
+     "/api/projects/{name}/mix-comparison"
+    ],
+    [
+     "POST",
+     "/api/projects/{name}/mix-comparison/run"
+    ],
+    [
+     "POST",
+     "/api/projects/{name}/mix-comparison/abort"
+    ]
+   ]
+  }
+ ]
+}
