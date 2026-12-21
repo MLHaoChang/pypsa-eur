@@ -132,6 +132,38 @@ def test_an_unreadable_org_refuses_and_makes_no_request(auth_session_local, auth
     assert _rows(auth_session_local)[-1].reason == E.REASON_UNREADABLE
 
 
+def test_an_unreadable_deployment_switch_refuses_and_leaves_a_refused_row(
+    auth_session_local, auth_env
+):
+    org = _org(auth_session_local)
+    calls = {"n": 0}
+
+    class _Broken:
+        """A session whose reads fail: the live_fetch_settings read raises."""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def scalar(self, *_a, **_k):
+            raise RuntimeError("settings table unreadable")
+
+    def sessions():
+        calls["n"] += 1
+        return _Broken() if calls["n"] == 2 else auth_session_local()  # 2: the read
+
+    replay = Replay(body=_fixture())
+    guard = E.Guard(ledger.Context(org, None), sessions=sessions)
+    with pytest.raises(M.MarketPriceError) as e:
+        _fetch(None, org, replay, guard=guard)
+    assert e.value.kind == "switched_off" and replay.requests == []
+    rows = _rows(auth_session_local, org)
+    assert _decisions(rows) == ["attempt", "refused"]
+    assert rows[1].reason == E.REASON_UNREADABLE
+
+
 def test_a_failed_attempt_row_refuses_and_makes_no_request(auth_env):
     def broken():
         raise RuntimeError("database down")
@@ -215,6 +247,19 @@ def test_a_refused_or_failed_request_closes_with_a_cut_row(
         _fetch(auth_session_local, org, replay())
     rows = _rows(auth_session_local, org)
     assert _decisions(rows) == ["attempt", "cut"] and rows[1].reason == reason
+
+
+def test_a_malformed_body_closes_allowed_and_the_route_says_bad_document(
+    auth_session_local, auth_env
+):
+    import routers.market_prices as R
+
+    org = _org(auth_session_local)
+    with pytest.raises(M.MarketPriceError) as e:
+        _fetch(auth_session_local, org, Replay(body=b"<not-a-document"))
+    assert e.value.kind == "bad_document"
+    assert _decisions(_rows(auth_session_local, org)) == ["attempt", "allowed"]
+    assert R._refusal(e.value).status_code == 502
 
 
 @pytest.mark.parametrize("exc", [RuntimeError("boom"), KeyboardInterrupt()])
@@ -439,6 +484,17 @@ def test_an_org_admin_toggles_the_org_switch_and_it_is_audited(
         assert [r.detail for r in rows] == ["true -> false", "false -> true"]
         assert {r.channel for r in rows} == {"entsoe"}
         assert {r.user_id for r in rows} == {c.user_id}
+
+
+def test_an_org_admin_of_one_org_leaves_another_org_s_switch_alone(
+    auth_session_local, auth_env
+):
+    other = _org(auth_session_local)
+    with _as(auth_session_local, role="admin") as c:
+        c.put("/api/market-prices/org-switch", json={"enabled": False})
+        assert E.read_switches(c.org.id, auth_session_local).org_enabled is False
+        assert E.read_switches(other, auth_session_local).org_enabled is True
+    assert _changed(auth_session_local, other) == []
 
 
 def test_the_org_switch_rejects_a_non_boolean(auth_session_local, auth_env):
