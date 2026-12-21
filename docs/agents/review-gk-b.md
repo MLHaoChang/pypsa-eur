@@ -149,3 +149,11 @@ The rulings recorded 2026-11-26 to 2026-12-09 (GK B (71) to GK B (85)) are in [`
 - A "not reachable" test that reads a table through `getattr` with a default first asserts the table exists and is non-empty (#3002 K8).
 - A mutant claimed equivalent is checked by a probe test before the claim is accepted (#3002, #3003 :1435, #2987 R16).
 - A reader of a stored record survives unhashable values and ints beyond float range (#3005).
+
+## Standing rulings (GK B (110), recorded 2026-12-21)
+
+- A displayed-data binding gate has one killing case per part, and the tab never shows "not run" or NotSolved over a served, bound value. Each part's "unreadable" has its own frontend case (#3004).
+- A migration never imports an app constant; its defaults are literals (#3016).
+- An exact compare against a constant (8760 h) is tested on both sides and at a value equal only after rounding (#3013).
+- Outbound fetch channels share the live-fetch audit table, keyed by channel, and the admin switch path. A new channel adds no audit table of its own (LG-21, LG-22).
+- A card shows the value and the basis it binds, and a test ties the card's value to the value the run records (#3008).
