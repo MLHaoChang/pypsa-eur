@@ -144,9 +144,10 @@ _FRESHNESS_KEYS = frozenset(
 )
 
 
-def _payload_ref(is_payload, key="data_sha256"):
+def _payload_ref(is_payload, key="data_sha256", drop=frozenset()):
     """A chat read of the same payload: its hash in the view's encoding, so the
-    words say "showing" only when the tab shows exactly what the turn read."""
+    words say "showing" only when the tab shows exactly what the turn read.
+    `drop` names keys the read adds to the route's payload (S6c: `job`)."""
 
     def ref(result):
         if not is_payload(result):
@@ -156,7 +157,11 @@ def _payload_ref(is_payload, key="data_sha256"):
         from routers.results_displayed import canonical
 
         # get_results adds the LC-12 freshness words to the route's payload.
-        payload = {k: v for k, v in result.items() if k not in _FRESHNESS_KEYS}
+        payload = {
+            k: v
+            for k, v in result.items()
+            if k not in _FRESHNESS_KEYS and k not in drop
+        }
         return {key: hashlib.sha256(canonical(payload).encode()).hexdigest()}
 
     return ref
@@ -640,6 +645,67 @@ ADAPTERS = MappingProxyType(
             read_tool="get_process_view",
             ref_keys=tuple(f"{part}_sha256" for part in PRODUCTS_PARTS),
             read_ref=_payload_ref(_is_process_view, "process_view_sha256"),
+        ),
+    }
+)
+
+
+# ── Island and Grid-forming (A5.2 S6c) ──────────────────────────────────────
+
+# Island: the island study, the island report and the cuts
+# (routers/results_displayed.island_view), each with its hash and state, plus
+# the study's date and the campus freshness (the Out of date pill).
+ISLAND_PARTS = ("study", "report", "cuts")
+# Grid-forming: the grid-forming settings and the control strategy.
+GRID_FORMING_PARTS = ("gfm", "control_strategy")
+
+
+def _is_island_study(result):
+    """A campus_island_config read (`ce.get_island`, exactly the `/island`
+    payload) that holds a study; one with no study claims nothing."""
+    return (
+        isinstance(result, dict)
+        and {"config", "study"} <= set(result)
+        and bool(result.get("study"))
+    )
+
+
+def _is_gfm_settings(result):
+    """A campus_island_gfm_settings read with a recommendation; it adds `job`
+    to the `/island/gfm-settings` payload, which the ref drops."""
+    return (
+        isinstance(result, dict)
+        and {"state", "recommendation", "job"} <= set(result)
+        and result.get("state") != "not_run"
+        and result.get("recommendation") is not None
+    )
+
+
+ADAPTERS = MappingProxyType(
+    {
+        **ADAPTERS,
+        # One read tool per tab: a campus_island_config read names the study
+        # only; no read claims the report or the cuts (campus_island_cuts adds
+        # its job to the payload and is not this tab's read).
+        "island": DisplayedAdapter(
+            current=_params_view("island", ()),
+            reread=_params_view("island", ()),
+            binding_keys=_parts_binding(ISLAND_PARTS) | {"study_at", "freshness"},
+            read_tool="campus_island_config",
+            ref_keys=tuple(f"{part}_sha256" for part in ISLAND_PARTS),
+            read_ref=_payload_ref(_is_island_study, "study_sha256"),
+            nullable_keys=frozenset({"study_at"}),
+        ),
+        # No read claims the control strategy: no chat tool reads it.
+        "grid_forming": DisplayedAdapter(
+            current=_params_view("grid_forming", ()),
+            reread=_params_view("grid_forming", ()),
+            binding_keys=_parts_binding(GRID_FORMING_PARTS),
+            read_tool="campus_island_gfm_settings",
+            ref_keys=tuple(f"{part}_sha256" for part in GRID_FORMING_PARTS),
+            read_ref=_payload_ref(
+                _is_gfm_settings, "gfm_sha256", drop=frozenset({"job"})
+            ),
         ),
     }
 )

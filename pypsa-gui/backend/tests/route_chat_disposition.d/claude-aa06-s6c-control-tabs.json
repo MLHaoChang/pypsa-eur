@@ -1,0 +1,6 @@
+{
+ "served_by_tool": {
+  "GET /api/results/displayed/island": "campus_island_config",
+  "GET /api/results/displayed/grid_forming": "campus_island_gfm_settings"
+ }
+}

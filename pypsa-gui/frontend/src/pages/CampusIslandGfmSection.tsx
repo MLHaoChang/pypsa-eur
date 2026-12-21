@@ -17,8 +17,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Play, X } from 'lucide-react'
 import {
-  campusApi, errorText, type GfmRecommendation, type GfmStatus, type GfmUnitSettings,
+  campusApi, errorText, type GfmRecommendation, type GfmSettingsState, type GfmStatus, type GfmUnitSettings,
 } from '../api/campusElectrical'
+import type { ShownPart } from '../api/displayedResults'
 import { Btn, Tag } from '../components/PageKit'
 import { EditCardTable, EditReceiptLine, type EditCard, type EditReceipt } from '../components/EditCard'
 import { useUIStore } from '../store/uiStore'
@@ -44,10 +45,11 @@ const num = (v: number | null | undefined) =>
 const TH = 'text-left font-medium px-2'
 const TD = 'px-2'
 
-export default function CampusIslandGfmSection({ name }: { name: string }) {
+/** `shown`: the Grid-forming tab's bound settings (A5.2 S6c), rendered in place of this section's own read. */
+export default function CampusIslandGfmSection({ name, shown }: { name: string; shown?: ShownPart<GfmSettingsState> }) {
   const qc = useQueryClient()
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
-  const gfm = useQuery({ queryKey: GFM_KEY(name), queryFn: () => campusApi.gfmSettings(name), retry: false })
+  const gfm = useQuery({ queryKey: GFM_KEY(name), queryFn: () => campusApi.gfmSettings(name), retry: false, enabled: !shown })
   // The panel polls the campus state while a job runs; its run_job is this search when its stage says so.
   const campus = useQuery({ queryKey: STATE_KEY(name), queryFn: () => campusApi.state(name), retry: false })
   const job = campus.data?.run_job
@@ -90,7 +92,7 @@ export default function CampusIslandGfmSection({ name }: { name: string }) {
     onError: e => { setCard(null); setRefusal(errorText(e)); refreshApplied() },
   })
 
-  const data = gfm.data
+  const data = shown ? shown.data ?? undefined : gfm.data
   const rec = data?.recommendation ?? null
   const applied = data?.applied ?? rec?.applied
   // the backend refuses a second apply of the same recommendation (409)
@@ -100,6 +102,9 @@ export default function CampusIslandGfmSection({ name }: { name: string }) {
     <div className="mt-4" data-testid="gfm-section">
       <h3 className="text-[13px] font-semibold mb-1">Grid-forming settings</h3>
       {gfm.isError && <p className="text-[12px] text-danger">{errorText(gfm.error)}</p>}
+      {shown?.state === 'unreadable' && (
+        <p className="text-[12px] text-danger" data-testid="gfm-unreadable">The grid-forming settings could not be read. Try again in a moment.</p>
+      )}
       {data && data.state !== 'ready' && (
         <p className="text-[12px] text-muted mb-1" data-testid="gfm-reason">
           {data.state === 'stale' && <><StatePill state="stale" />{' '}</>}{data.reason}

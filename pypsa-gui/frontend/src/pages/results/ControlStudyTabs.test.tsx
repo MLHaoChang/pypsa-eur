@@ -10,11 +10,15 @@ import { useUIStore } from '../../store/uiStore'
 const api = vi.hoisted(() => ({
   island: vi.fn(), islandReport: vi.fn(), state: vi.fn(), islandCuts: vi.fn(), islandCutsStatus: vi.fn(),
   gfmSettings: vi.fn(), gfmApplyCard: vi.fn(), recommendGfmSettings: vi.fn(), applyGfmSettings: vi.fn(),
+  controlStrategy: vi.fn(),
 }))
 vi.mock('../../api/campusElectrical', async () => {
   const real = await vi.importActual<typeof import('../../api/campusElectrical')>('../../api/campusElectrical')
   return { ...real, campusApi: { ...real.campusApi, ...api } }
 })
+// A5.2 S6c: both tabs read one bound view each, built here from the campus route mocks as the server builds it.
+vi.mock('../../api/displayedResults', async (orig) =>
+  (await import('../../test/displayedFromRoutes')).displayedFromRoutes(await orig()))
 const flow = vi.hoisted(() => ({ reliability: true }))
 vi.mock('../../components/flowScope/useFlowScope', () => ({
   useFlowScope: () => ({
@@ -28,6 +32,8 @@ vi.mock('../../components/flowScope/useFlowScope', () => ({
 }))
 
 import { IslandTab, GridFormingTab } from './ControlStudyTabs'
+import { islandReportShown } from '../../test/displayedFromRoutes'
+import REPORT_CASES from '../../../../backend/tests/fixtures/aa06_island_report_cases.json'
 
 const REPORT = {
   caveat: 'screening', missing: [],
@@ -35,7 +41,10 @@ const REPORT = {
     columns: ['requirement', 'value'], rows: [['sustained_h', 4]], assumed_rows: [0] }],
 }
 const CUTS = { limit: 'Bridge-energy and pickup failures get no cut', max_trials: 3, proposed: [], applied: [], trials: [] }
-const notHub = () => Object.assign(new Error('x'), { response: { status: 409, data: { detail: 'not a hub project' } } })
+const notHub = () => Object.assign(new Error('x'), { response: { status: 409, data: { detail: {
+  error_kind: 'campus_wrong_project_kind', message: 'not a hub project' } } } })
+const boom = () => Object.assign(new Error('boom'), { response: { status: 500, data: { detail: 'boom' } } })
+const CS_NOT_RUN = { state: 'not_run', reason: 'No campus run yet.', label: '', rows: [], ledger: [], missing: [] }
 
 function mount(el: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -52,6 +61,7 @@ beforeEach(() => {
   api.state.mockResolvedValue({ stale: false, run_job: null })
   api.islandCuts.mockResolvedValue(CUTS)
   api.islandCutsStatus.mockResolvedValue(null)
+  api.controlStrategy.mockResolvedValue(CS_NOT_RUN)
 })
 afterEach(cleanup)
 
@@ -172,3 +182,110 @@ describe('Grid-forming', () => {
     expect(screen.queryByTestId('gfm-review')).toBeNull()
   })
 })
+
+// ── A5.2 S6c: the bound view (GK B S3, S4, S5) ───────────────────────────────
+
+const bindingOf = (el: HTMLElement) => JSON.parse(el.getAttribute('data-result-binding') ?? 'null')
+
+describe('Island: the bound view', () => {
+  it('marks its root with the binding of what it renders', async () => {
+    mount(<IslandTab />)
+    const root = await screen.findByTestId('island-tab')
+    await waitFor(() => expect(root.getAttribute('data-result-tab')).toBe('island'))
+    expect(bindingOf(root)).toMatchObject({ view: 'island', study_state: 'shown', report_state: 'not_run',
+      cuts_state: 'not_run', study_at: '2026-10-21T09:30:00+00:00', freshness: 'current' })
+  })
+
+  it.each([
+    ['report', 'island-report-unreadable', () => api.islandReport.mockRejectedValue(boom())],
+    ['cuts', 'cuts-unreadable', () => api.islandCuts.mockRejectedValue(boom())],
+    ['study', 'island-study-unreadable', () => api.island
+      .mockResolvedValueOnce({ config: {}, study: { model: 'hub LP' } }).mockRejectedValue(boom())],
+  ])('an unreadable %s says so under its own section, never "not run"', async (_part, testId, fail) => {
+    // the study's own read comes after the hub check; the report keeps something to show
+    api.islandReport.mockResolvedValue({ ...REPORT, tables: [{ ...REPORT.tables[0], id: 'freq', group: 'frequency' }] })
+    fail()
+    mount(<IslandTab />)
+    expect((await screen.findByTestId(testId)).textContent).toContain('could not be read')
+    expect(screen.queryByTestId('island-gate-why')).toBeNull()
+    expect(screen.getByTestId('island-tab').getAttribute('data-result-tab')).toBe('island')
+  })
+
+  it('shows cuts beside a study and report not run under the binding mark, never the gate (S3)', async () => {
+    api.island.mockResolvedValue({ config: {}, study: null })
+    api.islandCuts.mockResolvedValue({ ...CUTS, applied: [{ period: 2030, hour: 4, kind: 'inertia' }] })
+    mount(<IslandTab />)
+    const root = await screen.findByTestId('island-tab')
+    await waitFor(() => expect(bindingOf(root)?.cuts_state).toBe('shown'))
+    expect(screen.getByTestId('cuts-section')).toBeTruthy()
+    expect(screen.queryByTestId('island-gate-why')).toBeNull()
+  })
+
+  it('reads no result while every part is not run: the gate, with no binding mark', async () => {
+    api.island.mockResolvedValue({ config: {}, study: null })
+    mount(<IslandTab />)
+    expect(await screen.findByTestId('island-gate-why')).toBeTruthy()
+    expect(screen.getByTestId('island-tab').getAttribute('data-result-binding')).toBeNull()
+  })
+
+  it('a campus run that moved while the view was read says so, never "Not available for this project"', async () => {
+    api.island.mockRejectedValue(Object.assign(new Error('x'), { response: { status: 409, data: { detail: {
+      error_kind: 'island_run_changed', message: 'The campus or island study changed while Island was read. Read it again.' } } } }))
+    mount(<IslandTab />)
+    expect(await screen.findByText(/changed while Island was read/)).toBeTruthy()
+    expect(screen.queryByText('Not available for this project')).toBeNull()
+  })
+
+  describe.each(REPORT_CASES.cases)('the shared report case $name (GK B S5)', c => {
+    it('the server rule and the tab agree', async () => {
+      expect(islandReportShown(c.report)).toBe(c.shown)
+      api.island.mockResolvedValue({ config: {}, study: null })
+      // the shared table names only what the rule reads; the report view needs each table whole
+      const tables = (c.report.tables ?? []).map((t, i) => ({ ...REPORT.tables[0], group: undefined, id: `t${i}`, ...t }))
+      api.islandReport.mockResolvedValue({ caveat: '', missing: [], ...c.report, ...(c.report.tables ? { tables } : {}) })
+      mount(<IslandTab />)
+      if (c.shown) {
+        const root = await screen.findByTestId('island-tab')
+        await waitFor(() => expect(bindingOf(root)?.report_state).toBe('shown'))
+        expect(screen.queryByTestId('island-gate-why')).toBeNull()
+      } else {
+        expect(await screen.findByTestId('island-gate-why')).toBeTruthy()
+      }
+    })
+  })
+})
+
+describe('Grid-forming: the bound view', () => {
+  const GFM = { state: 'ready', reason: '', recommendation: null, recommended_at: null, applied: null }
+
+  it('marks its root with the binding, and with nothing run still renders both sections', async () => {
+    api.gfmSettings.mockResolvedValue({ ...GFM, state: 'not_run', reason: 'No campus run yet.' })
+    mount(<GridFormingTab />)
+    const root = await screen.findByTestId('grid-forming-tab')
+    expect(root.getAttribute('data-result-tab')).toBe('grid_forming')
+    expect(bindingOf(root)).toMatchObject({ view: 'grid_forming', gfm_state: 'not_run', control_strategy_state: 'not_run' })
+    expect(screen.getByTestId('gfm-section')).toBeTruthy()
+    expect(screen.getByTestId('cs-section')).toBeTruthy()
+  })
+
+  it.each([
+    ['gfm', 'gfm-unreadable', () => api.gfmSettings.mockResolvedValueOnce(GFM).mockRejectedValue(boom())],
+    ['control_strategy', 'cs-unreadable', () => api.controlStrategy.mockRejectedValue(boom())],
+  ])('an unreadable %s says so under its own section, never "not run"', async (part, testId, fail) => {
+    api.gfmSettings.mockResolvedValue(GFM)
+    fail()
+    mount(<GridFormingTab />)
+    expect((await screen.findByTestId(testId)).textContent).toContain('could not be read')
+    expect(bindingOf(screen.getByTestId('grid-forming-tab'))[`${part}_state`]).toBe('unreadable')
+  })
+
+  it('renders the bound settings and never fetches them itself', async () => {
+    api.gfmSettings.mockResolvedValue(GFM)
+    mount(<GridFormingTab />)
+    await screen.findByTestId('grid-forming-tab')
+    // the bound view's two reads (the hub check and the part), none from the section
+    expect(api.gfmSettings).toHaveBeenCalledTimes(2)
+    expect(api.controlStrategy).toHaveBeenCalledTimes(1)
+  })
+})
+

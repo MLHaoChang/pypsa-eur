@@ -18,7 +18,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Square, Trash2 } from 'lucide-react'
-import { campusApi, errorText, type AppliedCut, type ProposedCut, type RefreshedRating } from '../api/campusElectrical'
+import { campusApi, errorText, type AppliedCut, type IslandCuts, type ProposedCut, type RefreshedRating } from '../api/campusElectrical'
+import type { ShownPart } from '../api/displayedResults'
 import { islandScenarioLabel } from '../plainNames'
 import { Btn, Tag } from '../components/PageKit'
 import { ISLAND_REPORT_KEY } from './CampusIslandSection'
@@ -54,11 +55,14 @@ const TD = 'px-2'
 
 export type CutsMode = 'all' | 'read' | 'actions'
 
-export default function CampusIslandCutsSection({ name, mode = 'all' }: { name: string; mode?: CutsMode }) {
+/** `shown`: the Results tab's bound cuts (A5.2 S6c), rendered in place of this section's own read. */
+export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
+  name: string; mode?: CutsMode; shown?: ShownPart<IslandCuts>
+}) {
   const read = mode !== 'actions'
   const act = mode !== 'read'
   const qc = useQueryClient()
-  const cuts = useQuery({ queryKey: CUTS_KEY(name), queryFn: () => campusApi.islandCuts(name), retry: false })
+  const cuts = useQuery({ queryKey: CUTS_KEY(name), queryFn: () => campusApi.islandCuts(name), retry: false, enabled: !shown })
   const job = useQuery({
     queryKey: CUTS_JOB_KEY(name), queryFn: () => campusApi.islandCutsStatus(name), retry: false,
     refetchInterval: q => (q.state.data?.state === 'running' ? CUTS_POLL_MS : false),
@@ -95,7 +99,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all' }: { name: 
     onError: e => setRefusal(errorText(e)),
   })
 
-  const data = cuts.data
+  const data = shown ? shown.data ?? undefined : cuts.data
   const isRunning = state === 'running'
   const applicable = (data?.proposed ?? []).some(c => c.applicable)
 
@@ -104,6 +108,9 @@ export default function CampusIslandCutsSection({ name, mode = 'all' }: { name: 
       {/* The Control tab's section title already says "Frequency cuts". */}
       {act && <h3 className="text-[13px] font-semibold mb-1">Frequency cuts</h3>}
       {cuts.isError && <p className="text-[12px] text-danger">{errorText(cuts.error)}</p>}
+      {shown?.state === 'unreadable' && (
+        <p className="text-[12px] text-danger" data-testid="cuts-unreadable">The cuts could not be read. Try again in a moment.</p>
+      )}
       {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit.replace(/\bups_bridged\b/g, islandScenarioLabel('ups_bridged'))}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 

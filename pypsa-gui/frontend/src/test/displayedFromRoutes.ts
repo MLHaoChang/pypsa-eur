@@ -1,4 +1,5 @@
-// Test helper (A5.2 S6a, S6b): the Summary, Lost load, FMEA, Economics and Products tabs read one bound view each
+// Test helper (A5.2 S6a, S6b, S6c): the Summary, Lost load, FMEA, Economics, Products, Island and Grid-forming tabs
+// read one bound view each
 // (`displayedResultsApi`). Tests written against the per-route reads keep mocking
 // `resultsApi.*`; this builds each bound view from those mocks, as the server's view reads
 // the same routes, so their rendering assertions stand unchanged. A null read is a part
@@ -6,6 +7,7 @@
 //   vi.mock('../../api/displayedResults', async (orig) =>
 //     (await import('../../test/displayedFromRoutes')).displayedFromRoutes(await orig()))
 import { resultsApi, type TSRange } from '../api/simulation'
+import { campusApi } from '../api/campusElectrical'
 import type * as Displayed from '../api/displayedResults'
 import { useUIStore } from '../store/uiStore'
 
@@ -24,6 +26,27 @@ const binding = (view: string, extra: Record<string, unknown> = {}) => ({
   version: 1, project_id: 'p-1', project_name: 'Demo', scope: 'current', view,
   input_sha256: 'a'.repeat(64), data_sha256: 'b'.repeat(64), ...extra,
 })
+
+/** The server's "the island report shows a result" (`results_displayed._island_report_shown`): a table outside
+ *  `inputs`. Pinned to the shared case table `backend/tests/fixtures/aa06_island_report_cases.json` (GK B S5). */
+export function islandReportShown(report: unknown): boolean {
+  const tables = (report as { tables?: unknown[] } | null)?.tables ?? []
+  return tables.some(t => (t as { group?: string } | null)?.group !== 'inputs')
+}
+
+/** A campus part (S6c): its route never answers 204; a payload failing `shown` is that part's "not run". */
+async function campusPart(read: () => Promise<unknown>, shown: (p: never) => boolean): Promise<[unknown, State]> {
+  const [value, state] = await part(read)
+  return [value, state === 'shown' && !shown(value as never) ? 'not_run' : state]
+}
+
+/** A project that is not a hub (409): the server refuses the whole view exactly as the route does; any other
+ *  failure is that part's "unreadable". */
+async function refusedAsTheRoute(read: () => Promise<unknown>) {
+  await read().catch(e => {
+    if ((e as { response?: { status?: number } }).response?.status === 409) throw e
+  })
+}
 
 export function displayedFromRoutes(actual: typeof Displayed): typeof Displayed {
   return {
@@ -79,6 +102,32 @@ export function displayedFromRoutes(actual: typeof Displayed): typeof Displayed 
         if (viewState === 'not_run' && [lcohState, lcoaState].includes('shown')) throw new Error('409')
         return { status: 'ok', data: { process_view: processView, lcoh, lcoa },
           binding: binding('products', { process_view_state: viewState, lcoh_state: lcohState, lcoa_state: lcoaState }) } as never
+      },
+      island: async () => {
+        const name = useUIStore.getState().currentProject ?? ''
+        await refusedAsTheRoute(() => campusApi.island(name))
+        const [study, studyState] = await campusPart(() => campusApi.island(name), (p: { study?: unknown }) => !!p.study)
+        const [report, reportState] = await campusPart(() => campusApi.islandReport(name), islandReportShown)
+        const [cuts, cutsState] = await campusPart(() => campusApi.islandCuts(name),
+          (p: { proposed?: unknown[]; applied?: unknown[]; trials?: unknown[] }) =>
+            !!(p.proposed?.length || p.applied?.length || p.trials?.length))
+        if ([studyState, reportState, cutsState].every(s => s === 'not_run')) return null
+        const state = await campusApi.state(name).catch(() => null)
+        return { status: 'ok', data: { study, report, cuts }, binding: binding('island', {
+          study_state: studyState, report_state: reportState, cuts_state: cutsState,
+          study_at: (study as { study_at?: string } | null)?.study_at ?? null,
+          freshness: state == null ? 'unreadable' : state.stale ? 'stale' : 'current',
+        }) } as never
+      },
+      gridForming: async () => {
+        const name = useUIStore.getState().currentProject ?? ''
+        const ran = (p: { state?: string }) => p.state !== 'not_run'
+        await refusedAsTheRoute(() => campusApi.gfmSettings(name))
+        const [gfm, gfmState] = await campusPart(() => campusApi.gfmSettings(name), ran)
+        const [cs, csState] = await campusPart(() => campusApi.controlStrategy(name), ran)
+        return { status: 'ok', data: { gfm, control_strategy: cs }, binding: binding('grid_forming', {
+          gfm_state: gfmState, control_strategy_state: csState,
+        }) } as never
       },
     },
   }

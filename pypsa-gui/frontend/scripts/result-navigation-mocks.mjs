@@ -122,6 +122,25 @@ const HAND = {
   '/api/results/displayed/products': kind => states(bound(kind, 'products', {
     process_view: HAND['/api/results/process_view']()[1], lcoh: answered(kind, '/api/results/lcoh'),
     lcoa: answered(kind, '/api/results/lcoa') })),
+  // A5.2 S6c's bound views of the hub's campus study. The fixture holds no island study, no island-hours table
+  // and no cuts (the island view then answers 204, as the backend's does), and no control strategy (not run).
+  '/api/results/displayed/island': kind => {
+    const report = rec(kind, `${CE}/island/report`)
+    const study = rec(kind, `${CE}/island`)
+    const cuts = { limit: 'Bridge-energy and pickup failures get no cut', max_trials: 3, proposed: [], applied: [], trials: [] }
+    const shown = { study: !!study.study, report: (report.tables ?? []).some(t => t.group !== 'inputs'), cuts: false }
+    if (!Object.values(shown).some(Boolean)) return [204, null]
+    const [status, body] = bound(kind, 'island', { study, report, cuts })
+    return [status, { ...body, binding: { ...body.binding, study_at: study.study_at ?? null, freshness: 'current',
+      ...Object.fromEntries(Object.entries(shown).map(([n, v]) => [`${n}_state`, v ? 'shown' : 'not_run'])) } }]
+  },
+  '/api/results/displayed/grid_forming': kind => {
+    const gfm = rec(kind, `${CE}/island/gfm-settings`)
+    const cs = { state: 'not_run', reason: 'Run the campus study first.', label: '', rows: [], ledger: [], missing: [] }
+    const [status, body] = bound(kind, 'grid_forming', { gfm, control_strategy: cs })
+    return [status, { ...body, binding: { ...body.binding,
+      gfm_state: gfm.state === 'not_run' ? 'not_run' : 'shown', control_strategy_state: 'not_run' } }]
+  },
   // Contracts & revenue reads the CFE score too; the fixture's run has none (204), as billing does.
   '/api/results/cfe_score': () => [204, null],
   '/api/results/displayed/grid_risk': () => [200, { status: 'ok', data: GRID_RISK,
@@ -139,8 +158,8 @@ export const TAB_ROUTES = {
     '/api/results/line_duals', '/api/results/losses', '/api/results/unit_commitment', '/api/results/carrier_kpis'],
   grid_code: [`/api/gridspine/${encodeURIComponent(PROJECT)}/status`, CE],
   electrical_design: [`/api/gridspine/${encodeURIComponent(PROJECT)}/status`],
-  island: [`${CE}/island`, `${CE}/island/report`, CE],
-  grid_forming: [`${CE}/island/gfm-settings`],
+  island: ['/api/results/displayed/island'],
+  grid_forming: ['/api/results/displayed/grid_forming'],
   flows: ['/api/results/displayed/flows'],
   loadshape: ['/api/results/displayed/loadshape'],
   prices: ['/api/results/displayed/prices', '/api/results/emissions'],

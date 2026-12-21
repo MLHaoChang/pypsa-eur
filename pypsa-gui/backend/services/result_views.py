@@ -37,7 +37,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Literal, Mapping
+from typing import Literal
+from collections.abc import Mapping
 
 
 @dataclass(frozen=True)
@@ -212,9 +213,10 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                card="grid", sub_option="grid_code", card_tab="electrical_design"),
     # R3 (card-workspaces.md §3.3 C): Control's results. The Run does not request the island
     # study yet (island_checks is "not yet available"), so both views show what a campus
-    # island study already holds, read-only (O2); they are mounted-view only and outside the
-    # checked scope. The load-smoothing screen is the scorecard's after-battery rows
-    # (RLR-527), so the island view links to it and reads nothing from the readiness tool.
+    # island study already holds, read-only (O2). Both prove the data they displayed
+    # (AA 06 S6c: `results_displayed.island_view`, `grid_forming_view`). The load-smoothing
+    # screen is the scorecard's after-battery rows (RLR-527), so the island view links to it
+    # and reads nothing from the readiness tool.
     ResultView("island", _RESULTS, "island", "Island & ride-through",
                "the island study of a hub project: report rows, pickup sequence, frequency "
                "cuts (the load-smoothing screen stays in the grid-readiness scorecard)", "results",
@@ -223,7 +225,8 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                             "are assumed. Rows exist only after an island study run, and are "
                             "out of date when the inputs changed since.",
                units="h, s, Hz, Hz/s, MW",
-               card="control", sub_option="island_checks", card_tab="island"),
+               card="control", sub_option="island_checks", card_tab="island",
+               verification="displayed_data"),
     ResultView("grid_forming", _RESULTS, "grid_forming", "Grid-forming",
                "the recommended grid-forming settings per unit, the cases before and after, "
                "and the capacity needed when no setting passes", "results",
@@ -232,7 +235,8 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                             "capacity is needed; settings do not fix it. Applying goes through "
                             "an edit card, never from the tab alone.",
                units="MVA, %, s, pu",
-               card="control", sub_option="presets", card_tab="grid_forming"),
+               card="control", sub_option="presets", card_tab="grid_forming",
+               verification="displayed_data"),
     ResultView("prices", _RESULTS, "prices", "Prices",
                "bus prices and what sets them", "results",
                (_r("get_results", result_kind="prices"),
@@ -396,7 +400,6 @@ DATA_STATUSES = ("available", "no_data", "unavailable", "not_applicable", "needs
 
 def _probe(view: ResultView) -> tuple[str, str | None]:
     """Run the view's first read and keep only whether it has data."""
-    from fastapi import HTTPException
 
     from services import chat_tools
     from services.pypsa_service import PyPSAService

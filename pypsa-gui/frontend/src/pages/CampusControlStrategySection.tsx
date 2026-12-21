@@ -15,7 +15,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Play, X } from 'lucide-react'
-import { campusApi, errorText, isOtherKind, type ControlStrategyRow } from '../api/campusElectrical'
+import { campusApi, errorText, isOtherKind, type ControlStrategyRow, type ControlStrategyState } from '../api/campusElectrical'
+import type { ShownPart } from '../api/displayedResults'
 import { errorKind } from '../api/memory'
 import type { FlowSectionId } from '../api/flow'
 import { Btn } from '../components/PageKit'
@@ -70,12 +71,17 @@ function UnitName({ row, back }: { row: ControlStrategyRow; back: string }) {
 /** `backLabel` names the place a unit link's Back returns to: the Grid-forming tab, or Guided's
  *  Control chapter. */
 export default function CampusControlStrategySection(
-  { name, backLabel = CONTROL_STRATEGY_ORIGIN }: { name: string; backLabel?: string },
+  { name, backLabel = CONTROL_STRATEGY_ORIGIN, shown }: {
+    name: string; backLabel?: string
+    /** The Grid-forming tab's bound proposal (A5.2 S6c), rendered in place of this section's own read. */
+    shown?: ShownPart<ControlStrategyState>
+  },
 ) {
   const qc = useQueryClient()
   const guided = useUIStore(s => s.uiMode) === 'guided'
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
-  const prop = useQuery({ queryKey: CONTROL_STRATEGY_KEY(name), queryFn: () => campusApi.controlStrategy(name), retry: false })
+  const prop = useQuery({ queryKey: CONTROL_STRATEGY_KEY(name), queryFn: () => campusApi.controlStrategy(name), retry: false,
+    enabled: !shown })
   const [refusal, setRefusal] = useState<string | null>(null)
   const [card, setCard] = useState<EditCard | null>(null)
   const [receipt, setReceipt] = useState<EditReceipt | null>(null)
@@ -112,7 +118,7 @@ export default function CampusControlStrategySection(
     },
   })
 
-  const data = prop.data
+  const data = shown ? shown.data ?? undefined : prop.data
   const stateLine = data ? controlStrategyStateWords(data) : null
   const ready = data?.state === 'ready'
   const poc = ready ? pocWords(data.poc, data.reachable) : null
@@ -121,7 +127,10 @@ export default function CampusControlStrategySection(
     <div className="mt-2" data-testid="cs-section">
       <h3 className="text-[13px] font-semibold mb-1">Grid-connected control</h3>
       {prop.isError && <p className="text-[12px] text-danger" data-testid="cs-error">{errorText(prop.error)}</p>}
-      {prop.isPending && <p className="text-[12px] text-muted">Loading…</p>}
+      {!shown && prop.isPending && <p className="text-[12px] text-muted">Loading…</p>}
+      {shown?.state === 'unreadable' && (
+        <p className="text-[12px] text-danger" data-testid="cs-unreadable">The control strategy could not be read. Try again in a moment.</p>
+      )}
       {stateLine && <p className="text-[12px] text-muted mb-1" data-testid="cs-state">{stateLine}</p>}
       {ready && data.rows.length === 0 && (
         <p className="text-[12px] text-muted mb-1" data-testid="cs-state">
