@@ -10,8 +10,9 @@ UUID = Uuid
 
 
 # LG-21: the per-org default of open-web research (`research_fetch_enabled`),
-# an open owner question. Off until answered; migration 0019 reads this too, so
-# flipping it here changes both (test_migration_0019 pins the value).
+# an open owner question. Off until answered. Migration 0019 writes the literal
+# (a migration never follows an app constant); a different answer is a new
+# migration plus this line (test_migration_0019 pins both).
 RESEARCH_FETCH_DEFAULT = False
 
 

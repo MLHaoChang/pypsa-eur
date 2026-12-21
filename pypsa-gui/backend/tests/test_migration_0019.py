@@ -223,7 +223,7 @@ def test_channels_are_the_closed_set():
 
 
 def test_research_default_is_off_until_the_owner_answers():
-    """The one place the research default lives (models + 0019 read it)."""
+    """The app default; 0019's literal is pinned by the backfill tests."""
     from db import models
 
     assert models.RESEARCH_FETCH_DEFAULT is False
