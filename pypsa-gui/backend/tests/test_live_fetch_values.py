@@ -31,15 +31,41 @@ PEAK_Q = "Energy charge peak 72.50 EUR/MWh"
 DEMAND_Q = "Demand charge 12 EUR/kW/month"
 PATH = "/tariffs/2030.html?q=sha256:" + "b" * 16
 VALUES = [
-    {"item_id": "energy", "period": "peak", "value": 0.0725, "unit": "per_kwh",
-     "source_value": "72.50", "source_unit": "C/mwh", "quote": PEAK_Q},
-    {"item_id": "demand", "period": "all", "value": 12.0, "unit": "per_kw_month",
-     "source_value": "12", "source_unit": "C/kw/month", "quote": DEMAND_Q},
+    {
+        "item_id": "energy",
+        "period": "peak",
+        "value": 0.0725,
+        "unit": "per_kwh",
+        "source_value": "72.50",
+        "source_unit": "C/mwh",
+        "quote": PEAK_Q,
+    },
+    {
+        "item_id": "demand",
+        "period": "all",
+        "value": 12.0,
+        "unit": "per_kw_month",
+        "source_value": "12",
+        "source_unit": "C/kw/month",
+        "quote": DEMAND_Q,
+    },
 ]
-SOURCE = {"host": "tariffs.fixture.test", "operator": "Fixture DSO", "path": PATH, "sha256": SHA,
-          "fetched_at": "2026-12-20T14:05:00Z", "format": "html"}
-PEAK = {"target": "tariff", "entity": "energy", "field": "periods[peak].rate", "page": 1,
-        "quote": PEAK_Q, "unit": "EUR/MWh"}
+SOURCE = {
+    "host": "tariffs.fixture.test",
+    "operator": "Fixture DSO",
+    "path": PATH,
+    "sha256": SHA,
+    "fetched_at": "2026-12-20T14:05:00Z",
+    "format": "html",
+}
+PEAK = {
+    "target": "tariff",
+    "entity": "energy",
+    "field": "periods[peak].rate",
+    "page": 1,
+    "quote": PEAK_Q,
+    "unit": "EUR/MWh",
+}
 
 
 class Clock:
@@ -69,23 +95,52 @@ def test_an_entry_is_read_only_in_its_own_chat_user_org_and_project():
     assert store.peek("f1", ("c", "u2", "o"), "p") is None  # another user
     assert store.peek("f1", ("c", "u", "o2"), "p") is None  # another org
     assert store.peek("f1", ("c", "u", "o"), "p2") is None  # another project
-    assert store.peek(None, ("c", "u", "o"), "p") is None and store.peek(1, ("c", "u", "o"), "p") is None
-    assert store.peek("f1", ("c", "u", "o"), "p") is not None  # misses leave it in place
+    assert (
+        store.peek(None, ("c", "u", "o"), "p") is None
+        and store.peek(1, ("c", "u", "o"), "p") is None
+    )
+    assert (
+        store.peek("f1", ("c", "u", "o"), "p") is not None
+    )  # misses leave it in place
 
 
 def test_put_needs_every_scope_part_and_keeps_only_server_fields():
     store = _store()
-    for scope, project in ((("", "u", "o"), "p"), (("c", "", "o"), "p"), (("c", "u", ""), "p"),
-                           (("c", "u", "o"), "")):
+    for scope, project in (
+        (("", "u", "o"), "p"),
+        (("c", "", "o"), "p"),
+        (("c", "u", ""), "p"),
+        (("c", "u", "o"), ""),
+    ):
         with pytest.raises(ValueError):
             _put(store, scope=scope, project=project)
     with pytest.raises(ValueError):
         _put(store, fetch_id="")
-    store.put("f1", ("c", "u", "o"), "p", source={**SOURCE, "extra": "x"},
-              values=[{**VALUES[0], "span": {"loc": "x"}, "hint": "y"}])
+    store.put(
+        "f1",
+        ("c", "u", "o"),
+        "p",
+        source={**SOURCE, "extra": "x"},
+        values=[{**VALUES[0], "span": {"loc": "x"}, "hint": "y"}],
+    )
     entry = store.peek("f1", ("c", "u", "o"), "p")
-    assert set(entry.source) == {"host", "operator", "path", "sha256", "fetched_at", "format"}
-    assert set(entry.values[0]) == {"item_id", "period", "value", "unit", "source_value", "source_unit", "quote"}
+    assert set(entry.source) == {
+        "host",
+        "operator",
+        "path",
+        "sha256",
+        "fetched_at",
+        "format",
+    }
+    assert set(entry.values[0]) == {
+        "item_id",
+        "period",
+        "value",
+        "unit",
+        "source_value",
+        "source_unit",
+        "quote",
+    }
 
 
 def test_ttl_runs_from_the_put_and_reads_do_not_refresh_it():
@@ -137,7 +192,11 @@ def test_the_global_cap_spares_every_org_at_or_below_its_floor(monkeypatch):
     k = 3  # flooding orgs, then one more (GK B (108))
     for org in range(k + 1):
         for i in range(8):
-            _put(store, fetch_id=f"o{org}-{i}", scope=(f"c{org}-{i}", f"u{org}-{i}", f"org{org}"))
+            _put(
+                store,
+                fetch_id=f"o{org}-{i}",
+                scope=(f"c{org}-{i}", f"u{org}-{i}", f"org{org}"),
+            )
             assert all(store.peek(f"v{n}", victim, "p") is not None for n in range(3))
     assert len(store._entries) <= 10
 
@@ -148,9 +207,14 @@ def test_a_store_full_of_floors_puts_nothing_and_evicts_no_one(monkeypatch):
     store = _store()
     for org in ("a", "b"):
         for i in range(3):
-            assert _put(store, fetch_id=f"{org}{i}", scope=(f"c{org}{i}", f"u{org}{i}", org))
+            assert _put(
+                store, fetch_id=f"{org}{i}", scope=(f"c{org}{i}", f"u{org}{i}", org)
+            )
     assert not _put(store, fetch_id="late", scope=("cl", "ul", "late"))
-    assert store.peek("late", ("cl", "ul", "late"), "p") is None and len(store._entries) == 6
+    assert (
+        store.peek("late", ("cl", "ul", "late"), "p") is None
+        and len(store._entries) == 6
+    )
 
 
 def test_the_global_cap_takes_from_the_org_above_its_floor(monkeypatch):
@@ -170,8 +234,15 @@ def test_an_entry_keeps_at_most_max_values_and_cuts_long_quotes():
     many = [{**VALUES[0], "period": f"p{i}"} for i in range(V.MAX_VALUES + 1)]
     _put(store, values=many)
     entry = store.peek("f1", ("c", "u", "o"), "p")
-    assert len(entry.values) == V.MAX_VALUES and entry.values[-1]["period"] == f"p{V.MAX_VALUES - 1}"
-    _put(store, fetch_id="f2", values=[{**VALUES[0], "quote": "x" * (V.MAX_QUOTE_CHARS_KEPT + 1)}])
+    assert (
+        len(entry.values) == V.MAX_VALUES
+        and entry.values[-1]["period"] == f"p{V.MAX_VALUES - 1}"
+    )
+    _put(
+        store,
+        fetch_id="f2",
+        values=[{**VALUES[0], "quote": "x" * (V.MAX_QUOTE_CHARS_KEPT + 1)}],
+    )
     (value,) = store.peek("f2", ("c", "u", "o"), "p").values
     assert len(value["quote"]) == V.MAX_QUOTE_CHARS_KEPT
 
@@ -194,7 +265,9 @@ def held(site, monkeypatch, seeded_identity):  # noqa: F811 - the commercial fix
     chat_tools.set_acting_user(user)
     scope = (site.session_id, user, org)
     store.put("f1", scope, PROJ, source=SOURCE, values=VALUES)
-    yield SimpleNamespace(store=store, scope=scope, active=active, member=member, session=site, user=user)
+    yield SimpleNamespace(
+        store=store, scope=scope, active=active, member=member, session=site, user=user
+    )
     chat_tools.set_acting_user(None)
 
 
@@ -214,24 +287,40 @@ def test_preview_reads_the_held_values_and_records_the_live_source(held):
     (cell,) = p["cells"]
     assert (cell["value"], cell["unit"]) == (0.0725, "/kWh")
     src = cell["source"]
-    assert (src["fetch_id"], src["host"], src["path"], src["fetched_at"], src["sha256"], src["page"]) == (
-        "f1", SOURCE["host"], PATH, SOURCE["fetched_at"], SHA, 1)
+    assert (
+        src["fetch_id"],
+        src["host"],
+        src["path"],
+        src["fetched_at"],
+        src["sha256"],
+        src["page"],
+    ) == ("f1", SOURCE["host"], PATH, SOURCE["fetched_at"], SHA, 1)
     assert "upload_id" not in src
     assert held.store.peek("f1", held.scope, PROJ) is not None  # a preview only peeks
 
 
 def test_one_fetch_applies_once_and_the_second_writes_nothing(held):
-    cards, result, collector = _dispatch(held.session, "apply_commercial_document_values", _args())
+    cards, result, collector = _dispatch(
+        held.session, "apply_commercial_document_values", _args()
+    )
     assert result is not None, collector
-    assert result["written"] == [{"target": "tariff", "entity": "energy", "path": "periods[peak].rate",
-                                  "value": 0.0725}]
+    assert result["written"] == [
+        {
+            "target": "tariff",
+            "entity": "energy",
+            "path": "periods[peak].rate",
+            "value": 0.0725,
+        }
+    ]
     assert result["_edit_receipt"]["outcome"] == "verified"  # V10
     entry = _stored()["provenance"]["tariff:energy/periods[peak].rate"]
     assert entry["source"].startswith(f"live:f1#{SHA[:16]} {SOURCE['host']}{PATH} v1 ")
     assert held.store.peek("f1", held.scope, PROJ) is None
     before = _stored()
     assert _gone(lambda: DC.plan_active(_args())) == V.GONE
-    cards, result, _ = _dispatch(held.session, "apply_commercial_document_values", _args())
+    cards, result, _ = _dispatch(
+        held.session, "apply_commercial_document_values", _args()
+    )
     assert _stored() == before
 
 
@@ -239,7 +328,9 @@ def test_a_refused_apply_keeps_the_entry_for_a_retry(held, monkeypatch):
     from harness import edit_card
 
     p = DC.plan_active(_args())
-    card = edit_card.preview("apply_commercial_document_values", _args(), with_state=False)
+    card = edit_card.preview(
+        "apply_commercial_document_values", _args(), with_state=False
+    )
     monkeypatch.setattr(DC, "_new_errors", lambda n, a, b: [("E1", "k", "n", "fails")])
     with pytest.raises(HTTPException) as info:
         DC.apply(p, card, approved_by=None)
@@ -262,15 +353,29 @@ def test_the_take_happens_at_the_write_step(held, monkeypatch):
     from harness import edit_card
 
     p = DC.plan_active(_args())
-    card = edit_card.preview("apply_commercial_document_values", _args(), with_state=False)
+    card = edit_card.preview(
+        "apply_commercial_document_values", _args(), with_state=False
+    )
     held.store.take("f1", held.scope, PROJ)  # applied in between (another request)
     before = _stored()
     assert _gone(lambda: DC.apply(p, card, approved_by=None)) == V.GONE
     assert _stored() == before
 
 
-@pytest.mark.parametrize("miss", ["unknown", "expired", "chat", "user", "org", "org_only", "project", "applied",
-                                  "member"])
+@pytest.mark.parametrize(
+    "miss",
+    [
+        "unknown",
+        "expired",
+        "chat",
+        "user",
+        "org",
+        "org_only",
+        "project",
+        "applied",
+        "member",
+    ],
+)
 def test_every_miss_is_the_same_gone_detail(held, miss):
     from services import chat_tools
 
@@ -284,7 +389,10 @@ def test_every_miss_is_the_same_gone_detail(held, miss):
     elif miss == "user":
         chat_tools.set_acting_user(str(uuid.uuid4()))
     elif miss == "org":  # the chat moved to a project in another org
-        held.active.org_id, held.active.project_uuid = str(uuid.uuid4()), str(uuid.uuid4())
+        held.active.org_id, held.active.project_uuid = (
+            str(uuid.uuid4()),
+            str(uuid.uuid4()),
+        )
     elif miss == "org_only":  # the same project id under another org
         held.active.org_id = str(uuid.uuid4())
     elif miss == "project":  # another project of the same org: bound to the project too
@@ -307,10 +415,16 @@ def test_no_chat_in_scope_is_gone():
 def test_both_or_neither_source_refuses_on_the_chat_path(held, sources):
     from services import chat_tools
 
-    for call in (chat_tools.preview_commercial_document_values, chat_tools.apply_commercial_document_values):
+    for call in (
+        chat_tools.preview_commercial_document_values,
+        chat_tools.apply_commercial_document_values,
+    ):
         with pytest.raises(HTTPException) as info:
-            call(citations=[PEAK], source_sha256=SHA, **sources) if call is \
-                chat_tools.apply_commercial_document_values else call(citations=[PEAK], **sources)
+            call(
+                citations=[PEAK], source_sha256=SHA, **sources
+            ) if call is chat_tools.apply_commercial_document_values else call(
+                citations=[PEAK], **sources
+            )
         assert info.value.detail["error_kind"] == "invalid_edit_value"
 
 
@@ -322,22 +436,48 @@ def test_a_model_value_text_or_unit_that_differs_from_the_held_value_refuses(hel
     d = _gone(lambda: DC.plan_active(_args(citations=[{**PEAK, "unit": "EUR/kWh"}])))
     assert d["error_kind"] == "live_fetch_values_disagree"
     # The right number and unit onto another period, or another item, refuses.
-    d = _gone(lambda: DC.plan_active(_args(citations=[{**PEAK, "field": "periods[offpeak].rate"}])))
+    d = _gone(
+        lambda: DC.plan_active(
+            _args(citations=[{**PEAK, "field": "periods[offpeak].rate"}])
+        )
+    )
     assert d["error_kind"] == "live_fetch_values_disagree"
-    held.store.put("f4", held.scope, PROJ, source=SOURCE, values=[{**VALUES[0], "item_id": "other"}])
+    held.store.put(
+        "f4",
+        held.scope,
+        PROJ,
+        source=SOURCE,
+        values=[{**VALUES[0], "item_id": "other"}],
+    )
     d = _gone(lambda: DC.plan_active(_args(fetch_id="f4")))
     assert d["error_kind"] == "live_fetch_values_disagree"
     # A PPA price from a live tariff value refuses too.
-    d = _gone(lambda: DC.plan_active(_args(citations=[{**PEAK, "target": "ppa", "entity": "ppa1",
-                                                       "field": "price"}], money_year=2030)))
+    d = _gone(
+        lambda: DC.plan_active(
+            _args(
+                citations=[
+                    {**PEAK, "target": "ppa", "entity": "ppa1", "field": "price"}
+                ],
+                money_year=2030,
+            )
+        )
+    )
     assert d["error_kind"] == "live_fetch_values_disagree"
 
 
 def test_a_held_value_its_quote_does_not_read_as_refuses(held):
-    held.store.put("f2", held.scope, PROJ, source=SOURCE, values=[{**VALUES[0], "value": 0.0726}])
+    held.store.put(
+        "f2", held.scope, PROJ, source=SOURCE, values=[{**VALUES[0], "value": 0.0726}]
+    )
     d = _gone(lambda: DC.plan_active(_args(fetch_id="f2")))
     assert d["error_kind"] == "live_fetch_values_disagree"
-    held.store.put("f3", held.scope, PROJ, source=SOURCE, values=[{**VALUES[0], "unit": "per_kw_month"}])
+    held.store.put(
+        "f3",
+        held.scope,
+        PROJ,
+        source=SOURCE,
+        values=[{**VALUES[0], "unit": "per_kw_month"}],
+    )
     d = _gone(lambda: DC.plan_active(_args(fetch_id="f3")))
     assert d["error_kind"] == "live_fetch_values_disagree"
 
@@ -351,10 +491,16 @@ def test_a_source_sha_that_differs_refuses(held):
 def test_a_card_from_fetch_a_cannot_apply_fetch_b(held):
     from harness import edit_card
     from routers.network_document_values import CommercialValuesHttp
-    from routers.network_document_values import apply_commercial_document_values as route
+    from routers.network_document_values import (
+        apply_commercial_document_values as route,
+    )
 
-    card_a = edit_card.preview("apply_commercial_document_values", _args(), with_state=False)
-    held.store.put("fB", held.scope, PROJ, source=SOURCE, values=VALUES)  # same values and bytes
+    card_a = edit_card.preview(
+        "apply_commercial_document_values", _args(), with_state=False
+    )
+    held.store.put(
+        "fB", held.scope, PROJ, source=SOURCE, values=VALUES
+    )  # same values and bytes
     before = _stored()
     body = CommercialValuesHttp(**_args(fetch_id="fB"), digest=card_a["digest"])
     with pytest.raises(HTTPException) as info:
@@ -368,31 +514,55 @@ def test_a_card_from_fetch_a_cannot_apply_fetch_b(held):
 def test_no_raw_query_reaches_the_entry_the_card_or_the_provenance(held):
     raw = "secret-token=1"
     assert raw not in repr(held.store.peek("f1", held.scope, PROJ))
-    cards, result, _ = _dispatch(held.session, "apply_commercial_document_values", _args())
-    assert raw not in repr(cards) and raw not in repr(result) and raw not in repr(_stored()["provenance"])
+    cards, result, _ = _dispatch(
+        held.session, "apply_commercial_document_values", _args()
+    )
+    assert (
+        raw not in repr(cards)
+        and raw not in repr(result)
+        and raw not in repr(_stored()["provenance"])
+    )
     assert PATH in repr(_stored()["provenance"])
 
 
 def test_the_receipt_reads_not_completed_when_the_write_did_not_land(held, monkeypatch):
     real = DC.readback
-    monkeypatch.setattr(DC, "readback", lambda args, rows: [None for _ in real(args, rows)])
-    cards, result, _ = _dispatch(held.session, "apply_commercial_document_values", _args())
+    monkeypatch.setattr(
+        DC, "readback", lambda args, rows: [None for _ in real(args, rows)]
+    )
+    cards, result, _ = _dispatch(
+        held.session, "apply_commercial_document_values", _args()
+    )
     assert result["_edit_receipt"]["outcome"] != "verified"
 
 
 def test_the_http_route_without_a_chat_is_gone_and_checks_the_source(client, held):
     from services import chat_tools
 
-    assert client.post("/api/projects/P", params={"force": True, "rebind": True}).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/P", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     chat_tools.set_chat_session(None)
     try:
-        r = client.post("/api/document_values/commercial/preview", json={"fetch_id": "f1", "citations": [PEAK]})
+        r = client.post(
+            "/api/document_values/commercial/preview",
+            json={"fetch_id": "f1", "citations": [PEAK]},
+        )
         assert r.status_code == 409 and r.json()["detail"] == V.GONE
-        r = client.post("/api/simulation/document_values/apply",
-                        json={**_args(), "digest": "x"})
+        r = client.post(
+            "/api/simulation/document_values/apply", json={**_args(), "digest": "x"}
+        )
         assert r.status_code == 409 and r.json()["detail"] == V.GONE
-        for path, extra in (("/api/document_values/commercial/preview", {}),
-                            ("/api/simulation/document_values/apply", {"source_sha256": SHA, "digest": "x"})):
+        for path, extra in (
+            ("/api/document_values/commercial/preview", {}),
+            (
+                "/api/simulation/document_values/apply",
+                {"source_sha256": SHA, "digest": "x"},
+            ),
+        ):
             for sources in ({"upload_id": "u1", "fetch_id": "f1"}, {}):
                 r = client.post(path, json={"citations": [PEAK], **extra, **sources})
                 assert r.status_code == 422
