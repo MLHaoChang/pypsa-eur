@@ -9,6 +9,7 @@ import threading
 
 import pytest
 
+from services import solve_capture
 from services.adequacy import sizing_loop_runner as slr
 from services.solver_service import SolverConfig
 from services.study_chain import feedback_template as FT
@@ -316,13 +317,25 @@ def test_a_refused_firm_floor_is_named_as_not_evaluated(monkeypatch, refused, ex
 
 
 @pytest.mark.parametrize(
-    "where", ["no folder", "campus file", "unreadable campus file", "broken link"]
+    "where, due",
+    [
+        ("no folder", True),
+        ("campus file", True),
+        ("unreadable campus file", True),
+        ("broken link", True),
+        ("campus file at the folder root only", False),
+        ("no campus file", False),
+    ],
 )
-def test_a_campus_check_is_due_unless_the_project_has_no_campus_file(tmp_path, where):
-    """GK A G1: "not run" holds only when the folder is known and has no campus file."""
-    from services.campus_electrical_service import CAMPUS_FILE
+def test_a_campus_check_is_due_unless_the_project_has_no_campus_file(
+    tmp_path, where, due
+):
+    """GK A G1: "not run" holds only when the folder is known and has no campus file where the campus service
+    keeps it (``campus_electrical/campus_input.yaml``, as ``solve_capture.sidecars()`` snapshots it)."""
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
 
-    campus = tmp_path / CAMPUS_FILE
+    campus = tmp_path / SUBDIR / CAMPUS_FILE
+    campus.parent.mkdir()
     if where == "campus file":
         campus.write_text("buses: []\n")
     elif where == "unreadable campus file":
@@ -330,8 +343,14 @@ def test_a_campus_check_is_due_unless_the_project_has_no_campus_file(tmp_path, w
         campus.chmod(0)
     elif where == "broken link":
         campus.symlink_to(tmp_path / "gone.yaml")
+    elif where == "campus file at the folder root only":
+        (tmp_path / CAMPUS_FILE).write_text("buses: []\n")
+    assert f"{SUBDIR}/{CAMPUS_FILE}" in solve_capture.sidecars()
     _, t = _template(Sizing(), storage_dir=None if where == "no folder" else tmp_path)
     t.inner = {"final": {"checks": [NO_CAMPUS]}, "committed_basis": "project"}
     out = t.dispatch({}, {"round": 1})
-    assert out["not_run"] == []
-    assert out["not_evaluated"] == ["campus_flow (needs a campus model)"]
+    if due:
+        assert out["not_run"] == []
+        assert out["not_evaluated"] == ["campus_flow (needs a campus model)"]
+    else:
+        assert out["not_run"] == ["campus_flow"] and out["not_evaluated"] == []

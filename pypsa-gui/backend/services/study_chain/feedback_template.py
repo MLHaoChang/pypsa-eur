@@ -250,13 +250,15 @@ class Template:
         }
 
     def _has_no_campus_model(self) -> bool:
-        """True only when the project's folder is known and holds no campus file (GK A G1). A file there,
-        readable or not, or no folder given, means the campus checks were due and did not run."""
+        """True only when the project's folder (or its sidecar snapshot) is known and holds no
+        ``campus_electrical/campus_input.yaml`` (GK A G1). A file there, readable or not, or no folder given,
+        means the campus checks were due and did not run."""
         if self.storage_dir is None:
             return False
-        from services.campus_electrical_service import CAMPUS_FILE
+        # Where the campus service keeps it, and where solve_capture.sidecars() snapshots it.
+        from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
 
-        return not os.path.lexists(os.path.join(self.storage_dir, CAMPUS_FILE))
+        return not os.path.lexists(os.path.join(self.storage_dir, SUBDIR, CAMPUS_FILE))
 
     def checks(self) -> list:
         return [("ram", self.ram), ("dispatch", self.dispatch)]

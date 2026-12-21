@@ -531,9 +531,19 @@ def test_a_converged_run_logs_the_checks_it_names_as_not_run(tmp_path):
     assert log["status"] == "converged" and log["not_run"] == ["campus_flow"]
 
 
-def test_a_round_write_waits_for_the_project_lock_and_reads_under_it(tmp_path):
-    """GK B (112) 3: the log-only write is one locked read-modify-write. A round
-    written by another holder of the lock survives the write that waited for it."""
+@pytest.mark.parametrize(
+    "write, rounds, status",
+    [
+        (lambda d: S.save_round(d, "r", {"round": 2}), [1, 2], "running"),
+        (lambda d: S.finish(d, "r", "not_converged", "v"), [1], "not_converged"),
+        (lambda d: S.finish(d, "r", "aborted", "v"), [1], "stopped"),
+    ],
+)
+def test_a_log_write_waits_for_the_project_lock_and_reads_under_it(
+    tmp_path, write, rounds, status
+):
+    """GK B (112): each log-only write is one locked read-modify-write. A round written by another
+    holder of the lock survives the write that waited for it."""
     import time
 
     S.start(tmp_path, "r")
@@ -541,7 +551,7 @@ def test_a_round_write_waits_for_the_project_lock_and_reads_under_it(tmp_path):
 
     def writer():
         started.set()
-        S.save_round(tmp_path, "r", {"round": 2})
+        write(tmp_path)
         done.set()
 
     with project_meta.locked(tmp_path):
@@ -549,10 +559,54 @@ def test_a_round_write_waits_for_the_project_lock_and_reads_under_it(tmp_path):
         t.start()
         assert started.wait(5)
         time.sleep(0.3)
-        assert not done.is_set(), "the round write did not wait for the lock"
+        assert not done.is_set(), "the log write did not wait for the lock"
         meta = project_meta.read_meta(tmp_path)
         meta[study_chain.META_KEY]["feedback"]["rounds"].append({"round": 1})
         (tmp_path / "metadata.json").write_text(json.dumps(meta))
     t.join(10)
     assert done.is_set()
-    assert [r["round"] for r in S.read(tmp_path)["rounds"]] == [1, 2]
+    log = S.read(tmp_path)
+    assert [r["round"] for r in log["rounds"]] == rounds and log["status"] == status
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+def test_a_planning_record_written_mid_run_is_never_overwritten(tmp_path, earlier):
+    """GK B (112) 2: a converged finish writes only while planning is still the record the run
+    started from; otherwise it writes no record and its verdict says superseded."""
+    if earlier:
+        _chain(tmp_path)
+
+    def driver(on_round):
+        out = _driver([RAM, DISPATCH])(on_round)
+        study_chain.record_stage(
+            tmp_path,
+            "planning",
+            network_fingerprint=NET,
+            artefacts=[{"kind": "run", "id": "another-writer", "label": "theirs"}],
+        )
+        return out
+
+    out = S.run_and_persist(tmp_path, "r", driver, network_fingerprint=NET)
+    foreign = _records(tmp_path)["planning"]
+    assert out["status"] == "converged" and out["verdict"].endswith(S.SUPERSEDED_NOTE)
+    assert foreign["artefacts"] == [
+        {"kind": "run", "id": "another-writer", "label": "theirs"}
+    ]
+    log = S.read(tmp_path)
+    assert log["status"] == "converged" and log["verdict"] == out["verdict"]
+    assert "record" not in log
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+def test_a_converged_run_replaces_the_planning_record_it_started_from(
+    tmp_path, earlier
+):
+    if earlier:
+        _chain(tmp_path)
+    out = S.run_and_persist(
+        tmp_path, "r", _driver([RAM, DISPATCH]), network_fingerprint=NET
+    )
+    rec = _records(tmp_path)["planning"]
+    assert not out["verdict"].endswith(S.SUPERSEDED_NOTE)
+    assert rec["artefacts"][0]["id"] == "feedback#r/r2"
+    assert S.read(tmp_path)["record"] == R.record_fingerprint(rec)

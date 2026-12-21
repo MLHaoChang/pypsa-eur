@@ -48,6 +48,20 @@ class FeedbackSuperseded(study_chain.StudyChainStoreError):
     """A write from a run that is no longer the current, running one."""
 
 
+class PlanningChanged(FeedbackSuperseded):
+    """The planning record is no longer the one the run started from (another writer replaced it)."""
+
+
+SUPERSEDED_NOTE = "; superseded: the planning record changed during the run, so this plan was not written"
+
+
+def _planning_of(stored) -> str | None:
+    """The fingerprint of the stored planning record, or None when there is none."""
+    records = stored.get("records") if isinstance(stored, Mapping) else None
+    rec = records.get("planning") if isinstance(records, Mapping) else None
+    return R.record_fingerprint(rec) if isinstance(rec, Mapping) else None
+
+
 def _now() -> str:
     return _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds")
 
@@ -107,7 +121,9 @@ def start(
     }
 
     def change(stored: Any) -> dict:
-        return {**_base(stored), LOG_KEY: log}
+        base = _base(stored)
+        log["planning_at_start"] = _planning_of(base)
+        return {**base, LOG_KEY: dict(log)}
 
     project_meta.update_key(project_dir, study_chain.META_KEY, change)
     return log
@@ -214,13 +230,15 @@ def finish(
         )
         return dict(out)
 
-    if status != "converged":
-
+    def end_log_only() -> dict:
         def change(stored: Any) -> dict:
             return {**_base(stored), LOG_KEY: ended(_current(stored, run_id))}
 
         project_meta.update_key(project_dir, study_chain.META_KEY, change)
         return out
+
+    if status != "converged":
+        return end_log_only()
 
     last = (
         _current(project_meta.read_key(project_dir, study_chain.META_KEY), run_id).get(
@@ -239,12 +257,24 @@ def finish(
             raise FeedbackSuperseded(
                 f"feedback run {run_id}'s last round changed while it ended; nothing written"
             )
+        if _planning_of(stored) != log.get("planning_at_start"):
+            raise PlanningChanged(f"feedback run {run_id}: planning record replaced")
 
     def also(stored, rec):
         ended(_current(stored, run_id))
         out["record"] = R.record_fingerprint(rec["records"]["planning"])
         return {LOG_KEY: dict(out)}
 
+    try:
+        _write_planning(project_dir, run_id, k, last, network_fingerprint, guard, also)
+    except PlanningChanged:
+        # Another writer replaced planning mid-run: its record stays; the run ends converged, saying so.
+        verdict = verdict + SUPERSEDED_NOTE
+        return end_log_only()
+    return out
+
+
+def _write_planning(project_dir, run_id, k, last, network_fingerprint, guard, also):
     study_chain.record_stage(
         project_dir,
         "planning",
@@ -260,7 +290,6 @@ def finish(
         guard=guard,
         also=also,
     )
-    return out
 
 
 def run_and_persist(
@@ -286,7 +315,7 @@ def run_and_persist(
             pass  # superseded or unreadable: the later run's log is left as it is
         raise
     try:
-        finish(
+        logged = finish(
             project_dir,
             run_id,
             out["status"],
@@ -294,6 +323,7 @@ def run_and_persist(
             not_run=out.get("not_run") or (),
             network_fingerprint=network_fingerprint,
         )
+        out["verdict"] = logged["verdict"]
     except FeedbackSuperseded:
         pass  # a later run took over; its log is left as it is
     return out
