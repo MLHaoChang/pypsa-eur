@@ -29,10 +29,14 @@ def _net() -> pypsa.Network:
 def _flags(n) -> dict:
     """Every extendable flag and size of the four held frames."""
     out = {}
-    for _cls, attr, size, flag, low in M._FRAMES:
+    for _cls, attr, size, flag, _low, high in M._FRAMES:
         df = getattr(n, attr)
         for name in df.index:
-            out[(attr, name)] = (bool(df.at[name, flag]), float(df.at[name, size]))
+            out[(attr, name)] = (
+                bool(df.at[name, flag]),
+                float(df.at[name, size]),
+                float(df.at[name, high]),
+            )
     return out
 
 
@@ -104,6 +108,20 @@ def _ext(n, attr, name) -> bool:
     return bool(df.at[name, flag])
 
 
+def _held(n, attr, name) -> bool:
+    """Held (GK A F1): fixed at a built size above 0, or extendable with a
+    maximum of 0 when nothing is built."""
+    df = getattr(n, attr)
+    size, flag, high = (
+        ("e_nom", "e_nom_extendable", "e_nom_max")
+        if attr == "stores"
+        else ("p_nom", "p_nom_extendable", "p_nom_max")
+    )
+    if not bool(df.at[name, flag]):
+        return float(df.at[name, size]) > 0
+    return float(df.at[name, size]) == 0 and float(df.at[name, high]) == 0
+
+
 # ── M1: the classes ───────────────────────────────────────────────────────
 
 
@@ -172,8 +190,8 @@ def test_a_renamed_asset_classifies_the_same(dc):
     assert _ext(kept, "generators", "peaker_b7") and _ext(kept, "generators", "ccgt_new")
     held = dc.copy()
     M.apply_mix(held, M.SCGT_HEAVY)
-    assert not _ext(held, "generators", "peaker_b7")
-    assert not _ext(held, "generators", "ccgt_new")
+    assert _held(held, "generators", "peaker_b7")
+    assert _held(held, "generators", "ccgt_new")
 
 
 # ── M2: the hold ──────────────────────────────────────────────────────────
@@ -228,9 +246,9 @@ def test_a_held_store_holds_its_charger_and_discharger_whatever_their_carrier():
     # Links of a class the mix allows would otherwise be kept.
     n.links.loc[["x_charger", "x_discharger"], "carrier"] = "OCGT"
     M.apply_mix(n, M.SCGT_HEAVY)
-    assert not _ext(n, "stores", "x")
-    assert not _ext(n, "links", "x_charger")
-    assert not _ext(n, "links", "x_discharger")
+    assert _held(n, "stores", "x")
+    assert _held(n, "links", "x_charger")
+    assert _held(n, "links", "x_discharger")
 
 
 def test_future_vintage_candidate_is_held_at_zero():
@@ -241,8 +259,11 @@ def test_future_vintage_candidate_is_held_at_zero():
     )
     n.generators.at["later", "p_nom_opt"] = 8.0
     M.apply_mix(n, M.SCGT_HEAVY)
-    assert not _ext(n, "generators", "later")
+    # Nothing built: extendable with a maximum and minimum of 0 (GK A F1a-1).
+    assert _ext(n, "generators", "later")
     assert float(n.generators.at["later", "p_nom"]) == 0.0
+    assert float(n.generators.at["later", "p_nom_max"]) == 0.0
+    assert float(n.generators.at["later", "p_nom_min"]) == 0.0
 
 
 @pytest.mark.parametrize("build", [_gen, _link, _su, _store], ids=["gen", "link", "su", "store"])
@@ -278,7 +299,7 @@ def _unknown_net():
 def test_restricted_mix_holds_and_names_an_asset_with_no_class():
     n = _unknown_net()
     notes = M.apply_mix(n, M.SCGT_HEAVY)
-    assert not _ext(n, "generators", "mystery")
+    assert _held(n, "generators", "mystery")
     assert any("held, no technology class: mystery" in s for s in notes)
 
 
@@ -315,8 +336,8 @@ def test_scgt_heavy_on_the_dc_template(dc):
     M.apply_mix(dc, M.SCGT_HEAVY)
     assert _ext(dc, "generators", "genset_new") and _ext(dc, "generators", "scgt_new")
     for g in ("ccgt_new", "fuel_cell_new"):
-        assert not _ext(dc, "generators", g)
-    assert not _ext(dc, "storage_units", "bess_new")
+        assert _held(dc, "generators", g)
+    assert _held(dc, "storage_units", "bess_new")
 
 
 def test_fc_pv_bess_on_the_dc_template(dc):
@@ -324,7 +345,7 @@ def test_fc_pv_bess_on_the_dc_template(dc):
     assert _ext(dc, "generators", "fuel_cell_new")
     assert _ext(dc, "storage_units", "bess_new")
     for g in ("genset_new", "ccgt_new", "scgt_new"):
-        assert not _ext(dc, "generators", g)
+        assert _held(dc, "generators", g)
 
 
 def test_cc_bess_keeps_bess_and_ccgt_and_holds_the_other_gas(dc):
@@ -332,7 +353,7 @@ def test_cc_bess_keeps_bess_and_ccgt_and_holds_the_other_gas(dc):
     assert _ext(dc, "storage_units", "bess_new")
     assert _ext(dc, "generators", "ccgt_new")
     for g in ("genset_new", "scgt_new", "fuel_cell_new"):
-        assert not _ext(dc, "generators", g)
+        assert _held(dc, "generators", g)
         assert float(dc.generators.at[g, "p_nom"]) == 0.0
     assert not any("no technology class" in s for s in notes)
 
@@ -345,7 +366,7 @@ def test_cc_bess_without_technology_holds_every_gas_candidate_by_name(dc_base):
     notes = M.apply_mix(n, M.CC_BESS)
     gas = ["genset_new", "ccgt_new", "scgt_new", "fuel_cell_new"]
     for g in gas:
-        assert not _ext(n, "generators", g)
+        assert _held(n, "generators", g)
     unknown = next(s for s in notes if "no technology class" in s)
     for g in gas:
         assert g in unknown
@@ -368,8 +389,8 @@ def test_load_side_split_store_and_its_links_are_kept(kw):
 def test_split_store_without_a_load_side_role_is_held():
     n = _add_split_store(_net(), "shift", role="generation_side")
     M.apply_mix(n, M.SCGT_HEAVY)
-    assert not _ext(n, "stores", "shift")
-    assert not _ext(n, "links", "shift_charger")
+    assert _held(n, "stores", "shift")
+    assert _held(n, "links", "shift_charger")
 
 
 def test_contradicting_store_role_is_refused():
@@ -406,7 +427,7 @@ def test_apply_mix_on_a_copy_leaves_the_original(dc, mix):
 
 def test_apply_overrides_runs_the_mix(dc):
     notes = B.apply_overrides(dc, {B.CANDIDATE_MIX: M.FC_PV_BESS}, member=None, scenarios=[])
-    assert not _ext(dc, "generators", "genset_new")
+    assert _held(dc, "generators", "genset_new")
     assert notes and notes[0].startswith(f"mix {M.MIXES[M.FC_PV_BESS]['label']}")
 
 
@@ -570,3 +591,71 @@ def test_figure_is_never_a_non_finite_number():
     for bad in (float("nan"), float("inf"), None, "1"):
         f = M._figure(bad, None)
         assert f["value"] is None and f["reason"]
+
+
+# ── GK A F1a-1/F1a-3: a candidate held at 0 MW solves at exactly 0 ────────
+
+
+def _held_at_zero_net(*, committable: bool) -> pypsa.Network:
+    """An allowed SCGT and a far cheaper fuel cell candidate, a converter
+    Link candidate and a battery, none built: only the hold keeps the cheap
+    ones out of the solve."""
+    n = _net()
+    n.add("Load", "l", bus="b", p_set=[10.0, 12.0, 8.0])
+    n.add("Generator", "sc", bus="b", carrier="gas", p_nom_extendable=True,
+          capital_cost=100.0, marginal_cost=50.0)
+    n.add("Generator", "fc", bus="b", carrier="gas", p_nom_extendable=True,
+          capital_cost=1.0, marginal_cost=1.0, committable=committable,
+          p_min_pu=0.3 if committable else 0.0)
+    n.generators[M.TECHNOLOGY] = ["scgt", "sofc"]
+    n.add("Bus", "fuel")
+    n.add("Generator", "fuel_supply", bus="fuel", carrier="H2", p_nom=50.0,
+          marginal_cost=0.0)
+    n.generators.at["fuel_supply", M.TECHNOLOGY] = "pemfc"
+    n.add("Link", "fc_link", bus0="fuel", bus1="b", carrier="fuel_cell",
+          p_nom_extendable=True, capital_cost=1.0)
+    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom_extendable=True,
+          capital_cost=1.0, max_hours=2.0)
+    return n
+
+
+@pytest.mark.parametrize("committable", [False, True], ids=["lp", "uc"])
+def test_a_candidate_held_at_zero_solves_at_exactly_zero_with_no_capex(committable):
+    n = _held_at_zero_net(committable=committable)
+    M.apply_mix(n, M.SCGT_HEAVY)
+    for attr, name in (("generators", "fc"), ("links", "fc_link"), ("storage_units", "bat")):
+        df = getattr(n, attr)
+        assert bool(df.at[name, "p_nom_extendable"])
+        assert float(df.at[name, "p_nom_max"]) == 0.0
+        assert float(df.at[name, "p_nom_min"]) == 0.0
+    status, _ = n.optimize(solver_name="highs")
+    assert status == "ok"
+    assert float(n.generators.at["fc", "p_nom_opt"]) == 0.0
+    assert float(n.links.at["fc_link", "p_nom_opt"]) == 0.0
+    assert float(n.storage_units.at["bat", "p_nom_opt"]) == 0.0
+    # Only the SCGT is built: capex 100 x 12 MW, fuel 50 x 30 MWh.
+    assert n.objective == pytest.approx(100.0 * 12.0 + 50.0 * 30.0)
+
+
+def test_a_store_held_at_zero_caps_its_charger_and_discharger_at_zero():
+    n = _add_split_store(_net(), "x")
+    n.stores.at["x", "e_nom"] = 0.0
+    n.links.loc[["x_charger", "x_discharger"], "p_nom"] = 0.0
+    M.apply_mix(n, M.SCGT_HEAVY)
+    assert bool(n.stores.at["x", "e_nom_extendable"])
+    assert float(n.stores.at["x", "e_nom_max"]) == 0.0
+    for lk in ("x_charger", "x_discharger"):
+        assert bool(n.links.at[lk, "p_nom_extendable"])
+        assert float(n.links.at[lk, "p_nom_max"]) == 0.0
+
+
+# ── GK A F2a-1: a candidate capped at 0 is not on offer ───────────────────
+
+
+def test_a_candidate_capped_at_zero_is_not_offered():
+    n = _held_at_zero_net(committable=False)
+    assert M.FC_PV_BESS in M.offered(n)
+    n.generators.at["fc", "p_nom_max"] = 0.0
+    n.links.at["fc_link", "p_nom_max"] = 0.0
+    assert M.FC_PV_BESS not in M.offered(n)
+    assert M.SCGT_HEAVY in M.offered(n) and M.FREE in M.offered(n)

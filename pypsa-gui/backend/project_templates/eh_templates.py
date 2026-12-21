@@ -196,6 +196,9 @@ def _price(n, component: str, name: str, technology: str) -> None:
     from services.library.defaults_pack.pricing import price_from_pack
 
     price_from_pack(n, component, name, technology, version=TEMPLATE_PACK_VERSION)
+    # DC 21 M1: the pack technology it was priced as, for the mix classifier
+    # (`services.study_chain.mix.TECHNOLOGY`). Label only: no solve reads it.
+    getattr(n, component).at[name, "eh_technology"] = technology
 
 
 # ── Data Center Energy Hub (weak_flexible) ─────────────────────────────────

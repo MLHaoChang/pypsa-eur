@@ -339,13 +339,16 @@ def apply_mix(n, mix: str) -> list[str]:
 def offered(n) -> list[str]:
     """The mixes ``n`` can compare, in ``MIXES`` order: ``free`` always, and a
     restricted mix when ``n`` holds an extendable candidate of one of its
-    firm classes (``FIRM_CLASSES``)."""
+    firm classes (``FIRM_CLASSES``). A candidate capped at a maximum of 0
+    is not on offer (GK A F2a-1)."""
     have = set()
-    for cls, attr, _size, flag, _low, _high in _FRAMES:
+    for cls, attr, _size, flag, _low, high in _FRAMES:
         df = getattr(n, attr)
         if df.empty or flag not in df.columns:
             continue
         for name in df.index[df[flag].astype(bool)]:
+            if high in df.columns and float(df.at[name, high]) <= 0:
+                continue
             got = class_of(cls, df.loc[name])
             if got is not None:
                 have.add(got)
