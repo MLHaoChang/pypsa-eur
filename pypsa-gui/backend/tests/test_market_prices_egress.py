@@ -138,21 +138,30 @@ def test_an_unreadable_deployment_switch_refuses_and_leaves_a_refused_row(
     org = _org(auth_session_local)
     calls = {"n": 0}
 
-    class _Broken:
-        """A session whose reads fail: the live_fetch_settings read raises."""
+    class _SettingsBroken:
+        """A real session, except the live_fetch_settings read raises; the org
+        read still answers (enabled), so only the deployment read can refuse."""
+
+        def __init__(self):
+            self._db = auth_session_local()
 
         def __enter__(self):
+            self._db.__enter__()
             return self
 
-        def __exit__(self, *_exc):
-            return False
+        def __exit__(self, *exc):
+            return self._db.__exit__(*exc)
 
-        def scalar(self, *_a, **_k):
-            raise RuntimeError("settings table unreadable")
+        def scalar(self, stmt, *a, **k):
+            if "live_fetch_settings" in str(stmt):
+                raise RuntimeError("settings table unreadable")
+            return self._db.scalar(stmt, *a, **k)
 
     def sessions():
         calls["n"] += 1
-        return _Broken() if calls["n"] == 2 else auth_session_local()  # 2: the read
+        return (
+            _SettingsBroken() if calls["n"] == 2 else auth_session_local()
+        )  # 2: the read
 
     replay = Replay(body=_fixture())
     guard = E.Guard(ledger.Context(org, None), sessions=sessions)
