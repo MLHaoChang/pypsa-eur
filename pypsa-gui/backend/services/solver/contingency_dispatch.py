@@ -105,6 +105,23 @@ def _is_pair(e) -> bool:
     )
 
 
+def _removed(n) -> frozenset[str]:
+    """The names the fork's mix removed from ``n`` (``mix.removed_names``): not built, so a reference to one is
+    exempt, never refused (GK A R2). Empty on any other network."""
+    from services.study_chain.mix import removed_names
+
+    return removed_names(n)
+
+
+def _prune(group, gone):
+    """``group`` without the members in ``gone``; ``group`` itself when none is."""
+    from dataclasses import replace
+
+    if not any(m in gone for m in group.members):
+        return group
+    return replace(group, members=tuple(m for m in group.members if m not in gone))
+
+
 def _positive(x) -> bool:
     return (
         isinstance(x, numbers.Real)
@@ -151,7 +168,8 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
         loads = [str(x) for x in critical_loads or []]
         if not loads:
             out.append("critical_loads: no critical load to cover")
-    missing = sorted(x for x in loads if x not in n.loads.index)
+    gone = _removed(n)
+    missing = sorted(x for x in loads if x not in n.loads.index and x not in gone)
     if missing:
         out.append(f"critical_loads: not in the network: {missing}")
     elec = _elec_buses(n)
@@ -192,6 +210,8 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
                 out.append(f"{label}.outaged: {entry} is not a (component, name) pair")
                 continue
             comp, name = entry
+            if name in gone and not any(name in v for v in allowed.values()):
+                continue  # not built in this mix: nothing to outage
             if comp not in allowed:
                 out.append(
                     f"{label}.outaged: {comp} '{name}' cannot be outaged "
@@ -612,6 +632,7 @@ def common_cause_terms(
     take part in stage 2, f = λ_cc·8760 with λ_cc = β·mean λ, and D the mean MTTR (``common_cause._split``).
     ``rates`` maps each member to its (λ per hour, MTTR hours). A member that is not a participating
     Generator, StorageUnit or grid import, or has no rate, is refused by name."""
+    group = _prune(group, _removed(n))
     allowed = participants(n)
     comp_of = {x: c for c, names in allowed.items() for x in names}
     bad = [m for m in group.members if m not in comp_of]
@@ -666,6 +687,7 @@ def scenarios_from_entries(n, entries, *, groups=(), rates=None) -> list[Scenari
     defaults to the kind, ``outaged`` to the kind's builder. A ``common_cause`` entry names one of ``groups``
     by ``group`` and takes f and D from ``rates`` unless it sets them. Values are passed through as given:
     ``issues`` refuses what is wrong, by scenario and field."""
+    gone = _removed(n)
     by_name = {g.name: g for g in groups}
     out = []
     for i, e in enumerate(entries or ()):
@@ -691,6 +713,8 @@ def scenarios_from_entries(n, entries, *, groups=(), rates=None) -> list[Scenari
                 raise ContingencyDispatchError(
                     f"scenario '{name}'.group: no common cause group named '{e.get('group')}'"
                 )
+            if gone and not _prune(g, gone).members:
+                continue  # every member is not built in this mix: no event to cost
             outaged, gf, gd = common_cause_terms(n, g, rates or {})
             f = gf if f is None else f
             d = gd if d is None else d
@@ -702,6 +726,11 @@ def scenarios_from_entries(n, entries, *, groups=(), rates=None) -> list[Scenari
             explicit is not None
         ):  # G11: an entry's own list wins over its kind's builder
             outaged = tuple(tuple(x) if isinstance(x, list) else x for x in explicit)
+            if gone:
+                built = tuple(x for x in outaged if not (_is_pair(x) and x[1] in gone))
+                if outaged and not built:
+                    continue  # everything it outages is not built in this mix
+                outaged = built
         out.append(Scenario(str(name or ""), str(kind), tuple(outaged), f, d))
     return out
 
@@ -719,13 +748,23 @@ def common_cause_rates(n, groups) -> dict[str, tuple[float, float]]:
 
     if not groups:
         return {}
+    gone = _removed(n)
+    pruned = [_prune(g, gone) for g in groups]
+    # A group the mix cut below two members is not a shared event the diagram can check; its built
+    # members still need a rate. Every other group is checked whole, as on any network.
+    whole = [p for p, g in zip(pruned, groups) if p is g or len(p.members) >= 2]
     try:
         model = rbd.template_rbd(n)
-        common_cause.split_tree(model, groups)
+        common_cause.split_tree(model, whole)
     except ValueError as exc:  # CommonCauseError and the diagram's own refusals
         raise ContingencyDispatchError(f"common cause groups: {exc}") from exc
     comps = {c.name: c for c in rbd.components(model.root)}
-    return {m: common_cause._rates(comps[m]) for g in groups for m in g.members}
+    absent = [m for p in pruned for m in p.members if m not in comps]
+    if absent:
+        raise ContingencyDispatchError(
+            f"common cause groups: {absent} are not in the diagram"
+        )
+    return {m: common_cause._rates(comps[m]) for g in pruned for m in g.members}
 
 
 def resolve(
@@ -752,15 +791,40 @@ def resolve(
     used = [g for g in groups if g.name in named]
     rates = common_cause_rates(n, used)
     scenarios = scenarios_from_entries(n, entries, groups=used, rates=rates)
+    gone = _removed(n)
     sources = [
         {
             "group": g.name,
             "beta": g.beta,
             "members": {m: list(rates[m]) for m in g.members},
         }
-        for g in used
+        for g in (_prune(g, gone) for g in used)
+        if g.members
     ]
-    return scenarios, critical_loads(island), sources
+    critical = critical_loads(island)
+    if gone:
+        critical = [x for x in critical if x not in gone]
+    return scenarios, critical, sources
+
+
+def not_built(n, entries, *, island=None, groups=()) -> list[str]:
+    """The names ``entries``, their groups and the island's critical loads give that the fork's mix removed
+    from ``n``, sorted; empty on any other network."""
+    gone = _removed(n)
+    if not gone:
+        return []
+    named = set()
+    for e in entries or ():
+        if not isinstance(e, dict):
+            continue
+        named |= {x[1] for x in e.get("outaged") or () if _is_pair(x)}
+        if e.get("kind") == "common_cause":
+            named |= {m for g in groups if g.name == e.get("group") for m in g.members}
+    if island is not None:
+        from services.adequacy.dc_backup import critical_loads
+
+        named |= set(critical_loads(island))
+    return sorted(named & gone)
 
 
 def project_inputs(storage=None, *, groups=True):
@@ -879,6 +943,11 @@ def _wrap_with_contingency_dispatch(
     scenarios, critical, sources = resolve(
         network, entries, island=island, groups=groups
     )
+    unbuilt = not_built(network, entries, island=island, groups=groups)
+    if unbuilt:
+        from services.study_chain.mix import NOT_BUILT
+
+        _safe_log(log_queue, f"{LABEL}: {unbuilt}: {NOT_BUILT}.")
     voll = getattr(cfg, "voll", None)
     fn = wrap(
         network,
