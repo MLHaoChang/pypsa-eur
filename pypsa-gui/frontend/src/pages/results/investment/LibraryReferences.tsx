@@ -12,7 +12,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { ReferenceApplyDrawer } from './ReferenceApplyDrawer'
 import {
-  basisWords, creditBadge, cycleLifeWords, fmtNumber, gridWords, parameterWords, pricesWords, sentence, sourceWords,
+  basisWords, creditBadge, fmtNumber, gridWords, parameterWords, pricesWords, sentence, sourceWords,
   spellOutNotes, targetClass, technologyWords,
 } from './referenceWords'
 import type { ReferenceLifecycle } from '../../../api/libraryReferences'
@@ -20,8 +20,8 @@ import type { ReferenceLifecycle } from '../../../api/libraryReferences'
 const FOLD_AFTER = 5
 
 /** Display-only source details (lifecycle boundary, battery): release, prices, what the source does not state. */
-function SourceDetails({ testid, title, data, extra }: {
-  testid: string; title: string; data: ReferenceLifecycle; extra?: React.ReactNode
+function SourceDetails({ testid, title, data }: {
+  testid: string; title: string; data: ReferenceLifecycle
 }) {
   const [all, setAll] = useState(false)
   const list = data.not_stated
@@ -30,7 +30,6 @@ function SourceDetails({ testid, title, data, extra }: {
     <div data-testid={testid}>
       <h5 className="font-medium">{title}</h5>
       <p className="text-muted">Source release: {data.source_release}. {pricesWords(data.currency_year, data.currency, data.price_basis)}</p>
-      {extra}
       {list.length > 0 && <>
         <p className="font-medium">Not stated by the source</p>
         <ul className="list-disc pl-4" data-testid={`${testid}-not-stated`}>{shownList.map(n => <li key={n}>{sentence(n)}</li>)}</ul>
@@ -80,15 +79,10 @@ function ReferenceDetailView({ refRow }: { refRow: ReferenceSummary }) {
   if (!d) return <p className="text-muted">Loading the reference…</p>
   const ref = d.reference
   if (!ref || !d.comparison || !d.pack) {
-    // A battery selector: display only, no pack row to compare with.
+    // No cost reference (a display-only entry): nothing to compare or apply.
     return (
-      <div className="space-y-2 border-l-2 border-border pl-2" data-testid="lib-reference-detail">
-        {d.battery && <SourceDetails testid="lib-reference-battery" title="Battery details" data={d.battery}
-          extra={<><p className="text-muted">{d.battery.money_note}</p>
-            <p className="text-muted">{cycleLifeWords(d.battery.cycle_life_status)}</p></>} />}
-        {d.battery_unavailable && <p role="status" className="text-muted" data-testid="lib-reference-battery-unavailable">
-          The battery details could not be read. Try again in a moment.</p>}
-        <p className="text-muted">Shown for reference only: a battery reference can't be applied to an asset yet.</p>
+      <div className="border-l-2 border-border pl-2" data-testid="lib-reference-detail">
+        <p className="text-muted">No cost reference to show for this entry.</p>
       </div>
     )
   }

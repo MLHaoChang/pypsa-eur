@@ -123,10 +123,3 @@ export function sentence(text: string): string {
   const t = text.trim().replace(/[.\s]+$/, '')
   return t ? `${t[0].toUpperCase()}${t.slice(1)}.` : ''
 }
-
-const CYCLE_LIFE: Record<string, string> = {
-  reference_only_conditions_unstated: 'Reference only. The test conditions are not stated.',
-}
-export function cycleLifeWords(code: string): string {
-  return CYCLE_LIFE[code] ?? 'Cycle life is for reference only.'
-}

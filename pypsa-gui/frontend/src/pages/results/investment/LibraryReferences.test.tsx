@@ -158,8 +158,6 @@ describe('ReferenceApplyDrawer', () => {
 
 const LIFE = { source_release: 'August 2026', currency: 'EUR', currency_year: 2025, price_basis: 'real',
   not_stated: ['stack replacement cost is not published', 'a', 'b', 'c', 'd', 'e', 'f'] }
-const BATTERY = { ...LIFE, money_note: 'EUR 2020, real; no conversion to nominal.',
-  cycle_life_status: 'reference_only_conditions_unstated', not_stated: ['cycle life states no depth of discharge'] }
 const openPv = async () => {
   wrap(<LibraryReferences />)
   fireEvent.click(await screen.findByRole('button', { name: 'Utility-scale PV, fixed tilt, 2030' }))
@@ -202,23 +200,12 @@ describe('LibraryReferences labels (LG-17)', () => {
     expect(screen.getByTestId('lib-reference-comparison')).toBeTruthy()
   })
 
-  const NULLS = { scope: 'common', reference: null, pack: null, comparison: null }
-  it('renders a battery selector with every comparison field null, display only', async () => {
-    api.detail.mockResolvedValue({ ...NULLS, battery: BATTERY } as never)
+  it('renders a display-only entry with every comparison field null, in plain words', async () => {
+    api.detail.mockResolvedValue({ scope: 'common', reference: null, pack: null, comparison: null, battery: { x: 1 } } as never)
     const detail = await openPv()
-    expect(screen.getByTestId('lib-reference-battery').textContent).toContain('Source release: August 2026.')
-    expect(detail.textContent).toContain('Reference only. The test conditions are not stated.')
-    expect(detail.textContent).not.toContain('reference_only')
-    expect(detail.textContent).toContain("Shown for reference only: a battery reference can't be applied to an asset yet.")
+    expect(detail.textContent).toBe('No cost reference to show for this entry.')
+    expect(screen.queryByTestId('lib-reference-comparison')).toBeNull()
     expect(screen.queryByTestId('lib-reference-use')).toBeNull()
-  })
-
-  it('says a battery could not be read in the standing words', async () => {
-    api.detail.mockResolvedValue({ ...NULLS, battery: null, battery_unavailable: 'file malformed' } as never)
-    const detail = await openPv()
-    expect(screen.getByTestId('lib-reference-battery-unavailable').textContent)
-      .toBe('The battery details could not be read. Try again in a moment.')
-    expect(detail.textContent).not.toContain('malformed')
   })
 
   it('the apply drawer states applicability and prices once, before the checklist', async () => {

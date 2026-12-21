@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-/** LG-17 PR2 shots: Library cost-reference detail (PV, electrolyser lifecycle, lifecycle unavailable,
- * battery, battery unavailable) and the apply drawer in Guided and Expert, light and dark.
+/** LG-17 PR2 shots: Library cost-reference detail (PV, electrolyser lifecycle, lifecycle unavailable)
+ * and the apply drawer in Guided and Expert, light and dark.
  * API calls are answered by route fixtures. node scripts/library-reference-labels-shots.mjs [out-dir]
  */
 import fs from 'node:fs/promises'
@@ -37,14 +37,10 @@ const detail = (tech, extra = {}) => ({ scope: 'common', reference: { ...sum(tec
   included_costs: 'Total investment includes grid connection.', unmapped_terms: [], source_sheet: 's', source_cells: {} }, pack,
   comparison: [{ parameter: 'overnight', pack_stamp: 'p', differs: true, reference: val(556220, 2025, 'Danish Energy Agency / Energinet; 22 Utility-scale PV!E17'),
     pack: val(482478, 2020, 'Danish Energy Agency, technology-data v0.14.0') }], ...extra })
-const NULLS = { scope: 'common', reference: null, pack: null, comparison: null }
 const SCEN = {
   pv: ['solar-utility', detail('solar-utility')],
   lifecycle: ['electrolysis-aec-100mw', detail('electrolysis-aec-100mw', { lifecycle: LIFE })],
   'lifecycle-unavailable': ['electrolysis-aec-100mw', detail('electrolysis-aec-100mw', { lifecycle_unavailable: 'boom' })],
-  battery: ['li-ion-utility', { ...NULLS, battery: { ...LIFE, money_note: 'EUR 2020, real (2024 prices deflated by 0.84); no conversion to nominal or to another year',
-    cycle_life_status: 'reference_only_conditions_unstated', not_stated: LIFE.not_stated.slice(0, 2) } }],
-  'battery-unavailable': ['li-ion-utility', { ...NULLS, battery_unavailable: 'malformed' }],
 }
 try {
   await fs.mkdir(out, { recursive: true })
