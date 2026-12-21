@@ -142,3 +142,10 @@ The rulings recorded 2026-11-26 to 2026-12-09 (GK B (71) to GK B (85)) are in [`
 - A per-org cap under a shared global cap still lets k orgs evict another org's entries; only a reserved per-org floor closes it, tested with k flooding orgs plus one more (#2969, SCU 05 PR4c2 Q2).
 - A security audit's "off by default" claim is checked against every shipped profile or preset value, not only the code default (#2991: `eh_site` `research.allowed=True`).
 - A count or early-return guard added beside a new "skipped/unreadable" counter is pinned by an all-skipped case (#2973, #2982 both missed it).
+
+## Standing rulings (GK B (109), recorded 2026-12-21)
+
+- A test-only delta after an OK that changes an existing test's asserted behaviour needs a fresh review and does not carry the OK (#2990 d8bbe519).
+- A "not reachable" test that reads a table through `getattr` with a default first asserts the table exists and is non-empty (#3002 K8).
+- A mutant claimed equivalent is checked by a probe test before the claim is accepted (#3002, #3003 :1435, #2987 R16).
+- A reader of a stored record survives unhashable values and ints beyond float range (#3005).
