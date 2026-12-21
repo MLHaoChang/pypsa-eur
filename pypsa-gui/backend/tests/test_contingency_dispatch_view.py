@@ -100,6 +100,7 @@ def test_each_event_reads_its_inputs_and_its_result(solved):
         "frequency_per_year": 1.0,
         "duration_h": 8.0,
         "outaged": [{"kind": "Grid link", "name": "import"}],
+        "outaged_total": 1,
         "weight": res["weight"],
         "cost": res["cost"],
         "covered": True,
@@ -228,7 +229,7 @@ def test_an_empty_record_reads_no_events_and_the_common_cause_sources_as_stored(
     assert (out["on"], out["readable"], out["events"]) == (True, True, [])
     assert out["critical_loads"] == []
     assert out["common_cause"] == [
-        {"group": "g", "beta": 0.1, "members": {"gt1": [1.0, 2.0], "bad": []}}
+        {"group": "g", "beta": 0.1, "members": {"gt1": [1.0, 2.0], "bad": []}, "members_total": 2}
     ]
     assert out["normal_cost"] is None
     assert out["scope"] == {
@@ -410,6 +411,7 @@ def test_a_malformed_record_keeps_its_shape(solved):
         "frequency_per_year",
         "duration_h",
         "outaged",
+        "outaged_total",
         "weight",
         "cost",
         "covered",
@@ -417,6 +419,16 @@ def test_a_malformed_record_keeps_its_shape(solved):
         "expected_shortfall_mwh_per_yr",
     }
     assert len(ev["outaged"]) == V.LIST_CAP and out["truncated"] is True
+    assert ev["outaged_total"] == 10_000
+    # A disclosure whose stored text is unreadable gets no sentence; the others keep theirs.
+    assert out["disclosures"]["coverage"] is None
+    assert out["disclosures"]["network"] == V.SENTENCES["network"]
+    assert out["not_modelled"][0] == {
+        "component": "Store",
+        "label": V.NOT_MODELLED_LABELS["Store"],
+        "names": ["s"],
+        "total": 3,
+    }
     assert out["scope"]["coverage"] is None
     assert len(out["scope"]["network"]) == V.TEXT_CAP
     assert set(out["scope"]) == set(V.SCOPE_TEXTS) | {V.NOT_MODELLED}
@@ -519,3 +531,72 @@ def test_the_form_route_and_chat_refuse_a_bad_event_alike(client, entry):
     with pytest.raises(ValidationError) as exc:
         chat_tools.update_solver_config({"contingency_scenarios": [entry]})
     assert _locs(r.json()["detail"]) == _locs(exc.value.errors())
+
+
+# ── the plain words (DC 26 PR4) ───────────────────────────────────────────────
+
+
+def test_every_stored_disclosure_has_its_plain_sentence(solved):
+    out = V.read(solved)
+    assert out["disclosures"] == {
+        "coverage": V.SENTENCES["coverage"],
+        "normal_stage": V.SENTENCES["normal_stage"],
+        "network": "Network flows are not modelled during an event; the site is treated as one node.",
+        "time_base": (
+            "Energy figures are over the run's 8,760 modelled hours; they are per year only when that is 8,760 h."
+        ),
+    }
+    # The page never sees the engine's words.
+    for text in out["disclosures"].values():
+        for word in ("voll", "time_base_h", "copper plate", "stage 2"):
+            assert word not in text
+    assert set(V.SENTENCES) == set(V.SCOPE_TEXTS)
+    assert [x["component"] for x in out["not_modelled"]] == list(V.NOT_MODELLED_COMPONENTS)
+    stored = solved.meta[cd.META_KEY]["result"]["scope"][V.NOT_MODELLED]
+    for x in out["not_modelled"]:
+        assert x["label"] == V.NOT_MODELLED_LABELS[x["component"]]
+        assert x["names"] == stored[x["component"]]
+        assert x["total"] == len(stored[x["component"]])
+
+
+@pytest.mark.parametrize("bad", [None, "", 5, ["x"]])
+def test_a_missing_disclosure_reads_no_sentence_never_a_made_up_one(solved, bad):
+    n = copy.copy(solved)
+    rec = copy.deepcopy(solved.meta[cd.META_KEY])
+    for k in V.SCOPE_TEXTS:
+        rec["result"]["scope"][k] = bad
+    rec["result"]["time_base_h"] = None
+    n.meta = {cd.META_KEY: rec}
+    assert V.read(n)["disclosures"] == {k: None for k in V.SCOPE_TEXTS}
+
+
+def test_the_time_base_sentence_without_its_hours_names_no_number(solved):
+    n = copy.copy(solved)
+    rec = copy.deepcopy(solved.meta[cd.META_KEY])
+    rec["result"]["time_base_h"] = "8760"
+    n.meta = {cd.META_KEY: rec}
+    assert V.read(n)["disclosures"]["time_base"] == (
+        "Energy figures are over the run's modelled hours; they are per year only when that is 8,760 h."
+    )
+
+
+def test_each_cut_list_serves_its_stored_length(solved):
+    n = copy.copy(solved)
+    rec = copy.deepcopy(solved.meta[cd.META_KEY])
+    rec["inputs"]["critical_loads"] = [f"c{i}" for i in range(V.LIST_CAP + 1)]
+    rec["inputs"]["common_cause"] = [
+        {"group": "g", "beta": 0.1, "members": {f"m{i}": [1, 2] for i in range(V.LIST_CAP + 1)}}
+    ] * (V.LIST_CAP + 1)
+    rec["result"]["scope"][V.NOT_MODELLED] = {"Store": [], "Link": [f"l{i}" for i in range(V.LIST_CAP + 1)]}
+    n.meta = {cd.META_KEY: rec}
+    out = V.read(n)
+    assert (len(out["critical_loads"]), out["critical_loads_total"]) == (V.LIST_CAP, V.LIST_CAP + 1)
+    assert (len(out["common_cause"]), out["common_cause_total"]) == (V.LIST_CAP, V.LIST_CAP + 1)
+    assert (len(out["common_cause"][0]["members"]), out["common_cause"][0]["members_total"]) == (
+        V.LIST_CAP,
+        V.LIST_CAP + 1,
+    )
+    store, link = out["not_modelled"]
+    assert (store["names"], store["total"]) == ([], 0)
+    assert (len(link["names"]), link["total"]) == (V.LIST_CAP, V.LIST_CAP + 1)
+    assert out["truncated"] is True

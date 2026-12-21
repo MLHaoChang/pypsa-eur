@@ -12,6 +12,9 @@ Rules:
   type-checked. A figure that is not a finite number reads None, never 0; a text that is not text reads None;
   texts and lists are capped; unknown keys are dropped. A list cut at its cap sets ``truncated``.
 - A record that is present but not readable reads ``on: True, readable: False`` with the reason, never off.
+- The stored disclosures go out as stored (``scope``) and, for people, as plain sentences (``disclosures``, the
+  not-modelled ``not_modelled`` lists), one per known key, each served only while its stored text is there
+  (UX (57), DC 26 PR4). A list that can be cut also serves its stored length, so a page can say "the first N of M".
 """
 
 from __future__ import annotations
@@ -42,6 +45,21 @@ OTHER_ASSET = "Asset"
 SCOPE_TEXTS = ("coverage", "normal_stage", "network", "time_base")
 NOT_MODELLED = "not_modelled_not_credited"
 NOT_MODELLED_COMPONENTS = ("Store", "Link")
+# The plain sentence for each stored disclosure text (DC 26 PR4): the page shows these, never the engine's words.
+SENTENCES = {
+    "coverage": (
+        "An event counts as covered only when building enough backup costs less than the lost load it avoids, "
+        "at this run's value of lost load."
+    ),
+    "normal_stage": "Normal operation is costed for the whole year; each event's cost is added on top.",
+    "network": "Network flows are not modelled during an event; the site is treated as one node.",
+    "time_base": "Energy figures are over the run's {hours}modelled hours; they are per year only when that is 8,760 h.",
+}
+# What each not-modelled list holds, in plain words (batteries are dispatched in events; these are not).
+NOT_MODELLED_LABELS = {
+    "Store": "Energy stores not modelled during events and given no credit",
+    "Link": "Connections other than grid imports not modelled during events and given no credit",
+}
 # Caps: a name as the schema's (80), a disclosure text, the events as the schema's list (20), any other list.
 NAME_CAP = 80
 TEXT_CAP = 2000
@@ -88,6 +106,11 @@ class _Cut:
         return [t for t in (_text(v) for v in self.items(x)) if t is not None]
 
 
+def _total(x: Any) -> int:
+    """The stored length of a list, before any cap: 0 for anything that is not a list."""
+    return len(x) if isinstance(x, (list, tuple)) else 0
+
+
 def _outaged(items: list) -> list[dict[str, str]]:
     out = []
     for it in items:
@@ -110,6 +133,7 @@ def _event(spec: dict, res: Any, cut: _Cut) -> dict[str, Any]:
         "frequency_per_year": _num(spec.get("frequency_per_year")),
         "duration_h": _num(spec.get("duration_h")),
         "outaged": _outaged(cut.items(spec.get("outaged"))),
+        "outaged_total": _total(spec.get("outaged")),
         "weight": _num(res.get("weight")),
         "cost": _num(res.get("cost")),
         "covered": _flag(res.get("covered")),
@@ -123,7 +147,8 @@ def _source(src: Any, cut: _Cut) -> dict[str, Any] | None:
     if not isinstance(src, dict):
         return None
     members = src.get("members") if isinstance(src.get("members"), dict) else {}
-    keys = cut.items([k for k in members if isinstance(k, str)])
+    named = [k for k in members if isinstance(k, str)]
+    keys = cut.items(named)
     return {
         "group": _text(src.get("group")),
         "beta": _num(src.get("beta")),
@@ -133,6 +158,7 @@ def _source(src: Any, cut: _Cut) -> dict[str, Any] | None:
             else []
             for k in keys
         },
+        "members_total": len(named),
     }
 
 
@@ -143,6 +169,31 @@ def _scope(scope: Any, cut: _Cut) -> dict[str, Any]:
     nm = scope.get(NOT_MODELLED) if isinstance(scope.get(NOT_MODELLED), dict) else {}
     out[NOT_MODELLED] = {c: cut.names(nm.get(c)) for c in NOT_MODELLED_COMPONENTS}
     return out
+
+
+def _disclosures(scope: dict[str, Any], time_base_h: float | None) -> dict[str, str | None]:
+    """The plain sentence for each stored disclosure that is there; None for one that is not."""
+    hours = f"{time_base_h:,.0f} " if time_base_h is not None else ""
+    return {
+        k: SENTENCES[k].format(hours=hours) if scope.get(k) else None
+        for k in SCOPE_TEXTS
+    }
+
+
+def _not_modelled(scope: Any) -> list[dict[str, Any]]:
+    """Each not-modelled list with its plain label, its names (capped) and its stored length."""
+    scope = scope if isinstance(scope, dict) else {}
+    nm = scope.get(NOT_MODELLED) if isinstance(scope.get(NOT_MODELLED), dict) else {}
+    cut = _Cut()
+    return [
+        {
+            "component": c,
+            "label": NOT_MODELLED_LABELS[c],
+            "names": cut.names(nm.get(c)),
+            "total": _total(nm.get(c)),
+        }
+        for c in NOT_MODELLED_COMPONENTS
+    ]
 
 
 def read(n) -> dict[str, Any]:
@@ -190,10 +241,14 @@ def read(n) -> dict[str, Any]:
         "availability": _num(result.get("availability")),
         "events": events,
         "critical_loads": cut.names(inputs.get("critical_loads")),
+        "critical_loads_total": _total(inputs.get("critical_loads")),
         "voll": _num(inputs.get("voll")),
         "common_cause": sources,
+        "common_cause_total": _total(inputs.get("common_cause")),
         # Every disclosure in full (GK A (63) D7): no summary, no count.
         "scope": _scope(result.get("scope"), cut),
+        "not_modelled": _not_modelled(result.get("scope")),
     }
+    out["disclosures"] = _disclosures(out["scope"], out["time_base_h"])
     out["truncated"] = cut.truncated
     return out

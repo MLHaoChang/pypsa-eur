@@ -27,6 +27,7 @@ import { freshnessOf } from './GroupHeader'
 import ProductionTiles, { processCarrierLabels } from './ProductionTiles'
 import OperationalGap from './OperationalGap'
 import ScucResult from './ScucResult'
+import ContingencyResult from './ContingencyResult'
 import FirmPowerResult from './FirmPowerResult'
 import { solveWords } from './solveWords'
 import HeadlineStrip, { useHeadlineKpis } from './HeadlineStrip'
@@ -453,6 +454,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       </div>
       <OperationalGap />
       <ScucResult />
+      <ContingencyResult />
       <FirmPowerResult />
       <NotRecordedNote show={notRecorded} />
       <ProductionTiles view={processView} />

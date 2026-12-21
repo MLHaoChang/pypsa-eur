@@ -103,3 +103,23 @@ GK A (63) PR2 plan GO, 2026-12-19, recorded verbatim:
 > D9: G9 mutants plus the hand mutants you listed: the N1 filter, the cap, each builder's filter, the explicit-outaged-wins rule (G11) and OFF_WHEN_FALSY. List the survivors with a reason for each. Generic engineering fixtures only, citing the public SAGC (May 2026) at most (SAGC-1). Release-note fragment.
 
 DC 26 PR2 (session_01G7qCunUvXXPzjNkWw3JyzX), branch `claude/dc26-pr2-contingency-wiring`: wiring built to the GO above. Template before/after (`03/fc_table.py`, field off by default): all ten eh_datacenter / eh_datacenter_staged rows are identical on master e2c64f67 and the branch (objective 32.7405 / 58.3063 MEUR at template prices). Opt-in illustration, eh_datacenter with one grid_loss scenario (1/yr × 8 h, voll 10,000): normal cost unchanged at 32.7405 MEUR, emergency 0.0394 MEUR, covered, nothing extra built.
+
+DC 26 PR4 (session_01G7qCuiw2JRRktXFMm7sN6M), branch `claude/dc26-pr4-contingency-card`: the Results › Summary card for GET /api/results/contingency_dispatch.
+
+UX (57) plan GO, 2026-12-21, with conditions: placement under ScucResult in both modes with the Expert-only settings link; hidden when off; "Not recorded" for nulls, covered null never "No", no sums in the UI. Scope texts are served by the route as whole plain sentences (no engine words), and the not-modelled lists as a plain label plus names. Read error: "The normal and emergency events could not be read. Try again in a moment." Truncation: "Showing the first N of M <things>." with the route's counts. Title "Normal and emergency events". Sentence-case headers with units; weight gets a plain name ("Share of the year (%)"); common-cause fold uses words with the symbol in brackets.
+
+GK B (110) plan GO, 2026-12-21, recorded verbatim:
+
+> P1. Currency. The route serves no currency, and money(v,'EUR') is the defect #3004 was just held for (E3). Every cost figure (normal, emergency, total, per-event cost, voll per MWh) takes its currency from the project's existing currency source, the same one the other result cards read.
+> - If no existing source covers the objective's money, have the route serve `currency`. That is a backend change; add a route test for it.
+> - Test: a non-EUR project renders that currency, and EUR appears nowhere.
+>
+> P2. Out of date. read() serves no stale flag. Name the source of "out of date" (it should be SCUC's, not a new one) and test that the figures are hidden when it fires.
+>
+> P3. Types are checked against the server's own shape. The Vitest fixture is generated from (or checked against) a real `contingency_dispatch_view.read` output, not hand-written. Include `objective`, `critical_energy_mwh_per_yr`, `time_base_h` and `common_cause` in the type even where the card does not show them.
+>
+> P4. Scaling. State whether `availability` is a fraction or a percent, from the writer in services/solver/contingency_dispatch. Test that a value renders correctly, e.g. 0.9995 → 99.95 %. Every value prints with its unit: MWh/yr, h, 1/yr.
+>
+> P5. Your null → "Not recorded", covered-null, truncated and served-total tests are accepted as planned. The card makes no claim the route does not serve; for example, an event's "covered" reads only the served boolean.
+>
+> P6. Run at the trial merge: `assistant_route_parity.py --check`, `assistant_inventory.py --check`, `assistant_control_matrix.py --check`, and the not_via_chat tests for the changed fragment.
