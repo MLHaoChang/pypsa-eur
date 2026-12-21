@@ -219,6 +219,41 @@ describe('hosts (UX 4, K9)', () => {
   })
 })
 
+describe('revisions after a 409 (GK B (110))', () => {
+  const moved = () => refusal(409, 'live_fetch_settings_moved', 'These settings changed since you opened them. Reload and try again.')
+
+  it('hosts: the save after a reload sends the reloaded revision', async () => {
+    vi.mocked(adminApi.getLiveFetch)
+      .mockResolvedValueOnce(makeState())
+      .mockResolvedValue(makeState({ hosts_revision: 'hrev-2' }))
+    vi.mocked(adminApi.saveLiveFetchHosts).mockRejectedValueOnce(moved())
+    renderPage()
+    await userEvent.click(await screen.findByRole('checkbox', { name: /netz-b\.example\.at/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save hosts' }))
+    await waitFor(() => expect(adminApi.getLiveFetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(disabled(screen.getByRole('button', { name: 'Save hosts' }))).toBe(true))
+    await userEvent.click(screen.getByRole('checkbox', { name: /netz-b\.example\.at/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save hosts' }))
+    expect(vi.mocked(adminApi.saveLiveFetchHosts).mock.calls.map(c => c[1])).toEqual(['hrev-1', 'hrev-2'])
+  })
+
+  it('caps: the save after a reload sends the reloaded revision', async () => {
+    vi.mocked(adminApi.getLiveFetch)
+      .mockResolvedValueOnce(makeState())
+      .mockResolvedValue(makeState({ caps_revision: 'crev-2' }))
+    vi.mocked(adminApi.saveLiveFetchCaps).mockRejectedValueOnce(moved())
+    renderPage()
+    const requests = await screen.findByRole('textbox', { name: 'Requests' })
+    await userEvent.type(requests, '50')
+    await userEvent.click(screen.getByRole('button', { name: 'Save budget' }))
+    await waitFor(() => expect(adminApi.getLiveFetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Requests' }) as HTMLInputElement).value).toBe(''))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Requests' }), '40')
+    await userEvent.click(screen.getByRole('button', { name: 'Save budget' }))
+    expect(vi.mocked(adminApi.saveLiveFetchCaps).mock.calls.map(c => c[2])).toEqual(['crev-1', 'crev-2'])
+  })
+})
+
 describe('caps (UX 5)', () => {
   it('shows the deployment ceiling beside each input', async () => {
     vi.mocked(adminApi.getLiveFetch).mockResolvedValue(makeState())
