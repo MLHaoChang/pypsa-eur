@@ -27,6 +27,18 @@ component (`frontend/src/components/EditCard.tsx`).
   `tool_pending_confirmation` frame as `edit_card`. Just before the handler
   runs, `require_current` re-previews; a different digest (the inputs moved)
   refuses with `edit_preview_stale` and applies nothing.
+- **Project binding (LG-17a).** A card binds the project it was shown for: a
+  card applied in another project refuses (`edit_preview_stale`, "shown for
+  another project"), even with identical rows, and nothing moves. `preview`
+  sets `project`, an HMAC of `org_id:project uuid` under
+  `assurance_records.server_key` (16 hex, names no org or uuid), and the digest
+  covers it. The identity is the row a route authorised (`for_project`), else
+  the active context; both read (org_id, uuid), so the same project in another
+  session, or reopened, keeps its cards. An unbound (New Project) context gets
+  its own scratch uuid, so its first save refuses its open cards once. A read
+  that fails gives a fresh identity (refuses), never a shared one. Apply paths
+  recompute the token from server state; a client's or stored card's `project`
+  only picks the wording.
 - **Receipt.** The tool result gains `_edit_receipt`: each row read back
   natively, `outcome: verified` only when every value equals the card's `new`
   (otherwise `uncertain`), `results_stale` (the last solve's input fingerprint

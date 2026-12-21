@@ -76,6 +76,8 @@ export interface EditCard {
   says: string
   complete: boolean
   digest: string
+  /** Opaque token of the project the card was shown for (LG-17a); never rendered. */
+  project?: string | null
   /** The flow section the edit lands in ("Connection & grid"). */
   section?: { id: string; label: string }
   /** One line per selector or scale change, shown above its rows. */
