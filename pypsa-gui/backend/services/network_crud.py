@@ -596,6 +596,7 @@ def _create_component(component_class: str, attr: str, name: str, kwargs: dict,
             # `ic:` names the commercial reference frames' columns (P2 WP2.2-0).
             raise HTTPException(422, f"bus names starting 'ic:' are reserved (got {name!r})")
     kwargs, parts = split_parts(component_class, kwargs)
+    _refuse_bad_technology(component_class, name, kwargs)
     kwargs = _drop_unknown_extras(component_class, attr, kwargs)
     _check_investment_parts(component_class, parts, row=kwargs, name=name)
     _refuse_reversed_grid_strength(component_class, kwargs)

@@ -102,3 +102,15 @@ def test_the_check_reads_the_mix_allowed_set():
 def _tech(net, name):
     v = net.generators.at[name, TECHNOLOGY]
     return "" if v is None or v != v else v
+
+
+@pytest.mark.parametrize("value,status", [("ccgt", 201), ("ccgt-typo", 422)])
+def test_create_runs_the_same_check(client, net, value, status):
+    r = client.post(
+        "/api/network/generators",
+        json={"name": "peaker", "bus": "B1", "carrier": "gas", TECHNOLOGY: value},
+    )
+    assert r.status_code == status, r.text
+    if status == 422:
+        assert "ccgt-typo" in r.json()["detail"]["message"]
+        assert "peaker" not in net.generators.index

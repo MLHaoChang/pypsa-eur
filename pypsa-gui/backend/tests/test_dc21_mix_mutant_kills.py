@@ -407,3 +407,16 @@ def test_a_store_with_an_unknown_role_is_refused_by_name():
     with pytest.raises(B.BundleError) as exc:
         M.apply_mix(n, M.SCGT_HEAVY)
     assert exc.value.code == "mix_role_refused"
+
+
+def test_an_availability_that_raises_is_a_reason_not_a_failed_stage(monkeypatch):
+    from services.adequacy import rbd
+
+    def boom(_n):
+        raise RuntimeError("diagram broke")
+
+    monkeypatch.setattr(rbd, "template_rbd", boom)
+    n = pypsa.Network()
+    fig = M._availability(n, 0.9999)
+    assert fig["value"] is None
+    assert fig["reason"] == "the planned design's availability could not be read"

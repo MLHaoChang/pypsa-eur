@@ -346,3 +346,17 @@ def test_permuting_the_input_gives_identical_output():
 def test_calling_twice_gives_identical_output():
     forks = _mixed()
     assert R.rank_mixes(R.mix_figures(forks)) == R.rank_mixes(R.mix_figures(forks))
+
+
+def test_the_row_names_what_the_mix_held_and_did_not_build():
+    a = _fork("a", mix="cc_bess")
+    a["result"]["notes"] = [
+        "mix Combined cycle + BESS: held at their built size: genset_old",
+        "mix Combined cycle + BESS: not built in this mix: scgt_new, fuel_cell_new",
+        "island_config.json names scgt_new: not built in this mix",
+        "planning: an unrelated note",
+    ]
+    b = _fork("b", mix="free", cost=COST + 1.0)
+    rows = {r["option_id"]: r for r in _rank(a, b)["rows"]}
+    assert rows["a"]["mix_notes"] == a["result"]["notes"][:3]
+    assert rows["b"]["mix_notes"] == []

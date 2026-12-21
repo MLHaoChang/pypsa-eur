@@ -287,12 +287,27 @@ def _kept_by_role(n) -> set[tuple[str, str]]:
 
 
 def _store_links(n, store: str) -> list[str]:
-    """The Links at a Store's bus: its charger and discharger where split."""
-    bus = n.stores.at[store, "bus"]
+    """A Store's own charger and discharger: the Links its split-storage tags
+    name (``split_storage.STORE_COLUMNS``), else the battery charger and
+    discharger Links at its bus. Never any other Link on that bus: an
+    electrolyser or a fuel cell there is an asset of its own."""
     links = n.links
     if links.empty:
         return []
-    at = (links["bus0"] == bus) | (links["bus1"] == bus)
+    stores = n.stores
+    tagged = [
+        str(stores.at[store, col])
+        for col in ("charger", "discharger")
+        if col in stores.columns
+        and isinstance(stores.at[store, col], str)
+        and stores.at[store, col]
+    ]
+    if tagged:
+        return [lk for lk in tagged if lk in links.index]
+    bus = stores.at[store, "bus"]
+    at = ((links["bus0"] == bus) | (links["bus1"] == bus)) & links["carrier"].isin(
+        ("battery charger", "battery discharger")
+    )
     return list(links.index[at])
 
 
@@ -589,6 +604,8 @@ def _availability(n, target: float | None) -> dict:
         m = AV.system_metric(template_rbd(n), target=target)
     except (ValueError, AV.MetricInputError) as exc:
         return _figure(None, f"the planned design has no availability: {exc}")
+    except Exception:  # noqa: BLE001 - a figure, never the run
+        return _figure(None, "the planned design's availability could not be read")
     return _figure(
         m["availability"],
         None,

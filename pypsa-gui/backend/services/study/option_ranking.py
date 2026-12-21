@@ -669,10 +669,19 @@ def mix_figures(forks: list[dict]) -> list[dict]:
                 }
         avail = got["availability"]
         meets = avail["value"] is not None and avail.get("meets_target") is True
+        # What the mix held, removed ("not built in this mix") or could not
+        # class, from the fork's run notes, so the row names them (GK A R4, M1d).
+        notes = (f.get("result") or {}).get("notes") or []
+        mix_notes = [
+            s
+            for s in notes
+            if isinstance(s, str) and (s.startswith("mix ") or s.endswith(M.NOT_BUILT))
+        ]
         out.append(
             {
                 **row,
                 "mix": f.get("mix"),
+                "mix_notes": mix_notes,
                 "availability": avail,
                 "co2_t_per_yr": got["co2_t_per_yr"],
                 "cfe": got["cfe"],

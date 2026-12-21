@@ -51,6 +51,10 @@ def _add_split_store(n, name="st", *, carrier="battery", role=None, tier=None):
     ):
         n.add("Link", lk, bus0=b0, bus1=b1, carrier=c, p_nom=5.0, p_nom_extendable=True)
         n.links.at[lk, "p_nom_opt"] = 25.0
+    for col in ("charger", "discharger"):
+        if col not in n.stores.columns:
+            n.stores[col] = ""
+        n.stores.at[name, col] = f"{name}_{col}"
     if role is not None:
         n.stores["eh_bess_role"] = ""
         n.stores.at[name, "eh_bess_role"] = role
@@ -968,3 +972,33 @@ def test_a_diesel_genset_is_in_no_restricted_mix_and_the_notes_say_so():
     m = n.copy()
     M.apply_mix(m, M.FREE)
     assert "dg" in m.generators.index
+
+
+def test_a_removed_store_keeps_the_other_links_on_its_bus():
+    """mp-code-review 1: only the Store's own charger and discharger go; a
+    built electrolyser and an allowed fuel cell on its bus stay."""
+    n = _net()
+    n.add("Load", "l", bus="b", p_set=1.0)
+    n.add("Bus", "h2", carrier="H2")
+    n.add(
+        "Link", "electrolyser", bus0="b", bus1="h2", carrier="electrolysis", p_nom=60.0
+    )
+    n.add(
+        "Store", "h2_storage", bus="h2", carrier="H2", e_nom=0.0, e_nom_extendable=True
+    )
+    n.add(
+        "Link",
+        "fuel_cell",
+        bus0="h2",
+        bus1="b",
+        carrier="fuel_cell",
+        p_nom_extendable=True,
+    )
+    n.links[M.TECHNOLOGY] = ""
+    n.links.at["fuel_cell", M.TECHNOLOGY] = "fuel-cell"
+    M.apply_mix(n, M.FC_PV_BESS)
+    assert "h2_storage" not in n.stores.index
+    assert {"electrolyser", "fuel_cell"} <= set(n.links.index)
+    assert bool(n.links.at["fuel_cell", "p_nom_extendable"])
+    assert float(n.links.at["electrolyser", "p_nom"]) == 60.0
+    assert "h2" in n.buses.index
