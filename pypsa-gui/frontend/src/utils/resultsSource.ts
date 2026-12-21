@@ -49,6 +49,15 @@ export interface ResultsSourceBinding {
   lost_load_state?: PartState
   reserve_margin_state?: PartState
   adequacy_state?: PartState
+  /** A5.2 S6b: Economics and Products part hashes and states. */
+  asset_economics_sha256?: string
+  lcoh_sha256?: string
+  process_view_sha256?: string
+  lcoa_sha256?: string
+  asset_economics_state?: PartState
+  lcoh_state?: PartState
+  process_view_state?: PartState
+  lcoa_state?: PartState
   run_id?: string
   section?: string | null
   baseline_run_id?: string | null
