@@ -325,3 +325,56 @@ def test_an_unreadable_store_is_never_overwritten(tmp_path):
         S.start(tmp_path, "r")
     assert _meta(tmp_path)[study_chain.META_KEY] == {"schema_version": -1}
     assert S.read(tmp_path) is None
+
+
+# ── defaults the rows fall back to ──────────────────────────────────────────
+
+
+def test_a_row_without_held_or_plan_writes_an_empty_record(tmp_path):
+    S.start(tmp_path, "r")
+    rec = S.save_round(tmp_path, "r", {"round": 1}, network_fingerprint=NET)
+    assert rec["constraints_out"] == []
+    assert rec["artefacts"][0]["label"] == "chain feedback round 1: None"
+
+
+def test_values_without_a_source_say_so_and_sources_are_kept():
+    row = {
+        "round": 2,
+        "held": {
+            "cuts": {"p_floor_mw": {"value": 1.0}},
+            "firm": {"value": 3.0},
+            "derates": {
+                "gt1": {"value": 0.9},
+                "gt2": {"value": 0.8, "source": "ram x"},
+            },
+        },
+    }
+    rows = {
+        (r["key"], r.get("target")): r["source"] for r in S.constraints_out(row, "run")
+    }
+    assert rows == {
+        ("p_floor_mw", None): "no source given",
+        ("firm_cover_mw", None): "no source given",
+        ("derate", "gt1"): "no source given",
+        ("derate", "gt2"): "ram x",
+    }
+
+
+def test_start_and_finish_stamp_the_given_time_or_now(tmp_path):
+    log = S.start(tmp_path, "r", now="2026-01-01T00:00:00+00:00")
+    assert (
+        log["started_at"] == "2026-01-01T00:00:00+00:00"
+        and S.read(tmp_path)["started_at"] == log["started_at"]
+    )
+    assert (
+        S.finish(tmp_path, "r", "converged", "v", now="2026-01-01T01:00:00+00:00")[
+            "ended_at"
+        ]
+        == "2026-01-01T01:00:00+00:00"
+    )
+    S.start(tmp_path, "s")
+    assert (
+        S.read(tmp_path)["started_at"].startswith("20")
+        and S.read(tmp_path)["started_at"] != log["started_at"]
+    )
+    assert S.finish(tmp_path, "s", "failed", "v")["ended_at"].startswith("20")
