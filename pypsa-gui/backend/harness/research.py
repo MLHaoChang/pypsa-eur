@@ -87,6 +87,7 @@ ERROR_KINDS = (
     {"error_kind": "research_lease_lost"},
     {"error_kind": "research_cap_reached"},
     {"error_kind": "research_not_available"},
+    {"error_kind": "research_switched_off"},
     {"error_kind": "research_cleanup_failed"},
     {"error_kind": "research_range_not_applicable"},
     {"error_kind": "research_mixed_fuel"},
@@ -265,6 +266,24 @@ def _note(task_path, stage, status, gaps, *, lease, **extra):
     _update(task_path, change, lease=lease)
 
 
+def _task(task_path) -> dict[str, Any]:
+    from harness import runner
+
+    try:
+        return runner._read(task_path) or {}
+    except Exception:  # noqa: BLE001 - no task: no org, research refuses
+        return {}
+
+
+def _cap_eur(task_path) -> float | None:
+    from harness import send_reservation
+
+    try:
+        return float(send_reservation.research_cap(task_path))
+    except Exception:  # noqa: BLE001 - the reservation refuses it at send
+        return None
+
+
 def research_turn(
     task_path,
     session,
@@ -284,6 +303,7 @@ def research_turn(
     `boot` is this runner process: every write of the turn checks it still
     holds the run's live lease (GK B ask 2)."""
     from harness import eventlog, loop
+    from harness.providers import research_egress
     from harness.providers import research as capability
 
     lease = (boot, clock)
@@ -314,10 +334,33 @@ def research_turn(
             reason="no_reservation",
         )
         return {"status": "not_available", "rows": [], "waiting": None}
-    provider = capability.ResearchProvider(reserving(base_provider), spec)
+    # LG-21: the deployment and org switches and the audit key, before the
+    # provider is built (and again at each send, inside the provider).
+    turn_id = f"rt_{uuid.uuid4().hex[:12]}"
+    gate, hosts = research_egress.gate_for(
+        _task(task_path),
+        session_id=getattr(session, "session_id", None),
+        turn_id=turn_id,
+        cap_eur=_cap_eur(task_path),
+    )
+    switch_key = gate.check()
+    if switch_key is not None:
+        _note(
+            task_path,
+            stage,
+            "switched_off",
+            gaps,
+            lease=lease,
+            kind=research_egress.REFUSED,
+            switch_key=switch_key,
+        )
+        return {"status": "switched_off", "rows": [], "waiting": None}
+    provider = capability.ResearchProvider(
+        reserving(base_provider), spec, hosts=hosts, gate=gate
+    )
     turn = Turn(
         task_path,
-        f"rt_{uuid.uuid4().hex[:12]}",
+        turn_id,
         {g["key"]: g for g in gaps},
         provider,
         lease,
@@ -351,6 +394,8 @@ def research_turn(
         return {"status": "cleanup_failed", "rows": turn.rows, "waiting": None}
     if provider.cap_reached:
         status = "cap_reached"
+    elif provider.refused == research_egress.REFUSED:
+        status = "switched_off"  # a switch turned off between two sends
     elif provider.refused in capability.NOT_AVAILABLE:
         status = "not_available"
     elif provider.refused is not None:
@@ -368,6 +413,11 @@ def research_turn(
         **(
             {"kind": "research_cap_reached"}
             if status == "cap_reached"
+            else {
+                "kind": research_egress.REFUSED,
+                "switch_key": provider.switch_key,
+            }
+            if status == "switched_off"
             else {"kind": "research_not_available"}
             if status == "not_available"
             else {"reason": provider.refused}
@@ -997,6 +1047,8 @@ def fuel_gap_line(task: dict[str, Any], fuel: dict[str, Any] | None) -> str | No
         return f"{kept}: research not granted"
     if status == "cap_reached":
         return f"{kept}: research cost cap reached"
+    if status == "switched_off":
+        return f"{kept}: research switched off"
     if status in ("not_available", "error", "cleanup_failed"):
         return f"{kept}: research not available"
     if any(

@@ -66,8 +66,13 @@ def web_research(profile: Any) -> dict[str, Any] | None:
     return dict(SPEC)
 
 
-def server_tools(model: str, spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """The wire's server tool entries for one research request."""
+def server_tools(model: str, spec: dict[str, Any], hosts: Any) -> list[dict[str, Any]]:
+    """The wire's server tool entries for one research request. Both tools
+    carry the reviewed host list as their domain filter (LG-21); without a
+    non-empty list there is no research request."""
+    domains = sorted(getattr(hosts, "hosts", None) or ())
+    if not domains:
+        raise ValueError("research needs a non-empty host list")
     tier = (
         "current" if isinstance(model, str) and model.startswith(_CURRENT) else "basic"
     )
@@ -76,14 +81,62 @@ def server_tools(model: str, spec: dict[str, Any]) -> list[dict[str, Any]]:
             "type": _SEARCH[tier],
             "name": "web_search",
             "max_uses": int(spec["search_max_uses"]),
+            "allowed_domains": list(domains),
         },
         {
             "type": _FETCH[tier],
             "name": "web_fetch",
             "max_uses": int(spec["fetch_max_uses"]),
             "max_content_tokens": int(spec["max_content_tokens"]),
+            "allowed_domains": list(domains),
         },
     ]
+
+
+def _host(url: Any) -> str | None:
+    from harness.providers import research_egress
+
+    return research_egress.host_of(url)
+
+
+def on_list(
+    blocks: list[dict[str, Any]], hosts: Any
+) -> tuple[list[dict[str, Any]], set[str], set[str]]:
+    """`blocks` without any web result whose final URL is not on `hosts`
+    (exact canonical host, GK B R4), with the kept and dropped hosts. A fetch
+    result is judged by the URL the vendor reports it read (after any
+    redirect); a search result block keeps only its listed items."""
+    kept_hosts: set[str] = set()
+    dropped: set[str] = set()
+    out = []
+    for block in blocks or []:
+        if not isinstance(block, dict):
+            out.append(block)
+            continue
+        kind = block.get("type")
+        if kind == "web_fetch_tool_result":
+            result = block.get("content")
+            if isinstance(result, dict) and result.get("type") == "web_fetch_result":
+                host = _host(result.get("url"))
+                if not hosts.allows(host):
+                    dropped.add(host or "(unreadable)")
+                    continue
+                kept_hosts.add(host)
+        elif kind == "web_search_tool_result" and isinstance(
+            block.get("content"), list
+        ):
+            items = []
+            for item in block["content"]:
+                if isinstance(item, dict) and item.get("type") == "web_search_result":
+                    host = _host(item.get("url"))
+                    if not hosts.allows(host):
+                        dropped.add(host or "(unreadable)")
+                        continue
+                    kept_hosts.add(host)
+                items.append(item)
+            block = {**block, "content": items}
+        out.append(block)
+    return out, kept_hosts, dropped
 
 
 @dataclass(frozen=True)
@@ -224,7 +277,7 @@ def _client_tool_result(message: dict[str, Any]) -> bool:
 
 
 def fenced_messages(
-    messages: list[dict[str, Any]], pages: list[FetchedSource]
+    messages: list[dict[str, Any]], pages: list[FetchedSource], hosts: Any
 ) -> list[dict[str, Any]] | None:
     """The request's messages with every earlier server block taken out of the
     assistant role and offered back inside the fence, on the last user message
@@ -240,7 +293,9 @@ def fenced_messages(
             out.append(message)
             continue
         dicts = [b for b in content if isinstance(b, dict)]
-        searches.extend(search_results(dicts))
+        searches.extend(
+            item for item in search_results(dicts) if hosts.allows(_host(item["url"]))
+        )
         kept = [k for k in (_strip(b) for b in dicts) if k is not None]
         if len(kept) != len(content) or any("citations" in b for b in dicts):
             touched = True
@@ -302,41 +357,115 @@ class ResearchProvider:
     """The turn's provider with web search and fetch switched on. Keeps this
     turn's fetched pages (`fetched`) and the usage of each call (`usage`)."""
 
-    def __init__(self, inner: Any, spec: dict[str, Any]) -> None:
+    def __init__(
+        self, inner: Any, spec: dict[str, Any], *, hosts: Any, gate: Any = None
+    ) -> None:
         self._inner = inner
         self._spec = dict(spec)
+        self._hosts = hosts  # research_egress.Hosts; None refuses every send
+        self._gate = gate  # research_egress.Gate: switches + audit at each send
+        self.switch_key: str | None = None
         self.name = getattr(inner, "name", "research")
         self.fetched: list[FetchedSource] = []
         self.usage: list[dict[str, int]] = []
         self.cap_reached = False
         self.refused: str | None = None  # the reservation's refusal reason, if any
+        self.audit_failed = False  # an outcome row did not commit
 
     def stream(self, request: LLMRequest) -> Iterator[LLMEvent]:
         from harness import send_reservation
+        from harness.providers import research_egress
 
-        fenced = fenced_messages(list(request.messages), self.fetched)
+        # LG-21 (GK B R5, R6): the switches, then the attempt row, before
+        # every send; either refusing means no provider request.
+        key = (
+            research_egress.NO_HOSTS
+            if not getattr(self._hosts, "hosts", None)
+            else None
+        )
+        if key is None and self._gate is None:
+            key = research_egress.AUDIT_UNAVAILABLE
+        if key is None:
+            key = self._gate.check()
+        audit = getattr(self._gate, "audit", None)
+        if key is None:
+            try:
+                audit.attempt()
+            except Exception:  # noqa: BLE001 - AuditFailed: no row, no send
+                key = research_egress.AUDIT_UNAVAILABLE
+        if key is not None:
+            self.switch_key = key
+            self.refused = research_egress.REFUSED
+            raise send_reservation.SendRefused(
+                research_egress.REFUSED, f"research is switched off ({key})"
+            )
+        fenced = fenced_messages(list(request.messages), self.fetched, self._hosts)
         request = dataclasses.replace(
             request,
-            tools=list(request.tools) + server_tools(request.model, self._spec),
+            tools=list(request.tools)
+            + server_tools(request.model, self._spec, self._hosts),
             **({"messages": fenced} if fenced is not None else {}),
         )
+        seen: set[str] = set()
+        off: set[str] = set()
+        counts = {"fetch": 0, "search": 0}
+        decision, reason = "aborted", None
         try:
             # The reservation inside holds this send under scope "research" (SH-24).
             with send_reservation.research():
                 for event in self._inner.stream(request):
                     if event.type == "message_done":
-                        self.fetched.extend(fetched_sources(event.blocks))
+                        blocks = list(event.blocks or [])
+                        counts["fetch"] += sum(
+                            isinstance(b, dict)
+                            and b.get("type") == "web_fetch_tool_result"
+                            for b in blocks
+                        )
+                        counts["search"] += sum(
+                            isinstance(b, dict)
+                            and b.get("type") == "web_search_tool_result"
+                            for b in blocks
+                        )
+                        blocks, kept, dropped = on_list(blocks, self._hosts)
+                        seen |= kept
+                        off |= dropped
+                        event = dataclasses.replace(event, blocks=blocks)
+                        self.fetched.extend(fetched_sources(blocks))
                         self.usage.append(dict(event.usage or {}))
                     yield event
+            decision = "allowed"
         except ProviderError as exc:
             # A provider fault with no reason (rate limited, overloaded) ends
             # the turn as an error too, never as `done` (GK B, not blocking).
             reason = getattr(exc, "reason", None) or "provider_error"
+            decision = (
+                "refused"
+                if isinstance(exc, send_reservation.SendRefused)
+                else "aborted"
+            )
             self.refused = reason
             self.cap_reached = (
                 reason == RESEARCH_BUDGET
             )  # refused before sending: research stops
             raise
+        except GeneratorExit:
+            decision, reason = "cut", "consumer_closed"
+            raise
+        except BaseException as exc:
+            reason = type(exc).__name__
+            raise
+        finally:
+            try:
+                audit.outcome(
+                    decision,
+                    hosts=seen,
+                    off_list=off,
+                    fetch_count=counts["fetch"],
+                    search_count=counts["search"],
+                    reason=reason,
+                )
+            except Exception:  # noqa: BLE001 - the send already happened
+                self.audit_failed = True
 
     # The loop's seams (issue 29): what the history keeps of a message, and
     # that a research turn writes no chat.jsonl record (GK B Q3 (a)).
