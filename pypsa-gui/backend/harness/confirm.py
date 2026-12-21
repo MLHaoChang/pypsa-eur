@@ -99,11 +99,14 @@ CARD_ONLY_TOOLS: frozenset[str] = frozenset({"site_scene_apply", "confirm_unreco
 # no policy, task, brief or run envelope sets a criterion or the boundary.
 # SCU 05 L4 PR4c1 (GK B (106) Q1): every live fetch is the user's own card, in every
 # mode; no auto-approve tier or run envelope approves one.
+# Live-voice 24 (GK B (109) C1): an investment-case sensitivity step from chat is
+# the user's own card, bound to the saved project and its case.
 ALWAYS_CARD_TOOLS: frozenset[str] = frozenset({"propose_memory", "set_business_case_lines",
                                                "apply_business_case_preset",
                                                "set_study_criterion", "reset_study_criterion",
                                                "set_study_boundary",
-                                               "live_fetch_tariff"})
+                                               "live_fetch_tariff",
+                                               "run_investment_sensitivity_step"})
 
 # Per-tier auto-approve policy (#18). A comma-separated list of safety tiers
 # (intersected with DESTRUCTIVE_TIERS — only destructive/execution tiers are
@@ -193,6 +196,7 @@ def _confirm_destructive_tool(
     repeat_card: dict | None = None,
     workbook_card: dict | None = None,
     fetch_card: dict | None = None,
+    step_card: dict | None = None,
 ) -> Generator[tuple[str, dict[str, Any]], None, bool]:
     """
     Gate a destructive tool on the user's confirmation. Returns whether to
@@ -323,6 +327,8 @@ def _confirm_destructive_tool(
         card["workbook_card"] = copy.deepcopy(workbook_card)  # excel-input-workbook 06, harness/workbook_card.py
     if fetch_card is not None:
         card["fetch_card"] = copy.deepcopy(fetch_card)  # SCU 05 L4, services/library/live_fetch_tool.py
+    if step_card is not None:
+        card["step_card"] = copy.deepcopy(step_card)  # live-voice 24, services/ic_sensitivity.py card_view
     yield "tool_pending_confirmation", card
     decision = session.wait_for_decision(pc.token)
     if decision == 'approve' and confirmation_revision() != revision:

@@ -3897,6 +3897,40 @@ def _dispatch_real_tool_call(
                 }
             )
             return
+    step_card = step_view = None
+    if tool_name == "run_investment_sensitivity_step":
+        # Live-voice 24 (GK B (109) C1, C5): the saved fingerprint, the base
+        # assumptions hash and the step, read before the card through the
+        # Results panel's guards; a refusal means no card.
+        from services import ic_sensitivity
+
+        try:
+            step_card = ic_sensitivity.card(args or {})
+            step_view = ic_sensitivity.card_view(step_card)
+        except Exception as exc:
+            detail = getattr(exc, "detail", None)
+            if not (isinstance(detail, dict) and "error_kind" in detail):
+                logger.warning("sensitivity step card failed", exc_info=True)
+                detail = dict(ic_sensitivity.STEP_UNAVAILABLE)
+            kind = detail["error_kind"]
+            yield (
+                "tool_error",
+                {
+                    "tool_use_id": tool_use_id,
+                    "tool_name": tool_name,
+                    "error_kind": kind,
+                    "message": detail.get("message", ""),
+                },
+            )
+            tool_results_collector.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use_id,
+                    "is_error": True,
+                    "content": _error_result_content(detail, None, kind),
+                }
+            )
+            return
     map_card = None
     if (
         tool_name == "compare_system_types"
@@ -4047,6 +4081,11 @@ def _dispatch_real_tool_call(
         **({"workbook_card": workbook_card} if workbook_card is not None else {}),
         **({"repeat_card": repeat_card} if repeat_card is not None else {}),
         **({"fetch_card": fetch_card} if fetch_card is not None else {}),
+        **(
+            {"step_card": step_view}
+            if step_view is not None
+            else {}
+        ),
     )
     if not approved:
         return
@@ -4390,6 +4429,12 @@ def _dispatch_real_tool_call(
                         from services.library import live_fetch_tool
 
                         live_fetch_tool.require_current(args or {}, fetch_card)
+                    if tool_name == "run_investment_sensitivity_step":  # C1, also with no card
+                        from services import ic_sensitivity
+
+                        ic_sensitivity.require_current(args or {}, step_card)
+                        with ic_sensitivity.card_scope(step_card):
+                            return invoke(session, tool_name, args or {}, handler)
                     return invoke(session, tool_name, args or {}, handler)
 
             # PER_TOOL_TIMEOUT_SECONDS is a budget for RUNNING the handler.

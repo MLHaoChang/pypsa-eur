@@ -120,6 +120,8 @@ export interface PendingConfirmationCard {
   repeat_card?: unknown
   /** Excel input workbook 06: what an import creates (components/workbook/WorkbookChatCard.tsx). */
   workbook_card?: unknown
+  /** Live-voice 24: one investment-case sensitivity step, in the server's words (services/ic_sensitivity.py). */
+  step_card?: unknown
   /** LC-47: the rows of a change-set card, each with a tick box (components/ChangeSetCard.tsx). */
   change_set?: unknown
   /** Issue 19: set when the tool comes from an admin's MCP server (harness/confirm.py). */

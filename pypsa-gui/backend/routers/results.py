@@ -3192,8 +3192,24 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
     `GET /results/investment_case/sensitivities`. 409 (`error_kind`) while a
     solve runs, without a current investment case with an NPV, with unsaved
     edits, with campus equipment in the case, or with another job of the
-    project queued. Not reachable from chat (the Results panel only).
+    project queued. The chat runs one step through the same guards
+    (`ics.queue_step`, live-voice 24).
     """
+    from services import ic_sensitivity as ics
+
+    ctx, base = _ics_base()
+    uid = _run_requester(user)[0]
+    return ics.start(project_name=ctx.loaded_project, project_key=ctx.registry_key,
+                     storage_dir=str(ctx.storage_dir), base=base, user_id=uid)
+
+
+def _ics_base() -> tuple:
+    """(the active context, the base its sensitivity steps depart from), or
+    409 (`error_kind`) when a step may not start now: a solve or the case
+    running, no current investment case with an NPV, unsaved edits, campus
+    equipment in the case, or a saved project that is not the case's base.
+    The Results panel's chain and the chat's single step (live-voice 24)
+    both start through it."""
     from services import dirty_state
     from services.finance.investment_case_runner import staleness
     from services import ic_sensitivity as ics
@@ -3203,7 +3219,7 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
         _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "a solve is running; wait for it to finish"})
     rec = _state.get("investment_case")
     if isinstance(rec, dict) and rec.get("status") == "running":
-        _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "the investment case is running; wait for it"})
+        _ics_refuse({"error_kind": "ic_sensitivity_case_running", "message": "the investment case is running; wait for it"})
     stored = _ics_stored_report()
     if not stored or stored.get("npv_at_wacc") is None:
         _ics_refuse({"error_kind": "ic_sensitivity_no_case", "message":
@@ -3252,9 +3268,7 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
         "irr": stored.get("project_irr_post_tax"),
         "currency": _ics_project_payload(stored).get("currency"),
     }
-    uid = _run_requester(user)[0]
-    return ics.start(project_name=ctx.loaded_project, project_key=ctx.registry_key,
-                     storage_dir=str(ctx.storage_dir), base=base, user_id=uid)
+    return ctx, base
 
 
 @results_router.get("/investment_case/sensitivities")

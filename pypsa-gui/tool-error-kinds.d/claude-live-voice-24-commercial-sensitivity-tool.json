@@ -1,0 +1,52 @@
+{
+ "kinds": {
+  "sensitivity_step_unknown_driver": {
+   "surface": "inline",
+   "why": "run_investment_sensitivity_step was given a driver that is not one of the five sensitivity drivers (ppa_price, capex, opex, discount_rate, degradation). No card is shown and nothing is queued. The assistant names the five drivers."
+  },
+  "sensitivity_step_unknown_side": {
+   "surface": "inline",
+   "why": "run_investment_sensitivity_step was given a side other than low or high. No card is shown and nothing is queued."
+  },
+  "sensitivity_step_numeric_step": {
+   "surface": "inline",
+   "why": "run_investment_sensitivity_step was given a number or a step, value or factor argument. The step size is the server's for each driver, so no card is shown and nothing is queued. The assistant asks for a driver and a side only."
+  },
+  "sensitivity_step_path_refused": {
+   "surface": "inline",
+   "why": "run_investment_sensitivity_step was given an argument other than driver and side (a path, a target, a project). No card is shown and nothing is queued."
+  },
+  "sensitivity_step_card_stale": {
+   "surface": "inline",
+   "why": "The saved project, its investment case assumptions or the step changed between the card and its approval, or between the approval and the queue. Nothing is queued; the assistant asks again with a fresh card."
+  },
+  "sensitivity_step_card_required": {
+   "surface": "inline",
+   "why": "A sensitivity step reached its handler without an approved card bound to it. Nothing is queued."
+  },
+  "sensitivity_step_card_used": {
+   "surface": "inline",
+   "why": "The approved card had already queued its one step. Nothing more is queued; another step needs its own card."
+  },
+  "sensitivity_step_unavailable": {
+   "surface": "inline",
+   "why": "The step's card could not be prepared on an unexpected error. No card is shown and nothing is queued."
+  },
+  "sensitivity_step_not_queued": {
+   "surface": "inline",
+   "why": "Recorded in a chat sensitivity step's run evidence when the queue refused or failed the job after its attempt row: the outcome row reads failed, with no values."
+  },
+  "sensitivity_step_stale": {
+   "surface": "inline",
+   "why": "Recorded in a chat sensitivity step's run evidence when the saved project or its investment case inputs changed before the step ran: the outcome row reads failed, with no values."
+  },
+  "sensitivity_step_failed": {
+   "surface": "inline",
+   "why": "Recorded in a chat sensitivity step's run evidence when the step's solve or its investment case pricing failed: the outcome row reads failed, with no values."
+  },
+  "sensitivity_step_interrupted": {
+   "surface": "inline",
+   "why": "Recorded in a chat sensitivity step's run evidence when its run-queue job was stopped or cancelled before it finished: the outcome row reads interrupted, with no values."
+  }
+ }
+}

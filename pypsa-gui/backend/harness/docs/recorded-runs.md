@@ -47,12 +47,23 @@ with `outcome_superseded`; the other solve's outcome is never attached to it.
 Publishers are best-effort. An unsaved scratch network produces no record, and
 a recording failure does not fail the solve.
 
+A chat sensitivity step (live-voice 24) is ONE driver step of the investment
+case's sensitivities, re-solved on a copy of the saved project. Its row's
+metrics are the step's absolute post-tax NPV and IRR, never the base case's;
+its `step` section states the driver, side, the server's step and mode, the
+basis (`absolute`), `base_case: false`, the base and step assumptions hashes
+(`assumptions_digest`) and the saved input fingerprint the card bound. A
+stale, failed, refused or stopped step publishes its outcome row (`failed` or
+`interrupted`, a `sensitivity_step_*` kind) with no metrics and no sections.
+The Results panel's ten-step chain still records no run evidence.
+
 | Source | When a record opens | Run id |
 |---|---|---|
 | Foreground `run_simulation` / `run_ac_pf_stage` | `start_foreground_run`, then `publish_foreground_run` | `fg-<job hex>` |
 | Solve queue / GridSpine | `start_queue_run` on claim, `publish_queue_run` on terminal finish | `q-<job id, dashes removed>` |
 | Adequacy / study mesh | `watch_study_run` from `routers/results.py` `_publish_study` | `ad-<study key>-<nonce>` |
 | Report jobs | `start_report_run` when the report job starts running, `publish_report_run` on terminal finish | `rpt-<report id>` |
+| Chat sensitivity step (`run_investment_sensitivity_step`, kind `ic_sensitivity_step`) | `ic_sensitivity.queue_step` when the card's job is queued; the step's job publishes on terminal finish (`run_step`, `job_cancelled`) | `ics-<nonce>` |
 
 The study watcher polls for up to six hours. If the study is still running at
 the deadline, the running marker stays and no terminal status is invented.

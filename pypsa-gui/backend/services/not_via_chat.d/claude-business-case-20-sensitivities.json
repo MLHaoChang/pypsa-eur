@@ -2,9 +2,9 @@
  "entries": [
   {
    "id": "investment_case_sensitivities",
-   "title": "Run the investment case's sensitivities",
+   "title": "Run all ten of the investment case's sensitivities at once",
    "disposition": "manual",
-   "reason": "Ten queued re-solves of the saved project; started, followed and stopped from the Sensitivities section of the investment case.",
+   "reason": "All ten queued re-solves of the saved project, started, followed and stopped together in the investment case's Sensitivities section. One step runs from chat (run_investment_sensitivity_step).",
    "page": "Results",
    "panel": "results",
    "keywords": [
@@ -31,6 +31,6 @@
   }
  ],
  "goals": {
-  "Show how NPV moves when the PPA price is 10 % lower": "investment_case_sensitivities"
+  "Run the full sensitivity tornado for the investment case": "investment_case_sensitivities"
  }
 }
