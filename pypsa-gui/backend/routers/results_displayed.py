@@ -673,9 +673,16 @@ def _process_view_not_run(parts, states) -> None:
     """`/results/process_view` answers exactly `_PROCESS_VIEW_NOT_RUN` (not
     204) when nothing is solved: the same state as a 204, so the part reads
     "not_run". Any other payload is kept as served; a raise is "unreadable"
-    (GK B E2)."""
+    (GK B E2).
+
+    Every part reads one `_results_run()`, so a process view not run beside a
+    cost that is shown means the parts disagree on the run: nothing is served
+    (409, as a run moved), never a bound cost the tab reads as "not solved"
+    (GK B (110) ask 3). A cost that could not be read keeps its state."""
     if parts["process_view"] == _PROCESS_VIEW_NOT_RUN:
         parts["process_view"], states["process_view"] = None, "not_run"
+        if any(states[k] == "shown" for k in ("lcoh", "lcoa")):
+            raise HTTPException(409, _RUN_CHANGED["products"])
 
 
 def products_view() -> dict:

@@ -75,6 +75,8 @@ export function displayedFromRoutes(actual: typeof Displayed): typeof Displayed 
         const [lcoh, lcohState] = await part(() => resultsApi.getLcoh())
         const [lcoa, lcoaState] = await part(() => resultsApi.getLcoa())
         if ([viewState, lcohState, lcoaState].every(s => s === 'not_run')) return null
+        // The server refuses a process view not run beside a shown cost (409 products_run_changed).
+        if (viewState === 'not_run' && [lcohState, lcoaState].includes('shown')) throw new Error('409')
         return { status: 'ok', data: { process_view: processView, lcoh, lcoa },
           binding: binding('products', { process_view_state: viewState, lcoh_state: lcohState, lcoa_state: lcoaState }) } as never
       },

@@ -40,7 +40,7 @@ export function costPerTonne(p: ProcessProduct, lcoa: Lcoa | undefined, failed: 
   const total = lcoa?.total
   const buses = total?.buses ?? lcoa?.rows?.map(r => r.bus) ?? []
   const mine = buses.includes(p.bus)
-  if (failed) return isAmmonia(p) ? { reason: 'Not available: the cost per tonne could not be read for this solve.' } : null
+  if (failed) return isAmmonia(p) ? { reason: 'The cost of ammonia could not be read. Try again in a moment.' } : null
   if (lcoa?.unavailable_reason) return isAmmonia(p) ? { reason: lcoa.message || 'Not available for an integer solve.' } : null
   // The engine's text names links, buses and frames: it is the tooltip, never the sentence (UX 42).
   if (lcoa?.not_established) {
@@ -117,8 +117,8 @@ export default function ProductsTab() {
   if (view.isLoading) return <PageBody><p className="text-xs text-muted">Reading the products…</p></PageBody>
   if (!displayed) return <NotSolved what="Products" why="They need its process units' dispatch." />
   if (states?.process_view_state === 'not_run') {
-    // GK B S1: a process view not run is served only beside a cost that is shown or could not be read. An unreadable
-    // cost keeps its own line (and the binding mark), never hidden as "not solved".
+    // GK B S1, (110) ask 3: a process view not run is served only beside costs not run or unreadable (the server
+    // refuses one beside a shown cost, 409). An unreadable cost keeps its own line and the binding mark, never "not solved".
     if (!lcohFailed && !lcoaFailed) return <NotSolved what="Products" why="They need its process units' dispatch." />
     return <PageBody><div data-testid="products-part-unreadable" {...bindingMark} className="flex flex-col gap-1 text-xs text-muted">
       {lcohFailed && <p>The hydrogen cost (LCOH) could not be read. Try again in a moment.</p>}
@@ -164,7 +164,7 @@ export default function ProductsTab() {
                   ? <CostTile testId={`products-${p.bus}-cost`} kg={h2Kg} multiPeriod={multiPeriod} />
                   : <Kpi testId={`products-${p.bus}-cost`} label="Hydrogen cost" value="" state="not_modelled"
                       reason={lcohFailed
-                        ? 'Not available: the hydrogen cost could not be read for this solve.'
+                        ? 'The hydrogen cost (LCOH) could not be read. Try again in a moment.'
                         : 'The solve has no hydrogen produced by an electrolyser, so no cost per kg.'} />)}
                 {perTonne && ('value' in perTonne
                   ? <Kpi testId={`products-${p.bus}-cost`} label="Cost of ammonia" value={perTonne.value} state="ready"

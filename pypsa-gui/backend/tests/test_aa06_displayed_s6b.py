@@ -246,31 +246,63 @@ def test_a_process_view_not_available_is_not_run_and_bound_as_null(
         "get_process_view",
         lambda: {"available": False, "products": [], "process_units": []},
     )
+    monkeypatch.setattr(results, "get_lcoh", _boom)
+    monkeypatch.setattr(product_cost, "get_lcoa", _not_run)
     body = _get(client, "products").json()
     assert body["binding"]["process_view_state"] == "not_run"
     assert body["data"]["process_view"] is None
-    assert body["binding"]["lcoh_state"] == "shown"
+    assert body["binding"]["lcoh_state"] == "unreadable"
 
 
-@pytest.mark.parametrize("unreadable", [None, "lcoa"])
-def test_products_answer_204_only_when_every_part_is_not_run(
-    client, solved, monkeypatch, unreadable
+@pytest.mark.parametrize("shown", ["lcoh", "lcoa"])
+def test_a_process_view_not_run_beside_a_shown_cost_is_refused_409(
+    client, solved, monkeypatch, shown
 ):
+    """GK B (110) ask 3: every part reads one run, so a process view not run
+    beside a shown cost is two runs' answers. Nothing is served: the tab never
+    binds a cost it renders as "not solved"."""
     monkeypatch.setattr(
         results,
         "get_process_view",
         lambda: {"available": False, "products": [], "process_units": []},
     )
-    monkeypatch.setattr(results, "get_lcoh", _not_run)
+    if shown != "lcoh":
+        monkeypatch.setattr(results, "get_lcoh", _not_run)
+    if shown != "lcoa":
+        monkeypatch.setattr(product_cost, "get_lcoa", _not_run)
+    response = _get(client, "products")
+    assert response.status_code == 409
+    assert response.json()["detail"]["error_kind"] == "products_run_changed"
+
+
+@pytest.mark.parametrize(
+    "part,state",
+    [(None, None), ("process_view", "shown"), ("lcoh", "unreadable"), ("lcoa", "unreadable")],
+)
+def test_products_answer_204_only_when_every_part_is_not_run(
+    client, solved, monkeypatch, part, state
+):
+    """Each part of the all-not-run gate has its own case: exactly that part
+    shown or unreadable, the others not run, answers 200 with its state. (A
+    cost shown beside a process view not run is refused, above.)"""
+    if part != "process_view":
+        monkeypatch.setattr(
+            results,
+            "get_process_view",
+            lambda: {"available": False, "products": [], "process_units": []},
+        )
+    monkeypatch.setattr(results, "get_lcoh", _boom if part == "lcoh" else _not_run)
     monkeypatch.setattr(
-        product_cost, "get_lcoa", _boom if unreadable == "lcoa" else _not_run
+        product_cost, "get_lcoa", _boom if part == "lcoa" else _not_run
     )
     response = _get(client, "products")
-    if unreadable is None:
+    if part is None:
         assert response.status_code == 204
-    else:
-        assert response.status_code == 200
-        assert response.json()["binding"]["lcoa_state"] == "unreadable"
+        return
+    assert response.status_code == 200
+    binding = response.json()["binding"]
+    for other in PARTS["products"]:
+        assert binding[f"{other}_state"] == (state if other == part else "not_run")
 
 
 # ── The ACK: rendered binding, changed run, changed binding ─────────────────
@@ -546,6 +578,9 @@ def test_only_the_routes_own_no_data_answer_is_not_run(
 ):
     """E2: `available: false` is "not run" only as the route's no-data branch
     answers it; a raise is "unreadable" (the two states differ)."""
+    # The costs unreadable, so a process view not run is served with its states.
+    monkeypatch.setattr(results, "get_lcoh", _boom)
+    monkeypatch.setattr(product_cost, "get_lcoa", _boom)
     monkeypatch.setattr(results, "get_process_view", lambda: served)
     assert _get(client, "products").json()["binding"]["process_view_state"] == state
     monkeypatch.setattr(results, "get_process_view", _boom)
