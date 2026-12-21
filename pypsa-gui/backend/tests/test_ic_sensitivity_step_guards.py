@@ -7,6 +7,7 @@ approve-time re-check."""
 # ruff: noqa: F811 -- imported pytest fixtures
 from __future__ import annotations
 
+import threading
 import types
 import uuid
 
@@ -114,3 +115,51 @@ def test_a_project_without_an_id_is_bound_by_its_name(env):
     assert bound["project"] == "P"
     env.ctx.loaded_project = "Q"
     refused("sensitivity_step_card_stale", ics.require_current, ARGS, bound)
+
+
+class _WaitingLock:
+    """The project's lock, saying when a caller starts waiting on it."""
+
+    def __init__(self):
+        self.inner = threading.Lock()
+        self.waiting = threading.Event()
+
+    def __enter__(self):
+        self.waiting.set()
+        self.inner.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.inner.release()
+
+
+def test_a_change_while_queue_waits_on_the_project_lock_queues_nothing(
+    env, monkeypatch
+):
+    """GK B (110) ask 1: the binding is re-read AFTER the project's lock is
+    taken, so a fingerprint that changes while `queue_step` waits on it
+    refuses. Moving the re-check above the lock fails this test."""
+    bound = ics.card(ARGS)
+    lock = _WaitingLock()
+    monkeypatch.setitem(ics._PROJECT_LOCKS, str(bound["project"]), lock)
+    lock.inner.acquire()
+    out = {}
+
+    def call():
+        try:
+            out["result"] = _queue(ARGS, bound)
+        except Exception as exc:  # noqa: BLE001 - the refusal is asserted below
+            out["error"] = exc
+
+    worker = threading.Thread(target=call)
+    worker.start()
+    try:
+        assert lock.waiting.wait(5)
+        env.state["base"]["fingerprint"] = "changed"
+    finally:
+        lock.inner.release()
+    worker.join(5)
+    assert not worker.is_alive() and "result" not in out, out
+    assert out["error"].detail["error_kind"] == "sensitivity_step_card_stale"
+    assert not env.q.jobs and not (env.root / "run_evidence").exists()
+    assert not bound["used"]

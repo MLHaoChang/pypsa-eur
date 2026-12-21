@@ -201,6 +201,35 @@ def test_a_running_solve_refuses_as_busy(guards):
     refused("ic_sensitivity_network_busy", ics.card, ARGS)
 
 
+def test_a_running_investment_case_refuses_with_its_own_kind(guards):
+    guards.mp.setattr(
+        guards.R,
+        "_state",
+        {"investment_case": {"status": "running"}, "solver_config": None},
+    )
+    refused("ic_sensitivity_case_running", ics.card, ARGS)
+
+
+def test_a_running_investment_case_refuses_the_chat_step(guards):
+    from harness import restrictions
+    from services import solve_queue as sq
+
+    # The fixture's project id has no saved-project row; admission is not
+    # what this test is about.
+    guards.mp.setattr(restrictions, "capture", lambda session: None)
+    q = _Queue()
+    guards.mp.setattr(sq, "solve_queue", q)
+    guards.mp.setattr(
+        guards.R,
+        "_state",
+        {"investment_case": {"status": "running"}, "solver_config": None},
+    )
+    frames, result, content = _dispatch(ARGS)
+    assert not [e for e, _ in frames if e == "tool_pending_confirmation"]
+    assert result.get("is_error") and "ic_sensitivity_case_running" in content
+    assert not q.jobs and not (guards.ctx.storage_dir / "run_evidence").exists()
+
+
 def test_no_investment_case_refuses(guards):
     guards.mp.setattr(guards.R, "_ics_stored_report", lambda: None)
     refused("ic_sensitivity_no_case", ics.card, ARGS)
@@ -539,6 +568,36 @@ def test_the_loop_cards_then_queues_one_step(env):
     assert card["safety_tier"] == "execution"
     assert not result.get("is_error"), content
     assert len(env.q.jobs) == 1 and str(env.q.jobs[0].id) in content
+
+
+def test_the_card_carries_the_servers_step_and_its_words(env):
+    frames, _result, _content = _dispatch(
+        {"driver": "ppa_price", "side": "low"}, decision="deny"
+    )
+    (card,) = [d for e, d in frames if e == "tool_pending_confirmation"]
+    assert card["step_card"] == {
+        "says": "Run one sensitivity step: PPA price \u221210\u00a0%, on a copy of "
+        "the saved project. The other drivers stay at the base, and the base "
+        "case does not change.",
+        "key": "ppa_price:low",
+        "driver": "ppa_price",
+        "side": "low",
+        "step": -0.10,
+        "mode": "relative",
+        "unit": "%",
+    }
+
+
+@pytest.mark.parametrize(
+    "args, step",
+    [
+        ({"driver": "capex", "side": "high"}, "Capex +15\u00a0%"),
+        ({"driver": "discount_rate", "side": "high"}, "Discount rate +1\u00a0pp"),
+        ({"driver": "degradation", "side": "low"}, "Degradation \u22120.25\u00a0pp/yr"),
+    ],
+)
+def test_the_card_names_the_step_as_the_panel_does(env, args, step):
+    assert f": {step}, on a copy" in ics.card(args)["says"]
 
 
 def test_a_declined_card_queues_nothing(env):

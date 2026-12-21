@@ -274,6 +274,15 @@ export function repeatCardOf(value: unknown): RepeatCard | null {
   return { hold_id: c.hold_id, opened: c.opened, opened_at: c.opened_at, job_id: (c.job_id as string | null) ?? null }
 }
 
+/** Live-voice 24: a sensitivity step's card. `says` is the server's two sentences, shown as is. */
+export interface StepCard { says: string }
+
+export function stepCardOf(value: unknown): StepCard | null {
+  if (!value || typeof value !== 'object') return null
+  const says = (value as Record<string, unknown>).says
+  return typeof says === 'string' && says.trim() ? { says } : null
+}
+
 /** The repeat card's sentence (UX (11) reviews these words). */
 export function repeatCardWords(card: RepeatCard): string {
   const at = new Date(card.opened_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -319,6 +328,8 @@ export function ConfirmationCard() {
   const sweep = sweepCardOf(pending?.sweep_card)
   const repeat = repeatCardOf(pending?.repeat_card)
   const workbook = workbookCardOf(pending?.workbook_card)
+  const step = stepCardOf(pending?.step_card)
+  const stepUnavailable = (pending?.step_card !== undefined || pending?.tool_name === 'run_investment_sensitivity_step') && !step
   // LC-47: a change set's rows, the ones ticked, and a refused decision's line.
   const changeSet = changeSetOf(pending?.change_set)
   // A change-set card without well-formed rows is never approvable: an approval with no ticks means every row.
@@ -334,6 +345,7 @@ export function ConfirmationCard() {
     || (pending?.repeat_card !== undefined && !repeat)
     || ((pending?.workbook_card !== undefined || pending?.tool_name === 'import_input_workbook') && !workbook)
     || (isChangeSet && !changeSet)
+    || stepUnavailable
 
   // Reset the typed-confirmation field whenever the pending card changes.
   useEffect(() => { setTypedConfirmation('') }, [pending?.confirmation_token])
@@ -532,7 +544,7 @@ export function ConfirmationCard() {
             data-testid="chat-confirmation-summary">
             {(changeSet && (pickMax !== null ? `Pick up to ${pickMax} of ${changeSet.items.length} cases to solve` : `${changeSet.items.length} changes proposed for this step`))
               || (edit && ((SAYS_HEADLINE.has(edit.tool) && edit.says) || editCardWords(edit) || edit.says))
-              || sweep?.says || (pending.external
+              || sweep?.says || step?.says || (pending.external
               ? shortMcpToolName(pending.tool_name)
               : guidedCardSummary(pending.tool_name, pending.args))}
           </div>
@@ -552,7 +564,7 @@ export function ConfirmationCard() {
           <div id="chat-confirmation-title" className="text-sm font-medium mb-1 text-text">
             {/* Study harness 10a (UX (14)): a runner-issued native card says what it runs, not "The assistant wants". */}
             {(changeSet && (pickMax !== null ? `Pick up to ${pickMax} of ${changeSet.items.length} cases to solve` : `${changeSet.items.length} changes proposed for this step`))
-              || (edit?.kind === 'native' && edit.says) || (pending.external
+              || (edit?.kind === 'native' && edit.says) || step?.says || (pending.external
               ? shortMcpToolName(pending.tool_name) : guidedCardSummary(pending.tool_name, pending.args))}
           </div>
           {/* UX (#1332, #1575): a runner-issued native card's args are only its digest; a hash is never a user row. */}
@@ -591,6 +603,9 @@ export function ConfirmationCard() {
       {workbook && <WorkbookImportCardBody card={workbook} />}
       {pending.tool_name === 'import_input_workbook' && !workbook && <p role="alert" className="mb-2 text-xs text-warn">
         The preview of this workbook is unavailable. Deny it and ask again.
+      </p>}
+      {stepUnavailable && <p role="alert" className="mb-2 text-xs text-warn">
+        The details of this step are unavailable. Deny it and ask again.
       </p>}
       {pending.sweep_card !== undefined && !sweep && <p role="alert" className="mb-2 text-xs text-warn">
         The cases of this sweep are unavailable. Deny it and ask again.

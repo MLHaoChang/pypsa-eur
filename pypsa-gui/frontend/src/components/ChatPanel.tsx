@@ -194,6 +194,7 @@ interface ToolPendingFrame {
   sweep_card?: unknown
   repeat_card?: unknown
   workbook_card?: unknown
+  step_card?: unknown
   change_set?: unknown
   external?: { server: string }
 }
@@ -2509,6 +2510,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           sweep_card: d.sweep_card,
           repeat_card: d.repeat_card,
           workbook_card: d.workbook_card,
+          step_card: d.step_card,
           change_set: d.change_set,
           external: d.external,
         })

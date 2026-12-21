@@ -3897,7 +3897,7 @@ def _dispatch_real_tool_call(
                 }
             )
             return
-    step_card = None
+    step_card = step_view = None
     if tool_name == "run_investment_sensitivity_step":
         # Live-voice 24 (GK B (109) C1, C5): the saved fingerprint, the base
         # assumptions hash and the step, read before the card through the
@@ -3906,6 +3906,7 @@ def _dispatch_real_tool_call(
 
         try:
             step_card = ic_sensitivity.card(args or {})
+            step_view = ic_sensitivity.card_view(step_card)
         except Exception as exc:
             detail = getattr(exc, "detail", None)
             if not (isinstance(detail, dict) and "error_kind" in detail):
@@ -4080,6 +4081,11 @@ def _dispatch_real_tool_call(
         **({"workbook_card": workbook_card} if workbook_card is not None else {}),
         **({"repeat_card": repeat_card} if repeat_card is not None else {}),
         **({"fetch_card": fetch_card} if fetch_card is not None else {}),
+        **(
+            {"step_card": step_view}
+            if step_view is not None
+            else {}
+        ),
     )
     if not approved:
         return

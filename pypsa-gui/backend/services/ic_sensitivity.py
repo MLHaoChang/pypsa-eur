@@ -820,11 +820,34 @@ def _running_chain(storage_dir: str) -> None:
         )
 
 
+def _says(binding: dict) -> str:
+    """The card's headline: two plain sentences, the driver and step as the
+    Sensitivities panel writes them ("Capex +15\u00a0%", a true minus)."""
+    d = S.DRIVER_BY_KEY[binding["driver"]]
+    step = binding["step"]
+    n = float(f"{abs(step) * 100:.3g}")
+    sign = "\u2212" if step < 0 else "+"
+    return (
+        f"Run one sensitivity step: {d.label} {sign}{n:g}\u00a0{d.unit}, "
+        "on a copy of the saved project. The other drivers stay at the base, "
+        "and the base case does not change."
+    )
+
+
 def card(args: dict) -> dict:
     """What the card binds, read before it is shown: a refusal means no card."""
     binding, ctx, _base = _binding(step_key(args))
     _running_chain(str(ctx.storage_dir))
-    return {**binding, "used": False}
+    return {**binding, "says": _says(binding), "used": False}
+
+
+_VIEW = ("says", "key", "driver", "side", "step", "mode", "unit")
+
+
+def card_view(bound: dict) -> dict:
+    """What the confirmation card shows: the server's step and its words, never
+    the binding's project, fingerprint or hashes."""
+    return {k: bound[k] for k in _VIEW}
 
 
 def require_current(args: dict, bound: dict | None) -> None:

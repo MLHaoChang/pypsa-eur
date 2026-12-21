@@ -34,6 +34,7 @@ TOOLS = [
         "they are this step's absolute values, never the base case's. The ten "
         "steps at once stay in the Results panel's Sensitivities section. "
         "Refusals: ic_sensitivity_unsaved, ic_sensitivity_network_busy, "
+        "ic_sensitivity_case_running, "
         "ic_sensitivity_project_busy, ic_sensitivity_no_case, "
         "ic_sensitivity_case_stale, ic_sensitivity_campus_unsupported, "
         "sensitivity_step_unknown_driver, sensitivity_step_unknown_side, "

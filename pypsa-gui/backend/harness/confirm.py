@@ -196,6 +196,7 @@ def _confirm_destructive_tool(
     repeat_card: dict | None = None,
     workbook_card: dict | None = None,
     fetch_card: dict | None = None,
+    step_card: dict | None = None,
 ) -> Generator[tuple[str, dict[str, Any]], None, bool]:
     """
     Gate a destructive tool on the user's confirmation. Returns whether to
@@ -326,6 +327,8 @@ def _confirm_destructive_tool(
         card["workbook_card"] = copy.deepcopy(workbook_card)  # excel-input-workbook 06, harness/workbook_card.py
     if fetch_card is not None:
         card["fetch_card"] = copy.deepcopy(fetch_card)  # SCU 05 L4, services/library/live_fetch_tool.py
+    if step_card is not None:
+        card["step_card"] = copy.deepcopy(step_card)  # live-voice 24, services/ic_sensitivity.py card_view
     yield "tool_pending_confirmation", card
     decision = session.wait_for_decision(pc.token)
     if decision == 'approve' and confirmation_revision() != revision:

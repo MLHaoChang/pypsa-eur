@@ -3219,7 +3219,7 @@ def _ics_base() -> tuple:
         _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "a solve is running; wait for it to finish"})
     rec = _state.get("investment_case")
     if isinstance(rec, dict) and rec.get("status") == "running":
-        _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "the investment case is running; wait for it"})
+        _ics_refuse({"error_kind": "ic_sensitivity_case_running", "message": "the investment case is running; wait for it"})
     stored = _ics_stored_report()
     if not stored or stored.get("npv_at_wacc") is None:
         _ics_refuse({"error_kind": "ic_sensitivity_no_case", "message":
