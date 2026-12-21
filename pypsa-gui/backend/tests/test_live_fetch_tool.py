@@ -1728,3 +1728,23 @@ def test_the_apply_scope_is_the_one_the_fetch_held_under(held_tool):
     _card, out = _run(held_tool.tool)
     entry = _held_entry(held_tool, out)
     assert values_store.request_scope() == (entry.scope, entry.project_id)
+
+
+def test_an_aware_time_in_another_zone_is_written_in_utc(held_tool, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    at = datetime(2020, 1, 1, 2, 0, 7, tzinfo=timezone(timedelta(hours=2)))
+    monkeypatch.setattr(
+        ledger, "rows_for_attempt", lambda a, s=None: [_row("allowed", at)]
+    )
+    _card, out = _run(held_tool.tool)
+    assert out["source"]["fetched_at"] == "2020-01-01T00:00:07Z"
+
+
+def test_values_past_the_held_cap_have_no_page(held_tool, monkeypatch):
+    from services.library import live_fetch_values as values_store
+
+    monkeypatch.setattr(values_store, "MAX_VALUES", 1)
+    _card, out = _run(held_tool.tool)
+    assert [v["page"] for v in out["values"]] == [1, None]
+    assert len(_held_entry(held_tool, out).values) == 1

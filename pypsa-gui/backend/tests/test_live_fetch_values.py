@@ -331,12 +331,15 @@ def test_a_refused_apply_keeps_the_entry_for_a_retry(held, monkeypatch):
     card = edit_card.preview(
         "apply_commercial_document_values", _args(), with_state=False
     )
+    real_new_errors = DC._new_errors
     monkeypatch.setattr(DC, "_new_errors", lambda n, a, b: [("E1", "k", "n", "fails")])
     with pytest.raises(HTTPException) as info:
         DC.apply(p, card, approved_by=None)
     assert info.value.detail["error_kind"] == "commercial_preflight_failed"
     assert held.store.peek("f1", held.scope, PROJ) is not None
-    monkeypatch.undo()
+    monkeypatch.setattr(
+        DC, "_new_errors", real_new_errors
+    )  # not undo(): keep the fixture's patches
     # A save that refuses after the take puts it back.
     from routers import simulation
 
@@ -344,7 +347,18 @@ def test_a_refused_apply_keeps_the_entry_for_a_retry(held, monkeypatch):
         raise HTTPException(422, {"error_kind": "invalid_edit_value", "message": "no"})
 
     monkeypatch.setattr(simulation, "update_solver_config", boom)
-    with pytest.raises(HTTPException):
+    with pytest.raises(HTTPException) as info:
+        DC.apply(DC.plan_active(_args()), card, approved_by=None)
+    assert (
+        info.value.detail["error_kind"] == "invalid_edit_value"
+    )  # the save's own refusal
+    assert held.store.peek("f1", held.scope, PROJ) is not None
+
+    def crash(*a, **k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(simulation, "update_solver_config", crash)
+    with pytest.raises(RuntimeError):
         DC.apply(DC.plan_active(_args()), card, approved_by=None)
     assert held.store.peek("f1", held.scope, PROJ) is not None
 
@@ -569,3 +583,43 @@ def test_the_http_route_without_a_chat_is_gone_and_checks_the_source(client, hel
                 assert [e["type"] for e in r.json()["detail"]] == ["invalid_edit_value"]
     finally:
         chat_tools.set_chat_session(held.session)
+
+
+def test_the_store_constants_and_a_non_string_id():
+    assert (V.TTL, V.MAX_VALUES, V.MAX_QUOTE_CHARS_KEPT) == (1800.0, 50, 300)
+    with pytest.raises(ValueError):
+        _put(_store(), fetch_id=1)
+
+
+def test_a_put_purges_an_entry_expiring_exactly_now():
+    clock = Clock()
+    store = _store(clock)
+    _put(store, fetch_id="old")
+    clock.now += V.TTL
+    _put(store, fetch_id="new")
+    assert set(store._entries) == {"new"}
+
+
+def test_a_large_value_agrees_within_its_relative_tolerance(held):
+    demand = {
+        "target": "tariff",
+        "entity": "demand",
+        "field": "periods[all].rate",
+        "page": 1,
+        "quote": "Demand charge 1234.5 EUR/kW/month",
+        "unit": "EUR/kW/month",
+    }
+    value = {
+        **VALUES[1],
+        "value": 1234.5000000001,
+        "source_value": "1234.5",
+        "quote": demand["quote"],
+    }
+    held.store.put("f5", held.scope, PROJ, source=SOURCE, values=[value])
+    (cell,) = DC.plan_active(_args(fetch_id="f5", citations=[demand]))["cells"]
+    assert cell["value"] == 1234.5
+    held.store.put(
+        "f6", held.scope, PROJ, source=SOURCE, values=[{**value, "value": 1234.5001}]
+    )
+    d = _gone(lambda: DC.plan_active(_args(fetch_id="f6", citations=[demand])))
+    assert d["error_kind"] == "live_fetch_values_disagree"
