@@ -107,7 +107,7 @@ def technology_problem(value: Any) -> str | None:
     if not text or text in TECHNOLOGY_CLASS:
         return None
     return (
-        f"technology {text!r} is not one the mix knows; use one of "
+        f"technology '{text}' is not one the mix knows; use one of "
         f"{', '.join(sorted(TECHNOLOGY_CLASS))}, or leave it blank"
     )
 
