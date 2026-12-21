@@ -559,6 +559,7 @@ def test_the_http_route_without_a_chat_is_gone_and_checks_the_source(client, hel
         ).status_code
         == 200
     )
+    before = _stored()
     chat_tools.set_chat_session(None)
     try:
         r = client.post(
@@ -570,6 +571,8 @@ def test_the_http_route_without_a_chat_is_gone_and_checks_the_source(client, hel
             "/api/simulation/document_values/apply", json={**_args(), "digest": "x"}
         )
         assert r.status_code == 409 and r.json()["detail"] == V.GONE
+        assert held.store.peek("f1", held.scope, PROJ) is not None  # still held
+        assert _stored() == before  # nothing written
         for path, extra in (
             ("/api/document_values/commercial/preview", {}),
             (
@@ -623,3 +626,22 @@ def test_a_large_value_agrees_within_its_relative_tolerance(held):
     )
     d = _gone(lambda: DC.plan_active(_args(fetch_id="f6", citations=[demand])))
     assert d["error_kind"] == "live_fetch_values_disagree"
+
+
+@pytest.mark.parametrize("part", [0, 1, 2, 3])
+def test_a_stringified_missing_id_is_no_scope(part):
+    parts = ["c", "u", "o", "p"]
+    parts[part] = "None"
+    with pytest.raises(ValueError):
+        _put(_store(), scope=tuple(parts[:3]), project=parts[3])
+
+
+def test_a_chat_without_an_id_has_no_scope(held):
+    from services import chat_tools
+
+    chat_tools.set_chat_session(SimpleNamespace(session_id=None))
+    try:
+        assert V.request_scope() is None
+    finally:
+        chat_tools.set_chat_session(held.session)
+    assert V.request_scope() == (held.scope, PROJ)

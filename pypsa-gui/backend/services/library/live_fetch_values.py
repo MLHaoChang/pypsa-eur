@@ -71,6 +71,12 @@ def _value(v: Mapping) -> dict:
     return out
 
 
+def _named(part: object) -> bool:
+    """A real scope part: not empty, and not a missing id stringified (`_scope` turns
+    None into "None"; Security at #3025)."""
+    return part is not None and str(part).strip() not in ("", "None")
+
+
 class ValueStore:
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         self._clock = clock
@@ -87,7 +93,11 @@ class ValueStore:
         values: Iterable[Mapping],
     ) -> bool:
         """Hold one fetch's values; False when the store is full of other orgs' floors."""
-        if not (isinstance(fetch_id, str) and fetch_id and all(scope) and project_id):
+        if not (
+            isinstance(fetch_id, str)
+            and fetch_id
+            and all(map(_named, (*scope, project_id)))
+        ):
             raise ValueError(
                 "an entry needs a fetch id, a chat, a user, an org and a project"
             )
@@ -188,7 +198,7 @@ def request_scope() -> tuple[Scope, str] | None:
         )
     except Exception:  # noqa: BLE001 - no bound chat or project: no scope
         return None
-    if not (chat and user and org and project):
+    if not all(map(_named, (chat, user, org, project))):
         return None
     try:  # P2: still a member of the project's org at apply time
         if not live_fetch_tool._member(uuid.UUID(str(user)), uuid.UUID(str(org))):
