@@ -100,13 +100,17 @@ def load_hosts(path: Path = HOSTS_FILE) -> Hosts:
 
 
 def host_of(url: Any) -> str | None:
-    """The canonical host of an https or http URL, or None."""
+    """The canonical host of an https or http URL, or None. A URL with a
+    backslash or userinfo is None (off-list): parsers disagree on its host
+    (a backslash before `@www.iea.org` makes evil.com the host to a WHATWG parser), GK B (112)."""
     from services.library.live_fetch_policy import Refused, canonical_host
 
-    if not isinstance(url, str):
+    if not isinstance(url, str) or "\\" in url:
         return None
     try:
         parts = urlsplit(url.strip())
+        if "@" in parts.netloc:
+            return None
         if parts.scheme.lower() not in ("https", "http"):
             return None
         host = parts.hostname

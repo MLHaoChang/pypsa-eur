@@ -326,6 +326,10 @@ def test_every_research_request_body_names_only_listed_domains():
         ("not a url", None),
         (None, None),
         ("https:///nohost", None),
+        ("https://evil.com\\@www.iea.org/", None),  # a WHATWG parser reads evil.com
+        ("https://www.iea.org\\@evil.com/", None),
+        ("https://u@www.iea.org/", None),
+        ("https://u:p@www.iea.org/x", None),
     ],
 )
 def test_host_of(url, host):
