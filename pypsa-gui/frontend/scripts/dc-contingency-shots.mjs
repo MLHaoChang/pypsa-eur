@@ -70,6 +70,7 @@ const NULLS = {
   expected_shortfall_mwh_per_yr: null,
   events: [{ ...READABLE.events[0], cost: null, covered: null, weight: null, expected_shortfall_mwh_per_yr: null }],
   disclosures: { ...READABLE.disclosures, coverage: null },
+  scope: { ...READABLE.scope, coverage: null },
 }
 const UNREADABLE = { title: FIXTURE.title, on: true, readable: false, message: "This run's event record cannot be read. Run again to rebuild it." }
 const STATUS = { running: false, status: 'ok', condition: 'optimal', objective: 1_402_000, solve_time: 14.2, dispatch: 'fresh' }
