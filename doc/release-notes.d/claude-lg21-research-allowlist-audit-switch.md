@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Migration 0019 adds the per-org and deployment switches for open-web research and the ENTSO-E day-ahead fetch, and a `channel` column on the live-fetch audit. Research is off for every org and the ENTSO-E fetch stays on. Nothing reads the switches yet.

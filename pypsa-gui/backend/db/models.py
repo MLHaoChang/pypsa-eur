@@ -20,6 +20,17 @@ class Organization(Base):
     live_fetch_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # LG-21: open-web research in a study run (the vendor's web search and
+    # fetch). Off until an org admin turns it on; the run envelope's grant is
+    # no longer the only control.
+    research_fetch_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    # LG-22: the ENTSO-E day-ahead fetch. On, because it works for every org
+    # today; turning it off is the org's switch for that fetch.
+    market_prices_fetch_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
 
 
 class User(Base):
@@ -484,6 +495,14 @@ class LiveFetchSettings(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     suspended: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Per-channel deployment kill switches (LG-21 research, LG-22 ENTSO-E),
+    # super-admin only like `suspended`.
+    research_suspended: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    market_prices_suspended: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -519,6 +538,10 @@ class LiveFetchAudit(Base):
     turn_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     tool_call_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     hop: Mapped[int] = mapped_column(Integer, default=0)
+    # live_lookup | research | entsoe (live_fetch_ledger.CHANNELS, 0019).
+    channel: Mapped[str] = mapped_column(
+        String(16), default="live_lookup", server_default=text("'live_lookup'")
+    )
     url: Mapped[str | None] = mapped_column(Text, nullable=True)
     host: Mapped[str | None] = mapped_column(String(253), nullable=True)
     template_id: Mapped[str | None] = mapped_column(String(64), nullable=True)

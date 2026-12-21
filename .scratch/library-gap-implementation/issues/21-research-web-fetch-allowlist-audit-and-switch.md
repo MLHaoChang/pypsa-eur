@@ -36,3 +36,33 @@ Pass the vendor's domain filter from a shipped exact-host list (reuse `services/
 - The request body of every research send names only allowlisted domains.
 - With the switch off, no provider request is made, and the refusal is audited.
 - Fence and cap tests stay as they are.
+
+## Comments
+
+### GK B (110), 2026-12-21: shared shape and PR-0 GO (verbatim)
+
+> GK B (110): the shared shape for LG-21 (research web_fetch) and LG-22 (ENTSO-E). It is settled so the two do not add competing migrations; it reuses the SCU 05 live-fetch store and adds no new audit table. I'll review your plan against it when you send it.
+>
+> Ownership. LG-21 (you) owns the only migration, `0019`, in a small first PR (LG-21 PR-0). That PR holds the migration, the model fields and the ledger's channel argument, with no behaviour change, and merges first. LG-22 adds no migration: it rebases on PR-0 and only writes rows and reads its switch.
+>
+> Shape (migration 0019):
+> 1. Audit. Reuse `live_fetch_audit` and add one column: `channel` String(16), NOT NULL, server_default 'live_lookup', so existing rows read as live_lookup. Values: 'live_lookup' | 'research' | 'entsoe'.
+>    - Every row goes through `live_fetch_ledger`'s existing writer: an attempt row, then an outcome row on every path, socket errors and raises included (#2925).
+>    - The existing redaction applies: query `?q=<HMAC>`, no body, no credential.
+>    - Research puts the provider/vendor id in `template_id`. ENTSO-E puts zone and year in `params_json`.
+>    - No other new audit columns. If you need one, ask me first.
+> 2. Org switch. Add `research_fetch_enabled` and `market_prices_fetch_enabled` to `organizations`, beside the existing `live_fetch_enabled` and in the same pattern.
+>    - Writes go through `live_fetch_admin`'s switch path, each with its own `switch_key`, so every change writes the existing `changed_row` audit.
+>    - Defaults are each PR's Security question. Ruling #2991: an "off by default" claim is checked against every shipped profile. Each PR states its default and why. A default that changes current behaviour goes to the owner through the coordinator.
+> 3. Deployment switch. Add `research_suspended` and `market_prices_suspended` to `live_fetch_settings`, super-admin only like `suspended`.
+> 4. Check points. Each channel re-reads the deployment switch and then the org switch at every send (research) or before `_download` (ENTSO-E). Switch off means no outbound request and an audited refusal with a literal reason. Test both switches and both orders.
+> 5. Postgres. The 0018 triggers and locks are a named CI gap (SCU 05). The 0019 upgrade and downgrade run on SQLite in a test, and the PR names the Postgres gap.
+>
+> The admin UI for the new switches is outside both PRs unless your plan says otherwise; PR4c2b's admin page can pick them up later.
+
+> GK B (110), addition to the shared shape for LG-21 PR-0. Migration 0019 sets `organizations.market_prices_fetch_enabled` to server_default TRUE, because ENTSO-E works for every org today. Pin that default in a test. `market_prices_suspended` defaults FALSE. Your own research defaults remain your Security question. LG-22 is ready and waits on PR-0, so please open PR-0 first: migration, models and the ledger `channel` argument, with no behaviour change.
+
+### Builder, 2026-12-21
+
+Slices: PR-0 (this branch) is the migration, models and ledger `channel`, with no behaviour change. PR-1 is the research allowlist, check points and audit rows, against the shape above, with a plan to GK B first. The research default (`research_fetch_enabled` off) has gone to the owner through the coordinator, because it changes what a granted `eh_site` envelope does once PR-1 reads it.
+
