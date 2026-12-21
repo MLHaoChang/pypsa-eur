@@ -445,6 +445,35 @@ def test_a_finished_step_publishes_its_values_and_digests(queued, monkeypatch):
     assert len(env.q.jobs) == 1 and S.read_record(env.root) is None
 
 
+@pytest.mark.parametrize(
+    "args",
+    [{"driver": "ppa_price", "side": "low"}, {"driver": "degradation", "side": "high"}],
+)
+def test_the_cards_step_is_the_step_the_evidence_records(env, monkeypatch, args):
+    """GK B (110): `step` is not in the binding, so the card and the evidence
+    each read it from the key; for the same key they must agree."""
+    view = ics.card_view(ics.card(args))
+    run_id = _queue(args, ics.card(args))["run_id"]
+    monkeypatch.setattr(
+        ics,
+        "evaluate",
+        lambda *a, **kw: {
+            "npv": 1.0,
+            "irr": 0.1,
+            "flags": [],
+            "assumptions_hash": "h1",
+        },
+    )
+    assert ics.run_queued(env.q.jobs[0], threading.Event()) == "completed"
+    step = json.loads(
+        (env.root / "run_evidence" / run_id / "sections" / "step.json").read_text()
+    )
+    shown = {
+        k: view[k] for k in ("key", "driver", "side", "step", "mode", "unit", "basis")
+    }
+    assert shown == {k: step[k] for k in shown}
+
+
 def _failing(exc):
     def fake_eval(*a, **kw):
         raise exc
@@ -577,14 +606,15 @@ def test_the_card_carries_the_servers_step_and_its_words(env):
     (card,) = [d for e, d in frames if e == "tool_pending_confirmation"]
     assert card["step_card"] == {
         "says": "Run one sensitivity step: PPA price \u221210\u00a0%, on a copy of "
-        "the saved project. The other drivers stay at the base, and the base "
-        "case does not change.",
+        "the saved project, with the other drivers at the base. Its NPV and IRR "
+        "are absolute values for this step, and the base case does not change.",
         "key": "ppa_price:low",
         "driver": "ppa_price",
         "side": "low",
         "step": -0.10,
         "mode": "relative",
         "unit": "%",
+        "basis": "absolute",
     }
 
 

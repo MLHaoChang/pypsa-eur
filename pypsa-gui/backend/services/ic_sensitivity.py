@@ -820,6 +820,11 @@ def _running_chain(storage_dir: str) -> None:
         )
 
 
+# A chat step's NPV and IRR are the step's own values, not changes from the
+# base: the card says so and the evidence row records it (GK B (110)).
+STEP_BASIS = "absolute"
+
+
 def _says(binding: dict) -> str:
     """The card's headline: two plain sentences, the driver and step as the
     Sensitivities panel writes them ("Capex +15\u00a0%", a true minus)."""
@@ -829,8 +834,9 @@ def _says(binding: dict) -> str:
     sign = "\u2212" if step < 0 else "+"
     return (
         f"Run one sensitivity step: {d.label} {sign}{n:g}\u00a0{d.unit}, "
-        "on a copy of the saved project. The other drivers stay at the base, "
-        "and the base case does not change."
+        "on a copy of the saved project, with the other drivers at the base. "
+        "Its NPV and IRR are absolute values for this step, and the base case "
+        "does not change."
     )
 
 
@@ -838,10 +844,10 @@ def card(args: dict) -> dict:
     """What the card binds, read before it is shown: a refusal means no card."""
     binding, ctx, _base = _binding(step_key(args))
     _running_chain(str(ctx.storage_dir))
-    return {**binding, "says": _says(binding), "used": False}
+    return {**binding, "basis": STEP_BASIS, "says": _says(binding), "used": False}
 
 
-_VIEW = ("says", "key", "driver", "side", "step", "mode", "unit")
+_VIEW = ("says", "key", "driver", "side", "step", "mode", "unit", "basis")
 
 
 def card_view(bound: dict) -> dict:
@@ -1122,7 +1128,7 @@ def run_step(job, spec: dict, stop_event: threading.Event, *, solve=None) -> str
         "step": S.signed_step(key),
         "mode": d.mode,
         "unit": d.unit,
-        "basis": "absolute",
+        "basis": STEP_BASIS,
         "base_case": False,
         "base_assumptions_hash": token["base_assumptions_hash"],
         "step_assumptions_hash": vals.get("assumptions_hash"),

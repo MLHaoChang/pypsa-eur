@@ -9,8 +9,8 @@ import { useUIStore } from '../store/uiStore'
 
 vi.mock('../api/chat', () => ({ postChatConfirm: vi.fn().mockResolvedValue({ ok: true }) }))
 
-const SAYS = 'Run one sensitivity step: Capex +15\u00a0%, on a copy of the saved project. '
-  + 'The other drivers stay at the base, and the base case does not change.'
+const SAYS = 'Run one sensitivity step: Capex +15\u00a0%, on a copy of the saved project, with the other drivers '
+  + 'at the base. Its NPV and IRR are absolute values for this step, and the base case does not change.'
 const UNAVAILABLE = 'The details of this step are unavailable. Deny it and ask again.'
 
 function setPending(step_card?: unknown) {
@@ -30,7 +30,7 @@ afterEach(cleanup)
 it.each(['expert', 'guided'] as const)('heads with the server step in %s', (uiMode) => {
   useUIStore.setState({ uiMode })
   setPending({ says: SAYS, key: 'capex:high', driver: 'capex', side: 'high', step: 0.15,
-    mode: 'relative', unit: '%' })
+    mode: 'relative', unit: '%', basis: 'absolute' })
   render(<ConfirmationCard />)
   expect(document.getElementById('chat-confirmation-title')?.textContent).toBe(SAYS)
   expect(screen.queryByRole('alert')).toBeNull()
