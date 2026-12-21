@@ -59,6 +59,7 @@ def _fork(made, slot=1, solve=None, run_id="r1"):
         run_id,
         threading.Event(),
         solve=solve or _solve_stub([]),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
     )
 
 

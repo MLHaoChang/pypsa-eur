@@ -49,7 +49,7 @@ def test_scuc_a_removed_loss_is_not_built_not_refused():
     assert scuc.contingencies(n, cfg) == [("Generator", "g1")]
     q = queue.Queue()
     scuc._wrap_with_scuc(n, None, cfg, q)
-    assert any("'gone'" in x and mix.NOT_BUILT in x for x in _lines(q))
+    assert any(f"losses to cover gone: {mix.NOT_BUILT}" in x for x in _lines(q))
     # every listed loss removed: none to cover, never the automatic list
     only = {**TS.ON, "scuc_contingencies": ["gone"]}
     assert scuc.issues(n, only) == [] and scuc.contingencies(n, only) == []

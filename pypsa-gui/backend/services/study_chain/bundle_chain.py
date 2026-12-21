@@ -480,7 +480,7 @@ def run_fork(
     stop_event: threading.Event,
     *,
     solve=None,
-    read_keys: tuple[str, ...] = B.SCENARIO_READ_KEYS,
+    read_keys: tuple[str, ...],
 ) -> list[str]:
     """Run the chain on one fork (module docstring); the run notes."""
     from services import ic_sensitivity as ics

@@ -945,9 +945,9 @@ def _wrap_with_contingency_dispatch(
     )
     unbuilt = not_built(network, entries, island=island, groups=groups)
     if unbuilt:
-        from services.study_chain.mix import NOT_BUILT
+        from services.study_chain.mix import said
 
-        _safe_log(log_queue, f"{LABEL}: {unbuilt}: {NOT_BUILT}.")
+        _safe_log(log_queue, f"{LABEL}: {said(network, unbuilt)}.")
     voll = getattr(cfg, "voll", None)
     fn = wrap(
         network,

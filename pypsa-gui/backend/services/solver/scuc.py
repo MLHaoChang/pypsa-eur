@@ -241,9 +241,9 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
         if x in _removed(network)
     ]
     if unbuilt:
-        from services.study_chain.mix import NOT_BUILT
+        from services.study_chain.mix import said
 
-        _safe_log(log_queue, f"{LABEL}: losses to cover {unbuilt}: {NOT_BUILT}.")
+        _safe_log(log_queue, f"{LABEL}: losses to cover {said(network, unbuilt)}.")
     shares = shares_of(cfg)
     duration_h = products_of(cfg)[0].duration_h
     network.meta[META_KEY] = {

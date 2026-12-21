@@ -202,7 +202,8 @@ def test_a2_a_removed_ccgt_link_takes_its_gas_bus_and_supply():
     assert "gas" not in n.buses.index and "gas_supply" not in n.generators.index
     assert "b" in n.buses.index and "dc_load" in n.loads.index
     said = next(s for s in notes if M.NOT_BUILT in s)
-    assert "ccgt" in said and "gas_supply" in said
+    assert "ccgt" in said and "gas_supply" not in said  # it was built (A1b)
+    assert any(s.endswith("removed with ccgt: gas_supply") for s in notes)
     _no_dangling(n, _gone(n))
 
 
@@ -409,3 +410,105 @@ def test_an_import_with_a_technology_the_edit_refuses_is_refused(value):
     assert exc.value.status_code == 422
     assert exc.value.detail["error_kind"] == "invalid_edit_value"
     assert name in exc.value.detail["message"]
+
+
+# ── GK A (65) A1b: a built Generator is never swept ───────────────────────
+
+
+def test_p4_a_built_dc_coupled_pv_stays_with_its_bus():
+    n = _net()
+    n.add("Bus", "pvdc", carrier="DC")
+    n.add("Bus", "sb", carrier="battery")
+    n.add("Generator", "pv", bus="pvdc", carrier="solar", p_nom=50.0)
+    n.add("Store", "bat", bus="sb", carrier="battery", e_nom=0.0, e_nom_extendable=True)
+    n.add(
+        "Link",
+        "ch",
+        bus0="pvdc",
+        bus1="sb",
+        carrier="battery charger",
+        p_nom=0.0,
+        p_nom_extendable=True,
+    )
+    n.add(
+        "Link",
+        "dis",
+        bus0="sb",
+        bus1="b",
+        carrier="battery discharger",
+        p_nom=0.0,
+        p_nom_extendable=True,
+    )
+    notes = M.apply_mix(n, M.SCGT_HEAVY)
+    assert "pv" in n.generators.index and "pvdc" in n.buses.index
+    assert float(n.generators.at["pv", "p_nom"]) == 50.0
+    assert "pv" not in M.removed_names(n) and "pv" not in " ".join(notes)
+    assert _gone(n) == {"ch", "dis", "bat", "sb"}
+
+
+@pytest.mark.parametrize("p_nom", [40.0, 0.0])
+def test_a_generator_on_an_electric_bus_left_alone_keeps_it(p_nom):
+    n = _net()
+    n.add("Bus", "far", carrier="AC")
+    n.add(
+        "Generator",
+        "far_gen",
+        bus="far",
+        carrier="solar",
+        p_nom=p_nom,
+        p_nom_extendable=not p_nom,
+    )
+    n.add(
+        "Link",
+        "ocgt",
+        bus0="b",
+        bus1="far",
+        carrier="OCGT",
+        p_nom=0.0,
+        p_nom_extendable=True,
+    )
+    M.apply_mix(n, M.FC_PV_BESS)
+    assert _gone(n) == {"ocgt"}
+    assert "far" in n.buses.index and "far_gen" in n.generators.index
+
+
+def test_p5_every_supply_of_the_removed_ccgt_reads_removed_with_it():
+    n = _ccgt_link_net()
+    n.add("Generator", "gas_fixed", bus="gas", carrier="gas", p_nom=40.0)
+    notes = M.apply_mix(n, M.FC_PV_BESS)
+    assert _gone(n) == {"ccgt", "gas", "gas_supply", "gas_fixed"}
+    assert M.removed_with(n) == {"gas_supply": "ccgt", "gas_fixed": "ccgt"}
+    said = [s for s in notes if "removed with" in s or M.NOT_BUILT in s]
+    assert said == [
+        f"mix {M.label(M.FC_PV_BESS)}: {M.NOT_BUILT}: ccgt",
+        f"mix {M.label(M.FC_PV_BESS)}: removed with ccgt: gas_supply, gas_fixed",
+    ]
+
+
+def test_a_supply_bus_whose_link_did_not_draw_from_it_stays():
+    # The removed Link only delivers into the gas bus: nothing there fed it.
+    n = _net()
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Generator", "gas_supply", bus="gas", carrier="gas", p_nom=100.0)
+    n.add(
+        "Link",
+        "ocgt",
+        bus0="b",
+        bus1="gas",
+        carrier="OCGT",
+        p_nom=0.0,
+        p_nom_extendable=True,
+    )
+    M.apply_mix(n, M.FC_PV_BESS)
+    assert _gone(n) == {"ocgt"}
+    assert "gas_supply" in n.generators.index
+
+
+def test_a_sidecar_naming_a_removed_supply_says_removed_with():
+    n = _ccgt_link_net()
+    M.apply_mix(n, M.FC_PV_BESS)
+    got = M.named_not_built(n, {"island_config.json": {"x": ["gas_supply", "ccgt"]}})
+    assert got == [
+        f"island_config.json names ccgt: {M.NOT_BUILT}; gas_supply: removed with ccgt"
+    ]
+    assert M.said(n, ["gas_supply"]) == "gas_supply: removed with ccgt"

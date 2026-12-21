@@ -56,7 +56,13 @@ def made(client, eh_base):
 
 def _run_all(dirs, run_id="r1"):
     for i, d in enumerate(dirs, 1):
-        BC.run_fork(d, f"Tool Baseline-future-{i}", run_id, threading.Event())
+        BC.run_fork(
+            d,
+            f"Tool Baseline-future-{i}",
+            run_id,
+            threading.Event(),
+            read_keys=BC.B.SCENARIO_READ_KEYS,
+        )
 
 
 def _stage(view, slot, stage):

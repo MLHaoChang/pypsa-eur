@@ -678,7 +678,8 @@ def mix_figures(forks: list[dict]) -> list[dict]:
         mix_notes = [
             s
             for s in notes
-            if isinstance(s, str) and (s.startswith("mix ") or s.endswith(M.NOT_BUILT))
+            if isinstance(s, str)
+            and (s.startswith("mix ") or M.NOT_BUILT in s or "removed with " in s)
         ]
         out.append(
             {

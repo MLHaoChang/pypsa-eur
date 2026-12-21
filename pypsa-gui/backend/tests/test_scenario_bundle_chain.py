@@ -59,7 +59,13 @@ def made(client, eh_base):
 
 def _run(made, slots=(1, 2, 3), run_id="r1"):
     for s in slots:
-        BC.run_fork(made.dirs[s - 1], made.names[s - 1], run_id, threading.Event())
+        BC.run_fork(
+            made.dirs[s - 1],
+            made.names[s - 1],
+            run_id,
+            threading.Event(),
+            read_keys=BC.B.SCENARIO_READ_KEYS,
+        )
 
 
 def _stage(d, stage):
@@ -400,7 +406,13 @@ def test_an_unreadable_fork_override_block_is_a_named_problem(made):
         "note": "the scenario overrides cannot be read: load_growth must be a finite number",
     }
     with pytest.raises(BC.StepRefused) as err:
-        BC.run_fork(made.dirs[0], made.names[0], "r1", threading.Event())
+        BC.run_fork(
+            made.dirs[0],
+            made.names[0],
+            "r1",
+            threading.Event(),
+            read_keys=BC.B.SCENARIO_READ_KEYS,
+        )
     assert err.value.reason == (
         "the scenario overrides cannot be read: load_growth must be a finite number"
     )
@@ -430,7 +442,9 @@ def test_a_stop_before_a_stage_is_recorded_as_stopped(made):
     stop = threading.Event()
     stop.set()
     with pytest.raises(BC.StepAborted):
-        BC.run_fork(made.dirs[0], made.names[0], "r1", stop)
+        BC.run_fork(
+            made.dirs[0], made.names[0], "r1", stop, read_keys=BC.B.SCENARIO_READ_KEYS
+        )
     assert _stage(made.dirs[0], "inputs")["status"] == "not_run"
 
 
@@ -460,7 +474,14 @@ def test_a_save_of_a_fork_keeps_its_bundle_keys(client, made):
 
 def _refusal(made, **kw):
     with pytest.raises(BC.StepRefused) as err:
-        BC.run_fork(made.dirs[0], made.names[0], "r1", threading.Event(), **kw)
+        BC.run_fork(
+            made.dirs[0],
+            made.names[0],
+            "r1",
+            threading.Event(),
+            **kw,
+            read_keys=BC.B.SCENARIO_READ_KEYS,
+        )
     return err.value.reason
 
 
@@ -539,7 +560,14 @@ def test_a_stop_before_the_solve_never_solves(made, monkeypatch):
 
     monkeypatch.setattr(B, "apply_overrides", apply)
     with pytest.raises(BC.StepAborted):
-        BC.run_fork(made.dirs[0], made.names[0], "r1", stop, solve=_solve_stub(calls))
+        BC.run_fork(
+            made.dirs[0],
+            made.names[0],
+            "r1",
+            stop,
+            solve=_solve_stub(calls),
+            read_keys=BC.B.SCENARIO_READ_KEYS,
+        )
     assert calls == []
     planning = _stage(made.dirs[0], "planning")
     assert (planning["status"], planning["attempt"]["reason"]) == ("failed", "stopped")
@@ -554,6 +582,7 @@ def test_a_stop_during_the_solve_writes_no_table(made):
             "r1",
             threading.Event(),
             solve=_solve_stub(calls, stop=True),
+            read_keys=BC.B.SCENARIO_READ_KEYS,
         )
     assert len(calls) == 1
     assert not (made.dirs[0] / BC.RESULT_FILE).exists()
@@ -885,7 +914,12 @@ def test_c01_a_base_the_bundle_cannot_host_fails_planning_in_plain_words(made):
 
 def test_dc17_a_network_without_a_diagram_skips_ram_and_says_why(made):
     BC.run_fork(
-        made.dirs[2], made.names[2], "r1", threading.Event(), solve=_solve_stub([])
+        made.dirs[2],
+        made.names[2],
+        "r1",
+        threading.Event(),
+        solve=_solve_stub([]),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
     )
     ram = _stage(made.dirs[2], "ram")
     assert ram["status"] == "skipped"
@@ -928,7 +962,12 @@ def test_dc17_without_an_override_the_target_is_the_basis_lole(made, monkeypatch
     cfg = json.loads(path.read_text()) if path.exists() else {}
     path.write_text(json.dumps({**cfg, "target_lole_h": 8.76}))
     BC.run_fork(
-        made.dirs[0], made.names[0], "r1", threading.Event(), solve=_solve_stub([])
+        made.dirs[0],
+        made.names[0],
+        "r1",
+        threading.Event(),
+        solve=_solve_stub([]),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
     )
     ram = _stage(made.dirs[0], "ram")
     assert ram["status"] == "done", ram["record"]
@@ -943,7 +982,12 @@ def test_dc17_a_fleet_that_must_all_be_out_skips_ram_and_planning_says_so(
 ):
     _dc17_three_units(monkeypatch, q=0.5)
     BC.run_fork(
-        made.dirs[2], made.names[2], "r1", threading.Event(), solve=_solve_stub([])
+        made.dirs[2],
+        made.names[2],
+        "r1",
+        threading.Event(),
+        solve=_solve_stub([]),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
     )
     ram = _stage(made.dirs[2], "ram")
     assert ram["status"] == "skipped"
@@ -962,7 +1006,14 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
         seen.append(cfg)
         return ("ok", "optimal")
 
-    BC.run_fork(made.dirs[2], made.names[2], "r1", threading.Event(), solve=solve)
+    BC.run_fork(
+        made.dirs[2],
+        made.names[2],
+        "r1",
+        threading.Event(),
+        solve=solve,
+        read_keys=BC.B.SCENARIO_READ_KEYS,
+    )
     ram = _stage(made.dirs[2], "ram")
     assert ram["status"] == "done", ram["record"]
     rows = ram["record"]["constraints_out"]
@@ -1007,6 +1058,7 @@ def test_dc72_the_ram_stage_names_stored_groups_it_does_not_model(made, monkeypa
         "r1",
         threading.Event(),
         solve=lambda *a, **k: ("ok", "optimal"),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
     )
     ram = _stage(made.dirs[2], "ram")
     assert ram["status"] == "done", ram["record"]
@@ -1041,6 +1093,7 @@ def test_dc72_the_ram_stage_names_stored_windows_it_does_not_model(made, monkeyp
         "r1",
         threading.Event(),
         solve=lambda *a, **k: ("ok", "optimal"),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
     )
     ram = _stage(made.dirs[2], "ram")
     assert ram["status"] == "done", ram["record"]
@@ -1065,6 +1118,7 @@ def test_dc72_the_ram_stage_adds_no_key_without_windows(made, monkeypatch):
         "r1",
         threading.Event(),
         solve=lambda *a, **k: ("ok", "optimal"),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
     )
     stored = json.loads((made.dirs[2] / BC.RAM_FILE).read_text())
     assert set(stored) == {
@@ -1100,7 +1154,12 @@ def test_dc17_a_ram_record_without_a_floor_row_says_no_floor_was_held(
 
     monkeypatch.setitem(BC.STAGE_RUNNERS, "ram", derates_only)
     BC.run_fork(
-        made.dirs[2], made.names[2], "r1", threading.Event(), solve=_solve_stub([])
+        made.dirs[2],
+        made.names[2],
+        "r1",
+        threading.Event(),
+        solve=_solve_stub([]),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
     )
     notes = BC.read_result(made.dirs[2])["notes"]
     assert BC.RAM_FLOOR_NONE in notes
@@ -1116,7 +1175,12 @@ def test_dc17_units_with_no_outage_data_are_named_in_plain_words(made, monkeypat
     sentence, not a bracketed tail."""
     _dc17_three_units(monkeypatch, q=1.0)
     BC.run_fork(
-        made.dirs[2], made.names[2], "r1", threading.Event(), solve=_solve_stub([])
+        made.dirs[2],
+        made.names[2],
+        "r1",
+        threading.Event(),
+        solve=_solve_stub([]),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
     )
     reason = _stage(made.dirs[2], "ram")["record"]["reason"]
     assert reason.startswith(f"{BC.RAM_NO_FLOOR} There is no outage data for ")

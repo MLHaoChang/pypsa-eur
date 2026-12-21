@@ -322,6 +322,11 @@ NOT_BUILT = "not built in this mix"
 #: ``n.meta`` key holding the (class, name) pairs ``apply_mix`` removed, so a
 #: reader of the fork's copy exempts exactly those names (GK A R2).
 REMOVED_META = "mix_removed"
+#: ``{supply: asset}``: a removed fuel supply and the asset it fed (GK A (65)
+#: A1b); never labelled ``NOT_BUILT``, since a supply may be built.
+REMOVED_WITH = "mix_removed_with"
+#: Bus carriers that carry electricity: a Generator there is never swept.
+_ELECTRIC = frozenset({"", "AC", "DC"})
 
 _ONE_PORTS = (
     ("Generator", "generators"),
@@ -365,6 +370,27 @@ def _names_in(value: Any, wanted: frozenset[str], found: set[str]) -> None:
         _names_in(dataclasses.asdict(value), wanted, found)
 
 
+def removed_with(n) -> dict[str, str]:
+    """``{supply: asset}`` for the fuel supplies ``apply_mix`` removed."""
+    meta = getattr(n, "meta", None) or {}
+    return {str(k): str(v) for k, v in (meta.get(REMOVED_WITH) or {}).items()}
+
+
+def said(n, names) -> str:
+    """How removed ``names`` read: ``"a, b: not built in this mix"``, and a
+    fuel supply ``"s: removed with <asset>"`` (GK A (65) A1b)."""
+    supplies = removed_with(n)
+    names = list(dict.fromkeys(map(str, names)))
+    parts = []
+    plain = [x for x in names if x not in supplies]
+    if plain:
+        parts.append(f"{', '.join(plain)}: {NOT_BUILT}")
+    for asset in dict.fromkeys(supplies[x] for x in names if x in supplies):
+        fed = [x for x in names if supplies.get(x) == asset]
+        parts.append(f"{', '.join(fed)}: removed with {asset}")
+    return "; ".join(parts)
+
+
 def named_not_built(n, sources: Mapping[str, Any]) -> list[str]:
     """One run note per source (a settings dict or a sidecar's JSON) that
     names an asset this mix removed: ``"<source> names <names>: not built in
@@ -378,7 +404,7 @@ def named_not_built(n, sources: Mapping[str, Any]) -> list[str]:
         found: set[str] = set()
         _names_in(value, wanted, found)
         if found:
-            notes.append(f"{source} names {', '.join(sorted(found))}: {NOT_BUILT}")
+            notes.append(f"{source} names {said(n, sorted(found))}")
     return notes
 
 
@@ -419,16 +445,29 @@ def _built(n, cls: str, name: str) -> bool:
     return False
 
 
-def _orphaned(n, left: list[tuple[str, str]], kept: set[tuple[str, str]]) -> bool:
-    """Whether what a removal leaves on a bus only served the removed assets:
-    nothing but Stores with nothing built and supply Generators, none kept by
-    role (GK A R1: a dedicated fuel bus goes with its supply)."""
-    return all(
-        cls in ("Store", "Generator")
-        and (cls, name) not in kept
-        and not _built(n, cls, name)
-        for cls, name in left
-    )
+def _orphaned(
+    n,
+    bus: str,
+    left: list[tuple[str, str]],
+    kept: set[tuple[str, str]],
+    fed: set[str],
+) -> bool:
+    """Whether what a removal leaves on ``bus`` only served the removed
+    assets: Stores with nothing built and fuel supplies, none kept by role.
+    A fuel supply is a Generator on a bus that is not electric, from which a
+    removed Link drew (``fed``); since nothing else is left on the bus, every
+    Link it fed is removed (GK A R1, (65) A1b). Any other Generator, built or
+    not, keeps the bus."""
+    supply = str(n.buses.at[bus, "carrier"]) not in _ELECTRIC and bus in fed
+    for cls, name in left:
+        if (cls, name) in kept:
+            return False
+        if cls == "Store" and not _built(n, cls, name):
+            continue
+        if cls == "Generator" and supply:
+            continue
+        return False
+    return True
 
 
 def _remove_whole(
@@ -441,6 +480,9 @@ def _remove_whole(
     (class, name) pairs, in removal order, are also kept on
     ``n.meta[REMOVED_META]``."""
     removed: list[tuple[str, str]] = []
+    #: bus -> the removed Links that drew from it (bus0), for the supplies.
+    drew: dict[str, list[str]] = {}
+    with_: dict[str, str] = {}
     todo = list(unbuilt)
     for cls, name in unbuilt:
         if cls == "Store":
@@ -455,6 +497,8 @@ def _remove_whole(
         touched: set[str] = set()
         for cls, name in todo:
             touched |= _buses_of(n, cls, name)
+            if cls == "Link":
+                drew.setdefault(str(n.links.at[name, "bus0"]), []).append(name)
         for cls, name in todo:
             n.remove(cls, name)
             removed.append((cls, name))
@@ -466,12 +510,19 @@ def _remove_whole(
             if not left:
                 n.remove("Bus", bus)
                 removed.append(("Bus", bus))
-            elif _orphaned(n, left, kept):
+            elif _orphaned(n, bus, left, kept, set(drew)):
                 # Only the removed assets used them: they go next pass, and
                 # their bus with them.
                 todo += [p for p in left if p not in todo]
+                for cls, name in left:
+                    if cls == "Generator":
+                        with_[name] = ", ".join(drew[bus])
     if removed:
-        n.meta = {**(n.meta or {}), REMOVED_META: [list(p) for p in removed]}
+        n.meta = {
+            **(n.meta or {}),
+            REMOVED_META: [list(p) for p in removed],
+            **({REMOVED_WITH: with_} if with_ else {}),
+        }
     return removed
 
 
@@ -545,11 +596,13 @@ def apply_mix(n, mix: str) -> list[str]:
     notes = [
         f"mix {label(mix)}: held at their built size: {', '.join(fixed) or 'none'}"
     ]
-    if removed:
-        notes.append(
-            f"mix {label(mix)}: {NOT_BUILT}: "
-            + ", ".join(name for cls, name in removed if cls != "Bus")
-        )
+    supplies = removed_with(n)
+    plain = [name for cls, name in removed if cls != "Bus" and name not in supplies]
+    if plain:
+        notes.append(f"mix {label(mix)}: {NOT_BUILT}: {', '.join(plain)}")
+    for asset in dict.fromkeys(supplies.values()):
+        fed = [x for x, a in supplies.items() if a == asset]
+        notes.append(f"mix {label(mix)}: removed with {asset}: {', '.join(fed)}")
     if unknown:
         notes.append(
             f"mix {label(mix)}: held, no technology class: {', '.join(unknown)}"
