@@ -36,6 +36,10 @@ THE STOPPING RULE (revised, issue 06).
      LP would return the same plan;
    - the round budget, ``MAX_ROUNDS`` = 5, spent.
 
+A check may carry a ``source`` (DC study-chain 08: the torsional check names the screens and bands behind its
+cut). A round whose merged cuts take a sourced check's value records ``cut_sources``, ``{key: ["<check>:
+<source>", ...]}`` for each key it tightened to that value; a round with no sourced cut has no such key.
+
 CUTS ARE NEVER REMOVED, and each key moves only in its own direction (``CUT_DIRECTIONS``): an upper bound
 only falls, a floor only rises. A looser proposal is ignored. So the feasible set only shrinks and the cost is
 non-decreasing; a cost that falls means a cut was lost, and is flagged in ``warnings`` (on
@@ -157,6 +161,16 @@ def _evaluate(result: dict, checks: list[dict]) -> dict:
     }
 
 
+def _cut_sources(proposed: list[dict], cuts: dict, changed: set) -> dict:
+    """``{key: ["<check>: <source>", ...]}`` for each changed key a sourced check proposed at its merged value."""
+    out: dict = {}
+    for c in proposed:
+        for key, value in (c.get("cut") or {}).items():
+            if c.get("source") and key in changed and float(value) == float(cuts[key]):
+                out.setdefault(key, []).append(f"{c['name']}: {c['source']}")
+    return out
+
+
 def _round_up(library: dict, checks: list[dict]) -> None:
     """Record this round's rounded-up library sizes: the largest any check names for an asset. An asset no
     check names this round keeps its last size."""
@@ -269,6 +283,9 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
             changed |= more
         stale = [c["name"] for c in proposed if not set(c.get("cut") or {}) & changed]
         row["cuts_after"] = dict(cuts)
+        sources = _cut_sources(proposed, cuts, changed)
+        if sources:
+            row["cut_sources"] = sources
         if stale:
             return done("not_converged",
                         f"not converged: no tighter cut for {", ".join(stale)}; checks still failing: "

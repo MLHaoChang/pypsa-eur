@@ -6,7 +6,6 @@ import {
 } from 'recharts'
 import { ChevronRight, ChevronDown } from 'lucide-react'
 import {
-  resultsApi,
   type GeneratorEconomicsRow,
   type StorageUnitEconomicsRow,
   type StoreEconomicsRow,
@@ -23,6 +22,8 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { canonicaliseCarrier, type ComponentClass } from './carrierAliases'
 import NotSolved from './NotSolved'
+import { displayedResultsApi, type EconomicsParts } from '../../api/displayedResults'
+import type { PartState } from '../../utils/resultsSource'
 import { withheldCell, withheldTotalNote } from './sectionWords'
 import { figureBasis, figureName, figureTag } from '../../utils/figureWords'
 
@@ -386,10 +387,20 @@ const NOTHING_DISPATCHED = { state: 'not_applicable' as const, reason: 'Nothing 
 export default function Economics() {
   const currentProject = useUIStore(s => s.currentProject)
   const filter = useResultsFilter()
-  const { data: payload, isLoading } = useQuery({
-    queryKey: nk(currentProject, 'results', 'asset_economics'),
-    queryFn: resultsApi.getAssetEconomics,
+  // A5.2 S6b: the asset economics and the LCOH section come from one bound view, read together from
+  // one run, and the root carries its binding so a chat ACK proves these figures. Each part's state
+  // is bound: a part that could not be read says so, never "not solved" or "no electrolysers".
+  const { data: displayed, isLoading, isError } = useQuery({
+    queryKey: nk(currentProject, 'results', 'displayed', 'economics'),
+    queryFn: displayedResultsApi.economics,
   })
+  const payload = displayed?.data.asset_economics ?? null
+  const bindingMark = displayed
+    ? { 'data-result-tab': 'economics', 'data-result-binding': JSON.stringify(displayed.binding) }
+    : {}
+  const lcohSection = displayed
+    ? <LcohSection lcoh={displayed.data.lcoh} state={displayed.binding.lcoh_state} />
+    : null
   // Refs for SVG / CSV export on the per-asset bar charts.
   const profitChartRef = useRef<HTMLDivElement | null>(null)
   const lcoeChartRef   = useRef<HTMLDivElement | null>(null)
@@ -696,14 +707,37 @@ export default function Economics() {
   if (isLoading) {
     return <div className="p-6 text-center text-xs text-muted">Loading…</div>
   }
-  if (!payload) {
+  if (isError) {
+    // The whole view failed: never "not solved" (GK B S1).
+    return (
+      <p data-testid="economics-unreadable" className="p-6 text-center text-xs text-muted">
+        The economics could not be read. Try again in a moment.
+      </p>
+    )
+  }
+  if (!displayed) {
     return (
       <NotSolved what="Asset economics" why="They need its dispatch and bus prices." />
     )
   }
+  if (!payload) {
+    // The asset economics could not be read, or were not run beside an LCOH that was (GK B E1).
+    return (
+      <div data-testid="results-view-economics" {...bindingMark} className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm">
+        {displayed.binding.asset_economics_state === 'unreadable'
+          ? (
+            <p data-testid="economics-assets-unreadable" className="text-xs text-muted">
+              The asset economics could not be read. Try again in a moment.
+            </p>
+          )
+          : <NotSolved what="Asset economics" why="They need its dispatch and bus prices." bare />}
+        {lcohSection}
+      </div>
+    )
+  }
   if (allRows.length === 0) {
     return (
-      <div className="p-6 text-center text-xs text-muted">
+      <div data-testid="results-view-economics" {...bindingMark} className="p-6 text-center text-xs text-muted">
         The solved network has no generators, storage units, stores or converters to evaluate.
       </div>
     )
@@ -712,7 +746,7 @@ export default function Economics() {
   const periodLabel = filter.selectedPeriod != null ? ` (period ${filter.selectedPeriod})` : ''
 
   return (
-    <div data-testid="results-view-economics" className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm results-scroll-clear [&>*]:shrink-0">
+    <div data-testid="results-view-economics" {...bindingMark} className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm results-scroll-clear [&>*]:shrink-0">
 
       {/* ── Capital costs unavailable ─────────────────────────────────── */}
       {/* Deliberately a banner and not an early return: the resolver's failure
@@ -1022,7 +1056,7 @@ export default function Economics() {
           electrolyser link economics immediately alongside the gen/storage
           economics. Same time basis (horizon-scaled CAPEX) so the €/MWh
           numbers are directly comparable to LCOS/LCOE rows above. */}
-      <LcohSection />
+      {lcohSection}
 
       {/* ── Methodology note ──────────────────────────────────────────── */}
       <details className="border border-border rounded text-[11px]">
@@ -1276,14 +1310,16 @@ function AssetRow({
 // table. Backwards-compatible: single-period networks see only the horizon
 // view (which collapses to the same numbers).
 
-function LcohSection() {
-  const currentProject = useUIStore(s => s.currentProject)
+function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: PartState }) {
   const filter = useResultsFilter()
-  const { data: lcoh, isLoading } = useQuery({
-    queryKey: nk(currentProject, 'results', 'lcoh'),
-    queryFn: resultsApi.getLcoh,
-  })
-  if (isLoading) return null
+  if (state === 'unreadable') {
+    // GK B S1: an LCOH that could not be read is not "no electrolysers" (the section used to hide).
+    return (
+      <p data-testid="economics-lcoh-unreadable" className="text-xs text-muted">
+        The hydrogen cost (LCOH) could not be read. Try again in a moment.
+      </p>
+    )
+  }
   if (!lcoh || lcoh.rows.length === 0) return null
 
   const isPeriod = filter.selectedPeriod != null && typeof filter.selectedPeriod === 'number'

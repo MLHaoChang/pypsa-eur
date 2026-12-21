@@ -1,0 +1,8 @@
+{"binding_overrides": [
+ {"file": "api/displayedResults.ts", "method": "GET", "url": "/api/results/displayed/economics",
+  "routes": [["GET", "/api/results/asset_economics"], ["GET", "/api/results/lcoh"]],
+  "reason": "the Economics tab's source-bound view (A5.2 S6b): the asset economics and the electrolysers' LCOH it renders at their route defaults, read under one guard from one run through those routes' functions, plus one binding with each part's hash and state"},
+ {"file": "api/displayedResults.ts", "method": "GET", "url": "/api/results/displayed/products",
+  "routes": [["GET", "/api/results/process_view"], ["GET", "/api/results/lcoh"], ["GET", "/api/results/lcoa"]],
+  "reason": "the Products tab's source-bound view (A5.2 S6b): the process view, the hydrogen cost and the cost of ammonia it renders at their route defaults, read under one guard from one run through those routes' functions, plus one binding with each part's hash and state"}
+]}

@@ -282,6 +282,10 @@ def offered() -> bool:
     try:
         if _env().get(policy.OPT_IN_ENV) != "1":
             return False
+        # Like _switches_on: no audit key, no card, so the tool is not listed
+        # (PR4c1 follow-up 1).
+        if ledger.audit_key(_env()) is None:
+            return False
         org = _active().org_id
         if not org:
             return False
@@ -455,6 +459,8 @@ def _links(ctx, doc: lf.Document, found, allow, key) -> list[dict]:
             path=_shown_path(valid.url),
             allowlist_version=allow.version,
         )
+        if link_id is None:  # the store is full of other orgs' reserved ids
+            continue
         out.append(
             {
                 "link_id": link_id,

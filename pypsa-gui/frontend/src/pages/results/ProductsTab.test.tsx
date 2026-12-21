@@ -6,6 +6,9 @@ import { resultsApi } from '../../api/simulation'
 import type { ProcessAmount, ProcessProduct, ProcessUnit, ProcessView } from '../../api/types'
 import ProductsTab, { averageOutput, runningShare } from './ProductsTab'
 
+// A5.2 S6b: the tab reads one bound view; it is built from the per-route mocks below.
+vi.mock('../../api/displayedResults', async (orig) =>
+  (await import('../../test/displayedFromRoutes')).displayedFromRoutes(await orig()))
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
   return { ...actual, resultsApi: { ...actual.resultsApi, getProcessView: vi.fn(), getLcoh: vi.fn(), getLcoa: vi.fn() } }
@@ -125,14 +128,86 @@ it.each([
   expect(tile.getAttribute('title')).toBe(`The engine could not value: ${detail}.`)
 })
 
-it('while the cost is read, an ammonia product shows the tile loading, never the no-cost note', async () => {
+it('while the view is read, no cost and no no-cost note shows (one read, A5.2 S6b)', async () => {
   vi.mocked(resultsApi.getProcessView).mockResolvedValue(NH3_VIEW)
   vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
   vi.mocked(resultsApi.getLcoa).mockReturnValue(new Promise(() => {}))
   mount()
-  expect((await screen.findByTestId('products-NH3 bus-cost-loading')).getAttribute('aria-busy')).toBe('true')
+  expect(await screen.findByText('Reading the products…')).toBeTruthy()
   expect(screen.queryByTestId('products-NH3 bus-no-cost')).toBeNull()
   expect(screen.queryByTestId('products-NH3 bus-cost')).toBeNull()
+})
+
+it('A5.2 S6b: the tab root carries the bound view\'s binding with each part\'s state', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(NH3_VIEW)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoa).mockResolvedValue(lcoa(612.4))
+  mount()
+  const root = await screen.findByTestId('products-tab')
+  expect(root.getAttribute('data-result-tab')).toBe('products')
+  const binding = JSON.parse(root.getAttribute('data-result-binding') ?? '{}')
+  expect([binding.view, binding.process_view_state, binding.lcoh_state, binding.lcoa_state])
+    .toEqual(['products', 'shown', 'not_run', 'shown'])
+})
+
+it('A5.2 S6b: an unreadable ammonia cost says it could not be read, never "no cost worked out"', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(NH3_VIEW)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoa).mockRejectedValue(new Error('500'))
+  mount()
+  await vi.waitFor(() => expect(screen.getByTestId('products-NH3 bus-cost').textContent)
+    .toContain('The cost of ammonia could not be read. Try again in a moment.'))
+  // UX (57): a cost that could not be read is "unavailable", never "Not modelled".
+  expect(screen.getByTestId('products-NH3 bus-cost').getAttribute('data-state')).toBe('unavailable')
+  expect(screen.queryByTestId('products-NH3 bus-no-cost')).toBeNull()
+})
+
+it('A5.2 S6b: a whole view that failed says it could not be read, never "nothing made"', async () => {
+  const { displayedResultsApi } = await import('../../api/displayedResults')
+  const spy = vi.spyOn(displayedResultsApi, 'products').mockRejectedValue(new Error('409'))
+  mount()
+  expect((await screen.findByTestId('products-unavailable')).textContent).toBe('The products could not be read. Try again in a moment.')
+  expect(screen.queryByTestId('products-empty')).toBeNull()
+  spy.mockRestore()
+})
+
+it('A5.2 S6b (GK B S1): a process view not run beside an unreadable cost shows that cost\'s line, bound', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue({ available: false, products: [], process_units: [] } as never)
+  vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('500'))
+  mount()
+  const root = await screen.findByTestId('products-part-unreadable')
+  expect(root.textContent).toBe('The hydrogen cost (LCOH) could not be read. Try again in a moment.')
+  expect(JSON.parse(root.getAttribute('data-result-binding') ?? '{}').lcoh_state).toBe('unreadable')
+  expect(screen.queryByTestId('products-empty')).toBeNull()
+})
+
+it('A5.2 S6b (GK B (110) ask 1): a process view not run beside only an unreadable LCOA shows that line, bound', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue({ available: false, products: [], process_units: [] } as never)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoa).mockRejectedValue(new Error('500'))
+  mount()
+  const root = await screen.findByTestId('products-part-unreadable')
+  expect(root.textContent).toBe('The cost of ammonia could not be read. Try again in a moment.')
+  const binding = JSON.parse(root.getAttribute('data-result-binding') ?? '{}')
+  expect([binding.lcoh_state, binding.lcoa_state]).toEqual(['not_run', 'unreadable'])
+})
+
+it('A5.2 S6b (GK B (110) ask 3): a process view not run beside a shown cost is refused, so it reads as unreadable, never "not solved"', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue({ available: false, products: [], process_units: [] } as never)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoa).mockResolvedValue(lcoa(612.4))
+  mount()
+  expect((await screen.findByTestId('products-unavailable', {}, { timeout: 4000 })).textContent)
+    .toBe('The products could not be read. Try again in a moment.')
+})
+
+it('A5.2 S6b: nothing solved (every part not run) shows the not-solved state, not "no product"', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue({ available: false, products: [], process_units: [] } as never)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  mount()
+  await vi.waitFor(() => expect(screen.queryByText('Reading the products…')).toBeNull())
+  expect(screen.queryByTestId('products-empty')).toBeNull()
+  expect(screen.queryByTestId('products-tab')).toBeNull()
 })
 
 it('the figure carries the hub tile\'s sentence as its hint', async () => {
@@ -160,14 +235,15 @@ it('a failed process view says "not available", never a blank or a zero', async 
   vi.mocked(resultsApi.getProcessView).mockRejectedValue(new Error('409'))
   vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
   mount()
-  expect((await screen.findByTestId('products-unavailable')).textContent).toMatch(/not available/i)
+  expect((await screen.findByTestId('products-unavailable')).textContent).toBe('The process view could not be read. Try again in a moment.')
 })
 
 it('a failed LCOH read shows the hydrogen cost as not available with the reason, never 0', async () => {
   vi.mocked(resultsApi.getProcessView).mockResolvedValue(H2_VIEW)
   vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('404'))
   mount()
-  await vi.waitFor(() => expect(screen.getByTestId('products-H2 bus-cost').textContent).toContain('Not available: the hydrogen cost could not be read'))
+  await vi.waitFor(() => expect(screen.getByTestId('products-H2 bus-cost').textContent).toContain('The hydrogen cost (LCOH) could not be read. Try again in a moment.'))
+  expect(screen.getByTestId('products-H2 bus-cost').getAttribute('data-state')).toBe('unavailable')
   expect(screen.getByTestId('products-H2 bus-cost').textContent).not.toMatch(/\b0(\.0+)?\s*€\/kg/)
   expect(screen.getByTestId('products-H2 bus-made').textContent).toContain('240')
 })

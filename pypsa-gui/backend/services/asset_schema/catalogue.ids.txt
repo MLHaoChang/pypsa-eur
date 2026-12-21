@@ -214,6 +214,7 @@ reliability.fast_reserve_duration
 reliability.fast_reserve_response_time
 reliability.fast_reserve_share
 reliability.losses_to_cover
+reliability.normal_and_emergency_events
 reliability.response_time
 reliability.spinning_reserve_duration
 reliability.spinning_reserve_response_time

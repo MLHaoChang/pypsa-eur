@@ -106,8 +106,10 @@ def test_the_issue_rows_are_declared():
         'assumed_values_network_wide': ('unbuilt', None),  # expert-catalogue 04c (not_via_chat.d/)
         'cover_the_loss_of_a_unit_result': ('unbuilt', None),  # DC chain 22 B (not_via_chat.d/); issue 22b
         'firm_power_after_a_unit_trip_result': ('unbuilt', None),  # DC chain 20 (a) (not_via_chat.d/); SCUC-CHAT-1
+        'normal_and_emergency_events_result': ('unbuilt', None),  # DC chain 26 PR3 (not_via_chat.d/); SCUC-CHAT-1
         'stop_study_before_switch': ('out of chat', None),  # te 59 item 3 (not_via_chat.d/)
         'fmeca_workbook': ('manual', None),  # DC chain 38 (not_via_chat.d/): get_fmeca links it
+        'live_lookup_admin': ('out of chat', None),  # SCU 05 L4 PR4c2 (not_via_chat.d/): plan §2
         'common_cause_groups': ('manual', 'results'),  # DC chain 72 (not_via_chat.d/); the Expert editor in the FMEA view
         'maintenance_windows': ('manual', 'results'),  # DC chain 72 PR 2a (not_via_chat.d/); the editor lands with PR 2c
         'dc_power_quality_check': ('unbuilt', None),  # DC chain 46b (not_via_chat.d/)

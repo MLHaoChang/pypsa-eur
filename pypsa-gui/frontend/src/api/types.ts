@@ -211,6 +211,17 @@ export interface NetworkMeta {
    *  the A2 mismatch check compares it with `currentProject`. */
   loaded_project?: string | null
 }
+/** One normal-and-emergency event (`models/schemas.py` ContingencyScenarioSchema). `outaged` unset: the kind's
+ *  builder picks the assets; a common-cause event names its `group` and may take f and D from its rates. */
+export interface ContingencyScenario {
+  kind: 'grid_loss' | 'unit_trip' | 'fuel_interruption' | 'common_cause'
+  frequency_per_year?: number | null
+  duration_h?: number | null
+  name?: string | null
+  outaged?: [string, string][] | null
+  group?: string | null
+}
+
 export interface SolverConfig {
   /** Read-only: the commercial block's `If-Match` token (SC-UX 06d). */
   commercial_revision?: string
@@ -277,6 +288,8 @@ export interface SolverConfig {
   scuc_contingencies?: string[]
   /** Minutes the rest of the fleet has to make up the loss; null = 10. */
   scuc_response_min?: number | null
+  /** Normal and emergency events (DC chain 26, `services/solver/contingency_dispatch.py`); empty = normal operation only. */
+  contingency_scenarios?: ContingencyScenario[]
   // Demand-response tier (spec §4.4): voluntary, volume-capped, opt-in.
   dsr_price_eur_per_mwh?: number
   dsr_share_of_load?: number

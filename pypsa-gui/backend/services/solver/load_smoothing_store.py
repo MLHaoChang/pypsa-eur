@@ -19,6 +19,10 @@ passes the project's (`dc_hires_settings.project_settings`, ``commercial.timezon
 (DC 07c). `project_floors` and `apply_schedule_gated` take them from the project through
 `load_smoothing_view.current_manifest`, as the load card does. A stale or missing run is never used: the floors
 keep the closed form (`smoothing_floors` gives None) and no schedule is written.
+DC study-chain 08: the campus's torsional bands (`torsional_bands.read_bands`) enter the digest and the manifest
+(``bands``, ``torsional``) only when there are bands, with the ``torsional_shaping`` setting; without bands that
+setting is left out of both (`_settings_dump`), so a run without bands keeps its digest and bytes. A run made on
+other bands, or bands that cannot be read, reads stale.
 With the cooling plant on, a plant whose figures cannot be computed raises
 `dc_cooling_plant.CoolingPlantUnreadable` rather than reading as no run.
 
@@ -51,6 +55,7 @@ from services.dc_hires_load import HIRES_DIR, MANIFEST, inputs_digest
 from services.dc_cooling_plant import CoolingPlantUnreadable
 from services.solver import bess_roles
 from services.solver.envelope_floors import sizing_floor
+from services.solver.torsional_bands import ASSUMED_INPUTS, _number, read_bands
 from services.solver.load_smoothing import (
     LoadSmoothingError,
     SmoothingRun,
@@ -89,17 +94,28 @@ def run_digest(
     ramp_mw_per_min: float,
     unit: dict,
     resolutions: list[float],
+    bands: list[dict] | None = None,
 ) -> str:
-    """The fingerprint of everything a smoothing run reads (GK A L4)."""
+    """The fingerprint of everything a smoothing run reads (GK A L4), the torsional bands only when given."""
     head = {
         "schema": SMOOTHING_SCHEMA,
         "hires": hires_digest,
-        "settings": settings.model_dump(mode="json"),
+        "settings": _settings_dump(settings, bands),
         "ramp_mw_per_min": float(ramp_mw_per_min),
         "unit": unit,
         "resolutions": [float(r) for r in resolutions],
     }
+    if bands:
+        head["torsional_bands"] = bands
     return hashlib.sha256(json.dumps(head, sort_keys=True).encode()).hexdigest()
+
+
+def _settings_dump(settings: SmoothingSettings, bands) -> dict:
+    """The settings as stored and fingerprinted: ``torsional_shaping`` only when there are bands (DC 08)."""
+    out = settings.model_dump(mode="json")
+    if not bands:
+        out.pop("torsional_shaping")
+    return out
 
 
 def _root(project_dir) -> pathlib.Path:
@@ -157,7 +173,7 @@ def _write_run(
     manifest = {
         "schema": SMOOTHING_SCHEMA,
         "digest": digest,
-        "settings": run.settings.model_dump(mode="json"),
+        "settings": _settings_dump(run.settings, run.bands),
         "ramp_mw_per_min": run.ramp_mw_per_min,
         "cutoff_hz": run.cutoff_hz,
         "soc_band": list(run.soc_band),
@@ -170,6 +186,8 @@ def _write_run(
         "notes": run.notes,
         "source": "simulated; controller terms assumed (generic engineering)",
     }
+    if run.bands:
+        manifest["bands"], manifest["torsional"] = run.bands, run.torsional
     atomic_write_text(root / MANIFEST, json.dumps(manifest, indent=1))
 
 
@@ -217,8 +235,11 @@ def current_run(
         if d6 != hires.get("digest"):
             return None
         resolutions = [float(r["resolution_s"]) for r in hires["windows"]]
+        bands, _ = read_bands(
+            project_dir
+        )  # unreadable bands: no run made on bands reads current
         digest = run_digest(
-            d6, smoothing, ramp_mw_per_min, _unit_params(n, unit), resolutions
+            d6, smoothing, ramp_mw_per_min, _unit_params(n, unit), resolutions, bands
         )
     except CoolingPlantUnreadable:
         raise  # a plant whose figures cannot be read is refused by name, not "no run" (GK A S2-4)
@@ -355,6 +376,79 @@ def apply_schedule_gated(
         finally:
             dirty_state.bump_inputs()
     return {"unit": unit, "network_revision": rev, "hours": len(manifest["schedule"])}
+
+
+#: The row states `load_smoothing.torsional_rows` writes, and the keys the sizing loop's check reads.
+TORSIONAL_STATES = ("emt", "not_evaluated", "pass", "pass_shaped", "fail")
+_ROW_KEYS = (
+    "machine",
+    "mode_hz",
+    "f_lo_hz",
+    "f_hi_hz",
+    "limit_mw",
+    "assumed",
+    "reason",
+)
+
+
+def _rows_readable(rows) -> bool:
+    """Each stored torsional row has a known state and the keys the check reads (review-gk: a reader checks the
+    record's shape and reads a malformed one as stale)."""
+    return all(
+        isinstance(r, dict)
+        and r.get("state") in TORSIONAL_STATES
+        and all(k in r for k in _ROW_KEYS)
+        and isinstance(r["machine"], str)
+        and isinstance(r["reason"], str)
+        and all(_number(r[k]) for k in ("mode_hz", "f_lo_hz", "f_hi_hz"))
+        and (r["limit_mw"] is None or _number(r["limit_mw"]))
+        and isinstance(r["assumed"], list)
+        and all(a in ASSUMED_INPUTS for a in r["assumed"])
+        for r in rows
+    )
+
+
+def project_torsional(
+    project_dir, n, ramp_mw_per_min, *, timezone: str | None
+) -> dict | None:
+    """DC study-chain 08: the input of the sizing loop's ``torsional`` check. None when the grid study gives no
+    torsional bands. Else ``{"state": "current", "digest", "rows", "power_floor_mw"}`` from the project's current
+    run, whose digest binds the bands read now (`current_run`), or ``{"state": "not_evaluated", "reason"}`` when
+    the bands cannot be read or no current run was made on them. A read."""
+    from services.solver.load_smoothing_view import current_manifest
+
+    bands, reason = read_bands(project_dir)
+    if reason is not None:
+        return {"state": "not_evaluated", "reason": reason}
+    if not bands:
+        return None
+    state, manifest, why = current_manifest(
+        project_dir, n, ramp_mw_per_min, timezone=timezone
+    )
+    if state != "current" or not isinstance(manifest.get("torsional"), list):
+        return {
+            "state": "not_evaluated",
+            "reason": "no current smoothing run on the campus's torsional bands: generate the load profile"
+            + (f" ({why})" if why else ""),
+        }
+    floors = smoothing_floors(manifest)
+    if not _rows_readable(manifest["torsional"]):
+        return {
+            "state": "not_evaluated",
+            "reason": "the smoothing run's torsional rows cannot be read: "
+            "generate the load profile",
+        }
+    if floors is None:
+        return {
+            "state": "not_evaluated",
+            "reason": "the smoothing run's power requirement cannot be read",
+        }
+    return {
+        "state": "current",
+        "digest": manifest["digest"],
+        "rows": manifest["torsional"],
+        "power_floor_mw": floors["power_floor_mw"],
+    }
 
 
 def project_floors(

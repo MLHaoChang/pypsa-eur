@@ -3,7 +3,7 @@
 
 # A brief plan is stuck after its site_scene_apply card is denied
 
-Status: ready-for-agent
+Status: done (#3003; option a: a denied apply card reopens the plan's prepare step)
 Type: task
 Found by: GK B (109) after #2990 (issue 11)
 

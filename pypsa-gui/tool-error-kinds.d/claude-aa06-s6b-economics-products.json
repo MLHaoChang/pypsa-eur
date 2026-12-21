@@ -1,0 +1,12 @@
+{
+  "kinds": {
+    "economics_run_changed": {
+      "surface": "inline",
+      "why": "GET /api/results/displayed/economics refuses with 409 when the run its results routes read (live, study or a kept run's copy, its network and its input fingerprint) changed between its asset-economics and LCOH reads, so it never binds two runs' figures as one (assistant assurance 06, A5.2 S6b); the tab reads the view again, and the assistant reads again before naming a figure."
+    },
+    "products_run_changed": {
+      "surface": "inline",
+      "why": "GET /api/results/displayed/products refuses with 409 when the run changed between its process-view, LCOH and LCOA reads (assistant assurance 06, A5.2 S6b); the tab reads the view again, and the assistant reads again before naming a figure."
+    }
+  }
+}

@@ -438,6 +438,7 @@ def test_b5_ledger_has_no_update_or_delete_path_for_audit_rows():
         "save_org_hosts",
         "load_org_hosts",
         "record",
+        "changed_row",  # builds one row to add (PR4c2); never updates or deletes
         "rows_for_attempt",
     }
 

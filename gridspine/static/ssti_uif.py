@@ -176,6 +176,148 @@ def threshold_from_profile(profile: dict | None) -> tuple[float | None, list]:
     ]
 
 
+# --- torsional bands for load-side sizing (DC study-chain 08) ------------------------------------------------
+
+#: The profile key for the shaft-pulsation share eps (pu of the machine rating) a forced power oscillation may
+#: impose on a machine at a torsional mode.
+PULSATION_KEY = "ssti_torsional_pulsation_pu"
+#: eps when the profile sets none: generic engineering, "assumed" (SAGC-1).
+DEFAULT_PULSATION_PU = 0.01
+#: The rows a band limit is read from: the converter buses, grid and island cases (both island role spellings,
+#: ``grid_readiness.UIF_ROLES_ISLAND``). The PCC information row never binds, as it never sets the verdict.
+BAND_ROLES = (ROLE_CONVERTER, ROLE_ISLAND, "island converter bus (not judged)")
+#: The sub-synchronous scan's series rows (``subsync_scan.SERIES``), named here to keep this module numpy-free.
+SERIES_KIND = "series resonance"
+EMT_NEEDED = "EMT study needed: a sub-synchronous series resonance lies within the clearance of this mode"
+NO_SHARE = (
+    "the machine takes no share of the plant's oscillation here (UIF 0): no limit"
+)
+NO_ROW = "the UIF screen has no evaluated row for this machine: no limit can be read"
+#: A series row that carries a resonance (a finite ``f_er_hz`` or a ``flag``) with no finite complement: whether it
+#: lies near the mode cannot be read, so the band is not judged (GK A (64) T8).
+RESONANCE_UNREAD = "a sub-synchronous series resonance has no readable complement frequency: its distance to the mode is not known"
+
+
+def pulsation_from_profile(profile: dict | None) -> tuple[float | None, list]:
+    """The profile's ``ssti_torsional_pulsation_pu`` and where it comes from, as ``threshold_from_profile``."""
+    lim = (profile or {}).get(PULSATION_KEY)
+    if not isinstance(lim, dict):
+        return None, []
+    value = _finite(PULSATION_KEY, lim["value"])
+    if value <= 0:
+        raise ContractError(f"UIF screen: {PULSATION_KEY} must be > 0, got {value}")
+    return value, [
+        {"key": PULSATION_KEY, "clause": lim.get("clause"), "source": lim.get("source")}
+    ]
+
+
+def band_limits(
+    uif_rows: pd.DataFrame,
+    modes: dict,
+    clearance_hz: float,
+    *,
+    clearance_assumed: bool,
+    eps_pu: float | None = None,
+    eps_assumed: bool = False,
+    resonance: pd.DataFrame | None = None,
+) -> list[dict]:
+    """
+    One band per torsional mode of ``modes`` (``{machine: [Hz, ...]}``), [mode - c, mode + c] with c the
+    torsional clearance (``subsync_scan.clearance_from_profile``; its lower edge is floored at 0 Hz), and the
+    largest power-oscillation amplitude (MW, peak) the plant may put on its bus in that band:
+
+        dP_lim = eps x S_plant / UIF_i = eps x S_i / (1 - SC_i / SC_tot)^2
+
+    with UIF_i = (S_plant / S_i)(1 - SC_i / SC_tot)^2 computed by ``uif`` itself, term for term. A plant swing
+    dP shares (1 - SC_i / SC_tot)^2 of itself onto machine i; held to eps x S_i (pu shaft pulsation, eps
+    ``eps_pu``, ``DEFAULT_PULSATION_PU`` assumed without one), dP_lim follows. The band's limit is the smallest
+    over the machine's evaluated rows at the converter buses (``BAND_ROLES``, grid and island cases); its
+    ``basis`` is ``uif``, ``no_share`` (every row UIF 0: no limit) or ``no_row`` (no evaluated row: no limit can
+    be read). A series row of ``resonance`` whose complement lies less than c from the mode marks the band
+    ``emt`` (``EMT_NEEDED``): the plant's damping there is the EMT study's answer. ``assumed`` lists the assumed
+    inputs (``eps``, ``clearance``). A series row with a resonance but no finite complement marks every band not
+    ``emt`` ``resonance_unread`` (``RESONANCE_UNREAD``): never judged clear. Screening only: the binding answer
+    is the EMT study.
+    """
+    c = _finite("clearance_hz", clearance_hz)
+    if c <= 0:
+        raise ContractError(f"UIF screen: clearance_hz must be > 0, got {c}")
+    eps = DEFAULT_PULSATION_PU if eps_pu is None else _finite("eps_pu", eps_pu)
+    if eps <= 0:
+        raise ContractError(f"UIF screen: eps_pu must be > 0, got {eps}")
+    assumed = [
+        *(["eps"] if eps_pu is None or eps_assumed else []),
+        *(["clearance"] if clearance_assumed else []),
+    ]
+    rows = uif_rows[
+        uif_rows["role"].isin(BAND_ROLES) & (uif_rows["verdict"] != "not evaluated")
+    ]
+    series = (
+        resonance[resonance["kind"] == SERIES_KIND]
+        if resonance is not None and len(resonance)
+        else pd.DataFrame(columns=["f_er_hz", "f_comp_hz", "verdict"])
+    )
+    comp = pd.to_numeric(series["f_comp_hz"], errors="coerce").astype(float)
+    nan = pd.Series(math.nan, index=series.index, dtype=float)
+    f_er = (
+        pd.to_numeric(series["f_er_hz"], errors="coerce").astype(float)
+        if "f_er_hz" in series
+        else nan
+    )
+    flagged = series["verdict"] == "flag" if "verdict" in series else nan.notna()
+    crossing = f_er.map(math.isfinite) | flagged
+    comps = [float(f) for f in comp if math.isfinite(f)]
+    unread = bool((crossing & ~comp.map(math.isfinite)).any())
+    out = []
+    for machine in sorted(modes, key=str):
+        mine = rows[rows["machine"].astype(str) == str(machine)]
+        best = None
+        for r in mine.itertuples(index=False):
+            value, _ = uif(
+                r.s_plant_mva, r.s_machine_mva, r.sc_without_mva, r.sc_tot_mva
+            )
+            if value > 0:
+                lim = eps * float(r.s_plant_mva) / value
+                if best is None or lim < best[0]:
+                    best = (lim, r, value)
+        basis = "uif" if best is not None else "no_share" if len(mine) else "no_row"
+        for mode in sorted(
+            _finite(f"torsional mode of {machine}", f) for f in modes[machine]
+        ):
+            emt = any(abs(f - mode) < c for f in comps)
+            note = [
+                *([EMT_NEEDED] if emt else []),
+                *([RESONANCE_UNREAD] if unread and not emt else []),
+                *([NO_SHARE] if basis == "no_share" else []),
+                *([NO_ROW] if basis == "no_row" else []),
+            ]
+            out.append(
+                {
+                    "machine": str(machine),
+                    "mode_hz": mode,
+                    "f_lo_hz": max(mode - c, 0.0),
+                    "f_hi_hz": mode + c,
+                    "clearance_hz": c,
+                    "eps_pu": eps,
+                    "limit_mw": None if best is None else best[0],
+                    "basis": basis,
+                    "bus": None if best is None else str(best[1].bus),
+                    "case": None if best is None else str(best[1].case),
+                    "uif": None if best is None else best[2],
+                    "s_machine_mva": None
+                    if best is None
+                    else float(best[1].s_machine_mva),
+                    "s_plant_mva": None if best is None else float(best[1].s_plant_mva),
+                    "emt": emt,
+                    "resonance_unread": unread and not emt,
+                    "assumed": list(assumed),
+                    "note": "; ".join(note),
+                    "label": LABEL,
+                }
+            )
+    return out
+
+
 def screen(
     s_plant_mva,
     machines: dict,

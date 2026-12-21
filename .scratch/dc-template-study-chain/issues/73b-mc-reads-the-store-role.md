@@ -3,7 +3,7 @@
 
 # 73b The adequacy Monte Carlo reads a split Store's role through store_role
 
-Status: ready-for-agent
+Status: done (#2953; the MC fingerprint and hourly credit read store_role, the N1 refusal at the table; contradiction refusal in #2968)
 Review: GK A
 Blocked by: 73
 Size: S

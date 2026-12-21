@@ -1724,6 +1724,9 @@ class SstiScreens:
     uif_threshold: list         # the profile's citation of ``ssti_uif_threshold`` ([] without one)
     clearance_hz: float         # the torsional clearance judged on (the profile's, or the assumed default)
     subsync_clearance: list     # the same for ``subsync_torsional_clearance_hz``
+    #: DC study-chain 08: one band per torsional mode with its power-oscillation limit (``ssti_uif.band_limits``);
+    #: empty when the campus gives no torsional modes.
+    bands: list = dataclasses.field(default_factory=list)
 
 
 def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> SstiScreens:
@@ -1805,7 +1808,22 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     return SstiScreens(uif=uif, subsync=sub, subsync_verdict=verdict,
                        threshold=su.DEFAULT_THRESHOLD if threshold is None else threshold, uif_threshold=t_cited,
                        clearance_hz=ss.DEFAULT_CLEARANCE_HZ if clearance is None else clearance,
-                       subsync_clearance=c_cited)
+                       subsync_clearance=c_cited, bands=_bands(su, uif.rows, modes, clearance, c_cited, code,
+                                                               sub.resonance))
+
+
+def _bands(su, rows, modes, clearance, c_cited, code, resonance) -> list:
+    """``ssti_uif.band_limits`` of the campus's torsional modes (DC study-chain 08); [] without modes. The
+    clearance and eps are the profile's, else assumed; a citation whose source is not ``code`` is assumed too."""
+    if not modes:
+        return []
+    from gridspine.static import subsync_scan as ss
+
+    eps, e_cited = su.pulsation_from_profile(code)
+    return su.band_limits(rows, modes, ss.DEFAULT_CLEARANCE_HZ if clearance is None else clearance,
+                          clearance_assumed=clearance is None or c_cited[0]["source"] != "code",
+                          eps_pu=eps, eps_assumed=bool(e_cited) and e_cited[0]["source"] != "code",
+                          resonance=resonance)
 
 
 # --- the P–V/Q–V margin at the PCC (study harness issue 18) ---------------

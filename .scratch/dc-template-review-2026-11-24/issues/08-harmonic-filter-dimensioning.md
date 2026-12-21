@@ -3,7 +3,7 @@
 
 # 08 Size harmonic filters, not only screen harmonics
 
-Status: ready-for-agent; PR1 (engine) merged (#2850); PR2 (schedule, service) merged (#2885); PR3 merged (#2910); PR2b (exports: RAW, DGS; PSCAD noted) merged (#2909)
+Status: done (PR1 engine #2850; PR2 schedule and service #2885; PR2b RAW and DGS exports #2909, PSCAD listed as not exported because no public source names its filter component; PR3 UI #2910)
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: grid-compliance 01e
@@ -17,10 +17,10 @@ Harmonics are screened, never fixed: the IEEE 519 TDD row (`services/adequacy/gr
 
 ## Acceptance criteria
 
-- [ ] A filter design step for a failing TDD or resonance row: candidate single-tuned (and C-type for low orders) banks at the PoC or MV bus; for each, the fundamental Mvar (counted in the reactive balance with the STATCOM, AS-05), tuning order detuned below the target harmonic, Q factor, the capacitor's voltage/current/kvar duty per IEEE 18 / IEEE 1531, and the resulting TDD and scan.
-- [ ] The scan re-runs with the filter in place and shows the shifted parallel resonance against the clearance.
-- [ ] The chosen filter is an equipment row with capex (library row, marked assumed) and enters the exports (RAW fixed shunt / DGS ElmFilt / PSCAD), see 09.
-- [ ] Engine test against a hand-calculated single-tuned filter.
+- [x] A filter design step for a failing TDD or resonance row: candidate single-tuned (and C-type for low orders) banks at the PoC or MV bus; for each, the fundamental Mvar (counted in the reactive balance with the STATCOM, AS-05), tuning order detuned below the target harmonic, Q factor, the capacitor's voltage/current/kvar duty per IEEE 18 / IEEE 1531, and the resulting TDD and scan.
+- [x] The scan re-runs with the filter in place and shows the shifted parallel resonance against the clearance.
+- [x] The chosen filter is an equipment row with capex (library row, marked assumed) and enters the exports (RAW fixed shunt / DGS ElmFilt / PSCAD), see 09.
+- [x] Engine test against a hand-calculated single-tuned filter.
 
 ## Likely files
 

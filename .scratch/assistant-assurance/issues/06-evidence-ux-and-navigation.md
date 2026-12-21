@@ -3,7 +3,7 @@
 
 # P5: evidence navigation and honest process UI
 
-Status: ready-for-agent; slices S1–S5 merged by 2026-11-27 (#2027, #2029, #2032, #2035, #2045, #2046, #2050); the scope still open is named under "Close-out (2026-11-27)" and filed as issues 28–31
+Status: ready-for-agent; slices S1–S5 merged by 2026-11-27 (#2027, #2029, #2032, #2035, #2045, #2046, #2050), S6a (#2987) and S6b (Economics, Products) since; the scope still open is named under "Close-out (2026-11-27)" and filed as issues 28–31
 Progress: Evidence card, CSRF-bound /ui-ack and the Load flow join shipped; per-family displayed-data proof, browser journeys for every mapped view, the real stage trail and accessibility journeys remain
 Type: task
 Blocked by: 04 (only for the A5.4 failure/retry trail; 03 and 05 are done); live-voice issues 03/06 for exact historical UI
@@ -116,7 +116,7 @@ Re-audit done case by case; results are in "Done (evidence)" and "Remaining scop
 - A5.4's failure and retry trail is blocked on issue 04.
 - A5.3's external-URL, XSS and injected-markdown cases, and A5.5 on real screen readers and devices, were not re-audited in this close-out.
 
-**2026-12-18 audit (still open).** Slices S1-S5 merged; issues 28, 29, 31 are done but 30 is not. Still `browser_mounted_view` only: Results tabs ~~summary, lostload, fmea~~ (S6a, below), economics, products, exports; the campus and GridSpine study-run tabs; Investment, asset and reports. Also open: A5.4 failure/retry trail (blocked on issue 04), A5.3 external-URL/XSS/injected-markdown cases, A5.5 real screen readers and devices.
+**2026-12-18 audit (still open).** Slices S1-S5 merged; issues 28, 29, 31 are done but 30 is not. Still `browser_mounted_view` only: Results tabs ~~summary, lostload, fmea~~ (S6a, below), ~~economics, products~~ (S6b, below), exports (unbound, S9 below); the campus and GridSpine study-run tabs; Investment, asset and reports. Also open: A5.4 failure/retry trail (blocked on issue 04), A5.3 external-URL/XSS/injected-markdown cases, A5.5 real screen readers and devices.
 
 **S6a (2026-12-19, branch `claude/aa06-s6a-displayed-adequacy`).** Summary, Lost load and FMEA now ACK as `browser_displayed_data`. Each view is in `routers/results_displayed.py` (`summary_view`, `lostload_view`, `fmea_view`) with its adapter in `harness/displayed_adapters.py`. The tests are in `tests/test_aa06_displayed_s6a.py`. GK B's conditions:
 - **Summary (S1).** Six parts, each bound by hash and state (`shown`, `not_run`, `unreadable`). A card whose source could not be read says so and never says "none".
@@ -124,6 +124,13 @@ Re-audit done case by case; results are in "Done (evidence)" and "Remaining scop
 - **FMEA (S3).** The computed modes and the project worksheet are both bound. The tab merges the worksheet's manual rows and mitigability overlays into the rows shown (`FmeaTab.tsx` `mergeWorksheet`), so a worksheet edit after display is refused.
 - **Run changed (S4).** Each view re-checks the run after its reads and answers 409 `<tab>_run_changed`.
 - **Shared keys (S6).** `frontend/src/utils/displayedBindingKeys.json` pins the binding keys for both test suites, and the frontend ACK whitelist is built from it.
-Still `browser_mounted_view`: economics and products (S6b), then the campus and GridSpine study-run tabs, and Investment, asset and reports.
+Still `browser_mounted_view` after S6a: economics and products (bound in S6b, below), then the campus and GridSpine study-run tabs, and Investment, asset and reports.
 
-**Exports (S9).** It renders no result figure, so there is nothing to attest and it has no `RESULT_VIEWS` entry. It shows only format choices and file names, plus two non-result numbers: the export's elapsed seconds while it prepares (`ExportsTab.tsx:192`) and, for the results workbook, the run's start date and time (`layout/sidebar/ResultsWorkbookPicker.tsx:70`, `WorkbookRunNote`). Per GK B S9, any number it shows is bound in S6b; this is open with GK B in the S6a PR.
+**S6b (2026-12-20, branch `claude/aa06-s6b-economics-products`).** Economics and Products now ACK as `browser_displayed_data`. Each view is in `routers/results_displayed.py` (`economics_view`, `products_view`) with its adapter in `harness/displayed_adapters.py`; the tests are in `tests/test_aa06_displayed_s6b.py`.
+- **Economics.** Two parts, the asset economics and the LCOH section, each bound by hash and state. 204 only when both are not run (GK B E1). A failed LCOH read says so under the table (it used to hide), and a failed view says "could not be read" (it used to read as not solved).
+- **Products.** Three parts, the process view (only the route's own no-data answer is "not run", GK B E2), the LCOH and the LCOA. 204 only when all three are not run; every part unreadable is served with its states.
+- **Words.** A `get_results` read of `asset_economics` or `lcoh` names that Economics part; a `get_process_view` read names only Products' process view. No read claims Products' LCOH or LCOA.
+- **Run changed.** `economics_run_changed`, `products_run_changed` (409), including a same-input network copy swapped in mid-read.
+Still `browser_mounted_view`: the campus and GridSpine study-run tabs, and Investment, asset and reports. Exports stays unbound (below).
+
+**Exports (S9).** It renders no result figure, so there is nothing to attest and it has no `RESULT_VIEWS` entry. It shows only format choices and file names, plus two non-result numbers: the export's elapsed seconds while it prepares (`ExportsTab.tsx:192`) and, for the results workbook, the run's start date and time (`layout/sidebar/ResultsWorkbookPicker.tsx:70`, `WorkbookRunNote`). GK B (109) ruled in S9 (option 1): neither number is a result figure, so Exports stays unbound and is N/A in S6b. If Exports later renders a figure read from a result route, it needs a binding.

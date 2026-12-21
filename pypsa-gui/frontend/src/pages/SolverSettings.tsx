@@ -25,6 +25,7 @@ import GlobalConstraintForm, { NEW_CONSTRAINT, type GlobalConstraintRow } from '
 import { OffGridConstraints } from './solver/OffGridConstraints'
 import { OperatingReserveBlock } from './solver/OperatingReserveBlock'
 import { ScucSettings } from './solver/ScucSettings'
+import { ContingencySettings } from './solver/ContingencySettings'
 import { ScopeCards } from '../components/flowScope/ScopeCards'
 import { useLoadFlowOn, useN1On } from '../components/flowScope/useFlowScope'
 import { ScopeGate } from '../components/flowScope/ScopeGate'
@@ -189,7 +190,8 @@ export default function SolverSettings() {
   const [offGridError, setOffGridError] = useState<string | null>(null)
   const [reserveError, setReserveError] = useState<string | null>(null)
   const [scucError, setScucError] = useState<string | null>(null)
-  const saveBlock = goalError ?? offGridError ?? reserveError ?? scucError
+  const [contingencyError, setContingencyError] = useState<string | null>(null)
+  const saveBlock = goalError ?? offGridError ?? reserveError ?? scucError ?? contingencyError
   // Snapshot of `cfg` at the moment `draft` was hydrated. Used at Save
   // time to compute a DIFF — we send only the fields the user actually
   // changed in this form, never the unchanged ones. Without this, Save
@@ -1014,6 +1016,7 @@ export default function SolverSettings() {
           if (!error) patch(p)
         }}>
         <ScucSettings draft={draft} patch={patch} onError={setScucError} />
+        <ContingencySettings draft={draft} patch={patch} onError={setContingencyError} />
       </ReliabilityAssumptions>
 
       {/* ── Off-grid constraints (homer-parity 01a; 01b joins it) ── */}

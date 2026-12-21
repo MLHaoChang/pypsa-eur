@@ -39,6 +39,14 @@ const part = (kind, path) => {
   return hit?.[0] === 204 ? null : rec(kind, path)
 }
 const parts = (kind, names) => Object.fromEntries(names.map(n => [n, part(kind, `/api/results/${n}`)]))
+/** A part the fixture may lack: its recorded 200 body, else null (the route answered 204). */
+const answered = (kind, path) => {
+  const hit = RECORDED[kind]?.[path] ?? RECORDED.single[path]
+  return hit?.[0] === 200 ? hit[1] : null
+}
+/** A bound view's binding with each part's state: "shown", or "not_run" where the part is null. */
+const states = ([status, body]) => [status, { ...body, binding: { ...body.binding,
+  ...Object.fromEntries(Object.entries(body.data).map(([n, v]) => [`${n}_state`, v == null ? 'not_run' : 'shown'])) } }]
 const bound = (kind, view, data) => [200, { status: 'ok', data,
   binding: { version: 1, project_id: 'p', project_name: PROJECT, scope: 'current', view, input_sha256: 'a'.repeat(64), data_sha256: 'b'.repeat(64) } }]
 
@@ -107,6 +115,13 @@ const HAND = {
   },
   '/api/results/displayed/fmea': kind => bound(kind, 'fmea', {
     fmea_modes: part(kind, '/api/results/fmea_modes'), worksheet: part(kind, `${P}/worksheet`) }),
+  // A5.2 S6b's bound views: each part says whether it was shown or not run, as the backend's
+  // `<part>_state` does. The fixture has no LCOA (and the multi-period run no LCOH): not run.
+  '/api/results/displayed/economics': kind => states(bound(kind, 'economics', {
+    asset_economics: rec(kind, '/api/results/asset_economics'), lcoh: answered(kind, '/api/results/lcoh') })),
+  '/api/results/displayed/products': kind => states(bound(kind, 'products', {
+    process_view: HAND['/api/results/process_view']()[1], lcoh: answered(kind, '/api/results/lcoh'),
+    lcoa: answered(kind, '/api/results/lcoa') })),
   // Contracts & revenue reads the CFE score too; the fixture's run has none (204), as billing does.
   '/api/results/cfe_score': () => [204, null],
   '/api/results/displayed/grid_risk': () => [200, { status: 'ok', data: GRID_RISK,
@@ -129,14 +144,14 @@ export const TAB_ROUTES = {
   flows: ['/api/results/displayed/flows'],
   loadshape: ['/api/results/displayed/loadshape'],
   prices: ['/api/results/displayed/prices', '/api/results/emissions'],
-  economics: ['/api/results/asset_economics', '/api/results/lcoh'],
+  economics: ['/api/results/displayed/economics'],
   emissions: ['/api/results/displayed/emissions'],
   curtailment: ['/api/results/displayed/curtailment', '/api/results/curtailment/by_cause'],
   lostload: ['/api/results/displayed/lostload'],
   adequacy: ['/api/results/adequacy', '/api/results/copt'],
   storage: ['/api/results/displayed/storage', '/api/results/reserves'],
   grid_risk: ['/api/results/displayed/grid_risk'],
-  products: ['/api/results/process_view', '/api/results/lcoh'],
+  products: ['/api/results/displayed/products'],
   fmea: ['/api/results/displayed/fmea', `${P}/stress_scenarios`, '/api/results/fmeca', '/api/results/fmeca/common_cause', '/api/results/fmeca/maintenance'],
   bill: ['/api/results/billing'],
   contracts_revenue: ['/api/results/billing', '/api/results/cfe_score'],
