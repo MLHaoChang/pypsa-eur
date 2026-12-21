@@ -408,9 +408,7 @@ def delete(db, base_row, fam: Family = SCENARIO) -> dict:
     return {"deleted": [f["name"] for f in idx.get("forks", [])]}
 
 
-def set_overrides(
-    db, base_row, slot: int, raw: Any, fam: Family = SCENARIO
-) -> dict:
+def set_overrides(db, base_row, slot: int, raw: Any, fam: Family = SCENARIO) -> dict:
     """Replace one fork's overrides, checked as at create (the same bounds on
     every write path, OFFERED-FIELD-BOUNDS-1). A block equal to the fork's
     own is no change: nothing is written, so nothing goes out of date. 409

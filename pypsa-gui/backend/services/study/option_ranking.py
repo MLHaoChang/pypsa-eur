@@ -646,7 +646,11 @@ def mix_figures(forks: list[dict]) -> list[dict]:
 
     out = []
     for f, row in zip(forks, bundle_figures(forks)):
-        figs = ((f.get("result") or {}).get("figures")) if row["cost"] is not None else None
+        figs = (
+            ((f.get("result") or {}).get("figures"))
+            if row["cost"] is not None
+            else None
+        )
         got = {}
         for key in _FIGURE_KEYS:
             fig = (figs or {}).get(key) if isinstance(figs, dict) else None
@@ -656,7 +660,13 @@ def mix_figures(forks: list[dict]) -> list[dict]:
                 got[key] = {"value": None, "reason": M.NOT_RECORDED}
             else:
                 v = _finite(fig.get("value"))
-                got[key] = {**fig, "value": v, "reason": None if v is not None else (fig.get("reason") or "not recorded")}
+                got[key] = {
+                    **fig,
+                    "value": v,
+                    "reason": None
+                    if v is not None
+                    else (fig.get("reason") or "not recorded"),
+                }
         avail = got["availability"]
         meets = avail["value"] is not None and avail.get("meets_target") is True
         out.append(
@@ -764,7 +774,9 @@ def rank_mixes(figures: list[dict]) -> dict:
         f"From each fork's own planning record. Judged {len(have)} of {len(figures)} mixes."
     )
     if lacking:
-        rule += " Mixes without a current lifecycle cost are listed last and not ranked."
+        rule += (
+            " Mixes without a current lifecycle cost are listed last and not ranked."
+        )
     return {
         "variant": BEST_MIX,
         "rule": rule,

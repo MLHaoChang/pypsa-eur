@@ -97,6 +97,8 @@ TECHNOLOGY_CLASS: dict[str, str] = {
     "diesel-genset": DIESEL_GENSET,
     "electrolysis": ELECTROLYSIS,
 }
+
+
 def technology_problem(value: Any) -> str | None:
     """Why ``value`` cannot be written to the ``TECHNOLOGY`` column, None when
     it can: blank clears it, otherwise it must be a ``TECHNOLOGY_CLASS`` key.
@@ -104,8 +106,10 @@ def technology_problem(value: Any) -> str | None:
     text = _text(value).strip()
     if not text or text in TECHNOLOGY_CLASS:
         return None
-    return (f"technology {text!r} is not one the mix knows; use one of "
-            f"{', '.join(sorted(TECHNOLOGY_CLASS))}, or leave it blank")
+    return (
+        f"technology {text!r} is not one the mix knows; use one of "
+        f"{', '.join(sorted(TECHNOLOGY_CLASS))}, or leave it blank"
+    )
 
 
 #: (component, carrier) -> class, for an asset with no technology. A carrier
@@ -272,7 +276,7 @@ def _kept_by_role(n) -> set[tuple[str, str]]:
     for s in n.stores.index:
         try:
             role = bess_roles.store_role(n.stores, s)
-        except bess_roles.StoreRoleError as exc:
+        except (bess_roles.StoreRoleError, ValueError) as exc:  # as the StorageUnits
             raise B.BundleError("mix_role_refused", str(exc)) from exc
         if bess_roles.SMOOTHING in bess_roles.constraint_sets(
             role
@@ -355,7 +359,9 @@ def named_not_built(n, sources: Mapping[str, Any]) -> list[str]:
 
 
 def _bus_columns(df) -> list[str]:
-    return [c for c in df.columns if c == "bus" or (c.startswith("bus") and c[3:].isdigit())]
+    return [
+        c for c in df.columns if c == "bus" or (c.startswith("bus") and c[3:].isdigit())
+    ]
 
 
 def _at_bus(n, bus: str) -> list[tuple[str, str]]:
@@ -374,7 +380,9 @@ def _buses_of(n, cls: str, name: str) -> set[str]:
     attr = dict((*_ONE_PORTS, *_BRANCHES))[cls]
     df = getattr(n, attr)
     return {
-        str(df.at[name, c]) for c in _bus_columns(df) if isinstance(df.at[name, c], str) and df.at[name, c]
+        str(df.at[name, c])
+        for c in _bus_columns(df)
+        if isinstance(df.at[name, c], str) and df.at[name, c]
     }
 
 
@@ -387,7 +395,9 @@ def _remove_whole(n, unbuilt: list[tuple[str, str]]) -> list[tuple[str, str]]:
     todo = list(unbuilt)
     for cls, name in unbuilt:
         if cls == "Store":
-            todo += [("Link", lk) for lk in _store_links(n, name) if ("Link", lk) not in todo]
+            todo += [
+                ("Link", lk) for lk in _store_links(n, name) if ("Link", lk) not in todo
+            ]
     while todo:
         touched: set[str] = set()
         for cls, name in todo:
@@ -479,7 +489,9 @@ def apply_mix(n, mix: str) -> list[str]:
     removed = _remove_whole(n, unbuilt)
     gone = {name for _, name in removed}
     fixed = [name for _, name in hold if name not in gone]
-    notes = [f"mix {label(mix)}: held at their built size: {', '.join(fixed) or 'none'}"]
+    notes = [
+        f"mix {label(mix)}: held at their built size: {', '.join(fixed) or 'none'}"
+    ]
     if removed:
         notes.append(
             f"mix {label(mix)}: {NOT_BUILT}: "

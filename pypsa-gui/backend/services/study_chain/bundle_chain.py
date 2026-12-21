@@ -167,7 +167,9 @@ def _named_not_built(r: StageRun, n) -> list[str]:
     sources: dict[str, Any] = {"solver settings": dump or {}}
     for name in M.NAMING_SIDECARS:
         try:
-            sources[name] = json.loads((pathlib.Path(r.fork_dir) / name).read_text("utf-8"))
+            sources[name] = json.loads(
+                (pathlib.Path(r.fork_dir) / name).read_text("utf-8")
+            )
         except FileNotFoundError:
             continue
         except (OSError, ValueError):

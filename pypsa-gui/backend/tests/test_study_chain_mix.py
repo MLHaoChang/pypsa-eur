@@ -90,7 +90,11 @@ def dc_base():
 def _with_tech(n):
     for (attr, name), tech in _DC_TECH.items():
         df = getattr(n, attr)
-        if M.TECHNOLOGY not in df.columns or pd.isna(df.at[name, M.TECHNOLOGY]) or not df.at[name, M.TECHNOLOGY]:
+        if (
+            M.TECHNOLOGY not in df.columns
+            or pd.isna(df.at[name, M.TECHNOLOGY])
+            or not df.at[name, M.TECHNOLOGY]
+        ):
             if M.TECHNOLOGY not in df.columns:
                 df[M.TECHNOLOGY] = ""
             df.at[name, M.TECHNOLOGY] = tech
@@ -114,7 +118,11 @@ def _held(n, attr, name) -> bool:
     df = getattr(n, attr)
     if name not in df.index:
         return True
-    size, flag = ("e_nom", "e_nom_extendable") if attr == "stores" else ("p_nom", "p_nom_extendable")
+    size, flag = (
+        ("e_nom", "e_nom_extendable")
+        if attr == "stores"
+        else ("p_nom", "p_nom_extendable")
+    )
     return not bool(df.at[name, flag]) and float(df.at[name, size]) > 0
 
 
@@ -169,12 +177,16 @@ def test_gas_generator_without_technology_has_no_class(dc_base):
         row = row.drop(M.TECHNOLOGY)
     assert row["carrier"] == "gas"
     assert M.class_of("Generator", row) is None
-    assert M.class_of("Generator", {"carrier": "gas", M.TECHNOLOGY: float("nan")}) is None
+    assert (
+        M.class_of("Generator", {"carrier": "gas", M.TECHNOLOGY: float("nan")}) is None
+    )
     assert M.class_of("Generator", {"carrier": None}) is None
 
 
 def test_technology_wins_over_carrier_and_unknown_technology_has_no_class():
-    assert M.class_of("Generator", {"carrier": "solar", M.TECHNOLOGY: "ccgt"}) == M.GAS_CC
+    assert (
+        M.class_of("Generator", {"carrier": "solar", M.TECHNOLOGY: "ccgt"}) == M.GAS_CC
+    )
     assert M.class_of("Generator", {"carrier": "solar", M.TECHNOLOGY: "wind"}) is None
     assert M.class_of("Generator", {"carrier": "solar"}) == M.PV
 
@@ -191,12 +203,16 @@ def test_a_renamed_asset_classifies_the_same(dc):
         p_nom_max=row["p_nom_max"],
     )
     dc.generators.at["peaker_b7", M.TECHNOLOGY] = row[M.TECHNOLOGY]
-    assert M.class_of("Generator", dc.generators.loc["peaker_b7"]) == M.class_of(
-        "Generator", row
-    ) == M.GAS_CC
+    assert (
+        M.class_of("Generator", dc.generators.loc["peaker_b7"])
+        == M.class_of("Generator", row)
+        == M.GAS_CC
+    )
     kept = dc.copy()
     M.apply_mix(kept, M.CC_BESS)
-    assert _ext(kept, "generators", "peaker_b7") and _ext(kept, "generators", "ccgt_new")
+    assert _ext(kept, "generators", "peaker_b7") and _ext(
+        kept, "generators", "ccgt_new"
+    )
     held = dc.copy()
     M.apply_mix(held, M.SCGT_HEAVY)
     assert _held(held, "generators", "peaker_b7")
@@ -211,20 +227,44 @@ def _gen(n):
     n.generators[M.TECHNOLOGY] = ""
     n.generators.at["x", M.TECHNOLOGY] = "scgt"
     n.generators.at["x", "p_nom_opt"] = 12.0
-    return "generators", "p_nom", "p_nom_extendable", "p_nom_opt", "p_nom_min", M.FC_PV_BESS
+    return (
+        "generators",
+        "p_nom",
+        "p_nom_extendable",
+        "p_nom_opt",
+        "p_nom_min",
+        M.FC_PV_BESS,
+    )
 
 
 def _link(n):
     n.add("Bus", "fuel")
-    n.add("Link", "x", bus0="fuel", bus1="b", carrier="OCGT", p_nom=5.0, p_nom_extendable=True)
+    n.add(
+        "Link",
+        "x",
+        bus0="fuel",
+        bus1="b",
+        carrier="OCGT",
+        p_nom=5.0,
+        p_nom_extendable=True,
+    )
     n.links.at["x", "p_nom_opt"] = 12.0
     return "links", "p_nom", "p_nom_extendable", "p_nom_opt", "p_nom_min", M.CC_BESS
 
 
 def _su(n):
-    n.add("StorageUnit", "x", bus="b", carrier="battery", p_nom=5.0, p_nom_extendable=True)
+    n.add(
+        "StorageUnit", "x", bus="b", carrier="battery", p_nom=5.0, p_nom_extendable=True
+    )
     n.storage_units.at["x", "p_nom_opt"] = 12.0
-    return "storage_units", "p_nom", "p_nom_extendable", "p_nom_opt", "p_nom_min", M.SCGT_HEAVY
+    return (
+        "storage_units",
+        "p_nom",
+        "p_nom_extendable",
+        "p_nom_opt",
+        "p_nom_min",
+        M.SCGT_HEAVY,
+    )
 
 
 def _store(n):
@@ -232,7 +272,9 @@ def _store(n):
     return "stores", "e_nom", "e_nom_extendable", "e_nom_opt", "e_nom_min", M.SCGT_HEAVY
 
 
-@pytest.mark.parametrize("build", [_gen, _link, _su, _store], ids=["gen", "link", "su", "store"])
+@pytest.mark.parametrize(
+    "build", [_gen, _link, _su, _store], ids=["gen", "link", "su", "store"]
+)
 def test_held_asset_keeps_its_built_size_not_the_solved_one(build):
     n = _net()
     attr, size, flag, opt, _low, mix = build(n)
@@ -263,8 +305,13 @@ def test_a_held_store_holds_its_charger_and_discharger_whatever_their_carrier():
 def test_future_vintage_candidate_is_held_at_zero():
     n = _net()
     n.add(
-        "Generator", "later", bus="b", carrier="solar", p_nom=0.0,
-        p_nom_extendable=True, build_year=2035,
+        "Generator",
+        "later",
+        bus="b",
+        carrier="solar",
+        p_nom=0.0,
+        p_nom_extendable=True,
+        build_year=2035,
     )
     n.generators.at["later", "p_nom_opt"] = 8.0
     M.apply_mix(n, M.SCGT_HEAVY)
@@ -272,7 +319,9 @@ def test_future_vintage_candidate_is_held_at_zero():
     assert "later" not in n.generators.index
 
 
-@pytest.mark.parametrize("build", [_gen, _link, _su, _store], ids=["gen", "link", "su", "store"])
+@pytest.mark.parametrize(
+    "build", [_gen, _link, _su, _store], ids=["gen", "link", "su", "store"]
+)
 def test_minimum_above_built_is_refused_by_name_and_changes_nothing(build):
     n = _net()
     attr, size, _flag, _opt, low, mix = build(n)
@@ -323,7 +372,10 @@ def test_free_leaves_an_asset_with_no_class_extendable():
 @pytest.mark.parametrize("mix", [M.SCGT_HEAVY, M.FC_PV_BESS, M.CC_BESS])
 def test_smoothing_battery_is_kept_with_its_bounds(dc, mix):
     su = dc.storage_units
-    lo, hi = su.at["bess_smoothing_new", "p_nom_min"], su.at["bess_smoothing_new", "p_nom_max"]
+    lo, hi = (
+        su.at["bess_smoothing_new", "p_nom_min"],
+        su.at["bess_smoothing_new", "p_nom_max"],
+    )
     M.apply_mix(dc, mix)
     su = dc.storage_units
     assert bool(su.at["bess_smoothing_new", "p_nom_extendable"])
@@ -432,7 +484,9 @@ def test_apply_mix_on_a_copy_leaves_the_original(dc, mix):
 
 
 def test_apply_overrides_runs_the_mix(dc):
-    notes = B.apply_overrides(dc, {B.CANDIDATE_MIX: M.FC_PV_BESS}, member=None, scenarios=[])
+    notes = B.apply_overrides(
+        dc, {B.CANDIDATE_MIX: M.FC_PV_BESS}, member=None, scenarios=[]
+    )
     assert _held(dc, "generators", "genset_new")
     assert notes and notes[0].startswith(f"mix {M.MIXES[M.FC_PV_BESS]['label']}")
 
@@ -441,14 +495,19 @@ def test_apply_overrides_runs_the_mix(dc):
 
 
 def test_validate_overrides_accepts_a_mix():
-    assert M.validate_overrides({"candidate_mix": "cc_bess"}) == {"candidate_mix": "cc_bess"}
+    assert M.validate_overrides({"candidate_mix": "cc_bess"}) == {
+        "candidate_mix": "cc_bess"
+    }
 
 
 @pytest.mark.parametrize(
     "raw,words",
     [
         ({}, "candidate_mix is required"),
-        ({"candidate_mix": "nuclear"}, "candidate_mix must be one of scgt_heavy, cc_bess, fc_pv_bess, free"),
+        (
+            {"candidate_mix": "nuclear"},
+            "candidate_mix must be one of scgt_heavy, cc_bess, fc_pv_bess, free",
+        ),
         ({"candidate_mix": 3}, "candidate_mix must be one of"),
         (
             {"candidate_mix": "free", "load_growth": 1.2},
@@ -478,7 +537,10 @@ def test_check_forks_keeps_the_named_order():
     "raw,code",
     [
         (["free", "cc_bess"], "mix_comparison_fork_count"),
-        (["free", "cc_bess", "scgt_heavy", "fc_pv_bess", "free"], "mix_comparison_fork_count"),
+        (
+            ["free", "cc_bess", "scgt_heavy", "fc_pv_bess", "free"],
+            "mix_comparison_fork_count",
+        ),
         ("free", "mix_comparison_fork_count"),
         ({"a": 1, "b": 2, "c": 3}, "mix_comparison_fork_count"),
         (["free", "cc_bess", "nuclear"], "mix_overrides_invalid"),
@@ -590,7 +652,9 @@ def test_planned_figures_reads_none_with_reasons():
     assert figs["cfe"]["value"] is None
     # This network has no critical bus, so no availability diagram.
     assert figs["availability"]["value"] is None
-    assert figs["availability"]["reason"].startswith("the planned design has no availability")
+    assert figs["availability"]["reason"].startswith(
+        "the planned design has no availability"
+    )
 
 
 def test_figure_is_never_a_non_finite_number():
@@ -608,20 +672,55 @@ def _held_at_zero_net(*, committable: bool) -> pypsa.Network:
     ones out of the solve."""
     n = _net()
     n.add("Load", "l", bus="b", p_set=[10.0, 12.0, 8.0])
-    n.add("Generator", "sc", bus="b", carrier="gas", p_nom_extendable=True,
-          capital_cost=100.0, marginal_cost=50.0)
-    n.add("Generator", "fc", bus="b", carrier="gas", p_nom_extendable=True,
-          capital_cost=1.0, marginal_cost=1.0, committable=committable,
-          p_min_pu=0.3 if committable else 0.0)
+    n.add(
+        "Generator",
+        "sc",
+        bus="b",
+        carrier="gas",
+        p_nom_extendable=True,
+        capital_cost=100.0,
+        marginal_cost=50.0,
+    )
+    n.add(
+        "Generator",
+        "fc",
+        bus="b",
+        carrier="gas",
+        p_nom_extendable=True,
+        capital_cost=1.0,
+        marginal_cost=1.0,
+        committable=committable,
+        p_min_pu=0.3 if committable else 0.0,
+    )
     n.generators[M.TECHNOLOGY] = ["scgt", "sofc"]
     n.add("Bus", "fuel")
-    n.add("Generator", "fuel_supply", bus="fuel", carrier="H2", p_nom=50.0,
-          marginal_cost=0.0)
+    n.add(
+        "Generator",
+        "fuel_supply",
+        bus="fuel",
+        carrier="H2",
+        p_nom=50.0,
+        marginal_cost=0.0,
+    )
     n.generators.at["fuel_supply", M.TECHNOLOGY] = "pemfc"
-    n.add("Link", "fc_link", bus0="fuel", bus1="b", carrier="fuel_cell",
-          p_nom_extendable=True, capital_cost=1.0)
-    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom_extendable=True,
-          capital_cost=1.0, max_hours=2.0)
+    n.add(
+        "Link",
+        "fc_link",
+        bus0="fuel",
+        bus1="b",
+        carrier="fuel_cell",
+        p_nom_extendable=True,
+        capital_cost=1.0,
+    )
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="b",
+        carrier="battery",
+        p_nom_extendable=True,
+        capital_cost=1.0,
+        max_hours=2.0,
+    )
     return n
 
 
@@ -649,7 +748,10 @@ def test_a_store_held_at_zero_goes_with_its_charger_and_discharger():
     # Its dedicated bus goes too; the shared bus stays (GK A R1).
     assert list(n.buses.index) == ["b"]
     assert n.meta[M.REMOVED_META] == [
-        ["Link", "x_charger"], ["Link", "x_discharger"], ["Store", "x"], ["Bus", "x_bus"]
+        ["Link", "x_charger"],
+        ["Link", "x_discharger"],
+        ["Store", "x"],
+        ["Bus", "x_bus"],
     ]
     assert notes[0].endswith("held at their built size: none")
     assert notes[1].endswith("not built in this mix: x_charger, x_discharger, x")
@@ -762,7 +864,9 @@ def test_r1_each_removal_on_the_template_leaves_a_consistent_network(dc_base, mi
 
 
 @pytest.mark.parametrize("name,keeps", list(_DC_CANDIDATES.items()))
-def test_r1_each_dc_candidate_type_is_removed_by_a_mix_that_excludes_it(dc_base, name, keeps):
+def test_r1_each_dc_candidate_type_is_removed_by_a_mix_that_excludes_it(
+    dc_base, name, keeps
+):
     for mix in (M.SCGT_HEAVY, M.CC_BESS, M.FC_PV_BESS):
         n = dc_base.copy()
         notes = M.apply_mix(n, mix)
@@ -771,14 +875,20 @@ def test_r1_each_dc_candidate_type_is_removed_by_a_mix_that_excludes_it(dc_base,
         else:
             assert name not in n.generators.index
             assert name in M.removed_names(n)
-            assert any(s.startswith(f"mix {M.label(mix)}: {M.NOT_BUILT}: ") and name in s for s in notes)
+            assert any(
+                s.startswith(f"mix {M.label(mix)}: {M.NOT_BUILT}: ") and name in s
+                for s in notes
+            )
 
 
 def test_r2_a_setting_or_sidecar_naming_a_removed_asset_is_a_note():
     n = _held_at_zero_net(committable=False)
     M.apply_mix(n, M.SCGT_HEAVY)
     sources = {
-        "solver settings": {"firm_power_unit_mw": {"fc": 5.0}, "scuc_contingencies": ["sc"]},
+        "solver settings": {
+            "firm_power_unit_mw": {"fc": 5.0},
+            "scuc_contingencies": ["sc"],
+        },
         "island_config.json": {"critical_loads": ["l"], "ride_through": ["bat"]},
         "adequacy_common_cause.json": {"groups": [{"members": ["fc_link", "sc"]}]},
         "adequacy_maintenance.json": {"windows": []},
@@ -827,8 +937,11 @@ def test_r5_the_base_keeps_every_candidate_and_its_fingerprint(dc_base):
 
     def fp(n):
         ctx = types.SimpleNamespace(
-            network=n, solver_state={"solver_config": SolverConfig()},
-            storage_dir=None, user_ts={}, network_revision=0,
+            network=n,
+            solver_state={"solver_config": SolverConfig()},
+            storage_dir=None,
+            user_ts={},
+            network_revision=0,
         )
         return workflow_tools._network_input_fingerprint(ctx)
 

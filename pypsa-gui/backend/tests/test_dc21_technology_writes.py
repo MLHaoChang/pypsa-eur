@@ -2,6 +2,7 @@
 (``mix.TECHNOLOGY``) runs the same allowed-set check — PUT update_component
 and PATCH /_bulk (the chat tools route through these two).
 """
+
 from __future__ import annotations
 
 import pytest
@@ -28,11 +29,16 @@ def _put(client, value):
 
 def _bulk(client, value, *, row_form=False):
     if row_form:
-        body = {"component_class": "Generator",
-                "rows": [{"name": "gas", "updates": {TECHNOLOGY: value}}]}
+        body = {
+            "component_class": "Generator",
+            "rows": [{"name": "gas", "updates": {TECHNOLOGY: value}}],
+        }
     else:
-        body = {"component_class": "Generator", "names": ["gas", "solar"],
-                "updates": {TECHNOLOGY: value}}
+        body = {
+            "component_class": "Generator",
+            "names": ["gas", "solar"],
+            "updates": {TECHNOLOGY: value},
+        }
     return client.patch(BULK, json=body)
 
 
@@ -87,6 +93,7 @@ def test_bulk_clearing_is_allowed(client, net):
 
 def test_the_check_reads_the_mix_allowed_set():
     from services.study_chain.mix import technology_problem
+
     assert all(technology_problem(t) is None for t in TECHNOLOGY_CLASS)
     assert technology_problem(None) is None
     assert technology_problem("SCGT") is not None

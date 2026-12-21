@@ -417,7 +417,9 @@ def plan(
     prices: dict[str, pd.Series] = {}
     from services.study_chain.mix import NOT_BUILT, removed_names
 
-    gone = removed_names(n)  # names the fork's mix removed: not built, never refused (GK A R2)
+    gone = removed_names(
+        n
+    )  # names the fork's mix removed: not built, never refused (GK A R2)
     not_built: dict[str, list[str]] = {}
     kept: list[ReserveProduct] = []
     for p in products:

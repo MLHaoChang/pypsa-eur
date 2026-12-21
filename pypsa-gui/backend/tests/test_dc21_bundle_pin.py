@@ -44,7 +44,9 @@ from tests.test_template_marker import (  # noqa: F401
     write_marker,
 )
 
-PIN = pathlib.Path(__file__).parent / "fixtures" / "dc21_scenario_bundle_master_pin.json"
+PIN = (
+    pathlib.Path(__file__).parent / "fixtures" / "dc21_scenario_bundle_master_pin.json"
+)
 
 #: The fork meta keys the bundle writes or reads; every other key is the
 #: project's own (its solve time and so on) and only its name is pinned.
@@ -170,9 +172,7 @@ def _mix_forks(made) -> list[dict]:
     ]
 
 
-def test_a_master_era_record_reads_current_and_its_figures_not_recorded(
-    client, made
-):
+def test_a_master_era_record_reads_current_and_its_figures_not_recorded(client, made):
     _run(client)
     with_figures = client.get(URL).json()
     _strip_figures(made.dirs)
@@ -190,9 +190,7 @@ def test_a_master_era_record_reads_current_and_its_figures_not_recorded(
 
     # The mix figures read "not recorded", never 0, on the same forks.
     rows = OR.mix_figures(_mix_forks(made))
-    assert [r["cost"] for r in rows] == [
-        r["cost"] for r in view["comparison"]["rows"]
-    ]
+    assert [r["cost"] for r in rows] == [r["cost"] for r in view["comparison"]["rows"]]
     for row in rows:
         assert row["cost"] is not None
         for key in ("availability", "co2_t_per_yr", "cfe"):
@@ -223,9 +221,16 @@ def family(request, client, eh_base, monkeypatch):
     a base that offers the default three: these tests hold the run's
     lifecycle, not which mixes a base offers."""
     if request.param == "scenario":
-        r = client.post(URL, json={"forks": [
-            {"load_growth": 1.0}, {"load_growth": 1.2}, {"load_growth": 1.5}
-        ]})
+        r = client.post(
+            URL,
+            json={
+                "forks": [
+                    {"load_growth": 1.0},
+                    {"load_growth": 1.2},
+                    {"load_growth": 1.5},
+                ]
+            },
+        )
         assert r.status_code == 201, r.text
         fam = BR.SCENARIO
     else:
@@ -321,9 +326,7 @@ def test_an_interrupted_worker_names_each_familys_restart(family, monkeypatch):
     )
 
 
-def test_a_chain_that_could_not_run_is_settled_for_each_family(
-    family, monkeypatch
-):
+def test_a_chain_that_could_not_run_is_settled_for_each_family(family, monkeypatch):
     """RUN-NEVER-ORPHANED-1: the job is terminal and `chain` raised, so
     nothing will queue the next fork; the next read stops the run."""
     from services import solve_queue as sq
@@ -365,9 +368,7 @@ def test_a_chain_failed_or_cancelled_job_stops_each_familys_run(family):
     )
 
 
-def test_a_killed_worker_mid_chain_never_leaves_a_family_running(
-    family, monkeypatch
-):
+def test_a_killed_worker_mid_chain_never_leaves_a_family_running(family, monkeypatch):
     """The worker is killed between the fork's stage and the chain: a real
     ``run_fork`` stops at a stage that never returns, the job is gone, and
     the next read settles the run."""
@@ -382,7 +383,9 @@ def test_a_killed_worker_mid_chain_never_leaves_a_family_running(
 
     monkeypatch.setitem(BC.STAGE_RUNNERS, "planning", killed)
     with pytest.raises(SystemExit):
-        BC.run_fork(family.dirs[0], family.idx["forks"][0]["name"], "r9", threading.Event())
+        BC.run_fork(
+            family.dirs[0], family.idx["forks"][0]["name"], "r9", threading.Event()
+        )
     assert gate.is_set()
     monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: None)
     running = [

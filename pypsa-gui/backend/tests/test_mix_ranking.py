@@ -18,7 +18,11 @@ CFE = 0.613
 
 
 def _fig(value, **extra):
-    return {"value": value, "reason": None if value is not None else "not read", **extra}
+    return {
+        "value": value,
+        "reason": None if value is not None else "not read",
+        **extra,
+    }
 
 
 def _fork(
@@ -37,7 +41,9 @@ def _fork(
     result = {"artefact_id": art, "lifecycle_cost": {"total": cost}}
     if figures:
         result["figures"] = {
-            "availability": _fig(avail, meets_target=meets if avail is not None else None),
+            "availability": _fig(
+                avail, meets_target=meets if avail is not None else None
+            ),
             "co2_t_per_yr": _fig(co2),
             "cfe": _fig(cfe),
         }
@@ -181,7 +187,9 @@ def test_sig_figs_tie_is_transitive():
     # Rounding, not a tolerance: 1.000004 and 1.000006 do not chain into a tie
     # through 1.000005.
     out = _rank(
-        _fork("a", cost=1.0000040e6), _fork("b", cost=1.0000049e6), _fork("c", cost=1.0000051e6)
+        _fork("a", cost=1.0000040e6),
+        _fork("b", cost=1.0000049e6),
+        _fork("c", cost=1.0000051e6),
     )
     r = _ranks(out)
     assert r["a"] == r["b"] == 1 and r["c"] == 3

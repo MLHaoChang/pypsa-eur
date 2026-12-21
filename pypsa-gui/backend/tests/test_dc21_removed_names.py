@@ -79,22 +79,34 @@ def test_reserve_a_removed_storage_is_not_built_not_refused():
     assert the_plan["on"] == {p.id: [TRP.STRING]}
     assert any("bess_new" in x and mix.NOT_BUILT in x for x in the_plan["not_built"])
     q = queue.Queue()
-    assert RP._wrap_with_reserve_products(
-        n, None, TRP._cfg([p]), backup=(floors, frozenset({TRP.STRING})), log_queue=q
-    ) is not None
+    assert (
+        RP._wrap_with_reserve_products(
+            n,
+            None,
+            TRP._cfg([p]),
+            backup=(floors, frozenset({TRP.STRING})),
+            log_queue=q,
+        )
+        is not None
+    )
     assert any(mix.NOT_BUILT in x for x in _lines(q))
     # a product whose every storage is removed carries nothing and adds no rows
     only = TRP._product(storages=["bess_new"])
-    assert RP._wrap_with_reserve_products(
-        n, None, TRP._cfg([only]), backup=(floors, frozenset({TRP.STRING}))
-    ) is None
+    assert (
+        RP._wrap_with_reserve_products(
+            n, None, TRP._cfg([only]), backup=(floors, frozenset({TRP.STRING}))
+        )
+        is None
+    )
 
 
 def test_reserve_plan_without_the_meta_key_has_no_not_built_entry():
     p = TRP._product()
     n = TRP._site()
     TRP._bind(n, [p], {p.id: 1.0})
-    assert "not_built" not in RP.plan(n, [p], {TRP.STRING: 20.0}, frozenset({TRP.STRING}))
+    assert "not_built" not in RP.plan(
+        n, [p], {TRP.STRING: 20.0}, frozenset({TRP.STRING})
+    )
 
 
 # ── contingency co-optimisation ──────────────────────────────────────────────
@@ -117,10 +129,20 @@ def test_contingency_a_removed_pair_and_critical_load_are_exempt():
 
 def test_contingency_entries_drop_removed_outages():
     entries = [
-        {"kind": "grid_loss", "name": "two", "frequency_per_year": 1.0, "duration_h": 1.0,
-         "outaged": [["Link", "import"], ["Generator", "gone"]]},
-        {"kind": "grid_loss", "name": "none", "frequency_per_year": 1.0, "duration_h": 1.0,
-         "outaged": [["Generator", "gone"]]},
+        {
+            "kind": "grid_loss",
+            "name": "two",
+            "frequency_per_year": 1.0,
+            "duration_h": 1.0,
+            "outaged": [["Link", "import"], ["Generator", "gone"]],
+        },
+        {
+            "kind": "grid_loss",
+            "name": "none",
+            "frequency_per_year": 1.0,
+            "duration_h": 1.0,
+            "outaged": [["Generator", "gone"]],
+        },
     ]
     plain = cd.scenarios_from_entries(TCD._site(), entries)
     assert [s.outaged for s in plain] == [
@@ -141,8 +163,14 @@ def _three_member_project(tmp_path):
     R.save_groups(
         tmp_path,
         R.load_groups(tmp_path).version,
-        [{"name": "gas", "kind": "gas_supply",
-          "members": ["genset_1", "genset_2", "genset_3"], "beta": 0.1}],
+        [
+            {
+                "name": "gas",
+                "kind": "gas_supply",
+                "members": ["genset_1", "genset_2", "genset_3"],
+                "beta": 0.1,
+            }
+        ],
         lambda g: None,
     )
     return n, storage
@@ -177,11 +205,19 @@ def test_common_cause_a_group_cut_to_one_member_still_resolves(tmp_path):
 
 
 def _island_run(n):
-    units = {"bess": dict(TIR._BESS), "crit": {"kind": "load", "critical": True},
-             "g": TIR._genset(), "g9": TIR._genset()}
+    units = {
+        "bess": dict(TIR._BESS),
+        "crit": {"kind": "load", "critical": True},
+        "g": TIR._genset(),
+        "g9": TIR._genset(),
+    }
     said = []
-    n.optimize(solver_name="highs", extra_functionality=island_extra_functionality(
-        TIR._island(units=units, k=0), emit=said.append))
+    n.optimize(
+        solver_name="highs",
+        extra_functionality=island_extra_functionality(
+            TIR._island(units=units, k=0), emit=said.append
+        ),
+    )
     return n._island_facts, said
 
 
@@ -190,7 +226,9 @@ def test_island_a_removed_name_is_not_built_not_missing():
     assert facts["missing"] == {"genset": ["g9"]} and "not_built" not in facts
     assert not any(mix.NOT_BUILT in s for s in said)
 
-    facts, said = _island_run(_mark(TIR._net(gensets=[("g", 6.0)]), ("Generator", "g9")))
+    facts, said = _island_run(
+        _mark(TIR._net(gensets=[("g", 6.0)]), ("Generator", "g9"))
+    )
     assert facts["missing"] == {} and facts["not_built"] == {"genset": ["g9"]}
     assert any("g9" in s and mix.NOT_BUILT in s for s in said)
     assert not any("which this network does not have" in s for s in said)
@@ -199,4 +237,6 @@ def test_island_a_removed_name_is_not_built_not_missing():
 def test_removed_names_reads_the_meta_key_only():
     n = TCD._site()
     assert mix.removed_names(n) == frozenset()
-    assert json.dumps(sorted(mix.removed_names(_mark(n, ("Generator", "x"))))) == '["x"]'
+    assert (
+        json.dumps(sorted(mix.removed_names(_mark(n, ("Generator", "x"))))) == '["x"]'
+    )
