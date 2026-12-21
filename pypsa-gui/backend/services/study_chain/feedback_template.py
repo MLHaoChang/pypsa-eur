@@ -42,10 +42,8 @@ def capacities(n) -> dict:
     out = {}
     for comp, col in _CAPACITY:
         df = getattr(n, comp)
-        ext = f"{col}_extendable"
-        if df.empty or ext not in df:
-            continue
-        for name in df.index[df[ext].astype(bool)]:
+        # Every component frame carries its `*_extendable` column, empty or not.
+        for name in df.index[df[f"{col}_extendable"].astype(bool)]:
             out[(comp, str(name))] = float(df.at[name, f"{col}_opt"])
     return out
 

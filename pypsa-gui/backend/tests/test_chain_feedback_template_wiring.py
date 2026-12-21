@@ -4,6 +4,7 @@ and reads its capacities back, with the solve replaced (no LP). The convergence 
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 
 import pytest
@@ -211,3 +212,49 @@ def test_the_dispatch_check_reads_the_plans_final_forward_checks(
     assert out["not_run"] == ["campus_flow"] and out["source"].endswith(
         "on the plan's project dispatch"
     )
+
+
+def test_a_state_and_a_result_with_their_optional_parts_missing_read_as_empty():
+    sizing = Sizing()
+    sizing_result = {"status": "converged", "verdict": "v", "final": None, "cuts": None}
+    n, t = _template(lambda *a, **kw: (sizing(*a, **kw), sizing_result)[1])
+    out = t.plan({"round": 1, "cuts": None, "firm": None, "derates": None})
+    assert (
+        sizing.calls[0]["initial_cuts"] == {}
+        and out["cuts"] == {}
+        and out["cost_eur"] is None
+    )
+    assert sizing.calls[0]["n"].generators_t.p_max_pu.equals(n.generators_t.p_max_pu)
+    t.inner = {"final": None}
+    assert t.dispatch({}, {"round": 1})["evaluated"] == 0
+    t.inner = {"final": {"checks": None, "not_run": None}}
+    assert t.dispatch({}, {"round": 1})["evaluated"] == 0
+    t.inner = {"final": {"checks": [{"name": "a", "ok": False, "cut": None}]}}
+    assert t.dispatch({}, {"round": 1})["cuts"] == {}
+
+
+def test_the_dispatch_source_names_the_committed_basis_or_the_setting():
+    _, t = _template(Sizing())
+    t.inp = dataclasses.replace(t.inp, uc_inner="relaxed", reduce=True)
+    t.inner = {"final": {"checks": []}, "committed_basis": "project"}
+    assert t.dispatch({}, {})["source"].endswith("on the plan's project dispatch")
+    t.inner = {"final": {"checks": []}}
+    assert t.dispatch({}, {})["source"].endswith("on the plan's relaxed dispatch")
+
+
+@pytest.mark.parametrize(
+    "refused, expect", [(None, None), ("no unit data", ["firm floor (no unit data)"])]
+)
+def test_a_refused_firm_floor_is_named_as_not_evaluated(monkeypatch, refused, expect):
+    monkeypatch.setattr(
+        FT.X,
+        "constraints_out",
+        lambda model, gens, target, run: {
+            "rows": [],
+            "floor": {"refused": refused},
+            "check": {"meets_target": True, "availability": 0.995},
+        },
+    )
+    _, t = _template(Sizing())
+    out = t.ram({}, {"round": 1})
+    assert out.get("not_evaluated") == expect and "firm" not in out
