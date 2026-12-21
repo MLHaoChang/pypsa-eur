@@ -101,13 +101,23 @@ CARRIER_CLASS: dict[tuple[str, str], str | None] = {
     ("Store", "battery"): BESS,
 }
 
-#: (pypsa class, frame attribute, size, extendable flag, minimum).
+#: (pypsa class, frame attribute, size, extendable flag, minimum, maximum).
 _FRAMES = (
-    ("Generator", "generators", "p_nom", "p_nom_extendable", "p_nom_min"),
-    ("Link", "links", "p_nom", "p_nom_extendable", "p_nom_min"),
-    ("StorageUnit", "storage_units", "p_nom", "p_nom_extendable", "p_nom_min"),
-    ("Store", "stores", "e_nom", "e_nom_extendable", "e_nom_min"),
+    ("Generator", "generators", "p_nom", "p_nom_extendable", "p_nom_min", "p_nom_max"),
+    ("Link", "links", "p_nom", "p_nom_extendable", "p_nom_min", "p_nom_max"),
+    (
+        "StorageUnit",
+        "storage_units",
+        "p_nom",
+        "p_nom_extendable",
+        "p_nom_min",
+        "p_nom_max",
+    ),
+    ("Store", "stores", "e_nom", "e_nom_extendable", "e_nom_min", "e_nom_max"),
 )
+#: The firm classes that make a mix worth comparing: a mix is offered when
+#: the network holds an extendable candidate of one of them (``offered``).
+FIRM_CLASSES = frozenset({GAS_SC, GAS_CC, GENSET, FUEL_CELL})
 
 
 def label(mix: Any) -> str:
@@ -152,6 +162,63 @@ def check_forks(raw: Any) -> list[dict]:
     return [{B.CANDIDATE_MIX: m} for m in raw]
 
 
+#: What to turn on so a mix is offered, in the user's words.
+_CANDIDATE_HINT = {
+    SCGT_HEAVY: "a simple-cycle gas turbine or genset candidate",
+    CC_BESS: "the combined-cycle (CCGT) candidate",
+    FC_PV_BESS: "the fuel cell candidate",
+}
+
+
+def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
+    """``check_forks``, then held against the mixes the base offers
+    (``offered`` on its saved network; None when it has none, which the forks
+    refuse by name when they run). Without a list, the forks are the offered
+    mixes in ``DEFAULT_MIXES`` order; fewer than ``MIN_FORKS`` is refused
+    naming the candidates to turn on. A named mix that is not offered is
+    refused by name."""
+    if have is None:
+        return check_forks(raw)
+    if raw is None:
+        picked = [m for m in DEFAULT_MIXES if m in have]
+        if len(picked) < MIN_FORKS:
+            missing = [_CANDIDATE_HINT[m] for m in DEFAULT_MIXES if m not in have]
+            raise B.BundleError(
+                "mix_comparison_too_few_offered",
+                f"Only {len(picked)} of the candidate mixes can be compared on this project; "
+                f"a comparison needs {MIN_FORKS}. Offer "
+                + " or ".join(missing)
+                + " in the data-centre load settings, then make the comparison again.",
+                409,
+            )
+        return check_forks(picked)
+    forks = check_forks(raw)
+    absent = [f[B.CANDIDATE_MIX] for f in forks if f[B.CANDIDATE_MIX] not in have]
+    if absent:
+        raise B.BundleError(
+            "mix_not_offered",
+            "; ".join(
+                f"the {label(m)} mix has nothing of its own to build: offer "
+                f"{_CANDIDATE_HINT[m]} in the data-centre load settings"
+                for m in absent
+            ),
+            409,
+        )
+    return forks
+
+
+def offered_on_disk(base_dir) -> list[str] | None:
+    """``offered`` on the base's saved network; None when it has none."""
+    import pathlib
+
+    import pypsa
+
+    path = pathlib.Path(base_dir) / "network.nc"
+    if not path.exists():
+        return None
+    return offered(pypsa.Network(str(path)))
+
+
 # ── classes and the hold ──────────────────────────────────────────────────
 
 
@@ -174,7 +241,10 @@ def _kept_by_role(n) -> set[tuple[str, str]]:
     role is load-side, with their charger and discharger Links."""
     from services.solver import bess_roles
 
-    kept = {("StorageUnit", s) for s in bess_roles.scheduled(n)}
+    try:
+        kept = {("StorageUnit", s) for s in bess_roles.scheduled(n)}
+    except (KeyError, ValueError) as exc:  # a role that is not one, by name
+        raise B.BundleError("mix_role_refused", str(exc)) from exc
     for s in n.stores.index:
         try:
             role = bess_roles.store_role(n.stores, s)
@@ -210,7 +280,7 @@ def apply_mix(n, mix: str) -> list[str]:
     kept = _kept_by_role(n)
     hold: list[tuple[str, str]] = []
     unknown: list[str] = []
-    for cls, attr, size, flag, low in _FRAMES:
+    for cls, attr, size, flag, low, _high in _FRAMES:
         df = getattr(n, attr)
         if df.empty or flag not in df.columns:
             continue
@@ -233,10 +303,10 @@ def apply_mix(n, mix: str) -> list[str]:
                     and bool(n.links.at[lk, "p_nom_extendable"])
                 ):
                     hold.append(("Link", lk))
-    frames = {c: (a, s, f, lo) for c, a, s, f, lo in _FRAMES}
+    frames = {c: (a, s, f, lo, hi) for c, a, s, f, lo, hi in _FRAMES}
     refused = []
     for cls, name in hold:
-        attr, size, _flag, low = frames[cls]
+        attr, size, _flag, low, _high = frames[cls]
         df = getattr(n, attr)
         built = float(df.at[name, size])
         floor = float(df.at[name, low]) if low in df.columns else 0.0
@@ -250,14 +320,40 @@ def apply_mix(n, mix: str) -> list[str]:
             + ": a minimum build is above what is built. Lower the minimum or pick another mix.",
         )
     for cls, name in hold:
-        attr, _size, flag, _low = frames[cls]
-        getattr(n, attr).at[name, flag] = False
+        attr, size, flag, _low, high = frames[cls]
+        df = getattr(n, attr)
+        if float(df.at[name, size]) > 0:
+            df.at[name, flag] = False
+        else:
+            # Nothing built: the solve refuses a fixed asset at 0, so it stays
+            # extendable with a maximum of 0. No build, no capex (GK A F1).
+            df.at[name, high] = 0.0
     notes = [f"mix {label(mix)}: held at their built size: {', '.join(n for _, n in hold) or 'none'}"]
     if unknown:
         notes.append(
             f"mix {label(mix)}: held, no technology class: {', '.join(unknown)}"
         )
     return notes
+
+
+def offered(n) -> list[str]:
+    """The mixes ``n`` can compare, in ``MIXES`` order: ``free`` always, and a
+    restricted mix when ``n`` holds an extendable candidate of one of its
+    firm classes (``FIRM_CLASSES``)."""
+    have = set()
+    for cls, attr, _size, flag, _low, _high in _FRAMES:
+        df = getattr(n, attr)
+        if df.empty or flag not in df.columns:
+            continue
+        for name in df.index[df[flag].astype(bool)]:
+            got = class_of(cls, df.loc[name])
+            if got is not None:
+                have.add(got)
+    return [
+        m
+        for m, spec in MIXES.items()
+        if spec["classes"] is None or spec["classes"] & FIRM_CLASSES & have
+    ]
 
 
 # ── the planned mix's figures ─────────────────────────────────────────────

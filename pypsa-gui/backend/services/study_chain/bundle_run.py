@@ -133,7 +133,7 @@ def _bundle_blocks(forks_raw: Any, base_dir, base_name: str) -> list[dict]:
 def _mix_blocks(forks_raw: Any, base_dir, base_name: str) -> list[dict]:
     from services.study_chain import mix as M
 
-    return M.check_forks(forks_raw)
+    return M.forks_for(forks_raw, M.offered_on_disk(base_dir))
 
 
 def _mix_validate(raw: Any, base_dir) -> dict:

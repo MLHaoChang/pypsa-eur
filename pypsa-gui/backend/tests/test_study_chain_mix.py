@@ -1,0 +1,572 @@
+"""DC chain 21: the candidate mixes (``services/study_chain/mix.py``) and the
+hold they put on a fork's private network copy (reviewer conditions M1-M5, M7).
+
+Every figure here is a round illustrative number."""
+
+from __future__ import annotations
+
+import json
+import types
+
+import pandas as pd
+import pypsa
+import pytest
+from pandas.testing import assert_frame_equal
+
+from services.study_chain import bundle as B
+from services.study_chain import mix as M
+
+# ── helpers ───────────────────────────────────────────────────────────────
+
+
+def _net() -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
+    n.add("Bus", "b", carrier="AC")
+    return n
+
+
+def _flags(n) -> dict:
+    """Every extendable flag and size of the four held frames."""
+    out = {}
+    for _cls, attr, size, flag, low in M._FRAMES:
+        df = getattr(n, attr)
+        for name in df.index:
+            out[(attr, name)] = (bool(df.at[name, flag]), float(df.at[name, size]))
+    return out
+
+
+def _add_split_store(n, name="st", *, carrier="battery", role=None, tier=None):
+    bus = f"{name}_bus"
+    n.add("Bus", bus, carrier="battery")
+    n.add("Store", name, bus=bus, carrier=carrier, e_nom=20.0, e_nom_extendable=True)
+    n.stores.at[name, "e_nom_opt"] = 75.0
+    for lk, b0, b1, c in (
+        (f"{name}_charger", "b", bus, "battery charger"),
+        (f"{name}_discharger", bus, "b", "battery discharger"),
+    ):
+        n.add("Link", lk, bus0=b0, bus1=b1, carrier=c, p_nom=5.0, p_nom_extendable=True)
+        n.links.at[lk, "p_nom_opt"] = 25.0
+    if role is not None:
+        n.stores["eh_bess_role"] = ""
+        n.stores.at[name, "eh_bess_role"] = role
+    if tier is not None:
+        n.stores["smoothing_tier"] = False
+        n.stores.at[name, "smoothing_tier"] = tier
+    return n
+
+
+#: The DC candidates' pack technologies, set where the template does not.
+_DC_TECH = {
+    ("generators", "genset_new"): "gas-genset",
+    ("generators", "ccgt_new"): "ccgt",
+    ("generators", "scgt_new"): "scgt",
+    ("generators", "fuel_cell_new"): "sofc",
+    ("storage_units", "bess_new"): "battery",
+    ("storage_units", "bess_smoothing_new"): "battery",
+}
+
+
+@pytest.fixture(scope="module")
+def dc_base():
+    from models.flex_archetypes import DataCentreLoadSpec
+    from project_templates import eh_templates as T
+
+    spec = DataCentreLoadSpec.model_validate(
+        {
+            **T.dc_load_preset("eh_datacenter"),
+            "ccgt_candidate": True,
+            "scgt_candidate": True,
+            "fuel_cell_candidate": "sofc",
+        }
+    )
+    return T.build_eh_datacenter(load_spec=spec)
+
+
+def _with_tech(n):
+    for (attr, name), tech in _DC_TECH.items():
+        df = getattr(n, attr)
+        if M.TECHNOLOGY not in df.columns or pd.isna(df.at[name, M.TECHNOLOGY]) or not df.at[name, M.TECHNOLOGY]:
+            if M.TECHNOLOGY not in df.columns:
+                df[M.TECHNOLOGY] = ""
+            df.at[name, M.TECHNOLOGY] = tech
+    return n
+
+
+@pytest.fixture
+def dc(dc_base):
+    return _with_tech(dc_base.copy())
+
+
+def _ext(n, attr, name) -> bool:
+    df = getattr(n, attr)
+    flag = "e_nom_extendable" if attr == "stores" else "p_nom_extendable"
+    return bool(df.at[name, flag])
+
+
+# ── M1: the classes ───────────────────────────────────────────────────────
+
+
+def test_technology_class_is_pinned():
+    assert M.TECHNOLOGY_CLASS == {
+        "scgt": "gas_simple_cycle",
+        "ccgt": "gas_combined_cycle",
+        "gas-genset": "genset",
+        "sofc": "fuel_cell",
+        "pemfc": "fuel_cell",
+        "battery": "bess",
+        "solar": "pv",
+    }
+
+
+def test_carrier_class_is_pinned():
+    assert M.CARRIER_CLASS == {
+        ("Generator", "solar"): "pv",
+        ("Generator", "H2"): "fuel_cell",
+        ("Generator", "gas"): None,
+        ("Generator", ""): None,
+        ("Link", "fuel_cell"): "fuel_cell",
+        ("Link", "H2 Fuel Cell"): "fuel_cell",
+        ("Link", "OCGT"): "gas_simple_cycle",
+        ("Link", "CCGT"): "gas_combined_cycle",
+        ("Link", "battery charger"): "bess",
+        ("Link", "battery discharger"): "bess",
+        ("StorageUnit", "battery"): "bess",
+        ("Store", "battery"): "bess",
+    }
+
+
+def test_gas_generator_without_technology_has_no_class(dc_base):
+    row = dc_base.generators.loc["genset_new"]
+    if M.TECHNOLOGY in row.index:
+        row = row.drop(M.TECHNOLOGY)
+    assert row["carrier"] == "gas"
+    assert M.class_of("Generator", row) is None
+    assert M.class_of("Generator", {"carrier": "gas", M.TECHNOLOGY: float("nan")}) is None
+    assert M.class_of("Generator", {"carrier": None}) is None
+
+
+def test_technology_wins_over_carrier_and_unknown_technology_has_no_class():
+    assert M.class_of("Generator", {"carrier": "solar", M.TECHNOLOGY: "ccgt"}) == M.GAS_CC
+    assert M.class_of("Generator", {"carrier": "solar", M.TECHNOLOGY: "wind"}) is None
+    assert M.class_of("Generator", {"carrier": "solar"}) == M.PV
+
+
+def test_a_renamed_asset_classifies_the_same(dc):
+    row = dc.generators.loc["ccgt_new"]
+    dc.add(
+        "Generator",
+        "peaker_b7",
+        bus=row["bus"],
+        carrier=row["carrier"],
+        p_nom=0.0,
+        p_nom_extendable=True,
+        p_nom_max=row["p_nom_max"],
+    )
+    dc.generators.at["peaker_b7", M.TECHNOLOGY] = row[M.TECHNOLOGY]
+    assert M.class_of("Generator", dc.generators.loc["peaker_b7"]) == M.class_of(
+        "Generator", row
+    ) == M.GAS_CC
+    kept = dc.copy()
+    M.apply_mix(kept, M.CC_BESS)
+    assert _ext(kept, "generators", "peaker_b7") and _ext(kept, "generators", "ccgt_new")
+    held = dc.copy()
+    M.apply_mix(held, M.SCGT_HEAVY)
+    assert not _ext(held, "generators", "peaker_b7")
+    assert not _ext(held, "generators", "ccgt_new")
+
+
+# ── M2: the hold ──────────────────────────────────────────────────────────
+
+
+def _gen(n):
+    n.add("Generator", "x", bus="b", carrier="gas", p_nom=5.0, p_nom_extendable=True)
+    n.generators[M.TECHNOLOGY] = ""
+    n.generators.at["x", M.TECHNOLOGY] = "scgt"
+    n.generators.at["x", "p_nom_opt"] = 12.0
+    return "generators", "p_nom", "p_nom_extendable", "p_nom_opt", "p_nom_min", M.FC_PV_BESS
+
+
+def _link(n):
+    n.add("Bus", "fuel")
+    n.add("Link", "x", bus0="fuel", bus1="b", carrier="OCGT", p_nom=5.0, p_nom_extendable=True)
+    n.links.at["x", "p_nom_opt"] = 12.0
+    return "links", "p_nom", "p_nom_extendable", "p_nom_opt", "p_nom_min", M.CC_BESS
+
+
+def _su(n):
+    n.add("StorageUnit", "x", bus="b", carrier="battery", p_nom=5.0, p_nom_extendable=True)
+    n.storage_units.at["x", "p_nom_opt"] = 12.0
+    return "storage_units", "p_nom", "p_nom_extendable", "p_nom_opt", "p_nom_min", M.SCGT_HEAVY
+
+
+def _store(n):
+    _add_split_store(n, "x")
+    return "stores", "e_nom", "e_nom_extendable", "e_nom_opt", "e_nom_min", M.SCGT_HEAVY
+
+
+@pytest.mark.parametrize("build", [_gen, _link, _su, _store], ids=["gen", "link", "su", "store"])
+def test_held_asset_keeps_its_built_size_not_the_solved_one(build):
+    n = _net()
+    attr, size, flag, opt, _low, mix = build(n)
+    df = getattr(n, attr)
+    built = float(df.at["x", size])
+    assert float(df.at["x", opt]) != built
+    notes = M.apply_mix(n, mix)
+    df = getattr(n, attr)
+    assert not bool(df.at["x", flag])
+    assert float(df.at["x", size]) == built
+    assert "x" in notes[0]
+    if attr == "stores":
+        for lk in ("x_charger", "x_discharger"):
+            assert not bool(n.links.at[lk, "p_nom_extendable"])
+            assert float(n.links.at[lk, "p_nom"]) == 5.0
+
+
+def test_a_held_store_holds_its_charger_and_discharger_whatever_their_carrier():
+    n = _add_split_store(_net(), "x")
+    # Links of a class the mix allows would otherwise be kept.
+    n.links.loc[["x_charger", "x_discharger"], "carrier"] = "OCGT"
+    M.apply_mix(n, M.SCGT_HEAVY)
+    assert not _ext(n, "stores", "x")
+    assert not _ext(n, "links", "x_charger")
+    assert not _ext(n, "links", "x_discharger")
+
+
+def test_future_vintage_candidate_is_held_at_zero():
+    n = _net()
+    n.add(
+        "Generator", "later", bus="b", carrier="solar", p_nom=0.0,
+        p_nom_extendable=True, build_year=2035,
+    )
+    n.generators.at["later", "p_nom_opt"] = 8.0
+    M.apply_mix(n, M.SCGT_HEAVY)
+    assert not _ext(n, "generators", "later")
+    assert float(n.generators.at["later", "p_nom"]) == 0.0
+
+
+@pytest.mark.parametrize("build", [_gen, _link, _su, _store], ids=["gen", "link", "su", "store"])
+def test_minimum_above_built_is_refused_by_name_and_changes_nothing(build):
+    n = _net()
+    attr, size, _flag, _opt, low, mix = build(n)
+    getattr(n, attr).at["x", low] = float(getattr(n, attr).at["x", size]) + 10.0
+    # A second asset the mix would hold, to show nothing is held at all.
+    n.add("Generator", "other", bus="b", carrier="", p_nom=1.0, p_nom_extendable=True)
+    before = _flags(n)
+    with pytest.raises(B.BundleError) as exc:
+        M.apply_mix(n, mix)
+    assert exc.value.code == "mix_hold_refused"
+    assert "'x'" in exc.value.message
+    assert _flags(n) == before
+
+
+def test_unknown_mix_is_refused():
+    with pytest.raises(B.BundleError) as exc:
+        M.apply_mix(_net(), "all_nuclear")
+    assert exc.value.code == "mix_overrides_invalid"
+
+
+# ── M3: an asset with no class ────────────────────────────────────────────
+
+
+def _unknown_net():
+    n = _net()
+    n.add("Generator", "mystery", bus="b", carrier="", p_nom=2.0, p_nom_extendable=True)
+    return n
+
+
+def test_restricted_mix_holds_and_names_an_asset_with_no_class():
+    n = _unknown_net()
+    notes = M.apply_mix(n, M.SCGT_HEAVY)
+    assert not _ext(n, "generators", "mystery")
+    assert any("held, no technology class: mystery" in s for s in notes)
+
+
+def test_free_leaves_an_asset_with_no_class_extendable():
+    n = _unknown_net()
+    notes = M.apply_mix(n, M.FREE)
+    assert _ext(n, "generators", "mystery")
+    assert notes == [f"mix {M.MIXES[M.FREE]['label']}: every candidate may be built"]
+    assert "every candidate may be built" in notes[0]
+
+
+# ── M4: the load-side smoothing battery is kept by role ───────────────────
+
+
+@pytest.mark.parametrize("mix", [M.SCGT_HEAVY, M.FC_PV_BESS, M.CC_BESS])
+def test_smoothing_battery_is_kept_with_its_bounds(dc, mix):
+    su = dc.storage_units
+    lo, hi = su.at["bess_smoothing_new", "p_nom_min"], su.at["bess_smoothing_new", "p_nom_max"]
+    M.apply_mix(dc, mix)
+    su = dc.storage_units
+    assert bool(su.at["bess_smoothing_new", "p_nom_extendable"])
+    assert su.at["bess_smoothing_new", "p_nom_min"] == lo
+    assert su.at["bess_smoothing_new", "p_nom_max"] == hi
+
+
+def test_smoothing_battery_kept_by_role_not_class(dc):
+    # Even with a technology outside the mix, the role keeps it.
+    dc.storage_units.at["bess_smoothing_new", M.TECHNOLOGY] = "scgt"
+    M.apply_mix(dc, M.FC_PV_BESS)
+    assert _ext(dc, "storage_units", "bess_smoothing_new")
+
+
+def test_scgt_heavy_on_the_dc_template(dc):
+    M.apply_mix(dc, M.SCGT_HEAVY)
+    assert _ext(dc, "generators", "genset_new") and _ext(dc, "generators", "scgt_new")
+    for g in ("ccgt_new", "fuel_cell_new"):
+        assert not _ext(dc, "generators", g)
+    assert not _ext(dc, "storage_units", "bess_new")
+
+
+def test_fc_pv_bess_on_the_dc_template(dc):
+    M.apply_mix(dc, M.FC_PV_BESS)
+    assert _ext(dc, "generators", "fuel_cell_new")
+    assert _ext(dc, "storage_units", "bess_new")
+    for g in ("genset_new", "ccgt_new", "scgt_new"):
+        assert not _ext(dc, "generators", g)
+
+
+def test_cc_bess_keeps_bess_and_ccgt_and_holds_the_other_gas(dc):
+    notes = M.apply_mix(dc, M.CC_BESS)
+    assert _ext(dc, "storage_units", "bess_new")
+    assert _ext(dc, "generators", "ccgt_new")
+    for g in ("genset_new", "scgt_new", "fuel_cell_new"):
+        assert not _ext(dc, "generators", g)
+        assert float(dc.generators.at[g, "p_nom"]) == 0.0
+    assert not any("no technology class" in s for s in notes)
+
+
+def test_cc_bess_without_technology_holds_every_gas_candidate_by_name(dc_base):
+    n = dc_base.copy()
+    for attr in ("generators", "storage_units"):
+        if M.TECHNOLOGY in getattr(n, attr).columns:
+            getattr(n, attr)[M.TECHNOLOGY] = ""
+    notes = M.apply_mix(n, M.CC_BESS)
+    gas = ["genset_new", "ccgt_new", "scgt_new", "fuel_cell_new"]
+    for g in gas:
+        assert not _ext(n, "generators", g)
+    unknown = next(s for s in notes if "no technology class" in s)
+    for g in gas:
+        assert g in unknown
+    assert _ext(n, "storage_units", "bess_new")
+    assert _ext(n, "storage_units", "bess_smoothing_new")
+
+
+@pytest.mark.parametrize(
+    "kw", [{"role": "load_side"}, {"tier": True}], ids=["role", "smoothing_tier"]
+)
+def test_load_side_split_store_and_its_links_are_kept(kw):
+    n = _add_split_store(_net(), "smooth", **kw)
+    notes = M.apply_mix(n, M.SCGT_HEAVY)
+    assert _ext(n, "stores", "smooth")
+    assert _ext(n, "links", "smooth_charger")
+    assert _ext(n, "links", "smooth_discharger")
+    assert "smooth" not in notes[0]
+
+
+def test_split_store_without_a_load_side_role_is_held():
+    n = _add_split_store(_net(), "shift", role="generation_side")
+    M.apply_mix(n, M.SCGT_HEAVY)
+    assert not _ext(n, "stores", "shift")
+    assert not _ext(n, "links", "shift_charger")
+
+
+def test_contradicting_store_role_is_refused():
+    n = _add_split_store(_net(), "bad", role="generation_side", tier=True)
+    with pytest.raises(B.BundleError) as exc:
+        M.apply_mix(n, M.SCGT_HEAVY)
+    assert exc.value.code == "mix_role_refused"
+
+
+# ── M5: free is the base; the copy is private ─────────────────────────────
+
+
+def _static(n) -> dict:
+    return {k: n.components[k].static.copy() for k in n.components.keys()}
+
+
+def test_free_gives_an_equal_network(dc):
+    before = _static(dc)
+    M.apply_mix(dc, M.FREE)
+    after = _static(dc)
+    assert before.keys() == after.keys()
+    for k in before:
+        assert_frame_equal(after[k], before[k], obj=k)
+
+
+@pytest.mark.parametrize("mix", list(M.MIXES))
+def test_apply_mix_on_a_copy_leaves_the_original(dc, mix):
+    before = _static(dc)
+    work = dc.copy()
+    M.apply_mix(work, mix)
+    for k, df in _static(dc).items():
+        assert_frame_equal(df, before[k], obj=k)
+
+
+def test_apply_overrides_runs_the_mix(dc):
+    notes = B.apply_overrides(dc, {B.CANDIDATE_MIX: M.FC_PV_BESS}, member=None, scenarios=[])
+    assert not _ext(dc, "generators", "genset_new")
+    assert notes and notes[0].startswith(f"mix {M.MIXES[M.FC_PV_BESS]['label']}")
+
+
+# ── validate_overrides and check_forks ────────────────────────────────────
+
+
+def test_validate_overrides_accepts_a_mix():
+    assert M.validate_overrides({"candidate_mix": "cc_bess"}) == {"candidate_mix": "cc_bess"}
+
+
+@pytest.mark.parametrize(
+    "raw,words",
+    [
+        ({}, "candidate_mix is required"),
+        ({"candidate_mix": "nuclear"}, "candidate_mix must be one of scgt_heavy, cc_bess, fc_pv_bess, free"),
+        ({"candidate_mix": 3}, "candidate_mix must be one of"),
+        (
+            {"candidate_mix": "free", "load_growth": 1.2},
+            "unknown override 'load_growth' (allowed: candidate_mix)",
+        ),
+        ("free", "the overrides must be an object"),
+    ],
+)
+def test_validate_overrides_refuses(raw, words):
+    with pytest.raises(B.BundleError) as exc:
+        M.validate_overrides(raw)
+    assert exc.value.code == "mix_overrides_invalid"
+    assert words in exc.value.message
+
+
+def test_check_forks_defaults_to_the_default_mixes_in_order():
+    assert M.check_forks(None) == [{"candidate_mix": m} for m in M.DEFAULT_MIXES]
+    assert M.DEFAULT_MIXES == ("scgt_heavy", "cc_bess", "fc_pv_bess", "free")
+
+
+def test_check_forks_keeps_the_named_order():
+    raw = ["free", "fc_pv_bess", "scgt_heavy"]
+    assert M.check_forks(raw) == [{"candidate_mix": m} for m in raw]
+
+
+@pytest.mark.parametrize(
+    "raw,code",
+    [
+        (["free", "cc_bess"], "mix_comparison_fork_count"),
+        (["free", "cc_bess", "scgt_heavy", "fc_pv_bess", "free"], "mix_comparison_fork_count"),
+        ("free", "mix_comparison_fork_count"),
+        ({"a": 1, "b": 2, "c": 3}, "mix_comparison_fork_count"),
+        (["free", "cc_bess", "nuclear"], "mix_overrides_invalid"),
+        (["free", "free", "cc_bess"], "mix_comparison_forks_not_distinct"),
+    ],
+)
+def test_check_forks_refuses(raw, code):
+    with pytest.raises(B.BundleError) as exc:
+        M.check_forks(raw)
+    assert exc.value.code == code
+    if code == "mix_overrides_invalid":
+        assert "mix 3:" in exc.value.message
+
+
+# ── the scenario bundle's own validation ──────────────────────────────────
+
+_MIX_REFUSAL = (
+    "unknown override 'candidate_mix' (allowed: stress_member, load_growth, "
+    "fuel_price, availability_target)"
+)
+
+
+def test_scenario_bundle_still_refuses_candidate_mix():
+    assert B.override_problems({"candidate_mix": "free"}, []) == [_MIX_REFUSAL]
+    with pytest.raises(B.BundleError) as exc:
+        B.validate_overrides({"candidate_mix": "free"}, [])
+    assert exc.value.code == "scenario_overrides_invalid"
+    assert exc.value.message == _MIX_REFUSAL
+
+
+def _meta_dir(tmp_path, meta):
+    (tmp_path / "metadata.json").write_text(json.dumps(meta))
+    return tmp_path
+
+
+def test_read_overrides_accepts_candidate_mix(tmp_path):
+    d = _meta_dir(tmp_path, {B.OVERRIDES_KEY: {"candidate_mix": "cc_bess"}})
+    assert B.read_overrides(d) == ({"candidate_mix": "cc_bess"}, None)
+
+
+def test_read_overrides_names_a_bad_mix(tmp_path):
+    d = _meta_dir(tmp_path, {B.OVERRIDES_KEY: {"candidate_mix": "nuclear"}})
+    got, problem = B.read_overrides(d)
+    assert got is None
+    assert "candidate_mix must be one of" in problem
+
+
+# ── M7: the planned figures ───────────────────────────────────────────────
+
+
+def _emitting_net(*, override: float | None):
+    from services import fuel_curve
+
+    n = _net()
+    n.add("Carrier", "gas", co2_emissions=0.2)
+    n.add("Generator", "gt", bus="b", carrier="gas", p_nom=10.0, efficiency=0.4)
+    n.generators.at["gt", fuel_curve.SLOPE] = 3.0
+    n.generators.at["gt", fuel_curve.NO_LOAD] = 0.0
+    n.generators.at["gt", fuel_curve.PRICE] = 30.0
+    n.generators_t.p = pd.DataFrame({"gt": [10.0, 10.0, 10.0]}, index=n.snapshots)
+    if override is not None:
+        n.generators_t["eh_co2_t_per_mwh"] = pd.DataFrame(
+            {"gt": [override] * 3}, index=n.snapshots
+        )
+    return n
+
+
+def test_co2_is_the_front_figure_and_the_override_wins_over_the_fuel_curve():
+    from services.adequacy import front
+    from services.adequacy.metrics import horizon_years
+
+    n = _emitting_net(override=0.5)
+    got = M._co2(n)
+    years = horizon_years(n)
+    assert got["reason"] is None
+    assert got["value"] == pytest.approx(front._co2(n, [])[0])
+    assert got["value"] == pytest.approx(30.0 * 0.5 / years)
+    slope_based = 30.0 * 0.2 * 3.0 / years
+    assert got["value"] != pytest.approx(slope_based)
+
+
+def test_co2_without_override_follows_the_fuel_curve_slope():
+    from services.adequacy.metrics import horizon_years
+
+    n = _emitting_net(override=None)
+    assert M._co2(n)["value"] == pytest.approx(30.0 * 0.2 * 3.0 / horizon_years(n))
+
+
+def test_co2_that_cannot_be_read_is_none_with_a_reason():
+    n = _net()  # no dispatch
+    got = M._co2(n)
+    assert got["value"] is None
+    assert got["reason"] == "the emissions cannot be read off the solved network"
+
+
+def test_cfe_without_commercial_set_up_is_none_never_zero():
+    n = _emitting_net(override=None)
+    got = M._cfe(n, types.SimpleNamespace(commercial=None))
+    assert got["value"] is None
+    assert got["reason"] == "no commercial set-up: the CFE score needs one"
+
+
+def test_planned_figures_reads_none_with_reasons():
+    n = _emitting_net(override=None)
+    figs = M.planned_figures(n, types.SimpleNamespace(commercial=None), 0.9999)
+    assert set(figs) == {"availability", "co2_t_per_yr", "cfe"}
+    for key, f in figs.items():
+        assert (f["value"] is None) == (f["reason"] is not None), key
+    assert figs["cfe"]["value"] is None
+    # This network has no critical bus, so no availability diagram.
+    assert figs["availability"]["value"] is None
+    assert figs["availability"]["reason"].startswith("the planned design has no availability")
+
+
+def test_figure_is_never_a_non_finite_number():
+    for bad in (float("nan"), float("inf"), None, "1"):
+        f = M._figure(bad, None)
+        assert f["value"] is None and f["reason"]
