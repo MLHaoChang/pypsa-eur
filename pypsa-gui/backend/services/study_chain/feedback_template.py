@@ -14,13 +14,15 @@ handed in is never changed (GK A F9).
   same inputs give the same rounds (GK A F10).
 * **Dispatch check**: the sizing loop's forward checks (transformer, PQ, ESCR, smoothing, Pst and the optional
   ones) as its final row read them on the plan's own solve, which commits units as the project does when
-  ``SizingInputs.uc_inner`` says so (issue 25). A failing check's cut comes back as a cut; the campus checks the
-  inner loop could not run are named in the verdict, as the sizing loop names them.
+  ``SizingInputs.uc_inner`` says so (issue 25). A failing check's cut comes back as a cut. A campus check skipped
+  for want of a campus model is named as not run only when the project's folder holds no campus file; every
+  other skipped check blocks converged.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import os
 from collections.abc import Mapping
 
 from services.adequacy import ram_exchange as X
@@ -221,6 +223,11 @@ class Template:
         every = final.get("checks") or []
         checks = [c for c in every if not c.get("skipped")]
         skipped = [c for c in every if c.get("skipped")]
+        no_model = self._has_no_campus_model()
+
+        def not_applicable(c) -> bool:
+            return no_model and c.get("note") == slr.NO_CAMPUS_MODEL
+
         failing = [c for c in checks if not c.get("ok")]
         cuts: dict = {}
         for c in failing:
@@ -230,18 +237,26 @@ class Template:
             "ok": not failing,
             "evaluated": len(checks),
             "cuts": cuts,
-            # A campus check with no campus model is not applicable and is named; any other skipped check
-            # (torsional without bands, a BESS check that could not run) did not judge, so blocks (GK A F3).
-            "not_run": [
-                c["name"] for c in skipped if c.get("note") == slr.NO_CAMPUS_MODEL
-            ],
+            # A campus check the project has no campus model for is not applicable and is named; any other
+            # skipped check (torsional without bands, a BESS check that could not run, a campus check on a
+            # project that has a campus file) did not judge, so blocks converged (GK A F3, G1).
+            "not_run": [c["name"] for c in skipped if not_applicable(c)],
             "not_evaluated": [
                 f"{c['name']} ({_skip_reason(c)})"
                 for c in skipped
-                if c.get("note") != slr.NO_CAMPUS_MODEL
+                if not not_applicable(c)
             ],
             "source": f"sizing-loop forward checks on the plan's {basis} dispatch",
         }
+
+    def _has_no_campus_model(self) -> bool:
+        """True only when the project's folder is known and holds no campus file (GK A G1). A file there,
+        readable or not, or no folder given, means the campus checks were due and did not run."""
+        if self.storage_dir is None:
+            return False
+        from services.campus_electrical_service import CAMPUS_FILE
+
+        return not os.path.lexists(os.path.join(self.storage_dir, CAMPUS_FILE))
 
     def checks(self) -> list:
         return [("ram", self.ram), ("dispatch", self.dispatch)]

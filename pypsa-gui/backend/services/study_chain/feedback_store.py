@@ -2,14 +2,13 @@
 The chain feedback driver's round log and stage records (DC 32; GK B (110) F1-F4, GK A (64) F11).
 
 The log sits in the study chain's own project-meta entry (``study_chain["feedback"]``), so it is carried on
-save as the records are. ``start`` makes a run the current one; ``save_round`` writes one finished round, in
-one locked write, as the round's row in the log plus, when the round's plan settled, the planning stage record
-(artefact ``feedback#<run>/r<k>``, ``constraints_out`` = every cut, firm floor and derate the round's plan held,
-each with its source). An unsettled plan writes no record, so the planning record shown stays the earlier one;
-a settled one stales the downstream records by the record's own rule, as any planning run does (GK B Q1, Q2);
-``finish`` sets the run's final status. Each write runs only while its run is the current, running one: a run
-started later takes over, and the earlier run's late writes are refused (``FeedbackSuperseded``) and write
-nothing.
+save as the records are. ``start`` makes a run the current one; ``save_round`` writes one finished round's row
+to the log; ``finish`` sets the run's final status and, for a converged run only, writes its last round as the
+planning stage record in the same locked write (artefact ``feedback#<run>/r<k>``, ``constraints_out`` = every
+cut, firm floor and derate that plan held, each with its source; GK A G3, GK B Q1/Q2). A run that ends any
+other way leaves the planning record exactly as it was before it. Each write runs only while its run is the
+current, running one: a run started later takes over, and the earlier run's late writes are refused
+(``FeedbackSuperseded``) and write nothing.
 
 WHICH RECORDS. Only planning: the loop's plan IS the planning stage's result, judged with feedback. The RAM
 and dispatch checks run on the round's trial capacities, so they stay in the log and never become those stages'
@@ -159,41 +158,94 @@ def _json(row: Mapping) -> dict:
     return json.loads(json.dumps(row, default=str, allow_nan=False))
 
 
-def save_round(
-    project_dir, run_id: str, row: Mapping, *, network_fingerprint: str | None
-) -> dict | None:
-    """Write one finished round, while ``run_id`` is current: its log row and, when its plan settled, its
-    planning record, together in one locked write. An unsettled plan writes no record, so planning never
-    reads done on it and the stored record is left as it was (GK B Q2). Returns the record written, or None."""
-    k = int(row["round"])
-    logged = {**_json(row), "record": None}
-
-    def guard(stored):
+def _guarded(run_id: str, k: int):
+    def guard(stored) -> dict:
         log = _current(stored, run_id)
-        done = [r.get("round") for r in log.get("rounds") or []]
-        if k in done:
+        if k in [r.get("round") for r in log.get("rounds") or []]:
             raise FeedbackSuperseded(
                 f"round {k} of feedback run {run_id} is already written; nothing written"
             )
         return log
 
-    def logged_with(log) -> dict:
-        return {**log, "rounds": [*(log.get("rounds") or []), logged]}
+    return guard
 
-    plan = row.get("plan") or {}
-    if not plan.get("settled"):
+
+def save_round(project_dir, run_id: str, row: Mapping) -> None:
+    """Write one finished round's row to the log, while ``run_id`` is current. No stage record: only the
+    plan of a run that ends converged becomes the planning record (``finish``; GK A G3, GK B Q2)."""
+    guard = _guarded(run_id, int(row["round"]))
+    logged = _json(row)
+
+    def change(stored: Any) -> dict:
+        log = guard(stored)
+        return {
+            **_base(stored),
+            LOG_KEY: {**log, "rounds": [*(log.get("rounds") or []), logged]},
+        }
+
+    project_meta.update_key(project_dir, study_chain.META_KEY, change)
+
+
+def finish(
+    project_dir,
+    run_id: str,
+    status: str,
+    verdict: str,
+    *,
+    not_run=(),
+    network_fingerprint: str | None = None,
+    now: str | None = None,
+) -> dict:
+    """End the current run with the driver's ``status`` (``aborted`` reads ``stopped``). A converged run's last
+    logged round becomes the planning record, in the same locked write (artefact ``feedback#<run>/r<k>``); any
+    other end leaves the planning record as it was before the run. Returns the log as written."""
+    if status not in FINAL:
+        raise ValueError(f"a feedback run ends {', '.join(FINAL)}, not {status}")
+    out: dict = {}
+
+    def ended(log) -> dict:
+        out.clear()
+        out.update(
+            log,
+            status=FINAL[status],
+            verdict=verdict,
+            not_run=sorted(map(str, not_run)),
+            ended_at=now or _now(),
+        )
+        return dict(out)
+
+    if status != "converged":
 
         def change(stored: Any) -> dict:
-            return {**_base(stored), LOG_KEY: logged_with(guard(stored))}
+            return {**_base(stored), LOG_KEY: ended(_current(stored, run_id))}
 
         project_meta.update_key(project_dir, study_chain.META_KEY, change)
-        return None
+        return out
 
-    def also(stored, out):
-        logged["record"] = R.record_fingerprint(out["records"]["planning"])
-        return {LOG_KEY: logged_with(_current(stored, run_id))}
+    last = (
+        _current(project_meta.read_key(project_dir, study_chain.META_KEY), run_id).get(
+            "rounds"
+        )
+        or [None]
+    )[-1]
+    if last is None:
+        raise ValueError(f"feedback run {run_id} has no round to converge on")
+    k = int(last["round"])
 
-    return study_chain.record_stage(
+    def guard(stored):
+        log = _current(stored, run_id)
+        rounds = log.get("rounds") or []
+        if not rounds or rounds[-1] != last:
+            raise FeedbackSuperseded(
+                f"feedback run {run_id}'s last round changed while it ended; nothing written"
+            )
+
+    def also(stored, rec):
+        ended(_current(stored, run_id))
+        out["record"] = R.record_fingerprint(rec["records"]["planning"])
+        return {LOG_KEY: dict(out)}
+
+    study_chain.record_stage(
         project_dir,
         "planning",
         network_fingerprint=network_fingerprint,
@@ -201,30 +253,13 @@ def save_round(
             {
                 "kind": "run",
                 "id": artefact_id(run_id, k),
-                "label": f"chain feedback round {k}: {plan.get('status')}",
+                "label": f"chain feedback round {k}: converged",
             }
         ],
-        constraints_out=constraints_out(row, run_id),
+        constraints_out=constraints_out(last, run_id),
         guard=guard,
         also=also,
     )
-
-
-def finish(
-    project_dir, run_id: str, status: str, verdict: str, *, now: str | None = None
-) -> dict:
-    """End the current run with the driver's ``status`` (``aborted`` reads ``stopped``)."""
-    if status not in FINAL:
-        raise ValueError(f"a feedback run ends {', '.join(FINAL)}, not {status}")
-    out: dict = {}
-
-    def change(stored: Any) -> dict:
-        base = _base(stored)
-        log = _current(stored, run_id)
-        out.update(log, status=FINAL[status], verdict=verdict, ended_at=now or _now())
-        return {**base, LOG_KEY: dict(out)}
-
-    project_meta.update_key(project_dir, study_chain.META_KEY, change)
     return out
 
 
@@ -241,11 +276,7 @@ def run_and_persist(
     error named, finished rounds kept, and is raised again."""
     start(project_dir, run_id, settings=settings)
     try:
-        out = driver(
-            lambda row: save_round(
-                project_dir, run_id, row, network_fingerprint=network_fingerprint
-            )
-        )
+        out = driver(lambda row: save_round(project_dir, run_id, row))
     except BaseException as exc:
         try:
             finish(
@@ -255,7 +286,14 @@ def run_and_persist(
             pass  # superseded or unreadable: the later run's log is left as it is
         raise
     try:
-        finish(project_dir, run_id, out["status"], out["verdict"])
+        finish(
+            project_dir,
+            run_id,
+            out["status"],
+            out["verdict"],
+            not_run=out.get("not_run") or (),
+            network_fingerprint=network_fingerprint,
+        )
     except FeedbackSuperseded:
         pass  # a later run took over; its log is left as it is
     return out

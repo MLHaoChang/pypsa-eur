@@ -54,7 +54,7 @@ RAM = ("ram", lambda p, s: _ok(firm={"value": 12.0, "k": 1}, derates={"gt1": 0.9
 DISPATCH = ("dispatch", lambda p, s: _ok())
 
 
-def test_each_round_writes_the_planning_record_and_its_log_row_together(tmp_path):
+def test_a_converged_run_writes_its_last_round_as_the_planning_record(tmp_path):
     out = S.run_and_persist(
         tmp_path, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET
     )
@@ -75,8 +75,8 @@ def test_each_round_writes_the_planning_record_and_its_log_row_together(tmp_path
             "label": "chain feedback round 2: converged",
         }
     ]
-    assert log["rounds"][1]["record"] == R.record_fingerprint(rec)
-    assert log["rounds"][0]["record"] != log["rounds"][1]["record"]
+    assert log["record"] == R.record_fingerprint(rec)
+    assert all("record" not in r for r in log["rounds"])
     rows = {(r["key"], r.get("target")): r for r in rec["constraints_out"]}
     assert rows[("pst_rhs_mva", None)] == {
         "key": "pst_rhs_mva",
@@ -103,13 +103,10 @@ def test_round_one_holds_no_ram_rows_yet(tmp_path):
         [RAM],
         derate_targets={"gt1"},
         max_rounds=1,
-        on_round=lambda row: S.save_round(
-            tmp_path, "run-1", row, network_fingerprint=NET
-        ),
+        on_round=lambda row: S.save_round(tmp_path, "run-1", row),
     )
     assert out["saved"] == [1]
-    rec = _meta(tmp_path)[study_chain.META_KEY]["records"]["planning"]
-    assert rec["constraints_out"] == []
+    assert S.constraints_out(S.read(tmp_path)["rounds"][0], "run-1") == []
 
 
 def test_only_the_planning_record_is_written(tmp_path):
@@ -134,7 +131,7 @@ def test_a_later_run_takes_over_and_the_old_runs_late_round_writes_nothing(tmp_p
     S.start(tmp_path, "new")
     before = (tmp_path / "metadata.json").read_bytes()
     with pytest.raises(S.FeedbackSuperseded, match="no longer the current run"):
-        S.save_round(tmp_path, "old", old_rounds[0], network_fingerprint=NET)
+        S.save_round(tmp_path, "old", old_rounds[0])
     with pytest.raises(S.FeedbackSuperseded):
         S.finish(tmp_path, "old", "converged", "converged")
     assert (tmp_path / "metadata.json").read_bytes() == before
@@ -147,7 +144,7 @@ def test_a_superseded_round_ends_the_old_run_failed_and_unsaved(tmp_path):
         S.start(
             tmp_path, "new"
         )  # the takeover lands while the old round is being saved
-        S.save_round(tmp_path, "old", row, network_fingerprint=NET)
+        S.save_round(tmp_path, "old", row)
 
     out = F.run_feedback(lambda s: _plan(), [DISPATCH], on_round=on_round)
     assert (
@@ -171,9 +168,9 @@ def test_a_round_is_written_once(tmp_path):
     S.start(tmp_path, "r")
     rows = []
     F.run_feedback(lambda s: _plan(), [DISPATCH], on_round=rows.append)
-    S.save_round(tmp_path, "r", rows[0], network_fingerprint=NET)
+    S.save_round(tmp_path, "r", rows[0])
     with pytest.raises(S.FeedbackSuperseded, match="already written"):
-        S.save_round(tmp_path, "r", rows[0], network_fingerprint=NET)
+        S.save_round(tmp_path, "r", rows[0])
     assert len(_meta(tmp_path)[study_chain.META_KEY]["feedback"]["rounds"]) == 1
 
 
@@ -261,8 +258,7 @@ def test_a_stop_keeps_the_finished_rounds_and_reads_stopped(tmp_path):
     assert out["status"] == "aborted"
     log = _meta(tmp_path)[study_chain.META_KEY]["feedback"]
     assert log["status"] == "stopped" and [r["round"] for r in log["rounds"]] == [1]
-    rec = _meta(tmp_path)[study_chain.META_KEY]["records"]["planning"]
-    assert rec["artefacts"][0]["id"] == "feedback#r/r1"
+    assert "planning" not in _meta(tmp_path)[study_chain.META_KEY]["records"]
 
 
 def test_a_raise_mid_round_keeps_the_finished_rounds_reads_failed_and_raises(tmp_path):
@@ -293,7 +289,11 @@ def test_a_raise_mid_round_keeps_the_finished_rounds_reads_failed_and_raises(tmp
 )
 def test_the_log_words_each_final_status_and_never_done(tmp_path, status, logged):
     S.start(tmp_path, "r")
-    assert S.finish(tmp_path, "r", status, "v")["status"] == logged
+    S.save_round(tmp_path, "r", {"round": 1})
+    assert (
+        S.finish(tmp_path, "r", status, "v", network_fingerprint=NET)["status"]
+        == logged
+    )
     assert (
         S.read(tmp_path)["status"] == logged
         and logged in S.LOG_STATUSES
@@ -332,11 +332,18 @@ def test_an_unreadable_store_is_never_overwritten(tmp_path):
 
 def test_a_row_without_held_writes_an_empty_record(tmp_path):
     S.start(tmp_path, "r")
-    rec = S.save_round(
-        tmp_path, "r", {"round": 1, "plan": {"settled": True}}, network_fingerprint=NET
-    )
+    S.save_round(tmp_path, "r", {"round": 1})
+    S.finish(tmp_path, "r", "converged", "v", network_fingerprint=NET)
+    rec = _meta(tmp_path)[study_chain.META_KEY]["records"]["planning"]
     assert rec["constraints_out"] == []
-    assert rec["artefacts"][0]["label"] == "chain feedback round 1: None"
+    assert rec["artefacts"][0]["label"] == "chain feedback round 1: converged"
+
+
+def test_a_converged_end_needs_a_round(tmp_path):
+    S.start(tmp_path, "r")
+    with pytest.raises(ValueError, match="has no round to converge on"):
+        S.finish(tmp_path, "r", "converged", "v")
+    assert S.read(tmp_path)["status"] == "running"
 
 
 def test_values_without_a_source_say_so_and_sources_are_kept():
@@ -364,14 +371,20 @@ def test_values_without_a_source_say_so_and_sources_are_kept():
 
 def test_start_and_finish_stamp_the_given_time_or_now(tmp_path):
     log = S.start(tmp_path, "r", now="2026-01-01T00:00:00+00:00")
+    S.save_round(tmp_path, "r", {"round": 1})
     assert (
         log["started_at"] == "2026-01-01T00:00:00+00:00"
         and S.read(tmp_path)["started_at"] == log["started_at"]
     )
     assert (
-        S.finish(tmp_path, "r", "converged", "v", now="2026-01-01T01:00:00+00:00")[
-            "ended_at"
-        ]
+        S.finish(
+            tmp_path,
+            "r",
+            "converged",
+            "v",
+            network_fingerprint=NET,
+            now="2026-01-01T01:00:00+00:00",
+        )["ended_at"]
         == "2026-01-01T01:00:00+00:00"
     )
     S.start(tmp_path, "s")
@@ -384,7 +397,7 @@ def test_start_and_finish_stamp_the_given_time_or_now(tmp_path):
 
 def test_a_round_with_no_run_started_writes_nothing(tmp_path):
     with pytest.raises(S.FeedbackSuperseded, match="no longer the current run"):
-        S.save_round(tmp_path, "r", {"round": 1}, network_fingerprint=NET)
+        S.save_round(tmp_path, "r", {"round": 1})
     with pytest.raises(S.FeedbackSuperseded, match="no longer the current run"):
         S.finish(tmp_path, "r", "converged", "v")
     assert not (tmp_path / "metadata.json").exists() or S.read(tmp_path) is None
@@ -400,14 +413,12 @@ def test_a_stored_log_without_its_rounds_list_takes_its_first_round(tmp_path):
             "feedback": {"run_id": "r", "status": "running"},
         },
     )
-    S.save_round(tmp_path, "r", {"round": 1}, network_fingerprint=NET)
-    S.save_round(
-        tmp_path, "r", {"round": 2, "plan": {"settled": True}}, network_fingerprint=NET
-    )
+    S.save_round(tmp_path, "r", {"round": 1})
+    S.save_round(tmp_path, "r", {"round": 2, "plan": {"settled": True}})
     assert [r["round"] for r in S.read(tmp_path)["rounds"]] == [1, 2]
 
 
-# ── GK B (112) Q1, Q2: an unsettled plan writes no record; a settled one stales downstream ──
+# ── GK A G2, G3 and GK B Q1, Q2: only a converged run becomes the planning record ──
 
 
 def _chain(d):
@@ -425,73 +436,96 @@ def _status(d) -> dict:
     }
 
 
-def _row(k, status):
-    return {
-        "round": k,
-        "plan": {"status": status, "settled": status == "converged", "run_id": "inner"},
-        "held": {},
-    }
+def _records(d) -> dict:
+    return (
+        _meta(d).get(study_chain.META_KEY, {}).get("records", {})
+        if (d / "metadata.json").exists()
+        else {}
+    )
 
 
-@pytest.mark.parametrize("status", ["not_converged", "unresolved"])
+GROWING = ("dispatch", lambda p, s: _ok(cuts={"p_floor_mw": float(s["round"])}))
+REFUSING = ("ram", lambda p, s: _ok(derates={"gt1": 1.5}))
+UNKNOWN = ("ram", lambda p, s: _ok(derates={"nope": 0.5}))
+
+
 @pytest.mark.parametrize("earlier", [True, False])
-def test_an_unsettled_round_writes_its_log_row_and_no_record(tmp_path, status, earlier):
+@pytest.mark.parametrize(
+    "checks, status",
+    [
+        # Round 1's plan settles and its check tightens a cut; the budget ends not converged.
+        ([GROWING], "not_converged"),
+        # A refused proposal leaves its check unjudged: never converged (GK A G2).
+        ([REFUSING, DISPATCH], "not_converged"),
+        ([UNKNOWN, DISPATCH], "not_converged"),
+    ],
+)
+def test_a_run_that_does_not_converge_leaves_the_planning_record_as_it_was(
+    tmp_path, earlier, checks, status
+):
     if earlier:
         _chain(tmp_path)
-    before = _meta(tmp_path)[study_chain.META_KEY]["records"] if earlier else {}
-    states = _status(tmp_path)
-    S.start(tmp_path, "r")
-    assert S.save_round(tmp_path, "r", _row(1, status), network_fingerprint=NET) is None
-    stored = _meta(tmp_path)[study_chain.META_KEY]
-    assert stored["records"] == before  # byte-equal, or still absent
-    assert (
-        "planning" in stored["records"]
-        if earlier
-        else "planning" not in stored["records"]
+    before, states = _records(tmp_path), _status(tmp_path)
+    out = S.run_and_persist(
+        tmp_path, "run-1", _driver(checks, max_rounds=2), network_fingerprint=NET
     )
-    (logged,) = stored["feedback"]["rounds"]
-    assert logged["round"] == 1 and logged["record"] is None
-    assert logged["plan"]["status"] == status
-    assert _status(tmp_path) == states  # downstream exactly as it was
+    assert out["status"] == status and out["saved"]
+    assert out["rounds"][0]["plan"]["settled"]
+    assert _records(tmp_path) == before  # byte-equal, or still absent
+    assert _status(tmp_path) == states  # every stage exactly as it was
+    log = S.read(tmp_path)
+    assert log["status"] == status and "record" not in log
 
 
-def test_an_unsettled_round_is_refused_once_written_and_after_a_takeover(tmp_path):
-    S.start(tmp_path, "r")
-    S.save_round(tmp_path, "r", _row(1, "unresolved"), network_fingerprint=NET)
-    with pytest.raises(S.FeedbackSuperseded, match="already written"):
-        S.save_round(tmp_path, "r", _row(1, "unresolved"), network_fingerprint=NET)
-    S.start(tmp_path, "r2")
-    with pytest.raises(S.FeedbackSuperseded):
-        S.save_round(tmp_path, "r", _row(2, "unresolved"), network_fingerprint=NET)
-    assert S.read(tmp_path)["rounds"] == []
+def test_a_refused_proposal_is_named_as_why_the_round_did_not_judge(tmp_path):
+    out = S.run_and_persist(
+        tmp_path, "r", _driver([REFUSING, DISPATCH]), network_fingerprint=NET
+    )
+    assert (
+        "ram could not evaluate its refused proposal (derate of gt1" in out["verdict"]
+    )
+    assert out["rounds"][0]["checks"]["ram"]["not_evaluated"] == [
+        "its refused proposal (derate of gt1 must be from 0 to 1, not 1.5)"
+    ]
 
 
-def test_a_settled_round_stales_the_downstream_records(tmp_path):
+def test_a_converged_run_stales_the_downstream_records(tmp_path):
     _chain(tmp_path)
     assert _status(tmp_path)["dispatch"] == ("done", "fresh")
-    S.start(tmp_path, "r")
-    rec = S.save_round(tmp_path, "r", _row(1, "converged"), network_fingerprint=NET)
+    out = S.run_and_persist(
+        tmp_path, "r", _driver([RAM, DISPATCH]), network_fingerprint=NET
+    )
     states = _status(tmp_path)
-    assert rec is not None and states["planning"] == ("done", "fresh")
+    assert out["status"] == "converged" and states["planning"] == ("done", "fresh")
     for stage in ("dispatch", "dynamics", "report"):
         assert states[stage][0] == "out_of_date", (stage, states[stage])
     for stage in ("inputs", "load", "time_base", "ram"):
         assert states[stage] == ("done", "fresh"), stage
 
 
-def test_a_run_that_ends_unsettled_never_shows_its_plan_as_planning(tmp_path):
-    _chain(tmp_path)
-    shown = _meta(tmp_path)[study_chain.META_KEY]["records"]["planning"]
-    unsettled = {**_plan(100.0), "status": "not_converged", "verdict": "not converged"}
-    out = S.run_and_persist(
-        tmp_path,
-        "run-1",
-        _driver([DISPATCH], plans=[unsettled]),
-        network_fingerprint=NET,
+def test_a_converged_end_is_refused_when_the_last_round_changed_under_it(
+    tmp_path, monkeypatch
+):
+    S.start(tmp_path, "r")
+    S.save_round(tmp_path, "r", {"round": 1})
+    real = study_chain.record_stage
+
+    def racing(*a, **kw):
+        S.save_round(tmp_path, "r", {"round": 2})  # another write lands first
+        return real(*a, **kw)
+
+    monkeypatch.setattr(study_chain, "record_stage", racing)
+    with pytest.raises(S.FeedbackSuperseded, match="last round changed"):
+        S.finish(tmp_path, "r", "converged", "v")
+    assert "planning" not in _records(tmp_path)
+
+
+def test_a_converged_run_logs_the_checks_it_names_as_not_run(tmp_path):
+    def dispatch(p, s):
+        return _ok(not_run=["campus_flow"])
+
+    S.run_and_persist(
+        tmp_path, "r", _driver([("dispatch", dispatch)]), network_fingerprint=NET
     )
-    assert out["status"] == "not_converged" and out["saved"] == [1]
-    stored = _meta(tmp_path)[study_chain.META_KEY]
-    # The earlier plan is the one shown; no feedback#run-1 artefact reads as planning's result.
-    assert stored["records"]["planning"] == shown
-    assert stored["feedback"]["status"] == "not_converged"
-    assert [r["record"] for r in stored["feedback"]["rounds"]] == [None]
+    log = S.read(tmp_path)
+    assert log["status"] == "converged" and log["not_run"] == ["campus_flow"]

@@ -258,9 +258,9 @@ NO_CAMPUS = {
     ],
 )
 def test_the_dispatch_check_reads_the_plans_final_forward_checks(
-    checks, ok, evaluated, cuts, not_evaluated
+    tmp_path, checks, ok, evaluated, cuts, not_evaluated
 ):
-    _, t = _template(Sizing())
+    _, t = _template(Sizing(), storage_dir=tmp_path)
     t.inner = {"final": {"checks": checks}, "committed_basis": "project"}
     out = t.dispatch({}, {"round": 1})
     assert (out["ok"], out["evaluated"], out["cuts"]) == (ok, evaluated, cuts)
@@ -313,3 +313,25 @@ def test_a_refused_firm_floor_is_named_as_not_evaluated(monkeypatch, refused, ex
     _, t = _template(Sizing())
     out = t.ram({}, {"round": 1})
     assert out.get("not_evaluated") == expect and "firm" not in out
+
+
+@pytest.mark.parametrize(
+    "where", ["no folder", "campus file", "unreadable campus file", "broken link"]
+)
+def test_a_campus_check_is_due_unless_the_project_has_no_campus_file(tmp_path, where):
+    """GK A G1: "not run" holds only when the folder is known and has no campus file."""
+    from services.campus_electrical_service import CAMPUS_FILE
+
+    campus = tmp_path / CAMPUS_FILE
+    if where == "campus file":
+        campus.write_text("buses: []\n")
+    elif where == "unreadable campus file":
+        campus.write_bytes(b"\xff\xfe not yaml")
+        campus.chmod(0)
+    elif where == "broken link":
+        campus.symlink_to(tmp_path / "gone.yaml")
+    _, t = _template(Sizing(), storage_dir=None if where == "no folder" else tmp_path)
+    t.inner = {"final": {"checks": [NO_CAMPUS]}, "committed_basis": "project"}
+    out = t.dispatch({}, {"round": 1})
+    assert out["not_run"] == []
+    assert out["not_evaluated"] == ["campus_flow (needs a campus model)"]

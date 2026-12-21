@@ -252,10 +252,11 @@ def run_feedback(
     on_round=None,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict:
-    """Run the outer loop (module docstring). Returns ``{"status", "verdict", "rounds", "saved", "cuts",
+    """Run the outer loop (module docstring). Returns ``{"status", "verdict", "not_run", "rounds", "saved", "cuts",
     "firm", "derates", "sources", "refused", "warnings", "seconds"}``: ``rounds`` are the finished rounds,
     ``saved`` the round numbers ``on_round`` took without raising, ``sources`` the provenance of every value in
-    force (``{"cuts": {key: source}, "firm": source, "derates": {target: source}}``)."""
+    force (``{"cuts": {key: source}, "firm": source, "derates": {target: source}}``), ``not_run`` the checks a
+    converged run names as not applicable (empty otherwise)."""
     budget = _rounds(max_rounds)
     limit_s = _budget_s(budget_s)
     checks = list(checks or ())
@@ -271,10 +272,11 @@ def run_feedback(
     warnings: list[str] = []
     t0 = clock()
 
-    def done(status, verdict):
+    def done(status, verdict, not_run=()):
         return {
             "status": status,
             "verdict": verdict,
+            "not_run": list(not_run),
             "rounds": rounds,
             "saved": saved,
             "cuts": dict(cuts),
@@ -381,6 +383,7 @@ def run_feedback(
                     "source": source,
                 }
             old = dict(derates)
+            n_refused = len(refused)
             for target in sorted(
                 _merge_derates(
                     derates,
@@ -398,6 +401,10 @@ def run_feedback(
                     "to": derates[target],
                     "source": source,
                 }
+            # A proposal refused this round leaves its check unjudged: it never reads converged (GK A G2).
+            c["not_evaluated"] += [
+                f"its refused proposal ({r['reason']})" for r in refused[n_refused:]
+            ]
         row.update(checks=results, added=added, seconds=clock() - t)
         prev = rounds[-1] if rounds else None
         if prev is not None:
@@ -435,6 +442,7 @@ def run_feedback(
                     CONVERGED,
                     f"converged in round {k}"
                     + (f" (checks not run: {', '.join(not_run)})" if not_run else ""),
+                    not_run,
                 )
             return done(
                 NOT_CONVERGED,
