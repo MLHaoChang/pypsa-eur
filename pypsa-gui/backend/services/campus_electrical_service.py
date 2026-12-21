@@ -559,6 +559,8 @@ def _ssti_screens(run: Path, profile: str, profile_dirs) -> None:
                         "clearance_hz": out.clearance_hz,
                         **cited(out.subsync_clearance), "notes": list(out.subsync.notes)},
             "label": ss.LABEL}
+    if out.bands:  # DC study-chain 08: only with torsional modes, so a campus without them keeps its bytes
+        meta["bands"] = out.bands
     (run / SSTI_SCREENS_META).write_text(json.dumps(meta))
 
 

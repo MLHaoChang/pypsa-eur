@@ -202,7 +202,9 @@ def test_settings_default_is_what_the_run_stored(stored):
     path, n = stored
     assert V.state_view(path, n, RAMP, timezone=None)[
         "settings"
-    ] == SmoothingSettings().model_dump(mode="json")
+    ] == SmoothingSettings().model_dump(
+        mode="json", exclude={"torsional_shaping"}
+    )  # DC 08: stored only with bands
 
 
 def test_a_ramp_that_still_matches_reads_current_and_echoes_the_ramp_as_run(stored):

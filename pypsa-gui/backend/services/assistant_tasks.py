@@ -501,10 +501,14 @@ def _view(task, fresh=False, current=None):
     for entry, s in zip(out["steps"], task["steps"]):
         if s["status"] == "completed" and not _verified(s):
             entry["verified"] = False
+        if s.get("reopened"):
+            entry["reopened"] = s["reopened"]  # site-scene issue 13: why this step is offered again
         if isinstance(s.get("card"), dict):
             entry["card"] = s["card"]  # issue 07 B3a: what a step-by-step engine card shows
         if (s.get("job") or {}).get("cases"):
             entry["cases"] = s["job"]["cases"]  # LC-17: each case's outcome and a failed one's cause
+    if task.get("ended"):
+        out["ended"] = task["ended"]  # site-scene issue 13: a typed end and its next step
     brief = task.get("brief")
     if task.get("run"):
         out["run"] = _run_view(task)
@@ -1231,6 +1235,8 @@ def _own_previews(task):
         args = (step["result"].get("apply_with") or {}).get("args") or {}
         if isinstance(args, dict) and isinstance(args.get("site_id"), str) and isinstance(args.get("proposal_id"), str):
             out.append((step["id"], args["site_id"], args["proposal_id"]))
+    # Site-scene issue 13 (GK B P2): a denied card's preview whose cancel did not take.
+    out.extend(tuple(p) for p in task.get("stale_previews", []))
     return out
 
 
@@ -1265,9 +1271,7 @@ def cancel_task(task_id: str) -> dict:
             task["status"] = "cancelled"
             if task.get("run"):
                 task["run"]["status"] = "cancelled"
-            for step in task["steps"]:
-                if step.get("job", {}).get("continuation") in ("armed", "due"):
-                    step["job"]["continuation"] = "withdrawn"  # never after a cancel
+            _withdraw_continuations(task)
             _save(path, task)
             if task.get("run"):
                 from services import run_envelope
@@ -1283,6 +1287,12 @@ def cancel_task(task_id: str) -> dict:
     if failed:
         view["previews_not_cancelled"] = failed
     return view
+
+
+def _withdraw_continuations(task):
+    for step in task["steps"]:
+        if step.get("job", {}).get("continuation") in ("armed", "due"):
+            step["job"]["continuation"] = "withdrawn"  # never after a cancel
 
 
 def _abort_engines(task):
@@ -1377,6 +1387,102 @@ def continue_at_card(session, task_id):
         _advance_run(path)  # inputs edited during the pause: the input gate is checked again first
         _wake(path)
     return f"Continue to the {card} card (plan: {task['title']})"
+
+
+# Site-scene issue 13: the typed reasons a denied apply card leaves on the plan (GK B P1, P4, P5).
+REOPENED_APPLY_DENIED = "apply_card_denied"          # the prepare step, reopened
+ENDED_APPLY_DENIED = "apply_card_denied"             # path (b): no prepare step to reopen
+ENDED_APPLY_DENIED_LIMIT = "apply_card_denied_limit"  # path (b): the reopen cap is spent
+REOPEN_MAX = 2  # reopens per prepare step; the next Deny ends the plan
+_ENDED_NEXT = {
+    ENDED_APPLY_DENIED: "The user denied the 3D site apply card and this plan has no prepare step "
+                        "to offer again. Tell the user; a new plan with a fresh site_scene_prepare goes on.",
+    ENDED_APPLY_DENIED_LIMIT: "The user denied the 3D site apply card again; this plan ended. Ask the "
+                              "user what to change before starting a new plan with a fresh site_scene_prepare.",
+}
+_STEP_ATTEMPT_FIELDS = ("result", "attempt_id", "session_id", "error", "error_kind", "receipt",
+                        "write_outcome", "verified", "claim")
+
+
+def reopen_prepare_after_denied_apply(session, args, preview_live=False):
+    """Site-scene issue 13 (GK B option a): a Deny on the plan's own `site_scene_apply` card has
+    cancelled its preview (issue 11), so the plan re-offers the one prepare step its refs name: a
+    fresh preview, then, past the COP-1 boundary pause, a new card. When that step cannot be
+    reopened (no single completed prepare step behind the refs, or REOPEN_MAX spent) the plan ends
+    with a typed reason and a next step instead (path b): it never waits on a dead card.
+
+    A card that is not the plan's next apply step, an ended plan or a harness run (whose profiles
+    never list the apply, `run_profiles.load`) is left as it is. `preview_live`: the Deny's own
+    cancel did not take, so the old preview is kept, privately, for cancel_task and the plan's end.
+    Returns the reopened step's id, the end reason, or None."""
+    task_id = getattr(session, "task_id", None)
+    if not task_id:
+        return None
+    previews = []
+    with _LOCK:
+        try:
+            path, task = _read(task_id)
+        except HTTPException:
+            return None
+        if task.get("run") or task["status"] in _ENDED_TASK:
+            return None
+        step = _next(task)
+        if step is None or step["tool"] != SCENE_APPLY or step["status"] != "pending":
+            return None
+        try:
+            expected = _resolve(step["args"], task["steps"])
+        except HTTPException:
+            return None
+        if not _same_args(SCENE_APPLY, expected, args):
+            return None  # another card than this plan's apply
+        match = _REF.fullmatch(str(step["args"].get("proposal_id", "")))
+        prep = next((s for s in task["steps"] if match and s["id"] == match[1]), None)
+        if prep is None or prep["tool"] != SCENE_PREPARE or prep["status"] != "completed":
+            reason = ENDED_APPLY_DENIED
+        elif len(prep.get("reopens", [])) >= REOPEN_MAX:
+            reason = ENDED_APPLY_DENIED_LIMIT
+        else:
+            if preview_live:
+                task.setdefault("stale_previews", []).append([prep["id"], args.get("site_id"), args.get("proposal_id")])
+            prep.setdefault("reopens", []).append(
+                {"reason": REOPENED_APPLY_DENIED, "attempt_id": prep.get("attempt_id"), "at": time.time()})
+            for field in _STEP_ATTEMPT_FIELDS:
+                prep.pop(field, None)
+            prep["status"], prep["reopened"] = "pending", REOPENED_APPLY_DENIED
+            task["status"] = "ready"
+            task.pop("pause", None)
+            _save(path, task)
+            return prep["id"]
+        project_uuid = (RUN_CONTEXT.get() or PyPSAService.get_active_context()).project_uuid
+        previews = _own_previews(task)
+        task["status"] = "cancelled"
+        task["ended"] = {"reason": reason, "next": _ENDED_NEXT[reason]}
+        _withdraw_continuations(task)  # as cancel_task: nothing continues an ended plan
+        _save(path, task)  # an ended task lets go of its chats (`_release_sessions`)
+    # Outside the task lock, as in cancel_task: the scene cancel takes its own locks.
+    _cancel_previews(previews, project_uuid)
+    return reason
+
+
+def _drop_cancelled_stale(task_id, stale, failed):
+    """Site-scene issue 13 (GK B P2): a kept preview leaves the plan's list only once its cancel
+    took; the rest stay kept, for cancel_task or the plan's next step, never in the view. A failed
+    read here is logged, and the ids stay kept."""
+    done = [p for p in stale if p[0] not in failed]
+    if not done:
+        return
+    try:
+        with _LOCK:
+            path, task = _read(task_id)
+            kept = [p for p in task.get("stale_previews", []) if p not in done]
+            if kept:
+                task["stale_previews"] = kept
+            else:
+                task.pop("stale_previews", None)
+            _save(path, task)
+    except Exception:  # noqa: BLE001 — the step is already settled; cancel_task retries the kept ids
+        logging.getLogger(__name__).warning("plan %s: a cancelled preview is still listed as kept",
+                                            task_id, exc_info=True)
 
 
 def resolve_task_step(task_id: str, outcome: str, result: dict | None = None) -> dict:
@@ -2062,7 +2168,14 @@ def finish_step(ticket, result=None, error=None, error_kind=None, outcome=None):
         if task["status"] != "cancelled":
             task["status"] = "needs_review" if step["status"] == "uncertain" else "completed" if _done(task) else "ready"
             _pause_at_boundary(task, step)
+        # Site-scene issue 13 (GK B P2): the plan's next settled step, at the latest its end, tries
+        # again to cancel a denied card's preview whose own cancel did not take.
+        stale = list(task.get("stale_previews") or [])
+        if stale:
+            stale_project = (RUN_CONTEXT.get() or PyPSAService.get_active_context()).project_uuid
         _save(path, task)
+    if stale:
+        _drop_cancelled_stale(ticket[0], stale, _cancel_previews([tuple(p) for p in stale], stale_project))
     if task.get("run"):
         _advance_run(path)
         with _LOCK:
