@@ -657,3 +657,19 @@ def test_a_stop_during_a_plan_that_settles_still_stops_before_the_checks():
         and out["verdict"] == "stopped during round 1's plan"
         and out["rounds"] == []
     )
+
+
+def test_a_failed_or_unsettled_plan_quotes_its_own_verdict():
+    out = F.run_feedback(
+        lambda s: {"status": "failed", "verdict": "solver said no"},
+        [("x", lambda p, s: _ok())],
+    )
+    assert out["verdict"] == "failed: round 1 plan failed (solver said no)"
+    out = F.run_feedback(
+        lambda s: _plan(status="unresolved", verdict="needs an EMT study"),
+        [("x", lambda p, s: _ok())],
+    )
+    assert (
+        out["verdict"]
+        == "not converged: round 1's plan reads unresolved (needs an EMT study)"
+    )
