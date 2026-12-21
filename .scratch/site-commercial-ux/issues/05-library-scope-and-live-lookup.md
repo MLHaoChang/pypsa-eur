@@ -172,3 +172,30 @@ PR4c is split into three PRs (PR-SIZE-1; plan §12): PR4c1, the tool; PR4c2, adm
 - Loading and error-with-retry states, no selection while loading; 409 `live_fetch_settings_moved` reloads.
 - UX (58) at #3015: the audit table leaves out the stored `detail` text ("old -> new" is raw). Follow-up: the audit route returns before and after fields for `changed` rows, and the page words them ("From the deployment's ceiling to 80 requests and 100 MiB a day.", "Turned on."). Times read "2026-12-20 14:05" (#1327); a vitest holds every backend decision and reason code to a word.
 - Follow-up (GK B (110) at #3015): a super-admin with no org gets 409 `live_fetch_no_org` on `GET /api/admin/live-fetch`, so the page shows the error and the suspend switch is out of reach from the UI (the PUT `suspended` route itself takes no org).
+
+### 2026-12-21 L4 PR4c3: split, and the PR4c3a plan GO conditions V1–V14 (GK B (111))
+
+PR4c3 is split in two (PR-SIZE-1, GK B (111) GO A). PR4c3a (#3025) is the backend: the held values, `fetch_id` as the commercial apply's source, and the time from the fetch core (PR4c1 follow-up 4). PR4c3b is the two cards (UX (58) plan GO A with points 1–10), built on PR4c3a's result shape.
+
+- **V1:** one fetch applies once. A preview only peeks at the held values. The apply takes them under the store lock at the write step, after the card check and the preflight. Every refusal keeps the values, and a save that refuses or raises puts them back.
+- **V2:** every miss gives one byte-identical `live_fetch_values_gone` detail: unknown, expired, another chat, user, org or project, already applied, or no longer a member.
+- **V3:** scope comes from server state only: chat, user and org, plus the project. An entry cannot be used in another project of the same org. A missing id that was turned into the text "None" is no scope (Security at #3025).
+- **V4:**
+  - The HTTP route with a `fetch_id` and no chat refuses as gone.
+  - Both sources, or neither, refuses on both paths: on HTTP as a pydantic 422 with `type: invalid_edit_value`, on the chat path as the literal `error_kind`.
+- **V5:** the number is read again from the held quote. It must be the value's own item and period, in its unit, with a value equal to the parser's, or the call refuses with `live_fetch_values_disagree`.
+- **V6:** `fetched_at` and the held host come from the attempt's last `allowed` ledger row. Without that row, the time is null and nothing is held. A time without a zone is read as UTC, because SQLite drops the zone and the ledger writes only UTC.
+- **V7:** the bounds and `ORG_FLOOR` are those of the link store. Each entry holds at most 50 values and 300-character quotes.
+- **V8:** the path is stored redacted, with the query hashed, never raw.
+- **V9:** the edit card's digest binds the `fetch_id` and the sha256.
+- **V10:** the receipt reads back the same way as for an upload.
+- **V11:** error kinds are literal dicts.
+- **V12:** both docs are updated, and the mutant survivors are listed in the PR.
+- **V13:** the result's `values_total` and `refused_total` count before the size cap, pinned with literal values in the tests.
+- **V14:** the tool text claims only what the payload carries.
+
+Left for PR4c3b:
+- UX (58) points 1–10.
+- GK B (111) at #3025: the fetched-values card shows the final host from the held entry.
+
+Owner question, sent to the coordinator: ct/kWh values cannot be applied, because the commercial tariff units have no minor currency.
