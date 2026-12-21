@@ -1191,7 +1191,18 @@ waits for them), and only when
 the run's granted envelope has `research.allowed`: a run granted without it
 never researches.
 
-The turn's provider is `ResearchProvider(ReservingProvider(base))`; each send
+Open-web research is also gated per send (LG-21, `harness/providers/research_egress.py`):
+the deployment env `PYPSA_GUI_RESEARCH_OFF`, the super-admin
+`live_fetch_settings.research_suspended` and the org's
+`organizations.research_fetch_enabled` (off by default) are read before each
+send. A refusal makes no request, the step reads `switched_off` (kind
+`research_switched_off`, with its `switch_key`) and the run goes on. Each send
+carries the reviewed host list (`research_hosts.json`) as `allowed_domains`.
+Results whose final host is not exactly on it are dropped and named on the
+step (`off_list_hosts`). An attempt row and an outcome row go to
+`live_fetch_audit` (channel `research`).
+
+The turn's provider is `ResearchProvider(ReservingProvider(base), spec, hosts=, gate=)`; each send
 runs inside `send_reservation.research()`, so the reservation holds it under
 scope "research":
 web search and fetch are added to its requests only (never to a chat, L1 or L2

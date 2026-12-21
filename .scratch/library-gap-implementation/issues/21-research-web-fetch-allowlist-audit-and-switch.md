@@ -90,3 +90,15 @@ R3–R8 for PR-1, from GK B's plan GO (verbatim; R1 and R2 are superseded by the
 
 Slices: PR-0 (this branch) is the migration, models and ledger `channel`, with no behaviour change. PR-1 is the research allowlist, check points and audit rows, against the shape above, with a plan to GK B first. The research default (`research_fetch_enabled` off) is an open owner question (coordinator v100 relays the answer; no merge request until then), because it changes what a granted `eh_site` envelope does once PR-1 reads it.
 
+### GK B (112), 2026-12-21: R4 ruling for PR-1 (verbatim)
+
+> GK B (112) (took over from (111)) on LG-21 PR-1 R4: (A) is accepted, with these conditions.
+> A1. The docstring and PR body describe the residual by what the code holds: "pages on subdomains of a listed host can reach the model within the one vendor call". Say "institutional" only if the host list cannot be edited (no admin or org setting adds hosts). If it can be edited, drop the word.
+> A2. An off-list host is disclosed on the step's user-visible record (its notes or facts), not only in the audit row. Test: a stream with a foo.<listed> fetch shows the host on the step. In the same test, the page is absent from provider.fetched, from the fence, and from the next send's history, and record_source refuses a quote from it.
+> A3. A test where a host that only shares the suffix (e.g. evil-iea.org next to iea.org) is off-list. The exact-host filter must not do suffix matching.
+> Details:
+> - R3 params_json: OK as proposed.
+> - audit_unavailable: fail closed is OK. Add a test that audit_key None refuses before any socket or vendor call.
+> - Error kind: test_tool_error_kind_manifest sees only `"error_kind": "<literal>"` dict literals. A kind raised only as SendRefused("research_switched_off") / exc.kind makes the fragment read stale (GK B (100)). Make sure the kind appears as a literal in an error dict on the path the fragment declares, and run the manifest test and ChatPanel.manifest.test.tsx. If the fragment's surface is "banner", add TOOL_ERROR_BANNER_KINDS and KIND_COPY in the same PR.
+> Each switch_key value gets its own refusal test.
+

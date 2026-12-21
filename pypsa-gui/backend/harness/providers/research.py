@@ -10,12 +10,16 @@ word leaves `harness/providers`.
 - `web_research(profile)` says whether a profile's provider can search: only
   the Anthropic wire at its own endpoint. Any other wire, or a custom
   endpoint, is `None`, and the research step is `not_available`.
-- `ResearchProvider(inner, spec)` wraps the turn's provider (GK B: around the
+- `ResearchProvider(inner, spec, hosts=, gate=)` wraps the turn's provider (GK B: around the
   reservation wrapper, `Research(Reserving(base))`, so a reservation bounds
   the final request): it appends the server tools to every request of the
   turn, as provider-run tools (`type`, no input schema, a `max_uses`), and
   keeps every page fetched in this turn as a `FetchedSource`. A send the
   reservation refuses for the research cap sets `cap_reached`.
+  LG-21: every send first reads the switches and writes an attempt row
+  (`research_egress.Gate`), carries the reviewed host list as both tools'
+  `allowed_domains`, and drops every result whose final URL's host is not
+  exactly on it (`on_list`); see `research_egress` for the residual.
 - Search results carry no readable page text, so only a fetched page can
   verify a quote (`services.source_ledger.verify`).
 """
@@ -99,6 +103,23 @@ def _host(url: Any) -> str | None:
     return research_egress.host_of(url)
 
 
+# The result shapes a vendor reports for a failed fetch or search: kept as
+# they are (no page, no URL). Any other unknown shape is dropped (fail closed).
+_FETCH_ERRORS = frozenset({"web_fetch_tool_result_error", "web_fetch_tool_error"})
+_SEARCH_ERRORS = frozenset({"web_search_tool_result_error", "web_search_tool_error"})
+
+
+def _judge(url: Any, hosts: Any, kept: set[str], dropped: set[str]) -> bool:
+    """True when `url`'s canonical host is exactly on `hosts` (no suffix or
+    subdomain match); records the host in `kept` or `dropped`."""
+    host = _host(url)
+    if hosts.allows(host):
+        kept.add(host)
+        return True
+    dropped.add(host or "(unreadable)")
+    return False
+
+
 def on_list(
     blocks: list[dict[str, Any]], hosts: Any
 ) -> tuple[list[dict[str, Any]], set[str], set[str]]:
@@ -114,27 +135,33 @@ def on_list(
             out.append(block)
             continue
         kind = block.get("type")
+        content = block.get("content")
         if kind == "web_fetch_tool_result":
-            result = block.get("content")
-            if isinstance(result, dict) and result.get("type") == "web_fetch_result":
-                host = _host(result.get("url"))
-                if not hosts.allows(host):
-                    dropped.add(host or "(unreadable)")
+            shape = content.get("type") if isinstance(content, dict) else None
+            if shape == "web_fetch_result":
+                if not _judge(content.get("url"), hosts, kept_hosts, dropped):
                     continue
-                kept_hosts.add(host)
-        elif kind == "web_search_tool_result" and isinstance(
-            block.get("content"), list
-        ):
-            items = []
-            for item in block["content"]:
-                if isinstance(item, dict) and item.get("type") == "web_search_result":
-                    host = _host(item.get("url"))
-                    if not hosts.allows(host):
-                        dropped.add(host or "(unreadable)")
+            elif shape not in _FETCH_ERRORS:
+                dropped.add("(unknown)")
+                continue
+        elif kind == "web_search_tool_result":
+            if isinstance(content, list):
+                items = []
+                for item in content:
+                    if (
+                        not isinstance(item, dict)
+                        or item.get("type") != "web_search_result"
+                    ):
+                        dropped.add("(unknown)")
                         continue
-                    kept_hosts.add(host)
-                items.append(item)
-            block = {**block, "content": items}
+                    if _judge(item.get("url"), hosts, kept_hosts, dropped):
+                        items.append(item)
+                block = {**block, "content": items}
+            elif not (
+                isinstance(content, dict) and content.get("type") in _SEARCH_ERRORS
+            ):
+                dropped.add("(unknown)")
+                continue
         out.append(block)
     return out, kept_hosts, dropped
 
@@ -370,7 +397,8 @@ class ResearchProvider:
         self.usage: list[dict[str, int]] = []
         self.cap_reached = False
         self.refused: str | None = None  # the reservation's refusal reason, if any
-        self.audit_failed = False  # an outcome row did not commit
+        self.audit_failed = False  # an outcome row did not commit: no more sends
+        self.off_list: set[str] = set()  # hosts dropped by the exact-host filter
 
     def stream(self, request: LLMRequest) -> Iterator[LLMEvent]:
         from harness import send_reservation
@@ -378,18 +406,23 @@ class ResearchProvider:
 
         # LG-21 (GK B R5, R6): the switches, then the attempt row, before
         # every send; either refusing means no provider request.
-        key = (
-            research_egress.NO_HOSTS
-            if not getattr(self._hosts, "hosts", None)
-            else None
-        )
-        if key is None and self._gate is None:
+        if not getattr(self._hosts, "hosts", None):
+            key = research_egress.NO_HOSTS
+        elif self._gate is None or self.audit_failed:
+            # No gate, or an earlier outcome row did not commit: no more sends.
             key = research_egress.AUDIT_UNAVAILABLE
-        if key is None:
+        else:
             key = self._gate.check()
-        audit = getattr(self._gate, "audit", None)
         if key is None:
-            try:
+            fenced = fenced_messages(list(request.messages), self.fetched, self._hosts)
+            request = dataclasses.replace(
+                request,
+                tools=list(request.tools)
+                + server_tools(request.model, self._spec, self._hosts),
+                **({"messages": fenced} if fenced is not None else {}),
+            )
+            audit = self._gate.audit
+            try:  # the attempt row, last thing before the request
                 audit.attempt()
             except Exception:  # noqa: BLE001 - AuditFailed: no row, no send
                 key = research_egress.AUDIT_UNAVAILABLE
@@ -399,13 +432,6 @@ class ResearchProvider:
             raise send_reservation.SendRefused(
                 research_egress.REFUSED, f"research is switched off ({key})"
             )
-        fenced = fenced_messages(list(request.messages), self.fetched, self._hosts)
-        request = dataclasses.replace(
-            request,
-            tools=list(request.tools)
-            + server_tools(request.model, self._spec, self._hosts),
-            **({"messages": fenced} if fenced is not None else {}),
-        )
         seen: set[str] = set()
         off: set[str] = set()
         counts = {"fetch": 0, "search": 0}
@@ -455,6 +481,7 @@ class ResearchProvider:
             reason = type(exc).__name__
             raise
         finally:
+            self.off_list |= off
             try:
                 audit.outcome(
                     decision,

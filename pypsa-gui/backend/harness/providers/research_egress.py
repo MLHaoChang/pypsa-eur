@@ -6,16 +6,19 @@ Open-web research egress: the host list, the switches and the audit rows
 - **Hosts.** `research_hosts.json` is a reviewed list of exact canonical
   hosts. It goes to the vendor as `allowed_domains` on both server tools, and
   every fetched page and search result whose final URL's canonical host is
-  not on it is dropped after the stream (`ResearchProvider`). The vendor's
-  filter also admits subdomains of a listed host, and runs inside its own
-  call: a page on such a subdomain can reach the model within that one call.
-  It never becomes a source, never enters the fence or a later send, and its
-  host is named in the audit row (GK B R4, residual (A)).
+  not exactly on it (no suffix or subdomain match) is dropped after the
+  stream (`ResearchProvider`). Residual (GK B R4 (A)): the vendor's filter
+  admits subdomains of a listed host and runs inside its own call, so pages
+  on subdomains of a listed host can reach the model within the one vendor
+  call. Such a page never becomes a source, never enters the fence or a
+  later send, and its host is named on the step and in the audit row.
 - **Switches** (`refusal`), read fresh at every send in this order: the
   deployment env `PYPSA_GUI_RESEARCH_OFF`, the deployment runtime suspend
   `live_fetch_settings.research_suspended`, the org's
   `organizations.research_fetch_enabled` (migration 0019, off by default).
-  Anything unreadable refuses.
+  An unreadable switch refuses. No `live_fetch_settings` row reads as not
+  suspended, as for live lookup: the row exists only once a super-admin
+  has set a switch.
 - **Audit** (`Audit`): an attempt row before each send (a failed write
   refuses the send) and an outcome row on every path after it, on
   `live_fetch_audit` with channel `research`. Rows hold hosts and counts,
@@ -176,7 +179,7 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return None
 
 
-def _capped(hosts: Iterable[str]) -> list[str]:
+def capped(hosts: Iterable[str]) -> list[str]:
     return [h[:HOST_CHARS] for h in sorted(set(hosts))[:LIST_CAP]]
 
 
@@ -242,9 +245,9 @@ class Audit:
             reason=reason,
             params={
                 "cap_eur": self.cap_eur,
-                "hosts": _capped(hosts),
+                "hosts": capped(hosts),
                 "host_total": len(hosts),
-                "off_list_hosts": _capped(off_list),
+                "off_list_hosts": capped(off_list),
                 "off_list_total": len(off_list),
                 "fetch_count": int(fetch_count),
                 "search_count": int(search_count),
@@ -287,7 +290,8 @@ def gate_for(
     audit key leaves the gate refusing (`no_hosts`, `audit_unavailable`)."""
     from services.library import live_fetch_ledger as ledger
 
-    env = dict(os.environ if env is None else env)
+    # The live environment, not a copy: the env switch is read at every send.
+    env = os.environ if env is None else env
     org_id = org_of(task.get("project_id"), sessions)
     missing = None
     try:

@@ -410,6 +410,14 @@ def research_turn(
         lease=lease,
         turn=turn.turn_id,
         fetched=[f.public() for f in provider.fetched],
+        # GK B (112) A2: an off-list host is named on the step, not only in
+        # the audit row; and a failed outcome row is said here too.
+        **(
+            {"off_list_hosts": research_egress.capped(provider.off_list)}
+            if provider.off_list
+            else {}
+        ),
+        **({"audit_failed": True} if provider.audit_failed else {}),
         **(
             {"kind": "research_cap_reached"}
             if status == "cap_reached"

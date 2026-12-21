@@ -828,3 +828,307 @@ def test_a_mid_turn_flip_notes_the_switch_key(research_run, mdb, monkeypatch):
         "org_disabled",
     )
     assert [r.decision for r in _rows(mdb, org)] == ["attempt", "allowed", "refused"]
+
+
+# ── GK B (112) conditions, review fixes and mutant gaps ─────────────────────
+
+
+def test_each_switch_key_literal_is_pinned():
+    """The UI and the audit read these strings; a typo must fail here."""
+    assert (
+        egress.DEPLOYMENT_OFF,
+        egress.DEPLOYMENT_SUSPENDED,
+        egress.ORG_UNRESOLVED,
+        egress.ORG_DISABLED,
+        egress.SWITCH_UNREADABLE,
+        egress.AUDIT_UNAVAILABLE,
+        egress.NO_HOSTS,
+        egress.REFUSED,
+        egress.OFF_ENV,
+        egress.CHANNEL,
+        egress.VENDOR,
+    ) == (
+        "deployment_off",
+        "deployment_suspended",
+        "org_unresolved",
+        "org_disabled",
+        "switch_unreadable",
+        "audit_unavailable",
+        "no_hosts",
+        "research_switched_off",
+        "PYPSA_GUI_RESEARCH_OFF",
+        "research",
+        "anthropic",
+    )
+
+
+def _broken():
+    raise RuntimeError("db down")
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "deployment_off",
+        "deployment_suspended",
+        "org_unresolved",
+        "org_disabled",
+        "switch_unreadable",
+        "no_hosts",
+        "audit_unavailable",
+    ],
+)
+def test_each_switch_key_refuses_the_turn_with_no_request(
+    research_run, mdb, monkeypatch, tmp_path, key
+):
+    """Each refusal on its own: no provider request, the step names the key,
+    and (where a row can be written) one refused row carries it."""
+    task, path, _ = research_run
+    org = _org(mdb, research=key != "org_disabled")
+    project = str(_project(mdb, org))
+    env, sessions, hosts_path = dict(ENV), mdb, egress.HOSTS_FILE
+    if key == "deployment_off":
+        env[egress.OFF_ENV] = "1"
+    elif key == "deployment_suspended":
+        _suspend(mdb, True)
+    elif key == "org_unresolved":
+        project = str(uuid.uuid4())
+    elif key == "switch_unreadable":
+        sessions = _broken
+    elif key == "no_hosts":
+        hosts_path = tmp_path / "none.json"
+    elif key == "audit_unavailable":
+        env = {"SECRET_KEY": "s" * 40}
+    real = egress.gate_for
+    monkeypatch.setattr(
+        egress,
+        "gate_for",
+        lambda t, **kw: real(
+            {**t, "project_id": project},
+            **{**kw, "env": env, "sessions": sessions, "hosts_path": hosts_path},
+        ),
+    )
+    inner = Inner()
+    out = _turn(path, task, base_provider=inner)
+    assert out["status"] == "switched_off" and inner.requests == []
+    step = json.loads(path.read_text())["run"]["research"]["steps"][-1]
+    assert (step["kind"], step["switch_key"]) == ("research_switched_off", key)
+    rows = [(r.decision, r.switch_key) for r in _rows(mdb, org)]
+    if key in ("switch_unreadable", "audit_unavailable", "org_unresolved"):
+        assert rows == []  # no database, no key, or no org to file the row under
+    else:
+        assert rows == [("refused", key)]
+
+
+def test_the_env_switch_is_read_at_each_send(mdb, unsuspended, monkeypatch):
+    """Review finding 3: gate_for keeps the live environment, not a copy."""
+    org = _org(mdb, research=True)
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv(egress.OFF_ENV, raising=False)
+    gate, hosts = _gate(mdb, org, env=None)
+    assert gate.missing is None
+    inner = Inner()
+    provider = capability.ResearchProvider(
+        inner, capability.SPEC, hosts=hosts, gate=gate
+    )
+    list(provider.stream(_request()))
+    monkeypatch.setenv(egress.OFF_ENV, "1")
+    with pytest.raises(SendRefused):
+        list(provider.stream(_request()))
+    assert len(inner.requests) == 1 and provider.switch_key == "deployment_off"
+
+
+def test_a_request_that_fails_to_build_writes_no_attempt(monkeypatch):
+    """Review finding 1: the attempt row is the last step before the request,
+    so nothing left half-written when building the request raises."""
+    log = []
+
+    def boom(*a, **k):
+        raise RuntimeError("build")
+
+    monkeypatch.setattr(capability, "fenced_messages", boom)
+    provider = capability.ResearchProvider(
+        Inner(log=log),
+        capability.SPEC,
+        hosts=_hosts(),
+        gate=FlipGate(None, audit=LogAudit(log)),
+    )
+    with pytest.raises(RuntimeError):
+        list(provider.stream(_request()))
+    assert log == []
+
+
+def test_a_failed_outcome_row_stops_the_next_send():
+    """Review finding 2: a send whose outcome row did not commit is the last."""
+
+    class FailingOutcome(LogAudit):
+        def outcome(self, decision, **fields):
+            raise ledger.AuditFailed("x")
+
+    log = []
+    inner = Inner()
+    provider = capability.ResearchProvider(
+        inner,
+        capability.SPEC,
+        hosts=_hosts(),
+        gate=FlipGate(None, None, audit=FailingOutcome(log)),
+    )
+    list(provider.stream(_request()))
+    assert provider.audit_failed is True
+    with pytest.raises(SendRefused):
+        list(provider.stream(_request()))
+    assert len(inner.requests) == 1 and provider.switch_key == "audit_unavailable"
+
+
+def test_no_hosts_wins_over_no_gate():
+    provider = capability.ResearchProvider(
+        Inner(), capability.SPEC, hosts=None, gate=None
+    )
+    with pytest.raises(SendRefused):
+        list(provider.stream(_request()))
+    assert provider.switch_key == "no_hosts"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://evilwww.iea.org/x",  # shares the suffix only
+        "https://evil-www.iea.org/x",
+        "https://www.iea.org.evil.example/x",  # listed host as a prefix
+        "https://iea.org/x",  # the parent of a listed host
+        "https://sub.www.iea.org/x",  # a subdomain
+    ],
+)
+def test_the_filter_never_matches_a_suffix_prefix_parent_or_subdomain(url):
+    """GK B (112) A3: exact canonical host only."""
+    kept, seen, dropped = capability.on_list([fetch_block(url)], _hosts())
+    assert kept == [] and seen == set() and dropped == {egress.host_of(url)}
+
+
+def test_the_filter_keeps_error_shapes_and_drops_unknown_ones():
+    errors = [
+        {
+            "type": "web_fetch_tool_result",
+            "content": {"type": "web_fetch_tool_result_error", "error_code": "x"},
+        },
+        {
+            "type": "web_search_tool_result",
+            "content": {"type": "web_search_tool_result_error", "error_code": "x"},
+        },
+    ]
+    kept, seen, dropped = capability.on_list(errors, _hosts())
+    assert kept == errors and seen == set() and dropped == set()
+    unknown = [
+        {
+            "type": "web_fetch_tool_result",
+            "content": {"type": "web_fetch_result_v2", "url": "https://x.example"},
+        },
+        {"type": "web_fetch_tool_result", "content": None},
+        {"type": "web_search_tool_result", "content": "text"},
+        {
+            "type": "web_search_tool_result",
+            "content": ["str", {"type": "other", "url": f"https://{LISTED}"}],
+        },
+    ]
+    kept, seen, dropped = capability.on_list(unknown, _hosts())
+    assert [b["content"] for b in kept] == [[]] and dropped == {"(unknown)"}
+    kept, _, dropped = capability.on_list([fetch_block("no url at all")], _hosts())
+    assert kept == [] and dropped == {"(unreadable)"}
+    assert capability.on_list(None, _hosts()) == ([], set(), set())
+    assert capability.on_list(["raw", 3], _hosts()) == (["raw", 3], set(), set())
+
+
+def test_non_dict_and_missing_blocks_count_nothing():
+    log = []
+    inner = Inner(blocks=["raw"])
+    provider = capability.ResearchProvider(
+        inner, capability.SPEC, hosts=_hosts(), gate=FlipGate(None, audit=LogAudit(log))
+    )
+    events = list(provider.stream(_request()))
+    assert events[-1].blocks == ["raw"]
+    assert (log[-1][2]["fetch_count"], log[-1][2]["search_count"]) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"version": 1, "hosts": ["www.iea.org"]}',
+        '{"version": "v", "hosts": "www.iea.org"}',
+        '{"version": "v", "hosts": ["*.iea.org"]}',
+    ],
+)
+def test_more_malformed_lists_refuse(tmp_path, raw):
+    path = tmp_path / "h.json"
+    path.write_text(raw)
+    with pytest.raises(egress.HostsRefused):
+        egress.load_hosts(path)
+
+
+def test_a_single_bad_entry_names_itself(tmp_path):
+    path = tmp_path / "h.json"
+    path.write_text(json.dumps({"version": "v", "hosts": ["WWW.IEA.ORG"]}))
+    with pytest.raises(egress.HostsRefused, match="not canonical"):
+        egress.load_hosts(path)
+    path.write_text(json.dumps({"version": "v", "hosts": ["10.0.0.1"]}))
+    with pytest.raises(egress.HostsRefused, match="bad host entry"):
+        egress.load_hosts(path)
+
+
+def test_an_outcome_without_an_attempt_writes_nothing(mdb, unsuspended):
+    org = _org(mdb, research=True)
+    gate, _ = _gate(mdb, org)
+    gate.audit.outcome("allowed", hosts={LISTED})
+    assert _rows(mdb, org) == []
+
+
+def test_capped_lists_are_sorted_and_cut():
+    hosts = {f"h{i}.example" for i in range(9, -1, -1)} | {"z" * 300}
+    out = egress.capped(hosts)
+    assert out == sorted(hosts)[: egress.LIST_CAP]
+    assert egress.capped(["z" * 300]) == ["z" * egress.HOST_CHARS]
+
+
+def test_an_off_list_host_is_named_on_the_step_and_its_quote_never_verifies(
+    research_run, mdb
+):
+    """GK B (112) A2, end to end through a research turn: a fetch from a
+    subdomain of a listed host is named on the step, is not a fetched
+    source, is absent from the next send, and record_source cannot verify a
+    quote from it."""
+    from services import chat_tools
+    from tests.test_harness_research import PAGE, Scripted, proposal
+    from tests.test_harness_research import fetch_block as page_block
+
+    task, path, bind = research_run
+    org = _org(mdb, research=True)
+    bind(org)
+    url = f"https://sub.{LISTED}/tariff"
+    row = {
+        "type": "tool_use",
+        "id": "tu-row",
+        "name": "record_source",
+        "input": {
+            k: v
+            for k, v in proposal(gap="import_tariff", url=url).items()
+            if k != "title"
+        },
+    }
+    provider = Scripted([page_block(url), row], [{"type": "text", "text": "Done."}])
+    chat_tools.set_acting_user(json.loads(path.read_text())["owner_id"])
+    try:
+        out = _turn(path, task, base_provider=provider)
+    finally:
+        chat_tools.set_acting_user(None)
+    first, second = provider.requests
+    assert PAGE not in json.dumps(second.messages)
+    step = json.loads(path.read_text())["run"]["research"]["steps"][-1]
+    assert step["off_list_hosts"] == [f"sub.{LISTED}"]
+    assert step["fetched"] == []
+    assert [(r["verification"], r["verification_reason"]) for r in out["rows"]] == [
+        ("unverified", "url_not_fetched")
+    ]
+    params = json.loads(_rows(mdb, org)[1].params_json)
+    assert (
+        params["off_list_hosts"] == [f"sub.{LISTED}"] and params["off_list_total"] == 1
+    )
