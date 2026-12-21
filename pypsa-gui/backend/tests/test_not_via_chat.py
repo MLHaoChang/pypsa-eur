@@ -110,6 +110,7 @@ def test_the_issue_rows_are_declared():
         'stop_study_before_switch': ('out of chat', None),  # te 59 item 3 (not_via_chat.d/)
         'fmeca_workbook': ('manual', None),  # DC chain 38 (not_via_chat.d/): get_fmeca links it
         'live_lookup_admin': ('out of chat', None),  # SCU 05 L4 PR4c2 (not_via_chat.d/): plan §2
+        'entsoe_fetch_switches': ('out of chat', None),  # LG-22 (not_via_chat.d/): the org and deployment switches
         'common_cause_groups': ('manual', 'results'),  # DC chain 72 (not_via_chat.d/); the Expert editor in the FMEA view
         'maintenance_windows': ('manual', 'results'),  # DC chain 72 PR 2a (not_via_chat.d/); the editor lands with PR 2c
         'dc_power_quality_check': ('unbuilt', None),  # DC chain 46b (not_via_chat.d/)

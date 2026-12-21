@@ -1,0 +1,17 @@
+{
+ "entries": [
+  {
+   "id": "entsoe_fetch_switches",
+   "title": "Turn the ENTSO-E day-ahead fetch on or off for an organization or the instance",
+   "disposition": "out of chat",
+   "reason": "The ENTSO-E fetch switches are security settings, kept out of chat so no chat or fetched page can change them. An org admin changes the org's switch and a super-admin the instance's, outside chat.",
+   "page": "Admin settings",
+   "panel": null,
+   "keywords": ["entsoe", "killswitch", "dayahead"],
+   "routes": [
+    ["PUT", "/api/market-prices/org-switch"],
+    ["PUT", "/api/market-prices/suspended"]
+   ]
+  }
+ ]
+}
