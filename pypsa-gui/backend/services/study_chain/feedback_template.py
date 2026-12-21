@@ -114,7 +114,7 @@ class Template:
     def plan(self, state: Mapping) -> dict:
         k = state["round"]
         n = self.network.copy()
-        derates = state.get("derates") or {}
+        derates = state.get("derates")
         if derates:
             X.apply_derates(
                 n,
