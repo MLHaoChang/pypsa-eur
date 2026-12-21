@@ -38,6 +38,17 @@ it.each([['expert', 'Rating'], ['guided', 'Rating']] as const)('shows old → ne
   expect(postChatConfirm).toHaveBeenCalledWith('session-1', { token: 'token-1', decision: 'approve' })
 })
 
+it('the project token is bound, not shown (LG-17a)', () => {
+  const pending = useChatStore.getState().pending!
+  const token = 'a1b2c3d4e5f60718'
+  useChatStore.setState({ pending: { ...pending, edit_card: { ...card, project: token } } })
+  render(<ConfirmationCard />)
+  const rows = within(screen.getByRole('table', { name: 'Changes to apply' })).getAllByRole('row')
+  expect(rows).toHaveLength(3)
+  expect(document.body.textContent).not.toContain(token)
+  expect(document.body.textContent?.toLowerCase()).not.toContain('project')
+})
+
 it('a malformed card cannot be approved but can be denied', async () => {
   const pending = useChatStore.getState().pending!
   useChatStore.setState({ pending: { ...pending, edit_card: { ...card, rows: [] } } })

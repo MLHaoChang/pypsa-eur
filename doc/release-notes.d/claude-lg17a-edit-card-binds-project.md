@@ -1,0 +1,1 @@
+* Bug(pypsa-gui): An edit card applies only in the project it was shown for. A card from another project, from the assistant or the cost-reference panel, is refused even when the rows look the same, and nothing changes in the open project.
