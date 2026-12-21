@@ -269,7 +269,8 @@ def test_the_take_happens_at_the_write_step(held, monkeypatch):
     assert _stored() == before
 
 
-@pytest.mark.parametrize("miss", ["unknown", "expired", "chat", "user", "org", "project", "applied", "member"])
+@pytest.mark.parametrize("miss", ["unknown", "expired", "chat", "user", "org", "org_only", "project", "applied",
+                                  "member"])
 def test_every_miss_is_the_same_gone_detail(held, miss):
     from services import chat_tools
 
@@ -284,6 +285,8 @@ def test_every_miss_is_the_same_gone_detail(held, miss):
         chat_tools.set_acting_user(str(uuid.uuid4()))
     elif miss == "org":  # the chat moved to a project in another org
         held.active.org_id, held.active.project_uuid = str(uuid.uuid4()), str(uuid.uuid4())
+    elif miss == "org_only":  # the same project id under another org
+        held.active.org_id = str(uuid.uuid4())
     elif miss == "project":  # another project of the same org: bound to the project too
         held.active.project_uuid = str(uuid.uuid4())
     elif miss == "applied":
@@ -317,6 +320,12 @@ def test_a_model_value_text_or_unit_that_differs_from_the_held_value_refuses(hel
     assert p["cells"] == [] and p["unmapped"][0]["kind"] == "ambiguous_value"
     # The same quote read in another unit than the parser validated refuses outright.
     d = _gone(lambda: DC.plan_active(_args(citations=[{**PEAK, "unit": "EUR/kWh"}])))
+    assert d["error_kind"] == "live_fetch_values_disagree"
+    # The right number and unit onto another period, or another item, refuses.
+    d = _gone(lambda: DC.plan_active(_args(citations=[{**PEAK, "field": "periods[offpeak].rate"}])))
+    assert d["error_kind"] == "live_fetch_values_disagree"
+    held.store.put("f4", held.scope, PROJ, source=SOURCE, values=[{**VALUES[0], "item_id": "other"}])
+    d = _gone(lambda: DC.plan_active(_args(fetch_id="f4")))
     assert d["error_kind"] == "live_fetch_values_disagree"
     # A PPA price from a live tariff value refuses too.
     d = _gone(lambda: DC.plan_active(_args(citations=[{**PEAK, "target": "ppa", "entity": "ppa1",

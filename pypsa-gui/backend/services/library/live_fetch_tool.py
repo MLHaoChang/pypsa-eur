@@ -497,27 +497,29 @@ def _audit_links_capped(ctx, doc: lf.Document, dropped: int, key: bytes) -> None
         raise _http(ledger.AUDIT_FAILED) from None
 
 
-def _fetched_at(doc: lf.Document, host) -> str | None:
-    """When the fetch core finished the body: the created_at of this attempt's
-    last `allowed` row, whose host is the final host (PR4c1 follow-up 4,
-    GK B (111) V6). None on any doubt; then nothing is held for an apply."""
+def _fetched_at(doc: lf.Document) -> tuple[str, str] | None:
+    """(time, host) of this attempt's last `allowed` row: when the fetch core finished
+    the body, and the final host after any redirect (PR4c1 follow-up 4, GK B (111) V6).
+    None on any doubt; then nothing is held for an apply."""
     try:
         rows = [
             r
             for r in ledger.rows_for_attempt(doc.attempt_id, SESSIONS)
             if r.decision == "allowed"
         ]
-        if not rows or rows[-1].host != host.host:
+        if not rows or not rows[-1].host:
             return None
         at = rows[-1].created_at
-        if at.tzinfo is None:  # SQLite drops the zone: stored as UTC (ledger._now)
+        if (
+            at.tzinfo is None
+        ):  # SQLite drops the zone; the ledger writes UTC only (_now)
             at = at.replace(tzinfo=UTC)
-        return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), rows[-1].host
     except Exception:  # noqa: BLE001 - an unreadable time is no time
         return None
 
 
-def _hold(ctx, doc: lf.Document, host, kept, fetched_at: str) -> bool:
+def _hold(ctx, doc: lf.Document, host, kept, when: tuple[str, str], fmt) -> bool:
     """Put the parent-validated values in the server store for the apply (V8:
     the path redacted, the query hashed, as the fetch core gave it)."""
     try:
@@ -526,12 +528,12 @@ def _hold(ctx, doc: lf.Document, host, kept, fetched_at: str) -> bool:
             _scope(ctx),
             str(ctx.project_id or ""),
             source={
-                "host": host.host,
+                "host": when[1],
                 "operator": host.operator,
                 "path": _shown_path_of_redacted(doc.url),
                 "sha256": doc.sha256,
-                "fetched_at": fetched_at,
-                "format": _fmt(doc.content_type),
+                "fetched_at": when[0],
+                "format": fmt,
             },
             values=[
                 {
@@ -557,8 +559,9 @@ def _payload(ctx, doc, host, parsed, allow, key) -> dict:
     # the parent already holds the child to these (_rules_match), this is the last gate.
     pairs = {(r.item_id, r.period) for r in host.profile.rules}
     kept = [v for v in parsed.values if (v.item_id, v.period) in pairs]
-    fetched_at = _fetched_at(doc, host)
-    held = fetched_at is not None and _hold(ctx, doc, host, kept, fetched_at)
+    when = _fetched_at(doc)
+    fetched_at = when[0] if when else None
+    held = when is not None and _hold(ctx, doc, host, kept, when, parsed.meta.format)
     values = [
         {
             "page": i + 1 if held and i < values_store.MAX_VALUES else None,

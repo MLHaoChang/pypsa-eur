@@ -492,11 +492,13 @@ def _origin(src: dict) -> dict:
 
 
 def _agree(held: dict, exact: Decimal, target: str, slot: dict, c: dict) -> None:
-    """V5: a live value is written only as the parser's parent validated it: a tariff item in the
-    same unit, and the number read again from the held quote, in that unit, equal to the held value
+    """V5: a live value is written only as the parser's parent validated it: onto its own tariff
+    item and period (`entity` = item_id, `field` = periods[<period>].rate), in the same unit, and the number read again from the held quote, in that unit, equal to the held value
     (so a unit the model names differently, or another number in the quote, cannot slip in).
     Else the whole call refuses and neither value is taken."""
-    same = (target == "tariff" and slot["unit_label"] == UNIT_LABELS.get(held["unit"])
+    same = (target == "tariff" and c.get("entity") == held["item_id"]
+            and c.get("field") == f"periods[{held['period']}].rate"
+            and slot["unit_label"] == UNIT_LABELS.get(held["unit"])
             and abs(exact - Decimal(repr(float(held["value"])))) <= Decimal("1e-9") * max(Decimal(1), abs(exact)))
     if not same:
         raise HTTPException(409, {"error_kind": "live_fetch_values_disagree",
