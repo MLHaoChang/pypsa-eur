@@ -101,7 +101,7 @@ def _fork_view(db: DBSession, idx: dict, fork: dict, base_id: str) -> dict:
         probe = study_chain.network_probe(row.name, project_registry.registry_key(row))
         state = BC.comparison_state(fork_dir, row.name, probe)
     out["chain"] = state
-    overrides, problem = B.read_overrides(fork_dir)
+    overrides, problem = B.read_overrides(fork_dir, B.SCENARIO_READ_KEYS)
     out["overrides"] = overrides if overrides is not None else fork["overrides"]
     out["overrides_problem"] = problem
     out["result"] = BC.read_result(fork_dir)

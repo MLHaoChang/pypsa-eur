@@ -76,8 +76,11 @@ OVERRIDE_KEYS = (STRESS_MEMBER, LOAD_GROWTH, FUEL_PRICE, AVAILABILITY_TARGET)
 #: (``services/study_chain/mix.py``), which a scenario bundle never accepts.
 MIX_META_KEY = "mix_comparison"
 CANDIDATE_MIX = "candidate_mix"
-#: Every key a fork's override block may hold when it is READ.
-READ_KEYS = OVERRIDE_KEYS + (CANDIDATE_MIX,)
+#: Every key a fork's override block may hold when it is READ, by family
+#: (GK A A5): a scenario-bundle fork never reads a candidate mix, as on master.
+SCENARIO_READ_KEYS = OVERRIDE_KEYS
+MIX_READ_KEYS = (CANDIDATE_MIX,)
+READ_KEYS = SCENARIO_READ_KEYS + MIX_READ_KEYS
 #: The index noun per index key, for the index's own problems.
 _INDEX_NOUN = {META_KEY: "scenario bundle", MIX_META_KEY: "mix comparison"}
 
@@ -164,9 +167,13 @@ def validate_overrides(raw: Any, members: Iterable[str] | None) -> dict:
     return {k: raw[k] for k in OVERRIDE_KEYS if k in raw}
 
 
-def read_overrides(project_dir) -> tuple[dict | None, str | None]:
+def read_overrides(
+    project_dir, keys: tuple[str, ...] = READ_KEYS
+) -> tuple[dict | None, str | None]:
     """(overrides, problem) of a project. ``({}, None)`` for a project that is
-    not a bundle fork. A block that is there but invalid is a named problem,
+    not a bundle fork. ``keys``: the keys the reading family accepts
+    (``SCENARIO_READ_KEYS``, ``MIX_READ_KEYS``); the default, both, is for
+    reads that do not apply the block (the ledger). A block that is there but invalid is a named problem,
     never read as no overrides (MARKER-UNREADABLE-1). The member is checked
     when the block is written, not here: a member a later sidecar edit
     removed is a run-time refusal, and the ledger still reads it."""
@@ -179,12 +186,12 @@ def read_overrides(project_dir) -> tuple[dict | None, str | None]:
         return {}, None
     found = [
         p
-        for p in override_problems(raw, None, READ_KEYS)
+        for p in override_problems(raw, None, keys)
         if not p.startswith("stress_member cannot")
     ]
     if found:
         return None, "the scenario overrides cannot be read: " + "; ".join(found)
-    return {k: raw[k] for k in READ_KEYS if k in raw}, None
+    return {k: raw[k] for k in keys if k in raw}, None
 
 
 def override_rows(overrides: Mapping[str, Any]) -> list[dict]:
@@ -333,6 +340,17 @@ def ledger_for(project_dir, ledger: list | None) -> tuple[list | None, str | Non
             r
             for r in out
             if not (isinstance(r, Mapping) and r.get("key") == STRESS_INPUTS)
+        ] + [row]
+    if CANDIDATE_MIX in overrides:
+        from services.study_chain import mix as M
+
+        row, problem = M.classes_row(project_dir)
+        if row is None:
+            return None, problem
+        out = [
+            r
+            for r in out
+            if not (isinstance(r, Mapping) and r.get("key") == M.CLASSES_KEY)
         ] + [row]
     return out, None
 

@@ -474,14 +474,20 @@ STAGE_RUNNERS: dict[str, Callable[[StageRun], None]] = {
 
 
 def run_fork(
-    fork_dir, fork_name: str, run_id: str, stop_event: threading.Event, *, solve=None
+    fork_dir,
+    fork_name: str,
+    run_id: str,
+    stop_event: threading.Event,
+    *,
+    solve=None,
+    read_keys: tuple[str, ...] = B.SCENARIO_READ_KEYS,
 ) -> list[str]:
     """Run the chain on one fork (module docstring); the run notes."""
     from services import ic_sensitivity as ics
     from services import study_chain
     from services.provenance_graph import runs
 
-    overrides, problem = B.read_overrides(fork_dir)
+    overrides, problem = B.read_overrides(fork_dir, read_keys)
     if overrides is None:
         raise StepRefused(problem or "the scenario overrides cannot be read")
     try:

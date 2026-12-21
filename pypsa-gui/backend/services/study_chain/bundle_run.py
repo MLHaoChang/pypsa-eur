@@ -116,6 +116,8 @@ class Family:
     blocks: Callable[[Any, Any, str], list[dict]]
     #: ``(raw, base_dir) -> overrides`` for one fork's edit.
     validate: Callable[[Any, Any], dict]
+    #: The override keys a fork of this family is read with (GK A A5).
+    read_keys: tuple[str, ...]
 
 
 def _bundle_blocks(forks_raw: Any, base_dir, base_name: str) -> list[dict]:
@@ -163,6 +165,7 @@ SCENARIO = Family(
     describe=lambda slot, ov: f"Scenario bundle future {slot}: {_summary(ov)}",
     blocks=_bundle_blocks,
     validate=lambda raw, base_dir: B.validate_overrides(raw, B.member_ids(base_dir)),
+    read_keys=B.SCENARIO_READ_KEYS,
 )
 MIX = Family(
     meta_key=B.MIX_META_KEY,
@@ -179,6 +182,7 @@ MIX = Family(
     describe=_mix_describe,
     blocks=_mix_blocks,
     validate=_mix_validate,
+    read_keys=B.MIX_READ_KEYS,
 )
 FAMILIES = (SCENARIO, MIX)
 _BY_KIND = {f.kind: f for f in FAMILIES}
@@ -447,7 +451,7 @@ def set_overrides(db, base_row, slot: int, raw: Any, fam: Family = SCENARIO) -> 
                 409,
             )
         fork_dir = project_registry.project_dir(row)
-        own, problem = B.read_overrides(fork_dir)
+        own, problem = B.read_overrides(fork_dir, fam.read_keys)
         if problem:  # unreadable is never overwritten (GK B 4, GK B (83) 3)
             raise B.BundleError(
                 f"{fam.code}_unreadable",
@@ -811,7 +815,14 @@ def run_queued(job, stop_event: threading.Event, *, solve=None) -> str:
         return "failed"
     _set_step(base_dir, bid, rid, slot, fam, status="running", job_id=str(job.id))
     try:
-        notes = run_fork(job.storage_dir, job.project_id, rid, stop_event, solve=solve)
+        notes = run_fork(
+            job.storage_dir,
+            job.project_id,
+            rid,
+            stop_event,
+            solve=solve,
+            read_keys=fam.read_keys,
+        )
     except StepAborted:
         _set_step(base_dir, bid, rid, slot, fam, status="stopped")
         return "aborted"

@@ -465,7 +465,7 @@ def _refusal(made, **kw):
 
 
 def test_overrides_that_cannot_be_read_without_a_problem_are_refused(made, monkeypatch):
-    monkeypatch.setattr(B, "read_overrides", lambda d: (None, None))
+    monkeypatch.setattr(B, "read_overrides", lambda d, *keys: (None, None))
     assert _refusal(made) == "the scenario overrides cannot be read"
 
 

@@ -89,9 +89,9 @@ def test_unbuilt_store_removes_its_fixed_links():
 # ── 2: a dedicated Store goes with the held Link that fed it ──────────────
 
 
-def _gas_link_to_far_store(n, *, far_load=False):
+def _gas_link_to_far_store(n, *, far_load=False, e_nom=0.0):
     n.add("Bus", "far", carrier="gas")
-    n.add("Store", "fs", bus="far", carrier="gas", e_nom=10.0, e_nom_extendable=False)
+    n.add("Store", "fs", bus="far", carrier="gas", e_nom=e_nom, e_nom_extendable=False)
     if far_load:
         n.add("Load", "far_load", bus="far", p_set=1.0)
     n.add(
@@ -113,6 +113,15 @@ def test_held_link_takes_its_dedicated_store_and_bus():
     assert "fs" not in n.stores.index
     assert "far" not in n.buses.index
     assert {"ocgt", "fs", "far"} <= M.removed_names(n)
+
+
+def test_held_link_leaves_a_built_store_and_its_bus():
+    # GK A (64) A1: a Store with energy built is fixed, never cascaded.
+    n = _gas_link_to_far_store(_net(), e_nom=10.0)
+    M.apply_mix(n, M.FC_PV_BESS)
+    assert "ocgt" not in n.links.index
+    assert "fs" in n.stores.index and "far" in n.buses.index
+    assert M.removed_names(n) == {"ocgt"}
 
 
 def test_bus_with_a_load_keeps_its_store():

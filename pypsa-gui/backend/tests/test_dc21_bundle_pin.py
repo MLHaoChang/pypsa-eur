@@ -384,7 +384,11 @@ def test_a_killed_worker_mid_chain_never_leaves_a_family_running(family, monkeyp
     monkeypatch.setitem(BC.STAGE_RUNNERS, "planning", killed)
     with pytest.raises(SystemExit):
         BC.run_fork(
-            family.dirs[0], family.idx["forks"][0]["name"], "r9", threading.Event()
+            family.dirs[0],
+            family.idx["forks"][0]["name"],
+            "r9",
+            threading.Event(),
+            read_keys=family.fam.read_keys,
         )
     assert gate.is_set()
     monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: None)

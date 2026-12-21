@@ -621,6 +621,9 @@ BEST_MIX = "best_mix"
 #: a tie is never a chain of near-ties).
 SIG_FIGS = 6
 NOT_JUDGED = "availability not judged"
+#: A None criterion sorts after every value and is flagged on its row (M8).
+NO_CO2 = "CO2 not known"
+NO_CFE = "CFE not known"
 #: The Pareto flag of a row; it never feeds the rank.
 DOMINATED, UNDOMINATED, NOT_COMPARED = "dominated", "undominated", "not_compared"
 _FIGURE_KEYS = ("availability", "co2_t_per_yr", "cfe")
@@ -730,6 +733,16 @@ def _dominates(a: dict, b: dict) -> bool:
     return all(ge) and any(gt)
 
 
+def _flags(f: dict) -> list[str]:
+    """A row's flags: availability not judged, and each None criterion (M8)."""
+    flags = [] if f["judged_availability"] else [NOT_JUDGED]
+    if _v(f, "co2_t_per_yr") is None:
+        flags.append(NO_CO2)
+    if _v(f, "cfe") is None:
+        flags.append(NO_CFE)
+    return flags
+
+
 def _complete(f: dict) -> bool:
     return f["cost"] is not None and all(_v(f, k) is not None for k in _FIGURE_KEYS)
 
@@ -764,10 +777,17 @@ def rank_mixes(figures: list[dict]) -> dict:
             pareto = DOMINATED
         else:
             pareto = UNDOMINATED
-        flags = [] if f["judged_availability"] else [NOT_JUDGED]
-        rows.append({**f, "rank": rank_no, "pareto": pareto, "flags": flags})
+        rows.append({**f, "rank": rank_no, "pareto": pareto, "flags": _flags(f)})
     meeting = [r for r in rows if r["meets_target"]]
     pick = meeting[0]["option_id"] if meeting else None
+    tied = [r for r in meeting[1:] if r["rank"] == meeting[0]["rank"]]
+    tie = None
+    if tied:
+        first, *rest = _names([meeting[0], *tied])
+        tie = (
+            f"{first} is tied with {', '.join(rest)}; the pick goes to the "
+            "first by option id."
+        )
     if pick is None:
         no_pick = (
             "No mix meets the availability target, so none is recommended. Not meeting it: "
@@ -792,6 +812,7 @@ def rank_mixes(figures: list[dict]) -> dict:
         "judged": len(have),
         "recommended": pick,
         "no_pick_reason": no_pick,
+        "tie": tie,
         "rows": rows
         + [
             {**f, "rank": None, "pareto": NOT_COMPARED, "flags": [NOT_JUDGED]}

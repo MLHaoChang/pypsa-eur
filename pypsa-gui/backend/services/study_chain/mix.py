@@ -103,7 +103,12 @@ def technology_problem(value: Any) -> str | None:
     """Why ``value`` cannot be written to the ``TECHNOLOGY`` column, None when
     it can: blank clears it, otherwise it must be a ``TECHNOLOGY_CLASS`` key.
     Every write path (PUT, bulk edit, chat tools) runs this one check."""
-    text = _text(value).strip()
+    raw = _text(value)
+    text = raw.strip()
+    if text != raw:
+        return f"technology '{raw}' has spaces around it; write it as '{text}'" + (
+            ", or leave it blank" if text else " (blank clears it)"
+        )
     if not text or text in TECHNOLOGY_CLASS:
         return None
     return (
@@ -257,7 +262,7 @@ def _text(v: Any) -> str:
 def class_of(component: str, row: Mapping) -> str | None:
     """The asset's class from what it is (module docstring), None when it
     has none."""
-    tech = _text(row.get(TECHNOLOGY))
+    tech = _text(row.get(TECHNOLOGY)).strip()
     if tech:
         return TECHNOLOGY_CLASS.get(tech)
     return CARRIER_CLASS.get((component, _text(row.get("carrier"))))
@@ -401,17 +406,46 @@ def _buses_of(n, cls: str, name: str) -> set[str]:
     }
 
 
-def _remove_whole(n, unbuilt: list[tuple[str, str]]) -> list[tuple[str, str]]:
+def _built(n, cls: str, name: str) -> bool:
+    """Whether ``name`` has something built: a Store's energy, a Link's power."""
+    if cls == "Store":
+        return float(n.stores.at[name, "e_nom"]) > 0
+    if cls == "Link":
+        return float(n.links.at[name, "p_nom"]) > 0
+    return False
+
+
+def _orphaned(n, left: list[tuple[str, str]], kept: set[tuple[str, str]]) -> bool:
+    """Whether what a removal leaves on a bus only served the removed assets:
+    nothing but Stores with nothing built and supply Generators, none kept by
+    role (GK A R1: a dedicated fuel bus goes with its supply)."""
+    return all(
+        cls in ("Store", "Generator")
+        and (cls, name) not in kept
+        and not _built(n, cls, name)
+        for cls, name in left
+    )
+
+
+def _remove_whole(
+    n, unbuilt: list[tuple[str, str]], kept: set[tuple[str, str]]
+) -> list[tuple[str, str]]:
     """Remove each unbuilt held candidate as a whole asset (GK A R1): a Store
-    takes its charger and discharger, and a bus the removed assets leave with
-    only Stores on it goes with those Stores. The removed (class, name) pairs,
-    in removal order, are also kept on ``n.meta[REMOVED_META]``."""
+    takes its own charger and discharger, and a bus the removed assets leave
+    with only unbuilt Stores and supply Generators on it goes with them. What
+    a role keeps (M4) or has something built is never swept. The removed
+    (class, name) pairs, in removal order, are also kept on
+    ``n.meta[REMOVED_META]``."""
     removed: list[tuple[str, str]] = []
     todo = list(unbuilt)
     for cls, name in unbuilt:
         if cls == "Store":
             todo += [
-                ("Link", lk) for lk in _store_links(n, name) if ("Link", lk) not in todo
+                ("Link", lk)
+                for lk in _store_links(n, name)
+                if ("Link", lk) not in todo
+                and ("Link", lk) not in kept
+                and not _built(n, "Link", lk)
             ]
     while todo:
         touched: set[str] = set()
@@ -428,9 +462,9 @@ def _remove_whole(n, unbuilt: list[tuple[str, str]]) -> list[tuple[str, str]]:
             if not left:
                 n.remove("Bus", bus)
                 removed.append(("Bus", bus))
-            elif all(c == "Store" for c, _ in left):
-                # Stores only the removed assets used: they go next pass,
-                # and their bus with them.
+            elif _orphaned(n, left, kept):
+                # Only the removed assets used them: they go next pass, and
+                # their bus with them.
                 todo += [p for p in left if p not in todo]
     if removed:
         n.meta = {**(n.meta or {}), REMOVED_META: [list(p) for p in removed]}
@@ -501,7 +535,7 @@ def apply_mix(n, mix: str) -> list[str]:
             # Nothing built: validation refuses both a fixed asset at 0 and an
             # extendable one capped at 0, so the private copy drops it.
             unbuilt.append((cls, name))
-    removed = _remove_whole(n, unbuilt)
+    removed = _remove_whole(n, unbuilt, kept)
     gone = {name for _, name in removed}
     fixed = [name for _, name in hold if name not in gone]
     notes = [
@@ -522,6 +556,60 @@ def apply_mix(n, mix: str) -> list[str]:
             "restricted mix (the gensets of the gas simple-cycle mix are gas gensets)"
         )
     return notes
+
+
+#: The ledger row pinning a mix fork's class assignment (GK A A4).
+CLASSES_KEY = "scenario/mix_classes"
+_CLASSES_CACHE: dict[tuple, str] = {}
+
+
+def class_assignment(n) -> dict[str, str | None]:
+    """``{"<class>:<name>": class}`` over ``n``'s extendable candidates: what
+    a mix holds or builds is decided by these, so a fork pins them."""
+    out: dict[str, str | None] = {}
+    for cls, attr, _size, flag, _low, _high in _FRAMES:
+        df = getattr(n, attr)
+        if df.empty or flag not in df.columns:
+            continue
+        for name in df.index[df[flag].astype(bool)]:
+            out[f"{cls}:{name}"] = class_of(cls, df.loc[name])
+    return out
+
+
+def classes_row(project_dir) -> tuple[dict | None, str | None]:
+    """(row, problem): the ledger row pinning a mix fork's class assignment
+    on its saved network, the one a run loads (``ic_sensitivity._load_saved``).
+    ``eh_technology`` stays out of the network fingerprint (M1c), so an edit
+    to it moves this row instead, and the fork's records read out of date
+    (GK A A4). Cached on the saved file's size and time."""
+    import pathlib
+
+    import pypsa
+
+    from harness.guards import fingerprint
+
+    path = pathlib.Path(project_dir) / "network.nc"
+    try:
+        st = path.stat()
+    except OSError:
+        return None, "the mix fork has no saved network"
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    value = _CLASSES_CACHE.get(key)
+    if value is None:
+        try:
+            n = pypsa.Network(str(path))
+        except Exception as exc:  # noqa: BLE001 - named, never read as fresh
+            return None, f"the mix fork's saved network cannot be read: {exc}"
+        value = fingerprint(class_assignment(n))
+        _CLASSES_CACHE.clear()  # one entry per fork read; never grows
+        _CLASSES_CACHE[key] = value
+    return {
+        "key": CLASSES_KEY,
+        "item": "Candidate technology classes",
+        "value": value,
+        "source": "eh_technology and carrier",
+        "provenance": "user",
+    }, None
 
 
 def offered(n) -> list[str]:
