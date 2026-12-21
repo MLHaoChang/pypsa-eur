@@ -613,6 +613,80 @@ def test_a_file_rewritten_with_its_mtime_kept_moves_the_digest(
     assert RD._campus_digest(project) != before
 
 
+@pytest.mark.parametrize("tab", TABS)
+@pytest.mark.parametrize("name", ["study", "gfm_settings", "freq_cuts"])
+def test_a_campus_file_removed_during_the_read_is_refused_409(
+    client, hub, baseline, monkeypatch, tab, name
+):
+    _campus_run(baseline[1])
+    path = _campus_file(_project(baseline[1]), name)
+    _touch(path)
+    _during_last_read(monkeypatch, tab, path.unlink)
+    response = _get(client, tab)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["error_kind"] == f"{tab}_run_changed"
+
+
+def _failing_read(monkeypatch, target, exc):
+    original = pathlib.Path.read_bytes
+
+    def read_bytes(self):
+        if self == target:
+            raise exc
+        return original(self)
+
+    monkeypatch.setattr(pathlib.Path, "read_bytes", read_bytes)
+
+
+def test_a_file_removed_between_listing_and_read_reads_as_absent(
+    client, hub, baseline, monkeypatch
+):
+    """GK B (111) hand-off: removed after it was listed, never a 500."""
+    from routers import results_displayed as RD
+
+    project = _project(baseline[1])
+    path = _campus_file(project, "gfm_settings")
+    _touch(path)
+    _failing_read(monkeypatch, path, FileNotFoundError(str(path)))
+    assert (str(path), None) in RD._campus_digest(project)[2]
+
+
+def test_a_run_folder_removed_while_listed_lists_no_outputs(
+    client, hub, baseline, monkeypatch
+):
+    from routers import results_displayed as RD
+
+    project = _project(baseline[1])
+    run = _campus_run(baseline[1])
+    _touch(run / ce.cs.GFM_SETTINGS_JSON)
+    original = pathlib.Path.iterdir
+
+    def iterdir(self):
+        if self == run:
+            raise FileNotFoundError(str(run))
+        return original(self)
+
+    monkeypatch.setattr(pathlib.Path, "iterdir", iterdir)
+    assert not any(p.parent == run for p in RD._campus_files(project))
+
+
+@pytest.mark.parametrize("tab", TABS)
+def test_an_unreadable_campus_file_is_served_never_500(
+    client, hub, baseline, monkeypatch, tab
+):
+    """A file that cannot be read stamps "unreadable" in both digests, so the
+    view is served (the part reading it reports itself), never a 500."""
+    from routers import results_displayed as RD
+
+    project = _project(baseline[1])
+    _campus_run(baseline[1])
+    path = _campus_file(project, "gfm_settings")
+    _touch(path)
+    _failing_read(monkeypatch, path, PermissionError(str(path)))
+    assert (str(path), "unreadable") in RD._campus_digest(project)[2]
+    assert _get(client, tab).status_code == 200
+
+
 def test_with_no_project_open_the_digest_names_none_as_empty(client, hub, baseline):
     """Probe for the mutant `project_uuid or ''` -> `project_uuid`: no open
     project reads as "", never the word "None"."""

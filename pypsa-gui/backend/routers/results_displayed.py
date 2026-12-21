@@ -782,7 +782,10 @@ def _campus_files(project) -> list:
     from services import project_registry
 
     run = ce.campus_dir(project) / "run"
-    outputs = sorted(p for p in run.iterdir() if p.is_file()) if run.is_dir() else []
+    try:
+        outputs = sorted(p for p in run.iterdir() if p.is_file())
+    except (FileNotFoundError, NotADirectoryError):  # no run, or removed while listed
+        outputs = []
     return [
         *ce._island_paths(project),
         cic._cuts_path(project),
@@ -795,11 +798,21 @@ def _campus_files(project) -> list:
 def _campus_digest(project):
     """The campus run these tabs read, as one comparable value (GK B S2): the
     open project, the campus freshness and each file the parts read
-    (`_campus_files`), by a sha256 of its bytes (None when absent)."""
+    (`_campus_files`), by a sha256 of its bytes (None when absent, "unreadable" when it
+    cannot be read)."""
     from services.pypsa_service import PyPSAService
 
     def content(path):
-        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+        # Absent (or removed while read) is None, so a removal during the
+        # read moves the digest (409); a file that cannot be read is
+        # "unreadable", which the part reading it reports, never a 500.
+        try:
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+        except FileNotFoundError:
+            return None
+        except OSError:
+            logger.exception("campus file could not be read: %s", path.name)
+            return "unreadable"
 
     return (
         str(PyPSAService.get_active_context().project_uuid or ""),
