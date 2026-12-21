@@ -267,6 +267,22 @@ function disclosure(r: ContingencyReadable, k: DisclosureKey): string {
   return r.disclosures[k] ?? r.scope[k] ?? `${DISCLOSURE_SUBJECT[k]}: ${NOT_RECORDED}`
 }
 
+/** The route's asset nouns (Unit, Battery, Grid link, Asset) in lower case, singular and plural. */
+const KIND_WORDS: Record<string, [string, string]> = {
+  Unit: ['unit', 'units'], Battery: ['battery', 'batteries'], 'Grid link': ['grid link', 'grid links'], Asset: ['asset', 'assets'],
+}
+
+/** The outaged assets grouped by kind, in first-seen order: the names first, the kind once in brackets
+ *  ("GT 1, GT 2 (units); Grid import (grid link)"), UX (57). */
+export function outagedGroups(outaged: { kind: string; name: string }[]): { names: string[]; kind: string }[] {
+  const groups = new Map<string, string[]>()
+  for (const o of outaged) groups.set(o.kind, [...(groups.get(o.kind) ?? []), o.name])
+  return [...groups].map(([kind, names]) => {
+    const [one, many] = KIND_WORDS[kind] ?? [kind.toLowerCase(), kind.toLowerCase()]
+    return { names, kind: names.length > 1 ? many : one }
+  })
+}
+
 function EventRow({ e, i, money }: { e: ContingencyEvent; i: number; money: (v: number | null) => string }) {
   const cell = 'text-right font-mono tabular-nums'
   const cut = showing(e.outaged.length, e.outaged_total, 'assets')
@@ -279,7 +295,13 @@ function EventRow({ e, i, money }: { e: ContingencyEvent; i: number; money: (v: 
       </td>
       <td className="py-0.5 pr-2 text-text">
         {e.outaged.length
-          ? e.outaged.map((o, j) => <span key={j}>{j ? ', ' : ''}{o.kind} <AssetName id={o.name} /></span>)
+          ? outagedGroups(e.outaged).map((g, j) => (
+            <span key={j}>
+              {j ? '; ' : ''}
+              {g.names.map((n, k) => <span key={k}>{k ? ', ' : ''}<AssetName id={n} /></span>)}
+              {` (${g.kind})`}
+            </span>
+          ))
           : 'None listed'}
         {cut && <span className="text-muted"> {cut}</span>}
       </td>

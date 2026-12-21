@@ -26,7 +26,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from services.solver.contingency_dispatch import META_KEY
+from services.solver.contingency_dispatch import HOURS_PER_YEAR, META_KEY
 
 TITLE = "Normal and emergency events"
 OFF = (
@@ -68,8 +68,13 @@ SENTENCES = {
     ),
     "normal_stage": "Normal operation is costed for the whole year; each event's cost is added on top.",
     "network": "Network flows are not modelled during an event; the site is treated as one node.",
-    "time_base": "Energy figures are over the run's {hours}modelled hours; they are per year only when that is 8,760 h.",
+    # Resolved by `_time_base` against the served time base (UX (57)): per year at 8,760 h, else over N hours.
+    "time_base": "Energy figures are over the run's modelled hours; they are per year only when that is 8,760 h.",
 }
+TIME_BASE_YEAR = "Energy figures are per year ({hours} modelled hours)."
+TIME_BASE_OTHER = (
+    "Energy figures are over the run's {hours} modelled hours, not a full year."
+)
 # What each not-modelled list holds, in plain words, after `contingency_dispatch.not_modelled`: every Store, and
 # every Link that `participants` leaves out, i.e. any link but an active grid import (batteries are dispatched).
 NOT_MODELLED_LABELS = {
@@ -200,22 +205,26 @@ def _scope(scope: Any, cut: _Cut) -> dict[str, Any]:
     return out
 
 
-def _hours(h: float | None) -> str:
-    """The time base for the sentence: "8,760 " for whole hours, "4,380.50 " otherwise, "" when unknown."""
+def _time_base(h: float | None) -> str:
+    """The time-base sentence resolved against the served base; the unresolved one when the base is unknown."""
     if h is None:
-        return ""
-    return f"{h:,.0f} " if float(h).is_integer() else f"{h:,.2f} "
+        return SENTENCES["time_base"]
+    hours = f"{h:,.0f}" if float(h).is_integer() else f"{h:,.2f}"
+    return (TIME_BASE_YEAR if h == HOURS_PER_YEAR else TIME_BASE_OTHER).format(
+        hours=hours
+    )
 
 
 def _disclosures(scope: Any, time_base_h: float | None) -> dict[str, str | None]:
     """The plain sentence for each stored text that is exactly the engine's; None for any other (P7)."""
     scope = scope if isinstance(scope, dict) else {}
-    return {
-        k: SENTENCES[k].format(hours=_hours(time_base_h))
-        if scope.get(k) == ENGINE_TEXTS[k]
-        else None
+    out = {
+        k: SENTENCES[k] if scope.get(k) == ENGINE_TEXTS[k] else None
         for k in SCOPE_TEXTS
     }
+    if out["time_base"] is not None:
+        out["time_base"] = _time_base(time_base_h)
+    return out
 
 
 def _not_modelled(scope: Any, cut: _Cut) -> list[dict[str, Any]]:

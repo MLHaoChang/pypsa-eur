@@ -77,15 +77,15 @@ describe('Normal and emergency events card', () => {
     expect(text(screen.getByTestId('contingency-total'))).toBe('€ 5.3 m')
     const row = screen.getByTestId('contingency-event-0')
     const cells = [...row.querySelectorAll('td')].map(c => text(c))
-    expect(cells).toEqual(['Grid loss', 'Grid link Import', '1', '8', '0.0913 %', '16 k', '0', 'Yes'])
-    expect(text(row)).toContain('Grid link Import')
+    expect(cells).toEqual(['Grid loss', 'Import (grid link)', '1', '8', '0.0913 %', '16 k', '0', 'Yes'])
+    expect(text(row)).toContain('Import (grid link)')
     expect(text(row)).toContain('0.0913 %')
     expect(text(row)).toMatch(/Yes$/)
     expect(text(screen.getByTestId('contingency-shortfall'))).toBe(
       'Expected shortfall: 0 MWh/yr · Critical energy served: 100 % · Value of lost load: € 10,000 per MWh')
     expect(text(screen.getByTestId('contingency-disclosure-network'))).toBe(
       'Network flows are not modelled during an event; the site is treated as one node.')
-    expect(text(screen.getByTestId('contingency-disclosure-time_base'))).toContain('8,760 modelled hours')
+    expect(text(screen.getByTestId('contingency-disclosure-time_base'))).toBe('Energy figures are per year (8,760 modelled hours).')
     // The engine's words never reach the page.
     expect(text(card)).not.toMatch(/voll|time_base|copper plate|stage 2|StorageUnit|Generator|not_modelled/i)
     for (const h of ['Frequency (per year)', 'Duration (h)', 'Share of the year (%)', 'Cost (€)',
@@ -257,6 +257,19 @@ describe('Normal and emergency events card', () => {
     renderIt()
     expect(text(await screen.findByTestId('contingency-shortfall'))).toContain('Expected shortfall: 4.6 MWh over 168 h')
     expect(screen.getByText('Expected shortfall (MWh over 168 h)')).toBeTruthy()
+  })
+
+  it('names the outaged assets first and each kind once, in brackets', async () => {
+    api.get.mockResolvedValue(payload(p => {
+      p.events[0].outaged = [
+        ...[1, 2, 3].map(i => ({ kind: 'Unit', name: `GT ${i}` })),
+        { kind: 'Grid link', name: 'grid_import' }, { kind: 'Battery', name: 'BESS A' },
+      ]
+      p.events[0].outaged_total = 5
+    }))
+    renderIt()
+    const cell = (await screen.findByTestId('contingency-event-0')).querySelectorAll('td')[1]
+    expect(text(cell as HTMLElement)).toBe('GT 1, GT 2, GT 3 (units); Grid import (grid link); BESS A (battery)')
   })
 
   it('writes a served fraction as a percent', () => {

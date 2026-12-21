@@ -11,7 +11,7 @@
   "coverage": "An event counts as covered only when building enough backup costs less than the lost load it avoids, at this run's value of lost load.",
   "network": "Network flows are not modelled during an event; the site is treated as one node.",
   "normal_stage": "Normal operation is costed for the whole year; each event's cost is added on top.",
-  "time_base": "Energy figures are over the run's 8,760 modelled hours; they are per year only when that is 8,760 h."
+  "time_base": "Energy figures are per year (8,760 modelled hours)."
  },
  "emergency_cost": 16000.0,
  "events": [

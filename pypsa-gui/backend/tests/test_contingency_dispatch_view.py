@@ -552,9 +552,7 @@ def test_every_engine_text_has_its_plain_sentence(solved):
         "coverage": V.SENTENCES["coverage"],
         "normal_stage": V.SENTENCES["normal_stage"],
         "network": "Network flows are not modelled during an event; the site is treated as one node.",
-        "time_base": (
-            "Energy figures are over the run's 8,760 modelled hours; they are per year only when that is 8,760 h."
-        ),
+        "time_base": "Energy figures are per year (8,760 modelled hours).",
     }
     for text in out["disclosures"].values():
         for word in ("voll", "time_base_h", "copper plate", "stage 2", "corrective"):
@@ -587,21 +585,25 @@ def test_any_text_but_the_engines_gets_no_sentence(solved, bad):
 
 
 def test_the_time_base_sentence_names_the_served_hours(solved):
+    """Per year at 8,760 h, over N hours otherwise; unresolved when the base is not a finite number (UX (57))."""
+
     def base(h):
         return lambda rec: rec["result"].__setitem__("time_base_h", h)
 
-    lead = "Energy figures are over the run's "
-    tail = "modelled hours; they are per year only when that is 8,760 h."
+    def said(h):
+        return _with(solved, base(h))["disclosures"]["time_base"]
+
+    assert said(8760.0) == "Energy figures are per year (8,760 modelled hours)."
     assert (
-        _with(solved, base(8760.0))["disclosures"]["time_base"] == f"{lead}8,760 {tail}"
+        said(168.0)
+        == "Energy figures are over the run's 168 modelled hours, not a full year."
     )
-    assert _with(solved, base(168.0))["disclosures"]["time_base"] == f"{lead}168 {tail}"
     assert (
-        _with(solved, base(4380.5))["disclosures"]["time_base"]
-        == f"{lead}4,380.50 {tail}"
+        said(4380.5)
+        == "Energy figures are over the run's 4,380.50 modelled hours, not a full year."
     )
     for bad in ("8760", float("nan"), None):
-        assert _with(solved, base(bad))["disclosures"]["time_base"] == f"{lead}{tail}"
+        assert said(bad) == V.SENTENCES["time_base"]
 
 
 def test_the_shortfall_is_over_the_time_base_as_the_sentence_says(tmp_path_factory):
@@ -625,7 +627,9 @@ def test_the_shortfall_is_over_the_time_base_as_the_sentence_says(tmp_path_facto
     out = V.read(n)
     [ev] = out["events"]
     assert out["time_base_h"] == 168.0
-    assert "168 modelled hours" in out["disclosures"]["time_base"]
+    assert out["disclosures"]["time_base"] == (
+        "Energy figures are over the run's 168 modelled hours, not a full year."
+    )
     # The served weight is f·D/8760 whatever the base: "Share of the year" names it.
     assert ev["weight"] == pytest.approx(8.0 / 8760.0)
     shed = ev["expected_shortfall_mwh_per_yr"]
