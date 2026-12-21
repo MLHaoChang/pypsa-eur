@@ -3,7 +3,7 @@
 
 # A denied 3D site card leaves its preview open, and Resume offers it again
 
-Status: ready-for-agent → fixed in PR (claude/site-scene-11-deny-cancels-preview)
+Status: done (#2990)
 Type: task
 Found by: SC-07 S7 journey evidence (`.scratch/site-scene-generation/sc-07/evidence/s7/journey-5-no-provider-*.png`)
 

@@ -3,7 +3,7 @@
 
 # 08 SSTI and sub-synchronous limits feed load-side sizing
 
-Status: ready-for-agent
+Status: done (#2995 engine, #3006 UI; follow-ups filed as issue 77)
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
