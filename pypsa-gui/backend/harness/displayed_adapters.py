@@ -589,6 +589,62 @@ ADAPTERS = MappingProxyType(
 )
 
 
+# ── Economics and Products (A5.2 S6b) ───────────────────────────────────────
+
+# Economics: the asset economics and the LCOH section under them
+# (routers/results_displayed.economics_view). Each binds its hash and state.
+ECONOMICS_PARTS = ("asset_economics", "lcoh")
+_ECONOMICS_REFS = tuple(f"{part}_sha256" for part in ECONOMICS_PARTS)
+# Products: the process view, the hydrogen cost and the cost of ammonia.
+PRODUCTS_PARTS = ("process_view", "lcoh", "lcoa")
+
+
+def _parts_binding(parts):
+    return (
+        _VIEW_BINDING
+        | {f"{part}_sha256" for part in parts}
+        | {f"{part}_state" for part in parts}
+    )
+
+
+def _is_process_view(result):
+    """A solved get_process_view payload; `available: false` claims nothing."""
+    return (
+        isinstance(result, dict)
+        and _keys(result) == {"available", "products", "process_units"}
+        and result.get("available") is True
+    )
+
+
+ADAPTERS = MappingProxyType(
+    {
+        **ADAPTERS,
+        "economics": DisplayedAdapter(
+            current=_params_view("economics", ()),
+            reread=_params_view("economics", ()),
+            binding_keys=_parts_binding(ECONOMICS_PARTS),
+            read_tool="get_results",
+            ref_keys=_ECONOMICS_REFS,
+            read_ref=_no_read_ref,
+            kind_read_ref=_kind_payload_ref(
+                {part: f"{part}_sha256" for part in ECONOMICS_PARTS}
+            ),
+            read_kinds=frozenset(ECONOMICS_PARTS),
+        ),
+        # The LCOH and LCOA tiles are no get_process_view read's: a read claims
+        # the process view only, so the words name that part, never the tab.
+        "products": DisplayedAdapter(
+            current=_params_view("products", ()),
+            reread=_params_view("products", ()),
+            binding_keys=_parts_binding(PRODUCTS_PARTS),
+            read_tool="get_process_view",
+            ref_keys=tuple(f"{part}_sha256" for part in PRODUCTS_PARTS),
+            read_ref=_payload_ref(_is_process_view, "process_view_sha256"),
+        ),
+    }
+)
+
+
 def for_target(target) -> DisplayedAdapter | None:
     """The adapter for exactly a results-tab target, else None."""
     if (

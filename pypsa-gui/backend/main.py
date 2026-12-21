@@ -73,6 +73,7 @@ from services import fs_permission
 from services import shutdown as shutdown_service
 from routers import (
     admin,
+    live_fetch_admin,
     asset_results,
     results_displayed,
     assistant_activity,
@@ -1430,6 +1431,13 @@ app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(
     admin.router,
     prefix="/api/admin",
+    tags=["admin"],
+    dependencies=[Depends(local_mode.reject_in_local_mode)],
+)
+# SCU 05 L4 PR4c2: live lookup admin (org admin; the kill switch super-admin).
+app.include_router(
+    live_fetch_admin.router,
+    prefix="/api/admin/live-fetch",
     tags=["admin"],
     dependencies=[Depends(local_mode.reject_in_local_mode)],
 )

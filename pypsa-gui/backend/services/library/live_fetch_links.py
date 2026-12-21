@@ -28,6 +28,11 @@ MAX_LINKS = 500  # held ids, all scopes; the oldest go first past it
 MAX_PER_SCOPE = 100  # held ids per (chat, user, org); that scope's oldest go first
 MAX_PER_USER = 150  # held ids per user, all their chats; that user's oldest go first
 MAX_PER_ORG = 200  # held ids per org, all its users; that org's oldest go first
+# Each org's reserved share under MAX_LINKS (PR4c2, GK B (108) Q2). Invariant:
+# an org holding ORG_FLOOR ids or fewer never loses one to another org's issue;
+# past MAX_LINKS the oldest id of the org holding the most (above its floor)
+# goes, else the issuer's own oldest, else the new id is not issued.
+ORG_FLOOR = 100
 
 Scope = tuple[str, str, str]  # (chat session id, user id, org id)
 
@@ -60,15 +65,17 @@ class LinkStore:
         operator: str,
         path: str,
         allowlist_version: str = "",
-    ) -> str:
+    ) -> str | None:
+        """A new link id, or None when the store is full of other orgs' floors."""
         if not all(scope):
             raise ValueError("a link id needs a chat, a user and an org")
         link_id = "lnk_" + secrets.token_urlsafe(16)
         with self._lock:
             self._drop_expired()
             # Security review: one chat evicts its own ids before anyone else's,
-            # and so does one user (many chats) and one org (many users), so no
-            # tenant can push another's ids out under MAX_LINKS (GK F3).
+            # and so does one user (many chats) and one org (many users), and
+            # the global cap spares every org at or below ORG_FLOOR, so no
+            # single tenant can push another's ids out (GK F3, GK B (108) Q2).
             for limit, same in (
                 (MAX_PER_SCOPE, lambda s: s == scope),
                 (MAX_PER_USER, lambda s: s[1] == scope[1]),
@@ -78,7 +85,10 @@ class LinkStore:
                 for key in mine[: max(0, len(mine) - limit + 1)]:
                     del self._links[key]
             while len(self._links) >= MAX_LINKS:
-                self._links.pop(next(iter(self._links)))
+                victim = self._global_victim(scope[2])
+                if victim is None:
+                    return None
+                del self._links[victim]
             self._links[link_id] = Link(
                 url,
                 host_id,
@@ -90,6 +100,18 @@ class LinkStore:
                 allowlist_version,
             )
         return link_id
+
+    def _global_victim(self, issuer_org: str) -> str | None:
+        """The oldest id of the org above its floor holding the most, else the
+        issuer's own oldest, else None (dicts keep insertion order: oldest first)."""
+        held: dict[str, list[str]] = {}
+        for key, link in self._links.items():
+            held.setdefault(link.scope[2], []).append(key)
+        org, keys = max(held.items(), key=lambda kv: len(kv[1]))
+        if len(keys) > ORG_FLOOR:
+            return keys[0]
+        own = held.get(issuer_org)
+        return own[0] if own else None
 
     def peek(self, link_id: object, scope: Scope) -> Link | None:
         """The link for the card, not consumed; None unless live and in scope."""

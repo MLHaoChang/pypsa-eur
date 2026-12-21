@@ -437,6 +437,14 @@ _RUN_CHANGED = {
         "error_kind": "fmea_run_changed",
         "message": "The results or the FMEA worksheet changed while FMEA was read. Read it again.",
     },
+    "economics": {
+        "error_kind": "economics_run_changed",
+        "message": "The results changed while Economics was read. Read it again.",
+    },
+    "products": {
+        "error_kind": "products_run_changed",
+        "message": "The results changed while Products was read. Read it again.",
+    },
 }
 
 
@@ -597,10 +605,111 @@ def fmea_view() -> dict:
         )
 
 
+# ── Economics and Products (A5.2 S6b) ────────────────────────────────────────
+
+
+def _answered(read, answers: list):
+    """`read`, keeping each 204 answer it gives in `answers`, so a view's 204
+    carries the results state of a read inside the run check (GK B S4)."""
+
+    def kept():
+        out = read()
+        if isinstance(out, Response):
+            answers.append(out)
+        return out
+
+    return kept
+
+
+def _parts_bound(tab: str, reads: dict, states_of=None) -> dict:
+    """Read every part under one guard from one run (409 `<tab>_run_changed`),
+    bind each part's hash and state, and answer 204 only when every part is
+    "not_run" (GK B E1; never when one is unreadable: GK B S1). The 204 carries
+    the first part's 204 answer, so its results state."""
+    from harness.durable import network_guard
+
+    answers: list = []
+    with network_guard():
+        before = _run_digest()
+        parts, states = {}, {}
+        for part, read in reads.items():
+            parts[part], states[part] = _read_part(_answered(read, answers))
+        if states_of is not None:
+            states_of(parts, states)
+        _same_run(tab, before, _run_digest())
+        if all(state == "not_run" for state in states.values()):
+            # Every view here has a part whose route answers 204 when not run.
+            return _unavailable(answers[0])
+        return _bound(
+            tab,
+            parts,
+            **{f"{k}_sha256": _sha256(v) for k, v in parts.items()},
+            **{f"{k}_state": s for k, s in states.items()},
+        )
+
+
+# The parts each tab renders (harness.displayed_adapters.ECONOMICS_PARTS,
+# PRODUCTS_PARTS; the test pins the reads to them, in order).
+def economics_view() -> dict:
+    """Economics renders `/results/asset_economics` (the KPIs, charts and the
+    per-asset table) and, under it, `/results/lcoh` (the electrolysers' LCOH
+    section), both at their route defaults. Each part's state is bound; an
+    LCOH that could not be read never reads as "no electrolysers". 204 only
+    when both parts are not run (GK B E1): an LCOH shown beside asset
+    economics not run is served with its states."""
+    from routers import results
+
+    return _parts_bound(
+        "economics",
+        {"asset_economics": results.get_asset_economics, "lcoh": results.get_lcoh},
+    )
+
+
+# `results.get_process_view`'s own no-data answer (nothing solved), exactly.
+_PROCESS_VIEW_NOT_RUN = {"available": False, "products": [], "process_units": []}
+
+
+def _process_view_not_run(parts, states) -> None:
+    """`/results/process_view` answers exactly `_PROCESS_VIEW_NOT_RUN` (not
+    204) when nothing is solved: the same state as a 204, so the part reads
+    "not_run". Any other payload is kept as served; a raise is "unreadable"
+    (GK B E2).
+
+    Every part reads one `_results_run()`, so a process view not run beside a
+    cost that is shown means the parts disagree on the run: nothing is served
+    (409, as a run moved), never a bound cost the tab reads as "not solved"
+    (GK B (110) ask 3). A cost that could not be read keeps its state."""
+    if parts["process_view"] == _PROCESS_VIEW_NOT_RUN:
+        parts["process_view"], states["process_view"] = None, "not_run"
+        if any(states[k] == "shown" for k in ("lcoh", "lcoa")):
+            raise HTTPException(409, _RUN_CHANGED["products"])
+
+
+def products_view() -> dict:
+    """Products renders `/results/process_view` (what is made, the units'
+    running share), `/results/lcoh` (the hydrogen cost) and `/results/lcoa`
+    (the cost of ammonia), all at their route defaults. Each part's state is
+    bound, so a cost that could not be read never reads as "none made". 204
+    only when all three are not run."""
+    from routers import product_cost, results
+
+    return _parts_bound(
+        "products",
+        {
+            "process_view": results.get_process_view,
+            "lcoh": results.get_lcoh,
+            "lcoa": product_cost.get_lcoa,
+        },
+        states_of=_process_view_not_run,
+    )
+
+
 VIEWS = {
     "summary": summary_view,
     "lostload": lostload_view,
     "fmea": fmea_view,
+    "economics": economics_view,
+    "products": products_view,
     "dispatch": dispatch_view,
     "overview": overview_view,
     "prices": prices_view,
@@ -823,3 +932,23 @@ def get_displayed_fmea(
     """The FMEA tab's computed modes and the project worksheet, and their one binding."""
     _no_source(source)
     return _serve(fmea_view, actor)
+
+
+@router.get("/economics")
+def get_displayed_economics(
+    source: str | None = _SOURCE,
+    actor: User = Depends(require_user),
+):
+    """The Economics tab's asset economics and LCOH, each with its state, and their one binding."""
+    _no_source(source)
+    return _serve(economics_view, actor)
+
+
+@router.get("/products")
+def get_displayed_products(
+    source: str | None = _SOURCE,
+    actor: User = Depends(require_user),
+):
+    """The Products tab's process view, LCOH and LCOA, each with its state, and their one binding."""
+    _no_source(source)
+    return _serve(products_view, actor)

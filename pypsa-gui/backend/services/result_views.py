@@ -245,6 +245,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                "per-asset revenue, cost and LCOE", "results",
                (_r("get_results", result_kind="asset_economics"),),
                units="EUR, EUR/MWh",
+               verification="displayed_data",
                card="capacity", sub_option="dispatch", card_tab="costs_prices"),
     ResultView("emissions", _RESULTS, "emissions", "Emissions",
                "CO2 totals and any cap's shadow price", "results",
@@ -314,6 +315,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                             "levelised cost, as in Economics and the report. No cost per tonne is "
                             "calculated for ammonia or other products: it is not shown, never zero.",
                units="kg/h, t/d, %, EUR/kg",
+               verification="displayed_data",
                card="capacity", sub_option="dispatch", card_tab="costs_prices"),
     # Guided-results 08: the bill and the contract settlement of the last run. Read from the existing
     # billing and CFE reads; the investment case takes its electricity cost from the same bill.

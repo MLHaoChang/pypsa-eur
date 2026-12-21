@@ -1,0 +1,51 @@
+{
+ "entries": [
+  {
+   "id": "live_lookup_admin",
+   "title": "Turn live lookup on or off, pick its official sources or lower its budget",
+   "disposition": "out of chat",
+   "reason": "Live lookup's switches, sources and budgets are security settings, kept out of chat so no chat or fetched page can change them. Only an org admin changes them, outside chat.",
+   "page": "Admin page (/admin), once its Live lookup settings ship",
+   "panel": null,
+   "keywords": [
+    "lookup",
+    "allowlist",
+    "killswitch",
+    "tariffhost",
+    "fetch",
+    "budget"
+   ],
+   "routes": [
+    [
+     "GET",
+     "/api/admin/live-fetch"
+    ],
+    [
+     "GET",
+     "/api/admin/live-fetch/audit"
+    ],
+    [
+     "PUT",
+     "/api/admin/live-fetch/enabled"
+    ],
+    [
+     "PUT",
+     "/api/admin/live-fetch/suspended"
+    ],
+    [
+     "PUT",
+     "/api/admin/live-fetch/hosts"
+    ],
+    [
+     "PUT",
+     "/api/admin/live-fetch/caps"
+    ]
+   ]
+  }
+ ],
+ "goals": {
+  "Turn on live lookup": "live_lookup_admin",
+  "Add a tariff website to live lookup": "live_lookup_admin",
+  "Raise the live fetch budget": "live_lookup_admin"
+ }
+}

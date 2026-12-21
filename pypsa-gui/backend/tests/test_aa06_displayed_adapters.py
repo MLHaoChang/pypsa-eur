@@ -31,8 +31,9 @@ from tests.test_results_source_navigation import result_project  # noqa: F401
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
 
 LOADFLOW = {"panel_id": "results", "results_tab": "loadflow"}
-# A tab that still proves only its mount (economics: A5.2 S6b binds it).
-MOUNTED = {"panel_id": "results", "results_tab": "economics"}
+# A tab that still proves only its mount (economics moved here until A5.2 S6b
+# bound it; investment stays unbound, as in test_harness_reliability.py).
+MOUNTED = {"panel_id": "results", "results_tab": "investment"}
 
 
 # ── Registry guard: displayed_data <=> an adapter exists ────────────────────
@@ -50,20 +51,20 @@ def test_a_view_claiming_displayed_data_without_an_adapter_fails():
 
     views = [
         dataclasses.replace(v, verification="displayed_data")
-        if v.tab == "products"
+        if v.tab == "investment"
         else v
         for v in result_views.RESULT_VIEWS
     ]
-    with pytest.raises(AssertionError, match="products"):
+    with pytest.raises(AssertionError, match="investment"):
         displayed_adapters.check_registry(views)
 
 
 def test_an_adapter_without_a_displayed_data_view_fails():
     adapters = {
         **displayed_adapters.ADAPTERS,
-        "economics": displayed_adapters.ADAPTERS["loadflow"],
+        "investment": displayed_adapters.ADAPTERS["loadflow"],
     }
-    with pytest.raises(AssertionError, match="economics"):
+    with pytest.raises(AssertionError, match="investment"):
         displayed_adapters.check_registry(result_views.RESULT_VIEWS, adapters)
 
 
@@ -407,7 +408,7 @@ def test_display_of_a_mounted_view_never_says_showing(client, result_project):
         client.post("/api/chat/ui-ack", json=body).json()["verification"]
         == "browser_mounted_view"
     )
-    turn.reads["economics"] = {}
+    turn.reads["investment"] = {}
     assert navigation.display(turn, action, wait=0) == {
         "verification": "browser_mounted_view",
         "say": "opened",

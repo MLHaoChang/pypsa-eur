@@ -47,6 +47,19 @@
       "window_from",
       "window_to"
     ],
+    "economics": [
+      "asset_economics_sha256",
+      "asset_economics_state",
+      "data_sha256",
+      "input_sha256",
+      "lcoh_sha256",
+      "lcoh_state",
+      "project_id",
+      "project_name",
+      "scope",
+      "version",
+      "view"
+    ],
     "emissions": [
       "data_sha256",
       "input_sha256",
@@ -156,6 +169,21 @@
       "view",
       "window_from",
       "window_to"
+    ],
+    "products": [
+      "data_sha256",
+      "input_sha256",
+      "lcoa_sha256",
+      "lcoa_state",
+      "lcoh_sha256",
+      "lcoh_state",
+      "process_view_sha256",
+      "process_view_state",
+      "project_id",
+      "project_name",
+      "scope",
+      "version",
+      "view"
     ],
     "storage": [
       "data_sha256",

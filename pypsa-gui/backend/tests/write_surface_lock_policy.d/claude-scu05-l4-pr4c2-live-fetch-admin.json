@@ -1,0 +1,20 @@
+{
+ "routes": {
+  "PUT /api/admin/live-fetch/enabled": {
+   "category": "not-project-data",
+   "reason": "live lookup administration (org admin via `is_org_admin`; the kill switch super-admin only; refused in local mode): an org or deployment setting with its own audit row, never a project's stored data"
+  },
+  "PUT /api/admin/live-fetch/suspended": {
+   "category": "not-project-data",
+   "reason": "live lookup administration (org admin via `is_org_admin`; the kill switch super-admin only; refused in local mode): an org or deployment setting with its own audit row, never a project's stored data"
+  },
+  "PUT /api/admin/live-fetch/hosts": {
+   "category": "not-project-data",
+   "reason": "live lookup administration (org admin via `is_org_admin`; the kill switch super-admin only; refused in local mode): an org or deployment setting with its own audit row, never a project's stored data"
+  },
+  "PUT /api/admin/live-fetch/caps": {
+   "category": "not-project-data",
+   "reason": "live lookup administration (org admin via `is_org_admin`; the kill switch super-admin only; refused in local mode): an org or deployment setting with its own audit row, never a project's stored data"
+  }
+ }
+}

@@ -1,0 +1,6 @@
+{
+ "served_by_tool": {
+  "GET /api/results/displayed/economics": "get_results",
+  "GET /api/results/displayed/products": "get_process_view"
+ }
+}

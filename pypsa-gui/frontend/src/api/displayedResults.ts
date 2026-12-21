@@ -76,6 +76,20 @@ export interface FmeaParts {
   worksheet: Part<typeof resultsApi.getWorksheet> | null
 }
 
+/** Economics' asset economics and its LCOH section, at their route defaults (A5.2 S6b); null where a route
+ *  answered 204 or its source could not be read: the binding's `<part>_state` says which. */
+export interface EconomicsParts {
+  asset_economics: Part<typeof resultsApi.getAssetEconomics> | null
+  lcoh: Part<typeof resultsApi.getLcoh> | null
+}
+
+/** Products' process view, hydrogen cost and cost of ammonia (A5.2 S6b); null as for EconomicsParts. */
+export interface ProductsParts {
+  process_view: Part<typeof resultsApi.getProcessView> | null
+  lcoh: Part<typeof resultsApi.getLcoh> | null
+  lcoa: Part<typeof resultsApi.getLcoa> | null
+}
+
 const windowParams = (range?: TSRange) => (range ? { from: range.from, to: range.to } : {})
 
 const bound = <T>(r: { status: number; data: Displayed<T> }) => (r.status === 204 || !r.data ? null : r.data)
@@ -105,6 +119,10 @@ export const displayedResultsApi = {
     range ? { params: windowParams(range) } : undefined).then(bound),
   /** The FMEA modes and the project worksheet, read together (A5.2 S6a). */
   fmea: () => client.get<Displayed<FmeaParts>>('/results/displayed/fmea').then(bound),
+  /** Economics' asset economics and LCOH, each with its state, read together (A5.2 S6b). */
+  economics: () => client.get<Displayed<EconomicsParts>>('/results/displayed/economics').then(bound),
+  /** Products' process view, LCOH and LCOA, each with its state, read together (A5.2 S6b). */
+  products: () => client.get<Displayed<ProductsParts>>('/results/displayed/products').then(bound),
   /** The storage units' LP dispatch over one window (A5.2 S3b). */
   storage: (range?: TSRange) => client.get<Displayed<NonNullable<Awaited<ReturnType<typeof resultsApi.getStorageDispatchResults>>>>>(
     '/results/displayed/storage', range ? { params: windowParams(range) } : undefined).then(bound),
