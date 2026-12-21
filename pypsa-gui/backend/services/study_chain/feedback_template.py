@@ -1,0 +1,152 @@
+"""
+The chain feedback driver's callables on a project network (DC 32; spec §2.4): the plan, the RAM check and the
+dispatch check that ``feedback.run_feedback`` drives. Every solve and every check runs on a copy; the network
+handed in is never changed (GK A F9).
+
+* **Plan**: ``sizing_loop_runner.run_sizing`` on a copy of the network with the round's derates applied
+  (``ram_exchange.apply_derates``), its sizing cuts seeded (``initial_cuts``) and its firm floor carried as the
+  RAM row ``run_sizing`` already takes (``SizingInputs.ram_rows``, which raises ``firm_power_k``). The plan's
+  cost is the inner loop's ``final`` row LP cost (the full-year row when a full-year pass ran; GK A F7). Its
+  capacities are read from the last solved copy the inner loop made.
+* **RAM check**: ``ram_exchange.constraints_out`` on the reliability diagram of a copy with the planned
+  capacities fixed (``n_fixed``). It passes when the diagram meets the availability target, and hands on the
+  N-k firm floor and the per-generator derates. The exchange is analytic (no random draws), so two runs on the
+  same inputs give the same rounds (GK A F10).
+* **Dispatch check**: the sizing loop's forward checks (transformer, PQ, ESCR, smoothing, Pst and the optional
+  ones) as its final row read them on the plan's own solve, which commits units as the project does when
+  ``SizingInputs.uc_inner`` says so (issue 25). A failing check's cut comes back as a cut; the campus checks the
+  inner loop could not run are named in the verdict, as the sizing loop names them.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping
+
+from services.adequacy import ram_exchange as X
+from services.adequacy import sizing_loop_runner as slr
+from services.adequacy.sizing_loop import merge_cuts
+from services.study_chain import record as R
+
+#: Components whose extendable capacity the plan sets, and the column it lives in.
+_CAPACITY = (("generators", "p_nom"), ("storage_units", "p_nom"), ("links", "p_nom"), ("stores", "e_nom"))
+
+
+def capacities(n) -> dict:
+    """``{(component, name): optimal capacity}`` of every extendable asset of a solved network."""
+    out = {}
+    for comp, col in _CAPACITY:
+        df = getattr(n, comp)
+        ext = f"{col}_extendable"
+        if df.empty or ext not in df:
+            continue
+        for name in df.index[df[ext].astype(bool)]:
+            out[(comp, str(name))] = float(df.at[name, f"{col}_opt"])
+    return out
+
+
+def fixed(n, caps: Mapping) -> object:
+    """A copy of ``n`` with each planned capacity fixed (``n_fixed``)."""
+    m = n.copy()
+    for (comp, name), value in caps.items():
+        col = dict(_CAPACITY)[comp]
+        df = getattr(m, comp)
+        df.at[name, col] = value
+        df.at[name, f"{col}_extendable"] = False
+    return m
+
+
+def firm_row(firm: Mapping | None, run: str) -> tuple:
+    """The firm floor as the RAM row ``run_sizing`` takes, or none."""
+    if not firm:
+        return ()
+    row = {"key": R.FIRM_FLOOR, "direction": R.FIRM_FLOOR_DIRECTION, "value": float(firm["value"]),
+           "source": f"chain feedback {run}", "run": run}
+    if firm.get("k") is not None:
+        row["k"] = firm["k"]
+    return (row,)
+
+
+class Template:
+    """The three callables for one run on ``network`` (left untouched). ``target_availability`` is the RAM
+    check's target (the study basis's, read by the caller)."""
+
+    def __init__(self, network, config, inp: slr.SizingInputs, *, run_id: str, target_availability: float,
+                 stop_event=None, solver_name: str = "highs", solver_options: dict | None = None,
+                 max_inner_rounds: int = slr.sl.MAX_ROUNDS, sizing=None):
+        self.network, self.config, self.inp = network, config, inp
+        self.run_id, self.target = run_id, float(target_availability)
+        self.stop_event, self.solver_name, self.solver_options = stop_event, solver_name, solver_options
+        self.max_inner_rounds = max_inner_rounds
+        self.sizing = sizing or slr.run_sizing
+        self.caps: dict = {}
+        self.inner: dict = {}
+
+    @property
+    def derate_targets(self) -> frozenset:
+        return frozenset(map(str, self.network.generators.index))
+
+    # ── plan ────────────────────────────────────────────────────────────────
+
+    def plan(self, state: Mapping) -> dict:
+        k = state["round"]
+        n = self.network.copy()
+        derates = state.get("derates") or {}
+        if derates:
+            X.apply_derates(n, [{"key": R.DERATE, "direction": R.DERATE, "target": t, "value": v}
+                                for t, v in sorted(derates.items())])
+        last: dict = {}
+
+        def solve(base, config, inp, st, **kw):
+            res = slr.solve_once(base, config, inp, st, **kw)
+            if res.get("network") is not None:
+                last["caps"] = capacities(res["network"])
+            return res
+
+        inp = dataclasses.replace(self.inp, ram_rows=firm_row(state.get("firm"), f"{self.run_id}/r{k}"))
+        out = self.sizing(n, self.config, inp, max_rounds=self.max_inner_rounds, stop_event=self.stop_event,
+                          solver_name=self.solver_name, solver_options=self.solver_options, solve=solve,
+                          initial_cuts=state.get("cuts") or {})
+        self.caps, self.inner = dict(last.get("caps") or {}), out
+        final = out.get("final") or {}
+        return {"status": out["status"], "verdict": out.get("verdict"), "cost_eur": final.get("cost_eur"),
+                "sizes": {f"{c}:{name}": v for (c, name), v in sorted(self.caps.items())},
+                "cuts": dict(out.get("cuts") or {}), "run_id": f"{self.run_id}/r{k}/plan"}
+
+    # ── checks ──────────────────────────────────────────────────────────────
+
+    def ram(self, plan: Mapping, state: Mapping) -> dict:
+        from services.adequacy.rbd import template_rbd
+
+        n_fixed = fixed(self.network, self.caps)
+        run = f"{self.run_id}/r{state['round']}/ram"
+        try:
+            model = template_rbd(n_fixed)
+        except ValueError as exc:
+            return {"ok": False, "evaluated": 0, "skipped": f"no reliability diagram ({exc})", "source": run}
+        ex = X.constraints_out(model, n_fixed.generators.index, self.target, run)
+        check = ex["check"]
+        out = {"ok": bool(check.get("meets_target")), "evaluated": 1, "source": f"RAM run {run}",
+               "derates": {r["target"]: r["value"] for r in ex["rows"] if r["key"] == R.DERATE},
+               "value": check.get("availability"), "limit": self.target}
+        floor = X.floor_row(ex["rows"])
+        if floor is not None:
+            out["firm"] = {"value": floor["value"], "k": floor.get("k")}
+        elif ex["floor"].get("refused"):
+            out["not_evaluated"] = [f"firm floor ({ex['floor']['refused']})"]
+        return out
+
+    def dispatch(self, plan: Mapping, state: Mapping) -> dict:
+        final = self.inner.get("final") or {}
+        checks = [c for c in final.get("checks") or [] if not c.get("skipped")]
+        failing = [c for c in checks if not c.get("ok")]
+        cuts: dict = {}
+        for c in failing:
+            cuts, _ = merge_cuts(cuts, c.get("cut") or {})
+        basis = self.inner.get("committed_basis") or self.inp.uc_inner
+        return {"ok": not failing, "evaluated": len(checks), "cuts": cuts,
+                "not_run": list(final.get("not_run") or []),
+                "source": f"sizing-loop forward checks on the plan's {basis} dispatch"}
+
+    def checks(self) -> list:
+        return [("ram", self.ram), ("dispatch", self.dispatch)]
