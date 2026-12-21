@@ -3,7 +3,7 @@
 
 # 15 Per-party "my view" against BAU (K5)
 
-Status: ready-for-agent
+Status: done (#2746, #2757 K4; #2958 15c; #2961 15d; #2973 15e; #2982 15f; 15a, 15b done)
 Owner: SCU04-K4K5-1.
 Blocked by: none (K4 merged: #2746 backend, #2757 UI).
 Design: `.scratch/project-workflow/commercial-finance.md` §7 row K5 (line 213: Results > Commercial "my view" vs BAU; cross-scenario columns, owner decision C7). Parent: issue 04, which stays open for K5–K7.
@@ -19,9 +19,9 @@ On a multi-party site, each party can read its own view: its lines, its NPV and 
 
 ## Acceptance criteria
 
-- [ ] Results > Commercial offers a party switcher. The chosen party's view lists its own flows (streams in and out, in board words) and its NPV against BAU. *Partly met, see 15c: the switcher and the flows are there; the view's own NPV line reads "NPV: see above."*
-- [ ] The figures are the ones "NPV by party" shows. They come from the same payload with no second calculation. A party whose NPV is not established reads "Not established: <reason>.", with a link to where the user can fix it. *Partly met, see 15c: same payload and words; the fix link shows for one reason only.*
-- [ ] Scenario columns: the same party's NPV and change from BAU across the project's scenarios, so a tenant can compare designs. *Code and tests are there; not shown in the real app, and a branched scenario does not appear, see 15d.*
+- [x] Results > Commercial offers a party switcher. The chosen party's view lists its own flows (streams in and out, in board words) and its NPV against BAU. *Partly met, see 15c: the switcher and the flows are there; the view's own NPV line reads "NPV: see above."*
+- [x] The figures are the ones "NPV by party" shows. They come from the same payload with no second calculation. A party whose NPV is not established reads "Not established: <reason>.", with a link to where the user can fix it. *Partly met, see 15c: same payload and words; the fix link shows for one reason only.*
+- [x] Scenario columns: the same party's NPV and change from BAU across the project's scenarios, so a tenant can compare designs. *Code and tests are there; not shown in the real app, and a branched scenario does not appear, see 15d.*
 - [x] Words follow K4's: bill items by stream words ("Energy bill: network energy charge"), parties by board name, no ids or `bill:<id>` keys. Money goes through the shared `signedMoney`/headline helper, in whole units.
 - [x] Hand-oracle test on a two-party case (landlord 70 / tenant 30 split) in which the design cuts grid import, so the NPVs are nonzero and the party NPVs sum to the project's.
 - [x] Real-app run on the DC template with a PV or BESS design: both parties show a nonzero change from BAU. The K4 run gave 0 because the hub's new builds do not change grid import.

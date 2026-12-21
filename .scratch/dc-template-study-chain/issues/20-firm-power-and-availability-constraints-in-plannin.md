@@ -3,7 +3,7 @@
 
 # 20 Firm power and availability constraints in planning
 
-Status: ready-for-agent; follow-up (a) results route and UI done (#2914); (b) in #2917
+Status: done (engine and template test merged earlier; #2904 firm k on the RAM path; #2914 results route and UI; #2917 margin-mask guard)
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
