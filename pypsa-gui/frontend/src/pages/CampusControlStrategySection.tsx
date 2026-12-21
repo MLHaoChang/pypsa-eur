@@ -12,6 +12,7 @@
 // - the proposal is applied through the edit card: the write carries the card's
 //   digest, the receipt reads the values back, and a "Re-solve the hub" line with
 //   Solve follows when the hub's island rows read them. Nothing jumps on its own.
+import ResultState from '../components/ResultState'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Play, X } from 'lucide-react'
@@ -129,7 +130,7 @@ export default function CampusControlStrategySection(
       {prop.isError && <p className="text-[12px] text-danger" data-testid="cs-error">{errorText(prop.error)}</p>}
       {!shown && prop.isPending && <p className="text-[12px] text-muted">Loading…</p>}
       {shown?.state === 'unreadable' && (
-        <p className="text-[12px] text-danger" data-testid="cs-unreadable">The control strategy could not be read. Try again in a moment.</p>
+        <div data-testid="cs-unreadable"><ResultState state="unavailable" reason="The control strategy could not be read. Try again in a moment." /></div>
       )}
       {stateLine && <p className="text-[12px] text-muted mb-1" data-testid="cs-state">{stateLine}</p>}
       {ready && data.rows.length === 0 && (

@@ -23,7 +23,7 @@ import type { ShownPart } from '../api/displayedResults'
 import { Btn, Tag } from '../components/PageKit'
 import { EditCardTable, EditReceiptLine, type EditCard, type EditReceipt } from '../components/EditCard'
 import { useUIStore } from '../store/uiStore'
-import { StatePill } from '../components/ResultState'
+import ResultState, { StatePill } from '../components/ResultState'
 import { GFM_NOTHING_TO_TUNE, ISLAND_ROWS_OFF_NOTE, nothingToTune } from './hubDesign/chapters'
 import { CONTROL_STRATEGY_KEY } from './controlStrategyWords'
 
@@ -103,7 +103,7 @@ export default function CampusIslandGfmSection({ name, shown }: { name: string; 
       <h3 className="text-[13px] font-semibold mb-1">Grid-forming settings</h3>
       {gfm.isError && <p className="text-[12px] text-danger">{errorText(gfm.error)}</p>}
       {shown?.state === 'unreadable' && (
-        <p className="text-[12px] text-danger" data-testid="gfm-unreadable">The grid-forming settings could not be read. Try again in a moment.</p>
+        <div data-testid="gfm-unreadable"><ResultState state="unavailable" reason="The grid-forming settings could not be read. Try again in a moment." /></div>
       )}
       {data && data.state !== 'ready' && (
         <p className="text-[12px] text-muted mb-1" data-testid="gfm-reason">

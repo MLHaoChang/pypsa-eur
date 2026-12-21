@@ -15,6 +15,7 @@
 // W10 R3: the cuts have two places. `mode="read"` is the Control › Island & ride-through tab
 // (the proposals, the trials and the applied cuts, read-only); `mode="actions"` is Grid study
 // (apply the loop, take a cut back). `all` is both, as before.
+import ResultState from '../components/ResultState'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Square, Trash2 } from 'lucide-react'
@@ -109,7 +110,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       {act && <h3 className="text-[13px] font-semibold mb-1">Frequency cuts</h3>}
       {cuts.isError && <p className="text-[12px] text-danger">{errorText(cuts.error)}</p>}
       {shown?.state === 'unreadable' && (
-        <p className="text-[12px] text-danger" data-testid="cuts-unreadable">The cuts could not be read. Try again in a moment.</p>
+        <div data-testid="cuts-unreadable"><ResultState state="unavailable" reason="The cuts could not be read. Try again in a moment." /></div>
       )}
       {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit.replace(/\bups_bridged\b/g, islandScenarioLabel('ups_bridged'))}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}

@@ -14,7 +14,7 @@ import { openPanel } from './openPanel'
 import { showGridReadiness, showResultsTab } from '../../layout/flowNavigation'
 import { Btn, PageSection } from '../../components/PageKit'
 import EmptyState from '../../components/EmptyState'
-import { StatePill } from '../../components/ResultState'
+import ResultState, { StatePill } from '../../components/ResultState'
 import { ScopeGate } from '../../components/flowScope/ScopeGate'
 import { useFlowScope } from '../../components/flowScope/useFlowScope'
 import { ISLAND_REPORT_KEY, IslandReportView } from '../CampusIslandSection'
@@ -65,8 +65,8 @@ const isWrongKind = (e: unknown) => isOtherKind(e)
     === 'campus_wrong_project_kind'
 
 /** A bound part whose source could not be read: said under its own section, never as "not run" (A5.2 S6c). */
-function Unreadable({ testId, children }: { testId: string; children: React.ReactNode }) {
-  return <p className="text-[12px] text-danger" data-testid={testId}>{children}</p>
+function Unreadable({ testId, children }: { testId: string; children: string }) {
+  return <div data-testid={testId}><ResultState state="unavailable" reason={children} /></div>
 }
 
 /** The tab's bound view (A5.2 S6c): what it renders and the binding its root wears. */
@@ -157,7 +157,9 @@ export function GridFormingTab() {
   if (view.isPending) return <div className="p-4"><Note>Loading…</Note></div>
   // Never 204: with nothing run, the sections say so in their own words, with their actions.
   const displayed = view.data
-  if (!displayed) return <div className="p-4"><Note>The grid-forming results could not be read. Try again in a moment.</Note></div>
+  if (!displayed) {
+    return <div className="p-4"><Unreadable testId="control-tab-state">The grid-forming results could not be read. Try again in a moment.</Unreadable></div>
+  }
   const b = displayed.binding
   const gfm = displayed.data.gfm
   return (
