@@ -102,6 +102,10 @@ def test_the_single_year_template_is_unchanged():
     # master's NaN, give master's digest (test_dc_grid_supply_outage pins them).
     assert n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]].notna().all()
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
+    # DC 21 M1: the priced candidates' `eh_technology` label, dropped, gives
+    # master's digest (test_dc21_template_technology pins the column itself).
+    for frame in ("generators", "storage_units"):
+        getattr(n, frame).drop(columns="eh_technology", inplace=True)
     assert _digest(n) == "2004dc56808b820a"
 
 
