@@ -258,8 +258,8 @@ def test_an_external_cut_seeds_round_one_and_keeps_its_source():
     [
         ("not a row", "must be an object"),
         (_ext(key="not_a_cut"), "unknown sizing cut"),
-        (_ext(direction="upper"), "is a floor cut, not 'upper'"),
-        (_ext(key="import_cap_mw", direction="floor"), "is an upper cut, not 'floor'"),
+        (_ext(direction="upper"), "is a floor cut, not upper"),
+        (_ext(key="import_cap_mw", direction="floor"), "is an upper cut, not floor"),
         (_ext(value=float("nan")), "needs a finite number"),
         (_ext(value=float("inf")), "needs a finite number"),
         (_ext(value="20"), "needs a finite number"),
@@ -342,8 +342,8 @@ def test_derates_merge_by_min_per_target():
 @pytest.mark.parametrize(
     "derates, targets, words",
     [
-        ({"gt9": 0.5}, TARGETS, "unknown derate target 'gt9'"),
-        ({"gt1": 0.5}, None, "unknown derate target 'gt1'"),
+        ({"gt9": 0.5}, TARGETS, "unknown derate target gt9"),
+        ({"gt1": 0.5}, None, "unknown derate target gt1"),
         ({"gt1": 1.5}, TARGETS, "must be from 0 to 1"),
         ({"gt1": -0.1}, TARGETS, "must be from 0 to 1"),
         ({"gt1": float("nan")}, TARGETS, "must be from 0 to 1"),

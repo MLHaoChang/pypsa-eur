@@ -74,7 +74,7 @@ class FeedbackRefusal(ValueError):
 def _rounds(max_rounds) -> int:
     if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
         raise FeedbackRefusal(
-            f"max_rounds must be a whole number from 1 to {MAX_ROUNDS}, not {max_rounds!r}"
+            f"max_rounds must be a whole number from 1 to {MAX_ROUNDS}, not {max_rounds}"
         )
     if not 1 <= max_rounds <= MAX_ROUNDS:
         raise FeedbackRefusal(
@@ -93,7 +93,7 @@ def _budget_s(budget_s):
         or budget_s <= 0
     ):
         raise FeedbackRefusal(
-            f"budget_s must be a finite number of seconds above 0, or None, not {budget_s!r}"
+            f"budget_s must be a finite number of seconds above 0, or None, not {budget_s}"
         )
     return float(budget_s)
 
@@ -129,17 +129,17 @@ def accept_external(rows) -> tuple[dict, dict, list[dict]]:
             continue
         key = row.get("key")
         if key not in CUT_DIRECTIONS:
-            refuse(f"unknown sizing cut {key!r}")
+            refuse(f"unknown sizing cut {key}")
             continue
         if row.get("direction") != CUT_DIRECTIONS[key]:
             refuse(
                 f"{key} is a{'n' if CUT_DIRECTIONS[key] == 'upper' else ''} {CUT_DIRECTIONS[key]} cut, "
-                f"not {row.get('direction')!r}"
+                f"not {row.get('direction')}"
             )
             continue
         value = _finite(row.get("value"))
         if value is None:
-            refuse(f"{key} needs a finite number, not {row.get('value')!r}")
+            refuse(f"{key} needs a finite number, not {row.get('value')}")
             continue
         source = row.get("source")
         if not isinstance(source, str) or not source.strip():
@@ -161,7 +161,7 @@ def _merge_firm(held, held_source, proposed, source):
     value = _finite(proposed.get("value"))
     if value is None:
         raise FeedbackRefusal(
-            f"a firm floor needs a finite value, not {proposed.get('value')!r} ({source})"
+            f"a firm floor needs a finite value, not {proposed.get('value')} ({source})"
         )
     if held is not None and value <= held["value"]:
         return held, held_source, False
@@ -182,7 +182,7 @@ def _merge_derates(held, sources, proposed, source, targets, refused, k, name):
                 {
                     "round": k,
                     "check": name,
-                    "reason": f"unknown derate target {target!r}",
+                    "reason": f"unknown derate target {target}",
                 }
             )
             continue
@@ -191,7 +191,7 @@ def _merge_derates(held, sources, proposed, source, targets, refused, k, name):
                 {
                     "round": k,
                     "check": name,
-                    "reason": f"derate of {target} must be from 0 to 1, not {factor!r}",
+                    "reason": f"derate of {target} must be from 0 to 1, not {factor}",
                 }
             )
             continue
@@ -306,7 +306,7 @@ def run_feedback(
         p = dict(plan(state) or {})
         status = p.get("status")
         if status not in PLAN_STATUSES:
-            return done(FAILED, f"failed: round {k} plan returned status {status!r}")
+            return done(FAILED, f"failed: round {k} plan returned status {status}")
         if status == "aborted" or stopped():
             return done(ABORTED, f"stopped during round {k}'s plan")
         if status == "failed":
@@ -318,7 +318,7 @@ def run_feedback(
         if cost is None:
             return done(
                 FAILED,
-                f"failed: round {k} plan has no finite cost ({p.get('cost_eur')!r})",
+                f"failed: round {k} plan has no finite cost ({p.get('cost_eur')})",
             )
         row = {
             "round": k,

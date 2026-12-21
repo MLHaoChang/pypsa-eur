@@ -201,7 +201,7 @@ def finish(
 ) -> dict:
     """End the current run with the driver's ``status`` (``aborted`` reads ``stopped``)."""
     if status not in FINAL:
-        raise ValueError(f"a feedback run ends {', '.join(FINAL)}, not {status!r}")
+        raise ValueError(f"a feedback run ends {', '.join(FINAL)}, not {status}")
     out: dict = {}
 
     def change(stored: Any) -> dict:
