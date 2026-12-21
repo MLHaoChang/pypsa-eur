@@ -102,4 +102,4 @@ Follow-ups (T6), one each:
 - `apply_library_reference` covers Generator and Link only.
 - Series meta has no currency or product label.
 - PR2 labels: `ReferenceApplyDrawer`/`LibraryReferences` show no version or `source_release` beyond the licence line.
-- Not done: a two-org test for references (shipped common data, not org-scoped; item isolation stays in `test_chat_tools_library.py`). Project switch: the old card applies in another project with identical rows, so that case is `_pending` as xfail(strict) with ticket `17a-reference-card-binds-no-project-identity.md`.
+- Not done: a two-org test for references (shipped common data, not org-scoped; item isolation stays in `test_chat_tools_library.py`). Project switch: the old card applies in another project with identical rows, so that case is `_pending`: the test records the outcome and asserts only that the switch happened and the first project is unmoved; ticket `17a-reference-card-binds-no-project-identity.md`.
