@@ -157,6 +157,8 @@ it('A5.2 S6b: an unreadable ammonia cost says it could not be read, never "no co
   mount()
   await vi.waitFor(() => expect(screen.getByTestId('products-NH3 bus-cost').textContent)
     .toContain('The cost of ammonia could not be read. Try again in a moment.'))
+  // UX (57): a cost that could not be read is "unavailable", never "Not modelled".
+  expect(screen.getByTestId('products-NH3 bus-cost').getAttribute('data-state')).toBe('unavailable')
   expect(screen.queryByTestId('products-NH3 bus-no-cost')).toBeNull()
 })
 
@@ -241,6 +243,7 @@ it('a failed LCOH read shows the hydrogen cost as not available with the reason,
   vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('404'))
   mount()
   await vi.waitFor(() => expect(screen.getByTestId('products-H2 bus-cost').textContent).toContain('The hydrogen cost (LCOH) could not be read. Try again in a moment.'))
+  expect(screen.getByTestId('products-H2 bus-cost').getAttribute('data-state')).toBe('unavailable')
   expect(screen.getByTestId('products-H2 bus-cost').textContent).not.toMatch(/\b0(\.0+)?\s*€\/kg/)
   expect(screen.getByTestId('products-H2 bus-made').textContent).toContain('240')
 })
