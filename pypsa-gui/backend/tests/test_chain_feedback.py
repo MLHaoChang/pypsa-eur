@@ -518,3 +518,142 @@ def test_checks_the_plan_could_not_run_qualify_a_converged_verdict():
         out["verdict"]
         == "converged in round 1 (checks not run: campus_flow, gfm_tuning)"
     )
+
+
+# ── the round row and its defaults (mutant survivors pinned) ────────────────
+
+
+def test_a_round_row_holds_exactly_what_the_round_did():
+    s = Script(
+        [
+            _plan(cost=100.0, cuts={"pst_rhs_mva": 5.0}),
+            _plan(cost=101.0, cuts={"pst_rhs_mva": 5.0}),
+        ],
+        ram=[
+            _ok(firm={"value": 10.0, "k": 2}, derates={"gt1": 0.9}),
+            _ok(firm={"value": 12.0}),
+        ],
+        dispatch=[_ok(), _ok()],
+    )
+    out = run(s, max_rounds=2)
+    first, second = out["rounds"]
+    assert (
+        first["cuts_in"] == {}
+        and first["firm_in"] is None
+        and first["derates_in"] == {}
+    )
+    assert first["plan"] == {
+        "status": "converged",
+        "verdict": "converged",
+        "cost_eur": 100.0,
+        "sizes": {"gt1": 10.0},
+        "run_id": "r",
+        "settled": True,
+    }
+    assert second["cuts_in"] == {"pst_rhs_mva": 5.0} and second["firm_in"] == {
+        "value": 10.0,
+        "k": 2,
+    }
+    assert second["derates_in"] == {"gt1": 0.9}
+    # The firm floor rises 10 → 12 (max); the added row names where it came from, and the rise drops the old k.
+    assert second["added"] == {
+        "firm_cover_mw": {"from": 10.0, "to": 12.0, "source": "round 2 ram: fake"}
+    }
+    assert out["firm"] == {"value": 12.0}
+    assert second["held"]["cuts"] == {
+        "pst_rhs_mva": {"value": 5.0, "source": "round 1 planning (r)"}
+    }
+    assert second["checks"]["ram"] == {
+        "ok": True,
+        "evaluated": 1,
+        "skipped": None,
+        "not_evaluated": [],
+        "not_run": [],
+        "cuts": {},
+        "firm": {"value": 12.0},
+        "derates": {},
+        "source": "fake",
+    }
+
+
+def test_a_plan_and_a_check_without_their_optional_fields_read_their_defaults():
+    plan = {"status": "converged", "cost_eur": 1.0, "cuts": None, "sizes": None}
+    out = F.run_feedback(
+        lambda s: plan,
+        [
+            (
+                "x",
+                lambda p, s: {"ok": False, "evaluated": 1, "cuts": {"p_floor_mw": 1.0}},
+            )
+        ],
+        max_rounds=1,
+    )
+    row = out["rounds"][0]
+    assert (
+        row["plan"]["sizes"] == {}
+        and row["plan"]["run_id"] is None
+        and row["plan"]["verdict"] is None
+    )
+    assert out["sources"]["cuts"] == {"p_floor_mw": "round 1 x: no source given"}
+    out = F.run_feedback(
+        lambda s: {**plan, "cuts": {"p_floor_mw": 2.0}}, [("x", lambda p, s: _ok())]
+    )
+    assert out["sources"]["cuts"] == {"p_floor_mw": "round 1 planning (no run id)"}
+
+
+def test_a_failed_or_unsettled_plan_without_a_verdict_says_so():
+    out = F.run_feedback(lambda s: {"status": "failed"}, [("x", lambda p, s: _ok())])
+    assert out["verdict"] == "failed: round 1 plan failed (no reason given)"
+    out = F.run_feedback(
+        lambda s: {"status": "unresolved", "cost_eur": 1.0}, [("x", lambda p, s: _ok())]
+    )
+    assert (
+        out["verdict"] == "not converged: round 1's plan reads unresolved (no verdict)"
+    )
+
+
+def test_a_plan_or_check_returning_nothing_is_handled_not_raised():
+    out = F.run_feedback(lambda s: None, [("x", lambda p, s: _ok())])
+    assert out["status"] == "failed" and "returned status None" in out["verdict"]
+    out = F.run_feedback(lambda s: _plan(), [("x", lambda p, s: None)])
+    assert (
+        out["status"] == "not_converged"
+        and "x fails; x compared nothing" in out["verdict"]
+    )
+
+
+def test_checks_given_as_a_generator_run_every_round():
+    s = Script([_plan(), _plan()], dispatch=[_fail(cuts={"p_floor_mw": 1.0}), _ok()])
+    out = F.run_feedback(s.plan, (c for c in s.checks()))
+    assert out["status"] == "converged" and len(out["rounds"]) == 2
+    assert set(out["rounds"][1]["checks"]) == {"dispatch"}
+
+
+def test_no_external_rows_is_none_or_empty():
+    assert F.accept_external(None) == ({}, {}, []) == F.accept_external(())
+
+
+@pytest.mark.parametrize("factor", [0.0, 1.0])
+def test_a_derate_of_zero_or_one_is_accepted(factor):
+    out = run(Script([_plan()], ram=[_ok(derates={"gt1": factor})]))
+    assert out["derates"] == {"gt1": factor} and out["refused"] == []
+
+
+def test_a_cost_exactly_at_the_threshold_is_not_flagged():
+    out = _two_rounds(999_999.0)  # 1e6 * (1 - 1e-6), exactly representable
+    assert "cost_drop" not in out["rounds"][1] and out["warnings"] == []
+
+
+def test_a_stop_during_a_plan_that_settles_still_stops_before_the_checks():
+    stop = threading.Event()
+
+    def plan(state):
+        stop.set()
+        return _plan()
+
+    out = F.run_feedback(plan, [("dispatch", lambda p, s: _ok())], stop_event=stop)
+    assert (
+        out["status"] == "aborted"
+        and out["verdict"] == "stopped during round 1's plan"
+        and out["rounds"] == []
+    )

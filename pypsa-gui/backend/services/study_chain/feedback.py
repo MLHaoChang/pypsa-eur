@@ -175,7 +175,7 @@ def _merge_derates(held, sources, proposed, source, targets, refused, k, name):
     """``changed`` targets; each derate by min (the lower factor derates more). An unknown target, or a factor
     outside [0, 1], is refused by name and not applied."""
     changed = set()
-    for target, factor in (proposed or {}).items():
+    for target, factor in proposed.items():
         v = _finite(factor)
         if targets is None or target not in targets:
             refused.append(
@@ -307,7 +307,7 @@ def run_feedback(
         status = p.get("status")
         if status not in PLAN_STATUSES:
             return done(FAILED, f"failed: round {k} plan returned status {status!r}")
-        if status == "aborted" or (stopped() and status != PLAN_SETTLED):
+        if status == "aborted" or stopped():
             return done(ABORTED, f"stopped during round {k}'s plan")
         if status == "failed":
             return done(
