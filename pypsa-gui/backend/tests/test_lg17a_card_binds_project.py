@@ -8,6 +8,7 @@ rows, and nothing moves there; the same project still applies. The project is an
 the digest covers it. Every apply path re-previews, so the token is recomputed from the
 server's own context at apply time and never read from the client or a stored card.
 """
+
 from __future__ import annotations
 
 import copy
@@ -26,9 +27,17 @@ from tests.test_oj05_selected_line_edit_journey import oj_grid  # noqa: F401
 from tests.test_workflow_provider_parity import PROVIDERS
 from tests.test_workflow_tools import helpers_state  # noqa: F401
 
-PREVIEW, APPLY = "/api/library_reference/preview", "/api/network/library_reference/apply"
-GAS = {"component_class": "Generator", "name": "Gas", "technology": "onwind",
-       "projection_year": 2030, "confirm": ["money_year"]}
+PREVIEW, APPLY = (
+    "/api/library_reference/preview",
+    "/api/network/library_reference/apply",
+)
+GAS = {
+    "component_class": "Generator",
+    "name": "Gas",
+    "technology": "onwind",
+    "projection_year": 2030,
+    "confirm": ["money_year"],
+}
 MESSAGE = "Apply the onwind reference to Gas."
 OTHER = "lg17a-other"
 ANOTHER = "shown for another project"
@@ -60,22 +69,31 @@ def _unchanged(before):
 
 
 def _stale(exc_info_or_response):
-    detail = exc_info_or_response.value.detail if hasattr(exc_info_or_response, "value") \
+    detail = (
+        exc_info_or_response.value.detail
+        if hasattr(exc_info_or_response, "value")
         else exc_info_or_response.json()["detail"]
+    )
     assert detail["error_kind"] == "edit_preview_stale"
     return detail
 
 
 def _ctx(**kw):
-    return types.SimpleNamespace(**{"org_id": None, "project_uuid": None, "loaded_project": None, **kw})
+    return types.SimpleNamespace(
+        **{"org_id": None, "project_uuid": None, "loaded_project": None, **kw}
+    )
 
 
 @pytest.fixture
 def active(monkeypatch):
     """Point the active context at a stand-in, for identity-only checks."""
+
     def _set(ctx):
-        monkeypatch.setattr(PyPSAService, "get_active_context", classmethod(lambda cls: ctx))
+        monkeypatch.setattr(
+            PyPSAService, "get_active_context", classmethod(lambda cls: ctx)
+        )
         return ctx
+
     return _set
 
 
@@ -83,7 +101,9 @@ def active(monkeypatch):
 
 
 def test_the_token_is_a_keyed_hash_that_names_no_org_or_uuid(active):
-    ctx = active(_ctx(org_id="org-7f3a", project_uuid="9c1e2d4b-uuid", loaded_project="Baseline"))
+    active(
+        _ctx(org_id="org-7f3a", project_uuid="9c1e2d4b-uuid", loaded_project="Baseline")
+    )
     token = edit_card._project_token()
     assert len(token) == 16 and int(token, 16) >= 0
     identity = "org-7f3a:9c1e2d4b-uuid"
@@ -170,11 +190,22 @@ def test_an_unreadable_server_key_refuses_and_never_falls_back(monkeypatch, acti
 @pytest.fixture
 def probe(monkeypatch):
     """A registered edit whose rows never change, so only the project can move."""
-    rows = [{"component_class": "Generator", "name": "Gas", "field": "p_nom", "label": "p_nom",
-             "old": 1.0, "new": 2.0, "unit": "MW", "role": "typed"}]
+    rows = [
+        {
+            "component_class": "Generator",
+            "name": "Gas",
+            "field": "p_nom",
+            "label": "p_nom",
+            "old": 1.0,
+            "new": 2.0,
+            "unit": "MW",
+            "role": "typed",
+        }
+    ]
     state = {"rows": rows}
-    adapter = edit_card.Adapter("component", lambda args: copy.deepcopy(state["rows"]),
-                                lambda args, r: [2.0])
+    adapter = edit_card.Adapter(
+        "component", lambda args: copy.deepcopy(state["rows"]), lambda args, r: [2.0]
+    )
     monkeypatch.setitem(edit_card.ADAPTERS, "lg17a_probe", adapter)
     return state
 
@@ -223,7 +254,9 @@ def test_new_project_saved_between_preview_and_apply_refuses_once(active, probe)
     edit_card.require_current("lg17a_probe", {}, edit_card.preview("lg17a_probe", {}))
 
 
-def test_a_card_binds_the_project_its_adapter_reads_not_the_open_one(active, monkeypatch):
+def test_a_card_binds_the_project_its_adapter_reads_not_the_open_one(
+    active, monkeypatch
+):
     """A campus card names its project in `project_id`: it binds that row, wherever the user is,
     and applies there however the open project changes (lc06 d17)."""
     row_a = types.SimpleNamespace(org_id="o1", id="uA")
@@ -232,23 +265,41 @@ def test_a_card_binds_the_project_its_adapter_reads_not_the_open_one(active, mon
     def rows(args):
         for row in reads["rows"]:
             edit_card.shown_for(row)
-        return [{"component_class": "Bus", "name": "b", "field": "x", "label": "x",
-                 "old": 1, "new": 2, "unit": "", "role": "typed"}]
+        return [
+            {
+                "component_class": "Bus",
+                "name": "b",
+                "field": "x",
+                "label": "x",
+                "old": 1,
+                "new": 2,
+                "unit": "",
+                "role": "typed",
+            }
+        ]
 
-    monkeypatch.setitem(edit_card.ADAPTERS, "lg17a_campus", edit_card.Adapter("component", rows, lambda a, r: [2]))
+    monkeypatch.setitem(
+        edit_card.ADAPTERS,
+        "lg17a_campus",
+        edit_card.Adapter("component", rows, lambda a, r: [2]),
+    )
     active(_ctx(org_id="o1", project_uuid="uB"))
     card = edit_card.preview("lg17a_campus", {})
     with edit_card.for_project(row_a):
         assert card["project"] == edit_card._project_token()
     active(_ctx(org_id="o1", project_uuid="uC"))
-    edit_card.require_current("lg17a_campus", {}, card)  # the open project is not this card's input
+    edit_card.require_current(
+        "lg17a_campus", {}, card
+    )  # the open project is not this card's input
     reads["rows"] = [types.SimpleNamespace(org_id="o1", id="uD")]
     with pytest.raises(HTTPException) as exc:
         edit_card.require_current("lg17a_campus", {}, card)
     assert ANOTHER in _stale(exc)["message"]
     reads["rows"] = [row_a, types.SimpleNamespace(org_id="o1", id="uD")]
     two = edit_card.preview("lg17a_campus", {})
-    assert two["project"] != edit_card.preview("lg17a_campus", {})["project"]  # two projects: fails closed
+    assert (
+        two["project"] != edit_card.preview("lg17a_campus", {})["project"]
+    )  # two projects: fails closed
     assert edit_card._READ.get() is None  # the record never outlives its preview
 
 
@@ -256,7 +307,9 @@ def test_the_card_carries_the_token_and_renders_it_as_no_row(active, probe):
     active(_ctx(org_id="o1", project_uuid="u1"))
     card = edit_card.preview("lg17a_probe", {})
     assert card["project"] == edit_card._project_token()
-    assert all("project" not in (row.get("field"), row.get("label")) for row in card["rows"])
+    assert all(
+        "project" not in (row.get("field"), row.get("label")) for row in card["rows"]
+    )
     without = {k: v for k, v in card.items() if k != "project"}
     assert edit_card._digest(without) != card["digest"]
 
@@ -265,7 +318,9 @@ def test_the_card_carries_the_token_and_renders_it_as_no_row(active, probe):
 
 
 def test_the_http_apply_refuses_a_card_from_another_project_and_moves_nothing(
-    client, install_network, oj_grid  # noqa: F811
+    client,
+    install_network,
+    oj_grid,  # noqa: F811
 ):
     card = client.post(PREVIEW, json=GAS).json()["card"]
     _open_identical_other_project(client, install_network)
@@ -281,7 +336,9 @@ def test_the_http_apply_refuses_a_card_from_another_project_and_moves_nothing(
 
 
 def test_another_users_card_does_not_apply_where_this_user_works(
-    client, install_network, oj_grid  # noqa: F811
+    client,
+    install_network,
+    oj_grid,  # noqa: F811
 ):
     """Security 4: X previews in A; Y, in B, posts X's digest. Identity is the server's open project."""
     x_card = client.post(PREVIEW, json=GAS).json()["card"]
@@ -294,7 +351,9 @@ def test_another_users_card_does_not_apply_where_this_user_works(
 
 
 def test_the_same_project_reopened_still_applies_its_card(
-    client, install_network, oj_grid  # noqa: F811
+    client,
+    install_network,
+    oj_grid,  # noqa: F811
 ):
     """L1(c): a rebind of the same project keeps the card."""
     card = client.post(PREVIEW, json=GAS).json()["card"]
@@ -305,14 +364,20 @@ def test_the_same_project_reopened_still_applies_its_card(
 
 @pytest.mark.parametrize("layer", ["restrictions", "edit_card"])
 def test_a_chat_card_approved_after_a_switch_refuses_and_moves_nothing(
-    client, install_network, oj_grid, monkeypatch, layer  # noqa: F811
+    client,
+    install_network,
+    oj_grid,  # noqa: F811
+    monkeypatch,
+    layer,
 ):
     """The switch is refused twice over: the restriction snapshot (`confirmation_revoked`) and,
     with that layer stubbed out, the card's own project bind (`edit_preview_stale`)."""
     from harness import restrictions
 
     if layer == "edit_card":
-        monkeypatch.setattr(restrictions, "require_current", lambda snapshot, session: None)
+        monkeypatch.setattr(
+            restrictions, "require_current", lambda snapshot, session: None
+        )
     first = PyPSAService.get_network()
     first_inputs = first.generators.copy(deep=True)
     moved = {}
@@ -321,12 +386,15 @@ def test_a_chat_card_approved_after_a_switch_refuses_and_moves_nothing(
         if event == "tool_pending_confirmation":
             _open_identical_other_project(client, install_network)
             moved["before"] = _inputs()
-            chat_tools.chat_session().record_decision(data["confirmation_token"], "approve")
+            chat_tools.chat_session().record_decision(
+                data["confirmation_token"], "approve"
+            )
 
     _, results, _, _ = run_journey(
         *PROVIDERS[1],
         [lambda r: ("apply_library_reference", dict(GAS)), lambda r: (None, {})],
-        MESSAGE, on_frame=on_frame,
+        MESSAGE,
+        on_frame=on_frame,
     )
     if layer == "edit_card":
         assert "edit_preview_stale" in str(results) and ANOTHER in str(results), results
