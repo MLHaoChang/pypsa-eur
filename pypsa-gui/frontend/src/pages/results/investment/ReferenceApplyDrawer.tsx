@@ -16,7 +16,7 @@ import {
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import {
-  CONFIRM_LABELS, basisWords, creditBadge, fmtNumber, parameterWords, sourceWords, targetClass, technologyWords,
+  CONFIRM_LABELS, basisWords, creditBadge, fmtNumber, parameterWords, pricesWords, sentence, sourceWords, targetClass, technologyWords,
 } from './referenceWords'
 
 const ROOT = { Generator: 'generators', Link: 'links' } as const
@@ -148,6 +148,8 @@ export function ReferenceApplyDrawer({ open, onClose, componentClass, name, tech
         {list.isError && <p role="alert" className="text-danger">{detailText(list.error)}</p>}
         {selected && <p className="text-muted" data-testid="ref-apply-credit">
           {creditBadge(selected.publisher, selected.licence)}. {selected.attribution}</p>}
+        {selected && <p className="text-muted" data-testid="ref-apply-scope">
+          {sentence(selected.applicability)} {pricesWords(selected.currency_year, selected.currency)}</p>}
         {preview.isError && <p role="alert" className="text-danger" data-testid="ref-apply-refused">
           {detailText(preview.error)}</p>}
         {p && !applied && (

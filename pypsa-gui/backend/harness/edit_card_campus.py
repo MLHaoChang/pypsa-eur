@@ -30,6 +30,7 @@ from harness.edit_card import (
     _setting,
     _settings_row,
     register,
+    shown_for,
 )
 from harness import edit_card_site  # noqa: F401  (attribute access at call time: the modules import each other)
 
@@ -79,6 +80,7 @@ def _with_project(args: dict, run: Callable[[Any, Any, Any], Any], *, lock: str 
             project = chat_tools._gridspine_project(db, user, project_id)
             if lock == "campus":
                 chat_tools._campus_check_lock(db, user, project)
+        shown_for(project)  # LG-17a: the card binds the project it reads
         return run(project, db, user)
 
 

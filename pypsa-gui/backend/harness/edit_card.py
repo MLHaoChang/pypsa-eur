@@ -35,6 +35,8 @@ import hmac
 import json
 import math
 import os
+import threading
+import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -271,6 +273,71 @@ def _digest(card: dict) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str, allow_nan=False).encode()).hexdigest()
 
 
+_PROJECT_TOKEN_DOMAIN = b"pypsa-gui edit-card project/1"
+_SCRATCH_ATTR = "_edit_card_scratch_id"
+_SCRATCH_LOCK = threading.Lock()
+
+
+def _scratch_identity(ctx) -> str:
+    """An unbound context's own identity: a uuid4 held on that context object, so two New
+    Project contexts never share a card. A context that cannot hold it gets a fresh one per
+    call, which refuses rather than matches (LG-17a L4)."""
+    with _SCRATCH_LOCK:
+        try:
+            scratch = getattr(ctx, _SCRATCH_ATTR, None)
+            if not isinstance(scratch, str):
+                scratch = uuid.uuid4().hex
+                setattr(ctx, _SCRATCH_ATTR, scratch)
+            return f"scratch:{scratch}"
+        except Exception:  # noqa: BLE001 — fail closed: an identity nothing else matches
+            return f"scratch:{uuid.uuid4().hex}"
+
+
+# The project rows an adapter READ while building this card (a campus tool names its project
+# in `project_id`, which need not be the open one). Set by `preview`, filled by `shown_for`.
+_READ: ContextVar[list | None] = ContextVar("edit_card_read_projects", default=None)
+
+
+def shown_for(project) -> None:
+    """Record that the card being previewed reads this (already authorised) project row."""
+    read = _READ.get()
+    if read is not None and project is not None:
+        read.append(project)
+
+
+def _project_identity() -> str:
+    """The project the card is shown for, from server state only, never from arguments:
+    the row the adapter read (`shown_for`), else the row a route authorised (`for_project`),
+    else the active context. All read (org_id, project uuid), so one project has one identity
+    whichever path reaches it; an adapter that read two projects binds neither (fails closed)."""
+    try:
+        read = {f"{row.org_id}:{row.id}" for row in (_READ.get() or ())}
+        if len(read) > 1:
+            return f"scratch:{uuid.uuid4().hex}"
+        if read:
+            return read.pop()
+        named = _PROJECT.get()
+        if named is not None:
+            return f"{named.org_id}:{named.id}"
+        from services.pypsa_service import PyPSAService
+
+        ctx = PyPSAService.get_active_context()
+    except Exception:  # noqa: BLE001 — fail closed (L4)
+        return f"scratch:{uuid.uuid4().hex}"
+    if ctx is not None and getattr(ctx, "org_id", None) and getattr(ctx, "project_uuid", None):
+        return f"{ctx.org_id}:{ctx.project_uuid}"
+    return _scratch_identity(ctx)
+
+
+def _project_token() -> str:
+    """The card's opaque `project`: an HMAC of the identity under the server key, so it names
+    no org or uuid and cannot be matched from them. A key that cannot be read raises."""
+    from services.assurance_records import server_key
+
+    return hmac.new(server_key(_PROJECT_TOKEN_DOMAIN), _project_identity().encode(),
+                    hashlib.sha256).hexdigest()[:16]
+
+
 def _fingerprint() -> str | None:
     """The active project's input fingerprint, or None: a network it cannot read binds nothing."""
     from services.provenance_graph.runs import active_input_fingerprint
@@ -280,6 +347,14 @@ def _fingerprint() -> str | None:
 def preview(tool_name: str, args: dict, *, with_state: bool = True) -> dict:
     """The card for one edit call, or a refusal (HTTPException) before any card.
     `with_state=False` skips the section-state read (outside the digest)."""
+    read = _READ.set([])
+    try:
+        return _preview(tool_name, args, with_state=with_state)
+    finally:
+        _READ.reset(read)
+
+
+def _preview(tool_name: str, args: dict, *, with_state: bool) -> dict:
     adapter = ADAPTERS.get(tool_name, _ARGUMENTS)
     rows = adapter.preview(args or {})
     sections = _attach_targets(rows)
@@ -293,6 +368,7 @@ def preview(tool_name: str, args: dict, *, with_state: bool = True) -> dict:
         card["says"] = adapter.says(args or {}, rows)
     if adapter.binding is not None:
         card["binding"] = adapter.binding(args or {})
+    card["project"] = _project_token()
     if not sections and adapter.section_id:
         from services import flow_sections as F
 
@@ -373,14 +449,23 @@ def _section_state(section_id: str) -> dict | None:
 def require_current(tool_name: str, args: dict, card: dict) -> None:
     """Refuse when the inputs moved since the card was shown."""
     try:
-        now = preview(tool_name, args, with_state=False)["digest"]
+        now = preview(tool_name, args, with_state=False)
     except HTTPException as exc:
         # A whole-file write's base check (campus_cards.require_base) passed for the card; the
         # file moving after it is this refusal, not a read the model must redo.
         if not (isinstance(exc.detail, dict) and exc.detail.get("error_kind") == "file_changed_since_read"):
             raise
         now = None
+        project = _project_token()
+    else:
+        project = now.get("project")
+        now = now["digest"]
     if now != card["digest"]:
+        # The digest compare above decides; the approved card's `project` only picks the
+        # wording, and the token it is compared to is recomputed here (LG-17a).
+        if None not in (card.get("project"), project) and card["project"] != project:
+            _refuse("edit_preview_stale", "This card was shown for another project; nothing was "
+                    "applied. Open that project to apply it, or propose the edit again here.", 409)
         _refuse("edit_preview_stale", "The values changed since the card was shown; nothing was applied. "
                 "Propose the edit again.", 409)
 
@@ -1673,11 +1758,14 @@ def for_project(project):
 def _campus(args: dict, run: Callable[[Any], Any]):
     named = _PROJECT.get()
     if named is not None:
+        shown_for(named)
         return run(named)
     from services import chat_tools
 
     with chat_tools._acting() as (db, user):
-        return run(chat_tools._gridspine_project(db, user, (args or {}).get("project_id")))
+        project = chat_tools._gridspine_project(db, user, (args or {}).get("project_id"))
+        shown_for(project)
+        return run(project)
 
 
 def _gfm_preview(args: dict) -> list[dict]:

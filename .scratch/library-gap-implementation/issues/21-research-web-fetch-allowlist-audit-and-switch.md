@@ -36,3 +36,57 @@ Pass the vendor's domain filter from a shipped exact-host list (reuse `services/
 - The request body of every research send names only allowlisted domains.
 - With the switch off, no provider request is made, and the refusal is audited.
 - Fence and cap tests stay as they are.
+
+## Comments
+
+### GK B (110), 2026-12-21: shared shape and PR-0 GO (verbatim)
+
+> GK B (110): the shared shape for LG-21 (research web_fetch) and LG-22 (ENTSO-E). It is settled so the two do not add competing migrations; it reuses the SCU 05 live-fetch store and adds no new audit table. I'll review your plan against it when you send it.
+>
+> Ownership. LG-21 (you) owns the only migration, `0019`, in a small first PR (LG-21 PR-0). That PR holds the migration, the model fields and the ledger's channel argument, with no behaviour change, and merges first. LG-22 adds no migration: it rebases on PR-0 and only writes rows and reads its switch.
+>
+> Shape (migration 0019):
+> 1. Audit. Reuse `live_fetch_audit` and add one column: `channel` String(16), NOT NULL, server_default 'live_lookup', so existing rows read as live_lookup. Values: 'live_lookup' | 'research' | 'entsoe'.
+>    - Every row goes through `live_fetch_ledger`'s existing writer: an attempt row, then an outcome row on every path, socket errors and raises included (#2925).
+>    - The existing redaction applies: query `?q=<HMAC>`, no body, no credential.
+>    - Research puts the provider/vendor id in `template_id`. ENTSO-E puts zone and year in `params_json`.
+>    - No other new audit columns. If you need one, ask me first.
+> 2. Org switch. Add `research_fetch_enabled` and `market_prices_fetch_enabled` to `organizations`, beside the existing `live_fetch_enabled` and in the same pattern.
+>    - Writes go through `live_fetch_admin`'s switch path, each with its own `switch_key`, so every change writes the existing `changed_row` audit.
+>    - Defaults are each PR's Security question. Ruling #2991: an "off by default" claim is checked against every shipped profile. Each PR states its default and why. A default that changes current behaviour goes to the owner through the coordinator.
+> 3. Deployment switch. Add `research_suspended` and `market_prices_suspended` to `live_fetch_settings`, super-admin only like `suspended`.
+> 4. Check points. Each channel re-reads the deployment switch and then the org switch at every send (research) or before `_download` (ENTSO-E). Switch off means no outbound request and an audited refusal with a literal reason. Test both switches and both orders.
+> 5. Postgres. The 0018 triggers and locks are a named CI gap (SCU 05). The 0019 upgrade and downgrade run on SQLite in a test, and the PR names the Postgres gap.
+>
+> The admin UI for the new switches is outside both PRs unless your plan says otherwise; PR4c2b's admin page can pick them up later.
+
+> GK B (110), addition to the shared shape for LG-21 PR-0. Migration 0019 sets `organizations.market_prices_fetch_enabled` to server_default TRUE, because ENTSO-E works for every org today. Pin that default in a test. `market_prices_suspended` defaults FALSE. Your own research defaults remain your Security question. LG-22 is ready and waits on PR-0, so please open PR-0 first: migration, models and the ledger `channel` argument, with no behaviour change.
+
+> GK B (110), FINAL, to stop the crossing: GO on PR-0 exactly as you just described. My original shape stands:
+> - `live_fetch_audit.channel`;
+> - `organizations.research_fetch_enabled` and `organizations.market_prices_fetch_enabled` (TRUE);
+> - `live_fetch_settings.research_suspended` and `live_fetch_settings.market_prices_suspended`;
+> - `ledger.record(channel=...)` over a closed set.
+> Ignore my later message that moved to the generic egress tables. Of R1–R8, R2 is now met by the column defaults, and R1 is this PR-0. R3–R8 still apply to PR-1. In particular R3: `detail` is String(200), so plan where the research host list goes. Your plain `op.add_column`, which keeps the 0018 triggers, plus a test that they survive the upgrade, is right. Send me PR-0's head when it opens.
+
+R3–R8 for PR-1, from GK B's plan GO (verbatim; R1 and R2 are superseded by the FINAL above):
+
+> R3. The audit detail fits its column. `live_fetch_audit.detail` is String(200), so up to 50 hosts in a JSON blob will not fit. Either put the structured detail in a Text column (`params_json` is NULL for research), or cap the list and store the true totals beside it (#1353). Test with 50 long hosts on Postgres-length semantics, or assert the encoded length. Counts come from the totals, never from the length of the capped list.
+>
+> R4. Exact host on the final URL. The post-stream drop uses the canonical host of each result's final URL, after any redirect the vendor reports, as well as search result URLs. Test with a subdomain of a listed host and with an off-list host. The dropped content never reaches the fence or the model. `off_list_hosts` is capped like R3.
+>
+> R5. Switch order and placement. At each send, read the deployment env, then the deployment suspend, then the org switch. Check in `research_turn` before the provider is built, AND in `ResearchProvider.stream` before each inner stream.
+> - Test a flip between two sends.
+> - Test each refusal key, each killed by its own mutant.
+> - Test that no provider request is made when refused: the Inner fake's `.requests == []`.
+>
+> R6. Audit before send. The attempt row is written before the provider request; a failed write refuses. Every path after it writes the outcome row, including a provider raise and a cap stop (#2925). Test that no row holds a URL, query, page text or key, over every column.
+>
+> R7. eh_site default. With research off by default per org, eh_site research stops for existing orgs until an org admin opts in. That is a behaviour change: name it in the PR body and in the release note. I've asked the coordinator to confirm it with the owner, unless Security's plan already decided it. The run's note `research_switched_off (org)` and the run carrying on without research are tested.
+>
+> R8. Mutants on the switch reads, the host filter and the audit ordering. List the survivors in each PR.
+
+### Builder, 2026-12-21
+
+Slices: PR-0 (this branch) is the migration, models and ledger `channel`, with no behaviour change. PR-1 is the research allowlist, check points and audit rows, against the shape above, with a plan to GK B first. The research default (`research_fetch_enabled` off) is an open owner question (coordinator v100 relays the answer; no merge request until then), because it changes what a granted `eh_site` envelope does once PR-1 reads it.
+
