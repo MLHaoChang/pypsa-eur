@@ -88,13 +88,13 @@ def load_hosts(path: Path = HOSTS_FILE) -> Hosts:
     out = set()
     for entry in hosts:
         if not isinstance(entry, str) or any(c in entry for c in "*/:@ "):
-            raise HostsRefused(f"bad host entry {entry!r}")
+            raise HostsRefused(f"bad host entry: {entry}")
         try:
             canonical = canonical_host(entry)
         except Refused:
-            raise HostsRefused(f"bad host entry {entry!r}") from None
+            raise HostsRefused(f"bad host entry: {entry}") from None
         if canonical != entry:
-            raise HostsRefused(f"host entry not canonical {entry!r}")
+            raise HostsRefused(f"host entry not canonical: {entry}")
         out.add(entry)
     return Hosts(version, frozenset(out))
 
