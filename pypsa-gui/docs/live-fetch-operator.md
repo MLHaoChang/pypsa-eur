@@ -130,5 +130,5 @@ Admin console → **Live lookup** (`/admin/live-lookup`, `frontend/src/pages/adm
 - **Suspend.** Shown to a super-admin only. It asks first and lists every organization it stops.
 - **Hosts.** The shipped hosts grouped by country, with the operator beside each. A stored id the list no longer has shows disabled under "No longer on the shipped list"; the next save drops it.
 - **Daily budget.** Requests and data read (MiB), each beside the deployment's ceiling; an empty box means the ceiling.
-- **Audit.** Newest first, decision and reason in words, 50 rows a page.
+- **Audit.** Newest first, decision and reason in words, 50 rows a page. The stored `detail` text is not shown yet.
 - A write refused with `live_fetch_settings_moved` reloads the settings and says so.

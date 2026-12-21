@@ -9,7 +9,9 @@ import toast from 'react-hot-toast'
 
 import { adminApi, type LiveFetchState } from '../../api/admin'
 import LiveFetchPage from './LiveFetchPage'
-import { countryName, decisionWords, parseCap, reasonWords } from './liveFetchWords'
+import { readdirSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { DECISIONS, REASONS, auditWhen, countryName, decisionWords, parseCap, reasonWords } from './liveFetchWords'
 
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('../../api/admin', () => ({
@@ -198,6 +200,7 @@ describe('hosts (UX 4, K9)', () => {
     expect(within(austria).getByText('Netz B AG')).toBeTruthy()
     expect(screen.getByText('Germany')).toBeTruthy()
     expect(disabled(screen.getByRole('button', { name: 'Save hosts' }))).toBe(true)
+    expect(screen.getAllByText('No changes to save.').length).toBe(2)
     await userEvent.click(within(austria).getByRole('checkbox'))
     await userEvent.click(screen.getByRole('button', { name: 'Save hosts' }))
     expect(vi.mocked(adminApi.saveLiveFetchHosts).mock.calls[0]).toEqual([['at-b', 'de-a'], 'hrev-1'])
@@ -210,7 +213,7 @@ describe('hosts (UX 4, K9)', () => {
     const box = within(stale).getByRole('checkbox')
     expect(disabled(box)).toBe(true)
     expect((box as HTMLInputElement).checked).toBe(true)
-    expect(within(stale).getByText(/Not offered any more/)).toBeTruthy()
+    expect(within(stale).getByText(/No longer offered, so the assistant will not read it/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Save hosts' }))
     expect(vi.mocked(adminApi.saveLiveFetchHosts).mock.calls[0]).toEqual([['de-a'], 'hrev-1'])
   })
@@ -221,7 +224,7 @@ describe('caps (UX 5)', () => {
     vi.mocked(adminApi.getLiveFetch).mockResolvedValue(makeState())
     renderPage()
     expect(described(await screen.findByRole('textbox', { name: 'Requests' }))).toBe('Deployment ceiling: 200 requests')
-    expect(described(screen.getByRole('textbox', { name: 'Data read (MiB)' }))).toBe('Deployment ceiling: 250 MiB')
+    expect(described(screen.getByRole('textbox', { name: 'Data read' }))).toBe('Deployment ceiling: 250 MiB')
   })
 
   it('refuses a cap above the ceiling with a whole sentence, then saves a valid one with the revision', async () => {
@@ -235,7 +238,7 @@ describe('caps (UX 5)', () => {
     expect(disabled(screen.getByRole('button', { name: 'Save budget' }))).toBe(true)
     await userEvent.clear(requests)
     await userEvent.type(requests, '50')
-    await userEvent.type(screen.getByRole('textbox', { name: 'Data read (MiB)' }), '10')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Data read' }), '10')
     await userEvent.click(screen.getByRole('button', { name: 'Save budget' }))
     expect(vi.mocked(adminApi.saveLiveFetchCaps).mock.calls[0]).toEqual([50, 10 * MIB, 'crev-1'])
   })
@@ -285,7 +288,7 @@ describe('words', () => {
     expect(decisionWords('weird')).toBe('Other')
     expect(reasonWords('org_hosts')).toBe('Hosts')
     expect(reasonWords('live_fetch_new_thing')).toBe('Other (live_fetch_new_thing)')
-    expect(reasonWords(null)).toBe('—')
+    expect(reasonWords(null)).toBe('')
     expect(countryName('de')).toBe('Germany')
   })
 
@@ -296,5 +299,39 @@ describe('words', () => {
     expect(parseCap('0', 200, 'requests')).toHaveProperty('error', expect.stringMatching(/^Enter a whole number .*\.$/))
     expect(parseCap('1.5', 200, 'requests')).toHaveProperty('error')
     expect(parseCap('201', 200, 'requests')).toHaveProperty('error', expect.stringMatching(/ceiling of 200 requests/))
+  })
+})
+
+describe('code parity (UX (58) ask 6)', () => {
+  const lib = resolve(__dirname, '../../../../backend/services/library')
+  const sources = readdirSync(lib).filter(f => /^live_fetch.*\.py$/.test(f)).map(f => readFileSync(resolve(lib, f), 'utf8'))
+
+  it('words every audit decision the backend writes', () => {
+    const ledger = readFileSync(resolve(lib, 'live_fetch_ledger.py'), 'utf8')
+    const tuple = /^DECISIONS = \(([^)]*)\)/m.exec(ledger)
+    expect(tuple).not.toBeNull()
+    const decisions = [...tuple![1].matchAll(/"([a-z_]+)"/g)].map(m => m[1])
+    expect(decisions.length).toBeGreaterThan(0)
+    expect(decisions.filter(d => !(d in DECISIONS))).toEqual([])
+  })
+
+  it('words every reason and switch key the backend defines', () => {
+    // Module-level code constants (NAME = "code"); TOOL is the tool's name and
+    // CHANGED a decision, not reasons.
+    const codes = new Set<string>()
+    for (const src of sources) {
+      for (const m of src.matchAll(/^([A-Z_]+) = "([a-z_]+)"$/gm)) {
+        if (m[1] !== 'TOOL' && !(m[2] in DECISIONS)) codes.add(m[2])
+      }
+    }
+    expect(codes.size).toBeGreaterThan(20)
+    expect([...codes].filter(c => !(c in REASONS)).sort()).toEqual([])
+  })
+})
+
+describe('audit time', () => {
+  it('shows ISO date and time', () => {
+    expect(auditWhen('2026-12-20T14:05:00')).toBe('2026-12-20 14:05')
+    expect(auditWhen('nonsense')).toBe('nonsense')
   })
 })

@@ -1,7 +1,7 @@
 // Live lookup (SCU 05 L4 PR4c2b): the words the Admin page shows for the
 // backend's codes, so no code reaches the admin as-is (UX (57) plan GO, 4–6).
 
-const DECISIONS: Record<string, string> = {
+export const DECISIONS: Record<string, string> = {
   attempt: 'Started',
   allowed: 'Allowed',
   refused: 'Refused',
@@ -10,7 +10,7 @@ const DECISIONS: Record<string, string> = {
   changed: 'Setting changed',
 }
 
-const REASONS: Record<string, string> = {
+export const REASONS: Record<string, string> = {
   // Why a lookup was refused, cut or stopped (the error kinds).
   live_fetch_disabled: 'Live lookup is off',
   live_fetch_host_not_allowed: 'Host not on your list',
@@ -56,8 +56,16 @@ export function decisionWords(decision: string): string {
 
 /** "Timed out"; an unknown code shows as "Other (code)" so it can be looked up. */
 export function reasonWords(reason: string | null | undefined): string {
-  if (!reason) return '—'
+  if (!reason) return ''
   return REASONS[reason] ?? `Other (${reason})`
+}
+
+/** "2026-12-20 14:05" in the viewer's time zone (#1327); the raw text when unreadable. */
+export function auditWhen(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 const REGIONS = (() => {

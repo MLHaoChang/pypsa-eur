@@ -16,8 +16,7 @@ import {
 } from '../../api/admin'
 import { Btn, PageBody, PageHeader, PageSection, Tag } from '../../components/PageKit'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { runWhen } from '../results/runWhen'
-import { MIB, countryName, decisionWords, parseCap, reasonWords } from './liveFetchWords'
+import { MIB, auditWhen, countryName, decisionWords, parseCap, reasonWords } from './liveFetchWords'
 
 export const LIVE_FETCH_QUERY_KEY = ['admin', 'live-fetch'] as const
 const AUDIT_QUERY_KEY = ['admin', 'live-fetch', 'audit'] as const
@@ -346,7 +345,7 @@ function HostsSection({ state, onWriteDone, onWriteError }: SectionProps) {
             <label className="flex items-baseline gap-2 py-1 text-sm text-[var(--brand-ink-dim)]" key={id}>
               <input checked disabled readOnly type="checkbox" />
               <span className="font-medium">{id}</span>
-              <span>Not offered any more; never looked up. Saving your hosts removes it.</span>
+              <span>No longer offered, so the assistant will not read it. Saving your hosts removes it.</span>
             </label>
           ))}
         </fieldset>
@@ -355,7 +354,7 @@ function HostsSection({ state, onWriteDone, onWriteError }: SectionProps) {
         <Btn disabled={!dirty || save.isPending} onClick={() => save.mutate()} variant="primary">
           {save.isPending ? 'Saving…' : 'Save hosts'}
         </Btn>
-        {dirty && !save.isPending ? <span className={DIM}>Unsaved changes.</span> : null}
+        {save.isPending ? null : <span className={DIM}>{dirty ? 'Unsaved changes.' : 'No changes to save.'}</span>}
       </div>
     </PageSection>
   )
@@ -408,15 +407,16 @@ function CapsSection({ state, onWriteDone, onWriteError }: SectionProps) {
           ceiling={`Deployment ceiling: ${ceilingMib.toLocaleString('en-GB')} MiB`}
           error={'error' in size ? size.error : null}
           id="live-fetch-cap-bytes"
-          label="Data read (MiB)"
+          label="Data read"
           onChange={setMib}
           value={mib}
         />
       </div>
-      <div className="mt-3">
+      <div className="mt-3 flex items-center gap-3">
         <Btn disabled={!dirty || !valid || save.isPending} onClick={() => save.mutate()} variant="primary">
           {save.isPending ? 'Saving…' : 'Save budget'}
         </Btn>
+        {!dirty && !save.isPending ? <span className={DIM}>No changes to save.</span> : null}
       </div>
     </PageSection>
   )
@@ -491,18 +491,16 @@ function AuditSection() {
                   <th className="py-1.5 pr-3 font-semibold">When</th>
                   <th className="py-1.5 pr-3 font-semibold">Decision</th>
                   <th className="py-1.5 pr-3 font-semibold">Reason</th>
-                  <th className="py-1.5 pr-3 font-semibold">Host</th>
-                  <th className="py-1.5 font-semibold">Detail</th>
+                  <th className="py-1.5 font-semibold">Host</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map(r => (
                   <tr className="border-t border-[var(--brand-line)] align-top" key={r.id}>
-                    <td className="whitespace-nowrap py-1.5 pr-3">{runWhen(r.created_at) ?? '—'}</td>
+                    <td className="whitespace-nowrap py-1.5 pr-3">{auditWhen(r.created_at)}</td>
                     <td className="py-1.5 pr-3">{decisionWords(r.decision)}</td>
                     <td className="py-1.5 pr-3">{reasonWords(r.decision === 'changed' ? r.switch_key ?? r.reason : r.reason)}</td>
-                    <td className="whitespace-nowrap py-1.5 pr-3">{r.host ?? '—'}</td>
-                    <td className={`py-1.5 ${DIM}`}>{r.detail ?? ''}</td>
+                    <td className="whitespace-nowrap py-1.5">{r.host ?? ''}</td>
                   </tr>
                 ))}
               </tbody>
