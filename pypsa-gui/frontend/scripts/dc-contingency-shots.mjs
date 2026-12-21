@@ -11,6 +11,11 @@
  *
  * Shots: events-empty, events-two-rows, events-refusal, events-two-rows-dark.
  *
+ * DC 26 PR4 adds the Results › Summary card "Normal and emergency events", from a mocked
+ * GET /api/results/contingency_dispatch built on the reader's real output (src/test/fixtures/contingencyDispatch.json):
+ * card-readable (a covered row and a shortfall row), card-readable-dark, card-null-figures, card-unreadable,
+ * card-read-error and card-out-of-date.
+ *
  * Usage: node scripts/dc-contingency-shots.mjs [outDir]      env: BASE, ONLY (one shot name)
  */
 import fs from 'node:fs/promises'
@@ -41,6 +46,33 @@ const scuc = (o = {}) => ({
   title: 'Cover the loss of a unit', on: true, response_min: 10, losses: LOSSES, windows: SINGLE,
   rows: 1176, build_s: 0.42, solve_s: 12.3, ...o,
 })
+const FIXTURE = JSON.parse(await fs.readFile(path.join(here, '..', 'src', 'test', 'fixtures', 'contingencyDispatch.json'), 'utf8'))
+const EVENT = FIXTURE.events[0]
+const READABLE = {
+  ...FIXTURE,
+  normal_cost: 32_740_500, emergency_cost: 1_191_000, total: 33_931_500, objective: 33_931_500,
+  expected_shortfall_mwh_per_yr: 4.6, availability: 0.99995,
+  critical_loads: ['it_load_a', 'it_load_b'], critical_loads_total: 2,
+  events: [
+    { ...EVENT, cost: 39_400, outaged: [{ kind: 'Grid link', name: 'grid_import' }] },
+    { ...EVENT, name: 'gas_supply_loss', kind: 'fuel_interruption', kind_label: 'Fuel interruption',
+      frequency_per_year: 0.2, duration_h: 24, weight: 0.2 * 24 / 8760, cost: 1_151_600, covered: false,
+      served_share: 0.98, expected_shortfall_mwh_per_yr: 4.6,
+      outaged: Array.from({ length: 5 }, (_, i) => ({ kind: 'Unit', name: `GT ${i + 1}` })), outaged_total: 5 },
+  ],
+  not_modelled: [
+    { ...FIXTURE.not_modelled[0], names: ['hot_water_tank'], total: 1 },
+    { ...FIXTURE.not_modelled[1], names: ['hv_transformer', 'chiller_feed'], total: 2 },
+  ],
+}
+const NULLS = {
+  ...READABLE, normal_cost: null, emergency_cost: null, total: null, availability: null, voll: null,
+  expected_shortfall_mwh_per_yr: null,
+  events: [{ ...READABLE.events[0], cost: null, covered: null, weight: null, expected_shortfall_mwh_per_yr: null }],
+  disclosures: { ...READABLE.disclosures, coverage: null },
+  scope: { ...READABLE.scope, coverage: null },
+}
+const UNREADABLE = { title: FIXTURE.title, on: true, readable: false, message: "This run's event record cannot be read. Run again to rebuild it." }
 const STATUS = { running: false, status: 'ok', condition: 'optimal', objective: 1_402_000, solve_time: 14.2, dispatch: 'fresh' }
 const COST = { total: 2_900_000, capex: 1_600_000, opex: 1_300_000, fom: 0, capex_expansion: 0, capex_lifetime: 0, capex_expansion_lifetime: 0, by_period: [] }
 const EMISSIONS = { total_tCO2: 812, caps: [], by_period: [] }
@@ -59,6 +91,12 @@ const SHOTS = {
   'events-two-rows': { config: { ...BASE_CFG, contingency_scenarios: TWO } },
   'events-refusal': { config: { ...BASE_CFG, contingency_scenarios: TWO }, refuse: true },
   'events-two-rows-dark': { config: { ...BASE_CFG, contingency_scenarios: TWO }, theme: 'dark' },
+  'card-readable': { card: READABLE },
+  'card-readable-dark': { card: READABLE, theme: 'dark' },
+  'card-null-figures': { card: NULLS },
+  'card-unreadable': { card: UNREADABLE },
+  'card-read-error': { card: 'error' },
+  'card-out-of-date': { card: READABLE, outOfDate: true },
 }
 
 await fs.mkdir(OUT, { recursive: true })
@@ -97,7 +135,34 @@ try {
     page.setDefaultTimeout(30000)
     page.on('pageerror', e => problems.push(`${name}: page error: ${e.message}`))
     // Every other results reader answers out of date in that state, so no plain 204 clears the flag.
+    if (s.outOfDate) {
+      // Every other results reader answers out of date in that state, so no plain 204 clears the flag.
+      const OOD = { status: 204, headers: { 'X-Results-State': 'out_of_date' }, body: '' }
+      const own = ['/api/results/scuc', '/api/results/contingency_dispatch', '/api/results/cost_breakdown', '/api/results/emissions']
+      await page.route(u => u.pathname.startsWith('/api/results/') && !own.includes(u.pathname), r => r.fulfill(OOD))
+      // The flow says the optimisation is older than the inputs (`results.freshness_by_kind`).
+      await page.route(u => /^\/api\/projects\/[^/]+\/flow$/.test(u.pathname), async r => {
+        const res = await r.fetch(); const flow = await res.json()
+        flow.deferred = false
+        flow.run_request = { ...(flow.run_request || {}), optimisation: true }
+        const sec = (flow.sections || []).find(x => x.section === 'results')
+        if (sec) sec.freshness_by_kind = { ...(sec.freshness_by_kind || {}), optimisation: 'stale' }
+        await r.fulfill({ response: res, json: flow })
+      })
+    }
+    if (s.card) {
+      await page.route(u => u.pathname === '/api/results/contingency_dispatch', r => s.card === 'error'
+        ? r.fulfill({ status: 500, json: { detail: 'mock' } })
+        : r.fulfill({ json: s.card, headers: s.outOfDate ? { 'X-Results-State': 'out_of_date' } : {} }))
+    }
     await page.route(u => u.pathname === '/api/results/scuc', r => r.fulfill({ json: scuc() }))
+    // Summary reads its cards from one bound view (A5.2 S6a); with no solve on the project it would say "No results yet".
+    if (s.card) {
+      await page.route(u => u.pathname === '/api/results/displayed/summary', r => r.fulfill({
+        json: { data: { statistics: [], cost_breakdown: COST, emissions: EMISSIONS }, binding: {} },
+        headers: s.outOfDate ? { 'X-Results-State': 'out_of_date' } : {},
+      }))
+    }
     await page.route(u => u.pathname === '/api/simulation/status', r => r.fulfill({ json: STATUS }))
     // Cost and emissions answer even out of date: with every reader withheld, Summary shows only the shared
     // out-of-date block and never reaches the card, so this state is a mock the real app does not produce.
@@ -131,17 +196,26 @@ try {
       await page.getByText('Refusing to overwrite').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {})
       await page.waitForTimeout(300)
       const file = path.join(OUT, `${name}.png`)
-      await page.getByTestId('scuc-open-settings').click()
-      const block = page.locator('#solver-contingency')
-      await block.waitFor()
-      await block.evaluate(el => el.scrollIntoView({ block: 'center' }))
-      await page.waitForTimeout(800)
-      if (s.refuse) {
-        await block.getByTestId('solver-contingency-frequency_per_year').first().fill('0')
-        await block.getByRole('alert').waitFor()
+      if (s.card) {
+        const own = page.getByTestId('summary-contingency')
+        await own.waitFor()
+        if (s.outOfDate) await page.getByTestId('contingency-out-of-date').waitFor()
+        await own.evaluate(el => el.scrollIntoView({ block: 'center' }))
+        await page.waitForTimeout(500)
+        await own.screenshot({ path: file })
+      } else {
+        await page.getByTestId('scuc-open-settings').click()
+        const block = page.locator('#solver-contingency')
+        await block.waitFor()
+        await block.evaluate(el => el.scrollIntoView({ block: 'center' }))
+        await page.waitForTimeout(800)
+        if (s.refuse) {
+          await block.getByTestId('solver-contingency-frequency_per_year').first().fill('0')
+          await block.getByRole('alert').waitFor()
+        }
+        await page.waitForTimeout(200)
+        await block.screenshot({ path: file })
       }
-      await page.waitForTimeout(200)
-      await block.screenshot({ path: file })
       written.push(file)
     } catch (e) {
       problems.push(`${name}: ${e.message.split('\n')[0]}`)

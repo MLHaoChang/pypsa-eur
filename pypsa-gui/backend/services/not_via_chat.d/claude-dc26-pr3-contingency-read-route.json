@@ -4,8 +4,8 @@
    "id": "normal_and_emergency_events_result",
    "title": "Normal and emergency events result",
    "disposition": "unbuilt",
-   "reason": "Chat cannot read the per-event cost, shortfall or coverage of the last run yet (SCUC-CHAT-1 precedent). The app does not show them yet either.",
-   "page": "Not in the app yet: the Results card follows in DC chain 26",
+   "reason": "Chat cannot read the per-event cost, shortfall or coverage of the last run yet (SCUC-CHAT-1 precedent). Until then the Normal and emergency events card on Results › Summary shows them.",
+   "page": "Results › Summary",
    "panel": null,
    "keywords": [
     "emergency",

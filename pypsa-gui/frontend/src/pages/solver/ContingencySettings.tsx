@@ -26,7 +26,7 @@ export const KINDS: { value: ContingencyScenario['kind']; label: string }[] = [
   { value: 'common_cause', label: 'Common-cause group' },
 ]
 export const NO_EVENTS = 'No events. The run plans for normal operation only.'
-export const WORDS = { kind: 'Event', frequency: 'Frequency', duration: 'Duration', name: 'Name', group: 'Group' }
+export const WORDS = { kind: 'Kind', frequency: 'Frequency', duration: 'Duration', name: 'Name', group: 'Group' }
 /** Field labels, with units written as Response time writes them. */
 export const LABELS = {
   frequency_per_year: `${WORDS.frequency} (per year)`,

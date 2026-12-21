@@ -1,0 +1,72 @@
+{
+ "availability": 1.0,
+ "common_cause": [],
+ "common_cause_total": 0,
+ "critical_energy_mwh_per_yr": 87600.0,
+ "critical_loads": [
+  "dc"
+ ],
+ "critical_loads_total": 1,
+ "disclosures": {
+  "coverage": "An event counts as covered only when building enough backup costs less than the lost load it avoids, at this run's value of lost load.",
+  "network": "Network flows are not modelled during an event; the site is treated as one node.",
+  "normal_stage": "Normal operation is costed for the whole year; each event's cost is added on top.",
+  "time_base": "Energy figures are per year (8,760 modelled hours)."
+ },
+ "emergency_cost": 16000.0,
+ "events": [
+  {
+   "cost": 16000.0,
+   "covered": true,
+   "duration_h": 8.0,
+   "expected_shortfall_mwh_per_yr": 0.0,
+   "frequency_per_year": 1.0,
+   "kind": "grid_loss",
+   "kind_label": "Grid loss",
+   "name": "grid_loss",
+   "outaged": [
+    {
+     "kind": "Grid link",
+     "name": "import"
+    }
+   ],
+   "outaged_total": 1,
+   "served_share": 1.0,
+   "weight": 0.000913242009
+  }
+ ],
+ "expected_shortfall_mwh_per_yr": 0.0,
+ "normal_cost": 5257000.0,
+ "not_modelled": [
+  {
+   "component": "Store",
+   "label": "Energy stores not modelled during events and given no credit",
+   "names": [],
+   "total": 0
+  },
+  {
+   "component": "Link",
+   "label": "Connections other than active grid imports not modelled during events and given no credit",
+   "names": [],
+   "total": 0
+  }
+ ],
+ "objective": 5273000.0,
+ "on": true,
+ "readable": true,
+ "scope": {
+  "coverage": "economic: a scenario is covered only while its share of the year \u00d7 weighted hours \u00d7 voll exceeds the avoided capacity and running cost",
+  "network": "copper plate: no network flows in the corrective dispatch",
+  "normal_stage": "costed for the full year; event hours are costed on top of normal operation",
+  "not_modelled_not_credited": {
+   "Link": [],
+   "Store": []
+  },
+  "time_base": "energy figures are over time_base_h; per year only when it is 8760 h"
+ },
+ "time_base_h": 8760.0,
+ "title": "Normal and emergency events",
+ "total": 5273000.0,
+ "truncated": false,
+ "voll": 10000.0
+}
