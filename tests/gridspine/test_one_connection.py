@@ -415,6 +415,17 @@ def test_links_no_element_names_are_sought_only_where_a_pair_can_be():
     h2.add("Link", "ely", bus0="poi", bus1="h2", p_nom=5.0)
     h2.add("Link", "fuel_cell", bus0="h2", bus1="poi", p_nom=5.0)
     assert unstated_connections(h2, hand) == {}
+    # neither are links to a bus the project does not have
+    lost = plant(texts=None)
+    lost.links["bus0"] = lost.links["bus0"].replace("grid", "gone")
+    lost.links["bus1"] = lost.links["bus1"].replace("grid", "gone")
+    assert unstated_connections(lost, hand) == {}
+    # the connection point's name counts wherever the file gives it: these links do not touch it
+    entry = by_hand(n, pcc=False)
+    entry["campus"]["buses"]["GRID"] = {"vn_kv": 110.0, "pypsa_name": "wind_bus"}
+    beside = plant(texts=None)
+    beside.add("Bus", "wind_bus", v_nom=110.0)
+    assert unstated_connections(beside, entry) == {}
     # a named bus rules out the links that do not touch it
     far = plant(texts=None)
     far.add("Bus", "far", v_nom=110.0)
@@ -423,12 +434,15 @@ def test_links_no_element_names_are_sought_only_where_a_pair_can_be():
     assert unstated_connections(far, by_hand(n)) == {}
     assert unstated_connections(far, by_hand(n, "poi", pcc=False))
     # two cables drawn beside the named pair, between other buses
-    both = draft_campus(plant(("a", "b"))).spec
+    both = draft_campus(n).spec
     both["campus"]["buses"] |= {"X": {"vn_kv": 110.0}, "Y": {"vn_kv": 110.0}}
     spare = nameless(copy.deepcopy(both))["campus"]["cables"]
     for i, cable in enumerate(spare.values()):
         both["campus"]["cables"][f"SPARE{i}"] = cable | {"from_bus": "X", "to_bus": "Y"}
-    assert unstated_connections(plant(("a", "b")), both) == {}
+    assert set(unstated_connections(n, both)) == ids
+    # a bus without a carrier is an electrical one, as in the draft
+    n.buses["carrier"] = None
+    assert set(unstated_connections(n, by_hand(n, pcc=False))) == ids
 
 
 def test_a_file_without_project_names_judges_cables_between_different_buses(tmp_path):
