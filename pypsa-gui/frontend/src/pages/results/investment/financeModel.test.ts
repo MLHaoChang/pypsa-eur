@@ -492,11 +492,11 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
   })
 
   it('leaves the start size not charged to the counterfactual notes that say it (E1-14)', () => {
-    const flags = ['start_size_not_charged:fuel_cell:10 MW']
+    const flags = ['start_size_not_charged:fuel_cell:10 MW', 'start_size_unanswered:pv:5 MW:2500000']
     const rep = (notes: string[]) => ({ sections: { project: { status: 'ok', payload: {
       flags, counterfactual: { present: true, counterfactual_basis: 'site_today', basis: 'the site today', notes } } } } }) as never
     expect(projectFlagWords(flags, statedFlags(rep(['fuel_cell: 10 MW is already there …'])))).toEqual([])
-    expect(projectFlagWords(flags, statedFlags(rep([])))).toEqual([UNDESCRIBED_FLAG])
+    expect(projectFlagWords(flags, statedFlags(rep([])))).toEqual(flags.map(() => UNDESCRIBED_FLAG))
   })
 
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {

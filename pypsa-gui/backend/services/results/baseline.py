@@ -82,8 +82,10 @@ def _first_period(n) -> int | None:
 
 
 def plan_baseline(n, owned: list[tuple[str, str]], *,
-                  meter_links: tuple[str, ...] | list[str] = ()) -> BaselinePlan:
-    """Which owned rows the baseline removes or keeps (see the module docstring)."""
+                  meter_links: tuple[str, ...] | list[str] = (), bought: frozenset[str] = frozenset()) -> BaselinePlan:
+    """Which owned rows the baseline removes or keeps (see the module docstring).
+    `bought`: extendable assets whose start size is stated as bought (E1-14):
+    the baseline keeps nothing of them."""
     first = _first_period(n)
     removed, kept, fixed, flags = [], [], [], []
     for comp, name in owned:
@@ -101,7 +103,7 @@ def plan_baseline(n, owned: list[tuple[str, str]], *,
             built = start if built is None else built
             by = _num(df.at[name, "build_year"]) if "build_year" in df.columns else None
             later = first is not None and by is not None and by > first
-            keep = 0.0 if later else start
+            keep = 0.0 if later or name in bought else start
             fixed.append((comp, name, keep))
             if built - keep > _EPS_MW:
                 removed.append((comp, name, keep))
