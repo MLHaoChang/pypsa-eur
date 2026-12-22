@@ -229,6 +229,17 @@ def test_a_long_focus_is_cut_to_the_file_limit_about_its_middle():
     assert len(w.texts["playback/window-0-focus.csv"].splitlines()) == MAX_SAMPLES + 1
 
 
+@pytest.mark.parametrize(
+    "focus, samples",
+    [((100.0, 100.001), (5000, 5001)), ((1439.999, 1440.0), (71_999, 72_000))],
+)
+def test_a_focus_shorter_than_a_sample_still_writes_one(focus, samples):
+    """An event inside one 0.02 s sample, in the middle and at the very end of the window."""
+    w, _ = long_window(2 * MAX_SAMPLES, focus=focus)
+    first, end = w.focus_range
+    assert (first, end) == samples
+
+
 def test_the_time_column_does_not_drift():
     w, _ = long_window(MAX_SAMPLES, res=0.1, focus=(0.0, 1.0))
     assert w.texts["playback/window-0.csv"].splitlines()[-1].startswith("3599.900000,")
@@ -276,11 +287,14 @@ def test_no_load_in_service_is_listed_and_its_total_left_empty():
     [
         ({"index": -1}, "index"),
         ({"index": True}, "index"),
+        ({"index": 1.5}, "index"),
         ({"snapshot": ""}, "snapshot"),
         ({"event": None}, "event"),
         ({"resolution_s": 0.0}, "resolution_s"),
         ({"resolution_s": float("nan")}, "resolution_s"),
         ({"resolution_s": True}, "resolution_s"),
+        ({"resolution_s": float("inf")}, "resolution_s"),
+        ({"resolution_s": "1"}, "resolution_s"),
         ({"bess_mw": None}, "poc_mw, bess_mw"),
         ({"source_reason": "x"}, "source_reason"),
         ({"load_mw": ()}, "load_mw"),

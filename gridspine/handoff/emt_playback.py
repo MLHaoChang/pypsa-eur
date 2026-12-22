@@ -165,6 +165,7 @@ class PlaybackWindow:
     def focus_range(self) -> tuple:
         """The first and one-past-last original sample of the focus file, centred when capped."""
         first, end = (round(s / self.resolution_s) for s in self.focus_s)
+        first = min(first, self.samples - 1)
         end = min(max(end, first + 1), self.samples)
         if end - first > MAX_SAMPLES:
             first += (end - first - MAX_SAMPLES) // 2
