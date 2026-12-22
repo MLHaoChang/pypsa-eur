@@ -107,7 +107,7 @@ PENDING = ("REGFM_A1 / REGFM_B1 records await verification of their PSS/E CON or
 LEDGER_GRID = "campus bundle: the grid is a GENCLS with H = 0, an infinite bus, until the islanding trip"
 #: Replaces LEDGER_GRID when the PSS/E pack holds system cases (DC 47).
 LEDGER_GRID_CASES = (LEDGER_GRID + "; it sits behind the RAW's 0.15 pu source impedance, which each system case of the "
-                     "PSS/E pack replaces with the campus's minimum short-circuit impedance")
+                     "PSS/E pack replaces with the campus's short-circuit impedance at the case's own grid corner")
 LEDGER = (
     "campus bundle: every genset governor is DEGOV1, the PSS/E diesel-engine model; a gas engine is approximated "
     "by it (owner decision)",

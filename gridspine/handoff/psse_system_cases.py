@@ -37,6 +37,10 @@ constant current, Q 100 % constant admittance, :data:`CONL_SPLIT`), so after
 sample sets PL to the step or the series value: a change of that many MW in
 constant MVA on top of the converted load (D3).
 
+**Grid.** Every script sets the source impedance of each in-service grid
+machine to its dispatch point's short-circuit data at the case's own
+``grid_corner`` (:data:`GRID_CORNERS`), with the battery's formula.
+
 **Playback** is a zero-order hold: at each sample time ``T_EVENT + t`` the
 script sets PL to the sample's value, then runs to the next sample (the last
 holds to ``T_END``). Samples are relative to the dispatch point's load. The
@@ -211,6 +215,14 @@ def _fail(cid, msg):
     raise ContractError(f"system case {cid}: {msg}")
 
 
+#: A case's grid corner -> the ext_grid columns of its Sk'' and R/X, and the
+#: battery's Sk level and c for it (``default_battery``'s corners).
+GRID_CORNERS = {
+    "minimum": ("s_sc_min_mva", "rx_min", "skmin", "c_max"),
+    "maximum": ("s_sc_max_mva", "rx_max", "skmax", "c_min"),
+}
+
+
 @dataclass(frozen=True)
 class SysChannel:
     """One recorded channel: ``quantity`` on bus ``bus`` (and machine ``mid``)."""
@@ -245,6 +257,7 @@ class SystemCase:
     t_end_s: float
     target: tuple
     channels: tuple
+    grid_corner: str  # a GRID_CORNERS key; required, so every case states its own
     params: Mapping = field(default_factory=dict)
     clear_branch: tuple | None = None
     playback: tuple = ()
@@ -262,6 +275,14 @@ class SystemCase:
                 cid, f"dispatch_point: {self.dispatch_point!r} is not a lower-case id"
             )
         _pack_local(f"system case {cid}: raw", self.raw)
+        if (
+            not isinstance(self.grid_corner, str)
+            or self.grid_corner not in GRID_CORNERS
+        ):
+            _fail(
+                cid,
+                f"grid_corner: unknown {self.grid_corner!r}; known {list(GRID_CORNERS)}",
+            )
         for name in ("t_event_s", "t_end_s"):
             v = getattr(self, name)
             if not _number(v):
@@ -424,10 +445,22 @@ def _element(cid, label, kind, value):
 
 
 @dataclass(frozen=True)
+class GridMachine:
+    """One in-service grid machine of a RAW, with its short-circuit data."""
+
+    where: str  # the dispatch point and grid source, for a refusal
+    bus: int
+    mid: str
+    mbase_mva: float
+    kv: float
+    data: Mapping  # each GRID_CORNERS column -> the network's value, unchecked
+
+
+@dataclass(frozen=True)
 class GridSource:
     """
-    One grid machine of a RAW and the source impedance each script sets on it:
-    the dispatch point's minimum short-circuit case (:func:`grid_source`).
+    One grid machine and the source impedance a script sets on it: its dispatch
+    point's short-circuit data at the case's corner (:func:`grid_source`).
     """
 
     bus: int
@@ -439,34 +472,56 @@ class GridSource:
     z1_pu: tuple  # (R, X) on ``mbase_mva``
 
 
-def grid_source(where, bus, mid, mbase, kv, sk_mva, r_over_x) -> GridSource:
+def grid_source(machine: GridMachine, corner: str) -> GridSource:
     """
-    The :class:`GridSource` at ``sk_mva`` and ``r_over_x`` with the battery's
-    c of its Sk-min corners and its Thevenin formula, or a ContractError.
+    ``machine`` at a :data:`GRID_CORNERS` corner, by the battery's Thevenin
+    formula, or a ContractError when that corner's Sk'' or R/X is missing, not
+    finite or not > 0.
     """
-    for name, v in (("s_sc_min_mva", sk_mva), ("rx_min", r_over_x)):
+    sk_col, rx_col, label, c_kind = GRID_CORNERS[corner]
+    sk_mva, r_over_x = (machine.data.get(col) for col in (sk_col, rx_col))
+    for name, v in ((sk_col, sk_mva), (rx_col, r_over_x)):
         if not (_number(v) and v > 0):
-            raise ContractError(f"{where}: {name} {v!r} is not a finite number > 0")
-    grid = Thevenin("skmin", float(sk_mva), 1.0 / float(r_over_x), c_kind="c_max")
+            raise ContractError(
+                f"{machine.where}: {name} {v!r} is not a finite number > 0"
+            )
+    grid = Thevenin(label, float(sk_mva), 1.0 / float(r_over_x), c_kind=c_kind)
+    kv, mbase = machine.kv, machine.mbase_mva
     z = thevenin_impedances_ohm(grid, kv)[0] * mbase / kv**2
-    c = voltage_factor(grid, kv)
     return GridSource(
-        bus, mid, mbase, float(sk_mva), float(r_over_x), c, (z.real, z.imag)
+        machine.bus,
+        machine.mid,
+        mbase,
+        float(sk_mva),
+        float(r_over_x),
+        voltage_factor(grid, kv),
+        (z.real, z.imag),
     )
 
 
-def _grid_sources(net, label, raw) -> tuple:
+def case_grids(case: SystemCase, ids) -> tuple:
+    """The :class:`GridSource` of every grid machine ``case``'s script sets."""
+    try:
+        return tuple(grid_source(g, case.grid_corner) for g in ids.grids)
+    except ContractError as e:
+        _fail(case.case_id, f"grid_corner {case.grid_corner}: {e}")
+
+
+def _grid_machines(net, label, raw) -> tuple:
     """Every in-service grid source of a dispatch point, from its own network."""
     mbase = {(num, mid.strip()): mva for _, num, mid, mva, _ in machine_records(net)}
     swings = [k for k, m in raw.machines.items() if m.kind == "swing"]
     return tuple(
-        grid_source(
+        GridMachine(
             f"dispatch point {label}: grid source {e['name']!r}",
             *k,
             mbase[k],
             float(net.bus.at[e["bus"], "vn_kv"]),
-            e.get("s_sc_min_mva"),
-            e.get("rx_min"),
+            {
+                col: e.get(col)
+                for sk, rx, *_ in GRID_CORNERS.values()
+                for col in (sk, rx)
+            },
         )
         for k, (_, e) in zip(swings, net.ext_grid.iterrows(), strict=True)
         if raw.machines[k].on and raw.buses[k[0]][0]
@@ -489,7 +544,7 @@ class RawIds:
     off: frozenset  # (kind, element) out of service, by its STAT or its bus
     bus_kv: Mapping  # bus -> BASKV
     load_mw: Mapping  # (bus, id) -> PL, the dispatch point's load
-    grids: tuple  # the GridSource of every grid machine in service
+    grids: tuple  # the GridMachine of every grid machine in service
     #: the (I, J, CKT) bypass branches a fault closes (``raw_writer.fault_bypasses``)
     fault_bypasses: tuple = ()
 
@@ -614,8 +669,7 @@ def dispatch_ids(campus, label) -> RawIds:
     dispatch point's hour campus). Synchronous machines are its gensets and BESS
     its batteries; the grid equivalent and every other machine is neither.
     Refused: a switch state the RAW does not hold, a power or setpoint that is
-    not finite, an in-service bus with no in-service grid source, and a grid
-    source without its minimum short-circuit power and R/X.
+    not finite, and an in-service bus with no in-service grid source.
     """
     from pandapower.topology import unsupplied_buses
 
@@ -665,7 +719,7 @@ def dispatch_ids(campus, label) -> RawIds:
         off=frozenset(off),
         bus_kv={num: kv for num, (_on, kv) in raw.buses.items()},
         load_mw={k: pl for k, (_on, pl) in raw.loads.items()},
-        grids=_grid_sources(net, label, raw),
+        grids=_grid_machines(net, label, raw),
         fault_bypasses=tuple((i, j, ckt) for _, i, j, ckt in fault_bypasses(net)),
     )
 
@@ -877,7 +931,7 @@ def _script(case, files, csv, grids, bypasses=()):
     lines += [
         MAKEDIRS,
         f"T_EVENT, T_END = {case.t_event_s!r}, {case.t_end_s!r}",
-        "# bus, id, MBASE [MVA] and the minimum short-circuit Z1 (R, X) on it",
+        f"# bus, id, MBASE [MVA] and Z1 (R, X) on it at the {case.grid_corner} grid corner",
         f"GRIDS = {[(g.bus, g.mid, g.mbase_mva, g.z1_pu) for g in grids]!r}",
         f"CHANNELS = {names!r}",
         *([f"FAULT_BYPASSES = {list(bypasses)!r}"] if bypasses else []),
@@ -966,8 +1020,8 @@ def case_outputs(case) -> list:
 def check_cases(cases, *, dyr, ids) -> tuple:
     """
     ``cases`` as a tuple, or a ContractError: none given, a repeated id, a case
-    whose RAW has no :class:`RawIds` or fails :func:`check_targets`, and a RAW
-    or ``dyr`` with the name of a file the cases write (names compare without
+    whose RAW has no :class:`RawIds` or fails :func:`check_targets` or
+    :func:`case_grids`, and a RAW or ``dyr`` with the name of a file the cases write (names compare without
     case, as on Windows).
     """
     cases = tuple(cases)
@@ -986,6 +1040,7 @@ def check_cases(cases, *, dyr, ids) -> tuple:
         if not isinstance(ids.get(c.raw), RawIds):
             raise ContractError(f"system case {c.case_id}: raw {c.raw!r} has no RawIds")
         check_targets(c, ids[c.raw])
+        case_grids(c, ids[c.raw])
     written = {name.casefold(): c.case_id for c in cases for name in _file_names(c)}
     for c in cases:
         for label, name in (("raw", c.raw), ("dyr", dyr)):
@@ -1014,7 +1069,7 @@ def write_system_scripts(cases, pack_dir, *, dyr, ids) -> dict:
         out, csv = case_outputs(c)
         files = {"RAW": c.raw, "DYR": dyr, "OUT": out}
         bypasses = ids[c.raw].fault_bypasses if c.kind == "bus_fault" else ()
-        text = _script(c, files, csv, ids[c.raw].grids, bypasses)
+        text = _script(c, files, csv, case_grids(c, ids[c.raw]), bypasses)
         inputs = {c.playback_file} if c.playback_file else set()
         check_script(
             text, {*files.values(), csv}, [ch.name for ch in c.channels], inputs

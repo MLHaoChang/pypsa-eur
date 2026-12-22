@@ -25,6 +25,7 @@ from gridspine.handoff import psse_pack as PP
 from gridspine.handoff.psse_system_cases import (
     SysChannel,
     SystemCase,
+    case_grids,
     check_targets,
     dispatch_ids,
     not_held,
@@ -60,6 +61,7 @@ def sys_case(kind="unit_trip", /, point="peak", **kw):
         "t_event_s": 1.0,
         "t_end_s": 5.0,
         "channels": (FB,),
+        "grid_corner": "minimum",
     } | {
         "unit_trip": {"target": GEN},
         "bess_trip": {"target": BESS},
@@ -92,7 +94,7 @@ CASES = (
     sys_case("bess_trip", point="night", channels=(BP,)),
     sys_case("load_step"),
     sys_case("load_playback", point="night"),
-    sys_case("islanding"),
+    sys_case("islanding", grid_corner="maximum"),
     sys_case("bus_fault"),
 )
 
@@ -432,16 +434,20 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     assert f"- fingerprint: `{CHAIN}`" in text
     for c in CASES:
         assert f"| `run_{c.case_id}.py` | {c.kind} | `{c.raw}` |" in text
-    assert "| `dp_peak.raw` | (3, '1') | none |" in text  # unit_trip: no parameters
+    assert "| `dp_peak.raw` | minimum | (3, '1') | none |" in text  # unit_trip: no parameters
     assert "| bus_fault | `dp_peak.raw` | 3 | " in text  # one bus, not a tuple
     assert "PI 100 %, PY 0 %, QI 0 %, QY 100 %" in text
     assert "zero-order hold" in text and "clears by tripping (2, 3, '1')" in text
     assert m["system_cases"]["sys_load_playback"]["playback"]["sha256"] in text
     assert "base unverified" in text
-    assert "minimum short-circuit power Sk'' only" in text
+    assert "the other corner is not covered unless a case for it is there" in text
     assert "replaces the RAW's own grid impedance (0.15 pu)" in text
     z1 = "Sk'' 2000 MVA, R/X 0.12, c 1.1: Z1 = 0.00655299 + j0.0546082 pu on 100 MVA"
-    assert text.count(z1) == 2  # one line per dispatch point
+    assert text.count(z1) == 2  # one line per dispatch point and corner
+    line = "- `dp_peak.raw`, maximum corner, bus 1, id '1': Sk'' 3000 MVA, R/X 0.1, c 1: Z1 ="
+    assert text.count(line) == text.count("maximum corner, bus") == 1
+    assert "| `run_sys_islanding.py` | islanding | `dp_peak.raw` | maximum |" in text
+    assert "| `run_sys_load_step.py` | load_step | `dp_peak.raw` | minimum |" in text
     top = (exported[0].path / "README.md").read_text()
     assert "an infinite bus, until the islanding trip; it sits behind the RAW's" in top
     q = "assumed 0 Mvar: the dispatch point does not hold Q; the cases run without its"
@@ -862,13 +868,14 @@ def test_what_the_raw_writer_refuses_is_refused_before_the_first_file(tmp_path, 
     assert not out.exists()
 
 
-def _grid_campus(sk):
+def _grid_campus(sk, sk_max):
     camp = campus_at()
-    camp.net.ext_grid["s_sc_min_mva"] = sk
+    grid = {"s_sc_min_mva": sk, "rx_min": 0.12, "s_sc_max_mva": sk_max, "rx_max": 0.08}
+    camp.net.ext_grid[list(grid)] = list(grid.values())
     return camp
 
 
-def test_each_case_runs_on_its_own_dispatch_points_minimum_grid(
+def test_each_case_runs_on_its_own_dispatch_points_grid_at_its_own_corner(
     tmp_path, direct, monkeypatch
 ):
     hc, case, lines, grid = direct
@@ -878,15 +885,24 @@ def test_each_case_runs_on_its_own_dispatch_points_minimum_grid(
         case,
         lines,
         grid,
-        system_cases=[sys_case(case_id="a"), sys_case(case_id="b", point="night")],
-        dispatch_points={"peak": _grid_campus(2000.0), "night": _grid_campus(800.0)},
+        system_cases=[
+            sys_case(case_id="a"),
+            sys_case(case_id="b", point="night"),
+            sys_case(case_id="c", grid_corner="maximum"),
+        ],
+        dispatch_points={
+            "peak": _grid_campus(2000.0, 5000.0),
+            "night": _grid_campus(800.0, 900.0),
+        },
     )
-    # |Z| = 1.1 * 100 MVA / Sk''; X = |Z| / sqrt(1 + 0.12^2), R = 0.12 X, by hand
+    # |Z| = c * 100 MVA / Sk''; X = |Z| / sqrt(1 + (R/X)^2), by hand
     want = {
-        "a": (2000.0, (0.00655298713401, 0.05460822611678)),
-        "b": (800.0, (0.01638246783503, 0.13652056529195)),
+        "a": ("minimum", 2000.0, 0.12, 1.1, (0.00655298713401, 0.05460822611678)),
+        "b": ("minimum", 800.0, 0.12, 1.1, (0.01638246783503, 0.13652056529195)),
+        "c": ("maximum", 5000.0, 0.08, 1.0, (0.00159490444566, 0.01993630557072)),
     }
-    for cid, (sk, z) in want.items():
+    for cid, (corner, sk, rx, c, z) in want.items():
+        assert m["system_cases"][cid]["grid_corner"] == corner
         (row,) = m["system_cases"][cid]["grid"]
         assert row.pop("z1_pu") == pytest.approx(z, rel=1e-11)
         assert row == {
@@ -894,17 +910,27 @@ def test_each_case_runs_on_its_own_dispatch_points_minimum_grid(
             "mid": "1",
             "mbase_mva": 100.0,
             "sk_mva": sk,
-            "r_over_x": 0.12,
-            "c": 1.1,
+            "r_over_x": rx,
+            "c": c,
         }
         log = run_script(tmp_path / "p", cid, monkeypatch, macdat=(0, 100.0)).log
         (call,) = [e for e in log if e[0] == "machine_chng_2"]
         assert call[2:4] == (1, "1") and call[5][7:9] == pytest.approx(z, rel=1e-11)
 
 
-@pytest.mark.parametrize("col", ["s_sc_min_mva", "rx_min"])
+@pytest.mark.parametrize(
+    ("corner", "col"),
+    [
+        ("minimum", "s_sc_min_mva"),
+        ("minimum", "rx_min"),
+        ("maximum", "s_sc_max_mva"),
+        ("maximum", "rx_max"),
+    ],
+)
 @pytest.mark.parametrize("bad", [float("nan"), 0.0, None])
-def test_a_grid_without_its_minimum_case_refuses_the_point(tmp_path, direct, col, bad):
+def test_a_grid_without_the_corners_data_refuses_the_case(
+    tmp_path, direct, corner, col, bad
+):
     camp = campus_at()
     if bad is None:
         camp.net.ext_grid = camp.net.ext_grid.drop(columns=col)
@@ -913,7 +939,9 @@ def test_a_grid_without_its_minimum_case_refuses_the_point(tmp_path, direct, col
     why = (
         f"dispatch point peak: grid source 'GRID': {col} .* is not a finite number > 0"
     )
-    assert not _refused(tmp_path, direct, why, points={"peak": camp}).exists()
+    cases = [sys_case(grid_corner=corner)]
+    out = _refused(tmp_path, direct, why, cases=cases, points={"peak": camp})
+    assert not out.exists()
 
 
 def test_every_grid_source_in_service_is_set_and_no_other():
@@ -922,7 +950,8 @@ def test_every_grid_source_in_service_is_set_and_no_other():
         pp.create_ext_grid(camp.net, bus, name=name, s_sc_min_mva=500.0, rx_min=0.3)
     camp.net.ext_grid.loc[2, "in_service"] = False
     raw = raw_elements(camp.net).machines
-    got = {raw[g.bus, g.mid].name: g.sk_mva for g in dispatch_ids(camp, "x").grids}
+    grids = case_grids(sys_case(), dispatch_ids(camp, "x"))
+    got = {raw[g.bus, g.mid].name: g.sk_mva for g in grids}
     assert got == {"GRID": 2000.0, "G2": 500.0}
 
 

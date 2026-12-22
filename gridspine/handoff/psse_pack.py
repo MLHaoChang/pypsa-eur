@@ -63,6 +63,7 @@ from gridspine.handoff.psse_system_cases import (
     QUANTITIES,
     SYSTEM_EVENT_CALLS,
     SystemCase,
+    case_grids,
     case_outputs,
     check_cases,
     dispatch_ids,
@@ -529,8 +530,10 @@ def _case_row(c, out, point, campus, ids) -> dict:
             for ch in c.channels
         ],
         "outputs": case_outputs(c),
+        "grid_corner": c.grid_corner,
         "grid": [
-            dataclasses.asdict(g) | {"z1_pu": list(g.z1_pu)} for g in ids[c.raw].grids
+            dataclasses.asdict(g) | {"z1_pu": list(g.z1_pu)}
+            for g in case_grids(c, ids[c.raw])
         ],
         "playback": None,
         "assumed": [
@@ -863,8 +866,8 @@ def _system_readme(m) -> list:
         f"Each case runs on its own dispatch point's RAW with the pack's .dyr. Its script "
         f"writes under `{RESULTS_DIR}/`; no check of the test battery judges these results.",
         "",
-        "| Case | Kind | RAW | Target | Parameters | Channels | Assumed inputs |",
-        "|---|---|---|---|---|---|---|",
+        "| Case | Kind | RAW | Grid corner | Target | Parameters | Channels | Assumed inputs |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for cid, c in cases.items():
         params = [f"{k} = {v:g}" for k, v in c["params"].items()]
@@ -879,6 +882,7 @@ def _system_readme(m) -> list:
             f"`run_{cid}.py`",
             c["kind"],
             f"`{c['raw']}`",
+            c["grid_corner"],
             tuple(c["target"]) if len(c["target"]) > 1 else c["target"][0],
             "; ".join(params) or "none",
             ", ".join(f"{ch['name']} [{ch['unit']}]" for ch in c["channels"]),
@@ -899,16 +903,21 @@ def _system_readme(m) -> list:
         "",
         "### Grid",
         "",
-        "The system cases run at the dispatch point's minimum short-circuit power Sk'' only: "
-        f"each script replaces the RAW's own grid impedance ({ZX_PU:g} pu) with the one below, "
-        "so behaviour that is worse on a strong grid (the stability of grid-forming "
-        "converters, fault current) is not covered.",
+        "Each case runs at the grid corner its row names, and the other corner is not "
+        "covered unless a case for it is there. The corner is the dispatch point's own "
+        "minimum or maximum short-circuit power Sk'', with the R/X and the voltage factor c of "
+        "that corner; "
+        f"each script replaces the RAW's own grid impedance ({ZX_PU:g} pu) with the one below. "
+        "Voltage and angle changes are usually worse on a weak grid; fault current and the "
+        "stability of grid-forming converters can be worse on a strong one.",
         "",
         *(
-            f"- `{raw}`, bus {g['bus']}, id '{g['mid']}': Sk'' {g['sk_mva']:g} MVA, R/X "
+            f"- `{raw}`, {corner} corner, bus {g['bus']}, id '{g['mid']}': Sk'' {g['sk_mva']:g} MVA, R/X "
             f"{g['r_over_x']:g}, c {g['c']:g}: Z1 = {g['z1_pu'][0]:.6g} + "
             f"j{g['z1_pu'][1]:.6g} pu on {g['mbase_mva']:g} MVA"
-            for raw, grid in {c["raw"]: c["grid"] for c in cases.values()}.items()
+            for (raw, corner), grid in {
+                (c["raw"], c["grid_corner"]): c["grid"] for c in cases.values()
+            }.items()
             for g in grid
         ),
         "",
