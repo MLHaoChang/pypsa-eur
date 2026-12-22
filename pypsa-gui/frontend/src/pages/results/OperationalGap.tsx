@@ -164,7 +164,7 @@ export function OperationalGapCard({ payload }: { payload: OperationalGapPayload
       {w?.stopped ? (
         <p className="text-[11px] text-warn" data-testid="operational-gap-stopped">
           A solver limit stopped {w.stopped} of {w.total} windows at a plan that is not proven the
-          cheapest. Part of the gap may come from that.
+          cheapest.{payload.flag === 'fresh' && payload.metrics ? ' Part of the gap may come from that.' : ''}
         </p>
       ) : null}
       {payload.flag === 'stale' ? (

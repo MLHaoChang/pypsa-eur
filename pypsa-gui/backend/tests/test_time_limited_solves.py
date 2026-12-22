@@ -327,13 +327,18 @@ def stop_solve(monkeypatch):
     solve itself is real, so its objective is finite, as a stopped one's is."""
     from pypsa.optimization.optimize import OptimizationAccessor
 
-    def install(which: int, method: str = "__call__", word: str = "time_limit"):
+    def install(
+        which: int,
+        method: str = "__call__",
+        word: str = "time_limit",
+        status: str = "ok",
+    ):
         real, calls = getattr(OptimizationAccessor, method), []
 
         def stopped(self, *args, **kwargs):
             out = real(self, *args, **kwargs)
             calls.append(out)
-            return ("ok", word) if len(calls) == which else out
+            return (status, word) if len(calls) == which else out
 
         monkeypatch.setattr(OptimizationAccessor, method, stopped)
         return calls
@@ -344,8 +349,9 @@ def stop_solve(monkeypatch):
 @pytest.mark.parametrize("path", PATHS)
 def test_each_path_finishes_without_a_stop(reset_backend, path):
     """The control: the same networks solve, so only the stop fails them."""
-    _, status, condition, state, _ = _solve_path(reset_backend, path)
+    _, status, condition, state, lines = _solve_path(reset_backend, path)
     assert (status, condition) == ("ok", "optimal"), state
+    assert not any("so there is no result" in line for line in lines), lines
 
 
 @pytest.mark.parametrize("path", PATHS)
@@ -366,6 +372,7 @@ def test_a_really_stopped_lp_fails_on_each_path(reset_backend, path):
     [
         ("rolling", 2, "window 2"),
         ("operational", 3, "window 2"),
+        ("myopic_sized", 1, "period 2030"),
         ("myopic_sized", 2, "period 2040"),
         ("myopic_fixed", 2, "period 2040"),
     ],
@@ -378,6 +385,23 @@ def test_one_stopped_lp_solve_fails_the_run_and_is_named(
     assert status == "warning" and "time_limit" in condition, (status, condition)
     _nothing_published(state)
     assert named in condition, (condition, lines)
+
+
+@pytest.mark.parametrize("path", ["myopic_sized", "myopic_fixed"])
+def test_an_infeasible_period_is_not_called_stopped(reset_backend, stop_solve, path):
+    stop_solve(1, word="infeasible", status="warning")
+    _, status, condition, _, lines = _solve_path(reset_backend, path)
+    assert (status, condition) == ("warning", "infeasible")
+    assert not any("was stopped" in line for line in lines), lines
+
+
+def test_a_failed_window_is_not_counted_as_a_stopped_plan(reset_backend, stop_solve):
+    from services.solver.operational_gap import GAP_KEY
+
+    stop_solve(3)  # the reference, then the second window, an LP
+    n, *_ = _solve_path(reset_backend, "operational")
+    windows = n.meta[GAP_KEY]["windows"]
+    assert windows["failed"] == 1 and "stopped" not in windows, windows
 
 
 def _short() -> pypsa.Network:
@@ -421,9 +445,10 @@ def test_one_stopped_lp_solve_fails_a_single_solve(
     reset_backend, stop_solve, path, method
 ):
     stop_solve(1, method)
-    _, status, condition, state, _ = _solve_path(reset_backend, path)
+    _, status, condition, state, lines = _solve_path(reset_backend, path)
     assert (status, condition) == ("warning", "time_limit")
     _nothing_published(state)
+    assert any("Solver stopped (time_limit)" in line for line in lines), lines
 
 
 @pytest.mark.parametrize(
@@ -1028,6 +1053,22 @@ def test_only_a_mip_with_a_plan_survives_a_stop(kind, objective, status, limit):
     assert stopped.judge(n, "ok", limit) == (status, limit)
     assert stopped.judge(n, "ok", "optimal") == ("ok", "optimal")
     assert stopped.judge(n, "ok", "suboptimal") == ("ok", "suboptimal")
+
+
+def test_a_failed_status_is_never_rewritten():
+    from services.solver import stopped
+
+    assert stopped.judge(_model(None), "error", "time_limit") == ("error", "time_limit")
+    assert stopped.optimum_only("error", "infeasible") == ("error", "infeasible")
+
+
+def test_the_window_judge_can_be_copied():
+    """copy and pickle look attributes up before `__init__` has set any."""
+    import copy
+
+    from services.solver.stopped import WindowJudge
+
+    assert copy.copy(WindowJudge(None, len)).windows == 0
 
 
 def test_a_stop_without_a_readable_model_is_a_failure():
