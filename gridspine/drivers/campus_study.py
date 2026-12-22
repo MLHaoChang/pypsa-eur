@@ -561,7 +561,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     sweep = (F.e1_every_hour(campus, hourly, hourly_island, unit, f0=f0, tie_open=tie_open)
              if every_hour and "seamless" in scenarios else pd.DataFrame(columns=list(F.E1_HOURLY_COLUMNS)))
     study = F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
-                                     should_stop=should_stop, tie_open=tie_open)
+                                     should_stop=should_stop, tie_open=tie_open, island_hourly=hourly_island)
     _record_workers(run_dir, "island_frequency", parallel.used(workers, len(hours)), fresh=True)
     for name, df in ((FREQ_E1_HOURLY_CSV, sweep), (FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
                      (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups),

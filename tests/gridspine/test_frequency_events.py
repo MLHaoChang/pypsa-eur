@@ -301,7 +301,7 @@ def test_n_plus_k_leaves_out_the_largest_genset_and_needs_one_left():
     small, large = cold_gen("S", p_n=6.0, start=30.0), cold_gen("L", p_n=10.0, start=10.0)
     res = F.e4_ups_bridged([small, large], [2.0], redundancy_n=1, dt=1e-3, t_end=30.0)
     assert res.dropped == ["L"] and res.ready_s == 35.0                  # the small one's 30 + 5 s
-    assert F.e4_ups_bridged([small, large], [2.0], dt=1e-3, t_end=30.0).ready_s == 35.0
+    assert F.e4_ups_bridged([small, large], [2.0], dt=1e-3, t_end=30.0).ready_s == 40.0   # 30 + 5 + 5
     with pytest.raises(ContractError, match="N\\+k"):
         F.e4_ups_bridged([large], [2.0], redundancy_n=1)
 
@@ -422,7 +422,7 @@ def test_hours_with_the_same_fleet_share_one_e4_pickup_and_keep_their_own_bridge
         # another hour: the same gensets at another dispatch and join, another UPS energy
         moved = [dataclasses.replace(gens[0], p0=4.0, join_s=0.0)]
         two = F.e4_ups_bridged(moved, blocks, [("U", 6.0, 0.001)], cache=cache)
-        assert len(calls) == n and two.blocks is one.blocks
+        assert len(calls) == n and all(a is b for a, b in zip(two.blocks, one.blocks, strict=True))
         assert one.bridge[0].ok and not two.bridge[0].ok              # the bridge is each hour's own
         # anything that reaches the simulation is in the key
         for other in (dict(blocks=[2.0, 3.0]), dict(dt=1e-3), dict(gensets=[cold_gen(h=2.0)]), dict(f0=60.0)):

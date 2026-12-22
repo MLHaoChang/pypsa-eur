@@ -65,8 +65,9 @@ RUNNING_RULE = "running-gensets-1"
 #: How an event is judged, in the frequency summary only: the steepest rate of
 #: change over any window of the event (E3-01), the event run until it has
 #: settled (E3-04), what each UPS did in it (E3-03, E3-08), and the energy
-#: each battery holds (E3-02).
-EVENT_RULE = "settled-event-with-ups-and-battery-energy-3"
+#: each battery holds (E3-02), and the start from a dead bus with the hour's
+#: own critical load.
+EVENT_RULE = "settled-event-with-ups-battery-energy-and-dead-bus-4"
 
 
 def rule_changed(summary):
@@ -975,7 +976,9 @@ class BridgedStart:
     blocks are picked up at ``block_times_s`` on that clock; ``blocks``
     holds each block's ``Metrics``, judged from nominal (f0 restored between
     blocks). ``complete``: every block settled within its horizon.
-    ``dropped`` names what N+k removed: a genset, or ``"NAME: 1 x U MW"``."""
+    ``dropped`` names what N+k removed: a genset, or ``"NAME: 1 x U MW"``.
+    ``steps`` holds the MW of each block of the hour's load; ``short`` says
+    why the units left cannot carry it, "" where they can."""
     trace: Trace
     ready_s: float
     block_times_s: list
@@ -983,6 +986,8 @@ class BridgedStart:
     complete: bool
     bridge: list
     dropped: list                # the gensets left out (N+k)
+    steps: list = dataclasses.field(default_factory=list)
+    short: str = ""
 
 
 def _scaled(g, f):
@@ -1013,6 +1018,57 @@ def _remove_units(gens, k):
         gens[gens.index(g)] = _scaled(g, (g.p_n - u) / g.p_n)
         removed.append(f"{g.name}: 1 x {u:g} MW")
     return gens, removed
+
+
+def _engines(g) -> int:
+    """How many units genset ``g`` has: each is synchronised on its own."""
+    several = g.unit_mw == g.unit_mw and 0 < g.unit_mw < g.p_n
+    return math.ceil(g.p_n / g.unit_mw - 1e-9) if several else 1
+
+
+def _load_steps(blocks, load) -> list:
+    """The blocks that pick up ``load`` MW: ``blocks`` in their order, the
+    last one cut to what is left."""
+    out, left = [], float(load)
+    for b in blocks:
+        if left <= 1e-9:
+            break
+        out.append(min(float(b), left))
+        left -= out[-1]
+    return out
+
+
+def _carried(gens, total, f0) -> dict:
+    """What each genset gives once ``total`` MW has settled and the frequency
+    is back at f0: the isochronous ones first, by rating, then the others by
+    their droop gain; what a unit at its limit cannot take goes to the rest."""
+    p = dict.fromkeys((g.name for g in gens), 0.0)
+    left = max(0.0, total)
+    for group in ([(g, g.p_n) for g in gens if g.isochronous], [(g, g.k(f0)) for g in gens if not g.isochronous]):
+        while left > 1e-12 and (room := [(g, w) for g, w in group if g.hi - p[g.name] > 1e-12 and w > 0.0]):
+            level = min(left / sum(w for _, w in room), *((g.hi - p[g.name]) / w for g, w in room))
+            for g, w in room:
+                p[g.name] += level * w
+            left -= level * sum(w for _, w in room)
+    return p
+
+
+def _settled_hz(units, step_mw, f0) -> float:
+    """The Δf at which ``units`` have taken ``step_mw`` MW: 0 while the
+    isochronous gensets can, then along the droops of the others, each up to
+    its limit. NaN where all of them together cannot take it."""
+    left = step_mw - sum(max(0.0, u.hi - u.p0) for u in units if u.model == "genset" and u.isochronous)
+    if left <= 1e-12:
+        return 0.0
+    droop = sorted((max(0.0, u.hi - u.p0) / u.k(f0), u.k(f0)) for u in units
+                   if not (u.model == "genset" and u.isochronous) and u.k(f0) > 0.0)
+    k, dev = sum(k for _, k in droop), 0.0
+    for limit, gain in droop:                     # each unit stops at its limit, the nearest one first
+        if left <= (limit - dev) * k + 1e-12:
+            return -(dev + left / k)
+        left -= (limit - dev) * k
+        dev, k = limit, k - gain
+    return math.nan
 
 
 def _settle_time(trace, settled, band_hz, settle_hz_per_s):
@@ -1063,10 +1119,13 @@ def _block_run(units, block, t_end, dt, f0, first_s=E4_FIRST_S, floor=None):
 
 def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_hz=0.1, settle_hz_per_s=0.05,
                    window_ms=500.0, t_end=600.0, dt=5e-3, f0=F0, steady_stop=True, cache=None,
-                   floor=None) -> BridgedStart:
+                   floor=None, load=None, batteries=(), shortfall_mwh=math.nan,
+                   ride_through_mwh=math.nan) -> BridgedStart:
     """E4, the ``ups_bridged`` start (plan I6b): the bus is dead, the UPSs
-    carry the IT load, the gensets start and, once every one is ready
-    (start + sync, the join I2b uses), pick up ``blocks`` one at a time.
+    carry the IT load, the gensets start and, once every one is ready (the
+    longest start, then each unit synchronised after the other), pick up
+    ``load`` MW, the hour's critical load, in the order of ``blocks``, the
+    last one cut to what is left (None: all of ``blocks``).
     The ``redundancy_n`` largest units fail to start (N+k as I2b's pickup
     row, ``_remove_units``). ``ups`` is ``(name, it_mw, e_mwh)`` per UPS,
     e_mwh being e(t−1), and its rating (MW) where known; the bridge check
@@ -1076,55 +1135,106 @@ def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_h
     **Between blocks** (owner, 2026-10-14; ledgered): once a block has
     settled (Δf within ``band_hz`` of −block/ΣK, or of 0 with an isochronous
     genset, and |RoCoF| ≤ ``settle_hz_per_s``), secondary or load-share
-    control restores f0, so the next block starts from nominal at the
-    loading the earlier blocks left (each genset at its droop share), with
-    its load-acceptance step and ramp counted afresh. Each block is
+    control restores f0, so the next block starts from nominal with the units
+    giving exactly the load picked up so far (``_carried``), their
+    load-acceptance step and ramp counted afresh. Each block is
     simulated on its own, until its tail is steady (``_block_run``; at most
     ``t_end``; ``steady_stop`` False runs every block to ``t_end``); ``trace``
     joins them, each up to its settling, the last whole.
 
-    ``cache`` (a dict): the pickup depends only on the gensets left at N+k
-    (their dispatch and join reset), the blocks and the run parameters, so
-    hours with the same fleet share one; the bridge check runs per call."""
+    **Batteries.** Where the gensets left cannot carry ``load``, the
+    grid-forming ``batteries`` give what is missing, from the first block on,
+    by their ratings, and answer each block by their droop on top, within the
+    same power limit. They must hold ``shortfall_mwh``, what the hours of
+    ``sustained_h`` ask of them (the solve's ride-through row), and what they
+    give in the blocks, within ``ride_through_mwh``. Elsewhere the gensets
+    are judged without their help, the harder case.
+
+    ``cache`` (a dict) holds each block's run: it depends only on the units
+    that take part, what they give before it, its MW and the run parameters,
+    so hours with the same units share the blocks they have in common. The
+    energy and the bridge are checked per call."""
     from gridspine.schema.contracts import ContractError
 
     gens, dropped = _remove_units([g for g in gensets if g.model == "genset"], redundancy_n)
     if not gens or not blocks:
         raise ContractError("E4 needs a genset left at N+k and the pickup blocks")
-    ready = max(g.ready_s for g in gens)
+    ready = max(g.start_s for g in gens) + sum(_engines(g) * g.sync_s for g in gens)
+    listed, load = sum(float(b) for b in blocks), sum(float(b) for b in blocks) if load is None else float(load)
+    steps = _load_steps(blocks, load)
+    if load <= 1e-9:
+        return BridgedStart(None, ready, [], [], True, _bridges(ups, bridge_s, ready), dropped)
+    left = sum(g.hi for g in gens)
+    lacks = load - left if load - left > LOAD_TOL * load else 0.0
+    room, reasons = sum(b.hi for b in batteries), []
+    if load - listed > LOAD_TOL * load:
+        reasons.append(f"the pickup blocks add up to {listed:g} MW, below the {load:.4g} MW of critical load")
+    if lacks > room + LOAD_TOL * load:
+        reasons.append(f"the gensets left{' and the batteries' if batteries else ''} carry {left + room:.4g} MW of the "
+                       f"{load:.4g} MW of critical load")
+    elif lacks and not shortfall_mwh <= ride_through_mwh:       # NaN: not known, so not counted on
+        reasons.append(f"the gensets left carry {left:.4g} MW of the {load:.4g} MW of critical load, and the batteries' "
+                       + (f"{ride_through_mwh:.3g} MWh do not cover the {shortfall_mwh:.3g} MWh missing over the "
+                          "ride-through time" if shortfall_mwh == shortfall_mwh and ride_through_mwh == ride_through_mwh
+                          else "stored energy is not known"))
+    share = lacks if not reasons else 0.0
     units = [dataclasses.replace(g, p0=0.0, join_s=0.0) for g in gens]
-    key = (repr(units), tuple(float(b) for b in blocks), band_hz, settle_hz_per_s, window_ms, t_end, dt, f0,
-           steady_stop, floor)
-    if cache is not None and key in cache:
-        trace, times, per, complete = cache[key]
-    else:
-        trace, times, per, complete = _e4_pickup(units, blocks, band_hz, settle_hz_per_s, window_ms, t_end, dt, f0,
-                                                 steady_stop, floor)
-        if cache is not None:
-            cache[key] = (trace, times, per, complete)
-    last_pickup = ready + times[-1] if complete else math.inf
-    bridge = []
+    if share:
+        units += [dataclasses.replace(b, p0=0.0, join_s=0.0, e_out=math.inf, e_in=math.inf) for b in batteries]
+    trace, times, per, complete, given = _e4_pickup(units, steps, band_hz, settle_hz_per_s, window_ms, t_end, dt, f0,
+                                                    steady_stop, floor, share, cache)
+    if share and shortfall_mwh + given > ride_through_mwh:
+        reasons.append(f"the batteries' {ride_through_mwh:.3g} MWh cover the {shortfall_mwh:.3g} MWh missing over the "
+                       f"ride-through time, but not the {given:.2g} MWh they give in the load steps as well")
+    complete = complete and not reasons
+    return BridgedStart(trace, ready, times, per, complete,
+                        _bridges(ups, bridge_s, ready + times[-1] if complete else math.inf), dropped, steps,
+                        "; ".join(reasons))
+
+
+#: A load within this share of what the units carry is carried: the solve's
+#: own rounding.
+LOAD_TOL = 1e-6
+
+
+def _bridges(ups, bridge_s, last_pickup) -> list:
+    """The Q1 bridge check of each UPS against the later of ``bridge_s`` and
+    the last pickup."""
+    out = []
     for name, it, e, *rated in ups:
         autonomy = e * 3600.0 / it if it > 0 else math.inf
         needed = max(bridge_s, last_pickup)
         rating = rated[0] if rated else math.inf
-        bridge.append(Bridge(name, it, e, autonomy, needed, autonomy >= needed and not overloaded(it, rating), rating))
-    return BridgedStart(trace, ready, times, per, complete, bridge, dropped)
+        out.append(Bridge(name, it, e, autonomy, needed, autonomy >= needed and not overloaded(it, rating), rating))
+    return out
 
 
-def _e4_pickup(units, blocks, band_hz, settle_hz_per_s, window_ms, t_end, dt, f0, steady_stop, floor=None):
-    """E4's blocks on the reset gensets: ``(trace, block times, metrics,
-    complete)``."""
-    iso = any(g.isochronous for g in units)
-    k_droop = sum(g.k(f0) for g in units if not g.isochronous)
+def _e4_pickup(units, blocks, band_hz, settle_hz_per_s, window_ms, t_end, dt, f0, steady_stop, floor=None, share=0.0,
+               cache=None):
+    """E4's blocks on the reset units: ``(trace, block times, metrics,
+    complete, MWh)``, the last what the batteries give in the blocks beyond
+    the ``share`` MW they carry throughout."""
+    gens, bats = [u for u in units if u.model == "genset"], [u for u in units if u.model != "genset"]
+    room, picked, given = sum(b.hi for b in bats), 0.0, 0.0
     times, per, parts, complete, clock = [], [], [], True, 0.0
     for i, block in enumerate(blocks):
-        tr = (_block_run(units, block, t_end, dt, f0, floor=floor) if steady_stop
-              else simulate(units, step(block), t_end=t_end, dt=dt, f0=f0, floor=floor))
+        key = (repr(units), block, band_hz, settle_hz_per_s, window_ms, t_end, dt, f0, steady_stop, floor)
+        if cache is None or key not in cache:
+            tr = (_block_run(units, block, t_end, dt, f0, floor=floor) if steady_stop
+                  else simulate(units, step(block), t_end=t_end, dt=dt, f0=f0, floor=floor))
+            # units that are exactly full have nothing left to bring the frequency back along their droop:
+            # it stays where it has fallen to, and is judged there
+            spare = sum(u.hi - u.p0 for u in units) - block
+            full = abs(spare) <= LOAD_TOL * (picked + block)
+            settled = float(tr.df[-1]) if full else _settled_hz(units, block, f0)
+            done = (tr, metrics(tr, window_ms, band_hz), _settle_time(tr, settled, band_hz, settle_hz_per_s))
+            if cache is not None:
+                cache[key] = done
+        else:
+            done = cache[key]
+        tr, m, t_set = done
         times.append(clock)
-        per.append(metrics(tr, window_ms, band_hz))
-        settled = 0.0 if iso else (-block / k_droop if k_droop else math.nan)
-        t_set = _settle_time(tr, settled, band_hz, settle_hz_per_s)
+        per.append(m)
         last = i == len(blocks) - 1
         cut = tr.t <= (tr.t[-1] if last or t_set == math.inf else t_set) + 1e-12
         if i:                                     # its 0 is the previous block's settling instant
@@ -1134,11 +1244,15 @@ def _e4_pickup(units, blocks, band_hz, settle_hz_per_s, window_ms, t_end, dt, f0
             complete = False
             break
         clock += t_set
-        j = int(np.flatnonzero(tr.t >= t_set - 1e-12)[0])
-        units = [dataclasses.replace(u, p0=u.p0 + float(tr.dp[u.name][j])) for u in units]
+        upto = tr.t <= t_set + 1e-12
+        given += sum(float(np.trapezoid(np.maximum(tr.dp[b.name][upto], 0.0), tr.t[upto])) for b in bats) / HOUR_S
+        picked += block
+        held = min(share, picked)
+        p = _carried(gens, picked - held, f0) | {b.name: held * b.hi / room for b in bats}
+        units = [dataclasses.replace(u, p0=p[u.name]) for u in units]
     t_all = np.concatenate([a for a, _ in parts])
     df_all = np.concatenate([b for _, b in parts])
-    return Trace(t_all, df_all, {}, {}, None, per[0].rocof0_hz_per_s), times, per, complete
+    return Trace(t_all, df_all, {}, {}, None, per[0].rocof0_hz_per_s), times, per, complete, given
 
 
 @dataclasses.dataclass
@@ -1231,7 +1345,13 @@ LEDGER += (
     f"at SCR < {EMT_SCR:g} with a GFL share above {EMT_GFL_SHARE:.0%}, and in an island with SCR < {EMT_SCR:g} "
     f"and a GFM share above {EMT_GFM_SHARE:.0%} (thresholds assumed)",
     "frequency: E4 picks up the next block once the governors have recovered (within the band of the settled "
-    "frequency, |RoCoF| ≤ 0.05 Hz/s); the gensets are ready at the slowest one's start + sync",
+    "frequency, |RoCoF| ≤ 0.05 Hz/s). Before the first block every genset unit is synchronised, one after the "
+    "other: the longest start and the sum of the sync times",
+    "frequency: E4 picks up the hour's own critical load (as the solve counts it, campus losses left out) in the "
+    "order of the pickup blocks, the last one cut to what is left; full first blocks are the larger steps, and a load "
+    "that rises during a long outage is judged at its own hour",
+    "frequency: in E4 the grid-forming ride-through batteries give only what the gensets left cannot carry, if they "
+    "hold, together, what the hours of sustained_h ask of them and what they give in the load steps",
     "frequency: E4 assumes secondary or load-share control restores f0 between pickup blocks, so each block "
     "starts from nominal at the accumulated loading (owner, 2026-10-14); N+k removes the k largest units, a "
     "genset's unit_mw where it has several",
@@ -1457,8 +1577,9 @@ _METRIC_COLUMNS = ("dp_mw", "rocof0_hz_per_s", "rocof_window_hz_per_s", "nadir_h
                    "t_return_s", "saturated", "collapse_s", "trip_s", "ok", "binding", "worst", "emt", "lasts_min", "note")
 E1_HOURLY_COLUMNS = ("period", "hour", "scenario", "event", "direction", "dp_source", "ups_drops", *_METRIC_COLUMNS)
 #: ``unit``: the source E3 trips, ``trips``: how much of a genset (``UnitTrip``);
-#: ``i_max_pu``: a Q8 rerun; ``block``, ``t_block_s``: an E4 block.
-EVENT_COLUMNS = ("period", "hour", "scenario", "event", "dp_source", "unit", "trips", "i_max_pu", "block", "t_block_s",
+#: ``i_max_pu``: a Q8 rerun; ``block``, ``t_block_s``: an E4 block, of the
+#: ``blocks`` the hour's critical load takes.
+EVENT_COLUMNS = ("period", "hour", "scenario", "event", "dp_source", "unit", "trips", "i_max_pu", "block", "blocks", "t_block_s",
                  "pickup_complete",
                  *_METRIC_COLUMNS)
 LOSSES_COLUMNS = ("period", "hour", "i4_viable", "i4_reason", "dp_ac_mw", "import_lossless_mw", "losses_mw")
@@ -1467,7 +1588,10 @@ LOSSES_COLUMNS = ("period", "hour", "i4_viable", "i4_reason", "dp_ac_mw", "impor
 #: (``energy_mwh``, ``join_s``, ``until_s``). ``ok`` is empty where there is
 #: no e(t−1) to judge.
 BRIDGE_COLUMNS = ("period", "hour", "scenario", "unit", "kind", "e_mwh", "ok", "it_mw", "autonomy_s", "needed_s",
-                  "pickup_complete", "ready_s", "dropped", "energy_mwh", "join_s", "until_s", "rating_mw")
+                  "pickup_complete", "ready_s", "dropped", "energy_mwh", "join_s", "until_s", "rating_mw",
+                  "needed_for")
+#: What sets the time a UPS has to last in E4 (``needed_for``).
+NEEDED_STATED, NEEDED_START = "the stated bridge time", "the start of the gensets and the pickup"
 #: What would help at an open-tie hour that fails: ``units`` of the genset
 #: ``unit`` running, ``p_mw`` in all (``units`` empty where its unit size is
 #: not stated: the whole genset), or empty with the reason in ``note``
@@ -1489,6 +1613,12 @@ UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_dro
 #: not run and its ``ok`` is empty (None), and the hour's GFM bridge is not
 #: judged. Never a pass, never a failure.
 TIE_OPEN_NA = "not applicable: tie open"
+#: The ``binding`` of E4 at an hour without critical load: nothing to pick up.
+NO_CRITICAL_LOAD = "not applicable: no critical load"
+#: What an E4 row's ``binding`` holds where the units left do not carry the
+#: hour's critical load, before the reason.
+NOT_CARRIED = "the units left do not carry the critical load"
+NOT_APPLICABLE = (TIE_OPEN_NA, NO_CRITICAL_LOAD)
 #: What E1 and the bridge read when every island hour is tie-open.
 TIE_OPEN_NOT_EVALUATED = "not evaluated (tie open on every island hour)"
 
@@ -1511,10 +1641,10 @@ def passed(ok) -> bool:
     return str(ok).strip().lower() in ("true", "1", "1.0")
 
 
-def _not_applicable(key, event, columns, **extra):
-    """An event row not run because the tie is open: every metric empty,
-    ``ok`` None, ``binding`` ``TIE_OPEN_NA``."""
-    return {**dict.fromkeys(columns), **key, "event": event, **extra, "ok": None, "binding": TIE_OPEN_NA}
+def _not_applicable(key, event, columns, why=TIE_OPEN_NA, **extra):
+    """An event row not run, because the tie is open or ``why`` says: every
+    metric empty, ``ok`` None, ``binding`` the reason."""
+    return {**dict.fromkeys(columns), **key, "event": event, **extra, "ok": None, "binding": why}
 
 
 #: What the name of a running genset's units that stand still ends in (``_at_opening``).
@@ -1866,7 +1996,27 @@ def _keep_running(c, key, rows, urows, cold, step_mw):
     return {**at, "note": KEEP_NONE}
 
 
-def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset()):
+def _ride_through(campus, req, units, urows) -> list:
+    """The grid-forming ``ride_through_storage`` units with energy at e(t−1)."""
+    if urows is None:
+        return []
+    soc = dict(zip(urows["unit_id"], urows["soc_start_mwh"]))
+    return [u for u in units if u.model in ("gfm_droop", "gfm_vsm") and u.name in (req["ride_through_storage"] or ())
+            and soc.get(u.name, 0.0) > ENERGY_TOL * float(campus.units.at[u.name, "e_mwh"])]
+
+
+def _ride_rows(ih) -> dict:
+    """``{(period, hour): e4_ups_bridged's load and energies}`` of I3a's
+    hourly table; without one E4 picks up the whole list of blocks."""
+    if ih is None:
+        return {}
+    return {(int(r["period"]), int(r["hour"])): {"load": float(r["critical_load_mw"]),
+                                                 "shortfall_mwh": float(r["shortfall_mwh"]),
+                                                 "ride_through_mwh": float(r["ride_through_mwh"])}
+            for _, r in ih[ih["scenario"] == "ups_bridged"].iterrows()}
+
+
+def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset(), ih=None):
     """What every island hour of ``campus_frequency_study`` shares; built
     once per worker (``parallel.ordered_map``)."""
     limits, req = _limits(campus)
@@ -1876,7 +2026,8 @@ def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=fro
             "limits": limits, "req": req, "eq": eq,
             "kw": {"t_end": t_end, "dt": dt, "f0": f0, "floor": floor},
             "tie_open": frozenset(tie_open),
-            "e4_cache": {}}                       # hours with the same fleet share one E4 pickup
+            "ride": _ride_rows(ih),
+            "e4_cache": {}}                       # hours with the same units and load share E4's blocks
 
 
 def _study_hour(c, hour_key):
@@ -1955,21 +2106,30 @@ def _study_hour(c, hour_key):
         elif scenario == "ups_bridged":
             gens = [u for u in units if u.model == "genset"]
             feeds = [(u.name, u.ups["it_mw"], u.ups["e_mwh"], u.p_n) for u in units if u.model == "ups"]
+            ride = c["ride"].get((int(period), int(hour)), {})
             res = e4_ups_bridged(gens, rv["pickup_blocks"], feeds, rv["bridge_s"], rv["genset_redundancy_n"],
-                                 window_ms=window, f0=f0, cache=e4_cache, floor=floor)
+                                 window_ms=window, f0=f0, cache=e4_cache, floor=floor,
+                                 batteries=_ride_through(campus, req, units, urows), **ride)
+            if not res.steps:
+                ev.append(_not_applicable(sk, "E4", EVENT_COLUMNS, NO_CRITICAL_LOAD, dp_mw=0.0))
+            paralleled = (f"takes every genset unit left as synchronised before the first block, {res.ready_s:g} s after "
+                          "the grid is lost")
             for i, m in enumerate(res.blocks):
                 v = judge(m, limits, f0, eq)
-                ev.append({**sk, "event": "E4", "block": i + 1, "dp_mw": rv["pickup_blocks"][i],
+                ev.append({**sk, "event": "E4", "block": i + 1, "blocks": len(res.steps), "dp_mw": res.steps[i],
                            "t_block_s": res.ready_s + res.block_times_s[i], "pickup_complete": res.complete,
                            "rocof_window_hz_per_s": m.rocof_window_hz_per_s, "nadir_hz": m.nadir_hz,
                            "t_nadir_s": m.t_nadir_s, "df_qss_hz": m.df_qss_hz, "t_return_s": m.t_return_s,
                            "trip_s": m.trip[0] if m.trip else None,
                            "ok": v.ok, "binding": v.binding, "worst": v.worst,
-                           "emt": "; ".join(emt_flags(m, limits, f0))})
+                           "emt": "; ".join(emt_flags(m, limits, f0)), "note": paralleled if i == 0 else ""})
+            if res.short:                                # the last block reached says what the units left lack
+                ev[-1] |= {"ok": False, "binding": "; ".join(filter(None, [ev[-1]["binding"], f"{NOT_CARRIED}: {res.short}"]))}
             for b in res.bridge:
                 bridge.append({**sk, "unit": b.ups, "kind": "ups", "it_mw": b.it_mw, "e_mwh": b.e_mwh,
                                "autonomy_s": b.autonomy_s,
                                "needed_s": b.needed_s, "ok": b.ok, "rating_mw": b.rating_mw, "pickup_complete": res.complete,
+                               "needed_for": NEEDED_STATED if b.needed_s <= rv["bridge_s"] else NEEDED_START,
                                "ready_s": res.ready_s, "dropped": ", ".join(res.dropped)})
         elif scenario == "planned":
             res = e6_planned([u for u in opening if u.model != "ups"], dp_e1, **kw)
@@ -1982,7 +2142,8 @@ def _study_hour(c, hour_key):
 
 
 def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_step_mw=None,
-                           dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=()) -> FrequencyStudy:
+                           dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=(),
+                           island_hourly=None) -> FrequencyStudy:
     """E1–E6 at the island critical ``hours``, ``[(period, hour)]`` (plan
     I6b; I3b chooses them), in each of the campus's island ``scenarios``:
 
@@ -2014,12 +2175,13 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     running units' ΔP_AC."""
     import pandas as pd
 
-    from gridspine.schema.island import validate_island_unit_hourly
+    from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
 
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
+    ih = validate_island_hourly(island_hourly) if island_hourly is not None else None
     parts = parallel.ordered_map(_study_hour, [(int(p), int(h)) for p, h in hours], _study_context,
                                  (campus, hourly, iu, load_step_mw, dt, t_end, f0,
-                                  frozenset((int(p), int(h)) for p, h in tie_open)),
+                                  frozenset((int(p), int(h)) for p, h in tie_open), ih),
                                  n_workers=workers, should_stop=should_stop)
     ev, losses, bridge, planned, ups, keep, whole = ([row for part in parts for row in part[i]] for i in range(7))
     return FrequencyStudy(*(pd.DataFrame(t, columns=list(c)) for t, c in (

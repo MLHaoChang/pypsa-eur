@@ -230,23 +230,30 @@ def _pickup_blocks(run, gaps) -> int | None:
 
 
 def _stopped_early(events, blocks) -> dict:
-    """``{hour: words}`` where E4 did not reach its last block, or never settled after it."""
-    reached: dict = {}
+    """``{hour: words}`` where E4 did not reach the last block of the hour's load (``blocks`` in all
+    where the run does not say), never settled after it, or lacks the power or energy for the load."""
+    reached, asked, lacking = {}, {}, set()
     unsettled = set()
     for row in events:
         if row["event"] == "E4":
+            if row["binding"] == F.NO_CRITICAL_LOAD:
+                continue
             reached.setdefault(_hour(row), set()).add(row["block"])
+            asked[_hour(row)] = blocks if row["blocks"] != row["blocks"] or row["blocks"] is None else int(row["blocks"])
             if F.failed(row["pickup_complete"]):
                 unsettled.add(_hour(row))
+            if F.NOT_CARRIED in str(row["binding"]):
+                lacking.add(_hour(row))
     words = {
         hour: f"{EVENT_WORDS['E4']} did not settle after its last block"
         for hour in unsettled
     }
+    short = {hour: f"{EVENT_WORDS['E4']}, {F.NOT_CARRIED}" for hour in lacking}
     return words | {
-        hour: f"{EVENT_WORDS['E4']} stopped after block {len(done)} of {blocks}"
+        hour: f"{EVENT_WORDS['E4']} stopped after block {len(done)} of {asked[hour]}"
         for hour, done in reached.items()
-        if len(done) < blocks
-    }
+        if len(done) < asked[hour]
+    } | short
 
 
 def _not_covered(
@@ -459,6 +466,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 )
         elif row["binding"] == F.TIE_OPEN_NA and not F.failed(row["ok"]):
             tie_open.add(hour)
+        elif row["binding"] == F.NO_CRITICAL_LOAD:
+            continue
         elif str(row["binding"]).startswith(F.NOT_CHECKED):
             why = str(row["binding"]).removeprefix(f"{F.NOT_CHECKED}: ")
             _add(unjudged, (words, why), hour)
@@ -495,6 +504,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 why = "the simulated time ends before the gensets have joined"
                 _add(unjudged, (words, why), hour)
         else:
+            if isinstance(row["needed_for"], str) and F.failed(row["ok"]):
+                words = f"{words}, for {row['needed_for']}"
             read(hour, row["ok"], words)
     for row in ups:
         hour, event = _hour(row), row["event"]

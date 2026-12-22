@@ -326,6 +326,31 @@ def test_an_early_stop_does_not_rename_another_failure_of_its_hour(saved):
                        "5 of 2030 · grid opens (E1) at hour 5 of 2030")
 
 
+@pytest.mark.parametrize("asked, words", [(2, "pass"), (3, "stopped after block 2 of 3 at hour 5")])
+def test_the_blocks_an_hour_reached_are_held_against_those_its_load_takes_not_the_whole_list(saved, asked, words):
+    events = [{**e, "blocks": asked} for e in _blocks([True, True])]
+    assert words in _after(saved, events=events, blocks=(5.0,) * 9)[0]
+
+
+def test_an_hour_without_critical_load_is_no_failed_start(saved):
+    na = {**_event("E4", hour=5, scenario="ups_bridged", ok=None), "block": None, "pickup_complete": None,
+          "binding": F.NO_CRITICAL_LOAD}
+    assert _after(saved, events=[na, _event("E1", hour=5, ok=True)], blocks=(5.0, 5.0)) == ("pass", "all pass")
+
+
+def test_a_load_the_units_left_cannot_carry_is_named_as_that(saved):
+    events = [{**e, "blocks": 2, "pickup_complete": False} for e in _blocks([True, False])]
+    events[1]["binding"] = f"{F.NOT_CARRIED}: the gensets left carry 10 MW of the 11 MW of critical load"
+    assert _after(saved, events=events, blocks=(5.0, 5.0))[0] == (
+        "fails in 1 hour. No new cut is proposed for: start from a dead bus (E4), the units left do not carry the critical "
+        "load at hour 5 of 2030")
+
+
+def test_a_ups_that_ends_too_early_says_which_time_it_missed(saved):
+    verdict, _ = _after(saved, bridge=[{"hour": 5, "ok": False, "pickup_complete": True, "needed_for": F.NEEDED_START}])
+    assert "for the start of the gensets and the pickup at hour 5 of 2030" in verdict
+
+
 def test_early_stops_at_different_blocks_are_named_apart(saved):
     verdict, _ = _after(saved, events=[*_blocks([True], hour=5), *_blocks([True, True], hour=6)], blocks=(5.0,) * 3)
     assert verdict == ("fails in 2 hours. No new cut is proposed for: start from a dead bus (E4) stopped after block 1 of 3 at hour "

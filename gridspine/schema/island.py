@@ -816,8 +816,14 @@ ISLAND_UNIT_HOURLY_COLUMNS = ("period", "hour", "unit_id", "soc_start_mwh", "onl
                               "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", *ISLAND_ENERGY_COLUMNS)
 #: One row per (period, hour, scenario): the steps ΔP⁺ and ΔP⁻ (MW, positive
 #: when there is a step that way), M (MW·s), ΣK (MW/Hz) and the critical load.
+#: ``shortfall_mwh`` is what the critical load asks beyond the gensets at N+k
+#: over ``sustained_h`` from this hour, ``ride_through_mwh`` what the
+#: grid-forming ``ride_through_storage`` can deliver at e(t−1): the two sides
+#: of the solve's ride-through row, for the start from a dead bus. Empty in a
+#: table written before them, and where the solve's row does not apply.
+ISLAND_RIDE_COLUMNS = ("shortfall_mwh", "ride_through_mwh")
 ISLAND_HOURLY_COLUMNS = ("period", "hour", "scenario", "dp_up_mw", "dp_down_mw",
-                         "inertia_mws", "k_mw_per_hz", "critical_load_mw")
+                         "inertia_mws", "k_mw_per_hz", "critical_load_mw", *ISLAND_RIDE_COLUMNS)
 ISLAND_UNIT_HOURLY_CSV = "island_unit_hourly.csv"
 ISLAND_HOURLY_CSV = "island_hourly.csv"
 
@@ -899,13 +905,16 @@ def validate_island_unit_hourly(df):
 
 def validate_island_hourly(df):
     """``island_hourly.csv``, checked: exactly its columns, unique
-    (period, hour, scenario), a known scenario, and every value finite."""
+    (period, hour, scenario), a known scenario, and every value finite. A
+    table written before ``ISLAND_RIDE_COLUMNS`` gets them empty."""
     where = "island hourly table"
+    if not set(ISLAND_RIDE_COLUMNS) & {str(c) for c in df.columns}:
+        df = df.assign(**dict.fromkeys(ISLAND_RIDE_COLUMNS, math.nan))
     out = _fixed_columns(df, ISLAND_HOURLY_COLUMNS, where)
     bad = sorted({str(v) for v in out["scenario"].tolist() if v not in SCENARIOS})
     if bad:
         raise ContractError(f"{where}: scenario must be one of {list(SCENARIOS)}, got {bad}")
     _keys(out, ("period", "hour", "scenario"), where)
     for col in ISLAND_HOURLY_COLUMNS[3:]:
-        _numbers(out, col, where, required=lambda i: True)
+        _numbers(out, col, where, required=lambda i, col=col: col not in ISLAND_RIDE_COLUMNS)
     return out

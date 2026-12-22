@@ -3,7 +3,7 @@
 
 # The start from a dead bus picks up the last year's load in every year
 
-Status: needs-triage
+Status: ready-for-human
 Rank: A
 Area: E3, control design and dynamics
 
@@ -25,3 +25,9 @@ The single-year data centre passes because its gensets at N-1 (66.7 MW) exceed t
 Not the cause: the load is picked up in steps, and the UPS ride-through is counted (it lasts 658 s, 600 s are needed). All gensets are taken as paralleled before the first block, which is an assumption in the plant's favour and stays.
 
 Fix: pick up the hour's critical load in the order of the list, the last block cut to what is left; book each block at its own megawatts; let the ride-through batteries that can form a grid take part, with the energy they hold (E3-02). Tests: a two-year campus whose first year is far below the list; the sum of the dispatch after n blocks equals n blocks; an hour just above the gensets passes with a charged battery and fails with an empty one.
+
+## Built
+
+Failing hours of the staged data centre with the code, on the saved results of the template (24 h ride-through): 0 in 2027, 2030 and 2035, 504 before. In 18 of the hours the start leans on the ride-through battery; in the 2030 hour with the highest load, generators and battery are exactly enough.
+
+Left open: the solve's own UPS row asks for `bridge_s` alone. This check asks for the later of `bridge_s` and the start with one synchronising after the other plus the pickup, so it is the stricter of the two. A design can pass the solve and fail here; the failing row says which of the two times decides.

@@ -1932,6 +1932,32 @@ def _battery_room(n, s, nom, soc, end) -> dict:
             "energy_in_mwh": np.clip(size - np.maximum(soc, end), 0.0, None) / store if store > 0.0 else np.zeros(len(soc))}
 
 
+def _ride_through_row(n, sns, sns_p, units, req, l_c, gen, out_mw, storage) -> dict:
+    """The two sides of the ride-through row (a), solved, per hour: what the
+    critical load asks beyond the gensets with ``out_mw`` of them out, over
+    ``sustained_h`` from each hour, and what the grid-forming ``storage`` can
+    deliver at e(t−1) above its floor. The window wraps or stops at the
+    period's end as the row's does. Both empty where the row does not apply
+    (an uneven step, or a window that is no whole number of steps)."""
+    try:
+        dt = _step_hours(sns_p)
+        steps = req["values"]["sustained_h"] / dt
+        if abs(steps - round(steps)) > 1e-9 or round(steps) > len(sns_p):
+            raise IslandRefusal("the ride-through window")
+        held = sum((np.clip(_solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
+                            - _e_min_pu(n, s) * _solved_nom(n, "StorageUnit", s) * float(n.storage_units.at[s, "max_hours"]),
+                            0.0, None) * float(n.storage_units.at[s, "efficiency_dispatch"]) for s in storage),
+                   np.zeros(len(sns_p)))
+    except IslandRefusal:
+        return dict.fromkeys(("shortfall_mwh", "ride_through_mwh"), math.nan)
+    left = sum((g["avail"] * g["nom"] for g in gen.values()), pd.Series(0.0, index=sns_p)) - out_mw
+    lacks = np.clip(l_c.to_numpy(dtype=float) - left.to_numpy(dtype=float), 0.0, None)
+    ahead = np.concatenate([lacks, lacks if all(bool(n.storage_units.at[s, "cyclic_state_of_charge"]) for s in storage)
+                            else np.zeros(len(lacks))])
+    window = np.array([ahead[i:i + round(steps)].sum() for i in range(len(lacks))]) * dt
+    return {"shortfall_mwh": window, "ride_through_mwh": held}
+
+
 def island_hourly(n, island, unit_ids=None):
     """``(island_unit_hourly, island_hourly)`` for a solved hub network and
     its validated sidecar, as gridspine's contracts (I3a). ``unit_ids`` maps
@@ -2069,13 +2095,15 @@ def island_hourly(n, island, unit_ids=None):
                  - k * max((unit_mw[g] / (spec(g)["droop_pct"] / 100.0 * f0)
                             for g in droop_g), default=0.0))
 
+        ride = _ride_through_row(n, sns, sns_p, units, req, l_c, gen, k * max(unit_mw.values(), default=0.0),
+                                 [s for s in gfm_p if s in req["ride_through_storage"]])
         for sc in req["scenarios"]:
             m = m_bridged if sc == "ups_bridged" else m_instant
             hour_rows.append(pd.DataFrame({
                 "period": key, "hour": hours, "scenario": sc,
                 "dp_up_mw": dp_up.to_numpy(dtype=float), "dp_down_mw": dp_down.to_numpy(dtype=float),
                 "inertia_mws": np.broadcast_to(np.asarray(m, dtype=float), len(sns_p)).copy(),
-                "k_mw_per_hz": float(k_sum), "critical_load_mw": l_c.to_numpy(dtype=float)}))
+                "k_mw_per_hz": float(k_sum), "critical_load_mw": l_c.to_numpy(dtype=float), **ride}))
 
         nan = np.full(len(sns_p), np.nan)
         for g in g_p:

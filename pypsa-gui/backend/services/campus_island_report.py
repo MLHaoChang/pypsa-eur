@@ -201,7 +201,10 @@ def _event_rule_text(rule) -> str:
 
     return ("The rate of change is the steepest one over the window anywhere in the event. Each event runs until it has "
             "settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
-            "takes only what it has stored at the start or the end of the hour, whichever is less." if rule == EVENT_RULE else
+            "takes only what it has stored at the start or the end of the hour, whichever is less. "
+            "The start from a dead bus picks up the critical load of its own hour, in the order of the pickup blocks and with "
+            "the last one cut to what is left, so the first blocks are the larger steps. All genset units left are synchronised "
+            "first, one after the other. A load that rises during a long outage is judged at its own hour." if rule == EVENT_RULE else
             "This run used an earlier rule for how an event is judged. Run the campus study again.")
 
 
@@ -279,6 +282,8 @@ _LATER_COLUMNS = {
     "it_mw": "the loads of the UPSs",
     "lasts_min": "how long the batteries last",
     "pickup_complete": "whether the start from a dead bus settled after its last block",
+    "blocks": "how many blocks the hour's load takes",
+    "needed_for": "what sets the time the UPSs have to last",
 }
 
 
@@ -414,8 +419,8 @@ def _freq_tables(run_dir, missing) -> list:
             # SH 40: a row at an hour whose tie is open was not run (ok empty, never failing, never
             # passing); it is shown, named, and counted apart from the failing rows.
             total = len(df)
-            na = df[_tie_open_rows(df, F)].head(E1_ROWS_SHOWN)
-            n_na = int(_tie_open_rows(df, F).sum())
+            na = df[_not_run_rows(df, F)].head(E1_ROWS_SHOWN)
+            n_na = int(_not_run_rows(df, F).sum())
             df = df[df["ok"].map(F.failed)]
             failing = len(df)
             title = f"{title} ({failing} of {total} rows"
@@ -431,7 +436,8 @@ def _freq_tables(run_dir, missing) -> list:
             df = pd.concat([df, na])
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
-            df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
+            na = _not_run_rows(df, F)
+            df.loc[na, "ok"] = df.loc[na, "binding"]        # ok None shown as what it means
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
         if fname == cs.FREQ_WHOLE_GENSET_CSV:
             table["note"] = WHOLE_GENSET_NOTE
@@ -442,12 +448,13 @@ def _freq_tables(run_dir, missing) -> list:
     return tables
 
 
-def _tie_open_rows(df, F):
-    """The rows not run because the hour's solved tie is open (``ok`` empty,
-    ``binding`` ``frequency.TIE_OPEN_NA``)."""
+def _not_run_rows(df, F):
+    """The rows not run because the event does not apply at the hour: its
+    solved tie is open, say (``ok`` empty, ``binding`` one of
+    ``frequency.NOT_APPLICABLE``)."""
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
-    return (df["binding"] == F.TIE_OPEN_NA) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
+    return df["binding"].isin(F.NOT_APPLICABLE) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
 
 
 def _finite(value):
