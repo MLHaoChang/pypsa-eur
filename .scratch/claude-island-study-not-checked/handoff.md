@@ -12,6 +12,9 @@ PR head: `42b56406a27ab2adb6d4ec51ddd02c5c4345f040` on `claude/island-study-not-
 - When CI is green and all four are OK: `scripts/coord/premerge.sh 3078`, then `ready for batch <full sha>` to merge lead (7) session_01G7qCujeeqpxzhbrTjaevGt.
 - #3091 is still open. If it lands first, `test_the_lp_is_the_one_a_chain_of_additions_gives` must pass on the merged tree.
 
+- Renewed on the new head: UX (68) issuecomment-7960533464, Security (15) issuecomment-7960533008. Open: GK A, second pass (18).
+- UX (68), not blocking: file an issue to bring the "Fuel on site" warning gate back with `eh_datacenter@2`. Not filed yet.
+
 ## 2b: island study freshness, own PR after 2a is on master
 - Plan GO with F1 to F9; note: `.scratch/claude-island-study-freshness/handoff.md` on `claude/island-study-freshness` (starts at an old PR head: merge 2a into it). No code yet. GK A (74) checked the plan again: it stands.
 - F2: `_fuel` reads the project's `e_nom_opt` and `_holds_a_solve`, so both go into the record.
