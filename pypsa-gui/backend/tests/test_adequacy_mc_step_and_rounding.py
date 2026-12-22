@@ -482,6 +482,8 @@ def test_a_segmented_axis_follows_its_stores_weights():
 def test_a_long_last_segment_after_equal_gaps():
     t = pd.date_range("2030-01-01", periods=3, freq="3h")
     assert _clock(t, np.array([3.0, 3.0, 18.0]))[0].tolist() == [3.0, 3.0, 18.0]
+    # A last weight of 0 gives no length: the usual step.
+    assert _clock(t, np.array([3.0, 3.0, 0.0]))[0].tolist() == [3.0, 3.0, 3.0]
 
 
 def test_one_snapshot_or_times_that_do_not_rise_run_as_hours():
