@@ -74,6 +74,12 @@ Failing tests first, each with a literal: shed on a discounted two-period networ
 
 ## Comments
 
+**2026-12-22 · Owner answers, relayed by the coordinator. All option A.**
+
+- **STUDY-LCOE-1:** discount cost and energy the same way (staged data centre 105.2). The owner was told that the earlier 75.9 left out the 7 % discount rate.
+- **STUDY-LCOE-2:** on sites that also sell a product, leave "Cost per MWh served" out and say why. Cost per kg or tonne stays where it exists. So the four † rows above show **no figure**, `eh_h2_hub` (21.8 on master) included.
+- **BC-LCOE-1 (separate PR):** the business case LCOE divides by the energy the investment adds, and shows "not established" when it adds almost none. NPV and IRR are unchanged.
+
 **2026-12-22 · GK A (66), plan verdict, verbatim.**
 
 > GK A (66): FIX-FIRST-1 study cost and cost per MWh, PR 1 plan: GO with L1–L8. Record this GO verbatim in .scratch/study-cost-lcoe/ under ## Comments (GK A (43)). Owner questions 2 (product cost) and the discounting ones stay with the coordinator; this GO does not decide them.
