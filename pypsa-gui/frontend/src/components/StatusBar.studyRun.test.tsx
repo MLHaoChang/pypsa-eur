@@ -8,6 +8,7 @@ import { resultsApi, simulationApi } from '../api/simulation'
 import { solveQueueApi } from '../api/solveQueue'
 import { useUIStore } from '../store/uiStore'
 import { useSimulationStore } from '../store/simulationStore'
+import { STUDY_RUNNING_WORD } from '../utils/runStatus'
 
 vi.mock('../api/network')
 vi.mock('../api/simulation')
@@ -32,11 +33,11 @@ beforeEach(() => {
 })
 
 describe('StatusBar reliability study', () => {
-  it('says Running · Reliability study while the study runs', async () => {
+  it('says the header pill\'s words while the study runs', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'running' } as never)
     renderBar()
-    expect((await screen.findByTestId('project-run')).textContent).toBe('· Reliability study')
-    expect(bar()).toMatch(/Running/)
+    expect((await screen.findByTestId('study-run')).textContent).toBe(STUDY_RUNNING_WORD)
+    expect(STUDY_RUNNING_WORD).toBe('Running study…')
     expect(bar()).not.toMatch(/Idle/)
   })
 
@@ -44,7 +45,7 @@ describe('StatusBar reliability study', () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'done' } as never)
     renderBar()
     await waitFor(() => expect(resultsApi.getEhStudy).toHaveBeenCalled())
-    expect(screen.queryByTestId('project-run')).toBeNull()
+    expect(screen.queryByTestId('study-run')).toBeNull()
     expect(bar()).toMatch(/Idle/)
   })
 })

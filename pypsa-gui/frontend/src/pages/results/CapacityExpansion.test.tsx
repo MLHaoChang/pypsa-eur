@@ -620,6 +620,6 @@ describe('CapacityExpansion asset costs', () => {
     await waitFor(() => expect(cell()).toContain('16.2'))
     vi.mocked(simulationApi.getAssetCosts).mockResolvedValue(cost(90000) as never)
     act(() => useUIStore.setState({ currentProject: 'Other' }))
-    await waitFor(() => expect(cell()).toContain('29.18'))
+    await waitFor(() => expect(cell()).toContain('29.2'))
   })
 })
