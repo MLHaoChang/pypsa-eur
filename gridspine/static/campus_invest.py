@@ -13,7 +13,8 @@ report is then a real AC result.
 * **Every transformer group** (parallel units between the same two buses).
   A group is always a need, because its units must be bought, unless every
   unit is ``existing`` and part one finds the group adequate: then keeping
-  it is a candidate at zero cost.
+  it is a candidate at zero cost. An hour without a load flow solution with
+  every unit in does not take that away (``_too_small``).
 * **The reactive gap**, capacitive and inductive: part one's compensation in
   Mvar at the worst hour. It is always a need; at a gap of zero its only
   candidate is "none" until a check fails on it.
@@ -205,11 +206,13 @@ from gridspine.static.campus_compliance import (
     no_pass_without_limit,
 )
 from gridspine.static.campus_flow import (
+    SIZING_REASON,
     SizingCriteria,
     held_transformers,
     size_transformers,
     solve_cases,
     trafo_groups,
+    units_text,
 )
 from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
 from gridspine.static.campus_sc import campus_fault_levels, judge
@@ -733,6 +736,19 @@ def _outage_total(study, members):
     return float(rows.groupby(["period", "hour", "case"])["s_mva"].sum().max()) if len(rows) else 0.0
 
 
+def _too_small(r, members, flows, criteria) -> bool:
+    """True when the sizing row ``r`` says so, or an outage of the group's own
+    unit leaves an hour without a solution that has one with every unit in.
+    An hour without a solution with every unit in does not say which group is
+    at fault, so on its own it is no reason to buy."""
+    if r.adequate:
+        return False
+    own = [f"N-1:{m}" for m in members] if len(members) >= 2 and criteria.n_minus_1 else []
+    lost = any(cases["intact"].converged and any(c in cases and not cases[c].converged for c in own)
+               for cases in flows.values())
+    return lost or not r.unconverged_hours or r.utilisation > 1.0 or bool(getattr(r, SIZING_REASON, ""))
+
+
 def _fail_period(group, members, study, criteria, periods):
     """The first period in which the group as described fails (part one's
     per-unit adequacy, or a loading over 100 %), or the first period."""
@@ -742,7 +758,7 @@ def _fail_period(group, members, study, criteria, periods):
             continue
         row = size_transformers(flows, study.campus, criteria).set_index("group").loc[group]
         t = study.trafo[(study.trafo["period"] == p) & study.trafo["trafo"].isin(members)]
-        if not bool(row["adequate"]) or float(t["loading_pct"].astype(float).max()) > 100.0 + 1e-9:
+        if _too_small(row, members, flows, criteria) or float(t["loading_pct"].astype(float).max()) > 100.0 + 1e-9:
             return p
     return periods[0]
 
@@ -760,23 +776,26 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
         hv, lv = buses[r.group]
         s_tot = float(r.max_s_intact_mva)
         s_n1 = float(r.max_s_n1_mva) * (r.units - 1) if r.units >= 2 else s_tot
+        ratings = [float(trafos[m]["sn_mva"]["value"]) for m in members]
         if r.unconverged_hours:        # the hours with a result are no reason to buy less than there is
-            has = r.unit_rating_mva / (1 + criteria.margin)
-            s_tot, s_n1 = max(s_tot, r.units * has), max(s_n1, max(r.units - 1, 1) * has)
+            has = sum(ratings)
+            firm = has - max(ratings) if r.units >= 2 else has
+            s_tot, s_n1 = max(s_tot, has / (1 + criteria.margin)), max(s_n1, firm / (1 + criteria.margin))
         existing = {m: copy.deepcopy(trafos[m]) for m in members if trafos[m].get("existing")}
         cands = _rank(_trafo_candidates(library, kv[hv], kv[lv], s_tot, s_n1, int(r.units), criteria)
                       + _add_candidates(library, kv[hv], kv[lv], existing, s_tot, _outage_total(study, members),
                                         criteria, parallel))
         peak = study.trafo.loc[study.trafo["trafo"].isin(members), "loading_pct"].astype(float).max()
         whole = len(existing) == len(members)
-        if whole and bool(r.adequate) and not peak > 100.0 + 1e-9:
+        too_small = _too_small(r, members, study.flows, criteria)
+        if whole and not too_small and not peak > 100.0 + 1e-9:
             cands = [Candidate("keep (existing)", (), 0.0, existing=True), *cands]
         # what a replacement of the existing units would say failed (``_replace_reason``)
-        if r.unconverged_hours and not r.utilisation > 1.0:
-            failed = (f"the load flow with the present {int(r.units)} × {r.unit_rating_mva:g} MVA found no solution in "
+        if too_small and r.unconverged_hours and not r.utilisation > 1.0:
+            failed = (f"the load flow with the present {units_text(ratings)} found no solution in "
                       f"{int(r.unconverged_hours)} hour{'s' if r.unconverged_hours > 1 else ''}")
-        elif not bool(r.adequate):
-            failed = (f"{int(r.units)} x {r.unit_rating_mva:g} MVA as is, {r.required_unit_mva:.2f} MVA a unit "
+        elif too_small:
+            failed = (f"{units_text(ratings).replace('×', 'x')} as is, {r.required_unit_mva:.2f} MVA a unit "
                       f"needed with the {criteria.margin * 100:g} % design margin")
         elif peak > 100.0 + 1e-9:
             failed = f"loaded to {peak:.1f} % as is"

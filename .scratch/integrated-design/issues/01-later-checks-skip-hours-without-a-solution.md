@@ -3,7 +3,7 @@
 
 # 01 Later checks choose their hours only among those with a load flow result
 
-Status: needs-triage
+Status: ready-for-agent
 Size: S
 Review: GK GridSpine
 Source: read in the code while fixing the grid-code table (`claude/campus-no-solution`), 22 December 2026; not reproduced
