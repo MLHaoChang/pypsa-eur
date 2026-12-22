@@ -19,3 +19,4 @@ None of these blocks a PR. All were found by reading the code.
 3. **A restart within 90 seconds of a crash** leaves the dead server's speech session
    unsettled, because its lease still counts and the sweep runs once per start. With one
    server per store (#3087), a lease of another process can only belong to a dead one.
+   server per store (#3087), a lease of another process can only belong to a dead one.
