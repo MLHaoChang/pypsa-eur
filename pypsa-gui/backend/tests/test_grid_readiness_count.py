@@ -142,7 +142,35 @@ def test_text_is_built_once_for_every_reader():
         "3 red flags · 3 unknown · 7 assumed · 1 pass with the battery or UPS"
         " · grid checks after the run: 1 of 2 pass"
     )
-    assert c["text"]["headline"] == "5 of 11 grid-readiness checks pass · 3 red flags"
+    assert c["text"]["headline"] == (
+        "5 of 11 grid-readiness checks pass · 3 red flags"
+        " · grid checks after the run: 1 of 2 pass"
+    )
+
+
+@pytest.mark.parametrize(
+    "rows, over, says",
+    [
+        (None, {}, "grid checks fill in after the run"),
+        ([_row("fail")], {}, "grid checks after the run: 0 of 1 pass"),
+        (
+            [_row("fail")],
+            {"stale": True},
+            "grid checks after the run (out of date): 0 of 1 pass",
+        ),
+        (
+            None,
+            {"unreadable": True},
+            "grid checks could not be read: run the study again",
+        ),
+    ],
+)
+def test_every_sentence_says_how_the_checks_after_the_run_stand(rows, over, says):
+    """E6-12: the Results Summary read "5 of 7 pass" while checks after the run failed."""
+    text = readiness_count(SUMMARY | {"red_flags": 0}, rows, **over)["text"]
+    assert {k: v.endswith(f" · {says}") for k, v in text.items()} == dict.fromkeys(
+        ("guided", "expert", "headline"), True
+    )
 
 
 # ── the after-run source: the invested table wins, a bad file is named ───────

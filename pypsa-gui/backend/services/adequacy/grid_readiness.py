@@ -3280,7 +3280,8 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
         "guided": (f"{_plural(s['red_flags'], 'thing', 'things')} to look at · {s['unknown']} not yet known"
                    f"{mitig} · {late}"),
         "expert": f"{flags} · {s['unknown']} unknown · {s['assumed']} assumed{mitig} · {late}",
-        "headline": f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else ""),
+        "headline": (f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else "")
+                     + f" · {late}"),
     }
     return {"before_run": before, "after_run": after, "text": text}
 
