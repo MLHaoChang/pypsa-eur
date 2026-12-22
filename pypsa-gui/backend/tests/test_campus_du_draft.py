@@ -40,7 +40,12 @@ def _sha(spec):
 @pytest.mark.parametrize("tid", sorted(MASTER_SHA))
 def test_a_no_layout_campus_is_byte_identical_to_master(tid):
     n = T.BUILDERS[tid]()
-    assert _sha(draft_campus(n).spec) == MASTER_SHA[tid]
+    spec = draft_campus(n).spec
+    for unit in spec["campus"]["units"].values():
+        if unit["kind"] == "load":  # the one change since: 0.98 for every load then (LOAD-PF-1)
+            assert unit["pf"] == {"value": 0.95, "source": "assumed"}
+            unit["pf"]["value"] = 0.98
+    assert _sha(spec) == MASTER_SHA[tid]
     block = T.dc_load_meta(tid, T.dc_load_spec(tid, {}))
     assert L.draft_layout(block) is None
     null = T.dc_load_meta(tid, T.dc_load_spec(tid, {"layout": None}))
