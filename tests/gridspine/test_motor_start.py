@@ -191,6 +191,8 @@ def test_a_pass_an_unknown_and_a_missing_limit_have_no_remedy():
     assert ms.remedy_text(_options({"start_method": "vfd"}), LIMIT) is None
     assert ms.remedy_text(_options(source=None), LIMIT) is None
     assert ms.remedy_text(_options(limit=None), None) is None
+    assert ms.remedy_text(_options(), None) is None, "a failed start with no limit to compare against"
+    assert ms.remedy_text([], LIMIT) is None, "a row that did not fail passes no options"
 
 
 def test_applying_the_remedy_gives_the_value_it_named():
