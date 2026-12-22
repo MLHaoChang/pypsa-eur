@@ -219,3 +219,57 @@ def test_every_surface_says_the_same_sentence():
     assert f"const CAUSE = '{R.CORRECTED_TEXT}'" in ts
     cause = R.CORRECTED_TEXT[1:]
     assert W.CORRECTED_FRONT_TEXT == f"Out of date: a{cause} Run the study again to refresh."
+
+
+def test_the_workbook_drops_the_verdict_of_a_corrected_study(open_project, monkeypatch):
+    from routers import results
+    from services.adequacy import eh_review, verdict_line
+
+    monkeypatch.setattr(eh_review, "review_latest", lambda *_a: {"status": "ok", "summary": {}})
+    monkeypatch.setattr(verdict_line, "verdict_line", lambda _r: "Meets 3 h/yr")
+    assert results._workbook_verdict({}, _record()) is None
+    new = _record(**{R.ENGINE_KEY: R.ENGINE_REVISION})
+    assert results._workbook_verdict({}, new) == "Meets 3 h/yr"
+
+
+def test_the_run_gates_refuse_a_corrected_study(open_project, monkeypatch):
+    from harness import run_eh
+    from services import run_gates
+
+    env = types.SimpleNamespace(task={}, ctx=open_project)
+    rec = _record()
+    monkeypatch.setattr(run_eh, "own_record", lambda _t, _c: rec)
+    got = run_gates._eh_record(env)
+    assert isinstance(got, run_gates.NoEvidence) and "app update" in str(vars(got))
+    rec[R.ENGINE_KEY] = R.ENGINE_REVISION
+    assert run_gates._eh_record(env) is rec
+
+
+def test_the_compare_reads_a_corrected_study_out_of_date(monkeypatch, tmp_path):
+    from routers import compare
+
+    rec = _record()
+    monkeypatch.setattr(compare, "_saved_results_state", lambda _d: {"eh_study_record": rec})
+    monkeypatch.setattr(compare, "_inherited_marker_changed", lambda *_a: False)
+    assert compare._saved_study(tmp_path, {}).state == "out_of_date"
+    rec[R.ENGINE_KEY] = R.ENGINE_REVISION
+    assert compare._saved_study(tmp_path, {}).state == "current"
+
+
+# ── The step note on every result that shows a Monte Carlo figure ──────────
+
+CLOCK = {"step_hours": [3.0], "stores_weight_hours": [3.0], "notes": ["Steps of 3 h."]}
+
+
+def test_the_front_and_the_certification_table_carry_the_step_note():
+    from services.adequacy import front
+    from services.reports import evidence
+
+    res = {
+        "lole_hours": 1.0, "lole_ci": [0.5, 1.5], "eue_mwh": 1.0, "eue_ci": [0.5, 1.5],
+        "n_samples": 10, "resolution_floor_h": 0.1,
+    }  # fmt: skip
+    assert "clock" not in front._mc_record(res, 0.1)
+    assert front._mc_record({**res, "clock": CLOCK}, 0.1)["clock"] == CLOCK
+    assert "Steps of 3 h." not in str(evidence._t_certification({}))
+    assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))

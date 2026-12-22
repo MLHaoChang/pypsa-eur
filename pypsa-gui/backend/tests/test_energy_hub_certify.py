@@ -15,6 +15,7 @@ import math
 import queue
 import threading
 
+import pandas as pd
 import pytest
 
 from models.energy_hub import (
@@ -137,6 +138,27 @@ def test_off_grid_pack_certification_fails_on_lole_even_when_ens_met():
     assert rec.status == "run"
     assert rec.solves_charged == 0  # the MC solves nothing
     assert report.pipeline.solves_consumed == 1  # ens_solve only
+
+
+def test_the_certification_names_steps_that_are_not_one_hour():
+    """E4-03: an hourly study says nothing, a 3 h one says how it counts."""
+    pack = default_off_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(
+            ens_cap_permyriad=2000.0, target_lole_h=3.0,
+            certification_metric="mc_lole"),
+        "levers": default_off_grid_pack().levers.model_copy(
+            update={"storage_duration": False}),
+        "mc_draws": 20,
+    })
+    for hours in (1, 3):
+        n = islanded_certify_network()
+        t = n.snapshots
+        # The weights keep the year the few steps stand for; "stores" is the step.
+        n.snapshots = pd.date_range(t[0], periods=len(t), freq=f"{hours}h")
+        n.snapshot_weightings["stores"] = float(hours)
+        report = _run(n, pack, stages=("apply_pack", "ens_solve", "mc_certify", "assemble"))
+        clock = report.sections["certification"].payload.get("clock")
+        assert (clock or {}).get("step_hours") == (None if hours == 1 else [3.0])
 
 
 @pytest.mark.live_solve

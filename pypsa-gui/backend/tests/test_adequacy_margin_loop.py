@@ -1019,6 +1019,20 @@ def test_the_search_stops_at_the_schemas_own_margin_bound(
 
 # ── ★ §2.6 — the payload ──────────────────────────────────────────────────
 
+def test_the_payload_names_steps_that_are_not_one_hour(
+        client, install_network, monkeypatch):
+    """E4-03: an hourly study says nothing, a 3 h one says how it counts."""
+    for freq, hours in (("h", 1.0), ("3h", 3.0)):
+        n = _network()
+        n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq=freq))
+        n.snapshot_weightings.loc[:, :] = hours
+        _install_stubs(monkeypatch, _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2))
+        _setup(client, install_network, n, reserve_margin=0.10)
+        _start(client, max_solves=2)
+        clock = _poll(client).get("clock")
+        assert (clock or {}).get("step_hours") == (None if hours == 1.0 else [3.0])
+
+
 def test_no_payload_field_anywhere_carries_an_x_value(
         client, install_network, monkeypatch):
     """★ Bite (spec §2.6): store the controller's rows unchanged.
