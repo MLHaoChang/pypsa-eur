@@ -265,7 +265,7 @@ def test_a_failed_rolling_solve_never_reads_current_once_the_edit_is_undone(
     save(client)
     after = saved_supply(hub)
     assert (after[:6] != before[:6]).any(), "window 1 must have been written"
-    assert "part of the dispatch" in refused(lambda: ce.run(hub, RUN))
+    assert runs.PARTIAL in refused(lambda: ce.run(hub, RUN))
     # A full solve then clears the mark.
     assert solve(client)["condition"] == "optimal"
     save(client)
