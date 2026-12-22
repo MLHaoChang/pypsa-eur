@@ -580,10 +580,60 @@ def _union(lole: float, p: float, h: float) -> float:
     return lole + p - (lole * p / h if h > 0 else 0.0)
 
 
+class PeriodMismatch(ValueError):
+    """The MC's ``by_period`` names a period the network's axis does not have."""
+
+
+#: On each ``by_period`` entry the pockets could not be added to: the MC
+#: reported only some periods, so the total alone carries them.
+NOT_PER_STAGE = (
+    "pocket not composed per stage: the simulation did not report every "
+    "stage, so only the total counts the hours a critical feeder is out"
+)
+
+
+def _period_value(label):
+    """One value per period however it is written: 2030, "2030" and 2030.0 are
+    the whole number, any other label is its text."""
+    try:
+        x = float(label)
+    except (TypeError, ValueError):
+        return str(label)
+    return int(x) if x.is_integer() else str(label)
+
+
+def _paired_blocks(by_period: dict, periods) -> list | None:
+    """``[(the MC's own key, slice)]`` per block of ``periods``; None when the
+    MC reports no period, or only some of them (the caller then works on the
+    whole horizon). A key no block has is refused by name: read as "not
+    reported" it left every stage at 0 beside a total that was not
+    (e2e 2026-12-22 microgrid 01)."""
+    blocks = {_period_value(lab): slice(int(a), int(b)) for lab, a, b in periods or ()}
+    if not blocks or not by_period:
+        return None
+    keys: dict = {}
+    for k in by_period:
+        v = _period_value(k)
+        if v not in blocks or v in keys:
+            raise PeriodMismatch(
+                f"the simulation's period {k!r} does not match one period of the network: "
+                f"the network has {list(blocks)}, the simulation reported {list(by_period)}"
+            )
+        keys[v] = k
+    if len(keys) < len(blocks):
+        return None
+    return [(keys[v], sl) for v, sl in blocks.items()]
+
+
+def _hub_only(by_period: dict) -> dict:
+    return {k: {**v, "pocket_note": NOT_PER_STAGE} for k, v in by_period.items()}
+
+
 def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -> dict:
     """``res`` (an MC result) with the pockets added; a new dict. Per period
-    when the MC reports one (``by_period`` keyed by the period labels), the
-    totals then being the sums; on the whole horizon otherwise. Bounded
+    when the MC reports each one (``by_period`` keyed by the period labels),
+    the totals then being the sums; on the whole horizon otherwise, a stage it
+    did report then saying it leaves the pockets out (``pocket_note``). Bounded
     pockets are left out (``bounded_verdict``)."""
     pockets = [p for p in pockets if not p.bound and not p.sampled]
     if not pockets:
@@ -591,10 +641,10 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     out = dict(res)
     w = np.asarray(weights, dtype=float)
     by_period = res.get("by_period") or {}
-    blocks = [(str(lab), slice(int(a), int(b))) for lab, a, b in (periods or ())]
     # Every period the MC reports, a single one too, so it matches the total.
-    use_periods = bool(blocks) and all(lab in by_period for lab, _ in blocks)
-    if not use_periods:
+    blocks = _paired_blocks(by_period, periods)
+    use_periods = blocks is not None
+    if blocks is None:
         blocks = [("_all", slice(None))]
         by_period_in = {
             "_all": {
@@ -621,7 +671,7 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
         tot_e += eue
         tot_p += p
         tot_pe += e
-        if lab != "_all":
+        if use_periods:
             new_by[lab] = {
                 **by_period[lab],
                 "lole_hours": lole,
@@ -636,8 +686,8 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     out["eue_mwh"] = tot_e
     if res.get("eue_ci"):
         out["eue_ci"] = [float(x) + tot_pe for x in res["eue_ci"]]
-    if new_by:
-        out["by_period"] = {**by_period, **new_by}
+    if by_period:
+        out["by_period"] = new_by if use_periods else _hub_only(by_period)
     out["critical_pocket_lole_hours"] = tot_p
     out["critical_pocket_eue_mwh"] = tot_pe
     # F3: hub shortfall in hours a pocket is cut off can count the pocket's
@@ -691,8 +741,8 @@ def bound_undrawn(
         return res
     out = dict(res)
     by_period = res.get("by_period") or {}
-    blocks = [(str(lab), slice(int(a), int(b))) for lab, a, b in (periods or ())]
-    if blocks and all(lab in by_period for lab, _ in blocks):
+    blocks = _paired_blocks(by_period, periods)
+    if blocks is not None:
         new_by = dict(by_period)
         tot_hi = 0.0
         for lab, sl in blocks:
@@ -705,6 +755,8 @@ def bound_undrawn(
     else:
         hi = float(res["lole_ci"][1])
         tot_hi = min(hi + pocket_terms(undrawn, w)[0], float(np.sum(w)))
+        if by_period:
+            out["by_period"] = _hub_only(by_period)
     out["lole_ci"] = [float(res["lole_ci"][0]), tot_hi]
     return out
 

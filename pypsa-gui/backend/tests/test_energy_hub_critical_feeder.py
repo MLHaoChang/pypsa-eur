@@ -132,6 +132,57 @@ def test_outages_of_the_only_feeder_to_a_critical_bus_count_in_the_certified_lol
     assert feeders[0]["lole_h"] == pytest.approx(87.6, rel=0.01)
 
 
+def _staged(n):
+    """``n`` over 2030 (5 years) and 2035 (10 years), the same week in each."""
+    flat = n.snapshots
+    n.set_snapshots(
+        pd.MultiIndex.from_tuples(
+            [(p, t) for p in (2030, 2035) for t in flat], names=["period", "timestep"]
+        )
+    )
+    n.investment_periods = [2030, 2035]
+    n.investment_period_weightings["years"] = [5.0, 10.0]
+    n.investment_period_weightings["objective"] = [5.0, 10.0]
+    n.snapshot_weightings.loc[:, :] = 8760.0 / HOURS
+    return n
+
+
+def test_each_stage_of_a_staged_hub_carries_its_feeder_hours():
+    # e2e 2026-12-22 microgrid 01: the total was right, every stage read 0.
+    pay = (
+        _run(_staged(_hub_with_one_critical_feeder()), _pack())
+        .sections["certification"]
+        .payload
+    )
+    stages = {int(k): v for k, v in pay["by_period"].items()}
+    assert set(stages) == {2030, 2035}
+    # Hand check: 0.01 × 8,760 h = 87.6 h/yr, over 5 and 10 years.
+    assert stages[2030]["lole_hours"] == pytest.approx(438.0)
+    assert stages[2035]["lole_hours"] == pytest.approx(876.0)
+    assert stages[2030]["lole_ci"] == pytest.approx([438.0, 438.0])
+    assert stages[2035]["lole_ci"] == pytest.approx([876.0, 876.0])
+    assert pay["lole_h_per_horizon"] == pytest.approx(438.0 + 876.0)
+    assert pay["lole_h_per_year"] == pytest.approx(87.6)
+    assert sum(v["eue_mwh"] for v in stages.values()) == pytest.approx(pay["eue_mwh"])
+
+
+def test_a_period_mismatch_is_not_established_not_a_crash(monkeypatch):
+    from services.adequacy import mc
+
+    run = mc.mc_adequacy
+
+    def renamed(*args, **kwargs):
+        res = run(*args, **kwargs)
+        return {**res, "by_period": {"x": v for v in res["by_period"].values()}}
+
+    monkeypatch.setattr(mc, "mc_adequacy", renamed)
+    report = _run(_hub_with_one_critical_feeder(), _pack())
+    sec = report.sections["certification"]
+    assert sec.status == "not_established"
+    assert "period 'x' does not match" in sec.note
+    assert report.mc_lole_h is None
+
+
 def test_a_reliable_feeder_still_certifies():
     # 1e-5 × 8,760 h ≈ 0.09 h/yr: under the 3 h/yr goal, so the fix must
     # not turn every hub with an internal feeder into a miss.
@@ -681,6 +732,24 @@ def test_island_microgrid_certifies_the_hospital_feeder():
         ["hospital"],
     )
     assert row["lole_h"] == pytest.approx(87.6, rel=0.01)
+
+
+@pytest.mark.live_solve
+def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage():
+    # The audit's own case: 1,576.8 h over the horizon, every stage at 0.0.
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "project_templates"))
+    import eh_staged_hubs
+    import eh_templates
+
+    n = eh_staged_hubs.build_eh_microgrid_staged(eh_templates)
+    pay = _run(n, _pack()).sections["certification"].payload
+    stages = {int(k): v["lole_hours"] for k, v in pay["by_period"].items()}
+    # 87.6 h/yr over the stages' 3, 5 and 10 years.
+    assert stages == pytest.approx({2027: 262.8, 2030: 438.0, 2035: 876.0}, rel=0.01)
+    assert pay["lole_h_per_horizon"] == pytest.approx(sum(stages.values()))
 
 
 def test_the_copper_plate_views_say_they_leave_the_feeder_out():
