@@ -293,7 +293,7 @@ def ls2g_order(work) -> np.ndarray:
 def _keyed_loading(work, keyed_amps, v, out=()) -> np.ndarray:
     """Loading, lines then transformers, of an outage's flow row in
     ``branch_keys`` order and its complex bus voltages ``v``; ``out`` are the
-    positions taken out. Series capacitors come last in the keys and are not
+    positions taken out, never a series capacitor. Series capacitors come last in the keys and are not
     loading-judged: the campus input carries no capacitor current rating (LEDGER).
 
     The flow row holds the from/HV side; ``_end_currents`` gives both ends, and
@@ -301,8 +301,7 @@ def _keyed_loading(work, keyed_amps, v, out=()) -> np.ndarray:
     nl, nt = len(work.line), len(work.trafo)
     near = np.asarray(keyed_amps, dtype=float)[:nl + nt]
     own, far = _end_currents(work, v)
-    gone = [k for k in out if k < nl + nt]
-    own[gone] = far[gone] = 0.0
+    own[list(out)] = far[list(out)] = 0.0
     off = np.abs(own - near) > _END_REL * np.abs(near) + _END_KA
     if off.any():
         keys = branch_keys(work)

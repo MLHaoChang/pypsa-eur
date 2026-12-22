@@ -234,9 +234,8 @@ def _breaches(base: _State, trial: _State, crit, branch_ids, bus_names):
 NO_SOLUTION = "found no solution"
 
 
-def _named(ids) -> str:
+def _named(ids: list) -> str:
     """The first three of ``ids``, and how many more."""
-    ids = list(ids)
     return ", ".join(ids[:3]) + (f" and {len(ids) - 3} more" if len(ids) > 3 else "")
 
 
