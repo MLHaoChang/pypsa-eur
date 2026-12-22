@@ -279,6 +279,43 @@ def test_the_assistants_save_after_an_import_drops_a_chat_only_with_force(
     assert left == ({} if force else dict.fromkeys(CHAT, OLD))
 
 
+@pytest.mark.parametrize(
+    ("closed", "ran"), [("before", True), ("while it waits", False), (None, True)]
+)
+def test_a_forced_save_card_names_the_project_the_server_has_open(
+    world, client, assistant, closed, ran
+):
+    """Another tab can close the project, which this tab does not show."""
+    from harness.loop import dispatch_tool_call
+    from harness.session import ChatSession
+
+    source, name = world["path"], source_name(world)
+    for file, text in CHAT.items():
+        (source / file).write_text(text, encoding="utf-8")
+    assert client.get(f"/api/projects/{name}").status_code == 200
+
+    def close():
+        assert client.post("/api/network/reset").status_code == 200
+        bus = client.post("/api/network/buses", json={"name": "B1"})
+        assert bus.status_code in (200, 201), bus.text
+
+    if closed == "before":
+        close()
+    session, frames = ChatSession(), []
+    call = {"id": "s1", "name": "save_project", "input": {"name": name, "force": True}}
+    for event, data in dispatch_tool_call(session, call, [], guided=False):
+        frames.append((event, data))
+        if event == "tool_pending_confirmation":
+            assert data["open_project"] == (None if closed == "before" else name)
+            if closed == "while it waits":
+                close()
+            session.record_decision(data["confirmation_token"], "approve")
+    kinds = [d["error_kind"] for e, d in frames if e == "tool_error"]
+    assert kinds == ([] if ran else ["confirmation_revoked"]), frames
+    kept = all((source / f).exists() for f in CHAT)
+    assert kept == (closed != "before")
+
+
 def test_the_assistant_is_told_that_force_replaces_the_chat():
     from harness.catalogue import TOOLS
 

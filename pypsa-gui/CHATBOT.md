@@ -422,6 +422,11 @@ the overwritten project keeps its own chat and none is copied in. A save that
 names the project it has open (`expect`) always keeps the chat, also after a
 reset or a file import.
 
+The approval card of a forced `save_project` says whether the chat goes too. It
+reads `open_project` from the `tool_pending_confirmation` frame, the project the
+server has open, not the tab's. If that project changes while the card waits,
+the approval is revoked.
+
 All lineage operations are best-effort: a failure copying chat history
 NEVER aborts the underlying project save / rename / restore.
 

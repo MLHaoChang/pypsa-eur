@@ -318,7 +318,8 @@ export function ConfirmationCard() {
   const target = pending?.session_id ?? sessionId
   const appendMessage = useChatStore((s) => s.appendMessage)
   const uiMode = useUIStore((s) => s.uiMode)
-  const openProject = useUIStore((s) => s.currentProject)
+  // The server's, never the tab's: another tab's import can close the project unseen here.
+  const openProject = pending?.open_project ?? null
   // P27b gate note 6: approving runs the write on the BACKEND's project — while
   // this tab and the backend disagree, Approve waits (Deny writes nothing).
   const projectMismatch = useUIStore((s) => s.projectMismatch)
