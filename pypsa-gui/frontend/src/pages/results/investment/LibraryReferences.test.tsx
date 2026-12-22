@@ -10,7 +10,9 @@ import { libraryReferencesApi, type ReferencePreview, type ReferenceSummary } fr
 import { networkApi } from '../../../api/network'
 import { LibraryReferences } from './LibraryReferences'
 import { ReferenceApplyDrawer } from './ReferenceApplyDrawer'
-import { spellOutNotes } from './referenceWords'
+import { priceYearWords, quantityWords, spellOutNotes } from './referenceWords'
+import { EditCardTable } from '../../../components/EditCard'
+import { euroUnit, euroYears } from '../../../utils/money'
 import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 
 vi.mock('../../../api/libraryReferences', async (importOriginal) => {
@@ -59,7 +61,13 @@ const NEEDS = [
 ]
 const CARD = { version: 1 as const, kind: 'parameter_edit', tool: 'apply_library_reference', says: 'pv overnight_cost', complete: true,
   digest: 'd1', rows: [{ component_class: 'Generator', name: 'pv', field: 'overnight_cost', label: 'Overnight cost',
-                         old: 400_000, new: 556_220.85, unit: 'EUR/MW', role: 'typed' as const }] }
+                         old: 400_000, new: 556_220.85, unit: 'EUR/MW', role: 'typed' as const,
+                         display: { old: 400, new: 556.22085, unit: 'EUR/kW' } },
+    { component_class: 'Generator', name: 'pv', field: 'fom_cost', label: 'Fixed O&M',
+      old: 8_000, new: 12_300, unit: 'EUR/MW/yr', role: 'typed' as const,
+      display: { old: 8, new: 12.3, unit: 'EUR/kW/yr' } },
+    { component_class: 'Generator', name: 'pv', field: 'money_year', label: '', unit: '', old: null, new: null,
+      role: 'note' as const, note: 'Confirmed: 2025 EUR price data, read as 2020 money: not adjusted for inflation.' }] }
 const preview = (over: Partial<ReferencePreview>): ReferencePreview => ({
   card: null, needs: NEEDS, missing: ['dc_ac', 'money_year'], notes: [], rows: ROWS as never, pack: DETAIL.pack,
   licence: 'CC-BY-4.0', attribution: PV.attribution, ...over })
@@ -85,15 +93,16 @@ describe('LibraryReferences', () => {
     const { container } = wrap(<LibraryReferences />)
     const item = await screen.findByRole('button', { name: 'Utility-scale PV, fixed tilt, 2030' })
     const list = screen.getByTestId('lib-reference-list')
-    expect(list.textContent).toContain('2025 EUR per MW AC output')
+    expect(list.textContent).toContain('2025 prices · per MW AC output')
     expect(list.textContent).toContain('Includes grid connection')
     expect(screen.getByTestId('lib-reference-badge').textContent).toBe('DEA · CC BY 4.0')
     fireEvent.click(item)
     const detail = await screen.findByTestId('lib-reference-detail')
     const row = within(screen.getByTestId('lib-reference-comparison')).getByText('Investment cost').closest('tr')!
     expect(row.getAttribute('data-differs')).toBe('true')
-    expect(row.textContent).toContain('EUR/kW (2020 EUR)')
-    expect(row.textContent).toContain('(2025 EUR)')
+    expect(row.textContent).toContain('€\u00a0482.48/kW (2020 prices)')
+    expect(row.textContent).toContain('€\u00a0556.22/kW (2025 prices)')
+    expect(screen.getByTestId('lib-reference-comparison').textContent).not.toMatch(/\bEUR\b/)
     const notes = screen.getByTestId('lib-reference-notes').textContent!
     expect(notes).toContain('fixed O&M (FOM) includes land rent')
     expect(notes.match(/fixed O&M \(FOM\)/g)).toHaveLength(1)
@@ -124,23 +133,38 @@ describe('ReferenceApplyDrawer', () => {
       source: 's', currency: 'EUR', currency_year: 2025, licence: 'CC-BY-4.0', attribution: PV.attribution, notes: [],
       receipt: { version: 1, digest: 'd1', outcome: 'verified', says: '', results_stale: true,
                  undo: { tool: 'undo_last', available: true },
-                 rows: [{ ...CARD.rows[0], readback: 556_220.85 }] } } as never)
+                 rows: [{ ...CARD.rows[0], readback: 556_220.85 }, { ...CARD.rows[1], readback: 12_300 }] } } as never)
     const { container } = wrap(<ReferenceApplyDrawer open onClose={() => {}} componentClass="Generator" name="pv"
       technology="solar-utility" projectionYear={2030} />)
     expect(await screen.findByTestId('ref-apply-waiting')).toBeTruthy()
     expect(screen.queryByTestId('ref-apply-apply')).toBeNull()
     const needs = screen.getByTestId('ref-apply-needs')
     expect(needs.textContent).toContain('Use it as it is, without adjusting for inflation')
-    expect(needs.textContent).toContain('2025 EUR price data, read as 2020 money: not adjusted for inflation.')
-    expect(needs.textContent).toContain('Compared with the default it replaces (2020 EUR)')
+    expect(needs.textContent).toContain('2025 € price data, read as 2020 money: not adjusted for inflation.')
+    expect(needs.textContent).toContain('Compared with the default it replaces (2020 €)')
     expect(screen.queryByTestId('ref-apply-confirm-grid_connection')).toBeNull()
+    const table = screen.getByTestId('ref-apply-comparison')
+    expect(table.textContent).toContain('€\u00a0556.22/kW (2025 prices)')
+    expect(table.textContent).not.toMatch(/\bEUR\b/)
+    expect((screen.getByTestId('ref-apply-choice') as HTMLSelectElement).textContent)
+      .toContain('2025 prices · per MW AC output')
     fireEvent.click(screen.getByTestId('ref-apply-confirm-dc_ac'))
     fireEvent.click(screen.getByTestId('ref-apply-confirm-money_year'))
-    fireEvent.click(await screen.findByTestId('ref-apply-apply'))
+    const apply = await screen.findByTestId('ref-apply-apply')
+    // With the card up, the whole drawer is in one notation: picker, table, confirmations, card.
+    const drawer = screen.getByRole('dialog')
+    const card = within(drawer).getByTestId('chat-edit-card')
+    expect(card.textContent).toContain('€/kW')
+    expect(card.textContent).toContain('€/MW/yr')
+    expect(card.textContent).toContain('Confirmed: 2025 € price data')
+    expect(drawer.textContent).not.toMatch(/\bEUR\b/)
+    fireEvent.click(apply)
     await waitFor(() => expect(api.apply).toHaveBeenCalledWith(expect.objectContaining({
       digest: 'd1', confirm: ['dc_ac', 'money_year'] })))
     const receipt = await screen.findByTestId('ref-apply-receipt')
-    expect(receipt.textContent).toContain('Investment cost: applied. The project now shows')
+    expect(receipt.textContent).toContain('Investment cost: applied. The project now shows €\u00a0556.22/kW.')
+    expect(receipt.textContent).toContain('€\u00a012.3/kW per year')
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/\bEUR\b/)
     expect(receipt.textContent).not.toMatch(/verified/i)
     expect(container.textContent).not.toMatch(INTERNAL)
     expectAllButtonsNamed(container)
@@ -231,5 +255,24 @@ describe('sourceWords', () => {
     expect(sourceWords('Danish Energy Agency, inputs/technology_data_for_el_and_dh.xlsx'))
       .toBe('Danish Energy Agency technology data')
     expect(sourceWords('my quote')).toBe('my quote')
+  })
+})
+
+describe('euro notation in the shared edit card', () => {
+  it('is off unless asked: every other card keeps the backend words', () => {
+    render(<EditCardTable card={CARD as never} guided />)
+    const card = screen.getByTestId('chat-edit-card')
+    expect(card.textContent).toContain('EUR/kW')
+    expect(card.textContent).toMatch(/stored as \S+ EUR\/MW/)
+    expect(card.textContent).toContain('2025 EUR price data')
+  })
+
+  it('leaves another currency and a share as they are', () => {
+    expect(euroUnit('GBP/MW')).toBe('GBP/MW')
+    expect(euroYears('2025 GBP price data')).toBe('2025 GBP price data')
+    expect(quantityWords(5000, 'GBP/MW')).toBe('5,000 GBP/MW')
+    expect(quantityWords(0.02, 'share/year')).toBe('2 % per year')
+    expect(priceYearWords(2025, 'share/year')).toBe('')
+    expect(quantityWords(12_300, 'EUR/MW/yr')).toBe('€\u00a012.3/kW per year')
   })
 })

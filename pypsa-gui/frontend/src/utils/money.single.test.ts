@@ -18,8 +18,8 @@ const KNOWN = new Set([
   'AssetFields.tsx: money', 'AssetFields.tsx: moneyYear', 'Verdict.tsx: money', 'decisionModel.ts: isMoneyUnit',
   'decisionModel.ts: formatMoney', 'decisionModel.ts: money', 'AssetCostsTable.tsx: money',
   'GridRiskTab.tsx: moneyForGridRisk', 'SummaryTab.tsx: lineMoney', 'TornadoChart.tsx: signedMoney',
-  'TornadoChart.tsx: deltaMoney', 'LibraryBrowser.tsx: money', 'ReferenceApplyDrawer.tsx: money',
-  'ValueFlowsView.tsx: Money', 'financeModel.ts: money', 'referenceWords.ts: money',
+  'TornadoChart.tsx: deltaMoney', 'LibraryBrowser.tsx: money',
+  'ValueFlowsView.tsx: Money', 'financeModel.ts: money',
 ])
 
 describe('one money notation (UX-RULES-1107, issue 06)', () => {

@@ -16,8 +16,10 @@ import {
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import {
-  CONFIRM_LABELS, basisWords, creditBadge, fmtNumber, parameterWords, pricesWords, sentence, sourceWords, targetClass, technologyWords,
+  CONFIRM_LABELS, basisWords, creditBadge, priceYearWords, parameterWords, pricesWords, quantityWords, sentence,
+  sourceWords, targetClass, technologyWords,
 } from './referenceWords'
+import { euroYears } from '../../../utils/money'
 
 const ROOT = { Generator: 'generators', Link: 'links' } as const
 
@@ -27,21 +29,6 @@ function detailText(e: unknown): string {
   return e instanceof Error ? e.message : 'the request failed'
 }
 
-/** EUR/MW as the asset form shows it, EUR/kW; other units as stated. */
-function shown(value: number | null | undefined, unit: string): [string, string] {
-  if (value == null) return ['—', '']
-  if (unit === 'EUR/MW') return [fmtNumber(value / 1000), 'EUR/kW']
-  if (/^EUR\/MW\/(yr|year)$/.test(unit)) return [fmtNumber(value / 1000), 'EUR/kW per year']
-  if (unit === 'share/year') return [fmtNumber(value * 100), '% per year']
-  if (unit === 'per unit') return [fmtNumber(value * 100), '%']
-  return [fmtNumber(value), unit]
-}
-
-/** The money year, on a money value only (a share or a lifetime has none). */
-function money(year: number | null | undefined, unit: string): string {
-  return year != null && unit.startsWith('EUR') ? ` (${year} EUR)` : ''
-}
-
 function ComparisonTable({ rows }: { rows: ReferencePlanRow[] }) {
   return (
     <table className="w-full text-left border-collapse text-[11px]" data-testid="ref-apply-comparison">
@@ -49,18 +36,16 @@ function ComparisonTable({ rows }: { rows: ReferencePlanRow[] }) {
       <thead><tr>{['Value', 'Default', 'Reference'].map(h => (
         <th key={h} scope="col" className="p-1 border-b border-border">{h}</th>))}</tr></thead>
       <tbody>{rows.map(r => {
-        const [refV, refU] = shown(r.reference.value, r.reference.unit)
-        const [packV, packU] = shown(r.pack?.value, r.pack?.unit ?? '')
         return (
           <tr key={r.field} className={r.differs ? 'bg-warn/10' : ''} data-differs={r.differs}>
             <th scope="row" className="p-1 border-b border-border font-normal">{parameterWords(r.reference.parameter)}</th>
             <td className="p-1 border-b border-border">
-              {r.pack ? <>{packV} {packU}{money(r.pack.currency_year, r.pack.unit)}
+              {r.pack ? <>{quantityWords(r.pack.value, r.pack.unit)}{priceYearWords(r.pack.currency_year, r.pack.unit)}
                 <span className="block text-[10px] text-muted">{sourceWords(r.pack.source)}</span></>
                 : <span className="text-muted">No default for this</span>}
             </td>
             <td className="p-1 border-b border-border">
-              {refV} {refU}{money(r.reference.currency_year, r.reference.unit)}
+              {quantityWords(r.reference.value, r.reference.unit)}{priceYearWords(r.reference.currency_year, r.reference.unit)}
               <span className="block text-[10px] text-muted">{sourceWords(r.reference.source)}, “{r.reference.label}”</span>
             </td>
           </tr>
@@ -139,7 +124,7 @@ export function ReferenceApplyDrawer({ open, onClose, componentClass, name, tech
             <option value="">Choose a reference…</option>
             {choices.map(r => (
               <option key={`${r.technology}@${r.projection_year}`} value={`${r.technology}@${r.projection_year}`}>
-                {technologyWords(r.technology)}, {r.projection_year} projection, {r.currency_year} {r.currency}{' '}
+                {technologyWords(r.technology)}, {r.projection_year} projection, {r.currency_year} prices ·{' '}
                 {basisWords(r.capacity_basis_code)}
               </option>
             ))}
@@ -156,7 +141,7 @@ export function ReferenceApplyDrawer({ open, onClose, componentClass, name, tech
           <>
             <ComparisonTable rows={p.rows} />
             {p.notes.length > 0 && <ul className="list-disc pl-4 text-muted" data-testid="ref-apply-notes">
-              {p.notes.map(n => <li key={n}>{n}</li>)}</ul>}
+              {p.notes.map(n => <li key={n}>{euroYears(n)}</li>)}</ul>}
             {p.needs.length > 0 && (
               <fieldset className="space-y-2" data-testid="ref-apply-needs">
                 <legend className="font-medium">Before applying</legend>
@@ -167,7 +152,7 @@ export function ReferenceApplyDrawer({ open, onClose, componentClass, name, tech
                       onChange={e => toggle(need.confirmation, e.target.checked)} />
                     <span>
                       <span className="font-medium">{CONFIRM_LABELS[need.confirmation]}</span>
-                      <span className="block text-muted">{need.text}</span>
+                      <span className="block text-muted">{euroYears(need.text)}</span>
                     </span>
                   </label>
                 ))}
@@ -175,7 +160,7 @@ export function ReferenceApplyDrawer({ open, onClose, componentClass, name, tech
             )}
             {p.card ? (
               <>
-                <EditCardTable card={p.card} guided />
+                <EditCardTable card={p.card} guided euroSymbol />
                 <div className="flex justify-end gap-2">
                   <button type="button" className="px-2 py-1" onClick={onClose}>Cancel</button>
                   <button type="button" disabled={busy} data-testid="ref-apply-apply"
@@ -196,7 +181,7 @@ export function ReferenceApplyDrawer({ open, onClose, componentClass, name, tech
               return (
                 <div key={r.field} data-testid={`ref-apply-receipt-${r.field}`}>
                   {parameterWords(r.field)}: applied.{' '}
-                  {ok ? `The project now shows ${shown(r.readback as number, r.unit).join(' ')}.`
+                  {ok ? `The project now shows ${quantityWords(r.readback as number, r.unit)}.`
                     : <span className="text-warn">The project does not show the expected value. Check it before going on.</span>}
                 </div>
               )

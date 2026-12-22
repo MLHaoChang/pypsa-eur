@@ -4,6 +4,7 @@
  * contract is `harness/edit_card.py`; any edit kind that registers an adapter
  * there arrives in this one shape, so this component is the only renderer.
  */
+import { SYMBOL, euroUnit, euroYears } from '../utils/money'
 import { FLOW_STATE_WORDS, type FlowSectionState, type FlowTarget } from '../api/flow'
 import { useUIStore, type SlidePanel } from '../store/uiStore'
 import { componentLabel } from '../utils/componentLabels'
@@ -303,7 +304,14 @@ function showInProperties(target: FlowTarget) {
 /** Another card's words for the same table (the LC-17 sweep card: a case name, Base and Case). */
 export interface EditTableLabels { header?: string; caption?: string; old?: string; new?: string; noUnit?: string }
 
-export function EditCardTable({ card, guided, labels }: { card: EditCard; guided: boolean; labels?: EditTableLabels }) {
+export function EditCardTable({ card, guided, labels, euroSymbol = false }: {
+  card: EditCard; guided: boolean; labels?: EditTableLabels
+  /** Write the card's euro units and money years with "€" (the cost-reference drawer, whose figures
+   *  do); the backend's words and the digest are untouched. */
+  euroSymbol?: boolean
+}) {
+  const unitWords = (unit: string) => (euroSymbol ? euroUnit(unit) : unit)
+  const noteWords = (note: string | undefined) => (euroSymbol && note ? euroYears(note) : note)
   const inactive = new Set((card.sets ?? []).flatMap(g => (g.inactive_names ?? []).map(n => `${g.component_class}\u0000${n}`)))
   const asset = (r: EditCardRow) => {
     const words = (r.name ? assetWords(r.component_class, r.name) : r.component_class) || '—'
@@ -331,7 +339,7 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
               return (
                 <tr key={i} className="text-muted" data-testid="chat-edit-row-note">
                   <td className="p-1 border-b border-border break-words">{asset(r)}</td>
-                  <td colSpan={4} className="p-1 border-b border-border break-words text-[11px]">{r.note}</td>
+                  <td colSpan={4} className="p-1 border-b border-border break-words text-[11px]">{noteWords(r.note)}</td>
                 </tr>
               )
             }
@@ -359,7 +367,7 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
                     ({[show(r.source.raw), r.source.raw_unit].filter(Boolean).join(' ')}{r.source.formula ? ', saved formula value' : ''})
                   </span>}
                   {r.money && <span className="block text-[10px] text-muted" data-testid="chat-edit-money">
-                    {r.money.currency}, {r.money.money_year} money, not adjusted for inflation
+                    {euroSymbol && r.money.currency === 'EUR' ? SYMBOL.EUR : r.money.currency}, {r.money.money_year} money, not adjusted for inflation
                   </span>}
                   {follows && <span className="block text-[10px]">
                     {r.role === 'derived' ? 'Follows from the change, read-only'
@@ -369,9 +377,9 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
                 <td className="p-1 border-b border-border break-words">{withCode(rowValues(r, guided, value)[0], r.old_code)}</td>
                 <td className="p-1 border-b border-border break-words font-medium">{rowValues(r, guided, value)[1]}</td>
                 <td className="p-1 border-b border-border break-words">
-                  {exists ? '' : (r.display?.unit || r.unit || (labels?.noUnit ?? 'No unit'))}
+                  {exists ? '' : (unitWords(r.display?.unit || r.unit) || (labels?.noUnit ?? 'No unit'))}
                   {r.display && r.display.unit !== r.unit && typeof r.new === 'number' && <span className="block text-[10px] text-muted" data-testid="chat-edit-display">
-                    stored as {show(r.new)} {r.unit}
+                    stored as {show(r.new)} {unitWords(r.unit)}
                   </span>}
                 </td>
               </tr>
@@ -380,7 +388,7 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
         </table>
       </div>
       {card.rows.filter(r => r.role === 'note' && !r.component_class && !r.name).map((r, i) => (
-        <p key={i} className="mt-1 text-muted" data-testid="chat-edit-card-note">{r.note}</p>
+        <p key={i} className="mt-1 text-muted" data-testid="chat-edit-card-note">{noteWords(r.note)}</p>
       ))}
       {!card.complete && <p className="mt-1 text-muted" data-testid="chat-edit-card-partial">
         These are the requested values. The current values were not read for this kind of change.

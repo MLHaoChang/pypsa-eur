@@ -2,6 +2,7 @@
 // technology ids, parameter keys) never reach the screen; these helpers are the one
 // place they are turned into words.
 import type { CapacityBasisCode, Confirmation, GridConnection } from '../../../api/libraryReferences'
+import { SYMBOL } from '../../../utils/money'
 
 const TECHNOLOGY: Record<string, string> = {
   'onwind': 'Onshore wind',
@@ -92,11 +93,30 @@ export function fmtNumber(v: number | null | undefined): string {
   return v.toLocaleString(undefined, { maximumFractionDigits: digits })
 }
 
-/** A value with its unit and, for money, its money year: "556 221 EUR/MW (2025 EUR)". */
-export function valueWords(value: number, unit: string, currencyYear: number | null | undefined,
-  currency = 'EUR'): string {
-  const money = currencyYear != null ? ` (${currencyYear} ${currency})` : ''
-  return `${fmtNumber(value)} ${unit}${money}`
+/** `money()`'s symbol-first notation with the figure in full: these values are chosen and written to an
+ *  asset, so none is rounded to three figures. */
+function euros(v: number): string {
+  const body = Math.abs(v).toLocaleString('en', { maximumFractionDigits: Math.abs(v) >= 1 ? 2 : 4 })
+  return `${v < 0 ? '-' : ''}${SYMBOL.EUR}\u00a0${body}`
+}
+
+/** A value and its unit as the screen shows it. Money is in `money()`'s notation ("€ 556/kW"), a
+ *  price per MW as the asset form shows it, per kW; a share is a percentage; other units as stated. */
+export function quantityWords(value: number | null | undefined, unit: string): string {
+  if (value == null) return '—'
+  if (unit.startsWith('EUR/')) {
+    const perMw = /^EUR\/MW(\/(yr|year))?$/.exec(unit)
+    if (!perMw) return `${euros(value)}${unit.slice(3)}`
+    return `${euros(value / 1000)}/kW${perMw[1] ? ' per year' : ''}`
+  }
+  if (unit === 'share/year') return `${fmtNumber(value * 100)} % per year`
+  if (unit === 'per unit') return `${fmtNumber(value * 100)} %`
+  return `${fmtNumber(value)} ${unit}`
+}
+
+/** The money year, on a money value only (a share or a lifetime has none). */
+export function priceYearWords(year: number | null | undefined, unit: string): string {
+  return year != null && unit.startsWith('EUR') ? ` (${year} prices)` : ''
 }
 
 /** A source in words: a workbook cell "Publisher; Sheet!D17" → `Publisher, sheet "Sheet", cell D17`;
