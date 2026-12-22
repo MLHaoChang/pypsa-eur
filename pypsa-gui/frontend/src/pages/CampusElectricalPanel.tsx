@@ -1154,7 +1154,7 @@ function ElectricalDesignBound({ name }: { name: string }) {
           schedule={schedule} />
       </>) : (<>
         <div data-testid="campus-tab-unreadable">
-          <ResultState state="unavailable" reason="The electrical design could not be read. Try again in a moment." />
+          <ResultState state="read_failed" reason="The electrical design could not be read. Try again in a moment." />
         </div>
         {schedule.state !== 'not_run' && <SwitchgearRatingTable shown={schedule} />}
       </>)}

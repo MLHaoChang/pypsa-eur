@@ -12,7 +12,7 @@ import {
 } from './results/equipmentSchedule'
 import type { EquipmentSchedule } from '../api/campusElectrical'
 import type { ShownPart } from '../api/displayedResults'
-import ResultState from '../components/ResultState'
+import ResultState, { failedReadState } from '../components/ResultState'
 
 /** "IT_BUS (11 kV)" -> bus and voltage; a location the backend wrote otherwise stays whole. */
 function busAndKv(location: string | null, asset: string): { bus: string; kv: string } {
@@ -36,7 +36,7 @@ export default function SwitchgearRatingTable({ shown }: { shown?: ShownPart<Equ
       <h3 className="text-h3 font-semibold mb-1">Switchgear rating chosen</h3>
       {unreadable ? (
         <div data-testid="switchgear-unreadable">
-          <ResultState state="unavailable" reason="The equipment schedule could not be read. Try again in a moment." />
+          <ResultState state={failedReadState(q.error)} reason="The equipment schedule could not be read. Try again in a moment." />
         </div>
       ) : rows.length === 0 ? (
         <p className="text-[11px] text-muted" data-testid="switchgear-chosen-none">
