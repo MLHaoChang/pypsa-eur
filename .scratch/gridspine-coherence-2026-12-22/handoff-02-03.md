@@ -5,33 +5,29 @@
 
 Conditions and owner decisions: comments of issue 02. Two PRs: 02 first, then 03.
 
-## State (second session, 2026-12-22)
+## State (third session, 2026-12-22)
 
-No PR yet. The branch holds master 3ec1ec89 plus the heads of #3074 (a4edf2ae), #3075 (8de34e4f), #3064 (9ff9fb23) and #3081 (4c6381b2).
+No PR yet for 02. The branch holds master 3ec1ec89 plus the heads of #3074 (a4edf2ae), #3075 (8de34e4f), #3064 (9ff9fb23) and #3081 (4c6381b2), all still open.
 
-Built, WIP, not reviewed:
+Built and tested for 02:
 
-- `gridspine/producers/campus_merge.py`: the gatekeeper's second answer is in. Deleted branches, a branch beside one the project does not know, and a normally open tie beside another branch are refused by name. Island blocks of existing units stay; only `ride_through_storage` and `it_load` follow a unit added or removed. `follow_solve(n, record, mine, island=, layout=)` drafts, merges, counts the hours above a kept MW and renews the balance line; `campus_study.follow_project` is the backend's seam. The island merging and its tests were taken out for 03: they are in commit f5c62aaf (`_merge_block`, `_merge_island`, `_legacy_block`).
+- GK A2 (5)'s rulings T1-T6 and L1, L2 (`campus_merge`, tests in `test_campus_merge.py`); T7 is issue 33.
+- `tests/test_campus_follow.py`: the record, its hostile forms, the backup, an edit in between, the refusals, the queued-solve check, the redrafted fault levels, and the lines in the workbook, the report and the compliance pack.
+- The cuts loop's note when a typed size stays below the solve (`campus_follow.kept_ratings`, job field `note`), the error-kind fragment, the tool descriptions, the Guided run button's link, the release note.
+- Changed expectations to name in the PR: `test_campus_rated_mva.py` (a typed MVA is kept, was replaced), `test_campus_island_cuts_e2e.py::test_a_typed_size_keeps_the_loop...` (was "without the refresh": a run follows by itself now), `test_bundle_campus.py` (three more files), stubs with `may_write` in `test_campus_island_cuts.py` and `..._viewer_role.py`.
+- Not ours: 10 tests of `assurance_acceptance/test_p3_job_readback.py` fail on #3081's own head; its session was told.
+
+Reviewers rotate often; look up their ids with `list_sessions`. Open with them:
+
+- GK A2 (6), session_01G7qCuo7q3Z5VPr3XuTsj1A: files with fewer units or buses than the project (proposal: only what is new since the record is added or refused; without a record it is left out, named and kept in a `left_out` list), and the plan for the false "all pass" PR.
+- UX (63), session_01G7qCunPtuR2hUjVecTMxPV: four texts.
+
+Separate PR first: the false "all pass" of the cuts loop, branch `claude/campus-cuts-false-pass` from master (failing tests committed, fix after the GO).
+
+To do for 02: the `left_out` rule after the ruling, shots, mutants, mp-code-review, prepush, merge master once the four PRs have landed. Name in the PR body: writing the file drops its YAML comments, as the cuts loop did before.
+
 - The record in 02 keeps the record's own island blocks, not the new draft's, so 03 can tell a typed value. A record made without an earlier one has no island block for units that stayed: 03 must read that as "not known", not as "typed".
-- `pypsa-gui/backend/services/campus_follow.py`: record, backup, plan, write, lock, every sentence. Wired in `run` (plan in prepare; file and record written after the publish, only if the file is still the one read), `enqueue_run`, `draft`, `save_campus`, `refresh_ratings`/`_rerun`, `write_island_files` (409 when the campus file moved), `get_state` (`campus_follow`), `project_contents`, `solve_capture`/`solve_queue` (the campus file counts by its `f_hz` only).
-- Frontend: `CampusFollowLines.tsx` (block, tile, link), `CampusElectricalPanel.tsx`, `hubDesign/chapters.ts`, `ChaptersSection.tsx`.
-
-Test results so far: see the hand-off message; the 125 backend files that touch these modules have not been seen to pass.
-
-Open questions, sent to GK A2 (4), no answer yet; the code follows the recommended answers:
-
-1. The draft draws a Link that never conducts as a closed branch, also beside a conducting one. The merge refuses such a branch by name; an issue for the draft is still to be opened.
-2. Only the membership of `ride_through_storage` and `it_load` follows in 02.
-
-To do for 02:
-
-- Run the affected backend tests and fix or name each changed expectation. Known: `test_a_refreshed_mva_does_not_keep_the_tag...` (a typed MVA is kept now); `test_an_unchanged_hub_refreshes_nothing_when_only_the_island_settings_moved` should still hold; `test_the_island_readers_no_longer_take_one_unit_per_element` greps `refresh_ratings` for `units_by_pypsa_name`, which now sits in `campus_merge._check_splits`; `test_campus_island_cuts_e2e.py:124` patches `refresh_ratings` with a one-argument lambda, and the run now follows by itself.
-- A campus file written by hand, without names or with fewer buses than the project, is now refused (strict reading of CAMPUS-NEW-UNIT-1). Check that the tests and templates show no harm; if they do, ask the gatekeeper.
-- New tests for `campus_follow`: record round trip, unreadable, hostile and oversized records, backup written once, an edit between plan and write, requester refused before the publish, layout changed (R8), run twice reads fresh, the re-solved eh_datacenter case gives the redrafted fault levels, one cuts trial failing because of a kept rating and one for another reason (that message is not built yet), `solve_capture` with a campus file whose ratings changed.
-- `campus_file_behind` needs a fragment in `pypsa-gui/tool-error-kinds.d/`; the `campus_get_study` description must name `campus_follow`; the compliance workbook (`views_grid._grid_code`), the report and the compliance pack must print the lines.
-- `RunGridChecks.tsx` needs the campus file link beside a refusal. Shots, release note, mutants, mp-code-review, prepush.
-- Writing the file drops its YAML comments, as the cuts loop did before; name it in the PR body.
-- Neighbours: Staged availability's slice 2 (#3080, by its PR body) covers the FMECA and RBD panels only, so it does not touch these functions. Its session in the brief is inactive, so nobody confirmed it.
+- The island merging and its tests were taken out for 03: commit f5c62aaf (`_merge_block`, `_merge_island`, `_legacy_block`).
 
 ## UX (61), plan GO, checked again on the PR
 
