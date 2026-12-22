@@ -641,11 +641,11 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, first_years: dict[str, int
     if not twice:
         return {}
     price = _committed_price(n, parsed.export_link, n.meta.get(_lp.META_LINKS) or {})
+    away = {c.id for c in twice if not same_party(c.buyer, parsed.site_party)}
     amounts, unmatched = exported_under_contract(
         n, cfg, contracts=twice, result_df=result_df, years=years,
         price=np.zeros(len(n.snapshots)) if price is None else -price,
-        in_force=lambda c, y: 0 <= y - first_years[c.id] < c.tenor_years)
-    away = {c.id for c in twice if not same_party(c.buyer, parsed.site_party)}
+        in_force=lambda c, y: 0 <= y - first_years[c.id] < c.tenor_years, outside=away)
     gaps = {(i, p): v * factors["_" if p is None else str(p)] for (i, p), v in unmatched.items()
             if i in away}
     for p in {p for _i, p in gaps}:
@@ -735,7 +735,11 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                 changes_dispatch=bool(getattr(c, "changes_dispatch", False)), **base))
             earned = (exported or {}).get((a.contract_id, None if k == "_" else int(k))) \
                 if stream_p2 == "ppa_energy" else None
-            if earned is not None:
+            # Off for the seller, who receives the export revenue; the site that buys the energy
+            # owns it, so what it earns is the site's. A buyer outside sells it outside the case.
+            sign = 0.0 if earned is None else -1.0 if same_party(c.seller, owner) \
+                else 1.0 if same_party(c.buyer, owner) and same_party(owner, inputs.site_party) else 0.0
+            if sign:
                 # E5-09: the same MWh earn the export price in the case. One price counts, the
                 # contract's: the market's comes off here, as long as the contract runs, from
                 # the market sales (`revenue_streams`: the market price × the rest).
@@ -743,8 +747,8 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                 lines.append(TemplateLine(**{
                     **base, "key": f"{key}:market", "stream": "energy_export", "esc_class": REFERENCE_CLASS,
                     "source": CONTRACT_MARKET_SOURCE, "money_year": base_year,
-                    "amount": -earned[min(earned)] if known else None,
-                    "amount_by_year": tuple((y, -v) for y, v in sorted(earned.items())) if known else (),
+                    "amount": sign * earned[min(earned)] if known else None,
+                    "amount_by_year": tuple((y, sign * v) for y, v in sorted(earned.items())) if known else (),
                     "contract_id": a.contract_id, "degrades_with": asset, "sale": True,
                     "tenor_years": getattr(c, "tenor_years", None),
                     "start_year": (starts or {}).get(a.contract_id)}))
@@ -1613,7 +1617,7 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
                 hash_connection.setdefault(k, []).append([ln.key, ln.amount])
             elif ln.source == "asset" and ln.key in not_owned:
                 lines.append(ln)
-            elif ln.source == "contract":
+            elif ln.source in ("contract", CONTRACT_MARKET_SOURCE):
                 c = contracts.get(ln.contract_id)
                 on_owner = c is not None and any(
                     (comp, a) in owned for a in (getattr(c, "asset_ids", None) or [])

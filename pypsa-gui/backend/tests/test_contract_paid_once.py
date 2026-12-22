@@ -108,6 +108,40 @@ def test_two_contracts_share_the_export_and_the_longer_one_takes_it_all(reset_ba
 
 
 @pytest.mark.live_solve
+def test_the_energy_that_left_goes_to_the_buyer_outside_the_site_first(reset_backend):
+    """The rest is used on site, so the site's own contract covers it."""
+    n, cfg, export, pv, price = _site({**SOLD, "share": 0.2, "buyer": "Offtaker"}, {**SOLD, "id": "ppa2", "share": 0.8})
+    n.links_t.p0["export"] = np.maximum(n.links_t.p0["export"], 0.2 * n.generators_t.p["pv"])
+    export = np.maximum(export, 0.2 * pv)
+    first = 0.2 * pv
+    then = np.minimum(0.8 * pv, export - first)
+    assert 0 < then.sum() < 0.8 * pv.sum()
+    # Shared by their MWh, the buyer outside would have missed a part and the case been refused.
+    assert (first - 0.2 * np.minimum(pv, export)).sum() > 1.0
+    _, _, got = _lines(n, cfg)
+    assert got(MARKET, 2030) == pytest.approx(-float((first * price).sum()))
+    assert got("contract:ppa2:ppa_energy:market", 2030) == pytest.approx(-float((then * price).sum()))
+
+
+@pytest.mark.live_solve
+def test_the_site_that_buys_the_energy_earns_what_the_seller_gives_up(reset_backend):
+    n, cfg, export, pv, price = _site({**SOLD, "share": 0.6, "tenor_years": 10})
+    earned = float((np.minimum(0.6 * pv, export) * price).sum())
+    seller, site = (_lines(n, cfg, owner=who)[2] for who in ("developer", "site"))
+    for k in (0, 9):
+        assert site(MARKET, 2030 + k) == pytest.approx(earned * 1.02**k)
+        # Contract and market part: what one pays, the other gets.
+        for key in (MARKET, "contract:ppa1:ppa_energy"):
+            assert site(key, 2030 + k) == pytest.approx(-seller(key, 2030 + k)) and site(key, 2030 + k) != 0.0
+    assert site(MARKET, 2040) == 0.0
+    # The comparison site that keeps the contract keeps what its energy earns too.
+    case = _lines(n, cfg, owner="site")[0]
+    kept = {ln.key: ln.amount for t in case.counterfactual for ln in t.lines if ln.contract_id == "ppa1"}
+    assert kept == {ln.key: ln.amount for t in case.templates for ln in t.lines if ln.contract_id == "ppa1"}
+    assert set(kept) == {MARKET, "contract:ppa1:ppa_energy"}
+
+
+@pytest.mark.live_solve
 def test_the_volume_cap_and_a_tariff_that_pays_for_export(reset_backend):
     n, cfg, export, pv, price = _site({**SOLD, "volume_cap_mwh_per_year": 20_000.0}, items=(TOU, DEMAND, FIXED, FEED_IN))
     week = np.cumsum(pv / YEAR)
