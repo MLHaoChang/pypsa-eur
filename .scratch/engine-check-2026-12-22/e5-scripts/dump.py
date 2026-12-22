@@ -28,6 +28,8 @@ def test_dump(client,session_ctx,session_state,monkeypatch):
         assert r.status_code<300,r.text[:800]; return r.json()
     N="Measure"
     ok(client.post(f"/api/projects/from_template/{TID}",params={"name":N})); ok(client.post(f"/api/projects/{N}"))
+    if os.environ.get("PATCH"):
+        n=session_ctx(client).network; exec(os.environ["PATCH"],{"n":n})
     ok(client.post("/api/simulation/run"))
     st=poll(lambda:(lambda b:b if b.get("status") not in("running","queued") else None)(client.get("/api/simulation/status").json()))
     assert st["status"]=="completed",st

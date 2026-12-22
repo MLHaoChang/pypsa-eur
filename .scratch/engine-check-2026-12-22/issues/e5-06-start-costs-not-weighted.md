@@ -19,6 +19,6 @@ One genset, 100 EUR per start, one day standing for 365 (`e5-scripts/curve.py`):
 
 **Who sees it.** Any project with start costs solved on representative days or weeks: running costs in the case are too low, by up to the weight (52 for one week a year). A full hourly year is right. E1 should check the cost breakdown, which reads the same PyPSA statistics.
 
-**Not yet checked.** The figure at the end of a full investment case with such a generator; the reading above is of the function the case calls.
+**In a complete investment case.** `eh_microgrid` with its three diesel units made committable, minimum load 30 % and 500 EUR per start (`e5-scripts/start.py`; the template models one week, weight 52.14). Two units start once in the modelled week. Each one's running-cost line holds 500 EUR of start costs a year; the solver paid 26 071 EUR for each. The case is 51 143 EUR a year too cheap.
 
 **Fix, for the builder.** Weight start and stop costs like the objective, and test that the case's running costs plus fixed terms add up to the objective.
