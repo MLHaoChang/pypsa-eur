@@ -3,7 +3,7 @@
 
 # Switches in the campus electrical model: plan
 
-Status: needs-triage (waiting for the GridSpine gatekeeper's GO)
+Status: ready-for-agent (GO of GK GridSpine (6), 22 December, given on b24a1fda, with conditions W1 to W9 at the end; where they differ from the text, they win)
 Owner rules: SWITCHING-1, -2 and **-3** (22 December). The new text of conditions 22, 23, 26, N15 and N16 is proposed in `03-switching.md` @913724df and waits for both gatekeepers.
 Review: GK GridSpine, UX (editor), Security (file fields)
 Read with: `../reliability-network/issues/03-switching.md` (agreed conditions 16 to 26, N15 to N17) and `packages.md`, on `claude/reliability-network-spec` @223eb022.
@@ -217,3 +217,19 @@ A new switch as an invest candidate is the same block added to a copy of the fil
 1. **One-line diagram.** None exists. UX: its own PR, after the pages P9a and P9b are planned, so that both share one diagram. Open: whether it stays in this package.
 2. **Entered `failure_on_demand`** (GK GridSpine): condition 24 has no such case. Proposed: an entered value replaces only the chance on demand; the share of time under repair stays beside it.
 Answered: field names and interface (planning lead, 22 December); limits and values (Security, 22 December); remote switching time (SWITCHING-3, 22 December).
+
+## Conditions of the GO: GK GridSpine (6), 22 December, on b24a1fda
+
+The verdict was written on the first version of this plan. "Now" says where the later text stands.
+
+- **W1. Failure data.** Test interval (unit in the name) and `monitored_share` as in conditions 16 and 24. Order: interval entered = calculated; else a sourced chance per demand; else 0.01, assumed. Interval **and** own chance both entered: refused by name. GK A2 (7) is asked to confirm this order; **until then keep both fields and put no precedence in the code.** *Now: the fields are in. The text above that an entered chance wins over the calculated one is overruled.*
+- **W2. Library values.** The INL breaker figures cover one breaker and one operation. A changeover by coupler or tie needs detection, control and usually two operations: 0.01 for the whole changeover, assumed; INL may stand beside it as "breaker alone". For a transfer switch `ABT-FF` may be the default. Quote table, page and which figure it is: 57 in 50,897 is 0.0011, so the mean 0.00264 comes from a fitted distribution, and the text says so. 0.0036 per year and 83 h are for a metal-clad drawout breaker; for low voltage and transfer switches they are carried over and labelled so. *Now: 0.01 is in for all kinds; `ABT-FF`, the page and the labels are to do.*
+- **W3. Interlocks.** An element that is out counts as open. Only switches are operated: a healthy transformer is never opened to make a position legal, and the result says so. An optional name for a shared control scheme. *Now: `control_group` is in; the first two are to do.*
+- **W4. Closed by default.** One gate refuses a campus with switches for every reader not on an allow-list. A guard test fails when a module reads cables or transformers and is neither in the table nor on the list. Missing from the table: `ranking/campus.py` (own graph, lines 106 to 109), `static/island_hours.py` (151 to 169), the equipment schedule in `drivers/campus_study.py` (842 to 990) and its transformer lookup by bus pair (1472), backend `services/equipment_schedule.py` and `results_workbook/views_grid.py`. Check `cable_r.py`, `planning_criteria.py` and `strength_outages.py`.
+- **W5. Dead buses** come from the topology, not from NaN. An hour with dead load fails as a whole: grid exchange, reactive power, losses, transformer loading and sizing of that hour never read as a pass. `campus_taps.excursion` reads NaN as 0: cover it. A section with its own units but no path to the grid connection is named.
+- **W6. Fault level per position.** Two switches closed at once read "not judged" in the table; `position_fault_levels` calculates them on request. A closed loop is "not evaluated". The ledger names that the peak (making) current is not checked.
+- **W7. Remote time.** 0.1 s is labelled "automatic scheme with fast transfer, assumed". The editor's help says that a changeover ordered from a control room is a `manual` one with its minutes. *Now: the rest of W7 (time shown, not counted) was written before SWITCHING-3 and is replaced by it.*
+- **W8. Without switches** byte-identical on every template that drafts a campus. The PR body has the ALL-TEMPLATES-1 table. No reader asks for a template name.
+- **W9. Manual without minutes** stays refused. The 60 minutes need a source or the label judgement. *Now: labelled judgement.*
+
+Tests for W3 to W6: one each that fails without the rule. Each slice's head goes to the gatekeeper. Slice 1 is concerned by W1 and W2, and by W3 for the interlock logic.
