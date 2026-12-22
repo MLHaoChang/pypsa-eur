@@ -105,7 +105,7 @@ def _fault_frame(case, connected):
     100 MW (1 pu of RATINGS) recovering after the clearing; ``connected`` maps
     each time to 1, 0 or None (a blank cell, a failed poll).
     """
-    t = np.round(np.arange(0.0, 3.0 + 1e-9, 1e-3), 10)
+    t = np.round(np.arange(0.0, case.t_end_s + 1e-9, 1e-3), 10)
     t0, t1 = case.t_event_s, case.t_event_s + case.params["duration_s"]
     on = (t >= t0) & (t < t1)
     p = np.where(
