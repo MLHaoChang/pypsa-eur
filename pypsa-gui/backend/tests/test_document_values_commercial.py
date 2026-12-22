@@ -239,7 +239,8 @@ def test_cdv02d_the_unit_checks_refuse_only_another_scale_wherever_the_unit_is_w
     sheet = [["Demand charge 12 EUR/kW/mo", "Arbeitspreis ct/kWh 7.25", "Arbeitspreis 7.25 EUR ct/kWh",
               "ct/kWh: 7.25, EUR/MWh: 72.50", "Spitze 7.25 (Stand 2027) ct/kWh"],
              ["Contract term 15 yrs", "Volume cap 500 MWh/a", "Preis je kWh: 7.25 ct/kWh",
-              "Energy price (kWh) 72.50 EUR/MWh"]]
+              "Energy price (kWh) 72.50 EUR/MWh", "Arbeitspreis 7.25 ct je kWh", "Arbeitspreis 7.25 Cent/kWh",
+              "Preis je kWh: 7.25 ct"]]
     uid = _pdf(sheet)
     # A synonym of the same unit is the same scale: it applies.
     demand = {"target": "tariff", "entity": "demand", "field": "periods[all].rate", "page": 1,
@@ -276,6 +277,16 @@ def test_cdv02d_the_unit_checks_refuse_only_another_scale_wherever_the_unit_is_w
     assert [g["kind"] for g in out["unmapped"]] == ["unit_mismatch"]
     out, _ = _preview(uid, [{**label, "quote": "Energy price (kWh) 72.50 EUR/MWh", "unit": "EUR/MWh"}])
     assert out["unmapped"] == [] and out["cells"][0]["value"] == 0.0725
+    # Cents however the quote words them are ct/kWh (GK B at #3045).
+    for quote in ("Arbeitspreis 7.25 ct je kWh", "Arbeitspreis 7.25 Cent/kWh", "Preis je kWh: 7.25 ct"):
+        out, _ = _preview(uid, [{**label, "quote": quote}], currency="EUR")
+        assert out["unmapped"] == [] and out["cells"][0]["value"] == 0.0725, quote
+        out, _ = _preview(uid, [{**label, "quote": quote, "unit": "EUR/kWh"}], currency="EUR")
+        assert [g["kind"] for g in out["unmapped"]] == ["unit_mismatch"], quote
+    # A cited unit spelled Cent/kWh still refuses by name: only the quote is read this way.
+    out, _ = _preview(uid, [{**label, "quote": "Arbeitspreis 7.25 Cent/kWh", "unit": "Cent/kWh"}], currency="EUR")
+    (gap,) = out["unmapped"]
+    assert gap["kind"] == "unit_mismatch" and "Cent/kWh" in gap["message"]
 
 
 def test_cdv03_no_other_unit_converts(site):

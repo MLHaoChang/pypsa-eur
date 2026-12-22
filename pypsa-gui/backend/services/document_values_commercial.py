@@ -890,8 +890,10 @@ def _label(per: str) -> str:
 
 
 def _quote_units(quote: str) -> str:
-    """A quote as its units are compared: lower case, " per " read as "/", no spaces."""
-    return D.normal(quote).lower().replace(" per ", "/").replace(" ", "")
+    """A quote as its units are compared: lower case, "cent(s)" read as "ct", " per ", " je "
+    and " pro " as "/", no spaces."""
+    text = re.sub(r"\bcents?\b", "ct", D.normal(quote).lower())
+    return re.sub(r" (?:per|je|pro) ", "/", text).replace(" ", "")
 
 
 def _states(quote_units: str, per: str) -> bool:
@@ -919,6 +921,13 @@ def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> t
         beside = quote[found[at - 1]["end"] if at else 0:found[at]["start"]]
     else:
         beside = quote[found[at]["end"]:found[at + 1]["start"] if at + 1 < len(found) else len(quote)]
+    # "Preis je kWh: 7.25 ct": a bare minor unit right after the number is its unit, whatever
+    # the label says (GK B at #3045).
+    after = _quote_units(quote[found[at]["end"]:])
+    minor = next((u for u in units if u.split("/")[0] in _MINOR
+                  and re.match(rf"(?:eur|€)?-?{re.escape(u.split('/')[0])}(?![a-z/])", after)), None)
+    if minor:
+        return minor, minor
     beside = _quote_units(beside)
     return stated(beside), beside
 
