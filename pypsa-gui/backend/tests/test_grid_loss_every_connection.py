@@ -77,7 +77,7 @@ def _stress(n, links, **kw):
     from services.pypsa_service import PyPSAService
 
     PyPSAService.set_network(n)
-    dtc = DtcConfig(critical_bus_ids=["crit"], islanding_contingencies=links, **kw)
+    dtc = DtcConfig(**{"critical_bus_ids": ["crit"], "islanding_contingencies": links, **kw})
     return D.run_dtc_stress(
         n,
         SolverConfig(voll=500.0),
@@ -151,3 +151,93 @@ def test_the_backup_proof_cuts_every_connection(cables, scale, verdict):
     assert proof["verdict"] == verdict
     if verdict == "fail":
         assert proof["window_unserved_mwh"] == pytest.approx(0.05 * 40.0, rel=1e-3)
+
+
+def test_a_grid_loss_takes_the_export_link_that_states_no_connection():
+    """An export link beside the import could feed the site backwards during the outage: tagged, or between the same
+    two buses. The other links of the site stay."""
+    n = _weak_network()
+    a, b = (str(n.links.at["import_poc", x]) for x in ("bus0", "bus1"))
+    n.add("Bus", "market")
+    n.add("Link", "beside", bus0=b, bus1=a, p_nom=10.0)
+    n.add("Link", "tagged", bus0=b, bus1="market", p_nom=10.0)
+    n.add("Link", "inside", bus0=b, bus1="market", p_nom=10.0)
+    n.links["eh_role"] = n.links["eh_role"].astype(object) if "eh_role" in n.links else ""
+    n.links.at["import_poc", "eh_role"] = "grid_import"
+    n.links.at["tagged", "eh_role"] = "grid_export"
+    (case,) = D.islanding_cases(n, ["import_poc"])
+    assert case.kind == "grid_loss" and case.name == D.GRID_LOSS
+    assert set(case.links) == {"import_poc", "beside", "tagged"}
+
+
+def test_a_failed_cut_puts_back_what_was_cut_already():
+    n = _split()
+    links = n.links.copy()
+    with pytest.raises(D.DtcStressError):
+        D.apply_islanding_contingency(n, ["import_poc", "gone"], (1, 2))
+    assert n.links[links.columns].equals(links)
+    assert n.links_t.p_max_pu.empty
+
+
+@pytest.mark.live_solve
+def test_no_loss_of_one_connection_is_worse_than_the_grid_loss():
+    whole, *single = _stress(_split(), LINKS)["contingencies"]
+    for row in single:
+        for key in ("critical_unserved_mwh", "noncritical_unserved_mwh"):
+            assert row[key] <= whole[key] + 1e-6
+
+
+def test_sizing_off_grid_solves_the_grid_loss_alone():
+    n = _split()
+    cases = D.islanding_cases(n, LINKS)
+    assert [c.name for c in D.planning_cases(cases)] == [D.GRID_LOSS]
+    some = D.islanding_cases(n, LINKS[:1])
+    assert [c.kind for c in some] == ["connection"] and D.planning_cases(some) == some
+
+
+def _data_centre(connections):
+    """The shipped data centre with 30 MW of gensets and nothing left to build, its import link split in
+    ``connections`` equal ones."""
+    from models.flex_archetypes import DataCentreLoadSpec
+    from project_templates import eh_templates as T
+
+    preset = {**T.dc_load_preset("eh_datacenter"), "ai_workload": {}, "backup": {"mode": "genset"}}
+    n = T.BUILDERS["eh_datacenter"](load_spec=DataCentreLoadSpec.model_validate(preset))
+    gensets = [g for g in n.generators.index if "genset" in g]
+    n.generators.loc[gensets, "p_nom"] = 30.0 / len(gensets)
+    n.remove("StorageUnit", n.storage_units.index[n.storage_units["p_nom"] == 0.0])
+    row = n.links.loc["grid_import"].copy()
+    n.links.at["grid_import", "p_nom"] = row["p_nom"] / connections
+    for i in range(1, connections):
+        n.add("Link", f"grid_import_{i}", **{**row[["bus0", "bus1", "carrier", "efficiency", "eh_role"]].to_dict(),
+                                              "p_nom": row["p_nom"] / connections})
+    for frame in (n.generators, n.storage_units, n.links):
+        frame["p_nom_extendable"] = False
+        frame["p_nom_opt"] = frame["p_nom"]
+    return n, T.island_config("eh_datacenter")
+
+
+@pytest.mark.live_solve
+def test_the_data_centre_s_proof_and_stress_do_not_see_a_split_connection():
+    """The two tables of finding E4-15: before, the split site passed the proof with 0 MWh and lost nothing all year."""
+    from services.adequacy import dc_backup as B
+    from services.adequacy.site_peak import import_links, named_load
+
+    from tests.test_dc_backup import _bk, _run
+
+    proofs, years = [], []
+    for connections in (1, 2):
+        n, island = _data_centre(connections)
+        critical = named_load(n, B.critical_loads(island))
+        backup = _bk(mode="genset", autonomy_h=4.0)
+        sizing = B.size_bess(critical, firm_genset_mw=30.0, backup=backup, redundancy="N", years=20)
+        window = B.network_window(n, critical, 4.0)
+        proof = B._proof(n, island, sizing, backup, window, **_run())
+        proofs.append((proof["verdict"], proof["window_unserved_mwh"]))
+        (row, *single) = _stress(n, import_links(n), critical_bus_ids=["it_bus", "dc_mv"])["contingencies"]
+        years.append(row["critical_unserved_mwh"])
+        assert len(single) == (0 if connections == 1 else 2)
+    # by hand at the site bus: 183.3 MWh of critical load and 1.4 of transformer losses, less 120 of gensets and 9.6 of PV
+    assert proofs[0] == ("fail", pytest.approx(54.6, abs=0.1))
+    assert proofs[1] == ("fail", pytest.approx(proofs[0][1]))
+    assert years[1] == pytest.approx(years[0]) and years[0] > 1000

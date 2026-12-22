@@ -620,8 +620,8 @@ def counted(profile, ctx):
     """Study harness 12c (G1): for a profile whose EH study counts its
     islanding contingencies, K counted on `ctx`'s network as the freeze
     counts them (`run_eh.islanding`) and the solve budget that follows
-    (`run_profiles.mg_budget`), held to the hard cap: `{count, links, needed,
-    solves}`, `count` None when they cannot be counted. None for any other
+    (`run_profiles.mg_budget`), held to the hard cap: `{count, links, cases,
+    needed, solves}`, `count` None when they cannot be counted. None for any other
     profile."""
     if (profile.get("eh_study") or {}).get("contingency_solves") is None:
         return None
@@ -632,14 +632,14 @@ def counted(profile, ctx):
         # one it can't fix is not counted.
         card = flow_service._request_for(run_eh._template(ctx), ctx.solver_state.get("solver_config"),
                                          ctx.network)
-        links, _ = run_eh.islanding(ctx.network, {"archetype": card["archetype"],
+        cases, dtc = run_eh.islanding(ctx.network, {"archetype": card["archetype"],
                                                   "pack_overrides": card.get("pack_overrides"),
                                                   "dtc_attribution": card.get("dtc_attribution")})
     except Exception:  # noqa: BLE001 — not counted is never a K
         return {"count": None, "links": [], "needed": None, "solves": None}
-    needed = run_profiles.mg_budget(len(links))
-    held = {"count": len(links), "links": links, "needed": needed, "solves": min(needed, CAPS["solves"])}
-    one_pass = run_profiles.mg_pass_solves(len(links))
+    needed = run_profiles.mg_budget(len(cases))
+    held = {"count": len(cases), "links": dtc["islanding_contingencies"], "cases": cases, "needed": needed, "solves": min(needed, CAPS["solves"])}
+    one_pass = run_profiles.mg_pass_solves(len(cases))
     if one_pass > CAPS["solves"]:
         # GK B (47) Q1-ii: a budget that cannot finish one pass is never offered.
         held.update(refused=PASS_OVER_CAP, one_pass=one_pass)
@@ -720,7 +720,7 @@ def _rows(envelope):
     shown = envelope.get("contingencies")
     if isinstance(shown, dict):  # study harness 12c (G1): K and the budget it sets
         k = shown.get("count")
-        links = ", ".join(map(str, shown.get("links") or []))
+        lost = ", ".join(map(str, shown.get("cases") or shown.get("links") or []))
         if k is None:
             lines.append("- The islanding contingencies cannot be counted now, so the run cannot be granted")
         elif shown.get("refused"):
@@ -728,7 +728,7 @@ def _rows(envelope):
         else:
             # Q1-iii: the arithmetic, and the capped figure whenever the cap applies.
             from services import run_profiles
-            lines.append(f"- K = {k} islanding contingenc{'y' if k == 1 else 'ies'} on this project ({links}): "
+            lines.append(f"- K = {k} islanding contingenc{'y' if k == 1 else 'ies'} on this project ({lost}): "
                          f"{run_profiles.mg_budget_words(k)} = {shown['needed']} solves"
                          + (f"; the budget is the hard cap of {CAPS['solves']} solves, so the last round "
                             "may stop for you" if shown["needed"] > shown["solves"] else ""))
@@ -736,7 +736,7 @@ def _rows(envelope):
     if isinstance(held, dict):  # study harness 12c (G1): K, frozen at the grant
         k = held.get("count")
         lines.append(f"- The Energy Hub study stress-tests {k} islanding contingenc{'y' if k == 1 else 'ies'} "
-                     f"({', '.join(map(str, held.get('links') or []))}) on "
+                     f"({', '.join(map(str, held.get('cases') or held.get('links') or []))}) on "
                      f"{(envelope['eh_study'].get('args') or {}).get('budget_solves')} solves")
     lines += [_gap_row(g) for g in envelope.get("gaps", [])]
     lines += [f"- Run {r['tool']}" + (f" ({r['kind']})" if r.get("kind") else "") for r in envelope["runs"]]

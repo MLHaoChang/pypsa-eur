@@ -89,9 +89,10 @@ class IslandingCase:
 
 
 def islanding_cases(n, link_ids) -> list[IslandingCase]:
-    """The contingencies for the import Links ``link_ids``: all of them out at once, then each connection alone when
-    there is more than one. Links that state the same ``physical_connection`` are one connection, and a listed Link
-    takes its partners with it (its export half). Fewer than all import Links of ``n`` are no grid loss."""
+    """The contingencies for the import Links ``link_ids``: the whole grid lost, then each connection alone when there
+    is more than one. Links that state the same ``physical_connection`` are one connection, and a listed Link takes
+    its partners with it (its export half). A grid loss also takes every other Link between the same two buses and
+    every Link tagged ``grid_export``. Fewer than all import Links of ``n`` are no grid loss."""
     from gridspine.producers.campus import _connection_of
     from services.adequacy.site_peak import import_links
 
@@ -108,8 +109,19 @@ def islanding_cases(n, link_ids) -> list[IslandingCase]:
               for links in connections.values()]
     if not set(import_links(n)) <= set(every):
         return single
+    ends = {frozenset((str(n.links.at[x, "bus0"]), str(n.links.at[x, "bus1"]))) for x in every}
+    role = n.links["eh_role"].astype(str) if "eh_role" in n.links.columns else {}
+    every += tuple(str(x) for x in n.links.index if x not in every and (
+        role.get(x) == "grid_export"
+        or frozenset((str(n.links.at[x, "bus0"]), str(n.links.at[x, "bus1"]))) in ends))
     whole = IslandingCase("grid_loss", GRID_LOSS if len(every) > 1 else every[0], every)
     return [whole, *(single if len(single) > 1 else [])]
+
+
+def planning_cases(cases: list[IslandingCase]) -> list[IslandingCase]:
+    """The cases off-grid sizing solves: the grid loss alone, since a plan that serves it serves the loss of one
+    connection too; every case where none is a grid loss."""
+    return [c for c in cases if c.kind == "grid_loss"] or cases
 
 
 def apply_islanding_contingency(
@@ -735,7 +747,7 @@ def run_dtc_planning(
     aborted = False
     budget_exhausted = False
 
-    for link_id in dtc.islanding_contingencies:
+    for case in planning_cases(islanding_cases(network, dtc.islanding_contingencies)):
         if stop_event.is_set():
             aborted = True
             break
@@ -746,11 +758,13 @@ def run_dtc_planning(
         nn = network.copy()
         _detach_solver_model(nn)
         try:
-            undo_island, island_mut = apply_islanding_contingency(nn, str(link_id))
+            undo_island, island_mut = apply_islanding_contingency(nn, case.links)
             undo_ret, ret_mut = apply_retained_critical_demand(nn, dtc)
         except Exception as exc:
             contingencies.append({
-                "contingency": str(link_id),
+                "contingency": case.name,
+                "kind": case.kind,
+                "links": list(case.links),
                 "status": "error",
                 "condition": str(exc),
                 "cost_at_target_eur": None,
@@ -788,7 +802,9 @@ def run_dtc_planning(
             except Exception:
                 built = None
             contingencies.append({
-                "contingency": str(link_id),
+                "contingency": case.name,
+                "kind": case.kind,
+                "links": list(case.links),
                 "status": status,
                 "condition": condition,
                 "cost_at_target_eur": cost,

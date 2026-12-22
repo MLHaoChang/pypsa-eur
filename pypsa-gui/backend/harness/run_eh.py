@@ -181,19 +181,23 @@ def freeze(ctx, profile, solves_left) -> dict:
         # Study harness 12c (G1): K counted now, on the project's network; the
         # study's budget is 2 + K and is never capped down, so it never
         # stress-tests only the first K.
-        links, dtc = islanding(getattr(ctx, "network", None), dumped)
+        cases, dtc = islanding(getattr(ctx, "network", None), dumped)
         need = int(block["budget_solves"]) + int(block["contingency_solves"]) * len(
-            links
+            cases
         )
         if need > int(solves_left):
             raise FreezeError(
-                f"The study needs {need} solves for its {len(links)} islanding "
+                f"The study needs {need} solves for its {len(cases)} islanding "
                 f"contingencies and the run has {max(int(solves_left), 0)} left."
             )
         dumped = EhStudyRequest.model_validate(
             {**dumped, "budget_solves": need, "dtc_config": dtc}
         ).model_dump(mode="json")
-        held = {"count": len(links), "links": links}
+        held = {
+            "count": len(cases),
+            "links": dtc["islanding_contingencies"],
+            "cases": cases,
+        }
     args = {k: dumped[k] for k in PARAMS if dumped.get(k) not in (None, {}, [])}
     return {
         "args": args,
@@ -290,12 +294,13 @@ def _energization_change(ctx, frozen) -> str | None:
 
 
 def islanding(network, args):
-    """Study harness 12c (G1): `(links, dtc_config)`, the islanding
-    contingencies the study's off-grid stress would stress on `network`
-    with `args`, derived as the study derives them (`eh_study.derive_dtc_config`
+    """Study harness 12c (G1): `(cases, dtc_config)`, the names of the
+    islanding contingencies the study's off-grid stress would run on `network`
+    with `args` (`dtc.islanding_cases`), derived as the study derives them (`eh_study.derive_dtc_config`
     on a private copy with the pack applied). FreezeError when none."""
     from services import flow_service
     from services.adequacy import archetypes as arch
+    from services.adequacy import dtc as dtc_mod
     from services.adequacy import eh_study as S
 
     if network is None:
@@ -317,6 +322,7 @@ def islanding(network, args):
             pack,
             attribution=args.get("dtc_attribution") or "bus_aggregate_not_per_load",
         )
+        cases = dtc and dtc_mod.islanding_cases(net, dtc.islanding_contingencies)
     except Exception as exc:  # noqa: BLE001 — an unreadable network counts no contingency
         raise FreezeError(
             "The project's islanding contingencies cannot be read."
@@ -327,7 +333,7 @@ def islanding(network, args):
             "(an import Link and a bus tagged eh_critical)."
         )
     links = [str(x) for x in dtc.islanding_contingencies]
-    return links, {
+    return [c.name for c in cases], {
         "critical_bus_ids": list(dtc.critical_bus_ids),
         "islanding_contingencies": links,
     }
@@ -335,7 +341,8 @@ def islanding(network, args):
 
 def card(frozen):
     """What a frozen EH step with counted contingencies shows on its card
-    (G1): K, the links, and the solves it reserves. None otherwise."""
+    (G1): K, the links, what is lost in each, and the solves it reserves. None
+    otherwise."""
     held = (frozen or {}).get("contingencies")
     if not isinstance(held, dict):
         return None
@@ -343,6 +350,7 @@ def card(frozen):
         "tool": TOOL,
         "contingencies": held.get("count"),
         "links": list(held.get("links") or []),
+        "cases": list(held.get("cases") or held.get("links") or []),
         "budget_solves": (frozen.get("args") or {}).get("budget_solves"),
     }
 
@@ -528,7 +536,7 @@ def admit(path, task, step, args, ctx):
             not isinstance(held, dict)
             or held.get("links")
             != ((args.get("dtc_config") or {}).get("islanding_contingencies"))
-            or held.get("count") != len(held.get("links") or [])
+            or held.get("count") != len(held.get("cases") or held.get("links") or [])
         ):
             _stop(task, ARGS_KIND)
             return (
@@ -539,11 +547,11 @@ def admit(path, task, step, args, ctx):
             now = islanding(getattr(ctx, "network", None), args)[0]
         except FreezeError:
             now = None
-        if now != held["links"]:
+        if now != held.get("cases"):
             _stop(task, CONTINGENCY_KIND)
             return CONTINGENCY_KIND, (
                 f"The study's card showed {held['count']} islanding contingencies "
-                f"({', '.join(held['links'])}); the project now has "
+                f"({', '.join(held.get('cases') or held['links'])}); the project now has "
                 + (
                     f"{len(now)} ({', '.join(now)})"
                     if now is not None
