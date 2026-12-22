@@ -40,6 +40,7 @@ from services.adequacy.margin_lever import (
     to_margin,
     to_x,
 )
+from services.adequacy.margin_loop_runner import PROBE_MARGIN
 from services.adequacy.mc import MAX_DRAWS, MC_WARNING_V1
 
 LOOP_URL = "/api/results/margin_loop"
@@ -1428,3 +1429,68 @@ def test_a_mask_the_margin_cannot_read_mid_loop_ends_it_by_name(
     assert body["error"] == (
         "reserve margin: cannot read which generators are active in period ALL: stub")
     assert body.get("advice") is None and "max_solves" not in body["verdict"], body
+
+
+# ── what a start, a row and a refusal each say ────────────────────────────
+
+def _edited(monkeypatch, stubs, edit):
+    """The stubs with `edit(margin, sink)` on every solve's result."""
+    import services.adequacy.sweep as sweep_mod
+
+    def solve_once(cfg, n, lock, log_queue, sink):
+        stubs.solve_once(cfg, n, lock, log_queue, sink)
+        edit(stubs.margins[-1], sink)
+
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr(sweep_mod, "_solve_once", solve_once)
+
+
+@pytest.mark.parametrize("own, firm_base, answer", [
+    (0.0, 130.0, None),            # no margin set, and the plan holds one anyway
+    (0.10, 130.0, 0.10),           # the user's own, which does not bind
+    (0.0, 90.0, PROBE_MARGIN),     # the smallest margin already changes the plan
+])
+def test_a_start_that_meets_the_goal_is_named_for_what_it_is(
+        client, install_network, monkeypatch, own, firm_base, answer):
+    stubs = _Stubs(firm_base=firm_base, lole_fn=lambda m: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=own)
+    _start(client, restore="final")
+    body = _poll(client)
+    assert (body["status"], body["solves_used"]) == ("met", 0), body
+    assert body["lever_star"] == (answer if answer is None else pytest.approx(answer))
+    assert body["standard_needed"] is (False if answer is None else None)
+    assert ("No reserve margin is needed" in body["verdict"]) is (answer is None)
+    assert body["start"]["lever_value"] == pytest.approx(answer or 0.0)
+    assert [getattr(c, "reserve_margin") or None for c in stubs.restore_cfgs] == [body["lever_star"]]
+
+
+def test_a_later_margin_that_does_not_bind_is_shown_and_its_plan_not_solved_again(
+        client, install_network, monkeypatch):
+    """The start's report holds no firm capacity, so the first step is small
+    and does not bind; the plan it finds holds 30 %."""
+    def edit(margin, sink):
+        if margin == PROBE_MARGIN:
+            sink["adequacy_report"]["reserve_margin"]["by_period"][0]["firm_mw"] = None
+
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 9.0 if m < 0.35 else 0.2)
+    _edited(monkeypatch, stubs, edit)
+    _setup(client, install_network)
+    _start(client, max_solves=3)
+    body = _poll(client)
+    first, second = body["iterations"][:2]
+    assert (first["binding"], first["lever_value"]) == ("voll", pytest.approx(STEP_OVERSHOOT))
+    assert second["lever_value"] > stubs.m_tight, body["iterations"]
+
+
+def test_an_own_margin_the_fleet_can_reach_is_not_blamed_when_nothing_is_feasible(
+        client, install_network, monkeypatch):
+    stubs = _Stubs()
+    _edited(monkeypatch, stubs, lambda margin, sink: (
+        sink.clear(), sink.update(_status="warning", _condition="infeasible")))
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client)
+    body = _poll(client)
+    assert (body["status"], body["proof"]) == ("unreachable", "none_feasible"), body
+    assert "10.0%" in body["verdict"] and " is above " not in body["verdict"], body["verdict"]
+    assert "The search goes up to" not in body["verdict"], "nothing was searched"

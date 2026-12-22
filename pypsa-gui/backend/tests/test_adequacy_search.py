@@ -553,12 +553,15 @@ def test_a_first_step_equal_to_the_start_is_not_solved_again():
 
 
 def test_one_plan_is_one_cost_however_far_apart_the_solver_puts_it():
-    """The same plan at 50 and 100, reported 1 % dearer at 100: 100 names it."""
+    """The plan that meets the goal is one plan, reported 1 % dearer above a
+    cap of 60: the loosest cap tried at which it is the optimum names it."""
     world = World([(100.0, 1.0), (math.inf, 4.04)])
     res = run_coupling_loop(
         lambda eps: {**world.solve_at(eps), "cost_eur": 1000.0 + (10.0 if eps > 60.0 else 0.0)},
-        world.evaluate, target_lole_h=2.0, eps0=50.0, max_solves=8, loosest=100.0)
-    assert res["eps_star"] == 100.0
+        world.evaluate, target_lole_h=2.0, eps0=30.0, max_solves=8, loosest=400.0)
+    met = [r["eps_permyriad"] for r in res["iterations"] if r["mc"]["goal"]["verdict"] == "pass"]
+    assert min(met) <= 60.0 < max(met) < 200.0
+    assert res["eps_star"] == max(met)
 
 
 @pytest.mark.parametrize("offered, stopped, calls", [(False, False, 1), (True, True, 1), (True, False, 2)])
