@@ -1,0 +1,1 @@
+* Feature(pypsa-gui): The FMEA tab names the links that the link-outage check left out, with the reason for each: switched off, no capacity in the plan, or an outage rate on a basis that is not accepted.

@@ -108,3 +108,36 @@ describe('FMEA worksheet with the study as its source', () => {
     expect(screen.getByTestId('fmea-study-reprice').textContent).toMatch(/run the study again/)
   })
 })
+
+describe('links the sweep did not check (coherence issue 25)', () => {
+  const LEFT = [
+    { name: 'grid_import', reason: 'no capacity in this plan (none built, or not solved yet)' },
+    { name: 'Old tie', reason: 'not active in any period' },
+  ]
+  const REFUSED = [{ name: 'grid_tie', basis: 'EFORx', reason: 'the long text' }]
+  const LEFT_TEXT = 'Links left out: “grid_import”, no capacity in this plan (none built, or not solved yet) · “Old tie”, not active in any period.'
+  const REFUSED_TEXT = '“grid_tie” was not checked, because its outage-rate basis is “EFORx”. Enter its rate as FOR or EFORd.'
+
+  it('names the study\'s links for study rows, not the sweep\'s', async () => {
+    await renderTab({ per_mode: STUDY, source: 'eh_study', voll_eur_per_mwh: 3000,
+      study_left_out: LEFT, study_basis_refused: REFUSED, sweep_left_out: [{ name: 'other', reason: 'x' }] })
+    expect(screen.getByTestId('fmea-not-checked').textContent).toBe(`${LEFT_TEXT} ${REFUSED_TEXT}`)
+  })
+
+  it('names the sweep\'s links for live rows, not the study\'s', async () => {
+    await renderTab({ per_mode: STUDY, source: 'live', voll_eur_per_mwh: 3000,
+      sweep_basis_refused: REFUSED, study_left_out: LEFT })
+    expect(screen.getByTestId('fmea-not-checked').textContent).toBe(REFUSED_TEXT)
+  })
+
+  it('Guided shows the plain names', async () => {
+    useUIStore.setState({ uiMode: 'guided' })
+    await renderTab({ per_mode: STUDY, source: 'eh_study', voll_eur_per_mwh: 3000, study_left_out: LEFT })
+    expect(screen.getByTestId('fmea-not-checked').textContent).toBe(LEFT_TEXT.replace('grid_import', 'Grid import'))
+  })
+
+  it.each([{}, { study_left_out: [], study_basis_refused: [] }])('shows nothing when every link was checked (%o)', async (over) => {
+    await renderTab({ per_mode: STUDY, source: 'eh_study', voll_eur_per_mwh: 3000, ...over })
+    expect(screen.queryByTestId('fmea-not-checked')).toBeNull()
+  })
+})

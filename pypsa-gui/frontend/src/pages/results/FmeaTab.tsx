@@ -27,6 +27,7 @@ import {
   zeroReasonText,
   worksheetCsvRows,
   type ModesPayload,
+  linksNotCheckedText,
   unpricedRankingWarning,
   unpricedModeCount,
   unpricedNote,
@@ -39,6 +40,7 @@ import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, 
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
+import { plainReason } from '../hubDesign/plainWords'
 import { isLinkSweepRule, STUDY_RULE_TEXT, studyRuleChanged, SWEEP_RULE_TEXT } from '../hubDesign/linkSweepRule'
 import { openVollField } from '../../layout/flowNavigation'
 
@@ -233,6 +235,9 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
   const modesPayload = modes as ModesPayload | null | undefined
   const sourceLine = modesSourceText(modesPayload, guided)
   const repriceNote = studyRepriceText(modesPayload)
+  const notChecked = studyRows
+    ? linksNotCheckedText(modesPayload?.study_left_out, modesPayload?.study_basis_refused)
+    : linksNotCheckedText(modesPayload?.sweep_left_out, modesPayload?.sweep_basis_refused)
 
   return (
     <div data-testid="results-view-fmea" className="flex flex-col h-full overflow-auto p-4 gap-3"
@@ -276,6 +281,12 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           <ResultState state="stale" reason={isLinkSweepRule(modesPayload?.edited_since_sweep_cause)
             ? SWEEP_RULE_TEXT : OUT_OF_DATE_REASON} />
         </div>
+      )}
+
+      {notChecked && (
+        <p data-testid="fmea-not-checked" className="text-[11px] text-muted">
+          {guided ? plainReason(notChecked) : notChecked}
+        </p>
       )}
 
       {unpricedCount > 0 ? (

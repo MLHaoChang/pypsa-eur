@@ -34,6 +34,39 @@ export interface ModesPayload {
    *  null: no finished sweep, or cannot tell. */
   edited_since_sweep?: boolean | null
   edited_since_sweep_cause?: string | null
+  /** Links with outage data the class-B sweep did not check (coherence issue 25):
+   *  not in service, or on an outage-rate basis that is not accepted. */
+  study_left_out?: LinkLeftOut[] | null
+  study_basis_refused?: LinkBasisRefused[] | null
+  sweep_left_out?: LinkLeftOut[] | null
+  sweep_basis_refused?: LinkBasisRefused[] | null
+}
+export interface LinkLeftOut { name: string; reason: string }
+export interface LinkBasisRefused { name: string; basis: string }
+
+const LISTED = 5
+
+/** The links the sweep did not check, a sentence per kind, or null when there are none. */
+export function linksNotCheckedText(
+  leftOut: LinkLeftOut[] | null | undefined, refused: LinkBasisRefused[] | null | undefined,
+): string | null {
+  const out: string[] = []
+  if (leftOut?.length) {
+    const items = leftOut.slice(0, LISTED).map(l => `“${l.name}”, ${l.reason}`)
+    if (leftOut.length > LISTED) items.push(`and ${leftOut.length - LISTED} more`)
+    out.push(`${leftOut.length === 1 ? 'Link' : 'Links'} left out: ${items.join(' · ')}.`)
+  }
+  if (refused?.length === 1) {
+    const [{ name, basis }] = refused
+    const why = basis ? `its outage-rate basis is “${basis}”` : 'it has no outage-rate basis'
+    out.push(`“${name}” was not checked, because ${why}. Enter its rate as FOR or EFORd.`)
+  } else if (refused?.length) {
+    const names = refused.slice(0, LISTED).map(l => `“${l.name}”`)
+    const last = refused.length > LISTED ? `${refused.length - LISTED} more` : names.pop()
+    out.push(`${names.join(', ')} and ${last} were not checked, because their outage-rate basis is not FOR or EFORd. `
+      + 'Enter their rates as one of these.')
+  }
+  return out.length ? out.join(' ') : null
 }
 
 /**

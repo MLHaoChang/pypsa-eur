@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildManualRow, mergeWorksheet, unpricedRankingWarning, WORKSHEET_CSV_HEADER, worksheetCsvRows, ZERO_REASON_TEXT, CRITICALITY_PER_YEAR_LABEL, unpricedModeCount, setVollText, SOLVER_VOLL_LABEL, unpricedNote } from './fmea'
+import { buildManualRow, linksNotCheckedText, mergeWorksheet, unpricedRankingWarning, WORKSHEET_CSV_HEADER, worksheetCsvRows, ZERO_REASON_TEXT, CRITICALITY_PER_YEAR_LABEL, unpricedModeCount, setVollText, SOLVER_VOLL_LABEL, unpricedNote } from './fmea'
 import { GOAL_CARD_TITLE, GOAL_VOLL_LABEL } from '../hubDesign/cards/goalCardWords'
 import type { CoptPayload } from './adequacy'
 import { STUDY_REPRICE } from './fmeaSourceWords'
@@ -278,5 +278,30 @@ describe('unpriced study rows (template-e2e 24)', () => {
     const last = worksheetCsvRows(rows, false, true).at(-1)![0] as string
     expect(last).toContain('no price for undelivered energy')
     expect(last).toContain(STUDY_REPRICE)
+  })
+})
+
+describe('linksNotCheckedText (coherence issue 25)', () => {
+  const left = (k: number) => Array.from({ length: k }, (_, i) => ({ name: `L${i}`, reason: 'no capacity entered' }))
+  const refused = (...basis: string[]) => basis.map((b, i) => ({ name: `R${i}`, basis: b }))
+
+  it('one link, five, and more than five', () => {
+    expect(linksNotCheckedText(left(1), [])).toBe('Link left out: “L0”, no capacity entered.')
+    expect(linksNotCheckedText(left(5), [])).not.toContain('more')
+    const eight = linksNotCheckedText(left(8), [])
+    expect(eight).toContain('“L4”, no capacity entered · and 3 more.')
+    expect(eight).not.toContain('L5')
+  })
+
+  it('links with an outage-rate basis that is not accepted', () => {
+    expect(linksNotCheckedText([], refused(''))).toBe('“R0” was not checked, because it has no outage-rate basis. Enter its rate as FOR or EFORd.')
+    expect(linksNotCheckedText([], refused('EAF', 'EUOF'))).toBe('“R0” and “R1” were not checked, because their outage-rate basis is not FOR or EFORd. Enter their rates as one of these.')
+    expect(linksNotCheckedText([], refused('a', 'b', 'c'))).toMatch(/^“R0”, “R1” and “R2” were/)
+    expect(linksNotCheckedText([], refused('a', 'b', 'c', 'd', 'e', 'f'))).toMatch(/^“R0”, “R1”, “R2”, “R3”, “R4” and 1 more were/)
+  })
+
+  it('nothing to name', () => {
+    expect(linksNotCheckedText(undefined, null)).toBeNull()
+    expect(linksNotCheckedText([], [])).toBeNull()
   })
 })
