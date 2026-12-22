@@ -1,5 +1,7 @@
-"""A frequency requirement with two values, one in the project's island settings and one in the campus file
-(microgrid walkthrough, issue 05): the checks held to it are not judged, and say so."""
+"""
+A frequency requirement with two values, one in the project's island settings and one in the campus file
+(microgrid walkthrough, issue 05): the checks held to it are not judged, and say so.
+"""
 
 import json
 

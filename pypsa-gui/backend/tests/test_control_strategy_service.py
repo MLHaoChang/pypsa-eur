@@ -846,7 +846,9 @@ def test_files_that_disagree_on_a_units_control_are_refused(gfl_hub):
     config["units"]["bess"]["control"] = "gfl_pq"
     config["units"]["bess"].pop("qu_points")
     side.write_text(json.dumps(config))
-    _run(gfl_hub)  # the run of these files, so the refusal is not the run being out of date
+    _run(
+        gfl_hub
+    )  # the run of these files, so the refusal is not the run being out of date
     before = side.read_bytes(), (ce.campus_dir(gfl_hub) / ce.CAMPUS_FILE).read_bytes()
     with pytest.raises(HTTPException) as exc:
         cst.apply(gfl_hub)
