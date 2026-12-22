@@ -25,7 +25,7 @@ from harness import job_adapters as ja
 from routers import chat as chat_router
 from services import chat_service, chat_tools
 from services import solve_queue as SQ
-from tests.test_lv11a_job_contract import _start, _stop_all
+from tests.test_lv11a_job_contract import _no_start_time_left, _start, _stop_all  # noqa: F401 -- autouse cleanup
 from tests.test_lv11c_progress_resume import _frames, _get, owned  # noqa: F401
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
 

@@ -235,6 +235,9 @@ class Evidence(BaseModel):
     # A plant with no load (template-e2e 27): the report has no reliability chapters.
     # Not serialised, so every other report's evidence and hash stay byte-equal.
     no_reliability: bool = Field(default=False, exclude=True)
+    # `ReportDocument.figures_format` of a report made from this evidence. Not serialised, so it is
+    # in no hash.
+    figures_format: int | None = Field(default=None, exclude=True)
 
 
 # ── sections ─────────────────────────────────────────────────────────────
@@ -1323,7 +1326,8 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
                      load_growth: dict | None = None, study_chain: dict | None = None,
                      study_assumptions: dict | None = None, dc_load: dict | None = None,
                      time_base: dict | None = None, ram: dict | None = None,
-                     bess_record: dict | None = None, ram_record: dict | None = None) -> Evidence:
+                     bess_record: dict | None = None, ram_record: dict | None = None,
+                     figures_format: int | None = None) -> Evidence:
     """
     Union the adequacy write-up, the EH reference design and the worksheet.
 
@@ -1401,6 +1405,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         tables={**_tables(sections, headline, pipeline, has_eh=has_eh,
                           has_study=has_study), **_chapter_tables(sections), **harness_tables},
         no_reliability=no_reliability,
+        figures_format=figures_format,
     )
 
 
