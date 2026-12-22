@@ -258,6 +258,8 @@ def test_an_unreadable_schedule_beside_a_state_not_run_is_204(client, hub):
         (("a",), {"a": "shown", "b": "not_run"}, False),
         (("a",), {"a": "unreadable", "b": "not_run"}, False),
         (("a", "b"), {"a": "not_run", "b": "shown"}, False),
+        (("a", "b"), {"a": "not_run", "b": "unreadable"}, False),
+        (("a", "b"), {"a": "not_run", "b": "not_run"}, True),
         ((), {"a": "not_run", "b": "not_run"}, False),
     ],
 )
@@ -301,6 +303,8 @@ def test_the_case_table_holds_the_named_cases():
         "a_run_with_no_switchgear",
         "a_run_with_switchgear",
         "no_study_run_reworded",
+        "no_study_run_words_but_out_of_date",
+        "no_study_run_words_with_rows",
     } <= names
 
 

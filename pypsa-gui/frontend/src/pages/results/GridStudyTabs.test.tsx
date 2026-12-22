@@ -244,6 +244,21 @@ describe('Electrical design proves what it displayed (A5.2 S6d)', () => {
     expect(root()).toBeNull()
   })
 
+  it('keeps polling while not run, so a first run that ends shows its results without a remount', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.campusState.mockResolvedValue(hubState(false))
+      mount(<ElectricalDesignTab />)
+      expect(await screen.findByText('Not run yet')).toBeTruthy()
+      api.campusState.mockResolvedValue(hubState(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+      expect(await screen.findByTestId('trafo-GRID_IMPORT')).toBeTruthy()
+      expect(screen.queryByText('Not run yet')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('the stale banner keeps its words from the bound state', async () => {
     api.campusState.mockResolvedValue({ ...hubState(true), stale: true })
     mount(<ElectricalDesignTab />)

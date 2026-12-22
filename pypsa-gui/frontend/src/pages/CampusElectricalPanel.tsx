@@ -83,6 +83,8 @@ import { elapsed, failureLine, stageLabel, stepText, useTick } from './campusRun
 export const CAMPUS_KEY = (name: string) => ['campusElectrical', 'state', name] as const
 /** How often the state is re-read while a run goes on without an answer. */
 export const CAMPUS_RUN_POLL_MS = 1500
+/** Electrical design's poll while its bound view answers 204 (nothing run yet; A5.2 S6d). */
+export const CAMPUS_NOT_RUN_POLL_MS = 5000
 
 function sameSettings(a: CampusSettings | null, b: CampusSettings): boolean {
   if (a == null) return false
@@ -1118,7 +1120,10 @@ function ElectricalDesignBound({ name }: { name: string }) {
   const view = useQuery({
     queryKey: [...CAMPUS_KEY(name), 'displayed', 'electrical_design'], queryFn: displayedResultsApi.electricalDesign,
     retry: false,
-    refetchInterval: q => (runGoing(q.state.data?.data.state) ? CAMPUS_RUN_POLL_MS : false),
+    // While a run goes, and while the view answers 204 (not run): a first run that ends then shows its results
+    // without a remount (GK B (112) #3037 ask 3); the 204 carries no run state, so it polls at the idle pace.
+    refetchInterval: q => (q.state.status === 'success' && q.state.data == null ? CAMPUS_NOT_RUN_POLL_MS
+      : runGoing(q.state.data?.data.state) ? CAMPUS_RUN_POLL_MS : false),
   })
   if (view.isError) {
     return isWrongProjectKind(view.error) ? <NotHub />

@@ -4,27 +4,114 @@
     {
       "name": "no_study_run",
       "shown": false,
-      "schedule": {"rows": [], "assumptions": [], "missing": ["no DC Grid study has run: run it in Campus electrical"], "stale": false}
+      "schedule": {
+        "rows": [],
+        "assumptions": [],
+        "missing": [
+          "no DC Grid study has run: run it in Campus electrical"
+        ],
+        "stale": false
+      }
     },
     {
       "name": "no_study_run_reworded",
       "shown": true,
-      "schedule": {"rows": [], "assumptions": [], "missing": ["the DC Grid study has not run"], "stale": false}
+      "schedule": {
+        "rows": [],
+        "assumptions": [],
+        "missing": [
+          "the DC Grid study has not run"
+        ],
+        "stale": false
+      }
     },
     {
       "name": "a_run_with_no_switchgear",
       "shown": true,
-      "schedule": {"rows": [{"asset": "T1", "kind": "transformer", "rating": 40.0}], "assumptions": [], "missing": [], "stale": false}
+      "schedule": {
+        "rows": [
+          {
+            "asset": "T1",
+            "kind": "transformer",
+            "rating": 40.0
+          }
+        ],
+        "assumptions": [],
+        "missing": [],
+        "stale": false
+      }
     },
     {
       "name": "a_run_with_switchgear",
       "shown": true,
-      "schedule": {"rows": [{"asset": "SWG-B1", "kind": "switchgear", "rating": 25.0}], "assumptions": [], "missing": [], "stale": false}
+      "schedule": {
+        "rows": [
+          {
+            "asset": "SWG-B1",
+            "kind": "switchgear",
+            "rating": 25.0
+          }
+        ],
+        "assumptions": [],
+        "missing": [],
+        "stale": false
+      }
     },
     {
       "name": "a_run_with_nothing_sized_out_of_date",
       "shown": true,
-      "schedule": {"rows": [], "assumptions": [], "missing": [], "stale": true}
+      "schedule": {
+        "rows": [],
+        "assumptions": [],
+        "missing": [],
+        "stale": true
+      }
+    },
+    {
+      "name": "no_study_run_words_but_out_of_date",
+      "shown": true,
+      "schedule": {
+        "rows": [],
+        "assumptions": [],
+        "missing": [
+          "no DC Grid study has run: run it in Campus electrical"
+        ],
+        "stale": true
+      }
+    },
+    {
+      "name": "no_study_run_words_with_rows",
+      "shown": true,
+      "schedule": {
+        "rows": [
+          {
+            "asset": "SWG-B1",
+            "kind": "switchgear",
+            "rating": 25.0
+          }
+        ],
+        "assumptions": [],
+        "missing": [
+          "no DC Grid study has run: run it in Campus electrical"
+        ],
+        "stale": false
+      }
+    },
+    {
+      "name": "no_study_run_words_with_assumptions",
+      "shown": true,
+      "schedule": {
+        "rows": [],
+        "assumptions": [
+          {
+            "text": "assumed"
+          }
+        ],
+        "missing": [
+          "no DC Grid study has run: run it in Campus electrical"
+        ],
+        "stale": false
+      }
     }
   ]
 }
