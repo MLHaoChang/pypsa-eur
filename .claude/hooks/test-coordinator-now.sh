@@ -14,5 +14,7 @@ want "summary instructions" "$(echo '{}' | "$hook" precompact)" "Keep word for w
 head -c 20000 /dev/zero | tr '\0' x >"$HOME/.claude-coordinator-now.md"
 out=$(echo '{}' | "$hook"); want "says it was cut" "$out" "CUT at 9,000"
 ((${#out} < 10000)) || { echo "FAIL: ${#out} characters is over the cap"; fail=1; }
+{ printf x; for _ in {1..6000}; do printf '·'; done; } >"$HOME/.claude-coordinator-now.md"
+echo '{}' | "$hook" | iconv -f utf-8 -t utf-8 >/dev/null 2>&1 || { echo "FAIL: the cut left half a character"; fail=1; }
 ((fail)) && exit 1
 echo "all passed"

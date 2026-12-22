@@ -634,6 +634,51 @@ def test_an_ok_from_the_other_two_reviewers_must_be_on_the_head(
     assert res.returncode == 0, res.stdout + res.stderr
 
 
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "**SECURITY NOT OK @{sha}**: fix it",
+        "## SECURITY NOT OK @{sha}: fix it",
+        "Security NOT OK @{sha}: fix it",
+        "SECURITY NOT OK {sha}: fix it",
+        "SECURITY: NOT OK @{sha}: fix it",
+        "SECURITY (9) **NOT-OK** @{sha}",
+        "> - `SECURITY` review of {sha}: the verdict stays not ok",
+    ],
+)
+def test_a_not_ok_that_does_not_parse_blocks_until_an_ok(
+    repos, template_script, line, template
+):
+    remote, clone = repos
+    head = publish_pr(remote, {"docs/x.md": "x\n"})
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = kw if template else {}
+    line = line.format(sha=head)
+    res = run(clone, comments=[line], **kw)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "SECURITY NOT OK" in res.stdout.split("RESULT: blocked")[1]
+    assert f"unreadable NOT OK by mlhaochang: {line[:80]}" in res.stderr
+    res = run(clone, comments=[line, f"SECURITY OK @{head}: fine"], **kw)
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Re GK NOT OK @{sha}: fixed",
+        "Security OK {sha}: my NOT OK is met",
+        "All asks are fixed\n\nSECURITY NOT OK was on the old head",
+        "UX copy is not okay yet",
+    ],
+)
+def test_a_comment_that_is_no_verdict_does_not_block(repos, body):
+    remote, clone = repos
+    head = publish_pr(remote, {"docs/x.md": "x\n"})
+    res = run(clone, comments=[body.format(sha=head)])
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
 def test_a_not_ok_on_the_second_page_of_comments_blocks(repos):
     remote, clone = repos
     head = publish_pr(remote, {"docs/x.md": "x\n"})

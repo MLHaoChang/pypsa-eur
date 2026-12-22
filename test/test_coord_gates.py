@@ -91,17 +91,27 @@ def test_a_renamed_file_counts_under_both_names():
 
 
 def test_ci():
-    assert ci_state(GREEN) == "ok"
-    assert ci_state([]) == "running"
-    assert ci_state(GREEN[:1]) == "running"  # later stages not created yet
-    assert ci_state([*GREEN, ("in_progress", None, "Lint")]) == "running"
+    def ci(*rows):
+        return ci_state([(*row, i) for i, row in enumerate(rows)])
+
+    assert ci(*GREEN) == "ok"
+    assert ci() == "running"
+    assert ci(GREEN[0]) == "running"  # later stages not created yet
+    assert ci(*GREEN, ("in_progress", None, "Lint")) == "running"
     unrun = [
         ("completed", "skipped", n) if "shard" in n else (a, b, n) for a, b, n in GREEN
     ]
-    assert ci_state(unrun) == "running"  # a green name whose shards were skipped
+    assert ci(*unrun) == "running"  # a green name whose shards were skipped
     red = ("completed", "failure", "Lint")
-    assert ci_state([*GREEN, red]) == "failed: Lint"
-    assert ci_state([*GREEN, red, ("completed", "success", "Lint")]) == "ok"
+    assert ci(*GREEN, red) == "failed: Lint"
+    assert ci(*GREEN, red, ("completed", "success", "Lint")) == "ok"
+    assert ci(*GREEN, ("completed", "neutral", "Lint")) == "failed: Lint"  # as premerge
+
+
+def test_the_newest_run_of_a_check_counts_in_any_order():
+    rows = [(*row, i) for i, row in enumerate(GREEN)]
+    red, ok = ("completed", "failure", "Lint", 98), ("completed", "success", "Lint", 99)
+    assert ci_state([ok, *rows, red]) == "ok"
 
 
 def test_verdicts_reads_all_four_reviews():
@@ -109,3 +119,9 @@ def test_verdicts_reads_all_four_reviews():
     comments = [json.dumps({"login": "x", "body": f"{t} @{HEAD}: y"}) for t in lines]
     assert [f"{w} {v}" for w, v, _ in verdicts(comments, ["X"])] == lines
     assert list(verdicts(comments, ["someone-else"])) == []
+
+
+def test_a_not_ok_that_does_not_parse_puts_the_reviewer_up():
+    comments = [json.dumps({"login": "x", "body": "## SECURITY NOT OK"})]
+    states = review_states(verdicts(comments, ["x"]), HEAD)
+    assert states["SECURITY"] == "old NOT OK"

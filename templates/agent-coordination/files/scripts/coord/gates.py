@@ -39,7 +39,7 @@ SCREEN = re.compile(r"^pypsa-gui/frontend/src/")
 TEST = re.compile(
     r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$|\.test\.tsx?$"
 )
-GOOD = ("success", "skipped", "neutral")
+GOOD = ("success", "skipped")  # as premerge.sh
 
 
 def review_states(markers, head):
@@ -52,8 +52,8 @@ def review_states(markers, head):
 
 
 def ci_state(runs):
-    """``runs``: (status, conclusion, name), the newest run of a name last."""
-    latest = {name: (status, conclusion) for status, conclusion, name in runs}
+    """``runs``: (status, conclusion, name, id); the newest run of a name counts."""
+    latest = {n: (s, c) for s, c, n, _ in sorted(runs, key=lambda r: r[3])}
     failed = [n for n, (s, c) in latest.items() if s == "completed" and c not in GOOD]
     if failed:
         return "failed: " + ", ".join(sorted(failed))
@@ -121,16 +121,15 @@ def read(pr):
         for c in pages(f"{base}/issues/{number}/comments")
     ]
     runs = pages(f"{base}/commits/{head}/check-runs", "check_runs")
-    runs.sort(key=lambda r: r["id"])
     configured = os.environ.get("PREMERGE_REVIEWER_LOGINS")
     # Without a list, only the repository owner's comments count as verdicts.
     logins = (
         set(configured.split())
-        if configured
+        if configured is not None
         else {pr["base"]["repo"]["owner"]["login"]}
     )
     states = review_states(verdicts(comments, logins), head)
-    ci = ci_state((r["status"], r["conclusion"], r["name"]) for r in runs)
+    ci = ci_state((r["status"], r["conclusion"], r["name"], r["id"]) for r in runs)
     return head, states, ci, needs(files, states, ci)
 
 

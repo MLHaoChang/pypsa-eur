@@ -34,8 +34,8 @@ from pathlib import Path
 
 ARCHIVED = {"SESSION_STATUS_ARCHIVED", "archived"}
 ROTATE_TOKENS = 300_000
-# A board row's closing status; "waits for a new head, not to archive" is not one.
-TO_ARCHIVE = re.compile(r"(?<!not )\bto archive\W*$", re.IGNORECASE)
+# A row's closing status, as its own phrase; "not yet to archive" is not one.
+TO_ARCHIVE = re.compile(r"(?:^|[·,;:(—–])\s*to archive[\s.)*]*$", re.IGNORECASE)
 
 
 def strip_prefix(value, prefix):

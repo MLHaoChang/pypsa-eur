@@ -64,11 +64,37 @@ def test_a_live_board_row_keeps_a_session_and_an_archive_row_does_not():
 
 
 @pytest.mark.parametrize(
-    "doing", ["waits for new head, not to archive", "to archive once #30 merges"]
+    "doing",
+    [
+        "waits for new head, not to archive",
+        "to archive once #30 merges",
+        "not yet to archive",
+        "not ready to archive",
+        "never to archive",
+        "nothing to archive",
+        "done; ok to archive?",
+        "done; to archive?",
+        "owner decides whether to archive",
+    ],
 )
 def test_only_a_closing_to_archive_ends_a_row(doing):
+    assert not cleanup.TO_ARCHIVE.search(doing)
     row = {"board": "sessions", "session": "s1", "doing": doing}
     assert cleanup.live_rows({"rows": [row]}) == {"s1"}
+
+
+@pytest.mark.parametrize(
+    "doing",
+    [
+        "to archive",
+        "Build · x, to archive.",
+        "x (#11 merged; to archive)",
+        "x · To archive",
+    ],
+)
+def test_a_closing_to_archive_ends_a_row(doing):
+    row = {"board": "sessions", "session": "s1", "doing": doing}
+    assert cleanup.live_rows({"rows": [row]}) == set()
 
 
 @pytest.mark.parametrize(
