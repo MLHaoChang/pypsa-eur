@@ -16,7 +16,6 @@ import numpy as np
 from harness import profile_common as common
 
 PROFILE = "site-import/1"
-AT_LIMIT = 0.999  # the tab's share of the connection that counts as "at the limit"
 REFUSALS = frozenset({"network_scope_required", "load_shape_not_established", "unsupported_snapshot_scope"})
 METRICS = {
     "grid_import_energy": {
@@ -119,6 +118,8 @@ def source(ctx, entity):
 
 
 def calculate(raw, scope):
+    from services.results.load_shape import at_import_limit, import_limit
+
     if raw.get("version") != 1 or raw.get("profile") != PROFILE or raw["entity_id"] != scope["entity_id"]:
         raise ValueError("site_import_source_identity")
     a, b = common.window(raw["index"], scope)
@@ -151,34 +152,15 @@ def calculate(raw, scope):
             available["export_energy"] = math.fsum((export_mw * w)[rows])
         else:
             reasons["export_energy"] = "no_grid_connection"
-        limit = _limit(raw["connection"], T)
+        limit = import_limit(raw["connection"], T)
         if not grid:
             reasons["hours_at_import_limit"] = "no_grid_connection"
         elif limit is None:
             reasons["hours_at_import_limit"] = "no_import_connection"
         else:
-            at = (limit > 0) & (import_mw >= AT_LIMIT * limit)
+            at = at_import_limit(import_mw, limit)
             available["hours_at_import_limit"] = math.fsum((w * at)[rows])
     return common.facts_and_slots(scope, METRICS, available, reasons, b - a + 1)
-
-
-def _limit(connection, T):
-    """MW per snapshot of the grid_import Links, or None without one, unreadable, or
-    never above zero (the tab's `_import_capacity` shows no connection then)."""
-    if not connection:
-        return None
-    total = np.zeros(T)
-    for link in connection:
-        cap, pu = link["p_nom_opt"], np.asarray(link["p_max_pu"], dtype=float)
-        if cap is None or cap < 0 or len(pu) != T or not np.isfinite(pu).all():
-            return None
-        mw = cap * pu
-        if (schedule := link.get("schedule_mw")) is not None:
-            if len(schedule) != T:
-                return None
-            mw = np.minimum(mw, [math.inf if v is None else max(v, 0.0) for v in schedule])
-        total += mw
-    return total if (total > 0).any() else None
 
 
 def notes(raw):
@@ -187,5 +169,5 @@ def notes(raw):
         lines.append("The import limit is the optimised capacity times the maximum loading factor in each time step"
                      + (", or the connection schedule where that is lower. "
                         if any("schedule_mw" in c for c in raw["connection"]) else ". ") +
-                     "The tab's week view flags against the optimised capacity alone.")
+                     "The tab's week view flags against the same limit.")
     return lines

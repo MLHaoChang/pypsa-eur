@@ -176,6 +176,58 @@ def _import_capacity(n) -> float | None:
     return cap if cap > 0 else None
 
 
+def import_limit(connection: list[dict], T: int) -> np.ndarray | None:
+    """The grid connection's limit in MW per snapshot: over its Links, the solved size times ``p_max_pu``, held to the
+    connection schedule (``schedule_mw``, None in an hour it does not limit). None without a Link, unreadable, or
+    never above zero. The one rule of this tab and of the checked site-import figures."""
+    if not connection:
+        return None
+    total = np.zeros(T)
+    for link in connection:
+        cap, pu = link["p_nom_opt"], np.asarray(link["p_max_pu"], dtype=float)
+        if cap is None or not cap >= 0 or len(pu) != T or not np.isfinite(pu).all():
+            return None
+        mw = cap * pu
+        if (schedule := link.get("schedule_mw")) is not None:
+            if len(schedule) != T:
+                return None
+            e = np.array([np.nan if v is None else v for v in schedule], dtype=float)
+            mw = np.where(np.isfinite(e), np.minimum(mw, np.clip(e, 0.0, None)), mw)
+        total += mw
+    return total if (total > 0).any() else None
+
+
+def at_import_limit(import_mw: np.ndarray, limit: np.ndarray) -> np.ndarray:
+    """The snapshots whose import counts as at the limit."""
+    return (limit > 0) & (import_mw >= AT_LIMIT * limit)
+
+
+def _import_limit(n, mask) -> np.ndarray | None:
+    from services.adequacy.energization import energization_mw
+
+    links = n.links
+    if "eh_role" not in links.columns:
+        return None
+    rows = list(links.index[links["eh_role"].astype(str) == "grid_import"])
+    col = "p_nom_opt" if "p_nom_opt" in links.columns else "p_nom"
+    pu = n.get_switchable_as_dense("Link", "p_max_pu")
+    connection = []
+    for name in rows:
+        e = energization_mw(n, name)
+        connection.append({"p_nom_opt": float(links.at[name, col]), "p_max_pu": pu[name].to_numpy()[mask],
+                           **({} if e is None else {"schedule_mw": e[mask]})})
+    return import_limit(connection, int(np.count_nonzero(mask)))
+
+
+def _limit_words(limit: np.ndarray, cap: float | None) -> str:
+    lo, hi = float(limit.min()), float(limit.max())
+    if hi - lo > 1e-9 * max(hi, 1.0):
+        return f"grid import at the connection's limit in the hour, {lo:g} to {hi:g} MW"
+    if cap and abs(hi - cap) <= 1e-9 * cap:
+        return f"grid import at {cap:g} MW connection"
+    return f"grid import at the connection's limit, {hi:g} MW"
+
+
 def _strip(s: dict[str, Any], sl=None) -> dict[str, Any]:
     """The JSON form of a series: `mw` list (rounded), not the private array."""
     if s["status"] != "ok":
@@ -220,7 +272,7 @@ def _weeks(stamps) -> list[dict[str, Any]]:
     return out
 
 
-def _week_view(series, stamps, week, import_cap) -> dict[str, Any]:
+def _week_view(series, stamps, week, import_cap, limit) -> dict[str, Any]:
     if stamps is None:
         return _unavailable("the snapshots carry no timestamps")
     weeks = _weeks(stamps)
@@ -235,9 +287,9 @@ def _week_view(series, stamps, week, import_cap) -> dict[str, Any]:
     if uns["status"] == "ok":
         basis.append("unserved load")
         flagged += [i for i in range(w["to"] - w["from"] + 1) if uns["_mw"][sl][i] > 1e-6]
-    if grid_mw is not None and import_cap:
-        basis.append(f"grid import at {import_cap:g} MW connection")
-        flagged += [i for i in range(w["to"] - w["from"] + 1) if grid_mw[sl][i] >= AT_LIMIT * import_cap]
+    if grid_mw is not None and limit is not None:
+        basis.append(_limit_words(limit[sl], import_cap))
+        flagged += [int(i) for i in np.flatnonzero(at_import_limit(grid_mw[sl], limit[sl]))]
     return _ok(weeks=weeks, selected=k, index=[str(t) for t in stamps[sl]],
                series={name: _strip(series[name], sl) for name in SERIES_ORDER},
                flagged=sorted(set(flagged)), flag_basis=basis,
@@ -340,7 +392,7 @@ def load_shape(n, period=None, window: tuple[int, int] | None = None, week: int 
                    "end": str(stamps[hi]) if stamps is not None and 0 <= hi < T else None},
         "series_status": {k: {kk: vv for kk, vv in series[k].items() if kk != "_mw"} for k in series},
         "heatmaps": _heatmap(series, stamps, win),
-        "week": _week_view(series, stamps, week, cap),
+        "week": _week_view(series, stamps, week, cap, _import_limit(n, mask)),
         "monthly": _monthly(series, stamps, R["wg"], exc),
         "annual": [_annual_row(n, p, result_df, lost_load) for p in periods],
         "rule": "MW per snapshot; energy = MW × generators weighting, per modelled year.",

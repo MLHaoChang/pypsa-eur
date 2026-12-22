@@ -541,16 +541,18 @@ class _PeriodView:
             return df
         keep = active_mask(self._n, comp, label).reindex(df.index).fillna(False)
         keep = keep.astype(bool)
-        if attr is None or not isinstance(label, int):
+        staged = isinstance(label, int)
+        if attr is None or not (staged or comp == "links"):
             return df[keep]
-        caps = period_capacities(self._n, comp, cls, attr, label)
+        # One period: every size is its row's own, and only a schedule caps it.
+        caps = period_capacities(self._n, comp, cls, attr, label) if staged else {}
         # A vintage outlives its parent row, so a built one keeps the row.
         for name, mw in caps.items():
             keep[name] = keep[name] or mw > 0.0
         df = df[keep].copy()
         # After the rows are settled: a schedule caps a link, never revives it.
         if comp == "links":
-            caps = self._energized(df, caps, label)
+            caps = self._energized(df, caps, label if staged else "all")
         for name, mw in caps.items():
             if name in df.index:
                 # Read back as given by ``solved_capacity`` and the branch rule.
@@ -558,9 +560,10 @@ class _PeriodView:
                 df.loc[name, f"{attr}_extendable"] = True
         return df
 
-    def _energized(self, df, caps: dict, label: int) -> dict:
+    def _energized(self, df, caps: dict, label: int | str) -> dict:
         """``caps`` with each scheduled link of ``df`` at no more than the
-        least MW its connection is energized for in the period."""
+        least MW its connection is energized for in the period (``"all"``:
+        a network with one period)."""
         from services.adequacy.copt import solved_capacity
         from services.adequacy.energization import (
             energized_links,

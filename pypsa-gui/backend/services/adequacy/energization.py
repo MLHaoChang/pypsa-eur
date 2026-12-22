@@ -197,10 +197,10 @@ def add_schedule_duals(n) -> None:
         if name not in m.constraints or "dual" not in m.constraints[name]:
             continue
         dual = m.constraints[name].dual.to_series()
+        # On the Link alone: its steps' outputs are summed onto it when they are merged back.
         mu = n.links_t.mu_upper
-        for member in [link, *_steps(n, link)]:
-            old = mu[member] if member in mu.columns else pd.Series(0.0, index=n.snapshots)
-            n.links_t.mu_upper[member] = old.reindex(n.snapshots).add(dual.reindex(n.snapshots), fill_value=0.0)
+        old = mu[link] if link in mu.columns else pd.Series(0.0, index=n.snapshots)
+        n.links_t.mu_upper[link] = old.reindex(n.snapshots).add(dual.reindex(n.snapshots), fill_value=0.0)
 
 
 def wrap_lp(network, user_fn):

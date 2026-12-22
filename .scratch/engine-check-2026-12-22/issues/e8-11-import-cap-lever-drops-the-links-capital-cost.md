@@ -37,3 +37,13 @@ Built, 22 December 2026. A link the solve sizes stays extendable, `p_nom_max` at
 - Condition 8: the code does not tell the two apart and need not. PyPSA takes the annual cost of the entered `p_nom` off the objective of every cap and of the base alike, so no difference between them depends on it.
 
 Not covered: a fixed link under a firm agreement with a connection fee. The agreement makes it extendable inside the solve, after the lever set its `p_nom` to the cap, so a capital cost entered on the link itself is taken off at the cap.
+
+The gatekeeper on a fixed link under a firm agreement with a connection fee, GK A2 (10), 22 December 2026: run it on master and on this branch; the same error on both is its own issue, named in the PR body as the exception to condition 6. Run (link entered at 100 MW, 50,000 EUR/MW a year, fee 5,000 EUR/MW a year, caps 0, 40, 80 MW):
+
+| | 0 MW | 40 MW | 80 MW |
+|---|---|---|---|
+| fixed, PR 1's head (`levers.py` as on master) and this branch | 73,840,000 | 68,528,000 | 58,216,000 |
+| counted right | 73,840,000 | 65,528,000 | 57,216,000 |
+| extendable, this branch | 73,840,000 | 65,528,000 | 57,216,000 |
+
+Same on both, so its own issue, still to file.

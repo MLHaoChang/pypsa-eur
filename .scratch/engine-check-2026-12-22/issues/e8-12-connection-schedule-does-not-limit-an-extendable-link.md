@@ -44,3 +44,11 @@ Built, 22 December 2026:
 - `test_every_solve_call_of_the_app_is_listed` lists every solve call and fails on a new one.
 
 Left as they are, for the gatekeeper: `flow_service._import_limits` reads the entered size, and the flow shows the schedule beside it; `load_shape` flags against the capacity alone, as its note says; `plausibility._links` checks a looser limit, so it raises no false finding; `rbd` credits a grid import at its full size, with a schedule or without, for a fixed link too; `pcs_statcom._check` bounds the reach from above.
+
+The gatekeeper's rulings, GK A2 (10), 22 December 2026 (services diff read in part, not a review):
+
+- RBD: cap at the schedule. #3080 does it per period for a staged project (`rbd._PeriodView._energized`); extend that one function to the flat axis, no second cap. PR 2 merges after #3080. Staged projects keep the least per period. Data centre template: 0.994487 as shipped and, wrongly, with a 1 MW schedule; 0.879769 with a 1 MW link, which the 1 MW schedule must give. Also tested: a flat project without a schedule byte-equal; a sized link solved above the schedule. The PR body names the changed result for fixed links.
+- `load_shape` takes the smaller limit, one shared limit per hour with site-import; changed flags named in the body; UX sees the basis sentence. Test: both views give the same hours, with a 30 MW schedule under a larger size and with a `p_max_pu` series.
+- `plausibility._links` takes it, parent and steps together. A schedule edited after the solve must not read as a solver error. Killing test: 40 MW on a 30 MW schedule and a 100 MW size is found.
+- `flow_service._import_limits`, `pcs_statcom._check`, `profile_gen._bus_sink_mw`: leave. The body lists every reader with "takes it" or the reason.
+- Own issue, rank A, to file: the diagram ignores `p_max_pu`. Import closed (`p_max_pu` 0) still reads 0.994487; without the link 0.879775. The shipped microgrids give the same figure with and without their closed tie.

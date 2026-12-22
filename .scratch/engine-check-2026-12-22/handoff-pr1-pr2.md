@@ -3,37 +3,32 @@
 
 # Hand-off: sizing loop PR 1 (E8-01 to E8-04) and PR 2 (E8-11, E8-12)
 
-Delete this file and `pr1-body-draft.md` before PR 2 opens. Both are only on PR 2's branch, so PR 1 can open as it is.
+Delete this file, `pr1-body-draft.md` and `pr1-affected-tests-partial.txt` before PR 2 opens. They are only on PR 2's branch.
 
-## PR 1: branch `claude/sizing-loop-transformer-cost`, pushed, no PR, no OKs
+Reviewers: GK A2 (10) session_01G7qCuiTQdyXcnwu6zvHd6u; second pass (13) session_01G7qCuke7dA6VAMsKM68PT5; UX (64) and Security (14) as in the brief.
 
-Done in this session:
-- No conflict: master 05ac647b is the merge base.
-- Fixed: the refusal "None of the transformer sizes ..." came with the prefix "The comparison cannot run:", so the form never showed its link to the field. New `TransformerSizesRefusal`; a test goes through the route.
-- New shots, seven `.small` files, light, dark and Guided (the comparison opens there). `shoot.mjs` runs clean.
-- Mutants, `sizing_loop.py`: 24, 20 killed, 4 survived. Two only move a 1e-9 tolerance (line 269). The other two dropped `round` and `cuts` from the final row (line 333); a check for both was added after the run and passes, the mutants were not run again.
+## PR 1: branch `claude/sizing-loop-transformer-cost` @213294de, unchanged this session, no PR, no OKs
+
+- Affected tests, four jobs: `pr1-affected-tests-partial.txt` lists the files done, all passed. About one file a minute on this machine, with mutants beside them. The run dies with the session.
+- Mutants: `intent_table.py` 9, 6 killed; the 3 survivors drop an `or []` / `or {}` fallback. `sizing_loop.py`: 17 of 24 seen this session, 16 killed, 1 survivor (`<` to `<=` beside a 1e-9 tolerance); the two on the final row (line 333) are not re-run yet.
+- Not run: `sizing_loop_runner.py`, `energization.py` (their test file takes over 4 minutes a run: use a temporary, uncommitted test module that imports only the tests PR 1 added), `chosen_sheet.py`, `campus_electrical_service.py`, `routers/compare.py`.
+- Run mutants in a separate worktree: they edit the source, and the stop hook then asks to commit it. Never commit that.
+- Left: rest of the affected tests, `--shuffle`, `prepush.sh`, `@@TESTED@@` and the session id in the body draft, open the PR, ask for reviews (Security for C7). Tell UX: `reduce` is not a field on the form, so the "turn on ..." sentence is left out.
+
+## PR 2: branch `claude/schedule-limits-extendable-link`, stacked on PR 1, with #3080's head 7ac3a340 merged in; no PR
+
+Rulings and results are in the Comments of issues E8-11 and E8-12. E8-11 is built and tested. Release note written.
+
+The last commit is WIP and **untested**, written after the rulings:
+- `rbd._PeriodView`: the flat axis takes the schedule too (key "all").
+- `load_shape.import_limit` and `at_import_limit`, shared with `harness/site_import_calculations.py`; the basis sentence names the limit that holds.
+- `energization.add_schedule_duals`: the shadow price goes on the link alone. Its steps' outputs are summed onto it afterwards, so it was counted once per step as well.
 
 Left:
-1. Affected tests: 23 of 161 files had finished, all passed; the run died with the session. Run `scripts/coord/affected-tests.py --jobs 3` in a separate worktree with `pypsa-gui/frontend/node_modules` linked in (without it the parity test skips one test), about 45 min; then `--shuffle`. Commit the summary.
-2. Mutants, with full repo paths for the target: `python3 scripts/coord/mutants.py pypsa-gui/backend/services/adequacy/sizing_loop_runner.py pypsa-gui/backend/tests/test_sizing_loop_runner.py`; energization.py (test_sizing_loop_runner.py); chosen_sheet.py and campus_electrical_service.py (test_campus_control_settings_sheet.py); intent_table.py (test_intent_table.py); routers/compare.py (test_intent_comparison_dc_template.py).
-3. `scripts/coord/prepush.sh`, not run yet. Fill `@@TESTED@@` in `pr1-body-draft.md`, put the new session's id in it, open the PR, ask for the reviews (Security for C7).
-4. Tell UX: `reduce` is not a field on the form, so the "turn on ..." sentence is left out.
-
-## PR 2: branch `claude/schedule-limits-extendable-link`, stacked on PR 1, WIP
-
-The gatekeeper's GO and its conditions 1 to 8 are in the Comments of issues E8-11 and E8-12. "Links built in steps" (session_01G7qCukPrsSUyDMm7FiuCUK) changes none of these files and adds no row; its case, the steps `<link>@<year>`, is built and tested.
-
-E8-12, built: `energization.schedule_rows` (one row per hour, link plus steps <= E), chained in `build_lp_chain`; by hand in `island_study` and `_verify_feasible`; the contingency dispatch's own import variable; the carbon-free hint; the row's shadow price goes to `links_t.mu_upper`, before the objective rescale. PR 1's `sizes` argument is removed.
-Tests: `test_energization_extendable.py` and `test_energization.py`, 37 passed; 14 of the new ones fail on the old engine. **Not run since the change: every other test file**, the sizing loop's included.
-
-E8-12, left:
-- Condition 1: `apply_energization` is undone after the solve, so readers of the saved network never saw the schedule in `p_max_pu`; most use `capped_mw`. Read in the code, not tested: finance_case 1586, flow_service `_import_limits` (entered `p_nom`, no schedule), mc.py 312 and 381, rbd.py 547, eh_setup.py 96, plausibility.py 354, profile_gen/apply.py 1093, pcs_statcom.py 152. The reliability import test (30 MW schedule, larger solved size) is not written.
-- Condition 4: a guard or list of the solve calls. `island_survival` fixes every size first, so it stays on the `p_max_pu` path; it needs its own test. `operational.py`, `operational_gap.py` and `process_uc.py` 505 were not checked.
-- A firm agreement with a connection fee, the loop before the freeze with the reduced year off, and SCLOPF have no test yet. `test_a_rolling_run_...` uses a fixed link.
-- The rolling and myopic paths rebuild `mu_upper` per window: only the full solve's dual is tested.
-
-E8-11: not started. The lever is `levers.py` `apply_lever_scenario("import_cap")`; `rated` in `compare_lever_scenarios` reads the entered `p_nom`.
-Then: release note, mutants, mp-code-review, prepush, PR after PR 1 is on master.
+1. Tests for those three (figures in the rulings; the dual of a link with steps equals a fixed link's), then the existing tests of rbd, load shape, site import and energization.
+2. `plausibility._links`: not started. A step's flow is already summed onto the parent's `p0`, so parent and steps are held together by comparing that. The rule skips an extendable link on a staged project, so the schedule needs its own check there. Idea for an edited schedule: the route already refuses when `solve_freshness` says inputs changed (the schedule is in the fingerprint); pass `evaluate` whether they are known unchanged, and report "not evaluated" when they are not known.
+3. File the two issues named in the rulings; add the changed import-limit flags and RBD figures to the release note.
+4. All affected tests, mutants, mp-code-review, prepush, PR body with the list of readers. Opens after PR 1 is on master, merges after #3080.
 
 ## PR 3
 
