@@ -1307,9 +1307,11 @@ class PyPSAService:
         return evicted
 
     @staticmethod
-    def _save_evicted_ctx(victim_id: str, victim_ctx: ProjectContext) -> None:
+    def _save_evicted_ctx(victim_id: str, victim_ctx: ProjectContext) -> bool:
         """
         Best-effort persist a just-detached eviction victim to disk.
+
+        False when the save failed; an eviction goes on, a load refuses.
 
         Skips unbound (`loaded_project is None`) or empty (no buses) contexts —
         nothing on-disk to protect. Wraps `_save_context` in try/except so a save
@@ -1328,7 +1330,7 @@ class PyPSAService:
         pypsa_service -> chat_service -> pypsa_service cycle.
         """
         if victim_ctx.loaded_project is None or victim_ctx.network.buses.empty:
-            return
+            return True
         try:
             import pathlib
 
@@ -1364,6 +1366,8 @@ class PyPSAService:
                 "eviction: failed to save victim %r before drop; its in-memory "
                 "edits are lost but the registry cap is enforced", victim_id,
             )
+            return False
+        return True
 
     @classmethod
     def get_context(cls, project_id: str) -> ProjectContext | None:

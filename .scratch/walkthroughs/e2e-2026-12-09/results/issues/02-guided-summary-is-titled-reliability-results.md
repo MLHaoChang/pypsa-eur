@@ -1,6 +1,6 @@
 # Guided Results > Summary is titled 'Reliability results: Adequacy and failure-mode (FMEA) risk results'
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present)
 Severity: minor
 Area: results (e2e walkthrough 2026-12-09)
 
