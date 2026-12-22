@@ -161,7 +161,7 @@ describe('chapterTiles', () => {
     let t = byId({ ...NONE, grid: { campus, notHub: false, count: null, countRead: 'reading' } })
     expect(t.grid_plan).toMatchObject({ state: 'running', reason: 'Reading the grid-check results…' })
     t = byId({ ...NONE, grid: { campus, notHub: false, count: null, countRead: 'failed' } })
-    expect(t.grid_plan).toMatchObject({ state: 'unavailable' })
+    expect(t.grid_plan).toMatchObject({ state: 'read_failed' })
     expect(t.grid_plan.reason).toContain('could not be read')
   })
 
@@ -180,7 +180,7 @@ describe('chapterTiles', () => {
     t = byId({ ...NONE, grid: { campus: null, notHub: false, count: count({ state: 'not_run', judged: null, pass: null }) } })
     expect(t.grid_plan).toMatchObject({ state: 'not_run', open: { panel: 'campusStudy' } })
     t = byId({ ...NONE, grid: { campus: null, notHub: false, count: count({ state: 'unreadable', judged: null, pass: null }) } })
-    expect(t.grid_plan).toMatchObject({ state: 'unavailable', value: '' })
+    expect(t.grid_plan).toMatchObject({ state: 'read_failed', value: '' })
     t = byId({ ...NONE, grid: { campus: null, notHub: true } })
     expect(t.grid_plan.state).toBe('not_applicable')
   })

@@ -7,7 +7,7 @@ import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
-import { certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
+import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
 import { headline, riskName } from '../headline'
@@ -128,14 +128,10 @@ function horizonYearsOf(report: ReturnType<typeof useHubReport>): number | null 
   return typeof h === 'number' ? h : null
 }
 
-/** The study's likely range for the shortfall in h/yr, when it gave one: `certification.lole_ci` is in hours
- *  over the modelled horizon, and the figure it sits beside is per year. */
+/** The study's likely range for the shortfall in h/yr: `certification.lole_ci` covers the whole
+ *  horizon, so it is converted as the headline figure is. */
 export function loleCi(report: ReturnType<typeof useHubReport>): [number, number] | null {
-  const ci = (report?.sections?.certification?.payload as { lole_ci?: unknown } | undefined)?.lole_ci
-  const years = horizonYearsOf(report) ?? 1
-  if (!(years > 0)) return null
-  return Array.isArray(ci) && ci.length === 2 && ci.every(v => typeof v === 'number' && Number.isFinite(v))
-    ? [(ci[0] as number) / years, (ci[1] as number) / years] : null
+  return report ? certificationHeadline(report)?.ci ?? null : null
 }
 
 export function ResultsCard() {

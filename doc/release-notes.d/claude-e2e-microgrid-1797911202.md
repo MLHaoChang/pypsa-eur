@@ -1,1 +1,1 @@
-* PyPSA Studio: an island or plant no longer reports read errors for data-centre checks, the Expert summary leads with a failed reliability verdict, the shortfall range is per year in staged projects, and the grid-check and tax lines say what is really missing.
+* PyPSA Studio: an island or plant no longer reports read errors for data-centre checks, page reads wait briefly for one another instead of answering that the network is being changed, and the capital-cost, grid-check and tax lines say what they really show.

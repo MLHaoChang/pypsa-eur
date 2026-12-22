@@ -2,7 +2,7 @@
 // tabs use, links each to its tab, and never shows an absent quantity as
 // zero (no VoLL: "not modelled"; no cap, margin or target: no "met").
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { ResultsFilterProvider } from './filterContext'
@@ -397,35 +397,59 @@ describe('the Summary card rows (W10 R1)', () => {
     renderTab()
     const rows = await screen.findByTestId('summary-card-rows')
     await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
-      .toContain('0.6 h/yr, from the earlier solve'))
+      .toContain('0.6 h/yr, goal 3 h/yr, from the earlier solve'))
     expect(within(rows).getByTestId('summary-row-reliability').textContent).not.toContain('No reliability result yet')
   })
 
-  // E2E microgrid 2026-12-22: Expert read "0 MWh unserved of 27.67 MWh allowed" for a run Guided called not certified.
-  it('a study that failed its goal leads the reliability row, before the solve\'s met energy target', async () => {
+  // Expert audit 01: the solve's unserved energy never hides the study's verdict.
+  const CAP = { target: { system: { achieved_ens_mwh: 0, cap_mwh: 382.44 } } }
+  const row = async (verdict: string | null, { served, adequacy = CAP }: { served?: unknown; adequacy?: unknown } = {}) => {
     flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
-    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'off_grid', report: null, edited_since_study: false })
-    api.getEhReview.mockResolvedValue({ status: 'ok', stale: false,
-      summary: { verdict: 'fail', certified: false, mc_lole_h_per_year: 87.6, target_lole_h: 3 } })
-    api.getAdequacy.mockResolvedValue({ engine: 'lp_proxy', target: { energy_target_set: true, binding: 'voll', zones: [],
-      system: { cap_mwh: 27.67, achieved_ens_mwh: 0, achieved_shed_hours: 0, by_period: [] } }, metrics: {} })
+    api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 7.7e6, solve_time: 3.4, dispatch: 'none' })
+    if (served instanceof Error) api.getObjectiveDecomposition.mockRejectedValue(served)
+    else api.getObjectiveDecomposition.mockReturnValue(served === 'pending' ? new Promise(() => {})
+      : Promise.resolve(served === undefined ? { served_from: 'live' } : served))
+    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: false })
+    api.getEhReview.mockResolvedValue({ status: 'ok', stale: false, summary: { verdict, mc_lole_h_per_year: 44.42, target_lole_h: 3 } })
+    api.getAdequacy.mockResolvedValue(adequacy)
     renderTab()
     const rows = await screen.findByTestId('summary-card-rows')
-    await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
-      .toContain('Not certified: Expected shortfall 87.6 h/yr (goal 3 h/yr), from the study · 0 MWh unserved of 27.67 MWh allowed in the solve'))
+    const text = () => within(rows).getByTestId('summary-row-reliability').textContent ?? ''
+    await waitFor(() => expect(text()).toMatch(verdict ? /44\.4 h\/yr/ : /unserved/))
+    if (adequacy) await waitFor(() => expect(text()).toContain('unserved'))
+    await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+    return text
+  }
+
+  it.each([['fail', 'Not certified'], ['pass', 'Certified'], ['inconclusive', 'Not decided']])(
+    'a %s verdict leads the reliability row, before the solve\'s unserved energy', async (verdict, word) => {
+      const text = await row(verdict)
+      expect(text()).toMatch(new RegExp(`${word}: expected shortfall 44\\.4 h/yr, goal 3 h/yr, from the study · In the dispatch solve: .* unserved of .* allowed`))
+    })
+
+  it('with no verdict the row keeps the solve\'s unserved energy alone', async () => {
+    const text = await row(null)
+    expect(text()).not.toMatch(/shortfall|In the/)
+    expect(text()).toContain('unserved of')
   })
 
-  it('a study that could not decide reads "Not decided", never "Not certified"', async () => {
-    flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
-    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'off_grid', report: null, edited_since_study: false })
-    api.getEhReview.mockResolvedValue({ status: 'ok', stale: false,
-      summary: { verdict: 'inconclusive', certified: false, mc_lole_h_per_year: 3.1, target_lole_h: 3 } })
-    renderTab()
-    const rows = await screen.findByTestId('summary-card-rows')
-    await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
-      .toContain('Not decided: Expected shortfall 3.1 h/yr (goal 3 h/yr), from the study'))
-    expect(within(rows).getByTestId('summary-row-reliability').textContent).not.toContain('Not certified')
+  it('with no energy cap and no reserve margin the verdict stands alone', async () => {
+    const text = await row('fail', { adequacy: null })
+    expect(text()).toContain('from the study')
+    expect(text()).not.toMatch(/null|solve:|·/)
   })
+
+  it('names the study\'s solve when that is the one that answered', async () => {
+    const text = await row('fail', { served: { served_from: 'study' } })
+    await waitFor(() => expect(text()).toContain("In the study's solve: "))
+  })
+
+  it.each([['pending', 'pending'], ['failed', new Error('boom')], ['empty', null]])(
+    'names no solve while the read that says which one answered is %s', async (_, served) => {
+      const text = await row('fail', { served })
+      expect(text()).toContain('unserved of')
+      expect(text()).not.toContain('solve:')
+    })
 
   it('an edited network marks the study\'s reliability figure out of date', async () => {
     flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
@@ -434,7 +458,7 @@ describe('the Summary card rows (W10 R1)', () => {
     renderTab()
     const rows = await screen.findByTestId('summary-card-rows')
     await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
-      .toContain('0.6 h/yr, from the study (out of date)'))
+      .toContain('0.6 h/yr, goal 3 h/yr, from the study (out of date)'))
   })
 })
 

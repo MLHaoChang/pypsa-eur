@@ -259,6 +259,9 @@ def describe(record):
     root, project, owner = ex._authority()
     if project != record["project_id"] or owner != record["owner_id"]:
         ex._refuse("experiment_not_found", "Experiment not found.", 404)
+    if record["domain"] == "commercial":
+        from harness import experiment_commercial as commercial
+        return commercial.describe(root, record)
     if len(record["cases"]) == 2:
         from harness.experiment_two_case import describe as describe_pair
         return describe_pair(root, record)
@@ -275,6 +278,9 @@ def advance_experiment(experiment_id: str) -> dict:
         root, record = _load(experiment_id)
         with ex._LOCK, ex._transaction(root):
             ex.refuse_unsupported(record["domain"], record["cases"])
+            if record["domain"] == "commercial":
+                from harness import experiment_commercial as commercial
+                return commercial.advance(root, record, session)
             if record["domain"] == "network" and len(record["cases"]) == 2:
                 from harness.experiment_two_case import advance
                 return advance(root, record, session)
@@ -302,19 +308,22 @@ def advance_experiment(experiment_id: str) -> dict:
             return _view(record, _observe(record, ledger), root=root, ledger=ledger)
 
 
-RUNNABLE_RULE = "This adapter advances one or two network cases only."
+RUNNABLE_RULE = "This adapter advances one or two network cases, or one commercial sensitivity case, only."
 
 
 def runnable(domain, count) -> bool:
-    """The execution admission rule: 1 or 2 network cases per experiment.
-    `advance_experiment` and a study brief's `start_task` both ask it."""
-    return domain == "network" and count in (1, 2)
+    """The execution admission rule: 1 or 2 network cases, or 1 commercial sensitivity case
+    (live-voice 24 PR-B), per experiment. `advance_experiment` and a study brief's `start_task` both ask it."""
+    return (domain == "network" and count in (1, 2)) or (domain == "commercial" and count == 1)
 
 
 def refresh_experiment(experiment_id: str) -> dict:
     with network_guard():
         root, record = _load(experiment_id)
         with ex._LOCK, ex._transaction(root):
+            if record["domain"] == "commercial":
+                from harness import experiment_commercial as commercial
+                return commercial.refresh(root, record)
             if len(record["cases"]) == 2:
                 from harness.experiment_two_case import refresh
                 return refresh(root, record)
@@ -330,6 +339,9 @@ def cancel_experiment(experiment_id: str) -> dict:
     with network_guard():
         root, record = _load(experiment_id)
         with ex._LOCK, ex._transaction(root):
+            if record["domain"] == "commercial":
+                from harness import experiment_commercial as commercial
+                return commercial.cancel(root, record)
             if len(record["cases"]) == 2:
                 from harness.experiment_two_case import cancel
                 return cancel(root, record)
@@ -352,9 +364,14 @@ def assert_sweep_admission(baseline_project_id, cases):
 def invoke(session, tool, args, handler):
     """The ordinary loop calls this only after offering, auth and confirmation."""
     eid = getattr(session, "experiment_id", None)
-    if not eid or tool not in ("run_sensitivity_sweep", "wait_for_job"):
+    if not eid or tool not in ("run_sensitivity_sweep", "wait_for_job", "run_investment_sensitivity_step"):
         return _ordinary(session, args, handler)
     root, record = _load(eid)
+    if record["domain"] == "commercial":
+        from harness import experiment_commercial as commercial
+        return commercial.invoke(session, record, tool, args, handler)
+    if tool == "run_investment_sensitivity_step":  # a network case never tracks a commercial step
+        return _ordinary(session, args, handler)
     if len(record["cases"]) == 2:
         from harness.experiment_two_case import invoke as invoke_pair
         return invoke_pair(session, root, record, tool, args, handler)

@@ -40,6 +40,8 @@ Code review: three subagents (island and control; sizing and reliability; export
 6. Shortfall range per year, not per horizon (process 03), in both modes.
 7. Staged capital cost is no longer labelled 'per year'.
 
+Fixes 3 and 6 reached master first in #3056; the code there is the one kept.
+
 ## Findings
 
 | id | severity | finding | status |
