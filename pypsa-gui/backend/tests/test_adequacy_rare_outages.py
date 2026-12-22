@@ -197,6 +197,26 @@ def test_a_range_below_the_goal_passes_without_the_length_of_an_event():
     assert lole_verdict(1.0, (0.0, 3.0), 3.0, None, 500, 2000)["verdict"] == "pass"
 
 
+def test_two_rare_units_keep_their_joint_hours_beside_unlike_batteries():
+    # Either unit alone carries the load, and the batteries last for minutes. No run with one outage forced holds
+    # the other one here, so only the line of the one still to come counts the hours with both out.
+    stores = (_store("s1", p=0.1, e=0.1), _store("s2", p=0.2, e=0.1))
+    inputs = _inputs([_unit("a"), _unit("b")], storage=stores)
+    quiet = _simulate(_inputs([_unit("a", q=0.0)], storage=stores), 200)
+    assert quiet["lole_ci"][1] == 0.0
+    out = R.with_rare_outages(quiet, inputs, lambda *_: quiet, passes=_goal(0.0))
+    assert out["lole_ci"][1] >= Q * Q * 8760
+
+
+def test_a_range_says_whether_it_leaves_an_outage_out():
+    assert R.left_out(_inputs([_unit()]), 500) is True
+    assert R.left_out(_inputs([_unit(q=0.05, mttr=50.0)]), 500) is False
+    for q, out in ((Q, True), (0.0, False), (0.05, False)):
+        feeder = (("f", q, 50.0),)
+        pocket = mc.PocketSpec("crit", feeder, np.ones(168))
+        assert R.left_out(_inputs([], pockets=(pocket,)), 500) is out
+
+
 def _touched(unit, *, steps=168, draws=100_000, step_h=None, seed=11):
     path = np.empty((steps, draws), dtype=bool)
     mc._unit_chain(

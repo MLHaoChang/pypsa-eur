@@ -250,6 +250,7 @@ export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): stri
   if (lead) out.push(lead)
   for (const a of Object.values(d?.axes ?? {})) if (a?.text) out.push(a.text)
   if (res.reliability_basis_note) out.push(res.reliability_basis_note)
+  if (res.range_note) out.push(res.range_note)
   if (res.warning) out.push(res.warning)
   const mw = maintenanceNoteWords(res.maintenance_note)
   if (mw) out.push(mw)

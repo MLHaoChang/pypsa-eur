@@ -132,6 +132,17 @@ def test_an_older_pass_is_old_on_any_network(made_with, old):
         assert R.outdated(rec(verdict), _net(p_nom=33.3)) is (made_with is None)
 
 
+@pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
+@pytest.mark.parametrize("key", ["sections", "certification", "payload"])
+def test_a_damaged_certification_is_marked_and_raises_nothing(key, damaged):
+    report = damaged
+    for k in ("payload", "certification", "sections"):
+        if k == key or report is not damaged:
+            report = {k: report}
+    rec = _record(report={"mc_lole_h": 1.0, **report}, **{R.ENGINE_KEY: 2})
+    assert R.outdated(rec, _net()) is True
+
+
 @pytest.fixture
 def open_project(monkeypatch):
     """A project at revision 0 whose network is ``ctx.network``."""

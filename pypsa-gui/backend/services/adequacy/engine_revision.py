@@ -51,7 +51,7 @@ def outdated(record, n=None) -> bool:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    if _passed(record["report"]):
+    if _may_have_passed(record["report"]):
         return True
     return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
 
@@ -76,9 +76,16 @@ def _has_mc_figures(report) -> bool:
     )
 
 
-def _passed(report: dict) -> bool:
-    section = (report.get("sections") or {}).get("certification") or {}
-    return (section.get("payload") or {}).get("verdict") == "pass"
+def _may_have_passed(report: dict) -> bool:
+    """Whether the certification says "pass"; a damaged one that cannot be read may have."""
+    part = report
+    for key in ("sections", "certification", "payload"):
+        part = part.get(key)
+        if part is None:
+            return False
+        if not isinstance(part, dict):
+            return True
+    return part.get("verdict") == "pass"
 
 
 def _unaffected(n) -> bool:

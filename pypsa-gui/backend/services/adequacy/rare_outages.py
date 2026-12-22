@@ -30,6 +30,7 @@ __all__ = [
     "RareOutage",
     "against_goal",
     "expected_pocket_outages",
+    "left_out",
     "quoted",
     "raise_upper_end",
     "rare_outages",
@@ -388,6 +389,14 @@ def expected_pocket_outages(inputs, n_samples: int) -> dict:
         ]
         out[p.name] = int(n_samples) * min((c for c in chances if c > 0.0), default=0.0)
     return out
+
+
+def left_out(inputs, n_samples: int, *, areas=()) -> bool:
+    """Whether a range of ``n_samples`` draws leaves out an outage they hardly hold, for a range shown as drawn."""
+    pockets = expected_pocket_outages(inputs, n_samples).values()
+    return bool(rare_outages(inputs, n_samples, areas=areas)) or any(
+        0.0 < x < MIN_DRAWN for x in pockets
+    )
 
 
 def quoted(names, most: int = 5) -> str:

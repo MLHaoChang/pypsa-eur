@@ -1109,6 +1109,31 @@ def _run_stages(n, pack, stages):
     )
 
 
+def test_a_feeder_drawn_too_rarely_keeps_its_closed_form_in_the_range():
+    # 2,000 draws hold about nine of its outages: more than none, fewer than ten. The simulation's own upper end is
+    # 1.49 h/yr, under the goal of 3; with the feeder's 1.752 h/yr on it there is no pass.
+    from services.adequacy import critical_feeders as cf
+    from services.pypsa_service import PyPSAService
+
+    n = _with_backup(_hub_with_one_critical_feeder(feeder_rate=2e-4))
+    PyPSAService.set_network(n)
+    report = S.run_eh_study(
+        n,
+        _pack(),
+        SolverConfig(voll=VOLL),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
+        mc_seed=3,
+    )
+    pay = report.sections["certification"].payload
+    [row] = pay["critical_feeders"]
+    assert row["method"] == cf.RARELY_DRAWN_METHOD
+    assert 0.0 < pay["lole_h_per_year"] < 3.0 < pay["lole_ci"][1]
+    assert pay["verdict"] == "inconclusive"
+
+
 def test_certification_leaves_the_fmea_records_feeder_rows_as_they_were():
     # DC COH 29b (GK A M1): ``bound_undrawn`` names the method on the
     # certification's own copies of the feeder rows, never on the cached

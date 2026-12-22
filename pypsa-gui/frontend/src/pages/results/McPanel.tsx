@@ -775,6 +775,11 @@ export function McPanel() {
                   </tbody>
                 </table>
               </div>
+              {!!m?.rare_outages?.length && (
+                <p className="text-[10px] text-muted" data-testid="elcc-rare-outages">
+                  Rare outages are not in the baseline ranges of this table.
+                </p>
+              )}
               <p className="text-[10px] text-muted" data-testid="elcc-non-additivity">
                 Credits are marginal, last-in — each is measured against the same
                 baseline with every other asset present, so they do not sum to a

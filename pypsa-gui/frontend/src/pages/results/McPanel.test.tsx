@@ -488,6 +488,14 @@ describe('McPanel ELCC table', () => {
     }
   })
 
+  it('says under the credits that their baseline ranges leave rare outages out', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, rare_outages: [{ name: 'grid_import' }] } } })
+    await openPanel()
+    expect((await screen.findByTestId('elcc-rare-outages')).textContent)
+      .toBe('Rare outages are not in the baseline ranges of this table.')
+  })
+
   it('states that credits do not add up', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue(DONE)
     await openPanel()
