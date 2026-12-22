@@ -1321,6 +1321,7 @@ def get_fmea_modes():
             get_lock=PyPSAService.get_lock,
             project_dir=_ram_project_dir(),
             study_rows_missing=study_rows_missing(served),
+            sweep_other_solve=study_solve.sweep_of_another_solve(served),
             **study_fmea_args(_state),
         )
         # The study's own rows name what it built, whatever the live network holds.
@@ -1375,10 +1376,12 @@ def _fmeca_payload() -> dict:
     ctx = PyPSAService.get_active_context()
 
     def read_solve(pair):
+        served = {**_state, study_solve.SERVED_KEY: pair.source == "study"}
         with PyPSAService.get_lock():
             out = pair.disclosed(build_fmeca_payload(
                 pair.network, pair.cfg, sweep_record=_state.get("fmea_sweep"),
-                groups=groups, windows=windows))
+                groups=groups, windows=windows,
+                sweep_other_solve=study_solve.sweep_of_another_solve(served)))
         # The report's chapters name the solve they read (DC chain 33).
         return {**out, "solve_source": "study"} if pair.source == "study" else out
 

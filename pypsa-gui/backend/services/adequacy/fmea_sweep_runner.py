@@ -44,7 +44,8 @@ def start_fmea_sweep(
     scenarios in the body — in a worker thread: a sweep is several LP
     solves and must never block a request. 409 while a sweep or a
     foreground solve is running. The sweep solves a private copy of the
-    network (template-e2e 59), so the network and the foreground results
+    network (template-e2e 59), or of the finished study's own solve when the
+    network has none (dc-expert 02), so the network and the foreground results
     stay as the user left them; ``state_update`` is not written.
     """
     # A missing site location blocks every solve-the-network run (STUDY-GATE-1,
@@ -70,10 +71,21 @@ def start_fmea_sweep(
     _preflight = {}
     preflight_revision = _dirty_state.capture(_preflight,
                                               PyPSAService.get_active_context())
-    cfg = solver_state.get("solver_config")
+    study_ctx = PyPSAService.get_active_context()
+    # The solve the FMECA and the COPT stand on, so the link outages measured here are ranked beside
+    # generator outages of the same solve (dc-expert 02): the finished study's own network and config
+    # when the live network has none, else the live pair. The record names it.
+    from services import study_solve
+
+    def solve(pair):
+        state = {**study_ctx.solver_state,
+                 study_solve.SERVED_KEY: pair.source == "study"}
+        return pair.network, pair.cfg, study_solve.solve_name(state)
+
+    n, cfg, solve_source = study_solve.read_pair(
+        study_ctx, solve, network=PyPSAService.get_network())
     if cfg is None or float(getattr(cfg, "voll", 0.0) or 0.0) <= 0:
         raise HTTPException(422, voll_refusal("the contingency sweep"))
-    n = PyPSAService.get_network()
     lock = PyPSAService.get_lock()
 
     scenarios = list(getattr(body, "scenarios", None) or [])
@@ -82,10 +94,9 @@ def start_fmea_sweep(
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
                     "network_revision": preflight_revision,
+                    "solve_source": solve_source,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
-
-    study_ctx = PyPSAService.get_active_context()
 
     def worker():
         import contextlib
@@ -207,6 +218,7 @@ class FmecaRefusal(ValueError):
 # What the About sheet says about the sweep cross-reference.
 SWEEP_REFERENCE_WORDS = {
     "current": "the last sweep describes the current network",
+    "other_solve": "the last sweep measured a different run of this network, so its figures are not shown",
     "stale": "the network was edited since the last sweep, so its figures are not shown",
     "unknown": "it cannot be told whether the last sweep describes the current network, "
                "so its figures are not shown",
@@ -218,16 +230,19 @@ _BASIS_WORDS = {None: "per study horizon", "per_horizon": "per study horizon",
                 "per_event": "per event"}
 
 
-def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
+def _sweep_reference(sweep_record: dict | None, other_solve: bool = False) -> tuple[str, dict]:
     """``(state, {branch name: its class-B failure mode})``: the contingency
     sweep's measured rows, and whether they describe the current network
     ("current"), an edited one ("stale"), cannot tell ("unknown": a record
     with no captured revision, which is never taken as current), or there is
-    no finished sweep ("none")."""
+    no finished sweep ("none"). ``other_solve``: the sweep measured another
+    solve than the one read here (`study_solve.sweep_of_another_solve`)."""
     from services import study_state
 
     if not sweep_record or sweep_record.get("status") not in ("done", "aborted"):
         return "none", {}
+    if other_solve:
+        return "other_solve", {}
     edited = study_state.edited_since(sweep_record)
     if edited is None:
         return "unknown", {}
@@ -242,7 +257,8 @@ def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
 
 
 def build_fmeca_payload(
-    n, cfg, *, sweep_record: dict | None, groups=(), windows=()
+    n, cfg, *, sweep_record: dict | None, groups=(), windows=(),
+    sweep_other_solve: bool = False,
 ) -> dict:
     """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
     failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
@@ -290,7 +306,7 @@ def build_fmeca_payload(
     )
     rows = table["rows"]
     calendar = _maintenance_block(model, groups, windows) if windows else None
-    sweep_state, swept = _sweep_reference(sweep_record)
+    sweep_state, swept = _sweep_reference(sweep_record, sweep_other_solve)
     for r in rows:
         fm = swept.get(r["name"]) or {}
         # Only a per-year sweep figure sits under the per-year column; one on

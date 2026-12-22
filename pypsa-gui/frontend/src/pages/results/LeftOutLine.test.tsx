@@ -110,6 +110,13 @@ describe('where the line shows', () => {
     expect(screen.queryByTestId('fmeca-left-out')).toBeNull()
   })
 
+  it.each(['live', 'eh_study'] as const)('a sweep of another run is named beside %s rows', async source => {
+    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+      per_mode: [MODE], source, voll_eur_per_mwh: 5000, sweep_set_aside: 'Sweep set aside.' } as never)
+    show(<FmeaTab />)
+    expect((await screen.findByTestId('fmea-sweep-set-aside')).textContent).toBe('Sweep set aside.')
+  })
+
   it('on the FMECA under a study\'s FMEA rows, which leave nothing out', async () => {
     vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [MODE], source: 'eh_study', edited_since_study: true })
     vi.mocked(resultsApi.getFmeca).mockResolvedValue({ ...FMECA, left_out: CHANGED } as never)

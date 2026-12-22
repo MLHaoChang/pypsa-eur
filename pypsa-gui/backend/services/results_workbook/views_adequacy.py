@@ -254,6 +254,7 @@ def _highest_delta(delta: list[float | None], dbases: set[str]) -> Key:
 
 
 def _fmea(run) -> ViewData | None:
+    from services import study_solve
     from services.adequacy.copt_endpoint import (
         build_fmea_modes_payload, study_fmea_args, study_rows_missing)
     if run.context is None:
@@ -266,6 +267,7 @@ def _fmea(run) -> ViewData | None:
     # template-e2e 24: the study's own rows while it is the newest source, as the app shows them.
     p = build_fmea_modes_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
                                  get_lock=get_lock, study_rows_missing=study_rows_missing(state),
+                                 sweep_other_solve=study_solve.sweep_of_another_solve(state),
                                  **study_fmea_args(state))
     fmeca_table, fmeca_note = _fmeca(run, state, get_lock)
     if p is None:  # the route's 204: no failure mode from any source
@@ -310,6 +312,8 @@ def _fmea(run) -> ViewData | None:
                      + "; a contingency sweep run after the study replaces them.")
     if p.get("study_rows_missing"):
         notes.append(p["study_rows_missing"])
+    if p.get("sweep_set_aside"):
+        notes.append(p["sweep_set_aside"])
     if p.get("sweep_status"):
         notes.append(f"Contingency sweep: {p['sweep_status']}.")
     if p.get("sweep_error"):
@@ -337,6 +341,7 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     order and under its columns; a network with no RBD says why instead."""
     from services.adequacy import fmeca
     from services.adequacy.common_cause import CommonCauseError
+    from services import study_solve
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
     from services.adequacy.ram_inputs import RamInputError, load_groups, maintenance_note
     # DC chain 72: the run's own project's common-cause groups, as GET /fmeca
@@ -350,7 +355,8 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
         groups = load_groups(project_dir).groups if project_dir else ()
         with get_lock():
             p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
-                                    groups=groups)
+                                    groups=groups,
+                                    sweep_other_solve=study_solve.sweep_of_another_solve(state))
     except FmecaRefusal as exc:
         return None, f"FMECA: no reliability-block diagram for this network ({exc}).{mw_tail}"
     except (CommonCauseError, RamInputError) as exc:

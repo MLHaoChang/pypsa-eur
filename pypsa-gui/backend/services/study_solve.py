@@ -150,6 +150,12 @@ ROWS_MISSING = (
     "The study's own failure modes are not stored with it, so only the generator outages are "
     "screened here. Run the study again to list the link outages too."
 )
+#: What the current rows leave out when the last contingency sweep measured another solve (below).
+SWEEP_SET_ASIDE = (
+    "The last contingency sweep measured a different run of this network, so its rows are left out "
+    "here. Run the sweep again to include them."
+)
+LIVE = "live"
 
 
 @dataclass(frozen=True)
@@ -202,6 +208,23 @@ def read_pair(ctx: Any, fn: Any, network: Any = None) -> Any:
                 note_study_read()
             return out
     raise NetworkBusy()
+
+
+def solve_name(state: dict) -> str:
+    """The solve ``state`` belongs to: the study run's own name when `fallback` served it, else "live"."""
+    return source_of(state.get("eh_study")) if state.get(SERVED_KEY) else LIVE
+
+
+def sweep_of_another_solve(state: dict) -> bool:
+    """Whether the finished contingency sweep in ``state`` measured another solve than the one ``state``
+    belongs to, so its rows must not be ranked beside that solve's. False for a record with no
+    ``solve_source`` (one from before the stamp)."""
+    sweep = state.get("fmea_sweep") or {}
+    return (
+        sweep.get("status") in ("done", "aborted")
+        and sweep.get("solve_source") is not None
+        and sweep["solve_source"] != solve_name(state)
+    )
 
 
 def _token(ctx: Any) -> tuple:

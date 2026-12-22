@@ -44,7 +44,7 @@ export interface FmecaPayload {
   /** A block too wide to search in full: its rows read 'not established'. */
   capped?: boolean
   max_cut_order: number
-  sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
+  sweep_reference: 'current' | 'other_solve' | 'stale' | 'unknown' | 'none'
   /** What an out-of-date study sized and these rows leave out (dc-expert 02). */
   left_out?: LeftOut
   /** DC chain 18: the reliability-block diagram's table rows and the units it does not credit. */
@@ -86,6 +86,7 @@ export const roleWords = (role: string) => ROLE_WORDS[role] ?? 'Other equipment'
 
 const SWEEP_MISSING: Record<FmecaPayload['sweep_reference'], string> = {
   current: 'Not switched off in the sweep',
+  other_solve: 'Sweep of another run',
   stale: 'Sweep out of date',
   unknown: 'Sweep date unknown',
   none: 'No contingency sweep run',

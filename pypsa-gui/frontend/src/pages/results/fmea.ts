@@ -35,6 +35,8 @@ export interface ModesPayload {
   left_out?: import('./LeftOutLine').LeftOut
   /** dc-expert 08: the study's own failure modes are gone, so the live rows stand in; the backend's sentence. */
   study_rows_missing?: string
+  /** The last sweep measured another solve than these rows, so its own are left out: the sentence. */
+  sweep_set_aside?: string
 }
 
 /**

@@ -6,6 +6,7 @@ After a study with no dispatch solve, the risk tables read the live network, whe
 
 - **One reader.** `services/study_solve.py` `read_pair` gives the FMECA, its xlsx, `/results/copt`, `/results/fmea_modes` and the assistant's COPT check one network and the config of the same solve. That is the finished study's own when the live network has no solve, else the live one. The user's own solve always wins. If the study, its report, the sweep or the edit counter moves during the read, the answer is discarded and read again once, then refused (409 `network_busy`).
 - **Workbook.** The state `fallback()` returns now carries the study's records, so the FMEA sheet lists the same rows as the FMEA tab, link outages included.
+- **Contingency sweep.** GK A's option (a): a sweep run after the study copies the study's network and config, taken from the same `read_pair` answer, so its link outages are measured with the built unit in place. On the data-centre template it now finds what the study found (`grid_import` 0 MWh a year; on the live network it read 118). The record names the solve it measured (`solve_source`). Where another solve is read later (the user's own solve, a new study), the sweep's rows are set aside, never ranked beside that solve's, and the FMEA tab and the workbook say so: "The last contingency sweep measured a different run of this network, so its rows are left out here. Run the sweep again to include them." The FMECA's sweep column says "Sweep of another run".
 - **"Left out" line.** When the network changed after the study, the figures follow the live network and name what they leave out: "Left out: Genset new (36.67 MW). The last study sized it, but the network has changed since. Run the study again to include it." The backend writes the sentence. It shows on the FMECA (Guided and Expert), the COPT chips and the live FMEA rows, once per page, and is also in `fmeca.xlsx` and the report's three reliability chapters. With more than five units the screen opens with a short sentence and "Show all"; files name every unit.
 - **Missing study rows.** When the study's own failure modes are not stored with it, the FMEA tab and the workbook say so instead of showing only generator outages in silence.
 - **Report wording.** The reliability chapters said "Read live from the project's open network" in every case. They now say when the figures come from the study's solve.
@@ -24,7 +25,7 @@ Readers that go through `_results_run()` already serve the study's solve and are
 | `_fmea`, `_fmeca` (workbook) | `services/results_workbook/views_adequacy.py` | already on the run; now with the study's records |
 | `start_mc` | `services/adequacy/mc_loop_runner.py:139` | follow-up, issue 32 |
 | `get_mc_elcc_candidates` | `routers/results.py:2009` | follow-up, issue 32 |
-| `start_fmea_sweep` | `services/adequacy/fmea_sweep_runner.py:76` | follow-up, issue 32 (it pins an unsized unit at 0) |
+| `start_fmea_sweep` | `services/adequacy/fmea_sweep_runner.py:75` | moved here |
 | `_served_run`, `list_assets` | `routers/asset_results.py:25`, `:38` | no study fallback; dispatch metrics need a fresh solve, so none are shown after a study |
 | `get_common_cause`, `put_common_cause`, `get_maintenance`, `put_maintenance` | `routers/results.py:1427`, `1484`, `1536`, `1613` | input editors: checked on the live network, since saving makes the study out of date |
 | `_results_run`, `_side_results`, `_solved_settings`, `get_objective_decomposition`, `_headline_cards` | `routers/results.py:412`, `390`, `319`, `615`, `4485` | the run selector, or its answer when there is no run |
@@ -38,7 +39,6 @@ Readers that go through `_results_run()` already serve the study's solve and are
 
 ## Known limits
 
-- **TO FIX BEFORE OPENING (see pr1-handoff.md).** A contingency sweep run after the study copies the live network, so its link outages are measured without the unit the study built. `/fmea_modes` then ranks them beside generator outages from the study's solve. Issue 32 covers the sweep.
 - **Reopening a project** does not restore the study's solve (`.scratch/template-e2e/issues/71`), so the risk tables read the live network and cannot name the unit left out.
 - When no unit is left to screen, `/copt` and `/fmea_modes` still answer 204, with no line.
 

@@ -694,6 +694,102 @@ def test_a_window_for_a_deleted_unit_keeps_its_refusal(
     )
 
 
+# ── the contingency sweep (GK A on dc-expert 02) ────────────────────────────
+
+
+@pytest.fixture
+def swept(client, after_study, monkeypatch):
+    """Starts a contingency sweep through its route, waits for it, and answers what its engine was
+    handed. The engine is a stand-in with one measured link outage."""
+    from services.adequacy import sweep as S
+
+    seen = {}
+
+    def engine(network, lock, cfg, **kw):
+        seen.update(network=network, cfg=cfg)
+        row = {
+            "id": "link:swept:forced_outage",
+            "status": "ok",
+            "failure_mode": _mode(
+                "link:swept:forced_outage", "swept", "B", "Link", 9.0e6
+            ),
+            "delta_eue_mwh": 0.1,
+        }
+        return [row], {"base_restored": None, "base_restore_status": None}
+
+    monkeypatch.setattr(S, "run_class_b_sweep", engine)
+
+    def run():
+        r = client.post("/api/results/fmea_sweep")
+        assert r.status_code == 200, r.text
+        record = after_study.solver_state["fmea_sweep"]
+        record["thread"].join(timeout=60)
+        assert record["status"] == "done", record["error"]
+        return seen
+
+    return run
+
+
+def test_a_sweep_after_a_study_measures_the_studys_solve(client, after_study, swept):
+    held = after_study.solver_state[study_solve.KEY]
+    held["cfg"] = _cfg(voll=7777.0)
+    seen = swept()
+    assert seen["network"].generators.at[BUILT, "p_nom_opt"] == BUILT_MW
+    assert seen["cfg"] is held["cfg"]
+    # A copy: the held solve stays as the study left it.
+    assert seen["network"] is not held["network"]
+    tab = _get(client, "/api/results/fmea_modes").json()
+    assert {"swept", BUILT} <= _names(tab) and "sweep_set_aside" not in tab
+
+
+def test_a_sweep_after_an_edit_measures_the_live_network(client, after_study, swept):
+    dirty_state.bump_revision(after_study)
+    seen = swept()
+    assert not seen["network"].generators.at[BUILT, "p_nom_opt"]
+    assert seen["cfg"] is after_study.solver_state["solver_config"]
+    tab = _get(client, "/api/results/fmea_modes").json()
+    # Every row stands on the live network, and the unit it leaves out is named.
+    assert "swept" in _names(tab) and BUILT not in _names(tab)
+    assert [u["name"] for u in tab["left_out"]["units"]] == [BUILT]
+
+
+@pytest.mark.parametrize("report", [True, False])
+def test_the_rows_of_two_solves_are_never_ranked_together(
+    client, after_study, swept, template, report
+):
+    """A sweep of the study's solve, then the user's own solve: the sweep's rows are set aside."""
+    if not report:
+        after_study.solver_state.pop(EH_REPORT_STORE_KEY)
+    swept()
+    record = after_study.solver_state["fmea_sweep"]
+    after_study.network = _solved(template)
+    tab = _get(client, "/api/results/fmea_modes").json()
+    assert "swept" not in _names(tab)
+    assert tab["sweep_set_aside"] == study_solve.SWEEP_SET_ASIDE
+    assert _get(client, "/api/results/fmeca").json()["sweep_reference"] == "other_solve"
+    # A record from before the stamp is read as it was.
+    record.pop("solve_source")
+    assert "swept" in _names(_get(client, "/api/results/fmea_modes").json())
+
+
+def test_another_studys_sweep_does_not_stand_in_for_this_ones_rows(
+    client, after_study, swept
+):
+    swept()
+    after_study.solver_state.pop(EH_REPORT_STORE_KEY)
+    after_study.solver_state["eh_study"] = {
+        **after_study.solver_state["eh_study"],
+        "started_at": 91.0,
+    }
+    tab = _get(client, "/api/results/fmea_modes").json()
+    assert "swept" not in _names(tab)
+    assert tab["study_rows_missing"] == study_solve.ROWS_MISSING
+    assert tab["sweep_set_aside"] == study_solve.SWEEP_SET_ASIDE
+    rows, text = _workbook_fmea(client)
+    assert [r["mode_id"] for r in rows] == [m["mode_id"] for m in tab["per_mode"]]
+    assert study_solve.SWEEP_SET_ASIDE in text
+
+
 # ── the stock template, solved ──────────────────────────────────────────────
 
 
@@ -725,3 +821,12 @@ def test_a_real_study_reads_one_solve_everywhere(
         (r["mode_id"], r["failure_class"]) for r in rows
     ]
     assert rows[0]["mode_id"] == TOP
+
+    # A sweep after the study measures the study's solve, so it finds what the study found.
+    r = client.post("/api/results/fmea_sweep")
+    assert r.status_code == 200, r.text
+    sweep = _poll(client, "/api/results/fmea_sweep")
+    assert sweep["status"] == "done", sweep.get("error")
+    mine = {x["id"]: x["delta_eue_mwh"] for x in sweep["rows"]}
+    theirs = {m["mode_id"]: m["delta_eue_mwh"] for m in tab if m["failure_class"] == "B"}
+    assert theirs and mine == pytest.approx(theirs)

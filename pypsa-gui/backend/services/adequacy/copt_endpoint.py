@@ -194,6 +194,7 @@ def build_fmea_modes_payload(
     study_edited_since: bool | None = None,
     study_maintenance_note: str | None = None,
     study_rows_missing: str | None = None,
+    sweep_other_solve: bool = False,
     project_dir=None,
 ) -> dict | None:
     """Return the ``/fmea_modes`` JSON body, or ``None`` for HTTP 204.
@@ -222,32 +223,37 @@ def build_fmea_modes_payload(
 
     Raises ``ValueError`` from the nested COPT walk (router maps to 422).
     """
+    from services import study_solve
     from services.adequacy.ram_inputs import maintenance_note, mw_note_field
 
+    set_aside = {"sweep_set_aside": study_solve.SWEEP_SET_ASIDE} if sweep_other_solve else {}
+    if sweep_other_solve:
+        sweep_record = None
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
                               study_edited_since)
     if study is not None:
-        return {**study, **mw_note_field(study_maintenance_note)}
+        return {**study, **set_aside, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
     if out is None:
         return None
     if study_rows_missing is not None:
         out = {**out, "study_rows_missing": study_rows_missing}
-    return {**out, **mw_note_field(maintenance_note(project_dir))}
+    return {**out, **set_aside, **mw_note_field(maintenance_note(project_dir))}
 
 
 def study_rows_missing(state: dict) -> str | None:
     """The disclosure for a state served from a study's solve
     (``study_solve.fallback``) that holds no failure modes of that study: its
     report is gone or has none. None while the state has them, when a
-    contingency sweep that finished, or was stopped after its first rows, lists
-    the link outages itself, or when the state is not a study's."""
+    contingency sweep of the same solve that finished, or was stopped after its
+    first rows, lists the link outages itself, or when the state is not a study's."""
     from services import study_solve
 
     if not state.get(study_solve.SERVED_KEY) or study_fmea_args(state).get("study_fmea_top"):
         return None
     sweep = state.get("fmea_sweep") or {}
-    if sweep.get("status") == "done" or (sweep.get("status") == "aborted" and sweep.get("rows")):
+    listed = sweep.get("status") == "done" or (sweep.get("status") == "aborted" and sweep.get("rows"))
+    if listed and not study_solve.sweep_of_another_solve(state):
         return None
     return study_solve.ROWS_MISSING
 

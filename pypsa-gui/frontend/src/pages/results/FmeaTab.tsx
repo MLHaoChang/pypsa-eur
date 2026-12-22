@@ -267,6 +267,9 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         {modesPayload?.study_rows_missing && (
           <p data-testid="fmea-study-rows-missing" className="text-[10.5px] text-muted mt-1">{modesPayload.study_rows_missing}</p>
         )}
+        {modesPayload?.sweep_set_aside && (
+          <p data-testid="fmea-sweep-set-aside" className="text-[10.5px] text-muted mt-1">{modesPayload.sweep_set_aside}</p>
+        )}
         {modesPayload?.left_out && (
           <div className="mt-1"><LeftOutLine leftOut={modesPayload.left_out} testId="fmea-left-out" /></div>
         )}
