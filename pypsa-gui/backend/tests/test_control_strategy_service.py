@@ -419,6 +419,21 @@ def test_a_bus_without_a_finite_positive_fault_level_is_incomplete_never_banded(
     assert prop["missing"] == [_bus(hub, "pv")] and _bus(hub, "pv") in prop["reason"]
 
 
+def test_two_links_that_may_be_one_connection_are_the_reason_for_no_proposal(hub):
+    run = _run(hub, sk=float("nan"))
+    why = "the project does not say whether the links “a” and “b” are one connection."
+    (run / ce.STRENGTH_META).write_text(
+        json.dumps({"unstated_connections": {"reason": why, "links": ["a", "b"]}})
+    )
+    prop = cst.proposal(hub)
+    assert prop["state"] == "incomplete" and prop["rows"] == []
+    assert prop["reason"] == f"Grid strength not judged: {why}"
+    # a summary without the question, or none that can be read, keeps the general reason
+    for text in ("{}", "[]", "not json"):
+        (run / ce.STRENGTH_META).write_text(text)
+        assert cst.proposal(hub)["reason"].startswith("No finite worst-case")
+
+
 def test_a_bus_with_no_row_is_incomplete(hub):
     run = _run(hub)
     (run / ce.cs.STRENGTH_CSV).write_text("stage,poc,bus,sk_worst_mva,q_c_mvar\n")

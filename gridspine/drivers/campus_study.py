@@ -412,6 +412,11 @@ def run_unstated(run_dir) -> dict:
     return unstated_connections(n, _run_campus_spec(run_dir))
 
 
+def _unstated_summary(unstated: dict) -> dict:
+    """What a stage's summary says of ``run_unstated``: the reason and the first pair's links; {} without a pair."""
+    return {UNSTATED: {"reason": unstated_reason(unstated), "links": list(next(iter(unstated.values())))}} if unstated else {}
+
+
 def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
     """The compliance table with no pass that rests on how the flow splits
     over two links that may be one connection (``run_unstated``): such a pass
@@ -431,7 +436,10 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
     for detail, statuses in details.items():
         out[detail] = out[detail].fillna("").astype(object)
         for i in out.index[judged | (out["check"] == "switchgear")]:
-            was, said = set(compliance.loc[i, statuses]), out.at[i, detail]
+            was = set(compliance.loc[i, statuses])
+            # no size is recommended for a group that may be a half ("<group>: 2 x 40 MVA recommended ...")
+            said = "; ".join(x for x in out.at[i, detail].split("; ")
+                             if not (" MVA recommended" in x and set(x.split(": ")[0].split("+")) & set(unstated)))
             if not judged[i]:
                 out.at[i, detail] = f"{said}; {SPLIT_FAULT_NOTE}" if said else SPLIT_FAULT_NOTE
             elif was & {"pass", "fail"}:
@@ -2097,6 +2105,8 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
 PLANNING_CSV = "campus_planning.csv"
 STRENGTH_CSV = "campus_strength.csv"
 STRENGTH_GROUPS_CSV = "campus_strength_groups.csv"
+#: The columns of both tables that rest on the fault level at a PoC.
+STRENGTH_JUDGED = ("sk_", "scr_", "escr_", "wscr_", "band_")
 
 #: Converter-interfaced unit kinds: off for the strength fault levels and the
 #: PoCs of the SCR screen. A genset is not a converter, so not a PoC (GENSET_SK_NOTE).
@@ -2295,7 +2305,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     if imported:
         out["unmatched"] = unmatched
     if why:
-        out.update({"not_judged": not_judged, UNSTATED: {"reason": why, "links": list(next(iter(unstated.values())))}})
+        out.update({"not_judged": not_judged, **_unstated_summary(unstated)})
     return out
 
 
@@ -2534,16 +2544,28 @@ def strength_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) ->
     nothing, ``GENSET_IDLE_NOTE``), and the grid is the campus spec's
     S_k''min and rx_min. A PoC is each bus carrying a converter;
     a stage is a period, with P the RATED power of the converters built in it.
-    Capacitor banks off every PoC are subtracted at every PoC (worst case)."""
+    Capacitor banks off every PoC are subtracted at every PoC (worst case).
+
+    While two links may be one connection (``run_unstated``), two cables in
+    parallel give too high a fault level and one backs up the other: the
+    fault levels, ratios and bands stay empty, each row's note says why, and
+    the summary has ``unstated_connections`` as in ``planning_campus``."""
     del profile, profile_dirs  # the bands are strength.py's; the limits are the readiness rows'
     run_dir = Path(run_dir)
     _unchanged_project(run_dir)
     campus = load_run_campus(run_dir)
     hourly, _ = campus_tables(run_dir)
     per_poc, groups, method, notes = _gc03_strength(campus, hourly)
+    unstated = run_unstated(run_dir)
+    if unstated:
+        why = f"{UNJUDGED_NOTE}{unstated_reason(unstated)}"
+        for table in (per_poc, groups):
+            judged = [c for c in table.columns if c.startswith(STRENGTH_JUDGED)]
+            table[judged] = None
+            table["note"] = why
     _write_text_atomic(run_dir / STRENGTH_CSV, per_poc.to_csv(index=False))
     _write_text_atomic(run_dir / STRENGTH_GROUPS_CSV, groups.to_csv(index=False))
-    return {"pocs": sorted(per_poc["poc"].unique().tolist()), "stages": sorted(per_poc["stage"].unique().tolist()),
+    return {**_unstated_summary(unstated), "pocs": sorted(per_poc["poc"].unique().tolist()), "stages": sorted(per_poc["stage"].unique().tolist()),
             "outage_method": method, "notes": notes, "basis": "static screen; binding answer is the RMS/EMT study"}
 
 

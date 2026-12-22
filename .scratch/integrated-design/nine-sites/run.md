@@ -13,42 +13,57 @@ Written 22 December 2026 for the next builder. Branch `claude/one-connection-che
 
 "Before" is master 05ac647b with #3074 (a4edf2ae, by way of 3448b283) and #3075 (2bc57b06) merged.
 
-## Results so far (four of nine)
+## Results (all nine)
+
+"After" is 66aaa977. The later commits change results only for a project with an unstated pair, and no template has one. Fails of cases:
 
 | Template | Outage check | Control strategy | Reactive power | Transformer loading |
 |---|---|---|---|---|
 | Data centre | 5 of 16 fail, unchanged | ready, unchanged | pass | pass |
+| Data centre, staged | 12 of 48 fail, unchanged | incomplete at IT_BUS, unchanged | pass | pass |
 | Hydrogen hub | 2 of 12 fail, unchanged | incomplete at HUB, unchanged (issue 23) | pass | pass |
+| Hydrogen hub, staged | 6 of 36 fail, unchanged | incomplete at HUB, unchanged | pass | pass |
+| Ammonia, staged | 6 of 24 fail, unchanged | incomplete at HUB, unchanged | pass | pass |
 | Microgrid | 4 of 18 fail, unchanged (issue 25) | not_run, unchanged (issue 23) | pass | pass |
+| Microgrid, staged | 12 of 84 fail, unchanged | not_run, unchanged | pass | pass |
+| Concentrator, staged (solved at a gap of 0.5 %) | 6 of 36 fail, unchanged | incomplete at SITE, unchanged | pass | pass |
 | Hybrid plant | **error, now 2 of 8 fail**: the loss of its one cable, at maximum import and at maximum export | **not_run, now incomplete at POI** (single connection, issue 23) | pass (issue 26) | no transformer |
 
-Not run: the three staged data-centre, hydrogen and microgrid sites, ammonia, concentrator.
+The session on issue 23 got the same "before" on plain master 05ac647b, solved on its own (concentrator at 0.2 %).
 
-## Issue 24: state
+## Issue 24: state, 22 December, 13:45 UTC
 
-**PR 1, `claude/one-connection-checks`** (this branch), conditions 1 to 6, part B and the first half of 7. Built, no PR, no OKs:
+**PR 1, `claude/one-connection-checks`**, conditions 1 to 6, 8 and 10, part B and `transformer_loading`:
 
-- A case of the outage check that would pass reads `not_judged`, a fail stays a fail; both say why in `note`. Also for an imported list. The summary has `not_judged` (a count) and `unstated_connections` (`reason`, `links`), only with such a pair.
-- `transformer_loading`, `campus_voltage`, `pcc_reactive`, `pcc_q_band`, `pcc_power_factor`: a pass becomes unknown, a fail stays with the reason (`_compliance_not_judged`). `pcc_voltage` stays: the compliance table is always calculated with the grid source at that bus. `switchgear` stays, with a sentence.
-- `campus_study.run_unstated` is the one function every stage asks (condition 10). A run from before the field reads out of date (`unstated_not_recorded`, in `_stale`), and its outage check does not pass on the scorecard.
-- GK's case at 110 and 20 kV: not judged / fail / pass, as its conditions say.
-- UX's texts, the suggested texts of the field (datalist), the read-only line in the campus form, "Go to field" on the scorecard row (one link, Expert only; not "Links >" with Back). The shots are not made.
+- Condition 8 (strength) moved here from PR 2 because GK GridSpine (9) set this limit: a site without a load and with an unstated pair gets no strength verdict in PR 1. With it: the scorecard's three strength rows (also for a run from before the check, `unstated_not_recorded`) and the reason in the control strategy.
+- `transformer_loading` is final here: its detail no longer recommends a size for a possible half.
+- The outage check, the other compliance rows, the field and UX's texts are as before; see the release note.
 
-The PR body must name what still passes wrongly until PR 2: grid strength, the sizing table's "adequate", purchases for a half.
+Left: the full tests on the final code (below), mutants, screenshots, code review skill, `prepush.sh`, the PR once #3074 and #3075 are on master. The body names what still passes wrongly until PR 2: "adequate" in the sizing table, purchases and the equipment schedule for a half, voltage control, the voltage-stability margin, the harmonic impedance scan, the sub-synchronous screens.
 
-**PR 2, `claude/one-connection-sizing`**, stacked on PR 1, WIP, conditions 7 to 9. Code is there, its own tests are **not written**:
+**PR 2, `claude/one-connection-sizing`** @0f67e639, stacked on 3c278771: sizing table, both investment methods (MILP run with it), equipment schedule, app texts, with tests: `tests/gridspine/test_one_connection_sizing.py` and `tests/test_one_connection_readers.py`. First merge PR 1's branch into it: strength, control strategy and `_compliance_not_judged` are now the same in both; take PR 1's side, and delete the strength test from the sizing file (it is in `test_one_connection.py`).
 
-- sizing table: `adequate` empty and a `note`; neither investment method buys for the group or the cable (`not_judged` in `select_assets`, `select_assets_milp`), the reason is in `unresolved`;
-- strength: fault levels, ratios and bands empty, reason in the note and the summary.
-- Open: the reason in the control strategy's `incomplete` text; condition 9, a test per reader that unknown / not judged is no pass and no lost row (`run_actions.CONTINGENCY_CHECKS`, `grid_readiness` counts near line 3286, `results_workbook/views_grid.py` near 272, `AfterRunChecks.tsx`, `chapters.ts`, reports); a MILP run; release note.
-- To ask GK: do the voltage-stability margins and the voltage-control screen fall under condition 6? They use the campus with both halves; nothing is built for them.
+Left in PR 2, GK GridSpine (9)'s answer of 22 December, standing with (10):
+
+1. Voltage control: pass becomes unknown, a fail stays with the note, rows that only read the grid code's settings stay.
+2. Voltage-stability margin: the same rule. It stays judged only where the user states the power factor for this study and the grid source holds the voltage at the connection point; if the code cannot tell, unknown.
+3. Harmonic impedance scan and sub-synchronous screens: "pass" or "clear" becomes unknown with the reason, a fail or "check" stays with the note. No filter or other measure derived from such a scan is recommended as fitting. Resonance frequencies may be shown, marked as calculated with the pair as drawn. If PR 2 grows above about 1,500 lines without tests, these two scans get their own PR directly after, and PR 2's body names them.
+4. All ask `run_unstated`. One test each with GK's case (load 140, wind 60, import link 90, export link 100, import 80 MW): never "pass" without the field.
+5. Harmonic distortion, flicker, dip and restart: one test that GK's case gives the same result stated as one and not stated. A study where they differ falls under the rule.
+
+UX (67) has PR 2's four texts for an answer.
 
 ## Tests
 
-Passed on this branch: `test_one_connection.py` 50, frontend type check, `PropertiesPanel.linkEditRequest` and `CampusFileForm`, `test_grid_readiness_gc03.py`, `test_asset_schema_attrs_doc.py`, `test_asset_schema_fields.py`, `test_physical_connection_field.py`, `test_catalogue_model_names.py`, and the first 26 of 71 selected files of `tests/gridspine` (alphabetical, no failure).
-Not run, or not on the final code: `test_campus_electrical_service.py`, `test_campus_planning_strength_stage.py` (the tree changed under it), the rest of `tests/gridspine` including `test_campus_invest.py`, `prepush.sh`, `affected-tests.py`, mutants (`producers/campus.py`, `drivers/campus_study.py`, `ingest/campus.py`, `static/loadflow.py`, `grid_readiness.py`; `--base` a merge of #3074 and #3075).
+Final code of PR 1: `test_one_connection.py` 52 passed. `test_grid_readiness_gc03.py` 80 passed, `test_control_strategy_service.py` 97 passed.
 
-GridSpine 02 (session_01G7qCunBzYyJzVrXyLNwniq) merges campus files by `pypsa_name`; whoever lands second teaches its merge the list `pypsa_names`.
+On 66aaa977, before the last edits: 79 of the files of `tests/gridspine` passed, no failure: all `test_campus*.py`, `test_carries_hour.py` and, in alphabetical order, up to `test_dyr_repca1_shared.py`. Rerun those that import `campus_study`, run the rest. `affected-tests.py` (206 files with `--base 3448b283`) had 16 passes, no failure, when it was stopped; start it again on the final code.
+
+PR 2 at 0f67e639: its two new files and `test_one_connection.py` passed, frontend type check clean. Not run on the final code: `CampusElectricalPanel.test.tsx` (one expectation corrected after the run; "keeps reading while the backend cannot be reached" timed out on an overloaded machine), `test_equipment_schedule.py`.
+
+Four cores: run at most four processes at once, or timed tests fail.
+
+GridSpine 02 (session_01G7qCumXvaWUjexaQz68Ska) merges campus files by `pypsa_name`; whoever lands second teaches its merge the list `pypsa_names`.
 
 ## Conditions of issue 24 compared with the branch
 
