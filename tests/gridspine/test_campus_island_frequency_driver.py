@@ -137,6 +137,8 @@ def test_a_planned_islanding_the_units_cannot_cover_is_summarised(tmp_path):
 def test_a_gfm_bridge_row_without_its_stored_energy_is_not_a_failure(tmp_path):
     # the genset is cold: the BESS bridges until it joins, but I3a gives no e(t-1) for the BESS
     run = write_run(tmp_path / "run", campus_spec(), genset_online=0.0)
+    unit = pd.read_csv(run / ISLAND_UNIT_HOURLY_CSV)
+    unit[unit["unit_id"] != "BESS1"].to_csv(run / ISLAND_UNIT_HOURLY_CSV, index=False)
     summary = D.island_frequency_campus(run, every_hour=False)
     bridge = pd.read_csv(run / D.FREQ_BRIDGE_CSV)
     assert bridge["unit"].tolist() == ["BESS1"] and bridge["kind"].tolist() == ["gfm"] and bridge["ok"].isna().all()

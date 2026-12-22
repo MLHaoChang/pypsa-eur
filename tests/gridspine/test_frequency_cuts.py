@@ -301,7 +301,8 @@ def test_the_driver_takes_current_from_the_runs_i3a_tables(tmp_path):
     run = write_run(tmp_path / "run", campus_spec())
     D.island_frequency_campus(run)
     cuts = D.cuts_campus(run)
-    lp = cuts[cuts["kind"].isin(["inertia", "droop_gain"])]
+    # the campus's UPS is rated below its load: no cut on the island's total fixes that, and its row has no current
+    lp = cuts[cuts["kind"].isin(["inertia", "droop_gain"]) & (cuts["outcome"] != "not_fixable")]
     assert len(lp) and (lp["current"] == 1.0).all()                         # write_run's inertia_mws, k_mw_per_hz
     assert lp["note"].str.contains("against I3a").all()
 
@@ -362,8 +363,10 @@ def test_the_every_hour_cut_leaves_a_transferring_ups_out_as_the_sweep_does():
     row = sweep[(sweep["hour"] == 0) & ~sweep["ok"].astype(bool)]
     cuts = F.propose_cuts(camp, hourly(), None, row, island_hourly=ih, island_unit_hourly=iu)
     rows0 = hourly()[hourly()["hour"] == 0][["unit_id", "p_mw", "status"]].reset_index(drop=True)
-    kept = [u for u in F.units_from_campus(camp, rows0, online=F.built(rows0)) if u.model != "ups"]
-    assert repr(kept) == repr(F._sweep_units(camp, rows0, iu[iu["hour"] == 0]))
+    # half full: it can run empty within the hour (9.5 MWh at 20 MW), not fill up
+    kept = [dataclasses.replace(u, e_out=9.5) if u.name == "BESS1" else u
+            for u in F.units_from_campus(camp, rows0, online=F.built(rows0)) if u.model != "ups"]
+    assert repr(kept) == repr(F._sweep_units(camp, rows0, validate_island_unit_hourly(iu[iu["hour"] == 0])))
     limits, req = F._limits(camp)
     by_hand = kinds(F.cuts_for_event(kept, step_run(40.0), limits, F0, F.equipment(camp),
                                      req["values"]["rocof_window_ms"]))
@@ -537,7 +540,7 @@ def test_a_headroom_cut_takes_current_from_i3a_s_unit_rows(monkeypatch):
     monkeypatch.setattr(F, "cuts_for_event", lambda *a, **k: rows)
     cuts = F.propose_cuts(camp, hourly(), st.events, island_hourly=ih, island_unit_hourly=iu)
     r = cuts[cuts["feasible"]].iloc[0]
-    assert r["current"] == 5.0 and r["required"] == 6.0 and "no I3a unit rows" not in r["note"]   # GEN1's 5 MW
+    assert r["current"] == 10.0 and r["required"] == 11.0 and "no I3a unit rows" not in r["note"]   # GEN1's and BESS1's 5 MW
 
 
 def test_settle_run_reports_the_horizon_it_ran_when_it_never_settles():

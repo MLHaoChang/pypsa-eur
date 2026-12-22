@@ -777,14 +777,15 @@ def test_the_study_reports_the_gfm_energy_until_the_cold_genset_joins():
 
 
 def test_a_gfm_that_runs_empty_before_the_genset_joins_fails_its_bridge_row():
-    """0.01 MWh at 95 % lasts about 3.4 s at 10 MW; the genset joins at 15 s."""
+    """0.03 MWh at 95 % lasts 6.8 s at 15 MW (25 MW of load, 10 MW of PV); the genset joins at 15 s."""
     camp = ups_campus(transfers=False, scenarios=("seamless",))
     _, iu = island_tables(online=(0.0, 0.0))
-    iu.loc[iu["unit_id"] == "BESS1", "soc_start_mwh"] = 0.01
+    camp.units.at["BESS1", "e_mwh"] = 10.0                       # so 0.03 MWh does not count as empty
+    iu.loc[iu["unit_id"] == "BESS1", "soc_start_mwh"] = 0.03
     st = F.campus_frequency_study(camp, hourly(gen=(0.0, 0.0)), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
     b, e1 = st.bridge.set_index("unit").loc["BESS1"], st.events[st.events["event"] == "E1"].iloc[0]
-    assert not b["ok"] and b["energy_mwh"] == pytest.approx(b["e_mwh"], rel=0.01) and b["e_mwh"] == pytest.approx(0.0095)
-    assert b["until_s"] == pytest.approx(3.4, abs=0.3) and F.failed(e1["ok"]) and "BESS1 runs empty" in e1["binding"]
+    assert not b["ok"] and b["energy_mwh"] == pytest.approx(b["e_mwh"], rel=0.01) and b["e_mwh"] == pytest.approx(0.0285)
+    assert b["until_s"] == pytest.approx(6.8, abs=0.2) and F.failed(e1["ok"]) and "BESS1 runs empty" in e1["binding"]
 
 
 def test_the_study_needs_the_island_requirements():
