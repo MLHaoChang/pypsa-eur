@@ -70,7 +70,7 @@ def make_pack() -> JurisdictionPack:
     }
     # §7 Abs. 2 EStG in its version of 27 March 2024 still applies to property bought in these
     # two windows (§52 Abs. 15 Satz 4 EStG). 2020 to 2022: figures read in the bills (BT-Drs.
-    # 19/20058 Art. 1 Nr. 3, 20/1111 Art. 1 Nr. 3); 2024: in the Bundesgesetzblatt.
+    # 19/20058 Art. 1 Nr. 3, 20/1111 Art. 3 Nr. 3); 2024: in the Bundesgesetzblatt.
     earlier = {"degressive_afa": (
         Rule({"acquired_from": "2024-04-01", "acquired_to": "2024-12-31",
               "multiple_of_sl": 2.0, "max_rate": 0.20},
