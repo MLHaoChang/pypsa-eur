@@ -190,7 +190,8 @@ it.each([
   ['nothing is waiting', [], null],
   ['only another step is waiting', [other], null],
   ['another step is listed before it', [other, due], due.job_id],
-])('sends the refused step or says it is no longer waiting: %s', async (_name, waiting, sent) => {
+  ['the check failed', 'down', due.job_id],
+] as const)('sends the refused step or says it is no longer waiting: %s', async (_name, waiting, sent) => {
   const chat = await import('../api/chat')
   vi.mocked(chat.listContinuations).mockResolvedValue([due])
   useChatStore.setState({ messages: [{ id: 'u1', role: 'user', content: 'Raise L1 and L2', ts: 1 }] as never })
@@ -200,7 +201,8 @@ it.each([
   // Text in the composer holds the other step back, so only the click can send.
   const user = (await import('@testing-library/user-event')).default.setup()
   await user.type(screen.getByRole('textbox'), 'half a thought')
-  vi.mocked(chat.listContinuations).mockResolvedValue(waiting)
+  if (waiting === 'down') vi.mocked(chat.listContinuations).mockRejectedValue(new Error('down'))
+  else vi.mocked(chat.listContinuations).mockResolvedValue([...waiting])
   act(() => { useChatStore.setState({ sessionId: 'sess-2' }) })
   await vi.waitFor(() => expect(chat.listContinuations).toHaveBeenCalledWith('sess-2'))
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })

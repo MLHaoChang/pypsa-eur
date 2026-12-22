@@ -41,12 +41,12 @@ export function usePlanContinuation({ sessionId, watching, hold, onContinue }: {
   // Continuations the server had no free place for: offered again, but only the
   // user sends them, so a busy server is not asked over and over.
   const byHandRef = useRef<Set<string>>(new Set())
-  // Every step the last check found waiting; `due` holds only one of them.
+  // Every step the last successful check found waiting; `due` holds only one of
+  // them. Kept while a check runs or fails: in doubt a step is sent, not dropped.
   const waitingRef = useRef<ReadonlySet<string>>(new Set())
 
   useEffect(() => {
     setDue(null)
-    waitingRef.current = new Set()
     if (!sessionId) return
     let cancelled = false
     const check = () => {
