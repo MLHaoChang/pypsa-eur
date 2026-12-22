@@ -256,14 +256,21 @@ def test_the_rating_of_a_board_without_any_fault_level_says_why(tmp_path):
     assert "calculated switch position" not in chosen.at["A", "governing"]
 
 
-def test_a_board_whose_name_is_a_number_keeps_its_fault_level_in_the_ratings(tmp_path):
-    spec = yaml.safe_load(
-        yaml.safe_dump(rated(mill("A"))).replace("PUMP_BOARD", "'21'")
-    )
+def test_boards_whose_names_are_numbers_keep_their_fault_level_in_the_ratings(tmp_path):
+    spec = rated(mill("A"))
+    c = spec["campus"]
+    names = {b: str(i) for i, b in enumerate([c["pcc"]["bus"], *c["buses"]], 1)}
+    c["buses"] = {names[b]: row for b, row in c["buses"].items()}
+    for row in [c["pcc"], *(r for part in ("transformers", "units", "switches") for r in c[part].values())]:  # fmt: skip
+        for key, b in row.items():
+            if key.endswith("bus") or b in ("A", "B"):
+                row[key] = names[b]
+            elif key == "source_buses":
+                row[key] = [names[x] for x in b]
     run, *_ = study(tmp_path, spec, {0: {}})
     chosen = cs.rate_campus(run)["switchgear"].set_index("bus")
-    assert chosen.at["21", "ikss_ka"] > 0
-    assert "no fault level" not in chosen.at["21", "governing"]
+    assert set(chosen.index) == set(names.values())
+    assert not chosen["governing"].str.contains("no fault level").any()
 
 
 def test_a_rating_from_some_positions_only_carries_a_flag(tmp_path, monkeypatch):
