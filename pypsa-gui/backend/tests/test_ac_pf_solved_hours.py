@@ -74,6 +74,35 @@ def test_the_bus_card_covers_the_solved_hours(client, site, p):
     assert any("no solution for 1 of 4 snapshots" in t for t in card["reading_notes"])
 
 
+def test_the_curve_of_a_bus_stops_where_the_flow_has_no_solution(client, site):
+    _solved_in(client, _two_buses([60, 150, 60], 3), "curve", site)
+    client.post("/api/simulation/run_ac_pf")
+    _wait_idle(client)
+    curves = {}
+    for source in ("lopf", "ac_pf"):
+        url = f"/api/results/asset/Bus/b?category=dispatch&source={source}"
+        curves[source] = client.get(url).json()["series"]["bus_load"]
+    assert [v and round(v) for v in curves["ac_pf"]] == [60, None, 60]
+    assert [round(v) for v in curves["lopf"]] == [60, 150, 60]
+
+
+def test_a_saved_project_that_is_not_open_reads_the_same(client, site):
+    """The run queue shows a project's results without opening it."""
+    _solved_in(client, _two_buses([60, 150], 2), "queued", site)
+    client.post("/api/simulation/run_ac_pf")
+    _wait_idle(client)
+    client.post("/api/projects/queued", params={"force": True}).raise_for_status()
+
+    def g(source):
+        url = f"/api/projects/queued/results_bundle?source={source}"
+        table = client.get(url).json()["generators"]
+        return [row[table["columns"].index("g")] for row in table["data"]]
+
+    solved, unsolved = g("ac_pf")
+    assert solved > 60 and unsolved is None
+    assert g("lopf") == pytest.approx([60, 150])
+
+
 def test_without_a_solved_hour_there_is_no_figure(client, site):
     _solved_in(client, _two_buses([150, 150], 2), "none", site)
     client.post("/api/simulation/run_ac_pf")
