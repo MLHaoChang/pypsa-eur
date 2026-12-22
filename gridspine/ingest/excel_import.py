@@ -607,7 +607,7 @@ class _Reader:
                         solver[key] = []
                     continue
                 try:
-                    if key == "discount_rate":
+                    if key in ("discount_rate", "inflation_rate"):
                         if (self.s.cell(sheet, r, 3) or "") != unit:
                             raise _Bad(f"the unit must be “{unit}”")
                         exact = self.exact_value((sheet, "", key, ""), v, scale)
@@ -616,6 +616,13 @@ class _Reader:
                             if exact is not None
                             else _convert(v, float, scale=scale)
                         )
+                    elif key == "annuity_rate_basis":
+                        basis = str(v).strip().lower()
+                        if basis not in L.RATE_BASES:
+                            raise L.ImportFormatError(
+                                f"{shown}: “{str(v)[:20]}” is not one of {', '.join(L.RATE_BASES)}."
+                            )
+                        solver[key] = basis
                     elif key == "multi_investment_periods":
                         solver[key] = _convert(v, bool, scale=1.0)
                     elif key == "investment_periods":
@@ -656,6 +663,16 @@ class _Reader:
                         f"{sheet} row {r}", f"investment period weighting: {exc}"
                     )
             self._periods = periods
+        if "inflation_rate" not in solver:
+            self.report.warnings.append(
+                "The workbook states no inflation rate; 0 % is assumed."
+            )
+        elif solver["inflation_rate"] and "annuity_rate_basis" not in solver:
+            solver["annuity_rate_basis"] = "real"
+            self.report.warnings.append(
+                "The workbook states an inflation rate but not which rate annualises "
+                "investments; the real rate is used."
+            )
         return solver
 
     def time_series(self, kind: str) -> None:

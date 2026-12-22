@@ -310,4 +310,30 @@ The two steps agree on the savings: for the hydrogen hub both see EUR 0.516 m a 
 - Tax: the sizing's 7 % is before tax, the finance step's after tax (issue 06). No error, but nothing says so.
 - Solar ageing 0.5 % a year is in the finance step only; small.
 
-"Sizing's view" is the finance step's own cash with the first three aligned, before tax. It is not the "extra cost" column of the table: that one is the sizing's objective.
+"Sizing's view" is the finance step's own cash with cells, end value and ageing as the sizing counts them, before tax. It is not the "extra cost" column of the table: that one is the sizing's objective.
+
+## State at the fourth hand-off, 22 December (replaces the lists of the third for PR A)
+
+No PR is open yet. prepush.sh has not run.
+
+GK finance (3) settled: A merges without B; the birth mark and the Excel fix belong in A; 1e-9 is the tolerance for B; the causes above are agreed. A does not wait for issues 05 or 02, provided the owner sees the split before the merge and says yes. This goes first, above the table: "The hybrid plant's battery costs more than it earns, already today, because the sizing assumes its cells last 25 years and the finance step 7. This change makes that battery bigger until the next change corrects it." Two choices: merge A now with 05 next (recommended), or hold A until 05 is ready.
+
+### Done in the fourth session
+
+- Birth mark: `_real_rate_birth_mark` in `_finish_created_project` (the one place that first writes `template_id`, for the route and the chat hand-over), carried by `_carried_settings`. `tests/test_real_rate_birth_mark.py`: all nine templates and `eh_site`; save, Save As, Save a Copy, scenario, bundle, restored version, with and without the mark; both forced Save As directions; a mark of another type stays. The chat hand-over has no test of its own.
+- Excel workbook, all five conditions of GK GridSpine: `tests/test_excel_workbook_rates.py`. The golden of `tests/gridspine/test_excel_workbook.py` was made again: a compare shows only the two added settings. Condition 1's unknown basis refuses the whole import.
+- Measured notes at the real rate: both hydrogen hubs (island rows), staged microgrid, ammonia. The old ammonia note was wrong by a factor of 100: the 2030 gap of the binary check was 257 % (EUR 3.43 m), not 2.57 %; it is 383 % (EUR 3.49 m) now, on a running cost of EUR 0.9 m. The concentrator's comparison of window and year (an hour a solve) was not run again; its note says it is from 7 % real. The microgrid's island frequency check was not run again on the new sizes; the note says so.
+- Rows that state the discount rate name the inflation and the real rate. Release note written.
+- Copies made during a solve: one path so far, `process_uc._copy` for the binary check. It solves its copies without a fill, with sizes fixed, so nothing is converted twice. Seen in 40 files only.
+
+### Left
+
+1. Owner's table: per template IRR, equity NPV, hours of shortfall, goal reached, solver tolerance (the JSON files in `table/` hold part of it). Ammonia: why pre-flight refused the run with the old sizes, then run it or state the reason. Ammonia and the concentrator are solved at 1 % tolerance according to GK finance: say whether their NPV changes are larger than that.
+2. Grid study before and after; template rules, limits and island rows (GK finance 9).
+3. Mutants: only `periodized_costs.py` against `test_real_rate.py` was started (`mutants-partial.txt`). Lines 431, 129 and 130 should be killed by `test_real_rate_paths.py` (not run); 112, 440 and 443 look equivalent; 412 needs a look. Then `engine.py`, `lp_bindings.py`, `derive.py`, `solver_service.py`, `network_crud.py`, `redundancy.py`, `validation_service.py`, `excel_workbook.py`, `excel_import.py`.
+4. Affected tests: 40 of 859 files finished on `6590ef4e`, 0 failed. The campus files take 2 to 9 minutes each, so the whole list does not fit in a session. CI's "GUI backend" runs the full suite in about 2 hours: open the PR and let it. The files that read the template metadata have to pass on the new head; only `test_energy_hub_templates.py` was run.
+5. `mp-code-review`, prepush, pictures for UX, PR body (GK app: list where the mark is written, that nothing reads it yet and why it ships now).
+
+`table/run_affected.py` and `copyspy.py` need their paths set by hand; `measure_notes.py` is `measure_template.py` with ISLAND_H, CELLS and RE.
+
+Reviewers now: GK A2 (14) session_01G7qCukHXsgV2UEkGxhWdJd (conditions unchanged), GK finance (3), GK GridSpine (11) session_01G7qCumvtCyjPtUgEFCyGuu for the workbook, UX (67), second pass (16).

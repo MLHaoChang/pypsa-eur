@@ -22,4 +22,4 @@ An asset costing EUR 1.00 m, life 25 years, study of 20 years (5 years left), 7 
 2. Keep today's way. No figure moves; the terminal value keeps a rate the sizing no longer uses.
 3. Real rate, cost in base-year money. Same rate as the sizing, but it adds base-year money to nominal cash, so it is too low.
 
-A replacement's cost is already raised to its purchase year, not to the last year; option 1 has to treat both alike.
+GK finance (3), 22 December: offer the owner options 1 (recommended) and 2 only. In option 1 a replacement's cost is raised from its purchase year to the last year; a case in real prices gets no uplift; an unstated inflation is named, not taken as 0; an asset's own rate is converted too.

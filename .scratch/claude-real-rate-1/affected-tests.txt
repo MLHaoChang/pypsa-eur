@@ -1,75 +1,41 @@
-# affected-tests 2026-12-22 13:41:57 805 files, 3 jobs
-tests/test_ac_pf_convergence_unknown.py  PASS  23p 0f  42s
-tests/test_ac_pf_link_dispatch.py  PASS  8p 0f  23s
-tests/test_activate.py  PASS  11p 0f  19s
-tests/test_active_pointer_paths.py  PASS  6p 0f  15s
-tests/test_aa06_displayed_s6c.py  PASS  157p 0f  105s
-tests/test_adequacy_abort.py  PASS  28p 0f  17s
-tests/test_activity_completion_observer.py  PASS  26p 0f  25s
-tests/test_ac_pf_keeps_lp_dispatch.py  PASS  24p 0f  125s
-tests/test_adequacy_bop.py  PASS  53p 0f  20s
-tests/test_adequacy_activity.py  PASS  26p 0f  30s
-tests/test_adequacy_campaign.py  PASS  34p 0f  35s
-tests/test_adequacy_coupling.py  PASS  32p 0f  20s
-tests/test_adequacy_demand_basis.py  PASS  11p 0f  19s
-tests/test_adequacy_dsr.py  PASS  7p 0f  17s
-tests/test_adequacy_coupling_endpoint.py  PASS  44p 0f  34s
-tests/test_adequacy_fmeca_http.py  PASS  21p 0f  17s
-tests/test_adequacy_ens_cap.py  PASS  34p 0f  29s
-tests/test_adequacy_lg13_reliability_evidence.py  PASS  18p 0f  12s
-tests/test_adequacy_frontier.py  PASS  21p 0f  36s
-tests/test_adequacy_lg13b_basis_refusal.py  PASS  80p 0f  42s
-tests/test_adequacy_link_supply.py  PASS  83p 0f  50s
-tests/test_adequacy_maintenance_store.py  PASS  121p 0f  60s
-tests/test_adequacy_margin_loop.py  PASS  71p 0f  51s
-tests/test_adequacy_front.py  PASS  136p 0f  157s
-tests/test_adequacy_metrics.py  PASS  10p 0f  16s
-tests/test_adequacy_mc_sampled_fleet.py  PASS  40p 0f  38s
-tests/test_adequacy_occurrence.py  PASS  27p 0f  20s
-tests/test_adequacy_profiled_units.py  PASS  19p 0f  17s
-tests/test_adequacy_ram.py  PASS  31p 0f  15s
-tests/test_adequacy_portfolio.py  PASS  20p 0f  39s
-tests/test_adequacy_rbd.py  PASS  97p 0f  24s
-tests/test_adequacy_report.py  PASS  12p 0f  16s
-tests/test_adequacy_reserve_margin_acceptance.py  PASS  3p 0f  15s
-tests/test_adequacy_ram_inputs.py  PASS  133p 0f  53s
-tests/test_adequacy_reserve_margin_endpoint.py  PASS  6p 0f  16s
-tests/test_adequacy_swap_guard_callsites.py  PASS  7p 0f  17s
-tests/test_adequacy_stress.py  PASS  11p 0f  38s
-tests/test_asset_costs_route.py  PASS  9p 0f  17s
-tests/test_adequacy_reserve_margin.py  PASS  101p 0f  87s
-tests/test_asset_footprints.py  PASS  29p 0f  20s
-tests/test_adequacy_sweep.py  PASS  13p 0f  52s
-tests/test_asset_schema.py  PASS  37p 0f  21s
-tests/test_asset_schema_fields.py  PASS  57p 0f  20s
-tests/test_assistant_activity.py  PASS  18p 0f  20s
-tests/test_asset_schema_units.py  PASS  29p 0f  27s
-tests/test_assistant_b2a_tools.py  PASS  32p 0f  28s
-tests/test_asset_results_all_classes.py  PASS  44p 0f  109s
-tests/test_assistant_route_parity.py  PASS  48p 0f  64s
-tests/test_assistant_b2b_tools.py  PASS  49p 0f  93s
-tests/test_assumptions_revert_on_raise.py  PASS  6p 0f  17s
-tests/test_assumed_rating_results.py  PASS  26p 0f  30s
-tests/test_assumptions_wording_parity.py  PASS  1p 0f  16s
-tests/test_atomic_io.py  PASS  43p 0f  18s
-tests/test_availability_wire_conformance.py  PASS  6p 0f  13s
-tests/test_bess_degradation.py  PASS  61p 0f  30s
-tests/test_assistant_tasks_study_brief.py  PASS  59p 0f  125s
-tests/test_basis_digests_long_horizon.py  PASS  20p 0f  57s
-tests/test_bess_floor_cut.py  PASS  64p 0f  67s
-tests/test_bess_roles.py  FAIL  52p 1f  45s
-tests/test_bess_requirement_pr2.py  PASS  107p 0f  129s
-tests/test_bulk_part_rederive.py  PASS  71p 0f  84s
-tests/test_bundle_campus.py  PASS  6p 0f  28s
-tests/test_bundle_provenance.py  PASS  4p 0f  22s
-tests/test_billing_gap.py  PASS  38p 0f  131s
-tests/test_bundle_manifest.py  PASS  57p 0f  48s
-tests/test_bundle_sidecars.py  PASS  9p 0f  20s
-tests/test_bus_cascade_side_data.py  PASS  4p 0f  10s
-tests/test_business_case_dc_preset_cells.py  PASS  5p 0f  22s
-tests/test_business_case_dc_additions.py  PASS  27p 0f  30s
-tests/test_business_case_chat_tools.py  PASS  82p 0f  49s
-tests/test_business_case_derating.py  PASS  15p 0f  22s
-tests/test_business_case_engine.py  PASS  126p 0f  46s
-tests/test_business_case_lease_up_presets.py  PASS  7p 0f  32s
-tests/test_business_case_guided.py  PASS  131p 0f  68s
+# affected-tests on 6590ef4e 2026-12-22 14:03:18 859 files
+tests/test_bess_four_stage.py  PASS  62s
+tests/test_business_case_inputs.py  PASS  66s
+tests/test_business_case_preset_kw_per_gpu.py  PASS  31s
+tests/test_business_case_guards.py  PASS  103s
+tests/test_business_case_presets_concentrator.py  PASS  12s
+tests/test_business_case_presets.py  PASS  33s
+tests/test_business_case_presets_ipp_microgrid.py  PASS  16s
+tests/test_business_case_presets_h2_nh3.py  PASS  32s
+tests/test_business_case_report_streams.py  PASS  16s
+tests/test_business_case_linked_outputs.py  PASS  107s
+tests/test_business_case_row_reasons.py  PASS  19s
+tests/test_business_case_routes.py  PASS  53s
+tests/test_caiso_oasis.py  PASS  36s
+tests/test_campus_control_settings_sheet.py  PASS  19s
+tests/test_campus_dips_restart.py  PASS  87s
+tests/test_campus_du_draft.py  PASS  94s
+tests/test_campus_electrical_file_digest.py  PASS  129s
+tests/test_campus_contingency_list.py  PASS  518s
+tests/test_campus_electrical_ic_source.py  PASS  388s
+tests/test_campus_electrical_router.py  PASS  30s
+tests/test_campus_electrical_milp_job.py  PASS  489s
+tests/test_campus_background_harmonics.py  PASS  1088s
+tests/test_campus_grid_code_live_probe.py  PASS  12s
+tests/test_campus_electrical_unresolved.py  PASS  146s
+tests/test_campus_grid_code_service.py  PASS  143s
+tests/test_campus_ic_replacements.py  PASS  34s
+tests/test_campus_island_controls.py  PASS  28s
+tests/test_campus_island_cuts.py  PASS  45s
+tests/test_campus_harmonic_filter_stage.py  PASS  295s
+tests/test_campus_island_cuts_viewer_role.py  PASS  18s
+tests/test_campus_island_equivalence.py  PASS  10s
+tests/test_campus_island_hours_run.py  PASS  120s
+tests/test_campus_island_patch.py  PASS  33s
+tests/test_campus_island_report.py  PASS  42s
+tests/test_campus_island_report_hours.py  PASS  26s
+tests/test_campus_island_service.py  PASS  34s
+tests/test_campus_island_tables.py  PASS  55s
+tests/test_campus_island_tool_patch.py  PASS  22s
+tests/test_campus_island_tuning.py  PASS  20s
+tests/test_campus_island_cuts_e2e.py  PASS  563s
