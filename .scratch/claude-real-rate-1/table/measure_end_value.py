@@ -71,5 +71,9 @@ def test_measure(client, monkeypatch):
             "terms": [[t.asset, t.part, t.lifetime_years, t.remaining_years, t.base, t.value]
                       for t in res.op.terminal_terms],
         }
+    rule = type(case.inputs.terminal_value)(method="none")
+    bare = dataclasses.replace(case, inputs=case.inputs.model_copy(update={"terminal_value": rule}))
+    res = run_case(bare, *a, **k)
+    out["without"] = {"pre": res.metrics.get("project_pre_tax_npv"), "post": res.metrics.get("project_post_tax_npv")}
     with open(os.environ["OUT"], "w") as f:
         json.dump(out, f, indent=1)

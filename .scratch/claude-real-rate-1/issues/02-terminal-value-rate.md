@@ -27,3 +27,14 @@ GK finance (3), 22 December: offer the owner options 1 (recommended) and 2 only.
 ## Figures, 22 December
 
 All nine examples: `table/end_value.md`. Option 1 raises every NPV after tax, by 0.09 to 4.67 million EUR; the hydrogen hub's goes from -2.08 to +1.24.
+
+## Finance's ruling, 22 December (built only after the owner's answer)
+
+Option 1, with the NPV without end value always beside it.
+
+- Start from the cost in the case's money and move it once to the last operating year (`cod_year + analysis_years - 1`) with `in_money_of` from `services/finance/money_year.py`, for first purchases, later stages and replacements alike. Agreed with the money-year session; whoever lands first adds the file.
+- Reference test: cost 1, life 25, study 20 gives 0.444 (0.352 today). The 0.453 above raises one year too many.
+- The end value is taxed and the book value deducted, as measured.
+- Constant real prices are assumed. A price path per technology, for replacements too, is a later issue.
+
+NPV after tax without an end value, million EUR: hybrid plant 23.40, hydrogen hub -18.39, microgrid 1.62, data centre -21.30, staged microgrid 21.64, staged data centre -8.66, staged hub -35.16, ammonia 29.35, concentrator 32.23.
