@@ -304,6 +304,22 @@ def test_an_edit_during_the_read_answers_the_live_path_whole(client, after_study
     assert BUILT not in _names(r.json()) and r.json()["left_out"]["units"][0]["name"] == BUILT
 
 
+def test_a_study_restarted_during_the_read_is_not_served(client, after_study, monkeypatch):
+    """The record's own status counts too, when it changes in place."""
+    from services.adequacy import copt_endpoint as E
+
+    real = E.build_copt_payload
+
+    def restarting(*a, **kw):
+        out = real(*a, **kw)
+        after_study.solver_state["eh_study"]["status"] = "running"
+        return out
+
+    monkeypatch.setattr(E, "build_copt_payload", restarting)
+    r = _get(client, "/api/results/copt")
+    assert study_solve.SOURCE_HEADER not in r.headers and BUILT not in _names(r.json())
+
+
 # ── finding 08 ──────────────────────────────────────────────────────────────
 
 
@@ -329,6 +345,19 @@ def test_a_study_without_its_failure_modes_says_so(client, after_study, missing)
     assert body["study_rows_missing"] == study_solve.ROWS_MISSING
     _rows, text = _workbook_fmea(client)
     assert study_solve.ROWS_MISSING in text
+
+
+@pytest.mark.parametrize("status, said", [("done", False), ("aborted", False), ("running", True)])
+def test_a_finished_sweep_lists_the_link_outages_itself(client, after_study, status, said):
+    after_study.solver_state.pop(EH_REPORT_STORE_KEY)
+    after_study.solver_state["fmea_sweep"] = {"status": status, "rows": [], "finished_at": 200.0}
+    assert ("study_rows_missing" in _get(client, "/api/results/fmea_modes").json()) is said
+
+
+def test_a_study_with_its_failure_modes_has_nothing_to_disclose(after_study):
+    from services.adequacy.copt_endpoint import study_rows_missing
+
+    assert study_rows_missing(study_solve.fallback(after_study)["state"]) is None
 
 
 def test_without_the_study_record_no_study_figure_is_served(client, after_study):

@@ -1,4 +1,4 @@
-# The Monte Carlo run and the ELCC candidates may leave out what a study built
+# The Monte Carlo run, the ELCC candidates and the contingency sweep may leave out what a study built
 
 Status: needs-triage
 Severity: major
@@ -7,7 +7,9 @@ Evidence: code reading (not reproduced)
 
 ## What to check
 
-After a study with no dispatch solve, `POST /results/mc` (`services/adequacy/mc_loop_runner.py`, its `get_network()` read) and `GET /results/mc/elcc_candidates` (`routers/results.py`, `get_elcc_candidates`) read the live network, where a unit the study built has no size. Findings 02 and 08 moved the FMECA, the COPT and the workbook to the study's own solve through `study_solve.read_pair`; these two were left out by agreement with GK A (V5).
+After a study with no dispatch solve, `POST /results/mc` (`services/adequacy/mc_loop_runner.py`, its `get_network()` read) and `GET /results/mc/elcc_candidates` (`routers/results.py`, `get_mc_elcc_candidates`) read the live network, where a unit the study built has no size. Findings 02 and 08 moved the FMECA, the COPT and the workbook to the study's own solve through `study_solve.read_pair`; these two were left out by agreement with GK A (V5).
+
+`POST /results/fmea_sweep` (`services/adequacy/fmea_sweep_runner.py`, `start_fmea_sweep`) copies the live network too, and `services/adequacy/sweep.py` pins every extendable size at `*_nom_opt`, which is 0 on a network with no solve of its own. The link outages would then be measured without the unit the study built.
 
 ## Suggested fix
 
