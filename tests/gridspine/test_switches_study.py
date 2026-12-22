@@ -497,3 +497,12 @@ def test_the_position_named_is_the_one_of_the_current_shown(tmp_path, monkeypatc
     level = pd.read_csv(run / cs.SHORT_CIRCUIT_CSV).set_index("bus").loc["A"]
     assert "BC" not in level["moved"] and level["ikss_max_moved"] == '{"BC": "closed"}'
     assert "with “BC” closed" in rows.at["switchgear", "detail"]
+
+
+def test_a_study_whose_every_hour_cuts_a_load_off_finishes_and_says_which(tmp_path):
+    hours = {h: {"PRESS": 0.5, "DRYER": 0.2, "PUMPS": 0.1} for h in (0, 1)}
+    run, _, rows = study(tmp_path, rated(mill("open")), hours)
+    assert not pd.read_csv(run / cs.LF_PCC_CSV)["converged"].any()
+    assert rows.at["campus_voltage", "status_as_is"] == "fail"
+    assert "“PUMPS” at bus “PUMP_BOARD”" in rows.at["campus_voltage", "detail"]
+    assert "pass" not in set(rows["status_as_is"])
