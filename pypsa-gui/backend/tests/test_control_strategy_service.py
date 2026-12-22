@@ -258,6 +258,7 @@ def test_one_connection_takes_the_intact_value_and_names_the_outage(hub):
     cut = cst.LINE_CUT_OFF.format(bus=bus, outages="GRID-MV-1")
     assert "not checked for island operation" in cut
     assert cut in prop["ledger"]
+    assert prop["cut_off"] == [{"bus": bus, "outages": ["GRID-MV-1"]}]
     assert cst.LINE_INTACT.format(bus=bus, sk=2.5 * mva) in prop["ledger"]
 
 
@@ -308,6 +309,7 @@ def test_two_connections_take_the_worst_outage_as_before(hub):
     prop = cst.proposal(hub)
     assert _escr(hub) == pytest.approx(2.5)
     assert not any("cuts it off" in line for line in prop["ledger"])
+    assert prop["cut_off"] == []
 
 
 def test_an_outage_that_cuts_the_bus_off_beside_a_finite_worst_case_is_only_named(hub):
@@ -317,6 +319,7 @@ def test_an_outage_that_cuts_the_bus_off_beside_a_finite_worst_case_is_only_name
     prop = cst.proposal(hub)
     assert _escr(hub) == pytest.approx(2.5)
     assert cst.LINE_CUT_OFF.format(bus=bus, outages="GRID-MV-1") in prop["ledger"]
+    assert prop["cut_off"] == [{"bus": bus, "outages": ["GRID-MV-1"]}]
     assert not any("every connection in service" in line for line in prop["ledger"])
 
 
@@ -331,6 +334,7 @@ def test_the_smallest_stage_counts_and_every_outage_is_named_once(hub):
     bus = _run_rows(hub, (4 * mva, 3 * mva, ["X-1"]), (2.5 * mva, None, ["X-1", "A-1"]))
     prop = cst.proposal(hub)
     assert _escr(hub) == pytest.approx(2.5)
+    assert prop["cut_off"] == [{"bus": bus, "outages": ["A-1", "X-1"]}]
     assert [x for x in prop["ledger"] if x.startswith(f"bus {bus}:")] == [
         cst.LINE_CUT_OFF.format(bus=bus, outages="A-1 or X-1"),
         cst.LINE_INTACT.format(bus=bus, sk=2.5 * mva),

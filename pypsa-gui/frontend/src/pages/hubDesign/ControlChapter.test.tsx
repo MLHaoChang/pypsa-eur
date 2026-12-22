@@ -37,7 +37,7 @@ const PROPOSAL: ControlStrategyState = {
     rules: ['R5'], sources: ['generic engineering reference'], note: 'screening; confirm in EMT/RMS',
     pypsa_name: 'bess', component: 'StorageUnit',
   }],
-  poc: null, escr_eff: { B1: 3.41 }, reachable: true, ledger: [], missing: [], k_gfm_assumed: [],
+  poc: null, escr_eff: { B1: 3.41 }, reachable: true, ledger: [], missing: [], k_gfm_assumed: [], cut_off: [],
 }
 
 function mount() {

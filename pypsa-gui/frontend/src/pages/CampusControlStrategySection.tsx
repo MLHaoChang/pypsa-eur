@@ -28,7 +28,7 @@ import { controlModeLabel } from '../plainNames'
 import { ISLAND_REPORT_KEY } from './CampusIslandSection'
 import {
   BAND_WORDS, CONTROL_STRATEGY_KEY, READINESS_LIST, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords,
-  UNREADABLE_KIND, UNREADABLE_WORDS, controlStrategyWords, guidedAction, modeWords, noteLines, pocWords, qModeWords,
+  UNREADABLE_KIND, UNREADABLE_WORDS, controlStrategyWords, cutOffWords, guidedAction, modeWords, noteLines, pocWords, qModeWords,
 } from './controlStrategyWords'
 
 /** The tab the unit links leave from: the Back pill names it. */
@@ -131,6 +131,7 @@ export default function CampusControlStrategySection(
   const stateLine = data ? controlStrategyStateWords(data, guided) : null
   const ready = data?.state === 'ready'
   const poc = ready ? pocWords(data.poc, data.reachable) : null
+  const cutOff = ready ? cutOffWords(data.cut_off) : null
 
   return (
     <div className="mt-2" data-testid="cs-section">
@@ -161,6 +162,7 @@ export default function CampusControlStrategySection(
           {guided
             ? <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening">{SCREENING_LINE}</p>
             : <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening-expert">{SCREENING_LINE_EXPERT}</p>}
+          {cutOff && <p className="text-[11.5px] text-muted mt-1" data-testid="cs-cut-off">{cutOff}</p>}
           {!guided && <ExpertDetail rows={data.rows} ledger={data.ledger} />}
         </div>
       )}

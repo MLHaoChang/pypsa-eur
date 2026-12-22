@@ -165,17 +165,17 @@ def _mva(cell) -> float:
 
 
 def _strength(run, buses):
-    """``({bus: BusStrength}, missing, no_row, lines)``: per bus the smallest S_k'' over intact, every
+    """``({bus: BusStrength}, missing, no_row, lines, cut_off)``: per bus the smallest S_k'' over intact, every
     outage and the stages, and the largest Q_c; a NaN Q_c is None (ESCR not run). The intact S_k''
     stands alone only in a stage with an empty worst case whose row names the outages that cut the
     bus off, and only when every single outage was solved (above the study's cap one is, and the
-    others could leave a lower value). ``lines`` names each outage that cuts a bus off. A bus with
-    no row, or with a non-finite or non-positive S_k'' in any stage, is missing; ``no_row`` are
+    others could leave a lower value). ``cut_off`` ({bus, outages} per bus) and ``lines`` name each
+    outage that cuts a bus off. A bus with no row, or with a non-finite or non-positive S_k'' in any stage, is missing; ``no_row`` are
     those with no row."""
     import pandas as pd
 
     table = pd.read_csv(run / ce.cs.STRENGTH_CSV)
-    out, missing, no_row, lines = {}, [], set(), []
+    out, missing, no_row, lines, cut_off = {}, [], set(), [], []
     for bus in sorted(buses):
         rows = table[table["bus"].astype(str) == bus]
         if rows.empty:
@@ -202,6 +202,7 @@ def _strength(run, buses):
         q = pd.to_numeric(rows["q_c_mvar"], errors="coerce")
         out[bus] = gcs.BusStrength(min(sk), None if q.isna().all() else float(q.max()))
         if outages:
+            cut_off.append({"bus": bus, "outages": sorted(outages)})
             named = " or ".join(sorted(outages))
             lines.append(LINE_CUT_OFF.format(bus=bus, outages=named))
         if alone:
@@ -209,7 +210,7 @@ def _strength(run, buses):
             if min(sk) < min(alone):
                 line += LINE_INTACT_LOWER.format(sk=min(sk))
             lines.append(line)
-    return out, missing, no_row, lines
+    return out, missing, no_row, lines, cut_off
 
 
 def _profile(project, pid):
@@ -437,7 +438,7 @@ def _rerun(run, units, pcc):
 
 def proposal(project) -> dict:
     """``{state, reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing,
-    k_gfm_assumed, basis}``. ``state``, the first that holds: ``not_run`` (no campus run), ``unknown`` (the
+    k_gfm_assumed, cut_off, basis}``. ``state``, the first that holds: ``not_run`` (no campus run), ``unknown`` (the
     run has no manifest, so its freshness cannot be told), ``stale`` (the campus
     file, network, library or profile changed since that run), ``not_evaluated`` (the run has no
     strength table: ``cause`` is why, a key of ``NO_STRENGTH``, from the run's record), ``incomplete`` (a converter bus or
@@ -455,6 +456,7 @@ def proposal(project) -> dict:
         "ledger": [],
         "missing": [],
         "k_gfm_assumed": [],
+        "cut_off": [],
         "basis": None,
     }
     run, d = _run(project), ce.campus_dir(project)
@@ -515,7 +517,7 @@ def proposal(project) -> dict:
         spec = _spec(project)["campus"]
         units, island, assumed = _units(spec)
         pcc = str(spec["pcc"]["bus"])
-        strength, missing, no_row, islanded = _strength(
+        strength, missing, no_row, islanded, cut_off = _strength(
             run, {u.bus for u in units} | {pcc}
         )
     except UNREADABLE as exc:
@@ -571,6 +573,7 @@ def proposal(project) -> dict:
         escr_eff={k: _jsonable(v) for k, v in prop.escr_eff.items()},
         reachable=bool(prop.reachable),
         ledger=[*prop.ledger, *lines, *k_lines],
+        cut_off=cut_off,
         k_gfm_assumed=[uid for uid, _ in assumed],
         basis=basis,
     )

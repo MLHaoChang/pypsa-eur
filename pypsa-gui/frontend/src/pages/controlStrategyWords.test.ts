@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ControlStrategyRow } from '../api/campusElectrical'
 import { NOTE_WORDS, noteLines,
-  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit, NO_STRENGTH_WORDS, READINESS_LIST } from './controlStrategyWords'
+  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit, NO_STRENGTH_WORDS, READINESS_LIST, cutOffWords } from './controlStrategyWords'
 
 const ENGINE = /ESCR|GFM|GFL|gfm_|gfl_|_/
 
@@ -80,12 +80,14 @@ describe('controlStrategyStateWords', () => {
     expect(lines).toEqual([
       'Not yet available: run the campus study first.',
       'Out of date: the inputs changed after the last run. Run again to see the figures.',
-      'Not yet available: the last campus run kept no record of its inputs, so run the campus study again.',
+      'Not yet available: the last campus run kept no record of its inputs. Run the campus study again.',
       'Not yet available: the grid-strength study gave no fault level at buses MV1, MV2 and LV3, so their control cannot be proposed.',
     ])
     for (const l of lines) expect(l).not.toMatch(/stale|incomplete|not_run|unknown/)
     expect(controlStrategyStateWords({ state: 'incomplete', cause: null, missing: ['MV1'] })).toContain('at bus MV1,')
     expect(controlStrategyStateWords({ state: 'ready', cause: null, missing: [] })).toBeNull()
+    expect(controlStrategyStateWords({ state: 'unknown', cause: null, missing: [] }, true))
+      .toBe('Not yet available: the last campus run kept no record of its inputs. Run the grid checks again.')
   })
   it('the page and the server say the same sentence per cause', async () => {
     const { readFileSync } = await import('node:fs')
@@ -109,9 +111,29 @@ describe('controlStrategyStateWords', () => {
   })
 })
 
+describe('cutOffWords', () => {
+  const at = (n: number) => Array.from({ length: n }, (_, i) => ({ bus: `B${i + 1}`, outages: [`L${i + 1}`] }))
+  const END = 'These settings are not checked for island operation.'
+  it('one sentence per bus, and once that the settings are not checked for island operation (UX (68))', () => {
+    expect(cutOffWords([{ bus: 'HUB', outages: ['GRID-HUB-1'] }]))
+      .toBe(`The outage of GRID-HUB-1 cuts bus HUB off from the grid. ${END}`)
+    expect(cutOffWords([{ bus: 'HUB', outages: ['GRID-HUB-1', 'TR-2'] }]))
+      .toBe(`The outage of GRID-HUB-1 or TR-2 cuts bus HUB off from the grid. ${END}`)
+    expect(cutOffWords([{ bus: 'HUB', outages: ['A', 'B', 'C'] }])).toContain('The outage of A, B or C cuts bus HUB')
+    expect(cutOffWords(at(2)))
+      .toBe(`The outage of L1 cuts bus B1 off from the grid. The outage of L2 cuts bus B2 off from the grid. ${END}`)
+  })
+  it('names five buses and counts the rest; nothing without a cut-off bus', () => {
+    expect(cutOffWords(at(5))).not.toContain('more')
+    expect(cutOffWords(at(6))).toMatch(/L5 cuts bus B5 off from the grid, and 1 more bus is cut off by an outage\. These/)
+    expect(cutOffWords(at(8))).toMatch(/, and 3 more buses are cut off by an outage\. These/)
+    expect(cutOffWords([])).toBeNull()
+  })
+})
+
 describe('rowForUnit', () => {
   const base = { state: 'ready' as const, reason: '', cause: null, label: '', poc: null, escr_eff: {}, reachable: true, ledger: [],
-    missing: [], k_gfm_assumed: [] }
+    missing: [], k_gfm_assumed: [], cut_off: [] }
   it('matches the project element name, else the campus id, only when ready', () => {
     expect(rowForUnit({ ...base, rows: [row({ unit: 'u1', pypsa_name: 'bess A' })] }, 'bess A')?.unit).toBe('u1')
     expect(rowForUnit({ ...base, rows: [row({ unit: 'bess' })] }, 'bess')?.unit).toBe('bess')

@@ -5,9 +5,9 @@
 
 | Issue | Branch | State |
 |---|---|---|
-| 23 | `claude/control-strategy-reason` | built and tested, see below |
+| 23 | `claude/control-strategy-reason` | PR #3107, in review |
 | 26 | `claude/generating-plant-reactive` | built and tested as planned; GK's changes below are not in it |
-| 25, first part | none | waits for issue 24's PR, session_01G7qCujfujxKpm3zCBww1Jf, asked for its number and sha |
+| 25, first part | `claude/open-connection-outage-check` | built, stacked on `claude/one-connection-checks`; see `issue-25.md` there |
 
 ## Before and after
 
@@ -26,16 +26,7 @@ All of the gatekeeper's points 1 to 6 and the UX reviewer's points 1 to 5 are bu
 - UX point 2: "Reason: ..." is left out. The run keeps only exception text; the sentence links to the grid readiness list, whose strength rows carry it (UX, 22 December).
 - Readers of `state`: `controlStrategyWords.ts` (state line, `rowForUnit`), `CampusControlStrategySection.tsx`, `ControlsBlock.tsx`, `ControlChapter.tsx` and `stageChain.tsx` (shown past `not_run`), `results_displayed.py`, `_plan` (apply and card refuse with 422), the chat tool. The Results workbook reads none of it.
 
-Left to do for issue 23 (22 December):
-
-1. `scripts/coord/prepush.sh` to the end: ruff, tsc and the first contract step passed on the last code commit; the mapped tests had not finished.
-2. Mutants, not one result yet: `scripts/coord/mutants.py pypsa-gui/backend/services/control_strategy.py pypsa-gui/backend/tests/test_control_strategy_service.py --timeout 400` (the file takes 1 to 3 minutes per run, so start it in a second worktree), then `campus_electrical_service.py` and `grid_readiness.py` against `test_grid_readiness_gc03.py`.
-3. The last full run of `test_control_strategy_service.py` was before the last code commit; after it, 41 selected tests passed. Repeat it with `test_control_strategy_rerun.py`, `test_campus_planning_strength_stage.py`, `test_grid_readiness_gc03.py`, `test_aa06_displayed_s6c.py`.
-4. `mp-code-review` is done (both axes); its findings are fixed. Kept: the ledger lines join clauses with "; " like their neighbours; `_strength` returns four values.
-5. Open the PR from master with the readers of `state` (list above), `base.md` and `after-23.md`, the shots in `shots/` (made by `shoot.mjs` against the app in local mode) and the mutants. Then ask UX, GK GridSpine and the second pass.
-6. Tell UX of two sentences it has not seen: `no_converter` "Nothing to propose: the campus file has no converter." (muted; the page had this sentence already), and an unreadable run, in the error colour: "Not available: the campus file or the results of the last campus run cannot be read. Run the grid checks again." (Expert: "Run the campus study again.").
-
-`after-23.md`: the last four rows were studied before the last code commit. Two of them, the staged hydrogen hub and the concentrator, were read again with the new code from the kept runs: same values, and the ledger names the outage. The five older rows are from the build of 312923a7; the failed row has the new sentence by hand.
+PR #3107. The review of the UX reviewer added the visible line "The outage of ... cuts bus ... off from the grid. These settings are not checked for island operation." in both modes, from the field `cut_off` (`cutOffWords`). All nine templates in `after-23.md` were run on code commit 0571b173; later commits do not change those values.
 
 Found on the way, not part of this issue: the API process died twice while a campus run was working (segmentation fault, then bus error), once when a project was created from a template and once when another project was opened. `create_from_template` writes `network.nc` without the netCDF lock (`routers/projects.py`, `eh_builder().export_to_netcdf`); in the second crash two threads were reading netCDF files, one of them under the lock (`grid_readiness._project_inputs`), so another reader does not take it. The cause is likely, not proven.
 

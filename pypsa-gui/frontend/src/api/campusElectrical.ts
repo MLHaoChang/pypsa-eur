@@ -1108,6 +1108,8 @@ export interface ControlStrategyState {
   /** The buses with no worst-case fault level (state `incomplete`). */
   missing: string[]
   k_gfm_assumed: string[]
+  /** The buses that an outage cuts off from the grid: their settings are not checked for island operation. */
+  cut_off: { bus: string; outages: string[] }[]
   basis?: unknown
 }
 
