@@ -337,3 +337,18 @@ GK finance (3) settled: A merges without B; the birth mark and the Excel fix bel
 `table/run_affected.py` and `copyspy.py` need their paths set by hand; `measure_notes.py` is `measure_template.py` with ISLAND_H, CELLS and RE.
 
 Reviewers now: GK A2 (14) session_01G7qCukHXsgV2UEkGxhWdJd (conditions unchanged), GK finance (3), GK GridSpine (11) session_01G7qCumvtCyjPtUgEFCyGuu for the workbook, UX (67), second pass (16).
+
+### Messages that arrived after the fourth hand-off, 22 December
+
+UX (68), session_01G7qCujqkKtcD8jjoJiBoJm, replaces UX (67). Texts for PR A (read at `80db0e76`), not built yet. Both show only with an inflation above 0 %; for the investment case that is the inflation of the solve the results come from.
+
+1. Rates form, beside the button "Take inflation out of the yearly costs", in place of today's text: "An app update changed how sizing counts inflation. This project still sizes without taking inflation out of the discount rate, so the yearly cost of each investment comes out higher than with the new way. To change that, use the button, then solve again."
+2. Investment case, in place of the `annuity_basis` text: "These results were sized without taking inflation out of the discount rate, so the yearly cost of each investment is higher than with the way the app counts now. Change it beside the inflation rate, then solve again." Directly after it a link "Inflation rate >" that opens the Rates form at the inflation field, with Back to the investment case (the block's present link opens the finance inputs, where this cannot be changed).
+3. The line for different inflation in sizing and finance keeps its words and its link "Finance inputs >". When both lines show, each has its own link.
+4. Pictures: the Rates form with text and button; the solver settings; the line for different inflation; the investment case of an older project with text 2 and its link. Guided and Expert where the place differs, one dark, crops of at most 800 px. They want the PR number and full sha.
+
+Issue 24 is now with session_01G7qCum1zGFAQA3HZmjbogh (`claude/one-connection-checks`): two lines in `eh_ipp.py` and a new `templateParity.generated.json`. Whoever lands second keeps both and regenerates that fixture. This branch changed template notes: check whether the fixture has to be regenerated here too.
+
+Money year is now with session_01G7qCuj7yNRsgpdjcyBPvaQ (`claude/money-year-2`, stacked on #3066). Their table and hybrid plant pins are measured again after whichever lands first. "Out of date" is one shared mechanism, the investment case's existing key. PR A adds none; PR B extends that one.
+
+Coordinator: the owner's table lists which part of each change comes from PR A and which from the cell life (the split above); issue 05 is the next PR; whether A waits for it is the owner's choice.
