@@ -1,6 +1,6 @@
 # Build the island LP rows without repeated merges
 
-Status: needs-triage
+Status: done (#3091)
 Type: task
 
 `add_island_rows` (`pypsa-gui/backend/services/solver/island.py:686`) builds each constraint by adding terms one at a time, and each addition merges everything so far. It also takes the same variable slices again for each row (`_row`, `p_store`, `headroom_up`).

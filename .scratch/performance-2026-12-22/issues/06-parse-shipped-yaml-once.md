@@ -1,6 +1,6 @@
 # Parse the shipped YAML files once
 
-Status: needs-triage
+Status: done (#3091)
 Type: task
 
 `gridspine/templates/campus_assets.py:206` and `grid_codes.py:726` parse files that ship with the app on each call, using PyYAML's slow pure-Python loader.

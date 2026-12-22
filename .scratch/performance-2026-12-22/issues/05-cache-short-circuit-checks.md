@@ -1,6 +1,6 @@
 # Compute the short-circuit tables once per set of online units
 
-Status: needs-triage
+Status: done (#3091)
 Type: task
 
 The island checks compute five tables for every hour and case, though they depend only on which units are online: `island_fault_levels`, `relay_check`, `unbalanced_fault_levels`, `earth_reference` and `earth_fault_relay_check`. Of 66 to 90 calls to each, only 3 to 6 were distinct.
