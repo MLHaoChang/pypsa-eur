@@ -120,9 +120,16 @@ Open, none blocks this PR:
   - b. The list of effects without a size is fixed in code, the same for every project: limits of the method, such as voltage dips. A run cannot add to it.
   - c. Anything this run left out still refuses the word: a missing input, a unit without outage data, a capped search, states not judged, a step not run, a stated common cause not counted. "Outages are independent" is on the fixed list only where no common-cause group is stated.
   - d. The list stands in the same place as the word on every page, report and export.
-- Asked back: is one week repeated for a year (data centre) a case of c? An overload without data on schemes and relays? Assumed values: marked, no refusal?
+- **One week repeated for a year refuses the word** (c), unless nothing in the model changes over the year; the code checks that on the inputs, the user cannot declare it.
+- **An overload without data on schemes and relays** refuses it only when an outage state really overloads a branch with load behind it that the goal counts.
+- **Library and assumed rates and prices** do not refuse it; "assumed" stands beside the word. A missing rate refuses it.
+- **Either way:** no refusal when on the fixed list; with a size, its bad side goes to the upper end; left out by this run, it is c.
+- **Breaker that fails to open:** no size until both inputs have a source, so it stands on the fixed list. Sent since: the library's 1 % and 4 h, both assumed (issue 07, condition 4). Open whether that counts as sourced; the owner question does not need it.
+- **Options:** A accepted. B correct but not reachable. C correct and never appears. D refused: a known gap that breaks the goal would still read "Validated".
 
-### Question for the owner, not ready: waits for that answer
+**What A means for the shipped templates** (built and counted on 22 December): seven have one modelled week, with loads that change by the hour, the concentrator 1,030 time steps a period, only the hybrid plant all 8,760 hours; that one lacks failure data for wind and solar (issue 30). So none gets the word as shipped. The data centre needs a year of load and weather, and a failure rate for its rooftop solar. **Open for issues 01, 10 and 30:** are the concentrator's weighted steps a full year in the sense of this rule?
+
+### Question for the owner, sent to the coordinator on 22 December with A, B and C
 
 When may the page say "Validated"? As the records are built, everything left out must be able to make the figure only better. The full run still leaves out things that can make it worse, or move it either way (one week repeated for a year).
 
