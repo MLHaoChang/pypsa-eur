@@ -387,6 +387,7 @@ class Budget:
             "org_requests": {
                 "used": requests,
                 "left": max(0, max_requests - requests),
+                "max": max_requests,  # the card's "n of m" (an admin may lower it below used)
             },
             "org_bytes": {
                 "used": used_bytes,

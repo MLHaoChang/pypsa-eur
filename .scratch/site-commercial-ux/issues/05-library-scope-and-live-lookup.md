@@ -199,3 +199,13 @@ Left for PR4c3b:
 - GK B (111) at #3025: the fetched-values card shows the final host from the held entry.
 
 Owner question, sent to the coordinator: ct/kWh values cannot be applied, because the commercial tariff units have no minor currency.
+
+### 2026-12-22 L4 PR4c3b: the final host (GK B (112) GO A, H1–H5)
+
+The result's `source` gains `final_host`; the cards are PR4c3b's UI (UX (58) points 1–10). V1–V14 still apply.
+
+- **H1:** `source.final_host` is the host of the last `allowed` ledger row for this fetch_id: the row the held entry records, never document text. A redirect fixture shows it differs from `source.host`, equals the held entry's host, and is null when `_fetched_at` is None.
+- **H2:** with no final host the card never shows the profile host as the values' source; it says nothing was fetched or held (vitest).
+- **H3:** "Operator · final_host", plus "Asked: <profile host>" only when they differ; each branch has a vitest case, and the values come from the result payload, never a second fetch.
+- **H4:** the host is plain text (no link, no innerHTML); a long IDN or punycode host keeps the layout (test case).
+- **H5:** the tool description names final_host because the payload carries it (V14). At the trial merge run test_tool_error_kind_manifest, ChatPanel.manifest, smoke assistant_inventory --check and tsc.

@@ -247,6 +247,7 @@ from harness.results import (  # noqa: E402, F401 — moved (issue 08); re-expor
     _ERROR_DETAIL_CAP,
     _coerce_jsonable,
     _truncate_result,
+    frame_result,
     _truncation_marker,
     _apply_turn_tool_result_budget,
     _error_result_content,
@@ -1352,12 +1353,6 @@ def run_turn(
         yield "session_done", {"reason": "profile_switch_requires_new_chat"}
         return
 
-    # Clear any aborted state from a previous turn so /abort is one-shot
-    # rather than session-wide. Without this, every subsequent turn on the
-    # same session_id exits immediately with session_done reason='aborted'
-    # and the panel appears frozen (E2E QA: INT-004).
-    session.abort_event.clear()
-
     # Issue 02 / C-I1 — optional shared utterance admission. Both fields must
     # be present; omitting either preserves the pre-admission path (#19 alone).
     # A promoted pending correction re-enters with `_held_lease` so we do not
@@ -1430,6 +1425,13 @@ def run_turn(
             yield "session_done", {"reason": "turn_already_in_flight"}
             return
         session._turn_in_flight = True
+        # Clear any aborted state from a previous turn so /abort is one-shot
+        # rather than session-wide. Without this, every subsequent turn on the
+        # same session_id exits immediately with session_done reason='aborted'
+        # and the panel appears frozen (E2E QA: INT-004). Only the turn that
+        # claimed the slot clears it: a send refused above must not un-stop
+        # the turn the user just stopped.
+        session.abort_event.clear()
         session.reset_turn_undo()
 
     _metric_incr("turns")
@@ -3392,7 +3394,7 @@ def _served_late(tool_use_id, tool_name, served, collector):
     yield (
         "tool_result",
         {"tool_use_id": tool_use_id, "tool_name": tool_name,
-         "result": _truncate_result(served)},
+         "result": frame_result(tool_name, served)},
     )
     collector.append(
         {"type": "tool_result", "tool_use_id": tool_use_id,
@@ -5317,7 +5319,7 @@ def _dispatch_real_tool_call(
         {
             "tool_use_id": tool_use_id,
             "tool_name": tool_name,
-            "result": _truncate_result(result_for_model),
+            "result": frame_result(tool_name, result_for_model),
         },
     )
     if tool_name in _WORKFLOW_STATE_TOOLS:

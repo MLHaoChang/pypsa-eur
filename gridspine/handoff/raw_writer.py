@@ -167,7 +167,7 @@ def sgen_q(s) -> tuple:
     return qg, qg, qg
 
 
-#: Every machine's ZX (pu on its MBASE), with ZR = 0: one value for all, not machine data
+#: ZX (pu on MBASE) of a machine ``write_raw`` gets no X''d for, with ZR = 0: assumed, not machine data
 ZX_PU = 0.15
 
 
@@ -508,11 +508,21 @@ def _rates(rate):
     return "".join(f"{rate if k < 3 else 0.0:8.2f}," for k in range(_N_RATES))
 
 
-def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_shunts=()):
+def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_shunts=(), xdpp=None):
     """``fixed_shunts``: ``(bus name, ID, STATUS, GL MW, BL Mvar, comment)`` records written to FIXED SHUNT
     (``handoff.harmonic_filter_export.raw_fixed_shunts`` gives the field basis); the network's own shunts
     are not written. A bus not in ``net``, a value that is not finite or an ID that is not one or two
-    characters is refused."""
+    characters is refused.
+
+    ``xdpp`` maps ``(bus number, machine ID)`` to the X''d (pu on MBASE) of the machine's record in the .dyr
+    written beside this RAW (``dyr_writer.source_reactances``): its ZX. PSS/E requires the two to match (SPP Model
+    Development Procedure Manual v9.0, XSOURCE Table). A key that is no machine here, or a value that does not
+    print as a number > 0, is refused; every other machine gets ``ZX_PU``."""
+    xdpp = dict(xdpp or {})
+    for (num, mid), x in xdpp.items():
+        number = isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+        if not (number and float(f"{x:7.5f}") > 0):
+            raise ContractError(f"RAW: machine at bus {num}, id {mid!r}: X''d {x!r} prints as no number > 0")
     if version not in VERSIONS:
         raise ContractError(f"RAW version {version!r} not in {VERSIONS}")
     nums = _bus_numbers(net)
@@ -585,10 +595,12 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_
     def gen_record(bus_idx, p_mw, vm_pu, mbase, stat,
                    qg=0.0, qt=9999.0, qb=-9999.0):
         num = nums[name_of.at[bus_idx]]
+        mid = mach_ids.next(num)
+        zx = xdpp.pop((num, mid), ZX_PU)
         return (
-            f"{num},'{mach_ids.next(num):<2s}',{p_mw:10.3f},{qg:8.3f},"
+            f"{num},'{mid:<2s}',{p_mw:10.3f},{qg:8.3f},"
             f"{qt:8.3f},{qb:9.3f},"
-            f"{vm_pu:7.5f}, 0,{nreg}{mbase:9.3f}, 0.00000,{ZX_PU:7.5f}, 0.00000, 0.00000,1.00000,"
+            f"{vm_pu:7.5f}, 0,{nreg}{mbase:9.3f}, 0.00000,{zx:7.5f}, 0.00000, 0.00000,1.00000,"
             f"{stat},100.0,{mbase:9.3f},   0.000,{baslod} 1,1.0000"
         )
 
@@ -610,6 +622,8 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_
             lines.append(gen_record(s["bus"], p_inst * scal, 1.0, mbase,
                                     1 if s["in_service"] else 0,
                                     qg=qg, qt=qt, qb=qb))
+    if xdpp:
+        raise ContractError(f"RAW: X''d given for {sorted(xdpp)}, which are not machines of this RAW")
     begin("BRANCH")
 
     branch_ckts = _IdCounter()

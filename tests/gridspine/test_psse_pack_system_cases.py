@@ -14,6 +14,7 @@ import copy
 import dataclasses
 import hashlib
 import json
+import math
 from types import SimpleNamespace
 
 import pandapower as pp
@@ -22,6 +23,7 @@ import pytest
 
 from gridspine.handoff import campus_bundle as CB
 from gridspine.handoff import psse_pack as PP
+from gridspine.handoff import test_battery as TB
 from gridspine.handoff.psse_system_cases import (
     SysChannel,
     SystemCase,
@@ -477,8 +479,9 @@ def test_a_readme_without_a_playback_does_not_describe_one(tmp_path, direct):
 # --- what the RAW fills but the dispatch point does not hold --------------------------------
 
 
-def _held(camp):
-    return {(n["element"].split(" (")[0], n["field"]): n for n in not_held(camp)}
+def _held(camp, xdpp=None):
+    held = not_held(camp, {GEN: 0.15} if xdpp is None else xdpp)
+    return {(n["element"].split(" (")[0], n["field"]): n for n in held}
 
 
 def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
@@ -493,7 +496,8 @@ def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
         ("PV1", "QG"),
         ("PV1", "VS"),
         ("GEN1", "QG"),
-        *((name, "ZR, ZX") for name in ("GRID", "BESS1", "PV1", "GEN1")),
+        *((name, "ZR, ZX") for name in ("GRID", "BESS1", "PV1")),
+        ("GEN1", "ZR"),
     }
     solved = {k for k, n in held.items() if n["handling"] == "starting value, solved"}
     assert held["GRID", "ZR, ZX"]["handling"] == "replaced by each script"
@@ -511,26 +515,31 @@ def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
 
 
 def test_the_source_impedance_is_assumed_against_what_the_campus_states(tmp_path):
-    s = _gfl_bess()
-    s["campus"]["units"]["GEN1"]["xd_pp"]["value"] = 0.22
-    camp = campus_at(s=s)
-    write_raw(camp.net, tmp_path / "x.raw", version=35)
+    camp = campus_at()
+    write_raw(camp.net, tmp_path / "x.raw", version=35, xdpp={GEN: 0.22})
     records = _section((tmp_path / "x.raw").read_text(), "GENERATOR")
-    assert {(float(f[10]), float(f[11])) for f in records} == {(0.0, 0.15)}
+    zx = {(int(f[0]), f[1]): (float(f[10]), float(f[11])) for f in records}
+    assert zx.pop(GEN) == (0.0, 0.22) and set(zx.values()) == {(0.0, 0.15)}
     mbase = {(int(f[0]), f[1]): float(f[9]) for f in records}
-    held = {k[0]: n for k, n in _held(camp).items() if k[1] == "ZR, ZX"}
-    assert held.pop("GRID") == {
+    held = {k: n for k, n in _held(camp, {GEN: 0.22}).items() if k[1][:2] == "ZR"}
+    assert held.pop(("GRID", "ZR, ZX")) == {
         "element": "GRID (bus 1, id '1')",
         "field": "ZR, ZX",
         "handling": "replaced by each script",
         "reason": "0 and 0.15 pu; see the grid of each case",
     }
     assert {n["handling"] for n in held.values()} == {"assumed"}
-    one = "pu on {:g} MVA, the RAW's one value for every machine"
-    assert held["GEN1"]["reason"] == (
-        f"assumed 0 and 0.15 {one.format(mbase[GEN])}; its X''d in the .dyr is 0.22 pu"
+    assert held["GEN1", "ZR"]["reason"] == (  # rx_sc 0.07 x 0.22
+        "assumed 0; the pack's .seq has R = rx_sc X''d = 0.0154 pu for this machine"
     )
-    assert held["PV1"]["reason"] == f"assumed 0 and 0.15 {one.format(mbase[PV])}"
+    none = "it has no X''d in the .dyr"
+    assert held["PV1", "ZR, ZX"]["reason"] == (
+        f"assumed 0 and 0.15 pu on {mbase[PV]:g} MVA: {none}"
+    )
+    # a genset with no record keeps the assumed value, and says so
+    assert _held(camp, {})["GEN1", "ZR, ZX"]["reason"] == (
+        f"assumed 0 and 0.15 pu on {mbase[GEN]:g} MVA: {none}"
+    )
 
 
 def test_a_pv_generator_regulates_to_its_own_setpoint():
@@ -553,10 +562,11 @@ def test_a_machine_out_of_service_assumes_nothing(exported):
     peak = m["system_cases"]["sys_load_step"]["assumed"]
     night = m["system_cases"]["sys_load_playback"]["assumed"]
     z = ["GRID", "BESS1", "PV1", "GEN1"]
-    for got, q, zs in ((peak, z[1:], z[1:]), (night, z[1:3], z[1:3])):
+    for got, q, zs in ((peak, z[1:], ["GEN1"]), (night, z[1:3], [])):
         assert [a.split(" ")[0] for a in got if " QG: " in a] == q
-        assert [a.split(" ")[0] for a in got if " ZR, ZX: " in a] == zs
-        assert len(got) == len(q) + len(zs)
+        assert [a.split(" ")[0] for a in got if " ZR, ZX: " in a] == z[1:3]
+        assert [a.split(" ")[0] for a in got if " ZR: " in a] == zs
+        assert len(got) == len(q) + 2 + len(zs)
     assert "BESS1" not in {name for name, _f in _held(_dead_bus_campus())}
 
 
@@ -1213,15 +1223,40 @@ def test_a_dispatch_point_with_its_own_dyr_record_is_refused(tmp_path):
 # --- without the new arguments, and the read-back --------------------------------------------
 
 #: sha256 of the plant pack's manifest.json, which holds every other file's, as
-#: origin/master 7f170830 wrote it (computed there and on this branch)
+#: origin/master 7f170830 wrote it under ``_ieee_thevenin`` (computed there and on
+#: this branch). Re-recorded for DC 47, issue 83: the manifest lists the genset's ZX and
+#: the README explains it; the RAW is unchanged, since this genset's X''d is 0.15 pu
 MASTER_MANIFEST = {
-    "gfm": "bdb0a73b56e6d563eb3b2a4a0f9c6b6d00e00164399510072e6da43d2aaac416",
-    "gfl": "1a2332f42212637e04a0589645c5367727c2c81c2e531d656c2c0c954afb4a5b",
+    "gfm": "b40f3d450fb4cc65a25d9d48e8de51b6d7dfee694649479ab1ee95fa422806d6",
+    "gfl": "bdc6d280923396053c9626095658bc1025203368ffc8bd7000817d26c2acdd9a",
 }
 
 
+def _ieee_thevenin(monkeypatch):
+    """
+    The grid source's R and X from IEEE 754 ``+ * /`` and ``sqrt`` alone, which
+    round the same everywhere. ``atan``, ``cos``, ``sin`` and ``hypot`` (``abs``)
+    may differ in the last bit between C libraries, and the scripts print every
+    digit: Ubuntu 24.04 and 26.04 write a different ``Z0_PU``.
+    """
+
+    def rect(r, x_over_r):
+        h = math.sqrt(1.0 + x_over_r * x_over_r)
+        return complex(r / h, r * x_over_r / h)
+
+    names = {**vars(math), "atan": lambda x_over_r: x_over_r}
+    monkeypatch.setattr(TB, "math", SimpleNamespace(**names))
+    monkeypatch.setattr(TB, "cmath", SimpleNamespace(rect=rect))
+    monkeypatch.setattr(
+        TB, "abs", lambda z: math.sqrt(z.real * z.real + z.imag * z.imag), raising=False
+    )
+
+
 @pytest.mark.parametrize("bess", sorted(MASTER_MANIFEST))
-def test_a_pack_without_the_new_arguments_is_masters_byte_for_byte(tmp_path, bess):
+def test_a_pack_without_the_new_arguments_is_masters_byte_for_byte(
+    tmp_path, bess, monkeypatch
+):
+    _ieee_thevenin(monkeypatch)
     s = _gfl_bess() if bess == "gfl" else None
     _hc, m, out = _write(tmp_path, s, plant=PLANT)
     data = (out / "manifest.json").read_bytes()

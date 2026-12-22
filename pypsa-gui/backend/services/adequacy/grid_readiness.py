@@ -2018,15 +2018,14 @@ SUBSYNC_NO_RESONANCE = "no series resonance in the scan band"
 
 def _band_clear(series):
     """``series`` when every row is a far-side band row the engine wrote for a scan with no crossing
-    (``ssti_screens_campus``: verdict ``clear``, an empty f_er and margin, a note naming the band), else None
-    (GC-08d2, GK A2 H1-H3). A table without those columns has none, and a blank or unreadable note is not
-    one (fail closed)."""
-    if series.empty or not {"verdict", "f_er_hz", "margin_hz", "note"} <= set(series.columns):
+    (``gridspine.static.ssti_uif.band_clear``), else None (GC-08d2, GK A2 H1-H3). A table without those columns
+    has none, and a blank or unreadable note is not one (fail closed)."""
+    try:
+        from gridspine.static.ssti_uif import band_clear
+    except ImportError:  # pragma: no cover - build-shape branch: fail closed, as the caller already does
         return None
-    named = series["note"].map(lambda v: isinstance(v, str) and bool(v.strip()))
-    band = ((series["verdict"].astype(str) == "clear") & series["f_er_hz"].isna() & series["margin_hz"].isna()
-            & named)
-    return series if band.all() else None
+
+    return series if not series.empty and band_clear(series).all() else None
 
 
 #: ``gridspine.drivers.campus_study.SUBSYNC_VERDICT_ORDER`` for a build without gridspine (worst first);

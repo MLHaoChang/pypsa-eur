@@ -231,6 +231,9 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: added six files and re-recorded emt/README.md, emt/manifest.json, emt/to_be_supplied.csv and
 #: manifest.json, recomputed from this branch on base origin/master 3cf79487; moving commits 8a25f1f2 (DC 50 PR-1,
 #: emt_network), 5b04f9a6 (review fixes), be364467 (GK A (66): rated transformer basis) and eb8a03b4 (unit Q and shunt steps empty); every other entry is master's.
+#: DC 47 issue 83 (the PSS/E pack states each genset's ZX) re-recorded manifest.json
+#: (recomputed with DC 50 PR-1 merged), psse_v35/README.md and psse_v35/manifest.json;
+#: every .raw and .dyr is unchanged, since this genset's X''d is the 0.15 pu written before.
 MASTER_SHA256 = {
     "dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
     "model_assignment.csv": "0911ffde07ee24653695bc12c8c0854cde7d639356dcc4e9ccda5880e1713649",
@@ -261,8 +264,8 @@ MASTER_SHA256 = {
     "emt/to_be_supplied.csv": "b79b25074b2bfb1082311371df8e452bc3830cd21c5cda67289b3c43621784d2",  # DC 50 PR-1: the network files
     "emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "manifest.json": "d2ebcc037ca75d015e76d79bde570d093fbd3370253cdda50853b41689e538d5",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
-    "psse_v35/README.md": "b05848f4a2932fcf9531d0ffeeaacec81affa1d62557c62a0a1014b7ee273259",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
+    "manifest.json": "4a8c66427e6e142bca225648334809ea7a381f97b02e8870c06f8ebe4ab1a08a",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files
+    "psse_v35/README.md": "5e0dbf1190a49e6cbd7682bd7bcc74e8806de0057281487da4452e96dec8a078",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
     "psse_v35/TEST_HUB_h18.con": "e646da8c52d6c573434fc702d8af4f5f03c3dba47b2430bffab220d1d8302d63",
     "psse_v35/TEST_HUB_h18.conmap.csv": "4d343381be2bcda347d5fd9044ab9e6da9eb2f229a231eda4e39b1659df3d257",
     "psse_v35/TEST_HUB_h18.dyr": "1f7c7882464baa79aa2d4032d6cbf726c8ef9b22ac0e29711a03d729f9c67f61",
@@ -270,7 +273,7 @@ MASTER_SHA256 = {
     "psse_v35/TEST_HUB_h18.raw": "f0a2da11ff28cb02890c6c905c43a84978e92908c5479563a980aa142487acd0",
     "psse_v35/TEST_HUB_h18.seq": "4a2e6414ffe78e19b299e7490bfe2dbc2516e2b4d3be86e65a596f425bea547d",
     "psse_v35/TEST_HUB_h18.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
-    "psse_v35/manifest.json": "93a18ff15adca07d9797e8258d068095ad85b8ce1dd51ed9df8a9f089d2b34f3",
+    "psse_v35/manifest.json": "79b613439a19bc2656e161df4d2b665207a3d4cc6ed039bf74fc5e004bd6d2de",
 }
 
 #: One psspy script per case of the default test battery (GC-04), by name.

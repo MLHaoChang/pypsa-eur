@@ -42,6 +42,7 @@ def unspilled(monkeypatch):
         spill, "shape_for_model", lambda session, tool, tid, result: result
     )
     monkeypatch.setattr(loop, "_truncate_result", lambda result, *a, **k: result)
+    monkeypatch.setattr(loop, "frame_result", lambda tool, result: result)
 
 
 @pytest.fixture
