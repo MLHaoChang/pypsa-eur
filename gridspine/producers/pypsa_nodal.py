@@ -772,10 +772,12 @@ def _solve_unknown(e: dict, balance: dict, alone: bool) -> float:
     return 0.0 if settled or largest <= UNMAPPED_TOL_MW else largest
 
 
-def _first_few(sentences: list, more: str) -> list:
+def _first_few(sentences: list, one_more: str, more: str) -> list:
     """The first `NAMED_AT_MOST` sentences and one that counts the rest."""
     rest = len(sentences) - NAMED_AT_MOST
-    return sentences if rest <= 0 else [*sentences[:NAMED_AT_MOST], more.format(rest)]
+    if rest <= 0:
+        return sentences
+    return [*sentences[:NAMED_AT_MOST], one_more if rest == 1 else more.format(rest)]
 
 
 def _left_out(n: pypsa.Network, elements: list, balance: dict) -> tuple:
@@ -813,8 +815,16 @@ def _left_out(n: pypsa.Network, elements: list, balance: dict) -> tuple:
                 "study leaves out its fault contribution and its outage."
             )
     return (
-        _first_few(notes, "The study leaves out {} more storage units, stores or links for reasons like these."),
-        _first_few(unchecked, "Not checked: {} more storage units, stores or links, for the same reason."),
+        _first_few(
+            notes,
+            "The study leaves out 1 more storage unit, store or link for reasons like these.",
+            "The study leaves out {} more storage units, stores or links for reasons like these.",
+        ),
+        _first_few(
+            unchecked,
+            "Not checked: 1 more storage unit, store or link, for the same reason.",
+            "Not checked: {} more storage units, stores or links, for the same reason.",
+        ),
     )
 
 
@@ -892,7 +902,8 @@ def _solved_demand(n: pypsa.Network) -> tuple:
         "stated demand. That is load growth, or a uniform change made after the solve. The saved "
         "file cannot tell them apart. The study uses the demand the project was solved with."
         for (period, ratio), names in grown.items()
-    ], "{} more groups of loads were solved with another multiple of their stated demand.")
+    ], "1 more group of loads was solved with another multiple of its stated demand.",
+       "{} more groups of loads were solved with another multiple of their stated demand.")
 
 
 def _grid_losses(n: pypsa.Network, net) -> tuple:

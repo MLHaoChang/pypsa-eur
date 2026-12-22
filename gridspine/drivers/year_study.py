@@ -301,7 +301,8 @@ PROJECT_NOTES = {
     ),
     "unknown": (
         "Not checked: the study cannot tell whether the project was changed after this dispatch was made, "
-        "because it no longer finds the project the dispatch comes from. To be sure, study the project itself."
+        "because it no longer finds the project the dispatch comes from. If you still have the project, choose "
+        "it under Dispatch source, as “A solved project's network”, and run the study again."
     ),
 }
 

@@ -671,6 +671,19 @@ def test_growth_is_noted_and_the_solved_demand_is_studied(grid, grown):
     assert by_hour[HOURS:] == pytest.approx(1.2 * by_hour[:HOURS])
 
 
+@pytest.mark.parametrize(
+    "groups, more",
+    [(6, "1 more group of loads was solved with another multiple of its"),
+     (7, "2 more groups of loads were solved with another multiple of their")],
+)  # fmt: skip
+def test_growth_names_five_groups_and_counts_the_rest(groups, more, grid, grown):
+    # the loads that are left as they were are one more group
+    for i, name in enumerate(grown.loads.index[: groups - 1]):
+        grown.loads_t.p_set.loc[[2040], name] *= 1.3 + i / 10
+    notes = tables_from_network(grown, *grid)[2]["notes"]
+    assert len(notes) == 6 and notes[-1] == f"{more} stated demand."
+
+
 def test_growth_skips_the_hours_without_stated_demand(grid, grown):
     n = grown
     for table in (n.loads_t.p_set, n.loads_t.p):
@@ -1306,9 +1319,16 @@ def test_a_record_that_is_too_large_is_not_read(plain_path, tmp_path):
     assert read_balance(out) is None
 
 
-def test_the_notes_name_five_elements_and_count_the_rest(grid, solve):
+@pytest.mark.parametrize(
+    "count, more",
+    [
+        (6, "1 more storage unit, store or link"),
+        (8, "3 more storage units, stores or links"),
+    ],
+)
+def test_the_notes_name_five_elements_and_count_the_rest(count, more, grid, solve):
     def edit(n):
-        for i in range(8):
+        for i in range(count):
             n.add("StorageUnit", f"IDLE {i}", bus=BUS, p_nom=10)
             n.add("Link", f"TIE {i}", bus0=BUS, bus1="BUS_01", p_nom=20, p_min_pu=1.0)
 
@@ -1317,6 +1337,6 @@ def test_the_notes_name_five_elements_and_count_the_rest(grid, solve):
 
     record = _tables(solve(edit, after=off), grid)[2]
     assert len(record["notes"]) == len(record["unchecked"]) == 6
-    assert "leaves out 3 more storage units" in record["notes"][-1]
-    assert "3 more storage units" in record["unchecked"][-1]
+    assert record["notes"][-1] == f"The study leaves out {more} for reasons like these."
+    assert record["unchecked"][-1] == f"Not checked: {more}, for the same reason."
     assert "“IDLE 4”" in record["notes"][4] and "“TIE 4”" in record["unchecked"][4]
