@@ -136,6 +136,21 @@ def test_the_undo_card_holds_the_netcdf_lock(
     assert not [c for c in netcdf_calls if not c[1]]
 
 
+def test_the_unit_commitment_check_holds_the_netcdf_lock(netcdf_calls, monkeypatch):
+    from services.solver import process_uc
+
+    class NoPool(Exception):
+        pass
+
+    def no_pool(**_kwargs):
+        raise NoPool
+
+    monkeypatch.setattr(process_uc, "ProcessPoolExecutor", no_pool)
+    with pytest.raises(NoPool):
+        process_uc._solve_in_workers(build_network(), None, {}, [], 2)
+    assert netcdf_calls == [("export_to_netcdf", True)]
+
+
 # ── two users, two tabs ──────────────────────────────────────────────────
 
 
