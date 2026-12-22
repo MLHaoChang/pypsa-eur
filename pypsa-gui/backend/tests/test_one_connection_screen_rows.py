@@ -20,7 +20,9 @@ from tests import test_grid_readiness_ssti as S
 from tests import test_grid_readiness_voltage_stability as V
 
 REASON = "the project does not say whether the links “grid_export” and “grid_import” are one connection."
-SAID = {"unstated_connections": {"reason": REASON, "links": ["grid_export", "grid_import"]}}
+SAID = {
+    "unstated_connections": {"reason": REASON, "links": ["grid_export", "grid_import"]}
+}
 
 
 def _say(d, meta_file):
@@ -32,12 +34,18 @@ def _say(d, meta_file):
 def _open(row):
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert row["note"].startswith(f"Not judged: {REASON}")
-    assert (row["target"]["entity"], row["target"]["field"]) == ("grid_export", "physical_connection")
+    assert (row["target"]["entity"], row["target"]["field"]) == (
+        "grid_export",
+        "physical_connection",
+    )
 
 
 def _kept(row, value):
     assert row["verdict"] == "warn" and row["project_value"] == pytest.approx(value)
-    assert row["note"].startswith(f"{G.SPLIT_SCREEN_NOTE}{REASON} ") and row["target"]["field"] == "physical_connection"
+    assert (
+        row["note"].startswith(f"{G.SPLIT_SCREEN_NOTE}{REASON} ")
+        and row["target"]["field"] == "physical_connection"
+    )
 
 
 def test_a_voltage_stability_margin_does_not_pass_and_a_low_one_stays(tmp_path):
@@ -55,15 +63,25 @@ def _uif(grid, island):
     """(record, table) as ``ssti_screens_campus`` writes them on such a run: a UIF over 0.1 flags, a lower one is
     not evaluated."""
     rows = S._uif_table(grid)[:2]
-    rows += [{**r, "role": G.UIF_ROLE_ISLAND, "case": f"island {r['case']}"} for r in S._uif_table(island)[:2]]
+    rows += [
+        {**r, "role": G.UIF_ROLE_ISLAND, "case": f"island {r['case']}"}
+        for r in S._uif_table(island)[:2]
+    ]
     for r in rows:
         r["verdict"] = "flag" if r["uif"] > 0.1 else "not evaluated"
     said = ["flag" if v > 0.1 else "not evaluated" for v in (grid, island)]
-    return S._uif_meta(said[0], grid) | {"island_verdict": said[1], "island_worst_uif": island}, rows
+    return S._uif_meta(said[0], grid) | {
+        "island_verdict": said[1],
+        "island_worst_uif": island,
+    }, rows
 
 
-@pytest.mark.parametrize(("grid", "island"), [(0.05, 0.02), (0.25, 0.02), (0.05, 0.4), (0.25, 0.4)])
-def test_a_flag_of_either_state_is_kept_and_no_interaction_factor_clears(tmp_path, monkeypatch, grid, island):
+@pytest.mark.parametrize(
+    ("grid", "island"), [(0.05, 0.02), (0.25, 0.02), (0.05, 0.4), (0.25, 0.4)]
+)
+def test_a_flag_of_either_state_is_kept_and_no_interaction_factor_clears(
+    tmp_path, monkeypatch, grid, island
+):
     record, rows = _uif(grid, island)
     S._write(tmp_path, uif=record, uif_rows=rows)
     _say(tmp_path, ce.SSTI_SCREENS_META)
@@ -86,8 +104,16 @@ def test_a_series_resonance_flag_is_kept_and_none_clears(tmp_path, flagged):
     rows = S._resonance(margins=(0.4, 3.0) if flagged else (3.0,))
     for r in rows[:-1]:
         if r["margin_hz"] > 1.0:
-            r.update(verdict="not evaluated", margin_hz=float("nan"), note=ce.cs.SCREEN_UNJUDGED_NOTE)
-    S._write(tmp_path, subsync=S._sub_meta("flag" if flagged else "not evaluated"), resonance=rows)
+            r.update(
+                verdict="not evaluated",
+                margin_hz=float("nan"),
+                note=ce.cs.SCREEN_UNJUDGED_NOTE,
+            )
+    S._write(
+        tmp_path,
+        subsync=S._sub_meta("flag" if flagged else "not evaluated"),
+        resonance=rows,
+    )
     _say(tmp_path, ce.SSTI_SCREENS_META)
     row = S._card(tmp_path)[0][G.SUBSYNC_SR]
     if flagged:
@@ -96,21 +122,36 @@ def test_a_series_resonance_flag_is_kept_and_none_clears(tmp_path, flagged):
         _open(row)
 
 
-def test_a_run_from_before_the_question_was_asked_passes_no_screen(tmp_path, monkeypatch):
+def test_a_run_from_before_the_question_was_asked_passes_no_screen(
+    tmp_path, monkeypatch
+):
     V._write(tmp_path)
-    S._write(tmp_path, uif=S._uif_meta("clear", 0.05), uif_rows=S._uif_table(0.05),
-             subsync=S._sub_meta("clear"), resonance=S._resonance((3.0,), "clear"))
+    S._write(
+        tmp_path,
+        uif=S._uif_meta("clear", 0.05),
+        uif_rows=S._uif_table(0.05),
+        subsync=S._sub_meta("clear"),
+        resonance=S._resonance((3.0,), "clear"),
+    )
     rows = S._card(tmp_path)[0]
     ids = (*V.IDS, G.SSTI_UIF, G.SUBSYNC_SR)
     assert {rows[i]["verdict"] for i in ids} == {"pass"}
     monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: True)
     rows = S._card(tmp_path)[0]
     for i in ids:
-        assert rows[i]["verdict"] == "unknown" and ce.UNSTATED_NOT_RECORDED in rows[i]["note"]
+        assert (
+            rows[i]["verdict"] == "unknown"
+            and ce.UNSTATED_NOT_RECORDED in rows[i]["note"]
+        )
 
 
 def test_a_torsional_band_that_is_not_judged_is_not_evaluated_and_says_why():
-    band = {"emt": False, "not_judged": f"Not judged: {REASON}", "basis": "no_row", "resonance_unread": True}
+    band = {
+        "emt": False,
+        "not_judged": f"Not judged: {REASON}",
+        "basis": "no_row",
+        "resonance_unread": True,
+    }
     assert load_smoothing.band_gate(band, []) == ("not_evaluated", band["not_judged"])
     assert load_smoothing.band_gate(band | {"emt": True}, [])[0] == "emt"
 
@@ -119,13 +160,28 @@ def test_the_stage_records_the_open_question(tmp_path, monkeypatch):
     """The stage's record carries the reason the scorecard reads."""
     from gridspine.static.ssti_uif import UifStudy
 
-    study = UifStudy(rows=pd.DataFrame(), verdict="not evaluated", worst_uif=0.05, notes=[])
-    out = ce.cs.SstiScreens(uif=study, subsync=ce.cs.SstiScreens, subsync_verdict="not evaluated", threshold=0.1,
-                            uif_threshold=[], clearance_hz=1.0, subsync_clearance=[], unstated=SAID)
+    study = UifStudy(
+        rows=pd.DataFrame(), verdict="not evaluated", worst_uif=0.05, notes=[]
+    )
+    out = ce.cs.SstiScreens(
+        uif=study,
+        subsync=ce.cs.SstiScreens,
+        subsync_verdict="not evaluated",
+        threshold=0.1,
+        uif_threshold=[],
+        clearance_hz=1.0,
+        subsync_clearance=[],
+        unstated=SAID,
+    )
     out.subsync.notes = []
     monkeypatch.setattr(ce.cs, "ssti_screens_campus", lambda *a: out)
     ce._ssti_screens(tmp_path, "generic_assumed", ())
-    assert json.loads((tmp_path / ce.SSTI_SCREENS_META).read_text())["unstated_connections"] == SAID["unstated_connections"]
+    assert (
+        json.loads((tmp_path / ce.SSTI_SCREENS_META).read_text())[
+            "unstated_connections"
+        ]
+        == SAID["unstated_connections"]
+    )
 
 
 def test_a_resonance_row_does_not_repeat_that_no_normal_case_was_given():
@@ -134,4 +190,7 @@ def test_a_resonance_row_does_not_repeat_that_no_normal_case_was_given():
     said = ce.cs.SCREEN_UNJUDGED_NOTE
     assert ce._no_repeat({"note": f"{said}; {NO_NORMAL}"}) == {"note": said}
     assert ce._no_repeat({"note": NO_NORMAL}) == {"note": None}
-    assert [ce._no_repeat({"note": x}) for x in ("other", None)] == [{"note": "other"}, {"note": None}]
+    assert [ce._no_repeat({"note": x}) for x in ("other", None)] == [
+        {"note": "other"},
+        {"note": None},
+    ]
