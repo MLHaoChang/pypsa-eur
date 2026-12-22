@@ -3127,6 +3127,10 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
             outage_source=_cut(be.get("outage_source"), 120),
             needs_outage_duration=bool(be.get("needs_outage_duration")),
             text=_cut(be.get("text"), 300))
+    money = p.get("money_conversion")
+    if isinstance(money, dict):                    # MONEY-YEAR-2, -3: in the page's words
+        out["money"] = {k: _cut(money[k], 700) for k in ("lead", "warning") if money.get(k)} \
+            or {"lead": _cut(money.get("title"), 120)}
     gate = _section(report, "gates").get("payload") or {}
     consistent = gate.get("wacc_vs_discount_rate_consistent",
                           (report.get("gates") or {}).get("wacc_vs_discount_rate_consistent"))

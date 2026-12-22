@@ -252,7 +252,7 @@ def test_preview_without_a_needed_confirmation_returns_needs_and_no_card(client,
     body = client.post(PREVIEW, json=wind).json()
     # 2020 EUR beside the generic pack's 2025 EUR
     assert body["card"] is None and body["missing"] == ["money_year"]
-    assert "2020 EUR price data, read as 2025 money: not adjusted" in body["needs"][0]["text"]
+    assert "2020 EUR price data. The sizing reads it as 2025 money, not adjusted" in body["needs"][0]["text"]
     card = client.post(PREVIEW, json={**wind, "confirm": ["money_year"]}).json()["card"]
     assert [row["field"] for row in card["rows"] if row.get("confirmed")] == ["money_year"]
     card = client.post(PREVIEW, json={**pv, "confirm": ["dc_ac"]}).json()["card"]
@@ -301,7 +301,9 @@ def test_onwind_2020_eur_on_a_case_with_base_year_2026_needs_money_year():
     p = A.plan(n, {}, "Generator", "wind", "onwind", 2030, base_year=base)
     need = next(x for x in p["needs"] if x["confirmation"] == "money_year")
     assert (need["reference_year"], need["read_as_year"]) == (2020, 2026)
-    assert need["disclosure"] == "2020 EUR price data, read as 2026 money: not adjusted for inflation."
+    assert need["disclosure"] == (
+        "2020 EUR price data. The sizing reads it as 2026 money, not adjusted for inflation. "
+        "The investment case converts it if its “Currency year” is set.")
     assert need["read_as_source"] == "the investment case's base year (2026)"
     with pytest.raises(HTTPException) as exc:
         A.require_confirmed(p)
@@ -316,7 +318,9 @@ def test_onwind_2020_eur_on_a_case_with_base_year_2026_needs_money_year():
     need = next(x for x in p["needs"] if x["confirmation"] == "money_year")
     assert (need["reference_year"], need["read_as_year"]) == (2020, 2025)
     assert need["read_as_source"] == "the default it replaces (2025 EUR)"
-    assert need["disclosure"] == "2020 EUR price data, read as 2025 money: not adjusted for inflation."
+    assert need["disclosure"] == (
+        "2020 EUR price data. The sizing reads it as 2025 money, not adjusted for inflation. "
+        "The investment case converts it if its “Currency year” is set.")
     assert "money_year" not in A.plan(_net(), {}, "Generator", "pv", "solar-utility", 2030)["missing"]
 
 

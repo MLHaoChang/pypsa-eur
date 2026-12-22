@@ -54,8 +54,9 @@ def test_two_years_is_one_warning_in_assets_and_never_blocks(client, site, edit)
     assert item["target"]["component"] == "Generator"
     assert item["target"]["entity"] == "pv"                 # the newest year's first asset
     assert item["target"]["field"] == "overnight_cost"       # the field that carries the year
-    assert item["message"] == ("Asset costs use different money years (2020, 2025), "
-                               "not adjusted for inflation.")
+    assert item["message"] == ("Asset costs use different money years (2020, 2025). The sizing does "
+                               "not adjust them for inflation. The investment case converts them if its "
+                               "“Currency year” is set.")
     assert body["run_ready"] is ready
 
 
@@ -109,6 +110,7 @@ def test_a_hand_typed_cost_carries_no_money_year(client, site, edit):  # noqa: F
     with edit() as n:
         _cost_year(n, "Generator", "wind", 2025)
     [item] = _items(_flow(client, name))
-    assert item["message"] == ("Asset costs use different money years (2020, 2025), not "
-                               "adjusted for inflation. 1 cost typed by hand: money year "
+    assert item["message"] == ("Asset costs use different money years (2020, 2025). The sizing "
+                               "does not adjust them for inflation. The investment case converts them "
+                               "if its “Currency year” is set. 1 cost typed by hand: money year "
                                "not recorded.")

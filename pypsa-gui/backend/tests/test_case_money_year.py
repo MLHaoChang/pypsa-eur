@@ -15,6 +15,7 @@ import pytest
 
 from project_templates import eh_templates as T
 from services.asset_schema import provenance
+from services.finance import money_text as T_
 from services.finance.case import ExtraOwnerAsset, FinanceRefused
 from services.finance.money_year import in_money_of
 from tests.test_eh_ipp import TID, _case, _module_backend, _solve  # noqa: F401  (fixture)
@@ -57,6 +58,12 @@ def _costs(case):
 
 def _fom(case, side="templates"):
     return {ln.source_id: ln.amount for t in getattr(case, side) for ln in t.lines if ln.stream == "fom"}
+
+
+def _block(case):
+    from services.finance.report import _money_conversion_block
+
+    return _money_conversion_block(case)
 
 
 def _records(case, converted=True):
@@ -186,6 +193,38 @@ def test_a_cost_in_another_currency_or_of_an_unknown_one_stays_and_is_named(ipp,
         assert _records(case, converted=False)[name, "investment"].note == why
 
 
+@pytest.mark.parametrize("year", [2030, 2024, None], ids=["same_year", "other_year", "no_year"])
+@pytest.mark.parametrize("case_year", [2030, None])
+def test_another_currency_is_named_whatever_the_years(ipp, stamps, year, case_year):
+    """GK finance: a 2024 GBP price in a 2024 EUR case is read as EUR, and must not look right."""
+    n, cfg = ipp
+    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    entry = stamps["Generator"]["wind_farm"]["overnight_cost"]
+    entry.update(currency="GBP", currency_year=year)
+    stamps["Generator"]["wind_farm"]["fom_cost"].update(currency="GBP", currency_year=year)
+    case, res = _case(n, cfg, _fin(cfg, currency_year=case_year))
+    kept = _records(case, converted=False)
+    assert _costs(case)["wind_farm", "investment"] == _costs(before)["wind_farm", "investment"]
+    per_kw = n.generators.at["wind_farm", "overnight_cost"] / 1000
+    r = kept["wind_farm", "investment"]
+    assert (r.note, r.currency, r.price) == ("other_currency", "GBP", (pytest.approx(per_kw), "per kW"))
+    assert kept["wind_farm", "fixed_om"].note == "other_currency"
+    assert kept["wind_farm", "fixed_om"].price[1] == "per kW per year"
+    warning = _block(case)["warning"]
+    assert warning.startswith("“wind farm” has its costs in GBP, but this case is in EUR.")
+    assert f"{T_.number(per_kw)} GBP per kW and " in warning and "in EUR." in warning
+    # A figure is still given, and the warning is not in the case hash (GK finance: a warning is enough).
+    assert res.metrics["project_post_tax_npv"] is not None
+
+
+def test_a_regional_pack_price_without_a_currency_is_not_read_as_eur():
+    from services.results.case_money import _stamp_money
+
+    of = lambda source: _stamp_money({"source": source, "currency_year": 2024}).currency  # noqa: E731
+    assert of("generic_defaults@2026-10#abc") == "EUR"
+    assert of("generic_defaults@2026-10+uk#abc") is None
+
+
 def test_kept_equipment_upkeep_is_converted_on_the_site_as_it_stands_too(ipp):
     """An asset on both sides must not leave a difference between them."""
     from services.results.case_money import to_case_money
@@ -220,7 +259,7 @@ def test_a_conversion_that_cannot_be_made_gives_no_figure(ipp, over, code):
     with pytest.raises(FinanceRefused) as exc:
         _case(n, cfg, _fin(cfg, **over))
     assert exc.value.code == code
-    assert "wind_farm" in str(exc.value) and "2025" in str(exc.value)
+    assert "“wind farm”" in str(exc.value) and "2025 money" in str(exc.value)
 
 
 def test_the_same_inputs_run_when_no_conversion_is_due(ipp, stamps):
@@ -305,7 +344,7 @@ def test_grid_equipment_alone_refuses_without_a_rate(ipp, stamps):
     fin = _fin(cfg, escalation={k: v for k, v in cfg.finance["escalation"].items() if k != "capex"})
     with pytest.raises(FinanceRefused) as exc:
         _case_with(n, cfg, _transformer(), fin)
-    assert exc.value.code == "escalation_missing:capex" and "campus:TR#1" in str(exc.value)
+    assert exc.value.code == "escalation_missing:capex" and "“TR #1” is in 2025 money" in str(exc.value)
 
 
 # ── stored results ───────────────────────────────────────────────────────────
@@ -331,6 +370,16 @@ def test_a_stored_case_with_a_conversion_due_goes_out_of_date(ipp, stamps):
     assert _key(n, cfg, price_basis="real")["money_years"] == parts["money_years"]
     stamps["Generator"]["wind_farm"]["overnight_cost"]["currency_year"] = 2024
     assert _key(n, cfg)["money_years"] != parts["money_years"]
+
+
+def test_another_way_of_converting_puts_a_stored_case_out_of_date(ipp, monkeypatch):
+    from services.results import case_money
+
+    n, cfg = ipp
+    parts = _key(n, cfg)
+    monkeypatch.setattr(case_money, "METHOD", case_money.METHOD + 1)
+    assert _key(n, cfg)["money_years"] != parts["money_years"]
+    assert "money_years" not in _key(n, cfg, currency_year=2025)
 
 
 @pytest.mark.parametrize("tid", sorted(T.TEMPLATE_META))

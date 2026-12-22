@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from models.finance import InvestmentCaseReport, export_investment_case
+from services.finance import money_text
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
 from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
@@ -489,7 +490,9 @@ def _money_conversion_block(case) -> dict[str, Any]:
     reason (`MoneyConversion.note`). `assumed`: the rate is the case's capex escalation,
     not a price index (owner decision). `sized_as_recorded`: the optimisation chose the
     capacities on the recorded costs, which this conversion does not change (GK finance,
-    condition 7); false when only equipment outside the network was converted."""
+    condition 7); false when only equipment outside the network was converted. The
+    sentences are `services.finance.money_text`'s: `warning` names a cost in another
+    currency than the case's, counted without conversion."""
     fin = case.inputs
     outside = {e.name for e in getattr(case, "extra_assets", ()) or ()}
     converted = _converted(case)
@@ -498,15 +501,24 @@ def _money_conversion_block(case) -> dict[str, Any]:
         return {"asset": c.asset, "item": c.item, "period": c.period, "amount": _num(c.amount),
                 "currency": c.currency, "money_year": c.money_year}
 
-    return {
+    def kept(c):
+        price, per = c.price or (None, None)
+        out = {**row(c), "reason": c.note, "price": _num(price), "price_per": per}
+        return {**out, "text": money_text.kept(out)}
+
+    block = {
         "to_year": fin.currency_year, "currency": fin.currency,
         "rate": _num(converted[0].rate) if converted else None,
         "assumed": bool(converted),
         "sized_as_recorded": any(c.asset not in outside for c in converted),
         "converted": [{**row(c), "converted": _num(c.converted),
                        "year_from_investment": c.note == "year_from_investment"} for c in converted],
-        "kept": [{**row(c), "reason": c.note} for c in case.money_conversions if c.converted is None],
+        "kept": [kept(c) for c in case.money_conversions if c.converted is None],
     }
+    return {**block, "title": money_text.title(block), "lead": money_text.lead(block),
+            # The page's, when a template's untouched escalation is the rate.
+            "lead_default_rate": money_text.lead(block, default_rate=True),
+            "warning": money_text.other_currency(block)}
 
 
 def _campus_study_block(summary) -> dict[str, Any]:
@@ -553,13 +565,12 @@ def basis_statement(fin, base_year: int | None = None, converted=()) -> str:
     basis, costs in real 2027 EUR (2020 price data)".
 
     `converted` (a case's converted `MoneyConversion`s, MONEY-YEAR-2) adds the years the
-    case brought to its currency year: "nominal basis, 2030 EUR; costs in 2025 money
-    converted at 2 % a year"."""
+    case brought to its currency year: "nominal basis, 2030 EUR. Costs in 2025 money are
+    converted at 2 % a year."."""
     said = f"{fin.price_basis} basis, {money_words(fin.currency, fin.currency_year, base_year)}"
     if not converted:
         return said
-    years = " and ".join(str(y) for y in sorted({c.money_year for c in converted}))
-    return f"{said}; costs in {years} money converted at {converted[0].rate * 100:g} % a year"
+    return f"{said}. {money_text.basis((c.money_year for c in converted), converted[0].rate)}"
 
 
 def money_year(currency_year: int | None, base_year: int | None = None) -> int | None:

@@ -25,8 +25,9 @@ class MoneyConversion:
     """One recorded cost of the case and what became of it. ``converted`` None = used as recorded, and
     ``note`` says why:
 
+    * ``other_currency``: its currency is not the case's; read first, whatever its year;
     * ``no_money_year``: the cost records no money year (a person typed it, or its source states none);
-    * ``no_currency`` / ``other_currency``: its currency is not recorded, or is not the case's;
+    * ``no_currency``: its currency is not recorded;
     * ``no_case_year``: the case states no money year.
 
     On a converted cost ``note`` is None, or ``year_from_investment``: upkeep that records no year of its
@@ -41,5 +42,7 @@ class MoneyConversion:
     rate: float | None = None
     converted: float | None = None
     note: str | None = None
+    #: A cost in another currency: its unit price as the cost field shows it, and what it is per ("per kW").
+    price: tuple[float, str] | None = None
     #: The operating template (period) a yearly amount belongs to; None when it holds in every one.
     period: str | None = None

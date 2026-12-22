@@ -21,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services import figure_words as FW
+from services.finance import money_text as MT
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.reports import formatting as F
 
@@ -127,6 +128,8 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "lcoe_eur_per_mwh": _num(report.get("lcoe_finance_consistent_eur_per_mwh")),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
+        # Costs in another currency than the case's, all named (MONEY-YEAR-2).
+        "currency_warning": MT.other_currency(p["money_conversion"], every=True) if p.get("money_conversion") else None,
         "compared_with": cf.get("basis") if cf.get("present", True) else None,
         "no_counterfactual": cf.get("basis") if cf and not cf.get("present", True) else None,
         "counterfactual_notes": [str(n) for n in cf.get("notes") or []],
@@ -158,6 +161,8 @@ def investment_table(payload: dict, source_path: str):
          else F.fmt_text(None)),
         ("Price basis", F.fmt_text(payload.get("basis_statement"))),
     ]
+    if payload.get("currency_warning"):
+        rows.append(("Costs in another currency", F.fmt_text(payload["currency_warning"])))
     cod, years = payload.get("cod_year"), _num(payload.get("analysis_years"))
     if isinstance(cod, int) and years is not None and years > 0:
         # Issue 28 (owner option A): the valuation runs from commissioning for the analysis years, which can

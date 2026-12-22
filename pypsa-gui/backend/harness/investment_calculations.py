@@ -163,6 +163,9 @@ def source(ctx, entity, state, profile=PROFILE):
         "basis_statement": str(payload.get("basis_statement") or ""),
         "price_basis": str(payload.get("price_basis") or ""),
     }
+    warning = (payload.get("money_conversion") or {}).get("warning")
+    if warning:                                  # absent: the source, and its digest, as before
+        raw["currency_warning"] = str(warning)
     if profile in LCOE_PROFILES:
         inputs = payload.get("lcoe_inputs")  # absent from reports stored before S8b
 
@@ -335,7 +338,9 @@ def notes(raw, label):
     # The report's own statement of its money basis (nominal cash is in each
     # year's money; costs may be real money of the base year).
     return [
-        "Money basis, as the report states it: " + label(raw["basis_statement"] or "not stated") + ".",
+        "Money basis, as the report states it: " + label(raw["basis_statement"] or "not stated").rstrip(".") + ".",
+        # Costs counted in the case's currency without conversion (MONEY-YEAR-2).
+        *([label(raw["currency_warning"])] if raw.get("currency_warning") else []),
         f"Cost of equity, for the equity: {pct(rates['cost_of_equity'])}. WACC, for the project: "
         f"{pct(rates['wacc_nominal'])}. Both as the report records them.",
         f"Discounting is end-of-year. {first}, the financial close, is undiscounted.",

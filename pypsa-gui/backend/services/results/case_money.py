@@ -14,8 +14,9 @@ escalates from the case's base year as before. The network and its stamps are ne
   follows the parts.
 * Equipment of a grid study (`ExtraOwnerAsset`) states its own `money_year`.
 
-A cost with no recorded year or currency, or in another currency, is used as recorded and named. The case
-is refused, and gives no figure, when a conversion is due and cannot be made (`_refuse`)."""
+A cost in another currency than the case's is never converted, whatever its year: it counts as recorded, and
+the report warns (`money_text.other_currency`). One with no recorded year or currency is used as recorded and
+named. The case is refused, and gives no figure, when a conversion is due and cannot be made (`_refuse`)."""
 
 from __future__ import annotations
 
@@ -25,7 +26,9 @@ from dataclasses import dataclass
 from services.asset_schema import provenance
 from services.asset_schema.access import upfront_parts
 from services.asset_schema.derive import has_parts, number
+from services.asset_schema.fields import cost_units, fields_for
 from services.asset_schema.schema import CLASS_ATTR, composite_parts
+from services.finance import money_text
 from services.finance.case import (
     AssetFinance,
     ExtraOwnerAsset,
@@ -38,6 +41,9 @@ from services.library.reference_apply import _hand_typed
 #: A stamp of the generic pack states no currency: its prices are EUR (`provenance.record`).
 _PACK_SOURCE = "generic_defaults@"
 _DUE = "due"
+#: How the costs are converted, in the staleness key of a case that converts one: raise it when the same
+#: recorded costs would give other figures, so stored cases go out of date (GK finance).
+METHOD = 1
 
 
 @dataclass(frozen=True)
@@ -65,9 +71,10 @@ def _stamp_money(entry: dict | None) -> _Money:
         return _UNKNOWN
     year = entry.get("currency_year")
     if not isinstance(year, int) or isinstance(year, bool):
-        return _UNKNOWN
+        year = None
     currency = entry.get("currency")
-    if not currency and str(entry.get("source") or "").startswith(_PACK_SOURCE):
+    pack = str(entry.get("source") or "").partition("#")[0]
+    if not currency and pack.startswith(_PACK_SOURCE) and "+" not in pack:  # "+uk": a regional pack
         currency = "EUR"
     return _Money(year, str(currency).upper() if currency else None)
 
@@ -86,23 +93,24 @@ def _upkeep_money(stamps: dict) -> _Money:
     own = _stamp_money(fom)
     if own.year is not None or not fom or not inv or _hand_typed(fom):
         return own
-    source = fom.get("source")
-    if not source or source != inv.get("source"):
-        return _UNKNOWN
-    return dataclasses.replace(_stamp_money(inv), note="year_from_investment")
+    source, investment = fom.get("source"), _stamp_money(inv)
+    if not source or source != inv.get("source") or \
+            (own.currency and investment.currency and own.currency != investment.currency):
+        return own
+    return dataclasses.replace(investment, note="year_from_investment")
 
 
 def _verdict(m: _Money, fin) -> str | None:
     """`_DUE`, None (the case's money already), or why the cost stays as recorded."""
+    if m.currency is not None and m.currency != fin.currency.upper():
+        return "other_currency"
     if m.year is None:
         return "no_money_year"
     if fin.currency_year is None:
         return "no_case_year"
     if m.year == fin.currency_year:
         return None
-    if m.currency is None:
-        return "no_currency"
-    return _DUE if m.currency == fin.currency.upper() else "other_currency"
+    return "no_currency" if m.currency is None else _DUE
 
 
 def _rate(fin) -> float | None:
@@ -114,7 +122,7 @@ def _convert(v: float, m: _Money, fin) -> float | None:
 
 
 def _entry(asset: str, item: str, amount: float, m: _Money, fin, why: str | None,
-           converted: float | None = None, period: str | None = None
+           converted: float | None = None, period: str | None = None, price=None
            ) -> list[MoneyConversion]:  # fmt: skip
     """The record of one cost: none when it is in the case's money already."""
     if why is None:
@@ -124,6 +132,7 @@ def _entry(asset: str, item: str, amount: float, m: _Money, fin, why: str | None
         asset=asset, item=item, amount=amount, currency=m.currency, money_year=m.year,
         to_year=fin.currency_year, rate=_rate(fin) if due else None, converted=converted,
         note=m.note if due else why, period=period,
+        price=price if why == "other_currency" else None,
     )]  # fmt: skip
 
 
@@ -131,26 +140,31 @@ def _refuse(due: list[tuple[str, int]], fin, base_year: int) -> None:
     """No figure when a conversion is due and cannot be made: `due` holds each (asset, money year)."""
     if not due:
         return
-    costs = ", ".join(f"{name} ({year} money)" for name, year in dict.fromkeys(due))
     to = fin.currency_year
     if fin.price_basis == "real":
-        raise FinanceRefused(
-            "money_year_real_basis",
-            f"the costs of {costs} are not in the case's {to} money, and a case in real prices has no "
-            f"price index to convert them: state the costs in {to} money, or use the nominal basis",
-        )
+        raise FinanceRefused("money_year_real_basis", money_text.refuse_real_basis(due, to))
     if to > base_year:
         raise FinanceRefused(
             f"money_year_after_base_year:{to}:{base_year}",
-            f"the costs of {costs} would be converted to {to} money, after the case's base year "
-            f"{base_year}, and escalated again from {base_year}: state a currency_year up to {base_year}",
+            money_text.refuse_after_base_year(due, to, base_year),
         )
     if _rate(fin) is None:
-        raise FinanceRefused(
-            "escalation_missing:capex",
-            f"the costs of {costs} are converted to the case's {to} money at its capex escalation, "
-            "which is not stated",
-        )
+        raise FinanceRefused("escalation_missing:capex", money_text.refuse_no_rate(due, to))
+
+
+def _price(n, comp: str, name: str, field: str) -> tuple[float, str] | None:
+    """What the asset's cost field shows: the unit price and what it is per ("per kW"); None when the
+    asset has no such field (its cost is then an amount the page cannot name per unit)."""
+    v = number(getattr(n, CLASS_ATTR[comp]).loc[name].get(field))
+    spec = next((f for f in fields_for(comp) if f.key == field and not f.derived), None)
+    if v is None or spec is None:
+        return None
+    own = cost_units(n, comp, name).get(field)
+    unit, scale = (own["unit"], own["scale"]) if own else (spec.unit_display, spec.scale)
+    currency, _, per = unit.partition("/")
+    if currency != "EUR" or not per:
+        return None
+    return v * scale, "per " + per.replace("/yr", " per year")
 
 
 def _converted_asset(n, a: AssetFinance, fin, due: list) -> tuple[AssetFinance, list]:
@@ -160,13 +174,15 @@ def _converted_asset(n, a: AssetFinance, fin, due: list) -> tuple[AssetFinance, 
     for p in a.parts:
         cost = p.overnight_cost
         if cost:  # neither not established nor free
-            m = _stamp_money(stamps.get(_part_field(a.component, p.name)))
+            field = _part_field(a.component, p.name)
+            m = _stamp_money(stamps.get(field))
             why, new = _verdict(m, fin), None
             if why == _DUE:
                 due.append((a.name, m.year))
                 new = _convert(cost, m, fin)
                 p = dataclasses.replace(p, overnight_cost=new)
-            records += _entry(a.name, p.name, cost, m, fin, why, new)
+            records += _entry(a.name, p.name, cost, m, fin, why, new,
+                              price=_price(n, a.component, a.name, field))  # fmt: skip
         parts.append(p)
     if tuple(parts) == a.parts:
         return a, records
@@ -206,7 +222,8 @@ def _upkeep(n, comp: str, name: str, fin) -> _Upkeep:
         return _Upkeep(_UNKNOWN, _verdict(_UNKNOWN, fin))
     due = [m for m, why in seen if why == _DUE]
     if not due:
-        m, why = next(((m, why) for m, why in seen if why), seen[0])
+        m, why = next((x for x in seen if x[1] == "other_currency"),
+                      next((x for x in seen if x[1]), seen[0]))  # fmt: skip
         return _Upkeep(m, why)
     factor = None if None in factors else \
         sum(w * f for w, f in zip(weights, factors)) / sum(weights)  # fmt: skip
@@ -223,7 +240,7 @@ def _upkeep_lines(t: Template, plan: dict[str, _Upkeep]) -> Template:
     return dataclasses.replace(t, lines=tuple(moved(ln) for ln in t.lines))
 
 
-def _upkeep_records(name: str, key: str, up: _Upkeep, templates, fin) -> list[MoneyConversion]:
+def _upkeep_records(name: str, key: str, up: _Upkeep, templates, fin, price=None) -> list[MoneyConversion]:
     """One record per period, or one for all of them when the yearly amount is the same."""
     paid = [(ln.period, -ln.amount) for t in templates for ln in t.lines
             if ln.source == "asset" and ln.source_id == key and ln.amount]  # fmt: skip
@@ -232,7 +249,7 @@ def _upkeep_records(name: str, key: str, up: _Upkeep, templates, fin) -> list[Mo
     out = []
     for period, v in paid:
         new = v * up.factor if up.why == _DUE and up.factor is not None else None
-        out += _entry(name, "fixed_om", v, up.money, fin, up.why, new, period)
+        out += _entry(name, "fixed_om", v, up.money, fin, up.why, new, period, price)
     return out
 
 
@@ -256,7 +273,7 @@ def to_case_money(n, owned, assets, templates, counterfactual, fin, base_year: i
         plan[key] = up = _upkeep(n, comp, name, fin)
         if up.why == _DUE:
             due.append((name, up.money.year))
-        records += _upkeep_records(name, key, up, templates, fin)
+        records += _upkeep_records(name, key, up, templates, fin, _price(n, comp, name, "fom_cost"))
     _refuse(due, fin, base_year)
     return CaseMoney(tuple(out), tuple(_upkeep_lines(t, plan) for t in templates),
                      tuple(_upkeep_lines(t, plan) for t in counterfactual), tuple(records))  # fmt: skip
@@ -315,7 +332,7 @@ def worth_naming(records) -> tuple[MoneyConversion, ...]:
 
 def money_years_digest(n, commercial, fin) -> str | None:
     """The `money_years` part of a stored case's staleness key: every owned cost a conversion is due for,
-    with the money it was recorded in; None (no part, the key from before) when none is. A case that is
+    with the money it was recorded in, and `METHOD`; None (no part, the key from before) when none is. A case that is
     now refused has it too, since it gave a figure before. `value_flows.asset_owners` is read as
     `finance_case.owner_assets_digest` reads it: every owner, never raising; the caller holds the lock."""
     from services.finance.investment_case_runner import json_digest
@@ -342,6 +359,6 @@ def money_years_digest(n, commercial, fin) -> str | None:
                 up = _upkeep(n, comp, name, fin)
                 if up.why == _DUE:
                     due.append([comp, name, "fixed_om", up.money.year, up.money.currency])
-        return json_digest(sorted(due)) if due else None
+        return json_digest({"method": METHOD, "costs": sorted(due)}) if due else None
     except Exception as exc:  # noqa: BLE001 — a digest never raises
         return json_digest({"error": type(exc).__name__})

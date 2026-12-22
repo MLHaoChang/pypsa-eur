@@ -29,6 +29,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from models.finance import (
     IC_EXPORT_KEYS, IC_REPORT_SECTIONS, InvestmentCaseReport, export_investment_case,
 )
+from services.finance import money_text as T
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.debt import CFADS_DEFINITION
 
@@ -154,38 +155,26 @@ def _currency_year(payload: dict) -> Any:
     return "not stated" if v is None else v
 
 
-#: Why a cost was used as recorded (`services.finance.money_year.MoneyConversion.note`).
-KEPT_WORDS = {
-    "no_money_year": "no money year recorded",
-    "no_currency": "no currency recorded",
-    "other_currency": "in another currency than the case",
-    "no_case_year": "the case states no currency year",
-}
-
-
 def _money_conversion_rows(block: dict | None) -> list[list[Any]]:
-    """The costs recorded in another money year (MONEY-YEAR-2, -3), one row each."""
+    """The costs recorded in another money year or currency (MONEY-YEAR-2, -3), one row each, in
+    `money_text`'s words."""
     if not block:
         return []
 
-    def what(c):
-        return f"{c['asset']}, {c['item'].replace('fixed_om', 'yearly fixed O&M')}" + \
-            (f" ({c['period']})" if c.get("period") else "")
+    def line(c):
+        unit = f"{c['currency']} per year" if c["item"] == "fixed_om" else c["currency"]
+        return (f"{T.asset(c['asset'])}, {T.item(c)}: {T.number(c['amount'])} {unit} in {c['money_year']} money, "
+                f"{T.number(c['converted'])} {unit} in {block['to_year']} money"
+                + (f" ({c['money_year']}, taken from its investment cost)" if c.get("year_from_investment") else ""))
 
-    def was(c):
-        money = " ".join(str(x) for x in (c.get("money_year"), c.get("currency")) if x)
-        return f"{c['amount']:.2f}" + (f" ({money})" if money else "")
-
-    out = [["Converted cost (assumed)",
-            f"{what(c)}: {was(c)} to {c['converted']:.2f} ({block['to_year']} {block['currency']}) at "
-            f"{block['rate'] * 100:g} % a year"
-            + (", in the money year of its investment cost" if c.get("year_from_investment") else "")]
-           for c in block["converted"]]
-    out += [["Cost used as recorded", f"{what(c)}: {was(c)}, {KEPT_WORDS.get(c['reason'], c['reason'])}"]
-            for c in block["kept"]]
-    if block.get("sized_as_recorded"):
-        out.append(["Sizing", "the optimisation used the costs as recorded, before this conversion"])
-    return out
+    out: list[list[Any]] = []
+    warning = T.other_currency(block, every=True)
+    if warning:
+        out.append(["Warning: currency", warning])
+    if block["converted"]:
+        out.append([T.title(block), T.lead(block)])
+        out += [["Converted cost (assumed)", line(c)] for c in block["converted"]]
+    return out + [["Cost used as recorded", T.kept(c)] for c in block["kept"]]
 
 
 def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) -> bytes:
