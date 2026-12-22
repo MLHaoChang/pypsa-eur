@@ -61,8 +61,12 @@ Translation, in the order the draft is built:
   silently become something else.
 * **StorageUnits** become ``bess``, with ``e_mwh = p_nom_opt * max_hours``.
 * **Loads** are rated at their peak hour.
-* An asset the expansion built at 0 MW is skipped and listed in
-  ``CampusDraft.skipped``.
+* An asset the expansion built at 0 MW, or one that is switched off
+  (``active`` False), is skipped and listed in ``CampusDraft.skipped``. A bus
+  that only switched-off branches reach is left out with its elements.
+* **Transformers, shunts, Stores and a Link's extra ports** are not drafted;
+  each is listed (``_list_unread``), and ``_balance_note`` says what the
+  hours miss without them.
 * **Names** become canonical 12-character ids (``short_names``). Each
   element keeps its project name as ``pypsa_name``, which is how the hourly
   results find it (plan C2).
@@ -162,7 +166,8 @@ _AC = frozenset({"AC", ""})
 class CampusDraft:
     """``spec`` is the campus mapping, ready for ``build_campus`` or for
     writing as YAML. ``skipped`` holds a sentence per project element that
-    the draft left out, and why, and one for a frequency it assumed."""
+    the draft left out, and why, one for a frequency it assumed, and one when
+    the hourly balance does not close or was not checked."""
     spec: dict
     skipped: list
 
@@ -191,6 +196,64 @@ def _marked(flag) -> bool:
     """True only for an explicit truthy tag. A bus added after the tag column
     exists carries NaN there, and ``bool(NaN)`` is True."""
     return bool(pd.notna(flag) and flag)
+
+
+def _is_off(flag) -> bool:
+    """True only for a readable False. Anything else (NaN, text) counts as in
+    service, so a tie stays closed."""
+    return bool(pd.notna(flag) and flag == 0)
+
+
+def _switched_off(df, name) -> bool:
+    return "active" in df.columns and _is_off(df.at[name, "active"])
+
+
+def _in_service(df, what, skipped):
+    """The names in ``df`` that are not switched off; the others go to
+    ``skipped`` as they are met."""
+    for name in df.index:
+        if _switched_off(df, name):
+            skipped.append(f"{what} {name}: switched off")
+        else:
+            yield name
+
+
+def _ports(links) -> list:
+    """The port numbers of the Links, as text: 0, 1 and any extra ones."""
+    return [m[1] for m in (re.fullmatch(r"bus(\d+)", str(c)) for c in links.columns) if m]
+
+
+def _links_at(n, bus) -> list:
+    """The Links in service with a port at ``bus``."""
+    links = n.links
+    cols = [f"bus{k}" for k in _ports(links)]
+    return [x for x in links.index if bus in list(links.loc[x, cols]) and not _switched_off(links, x)]
+
+
+def _branch_ends(n, ac) -> list:
+    """``(name, bus0, bus1, switched off)`` of each Line, Transformer and Link
+    between two of the buses ``ac``."""
+    ac, out = set(ac), []
+    for tbl in ("lines", "transformers", "links"):
+        df = getattr(n, tbl, pd.DataFrame())
+        out += [(x, df.at[x, "bus0"], df.at[x, "bus1"], _switched_off(df, x)) for x in df.index
+                if df.at[x, "bus0"] in ac and df.at[x, "bus1"] in ac]
+    return out
+
+
+def _reached(start, pairs) -> set:
+    """The buses that the ``(bus, bus)`` pairs join to ``start``, and it."""
+    out, todo = {start}, [start]
+    near = {}
+    for a, b in pairs:
+        near.setdefault(a, []).append(b)
+        near.setdefault(b, []).append(a)
+    while todo:
+        for b in near.get(todo.pop(), ()):
+            if b not in out:
+                out.add(b)
+                todo.append(b)
+    return out
 
 
 def _rating(df, name, col="p_nom"):
@@ -412,14 +475,18 @@ class _UnitTree:
 
 def _unit_tree(n, ac) -> _UnitTree:
     """The components a layout replaces, or a ContractError naming every
-    ambiguity and every component on the critical bus it would not place."""
+    ambiguity and every component on the critical bus it would not place. A
+    switched-off component is not looked at."""
+    def in_service(df):
+        return df[[not _is_off(f) for f in df["active"]]] if "active" in df.columns else df
+
     buses = n.buses
     crit = [b for b in buses.index if "eh_critical" in buses.columns and _marked(buses.at[b, "eh_critical"])]
     if len(crit) != 1 or crit[0] not in ac:
         raise ContractError(f"a deployment-unit layout needs exactly one AC bus marked eh_critical; found {crit or 'none'}")
     (c,) = crit
     elec = set(ac)
-    links = n.links
+    links = in_service(n.links)
     feeders = [lk for lk in links.index if links.at[lk, "bus1"] == c and links.at[lk, "bus0"] in elec
                and links.at[lk, "bus0"] != c]
     if len(feeders) != 1:
@@ -428,7 +495,7 @@ def _unit_tree(n, ac) -> _UnitTree:
     (feeder,) = feeders
     mv = links.at[feeder, "bus0"]
     problems = []
-    lds = n.loads
+    lds = in_service(n.loads)
     bus_of = lds["bus"].to_numpy()
     it = [str(x) for x in lds.index[bus_of == c]]
     if len(it) != 1:
@@ -443,7 +510,7 @@ def _unit_tree(n, ac) -> _UnitTree:
             problems.append(f"the Load {name!r} is on {bus_of[mask][0]!r}, not the feeder's MV bus {mv!r}")
         found[name] = name                    # the source and its Load share the name
     storage = []
-    su = n.storage_units
+    su = in_service(n.storage_units)
     for s in su.index:
         if su.at[s, "bus"] != c:
             continue
@@ -451,12 +518,12 @@ def _unit_tree(n, ac) -> _UnitTree:
             storage.append(s)
         else:
             problems.append(f"StorageUnit {s!r} on the critical bus is not one the layout places")
-    gens = n.generators
+    gens = in_service(n.generators)
     problems += [f"Generator {g!r} on the critical bus is not placed by the layout"
                  for g in gens.index if gens.at[g, "bus"] == c]
     problems += [f"Link {lk!r} at the critical bus is not placed by the layout"
                  for lk in links.index if lk != feeder and c in (links.at[lk, "bus0"], links.at[lk, "bus1"])]
-    ln = getattr(n, "lines", pd.DataFrame())
+    ln = in_service(getattr(n, "lines", pd.DataFrame()))
     problems += [f"Line {x!r} at the critical bus is not placed by the layout"
                  for x in ln.index if c in (ln.at[x, "bus0"], ln.at[x, "bus1"])]
     if problems:
@@ -650,8 +717,9 @@ def pcc_tie_open(n, pcc) -> pd.Series:
     """The solved tie state at the PCC bus ``pcc``, per snapshot (a bool
     Series over ``n.snapshots``): True in an hour when nothing at the PCC
     can carry power then. "At the PCC" is ``campus_hourly``'s own reading of
-    the import: the Links with an end at the PCC bus (a grid generator there
-    is the supply only when no Link touches it, and then the PCC conducts).
+    the import: the Links with a port at the PCC bus (a grid generator there
+    is the supply only when no branch touches it, and then the PCC conducts).
+    A switched-off branch is not there; one outside its build window is.
     Open needs no Line or Transformer at the PCC, at least one Link there,
     and every one of them open in that hour (``_never_conducts``).
 
@@ -669,10 +737,9 @@ def pcc_tie_open(n, pcc) -> pd.Series:
             return closed
     for tbl in ("lines", "transformers"):
         df = getattr(n, tbl, pd.DataFrame())
-        if len(df) and ((df["bus0"] == pcc) | (df["bus1"] == pcc)).any():
+        if any(not _switched_off(df, x) for x in df.index if pcc in (df.at[x, "bus0"], df.at[x, "bus1"])):
             return closed
-    links = n.links
-    at_pcc = [x for x in links.index if pcc in (links.at[x, "bus0"], links.at[x, "bus1"])]
+    at_pcc = _links_at(n, pcc)
     if not at_pcc:
         return closed
     out = ~closed
@@ -687,10 +754,10 @@ def _open_tie_rating(n, pcc):
     docstring)."""
     for tbl in ("lines", "transformers"):
         df = getattr(n, tbl, pd.DataFrame())
-        if len(df) and ((df["bus0"] == pcc) | (df["bus1"] == pcc)).any():
+        if any(not _switched_off(df, x) for x in df.index if pcc in (df.at[x, "bus0"], df.at[x, "bus1"])):
             return None                                  # a conducting branch at the PCC
     links = n.links
-    at_pcc = [x for x in links.index if pcc in (links.at[x, "bus0"], links.at[x, "bus1"])]
+    at_pcc = _links_at(n, pcc)
     if not at_pcc or not all(_never_conducts(n, x) for x in at_pcc):
         return None
     return sum(_rating(links, x) for x in at_pcc) or None
@@ -748,14 +815,30 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             f"the project must mark exactly one AC bus as the PCC (eh_poc); found {poc or 'none'}"
         )
     pcc = poc[0]
+    all_ac, ends = list(ac), _branch_ends(n, ac)
+    joined = _reached(pcc, [(b0, b1) for _, b0, b1, _off in ends])
+    live = _reached(pcc, [(b0, b1) for _, b0, b1, off in ends if not off])
+    if joined != {pcc} == live:
+        raise ContractError(f"every branch at the connection point {pcc!r} is switched off, so it has no campus "
+                            "behind it; switch one on")
+    cut = joined - live                # only switched-off branches join these buses to the connection point
+    ac = [b for b in ac if b not in cut]
     tree = None
     if layout is not None:
         check_layout(layout)
-        tree = _unit_tree(n, ac)
+        tree = _unit_tree(n, all_ac)
         if tree.crit == pcc:
             raise ContractError(f"the critical bus {pcc!r} is the PCC; a deployment-unit layout cannot replace it")
+        if tree.crit in cut:
+            raise ContractError(f"only switched-off branches join the critical bus {tree.crit!r} to the connection "
+                                "point; a deployment-unit layout cannot replace it")
         ac = [b for b in ac if b != tree.crit]
     skipped = [] if f_hz is not None or "f_hz" in meta else [f"f_hz {f0} assumed (no frequency on the network)"]
+
+    skipped += [f"bus {b}: left out, only switched-off branches join it to the connection point" for b in all_ac if b in cut]
+
+    def where(bus):
+        return f"on bus {bus}, which is left out" if bus in cut else f"on non-electrical bus {bus}"
 
     bus_ids = dict(zip(ac, short_names(ac)))
     pcc_kv = float(buses.at[pcc, "v_nom"])
@@ -780,7 +863,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
 
     # Links: transformers, bus ties, and power drawn into other carriers
     links = n.links
-    for lname in links.index:
+    for lname in _in_service(links, "link", skipped):
         if tree is not None and lname == tree.feeder:
             continue
         b0, b1 = links.at[lname, "bus0"], links.at[lname, "bus1"]
@@ -789,6 +872,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if p <= 0:
             skipped.append(f"link {lname}: built at 0 MW")
             continue
+        extra = [f"bus{k} on {links.at[lname, f'bus{k}']} ({_port_peak(n, lname, k, p)})"
+                 for k in _ports(links) if int(k) > 1 and links.at[lname, f"bus{k}"] in all_ac]
+        if extra:
+            skipped.append(f"link {lname}: not drafted at its port {', '.join(extra)}")
         if in0 and in1:
             kv0, kv1 = float(buses.at[b0, "v_nom"]), float(buses.at[b1, "v_nom"])
             (eid,) = ids([lname])
@@ -816,12 +903,17 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             (eid,) = ids([lname])
             pypsa_ids[lname] = [eid]
             spec["units"][eid] = _source_unit(links, lname, bus_ids[b1], p, carrier.get(b0))
-        else:
+        elif cut & {b0, b1}:
+            skipped.append(f"link {lname}: {where(b0 if b0 in cut else b1)}")
+        elif not extra:
             skipped.append(f"link {lname}: between non-electrical buses")
 
-    for lname in getattr(n, "lines", pd.DataFrame()).index:
-        ln = n.lines
+    ln = getattr(n, "lines", pd.DataFrame())
+    for lname in _in_service(ln, "line", skipped):
         b0, b1 = ln.at[lname, "bus0"], ln.at[lname, "bus1"]
+        if cut & {b0, b1}:
+            skipped.append(f"line {lname}: {where(b0 if b0 in cut else b1)}")
+            continue
         length = float(ln.at[lname, "length"]) if float(ln.at[lname, "length"]) > 0 else 1.0
         kv, s_nom = float(buses.at[b0, "v_nom"]), _rating(ln, lname, col="s_nom")
         if s_nom <= 0:
@@ -836,12 +928,12 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         }
 
     gens = n.generators
-    for gname in gens.index:
+    for gname in _in_service(gens, "generator", skipped):
         bus, car = gens.at[gname, "bus"], str(gens.at[gname, "carrier"])
         if bus == pcc and car.lower() in GRID_CARRIERS:
             continue                                   # the grid itself
         if bus not in bus_ids:
-            skipped.append(f"generator {gname}: on non-electrical bus {bus}")
+            skipped.append(f"generator {gname}: {where(bus)}")
             continue
         kind = CARRIER_KIND.get(car.lower())
         if kind is None:
@@ -863,13 +955,13 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         spec["units"][eid] = u
 
     su = n.storage_units
-    for sname in su.index:
+    for sname in _in_service(su, "storage unit", skipped):
         if tree is not None and sname in tree.storage:
             continue
         bus = su.at[sname, "bus"]
         p = _rating(su, sname)
         if bus not in bus_ids:
-            skipped.append(f"storage unit {sname}: on non-electrical bus {bus}")
+            skipped.append(f"storage unit {sname}: {where(bus)}")
             continue
         if p <= 0:
             skipped.append(f"storage unit {sname}: built at 0 MW")
@@ -880,12 +972,12 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
 
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", pd.DataFrame())
     loads = n.loads
-    for lname in loads.index:
+    for lname in _in_service(loads, "load", skipped):
         if tree is not None and lname in tree.loads.values():
             continue
         bus = loads.at[lname, "bus"]
         if bus not in bus_ids:
-            skipped.append(f"load {lname}: on non-electrical bus {bus}")
+            skipped.append(f"load {lname}: {where(bus)}")
             continue
         peak = float(p_set_t[lname].max()) if lname in p_set_t.columns else float(loads.at[lname, "p_set"])
         if peak <= 0:
@@ -895,6 +987,8 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         pypsa_ids[lname] = [eid]
         spec["units"][eid] = {"kind": "load", "bus": bus_ids[bus], "pypsa_name": lname,
                               "p_mw": _t(peak), "pf": _t(LOAD_PF)}
+
+    _list_unread(n, set(bus_ids) | ({tree.crit} if tree is not None else set()), carrier, where, cut, skipped)
 
     if tree is not None:
         _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island)
@@ -908,7 +1002,87 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         del spec["cables"]
     if island is not None:
         _attach_island(n, spec, island, pypsa_ids, skipped)
+    skipped += _balance_note(n, {"campus": spec}, [b for b in all_ac if b not in cut])
     return CampusDraft(spec={"campus": spec}, skipped=skipped)
+
+
+def _port_peak(n, lname, k, rating) -> str:
+    """The largest flow of a Link's port ``k``, in words: the solved one, else
+    its rating times the port's efficiency."""
+    frame = getattr(n.links_t, f"p{k}", pd.DataFrame())
+    if lname in frame.columns:
+        peak = pd.to_numeric(frame[lname], errors="coerce").abs().max(skipna=False)
+    else:
+        peak = 0.0 if is_solved(n) else rating * abs(float(n.links.at[lname, f"efficiency{k}"]))
+    return f"at most {peak:.1f} MW" if np.isfinite(peak) else "its flow cannot be read"
+
+
+def _list_unread(n, drafted, carrier, where, cut, skipped):
+    """One line for each component of a kind the draft does not read:
+    Transformers, shunts and Stores. ``drafted``: the AC buses it keeps."""
+    tr = getattr(n, "transformers", pd.DataFrame())
+    for name in _in_service(tr, "transformer", skipped):
+        skipped.append(f"transformer {name}: {tr.at[name, 'bus0']} to {tr.at[name, 'bus1']}, not drafted "
+                       "(add it to the campus file)")
+    sh = getattr(n, "shunt_impedances", pd.DataFrame())
+    for name in _in_service(sh, "shunt", skipped):
+        skipped.append(f"shunt {name}: on bus {sh.at[name, 'bus']}, not drafted (add it to the campus file)")
+    st = getattr(n, "stores", pd.DataFrame())
+    for name in _in_service(st, "store", skipped):
+        bus = st.at[name, "bus"]
+        if bus in cut:
+            skipped.append(f"store {name}: {where(bus)}")
+        elif bus in drafted:
+            skipped.append(f"store {name}: on bus {bus}, not drafted (a battery is drafted from a storage unit)")
+        else:
+            skipped.append(f"store {name}: holds {carrier.get(bus, 'energy')}, so it has no electrical unit")
+
+
+BALANCE_TOL_MW, BALANCE_TOL_OF_LOAD = 0.1, 1e-3
+
+
+def _balance_note(n, spec, ac) -> list:
+    """``_balance``'s line, or one saying why it was not checked: the project
+    is not solved, or a value in it is not a number."""
+    if not is_solved(n):
+        return ["hourly balance: not checked (the project is not solved)"]
+    try:
+        return _balance(n, spec, ac)
+    except (ContractError, ValueError, TypeError) as exc:
+        return [f"hourly balance: not checked ({str(exc)[:200]})"]
+
+
+def _balance(n, spec, ac) -> list:
+    """What the draft's hours miss: per hour, the drafted units (a load is
+    negative) + import - losses of the Lines and Links between the buses
+    ``ac``. One line naming the worst hour beyond the tolerance, or none."""
+    hourly, pcc = campus_hourly(n, spec)
+    loss = pd.Series(0.0, index=n.snapshots)
+    for tbl in ("lines", "links"):
+        df, flows = getattr(n, tbl), getattr(n, f"{tbl}_t")
+        for x in df.index:
+            if {df.at[x, "bus0"], df.at[x, "bus1"]} <= set(ac) and not _switched_off(df, x):
+                for frame in (flows.p0, flows.p1):
+                    if x in frame.columns:
+                        loss = loss + frame[x].astype(float)
+    key = ["period", "hour"]
+    out = pcc.set_index(key)["import_mw"].to_frame()
+    out["loss"] = np.concatenate([loss.loc[sns].to_numpy() for _, sns in _periods(n)])
+    if out["loss"].isna().any():
+        raise ContractError("a branch flow cannot be read")
+    kinds = {uid: u["kind"] for uid, u in spec["campus"]["units"].items()}
+    out["units"] = hourly.groupby(key)["p_mw"].sum()
+    out["load"] = -hourly[hourly["unit_id"].map(kinds) == "load"].groupby(key)["p_mw"].sum()
+    out = out.fillna({"units": 0.0, "load": 0.0})      # a campus without units, or without a load
+    gap = out["units"] + out["import_mw"] - out["loss"]
+    tol = (BALANCE_TOL_OF_LOAD * out["load"]).clip(lower=BALANCE_TOL_MW)
+    over = gap[gap.abs() > tol]
+    if over.empty:
+        return []
+    at = over.abs().idxmax()
+    return [f"hourly balance: units + import - losses is not zero in {len(over)} of {len(gap)} hours; the "
+            f"largest gap is {gap[at]:+.1f} MW in period {at[0]}, hour {at[1]} (tolerance {tol[at]:.3g} MW). "
+            "Elements this list names as not drafted are not counted"]
 
 
 # ── the hourly results, per investment period (plan C2) ────────────────────
@@ -997,6 +1171,8 @@ def _injection(n, tbl, ts, name, uid, solved, kind="load"):
 
 
 def _active(n, tbl, name, period, multi):
+    if _switched_off(getattr(n, tbl), name):
+        return False
     if not multi or "build_year" not in getattr(n, tbl).columns:
         return True
     return bool(n.get_active_assets(_COMPONENT[tbl], period)[name])
@@ -1040,22 +1216,37 @@ def campus_hourly(n, campus):
             raise ContractError(f"the PCC flow through {name} is not in the project; is the project solved?")
         return pd.Series(0.0, index=n.snapshots)
 
-    links = n.links
+    # Net import = the flow into every branch at the bus + the loads there -
+    # the generation and storage there, without the grid generators. Each
+    # branch is read at its port here, so its losses are not counted twice.
     flow = pd.Series(0.0, index=n.snapshots)
     touching = 0
-    for lname in links.index:
-        if links.at[lname, "bus0"] == pcc_bus:
-            flow = flow + _flow(n.links_t.p0, lname)
-            touching += 1
-        elif links.at[lname, "bus1"] == pcc_bus:
-            flow = flow + _flow(n.links_t.p1, lname)
-            touching += 1
-    if not touching:
-        grid = [g for g in n.generators.index if n.generators.at[g, "bus"] == pcc_bus
-                and str(n.generators.at[g, "carrier"]).lower() in GRID_CARRIERS]
-        if not grid:
+    for tbl in ("links", "lines", "transformers"):
+        df, flows = getattr(n, tbl), getattr(n, f"{tbl}_t")
+        for k in _ports(df):
+            for x in df.index[df[f"bus{k}"] == pcc_bus]:
+                if not _switched_off(df, x):
+                    flow = flow + _flow(getattr(flows, f"p{k}"), x)
+                    touching += 1
+    gens = n.generators
+    is_grid = gens["carrier"].astype(str).str.lower().isin(GRID_CARRIERS)
+    if touching:
+        for tbl in ("generators", "storage_units", "stores", "loads"):
+            df = getattr(n, tbl)
+            for x in df.index[df["bus"] == pcc_bus]:
+                if _switched_off(df, x) or (tbl == "generators" and is_grid[x]):
+                    continue
+                if tbl == "loads":
+                    flow = flow - _injection(n, tbl, "loads_t", x, x, solved)
+                else:
+                    flow = flow - _flow(getattr(n, f"{tbl}_t").p, x) * float(df.at[x, "sign"])
+    else:                                              # no branch in service: what the grid generators give
+        grid = gens.index[(gens["bus"] == pcc_bus) & is_grid]
+        if not len(grid):
             raise ContractError(f"nothing in the project connects the PCC bus {pcc_bus!r} to the campus")
-        flow = sum((_flow(n.generators_t.p, g) for g in grid), pd.Series(0.0, index=n.snapshots))
+        for g in grid:
+            if not _switched_off(gens, g):
+                flow = flow + _flow(n.generators_t.p, g)
     weight = n.snapshot_weightings["objective"]
     tie_open = pcc_tie_open(n, pcc_bus)
     pcc = pd.concat([
