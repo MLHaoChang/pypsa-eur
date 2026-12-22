@@ -330,7 +330,7 @@ class SolverConfig:
     # Per-investment-period load scaling. Keyed by period year as str (JSON
     # object keys are always strings), value is a multiplier (1.0 = 100 %,
     # unchanged). Applied transiently in _apply_modelling_assumptions: every
-    # value in n.loads_t.p_set for period P is multiplied by
+    # load, by profile or typed as one number, is multiplied in period P by
     # load_scalers[str(P)] before the LP and reverted after. Models load
     # growth across the horizon (e.g. {"2026": 1.0, "2027": 1.05,
     # "2030": 1.18}). Multi-period only; ignored for flat networks.

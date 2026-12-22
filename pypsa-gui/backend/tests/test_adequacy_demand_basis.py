@@ -302,6 +302,62 @@ def test_a_profile_and_a_constant_load_grow_alike_in_the_solve():
     assert list(n.loads_t.p_set.columns) == ["profile"]
 
 
+def test_the_readers_after_the_solve_count_the_demand_it_served(monkeypatch):
+    """E1-08, solved: 10 MW typed and 10 MW by profile, factor 1.5 in 2035. The business case's
+    sales, the study's LCOE energy and the comparison read 20 and 30 MW, never the 20 typed."""
+    from services.adequacy.eh_report import served_energy_mwh_from_network
+    from services.business_case import linked_outputs as L
+    from services.results.load_frames import lp_scaled_load_frame
+
+    n = two_period_network(static_load=True)
+    n.loads.at["l", "p_set"] = 10.0
+    n.add("Load", "profile", bus="b", p_set=10.0)
+    n.loads_t.p_set["profile"] = 10.0
+    cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": 1.5})
+    raw = served_energy_mwh_from_network(n)
+    assert raw == pytest.approx(20.0 * 2 * H)
+    assert lp_scaled_load_frame(n, cfg, from_state=False).loc[2035].sum(axis=1).eq(30.0).all()
+    restore, _c = _apply_modelling_assumptions(n, cfg, lambda m: None)
+    try:
+        n.optimize(solver_name="highs", multi_investment_periods=True)
+    finally:
+        restore()
+    assert "l" not in n.loads_t.p_set.columns
+    made = n.generators_t.p.sum(axis=1)
+    assert np.allclose(made, np.r_[np.full(H, 20.0), np.full(H, 30.0)])
+    assert served_energy_mwh_from_network(n) == pytest.approx(float(made.sum()))
+    assert served_energy_mwh_from_network(n, ens_mwh=100.0) == pytest.approx(float(made.sum()) - 100.0)
+    solve = L.LinkedSolve(network=n, fresh=True)
+    monkeypatch.setattr(L, "_unserved", lambda n, solve, bus: pd.DataFrame(
+        0.0, index=n.snapshots, columns=["l", "profile"]))
+    monkeypatch.setattr(L, "_per_period", lambda n, mw: mw.groupby(level=0).sum().to_dict())
+    assert L._served(n, solve, ["l", "profile"], "b") == pytest.approx({2030: 20.0 * H, 2035: 30.0 * H})
+    # A shared shortfall is split by what each load drew: 15 to 5 once only one of them grew.
+    n.loads_t.p.loc[2035, "profile"] = 5.0
+    split = L._split(n, ["l", "profile"], pd.Series(4.0, index=n.snapshots))
+    assert split.loc[2035].iloc[0].to_dict() == pytest.approx({"l": 3.0, "profile": 1.0})
+
+
+def test_a_comparison_of_an_unsolved_project_with_constant_loads_alone_shows_the_growth():
+    from services.results.load_frames import lp_scaled_load_frame
+
+    n = two_period_network(static_load=True)
+    cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": 1.25})
+    assert lp_scaled_load_frame(n, cfg, from_state=False)["l"].max() == 187.5
+    assert lp_scaled_load_frame(n, None, from_state=False) is None
+
+
+def test_a_reserve_margin_report_from_before_reads_as_old(monkeypatch):
+    from services.adequacy.portfolio import network_fingerprint
+
+    for static, moved in ((True, True), (False, False)):
+        n = two_period_network(static_load=static)
+        now = network_fingerprint(n)
+        with monkeypatch.context() as m:
+            m.setattr(D, "has_constant_loads", lambda n: False)
+            assert (network_fingerprint(n) != now) is moved
+
+
 def test_a_constant_load_without_a_factor_or_a_value_gets_no_column():
     n = two_period_network(static_load=True)
     n.add("Load", "none", bus=n.loads.at["l", "bus"], p_set=0.0)

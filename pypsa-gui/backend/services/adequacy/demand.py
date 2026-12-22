@@ -2,8 +2,8 @@
 One demand basis for every adequacy engine (Phase 12c-0; the fifteenth
 finding).
 
-``load_scalers`` / ``load_scalers_by_carrier`` are applied to
-``loads_t.p_set`` transiently inside ``_apply_modelling_assumptions`` — before
+``load_scalers`` / ``load_scalers_by_carrier`` scale the loads
+transiently inside ``_apply_modelling_assumptions`` — before
 the LP, reverted after — so the LP, the ENS cap and the reserve-margin
 CONSTRAINT see scaled demand while every engine that reads the restored
 network (``snapshot_inputs``, ``fleet_and_residual``, the route-side
@@ -12,8 +12,8 @@ project with a 1.25 growth factor the coupling loop certified a plan built for
 125 % of demand against 100 % of it.
 
 This module owns the ONE factor resolution. ``_apply_modelling_assumptions``
-applies it in place for the LP; ``lp_demand_frame`` applies it to a copy for
-everything else; ``lp_scaled_load_frame`` (the Results/Compare tabs) takes
+puts the scaled copy of ``lp_demand_frame`` in place for the LP; everything else
+reads that function; ``lp_scaled_load_frame`` (the Results/Compare tabs) takes
 its fallback from here too. Three consumers, one rule — the rule is the LP's,
 verbatim (plan 12c v3.1 A1):
 
@@ -45,13 +45,21 @@ def _constant_loads(n, p_set) -> list[str]:
     ]
 
 
+def has_constant_loads(n) -> bool:
+    """Whether a growth factor could scale a load typed as one number."""
+    p_set = getattr(getattr(n, "loads_t", None), "p_set", None)
+    return (
+        p_set is not None
+        and isinstance(n.snapshots, pd.MultiIndex)
+        and bool(_constant_loads(n, p_set))
+    )
+
+
 def scaled_constant_loads(n, cfg) -> list[str]:
     """The loads typed as one number that a factor scales. A solve from before
     E1-08 left them unscaled, so the input fingerprint marks such a network."""
-    factors = load_scale_factors(n, cfg)
-    if not factors:
-        return []
-    return sorted({str(name) for _p, name, *_ in factors} - set(map(str, n.loads_t.p_set.columns)))
+    scaled = {name for _period, name, *_ in load_scale_factors(n, cfg)}
+    return sorted(str(name) for name in scaled & set(_constant_loads(n, n.loads_t.p_set))) if scaled else []
 
 
 def load_scale_factors(n, cfg) -> list[tuple]:
@@ -114,7 +122,8 @@ def load_scale_factors(n, cfg) -> list[tuple]:
 
 
 def lp_demand_frame(n, cfg):
-    """``loads_t.p_set`` as the LP sees it. Returns the frame ITSELF (no
+    """``loads_t.p_set`` as the LP sees it, with a column for each constant load a
+    factor scales. Returns the frame ITSELF (no
     copy) when nothing is scaled, so the no-scaler path is bit-identical to
     reading the frame directly; a scaled copy otherwise. ``None`` when the
     network has no ``loads_t``.
@@ -130,13 +139,23 @@ def lp_demand_frame(n, cfg):
     if not factors:
         return p_set
     df = p_set.reindex(n.snapshots) if p_set.empty else p_set.copy(deep=True)
-    for name in dict.fromkeys(col for _p, col, *_ in factors if col not in df.columns):
-        df[name] = float(n.loads.at[name, "p_set"])
+    constant = list(dict.fromkeys(col for _p, col, *_ in factors if col not in df.columns))
+    df[constant] = n.loads.loc[constant, "p_set"].to_numpy(dtype=float)
     period_level = df.index.get_level_values(0)
     masks = {period: period_level == period for period, *_ in factors}
     for period, col, _carrier, factor in factors:
         df.loc[masks[period], col] = df.loc[masks[period], col] * factor
     return df
+
+
+def solved_demand(n, loads=None):
+    """MW per snapshot of each load as the solve took it: ``loads_t.p``, PyPSA's record of the
+    scaled demand, else (no solve) the typed ``p_set``. For readers after the solve without its
+    config; unserved energy is a Generator's, never taken off here."""
+    demand = n.get_switchable_as_dense("Load", "p_set")
+    solved = n.loads_t.p.reindex(index=n.snapshots, columns=demand.columns)
+    demand = solved.where(solved.notna(), demand)
+    return demand if loads is None else demand[loads]
 
 
 def demand_frame_for(n, cfg, *, demand_scaled_in_place: bool):

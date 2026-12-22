@@ -1047,7 +1047,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         except Exception as exc:
             phase(f"Auto-discount setup failed: {exc}. Periods stay at original weights.")
 
-        # 5) Per-period × per-carrier load scaling. For each load column, look up
+        # 5) Per-period × per-carrier load scaling. For each load, look up
         #    its (canonical carrier, period) and multiply by the resolved factor.
         #    Resolution priority:
         #      1. cfg.load_scalers_by_carrier[carrier][period_str] — per-carrier
@@ -1060,8 +1060,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         # SHARED with every adequacy engine and the Results/Compare tabs, so the
         # demand the LP is built on and the demand the engines evaluate cannot
         # drift (the fifteenth finding). The gate and the per-(period, carrier,
-        # column) rule are that module's, applied here in place with the same
-        # snapshot-and-restore as before.
+        # load) rule are that module's; the scaled copy stands in for the frame
+        # until the restore.
         from services.adequacy.demand import load_scale_factors, lp_demand_frame
         _factors = load_scale_factors(n, cfg)
         if _factors:

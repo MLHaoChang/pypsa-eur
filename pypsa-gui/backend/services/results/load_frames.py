@@ -39,19 +39,13 @@ def lp_scaled_load_frame(n, cfg=None, source: str = "lopf", from_state: bool = T
         df = getattr(getattr(n, "loads_t", None), "p", None)
     already_scaled = df is not None and not df.empty
     if not already_scaled:
-        df = getattr(getattr(n, "loads_t", None), "p_set", None)
-    if df is None or df.empty:
-        return None
-    if not already_scaled:
         # Phase 12c-0: the fallback is the LP's own resolution, from the one
         # module that owns it — the previous inline copy diverged from the LP
         # (no `multi_investment_periods` gate, `f == f` for `isfinite`, an
         # `"electrical"` carrier fallback; v3 review, finding 7).
         from services.adequacy.demand import lp_demand_frame
         df = lp_demand_frame(n, cfg)
-        if df is None or df.empty:
-            return None
-    return df
+    return None if df is None or df.empty else df
 
 
 def corrected_marginal_prices(n, from_state: bool = True, *, result_df=None):
