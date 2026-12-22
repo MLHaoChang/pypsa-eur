@@ -22,6 +22,7 @@ from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
 from services import campus_island_cuts as cic
+from gridspine.static import frequency as F
 from services import project_registry
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
@@ -36,10 +37,26 @@ def _row(kind="inertia", required=25.0, current=12.5, hour=0, period=2030, scena
             "heuristic": kind != "droop_gain", "feasible": feasible, "note": note}
 
 
-def _propose(project, rows):  # noqa: F811
+def _event(event="E1", hour=0, period=2030, scenario="seamless", ok=False, i_max_pu=None):
+    return {"period": period, "hour": hour, "scenario": scenario, "event": event, "ok": ok, "i_max_pu": i_max_pu}
+
+
+def _propose(project, rows, events=None, bridge=(), planned=()):  # noqa: F811
+    """A campus run's cuts with the frequency tables they come from: each cut
+    has its failing event, and an event that passes is always there."""
     run = ce.campus_dir(project) / "run"
     run.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows, columns=list(cic.CUT_COLUMNS)).to_csv(run / cic.FREQ_CUTS_CSV, index=False)
+    if events is None:
+        events = [_event("E2", hour=9, ok=True)]
+    events = [*events, *(_event(r["event"], r["hour"], r["period"], r["scenario"]) for r in rows)]
+    bridge = [{"period": 2030, "scenario": "ups_bridged", "unit": "UPS1", "kind": "ups", **b} for b in bridge]
+    planned = [{"period": 2030, "scenario": "planned", **r} for r in planned]
+    for name, table, columns in (("campus_freq_events.csv", events, F.EVENT_COLUMNS),
+                                 ("campus_freq_e1_hourly.csv", [], F.E1_HOURLY_COLUMNS),
+                                 ("campus_freq_bridge.csv", bridge, F.BRIDGE_COLUMNS),
+                                 ("campus_freq_planned.csv", planned, F.PLANNED_COLUMNS)):
+        pd.DataFrame(table, columns=list(columns)).to_csv(run / name, index=False)
 
 
 @pytest.fixture
@@ -146,6 +163,110 @@ def test_the_loop_stops_when_what_still_fails_has_no_cut(saved):
     out = _loop(saved, script)
     assert out["stopped"] == "no cut can fix what still fails"
     assert out["trials"][0]["verdict"] == "fails at 1 hour"
+
+
+class After(Script):
+    """One trial, after which the run's tables are the given ones."""
+
+    def __init__(self, project, **tables):
+        super().__init__(project, proposals=[[]])
+        self.tables = tables
+
+    def rerun(self, project):
+        _propose(project, [], **self.tables)
+
+
+@pytest.mark.parametrize("tables, named", [
+    ({"events": [_event("E4", hour=5, scenario="ups_bridged")]}, "UPS-bridged start (E4) at hour 5 of 2030"),
+    ({"bridge": [{"hour": 5, "ok": False}]}, "stored energy of “UPS1” at hour 5 of 2030"),
+    ({"planned": [{"hour": 5, "feasible": False}]}, "planned islanding (E6) at hour 5 of 2030"),
+    ({"events": [_event("E6", hour=5, scenario="planned")]}, "planned islanding (E6) at hour 5 of 2030"),
+])
+def test_a_failure_that_gets_no_cut_is_never_all_pass(saved, tables, named):
+    _propose(saved, [_row()])
+    out = _loop(saved, After(saved, **tables))
+    assert out["stopped"] == "no cut can fix what still fails"
+    assert out["trials"][0]["verdict"] == f"fails at 1 hour; no cut can fix: {named}"
+
+
+def test_an_event_that_is_not_judged_is_no_failure(saved):
+    _propose(saved, [_row()])
+    out = _loop(saved, After(saved, events=[_event("E1", ok=None), _event("E2", ok=True)],
+                             bridge=[{"hour": 0, "ok": None}]))
+    assert out["stopped"] == "all pass" and out["trials"][0]["verdict"] == "pass"
+
+
+@pytest.mark.parametrize("events", [[], [_event("E1", ok=None)]])
+def test_a_run_that_judged_no_event_does_not_pass(saved, events):
+    _propose(saved, [_row()])
+    out = _loop(saved, After(saved, events=events))
+    assert out["stopped"] == "the campus run judged no event"
+    assert out["trials"][0]["verdict"] == "not judged: the campus run judged no event"
+
+
+def test_a_run_without_its_event_table_does_not_pass(saved):
+    _propose(saved, [_row()])
+    script = Script(saved, proposals=[[]])
+    real = script.rerun
+
+    def rerun(project):
+        real(project)
+        (ce.campus_dir(project) / "run" / "campus_freq_events.csv").unlink()
+
+    script.rerun = rerun
+    out = _loop(saved, script)
+    assert out["stopped"] != "all pass"
+    assert out["trials"][0]["verdict"] == "not judged: campus_freq_events.csv is missing or cannot be read"
+
+
+def test_a_failing_converter_current_rerun_is_named(saved):
+    _propose(saved, [_row()])
+    out = _loop(saved, After(saved, events=[_event("E1", ok=True), _event("E1", hour=5, i_max_pu=1.1)]))
+    assert out["trials"][0]["verdict"] == "pass; with a converter current limit of 1.1 p.u.: E1 fails at hour 5 of 2030"
+
+
+def test_a_long_list_of_hours_is_cut_and_counted(saved):
+    for n, end in ((5, "hours 0, 1, 2, 3, 4 of 2030"), (6, "hours 0, 1, 2, 3, 4 of 2030 and 1 more")):
+        cic.clear_cuts(saved)
+        _propose(saved, [_row()])
+        out = _loop(saved, After(saved, events=[_event("E4", hour=h, scenario="ups_bridged") for h in range(n)]))
+        assert out["trials"][0]["verdict"] == f"fails at {n} hours; no cut can fix: UPS-bridged start (E4) at {end}"
+
+
+def test_the_refusal_with_nothing_to_apply_names_what_no_cut_fixes(saved):
+    _propose(saved, [], bridge=[{"hour": 5, "ok": False}])
+    with pytest.raises(HTTPException) as exc:
+        _loop(saved, Script(saved, proposals=[]))
+    assert exc.value.status_code == 422 and "nothing to apply" in exc.value.detail
+    assert "no cut can fix: stored energy of “UPS1” at hour 5 of 2030" in exc.value.detail
+
+
+#: gridspine's own frequency check and cuts, on its test campus with the
+#: UPS-bridged start alone: the UPS holds 1 MWh, 180 s of its 20 MW, and needs 600 s.
+_REAL_RUN = """
+import sys
+from pathlib import Path
+from tests.gridspine.test_campus_island_frequency_driver import D, campus_spec, write_run
+run = write_run(Path(sys.argv[1]), campus_spec(("ups_bridged",)))
+D.island_frequency_campus(run)
+D.cuts_campus(run)
+"""
+
+
+def test_gridspines_own_ups_bridged_failure_is_not_all_pass(saved):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    _propose(saved, [_row()])
+    script = Script(saved, proposals=[[]])
+    script.rerun = lambda project: subprocess.run(
+        [sys.executable, "-c", _REAL_RUN, str(ce.campus_dir(project) / "run")],
+        cwd=Path(__file__).resolve().parents[3], check=True, capture_output=True)
+    out = _loop(saved, script)
+    assert cic.get_cuts(saved)["proposed"] == []
+    assert out["stopped"] == "no cut can fix what still fails"
+    assert out["trials"][0]["verdict"] == "fails at 1 hour; no cut can fix: stored energy of “UPS1” at hour 0 of 2030"
 
 
 def test_with_nothing_to_apply_the_loop_is_refused_before_any_solve(saved):
