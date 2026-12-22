@@ -3271,6 +3271,8 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
     said = f"{after['pass']} of {after['judged']} pass" if after["judged"] else "none could be judged"
+    if after["judged"] and after["not_checked"]:
+        said += f", {after['not_checked']} not judged"
     late = {"not_run": "grid study not run yet",
             "unreadable": "grid checks could not be read: run the study again",
             "stale": f"grid checks after the run (out of date): {said}",
