@@ -182,7 +182,7 @@ ACCURACY-FIRST-1: only for missing data or a run time above the limit. Each one 
 | Library failure rates and repair times | the site's own | missing data | decides the result on some sites, see above | marked assumed or library, editable |
 | Transformers, cables, switchgear and UPS keep today's price | falling or rising price | missing data | not measured | marked assumed |
 | A protection that trips without a fault is not counted | a state per protection | not built yet | library: 0.05 a year, 2 h, so 0.1 h/yr per source bus, both judgement | named, added to the bad end |
-| Shared fuel supply, cooling and plant controls are not counted | units of their own, shared by what hangs on them | not built yet; the library has values, judgement | fuel store 0.05 a year x 24 h = 1.2 h/yr for all generators on it: **on the microgrid 2.3 could become up to 3.5 and miss the goal of 3**; cooling two of three out 0.2 h/yr (calculated); a pair of controllers about 0 | open with GK A2 (13): count, or add to the bad end |
+| Shared fuel supply, cooling and plant controls are not counted | units of their own, shared by what hangs on them | not built yet; the library has values, judgement | fuel store 0.05 a year x 24 h = 1.2 h/yr for all generators on it: **on the microgrid 2.3 could become up to 3.5 and miss the goal of 3**; cooling two of three out 0.2 h/yr (calculated); a pair of controllers about 0 | open with GK A2 (14): count, or add to the bad end |
 | Voltage dips during the fault are not counted | time simulation per fault | missing data on ride-through | not measured | named |
 
 Not simplifications but owner decisions: re-dispatch shown separately, library rates count, a state that cannot be judged raises the upper end.

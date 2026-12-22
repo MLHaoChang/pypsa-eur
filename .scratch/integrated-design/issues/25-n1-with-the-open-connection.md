@@ -3,7 +3,7 @@
 
 # 25 Microgrid: the outage check closes the normally open connection
 
-Status: in work, session_01G7qCuiQupdPBvt8KFs3PBo, first part, after 23 and 26
+Status: in work, session_01G7qCuk8dbJsgmCxNDNx1Uh, first part, after 23 and 26
 Size: S
 Review: GK GridSpine, second pass
 Blocked by: P3 (`../../reliability-network/issues/02`) for the island part
