@@ -1,0 +1,178 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""What a finished search of the two reliability loops says about the values it
+tried. Both loops look for the loosest standard whose plan meets the goal, so
+they say the same things about a cap and about a margin; `Lever` holds the
+words that differ. Every sentence is decided from the record's fields."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from services.adequacy.coupling import SEARCH_TOLERANCE, unfinished
+from services.adequacy.lever_text import format_lever_value
+from services.adequacy.private_study import FINAL_WITHHELD
+
+
+def percent(m: float) -> str:
+    """A margin in words; the smallest one the search tries is not "0.0%"."""
+    return f"{m:.2%}" if 0 < m < 5e-4 else f"{m:.1%}"
+
+
+@dataclass(frozen=True)
+class Lever:
+    noun: str  # "margin"
+    named: str  # "reserve margin"
+    key: str  # the row's field
+    value: Callable[[float], str]
+    looser: str  # the word for a weaker standard: "lower"
+    loosest: str  # "lowest"
+    tightest: str  # "largest"
+    #: How many times stricter `a` is than `b`.
+    ratio: Callable[[float, float], float]
+
+    def strictness(self, row) -> float:
+        return self.ratio(row[self.key], 1.0)
+
+
+MARGIN = Lever(
+    "margin", "reserve margin", "lever_value", percent, "lower", "lowest", "largest",
+    lambda a, b: (1.0 + a) / (1.0 + b),
+)
+CAP = Lever(
+    "cap", "energy cap", "eps_permyriad", lambda e: f"{format_lever_value(e)}‱",
+    "looser", "loosest", "tightest", lambda a, b: b / a,
+)
+
+
+def hours(value: float, basis: str) -> str:
+    """Expected shortfall in the study's own basis, as its table shows it: hours
+    per year only when the horizon is a year (`metrics.resolve_time_basis`)."""
+    return f"{value:.3g} {'h/yr' if basis == 'hours_per_year' else 'h'}"
+
+
+def _sampled(rows) -> list[dict]:
+    return [r for r in rows or [] if r.get("mc")]
+
+
+def _undecided(row, target: float) -> bool:
+    return row["mc"]["lole_ci"][0] <= target
+
+
+def _range(row, basis) -> str:
+    low, high = row["mc"]["lole_ci"]
+    return f"{hours(low, basis).split()[0]} to {hours(high, basis)}"
+
+
+def answer_copy(lever: Lever, final, rows) -> str:
+    """", the lowest margin tried that meets the goal", or nothing when a
+    looser value met it too (a dearer plan)."""
+    passed = [r for r in _sampled(rows) if r["mc"]["goal"]["verdict"] == "pass"]
+    if any(lever.strictness(r) < lever.strictness(final) for r in passed):
+        return ""
+    return f", the {lever.loosest} {lever.noun} tried that meets the goal"
+
+
+def next_looser_copy(lever: Lever, bracket, rows, target: float, basis) -> str:
+    """What the next looser value turned out to be, for a met verdict, and the
+    values left between the two."""
+    b = bracket or {}
+    tight, loose = b.get("tight"), b.get("loose")
+    if tight is None:
+        return ""
+    if loose is None:
+        return f" {lever.noun.capitalize()}s {lever.looser} than {lever.value(tight)} were not tried."
+    if b["loose_outcome"] == "miss":
+        row = max((r for r in _sampled(rows) if r["mc"]["goal"]["verdict"] != "pass"
+                   and lever.ratio(tight, r[lever.key]) > 1.0), key=lever.strictness)
+        lead = f" The next {lever.looser} {lever.noun} tried, {lever.value(row[lever.key])}, "
+        text = lead + (
+            f"is not decided ({_range(row, basis)})." if _undecided(row, target)
+            else f"misses the goal ({hours(row['mc']['lole_hours'], basis)}).")
+    else:
+        text = (f" The next {lever.looser} {lever.noun}, {lever.value(loose)}, gave no result, "
+                f"so a {lever.looser} {lever.noun} may also meet the goal.")
+    if lever.ratio(tight, loose) > 1.0 + SEARCH_TOLERANCE:
+        text += between_copy(lever, tight, loose)
+    return text
+
+
+def between_copy(lever: Lever, tight: float, loose: float) -> str:
+    low, high = sorted((tight, loose))
+    return f" {lever.noun.capitalize()}s between {lever.value(low)} and {lever.value(high)} were not all tried."
+
+
+def untried_copy(lever: Lever, bracket) -> str:
+    """The range a spent budget left open."""
+    b = bracket or {}
+    tight, loose = b.get("tight"), b.get("loose")
+    if tight is not None and loose is not None:
+        return between_copy(lever, tight, loose)
+    if loose is None and tight is None:
+        return ""
+    stricter = {"lower": "higher", "looser": "tighter"}[lever.looser]
+    word, value = (stricter, loose) if tight is None else (lever.looser, tight)
+    return f" {lever.noun.capitalize()}s {word} than {lever.value(value)} were not all tried."
+
+
+def proof_copy(lever: Lever, proof, bracket, rows, basis, *, own) -> str:
+    """What an ``unreachable`` verdict rests on: the values solved. ``own`` is
+    the value the user set, or None."""
+    if proof == "none_feasible":
+        where = (f"at your own {lever.named}, {lever.value(own)}" if own is not None
+                 else f"without {'an' if lever is CAP else 'a'} {lever.named}")
+        return (
+            f"No feasible plan exists even {where}. The reliability goal is not what "
+            "stops it: check the infeasible solve's log for the constraint that "
+            "cannot hold.")
+    if proof == "bracket_closed":
+        return (
+            f"At a {lever.noun} of {lever.value(bracket['loose'])} the plan misses the goal, "
+            f"and at {lever.value(bracket['tight'])} no feasible plan exists. No "
+            f"{lever.noun} between them is left to try. ")
+    if proof != "tightest_missed":
+        return ""
+    row = max(_sampled(rows), key=lever.strictness)
+    text = (
+        f"The {lever.tightest} {lever.noun} this search allows, {lever.value(row[lever.key])}, "
+        f"was solved and misses the goal: its plan has an expected shortfall of "
+        f"{hours(row['mc']['lole_hours'], basis)}. ")
+    lost = [lever.value(r[lever.key]) for r in unfinished(rows)]
+    if lost:
+        text += f"The solve{'s' if len(lost) > 1 else ''} at {', '.join(lost)} did not finish. "
+    return text
+
+
+def undecided_copy(lever: Lever, rows, target: float, basis) -> str:
+    """The end of a search whose last miss the draws do not settle."""
+    row = max(_sampled(rows), key=lever.strictness)
+    return (
+        f"The search ended at a {lever.noun} of {lever.value(row[lever.key])}, which is not "
+        f"decided: its expected shortfall is {hours(row['mc']['lole_hours'], basis)}, over the "
+        f"goal of {hours(target, basis)}, but its range ({_range(row, basis)}) reaches the "
+        "goal. More draws would decide it; more solves would not.")
+
+
+def own_setting_copy(lever: Lever, final, target: float, basis, *, own,
+                     restore: str, word, base_restored: bool) -> str:
+    """The user's own setting is the answer: a value they set, or none."""
+    shortfall = (f"meets the goal of {hours(target, basis)} (expected shortfall "
+                 f"{hours(final['mc']['lole_hours'], basis)}).")
+    if own is None:
+        text = (f"No {lever.named} is needed: the plan without one already {shortfall} "
+                "Your settings are unchanged.")
+    else:
+        text = (f"Your own {lever.named}, {lever.value(own)}, already {shortfall} A "
+                f"{lever.looser} {lever.noun} was not tried. Your {lever.noun} of "
+                f"{lever.value(own)} stays in the settings.")
+    if restore != "final":
+        return text + " The study ran on a copy, so your network is unchanged."
+    text += " Nothing was applied."
+    if word == FINAL_WITHHELD:
+        return text + " Your network was edited during the run, so it was not re-solved."
+    if not base_restored:
+        return text + (" The final re-solve failed, so your network does not hold that "
+                       "plan yet. Re-solve to hold it.")
+    return text + " Your network was re-solved with your own settings."

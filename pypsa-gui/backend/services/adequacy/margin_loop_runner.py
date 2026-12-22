@@ -19,14 +19,19 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import nothing_solved_copy, unfinished, unsolved_end
+from services.adequacy.coupling import nothing_solved_copy, unsolved_end
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
-from services.adequacy.coupling_loop_runner import (
-    AT_LOOSE,
-    SEARCH_VERSION,
-    own_plan_copy,
+from services.adequacy.coupling_loop_runner import SEARCH_VERSION
+from services.adequacy.loop_words import (
+    MARGIN,
+    answer_copy,
+    hours,
+    next_looser_copy,
+    own_setting_copy,
+    percent,
+    proof_copy,
     undecided_copy,
-    unfinished_copy,
+    untried_copy,
 )
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.pypsa_service import PyPSAService
@@ -68,56 +73,6 @@ MARGIN_MULTI_PERIOD_WARNING_V1 = (
 # small is numerically "no margin" for every purpose except that it makes the
 # standard — and therefore its report block — exist.
 PROBE_MARGIN = 1e-4
-
-
-def percent(m: float) -> str:
-    """A margin in words; the smallest one the search tries is not "0.0%"."""
-    return f"{m:.2%}" if 0 < m < 5e-4 else f"{m:.1%}"
-
-
-def smaller_copy(bracket) -> str:
-    """What the next smaller margin turned out to be, for a met verdict."""
-    loose = (bracket or {}).get("loose")
-    if loose is None:
-        return ""
-    return (f" The next smaller margin the search knows, {percent(loose)}, "
-            f"{AT_LOOSE[bracket['loose_outcome']]}.")
-
-
-def margin_proof_copy(proof, bracket, rows, own_margin) -> str:
-    """What an ``unreachable`` verdict rests on: the margins solved."""
-    if proof == "none_feasible":
-        return (
-            "No feasible plan exists even at "
-            + ("your own reserve margin. " if own_margin
-               else f"the smallest reserve margin tried, {percent(PROBE_MARGIN)}. ")
-            + "The reliability target is not what stops it: check the "
-              "infeasible solve's log for the constraint that cannot hold.")
-    if proof == "bracket_closed":
-        return (f"At a reserve margin of {percent(bracket['loose'])} the plan misses "
-                f"the target, and at {percent(bracket['tight'])} no feasible plan "
-                "exists. No margin between them is left to try. ")
-    if proof == "tightest_missed":
-        row = max((r for r in rows if r["mc"]), key=lambda r: r["lever_value"])
-        return (f"The largest reserve margin this search allows, "
-                f"{percent(row['lever_value'])}, was solved and its plan has a LOLE "
-                f"of {row['mc']['lole_hours']:.3g} h. "
-                + unfinished_copy([percent(r["lever_value"]) for r in unfinished(rows)]))
-    return ""
-
-
-def untried_margins_copy(bracket) -> str:
-    """The range a spent budget left open."""
-    b = bracket or {}
-    tight, loose = b.get("tight"), b.get("loose")
-    if tight is not None and loose is not None:
-        return (f" Margins between {percent(loose)} and {percent(tight)} are not "
-                "all tried.")
-    if loose is not None:
-        return f" Margins above {percent(loose)} are not all tried."
-    if tight is not None:
-        return f" Margins below {percent(tight)} are not all tried."
-    return ""
 
 
 class MarginLoopRequest(_BaseModel):
@@ -831,7 +786,8 @@ def start_margin_loop(
 
     def _verdict_copy(status: str, m_star, rows=None, nearest=None,
                       base_restored: bool = True, *, proof=None, bracket=None,
-                      unneeded: bool = False) -> str:
+                      final=None, unneeded: bool = False) -> str:
+        goal = hours(target, basis)
         if status == "not_confident" and nearest is not None:
             # Adequacy loops 04 (D3/D4): never met; the study ran on a copy,
             # so the user's own network was never touched.
@@ -840,19 +796,17 @@ def start_margin_loop(
                 f"a reserve margin of {percent(nearest['lever_value'])}",
                 base_restored=base_restored)
         if unneeded or (status == "met" and m_star is not None and m_star == own_margin):
-            text = (
-                f"No reserve margin is needed: the plan without one already meets "
-                f"{target:g} h. Nothing was written to your solver settings."
-                if unneeded else
-                f"The target of {target:g} h is already met at your own reserve "
-                f"margin, {percent(m_star)}. A smaller margin was not tried.")
-            return (text + own_plan_copy(restore, _restore_word[0], base_restored)
-                    + _both_standards_clause())
+            return own_setting_copy(
+                MARGIN, final, target, basis, own=own_margin, restore=restore,
+                word=_restore_word[0], base_restored=base_restored,
+            ) + _both_standards_clause()
         if status == "met" and m_star is not None:
+            at = percent(m_star) + answer_copy(MARGIN, final, rows)
+            looser = next_looser_copy(MARGIN, bracket, rows, target, basis)
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
-                    f"A plan meeting {target:g} h was verified at a reserve "
-                    f"margin of {percent(m_star)}, but not applied: your network "
+                    f"A plan meeting the goal of {goal} was verified at a reserve "
+                    f"margin of {at}, but not applied: your network "
                     "was edited during the run. Nothing was written to your "
                     "solver settings and nothing was re-solved. To keep it, set "
                     f"reserve_margin = {format_lever_value(m_star)} and "
@@ -861,8 +815,8 @@ def start_margin_loop(
                 # GK A (53) 3: the setting was written, the live re-solve
                 # did not put the plan in place; say so, never "applied".
                 return (
-                    f"A plan meeting {target:g} h was verified at a reserve "
-                    f"margin of {percent(m_star)}, and reserve_margin = "
+                    f"A plan meeting the goal of {goal} was verified at a reserve "
+                    f"margin of {at}, and reserve_margin = "
                     f"{format_lever_value(m_star)} was written to your solver "
                     "settings, but the final re-solve failed, so your "
                     "network does not hold that plan yet. Re-solve to hold "
@@ -870,16 +824,16 @@ def start_margin_loop(
                     + _both_standards_clause())
             if restore == "final":
                 return (
-                    f"A plan meeting {target:g} h was verified at a reserve "
-                    f"margin of {percent(m_star)}, and that margin has been "
+                    f"A plan meeting the goal of {goal} was verified at a reserve "
+                    f"margin of {at}, and that margin has been "
                     f"APPLIED to your solver settings (reserve_margin = "
                     f"{format_lever_value(m_star)}) and re-solved — the "
                     "network you are holding "
-                    "is the certified plan." + smaller_copy(bracket)
+                    "is the certified plan." + looser
                     + _both_standards_clause())
             return (
-                f"A plan meeting {target:g} h was verified at a reserve "
-                f"margin of {percent(m_star)}. The study ran on a copy, so your "
+                f"A plan meeting the goal of {goal} was verified at a reserve "
+                f"margin of {at}. The study ran on a copy, so your "
                 "network is unchanged and does not hold that plan. "
                 # `format_lever_value`, never `%g`: the panel's own
                 # restore explainer prints this same number two lines
@@ -891,7 +845,7 @@ def start_margin_loop(
                 # need not reproduce the certified plan.
                 f"To keep it, set reserve_margin = "
                 f"{format_lever_value(m_star)} and re-solve."
-                + smaller_copy(bracket) + _both_standards_clause())
+                + looser + _both_standards_clause())
         if status == "unreachable":
             if proof == "none_feasible" and start_margin > m_ceiling:
                 return (
@@ -899,7 +853,7 @@ def start_margin_loop(
                     f"{percent(m_ceiling)}, {_ceiling_is}. No plan can hold it, so "
                     "the reliability target was not tested. Lower the margin, "
                     "raise a p_nom_max or add candidate capacity.")
-            solved_to = margin_proof_copy(proof, bracket, rows, own_margin)
+            solved_to = proof_copy(MARGIN, proof, bracket, rows, basis, own=own_margin)
             if proof == "none_feasible":
                 return solved_to
             return solved_to + (
@@ -921,9 +875,7 @@ def start_margin_loop(
                     "already evaluated are shown; the study ran on a copy, so "
                     "your network is unchanged.")
         if status == "budget_exhausted" and proof == "undecided":
-            row = max((r for r in rows if r["mc"]), key=lambda r: r["lever_value"])
-            return undecided_copy(
-                row, target, f"a reserve margin of {percent(row['lever_value'])}")
+            return undecided_copy(MARGIN, rows, target, basis)
         if status == "budget_exhausted":
             # The start is one solve outside the budget.
             unsolved = nothing_solved_copy(rows, max_solves + 1)
@@ -933,7 +885,7 @@ def start_margin_loop(
                 f"The solve budget ({max_solves}) was spent without verifying "
                 "a plan that meets the target. Nothing here says the target "
                 "is unreachable — only that this search did not reach it."
-                + untried_margins_copy(bracket) + " Raise max_solves to go on.")
+                + untried_copy(MARGIN, bracket) + " Raise max_solves to go on.")
         return ("The study did not complete. The iterates recorded below are "
                 "what it managed before it stopped.")
 
@@ -1040,7 +992,7 @@ def start_margin_loop(
                 verdict=_verdict_copy(
                     status, m_star, all_rows,
                     nearest_out, base_restored=bool(base_restored),
-                    proof=(res or {}).get("proof"), bracket=bracket,
+                    proof=(res or {}).get("proof"), bracket=bracket, final=final_out,
                     unneeded=unneeded),
                 warning=warning,
                 error=err,

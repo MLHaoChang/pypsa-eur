@@ -48,7 +48,8 @@ def _loop_summary(body, lever_key):
                 _r(it["ens_mwh"]),
                 _r((it.get("mc") or {}).get("lole_hours")),
             )
-            for it in body["iterations"]
+            # The margin loop's start is a solve of its own (E8-08).
+            for it in [*([body["start"]] if body.get("start") else []), *body["iterations"]]
         ],
     }
 
@@ -69,18 +70,20 @@ def _margin_start(client, **extra):
 
 
 def _coupling_setup(client, install_network):
+    """A network whose target needs a cap: 50 meets 2 h and no cap misses it."""
     from tests.test_adequacy_coupling_endpoint import _setup
+    from tests.test_adequacy_search_loops import _network
 
-    _setup(client, install_network)
+    _setup(client, install_network, network=_network())
 
 
 def _coupling_start(client, **extra):
-    from tests.test_adequacy_coupling_endpoint import DRAWS, LOOP_URL, SEED
+    from tests.test_adequacy_coupling_endpoint import LOOP_URL
 
     body = {
-        "target_lole_h": 4.0,
-        "draws": DRAWS,
-        "seed": SEED,
+        "target_lole_h": 2.0,
+        "draws": 2000,
+        "seed": 5,
         "max_solves": 2,
         "eps0": 50.0,
     }
@@ -172,15 +175,21 @@ def _fmea_summary(body):
     }
 
 
+# The start is solved at 0.0001 exactly; master solved its float round trip.
 K2_MARGIN = {
     "status": "met",
     "star": 0.0001,
-    "rows": [(0.0001, "ok", 42409.3375, 0.0, 0.4375)],
+    "rows": [(0.0001, "ok", 42409.3374, 0.0, 0.4375)],
 }
 K2_COUPLING = {
     "status": "met",
-    "star": 50.0,
-    "rows": [(50.0, "ok", 42407.3059, 0.0, 0.4375)],
+    # Master stopped at 50. The search now also solves without a cap, finds the
+    # same plan, and proposes none (E8-06, A6).
+    "star": None,
+    "rows": [
+        (50.0, "ok", 42407.3059, 0.0, 0.4375),
+        (10000.0, "ok", 42407.3059, 0.0, 0.4375),
+    ],
 }
 K2_FRONTIER = {
     "status": "done",
@@ -205,11 +214,11 @@ def test_k2_margin_loop_result_is_masters(client, install_network):
 
 @pytest.mark.live_solve
 def test_k2_coupling_loop_result_is_masters(client, install_network):
-    _k2(
-        "COUPLING",
-        _loop_summary(_run(client, install_network, "coupling"), "eps_star"),
-        K2_COUPLING,
-    )
+    from tests.test_adequacy_coupling_endpoint import DRAWS, LOOP_URL, SEED, _setup
+
+    _setup(client, install_network)
+    _coupling_start(client, target_lole_h=4.0, draws=DRAWS, seed=SEED)
+    _k2("COUPLING", _loop_summary(_poll_url(client, LOOP_URL), "eps_star"), K2_COUPLING)
 
 
 @pytest.mark.live_solve

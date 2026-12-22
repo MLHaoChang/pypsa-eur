@@ -19,10 +19,20 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import nothing_solved_copy, unfinished, unsolved_end
+from services.adequacy.coupling import nothing_solved_copy, unsolved_end
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lever_text import format_lever_value
+from services.adequacy.loop_words import (
+    CAP,
+    answer_copy,
+    hours,
+    next_looser_copy,
+    own_setting_copy,
+    proof_copy,
+    undecided_copy,
+    untried_copy,
+)
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.adequacy.private_study import FINAL_WITHHELD
 from services.pypsa_service import PyPSAService
@@ -148,101 +158,6 @@ def loosest_cap(own, zone_multiple) -> float:
         return float(own)
     multiple = float(zone_multiple or 0.0)
     return 10_000.0 / min(1.0, multiple if multiple > 0 else 1.0)
-
-
-AT_LOOSE = {
-    "miss": "misses the target",
-    "failed": "did not solve, so nothing is known about it",
-}
-
-
-def looser_copy(bracket) -> str:
-    """What the next looser cap turned out to be, for a met verdict."""
-    loose = (bracket or {}).get("loose")
-    if loose is None:
-        return ""
-    return (
-        f" The next looser cap the search knows, {format_lever_value(loose)}‱, "
-        f"{AT_LOOSE[bracket['loose_outcome']]}."
-    )
-
-
-def proof_copy(proof, bracket, rows, *, own_cap: bool) -> str:
-    """What an ``unreachable`` verdict rests on: the values solved."""
-    if proof == "none_feasible":
-        return (
-            "No feasible plan exists even at your own energy cap. "
-            if own_cap
-            else "No feasible plan exists even without an energy cap. "
-        ) + (
-            "The reliability target is not what stops it: check the "
-            "infeasible solve's log for the constraint that cannot hold."
-        )
-    if proof == "bracket_closed":
-        return (
-            f"At ε = {format_lever_value(bracket['loose'])}‱ the plan misses "
-            f"the target, and at {format_lever_value(bracket['tight'])}‱ no "
-            "feasible plan exists. No cap between them is left to try. "
-        )
-    if proof == "tightest_missed":
-        row = min((r for r in rows if r["mc"]), key=lambda r: r["eps_permyriad"])
-        return (
-            "The tightest cap this search allows, ε = "
-            f"{format_lever_value(row['eps_permyriad'])}‱, was solved and its "
-            f"plan has a LOLE of {row['mc']['lole_hours']:.3g} h. "
-        ) + unfinished_copy(
-            [f"{format_lever_value(r['eps_permyriad'])}‱" for r in unfinished(rows)]
-        )
-    return ""
-
-
-def unfinished_copy(values: list) -> str:
-    """Names the values a proof did not need, whose solves did not finish."""
-    if not values:
-        return ""
-    solves = "The solve" if len(values) == 1 else "The solves"
-    return f"{solves} at {', '.join(values)} did not finish. "
-
-
-def undecided_copy(row, target: float, value: str) -> str:
-    """The end of a search whose last miss the draws do not settle."""
-    low, high = row["mc"]["lole_ci"]
-    return (
-        f"The search ended at {value}: the plan there misses {target:g} h with a "
-        f"LOLE of {row['mc']['lole_hours']:.3g} h, but its range, {low:.3g} to "
-        f"{high:.3g} h, reaches the target. More draws would decide it; more "
-        "solves would not."
-    )
-
-
-def untried_copy(bracket) -> str:
-    """The range a spent budget left open."""
-    b = bracket or {}
-    tight, loose = b.get("tight"), b.get("loose")
-    if tight is not None and loose is not None:
-        return (
-            f" Caps between {format_lever_value(tight)}‱ and "
-            f"{format_lever_value(loose)}‱ are not all tried."
-        )
-    if loose is not None:
-        return f" Caps tighter than {format_lever_value(loose)}‱ are not all tried."
-    if tight is not None:
-        return f" Caps looser than {format_lever_value(tight)}‱ are not all tried."
-    return ""
-
-
-def own_plan_copy(restore: str, word, base_restored: bool) -> str:
-    """How a study whose answer is the user's own setting left the network."""
-    if restore != "final":
-        return " The study ran on a copy, so your network is unchanged."
-    if word == FINAL_WITHHELD:
-        return " Your network was edited during the run, so it was not re-solved."
-    if not base_restored:
-        return (
-            " The final re-solve failed, so your network does not hold that "
-            "plan yet. Re-solve to hold it."
-        )
-    return " Your network was re-solved with your own settings."
 
 
 def ram_floor_copy(status: str, ram, *, unneeded: bool = False) -> str:
@@ -754,8 +669,10 @@ def start_coupling_loop(
         *,
         proof=None,
         bracket=None,
+        final=None,
         unneeded: bool = False,
     ) -> str:
+        goal = hours(target, basis)
         _margin_bound = _margin_bound_flag[0]
         if status == "not_confident" and nearest is not None:
             # Adequacy loops 04 (D3/D4): never met; the study ran on a copy,
@@ -768,7 +685,7 @@ def start_coupling_loop(
                 base_restored=base_restored,
             )
         if status == "unreachable":
-            solved_to = proof_copy(proof, bracket, rows, own_cap=own_cap is not None)
+            solved_to = proof_copy(CAP, proof, bracket, rows, basis, own=own_cap)
             if proof == "none_feasible":
                 return solved_to
             # WHICH unreachable? The three-mechanism copy assumes the cap was
@@ -793,19 +710,11 @@ def start_coupling_loop(
                     return solved_to + NEVER_BOUND_WITH_MARGIN_COPY_V1
                 return solved_to + NEVER_BOUND_COPY_V1
             return solved_to + UNREACHABLE_COPY_V1
-        if unneeded:
-            text = (
-                f"No energy cap is needed: the plan without one already meets "
-                f"{target:g} h. Nothing was written to your solver settings."
+        if unneeded or (status == "met" and eps_star is not None and eps_star == own_cap):
+            return own_setting_copy(
+                CAP, final, target, basis, own=own_cap, restore=restore,
+                word=_restore_word[0], base_restored=base_restored,
             )
-            return text + own_plan_copy(restore, _restore_word[0], base_restored)
-        if status == "met" and eps_star is not None and eps_star == own_cap:
-            text = (
-                f"The target of {target:g} h is already met at your own energy "
-                f"cap, ε = {format_lever_value(eps_star)}‱. A looser cap was "
-                "not tried."
-            )
-            return text + own_plan_copy(restore, _restore_word[0], base_restored)
         if status == "met" and eps_star is not None:
             # `format_lever_value`, never `%g` — and never the badge's two
             # significant figures either. The panel's own restore explainer
@@ -815,10 +724,12 @@ def start_coupling_loop(
             # rounded UP is a strictly LOOSER standard that need not
             # reproduce the certified plan. One number, spelled once.
             cap_text = format_lever_value(eps_star)
+            at = f"ε* = {cap_text}‱" + answer_copy(CAP, final, rows)
+            looser = next_looser_copy(CAP, bracket, rows, target, basis)
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
-                    f"A plan meeting {target:g} h was verified at ε* = "
-                    f"{cap_text}‱, but not applied: your network was edited "
+                    f"A plan meeting the goal of {goal} was verified at "
+                    f"{at}, but not applied: your network was edited "
                     "during the run. Nothing was written to your solver "
                     "settings and nothing was re-solved. To keep it, set "
                     f"ens_cap_permyriad = {cap_text} and re-solve."
@@ -827,27 +738,27 @@ def start_coupling_loop(
                 # GK A (53) 3: the cap was written, the live re-solve did not
                 # put the plan in place; say so, never "applied".
                 return (
-                    f"A plan meeting {target:g} h was verified at ε* = "
-                    f"{cap_text}‱, and ens_cap_permyriad = {cap_text} was "
+                    f"A plan meeting the goal of {goal} was verified at "
+                    f"{at}, and ens_cap_permyriad = {cap_text} was "
                     "written to your solver settings, but the final re-solve "
                     "failed, so your network does not "
                     "hold that plan yet. Re-solve to hold it."
                 )
             if restore == "final":
                 return (
-                    f"A plan meeting {target:g} h was verified at ε* = "
-                    f"{cap_text}‱, and that cap has been APPLIED to your "
+                    f"A plan meeting the goal of {goal} was verified at "
+                    f"{at}, and that cap has been APPLIED to your "
                     f"reliability goal's energy strictness (solver settings "
                     f"ens_cap_permyriad = {cap_text}) and "
                     "re-solved — the network you are holding is the certified "
-                    "plan." + looser_copy(bracket)
+                    "plan." + looser
                 )
             return (
-                f"A plan meeting {target:g} h was verified at ε* = "
-                f"{cap_text}‱. The study ran on a copy, so your network is "
+                f"A plan meeting the goal of {goal} was verified at "
+                f"{at}. The study ran on a copy, so your network is "
                 "unchanged and does not hold that plan. To keep it, set "
                 f"ens_cap_permyriad = {cap_text} and re-solve."
-                + looser_copy(bracket)
+                + looser
             )
         if status == "aborted":
             return (
@@ -856,10 +767,7 @@ def start_coupling_loop(
                 "your network is unchanged."
             )
         if status == "budget_exhausted" and proof == "undecided":
-            row = min((r for r in rows if r["mc"]), key=lambda r: r["eps_permyriad"])
-            return undecided_copy(
-                row, target, f"ε = {format_lever_value(row['eps_permyriad'])}‱"
-            )
+            return undecided_copy(CAP, rows, target, basis)
         if status == "budget_exhausted":
             unsolved = nothing_solved_copy(rows, max_solves)
             if unsolved is not None:
@@ -868,7 +776,7 @@ def start_coupling_loop(
                 f"The solve budget ({max_solves}) was spent without verifying "
                 "a plan that meets the target. Nothing here says the target is "
                 "unreachable — only that this search did not reach it."
-                + untried_copy(bracket)
+                + untried_copy(CAP, bracket)
                 + " Raise max_solves to go on."
             )
         return (
@@ -963,6 +871,7 @@ def start_coupling_loop(
                     base_restored=bool(base_restored),
                     proof=(res or {}).get("proof"),
                     bracket=(res or {}).get("bracket"),
+                    final=(res or {}).get("final"),
                     unneeded=unneeded,
                 )
                 + ram_floor_copy(status, record.get("ram"), unneeded=unneeded),

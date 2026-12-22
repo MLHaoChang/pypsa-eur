@@ -19,15 +19,17 @@ My reading, to be confirmed by GK in the review:
 - `coupling.py`: proofs as above; `unfinished` (was `_unfinished`); `solve_at.without_presolve` is the optional second solve, its row carries `presolve_off: True`; `start_row` no longer depends on the first step.
 - `services/solver/assumptions.py::without_presolve(config)`.
 - `margin_loop_runner.py`: start at the user's own margin or 0.01%, `tightest` = the ceiling, exact margins for both ends, `after_start`, `same_plan_to`, no clamp; "no margin needed" only when the start does not bind. New record fields `start`, `search_version`, `standard_needed`, `proof`, `bracket`.
-- Both runners: `undecided_copy`, `unfinished_copy`, the untried range, the next looser value.
+- Both runners: all texts come from `loop_words.py`.
 
 ## Tests
 
 Pass on this head: `test_adequacy_search.py`, `test_adequacy_coupling.py`, `test_adequacy_search_loops.py`, `test_adequacy_margin_loop.py`, `test_adequacy_abort.py`, `test_harness_run_stepwise_intake.py`, and the search, loop and wording tests of `test_time_limited_solves.py`. Not run: that whole file here, and any other suite.
 
-Failing, all because the scenario assumed the old search:
-- `test_studies_off_shared_lock.py`: `test_k2_margin_loop_result_is_masters`, `test_k2_coupling_loop_result_is_masters` compare with recorded master results; the coupling run now also tries no cap at all (10,000) and answers "none needed", and the margin run answers with its start, which is not in `iterations`. Six `test_k1_*[coupling]` cases expect a cap to be written, but their fixture needs none: give it an own cap or a target that needs one, keep the assertions.
-- `test_adequacy_coupling_endpoint.py::test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau`: probably `undecided` (few draws, target 0.1 h); not checked. More draws should settle it.
+The two suites that failed there are changed and pass now: `test_studies_off_shared_lock.py` (its coupling run uses a network whose target needs a cap; K2 keeps master's figures on the old network and names what changed) and `test_adequacy_coupling_endpoint.py`.
+
+## Words, agreed with UX (68), built in `services/adequacy/loop_words.py`
+
+Start row "Start: your own margin" / "Start: no margin", counted in the number of solves. A value solved again: note "Solved again, because the first answer did not say whether a plan exists", its first row "no result: infeasible or unbounded, solved again below", "presolve" only in the tooltip. "Met" only by the rule every row has. The verdict's sentences are in the module. Pictures with the PR: a loop with a start row and a next looser value, one with "No reserve margin is needed", one with a value solved again; one dark, one in Guided.
 
 ## Changed expectations so far, for the PR body (A11), added to the list in `handoff.md`
 
@@ -37,8 +39,8 @@ Failing, all because the scenario assumed the old search:
 
 ## Still to do
 
-1. The failing tests above; a route test per loop for A13 (`unclear` then clear, then still unclear) and one unit test of `without_presolve`; the margin runner's "undecided" text.
+1. A route test per loop for A13 (`unclear` then clear, then still unclear) and one unit test of `without_presolve`; the margin runner's "undecided" text.
 2. `run_gates` (`LOOP_FIELDS`: `search_version`, `standard_needed`, `proof`, `start`) and the other readers (A3, A8, A9): `run_evidence`, `assistant_activity`, `study_chain/feedback.py`, `harness/activity_history.py`, `eh_study`, `engine_applied` (nothing is held when no standard is needed).
-3. Panels and `simulation.ts`: asked UX (68) session_01G7qCujqkKtcD8jjoJiBoJm for: the start as the first row ("Start: your own margin" / "Start: no margin"), the note "Solved again without presolve", "Met" plus the text "No reserve margin is needed", the next looser value. No answer yet.
+3. Panels and `simulation.ts`: the start row, the two notes, the new fields.
 4. Module docstring of `coupling.py` (old rule, `solved_value`, hash stop, energy floor), and the comments in `margin_loop_runner.py` that name them.
 5. Release note, mutants, mp-code-review, prepush, PR.

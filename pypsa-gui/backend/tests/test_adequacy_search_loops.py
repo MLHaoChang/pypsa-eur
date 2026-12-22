@@ -97,7 +97,8 @@ def test_the_users_own_cap_is_never_loosened(loop, client):
     """A1: 80 is the user's own cap and it passes, so nothing looser is tried."""
     out = loop(_network(**CHEAP), COUPLING, target_lole_h=10.0, config={"ens_cap_permyriad": 80.0})
     assert (out["status"], out["eps_star"], out["solves_used"]) == ("met", 80.0, 1)
-    assert "already met" in out["verdict"] and "looser" in out["verdict"]
+    assert out["verdict"].startswith("Your own energy cap, 80‱, already meets the goal of 10 h (expected shortfall ")
+    assert "A looser cap was not tried. Your cap of 80‱ stays in the settings." in out["verdict"]
 
 
 def test_a_typed_start_looser_than_the_users_own_cap_starts_at_that_cap(loop):
@@ -163,8 +164,8 @@ def test_the_users_own_margin_is_never_lowered(loop, client):
     out = loop(_firm_network(), MARGIN, target_lole_h=10.0, restore="final",
                config={"reserve_margin": 0.2})
     assert (out["status"], out["lever_star"], out["solves_used"]) == ("met", 0.2, 0)
-    assert "already met at your own reserve margin, 20.0%" in out["verdict"]
-    assert "smaller margin was not tried" in out["verdict"]
+    assert out["verdict"].startswith("Your own reserve margin, 20.0%, already meets the goal of 10 h (expected shortfall ")
+    assert "A lower margin was not tried. Your margin of 20.0% stays in the settings. Nothing was applied." in out["verdict"]
     assert client.get("/api/simulation/solver_config").json()["reserve_margin"] == 0.2
 
 
@@ -179,13 +180,35 @@ def test_the_margin_loop_narrows_the_margin_between_a_miss_and_a_pass(loop):
     assert len(set(_margins(base))) == len(base["iterations"])
 
 
+@pytest.mark.parametrize("outcome, low, says", [
+    ("miss", 5.5, "The next lower margin tried, 12.0%, misses the goal (6.1 h/yr)."),
+    ("miss", 1.0, "The next lower margin tried, 12.0%, is not decided (1 to 7 h/yr)."),
+    ("failed", None, "The next lower margin, 12.0%, gave no result, so a lower margin may also meet the goal."),
+])
+def test_a_met_verdict_says_what_the_next_lower_margin_gave(outcome, low, says):
+    from services.adequacy.loop_words import MARGIN, answer_copy, next_looser_copy
+
+    def row(margin, lole, verdict, low=0.0):
+        return {"lever_value": margin, "solve_status": "ok", "condition": "optimal",
+                "mc": {"lole_hours": lole, "lole_ci": [low, 7.0], "goal": {"verdict": verdict}}}
+
+    met = row(0.15, 2.0, "pass")
+    rows = [met, row(0.05, 9.0, "miss", 8.0)] + ([row(0.12, 6.1, "miss", low)] if low else [])
+    bracket = {"tight": 0.15, "tight_outcome": "met", "loose": 0.12, "loose_outcome": outcome}
+    text = next_looser_copy(MARGIN, bracket, rows, 5.0, "hours_per_year")
+    assert text == f" {says} Margins between 12.0% and 15.0% were not all tried."
+    assert next_looser_copy(MARGIN, {**bracket, "loose": 0.1499}, rows, 5.0, "hours_per_year").count("Margins") == 0
+    assert answer_copy(MARGIN, met, rows) == ", the lowest margin tried that meets the goal"
+    assert answer_copy(MARGIN, met, [*rows, row(0.10, 1.0, "pass")]) == ""
+
+
 def test_the_largest_margin_is_solved_once_before_the_target_is_called_unreachable(loop):
     """E8-09: the verdict rests on the solved ceiling and names its result."""
     out = loop(_network(firm=(70.0, 70.0), candidates=1), MARGIN, target_lole_h=0.0006)
     assert (out["status"], out["proof"]) == ("unreachable", "tightest_missed"), out["verdict"]
     margins = _margins(out)
     assert margins.count(round(out["search_ceiling"], 9)) == 1 == margins.count(max(margins))
-    assert f"{out['search_ceiling']:.1%}, was solved" in out["verdict"], out["verdict"]
+    assert f"{out['search_ceiling']:.1%}, was solved and misses the goal" in out["verdict"], out["verdict"]
 
 
 def test_an_own_margin_no_fleet_reaches_is_named_as_the_cause(loop):

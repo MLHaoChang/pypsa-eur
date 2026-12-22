@@ -873,7 +873,7 @@ def test_the_ceiling_is_solved_once_and_ends_the_search(
     assert (body["nearest"] is not None) == (status == "not_confident")
     if status == "unreachable":
         assert body["proof"] == "tightest_missed"
-        assert "134.0%, was solved and its plan has a LOLE of 9 h" in body["verdict"]
+        assert "134.0%, was solved and misses the goal: its plan has an expected shortfall of 9 h." in body["verdict"]
 
 
 def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(

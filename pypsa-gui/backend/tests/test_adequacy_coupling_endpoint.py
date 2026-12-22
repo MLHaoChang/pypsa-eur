@@ -881,7 +881,7 @@ def test_an_unreachable_verdict_names_all_three_mechanisms(
     assert "demand response" in verdict or "dsr" in verdict
     assert "storage" in verdict
     assert body["proof"] == "tightest_missed"
-    assert "lole of 9 h" in verdict, "says what was solved"
+    assert "expected shortfall of 9 h" in verdict, "says what was solved"
     assert body["final"] is None and body["eps_star"] is None
 
 
@@ -1150,7 +1150,7 @@ def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(client, install_netw
         LOOP_URL,
         json={
             "target_lole_h": 0.1,
-            "draws": DRAWS,
+            "draws": 400,                 # enough for a clear miss
             "seed": SEED,
             "max_solves": 2,
             "eps0": 50.0,
