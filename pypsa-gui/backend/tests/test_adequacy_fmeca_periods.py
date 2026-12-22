@@ -484,6 +484,27 @@ def test_an_element_is_known_when_only_the_periods_have_a_diagram():
     assert {"genset_1", "grid_import"} <= names
 
 
+def test_one_diagram_is_enough_to_name_elements_when_a_period_is_refused():
+    def names(n):
+        return {c.name for m in rbd.naming_models(n) for c in rbd.components(m.root)}
+
+    # The whole table and 2030 have none; 2027 and 2035 do.
+    n = _unsupplied(staged(), 2030)
+    n.add("Bus", "old_bus")
+    n.add("Link", "old_feed", bus0="old_bus", bus1="it_bus", p_nom=10.0, active=False)
+    with pytest.raises(rbd.NoDiagram):
+        rbd.template_rbd(n)
+    assert {"genset_1", "grid_import"} <= names(n)
+    # Every period is refused; the whole table still has one, with the gensets
+    # retired before the first period.
+    n = _unsupplied(staged(), *PERIODS)
+    n.generators.loc[["genset_1", "genset_2", "genset_3", "genset_4"], "lifetime"] = 10
+    with pytest.raises(rbd.PeriodDiagramError) as exc:
+        rbd.period_rbds(n)
+    assert list(exc.value.causes) == list(PERIODS)
+    assert "genset_1" in names(n)
+
+
 # ── the editors' routes ───────────────────────────────────────────────────
 
 
