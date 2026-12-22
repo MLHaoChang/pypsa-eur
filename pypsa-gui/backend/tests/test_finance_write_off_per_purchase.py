@@ -561,14 +561,16 @@ def test_a_declining_line_of_the_business_case_is_held_to_the_window(acquired):
 def test_a_business_case_with_a_german_declining_line_reads_out_of_date_once():
     from services.business_case.runner import config_digest, line_rules, staleness
 
-    raw = {"lines": [{"name": "plant", "depreciation": "declining_balance"}]}
+    raw = {
+        "inputs": {"lines": [{"name": "plant", "depreciation": "declining_balance"}]}
+    }
     old = {"inputs_digest": config_digest(raw), "ic_assumptions_hash": "k"}
     now = dict(inputs_raw=raw, ic_current=("k", None))
     assert staleness(old, **now, tax_pack_id="eu_de")["changed"] == ["case_rules"]
     assert staleness(old, **now, tax_pack_id="us_federal")["stale"] is False
     new = {**old, "case_rules": line_rules(raw, "eu_de")}
     assert staleness(new, **now, tax_pack_id="eu_de")["stale"] is False
-    plain = {"lines": [{"name": "plant", "depreciation": "straight_line"}]}
+    plain = {"inputs": {"lines": [{"name": "plant", "depreciation": "straight_line"}]}}
     assert line_rules(plain, "eu_de") == {} == line_rules(None, "eu_de")
 
 

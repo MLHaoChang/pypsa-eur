@@ -313,7 +313,8 @@ def report_body(
 def line_rules(inputs_raw: dict | None, tax_pack_id: str | None) -> dict[str, int]:
     """{rule: version} of the app's own rules that reach this business case, as
     `investment_case_runner.case_rules`: `write_off` 1 (E5-07), for a German declining-balance line."""
-    lines = (inputs_raw or {}).get("lines") if isinstance(inputs_raw, dict) else None
+    inputs = inputs_raw.get("inputs") if isinstance(inputs_raw, dict) else None
+    lines = inputs.get("lines") if isinstance(inputs, dict) else None
     declining = any(
         isinstance(x, dict) and x.get("depreciation") == "declining_balance"
         for x in (lines if isinstance(lines, list) else ())
