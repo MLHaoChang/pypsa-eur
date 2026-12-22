@@ -55,9 +55,13 @@ All form defaults, site 52.0, 5.0; IT 36 MW, AI training, PUE 1.3, critical shar
 
 Code reviews: three subagents (sizing and reliability; grid code and control; exports, investment and chat). Their findings are marked as such where the walk did not confirm them. One was dropped: a refused "Record check" is not silent, the client shows a toast. They did not cover the PSS/E, PowerFactory and EMT writers, dc_architecture, dc_backup, the four-stage sizing loop or FMECA.
 
+## Overlap with E2E 2 (data centre, Expert)
+
+Its branch is `claude/e2e-dc-expert-1797910846`. It reports the same study figures on both templates. Issue 07 here is its 28 (it has a repro test); issue 05 is the first half of its 30, whose second half is storage throughput and cycles in the same file. It leaves 01, 03, 05 and 07 here to this walk, and proposes its own 01, 03, 04, 12 and 18 for its next session (its 03, the staged likely range in `ResultsCard.tsx`, also shows in Guided).
+
 ## Not reached
 
-- **Assistant.** No turn was run. No provider key is configured, so live turns are impossible here; the scripted provider (`smoke/stub_openai_endpoint.py`) was connected but not used yet.
+- **Assistant.** No turn was run. The app had no provider key in this session. The coordinator's correction to the brief (owner decision KEY-1: a key for the API process only, about one live turn per stage) was read only after the walk had stopped, so live turns were not tried. The scripted provider (`smoke/stub_openai_endpoint.py`) was connected but not used.
 - **Backup and Architecture on the DC card**: read, never changed or assessed.
 - **Control beyond the refusal**: UPS and BESS duties, the island study, grid-forming settings, apply.
 - **Study-chain stages**: the eight-stage list appears in Guided Results once a check is recorded, all "Not run yet". Stages are recorded by the scenario bundle; "Three futures" in Improve was clicked once and nothing visible opened within 3 s (not investigated, so not a finding).
