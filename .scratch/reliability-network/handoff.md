@@ -50,3 +50,23 @@ Spec questions: 4 and 5 yes. 6 to 8 are GK GridSpine's; GK A2's view: 6 held as 
 S1 conditions: the sentence is true for each reader (class B sweep: Link limits only); one function in one module, worded from a fact about the run, so S4 can switch it; covers panel, study report, xlsx, chat, front, loops and capacity credit, with anything left out named; no fingerprint, stamp or evidence hash moves; older results get the sentence when read, tested with a file master wrote. Overlaps: #3057, #3060, #3079, #3085, #3092. Reviews: GK, UX, second pass.
 
 UX has approved words for fewer places than this (`issues/01`): ask UX for the workbook, front, loops and capacity credit.
+
+## Owner messages after the plan: INTEGRATED-DESIGN-1, 22 December
+
+The owner answered Q1 to Q3 (see `spec.md`, Open questions) and confirmed the whole concept, "the same concept should apply everywhere". Relayed by the coordinator:
+
+1. **Goal:** cost (capex by default, lifetime as an option), reliability, sustainability, other limits.
+2. **Baseline:** the site as it is or as first dimensioned, without upgrades (transformer, battery, backup units, UPS, cable), and its reliability with load flow of the outage states.
+3. **Invest:** the least-cost upgrades that reach the goal within all limits, side by side with the baseline: index before and after, cost of the step, what each asset gives, the curve between.
+4. **Final step, grid compliance** on exactly that design: the site's defined grid-code checks, run with its defined control strategy (droop, reactive mode, ramp, grid-forming, load steps). A failed check goes back into step 3 as a limit, or the result names it and what would solve it. No "validated" without it.
+5. **One integrated result and report.**
+
+It applies to all site types (data centre, microgrid, hybrid plant, heat, hydrogen or ammonia), Guided and Expert, single and staged. Name what each type lacks today.
+
+Order of work the coordinator asked for, none of it started:
+
+1. List which of steps 1 to 5 exists, per engine, with file and function, and where the hand-over breaks. Source: the README and area files in `.scratch/engine-check-2026-12-22/` on branch `claude/coordinator-v104-1797911074`.
+2. Propose a split into packages for several builders in parallel, with files per package. **Send that split to the coordinator first**; it opens the sessions.
+3. Write `.scratch/integrated-design/spec.md`, covering RELIABILITY-OPT-1, INTEGRATED-GOAL-1, GOAL-COST-CO2-1 and INTEGRATED-DESIGN-1, with the network plan as one part.
+
+Second pass for both plans: session_01G7qCuiRzZPSpyjL1PBgpeB. Step 1, the wording (`issues/01`), may go on now.

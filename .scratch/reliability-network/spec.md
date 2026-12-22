@@ -147,14 +147,11 @@ Each is one PR, about 1,500 lines or fewer.
 
 ## Open questions
 
-For the owner, through the coordinator:
+Answered by the owner on 22 December, relayed by the coordinator:
 
-1. **Assumed outage data for cables and transformers.** Does it count in the certified figure?
-   (a, recommended) Yes, marked assumed, with the network's share shown separately. (b) No, shown beside the figure until the user confirms the data.
-2. **States the load flow cannot judge.**
-   (a, recommended) They widen the upper end of the range, so they can hold back a pass but not cause a fail. (b) They count as lost supply.
-3. **A site without a current campus file.**
-   (a, recommended) The verdict stays as today, with the sentence that no load flow was run. (b) The verdict reads "Not decided" until the load flow has run.
+1. **Assumed outage data for cables and transformers** count in the certified figure, marked assumed, with the network's share shown separately.
+2. **States the load flow cannot judge** widen the upper end of the range. They can hold back "Certified" and never cause a fail alone.
+3. **A site without a current campus file** keeps its verdict, plus the sentence that no load flow was run. It is never called validated by all engines.
 
 For the gatekeepers:
 
