@@ -314,7 +314,7 @@ def test_a_case_with_a_sales_contract_stored_under_the_old_case_rules_is_out_of_
     s = staleness(stored, (h, parts))
     assert s["stale"] is True and s["changed"] == ["case_rules"]
     for commercial in (None, {}, {"contracts": None}, {"contracts": [{"type": "dr"}]},
-                       {"contracts": [{"id": "old", "annual_payment": 1.0}]}):
+                       {"contracts": [{"id": "old", "availability_eur_per_mw_year": 1.0}]}):
         assert "case_rules" not in assumptions_digest(**base, commercial=commercial)[1]
 
 
@@ -587,6 +587,7 @@ def test_every_tax_reason_the_engine_writes_reads_in_words():
     ({"type": "ppa", "share": 0.5}, {"lcoe"}),
     ({"type": "lease"}, {"contract_on_new_plant"}),
     ({"type": "dr"}, set()),
+    ({"id": "old", "annual_payment": 1.0}, {"contract_on_new_plant"}),       # an untagged lease
 ])
 def test_each_case_rule_reaches_only_the_contracts_it_can_move(contract, rules):
     from services.finance.investment_case_runner import case_rules
