@@ -109,10 +109,12 @@ def test_how_the_network_was_left_when_the_users_own_setting_is_the_answer(kwarg
     given = {"word": None, "base_restored": True, **kwargs}
     assert W.own_setting_copy(W.CAP, final, 2.0, YEAR, own=25.0, **given) == (
         "Your own energy cap, 25‱, already meets the goal of 2 h/yr (expected shortfall 1 h/yr). "
-        "A looser cap was not tried. Your cap of 25‱ stays in the settings." + text)
+        "Your cap of 25‱ stays in the settings. The plan was not checked for a cheaper one." + text)
     assert W.own_setting_copy(W.CAP, final, 2.0, YEAR, own=None, **given) == (
         "No energy cap is needed: the plan without one already meets the goal of 2 h/yr "
         "(expected shortfall 1 h/yr). Your settings are unchanged." + text)
+    assert "Your settings are unchanged. The plan was not checked for a cheaper one." in W.own_setting_copy(
+        W.CAP, final, 2.0, YEAR, own=None, other_standard=True, **given)
 
 
 def _solve(status, condition, **extra):

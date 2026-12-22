@@ -170,18 +170,25 @@ def undecided_copy(lever: Lever, rows, target: float, basis) -> str:
         "goal. More draws would decide it; more solves would not.")
 
 
+NOT_CHECKED = " The plan was not checked for a cheaper one."
+
+
 def own_setting_copy(lever: Lever, final, target: float, basis, *, own,
-                     restore: str, word, base_restored: bool) -> str:
-    """The user's own setting is the answer: a value they set, or none."""
+                     restore: str, word, base_restored: bool,
+                     other_standard: bool = False) -> str:
+    """The user's own setting is the answer: a value they set, or none.
+    ``other_standard``: the other loop's standard is set, so the plan carries
+    one that may be stricter than the goal needs."""
     shortfall = (f"meets the goal of {hours(target, basis)} (expected shortfall "
                  f"{hours(final['mc']['lole_hours'], basis)}).")
     if own is None:
         text = (f"No {lever.named} is needed: the plan without one already {shortfall} "
                 "Your settings are unchanged.")
+        if other_standard:
+            text += NOT_CHECKED
     else:
-        text = (f"Your own {lever.named}, {lever.value(own)}, already {shortfall} A "
-                f"{lever.looser} {lever.noun} was not tried. Your {lever.noun} of "
-                f"{lever.value(own)} stays in the settings.")
+        text = (f"Your own {lever.named}, {lever.value(own)}, already {shortfall} "
+                f"Your {lever.noun} of {lever.value(own)} stays in the settings.{NOT_CHECKED}")
     if restore != "final":
         return text + " The study ran on a copy, so your network is unchanged."
     text += " Nothing was applied."

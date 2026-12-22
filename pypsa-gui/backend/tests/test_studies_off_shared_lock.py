@@ -183,11 +183,10 @@ K2_MARGIN = {
 }
 K2_COUPLING = {
     "status": "met",
-    # Master stopped at 50. The search now also solves without a cap, finds the
-    # same plan, and proposes none (E8-06, A6).
+    # Master solved a cap of 50. The loop now solves the plan without a cap
+    # first, which is the same plan, and proposes none (E8-06, A6).
     "star": None,
     "rows": [
-        (50.0, "ok", 42407.3059, 0.0, 0.4375),
         (10000.0, "ok", 42407.3059, 0.0, 0.4375),
     ],
 }

@@ -592,7 +592,7 @@ def test_restore_final_leaves_the_certified_cap_applied(
     the run still reports ``met`` and ``eps_star`` — only the config the user
     reads back is silently the old one.
     """
-    stubs = _Stubs(lole_seq=[0.5, 9.0])  # iterate 0 meets, looser misses → eps0
+    stubs = _Stubs(lole_seq=[9.0, 0.5])  # the plan without a cap misses, eps0 meets
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
     assert (
@@ -764,7 +764,7 @@ def test_the_final_hold_moves_the_counter_but_not_its_own_loop_stale(
     while a study stored before the run reads stale."""
     from services import dirty_state, study_state
 
-    stubs = _Stubs(lole_seq=[0.5, 9.0])  # a looser cap misses
+    stubs = _Stubs(lole_seq=[9.0, 0.5])  # the plan without a cap misses
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
     ctx = session_ctx(client)
@@ -789,7 +789,7 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     study is a CAP and a VERDICT, not a metric, and labelling it "mc" would
     misuse the sibling convention every other adequacy payload follows. The
     engine label belongs to the per-iterate MC blocks, which carry it."""
-    stubs = _Stubs(lole_seq=[0.5, 9.0])  # a looser cap misses
+    stubs = _Stubs(lole_seq=[9.0, 0.5])  # the plan without a cap misses
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
@@ -815,7 +815,7 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     # single-period fixture ⇒ no multi-period clause
     assert "per period" not in body["warning"]
 
-    row = body["iterations"][0]
+    row = body["iterations"][1]
     assert set(row) == {
         "eps_permyriad",
         "solve_status",
@@ -1134,8 +1134,8 @@ def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(client, install_netw
     """★-adjacent, and only provable end-to-end: the duck-typed
     ``evaluate.plan_hash`` of spec v1.2 §1.
 
-    A target under what this fixture can reach makes iterate 0 miss; the
-    informed step then drops ε to the hard backstop, the LP builds the SAME
+    A target under what this fixture can reach makes the plan without a cap
+    and iterate 1 miss; the informed step then drops ε to the hard backstop, the LP builds the SAME
     plan (the cap never bound — ``binding == "voll"``), and the ROUTE's
     ``plan_hash`` attribute lets the controller recognise the plateau from the
     SNAPSHOT ALONE and skip the sampling entirely. The SKIP itself is bitten
@@ -1154,16 +1154,16 @@ def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(client, install_netw
             "target_lole_h": 0.1,
             "draws": 400,                 # enough for a clear miss
             "seed": SEED,
-            "max_solves": 2,
+            "max_solves": 3,
             "eps0": 50.0,
         },
     )
     assert r.status_code == 200, r.text
     body = _poll(client, timeout=600.0)
 
-    assert body["solves_used"] == 2, body
-    first, second = body["iterations"][0], body["iterations"][1]
-    assert first["plateau"] is False
+    assert body["solves_used"] == 3, body
+    without, first, second = body["iterations"]
+    assert without["plateau"] is False
     assert second["eps_permyriad"] < first["eps_permyriad"]
     assert second["binding"] != "system_cap", (
         "the plateau pre-test only applies while the cap is NOT binding"
@@ -1202,10 +1202,10 @@ def test_the_verdict_names_the_cap_the_panel_tells_you_to_type(
 
     Bite (verified): `{eps_star:g}` in either verdict branch.
     """
-    # An eps0 that iterate 0 already meets, with EIGHT significant figures —
+    # An eps0 that already meets the goal, with EIGHT significant figures —
     # six would round-trip through `%g` and the test would go blind.
     eps0 = 0.034728149
-    stubs = _Stubs(lole_seq=[0.5, 9.0])  # a looser cap misses
+    stubs = _Stubs(lole_seq=[9.0, 0.5])  # the plan without a cap misses
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
@@ -1300,7 +1300,7 @@ def test_dc17_a_fresh_ram_floor_reaches_every_iterate_but_only_eps_is_held(
         },
     )
     monkeypatch.setattr(frontier, "prm_peaks", lambda n, cfg: {"ALL": 100.0})
-    stubs = _Stubs(lole_seq=[0.5, 9.0])  # a looser cap misses
+    stubs = _Stubs(lole_seq=[9.0, 0.5])  # the plan without a cap misses
     margins = []
     solve = stubs.solve_once
 

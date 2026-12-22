@@ -795,6 +795,7 @@ def start_margin_loop(
             return own_setting_copy(
                 MARGIN, final, target, basis, own=own_margin, restore=restore,
                 word=_restore_word[0], base_restored=base_restored,
+                other_standard=bool(_both_standards_clause()),
             ) + _both_standards_clause()
         if status == "met" and m_star is not None:
             at = percent(m_star) + answer_copy(MARGIN, final, rows)

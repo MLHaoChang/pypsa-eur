@@ -147,10 +147,11 @@ def test_coupling_loop_hold_keeps_its_own_record_fresh_and_the_earlier_one_stale
         client, install_network, monkeypatch, session_ctx):
     """/api/results/coupling_loop: coupling_loop_runner's `restore='final'` hold;
     the earlier coupling record (its own real capture) reads stale."""
-    _install_stubs(monkeypatch, _Stubs(lole_seq=[0.5]))
+    # In each run the plan without a cap misses and the first cap meets: there is a cap to hold.
+    _install_stubs(monkeypatch, _Stubs(lole_seq=[9.0, 0.5, 9.0, 0.5]))
     _setup(client, install_network)
     ctx = session_ctx(client)
-    body = {'target_lole_h': 1.0, 'draws': 16, 'seed': 5}
+    body = {'target_lole_h': 1.0, 'draws': 16, 'seed': 5, 'max_solves': 2}
     assert client.post(LOOP_URL, json=body).status_code == 200
     assert _poll(client)['edited_since_study'] is False
     earlier = ctx.solver_state['coupling_loop']

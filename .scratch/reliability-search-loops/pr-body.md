@@ -16,7 +16,8 @@ The two reliability loops look for the loosest energy cap, or the lowest reserve
 | E8-30 | after "Use this design" with an asset left unbuilt, every solve is refused | the asset is set inactive, its limits stay, and the page and the assistant name it |
 
 **Rules**
-- The user's own cap or margin is the start and is never loosened. If it passes, the search stops there.
+- Both loops solve the user's own plan first. If it meets the goal, the loop says so, stops and changes nothing. With a cap or margin set by the user, the text adds: "The plan was not checked for a cheaper one." There is no button for that search yet.
+- The user's own cap or margin is never loosened.
 - When the plan without a cap or margin meets the goal, the loop says that none is needed and writes nothing.
 - "Unreachable" needs a proof from solved plans: the strictest value misses (`tightest_missed`), nothing is left between a miss and an infeasible value (`bracket_closed`), or no plan is feasible at all (`none_feasible`). If the sampled range of the last miss still reaches the goal, the loop reads "Not decided".
 - A slack plan holds down to its tightest cap, per period and zone; no value in that range is solved again.
@@ -41,13 +42,14 @@ The gate's stored copies hold no rows, so it cannot tell whether an old `unreach
 
 **Changed tests**
 - `test_adequacy_coupling.py`: the first infeasible solve bounds the search; a miss under 1 MWh is tightened; the search goes on after a repeated plan; three clamp tests became `tightest` tests in the new `test_adequacy_search.py`; the result has the keys `start`, `proof`, `bracket`.
-- `test_adequacy_coupling_endpoint.py`: six fakes that passed at every cap now miss at a looser one, with assertions unchanged except solve counts; the three-mechanisms test uses plans that miss; the end-to-end test allows no cap when none is needed; the plateau test samples 400 draws.
+- `test_adequacy_coupling_endpoint.py`: six fakes that passed at every cap now miss without one, with assertions unchanged except solve counts; the three-mechanisms test uses plans that miss; the end-to-end test allows no cap when none is needed; the plateau test samples 400 draws.
 - `test_adequacy_margin_loop.py`: the ceiling is a solved value, not a refused row. Six fakes that passed at every margin now miss at the start. The two clamp tests became `test_the_ceiling_as_the_answer_is_the_margin_that_was_solved`. The live test samples 400 draws, was 32.
 - `test_time_limited_solves.py`: controller tests give the outcome by the value asked for. "Never unreachable after a failed solve" became two tests: a failed value outside the proof takes nothing from it.
 - `test_studies_off_shared_lock.py`: the cap loop runs on a network that needs a cap; the figures of the old network are updated with a comment.
-- `test_run_profile_microgrid.py`: the hand-off run's loop takes 2 solves, was 1 (the stated cap, then no cap), and finds that no cap is needed.
-- `test_run_profile_h2_hub.py`: the hub's loop takes 2 solves, was 1, because the plan without a cap meets the goal too. The staged hub reads `budget_exhausted` with the proof `undecided`, was `unreachable`: 36.2 h against a goal of 36 h, with an interval of 15 to 57 h. The rule still fails and the run still stops at the result gate.
-- `test_run_profile_datacenter_staged.py`: the fake misses at a looser cap, so there is a cap to hold; assertions unchanged.
+- `test_run_profile_microgrid.py`: the hand-off run's loop finds in its one solve that no cap is needed.
+- `test_run_profile_h2_hub.py`: the hub's plan without a cap meets the goal in the one solve. The staged hub reads `budget_exhausted` with the proof `undecided`, was `unreachable`: 36.2 h against a goal of 36 h, with an interval of 15 to 57 h. The rule still fails and the run still stops at the result gate.
+- `test_run_profile_datacenter_staged.py`: the fake misses without a cap, so there is a cap to hold; assertions unchanged.
+- `test_lc40b_reader_stale.py`: the fake misses without a cap, so there is a cap to hold; assertions unchanged.
 - `MarginLoopPanel.test.tsx`: the number of solves counts the start.
 
 **Overlap.** #3060 changes the same loop files. Whoever merges second runs the loop tests of both on the trial merge. Stacked on the time-limit PR.

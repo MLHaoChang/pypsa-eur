@@ -136,8 +136,10 @@ TOOLS = [
         "run_coupling_loop",
         "Start the reliability-targeted planning loop on the ENERGY lever: "
         "solve at an ENS cap, measure LOLE by Monte Carlo, and search for the "
-        "loosest cap whose plan meets `target_lole_h`; `standard_needed` "
-        "false means the plan without a cap already does. `target_lole_h` is "
+        "loosest cap whose plan meets `target_lole_h`. The user's own plan "
+        "is solved first; when it meets the target the loop stops, changes "
+        "nothing and has not looked for a cheaper plan (`standard_needed` "
+        "false: it has no cap). `target_lole_h` is "
         "HORIZON-basis hours, NOT h/yr — convert first on a multi-year "
         "horizon and state the basis when reporting. Omit `target_lole_h` / "
         "`draws` to use the project's reliability goal; the result's "

@@ -1859,8 +1859,8 @@ def test_the_hand_off_run_on_each_template(
     loop = lole["facts"][0]["loop"]
     years = float(horizon_years(_live().network))
     assert years == pytest.approx(1.0 if template == "eh_microgrid" else 18.0)
-    assert (loop["status"], loop["error"], loop["solves_used"]) == ("met", None, 2)
-    # The goal is met without a cap: the loop solves the stated cap, then none.
+    assert (loop["status"], loop["error"], loop["solves_used"]) == ("met", None, 1)
+    # The goal is met without a cap, which is what the loop solves first.
     assert loop["standard_needed"] is False
     assert loop["target_lole_h"] == pytest.approx(2.0 * years)
     assert loop["basis"] == (
@@ -1925,7 +1925,7 @@ def test_the_hand_off_run_on_each_template(
     assert len(queued) == 1
     passed = 1 + rows["eh_study"][1] + rows["mg_island"][1]
     assert passed <= run_profiles.mg_pass_solves(k) == 5
-    assert run_envelope.solves_used(envelope) == passed + looped == 6 + closing
+    assert run_envelope.solves_used(envelope) == passed + looped == 5 + closing
     assert envelope["budget"]["solves"] == run_profiles.mg_budget(k) == 19
 
 

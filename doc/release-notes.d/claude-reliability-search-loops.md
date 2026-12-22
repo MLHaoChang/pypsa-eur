@@ -2,6 +2,6 @@
 
 * Fix(pypsa-gui): A reliability loop calls a goal unreachable only when solved plans prove it: the strictest setting was solved and misses the goal, no setting is left between a miss and an infeasible one, or no plan is feasible at all. When the sampling cannot tell yet, the loop reads "Not decided" and asks for more draws. A solve that ends "infeasible or unbounded" is solved once more without presolve before the loop judges it. An "unreachable" result from an earlier version is no longer evaluated by the study gates and asks to be run again.
 
-* Fix(pypsa-gui): Running a reliability loop again on the result it kept no longer makes the plan bigger: the loop tests your current setting first and stops there when it meets the goal. After a loop keeps its plan, the status bar shows the cost of that plan, where it kept the cost of the run before.
+* Fix(pypsa-gui): Running a reliability loop again on the result it kept no longer makes the plan bigger: the loop tests your current setting first and, when it meets the goal, changes nothing and says that it did not look for a cheaper plan. After a loop keeps its plan, the status bar shows the cost of that plan, where it kept the cost of the run before.
 
 * Fix(pypsa-gui): After "Use this design" on the cost, reliability and CO₂ front, the network can be solved again when the design does not build every asset. Those assets are set to inactive with their limits kept, and the page names them. They used to get a fixed size of 0, which every later solve refused.

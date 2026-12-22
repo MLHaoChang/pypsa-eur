@@ -98,7 +98,23 @@ def test_the_users_own_cap_is_never_loosened(loop, client):
     out = loop(_network(**CHEAP), COUPLING, target_lole_h=10.0, config={"ens_cap_permyriad": 80.0})
     assert (out["status"], out["eps_star"], out["solves_used"]) == ("met", 80.0, 1)
     assert out["verdict"].startswith("Your own energy cap, 80‱, already meets the goal of 10 h (expected shortfall ")
-    assert "A looser cap was not tried. Your cap of 80‱ stays in the settings." in out["verdict"]
+    assert "Your cap of 80‱ stays in the settings. The plan was not checked for a cheaper one." in out["verdict"]
+
+
+@pytest.mark.parametrize("url, other, typed", [
+    (COUPLING, {"reserve_margin": 0.2}, {"eps0": 5.0}),
+    ("/api/results/margin_loop", {"ens_cap_permyriad": 80.0}, {}),
+], ids=["cap", "margin"])
+def test_a_plan_that_meets_the_goal_is_kept_whatever_start_is_typed(loop, url, other, typed):
+    """The user's own plan is tested first; one that carries the other loop's
+    standard may be dearer than needed, and the verdict says that."""
+    checked = "The plan was not checked for a cheaper one."
+    out = loop(_firm_network(), url, target_lole_h=10.0, **typed)
+    assert (out["status"], out["standard_needed"], len(out["iterations"]) <= 1) == ("met", False, True)
+    assert checked not in out["verdict"]
+    out = loop(_firm_network(), url, target_lole_h=10.0, config=other, **typed)
+    assert (out["status"], out["standard_needed"], len(out["iterations"]) <= 1) == ("met", False, True)
+    assert checked in out["verdict"]
 
 
 def test_a_typed_start_looser_than_the_users_own_cap_starts_at_that_cap(loop):
@@ -119,7 +135,7 @@ def test_a_network_with_no_feasible_plan_at_all_says_so(loop, monkeypatch):
 
     monkeypatch.setattr(sweep, "_solve_once", infeasible)
     out = loop(_network(), COUPLING, target_lole_h=2.0)
-    assert (out["status"], out["proof"], asked) == ("unreachable", "none_feasible", [100.0, 10_000.0])
+    assert (out["status"], out["proof"], asked) == ("unreachable", "none_feasible", [10_000.0])
     assert "even without an energy cap" in out["verdict"] and "10" not in out["verdict"]
     assert "mechanisms" not in out["verdict"], "advice for a plan that missed, and there was no plan"
 
@@ -166,7 +182,7 @@ def test_the_users_own_margin_is_never_lowered(loop, client):
                config={"reserve_margin": 0.2})
     assert (out["status"], out["lever_star"], out["solves_used"]) == ("met", 0.2, 0)
     assert out["verdict"].startswith("Your own reserve margin, 20.0%, already meets the goal of 10 h (expected shortfall ")
-    assert "A lower margin was not tried. Your margin of 20.0% stays in the settings. Nothing was applied." in out["verdict"]
+    assert "Your margin of 20.0% stays in the settings. The plan was not checked for a cheaper one. Nothing" in out["verdict"]
     assert client.get("/api/simulation/solver_config").json()["reserve_margin"] == 0.2
 
 

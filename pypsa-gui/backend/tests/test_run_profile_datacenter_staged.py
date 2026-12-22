@@ -1173,8 +1173,8 @@ def test_the_runs_own_restore_base_coupling_loop_keeps_the_contingency_readable(
             seen.append((ctx, capture(rec, ctx, **kw))) or seen[-1][1]
         ),
     )
-    # The first cap meets the goal and a looser one misses: there is a cap to hold.
-    _install_stubs(monkeypatch, _Stubs(lole_seq=[0.5, 9.0]))
+    # The plan without a cap misses the goal and the first cap meets it: there is a cap to hold.
+    _install_stubs(monkeypatch, _Stubs(lole_seq=[9.0, 0.5]))
     _setup(client, install_network)
     r = client.post(
         LOOP_URL,

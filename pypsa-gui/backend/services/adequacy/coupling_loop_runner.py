@@ -243,6 +243,7 @@ def start_coupling_loop(
     )
     from services.adequacy.frontier import ram_for_study, ram_planning_cfg
     from services.adequacy.sweep import _solve_once, preserve_bus_topology
+    from services.solver_service import _prm_margin
 
     # ── the synchronous 422 set ───────────────────────────────────────────
     # W3b-R: an omitted target or draws is the project's one stored goal
@@ -720,6 +721,7 @@ def start_coupling_loop(
             return own_setting_copy(
                 CAP, final, target, basis, own=own_cap, restore=restore,
                 word=_restore_word[0], base_restored=base_restored,
+                other_standard=_prm_margin(base_cfg) is not None,
             )
         if status == "met" and eps_star is not None:
             # `format_lever_value`, never `%g` — and never the badge's two
@@ -793,7 +795,10 @@ def start_coupling_loop(
                     solve_at,
                     evaluate,
                     target_lole_h=target,
-                    eps0=eps0,
+                    # The user's own plan first: one that meets the goal is
+                    # the answer, and nothing is changed.
+                    eps0=loosest,
+                    then=eps0,
                     max_solves=max_solves,
                     stop_event=stop_event,
                     on_iteration=on_iteration,

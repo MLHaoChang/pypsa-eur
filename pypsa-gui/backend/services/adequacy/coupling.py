@@ -326,7 +326,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                       tightest: float | None = None,
                       loosest: float | None = None,
                       start: float | None = None, on_start=None,
-                      after_start=None) -> dict:
+                      after_start=None, then: float | None = None) -> dict:
     """
     Drive the cap until the PLAN meets ``target_lole_h`` on the MC's LOLE.
 
@@ -334,7 +334,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     "eps_star", "solves_used", "start", "proof", "bracket"}`` — the shapes the route
     serialises verbatim (spec §2). ``start`` is the row solved first, outside the budget,
     when the caller gives a ``start`` value; ``bracket`` holds the two values the answer
-    lies between and what each turned out to be.
+    lies between and what each turned out to be. ``then`` is the value to try
+    after ``eps0``, when it is stricter.
     ``status`` is one of ``met`` / ``not_confident`` / ``unreachable`` /
     ``budget_exhausted`` / ``aborted`` / ``failed``; ``final`` is the CHEAPEST
     VERIFIED met iterate (``lole_verdict`` pass, adequacy loops 04),
@@ -522,7 +523,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     walls: list[float] = []
     failures: list[float] = []
     last: tuple | None = None          # the strictest value tried: (e, row)
-    first_step: float | None = None
+    first_step = None if then is None else min(max(float(then), tightest), loosest)
 
     def _bracket():
         """``(tight, tight_outcome, loose, loose_outcome)``: the two values
@@ -617,7 +618,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         nxt = _next()
         if nxt is None:
             break
-        first_step = None
+        if last is not None:
+            first_step = None
         if _take(nxt) == "error":
             verdict = "failed"
 
