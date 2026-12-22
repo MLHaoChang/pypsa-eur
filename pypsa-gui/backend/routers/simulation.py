@@ -165,7 +165,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from db.models import User
 from db.session import get_db
-from deps import optional_user
+from deps import optional_user, resolve_request_session
 from models.schemas import SolverConfigSchema
 from services import solve_snapshot as _solve_snapshot
 from services.dispatch_status import dispatch_status as _dispatch_status
@@ -178,6 +178,7 @@ from services.solver_service import (
     run_simulation,
     user_code_enabled,
 )
+from services import stream_access
 from services import study_state as _study_state
 from services.ac_pf_service import run_ac_pf_stage
 from services.solver.periodized_costs import rates_in_force
@@ -2181,17 +2182,32 @@ def get_log_history():
 # ── SSE log stream ────────────────────────────────────────────────────────────
 
 @router.get("/log_stream")
-async def log_stream(request: Request):
+async def log_stream(
+    request: Request,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
     """
     Server-Sent Events stream of the open project's solver log
     (`services.log_stream.log_events`).
 
     The run and its project are the ones open when the stream starts, whatever
-    the session opens later.
+    the session opens later. The reader's access is checked while it runs
+    (`services.stream_access`).
     """
     ctx = PyPSAService.get_active_context()
     with ctx.solver_state_lock:
         q = ctx.solver_state.get("log_queue")
+    project_uuid = ctx.project_uuid
+    gate = stream_access.AccessGate(
+        stream_access.reader_of(resolve_request_session(request, db), user)
+    )
+    db.close()  # no connection is held while the stream is open
+
+    def may_send():
+        # A draft can be saved as a project during the solve.
+        project = project_uuid or ctx.project_uuid
+        return gate.holds(stream_access.may_read_project(project), key=project)
 
     def run_state() -> dict | None:
         """This run's state, or None once another run has replaced it."""
@@ -2234,7 +2250,9 @@ async def log_stream(request: Request):
         if q is None:
             yield "data: No simulation running\n\n"
             return
-        async for frame in log_events(request, q, has_ended=has_ended, done=done):
+        async for frame in log_events(
+            request, q, may_send=may_send, has_ended=has_ended, done=done
+        ):
             yield frame
 
     return StreamingResponse(

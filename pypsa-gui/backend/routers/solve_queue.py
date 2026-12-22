@@ -36,8 +36,8 @@ from sqlalchemy.orm import Session as DBSession
 import local_mode
 from db.models import User
 from db.session import get_db
-from deps import optional_user
-from services import project_acl, project_write_gate
+from deps import optional_user, resolve_request_session
+from services import project_acl, project_write_gate, stream_access
 from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
 from services.solve_queue import _TERMINAL, CHAINED_KINDS, KIND_SOLVE, _row_epoch, solve_queue
@@ -418,11 +418,15 @@ def _visible_job_or_404(db: DBSession, user: User, job_id: str) -> dict:
     job = solve_queue.get_job(parsed) or _persisted_public_or_none(parsed)
     if job is None:
         raise not_found
-    prefix = _org_prefix(db, user)
-    allowed = project_acl.accessible_project_ids(db, user, [_project_uuid(job, prefix)])
-    if not _may_see(job, prefix, allowed):
+    if not _job_visible(db, user, job):
         raise not_found
     return job
+
+
+def _job_visible(db: DBSession, user: User, job: dict) -> bool:
+    prefix = _org_prefix(db, user)
+    allowed = project_acl.accessible_project_ids(db, user, [_project_uuid(job, prefix)])
+    return _may_see(job, prefix, allowed)
 
 
 def _persisted_public_or_none(parsed: uuid.UUID) -> dict | None:
@@ -511,13 +515,18 @@ async def job_log_stream(
     Server-Sent Events for ONE job's log (`services.log_stream.log_events`).
 
     The end is the job's own status. A job cleared out of the queue
-    (`clear_finished` ran mid-stream) has ended too.
+    (`clear_finished` ran mid-stream) has ended too. The reader's access is
+    checked while the stream runs, by the rule that opened it.
     """
     from services import project_registry
 
     project_registry.require_user(user)
-    _visible_job_or_404(db, user, job_id)
+    job = _visible_job_or_404(db, user, job_id)
     parsed = _parse_job_id(job_id)
+    gate = stream_access.AccessGate(
+        stream_access.reader_of(resolve_request_session(request, db), user)
+    )
+    db.close()  # no connection is held while the stream is open
 
     def has_ended() -> bool:
         snapshot = solve_queue.get_job(parsed)
@@ -538,6 +547,7 @@ async def job_log_stream(
         async for frame in log_events(
             request,
             q,
+            may_send=lambda: gate.holds(lambda db, user: _job_visible(db, user, job)),
             has_ended=has_ended,
             done=lambda: _done_event(parsed),
         ):

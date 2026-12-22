@@ -72,7 +72,7 @@ import { networkApi } from './api/network'
 import { projectsApi } from './api/projects'
 import { useProjectDeepLink } from './hooks/useProjectDeepLink'
 import ProjectOpeningBanner from './components/ProjectOpeningBanner'
-import { simulationApi, createLogStream } from './api/simulation'
+import { simulationApi, createLogStream, LIVE_LOG_ENDED } from './api/simulation'
 import { acquireProjectLock, invalidateNetworkQueries, stopLockHeartbeat, switchToProject } from './utils/projectActions'
 import { nk } from './utils/queryKeys'
 import { appLog, useSimulationStore } from './store/simulationStore'
@@ -472,6 +472,11 @@ export default function App() {
           (reason) => {
             useSimulationStore.getState().setStatus('failed')
             appLog('ERROR', `Reconnect: ${reason}`)
+          },
+          () => {
+            const s = useSimulationStore.getState()
+            s.appendLog(LIVE_LOG_ENDED)
+            s.setStatus('idle')
           },
         )
       } catch {

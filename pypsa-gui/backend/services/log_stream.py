@@ -9,12 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 POLL_SECONDS = 0.25
 #: How long the log must stay quiet after the run has ended. The status can
 #: change just before the last lines arrive.
 TAIL_SECONDS = 0.5
+
+#: The reader's sign-in or project access has ended. The app closes the stream
+#: and does not reconnect.
+CLOSED = "event: closed\ndata: {}\n\n"
 
 
 def sse_line(text: object) -> str:
@@ -27,6 +31,7 @@ async def log_events(
     request,
     log_queue,
     *,
+    may_send: Callable[[], Awaitable[bool]],
     has_ended: Callable[[], bool],
     done: Callable[[], str | None],
 ) -> AsyncIterator[str]:
@@ -39,20 +44,27 @@ async def log_events(
     seam instead, which is harmless. Several readers of one run each get every
     line, and none takes lines from another.
 
-    A subscriber never sees the end marker of the queue, so the end is
-    `has_ended()` plus `TAIL_SECONDS` without a new line. `done()` may return
-    None: the stream then just ends, and the browser reconnects.
+    `may_send` is awaited before every frame; when it says no, `CLOSED` is the
+    last one. A subscriber never sees the end marker of the queue, so the end
+    is `has_ended()` plus `TAIL_SECONDS` without a new line. `done()` may
+    return None: the stream then just ends, and the browser reconnects.
     """
     sub_id, live = log_queue.subscribe()
     try:
         for line in log_queue.history():
             if await request.is_disconnected():
                 return
+            if not await may_send():
+                yield CLOSED
+                return
             yield sse_line(line)
 
         quiet_since = None
         while True:
             if await request.is_disconnected():
+                return
+            if not await may_send():
+                yield CLOSED
                 return
             if live:
                 quiet_since = None

@@ -43,6 +43,7 @@ from harness import mcp_client, turn_pool
 from harness.session import refuse_if_lost_on_restart
 from services import app_secrets, llm_config
 from services import shutdown as shutdown_service
+from services import stream_access
 
 logger = logging.getLogger("pypsa_gui.chat")
 
@@ -2702,6 +2703,7 @@ async def chat_progress(
     request: Request,
     cursor: int | None = None,
     actor: User | None = Depends(optional_user),
+    db: DBSession = Depends(get_db),
 ) -> StreamingResponse:
     """
     Issue 11 — observe detached solver progress after a foreground handoff.
@@ -2721,7 +2723,9 @@ async def chat_progress(
     ``PROGRESS_KEEPALIVE_SECONDS``, and every close the server makes itself
     (monitor end, app shutdown, a fault) sends ``progress_end`` last, so a
     client resumes only a close that arrives without it (and a ``shutdown``
-    end, since the quit can still be cancelled).
+    end, since the quit can still be cancelled). The reader's sign-in, and the
+    access to the project each item came from, are checked while it runs; the
+    ``closed`` end follows when one has ended.
     """
     try:
         session = _resolve_owned_session(session_id, actor)
@@ -2773,8 +2777,15 @@ async def chat_progress(
     # The ownership gate above admitted this actor; its id filters every job view.
     actor_id = str(actor.id) if actor is not None else None
     epoch_now = session.progress_epoch()
+    gate = stream_access.AccessGate(
+        stream_access.reader_of(resolve_request_session(request, db), actor)
+    )
+    db.close()  # no connection is held while the stream is open
 
-    def _framed(payload):
+    def _may_send(project_uuid=None):
+        return gate.holds(stream_access.may_read_project(project_uuid), key=project_uuid)
+
+    def _framed(payload, may_read_job=True):
         # Every logged item carries its cursor; one without (a hand-fed payload)
         # is framed without an id rather than failing the stream.
         cursor_of = payload.get("cursor")
@@ -2784,13 +2795,18 @@ async def chat_progress(
             else progress_ids.format_event_id(epoch_now, int(cursor_of))
         )
         if payload.get("frame") != "job_terminal":
-            return chat_service.sse_frame("tool_progress", payload, event_id=event_id)
+            shown = {k: v for k, v in payload.items() if k != "project_uuid"}
+            return chat_service.sse_frame("tool_progress", shown, event_id=event_id)
         return chat_service.sse_frame(
             "job_terminal",
             {
                 "job_id": payload["job_id"],
                 "tool_use_id": payload.get("tool_use_id"),
-                "job": _progress_job_view(payload["job_id"], actor_id, session),
+                "job": (
+                    _progress_job_view(payload["job_id"], actor_id, session)
+                    if may_read_job
+                    else None
+                ),
                 "cursor": cursor_of,
             },
             event_id=event_id,
@@ -2833,15 +2849,24 @@ async def chat_progress(
         if resume is not None:
             point, pending, follow = resume
             if point == "snapshot":
+                if not await _may_send(_progress_project_id()):
+                    yield _end("closed")
+                    return
                 yield await _snapshot_frame(follow)
         last_sent = time.monotonic()
         while True:
             if await request.is_disconnected():
                 return
+            if not await _may_send():
+                yield _end("closed")
+                return
             if follow is not None:
                 if pending is None:
                     point, pending, head = session.progress_since(epoch_now, follow)
                     if point != "replay":
+                        if not await _may_send(_progress_project_id()):
+                            yield _end("closed")
+                            return
                         follow = head
                         yield await _snapshot_frame(follow)
                         last_sent = time.monotonic()
@@ -2854,7 +2879,15 @@ async def chat_progress(
             else:
                 payloads = session.drain_detached_progress()
             for payload in payloads:
-                yield await run_in_threadpool(_framed, payload)
+                may_read_job = True
+                if payload.get("frame") == "job_terminal":
+                    # The end itself names the job only; its view is the open
+                    # project's.
+                    may_read_job = await _may_send(_progress_project_id())
+                elif not await _may_send(payload.get("project_uuid")):
+                    yield _end("closed")
+                    return
+                yield await run_in_threadpool(_framed, payload, may_read_job)
                 last_sent = time.monotonic()
                 if follow is not None:
                     follow = int(payload["cursor"])

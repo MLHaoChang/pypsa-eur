@@ -11,6 +11,7 @@ import { readOnlyMessage } from '../utils/mutationGuard'
 import { nk } from '../utils/queryKeys'
 import { projectsApi } from '../api/projects'
 import { solveQueueApi, isActive, isTerminal, type SolveJob, type SolveJobStatus, type ResultsBundle } from '../api/solveQueue'
+import { LIVE_LOG_ENDED } from '../api/simulation'
 import {
   useSolveQueue, useEnqueueSolve, useAbortJob, useClearFinished,
   usePauseQueue, useResumeQueue, useCancelQueued, useRequeueJob, useDismissJob,
@@ -249,6 +250,14 @@ function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
       ))
     }
     es.addEventListener('done', () => { doneReceived = true; es.close() })
+    // The server ended the stream itself: no reconnect, and no banner.
+    es.addEventListener('closed', () => {
+      doneReceived = true
+      es.close()
+      if (cancelled) return
+      setError(null)
+      setLines(prev => [...prev, LIVE_LOG_ENDED])
+    })
     es.onerror = () => {
       if (cancelled || doneReceived) return
       if (es.readyState === EventSource.CLOSED) {
