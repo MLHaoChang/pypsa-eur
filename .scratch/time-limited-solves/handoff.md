@@ -43,43 +43,17 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 - Tests: `test_time_limited_solves.py`, `test_lc06_d05_foresight.py`. T5: `test_stopped_solve_not_served.py`, needs #3081.
 - Review finding fixed: a successful AC power flow after the solve replaced the condition with `lopf+ac_pf_ok`, so a stopped MIP read as optimal everywhere. It now reads `time_limit; ac_pf_ok`.
 
-## State (2026-12-22, end of the fifth session). No PR yet
+## State (2026-12-22, end of the sixth session). No PR yet: waits for #3081
 
-- UX (67), session_01G7qCujmycTjSmrzEcewJDk, looked at the shots of c12a7db6 and agreed to the change of text 9 (its second sentence only with a gap). It asked for two fixes, both built and tested here, NOT yet shot again:
-  1. The loops' chip: the record's new field `unsolved` (`coupling.unsolved_end`) gives "No result" (no solve gave a plan) or "Not decided" (stopped early on an unfinished solve); "Budget used up" otherwise. The chips have no key but the one of "Not confident", so none was added.
-  2. Plan vs operation, first line: "4 of 4 windows have a plan" when a window stopped at a limit.
-- Shots to take again, then send to UX: `loop-*` (3) and `windows-*` (3). The others stay. UX had not yet looked at failure-guided, frontier-guided, loop-expert-light, windows-gap-guided.
+- Mutants: done, `mutants.txt`: 151 killed, 7 left with their reason in `pr-body.md`. The three open gaps have tests.
+- The six pictures are retaken and in `shots/`. UX (68) session_01G7qCujqkKtcD8jjoJiBoJm found all eleven right; its one change (the knee sentence of the cost curve) is built and both frontier pictures are retaken. The verdict comes on the PR's sha.
+- `test_time_limited_solves.py` (115 tests), both loops' suites, `test_adequacy_abort.py`, `test_harness_run_stepwise_intake.py`, `test_studies_off_shared_lock.py`, `test_adequacy_coupling.py`, `test_lc06_d05_foresight.py` passed before the last two commits. Those added `test_an_infeasible_first_window_is_what_the_run_reports` (passes) and removed one unneeded line in `coupling.py::nothing_solved_copy`: run the loop and wording tests again.
 - Follow-up, not this PR: the cost axis of the cost curve shows "€1.1m" three times and needs one more digit.
-- Tests after these changes: the three panel suites (142) and `tsc` pass; of `test_time_limited_solves.py` only the loop and wording tests ran again. NOT run again: the whole file, and the suites that read a loop's record (`test_adequacy_coupling_endpoint.py`, `test_adequacy_margin_loop.py`, `test_adequacy_abort.py`, `test_harness_run_stepwise_intake.py`, `test_studies_off_shared_lock.py`).
-
-### Mutants (`mutants-c12a7db6.txt`; run on 94d1ba12, before the new tests)
-
-150 mutants, the call of each check removed included: 109 killed, 19 survived, 22 not finished (the end of `coupling`, `sweep`, `sizing_loop_runner`, both loop runners, `solver_service`; see the file for what is done). The survivors:
-
-| Survivor | Answer |
-|---|---|
-| `stopped.py` 65, 74, 97, 98 | new tests: a failed status is never rewritten, the judge can be copied |
-| `myopic.py` 771, 1049, 1050 | new tests: an infeasible period is not called stopped; period 2030 is named |
-| `operational_gap.py` 216 | new test: a failed window is not counted |
-| `objective.py` 756 (2) | new assertions on the log line |
-| `coupling.py` 158 (2) | new test without rows (the line moved to `unsolved_end`) |
-| `stopped.py` 120 | `test_link_port_frames.py` should kill it: run that mutant against it |
-| `coupling.py` 171 | OPEN: a failed row without a condition; add a case to `test_the_words_when_no_solve_gave_a_plan` |
-| `myopic.py` 979 `not in` | OPEN, a real gap: no test stops the unit-commitment solve of a period that sizes. Add `("myopic_sized", 1)` to `test_a_run_with_one_stopped_mip_solve_completes_and_never_reads_optimal` |
-| `myopic.py` 979, status dropped | equivalent: a failed period returns before `kept` is read |
-| `dtc.py` 712 (3) | `is not None` and `empty` dropped: probably equivalent. `is None`: OPEN, check that a dtc suite reads the sizes of a solved plan |
-
-None of the new tests has been run against its mutant yet. Run the survivors and the unfinished ones again on the new head.
-
-`rig/` holds the tools, with this container's paths in them; delete it before the PR.
-- `drive.py`: the mutants of `scripts/coord/mutants.py` plus the removed calls, in 4 worktrees at once, relevant tests first, the whole file for a survivor. About 20 minutes. Needs `ids.txt` (`pytest --collect-only`, without a second `-q`) and worktrees `mut/w0` to `w3`. Start: `worker 0 --base`, then `worker 0` to `worker 3`.
-- `serve.sh`, `nets.py`, `seed.mjs`, then `shoot*.mjs`. The app holds one project at a time, so activate it first. Wait until Vite is warm. `shoot4` makes the Guided loop and cost curve, `shoot2` and `shoot3` the windows card.
 
 ## Next
 
-1. The two open mutants, the reruns above, the unfinished mutants, the 6 shots.
-2. T5: once #3081 is on master, merge it. Conflicts: imports in `operational.py` and `solver_service.py` (keep both), and the rolling call: `with _operational.keep_initial_state(network), _stopped.judged_windows(network) as _judged:`. Copy `test_stopped_solve_not_served.py.txt` to `tests/`, delete it here, and run the suites both PRs touch again.
-3. `prepush.sh` (not run yet), then the PR with `pr-body.md` (fill in `MUTANTS_AND_SUITES`; its Session line and link still name an earlier session).
-4. Reviewers: GK A2 (14) session_01G7qCukHXsgV2UEkGxhWdJd, UX (67); the second pass (16) is archived, look up its successor by title. Tell them your id.
-5. All OKs and green CI on the current head: `ready for batch <full sha>` to Merge lead (6) session_01G7qCukWLJoRyh4nHLDzqTs, which also says when #3081 is on master.
-6. E8-06 to E8-09 on claude/reliability-search-loops.
+1. Once #3081 (claude/gridspine-coherence-01-stale-solves) is on master, merge master. Conflicts: imports in `operational.py` and `solver_service.py` (keep both), and the rolling call: `with _operational.keep_initial_state(network), _stopped.judged_windows(network) as _judged:`. Copy `test_stopped_solve_not_served.py.txt` to `tests/`, delete it here, and run the suites both PRs touch.
+2. Delete `rig/` here (the search loops need it for their pictures: that branch has its copy). To use it: replace the scratchpad paths, symlink `frontend/node_modules`, write `vite.shots-8010.config.ts` (port 5180, proxy `/api` to 8010, `fs.allow` the real frontend folder) and set `PYPSA_GUI_API_ORIGIN=http://127.0.0.1:8010`, or every page shows the sign-in.
+3. `prepush.sh` (not run yet), then the PR with `pr-body.md` (fill in `SUITES`, and your session id twice).
+4. Reviewers: GK A2 (15), the successor of session_01G7qCukHXsgV2UEkGxhWdJd (look it up); UX (68); second pass (18) session_01G7qCuo2Nt1LAKgWndJ6jns. Tell them your id.
+5. All OKs and green CI on the current head: `ready for batch <full sha>` to Merge lead (7) session_01G7qCujeeqpxzhbrTjaevGt, which also says when #3081 is on master: tell it your id.

@@ -100,6 +100,21 @@ describe('kneeMessage', () => {
     expect(m).toMatch(/sweep tighter/i)
   })
 
+  it('does not rule a knee out while a target has no result (E8-10)', () => {
+    const none = (status: string): FrontierRow => ({ target_permyriad: 10, status, point: null })
+    const flat = [row(300, 30, 1000), row(100, 30, 1000)]
+    for (const status of ['time_limit', 'terminated_by_limit (gap 0.31)', 'infeasible_or_unbounded']) {
+      for (const drawn of [rows, flat]) {
+        expect(kneeMessage(null, [...drawn, none(status)], 5000)).toBe(
+          'No economic knee among the targets with a result. The targets without a result may hide one.')
+      }
+    }
+    // A target no plan meets is an answer, so the sentence stays.
+    expect(kneeMessage(null, [...rows, none('infeasible')], 5000)).toMatch(/inside the swept range/)
+    // A knee that was found stays the message.
+    expect(kneeMessage(1, [...rows, none('time_limit')], 50)).toMatch(/Economic knee at 150‱/)
+  })
+
   it('stays silent when there is not enough of a curve to read', () => {
     expect(kneeMessage(null, [row(300, 30, 1000)], 50)).toBeNull()
     expect(kneeMessage(null, [], 50)).toBeNull()
