@@ -496,3 +496,31 @@ def test_the_report_says_the_feeder_warning_beside_the_figure():
     hub = _copt(T.BUILDERS["eh_h2_hub"]())
     rows = {r["id"]: r for r in _sections(lambda k: hub if k == "copt" else None)}
     assert rows["copt"]["caveat"].startswith("screening only")
+
+
+def test_only_an_import_link_between_supply_and_the_site_looks_like_the_grid():
+    from services.adequacy.scope_statements import _unmarked_grid_links
+
+    n = pypsa.Network()
+    for bus in ("site", "grid", "farm", "spare", "yard"):
+        n.add("Bus", bus)
+    n.add("Load", "l", bus="site", p_set=1.0)
+    for bus in ("grid", "farm", "yard"):
+        n.add("Generator", f"g_{bus}", bus=bus, p_nom=5.0)
+    n.add("Link", "in", bus0="grid", bus1="site", carrier="AC", p_nom=1.0)
+    n.add("Link", "cable", bus0="farm", bus1="site", carrier="H2", p_nom=1.0)
+    # From a side with supply to a side with neither supply nor demand.
+    n.add("Link", "aside", bus0="yard", bus1="spare", carrier="AC", p_nom=1.0)
+    n.add("Link", "aside2", bus0="spare", bus1="yard", carrier="AC", p_nom=1.0)
+    assert _unmarked_grid_links(n, set()) == ["in"]
+    n.links.loc["in", ["bus0", "bus1"]] = ["site", "grid"]
+    assert _unmarked_grid_links(n, set()) == ["in"]
+    assert _unmarked_grid_links(n, {"in"}) == []
+
+
+def test_exactly_five_names_need_no_count():
+    from services.adequacy.scope_statements import quoted
+
+    assert quoted(list("abcde")) == "“a”, “b”, “c”, “d” and “e”"
+    assert quoted(list("abcdef")).endswith("“e” and 1 more")
+    assert quoted(["a"]) == "“a”"
