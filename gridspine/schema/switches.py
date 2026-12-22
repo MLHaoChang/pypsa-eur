@@ -469,14 +469,12 @@ def check_load_interruption(where, kind, spec, control) -> dict:
     ``{value, source, note}`` or None when not entered, never a stored default;
     for a battery ``takes_over_without_gap``, False when not entered. True needs
     ``control``, the control of the unit's island block, to be grid-forming.
-    Empty for every other kind.
+    ``kind`` is one of ``INTERRUPTION_FIELDS``.
     """
     if kind == "load":
         return {
             f: _number(where, f, spec[f]) if f in spec else None for f in _LOAD_NUMBERS
         }
-    if kind != "bess":
-        return {}
     takes = spec.get(TAKES_OVER, False)
     if not isinstance(takes, bool):
         raise ContractError(
