@@ -5,47 +5,43 @@
 
 Conditions and owner decisions: comments of issue 02. Two PRs: 02 first, then 03.
 
-## State (fourth session, 2026-12-22)
+## State (fifth session, 2026-12-22)
 
-No PR yet for 02. The branch holds master 3ec1ec89 plus the heads of #3074, #3075, #3064 and #3081, all still open. Reviewer: GK A2 (7), session_01G7qCum1SXEXYRsTHvfB9zh, who takes the verdict on 02 and 03; UX (63), session_01G7qCunPtuR2hUjVecTMxPV.
+No PR yet for 02. The branch holds master 3ec1ec89 plus the heads of #3074, #3075, #3064 and #3081, all still open. Verdict: GK A2 (10), session_01G7qCuiTQdyXcnwu6zvHd6u (taken from the session list, it has not confirmed). UX (64), session_01G7qCuiSTqehPvM8WzCxDBb; Security (14), session_01G7qCuiPp6L8uoeexymAxFr; second pass (13), session_01G7qCuke7dA6VAMsKM68PT5.
 
-Built and tested: everything from the third session, GK A2 (6)'s rules 1-5 and M1-M6 with the answers a-c, and CAMPUS-NEW-UNIT-2. `merge_campus` takes and returns `names` (`left_out`, `restored`), kept in `campus_drafted.json` beside the campus. A value whose source alone was typed is kept without a line. `test_campus_merge.py` 63 pass; of `test_campus_follow.py` (49) all 46 passed before the last change, and after it the 33 that touch it. The other backend files that name these modules (`prepush.sh --plan` lists them) have NOT run on this code, nor has `test_campus_island_cuts_e2e.py`.
+Two messages are out and not answered:
+
+- GK A2 (10): a typed unit kind. Built as recommended: kept and named ("the kind of ... is ..."), and refused when the project's kind changed too or when there is no record. If GK rules "refuse", take `kind` out of `PROJECT_FIELDS` and drop the `was.get("kind")` line in `merge_campus`.
+- UX (64): the texts A to J, built as sent. They are in `campus_follow._lines` and the functions above it, and `restText` in `CampusFollowLines.tsx`.
+
+The 11 findings of the spec review, all built, each with a test:
+
+1. `_well_formed` checks the shape the merge reads (`pcc.bus`, the two id lists); `test_no_record_ends_in_a_server_error` replaces each node of a record by junk.
+2. A file is `by_hand` when no unit has a drafted rating (`written_by_hand`), kept in the record as `by_hand`. It follows no layout, and a project that cannot be drafted leaves it as it is, with a line (`not_compared`); nothing in it is updated either (before, a standard transformer was). A unit the user drew in shares stays, unless the app had split it.
+3. `write_island_files` puts what it changed into the record (`record_island_edit`, `follow_island_edit`).
+4. See the GK question.
+5. `refresh_ratings` is gone: `ce.run` writes the campus file with its study's results, or neither, and gives the cuts loop the list (`changes`). An edit during a trial no longer stops the loop with a 409; the run says so and reads out of date.
+6. An unreadable record is always told; the backup is named whenever one is written.
+7. An empty section (`cables:` with nothing) takes a new branch, and stays as written when nothing is added.
+8. `write_island_files` holds the sidecar's lock, then the campus file's, and refuses (409) when either changed.
+9. Loads, buses and branches have their own words, and a kept load is not in the cuts loop's list; the tile counts values and removed elements apart.
+10. The first run without a record lists every value.
+11. Also found: the line "is drawn as several elements" was never shown. Fixed.
+
+UX's second answer (three texts, the order of the lines) is built too.
+
+Tests: `test_campus_merge.py` 79 passed, before `ruff --fix` and `ruff format` of the two files, not run since. `test_campus_follow.py`, `test_campus_du_draft.py`, `test_control_strategy_service.py`: the failures of the full run were fixed and the affected tests run again without a failure. `test_campus_island_cuts.py`, `test_campus_rated_mva.py`, `test_campus_island_tuning_apply.py` had no failure listed. `tsc` and `CampusFollowLines.test.tsx` pass. Not run: `test_saved_solve_gates.py` (changed), every other backend file of `prepush.sh --plan`, `test_campus_island_cuts_e2e.py`, `prepush.sh`.
 
 To do for 02, in this order:
 
-1. UX's second answer, below: three texts and the order of the lines. Not built.
-2. The findings of mp-code-review on a68babc0, below. Standards half: no hard violation; long functions `merge_campus` and `_lines`, `SECTIONS` and `WORD` in both modules, the refusal link matches on prose instead of the error kind (`isCampusFileRefusal`).
-3. Mutants on `campus_merge.py` (38 killed of about 400 when stopped) and on `campus_follow.py`, `campus_island_cuts.py` (not started). Survivors so far, line numbers of a68babc0, to be tested or argued:
-   - `campus_merge.py:153  if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)): → if False:`
-   - `campus_merge.py:272  if base is None: → if False:`
-   - `campus_merge.py:604  if not _assumed(el, *_RATING): → if False:`
-   - `campus_merge.py:632  if not _assumed(pcc, *_GRID): → if False:`
-   - `campus_merge.py:144  if a is _MISSING or b is _MISSING: → if False:`
-   - `campus_merge.py:151  if isinstance(a, dict) and isinstance(b, dict): → if False:`
-   - `campus_merge.py:602  if 's_mva' not in el: → if False:`
-   - `campus_merge.py:617  if not any((_same(sn, s) for s in STANDARD_MVA)): → if False:`
-   - `campus_merge.py:181  if name is None: → if False:`
-   - `campus_merge.py:614  if not _assumed(el, *_TRAFO): → if False:`
-   - `campus_merge.py:632  if not _assumed(pcc, *_GRID): → if not not _assumed(pcc, *_GRID):`
-4. `ruff check` on `campus_merge.py` (import order, docstring style). The related backend files in the background with output in a file, `prepush.sh`.
-5. Shots: `shots-02/` has the block with every kind (light, and dark if present), the older project, texts 3 to 5 together, both refusals, the tile and the cuts text. `shots-02/seed.py` and `shoot.mjs` made them against a local backend; the texts of 1. change some of them. Extra ones UX wants: text 1 with six units, and refusal 4 in both modes.
-6. Merge master once, when the four PRs and the cuts-loop fix have landed; open the PR.
+1. The runs named above, in parallel processes, output in files.
+2. Mutants on `campus_merge.py` (all again, the lines moved), `campus_follow.py`, `campus_island_cuts.py`, `campus_island_tuning.py` (`write_island_files`). Earlier survivors, to test or argue: in `_same` the branches for lists, for dicts and for `_MISSING` (`if False`), `if base is None` in `_untouched`, `if name is None` in `_key`, and in `_app_rating`, `_app_trafo` and `_app_grid` the first checks.
+3. Shots: `shots-02/seed.py` and `shoot.mjs` against a local backend. The texts changed, so all again, plus text 1 with six units and refusal 4 in both modes.
+4. Answers of GK and UX. Then merge master once, when the four PRs and the cuts-loop PR (session_01G7qCunoPXQjJUC2SuyW7QU) have landed; open the PR before that if the rest is ready.
+5. Switches (session_01G7qCuk3E9iPVGXdVfbuZbH, slice 2): removing an element that a switch or interlock names must be refused or named, and "Draft again" refuses by name there. Nothing built for it here.
+6. Another branch, `claude/one-connection-checks`, changes the `producers.campus` import, `prepare_campus` and `planning_campus` in `campus_study.py`; ours changes the `campus_merge` import and `follow_project` there.
 
-Spec findings of mp-code-review on a68babc0. A helper agent reported them: 1-4, 6, 7, 9 and 10 it ran through the merge or line functions, 5 and 8 it read in the code. None is fixed or reproduced by a test yet; write the failing test first.
-
-1. A hostile record gives a 500 (R7d, M6): `{"campus": {"pcc": {}}}` (KeyError bus); `ride_through_storage` or a unit's `it_load` as `3` or `[{}]` (TypeError). `_well_formed` must refuse them.
-2. Hand-written files that run today are refused (rule 4, c), because `follow_solve` drafts and checks the splits first: a generator with an unmapped carrier, a project without an `eh_poc` bus, a generator split by hand with `pypsa_share` and no layout (that one with a record too).
-3. "Apply" of the GFM settings or the control strategy (`write_island_files`) changes a unit's island block but not the record, so a battery that then goes is refused with "you typed data for it".
-4. A typed kind is refused, not kept (R1): record pv, file wind, draft pv. Ask GK A2 (7) whether it should be kept and named.
-5. Cuts loop (R5c): when access goes during the study after `refresh_ratings` wrote the file, the new campus file stays beside the old results, and after a refusal, a cancel or an error the lines of that update are lost, the R7c list among them.
-6. An unreadable record is told only when something was updated or removed (R7d); when units were only added, a backup is written but not named (R7c).
-7. `cables: null` in the campus file: AttributeError in `_beside` when a cable is new.
-8. R5a: `cit.apply_settings` writes the sidecar with only the campus lock held, so an island save between plan and write is overwritten. It did so before this change.
-9. Wrong sentences: a typed load reads "The latest solve built 5 MW"; the Guided tile counts a removed unit and a line with several fields as "1 value updated".
-10. R7c wants every value with both numbers, but `FOLLOWS` hides s_mva beside p_mw and vk, vkr, pfe, i0 beside sn_mva, also in the first run without a record.
-11. No test covers 1-7; the R5c test covers `ce.run`, not a refusal inside the loop's rerun.
-
-Changed expectations to name in the PR: `test_campus_rated_mva.py` (a typed MVA is kept, was replaced), `test_campus_island_cuts_e2e.py::test_a_typed_size_keeps_the_loop...` (was "without the refresh"), `test_bundle_campus.py` (three more files), stubs with `may_write` in `test_campus_island_cuts.py` and `..._viewer_role.py`. Also name there: GK A2's rulings, that writing the file drops its YAML comments, and the size (about 2,300 lines with tests, 03 split off).
+Changed expectations to name in the PR: `test_campus_rated_mva.py` (a typed MVA is kept, was replaced), `test_campus_island_cuts_e2e.py::test_a_typed_size_keeps_the_loop...` (was "without the refresh"), `test_bundle_campus.py` (three more files), stubs with `may_write` in `test_campus_island_cuts.py` and `..._viewer_role.py`; `refresh_ratings` replaced by the test helper `refresh` in `test_campus_island_cuts.py`, `test_campus_rated_mva.py` and `test_campus_du_draft.py` (the refusals now start "The grid checks did not run."), and by `ce.run` in `test_saved_solve_gates.py`, where the "refresh" case of the save-in-between test went; `test_control_strategy_service.py` (the sidecar must exist). Also name there: GK A2's rulings, that writing the file drops its YAML comments, and the size (about 2,300 lines with tests, 03 split off).
 
 Order with the cuts-loop fix (session_01G7qCunUpamaDFfMJjptouN, own PR from master, first): it changes `_verdict` (now `_judge`, `_cuts_to_apply`), three spots in `apply_loop`, the last refusal in `start_apply_job`, `get_cuts` and the docstring, and adds `campus_island_verdict.py`. Our `note` line keeps working; check it against the new stop reasons.
 
