@@ -253,6 +253,8 @@ export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): stri
   if (res.warning) out.push(res.warning)
   const mw = maintenanceNoteWords(res.maintenance_note)
   if (mw) out.push(mw)
+  // E4-03: every design ran on the same time steps, so each sentence shows once.
+  out.push(...new Set(res.points.flatMap(p => p.mc?.clock?.notes ?? [])))
   return out
 }
 

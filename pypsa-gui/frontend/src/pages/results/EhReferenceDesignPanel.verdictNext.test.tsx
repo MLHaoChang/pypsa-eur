@@ -88,6 +88,12 @@ describe('certificationHeadline.next', () => {
       below_floor: true, min_draws: 2000 }))!.next).toMatch(/at least 2000\./)
   })
 
+  it('inconclusive below the floor on 3 h steps → names one full time step (E4-03)', () => {
+    expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3, below_floor: true,
+      min_draws: 18, clock: { step_hours: [3], stores_weight_hours: [3], notes: [] } }))!.next).toBe(
+      'Next: raise the simulation runs per check to at least 18. With fewer, one full time step without supply is already above your goal, so a tighter plan cannot settle it.')
+  })
+
   it('no target (verdict null) → set a target', () => {
     expect(certificationHeadline(report({ verdict: null, target_lole_h: null }))!.next)
       .toBe(NO_TARGET_NEXT)
