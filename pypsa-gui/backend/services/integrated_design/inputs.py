@@ -176,11 +176,9 @@ def _of_code(code: types.CodeType) -> list:
     def const(x: Any) -> Any:
         if isinstance(x, types.CodeType):
             return _of_code(x)
-        if isinstance(x, tuple):
-            return ["tuple", *map(const, x)]
         if isinstance(x, frozenset):
             # A set has no order, and its own differs from one process to the next.
-            return ["set", *sorted((const(y) for y in x), key=repr)]
+            return ["set", *sorted(map(repr, x))]
         return [type(x).__name__, repr(x)]
 
     names = (code.co_names, code.co_varnames, code.co_freevars, code.co_cellvars)

@@ -282,7 +282,12 @@ def test_the_rules_are_those_of_the_reliability_engine(monkeypatch):
 
 
 def test_the_rules_are_the_same_in_every_process():
-    script = "from services.integrated_design import inputs; print(inputs.rules())"
+    source = "a in {'one', 'two', 'three', 'four', 'five', 'six'}"
+    script = (
+        "from services.integrated_design import inputs\n"
+        f"code = compile({source!r}, 'x.py', 'exec')\n"
+        "print(inputs.rules(), inputs.fingerprint(inputs._of_code(code)))"
+    )
     runs_ = [
         subprocess.Popen(
             [sys.executable, "-c", script],
@@ -295,7 +300,8 @@ def test_the_rules_are_the_same_in_every_process():
         )
         for s in ("1", "2")
     ]
-    assert {p.communicate(timeout=100)[0].strip() for p in runs_} == {inputs.rules()}
+    here = f"{inputs.rules()} {inputs.fingerprint(_code(source))}"
+    assert {p.communicate(timeout=100)[0].strip() for p in runs_} == {here}
 
 
 # ── one moment ───────────────────────────────────────────────────────────────
