@@ -21,7 +21,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Done by the fourth lead
 
-- In the files: ISLAND-DATA-2, HYBRID-GOAL-1, MONEY-YEAR-1, OUTAGE-DATA-2 and -3, the store sentence beside the 30 days, T1 to T8 in issue 16.
+- In the files: ISLAND-DATA-2, HYBRID-GOAL-1, MONEY-YEAR-2 and -3, OUTAGE-DATA-2 and -3, the store sentence beside the 30 days, T1 to T8 in issue 16.
 - The worked examples again with the new failure data, on P0's simulation (`repro/example_sets_exact.py`). "20 times the draws" is withdrawn: 100,000 draws decide every set of the data centre.
 - New issues: 29 (money year), 30 (missing failure data).
 
@@ -35,7 +35,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 6. **Second pass (13):** OK on issue 16. On `spec.md` three of four asks are done; the battery against an overload is with the owner (issue 07, condition 11). After the answer: write it in, open the issue for import Links if needed, tell both gatekeepers, ask the second pass again.
 
-7. **Not delivered, the session was closed.** To the switches builder's successor: a cable or transformer in the campus file can carry `pypsa_names`, a list, in place of `pypsa_name` (issue 24, State). Code that finds or copies elements by `pypsa_name` must allow for both.
+7. Sent to switches (3): a cable or transformer in the campus file can carry `pypsa_names`, a list, in place of `pypsa_name` (issue 24, State). Code that finds or copies elements by `pypsa_name` must allow for both.
 
 ## Packages: ready or waiting
 
@@ -75,4 +75,4 @@ BASELINE-1, ALL-TEMPLATES-1, GENERIC-1, SWITCHING-3: in `packages.md`. RUNTIME-2
 
 ## Who
 
-Coordinator session_01G7qCume5QucSBEEycvVWxS · switches (2) session_01G7qCun18h4Cm3oHGN9P9ER, closed, successor's id from the coordinator · failure data session_01G7qCunWEucwtLnig6wjHCt · GK A2 (9) session_01G7qCukdbN2Nh6x9EkoRnRp, handing over, successor's id from the coordinator · GK GridSpine (8), took over from (7), all its GOs stand, session_01G7qCukDWXc8pB3Sg3Be4Lc · GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH · UX (64) session_01G7qCuiSTqehPvM8WzCxDBb · waiting for a place: GK finance (2) session_01G7qCum5kUFNmEYxuFb6TTr, G (2) session_01G7qCukZvbi1GEBToTrZwqP, pages (3) session_01G7qCummaMzAN5zQySVABqi, site types (2) session_01G7qCunxJZJYxbiaP73Lr7G · P0 (3), PR 1 only, session_01G7qCuj4osDetebXrtvSww4 · second pass (13) session_01G7qCuke7dA6VAMsKM68PT5 · grid checks (24, 23, 26, 25, 28) session_01G7qCuo3c4AFTioYB5sYj1n, handed off, successor's id from the coordinator · sizing loop (5) session_01G7qCujaFAzj4uRVz9Sf9L4.
+Coordinator session_01G7qCume5QucSBEEycvVWxS · switches (2) session_01G7qCun18h4Cm3oHGN9P9ER, closed → switches (3) session_01G7qCuk3E9iPVGXdVfbuZbH, waits for a place · failure data (2) session_01G7qCunWWmw9qGTAdkfzUH7, waits for a place, goes on with issue 30 · E4 (5) session_01G7qCukpB6eZD4YcgFCnWjQ, waits for a place · GK A2 (9) session_01G7qCukdbN2Nh6x9EkoRnRp, closed → GK A2 (10) session_01G7qCuiTQdyXcnwu6zvHd6u, waits for a place · GK GridSpine (8), took over from (7), all its GOs stand, session_01G7qCukDWXc8pB3Sg3Be4Lc · GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH · UX (64) session_01G7qCuiSTqehPvM8WzCxDBb · waiting for a place: GK finance (2) session_01G7qCum5kUFNmEYxuFb6TTr, G (2) session_01G7qCukZvbi1GEBToTrZwqP, pages (3) session_01G7qCummaMzAN5zQySVABqi, site types (2) session_01G7qCunxJZJYxbiaP73Lr7G · P0 (3), PR 1 only, session_01G7qCuj4osDetebXrtvSww4 · second pass (13) session_01G7qCuke7dA6VAMsKM68PT5 · grid checks (24, 23, 26, 25, 28) session_01G7qCuo3c4AFTioYB5sYj1n, handed off, successor's id from the coordinator · sizing loop (5) session_01G7qCujaFAzj4uRVz9Sf9L4.

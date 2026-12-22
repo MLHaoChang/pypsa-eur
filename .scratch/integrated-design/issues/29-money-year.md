@@ -10,17 +10,17 @@ Blocked by: #3066 (changes the same place in `routers/results.py`)
 
 **Goal:** A project whose plant is planned in 2030 money gets its finance step, with library costs from 2025 converted and marked.
 
-**Why:** the owner decided on 22 December: convert at the case's own capex escalation, 2 % a year, marked assumed. This replaces the refusal of 16 October 2026 (`_IC_ONE_MONEY` in `routers/results.py`). The decision is called MONEY-YEAR-1; so is one of 23 October in `docs/agents/owner-decisions.md`, about pack labels. Do not mix them up.
+**Why:** the owner decided on 22 December: convert at the case's own capex escalation, 2 % a year, marked assumed. This replaces the refusal of 16 October 2026 (`_IC_ONE_MONEY` in `routers/results.py`). Decisions MONEY-YEAR-2 and, for the yearly fixed upkeep, MONEY-YEAR-3. MONEY-YEAR-1 of 23 October is another one, about pack labels.
 
 ## Conditions
 
 1. Rate: the case's own `capex` escalation. No rate, no figure and the reason; never 0 %.
 2. Same method as `_to_base` in `services/finance/business_case.py`; no second one.
-3. Every cost whose source is in 2025 money, the hybrid plant's own wind, solar and battery included: they are 2025 values read as 2030 money today.
+3. Every cost whose source is in 2025 money: purchase costs, yearly fixed upkeep (MONEY-YEAR-3) and grid equipment, the hybrid plant's own wind, solar and battery included: they are 2025 values read as 2030 money today.
 4. A user's cost is converted only if its money year is recorded. Else it stays and says so.
 5. Each converted figure shows its original value, its year, the rate and "assumed".
 6. Converted once: a second run changes nothing. Library, project file and pack keep the original value.
-7. Before and after for all nine templates: capex, NPV, IRR. Expected on the hybrid plant: EUR 128.35 million plus about 13.4 million. The coordinator takes the table to the owner.
+7. Before and after for all nine templates: capex, NPV, IRR. Expected on the hybrid plant: EUR 128.35 million plus about 13.4 million. The owner's card named the trial NPV: from EUR 12.9 million to about -1.3 million, before grid equipment. The coordinator takes the table to the owner.
 
 ## Tests, each with a mutant that fails it
 
