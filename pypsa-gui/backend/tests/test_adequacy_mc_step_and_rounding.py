@@ -298,6 +298,17 @@ def test_level_stores_share_so_that_they_stay_level():
     assert (rest.tolist(), slope[:, 0].tolist()) == ([0.0], [0.0, 4.0, 10.0])
 
 
+def test_a_store_is_empty_within_rounding_of_its_own_size():
+    # 1e-5 MWh is rounding in a million MWh, and energy in 1 MWh.
+    one = np.ones(1)
+    for size, rest in ((1e6, 5.0), (1.0, 0.0)):
+        left, _ = M._fullest_first(
+            np.array([5.0]), np.array([[1e-5]]), np.array([[10.0]]),
+            np.array([size]), one, one,
+        )  # fmt: skip
+        assert left.tolist() == [rest]
+
+
 def test_the_time_without_supply_uses_the_stores_efficiency():
     # 20 MWh stored give 10 MWh at the load: 1 h of 3.
     assert _lost([3.0], 10.0, [(10.0, 20.0)], eff=0.5) == (2.0, 20.0)
