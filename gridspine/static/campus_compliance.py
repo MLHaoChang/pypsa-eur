@@ -103,6 +103,9 @@ from gridspine.templates.grid_codes import band_for, q_band_at
 EQUIPMENT_CLAUSE = "equipment rating (not a grid-code clause)"
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
           "pcc_power_factor")
+#: Said once where not all switch positions are calculated.
+ENTER_INTERLOCKS = ("If the plant has interlocks between switches that are not entered yet, enter them: they can rule "
+                    "out positions.")
 #: Added to the clause of the PCC checks of a normally open tie
 #: (``requirement["tie_open"]``): they are made at the tie's rating, as
 #: grid-connected operation.
@@ -708,6 +711,10 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
              f"{float(short_circuit.at[k, 'rated_ka']):g} kA, source: "
              f"{short_circuit.at[k, 'rating_source'] if 'rating_source' in short_circuit else 'not recorded'}"
              f"{_position(SimpleNamespace(**short_circuit.loc[k].to_dict()), 'ikss_max_')})")
+    # not when the positions are too many to list: that count does not read the interlocks
+    if not failing and "positions_total" in no_verdict and (
+            no_verdict["positions"] < pd.to_numeric(no_verdict["positions_total"])).any():
+        detail += f". {ENTER_INTERLOCKS}"
     rows.append(_row("switchgear", status, status, float(short_circuit.at[k, "ikss_max_ka"]),
                      float(short_circuit.at[k, "rated_ka"]), "kA", (int(short_circuit.at[k, "period"]), None),
                      "equipment rating (IEC 62271-1 peak ratio, assumed)", "assumed", detail))

@@ -285,9 +285,15 @@ def test_a_rating_from_some_positions_only_carries_a_flag(tmp_path, monkeypatch)
     run, _, rows = study(tmp_path / "b", rated(mill("A")), {0: {}})
     assert rows.at["switchgear", "status_as_is"] == "unknown"
     assert "switch positions are not calculated" in rows.at["switchgear", "detail"]
+    assert rows.at["switchgear", "detail"].count("If the plant has interlocks") == 1
     assert rows.at["switch_fault_level", "status_as_is"] == "unknown"
     flags = cs.rate_campus(run)["switchgear"]["flag"]
     assert flags.fillna("").str.contains("positions_not_calculated").all()
+    monkeypatch.setattr("gridspine.schema.switches.MAX_TRIED", 5)
+    (tmp_path / "c").mkdir()
+    _, _, many = study(tmp_path / "c", rated(mill("A")), {0: {}})
+    assert "too many to list" in many.at["switchgear", "detail"]
+    assert "interlocks" not in many.at["switchgear", "detail"]
 
 
 def at_11_kv(spec):
