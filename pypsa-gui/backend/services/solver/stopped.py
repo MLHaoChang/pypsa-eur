@@ -18,6 +18,7 @@ linearised unit commitment is an LP.
 
 from __future__ import annotations
 
+import contextlib
 import math
 
 LIMITS = ("time_limit", "iteration_limit", "terminated_by_limit")
@@ -82,27 +83,15 @@ def part_condition(condition, stopped: int, total: int, unit: str) -> str:
 
 
 class WindowJudge:
-    """``n.optimize`` for the length of PyPSA's own rolling loop, which reads
-    only the status of each window: a stopped LP window is handed to it as a
-    failure, and a stopped MIP window is counted.
+    """The judge of `judged_windows`: called as ``n.optimize``."""
 
-    PyPSA keeps the accessor as a plain attribute of the network and its loop
-    calls ``n.optimize(snapshots, ...)`` once per window."""
-
-    def __init__(self, n) -> None:
+    def __init__(self, n, accessor) -> None:
         self._n = n
+        self._accessor = accessor
         self.windows = 0
         #: ``(window, condition)``, the first window is 1.
         self.failed: list[tuple[int, str]] = []
         self.kept: list[tuple[int, str]] = []
-
-    def __enter__(self) -> WindowJudge:
-        self._accessor = self._n.optimize
-        self._n.optimize = self
-        return self
-
-    def __exit__(self, *_exc) -> None:
-        self._n.optimize = self._accessor
 
     def __getattr__(self, name):
         if name.startswith("_"):
@@ -116,3 +105,23 @@ class WindowJudge:
             kept = status in _OK
             (self.kept if kept else self.failed).append((self.windows, str(condition)))
         return status, condition
+
+
+@contextlib.contextmanager
+def judged_windows(n):
+    """A `WindowJudge` in place of ``n.optimize`` for the length of PyPSA's own
+    rolling loop, which reads only the status of each window: a stopped LP
+    window is handed to it as a failure, and a stopped MIP window is counted.
+
+    PyPSA keeps the accessor as a plain attribute of the network and its loop
+    calls ``n.optimize(snapshots, ...)`` once per window."""
+    from services.solver.link_ports import ensure_link_port_frames
+
+    ensure_link_port_frames(n)  # study harness #42; run_simulation did it already
+    accessor = n.optimize
+    judged = WindowJudge(n, accessor)
+    n.optimize = judged
+    try:
+        yield judged
+    finally:
+        n.optimize = accessor

@@ -1514,7 +1514,7 @@ def run_simulation(
                         _roll_logger = logging.getLogger("pypsa.optimization.abstract")
                         _roll_logger.addHandler(_roll_catcher)
                         try:
-                            with _stopped.WindowJudge(network) as _judged:
+                            with _stopped.judged_windows(network) as _judged:
                                 network.optimize.optimize_with_rolling_horizon(
                                     horizon=H,
                                     overlap=O,

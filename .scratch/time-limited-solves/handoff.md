@@ -34,7 +34,7 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 
 ## Done
 
-- `services/solver/stopped.py`: `judge` (an LP stop fails), `optimum_only` (any stop fails), `part_condition`, `WindowJudge`; used on every path of the main run and in the reference, binary check and island solves.
+- `services/solver/stopped.py`: `judge` (an LP stop fails), `optimum_only` (any stop fails), `part_condition`, `judged_windows`; used on every path of the main run and in the reference, binary check and island solves.
 - T6: `sweep.refuse_stopped`, used in `_solve_once` (frontier, front, contingency sweep, both loops), dtc (2), levers, redundancy and `eh_study`. dtc's figures are None on a refused solve.
 - T7: `eh_study` here; `issues/01` to `03` for baseline, `ic_sensitivity` and `bundle_chain`.
 - T8: also read `gridspine/producers/pypsa_nodal.py` (two solves): both ask for "optimal", right already.
@@ -53,5 +53,5 @@ Engine reviewer now: GK A2 (10), session_01G7qCuiTQdyXcnwu6zvHd6u. GK A2 (8) agr
 
 1. 346 suites on cca30bf0, then the `test_sizing_loop*` suites on the later head.
 2. Mutants of each changed module; survivors into the PR body.
-3. T5: once #3081 is on master, merge it. Conflicts: imports in `operational.py` and `solver_service.py` (keep both), and the rolling call: `with _operational.keep_initial_state(network), _stopped.WindowJudge(network) as _judged:`. Copy `test_stopped_solve_not_served.py.txt` to `tests/`.
+3. T5: once #3081 is on master, merge it. Conflicts: imports in `operational.py` and `solver_service.py` (keep both), and the rolling call: `with _operational.keep_initial_state(network), _stopped.judged_windows(network) as _judged:`. Copy `test_stopped_solve_not_served.py.txt` to `tests/`.
 4. `prepush.sh`, open the PR, then GK A2 (10), UX (65) session_01G7qCukLJYrwDZjpwcxh5Px and second pass (14) session_01G7qCukauPd98ULVQMoALzN.
