@@ -11,7 +11,7 @@ Order: PR 1 = E4-02 + E4-03 (GO), PR 2 = E4-01 (GO), PR 3 = E4-04 (send the plan
   1. Every step 1 h: the whole-hour count stays, bit for bit.
   2. Any other axis: a step counts only for the time after the stores can no longer cover the deficit. A deficit above the stores' power from the start counts the whole step. The finder's case gives 8 h and 80 MWh at 15 min, 1 h and 3 h.
   3. An axis of mixed steps uses rule 2 for all its steps, its 1 h steps included.
-  4. Several stores that run empty at different moments: count from the moment the remaining power falls below the deficit. If the dispatch cannot give that moment exactly, use an upper bound and say so.
+  4. (Superseded, see "Built": now exact.) Several stores that run empty at different moments: count from the moment the remaining power falls below the deficit. If the dispatch cannot give that moment exactly, use an upper bound and say so.
   5. F4 stays (30 MWh: 9 h, 90 MWh). Add 45 MWh: 7.5 h and 75 MWh at 15 min and 3 h, 8 h and 75 MWh at 1 h. Add a two-store case, checked against the same case at 1-minute steps.
   6. F5's sentence: at 1 h, LOLE counts whole hours; at other steps, the time without supply inside the step. The step length is named when it is not 1 h.
   7. The same rule in `mc_zonal.py`. The PR says which readers take a count of short steps (event count, hours per event, resolution floor, `lole_verdict`) and that each still means what it says.
@@ -45,44 +45,32 @@ Order: PR 1 = E4-02 + E4-03 (GO), PR 2 = E4-01 (GO), PR 3 = E4-04 (send the plan
 - H4. Name the statistical method at 1 and 2 events. At most 5 % wrong certificates over 300 seeds; add a fleet with storage and one with a common cause.
 - H5. Words: "no shortfall seen, up to X hours possible"; a proven result says it is proven by the table.
 
-## State of PR 1 (second hand-off, 22 December)
+## State of PR 1 (third session, 22 December)
 
-Gatekeeper: GK A2 (7), session_01G7qCum1SXEXYRsTHvfB9zh. UX: UX (63), session_01G7qCunPtuR2hUjVecTMxPV. No PR yet, no OKs.
+Gatekeeper: GK A2 (8), session_01G7qCumaEVRe3V5FvdKS6A8. UX: UX (64), session_01G7qCuiSTqehPvM8WzCxDBb.
 
 ### Built
 
-- The count of a short step: `mc._hours_without_supply` (closed form, exact for the energies `_dispatch` gives), used by `_simulate_blocks`, `_PocketRun` and `mc_zonal`. Whole-hour axes (`step_h is None`) take the old code path. In the two-area engine the hub's and the grid's batteries count together, the grid's through the Link's headroom. Hub and pocket short in one step: the longer time, since both end with the step.
-- Hand-calculated tests for one store (8 h, 9 h, 7.5 h and 8 h cases), two stores against 1-minute steps, a mixed axis, efficiency, weights, pockets (single and two-area) and hub plus grid battery. `test_adequacy_mc_step_and_rounding.py` passed as a whole file.
-- `corrected_since_study` (with `corrected_since_text`) is its own field, sent only when true; `edited_since_study` is master's again. `study_state.corrected_since`, `corrected_since_field`; `engine_revision.CORRECTED_TEXT`, `corrected_fields`; `frontend/src/utils/correctedStudy.ts`. Readers changed: `/eh_study`, `/eh_front`, the export, the review (chat reads the same), `report_freshness`, FMEA rows, workbook FMEA note and verdict line, front words, grid readiness LOLE row, provenance graph, `run_gates`, project compare; screens: Results card, reliability tile, greeting, RamSummary, SummaryTab, FMEA tab, FrontView, Expert export line (now also shown when no later solve cleared the report).
-- Left on edits only, on purpose: what reads the study's own LP solve (`study_solve`, `studyEditedReason`, the Summary's study-solve line), which the correction does not touch; and MC, loop and `front` records, which live in memory only.
-- `test_a_weak_grid_study_on_a_network_with_an_import_link_reads_current`: cause found. Its record had no revision number and its Link has outage data, so it was rightly marked as unproven. The fixture stands for a study of today's runner, so it now carries the number; the file passes.
-- A1 to A3 are built. A2's second sentence is true: PyPSA's storage balance uses `snapshot_weightings.stores` as the step's hours.
+- Rule 4, exactly: on an axis that is not whole-hour the dispatch is followed inside each step from change to change (`mc._fullest_first`, `_next_change`, `_follow_step`), in the single-bus engine, the pockets and `mc_zonal`. Every power is constant between two changes: a store empty or full, or two stores at one level. Stores at one level share so that they stay level: the limit of "fullest first" for ever shorter steps. No upper bound is needed. It replaces the closed form that kept the order fixed for a whole step (off by up to 2.0 h over 12 h with two stores).
+- Checked against the unchanged whole-hour code path on short parts (`repro/e4/step_followed_vs_short_parts.py`), 25 random cases each, one to four stores, a pocket, two areas: the worst difference is 0.02 to 0.04 h at 60 s parts and 0.003 to 0.007 h at 10 s parts, so it is the parts' error. A year of 3 h steps with 500 draws takes about 1.1 s with four stores, against 0.6 s for as many 1 h steps.
+- A 1 h axis keeps the old code path bit for bit; there the order is still fixed per hour and an hour counts whole (rules 1 and 6).
+- `corrected_since_study` (with `corrected_since_text`) is its own field, sent only when true; `edited_since_study` is master's. Readers: `/eh_study`, `/eh_front`, the export, the review, `report_freshness`, workbook verdict line, front words, grid readiness LOLE row, provenance graph, `run_gates`, project compare, and the screens.
+- Not marked in PR 1: the FMEA rows (UX (64): their figures do not change; PR 2 marks the generator outage rows). Left on edits only: what reads the study's own LP solve. MC, loop and `front` records live in memory only.
 
-### To send to GK A2 (7) (not sent)
+### UX's words (UX (63), 22 December, confirmed by UX (64))
 
-1. Random check, 150 cases of 1 to 3 stores, 12 h, against 1-minute steps (difference in LOLE h, mean / min / max). One store: 3 h and 15 min steps exact. Two stores: 3 h +0.078 / -0.085 / +2.000, 1 h +0.382 / 0 / +0.992, 15 min +0.009 / -0.003 / +0.130. Three stores: 3 h +0.152 / -0.092 / +1.367, 1 h +0.273 / -0.503 / +1.464, 15 min +0.010 / -0.014 / +0.075. EUE differs too, at 3 h by up to +2.8 (two) and +5.9 MWh (three). The cause is the dispatch order, fixed once per step, not the count: the count is exact for the energies given, but NOT an upper bound against finer steps (rule 4). Question: accept, or run steps with two or more stores in shorter parts.
-2. Readers of a count of short steps. `resolution_floor_h` is now the worth of one whole short step in one draw; a part step can leave less, so the gates that refuse below it are on the safe side. `event_hours` keeps its floor of one whole step at the heaviest weight, also on the safe side. `lole_verdict` and ELCC only compare hours. No event count or hours per event exists in the engine yet (PR 3). The text "the smallest shortfall it can show" in `eh_review` is strictly true only for whole steps.
-
-### UX (63)'s changes, 22 December 11:24 UTC (not built; they replace the proposed A1 below)
-
-- A1, equal steps: "The time steps are 3 h long. Within a step, only the time without supply counts as lost load." Steps of different length: "The time steps are up to 3 h long. Within a step, only the time without supply counts as lost load." Only when rule 4's upper bound was really used: "Where several batteries run empty at different moments, that time is an upper limit." (The count as built is not an upper bound, so this line waits for GK's ruling.) Send A1 to GK too. No line when every step is 1 h.
-- A2: not where the weights differ by design, such as the sizing loop's typical periods. Elsewhere it stands; its second sentence is checked for the LP (see Built). The code still shows it at every difference.
-- Stored MC and loop results: that sentence and its tests are dropped; say so in the PR body.
-- "Any doubt marks it" is fine with B1. A study with an import Link must not show the banner without cause; cause of the failing test: see Built. A real study from before the correction with an import Link that has outage data still shows it, since its network cannot prove it unaffected.
+- A1, equal steps: "The time steps are 3 h long. Within a step, only the time without supply counts as lost load." Different lengths: "The time steps are up to 3 h long. ..." No line when every step is 1 h. The upper-limit line is not needed: no upper bound is used.
+- A2 (solve and Monte Carlo count a step differently): not on the sizing loop's typical periods. Those networks (`reduce_year`) never reach a Monte Carlo, so nothing shows it there.
+- Stored MC and loop results: no sentence, they are not kept on disk.
 - RELIABILITY-NETWORK-1's line comes above ours.
 
-### To send to UX (63) (not sent)
+### Readers of a count of short steps (rule 7)
 
-- New A1, for the new count: "The time steps are 3 h long. When a battery runs empty during a step, only the time after that counts as lost load."
-- B1 has one form only: no stage chooses the design from the Monte Carlo, and the front of an energy-hub study cannot be applied. The words for stored MC and loop results are not needed: those records are not kept on disk.
-- Both true: the correction is shown, one line. FMEA rows are marked as well, although PR 1 does not move them (class A follows with PR 2): keep or drop.
+`resolution_floor_h` is the worth of one whole short step in one draw; a part step can leave less, so the gates that refuse below it are on the safe side. `event_hours` keeps its floor of one whole step at the heaviest weight, also safe. `lole_verdict` and ELCC only compare hours. No event count or hours per event exists yet (PR 3). "The smallest shortfall it can show" in `eh_review` is strictly true only for whole steps.
 
-### To do
+### The concentrator's 151 h and 293 h (site-types table)
 
-1. `test_eh_study_edited_since.py` and `test_lc40b_reader_stale.py` ran into a time limit of about 110 s without a failure shown: run them in the background. `test_reliability_engine_revision.py`, `test_provenance_graph_eh_study.py`, the nine changed vitest files and the type check pass.
-2. Tests still missing: the `clock` field on front, both loops, certification and evidence; `compare`, `run_gates`, `_workbook_verdict` and the workbook note with a corrected study.
-3. Benchmarks, ELCC, loop, energy-hub and root adequacy tests on the final code: `scripts/coord/affected-tests.py` from a separate worktree. `affected-tests.txt` in this branch is from the older code.
-4. Break-the-code checks, `mutants.py`, mp-code-review, release note, shots (.small.png: MC panel with A1 and A3, Expert, light; certification block with A1; Guided Results with B1 and the tile, light and dark; Expert study panel with B2), prepush, PR.
+Not E4-03 and no engine fault: its steps are 1 h. The figures are totals over the horizon (`time_basis: hours_per_horizon`), and the one-period build stands for 18 years. 293 h / 18 = 16.3 h/yr, against 17.5 expected (`repro/e4/concentrator_one_period.py`).
 
 ### Earlier findings that stay
 
