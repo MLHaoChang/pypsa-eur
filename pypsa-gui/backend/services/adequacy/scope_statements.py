@@ -115,14 +115,14 @@ def _unmarked(lk: str) -> dict:
     )
 
 
-def scope_statements(n, scope, zonal) -> list[dict]:
+def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
     """What a screening of ``n`` on ``scope`` counts: warnings first, then how
     the grid counts, storage, the Monte Carlo run and the ranking. Reads the
     network: call under the PyPSAService lock. ``zonal``: the two-area inputs,
-    else None."""
+    else None. ``left_out``: ``critical_feeders.left_out_feeders``."""
     split = scope.mode == "hub_side"
     unmarked = _unmarked_grid_links(n, set(scope.import_links))
-    out = _without_a_size(n) + _named(unmarked, _unmarked)
+    out = _without_a_size(n) + _feeders(left_out) + _named(unmarked, _unmarked)
     if not split:
         out += _named(scope.import_links, _bypassed)
     out += _named(scope.link_models, lambda m: _import_link(m, alone=not unmarked))
@@ -162,12 +162,16 @@ def scope_statements(n, scope, zonal) -> list[dict]:
     return out
 
 
+def _listed(parts: list[str]) -> str:
+    return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
+
+
 def quoted(names, most: int = _LINKS_NAMED) -> str:
     """“a”, “b” and “c”; past ``most`` names, how many more there are."""
     parts = [f"“{x}”" for x in names[:most]]
     if (k := len(names) - most) > 0:
         parts.append(f"{k} more")
-    return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
+    return _listed(parts)
 
 
 def _without_a_size(n) -> list[dict]:
@@ -190,6 +194,40 @@ def _without_a_size(n) -> list[dict]:
             f"count{'' if many else 's'} as 0 MW here. Solve again to include "
             f"{'them' if many else 'it'}.",
             *names[:_LINKS_NAMED],
+        )
+    ]
+
+
+_HOURS = {
+    "exact": "{:,.3g} h/yr",
+    "at_most": "at most {:,.3g} h/yr",
+    "no": "size not known here",
+}
+
+
+def _feeders(left_out: list[dict]) -> list[dict]:
+    """The feeders of loads that must stay on, with the hours the study adds for
+    them (``critical_feeders.left_out_feeders``)."""
+    if not left_out:
+        return []
+    parts, names = [], []
+    for e in left_out[:_LINKS_NAMED]:
+        many = len(e["feeders"]) > 1
+        hours = _HOURS[e["known"]].format(e["h_per_year"])
+        parts.append(f"{quoted(e['feeders'])}{' together' * many} ({hours})")
+        names += e["feeders"][:_LINKS_NAMED]
+    if (k := len(left_out) - _LINKS_NAMED) > 0:
+        parts.append(f"{k} more")
+    feed = (
+        "it feeds" if len(left_out) == len(left_out[0]["feeders"]) == 1 else "they feed"
+    )
+    return [
+        _statement(
+            "feeder_not_counted",
+            f"Outages of {_listed(parts)} are not counted here, although {feed} loads "
+            "that must stay on. The real shortfall is higher. The energy hub study "
+            "counts them.",
+            *names,
         )
     ]
 
@@ -228,11 +266,23 @@ def with_rounding(statements: list[dict], exact: dict) -> list[dict]:
     return [*statements[:at], said, *statements[at:]]
 
 
-def statement_texts(scope: dict | None) -> list[str]:
+# The sentences that say a figure can be wrong by more than a rounding matter.
+WARNINGS = ("no_solved_size", "feeder_not_counted", "link_unmarked", "link_bypassed")
+
+
+def warning_texts(scope: dict | None) -> list[str]:
+    """The warnings of a screening's scope, to stand right beside its figure."""
+    return [
+        s["text"] for s in (scope or {}).get("statements", ()) if s["id"] in WARNINGS
+    ]
+
+
+def statement_texts(scope: dict | None, but=()) -> list[str]:
     """The sentences of a payload's ``scope`` block, for the surfaces that
-    print them; the one about the tab's own Monte Carlo row stays on the tab."""
+    print them; the one about the tab's own Monte Carlo row stays on the tab.
+    ``but``: ids the surface already says in its own words."""
     return [
         s["text"]
         for s in (scope or {}).get("statements", ())
-        if s["id"] != "mc_differs"
+        if s["id"] not in ("mc_differs", *but)
     ]

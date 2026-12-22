@@ -1252,7 +1252,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
             return snap
-        said = scope_statements(network, scope, snap.zonal_inputs)
+        said = scope_statements(
+            network, scope, snap.zonal_inputs,
+            cf.left_out_feeders(scope.critical_feeders, snap.critical_pockets, inputs))
     snap.scope = scope.as_payload()
     if not inputs.units and snap.zonal_inputs is not None:
         # Nothing sampled on the hub side, but the grid behind a firm Link
