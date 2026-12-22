@@ -455,3 +455,12 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Finished sessions stayed in the owner's session list.** About 135 of 170 unarchived sessions were done, so the owner could not see what was building.
   - Fix: the coordinator archives a session in the turn it learns the session is finished, and every final report ends "DONE, safe to archive".
   - Lives in: coordinator "Sweep" step 2.
+- **The coordinator was replaced 13 times in about three days**, each time with an id PR, a message to every session and routines to rebind.
+  - Fix: one permanent coordinator that compacts. A capped memory file comes back through a SessionStart hook after each compaction, and a PreCompact hook tells the summary what to keep. Whatever grows lives in issue files, decisions, rulings and the board. Hook output over 10,000 characters is dropped from the context, so the file is capped at 9,000.
+  - Lives in: coordinator "Compaction" and `RECOVERY.md`, `.claude/hooks/coordinator-now.sh`, `context-guard.sh`.
+- **26 of 121 merges changed only the id file, and shared reviewers reached 300k within minutes.**
+  - Fix: fixed role titles, looked up when sending; one reviewer per PR.
+  - Lives in: coordinator "Reviewers", steward "Messages to the coordinator".
+- **Sessions were archived without a check for unpushed work.**
+  - Fix: `cleanup.py` names a session as safe only when its record says `unpushed_work: false`.
+  - Lives in: `scripts/coord/cleanup.py`, coordinator "Sweep" step 2.

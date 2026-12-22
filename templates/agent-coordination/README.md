@@ -31,7 +31,7 @@ The coordinator skill holds the steps, under "Bootstrap" and "Taking on tasks".
 | `.claude/hooks/context-guard.sh`, `test-context-guard.sh` | PostToolUse hook: tells the agent to write its hand-off note once context passes 200k (300k when `~/.claude-coordinator` exists), then every +20k |
 | `.claude/hooks/block-dangerous-git.sh`, `test-block-dangerous-git.sh` | PreToolUse hook on Bash: allows a normal `git push`, blocks force-push, a coordinator push that creates a remote branch other than its own (`~/.claude-coordinator`), `reset --hard`, `rebase`, `commit --amend`, `filter-branch`/`filter-repo`, `clean -f`, `branch -D`; with its matcher tests |
 | `docs/agents/roles.md` | The one place for the gatekeeper's session id, the dashboard link, the routine id and the template home |
-| `docs/agents/coordinator.md` | The current coordinator session id, which changes when the coordinator rotates |
+| `docs/agents/coordinator.md` | The coordinator's session id; it changes only when a lost coordinator is replaced |
 | `docs/agents/owner-decisions.md` | The owner's decisions, one row each; the coordinator appends, briefs cite a row |
 | `docs/agents/review-gk.md`, `review-ux.md` | Each reviewer's standing rules, so hand-off notes carry only live state |
 | `docs/agents/session-brief.md` | The first message the coordinator sends each new session |

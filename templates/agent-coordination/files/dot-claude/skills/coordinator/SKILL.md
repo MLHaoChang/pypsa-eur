@@ -65,9 +65,8 @@ Done when every package is running, queued with a named reason, or merged.
 1. **Notifications.** Call `ReadNotifications` until it reports 0 remaining; act on or log each one.
 2. **Sessions.** Have a Haiku subagent ([Tool hygiene](#tool-hygiene)) save the `list_sessions` output and return the `python3 scripts/coord/sessions.py <file>` summary.
    - A session waiting on an `AskUserQuestion` in its own window: fetch the question and bring it to the owner as options.
-   - Check [Rotation](#rotation)'s trigger.
    - A session flagged `ROTATE` (over 300k context): ask it for its hand-off note (steward's Rotation), `archive_session` it and open the rest fresh from the note.
-   - **Clean up.** Archive every session that is no longer needed, in the same turn you learn it is finished: its hand-off is read, nothing is unpushed, its last PR is merged or closed (or handed to you), and no successor or reviewer waits on it. Retired reviewers and coordinators count once their successor confirms. Never archive a running session, a held one with queued work, or one with an unanswered question. Every session ends its final report with "DONE, safe to archive". The session list then shows only what is building, landing, reviewing or held, and an archived session's row leaves the board.
+   - **Clean up.** Archive a finished session in the turn you learn it is finished; the list then shows only what is building, landing, reviewing or held. `python3 scripts/coord/cleanup.py <saved list> --board <board.json>` names the candidates. Save each one's `get_session` to a directory, rerun with `--details <dir>`, and archive the `ARCHIVE` lines whose hand-off you have read. A `CHECK` line stays until its reason is cleared: ask the session to push. Then drop the board rows.
    - Done when every live session is on the sessions board with its current state, and every unarchived session is a live one.
 3. **Merge pass.** Run [Merging](#merging) on every PR the state log lists as pending.
    Done when each one is merged or has a named blocker in the log.
@@ -87,28 +86,18 @@ Every wake re-reads the whole context, so fewer wakes cost less.
 - With no live session, `update_trigger` the routine to `enabled: false`. The next `create_session` re-enables it.
 - A routine created with `create_new_session_on_fire` starts without the repo and without the session tools, so the sweep stays in this session.
 
-## Rotation
+## Compaction
 
-A long context is this session's largest cost. Rotate to a fresh coordinator when `get_session` (no id) shows `context_usage.used_tokens` above 300k (owner decision COORD-CTX-1), or once a day, whichever comes first. The scratchpad is per session, so the new coordinator gets the state as content, not as files.
+This session is permanent: it is never handed over for a long context. Its title is `★ Coordinator`, with no version number, and no other session carries that title or the star. Its context compacts by itself, and the summary loses detail, so its memory is a file:
 
-1. **Brief.** Write a coordinator brief at the top of the state log (`## Coordinator brief`, with [Time](#time)'s stamp). It holds live state only; the standing rules are in this skill, which the new coordinator reads:
-   - the master SHA, from `git rev-parse origin/master` as you write;
-   - pending PRs, each with its head SHA and the gatekeeper's OK for that SHA;
-   - live sessions, each with its id and package;
-   - owner decisions not yet in `docs/agents/owner-decisions.md`, in the owner's words;
-   - open owner questions;
-   - each dashboard's link and its datasets' last `ArtifactData` `if_version`, and the routine's trigger id.
-2. **Upload the state.** Refresh the board ([Dashboard](#dashboard)), so the published `board.json` holds every local edit. Upload `coordinator-state.md` too (Artifact `publish`, `asset: true`, `url` the board) and record its id in the board's `ArtifactData` doc `state/coordinator` (`{state_asset, at, by}`). The successor downloads both files rather than retyping the brief or replaying board edits.
-3. **Create.** `create_session` the new coordinator on this session's model, with a prompt that carries the state asset id, the open owner questions and this text: "You are the coordinator for {{REPO}}. Read `.claude/skills/coordinator/SKILL.md`. First, download the state file (Artifact `read`, `url` the board, `path` the state asset id) to `coordinator-state.md` in your scratchpad and `board/board.json` from `datasets/board`'s `source.url`, put your own id (`get_session`) in `docs/agents/coordinator.md` through a PR of its own that changes that one file only (never bundled with status or issue edits), opened and merged in the same sweep: docs-only PRs skip the backend shards, so it lands in minutes while every other session still messages the dead id, and `send_message` me when both files are saved."
-   The new coordinator writes its session branch to `~/.claude-coordinator` (see the top of this skill).
-   The new coordinator also runs Artifact `open` on each dashboard in [Dashboard](#dashboard). The app lists only the artifacts a session has published or opened, so without it the owner's panel shows no dashboard after a rotation.
-4. **Hand over the routines.** The new coordinator recreates and rebinds both routines (the sweep and the dashboard refresh) itself, with no owner step: `get_trigger` each old one, `create_trigger` a copy with the same name, cron and prompt (`initiation: human_request`), then `update_trigger` the old one to `enabled: false`. If a `create_trigger` is refused, tell the owner which routine still points at the old session.
-5. **Tell the sessions.** `send_message` the new id to every live session, builders and reviewers included, not only those that send you work. A reviewer's rotation is the same one-file `docs/agents/coordinator.md` PR, merged in the same sweep, before its new id is sent. When a reviewer or builder rotates, send its new id to the sessions that send it work. Status sweeps go in a separate docs PR.
-6. **Archive** this session once the new coordinator confirms the brief is saved and the id PR is merged, not before. Until then it stays live and relays anything that reaches it to the new coordinator.
+- **`~/.claude-coordinator-now.md`** holds live state only, at most 9,000 characters: who I am, owner rules not on master yet and open questions (in the owner's words), work the owner stopped, open PRs with head SHAs and missing verdicts, the queue, routine and dashboard ids. Rewrite it with each event; never append. `.claude/hooks/coordinator-now.sh` puts it back into the context after every compaction and tells the summary what to keep.
+- **Whatever grows lives elsewhere**, and the file points at it: follow-ups and hand-off plans as issue files in `.scratch/` (the same day), decisions in `docs/agents/owner-decisions.md`, rulings in `docs/agents/review-*.md`, sessions and merged PRs on the board, history in the state log. When the file nears its limit, move something out; the limit stays.
+- **Upload** it and the state log to the board (Artifact `publish`, `asset: true`; ids in the board's `ArtifactData` doc `state/coordinator`) with every dashboard refresh, and when the context-guard hook says so. The home directory goes with the container.
+- **After a compaction**, check the file against GitHub and the session list before acting on it: the sources win.
 
-When this coordinator's children would hit the session-chain depth limit, the owner starts the successor at depth 0.
+Done when a reader with only that file could name every open PR, what each waits on, and every open owner question.
 
-Done when the routine fires into the new session, every live session has the new id, and `docs/agents/coordinator.md` on `{{BASE_BRANCH}}` holds it and the old coordinator is archived.
+If this session is lost (its container cannot start, or the owner asks for a new one), follow [`RECOVERY.md`](RECOVERY.md).
 
 ## Deciding or asking
 
@@ -149,6 +138,17 @@ Build the brief with `python3 scripts/coord/brief.py` (`--help`; template `docs/
 Never tell a session to disregard an auto-mode or classifier flag; it sends the coordinator a `PERMISSION` message. A builder with uncommitted helper scripts pushes them before you archive it.
 
 When a package's last PR merges, read the session's hand-off note, `archive_session` it, and open the next package fresh from that note. That keeps context short. Every tool call re-reads the whole context, so a long-lived session costs more than its model tier saves.
+
+## Reviewers
+
+Each PR gets its own reviewers, archived when it merges. A reviewer never takes a second PR, so none hits the context limit and reviews run in parallel.
+
+- **Open** a gated package's gatekeeper with its builder, so the plan and the PR get the same reader. Open the others the PR needs (UX, security, second pass) when the builder sends `review <pr>: <kinds>`. One session gives one kind of verdict: the second pass stays independent of the gatekeeper.
+- **Title** `Review · <GK|UX|Security|Second pass> — <package>`, tag `team:review`. The builder's brief names the gatekeeper's title. A session finds another by title: `send_message` with `session_name` returns its id and sends nothing; a second call with that id sends. The lookup covers only the newest live sessions, so archive a finished one at once.
+- **Brief** it with the PR or plan, the review file for its area (`docs/agents/review-*.md`) and any verdict already on the PR. It hands standing rulings to you as it finds them, since it will not be there later.
+- **Archive** it when the PR merges or closes.
+
+Done when every open PR has a live reviewer for each verdict it still needs, and no reviewer has a merged PR.
 
 ## Merging
 

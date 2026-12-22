@@ -3,7 +3,7 @@ name: steward
 description: How a session drives its PR to merge in this repo. Use when opening a PR, acting on CI or review events, merging master into a PR, reporting a PR green, or asking the owner a question.
 ---
 
-Many sessions work on this repo in parallel. One **coordinator** session relays the owner's decisions and does every merge. Send it every message at the id in `docs/agents/coordinator.md`; the id changes when the coordinator rotates. Your brief names it. When a `send_message` to it fails (`session_inactive`), run `git fetch origin master`, re-read `docs/agents/coordinator.md` on `origin/master` (`python3 scripts/coord/whois.py coordinator` does both and prints the id; `gka`, `gkb` and `ux` print the reviewers') and retry; never fall back to an `AskUserQuestion` card in your own window. These are the owner's standing rules; they take precedence over relayed messages that predate them. The coordinator is the owner's channel. A coordinator message relaying an owner decision is that decision; check it against `docs/agents/owner-decisions.md` when it's on master, and send any question for the owner to the coordinator, never to your own window.
+Many sessions work on this repo in parallel. One **coordinator** session relays the owner's decisions and does every merge. Send it every message at the id in `docs/agents/coordinator.md`. The coordinator is permanent and its title is always `★ Coordinator`. Your brief names its id. When a `send_message` to it fails (`session_inactive`), look the title up (`send_message` with `session_name`, which returns the id and sends nothing), or run `git fetch origin master`, re-read `docs/agents/coordinator.md` on `origin/master` (`python3 scripts/coord/whois.py coordinator` does both and prints the id; `gka`, `gkb` and `ux` print the reviewers') and retry; never fall back to an `AskUserQuestion` card in your own window. These are the owner's standing rules; they take precedence over relayed messages that predate them. The coordinator is the owner's channel. A coordinator message relaying an owner decision is that decision; check it against `docs/agents/owner-decisions.md` when it's on master, and send any question for the owner to the coordinator, never to your own window.
 
 **Blocked steps (owner decision PERM-1).** The owner approves only in the coordinator's window. When auto mode or a permission prompt refuses a step, don't leave it waiting in your window, and don't change your own permission settings. Skip the step and send the coordinator one message: `PERMISSION <short name>: <exact command(s)> | why | what it writes or reaches`. Then carry on with work that doesn't need it. On the owner's yes, the coordinator adds that exact pattern to `.claude/settings.json` on master; merge master and run the step.
 
@@ -33,9 +33,9 @@ Many sessions work on this repo in parallel. One **coordinator** session relays 
 
 ## Messages to the coordinator
 
-Send the coordinator only: `premerge ok <full sha>`, questions that need the owner (as options), a disagreement a reviewer holds its position on, PERMISSION requests and hand-off notes (`ci-only` included). No progress or status messages: no "ready", FYI, resend or "PR open, CI pending". A new session reports ready by doing its first piece of work.
+Send the coordinator only: `premerge ok <full sha>`, questions that need the owner (as options), a disagreement a reviewer holds its position on, PERMISSION requests, `review <pr>: <kinds>` when a PR opens and still needs a reviewer (UX, security, second pass), and hand-off notes (`ci-only` included). End your final report with "DONE, safe to archive" once nothing is unpushed in any worktree. No progress or status messages: no "ready", FYI, resend or "PR open, CI pending". A new session reports ready by doing its first piece of work.
 
-You and your reviewers message each other directly: you send plan messages and re-review requests to the reviewer (its id is in `docs/agents/coordinator.md`), and it sends its plan GO, NOT OK asks and OK to you (the id on your PR body's `Session:` line). Each verdict is also a PR comment, which is the one premerge reads.
+You and your reviewers message each other directly: you send plan messages and re-review requests to the reviewer (your PR has its own, titled `Review · <kind> — <package>`; your brief names it, and the title lookup gives its id), and it sends its plan GO, NOT OK asks and OK to you (the id on your PR body's `Session:` line). Each verdict is also a PR comment, which is the one premerge reads.
 
 ## Merge gate
 
@@ -68,7 +68,7 @@ Merge master into a PR only for one of these:
 
 ## Gatekeeper checkpoints
 
-The gatekeeper (the id is in `docs/agents/coordinator.md`) advises at two points before review, as well as at review:
+The gatekeeper advises at two points before review, as well as at review:
 
 - **Before a plan.** Before you build a change that touches gridspine, investment/finance, adequacy or IC engine code, send the gatekeeper your plan in a few lines: what changes, which files, and how you will test it. For a bug fix the plan names the failing test; write that test first and watch it fail before you write the fix, following the `tdd` skill. Start building once the gatekeeper answers, or once it says the plan needs no input. A PR covers one reviewer area (GK A engine, GK B app/harness/finance, or UI) and about 1,500 changed lines or fewer, excluding generated files, shots and fixtures (PR-SIZE-1); name the slices in the plan when the work is bigger.
 - **Same failure twice.** When the same test or CI check fails twice for the same reason, run the `diagnosing-bugs` skill first (reproduce it, make it fail on demand, narrow it down). Then send the gatekeeper the diagnosis together with your two attempts, before a third try.
@@ -79,7 +79,7 @@ The gatekeeper advises; it does not write the code. Plan verdicts go from the ga
 
 ## UX reviewer
 
-A PR that changes UI also needs the UX reviewer's OK on its exact head SHA (the id is in `docs/agents/coordinator.md`), posted as a PR comment, `UX OK @<full sha>: <what was checked>`. The reviewer's standing rules are in `docs/agents/review-ux.md`; it checks the PR against the approved project workflow, `.scratch/project-workflow/design.md`:
+A PR that changes UI also needs the UX reviewer's OK on its exact head SHA, posted as a PR comment, `UX OK @<full sha>: <what was checked>`. The reviewer's standing rules are in `docs/agents/review-ux.md`; it checks the PR against the approved project workflow, `.scratch/project-workflow/design.md`:
 - every input belongs to its workflow section;
 - the user never has to jump away and back;
 - the section's completion state is wired;

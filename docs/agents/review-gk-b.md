@@ -165,3 +165,8 @@ The rulings recorded 2026-11-26 to 2026-12-09 (GK B (71) to GK B (85)) are in [`
 - `monkeypatch.undo()` also undoes fixtures' patches. Restore single patches by hand or with `monkeypatch.context()` (#3025).
 - Scope parts built with `str()` are checked as named: not None, not empty, not "None" (#3025, Security).
 - A displayed-data digest covers, by content hash, every file the view's served parts read, through helpers included. A file or folder read in the digest never gives a 500: missing reads as absent (the digest moves, so 409), any other `OSError` reads as unreadable. Each case gets a route-status test (#3021).
+- A test for an unreadable switch makes only that read fail. Failing every read lets a sibling refuse instead, so the mutant survives.
+- A finish that writes a derived record re-checks under the lock that the record is still the one the run started from. Otherwise it writes nothing and the verdict says "superseded".
+- A guard-busy or unreadable binding reads "could not check", distinct from stale. Only a mismatch or a content guard reads stale. The broad except logs the traceback.
+- A URL whose host is judged by an allow-list returns None for any backslash or userinfo.
+- A gate tuple fails closed: an unreadable gate part is never 204, whatever its siblings are.

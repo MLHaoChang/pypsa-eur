@@ -49,7 +49,7 @@ go s2 "$t"; check "another session warns on its own" "Context at 320k" "$out" $c
 
 : >"$HOME/.claude-coordinator"
 transcript "$t" 10 250000 55000            # 305010
-go s3 "$t"; check "coordinator limit is 300k" "Context at 305k (limit 300k)" "$out" $code
+go s3 "$t"; check "the coordinator saves its state, no hand-off" "Context at 305k: this session stays" "$out" $code
 rm "$HOME/.claude-coordinator"
 
 # Fail open.
