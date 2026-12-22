@@ -1,0 +1,91 @@
+125 mutants on 326 changed lines of gridspine/handoff/emt_playback.py
+KILLED    gridspine/handoff/emt_playback.py:75  raise ContractError(f'EMT playback: window {window}: {field}: {why}') → pass  [tests/gridspine/test_emt_playback.py::test_a_window_that_needs_too_long_a_block_is_refused]
+KILLED    gridspine/handoff/emt_playback.py:277  if not playback.windows: → if not not playback.windows:  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+KILLED    gridspine/handoff/emt_playback.py:277  if not playback.windows: → if False:  [tests/gridspine/test_emt_playback.py::test_a_playback_without_a_window_adds_one_row_and_no_file]
+KILLED    gridspine/handoff/emt_playback.py:283  if len(loads) != 1: → if not len(loads) != 1:  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+KILLED    gridspine/handoff/emt_playback.py:324  frame = frame.rename(columns={c: header(c) for c in _NUM}) → pass  [tests/gridspine/test_emt_playback.py::test_an_unsmoothed_window_leaves_poc_and_battery_empty_and_lists_why]
+ERROR     gridspine/handoff/emt_playback.py:98  if isinstance(i, bool) or not isinstance(i, int) or i < 0: → if not (isinstance(i, bool) or not isinstance(i, int) or i < 0):
+ERROR     gridspine/handoff/emt_playback.py:103  if not (_finite(self.resolution_s) and self.resolution_s > 0): → if not not (_finite(self.resolution_s) and self.resolution_s > 0):
+ERROR     gridspine/handoff/emt_playback.py:105  if (self.poc_mw is None) != (self.bess_mw is None): → if not (self.poc_mw is None) != (self.bess_mw is None):
+ERROR     gridspine/handoff/emt_playback.py:107  if self.smoothed == bool(self.source_reason): → if not self.smoothed == bool(self.source_reason):
+ERROR     gridspine/handoff/emt_playback.py:125  if not (isinstance(focus, tuple | list) and len(focus) == 2 and all(map(_finite, focus)) and (0 <= focus[0] < focus[1] <= self.samples * self.resolution_s + 1e-06)): → if not not (isinstance(focus, tuple | list) and len(focus) == 2 and all(map(_finite, focus)) and (0 <= focus[0] < focus[1] <= self.samples * self.resolution_s + 1e-06)):
+SURVIVED  gridspine/handoff/emt_playback.py:168  end = min(max(end, first + 1), self.samples) → pass
+KILLED    gridspine/handoff/emt_playback.py:169  if end - first > MAX_SAMPLES: → if not end - first > MAX_SAMPLES:  [tests/gridspine/test_emt_playback.py::test_an_averaged_window_writes_the_original_samples_of_its_event]
+KILLED    gridspine/handoff/emt_playback.py:176  if field not in self.values: → if not field not in self.values:  [tests/gridspine/test_emt_playback.py::test_an_unsmoothed_window_leaves_poc_and_battery_empty_and_lists_why]
+KILLED    gridspine/handoff/emt_playback.py:176  if field not in self.values: → if False:  [tests/gridspine/test_emt_playback.py::test_an_unsmoothed_window_leaves_poc_and_battery_empty_and_lists_why]
+KILLED    gridspine/handoff/emt_playback.py:192  if self.block == 1: → if not self.block == 1:  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+KILLED    gridspine/handoff/emt_playback.py:192  if self.block == 1: → if False:  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+KILLED    gridspine/handoff/emt_playback.py:227  if bool(self.windows) == bool(self.reason): → if not bool(self.windows) == bool(self.reason):  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+KILLED    gridspine/handoff/emt_playback.py:227  if bool(self.windows) == bool(self.reason): → if False:  [tests/gridspine/test_emt_playback.py::test_a_malformed_playback_is_refused[kw0-either]
+KILLED    gridspine/handoff/emt_playback.py:231  if [w.index for w in self.windows] != list(range(len(self.windows))): → if not [w.index for w in self.windows] != list(range(len(self.windows))):  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+KILLED    gridspine/handoff/emt_playback.py:231  if [w.index for w in self.windows] != list(range(len(self.windows))): → if False:  [tests/gridspine/test_emt_playback.py::test_a_malformed_playback_is_refused[kw2-numbered]]
+KILLED    gridspine/handoff/emt_playback.py:253  isinstance(v, int | float) and (not isinstance(v, bool)) and math.isfinite(v) → isinstance(v, int | float) or not isinstance(v, bool) or math.isfinite(v)  [tests/gridspine/test_emt_playback.py::test_a_malformed_window_is_refused_by_field[kw6-resolution_s]]
+SURVIVED  gridspine/handoff/emt_playback.py:253  isinstance(v, int | float) and (not isinstance(v, bool)) and math.isfinite(v) → not isinstance(v, bool) and math.isfinite(v)
+KILLED    gridspine/handoff/emt_playback.py:253  isinstance(v, int | float) and (not isinstance(v, bool)) and math.isfinite(v) → isinstance(v, int | float) and math.isfinite(v)  [tests/gridspine/test_emt_playback.py::test_a_malformed_window_is_refused_by_field[kw6-resolution_s]]
+SURVIVED  gridspine/handoff/emt_playback.py:253  isinstance(v, int | float) and (not isinstance(v, bool)) and math.isfinite(v) → isinstance(v, int | float) and (not isinstance(v, bool))
+KILLED    gridspine/handoff/emt_playback.py:283  len(loads) != 1 → len(loads) == 1  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+KILLED    gridspine/handoff/emt_playback.py:290  if not w.smoothed: → if not not w.smoothed:  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+KILLED    gridspine/handoff/emt_playback.py:98  isinstance(i, bool) or not isinstance(i, int) or i < 0 → isinstance(i, bool) and (not isinstance(i, int)) and (i < 0)  [tests/gridspine/test_emt_playback.py::test_a_malformed_window_is_refused_by_field[kw0-index]]
+KILLED    gridspine/handoff/emt_playback.py:98  isinstance(i, bool) or not isinstance(i, int) or i < 0 → not isinstance(i, int) or i < 0  [tests/gridspine/test_emt_playback.py::test_a_malformed_window_is_refused_by_field[kw1-index]]
+SURVIVED  gridspine/handoff/emt_playback.py:98  isinstance(i, bool) or not isinstance(i, int) or i < 0 → isinstance(i, bool) or i < 0
+KILLED    gridspine/handoff/emt_playback.py:98  isinstance(i, bool) or not isinstance(i, int) or i < 0 → isinstance(i, bool) or not isinstance(i, int)  [tests/gridspine/test_emt_playback.py::test_a_malformed_window_is_refused_by_field[kw0-index]]
+ERROR     gridspine/handoff/emt_playback.py:101  if not isinstance(getattr(self, field), str) or not getattr(self, field): → if not (not isinstance(getattr(self, field), str) or not getattr(self, field)):
+ERROR     gridspine/handoff/emt_playback.py:105  (self.poc_mw is None) != (self.bess_mw is None) → (self.poc_mw is None) == (self.bess_mw is None)
+ERROR     gridspine/handoff/emt_playback.py:107  self.smoothed == bool(self.source_reason) → self.smoothed != bool(self.source_reason)
+ERROR     gridspine/handoff/emt_playback.py:113  if text is None and field != 'load_mw': → if not (text is None and field != 'load_mw'):
+ERROR     gridspine/handoff/emt_playback.py:113  if text is None and field != 'load_mw': → if False:
+ERROR     gridspine/handoff/emt_playback.py:115  if not text or len(text) != len(self.load_mw): → if not (not text or len(text) != len(self.load_mw)):
+ERROR     gridspine/handoff/emt_playback.py:122  if not (plain and all((math.isfinite(float(v)) for v in text))): → if not not (plain and all((math.isfinite(float(v)) for v in text))):
+ERROR     gridspine/handoff/emt_playback.py:136  self.bess_mw is not None → self.bess_mw is None
+KILLED    gridspine/handoff/emt_playback.py:155  if self.samples % k == 0: → if not self.samples % k == 0:  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+ERROR     gridspine/handoff/emt_playback.py:155  if self.samples % k == 0: → if False:
+SURVIVED  gridspine/handoff/emt_playback.py:169  end - first > MAX_SAMPLES → end - first >= MAX_SAMPLES
+KILLED    gridspine/handoff/emt_playback.py:169  end - first > MAX_SAMPLES → end - first <= MAX_SAMPLES  [tests/gridspine/test_emt_playback.py::test_an_averaged_window_writes_the_original_samples_of_its_event]
+KILLED    gridspine/handoff/emt_playback.py:176  field not in self.values → field in self.values  [tests/gridspine/test_emt_playback.py::test_an_unsmoothed_window_leaves_poc_and_battery_empty_and_lists_why]
+KILLED    gridspine/handoff/emt_playback.py:192  self.block == 1 → self.block != 1  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+KILLED    gridspine/handoff/emt_playback.py:227  bool(self.windows) == bool(self.reason) → bool(self.windows) != bool(self.reason)  [tests/gridspine/test_emt_playback.py::test_a_smoothed_window_is_written_sample_for_sample_in_the_callers_text]
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/362505818273/scratchpad/m1/scripts/coord/mutants.py", line 411, in main
+    status, first = run_target(
+                    ^^^^^^^^^^^
+  File "/tmp/claude-0/s/362505818273/scratchpad/m1/scripts/coord/mutants.py", line 332, in run_target
+    out, _ = proc.communicate(timeout=timeout)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2115, in _communicate
+    ready = selector.select(timeout)
+            ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/selectors.py", line 415, in select
+    fd_event_list = self._selector.poll(timeout)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/362505818273/scratchpad/m1/scripts/coord/mutants.py", line 401, in <lambda>
+    s: signal.signal(s, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/362505818273/scratchpad/m1/scripts/coord/mutants.py", line 401, in <genexpr>
+    s: signal.signal(s, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/362505818273/scratchpad/m1/scripts/coord/mutants.py", line 416, in main
+    shutil.copyfile(bak, src)
+  File "/usr/lib/python3.12/shutil.py", line 260, in copyfile
+    with open(src, 'rb') as fsrc:
+         ^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/claude-0/s/362505818273/scratchpad/m1/gridspine/handoff/emt_playback.py.mutants.bak'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/362505818273/scratchpad/m1/scripts/coord/mutants.py", line 449, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/tmp/claude-0/s/362505818273/scratchpad/m1/scripts/coord/mutants.py", line 429, in main
+    shutil.copyfile(bak, src)
+  File "/usr/lib/python3.12/shutil.py", line 260, in copyfile
+    with open(src, 'rb') as fsrc:
+         ^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/claude-0/s/362505818273/scratchpad/m1/gridspine/handoff/emt_playback.py.mutants.bak'
