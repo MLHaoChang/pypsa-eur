@@ -785,7 +785,9 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     from services.dc_layout import LAYOUT_USED_FILE
 
     run = Path(run_dir)
-    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"]
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    cs.refuse_switches(spec, __name__)
+    spec = spec["campus"]
     kept = run / RATINGS_LIBRARY_FILE
     lib = load_asset_library(kept if kept.is_file() else library_path)
     filters, filter_assumptions = _filters(run)

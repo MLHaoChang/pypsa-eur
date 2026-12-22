@@ -1933,6 +1933,21 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
     return text, skipped
 
 
+def _refuse_dropping_switches(path: Path) -> None:
+    """Refuse a new draft over a campus file with switches or interlocks: the
+    draft writes neither, so they would be lost without a word."""
+    if not path.is_file():
+        return
+    try:
+        campus = yaml.safe_load(path.read_text())["campus"]
+        found = [key for key in ("switches", "interlocks") if campus.get(key)]
+    except (yaml.YAMLError, KeyError, TypeError, AttributeError):
+        return                                # unreadable: replaced, as before
+    if found:
+        raise HTTPException(status_code=422, detail=f"The campus file has {' and '.join(found)}, which a new draft would "
+                            "delete. Copy them, take them out of the file and save it, then draft again and add them back.")
+
+
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     """``planned_draft`` plus the layout it drafted from (None: lumped)."""
     from services import dc_layout
@@ -1944,6 +1959,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     d = project_registry.project_dir(project) / SUBDIR
     if (d / CAMPUS_FILE).is_file() and not overwrite:
         raise HTTPException(status_code=409, detail="a campus file already exists; draft again with overwrite to replace your edits")
+    _refuse_dropping_switches(d / CAMPUS_FILE)
     with _netcdf_lock():
         try:
             island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)

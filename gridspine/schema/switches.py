@@ -58,7 +58,7 @@ from itertools import combinations, product
 from typing import NamedTuple
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.island import SOURCES
+from gridspine.schema.island import GFM_CONTROLS, SOURCES
 from gridspine.schema.network import MAX_NAME_LEN, NAME_CHARSET
 
 TWO_ENDED = ("bus_coupler", "tie")
@@ -66,6 +66,13 @@ TRANSFER = "transfer_switch"
 KINDS = (*TWO_ENDED, TRANSFER)
 CONTROLS = ("remote", "manual")
 OPEN, CLOSED = "open", "closed"
+
+#: The keys of a campus file that this module reads.
+BLOCKS = ("switches", "interlocks")
+#: The modules that read a campus with switches correctly. ``refuse_switches``
+#: refuses such a campus for every other reader. A module is added here by the
+#: change that teaches it switches, with a test of an open and a closed one.
+SWITCH_READERS = frozenset({"gridspine.static.switches"})
 
 #: Counts a file may reach. Checked before anything is read by name.
 MAX_SWITCHES, MAX_INTERLOCKS, MAX_MEMBERS = 64, 32, 32
@@ -118,6 +125,15 @@ _NUMBERS = {
 }
 #: The smallest value other than 0: below it, products of two fields lose all meaning.
 _SMALLEST = 1e-9
+#: The same for a load's interruption fields (``check_load_interruption``).
+_LOAD_NUMBERS = {
+    "ride_through_s": (86_400.0, True),
+    "restart_time_h": (8_760.0, True),
+}
+#: The field of a battery that says it takes over without a gap.
+TAKES_OVER = "takes_over_without_gap"
+#: ``{unit kind: the interruption fields it may have}``.
+INTERRUPTION_FIELDS = {"load": tuple(_LOAD_NUMBERS), "bess": (TAKES_OVER,)}
 _ENDS = {
     **dict.fromkeys(TWO_ENDED, ("from_bus", "to_bus")),
     TRANSFER: ("load_bus", "source_buses"),
@@ -172,6 +188,23 @@ def _short(v) -> str:
     except ValueError:  # an int too long for Python to print
         return f"a very large {type(v).__name__}"
     return text if len(text) <= _SHOWN else f"{text[:_SHOWN]}..."
+
+
+def refuse_switches(spec, reader) -> None:
+    """
+    The one gate: a campus description ``spec`` with switches or interlocks is
+    refused by name unless ``reader``, a module name, is in ``SWITCH_READERS``.
+    An empty block counts as none.
+    """
+    block = spec.get("campus") if isinstance(spec, dict) else None
+    if not isinstance(block, dict):
+        return
+    found = [key for key in BLOCKS if block.get(key)]
+    if found and reader not in SWITCH_READERS:
+        raise ContractError(
+            f"campus: {' and '.join(found)} are not supported here yet: this step would read every switch as "
+            "missing and give a wrong result. Take them out of the campus file"
+        )
 
 
 def _name(where, v):
@@ -234,7 +267,7 @@ def _number(where, field, entry) -> dict:
         raise ContractError(
             f"{where} has unknown source {_short(source)}; allowed {', '.join(sorted(SOURCES))}"
         )
-    top, zero = _NUMBERS[field]
+    top, zero = (_NUMBERS | _LOAD_NUMBERS)[field]
     if (
         isinstance(v, bool)
         or not isinstance(v, (int, float))
@@ -425,9 +458,51 @@ def check_switching(
     return out
 
 
+def check_load_interruption(where, kind, spec, control) -> dict:
+    """
+    The interruption fields of one unit, checked: for a load ``ride_through_s``
+    (the longest interruption it survives) and ``restart_time_h``, each
+    ``{value, source, note}`` or None when not entered, never a stored default;
+    for a battery ``takes_over_without_gap``, False when not entered. True needs
+    ``control``, the control of the unit's island block, to be grid-forming.
+    Empty for every other kind.
+    """
+    if kind == "load":
+        return {
+            f: _number(where, f, spec[f]) if f in spec else None for f in _LOAD_NUMBERS
+        }
+    if kind != "bess":
+        return {}
+    takes = spec.get(TAKES_OVER, False)
+    if not isinstance(takes, bool):
+        raise ContractError(
+            f"{where}.{TAKES_OVER} must be true or false, got {_short(takes)}"
+        )
+    if takes and control not in GFM_CONTROLS:
+        raise ContractError(
+            f"{where}.{TAKES_OVER}: only a battery with grid-forming control carries a load without a "
+            f"gap; its island block needs one of {', '.join(sorted(GFM_CONTROLS))}, got {_short(control)}"
+        )
+    return {TAKES_OVER: takes}
+
+
 def positions_of(row) -> tuple:
     """Every position of one switch."""
     return (*row["source_buses"], OPEN) if row["kind"] == TRANSFER else (OPEN, CLOSED)
+
+
+def contacts(name, row) -> tuple:
+    """
+    ``(contact name, bus, other bus, the position that closes it)`` for each
+    contact of a switch. A transfer switch has two, ``name~1`` and ``name~2``,
+    and no position closes both.
+    """
+    if row["kind"] == TRANSFER:
+        return tuple(
+            (f"{name}~{i}", source, row["load_bus"], source)
+            for i, source in enumerate(row["source_buses"], 1)
+        )
+    return ((name, row["from_bus"], row["to_bus"], CLOSED),)
 
 
 def _out(campus, out) -> frozenset:
