@@ -202,8 +202,9 @@ def test_a_link_that_runs_only_backwards_adds_nothing_forwards(series):
 def test_a_link_out_of_service_or_never_built_is_not_part_of_the_cable(off):
     n = plant()
     n.links.loc["grid_import", off] = 0
-    (cable,) = draft_campus(n).spec["campus"]["cables"].values()
+    ((name, cable),) = draft_campus(n).spec["campus"]["cables"].items()
     assert links_of(cable) == ("grid_export",) and cable["pypsa_name"] == "grid_export"
+    assert name == "GRID_EXPORT"  # the link's name, not the connection's
 
 
 def test_one_text_on_links_between_different_buses_is_refused_by_name():
@@ -344,6 +345,15 @@ def test_a_file_without_project_names_judges_cables_between_different_buses(tmp_
     n.links_t.p0["onward"] = n.links_t.p1["onward"] = 0.0
     out = run(tmp_path / "different", n, spec=nameless(draft_campus(n).spec))
     assert run_unstated(out) == {} and "not_judged" not in planning_campus(out)
+
+
+def test_a_nameless_cable_stands_only_for_the_links_between_its_own_buses():
+    n = plant(texts=None)
+    n.add("Bus", "far", v_nom=110.0)
+    n.add("Link", "onward", bus0="poi", bus1="far", p_nom=5.0)
+    spec = draft_campus(n).spec
+    first, second, onward = spec["campus"]["cables"]
+    assert set(unstated_connections(n, nameless(spec))) == {first, second}
 
 
 def test_a_second_cable_added_by_hand_to_a_stated_connection_is_no_pair():
