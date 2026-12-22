@@ -203,6 +203,37 @@ def test_a_rounded_table_reaches_the_rounded_sizes():
     assert tables.low.values[-1] < sizes.sum() < tables.high.values[-1]
 
 
+def test_a_unit_that_never_fails_is_worth_nothing_whatever_the_rounding():
+    # Rounded sizes put a range on the shortfall, not on a unit without outages.
+    rng = np.random.default_rng(3)
+    caps = rng.uniform(1.0, 9.0, 6)
+    solar = C.CoptUnit("solar", 5.3, 0.0, mttr_hours=50.0, profile=np.array([0.5] * 4))
+    fleet = [
+        *_fleet(caps, 0.1),
+        dataclasses.replace(solar, name="steady", profile=None, capacity_mw=3.3),
+        solar,
+        C.CoptUnit("empty", 0.0, 0.1, mttr_hours=50.0),
+    ]
+    load, w = np.linspace(0.6, 1.0, 4) * caps.sum(), np.full(4, YEAR / 4)
+    worse = _screen(fleet, load, w, max_sums=24)
+    better = _screen(fleet, load - 2.0, w, max_sums=24)
+    assert worse["metrics"]["range"]["eue_mwh"][0] < worse["metrics"]["eue_mwh"]
+    both = C.with_better_import(worse, better, voll=10.0, scale=1.0)
+    for a in (worse, both):
+        rows = {r["name"]: r for r in a["rows"]}
+        for name in ("steady", "solar", "empty"):
+            if name not in rows:
+                continue  # a unit of 0 MW may have no row at all
+            r = rows[name]
+            assert r["delta_eue_mwh"] == 0.0 and r["criticality_eur_per_year"] == 0.0
+            assert r.get("delta_eue_range_mwh", [0.0, 0.0]) == [0.0, 0.0]
+            assert "order_note" not in r
+        assert {"steady", "solar"} <= set(rows)
+        assert all(
+            rows[f"u{i}"]["delta_eue_mwh"] > 0.0 for i in range(6) if f"u{i}" in rows
+        )
+
+
 def test_two_ranges_of_the_import_become_one():
     # By hand: EUE 90-100 with the least import and 60-70 with the most. With
     # the unit always up it is 30-50 and 20-25.
@@ -342,12 +373,12 @@ def test_the_order_of_near_equals_is_said_to_be_open():
     # Against one row or several; a row without a range is no neighbour.
     ends = [[5.0, 6.0], None, [5.5, 6.5], [1.0, 3.0], [2.0, 4.0], [2.5, 2.6]]
     rows = [{} if x is None else {"delta_eue_range_mwh": x} for x in ends]
-    C._note_uncertain_order(rows)
+    C.note_uncertain_order(rows)
     one, several = C.ORDER_ROW_NOTES
     assert [r.get("order_note") for r in rows] == [one, None, one, *[several] * 3]
     # Ranges apart from each other leave no doubt.
     rows = [{"delta_eue_range_mwh": x} for x in ([5.0, 6.0], [3.0, 5.0], [1.0, 2.0])]
-    C._note_uncertain_order(rows)
+    C.note_uncertain_order(rows)
     assert not any("order_note" in r for r in rows)
 
 

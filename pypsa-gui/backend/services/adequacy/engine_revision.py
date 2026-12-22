@@ -15,8 +15,9 @@ no Link, and every sampled capacity a fixed whole number of MW. Any doubt marks
 it.
 
 Revision 3 (E4-01): the outage table no longer splits a unit whose size is not
-a whole number of MW. It changes the generator outage rows (class A) and
-nothing else, so those have a mark of their own (``outage_rows_outdated``).
+a whole number of MW. It changes the generator outage rows (class A) and the
+screening figures shown with them, the exact import figure among them, and no
+Monte Carlo figure, so they have a mark of their own (``outage_rows_outdated``).
 """
 
 from __future__ import annotations
@@ -106,7 +107,10 @@ def _has_outage_rows(report) -> bool:
         payload = report["sections"]["fmea_top"]["payload"]
     except (KeyError, TypeError):
         return False
-    return any(r.get("failure_class") == "A" for r in fmea_top_modes(payload))
+    screening = ((payload or {}).get("class_a") or {}).get("copt_metrics") or {}
+    return bool(screening.get("import_exact")) or any(
+        r.get("failure_class") == "A" for r in fmea_top_modes(payload)
+    )
 
 
 def _holds(n, *proofs) -> bool:

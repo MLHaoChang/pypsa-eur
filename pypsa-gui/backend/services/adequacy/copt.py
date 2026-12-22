@@ -42,10 +42,13 @@ baked in:
   full availability (see ``validation_service``'s
   ``availability_may_include_outages`` and
   ``outages_folded_into_availability``).
-* **Rounding increment Δ** (``delta_mw``): the table is O(N·C/Δ), not 2^N.
-  Capacity is apportioned PROBABILISTICALLY to the two adjacent rounded
-  states so the distribution's mean is exact — plain rounding drifts the
-  table (spec §5.3's rounding-bias note).
+* **Unit sizes** (E4-01): a fleet in whole MW is one table on a 1 MW grid
+  (``delta_mw``). Any other fleet is a table of the totals its sizes add up
+  to (``SumTable``), exactly. Past ``MAX_SUMS`` totals the sizes are rounded
+  to one step, down in one table and up in another, and every figure is a
+  range between the two (``FleetTables``). A caller that names a
+  ``delta_mw`` still gets the grid with each size apportioned to its two
+  nearest points: the mean is exact, the shortfall is not.
 
 The leave-one-out attribution (Task 2) lives here too: deconvolve unit i
 out of the table, convolve back a DETERMINISTIC capacity of the same size —
@@ -288,7 +291,7 @@ MAX_SUMS = 500_000
 ROUNDED_STEP_MW = 1e-3
 
 
-class SumTable(CapacityDistribution):
+class SumTable:
     """``P[available = value]`` over the sums of capacity the fleet can reach,
     ascending: no grid, so no unit is split over two points (E4-01).
     ``delta_mw`` is None, or the step the units were rounded to."""
@@ -307,12 +310,6 @@ class SumTable(CapacityDistribution):
 
     def mean(self) -> float:
         return float((self.probs * self.values).sum())
-
-    def survival(self, x_mw: float) -> float:
-        return float(self.survival_vec(np.array([x_mw]))[0])
-
-    def expected_shortfall(self, load_mw: float) -> float:
-        return float(self.expected_shortfall_vec(np.array([load_mw]))[0])
 
     def survival_vec(self, x_mw) -> np.ndarray:
         x = np.asarray(x_mw, dtype=np.float64)
@@ -1214,15 +1211,6 @@ NETTED_ROW_NOTE = (
     "profiled unit's criticality up to 14x)")
 
 
-#: Bin the counterfactual evaluations when at least this many units are mixed
-#: (Phase 12e §2). A CONSTANT-FREE rule: the crossover between the binned and
-#: the direct path is not a fixed ratio — the direct path costs ``α + β·H`` per
-#: state with a large fixed ``α`` (numpy/Python overhead per ``mixture_hourly``
-#: call), so the implied crossover measured from ~10 at k=0 to >210 at k=3 on
-#: one machine. ``k ≥ 2`` is wrong on two measured points (n=300, k=2,
-#: H ≤ 168: direct wins 1.3–1.6×, ≤35 ms) and gives up at most 0.14 s anywhere
-#: in a 60-point sweep — against a floor of seconds. A machine-measured
-#: constant would drift; this cannot.
 #: On a row whose order the table does not settle: against one row, or several.
 ORDER_ROW_NOTES = (
     "Nearly equal to another row: the order of the two is not certain.",
@@ -1230,7 +1218,7 @@ ORDER_ROW_NOTES = (
 )
 
 
-def _note_uncertain_order(rows) -> None:
+def note_uncertain_order(rows) -> None:
     """``order_note`` on every row whose ``delta_eue_range_mwh`` overlaps
     another row's, and on no other."""
     spans = [r.get("delta_eue_range_mwh") for r in rows]
@@ -1243,6 +1231,15 @@ def _note_uncertain_order(rows) -> None:
             row["order_note"] = ORDER_ROW_NOTES[near > 1]
 
 
+#: Bin the counterfactual evaluations when at least this many units are mixed
+#: (Phase 12e §2). A CONSTANT-FREE rule: the crossover between the binned and
+#: the direct path is not a fixed ratio — the direct path costs ``α + β·H`` per
+#: state with a large fixed ``α`` (numpy/Python overhead per ``mixture_hourly``
+#: call), so the implied crossover measured from ~10 at k=0 to >210 at k=3 on
+#: one machine. ``k ≥ 2`` is wrong on two measured points (n=300, k=2,
+#: H ≤ 168: direct wins 1.3–1.6×, ≤35 ms) and gives up at most 0.14 s anywhere
+#: in a 60-point sweep — against a floor of seconds. A machine-measured
+#: constant would drift; this cannot.
 BIN_MIN_MIXED = 2
 
 
@@ -1380,7 +1377,7 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     1 MW grid (``dist`` is then its unfavourable table). Past its cap a ΔEUE is
     a difference of two bounded figures, so its row takes the worst pairing —
     the highest EUE as is, the lowest with the unit always up — and carries
-    ``delta_eue_range_mwh``; a row whose range overlaps the next one's says
+    ``delta_eue_range_mwh``; a row whose range overlaps another row's says
     that their order is not certain.
     """
     mixed = tuple(mixed)
@@ -1420,6 +1417,12 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         base_low = base.eue(high)
 
         def _bounded(u, cell, low_t, high_t, note):
+            if float(u.q) <= 0.0 or float(u.capacity_mw) <= 0.0:
+                # Always up, or nothing to lose: no outage to price, however
+                # the sizes were rounded.
+                todo.append((u, base_eue, note))
+                least[u.name] = 0.0
+                return
             worst = cell.eue(high_t)
             todo.append((u, worst, note))
             if not exact:
@@ -1534,7 +1537,7 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     # ~1e-12 (each rebuild convolves a different subset in a different order)
     # and are then not tied at all.
     rows.sort(key=lambda r: (-r["delta_eue_mwh"], r["name"]))
-    _note_uncertain_order(rows)
+    note_uncertain_order(rows)
     return rows
 
 
@@ -1629,7 +1632,7 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
                "lolp_max": float(lolp_max), "by_period": by_period}
     step_mw = max((a["step_mw"] for a in per.values() if a["step_mw"]), default=None)
     if step_mw:
-        ends = [a["metrics"].get("range") or _point_range(a["metrics"])
+        ends = [range_of(a["metrics"])
                 for a in per.values()]
         metrics["range"] = {
             key: [float(join(e[key][i] for e in ends)) for i in (0, 1)]
@@ -1653,18 +1656,9 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
                     x + y for x, y in zip(m["delta_eue_range_mwh"],
                                           r["delta_eue_range_mwh"])]
     for m in merged.values():
-        fm = m["failure_mode"]
-        crit = m["criticality_eur_per_year"]
-        occ = float(fm.get("occurrence_per_year") or 0.0)
-        fm["criticality_eur_per_year"] = crit
-        fm["severity_eur"] = crit / occ if occ > 0 else 0.0
-        # P29 (B3): re-derived from the merged numbers.
-        fm["zero_reason"] = zero_reason(
-            severity_eur=fm["severity_eur"], delta_eue_mwh=m["delta_eue_mwh"],
-            occurrence_per_year=occ,
-            in_metric_scope=bool(fm.get("in_metric_scope", True)), voll=voll)
+        reprice(m, voll=voll)
     rows = sorted(merged.values(), key=lambda r: (-r["delta_eue_mwh"], r["name"]))
-    _note_uncertain_order(rows)
+    note_uncertain_order(rows)
 
     # The merged split describes the fleet that was actually EVALUATED: a
     # unit with zero capacity in every block entered no table and gets no
@@ -1697,6 +1691,20 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
             "fidelity_note": fidelity_note(split, k_exact=k_exact)}
 
 
+def reprice(row, *, voll: float) -> None:
+    """Severity and the reason for a €0 of ``row``'s failure mode, from the
+    row's own criticality and ΔEUE (P29, B3): for a row merged from others."""
+    fm = row["failure_mode"]
+    crit = row["criticality_eur_per_year"]
+    occ = float(fm.get("occurrence_per_year") or 0.0)
+    fm["criticality_eur_per_year"] = crit
+    fm["severity_eur"] = crit / occ if occ > 0 else 0.0
+    fm["zero_reason"] = zero_reason(
+        severity_eur=fm["severity_eur"], delta_eue_mwh=row["delta_eue_mwh"],
+        occurrence_per_year=occ,
+        in_metric_scope=bool(fm.get("in_metric_scope", True)), voll=voll)
+
+
 def rounding_note(metrics) -> str | None:
     """What a reader without the app is told when the unit sizes were rounded
     (E4-01); None on exact tables. The app writes it from the same fields."""
@@ -1718,7 +1726,7 @@ def with_better_import(worse: dict, better: dict, *, voll: float, scale: float) 
     the least and with the most its import can bring (E4-01, a grid whose own
     sizes were rounded). A ΔEUE is a difference, so its ends cross over. ``scale``:
     ``metrics.criticality_scale``'s."""
-    a, b = (x["metrics"].get("range") or _point_range(x["metrics"])
+    a, b = (range_of(x["metrics"])
             for x in (worse, better))
     out = {**worse, "metrics": {
         **worse["metrics"], "range": {k: [b[k][0], a[k][1]] for k in a}}}
@@ -1730,26 +1738,27 @@ def with_better_import(worse: dict, better: dict, *, voll: float, scale: float) 
             r.get("delta_eue_range_mwh") or [r["delta_eue_mwh"]] * 2 for r in (row, other))
         # EUE with the unit always up: at most this in ``worse``, at least that.
         most, least = a["eue_mwh"][0] - lo_a, b["eue_mwh"][1] - hi_b
-        hi = max(a["eue_mwh"][1] - least, 0.0)
-        crit = hi * max(float(voll), 0.0) * scale
-        fm = dict(row["failure_mode"])
-        occ = float(fm.get("occurrence_per_year") or 0.0)
-        fm["criticality_eur_per_year"] = crit
-        fm["severity_eur"] = crit / occ if occ > 0 else 0.0
-        fm["zero_reason"] = zero_reason(
-            severity_eur=fm["severity_eur"], delta_eue_mwh=hi, occurrence_per_year=occ,
-            in_metric_scope=bool(fm.get("in_metric_scope", True)), voll=voll)
+        lo, hi = max(b["eue_mwh"][0] - most, 0.0), max(a["eue_mwh"][1] - least, 0.0)
+        # A unit of the site is worth less the more the import brings, so 0 at
+        # the least import is 0 throughout; a unit that never fails is 0 too.
+        if row.get("note") in (DETERMINISTIC_ROW_NOTE, RATE_ZERO_ROW_NOTE) or (
+                row["delta_eue_mwh"] == 0.0
+                and not row["name"].startswith(("link:", "common_mode:"))):
+            lo = hi = 0.0
         rows.append({
-            **row, "delta_eue_mwh": hi, "criticality_eur_per_year": crit,
-            "failure_mode": fm,
-            "delta_eue_range_mwh": [max(b["eue_mwh"][0] - most, 0.0), hi]})
+            **row, "delta_eue_mwh": hi, "delta_eue_range_mwh": [lo, hi],
+            "criticality_eur_per_year": hi * max(float(voll), 0.0) * scale,
+            "failure_mode": dict(row["failure_mode"])})
+        reprice(rows[-1], voll=voll)
     rows.sort(key=lambda r: (-r["delta_eue_mwh"], r["name"]))
-    _note_uncertain_order(rows)
+    note_uncertain_order(rows)
     return out
 
 
-def _point_range(metrics) -> dict:
-    return {k: [metrics[k]] * 2 for k in ("lole_hours", "eue_mwh", "lolp_max")}
+def range_of(metrics) -> dict:
+    """The ends of each figure: its range, or twice the figure itself."""
+    return metrics.get("range") or {
+        k: [metrics[k]] * 2 for k in ("lole_hours", "eue_mwh", "lolp_max")}
 
 
 def _screen_block(units, residual_load: pd.Series, *, weights: pd.Series,

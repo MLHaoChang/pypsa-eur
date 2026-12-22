@@ -198,7 +198,7 @@ def build_fmea_modes_payload(
     study_fmea_top: dict | None = None,
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
-    study_outage_rows_corrected: dict | None = None,
+    study_corrected: dict | None = None,
     study_maintenance_note: str | None = None,
     project_dir=None,
 ) -> dict | None:
@@ -216,7 +216,7 @@ def build_fmea_modes_payload(
     its refusals (422) cannot block the study's rows. ``study_edited_since``
     (``study_state.edited_since``: True, False or None for cannot tell) and
     the study's finish time travel with the rows so the worksheet can date
-    them and mark them out of date. ``study_outage_rows_corrected``: the
+    them and mark them out of date. ``study_corrected``: the
     fields that say an app update put its generator outage rows out of date
     (E4-01, ``study_state.corrected_since_field``).
 
@@ -232,8 +232,9 @@ def build_fmea_modes_payload(
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
                               study_edited_since)
     if study is not None:
-        if (study_outage_rows_corrected or {}).get("outage_rows_corrected_text"):
-            study.update(study_outage_rows_corrected)
+        # The Monte Carlo's own mark alone says nothing about these rows.
+        if (study_corrected or {}).get("outage_rows_corrected_text"):
+            study.update(study_corrected)
         return {**study, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
     if out is None:
@@ -408,6 +409,6 @@ def study_fmea_args(state: dict) -> dict:
     return {"study_fmea_top": section.payload,
             "study_finished_at": record.get("finished_at"),
             "study_edited_since": edited_since(record),
-            "study_outage_rows_corrected": corrected_since_field(record),
+            "study_corrected": corrected_since_field(record),
             "study_maintenance_note": recorded_maintenance_note(
                 getattr(report, "notes", None))}

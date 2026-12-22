@@ -36,7 +36,6 @@ from models.energy_hub import (
     DEFAULT_EH_FMEA_TOP_N,
     DEFAULT_EH_FRONTIER_LADDER,
 )
-from services.adequacy.worksheet import zero_reason
 try:
     from gridspine.drivers.process_chain import truthy as _truthy
 except ImportError:  # a build without gridspine: the one pinned fallback, not a new copy
@@ -1058,8 +1057,9 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
 
     from services.adequacy.copt import (
         MAX_SUMS,
-        _note_uncertain_order,
-        _point_range,
+        note_uncertain_order,
+        range_of,
+        reprice,
         screening_analysis,
         with_better_import,
     )
@@ -1076,22 +1076,22 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     nyears = float(weights.sum()) / HOURS_PER_YEAR
     scale, basis = criticality_scale(nyears)
 
-    def one(down, fractions):
+    def one(down, fractions, max_sums):
         units, res = _screening_fleet(inputs, zonal, scope, down=down,
                                       fractions=fractions)
         return screening_analysis(units, pd.Series(res, index=index),
                                   weights=weights, voll=voll,
-                                  max_sums=MAX_SUMS // n_states), units
+                                  max_sums=max_sums), units
 
-    def run(down):
-        worse, units = one(down, scope.copt_fractions)
+    def run(down, max_sums=MAX_SUMS):
+        worse, units = one(down, scope.copt_fractions, max_sums)
         if scope.copt_fractions_high:  # E4-01: the grid's sizes were rounded
             better, _units = one(
-                down, {**scope.copt_fractions, **scope.copt_fractions_high})
+                down, {**scope.copt_fractions, **scope.copt_fractions_high},
+                max_sums)
             worse = with_better_import(worse, better, voll=voll, scale=scale)
         return worse, units
 
-    n_states = 1
     cm_areas = ([k for k, a in enumerate(zonal.areas)
                  if _area_common_mode_q(a) > 0.0] if zonal is not None else [])
     if not cm_areas:
@@ -1114,7 +1114,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             p *= qs[k] if b else 1.0 - qs[k]
         if p <= 0.0:
             continue
-        analysis, units = run(down)
+        analysis, units = run(down, MAX_SUMS // n_states)
         states.append((p, down, analysis, units))
     base_analysis, base_units = next(
         (a, u) for _p, d, a, u in states if not d)
@@ -1137,7 +1137,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     }
     # E4-01: both ends, when a state's fleet was too varied for exact tables.
     ranged = any("range" in a["metrics"] for _p, _d, a, _u in states)
-    ends = [a["metrics"].get("range") or _point_range(a["metrics"])
+    ends = [range_of(a["metrics"])
             for _p, _d, a, _u in states]
     if ranged:
         ps = [st[0] for st in states]
@@ -1199,18 +1199,9 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             merged[name]["delta_eue_range_mwh"] = [
                 max(metrics["range"]["eue_mwh"][0] - up_high, 0.0), delta]
     for m in merged.values():
-        fm = m["failure_mode"]
-        crit = m["criticality_eur_per_year"]
-        occ = float(fm.get("occurrence_per_year") or 0.0)
-        fm["criticality_eur_per_year"] = crit
-        fm["severity_eur"] = crit / occ if occ > 0 else 0.0
-        # P29 (B3): the zonal merge re-derives the reason like copt's merge.
-        fm["zero_reason"] = zero_reason(
-            severity_eur=fm["severity_eur"], delta_eue_mwh=m["delta_eue_mwh"],
-            occurrence_per_year=occ,
-            in_metric_scope=bool(fm.get("in_metric_scope", True)), voll=voll)
+        reprice(m, voll=voll)
     rows = sorted(merged.values(), key=lambda r: (-r["delta_eue_mwh"], r["name"]))
-    _note_uncertain_order(rows)
+    note_uncertain_order(rows)
     return {**base_analysis, "metrics": metrics, "rows": rows}, base_units, note
 
 

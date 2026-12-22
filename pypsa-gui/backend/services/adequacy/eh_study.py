@@ -1025,12 +1025,16 @@ def _class_a_block(st: _Study, class_b_rows: list[dict], top_n: int) -> dict:
         -float((r.get("failure_mode") or {}).get(
             "criticality_eur_per_year", 0.0) or 0.0),
         str((r.get("failure_mode") or {}).get("mode_id", ""))))
+    # E4-01: a row's order is open only against rows the reader sees.
+    from services.adequacy.copt import note_uncertain_order
+    shown = [dict(r) for r in modes[:int(top_n)]]
+    note_uncertain_order(shown)
     block = {
         "status": "ok" if modes else "not_established",
         "reason": None if modes else (
             frozen.copt_error or "no class-A mode could be ranked"),
         "rows": [stages_mod._flatten_mode(r, rank=i + 1)
-                 for i, r in enumerate(modes[:int(top_n)])],
+                 for i, r in enumerate(shown)],
         "top_n": int(top_n),
         "n_modes": len(modes),
         "engine": "copt",
