@@ -418,6 +418,26 @@ def test_a_case_that_settles_undamped_is_returned_unchanged_from_one_pass(monkey
     assert_same_flow(res, IF._solve(camp, r, None, IF.IslandSettings(), damped=False)[0])
 
 
+@pytest.mark.parametrize("pv_mva,u_mv1,q_pv", [(80.0, 0.9945, 4.43), (100.0, 0.9951, 4.92), (150.0, 0.9961, 5.78)])
+def test_a_large_solar_plant_on_a_curve_without_a_flat_part_does_not_refuse_the_island(pv_mva, u_mv1, q_pv):
+    """``u_mv1`` and ``q_pv`` come from a bisection on the plant's Q at a fixed
+    power factor, where no loop on the curve runs. At 80 MVA the hour used to
+    "not settle"; from 100 MVA it "could not carry the hour"."""
+    curve = [[0.95, 0.5], [1.05, -0.5]]
+    s = spec(pv_island={"control": "gfl_qu", "pf_rated": t(0.95), "qu_points": t(curve)})
+    s["campus"]["units"]["PV1"].update(p_mw=t(pv_mva / 1.1), s_mva=t(pv_mva))
+    s["campus"]["units"]["DC_LOAD"]["pf"] = t(0.9)
+    for c in s["campus"]["cables"].values():
+        c["max_i_ka"] = t(3.0)
+    res = IF.island_flow(build_campus(s), rows())
+    assert res.viable, res.reason
+    u = res.bus.set_index("bus").at["MV1", "vm_pu"]
+    assert u == pytest.approx(u_mv1, abs=1e-4)
+    assert unit(res, "PV1").q_mvar == pytest.approx(q_pv, abs=1e-2)
+    assert unit(res, "PV1").q_mvar == pytest.approx(pv_mva * on_curve(curve, u), abs=1e-4)
+    assert (res.units["saturated"] == "none").all()
+
+
 def test_a_limit_taken_too_early_does_not_fix_the_p_and_q_the_source_holds():
     """Both passes hold B1 at its current limit. The first took it while Q
     still moved, and froze the P/Q split of that moment. On the settled flow
