@@ -61,8 +61,12 @@ Translation, in the order the draft is built:
   silently become something else.
 * **StorageUnits** become ``bess``, with ``e_mwh = p_nom_opt * max_hours``.
 * **Loads** are rated at their peak hour.
-* An asset the expansion built at 0 MW is skipped and listed in
-  ``CampusDraft.skipped``.
+* An asset the expansion built at 0 MW, or one that is switched off
+  (``active`` False), is skipped and listed in ``CampusDraft.skipped``. A bus
+  that only switched-off branches reach is left out with its elements.
+* **Transformers, shunts, Stores and a Link's extra ports** are not drafted;
+  each is listed (``_list_unread``), and ``_balance_note`` says what the
+  hours miss without them.
 * **Names** become canonical 12-character ids (``short_names``). Each
   element keeps its project name as ``pypsa_name``, which is how the hourly
   results find it (plan C2).
@@ -162,7 +166,8 @@ _AC = frozenset({"AC", ""})
 class CampusDraft:
     """``spec`` is the campus mapping, ready for ``build_campus`` or for
     writing as YAML. ``skipped`` holds a sentence per project element that
-    the draft left out, and why, and one for a frequency it assumed."""
+    the draft left out, and why, one for a frequency it assumed, and one when
+    the hourly balance does not close or was not checked."""
     spec: dict
     skipped: list
 
@@ -1047,9 +1052,9 @@ def _balance_note(n, spec, ac) -> list:
     if over.empty:
         return []
     at = over.abs().idxmax()
-    return [f"hourly balance: units + import - losses is not zero in {len(over)} of {len(gap)} hours, at most "
-            f"{gap[at]:+.1f} MW in period {at[0]}, hour {at[1]} (tolerance {tol[at]:.3g} MW). What this list "
-            "names as not drafted is not counted"]
+    return [f"hourly balance: units + import - losses is not zero in {len(over)} of {len(gap)} hours; the "
+            f"largest gap is {gap[at]:+.1f} MW in period {at[0]}, hour {at[1]} (tolerance {tol[at]:.3g} MW). "
+            "Elements this list names as not drafted are not counted"]
 
 
 # ── the hourly results, per investment period (plan C2) ────────────────────
