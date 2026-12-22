@@ -479,14 +479,18 @@ def period_words(payload: dict) -> str | None:
     """Which investment period a staged payload's rows are; None on a flat one."""
     if "period" not in payload:
         return None
-    rows = f"The rows are those of investment period {payload['period']}, the "
-    if sum(r["availability"] is not None for r in payload["periods"]) == 1:
-        return rows + "only one with critical load."
-    if not payload["common_cause_counted"]:
-        return rows + "one with the lowest availability."
-    return (
-        rows + "one with the lowest availability when the saved common-cause groups are counted."
-    )
+    rows = f"The rows are those of investment period {payload['period']}"
+    figures = {
+        r["period"]: r["availability"]
+        for r in payload["periods"] if r["availability"] is not None
+    }
+    if len(figures) == 1:
+        return f"{rows}, the only one with critical load."
+    counted = ", with common-cause groups counted" if payload["common_cause_counted"] else ""
+    # A tie is one of the values as computed (``periodWords`` in ``FmecaPeriods.tsx``).
+    if list(figures.values()).count(figures[payload["period"]]) > 1:
+        return f"{rows}. No other period has a lower availability{counted}."
+    return f"{rows}, the one with the lowest availability{counted}."
 
 
 def period_lines(payload: dict, num=_six) -> list[str]:
@@ -537,7 +541,9 @@ def not_applied_lines(view: dict) -> list[str]:
 
 
 def _quoted(names) -> str:
-    return ", ".join(f"“{x}”" for x in names)
+    """“A”, “B” and “C”: every name, since these readers have no fold."""
+    *head, last = (f"“{x}”" for x in names)
+    return f"{', '.join(head)} and {last}" if head else last
 
 
 HEADER_ROW = 2

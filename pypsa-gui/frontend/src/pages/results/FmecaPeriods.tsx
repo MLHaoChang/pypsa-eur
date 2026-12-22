@@ -37,6 +37,13 @@ export const NO_LOAD_WORDS = 'No investment period has critical load, so there i
 export const ASSUMED_WORDS = 'Some outage values are assumed.'
 
 const label = (s: string) => sentenceStart(assetLabel(s))
+/** “A”, “B” and “C”; past five names, five “and N more”. */
+function namedList(list: string[], f: (s: string) => string = s => s): string {
+  if (list.length === 1) return quoted(list, f)
+  const head = list.slice(0, Math.min(FOLD_AFTER, list.length - 1))
+  const rest = list.slice(head.length)
+  return `${quoted(head, f)} and ${list.length > FOLD_AFTER ? `${rest.length} more` : quoted(rest, f)}`
+}
 const quoted = (list: string[], f: (s: string) => string = s => s) => list.map(s => `“${f(s)}”`).join(', ')
 
 /** The refused periods in a refusal's detail (FMECA, groups or windows); empty for any other error. */
@@ -78,11 +85,13 @@ export function NoDiagramState({ error, lead, otherwise }: { error: unknown; lea
 /** The first line of the section: which period the rows are of, and why that one. */
 export function periodWords(data: Pick<FmecaPayload, 'period' | 'periods' | 'common_cause_counted'>): string {
   const shown = `Investment period ${data.period} is shown.`
-  if ((data.periods ?? []).filter(r => r.availability !== null).length === 1) {
-    return `${shown} It is the only one with critical load.`
-  }
-  const counted = (data.common_cause_counted ?? []).length > 0
-  return `${shown} It has the lowest availability${counted ? ', with the saved common-cause groups counted' : ''}.`
+  const figures = (data.periods ?? []).filter(r => r.availability !== null)
+  if (figures.length === 1) return `${shown} It is the only one with critical load.`
+  const counted = (data.common_cause_counted ?? []).length > 0 ? ', with common-cause groups counted' : ''
+  // A tie is one of the values as computed, not as rounded in the table.
+  const lowest = figures.find(r => r.period === data.period)?.availability
+  const tied = figures.some(r => r.period !== data.period && r.availability === lowest)
+  return `${shown} ${tied ? 'No other period has a lower availability' : 'It has the lowest availability'}${counted}.`
 }
 
 type Groups = Pick<FmecaPayload, 'period' | 'common_cause_not_applied' | 'common_cause_partial'>
@@ -92,11 +101,11 @@ export function groupLines({ period, common_cause_not_applied: idle = [], common
   const out = []
   if (idle.length > 0) {
     out.push(`${period == null ? 'Common-cause groups not counted' : `Not counted in ${period}`}, because fewer than `
-      + `two members are in service: ${quoted(idle)}.`)
+      + `two members are in service: ${namedList(idle)}.`)
   }
   for (const g of partial) {
     out.push(`${period == null ? 'Common-cause group' : `In ${period}, common-cause group`} ${quoted([g.group])} `
-      + `is counted without ${quoted(g.out_of_service, label)}, which ${g.out_of_service.length === 1 ? 'is' : 'are'} not in service.`)
+      + `is counted without ${namedList(g.out_of_service, label)}, which ${g.out_of_service.length === 1 ? 'is' : 'are'} not in service.`)
   }
   return out
 }

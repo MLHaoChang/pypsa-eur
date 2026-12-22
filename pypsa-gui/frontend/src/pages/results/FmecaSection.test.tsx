@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { AxiosError, AxiosHeaders } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FmecaSection, { FMECA_HEADERS, FMECA_KEY, spofSentences, type FmecaRow } from './FmecaSection'
-import { groupLines, refusedSentence } from './FmecaPeriods'
+import { groupLines, periodWords, refusedSentence } from './FmecaPeriods'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
@@ -254,7 +254,7 @@ describe('a project with investment periods', () => {
 
   it.each(['guided', 'expert'] as const)('names the period shown and lists every one in %s', async (mode) => {
     expect((await show({}, mode)).textContent)
-      .toBe('Investment period 2035 is shown. It has the lowest availability, with the saved common-cause groups counted.')
+      .toBe('Investment period 2035 is shown. It has the lowest availability, with common-cause groups counted.')
     expect(screen.getByTestId('ram-summary-spof').textContent).toBe('1 single point of failure in 2035')
     expect(cells()).toEqual([
       ['Period', 'Availability (%)', 'Downtime (h per year)', 'Single points of failure'],
@@ -355,7 +355,7 @@ describe('a project with investment periods', () => {
   it('says which groups are not counted and which are counted without a member', () => {
     const partial = [{ group: 'Gensets', out_of_service: ['genset_3'] }]
     expect(groupLines({ period: 2035, common_cause_not_applied: ['Group 1', 'Group 2'], common_cause_partial: partial })).toEqual([
-      'Not counted in 2035, because fewer than two members are in service: “Group 1”, “Group 2”.',
+      'Not counted in 2035, because fewer than two members are in service: “Group 1” and “Group 2”.',
       'In 2035, common-cause group “Gensets” is counted without “Genset 3”, which is not in service.',
     ])
     expect(groupLines({ common_cause_not_applied: ['Group 1'], common_cause_partial: partial })).toEqual([
@@ -363,6 +363,27 @@ describe('a project with investment periods', () => {
       'Common-cause group “Gensets” is counted without “Genset 3”, which is not in service.',
     ])
     expect(groupLines({})).toEqual([])
+  })
+
+  it('joins several names with “and”, and names five before “and N more”', () => {
+    const line = (n: number) => groupLines({ common_cause_partial: [
+      { group: 'G', out_of_service: Array.from({ length: n }, (_, i) => `genset_${i + 1}`) }] })[0]
+    expect(line(2)).toBe('Common-cause group “G” is counted without “Genset 1” and “Genset 2”, which are not in service.')
+    expect(line(5)).toContain('“Genset 4” and “Genset 5”, which')
+    expect(line(6)).toContain('“Genset 4”, “Genset 5” and 1 more, which are')
+    const six = Array.from({ length: 6 }, (_, i) => `Group ${i + 1}`)
+    expect(groupLines({ period: 2035, common_cause_not_applied: six })).toEqual([
+      'Not counted in 2035, because fewer than two members are in service: '
+        + '“Group 1”, “Group 2”, “Group 3”, “Group 4”, “Group 5” and 1 more.'])
+    expect(groupLines({ common_cause_not_applied: [...six, 'Group 7'] })[0]).toContain('“Group 5” and 2 more.')
+  })
+
+  it('claims the lowest availability only without a tie, judged on the values as computed', () => {
+    const words = (other: number, counted: string[] = []) => periodWords({ period: 2030, common_cause_counted: counted,
+      periods: [period({ period: 2030, availability: 0.99 }), period({ period: 2035, availability: other })] })
+    expect(words(0.99)).toBe('Investment period 2030 is shown. No other period has a lower availability.')
+    expect(words(0.99, ['G'])).toBe('Investment period 2030 is shown. No other period has a lower availability, with common-cause groups counted.')
+    expect(words(0.990000001)).toBe('Investment period 2030 is shown. It has the lowest availability.')
   })
 
   it.each(['guided', 'expert'] as const)('shows none of it on a project without periods in %s', async (mode) => {

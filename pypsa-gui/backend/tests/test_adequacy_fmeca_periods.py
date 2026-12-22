@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import pathlib
 import warnings
 from types import SimpleNamespace
@@ -348,6 +349,25 @@ def test_the_report_never_says_none_after_a_capped_search():
         assert said in " ".join(C.study_ram_disclosures(got))
 
 
+def test_a_tie_claims_no_lowest_period_and_the_lines_name_every_element():
+    p = payload(staged())
+    low = by_period(p)[p["period"]]["availability"]
+    by_period(p)[2027]["availability"] = low
+    tied = "investment period 2035. No other period has a lower availability"
+    assert F.period_words(p).endswith(f"{tied}.")
+    p["common_cause_counted"] = ["G"]
+    assert F.period_words(p).endswith(f"{tied}, with common-cause groups counted.")
+    # Judged as computed: the last digit is no tie.
+    by_period(p)[2027]["availability"] = math.nextafter(low, 1.0)
+    assert ", the one with the lowest availability, with" in F.period_words(p)
+    six = [f"g{k}" for k in range(1, 7)]
+    partial = {"common_cause_partial": [{"group": "G", "out_of_service": six}]}
+    assert F.not_applied_lines(partial) == [
+        "Common-cause group “G” is counted without “g1”, “g2”, “g3”, “g4”, “g5” and "
+        "“g6”, which are not in service."
+    ]
+
+
 def test_the_payload_says_whether_groups_and_assumed_values_count(monkeypatch):
     in_2027 = group("Gensets", *GENSETS, beta=0.5)
     p = payload(staged(), (in_2027,))
@@ -356,7 +376,9 @@ def test_the_payload_says_whether_groups_and_assumed_values_count(monkeypatch):
     strong = group("Gensets", *(f"genset_{k}" for k in range(1, 5)), beta=0.9)
     p = payload(_close_call(), (strong,))
     assert p["period"] == 2027 and p["common_cause_counted"] == ["Gensets"]
-    assert "common-cause groups are counted" in F.period_words(p)
+    assert F.period_words(p).endswith(
+        "the one with the lowest availability, with common-cause groups counted."
+    )
     p = payload(_without_load(_without_load(staged(), 2030), 2035), (in_2027,))
     assert F.period_words(p).endswith("the only one with critical load.")
     # Assumed values: from the diagrams, of any period that has one.
