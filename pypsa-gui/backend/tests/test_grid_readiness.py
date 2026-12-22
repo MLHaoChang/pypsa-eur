@@ -1626,6 +1626,27 @@ def test_lole_row_judges_a_staged_plan_on_its_worst_period(tmp_path, late, verdi
     )
 
 
+@pytest.mark.parametrize("early, late, shown, verdict", [
+    # 2030 has fewer hours, but its feeder bound (3 h/yr) takes its upper end past the goal of 3 h/yr
+    ((2.0, 1.9, 2.1, 3.0), (2.5, 2.4, 2.6, None), "2030", "warn"),
+    # 2030 fails with fewer hours than the undecided 2035
+    ((3.2, 3.1, 3.3, None), (3.4, 1.0, 6.0, None), "2030", "fail"),
+    # both pass: the one with the most hours a year
+    ((1.0, 0.9, 1.1, None), (2.0, 1.9, 2.1, None), "2035", "pass"),
+])
+def test_lole_row_never_shows_a_better_period_than_the_worst(tmp_path, early, late, shown, verdict):
+    d, n = _project(tmp_path, "eh_datacenter")
+    stages = [{"period": p, "years": y, "lole_h_per_year": h, "lole_ci_h_per_year": [lo, hi],
+               "critical_pocket_bound_h_per_year": bound}
+              for p, y, (h, lo, hi, bound) in (("2030", 5.0, early), ("2035", 10.0, late))]
+    study = _study(2.0, [28.0, 32.0], target=3.0)
+    payload = study["report"]["sections"]["certification"]["payload"]
+    payload.update(horizon_years=15.0, stages=stages, worst_stage=stages[1],
+                   verdict={"warn": "inconclusive"}.get(verdict, verdict))
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert (row["project_value"]["period"], row["verdict"]) == (shown, verdict)
+
+
 ODD = [None, True, 0, -1, 10**400, float("nan"), float("inf"), "", "x" * 400, "1", [], [None], [1, 2, 3], {}, {"a": 1}]
 #: The values above that a field may hold.
 FINE = {

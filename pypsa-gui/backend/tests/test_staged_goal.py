@@ -421,3 +421,61 @@ def test_a_rare_outage_s_line_needs_no_years():
         {"n_samples": 100},
     )
     assert line["upper_h_per_year"] == line["upper_h"] == 4.0
+
+
+def test_a_stage_keeps_its_own_resolution_floor(monkeypatch):
+    """A floor of 100 h over the 5 years of 2030 is 20 h/yr: its draws cannot show a goal of 5 h/yr."""
+    real = MC.mc_adequacy
+
+    def coarse_2030(*a, **k):
+        res = real(*a, **k)
+        next(iter(res["by_period"].values()))["resolution_floor_h"] = 100.0
+        return res
+
+    monkeypatch.setattr(MC, "mc_adequacy", coarse_2030)
+    p = _late_failure(goal=5.0).payload
+    assert [s["verdict"] for s in p["stages"]] == ["inconclusive", "pass"]
+    assert p["verdict"] == "inconclusive"
+    assert p["stages"][0]["resolution_floor_h_per_year"] == pytest.approx(20.0)
+
+
+def test_one_more_draw_of_a_stage_weighs_as_that_stage_s_hours():
+    """No outage is drawn, so one more draw is the stage's heaviest hour over the draws."""
+    from services.adequacy.copt import CoptUnit
+
+    inputs = MC.MCInputs(
+        units=(CoptUnit("gas", 10.0, 0.0, mttr_hours=24.0),),
+        storage=(),
+        residual=np.full(336, 5.0),
+        weights=np.r_[np.full(48, 5 * 8760 / 48), np.full(288, 10 * 8760 / 288)],
+        periods=((2030, 0, 48), (2035, 48, 336)),
+        nyears=15.0,
+    )
+    res = MC.mc_adequacy(inputs, draws=50, seed=0)
+    n = res["n_samples"]
+    first, second = res["by_period"].values()
+    assert first["event_h"] == pytest.approx(912.5 / n)
+    assert second["event_h"] == pytest.approx(304.1666667 / n)
+
+
+def test_the_start_check_takes_the_harder_of_two_unequal_stages():
+    """In 2035 half the hours stand for half as much, so its draws show finer steps than those of 2030."""
+    from services.adequacy.eh_study import resolution_weight
+
+    n = _staged(_hub_with_one_critical_feeder())
+    late = np.flatnonzero(n.snapshots.get_level_values(0) == 2035)
+    week = 8760 / 168
+    for column in n.snapshot_weightings:
+        n.snapshot_weightings.loc[n.snapshots[late], column] = np.tile(
+            [week / 2, 3 * week / 2], 84
+        )
+    weight, years = resolution_weight(n)
+    assert (weight / years, years) == (pytest.approx(week), pytest.approx(5.0))
+
+
+def test_met_and_confident_are_said_of_every_stage():
+    """The average is 2.92 h/yr with 2030 at 0: both would read as reached on it, or on one stage."""
+    p = _late_failure(goal=3.0).payload
+    assert (p["met_on_mean"], p["confident"]) == (False, False)
+    p = _late_failure(goal=5.0).payload
+    assert (p["met_on_mean"], p["confident"]) == (True, True)
