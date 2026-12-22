@@ -159,6 +159,8 @@ def _drift_flags(n, cfg: CommercialConfig) -> tuple[list[str], dict]:
                 recipe("demand", "demand_recipe_changed")
             else:
                 drift["demand"] = True
+        elif _lp.demand_year_unscaled(n, info, cfg):
+            recipe("demand", "demand_recipe_changed")  # one month for the year (E1-07)
     elif items:
         if _lp.demand_all_newly_bound(rec, items):
             recipe("demand", "demand_recipe_changed")  # the old recipe bound none of them

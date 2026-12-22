@@ -507,9 +507,16 @@ def billing_vs_lp_gap(n, commercial, site_bill, *, settlement_lines: list | None
         # demand
         if by_kind["demand"]:
             causes, flags, rows = [], [], {}
+            # The bill rates the modelled months; the LP charged them for the
+            # year (E1-07): both sides take the solve's own factor.
+            seasonal = demand_info.get("seasonal_items") or []
+            months_factor = float((demand_info.get("month_factors") or {}).get(
+                "_" if period is None else str(period), 1.0))
             for item in by_kind["demand"]:
                 b = billed_of(item.id)
                 reason = _lp._lp_reason(item)
+                if b is not None and reason is None and item.id not in seasonal:
+                    b *= months_factor
                 lp_i = 0.0 if reason is not None or demand is None and not wanted_demand else (
                     None if demand is None else (demand.get(item.id) or {}).get(period, 0.0))
                 rows[item.id] = {"lp": lp_i, "billed": b}
@@ -523,6 +530,10 @@ def billing_vs_lp_gap(n, commercial, site_bill, *, settlement_lines: list | None
             if gone:
                 causes.append({"cause": "months_not_established", "amount": 0.0,
                                "months": gone})
+            if months_factor != 1.0 and set(demand_info.get("items") or []) - set(seasonal):
+                causes.append({"cause": "months_scaled", "amount": 0.0, "factor": months_factor,
+                               "months": _of_period(demand_info.get("scaled_months") or [],
+                                                    period, ax.multi)})
             partial = _of_period(demand_info.get("partial_months") or [], period, ax.multi)
             if partial:
                 causes.append({"cause": "partial_months", "amount": 0.0, "months": partial})

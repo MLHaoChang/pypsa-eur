@@ -518,3 +518,29 @@ describe('AggregatedOverview bound view (A5.2 S3b-2)', () => {
     expect(screen.queryByTestId('overview-error')).toBeNull()
   })
 })
+
+// E1-07: a sampled year's monthly demand charge is scaled to twelve months.
+// The assumption stands under the cost figures it is part of.
+describe('the demand-charge note', () => {
+  const NOTE = 'The monthly demand charge is multiplied by 12 to cover a full year.'
+  const withCommercial = (commercial: { demand_charge_note?: string } | null) =>
+    vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({
+      capex: 0, capex_lifetime: 0, capex_expansion: 0, capex_expansion_lifetime: 0,
+      opex: 5, total: 5, curtailment_cost: 0,
+      storage_capex_expansion: 0, storage_capex_expansion_lifetime: 0,
+      commercial, by_component: [], by_carrier: [], by_period: [],
+    })
+
+  it('stands with the operating cost when the solve scaled the charge', async () => {
+    withCommercial({ demand_charge_note: NOTE })
+    renderOverview()
+    expect((await screen.findByTestId('demand-charge-note')).textContent).toBe(NOTE)
+  })
+
+  it('is absent when nothing was scaled', async () => {
+    withCommercial(null)
+    renderOverview()
+    await screen.findByText('Operational expenditure (OPEX)')
+    expect(screen.queryByTestId('demand-charge-note')).toBeNull()
+  })
+})

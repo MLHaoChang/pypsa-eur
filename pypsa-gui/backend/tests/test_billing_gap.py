@@ -111,8 +111,13 @@ def test_every_lp_fixture_is_fully_attributed(case):
     if case == "rep_weeks":
         (per,) = gap["periods"].values()
         causes = {c["cause"]: c for c in per["demand"]["causes"]}
-        assert len(causes["months_not_established"]["months"]) == 10
-        assert causes["months_not_established"]["amount"] == 0.0   # sampled to sampled
+        # E1-07: both sides stand for twelve months, by the solve's factor.
+        assert "months_not_established" not in causes
+        assert causes["months_scaled"]["factor"] == 6.0
+        assert len(causes["months_scaled"]["months"]) == 10
+        assert causes["months_scaled"]["amount"] == 0.0
+        sampled = bill.per_period[None].per_item_sampled["demand"]
+        assert per["demand"]["billed"] == pytest.approx(6.0 * sampled, rel=1e-9)
     if isinstance(n.snapshots, pd.MultiIndex):
         # Disclosures belong to their own period (review L5).
         for p, per in gap["periods"].items():

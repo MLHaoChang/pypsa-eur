@@ -947,7 +947,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   generation_not_established: v => `Generation is not established for ${assetLabel(v)}.`,
   monthly_item_months_missing: v => {
     const split = v.lastIndexOf(':')
-    return `The monthly item ${v.slice(0, split)} covers ${v.slice(split + 1)} months; a full-year amount is not established.`
+    return `The monthly item ${v.slice(0, split)} covers ${v.slice(split + 1)} months; a full-year amount is not established. The solve scales monthly charges that apply all year to twelve months. Turn on "Annualise a partial-year template" to do the same here.`
   },
   annualise_monthly_item_not_established: v => `A full-year amount cannot be established for monthly item ${v}.`,
   template_annualised_monthly: v => {

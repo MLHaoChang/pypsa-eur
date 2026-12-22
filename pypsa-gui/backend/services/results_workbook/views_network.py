@@ -214,6 +214,9 @@ def _capex(run) -> ViewData | None:
                    "opex", "fom", "total"]),
             _rows("Cost by carrier", "EUR", cb.get("by_carrier") or [], ["component", "carrier"]),
         ) if t]
+        note = (cb.get("commercial") or {}).get("demand_charge_note")
+        if note:
+            d.notes.append(note)
     by_carrier = ebc.get("by_carrier") or {}
     if by_carrier:
         rows = [{"carrier": c, **{m: (v.get(m) or {}).get("total") for m in v}}

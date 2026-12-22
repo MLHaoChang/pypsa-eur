@@ -108,6 +108,9 @@ export interface CostBreakdown {
   }>
   storage_capex_expansion: number | null
   storage_capex_expansion_lifetime: number | null
+  // The commercial terms the solve charged; the note says how a sampled
+  // year's monthly demand charge was taken to twelve months.
+  commercial?: { demand_charge_note?: string } | null
   by_component: Array<{
     component: string
     capex: number

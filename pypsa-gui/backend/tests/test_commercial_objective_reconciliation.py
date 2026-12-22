@@ -222,10 +222,12 @@ def test_rows_reconcile_before_and_after_a_save_and_load(case, client, install_n
     before = cb["commercial"]
     unestablished = [f for f in before["flags"] if f.endswith("not_established")]
     if case == "rep_weeks":
-        # Two sampled weeks stand for a year: the ten unsampled months' demand
-        # charges are disclosed as not established (spec §5.2), never inferred.
-        assert unestablished == ["demand_months_not_established"], before
-        assert len(before["demand_months_not_established"]) == 10
+        # Two sampled weeks stand for a year: the ten unsampled months are
+        # charged like the two modelled ones, and that is said (E1-07).
+        assert unestablished == [], before
+        assert "demand_months_scaled" in before["flags"]
+        assert len(before["demand_months_scaled"]) == 10
+        assert "multiplied by 6 to cover a full year" in before["demand_charge_note"]
     else:
         assert unestablished == [], before
 
@@ -244,6 +246,7 @@ def test_rows_reconcile_before_and_after_a_save_and_load(case, client, install_n
     assert after["flags"] == before["flags"], case
     assert after.get("demand_months_not_established") == \
         before.get("demand_months_not_established"), case
+    assert after.get("demand_charge_note") == before.get("demand_charge_note"), case
     assert after.get("group") == before.get("group"), case
     if case == "group_net_import":
         assert before["energy_net_group"] and after["energy_net_group"]

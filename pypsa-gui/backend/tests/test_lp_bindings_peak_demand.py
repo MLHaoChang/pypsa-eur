@@ -212,9 +212,12 @@ def _rep_weeks():
 
 
 def test_a_year_represented_by_weeks_lists_every_unsampled_month():
-    """#2: the span is the represented calendar year, not first..last snapshot."""
+    """#2: the span is the represented calendar year, not first..last snapshot.
+    Since E1-07 those months are charged like the modelled ones, so they are
+    named as scaled, no longer as not established."""
     applied = L.materialise_poc_prices(_rep_weeks(), _commercial(_tariff(_demand())))
-    assert applied.facts["demand_not_established_months"] == [
+    assert applied.facts["demand_not_established_months"] == []
+    assert applied.facts["demand_scaled_months"] == [
         "2030-02", "2030-03", "2030-05", "2030-06", "2030-08", "2030-09", "2030-11", "2030-12"]
 
 

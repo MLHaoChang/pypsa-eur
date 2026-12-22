@@ -995,6 +995,11 @@ def _walk_digests(ctx, forms, recipes=None):
     if part is not None:
         both("contingency-dispatch/1")
         both(part)
+    # E1-07: a sampled year pays its monthly demand charge for twelve months; a solve from before paid the
+    # modelled months only. Appended only where that changes the charge.
+    from services.commercial.lp_bindings import demand_scaled_by_config
+    if demand_scaled_by_config(n, getattr(ctx.solver_state["solver_config"], "commercial", None)):
+        both("demand-charge-full-year/1")
     newest_only = recipes is None
     recipes = INPUT_RECIPES[:1] if newest_only else recipes
     cfg = ctx.solver_state["solver_config"]

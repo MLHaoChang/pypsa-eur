@@ -123,6 +123,18 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
             items.append(("demand_charge", v.get("inv_period"), 0.0, amount))
             _by_item(block, "demand_charge", v.get("item"), v.get("inv_period"), amount)
         block["demand_charge"] = weighted("demand_charge")
+        note = _lp.demand_year_note(info)
+        if note:
+            block["demand_charge_note"] = note
+        if info.get("scaled_months"):
+            flags.append("demand_months_scaled")
+            block["demand_months_scaled"] = list(info["scaled_months"])
+        for item_id in info.get("seasonal_items") or []:
+            # Its months outside the sample are unknown (E1-07, as in finance):
+            # the totals keep what the LP charged, the item states no figure.
+            block["demand_charge"] = None
+            flags.append("demand_charge_seasonal_not_established")
+            block.setdefault("by_item", {}).setdefault("demand_charge", {})[item_id] = None
         drift = sorted(info.get("items", [])) != sorted(wanted) or (
             info.get("items_hash") is not None and info.get("items_hash") != wanted_hash)
         if drift and commercial and _lp.demand_only_newly_bound(n, info, wanted_items, cfg_parsed):
@@ -133,6 +145,8 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
         elif drift:
             flags.append("config_changed_since_solve" if commercial else
                          "config_cleared_since_solve")
+        elif _lp.demand_year_unscaled(n, info, cfg_parsed):
+            flags.append("demand_recipe_changed")  # solved before E1-07: one month for the year
         if info.get("hash_version") is None:
             # A P1 record keyed peaks by period POSITION: two peaks for one
             # (item, window name, month) mean a split window billed twice,
