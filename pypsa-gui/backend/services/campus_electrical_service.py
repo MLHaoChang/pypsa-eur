@@ -588,6 +588,9 @@ PLANNING_META = "campus_planning.json"
 PLANNING_ERROR = "planning_error.json"
 STRENGTH_META = "campus_strength.json"
 STRENGTH_ERROR = "strength_error.json"
+#: The checks at another load power factor (LOAD-PF-1): which equipment they were solved with, and its reason file.
+LOAD_PF_META = "campus_load_pf.json"
+LOAD_PF_ERROR = "load_pf_error.json"
 #: The strength meta of a campus whose tie to the grid is normally open: no grid infeed to judge against.
 STRENGTH_NOT_EVALUATED = "not evaluated"
 STRENGTH_OPEN_TIE = "The tie to the grid is normally open, so there is no grid infeed to judge strength against"
@@ -662,6 +665,19 @@ def _strength(run: Path, profile: str, profile_dirs) -> None:
 
     _gc03_screen(run, (cs.STRENGTH_CSV, cs.STRENGTH_GROUPS_CSV, STRENGTH_META, STRENGTH_ERROR), "strength",
                  call, STRENGTH_ERROR, STRENGTH_META)
+
+
+def _load_pf(run: Path, s: dict, criteria: SizingCriteria, profile_dirs) -> None:
+    """The checks a load's assumed power factor can turn, at a lower value and at 1.0
+    (``campus_study.load_pf_campus``), with the run's own settings. After investing, so with the bought equipment
+    when there is any. The CSVs and ``LOAD_PF_META``, or the reason in ``LOAD_PF_ERROR``."""
+    def call():
+        cs.load_pf_campus(run, criteria, s["profile"], s["pf"], profile_dirs, k=int(s["k"]),
+                          pcc_tap_control=s["pcc_tap_control"])
+        return {"equipment": "bought" if (run / cs.INVESTED_YAML).is_file() else "as described"}
+
+    _gc03_screen(run, (cs.LOAD_PF_CSV, cs.LOAD_PF_LOADS_CSV, LOAD_PF_META, LOAD_PF_ERROR), "load power factor",
+                 call, LOAD_PF_ERROR, LOAD_PF_META)
 
 
 def _gc03_results(run: Path, meta_file: str, error_file: str, tables: dict) -> dict | None:
@@ -1201,6 +1217,9 @@ def _results(run: Path):
         "planning": _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV}),
         "strength": _gc03_results(run, STRENGTH_META, STRENGTH_ERROR,
                                   {"rows": cs.STRENGTH_CSV, "groups": cs.STRENGTH_GROUPS_CSV}),
+        # LOAD-PF-1: the checks again at a lower load power factor and at 1.0; no rows when every load's was given.
+        "load_pf": _gc03_results(run, LOAD_PF_META, LOAD_PF_ERROR,
+                                 {"rows": cs.LOAD_PF_CSV, "loads": cs.LOAD_PF_LOADS_CSV}),
     }
 
 
@@ -2917,6 +2936,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 except BaseException:
                     _clear_investment(published)
                     raise
+            _load_pf(published, s, criteria, profile_dirs)      # last, so with the bought equipment
             (d / SETTINGS_FILE).write_text(json.dumps(s))
         finally:
             # A failure here must not hide the abort or the refusal.

@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""The campus run's checks at another load power factor (LOAD-PF-1): solved with the run's settings and its bought
+equipment, out of date with the run, and a failure is shown with the results and never fails the run."""
+
+import pytest
+import yaml
+
+from gridspine.schema.contracts import ContractError
+from services import campus_electrical_service as ce
+from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
+from tests.test_campus_scan_and_grid_code_since_run import SETTINGS
+
+
+def _results(project):
+    return ce.get_state(project)["results"]["load_pf"]
+
+
+def test_the_run_keeps_both_cases_with_the_bought_equipment(hub, monkeypatch):  # noqa: F811
+    seen = {}
+    real = ce.cs.load_pf_campus
+    monkeypatch.setattr(ce.cs, "load_pf_campus", lambda *a, **kw: seen.update(args=a[1:], **kw) or real(*a, **kw))
+    ce.draft(hub)
+    ce.run(hub, {**SETTINGS, "invest": True, "k": 2, "pf": 0.96})
+    out = _results(hub)
+    assert out["equipment"] == "bought" and "error" not in out
+    assert {r["case"] for r in out["rows"]} == {"lower", "unity"} == {r["case"] for r in out["loads"]}
+    assert {r["pf"] for r in out["loads"]} == {0.95}
+    assert (seen["k"], seen["args"][2]) == (2, 0.96) and seen["pcc_tap_control"] == "campus"
+    assert not ce.get_state(hub)["stale"]
+
+
+def test_a_run_that_does_not_invest_is_checked_as_described(hub):  # noqa: F811
+    ce.draft(hub)
+    ce.run(hub, {**SETTINGS, "invest": False})
+    assert _results(hub)["equipment"] == "as described" and _results(hub)["rows"]
+
+
+def test_a_given_power_factor_leaves_nothing_to_check(hub):  # noqa: F811
+    ce.draft(hub)
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    for u in spec["campus"]["units"].values():
+        if u["kind"] == "load":
+            u["pf"] = {"value": 0.97, "source": "measured"}
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    ce.run(hub, {**SETTINGS, "invest": False})
+    assert _results(hub)["rows"] == [] == _results(hub)["loads"]
+
+
+@pytest.mark.parametrize("exc", [ContractError("no such hour"), RuntimeError("boom")])
+def test_a_failure_is_shown_and_never_fails_the_run(hub, monkeypatch, exc):  # noqa: F811
+    def broken(*a, **kw):
+        raise exc
+
+    monkeypatch.setattr(ce.cs, "load_pf_campus", broken)
+    ce.draft(hub)
+    state = ce.run(hub, {**SETTINGS, "invest": True})
+    assert state["results"]["load_pf"] == {"error": str(exc), "verdict": "error"}
+    assert state["results"]["compliance"] and state["results"]["investment"]
+    assert not (ce.campus_dir(hub) / "run" / ce.cs.LOAD_PF_CSV).exists()
+    monkeypatch.undo()
+    ce.run(hub, {**SETTINGS, "invest": True})
+    assert "error" not in _results(hub) and _results(hub)["rows"]
