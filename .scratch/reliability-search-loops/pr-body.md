@@ -3,6 +3,8 @@
 
 ## Changes proposed in this Pull Request
 
+**Stacked on the time-limit PR** (`claude/time-limited-solves`), which waits for #3081 and merges first. Until then this diff holds its changes too. Only this PR: https://github.com/MLHaoChang/pypsa-eur/compare/claude/time-limited-solves...claude/reliability-search-loops
+
 The two reliability loops look for the loosest energy cap, or the lowest reserve margin, whose plan meets the reliability goal. On master they searched on one side only and could give a wrong verdict.
 
 | Finding | On master | Now |
@@ -36,7 +38,7 @@ The two reliability loops look for the loosest energy cap, or the lowest reserve
 
 The gate's stored copies hold no rows, so it cannot tell whether an old `unreachable` had solved the strictest value. All of them ask for a new run.
 
-**Pictures** (`.scratch/reliability-search-loops/shots/`) show stored answers of real loops. Filled in by hand: the unclear first answer in `cap-again-*`; its second solve is real. `front-applied-*` is the notice after "Use this design" with an asset left out.
+**Pictures** (`.scratch/reliability-search-loops/shots/`) show stored answers of real loops; `cap-own-*` is the new stop at the user's own cap. Filled in by hand: the unclear first answer in `cap-again-*`; its second solve is real. `front-applied-*` is the notice after "Use this design" with an asset left out.
 
 **The closing solve** (E8-31) is one function for both loops, `private_study.closing_solve`. It publishes the way a normal run does: old results and cost go first, then status, cost and solve time, and the project counts as having unsaved results.
 
@@ -52,7 +54,7 @@ The gate's stored copies hold no rows, so it cannot tell whether an old `unreach
 - `test_lc40b_reader_stale.py`: the fake misses without a cap, so there is a cap to hold; assertions unchanged.
 - `MarginLoopPanel.test.tsx`: the number of solves counts the start.
 
-**Overlap.** #3060 changes the same loop files. Whoever merges second runs the loop tests of both on the trial merge. Stacked on the time-limit PR.
+**Overlap.** #3060 changes the same loop files. Whoever merges second runs the loop tests of both on the trial merge.
 
 **Tests.** Mutation check of the changed loop code: 604 changes to single conditions and statements, 533 caught by a test. I read the 71 that were not. They compare values that are never solved twice, repeat a condition that another one implies, guard a missing value no caller sends, or only save a solve. The first solve of the user's own plan was added later and checked by hand: 6 changes, all caught.
 
