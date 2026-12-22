@@ -84,7 +84,7 @@ Loops 1 to 3 are checked. Still open, in this order:
 
 Not covered in loops 1 to 3:
 
-- the sizing loop on a real reduced year (the campus case has no timestamps to cluster), its `import_cap` cut, and unit commitment;
+- the sizing loop on a real reduced year (my case is one day long, so its rounds and its full-year solve cover the same hours), its `import_cap` cut, and unit commitment;
 - stop, server restart and a second user, for every loop: read in part, not run;
 - "apply final" of the coupling and margin loops, and applying a front point: read, not run;
 - more than one investment period, storage, and the energy-hub study's own use of these loops;
