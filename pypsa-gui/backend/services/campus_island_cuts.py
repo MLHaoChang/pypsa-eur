@@ -155,7 +155,7 @@ def get_cuts(project) -> dict:
                    label=est["label"] if est else "")
     state = _state(project)
     for trial in state["trials"]:
-        if trial["verdict"] == "pass" and "judged" not in trial:
+        if trial.get("verdict") == "pass" and "judged" not in trial:
             trial["verdict"] = NO_CUT      # an older trial read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
            "applied": state["cuts"], "trials": state["trials"]}

@@ -473,7 +473,7 @@ def test_the_unbroken_run_passes(saved):
     (D.FREQ_SUMMARY_JSON, "the summary of the frequency check"),
     (ISLAND_HOURLY_CSV, "the hourly island table of the solve"),
 ])
-@pytest.mark.parametrize("content", [None, "", "other\n1\n"])
+@pytest.mark.parametrize("content", [None, "", "other\n1\n", "period,hour\n2030,0\n"])
 def test_a_table_that_is_missing_or_unreadable_does_not_pass(saved, name, title, content):
     def breaks(run):
         (run / name).unlink() if content is None else (run / name).write_text(content)
@@ -573,9 +573,11 @@ def test_an_older_pass_reads_no_cut_proposed(saved):
     """It was read from the cuts alone; a trial that failed, or says what it judged, stays."""
     path = project_registry.project_dir(saved) / cic.CUTS_FILE
     trials = [{"trial": 1, "added": [], "verdict": "pass"}, {"trial": 2, "added": [], "verdict": "fails at 1 hour"},
-              {"trial": 3, "added": [], "verdict": "pass", "judged": {"results": 4, "not_judged": []}}]
+              {"trial": 3, "added": [], "verdict": "pass", "judged": {"results": 4, "not_judged": []}},
+              {"trial": 4, "added": []}]
     path.write_text(json.dumps({"cuts": [], "trials": trials}))
-    assert [t["verdict"] for t in cic.get_cuts(saved)["trials"]] == ["no cut proposed", "fails at 1 hour", "pass"]
+    assert [t.get("verdict") for t in cic.get_cuts(saved)["trials"]] == [
+        "no cut proposed", "fails at 1 hour", "pass", None]
 
 
 def test_a_failing_converter_current_rerun_is_named(saved):

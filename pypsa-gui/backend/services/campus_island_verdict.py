@@ -114,9 +114,7 @@ def _table(run, name, title, columns, gaps) -> list[dict]:
     missing, off its columns or not readable is a gap."""
     try:
         df = pd.read_csv(run / name)
-        if set(columns) - set(df.columns) or df[["period", "hour"]].isna().any(
-            axis=None
-        ):
+        if set(columns) - set(df.columns):
             raise ValueError(name)
         return df.astype({"period": int, "hour": int}).to_dict("records")
     except (OSError, ValueError, KeyError):  # pandas' parser errors are ValueErrors
