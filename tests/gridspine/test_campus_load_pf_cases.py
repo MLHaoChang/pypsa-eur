@@ -266,8 +266,9 @@ def test_a_stated_load_takes_the_lowest_power_factor_of_its_own_hours_at_lower_o
     assert (row["pf_case"], row["basis"]) == (0.58, "stated")              # the app writes that mark by itself too
     doc = spec(pf=0.9, source="measured")
     assert with_load_pf(doc, "lower", demands=demand(0.9, "measured")) == (doc, [])
+    doc["campus"]["units"]["DC_LOAD"]["pypsa_name"] = "cooling"
     n = pd.DataFrame({"p_mw": [14.0], "q_mvar": [9.9], "pf": [0.82], "pf_lowest": [0.58], "q_leading_mvar": [0.0]},
-                     index=[doc["campus"]["units"]["DC_LOAD"]["pypsa_name"]])
+                     index=["cooling"])
     (named,) = clp.demand_table(doc, n).to_dict("records")                 # but both values are in the result
     assert (named["pf"], named["source"], named["pf_project"]) == (0.9, "measured", 0.82)
 
