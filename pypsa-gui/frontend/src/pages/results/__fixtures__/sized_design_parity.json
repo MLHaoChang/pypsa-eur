@@ -859,7 +859,7 @@
      "process_role": "buy_in",
      "carrier": "NH3 import",
      "p_nom": 32.2875,
-     "energy": 52.142857142857146,
+     "energy": 156.42857142857144,
      "unit": "MW_NH3",
      "energy_unit": "MWh_NH3"
     },
@@ -868,7 +868,7 @@
      "process_role": "shortfall",
      "carrier": "NH3 shortfall",
      "p_nom": 32.2875,
-     "energy": 52.142857142857146,
+     "energy": 156.42857142857144,
      "unit": "MW_NH3",
      "energy_unit": "MWh_NH3"
     }
@@ -882,11 +882,11 @@
    ],
    [
     "Bought in, NH3 import (not counted)",
-    "32.3 MW_NH3 · 52.1 MWh_NH3 over the horizon (2027–2035)"
+    "32.3 MW_NH3 · 156.4 MWh_NH3 over the horizon (2027–2035), undiscounted"
    ],
    [
     "Shortfall, NH3 shortfall (not counted)",
-    "32.3 MW_NH3 · 52.1 MWh_NH3 over the horizon (2027–2035)"
+    "32.3 MW_NH3 · 156.4 MWh_NH3 over the horizon (2027–2035), undiscounted"
    ]
   ]
  },
@@ -1028,7 +1028,7 @@
      "process_role": "shortfall",
      "carrier": "concentrate shortfall",
      "p_nom": 485.84873949579816,
-     "energy": 8.504854368932039,
+     "energy": 25.514563106796118,
      "unit": "t/h",
      "energy_unit": "t"
     }
@@ -1049,7 +1049,7 @@
    ],
    [
     "Shortfall, concentrate shortfall (not counted)",
-    "485.8 t/h · 8.5 t over the horizon (2027–2035)"
+    "485.8 t/h · 25.5 t over the horizon (2027–2035), undiscounted"
    ]
   ]
  },
@@ -1415,11 +1415,11 @@
      ],
      [
       "Shortfall, NH3 shortfall (not counted)",
-      "32.2 MW_NH3 · 1,234.6 MWh_NH3 over the horizon (2027–2035)"
+      "32.2 MW_NH3 · 1,234.6 MWh_NH3 over the horizon (2027–2035), undiscounted"
      ],
      [
       "odd_role, named_only (not counted)",
-      "32.2 MW · -2.0 MWh over the horizon (2027–2035)"
+      "32.2 MW · -2.0 MWh over the horizon (2027–2035), undiscounted"
      ],
      [
       "Grid supply counted",

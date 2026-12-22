@@ -137,7 +137,7 @@ describe('the not-counted block reads at a glance (UX 34)', () => {
     fireEvent.click(screen.getByTestId('t-not-counted-more'))
     expect(screen.getByTestId('t').textContent).not.toContain('Show all')
     expect(labels()).toHaveLength(9)
-    expect(leftShown()?.[7][1]).toBe('1.0 t/h · 2.0 t over the horizon (8,760 h)')
+    expect(leftShown()?.[7][1]).toBe('1.0 t/h · 2.0 t over the horizon (8,760 h), undiscounted')
   })
 
   it('five shortfall rows show without a fold', () => {

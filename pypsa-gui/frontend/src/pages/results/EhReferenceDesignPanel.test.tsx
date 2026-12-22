@@ -572,6 +572,19 @@ describe('EhReferenceDesignPanel', () => {
     await waitFor(() => expect(resultsApi.abortEhStudy).toHaveBeenCalledTimes(1))
   })
 
+  it('says why a site that delivers a product has no cost per MWh, and keeps its cost per kg', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid',
+      report: { ...REPORT, tea: { lcoe_eur_per_mwh: null, lcoe_status: 'skipped',
+        lcoe_note: 'Left out: the site delivers another product', lcoh_eur_per_kg: 3.21, lcoh_status: 'ok', notes: null } },
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-lcoe-left-out')).textContent)
+      .toBe('Cost per MWh served (study). Left out: the site delivers another product.')
+    expect(screen.queryByTestId('eh-report-lcoe')).toBeNull()
+    expect(screen.getByTestId('eh-report-lcoh').textContent).toContain('€3.21/kg')
+  })
+
   it('renders report headlines and completeness when done', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'strong_grid', report: REPORT,
@@ -581,7 +594,8 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.getByTestId('eh-report-archetype').textContent).toMatch(/strong_grid/)
     expect(screen.getByTestId('eh-report-ens-cap').textContent).toMatch(/10/)
     expect(screen.getByTestId('eh-report-cost').textContent).toMatch(/€/)
-    expect(screen.getByTestId('eh-report-lcoe').textContent).toMatch(/€.*\/MWh/)
+    expect(screen.getByTestId('eh-report-lcoe').textContent).toMatch(/^Cost per MWh served \(study\) €.*\/MWh/)
+    expect(screen.queryByTestId('eh-report-lcoe-left-out')).toBeNull()
     expect(screen.getByTestId('eh-section-target').getAttribute('data-status'))
       .toBe('ok')
     expect(screen.getByTestId('eh-section-frontier').getAttribute('data-status'))

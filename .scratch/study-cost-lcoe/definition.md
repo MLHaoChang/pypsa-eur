@@ -3,7 +3,13 @@
 
 # Study cost and cost per MWh served: one definition
 
-Status: proposed, waiting for GK A and (rows marked **owner**) the owner. Master 5e7e3d97.
+Status: approved. GK A's GO is under Comments; the owner's answers (2026-12-22) are below. Figures from master 5e7e3d97.
+
+## Owner decisions, 2026-12-22
+
+- **STUDY-LCOE-1**: cost and energy are discounted the same way (present value ÷ present value).
+- **STUDY-LCOE-2**: on a site that also delivers a product (hydrogen, ammonia, concentrate), the cost per MWh served is left out, with the reason. The cost per kg or tonne stays where the study has one. This replaces the † figures below. Built as: any Load that is not electrical and asks for something, so a heat load counts too.
+- **BC-LCOE-1**: the business case LCOE divides by the energy the investment adds, and is "not established" when it adds almost none. PR 2 (GK B), not built here.
 
 ## Definition
 
@@ -13,7 +19,7 @@ One weight per snapshot, the one the solve charged:
 | Term | Definition |
 | --- | --- |
 | Study cost | LP objective less the shed cost, with the shed cost on `W`, exactly as the LP charged it |
-| Cost per MWh served | Study cost ÷ served electricity on `W` (present value ÷ present value) |
+| Cost per MWh served | Study cost ÷ served electricity on `W` (present value ÷ present value). Left out on a site that also delivers a product (STUDY-LCOE-2) |
 | Served electricity | Electrical loads' demand less those loads' own shed, per snapshot. Fixed and series loads both count; hydrogen, ammonia, heat and tonnes do not |
 | Energy shown as energy (buy-in, shortfall) | MWh over the horizon: snapshot weighting × **years**, never discounted |
 
@@ -36,7 +42,7 @@ Study run in process with `apply_pack, ens_solve, assemble`, no edits. EUR/MWh. 
 | eh_concentrator_staged | 174.6 | 352.0 (divides by tonnes) | 514.8 † | 524.5 | 369.0 |
 | eh_ipp_hybrid | none | none: the study refuses it (VoLL is 0) | none | none | none |
 
-† These sites also sell a product, whose cost is in the numerator. See owner question 2.
+† These sites also sell a product, whose cost is in the numerator: left out since STUDY-LCOE-2. The figures record what the division would give.
 
 The last column is what the audits (56.8, about 70) called correct. It is not: all six staged templates discount the cost at 7 %, so it divides a discounted cost by undiscounted energy. The GridSpine review's 75.9 came from a solve without the discount, where both bases agree.
 
@@ -58,7 +64,7 @@ The last column is what the audits (56.8, about 70) called correct. It is not: a
 
 Failing tests first, each with a literal: shed on a discounted two-period network (cost), served energy with a fixed, a series and a hydrogen load (MWh), buy-in energy over 3 + 5 + 10 years, front annual cost, unmet-hydrogen finding, and the staged templates' figures above.
 
-**PR 2 (GK B).** dc-expert 26, after its owner answer.
+**PR 2 (GK B).** dc-expert 26, by BC-LCOE-1.
 
 ## Questions for GK A
 

@@ -758,6 +758,10 @@ export interface EhSizedAsset {
  *  Links) or `not_established` (Links that produced no H₂). */
 export interface EhTeaBlock {
   lcoe_eur_per_mwh?: number | null
+  /** `skipped`: left out, the site also delivers a product (STUDY-LCOE-2). Absent in older reports. */
+  lcoe_status?: EhSectionStatus | null
+  /** Why there is no figure, in words ("Left out: …"). */
+  lcoe_note?: string | null
   lcoh_eur_per_kg?: number | null
   notes?: string | null
   lcoh_status?: EhSectionStatus | null
@@ -1009,8 +1013,6 @@ export interface EhReferenceDesignReport {
   /** Decision 2: true only on a `pass` verdict; null = not established. */
   certified?: boolean | null
   cost_at_target_eur?: number | null
-  /** Why it has no cost, in words. */
-  cost_reason?: string | null
   period_basis?: string | null
   /** The year a multi-period study's cost runs to, recorded when it was solved (issue 28). */
   valued_to_year?: number | null
@@ -1187,8 +1189,6 @@ export type EhReview =
         ens_cap_permyriad?: number | null
         achieved_ens_permyriad?: number | null
         cost_at_target_eur?: number | null
-        /** Why it has no cost, in words. */
-        cost_reason?: string | null
         solves?: string | null
         completeness?: Record<string, string>
         template?: string

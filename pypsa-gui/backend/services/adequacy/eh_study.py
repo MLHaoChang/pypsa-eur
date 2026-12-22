@@ -299,7 +299,7 @@ def _stage_ens_solve(st: _Study) -> None:
     if not isinstance(adequacy_report, dict):
         return
     from services.adequacy.solve_basis import (
-        reason_text, served_electricity_mwh, unmet_products)
+        PRODUCT, reason_text, served_electricity_mwh, unmet_products)
 
     network, cfg = st.network, st.cfg
     tgt = adequacy_report.get("target") or {}
@@ -329,7 +329,8 @@ def _stage_ens_solve(st: _Study) -> None:
     st.valued_to_year = cost.get("valued_to_year")
     cost_payload = {"total_system_cost_eur": st.cost_at_target,
                     "period_basis": st.period_basis,
-                    "excludes_shed_cost": True}
+                    "excludes_shed_cost": True,
+                    "reason": cost.get("total_system_cost_reason")}
     if st.cost_at_target is None:
         # AA 21: no established cost is never an "ok" section at 0.
         cost_why = reason_text(cost.get("total_system_cost_reason"))
@@ -352,9 +353,17 @@ def _stage_ens_solve(st: _Study) -> None:
     tea_block = report_mod.compute_tea(
         cost_eur=st.cost_at_target, served_energy_mwh=served,
         network=network, cfg=cfg,
-        reason=reason_text(cost.get("total_system_cost_reason") or energy_why))
+        # A product site has no cost per MWh however it is solved, so that is said first.
+        reason=(energy_why if energy_why == PRODUCT
+                else cost.get("total_system_cost_reason") or energy_why))
     if tea_block.lcoe_eur_per_mwh is not None:
         st.sections["tea"] = ("ok", tea_block.model_dump(mode="json"), None)
+    elif tea_block.lcoe_status == "skipped":
+        # Left out by rule, not a gap: the site's cost per kg or tonne is the section.
+        has_product_cost = (tea_block.lcoh_eur_per_kg is not None
+                            or tea_block.lcoa_eur_per_t is not None)
+        st.sections["tea"] = ("ok" if has_product_cost else "skipped",
+                              tea_block.model_dump(mode="json"), tea_block.notes)
     else:
         st.sections["tea"] = ("not_established",
                               tea_block.model_dump(mode="json"),
@@ -1725,7 +1734,8 @@ def _run_eh_study(
 
     tea_obj = None
     tea_sec = sections.get("tea")
-    if tea_sec and tea_sec[0] == "ok" and isinstance(tea_sec[1], dict):
+    # Without a figure too: the block says why there is none.
+    if tea_sec and isinstance(tea_sec[1], dict):
         from models.energy_hub import TeaBlock
         tea_obj = TeaBlock.model_validate(tea_sec[1])
 

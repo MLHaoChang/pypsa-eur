@@ -434,6 +434,7 @@ def test_a_point_whose_cost_was_not_established_is_not_an_ok_point(monkeypatch):
     p = res["points"]
     assert [x["status"] for x in p] == ["ok", "cost_not_established", "ok"], p
     assert p[1]["point"] is None and p[1]["reason"] == "objective_not_finite"
+    assert p[1]["cost_reason"] == "the solve recorded no finite objective"
     assert all(x["point"]["total_system_cost_eur"] == 42.0 for x in p if x["status"] == "ok")
     # The knee reads only the ok points; the dropped one cannot raise or bend it.
     assert knee_index(p, VOLL) is None

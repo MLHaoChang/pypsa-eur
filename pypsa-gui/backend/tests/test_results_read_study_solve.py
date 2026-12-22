@@ -148,9 +148,22 @@ def test_the_study_read_uses_the_study_solves_state_not_the_live_one(
     held = after_study.solver_state[study_solve.KEY]
     capture = held["state"]["last_lost_load"]
     dec = client.get("/api/results/objective_decomposition").json()
+    # The LP charged each period once (objective weight 1); the capture counts its 10 years.
     assert dec["cost_before_shortfall_eur"] == pytest.approx(
-        held["objective"] - capture["lost_load_cost_eur"]
+        held["objective"] - capture["lost_load_cost_eur"] / 10.0
     )
+
+
+def test_the_summary_says_why_the_study_has_no_cost(client, after_study):
+    from services.solver.assumptions import SOLVE_STRATEGY_META
+
+    url = "/api/results/objective_decomposition"
+    assert client.get(url).json()["cost_before_shortfall_reason"] is None
+    held = after_study.solver_state[study_solve.KEY]
+    held["network"].meta[SOLVE_STRATEGY_META] = "myopic"
+    dec = client.get(url).json()
+    assert dec["cost_before_shortfall_eur"] is None
+    assert "solved one period at a time" in dec["cost_before_shortfall_reason"]
 
 
 def test_the_summary_figure_is_the_studys_cost_at_target(client, after_study):

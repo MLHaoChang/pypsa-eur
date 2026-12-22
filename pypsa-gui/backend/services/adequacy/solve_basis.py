@@ -23,6 +23,7 @@ WEIGHTS_UNKNOWN = "solve_weights_unknown"
 MYOPIC = "objective_covers_last_period_only"
 ROLLING = "objective_covers_last_window_only"
 NO_ENERGY = "no_served_electricity"
+PRODUCT = "cost_covers_a_product"
 
 #: Why a study cost (or the cost per MWh over it) has no value, in the words
 #: every reader shows.
@@ -35,6 +36,9 @@ REASON_TEXT = {
     ROLLING: ("the plan was solved in rolling windows, so the solve's cost covers only the "
               "last window"),
     NO_ENERGY: "no electricity was served",
+    # Owner decision STUDY-LCOE-2: true of the site, so running again changes nothing.
+    PRODUCT: ("the site delivers another product besides electricity, and the study's cost "
+              "covers both"),
 }
 
 
@@ -109,6 +113,19 @@ def study_cost(n, captured: dict | None) -> tuple[float | None, str | None]:
     return objective - shed_cost, None
 
 
+def product_loads(n) -> list[str]:
+    """The Loads that take something other than electricity (hydrogen, ammonia,
+    tonnes, heat) and ask for any of it."""
+    from services.adequacy.metrics import electrical_columns
+
+    electrical = set(electrical_columns(n, list(n.loads.index)))
+    products = [x for x in n.loads.index if x not in electrical]
+    if not products:
+        return []
+    demand = n.get_switchable_as_dense("Load", "p_set")[products]
+    return [x for x in products if float(demand[x].sum()) > 0]
+
+
 def _electrical_demand(n) -> pd.DataFrame:
     """Demand per electrical Load (MW). A solved network's own ``loads_t.p``:
     the demand the LP was built on, load growth and inactive periods included.
@@ -124,9 +141,12 @@ def _electrical_demand(n) -> pd.DataFrame:
 
 def served_electricity_mwh(n, captured: dict | None) -> tuple[float | None, str | None]:
     """``(MWh, reason)``: electrical demand less the electrical Loads' own shed,
-    each snapshot on the weights the solve charged. Exactly one is None."""
+    each snapshot on the weights the solve charged. Exactly one is None. A site
+    that also delivers a product has none to divide its cost by (STUDY-LCOE-2)."""
     if n.loads is None or n.loads.empty:
         return None, NO_ENERGY
+    if product_loads(n):
+        return None, PRODUCT
     w = snapshot_weights(n, "generators")
     if w is None:
         return None, WEIGHTS_UNKNOWN
@@ -161,12 +181,10 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
     """Every product (non-electrical) delivery the solved plan left short, over
     the horizon and undiscounted: the shed of its Load, plus what a shortfall
     generator on its bus stood in for."""
-    from services.adequacy.metrics import electrical_columns
     from services.flow_service import _size_unit
     from services.period_utils import snapshot_weights as years_weights
 
-    electrical = set(electrical_columns(n, list(n.loads.index)))
-    products = [x for x in n.loads.index if x not in electrical]
+    products = product_loads(n)
     if not products:
         return []
     w = years_weights(n, "generators")

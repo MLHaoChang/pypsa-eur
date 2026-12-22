@@ -299,6 +299,8 @@ def test_a_study_without_ammonia_keeps_its_tea_block_but_the_new_null_fields():
     }
     assert dump == {
         "lcoe_eur_per_mwh": 10.0,
+        "lcoe_status": "ok",
+        "lcoe_note": None,
         "lcoh_eur_per_kg": None,
         "notes": "LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)",
         "lcoh_status": "skipped",

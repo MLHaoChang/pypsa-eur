@@ -299,6 +299,10 @@ class SectionState(BaseModel):
 
 class TeaBlock(BaseModel):
     lcoe_eur_per_mwh: float | None = None
+    # ``skipped`` = left out, since the cost also covers a product the site
+    # delivers (STUDY-LCOE-2); the note says why there is no figure.
+    lcoe_status: SectionStatus | None = None
+    lcoe_note: str | None = None
     lcoh_eur_per_kg: float | None = None
     notes: str | None = None
     # LCOH completeness (ADR-0001: an unresolvable number is null + a flag,

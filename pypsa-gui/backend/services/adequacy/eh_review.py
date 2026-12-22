@@ -324,10 +324,17 @@ def review_report(report: dict, record: dict | None = None,
             "candidate set: raise candidates' p_nom_max or add firm / storage "
             "candidates.")
 
+    # Why a solved study has no cost (a `solve_basis` code); None otherwise.
+    cost_sec = sections.get("cost") or {}
+    cost_reason = ((cost_sec.get("payload") or {}).get("reason")
+                   if cost_sec.get("status") == "not_established" else None)
+
     # ── not-established sections ───────────────────────────────────────
     for sec, status in completeness.items():
         if status != "not_established" or sec == "certification":
             continue
+        if cost_reason and sec in ("cost", "tea"):
+            continue  # said once below, as the cost's own finding
         note = str((sections.get(sec) or {}).get("note") or "")
         low = note.lower()
         acts: list[dict] = []
@@ -500,27 +507,30 @@ def review_report(report: dict, record: dict | None = None,
                     "critical demand on.")
 
     # ── cost not established ───────────────────────────────────────────
-    cost_sec = sections.get("cost") or {}
-    if cost_sec.get("status") == "not_established" and cost_sec.get("note"):
-        add("cost_not_established", "medium", str(cost_sec["note"]).rstrip("."),
-            {"cost_at_target_eur": None},
-            "The study shows no cost and no cost per MWh. Solve the whole plan "
-            "at once (full horizon), then run the study again.")
+    if cost_reason:
+        from services.adequacy.solve_basis import MYOPIC, ROLLING
+        add("cost_not_established", "medium",
+            str(cost_sec.get("note") or "Total system cost not established").rstrip("."),
+            {"cost_at_target_eur": None, "reason": cost_reason},
+            "The study shows no cost and no cost per MWh. "
+            + ("Solve the whole plan at once (full horizon), then run the study again."
+               if cost_reason in (MYOPIC, ROLLING) else "Run the study again."))
 
     # ── product deliveries left short ──────────────────────────────────
     me = (sections.get("multi_energy") or {}).get("payload") or {}
     for u in me.get("unmet_products") or []:
         share = 100.0 * float(u["share"])
         shown = f"{share:.1f} %" if share >= 0.1 else "under 0.1 %"
-        add(f"unmet_product_{u['product']}", "high" if share >= 1.0 else "medium",
+        add(f"unmet_product_{u['product']}", "high" if share >= 1.0 else "medium" if share >= 0.1 else "low",
             f"{u['product']} delivery not met: {_fmt(u['unmet'], u['unit'], 0)} "
-            f"short ({shown} of demand)",
+            f"short over the horizon ({shown} of demand)",
             {"product": u["product"], "loads": u["loads"], "unmet": u["unmet"],
              "demand": u["demand"], "share": u["share"], "unit": u["unit"]},
             "The reliability target covers electricity only, so it can read as "
             "met while this product runs short. The study's cost leaves out what "
             "the plan did not deliver, so do not compare it with a plan that "
-            "delivers in full. Add production or storage, or lower the demand.")
+            "delivers in full. The quantity is undiscounted. Add production or "
+            "storage, or lower the demand.")
 
     # ── levers ─────────────────────────────────────────────────────────
     lev = (sections.get("levers") or {}).get("payload") or {}

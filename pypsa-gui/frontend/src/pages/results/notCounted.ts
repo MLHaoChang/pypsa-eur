@@ -145,7 +145,7 @@ export interface NotCountedRow {
 export function notCountedRows(payload: unknown): NotCountedRow[] | null {
   if (payload == null || typeof payload !== 'object' || !('grid_connection_mw' in payload)) return null
   const p = payload as EhSizingConnection
-  const over = p.horizon ? `over the horizon (${p.horizon})` : 'over the horizon'
+  const over = `${p.horizon ? `over the horizon (${p.horizon})` : 'over the horizon'}, undiscounted`
   // A refusal or the unbounded words are a sentence; a limit is figures.
   const figures = p.connection_check !== 'unbounded' && p.grid_connection_mw != null
   const rows: NotCountedRow[] = [{ label: GRID_ROW, value: connectionCell(p), kind: 'connection',

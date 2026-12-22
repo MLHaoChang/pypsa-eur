@@ -497,8 +497,9 @@ def compute_tea(*, cost_eur: float | None,
     second cost engine (spec decision 9).
 
     LCOE = ``cost_at_target_eur / served_energy_mwh`` (ex-shed cost, both on
-    the weights the solve charged: `solve_basis`); ``reason`` says why either
-    is missing. LCOH is
+    the weights the solve charged: `solve_basis`); ``reason`` is the
+    `solve_basis` code of why either is missing, kept in words as ``lcoe_note``.
+    LCOH is
     the fleet ``lcoh_eur_per_kg_h2`` of ``services.results.lcoh.compute_lcoh``
     over the solved network's electrolyser Links, when ``network`` is given
     and has any. ADR-0001: an LCOH that cannot be established is ``None`` +
@@ -507,13 +508,19 @@ def compute_tea(*, cost_eur: float | None,
     engine could not price it). Never 0. The cost of ammonia (EUR/t NH3) is
     flagged the same way over the ammonia-synthesis Links (``_fill_lcoa``).
     """
+    from services.adequacy.solve_basis import PRODUCT, reason_text
+
     if cost_eur is None or served_energy_mwh is None or served_energy_mwh <= 0:
+        why = reason_text(reason) or "the study recorded no cost or no served electricity"
+        left_out = reason == PRODUCT
         block = TeaBlock(
-            notes=("LCOE not established: "
-                   + (reason or "need cost_at_target_eur and served energy > 0")))
+            lcoe_status="skipped" if left_out else "not_established",
+            lcoe_note=f"{'Left out' if left_out else 'Not established'}: {why}",
+            notes=f"Cost per MWh served {'left out' if left_out else 'not established'}: {why}")
     else:
         block = TeaBlock(
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),
+            lcoe_status="ok",
             notes="LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)",
         )
     if network is None:

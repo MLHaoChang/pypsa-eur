@@ -1443,7 +1443,7 @@ class _NoCostStubs(_Stubs):
         rep = sink.get("adequacy_report")
         if rep is not None:
             rep["cost"].update(total_system_cost_eur=None,
-                               total_system_cost_reason="objective_not_finite")
+                               total_system_cost_reason="objective_covers_last_period_only")
 
 
 def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
@@ -1460,6 +1460,7 @@ def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
     assert len(rows) == 2, body
     assert all(r["solve_status"] == "ok" for r in rows), rows
     assert all(r["cost_eur"] is None for r in rows), rows
+    assert all("solved one period at a time" in r["cost_reason"] for r in rows)
     assert body["final"] is None, body
 
 

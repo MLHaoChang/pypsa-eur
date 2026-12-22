@@ -51,6 +51,12 @@ describe('kneeMessage', () => {
     expect(m).toMatch(/90/)          // EUR/MWh avoided on that step
   })
 
+  it("weighs the step on the cost's own basis where the point carries it", () => {
+    const onBasis = (r: FrontierRow, mwh: number): FrontierRow => ({ ...r, point: { ...r.point!, ens_on_cost_basis_mwh: mwh } })
+    // 20->10 MWh over the years is 9->4 on the cost's weights: 900 / 5 = 180 EUR/MWh avoided.
+    expect(kneeMessage(1, [rows[0], onBasis(rows[1], 9), onBasis(rows[2], 4)], 50)).toMatch(/180/)
+  })
+
   it('distinguishes "already past the optimum" from a knee in the middle', () => {
     // knee at index 0 means even the LOOSEST target swept is uneconomic —
     // reading that as "tighten to here" would be exactly backwards.
@@ -131,6 +137,14 @@ async function openPanel() {
 
 describe('FrontierPanel — aborting a sweep', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+  it('says why a target that solved has no cost, never that no plan meets it', async () => {
+    vi.mocked(resultsApi.getFrontier).mockResolvedValue({ ...DONE, points: [...DONE.points,
+      { target_permyriad: 5, status: 'cost_not_established', point: null, cost_reason: 'solved one period at a time' }] } as never)
+    await openPanel()
+    expect(await screen.findByText('cost not established: solved one period at a time')).toBeTruthy()
+    expect(screen.queryByText(/no plan meets this target/)).toBeNull()
+  })
 
   // ★ Bite: drop the `running &&` guard, or wire `onClick` to the run mutation.
   it('offers Abort only while the sweep is running, and calls the abort route', async () => {

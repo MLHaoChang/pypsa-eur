@@ -6,14 +6,24 @@ two periods of one 8,760 h snapshot, 3 and 5 years, weights 3.0 and 4.0.
 """
 from __future__ import annotations
 
+import queue
+import threading
+
 import pandas as pd
 import pypsa
 import pytest
 
+from models.energy_hub import AvailabilityTarget, DtcConfig
+
 from services.adequacy import eh_report as R
 from services.adequacy import front as F
+from services.adequacy import solve_basis as SB
+from services.adequacy.eh_review import review_report
+from services.adequacy.frontier import knee_index
 from services.adequacy.report import cost_before_shortfall
-from services.solver.assumptions import SOLVE_DISCOUNT_META
+from services.reports import evidence as E
+from services.solver.assumptions import SOLVE_DISCOUNT_META, SOLVE_STRATEGY_META
+from services.solver_service import SolverConfig
 
 
 def _staged() -> pypsa.Network:
@@ -59,3 +69,302 @@ def test_product_slack_energy_counts_every_year_of_each_period():
 
 def test_front_annual_cost_divides_by_the_years_the_objective_counted():
     assert F._objective_years(_staged()) == pytest.approx(7.0)
+
+
+# ── the hand case: present value ÷ present value ─────────────────────────
+
+
+def _with_series(n):
+    """`el` (10 MW, fixed) and `it` (4 MW, then 6 MW)."""
+    n.add("Load", "it", bus="b", carrier="AC", p_set=pd.Series([4.0, 6.0], index=n.snapshots))
+    return n
+
+
+def test_cost_per_mwh_is_present_value_over_present_value_on_the_hand_case():
+    """Served 13 MW then 15 MW (1 MW shed): 8,760 × (3 × 13 + 4 × 15) = 867,240 MWh. Cost
+    43.362 m EUR → 50 EUR/MWh.
+    Bite: leave out the fixed load, the shed, or weigh on the years (8,760 × 114)."""
+    n = _with_series(_staged())
+    n._objective = 306_600_000.0 + 43_362_000.0
+    served, why = SB.served_electricity_mwh(n, _capture(n))
+    assert why is None and served == pytest.approx(867_240.0)
+    cost, why = SB.study_cost(n, _capture(n))
+    assert why is None
+    assert R.compute_tea(cost_eur=cost, served_energy_mwh=served).lcoe_eur_per_mwh \
+        == pytest.approx(50.0)
+
+
+def test_shed_electricity_counts_electrical_loads_only():
+    n = _staged()
+    n.add("Bus", "h", carrier="H2")
+    n.add("Load", "h2", bus="h", carrier="H2", p_set=2.0)
+    shed = pd.DataFrame({"el": 1.0, "h2": 5.0}, index=n.snapshots)
+    assert SB.shed_electricity_mwh(n, {"lost_load_t": shed}) == pytest.approx(61_320.0)
+
+
+def test_a_single_period_counts_every_weight_once():
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.snapshot_weightings.loc[:, :] = 4380.0
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "el", bus="b", carrier="AC", p_set=10.0)
+    n._objective = 1_000_000.0
+    assert SB.period_weights(n) == {}
+    assert SB.served_electricity_mwh(n, {}) == (pytest.approx(87_600.0), None)
+    assert SB.study_cost(n, {"lost_load_cost_eur": 400_000.0}) == (pytest.approx(600_000.0), None)
+    assert SB.objective_years(n) == pytest.approx(1.0)
+
+
+# ── a site that also delivers a product (owner decision STUDY-LCOE-2) ────
+
+
+@pytest.mark.parametrize("carrier", ["H2", "NH3", "concentrate"])
+def test_a_product_site_has_no_cost_per_mwh_and_says_why(carrier):
+    n = _staged()
+    n.add("Bus", "p", carrier=carrier)
+    n.add("Load", "offtake", bus="p", carrier=carrier, p_set=2.0)
+    assert SB.served_electricity_mwh(n, {}) == (None, SB.PRODUCT)
+    tea = R.compute_tea(cost_eur=1.0e6, served_energy_mwh=None, reason=SB.PRODUCT)
+    assert tea.lcoe_eur_per_mwh is None and tea.lcoe_status == "skipped"
+    assert tea.lcoe_note == ("Left out: the site delivers another product besides electricity, "
+                             "and the study's cost covers both")
+
+
+def test_a_product_load_that_asks_for_nothing_leaves_the_cost_per_mwh():
+    n = _staged()
+    n.add("Bus", "p", carrier="H2")
+    n.add("Load", "offtake", bus="p", carrier="H2", p_set=0.0)
+    assert SB.served_electricity_mwh(n, {}) == (pytest.approx(613_200.0), None)
+
+
+def test_the_product_reason_comes_before_an_unknown_discount():
+    """Running the study again would not give a product site the figure."""
+    n = _staged()
+    del n.meta[SOLVE_DISCOUNT_META]
+    n.add("Bus", "p", carrier="H2")
+    n.add("Load", "offtake", bus="p", carrier="H2", p_set=2.0)
+    assert SB.served_electricity_mwh(n, {}) == (None, SB.PRODUCT)
+
+
+# ── reasons ──────────────────────────────────────────────────────────────
+
+
+def test_a_staged_solve_without_its_stamp_establishes_neither_figure():
+    n = _staged()
+    n._objective = 1.0e9
+    del n.meta[SOLVE_DISCOUNT_META]
+    assert SB.study_cost(n, _capture(n)) == (None, SB.WEIGHTS_UNKNOWN)
+    # Nothing shed: the objective is the cost, but the energy's weights are still unknown.
+    assert SB.study_cost(n, {}) == (1.0e9, None)
+    assert SB.served_electricity_mwh(n, {}) == (None, SB.WEIGHTS_UNKNOWN)
+    assert SB.shed_electricity_mwh(n, _capture(n)) is None
+    assert F._objective_years(n) is None
+
+
+def test_a_stamp_of_no_discount_reads_the_networks_own_weights():
+    n = _staged()
+    n.meta[SOLVE_DISCOUNT_META] = None
+    assert SB.period_weights(n) == {2027: 3.0, 2030: 5.0}
+
+
+def test_a_stamp_without_one_of_the_periods_is_unknown():
+    n = _staged()
+    n.meta[SOLVE_DISCOUNT_META]["factors"].pop("2030")
+    assert SB.period_weights(n) is None
+
+
+@pytest.mark.parametrize(("strategy", "code"), [
+    ("myopic", SB.MYOPIC), ("rolling", SB.ROLLING)])
+def test_a_solve_in_parts_has_no_study_cost(strategy, code):
+    n = _staged()
+    n._objective = 1.0e9
+    n.meta[SOLVE_STRATEGY_META] = strategy
+    assert SB.study_cost(n, {}) == (None, code)
+
+
+def test_every_reason_reads_in_words():
+    for code in (SB.OBJECTIVE_NOT_FINITE, SB.WEIGHTS_UNKNOWN, SB.MYOPIC, SB.ROLLING,
+                 SB.NO_ENERGY, SB.PRODUCT):
+        assert SB.reason_text(code) != code
+    assert SB.reason_text(None) is None and SB.reason_text("new_code") == "new_code"
+
+
+# ── one test per consumer (GK A L2): the loops, the frontier sweep and the
+#    workbook sheet are beside their own suites ───────────────────────────
+
+
+MYOPIC_WORDS = "solved one period at a time"
+
+
+def _no_cost_solve(monkeypatch):
+    import services.solver_service as solver
+
+    def fake(cfg, n, lock, stop_event, log_queue, state_update=None, **kw):
+        state_update(adequacy_report={
+            "target": {"system": {"cap_mwh": 10.0, "achieved_ens_mwh": 1.0}},
+            "cost": {"total_system_cost_eur": None, "total_system_cost_reason": SB.MYOPIC}})
+        return "ok", "optimal"
+
+    monkeypatch.setattr(solver, "run_simulation", fake)
+
+
+def _args() -> dict:
+    return {"lock": threading.RLock(), "stop_event": threading.Event(),
+            "log_queue": queue.SimpleQueue()}
+
+
+CFG = SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0)
+
+
+def test_a_lever_option_says_why_it_has_no_cost(monkeypatch):
+    from services.adequacy.levers import compare_lever_scenarios
+    from tests.test_energy_hub_levers import _off_grid_network
+
+    _no_cost_solve(monkeypatch)
+    table = compare_lever_scenarios(
+        _off_grid_network(), CFG, **_args(), kind="storage_duration", values=(4.0,),
+        availability=AvailabilityTarget(ens_cap_permyriad=1000.0))
+    (opt,) = table["options"]
+    assert opt["cost_at_target_eur"] is None and MYOPIC_WORDS in opt["cost_reason"]
+
+
+def test_a_redundancy_option_says_why_it_has_no_cost(monkeypatch):
+    from services.adequacy.redundancy import compare_redundancy_scenarios
+    from tests.test_energy_hub_redundancy import _network
+
+    _no_cost_solve(monkeypatch)
+    table = compare_redundancy_scenarios(
+        _network(), CFG, **_args(), scenarios=("base",),
+        availability=AvailabilityTarget(ens_cap_permyriad=1000.0))
+    (opt,) = table["options"]
+    assert opt["cost_at_target_eur"] is None and MYOPIC_WORDS in opt["cost_reason"]
+
+
+def test_a_planning_contingency_says_why_it_has_no_cost(monkeypatch):
+    from services.adequacy.dtc import run_dtc_planning
+    from tests.test_energy_hub_dtc_planning import _planning_network
+
+    _no_cost_solve(monkeypatch)
+    table = run_dtc_planning(
+        _planning_network(), CFG, **_args(),
+        dtc=DtcConfig(critical_bus_ids=["crit"], critical_load_ids=["critical"],
+                      islanding_contingencies=["import_poc"]))
+    (row,) = table["contingencies"]
+    assert row["cost_at_target_eur"] is None and MYOPIC_WORDS in row["cost_reason"]
+
+
+def _no_cost_sections() -> dict:
+    note = f"Total system cost not established: {SB.reason_text(SB.MYOPIC)}"
+    return {"cost": {"status": "not_established", "note": note,
+                     "payload": {"total_system_cost_eur": None, "reason": SB.MYOPIC}},
+            "tea": {"status": "not_established", "note": "Cost per MWh served not established",
+                    "payload": {}}}
+
+
+def test_the_review_says_once_why_there_is_no_cost():
+    out = review_report({"completeness": {"cost": "not_established", "tea": "not_established"},
+                         "sections": _no_cost_sections()})
+    about = [f for f in out["findings"] if "cost" in f["id"] or "tea" in f["id"]]
+    assert [f["id"] for f in about] == ["cost_not_established"]
+    assert MYOPIC_WORDS in about[0]["title"]
+    assert "full horizon" in about[0]["recommendation"]
+
+
+def test_the_review_keeps_the_solves_own_failure_for_a_study_that_did_not_solve():
+    """No payload: the cost is missing because the solve failed, not for its basis."""
+    sections = {"cost": {"status": "not_established", "note": "ens_solve failed", "payload": None}}
+    out = review_report({"completeness": {"cost": "not_established"}, "sections": sections})
+    ids = [f["id"] for f in out["findings"]]
+    assert "not_established_cost" in ids and "cost_not_established" not in ids
+
+
+def test_the_report_chapter_says_why_a_figure_is_missing():
+    from tests.test_report_evidence import _populated
+
+    report = _populated()
+    report["cost_at_target_eur"] = None
+    report["completeness"].update(cost="not_established", levers="ok")
+    report["sections"]["cost"] = _no_cost_sections()["cost"]
+    report["tea"].update(lcoe_eur_per_mwh=None, lcoe_status="not_established",
+                         lcoe_note=f"Not established: {SB.reason_text(SB.MYOPIC)}")
+    report["sections"]["frontier"]["payload"]["points"][2].update(
+        status="cost_not_established", cost_reason=SB.reason_text(SB.MYOPIC))
+    report["sections"]["levers"] = {"status": "ok", "note": None, "payload": {
+        "options": [{"cost_at_target_eur": None, "cost_reason": SB.reason_text(SB.MYOPIC)}] * 2}}
+    tables = E.collect_evidence(eh_report=report, study_report=None, worksheet=None).tables
+    head = dict(tables["headline"].rows)
+    assert MYOPIC_WORDS in head["Cost at target"]
+    assert MYOPIC_WORDS in head["Cost per MWh served (study)"]
+    assert MYOPIC_WORDS in dict(tables["tea"].rows)["Cost per MWh served (study)"]
+    assert MYOPIC_WORDS in tables["frontier"].rows[2][2]
+    assert dict(tables["levers"].rows)["Cost not established"] == SB.reason_text(SB.MYOPIC)
+
+
+# ── unmet product (GK A L7) ──────────────────────────────────────────────
+
+
+def _hub(short_mw: float) -> pypsa.Network:
+    n = _staged()
+    n.add("Bus", "p", carrier="H2")
+    n.add("Load", "offtake", bus="p", carrier="H2", p_set=20.0)
+    n.add("Generator", "lost", bus="p", p_nom=20.0)
+    n.generators["process_role"] = "shortfall"
+    n.generators_t.p = pd.DataFrame({"lost": short_mw}, index=n.snapshots)
+    return n
+
+
+def _review(unmet) -> list[dict]:
+    out = review_report({"completeness": {}, "sections": {
+        "multi_energy": {"status": "ok", "payload": {"unmet_products": unmet}}}})
+    return [f for f in out["findings"] if f["id"].startswith("unmet_product")]
+
+
+def test_unmet_product_is_a_finding_with_its_quantity_and_share():
+    """2 MW from the shortfall generator and 1 MW shed of 20 MW: 8,760 × 8 years × 3 MW."""
+    n = _hub(2.0)
+    shed = pd.DataFrame({"offtake": 1.0}, index=n.snapshots)
+    (u,) = SB.unmet_products(n, {"lost_load_t": shed})
+    assert (u["product"], u["unit"]) == ("H2", "MWh")
+    assert u["unmet"] == pytest.approx(210_240.0) and u["share"] == pytest.approx(0.15)
+    (f,) = _review([u])
+    assert f["severity"] == "high"
+    assert f["title"] == ("H2 delivery not met: 210,240 MWh short over the horizon "
+                          "(15.0 % of demand)")
+    assert "undiscounted" in f["recommendation"]
+
+
+@pytest.mark.parametrize(("share", "severity"), [
+    (0.01, "high"), (0.0099, "medium"), (0.001, "medium"), (0.0009, "low")])
+def test_how_grave_an_unmet_product_reads(share, severity):
+    (f,) = _review([{"product": "H2", "loads": ["offtake"], "unmet": share * 1e6,
+                     "demand": 1e6, "share": share, "unit": "MWh"}])
+    assert f["severity"] == severity
+
+
+def test_a_product_delivered_in_full_is_no_finding():
+    assert SB.unmet_products(_hub(0.0), {}) == []
+    assert _review([]) == []
+
+
+# ── the frontier's knee and the words ────────────────────────────────────
+
+
+def test_the_knee_weighs_shed_on_the_costs_own_basis():
+    """The step costs 3.0 m EUR. It avoids 1,000 MWh over the years but 500 on the cost's
+    weights: at 5,000 EUR/MWh that is worth 2.5 m, so the first point is the knee."""
+    def pt(cost, ens, basis):
+        return {"status": "ok", "point": {"total_system_cost_eur": cost, "achieved_ens_mwh": ens,
+                                          "ens_on_cost_basis_mwh": basis}}
+    assert knee_index([pt(1.0e6, 1000.0, 500.0), pt(4.0e6, 0.0, 0.0)], 5000.0) == 0
+    assert knee_index([pt(1.0e6, 1000.0, None), pt(4.0e6, 0.0, None)], 5000.0) is None
+
+
+def test_the_words_name_each_energys_basis():
+    from services import figure_words as FW
+
+    basis = FW.basis("study_cost_per_mwh")
+    assert "present value" in basis and "product" in basis
+    ((_label, cell),) = E._slack_rows({"horizon": "2027–2035", "product_slacks": [
+        {"name": "b", "process_role": "buy_in", "carrier": "NH3", "p_nom": 5.0, "energy": 100.0,
+         "unit": "MW", "energy_unit": "MWh"}]})
+    assert cell.endswith("100.0 MWh over the horizon (2027–2035), undiscounted")

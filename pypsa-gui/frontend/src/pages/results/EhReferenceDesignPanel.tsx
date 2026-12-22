@@ -51,6 +51,7 @@ import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improve
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
 import { CostReasons } from './CostReasons'
+import { figureHint, figureName } from '../../utils/figureWords'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
   {
@@ -1712,8 +1713,8 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh != null && (
-                  <span data-testid="eh-report-lcoe">
-                    <span className="text-muted">LCOE </span>
+                  <span data-testid="eh-report-lcoe" title={figureHint('study_cost_per_mwh')}>
+                    <span className="text-muted">{figureName('study_cost_per_mwh')} </span>
                     <span className="text-text font-mono">
                       {eur(report.tea.lcoe_eur_per_mwh)}/MWh
                     </span>
@@ -1739,6 +1740,13 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
               </div>
+
+              {/* Left out by rule (STUDY-LCOE-2). One that could not be established is in the section notes below. */}
+              {report.tea?.lcoe_status === 'skipped' && report.tea.lcoe_note && (
+                <p className="text-[10px] text-muted" data-testid="eh-report-lcoe-left-out">
+                  {figureName('study_cost_per_mwh')}. {report.tea.lcoe_note}.
+                </p>
+              )}
 
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />

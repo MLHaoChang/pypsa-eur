@@ -573,12 +573,12 @@ def test_slack_units_are_the_payloads_and_the_horizon_is_named():
     assert rows == [
         [
             "Shortfall, concentrate (not counted)",
-            "12.0 t/h · 3.5 t over the horizon (2027–2035)",
+            "12.0 t/h · 3.5 t over the horizon (2027–2035), undiscounted",
         ]
     ]
     assert (
         E._slack_rows({"product_slacks": [slack]})[0][1]
-        == "12.0 t/h · 3.5 t over the horizon"
+        == "12.0 t/h · 3.5 t over the horizon, undiscounted"
     )
 
 
@@ -950,11 +950,11 @@ def test_edge_not_counted_rows_render_as_the_ui_fixture_pins_them():
         ],
         [
             "Shortfall, NH3 shortfall (not counted)",
-            "32.2 MW_NH3 · 1,234.6 MWh_NH3 over the horizon (2027–2035)",
+            "32.2 MW_NH3 · 1,234.6 MWh_NH3 over the horizon (2027–2035), undiscounted",
         ],
         [
             "odd_role, named_only (not counted)",
-            "32.2 MW · -2.0 MWh over the horizon (2027–2035)",
+            "32.2 MW · -2.0 MWh over the horizon (2027–2035), undiscounted",
         ],
         ["Grid supply counted", "grid_gen is counted: bus grid also holds load campus"],
     ]

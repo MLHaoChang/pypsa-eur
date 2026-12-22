@@ -450,10 +450,22 @@ def _kv(table_id: str, rows: list[tuple[str, str]], caption: str | None,
                          source_path=source_path)
 
 
-def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
+def _study_cost_per_mwh(tea: dict) -> str:
+    """eh_report's TEA figure (cost at target / served electricity, not the
+    investment-case LCOE), or why there is none."""
+    if tea.get("lcoe_eur_per_mwh") is None and tea.get("lcoe_note"):
+        return str(tea["lcoe_note"])
+    return F.fmt_number(tea.get("lcoe_eur_per_mwh"),
+                        unit=FW.unit("study_cost_per_mwh"), digits=1)
+
+
+def _t_headline(headline: dict[str, Any], cost_note: str | None = None) -> EvidenceTable:
+    """``cost_note``: the cost section's note, why it has no figure."""
     tea = headline.get("tea") or {}
     cost = F.fmt_number(headline.get("cost_at_target_eur"), unit="€")
-    if cost != F.NOT_ESTABLISHED:
+    if cost == F.NOT_ESTABLISHED and cost_note:
+        cost = cost_note
+    elif cost != F.NOT_ESTABLISHED:
         cost += (f" ({_period_basis(headline.get('period_basis'))}; "
                  f"excludes load-shedding cost)")
     lcoh = F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)
@@ -467,9 +479,7 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
         (FW.label("expected_shortfall"),
          F.fmt_number(headline.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
         ("Cost at target", cost),
-        # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
-        (FW.name("study_cost_per_mwh"),
-         F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)),
+        (FW.name("study_cost_per_mwh"), _study_cost_per_mwh(tea)),
         ("LCOH", lcoh),
         ("Pack hash", F.fmt_text(headline.get("pack_hash"))),
         ("Assumptions hash", F.fmt_text(headline.get("assumptions_hash"))),
@@ -542,7 +552,8 @@ def _t_frontier(payload: dict) -> EvidenceTable:
         rows.append([
             F.fmt_number(pt.get("target_permyriad"), digits=2),
             status,
-            F.fmt_number(point.get("total_system_cost_eur"), unit="€"),
+            (f"Not established: {pt['cost_reason']}" if pt.get("cost_reason")
+             else F.fmt_number(point.get("total_system_cost_eur"), unit="€")),
             F.fmt_number(point.get("achieved_ens_mwh")),
             F.fmt_number(point.get("achieved_shed_hours"), digits=1),
         ])
@@ -661,10 +672,11 @@ def _breach_words(b: dict) -> str:
 def _slack_rows(payload: dict) -> list[list[str]]:
     """A product's shortfall or buy-in that delivered energy: its own row,
     never in the total and never hidden (GK A 33 S3). Its size and energy in
-    their bus's units, and the horizon the energy is over."""
+    their bus's units, and the horizon the energy is over (never discounted,
+    unlike the cost)."""
     words = {"shortfall": "Shortfall", "buy_in": "Bought in"}
     horizon = payload.get("horizon")
-    over = f"over the horizon ({horizon})" if horizon else "over the horizon"
+    over = (f"over the horizon ({horizon})" if horizon else "over the horizon") + ", undiscounted"
     rows = []
     for s in payload.get("product_slacks") or []:
         energy = s.get("energy")
@@ -898,9 +910,7 @@ def _t_expert_rows(payload: dict) -> EvidenceTable:
 
 def _t_tea(tea: dict) -> EvidenceTable:
     rows = [
-        # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
-        (FW.name("study_cost_per_mwh"),
-         F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)),
+        (FW.name("study_cost_per_mwh"), _study_cost_per_mwh(tea)),
         ("LCOH", F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)),
         ("LCOH status", F.fmt_status(tea.get("lcoh_status"))),
         ("Notes", F.fmt_text(tea.get("notes"))),
@@ -934,6 +944,11 @@ def _t_pipeline(pipeline: dict) -> EvidenceTable:
 
 def _t_generic(section_id: str, payload: dict) -> EvidenceTable:
     rows = [(str(k), _cell(v)) for k, v in payload.items()]
+    # The options cell is cut short, so why an option has no cost gets a row.
+    reasons = [o["cost_reason"] for v in payload.values() if isinstance(v, list)
+               for o in v if isinstance(o, dict) and o.get("cost_reason")]
+    if reasons:
+        rows.append(("Cost not established", "; ".join(dict.fromkeys(reasons))))
     return _kv(section_id, rows, SECTION_TITLES.get(section_id, section_id),
                f"/sections/{section_id}/payload")
 
@@ -943,7 +958,9 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
             has_study: bool) -> dict[str, EvidenceTable]:
     out: dict[str, EvidenceTable] = {}
     if has_eh:
-        out["headline"] = _t_headline(headline)
+        cost = sections.get("cost")
+        out["headline"] = _t_headline(
+            headline, cost.note if cost is not None and cost.status != "ok" else None)
         out["completeness"] = _t_completeness(sections)
     if has_study:
         out["adequacy_sections"] = _t_adequacy_sections(sections)

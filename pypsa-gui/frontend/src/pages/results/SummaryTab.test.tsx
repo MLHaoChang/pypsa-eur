@@ -618,6 +618,16 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
       cost_before_shortfall_eur: STUDY_COST, served_from: 'study' })
   }
 
+  it('says why the study has no cost in the figure\'s place', async () => {
+    studyDone()
+    api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 7.7e6, lp_total: 7.7e6, cost_breakdown_total: 1e7,
+      cost_before_shortfall_eur: null, cost_before_shortfall_reason: 'solved one period at a time', served_from: 'study' })
+    renderTab()
+    expect((await screen.findByTestId('summary-study-cost-reason')).textContent)
+      .toBe('Study cost not established: solved one period at a time')
+    expect(screen.queryByTestId('summary-study-cost')).toBeNull()
+  })
+
   it('names the study\'s solve and shows Guided\'s cost tile, word for word and the same number', async () => {
     studyDone()
     renderTab()
