@@ -2,6 +2,6 @@
 
 * Change(pypsa-gui): Every template with a grid connection now says that the connection's failure data (0.2 % of the time, 12 h to repair) are assumed and have no source. The values are unchanged.
 
-* Change(pypsa-gui): Outage rates in the assumptions table and the "to check" list show three significant figures. The stored values keep all their digits.
+* Change(pypsa-gui): Outage rates in the assumptions table and the "to check" list are shown in percent, the unit of the field that edits them, with three significant figures. The stored values keep all their digits. In the assumptions table the "Edit" link now opens the outage rate too.
 
-* Change(pypsa-gui): Projects created before this release keep their old values. To use the new ones, open the site transformer or the hospital feeder under Assets and set its forced-outage rate and mean time to repair: 0.002065 and 1,178.5 h for the transformer, 0.000222 and 93.45 h for the feeder.
+* Change(pypsa-gui): Projects created before this release keep their old values. To use the new ones, open the site transformer or the hospital feeder under Assets and set Forced-outage rate and Mean time to repair: 0.2065 % and 1,178.5 h for the transformer, 0.0222 % and 93.45 h for the feeder.

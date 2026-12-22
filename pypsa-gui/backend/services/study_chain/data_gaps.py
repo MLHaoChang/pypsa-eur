@@ -61,10 +61,8 @@ _NO_EFFECT_ITEMS = ("ignored:", "project start", "grid connection date")
 
 #: Fields no write route is checked to take for the component's entity, so a
 #: row for one links nowhere (plain words, #1252) until a test writes and reads
-#: it back: the outage basis and rate, and the grid limits' ramp and oscillation.
-_UNVERIFIED_FIELDS = frozenset(
-    {"outage_rate_basis", "outage_rate_value", "connection_ramp", "oscillation"}
-)
+#: it back: the outage basis, and the grid limits' ramp and oscillation.
+_UNVERIFIED_FIELDS = frozenset({"outage_rate_basis", "connection_ramp", "oscillation"})
 
 
 def _place(component: Any, entity: Any, field: str, links: frozenset[str]) -> dict:
@@ -164,15 +162,16 @@ def _shown(value: Any, unit: Any = None) -> str:
 
 
 def outage_rate_text(value: Any) -> str | None:
-    """A forced-outage rate as a ledger row shows it: 3 significant figures, since it comes from a
-    survey average at best (OUTAGE-DATA-1). None when the value is not a finite number."""
+    """A forced-outage rate as a ledger row shows it: in percent, the unit of the field that edits it,
+    to 3 significant figures, since it comes from a survey average at best (OUTAGE-DATA-1). None
+    when the value is not a finite number."""
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
         or not math.isfinite(value)
     ):
         return None
-    return _plain_4sf(float(value), 3)
+    return f"{_plain_4sf(float(value) * 100, 3)} %"
 
 
 def _sentence(label: str) -> str:
@@ -199,14 +198,11 @@ def _ledger_rows(ledger: Iterable[Any] | None, links: frozenset[str]) -> list[di
                 "key": f"ledger:{R.ledger_key(r) or r.get('item')}",
                 "stage": "inputs",
                 "label": _sentence(str(r.get("label") or r.get("item") or "")),
-                "shown": _shown(
-                    (
-                        r.get("field") == "outage_rate_value"
-                        and outage_rate_text(r.get("value"))
-                    )
-                    or r.get("value"),
-                    r.get("unit"),
-                ),
+                "shown": (
+                    r.get("field") == "outage_rate_value"
+                    and outage_rate_text(r.get("value"))
+                )
+                or _shown(r.get("value"), r.get("unit")),
                 "provenance": r.get("source") if prov != _GAP else prov,
                 "status": r.get("status"),
                 **_moves(

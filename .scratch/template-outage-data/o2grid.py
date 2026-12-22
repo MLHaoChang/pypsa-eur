@@ -1,14 +1,15 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""usage: o2grid.py <tid> <A|B|now> <draws>: LOLE with stores full, and with every store of the hub empty in a week that begins with the connection out."""
+"""usage: o2grid.py <tid> <A|A220|B|spare|two|now> <draws>: LOLE with stores full, and with every store of the hub empty in a week that begins with the connection out."""
 
 import logging
 import os
 import sys
 import warnings
+from pathlib import Path
 
-R = os.getcwd()
-B = R + "/pypsa-gui/backend"  # run from the repo root
+R = str(Path(__file__).resolve().parents[2])
+B = R + "/pypsa-gui/backend"
 sys.path[:0] = [B, B + "/project_templates", B + "/tests", R]
 os.chdir(B)
 warnings.filterwarnings("ignore")
@@ -23,6 +24,10 @@ tid, opt, draws = sys.argv[1], sys.argv[2], int(sys.argv[3])
 parts = {
     "A": [(1 / 30, 120.0), (1 / 48, 15.0)],
     "B": [(1 / 65, 1178.5), (1 / 48, 15.0)],
+    "A220": [(1 / 20, 180.0), (1 / 48, 15.0)],
+    "spare": [(1 / 65, 192.0), (1 / 48, 15.0)],
+    # Two transformers, either enough: both out at once is 0.04 h/yr, left out here.
+    "two": [(1 / 48, 15.0)],
 }
 n = T.BUILDERS[tid]()
 if opt != "now":

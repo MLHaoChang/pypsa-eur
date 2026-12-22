@@ -1365,11 +1365,12 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
             continue  # one input, one row (coherence 07): the other row says it
         value = row.get("value")
         unit = row.get("unit")
-        number = _shown(value)
+        shown = f"{_shown(value)} {unit}" if unit else _shown(value)
+        # Easier to read; ``value`` below stays as stored, as it binds the acknowledgement.
         if row.get("field") == "outage_rate_value":
-            # Fewer digits to read; ``value`` below keeps them all, as it binds the acknowledgement.
-            number = outage_rate_text(value) or number
-        shown = f"{number} {unit}" if unit else number
+            shown = outage_rate_text(value) or shown
+        elif row.get("field") == "mttr_hours" and isinstance(value, float):
+            shown = f"{value:,.10g} {unit}" if unit else f"{value:,.10g}"
         plain_label, shown = _plain_words(item, shown)
         # "<label>: <value> <unit> (assumed): <hint>"; without a label the
         # item, humanised (checklist §6.9: no raw ids in the UI).

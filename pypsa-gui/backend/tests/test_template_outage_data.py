@@ -127,7 +127,10 @@ def test_the_feeder_rows_state_the_values_and_the_assumed_km(tid, entered):
         assert "1 km" in r["label"] and "assumed" in r["label"]
         assert "Table 42, p. 94" in r["note"] and "Table 46, p. 99" in r["note"]
         # O3, O4: the breaker, the hours per km, the length that misses 3 h/yr.
-        assert "reaker not counted; each would add about 0.30 h/yr" in r["note"]
+        assert (
+            "The feeder's breakers are not counted; each would add about 0.30 h/yr "
+            "(MV switchgear)." in r["note"]
+        )
         assert "1.93 h/yr per km" in r["note"] and "0.02 h/yr" in r["note"]
         assert "about 1.5 km" in r["note"]
 
@@ -168,6 +171,10 @@ def test_the_grid_connection_says_it_has_no_source(tid, entered):
         for r in (rate, mttr):
             assert r["source"] == "assumed" and r["entity"] == link
             assert "assumed, no source" in r["label"]
+            assert r["note"] == (
+                "Assumed, no source. The connection is out 0.2 % of the time, which is "
+                "17.5 h/yr. Ask the network operator for the connection's outage record."
+            )
 
 
 def test_the_site_form_marks_its_grid_connection_too():
@@ -193,13 +200,15 @@ def test_no_template_marks_a_link_it_does_not_have():
 @pytest.mark.parametrize(
     "tid, item, text",
     [
-        ("eh_datacenter", "site_transformer_outage_rate", "0.00207 p.u. (FOR)"),
-        ("eh_microgrid", "hospital_feeder_outage_rate", "0.000222 p.u. (FOR)"),
-        ("eh_datacenter", "grid_supply_outage_rate", "0.00000751 p.u. (FOR)"),
-        ("eh_datacenter", "grid_import_outage_rate", "0.002 p.u. (FOR)"),
+        ("eh_datacenter", "site_transformer_outage_rate", "0.207 %"),
+        ("eh_microgrid", "hospital_feeder_outage_rate", "0.0222 %"),
+        ("eh_datacenter", "grid_supply_outage_rate", "0.000751 %"),
+        ("eh_datacenter", "grid_import_outage_rate", "0.2 %"),
     ],
 )
-def test_an_outage_rate_shows_three_figures_and_binds_them_all(tid, item, text):
+def test_an_outage_rate_shows_in_percent_to_three_figures_and_binds_them_all(
+    tid, item, text
+):
     from services import flow_service
     from services.study_chain import data_gaps
 
@@ -239,3 +248,92 @@ def test_other_rows_keep_their_digits():
     assert data_gaps.outage_rate_text(None) is None
     assert data_gaps.outage_rate_text(True) is None
     assert data_gaps.outage_rate_text(float("nan")) is None
+
+
+@pytest.mark.parametrize(
+    "tid, item, text",
+    [
+        ("eh_datacenter", "site_transformer_mttr", "1,178.5 h"),
+        ("eh_microgrid", "hospital_feeder_mttr", "93.4506 h"),
+        ("eh_datacenter", "grid_import_mttr", "12 h"),
+    ],
+)
+def test_a_repair_time_groups_its_thousands_in_the_to_check_list(tid, item, text):
+    from services import flow_service
+
+    row = _rows(tid)[item]
+    [flow] = [
+        i
+        for i in flow_service._assumed_items({"ledger": [row]})
+        if i["code"] == f"assumed_{item}"
+    ]
+    assert f"{row['label']}: {text} (assumed)" in flow["message"]
+    assert flow["_value"] == str(row["value"])
+
+
+#: Component → its frame, read route, write route and the class the asset form sends.
+_WRITES = {
+    "Link": ("links", "get_links", "update_link", "LinkCreate"),
+    "Generator": (
+        "generators",
+        "get_generators",
+        "update_generator",
+        "GeneratorCreate",
+    ),
+    "StorageUnit": (
+        "storage_units",
+        "get_storage_units",
+        "update_storage_unit",
+        "StorageUnitCreate",
+    ),
+    "Store": ("stores", "get_stores", "update_store", "StoreCreate"),
+}
+
+
+def test_every_component_an_outage_row_can_name_has_a_write_test():
+    from services.adequacy import run_assumptions
+
+    assert {component for _, component, _ in run_assumptions._COMPONENTS} <= set(
+        _WRITES
+    )
+
+
+@pytest.mark.parametrize("component", _WRITES)
+def test_an_outage_rate_row_links_to_a_field_the_write_route_takes(
+    component, install_network
+):
+    """The row's "Edit" target, written through the route the asset form uses and read back.
+    The column is not on the frame yet, the case a write could lose silently."""
+    import pandas as pd
+    import pypsa
+
+    import models.schemas as schemas
+    from routers import network as routes
+    from services.study_chain import data_gaps
+
+    buses = {"bus0": "a", "bus1": "b"} if component == "Link" else {"bus": "a"}
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.add("Bus", ["a", "b"])
+    n.add(component, "unit", **buses)
+    live = install_network(n)
+    frame, read, write, model = _WRITES[component]
+    row = {
+        "item": "rate",
+        "value": 0.002,
+        "unit": "p.u. (FOR)",
+        "source": "assumed",
+        "component": component,
+        "entity": "unit",
+        "field": "outage_rate_value",
+    }
+    [table] = data_gaps._ledger_rows([row], frozenset())
+    fix = table["fix"]
+    assert (fix["component"], fix["entity"]) == (component, "unit")
+    assert fix["section"]
+    assert "outage_rate_value" not in getattr(live, frame).columns
+    body = getattr(schemas, model)(name="unit", **buses, **{fix["field"]: 0.002065})
+    getattr(routes, write)(fix["entity"], body)
+    assert getattr(live, frame).at["unit", "outage_rate_value"] == 0.002065
+    [back] = [r for r in getattr(routes, read)() if r["name"] == "unit"]
+    assert back["outage_rate_value"] == 0.002065
