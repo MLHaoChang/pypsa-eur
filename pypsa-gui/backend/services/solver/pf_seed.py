@@ -14,6 +14,10 @@ from collections.abc import Callable
 
 import numpy as np
 
+from services.solver import inactive_parts
+
+inactive_parts.install()
+
 
 def phase_shift_transformers(network, snapshots=None) -> list[str]:
     """Transformers active in ``snapshots`` whose ``phase_shift % 360 != 0``.
@@ -43,6 +47,23 @@ def phase_shift_transformers(network, snapshots=None) -> list[str]:
 
 
 def run_pf(network, phase: Callable[[str], None] | None = None, **pf_kwargs):
+    """``_seeded_pf`` on the network without its switched-off parts.
+
+    ``inactive_parts.without_inactive`` says what is hidden and what is
+    refused. ``phase`` names each island left without an active source.
+    """
+    with inactive_parts.without_inactive(network) as sourceless:
+        if sourceless and phase is not None:
+            phase(
+                f"AC PF: {len(sourceless)} island(s) have no active source; every "
+                f"generator there is switched off and gives 0 MW and 0 Mvar "
+                f"(bus {', '.join(sourceless[:5])}"
+                f"{'...' if len(sourceless) > 5 else ''})."
+            )
+        return _seeded_pf(network, phase, **pf_kwargs)
+
+
+def _seeded_pf(network, phase: Callable[[str], None] | None = None, **pf_kwargs):
     """``network.pf(**pf_kwargs)``, seeded by ``lpf()`` when a transformer shifts phase.
 
     Without an active shifting transformer this is exactly

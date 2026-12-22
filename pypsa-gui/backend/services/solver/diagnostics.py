@@ -31,7 +31,10 @@ import pandas as pd
 
 from services import period_utils as _period_utils
 from services.adequacy.slack import DSR_SLACK_CARRIER, is_slack_carrier
+from services.solver import inactive_parts
 from services.solver.periodized_costs import _annuity
+
+inactive_parts.install()
 
 
 # The named-constraint hints of the last diagnosis on this thread (issue

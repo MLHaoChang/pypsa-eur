@@ -44,6 +44,10 @@ from db.models import Project
 from services.atomic_io import atomic_write_bytes
 from services import project_acl
 from services import project_registry
+from services.solver import inactive_parts
+
+# A study solves in this process through `gridspine.producers.pypsa_nodal`.
+inactive_parts.install()
 
 # `gridspine` is the repository's own package, installed EDITABLE into every
 # pixi environment from the root `pyproject.toml` (increment-4 decision D5,

@@ -35,11 +35,11 @@ The subagent's engine-level table (taps, off-nominal windings, 60 Hz, scaling: R
 
 | id | what is wrong | severity | action |
 |---|---|---|---|
-| 01 | A switched-off line or transformer in a loop makes Run infeasible, or optimal with wrong flows | major | this PR |
-| 02 | AC power flow counts switched-off shunts and lets a switched-off generator hold its bus voltage | major | this PR |
-| 03 | MATPOWER export leaves out every transformer; import ignores status, taps and shunts | major | this PR |
-| 04 | An imperfect PowerFactory CSV gives a 500 instead of a refusal | minor | this PR |
-| 05 | A truncated EMT or PSS/E recording is judged as a complete one | major | this PR |
+| 01 | A switched-off line or transformer in a loop makes Run infeasible, or optimal with wrong flows | major | fixed |
+| 02 | AC power flow counts switched-off shunts and lets a switched-off generator hold its bus voltage | major | fixed |
+| 03 | MATPOWER export leaves out every transformer; import ignores status, taps and shunts | major | next PR |
+| 04 | An imperfect PowerFactory CSV gives a 500 instead of a refusal | minor | filed |
+| 05 | A truncated EMT or PSS/E recording is judged as a complete one | major | filed |
 | 06 | Hours and N-1 cases whose load flow has no solution are dropped, so checks read PASS | major | filed |
 | 07 | RAW generators carry PT = MBASE and PB = 0, so the study's own case cannot serve its load once imported | major | filed |
 | 08 | RAW ZSORCE is 0 + j0.15 for every machine | major | filed |
@@ -57,8 +57,10 @@ The subagent's engine-level table (taps, off-nominal windings, 60 Hz, scaling: R
 | 20 | One selected hour that does not solve fails the whole screened study | minor | filed |
 | 21 | Planning panel: stale ledger, Resume re-solves, packet names the next source | polish | filed |
 | 22 | The grid-check count stays ready after the grid code changes | minor | filed |
+| 23 | The AC power flow's slack bus setting has no effect | major | filed |
+| 24 | gridspine run without the app keeps PyPSA's switched-off branches | minor | filed |
 
-None of the "this PR" fixes is written yet. Issues marked "subagent" in their Evidence were reproduced by a review subagent's script, not re-run by the walking session.
+Issues marked "subagent" in their Evidence were reproduced by a review subagent's script, not re-run by the walking session.
 
 ## Not reached
 

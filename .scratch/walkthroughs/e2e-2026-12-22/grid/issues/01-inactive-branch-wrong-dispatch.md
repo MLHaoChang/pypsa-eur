@@ -1,6 +1,6 @@
 # A switched-off line or transformer in a loop makes Run infeasible, or optimal with wrong flows
 
-Status: ready-for-agent
+Status: fixed (the PR of this branch)
 Severity: major
 Review: GK B
 Area: grid (e2e walkthrough 2026-12-22)
@@ -15,7 +15,7 @@ PyPSA 1.1.2 without investment periods keeps `active=False` branches in the Kirc
 
 ## Fix
 
-Planned for this PR. Red tests: `pypsa-gui/backend/tests/test_inactive_parts.py`; `services/solver/inactive_parts.py` is a stub. GK B: GO, class level, with W1-W10 (below; W7 is issue 02, W8-W10 issue 03).
+`services/solver/inactive_parts.py::install`, tests in `pypsa-gui/backend/tests/test_inactive_parts.py`. W8-W10 and X7 are for issue 03, its own PR.
 
 ## Comments
 
@@ -40,3 +40,32 @@ WALK-FIX-1 plan GO, option (a) class level, with W1–W10. I reproduced finding 
 - W10. Export: transformers use their own s_nom base for x and r, converted to baseMVA; status comes from `active` for branches and units. Anything the format cannot carry (Links, StorageUnits, series values) is named in the export's comment header or change-log line, not dropped silently.
 
 Size: if the three together pass about 1,500 changed lines, split MATPOWER into its own PR. Run `scripts/coord/mutants.py` on inactive_parts and pf_seed, and list the survivors in the PR body.
+
+Gatekeeper "Switched-off parts", 2026-12-22, verbatim:
+
+GATEKEEPER ANSWER: GO on the plan for PR 1 (issues 01 + 02), with X1-X6 below. GO on splitting out PR 2 (issue 03), with X7. W1-W10 still apply. Please record X1-X7 verbatim under issue 01's `## Comments`. I checked the points below on PyPSA 1.1.2 or in our code unless I say otherwise.
+
+**Confirmed as you proposed**
+- Blanking with "" instead of NaN.
+- Promoting the first active generator when an island has no active Slack.
+- The test that pins the StorageUnit behaviour.
+- Adding the dead-Link fix. I reproduced it: a dead 30 MW link leaves 20.07 MW on the line, the same as an active one. Link is the only controllable branch class in 1.1.2.
+
+**X1. Links.** Zero static and series `p_set` for inactive Links, and test both. The app's AC stage writes `links_t.p_set` just before `run_pf`, so the series case is the one that matters there. Include a multi-port link; every port must read 0.
+
+**X2. Island whose generators are all off.**
+- With an unserved active part: the named ValueError is right. With no generator at all, PyPSA fails on such an island with `KeyError: None`, both for a link-fed and for a storage-fed island. So your refusal turns an obscure failure into a clear one, and "== the network with the part removed" cannot be the test here.
+- The error names the island by a bus and the switched-off unit, and says what to do. Test that this text reaches the user through `run_ac_pf_stage`, and that the LP tables and `p_set` are restored.
+- Empty dead island: keeping it is fine, but your list of exceptions omits active shunts and line or transformer charging. In a multi-bus island those can make the dead unit supply Q or losses (from reading the code, not run). After the flow, the dead unit's p and q must read 0, and one phase line must name the island as having no active source. Test it with an island that has line charging.
+
+**X3. Slack bus shown to the user.** `_pick_ac_pf_slack_bus` affects more than the log. Its return value is stored as `ac_pf_slack_bus_used` and shown as the "Slack bus" KPI in `LoadFlow.tsx:1007`. With a dead unit it can name a bus the flow did not use. In this PR, make the stored value the slack bus the flow really used (`n.sub_networks.slack_bus` after the flow, for the island containing the picked bus), or leave inactive units out of the pick and file the rest. Separately, from reading the code, the user's `ac_pf_slack_bus` setting only writes `buses.control`, which PyPSA overwrites, so it seems to have no effect. Confirm that and file it as its own issue; do not fix it here.
+
+**X4. SCLOPF.** `resolve_branch_outages` does not read `active`, so "all lines" and the voltage threshold also list dead branches. After your blanking, PyPSA leaves them out of the outage set, which is the right result. Run the W5 SCLOPF test through that resolver with the dead branch in its list, and run the post-solve BODF replay in `diagnostics.py` on the same network. If all listed outages are dead, the result must equal the plain solve.
+
+**X5. Scenarios.** A branch that is off in only one scenario is already refused by PyPSA's consistency check (ConsistencyError), so you need no code for it. A branch off in every scenario is infeasible today; that is your red test.
+
+**X6. Reach.** The W2 subprocess test covers every module W2 lists. Your list leaves out solver_service, myopic, workflow_tools, routers/clustering, project_templates/_build and the app-side pypsa_nodal caller. Those that import pypsa_service should pass without a change, but they still need the test. State in the PR body that gridspine run on its own, without the app, keeps PyPSA's behaviour, and file that as an issue.
+
+**X7. PR 2.** It merges after PR 1. Once the import reads status 0 as `active=False`, a MATPOWER file with an open branch in a loop would hit issue 01 on a master without PR 1. Send me the rateA rule before you build it, as you offered.
+
+You can start the fix for PR 1 now. When it is ready, send me the PR number, the full head SHA and the mutant survivor list.

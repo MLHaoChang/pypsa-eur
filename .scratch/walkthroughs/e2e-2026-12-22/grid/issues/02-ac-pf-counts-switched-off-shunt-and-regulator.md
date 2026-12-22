@@ -1,6 +1,6 @@
 # AC power flow counts switched-off shunts and lets a switched-off generator hold its bus voltage
 
-Status: ready-for-agent
+Status: fixed (the PR of this branch)
 Severity: major
 Review: GK B
 Area: grid (e2e walkthrough 2026-12-22)
@@ -15,7 +15,7 @@ walk, script on the network the live import created
 
 ## Fix
 
-Planned for this PR in `run_pf`: zero g/b of inactive shunts and set control PQ on inactive generators for the call, restore after. Red test in the same file.
+`services/solver/inactive_parts.py::without_inactive`, around `lpf()` and `pf()` in `run_pf`. It also covers switched-off links, whose set point PyPSA counted, and an island whose generators are all off.
 
 ## Comments
 
