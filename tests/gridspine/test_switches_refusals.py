@@ -397,3 +397,16 @@ def test_a_built_campus_is_refused_in_the_words_of_the_file(named):
 def test_a_campus_without_them_is_not_refused():
     S.refuse_built(_campus(one_bar(two_bars())))
     S.refuse_built(SimpleNamespace())
+
+
+def test_island_data_without_switches_is_not_refused():
+    from types import SimpleNamespace
+
+    from gridspine.schema import switches as sw
+
+    island = {"units": {"GEN": {}}, "requirements": None}
+    campus = SimpleNamespace(island=island, **{key: {} for key in sw.BLOCKS})
+    sw.refuse_beside_island(campus)
+    setattr(campus, next(iter(sw.BLOCKS)), {"S1": {}})
+    with pytest.raises(ContractError, match="island data"):
+        sw.refuse_beside_island(campus)
