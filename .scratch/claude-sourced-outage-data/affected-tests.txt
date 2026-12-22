@@ -22,3 +22,4 @@ tests/test_campus_layout_pin.py  PASS  11p 0f  100s
 tests/test_dc21_gka64_fixes.py  PASS  40p 0f  34s
 tests/test_dc21_template_technology.py  PASS  7p 0f  13s
 tests/test_dc21_gka64_paths.py  PASS  12p 0f  37s
+tests/test_dc_architecture.py  PASS  51p 0f  39s
