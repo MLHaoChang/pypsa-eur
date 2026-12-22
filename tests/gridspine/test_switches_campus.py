@@ -140,7 +140,7 @@ def on_an_island(where):
     if where == "unit":
         spec["campus"]["units"]["BESS1"]["island"] = gfm_bess()
     else:
-        spec["campus"]["island"] = requirements()
+        spec["campus"]["island"] = requirements() | {"genset_redundancy_n": t(0)}
     return spec
 
 

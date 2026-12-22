@@ -109,7 +109,7 @@ try:
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.schema.contracts import ContractError
-    from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS
+    from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS, NOT_CALCULATED
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
     from gridspine.handoff import harmonic_filter_export as hfe
@@ -131,7 +131,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = SWITCH_BLOCKS = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = SWITCH_BLOCKS = NOT_CALCULATED = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -376,7 +376,8 @@ def _harmonic_filter(run: Path, profile: str, profile_dirs) -> None:
         clear()
         staged = Path(tempfile.mkdtemp(prefix=".harmonic_filter.", dir=run))
         if (run / HARMONIC_SCAN_ERROR).is_file() or not (run / HARMONIC_SCAN_META).is_file():
-            raise ContractError(FILTER_NO_SCAN)
+            closed = (_read_error(run / HARMONIC_SCAN_ERROR) or {}).get("error") == NOT_CALCULATED
+            raise ContractError(NOT_CALCULATED if closed else FILTER_NO_SCAN)
         design, basis = cs.harmonic_filter_with_basis(run, profile, profile_dirs, out_dir=staged)
         meta = {"state": filter_state(design.rows), "basis": basis, "label": hf.LABEL,
                 "files": {name: _file_digest(staged / name) for name in HARMONIC_FILTER_FILES}}
@@ -1152,7 +1153,10 @@ def _unsolved(run: Path) -> dict | None:
     lost = pd.Series(dtype=str)
     if (run / cs.LF_PCC_CSV).is_file():
         pcc = pd.read_csv(run / cs.LF_PCC_CSV)
-        lost = pcc.loc[~pcc["converged"].astype(bool), "case"]
+        no_result = ~pcc["converged"].astype(bool)
+        if "no_supply" in pcc:   # a campus with switches: an open switch cuts it off, no load flow failed there
+            no_result &= pcc["no_supply"].isna()
+        lost = pcc.loc[no_result, "case"]
     as_is = said(cs.COMPLIANCE_CSV)
     after = run / cs.COMPLIANCE_INVESTED_CSV
     shown = said(after.name, "detail_with_measures") if after.is_file() else as_is
@@ -1161,7 +1165,34 @@ def _unsolved(run: Path) -> dict | None:
     return {"out": out, "older": older} if out or older else None
 
 
+#: Why a run bought nothing although it was asked to: the purchases do not know switches yet.
+PURCHASES_ERROR = "purchases_error.json"
+
+#: The parts of a run that can be closed to a campus with switches, by their key in ``_results``.
+CLOSED_PARTS = ("harmonic_scan", "harmonic_filter", "harmonic_emission", "voltage_stability", "voltage_control",
+                "dips_restart", "ssti_screens", "planning", "strength", "purchases")
+
+
+def has_switches(spec) -> bool:
+    """Whether the campus description ``spec`` has switches or interlocks, which some studies refuse."""
+    campus = (spec.get("campus") if isinstance(spec, dict) else None) or {}
+    return any(campus.get(key) for key in SWITCH_BLOCKS)
+
+
+def _read_error(path: Path) -> dict | None:
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
 def _results(run: Path):
+    """The results of the run in ``run``; ``not_calculated`` names the parts that do not support the campus's
+    switches yet (``CLOSED_PARTS``)."""
+    out = _run_results(run)
+    if out is not None:
+        out["not_calculated"] = [k for k in CLOSED_PARTS if (out[k] or {}).get("error") == NOT_CALCULATED]
+    return out
+
+
+def _run_results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
     selection = pd.read_csv(run / cs.SELECTED_CSV)
@@ -1191,6 +1222,8 @@ def _results(run: Path):
         "compliance_invested": _read_csv(run / cs.COMPLIANCE_INVESTED_CSV),
         "history": _read_csv(run / cs.INVEST_HISTORY_CSV),
         "unresolved": _unresolved(investment),
+        # {"error": why} when the run was asked to buy and could not, None otherwise.
+        "purchases": _read_error(run / PURCHASES_ERROR),
         # Plan C15: the on-load taps per hour and case of the re-check (period, hour, case, transformer,
         # group, tap_pos, ratio_pct, moved_by), and how many hours moved one. None when the run did not invest.
         "taps": taps,
@@ -2821,6 +2854,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     s = _settings(settings, profiles(project), project)
     nc = _job_network(project, study_run)
     spec = yaml.safe_load(campus.read_text())
+    switches = has_switches(spec)
     # Read with the campus file: the layout this campus was drafted from.
     drafted = _layout_record(d / LAYOUT_DRAFTED_FILE)
     published = d / "run"
@@ -2850,7 +2884,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("rank")
                 cs.rank_campus(work, k=s["k"])
                 stage("island_checks")
-                frequency = _run_island_hours(work, should_stop)
+                # a campus with switches has no island data: ``prepare_campus`` refuses the two together
+                frequency = not switches and _run_island_hours(work, should_stop)
                 stage("cuts")
                 if frequency:
                     _run_cuts(work, should_stop)
@@ -2889,6 +2924,9 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
             _clear_investment(published)
             if s["invest"]:
                 stage("invest")
+            if s["invest"] and switches:   # the run ends normally, without purchases and with the reason
+                (published / PURCHASES_ERROR).write_text(json.dumps({"error": NOT_CALCULATED}))
+            elif s["invest"]:
                 # The library is read once and kept: the engine buys from this
                 # copy, and a later change to the library is then a different
                 # file from the one the results were made with.
