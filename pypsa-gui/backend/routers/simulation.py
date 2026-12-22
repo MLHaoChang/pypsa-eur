@@ -1217,8 +1217,14 @@ def get_finance():
     """The stored finance inputs (`FinanceInputs` JSON) and their `If-Match`
     digest (IC P4 WP4.6b). `status`: `not_set`, `ok` or
     `finance_inputs_invalid`. `assumed`: the template's assumed values with
-    their source (`_assumed_state`)."""
-    return _finance_state(getattr(_state["solver_config"], "finance", None))
+    their source (`_assumed_state`). `start_sizes`: the priced assets that start
+    above 0, for the case's question whether they are already there (E1-14)."""
+    from services.results.finance_case import start_sizes
+
+    cfg = _state["solver_config"]
+    return {**_finance_state(getattr(cfg, "finance", None)),
+            "start_sizes": start_sizes(PyPSAService.get_network(), getattr(cfg, "commercial", None),
+                                       getattr(cfg, "discount_rate", None))}
 
 
 @router.put("/finance")

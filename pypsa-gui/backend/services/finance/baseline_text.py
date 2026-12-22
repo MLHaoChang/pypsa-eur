@@ -35,12 +35,11 @@ _GROWTH_LABELS = {"it_mw": "The IT load", "energized_mw": "The energized import"
                   "h2_offtake_mw": "The H2 offtake", "load_scale": "The load growth",
                   "nh3_delivery_tpd": "The NH3 delivery"}
 #: ``start_size_not_charged:<asset>:<size>`` (E1-14).
-_START_TEXT = ("{a}: {size} is already there, so the case does not charge it; only the size added is "
-               "bought. Its upkeep is on both sides, and its renewal is left out on both. If the project buys "
-               "it, say so under Start sizes in the finance inputs.")
+_START_TEXT = ("{size} of “{a}” is already on the site, so the case charges only the size that is added. Its upkeep "
+               "counts on both sides. Its replacement at the end of its life counts on neither.")
 #: ``start_size_unanswered:<asset>:<size>:<EUR>`` (E1-14).
-_START_ASK = ("{a} starts at {size}, worth {eur} EUR. Is that size already there, or does the project buy it? Say so "
-              "under Start sizes in the finance inputs: until then the NPV and the IRR are not established.")
+_START_ASK = ("“{a}” starts at {size}, worth {eur}. Is that size already on the site, or does the project buy it? The "
+              "NPV and the IRR need the answer.")
 _GROWTH_TEXT = ("{label} in {year} is a placeholder (the example's value for the same stage, "
                 "not set for this year): the plan and this case rest on it.")
 
@@ -54,7 +53,7 @@ NO_LOAD_BASIS = {"counterfactual_no_plant": "no_plant",
 STATED_BY_BASIS = frozenset(NO_LOAD_BASIS)
 
 
-def flag_text(flag: str) -> str | None:
+def flag_text(flag: str, currency: str = "EUR") -> str | None:
     """A baseline or growth-placeholder flag in plain words for the IC view;
     None for any other flag."""
     code, _sep, asset = flag.partition(":")
@@ -67,7 +66,24 @@ def flag_text(flag: str) -> str | None:
         name, _sep, size = asset.rpartition(":")
         return _START_TEXT.format(a=name, size=size)
     if code == "start_size_unanswered":
+        from services.reports.chapters import fmt_money_short
+
         name, size, eur = asset.rsplit(":", 2)
-        return _START_ASK.format(a=name, size=size, eur=f"{float(eur):,.0f}")
+        return _START_ASK.format(a=name, size=size, eur=fmt_money_short(float(eur), currency))
     tpl = _PLAIN.get(code)
     return tpl.format(a=asset) if tpl else None
+
+
+def start_size_rows(flags, currency: str = "EUR") -> list[dict]:
+    """The case's start sizes for the reader's answer (E1-14): asset, size, cost and `answer`
+    (`there` or None), with the sentence `flag_text` writes for each."""
+    rows = []
+    for f in flags:
+        code, _sep, rest = f.partition(":")
+        if code == "start_size_unanswered":
+            name, size, eur = rest.rsplit(":", 2)
+            rows.append({"asset": name, "size": size, "cost": float(eur), "answer": None, "note": flag_text(f, currency)})
+        elif code == "start_size_not_charged":
+            name, _sep, size = rest.rpartition(":")
+            rows.append({"asset": name, "size": size, "cost": None, "answer": "there", "note": flag_text(f)})
+    return rows

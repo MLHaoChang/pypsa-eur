@@ -517,8 +517,21 @@ export function counterfactualBasis(report: InvestmentCaseReportPayload):
   return {
     basis: typeof cf.counterfactual_basis === 'string' ? cf.counterfactual_basis : 'analytic',
     text: sentence.endsWith('.') ? sentence : `${sentence}.`,
-    notes: Array.isArray(cf.notes) ? cf.notes.filter((x): x is string => typeof x === 'string') : [],
+    // A start size has its own block with the buttons (`StartSizeQuestion`).
+    notes: (Array.isArray(cf.notes) ? cf.notes.filter((x): x is string => typeof x === 'string') : [])
+      .filter(x => !startSizes(report).some(r => r.note === x)),
   }
+}
+
+export type StartSizeAnswer = 'there' | 'bought'
+
+/** The start sizes the case asks about (`answer` null) or was told are on the site (E1-14). */
+export function startSizes(report: InvestmentCaseReportPayload):
+  Array<{ asset: string; answer: StartSizeAnswer | null; note: string }> {
+  const cf = payloadOf(report, 'project').counterfactual
+  const rows = isObj(cf) && Array.isArray(cf.start_sizes) ? cf.start_sizes : []
+  return rows.filter(isObj).filter(r => typeof r.asset === 'string' && typeof r.note === 'string')
+    .map(r => ({ asset: r.asset as string, answer: r.answer === 'there' ? 'there' : null, note: r.note as string }))
 }
 
 /** What the island capability would have to be worth for the case to break
@@ -1016,7 +1029,7 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
     ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed'] : []),
-    ...(cf && cf.notes.length > 0 ? reportFlags(report, 'project').filter(f => NOTE_FLAGS.includes(f.split(':', 1)[0])) : []),
+    ...(cf && (cf.notes.length > 0 || startSizes(report).length > 0) ? reportFlags(report, 'project').filter(f => NOTE_FLAGS.includes(f.split(':', 1)[0])) : []),
   ])
 }
 

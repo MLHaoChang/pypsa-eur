@@ -15,7 +15,7 @@ import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 vi.mock('../../../api/finance', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/finance')>()
   return { ...actual, financeApi: { ...actual.financeApi, getInvestmentCase: vi.fn(),
-    startInvestmentCase: vi.fn(), abortInvestmentCase: vi.fn(), getReport: vi.fn() } }
+    startInvestmentCase: vi.fn(), abortInvestmentCase: vi.fn(), getReport: vi.fn(), getFinance: vi.fn() } }
 })
 // The Capture table (IPP ticket 05) reads the network's plants: none here.
 vi.mock('../../../api/network', async (importOriginal) => {
@@ -400,6 +400,17 @@ describe('InvestmentCaseView', () => {
       expect(cells[col].textContent).toBe('not established')
       expect(cells[col].getAttribute('data-established')).toBe('false')
     }
+  })
+
+  it('says that the case now asks about the start size, when nobody has answered it (E1-14)', async () => {
+    api.getInvestmentCase.mockResolvedValue({ status: 'done',
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: ['case_rules'] } })
+    api.getReport.mockResolvedValue(structuredClone(REPORT))
+    api.getFinance.mockResolvedValue({ finance: {}, digest: 'd', status: 'ok',
+      start_sizes: [{ asset: 'fuel_cell', size: '10 MW' }] } as never)
+    renderView()
+    await waitFor(() => expect(screen.getByTestId('ic-stale').textContent)
+      .toMatch(/how the app works out this case changed since .* asks whether the start size is already on the site\. Run/))
   })
 
   it('an unconfirmable currency says why, not "changed" (review B4)', async () => {
