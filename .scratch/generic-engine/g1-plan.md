@@ -67,4 +67,15 @@ The order is: the network, then the template's `site` block, else None. A fact i
 - `SCHEMA_VERSION` goes up. The JSON round trip is tested with the field set and with None.
 - Built on #3119, or after it has merged: it changes `contracts.py` too.
 
-**Open:** GK A2 on the facts, and on the tie that the user closes.
+**GK A2 (14), GO for 1a with conditions.** Closing the tie makes the site `connected` by itself. The change belongs in the list of what the user sees changed, because the island duty turns with it (1b).
+
+1. The grid is a fact of each period. 2. A link counts as open when its size is 0, or when it carries nothing in every hour, both ways. One the solve may still build is `undecided`. 3. Unknown is not no: without any mark, critical and grid are None. 4. Links to the grid without a `physical_connection` text are reported by name as unknown. 5. `connected_export` needs power that can leave, tested for both directions of drawing. 6. A Load on a heat or cooling bus is a product only when the `site` block names it (1b). 7. The default goals keep the mark "assumed" wherever they are shown (1b). 8. Each fact is compared with the reader that exists, on all nine templates and the generic site. 9. The guard test fails on a new line with a template name.
+
+## Built in 1a, chosen by me
+
+- **A connection found only by its carrier is None.** The third way of `select_import_links` takes any AC or DC link, so also the site's own cables. The reason says that nothing is marked.
+- **A line or transformer to the grid gives None,** since only links are read.
+- **A marked bus without a supply gives None:** it does not show which side is the grid. A link with the role `grid_import` settles it.
+- **An extendable link that has a size already is `undecided`** unless its lower limit is above 0, since the solve may leave it out.
+- **`generating_plant` is None** while the site's only load is a link that the solve may still build.
+- **Not in 1a:** the digest of the facts for stored results (GK app condition 5). It comes with the first stored result that uses a fact.
