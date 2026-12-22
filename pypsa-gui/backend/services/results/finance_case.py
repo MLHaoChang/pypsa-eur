@@ -225,6 +225,7 @@ from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
 from services.solver import battery_wear
+from services.solver.bess_roles import is_battery
 from services.solver.periodized_costs import basis_in_force
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
@@ -2342,7 +2343,8 @@ def short_lived_cells(n, cfg) -> list[dict]:
     vf = P.parse_value_flows(_lp._parse(cfg.commercial).value_flows)
     owner, owned = _resolve_owner(vf, None)
     owned = [(c, a) for c, a in owned if c in _STORAGE_FRAMES and can_degrade(n, c, a)
-             and _is_extendable(n, c, a)]
+             and _is_extendable(n, c, a)
+             and is_battery(getattr(n, _STORAGE_FRAMES[c][0]).at[a, "carrier"])]
     if not owned:
         return []
     templates = []
