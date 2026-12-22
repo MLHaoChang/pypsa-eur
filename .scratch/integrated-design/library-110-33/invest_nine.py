@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""Investment step of one studied template with two asset libraries, both methods.
+"""
+Investment step of one studied template with two asset libraries, both methods.
 
 usage: invest_nine.py <folder> <template>. The folder holds lib_old.yaml, lib_new.yaml and
 studied/<template>_run, the run folder `nine_sites.py` keeps. It writes to inv/.
