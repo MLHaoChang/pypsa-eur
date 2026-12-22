@@ -181,10 +181,32 @@ def test_a_link_that_can_only_send_away_from_the_load_brings_nothing(turned):
         )
 
 
-def test_a_link_that_carries_nothing_is_not_said_to_send_power_away():
-    n = _net(False, town=0.0, towards_site=0.0, towards_grid=0.0)
+@pytest.mark.parametrize("both_ways", [False, True])
+def test_a_link_that_carries_nothing_is_not_said_to_send_power_away(both_ways):
+    """Closed both ways by its limits, or open both ways with no capacity."""
+    share = 1.0 if both_ways else 0.0
+    n = _net(False, town=0.0, towards_site=share, towards_grid=share)
+    if both_ways:
+        n.links["p_nom"] = 0.0
     notes = sampled_fleet(n, keep_zero_capacity=True).fleet_notes
     assert not any("send power away" in note for note in notes)
+
+
+@pytest.mark.parametrize("left", ["plant", "town"])
+def test_a_link_with_critical_buses_on_both_sides_is_settled_by_taking_one_off(left):
+    """The buses that were critical count, wherever they are on their side; the bus on offer is another one."""
+    n = _net()
+    n.add("Bus", ["plant", "town"], eh_critical=False)
+    row = {
+        "link": "tie", "site_mark": "site", "grid_mark": "grid",
+        "site_critical": ["plant"], "grid_critical": ["town"],
+    }  # fmt: skip
+    n.buses.loc[["plant", "town"], "eh_critical"] = True
+    assert sites_marked_since([row], n) == []
+    n.buses.loc[["plant", "town"], "eh_critical"] = [
+        b == left for b in ("plant", "town")
+    ]
+    assert sites_marked_since([row], n) == ["tie"]
 
 
 # ── nothing decides ─────────────────────────────────────────────────────────
