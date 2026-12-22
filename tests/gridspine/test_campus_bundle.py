@@ -229,21 +229,22 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: dc_load_models.csv (the DC load model by name); every .dyr, .raw and pack file is unchanged.
 #: DC 50 PR-1 (the EMT pack's network at the hour, emt/network/*.csv and emt/build_network.py)
 #: added six files and re-recorded emt/README.md, emt/manifest.json, emt/to_be_supplied.csv and
-#: manifest.json, recomputed from this branch on base origin/master 3cf79487; every other entry is master's.
+#: manifest.json, recomputed from this branch on base origin/master 3cf79487; moving commit 8a25f1f2 (DC 50 PR-1,
+#: emt_network) and its follow-ups on that branch; every other entry is master's.
 MASTER_SHA256 = {
     "dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
     "model_assignment.csv": "0911ffde07ee24653695bc12c8c0854cde7d639356dcc4e9ccda5880e1713649",
     "README.md": "349a68d6f445c9fa6ce06dd4d189d5c2e5a80a99c00c03ea57d21812c4d95cfa",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
     "TEST_HUB_h18.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
     "TEST_HUB_h18.raw": "e326b91847fc5ff6f943f6ccf7529ed9bf1e18a4b262b41619444047aef06ef7",
-    "emt/README.md": "35707a47e4e04e17ccfb9222dca17ad2003e8f926f2c113627a0c0502821c277",  # DC 10: the converter control note; GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1; DC 50 PR-1: the network files
+    "emt/README.md": "b21a669fe3d9b712285d9fb1d4174f116e728bc04e598e539caefca2a160c08d",  # DC 10: the converter control note; GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1; DC 50 PR-1: the network files
     "emt/RSCAD_NOTES.md": "be12376e26799425ed992cfa063df31874849a655a581168f6fe4b1aabf3c46f",
-    "emt/build_network.py": "36e358182e12828e9071d8fe350a7f6cffe3e9f46484e802610d047f4aa9d706",  # DC 50 PR-1
-    "emt/network/branches.csv": "78d06b4afdd28ca055f42490c36b45d5f5a63f088e6cbc3ad19fbf753cc1caa6",  # DC 50 PR-1
+    "emt/build_network.py": "51aa153fefd077771dab5fdca4366c15543475890c601540f98505dfb372f27b",  # DC 50 PR-1
+    "emt/network/branches.csv": "1b126a73897af7efa7a0773e6d42e0c66f1fc62992070eff473db5fbc8197c56",  # DC 50 PR-1
     "emt/network/buses.csv": "a1b29d79c39bd55f53d3f82558fb36ec759c4fdd52d7ee7e4de203531d7c73cc",  # DC 50 PR-1
     "emt/network/excluded.csv": "2345bad40461424ae965ad91b7501a531900bf260b646c88ecbef21478330d3e",  # DC 50 PR-1
     "emt/network/injections.csv": "43e2ab0cb253ed9556577045946f24495fe7cb097a54704c8188e82dc757a016",  # DC 50 PR-1
-    "emt/network/shunts.csv": "783c4087efe6cee1e3b1049c74a07716d8720319eea0d44bee7bc10da5f06a99",  # DC 50 PR-1
+    "emt/network/shunts.csv": "a4ac00c367698ba2e29fb1ff614b3e2c1c124ac012ca0ae6a6f30548ff88f276",  # DC 50 PR-1
     "emt/cables.csv": "ab71639d60c2f1f9ef6c5e6b74022ebe8170a14a91269250f7b692ba53fb12bf",
     "emt/converter_controls.csv": "fd7f806593b25246105da0645aed086c2a40f890096d1d513d028fefb2abc245",  # DC 10
     "emt/converters.csv": "94986f0fe8b579855935079cd0534b049a595e4643b9d91a1805c8543efc3de8",
@@ -251,7 +252,7 @@ MASTER_SHA256 = {
     "emt/filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "emt/gensets.csv": "c3f9f15688f2c0b527af561171aacf8ef9b2732dde1debddcb84554441a6bb8e",
     "emt/insulation.csv": "28545e4d1ba616b621789a96554cdf91a8d23e555a4dbb6134665d9b47a3e940",
-    "emt/manifest.json": "fa42cc764b07d37efa61f37a850c5f952931d1000d5b9561648bb86368e10477",  # DC 10: lists converter_controls.csv; GC-27: EMT pack_version 2 (data_hash unchanged); DC 50 PR-1: the network files
+    "emt/manifest.json": "e214f998b97286096abe5b75470296fbb07ba834768bdbe32abc06af8fbfddd4",  # DC 10: lists converter_controls.csv; GC-27: EMT pack_version 2 (data_hash unchanged); DC 50 PR-1: the network files
     "emt/plant_units.csv": "6b419a3a3a03dd4179da259cb635987dce13ae850f95e0d2335aad2d5e0da542",
     "emt/protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
     "emt/thevenin_set.csv": "f6cde30356a138b0b6edeb34de8b9bbfb02fbfaef349f2a43017c0c9e19792d5",  # GC-14: c column, |Z| = c·Un²/Sk, C_NOTE; follow-up: IEC 60909-0 Table 1 basis
@@ -260,7 +261,7 @@ MASTER_SHA256 = {
     "emt/to_be_supplied.csv": "70125ac2f55cab26e41a217641b8ccef84917c5a699649b3a89af24b6370d34f",  # DC 50 PR-1: the network files
     "emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "manifest.json": "b2fefa31f75d881dbf39e4ab6c52f1ae7ff208647232bd62449c7c0a801eeca4",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
+    "manifest.json": "434abcc5aa3da50f061e827c77331c9a586cd46681a81bcdaf6f80ffa7772e4a",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
     "psse_v35/README.md": "b05848f4a2932fcf9531d0ffeeaacec81affa1d62557c62a0a1014b7ee273259",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
     "psse_v35/TEST_HUB_h18.con": "e646da8c52d6c573434fc702d8af4f5f03c3dba47b2430bffab220d1d8302d63",
     "psse_v35/TEST_HUB_h18.conmap.csv": "4d343381be2bcda347d5fd9044ab9e6da9eb2f229a231eda4e39b1659df3d257",

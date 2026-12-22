@@ -15,13 +15,15 @@ from ``raw_writer.trafo_impedance`` (tap-adjusted as the RAW writes it) and are
 referred to the HV terminals at the tapped HV winding voltage
 ``WINDV1 x bus kV``: never the bus kV alone, never untapped.
 
-A value the network does not hold (zero sequence of a line, a vector group, a
-q or vm setpoint) is left empty and listed for ``to_be_supplied.csv``; it is
-never written as 0. A table this export does not model (``trafo3w``,
-``dcline``, ``ward``, ``xward``, a non-capacitor ``impedance``) is refused by
-name when it holds an in-service row; its out-of-service rows are listed in
-``network/excluded.csv``. So is every out-of-service element and every element
-an open line or transformer switch takes out.
+A value an EMT study needs that the network does not hold (zero sequence of a
+line, a vector group, a P, Q or vm setpoint) is left empty and listed for
+``to_be_supplied.csv``; it is never written as 0. Tap columns are empty for a
+transformer without a tap changer. A table this export does not model
+(:data:`UNMODELLED`, a non-capacitor ``impedance``) is refused by name when it
+holds an in-service row; its out-of-service rows are listed in
+``network/excluded.csv``. So is every element that is dead at the dispatch
+point, with every reason joined: out of service, an open line or transformer
+switch, a dead bus, an open bypass or bus tie.
 """
 
 from __future__ import annotations
@@ -54,7 +56,19 @@ BUILDER = "build_network.py"
 SHEET = "network"
 
 #: tables this export does not model: refused by name when one holds an in-service row
-UNMODELLED = ("trafo3w", "dcline", "ward", "xward")
+UNMODELLED = (
+    "trafo3w",
+    "dcline",
+    "ward",
+    "xward",
+    "motor",
+    "asymmetric_load",
+    "asymmetric_sgen",
+    "svc",
+    "ssc",
+    "tcsc",
+    "vsc",
+)
 
 _TEXT_BRANCH = [
     "kind",
@@ -80,6 +94,8 @@ _NUM_BRANCH = [
     "sn_mva",
     "vn_hv_kv",
     "vn_lv_kv",
+    "pfe_kw",
+    "i0_percent",
     "windv1_pu",
     "windv2_pu",
     "tap_pos",
@@ -92,7 +108,7 @@ _NUM_BUS = ["vn_kv"]
 _TEXT_INJ = ["kind", "name", "bus", "in_service", "note"]
 _NUM_INJ = ["p_mw", "q_mvar", "vm_pu", "va_degree", "sn_mva"]
 _TEXT_SHUNT = ["name", "bus", "in_service"]
-_NUM_SHUNT = ["q_mvar", "p_mw", "step", "max_step"]
+_NUM_SHUNT = ["q_mvar", "p_mw", "vn_kv", "step", "max_step"]
 EXCLUDED_COLUMNS = ["table", "name", "why"]
 
 _Z0_WHY = "line zero sequence for unbalanced faults (TRGC 17); the network holds none"
@@ -104,6 +120,8 @@ _SETPOINT_WHY = (
 )
 _OOS = "out of service at the dispatch point"
 _OPEN = "an open switch at bus {bus} takes it out"
+_DEAD_BUS = "its bus {bus} is out of service"
+_OPEN_BYPASS = "open bypass breaker: the series capacitor carries the current"
 _SLACK = "slack: P balances the network, so none is set"
 _GEN_Q = "voltage-controlled: Q follows from vm, so none is set"
 _CAP_Z0 = "series capacitor: zero sequence equals positive (per-phase bank, no mutual coupling)"
@@ -164,29 +182,34 @@ def _refuse_unmodelled(net, excluded) -> None:
 
 
 def _open_switches(net) -> dict:
-    """``{(et, element index): bus}`` of every open line ('l') or transformer ('t') switch."""
+    """``{(et, element index): [bus, ...]}`` of every open line ('l') or transformer ('t') switch."""
     sw = net.switch
     out = {}
     for _, s in sw[sw["et"].isin(["l", "t"]) & ~sw["closed"].astype(bool)].iterrows():
-        out[(s["et"], int(s["element"]))] = int(s["bus"])
+        out.setdefault((s["et"], int(s["element"])), []).append(int(s["bus"]))
     return out
 
 
-def _status(table, name, row, opened, et, k, names, excluded) -> int:
-    """1 when the element is live; 0 (listed with why) when out of service or switched out."""
-    if not bool(row["in_service"]):
-        excluded.append({"table": table, "name": name, "why": _OOS})
-        return 0
-    if (et, k) in opened:
-        excluded.append(
-            {
-                "table": table,
-                "name": name,
-                "why": _OPEN.format(bus=names[opened[(et, k)]]),
-            }
-        )
-        return 0
-    return 1
+def _status(net, table, name, live, buses, names, excluded, switched=()) -> int:
+    """
+    1 when the element is live; 0, listed with every reason joined, when it is out of
+    service, switched out (``switched``: the buses of its open switches) or on a dead bus.
+    """
+    why = [] if live else [_OOS]
+    why += [_OPEN.format(bus=names[b]) for b in switched]
+    why += [
+        _DEAD_BUS.format(bus=names[b])
+        for b in buses
+        if not bool(net.bus.at[b, "in_service"])
+    ]
+    if why:
+        excluded.append({"table": table, "name": name, "why": "; ".join(why)})
+    return 0 if why else 1
+
+
+def _per_km(v, km, factor):
+    """A per-km value times length and ``factor``, or None when not held."""
+    return None if v is None else v * km * factor
 
 
 def _lines(net, ids, names, opened, excluded, gaps, f_hz):
@@ -212,12 +235,11 @@ def _lines(net, ids, names, opened, excluded, gaps, f_hz):
                 gaps.append(
                     {"sheet": SHEET, "element": name, "param": p, "why": _Z0_WHY}
                 )
-        if zero["r0_ohm"] is not None:
-            zero["r0_ohm"] *= km / par
-        if zero["x0_ohm"] is not None:
-            zero["x0_ohm"] *= km / par
-        if zero["b0_us"] is not None:
-            zero["b0_us"] = w * zero["b0_us"] * 1e-3 * km * par
+        zero = {
+            "r0_ohm": _per_km(zero["r0_ohm"], km, 1 / par),
+            "x0_ohm": _per_km(zero["x0_ohm"], km, 1 / par),
+            "b0_us": _per_km(zero["b0_us"], km, w * 1e-3 * par),
+        }
         out.append(
             {
                 "kind": "line",
@@ -226,7 +248,14 @@ def _lines(net, ids, names, opened, excluded, gaps, f_hz):
                 "to_bus": names[ln["to_bus"]],
                 "ckt": ckt,
                 "in_service": _status(
-                    "line", name, ln, opened, "l", k, names, excluded
+                    net,
+                    "line",
+                    name,
+                    bool(ln["in_service"]),
+                    (ln["from_bus"], ln["to_bus"]),
+                    names,
+                    excluded,
+                    opened.get(("l", k), ()),
                 ),
                 **z,
                 **zero,
@@ -263,7 +292,14 @@ def _trafos(net, ids, names, opened, excluded, gaps, windings):
                 "to_bus": names[tr["lv_bus"]],
                 "ckt": ckt,
                 "in_service": _status(
-                    "trafo", name, tr, opened, "t", k, names, excluded
+                    net,
+                    "trafo",
+                    name,
+                    bool(tr["in_service"]),
+                    (tr["hv_bus"], tr["lv_bus"]),
+                    names,
+                    excluded,
+                    opened.get(("t", k), ()),
                 ),
                 "r_ohm": r_pu * zbase,
                 "x_ohm": x_pu * zbase,
@@ -271,6 +307,8 @@ def _trafos(net, ids, names, opened, excluded, gaps, windings):
                 "sn_mva": float(tr["sn_mva"]),
                 "vn_hv_kv": float(tr["vn_hv_kv"]),
                 "vn_lv_kv": float(tr["vn_lv_kv"]),
+                "pfe_kw": _num(tr.get("pfe_kw")),
+                "i0_percent": _num(tr.get("i0_percent")),
                 "windv1_pu": float(windv1),
                 "windv2_pu": float(windv2),
                 "tap_side": tr.get("tap_side"),
@@ -296,9 +334,14 @@ def _caps(net, names, excluded):
         a, b = int(sc["from_bus"]), int(sc["to_bus"])
         zbase = float(net.bus.at[a, "vn_kv"]) ** 2 / SBASE_MVA
         r_pu, x_pu = cap_pu(net, k, WHAT)
-        live = bool(sc["in_service"])
-        if not live:
-            excluded.append({"table": "impedance", "name": name, "why": _OOS})
+        live = _status(
+            net, "impedance", name, bool(sc["in_service"]), (a, b), names, excluded
+        )
+        closed = frozenset((a, b)) in joined
+        if not closed:
+            excluded.append(
+                {"table": "bypass", "name": f"{name}~bypass", "why": _OPEN_BYPASS}
+            )
         caps.append(
             {
                 "kind": "series_cap",
@@ -306,7 +349,7 @@ def _caps(net, names, excluded):
                 "from_bus": names[a],
                 "to_bus": names[b],
                 "ckt": ckt,
-                "in_service": int(live),
+                "in_service": live,
                 "r_ohm": r_pu * zbase,
                 "x_ohm": x_pu * zbase,
                 "r0_ohm": r_pu * zbase,
@@ -321,7 +364,7 @@ def _caps(net, names, excluded):
                 "from_bus": names[a],
                 "to_bus": names[b],
                 "ckt": byp,
-                "in_service": int(frozenset((a, b)) in joined),
+                "in_service": int(closed),
                 "note": _BYPASS,
             }
         )
@@ -381,14 +424,15 @@ def _injections(net, names, excluded, gaps):
         df = net[table]
         for _, u in df.iterrows():
             name = str(u["name"])
-            live = bool(u["in_service"])
-            if not live:
-                excluded.append({"table": table, "name": name, "why": _OOS})
+            live = _status(
+                net, table, name, bool(u["in_service"]), (u["bus"],), names, excluded
+            )
+            scal = float(u.get("scaling", 1.0))  # the RAW writes p and q times scaling
             row = {
                 "kind": table,
                 "name": name,
                 "bus": names[u["bus"]],
-                "in_service": int(live),
+                "in_service": live,
                 "sn_mva": _num(u.get("sn_mva")),
             }
             if table == "ext_grid":
@@ -399,14 +443,14 @@ def _injections(net, names, excluded, gaps):
                 )
             elif table == "gen":
                 row.update(
-                    p_mw=setpoint(name, "p_mw", u["p_mw"]),
+                    p_mw=setpoint(name, "p_mw", u["p_mw"] * scal),
                     vm_pu=setpoint(name, "vm_pu", u.get("vm_pu")),
                     note=_GEN_Q,
                 )
             else:
                 row.update(
-                    p_mw=setpoint(name, "p_mw", u["p_mw"]),
-                    q_mvar=setpoint(name, "q_mvar", u.get("q_mvar")),
+                    p_mw=setpoint(name, "p_mw", u["p_mw"] * scal),
+                    q_mvar=setpoint(name, "q_mvar", u.get("q_mvar", math.nan) * scal),
                 )
             out.append(row)
     return out
@@ -416,16 +460,17 @@ def _shunts(net, names, excluded):
     out = []
     for _, s in net.shunt.iterrows():
         name = str(s["name"])
-        live = bool(s["in_service"])
-        if not live:
-            excluded.append({"table": "shunt", "name": name, "why": _OOS})
+        live = _status(
+            net, "shunt", name, bool(s["in_service"]), (s["bus"],), names, excluded
+        )
         out.append(
             {
                 "name": name,
                 "bus": names[s["bus"]],
-                "in_service": int(live),
+                "in_service": live,
                 "q_mvar": float(s["q_mvar"]),
                 "p_mw": float(s["p_mw"]),
+                "vn_kv": _num(s.get("vn_kv")),
                 "step": _num(s.get("step")),
                 "max_step": _num(s.get("max_step")),
             }
@@ -496,21 +541,26 @@ def network_texts(net, windings=None) -> tuple:
 README_NOTE = f"""
 Network: `{DIR}/` holds the campus network at this bundle's dispatch hour, the PSS/E RAW's
 branch set (lines, transformers, series capacitors and their bypass breakers, with the RAW's
-circuit ids; out-of-service rows carry `in_service` 0 and are listed in `{EXCLUDED_CSV}`).
-Values are ohm and microsiemens totals per element; a transformer's R and X are referred to its
-HV terminals at the tapped winding voltage. Injections use pandapower signs (load P consumed
-positive, generation P produced positive; shunt Q absorbed positive per step at 1 pu). A
-combined-cycle plant is one unit here, split into its machines only in the RAW.
-`{BUILDER}` reads these tables into a PSCAD project; it has not been run against PSCAD here.
-The chain fingerprint, when the bundle was made from a study chain, is the manifest's
-`chain_fingerprint`; a pack without it was not tied to a chain record.
+circuit ids) plus bus-bus switches as `bus_tie` rows. Every row dead at the hour (out of
+service, switched out, on a dead bus, an open bypass or tie) carries `in_service` 0 and is listed
+with its reasons in `{EXCLUDED_CSV}`; the RAW does not read switches, so a row an open line or
+transformer switch takes out is still live there. Values are ohm and microsiemens totals per
+element; a transformer's R and X are referred to its HV terminals at the tapped winding voltage
+(WINDV1 x bus kV), so enter them with the untapped ratio or the tap counts twice; its magnetising
+data are `pfe_kw` and `i0_percent`. Injections use pandapower signs (load P consumed positive,
+generation P produced positive) times `scaling`, as the RAW writes them; a shunt's Q is per step,
+absorbed positive, at its `vn_kv`. Harmonic filters are in `filters.csv`, not here. A
+combined-cycle plant is one unit here, split into its machines only in the RAW. Empty tap columns
+mean no tap changer. `{BUILDER}` reads these tables into a PSCAD project; it has not been run
+against PSCAD here. The manifest's `chain_fingerprint` ties the pack to a study-chain record when
+the exporter is given one (`chain_fingerprint=`); a pack without it was not tied to a chain record.
 """
 
 
 def builder_text() -> str:
     """The mhi.pscad network builder stub. Generated text, never executed here."""
     return f'''"""
-PSCAD network builder, generated by gridspine (EMT pack, DC 50).
+PSCAD network builder, generated by gridspine (EMT pack).
 
 Generated, never executed in CI and not run against a PSCAD install here.
 Reads {BUSES_CSV}, {BRANCHES_CSV}, {INJECTIONS_CSV} and {SHUNTS_CSV} (next to this file)
@@ -534,6 +584,8 @@ HERE = Path(__file__).resolve().parent
 #: branch/injection kind -> component definition (TODO: set from your library)
 DEFN = {{"line": None, "trafo": None, "series_cap": None, "bypass": None, "bus_tie": None,
         "ext_grid": None, "gen": None, "sgen": None, "storage": None, "load": None, "shunt": None}}
+#: breakers: placed open when in_service is 0, never skipped
+SWITCHES = ("bypass", "bus_tie")
 #: kind -> {{CSV column: component parameter}} (TODO: set from your component definitions)
 KEYS = {{kind: {{}} for kind in DEFN}}
 
@@ -544,6 +596,9 @@ def _rows(name):
 
 
 def _place(canvas, kind, row, x, y):
+    if row.get("in_service") == "0" and kind not in SWITCHES:
+        print(f"skipped {{kind}} {{row.get('name')}}: dead at the dispatch hour (see excluded.csv)")
+        return
     defn = DEFN.get(kind)
     if defn is None:
         print(f"TODO {{kind}} {{row.get('name')}}: no component definition set in DEFN")

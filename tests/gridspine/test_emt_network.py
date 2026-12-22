@@ -187,8 +187,10 @@ def test_the_bundles_branches_match_its_raw_record_for_record(tmp_path):
 
 
 def test_series_capacitor_hand_case_in_ohm_with_zero_sequence_equal():
-    """SC1 on 20 kV: r 0.0001, x -0.00025 pu on its 1 MVA; Zbase = 20^2 / 1 = 400 ohm:
-    R = 0.04 ohm, X = -0.1 ohm; R0, X0 the same (per-phase bank)."""
+    """
+    SC1 on 20 kV: r 0.0001, x -0.00025 pu on its 1 MVA; Zbase = 20^2 / 1 = 400 ohm:
+    R = 0.04 ohm, X = -0.1 ohm; R0, X0 the same (per-phase bank).
+    """
     from gridspine.static import series_caps as SC
 
     net = build_campus(cap_spec()).net
@@ -242,6 +244,74 @@ def test_an_open_transformer_switch_takes_it_out():
     )
     pp.create_switch(net, b, tr, et="t", closed=False)
     assert row(NET.network_tables(net).branches, "T1")["in_service"] == 0
+
+
+def test_every_reason_an_element_is_dead_is_joined_never_one_hiding_another():
+    net, a, _ = two_bus()
+    c = pp.create_bus(net, 130.0, name="C", in_service=False)
+    ln = pp.create_line_from_parameters(
+        net, a, c, 1.0, 0.1, 0.4, 10.0, 1.0, name="L1", in_service=False
+    )
+    pp.create_switch(net, a, ln, et="l", closed=False)
+    pp.create_switch(net, c, ln, et="l", closed=False)
+    pp.create_sgen(net, c, p_mw=1.0, name="PV")
+    t = NET.network_tables(net)
+    why = t.excluded.set_index("name")["why"]
+    assert why["L1"] == (
+        "out of service at the dispatch point; an open switch at bus A takes it out; "
+        "an open switch at bus C takes it out; its bus C is out of service"
+    )
+    assert why["PV"] == "its bus C is out of service"
+    assert row(t.injections, "PV")["in_service"] == 0
+
+
+def test_an_open_bypass_is_listed():
+    net = build_campus(cap_spec()).net
+    t = NET.network_tables(net)
+    assert row(t.branches, "SC1~bypass")["in_service"] == 0
+    assert {
+        "table": "bypass",
+        "name": "SC1~bypass",
+        "why": NET._OPEN_BYPASS,
+    } in t.excluded.to_dict("records")
+
+
+@pytest.mark.parametrize("table", ["motor", "svc", "dcline"])
+def test_other_unmodelled_tables_are_refused_by_name(table):
+    net, a, b = two_bus()
+    if table == "motor":
+        pp.create_motor(net, b, pn_mech_mw=1.0, cos_phi=0.9, name="X")
+    elif table == "svc":
+        pp.create_svc(
+            net,
+            b,
+            x_l_ohm=1.0,
+            x_cvar_ohm=-10.0,
+            set_vm_pu=1.0,
+            thyristor_firing_angle_degree=90.0,
+            name="X",
+        )
+    else:
+        pp.create_dcline(
+            net,
+            a,
+            b,
+            p_mw=1.0,
+            loss_percent=0.0,
+            loss_mw=0.0,
+            vm_from_pu=1.0,
+            vm_to_pu=1.0,
+            name="X",
+        )
+    with pytest.raises(ContractError, match=rf"{table} \['X'\] in service"):
+        NET.network_tables(net)
+
+
+def test_injections_are_scaled_as_the_raw_writes_them():
+    net, a, b = two_bus()
+    pp.create_load(net, b, p_mw=10.0, q_mvar=2.0, scaling=0.5, name="LD")
+    ld = row(NET.network_tables(net).injections, "LD")
+    assert (ld["p_mw [MW]"], ld["q_mvar [Mvar]"]) == (5.0, 1.0)
 
 
 def test_a_closed_bus_bus_switch_is_a_closed_tie_and_an_open_one_is_listed():
@@ -307,7 +377,7 @@ def test_injections_match_the_raw_of_the_same_bundle_unit_by_unit(tmp_path):
     inj = pd.read_csv(b.path / "emt" / NET.INJECTIONS_CSV)
     num = dict(zip(raw.tables["bus"]["NAME"].str.strip(), raw.tables["bus"]["I"]))
     gens = inj[inj["kind"].isin(["gen", "sgen", "storage"])]
-    emt = sorted((num[r.bus], round(r[6], 6)) for r in gens.itertuples())  # p_mw [MW]
+    emt = sorted((num[b], round(p, 6)) for b, p in zip(gens["bus"], gens["p_mw [MW]"]))
     rg = raw.tables["generator"]
     slack = set(num[n] for n in inj.loc[inj["kind"] == "ext_grid", "bus"])
     assert emt == sorted(
