@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 """Costs in another money year than the case's are converted once, in the case builder (owner decisions
-MONEY-YEAR-2 and MONEY-YEAR-3; `.scratch/integrated-design/issues/29-money-year.md`; GK finance's conditions).
+MONEY-YEAR-2 and MONEY-YEAR-3; `.scratch/claude-money-year-2/handoff.md`; GK finance's conditions).
 
 The IPP plant is the shipped case with two money years: its pack prices are 2025 EUR, the case is 2030 EUR."""
 
@@ -474,6 +474,7 @@ _FROM_INVESTMENT = (2025, "EUR", "year_from_investment")
         ({"source": "pack", "currency": "GBP"}, _PACK, (None, "GBP", None)),
         ({"currency": "EUR"}, {**_PACK, "source": None}, (None, "EUR", None)),
         ({"source": "pack", "currency": "EUR"}, None, (None, "EUR", None)),
+        ({"source": "pack"}, {"source": "pack", "currency": "EUR"}, (None, None, None)),
         (None, _PACK, (None, None, None)),
     ],
 )
@@ -507,6 +508,27 @@ def test_upkeep_of_an_asset_priced_by_parts_without_shares_has_no_known_year(
     assert (up.money.year, up.why, up.factor) == (None, "no_money_year", 1.0)
 
 
+def test_the_upkeep_of_parts_from_two_years_follows_their_money(ipp, monkeypatch):
+    """1 % of 300 EUR of 2025 and 1 % of 100 EUR of 2030: (300 x 1.02^5 + 100) / 400."""
+    from services.results import case_money as C
+
+    n, _cfg = ipp
+    parts = [
+        SimpleNamespace(name=name, fom_share=0.01, upfront_per_unit=cost)
+        for name, cost in (("old", 300.0), ("new", 100.0))
+    ]
+    stamps = {
+        k: {**_PACK, "currency_year": y} for k, y in (("old", 2025), ("new", 2030))
+    }
+    monkeypatch.setattr(C, "has_parts", lambda *_: True)
+    monkeypatch.setattr(C, "upfront_parts", lambda *_: parts)
+    monkeypatch.setattr(C, "_part_field", lambda _c, part: part)
+    monkeypatch.setattr(C.provenance, "get", lambda *_: stamps)
+    fin = SimpleNamespace(**{**vars(_FIN), "escalation": {"capex": 0.02}})
+    up = C._upkeep(n, "Generator", "wind_farm", fin)
+    assert up.factor == pytest.approx((300 * F5 + 100) / 400)
+
+
 def test_an_asset_that_pays_no_upkeep_needs_no_conversion(ipp):
     """Its pack stamp is from 2025 and there is no rate, but there is no amount to convert."""
     from services.results.case_money import to_case_money
@@ -516,6 +538,16 @@ def test_an_asset_that_pays_no_upkeep_needs_no_conversion(ipp):
     assert got.conversions == ()
 
 
+def test_an_unknown_upkeep_amount_stays_unknown():
+    from services.finance.case import Template
+    from services.results import case_money as C
+
+    line = TemplateLine("fom", "fom", None, "opex", source="asset", source_id="wind")
+    due = C._Upkeep(C._Money(2025, "EUR"), C._DUE, F5)
+    got = C._upkeep_lines(Template(2030, (line,)), {"wind": due})
+    assert got.lines == (line,)
+
+
 def test_an_asset_without_an_upkeep_figure_shows_no_unit_price(ipp, monkeypatch):
     from services.results import case_money as C
 
@@ -523,6 +555,28 @@ def test_an_asset_without_an_upkeep_figure_shows_no_unit_price(ipp, monkeypatch)
     assert C._price(*wind) is not None
     monkeypatch.setattr(C, "number", lambda _v: None)
     assert C._price(*wind) is None
+
+
+@pytest.mark.parametrize(
+    "unit,want",
+    [("EUR/kW", (2.0, "per kW")), ("EUR", None), ("USD/kW", None), ("%", None)],
+)
+def test_only_a_price_in_eur_per_something_is_shown(ipp, monkeypatch, unit, want):
+    from services.results import case_money as C
+
+    row = {"overnight_cost": {"unit": unit, "scale": 0.001}}
+    monkeypatch.setattr(C, "cost_units", lambda *_: row)
+    monkeypatch.setattr(C, "number", lambda _v: 2000.0)
+    assert C._price(ipp[0], "Generator", "wind_farm", "overnight_cost") == want
+
+
+def test_an_asset_without_parts_keeps_its_cost(ipp):
+    """Nothing to convert part by part: the total is not rebuilt as the sum of no parts."""
+    from services.finance.case import AssetFinance
+    from services.results.case_money import _converted_asset
+
+    a = AssetFinance("wind_farm", "Generator", 5e6, 25.0)
+    assert _converted_asset(ipp[0], a, _FIN, []) == (a, [])
 
 
 # ── stored results ───────────────────────────────────────────────────────────

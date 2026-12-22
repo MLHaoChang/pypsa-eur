@@ -299,7 +299,7 @@ storage asset's fade by year and the life it set. Cases without cycling storage 
 (`provenance_graph.runs.input_fingerprint`) of the network the case was built on. A caller that does not pass it
 builds the same report as before; the key is left out of the dump while None, so stored reports keep their bytes.
 
-**Additions (2026-12-22, MONEY-YEAR-2, `.scratch/integrated-design/issues/29-money-year.md`):**
+**Additions (2026-12-22, MONEY-YEAR-2, `.scratch/claude-money-year-2/handoff.md`):**
 `finance.case.ExtraOwnerAsset` gains the trailing field `money_year: int | None = None`: the year its prices and
 renewals are stated in, which the case builder converts to the case's `currency_year` and then clears. `FinanceCase`
 gains the trailing field `money_conversions: tuple[MoneyConversion, ...] = ()` (after `party_scope`): each cost recorded
