@@ -420,6 +420,8 @@ def assert_results_withheld(client, network):
         r = client.get(f"/api/results/{route}")
         assert (r.status_code, r.headers.get("X-Results-State")) == (204, "out_of_date")
     assert solve_snapshot.for_stale_run(network) is None
+    # No record of the solve is left that could match the inputs again.
+    assert not set(partial_dispatch.FINGERPRINTS) & set(network.meta)
     assert runs.kept_run_withheld(network)
     # A network that is not the open project's (a scenario) carries the same mark.
     scenario = pypsa.Network()
@@ -501,14 +503,22 @@ def test_a_solve_stopped_before_its_model_puts_the_run_back_under_the_lock(
         if got:
             lock.release()
 
-    real_keep = partial_dispatch.Watch.keep_results
-    real_check = solver_service._check_stop
+    def probed(real):
+        def call(*args):
+            other = threading.Thread(target=another_takes_the_lock)
+            other.start()
+            other.join()
+            return real(*args)
 
-    def keep_results(self):
-        other = threading.Thread(target=another_takes_the_lock)
-        other.start()
-        other.join()
-        real_keep(self)
+        return call
+
+    real_check = solver_service._check_stop
+    real_apply = solver_service._apply_modelling_assumptions
+    keep_results = probed(partial_dispatch.Watch.keep_results)
+
+    def apply(*args, **kw):
+        restore, captured = real_apply(*args, **kw)
+        return probed(restore), captured
 
     def check(event, phase, where):
         if where == "before LP solve":
@@ -518,8 +528,9 @@ def test_a_solve_stopped_before_its_model_puts_the_run_back_under_the_lock(
     set_load(client, 95.0)
     monkeypatch.setattr(partial_dispatch.Watch, "keep_results", keep_results)
     monkeypatch.setattr(solver_service, "_check_stop", check)
+    monkeypatch.setattr(solver_service, "_apply_modelling_assumptions", apply)
     assert solve(client)["condition"] != "optimal"
-    assert free and not any(free)
+    assert free == [False, False]  # the modelling changes, then the kept results
     set_load(client, 40.0)
     save(client)
     assert (judged(row).state, judged(row).reason) == ("current", None)
