@@ -272,6 +272,8 @@ FREQ_LOSSES_CSV = "campus_freq_losses.csv"
 FREQ_BRIDGE_CSV = "campus_freq_bridge.csv"
 FREQ_PLANNED_CSV = "campus_freq_planned.csv"
 FREQ_UPS_CSV = "campus_freq_ups.csv"
+#: E3 with every unit of a genset lost at once: shown, never a failing hour (owner, UNIT-TRIP-1).
+FREQ_WHOLE_GENSET_CSV = "campus_freq_whole_genset.csv"
 FREQ_SUMMARY_JSON = "campus_freq_summary.json"
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
 GFM_SETTINGS_JSON = "campus_gfm_settings.json"
@@ -532,7 +534,8 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
                                      should_stop=should_stop, tie_open=tie_open)
     _record_workers(run_dir, "island_frequency", parallel.used(workers, len(hours)), fresh=True)
     for name, df in ((FREQ_E1_HOURLY_CSV, sweep), (FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
-                     (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups)):
+                     (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups),
+                     (FREQ_WHOLE_GENSET_CSV, study.whole_genset)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
 
     def failing(df):

@@ -669,10 +669,58 @@ def e2_load_step(units, step_mw, **kw):
 
 
 def e3_unit_trip(units, name, **kw):
-    """E3: ``name`` trips: its P0 is lost and its response goes with it."""
+    """E3 of a whole source: ``name`` trips, a genset with all its units; its
+    P0 is lost and its response goes with it. ``unit_out`` is E3 of a unit."""
     lost = next(u for u in units if u.name == name)
     rest = [u for u in units if u.name != name]
     return simulate(rest, step(lost.p0), **kw)
+
+
+@dataclasses.dataclass
+class UnitTrip:
+    """What E3 takes out: ``mw`` lost with ``rating_mw`` of ``name``;
+    ``left`` is what stays of its genset (None: nothing); ``trips`` says how
+    much of a genset it is (None: no genset)."""
+    name: str
+    mw: float
+    rating_mw: float
+    left: Unit | None = None
+    trips: str | None = None
+
+
+#: E3's ``trips`` where a genset's unit size is not stated.
+WHOLE_GENSET = "whole genset, unit size not stated"
+
+
+def unit_out(u, all_run):
+    """The trip of the largest running unit of ``u`` (owner, 2026-12-22,
+    UNIT-TRIP-1), a ``UnitTrip``: one unit of a genset whose unit size is
+    known, else the whole source. A unit's output is the genset's, shared in
+    proportion to the rating over the units that carry it: those counted
+    where only running units are (``all_run``, an open tie), else the fewest
+    that can (``_fewest``), since every built one has joined there."""
+    if u.model != "genset":
+        return UnitTrip(u.name, u.p0, u.p_n)
+    if not u.unit_mw > 0:
+        return UnitTrip(u.name, u.p0, u.p_n, trips=WHOLE_GENSET)
+    if u.unit_mw >= u.p_n * (1.0 - 1e-9):
+        return UnitTrip(u.name, u.p0, u.p_n, trips="1 of 1 unit")
+    n = min(_fewest(u.p_n if all_run else u.p0, u.unit_mw), _fewest(u.p_n, u.unit_mw))
+    lost = u.p0 * u.unit_mw / min(u.p_n, n * u.unit_mw)
+    left = dataclasses.replace(_scaled(u, 1.0 - u.unit_mw / u.p_n), p0=u.p0 - lost)
+    return UnitTrip(u.name, lost, u.unit_mw, left, f"1 of {n} unit" + ("" if n == 1 else "s"))
+
+
+def _after_trip(units, trip):
+    """``units`` once ``trip`` has happened."""
+    return [u if u.name != trip.name else trip.left for u in units if u.name != trip.name or trip.left is not None]
+
+
+def largest_trip(units, all_run):
+    """The ``unit_out`` of ``units`` that loses the most power, the larger
+    rating at a tie; None without a source."""
+    trips = [unit_out(u, all_run) for u in units if u.model not in ("ups", "none")]
+    return max(trips, key=lambda x: (abs(x.mw), x.rating_mw), default=None)
 
 
 def e5_pv_loss(units, lost_mw, **kw):
@@ -967,6 +1015,11 @@ LEDGER += (
     "frequency: the solve does not record how many units of a genset run. Where a genset stands for several units "
     "(unit_mw), an hour with the tie open counts the fewest that can carry its dispatch: the rating, the inertia, the "
     "droop gain, the load step and the ramp are those of that many units",
+    "frequency: E3 trips the source that loses the most power: one unit of a genset whose unit size (unit_mw) is known, "
+    "a whole battery, or the whole genset where no unit size is stated, which the row says. One unit loses its share of "
+    "the output over the fewest units that can carry it; the genset's other units stay",
+    "frequency: the loss of a whole genset of several units at once is a separate, harder case: it is shown and "
+    "decides nothing",
 )
 
 
@@ -1137,9 +1190,9 @@ def _event_row(key, event, dp_mw, trace, limits, window_ms, eq, f0, emt=None, **
 _METRIC_COLUMNS = ("dp_mw", "rocof0_hz_per_s", "rocof_window_hz_per_s", "nadir_hz", "t_nadir_s", "df_qss_hz",
                    "t_return_s", "saturated", "collapse_s", "trip_s", "ok", "binding", "worst", "emt")
 E1_HOURLY_COLUMNS = ("period", "hour", "scenario", "event", "direction", "dp_source", "ups_drops", *_METRIC_COLUMNS)
-#: ``unit``: E3's tripped unit; ``i_max_pu``: a Q8 rerun; ``block``,
-#: ``t_block_s``: an E4 block.
-EVENT_COLUMNS = ("period", "hour", "scenario", "event", "dp_source", "unit", "i_max_pu", "block", "t_block_s",
+#: ``unit``: the source E3 trips, ``trips``: how much of a genset (``UnitTrip``);
+#: ``i_max_pu``: a Q8 rerun; ``block``, ``t_block_s``: an E4 block.
+EVENT_COLUMNS = ("period", "hour", "scenario", "event", "dp_source", "unit", "trips", "i_max_pu", "block", "t_block_s",
                  *_METRIC_COLUMNS)
 LOSSES_COLUMNS = ("period", "hour", "i4_viable", "i4_reason", "dp_ac_mw", "import_lossless_mw", "losses_mw")
 #: ``kind`` ``ups``: E4's Q1 check (``it_mw``, ``autonomy_s``, ``needed_s``,
@@ -1262,13 +1315,16 @@ class FrequencyStudy:
     lossless import; ``bridge``: E4's Q1 check per UPS and, under
     ``seamless``, each GFM's energy until the gensets join; ``planned``:
     E6's ramp; ``ups``: what each UPS did in each event; ``keep_running``:
-    per failing open-tie hour, the genset that would help (``KEEP_COLUMNS``)."""
+    per failing open-tie hour, the genset that would help (``KEEP_COLUMNS``);
+    ``whole_genset``: E3 with every unit of a genset lost at once, which
+    decides nothing (``_genset_set_trip``)."""
     events: object
     losses: object
     bridge: object
     planned: object
     ups: object
     keep_running: object
+    whole_genset: object
     label: str = LABEL
 
 
@@ -1377,7 +1433,7 @@ def _pv_mw(campus, p):
     return float(sum(mw for uid, mw in p.items() if campus.units.at[uid, "kind"] == "pv"))
 
 
-def _start_events(c, key, campus, isl, i4, step_mw, emt):
+def _start_events(c, key, campus, isl, i4, step_mw, emt, tie_open):
     """E2, E3 and E5 on ``isl`` (``_island_start``): ``(rows, E2's Q8 rerun
     rows, [(event, trace)])``."""
     limits, eq, kw, f0 = c["limits"], c["eq"], c["kw"], c["f0"]
@@ -1392,16 +1448,29 @@ def _start_events(c, key, campus, isl, i4, step_mw, emt):
     def e2(us):
         return e2_load_step(us, step_mw, **kw)
     add("E2", step_mw, e2(isl))
-    sources = [u for u in isl if u.model not in ("ups", "none")]
-    if sources:
-        lost = max(sources, key=lambda u: (abs(u.p0), u.p_n))
-        add("E3", lost.p0, e3_unit_trip(isl, lost.name, **kw), unit=lost.name)
+    trip = largest_trip(isl, tie_open)
+    if trip is not None:
+        add("E3", trip.mw, simulate(_after_trip(isl, trip), step(trip.mw), **kw), unit=trip.name, trips=trip.trips)
     pv = _pv_mw(campus, i4.units.set_index("unit_id")["p_mw"])
     if pv > 1e-9:
         add("E5", pv, e5_pv_loss(isl, pv, **kw))
     reruns = [_event_row(key, "E2", step_mw, tr, limits, window, eq, f0, emt, i_max_pu=v)
               for v, tr in i_max_sensitivity(isl, e2, rv["i_max_sensitivity_pu"])]
     return out, reruns, traces
+
+
+def _genset_set_trip(c, key, isl, tie_open, emt):
+    """The loss of a whole genset of several units at once, a common cause
+    beside E3's single unit (owner, UNIT-TRIP-1): the genset that loses the
+    most, ``[]`` where every genset is one unit. It decides nothing."""
+    several = [u for u in isl if unit_out(u, tie_open).left is not None]
+    if not several:
+        return []
+    limits, eq, kw = c["limits"], c["eq"], c["kw"]
+    u = max(several, key=lambda u: (abs(u.p0), u.p_n))
+    n = _fewest(u.p_n, u.unit_mw)
+    return [_event_row(key, "E3", u.p0, e3_unit_trip(isl, u.name, **kw), limits, c["req"]["values"]["rocof_window_ms"],
+                       eq, c["f0"], emt, unit=u.name, trips=f"whole genset, {n} units")]
 
 
 def _min_load_mw(campus, uid, share=None):
@@ -1473,7 +1542,7 @@ def _keep_running(c, key, rows, urows, cold, step_mw):
         size, count = _unit_size(campus, g)
         if p_g < p_min - RUNNING_MIN_PU * size:
             continue                                 # the island flow pushes it below its minimum load
-        base, reruns, _ = _start_events(c, key, campus, isl, i4, step_mw, None)
+        base, reruns, _ = _start_events(c, key, campus, isl, i4, step_mw, None, True)
         if all(passed(r["ok"]) for r in base + reruns):
             return {**at, "unit": g, "units": n if _size_stated(campus, g) else math.nan, "p_mw": mw,
                     "note": KEEP_HELPS + (KEEP_RUNNING_ALREADY.format(n - more) if n > more else "")
@@ -1496,13 +1565,14 @@ def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=fro
 
 def _study_hour(c, hour_key):
     """One island hour of ``campus_frequency_study``: its rows of the
-    events, losses, bridge, planned, UPS and keep-running tables."""
+    events, losses, bridge, planned, UPS, keep-running and whole-genset
+    tables."""
     period, hour = hour_key
     campus, hourly, iu, load_step_mw, f0 = c["campus"], c["hourly"], c["iu"], c["load_step_mw"], c["f0"]
     limits, req, eq, kw, e4_cache = c["limits"], c["req"], c["eq"], c["kw"], c["e4_cache"]
     rv = req["values"]
     window, floor = rv["rocof_window_ms"], kw["floor"]
-    ev, losses, bridge, planned, ups, keep = [], [], [], [], [], []
+    ev, losses, bridge, planned, ups, keep, whole = [], [], [], [], [], [], []
 
     def log_ups(key, event, trace):
         for name, rec in trace.ups.items():
@@ -1545,7 +1615,8 @@ def _study_hour(c, hour_key):
                 step_mw = max(blocks) if blocks else float((-rows["p_mw"].clip(upper=0.0)).max())
             started, reruns = [], []
             if i4.viable:
-                started, reruns, traces = _start_events(c, sk, campus, isl, i4, step_mw, emt)
+                whole += _genset_set_trip(c, sk, isl, tie_open, emt)
+                started, reruns, traces = _start_events(c, sk, campus, isl, i4, step_mw, emt, tie_open)
                 for event, tr in traces:
                     log_ups(sk, event, tr)
             elif tie_open:
@@ -1587,7 +1658,7 @@ def _study_hour(c, hour_key):
                             "shortfall_mw": res.shortfall_mw})
             if res.trace is not None:
                 ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0, emt))
-    return ev, losses, bridge, planned, ups, keep
+    return ev, losses, bridge, planned, ups, keep, whole
 
 
 def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_step_mw=None,
@@ -1598,7 +1669,8 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     * ``seamless``: E1 on I4's ΔP_AC with the UPS transfers and walk-in, its
       losses against the lossless import reported; then, from I4's island
       dispatch, E2 (``load_step_mw``, else the largest pickup block, else the
-      hour's largest load), E3 (the unit with the largest |P|) and E5 (the
+      hour's largest load), E3 (the largest
+      running unit, ``largest_trip``, with the whole genset beside it) and E5 (the
       island's PV output lost); Q8 reruns E1 and E2 at each
       ``i_max_sensitivity_pu``;
     * ``ups_bridged``: E4 with the ``pickup_blocks`` at N+k, and the bridge
@@ -1629,10 +1701,10 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
                                  (campus, hourly, iu, load_step_mw, dt, t_end, f0,
                                   frozenset((int(p), int(h)) for p, h in tie_open)),
                                  n_workers=workers, should_stop=should_stop)
-    ev, losses, bridge, planned, ups, keep = ([row for part in parts for row in part[i]] for i in range(6))
+    ev, losses, bridge, planned, ups, keep, whole = ([row for part in parts for row in part[i]] for i in range(7))
     return FrequencyStudy(*(pd.DataFrame(t, columns=list(c)) for t, c in (
         (ev, EVENT_COLUMNS), (losses, LOSSES_COLUMNS), (bridge, BRIDGE_COLUMNS), (planned, PLANNED_COLUMNS),
-        (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS))))
+        (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS), (whole, EVENT_COLUMNS))))
 
 
 # ── I7: frequency cuts back into sizing ─────────────────────────────────────
@@ -1921,9 +1993,8 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozens
     if not units:
         return None
     if event == "E3":
-        lost = next(u for u in units if u.name == r["unit"])
-        units = [u for u in units if u.name != r["unit"]]
-        dp = lost.p0
+        trip = unit_out(next(u for u in units if u.name == r["unit"]), (period, hour) in tie_open)
+        units, dp = _after_trip(units, trip), trip.mw
 
     def run(us, t, dp=dp):
         return simulate(us, step(dp), t_end=t, dt=dt, f0=f0)
