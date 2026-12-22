@@ -303,7 +303,7 @@ def _attach_island(n, spec, island, pypsa_ids, skipped):
         if "island" not in u and u["kind"] in DEFAULT_ISLAND:
             block = _preset_default(u, preset, skipped, uid) if preset else None
             u["island"] = block if block is not None else _default_block(u["kind"])
-        if "island" in u and "s_mva" in u:
+        if "s_mva" in u:
             u["s_mva"] = _t(rated_mva(u))        # assumed also where the pf is stated: the MW is
     req = island["requirements"]
     out = _retag(req)
