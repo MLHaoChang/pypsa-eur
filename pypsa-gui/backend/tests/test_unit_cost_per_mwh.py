@@ -243,3 +243,39 @@ def test_an_ammonia_loop_pays_its_start_and_hours_on():
     assert _lcoa(n, price_limit=None)["rows"][0]["vom_eur"] == pytest.approx(
         VOM + 30.0 + 4.0
     )
+
+
+def test_a_split_storage_pays_the_starts_of_its_links():
+    from tests.test_economics_time_varying_marginal_cost import _split_storage_network
+
+    n, discharge, store = _split_storage_network()
+    w = n.snapshot_weightings["objective"]
+    before = _carrier(n, SolverConfig(), "battery").gen_cost_meur.total * 1e6
+    assert before == pytest.approx(discharge + store)
+    n.links.loc["bat discharger", ["committable", "start_up_cost"]] = [True, 70.0]
+    starts = pd.Series(0.0, index=n.snapshots)
+    starts.iloc[5] = 1.0
+    n.links_t.start_up = starts.to_frame("bat discharger")
+    after = _carrier(n, SolverConfig(), "battery").gen_cost_meur.total * 1e6
+    assert after - before == pytest.approx(70.0 * w.iloc[5])
+
+
+def test_a_link_has_no_cost_per_mwh_in_a_period_without_output():
+    from tests.test_lcoh_time_varying_vom import PERIODS, _econ_entry, _network
+
+    n = _network(multi=True)
+    n.links_t.p0.loc[PERIODS[0], "electrolyser"] = 0.0
+    entry = _econ_entry(n, periods=PERIODS)
+    assert set(entry.lcoh_eur_per_mwh.by_period) == {str(PERIODS[1])}
+
+
+def test_a_plant_that_only_idles_still_has_a_row_in_the_overview():
+    """Kept on without output and without a capital cost: 24 hours at 9 EUR, and no cost per MWh."""
+    n, cfg = _gensets()
+    n.generators.loc["spare", ["committable", "capital_cost"]] = [True, 0.0]
+    n.generators.loc["spare", "stand_by_cost"] = 9.0
+    n.generators_t.status["spare"] = 1.0
+    spare = _carrier(n, cfg, "standby")
+    assert spare.capex_meur.total == 0.0
+    assert spare.gen_cost_meur.total * 1e6 == pytest.approx(24 * 9.0 * 365.0)
+    assert overview_figures(n, cfg, None, _raw).lcoe_by_carrier["standby"] == (None, {})
