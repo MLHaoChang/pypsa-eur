@@ -55,7 +55,9 @@ from services.adequacy.mc import (
     MCInputs,
     _active_storage,
     _dispatch,
+    _hours_without_supply,
     _PocketRun,
+    _short_share,
     _step_at,
     block_store_arrays,
     clock_field,
@@ -266,6 +268,7 @@ class _AreaState:
         self.soc_frac = float(initial_soc_frac)
         self.draws = draws
         self.step_h = hub.step_h
+        self.reach = None  # what ``support`` had to give this step
 
     def start_block(self, start, end):
         (self.n_s, self.p_nom, self.e_nom, self.eff_s,
@@ -310,11 +313,16 @@ class _AreaState:
         Remote support: grid storage covers what the hub still lacks,
         bounded by the Link headroom ``offered − imp``.
         """
+        self.reach = None
         if not self.n_s or self.grid_t is None:
             return deficit
         r = self.ratio[h]
         if r <= 0.0:
             return deficit
+        if self.step_h is not None:
+            # E4-03: at the hub, for ``mc._hours_without_supply``.
+            self.reach = (self.p_rem * r, self.soc * self.eff_d[:, None] * r,
+                          np.maximum(offered - imp, 0.0))
         need_h = np.minimum(np.maximum(deficit, 0.0),
                             np.maximum(offered - imp, 0.0))
         if not need_h.any():
@@ -420,6 +428,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     any_series = any(getattr(s, "capacity_series", None) is not None
                      for s in all_stores)
 
+    by_time = hub.step_h is not None  # as ``mc._simulate_blocks``
     out: dict = {}
     for label, start, end in hub.periods:
         n_store, p_nom, e_nom, eff_s, eff_d = block_store_arrays(
@@ -444,8 +453,14 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             deficit = residual_raw[h] - cap
             if run is not None:
                 deficit = run.split(h, deficit)
+            dt = _step_at(hub.step_h, h)
+            hours = None
+            if by_time:
+                before = deficit  # and what the hub's stores hold for it
+                reach = (np.zeros((0, draws)),) * 2 if not n_store else (
+                    p_nom[:, None] if run is None else run.hub_power(h, p_nom),
+                    soc * eff_d[:, None])
             if n_store:
-                dt = _step_at(hub.step_h, h)
                 order = (single_order if n_store == 1
                          else np.argsort(soc, axis=0, kind="stable"))
                 if run is None:
@@ -453,15 +468,20 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                                         eff_d, order, dt)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
-                                           eff_s, eff_d, order, dt)
+                                           eff_s, eff_d, order, dt, by_time)
             for a, (o, i) in zip(areas, offers):
                 deficit = a.support(h, deficit, o, i)
             for a, (_o, i) in zip(areas, offers):
                 a.charge(h, i)
             w_h = weights[h]
             short = deficit > SHORTFALL_TOL
+            if by_time:
+                if short.any():
+                    hours = _hours_without_supply(
+                        before, reach, dt, [a.reach for a in areas if a.reach])
+                short = _short_share(short, hours, dt)
             if run is not None:
-                short = run.account(short, eue, w_h)
+                short = run.account(short, eue, w_h, dt if by_time else None)
             lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)

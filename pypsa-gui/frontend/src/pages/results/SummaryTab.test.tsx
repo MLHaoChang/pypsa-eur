@@ -706,6 +706,15 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     expect(screen.getByTestId('summary-source-from').textContent).toMatch(/^From the reliability study's solve/)
   })
 
+  it('a corrected reliability calculation leaves the study\'s solve standing', async () => {
+    studyDone()
+    api.getEhStudy.mockResolvedValue({ status: 'done', edited_since_study: false, corrected_since_study: true, report: null,
+      finished_at: Date.parse('2026-11-17T15:42:00Z') / 1000 })
+    renderTab()
+    expect((await screen.findByTestId('summary-source-from')).textContent).toMatch(/^From the reliability study's solve/)
+    expect(screen.queryByTestId('summary-source-stale')).toBeNull()
+  })
+
   it('whichever solve answered is the one named, in either order', async () => {
     // A study after a solve: the backend serves the study's solve, and the line says so.
     studyDone()

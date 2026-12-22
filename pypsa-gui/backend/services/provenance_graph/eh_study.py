@@ -319,7 +319,7 @@ class StudyRead:
     revision: int
     current: dict[str, Any] = field(default_factory=dict)
     rows: tuple = ()
-    ctx: Any = None  # the context read, for `edited_since`
+    ctx: Any = None  # the context read, for `corrected_since`
 
 
 def _first_error(exc) -> str:
@@ -626,18 +626,18 @@ def study_graph(r: StudyRead) -> StudyGraph:
         b.edge(Edge("derived_from", figure_id(figure), LOLE_CI))
     b.edge(Edge("derived_from", LOLE_CI, RESULTS))
 
-    edited = None
+    edited, corrected = None, False
     if blocked is None:
         from services import study_state
 
-        edited = study_state.edited_since(
-            rec.raw, revision=r.revision, ctx=r.ctx
-        )
+        edited = study_state.edited_since(rec.raw, revision=r.revision)
+        corrected = study_state.corrected_since(rec.raw, ctx=r.ctx)
     runs.add_study(
         b,
         rec.status == "done",
         edited,
         Unrecorded(blocked or "the study recorded no network revision"),
+        corrected,
     )
     info[RESULTS] = {
         "label": "study results",

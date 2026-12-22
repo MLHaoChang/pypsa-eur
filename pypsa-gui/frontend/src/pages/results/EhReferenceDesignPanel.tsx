@@ -50,6 +50,7 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
+import { CORRECTED_EXPORT_TEXT, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { StepClockNote } from './StepClockNote'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
@@ -1771,11 +1772,11 @@ export function EhReferenceDesignPanel() {
                     `eh-reference-design-${storedReport.archetype}.csv`,
                     REPORT_SUMMARY_CSV_HEADER, reportSummaryCsvRows(storedReport))}
                 />
-                {exportMeta?.stale && (
+                {exportMeta && (exportMeta.stale || studyCorrected(exportMeta)) && (
                   <span data-testid="eh-report-stale"
-                    className={`text-[10px] ${exportMeta.edited_since_study ? 'text-warn' : 'text-muted'}`}>
-                    {exportMeta.out_of_date_reason === 'reliability_engine'
-                      ? 'Out of date: the reliability calculation was corrected after the study ran. Run the study again for a current export. The JSON file notes this too.'
+                    className={`text-[10px] ${studyOutOfDate(exportMeta) ? 'text-warn' : 'text-muted'}`}>
+                    {studyCorrected(exportMeta)
+                      ? CORRECTED_EXPORT_TEXT
                       : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}

@@ -46,6 +46,7 @@ import { Co2LimitRefusal } from '../../results/Co2LimitRefusal'
 import { WhyThisNumber } from './WhyThisNumber'
 import { PlantResult } from './PlantResult'
 import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
+import { CORRECTED_BANNER_TEXT, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
 import { WhatWeAssumed } from './AssumptionsBehindResult'
 
 
@@ -73,10 +74,6 @@ export const STALE_TEXT =
  *  "edited", never "changed" — that is all the counter carries. */
 export const EDITED_TEXT =
   'The network has been edited since this study, so its verdict, expected shortfall, design cost and risks describe the design as it was. Run again to refresh.'
-
-/** The Monte Carlo was corrected after the study ran (E4-02, E4-03): nobody edited the network. */
-export const ENGINE_CORRECTED_TEXT =
-  'The reliability calculation was corrected after this study ran, so its verdict and expected shortfall may be wrong. Run the study again to refresh.'
 
 /** GK B F1 (rulings #1170, #1390 F2): the server says `edited_since_study` is null when it could not
  *  compare, such as a study saved before revisions were captured. Unknown never reads as current. */
@@ -192,9 +189,11 @@ export function ResultsCard() {
   // Out-of-date figures are marked on the tiles too, not only above them (UX review N4, L5).
   // DC-02 (owner): a dispatch solve with no edit since keeps the study's figures, labelled as from the earlier solve.
   const earlierSolve = studyFromEarlierSolve(review, study)
-  const stale = review?.stale === true && study?.edited_since_study !== true && !earlierSolve
+  // Known out of date, by an edit or a correction: the banner says which.
+  const outOfDate = studyOutOfDate(study)
+  const stale = review?.stale === true && !outOfDate && !earlierSolve
   // Null or missing means the server could not compare (GK B F1): only a strict `false` reads as current.
-  const freshnessUnknown = study?.edited_since_study !== true && study?.edited_since_study !== false && !stale
+  const freshnessUnknown = !outOfDate && study?.edited_since_study !== false && !stale
   const reliability = {
     hasResults: studyHasResults(study), running,
     lole: summary.mc_lole_h_per_year ?? report?.mc_lole_h ?? null,
@@ -202,7 +201,7 @@ export function ResultsCard() {
     horizonYears: horizonYearsOf(report),
     stale,
     earlierSolve,
-    engineCorrected: study?.out_of_date_reason === 'reliability_engine',
+    corrected: studyCorrected(study),
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
@@ -253,10 +252,10 @@ export function ResultsCard() {
       <StudyChainStepper />
       <Co2LimitRefusal mode="guided" />
       {/* One amber line (D-3): the edited fact subsumes solved-since. */}
-      {study?.edited_since_study === true && (
+      {outOfDate && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {study.out_of_date_reason === 'reliability_engine' ? ENGINE_CORRECTED_TEXT : EDITED_TEXT}
+          {studyCorrected(study) ? CORRECTED_BANNER_TEXT : EDITED_TEXT}
         </p>
       )}
       {freshnessUnknown && (
@@ -320,12 +319,12 @@ export function ResultsCard() {
 
       {/* Which run the verdict and figures come from; the dispatch solve offered when it has not run. */}
       <SourceRunLine testId="hub-results-source" mode="guided" source="study" at={study?.finished_at ?? null}
-        outOfDate={stale || study?.edited_since_study === true}
+        outOfDate={stale || outOfDate}
         missing={run && !run.solved ? { run: 'dispatch', action: { label: 'Run the optimisation', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy }, busy: solveBusy } : undefined} />
 
       {/* An edit since the study makes the study's figures out of date too: the edited banner is their
           mark, and the headline's mixed-source line and chart then say so (review P1, GK B G1). */}
-      <ResultsHeadline reliability={{ ...reliability, stale: stale || study?.edited_since_study === true }}
+      <ResultsHeadline reliability={{ ...reliability, stale: stale || outOfDate }}
         freshnessUnknown={freshnessUnknown} ci={loleCi(report)} costEur={cost ?? null} cost={cost != null && (
         // The cost of the planned design at the pack's energy target, without
         // shortfall costs — never "the cost of your goal" (P24-FE gate B1).

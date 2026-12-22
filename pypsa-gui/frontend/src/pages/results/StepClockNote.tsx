@@ -1,4 +1,4 @@
-/** E4-03: how long a time step is, and that a short step counts in full. The
+/** E4-03: how long a time step is, and how a step with a shortfall counts. The
  *  server sends `clock` only when a step is not one hour (or the weights say
  *  otherwise), so an hourly study shows nothing. */
 export interface StepClock {

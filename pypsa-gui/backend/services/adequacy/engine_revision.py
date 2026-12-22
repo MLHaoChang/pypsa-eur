@@ -22,8 +22,15 @@ import pandas as pd
 ENGINE_REVISION = 2
 ENGINE_KEY = "reliability_engine"
 
-#: ``out_of_date_reason`` on a payload whose study this module marks.
+#: ``report_freshness``'s reason for a study this module marks.
 REASON = "reliability_engine"
+
+#: The cause in words, before what to do about it. The screens' sentences
+#: (``frontend/src/utils/correctedStudy.ts``) start with it; a test holds them
+#: together.
+CORRECTED_TEXT = (
+    "An app update corrected the reliability calculation after the study ran."
+)
 
 _MC_STAGES = ("mc_certify", "front")
 
@@ -40,6 +47,13 @@ def outdated(record, n=None) -> bool:
     if not _has_mc_figures(record.get("report")):
         return False
     return not _unaffected(n)
+
+
+def corrected_fields(payload) -> dict:
+    """The keys ``study_state.corrected_since_field`` put on ``payload`` (a
+    study's wire record), for a payload built from it; ``{}`` without them."""
+    keys = ("corrected_since_study", "corrected_since_text")
+    return {k: payload[k] for k in keys if k in (payload or {})}
 
 
 def _has_mc_figures(report) -> bool:

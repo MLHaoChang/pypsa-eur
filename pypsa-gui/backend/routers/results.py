@@ -2244,7 +2244,7 @@ def get_eh_study():
     st = _state.get("eh_study")
     if not st:
         return Response(status_code=204)
-    from services.study_state import edited_since, out_of_date_reason
+    from services.study_state import corrected_since_field, edited_since
     out = run_evidence.wire_record(st)
     # C#14 (and LC-30): the panel reads this report first, so a report saved
     # before a basis change is marked here as `/eh_reference_design` marks it.
@@ -2254,7 +2254,7 @@ def get_eh_study():
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
     out["edited_since_study"] = edited_since(st)
-    out.update(out_of_date_reason(st))
+    out.update(corrected_since_field(st))
     return out
 
 
@@ -3866,13 +3866,17 @@ def _workbook_project(run):
 
 
 def _workbook_verdict(store: dict, record) -> str | None:
-    """The finished study's verdict line for About, or None when its review is missing or stale. Called
+    """The finished study's verdict line for About, or None when its review is missing or stale, or
+    an app update corrected its calculation since. Called
     only when `study_solve.fallback()` returned the study's solve: a done, unedited study with no live
     dispatch, whose report sits in the context's store (`held["state"]` has only the ENS solve's side
     results, the report is written to the store later). The same review the Guided Results card reads."""
     from services.adequacy.eh_review import review_latest
     from services.adequacy.verdict_line import verdict_line
+    from services.study_state import corrected_since
 
+    if corrected_since(record):
+        return None
     try:
         review = review_latest(store, record if isinstance(record, dict) else None)
     except Exception:  # noqa: BLE001 - the workbook never fails for want of a verdict

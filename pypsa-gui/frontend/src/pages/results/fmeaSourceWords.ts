@@ -2,6 +2,7 @@
 // Energy Hub study (`/results/fmea_modes` with `source: "eh_study"`), in one
 // module so the tab and its tests read the same sentences (UX 32, items 1, 2, 4).
 import type { ModesPayload } from './fmea'
+import { studyOutOfDate } from '../../utils/correctedStudy'
 import { runStamp } from '../../components/SourceRunLine'
 
 // The rows keep the study's order (GK C2, the owner's Q2 rule): the two
@@ -51,10 +52,10 @@ export function studyRepriceText(modes: ModesPayload | null | undefined): string
   return isStudySourced(modes) ? STUDY_REPRICE : null
 }
 
-/** True only when the backend knows the network was edited after the study
- *  (`edited_since_study`); null (cannot tell) and false are not stale. */
+/** True only when the backend knows the network was edited after the study, or an app update corrected
+ *  its calculation (`edited_since_study`, `corrected_since_study`); null (cannot tell) is not stale. */
 export function studyRowsOutOfDate(modes: ModesPayload | null | undefined): boolean {
-  return isStudySourced(modes) && modes?.edited_since_study === true
+  return isStudySourced(modes) && studyOutOfDate(modes)
 }
 
 /** True only when the live rows carry a finished sweep's rows and the backend

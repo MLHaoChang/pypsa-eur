@@ -996,9 +996,6 @@ export interface EhFmeaTopMode {
   note?: string
 }
 
-/** `reliability_engine`: the Monte Carlo was corrected after the study ran. */
-export type OutOfDateReason = 'reliability_engine'
-
 /** Durable product artifact from GET /results/eh_reference_design. */
 export interface EhReferenceDesignReport {
   archetype: EhArchetype
@@ -1008,7 +1005,7 @@ export interface EhReferenceDesignReport {
   /** Export route only: the study record's `edited_since_study`. */
   edited_since_study?: boolean | null
   /** Export route only: the study record's own. */
-  out_of_date_reason?: OutOfDateReason
+  corrected_since_study?: boolean
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1261,8 +1258,8 @@ export interface EhStudyPayload {
   /** P33b: true when the network was edited since the study started; null
    *  while running or for a record that cannot say (Unavailable). */
   edited_since_study?: boolean | null
-  /** Present when it reads out of date although nobody edited the network. */
-  out_of_date_reason?: OutOfDateReason
+  /** True when an app update corrected the Monte Carlo since; absent otherwise. */
+  corrected_since_study?: boolean
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }

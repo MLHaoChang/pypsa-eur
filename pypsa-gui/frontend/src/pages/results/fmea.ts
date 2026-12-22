@@ -27,6 +27,8 @@ export interface ModesPayload {
   study_finished_at?: number | null
   /** Whether the network was edited after that study (null: cannot tell). */
   edited_since_study?: boolean | null
+  /** An app update corrected the study's reliability calculation since. */
+  corrected_since_study?: boolean
   /** template-e2e 59 (2): whether the project changed after the last finished
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */

@@ -91,6 +91,8 @@ export interface FrontRecord {
   result: FrontResult | null
   error?: string | null
   edited_since_study?: boolean | null
+  /** The energy-hub study's own record only: an app update corrected the Monte Carlo since. */
+  corrected_since_study?: boolean
   finished_at?: number | null
   /** The point last put on the network ("Use this design"), Expert study only. */
   applied?: { index: number; network_revision: number } | null

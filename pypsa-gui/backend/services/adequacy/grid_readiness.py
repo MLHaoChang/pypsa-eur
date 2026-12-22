@@ -237,7 +237,8 @@ def _read_json(path: pathlib.Path):
 class _Inputs:
     """What the scorecard reads, gathered once."""
 
-    def __init__(self, project_dir, n, profile, profile_error, eh_study, study_edited):
+    def __init__(self, project_dir, n, profile, profile_error, eh_study, study_edited,
+                 study_corrected=False):
         from services.adequacy.site_peak import import_links
 
         self.dir = pathlib.Path(project_dir)
@@ -270,6 +271,7 @@ class _Inputs:
         self.island_study = _read_json(self.dir / "campus_electrical" / "island_study.json")
         self.eh_study = eh_study if isinstance(eh_study, dict) else None
         self.study_edited = study_edited
+        self.study_corrected = study_corrected
         self.links = import_links(n) if n is not None else []
         self.connection_mw = (sum(float(n.links.at[l, "p_nom"]) for l in self.links)
                               if self.links else None)
@@ -2502,6 +2504,9 @@ def _lole_row(inp: _Inputs) -> dict:
     if payload is None or mean is None or years is None or years <= 0:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
                        else "The reliability study did not certify a Monte-Carlo LOLE")
+    if inp.study_corrected:
+        from services.adequacy.engine_revision import CORRECTED_TEXT
+        return unknown(f"Stale: {CORRECTED_TEXT} Run the study again to refresh.")
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
@@ -3167,15 +3172,17 @@ def _own_reference(rows: list[dict], profile: dict | None) -> None:
 
 
 def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
-                   eh_study: dict | None = None, study_edited: bool | None = None) -> dict:
+                   eh_study: dict | None = None, study_edited: bool | None = None,
+                   study_corrected: bool = False) -> dict:
     """The scorecard of the project at ``project_dir`` (``network`` its saved
     network, or None) against grid-code profile ``profile_id``.
 
     ``eh_study`` is the project's reliability-study record when the caller
     has one for it (``report.sections.certification``), ``study_edited``
-    whether the network was edited since (``study_state.edited_since``)."""
+    whether the network was edited since (``study_state.edited_since``) and
+    ``study_corrected`` whether an app update corrected its calculation since."""
     profile, error = _load_profile(profile_id, profile_dirs)
-    inp = _Inputs(project_dir, network, profile, error, eh_study, study_edited)
+    inp = _Inputs(project_dir, network, profile, error, eh_study, study_edited, study_corrected)
     rows, sk_built, conn_built = [], set(), set()
     for build in _BUILDERS:
         out = build(inp)
@@ -3333,8 +3340,11 @@ def grid_readiness_for(project, profile: str | None = None, *, source: str = "li
     from services import campus_electrical_service as ce
 
     d, n, profile, codes, unsaved = _project_inputs(project, profile, source)
+    from services.study_state import corrected_since
+
     record, edited = _active_study(d)
-    out = grid_readiness(d, n, profile, profile_dirs=(codes,), eh_study=record, study_edited=edited)
+    out = grid_readiness(d, n, profile, profile_dirs=(codes,), eh_study=record, study_edited=edited,
+                         study_corrected=corrected_since(record))
     # "live": the rows read the loaded network, unsaved edits included;
     # "out_of_date": it was busy, so the saved file was read and may lag them.
     out["network"] = unsaved

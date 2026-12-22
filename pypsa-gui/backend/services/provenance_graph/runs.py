@@ -309,6 +309,7 @@ class RunsRead:
     )
     study_done: bool
     study_edited: bool | None  # `study_state.edited_since`; None: no captured revision
+    study_corrected: bool  # `study_state.corrected_since`
     revision: int
 
 
@@ -342,6 +343,7 @@ def _records(ctx) -> dict:
         "study_edited": study_state.edited_since(record, revision=revision, ctx=ctx)
         if done
         else None,
+        "study_corrected": done and study_state.corrected_since(record, ctx=ctx),
         "revision": revision,
     }
 
@@ -481,12 +483,13 @@ def add_runs(b, r: RunsRead) -> None:
     )
     b.edge(Edge("derived_from", lf, opt))  # the dispatch the load flow read
 
-    add_study(b, r.study_done, r.study_edited)
+    add_study(b, r.study_done, r.study_edited, corrected=r.study_corrected)
 
 
-def add_study(b, done: bool, edited: bool | None, unrecorded: Any = None) -> None:
+def add_study(b, done: bool, edited: bool | None, unrecorded: Any = None, corrected: bool = False) -> None:
     """`results:study` -computed_in-> `run:study`, pinned on `study_state.edited_since` (`edited`). None compared
-    nothing: the edge records `unrecorded` (an `Unrecorded` reason, or None)."""
+    nothing: the edge records `unrecorded` (an `Unrecorded` reason, or None). `corrected`
+    (`study_state.corrected_since`) breaks it by its own name, whatever `edited` says."""
     st = results_id("study")
     b.node(Node("run", run_id("study"), done))
     b.node(Node("derived", st))
@@ -495,7 +498,9 @@ def add_study(b, done: bool, edited: bool | None, unrecorded: Any = None) -> Non
             "computed_in",
             st,
             run_id("study"),
-            unrecorded
+            pins.Pin("reliability calculation corrected since the study ran", False, lambda: True)
+            if corrected
+            else unrecorded
             if edited is None
             else pins.Pin("edited since the study ran", False, lambda: edited),
         )

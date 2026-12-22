@@ -59,6 +59,7 @@ import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../h
 import { verdictWord } from '../hubDesign/verdictWords'
 import { figureName } from '../../utils/figureWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
+import { CORRECTED_REASON, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
 /** The Results tabs a card links to. */
@@ -244,7 +245,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const studyFigure = studyLole == null ? null
     : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
   const studyOrigin = earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
-    + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : '')
+    + (review?.stale === true || studyOutOfDate(study) ? ' (out of date)' : '')
   // A study that certified (or refused to) leads the reliability row: the solve's unserved energy never hides it.
   const studyVerdict = review?.status === 'ok' ? review.summary?.verdict : null
   const studyGoal = review?.status === 'ok' ? review.summary?.target_lole_h : null
@@ -276,8 +277,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
         <div className="p-4 flex flex-col gap-2" data-testid="summary-study-only">
           <p className="text-[13px] font-semibold text-text" data-testid="summary-study-verdict">{studyHeadline(review, report)}</p>
           <SourceRunLine testId="summary-source" source="study" at={study?.finished_at ?? null}
-            outOfDate={(review.stale === true && !earlierSolve) || study?.edited_since_study === true}
+            outOfDate={(review.stale === true && !earlierSolve) || studyOutOfDate(study)}
             missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy || noLocation.missing }, busy: solveBusy }} />
+          {studyCorrected(study) && (
+            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{CORRECTED_REASON}</p>
+          )}
           {noLocation.message && solveBusy == null && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
         </div>
       )

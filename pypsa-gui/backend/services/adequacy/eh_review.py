@@ -603,6 +603,7 @@ def review_latest(store: dict, record: dict | None, *,
     a later solve cleared the store — ``stale`` is then true (a boolean, so
     no client parses the ``source`` prose); ``no_data`` when neither exists.
     """
+    from services.adequacy.engine_revision import corrected_fields
     from services.adequacy.ram_inputs import mw_note_field, recorded_maintenance_note
     from services.adequacy.eh_report import (
         eh_reference_design_http_payload,
@@ -632,7 +633,6 @@ def review_latest(store: dict, record: dict | None, *,
     # wire record (`GET /eh_study` derives it), so the route and the chat
     # tool carry the same value; null when the record cannot say.
     out["edited_since_study"] = (record or {}).get("edited_since_study")
-    if (record or {}).get("out_of_date_reason"):
-        out["out_of_date_reason"] = record["out_of_date_reason"]
+    out.update(corrected_fields(record))
     out["status"] = "ok"
     return out

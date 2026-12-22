@@ -303,7 +303,10 @@ def _fmea(run) -> ViewData | None:
         # template-e2e 24: say what the app's worksheet says about these rows.
         notes.append("Rows are the last Energy Hub study's fmea_top ranking, as the report "
                      "lists them (class B, then class A, each ranked within its class)"
-                     + (" — the network was edited since that study, so they are out of date"
+                     + (" — an app update corrected the reliability calculation after that "
+                        "study, so they are out of date"
+                        if p.get("corrected_since_study") else
+                        " — the network was edited since that study, so they are out of date"
                         if p.get("edited_since_study") else "")
                      + "; a contingency sweep run after the study replaces them.")
     if p.get("sweep_status"):

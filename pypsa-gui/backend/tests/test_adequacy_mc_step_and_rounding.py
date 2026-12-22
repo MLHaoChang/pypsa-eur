@@ -55,15 +55,19 @@ def _night(freq, step, energy_mwh=40.0, tiny=True):
 @pytest.mark.parametrize(
     "freq, step, energy, lole, eue",
     [
-        # 40 MWh carry 10 MW for 4 h: 8 h and 80 MWh are lost. A 3 h step that
-        # is short counts whole: 1 of 4 steps is carried, 1 in part, so 9 h.
+        # 40 MWh carry 10 MW for 4 h: 8 h and 80 MWh are lost. The battery
+        # runs empty inside the second 3 h step, 1 h in.
         ("15min", 0.25, 40.0, 8.0, 80.0),
         ("h", 1.0, 40.0, 8.0, 80.0),
-        ("3h", 3.0, 40.0, 9.0, 80.0),
+        ("3h", 3.0, 40.0, 8.0, 80.0),
         # F4: 30 MWh end on a step's edge at every step length.
         ("15min", 0.25, 30.0, 9.0, 90.0),
         ("h", 1.0, 30.0, 9.0, 90.0),
         ("3h", 3.0, 30.0, 9.0, 90.0),
+        # 45 MWh last 4.5 h; the whole-hour axis counts the split hour whole.
+        ("15min", 0.25, 45.0, 7.5, 75.0),
+        ("h", 1.0, 45.0, 8.0, 75.0),
+        ("3h", 3.0, 45.0, 7.5, 75.0),
     ],
 )
 def test_a_battery_holds_the_same_energy_at_every_step(freq, step, energy, lole, eue):
@@ -108,18 +112,71 @@ def test_a_battery_charges_step_times_power(freq, step):
 def test_steps_of_different_lengths_use_their_own():
     # 40 MWh against 10 MW over steps of 1, 3 and 2 h (6 h): 20 MWh missing,
     # all of it in the last step.
-    step = np.array([1.0, 3.0, 2.0])
+    assert _lost([1.0, 3.0, 2.0], 10.0, [(10.0, 40.0)]) == (2.0, 20.0)
+    # On such an axis a 1 h step counts by time too: 5 MWh carry half of it.
+    assert _lost([1.0, 3.0], 10.0, [(10.0, 5.0)]) == (3.5, 35.0)
+
+
+def _lost(step, load, stores, eff=1.0, weights=None):
+    """``(hours, MWh)`` lost over steps of ``step`` hours at ``load`` MW."""
+    step = np.asarray(step, dtype=float)
     inp = M.MCInputs(
         units=(CoptUnit("u", 1.0, 0.0, mttr_hours=5.0),),
-        residual=np.full(3, 11.0),
-        weights=step,
-        periods=(("ALL", 0, 3),),
-        storage=(M.StorageSpec("s", 10.0, 40.0, 1.0, 1.0),),
+        residual=np.full(step.size, load + 1.0),
+        weights=step if weights is None else np.asarray(weights, dtype=float),
+        periods=(("ALL", 0, step.size),),
+        storage=tuple(
+            M.StorageSpec(f"s{i}", p, e, eff, eff) for i, (p, e) in enumerate(stores)
+        ),
         nyears=1.0,
-        step_h=step,
+        step_h=None if np.all(step == 1.0) else step,
     )
     lole, eue = M.simulate(inp, draws=1, seed=0)
-    assert (lole[0], eue[0]) == (2.0, pytest.approx(20.0))
+    return pytest.approx(lole[0], abs=1e-9), pytest.approx(eue[0], abs=1e-9)
+
+
+def _by_the_minute(hours, load, stores, eff=1.0):
+    return _lost(np.full(hours * 60, 1 / 60), load, stores, eff)
+
+
+@pytest.mark.parametrize(
+    "load, stores, hours, energy",
+    [
+        # The small store is empty after 1 h; the other then lacks 4 MW.
+        (12.0, [(8.0, 60.0), (4.0, 4.0)], 2.0, 8.0),
+        # Both last the step but lack 2 MW all along: the whole step counts.
+        (14.0, [(8.0, 60.0), (4.0, 12.0)], 3.0, 6.0),
+        # One empties while the other still carries the load alone.
+        (8.0, [(8.0, 60.0), (4.0, 4.0)], 0.0, 0.0),
+        # Both run empty, 1 h and 2 h in; short from the first one on.
+        (12.0, [(8.0, 16.0), (4.0, 4.0)], 2.0, 16.0),
+        # Both empty at different times, and only the second one matters.
+        (4.0, [(4.0, 6.0), (4.0, 4.0)], 0.5, 2.0),
+    ],
+)
+def test_two_stores_count_from_when_their_power_falls_short(
+    load, stores, hours, energy
+):
+    assert _lost([3.0], load, stores) == (hours, energy)
+    lole, eue = _by_the_minute(3, load, stores)
+    assert (hours, energy) == (
+        pytest.approx(lole.expected, abs=2 / 60),
+        pytest.approx(eue.expected, abs=1e-6),
+    )
+
+
+def test_the_time_without_supply_uses_the_stores_efficiency():
+    # 20 MWh stored give 10 MWh at the load: 1 h of 3.
+    assert _lost([3.0], 10.0, [(10.0, 20.0)], eff=0.5) == (2.0, 20.0)
+
+
+def test_a_part_of_a_step_carries_that_part_of_its_weight():
+    # A 3 h step that stands for 156 h, two thirds of it without supply.
+    assert _lost([3.0], 10.0, [(10.0, 10.0)], weights=[156.0])[0] == 104.0
+
+
+def test_whole_hours_stay_whole():
+    assert _lost([1.0, 1.0], 10.0, [(10.0, 5.0)])[0] == 2.0
 
 
 # ── E4-03: repairs ─────────────────────────────────────────────────────────
@@ -225,7 +282,10 @@ def test_a_weighted_week_keeps_one_hour_and_names_the_difference():
     step, clock = _clock(t, np.full(5, 52.0))
     assert step is None
     assert clock["stores_weight_hours"] == [52.0]
-    assert len(clock["notes"]) == 1 and "52 h" in clock["notes"][0]
+    assert clock["notes"] == [
+        "Batteries and repairs run in steps of 1 h here. The solve counted each "
+        "step as 52 h for the batteries, so the two can differ."
+    ]
 
 
 def test_a_jump_between_typical_days_is_not_a_long_step():
@@ -271,7 +331,7 @@ def test_the_result_names_the_step_only_when_it_is_not_one_hour():
     )  # fmt: skip
     clock = M.mc_adequacy(sampled_fleet(n), draws=2, max_draws=2)["clock"]
     assert clock["step_hours"] == [3.0]
-    assert "counts in full" in clock["notes"][0]
+    assert "only the time after that" in clock["notes"][0]
     assert "quick" in clock["notes"][1] and "tiny" not in clock["notes"][1]
 
 
@@ -294,16 +354,20 @@ def test_the_step_note_names_every_fast_repair():
     res = Z.zonal_mc_adequacy(Z.ZonalInputs(hub, (area,)), draws=2, max_draws=2)
     first, second = res["clock"]["notes"]
     assert first == "first"
-    assert second.startswith(
-        "Repair time shorter than a step of 3 h: grid-gen, common-mode event of "
-        "imp, feeder. "
+    assert second == (
+        "Repairs of “grid-gen”, “common-mode event of imp” and “feeder” are "
+        "shorter than the 3 h step. Each of their outages lasts at least one step "
+        "here, and their total outage time is unchanged."
     )
     event = types.SimpleNamespace(name="ev", q=0.1, mttr_hours=1.0, members=(0,))
     single = dataclasses.replace(z.hub, clock=clock, common_cause=(event,))
-    assert "3 h: ev. " in M.clock_field(single)["clock"]["notes"][1]
+    assert M.clock_field(single)["clock"]["notes"][1] == (
+        "The repair of “ev” is shorter than the 3 h step. Each of its outages "
+        "lasts at least one step here, and its total outage time is unchanged."
+    )
     many = [types.SimpleNamespace(name=f"u{i}", q=0.1, mttr_hours=1.0) for i in range(7)]
     note = M.clock_field(dataclasses.replace(z.hub, clock=clock), many)["clock"]["notes"][1]
-    assert "u4 and 2 more" in note and "u5" not in note
+    assert "“u3”, “u4” and 2 more are" in note and "u5" not in note
 
 
 def test_the_baseline_key_reads_the_step():
@@ -353,14 +417,43 @@ def _zonal(step, grid_step=...):
     return Z.ZonalInputs(hub=hub, areas=(area,))
 
 
-@pytest.mark.parametrize("step, lole", [(0.25, 8.0), (1.0, 8.0), (3.0, 9.0)])
-def test_a_grid_battery_holds_the_same_energy_at_every_step(step, lole):
+@pytest.mark.parametrize("step", [0.25, 1.0, 3.0])
+def test_a_grid_battery_holds_the_same_energy_at_every_step(step):
     trace: dict = {}
     out = Z.simulate_zonal_blocks(_zonal(step), draws=2, seed=0, trace=trace)
     got_lole, got_eue = out["ALL"]
-    assert got_lole.tolist() == [lole] * 2
+    assert got_lole == pytest.approx([8.0, 8.0])
     assert got_eue == pytest.approx([80.0, 80.0])
     assert trace["areas"][0]["support_mwh"] == pytest.approx(80.0)  # 2 draws x 40
+
+
+@pytest.mark.parametrize(
+    "hub_mw, hub_mwh, link, ratio, hours, energy",
+    [
+        # Hub and grid battery side by side: 15 + 40 MWh of the 120 needed.
+        (10.0, 15.0, 10.0, 1.0, 6.5, 65.0),
+        # A 4 MW Link: with the hub's 6 MW, 10 MW until its 12 MWh are gone,
+        # 2 h in; the Link's 4 MW go on until 40 MWh are used at 10 h.
+        (6.0, 12.0, 4.0, 1.0, 10.0, 68.0),
+        # The Link delivers 80 %: 8 MW of the grid battery's 10, for 4 h.
+        (2.0, 100.0, 10.0, 0.8, 8.0, 64.0),
+    ],
+)
+def test_the_hubs_and_the_grids_batteries_count_together(
+    hub_mw, hub_mwh, link, ratio, hours, energy
+):
+    for step in (3.0, 1 / 60):
+        z = _zonal(step)
+        k = len(z.hub.residual)
+        units = (dataclasses.replace(z.hub.units[0], capacity_mw=link),)
+        store = (M.StorageSpec("hs", hub_mw, hub_mwh, 1.0, 1.0),)
+        hub = dataclasses.replace(z.hub, units=units, storage=store)
+        area = dataclasses.replace(z.areas[0], delivery_ratio=np.full(k, ratio))
+        lole, eue = Z.simulate_zonal_blocks(
+            Z.ZonalInputs(hub, (area,)), draws=1, seed=0
+        )["ALL"]
+        assert lole[0] == pytest.approx(hours, abs=1e-9 if step == 3.0 else 2 / 60)
+        assert eue[0] == pytest.approx(energy, abs=1e-6)
 
 
 def test_the_grid_and_the_hub_must_share_their_steps():
@@ -369,24 +462,40 @@ def test_the_grid_and_the_hub_must_share_their_steps():
             Z.simulate_zonal_blocks(_zonal(3.0, grid_step=bad), draws=2, seed=0)
 
 
+@pytest.mark.parametrize("zonal", [False, True])
+@pytest.mark.parametrize(
+    "hub_load, hub_mwh, hours, energy",
+    [
+        (10.0, 0.0, 8.0, 80.0),  # the hub lacks nothing
+        (60.0, 0.0, 12.0, 200.0),  # it lacks 10 MW all along
+        (60.0, 50.0, 8.0, 150.0),  # it lacks them after 5 h, the pocket after 4
+        (60.0, 20.0, 10.0, 180.0),  # and here before the pocket
+    ],
+)
 @pytest.mark.parametrize("step", [0.25, 1.0, 3.0])
-def test_a_cut_off_pocket_runs_its_battery_on_the_step(step):
-    # The pocket's one feeder is (almost) always out; its 30 MWh carry its
-    # 10 MW for 3 h of 12, and the hub itself lacks nothing.
+def test_a_cut_off_pocket_runs_its_battery_on_the_step(
+    step, hub_load, hub_mwh, hours, energy, zonal
+):
+    # The pocket's one feeder is (almost) always out; its 40 MWh carry its
+    # 10 MW for 4 h of 12. Hub and pocket short at once count once.
     k = int(12 / step)
     pocket = M.PocketSpec(
         "P", (("f", 1 - 1e-9, 1e12),), np.full(k, 10.0), stores=("s",)
     )  # fmt: skip
     inp = M.MCInputs(
         units=(CoptUnit("u", 50.0, 0.0, mttr_hours=5.0),),
-        residual=np.full(k, 20.0), weights=np.full(k, step),
+        residual=np.full(k, hub_load + 10.0), weights=np.full(k, step),
         periods=(("ALL", 0, k),), nyears=1.0,
-        storage=(M.StorageSpec("s", 10.0, 30.0, 1.0, 1.0),),
+        storage=(M.StorageSpec("s", 10.0, 40.0, 1.0, 1.0),
+                 M.StorageSpec("h", 10.0, hub_mwh, 1.0, 1.0)),
         pockets=(pocket,), step_h=None if step == 1.0 else np.full(k, step),
     )  # fmt: skip
-    lole, eue = M.simulate(inp, draws=2, seed=0)
-    assert lole.tolist() == [9.0, 9.0]
-    assert eue == pytest.approx([90.0, 90.0])
+    if zonal:
+        out = Z.simulate_zonal_blocks(Z.ZonalInputs(inp, ()), draws=2, seed=0)["ALL"]
+    else:
+        out = M.simulate(inp, draws=2, seed=0)
+    assert out[0] == pytest.approx([hours] * 2)
+    assert out[1] == pytest.approx([energy] * 2)
 
 
 # ── E4-02: capacity that exactly covers the load ───────────────────────────

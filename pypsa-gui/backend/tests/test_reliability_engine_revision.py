@@ -4,6 +4,7 @@
 """F8 of E4-02 / E4-03: an energy-hub study stored before the Monte Carlo was
 corrected reads out of date, unless its network proves the figures the same."""
 
+import pathlib
 import types
 
 import pandas as pd
@@ -115,53 +116,120 @@ def open_project(monkeypatch):
     """A project at revision 0 whose network is ``ctx.network``."""
     ctx = types.SimpleNamespace(network=_net(p_nom=33.3), network_revision=0,
                                 storage_dir=None)  # fmt: skip
-    monkeypatch.setattr(study_state, "_active_context", lambda: ctx)
+    monkeypatch.setattr(study_state.PyPSAService, "get_active_context", lambda: ctx)
     monkeypatch.setattr(dirty_state, "_active", lambda: ctx)
     return ctx
 
 
-def test_edited_since_reads_the_mark(open_project):
+FIELD = {"corrected_since_study": True, "corrected_since_text": R.CORRECTED_TEXT}
+
+
+def test_a_correction_is_not_an_edit(open_project):
     rec = _record()
-    assert study_state.edited_since(rec) is True
-    assert study_state.out_of_date_reason(rec) == {"out_of_date_reason": R.REASON}
-    # Another project's record without its network proves nothing; with it, it may.
-    assert study_state.edited_since(rec, revision=0) is True
-    ctx = types.SimpleNamespace(network=_net(), storage_dir=None)
-    assert study_state.edited_since(rec, revision=0, ctx=ctx) is False
-    # The open project's own network can prove it too.
+    assert study_state.edited_since(rec) is False
+    assert study_state.corrected_since(rec) is True
+    assert study_state.corrected_since_field(rec) == FIELD
+    # The network the record belongs to can prove it unaffected.
+    whole = types.SimpleNamespace(network=_net(), storage_dir=None)
+    assert study_state.corrected_since(rec, ctx=whole) is False
     open_project.network = _net()
-    assert study_state.edited_since(rec) is False
-    assert study_state.out_of_date_reason(rec) == {}
+    assert study_state.corrected_since_field(rec) == {}
 
 
-def test_a_new_record_is_current(open_project):
-    rec = _record(**{R.ENGINE_KEY: R.ENGINE_REVISION})
-    assert study_state.edited_since(rec) is False
-    assert study_state.out_of_date_reason(rec) == {}
-
-
-def test_an_edit_keeps_its_own_words(open_project, monkeypatch):
-    rec = _record()
+def test_an_edit_and_a_correction_are_both_said(open_project):
     open_project.network_revision = 1
-    assert study_state.edited_since(rec) is True
-    assert study_state.out_of_date_reason(rec) == {}
-    open_project.network_revision = 0
-    monkeypatch.setattr(study_state, "_eh_sidecars_changed", lambda _r: True)
-    assert study_state.out_of_date_reason(rec) == {}
-
-
-def test_a_record_without_a_basis_still_reads_the_mark(open_project, monkeypatch):
-    monkeypatch.setattr(study_state, "_eh_sidecars_changed", lambda _r: None)
     assert study_state.edited_since(_record()) is True
+    assert study_state.corrected_since(_record()) is True
+
+
+def test_a_new_a_running_or_no_record_is_not_corrected(open_project):
     new = _record(**{R.ENGINE_KEY: R.ENGINE_REVISION})
-    assert study_state.edited_since(new) is None
+    for rec in (new, _record(status="running"), None):
+        assert study_state.corrected_since(rec) is False
+        assert study_state.corrected_since_field(rec) == {}
 
 
-def test_the_review_carries_the_reason():
-    from services.adequacy import eh_review
+def test_without_an_open_project_nothing_is_proved(monkeypatch):
+    def none():
+        raise RuntimeError("no project")
 
-    rep = {"archetype": "x"}
-    for reason in ({}, {"out_of_date_reason": R.REASON}):
-        rec = _record(report=rep, edited_since_study=True, **reason)
-        out = eh_review.review_latest({}, rec)
-        assert out.get("out_of_date_reason") == reason.get("out_of_date_reason")
+    monkeypatch.setattr(study_state.PyPSAService, "get_active_context", none)
+    assert study_state.corrected_since(_record()) is True
+
+
+@pytest.mark.parametrize("fields", [{}, FIELD])
+def test_the_review_and_the_export_carry_the_cause(fields):
+    from services.adequacy import eh_report, eh_review
+
+    rec = _record(report={"archetype": "weak_flexible", "pack_hash": "p",
+                          "assumptions_hash": "a"}, edited_since_study=False, **fields)
+    body, status = eh_report.eh_reference_design_http_payload({}, rec)
+    assert status == 200
+    for out in (eh_review.review_latest({}, rec), body):
+        assert out["edited_since_study"] is False
+        assert {k: out[k] for k in FIELD if k in out} == fields
+
+
+def test_the_front_words_name_the_cause():
+    from services.adequacy import front_words as W
+
+    done = {"status": "done", "result": {}}
+    both = W.describe_front({**done, "edited_since_study": True, **FIELD}, "eh_study", 0)
+    assert both["out_of_date"] == W.CORRECTED_FRONT_TEXT
+    edited = W.describe_front({**done, "edited_since_study": True}, "eh_study", 0)
+    assert edited["out_of_date"] == W.OUT_OF_DATE_TEXT
+    assert W.describe_front(done, "eh_study", 0)["out_of_date"] is None
+
+
+def test_the_scorecard_row_names_the_cause():
+    from services.adequacy import grid_readiness as G
+
+    payload = {"lole_h_per_year": 1.0, "horizon_years": 1.0, "target_lole_h": 3.0,
+               "lole_ci": [0.5, 1.5], "verdict": "pass"}  # fmt: skip
+    study = _record(report={"sections": {"certification": {"payload": payload}}})
+
+    def note(**kw):
+        inp = types.SimpleNamespace(marking=lambda _k: None, eh_study=study, **kw)
+        return G._lole_row(inp)
+
+    row = note(study_edited=True, study_corrected=True)
+    assert row["verdict"] == "unknown" and R.CORRECTED_TEXT in row["note"]
+    assert "edited" in note(study_edited=True, study_corrected=False)["note"]
+
+
+@pytest.mark.parametrize("corrected", [False, True])
+def test_the_worksheet_rows_carry_the_cause(corrected, monkeypatch):
+    from services.adequacy import copt_endpoint as C
+    from services.reports import evidence
+
+    monkeypatch.setattr(evidence, "fmea_top_modes", lambda _p: [{"name": "g"}])
+    out = C.build_fmea_modes_payload(
+        None, None, sweep_record=None, get_lock=None, study_fmea_top={}, study_edited_since=False,
+        study_corrected_since=corrected,
+    )  # fmt: skip
+    assert out["edited_since_study"] is False
+    assert out.get("corrected_since_study", False) is corrected
+
+
+def test_the_provenance_graph_names_the_cause(open_project):
+    from services.provenance_graph import runs
+
+    def label(**kw):
+        edges = []
+        b = types.SimpleNamespace(node=lambda _n: None, edge=edges.append)
+        runs.add_study(b, True, False, **kw)
+        return next(v.label for v in vars(edges[0]).values() if hasattr(v, "label"))
+
+    assert "corrected" in label(corrected=True)
+    assert "edited" in label()
+
+
+def test_every_surface_says_the_same_sentence():
+    # The chat reads the field's text; the app and the workbook have their own.
+    from services.adequacy import front_words as W
+
+    root = pathlib.Path(__file__).parents[2]
+    ts = (root / "frontend/src/utils/correctedStudy.ts").read_text(encoding="utf-8")
+    assert f"const CAUSE = '{R.CORRECTED_TEXT}'" in ts
+    cause = R.CORRECTED_TEXT[1:]
+    assert W.CORRECTED_FRONT_TEXT == f"Out of date: a{cause} Run the study again to refresh."

@@ -2,6 +2,7 @@
 // /fmea_modes serves the study's rows (`source: "eh_study"`). The worksheet
 // lists them in the report's order (class B, then class A, each ranked within
 // its class), unsorted until the user clicks a column, and dates their source.
+import { CORRECTED_REASON } from '../../utils/correctedStudy'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -78,6 +79,14 @@ describe('FMEA worksheet with the study as its source', () => {
     const stale = screen.getByTestId('fmea-study-stale')
     expect(stale.querySelector('[data-state="stale"]')).toBeTruthy()
     expect(stale.textContent).toContain(OUT_OF_DATE_REASON)
+  })
+
+  it.each([false, true])('names an app update that corrected the study (edited: %s)', async (edited) => {
+    await renderTab({ per_mode: STUDY, source: 'eh_study', edited_since_study: edited, corrected_since_study: true,
+      voll_eur_per_mwh: null })
+    const stale = screen.getByTestId('fmea-study-stale').textContent
+    expect(stale).toContain(CORRECTED_REASON)
+    expect(stale).not.toContain(OUT_OF_DATE_REASON)
   })
 
   it('shows the Guided sentence in Guided', async () => {

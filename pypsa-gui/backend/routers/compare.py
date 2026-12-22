@@ -348,7 +348,9 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     when it has no finished (``done``) one. A study the network was edited
     after, or whose revision is unknown, reads ``out_of_date``
     (``study_state.edited_since``); so does one whose inherited template
-    marker changed after it finished."""
+    marker changed after it finished, or one an app update corrected the
+    calculation of since."""
+    from services.adequacy.engine_revision import outdated
     from services.study_state import edited_since
 
     rec = _saved_results_state(project_dir).get("eh_study_record")
@@ -357,6 +359,9 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     report = rec.get("report") if isinstance(rec.get("report"), dict) else {}
     edited = edited_since(rec, revision=int(meta.get("network_revision") or 0))
     if edited is False and _inherited_marker_changed(project_dir, rec):
+        edited = True
+    # The project is not open, so its network cannot prove the study unaffected.
+    if edited is False and outdated(rec):
         edited = True
     certified = report.get("certified")
     period = report.get("period_basis")
