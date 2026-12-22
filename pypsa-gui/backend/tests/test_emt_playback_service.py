@@ -23,7 +23,7 @@ from models.dc_hires_spec import HiresLoadSettings
 from models.load_smoothing import SmoothingSettings
 from services import campus_electrical_service as ce
 from services import dc_hires_load as H
-from services import dc_hires_settings, project_registry, study_chain
+from services import dc_hires_settings, project_registry, study_chain, study_solve
 from services import dc_load_profile as P
 from services import emt_playback as E
 from services.adequacy import grid_readiness
@@ -595,6 +595,16 @@ def test_a_smoothing_series_that_cannot_be_read_is_said(
     _assert_unsmoothed(site, E.SERIES_UNREADABLE, windows=(0,))
 
 
+def test_a_smoothing_folder_that_links_out_of_the_project_is_not_followed(
+    site, tmp_path
+):
+    _generate(site)
+    folder = S._root(site.root)
+    shutil.move(folder, tmp_path / "smoothing")
+    folder.symlink_to(tmp_path / "smoothing", target_is_directory=True)
+    _assert_unsmoothed(site, E.SERIES_UNREADABLE)
+
+
 def test_a_window_the_pack_refuses_stops_the_playback_not_the_bundles(site):
     """A stored battery power that is not finite: the pack's own refusal is the reason."""
     _generate(site)
@@ -619,22 +629,24 @@ def test_a_project_saved_since_the_run_gives_no_playback_and_no_record(site):
     assert _bundles(site)["chain_record"] == {"reason": E.NETWORK_CHANGED}
 
 
-def test_the_network_read_again_is_the_one_the_run_names(site, tmp_path):
+def _run_on(site, path):
+    """The campus manifest naming ``path``, with its digest, as the network the run read."""
+    manifest = site.run / "campus_manifest.json"
+    made = json.loads(manifest.read_text())
+    made.update(network_path=str(path), network_sha256=cs._sha256_file(path))
+    manifest.write_text(json.dumps(made))
+
+
+def test_the_network_read_again_is_the_one_the_run_names(site):
     """A Guided study's run is made on its own solve, not on the project's saved network."""
     n = pypsa.Network(str(site.root / "network.nc"))
     saved = n.loads["p_set"].tolist()
     n.loads["p_set"] = 41.0
-    solve = tmp_path / "solve.nc"
+    solve = site.root / study_solve.FILE
     n.export_to_netcdf(str(solve))
-    path = site.run / "campus_manifest.json"
-    made = json.loads(path.read_text())
-    assert (
-        set(E._campus_context(site.root, "x", site.run).network.loads.p_set)
-        == set(saved)
-        != {41.0}
-    )
-    made.update(network_path=str(solve), network_sha256=cs._sha256_file(solve))
-    path.write_text(json.dumps(made))
+    read = E._campus_context(site.root, "x", site.run).network
+    assert set(read.loads.p_set) == set(saved) != {41.0}
+    _run_on(site, solve)
     read = E._campus_context(site.root, "x", site.run).network
     assert set(read.loads.p_set) == {41.0}
 
@@ -646,7 +658,67 @@ def test_a_network_that_cannot_be_read_again_is_said(site, what):
         (site.root / "network.nc").unlink()
     else:
         (site.root / "network.nc").write_text("not a network")
+        _run_on(site, site.root / "network.nc")
     _assert_no_playback(site, E.NETWORK_UNREADABLE)
+
+
+@pytest.mark.parametrize("how", ["outside", "link", "up"])
+def test_a_network_outside_the_project_is_never_opened(
+    site, tmp_path, monkeypatch, how
+):
+    """Its digest is right, so only its place refuses it."""
+    _generate(site)
+    away = tmp_path / "away.nc"
+    shutil.copy(site.root / "network.nc", away)
+    path = away
+    if how == "link":
+        path = site.root / "linked.nc"
+        path.symlink_to(away)
+    elif how == "up":
+        away = site.root.parent / "away.nc"
+        shutil.copy(site.root / "network.nc", away)
+        path = site.root / ".." / "away.nc"
+    _run_on(site, path)
+    hashed = []
+    real = cs._sha256_file
+    monkeypatch.setattr(cs, "_sha256_file", lambda p: hashed.append(p) or real(p))
+    with pytest.raises(E.EmtInputsUnreadable, match=E.NETWORK_UNREADABLE):
+        E._campus_context(site.root, site.row.name, site.run)
+    assert hashed == []
+
+
+def _refuse_load(monkeypatch):
+    from services import ic_sensitivity
+
+    def loaded(*a):
+        raise AssertionError("the project was loaded")
+
+    monkeypatch.setattr(ic_sensitivity, "_load_saved", loaded)
+
+
+def test_a_network_that_is_not_the_runs_is_refused_before_it_is_loaded(
+    site, monkeypatch
+):
+    (site.root / "network.nc").write_text("not a network")
+    _refuse_load(monkeypatch)
+    with pytest.raises(E.EmtInputsUnreadable, match=E.NETWORK_CHANGED):
+        E._campus_context(site.root, site.row.name, site.run)
+
+
+def test_a_network_replaced_while_it_is_loaded_is_refused(site, monkeypatch):
+    from services import ic_sensitivity
+
+    real = ic_sensitivity._load_saved
+
+    def load(d, name):
+        ctx = real(d, name)
+        with (site.root / "network.nc").open("ab") as f:
+            f.write(b"x")
+        return ctx
+
+    monkeypatch.setattr(ic_sensitivity, "_load_saved", load)
+    with pytest.raises(E.EmtInputsUnreadable, match=E.NETWORK_CHANGED):
+        E._campus_context(site.root, site.row.name, site.run)
 
 
 @pytest.mark.parametrize("config", ["[1]", "{", "denied"])

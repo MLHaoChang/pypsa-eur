@@ -146,7 +146,8 @@ def read(project, run_dir) -> EmtInputs:
 
 def _campus_context(d: pathlib.Path, name: str, run_dir: pathlib.Path):
     """The saved project as a private context on the network the campus run read: the file its manifest names (the
-    saved ``network.nc``, or the Guided study's solve), refused when that file is no longer the one it digested."""
+    saved ``network.nc``, or the Guided study's solve). A file outside the project folder is never opened, and one
+    that is no longer the file the run digested is refused before it is loaded, and again after."""
     from gridspine.drivers.campus_study import CAMPUS_MANIFEST, _sha256_file
     from services.ic_sensitivity import StepStale, _load_saved
     from services.pypsa_service import PyPSAService
@@ -154,11 +155,15 @@ def _campus_context(d: pathlib.Path, name: str, run_dir: pathlib.Path):
     try:
         manifest = json.loads((run_dir / CAMPUS_MANIFEST).read_text())
         path, digest = (
-            pathlib.Path(manifest["network_path"]),
+            pathlib.Path(manifest["network_path"]).resolve(),
             manifest["network_sha256"],
         )
+        if not path.is_relative_to(d.resolve()):
+            raise EmtInputsUnreadable(NETWORK_UNREADABLE)
+        if _sha256_file(path) != digest:
+            raise EmtInputsUnreadable(NETWORK_CHANGED)
         ctx = _load_saved(str(d), name)
-        if path.resolve() != (d / "network.nc").resolve():
+        if path != (d / "network.nc").resolve():
             import pypsa
 
             solved = pypsa.Network()
@@ -166,6 +171,8 @@ def _campus_context(d: pathlib.Path, name: str, run_dir: pathlib.Path):
                 PyPSAService.import_network_from_netcdf(solved, path)
             ctx.network = solved
         read_now = _sha256_file(path)
+    except EmtInputsUnreadable:  # a ValueError too: its own reason stands
+        raise
     except StepStale as exc:
         raise EmtInputsUnreadable(BEING_SAVED) from exc
     except (
@@ -359,7 +366,7 @@ def _window_file(runs: _Runs, w) -> tuple[object, str]:
 
 def _smoothed_columns(d: pathlib.Path, runs: _Runs, w) -> tuple[dict | None, str]:
     """The 07 file of the 06 window ``w``: its load, POC and battery cells as stored, or None and why. Only a plain
-    file of the store's own name and at most `MAX_CSV_BYTES`, in the run's folder, is opened, never a link."""
+    file of the store's own name and at most `MAX_CSV_BYTES`, in the project's folder, is opened, never a link."""
     name, why = _window_file(runs, w)
     if why:
         return None, why
@@ -369,6 +376,7 @@ def _smoothed_columns(d: pathlib.Path, runs: _Runs, w) -> tuple[dict | None, str
     try:
         if (
             path.is_symlink()
+            or not path.resolve().is_relative_to(d.resolve())
             or not path.is_file()
             or path.stat().st_size > MAX_CSV_BYTES
         ):
