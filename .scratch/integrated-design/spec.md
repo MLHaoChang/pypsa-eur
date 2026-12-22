@@ -153,7 +153,7 @@ By hand, two transformers: one of five generators is out 14.1 % of the time, so 
 | 1 battery of 3 MW, 4 h | EUR 2.9 million | 3.2 (3.0 to 3.4) | 1.3 (1.1 to 1.4) |
 | 2 diesels * | EUR 2.8 million | 2.0 (1.9 to 2.4) | 0.03 (0.00 to 0.07) |
 
-- **One diesel reaches the goal, for the site and for the hospital, if solar and wind never fail.** They have no failure data yet, so the page says "not decided": the hospital's hours are part of the site's 2.3. No second feeder is needed.
+- **One diesel reaches the goal, for the site and for the hospital, if solar, wind, fuel store and switchgear never fail.** They have no failure data yet, so the page says "not decided": the hospital's hours are part of the site's 2.3. No second feeder is needed.
 - **The diesels share one fuel store, which is not in the table.** Drawn as a common cause with the library's value (0.05 failures a year, 24 h, judgement), it adds 0.46 h/yr (`repro/example_fuel_store.py`, 100,000 draws or more); solar, wind and battery carry the rest of its 1.2 hours:
 
   | Units added | Feeders | Without the fuel store's failure | With it |
@@ -167,7 +167,7 @@ By hand, two transformers: one of five generators is out 14.1 % of the time, so 
   | 1 battery | two | 1.3 | 1.6 (1.4 to 1.7) |
   | 2 diesels | two | 0.03 | 0.5 (0.5 to 0.5) |
 
-  One diesel still reaches the goal when the store is drawn. With the upper bound of 1.2 h/yr instead it reads "not decided" (2.3 + 1.2 = 3.5), so the microgrid slice draws it. The room left is small: one switchgear that everything shares adds about 0.3 h/yr and brings the figure to about 3.0 (calculated); then the second feeder is needed. Batteries start every week full here, which makes the 0.46 too low by an amount not measured.
+  One diesel still reaches the goal when the store is drawn. With the upper bound of 1.2 h/yr instead it reads "not decided" (2.3 + 1.2 = 3.5), so the microgrid slice draws it. The room left is small: one switchgear that everything shares adds about 0.3 h/yr. Its size is known, so it goes on the upper end as its own line (GK A2), and one diesel then reads "not decided" (up to about 3.1). Two diesels reach the goal with it (at most 2.8, worst wind survey included, issue 30), and so does one diesel with a second feeder. Batteries start every week full here, which makes the 0.46 too low by an amount not measured.
 - **Two goals.** The default is 3 h/yr for both, so the hospital's goal asks for nothing more. With 1 h/yr for the hospital, an example and no default, the single feeder's 1.95 h/yr are already too much: the site then needs the second feeder beside the diesel. With both, the whole site has 0.3 h/yr, so the hospital has no more than that.
 - **That rests on the assumed length.** At 2 km the feeder alone gives 3.9 h/yr, and only a second feeder helps. The page shows the length beside the result.
 

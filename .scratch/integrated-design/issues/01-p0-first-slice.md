@@ -27,7 +27,10 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
 8. Both transformers use the same sourced row for units above 10 MVA (OUTAGE-DATA-2).
 9. Named as not counted: busbar and switchgear faults, with the sentence that they can turn the choice near the goal.
 10. The number of outages (`outage_frequency`) is defined in the records as issue 04, condition 5: an outage already running when a modelled week starts is no event. P0 stores that figure only as "not judged".
-11. **A unit that cannot supply in the run does not count as "without failure data":** zero availability in every step, or reachable only through such a link, tested from the network, not by name. In `Baseline.no_outage_data`, P0's second PR; test case the microgrid's sea cable and mainland supply.
+11. **A unit that cannot supply in the run does not count as "without failure data":** zero availability in every step, or reachable only through such a link, tested from the network, not by name. In `Baseline.no_outage_data`, P0's second PR; test case the microgrid's sea cable and mainland supply. GK A2's limits:
+    - Read from the size and the availability limits (static and series, both directions of a link), never from the dispatch: a unit that was only not used can still supply.
+    - It holds for that run only. If another run closes the cable, cable and mainland supply count there and need data.
+    - The result names the unit as "not in use in this run". A new size or step that gives it availability makes it count again; a test shows that.
 
 ## Tests, each with a mutant that fails it
 
