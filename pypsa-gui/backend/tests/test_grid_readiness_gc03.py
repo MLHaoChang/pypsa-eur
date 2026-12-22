@@ -346,6 +346,9 @@ def test_an_open_connection_without_a_case_shows_the_reason(tmp_path, over):
         {"verdict": "not_evaluated", "not_judged": 4},
         {"verdict": "incomplete", "cases": 0, "not_judged": 0},
         {"verdict": "incomplete", "not_judged": 4, "table_not_judged": 3},
+        # a reason that is no text, where the connection is closed (an open one: "from before", below)
+        {"verdict": "incomplete", "not_judged": 4, "reason": " ", "tie_open": False},
+        {"verdict": "incomplete", "not_judged": 4, "reason": 1, "tie_open": False},
     ],
 )
 def test_a_record_of_an_open_connection_that_disagrees_is_unknown(tmp_path, over):
