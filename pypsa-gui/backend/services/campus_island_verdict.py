@@ -482,7 +482,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
         hour, words = _hour(row), f"stored energy of “{row['unit']}”"
         if small := too_small(row):
             read(hour, False, f"UPS “{row['unit']}” {small}")
-            continue
+            if not row["autonomy_s"] < row["needed_s"]:
+                continue
         if F.failed(row["pickup_complete"]):
             # the time to bridge is then endless, so ``ok`` says nothing of the energy
             read(hour, False, stopped.get(hour, EVENT_WORDS["E4"]))
@@ -503,7 +504,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
         if key in open_events or f"UPS {row['ups']}:" not in failed_events.get(key, f"UPS {row['ups']}:"):
             continue  # the event says why itself, or failed for another reason that the UPS follows from
         if energy > 0 and (small := too_small(row)):
-            read(hour, False, f"{name} {small},")
+            read(hour, False, f"{name} {small}, {during}")
         if F.passed(row["autonomy_ok"]):
             results += 1
         elif energy != energy or stored != stored:
