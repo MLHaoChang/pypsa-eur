@@ -13,6 +13,7 @@ from __future__ import annotations
 import itertools
 
 import numpy as np
+import pandas as pd
 import pypsa
 import pytest
 
@@ -450,19 +451,79 @@ def test_each_stage_says_how_many_years_it_stands_for():
     assert list(_copt(_site(DIESELS))["metrics"]["by_period"]) == ["ALL"]
 
 
-def test_several_feeders_that_only_the_study_counts_are_named():
-    from types import SimpleNamespace as N
-
-    from services.adequacy.critical_feeders import COMPOSED
+def test_left_out_feeders_are_named_with_their_hours():
     from services.adequacy.scope_statements import _feeders
 
-    rows = [{"name": f"f{i}", "model": COMPOSED} for i in range(7)]
-    (said,) = _feeders(N(critical_feeders=rows))
-    assert said["text"].startswith(
-        "Outages of “f0”, “f1”, “f2”, “f3”, “f4” and 2 more are not counted here, "
-        "although they feed loads"
+    def pocket(*feeders, h=None, known="no"):
+        return {
+            "feeders": list(feeders),
+            "buses": ["b"],
+            "h_per_year": h,
+            "known": known,
+        }
+
+    (said,) = _feeders(
+        [
+            pocket("t1", h=43.8, known="exact"),
+            pocket("a", "b", h=0.25, known="at_most"),
+            pocket("c"),
+        ]
     )
-    assert _feeders(N(critical_feeders=[])) == []
+    assert said["text"] == (
+        "Outages of “t1” (43.8 h/yr), “a” and “b” together (at most 0.25 h/yr) and “c” "
+        "(size not known here) are not counted here, although they feed loads that must "
+        "stay on. The real shortfall is higher. The energy hub study counts them."
+    )
+    assert said["names"] == ["t1", "a", "b", "c"]
+    (many,) = _feeders([pocket(f"f{i}") for i in range(7)])
+    assert "“f4” (size not known here) and 2 more are not" in many["text"]
+    assert _feeders([]) == []
+
+
+@pytest.mark.parametrize(
+    "case, known",
+    [("alone", "exact"), ("own units", "at_most"), ("no data", "no"), ("chain", "no")],
+)
+def test_the_hours_of_a_left_out_feeder(case, known):
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=8760, freq="h"))
+    n.add("Bus", "hub", carrier="AC")
+    n.add("Bus", "it", carrier="AC")
+    n.add(
+        "Generator",
+        "g",
+        bus="hub",
+        p_nom=50.0,
+        outage_rate_value=0.02,
+        outage_rate_basis="FOR",
+        mttr_hours=24.0,
+    )
+    n.add("Load", "it", bus="it", p_set=2.0)
+    n.buses["eh_critical"] = [False, True]
+    data = (
+        {}
+        if case == "no data"
+        else dict(outage_rate_value=0.005, outage_rate_basis="FOR", mttr_hours=72.0)
+    )
+    far = "mid" if case == "chain" else "hub"
+    if case == "chain":
+        n.add("Bus", "mid", carrier="AC")
+        n.add("Link", "f0", bus0="hub", bus1="mid", p_nom=9.0, carrier="AC", **data)
+    n.add("Link", "f", bus0=far, bus1="it", p_nom=9.0, carrier="AC", **data)
+    if case == "own units":
+        n.add(
+            "Generator",
+            "backup",
+            bus="it",
+            p_nom=1.0,
+            outage_rate_value=0.1,
+            outage_rate_basis="FOR",
+            mttr_hours=24.0,
+        )
+    n.buses["eh_critical"] = [b == "it" for b in n.buses.index]
+    (entry,) = _copt(n)["scope"]["left_out_feeders"]
+    assert (entry["feeders"], entry["known"]) == (["f"], known)
+    assert entry["h_per_year"] == (None if known == "no" else pytest.approx(43.8))
 
 
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_microgrid"])
@@ -472,16 +533,38 @@ def test_a_feeder_that_only_the_study_counts_is_named(tid):
 
     n = T.BUILDERS[tid]()
     feeder = {"eh_datacenter": "site_transformer", "eh_microgrid": "hospital_feeder"}
-    first = _copt(n)["scope"]["statements"][0]
+    scope = _copt(n)["scope"]
+    first, (left_out,) = scope["statements"][0], scope["left_out_feeders"]
     assert (first["id"], first["names"]) == ("feeder_not_counted", [feeder[tid]])
+    assert left_out["known"] == "exact"
     assert first["text"] == (
-        f"Outages of “{feeder[tid]}” are not counted here, although it feeds loads that "
-        "must stay on. The real shortfall can be far higher. The energy hub study "
-        "counts them."
+        f"Outages of “{feeder[tid]}” ({left_out['h_per_year']:.3g} h/yr) are not counted "
+        "here, although it feeds loads that must stay on. The real shortfall is higher. "
+        "The energy hub study counts them."
     )
-    assert "feeder_not_counted" not in {
-        s["id"] for s in _copt(T.BUILDERS["eh_h2_hub"]())["scope"]["statements"]
-    }
+    if tid == "eh_datacenter":
+        assert left_out["h_per_year"] == pytest.approx(43.8)
+    assert _copt(T.BUILDERS["eh_h2_hub"]())["scope"]["left_out_feeders"] == []
+
+
+def test_no_goal_is_called_met_beside_the_screening():
+    """GK A2: 0.53 h/yr is under a goal of 1 h/yr, the transformer's 43.8 is not."""
+    from project_templates import eh_templates as T
+
+    payload = _copt(T.BUILDERS["eh_datacenter"]())
+    assert not [
+        k for k in _keys(payload) if "goal" in k or "verdict" in k or "target" in k
+    ]
+
+
+def _keys(x):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            yield str(k)
+            yield from _keys(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _keys(v)
 
 
 def test_the_report_says_the_feeder_warning_beside_the_figure():
@@ -491,7 +574,9 @@ def test_the_report_says_the_feeder_warning_beside_the_figure():
 
     payload = _copt(T.BUILDERS["eh_datacenter"]())
     rows = {r["id"]: r for r in _sections(lambda k: payload if k == "copt" else None)}
-    assert rows["copt"]["caveat"].startswith("Outages of “site_transformer” are not")
+    assert rows["copt"]["caveat"].startswith(
+        "Outages of “site_transformer” (43.8 h/yr) are"
+    )
     assert "screening only" in rows["copt"]["caveat"]
     hub = _copt(T.BUILDERS["eh_h2_hub"]())
     rows = {r["id"]: r for r in _sections(lambda k: hub if k == "copt" else None)}

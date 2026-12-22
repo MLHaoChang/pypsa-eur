@@ -78,7 +78,9 @@ def build_copt_payload(
         must_take_generators,
         rate_is_zero as _rate_is_zero,
     )
+    from services.adequacy import critical_feeders as cf
     from services.adequacy.eh_stages import (
+        _critical_pockets,
         _rank_import_links_once,
         _screen,
         exact_headline,
@@ -101,7 +103,11 @@ def build_copt_payload(
         n_must_take = len(set(must_take_generators(n))
                           - grid_side_assets(n, scope, ("generators",)))
         index = n.snapshots
-        statements = scope_statements(n, scope, zonal)
+        # What the study adds for the feeders of must-stay-on loads (E7-02).
+        pockets = _critical_pockets(n, scope, inputs, cfg=cfg)
+        cf.mc_pocket_specs(n, scope.critical_feeders, pockets, inputs)
+        left_out = cf.left_out_feeders(scope.critical_feeders, pockets, inputs)
+        statements = scope_statements(n, scope, zonal, left_out)
         # Phase 12d: the activity disclosure reads the NETWORK (must-take
         # farms and rows dropped at zero capacity are not in the fleet —
         # shipped-code review, finding 1), so it is taken under the same
@@ -222,6 +228,7 @@ def build_copt_payload(
         # supply was left out or taken as never failing.
         "scope": {
             "mode": scope.mode,
+            "left_out_feeders": left_out,
             "import_model": scope.import_model(),
             "statements": statements,
             "notes": [*inputs.fleet_notes, *([note] if note else [])],

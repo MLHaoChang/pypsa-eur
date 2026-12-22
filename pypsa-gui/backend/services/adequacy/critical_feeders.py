@@ -955,19 +955,55 @@ def certification_note(rows: list[dict]) -> str | None:
     return "Must-stay-on feeders: " + "; ".join(parts) + "."
 
 
-def uncounted_feeders(rows: list[dict]) -> list[str]:
-    """The feeders a view of the fleet alone leaves out and certification adds."""
-    return [
+def left_out_feeders(rows: list[dict], pockets: list[Pocket], inputs) -> list[dict]:
+    """What a view of the fleet alone leaves out, one entry per pocket with load:
+    ``{feeders, buses, h_per_year, known}``. Pass the pockets after
+    ``mc_pocket_specs``. ``known``: ``exact`` (nothing of its own to run on),
+    ``at_most`` (its own units are not credited) or ``no`` (a chain, or a feeder
+    without outage data), then without hours."""
+    years = float(getattr(inputs, "nyears", 0.0) or 0.0)
+    w = np.asarray(inputs.weights, dtype=float)
+    out = []
+    for p in pockets:
+        hours, _ = pocket_terms([p], w)
+        if not (p.load > 0).any():
+            continue
+        known = (
+            "no"
+            if p.no_data or years <= 0
+            else "at_most"
+            if p.bound or p.sampled
+            else "exact"
+        )
+        out.append(
+            {
+                "feeders": sorted({*p.feeders, *p.no_data}),
+                "buses": list(p.buses),
+                "h_per_year": None if known == "no" else hours / years,
+                "known": known,
+            }
+        )
+    chained = {tuple(r["pocket_buses"]): r for r in rows if r.get("chained")}
+    out += [
+        {
+            "feeders": sorted({*r["feeders"], *r["no_data_feeders"]}),
+            "buses": list(r["buses"]),
+            "h_per_year": None,
+            "known": "no",
+        }
+        for r in chained.values()
+    ]
+    return out
+
+
+def loop_note(rows: list[dict]) -> str | None:
+    """The caveat for the views that keep the copper plate (the coupling and
+    margin loops, Expert's Monte Carlo), naming the Links; None with none."""
+    names = [
         str(r["name"])
         for r in rows
         if r["model"] in (COMPOSED, UNSAMPLED, SAMPLED)
         or r.get("upper_bound")
         or r.get("chained")
     ]
-
-
-def loop_note(rows: list[dict]) -> str | None:
-    """The caveat for the views that keep the copper plate (the coupling and
-    margin loops, Expert's Monte Carlo), naming the Links; None with none."""
-    names = uncounted_feeders(rows)
     return LOOP_CAVEAT.format(names=", ".join(names)) if names else None

@@ -115,14 +115,14 @@ def _unmarked(lk: str) -> dict:
     )
 
 
-def scope_statements(n, scope, zonal) -> list[dict]:
+def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
     """What a screening of ``n`` on ``scope`` counts: warnings first, then how
     the grid counts, storage, the Monte Carlo run and the ranking. Reads the
     network: call under the PyPSAService lock. ``zonal``: the two-area inputs,
-    else None."""
+    else None. ``left_out``: ``critical_feeders.left_out_feeders``."""
     split = scope.mode == "hub_side"
     unmarked = _unmarked_grid_links(n, set(scope.import_links))
-    out = _feeders(scope) + _named(unmarked, _unmarked)
+    out = _feeders(left_out) + _named(unmarked, _unmarked)
     if not split:
         out += _named(scope.import_links, _bypassed)
     out += _named(scope.link_models, lambda m: _import_link(m, alone=not unmarked))
@@ -162,29 +162,48 @@ def scope_statements(n, scope, zonal) -> list[dict]:
     return out
 
 
+def _listed(parts: list[str]) -> str:
+    return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
+
+
 def quoted(names) -> str:
     """“a”, “b” and “c”; past ``_LINKS_NAMED`` names, how many more there are."""
     parts = [f"“{x}”" for x in names[:_LINKS_NAMED]]
     if (k := len(names) - _LINKS_NAMED) > 0:
         parts.append(f"{k} more")
-    return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
+    return _listed(parts)
 
 
-def _feeders(scope) -> list[dict]:
-    """The feeders of loads that must stay on: the study adds their outages."""
-    from services.adequacy.critical_feeders import uncounted_feeders
+_HOURS = {
+    "exact": "{:,.3g} h/yr",
+    "at_most": "at most {:,.3g} h/yr",
+    "no": "size not known here",
+}
 
-    names = uncounted_feeders(scope.critical_feeders)
-    if not names:
+
+def _feeders(left_out: list[dict]) -> list[dict]:
+    """The feeders of loads that must stay on, with the hours the study adds for
+    them (``critical_feeders.left_out_feeders``)."""
+    if not left_out:
         return []
-    they_feed = "they feed" if len(names) > 1 else "it feeds"
+    parts, names = [], []
+    for e in left_out[:_LINKS_NAMED]:
+        many = len(e["feeders"]) > 1
+        hours = _HOURS[e["known"]].format(e["h_per_year"])
+        parts.append(f"{quoted(e['feeders'])}{' together' * many} ({hours})")
+        names += e["feeders"][:_LINKS_NAMED]
+    if (k := len(left_out) - _LINKS_NAMED) > 0:
+        parts.append(f"{k} more")
+    feed = (
+        "it feeds" if len(left_out) == len(left_out[0]["feeders"]) == 1 else "they feed"
+    )
     return [
         _statement(
             "feeder_not_counted",
-            f"Outages of {quoted(names)} are not counted here, although {they_feed} "
-            "loads that must stay on. The real shortfall can be far higher. The energy "
-            "hub study counts them.",
-            *names[:_LINKS_NAMED],
+            f"Outages of {_listed(parts)} are not counted here, although {feed} loads "
+            "that must stay on. The real shortfall is higher. The energy hub study "
+            "counts them.",
+            *names,
         )
     ]
 
