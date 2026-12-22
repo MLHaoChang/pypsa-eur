@@ -564,6 +564,8 @@ def test_a_chiller_as_efficient_as_free_cooling_counts_as_a_chiller(storage):
         (1 / 3, False),  # at cop_min
         (0.2, False),  # at cop_design
         (0.1, True),  # at 10, above
+        (1 / (3 * (1 - 5e-10)), False),  # a rounding error beyond either end
+        (1 / (5 * (1 + 5e-10)), False),
     ],
 )
 def test_the_modes_are_told_apart_only_outside_the_chillers_range(fan, told_apart):
@@ -620,6 +622,8 @@ def test_the_note_reads_only_the_phases_that_use_water():
     meta["free_cooling_fan_ratio"]["2027"] = None  # as efficient as the chiller
     (note,) = P._heat_notes(meta)
     assert "counts free-cooling hours as chiller hours" in note
+    dry = {"water_l_per_mwh_th": {"ALL": 0.0}}  # saved before, and without water
+    assert P._heat_notes(dry) == []
 
 
 def test_a_network_saved_before_keeps_its_figure_and_says_what_it_leaves_out():
