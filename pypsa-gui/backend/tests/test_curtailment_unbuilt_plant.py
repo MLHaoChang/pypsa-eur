@@ -116,3 +116,44 @@ def test_a_flat_network_takes_the_built_size_and_drops_a_deleted_plant():
     assert curtailment_frame(n)["pv"].tolist() == pytest.approx([3.0, 8.0])
     size = standing_capacity(n, ["pv", "gone"], n.snapshots)
     assert size["pv"].tolist() == [10.0, 10.0] and size["gone"].tolist() == [0.0, 0.0]
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.01])
+def test_the_carrier_table_counts_only_the_standing_plant(scale):
+    """The table's curtailed energy is the Curtailment tab's, over the horizon."""
+    from services.results.carrier_kpis import compute_carrier_kpis
+
+    n = _solved(scale)
+    n.carriers["nice_name"] = "Solar PV"
+    out = compute_carrier_kpis(
+        n, result_df=lambda net, table, attr: getattr(net, table)[attr]
+    )
+    (row,) = [r for r in out["rows"] if r["component"] == "Generator"]
+    assert row["carrier"] == "Solar PV"
+    assert row["curtailment_mwh"] == pytest.approx(2 * 5.0 * scale * HOURS)
+    assert row["curtailment_pct"] == pytest.approx(50.0)
+
+
+@pytest.mark.parametrize("availability, curtailed", [(0.8, 0.0), (1.0, 0.2)])
+def test_a_constant_availability_beside_a_profile_is_read_as_typed(
+    availability, curtailed
+):
+    """Engine check E1-04: 1 MW of geothermal at 0.8 MW, beside a plant with an hourly profile."""
+    n = pypsa.Network()
+    n.set_snapshots(range(HOURS))
+    n.add("Carrier", ["solar", "geothermal"])
+    n.add("Bus", "b")
+    n.add("Generator", "pv", bus="b", carrier="solar", p_nom=1.0, p_max_pu=[0.5, 1.0])
+    n.add(
+        "Generator",
+        "geo",
+        bus="b",
+        carrier="geothermal",
+        p_nom=1.0,
+        p_max_pu=availability,
+    )
+    n.generators["p_nom_opt"] = 1.0
+    n.generators_t.p = pd.DataFrame({"pv": [0.5, 1.0], "geo": 0.8}, index=n.snapshots)
+    frame = curtailment_frame(n)
+    assert frame["geo"].tolist() == pytest.approx([curtailed] * HOURS)
+    assert frame["pv"].tolist() == pytest.approx([0.0] * HOURS)

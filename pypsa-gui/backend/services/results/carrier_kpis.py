@@ -43,6 +43,24 @@ def _is_renewable_carrier(name: str) -> bool:
     return any(k in carrier for k in _RENEWABLE_KW)
 
 
+def _generator_curtailment(n) -> dict:
+    """{("Generator", carrier): MWh over the horizon} of unused output, from the frame the Curtailment
+    tab reads: PyPSA's own statistic counts a staged plant before it is built and after it retires."""
+    from services.period_utils import snapshot_weights
+    from services.results.curtailment import unused_output_frame
+
+    frame = unused_output_frame(n)
+    if frame is None:
+        return {}
+    mwh = frame.mul(snapshot_weights(n, "generators", frame.index), axis=0).sum()
+    carrier = n.generators["carrier"].reindex(mwh.index).fillna("").astype(str)
+    # The names `n.statistics` groups by.
+    if "nice_name" in n.carriers.columns:
+        nice = n.carriers["nice_name"]
+        carrier = carrier.map(nice[nice.astype(bool)]).fillna(carrier)
+    return {("Generator", str(c)): float(v) for c, v in mwh.groupby(carrier).sum().items()}
+
+
 def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
     """
     Per-carrier KPI rows: energy, capacity factor, market value, revenue.
@@ -154,7 +172,7 @@ def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
         return out
 
     cf      = _kpi_series("capacity_factor")
-    curt    = _kpi_series("curtailment")
+    curt    = {**_kpi_series("curtailment"), **_generator_curtailment(n)}
     mv      = _kpi_series("market_value")
     rev     = _kpi_series("revenue")
     energy  = _kpi_series("supply")  # MWh dispatched (positive)

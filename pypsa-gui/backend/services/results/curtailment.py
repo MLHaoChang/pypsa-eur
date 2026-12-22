@@ -54,27 +54,39 @@ def standing_capacity(n, names, index):
     return by_period.reindex(period_of).set_axis(index)
 
 
+def unused_output_frame(n):
+    """
+    What each generator could have produced and did not, per snapshot (MW), or
+    None before a solve: the plant that stands, times its availability, minus
+    its dispatch.
+    """
+    p = n.generators_t.p
+    if p.empty:
+        return None
+    # PyPSA stores time-varying p_max_pu only for generators that actually
+    # have a profile — the others hold a constant availability in
+    # n.generators.p_max_pu (default 1.0). A full-column DataFrame, so the
+    # subtraction below produces a clean DataFrame with no NaN columns.
+    p_max = standing_capacity(n, p.columns, p.index)
+    constant = n.generators["p_max_pu"].reindex(p.columns).fillna(1.0)
+    p_max_pu = n.generators_t.p_max_pu
+    for g in p.columns:
+        p_max[g] = p_max[g] * (p_max_pu[g] if g in p_max_pu.columns else constant[g])
+
+    # fillna(0) is defensive — covers any residual NaN in `p` or column
+    # alignment edge cases. Required because JSON encoders reject NaN.
+    return (p_max - p).clip(lower=0).fillna(0.0)
+
+
 def curtailment_frame(n):
     """
     Curtailed renewable power per snapshot (MW), one column per curtailable
     generator, or None before a solve. The arithmetic behind
     `compute_curtailment` and `curtailment_by_cause` (one implementation).
     """
-    p = n.generators_t.p
-    if p.empty:
+    curtailment = unused_output_frame(n)
+    if curtailment is None:
         return None
-    # PyPSA stores time-varying p_max_pu only for generators that actually
-    # have a profile — others fall back to the static n.generators.p_max_pu
-    # (default 1.0). Build a full-column DataFrame so the subtraction below
-    # produces a clean DataFrame with no NaN columns.
-    p_max_pu = n.generators_t.p_max_pu
-    p_max = standing_capacity(n, p.columns, p.index)
-    if not p_max_pu.empty:
-        p_max = p_max_pu.reindex(columns=p.columns, fill_value=1.0) * p_max
-
-    # fillna(0) is defensive — covers any residual NaN in `p` or column
-    # alignment edge cases. Required because JSON encoders reject NaN.
-    curtailment = (p_max - p).clip(lower=0).fillna(0.0)
     # Filter to generators where (p_max - p) is genuinely "curtailment":
     # renewables (free energy that's wasted) OR generators with explicit
     # curtailment_cost > 0 (the LP penalty signals user intent).
