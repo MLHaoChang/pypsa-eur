@@ -919,3 +919,20 @@ describe('McPanel — edited since the study (LC-41)', () => {
     }
   })
 })
+
+
+describe('McPanel: a site side that was assumed (E4-14)', () => {
+  it('stands beside the goal verdict and under the figure', async () => {
+    const row = {
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', hub_study_differs: false,
+      text: 'This figure takes “hub” as the site.',
+    }
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, result: { ...DONE.result, metrics: { ...METRICS, site_assumed: [row] },
+        goal: { target_lole_h: 3, verdict: 'miss', settle_draws: null, target_source: 'stored' } } } as never)
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent)
+      .toBe('Goal missed: above the 3 h/yr goal, with “hub” taken as the site')
+    expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
+  })
+})

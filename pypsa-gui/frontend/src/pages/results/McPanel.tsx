@@ -14,6 +14,7 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import {
   activityChipText, basisSuffix, foldChipText, foldChipTitle,
   ramChipText, ramChipTitle,
@@ -485,7 +486,8 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="mc-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} cause={payload?.edited_cause}
+        testId="mc-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -686,7 +688,7 @@ export function McPanel() {
               {result?.goal && (
                 <span data-testid="mc-goal-verdict"
                   className={`text-[11px] self-end ${result.goal.verdict === 'pass' ? 'text-success' : 'text-warn'}`}>
-                  {mcGoalText(result.goal)}
+                  {mcGoalText(result.goal)}{siteTakenText(m.site_assumed)}
                   {result.goal.target_source === 'default' && (
                     <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
                   )}
@@ -704,6 +706,7 @@ export function McPanel() {
               )}
             </div>
           )}
+          <SiteAssumedNote rows={m?.site_assumed} />
 
           <div className="flex flex-col gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">

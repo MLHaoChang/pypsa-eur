@@ -11,6 +11,7 @@ import pypsa
 import pytest
 
 from services.adequacy.archetypes import hub_boundary_copy
+from services.adequacy.eh_stages import site_marked_since
 from services.adequacy.link_supply import loop_scope, sampled_fleet
 from services.adequacy.mc import mc_adequacy
 
@@ -146,9 +147,11 @@ def test_when_nothing_decides_the_first_bus_is_the_grid_and_a_note_says_so(limit
         assert scope.site_assumed[0]["site_bus"] == site
         assert scope.site_assumed[0]["grid_bus"] == grid
         (note,) = [
-            s for s in sampled_fleet(n).fleet_notes if s.startswith("site side assumed")
+            s for s in sampled_fleet(n).fleet_notes if s.startswith("This figure takes")
         ]
-        assert f"{site} is taken as the site" in note
+        assert note.startswith(
+            f"This figure takes “{site}” as the site and “{grid}” as the grid side"
+        )
         assert "mark a critical bus" in note
         assert scope.as_payload()["site_assumed"] == scope.site_assumed
         result = mc_adequacy(sampled_fleet(n), draws=20, max_draws=20)
@@ -159,9 +162,12 @@ def test_when_nothing_decides_the_first_bus_is_the_grid_and_a_note_says_so(limit
 def test_the_note_goes_once_the_site_is_marked():
     n = _net(True, towards_grid=1.0)
     n.buses["eh_critical"] = [b == "site" for b in n.buses.index]
+    rows = loop_scope(_net(True, towards_grid=1.0)).site_assumed
+    assert site_marked_since(rows, n) and not site_marked_since(rows, _net())
+    assert not site_marked_since([], n)
     assert loop_scope(n).site_assumed is None
     assert "site_assumed" not in loop_scope(n).as_payload()
-    assert not any("assumed" in s for s in sampled_fleet(n).fleet_notes)
+    assert not any("This figure" in s for s in sampled_fleet(n).fleet_notes)
     assert "site_assumed" not in mc_adequacy(sampled_fleet(n), draws=20, max_draws=20)
     assert _hours(n) == _hours(_net(towards_grid=1.0))
 
@@ -179,9 +185,11 @@ def test_the_note_says_when_the_hub_study_takes_the_other_side(turned):
     (row,) = loop_scope(n).site_assumed
     assert row["hub_study_differs"] is (row["site_bus"] != "grid")
     note = next(
-        s for s in sampled_fleet(n).fleet_notes if s.startswith("site side assumed")
+        s for s in sampled_fleet(n).fleet_notes if s.startswith("This figure takes")
     )
-    assert ("The hub study takes grid as the site" in note) is row["hub_study_differs"]
+    assert ("The hub study takes “grid” as the site" in note) is row[
+        "hub_study_differs"
+    ]
 
 
 def _overlay():
@@ -225,6 +233,33 @@ def test_a_link_that_decides_settles_the_same_two_sides_for_the_others(both_ways
     assert scope.import_cap_mw == pytest.approx(17.0)
 
 
+@pytest.mark.parametrize("drawn_alike", [False, True])
+def test_two_links_nothing_decides_get_one_note_and_one_reading(drawn_alike):
+    n = _net(towards_grid=1.0)
+    ends = ("grid", "site") if drawn_alike else ("site", "grid")
+    n.add("Link", "tie2", bus0=ends[0], bus1=ends[1], p_nom=5.0, p_min_pu=-1.0)
+    n.links["eh_role"] = "grid_import"
+    n.links.loc["tie2", ["outage_rate_value", "mttr_hours"]] = [0.02, 10.0]
+    scope = loop_scope(n)
+    assert scope.excluded_buses == ["grid"]
+    assert [row["link"] for row in scope.site_assumed] == ["tie"]
+    assert scope.import_cap_mw == pytest.approx(17.0)
+
+
+def test_the_bus_to_mark_carries_the_load_of_its_side():
+    """The mark also tells the hub study which load to protect."""
+    n = _net(towards_grid=1.0)
+    n.add("Bus", ["hall", "yard"], carrier="AC")
+    n.add("Link", ["feeder", "small"], bus0="site", bus1=["hall", "yard"], p_nom=60.0)
+    n.links["eh_role"] = [{"tie": "grid_import"}.get(lk, "") for lk in n.links.index]
+    n.loads.loc["works", "bus"] = "hall"
+    n.add("Load", "lamps", bus="yard", p_set=1.0)
+    n.add("Load", "off", bus="site", p_set=99.0, active=False)
+    (row,) = loop_scope(n).site_assumed
+    assert (row["site_bus"], row["site_mark"]) == ("site", "hall")
+    assert (row["grid_bus"], row["grid_mark"]) == ("grid", "grid")
+
+
 # ── the shipped templates ───────────────────────────────────────────────────
 
 
@@ -249,3 +284,44 @@ def test_no_template_rests_on_an_assumed_side(tid):
     assert scope.site_assumed is None
     if tid != "eh_ipp_hybrid":  # another line joins its two sides
         assert scope.excluded_buses in (["grid"], ["mainland"])
+
+
+# ── after the click ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize(
+    ("edited", "marked", "cause"),
+    [
+        (True, "site", "a bus was marked as critical"),
+        (True, "grid", "a bus was marked as critical"),
+        (True, None, None),
+        (False, "site", None),
+        (None, "site", None),
+    ],
+)
+def test_the_out_of_date_line_names_the_mark(
+    monkeypatch, nested, edited, marked, cause
+):
+    """Also when the user confirms the side already used."""
+    from routers import results
+
+    rows = loop_scope(_net(towards_grid=1.0)).site_assumed
+    live = _net(towards_grid=1.0, critical=(marked,) if marked else ())
+    monkeypatch.setattr(results.PyPSAService, "get_network", lambda: live)
+    study = (
+        {"result": {"metrics": {"site_assumed": rows}}}
+        if nested
+        else {"site_assumed": rows}
+    )
+    assert results._edited_cause({"edited_since_study": edited, **study}) == cause
+
+
+def test_a_study_without_an_assumed_side_names_no_cause(monkeypatch):
+    from routers import results
+
+    monkeypatch.setattr(
+        results.PyPSAService, "get_network", lambda: _net(critical=("site",))
+    )
+    for study in ({}, {"result": None}, {"result": {"metrics": {}}}):
+        assert results._edited_cause({"edited_since_study": True, **study}) is None

@@ -182,8 +182,9 @@ class FleetScope:
     # Walkthrough 2026-11-17 issue 02: Links inside the hub that are the only
     # path to an eh_critical bus (``critical_feeders.critical_feeder_rows``).
     critical_feeders: list = field(default_factory=list)
-    # E4-14: one ``{link, site_bus, grid_bus, hub_study_differs}`` per import
-    # Link whose sides nothing in the network decides (``_link_sides``).
+    # E4-14: one row per pair of sides that nothing in the network tells apart
+    # (``_link_sides``): what was assumed, the bus to mark on each side, and
+    # the sentence every surface shows.
     site_assumed: list | None = None
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
@@ -366,16 +367,17 @@ def _series(n, name: str, attr: str, default: float) -> np.ndarray:
     return link_attr_series(n, name, attr, default)[0]
 
 
-def _has_load(n, buses: set[str]) -> bool:
-    """Any load above zero on ``buses`` that is not switched off."""
+def _load_by_bus(n) -> dict[str, float]:
+    """Each bus's largest load over the hours, for loads above zero that are
+    not switched off."""
     loads = n.loads
     if loads.empty:
-        return False
-    on = loads["bus"].astype(str).isin(buses)
+        return {}
     if "active" in loads.columns:
-        on &= loads["active"].astype(bool)
-    p_set = n.get_switchable_as_dense("Load", "p_set")
-    return bool((p_set.loc[:, on[on].index].to_numpy(dtype=float) > 0.0).any())
+        loads = loads[loads["active"].astype(bool)]
+    p_set = n.get_switchable_as_dense("Load", "p_set")[loads.index].clip(lower=0.0)
+    by_bus = p_set.T.groupby(loads["bus"].astype(str)).sum().max(axis=1)
+    return {str(b): float(mw) for b, mw in by_bus.items() if mw > 0.0}
 
 
 def _carries(n, lk: str) -> tuple[bool, bool]:
@@ -395,7 +397,8 @@ def _link_sides(n, links, comp, by_comp, crit):
     ``assumed`` holds a row for it."""
     from services.adequacy.archetypes import _component_load
 
-    loaded = {c: _has_load(n, buses) for c, buses in by_comp.items()}
+    load = _load_by_bus(n)
+    loaded = {c: any(b in load for b in buses) for c, buses in by_comp.items()}
     sides: dict[str, tuple[str, str]] = {}
     settled: dict[tuple[int, int], tuple[int, int]] = {}
     open_links = []
@@ -417,6 +420,12 @@ def _link_sides(n, links, comp, by_comp, crit):
         sides[lk] = (b1, b0) if site_first else (b0, b1)
         g, h = sides[lk]
         settled.setdefault((min(c0, c1), max(c0, c1)), (comp[g], comp[h]))
+    def to_mark(bus: str) -> str:
+        """The bus a click marks as critical: the Link's own, unless the load
+        on that side sits elsewhere, since the mark also protects the load."""
+        side = [b for b in sorted(by_comp[comp[bus]]) if b in load]
+        return bus if bus in load or not side else max(side, key=load.get)
+
     assumed = []
     weight = None
     for lk in open_links:
@@ -435,8 +444,13 @@ def _link_sides(n, links, comp, by_comp, crit):
             poc = {b for b in by_comp[comp[g]] | by_comp[comp[h]]
                    if _truthy(n.buses.at[b, "eh_poc"])}
             differs = not (poc & by_comp[comp[g]])
+        settled[min(comp[g], comp[h]), max(comp[g], comp[h])] = (comp[g], comp[h])
         assumed.append({"link": lk, "site_bus": h, "grid_bus": g,
-                        "hub_study_differs": differs})
+                        "site_mark": to_mark(h), "grid_mark": to_mark(g),
+                        "hub_study_differs": differs,
+                        "text": (f"This figure takes “{h}” as the site and “{g}” as the "
+                                 f"grid side, because the link “{lk}” is drawn from “{g}” "
+                                 f"to “{h}”. If that is wrong, the figure is wrong too.")})
     return sides, assumed
 
 
@@ -825,10 +839,6 @@ def _ignored_common_mode(ldf, keep: set, reason: str) -> list[dict]:
 #: Why a grid Link brings the site nothing (E4-14).
 SENDS_AWAY = "it can only send power away from the site"
 
-#: How every sentence about an assumed site side begins (E4-14).
-SITE_ASSUMED = "site side assumed"
-
-
 def _scope_note(scope: FleetScope, extra: str | None = None) -> str:
     parts = []
     for m in scope.link_models:
@@ -866,12 +876,17 @@ def _scope_note(scope: FleetScope, extra: str | None = None) -> str:
 
 def site_assumed_note(row: dict) -> str:
     """The sentence for one ``FleetScope.site_assumed`` row (E4-14)."""
-    other = (f" The hub study takes {row['grid_bus']} as the site."
+    other = (f" The hub study takes “{row['grid_bus']}” as the site."
              if row.get("hub_study_differs") else "")
-    return (f"{SITE_ASSUMED}: {row['site_bus']} is taken as the site and "
-            f"{row['grid_bus']} as the grid, because of the way {row['link']} "
-            f"is drawn.{other} If that is wrong, mark a critical bus on the "
-            "site's side")
+    return f"{row['text']}{other} To settle it, mark a critical bus on the site's side."
+
+
+def site_marked_since(rows, n) -> bool:
+    """Whether a bus one of these rows offers has been marked as critical since."""
+    if "eh_critical" not in n.buses.columns:
+        return False
+    return any(b in n.buses.index and _truthy(n.buses.at[b, "eh_critical"])
+               for row in rows or () for b in (row["site_mark"], row["grid_mark"]))
 
 
 def _hub_side_copy(network, excluded_buses: list[str]):

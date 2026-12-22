@@ -442,7 +442,7 @@ def test_the_lole_rule_names_the_bus_taken_as_the_site(
     row = _engine_row(record)
     assert row["verdict"] == "pass"
     assert row["facts"][0]["loop"]["site_assumed"] == rows
-    assert "with hub taken as the site" in row["note"]
+    assert "with “hub” taken as the site" in row["note"]
     assert (never in row["note"]) is firm
 
 

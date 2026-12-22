@@ -232,6 +232,7 @@ export interface LcohPeriodEntry {
 
 /** §2.5 metrics dict. Both intervals arrive as 2-element lists over JSON. */
 export interface McMetrics {
+  site_assumed?: SiteAssumed[]
   lole_hours: number
   /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
   lole_ci: [number, number] | null
@@ -295,6 +296,18 @@ export interface McGoalVerdict {
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
 export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt' | 'not_built' }
+
+/** E4-14: a grid link whose site side nothing in the network decides, and the bus to mark on each side. */
+export interface SiteAssumed {
+  link: string
+  site_bus: string
+  grid_bus: string
+  site_mark: string
+  grid_mark: string
+  hub_study_differs: boolean
+  /** The sentence every surface shows. */
+  text: string
+}
 
 export interface McResult {
   engine: string
@@ -398,6 +411,8 @@ export interface ElccPortfolioBlock {
 export interface McStatus {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** What that edit was, where the study can tell. */
+  edited_cause?: string | null
   /** `aborted` since Phase 12e: stopped by `/results/mc/abort`, carrying the
    *  headline metrics and whichever ELCC rows completed first. */
   status: 'running' | 'done' | 'failed' | 'aborted'
@@ -494,6 +509,9 @@ export interface CouplingLoopPayload {
   status: CouplingLoopStatus
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
+  /** What that edit was, where the study can tell. */
+  edited_cause?: string | null
+  site_assumed?: SiteAssumed[]
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
@@ -600,6 +618,9 @@ export interface MarginLoopPayload {
   study: 'margin_loop'
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** What that edit was, where the study can tell. */
+  edited_cause?: string | null
+  site_assumed?: SiteAssumed[]
   /** ★ THE DISCRIMINATOR (spec §3). The solver-config FIELD this study
    *  writes — `restoreSentence` takes its field name from here, so a margin
    *  run can never tell the user to set the energy cap's field. */

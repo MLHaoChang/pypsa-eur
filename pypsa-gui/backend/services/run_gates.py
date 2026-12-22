@@ -277,8 +277,8 @@ def _assumption_words(loop):
     it rests on neither."""
     rows = loop.get("site_assumed") if isinstance(loop, dict) else None
     sites = sorted({str(row["site_bus"]) for row in rows or ()})
-    site = (f"with {' and '.join(sites)} taken as the site, because of the way the grid link is drawn; "
-            "if that is wrong, mark a critical bus on the site's side") if sites else ""
+    site = (f"with {' and '.join(f'“{b}”' for b in sites)} taken as the site, because of the way the grid link "
+            "is drawn; if that is wrong, mark a critical bus on the site's side") if sites else ""
     notes = loop.get("fleet_notes") if isinstance(loop, dict) else None
     firm = [n for n in (notes or ()) if isinstance(n, str) and n.startswith(FIRM_IMPORT_NOTE)]
     taken = ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""
