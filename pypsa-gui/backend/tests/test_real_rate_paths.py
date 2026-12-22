@@ -150,6 +150,16 @@ def test_stored_rates_that_cannot_be_used_are_refused_on_load_restore_and_import
     assert r.status_code == 422 and says in r.json()["detail"]["message"], r.text
 
 
+def test_a_settings_file_that_is_no_object_states_no_rates(tmp_path):
+    from routers.projects import _refuse_unusable_stored_rate
+
+    path = tmp_path / "solver_config.json"
+    path.write_text("[0.07]")
+    _refuse_unusable_stored_rate(
+        path, "load"
+    )  # its own reader judges the file, not the rate check
+
+
 def test_a_stored_null_basis_reads_as_a_config_that_names_none():
     assert (
         load(inflation_rate=0.02, annuity_rate_basis=None).annuity_rate_basis

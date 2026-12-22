@@ -144,6 +144,59 @@ def test_an_unusable_real_rate_is_refused_naming_both_inputs(nominal, inflation)
         PC.Rates(0.09, inflation).real(nominal)  # an asset's own rate alike
 
 
+def test_the_refusal_states_both_rates_in_percent():
+    with pytest.raises(
+        ValueError, match="Discount rate 2 % with inflation 3 % gives no"
+    ):
+        PC.Rates(0.02, 0.03).real()
+
+
+def test_a_float_project_rate_is_used_as_it_is():
+    from services.asset_schema.derive import effective_discount_rate
+
+    assert effective_discount_rate(0.05, 0.07) == 0.05
+    assert effective_discount_rate(None, 0.07) == 0.07
+
+
+@pytest.mark.parametrize(
+    ("config", "inflation"),
+    [
+        (None, 0.0),
+        (dict(inflation_rate=0.02), 0.02),
+        (dict(inflation_rate=0.02, annuity_rate_basis="nominal"), 0.0),
+        (dict(inflation_rate=None, annuity_rate_basis="real"), 0.0),
+    ],
+)
+def test_an_edit_reads_the_inflation_only_on_the_real_basis(
+    monkeypatch, config, inflation
+):
+    from types import SimpleNamespace
+
+    from services import network_crud
+
+    stored = None if config is None else SimpleNamespace(annuity_rate_basis="real")
+    if stored is not None:
+        vars(stored).update(config)
+    monkeypatch.setattr(
+        network_crud.PyPSAService,
+        "get_solver_state",
+        lambda *a: {"solver_config": stored},
+    )
+    assert network_crud._project_rates(own=0.05).inflation == inflation
+
+
+def test_a_stated_project_rate_re_derives_a_scaled_battery():
+    from services.network_crud import rederive_scaled_parts
+
+    costs = []
+    for own, project in ((float("nan"), 0.03), (0.03, 0.09)):
+        n = net()
+        n.storage_units.loc["bat", "discount_rate"] = own
+        rederive_scaled_parts(n, "StorageUnit", "bat", global_rate=project)
+        costs.append(n.storage_units.at["bat", "capital_cost"])
+    assert costs[0] == costs[1] != net().storage_units.at["bat", "capital_cost"]
+
+
 def test_an_unknown_basis_is_refused_by_name():
     with pytest.raises(ValueError, match="annuity_rate_basis.*sideways"):
         SolverConfig(annuity_rate_basis="sideways")
@@ -374,21 +427,23 @@ def test_the_period_weights_and_the_annuity_use_one_rate():
 # ── the finance step ──────────────────────────────────────────────────────
 
 
-def _legs(lp, **fin):
+def _finance(**fin):
     from models.finance import FinanceInputs
+
+    return FinanceInputs.model_validate(
+        {
+            "financial_close": "2026-01-01",
+            "wacc_nominal": 0.07,
+            "inflation": 0.02,
+            **fin,
+        }
+    )
+
+
+def _legs(lp, **fin):
     from services.finance.engine import rate_legs
 
-    return rate_legs(
-        FinanceInputs.model_validate(
-            {
-                "financial_close": "2026-01-01",
-                "wacc_nominal": 0.07,
-                "inflation": 0.02,
-                **fin,
-            }
-        ),
-        lp,
-    )
+    return rate_legs(_finance(**fin), lp)
 
 
 def test_the_rate_check_names_an_inflation_the_sizing_left_out():
@@ -405,6 +460,39 @@ def test_the_rate_check_names_an_inflation_the_sizing_left_out():
     assert set(
         _legs(LpBasis(0.07, 0.0), price_basis="real", inflation=None).values()
     ) == {"ok"}
+    # One that states an inflation expects it in the sizing.
+    assert _legs(LpBasis(0.07, 0.0), price_basis="real")["inflation"] == "differs"
+    # Without an inflation both bases are one rate.
+    assert (
+        _legs(LpBasis(0.07, 0.0, annuity_rate_basis="nominal"))["annuity_basis"] == "ok"
+    )
+    # A side that is not known is neither right nor wrong.
+    assert set(_legs(None).values()) == {None}
+    no_wacc = _legs(
+        LpBasis(0.07, 0.02, asset_discount_rates={"pv": 0.05}), wacc_nominal=None
+    )
+    assert no_wacc["discount_rate"] is None and no_wacc["asset_rates"] is None
+
+
+def test_the_rate_check_names_only_the_assets_at_another_rate_and_the_basis_used():
+    from services.finance.case import LpBasis
+    from services.finance.engine import _assets_with_other_rates, wacc_gate
+    from types import SimpleNamespace
+
+    fin = _finance()
+    own = {"pv": 0.05, "wind": 0.07, "bess": None}
+    assert _assets_with_other_rates(
+        fin, LpBasis(0.07, 0.02, asset_discount_rates=own)
+    ) == ["pv"]
+    # Without a WACC there is nothing to compare with.
+    unknown = _finance(wacc_nominal=None)
+    assert (
+        _assets_with_other_rates(unknown, LpBasis(0.07, asset_discount_rates=own)) == []
+    )
+    for basis, words in (("real", "real rate"), ("nominal", "nominal discount rate")):
+        lp = LpBasis(0.07, 0.02, annuity_rate_basis=basis)
+        gate = wacc_gate(SimpleNamespace(inputs=fin, lp_basis=lp))
+        assert words in gate["annuity_basis"]
 
 
 # ── contracts ─────────────────────────────────────────────────────────────
