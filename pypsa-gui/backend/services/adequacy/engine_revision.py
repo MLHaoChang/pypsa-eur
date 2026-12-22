@@ -13,13 +13,17 @@ repairs on the time index's steps. A record from before it is spared only when
 the network it was made on proves both make no difference: every step one hour,
 no Link, and every sampled capacity a fixed whole number of MW. Any doubt marks
 it.
+
+Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
+It can only take a "pass" away, so an older study that says "pass" is marked,
+whatever its network, and any other verdict stands.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 2
+ENGINE_REVISION = 3
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -47,7 +51,9 @@ def outdated(record, n=None) -> bool:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    return not _unaffected(n)
+    if _passed(record["report"]):
+        return True
+    return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
 
 
 def corrected_fields(payload) -> dict:
@@ -68,6 +74,11 @@ def _has_mc_figures(report) -> bool:
         for s in stages
         if isinstance(s, dict)
     )
+
+
+def _passed(report: dict) -> bool:
+    section = (report.get("sections") or {}).get("certification") or {}
+    return (section.get("payload") or {}).get("verdict") == "pass"
 
 
 def _unaffected(n) -> bool:

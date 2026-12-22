@@ -30,6 +30,7 @@ __all__ = [
     "RareOutage",
     "against_goal",
     "expected_pocket_outages",
+    "quoted",
     "raise_upper_end",
     "rare_outages",
     "rare_text",
@@ -389,24 +390,34 @@ def expected_pocket_outages(inputs, n_samples: int) -> dict:
     return out
 
 
+def quoted(names, most: int = 5) -> str:
+    """The names as the texts give them: “a”, “b” and “c”; past ``most``, how many more."""
+    said = [f"“{x}”" for x in names]
+    if len(said) > most:
+        return f"{', '.join(said[:most])} and {len(said) - most} more"
+    return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
+
+
 def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
-    """Why a pass is withheld, in the user's words: which outages the runs hardly hold, what they may add, and
-    whether more runs would settle it."""
-    names = " and ".join(f"“{x['name']}”" for x in lines)
-    one = len(lines) == 1
-    held = " and ".join(
-        f"{x['expected_draws']:.2g}" if x["expected_draws"] >= 0.01 else "0.01"
-        for x in lines
-    )
+    """Why a pass is withheld, in the user's words: which outages the runs hardly hold, what they may add, and what
+    settles it (UX (68))."""
+    names = quoted(x["name"] for x in lines)
+    runs = f"the {n_samples:,} runs"
+    if len(lines) > 1:
+        said = f"Outages of {names} are so rare that {runs} hold too few of them."
+    elif lines[0]["expected_draws"] < 1.0:
+        said = f"An outage of {names} is so rare that, on average, fewer than one of {runs} holds one."
+    else:
+        about = round(lines[0]["expected_draws"])
+        said = f"An outage of {names} is so rare that only about {about} of {runs} {'holds' if about == 1 else 'hold'} one."
     need = max(int(x["draws_needed"]) for x in lines)
-    more = (
-        f"{need:,} runs would show enough of them."
+    settle = (
+        f"Raise the simulation runs per check to at least {need:,} to settle it."
         if need <= max_draws
-        else f"It would take {need:,} runs to show enough of them, more than the limit of {max_draws:,}."
+        else f"More runs can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Check the outage "
+        f"data of {names}, or plan enough supply on the site for such an outage."
     )
     return (
-        f"{'An outage' if one else 'Outages'} of {names} {'is' if one else 'are'} so rare that only about {held} of "
-        f"the {n_samples:,} runs {'holds' if one and held == '1' else 'hold'} one. The top of the range therefore "
-        f"counts what {'it' if one else 'they'} may add: up to "
-        f"{sum(x['upper_h_per_year'] for x in lines):.3g} h/yr. {more}"
+        f"{said} The upper end of the range therefore counts what {'it' if len(lines) == 1 else 'they'} may add: up "
+        f"to {sum(x['upper_h_per_year'] for x in lines):.3g} h/yr. {settle}"
     )

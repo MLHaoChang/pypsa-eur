@@ -725,7 +725,7 @@ def test_a_data_centre_behind_a_rare_grid_outage_is_not_certified_unseen():
     lines = {x["name"]: x for x in cert["rare_outages"]}
     assert lines["grid_import"]["draws_needed"] == 3585
     assert lines["grid_supply"]["upper_h_per_year"] < 0.1
-    assert "“grid_import”" in sec.note and "3,585 runs" in sec.note
+    assert "“grid_import”" in sec.note and "it would take 3,585" in sec.note
 
 
 @pytest.mark.live_solve

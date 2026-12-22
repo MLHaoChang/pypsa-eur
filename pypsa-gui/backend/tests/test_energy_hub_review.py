@@ -659,7 +659,7 @@ def test_an_outage_too_rare_for_the_runs_offers_the_runs_it_needs_or_none():
 
     f = finding(3585)
     assert f["title"] == ("Certification not decided: the runs hold too few "
-                          "outages of grid_import")
+                          "outages of “grid_import”")
     assert f["recommendation"] == "Not a failure. So rare."
     assert f["actions"] == []
     act = finding(1500)["actions"][0]

@@ -386,19 +386,41 @@ def test_a_loop_does_not_pass_on_an_outage_it_never_drew():
     assert judge(heavy, 18.0)["settle_draws"] == 1500
 
 
-def test_the_reason_names_the_unit_and_the_runs_it_takes():
-    line = {
-        "name": "grid_import",
-        "expected_draws": 5.58,
-        "draws_needed": 3585,
-        "upper_h_per_year": 18.404,
+def _line(name="grid_import", drawn=0.558, need=3585, hours=18.404):
+    return {
+        "name": name,
+        "expected_draws": drawn,
+        "draws_needed": need,
+        "upper_h_per_year": hours,
     }
-    text = R.rare_text([line], 2000, 2000)
-    assert "“grid_import”" in text and "about 5.6 of the 2,000 runs" in text
-    assert (
-        "up to 18.4 h/yr" in text and "3,585 runs" in text and "limit of 2,000" in text
+
+
+def test_the_reason_says_what_settles_it():
+    assert R.rare_text([_line()], 200, 2000) == (
+        "An outage of “grid_import” is so rare that, on average, fewer than one of the 200 runs holds one. The "
+        "upper end of the range therefore counts what it may add: up to 18.4 h/yr. More runs can't settle it: it "
+        "would take 3,585, and the limit is 2,000. Check the outage data of “grid_import”, or plan enough supply "
+        "on the site for such an outage."
     )
-    assert "limit" not in R.rare_text([{**line, "draws_needed": 1500}], 500, 2000)
+    text = R.rare_text([_line(drawn=5.58, need=2000)], 2000, 2000)
+    assert "so rare that only about 6 of the 2,000 runs hold one." in text
+    assert text.endswith(
+        "Raise the simulation runs per check to at least 2,000 to settle it."
+    )
+    assert "about 1 of the 200 runs holds one" in R.rare_text(
+        [_line(drawn=1.0)], 200, 2000
+    )
+
+
+def test_the_reason_names_at_most_five_outages():
+    two = R.rare_text([_line("a"), _line("b")], 200, 2000)
+    assert two.startswith(
+        "Outages of “a” and “b” are so rare that the 200 runs hold too few of them. The upper end of the range "
+        "therefore counts what they may add: up to 36.8 h/yr."
+    )
+    assert R.quoted("abc") == "“a”, “b” and “c”"
+    assert R.quoted("abcde") == "“a”, “b”, “c”, “d” and “e”"
+    assert R.quoted("abcdefg") == "“a”, “b”, “c”, “d”, “e” and 2 more"
 
 
 def test_no_run_reports_less_than_the_connection_is_out():
@@ -519,27 +541,6 @@ def test_without_a_goal_the_range_still_counts_the_outage():
     inputs = _inputs([_unit()])
     out = R.against_goal(_simulate(inputs, 500, seed=22), inputs, None, seed=22)
     assert out["lole_ci"][1] >= Q * 8760 * 0.9
-
-
-@pytest.mark.parametrize(
-    "drawn, said",
-    [
-        (1.0, "about 1 of the 500 runs holds one"),
-        (5.6, "about 5.6 of the 500 runs hold one"),
-        (1e-6, "about 0.01 of"),
-    ],
-)
-def test_the_reason_says_how_many_runs_hold_one(drawn, said):
-    line = {
-        "name": "x",
-        "expected_draws": drawn,
-        "draws_needed": 2000,
-        "upper_h_per_year": 1.0,
-    }
-    text = R.rare_text([line], 500, 2000)
-    assert said in text and "2,000 runs would show" in text and "An outage of" in text
-    two = R.rare_text([line, {**line, "name": "y"}], 500, 2000)
-    assert "Outages of “x” and “y” are so rare" in two and "hold one" in two
 
 
 def test_the_energy_line_is_the_load_at_risk():

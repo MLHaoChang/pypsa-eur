@@ -170,7 +170,9 @@ def not_confident_copy(
         else "the study did not report how much one more sampled draw is worth"
     )
     if goal.get("held_by"):
-        names = " and ".join(f"“{x}”" for x in goal["held_by"])
+        from services.adequacy.rare_outages import quoted
+
+        names = quoted(goal["held_by"])
         event_clause = f"the draws hold too few outages of {names} to rule them out"
     settle = settle_text(goal)
     return (
