@@ -37,7 +37,14 @@ For 2b:
 - `pandapower.topology.unsupplied_buses(net)` is a candidate for dead buses from the topology (S5); not tried.
 - `campus_compliance._voltage` passes a bus with voltage NaN, and a NaN that comes first hides a later 0.5 pu. Reproduced on master 05ac647b only with both transformers taken out by hand: I found no campus that reaches it today.
 
-## State on 22 December, evening
+## State on 22 December, night
+
+- Order on master: #3094, #3100, #3112 (2b), #3118 (hours without a solution), #3114 (current through a switch), #3123 (slice 3, engine), #3125 (later checks, needs #3118 only), then the page PR of slice 3, `claude/campus-switches-3b`. #3105 stands alone.
+- Master's batch 3 (#3113) brought its own check of hours without a load flow solution: `unsolved_cases`, `withdraw_unsolved`, `require_solved` in `campus_compliance.py`. It replaced `hold_back_unsolved` and `no_solution`. Hours with units without supply are not counted there; their reason comes from `Supply`.
+- With slice 3 on master a file with switches saves and runs. `CLOSED_PARTS`, `closed_now` and `switches_now` in `campus_electrical_service.py` say what is still closed. Next: 3b (relays, sequence networks, harmonics, island), then the other closed studies, slice 7 (fields), slice 8 (diagram).
+- Before any export learns switches: both contacts of a transfer switch stand apart in it, and `allowed_positions` is never called per hour (Security).
+
+## State on 22 December, evening (older)
 
 - **#3094** (slice 1) @c512bdcc: every OK, not merged yet.
 - **#3100** (slice 2a) @06090a5da69d8718dc77ba6a6cedeeb926e2bc3e: every OK. Open: CI, and #3094 first. Then `ready for batch <full sha>` to Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt.
