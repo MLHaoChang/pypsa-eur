@@ -24,7 +24,10 @@ import pytest
 from services import run_envelope, workflow_tools as W
 from services.solver_service import SolverConfig
 from tests.test_energization_per_period import MASTER_FP_EH_DATACENTER, _fp_ctx
-from tests.test_energy_hub_template_staged import at_the_nominal_rate, config_at_the_nominal_rate
+from tests.test_energy_hub_template_staged import (
+    at_the_nominal_rate,
+    config_at_the_nominal_rate,
+)
 
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND / "project_templates"))
@@ -344,8 +347,12 @@ def full_year_ctx():
     ports.add("Link", "port 2", bus0="a", bus1="b", bus2="c")
     # As before REAL-RATE-1, so the digests are master's.
     return _ctx(
-        at_the_nominal_rate(C.build_eh_concentrator_staged(T, years=(2027,), time_base="year")),
-        SolverConfig(**config_at_the_nominal_rate(T.solver_config("eh_concentrator_staged"))),
+        at_the_nominal_rate(
+            C.build_eh_concentrator_staged(T, years=(2027,), time_base="year")
+        ),
+        SolverConfig(
+            **config_at_the_nominal_rate(T.solver_config("eh_concentrator_staged"))
+        ),
     )
 
 
