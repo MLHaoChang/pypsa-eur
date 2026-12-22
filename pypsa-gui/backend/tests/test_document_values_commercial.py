@@ -241,7 +241,9 @@ def test_cdv02d_the_unit_checks_refuse_only_another_scale_wherever_the_unit_is_w
              ["Contract term 15 yrs", "Volume cap 500 MWh/a", "Preis je kWh: 7.25 ct/kWh",
               "Energy price (kWh) 72.50 EUR/MWh", "Arbeitspreis 7.25 ct je kWh", "Arbeitspreis 7.25 Cent/kWh",
               "Preis je kWh: 7.25 ct", "Preis je kWh: 7.25 ct/kWh, gueltig ab 2030", "Arbeitspreis 7.25 ct/MWh",
-              "Arbeitspreis 7.25 c/kWh", "Arbeitspreis 9.5"]]
+              "Arbeitspreis 7.25 c/kWh", "Arbeitspreis 9.5", "Arbeitspreis 7.25 ct netto je kWh",
+              "Arbeitspreis 7.25 Eurocent/kWh", "Preis je kWh: 7.25 ct netto", "ct netto je kWh: 7.25",
+              "72.50 EUR/MWh (7.25 ct netto je kWh)"]]
     uid = _pdf(sheet)
     # A synonym of the same unit is the same scale: it applies.
     demand = {"target": "tariff", "entity": "demand", "field": "periods[all].rate", "page": 1,
@@ -302,6 +304,16 @@ def test_cdv02d_the_unit_checks_refuse_only_another_scale_wherever_the_unit_is_w
     out, _ = _preview(uid, [{**label, "quote": "Arbeitspreis 9.5", "unit": "EUR/kWh"}], currency="EUR")
     assert out["unmapped"] == [] and out["cells"][0]["value"] == 9.5
     assert "The quote does not state kWh; it was named for it." in out["cells"][0]["notes"]
+    # Cent words with more around them (GK B at #3045).
+    for quote in ("Arbeitspreis 7.25 ct netto je kWh", "Arbeitspreis 7.25 Eurocent/kWh",
+                  "Preis je kWh: 7.25 ct netto", "ct netto je kWh: 7.25"):
+        out, _ = _preview(uid, [{**label, "quote": quote}], currency="EUR")
+        assert out["unmapped"] == [] and out["cells"][0]["value"] == 0.0725, quote
+        out, _ = _preview(uid, [{**label, "quote": quote, "unit": "EUR/kWh"}], currency="EUR")
+        assert [g["kind"] for g in out["unmapped"]] == ["unit_mismatch"], quote
+    out, _ = _preview(uid, [{**label, "quote": "72.50 EUR/MWh (7.25 ct netto je kWh)", "unit": "EUR/MWh",
+                             "value_text": "72.50"}], currency="EUR")
+    assert out["unmapped"] == [] and out["cells"][0]["value"] == 0.0725
     # A cited unit spelled Cent/kWh still refuses by name: only the quote is read this way.
     out, _ = _preview(uid, [{**label, "quote": "Arbeitspreis 7.25 Cent/kWh", "unit": "Cent/kWh"}], currency="EUR")
     (gap,) = out["unmapped"]

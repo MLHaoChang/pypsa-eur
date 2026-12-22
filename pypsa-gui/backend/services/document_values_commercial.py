@@ -74,6 +74,8 @@ UNIT_LABELS = {"per_kwh": "/kWh", "per_kw_month": "/kW/month", "per_kw_year": "/
                "per_month": "/month", "per_kva_year": "/kVA/year", "per_day": "/day"}
 # A minor currency unit a unit may be written in → the currency it is a part of ("ct" → "EUR").
 _MINOR = {minor: code for code, minor in _SUBUNITS.items()}
+# A cent as a quote words it: "ct", "Cent", "cents", "Eurocent", "EUR-ct", "€ct".
+_CENTS = re.compile(r"(?:€|\beuro?)?[ -]?(?:\b|(?<=euro)|(?<=eur))(?:ct|cents?)\b", re.I)
 
 _MWH = {"mwh": 1}
 # field → (label, units, money, any sign, whole number)
@@ -949,14 +951,14 @@ def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> t
                    if re.match(rf"(?:[a-z]{{3}}|[€£$])?/?{re.escape(u)}(?![a-z])", after)), None)
     if direct:
         return direct, direct
-    # "Preis je kWh: 7.25 ct": a bare minor unit right after the number is its unit, whatever
-    # the label says (GK B at #3045).
-    minor = next((u for u in units if u.split("/")[0] in _MINOR
-                  and re.match(rf"(?:eur|€)?-?{re.escape(u.split('/')[0])}(?![a-z/])", after)), None)
-    if minor:
-        return minor, minor
-    beside = _quote_units(beside)
-    return stated(beside), beside
+    # A cent word right after the number, or beside it where no ct/kWh is stated, is its unit
+    # whatever else is there: "Preis je kWh: 7.25 ct", "7.25 Eurocent netto je kWh" (GK B at #3045).
+    own = stated(_quote_units(beside))
+    cents = next((u for u in units if u.split("/")[0] in _MINOR), None)
+    if cents and (_CENTS.match(D.normal(quote[found[at]["end"]:]))
+                  or own != cents and _CENTS.search(D.normal(beside))):
+        return cents, cents
+    return own, _quote_units(beside)
 
 
 def wanted(commercial: dict | None) -> dict[str, dict]:
