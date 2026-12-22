@@ -358,6 +358,7 @@ def max_matched_mwh(n, cfg) -> dict:
     p_max_pu, plus baseload PPAs and the import links at capacity times the
     grid's carbon-free share. ∞ when an extendable clean asset has no cap
     and the hour has load."""
+    from services.adequacy.energization import capped_mw
     from services.results.cfe_score import definition
 
     c = _commercial(cfg)
@@ -376,7 +377,8 @@ def max_matched_mwh(n, cfg) -> dict:
             ext = bool(df.at[x, "p_nom_extendable"])
             cap = float(df.at[x, "p_nom_max"] if ext else df.at[x, "p_nom"])
             pu = pmax[x].clip(lower=0.0).to_numpy(dtype=float)
-            out = out + np.where(pu > 0, pu * cap, 0.0)  # no output: 0, even uncapped
+            mw = np.where(pu > 0, pu * cap, 0.0)  # no output: 0, even uncapped
+            out = out + (capped_mw(n, x, mw) if component == "Link" else mw)  # within the connection schedule
         return out
 
     clean = (

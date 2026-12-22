@@ -580,9 +580,8 @@ def _freeze(n, link: str, size_mva: float) -> None:
     n.links.at[link, "pq_p_cap_mw"] = size_mva * pu
 
 
-def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
+def _prepare(n, cfg, undo: list) -> dict:
     """The project solve's pre-LP transforms on the private copy `n`, and the `n.optimize` keywords it would pass.
-    `frozen` maps a link held at a size to that size, which its connection schedule is read against.
     Each transform's restore goes on `undo`: the modelling assumptions register their VOLL and DSR slacks in the
     open project's transient rows, and only their restore clears them."""
     from services import fuel_curve
@@ -600,7 +599,7 @@ def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
     undo.append(connection.apply_commercial_for_solve(
         n, getattr(cfg, "commercial", None), solve_strategy="full",
         multi_period=bool(getattr(cfg, "multi_investment_periods", False))).undo)
-    undo.append(apply_energization(n, frozen))
+    undo.append(apply_energization(n))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
         kw["transmission_losses"] = ss._compute_loss_atol(n)
@@ -754,11 +753,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     vintages = dict(_frozen_vintage_store())
     try:
         watcher.arm()
-        # The sizes the solve is held to, which a connection schedule is read against.
-        held = dict(frozen)
-        if bool(n.links.at[inp.link, "p_nom_extendable"]) and math.isfinite(_set_size(n, inp.link)):
-            held.setdefault(inp.link, _set_size(n, inp.link))
-        kw = _prepare(n, cfg, undo, held)
+        kw = _prepare(n, cfg, undo)
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
             status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)

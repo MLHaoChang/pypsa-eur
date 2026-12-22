@@ -360,6 +360,8 @@ def add_rows(n, snapshots, scenarios, *, critical_loads, voll) -> int:
     """Add the stage-2 variables, rows and objective terms; returns the number of rows added."""
     import xarray as xr
 
+    from services.adequacy.energization import scheduled_groups
+
     if not scenarios:
         return 0
     m = n.model
@@ -450,6 +452,17 @@ def add_rows(n, snapshots, scenarios, *, critical_loads, voll) -> int:
                 n, "Link", "efficiency", sns, links
             )
             i = bounded(tag, "Link", links, frame(cap, links), "i")
+            # A connection schedule holds in the emergency too, in MW into the link (i is what comes out).
+            eta = _dense(n, "Link", "efficiency", sns, links)
+            for link, members, e in scheduled_groups(n, sns):
+                left = [x for x in members if x in links]
+                if left:
+                    m.add_constraints(
+                        (i.sel(name=left) / frame(eta, links).sel(name=left)).sum("name")
+                        <= frame(e.reindex(sns).fillna(np.inf).to_frame(link), [link]).sel(name=link, drop=True),
+                        name=f"{tag}-i-{link}-schedule",
+                    )
+                    rows += len(sns)
             supply.append(i.sum("name"))
             terms.append((i * frame(_import_price(n, sns, links), links)).sum("name"))
 

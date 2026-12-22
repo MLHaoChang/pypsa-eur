@@ -784,6 +784,10 @@ def build_lp_chain(network, config, log_queue):
     # CO2 limit goal (DC review 02): rebuild its cap rows so a generator with a per-snapshot
     # intensity (services.co2_override) counts at it. No-op when off.
     extra_fn = _co2_cap.wrap_lp(network, extra_fn, config, log_queue=log_queue)
+    # Connection schedule in MW on a link the solve sizes (E8-12). No-op without a schedule.
+    from services.adequacy import energization
+
+    extra_fn = energization.wrap_lp(network, extra_fn)
     # Edge Investment Case LP-level commercial terms (peaks, ratchets,
     # tiers, group caps; spec §5.1). After the reserve margin, before the
     # objective scale, which must stay last.
@@ -1190,7 +1194,8 @@ def run_simulation(
                     status, condition = "error", "commercial_binding_failed"
                     return status, condition
                 # A connection energized in steps (absolute MW, E2E slice 8):
-                # p_max_pu = min(own, E / p_nom) for this solve, after the
+                # p_max_pu = min(own, E / p_nom) on a fixed link for this solve
+                # (a sized one gets rows in `build_lp_chain`), after the
                 # agreement so its cap composes; undone before it.
                 from services.adequacy.energization import apply_energization
 
