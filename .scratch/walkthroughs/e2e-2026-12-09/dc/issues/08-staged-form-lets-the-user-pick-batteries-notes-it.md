@@ -1,6 +1,6 @@
 # Staged form lets the user pick Batteries, notes it will be refused, then refuses on Create
 
-Status: needs-triage
+Status: needs-triage (2026-12-22: the create form no longer offers a backup mode; recheck Batteries in the Backup and power card)
 Severity: polish
 Area: dc (walkthrough e2e-2026-12-09), step: Create form (staged)
 

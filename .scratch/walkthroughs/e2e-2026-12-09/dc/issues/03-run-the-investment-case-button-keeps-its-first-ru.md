@@ -1,6 +1,6 @@
 # 'Run the investment case' button keeps its first-run label after a result is shown
 
-Status: needs-triage
+Status: needs-triage (still so on 2026-12-22, f11b1555)
 Severity: minor
 Area: dc (walkthrough e2e-2026-12-09), step: Results → Investment case
 

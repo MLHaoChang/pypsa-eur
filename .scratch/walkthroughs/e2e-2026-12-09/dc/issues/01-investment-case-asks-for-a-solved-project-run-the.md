@@ -1,6 +1,6 @@
 # Investment case asks for 'A solved project — Run the solve' right after Run study says 'Solved'
 
-Status: needs-triage
+Status: done (seen 2026-12-22 on f11b1555: the case runs straight after Run study, on both templates)
 Severity: major
 Area: dc (walkthrough e2e-2026-12-09), step: Results → Investment case
 

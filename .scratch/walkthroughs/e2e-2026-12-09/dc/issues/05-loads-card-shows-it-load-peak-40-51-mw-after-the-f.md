@@ -1,6 +1,6 @@
 # Loads card shows it_load peak 40.51 MW after the form said IT load 36 MW
 
-Status: needs-triage
+Status: needs-triage (2026-12-22: the create form no longer asks for the IT load; the card beside the 34.49 MW peak shows 36 MW, the difference still unexplained)
 Severity: minor
 Area: dc (walkthrough e2e-2026-12-09), step: Loads & demand
 

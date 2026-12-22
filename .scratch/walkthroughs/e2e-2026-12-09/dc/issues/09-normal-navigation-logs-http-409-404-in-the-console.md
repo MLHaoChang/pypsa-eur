@@ -1,6 +1,6 @@
 # Normal navigation logs HTTP 409/404 in the console
 
-Status: needs-triage
+Status: needs-triage (still so on 2026-12-22 for study-chain/assumptions; power-quality adds a 409 network_busy)
 Severity: polish
 Area: dc (walkthrough e2e-2026-12-09), step: Whole app
 
