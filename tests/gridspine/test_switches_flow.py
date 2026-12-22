@@ -771,8 +771,9 @@ def test_a_switch_is_not_called_adequate_with_measures_nobody_solved():
         "pass",
         "not_rechecked",
     )
-    # a switch without a rating is not judged, with measures or without
-    del spec["campus"]["switches"]["TS-PUMPS"]["i_rated_ka"]
+    # a closed switch without a rating beside a judged one: unknown, with measures or not
+    del spec["campus"]["switches"]["BC"]["i_rated_ka"]
+    spec["campus"]["switches"]["BC"]["normal_position"] = "closed"
     campus = _campus(spec)
     row = report(campus, hour(campus))[3].loc["switch_loading"]
     assert row["status_with_measures"] == "unknown"
