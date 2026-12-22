@@ -674,8 +674,8 @@ def test_the_app_run_never_retires_the_fixed_plants(client, tmp_projects_dir):
     def kept(when):
         rows = {r["name"]: r for r in client.get("/api/network/generators").json()}
         for g, mw in (("wind_farm", M.WIND_MW), ("pv_plant", M.PV_MW_AC)):
-            assert rows[g]["p_nom"] == pytest.approx(mw), (when, g)
-            assert rows[g]["p_nom_opt"] == pytest.approx(rows[g]["p_nom"]), (when, g)
+            assert rows[g]["p_nom_opt"] == pytest.approx(mw), (when, g)
+            assert rows[g]["p_nom"] == 0.0, (when, g)  # bought, not already there (E1-14)
 
     kept("after the solve")
     # The walk's path (GK B2 (3) c): saved, then reopened from disk.

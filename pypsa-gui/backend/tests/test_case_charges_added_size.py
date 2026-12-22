@@ -1,5 +1,7 @@
 """E1-14: one rule for both sites of the case. The size the comparison site keeps is not bought by the project."""
 
+import time
+
 import numpy as np
 import pytest
 
@@ -121,3 +123,65 @@ def test_the_case_key_changes_only_for_a_priced_start_size(
         extendable,
     ]
     assert (network_rules(n).get("start_size") == 1) is touched
+
+
+@pytest.mark.live_solve
+@pytest.mark.slow
+@pytest.mark.parametrize("existing", [False, True])
+def test_an_existing_asset_beside_the_hybrid_plant_does_not_make_its_wind_and_pv_free(
+    client, session_ctx, session_state, monkeypatch, existing
+):
+    """With an existing asset the case gets a comparison site; the wind and PV are still bought."""
+    import services.finance.engine as engine
+
+    def done(url):
+        deadline = time.time() + 600
+        while (got := client.get(url).json()).get("status") in ("running", "queued"):
+            assert time.time() < deadline, url
+            time.sleep(0.2)
+        return got
+
+    cases, run = [], engine.run_case
+    monkeypatch.setattr(
+        engine,
+        "run_case",
+        lambda case, *a, **k: (cases.append(case), run(case, *a, **k))[1],
+    )
+    assert (
+        client.post(
+            "/api/projects/from_template/eh_ipp_hybrid", params={"name": "ipp"}
+        ).status_code
+        == 200
+    )
+    n, cfg = session_ctx(client).network, session_state(client)["solver_config"]
+    if existing:
+        n.add(
+            "Generator",
+            "old_pv",
+            bus="poi",
+            carrier="solar",
+            p_nom=1.0,
+            overnight_cost=0.0,
+            discount_rate=0.07,
+            lifetime=float("inf"),
+        )
+        n.generators_t.p_max_pu["old_pv"] = n.generators_t.p_max_pu["pv_plant"]
+        cfg.commercial["value_flows"]["asset_owners"].append(
+            {"asset_id": "old_pv", "component": "Generator", "owner": "ipp"}
+        )
+        cfg.finance["degradation_by_asset"]["old_pv"] = 0.0
+        if cfg.finance.get("cod_by_asset"):
+            cfg.finance["cod_by_asset"]["old_pv"] = cfg.finance["cod_by_asset"][
+                "wind_farm"
+            ]
+    assert client.post("/api/simulation/run").status_code == 200
+    assert done("/api/simulation/status")["condition"] == "optimal"
+    started = client.post("/api/results/investment_case", json={})
+    assert started.status_code < 300, started.text
+    ran = done("/api/results/investment_case")
+    assert ran["status"] == "done", ran
+    case = cases[-1]
+    assert ("counterfactual_basis:site_today" in case.flags) is existing
+    assert _capex(case)["wind_farm"] == pytest.approx(60.0 * 1_383_305.9, rel=1e-6)
+    assert _capex(case)["pv_plant"] == pytest.approx(125.0 / 3.0 * 482_478.5, rel=1e-6)
+    assert not [f for f in case.flags if f.startswith("start_size_not_charged:")]
