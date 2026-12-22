@@ -2194,7 +2194,7 @@ def island_study_refusal(project) -> dict | None:
 
 
 def _study_refusal(exc) -> dict:
-    return {"error_kind": exc.error_kind, "message": str(exc), "years": exc.years}
+    return {"error_kind": "island_study_multi_period_unsupported", "message": str(exc), "years": exc.years}
 
 
 def get_island(project) -> dict:

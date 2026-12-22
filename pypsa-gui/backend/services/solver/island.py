@@ -158,10 +158,6 @@ class IslandRefusal(ValueError):
     """The island rows cannot be built as asked; the message says why."""
 
 
-#: The machine-readable kind of the study's refusal of a staged project: the 422's ``error_kind``.
-MULTI_PERIOD_KIND = "island_study_multi_period_unsupported"
-
-
 def stage_years(snapshots) -> list[int]:
     """The investment periods of a multi-period network's snapshots; ``[]`` for a single-period one."""
     if not isinstance(snapshots, pd.MultiIndex):
@@ -180,8 +176,6 @@ def multi_period_reason(years) -> str:
 
 class IslandMultiPeriodRefusal(IslandRefusal):
     """The cost-of-islanding study on a network with investment periods."""
-
-    error_kind = MULTI_PERIOD_KIND
 
     def __init__(self, years):
         self.years = list(years)

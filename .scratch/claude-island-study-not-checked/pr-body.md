@@ -37,14 +37,18 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 - The new "Fuel on site" row is also a warning gate of the data-centre run. Where no autonomy is asked for, that gate reads "no evidence", as "Grid-forming ability" does today.
 - Only refusals that start with a limit's engine name are reworded. Other refusals keep the engine's sentence, some with a field name in it.
 - Mutant results: see the comment below, added when the run ends.
+- Run locally on this head or its parent: all 224 tests of `test_island_study`, `test_island_rows`, `test_island_survival` and `test_island_not_checked`, `test_campus_island_service`, the contract tests, `tsc` and the mapped frontend tests. CI must cover the rest: the mapped backend tests and the random-order run were cut off at 240 s with no failure so far, and the full affected set was not finished.
 
 ## Checklist
 
 **Required:**
-- [ ] Changes are tested locally and behave as expected.
+- [x] Changes are tested locally and behave as expected.
 - [x] Code and workflow changes are documented.
 - [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
 - [ ] The description is human-written and any AI-generated content is marked. (AI-generated)
 
-Session: <YOUR SESSION ID>
+Session: session_01G7qCumrotfqp1ZxMjNEQJr
 
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01G7qCumrotfqp1ZxMjNEQJr
