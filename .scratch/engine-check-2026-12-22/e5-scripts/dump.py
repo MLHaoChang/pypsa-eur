@@ -29,7 +29,7 @@ def test_dump(client,session_ctx,session_state,monkeypatch):
     N="Measure"
     ok(client.post(f"/api/projects/from_template/{TID}",params={"name":N})); ok(client.post(f"/api/projects/{N}"))
     if os.environ.get("PATCH"):
-        n=session_ctx(client).network; exec(os.environ["PATCH"],{"n":n})
+        n=session_ctx(client).network; cfg=session_state(client).get("solver_config"); exec(os.environ["PATCH"],{"n":n,"cfg":cfg})
     ok(client.post("/api/simulation/run"))
     st=poll(lambda:(lambda b:b if b.get("status") not in("running","queued") else None)(client.get("/api/simulation/status").json()))
     assert st["status"]=="completed",st
