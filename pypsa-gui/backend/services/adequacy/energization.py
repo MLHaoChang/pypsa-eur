@@ -85,6 +85,13 @@ def energized_mw_by_period(n, link: str) -> dict[str, float] | None:
     return {"all": float(np.nanmin(e))}
 
 
+def has_flat_schedule(n) -> bool:
+    """Whether ``n`` has one period and a connection schedule with a value: a stored availability of such a network
+    says that it counted the schedule (`study_chain.record.SCHEDULE_KEY`)."""
+    return not isinstance(n.snapshots, pd.MultiIndex) and any(
+        energized_mw_by_period(n, link) for link in energized_links(n))
+
+
 def _base_pu(n, link: str) -> np.ndarray:
     ts = n.links_t.p_max_pu
     if link in ts.columns:

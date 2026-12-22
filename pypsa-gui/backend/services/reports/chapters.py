@@ -870,6 +870,8 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return "a study-basis criterion it judged has changed"
     if code == "all_periods":
         return "its availability was not worked out for each investment period"
+    if code == "connection_schedule":
+        return "an app update corrected the availability, which left out the connection schedule"
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
@@ -1192,7 +1194,7 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
-    from services.study_chain.record import lists_periods
+    from services.study_chain.record import SCHEDULE_KEY, lists_periods
 
     if not isinstance(src, dict):
         return []
@@ -1203,12 +1205,17 @@ def ram_record_lines(src: dict | None) -> list[str]:
            f"{_stored(rec.get('artefact_id'))}, as stored: not covered by the report's staleness check."]
     per = rec.get("by_period")
     listed = lists_periods(per)
-    if not listed and "staged" in src and src["staged"] is None:
+    counted = bool(rec.get(SCHEDULE_KEY))
+    if not listed and not counted and "staged" in src and src["staged"] is None:
         out.append("Not checked: the project is not open or its study chain could not be read, so the report cannot "
-                   "tell whether it has investment periods. If it has, run the RAM stage again.")
+                   "tell whether it has investment periods or a connection schedule. If it has either, run the RAM "
+                   "stage again.")
     elif not listed and src.get("staged"):
         out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
                    "stage again.")
+    elif src.get("scheduled") and not counted:
+        out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
+                   "Run the RAM stage again.")
     elif listed and per.get("not_derated"):
         names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
         out.append(f"No derate, because in service only in periods without critical load: {names}.")

@@ -1290,8 +1290,11 @@ export interface EhLeverOption {
   autonomy_note?: string | null
   /** Why this import cap was not solved, in words; null when it was. */
   refusal?: string | null
-  /** The connection's solved size where it is smaller than the cap, e.g. "builds 62 MW". */
-  size_note?: string | null
+  /** The solved size in MW of each connection the solve sizes, where one is smaller than this cap allows,
+   *  or where a cap of 0 MW closes one that keeps a size. */
+  solved_sizes_mw?: Record<string, number> | null
+  /** The largest size in MW of each, where this import cap is above them all and so changes nothing. */
+  cap_without_effect_mw?: Record<string, number> | null
 }
 
 export interface EhLeverTable {

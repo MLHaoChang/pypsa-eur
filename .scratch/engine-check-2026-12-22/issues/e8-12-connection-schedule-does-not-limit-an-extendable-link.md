@@ -3,7 +3,7 @@
 
 # E8-12 (A): a connection schedule does not limit an extendable import link
 
-Status: needs-triage
+Status: done (#3099)
 
 **What is wrong.** `services/adequacy/energization.py` `apply_energization` writes `p_max_pu = E / p_nom` with the entered `p_nom`. For an extendable link the solve multiplies that by the solved size, so the flow is not held to the schedule; with an entered size of 0 the link is skipped and the schedule has no effect. The docstring says "not yet supported, see slice P5c", but the user is not told.
 
@@ -60,3 +60,6 @@ Built after the rulings, 22 December 2026:
 - `plausibility._links` takes the schedule. The route passes whether the inputs are known to be unchanged since the solve; if that is not known, the schedule reads as not evaluated. A staged link the solve sizes is held to the schedule alone, as its size per period is not covered.
 - The shadow price of a link in steps equals a fixed link's: the row's dual goes on the link alone.
 - The own issue on `p_max_pu` is E8-13.
+- `cfe_constraint.max_matched_mwh`, the bound on the carbon-free energy a project can match, takes the schedule too, for a fixed link as well.
+- Records from before: the RAM stage and the mix comparison of a project with one period and a schedule read as out of date, with the app update as the reason. New ones carry the mark `connection_schedule`. A project without a schedule keeps its records.
+- The peak check and the readiness facts read the entered size of a sized link, with or without a schedule: E8-15.

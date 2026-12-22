@@ -393,7 +393,7 @@ def _links(n, findings, missing, schedule_known):
                     schedule = mw.reindex(sns).clip(lower=0).fillna(np.inf)
                 else:
                     missing.append(
-                        f"{name}, period {period}: whether its connection schedule changed since the solve is not known."
+                        f"{name}, period {period}: it is not known whether its connection schedule changed since the solve, so the import was not checked against it."
                     )
             frame = frames[period]
             p0 = frame["p0"].get(name)
@@ -501,6 +501,11 @@ def _link_overload(n, name, row, period, p0, upper, lower, schedule, rating, fin
         ),
     ]
     basis = "Link LOPF p0 against p_max_pu * rating forward and p_min_pu * rating in reverse, beyond max(absolute, relative * larger directional limit), in MW of bus0's carrier. p1 (after efficiency) is not limited."
+    said = (
+        f"“{name}” imports more than its connection schedule allows"
+        if bound == "connection schedule"
+        else f"{name} p0 is outside its LOPF {bound} planning limit"
+    )
     if schedule is not None:
         basis += " A connection schedule in MW is the forward limit where it is lower."
     findings.append(
@@ -510,7 +515,7 @@ def _link_overload(n, name, row, period, p0, upper, lower, schedule, rating, fin
             facts,
             {"absolute_mw": ABS_POWER_TOL_MW, "relative": REL_TOL},
             basis,
-            f"{name} p0 is outside its LOPF {bound} planning limit; a numerical or solver sanity check, not grid-code compliance.",
+            f"{said}; a numerical or solver sanity check, not grid-code compliance.",
         )
     )
 

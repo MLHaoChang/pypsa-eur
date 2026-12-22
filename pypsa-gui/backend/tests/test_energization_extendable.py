@@ -95,6 +95,10 @@ def test_an_hour_without_a_schedule_value_is_free():
     assert np.allclose(np.delete(flow.to_numpy(), 5), 30.0)
 
 
+def test_a_negative_schedule_value_allows_no_import():
+    assert solve(network(-5.0, p_nom_min=40.0)).abs().max() == pytest.approx(0.0)
+
+
 def test_reverse_flow_is_not_scheduled():
     """The schedule is an import limit: with power cheaper on site, the link exports past it, as a fixed link does."""
     flows = {}
@@ -163,6 +167,26 @@ def test_the_steps_of_a_link_are_held_to_the_schedule_together(entered):
     assert total.loc[2040].max() == pytest.approx(entered + 25.0)
 
 
+def test_the_steps_of_a_fixed_link_do_not_take_a_share_of_their_size():
+    """40 MW there until 2040 and a step of 30 MW from then, 20 MW energized throughout. As a share of the 40 MW the
+    schedule is 0.5, and a step that copied it would carry 15 MW."""
+    n = network(
+        20.0,
+        periods=[2030, 2040],
+        p_nom_extendable=False,
+        p_nom=40.0,
+        lifetime=10.0,
+        build_year=2030,
+    )
+    n.meta["vintage_bounds"] = {
+        "Link": {LINK: {"2040": {"p_nom_min": 30.0, "p_nom_max": 30.0}}}
+    }
+    solve(n, multi_investment_periods=True)
+    total = 100.0 - n.generators_t.p["onsite"]
+    assert total.loc[2030].max() == pytest.approx(20.0)
+    assert total.loc[2040].max() == pytest.approx(20.0)
+
+
 def test_a_rolling_run_holds_the_schedule_in_every_window():
     e = np.tile([30.0, 45.0], 12)
     n = network(e, p_nom_extendable=False, p_nom=100.0)
@@ -229,6 +253,18 @@ def test_the_hours_the_schedule_binds_have_a_shadow_price_on_a_sized_link():
     assert np.allclose(np.abs(mu[True][:12]), 30.0 * 365.0) and np.allclose(
         mu[True][12:], 0.0
     )
+    assert np.allclose(mu[True], mu[False])
+
+
+def test_the_schedules_shadow_price_is_added_to_the_links_own():
+    """The link's own limit binds in the first half and the schedule in the second."""
+    own = pd.Series(np.repeat([0.2, 1.0], 12), index=network().snapshots)
+    mu = {}
+    for ext in (True, False):
+        n = network(p_nom=100.0, p_nom_min=100.0, p_nom_extendable=ext, p_max_pu=own)
+        solve(n)
+        mu[ext] = n.links_t.mu_upper[LINK].to_numpy()
+    assert np.allclose(np.abs(mu[False]), 30.0 * 365.0)
     assert np.allclose(mu[True], mu[False])
 
 
@@ -483,6 +519,13 @@ SOLVES = {
         "solve_once",
     ): 1,  # build_lp_chain in _prepare
     ("project_templates/_build.py", "_verify_feasible"): 1,  # wrap_lp in it
+    (
+        "services/solver/co2_cap.py",
+        "unreachable",
+    ): 1,  # the solved model again, its rows still in it
+    # Not a network's solve: numpy's, and the runner a fork's stage is given.
+    ("services/adequacy/mc.py", "ctmc_stationary"): 1,
+    ("services/study_chain/bundle_chain.py", "_run_planning"): 1,
 }
 
 
@@ -496,6 +539,7 @@ def solve_sites(sources) -> dict:
         "optimize",
         "optimize_security_constrained",
         "optimize_with_rolling_horizon",
+        "solve",
         "solve_model",
     }
     found = {}

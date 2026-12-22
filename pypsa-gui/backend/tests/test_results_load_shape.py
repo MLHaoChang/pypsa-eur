@@ -17,7 +17,7 @@ import pypsa
 import pytest
 
 from services.adequacy.energization import apply_energization
-from services.results.load_shape import import_limit, load_shape
+from services.results.load_shape import _limit_words, import_limit, load_shape
 from tests.golden import fixture as gf
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -117,10 +117,10 @@ def test_unserved_load_and_flagged_intervals_come_from_the_lost_load_capture():
 @pytest.mark.parametrize(
     ("schedule", "pu", "words"),
     [(None, 1.0, "grid import at 40 MW connection"),
-     (30.0, 1.0, "grid import at the connection's limit, 30 MW"),
+     (30.0, 1.0, "grid import at the connection's limit of 30 MW, below its size of 40 MW"),
      (50.0, 1.0, "grid import at 40 MW connection"),
-     (None, [1.0, 0.5], "grid import at the connection's limit in the hour, 20 to 40 MW"),
-     ([float("nan"), 10.0], 1.0, "grid import at the connection's limit in the hour, 10 to 40 MW")])
+     (None, [1.0, 0.5], "grid import at the connection's limit, which varies from 20 to 40 MW this week"),
+     ([float("nan"), 10.0], 1.0, "grid import at the connection's limit, which varies from 10 to 40 MW this week")])
 def test_the_week_flags_the_hours_at_the_connections_limit(schedule, pu, words):
     """E8-12: the limit is the size times p_max_pu, or the connection schedule where that is lower (`site-import/1`
     counts the same hours: test_site_import_assurance). Hour 0 has room, hour 1 is at whatever the limit is."""
@@ -155,10 +155,24 @@ def test_a_week_is_flagged_against_its_own_hours_limits():
     undo = apply_energization(n)
     _solve(n)
     undo()
+    size = n.links.at["tie", "p_nom"]
     for week, mw in ((0, 3), (1, 6)):
         w = load_shape(n, week=week)["week"]
-        assert w["flag_basis"] == [f"grid import at the connection's limit, {mw} MW"]
+        assert w["flag_basis"] == [f"grid import at the connection's limit of {mw} MW, below its size of {size:g} MW"]
         assert len(w["flagged"]) == 24 * 7
+
+
+@pytest.mark.parametrize(("limit", "size", "words"), [
+    ([0.0, 0.0], 40.0, "grid import at the connection's limit (0 MW all week, so no import)"),
+    ([0.0, 40.0], 40.0, "grid import at the connection's limit, which varies from 0 to 40 MW this week"),
+    ([37.4213, 37.4213], 37.4213, "grid import at 37.4 MW connection"),
+    ([30.04, 30.04], 30.0, "grid import at the connection's limit of 30.04 MW, above its size of 30 MW"),
+    ([29.96, 30.0], 30.0, "grid import at the connection's limit, which varies from 29.96 to 30 MW this week"),
+    ([0.004, 0.004], 40.0, "grid import at the connection's limit of 0.004 MW, below its size of 40 MW"),
+    ([30.0, 30.0 + 1e-10], 30.0, "grid import at 30 MW connection"),
+])
+def test_the_flag_words_name_the_limit_and_keep_different_figures_apart(limit, size, words):
+    assert _limit_words(np.array(limit), size) == words
 
 
 @pytest.mark.parametrize("connection", [

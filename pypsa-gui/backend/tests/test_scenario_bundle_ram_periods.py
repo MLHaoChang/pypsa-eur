@@ -20,6 +20,7 @@ from services.study_chain import bundle_chain as BC
 from services.study_chain import record as R
 from tests.test_adequacy_rbd_periods import (
     PERIODS,
+    _flat_import,
     _unsupplied,
     _without_load,
     flat,
@@ -233,6 +234,125 @@ def test_the_report_words_name_the_cause():
     assert C._because_words(R.ALL_PERIODS_CODE, {}) == (
         "its availability was not worked out for each investment period"
     )
+
+
+# ── records written before availability counted the connection schedule ─────
+
+UPDATED = (
+    "an app update corrected the availability, which left out the connection schedule"
+)
+
+
+@pytest.mark.parametrize("target", [0.5, 0.999999999])
+def test_a_ram_record_counts_the_schedule_of_a_flat_network(made, monkeypatch, target):
+    """E8-12: done or skipped, the record is marked, and one from before the
+    schedule was counted hands on no rows and says why."""
+    probe = study_chain.NetworkProbe("fp", None, frozenset({"fp"}), scheduled=True)
+    rec, _ = run_ram(made, monkeypatch, _flat_import(1.0), target)
+    study_chain.record_stage(made.dirs[0], "inputs")
+    rec, _ = run_ram(made, monkeypatch, _flat_import(1.0), target)
+    assert rec["status"] == (R.DONE if target == 0.5 else R.SKIPPED)
+    assert rec[R.SCHEDULE_KEY] is True and "by_period" not in rec
+    if rec["status"] == R.DONE:
+        stored = json.loads((made.dirs[0] / BC.RAM_FILE).read_text())
+        assert stored[R.SCHEDULE_KEY] is True
+    assert study_chain.ram_exchange(made.dirs[0], probe)["state"] == R.FRESH
+
+    def old_form(stored):
+        del stored["records"]["ram"][R.SCHEDULE_KEY]
+        return stored
+
+    project_meta.update_key(made.dirs[0], study_chain.META_KEY, old_form)
+    got = study_chain.ram_exchange(made.dirs[0], probe)
+    assert got["state"] == R.STALE and got["rows"] == []
+    assert got["because"] == [R.SCHEDULE_CODE]
+    state = study_chain.chain_state(made.dirs[0], probe)
+    assert state["network"]["scheduled"] is True
+
+
+def test_a_network_without_a_schedule_keeps_its_record(made, monkeypatch):
+    study_chain.record_stage(made.dirs[0], "inputs")
+    rec, _ = run_ram(made, monkeypatch, flat(), 0.5)
+    assert R.SCHEDULE_KEY not in rec
+    stored = json.loads((made.dirs[0] / BC.RAM_FILE).read_text())
+    assert R.SCHEDULE_KEY not in stored
+    probe = study_chain.NetworkProbe("fp", None, frozenset({"fp"}))
+    assert study_chain.ram_exchange(made.dirs[0], probe)["state"] == R.FRESH
+    assert "scheduled" not in study_chain.chain_state(made.dirs[0], probe)["network"]
+
+
+def test_a_skip_that_read_no_diagram_stays():
+    def ram(reason):
+        rec = R.build_record(
+            "ram", status=R.SKIPPED, reason=reason, ledger=None, records={}
+        )
+        rows = R.evaluate({"ram": rec}, None, scheduled=True)
+        return next(r for r in rows if r["stage"] == "ram")["stale_because"]
+
+    assert R.SCHEDULE_CODE not in ram(R.RAM_NO_TARGET)
+    assert R.SCHEDULE_CODE in ram("No firm floor is held: old verdict.")
+
+
+@pytest.mark.parametrize(
+    ("network", "scheduled"),
+    [
+        (lambda: _flat_import(1.0), True),
+        (flat, False),
+        (lambda: _flat_import(float("nan")), False),
+        (staged, False),  # its records are judged by their periods
+    ],
+)
+def test_the_live_and_the_saved_network_say_they_have_a_schedule(
+    monkeypatch, network, scheduled
+):
+    from services.provenance_graph import runs
+
+    ctx = SimpleNamespace(network=network())
+    for settled, fp in ((True, "fp"), (False, "fp"), (True, None)):
+        monkeypatch.setattr(
+            runs,
+            "settled_digest_set",
+            lambda ctx, quiet, got=(settled, (fp, frozenset())): got,
+        )
+        assert study_chain.context_probe(ctx).scheduled is scheduled
+    monkeypatch.setattr(
+        runs, "input_digest_set", lambda ctx, exact: ("fp", frozenset())
+    )
+    seen = {}
+    monkeypatch.setattr(
+        study_chain, "chain_state", lambda d, probe: seen.update(probe=probe)
+    )
+    monkeypatch.setattr(
+        "services.ic_sensitivity._load_saved", lambda directory, name: ctx
+    )
+    BC.comparison_state("d", "f")
+    assert seen["probe"].scheduled is scheduled
+
+
+def test_the_report_says_an_old_record_left_out_the_schedule(tmp_path):
+    from routers import reports
+
+    assert C._because_words(R.SCHEDULE_CODE, {}) == UPDATED
+    rec = {"run_id": "r1", "artefact_id": "a", "check": {}, "floor": {}}
+    (tmp_path / BC.RAM_FILE).write_text(json.dumps(rec))
+    src = reports._study_record_sources(
+        SimpleNamespace(uuid="p"), tmp_path, scheduled=True
+    )["ram_record"]
+    assert src == {"record": rec, "scheduled": True}
+    line = f"Out of date: {UPDATED}. Run the RAM stage again."
+    assert line in C.ram_record_lines(src)
+    new = {**rec, R.SCHEDULE_KEY: True}
+    for other in ({"record": rec}, {**src, "record": new}):
+        assert not any("Out of date" in x for x in C.ram_record_lines(other))
+    # Not read, so not known; a record that counted the schedule needs no check.
+    (said,) = [
+        x
+        for x in C.ram_record_lines({"record": rec, "staged": None})
+        if x.startswith("Not checked")
+    ]
+    assert "investment periods or a connection schedule" in said
+    lines = C.ram_record_lines({"record": new, "staged": None})
+    assert not any("Not checked" in x for x in lines)
 
 
 def test_the_report_source_carries_that_the_network_is_staged(tmp_path):

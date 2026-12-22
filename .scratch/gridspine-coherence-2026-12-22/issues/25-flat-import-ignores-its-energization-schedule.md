@@ -3,7 +3,7 @@
 
 # 25 A flat network's grid import ignores its energization schedule
 
-Status: ready-for-agent
+Status: done (#3099)
 Size: S
 Review: GK A
 Source: condition S1 of issue 04 (GK A (67)); left out of #3080 on purpose
@@ -14,9 +14,9 @@ On a staged network, #3080 counts an import at no more than the MW its connectio
 
 ## Fix and acceptance
 
-- [ ] A flat network's import counts at no more than the least MW its schedule allows, in the mix, the RAM stage and the FMECA alike
-- [ ] A flat network without a schedule keeps its figures (`tests/fixtures/flat_availability_pins.json`)
-- [ ] `test_a_flat_network_leaves_its_schedule_unread` pins today's behaviour and is replaced by the new one
+- [x] A flat network's import counts at no more than the least MW its schedule allows, in the mix, the RAM stage and the FMECA alike
+- [x] A flat network without a schedule keeps its figures (`tests/fixtures/flat_availability_pins.json`)
+- [x] `test_a_flat_network_leaves_its_schedule_unread` pins today's behaviour and is replaced by the new one
 
 ## Files
 

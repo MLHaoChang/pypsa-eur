@@ -379,7 +379,10 @@ def test_a_link_above_its_connection_schedule_is_a_finding(network, sized):
     values = {x["source"]: x["value"] for x in f["facts"]}
     assert values["LOPF p0"] == 40.0 and values["connection schedule"] == 30.0
     assert values["p0 beyond the limit"] == pytest.approx(10.0)
-    assert "connection schedule" in f["explanation"] and "schedule in MW" in f["basis"]
+    assert f["explanation"] == (
+        "Native screening: “DC” imports more than its connection schedule allows; a numerical or solver sanity check, not grid-code compliance."
+    )
+    assert "schedule in MW" in f["basis"]
     assert f["facts"][0]["snapshot"] == str(network.snapshots[0])
 
 
@@ -427,7 +430,7 @@ def test_a_schedule_that_may_have_changed_is_not_evaluated(network):
     assert not flagged(got, "branch_overload")
     assert got["coverage"]["rules"]["branch_overload"]["verdict"] == "not_evaluated"
     assert not_evaluated(got, "branch_overload") == [
-        "DC, period None: whether its connection schedule changed since the solve is not known."
+        "DC, period None: it is not known whether its connection schedule changed since the solve, so the import was not checked against it."
     ]
     # The link's own limit is still screened.
     network.links_t.p0.iloc[0, 0] = 120.0

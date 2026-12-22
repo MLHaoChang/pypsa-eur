@@ -161,6 +161,12 @@ def ledger_index(ledger: Iterable[Any] | None) -> dict[str, Mapping]:
 #: ``stale_because`` code of a staged network's RAM record written before
 #: availability was worked out per investment period.
 ALL_PERIODS_CODE = "all_periods"
+#: ``stale_because`` code of the RAM record of a network with one period and a
+#: connection schedule, written before availability counted the schedule.
+SCHEDULE_CODE = "connection_schedule"
+#: The mark, on a RAM record or file and on a mix's availability figure, that
+#: the schedule was counted.
+SCHEDULE_KEY = "connection_schedule"
 #: The one RAM skip that reads no diagram, so it needs no periods.
 RAM_NO_TARGET = (
     "No firm floor is held: the study basis and the scenario give no "
@@ -395,6 +401,7 @@ def validate(raw: Any) -> dict:
             if raw.get("by_period") is not None
             else {}
         ),
+        **({SCHEDULE_KEY: True} if raw.get(SCHEDULE_KEY) is True else {}),
     }
 
 
@@ -441,6 +448,7 @@ def build_record(
     basis: Mapping | None = None,
     criteria: Iterable[str] = (),
     by_period: Mapping | None = None,
+    schedule_counted: bool = False,
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
@@ -475,6 +483,7 @@ def build_record(
             "assumptions": list(assumptions),
             "constraints_out": list(constraints_out),
             "by_period": by_period,
+            SCHEDULE_KEY: schedule_counted,
         }
     )
 
@@ -510,6 +519,7 @@ def evaluate(
     store_problem: str | None = None,
     basis: Mapping | None = None,
     staged: bool = False,
+    scheduled: bool = False,
 ) -> list[dict]:
     """Every stage, in order, with its effective status and freshness.
 
@@ -534,6 +544,9 @@ def evaluate(
       (``ALL_PERIODS_CODE``). It was written when one diagram counted every
       period's assets, and its network fingerprint still matches. Only
       ``RAM_NO_TARGET`` reads no diagram.
+    - ``scheduled`` (one period and a connection schedule): the same for a RAM
+      record without ``SCHEDULE_KEY`` (``SCHEDULE_CODE``), written when the
+      diagram left the schedule out.
     - Otherwise its own status, ``done`` or ``skipped``, with freshness
       ``fresh`` only when every compare was made: a pinned network with no
       current fingerprint, a pinned ledger row with no readable ledger, a
@@ -602,6 +615,9 @@ def evaluate(
         if staged and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
             if not lists_periods(rec.get("by_period")):
                 because.append(ALL_PERIODS_CODE)
+        if scheduled and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
+            if not rec.get(SCHEDULE_KEY):
+                because.append(SCHEDULE_CODE)
         for up in UPSTREAM[stage]:
             if status_of[up] not in RECORD_STATUSES:
                 because.append(f"upstream:{up}:{status_of[up]}")

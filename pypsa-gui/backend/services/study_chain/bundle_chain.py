@@ -253,11 +253,14 @@ def _run_ram(r: StageRun) -> None:
         note_field,
     )
     from services.adequacy.activity import period_blocks
+    from services.adequacy.energization import has_flat_schedule
     from services.adequacy.rbd import PeriodDiagramError, period_rbds
     from services.reports.evidence import _and
     from services.study_chain import availability as AV
 
     target, judged = _ram_target(r)
+
+    counted = False
 
     def skip(reason: str, by_period: dict | None = None) -> None:
         # Recorded skipped with its reason, never failed: planning still runs,
@@ -270,11 +273,13 @@ def _run_ram(r: StageRun) -> None:
             network_fingerprint=r.network_fingerprint,
             judged=judged,
             by_period=by_period,
+            schedule_counted=counted,
         )
 
     if target is None:
         return skip(RAM_NO_TARGET)
     n, _member_unused = _fork_network(r, notes=False)
+    counted = has_flat_schedule(n)
     labels = [b[0] for b in period_blocks(n.snapshots)]
     try:
         models = period_rbds(n)
@@ -337,6 +342,7 @@ def _run_ram(r: StageRun) -> None:
                 "check": ex["check"],
                 "rows": ex["rows"],
                 **({"by_period": by_period} if by_period is not None else {}),
+                **({R.SCHEDULE_KEY: True} if counted else {}),
                 "basis_note": X.BASIS_NOTE,
                 **note_field(cc_note),
                 **mw_note_field(mw_note),
@@ -355,6 +361,7 @@ def _run_ram(r: StageRun) -> None:
         constraints_out=ex["rows"],
         judged=judged,
         by_period=by_period,
+        schedule_counted=counted,
     )
 
 
@@ -591,6 +598,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     the fork no cost."""
     from services import ic_sensitivity as ics
     from services import study_chain
+    from services.adequacy.energization import has_flat_schedule
     from services.period_utils import is_multi_period
     from services.provenance_graph import runs
 
@@ -617,6 +625,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             None if fp else SAVED_NO_FINGERPRINT,
             digests,
             is_multi_period(ctx.network),
+            has_flat_schedule(ctx.network),
         ),
     )
 

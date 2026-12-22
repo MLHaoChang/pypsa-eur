@@ -921,17 +921,47 @@ describe('leverNote — an import cap on a connection the solve sizes (E8-11)', 
     leverCsvRows({ options: [o] } as Parameters<typeof leverCsvRows>[0])[0].at(-1)
 
   it('shows the solved size beside the cap, in the table and the CSV', () => {
-    const o = { ...row, size_note: 'builds 30 MW' }
-    expect(leverNote(o)).toBe('meets · builds 30 MW')
-    expect(leverNote({ ...o, meets_target: null })).toBe('builds 30 MW')
-    expect(note(o)).toBe('builds 30 MW')
+    const o = { ...row, solved_sizes_mw: { import: 29.999999 } }
+    expect(leverNote(o)).toBe('meets · solved size 30 MW')
+    expect(leverNote({ ...o, meets_target: false })).toBe('miss · solved size 30 MW')
+    expect(leverNote({ ...o, meets_target: null })).toBe('solved size 30 MW')
+    expect(note(o)).toBe('solved size 30 MW')
     expect(note(row)).toBe('')
+    expect(leverNote({ ...row, solved_sizes_mw: { A: 30, B: 20 } })).toBe('meets · solved sizes: “A” 30 MW, “B” 20 MW')
+  })
+
+  it('gives the solved size as a sentence after one', () => {
+    const o = { ...row, exceeds_pack_cap: true, solved_sizes_mw: { import: 30 } as Record<string, number>,
+      autonomy_note: "above the connection's current 40 MW rating: the pack does not permit this plan" }
+    const said = "Meets, but above the connection's current 40 MW rating: the pack does not permit this plan."
+    expect(leverNote(o)).toBe(`${said} Solved size: 30 MW.`)
+    expect(leverNote({ ...o, solved_sizes_mw: { A: 30, B: 20 } })).toBe(`${said} Solved sizes: “A” 30 MW, “B” 20 MW.`)
+    expect(note(o)).toBe(leverNote(o))
+  })
+
+  it('says a cap above the largest size has no effect, never that it is not permitted', () => {
+    const o = { ...row, exceeds_pack_cap: false, cap_without_effect_mw: { import: 62 } as Record<string, number> }
+    expect(leverNote(o)).toBe('meets · this cap has no effect: the connection may be 62 MW at most')
+    expect(note(o)).toBe('this cap has no effect: the connection may be 62 MW at most')
+    expect(leverNote({ ...o, solved_sizes_mw: { import: 30 } }))
+      .toBe('meets · this cap has no effect: the connection may be 62 MW at most · solved size 30 MW')
+    expect(leverNote({ ...o, cap_without_effect_mw: { A: 62, B: 20 } }))
+      .toBe('meets · this cap has no effect: “A” may be 62 MW and “B” may be 20 MW at most')
+  })
+
+  it('says that no import closes a connection and keeps its size', () => {
+    const o = { ...row, value: 0, solved_sizes_mw: { import: 40 } as Record<string, number> }
+    expect(leverNote(o)).toBe('meets · the connection is closed but keeps its size of 40 MW')
+    expect(note(o)).toBe('the connection is closed but keeps its size of 40 MW')
+    expect(leverNote({ ...o, solved_sizes_mw: { A: 30, B: 20 } }))
+      .toBe('meets · the connections are closed but keep their sizes: “A” 30 MW, “B” 20 MW')
+    expect(leverNote({ ...o, solved_sizes_mw: null })).toBe('meets')
   })
 
   it('says why a cap was not solved, ending in one full stop', () => {
     const o = { ...row, status: 'refused', meets_target: null, cost_at_target_eur: null,
-      refusal: 'the minimum size of import, 50 MW, is above this cap' }
-    expect(leverNote(o)).toBe('Not solved: the minimum size of import, 50 MW, is above this cap.')
+      refusal: 'the minimum size of “import” is 50 MW, above this cap' }
+    expect(leverNote(o)).toBe('Not solved: the minimum size of “import” is 50 MW, above this cap.')
     expect(leverNote({ ...o, refusal: 'Unset the margin.' })).toBe('Not solved: Unset the margin.')
     expect(note(o)).toBe(leverNote(o))
   })
@@ -1057,6 +1087,26 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       + 'one lever from the base, so its cost differs by what that change saves or adds.')
     expect(screen.getByTestId('eh-levers-same-cost').textContent)
       .toBe('Same cost at every duration: the study does not use the extra hours.')
+  })
+
+  it('warns on a refused import cap and on one not permitted, not on one without effect (E8-11)', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    const row = { kind: 'import_cap', value: 80, unit: 'MW', status: 'ok', cost_at_target_eur: 1, meets_target: true }
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue({
+      kind: 'import_cap',
+      options: [
+        { ...row, status: 'refused', refusal: 'the minimum size of “import” is 50 MW, above this cap' },
+        { ...row, exceeds_pack_cap: true },
+        { ...row, exceeds_pack_cap: false, cap_without_effect_mw: { import: 62 } },
+        row,
+      ],
+    } as never)
+    await openPanel()
+    await screen.findByTestId('eh-levers')
+    const warns = [0, 1, 2, 3].map(i => screen.getByTestId(`eh-lever-note-${i}`).className.includes('text-warn'))
+    expect(warns).toEqual([true, true, false, false])
   })
 
   it('shows no base line without a base cost, nor a tie line when costs differ', async () => {

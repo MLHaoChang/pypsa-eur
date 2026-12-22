@@ -3,7 +3,7 @@
 
 # E8-11 (B): the import-cap lever leaves an extendable import link's capital cost out of the compared cost
 
-Status: needs-triage
+Status: done (#3099)
 
 **What is wrong.** For a cap above 0, `services/adequacy/levers.py` `apply_lever_scenario("import_cap")` sets the import link's `p_nom` and `p_nom_max` to the cap and `p_nom_extendable` to False. PyPSA charges no capital cost for a fixed asset, so the connection's annual cost is missing from every option, by cap times unit cost. Larger caps look cheaper than they are.
 
@@ -47,3 +47,9 @@ The gatekeeper on a fixed link under a firm agreement with a connection fee, GK 
 | extendable, this branch | 73,840,000 | 65,528,000 | 57,216,000 |
 
 Same on both, so its own issue: E8-14.
+
+Changed after the reviews, 22 December 2026:
+
+- A cap of 0 MW is never refused. It closes the link through `p_max_pu` and keeps its size, so no minimum size, set capacity or size limit per period conflicts with it. The size it keeps is still paid for, and the row says so (GK A2 (12)). By hand, with a minimum size of 40 MW: 100 x 90 x 8,760 + 40 x 50,000 = 80,840,000 EUR a year; with the 40 MW entered as already there, 78,840,000.
+- Under a firm agreement without a fee, the 0 MW cap was also written as the largest size, below the minimum size, so that solve had no solution. A closed link that the solve sizes now has no limit on its size.
+- A cap above the largest size of every link the solve sizes is permitted and has no effect; the row says so. It read "the pack does not permit this plan" before. Beside a fixed link, that link's own size is the limit.

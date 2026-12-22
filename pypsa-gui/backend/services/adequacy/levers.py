@@ -170,20 +170,31 @@ def _refuse_cap_by_name(n, link: str, cap: float) -> None:
     from services.adequacy.energization import built_in_steps
 
     if built_in_steps(n, link):
-        raise LeverCapRefused(f"{link} has size limits per period, which one import cap does not replace")
+        raise LeverCapRefused(f"“{link}” has a size limit for each investment period, "
+                              "and one import cap can't replace them")
     for column, words in (("p_nom_min", "minimum size"), ("p_nom_set", "set capacity")):
         size = float(n.links.at[link, column]) if column in n.links.columns else math.nan
         if size > cap * (1 + 1e-9):
-            raise LeverCapRefused(f"the {words} of {link}, {size:g} MW, is above this cap")
+            raise LeverCapRefused(f"the {words} of “{link}” is {size:g} MW, above this cap")
 
 
-def _solved_size_note(n, links: list[str], cap: float) -> str | None:
-    """The size the solve gave each of ``links``, in words, where it is smaller than the cap; None else."""
+def _solved_sizes_mw(n, links: list[str], cap: float) -> dict[str, float] | None:
+    """The size the solve gave each of ``links``, where one is smaller than it may be under the cap, or has a size
+    though a cap of 0 closes it; None else."""
     built = {x: float(n.links.at[x, "p_nom_opt"]) for x in links}
-    if not any(size < cap * (1 - 1e-6) for size in built.values()):
-        return None
-    return "builds " + ", ".join(f"{size:.4g} MW" + (f" ({x})" if len(built) > 1 else "")
-                                 for x, size in built.items())
+    if cap <= 0:
+        return built if any(mw > 1e-3 for mw in built.values()) else None
+    if any(mw < min(cap, float(n.links.at[x, "p_nom_max"])) * (1 - 1e-6) for x, mw in built.items()):
+        return built
+    return None
+
+
+def _cap_without_effect_mw(largest: dict[str, float], fixed: list[str], cap: float) -> dict[str, float] | None:
+    """The ``largest`` size of each Link the solve sizes, where the cap is above them all; None else. No plan
+    exceeds them, so such a cap changes nothing, unless a ``fixed`` Link takes it as its size."""
+    if cap > 0 and largest and not fixed and all(mw < cap * (1 - 1e-9) for mw in largest.values()):
+        return dict(largest)
+    return None
 
 
 def _margin_refusal(n, cfg, links: list[str]) -> str | None:
@@ -194,8 +205,9 @@ def _margin_refusal(n, cfg, links: list[str]) -> str | None:
     named = facts.get("import_link_extendable")
     if not named:
         return None
-    return (f"the reserve margin counts only supply behind a connection of a fixed size, and the solve sizes "
-            f"{', '.join(named)}. Fix that size, or turn the reserve margin off")
+    return (f"the reserve margin needs a grid import of a fixed size, and the solve sizes "
+            f"{', '.join(f'“{x}”' for x in named)}. Give {'it' if len(named) == 1 else 'them'} a fixed size, "
+            "or turn the reserve margin off")
 
 
 def apply_lever_scenario(
@@ -236,7 +248,8 @@ def apply_lever_scenario(
         # of that part off the objective of every rung and of the base alike, whether it is there already or only a
         # start value, so no difference between them depends on which it is.
         sized = [name for name in links if _sized(n, name)]
-        for name in sized:
+        # A cap of 0 closes the Link and keeps its size (below), so no size rule stands against it.
+        for name in sized if cap > 0 else ():
             _refuse_cap_by_name(n, name, cap)
         snap = n.links.copy(deep=True)
         ts_snap: dict[str, object] = {}
@@ -262,9 +275,12 @@ def apply_lever_scenario(
             if "p_nom_extendable" in n.links.columns and name not in sized:
                 n.links.at[name, "p_nom_extendable"] = False
         # Edge Investment Case: a connection agreement re-applied inside the
-        # solve must not lift this planning limit (WP1.4 round 3 #3).
+        # solve must not lift this planning limit (WP1.4 round 3 #3). A closed
+        # Link the solve sizes has no limit on its size: the agreement would
+        # write 0 MW as its largest, below a minimum size.
         prior_limits = getattr(n, "_ic_link_limits", None)
-        n._ic_link_limits = {**(prior_limits or {}), **{name: cap for name in links}}
+        n._ic_link_limits = {**(prior_limits or {}),
+                              **{name: cap for name in links if cap > 0 or name not in sized}}
         def undo() -> None:
             n.links = snap
             if prior_limits is None:
@@ -366,7 +382,8 @@ def apply_lever_scenario(
 
 def _refused_option(kind: str, value: float, reason: str) -> dict[str, Any]:
     """The table row of a rung that was not solved, with its reason."""
-    return {"kind": kind, "value": value, "unit": "MW", "refusal": reason, "size_note": None,
+    return {"kind": kind, "value": value, "unit": "MW", "refusal": reason, "solved_sizes_mw": None,
+            "cap_without_effect_mw": None,
             "exceeds_pack_cap": None, "status": "refused", "condition": "refused", "cost_at_target_eur": None,
             "achieved_ens_mwh": None, "cap_mwh": None, "binding_metric": "ens", "meets_target": None,
             "firmness": "planning_limit_only", "autonomy_note": None, "applied": None, "ineffective": False,
@@ -426,17 +443,16 @@ def compare_lever_scenarios(
 
     # import_cap rungs above what the Links are rated for NOW (the pack's cap
     # / the physical connection) are plans the pack does not permit.
-    rated = None
+    # A Link the solve sizes stays within its largest size whatever the rung, so
+    # there a rung above it is permitted and only has no effect (E8-11).
+    rated, fixed, largest = None, [], {}
     if kind == "import_cap":
         links_now = [l for l in _import_link_ids(network)
                      if l in network.links.index]
-        if links_now:
-            # A Link the solve sizes is rated for its largest size.
-            limits = {l: float(network.links.at[l, "p_nom_max" if _sized(network, l) else "p_nom"])
-                      for l in links_now}
-            rated = max(limits.values())
-            rated_words = ("largest size, {:g} MW" if _sized(network, max(limits, key=limits.get))
-                           else "current {:g} MW rating")
+        fixed = [l for l in links_now if not _sized(network, l)]
+        largest = {l: float(network.links.at[l, "p_nom_max"]) for l in links_now if l not in fixed}
+        if fixed:
+            rated = max(float(network.links.at[l, "p_nom"]) for l in fixed)
     options: list[dict[str, Any]] = []
     solves_attempted = 0
     aborted = False
@@ -499,11 +515,11 @@ def compare_lever_scenarios(
                     )
             exceeds_pack_cap = None
             autonomy_note = mutation.get("autonomy_note")
-            if kind == "import_cap" and rated is not None:
-                exceeds_pack_cap = float(val) > rated + 1e-9
+            if kind == "import_cap" and (fixed or largest):
+                exceeds_pack_cap = rated is not None and float(val) > rated + 1e-9
                 if exceeds_pack_cap:
                     autonomy_note = (
-                        f"above the connection's {rated_words.format(rated)}"
+                        f"above the connection's current {rated:g} MW rating"
                         ": the pack does not permit this plan")
             if kind == "import_energy":
                 pack_cap = getattr(cfg, "import_energy_cap_mwh_per_year", None)
@@ -515,13 +531,13 @@ def compare_lever_scenarios(
                         "MWh/yr: the pack does not permit this plan")
             sized = list(mutation.get("sized_links") or [])
             ok = status in ("ok", "optimal")
-            size_note = _solved_size_note(nn, sized, val) if ok and val > 0 else None
             options.append({
                 "kind": kind,
                 "value": val,
                 "unit": mutation["unit"],
                 "refusal": None if ok else _margin_refusal(nn, cfg_i, sized),
-                "size_note": size_note,
+                "solved_sizes_mw": _solved_sizes_mw(nn, sized, val) if ok else None,
+                "cap_without_effect_mw": _cap_without_effect_mw(largest, fixed, val) if ok else None,
                 "exceeds_pack_cap": exceeds_pack_cap,
                 "status": status,
                 "condition": condition,

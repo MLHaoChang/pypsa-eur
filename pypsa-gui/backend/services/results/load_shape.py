@@ -219,13 +219,33 @@ def _import_limit(n, mask) -> np.ndarray | None:
     return import_limit(connection, int(np.count_nonzero(mask)))
 
 
+def _mw_words(*values: float) -> list[str]:
+    """Each value in MW with at most one decimal, more only where two different ones, or a small one and 0, would
+    read the same."""
+    apart = {0.0, *values}
+    for decimals in range(1, 10):
+        words = {v: f"{v:.{decimals}f}".rstrip("0").rstrip(".") for v in apart}
+        if len(set(words.values())) == len(apart):
+            break
+    return [words[v] for v in values]
+
+
 def _limit_words(limit: np.ndarray, cap: float | None) -> str:
+    """What the flagged hours of a week are held against: its import limits in MW, and the connection's size."""
+    def same(a: float, b: float) -> bool:
+        return abs(a - b) <= 1e-9 * max(a, b)
+
     lo, hi = float(limit.min()), float(limit.max())
-    if hi - lo > 1e-9 * max(hi, 1.0):
-        return f"grid import at the connection's limit in the hour, {lo:g} to {hi:g} MW"
-    if cap and abs(hi - cap) <= 1e-9 * cap:
-        return f"grid import at {cap:g} MW connection"
-    return f"grid import at the connection's limit, {hi:g} MW"
+    if not same(lo, hi):
+        lo_mw, hi_mw = _mw_words(lo, hi)
+        return f"grid import at the connection's limit, which varies from {lo_mw} to {hi_mw} MW this week"
+    if hi <= 0:
+        return "grid import at the connection's limit (0 MW all week, so no import)"
+    if not cap or same(hi, cap):
+        return f"grid import at {_mw_words(hi)[0]} MW connection"
+    hi_mw, cap_mw = _mw_words(hi, cap)
+    return (f"grid import at the connection's limit of {hi_mw} MW, "
+            f"{'below' if hi < cap else 'above'} its size of {cap_mw} MW")
 
 
 def _strip(s: dict[str, Any], sl=None) -> dict[str, Any]:

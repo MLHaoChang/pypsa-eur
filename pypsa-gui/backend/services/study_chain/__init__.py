@@ -55,6 +55,8 @@ class NetworkProbe:
     digests: frozenset = field(default=frozenset(), compare=False)
     #: The network has investment periods (``record.evaluate``'s ``staged``).
     staged: bool = field(default=False, compare=False)
+    #: It has one period and a connection schedule (``scheduled`` there).
+    scheduled: bool = field(default=False, compare=False)
 
     def matching(self, pinned: str) -> str | None:
         return (
@@ -107,18 +109,22 @@ def network_probe(name: str, registry_key: str) -> NetworkProbe:
 def context_probe(ctx) -> NetworkProbe:
     """``network_probe`` on a context already in hand (a study worker's
     pinned project); ``None`` reads as not open."""
+    from services.adequacy.energization import has_flat_schedule
     from services.period_utils import is_multi_period
     from services.provenance_graph import runs
 
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
     settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
-    staged = is_multi_period(ctx.network)
+    has = {
+        "staged": is_multi_period(ctx.network),
+        "scheduled": has_flat_schedule(ctx.network),
+    }
     if not settled:
-        return NetworkProbe(None, BUSY, staged=staged)
+        return NetworkProbe(None, BUSY, **has)
     if not fp:
-        return NetworkProbe(None, NO_FINGERPRINT, staged=staged)
-    return NetworkProbe(fp, None, digests, staged)
+        return NetworkProbe(None, NO_FINGERPRINT, **has)
+    return NetworkProbe(fp, None, digests, **has)
 
 
 def _resident(name: str, registry_key: str):
@@ -557,6 +563,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         store_problem=problem,
         basis=basis,
         staged=probe.staged,
+        scheduled=probe.scheduled,
     )
     if problem:
         problems = [problem]
@@ -576,6 +583,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
             "compared": probe.fingerprint is not None,
             "note": probe.note,
             **({"staged": True} if probe.staged else {}),
+            **({"scheduled": True} if probe.scheduled else {}),
         },
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
         "basis": _basis_view(project_dir, basis, basis_problem, basis_default, stored),
@@ -691,6 +699,7 @@ def record_stage(
     guard=None,
     also=None,
     by_period: Mapping | None = None,
+    schedule_counted: bool = False,
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
@@ -712,7 +721,9 @@ def record_stage(
     raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
     record land together or not at all). ``by_period`` is a staged network's
-    availability per investment period (``record.validate``)."""
+    availability per investment period (``record.validate``);
+    ``schedule_counted`` marks one that counted the connection schedule of a
+    network with one period (``record.SCHEDULE_KEY``)."""
     ledger_keys = list(ledger_keys)
     ledger, ledger_problem = _ledger(project_dir)
     if ledger is None and ledger_keys:
@@ -760,6 +771,7 @@ def record_stage(
             basis=basis,
             criteria=criteria,
             by_period=by_period,
+            schedule_counted=schedule_counted,
         )
         attempts.pop(stage, None)
 

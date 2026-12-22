@@ -611,6 +611,22 @@ def test_a_mix_figure_of_all_periods_at_once_is_not_shown(monkeypatch):
         (f,) = OR.mix_figures([{**fork(old), "state": state}])
         assert f["availability"]["value"] == 0.9861
     assert a["availability"] == {"value": None, "reason": M.ALL_PERIODS_FIGURE}
+    # E8-12: a flat design with a schedule, stored before the schedule counted.
+    counted = M._availability(_flat_import(1.0), 0.98)
+    assert "connection_schedule" not in M._availability(flat(), 0.98)
+    was = {"value": 0.994487, "meets_target": True}
+    forks = [
+        fork(was),
+        fork(counted),
+        fork(refused["result"]["figures"]["availability"]),
+    ]
+    for f in forks:
+        f["state"] = {"network": {"scheduled": True}}
+    g, h, i = OR.mix_figures(forks)
+    assert g["availability"] == {"value": None, "reason": M.SCHEDULE_FIGURE}
+    assert not g["meets_target"]
+    assert h["availability"]["value"] == pytest.approx(0.879769, abs=1e-6)
+    assert i["availability"]["reason"] == "no diagram"
     assert not a["meets_target"] and not a["judged_availability"]
     assert b["availability"]["value"] == 0.9628
     assert c["availability"]["value"] == 0.9861
