@@ -19,7 +19,7 @@ import pypsa  # noqa: F401 — resolves the `"pypsa.Network"` annotations below
 from services.solver.runtime import _safe_log
 
 
-def budget_coefficient(n, comp_class: str, name: str, discount_rate: float) -> tuple[float | None, bool]:
+def budget_coefficient(n, comp_class: str, name: str, discount_rate) -> tuple[float | None, bool]:
     """
     Upfront EUR per unit of capacity for the capex budget, and whether it was back-calculated from an
     annualised `capital_cost`. Runs inside the solve-time fill, where `capital_cost` has been scaled to the
@@ -57,6 +57,8 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
     unchanged when no budget is set, so the LP stays untouched for runs
     that don't need this.
     """
+    from services.solver.periodized_costs import rates_on
+
     budgets = getattr(cfg, "capex_budget_per_period", None) or {}
     if not budgets:
         return user_fn
@@ -143,7 +145,7 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
                 # capital_cost back-calculated to upfront and logged. Never an
                 # annualised figure used as if it were upfront.
                 for name in df.index[mask]:
-                    coef, derived = budget_coefficient(n, comp_class, name, cfg.discount_rate)
+                    coef, derived = budget_coefficient(n, comp_class, name, rates_on(n, cfg))
                     if coef is None or coef <= 0 or not math.isfinite(coef):
                         continue
                     if derived:

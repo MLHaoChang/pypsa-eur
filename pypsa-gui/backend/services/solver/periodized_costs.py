@@ -24,6 +24,7 @@ import threading
 import weakref
 from collections.abc import Callable
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -79,6 +80,68 @@ def rate_in_force(raw) -> float:
     if problem := discount_rate_problem(raw):
         raise ValueError(f"{problem} (got {raw})")
     return float(raw)
+
+
+#: `SolverConfig.annuity_rate_basis`: "real" annuitises at the real rate; "nominal" is the calculation before
+#: REAL-RATE-1 (the annuity at the nominal rate, inflation in the period weights only), kept for a stored config
+#: that has an inflation and names no basis (`stored_basis`).
+ANNUITY_RATE_BASES = ("real", "nominal")
+
+
+def real_rate(nominal: float, inflation: float) -> float:
+    """The real rate of a nominal one (Fisher): (1 + nominal) / (1 + inflation) - 1. Without inflation it is the
+    nominal rate itself, to the last bit."""
+    if inflation == 0:
+        return float(nominal)
+    return (1.0 + nominal) / (1.0 + inflation) - 1.0
+
+
+@dataclass(frozen=True)
+class Rates:
+    """The project's nominal discount rate and the inflation that makes a rate real for costs in constant money.
+    `inflation` is 0 on the "nominal" basis."""
+
+    nominal: float
+    inflation: float = 0.0
+
+    def real(self, own: float | None = None) -> float:
+        """The rate that annuitises an asset: its own nominal rate, else the project's, made real. ValueError,
+        naming both inputs, when the inflation leaves no usable rate: an annuity on constant-money costs has no
+        meaning below 0."""
+        nominal = self.nominal if own is None else own
+        if self.inflation == 0:
+            return float(nominal)
+        rate = real_rate(nominal, self.inflation) if self.inflation > -1 else float("nan")
+        problem = "it is below 0" if rate < 0 else discount_rate_problem(rate)
+        if problem:
+            raise ValueError(f"a discount rate of {nominal:g} with an inflation of {self.inflation:g} gives no "
+                             f"usable real rate ({problem})")
+        return rate
+
+
+def _cfg_value(cfg, key: str, default):
+    return cfg.get(key, default) if isinstance(cfg, dict) else getattr(cfg, key, default)
+
+
+def rates_in_force(cfg) -> Rates:
+    """The rates a solver config annuitises with; `cfg` is a `SolverConfig` or its stored dict."""
+    nominal = float(_cfg_value(cfg, "discount_rate", 0.07))
+    inflation = float(_cfg_value(cfg, "inflation_rate", 0.0) or 0.0)
+    basis = _cfg_value(cfg, "annuity_rate_basis", None) or stored_basis(cfg)
+    return Rates(nominal, inflation if basis == "real" else 0.0)
+
+
+def stored_basis(cfg) -> str:
+    """The basis of a stored config that names none: its figures were computed on the nominal rate, so with an
+    inflation it stays "nominal". Without one the two bases are the same rate."""
+    return "nominal" if _cfg_value(cfg, "inflation_rate", 0.0) else "real"
+
+
+def rates_on(n, cfg) -> Rates | float:
+    """What `effective_discount_rate` needs to read a rate off `n`: the project's rates, or, inside a fill (which
+    has made every stored rate real), the project's real rate."""
+    rates = rates_in_force(cfg)
+    return rates.real() if fom_is_scaled(n) else rates
 
 
 HOURS_PER_YEAR = 8760.0
@@ -246,8 +309,15 @@ def fill_periodized_cost_defaults(
     surface see the same scaled figure. The scaling is skipped when a fill is
     already active on this network (`fom_is_scaled`), so nested fills never
     compound it, and the revert restores the typed values exactly.
+
+    Costs are constant money and the stored rates are nominal, so the fill also
+    makes every `discount_rate` real for the block (`Rates.real`, REAL-RATE-1),
+    once, under the same marker: a nested fill only fills what is still blank,
+    with the real project rate.
     """
     undo: list[tuple[str, str, pd.Index, pd.Series]] = []
+    outermost = not fom_is_scaled(n)
+    rates = rates_in_force(cfg)
 
     # Composite assets (a battery's power and energy parts): re-derive the annual `capital_cost`, `fom_cost` and
     # `lifetime` with the discount rate in force, BEFORE the horizon scaling below scales the costs like any typed
@@ -257,7 +327,7 @@ def fill_periodized_cost_defaults(
     from services.asset_schema.derive import derive_composite, effective_discount_rate, has_parts, part_scales
     from services.asset_schema.schema import CLASS_ATTR, COMPOSITE
 
-    for comp_class in COMPOSITE:
+    for comp_class in COMPOSITE if outermost else ():
         df = getattr(n, CLASS_ATTR[comp_class], None)
         if df is None or df.empty:
             continue
@@ -269,7 +339,7 @@ def fill_periodized_cost_defaults(
         originals = {col: df.loc[idx, col].copy() for col in derived_cols}
         for name in rows:
             row = df.loc[name]
-            rate = effective_discount_rate(row.get("discount_rate"), cfg.discount_rate)
+            rate = effective_discount_rate(row.get("discount_rate"), rates)
             derived = derive_composite(
                 comp_class, row, scales=part_scales(comp_class, row), discount_rate=rate,
                 asset_lifetime=row.get("lifetime"),
@@ -283,7 +353,7 @@ def fill_periodized_cost_defaults(
     # Separate pass because the loop below skips every class without
     # `overnight_cost`.
     fom_scaled_here = False
-    if not fom_is_scaled(n):
+    if outermost:
         factor = fom_horizon_factor(n)
         if abs(factor - 1.0) > 1e-15:
             for comp_attr in ("generators", "storage_units", "stores", "links", "lines", "transformers"):
@@ -339,6 +409,8 @@ def fill_periodized_cost_defaults(
                 _unmark_fom_scaled(n)
 
     try:
+        if outermost and rates.inflation:
+            _make_stored_rates_real(n, rates, undo)
         _fill_overnight_defaults(n, cfg, undo, for_back_calculation=for_back_calculation)
     except BaseException:
         # Nothing downstream holds `revert` yet, so this is the only place
@@ -347,6 +419,20 @@ def fill_periodized_cost_defaults(
         raise
 
     return revert
+
+
+def _make_stored_rates_real(n, rates: Rates, undo: list) -> None:
+    """Every asset's own `discount_rate` made real, whatever it is priced by: the marker says so for all of them."""
+    for comp_attr in ("generators", "storage_units", "stores", "links", "lines", "transformers"):
+        df = getattr(n, comp_attr, None)
+        if df is None or df.empty or "discount_rate" not in df.columns:
+            continue
+        idx = df.index[df["discount_rate"].notna()]
+        if len(idx) == 0:
+            continue
+        original = df.loc[idx, "discount_rate"].copy()
+        undo.append((comp_attr, "discount_rate", idx, original))
+        df.loc[idx, "discount_rate"] = [rates.real(float(r)) for r in original]
 
 
 def _fill_overnight_defaults(n, cfg: "SolverConfig", undo: list, *, for_back_calculation: bool) -> None:
@@ -377,7 +463,7 @@ def _fill_overnight_defaults(n, cfg: "SolverConfig", undo: list, *, for_back_cal
             if missing_dr.any():
                 idx = df.index[missing_dr]
                 original = df.loc[idx, "discount_rate"].copy()
-                df.loc[idx, "discount_rate"] = cfg.discount_rate
+                df.loc[idx, "discount_rate"] = rates_in_force(cfg).real()
                 undo.append((comp_attr, "discount_rate", idx, original))
         if "lifetime" in df.columns:
             lt = df["lifetime"]
@@ -562,8 +648,8 @@ def _pv_factor_series(df, cfg: "SolverConfig", reference_year: float):
     """
     Per-asset present-value factor ``(1+r)^-(build_year - reference)``.
 
-    ``r`` is the per-asset ``discount_rate`` column (which the LP-time fill
-    populated from the global config for any blank entries). ``build_year``
+    ``r`` is the per-asset ``discount_rate`` column, real inside the fill (which
+    also populated any blank entries from the global config). ``build_year``
     falls back to the reference year so an asset without a build_year just
     contributes a PV factor of 1.0. Negative deltas (asset built before the
     reference) are clipped to 0 too — pre-reference investment is already
@@ -577,9 +663,9 @@ def _pv_factor_series(df, cfg: "SolverConfig", reference_year: float):
         bys = _pd.Series(reference_year, index=df.index, dtype=float)
     years_future = (bys - reference_year).clip(lower=0)
     if "discount_rate" in df.columns:
-        drs = df["discount_rate"].where(_np.isfinite(df["discount_rate"]), cfg.discount_rate)
+        drs = df["discount_rate"].where(_np.isfinite(df["discount_rate"]), rates_in_force(cfg).real())
     else:
-        drs = _pd.Series(cfg.discount_rate, index=df.index, dtype=float)
+        drs = _pd.Series(rates_in_force(cfg).real(), index=df.index, dtype=float)
     return (1.0 + drs) ** (-years_future)
 
 

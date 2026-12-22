@@ -226,6 +226,9 @@ def goal_free_config(cfg: Any) -> dict:
     return {k: v for k, v in d.items()
             if k not in GOAL_FIELDS and k not in NOT_LP_FIELDS
             and k not in LINKED_DAY_FIELDS
+            # The annuity's basis is an input only where it moves the rate: a config stored before it existed,
+            # and any config without an inflation, keeps its identity.
+            and not (k == "annuity_rate_basis" and (v != "real" or not d.get("inflation_rate")))
             and not (k in OFF_WHEN_FALSY and _off(v))
             and not (k in OFF_WHEN_NONE and v is None)}
 

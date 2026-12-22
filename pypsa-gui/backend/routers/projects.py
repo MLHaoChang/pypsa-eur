@@ -2215,6 +2215,8 @@ def _solver_config_from_dict(data: dict):
     for key, value in invalid_goal_fields(clean).items():
         logger.warning("solver_config: ignoring invalid %s=%r", key, value)
         clean[key] = None
+    from services.solver.periodized_costs import stored_basis
+    clean.setdefault("annuity_rate_basis", stored_basis(clean))
     return SolverConfig(**clean)
 
 

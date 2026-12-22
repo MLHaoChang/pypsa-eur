@@ -479,7 +479,7 @@ def agreement_hash(agreement, version: int | None = None) -> str | None:
 
 def apply_commercial_for_solve(n, commercial: dict | None, *, log=None,
                                solve_strategy: str = "full",
-                               multi_period: bool = False) -> Applied:
+                               multi_period: bool = False, inflation: float = 0.0) -> Applied:
     """Everything the commercial layer does to the network for ONE solve: PoC
     energy prices (WP1.3), then the connection agreement (WP1.4). Undo reverses
     both; commit (after a successful solve) persists the price frame and fee.
@@ -487,7 +487,7 @@ def apply_commercial_for_solve(n, commercial: dict | None, *, log=None,
     from services.commercial.lp_bindings import materialise_poc_prices
 
     prices = materialise_poc_prices(n, commercial, log=log, solve_strategy=solve_strategy,
-                                    multi_period=multi_period)
+                                    multi_period=multi_period, inflation=inflation)
     try:
         conn = apply_for_config(n, commercial, solve_strategy=solve_strategy,
                                 multi_period=multi_period)

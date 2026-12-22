@@ -2159,7 +2159,7 @@ def _ppa_dispatch_spec(n, cfg: CommercialConfig) -> dict[str, np.ndarray] | None
 
 def materialise_poc_prices(n, commercial: dict | CommercialConfig | None,
                            *, log=None, solve_strategy: str = "full",
-                           multi_period: bool = False) -> Applied:
+                           multi_period: bool = False, inflation: float = 0.0) -> Applied:
     """Apply PoC energy prices for one solve (see module docstring).
 
     Always returns an `Applied`: with no commercial config it mutates nothing,

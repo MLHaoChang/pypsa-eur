@@ -21,9 +21,9 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from services.asset_schema.derive import has_parts, number
+from services.asset_schema.derive import effective_discount_rate, has_parts, number
 from services.asset_schema.schema import CLASS_ATTR, composite_parts
-from services.solver.periodized_costs import _annuity
+from services.solver.periodized_costs import Rates, _annuity
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,7 @@ class UpfrontPart:
 
 
 def upfront_parts(n, component_class: str, name: str, *,
-                  discount_rate: float | None = None) -> list[UpfrontPart] | None:
+                  discount_rate: Rates | float | None = None) -> list[UpfrontPart] | None:
     df = getattr(n, CLASS_ATTR[component_class])
     row = df.loc[name]
     if has_parts(component_class, row):
@@ -57,10 +57,9 @@ def upfront_parts(n, component_class: str, name: str, *,
     capital = number(row.get("capital_cost"))
     if capital is None or capital == 0:
         return None
-    rate = number(row.get("discount_rate"))
-    rate = rate if rate is not None else discount_rate
-    if rate is None:
+    if discount_rate is None and number(row.get("discount_rate")) is None:
         return None
+    rate = effective_discount_rate(row.get("discount_rate"), discount_rate)
     finite_life = lifetime is not None and math.isfinite(lifetime)
     ann = _annuity(rate, lifetime) if finite_life else rate       # annuity(r, inf) = r
     if ann <= 0:
@@ -68,7 +67,7 @@ def upfront_parts(n, component_class: str, name: str, *,
     return [UpfrontPart("investment", capital / ann, lifetime, None, derived_from_capital_cost=True)]
 
 
-def upfront_per_unit(n, component_class: str, *, discount_rate: float | None = None) -> pd.Series:
+def upfront_per_unit(n, component_class: str, *, discount_rate: Rates | float | None = None) -> pd.Series:
     """Total upfront cost per unit of sizing variable, per asset; NaN where it is unknown."""
     df = getattr(n, CLASS_ATTR[component_class])
     values = {}
@@ -94,7 +93,7 @@ def _finite(v: float | None) -> float | None:
     return v if v is not None and math.isfinite(v) else None
 
 
-def asset_cost_rows(n, *, discount_rate: float | None = None, keep=None) -> list[dict]:
+def asset_cost_rows(n, *, discount_rate: Rates | float | None = None, keep=None) -> list[dict]:
     """Every asset of the investable classes with its upfront parts (Economics in Expert, plan
     2026-10-14-economics-in-expert.md): one row per asset, `parts` empty when it is not priced. Money is in
     EUR per unit of the sizing variable (`basis`); `capital_cost` and `fom_cost` are the asset's annual columns

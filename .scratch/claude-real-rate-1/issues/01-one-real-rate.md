@@ -1,6 +1,6 @@
 # 01: The sizing solve and the finance step use the same rate
 
-Status: needs-info; waiting for GK finance (2)'s plan verdict, no product code before it
+Status: claimed; both plan verdicts are GO WITH CONDITIONS, first code is WIP on `claude/real-rate-1`
 
 Owner decision REAL-RATE-1 (22 December 2026). Read on master `05ac647b`; nothing solved yet.
 
@@ -54,3 +54,32 @@ GK A2 (10) handed over; the PR goes to its successor.
 
 - Money year (branch `claude/money-year-2`): this PR goes first unless theirs is in review earlier. Overlap: `eh_ipp.py`, different rows. Their case figures for the hybrid plant are re-measured on top of this one.
 - Projects already created from a template: the owner's choice (notice with a button, correct on opening, or release note only) is with the coordinator.
+
+## Conditions of GK finance (2): GO WITH CONDITIONS, 22 December
+
+A. Terminal value stays out of this PR. Pin that it still uses the nominal rate and does not move for a fixed design; correct the wording "the LP's annuity" in `remaining_life_terms`. File the change as its own issue for an owner decision.
+B. `redundancy.py` leaves the asset's rate blank, so the project's applies; the annual cost it reports is the one the LP charges. The pack keeps its "real" label. Release note: redundancy figures change where the project's rate is not 7 %.
+C. A dispatch PPA is deflated from the case's base year: indexed price(P) / (1 + inflation)^(P - base year); a one-period model gets factor 1, state that limit. Only the LP coefficient is deflated; settlement and the finance step stay nominal. Check `commercial/cost_rows.py`.
+
+1. Guard the battery loop and the overnight fill against converting twice; test a nested fill and a report view inside a solve, with a battery and an asset with its own rate.
+2. The converted rate never reaches a project file. Show whether a save, export or fingerprint can read the network during the fill; pin it.
+3. `annuity_rate_basis` stays out of the solve's and the finance step's key (`assumptions_digest`) unless it is "real" with an inflation. Stored cases of all nine templates keep their keys.
+4. `wacc_gate` keeps separate legs for rate and inflation; inflation is checked with `auto_discount_periods` off too. The old "nominal" basis with an inflation never reads as consistent.
+5. A project on the old basis keeps its figures and its results name the mixed basis (a 25-year asset is charged 22 % too much at 7 % and 2 %).
+6. The converted rate is checked for the project and each asset and refused by name with both inputs; inflation above the rate is decided explicitly; setting the rate and setting the inflation refuse alike.
+7. After an edit, import or reference apply, a battery's stored annual cost equals what the LP charges.
+8. File an issue for the CO2 path in 2020 money (about 13 % too low for base year 2027) and name it beside the table.
+9. For each of the nine: template rules pass, limits and island rows hold, the grid study is compared before and after, every measured note and ledger figure is updated.
+10. Whoever merges second of this and MONEY-YEAR takes the other's result as "before".
+
+Owner's table also: sizes per purchase year, undiscounted investment, project NPV, IRR, equity NPV, the extra cost of keeping the old sizes at the real rate, and the solver tolerance beside each cost difference. Each new test of conditions 1 to 4 and 6 gets a mutant.
+
+GK finance's figures to compare with (EUR m undiscounted, shipped -> real): hydrogen staged 74.45 -> 131.45, extra cost 8.2; concentrator 60.0 -> 74.9; ammonia 56.0 -> 63.8; microgrid staged 29.49 -> 29.49; data centre staged 12.62 -> 12.71; hydrogen hub wind 28.3 -> 34.5 MW, solar 55.9 -> 44.8 MW; single-year microgrid and data centre unchanged; hybrid plant not run.
+
+## State of the code at hand-off (WIP, not reviewable)
+
+Design: `Rates(nominal, inflation).real(own)` in `periodized_costs.py`; `rates_in_force(cfg)` gives inflation 0 on the "nominal" basis; `rates_on(n, cfg)` is for code that may run inside a fill. `effective_discount_rate(own, Rates | float)`: `Rates` converts, a float is used as it is. A real rate below 0 is refused.
+
+Written: the fill (converts every stored rate once, under the existing scaling marker), PV factor, period weights, budget coefficient, diagnostics, `upfront_parts`, the config field, its loading rule and its fingerprint rule. `inflation` is passed as far as `materialise_poc_prices`, which does not use it yet.
+
+Not written: PPA deflation (`constant_money` in the test; keep the committed price frame nominal, because billing reads it, and store the deflator in `n.meta["ic_ppa"]` for `cost_rows.py`), `rate_legs` / `wacc_gate` / `LpBasis.annuity_rate_basis`, `redundancy.py`, the templates' `inflation_rate` and stored battery costs, and the callers that still pass a plain nominal float: `network_crud`, `ic_sensitivity`, `excel_workbook`, bundle import, `finance_case._assets`, asset-costs route, `campus_electrical_service._project_rate`, `statcom_cost`, `harness/edit_card.py`, `harness/system_cost_calculations.py`. Typed refusal of an unusable real rate on PUT and project load. Screen texts, release note, table.
