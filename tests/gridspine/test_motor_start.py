@@ -248,3 +248,9 @@ def test_direct_on_line_that_fits_by_default_is_named_without_an_article():
     options = _options({"motor_kw": 300.0, "i_start_pu": 20.0})
     text = ms.remedy_text(options, LIMIT, own_multiple=20.0)
     assert "With the default start current, direct on line would give 1.5 %, within the limit of 3 %." in text
+
+
+def test_only_the_method_in_use_with_its_own_multiple_carries_a_default_value():
+    assert not any("default_verdict" in o for o in _options())
+    by = {o["method"]: "default_verdict" in o for o in _options({"i_start_pu": 7.0})}
+    assert by == {"dol": True, "soft": False, "vfd": False}

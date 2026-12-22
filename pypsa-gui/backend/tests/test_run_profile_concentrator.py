@@ -439,8 +439,14 @@ def test_the_not_evaluated_reason_lists_at_most_five_units_and_keeps_the_side_of
     from services.adequacy import grid_readiness as gr
 
     def row(name, verdict, du, kw):
-        return {"id": f"motor_start:{name}", "verdict": verdict, "project_value": du, "limit": 3.0,
-                "note": "n", "motor_start": {"motor_kw": kw, "start_method": "vfd"}}
+        return {
+            "id": f"motor_start:{name}",
+            "verdict": verdict,
+            "project_value": du,
+            "limit": 3.0,
+            "note": "n",
+            "motor_start": {"motor_kw": kw, "start_method": "vfd"},
+        }
 
     rows = [row(f"u{i}", "unknown", None, None) for i in range(7)]
     rows += [row(f"m{i}", "pass", 2.96, 1000.0) for i in range(6)]
@@ -450,6 +456,14 @@ def test_the_not_evaluated_reason_lists_at_most_five_units_and_keeps_the_side_of
         "No motor data for u0, u1, u2, u3, u4 and 2 more. Voltage change within the limit of 3 %: "
         "m0 3.0 %, m1 3.0 %, m2 3.0 %, m3 3.0 %, m4 3.0 % and 1 more."
     )
+
+
+def test_a_motor_with_a_rating_but_no_start_method_is_not_called_without_motor_data(n0):
+    n = n0.copy()
+    n.links.loc["crusher", "motor_kw"] = 500.0
+    reason = RC.motor_start_of(_inputs(n)).reason
+    assert reason.startswith("No motor data for flotation, flotation_2035. ")
+    assert reason.endswith(" crusher: no input: Start method not set")
 
 
 def test_the_shipped_mills_pass_on_assumed_data_and_leave_harmonics_unknown(n0):
