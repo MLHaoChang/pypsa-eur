@@ -380,6 +380,15 @@ def test_equal_windows_tie_despite_rounding():
     assert cd.worst_window(np.zeros(8760), shed, 1666) == 0
 
 
+@pytest.mark.parametrize("more, start", [(0.5, 0), (2.0, 1)])
+@pytest.mark.parametrize("what", ["shed", "cost"])
+def test_the_tie_tolerance_scales_with_the_sums(what, more, start):
+    # Against 1,000,000 a difference of 0.5 is noise, one of 2 is not.
+    x = {"shed": np.zeros(2), "cost": np.zeros(2)}
+    x[what] = np.array([1e6, 1e6 + more])
+    assert cd.worst_window(x["shed"], x["cost"], 1) == start
+
+
 def test_a_windows_cost_is_compared_among_the_worst_shed_only():
     # The cost peak outside the worst-shed windows does not count, and a negative cost still ranks.
     shed = np.array([5.0, 0.0, 0.0, 5.0, 0.0])
