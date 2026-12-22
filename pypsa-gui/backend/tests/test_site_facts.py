@@ -409,6 +409,10 @@ def test_a_marked_bus_without_any_link_is_absent():
     assert _grids(n) == ["absent"]
 
 
+def test_a_link_from_the_marked_bus_to_itself_is_unknown():
+    assert "both marked" in S.read(None, _site(bus1="grid")).periods["all"].grid.reason
+
+
 def test_no_critical_mark_is_unknown_and_not_no():
     n = _site()
     assert [f.critical for f in S.read(None, n).loads] == [None]
