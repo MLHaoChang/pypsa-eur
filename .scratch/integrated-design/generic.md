@@ -5,6 +5,8 @@
 
 Owner decision GENERIC-1, 22 December 2026. Master 05ac647b. Paths are under `pypsa-gui/backend/` unless they start with `gridspine/` or `frontend/`. Found by searching template names and data-centre words, then reading the lines; nothing was run. The chat tools' texts and the reports were searched, not read in full.
 
+Issue: `issues/02-g-one-engine.md`.
+
 ## In short
 
 - **The engines are mostly generic already.** Adequacy simulation, coupling and sizing loops, reliability goal, control strategy, campus file, load flow, finance: no template name in them.

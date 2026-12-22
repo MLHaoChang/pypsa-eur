@@ -1,0 +1,47 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# 07 P4: load flow of the outage states in the reliability figure
+
+Status: needs-info; waits for 05, P3 and GridSpine 02
+Size: L, plan first
+Review: GK A2, GK GridSpine, second pass
+Blocked by: 05, `../../reliability-network/issues/02`, GridSpine 02; `03` for sites with switches
+
+**Goal:** The final figure counts load lost because a line, cable or transformer is out, overloaded or out of its voltage band.
+
+**Files:** `services/adequacy/network_states.py` (new).
+
+## Conditions
+
+1. Method and conditions I1 to I13: `../branch-outages.md`. N1 to N14: `../../reliability-network/handoff.md`; where they differ, I1 to I13 hold.
+2. Equal units on one bus count as one kind; that is exact.
+3. The full check runs from the cheapest set upwards until one passes. The run estimates its time first.
+4. Second pass P4: busbar and switchgear faults, a breaker that fails to open and planned branch outages each get a state with a probability, or a named line "not counted".
+5. Each physical branch is counted in one place only (N9), shown on a small network by hand.
+6. Histories are drawn in steps, more where a branch has an effect.
+7. Projects without island data: owner question, before the PR.
+
+## Tests, each with a mutant that fails it
+
+- Two generators, two batteries, three branches against the exact chain.
+- RBTS with sourced data; limits switched off turns the test red.
+- Ten branches, one rare and critical: found or at the upper end.
+- A project without a campus file gives byte-identical figures.
+- Run time and memory: 19 branches, one full year, one staged project, cuts included.
+
+## Templates (ALL-TEMPLATES-1)
+
+The PR carries this table with *works* (test), *does not apply* (reason) or *missing* (issue).
+
+| Template | Expected here |
+|---|---|
+| Data centre | works; grid-out hours by island load flow |
+| Data centre, staged | works, per period |
+| Microgrid | works, island in every hour |
+| Microgrid, staged | works, per period |
+| Hybrid plant | no island data; no transformer in the draft |
+| Hydrogen | works once the island loop settles |
+| Hydrogen, staged | as single, per period |
+| Ammonia, staged | no island data |
+| Concentrator, staged | no island data |

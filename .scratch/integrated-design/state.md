@@ -63,7 +63,7 @@ Run on 22 December: own solve, draft with the shipped island data, transformer s
 
 ## Wrong or unsourced figures found on the way
 
-- **Decided (OUTAGE-DATA-1):** both unsourced values below are replaced by published ones.
+- **Decided (OUTAGE-DATA-1):** both unsourced values below are replaced by published ones. The library's transformer row is only half sourced: 0.0062 failures a year is IEEE 493, the 336 h repair time is marked assumed in `bop.py`.
 - **The data centre's transformer.** The template gives `site_transformer` an unavailability of 0.005 and 72 h (43.8 h/yr). The library row, from IEEE 493, gives 0.0062 failures a year and 336 h (2.1 h/yr), 21 times less. I found no source for the template's value in its ledger. It decides the whole result: with it P0 finds 62 h/yr today and never less than 44 h/yr with generators and batteries.
 - So the 16.4 h/yr above, and the upgrade table in `packages.md`, leave out the transformer. They are figures for the supply only.
 - `gridspine/handoff/campus_bundle.py` writes the IT load model for every load of every campus (`generic.md`, G2).

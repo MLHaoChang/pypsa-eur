@@ -3,6 +3,8 @@
 
 # Reliability with the internal network
 
+**Part of `../integrated-design/spec.md` since 22 December 2026; where they differ, that one holds.** Out of date here: section 1 and section 6 (branch outages now run inside the simulation, `../integrated-design/branch-outages.md`), S7 (replaced by the search, issue 08), the times under Measured.
+
 Status: plan, in review (GK A2, GK GridSpine, UX, second pass). No engine code before the verdicts and before E4-01 to E4-04 are on master.
 Decision: RELIABILITY-NETWORK-1, 22 December 2026, with the owner's correction of the same day.
 

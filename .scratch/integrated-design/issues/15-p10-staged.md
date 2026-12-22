@@ -1,0 +1,41 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# 15 P10: several purchase years
+
+Status: needs-info; waits for 05, 06
+Size: M
+Review: GK A2
+Blocked by: 05, 06; beside 08
+
+**Goal:** The search decides what to buy and when.
+
+**Files:** `services/integrated_design/stages.py` (new), called by `search.py` and `design_reliability.py`.
+
+## Conditions
+
+1. The goal holds in every period.
+2. A battery fades; dispatch and reliability see the faded one.
+3. Costs per purchase year; investment is reported per year and as one figure whose basis (discounted or not) is named.
+4. The number of sets grows with the periods: measure, then set the limit of issue 08.
+5. The baseline of a template that ships below its load comes from a solve.
+
+## Tests, each with a mutant that fails it
+
+- Three periods, two units, against brute force.
+
+## Templates (ALL-TEMPLATES-1)
+
+The PR carries this table with *works* (test), *does not apply* (reason) or *missing* (issue).
+
+| Template | Expected here |
+|---|---|
+| Data centre | does not apply: one period |
+| Data centre, staged | works |
+| Microgrid | does not apply: one period |
+| Microgrid, staged | works; baseline from a solve |
+| Hybrid plant | does not apply: one period |
+| Hydrogen | does not apply: one period |
+| Hydrogen, staged | with 16; baseline from a solve |
+| Ammonia, staged | with 16; baseline from a solve |
+| Concentrator, staged | works for load |

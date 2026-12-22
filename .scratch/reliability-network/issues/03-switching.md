@@ -3,7 +3,7 @@
 
 # 03 Switching in an outage state (package P3b, used by P4)
 
-Status: needs-triage; conditions agreed, waits for issue 02 and the switch data
+Status: needs-info; conditions agreed, waits for issue 02 and the switch data
 Size: M
 Review: GK GridSpine, GK A2
 Waits for: issue 02 (P3), the switch data ("Switches in the electrical model")

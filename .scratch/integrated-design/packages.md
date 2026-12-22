@@ -66,6 +66,8 @@ Approved by the coordinator on 22 December 2026, changed the same day for ALL-TE
 
 ## Packages
 
+One issue per package in `issues/`, spec in `spec.md`. Where a row below differs from its issue, the issue holds.
+
 | # | Package | Main files (new files in **bold**) | Needs | Review |
 |---|---|---|---|---|
 | **P0** | **First slice**, below. Fixes the shared records, for all site types | **`services/integrated_design/`** `contracts.py`, `flow.py`; `study_chain/record.py` | - | GK A, GK B, UX |
