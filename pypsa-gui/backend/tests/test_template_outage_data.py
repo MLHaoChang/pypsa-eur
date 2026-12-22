@@ -148,6 +148,12 @@ def test_the_feeder_row_s_figures_follow_from_the_library():
     assert breaker.failure_rate_per_year * breaker.mttr_hours == pytest.approx(
         0.30, abs=5e-3
     )
+    # The range: the same table's median repair, 35.0 h.
+    median = cable.failure_rate_per_year * 35.0 + 0.02
+    assert f"{median:.1f}" == "0.7"
+    assert "median of 35.0 h would give about 0.7 h/yr" in (
+        _rows("eh_microgrid")["hospital_feeder_mttr"]["note"]
+    )
     # The microgrid's goal is 3 h/yr: met at 1.5 km, missed at 1.6 km.
     hours = [bop.unavailability(*bop.cable_feeder(km)) * HOURS for km in (1.5, 1.6)]
     assert hours[0] < 3.0 < hours[1]
@@ -314,7 +320,7 @@ def test_other_rows_keep_their_digits():
     "tid, item, text",
     [
         ("eh_datacenter", "site_transformer_mttr", "1,178.5 h"),
-        ("eh_microgrid", "hospital_feeder_mttr", "93.4506 h"),
+        ("eh_microgrid", "hospital_feeder_mttr", "93.45 h"),
         ("eh_datacenter", "grid_import_mttr", "509.2 h"),
     ],
 )

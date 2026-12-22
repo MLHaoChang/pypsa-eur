@@ -200,7 +200,7 @@ def hospital_feeder_outage(length_km: float = HOSPITAL_FEEDER_KM) -> tuple[float
     from services.adequacy.bop import cable_feeder, unavailability
 
     rate, repair = cable_feeder(length_km)
-    return round(unavailability(rate, repair), 9), round(repair, 4)
+    return round(unavailability(rate, repair), 9), round(repair, 2)
 
 
 def _link_outage_rows(link: str, name: str, mark: str, outage: tuple[float, float], section: str,
@@ -293,7 +293,8 @@ def _hospital_feeder_ledger() -> list[dict]:
         f"Assumed from survey averages: {HOSPITAL_FEEDER_KM:g} km of buried cable (one failure in 49.4 years per km, "
         "95.5 h each) and two terminations (one in 3,300 years each, 25 h), together "
         f"{rate * 8760:.2f} h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal "
-        "of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about "
+        "of 3 h/yr is missed above about 1.5 km. The 95.5 h is an average; the same table's median of 35.0 h would "
+        "give about 0.7 h/yr. The feeder's breakers are not counted; each would add about "
         "0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): "
         "IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.")
 
