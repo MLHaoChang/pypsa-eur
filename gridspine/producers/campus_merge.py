@@ -58,7 +58,7 @@ import copy
 import math
 from dataclasses import dataclass
 
-from gridspine.ingest.campus import build_campus
+from gridspine.ingest.campus import build_campus, campus_f_hz
 from gridspine.producers.campus import (
     _SERIES,
     GENSET_PF,
@@ -956,7 +956,7 @@ def follow_solve(
     """
     try:
         new = draft_campus(
-            n, island=island, f_hz=mine.get("f_hz", 50), layout=layout
+            n, island=island, f_hz=campus_f_hz(mine), layout=layout
         ).spec["campus"]
     except ContractError as exc:
         if not by_hand:

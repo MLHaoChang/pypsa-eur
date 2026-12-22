@@ -167,9 +167,7 @@ def read_record(project) -> tuple[dict | None, bool]:
 
 
 def _write_record(d, campus, names, by_hand) -> None:
-    text = json.dumps(
-        {"campus": campus, **dict.fromkeys(NAMES, {}), **names, "by_hand": by_hand}
-    )
+    text = json.dumps({"campus": campus, **names, "by_hand": by_hand})
     atomic_write_text(d / RECORD_FILE, text)
 
 

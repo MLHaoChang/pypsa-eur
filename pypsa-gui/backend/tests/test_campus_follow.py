@@ -185,6 +185,12 @@ def test_the_file_before_its_first_update_is_kept_once(ext_hub):  # noqa: F811
     assert cf.write(ext_hub, plan(ext_hub)) and backup.read_text() == before
 
 
+def test_a_first_run_that_changes_nothing_makes_no_backup(ext_hub):  # noqa: F811
+    record_of(ext_hub).unlink()
+    assert cf.write(ext_hub, plan(ext_hub)) and record_of(ext_hub).exists()
+    assert not (ce.campus_dir(ext_hub) / cf.BACKUP_FILE).exists()
+
+
 def test_an_update_with_a_record_makes_no_backup(ext_hub):  # noqa: F811
     _resolve(ext_hub, bess=20.0)
     assert cf.write(ext_hub, plan(ext_hub))
@@ -206,6 +212,24 @@ def test_an_edit_between_the_plan_and_the_write_wins(ext_hub):  # noqa: F811
     )
 
 
+def test_a_campus_file_removed_before_the_write_stays_away(ext_hub):  # noqa: F811
+    _resolve(ext_hub, bess=20.0)
+    p = plan(ext_hub)
+    file_of(ext_hub).unlink()
+    assert cf.write(ext_hub, p) is False and not file_of(ext_hub).exists()
+
+
+def test_a_layout_that_cannot_be_read_is_refused_in_its_own_words(ext_hub, monkeypatch):  # noqa: F811
+    from services import dc_layout
+
+    def broken(project):
+        raise dc_layout.DcLayoutError("no such layout")
+
+    monkeypatch.setattr(ce, "project_layout", broken)
+    with pytest.raises(cf.FollowRefused, match="^no such layout$"):
+        plan(ext_hub)
+
+
 def test_a_changed_layout_asks_for_a_new_draft(ext_hub):  # noqa: F811
     (ce.campus_dir(ext_hub) / ce.LAYOUT_DRAFTED_FILE).write_text(
         json.dumps({"sha256": "0" * 64})
@@ -214,6 +238,19 @@ def test_a_changed_layout_asks_for_a_new_draft(ext_hub):  # noqa: F811
         cf.FollowRefused,
         match="layout of the project changed.*Draft the campus file again",
     ):
+        plan(ext_hub)
+
+
+def unmarked(project):
+    """The project no longer says where it meets the grid, so it cannot be drafted."""
+    n = _ext_network(bess=20.0)
+    n.buses["eh_poc"] = False
+    n.export_to_netcdf(str(project_registry.project_dir(project) / "network.nc"))
+
+
+def test_a_drafted_file_of_a_project_that_cannot_be_drafted_is_refused(ext_hub):  # noqa: F811
+    unmarked(ext_hub)
+    with pytest.raises(cf.FollowRefused, match="must mark exactly one"):
         plan(ext_hub)
 
 
@@ -233,9 +270,7 @@ def by_hand(project):
 
 def test_a_hand_written_file_runs_whatever_the_project_is(ext_hub):  # noqa: F811
     by_hand(ext_hub)
-    n = _ext_network(bess=20.0)
-    n.buses["eh_poc"] = False
-    n.export_to_netcdf(str(project_registry.project_dir(ext_hub) / "network.nc"))
+    unmarked(ext_hub)
     text = file_of(ext_hub).read_text()
     ce.run(ext_hub, SETTINGS)
     assert file_of(ext_hub).read_text() == text and not record_of(ext_hub).exists()
@@ -245,6 +280,14 @@ def test_a_hand_written_file_runs_whatever_the_project_is(ext_hub):  # noqa: F81
         "The campus file was not compared with the latest solve: the project must mark exactly one"
     )
     assert told[0].endswith(". The grid checks used it as it is.") and lines[0]["check"]
+
+
+def test_a_file_that_is_not_compared_keeps_its_record(ext_hub):  # noqa: F811
+    by_hand(ext_hub)
+    assert cf.write(ext_hub, plan(ext_hub))
+    unmarked(ext_hub)
+    p, (record, _) = plan(ext_hub), cf.read_record(ext_hub)
+    assert p.names == {k: record[k] for k in cf.NAMES} and p.record == record["campus"]
 
 
 def test_a_layout_does_not_stop_a_file_that_never_was_a_draft(ext_hub, monkeypatch):  # noqa: F811
@@ -427,6 +470,7 @@ def _campus_added(project):
 @pytest.mark.parametrize("changes, words", [
     ([], None),
     ([{"unit": "BESS", "field": "p_mw", "kept": 20.0, "solve": 10.0}], None),
+    ([{"unit": "BESS", "field": "p_mw", "kept": 20.0, "solve": 20.0}], None),
     ([{"unit": "BESS", "field": "p_mw", "from": 10.0, "to": 20.0}], None),
     ([{"unit": "BESS", "field": "p_mw", "kept": 12.0, "solve": 20.0}],
      "The checks used your size from the campus file. “BESS” is 12 MW, and the latest solve built 20 MW. That can be "
@@ -455,6 +499,20 @@ def test_the_trial_names_five_kept_sizes_and_counts_the_rest(n, words):
     )
     assert text.count("“G") == 5
     assert words in text if words else "more unit" not in text
+
+
+def test_the_trial_lists_the_units_the_solve_moved_and_nothing_else():
+    sizes = [note("updated", field=f, old=1.0, new=2.0) for f in ("p_mw", "s_mva", "e_mwh")]
+    others = [
+        note("added", "cables"), note("updated", "transformers", field="sn_mva", old=1.0, new=2.0),
+        note("updated", field="kind", old="pv", new="wind"), note("kept", field="kind", old="pv", new="wind"),
+        *out_of_file(G=3.0), note("removed"),
+    ]  # fmt: skip
+    assert [x["field"] for x in cf._changes(sizes + others, set())] == [
+        "p_mw", "s_mva", "e_mwh",
+    ]  # fmt: skip
+    assert cf._changes([note("added")], set()) == [{"unit": "G", "added": True}]
+    assert cf._loads({"campus": {}}) == set()
 
 
 def hub_with(project, *gensets, bus="mv"):
@@ -524,6 +582,12 @@ def test_a_unit_an_older_project_was_given_is_left_out_once_the_user_removes_it(
 def out_of_file(**sizes):
     return [{"what": "left_out", "section": "units", "id": x, "name": x, "field": "p_mw", "from": None, "to": mw}
             for x, mw in sizes.items()]  # fmt: skip
+
+
+def test_five_elements_left_out_are_named_once():
+    line = cf._left_out(out_of_file(**dict.fromkeys("abcde", 1.0)))
+    assert "leave out “a” (1 MW), “b” (1 MW)" in line["text"]
+    assert line["text"].count("“e”") == 1 and "5 units" not in line["text"]
 
 
 def test_the_line_of_what_is_left_out_names_the_five_largest_and_adds_up_a_split_unit():
@@ -734,6 +798,16 @@ def test_a_value_that_is_not_there_and_a_switch_are_told_in_words():
     assert "is no in the campus file. The latest solve gives yes." in line["text"]
 
 
+def test_two_values_get_the_digits_it_takes_to_tell_them_apart():
+    def told(a, b, field="p_mw"):
+        (line,) = told_by([note("updated", field=field, old=a, new=b)])
+        return line["text"].split("“g” ")[1]
+
+    assert told(12.34567, 20.0) == "from 12.35 MW to 20 MW."
+    assert told(10.0001, 10.0002) == "from 10.0001 MW to 10.0002 MW."
+    assert told(1.0, 2.0, "some_field") == "some field from 1 to 2."
+
+
 def test_a_kind_is_told_in_the_apps_words():
     from services.equipment_schedule import KIND_LABELS
 
@@ -758,6 +832,9 @@ def test_an_unreadable_record_is_told_also_when_nothing_changed():
         "the campus file was used."
     )
     assert told_by([], no_record=True, changed=False) == []
+    apart = {**note("not_compared", "pcc"), "to": "no solve."}
+    (line,) = told_by([apart], no_record=True, unreadable=True, changed=False)
+    assert line["kind"] == "not_compared"
 
 
 @pytest.mark.parametrize("refusal, words", [
