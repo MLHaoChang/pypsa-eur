@@ -835,40 +835,61 @@ def _p_ref(campus, pcc: pd.DataFrame):
     return peak, "peak |import| over every hour of the prepared periods"
 
 
+def _size_context(spec, req):
+    """What every hour of ``size_campus`` shares; built once per worker (``parallel.ordered_map``)."""
+    return build_campus(spec), req
+
+
+def _size_hour(context, item) -> dict:
+    """One hour of ``size_campus``: its rows of the per-hour tables, its flows and its reactive correction."""
+    campus, req = context
+    period, hour, rows = item
+    cases = solve_cases(campus, rows)
+    out = {"at": (period, hour), "trafo": [], "bus": [], "pcc": [], "q": [], "line": [], "cap": [],
+           # the sizing reads the transformers alone; the other tables of an hour are not kept twice
+           "flows": {c: dataclasses.replace(f, bus=None, line=None, series_cap=None) for c, f in cases.items()}}
+    for case, f in cases.items():
+        key = {"period": period, "hour": hour, "case": case}
+        out["pcc"].append({**key, "converged": f.converged, "p_mw": f.pcc_p_mw, "q_mvar": f.pcc_q_mvar,
+                           "losses_mw": f.losses_mw})
+        out["trafo"] += [{**key, **r} for r in f.trafo.to_dict("records")]
+        out["bus"] += [{**key, **r} for r in f.bus.to_dict("records")]
+        out["line"] += [{**key, "cable": r["cable"], "i_ka": r["i_ka"]} for r in f.line.to_dict("records")]
+        out["cap"] += [{**key, **r} for r in f.series_cap.to_dict("records")]
+    r = out["reactive"] = reactive_need(campus, rows, req)
+    out["q"].append({"period": period, "hour": hour, "converged": r.converged, "q0_mvar": r.q0_mvar,
+                     "q_final_mvar": r.q_final_mvar, "q_inverters_mvar": r.q_inverters_mvar,
+                     "q_comp_mvar": r.q_comp_mvar, "compliant_without": r.compliant_without})
+    return out
+
+
 def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
-                pf: float | None = None, profile_dirs=()) -> dict:
-    """Solve the selected hours, size the transformers, and correct each hour
-    into the PCC reactive band. Writes the per-hour tables, the two sizing
+                pf: float | None = None, profile_dirs=(), workers=1, should_stop=None) -> dict:
+    """Solve every hour of the run (not only the ranked ones, which are picked
+    by their MW: E9-01), size the transformers, and correct each hour into the
+    PCC reactive band. The hours run over ``workers`` processes, and
+    ``should_stop()`` is asked between them (``parallel.Stopped``, nothing
+    written). Writes the per-hour tables, the two sizing
     tables and the requirement. Returns ``{"transformers", "compensation",
     "requirement"}``. ``profile`` may name a project profile in
     ``profile_dirs``; its unconfirmed limits reach the report as
     ``extracted``."""
+    from gridspine.static import parallel
+
     run_dir = Path(run_dir)
     code = load_grid_code(profile, extra_dirs=profile_dirs)
     hourly, pcc = campus_tables(run_dir)
-    selection = selected_hours(run_dir)
     campus = load_run_campus(run_dir)
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
-    flows, reactive, trafo_rows, bus_rows, pcc_rows, q_rows, line_rows = {}, {}, [], [], [], [], []
-    cap_rows = []
-    for period, hour in selection[["period", "hour"]].itertuples(index=False):
-        period, hour = int(period), int(hour)
-        rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
-        cases = solve_cases(campus, rows)
-        flows[(period, hour)] = cases
-        for case, f in cases.items():
-            key = {"period": period, "hour": hour, "case": case}
-            pcc_rows.append({**key, "converged": f.converged, "p_mw": f.pcc_p_mw, "q_mvar": f.pcc_q_mvar,
-                             "losses_mw": f.losses_mw})
-            trafo_rows += [{**key, **r} for r in f.trafo.to_dict("records")]
-            bus_rows += [{**key, **r} for r in f.bus.to_dict("records")]
-            line_rows += [{**key, "cable": r["cable"], "i_ka": r["i_ka"]} for r in f.line.to_dict("records")]
-            cap_rows += [{**key, **r} for r in f.series_cap.to_dict("records")]
-        r = reactive_need(campus, rows, req)
-        reactive[(period, hour)] = r
-        q_rows.append({"period": period, "hour": hour, "converged": r.converged, "q0_mvar": r.q0_mvar,
-                       "q_final_mvar": r.q_final_mvar, "q_inverters_mvar": r.q_inverters_mvar,
-                       "q_comp_mvar": r.q_comp_mvar, "compliant_without": r.compliant_without})
+    by_hour = {(int(p), int(h)): rows for (p, h), rows in hourly.groupby(["period", "hour"])}
+    parts = parallel.ordered_map(_size_hour, [(*key, by_hour[key]) for key in sorted(by_hour)], _size_context,
+                                 (yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text()), req),
+                                 n_workers=workers, should_stop=should_stop)
+    _record_workers(run_dir, "size", parallel.used(workers, len(by_hour)))
+    flows = {part["at"]: part["flows"] for part in parts}
+    reactive = {part["at"]: part["reactive"] for part in parts}
+    trafo_rows, bus_rows, pcc_rows, q_rows, line_rows, cap_rows = (
+        [r for part in parts for r in part[k]] for k in ("trafo", "bus", "pcc", "q", "line", "cap"))
     require_solved(pd.DataFrame(pcc_rows))  # before anything is written
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
