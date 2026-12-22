@@ -238,3 +238,55 @@ def test_a_lineage_step_onto_the_same_folder_keeps_the_chat(tmp_path):
     )
     text = (tmp_path / "chat.jsonl").read_text(encoding="utf-8")
     assert text == CHAT["chat.jsonl"]
+
+
+@pytest.fixture
+def assistant(world, client):
+    """The assistant's tools, acting as the project's owner."""
+    from services import chat_tools
+
+    previous = chat_tools.acting_user_id()
+    chat_tools.set_acting_user(client.get("/api/auth/me").json()["id"])
+    yield chat_tools
+    chat_tools.set_acting_user(previous)
+
+
+@pytest.mark.parametrize("force", [True, False])
+def test_the_assistants_save_after_an_import_drops_a_chat_only_with_force(
+    world, client, assistant, force
+):
+    target = _overwritten(client, world)
+    assert client.post("/api/network/reset").status_code == 200
+    bus = client.post("/api/network/buses", json={"name": "B1"})
+    assert bus.status_code in (200, 201), bus.text
+    assistant.save_project("overwritten", force=force)
+    left = {n: (target / n).read_text() for n in CHAT if (target / n).exists()}
+    assert left == ({} if force else dict.fromkeys(CHAT, OLD))
+
+
+def test_the_assistant_is_told_that_force_replaces_the_chat():
+    from harness.catalogue import TOOLS
+
+    tool = next(t for t in TOOLS if t["name"] == "save_project")
+    assert "replaces that project's chat history" in tool["description"]
+
+
+@pytest.mark.parametrize("how", ["bundle", "template"])
+def test_a_bundle_or_template_never_lands_on_an_existing_project(world, client, how):
+    """Both only create: a taken name is refused and its folder is untouched."""
+    bundle = client.get(f"/api/projects/{source_name(world)}/bundle")
+    assert bundle.status_code == 200, bundle.text
+    target = _overwritten(client, world)
+    before = _disk(target)
+    if how == "bundle":
+        made = client.post(
+            "/api/projects/import_bundle",
+            params={"name": "overwritten"},
+            files={"file": ("p.pypsaproj.zip", bundle.content)},
+        )
+    else:
+        made = client.post(
+            "/api/projects/from_template/eh_microgrid", params={"name": "overwritten"}
+        )
+    assert made.status_code == 409, made.text
+    assert _disk(target) == before

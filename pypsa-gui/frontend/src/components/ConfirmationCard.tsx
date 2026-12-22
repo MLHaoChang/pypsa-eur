@@ -134,7 +134,9 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>) => string
   save_project: (a) => {
     const n = _str(a.name)
     const base = n ? `Save the project ${n}` : 'Save the project'
-    return a.force === true ? `${base}, overwriting the saved version` : base
+    if (a.force !== true) return base
+    // `force` also replaces the chat of a project that is not the open one (CHAT-COPY-1).
+    return `${base}, overwriting the saved version and, unless it is the open project, its chat history`
   },
   // P26 gate B2: every destructive and execution tool names its target
   // (BE/services/chat_tools_schema.py safety tiers), because the raw call is
