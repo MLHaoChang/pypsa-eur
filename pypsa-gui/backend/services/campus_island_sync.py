@@ -22,6 +22,7 @@ import hashlib
 import json
 import logging
 import math
+import pathlib
 from collections.abc import Iterator
 
 import yaml
@@ -48,6 +49,23 @@ _NO_FIT = "do not fit the campus file"
 
 class NotSolved(ContractError):
     """The project has no solved network, so nothing can be drawn from its settings."""
+
+
+class Unreadable(ContractError):
+    """The campus file or the network file is damaged; the message says which."""
+
+
+def _campus_spec(path: pathlib.Path) -> dict:
+    """The parsed campus file, its units each a block."""
+    try:
+        spec = yaml.safe_load(path.read_text())
+        if all(isinstance(unit, dict) for unit in spec["campus"]["units"].values()):
+            return spec
+    except (yaml.YAMLError, ValueError, KeyError, TypeError) as exc:
+        log.warning("the campus file was not read: %s", exc)
+    except (AttributeError, RecursionError, OSError) as exc:
+        log.warning("the campus file was not read: %s", type(exc).__name__)
+    raise Unreadable("the campus file cannot be read")
 
 
 def note(what: str, field: str | None, settings, campus) -> dict:
@@ -435,7 +453,10 @@ def requirement_differences(differences: list[dict]) -> dict[str, tuple]:
 def _record(project) -> dict:
     from services import campus_electrical_service as ce
 
-    path = ce.campus_dir(project) / SYNC_FILE
+    return _read_record(ce.campus_dir(project) / SYNC_FILE)
+
+
+def _read_record(path: pathlib.Path) -> dict:
     try:
         return _checked_record(json.loads(path.read_text()))
     except (OSError, ValueError, RecursionError):
@@ -496,9 +517,31 @@ def _checked_note(x) -> dict | None:
 def keep_record(project, record: dict) -> None:
     """Write (or, empty, remove) the notes."""
     from services import campus_electrical_service as ce
+
+    _write_record(ce.campus_dir(project) / SYNC_FILE, record)
+
+
+def follow_apply(path: pathlib.Path, old_text: str | None, new_text: str) -> None:
+    """An apply wrote the same values into the settings and the campus file: the record at ``path`` follows,
+    or the next edit would take them for hand edits (``base``) or name a value that is gone (the notes)."""
+    record = _read_record(path)
+    if not record.get("notes"):
+        return
+    new = json.loads(new_text)
+    if isinstance(record.get("base"), dict):
+        for p, after, _ in differing(new, json.loads(old_text) if old_text else None):
+            _put(record["base"], p, after)
+    record["notes"] = [
+        y
+        for x in record["notes"]
+        for y in (_restated([x], new) if "field" in x else [x])
+    ]
+    _write_record(path, record)
+
+
+def _write_record(path: pathlib.Path, record: dict) -> None:
     from services.atomic_io import atomic_write_text
 
-    path = ce.campus_dir(project) / SYNC_FILE
     if record.get("notes"):
         atomic_write_text(path, json.dumps(record, indent=2))
     else:
@@ -513,8 +556,12 @@ def _network_and_layout(project):
         path = ce._network(project)
     except HTTPException as exc:
         raise NotSolved("the project has no saved network") from exc
-    with ce._netcdf_lock():
-        n = ce.cs.load_solved_network(path)
+    try:
+        with ce._netcdf_lock():
+            n = ce.cs.load_solved_network(path)
+    except (RuntimeError, OSError) as exc:  # what netCDF raises for a damaged file
+        log.warning("the network was not read: %s", exc)
+        raise Unreadable("the project's network file cannot be read") from exc
     if not ce.cs.is_solved(n):
         raise NotSolved("the project is not solved")
     return n, ce.project_layout(project)
@@ -532,14 +579,15 @@ def carry_over(project, old: dict | None, new: dict) -> tuple[str | None, dict |
         return None, {}
     record = _record(project)
     base = record.get("base", old)
-    if base == new:
-        return None, {} if "base" in record else None
+    if base == new and "base" not in record:
+        return None, None
+    earlier = _restated([x for x in record.get("notes", []) if "field" in x], new)
     try:
-        spec = yaml.safe_load(path.read_text())
+        spec = _campus_spec(path)
         n, layout = _network_and_layout(project)
-        before, refused = draw(n, None if base is None else validate(base), layout)
-        after, refused_now = draw(n, validate(new), layout)
-        refused |= refused_now
+        # A unit refused before and not now has no block in ``before``: the campus file takes it if it has none.
+        before, _ = draw(n, None if base is None else validate(base), layout)
+        after, refused = draw(n, validate(new), layout)
         merged, kept = merge_campus(
             before, after, spec["campus"], left_out=frozenset(refused)
         )
@@ -551,11 +599,12 @@ def carry_over(project, old: dict | None, new: dict) -> tuple[str | None, dict |
         text = "The last change of the island settings did not reach the campus file"
         if isinstance(exc, NotSolved):
             text += " because the project is not solved. Solve it, then save the island settings again."
+        elif isinstance(exc, Unreadable):
+            text += f": {exc}."
         else:
             log.warning("the island settings were not carried over: %s", exc)
             text += f": the new values {_NO_FIT}."
-        return None, {"notes": [reason(text)], "base": base}
-    earlier = [x for x in record.get("notes", []) if "field" in x]
+        return None, {"notes": [*earlier, reason(text)], "base": base}
     whole = {x["unit"] for x in kept if x.get("field") is None and "field" in x}
     named = {(x["unit"], x["field"]) for x in [*kept, *earlier] if "field" in x}
     notes = [
@@ -568,7 +617,41 @@ def carry_over(project, old: dict | None, new: dict) -> tuple[str | None, dict |
         reason(f"The settings of “{name}” did not reach the campus file: {why}.", name)
         for name, why in refused.items()
     ]
+    if refused:
+        return text, {"notes": notes, "base": _base_without(refused, base, new, after)}
     return text, {"notes": notes}
+
+
+def _base_without(refused: dict, base: dict | None, new: dict, after: dict) -> dict:
+    """The settings the campus file follows after an edit that left out the ``refused`` units: the new ones,
+    with those units as they were. ``after``: what was drawn without them. Its ride-through storage is
+    written out, since a list left to the default would hold them again."""
+    out, before = copy.deepcopy(new), (base or {}).get("units") or {}
+    for name in refused:
+        out["units"].pop(name, None)
+        if name in before:
+            out["units"][name] = copy.deepcopy(before[name])
+    if out.get("requirements"):
+        held = (after.get("island") or {}).get("ride_through_storage") or []
+        out["requirements"]["ride_through_storage"] = [
+            after["units"][uid]["pypsa_name"] for uid in held
+        ]
+    return out
+
+
+def _restated(notes: list[dict], settings: dict) -> list[dict]:
+    """The notes on a value, each with what ``settings`` (raw) hold for it now."""
+    held, out = dict(_leaves(settings)), []
+    for x in notes:
+        if x["field"] is not None:
+            head = (
+                (REQUIREMENTS,) if x["unit"] == REQUIREMENTS else ("units", x["unit"])
+            )
+            path = (*head, *x["field"].split("."))
+            if path in held:
+                x = {**x, "settings": plain(held[path])}
+        out.append(x)
+    return out
 
 
 def notes(project) -> list[dict]:
@@ -580,9 +663,7 @@ def notes(project) -> list[dict]:
     if not kept:
         return []
     try:
-        campus = yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())[
-            "campus"
-        ]
+        campus = _campus_spec(ce.campus_dir(project) / ce.CAMPUS_FILE)["campus"]
         held: dict[str, list[dict]] = {
             REQUIREMENTS: [dict(_leaves(campus.get("island") or {}))]
         }
@@ -590,7 +671,7 @@ def notes(project) -> list[dict]:
             held.setdefault(str(unit.get("pypsa_name")), []).append(
                 dict(_leaves(_unit_block(unit) or {}))
             )
-    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError):
+    except (Unreadable, TypeError, AttributeError):
         return kept
     out = []
     for x in kept:

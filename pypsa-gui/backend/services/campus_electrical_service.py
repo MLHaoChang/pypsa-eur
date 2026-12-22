@@ -1974,7 +1974,7 @@ def draft(project, overwrite: bool = False) -> dict:
     from services import dc_layout
 
     d = campus_dir(project)
-    with _lock(_island_paths(project)[0]):       # an edit of the island settings writes the campus file too
+    with campus_file_lock(project):
         text, skipped, layout = _planned_draft(project, overwrite)
         _write_campus(project, text)
         (d / NOTES_FILE).write_text(json.dumps(skipped))
@@ -1992,9 +1992,15 @@ def save_campus(project, text: str) -> dict:
     """Validate the description by building it, then keep it."""
     require_capacity_expansion(project)
     check_campus_text(text)
-    with _lock(_island_paths(project)[0]):       # an edit of the island settings writes this file too
+    with campus_file_lock(project):
         _write_campus(project, text)
     return {"campus_yaml": text}
+
+
+def campus_file_lock(project):
+    """Held by every writer of the campus file: an edit of the island settings writes it too, and reads it
+    first. Not re-entrant."""
+    return _lock(_island_paths(project)[0])
 
 
 def check_campus_text(text: str) -> dict:

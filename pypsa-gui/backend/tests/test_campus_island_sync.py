@@ -556,3 +556,150 @@ def test_the_requirements_are_compared_when_the_units_cannot_be(project):
     found = sync.compare_at_run(n, config, campus, layout)
     assert "were not compared" in found[0]["reason"]
     assert sync.requirement_differences(found) == {ROCOF: (9.0, held)} and held != 9.0
+
+
+def test_a_campus_save_during_an_island_save_waits_and_is_kept(project, monkeypatch):
+    import threading
+
+    campus = _campus(project)
+    unit = next(u for u in campus["units"].values() if u.get("pypsa_name") == "g")
+    unit["s_mva"]["value"] = 77.0
+    text = yaml.safe_dump({"campus": campus}, sort_keys=False)
+    second = threading.Thread(target=ce.save_campus, args=(project, text))
+    real, waited = sync._network_and_layout, []
+
+    def network(*args):
+        second.start()
+        second.join(1.0)
+        waited.append(second.is_alive())
+        return real(*args)
+
+    monkeypatch.setattr(sync, "_network_and_layout", network)
+    ce.save_island(project, _settings(bess={"droop_pct": _a(5.0)}))
+    second.join(30)
+    assert waited == [True] and not second.is_alive()
+    assert _unit(project, "g")["s_mva"]["value"] == 77.0
+
+
+@pytest.mark.parametrize(
+    "text", ["campus: [", "campus: {units: null}", "campus: {units: [1]}", "[" * 5000]
+)
+def test_a_broken_campus_file_does_not_block_the_island_save(project, text):
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    path.write_text(text)
+    ce.save_island(project, _settings(bess={"droop_pct": _a(5.0)}))
+    assert path.read_text() == text
+    held = json.loads(ce._island_paths(project)[0].read_text())
+    assert held["units"]["bess"]["droop_pct"]["value"] == 5.0
+    why = "did not reach the campus file: the campus file cannot be read."
+    assert _notes(project)[0]["reason"].endswith(why)
+
+
+def _apply(project, value):
+    """An apply: the same droop into both files, by the one writer the applies share."""
+    from services.campus_island_tuning import write_island_files
+
+    sidecar, study = ce._island_paths(project)
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    old, spec = sidecar.read_text(), yaml.safe_load(path.read_text())
+    cfg = json.loads(old)
+    cfg["units"]["bess"]["droop_pct"] = _a(value)
+    for unit in spec["campus"]["units"].values():
+        if unit.get("pypsa_name") == "bess":
+            unit["island"]["droop_pct"] = _a(value)
+    write_island_files(sidecar, path, study, old, json.dumps(cfg), yaml.safe_dump(spec))
+
+
+def test_an_edit_after_an_apply_is_not_taken_for_a_hand_edit(project):
+    nc = project_registry.project_dir(project) / "network.nc"
+    data = nc.read_bytes()
+    nc.unlink()
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 5.0}}})
+    assert "reason" in _notes(project)[0]
+    nc.write_bytes(data)
+    _apply(project, 3.0)
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 4.5}}})
+    assert _unit(project)["island"]["droop_pct"]["value"] == 4.5
+    assert _notes(project) == []
+
+
+def test_an_apply_ends_the_note_on_the_value_it_writes(project):
+    _hand_unit(project, "droop_pct", 3.0)
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 5.0}}})
+    assert len(_notes(project)) == 1
+    _apply(project, 4.5)
+    assert _notes(project) == []
+
+
+def test_a_unit_the_draft_refuses_keeps_its_block(project):
+    campus = _campus(project)
+    uid = next(k for k, u in campus["units"].items() if u.get("pypsa_name") == "bess")
+    new = copy.deepcopy(campus)
+    del new["units"][uid]["island"]
+    out, notes = sync.merge_campus(campus, new, campus, left_out=frozenset({"bess"}))
+    assert (out, notes) == (campus, [])
+    out, _ = sync.merge_campus(campus, new, campus)
+    assert "island" not in out["units"][uid]
+
+
+def test_a_damaged_network_does_not_block_the_island_save(project, monkeypatch):
+    def damaged(path):
+        raise RuntimeError("NetCDF: HDF error")
+
+    monkeypatch.setattr(ce.cs, "load_solved_network", damaged)
+    ce.save_island(project, _settings(bess={"droop_pct": _a(5.0)}))
+    why = "campus file: the project's network file cannot be read."
+    assert _notes(project)[0]["reason"].endswith(why)
+
+
+def test_a_unit_refused_once_follows_again(project):
+    good = _settings()["units"]
+    cfg = _settings()
+    cfg["units"]["bess"] = copy.deepcopy(good["g"])
+    ce.save_island(project, cfg)
+    assert _notes(project)[0]["unit"] == "bess"
+    assert _unit(project)["island"]["droop_pct"]["value"] == 4.0
+    for droop in (5.0, 6.0):
+        ce.save_island(project, _settings(bess={"droop_pct": _a(droop)}))
+        assert _unit(project)["island"]["droop_pct"]["value"] == droop
+        assert _notes(project) == []
+    assert _campus(project)["island"] == _drafted_needs(project)
+
+
+def _drafted_needs(project):
+    """What a new draft from the settings of now holds for the requirements."""
+    text, _ = ce.planned_draft(project, True)
+    return yaml.safe_load(text)["campus"]["island"]
+
+
+def test_a_named_hand_edit_survives_a_failed_transfer(project):
+    _hand_unit(project, "droop_pct", 3.0)
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 5.0}}})
+    nc = project_registry.project_dir(project) / "network.nc"
+    data = nc.read_bytes()
+    nc.unlink()
+    ce.patch_island(project, {"units": {"bess": {"q_droop_pct": 6.0}}})
+    named = {"unit": "bess", "field": "droop_pct", "settings": 5.0, "campus": 3.0}
+    assert named in _notes(project) and len(_notes(project)) == 2
+    nc.write_bytes(data)
+    ce.patch_island(project, {"units": {"bess": {"q_droop_pct": 7.0}}})
+    assert _notes(project) == [named]
+    assert _unit(project)["island"]["q_droop_pct"]["value"] == 7.0
+
+
+def test_a_unit_renamed_by_hand_still_follows(project):
+    def rename(campus):
+        uid = next(
+            k for k, u in campus["units"].items() if u.get("pypsa_name") == "bess"
+        )
+        campus["units"]["MY_BATTERY"] = campus["units"].pop(uid)
+        needs = campus["island"]
+        for field in ("ride_through_storage",):
+            if needs.get(field):
+                needs[field] = ["MY_BATTERY" if x == uid else x for x in needs[field]]
+
+    _hand_edit(project, rename)
+    ce.save_island(project, _settings(bess={"droop_pct": _a(5.0)}))
+    held = _campus(project)["units"]["MY_BATTERY"]
+    assert held["island"]["droop_pct"]["value"] == 5.0
+    assert _notes(project) == []

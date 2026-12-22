@@ -182,6 +182,14 @@ def _split_words(split: dict) -> str:
 
 
 def refresh_ratings(project) -> list[dict]:
+    """``_refresh_ratings`` under the campus file's lock, so an edit saved meanwhile is not written over."""
+    from services import campus_electrical_service as ce
+
+    with ce.campus_file_lock(project):
+        return _refresh_ratings(project)
+
+
+def _refresh_ratings(project) -> list[dict]:
     """Bring the campus file's unit sizes up to the re-solved hub: re-draft
     in memory (with the project's DC 14 layout, as ``planned_draft`` does),
     copy each unit's ``RATING_FIELDS`` by ``pypsa_name``, and add the units
@@ -243,7 +251,9 @@ def refresh_ratings(project) -> list[dict]:
             campus["units"][new_id] = unit
             changed.append({"unit": new_id, "added": True})
     if changed:
-        ce.save_campus(project, yaml.safe_dump(spec, sort_keys=False))
+        text = yaml.safe_dump(spec, sort_keys=False)
+        ce.check_campus_text(text)
+        ce._write_campus(project, text)
     return changed
 
 

@@ -386,7 +386,7 @@ function CampusFileSection({ name, state, onChange }: {
         <div data-testid="campus-island-notes" className="text-[11.5px] text-warn mb-2">
           {islandDiffer.length > 0 && <>
             The island settings and the campus file hold different values. Set each to the same value in both and run the
-            study again. Until then, a frequency check is not judged where its limit differs:
+            study again. Until then, a frequency or relay check is not judged where its limit differs:
             <ul className="list-disc ml-5">
               {islandDiffer.slice(0, NOTES_SHOWN).map(t => <li key={t}>{t}</li>)}
               {islandDiffer.length > NOTES_SHOWN && <li>and {islandDiffer.length - NOTES_SHOWN} more</li>}
