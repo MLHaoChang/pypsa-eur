@@ -519,3 +519,74 @@ def test_without_a_goal_the_range_still_counts_the_outage():
     inputs = _inputs([_unit()])
     out = R.against_goal(_simulate(inputs, 500, seed=22), inputs, None, seed=22)
     assert out["lole_ci"][1] >= Q * 8760 * 0.9
+
+
+@pytest.mark.parametrize(
+    "drawn, said",
+    [
+        (1.0, "about 1 of the 500 runs holds one"),
+        (5.6, "about 5.6 of the 500 runs hold one"),
+        (1e-6, "about 0.01 of"),
+    ],
+)
+def test_the_reason_says_how_many_runs_hold_one(drawn, said):
+    line = {
+        "name": "x",
+        "expected_draws": drawn,
+        "draws_needed": 2000,
+        "upper_h_per_year": 1.0,
+    }
+    text = R.rare_text([line], 500, 2000)
+    assert said in text and "2,000 runs would show" in text and "An outage of" in text
+    two = R.rare_text([line, {**line, "name": "y"}], 500, 2000)
+    assert "Outages of “x” and “y” are so rare" in two and "hold one" in two
+
+
+def test_the_energy_line_is_the_load_at_risk():
+    inputs = _inputs([_unit()], weight=2.0)
+    [line] = R.rare_outages(inputs, 500)
+    # 168 steps of weight 2 with 4 MW.
+    assert line.hours[0] == pytest.approx(Q * 336)
+    assert line.mwh[0] == pytest.approx(Q * 336 * 4)
+    out = R.raise_upper_end({**_simulate(inputs, 500, seed=22)}, [line], inputs)
+    assert out["eue_ci"][1] == pytest.approx(Q * 336 * 4)
+
+
+def test_a_pockets_expected_joint_outages_follow_the_period_with_the_fewest():
+    feeders = (("a", 0.2, 8.0), ("b", 0.1, 20.0))
+    load = np.concatenate([np.ones(24), np.zeros(24), np.r_[1.0, np.zeros(23)]])
+    steps = np.tile([1.0, 2.0], 36)
+    inputs = SimpleNamespace(
+        pockets=(SimpleNamespace(name="p", feeders=feeders, load=load),),
+        periods=((0, 0, 24), (1, 24, 48), (2, 48, 72)),
+        step_h=steps,
+    )
+    # The second period never cuts it off; the third has load at its first step only.
+    assert R.expected_pocket_outages(inputs, 500)["p"] == pytest.approx(500 * 0.02)
+    inputs.periods = ((0, 0, 24),)
+    want = 500 * R._joint_chance(feeders, np.ones(24), steps[:24])
+    assert R.expected_pocket_outages(inputs, 500)["p"] == pytest.approx(want)
+
+
+def test_the_second_of_two_areas_is_the_one_forced():
+    area = lambda name: Z.GridArea(  # noqa: E731
+        grid=_inputs([_unit(name)]),
+        import_idx=(),
+        firm_import_mw=np.zeros(168),
+        delivery_ratio=np.ones(168),
+    )
+    hub, areas = R._with_certain(_inputs([]), (area("a"), area("b")), ("grid", 1, 0))
+    marked = [getattr(a.grid.units[0], "certain_outage", False) for a in areas]
+    assert marked == [False, True] and [a.grid.units[0].name for a in areas] == [
+        "a",
+        "b",
+    ]
+
+
+def test_a_loop_stops_simulating_once_the_goal_holds(monkeypatch):
+    # The connection's plain line, 24.4 h, is within a goal of 30 h.
+    inputs = _inputs([_unit()], storage=(_store(),))
+    res = _simulate(inputs, 500, seed=22)
+    monkeypatch.setattr(mc, "mc_adequacy", None)
+    out = R.against_goal(res, inputs, 30.0, seed=22)
+    assert out["lole_ci"][1] == pytest.approx(24.4385, abs=1e-3)
