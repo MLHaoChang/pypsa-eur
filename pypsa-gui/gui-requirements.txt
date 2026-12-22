@@ -146,6 +146,10 @@ h11==0.16.0          # L4 live fetch wire (`services/library/live_fetch.py`,
                      # and ssl, unguarded. Already in the bundle under httpx;
                      # pinned because the fetcher imports it by name (GK B
                      # (104) B2). Without it the fetch core fails to import.
+anyio==4.13.0        # chat turns' own places (`harness/turn_pool.py`),
+                     # unguarded: without it the app does not start. Already in
+                     # the bundle under starlette; pinned because the pool
+                     # imports it by name. From pixi.lock.
 certifi==2026.5.20   # L4 live fetch wire: the CA bundle TLS verifies against,
                      # unguarded. Already in the bundle under httpx; pinned
                      # because the fetcher imports it by name. From pixi.lock.
