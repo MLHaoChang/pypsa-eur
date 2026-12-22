@@ -520,8 +520,8 @@ def test_left_out_feeders_are_named_with_their_hours():
     exact, limit = pocket("e", h=2.0, known="exact"), pocket("l", h=2.0, known="at_most")
     for left_out, ends in [
         ([exact], "is higher. The energy hub study counts them."),
-        ([limit], "can be higher. The energy hub study takes them into account in its verdict."),
-        ([exact, limit], "is higher. The energy hub study takes them into account in its verdict."),
+        ([limit], "can be higher. The energy hub study's verdict takes them into account."),
+        ([exact, limit], "is higher. The energy hub study's verdict takes them into account."),
         ([pocket("c")], "can be higher. The energy hub study does not certify the goal while they are not known."),
         ([limit, pocket("c")], "can be higher. The energy hub study does not certify the goal while some of these hours are not known."),
     ]:  # fmt: skip

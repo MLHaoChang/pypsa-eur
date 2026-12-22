@@ -186,6 +186,14 @@ _HOURS = {
 }
 
 
+def _study(known: set[str]) -> str:
+    """What the hub study does with feeders whose hours are ``known`` this way."""
+    if "no" in known:
+        hours = "they" if known == {"no"} else "some of these hours"
+        return f" does not certify the goal while {hours} are not known"
+    return " counts them" if known == {"exact"} else "'s verdict takes them into account"
+
+
 def _feeders(left_out: list[dict]) -> list[dict]:
     """The feeders of loads that must stay on, with the hours the study adds for
     them (``critical_feeders.left_out_feeders``)."""
@@ -206,16 +214,7 @@ def _feeders(left_out: list[dict]) -> list[dict]:
     # Hours that are a limit, or not known, may be none; exact ones never are.
     known = {e["known"] for e in left_out}
     is_ = "is" if "exact" in known else "can be"
-    study = (
-        "does not certify the goal while they are not known"
-        if known == {"no"}
-        else "does not certify the goal while some of these hours are not known"
-        if "no" in known
-        else "counts them"
-        if known == {"exact"}
-        else "takes them into account in its verdict"
-    )
-    real = f"The real shortfall {is_} higher. The energy hub study {study}."
+    real = f"The real shortfall {is_} higher. The energy hub study{_study(known)}."
     return [
         _statement(
             "feeder_not_counted",
