@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8-23: one campus of e8_campus_joint.py again: the least-cost run alone, and the
 flows of the cheapest design solved directly.
 

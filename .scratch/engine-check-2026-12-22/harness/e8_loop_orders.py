@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8, loops after each other: the two reliability loops in both orders, each keeping its result.
 
 Copy to pypsa-gui/backend/tests/test_zz_orders.py, set PYTHONPATH also to this harness folder, run pytest -s.

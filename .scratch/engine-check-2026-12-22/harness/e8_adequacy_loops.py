@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 import json, os, dataclasses, time, copy
 import numpy as np, pandas as pd, pypsa, pytest, threading
 OUT=os.environ['E8_OUT']

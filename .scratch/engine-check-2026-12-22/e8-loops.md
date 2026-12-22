@@ -185,3 +185,38 @@ Question: which hand-offs fall back to the last saved solve when this plan has n
 | Investment baseline, tornado, sizing loop | Fix the size and then solve again, which rewrites it; read, not run |
 | Backup fleet cost (`dc_backup.fleet_mw`) | Reads the solved size of fixed units too, so E8-28 reaches it; read, not run |
 
+## Asked by the coordinator: the shipped templates
+
+Each template solved through the app, drafted, then bought with the default library, 20 % margin and N-1 (`harness/e8_templates.py`). EUR per year.
+
+| Template | Least cost | Joint optimisation | Bank |
+|---|---|---|---|
+| eh_datacenter | 612,071 | same | none |
+| eh_datacenter_staged | 649,992 | same | none |
+| eh_h2_hub | 603,097 | same | none |
+| eh_h2_hub_staged | 726,806 | same | none |
+| eh_ammonia_staged | 603,097 | same | none |
+| eh_microgrid | 55,950 | same | none |
+| eh_microgrid_staged | 74,087 | same | none |
+| eh_ipp_hybrid | 247,417, grid cable not met | error (E8-27) | none |
+| the same on #3120 | 185,563 | same | none |
+| eh_concentrator_staged, first period | 117,750, grid transformer not met | error (E8-27) | none |
+| the same on #3127 | 235,752 | same | none |
+
+A stricter power factor at the grid connection (loads as drafted, 0.98). The hybrid and the concentrator were not run:
+
+| Limit | What changes | Cost of the 20 % margin on the bank |
+|---|---|---|
+| 0.98 | eh_datacenter_staged: 10 Mvar bank, 665,739 | 2,672 (5 Mvar without the margin) |
+| 0.99 | eh_datacenter: 5 Mvar bank, 625,147; staged: 10 Mvar, 665,739 | none, the next size is the same |
+
+The power factor of the loads (least cost only):
+
+| Template | Grid limit | IT 0.98, others 0.95 | All 0.95 |
+|---|---|---|---|
+| eh_datacenter | grid code | 612,071, no bank | 612,071, no bank |
+| eh_datacenter | 0.98 | 612,071, no bank | 627,818, 10 Mvar |
+| eh_datacenter_staged | grid code | 649,992, no bank | 649,992, no bank |
+| eh_datacenter_staged | 0.98 | 665,739, 10 Mvar | 671,082, 20 Mvar |
+
+eh_microgrid, eh_microgrid_staged, eh_h2_hub and eh_ammonia_staged have no IT load. With all loads at 0.95 they buy the same as today, at both limits.

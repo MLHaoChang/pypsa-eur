@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8-31: the run cost shown after a reliability loop has kept its plan.
 
 Copy to pypsa-gui/backend/tests/test_zz_kept.py, harness folder on PYTHONPATH, run pytest -s.

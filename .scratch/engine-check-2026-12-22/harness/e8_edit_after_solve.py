@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8-28: a fixed size edited after a solve, read by the reliability engines.
 
 Copy to pypsa-gui/backend/tests/test_zz_edit.py and run pytest -s there.

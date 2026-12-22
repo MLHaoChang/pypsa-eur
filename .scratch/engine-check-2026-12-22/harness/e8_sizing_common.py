@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 import sys,logging,copy; logging.disable(50)
 sys.path.insert(0,'/home/user/pypsa-eur/pypsa-gui/backend/tests')
 import test_sizing_loop_runner as T

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 # independent: exact capacity-outage enumeration (2-state units, stationary), merit-order LP solved by hand
 import itertools
 def lole(units,load=100.,peak=130.,hrs=23):

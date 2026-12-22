@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8-29: the firm floor of a mix scenario on a project that was solved before.
 
   python e8_mix_floor.py     (pypsa-gui/backend and repo root on PYTHONPATH)

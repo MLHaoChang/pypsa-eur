@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8, loops after each other: solve, trade-off study, apply a design, read, solve again.
 
 Copy to pypsa-gui/backend/tests/test_zz_front.py and run pytest -s there.

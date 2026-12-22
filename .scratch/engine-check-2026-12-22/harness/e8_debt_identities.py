@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8, debt sizing: random loans against identities the schedule must meet.
 
   python e8_debt_identities.py SEED N     (pypsa-gui/backend on PYTHONPATH)

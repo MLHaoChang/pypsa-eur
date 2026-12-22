@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8-21: what the two asset choices do when one bank step overshoots.
 
   python e8_reactive_purchase.py 10 10 2.0     (inverter MVA, bank Mvar, band Mvar)

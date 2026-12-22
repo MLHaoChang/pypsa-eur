@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8, joint electrical asset choice: the engine's MILP loop against a brute
 force over every choice, on random single-transformer campuses.
 

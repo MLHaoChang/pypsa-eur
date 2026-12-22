@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8, reactive dispatch of one hour: does the engine miss a setting that
 keeps the PCC inside its band?
 

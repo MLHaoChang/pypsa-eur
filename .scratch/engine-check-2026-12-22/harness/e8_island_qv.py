@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8, islanded load flow: does the outer loop settle when solar plants on
 their voltage-reactive curve are large beside the grid-forming battery?
 

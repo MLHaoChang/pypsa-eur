@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
 """E8-25: the reliability check of the chain feedback loop after a full-year pass.
 
   python e8_chain_ram.py SAVED_MW LIBRARY_MVA     (pypsa-gui/backend and repo root on PYTHONPATH)
