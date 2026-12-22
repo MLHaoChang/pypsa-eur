@@ -62,7 +62,10 @@ def lp_solved(state: dict) -> bool:
 
 def flow_failed(state: dict) -> bool:
     """Whether the job itself, an AC power flow that the user started on its own, failed."""
-    return state.get("kind") == "ac_pf" and stored_flow.reason(state.get("ac_pf_error")) is not None
+    return (
+        state.get("kind") == "ac_pf"
+        and stored_flow.reason(state.get("ac_pf_error")) is not None
+    )
 
 
 BRANCHES = (

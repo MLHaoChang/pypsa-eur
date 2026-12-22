@@ -8,7 +8,6 @@ flow writes reads as None: "not recorded", as for a flow from before the field e
 
 from __future__ import annotations
 
-import math
 
 #: Longest reason that is shown or stored in a run record.
 MAX_REASON = 500
