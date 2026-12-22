@@ -51,15 +51,15 @@ def problems(records: list[dict], files_on_disk: set[str]) -> list[str]:
 
     everything = files_on_disk.union(*(r["collected"] for r in records))
     for f in sorted(everything):
-        owners = [r["shard"] for r in records if r["selected"].get(f)]
+        owners = {r["shard"]: r["selected"][f] for r in records if r["selected"].get(f)}
         if not owners:
             out.append(f"{f} is in no shard")
         elif len(owners) > 1:
-            out.append(f"{f} is in more than one shard: {owners}")
-        else:
-            ran = next(r["selected"][f] for r in records if r["selected"].get(f))
-            if ran != collected.get(f):
-                out.append(f"{f}: {ran} of {collected.get(f)} tests selected")
+            out.append(f"{f} is in more than one shard: {list(owners)}")
+        elif [*owners.values()] != [collected.get(f)]:
+            out.append(
+                f"{f}: {sum(owners.values())} of {collected.get(f)} tests selected"
+            )
     return out
 
 
@@ -68,11 +68,11 @@ def _some(files: set[str]) -> str:
     return ", ".join(shown) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
 
 
-def test_files(backend: Path = BACKEND) -> set[str]:
+def test_files() -> set[str]:
     """Every file pytest.ini's `testpaths` and `python_files` make pytest collect."""
     return {
-        p.relative_to(backend).as_posix()
-        for p in (backend / "tests").rglob("test_*.py")
+        p.relative_to(BACKEND).as_posix()
+        for p in (BACKEND / "tests").rglob("test_*.py")
     }
 
 

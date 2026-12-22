@@ -37,22 +37,22 @@ def _gh(path: str) -> bytes:
     return subprocess.run(["gh", "api", path], check=True, capture_output=True).stdout
 
 
-def file_of(classname: str, backend: Path = BACKEND) -> str | None:
+def file_of(classname: str) -> str | None:
     """`tests.sub.test_x.TestY` -> `tests/sub/test_x.py`; None if it is gone."""
     parts = classname.split(".")
     for end in range(len(parts), 0, -1):
         path = "/".join(parts[:end]) + ".py"
-        if (backend / path).is_file():
+        if (BACKEND / path).is_file():
             return path
     return None
 
 
-def seconds_per_file(junit: bytes, backend: Path = BACKEND) -> dict[str, float]:
+def seconds_per_file(junit: bytes) -> dict[str, float]:
     """Setup, call and teardown time of one report's tests, summed per file."""
     out: dict[str, float] = defaultdict(float)
     for _, case in ET.iterparse(io.BytesIO(junit)):
         if case.tag == "testcase":
-            path = file_of(case.get("classname", ""), backend)
+            path = file_of(case.get("classname", ""))
             if path:
                 out[path] += float(case.get("time", 0))
             case.clear()

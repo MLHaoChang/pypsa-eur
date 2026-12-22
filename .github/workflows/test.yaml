@@ -322,7 +322,7 @@ jobs:
         path: ${{ runner.temp }}/shards
 
     # A file in no shard would read as green while never running.
-    - name: Every test file ran in exactly one shard
+    - name: Every test file was in exactly one shard
       if: needs.changes.outputs.gui_backend == 'true'
       run: python3 pypsa-gui/backend/tools/check_shards.py "$RUNNER_TEMP/shards"
 

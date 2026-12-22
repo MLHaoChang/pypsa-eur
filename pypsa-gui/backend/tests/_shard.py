@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import pathlib
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -161,13 +162,12 @@ def pytest_collection_modifyitems(config, items):
 
 
 def _write_record(config, path: str, collected: list[str], selected: list[str]):
-    # Under xdist every worker collects and selects the same tests; the first
-    # one writes. The controller collects nothing and never gets here.
-    if getattr(config, "workerinput", {"workerid": "gw0"})["workerid"] != "gw0":
-        return
+    # Under xdist every worker collects and selects the same tests, so each
+    # writes the same record: one that dies early must not leave it missing.
     target = pathlib.Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(
+    partial = target.with_name(f"{target.name}.{os.getpid()}")
+    partial.write_text(
         json.dumps(
             {
                 "shard": config.getoption("shard_id"),
@@ -177,6 +177,7 @@ def _write_record(config, path: str, collected: list[str], selected: list[str]):
             }
         )
     )
+    partial.replace(target)
 
 
 def pytest_report_header(config):
