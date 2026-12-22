@@ -59,6 +59,8 @@ def _planning(
     unscreened=(),
     excluded=(),
     table_fails=None,
+    not_judged=(),
+    table_not_judged=None,
 ):
     run = _run_dir(d)
     meta = {
@@ -71,9 +73,11 @@ def _planning(
         "source": "campus N-1 (branches and units)",
         "profile": "demo",
         "notes": [],
+        **({"not_judged": not_judged} if not_judged else {}),
     }
     (run / ce.PLANNING_META).write_text(json.dumps(meta))
     fails = failures if table_fails is None else table_fails
+    unjudged = len(not_judged) if table_not_judged is None else table_not_judged
     rows = [
         {
             "period": 2030,
@@ -81,7 +85,7 @@ def _planning(
             "contingency_id": f"c{i}",
             "kind": "branch",
             "hour": 3,
-            "verdict": "fail" if i < fails else "pass",
+            "verdict": "not_judged" if i < unjudged else "fail" if i < fails else "pass",
         }
         for i in range(cases)
     ]
@@ -189,6 +193,37 @@ def test_an_incomplete_list_never_passes_and_shows_the_count(tmp_path):
     )
 
 
+WHY = "links a and b may be one connection"
+UNJUDGED = [{"contingency_id": f"c{i}", "reason": WHY} for i in range(4)]
+
+
+def test_a_check_that_was_not_judged_says_why_and_shows_no_count(tmp_path):
+    _planning(tmp_path, verdict="incomplete", not_judged=UNJUDGED)
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert row["verdict"] == "unknown" and row["project_value"] is None
+    assert row["note"] == f"Contingencies from campus N-1 (branches and units). Not judged: {WHY}."
+    _planning(tmp_path, verdict="fail", not_judged=UNJUDGED, not_converged=["period 2030"])
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert row["verdict"] == "fail" and row["project_value"] == 1
+    assert f"Not judged: {WHY}. 1 load flow did not solve" in row["note"]
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"verdict": "pass", "not_judged": UNJUDGED},
+        {"verdict": "incomplete", "not_judged": UNJUDGED, "table_not_judged": 0},
+        {"verdict": "incomplete", "not_judged": UNJUDGED, "table_not_judged": 3},
+        {"verdict": "pass", "table_not_judged": 1},
+    ],
+)
+def test_a_record_that_disagrees_on_what_was_judged_is_unknown(tmp_path, over):
+    _planning(tmp_path, **over)
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert row["verdict"] == "unknown"
+    assert row["note"].startswith("The run's planning record disagrees")
+
+
 def test_nothing_screened_never_passes(tmp_path):
     _planning(
         tmp_path, verdict="not_evaluated", cases=0, unscreened=["period 2030 hour 3"]
@@ -202,7 +237,8 @@ def test_nothing_screened_never_passes(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "bad", [{"cases": True}, {"cases": -1}, {"failures": "0"}, {"excluded": "TSO_7"}]
+    "bad",
+    [{"cases": True}, {"cases": -1}, {"failures": "0"}, {"excluded": "TSO_7"}, {"not_judged": "c1"}],
 )
 def test_an_unreadable_record_is_unknown(tmp_path, bad):
     _planning(tmp_path)

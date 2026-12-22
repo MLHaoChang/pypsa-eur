@@ -225,6 +225,8 @@ from gridspine.templates.grid_codes import (  # noqa: F401  (re-exported: the ba
 
 CAMPUS_YAML = "campus.yaml"
 CAMPUS_MANIFEST = "campus_manifest.json"
+#: Its key for ``unstated_connections``, written only when there are any.
+UNSTATED = "unstated_connections"
 METRICS_CSV = "campus_metrics.csv"
 SELECTED_CSV = "campus_selected.csv"
 DEFAULT_K = 3
@@ -357,6 +359,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     build_campus(campus)                                   # refuse before writing
     n = load_solved_network(network_path)
     check_connections(n, campus)
+    unstated = unstated_connections(n, campus)
     hourly, pcc = campus_hourly(n, campus)
     periods = sorted(int(p) for p in pcc["period"].unique())
     weightings = period_weightings(n)
@@ -372,6 +375,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
         "period_weightings": {str(p): weightings.get(p) for p in periods},
         "period_years": {str(p): w for p, w in spans.items()},
         "period_years_source": {str(p): src for p, src in span_source.items()},
+        **({UNSTATED: unstated} if unstated else {}),
     }
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -385,6 +389,25 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     for name in (ISLAND_UNIT_HOURLY_CSV, ISLAND_HOURLY_CSV):
         (run_dir / name).unlink(missing_ok=True)
     return {"periods": periods, "units": manifest["units"], "hours_per_period": manifest["hours_per_period"]}
+
+
+def _loading_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
+    """The compliance table with ``transformer_loading`` unknown when the run
+    has a transformer that may be half of a connection (``unstated_connections``):
+    each half carries part of the flow of the one real unit."""
+    unstated = json.loads(_require(Path(run_dir), CAMPUS_MANIFEST).read_text()).get(UNSTATED, {})
+    trafos = _run_campus_spec(run_dir)["campus"].get("transformers") or {}
+    why = "; ".join(dict.fromkeys(w for eid, w in unstated.items() if eid in trafos))
+    if not why:
+        return compliance
+    out = compliance.copy()
+    row = out["check"] == "transformer_loading"
+    for side in ("", "_with_measures"):
+        status, detail = f"status{side or '_as_is'}", f"detail{side}"
+        out.loc[row, status] = "unknown"
+        if detail in out:
+            out.loc[row, detail] = why
+    return out
 
 
 def _require(run_dir: Path, name: str) -> Path:
@@ -905,6 +928,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
         held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows),
     )
+    compliance = _loading_not_judged(run_dir, compliance)
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1041,6 +1065,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
                  pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
                  period_years=manifest.get("period_weightings"), **hooks)
     build_campus(out["spec"])                                # the invested file must build before it is written
+    out["compliance"] = _loading_not_judged(run_dir, out["compliance"])
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
@@ -2048,7 +2073,7 @@ STRENGTH_GROUPS_CSV = "campus_strength_groups.csv"
 IBR_KINDS = ("pv", "wind", "fuel_cell", "bess", "ups")
 #: Per-case verdicts in ``campus_planning.csv``.
 PLANNING_CASE_FAIL, PLANNING_CASE_PASS = "fail", "pass"
-#: The outage of a branch that may be only half of a connection
+#: A case of a campus the check cannot judge as drawn
 #: (``producers.campus.unstated_connections``): neither a pass nor a fail.
 PLANNING_CASE_NOT_JUDGED = "not_judged"
 #: Summary verdicts: "not_evaluated" when nothing was screened, and
@@ -2120,18 +2145,6 @@ def _gc03_hours(run_dir, periods):
     return out
 
 
-def _branch_ids_of(net, reasons: dict) -> dict:
-    """``{branch contingency id: reason}`` for ``{cable or transformer name: reason}``."""
-    from gridspine.static.contingency_set import branch_contingencies
-
-    if not reasons:
-        return {}
-    set_ = branch_contingencies(net)
-    name = [str(net[t].at[i, "name"]) if t in ("line", "trafo") else None
-            for t, i in zip(set_["element_type"], set_["element_index"])]
-    return {cid: reasons[x] for cid, x in zip(set_["contingency_id"], name) if x in reasons}
-
-
 def _gc03_case_verdict(r) -> str:
     """A contingency fails unless stage 2 (after remedial action) passes with
     no load lost and the angle check does not fail. A case that does not
@@ -2157,9 +2170,10 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     hour). An imported list's excluded contingencies and its unmatched
     elements (with their line numbers) are carried into the summary, and the
     verdict is then never "pass" (fail closed). ``source`` names the list in
-    the summary's ``source``. The outage of a branch that may be only half of
-    a connection (``unstated_connections``) reads "not_judged" with the
-    reason, listed in the summary's ``not_judged``."""
+    the summary's ``source``. While the project does not say whether opposite
+    links are one connection (``unstated_connections``), the flow splits over
+    the two in every case, so every case reads "not_judged" with the reason,
+    listed in the summary's ``not_judged``."""
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.static.contingency import BaseCaseNotConverged
     from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
@@ -2168,6 +2182,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     run_dir = Path(run_dir)
     grid_code = load_grid_code(profile, extra_dirs=profile_dirs)
     unstated = unstated_connections(_unchanged_project(run_dir), _run_campus_spec(run_dir))
+    why = "; ".join(dict.fromkeys(unstated.values()))
     campus = load_run_campus(run_dir)
     hourly, _ = campus_tables(run_dir)
     if isinstance(contingencies, Path):
@@ -2182,7 +2197,6 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     periods = sorted(int(x) for x in hourly["period"].unique())
     rows, notes, not_converged, unscreened = [], [], [], []
     emergency, not_judged = False, {}
-    halves = _branch_ids_of(campus.net, unstated)
     for period, hours in _gc03_hours(run_dir, periods).items():
         if isinstance(hours, str):
             # the intact load flow failed at every hour: a violation, never a skip
@@ -2216,13 +2230,9 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
                 res["note"] = ["; ".join(x for x in (t if isinstance(t, str) else "", NO_EMERGENCY_NOTE) if x)
                                for t in res["note"]]
             res["verdict"] = [_gc03_case_verdict(r) for r in res.to_dict("records")]
-            if halves:
-                elements = dict(zip(cset_h["contingency_id"], cset_h["element_ids"]))
-                for i, cid in res["contingency_id"].items():
-                    why = next((halves[e] for e in elements[cid] if e in halves), None)
-                    if why is not None:
-                        res.loc[i, ["verdict", "note"]] = [PLANNING_CASE_NOT_JUDGED, why]
-                        not_judged.setdefault(cid, why)
+            if why:
+                res = res.assign(verdict=PLANNING_CASE_NOT_JUDGED, note=why)
+                not_judged.update(dict.fromkeys(res["contingency_id"], why))
             rows.append(res)
     table = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(
         columns=["period", "hour_kind", "contingency_id", "kind", "hour", "verdict"])

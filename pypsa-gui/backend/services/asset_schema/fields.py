@@ -435,6 +435,11 @@ LINK: tuple[FieldSpec, ...] = (
               "process_flexible (it can stop and catch up from inventory) or deferrable (it shifts within the "
               "day).", kind="enum", options=("safety", "process_critical", "process_flexible", "deferrable"),
               reveal_when={"eh_process": True}),
+    FieldSpec("physical_connection", "identity", "Physical connection", "The cable or transformer this link is part "
+              "of. Links with the same text are one connection, such as the import and the export link of one grid "
+              "connection: the campus is drafted with one cable for them, and an outage takes them all. Give each "
+              "link a text of its own when they are separate connections. The solve does not read this.",
+              kind="text"),
     FieldSpec("p_nom", "size", "Capacity", "Rating on the input side (bus0). With extendable ticked, the existing "
               "capacity the optimiser starts from.", "MW", "MW", depth="essentials"),
     *_size_bounds(),
@@ -741,7 +746,7 @@ _EMPTY_BY_CLASS = {"Bus": {"country", "sub_network", "unit"}, "Carrier": {"nice_
                    "Generator": {"process_role", "harmonic_source", "harmonic_spectrum"},
                    "Load": {"harmonic_source", "harmonic_spectrum"},
                    "Link": {"bus2", "bus3", "bus4", "criticality_tier", "harmonic_source", "harmonic_spectrum",
-                            "start_method", "ride_through_curve"}}
+                            "start_method", "ride_through_curve", "physical_connection"}}
 _CLEAR_BY_CLASS = {"GlobalConstraint": {"carrier_attribute", "carrier", "investment_period"},
                    "Generator": {"dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load", "fuel_price",
                                  "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva", "sk_max_mva",

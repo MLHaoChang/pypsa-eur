@@ -16,9 +16,15 @@ import pytest
 import yaml
 
 from gridspine.drivers.campus_study import (
+    CAMPUS_MANIFEST,
+    COMPLIANCE_CSV,
+    COMPLIANCE_INVESTED_CSV,
+    INVESTED_YAML,
     PLANNING_CSV,
     STRENGTH_CSV,
+    UNSTATED,
     draft_from_project,
+    invest_campus,
     planning_campus,
     prepare_campus,
     rank_campus,
@@ -250,13 +256,11 @@ def test_a_connection_that_may_be_two_halves_is_not_judged(tmp_path, kv, load):
     out = run(tmp_path, plant(texts=None, site_kv=kv, load=load))
     s = planning_campus(out)
     got = verdicts(out)
-    halves = [c for c in got if c.startswith(("GRID-", "POI-"))]
-    assert len(halves) == 2 and all(got[c] == ["not_judged"] for c in halves)
-    # As two cables the flow splits evenly and overloads the 20 MW one, whatever unit is out: a fail
-    # stays a fail. Two transformers of 25 and 80 MVA share it by rating.
-    assert s["verdict"] == ("fail" if s["failures"] else "incomplete")
-    assert bool(s["failures"]) == (kv == 110.0)
-    assert sorted(r["contingency_id"] for r in s["not_judged"]) == sorted(halves)
+    # The flow splits over the two in every case: on the 20 MW cable the loss of a unit would "fail", over
+    # two transformers "pass" on half the flow. Neither says anything of the site.
+    assert len(got) == 4 and set(map(tuple, got.values())) == {("not_judged",)}
+    assert (s["verdict"], s["failures"]) == ("incomplete", 0)
+    assert sorted(r["contingency_id"] for r in s["not_judged"]) == sorted(got)
     assert all("Physical connection" in r["reason"] for r in s["not_judged"])
     json.dumps(s)
     table = pd.read_csv(out / PLANNING_CSV)
@@ -267,3 +271,54 @@ def test_two_connections_stated_as_two_are_judged_as_drawn(tmp_path):
     out = run(tmp_path, plant(("a", "b")))
     s = planning_campus(out)
     assert "not_judged" not in s and "not_judged" not in str(verdicts(out))
+
+
+def loading(out, name=COMPLIANCE_CSV):
+    table = pd.read_csv(out / name).set_index("check")
+    return table.loc["transformer_loading"], table.drop(index="transformer_loading")
+
+
+def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(tmp_path):
+    """Each half carries part of the one unit's flow, so its loading is no evidence; the other rows stay judged."""
+    out = run(tmp_path, plant(texts=None, site_kv=20.0))
+    row, rest = loading(out)
+    assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
+    assert "Physical connection" in row["detail"]
+    assert (rest["status_as_is"] == "pass").any()
+    invest_campus(out)
+    row, rest = loading(out, COMPLIANCE_INVESTED_CSV)
+    assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
+    assert "Physical connection" in row["detail"] and "Physical connection" in row["detail_with_measures"]
+    assert (rest["status_with_measures"] == "pass").any()
+
+
+@pytest.mark.parametrize("texts", [(ONE, ONE), ("a", "b")])
+def test_the_loading_of_a_stated_connection_is_judged(tmp_path, texts):
+    out = run(tmp_path, plant(texts, site_kv=20.0))
+    assert loading(out)[0]["status_as_is"] in ("pass", "fail")
+    assert UNSTATED not in json.loads((out / CAMPUS_MANIFEST).read_text())
+
+
+def test_the_loading_is_judged_when_only_a_cable_pair_is_unstated(tmp_path):
+    """A plant behind its own transformer, whose grid cable is drawn twice: the transformer carries the whole flow."""
+    n = plant(texts=None)
+    n.add("Bus", "mv", v_nom=20.0)
+    n.add("Link", "site_transformer", bus0="mv", bus1="poi", p_nom=70.0)
+    n.generators.loc["wind", "bus"] = "mv"
+    n.links_t.p0["site_transformer"] = n.generators_t.p["wind"]
+    n.links_t.p1["site_transformer"] = -n.generators_t.p["wind"]
+    out = run(tmp_path, n)
+    assert json.loads((out / CAMPUS_MANIFEST).read_text())[UNSTATED]
+    assert loading(out)[0]["status_as_is"] in ("pass", "fail")
+
+
+def test_the_invested_campus_still_says_which_links_the_transformer_stands_for(tmp_path):
+    n = plant(site_kv=20.0)
+    spec = draft_campus(n).spec
+    (tr,) = spec["campus"]["transformers"].values()
+    tr["sn_mva"]["value"] = 25.0                          # too small for 60 MW: the study buys another
+    out = run(tmp_path, n, spec=spec)
+    invest_campus(out)
+    bought = yaml.safe_load((out / INVESTED_YAML).read_text())["campus"]["transformers"].values()
+    assert all(b["sn_mva"]["value"] != 25.0 for b in bought)
+    assert [links_of(b) for b in bought if links_of(b)] == [("grid_import", "grid_export")]

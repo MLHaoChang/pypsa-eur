@@ -2216,6 +2216,24 @@
       "part": null,
       "blank": "empty",
       "technical_name": "criticality_tier"
+     },
+     {
+      "key": "physical_connection",
+      "group": "identity",
+      "label": "Physical connection",
+      "help": "The cable or transformer this link is part of. Links with the same text are one connection, such as the import and the export link of one grid connection: the campus is drafted with one cable for them, and an outage takes them all. Give each link a text of its own when they are separate connections. The solve does not read this.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "text",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "empty",
+      "technical_name": "physical_connection"
      }
     ]
    },

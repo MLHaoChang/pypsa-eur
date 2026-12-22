@@ -2771,7 +2771,7 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     with themselves or with its table is unreadable (verdict None)."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
-    open_ = meta.get("not_judged", [])  # only written when a case was not judged
+    open_ = meta.get("not_judged", [])  # only written when the cases were not judged, and then for all of them
     if cases is None or failures is None or not all(isinstance(v, list) for v in (*lists.values(), open_)):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
@@ -2785,13 +2785,16 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
         expect = "pass"
     table_ok = (frame is not None and "verdict" in frame.columns and len(frame) == cases
                 and int((frame["verdict"].astype(str) == "fail").sum()) == failures
-                and bool((frame["verdict"].astype(str) == "not_judged").any()) == bool(open_)) if cases else True
+                and int((frame["verdict"].astype(str) == "not_judged").sum()) == (cases if open_ else 0)) if cases else True
     if meta.get("verdict") != expect or failures > cases or not table_ok:
         return None, "The run's planning record disagrees with its own counts"
     words = [f"{cases} case{'s' if cases != 1 else ''} screened at each period's maximum-import and "
              f"maximum-export hour.", f"{failures} fail{'s' if failures == 1 else ''}."]
     if expect == "not_evaluated":
         words = ["No contingency was screened, so the screen cannot pass."]
+    if open_:
+        why = "; ".join(dict.fromkeys(str(r.get("reason")) for r in open_ if isinstance(r, dict)))
+        words = [f"Not judged: {why}."]
     if nc:
         words.append(f"{nc} load flow{'s' if nc != 1 else ''} did not solve, and each counts as a violation "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
@@ -2801,11 +2804,6 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
         words.append(f"{ex} contingenc{'ies' if ex != 1 else 'y'} of the list {'were' if ex != 1 else 'was'} "
                      f"left out, so the screen cannot pass "
                      f"({', '.join(map(str, lists['excluded'][:3]))}{', …' if ex > 3 else ''}).")
-    if open_:
-        named = [r for r in open_ if isinstance(r, dict)]
-        why = "; ".join(dict.fromkeys(str(r.get("reason")) for r in named))
-        words.append(f"Not judged: the loss of {', '.join(str(r.get('contingency_id')) for r in named[:3])}"
-                     f"{', …' if len(named) > 3 else ''}, because {why}.")
     return planning_verdict(expect), " ".join(words)
 
 
@@ -2859,6 +2857,8 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     source = meta.get("source") if isinstance(meta.get("source"), str) else "the campus N-1"
     # the violations: failing cases and load flows that did not solve
     violations = meta["failures"] + len(meta["not_converged"])
+    if not violations and meta.get("not_judged"):
+        violations = None                              # no case was judged: a zero would read as a result
     return [_row(PLANNING_ID, _PLANNING_REQ, project_value=violations, verdict=verdict, assumed=True,
                  note=f"Contingencies from {source}. {note}{_planning_unmatched(ce, meta)}", **common)]
 
