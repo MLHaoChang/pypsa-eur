@@ -1160,6 +1160,8 @@ export interface ResultsSummary {
 export interface SaveResult {
   saved: string; path: string
   ts_columns_saved: number; bus_count: number; snapshot_count: number
+  /** Set when the save could not copy the source project's side files. */
+  side_files_warning?: string
 }
 export interface BundleImportResult {
   imported: string; summary: ImportSummary

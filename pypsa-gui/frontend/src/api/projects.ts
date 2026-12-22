@@ -1,5 +1,7 @@
 import axios from 'axios'
+import toast from 'react-hot-toast'
 import client, { formatApiDetail } from './client'
+import { appLog } from '../store/simulationStore'
 import { useUIStore } from '../store/uiStore'
 import type { AccessFields } from '../utils/viewerAccess'
 import type { SiteForm } from '../pages/hubDesign/genericSite'
@@ -300,7 +302,15 @@ export const projectsApi = {
         ...(expect ? { expect } : {}),
         ...(rebind ? { rebind: true } : {}),
       },
-    }).then(r => r.data),
+    }).then(r => {
+      // Shown here so that every save flow shows it.
+      const notice = r.data.side_files_warning
+      if (notice) {
+        appLog('WARN', notice)
+        toast(notice, { icon: '⚠️', duration: 10000 })
+      }
+      return r.data
+    }),
   load: (name: string) => client.get<ImportSummary & AccessFields>(`/projects/${encodeURIComponent(name)}`).then(r => { useUIStore.getState().setProjectAccess(r.data); return r.data }),
   // B8 instant in-memory switch: make `name` the active backend context. No
   // destructive round-trip when the project is already resident (pure pointer
