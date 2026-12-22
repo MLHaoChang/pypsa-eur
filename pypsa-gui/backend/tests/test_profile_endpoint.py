@@ -4,6 +4,7 @@ A model profile with its own address uses that address and only its own key.
 A real SDK client talks to servers on this machine that record what arrives;
 every value is made up and nothing leaves the machine.
 """
+
 from __future__ import annotations
 
 import ast
@@ -89,16 +90,29 @@ def instance(server, monkeypatch, tmp_path):
 
 def _profile(**overrides) -> llm_config.LLMProfile:
     values = dict(
-        id="my-server", label="My server", preset="custom", wire="anthropic",
-        base_url=None, model="m", tools=True, vision=True, auth="bearer",
-        fallback_model=None, max_output_tokens=None,
+        id="my-server",
+        label="My server",
+        preset="custom",
+        wire="anthropic",
+        base_url=None,
+        model="m",
+        tools=True,
+        vision=True,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
     )
     return llm_config.LLMProfile(**{**values, **overrides})
 
 
 REQUEST = LLMRequest(
-    model="m", max_tokens=1, system_blocks=[], tools=[], tools_stable=False,
-    messages=[{"role": "user", "content": "x"}], history_stable_anchor=None,
+    model="m",
+    max_tokens=1,
+    system_blocks=[],
+    tools=[],
+    tools_stable=False,
+    messages=[{"role": "user", "content": "x"}],
+    history_stable_anchor=None,
 )
 
 
@@ -122,7 +136,9 @@ def _image(profile):
     assert err is None
     with pytest.raises(Exception):
         with client.messages.stream(
-            model="m", max_tokens=1, messages=[{"role": "user", "content": "x"}],
+            model="m",
+            max_tokens=1,
+            messages=[{"role": "user", "content": "x"}],
         ):
             pass
 
@@ -134,7 +150,11 @@ USES = pytest.mark.parametrize("use", [_turn, _connection_test, _image])
 @pytest.mark.parametrize("preset", ["custom", "not-in-the-catalogue"])
 @pytest.mark.parametrize("auth", ["bearer", "none"])
 def test_own_address_gets_only_the_profiles_credential(
-    use, preset, auth, server, instance,
+    use,
+    preset,
+    auth,
+    server,
+    instance,
 ):
     target = server()
     use(_profile(base_url=target.address, preset=preset, auth=auth))
@@ -174,13 +194,16 @@ def test_without_an_address_the_instances_endpoint_gets_the_profiles_key(instanc
     assert str(client.base_url).rstrip("/") == instance.address
 
 
-@pytest.mark.parametrize("overrides", [
-    {"auth": "none"},
-    {"base_url": "http://"},
-    {"base_url": "http:///v1"},
-    {"base_url": "http://host:99999"},
-    {"base_url": "http://host/?a=b"},
-])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"auth": "none"},
+        {"base_url": "http://"},
+        {"base_url": "http:///v1"},
+        {"base_url": "http://host:99999"},
+        {"base_url": "http://host/?a=b"},
+    ],
+)
 def test_an_unusable_endpoint_is_refused(overrides, instance):
     profile = _profile(**overrides)
     assert llm_config.endpoint_problem(profile)
