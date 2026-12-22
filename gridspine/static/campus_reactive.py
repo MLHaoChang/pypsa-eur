@@ -500,7 +500,7 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
     With hours without a result the column ``not_judged`` says so: the size
     stands for the other hours only, and without one hour that has a result
     there is no size (NaN). ``no_solution`` counts the hours in which the load
-    flow found none, in words for another table to quote."""
+    flow or the reactive correction found none, in words for another table to quote."""
     if not q_dyn_mvar >= 0:
         raise ValueError(f"q_dyn_mvar {q_dyn_mvar!r} must be >= 0")
     rows = []
@@ -526,10 +526,13 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
             row[SIZING_REASON] = hours_without_result(len(cut), len(results), *cut[0])
     lost = [key for key, r in results.items() if not r.converged and not r.no_supply]
     if lost:
-        count = f"the load flow found no solution in {len(lost)} of {len(results)} hours"
+        known = sum(not math.isnan(results[k].q0_mvar) for k in lost)     # only the correction has none
+        what = ("the load flow" if not known else "the reactive correction" if known == len(lost)
+                else "the load flow or the reactive correction")
+        count = f"{what} found no solution in {len(lost)} of {len(results)} hours"
         if len(lost) == len(results):
             where = f"any of the {len(lost)} studied hours" if len(lost) > 1 else "the studied hour"
-            why = f"Not judged: the load flow found no solution in {where}."
+            why = f"Not judged: {what} found no solution in {where}."
         else:
             only = ", so the size is for the other hours only" if solved else ""
             why = f"T{count[1:]}{only}. First one: period {lost[0][0]}, hour {lost[0][1]}."
