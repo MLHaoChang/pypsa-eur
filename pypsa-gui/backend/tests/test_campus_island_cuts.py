@@ -65,7 +65,9 @@ def _propose(project, rows, events=None, bridge=(), planned=(), sweep=(), losses
     pd.DataFrame(rows, columns=list(cic.CUT_COLUMNS)).to_csv(run / cic.FREQ_CUTS_CSV, index=False)
     if events is None:
         events = [_event("E2", hour=9, ok=True)]
-    events = [*events, *(_event(r["event"], r["hour"], r["period"], r["scenario"]) for r in rows)]
+    given = {(e["period"], e["hour"], e["scenario"], e["event"]) for e in events if "binding" in e}
+    events = [*events, *(_event(r["event"], r["hour"], r["period"], r["scenario"]) for r in rows
+                         if (r["period"], r["hour"], r["scenario"], r["event"]) not in given)]
     bridge = [{"period": 2030, "scenario": "ups_bridged", "unit": "UPS1", "kind": "ups", "e_mwh": 1.0, **b} for b in bridge]
     planned = [{"period": 2030, "scenario": "planned", **r} for r in planned]
     sweep = [{"period": 2030, "scenario": "seamless", "event": "E1", "direction": "import", **r} for r in sweep]
@@ -635,18 +637,19 @@ def test_the_loop_never_ends_all_pass_on_a_ups_failure_without_a_cut(saved, why,
 
 def test_a_cut_for_the_same_event_does_not_hide_its_ups_failure(saved):
     _propose(saved, [_row()])
-    script = Script(saved, proposals=[[_row(required=30.0, hour=5)]])
+    script = Script(saved, proposals=[[_row(required=30.0, hour=5)]] * 3)
     real = script.rerun
     script.rerun = lambda project: (real(project), _propose(
         project, [_row(required=30.0, hour=5)], events=[_ups_event("UPS UPS1: its battery runs out", ok=False)],
         ups=[_ups(energy=1.2, hour=5, event="E1")])) and None
     out = _loop(saved, script)
-    assert out["stopped"] != "all pass" and "UPS “UPS1” runs empty" in out["trials"][0]["verdict"]
+    assert out["stopped"] != "all pass" and "UPS “UPS1” runs empty" in out["trials"][-1]["verdict"]
 
 
 def test_an_event_that_had_not_settled_is_named_with_its_reason_and_is_no_pass(saved):
     why = "UPS UPS1: its IT load is not back after 600 s"
-    verdict, stopped = _after(saved, events=[_ups_event(f"{F.NOT_CHECKED}: {why}", ok=None)],
+    verdict, stopped = _after(saved, events=[_ups_event(f"{F.NOT_CHECKED}: {why}", ok=None),
+                                              _event("E2", hour=5, ok=True)],
                               ups=[_ups(online=None, hour=5, event="E1")])
     left = f"Grid opens (E1) not judged at hour 5 of 2030 because {why}"
     assert (verdict, stopped) == (f"everything judged passes. {left}",) * 2
@@ -1055,7 +1058,7 @@ def test_the_refusal_says_why_and_what_to_do_next(saved, tables, why):
     assert exc.value.status_code == 422 and exc.value.detail == NOTHING + why
 
 
-#: UPS-bridged start alone: the UPS holds 1 MWh, 180 s of its 20 MW, and needs 600 s.
+#: UPS-bridged start alone: the UPS holds 1 MWh, 180 s of its 20 MW, and needs 600 s. It is rated 8 MW as well.
 _REAL_RUN = """
 import sys
 from pathlib import Path
@@ -1079,7 +1082,9 @@ def test_gridspines_own_ups_bridged_failure_is_not_all_pass(saved):
     out = _loop(saved, script)
     assert cic.get_cuts(saved)["proposed"] == []
     assert out["stopped"] == NO_CUT_PROPOSED
-    assert out["trials"][0]["verdict"] == "fails in 1 hour. No new cut is proposed for: stored energy of “UPS1” at hour 0 of 2030"
+    assert out["trials"][0]["verdict"] == (
+        "fails in 1 hour. No new cut is proposed for: UPS “UPS1” is rated 8 MW, below its IT load of 20 MW at hour 0 of 2030 · "
+        "stored energy of “UPS1” at hour 0 of 2030")
 
 
 def test_with_nothing_to_apply_the_loop_is_refused_before_any_solve(saved):
