@@ -149,9 +149,14 @@ def _f(v) -> float | None:
     return out if math.isfinite(out) else None
 
 
-def _unfinished(rows) -> list[dict]:
-    return [r for r in rows if r.get("solve_status") not in _OPTIMAL
-            and not _is_infeasible(r.get("solve_status"), r.get("condition"))]
+def unfinished(rows) -> list[dict]:
+    """The rows whose solve did not finish. A value solved again without
+    presolve is judged by that second row alone."""
+    rows = list(rows)
+    return [r for r, after in zip(rows, [*rows[1:], {}])
+            if r.get("solve_status") not in _OPTIMAL
+            and not _is_infeasible(r.get("solve_status"), r.get("condition"))
+            and not after.get("presolve_off")]
 
 
 def unsolved_end(rows, max_solves: int | None = None) -> str | None:
@@ -159,7 +164,7 @@ def unsolved_end(rows, max_solves: int | None = None) -> str | None:
     finish: "no_result" when none of them gave a plan, "not_decided" when it
     stopped with solves left. None when neither holds."""
     rows = list(rows or [])
-    if not _unfinished(rows):
+    if not unfinished(rows):
         return None
     if not any(r.get("solve_status") in _OPTIMAL for r in rows):
         return "no_result"
@@ -173,7 +178,7 @@ def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
     if end is None:
         return None
     rows = list(rows)
-    failed = _unfinished(rows)
+    failed = unfinished(rows)
     if end == "no_result":
         lead = (f"No solve in this search gave a plan to check ({len(failed)} of "
                 f"{len(rows)} did not finish)")
@@ -182,6 +187,12 @@ def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
                 f"answer, because {len(failed)} of them did not finish")
     word = failed[0].get("condition") or failed[0].get("solve_status")
     limit = stop_words(word)
+    if _is_unclear(word):
+        return (
+            f"{lead}, so nothing here says whether the target can be met. The first one "
+            "could not be judged: the solver reports it as infeasible or unbounded "
+            "without saying which. Check that solve's log, and run the study again; a "
+            "larger solve budget does not help.")
     return (
         f"{lead}, so nothing here says whether the target can be met. "
         + (f"The first one that did not finish {limit}. Raise or remove that limit in "
@@ -190,11 +201,19 @@ def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
         + " and run the study again; a larger solve budget does not help.")
 
 
+def _is_unclear(condition) -> bool:
+    """A solver's presolve can stop at "infeasible or unbounded", which does
+    not say that no plan exists (A13)."""
+    return "infeasible_or_unbounded" in str(condition).lower()
+
+
 def _is_infeasible(status, condition) -> bool:
     """Spec §2's test, on the condition. The status is consulted only when the
     condition is empty: a solver that reports `status="infeasible"` with no
     condition string is stating the same monotone fact, and reading it as an
     ordinary failure would spend the rest of the budget re-proving it."""
+    if _is_unclear(condition):
+        return False
     if "infeasible" in str(condition).lower():
         return True
     return not condition and "infeasible" in str(status).lower()
@@ -326,6 +345,9 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     if start is not None:
         start = min(max(start, tightest), loosest)
     starting = False
+    # A solve of the same value without presolve, when the caller offers one.
+    without_presolve = getattr(solve_at, "without_presolve", None)
+    solving_again = False
 
     iterations: list[dict] = []
     metrics_by_hash: dict[str, dict] = {}
@@ -341,6 +363,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
 
     def _emit(row: dict) -> None:
         hook = on_iteration
+        if solving_again:
+            row["presolve_off"] = True
         if starting:
             hook = on_start
         else:
@@ -370,7 +394,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         if not starting:
             solves += 1
         try:
-            res = solve_at(e) or {}
+            res = (without_presolve if solving_again else solve_at)(e) or {}
         except Exception as exc:                              # noqa: BLE001
             # `solve_at` is specified never to raise; taking that on faith
             # turns a solver-process death into a stack trace out of a worker
@@ -515,7 +539,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             return loosest if tight < loosest else None
         if last is None:
             return eps
-        if first_step is not None and solves == 0:
+        if first_step is not None:
             return first_step
         e, row = last
         nxt = max(_tighten(e, row["ens_mwh"], row["cap_mwh"]), tightest)
@@ -524,8 +548,15 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     verdict: str | None = None
 
     def _take(e: float) -> str:
-        nonlocal last
+        nonlocal last, starting, solving_again, start_row
         row, kind, edge = _iterate(e)
+        if starting:
+            start_row, starting = row, False
+        if _is_unclear(row["condition"]) and callable(without_presolve) \
+                and solves < budget and not _aborted():
+            solving_again = True
+            row, kind, edge = _iterate(e)
+            solving_again = False
         bucket = {"met": hits, "infeasible": walls, "failed": failures,
                   "miss": misses, "not_confident": misses}.get(kind)
         if bucket is misses:
@@ -543,8 +574,6 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         starting = True
         if _take(start) == "error":
             verdict = "failed"
-        starting = False
-        start_row = last[1]
         if verdict is None and not hits and after_start is not None:
             first_step = min(max(float(after_start()), tightest), loosest)
 
@@ -557,6 +586,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         nxt = _next()
         if nxt is None:
             break
+        first_step = None
         if _take(nxt) == "error":
             verdict = "failed"
 
@@ -585,19 +615,27 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     unsure = _cheapest(_rows("not_confident"))
     tight, tight_is, loose, loose_is = _bracket()
     proof = None
-    if final is None and verdict is None and not failures:
-        if loose_is == "miss" and min(r["eps_permyriad"] for r in rows
-                                      ) <= tightest:
+    if final is None and verdict is None:
+        strictest = min((r for r in rows if r["mc"] is not None), default=None,
+                        key=lambda r: r["eps_permyriad"])
+        # The tightest allowed value answers for every looser one, solved or
+        # not (A12). The other two proofs need every value they rest on.
+        if strictest is not None and strictest["eps_permyriad"] <= tightest:
             proof = "tightest_missed"
+        elif failures:
+            pass
         elif loose_is == "miss" and tight_is == "infeasible" \
                 and loose <= tight * (1.0 + tolerance):
             proof = "bracket_closed"
         elif loose is None and tight_is == "infeasible" and tight >= loosest:
             proof = "none_feasible"
+        if proof in ("tightest_missed", "bracket_closed") \
+                and strictest["mc"]["lole_ci"][0] <= target:
+            proof = "undecided"        # more draws may turn this miss
     if verdict is None:
         # See the module docstring, adjudication 2.
-        verdict = ("met" if final is not None
-                   else "unreachable" if proof else "budget_exhausted")
+        verdict = ("met" if final is not None else "budget_exhausted"
+                   if proof in (None, "undecided") else "unreachable")
     if final is None and unsure is not None \
             and verdict in ("budget_exhausted", "unreachable"):
         # A plan at or below the goal exists but more draws, not more
@@ -621,7 +659,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                           and final["mc"]["goal"]["confident"]),
         "eps_star": final["eps_permyriad"] if final is not None else None,
         "solves_used": solves,
-        "proof": proof if verdict == "unreachable" else None,
+        "proof": proof if verdict in ("unreachable", "budget_exhausted") else None,
         "bracket": None if tight is None and loose is None else {
             "tight": tight, "tight_outcome": tight_is,
             "loose": loose, "loose_outcome": loose_is},

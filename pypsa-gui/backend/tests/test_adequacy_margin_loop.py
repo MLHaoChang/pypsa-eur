@@ -830,82 +830,51 @@ def test_the_starting_margin_is_the_minimum_over_periods(
 
 # ── ★ §2.5 — validation_failed is final for this lever ────────────────────
 
-def test_validation_failed_ends_the_search_when_the_margin_is_the_cause(
+def test_an_out_of_reach_margin_is_infeasible_not_a_passing_failure(
         client, install_network, monkeypatch):
     """★ Bite (spec §2.5): leave ``validation_failed`` alone.
 
-    An out-of-reach margin surfaces as ``validation_failed``, which
-    ``_is_infeasible`` matches on neither the status nor the condition — so
-    the controller treats it as a TRANSIENT failure, keeps stepping, and ends
-    ``budget_exhausted`` advising "raise max_solves", which can never work.
-    Mapping it to ``infeasible`` — only when ``reserve_margin_facts`` confirms
-    the margin is the cause — lets the nesting logic stop the search on the
-    first proof.
-
-    The fixture's real ceiling is ~134 % (60 MW firm + 200 MW candidate, both
-    derated by 0.9, against a 100 MW peak), so the blind step's second iterate
-    is genuinely out of reach and the validator would genuinely refuse it.
+    An out-of-reach margin surfaces as ``validation_failed``, which reads as
+    a solve that may work the next time. Only when ``reserve_margin_facts``
+    confirms the margin as the cause does it become ``infeasible``, which ends
+    the search. The search itself stays under the fleet's ceiling (~134 %), so
+    only the user's own margin can be out of reach.
     """
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 9.0, fail_above=2.0)
     _install_stubs(monkeypatch, stubs)
-    _setup(client, install_network, reserve_margin=0.10)
+    _setup(client, install_network, reserve_margin=3.0)
 
     _start(client, max_solves=6)
     body = _poll(client)
 
-    assert body["status"] == "unreachable", body
-    # THREE, not two, and the third is the point. Before the ceiling clamp
-    # the loop stepped straight past `m_ceiling`, had that solve relabelled
-    # `infeasible`, and concluded `unreachable` WITHOUT ever evaluating the
-    # strictest reachable margin — a verdict about the search, dressed as a
-    # verdict about the network. It now clamps to the ceiling, evaluates
-    # there, and only then refuses anything stricter. Found live in S19.3,
-    # where the ceiling was 271%, the last evaluated margin 18%, and a plan
-    # meeting the target sat between them.
-    assert body["solves_used"] == 3, body
-    assert body["iterations"][-1]["lever_value"] > 2.0
-    assert "infeasible" in str(body["iterations"][-1]["condition"]).lower()
-    assert body["verdict"], body
+    assert (body["status"], body["proof"]) == ("unreachable", "none_feasible"), body
+    assert stubs.margins == [3.0]
+    assert "infeasible" in body["start"]["condition"]
+    assert "300.0%, is above 134.0%" in body["verdict"], body["verdict"]
 
 
-def test_a_not_confident_iterate_at_the_ceiling_is_refused_without_another_solve(
-        client, install_network, monkeypatch):
-    """★ Adequacy loops 04, F2 (GK A (26)): the at-ceiling iterate that is
-    only NOT CONFIDENT leaves nothing stricter to try, exactly like a miss.
-
-    0.95 h against a 1.0 h target with a 95% range of (0.85, 1.05) and no
-    ``event_h`` is not confident at every margin. The third solve clamps to
-    the fleet ceiling; the next request is refused with no solve, and its
-    condition says the ceiling was not confirmed, not that it "missed".
-
-    Bite: keep ``_ceiling_missed`` on "miss" only. The refusal never fires,
-    the loop clamps to the same plan again and ``len(stubs.margins)`` grows.
+@pytest.mark.parametrize("lole, status", [(9.0, "unreachable"), (0.95, "not_confident")])
+def test_the_ceiling_is_solved_once_and_ends_the_search(
+        client, install_network, monkeypatch, lole, status):
+    """★ Found live in S19.3: ceiling 271 %, last evaluated margin 18 %,
+    verdict "unreachable", with a plan that meets the target between them. The
+    strictest reachable margin is solved before the search gives up, once, and
+    also when its plan is only not confident (GK A (26), F2).
     """
-    import services.adequacy.margin_lever as lever_mod
-
-    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.95, fail_above=2.0)
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: lole)
     _install_stubs(monkeypatch, stubs)
-    # Lift the schema bound far above the request after the ceiling (~2004 %),
-    # so the ceiling refusal, not the bound, is what stops the search.
-    monkeypatch.setattr(lever_mod, "MAX_MARGIN", 50.0)
     _setup(client, install_network, reserve_margin=0.10)
 
     _start(client, max_solves=6)
     body = _poll(client)
 
-    assert body["status"] == "not_confident", body
-    # Base, one step, then the clamp to the ~134 % ceiling; the request past
-    # it is refused, never clamped and solved a fourth time.
-    assert len(stubs.margins) == 3, stubs.margins
-    assert stubs.margins[-1] == pytest.approx(1.34)
-    assert body["final"] is None, body
-    assert body["nearest"] is not None, body
-    refused = [r for r in body["iterations"]
-               if "strictest reachable margin" in str(r.get("condition"))]
-    assert len(refused) == 1, body["iterations"]
-    for row in refused:
-        assert "could not be confirmed to meet" in row["condition"], row
-        assert "still missed" not in row["condition"], row
+    assert body["status"] == status, body
+    assert stubs.margins == [0.10, pytest.approx(0.315), pytest.approx(1.34)]
+    assert (body["probe_solves"], body["solves_used"]) == (1, 2)
+    assert (body["nearest"] is not None) == (status == "not_confident")
+    if status == "unreachable":
+        assert body["proof"] == "tightest_missed"
+        assert "134.0%, was solved and its plan has a LOLE of 9 h" in body["verdict"]
 
 
 def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(

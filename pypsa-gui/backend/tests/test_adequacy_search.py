@@ -250,3 +250,112 @@ def test_one_plan_is_reported_at_its_loosest_value_whatever_the_rounding():
     res = run_coupling_loop(rounded, world.evaluate, target_lole_h=2.0, eps0=100.0, max_solves=8)
     passed = [e for e in world.asked if e <= 60.0]
     assert len(passed) > 1 and res["eps_star"] == max(passed)
+
+
+# ── solves that did not finish, and solves that did not say (A12, A13) ──────
+
+
+class Unclear(World):
+    """Without a plan the solver says "infeasible or unbounded"; `second`
+    maps such a cap to what the solve without presolve then says."""
+
+    def __init__(self, *args, unclear=(), second=None, **kw):
+        super().__init__(*args, **kw)
+        self.unclear, self.second, self.again = unclear, second or {}, []
+
+    def solve_at(self, eps):
+        res = super().solve_at(eps)
+        if eps in self.unclear:
+            return {"status": "warning", "condition": "infeasible_or_unbounded"}
+        return res
+
+    def without_presolve(self, eps):
+        self.again.append(eps)
+        word = self.second.get(eps, "infeasible")
+        if word == "optimal":
+            return super().solve_at(eps)
+        return {"status": "warning", "condition": word}
+
+
+def search_twice(world, **kw):
+    def solve_at(eps):
+        return world.solve_at(eps)
+
+    solve_at.without_presolve = world.without_presolve
+    return run_coupling_loop(solve_at, world.evaluate, target_lole_h=2.0, eps0=100.0,
+                             **{"max_solves": 8, **kw})
+
+
+def test_an_unclear_infeasible_is_solved_again_and_counts():
+    world = Unclear(STEP, unclear=(100.0,))
+    res = search_twice(world, max_solves=2)
+    assert (res["status"], res["proof"], res["solves_used"]) == ("unreachable", "none_feasible", 2)
+    assert world.again == [100.0]
+    first, again = res["iterations"]
+    assert first["condition"] == "infeasible_or_unbounded" and "presolve_off" not in first
+    assert (again["eps_permyriad"], again["condition"], again["presolve_off"]) == (
+        100.0, "infeasible", True)
+
+
+def test_an_unclear_infeasible_that_then_solves_is_a_plan():
+    world = Unclear([(30.0, 1.0), (math.inf, 4.0)], unclear=(25.0,), second={25.0: "optimal"})
+    res = search_twice(world, max_solves=3)
+    assert (res["status"], res["eps_star"]) == ("met", 25.0)
+
+
+@pytest.mark.parametrize("second", ["infeasible_or_unbounded", "time_limit"])
+def test_an_infeasible_that_stays_unclear_proves_nothing(second):
+    from services.adequacy.coupling import nothing_solved_copy, unsolved_end
+
+    res = search_twice(Unclear(STEP, unclear=(100.0,), second={100.0: second}), max_solves=2)
+    assert (res["status"], res["proof"]) == ("budget_exhausted", None)
+    assert unsolved_end(res["iterations"], 2) == "no_result"
+    text = nothing_solved_copy(res["iterations"], 2)
+    assert "could not be judged" in text or second == "time_limit", text
+
+
+def test_an_unclear_infeasible_with_no_solve_left_did_not_finish():
+    world = Unclear(STEP, unclear=(100.0,))
+    res = search_twice(world, max_solves=1)
+    assert (res["status"], res["solves_used"], world.again) == ("budget_exhausted", 1, [])
+
+
+def test_an_unclear_infeasible_is_not_solved_again_when_the_caller_cannot():
+    world = Unclear(STEP, unclear=(100.0,))
+    res = search(world, max_solves=1)
+    assert res["status"] == "budget_exhausted" and world.again == []
+
+
+def test_an_unclear_start_is_solved_again_inside_the_budget():
+    rows = []
+    world = Unclear(STEP, unclear=(100.0,), second={100.0: "optimal"})
+    res = search_twice(world, start=100.0, on_start=rows.append, after_start=lambda: 50.0)
+    assert len(rows) == 1 and res["start"] is rows[0]
+    assert [r["eps_permyriad"] for r in res["iterations"]][:2] == [100.0, 50.0]
+    assert res["status"] == "met" and res["solves_used"] == len(res["iterations"])
+
+
+def test_the_tightest_values_clear_miss_is_a_proof_whatever_failed_before_it():
+    """A12: a looser value that did not finish takes nothing from it."""
+    res = search(World([(math.inf, 4.0)], broken=(1,)), tightest=25.0)
+    assert (res["status"], res["proof"]) == ("unreachable", "tightest_missed")
+    assert [r["eps_permyriad"] for r in res["iterations"]] == [100.0, 25.0]
+
+
+def test_a_tightest_value_that_did_not_finish_proves_nothing():
+    res = search(World([(math.inf, 4.0)], broken=(2, 3, 4, 5, 6, 7, 8)), tightest=25.0)
+    assert (res["status"], res["proof"]) == ("budget_exhausted", None)
+
+
+class Wide(World):
+    """The LOLE's range reaches the target."""
+
+    def evaluate(self):
+        plan, metrics = super().evaluate()
+        return plan, {**metrics, "lole_ci": (metrics["lole_hours"] * 0.4, metrics["lole_hours"] * 1.6)}
+
+
+@pytest.mark.parametrize("wall, tightest", [(0.0, 25.0), (99.0, None)])
+def test_a_miss_the_draws_do_not_decide_is_no_proof(wall, tightest):
+    res = search(Wide([(math.inf, 4.0)], wall=wall), tightest=tightest)
+    assert (res["status"], res["proof"]) == ("budget_exhausted", "undecided")

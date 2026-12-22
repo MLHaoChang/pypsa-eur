@@ -130,3 +130,65 @@ def test_the_loosest_cap_is_the_users_own_or_no_cap_at_all(own, multiple, looses
     from services.adequacy.coupling_loop_runner import loosest_cap
 
     assert loosest_cap(own, multiple) == loosest
+
+
+# ── the margin loop (E8-08, E8-09) ──────────────────────────────────────────
+
+MARGIN = "/api/results/margin_loop"
+
+
+def _firm_network(**kw) -> pypsa.Network:
+    """Firm capacity over the peak: no energy cap changes the plan, and only a
+    margin buys more."""
+    return _network(firm=(70.0, 70.0), candidates=8, **kw)
+
+
+def _margins(out) -> list:
+    return [round(r["lever_value"], 9) for r in out["iterations"]]
+
+
+def test_no_margin_is_proposed_when_the_plan_without_one_meets_the_target(loop, client):
+    out = loop(_firm_network(), MARGIN, target_lole_h=10.0, restore="final")
+    assert out["status"] == "met", out["verdict"]
+    assert (out["lever_star"], out["standard_needed"]) == (None, False)
+    assert (out["solves_used"], out["probe_solves"], out["iterations"]) == (0, 1, [])
+    assert out["start"]["lever_value"] == 0.0 and out["final"] == out["start"]
+    assert "no reserve margin is needed" in out["verdict"].lower()
+    assert client.get("/api/simulation/solver_config").json()["reserve_margin"] is None
+    assert out["base_restored"] is True
+
+
+def test_the_users_own_margin_is_never_lowered(loop, client):
+    """A1, A7: the user's own margin passes, so it is the answer."""
+    out = loop(_firm_network(), MARGIN, target_lole_h=10.0, restore="final",
+               config={"reserve_margin": 0.2})
+    assert (out["status"], out["lever_star"], out["solves_used"]) == ("met", 0.2, 0)
+    assert "already met at your own reserve margin, 20.0%" in out["verdict"]
+    assert "smaller margin was not tried" in out["verdict"]
+    assert client.get("/api/simulation/solver_config").json()["reserve_margin"] == 0.2
+
+
+def test_the_margin_loop_narrows_the_margin_between_a_miss_and_a_pass(loop):
+    """E8-08: the answer has a tried, failing margin just below it."""
+    base = loop(_firm_network(), MARGIN, target_lole_h=0.0006, max_solves=8)
+    assert base["status"] == "met", base["verdict"]
+    tight, loose = base["bracket"]["tight"], base["bracket"]["loose"]
+    assert tight == pytest.approx(base["lever_star"]) and loose < tight
+    assert base["bracket"]["loose_outcome"] == "miss"
+    assert (1 + tight) / (1 + loose) <= 1.2
+    assert len(set(_margins(base))) == len(base["iterations"])
+
+
+def test_the_largest_margin_is_solved_once_before_the_target_is_called_unreachable(loop):
+    """E8-09: the verdict rests on the solved ceiling and names its result."""
+    out = loop(_network(firm=(70.0, 70.0), candidates=1), MARGIN, target_lole_h=0.0006)
+    assert (out["status"], out["proof"]) == ("unreachable", "tightest_missed"), out["verdict"]
+    margins = _margins(out)
+    assert margins.count(round(out["search_ceiling"], 9)) == 1 == margins.count(max(margins))
+    assert f"{out['search_ceiling']:.1%}, was solved" in out["verdict"], out["verdict"]
+
+
+def test_an_own_margin_no_fleet_reaches_is_named_as_the_cause(loop):
+    out = loop(_firm_network(), MARGIN, target_lole_h=10.0, config={"reserve_margin": 3.0})
+    assert (out["status"], out["proof"]) == ("unreachable", "none_feasible"), out["verdict"]
+    assert "Your own reserve margin, 300.0%, is above" in out["verdict"], out["verdict"]

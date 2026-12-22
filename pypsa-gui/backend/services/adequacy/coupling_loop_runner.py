@@ -149,7 +149,7 @@ def loosest_cap(own, zone_multiple) -> float:
     return 10_000.0 / min(1.0, multiple if multiple > 0 else 1.0)
 
 
-_AT_LOOSE = {
+AT_LOOSE = {
     "miss": "misses the target",
     "failed": "did not solve, so nothing is known about it",
 }
@@ -162,7 +162,7 @@ def looser_copy(bracket) -> str:
         return ""
     return (
         f" The next looser cap the search knows, {format_lever_value(loose)}‱, "
-        f"{_AT_LOOSE[bracket['loose_outcome']]}."
+        f"{AT_LOOSE[bracket['loose_outcome']]}."
     )
 
 
