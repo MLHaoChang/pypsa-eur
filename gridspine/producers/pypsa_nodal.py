@@ -945,8 +945,10 @@ def check_balance(n: pypsa.Network, net, dispatch: pd.DataFrame, loads: pd.DataF
             f"({int(bad.sum())} of {len(hours)} hours do not balance; this is the largest "
             "gap). The load flow would take the gap from the external grid. Possible "
             "causes: the project was edited after the solve, the solve did not serve "
-            "all demand (load shedding, demand response), or the saved dispatch is that "
-            "of an AC power flow and not of the solve."
+            "all demand (load shedding, demand response), the file still holds grid losses "
+            "of an earlier solve, or the saved dispatch is that of an AC power flow and not "
+            "of the solve. Solve the project again, save it and run the study again. If "
+            "demand was not served, add capacity first."
         )
     return {"checked": known, "largest_gap_mw": round(float(gap[hour]), 6), "hour": hour}
 

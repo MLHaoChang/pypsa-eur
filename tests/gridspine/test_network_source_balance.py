@@ -332,6 +332,23 @@ def test_a_later_solve_without_losses_has_none(left, grid, lossy):
     assert balance["largest_gap_mw"] == pytest.approx(0.0, abs=0.01)
 
 
+def test_transformer_losses_left_behind_without_line_losses_are_refused(grid, solve):
+    """Lines without resistance show no trace of the later solve."""
+
+    def lossless_lines(n):
+        n.lines["r"] = 0.0
+        n.transformers["r"] = 0.01
+
+    n = load_solved_network(
+        solve(lossless_lines, after=_again, transmission_losses=True)
+    )
+    with pytest.raises(ContractError, match="does not balance") as refusal:
+        tables_from_network(n, *grid)
+    said = str(refusal.value)
+    assert "still holds grid losses of an earlier solve" in said
+    assert "Solve the project again, save it and run the study again." in said
+
+
 @pytest.mark.parametrize("bus_table", ["kept", "emptied"])
 def test_the_losses_do_not_come_from_the_bus_balance(bus_table, grid, lossy):
     """
