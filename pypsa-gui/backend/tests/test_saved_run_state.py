@@ -371,6 +371,40 @@ def test_an_abort_between_two_windows(client, hub, row, monkeypatch):
     assert judged(row).reason == runs.PARTIAL
 
 
+def assert_results_withheld(client, network):
+    """The results routes say "out of date", never a partly written run's figures, and no earlier run's."""
+    for route in ("generators", "cost_breakdown"):
+        r = client.get(f"/api/results/{route}")
+        assert (r.status_code, r.headers.get("X-Results-State")) == (204, "out_of_date")
+    assert solve_snapshot.for_stale_run(network) is None
+    assert runs.kept_run_withheld(network)
+    # A network that is not the open project's (a scenario) carries the same mark.
+    scenario = pypsa.Network()
+    assert not runs.kept_run_withheld(scenario)
+    scenario.meta[partial_dispatch.KEY] = True
+    assert runs.kept_run_withheld(scenario)
+
+
+def test_a_first_solve_that_fails_part_way_is_not_shown_as_results(
+    client, install_network, tmp_projects_dir, session_ctx
+):
+    install_network(hub_network(solved=False, priced=True))
+    set_series(client, [40.0] * 6 + [95.0] * 6)
+    assert solve(client, **ROLLING)["condition"] != "optimal"
+    assert_results_withheld(client, session_ctx(client).network)
+    set_series(client, [40.0] * 12)
+    assert solve(client, **ROLLING)["condition"] == "optimal"
+    assert client.get("/api/results/generators").status_code == 200
+
+
+def test_an_abort_after_a_settings_change_is_not_shown_as_results(
+    client, hub, monkeypatch, session_ctx
+):
+    assert client.get("/api/results/generators").status_code == 200
+    abort_between_windows(client, monkeypatch)
+    assert_results_withheld(client, session_ctx(client).network)
+
+
 def test_a_solve_started_while_an_aborted_one_winds_down(client, hub, row, monkeypatch):
     """The app starts a solve as soon as the last one is told to stop; that one still holds the network. Neither
     writes anything, so the saved run stands."""
@@ -880,6 +914,18 @@ def test_a_first_solve_that_fails_leaves_the_project_unsolved(
 
 
 # ── the watch acts on the watched network only ──
+
+
+def test_sub_networks_found_while_the_model_is_built_do_not_stop_the_restore():
+    n = hub_network(solved=False)
+    n.meta["kept"] = 1
+    assert "SubNetwork" not in [c.name for c in n.components]
+    with partial_dispatch.Watch(n):
+        n.determine_network_topology()
+        n.meta.clear()
+        n.generators["p_nom_opt"] = -1.0
+    assert n.meta == {"kept": 1}
+    assert (n.generators["p_nom_opt"] != -1.0).all()
 
 
 def with_load(n, mw):

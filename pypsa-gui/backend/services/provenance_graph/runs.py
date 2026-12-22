@@ -555,12 +555,15 @@ def kept_run_stale(ctx=None) -> bool:
     gate that must not act on such a run. An edit of something the dispatch does not depend on (a commercial
     term) leaves no marker, so it never counts. Once the marker stands, a verdict that cannot be read fails
     closed (stale, ADR-0001); a verdict that reads fresh means the edits were undone, so the marker is
-    dropped and a later commercial edit is not mistaken for one."""
-    from services.dispatch_status import EDIT_KEPT_KEY, edit_kept
+    dropped and a later commercial edit is not mistaken for one. A dispatch a solve wrote only in part counts
+    without an edit, and is told from the mark alone: that solve may still hold the locks a verdict needs."""
+    from services.dispatch_status import EDIT_KEPT_KEY, dispatch_status, edit_kept
     from services.pypsa_service import PyPSAService
 
     try:
         n = ctx.network if ctx is not None else PyPSAService.get_network()
+        if partial_dispatch.is_partial(n):
+            return dispatch_status(n) != "none"
         if not edit_kept(n):
             return False
     except Exception:  # noqa: BLE001 — no network to read a marker from: nothing was kept
@@ -669,11 +672,13 @@ def saved_run_state(project_dir, name: str) -> SavedRun:
 
 def kept_run_withheld(n) -> bool:
     """`kept_run_stale` for the network ``n``: only the active network has a run verdict here, so another
-    run's network (a scenario) is withheld on the marker alone."""
+    run's network (a scenario) is withheld on its marks alone."""
     from services.dispatch_status import edit_kept
     from services.pypsa_service import PyPSAService
 
-    return kept_run_stale() if n is PyPSAService.get_network() else edit_kept(n)
+    if n is PyPSAService.get_network():
+        return kept_run_stale()
+    return edit_kept(n) or partial_dispatch.is_partial(n)
 
 
 def read_runs(ctx=None) -> RunsRead:
