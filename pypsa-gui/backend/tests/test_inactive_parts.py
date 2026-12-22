@@ -507,6 +507,14 @@ def test_a_switched_off_unit_is_never_the_slack(control):
     _assert_inputs(n, before)
 
 
+def test_the_log_names_no_island_when_each_has_an_active_generator():
+    n = _pf_case()
+    _add_dead_regulator(n)
+    log: list[str] = []
+    run_pf(n, log.append)
+    assert log == []
+
+
 def test_the_seeded_flow_ignores_switched_off_parts():
     """``lpf()`` runs inside the same guard as the ``pf()`` it seeds."""
 
@@ -713,6 +721,7 @@ def test_a_snapshot_that_does_not_converge_is_not_judged():
         (1.1e-3, 1e-6, True),
         (-1.1e-3, 1e-6, True),
         (4e-3, 5e-3, False),
+        (5e-3, 5e-3, False),  # the limit itself passes
         (np.nan, 1e-6, True),
         (np.inf, 1e-6, True),
     ],
@@ -792,7 +801,7 @@ def _add_dead_island(n) -> None:
     n.add("Line", "ij", bus0="i", bus1="j", x=20.0, r=2.0, b=1e-3, s_nom=100.0)
 
 
-@pytest.mark.parametrize("number", [1, 6])
+@pytest.mark.parametrize("number", [1, 5, 6])
 def test_an_empty_island_without_a_source_gives_nothing_and_is_named(number):
     """Its line charging must not read as output of the switched-off unit."""
     n = _pf_case()
@@ -861,12 +870,14 @@ def test_the_refusal_counts_neither_old_results_nor_the_seed():
         assert n.generators_t.p.at["now", "dead"] == 0.0
 
 
-def test_an_island_that_needs_only_reactive_power_is_refused_too():
+@pytest.mark.parametrize("loads", [3, 4])
+def test_an_island_that_needs_only_reactive_power_is_refused_too(loads):
     n = _pf_case()
     n.add("Bus", "i", v_nom=110.0)
     n.add("Generator", "dead", bus="i", active=False)
-    n.add("Load", ["l1", "l2", "l3", "l4"], bus="i", q_set=0.5)
-    with pytest.raises(ValueError, match=r"'l3'\.\.\. would .* 0 MW and 2 Mvar"):
+    n.add("Load", [f"l{i + 1}" for i in range(loads)], bus="i", q_set=2.0 / loads)
+    more = r"\.\.\." if loads > 3 else ""
+    with pytest.raises(ValueError, match=rf"'l3'{more} would .* 0 MW and 2 Mvar"):
         run_pf(n)
 
 
@@ -952,7 +963,9 @@ def test_a_list_of_dead_outages_only_is_the_plain_solve():
     _same_solution(kept, plain)
 
 
-def test_the_ac_stage_names_the_slack_bus_the_flow_used():
+@pytest.mark.parametrize("picked", ["a", "b"])
+def test_the_ac_stage_names_the_slack_bus_the_flow_used(picked):
+    """The flow's slack is on a, the active unit's bus, whatever was picked."""
     n = pypsa.Network()
     n.add("Bus", ["a", "b"], v_nom=110.0)
     n.add("Generator", "off", bus="b", p_nom=990.0, active=False)
@@ -960,10 +973,17 @@ def test_the_ac_stage_names_the_slack_bus_the_flow_used():
     n.add("Load", "load", bus="b", p_set=50.0, q_set=20.0)
     n.add("Line", "ab", bus0="a", bus1="b", x=20.0, r=2.0, s_nom=100.0)
     _solve(n)
+    n.buses["control"] = "PQ"  # as loaded: the pick then goes by p_nom
+    n.generators.loc["off", "p_nom"] = 990.0 if picked == "b" else 0.0
     log: queue.Queue = queue.Queue()
     out = ac_pf_service.run_ac_pf_stage(n, SolverConfig(), log)
+    lines = [str(line) for line in log.queue]
+    assert any(f"Slack bus = '{picked}'" in line for line in lines)
     assert n.sub_networks.at["0", "slack_bus"] == "a"
     assert out["ac_pf_slack_bus_used"] == "a"
+    said = [line for line in lines if "The flow used slack bus" in line]
+    assert len(said) == (picked == "b")
+    assert all("slack bus 'a'" in line for line in said)
     v = out["ac_pf_results"]["buses_t.v_mag_pu"]["b"].iloc[0]
     assert v == pytest.approx(abs(_v_at_b()), abs=1e-6)
 
