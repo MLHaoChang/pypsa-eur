@@ -768,8 +768,11 @@ def start_coupling_loop(
                 nearest=(res or {}).get("nearest"),
                 confident=bool((res or {}).get("confident")),
                 # E8-10: the chip must not say the budget was spent.
-                unsolved=(unsolved_end(iterations, max_solves)
-                          if status == "budget_exhausted" else None),
+                unsolved=(
+                    unsolved_end(iterations, max_solves)
+                    if status == "budget_exhausted"
+                    else None
+                ),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
