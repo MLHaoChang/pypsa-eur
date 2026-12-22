@@ -575,6 +575,24 @@ def test_a_link_with_a_third_end_at_the_grid_is_unknown():
     assert "more than two ends" in _reason(n)
 
 
+@pytest.mark.parametrize("column", ["busbar", "tag2", "bus_2"])
+def test_a_users_own_column_is_no_end_of_a_link(column):
+    n = _site()
+    n.links[column] = "grid"
+    assert _grids(n) == ["connected"]
+
+
+@pytest.mark.parametrize("column", ["busbar", "tag2"])
+def test_a_users_own_column_does_not_make_a_load_a_plant(column):
+    """Only ``bus0`` and up are ends; another column has no efficiency to read."""
+    n = _site(load=False)
+    n.add("Generator", "pv", bus="site", p_nom=5)
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "electrolyser", bus0="site", bus1="h2", p_nom=5)
+    n.links[column] = "site"
+    assert _plant(n) == [False]
+
+
 def test_an_import_link_drawn_from_the_site():
     n = _site(tag=False, bus0="site", bus1="grid", p_max_pu=0, p_min_pu=-1)
     n.links["eh_role"] = "grid_import"
