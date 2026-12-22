@@ -29,6 +29,9 @@ ratings of Table A.22 the figure is 0.97634 %, 3 % higher, and neither paper
 lists "both lines 1-3 out" as a failed state, which those ratings make one. So
 the published figures check unit and line outages. They cannot check line
 limits; 0.97634 % is this module's own calculation, not a published value.
+
+Six values change no figure: the ratings of lines 4, 5, 8 and 9 and the
+reactances of lines 5 and 9. Only the comparison with the book protects them.
 """
 
 PEAK_MW = 185.0

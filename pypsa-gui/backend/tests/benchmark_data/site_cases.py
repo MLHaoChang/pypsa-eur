@@ -21,7 +21,7 @@ from tests.benchmark_data.site_reference import HOURS, Element, share_cause, sup
 
 UNITS = (("a", 10.0, 0.10, 10.0), ("b", 10.0, 0.10, 10.0), ("c", 6.0, 0.05, 20.0))
 UNIT_BETA = 0.2  # units a and b
-UNIT_BATTERY = (4.0, 12.0)  # MW, MWh, lossless, full at the start
+UNIT_BATTERY = (2.0, 12.0)  # MW, MWh, lossless, full at the start
 UNIT_LOAD = ([18.0] * 12 + [13.0] * 4 + [9.0] * 8) * 2  # two days, from the morning
 
 
@@ -94,16 +94,17 @@ WEEK = 168
 def board_step(control, load=HEAVY, battery=BATTERY):
     """``up`` is T1, T2, G. One transformer left: 2 MW over its rating. The
     genset is not moved for that, and the battery only with ``control``. None
-    left: the board is cut off, and both replace the missing power."""
+    left: the board is cut off, and both replace the missing power. Leave G
+    out for the board without a genset."""
     power, energy = battery
 
     def step(up, hour, charge):
-        t1, t2, genset = up
+        t1, t2, *genset = up
         room = (t1 + t2) * RATING - load
         if room >= 0:
             return 0.0, charge + min(power, room, energy - charge)
         cut_off = not (t1 or t2)
-        missing = load - GENSET_MW * genset if cut_off else -room
+        missing = load - GENSET_MW * sum(genset) if cut_off else -room
         give = min(power, charge, missing) if cut_off or control else 0.0
         return missing - give, charge - give
 
@@ -164,9 +165,9 @@ BEST_SETS = (
 
 EXPECTED = {
     # 1. over the two days: hours, MWh, shortfalls that begin
-    "units": (2.37455804, 12.96759489, 0.3718985),
+    "units": (2.52907494, 13.26687734, 0.40521161),
     "units, no battery": (4.93533491, 19.75675353, 0.59511339),
-    "units, no shared cause": (1.83732797, 7.24963735, 0.35971582),
+    "units, no shared cause": (1.91590842, 7.42884483, 0.39168126),
     # 2. per year: hours, MWh, outages
     "parallel, light": (0.28215795, 2.53942159, 0.01128632),
     "parallel, light, shared cause": (5.22582481, 47.03242325, 0.10908743),
@@ -179,8 +180,12 @@ EXPECTED = {
     "board, battery held": (14.29219769, 28.73760426, 0.36434166),
     "board, stated control": (12.69371414, 25.54646526, 0.38485289),
     "board, no battery": (14.35212906, 28.86443813, 0.34850713),
-    # 4. hours per year
-    "four buses": 145.40121839,
-    "four buses, no limits": 65.48855826,
-    "four buses, no line outages": 55.188,
+    # the same without the genset
+    "bare board, battery held": (14.35212906, 31.77452567, 0.34850713),
+    "bare board, stated control": (12.70411292, 28.58983711, 0.38318828),
+    "bare board, no battery": (14.35212906, 31.90785836, 0.34850713),
+    # 4. per year: hours, MWh with the least cut
+    "four buses": (145.40121839, 2091.20940324),
+    "four buses, no limits": (65.48855826, 1292.0828019),
+    "four buses, no line outages": (55.188, 1130.04),
 }

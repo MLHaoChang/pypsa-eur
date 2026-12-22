@@ -137,21 +137,26 @@ def test_a_shared_cause_ends_the_second_transformers_use():
 
 
 @pytest.mark.parametrize(
-    "name, control, battery",
+    "rule, control, battery",
     [
-        ("board, battery held", False, S.BATTERY),
-        ("board, stated control", True, S.BATTERY),
-        ("board, no battery", False, (0.0, 0.0)),
+        ("battery held", False, S.BATTERY),
+        ("stated control", True, S.BATTERY),
+        ("no battery", False, (0.0, 0.0)),
     ],
 )
-def test_a_battery_relieves_an_overload_only_with_a_control(name, control, battery):
+@pytest.mark.parametrize("board, units", [("board", (S.GENSET,)), ("bare board", ())])
+def test_a_battery_relieves_an_overload_only_with_a_control(
+    board, units, rule, control, battery
+):
     got = R.hourly(
-        (*S.BOARD_TRANSFORMERS, S.GENSET),
+        (*S.BOARD_TRANSFORMERS, *units),
         S.WEEK,
         battery[1],
         S.board_step(control, battery=battery),
     )
-    assert tuple(got.values()) == pytest.approx(S.EXPECTED[name], abs=1e-7)
+    assert tuple(got.values()) == pytest.approx(
+        S.EXPECTED[f"{board}, {rule}"], abs=1e-7
+    )
 
 
 def test_the_boards_first_hour_by_hand():
@@ -172,21 +177,26 @@ def test_the_boards_first_hour_by_hand():
 
 
 def _loss(net, unavailable, first, second, *, limits=True, only=None):
-    """Probability that the load is not fully served; ``only`` keeps the
-    states with exactly those lines out."""
-    total = 0.0
+    """``(probability that the load is not fully served, mean MW lost)``;
+    ``only`` keeps the states with exactly those lines out."""
+    total = np.zeros(2)
     a, b = R.supply(first), R.supply(second)
     for up in itertools.product((True, False), repeat=len(unavailable)):
         out = {i for i, u in enumerate(up) if not u}
         if only is not None and out != only:
             continue
         p = math.prod(1 - q if u else q for u, q in zip(up, unavailable))
-        total += p * sum(
-            x * y
-            for (i, x), (j, y) in itertools.product(a.items(), b.items())
-            if not net.holds(up, i, j, limits)
-        )
+        for (i, x), (j, y) in itertools.product(a.items(), b.items()):
+            if not net.holds(up, i, j, limits):
+                total += p * x * y * np.array([1.0, _cut(net, up, i, j, limits)])
     return total
+
+
+def _cut(net, up, first, second, limits):
+    # With limits only for the four buses: RBTS has 20,000 such states.
+    if limits and len(net.lines) > 4:
+        return math.nan
+    return net.cut(up, first, second, limits)
 
 
 def _four_buses(**kwargs):
@@ -210,7 +220,7 @@ def test_four_buses_with_and_without_line_limits():
     enough = math.prod(1 - q for q in p) * (1 + sum(q / (1 - q) for q in p))
     alone = _four_buses(lines_never_fail=True)
     assert alone == pytest.approx(S.EXPECTED["four buses, no line outages"])
-    assert alone == pytest.approx(R.HOURS * (1 - enough))
+    assert alone[0] == pytest.approx(R.HOURS * (1 - enough))
 
 
 def test_a_flow_split_by_hand():
@@ -226,6 +236,12 @@ def test_a_flow_split_by_hand():
     assert not net.holds(without_12, 50.0, 0.0)
     assert net.holds(without_12, 50.0, 0.0, limits=False)
     assert net.holds(without_12, 40.0, 10.0)
+    # The least cut there: 10 MW with limits, none without.
+    assert net.cut(without_12, 50.0, 0.0) == pytest.approx(10.0)
+    assert net.cut(without_12, 50.0, 0.0, limits=False) == 0.0
+    # Line 3-4 out: bus 4 loses its 15 MW, limits or not.
+    assert net.cut((True, True, True, False), 50.0, 0.0) == pytest.approx(15.0)
+    assert net.cut((True, True, True, False), 50.0, 0.0, limits=False) == 15.0
 
 
 def _rbts(q, **kwargs):
@@ -244,25 +260,26 @@ def test_rbts_with_line_outages_meets_the_published_figures():
     exact = [n * h / (8760 + n * h) for n, h in rates]
 
     # Two papers, two readings of a rate; neither figure needs line limits.
-    published = _rbts(simple, limits=False)
+    published = _rbts(simple, limits=False)[0]
     assert published == pytest.approx(RBTS.PUBLISHED_LOSS_PCT, rel=1e-5)
-    assert _rbts(exact, limits=False) == pytest.approx(
-        RBTS.PUBLISHED_LOSS_PCT_2, rel=2e-5
-    )
+    second_pct, second_mw = _rbts(exact, limits=False)
+    assert second_pct == pytest.approx(RBTS.PUBLISHED_LOSS_PCT_2, rel=2e-5)
+    assert second_mw / 100 == pytest.approx(RBTS.PUBLISHED_CUT_MW_2, abs=5e-6)
     # Line 9 alone cuts off bus 6, whatever the units do.
     assert 100 * simple[8] == pytest.approx(RBTS.PUBLISHED_LINE_9_PCT, rel=1e-6)
 
     # Without line outages the figure is 12 % lower, with the ratings 3 % higher.
-    assert _rbts([0.0] * 9, limits=False) == pytest.approx(0.83416, abs=1e-5)
-    assert _rbts(simple) == pytest.approx(
+    assert _rbts([0.0] * 9, limits=False)[0] == pytest.approx(0.83416, abs=1e-5)
+    assert _rbts(simple)[0] == pytest.approx(
         RBTS.CALCULATED_LOSS_PCT_WITH_RATINGS, abs=1e-6
     )
     # The added states: chiefly one of the two lines 1-3 out, where the other
     # would carry more than its 85 MW.
     added = sum(
-        _rbts(simple, only={i}) - _rbts(simple, only={i}, limits=False) for i in (0, 5)
+        (_rbts(simple, only={i}) - _rbts(simple, only={i}, limits=False))[0]
+        for i in (0, 5)
     )
-    assert added > 0.5 * (_rbts(simple) - published)
+    assert added > 0.5 * (_rbts(simple)[0] - published)
 
 
 # ── every set of candidates ────────────────────────────────────────────────

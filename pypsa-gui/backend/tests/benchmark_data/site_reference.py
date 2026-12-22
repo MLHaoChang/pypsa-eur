@@ -19,6 +19,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.optimize import linprog
 
 HOURS = 8760.0
 TOL = 1e-6  # MW: less is no shortfall
@@ -192,6 +193,42 @@ class Net:
             max(split[0], sum(self.load.values()) - second_mw)
             <= min(split[1], first_mw) + TOL
         )
+
+    def cut(self, up, first_mw, second_mw, limits=True) -> float:
+        """The least load lost, in MW, with the units moved freely."""
+        if self.holds(up, first_mw, second_mw, limits):
+            return 0.0
+        lines = [ln for ln, u in zip(self.lines, up) if u]
+        have = {self.a: first_mw, self.b: second_mw}
+        if not limits:
+            island = _islands(self.buses, lines)
+            spare = defaultdict(float)
+            for b in self.buses:
+                spare[island[b]] += have.get(b, 0.0) - self.load.get(b, 0.0)
+            return sum(max(0.0, -mw) for mw in spare.values())
+        # Unknowns: supply and lost load per bus, then the angles.
+        n = len(self.buses)
+        at = {b: i for i, b in enumerate(self.buses)}
+        balance = np.hstack([np.eye(n), np.eye(n), np.zeros((n, n))])
+        flows = np.zeros((len(lines), 3 * n))
+        for row, (_, f, t, x, _) in zip(flows, lines):
+            row[2 * n + at[f]], row[2 * n + at[t]] = 1.0 / x, -1.0 / x
+            balance[at[f]] -= row
+            balance[at[t]] += row
+        rating = [ln[4] for ln in lines]
+        need = [self.load.get(b, 0.0) for b in self.buses]
+        best = linprog(
+            [0.0] * n + [1.0] * n + [0.0] * n,
+            A_ub=np.vstack([flows, -flows]),
+            b_ub=rating * 2,
+            A_eq=balance,
+            b_eq=need,
+            bounds=[(0, have.get(b, 0.0)) for b in self.buses]
+            + [(0, mw) for mw in need]
+            + [(None, None)] * n,
+        )
+        assert best.success, best.message
+        return best.fun
 
 
 def supply(units):
