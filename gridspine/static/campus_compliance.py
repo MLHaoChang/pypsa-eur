@@ -409,10 +409,10 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     for check, sel, design in (("pcc_voltage", bus["bus"] == pcc_bus, False),
                                ("campus_voltage", bus["bus"] != pcc_bus, True)):
         own = profile.get("campus_voltage") if design else None
-        v = _voltage(bus[sel], profile, bus_kv, own)
-        if v is None and not len(bus):              # no case has a result, which is not "no such bus"
+        if not len(bus):                            # no case has a result, which is not "no such bus"
             rows.append(_unknown(check, "pu", "", "assumed", NO_RESULT))
             continue
+        v = _voltage(bus[sel], profile, bus_kv, own)
         if v is None:
             rows.append(_row(check, "pass", "pass", math.nan, math.nan, "pu", None, "", "assumed",
                              "no bus of this kind"))
@@ -440,7 +440,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     loaded = trafo[trafo["loading_pct"].notna()] if len(trafo) else trafo
     if len(loaded):
         rows.append(_transformer_row(loaded, sizing, held))
-    elif len(trafo) or len(sizing) or held:
+    elif len(sizing) or held:
         rows.append(_unknown("transformer_loading", "%", "equipment rating (not a grid-code clause)", "assumed",
                              NO_RESULT))
     else:

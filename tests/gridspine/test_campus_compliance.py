@@ -105,6 +105,29 @@ def test_voltages_inside_the_campus_are_a_design_limit_and_the_worst_case_is_fou
     assert row["status_with_measures"] == "not_rechecked"
 
 
+@pytest.mark.parametrize("compensate, resize, after", [
+    (True, False, "not_rechecked"), (False, True, "not_rechecked"), (False, False, "fail")])
+def test_either_measure_alone_leaves_the_voltage_to_be_checked_again(compensate, resize, after):
+    comp, sizing = inputs()["compensation"], inputs()["sizing"]
+    comp["recommended_mvar"] = [4.0 if compensate else 0.0, 0.0]
+    sizing["adequate"] = not resize
+    assert report(compensation=comp, sizing=sizing).at["campus_voltage", "status_with_measures"] == after
+
+
+def test_a_campus_of_the_connection_point_alone_has_no_bus_inside_which_is_not_a_missing_result():
+    bus = inputs()["bus"]
+    row = report(bus=bus[bus["bus"] == "PCC"]).loc["campus_voltage"]
+    assert "no bus of this kind" in row["detail"] and "load flow result" not in row["detail"]
+
+
+@pytest.mark.parametrize("sized, held", [(True, frozenset()), (False, frozenset({"TIE"}))])
+def test_a_transformer_without_any_result_is_unknown_and_not_missing(sized, held):
+    base = inputs()
+    r = report(trafo=base["trafo"][:0], sizing=base["sizing"] if sized else base["sizing"][:0], held=held)
+    assert r.at["transformer_loading", "status_as_is"] == "unknown"
+    assert not r["detail"].str.contains("no transformer between").any()
+
+
 def test_an_internal_bus_at_a_code_voltage_is_still_held_to_a_design_limit():
     bus = pd.DataFrame([
         {"period": 2030, "hour": 1, "case": "intact", "bus": "PCC", "vm_pu": 1.0},
