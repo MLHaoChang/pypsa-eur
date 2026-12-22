@@ -166,31 +166,6 @@ def _verdict(proposed) -> str:
     return f"fails at {len(hours)} hour" + ("" if len(hours) == 1 else "s")
 
 
-def refresh_ratings(project, lines: list | None = None) -> list[dict]:
-    """Bring the campus file up to the re-solved hub as a campus run does
-    (``campus_follow``): what the app wrote follows, what the user typed
-    stays, a rating too (owner decision CAMPUS-RATING-1). Returns the unit
-    sizes that changed, ``{unit, field, from, to}`` each, ``{unit, added:
-    True}`` per new unit, and ``{unit, field, kept, solve}`` per typed size
-    that stayed; ``lines`` takes the sentences on all of it."""
-    from services import campus_electrical_service as ce
-    from services import campus_follow
-
-    nc = ce._network(project)
-    solve = ce.checked_solve(project, nc)
-    try:
-        plan = campus_follow.plan(project, nc)
-    except campus_follow.FollowRefused as exc:
-        raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
-    ce._solve_unchanged(project, nc, solve)
-    if not campus_follow.write(project, plan):
-        raise HTTPException(status_code=409, detail="refreshing the ratings: the campus file was edited meanwhile; "
-                                                    "apply the cuts again")
-    if lines is not None:
-        lines += plan.lines
-    return plan.changes
-
-
 def _trial_files(project) -> list:
     """The files a trial changes that a refused trial puts back: the cuts
     file, the campus YAML and the record of what the app wrote in it
@@ -373,15 +348,17 @@ def _queue_solve(project, user_id, stop_event) -> float | None:
 
 
 def _rerun(project, settings, may_write=lambda: None) -> list[dict]:
-    """The campus file's ratings brought up to the re-solved hub, then the
-    campus study again with its last settings: I3a, I3b, I4–I6 and the cuts
-    the new sizes still need. Returns what was refreshed."""
+    """The campus study again with its last settings, on the campus file
+    brought up to the re-solved hub: I3a, I3b, I4–I6 and the cuts the new
+    sizes still need. The study keeps that file with its results, or neither.
+    Returns the unit sizes that changed, ``{unit, field, from, to}`` each,
+    ``{unit, added: True}`` per new unit, and ``{unit, field, kept, solve}``
+    per typed size that stayed (owner decision CAMPUS-RATING-1)."""
     from services import campus_electrical_service as ce
 
-    lines: list = []
-    refreshed = refresh_ratings(project, lines)
-    ce.run(project, settings, may_write=may_write, followed=lines)
-    return refreshed
+    changes: list = []
+    ce.run(project, settings, may_write=may_write, changes=changes)
+    return changes
 
 
 def _run_job(project, user_id, settings, record, project_id) -> None:

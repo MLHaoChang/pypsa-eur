@@ -2839,7 +2839,7 @@ def _record_solve_check(run_dir: Path, nc: Path, solve) -> None:
 
 
 def run(project, settings: dict, *, progress=None, should_stop=None, may_write=lambda: None,
-        followed=()) -> dict:
+        changes: list | None = None) -> dict:
     """Prepare, rank and size the campus, then buy the electrical assets from
     the library (``invest``, default on); returns ``get_state``.
 
@@ -2857,8 +2857,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None, may_write=l
     The campus file follows the solve first (``campus_follow``): the study
     runs on the merged file, which is kept once the study is published.
     ``may_write()`` raises ``RequesterViewOnly`` when the requester may no
-    longer write the project; it is asked before both. ``followed``: the
-    sentences of an update the caller made just before (the cuts loop)."""
+    longer write the project; it is asked before both. ``changes`` takes what
+    the campus file took and kept (``campus_follow.Plan.changes``)."""
     from services import campus_follow
 
     require_capacity_expansion(project)
@@ -2940,12 +2940,13 @@ def run(project, settings: dict, *, progress=None, should_stop=None, may_write=l
                 raise _campus_file_behind(exc)
             except ContractError as exc:
                 raise _unprocessable(exc)
-            lines = campus_follow.joined(followed, follow.lines)
-            campus_follow.write_lines(work, lines)
+            campus_follow.write_lines(work, follow.lines)
             may_write()
             _publish_run(work, published)
             if not campus_follow.write(project, follow):
-                campus_follow.write_lines(published, [campus_follow.MOVED, *lines])
+                campus_follow.write_lines(published, [campus_follow.MOVED, *follow.lines])
+            if changes is not None:
+                changes += follow.changes
             # The earlier run's purchases belong to its sizing, not this one's.
             _clear_investment(published)
             if s["invest"]:

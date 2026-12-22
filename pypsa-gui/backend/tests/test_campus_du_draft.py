@@ -24,6 +24,7 @@ from services import campus_electrical_service as ce
 from services import chat_tools, project_registry
 from services import dc_layout as L
 from services.template_marker import MARKER_FILE
+from tests.test_campus_island_cuts import refresh
 
 #: sha256 of the no-layout campus.yaml of each DC template, taken on master
 #: (70aa17cc) before DC 14 S2.
@@ -270,8 +271,6 @@ def test_refreshing_the_ratings_refreshes_each_split_unit_by_its_share(du_projec
     """DC 14b: after a re-solve sizes the UPS up by half, each split unit's
     rating grows by its own share of it, matched by campus id, never set to
     the lumped rating; the other units keep theirs."""
-    from services import campus_island_cuts
-
     _with_island(du_project)
     before = _units_of(du_project, "ups_battery")
     others = {
@@ -285,7 +284,7 @@ def test_refreshing_the_ratings_refreshes_each_split_unit_by_its_share(du_projec
     p0 = float(n.storage_units.at["ups_battery", "p_nom"])
     n.storage_units.at["ups_battery", "p_nom"] = 1.5 * p0  # the re-solve
     n.export_to_netcdf(str(project_registry.project_dir(du_project) / "network.nc"))
-    changed = campus_island_cuts.refresh_ratings(du_project)
+    changed = refresh(du_project)
     after = _units_of(du_project, "ups_battery")
     assert set(after) == set(before) and len(after) > 1
     for uid, u in after.items():
@@ -307,8 +306,6 @@ def test_refreshing_the_ratings_refreshes_each_split_unit_by_its_share(du_projec
 def test_refreshing_the_ratings_refuses_a_split_the_layout_no_longer_draws(
     du_project,
 ):
-    from services import campus_island_cuts
-
     _with_island(du_project)
     path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
     spec = yaml.safe_load(path.read_text())
@@ -319,16 +316,15 @@ def test_refreshing_the_ratings_refuses_a_split_the_layout_no_longer_draws(
         spec["campus"]["units"][uid]["pypsa_share"] = 1.0 / (len(ups) - 1)
     path.write_text(yaml.safe_dump(spec, sort_keys=False))
     with pytest.raises(HTTPException) as exc:
-        campus_island_cuts.refresh_ratings(du_project)
+        refresh(du_project)
     assert exc.value.status_code == 422
-    assert "draft the campus again" in exc.value.detail and gone in exc.value.detail
+    words = exc.value.detail["message"]
+    assert "draft the campus again" in words and gone in words
     assert yaml.safe_load(path.read_text()) == spec
 
 
 def test_refreshing_the_ratings_refuses_a_split_at_other_shares(du_project):
     """Same unit ids, other shares (still summing to 1): refused, nothing written."""
-    from services import campus_island_cuts
-
     _with_island(du_project)
     path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
     spec = yaml.safe_load(path.read_text())
@@ -339,8 +335,9 @@ def test_refreshing_the_ratings_refuses_a_split_at_other_shares(du_project):
     path.write_text(yaml.safe_dump(spec, sort_keys=False))
     text = path.read_text()
     with pytest.raises(HTTPException) as exc:
-        campus_island_cuts.refresh_ratings(du_project)
-    assert exc.value.status_code == 422 and "draft the campus again" in exc.value.detail
+        refresh(du_project)
+    assert exc.value.status_code == 422
+    assert "draft the campus again" in exc.value.detail["message"]
     assert path.read_text() == text
 
 
@@ -389,11 +386,12 @@ def test_the_island_readers_no_longer_take_one_unit_per_element():
     split map; the one-unit map's refusal cannot come back unnoticed."""
     import inspect
 
-    from services import campus_island_cuts, campus_island_tuning
+    from gridspine.producers import campus_merge
+    from services import campus_island_tuning
 
     for fn in (
         ce._write_island_tables,
-        campus_island_cuts.refresh_ratings,
+        campus_merge._check_splits,
         campus_island_tuning._plan_apply,
     ):
         src = inspect.getsource(fn)
@@ -404,8 +402,6 @@ def test_the_island_readers_no_longer_take_one_unit_per_element():
 
 def test_refreshing_the_ratings_refuses_a_split_under_other_unit_ids(du_project):
     """Same count, same shares, one unit renamed: refused, nothing written."""
-    from services import campus_island_cuts
-
     _with_island(du_project)
     path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
     spec = yaml.safe_load(path.read_text())
@@ -414,14 +410,13 @@ def test_refreshing_the_ratings_refuses_a_split_under_other_unit_ids(du_project)
     path.write_text(yaml.safe_dump(spec, sort_keys=False))
     text = path.read_text()
     with pytest.raises(HTTPException) as exc:
-        campus_island_cuts.refresh_ratings(du_project)
-    assert exc.value.status_code == 422 and "RENAMED_S1" in exc.value.detail
+        refresh(du_project)
+    assert exc.value.status_code == 422
+    assert "RENAMED_S1" in exc.value.detail["message"]
     assert path.read_text() == text
 
 
 def test_refreshing_the_ratings_refuses_a_split_whose_shares_do_not_sum(du_project):
-    from services import campus_island_cuts
-
     _with_island(du_project)
     path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
     spec = yaml.safe_load(path.read_text())
@@ -429,15 +424,13 @@ def test_refreshing_the_ratings_refuses_a_split_whose_shares_do_not_sum(du_proje
     path.write_text(yaml.safe_dump(spec, sort_keys=False))
     text = path.read_text()
     with pytest.raises(HTTPException) as exc:
-        campus_island_cuts.refresh_ratings(du_project)
+        refresh(du_project)
     assert exc.value.status_code == 422
-    assert "refreshing the ratings" in exc.value.detail and "sum to" in exc.value.detail
+    assert "sum to" in exc.value.detail and "ups_battery" in exc.value.detail
     assert path.read_text() == text
 
 
 def test_refreshing_the_ratings_refuses_a_layout_it_cannot_draft(du_project):
-    from services import campus_island_cuts
-
     _with_island(du_project)
     d = project_registry.project_dir(du_project)
     marker = json.loads((d / MARKER_FILE).read_text())
@@ -446,12 +439,10 @@ def test_refreshing_the_ratings_refuses_a_layout_it_cannot_draft(du_project):
     path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
     text = path.read_text()
     with pytest.raises(HTTPException) as exc:
-        campus_island_cuts.refresh_ratings(du_project)
+        refresh(du_project)
     assert exc.value.status_code == 422
-    assert (
-        "refreshing the ratings" in exc.value.detail
-        and "whole number" in exc.value.detail
-    )
+    words = exc.value.detail["message"]
+    assert "The grid checks did not run" in words and "whole number" in words
     assert path.read_text() == text
 
 

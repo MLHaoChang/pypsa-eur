@@ -492,14 +492,18 @@ def write_island_files(sidecar_path: Path, campus_path: Path, study_path: Path, 
     """Both files or neither: the sidecar is written atomically, then the campus file (temp and
     rename), and the old sidecar is put back if that fails; the island study made with the old
     inputs goes only after both are written. Shared by every apply into the island data
-    (``apply_settings``, ``services.control_strategy.apply``). A campus file that is no longer ``old_campus``, the
-    one the texts were made from, is a 409 with nothing written."""
+    (``apply_settings``, ``services.control_strategy.apply``). A file that is no longer the one the texts were
+    made from (``old_campus``, ``old_sidecar``) is a 409 with nothing written. The campus file's record takes the
+    new values too: the app wrote them, so they are not typed ones (``campus_follow``)."""
+    from services import campus_follow
     from services.atomic_io import atomic_write_text
 
-    with ce._lock(campus_path):                               # ``campus_follow.campus_lock``
-        if campus_path.read_text() != old_campus:
-            raise HTTPException(status_code=409, detail="the campus file changed while these settings were being "
-                                                        "worked out; apply them again")
+    # the sidecar's lock, then ``campus_follow.campus_lock``
+    with ce._lock(sidecar_path), ce._lock(campus_path):
+        for path, old, what in ((campus_path, old_campus, "campus file"), (sidecar_path, old_sidecar, "island settings")):
+            if (path.read_text() if path.is_file() else None) != old:
+                raise HTTPException(status_code=409, detail=f"the {what} changed while these settings were being "
+                                                            "worked out; apply them again")
         atomic_write_text(sidecar_path, sidecar_text)
         try:
             atomic_write_text(campus_path, campus_text)
@@ -511,6 +515,7 @@ def write_island_files(sidecar_path: Path, campus_path: Path, study_path: Path, 
                                  "not be restored; the two files may disagree")
             raise
         study_path.unlink(missing_ok=True)                    # made with the old inputs
+        campus_follow.record_island_edit(campus_path.parent, old_campus, campus_text)
 
 
 def record_applied(project, changes: list, *, ledger=(), **fields) -> dict:

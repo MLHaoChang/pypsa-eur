@@ -499,13 +499,26 @@ def _resolve(project, **sizes):
     _ext_network(**sizes).export_to_netcdf(str(project_registry.project_dir(project) / "network.nc"))
 
 
+def refresh(project):
+    """The campus file follows the solve, as a campus run keeps it; returns
+    what a trial lists."""
+    from services import campus_follow
+
+    try:
+        plan = campus_follow.plan(project, ce._network(project))
+    except campus_follow.FollowRefused as exc:
+        raise ce._campus_file_behind(exc) from exc
+    assert campus_follow.write(project, plan)
+    return plan.changes
+
+
 def _campus(project):
     return yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())["campus"]
 
 
 def test_a_refresh_copies_the_resolved_ratings_into_the_campus_file(ext_hub):
     _resolve(ext_hub, bess=20.0)
-    refreshed = cic.refresh_ratings(ext_hub)
+    refreshed = refresh(ext_hub)
     bess = _campus(ext_hub)["units"]["BESS"]
     assert bess["p_mw"]["value"] == pytest.approx(20.0)
     assert bess["e_mwh"]["value"] == pytest.approx(40.0)          # max_hours 2
@@ -523,7 +536,7 @@ def test_a_lumped_unit_the_user_renamed_is_still_refreshed_by_its_pypsa_name(ext
     units["STORE_A"] = units.pop("BESS")
     ce.save_campus(ext_hub, yaml.safe_dump(spec, sort_keys=False))
     _resolve(ext_hub, bess=20.0)
-    refreshed = cic.refresh_ratings(ext_hub)
+    refreshed = refresh(ext_hub)
     after = _campus(ext_hub)["units"]
     assert "BESS" not in after and after["STORE_A"]["p_mw"]["value"] == pytest.approx(20.0)
     assert {r["unit"] for r in refreshed} == {"STORE_A"}
@@ -531,7 +544,7 @@ def test_a_lumped_unit_the_user_renamed_is_still_refreshed_by_its_pypsa_name(ext
 def test_a_unit_the_solve_newly_builds_is_added(ext_hub):
     assert "PV2" not in _campus(ext_hub)["units"]                  # built at 0 MW in the first draft
     _resolve(ext_hub, pv2=5.0)
-    refreshed = cic.refresh_ratings(ext_hub)
+    refreshed = refresh(ext_hub)
     pv2 = _campus(ext_hub)["units"]["PV2"]
     assert pv2["pypsa_name"] == "pv2" and pv2["p_mw"]["value"] == pytest.approx(5.0)
     assert {"unit": "PV2", "added": True} in [{k: r[k] for k in ("unit", "added")} for r in refreshed]
@@ -549,7 +562,7 @@ def test_the_users_own_edits_survive_a_refresh(ext_hub):
                          "i_pickup_ka": {"value": 0.5, "source": "datasheet"}}]
     ce.save_campus(ext_hub, yaml.safe_dump(spec, sort_keys=False))
     _resolve(ext_hub, bess=20.0)
-    cic.refresh_ratings(ext_hub)
+    refresh(ext_hub)
     after = _campus(ext_hub)
     assert after["transformers"][trafo]["vk_percent"] == {"value": 10.0, "source": "datasheet"}
     assert after["units"]["BESS"]["k_sc"] == {"value": 1.5, "source": "datasheet"}
@@ -559,7 +572,7 @@ def test_the_users_own_edits_survive_a_refresh(ext_hub):
 
 def test_an_unchanged_hub_refreshes_nothing_and_leaves_the_file_as_it_was(ext_hub):
     before = (ce.campus_dir(ext_hub) / ce.CAMPUS_FILE).read_text()
-    assert cic.refresh_ratings(ext_hub) == []
+    assert refresh(ext_hub) == []
     assert (ce.campus_dir(ext_hub) / ce.CAMPUS_FILE).read_text() == before
 
 

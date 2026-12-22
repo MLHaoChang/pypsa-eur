@@ -21,7 +21,6 @@ from fastapi import HTTPException
 
 from db.models import Project
 from services import campus_electrical_service as ce
-from services import campus_island_cuts as cic
 from services import gridspine_service as gs
 from services import project_registry, saved_solve, solve_queue
 from services.provenance_graph import runs
@@ -144,13 +143,13 @@ def test_a_current_solve_and_an_undone_edit_are_accepted(client, hub):
     assert ce.run(hub, RUN)["results"]
 
 
-def test_a_draft_and_a_ratings_refresh_are_refused(client, hub):
+def test_a_draft_and_a_run_are_refused(client, hub):
     campus = ce.campus_dir(hub) / ce.CAMPUS_FILE
     before = campus.read_bytes()
     set_load(client, 55.0)
     save(client)
     refused(lambda: ce.draft(hub, overwrite=True))
-    refused(lambda: cic.refresh_ratings(hub))
+    refused(lambda: ce.run(hub, RUN))
     assert campus.read_bytes() == before
 
 
@@ -209,8 +208,8 @@ def test_a_save_between_the_campus_check_and_its_load_is_refused(
 
 @pytest.mark.parametrize(
     "call",
-    [lambda p: ce.draft(p, overwrite=True), cic.refresh_ratings],
-    ids=["draft", "refresh"],
+    [lambda p: ce.draft(p, overwrite=True)],
+    ids=["draft"],
 )
 def test_a_save_between_the_check_and_the_draft_is_refused(hub, monkeypatch, call):
     real = ce.cs.draft_from_project

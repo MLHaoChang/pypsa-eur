@@ -63,19 +63,27 @@ export function CampusFollowBlock({ lines = [] }: { lines?: CampusFollowLine[] }
   )
 }
 
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+/** The lines that need no check, counted: values that follow the solve, and elements that went. */
+function restText(rest: CampusFollowLine[]) {
+  const gone = rest.filter(l => l.kind === 'removed').length
+  const values = rest.reduce((n, l) => n + (l.kind === 'removed' ? 0 : l.values ?? 1), 0)
+  if (values === 0) return `${count(gone, 'element')} removed after the latest solve.`
+  return `${count(values, 'value')} updated from the latest solve${gone > 0 ? `, ${count(gone, 'element')} removed` : ''}.`
+}
+
 /** The Guided tile: the lines to check, two at first, and a count of the rest. */
 export function CampusFollowTile({ lines = [] }: { lines?: CampusFollowLine[] }) {
   const [open, setOpen] = useState(false)
   const check = lines.filter(l => l.check)
-  const rest = lines.length - check.length
+  const rest = lines.filter(l => !l.check)
   if (lines.length === 0) return null
   return (
     <div data-testid="hub-campus-follow" className="flex flex-col gap-1 text-[11.5px]">
       {check.length > 0 && <Lines lines={open ? check : check.slice(0, TILE_SHOWN)} />}
       <Fold more={check.length - TILE_SHOWN} open={open} onToggle={() => setOpen(o => !o)} />
-      {rest > 0 && (
-        <p className="text-muted">{rest === 1 ? '1 value' : `${rest} values`} updated from the latest solve.</p>
-      )}
+      {rest.length > 0 && <p className="text-muted">{restText(rest)}</p>}
     </div>
   )
 }

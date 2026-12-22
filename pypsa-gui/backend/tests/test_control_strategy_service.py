@@ -665,6 +665,7 @@ def test_the_sidecar_is_written_before_the_campus_file(tmp_path, monkeypatch):
         tmp_path / "study.json",
     )
     study.write_text("{}")
+    side.write_text("{}")
     campus.write_text("read")
     cit.write_island_files(side, campus, study, "{}", "read", "new", "new")
     assert order == ["island_config.json", "campus.yaml"] and not study.is_file()

@@ -14,9 +14,13 @@ from gridspine.ingest.campus import build_campus
 from gridspine.producers.campus import draft_campus
 from gridspine.producers.campus_merge import (
     CampusMergeRefused,
+    SplitMoved,
+    follow_island_edit,
     follow_solve,
     merge_campus,
+    written_by_hand,
 )
+from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import validate_island_config, validate_unit_island
 
 
@@ -513,7 +517,8 @@ def test_a_bus_that_only_a_left_out_branch_still_reaches_is_refused_unless_the_f
     del second["transformers"]["TIE"]
     with pytest.raises(
         CampusMergeRefused,
-        match="only “on”, which is not in the campus file, joins “far” and “mv”",
+        match="The buses “far” and “mv” are joined to the rest of the campus only by the cable “on”, which is not in "
+        "the campus file. Add it there.",
     ):
         merge_campus(None, draft(), second)
     old = draft()
@@ -527,6 +532,39 @@ def test_a_bus_that_only_a_left_out_branch_still_reaches_is_refused_unless_the_f
         "cables",
     }
     assert what(out, "kept") == {("gen", "kind")}
+
+
+@pytest.mark.parametrize(
+    "ends, words",
+    [
+        (("MV", "MV"), "“on” and “on2”, which .* Add at least one of them there."),
+        (("MV", "FAR"), "“on” and “on2”, which .* Add them there."),
+    ],
+)
+def test_the_refusal_says_whether_one_of_several_absent_branches_is_enough(ends, words):
+    old, second = draft(), draft()
+    on = second["cables"].pop("FEEDER")
+    for (eid, name), end in zip((("ON", "on"), ("ON2", "on2")), ends):
+        second["cables"][eid] = {
+            **on, "pypsa_name": name, "from_bus": second["pcc"]["bus"], "to_bus": end,
+        }  # fmt: skip
+    del second["transformers"]["TIE"]
+    if ends[1] == "MV":
+        second["cables"]["KEPT"] = {**on, "from_bus": "MV", "to_bus": "FAR"}
+        old["cables"] = {"KEPT": copy.deepcopy(second["cables"]["KEPT"])}
+    out = {"left_out": {"cables": ["on", "on2"]}}
+    with pytest.raises(CampusMergeRefused, match=words) as err:
+        merge_campus(old, copy.deepcopy(old), second, names=out)
+    assert "The buses “far” and “mv” are joined" in str(err.value)
+
+
+def test_the_refusal_of_one_bus_is_in_the_singular():
+    old, second = draft(), draft()
+    second["cables"]["ON"] = {**second["cables"].pop("FEEDER"), "pypsa_name": "on"}
+    with pytest.raises(CampusMergeRefused, match="The bus “far” is joined to the rest"):
+        merge_campus(
+            old, copy.deepcopy(old), second, names={"left_out": {"cables": ["on"]}}
+        )
 
 
 @pytest.mark.parametrize(
@@ -795,3 +833,168 @@ def test_the_balance_of_the_merged_file_names_what_is_missing():
     n.links_t.p0["tie"], n.links_t.p1["tie"] = [-19.0, -3.0], [19.0, 3.0]
     (line,) = follow_solve(n, draft(), draft()).balance
     assert "hourly balance" in line
+
+
+# ── a file the project cannot be drafted beside ─────────────────────────────
+
+
+def by_hand(**kw):
+    old = draft(**kw)
+    typed_units(old)
+    return old
+
+
+def without_poc(n):
+    n.buses["eh_poc"] = False
+
+
+def unknown_carrier(n):
+    n.add("Generator", "geo", bus="mv", carrier="magma", p_nom=3.0)
+    n.generators_t.p["geo"] = [0.0, 0.0]
+
+
+@pytest.mark.parametrize("break_it", [without_poc, unknown_carrier])
+def test_a_hand_written_file_is_used_as_it_is_when_the_project_cannot_be_drafted(
+    break_it,
+):
+    n, mine = solved(gen=20.0), by_hand()
+    break_it(n)
+    for record in (None, draft()):
+        out = follow_solve(n, record, mine, by_hand=True)
+        assert out.campus == mine and out.record == record and out.above == []
+        (note,) = out.notes
+        assert note["what"] == "not_compared" and note["to"]
+    for kw in ({"record": None}, {"record": draft()}):
+        with pytest.raises(ContractError) as err:
+            follow_solve(n, mine=mine, **kw)
+        assert note["to"] == str(err.value)
+
+
+def test_a_hand_written_file_keeps_its_standard_transformer():
+    """M1: a standard transformer alone is not the app's."""
+    out = merge_campus(None, by_hand(), draft(**BIGGER))
+    assert out.campus == by_hand() and not what(out, "updated")
+    assert ("tie", "sn_mva") in what(out, "kept")
+
+
+def test_a_file_is_by_hand_until_one_unit_has_a_drafted_rating():
+    assert not written_by_hand(draft()) and written_by_hand(by_hand())
+    assert written_by_hand({**draft(), "units": None})
+    unnamed = draft()
+    for u in unnamed["units"].values():
+        del u["pypsa_name"]
+    assert written_by_hand(unnamed)
+
+
+def in_two(c):
+    """The generator drawn as two units, 40 % and 60 %."""
+    gen = c["units"].pop("GEN")
+    for uid, share in (("G1", 0.4), ("G2", 0.6)):
+        c["units"][uid] = {
+            **copy.deepcopy(gen),
+            "pypsa_share": share,
+            "p_mw": typed(10.0 * share),
+            "s_mva": typed(12.5 * share),
+        }
+
+
+@pytest.mark.parametrize("record", [True, False], ids=["record", "no record"])
+def test_a_unit_the_user_drew_as_two_is_kept_as_drawn(record):
+    old = draft()
+    mine = copy.deepcopy(old)
+    in_two(mine)
+    out = follow_solve(solved(gen=20.0), old if record else None, mine)
+    assert {"G1", "G2"} <= set(out.campus["units"]) and "GEN" not in out.campus["units"]
+    assert out.campus["units"]["G1"] == mine["units"]["G1"]
+    assert ("gen", None) in what(out, "kept") and not what(out, "left_out")
+    again = follow_solve(solved(gen=20.0), out.record, out.campus, names=out.names)
+    assert again.campus == out.campus and again.record == out.record
+
+
+def test_a_split_of_the_apps_own_that_the_project_no_longer_has_is_refused():
+    old = draft()
+    in_two(old)
+    with pytest.raises(SplitMoved, match="gen as G1 .0.4., G2 .0.6."):
+        follow_solve(solved(), old, copy.deepcopy(old))
+
+
+# ── a typed kind ────────────────────────────────────────────────────────────
+
+
+def test_a_typed_kind_is_kept_and_named_while_the_size_follows():
+    def edit(c):
+        c["units"]["PV"]["kind"] = "wind"
+
+    out = follow({"pv": 8.0}, {"pv": 12.0}, edit)
+    assert out.campus["units"]["PV"]["kind"] == "wind"
+    assert out.campus["units"]["PV"]["p_mw"]["value"] == 12.0
+    (note,) = [x for x in out.notes if x["field"] == "kind"]
+    assert (note["what"], note["from"], note["to"]) == ("kept", "wind", "pv")
+    twice = merge_campus(out.record, out.campus, draft(pv=12.0))
+    assert twice.campus == out.campus and note in twice.notes
+
+
+def test_a_kind_both_sides_changed_or_nobody_can_tell_is_refused():
+    def edit(c):
+        c["units"]["PV"]["kind"] = "wind"
+
+    old, new = draft(pv=8.0), draft(pv=8.0)
+    mine = copy.deepcopy(old)
+    edit(mine)
+    new["units"]["PV"]["kind"] = "genset"
+    for record, now in ((old, new), (None, old)):
+        with pytest.raises(CampusMergeRefused, match="“pv” is a wind in the campus"):
+            merge_campus(record, mine, now)
+
+
+# ── empty sections and island edits ─────────────────────────────────────────
+
+
+def test_an_empty_section_of_the_file_takes_a_new_branch():
+    new = draft()
+    old = {f: v for f, v in draft().items() if f != "cables"}
+    mine = {**copy.deepcopy(old), "cables": None}
+    assert merge_campus(old, mine, new).campus == new
+    assert merge_campus(old, mine, copy.deepcopy(old)).campus == mine
+
+
+def test_a_section_the_file_leaves_empty_is_not_a_fault():
+    out = merge_campus(None, {**draft(), "units": None}, draft())
+    assert out.campus == {**draft(), "units": None}
+    assert {x[1] for x in left(out)} == {"bess", "gen", "it"}
+
+
+def test_island_data_the_app_applies_counts_as_the_apps():
+    old = draft(island=settings())
+    mine = copy.deepcopy(old)
+    mine["units"]["STORE"] = mine["units"].pop("BESS")
+    mine["units"]["STORE"]["island"]["i_max_pu"] = typed(1.4)
+    applied = copy.deepcopy(mine)
+    block = applied["units"]["STORE"]["island"]
+    block["droop_pct"], block["added"] = a(2.0), a(1.0)
+    del block["tau_f_s"]
+    record = follow_island_edit(old, mine, applied)
+    kept = record["units"]["STORE"]["island"]
+    want = {**block, "i_max_pu": BESS["i_max_pu"]}
+    assert kept == want
+    assert old["units"]["BESS"]["island"]["droop_pct"] == BESS["droop_pct"]
+    without = copy.deepcopy(old)
+    del without["units"]["BESS"]["island"]
+    assert "island" not in follow_island_edit(without, mine, applied)["units"]["STORE"]
+    del without["units"]["BESS"]
+    assert follow_island_edit(without, mine, applied)["units"].keys() == {"GEN", "IT"}
+
+
+def test_a_battery_with_applied_settings_goes_with_the_solve():
+    old = draft(island=settings())
+    mine = copy.deepcopy(old)
+    mine["units"]["BESS"]["island"]["droop_pct"] = a(2.0)
+    new = draft(island=settings(), bess=0.0)
+    with pytest.raises(CampusMergeRefused, match="bess.*you typed data"):
+        merge_campus(old, mine, new)
+    assert (
+        "BESS"
+        not in merge_campus(follow_island_edit(old, old, mine), mine, new).campus[
+            "units"
+        ]
+    )

@@ -14,12 +14,11 @@ import yaml
 
 from gridspine.producers.campus import draft_campus
 from services import campus_electrical_service as ce
-from services import campus_island_cuts as cic
 from services import project_registry
 from services.adequacy.island_config import SIDECAR_NAME, validate
 from services.solver.island import _cut_coefficients
 from tests.test_campus_electrical_service import hub_network, user_and_db  # noqa: F401
-from tests.test_campus_island_cuts import _campus, _ext_network, _resolve, ext_hub  # noqa: F401
+from tests.test_campus_island_cuts import _campus, _ext_network, _resolve, ext_hub, refresh  # noqa: F401
 from tests.test_campus_island_service import _BESS, _GENSET, _a, _config
 
 
@@ -81,7 +80,7 @@ def test_a_refresh_rates_the_new_mw_at_the_power_factor_the_campus_file_keeps(
     drafted_at_08,
 ):
     _resolve(drafted_at_08, bess=20.0)
-    cic.refresh_ratings(drafted_at_08)
+    refresh(drafted_at_08)
     bess = _campus(drafted_at_08)["units"]["BESS"]
     assert bess["island"]["pf_rated"]["value"] == 0.8
     assert bess["p_mw"]["value"] == pytest.approx(20.0)
@@ -91,7 +90,7 @@ def test_a_refresh_rates_the_new_mw_at_the_power_factor_the_campus_file_keeps(
 def test_an_unchanged_hub_refreshes_nothing_when_only_the_island_settings_moved(
     drafted_at_08,
 ):
-    assert cic.refresh_ratings(drafted_at_08) == []
+    assert refresh(drafted_at_08) == []
 
 
 def test_a_typed_mva_is_kept_with_its_size_and_tag(drafted_at_08):
@@ -102,7 +101,7 @@ def test_a_typed_mva_is_kept_with_its_size_and_tag(drafted_at_08):
     spec["campus"]["units"]["BESS"]["s_mva"] = {"value": 13.0, "source": "datasheet"}
     ce.save_campus(drafted_at_08, yaml.safe_dump(spec, sort_keys=False))
     _resolve(drafted_at_08, bess=20.0)
-    refreshed = cic.refresh_ratings(drafted_at_08)
+    refreshed = refresh(drafted_at_08)
     bess = _campus(drafted_at_08)["units"]["BESS"]
     assert bess["s_mva"] == {"value": 13.0, "source": "datasheet"} and bess["p_mw"]["value"] == 10.0
     assert {"unit": "BESS", "field": "p_mw", "kept": 10.0, "solve": 20.0} in refreshed

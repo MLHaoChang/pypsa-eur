@@ -182,11 +182,13 @@ from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_
     CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings, rated_mva,
     unit_id_by_pypsa_name, units_by_pypsa_name,
 )
-from gridspine.producers.campus_merge import (  # noqa: F401  (the last two re-exported: the backend's seam)
+from gridspine.producers.campus_merge import (  # noqa: F401  (the last four re-exported: the backend's seam)
     Followed,
     follow_solve,
     CampusMergeRefused,
+    follow_island_edit,
     is_typical_tie,
+    written_by_hand,
 )
 from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
@@ -344,13 +346,13 @@ def draft_from_project(network_path, island=None, f_hz=None, layout=None) -> Cam
     return draft_campus(n, island=island, f_hz=f_hz, layout=layout)
 
 
-def follow_project(network_path, record, campus: dict, island=None, layout=None, names=None) -> Followed:
+def follow_project(network_path, record, campus: dict, **how) -> Followed:
     """The campus file ``campus`` merged with a new draft of the solved
-    project at ``network_path`` (``campus_merge.follow_solve``)."""
+    project at ``network_path``; ``how`` as in ``campus_merge.follow_solve``."""
     n = load_solved_network(network_path)
     if not is_solved(n):
         raise ContractError("the project is not solved; solve it and save, then run the campus study")
-    return follow_solve(n, record, campus["campus"], island=island, layout=layout, names=names)
+    return follow_solve(n, record, campus["campus"], **how)
 
 
 def check_campus(spec: dict) -> None:

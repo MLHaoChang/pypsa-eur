@@ -21,11 +21,15 @@ Rules beyond that:
 * An element the solve newly built is added. Refused by name: one whose bus
   the file does not have, one the user deleted, and a branch beside one of
   the file that the project does not know (the path would count twice).
+* A typed kind stays as any other value. Refused by name when the project's
+  kind changed too, and without a record, where nothing says which one moved.
+* A unit the user drew in shares stays as drawn, unless the app had split it.
 * Without a record nothing says what is new. A file that holds a rating of the
   app gets the units and branches whose buses it has, and what it cannot take
   is left out and named at every run. A file without such a rating was written
   by hand: nothing is added to it or removed from it, and it is never refused;
-  what it lacks is left out and named.
+  what it lacks is left out and named, and a project that cannot be drafted
+  leaves it as it is (``follow_solve``).
 * ``names`` go with the record. ``left_out``: what the file goes without, until
   it has the element or the project no longer does. ``restored``: what a file
   without a record was given. It may have been removed on purpose, so it is
@@ -54,10 +58,10 @@ from dataclasses import dataclass
 from gridspine.ingest.campus import build_campus
 from gridspine.producers.campus import (
     GENSET_PF,
+    I0_PERCENT,
     INVERTER_PF,
     LOAD_PF,
     PFE_KW_PER_MVA,
-    I0_PERCENT,
     TIE_C,
     TIE_KM,
     TIE_R,
@@ -98,6 +102,7 @@ GROUPS = {
 PROJECT_FIELDS = frozenset(
     ("p_mw", "e_mwh", "sn_mva", "max_i_ka", "length_km", "sk_max_mva", "sk_min_mva")
     + ("p_connection_mw", "bus", "hv_bus", "lv_bus", "from_bus", "to_bus", "vn_kv")
+    + ("kind",)
 )
 #: Per-unit data on the unit's own MVA: typed values of these are noted when it moved.
 ON_RATING = ("xd_pp", "k_sc", "rx_sc")
@@ -110,12 +115,15 @@ _MISSING = object()
 
 @dataclass
 class CampusMerge:
-    """``campus``: the merged mapping; ``record``: what to keep as the next
+    """
+    ``campus``: the merged mapping; ``record``: what to keep as the next
     record; ``notes``: ``{what, section, id, name, field, from, to}`` dicts.
     ``what``: ``updated``, ``added``, ``removed``, ``kept``, ``check`` (typed
     data on an MVA that moved), ``left_out``, ``left_open``, ``counted_closed``,
-    ``unprotected`` (``to``: the loads of a UPS that the file does not have).
-    ``names``: ``{left_out, restored}``, each ``{section: names}``."""
+    ``unprotected`` (``to``: the loads of a UPS that the file does not have),
+    ``not_compared`` (``follow_solve``). ``from`` of ``removed`` is a unit's kind.
+    ``names``: ``{left_out, restored}``, each ``{section: names}``.
+    """
 
     campus: dict
     record: dict
@@ -176,17 +184,27 @@ def _name(eid, el) -> str:
     return str(el.get("pypsa_name") or eid)
 
 
-def _key(eid, el):
+def _splits(section) -> set:
+    """The project's elements that ``section`` holds in shares."""
+    return {el.get("pypsa_name") for el in section.values() if "pypsa_share" in el}
+
+
+def _key(eid, el, splits):
     name = el.get("pypsa_name")
     if name is None:
         return ("id", eid)
-    return ("share", name, eid) if "pypsa_share" in el else ("name", name)
+    return ("share", name, eid) if name in splits else ("name", name)
 
 
-def _by_key(section) -> dict:
+def _by_key(section, splits) -> dict:
+    """
+    The ids of ``section`` by what they are matched by. ``splits`` are those of
+    the draft or record it is matched with: a unit that one does not split
+    is one element there, also when the user drew it in shares.
+    """
     out = {}
     for eid, el in section.items():
-        out.setdefault(_key(eid, el), []).append(eid)
+        out.setdefault(_key(eid, el, splits), []).append(eid)
     return out
 
 
@@ -195,9 +213,11 @@ def _elements(campus, section) -> dict:
 
 
 def _relabel(campus, mine) -> dict:
-    """``campus`` (a draft or a record) with the ids of ``mine`` for every
+    """
+    ``campus`` (a draft or a record) with the ids of ``mine`` for every
     element the two share, and its references with them. An id that ``mine``
-    gives to another element is replaced by a free one."""
+    gives to another element is replaced by a free one.
+    """
     out = copy.deepcopy(campus)
     maps = {}
     branch_ids = {
@@ -208,11 +228,12 @@ def _relabel(campus, mine) -> dict:
         "branch": set(branch_ids),
     }
     for section in SECTIONS:
-        have = _by_key(_elements(mine, section))
+        splits = _splits(_elements(out, section))
+        have = _by_key(_elements(mine, section), splits)
         used = taken["buses" if section == "buses" else "branch"]
         idmap = {}
         for eid, el in _elements(out, section).items():
-            ids = have.get(_key(eid, el))
+            ids = have.get(_key(eid, el, splits))
             if ids:
                 idmap[eid] = ids[0]
             elif eid in used:
@@ -242,8 +263,10 @@ def _relabel(campus, mine) -> dict:
 
 
 def _merge_fields(mine, base, new, groups, note):
-    """Merge one element's fields into ``mine``. A group follows only when
-    none of its values was typed."""
+    """
+    Merge one element's fields into ``mine``. A group follows only when
+    none of its values was typed.
+    """
     grouped = {f for g in groups for f in g}
     singles = [(f,) for f in dict.fromkeys([*new, *base]) if f not in grouped]
     for group in [*groups, *singles]:
@@ -293,9 +316,11 @@ def _unit_lists(campus):
 
 
 def _follow_lists(campus, drafted, added, removed, refusals):
-    """Take the units the merge removed out of the island lists of
+    """
+    Take the units the merge removed out of the island lists of
     ``campus``, and put in those it added where the draft lists them
-    (``drafted``: ``{(owner, field): ids}``)."""
+    (``drafted``: ``{(owner, field): ids}``).
+    """
     for owner, block, f in _unit_lists(campus):
         if owner in added:
             continue  # the draft's own block
@@ -335,16 +360,23 @@ def _rated(el) -> bool:
 def merge_campus(
     record: dict | None, mine: dict, new: dict, open_ties=frozenset(), names=None
 ) -> CampusMerge:
-    """See the module docstring. ``open_ties`` are the project's branches that
+    """
+    See the module docstring. ``open_ties`` are the project's branches that
     never conduct (``campus._never_conducts``); ``names`` are the last merge's,
     which go with ``record``. The inputs are not changed. Raises
-    ``CampusMergeRefused`` naming every element that stands in the way."""
+    ``CampusMergeRefused`` naming every element that stands in the way.
+    """
     out = copy.deepcopy(mine)
     new = _relabel(new, mine)
-    base = legacy_record(mine, new) if record is None else _relabel(record, mine)
-    by_hand = record is None and not any(
-        "p_mw" in u for u in _elements(base, "units").values()
-    )
+    for section in SECTIONS:
+        out[section] = out.get(section) or {}
+    by_hand = record is None and written_by_hand(mine)
+    if by_hand:
+        base = {"pcc": {}}
+    elif record is None:
+        base = legacy_record(mine, new)
+    else:
+        base = _relabel(record, mine)
     names = names or {}
     drafted = {(owner, f): block[f] for owner, block, f in _unit_lists(new)}
     notes, refusals = [], []
@@ -384,7 +416,7 @@ def merge_campus(
             if _untouched(el, bases[eid]):
                 del out[section][eid]
                 removed.add((section, eid))
-                noter(section, eid, _name(eid, el))("removed")
+                noter(section, eid, _name(eid, el))("removed", None, el.get("kind"))
             else:
                 refusals.append(
                     f"The latest solve no longer builds the {WORD[section]} “{_name(eid, el)}”, but you typed data "
@@ -398,7 +430,7 @@ def merge_campus(
         news, bases = _elements(new, section), _elements(base, section)
         shared = {
             i
-            for ids in _by_key(_elements(mine, section)).values()
+            for ids in _by_key(_elements(mine, section), _splits(news)).values()
             if len(ids) > 1
             for i in ids
         }
@@ -433,6 +465,7 @@ def merge_campus(
                 section == "units"
                 and not by_hand
                 and not _same(target.get("kind"), el.get("kind"))
+                and not _same(was.get("kind"), el.get("kind"))  # else it was typed
             ):
                 if not _untouched(target, bases.get(eid)):
                     refusals.append(
@@ -491,23 +524,15 @@ def merge_campus(
     _follow_lists(new, drafted, *units, [])
     lost = (_reached(mine) - _reached(out)) & set(_elements(out, "buses"))
     if lost:
+        branches = sorted(i for i in leave if i[0] in ("transformers", "cables"))
         ties, absent = (
-            " and ".join(
-                f"“{_name(eid, x)}”"
-                for s, eid in ids
-                if _ends(x := _elements(new, s)[eid]) & lost
-            )
-            for ids in (
-                left_open,
-                sorted(i for i in leave if i[0] in ("transformers", "cables")),
-            )
+            [(s, i) for s, i in ids if _ends(_elements(new, s)[i]) & lost]
+            for ids in (left_open, branches)
         )
-        buses = " and ".join(f"“{_name(b, out['buses'][b])}”" for b in sorted(lost))
+        ties = _joined(_name(i, new[s][i]) for s, i in ties)
+        buses = _joined(_name(b, out["buses"][b]) for b in sorted(lost))
         if absent:
-            refusals.append(
-                f"In the latest solve only {absent}, which is not in the campus file, joins {buses} to the rest of "
-                "the campus. Add it there."
-            )
+            refusals.append(_only_absent(absent, lost, buses, new, out))
         else:
             refusals.append(
                 f"In the latest solve {f'only the normally open tie {ties}' if ties else 'no branch'} joins {buses} to "
@@ -535,12 +560,37 @@ def merge_campus(
         del new[section][eid]
     if refusals:
         raise CampusMergeRefused(" ".join(refusals))
-    for section in ("cables", "transformers"):
-        if section not in mine and not out.get(section):
-            out.pop(section, None)
+    for section in SECTIONS:
+        if not out[section] and not mine.get(section):
+            _put(out, section, _get(mine, section))
     for f in ("f_hz", "name"):
         _put(new, f, _get(mine, f))
     return CampusMerge(campus=out, record=new, notes=notes, names=kept)
+
+
+def _joined(names) -> str:
+    return " and ".join(f"“{x}”" for x in names)
+
+
+def _only_absent(absent, lost, buses, new, out) -> str:
+    """
+    The refusal when only branches the file goes without (``absent``) still
+    join the buses ``lost`` to the rest of the campus.
+    """
+    names = _joined(_name(i, new[s][i]) for s, i in absent)
+    who = f"The buses {buses} are" if len(lost) > 1 else f"The bus {buses} is"
+    if len(absent) == 1:
+        by = (
+            f"the {WORD[absent[0][0]]} {names}, which is not in the campus file. Add it"
+        )
+    else:
+        each_is_enough = all(
+            lost <= _reached({**out, s: {**_elements(out, s), i: new[s][i]}})
+            for s, i in absent
+        )
+        which = "at least one of them" if each_is_enough else "them"
+        by = f"{names}, which are not in the campus file. Add {which}"
+    return f"{who} joined to the rest of the campus only by {by} there."
 
 
 def _missing_ends(el, out) -> list:
@@ -549,8 +599,10 @@ def _missing_ends(el, out) -> list:
 
 
 def _beside(el, out, known):
-    """``(section, id)`` of a branch of ``out`` between the same buses as
-    ``el`` that names no branch of the project."""
+    """
+    ``(section, id)`` of a branch of ``out`` between the same buses as
+    ``el`` that names no branch of the project.
+    """
     for s in ("transformers", "cables"):
         for i, b in _elements(out, s).items():
             if _ends(b) == _ends(el) and b.get("pypsa_name") not in known:
@@ -587,8 +639,10 @@ def _names(names, what, section):
 
 
 def _still_left_out(new, base, out, names) -> set:
-    """What was left out before, unless the file has it now or had it since,
-    and what the app gave a file without a record and the user removed."""
+    """
+    What was left out before, unless the file has it now or had it since,
+    and what the app gave a file without a record and the user removed.
+    """
     leave = set()
     for s in SECTIONS:
         for i, el in _elements(new, s).items():
@@ -669,8 +723,10 @@ def _assumed(el, *fields) -> bool:
 
 
 def _app_rating(el) -> bool:
-    """The MW and MVA are a draft's: tagged assumed, and the MVA the MW over
-    the draft's constant or over the power factor the unit states."""
+    """
+    The MW and MVA are a draft's: tagged assumed, and the MVA the MW over
+    the draft's constant or over the power factor the unit states.
+    """
     if "s_mva" not in el:
         return _assumed(el, "p_mw") and _same(
             _get(el, "pf"), {"value": LOAD_PF, "source": "assumed"}
@@ -734,15 +790,27 @@ def _app_fields(section, el, now) -> tuple:
     return ()
 
 
+def written_by_hand(campus: dict) -> bool:
+    """
+    No unit of ``campus`` holds a rating as the draft works it out. A
+    standard transformer or a typical tie alone does not make a draft.
+    """
+    units = _elements(campus, "units").values()
+    return not any("pypsa_name" in u and _app_rating(u) for u in units)
+
+
 def legacy_record(mine: dict, new: dict) -> dict:
-    """A record for a campus file that has none: each element of ``mine`` with
+    """
+    A record for a campus file that has none: each element of ``mine`` with
     only the values that are the app's (module docstring). ``new`` is the new
     draft with the ids of ``mine``. An element the draft no longer has is the
-    app's when its rating is and it holds only assumed values."""
+    app's when its rating is and it holds only assumed values.
+    """
     out = {"pcc": {f: mine["pcc"][f] for f in _GRID} if _app_grid(mine["pcc"]) else {}}
     for section in SECTIONS:
         out[section] = {}
-        for ids in _by_key(_elements(mine, section)).values():
+        splits = _splits(_elements(new, section))
+        for ids in _by_key(_elements(mine, section), splits).values():
             if len(ids) > 1:
                 continue  # the user drew one element as several
             (eid,) = ids
@@ -758,21 +826,46 @@ def legacy_record(mine: dict, new: dict) -> dict:
     return copy.deepcopy(out)
 
 
-def _check_splits(mine, new) -> None:
-    """Refuse a unit that a deployment-unit layout splits (DC 14) when the
-    file and the draft split it into other units or other shares."""
+def follow_island_edit(record: dict, old: dict, new: dict) -> dict:
+    """
+    ``record`` after the app itself changed units' island data in the campus
+    file from ``old`` to ``new``: what it changed is its own, not typed. A unit
+    whose block the record does not hold stays as it is.
+    """
+    out = _relabel(record, new)
+    for uid, unit in _elements(new, "units").items():
+        block = _elements(out, "units").get(uid, {}).get("island")
+        if not block:
+            continue
+        was, now = _elements(old, "units")[uid].get("island") or {}, unit["island"]
+        for f in {*was, *now}:
+            if not _same(_get(was, f), _get(now, f)):
+                _put(block, f, _get(now, f))
+    return out
+
+
+def _check_splits(record, mine, new) -> None:
+    """
+    Refuse a unit that a deployment-unit layout splits (DC 14) when the
+    file and the draft split it into other units or other shares. A split the
+    user drew, of a unit the app never split, stays.
+    """
     have, drafted = (
-        {name: dict(ids) for name, ids in units_by_pypsa_name(c["units"]).items()}
+        {
+            name: dict(ids)
+            for name, ids in units_by_pypsa_name(_elements(c, "units")).items()
+        }
         for c in (mine, new)
     )
+    split = _splits(_elements(record or {}, "units"))
 
     def words(split):
         return ", ".join(f"{u} ({s:g})" for u, s in sorted(split.items()))
 
     for name, ids in sorted(drafted.items()):
-        if (
-            name not in have or len(ids) + len(have[name]) == 2
-        ):  # one unit each: its id is the user's
+        if name not in have or len(ids) + len(have[name]) == 2:
+            continue  # one unit each: its id is the user's
+        if len(ids) == 1 and name not in split:
             continue
         if set(ids) != set(have[name]) or any(
             not math.isclose(ids[u], have[name][u], rel_tol=0.0, abs_tol=1e-9)
@@ -789,24 +882,58 @@ def _check_splits(mine, new) -> None:
 
 @dataclass
 class Followed(CampusMerge):
-    """A merge with the solved project ``n``. ``above``: the hours the solve
+    """
+    A merge with the solved project ``n``. ``above``: the hours the solve
     runs a unit over a typed MW, ``{id, name, rated, hours, excess, of_year}``
-    each. ``balance``: ``campus._balance_note``'s line for the merged file."""
+    each. ``balance``: ``campus._balance_note``'s line for the merged file.
+    """
 
     above: list
     balance: list
 
 
 def follow_solve(
-    n, record: dict | None, mine: dict, *, island=None, layout=None, names=None
+    n,
+    record: dict | None,
+    mine: dict,
+    *,
+    island=None,
+    layout=None,
+    names=None,
+    by_hand=False,
 ) -> Followed:
-    """``mine`` (the mapping under ``campus``) merged with the draft of ``n``
+    """
+    ``mine`` (the mapping under ``campus``) merged with the draft of ``n``
     at the file's own frequency; ``record``, ``names`` and the rest as in
-    ``merge_campus`` and ``draft_campus``."""
-    new = draft_campus(n, island=island, f_hz=mine.get("f_hz", 50), layout=layout).spec[
-        "campus"
-    ]
-    _check_splits(mine, new)
+    ``merge_campus`` and ``draft_campus``. A file written ``by_hand`` never came
+    from a draft, so a project that cannot be drafted does not refuse it: it
+    stays as it is, with a ``not_compared`` note whose ``to`` is the reason.
+    """
+    try:
+        new = draft_campus(
+            n, island=island, f_hz=mine.get("f_hz", 50), layout=layout
+        ).spec["campus"]
+    except ContractError as exc:
+        if not by_hand:
+            raise
+        note = {
+            "what": "not_compared",
+            "section": "pcc",
+            "id": None,
+            "name": None,
+            "field": None,
+            "from": None,
+            "to": str(exc),
+        }
+        return Followed(
+            copy.deepcopy(mine),
+            record,
+            [note],
+            names or {},
+            above=[],
+            balance=balance_note(n, {"campus": mine}),
+        )
+    _check_splits(record, mine, new)
     ties = {x for x in n.links.index if _never_conducts(n, x)}
     merge = merge_campus(record, mine, new, open_ties=ties, names=names)
     spec = {"campus": merge.campus}

@@ -52,6 +52,14 @@ it('the tile lists two lines to check and counts the rest', () => {
   expect(screen.getByText('1 value updated from the latest solve.')).toBeTruthy()
 })
 
+it('the tile counts each value of a line, and what went apart from them', () => {
+  const removed = { kind: 'removed', check: false, text: 'Removed 1' }
+  const { rerender } = render(<CampusFollowTile lines={[{ ...line(1, false), values: 3 }, line(2, false), removed]} />)
+  expect(screen.getByText('4 values updated from the latest solve, 1 element removed.')).toBeTruthy()
+  rerender(<CampusFollowTile lines={[removed, { ...removed, text: 'Removed 2' }]} />)
+  expect(screen.getByText('2 elements removed after the latest solve.')).toBeTruthy()
+})
+
 it('knows the refusal, also inside a failed run’s sentence', () => {
   expect(isCampusFileRefusal('The last run failed: The grid checks did not run. The latest solve built “g”.')).toBe(true)
   expect(isCampusFileRefusal('The last run failed: no solution')).toBe(false)
