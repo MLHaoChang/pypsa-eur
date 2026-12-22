@@ -401,23 +401,24 @@ def one_unit_holds():
 def test_the_loss_of_the_whole_genset_decides_nothing(tmp_path):
     s, rows = one_unit_holds()
     run = driver_run(tmp_path / "run", s, rows)
-    out = D.island_frequency_campus(run, every_hour=False)
+    out = D.island_frequency_campus(run)
     events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
     unit = events[events["event"] == "E3"].iloc[0]
     assert (unit["unit"], unit["trips"]) == ("GEN1", "1 of 3 units trips") and F.passed(
         unit["ok"]
     )
     whole = pd.read_csv(run / D.FREQ_WHOLE_GENSET_CSV)
-    assert whole["trips"].tolist() == ["whole genset trips, 3 units"] and F.failed(
-        whole.at[0, "ok"]
-    )
+    open_ = whole[whole["hour"] == 0]
+    assert open_["trips"].tolist() == ["whole genset trips, 3 units"]
+    assert F.failed(open_["ok"].iloc[0])
+    # with the tie closed every built unit counts
+    assert set(whole[whole["hour"] > 0]["trips"]) == {"whole genset trips, 4 units"}
     # the hour passes: no list, no cut and no "keep running" knows of the separate case
     assert (
         out["failing_hours"] == []
         and out["keep_running"] == []
         and out["not_viable_hours"] == []
     )
-    (run / D.FREQ_E1_HOURLY_CSV).write_text(",".join(F.E1_HOURLY_COLUMNS) + "\n")
     assert D.cuts_campus(run).empty
 
 
@@ -479,14 +480,14 @@ def test_the_rebuilt_open_tie_events_reproduce_the_studys_rows():
             )
 
 
-def driver_run(path, s, rows, tie_open=(True, False, False)):
+def driver_run(path, s, rows, tie_open=(True, False, False), hours=(0, 1, 2)):
     run = write_run(path, s, genset_online=0.0)
-    hourly = pd.concat([rows.assign(period=2030, hour=h) for h in (0, 1, 2)])
+    hourly = pd.concat([rows.assign(period=2030, hour=h) for h in hours])
     hourly[["unit_id", "period", "hour", "p_mw", "status"]].to_csv(
         run / "campus_hourly.csv", index=False
     )
     pcc = pd.read_csv(run / "campus_pcc.csv").assign(tie_open=list(tie_open))
-    pcc.to_csv(run / "campus_pcc.csv", index=False)
+    pcc[pcc["hour"].isin(hours)].to_csv(run / "campus_pcc.csv", index=False)
     assert (run / ISLAND_UNIT_HOURLY_CSV).is_file()
     return run
 
@@ -495,14 +496,14 @@ def test_the_driver_passes_the_open_hours_to_the_cuts_and_the_gfm_search(
     tmp_path, monkeypatch
 ):
     run = driver_run(tmp_path / "run", spec_(blocks=12.0), rows_())
-    D.island_frequency_campus(run, every_hour=False)
-    (run / D.FREQ_E1_HOURLY_CSV).write_text(",".join(F.E1_HOURLY_COLUMNS) + "\n")
+    D.island_frequency_campus(run)
     seen = []
     real = F._event_run
 
     def spy(*a, **k):
         out = real(*a, **k)
-        seen.append({u.name for u in out[0]})
+        if a[3]["hour"] == 0:  # the one with the tie open
+            seen.append({u.name for u in out[0]})
         return out
 
     monkeypatch.setattr(F, "_event_run", spy)
@@ -511,7 +512,8 @@ def test_the_driver_passes_the_open_hours_to_the_cuts_and_the_gfm_search(
     seen.clear()
 
     def no_search(cases, *a, **k):
-        assert cases and all("GEN1" not in {u.name for u in c.units} for c in cases)
+        idle = [c for c in cases if c.key.startswith("2030 h0 ")]
+        assert idle and all("GEN1" not in {u.name for u in c.units} for c in idle)
         raise T.SearchStopped("enough")
 
     monkeypatch.setattr(T, "recommend_gfm_settings", no_search)
@@ -523,7 +525,7 @@ def test_the_driver_passes_the_open_hours_to_the_cuts_and_the_gfm_search(
 def test_the_gfm_search_names_the_hours_no_setting_can_help(tmp_path):
     s = spec_(former=False)
     run = driver_run(tmp_path / "run", s, rows_())
-    D.island_frequency_campus(run, every_hour=False)
+    D.island_frequency_campus(run)
     out = D.gfm_settings_campus(run, max_sims=5)
     assert any(
         "2030 h0" in x and "cannot form the island" in x for x in out["excluded"]
@@ -576,7 +578,7 @@ def _q8_reruns_fail(monkeypatch):
 
     def failing(*a, **k):
         base_, reruns, traces = real(*a, **k)
-        assert reruns
+        assert reruns or a[-1] == ()  # the advice asks for none
         return base_, [{**r, "ok": False} for r in reruns], traces
 
     monkeypatch.setattr(F, "_start_events", failing)
@@ -670,7 +672,7 @@ def test_only_an_open_tie_hour_of_the_ride_through_is_named_not_viable(
         else (spec_(former=False, scenarios=scenarios), rows_(pv=0.0, bess=20.0))
     )
     run = driver_run(tmp_path, s, rows, tie_open=(tie_open, False, False))
-    summary = D.island_frequency_campus(run, every_hour=False)
+    summary = D.island_frequency_campus(run)
     assert [e[:2] for e in summary["not_viable_hours"]] == named
 
 
@@ -763,7 +765,7 @@ def test_room_is_made_by_the_running_gensets_first_then_the_battery_then_the_res
 
 def test_the_summary_names_the_rule_the_failing_hours_and_the_help(tmp_path):
     run = driver_run(tmp_path / "run", spec_(), alone())
-    s = D.island_frequency_campus(run, every_hour=False)
+    s = D.island_frequency_campus(run)
     assert tuple(s) == D.FREQ_SUMMARY_KEYS
     assert s["running_rule"] == F.RUNNING_RULE
     assert [2030, 0] in s["failing_hours"] and s["not_viable_hours"] == []
@@ -779,8 +781,8 @@ def test_the_summary_names_the_rule_the_failing_hours_and_the_help(tmp_path):
 
 
 def test_a_not_viable_hour_is_a_failing_hour_with_its_reason(tmp_path):
-    run = driver_run(tmp_path / "run", spec_(former=False), rows_())
-    s = D.island_frequency_campus(run, every_hour=False)
+    run = driver_run(tmp_path / "run", spec_(former=False), rows_(), hours=(0,))
+    s = D.island_frequency_campus(run)
     assert s["failing_hours"] == [[2030, 0]]
     ((period, hour, reason),) = s["not_viable_hours"]
     assert (period, hour) == (2030, 0) and "no reference" in reason

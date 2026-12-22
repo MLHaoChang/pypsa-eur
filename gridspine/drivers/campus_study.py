@@ -29,18 +29,16 @@ It writes ``campus_metrics.csv`` and ``campus_selected.csv``, one row per
 selected (period, hour), with its reasons joined by ``;``.
 
 ``island_frequency_campus`` runs the island frequency check (plan I6,
-``gridspine.static.frequency``) on a ranked run with island data: E1 at every
-hour of the ``seamless`` scenario on the island tables' steps
-(``campus_freq_e1_hourly.csv``), and E1–E6 at the island critical hours, the
-selected hours an island criterion picked (``campus_freq_events.csv``,
+``gridspine.static.frequency``) on a ranked run with island data: E1–E6 at
+every hour of the plan (``campus_freq_events.csv``,
 ``campus_freq_losses.csv``, ``campus_freq_bridge.csv``,
 ``campus_freq_planned.csv``, ``campus_freq_ups.csv``), with a summary
-(``campus_freq_summary.json``) that names the failing hours and the hours
-the every-hour E1 fails but the ranking did not select. At an hour whose
+(``campus_freq_summary.json``) that names the failing hours and those that
+could not be judged. At an hour whose
 solved PCC tie is open (``campus_pcc.csv`` ``tie_open``) there is no
 islanding step: E1 reads "not applicable: tie open" with an empty ``ok``
 and the GFM bridge is not judged; the summary names those island hours
-(``tie_open_hours``), and when they are every island hour, says E1 and the
+(``tie_open_hours``), and when they are every hour, says E1 and the
 bridge were not evaluated (``e1_bridge_note``). At such an hour, and at the
 moment the grid opens (E1), only the genset units that run count
 (``frequency.RUNNING_RULE``); the later events of an hour with the tie closed
@@ -272,7 +270,6 @@ INVEST_HISTORY_CSV = "campus_invest_history.csv"
 INVEST_DISPATCH_CSV = "campus_invest_dispatch.csv"
 INVEST_SCOPE_JSON = "campus_invest_scope.json"
 INVEST_TAPS_CSV = "campus_invest_taps.csv"
-FREQ_E1_HOURLY_CSV = "campus_freq_e1_hourly.csv"
 FREQ_EVENTS_CSV = "campus_freq_events.csv"
 FREQ_LOSSES_CSV = "campus_freq_losses.csv"
 FREQ_BRIDGE_CSV = "campus_freq_bridge.csv"
@@ -304,9 +301,8 @@ ISLAND_STATIC_CSV = {
 ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_judged", "hours_total",
-                     "every_hour_e1", "failing_hours",
-                     "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
-                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "running_rule",
+                     "not_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
+                     "tie_open_hours", "e1_bridge_note", "running_rule",
                      "not_viable_hours", "keep_running")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
@@ -488,15 +484,15 @@ def _tie_open_hours(pcc) -> set:
 
 
 def _check_running_rule(run_dir):
-    """Refuse to build on a frequency check made under another rule for which
-    gensets count (``frequency.RUNNING_RULE``): its events are not the ones a
+    """Refuse to build on a frequency check made under another rule
+    (``frequency.RUNNING_RULE``): its events are not the ones a
     rebuild would run."""
     from gridspine.static import frequency as F
 
     path = run_dir / FREQ_SUMMARY_JSON
     stored = json.loads(path.read_text()).get("running_rule") if path.is_file() else None
     if stored != F.RUNNING_RULE:
-        raise ContractError("the run's frequency check was made under an earlier rule for which gensets count; "
+        raise ContractError("the run's frequency check was made under an earlier rule; "
                             "run island_frequency_campus again")
 
 
@@ -534,11 +530,24 @@ def _record_workers(run_dir, stage, n, fresh=False):
     _write_text_atomic(path, json.dumps(record, indent=2))
 
 
-def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_stop=None) -> dict:
+NO_CAMPUS_ROW = "the hour has no row in the campus's hourly table"
+NO_ISLAND_ROW = "the hour has no row in the solve's island table"
+
+
+def _hours_to_judge(plan, hourly, island_unit_hourly) -> tuple:
+    """``(hours, {hour: why})``: the hours of the ``plan`` the island checks
+    can run, in order, and those that a table they read leaves out."""
+    has = [{(int(p), int(h)) for p, h in zip(t["period"], t["hour"])} for t in (hourly, island_unit_hourly)]
+    no_row = {h: NO_CAMPUS_ROW if h not in has[0] else NO_ISLAND_ROW for h in plan if h not in has[0] & has[1]}
+    return sorted(plan - set(no_row)), no_row
+
+
+def island_frequency_campus(run_dir, workers=1, should_stop=None) -> dict:
     """The island frequency check of a ranked run (plan I6, see the module
     docstring). Needs the campus island requirements and the island tables
-    (plan I3a). ``every_hour=False`` skips the every-hour E1. The island
-    hours run over ``workers`` processes (default 1, this one; the count
+    (plan I3a). Every hour of the plan is judged (``_hours_to_judge``); the
+    reruns at other current limits, which decide nothing, run at the ranking's
+    island hours and where an event comes nearest to a limit. The hours run over ``workers`` processes (default 1, this one; the count
     used is noted in ``WORKERS_JSON``); ``should_stop()`` is asked between
     them (``parallel.Stopped``, nothing written). Returns the summary it
     writes."""
@@ -553,19 +562,28 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     if tables is None:
         raise ContractError("the run has no island tables (island_unit_hourly.csv, island_hourly.csv); "
                             "run the project's campus solve with its island sidecar first")
-    unit, hourly_island = tables
+    unit = tables[0]
     hourly, pcc = campus_tables(run_dir)
     critical = island_hours(run_dir)
-    hours = sorted({(int(p), int(h)) for p, h in zip(hourly["period"], hourly["hour"])})
+    plan = {(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])}
+    hours, no_row = _hours_to_judge(plan, hourly, unit)
     tie_open = _tie_open_hours(pcc)
     scenarios = campus.island["requirements"]["scenarios"]
     f0 = float(campus.net.f_hz)
-    sweep = (F.e1_every_hour(campus, hourly, hourly_island, unit, f0=f0, tie_open=tie_open)
-             if every_hour and "seamless" in scenarios else pd.DataFrame(columns=list(F.E1_HOURLY_COLUMNS)))
-    study = F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
-                                     should_stop=should_stop, tie_open=tie_open, rerun_hours=critical)
+
+    def check(hours, reruns):
+        return F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
+                                        should_stop=should_stop, tie_open=tie_open, rerun_hours=reruns)
+
+    study = check(hours, critical)
+    worst = F.worst_events(study.events)
+    worst = worst[worst["event"].isin(["E1", "E2"])]         # the events that are rerun
+    more = sorted({(int(p), int(h)) for p, h in zip(worst["period"], worst["hour"])} - set(critical))
+    if more:
+        again = check(more, more).events
+        study.events = pd.concat([study.events, again[again["i_max_pu"].notna()]], ignore_index=True)
     _record_workers(run_dir, "island_frequency", parallel.used(workers, len(hours)), fresh=True)
-    for name, df in ((FREQ_E1_HOURLY_CSV, sweep), (FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
+    for name, df in ((FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
                      (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups),
                      (FREQ_WHOLE_GENSET_CSV, study.whole_genset)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
@@ -574,29 +592,29 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         # ``ok`` None (no e(t−1) to judge, or the tie open): never failing
         return sorted({(int(r["period"]), int(r["hour"])) for _, r in df.iterrows() if F.failed(r["ok"])})
 
-    sweep_fail = failing(sweep)
     bridge_fail = failing(study.bridge)
     e4 = study.events[study.events["event"] == "E4"]
     incomplete = {(int(p), int(h)) for p, h, done in zip(e4["period"], e4["hour"], e4["pickup_complete"]) if F.failed(done)}
     open_hours = [h for h in hours if h in tie_open]
     infeasible = (sorted({(int(r["period"]), int(r["hour"])) for _, r in study.planned.iterrows() if not r["feasible"]})
                   if not study.planned.empty else [])
+    # with the tie closed, an island flow that does not hold leaves E2, E3 and E5 out
+    not_judged = no_row | {(int(p), int(h)): f"{F.NOT_VIABLE_CLOSED}: {why}" for p, h, ok, why in zip(
+        study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
+        if not ok and (p, h) not in tie_open and "seamless" in scenarios}
     summary = {
         "label": F.LABEL,
         "ledger": list(F.LEDGER),
         "scenarios": scenarios,
         "island_hours": [list(h) for h in critical],
         # every hour of the plan is judged, whatever the ranking picked (E3-09)
-        "hours_judged": len({(int(p), int(h)) for p, h in zip(study.losses["period"], study.losses["hour"])}),
-        "hours_total": len(hours),
-        "every_hour_e1": bool(len(sweep)),
+        "hours_judged": len(plan) - len(not_judged),
+        "hours_total": len(plan),
+        "not_judged_hours": [[p, h, not_judged[(p, h)]] for p, h in sorted(not_judged)],
         # a pickup that never settles fails its hour, also where every block it reached holds the limits
         "failing_hours": [list(h) for h in sorted({*failing(study.events), *incomplete})],
         "bridge_failing_hours": [list(h) for h in bridge_fail],
         "planned_infeasible_hours": [list(h) for h in infeasible],
-        "e1_failing_hours": [list(h) for h in sweep_fail],
-        # E1 at every hour doubles as a check on the ranking's choice (plan I6)
-        "e1_failing_not_selected": [list(h) for h in sweep_fail if h not in set(critical)],
         # E1 and the GFM bridge are not judged at these island hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
@@ -644,8 +662,8 @@ def island_static_campus(run_dir) -> dict:
 
 def cuts_campus(run_dir, workers=1, should_stop=None) -> pd.DataFrame:
     """I7's frequency cuts for a run whose frequency check has run
-    (``island_frequency_campus``): the failing E1, E2, E3 and E5 events at
-    the island hours and E1 at every hour, each re-run and inverted
+    (``island_frequency_campus``): the failing E1, E2, E3 and E5 events of
+    every hour, each re-run and inverted
     (``frequency.propose_cuts``), ``current`` from the run's I3a tables.
     The events run over ``workers`` processes and ``should_stop`` is asked
     between them, as in ``island_frequency_campus``. Writes
@@ -654,20 +672,20 @@ def cuts_campus(run_dir, workers=1, should_stop=None) -> pd.DataFrame:
     from gridspine.static import parallel
 
     run_dir = Path(run_dir)
-    events_path, sweep_path = run_dir / FREQ_EVENTS_CSV, run_dir / FREQ_E1_HOURLY_CSV
-    if not events_path.is_file() or not sweep_path.is_file():
+    events_path = run_dir / FREQ_EVENTS_CSV
+    if not events_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
     _check_running_rule(run_dir)
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
     hourly, pcc = campus_tables(run_dir)
-    events, sweep = pd.read_csv(events_path), pd.read_csv(sweep_path)
-    cuts = F.propose_cuts(campus, hourly, events, sweep,
+    events = pd.read_csv(events_path)
+    cuts = F.propose_cuts(campus, hourly, events,
                           island_hourly=tables[1] if tables is not None else None,
                           island_unit_hourly=tables[0] if tables is not None else None,
                           f0=float(campus.net.f_hz), workers=workers, should_stop=should_stop,
                           tie_open=_tie_open_hours(pcc))
-    _record_workers(run_dir, "cuts", parallel.used(workers, len(F.cut_events(events, sweep))))
+    _record_workers(run_dir, "cuts", parallel.used(workers, len(F.cut_events(events))))
     _write_text_atomic(run_dir / FREQ_CUTS_CSV, cuts.to_csv(index=False))
     return cuts
 
@@ -736,7 +754,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
            "simulations": rec.simulations, "max_simulations": max_sims, "margin": margin,
            "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
-                        "E6 (planned islanding is not rebuilt)", "the every-hour E1 sweep (see the cuts)",
+                        "E6 (planned islanding is not rebuilt)",
                         *([f"{', '.join(sorted(not_viable))}: the running units cannot form the island, "
                            "which no setting changes"] if not_viable else [])]}
     out = _json_ready(out)

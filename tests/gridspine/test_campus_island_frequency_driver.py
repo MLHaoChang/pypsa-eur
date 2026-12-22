@@ -76,28 +76,29 @@ def test_the_island_hours_are_those_an_island_criterion_picked(tmp_path):
 def test_the_frequency_check_judges_every_hour_and_names_the_ones_the_ranking_picked(tmp_path):
     run = write_run(tmp_path / "run", campus_spec())
     summary = D.island_frequency_campus(run)
-    sweep = pd.read_csv(run / D.FREQ_E1_HOURLY_CSV)
-    assert sorted(sweep["hour"]) == [0, 1, 2] and set(sweep["dp_source"]) == {"I3a lossless"}
     events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
     base = events[events["i_max_pu"].isna()]
     assert set(zip(base["hour"], base["event"])) == {(h, e) for h in (0, 1, 2) for e in ("E1", "E2", "E3", "E5")}
     # the reruns at other current limits decide nothing: at the ranking's island hours only (hour 1 is a base criterion's)
+    # and where an event comes nearest to a limit (the hours are alike, so that is hour 0 again)
     assert set(events[events["i_max_pu"].notna()]["hour"]) == {0}
     assert pd.read_csv(run / D.FREQ_LOSSES_CSV)["hour"].tolist() == [0, 1, 2]
     assert summary["hours_judged"] == summary["hours_total"] == 3
-    # hour 2's 40 MW step fails the nadir at every-hour E1, and the ranking did not select it
-    assert summary["e1_failing_hours"] == [[2030, 2]] and summary["e1_failing_not_selected"] == [[2030, 2]]
-    assert summary["island_hours"] == [[2030, 0]] and summary["every_hour_e1"]
+    assert summary["island_hours"] == [[2030, 0]] and summary["not_judged_hours"] == []
     assert json.loads((run / D.FREQ_SUMMARY_JSON).read_text()) == summary
     assert summary["ledger"] and summary["label"].startswith("frequency screening")
 
 
-def test_an_e1_failure_at_a_selected_hour_is_not_listed_as_missed(tmp_path):
+def test_a_lost_import_that_fails_is_found_at_an_hour_the_ranking_did_not_pick(tmp_path):
     run = write_run(tmp_path / "run", campus_spec(), selected=((2, "max_island_dp_up"),))
+    hourly = pd.read_csv(run / D.HOURLY_CSV)
+    hourly.loc[(hourly["hour"] == 1) & (hourly["unit_id"] == "DC_LOAD"), "p_mw"] = -60.0     # 45 MW imported, 25 of room
+    hourly.to_csv(run / D.HOURLY_CSV, index=False)
     summary = D.island_frequency_campus(run)
-    assert summary["e1_failing_hours"] == [[2030, 2]] and summary["e1_failing_not_selected"] == []
+    assert summary["failing_hours"] == [[2030, 1]] and summary["island_hours"] == [[2030, 2]]
     events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
-    assert set(events[events["i_max_pu"].notna()]["hour"]) == {2}
+    e1 = events[(events["event"] == "E1") & events["i_max_pu"].isna()].set_index("hour")["ok"]
+    assert e1.to_dict() == {0: True, 1: False, 2: True}
 
 
 def test_the_bridge_and_the_planned_ramp_are_summarised(tmp_path):
@@ -108,7 +109,6 @@ def test_the_bridge_and_the_planned_ramp_are_summarised(tmp_path):
     assert summary["bridge_failing_hours"] == [[2030, h] for h in (0, 1, 2)]               # 1 MWh at 20 MW: 180 s against 600 s
     assert pd.read_csv(run / D.FREQ_PLANNED_CSV)["feasible"].tolist() == [True] * 3
     assert summary["planned_infeasible_hours"] == []
-    assert not summary["every_hour_e1"] and pd.read_csv(run / D.FREQ_E1_HOURLY_CSV).empty
 
 
 def test_a_last_block_that_never_settles_fails_its_hour_without_a_ups(tmp_path, monkeypatch):
@@ -133,14 +133,14 @@ def test_a_last_block_that_never_settles_fails_its_hour_without_a_ups(tmp_path, 
 def test_a_planned_islanding_the_units_cannot_cover_is_summarised(tmp_path):
     # 60 MW of load against 10 PV, 5 + 5 genset and 20 BESS: about 45 MW to take over, 25 MW of room
     run = write_run(tmp_path / "run", campus_spec(scenarios=("planned",)), load=60.0)
-    summary = D.island_frequency_campus(run, every_hour=False)
+    summary = D.island_frequency_campus(run)
     assert summary["planned_infeasible_hours"] == [[2030, h] for h in (0, 1, 2)]
 
 
 def test_a_gfm_bridge_row_without_its_stored_energy_is_not_a_failure(tmp_path):
     # the genset is cold: the BESS bridges until it joins, but I3a gives no e(t-1) for the BESS
     run = write_run(tmp_path / "run", campus_spec(), genset_online=0.0)
-    summary = D.island_frequency_campus(run, every_hour=False)
+    summary = D.island_frequency_campus(run)
     bridge = pd.read_csv(run / D.FREQ_BRIDGE_CSV)
     assert bridge["unit"].tolist() == ["BESS1"] * 3 and set(bridge["kind"]) == {"gfm"} and bridge["ok"].isna().all()
     assert summary["bridge_failing_hours"] == []
@@ -152,18 +152,11 @@ def test_every_table_carries_its_fixed_columns_whatever_ran(tmp_path, scenarios)
 
     run = write_run(tmp_path / "run", campus_spec(scenarios=scenarios))
     summary = D.island_frequency_campus(run)
-    for name, cols in ((D.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS), (D.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
+    for name, cols in ((D.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
                        (D.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (D.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
                        (D.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (D.FREQ_UPS_CSV, F.UPS_COLUMNS)):
         assert tuple(pd.read_csv(run / name).columns) == cols, name
     assert tuple(summary) == D.FREQ_SUMMARY_KEYS
-
-
-def test_the_every_hour_e1_can_be_skipped(tmp_path):
-    run = write_run(tmp_path / "run", campus_spec())
-    summary = D.island_frequency_campus(run, every_hour=False)
-    assert not summary["every_hour_e1"] and summary["e1_failing_hours"] == []
-    assert pd.read_csv(run / D.FREQ_E1_HOURLY_CSV).empty
 
 
 def test_the_frequency_check_needs_the_requirements_and_the_island_tables(tmp_path):

@@ -14,7 +14,7 @@ from tests.gridspine.test_campus_island_frequency_driver import campus_spec, wri
 
 def test_the_recommendation_is_written_and_never_runs_e4(tmp_path, monkeypatch):
     run = write_run(tmp_path / "run", campus_spec(scenarios=("seamless", "ups_bridged")))
-    D.island_frequency_campus(run, every_hour=False)
+    D.island_frequency_campus(run)
 
     def no_e4(*a, **k):
         raise AssertionError("E4 has no GFM: it is never a case")
@@ -39,11 +39,11 @@ def test_the_tuning_margin_is_its_own_key_never_gfm_margin(tmp_path):
     s = campus_spec()
     s["campus"]["island"]["gfm_margin"] = t(0.95)            # I2b's capacity margin
     run = write_run(tmp_path / "a", s)
-    D.island_frequency_campus(run, every_hour=False)
+    D.island_frequency_campus(run)
     assert D.gfm_settings_campus(run, max_sims=60)["margin"] == pytest.approx(0.1)
     s["campus"]["island"]["gfm_tuning_margin"] = t(0.2)
     run = write_run(tmp_path / "b", s)
-    D.island_frequency_campus(run, every_hour=False)
+    D.island_frequency_campus(run)
     assert D.gfm_settings_campus(run, max_sims=60)["margin"] == pytest.approx(0.2)
 
 
@@ -57,7 +57,7 @@ def test_the_tuning_margin_must_be_below_one(tmp_path):
 
 def test_the_bounds_are_ledgered_as_assumed(tmp_path):
     run = write_run(tmp_path / "run", campus_spec())
-    D.island_frequency_campus(run, every_hour=False)
+    D.island_frequency_campus(run)
     out = D.gfm_settings_campus(run, max_sims=60)
     text = " ".join(out["ledger"])
     for word in ("droop", "H", "tau_f", "i_max", "assumed"):
@@ -71,7 +71,7 @@ def test_a_stopped_search_writes_nothing(tmp_path):
     from gridspine.static import gfm_tuning as T
 
     run = write_run(tmp_path / "run", campus_spec(scenarios=("seamless", "ups_bridged")))
-    D.island_frequency_campus(run, every_hour=False)
+    D.island_frequency_campus(run)
     n = [0]
 
     def stop():
@@ -94,7 +94,7 @@ def test_a_collapse_is_written_as_strict_json(tmp_path, monkeypatch):
     from gridspine.static import gfm_tuning as T
 
     run = write_run(tmp_path / "run", campus_spec())
-    D.island_frequency_campus(run, every_hour=False)
+    D.island_frequency_campus(run)
 
     def collapsed(cases, limits, **kw):
         return T.Recommendation(

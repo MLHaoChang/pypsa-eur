@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from gridspine.drivers import campus_study as D
-from gridspine.schema.island import ISLAND_UNIT_HOURLY_CSV
+from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
 from gridspine.static import frequency as F
 from tests.gridspine.test_campus_island_frequency_driver import write_run
 from tests.gridspine.test_open_tie_running import rows_, several
@@ -60,6 +60,80 @@ def spy_hours(monkeypatch):
     return ran
 
 
+def test_an_hour_a_table_leaves_out_is_named_and_not_counted_as_judged(tmp_path):
+    run = run_of(tmp_path / "run", [GOOD, GOOD, GOOD])
+    hourly = pd.read_csv(run / D.HOURLY_CSV)
+    hourly[hourly["hour"] != 1].to_csv(run / D.HOURLY_CSV, index=False)
+    units = pd.read_csv(run / ISLAND_UNIT_HOURLY_CSV)
+    units[units["hour"] != 2].to_csv(run / ISLAND_UNIT_HOURLY_CSV, index=False)
+    summary = D.island_frequency_campus(run)
+    assert (summary["hours_judged"], summary["hours_total"]) == (1, 3)
+    assert summary["not_judged_hours"] == [
+        [2030, 1, D.NO_CAMPUS_ROW],
+        [2030, 2, D.NO_ISLAND_ROW],
+    ]
+
+
+def test_a_closed_tie_without_an_island_flow_is_not_judged(tmp_path):
+    none = rows_(load=60.0, pv=0.0, gen=0.0, bess=0.0)  # beyond every former
+    run = run_of(tmp_path / "run", [GOOD, none, GOOD])
+    pcc = pd.read_csv(run / D.PCC_CSV).assign(tie_open=False)
+    pcc.to_csv(run / D.PCC_CSV, index=False)
+    summary = D.island_frequency_campus(run)
+    assert (summary["hours_judged"], summary["hours_total"]) == (2, 3)
+    ((period, hour, why),) = summary["not_judged_hours"]
+    assert (period, hour) == (2030, 1) and why.startswith(F.NOT_VIABLE_CLOSED)
+
+
+def test_the_reruns_also_run_where_an_event_comes_nearest_to_a_limit(tmp_path):
+    run = run_of(tmp_path / "run", [GOOD, GOOD, UNSEEN["E2"]], 6.0)
+    D.island_frequency_campus(run)
+    events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
+    reruns = events[events["i_max_pu"].notna()]
+    assert set(reruns["hour"]) == {0, 2}  # hour 0 the ranking's, hour 2 the failing one
+    assert not reruns.duplicated(["hour", "event", "i_max_pu"]).any()
+
+
+def test_the_nearest_rows_are_found_per_limit():
+    rows = pd.DataFrame(
+        {
+            "period": 2030,
+            "event": "E2",
+            "hour": range(6),
+            "i_max_pu": [None] * 5 + [1.2],
+            "dp_mw": 1.0,
+            "binding": None,
+            "worst": [0.0, 0.0, 0.0, 0.0, 0.0, 9.0],
+            "rocof_window_hz_per_s": [-0.9, 0.1, 0.1, 0.1, 0.1, 9.0],
+            "nadir_hz": [-0.1, -0.5, 0.4, -0.1, -0.1, 9.0],
+            "df_qss_hz": [0.0, 0.0, 0.0, -0.3, 0.0, 9.0],
+        }
+    )
+    assert F.worst_events(rows)["hour"].tolist() == [0, 1, 2, 3]
+    collapsed = rows.assign(worst=[0.0] * 4 + [float("inf"), 9.0])
+    assert F.worst_events(collapsed)["hour"].tolist() == [0, 1, 2, 3, 4]
+
+
+def test_the_same_failing_event_is_cut_once_and_each_hour_has_its_cuts(
+    tmp_path, monkeypatch
+):
+    run = run_of(tmp_path / "run", [GOOD, UNSEEN["E5"], UNSEEN["E5"]])
+    steps = pd.read_csv(run / ISLAND_HOURLY_CSV).assign(dp_up_mw=2.0)
+    steps.to_csv(run / ISLAND_HOURLY_CSV, index=False)
+    D.island_frequency_campus(run)
+    ran, real = [], F._event_cuts
+    monkeypatch.setattr(
+        F, "_event_cuts", lambda c, r: ran.append((r["hour"], r["event"])) or real(c, r)
+    )
+    cuts = D.cuts_campus(run)
+    assert ran and {h for h, _ in ran} == {1}
+    one, two = (
+        cuts[cuts["hour"] == h].drop(columns="hour").reset_index(drop=True)
+        for h in (1, 2)
+    )
+    pd.testing.assert_frame_equal(one, two)
+
+
 def test_every_hour_reads_as_it_does_alone(tmp_path):
     hours = [GOOD, *UNSEEN.values()]
     run = write_run(tmp_path / "run", several(1.25), genset_online=0.0)
@@ -92,6 +166,29 @@ def test_hours_with_the_same_inputs_are_run_once_and_each_has_its_rows(
         for h in (1, 2)
     )
     pd.testing.assert_frame_equal(one, two)
+
+
+@pytest.mark.parametrize("table", ["hourly", "units"])
+def test_every_column_of_an_hours_rows_counts(tmp_path, table):
+    run = write_run(tmp_path / "run", several(1.25), genset_online=0.0)
+    units = pd.read_csv(run / ISLAND_UNIT_HOURLY_CSV).query("hour < 2")
+    hourly = pd.concat([GOOD.assign(period=2030, hour=h) for h in (0, 1)])
+    tables = {
+        "hourly": hourly.assign(new=1.0).reset_index(drop=True),
+        "units": units.assign(new=1.0).reset_index(drop=True),
+    }
+    keys = [(2030, 0), (2030, 1)]
+    assert len(set(F._hours_alike(keys, tables.values(), set()).values())) == 1
+    for column in tables[table].columns.drop(["period", "hour"]):
+        other = tables[table].astype(object)
+        other.loc[other.index[other["hour"] == 1][0], column] = "other"
+        changed = {**tables, table: other}
+        alike = F._hours_alike(keys, changed.values(), set())
+        assert len(set(alike.values())) == 2, column
+    later = [(2030, 0), (2035, 0)]
+    both = [t.query("hour == 0") for t in tables.values()]
+    both = [pd.concat([t, t.assign(period=2035)]) for t in both]
+    assert len(set(F._hours_alike(later, both, set()).values())) == 2
 
 
 @pytest.mark.parametrize("what", ["dispatch", "stored energy", "tie", "rerun"])

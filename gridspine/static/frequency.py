@@ -58,10 +58,11 @@ import numpy as np
 
 from gridspine.static import parallel
 
-#: Which gensets count in E2, E3 and E5 (owner, 2026-12-22: OFFGRID-DIESEL-1,
+#: What the checks judge: every hour of the plan (E3-09), and in E2, E3 and
+#: E5 which gensets count (owner, 2026-12-22: OFFGRID-DIESEL-1,
 #: GRID-DIESEL-RUNNING-1). A stored summary that does not name this rule was
 #: judged under an earlier one and is out of date.
-RUNNING_RULE = "running-gensets-1"
+RUNNING_RULE = "every-hour-1"
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
 COLLAPSE = "frequency collapse: no grid-forming headroom"
 F0 = 50.0
@@ -1230,13 +1231,15 @@ UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_dro
 #: not run and its ``ok`` is empty (None), and the hour's GFM bridge is not
 #: judged. Never a pass, never a failure.
 TIE_OPEN_NA = "not applicable: tie open"
-#: What E1 and the bridge read when every island hour is tie-open.
-TIE_OPEN_NOT_EVALUATED = "not evaluated (tie open on every island hour)"
+#: What E1 and the bridge read when every hour is tie-open.
+TIE_OPEN_NOT_EVALUATED = "not evaluated (tie open in every hour)"
 
 
 #: How the ``binding`` of an E2, E3 or E5 row starts at an open-tie hour whose
 #: running units have no viable island flow: the hour fails (``ok`` False).
 NOT_VIABLE = "the units running in this hour cannot form the island"
+#: The same with the tie closed: E2, E3 and E5 have no start, so the hour is not judged.
+NOT_VIABLE_CLOSED = "the island load flow does not hold"
 
 
 def failed(ok) -> bool:
@@ -1700,16 +1703,32 @@ def _study_hour(c, hour_key):
     return ev, losses, bridge, planned, ups, keep, whole
 
 
-def _hours_alike(hours, hourly, iu, tie_open, rerun_hours):
-    """``{hour: the first of ``hours`` with the same inputs}``: its rows of
-    ``hourly`` and ``iu`` to the last digit, its tie, and whether it is rerun."""
-    def by_hour(table):
-        rest = [c for c in table.columns if c not in ("period", "hour")]
-        return {(int(p), int(h)): g[rest].to_csv(index=False) for (p, h), g in table.groupby(["period", "hour"])}
+def worst_events(events):
+    """The rows of ``events`` that come nearest to a limit, or furthest past
+    it, per period and event, one per limit: a collapse or trip, the RoCoF,
+    the lowest and the highest frequency, and where it settles. Reruns at
+    another current limit and rows that were not run are left out."""
+    ran = events[events["i_max_pu"].isna() & events["dp_mw"].notna() & (events["binding"] != TIE_OPEN_NA)]
+    at = set()
+    for _, g in ran.groupby(["period", "event"]):
+        nadir = g["nadir_hz"].astype(float)
+        for size in (g["worst"].astype(float), g["rocof_window_hz_per_s"].astype(float).abs(), -nadir, nadir,
+                     g["df_qss_hz"].astype(float).abs()):
+            if size.max() > 0.0:
+                at.add(size.idxmax())
+    return events.loc[sorted(at)]
 
-    plan, state = by_hour(hourly), by_hour(iu) if iu is not None else {}
+
+def _hours_alike(hours, tables, *marks):
+    """``{hour: the first of ``hours`` with the same inputs}``: its period,
+    its rows of each of ``tables`` in every column to the last digit, and
+    whether it is in each of ``marks`` (sets of hours; None marks them all)."""
+    rows = []
+    for table in tables:
+        rest = [c for c in table.columns if c not in ("period", "hour")]
+        rows.append({(int(p), int(h)): g[rest].to_csv(index=False) for (p, h), g in table.groupby(["period", "hour"])})
     first = {}
-    return {h: first.setdefault((plan.get(h, h), state.get(h), h in tie_open, rerun_hours is None or h in rerun_hours), h)
+    return {h: first.setdefault((h[0], *(r.get(h) for r in rows), *(m is None or h in m for m in marks)), h)
             for h in hours}
 
 
@@ -1757,7 +1776,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     tie_open = frozenset((int(p), int(h)) for p, h in tie_open)
     if rerun_hours is not None:
         rerun_hours = frozenset((int(p), int(h)) for p, h in rerun_hours)
-    alike = _hours_alike(hours, hourly, iu, tie_open, rerun_hours)
+    alike = _hours_alike(hours, [hourly] if iu is None else [hourly, iu], tie_open, rerun_hours)
     first = list(dict.fromkeys(alike.values()))
     ran = dict(zip(first, parallel.ordered_map(_study_hour, first, _study_context,
                                                (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours),
@@ -2140,7 +2159,8 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     inverted by ``cuts_for_event``; ``current`` is I3a's (``island_hourly``,
     ``island_unit_hourly``). No cut for E4 or E6. Per (period, hour,
     scenario, kind): the tightest feasible row, and an infeasible one where
-    an event has no cut. The events run over ``workers`` processes and
+    an event has no cut. An event with the same row and the same inputs as
+    another hour's is inverted once. The events run over ``workers`` processes and
     ``should_stop`` is asked between them, as in ``campus_frequency_study``,
     whose ``tie_open`` hours are given again here."""
     import pandas as pd
@@ -2151,11 +2171,17 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     ih = validate_island_hourly(island_hourly) if island_hourly is not None else None
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
     failing = cut_events(events, sweep)
-    parts = parallel.ordered_map(_event_cuts, failing, _cuts_context,
-                                 (campus, hourly, ih, iu, f0, study, sweep_run,
-                                  frozenset((int(p), int(h)) for p, h in tie_open)),
-                                 n_workers=workers, should_stop=should_stop)
-    rows_out = [row for part in parts for row in part]
+    tie_open = frozenset((int(p), int(h)) for p, h in tie_open)
+    hours = [(int(r["period"]), int(r["hour"])) for r in failing]
+    alike = _hours_alike(hours, [t for t in (hourly, ih, iu) if t is not None], tie_open)
+    keys = [(alike[h], repr(r.drop("hour").to_dict())) for h, r in zip(hours, failing)]
+    first = {}
+    for k, r in zip(keys, failing):
+        first.setdefault(k, r)                       # the same event is inverted once
+    ran = dict(zip(first, parallel.ordered_map(_event_cuts, list(first.values()), _cuts_context,
+                                               (campus, hourly, ih, iu, f0, study, sweep_run, tie_open),
+                                               n_workers=workers, should_stop=should_stop)))
+    rows_out = [{**row, "hour": h[1]} for k, h in zip(keys, hours) for row in ran[k]]
     df = pd.DataFrame(rows_out, columns=list(CUT_COLUMNS))
     if not len(df):
         return df

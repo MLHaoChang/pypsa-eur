@@ -287,7 +287,7 @@ from tests.gridspine.test_campus_island_frequency_driver import campus_spec, wri
 
 
 def test_the_driver_writes_the_cuts_after_the_frequency_check(tmp_path):
-    run = write_run(tmp_path / "run", campus_spec())
+    run = write_run(tmp_path / "run", campus_spec(), load=60.0)      # 45 MW imported, 25 of room
     with pytest.raises(ContractError, match="island_frequency_campus first"):
         D.cuts_campus(run)
     D.island_frequency_campus(run)
@@ -298,7 +298,7 @@ def test_the_driver_writes_the_cuts_after_the_frequency_check(tmp_path):
 
 
 def test_the_driver_takes_current_from_the_runs_i3a_tables(tmp_path):
-    run = write_run(tmp_path / "run", campus_spec())
+    run = write_run(tmp_path / "run", campus_spec(), load=60.0)      # 45 MW imported, 25 of room
     D.island_frequency_campus(run)
     cuts = D.cuts_campus(run)
     lp = cuts[cuts["kind"].isin(["inertia", "droop_gain"])]
