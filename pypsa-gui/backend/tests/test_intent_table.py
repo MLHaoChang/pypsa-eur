@@ -101,7 +101,7 @@ def test_the_transformer_size_shows_whatever_the_link_is_called():
 
 
 def test_an_existing_transformer_shows_its_own_rating_and_the_loops_notes_are_told_apart():
-    result = _result() | {"library": {}, "existing_transformer_mva": 110.0, "warnings": ["act"],
+    result = _result() | {"library": {}, "fixed_transformer_mva": 110.0, "warnings": ["act"],
                           "notes": ["it was not resized"]}
     row = it.build_row(DesignIntentSpec(intent="D"), result, 80.0, {}, "trafo")
     assert row["transformer_mva"] == 110.0

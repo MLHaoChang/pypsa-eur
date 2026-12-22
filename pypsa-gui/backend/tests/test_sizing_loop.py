@@ -355,6 +355,32 @@ def test_a_convergence_in_the_freeze_round_is_flagged_as_not_in_the_cost():
                                          "set to 80 MVA.")
 
 
+@pytest.mark.parametrize("status, last, kw", [
+    ("unresolved", {"ok": False, "lever": "none"}, {}),
+    ("not_converged", {"ok": False, "cut": {"import_cap_mw": 50.0}}, {"max_rounds": 1})])
+def test_a_run_that_ends_before_the_freeze_says_the_library_size_is_not_in_its_cost(status, last, kw):
+    script = Script([_ok(100.0)], [_lib(**last)])
+    out = run_sizing_loop(script.solve, script.forward, final_solve=lambda s: pytest.fail("no full year"), **kw)
+    assert out["status"] == status and out["library"] == {"trafo": 80.0}
+    assert out["final"]["library_in_cost"] is False
+    assert out["final"]["cost_note"].endswith("before “trafo” was set to 80 MVA.")
+
+
+def test_a_run_that_ends_unresolved_after_the_freeze_has_its_library_size_in_the_cost():
+    script = Script([_ok(100.0), _ok(101.0)], [_lib(ok=False, cut={"import_cap_mw": 50.0}),
+                                               _lib(ok=False, lever="none")])
+    out = run_sizing_loop(script.solve, script.forward, freeze_after=1)
+    assert out["status"] == "unresolved" and out["final"]["frozen"] == {"trafo": 80.0}
+    assert "cost_note" not in out["final"]
+
+
+def test_a_run_whose_last_solve_failed_has_no_cost_to_note():
+    script = Script([_ok(100.0), {"status": "warning", "condition": "infeasible"}],
+                    [_lib(ok=False, cut={"import_cap_mw": 50.0})])
+    out = run_sizing_loop(script.solve, script.forward, freeze_after=3)
+    assert out["status"] == "failed" and "cost_note" not in out["final"]
+
+
 def test_the_cost_note_names_every_size_that_is_not_in_the_cost():
     checks = [_check("transformer", True, library={"a": 125.0, "b": 40.0}), _check("pst", True)]
     script = Script([_ok(100.0)], [checks])

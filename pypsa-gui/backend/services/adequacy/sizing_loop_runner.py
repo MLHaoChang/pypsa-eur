@@ -556,6 +556,38 @@ def _built_rating(n, inp: SizingInputs) -> float | None:
     return float(row["pq_s_n_mva"])
 
 
+def _is_existing(n, link: str) -> bool:
+    """Whether the link's transformer stands already and is bought by nobody: not extendable. A set capacity
+    (`p_nom_set`) on an extendable link is a size the user fixed, which the cost buys."""
+    return not bool(n.links.at[link, "p_nom_extendable"])
+
+
+def _size_notes(n, inp: SizingInputs, final: dict) -> list[str]:
+    """What the row says of a transformer the loop did not resize, and of the capacity its cost leaves out."""
+    row, link = n.links.loc[inp.link], inp.link
+    there, existing = float(row["p_nom"]), _is_existing(n, link)
+    priced = any(math.isfinite(v) and v != 0.0
+                 for v in (float(row.get(c, 0.0)) for c in ("capital_cost", "overnight_cost", "fom_cost")))
+    size = float((final.get("sizes") or {}).get(link, 0.0))
+    above = f"The cost counts only the capacity of “{link}” above the {there:g} MW already there. Replacing the old " \
+            "transformer completely costs more."
+    partly = not existing and priced and there > 0 and size > there + 1e-6
+    rating = _built_rating(n, inp)
+    if rating is None:
+        return [above] if partly else []
+    unused = " The transformer sizes you entered were not used." if inp.transformer_library_mva else ""
+    if existing:
+        return [f"The transformer “{link}” is an existing one ({rating:g} MVA{', assumed rating' if inp.rating_assumed else ''}), "
+                f"so it was not resized.{unused}"]
+    fixed = _set_size(n, link)
+    text = f"You set the size of the transformer “{link}” to {fixed:g} MW, so it was not resized."
+    if priced and there <= 0:
+        text += " That size is in the cost."
+    if abs(rating - fixed) > 1e-6:
+        text += f" Its rating is {rating:g} MVA."
+    return [text + unused] + ([above] if partly else [])
+
+
 def _has_capex_budget(config) -> bool:
     """Whether the project sets a capex budget: a finite value above 0, as `objective._wrap_with_capex_budget` reads it."""
     for v in (getattr(config, "capex_budget_per_period", None) or {}).values():
@@ -855,14 +887,16 @@ def _transformer(n, inp, state, flow) -> tuple[dict, float]:
         return _check("transformer", True, value=s_need, limit=frozen, library={inp.link: frozen}), frozen
     built = _built_rating(n, inp)
     if built is not None:                                     # no `library` key, so the controller freezes nothing
+        existing = "existing " if _is_existing(n, inp.link) else ""
         if s_need > built + 1e-6:
             return _check("transformer", False, cut={"import_cap_mw": built * pf}, value=s_need, limit=built,
-                          note=_needs(s_need, built, "the existing transformer's assumed rating of {}")
+                          note=_needs(s_need, built, f"the {existing}transformer's assumed rating of {{}}")
                           + " If its real rating is higher, enter it under “Transformer rating (MVA)”."
                           if inp.rating_assumed
-                          else _needs(s_need, built, "the existing transformer's rating of {}")), built
+                          else _needs(s_need, built, f"the {existing}transformer's rating of {{}}")), built
         return _check("transformer", True, value=s_need, limit=built,
-                      note="existing transformer, not resized" + _assumed(inp)), built
+                      note=("existing transformer" if existing else "size set by the user") + ", not resized"
+                      + _assumed(inp)), built
     sizes = _allowed_sizes(n, inp)
     up = next((s for s in sizes if s >= s_need - 1e-6), None)
     if up is None:
@@ -1148,13 +1182,9 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                              closing_solve=(lambda s: run(s, False)) if _has_capex_budget(config) else None,
                              stop_event=stop_event, on_iteration=on_iteration, initial_cuts=initial_cuts)
     built = _built_rating(base, inp)
-    out["notes"] = []
     if built is not None:
-        out["existing_transformer_mva"] = built
-        out["notes"].append(                                  # a fact, not a warning: the table shows it apart
-            f"The transformer “{inp.link}” is an existing one ({built:g} MVA{', assumed rating' if inp.rating_assumed else ''}), "
-            "so it was not resized."
-            + (" The transformer sizes you entered were not used." if inp.transformer_library_mva else ""))
+        out["fixed_transformer_mva"] = built
+    out["notes"] = _size_notes(base, inp, out["final"] or {})   # facts, not warnings: the table shows them apart
     lines = basis_lines(config, base)
     linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]
     if inp.reduce and linked:

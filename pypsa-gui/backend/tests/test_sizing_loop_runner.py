@@ -412,7 +412,7 @@ def test_an_existing_transformer_is_never_resized(reduce):
     assert out["status"] == "converged", out["verdict"]
     assert seen and all(row == [110.0, 0.0, 125.0, False] for row in seen)
     assert out["library"] == {} and out["frozen"] == {} and out["final"]["sizes"]["trafo"] == 110.0
-    assert out["existing_transformer_mva"] == 110.0
+    assert out["fixed_transformer_mva"] == 110.0
     assert "The transformer “trafo” is an existing one (110 MVA), so it was not resized. The transformer sizes you " \
            "entered were not used." in out["notes"]
     assert out["warnings"] == []
@@ -433,7 +433,9 @@ def test_a_set_capacity_is_a_size_the_user_fixed():
     out = run_sizing(_campus_24h(p_nom_set=110.0), _config(), _inputs(), freeze_after=1)
     assert out["status"] == "converged", out["verdict"]
     assert out["library"] == {} and out["final"]["sizes"]["trafo"] == pytest.approx(110.0)
-    assert out["existing_transformer_mva"] == 125.0           # its entered rating
+    assert out["fixed_transformer_mva"] == 125.0              # its entered rating
+    assert out["notes"] == ["You set the size of the transformer “trafo” to 110 MW, so it was not resized. That size is in "
+                            "the cost. Its rating is 125 MVA. The transformer sizes you entered were not used."]
     assert slr._built_rating(_campus_24h(p_nom_set=110.0), _inputs(rating_assumed=True)) == 110.0
 
 
@@ -453,6 +455,35 @@ def test_an_existing_transformers_check_says_when_its_rating_is_assumed(assumed,
     pq = next(c for c in out["final"]["checks"] if c["name"] == "pq")
     assert pq["note"] == tail.strip()
     assert any(f"is an existing one (110 MVA{in_warning})" in w for w in out["notes"])
+
+
+ABOVE = ("The cost counts only the capacity of “trafo” above the 40 MW already there. Replacing the old transformer "
+         "completely costs more.")
+SET = "You set the size of the transformer “trafo” to 110 MW, so it was not resized."
+
+
+@pytest.mark.parametrize("link, size, notes", [
+    ({"p_nom": 40.0}, 125.0, [ABOVE]),
+    ({"p_nom": 40.0}, 40.0, []),                               # nothing bought
+    ({}, 125.0, []),
+    ({"p_nom": 40.0, "capital_cost": 0.0}, 125.0, []),         # no price, so nothing is left out
+    ({"p_nom": 40.0, "capital_cost": 0.0, "fom_cost": 5.0}, 125.0, [ABOVE]),
+    ({"p_nom_set": 110.0, "pq_s_n_mva": 110.0}, 110.0, [SET + " That size is in the cost."]),
+    ({"p_nom_set": 110.0, "pq_s_n_mva": 110.0, "capital_cost": 0.0}, 110.0, [SET]),
+    ({"p_nom_set": 110.0, "p_nom": 40.0}, 110.0, [SET + " Its rating is 125 MVA.", ABOVE]),
+    ({"p_nom_extendable": False, "p_nom": 40.0}, 40.0,
+     ["The transformer “trafo” is an existing one (125 MVA), so it was not resized."])])
+def test_the_row_says_which_part_of_the_transformer_its_cost_holds(link, size, notes):
+    n = _campus_24h(**link)
+    assert slr._size_notes(n, _inputs(transformer_library_mva=()), {"sizes": {"trafo": size}}) == notes
+
+
+def test_a_set_capacitys_check_does_not_call_it_an_existing_transformer():
+    n, state = _campus_24h(p_nom_set=110.0), {"cuts": {}, "frozen": {}}
+    ok, _ = slr._transformer(n, _inputs(), state, pd.Series(80.0, n.snapshots))
+    cut, _ = slr._transformer(n, _inputs(), state, pd.Series(130.0, n.snapshots))
+    assert ok["note"] == "size set by the user, not resized"
+    assert cut["note"] == "The flow needs 132.7 MVA, more than the transformer's rating of 125 MVA."
 
 
 def test_an_assumed_rating_is_not_named_on_a_transformer_the_loop_sizes():
@@ -537,6 +568,7 @@ def test_built_capacity_is_not_charged_again_when_the_size_is_frozen():
     out = run_sizing(_campus_24h(p_nom=40.0), _config(), _inputs(), freeze_after=1)
     assert out["status"] == "converged", out["verdict"]
     assert out["final"]["cost_eur"] == pytest.approx(80_590_177 - 40.0 * TRAFO_EUR_PER_MVA, abs=1.0)
+    assert out["notes"] == [ABOVE]
 
 
 # ── a capex budget is checked at the library size (C4) ──

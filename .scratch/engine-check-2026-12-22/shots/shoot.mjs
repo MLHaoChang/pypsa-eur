@@ -56,6 +56,8 @@ const job = (status, progress, rows) => ({ job_id: 'j1', status, progress, rows,
 const existing = 'The transformer “poc” is an existing one (110 MVA, assumed rating), so it was not resized. The transformer sizes you entered were not used.'
 const costNote = 'Not the cost of the final sizes: the last round was solved before “poc” was set to 125 MVA.'
 const refusal = "None of the transformer sizes (40, 63 MVA) fits the capacity limits of the link “poc” (80 to 125 MW). Enter a size within the limits, or change the link's limits."
+const above = 'The cost counts only the capacity of “poc” above the 40 MW already there. Replacing the old transformer completely costs more.'
+const set = 'You set the size of the transformer “poc” to 110 MW, so it was not resized. That size is in the cost. Its rating is 125 MVA. The transformer sizes you entered were not used.'
 const check = (name, state, note = '') => ({ name, state, value: null, limit: null, note })
 const old = { transformer_mva: 110, loop_warnings: [], loop_notes: [existing] }
 const lost = "The cost fell from 80,590,177 to 68,090,177 EUR a year in round 3, which should not happen: a limit may have been lost. Don't rely on this row."
@@ -70,6 +72,10 @@ const TABLES = {
     { ...row('B'), transformer_mva: 125, grid_code_warnings: [], loop_warnings: [], cost_note: costNote },
     { ...row('C'), transformer_mva: 125, grid_code_warnings: [], loop_warnings: [], cost_note: costNote, status: 'aborted', outcome: 'aborted',
       verdict: 'aborted before the full-year solve' },
+  ],
+  size: [
+    { ...row('B'), cost_eur: 76590177, transformer_mva: 125, grid_code_warnings: [], loop_warnings: [], loop_notes: [above] },
+    { ...row('C'), cost_eur: 79090177, transformer_mva: 125, grid_code_warnings: [], loop_warnings: [], loop_notes: [set] },
   ],
   warning: [
     { ...row('B'), cost_eur: 68090177, transformer_mva: 125, grid_code_warnings: [], loop_warnings: [lost] },
@@ -100,7 +106,8 @@ try {
   }
   for (const [name, table, mode, theme] of [['existing-expert-light', 'existing', 'expert', 'light'], ['existing-expert-dark', 'existing', 'expert', 'dark'],
     ['existing-guided-light', 'existing', 'guided', 'light'], ['cost-note-expert-light', 'cost', 'expert', 'light'],
-    ['cost-note-expert-dark', 'cost', 'expert', 'dark'], ['loop-warning-expert-light', 'warning', 'expert', 'light']]) {
+    ['cost-note-expert-dark', 'cost', 'expert', 'dark'], ['loop-warning-expert-light', 'warning', 'expert', 'light'],
+    ['size-notes-expert-light', 'size', 'expert', 'light']]) {
     const p = await open(`mode=${mode}&theme=${theme}`, table)
     await p.getByTestId('intent-row-B').waitFor()
     await p.getByTestId('intent-table').screenshot({ path: path.join(OUT, `${name}.png`) })

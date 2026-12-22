@@ -70,7 +70,7 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
         "verdict": result.get("verdict", ""),
         "cost_eur": None if cost is None else float(cost),
         "assets": assets,
-        "transformer_mva": (result.get("library") or {}).get(link, result.get("existing_transformer_mva")),
+        "transformer_mva": (result.get("library") or {}).get(link, result.get("fixed_transformer_mva")),
         "cost_rule": COST_RULE,
         # Why the cost is not that of the sizes shown (`sizing_loop._flag_cost`), or None.
         "cost_note": final.get("cost_note"),
