@@ -976,7 +976,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                     <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_as_is, c.limit, c.limit_min, c.limit_max)} detail={c.detail} /></td>
                     <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} /></td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
-                      {num(value, 3)} {c.unit} <span className="block text-muted">{at}</span>
+                      {value == null ? '—' : `${num(value, 3)} ${c.unit ?? ''}`} <span className="block text-muted">{at}</span>
                     </td>
                     <td data-testid={`compliance-limit-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums text-muted">
                     {/* a unitless row (the power factor) reads back from the CSV with a null unit */}
@@ -985,7 +985,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                       ? (limitMin < 0
                         ? `${bandEdge(limitMin)} to ${bandEdge(limitMax)} ${c.unit ?? ''}`
                         : `${num(limitMin, 3)}–${num(limitMax, 3)} ${c.unit ?? ''}`).trim()
-                      : limit == null ? 'no limit set' : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
+                      : limit == null ? (c.no_result && c.check === 'campus_voltage' || c.check.startsWith('switch_') ? '—' : 'no limit set') : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
                   </td>
                     <td className="align-top min-w-[16rem]">
                       <div>{detail}</div>
@@ -1110,8 +1110,8 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                     {f.position != null && f.ikss_max_ka == null ? 'No supply' : `${num(f.ikss_max_ka)} kA`}
                     {f.position && <span className="block text-[11px] text-muted">Highest {f.position}</span>}
                   </td>
-                  <td className="pr-3 tabular-nums">{num(f.ip_max_ka)} kA</td>
-                  <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
+                  <td className="pr-3 tabular-nums">{numU(f.ip_max_ka, 'kA')}</td>
+                  <td className="pr-3 tabular-nums">{numU(f.ikss_min_ka, 'kA')}</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
                   <td>{f.adequate == null && f.position != null && f.rated_ka != null
                     ? <><Tag tone="neutral">not checked</Tag><span className="block text-[11px] text-muted">{f.detail}</span></>

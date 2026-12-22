@@ -535,13 +535,15 @@ describe('CampusElectricalPanel', () => {
     const why = 'No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact. No supply: “DC_LOAD”.'
     const row = { ...s.results!.compliance[0], no_result: why, detail: `${why} At -5.2 Mvar.` }
     api.state.mockResolvedValue({ ...s, results: { ...s.results!, compliance_invested: null,
-      compliance: [row, { ...row, check: 'switch_loading', detail: `${why} “BC”: 0.2 kA.` }] } })
+      compliance: [row, { ...row, check: 'switch_loading', value: null, limit: null, limit_min: null, limit_max: null, detail: `${why} “BC”: 0.2 kA.` }] } })
     renderPanel()
     expect((await screen.findByTestId('compliance-no-supply')).textContent).toBe(why)
     const shown = screen.getByTestId('compliance-switch_loading').textContent!
     expect(shown).toContain('Current through switches')
     expect(shown).toContain('No result in 1 of the 2 studied hours. “BC”: 0.2 kA.')
     expect(shown).not.toContain('First one')
+    // a limit exists, it is only not known here
+    expect(screen.getByTestId('compliance-limit-switch_loading').textContent).toBe('—')
   })
 
   it('names the switch position of the highest fault current, and a bus without supply', async () => {
