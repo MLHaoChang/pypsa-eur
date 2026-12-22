@@ -129,19 +129,24 @@ def test_overwrite_and_create_starts_without_the_old_chat(world, client):
     assert not [n for n in CHAT if (target / n).exists()]
 
 
-def test_saving_the_open_project_keeps_its_chat(world, client):
-    """Also after a reset, when the tab says which project it has open."""
-    source = world["path"]
-    for name, text in CHAT.items():
-        (source / name).write_text(text, encoding="utf-8")
-    url = f"/api/projects/{source_name(world)}"
+@pytest.mark.parametrize("params", [{}, {"force": True, "expect": True}])
+def test_saving_the_open_project_keeps_its_chat(world, client, params):
+    """Also when a reset, as a network import does, left the session unbound."""
+    source, name = world["path"], source_name(world)
+    for file, text in CHAT.items():
+        (source / file).write_text(text, encoding="utf-8")
+    if "expect" in params:
+        params = {**params, "expect": name}
+    url = f"/api/projects/{name}"
     assert client.get(url).status_code == 200
     assert client.post(url).status_code == 200
     assert client.post("/api/network/reset").status_code == 200
-    saved = client.post(url, params={"force": True, "expect": source_name(world)})
+    bus = client.post("/api/network/buses", json={"name": "B1"})
+    assert bus.status_code in (200, 201), bus.text
+    saved = client.post(url, params=params)
     assert saved.status_code == 200, saved.text
-    for name, text in CHAT.items():
-        assert (source / name).read_text(encoding="utf-8") == text
+    for file, text in CHAT.items():
+        assert (source / file).read_text(encoding="utf-8") == text
 
 
 def source_name(world):

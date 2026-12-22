@@ -3670,10 +3670,11 @@ def _write_context(
     # active-scoped (`undo_service.clear()` targets the active ctx), so a
     # background save must NOT run it (it would wipe the FOREGROUND's undo).
 
-    # A network that belonged to no project now fills this folder. Unless the
-    # caller says this is the project it has open (`expect`), a chat found here
-    # is the overwritten project's. A bound network's save is handled below.
-    if loaded is None and expect != name:
+    # A forced save by a network that belonged to no project replaces the one in
+    # this folder, chat included. Without `force`, or when the caller says it has
+    # this project open (`expect`), it may be the project's own save after a
+    # network import or a reset, so its chat stays. A bound network: see below.
+    if loaded is None and force and expect != name:
         from services import chat_service
 
         chat_service.discard_overwritten_chat(ctx, dest)
