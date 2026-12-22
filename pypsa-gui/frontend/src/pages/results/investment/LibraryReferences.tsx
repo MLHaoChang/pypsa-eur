@@ -12,8 +12,8 @@ import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { ReferenceApplyDrawer } from './ReferenceApplyDrawer'
 import {
-  basisWords, creditBadge, fmtNumber, gridWords, parameterWords, pricesWords, sentence, sourceWords,
-  spellOutNotes, targetClass, technologyWords,
+  basisWords, creditBadge, gridWords, priceYearWords, parameterWords, pricesWords, quantityWords, sentence,
+  sourceWords, spellOutNotes, targetClass, technologyWords,
 } from './referenceWords'
 import type { ReferenceLifecycle } from '../../../api/libraryReferences'
 
@@ -45,14 +45,6 @@ function detailText(e: unknown): string {
   const d = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
   if (d != null) return formatApiDetail(d)
   return e instanceof Error ? e.message : 'the request failed'
-}
-
-function shown(value: number | null | undefined, unit: string): string {
-  if (value == null) return '—'
-  if (unit === 'EUR/MW') return `${fmtNumber(value / 1000)} EUR/kW`
-  if (unit === 'share/year') return `${fmtNumber(value * 100)} % per year`
-  if (unit === 'per unit') return `${fmtNumber(value * 100)} %`
-  return `${fmtNumber(value)} ${unit}`
 }
 
 const key = (r: ReferenceSummary) => `${r.technology}@${r.projection_year}`
@@ -102,15 +94,15 @@ function ReferenceDetailView({ refRow }: { refRow: ReferenceSummary }) {
           <tr key={row.parameter} data-differs={row.differs} className={row.differs ? 'bg-warn/10' : ''}>
             <th scope="row" className="p-1 border-b border-border font-normal">{parameterWords(row.parameter)}</th>
             <td className="p-1 border-b border-border">
-              {row.pack ? <>{shown(row.pack.value, row.pack.unit)}
-                {row.pack.currency_year != null && ` (${row.pack.currency_year} EUR)`}
+              {row.pack ? <>{quantityWords(row.pack.value, row.pack.unit)}
+                {priceYearWords(row.pack.currency_year, row.pack.unit)}
                 <span className="block text-[10px] text-muted">
                   {row.pack.projection_year != null && `${row.pack.projection_year} projection · `}{sourceWords(row.pack.source)}</span></>
                 : <span className="text-muted">No default for this</span>}
             </td>
             <td className="p-1 border-b border-border">
-              {shown(row.reference.value, row.reference.unit)}
-              {row.reference.currency_year != null && ` (${row.reference.currency_year} EUR)`}
+              {quantityWords(row.reference.value, row.reference.unit)}
+              {priceYearWords(row.reference.currency_year, row.reference.unit)}
               <span className="block text-[10px] text-muted">
                 {row.reference.projection_year} projection · {sourceWords(row.reference.source)}</span>
             </td>
@@ -167,7 +159,7 @@ export function LibraryReferences() {
             <li key={first.technology} data-testid="lib-reference-group">
               <div className="flex flex-wrap items-center gap-x-2">
                 <span className="font-medium">{technologyWords(first.technology)}</span>
-                <span className="text-muted">{first.currency_year} {first.currency} {basisWords(first.capacity_basis_code)}</span>
+                <span className="text-muted">{first.currency_year} prices · {basisWords(first.capacity_basis_code)}</span>
                 <span className="text-muted">· {gridWords(first.includes_grid_connection)}</span>
                 <span className="rounded border border-border px-1 text-[10px]" data-testid="lib-reference-badge">
                   {creditBadge(first.publisher, first.licence)}</span>
