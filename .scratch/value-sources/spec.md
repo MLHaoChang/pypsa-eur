@@ -386,3 +386,16 @@ GK GridSpine (12), three rulings for LOAD-PF-1, PR 2:
 The results on the nine templates: put into the owner's text that both data centres and the concentrator fail at the lower values only under the generic range, which is assumed, and not under the EU code. Say in the PR that the equipment is held fixed in the cases, so they test the design and do not size it.
 
 State: 1 and 2 are built, on the local PR 2 branch. 3 waits for #3129, which was still open at 19:07Z.
+
+### GK GridSpine (12), sixth message, on E2-17 in PR 2, 22 December: rulings (word for word)
+
+1. AGREED with the coordinator's version: a load is stated only by its own demand or its own `q_set_source`; the others keep the default, marked assumed.
+2. PART-LOAD HOURS: the value at the peak is acceptable for the campus file, but a sentence in the PR is not enough. A constant 9.9 Mvar at half load is a much worse power factor, so the power factor and reactive band rows can pass wrongly there. Use what you already have: for a load whose stated Mvar does not follow its MW, the lower case takes the lowest power factor of its hours above 10 % of its peak. So the case does vary such a load. The draft's notes name the load and the largest Mvar left out. If several hours share the peak MW, take the one with the most Mvar. File an issue: hourly Mvar in the campus table.
+3. LEADING DEMAND: drafting it at 1.0 and listing it is acceptable for the file, not for a pass. A leading load raises the voltage and pushes Mvar into the grid; left out, `pcc_reactive`, `pcc_q_band`, `pcc_power_factor` and `campus_voltage` could pass on it. While such a demand is left out, a pass in these four reads "not judged" and names the load and its Mvar; a fail stays a fail. No verdict changes for a demand that is only rounding (below 0.1 % of the load's MW). Issue: a leading load in the campus file.
+4. SOURCE WORD: `user` as the stored value is fine for now; the text "Entered by hand" is not, since it may be untrue. Show for this field "Stated in the project (typed or imported)" and how it was found: "0.82, from 9.9 Mvar at 14 MW".
+
+One more case: the demand on the load is changed after the draft. As with the contradicted kind, the run keeps the file's number, and the result names the load with both values. If the new power factor is lower, the lower case uses it.
+
+Tests: constant Mvar with a load that drops to half; a profile where the worst power factor is not at the peak; a leading load with the four rows; demand changed after the draft.
+
+State: all built on the local PR 2 branch. Issues 01 and 02 in `issues/`.
