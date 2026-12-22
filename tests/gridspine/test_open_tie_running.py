@@ -511,6 +511,67 @@ def test_a_rerun_at_another_current_limit_neither_asks_for_advice_nor_refuses_it
     assert not base(st)["ok"].map(F.failed).any() and st.keep_running.empty
 
 
+def test_a_genset_the_others_cannot_make_room_for_is_not_advised():
+    # GEN1's minimum load of 3 MW is more than the whole load
+    _, st = study(spec_(blocks=40.0), rows_(load=2.0, pv=0.0, bess=2.0))
+    assert st.keep_running["note"].tolist() == [F.KEEP_NONE]
+
+
+def _start_with(monkeypatch, change):
+    """``_island_start`` as the advice sees it: its units after ``change``; the hour's own check is untouched."""
+    real, calls = F._island_start, []
+
+    def start(*a, **k):
+        i4, isl = real(*a, **k)
+        calls.append(1)
+        return (i4, isl) if len(calls) == 1 else (i4, change(isl))
+    monkeypatch.setattr(F, "_island_start", start)
+
+
+def test_a_genset_with_which_the_island_does_not_form_is_not_advised(monkeypatch):
+    _start_with(monkeypatch, lambda isl: [])
+    _, st = study(spec_(), alone())
+    assert st.keep_running["note"].tolist() == [F.KEEP_NONE]
+
+
+@pytest.mark.parametrize("short_mw, advised", [(0.005, True), (0.3, False)])
+def test_a_genset_the_island_flow_pushes_below_its_minimum_load_is_not_advised(monkeypatch, short_mw, advised):
+    """GEN1 of 10 MW: 0.1 % of it, 0.01 MW, is rounding."""
+    _start_with(monkeypatch, lambda isl: [
+        F.dataclasses.replace(u, p0=u.p0 - short_mw) if u.name == "GEN1" else u for u in isl])
+    camp, st = study(spec_(), alone())
+    assert camp.units.at["GEN1", "p_mw"] == 10.0
+    assert (st.keep_running["unit"].tolist() == ["GEN1"]) is advised
+
+
+def test_the_share_of_a_genset_scales_its_limit_too():
+    g = genset(p_n=12.0)
+    half = F._scaled(F.dataclasses.replace(g, p_max=11.0), 0.5)
+    assert (half.p_n, half.s_n, half.hi) == (6.0, g.s_n / 2, 5.5)
+
+
+def _no_former(**kw):
+    s = spec_(former=False, **kw)
+    del s["campus"]["units"]["GEN1"]
+    return s, rows_(pv=0.0, bess=20.0).query("unit_id != 'GEN1'")
+
+
+def test_a_closed_tie_hour_without_a_former_has_no_current_limit_reruns():
+    _, st = study(*_no_former(), tie_open=())
+    assert not st.losses["i4_viable"].any() and st.events["i_max_pu"].isna().all()
+
+
+@pytest.mark.parametrize("tie_open, scenarios, named", [
+    (True, ("seamless",), [[2030, 0]]), (False, ("seamless",), []), (True, ("ups_bridged",), [])])
+def test_only_an_open_tie_hour_of_the_ride_through_is_named_not_viable(tmp_path, tie_open, scenarios, named):
+    # a dead-bus start needs a genset: GEN1 is there, and stands still
+    s, rows = (_no_former(scenarios=scenarios) if scenarios == ("seamless",)
+               else (spec_(former=False, scenarios=scenarios), rows_(pv=0.0, bess=20.0)))
+    run = driver_run(tmp_path, s, rows, tie_open=(tie_open, False, False))
+    summary = D.island_frequency_campus(run, every_hour=False)
+    assert [e[:2] for e in summary["not_viable_hours"]] == named
+
+
 def test_the_ledger_says_from_which_output_a_genset_runs():
     assert any("0.1 % of the rating of one of its units" in line for line in F.LEDGER)
 
@@ -624,3 +685,11 @@ def test_what_responds_at_an_open_tie_hour_is_the_running_units_and_the_batterie
     run = driver_run(tmp_path / "off", several(), rows_(gen=0.0))
     assert D.responding_mw(run, [HOUR])[HOUR]["GEN1"] == (0.0, 10.0)
     assert D.responding_mw(run, []) == {}
+
+
+def test_what_responds_reads_the_commitment_of_the_run(tmp_path, monkeypatch):
+    run = driver_run(tmp_path, spec_(), rows_())
+    real, seen = F._hour_units, []
+    monkeypatch.setattr(F, "_hour_units", lambda c, h, iu, *a: seen.append(iu) or real(c, h, iu, *a))
+    D.responding_mw(str(run), {HOUR})
+    assert len(seen) == 1 and {"unit_id", "online"} <= set(seen[0].columns)

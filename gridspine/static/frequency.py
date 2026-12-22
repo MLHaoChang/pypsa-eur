@@ -1477,11 +1477,10 @@ def _genset_set_trip(c, key, isl, tie_open, emt):
                        eq, c["f0"], emt, unit=u.name, trips=f"whole genset trips, {n} units")]
 
 
-def _min_load_mw(campus, uid, share=None):
+def _min_load_mw(campus, uid, share):
     """``(MW, stated)``: the minimum load of the ``share`` of a genset that
-    runs (default one of its units), 0 where none is stated."""
+    runs, 0 where none is stated."""
     p_min = campus.island["units"][uid]["values"].get("p_min_pu")
-    share = _running_share(campus, uid, 0.0) if share is None else share
     return (0.0, False) if p_min is None else (float(p_min) * share * float(campus.units.at[uid, "p_mw"]), True)
 
 
