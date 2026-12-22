@@ -2593,7 +2593,8 @@ def _island_hours_files() -> tuple:
     """The island-hours drivers' files in a run directory (I4–I7), and the
     GFM settings recommended from them (GFM-b), so a rerun reads none stale."""
     return (*cs.ISLAND_STATIC_CSV.values(), cs.ISLAND_STATIC_SUMMARY_JSON,
-            cs.FREQ_E1_HOURLY_CSV, cs.FREQ_EVENTS_CSV, cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV,
+            "campus_freq_e1_hourly.csv",         # an earlier version's table
+            cs.FREQ_EVENTS_CSV, cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV,
             cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_WHOLE_GENSET_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
             cs.WORKERS_JSON, cs.GFM_SETTINGS_JSON)
 

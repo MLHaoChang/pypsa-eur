@@ -28,7 +28,7 @@ from services.campus_island_report import CAVEAT, island_report
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
 STATIC_MISSING = "island steady state and short circuit at the island hours"
-FREQ_MISSING = "island frequency check at the island hours"
+FREQ_MISSING = "island frequency check"
 
 
 def _tables(report):
@@ -64,20 +64,19 @@ def _static(run, flow_rows=(), relay_rows=(), summary=None):
     return s
 
 
-_FREQ = ((cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS), (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
+_FREQ = ((cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
          (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
          (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS),
          (cs.FREQ_WHOLE_GENSET_CSV, F.EVENT_COLUMNS))
 
 
-def _freq(run, e1_rows=(), event_rows=(), summary=None):
+def _freq(run, event_rows=(), summary=None):
     for fname, columns in _FREQ:
-        rows = {cs.FREQ_E1_HOURLY_CSV: e1_rows, cs.FREQ_EVENTS_CSV: event_rows}.get(fname, ())
-        _write(run, fname, columns, rows)
+        _write(run, fname, columns, event_rows if fname == cs.FREQ_EVENTS_CSV else ())
     s = {"label": F.LABEL, "ledger": ["frequency: a ledger line"], "scenarios": ["seamless"],
-         "island_hours": [[0, 3]], "every_hour_e1": True, "failing_hours": [[0, 3]],
-         "bridge_failing_hours": [], "planned_infeasible_hours": [], "e1_failing_hours": [[0, 3], [0, 7]],
-         "e1_failing_not_selected": [[0, 7]]}
+         "island_hours": [[0, 3]], "hours_judged": 11, "hours_total": 12,
+         "not_judged_hours": [[0, 9, "the island load flow does not hold"]], "failing_hours": [[0, 3], [0, 7]],
+         "bridge_failing_hours": [], "planned_infeasible_hours": []}
     s.update(summary or {})
     (run / cs.FREQ_SUMMARY_JSON).write_text(json.dumps(s))
     return s
@@ -137,7 +136,7 @@ def test_a_file_off_the_contract_is_listed_missing_and_not_shown(saved):
 
 @pytest.mark.parametrize("fname, columns, table", [
     (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS, "freq_events"),
-    (cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS, "freq_e1_hourly"),
+    (cs.FREQ_WHOLE_GENSET_CSV, F.EVENT_COLUMNS, "freq_whole_genset"),
 ])
 def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(saved, fname, columns, table):
     # a run made before the trip floor (#269) has no trip_s, which sat next to collapse_s mid-header: it reads as
@@ -188,33 +187,51 @@ def test_every_frequency_table_is_shown_with_the_frequency_model(saved):
     assert FREQ_MISSING not in report["missing"]
 
 
-def test_the_every_hour_e1_table_holds_its_failing_rows_only(saved):
-    cols = F.E1_HOURLY_COLUMNS
-    _freq(_run_dir(saved), e1_rows=[
-        _row(cols, period=0, hour=h, scenario="seamless", event="E1", direction="up", ok=ok, nadir_hz=nadir)
-        for h, ok, nadir in ((1, True, 49.6), (3, False, 47.1), (7, False, 47.3), (9, True, 49.8))])
-    t = _tables(island_report(saved))["freq_e1_hourly"]
-    at = {c: i for i, c in enumerate(t["columns"])}
-    assert [r[at["hour"]] for r in t["rows"]] == [3, 7]
-    assert all(r[at["ok"]] is False for r in t["rows"])
-    assert "2 of 4" in t["title"]
+def _hours(table, column="hour"):
+    return [r[table["columns"].index(column)] for r in table["rows"]]
 
 
-def test_the_every_hour_e1_table_shows_the_worst_failing_rows_of_a_year(saved, monkeypatch):
+def test_the_failing_rows_come_first_the_worst_at_the_top(saved):
+    cols = F.EVENT_COLUMNS
+    worst = {3: 0.5, 5: 0.2, 7: float("inf")}
+    _freq(_run_dir(saved), event_rows=[
+        _row(cols, period=0, hour=h, scenario="seamless", event="E2", ok=h not in worst, worst=worst.get(h, 0.0))
+        for h in range(9)])
+    t = _tables(island_report(saved))["freq_events"]
+    assert _hours(t) == [7, 3, 5, 0, 1, 2, 4, 6, 8]
+    assert t["title"] == "Frequency events at every hour (E1–E6) (3 of 9 rows fail)"
+
+
+def test_a_long_table_is_cut_and_says_how_many_rows_there_are(saved, monkeypatch):
     import services.campus_island_report as R
 
-    monkeypatch.setattr(R, "E1_ROWS_SHOWN", 3)
-    cols = F.E1_HOURLY_COLUMNS
-    worst = {1: 0.1, 3: 0.5, 5: 0.2, 7: float("inf"), 9: 0.3, 11: 0.05}
-    _freq(_run_dir(saved), e1_rows=[
-        _row(cols, period=0, hour=h, scenario="seamless", event="E1", direction="up", ok=h % 2 == 0, nadir_hz=47.0,
-             worst=worst.get(h, 0.0))
-        for h in range(12)])
-    t = _tables(island_report(saved))["freq_e1_hourly"]
-    at = {c: i for i, c in enumerate(t["columns"])}
-    assert [r[at["hour"]] for r in t["rows"]] == [7, 3, 9]
-    assert "6 of 12 rows; the 3 worst by exceedance shown, all of them in the run's campus_freq_e1_hourly.csv" \
-        in t["title"]
+    monkeypatch.setattr(R, "FREQ_ROWS_SHOWN", 3)
+    cols = F.EVENT_COLUMNS
+    _freq(_run_dir(saved), event_rows=[
+        _row(cols, period=0, hour=h, scenario="seamless", event="E2", ok=h != 8, worst=float(h == 8)) for h in range(9)])
+    t = _tables(island_report(saved))["freq_events"]
+    assert _hours(t) == [8, 0, 1]
+    assert t["title"].endswith(
+        "(1 of 9 rows fail; 3 shown, failing rows first; all of them are in the run's campus_freq_events.csv)")
+
+
+@pytest.mark.parametrize("fname, columns, column", [
+    (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS, "i4_viable"), (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS, "feasible"),
+    (cs.FREQ_UPS_CSV, F.UPS_COLUMNS, "autonomy_ok"), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS, "ok"),
+    (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS, "pickup_complete"), (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS, "pickup_complete")])
+def test_each_table_puts_its_own_failures_first(saved, fname, columns, column):
+    run = _run_dir(saved)
+    _freq(run)
+    _write(run, fname, columns, [_row(columns, period=0, hour=h, **{"ok": True, column: h != 2} if "ok" in columns else {
+        column: h != 2}) for h in range(4)])
+    key = fname.removeprefix("campus_freq_").removesuffix(".csv")
+    assert _hours(_tables(island_report(saved))[f"freq_{key}"]) == [2, 0, 1, 3]
+
+
+def test_a_summary_names_twenty_hours_and_counts_the_rest(saved):
+    _freq(_run_dir(saved), summary={"failing_hours": [[0, h] for h in range(25)]})
+    rows = {r[0]: r[1] for r in _tables(island_report(saved))["freq_summary"]["rows"]}
+    assert rows["failing_hours"].endswith("p0 h18; p0 h19; and 5 more") and "h20" not in rows["failing_hours"]
 
 
 def test_the_frequency_summary_names_what_fails(saved):
@@ -222,10 +239,10 @@ def test_the_frequency_summary_names_what_fails(saved):
     t = _tables(island_report(saved))["freq_summary"]
     assert t["model"] == F.LABEL
     rows = {r[0]: r[1] for r in t["rows"] if r[0] != "ledger"}
-    assert rows["e1_failing_not_selected"] == "p0 h7"
-    assert rows["e1_failing_hours"] == "p0 h3; p0 h7"
+    assert rows["failing_hours"] == "p0 h3; p0 h7"
+    assert (rows["hours_judged"], rows["hours_total"]) == (11, 12)
+    assert rows["not_judged_hours"] == "p0 h9 the island load flow does not hold"
     assert rows["scenarios"] == "seamless"
-    assert rows["every_hour_e1"] is True
     assert [r[1] for r in t["rows"] if r[0] == "ledger"] == ["frequency: a ledger line"]
 
 
@@ -276,31 +293,23 @@ def test_no_title_model_or_missing_item_carries_an_internal_plan_tag(saved):
 # SH 40: a row at an hour whose solved tie is open was not run; its ok is
 # shown as what it means, it is neither a failing nor a passing row.
 
-def test_a_tie_open_row_reads_not_applicable_in_the_e1_and_event_tables(saved):
-    cols, ecols = F.E1_HOURLY_COLUMNS, F.EVENT_COLUMNS
-    _freq(_run_dir(saved), e1_rows=[
-        _row(cols, period=0, hour=1, scenario="seamless", event="E1", direction="import", ok=None,
-             binding=F.TIE_OPEN_NA),
-        _row(cols, period=0, hour=3, scenario="seamless", event="E1", direction="import", ok=False, nadir_hz=47.1),
-        _row(cols, period=0, hour=5, scenario="seamless", event="E1", direction="import", ok=True, nadir_hz=49.9)],
-        event_rows=[
+def test_a_tie_open_row_reads_not_applicable_in_the_event_table(saved):
+    ecols = F.EVENT_COLUMNS
+    _freq(_run_dir(saved), event_rows=[
         _row(ecols, period=0, hour=1, scenario="seamless", event="E1", ok=None, binding=F.TIE_OPEN_NA),
         _row(ecols, period=0, hour=1, scenario="seamless", event="E2", ok=True, nadir_hz=49.5)],
         summary={"tie_open_hours": [[0, 1]], "e1_bridge_note": None})
     tables = _tables(island_report(saved))
-    t = tables["freq_e1_hourly"]
-    at = {c: i for i, c in enumerate(t["columns"])}
-    assert [(r[at["hour"]], r[at["ok"]]) for r in t["rows"]] == [(3, False), (1, "not applicable: tie open")]
-    assert "1 of 3 rows; 1 not applicable: tie open, not judged" in t["title"]
     ev = tables["freq_events"]
     at = {c: i for i, c in enumerate(ev["columns"])}
     assert [(r[at["event"]], r[at["ok"]]) for r in ev["rows"]] == [("E1", "not applicable: tie open"), ("E2", True)]
+    assert ev["title"].endswith("(1 not applicable: tie open, not judged)")
     rows = {r[0]: r[1] for r in tables["freq_summary"]["rows"] if r[0] != "ledger"}
     assert rows["tie_open_hours"] == "p0 h1"
 
 
-def test_every_island_hour_tie_open_is_said_in_the_frequency_summary(saved):
-    note = "not evaluated (tie open on every island hour)"
+def test_every_hour_tie_open_is_said_in_the_frequency_summary(saved):
+    note = "not evaluated (tie open in every hour)"
     _freq(_run_dir(saved), summary={"tie_open_hours": [[0, 3]], "e1_bridge_note": note})
     rows = {r[0]: r[1] for r in _tables(island_report(saved))["freq_summary"]["rows"] if r[0] != "ledger"}
     assert rows["e1_bridge_note"] == note
@@ -466,13 +475,13 @@ def test_a_summary_of_an_earlier_rule_says_so(saved, summary):
     """A run from before the rule was recorded names none."""
     _freq(_run_dir(saved), summary=summary)
     assert _item(saved, "running_rule") == (
-        "This run used an earlier rule for which gensets count. Run the campus study again.")
+        "This run used an earlier rule. Run the campus study again.")
 
 
 @pytest.mark.parametrize("rule, words", [
     (F.RUNNING_RULE, "The moment the grid opens counts only the genset units that run in that hour. The steady state "
                      "counts every built unit."),
-    ("older", "This run used an earlier rule for which gensets count. Run the campus study again.")])
+    ("older", "This run used an earlier rule. Run the campus study again.")])
 def test_the_steady_state_summary_says_which_gensets_count(saved, rule, words):
     path = _run_dir(saved) / cs.ISLAND_STATIC_SUMMARY_JSON
     path.write_text(json.dumps({"running_rule": rule}))

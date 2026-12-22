@@ -36,7 +36,7 @@ _RANKING_MODEL = "campus ranking on the hub dispatch at the campus run's hours"
 #: The report's groups, in the plan's order (I9).
 GROUPS = ("inputs", "study", "hours", "static", "frequency")
 STATIC_MISSING = "island steady state and short circuit at the island hours"
-FREQ_MISSING = "island frequency check at the island hours"
+FREQ_MISSING = "island frequency check"
 _STATIC_TITLES = {
     "flow": "Island load flow at the island hours",
     "flow_units": "Units in the island load flow",
@@ -50,8 +50,7 @@ _STATIC_TITLES = {
     "earth_relays": "Earth-fault relay sensitivity",
 }
 _FREQ_TITLES = {
-    "e1_hourly": "E1 at every hour of the seamless scenario: failing rows",
-    "events": "Frequency events at the island hours (E1–E6)",
+    "events": "Frequency events at every hour (E1–E6)",
     "losses": "Network losses against the lossless islanding step",
     "bridge": "Bridge energy of the UPS and grid-forming units",
     "planned": "Planned islanding",
@@ -174,11 +173,19 @@ def _island_hours(selected_csv) -> dict | None:
                   ("period", "hour", "island reasons"), rows, group="hours")
 
 
+#: How many hours one line of a summary names.
+ENTRIES_SHOWN = 20
+
+
 def _hours_text(entries) -> str:
     """``[[period, hour, *rest]]`` as ``p<period> h<hour> rest…``, ``; ``-joined."""
-    if not entries:
-        return "none"
-    return "; ".join(" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries)
+    return _entries([" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries])
+
+
+def _entries(said) -> str:
+    """``; ``-joined, at most ``ENTRIES_SHOWN`` of them, or "none"."""
+    more = len(said) - ENTRIES_SHOWN
+    return "; ".join([*said[:ENTRIES_SHOWN], *([f"and {more} more"] if more > 0 else [])]) or "none"
 
 
 def _old_rule(rule) -> bool:
@@ -187,7 +194,7 @@ def _old_rule(rule) -> bool:
     return rule != RUNNING_RULE
 
 
-OLD_RULE_TEXT = "This run used an earlier rule for which gensets count. Run the campus study again."
+OLD_RULE_TEXT = "This run used an earlier rule. Run the campus study again."
 
 
 def _rule_text(rule) -> str:
@@ -209,7 +216,7 @@ def _not_viable_text(entries) -> str:
     for period, hour, note in entries:
         how, why = flow_words(note)
         said.append(f"hour {hour} of {period}: the island load flow {how} ({why})")
-    return "; ".join(said) or "none"
+    return _entries(said)
 
 
 def _keep_text(entries) -> str:
@@ -225,7 +232,7 @@ def _keep_text(entries) -> str:
             total = " in total" if units is not None and units > 1 else ""
             what = f"this check passes if “{genset}” keeps {size} at {mw:g} MW{total}{note.removeprefix(F.KEEP_HELPS)}"
         said.append(f"hour {hour} of {period}: {what}")
-    return "; ".join(said) or "none"
+    return _entries(said)
 
 
 KEEP_NONE_TEXT = "keeping a single genset running is not enough, whatever the number of its units"
@@ -358,8 +365,8 @@ def _static_tables(run_dir, missing) -> list:
 WHOLE_GENSET_MISSING = "loss of a whole genset at once (not calculated in this run: run the campus study again)"
 WHOLE_GENSET_NOTE = "Shown for comparison with the unit trip. It does not change the verdict."
 
-#: The every-hour E1 table shows at most this many failing rows (grid-to-process 10).
-E1_ROWS_SHOWN = 200
+#: A frequency table shows at most this many rows (grid-to-process 10).
+FREQ_ROWS_SHOWN = 200
 
 
 def _freq_tables(run_dir, missing) -> list:
@@ -380,7 +387,7 @@ def _freq_tables(run_dir, missing) -> list:
                              "frequency")]
     if any(entry[2] is not None for entry in summary.get("keep_running") or ()):
         tables[0]["note"] = KEEP_NOTE
-    for fname, columns in ((cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS), (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
+    for fname, columns in ((cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
                            (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
                            (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS),
                            (cs.FREQ_WHOLE_GENSET_CSV, F.EVENT_COLUMNS)):
@@ -394,28 +401,8 @@ def _freq_tables(run_dir, missing) -> list:
             continue
         key = fname.removeprefix("campus_freq_").removesuffix(".csv")
         title = _FREQ_TITLES[key]
-        if fname == cs.FREQ_E1_HOURLY_CSV:
-            # Every hour is too long to show; its failing rows are the verdict. On the year base a period has
-            # 8,760 hours, so thousands may fail: the table shows the E1_ROWS_SHOWN worst (``worst``, the
-            # binding limit's relative exceedance) and names the file that holds them all.
-            # SH 40: a row at an hour whose tie is open was not run (ok empty, never failing, never
-            # passing); it is shown, named, and counted apart from the failing rows.
-            total = len(df)
-            na = df[_tie_open_rows(df, F)].head(E1_ROWS_SHOWN)
-            n_na = int(_tie_open_rows(df, F).sum())
-            df = df[df["ok"].map(F.failed)]
-            failing = len(df)
-            title = f"{title} ({failing} of {total} rows"
-            if failing > E1_ROWS_SHOWN:
-                exceed = pd.to_numeric(df["worst"], errors="coerce").fillna(-math.inf) if "worst" in df else None
-                df = (df.loc[exceed.sort_values(ascending=False, kind="stable").index[:E1_ROWS_SHOWN]]
-                      if exceed is not None else df.head(E1_ROWS_SHOWN))
-                title += (f"; the {E1_ROWS_SHOWN} worst by exceedance shown, all of them in the run's "
-                          f"{fname}")
-            if n_na:
-                title += f"; {n_na} {F.TIE_OPEN_NA}, not judged"
-            title += ")"
-            df = pd.concat([df, na])
+        df, shown = _worst_first(df, fname, F)
+        title += shown
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
             df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
@@ -427,6 +414,33 @@ def _freq_tables(run_dir, missing) -> list:
             table[BASIS_COLUMN] = line
         tables.append(table)
     return tables
+
+
+#: The column that says whether a row fails, where it is not ``ok``.
+_VERDICT_COLUMNS = {"losses": "i4_viable", "planned": "feasible", "ups": "autonomy_ok"}
+
+
+def _worst_first(df, fname, F) -> tuple:
+    """``(rows, words)`` of a frequency table, which has every hour of the
+    plan: the failing rows first, the worst of them at the top, then the rest
+    in the order run. At most ``FREQ_ROWS_SHOWN`` are shown; the words, for
+    the title, count what fails and what was not run (the tie open), and name
+    the file that holds every row."""
+    key = fname.removeprefix("campus_freq_").removesuffix(".csv")
+    fails = df[_VERDICT_COLUMNS.get(key, "ok")].map(F.failed)
+    if "pickup_complete" in df:
+        fails |= df["pickup_complete"].map(F.failed)
+    order = pd.DataFrame({"passes": ~fails, "worst": 0.0}, index=df.index)
+    if "worst" in df:
+        order["worst"] = -pd.to_numeric(df["worst"], errors="coerce").fillna(0.0).where(fails, 0.0)
+    left, n_na = len(df) - FREQ_ROWS_SHOWN, int(_tie_open_rows(df, F).sum())
+    said = [f"{int(fails.sum())} of {len(df)} rows fail"] if fails.any() or left > 0 else []
+    if n_na:
+        said.append(f"{n_na} {F.TIE_OPEN_NA}, not judged")
+    if left > 0:
+        said.append(f"{FREQ_ROWS_SHOWN} shown, failing rows first; all of them are in the run's {fname}")
+    rows = df.loc[order.sort_values(["passes", "worst"], kind="stable").index[:FREQ_ROWS_SHOWN]]
+    return rows, f" ({'; '.join(said)})" if said else ""
 
 
 def _tie_open_rows(df, F):

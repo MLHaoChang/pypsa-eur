@@ -2050,11 +2050,10 @@ def mg_outcome(task, revision, settings) -> dict:
     }
 
 
-#: The campus run's frequency summary lists the island hours each judge fails
+#: The campus run's frequency summary lists the hours each judge fails
 #: (gridspine `drivers.campus_study.island_frequency_campus`).
 MG_FREQUENCY_LISTS = (
     "failing_hours",
-    "e1_failing_hours",
     "bridge_failing_hours",
     "planned_infeasible_hours",
 )
@@ -2083,11 +2082,11 @@ def _island_newer(project_dir, path) -> bool:
 
 
 def mg_frequency(project, task, revision) -> dict:
-    """M11: the island hours the run's own campus run fails the frequency
+    """M11: the hours the run's own campus run fails the frequency
     judge in, `{"hours": [(period, hour), ...]}`, each hour once whichever
     judges fail it, with `"tie_open_hours"`, the island hours whose solved
     tie is open, where E1 and the bridge were not judged, and `"note"`, the
-    summary's word when that is every island hour (SH 40); else `{"state", "reason"}` for no evidence. Current as
+    summary's word when that is every hour (SH 40); else `{"state", "reason"}` for no evidence. Current as
     the campus contingency read is (B6): the step completed, the published
     run is the one it settled on, and the network is at its revision."""
     from services import campus_electrical_service as ce
@@ -2140,7 +2139,7 @@ def mg_frequency(project, task, revision) -> dict:
     if isinstance(summary, dict) and summary.get("running_rule") != ce.RUNNING_RULE:
         return {
             "state": "old_rule",
-            "reason": "the campus run judged the frequency under an earlier rule for which gensets count. "
+            "reason": "the campus run judged the frequency under an earlier rule. "
             "Run the campus study again",
         }
     try:
@@ -2155,9 +2154,15 @@ def mg_frequency(project, task, revision) -> dict:
         note = summary.get("e1_bridge_note")
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
+        judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
     except (KeyError, TypeError, ValueError, AttributeError):
         return {
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
+        }
+    if judged < total and not hours:  # what was judged passes, which is not a pass
+        return {
+            "state": "not_judged",
+            "reason": f"the campus run judged the frequency in {judged} of {total} hours",
         }
     return {"hours": hours, "tie_open_hours": tie_open, "note": note}

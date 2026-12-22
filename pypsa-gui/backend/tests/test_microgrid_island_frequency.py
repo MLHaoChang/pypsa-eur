@@ -139,4 +139,4 @@ def test_the_template_fails_the_island_frequency_check_only_where_issue_04_says(
     # islanding step: E1 and the bridge are not judged, never failing.
     assert summary["bridge_failing_hours"] == []
     assert summary["tie_open_hours"] == summary["island_hours"]
-    assert summary["e1_bridge_note"] == "not evaluated (tie open on every island hour)"
+    assert summary["e1_bridge_note"] == "not evaluated (tie open in every hour)"

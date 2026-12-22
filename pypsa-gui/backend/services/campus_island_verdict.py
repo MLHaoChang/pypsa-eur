@@ -4,8 +4,7 @@ fails, which failures no cut can fix, and what was not judged.
 
 The frequency cuts are not a verdict: E4, E6, the energy bridge and planned
 islanding fail without one. ``judge`` reads the tables the run wrote
-(``campus_freq_events.csv``, ``campus_freq_e1_hourly.csv``,
-``campus_freq_bridge.csv``, ``campus_freq_planned.csv``, the UPSs in
+(``campus_freq_events.csv``, ``campus_freq_bridge.csv``, ``campus_freq_planned.csv``, the UPSs in
 ``campus_freq_ups.csv`` and the island load flow in
 ``campus_freq_losses.csv``) with gridspine's ``failed`` and
 ``passed``, so an empty ``ok`` is neither. A Q8 rerun (``i_max_pu`` set) is a
@@ -14,7 +13,8 @@ sensitivity: named, never a failure.
 E4 writes a row for each pickup block it reached and stops at one that does
 not settle, so its rows are counted against the blocks of the run's campus
 file; ``pickup_complete`` says whether the last one settled. A run made under
-another rule for which gensets count (``RUNNING_RULE``) is not judged.
+another rule (``RUNNING_RULE``) is not judged, and one that did not judge every
+hour of the plan does not pass.
 """
 
 from __future__ import annotations
@@ -27,10 +27,10 @@ import yaml
 
 try:
     from gridspine.drivers import campus_study as cs
-    from gridspine.schema.island import ISLAND_HOURLY_CSV, SCENARIOS
+    from gridspine.schema.island import SCENARIOS
     from gridspine.static import frequency as F
 except ImportError:  # a build without gridspine: ``judge`` answers 503
-    cs = F = ISLAND_HOURLY_CSV = None
+    cs = F = None
     SCENARIOS = ()
 
 #: The events in the words of the panel (``CampusIslandCutsSection``).
@@ -56,7 +56,7 @@ CALCULATION_FAILED = (
     "This is a problem of the calculation, not proof of a fault on the site."
 )
 NO_FREQUENCY_CHECK = "this campus run has no frequency check"
-OLD_RULE = "this campus run was judged under an earlier rule for which gensets count"
+OLD_RULE = "this campus run was judged under an earlier rule"
 #: gridspine's notes on an island load flow that does not hold
 #: (``island_flow``), by the full note, in the user's words. The two that
 #: name what breaks a limit (voltage, overload) are shown as they are.
@@ -250,28 +250,13 @@ def _stopped_early(events, blocks) -> dict:
 
 
 def _not_covered(
-    scenarios, island_hours, events, sweep, planned, steps, losses
+    scenarios, hours, events, planned, losses
 ) -> list[str]:
-    """What the run should have checked and has no row for."""
+    """What the run should have checked at ``hours``, all of the plan, and has no row for."""
     from services.adequacy.grid_readiness import SCENARIO_WORDS
 
     gaps = []
-    # the steps ``e1_every_hour`` runs: an import lost, an export lost
-    crossing = {
-        (*_hour(r), way)
-        for r in steps
-        if r["scenario"] == "seamless"
-        for way, mw in (("import", r["dp_up_mw"]), ("export", r["dp_down_mw"]))
-        if mw > 1e-9
-    }
-    skipped = {
-        (p, h) for p, h, _ in crossing - {(*_hour(r), r["direction"]) for r in sweep}
-    }
-    if skipped:
-        gaps.append(
-            f"{EVENT_WORDS['E1']} was not run in {_count(len(skipped))} where power crosses the grid connection"
-        )
-    left = island_hours - {_hour(r) for r in losses}
+    left = hours - {_hour(r) for r in losses}
     if left:
         gaps.append(f"the island load flow has no result {_at(left)}")
     for scenario in sorted(scenarios):
@@ -280,7 +265,7 @@ def _not_covered(
             if scenario == "planned"
             else [r for r in events if r["scenario"] == scenario]
         )
-        left = island_hours - {_hour(r) for r in rows}
+        left = hours - {_hour(r) for r in rows}
         if left:
             gaps.append(
                 f"the {SCENARIO_WORDS[scenario]} scenario has no result {_at(left)}"
@@ -324,8 +309,7 @@ def idle_growth_end(idle) -> str:
 
 
 def old_rule(run) -> bool:
-    """Whether the run's frequency check was made under another rule for which
-    gensets count; a summary that is missing or cannot be read says nothing."""
+    """Whether the run's frequency check was made under another rule; a summary that is missing or cannot be read says nothing."""
     from services.campus_electrical_service import require_engine
 
     require_engine()
@@ -347,7 +331,6 @@ def judge(run, proposed=(), new=()) -> Judgement:
     check = (
         cs.FREQ_SUMMARY_JSON,
         cs.FREQ_EVENTS_CSV,
-        cs.FREQ_E1_HOURLY_CSV,
         cs.FREQ_BRIDGE_CSV,
         cs.FREQ_PLANNED_CSV,
         cs.FREQ_LOSSES_CSV,
@@ -360,22 +343,16 @@ def judge(run, proposed=(), new=()) -> Judgement:
     try:
         summary = json.loads((run / cs.FREQ_SUMMARY_JSON).read_text())
         scenarios = set(summary["scenarios"])
-        island_hours = {(int(p), int(h)) for p, h in summary["island_hours"]}
+        judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
     except (OSError, ValueError, KeyError, TypeError):
         gaps.append("the summary of the frequency check is missing or cannot be read")
-        scenarios, island_hours = set(SCENARIOS), set()
+        scenarios, judged, total = set(SCENARIOS), 0, 0
     seamless = "seamless" in scenarios
 
     def table(name, title, columns, expected=True):
         return _table(run, name, title, columns, gaps) if expected else []
 
     events = table(cs.FREQ_EVENTS_CSV, "the table of events", F.EVENT_COLUMNS)
-    sweep = table(
-        cs.FREQ_E1_HOURLY_CSV,
-        "the every-hour check of the grid opening",
-        F.E1_HOURLY_COLUMNS,
-        seamless,
-    )
     bridge = table(
         cs.FREQ_BRIDGE_CSV,
         "the stored-energy check",
@@ -388,17 +365,12 @@ def judge(run, proposed=(), new=()) -> Judgement:
         F.PLANNED_COLUMNS,
         "planned" in scenarios,
     )
-    # gridspine writes it at every island hour, whatever the scenarios
+    # gridspine writes it at every hour, whatever the scenarios
     losses = table(cs.FREQ_LOSSES_CSV, "the island load flow", F.LOSSES_COLUMNS)
     ups = table(
         cs.FREQ_UPS_CSV, "the table of what each UPS did", F.UPS_COLUMNS, seamless
     )
-    steps = table(
-        ISLAND_HOURLY_CSV,
-        "the hourly island table of the solve",
-        ("scenario", "dp_up_mw", "dp_down_mw"),
-        seamless,
-    )
+    pcc = table(cs.PCC_CSV, "the hourly table of the grid connection", ())
     blocks = _pickup_blocks(run, gaps) if "ups_bridged" in scenarios else None
     unreadable = bool(gaps)
 
@@ -427,14 +399,14 @@ def judge(run, proposed=(), new=()) -> Judgement:
     stopped = _stopped_early(events, blocks) if blocks else {}
     for hour, words in stopped.items():
         read(hour, False, words)
-    # What fails here explains its own UPS and bridge rows (the every-hour E1 is another run).
+    # What fails here explains its own UPS and bridge rows.
     failed_events = {
         (*_hour(r), r["scenario"], r["event"])
         for r in events
         if F.failed(r["ok"]) and r["i_max_pu"] != r["i_max_pu"]
     }
 
-    for row in [*events, *sweep]:
+    for row in events:
         hour, event = _hour(row), row["event"]
         words = EVENT_WORDS.get(event, event)
         limit = row.get("i_max_pu")
@@ -509,9 +481,6 @@ def judge(run, proposed=(), new=()) -> Judgement:
         r for r in losses if not F.passed(r["i4_viable"]) and _hour(r) not in ran
     ]
     if no_flow:
-        pcc = _table(
-            run, cs.PCC_CSV, "the hourly table of the grid connection", (), gaps
-        )
         open_hours = {_hour(r) for r in pcc if F.passed(r.get("tie_open"))}
         for row in no_flow:
             hour, note = _hour(row), row["i4_reason"]
@@ -530,14 +499,10 @@ def judge(run, proposed=(), new=()) -> Judgement:
 
     if not unreadable:
         gaps += _not_covered(
-            scenarios, island_hours, events, sweep, planned, steps, losses
+            scenarios, {_hour(r) for r in pcc}, events, planned, losses
         )
         if not results:
             gaps = [NO_EVENT]
-        elif not island_hours:
-            gaps.append(
-                "the campus run has no island hour, so only the opening of the grid (E1) was judged"
-            )
 
     notes = (
         [
@@ -547,6 +512,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
         if tie_open
         else []
     )
+    if judged < total:
+        notes.append(f"{judged} of {_count(total)} judged")
     for (what, why), hours in unjudged.items():
         notes.append(
             f"{what} not judged {_at(hours)}" + (f" because {why}" if why else "")

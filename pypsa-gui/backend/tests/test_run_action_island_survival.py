@@ -1194,7 +1194,7 @@ def _summary(**over):
     from gridspine.static.frequency import RUNNING_RULE
 
     base = {k: [] for k in run_actions.MG_FREQUENCY_LISTS}
-    return {**base, "running_rule": RUNNING_RULE, **over}
+    return {**base, "running_rule": RUNNING_RULE, "hours_judged": 24, "hours_total": 24, **over}
 
 
 @pytest.mark.parametrize("rule", [None, "an earlier rule"])
@@ -1207,7 +1207,7 @@ def test_frequency_judged_under_an_earlier_rule_is_no_evidence(hub, monkeypatch,
     g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
     assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "old_rule"
     assert (
-        "earlier rule for which gensets count. Run the campus study again"
+        "earlier rule. Run the campus study again"
         in g["reason"]
     )
 
@@ -1557,8 +1557,8 @@ def test_frequency_names_tie_open_hours_without_counting_them(hub, monkeypatch):
     ]
 
 
-def test_frequency_with_every_island_hour_tie_open_says_not_evaluated(hub, monkeypatch):
-    note = "not evaluated (tie open on every island hour)"
+def test_frequency_with_every_hour_tie_open_says_not_evaluated(hub, monkeypatch):
+    note = "not evaluated (tie open in every hour)"
     task = _campus_step(
         hub,
         monkeypatch,
@@ -1570,6 +1570,15 @@ def test_frequency_with_every_island_hour_tie_open_says_not_evaluated(hub, monke
         "period 2030 hour 3: E1 and bridge not applicable (tie open)",
         f"E1 and bridge: {note}",
     ]
+
+
+def test_frequency_with_hours_left_out_is_no_pass_and_a_failure_stays_one(hub, monkeypatch):
+    task = _campus_step(hub, monkeypatch, _summary(hours_judged=23))
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "not_judged"
+    assert "judged the frequency in 23 of 24 hours" in json.dumps(g)
+    task = _campus_step(hub, monkeypatch, _summary(hours_judged=23, failing_hours=[[2030, 5]]))
+    assert run_actions.mg_frequency(hub, task, 7)["hours"] == [(2030, 5)]
 
 
 def test_frequency_summary_from_before_the_tie_state_reads_no_open_hours(
@@ -1585,7 +1594,7 @@ def test_frequency_summary_from_before_the_tie_state_reads_no_open_hours(
 
 @pytest.mark.parametrize(
     "bad",
-    [{"tie_open_hours": [["x", 1]]}, {"tie_open_hours": 5}, {"e1_bridge_note": 3}],
+    [{"hours_judged": None}, {"tie_open_hours": [["x", 1]]}, {"tie_open_hours": 5}, {"e1_bridge_note": 3}],
 )
 def test_frequency_with_a_malformed_tie_open_entry_is_unreadable(hub, monkeypatch, bad):
     task = _campus_step(hub, monkeypatch, _summary(**bad))
