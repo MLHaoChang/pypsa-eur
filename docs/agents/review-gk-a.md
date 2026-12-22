@@ -217,7 +217,7 @@ The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`
 3. A per-period figure takes a connection's capacity from its energization schedule in that period, not its full rating (Staged availability, S1).
 4. A stored figure whose definition changes reads out of date after the change, even if its network fingerprint still matches (Staged availability, S7).
 
-## Standing rulings (GK A (68) and (69), recorded 2026-12-22)
+## Standing rulings (GK A (68) to (71), recorded 2026-12-22)
 
 1. A hook on a live network acts only on that network and never travels with a copy (GridSpine 01, A1).
 2. A solve that writes nothing leaves every record of the kept run as it was, build-time records included. Test it with a whole-network comparison and a named list of exceptions (GridSpine 01, A2).
@@ -229,3 +229,7 @@ The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`
 8. A figure withheld from stored results is withheld in every saved copy; the test saves, reopens and reads the route, never a hand-made record (GK A (70), #3060).
 9. Digests are compared only with their own kind, saved file with saved file or open project with open project: PyPSA drops all-default input series on save (GK A (70), DC 50 W5).
 10. When one input of a pair the standard says must be equal is set from data, the paired value that stays a placeholder keeps its own "assumed" entry (GK A (70), issue 83).
+11. When a PR makes a verdict read a stored fact for the first time, the facts behind it get the verdict's own checks: parts in service only, and a stored record that lacks a new field reads not checked (GK A (71), #3078).
+12. A shortfall that follows from plain arithmetic stays a fail when the rest of the study was not checked, and the reason gives both (GK A (71), #3078).
+13. A change to how old saved results are read is tested with files that master wrote, opened on the branch and read through the routes (GK A (71), #3060).
+14. `n.meta` in an uploaded netCDF and every file in an imported project bundle are the user's: values and paths read from them are untrusted, and a PR that reads them needs the security review (GridSpine GK (2), #3074).
