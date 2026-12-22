@@ -13,7 +13,6 @@ import ast
 import copy
 import itertools
 import math
-import time
 from decimal import Decimal, localcontext
 from pathlib import Path
 
@@ -60,7 +59,12 @@ def transfer(**kw):
 
 def check(switches, interlocks=None, buses=BUSES, branches=BRANCHES, others=("LOAD1",)):
     return S.check_switching(
-        switches, interlocks, buses=buses, branches=branches, others=others
+        switches,
+        interlocks,
+        buses=buses,
+        branches=branches,
+        others=others,
+        campus_name="SITE-7",
     )
 
 
@@ -619,20 +623,51 @@ def test_just_under_the_limit_is_complete_and_just_over_is_refused_by_name():
     assert len(S.allowed_positions(check(ten))) == 1024
     with pytest.raises(ContractError) as e:
         S.allowed_positions(check({**ten, "S10": tie()}))
-    assert "1024" in str(e.value) and "max_operations" in str(e.value)
+    assert (
+        "1024" in str(e.value)
+        and "SITE-7" in str(e.value)
+        and "max_operations" in str(e.value)
+    )
 
 
-def test_the_limit_on_tried_combinations_is_checked_before_the_search():
+def test_the_limit_on_tried_combinations_is_checked_before_the_search(monkeypatch):
     names = [f"S{i}" for i in range(64)]
     s = check(
         {n: tie() for n in names},
         {f"L{i}": {"members": names[i : i + 32], "max_closed": 1} for i in range(32)},
     )
-    start = time.perf_counter()
-    with pytest.raises(ContractError, match="100000"):
-        S.allowed_positions(s)
-    assert time.perf_counter() - start < 1.0
     assert len(S.allowed_positions(s, max_operations=1)) == 65
+    monkeypatch.setattr(S, "combinations", None)  # any try would fail on it
+    with pytest.raises(ContractError, match="SITE-7.*100000"):
+        S.allowed_positions(s)
+
+
+@pytest.mark.parametrize(
+    "out", [None, 5, "T1", [["T1"]], [{}], [10**5000], [True], {"T1": 1}]
+)
+def test_a_list_of_outages_that_is_not_names_is_refused(out):
+    s = check({"BC-20": tie()})
+    for fn in (
+        lambda: S.allowed_positions(s, out=out),
+        lambda: S.interlocks_hold(s, {"BC-20": "open"}, out=out),
+    ):
+        with pytest.raises(ContractError) as e:
+            fn()
+        assert len(str(e.value)) < 300
+
+
+@pytest.mark.parametrize(
+    "position", [None, 5, ["BC-20"], [10**5000], {10**5000: "open"}]
+)
+def test_a_position_that_is_not_a_mapping_of_the_switches_is_refused(position):
+    with pytest.raises(ContractError):
+        S.interlocks_hold(check({"BC-20": tie()}), position)
+
+
+def test_a_nested_input_is_shown_shortened_as_a_whole():
+    deep = {f"{i}" * 90: {f"{k}" * 90: "x" * 90 for k in range(9)} for i in range(9)}
+    msg = refused("kind", switches={"BC-20": tie(kind=deep)})
+    assert len(msg) < 250
 
 
 def test_the_number_of_tried_combinations_is_exact_at_the_limit(monkeypatch):

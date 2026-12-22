@@ -28,7 +28,16 @@ numbers
 Rules for whoever reads these rows:
 
 * Every switch that operates, remote or manual, interrupts the load that is
-  dead or cut for its switching time.
+  dead or cut for its switching time. That counts in hours and energy, and as
+  one event in the outage frequency.
+* Not counted: an interruption no longer than the load's ``ride_through_s``,
+  and load that is bridged for the whole time, in power and energy, by a UPS
+  that names it or by a battery at its bus that has grid-forming control and
+  ``takes_over_without_gap``. Without a ``ride_through_s`` every interruption
+  counts.
+* The restart of a load is not included unless its ``restart_time_h`` is
+  entered, and the result says so. Very short interruptions are shown apart
+  from long ones.
 * A switch that does not operate gives no relief. It fails in two ways, each
   counted once: it is out of service, under repair (``out_of_service``), or
   it is in service and fails on demand (``failure_on_demand``). A failure
@@ -38,7 +47,7 @@ Rules for whoever reads these rows:
   An element that is out counts as open. Only switches are operated: no
   healthy transformer or cable is opened to make a position legal.
 
-Plain Python only, like every other contract in ``schema/``.
+No pandapower and no net: this module only reads and answers.
 """
 
 import dataclasses
@@ -122,6 +131,8 @@ _COMMON = (
     *_NUMBERS,
 )
 
+#: The most characters of an input that a refusal shows.
+_SHOWN = 100
 _REPR = reprlib.Repr()
 _REPR.maxstring = _REPR.maxother = _REPR.maxlong = 40
 _REPR.maxlist = _REPR.maxdict = _REPR.maxtuple = 4
@@ -132,13 +143,15 @@ _REPR.maxlevel = 2
 class Switching:
     """
     The checked blocks: ``switches`` (module docstring), ``interlocks``
-    (``{name: {"members": (...), "max_closed": n}}``) and the names of the
-    transformers and cables, which an interlock or an outage may name.
+    (``{name: {"members": (...), "max_closed": n}}``) the names of the
+    transformers and cables, which an interlock or an outage may name, and the
+    name of the campus.
     """
 
     switches: dict
     interlocks: dict
     branches: frozenset
+    name: str
 
 
 class Chance(NamedTuple):
@@ -155,9 +168,10 @@ class Chance(NamedTuple):
 
 def _short(v) -> str:
     try:
-        return _REPR.repr(v)
+        text = _REPR.repr(v)
     except ValueError:  # an int too long for Python to print
         return f"a very large {type(v).__name__}"
+    return text if len(text) <= _SHOWN else f"{text[:_SHOWN]}..."
 
 
 def _name(where, v):
@@ -314,10 +328,7 @@ def _switch(name, spec, buses) -> dict:
             f"{where}: give test_interval_years or failure_on_demand, not both; the chance on demand "
             "is calculated from the test interval"
         )
-    carried = (
-        kind == TRANSFER
-        or buses[row.get("from_bus", row.get("load_bus"))] <= _LOW_VOLTAGE_KV
-    )
+    carried = kind == TRANSFER or buses[row["from_bus"]] <= _LOW_VOLTAGE_KV
     for f in _NUMBERS:
         if f in spec:
             row[f] = _number(where, f, spec[f])
@@ -373,11 +384,14 @@ def _interlock(name, spec, known) -> dict:
     return {"members": tuple(members), "max_closed": most}
 
 
-def check_switching(switches, interlocks, *, buses, branches, others) -> Switching:
+def check_switching(
+    switches, interlocks, *, buses, branches, others, campus_name
+) -> Switching:
     """
     The ``switches`` and ``interlocks`` blocks of a campus file, checked
     (module docstring). ``buses`` is ``{name: nominal kV}``, ``branches`` the
-    names of the transformers and cables, ``others`` every other element name.
+    names of the transformers and cables, ``others`` every other element name,
+    ``campus_name`` that of the campus.
     """
     switches = _block("switches", switches, MAX_SWITCHES)
     interlocks = _block("interlocks", interlocks, MAX_INTERLOCKS)
@@ -398,6 +412,7 @@ def check_switching(switches, interlocks, *, buses, branches, others) -> Switchi
             for n, spec in interlocks.items()
         },
         branches,
+        campus_name,
     )
     for name in _broken(
         out, {n: r["normal_position"] for n, r in rows.items()}, frozenset()
@@ -416,17 +431,18 @@ def positions_of(row) -> tuple:
 
 
 def _out(campus, out) -> frozenset:
-    if isinstance(out, str):
+    if not isinstance(out, (list, tuple, set, frozenset)):
         raise ContractError(
-            f"the elements that are out must be a list of names, got the text {_short(out)}"
+            f"the elements that are out must be a list of names, got {_short(out)}"
         )
-    out = frozenset(out)
-    unknown = out - campus.branches - set(campus.switches)
-    if unknown:
-        raise ContractError(
-            f"out: {_short(sorted(unknown, key=str))} is not a switch, transformer or cable of this campus"
-        )
-    return out
+    for name in out:
+        if not isinstance(name, str) or (
+            name not in campus.switches and name not in campus.branches
+        ):
+            raise ContractError(
+                f"out: {_short(name)} is not a switch, transformer or cable of {campus.name}"
+            )
+    return frozenset(out)
 
 
 def _broken(campus, position, out) -> list:
@@ -450,10 +466,9 @@ def interlocks_hold(campus, position, out=()) -> bool:
     every switch, and for nothing else) while the elements ``out`` are out.
     """
     out = _out(campus, out)
-    strange = set(position) ^ set(campus.switches)
-    if strange:
+    if not isinstance(position, dict) or set(position) != set(campus.switches):
         raise ContractError(
-            f"a position names every switch and nothing else; check {_short(sorted(strange, key=str))}"
+            f"a position of {campus.name} names every switch and nothing else, got {_short(position)}"
         )
     for name, p in position.items():
         _choice(f"the position of {name}", p, positions_of(campus.switches[name]))
@@ -494,7 +509,7 @@ def allowed_positions(campus, out=(), max_operations=None) -> list:
     for alternatives in moves.values():
         for k in range(len(moves), 0, -1):
             count[k] += count[k - 1] * len(alternatives)
-    _within("combinations to try", sum(count[: most + 1]), MAX_TRIED)
+    _within(campus, "combinations to try", sum(count[: most + 1]), MAX_TRIED)
 
     # the rule of _broken on bit masks of closed switches, as this loop can run MAX_TRIED times
     bit = {n: 1 << i for i, n in enumerate(normal)}
@@ -514,14 +529,14 @@ def allowed_positions(campus, out=(), max_operations=None) -> list:
                 now = kept | sum(bit[n] for n, p in zip(names, new) if p != OPEN)
                 if all((now & mask).bit_count() <= left for mask, left in locks):
                     found.append(({**normal, **dict(zip(names, new))}, k))
-                    _within("allowed positions", len(found), MAX_POSITIONS)
+                    _within(campus, "allowed positions", len(found), MAX_POSITIONS)
     return found
 
 
-def _within(what, n, limit):
+def _within(campus, what, n, limit):
     if n > limit:
         raise ContractError(
-            f"the switches of this campus give more than {limit} {what}; "
+            f"the switches of {campus.name} give more than {limit} {what}; "
             "limit the operations in a row with max_operations"
         )
 
