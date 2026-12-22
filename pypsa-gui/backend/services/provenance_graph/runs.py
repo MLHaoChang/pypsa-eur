@@ -32,9 +32,14 @@ from typing import Any
 from collections.abc import Callable
 
 from services.provenance_graph import pins
-from services.provenance_graph.types import Edge, Node, Verdict
+from services.provenance_graph.types import Edge, Node, Unrecorded, Verdict
 
 KINDS = ("optimisation", "study", "loadflow")
+
+#: Why a solve with the island limits on cannot be compared, in words.
+ISLAND_UNRECORDED = (
+    "the last run did not record its island settings, so the app can't tell whether they changed"
+)
 
 _SOLVED = "assistant_solve_input_fingerprint"
 _SOLVED_EXACT = "assistant_solve_exact_input_fingerprint"
@@ -152,6 +157,9 @@ def _stamp(ctx) -> tuple:
     for name, path in (
         ("template marker", marker),
         ("island_config.json", pathlib.Path(d, "island_config.json") if d else None),
+        # What else the island rows read (`solver.island.fingerprint_part`).
+        ("island cuts", pathlib.Path(d, "island_cuts.json") if d else None),
+        ("campus file", pathlib.Path(d, "campus_electrical", "campus_input.yaml") if d else None),
     ):
         h.update(name.encode())
         try:
@@ -310,6 +318,8 @@ class RunsRead:
     study_done: bool
     study_edited: bool | None  # `study_state.edited_since`; None: no captured revision
     revision: int
+    # The solve ran with the island limits on and recorded no island settings; its other inputs are unchanged.
+    island_unrecorded: bool = False
 
 
 def _records(ctx) -> dict:
@@ -388,9 +398,10 @@ def read(ctx=None, *, cached: bool = False) -> RunsRead:
         stamp = _stamp(ctx) if cached else None
         records = _try_locked_records(ctx)
         current = _current(ctx, records, stamp=stamp)
+        unrecorded = _island_unrecorded(ctx, records["solved"], current, stamp=stamp)
         moved = ctx.network is not network or _revision(ctx) != records["revision"]
         if not moved and (stamp is None or _stamp(ctx) == stamp):
-            return RunsRead(current=current, **records)
+            return RunsRead(current=current, island_unrecorded=unrecorded, **records)
     return RunsRead(current=None, **records)
 
 
@@ -421,6 +432,22 @@ def _current(
     return None if exact is None else (plain, exact)
 
 
+def _island_unrecorded(ctx, solved, current, *, stamp: tuple | None) -> bool:
+    """`workflow_tools.island_inputs_unrecorded` for a solve whose stamp the current inputs do not match."""
+    from services import workflow_tools
+
+    if solved is None or current is None or current[0] == solved[0]:
+        return False
+
+    def ask() -> bool:
+        return workflow_tools.island_inputs_unrecorded(ctx, solved[0])
+
+    try:
+        return bool(ask() if stamp is None else _cached(ctx, stamp, (id(ctx), "island", solved[0]), ask))
+    except Exception:  # noqa: BLE001 — not established, so the plain verdict stands (stale)
+        return False
+
+
 # ── the run graph ────────────────────────────────────────────────────────────
 
 
@@ -437,6 +464,8 @@ def add_runs(b, r: RunsRead) -> None:
     if r.solved is None:
         # No solve recorded its inputs (a loaded network): compared nothing, never fresh.
         b.edge(Edge("computed_in", opt, run_id("optimisation")))
+    elif r.island_unrecorded:
+        b.edge(Edge("computed_in", opt, run_id("optimisation"), Unrecorded(ISLAND_UNRECORDED)))
     else:
         current = r.current
         b.edge(
@@ -567,7 +596,7 @@ def kept_run_stale(ctx=None) -> bool:
         state = results_verdicts(read)["optimisation"].state
         if read.dispatch == "none":
             return False
-        if state == "fresh":
+        if state == "fresh" or read.island_unrecorded:  # nothing the solve recorded has changed
             n.meta.pop(EDIT_KEPT_KEY, None)
             return False
         return state != "fresh"

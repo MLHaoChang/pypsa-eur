@@ -132,6 +132,18 @@ describe('AppHeader — the Run gate', () => {
       'Optimisation results came with the project and were not checked against its inputs. Run to check them.')
   })
 
+  it('says why the last run could not be checked, when its own record falls short', async () => {
+    const reason = "the last run did not record its island settings, so the app can't tell whether they changed"
+    const results = { section: 'results', label: 'Results', state: null, required: false, items: [], summary: null,
+      freshness: 'uncompared', freshness_by_kind: { optimisation: 'uncompared', study: null, loadflow: 'fresh' },
+      unchecked_reason: reason }
+    vi.mocked(flowApi.getProjectFlow).mockResolvedValue(flow({
+      sections: [results], run_request: { optimisation: true, study: false, loadflow: true },
+    }))
+    renderHeader()
+    expect((await screen.findByTestId('run-stale')).title).toBe(`Out of date: ${reason}. Run again.`)
+  })
+
   it('shows out of date and unchecked in one count', async () => {
     const results = { section: 'results', label: 'Results', state: null, required: false, items: [], summary: null,
       freshness: 'stale', freshness_by_kind: { optimisation: 'uncompared', study: 'stale', loadflow: 'stale' } }

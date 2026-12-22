@@ -728,7 +728,17 @@ export const label = (k: string) => k.replace(/_/g, ' ')
 // The staleness parts the generic label reads poorly (IC G3), worded as in the
 // view's fallback stale text. Not in `label`: the report's own `extra_assets`
 // block keeps its plain caption.
+// The exported workbook says the same words (`STALE_PART_WORDS` in export_xlsx.py; parity test in
+// test_investment_case_routes.py).
 const STALE_PART_LABELS: Record<string, string> = {
+  finance: 'the finance inputs',
+  value_flows: 'the value flows',
+  commercial: 'the commercial config',
+  solver_config: 'the solver config',
+  dispatch: 'the dispatch',
+  packs: 'a pack',
+  energization: "the connection's stages",
+  degradation: "the battery's degradation curve",
   extra_assets: "the grid checks' equipment",
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',

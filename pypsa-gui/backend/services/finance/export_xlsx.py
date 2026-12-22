@@ -154,12 +154,35 @@ def _currency_year(payload: dict) -> Any:
     return "not stated" if v is None else v
 
 
+#: A `changed` part of the staleness block in the page's words (`stalePartLabel` in `financeModel.ts`; a test
+#: holds the two equal). A part not listed reads as its name with spaces, as there.
+STALE_PART_WORDS = {
+    "finance": "the finance inputs",
+    "value_flows": "the value flows",
+    "commercial": "the commercial config",
+    "solver_config": "the solver config",
+    "dispatch": "the dispatch",
+    "packs": "a pack",
+    "energization": "the connection's stages",
+    "degradation": "the battery's degradation curve",
+    "extra_assets": "the grid checks' equipment",
+    "run_source": "the run it reads",
+    "owner_assets": "the owner assets' investment columns",
+    "case_rules": "how the app works out this case",
+}
+
+
 def _freshness(state: dict) -> str:
     """The case's `investment_case_runner.staleness` in words."""
     if not state.get("stale"):
-        return "current with the project's inputs when exported"
-    changed = ", ".join(state.get("changed") or []) or state.get("reason") or "?"
-    return (f"Out of date: the inputs changed after this case ran (changed since: {changed}). "
+        return "Up to date with the project's inputs when exported"
+    if state.get("current_hash") is None:
+        return ("It could not be checked whether this case still fits the project. "
+                "Run the investment case again.")
+    changed = [STALE_PART_WORDS.get(k, k.replace("_", " ")) for k in state.get("changed") or []]
+    listed = " and ".join(filter(None, [", ".join(changed[:-1]), *changed[-1:]]))
+    cause = f"{listed} changed after this case ran" if changed else "the case no longer fits the project"
+    return (f"Out of date: {cause}. The figures in this file are the earlier run's. "
             "Run the investment case again.")
 
 

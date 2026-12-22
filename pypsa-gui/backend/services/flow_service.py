@@ -1958,6 +1958,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     by_id["readiness"]["summary"] = f"{todo} to do, {check} to check"
     by_id["results"]["freshness"] = freshness
     by_id["results"]["freshness_by_kind"] = by_kind
+    if by_kind["optimisation"] == "uncompared":
+        from services.provenance_graph import runs
+
+        if runs.read(cached=True).island_unrecorded:
+            by_id["results"]["unchecked_reason"] = runs.ISLAND_UNRECORDED
 
     # Flow order: the rows are already in it. Islanded connection items are
     # still listed on their row but do not become notes.

@@ -265,9 +265,6 @@ def affects_dispatch(component_class: str) -> bool:
 
 
 EDIT_KEPT_KEY = "assistant_edit_kept_run"
-# The marker's value, in words: a network file exported meanwhile carries `n.meta`, so it says so itself.
-EDIT_KEPT_TEXT = ("Out of date: the inputs changed after this run. The results in this file are the earlier "
-                  "run's and do not match its inputs.")
 # The classes whose in-place value edit keeps the last run (pg 13): the HTTP middleware's `PATCH /_bulk` rule and
 # the chat seam (`harness.loop._settle_kept_run`, pg 15) both read this one set.
 VALUE_EDIT_CLASSES = frozenset({"Generator", "Load", "Line", "Link", "StorageUnit", "Store"})
@@ -289,7 +286,7 @@ def note_edit_kept(n) -> None:
     `n.meta`, so a save keeps it; a solve (`_record_solve_inputs`) and `clear_dispatch` drop it."""
     _marks.count = marks_in_thread() + 1
     if getattr(n, "is_solved", False) and getattr(n, "meta", None) is not None:
-        n.meta[EDIT_KEPT_KEY] = EDIT_KEPT_TEXT
+        n.meta[EDIT_KEPT_KEY] = True
 
 
 def edit_kept(n) -> bool:

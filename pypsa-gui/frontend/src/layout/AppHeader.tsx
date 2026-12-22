@@ -36,7 +36,7 @@ import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
 import { useRunGate } from '../hooks/useRunGate'
 import { useVerdictStudyEntry } from '../hooks/useVerdictStudyEntry'
 import { useGoalStudy } from '../pages/hubDesign/useGoalStudy'
-import { staleKindsSentence, uncheckedKindsSentence, useStaleRunKinds, useUncheckedRunKinds } from '../hooks/useStaleRunKinds'
+import { staleKindsSentence, uncheckedKindsSentence, useStaleRunKinds, useUncheckedReason, useUncheckedRunKinds } from '../hooks/useStaleRunKinds'
 import { openFlowTarget, openSectionInExpert, openThreeFutures } from './flowNavigation'
 import { componentLabel } from '../utils/componentLabels'
 import { signFirstEuro } from '../utils/format'
@@ -674,10 +674,11 @@ export default function AppHeader() {
   const kindPending = useOpenProjectKindPending()
   const staleKinds = useStaleRunKinds()
   const uncheckedKinds = useUncheckedRunKinds()
+  const uncheckedReason = useUncheckedReason()
   // "Out of date" and "unchecked" are separate words: an unchecked kind is never read as current (PG-04b).
   const staleText = [
     staleKinds.length ? staleKindsSentence(staleKinds) : '',
-    uncheckedKinds.length ? uncheckedKindsSentence(uncheckedKinds) : '',
+    uncheckedKinds.length ? uncheckedKindsSentence(uncheckedKinds, uncheckedReason) : '',
   ].filter(Boolean).join(' ')
 
   // SSE cleanup ref — close the stream on Abort / unmount so a long-lived

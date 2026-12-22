@@ -602,3 +602,18 @@ def test_chat_tool_keeps_the_stale_kind_for_a_kept_run(install_network, monkeypa
     with pytest.raises(HTTPException) as exc:
         T.export_results_workbook()
     assert exc.value.detail["error_kind"] == "results_workbook_stale"
+
+
+def test_the_case_sheets_say_when_the_case_is_out_of_date(solved):
+    """The About sheet copied from the investment case carries the case's own state."""
+    rep = _report()
+
+    def line(state):
+        sheets = _wb(_build(solved, report=rep, case_state=state, views=["investment"])).worksheets
+        # The workbook's own About has a "Results" row too: the case's comes with its copied sheets.
+        return [r[1].value for ws in sheets for r in ws.iter_rows(max_col=2)
+                if r[0].value == "Results"][1:]
+
+    assert line({"stale": False}) == ["Up to date with the project's inputs when exported"]
+    (said,) = line({"stale": True, "changed": ["finance"], "current_hash": "x"})
+    assert said.endswith("Run the investment case again.")

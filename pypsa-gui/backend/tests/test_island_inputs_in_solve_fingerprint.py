@@ -81,3 +81,90 @@ def test_an_unreadable_file_reads_as_a_change(tmp_path, name):
     before = _digest(tmp_path, True, island_constraints=True)
     (tmp_path / name).write_text("{")
     assert _digest(tmp_path, True, island_constraints=True) != before
+
+
+def _stored(project, monkeypatch, recorded, **config):
+    """A run read of a project whose solve recorded `recorded`."""
+    from services.provenance_graph import runs
+
+    n = _network()
+    n.meta = {runs._SOLVED: recorded, runs._SOLVED_EXACT: recorded}
+    monkeypatch.setattr(
+        "services.dispatch_status.dispatch_status", lambda *a, **k: "fresh"
+    )
+    ctx = SimpleNamespace(
+        network=n,
+        solver_state={"solver_config": SolverConfig(**config)},
+        storage_dir=str(project),
+        user_ts={},
+        network_revision=0,
+    )
+    return ctx
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_a_solve_from_before_the_record_is_not_called_changed(
+    tmp_path, monkeypatch, cached
+):
+    """The digest an earlier version stored lacks the island part: nothing the user did moved it."""
+    from services import workflow_tools
+    from services.provenance_graph import runs
+
+    _write(tmp_path)
+    ctx = _stored(tmp_path, monkeypatch, None, island_constraints=True)
+    old = workflow_tools._walk_digests(ctx, (False,), island=False)[False]
+    ctx.network.meta[runs._SOLVED] = old
+    ctx.network.meta[runs._SOLVED_EXACT] = old
+
+    def verdict():
+        read = runs.read(ctx, cached=cached)
+        return runs.results_verdicts(read)["optimisation"].state, read.island_unrecorded
+
+    assert verdict() == ("uncompared", True)
+    assert workflow_tools.solve_freshness(ctx) == {
+        "inputs_changed_since_solve": None,
+        "results_current": False,
+    }
+    # Any other edit is a change, and says so.
+    ctx.network.loads["p_set"] = 0.2
+    ctx.network_revision = 1
+    assert verdict() == ("stale", False)
+    assert workflow_tools.solve_freshness(ctx)["inputs_changed_since_solve"] is True
+
+
+def test_the_cached_read_sees_an_edit_of_each_file(tmp_path, monkeypatch):
+    """The header polls a cached fingerprint: each file the island rows read must move its key."""
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
+    from services.provenance_graph import runs
+
+    _write(tmp_path)
+    ctx = _stored(tmp_path, monkeypatch, None, island_constraints=True)
+    ctx.network.meta[runs._SOLVED] = _digest(tmp_path, False, island_constraints=True)
+    ctx.network.meta[runs._SOLVED_EXACT] = _digest(
+        tmp_path, True, island_constraints=True
+    )
+
+    def state():
+        return runs.results_verdicts(runs.read(ctx, cached=True))["optimisation"].state
+
+    assert state() == "fresh"
+    _cut(tmp_path, 0.014)
+    assert state() == "stale"
+    (tmp_path / "island_cuts.json").unlink()
+    assert state() == "fresh"
+    (tmp_path / SUBDIR).mkdir()
+    (tmp_path / SUBDIR / CAMPUS_FILE).write_text("campus: {f_hz: 60}\n")
+    assert state() == "stale"
+
+
+def test_a_file_that_cannot_be_read_does_not_break_the_digest(tmp_path, monkeypatch):
+    from services.solver import island
+
+    _write(tmp_path)
+    before = _digest(tmp_path, True, island_constraints=True)
+
+    def locked(_dir):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(island, "load_applied_cuts", locked)
+    assert _digest(tmp_path, True, island_constraints=True) != before

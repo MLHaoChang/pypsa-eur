@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import logging
 import pathlib
 import tempfile
@@ -53,12 +54,37 @@ def _build_summary(n, flagged: dict | None = None) -> ImportSummary:
 # as a chat-tool result (json.dumps stringifies it to "<StreamingResponse ...>").
 
 
-def _settle_out_of_date_mark() -> None:
-    """Drop the network's "out of date" mark when the edits behind it were undone, so an exported file says
-    it only of a run that is (`EDIT_KEPT_TEXT` travels in the file's `meta`)."""
-    from services.provenance_graph.runs import kept_run_stale
+# The meta entry of an exported network file whose results are not those of its inputs.
+OUT_OF_DATE_KEY = "out_of_date"
+OUT_OF_DATE_TEXT = ("Out of date: the inputs changed after this run. The results in this file are the earlier "
+                    "run's and do not match its inputs.")
 
-    kept_run_stale(PyPSAService.get_active_context())
+
+def _out_of_date() -> str | None:
+    """What an exported file says of its results: the optimisation's own verdict now, None while they are
+    current, absent, or came with the project and were never compared."""
+    from services.provenance_graph import runs
+
+    read = runs.read(PyPSAService.get_active_context(), cached=True)
+    if read.dispatch == "none":
+        return None
+    if runs.results_verdicts(read)["optimisation"].state == "stale":
+        return OUT_OF_DATE_TEXT
+    return f"Out of date: {runs.ISLAND_UNRECORDED}." if read.island_unrecorded else None
+
+
+def _said(meta: str, text: str | None) -> str:
+    """A file's meta (JSON) with the sentence set, or gone (a file imported with one may be current now)."""
+    held = {k: v for k, v in json.loads(meta or "{}").items() if k != OUT_OF_DATE_KEY}
+    return json.dumps({**held, OUT_OF_DATE_KEY: text} if text else held)
+
+
+def _say_in_netcdf(path, text: str | None) -> None:
+    """The sentence in the exported file alone: the project's own network never holds it."""
+    import netCDF4
+
+    with PyPSAService.get_netcdf_io_lock(), netCDF4.Dataset(str(path), "a") as ds:
+        ds.setncattr("meta", _said(getattr(ds, "meta", ""), text))
 
 
 def _dump_netcdf(n, path) -> None:
@@ -74,10 +100,10 @@ def _csv_folder(n, folder: str) -> str:
 def _export_netcdf_bytes() -> bytes:
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
-    _settle_out_of_date_mark()
     # AA 39: read through the context's write epoch, so an export never
     # captures a chat write that is then rolled back.
     ctx_read(PyPSAService.get_active_context(), lambda n: _dump_netcdf(n, tmp))
+    _say_in_netcdf(tmp, _out_of_date())
     data = tmp.read_bytes()
     tmp.unlink(missing_ok=True)
     change_log_service.log("export", "Network", "network.nc", "Exported network as NetCDF (.nc)")
@@ -148,13 +174,14 @@ def _map_xlsx_strings(path, fn, data_only: bool = False) -> None:
 
 def _export_csv_zip_bytes() -> bytes:
     buf = io.BytesIO()
-    _settle_out_of_date_mark()
     with tempfile.TemporaryDirectory() as tmpdir:
         # AA 39: read through the context's write epoch, into a fresh folder
         # per attempt so a discarded read leaves no file behind; the zip after.
         out = ctx_read(PyPSAService.get_active_context(),
                        lambda n: _csv_folder(n, tempfile.mkdtemp(dir=tmpdir)))
         _map_csv_folder(out, _escape_formula)
+        meta = pathlib.Path(out, "meta.json")
+        meta.write_text(_said(meta.read_text() if meta.is_file() else "", _out_of_date()))
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for f in pathlib.Path(out).rglob("*"):
                 if f.is_file():
@@ -220,11 +247,11 @@ def _export_excel_bytes() -> bytes:
     child a .nc file and waits at most `EXCEL_EXPORT_SECONDS`."""
     import multiprocessing
 
-    _settle_out_of_date_mark()
     with tempfile.TemporaryDirectory(prefix="excel-export-") as d:
         nc, tmp = str(pathlib.Path(d) / "network.nc"), str(pathlib.Path(d) / "network.xlsx")
         # AA 39: only the .nc dump reads the network; the child works on the file.
         ctx_read(PyPSAService.get_active_context(), lambda n: _dump_netcdf(n, nc))
+        _say_in_netcdf(nc, _out_of_date())
         spawn = multiprocessing.get_context("spawn")
         recv, send = spawn.Pipe(duplex=False)
         child = spawn.Process(target=_excel_child, args=(nc, tmp, send), daemon=True, name="excel-export")

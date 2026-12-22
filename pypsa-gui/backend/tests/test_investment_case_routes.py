@@ -548,6 +548,31 @@ def _exported_results_line(client) -> str:
     return next(r[1].value for r in about.iter_rows() if r[0].value == "Results")
 
 
+def test_the_workbook_names_what_changed_in_the_pages_words():
+    import re
+    from pathlib import Path
+
+    from services.finance.export_xlsx import STALE_PART_WORDS, _freshness
+
+    src = (Path(__file__).parents[2] / "frontend/src/pages/results/investment/financeModel.ts").read_text()
+    block = src.split("const STALE_PART_LABELS: Record<string, string> = {", 1)[1].split("\n}", 1)[0]
+    page = {k: a or b for k, a, b in re.findall(r"^  (\w+): (?:'([^']*)'|\"([^\"]*)\"),$", block, re.M)}
+    assert page and page == {k: STALE_PART_WORDS[k] for k in page}
+    assert set(STALE_PART_WORDS) - set(page) <= {"case_rules"}  # worded there by the change that adds the part
+
+    def said(**state):
+        return _freshness({"stale": True, "current_hash": "x", "changed": [], **state})
+
+    tail = " The figures in this file are the earlier run's. Run the investment case again."
+    assert said(changed=["case_rules"]) == (
+        "Out of date: how the app works out this case changed after this case ran." + tail)
+    assert said(changed=["dispatch", "finance", "packs"]) == (
+        "Out of date: the dispatch, the finance inputs and a pack changed after this case ran." + tail)
+    assert said(reason="hash_differs") == "Out of date: the case no longer fits the project." + tail
+    assert said(current_hash=None, reason="current_assumptions_not_established") == (
+        "It could not be checked whether this case still fits the project. Run the investment case again.")
+
+
 def test_staleness_follows_each_input(client, install_network, session_ctx, monkeypatch):
     import dataclasses
 
@@ -562,11 +587,12 @@ def test_staleness_follows_each_input(client, install_network, session_ctx, monk
     assert _put_fin(client, {**fin, "analysis_years": 20}).status_code == 200
     rep = client.get(STUDY_URL).json()["report"]
     assert rep["stale"] is True and rep["changed"] == ["finance"]
-    assert _exported_results_line(client).startswith("Out of date: the inputs changed after this case ran "
-                                                     "(changed since: finance).")
+    assert _exported_results_line(client) == (
+        "Out of date: the finance inputs changed after this case ran. The figures in this file are the "
+        "earlier run's. Run the investment case again.")
     assert _put_fin(client, fin).status_code == 200
     assert client.get(STUDY_URL).json()["report"]["stale"] is False
-    assert _exported_results_line(client) == "current with the project's inputs when exported"
+    assert _exported_results_line(client) == "Up to date with the project's inputs when exported"
 
     # 2. the value flows (and 3. the rest of the commercial config)
     st = session_ctx(client).solver_state

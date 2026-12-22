@@ -582,7 +582,7 @@ def solve_freshness(ctx=None, after_pf=False):
     provenance graph (`provenance_graph.runs`): True when stale (the inputs
     changed, the dispatch no longer matches the network, or the current inputs
     cannot be read: fail closed), False when fresh, None when no solve recorded
-    its inputs: no claim either way. `results_current` is Check answers' own
+    its inputs, or not its island settings: no claim either way. `results_current` is Check answers' own
     guard (`calculations.solve_matches_inputs`), so every read agrees on it; a
     stale verdict is never current. `after_pf` (study harness 15) also accepts
     the solve's own AC power flow as current."""
@@ -593,7 +593,10 @@ def solve_freshness(ctx=None, after_pf=False):
     read = runs.read(ctx)
     if read.solved is None:
         return {"inputs_changed_since_solve": None, "results_current": False}
-    changed = runs.results_verdicts(read)["optimisation"].state != "fresh"
+    verdict = runs.results_verdicts(read)["optimisation"]
+    if read.island_unrecorded and verdict.state != "stale":
+        return {"inputs_changed_since_solve": None, "results_current": False}
+    changed = verdict.state != "fresh"
     return {"inputs_changed_since_solve": changed,
             "results_current": not changed and solve_matches_inputs(ctx, after_pf=after_pf)}
 
@@ -836,7 +839,17 @@ def _input_digests(ctx, forms, recipes=None):
         _INDEX_TEXTS.reset(token)
 
 
-def _walk_digests(ctx, forms, recipes=None):
+def island_inputs_unrecorded(ctx, recorded) -> bool:
+    """Whether a solve with the island rows on stamped `recorded` before the stamp held what those rows read
+    (`solver.island.fingerprint_part`): everything else it was solved with is unchanged."""
+    from services.solver.island import fingerprint_part
+
+    if fingerprint_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None)) is None:
+        return False
+    return recorded in _walk_digests(ctx, (False,), vouching_recipes(), island=False).values()
+
+
+def _walk_digests(ctx, forms, recipes=None, island=True):
     """`_input_digests`' walk: `{exact: digest}` under the newest recipe, or, given `recipes`,
     `{(exact, version): digest}`. The network parts are written once; each recipe adds its own config line and
     user time-series tail."""
@@ -998,7 +1011,7 @@ def _walk_digests(ctx, forms, recipes=None):
     # Microgrid walkthrough issue 04: the island rows read the project's island settings, the applied cuts and the
     # campus frequency, all outside the network and the config. Appended only when the rows are on.
     from services.solver.island import fingerprint_part as _island_part
-    part = _island_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None))
+    part = _island_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None)) if island else None
     if part is not None:
         both("island-rows/1")
         both(part)

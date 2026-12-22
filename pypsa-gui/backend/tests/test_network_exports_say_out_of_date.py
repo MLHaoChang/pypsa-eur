@@ -3,13 +3,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 import io
+import json
 import zipfile
 
 import openpyxl
 import pypsa
+import pytest
 
-from services.dispatch_status import EDIT_KEPT_KEY, EDIT_KEPT_TEXT
+from routers.io import OUT_OF_DATE_KEY, OUT_OF_DATE_TEXT
 from tests.test_pg13_edit_keeps_run import _solved_site
 from tests.test_project_flow import site  # noqa: F401
 
@@ -26,36 +29,108 @@ def _edit(client, cost):
     assert r.status_code == 200, r.text
 
 
-def _exports(client, tmp_path) -> dict[str, bool]:
-    """Whether each format's file holds the sentence."""
-    csv = client.get("/api/io/export/csv")
-    excel = client.get("/api/io/export/excel")
-    netcdf = client.get("/api/io/export/netcdf")
-    assert {r.status_code for r in (csv, excel, netcdf)} == {200}
-    files = zipfile.ZipFile(io.BytesIO(csv.content))
-    book = openpyxl.load_workbook(io.BytesIO(excel.content))
-    cells = [
-        c for ws in book for row in ws.iter_rows(values_only=True) for c in row if c
-    ]
-    path = tmp_path / "network.nc"
-    path.write_bytes(netcdf.content)
-    return {
-        "csv": any(EDIT_KEPT_TEXT in files.read(f).decode() for f in files.namelist()),
-        "excel": any(EDIT_KEPT_TEXT in str(c) for c in cells),
-        "netcdf": pypsa.Network(path).meta.get(EDIT_KEPT_KEY) == EDIT_KEPT_TEXT,
-    }
+FORMATS = ("csv", "excel", "netcdf")
 
 
-def test_every_format_says_it_while_the_run_is_out_of_date(
+def _said(client, tmp_path, fmt) -> str | None:
+    """The sentence one format's file holds, None without one."""
+    r = client.get(f"/api/io/export/{fmt}")
+    assert r.status_code == 200
+    if fmt == "csv":
+        meta = json.loads(zipfile.ZipFile(io.BytesIO(r.content)).read("meta.json"))
+    elif fmt == "excel":
+        sheet = openpyxl.load_workbook(io.BytesIO(r.content))["meta"]
+        meta = dict(row[:2] for row in sheet.iter_rows(values_only=True))
+    else:
+        path = tmp_path / "network.nc"
+        path.write_bytes(r.content)
+        meta = pypsa.Network(path).meta
+    return meta.get(OUT_OF_DATE_KEY)
+
+
+def _settings(client, **change):
+    held = client.get("/api/simulation/solver_config").json()
+    r = client.put("/api/simulation/solver_config", json={**held, **change})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_a_file_says_it_while_the_run_is_out_of_date(
+    client,
+    site,  # noqa: F811
+    session_ctx,
+    tmp_path,
+    fmt,
+):
+    _solved_site(client, site, f"exports_out_of_date_{fmt}")
+    cost = float(session_ctx(client).network.generators.at["g", "marginal_cost"])
+    assert _said(client, tmp_path, fmt) is None
+    _edit(client, cost + 900.0)
+    assert _said(client, tmp_path, fmt) == OUT_OF_DATE_TEXT
+    # The project's own network never holds the sentence.
+    assert OUT_OF_DATE_KEY not in session_ctx(client).network.meta
+    _edit(client, cost)  # undone: the results match the inputs again
+    assert _said(client, tmp_path, fmt) is None
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_a_changed_setting_counts_as_an_asset_edit_does(
+    client,
+    site,  # noqa: F811
+    session_ctx,
+    tmp_path,
+    fmt,
+):
+    _solved_site(client, site, f"exports_setting_{fmt}")
+    state = session_ctx(client).solver_state
+    solved_with = state["solver_config"]
+    _settings(client, voll=solved_with.voll + 1000.0)
+    assert _said(client, tmp_path, fmt) == OUT_OF_DATE_TEXT
+    state["solver_config"] = solved_with
+    assert _said(client, tmp_path, fmt) is None
+
+
+def test_a_file_that_came_with_the_sentence_loses_it_once_it_is_not_true(
     client,
     site,  # noqa: F811
     session_ctx,
     tmp_path,
 ):
-    _solved_site(client, site, "exports_out_of_date")
-    cost = float(session_ctx(client).network.generators.at["g", "marginal_cost"])
-    assert not any(_exports(client, tmp_path).values())
-    _edit(client, cost + 900.0)
-    assert all(_exports(client, tmp_path).values())
-    _edit(client, cost)  # undone: the results match the inputs again
-    assert not any(_exports(client, tmp_path).values())
+    _solved_site(client, site, "exports_came_with_it")
+    session_ctx(client).network.meta[OUT_OF_DATE_KEY] = OUT_OF_DATE_TEXT
+    assert _said(client, tmp_path, "netcdf") is None
+
+
+def test_a_run_from_before_the_island_record_gives_that_reason_everywhere(
+    client,
+    site,  # noqa: F811
+    session_ctx,
+    tmp_path,
+):
+    """Such a run is not shown as current, and no page says that the user changed something."""
+    from services import workflow_tools
+    from services.provenance_graph import runs
+    from tests.test_pg13_edit_keeps_run import _flow
+
+    project = _solved_site(client, site, "exports_old_island_run")
+    ctx = session_ctx(client)
+    ctx.solver_state["solver_config"] = dataclasses.replace(
+        ctx.solver_state["solver_config"], island_constraints=True
+    )
+    old = workflow_tools._walk_digests(ctx, (False, True), island=False)
+    ctx.network.meta[runs._SOLVED] = old[False]
+    ctx.network.meta[runs._SOLVED_EXACT] = old[True]
+
+    (results,) = [
+        s for s in _flow(client, project)["sections"] if s["section"] == "results"
+    ]
+    assert results["freshness_by_kind"]["optimisation"] == "uncompared"
+    assert results["unchecked_reason"] == runs.ISLAND_UNRECORDED
+    refused = client.get("/api/results/workbook.xlsx")
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["message"].startswith(
+        f"Out of date: {runs.ISLAND_UNRECORDED}. Run again"
+    )
+    assert (
+        _said(client, tmp_path, "netcdf") == f"Out of date: {runs.ISLAND_UNRECORDED}."
+    )

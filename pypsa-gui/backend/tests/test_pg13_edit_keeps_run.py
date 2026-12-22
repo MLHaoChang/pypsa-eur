@@ -408,7 +408,7 @@ def test_the_marker_is_dropped_by_a_solve_a_clear_and_an_undone_edit(
     session_ctx,
 ):
     """A leftover marker would withhold billing on a later commercial edit (G4)."""
-    from services.dispatch_status import EDIT_KEPT_TEXT, clear_dispatch
+    from services.dispatch_status import clear_dispatch
     from services.provenance_graph import runs
 
     project = _solved_site(client, site, "pg13_marker")
@@ -427,9 +427,7 @@ def test_the_marker_is_dropped_by_a_solve_a_clear_and_an_undone_edit(
 
     # An edit and its undo: the verdict reads fresh again, so the marker goes the next time anything asks.
     edit(25.0)
-    assert (
-        ctx.network.meta[MARKER] == EDIT_KEPT_TEXT and runs.kept_run_stale(ctx) is True
-    )
+    assert ctx.network.meta[MARKER] is True and runs.kept_run_stale(ctx) is True
     edit(20.0)
     assert _kinds(_flow(client, project))["optimisation"] == "fresh"
     assert runs.kept_run_stale(ctx) is False and MARKER not in ctx.network.meta

@@ -4141,6 +4141,8 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
         n = study["network"]
         if kept is None:
             study_solve.note_study_read()  # the workbook exports the study's solve (te 58)
+    from services.provenance_graph.runs import ISLAND_UNRECORDED, read
+
     latest = _workbook_run(user)
     if run_id is not None:
         _refuse_other_run(run_id, latest, user)
@@ -4149,6 +4151,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
                  else {"inputs_changed_since_solve": False, "results_current": True})
     if not freshness.get("results_current") and not stored:
         message = (WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
+                   else f"Out of date: {ISLAND_UNRECORDED}.{_LAST_RUN_AS_IT_IS}" if read(cached=True).island_unrecorded
                    else WORKBOOK_UNCONFIRMED_MESSAGE)
         # `stored_export`: the one stale refusal `stored=true` lifts, so the picker offers the stored run
         # (reports 09); the in-flight, kept-run and past-run refusals stand with stored=true too.
