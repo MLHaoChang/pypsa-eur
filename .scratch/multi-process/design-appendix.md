@@ -61,7 +61,7 @@ Scripts: `scripts/api/` of the performance review. `conc.py` was changed to star
 
 **Shape.** The server stays the only owner of projects, jobs, sessions and access. A worker is started with `spawn`, is given one job folder, and is given no database connection or keys.
 
-**What the worker inherits.** `spawn` passes on every environment variable, and the server's hold the provider keys (`services/app_secrets.py:311-317`) and possibly `DATABASE_URL`. So the worker starts with an allow-list of variables, as `child_env` in `services/site_scene/blender_worker.py:374` does, and does not run the start-up code that loads `.env` or the app secrets.
+**What the worker inherits.** `spawn` passes on every environment variable, and the server's hold the provider keys (`services/app_secrets.py:311-317`) and possibly `DATABASE_URL`. So the worker starts with an allow-list of variables, as `child_env` in `services/site_scene/blender_worker.py:374` does, and does not run the start-up code that loads `.env` or the app secrets. The list needs the operator's switch for custom code (`PYPSA_GUI_ALLOW_USER_CODE`) and the licence variables of commercial solvers, or those solves fail only in the worker.
 
 **Not a security boundary.** The worker runs as the same system user, so custom Python in a solve (`extra_functionality_code`) could still open the server's files. Today's gate stays: the operator's switch plus an organisation admin, checked by the server before it hands over the job.
 
@@ -71,15 +71,24 @@ Scripts: `scripts/api/` of the performance review. `conc.py` was changed to star
 
 **Job folder.** Only the server's account can read it. It has a random name, is never part of an export or a copy of the project, and is removed after every kind of end. The start-up clean-up removes what a crash leaves.
 
-**Input.** Reuse `solve_capture`: network, settings, series and side files with a sha256 list. For an ordinary queued solve the capture is taken when the job starts, not when it is queued, so unsaved edits stay included as today. The project stays blocked for edits until the hand-back is finished.
+**Claim.** Before the capture, the server claims the open project as a queued solve does today (`status=running` with a live thread), and first opens and registers it if nobody has it open. It holds the claim until the hand-back has ended, on every way out. The captured path of today skips this: the gatekeeper's test edited the network during a captured solve and got 200, against 409 for an ordinary one.
+
+**Input.** Build on `solve_capture`: network, settings, series and side files with a sha256 list. For an ordinary queued solve the capture is taken when the job starts, not when it is queued, so unsaved edits stay included as today. Its file list (`sidecars()`) is not complete: `adequacy_common_cause.json` is missing, so the worker would see a project without common cause groups (read in code). Step 2 therefore needs a check that a solve opens no project file outside its job folder.
+
+**Solver settings.** They can be changed during a solve, and today both the result and the new setting are kept. The captured path would throw the result away (`inputs_changed`). So the hand-back leaves the solver settings out of its comparison: the result is saved with the settings it was solved with, and the user's new setting stays in the open project.
 
 **Output.** The solved network, the solve snapshot, the side results (`RESULT_STATE_KEYS`), diagnostics, and the run evidence input. A failed solve must return its diagnostics too, because users read them today.
 
 **Nothing from the worker is trusted.** The server takes only a fixed list of file names: regular files, no links, with a size limit. It reads the side results with the restricted unpickler (`routers/projects.py:580`). Storage paths are removed from log lines and diagnostics before a user sees them.
 
-**Hand-back.** The existing check of `_apply_capture`: under the project's locks, compare the identity and save only if it is unchanged. Two things to get right:
-- The resident project keeps its undo history and its study records, some of which exist only in memory.
-- The Run button leaves its result unsaved today. That must stay so, and the project must still be marked as unsaved.
+**Hand-back.** Under the project's locks, the server compares the identity (without the solver settings), puts the solved network, the listed result fields and the status onto the open project, and saves from that. `_apply_capture` can't be reused as it is, because it saves from the worker's copy and then reloads the project. The gatekeeper compared both paths and found three losses:
+- a finished energy-hub study disappears from `results_state.pkl`, which shows only after a restart;
+- a market pack choice that is not saved yet is cleared;
+- a failed solve leaves the project `idle`, without `last_failure`, instead of `failed`.
+
+Undo history and study records in memory survived. A test goes over every field of `ProjectContext` and `solver_state`, so that a new field fails until someone decides what happens to it.
+
+**Direct runs.** The header's Run button already uses the queue. `POST /simulation/run` (used by the assistant's `run_simulation`) and `/simulation/run_ac_pf` do not. The first leaves its result unsaved, and that must stay so. Its hand-back therefore can't go through `_save_context`, which would also write the user's unsaved edits to disk.
 
 **Log and stop.** The worker sends lines and progress over a pipe as JSON or plain text, never as Python objects (`Connection.recv()` unpickles, which would let a worker run code in the server). The server puts them into the same `BufferedLogQueue`, so the pages do not change. Stop asks first, then ends the worker and any solver process it started after a short wait. That is better than today, where a solve inside the solver's own code cannot be interrupted.
 
@@ -93,9 +102,9 @@ Scripts: `scripts/api/` of the performance review. `conc.py` was changed to star
 | --- | --- | --- | --- |
 | – | Filed fixes 03, 04, 11, 12 of the performance review | S-M each | see each issue; 04 and 12 still need triage |
 | 1 | Separate places for waiting chat turns | S | with 80 turns at once, a status read stays under 1 s |
-| 2 | A solve as a closed step, still in the server | M | the network, side results and evidence equal today's, on every template |
+| 2 | A solve as a closed step, still in the server | M-L | on every template plus a common cause case: network, side results and evidence equal today's, and no project file is opened outside the job folder; the field test passes; failed and stopped solves, edits and settings changes during a solve behave as today |
 | 3 | Queued solves in a worker, behind a switch that is off | L | log, stop, worker crash and server crash are tested with real processes; a test reads the worker's environment and finds no key, secret or database address; the worker has a memory and a time limit; during a solve, light requests keep at least 80% of the idle rate |
-| 4 | Run button, then switch on for servers | M | the unsaved mark, undo and study records are unchanged |
+| 4 | Direct run and AC load flow, then switch on for servers | M | nothing is written to disk; the unsaved mark, undo and study records are unchanged |
 | 5 | Packaged desktop apps, then switch on | S-M | a packaged Windows and macOS build solves, stops and quits cleanly |
 | 6 | Grid runs, campus studies, guided studies | L | per kind as 3; its gain is measured first |
 | 7 | Several solves at once | M | a cap per organisation and a limit on the memory of all workers together; no organisation can fill the queue |
@@ -118,8 +127,10 @@ The database keeps one row per open project: owner process, hold number, lease e
 6. Keys, model settings, login throttle and rate limits shared. Keys in a database must be encrypted.
 7. Reports, scene proposals, change log and other in-memory jobs shared or routed.
 8. The router, with live streams. It passes on the user's own cookie, never a statement that the user has access, and the servers behind it cannot be reached from outside.
-9. Handover when a user switches project, and when a server dies or is updated.
-10. Two-process tests, then relax the one-server guard for Postgres only.
+9. Handover when a user switches project, and when a server dies or is updated. It must cover undo history, unsaved market pack choices and studies held only in memory, and end the solve workers of a dead owner.
+10. Actions on two projects with different owners: Save As, Duplicate, compare, scenarios, and a case that reads its base project.
+11. Unsaved drafts: they have no project row, so they need an owner of their own.
+12. Two-process tests, then relax the one-server guard for Postgres only.
 
 Steps 1, 3 and 6 are also safe with one process. Live voice allows one worker per folder today and would need its own step. Several machines also need a shared disk whose locks work across machines; I did not look into that.
 
