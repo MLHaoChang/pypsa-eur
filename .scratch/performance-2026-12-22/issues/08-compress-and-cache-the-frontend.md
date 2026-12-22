@@ -28,7 +28,13 @@ API responses would shrink too: the largest goes from 1.92 MB to 0.45 MB for 10 
 
 - A first load at 20 Mbit/s is under 1.5 s, and a load on the same machine is no slower than now.
 
-## Built
+Size: S.
+
+Source: `.scratch/performance-2026-12-22/README.md`.
+
+## Comments
+
+Built 2026-12-22.
 
 Median of 7 loads of the project list, before and after in turn on one machine:
 
@@ -40,9 +46,5 @@ Median of 7 loads of the project list, before and after in turn on one machine:
 | Repeat load, 20 Mbit/s and 40 ms | 0.50 s | 0.56 s |
 
 - The repeat load is slower because the page and `/brand.css` are now fetched every time. Before, a browser could keep both after an update.
-- `/brand.css` is `no-store`: with `no-cache`, the back button paired an updated page with the old styles (seen in Chromium).
-- A window left open across an update still fails to load a part it had not opened yet, as before. It never gets a new file in its place.
-
-Size: S.
-
-Source: `.scratch/performance-2026-12-22/README.md`.
+- `/brand.css` is `no-store`: with `no-cache`, the back button paired an updated page with the old styles (seen in Chromium). The built pages also ask for it with a hash of its content, so a copy kept from before this change is not used.
+- A window left open across an update still fails to load a script it had not opened yet, as before. Fonts, images and 3D models have no hash, so it can get a newer one of those.

@@ -22,8 +22,8 @@
     "vite.config.ts",
     "vite.auth-gate.ts",
     "vite.auth-gate.test.ts",
-    "vite.gzip.ts",
-    "vite.gzip.test.ts",
+    "vite.static-files.ts",
+    "vite.static-files.test.ts",
     "brand.theme.test.ts"
   ]
 }

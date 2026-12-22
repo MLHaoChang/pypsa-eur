@@ -1878,7 +1878,8 @@ def serve_spa(full_path: str, request: Request):
         if candidate is None:
             raise HTTPException(status_code=404, detail="Not found")
         # These names carry no hash, so without a header a browser may keep the
-        # previous version's brand.css and pair it with this version's app.
+        # previous version's brand.css and pair it with this version's app. The
+        # assets app's `file_response` is used for its 304 answers.
         response = _dist_assets.file_response(candidate, candidate.stat(), request.scope)
         response.headers["Cache-Control"] = static_gate.unhashed_cache_control(path)
         return response
@@ -1900,6 +1901,5 @@ def serve_spa(full_path: str, request: Request):
     if kind == "redirect":
         return RedirectResponse(url=target, status_code=302)
     # The page names the hashed files, so a kept copy would ask for the previous
-    # version's. `no-store` and not `no-cache`: a restored tab may reuse the latter
-    # without asking, and one URL answers with either the app or the sign-in page.
+    # version's (why not `no-cache`: `static_gate.unhashed_cache_control`).
     return FileResponse(dist / target, headers={"Cache-Control": static_gate.NO_STORE})

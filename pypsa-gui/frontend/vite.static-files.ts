@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -30,6 +31,27 @@ export function gzipAssetsPlugin(): Plugin {
         await fs.promises.writeFile(`${file}.gz.tmp`, packed)
         await fs.promises.rename(`${file}.gz.tmp`, `${file}.gz`)
       }))
+    },
+  }
+}
+
+/**
+ * Name `/brand.css` with a hash of its content in the built pages.
+ *
+ * The file keeps its name across versions, and a browser may still hold a copy
+ * from before the backend sent cache headers. A changed file gets a new URL.
+ */
+export function brandCssVersionPlugin(): Plugin {
+  let publicDir = ''
+  return {
+    name: 'pypsa-brand-css-version',
+    apply: 'build',
+    configResolved(config) { publicDir = config.publicDir },
+    transformIndexHtml(html) {
+      const css = fs.readFileSync(path.join(publicDir, 'brand.css'))
+      const hash = createHash('sha256').update(css).digest('hex').slice(0, 8)
+      if (!html.includes('href="/brand.css"')) throw new Error('page does not load /brand.css')
+      return html.replace('href="/brand.css"', `href="/brand.css?v=${hash}"`)
     },
   }
 }
