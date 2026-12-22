@@ -71,6 +71,9 @@ class TemplateLine:
     tenor_years: int | None = None              # operating years from COD (plan C14)
     contract_id: str | None = None
     degrades_with: str | None = None            # the asset whose degradation scales it (plan C5)
+    #: The part of the line that `degrades_with` scales; the rest stays whole (E5-23: a battery's
+    #: variable cost fades as far as its export). One line, so no reader sees a part given back.
+    fading_share: float = 1.0
     tariff_item: str | None = None
     counterparty: str = "external"
     source: str = "template"
@@ -96,6 +99,10 @@ class TemplateLine:
     # prices or costs, so a multi-period adapter states those in the base year
     # (WP4.6a review B4). Escalation runs from it.
     money_year: int | None = None
+
+    def faded(self, f):
+        """The part of the line left when its asset has `f` of its output or capacity."""
+        return 1.0 - self.fading_share * (1.0 - f)
 
     @property
     def value_not_cost(self) -> bool:

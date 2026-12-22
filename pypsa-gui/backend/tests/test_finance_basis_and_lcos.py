@@ -70,7 +70,8 @@ def _hand_lcos(*, capex=500_000.0, om=2_000.0, imp=40_000.0, sur=6_000.0, dis=90
     num = capex
     den = 0.0
     for k in range(1, years + 1):                 # axis index k = operating year k
-        f = (1.0 - deg) ** (k - 1)
+        # A battery bought again is new from the next year on (E5-23).
+        f = (1.0 - deg) ** (k - 1 - (replacement[0] if replacement and k > replacement[0] else 0))
         d = (1.0 + r) ** k
         charge = (imp * (1.0 + g_t) ** (k - 1) + sur * (1.0 + g_e) ** (k - 1)) * f
         num += (om + charge) / d

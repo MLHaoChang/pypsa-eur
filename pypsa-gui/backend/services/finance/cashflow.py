@@ -241,6 +241,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                 reasons["operating"].append(f"degradation_missing:{ln.degrades_with}")
                 ok = False
                 break
+            left = ln.faded(f_deg[i])
             my = ln.money_year if ln.money_year is not None else money_year[i]
             leg_p = ln.price_leg
             if ln.amount_by_year:
@@ -249,7 +250,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                     reasons["operating"].append(f"year_not_priced:{key}:{int(y)}")
                     ok = False
                     break
-                arr[i] = v * f_deg[i]
+                arr[i] = v * left
             elif leg_p is not None:
                 # Two legs in one line: the price leg at the contract's rate, the
                 # reference leg at the market's (REFERENCE_CLASS).
@@ -259,11 +260,11 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                     ok = False
                     break
                 p_esc, r_esc = _two_legs(ln, r, r_ref, int(y) - my, int(y) - case.base_year)
-                arr[i] = (p_esc + r_esc) * f_deg[i]
+                arr[i] = (p_esc + r_esc) * left
                 pl, rl = legs.setdefault(key, (np.zeros(tl.n), np.zeros(tl.n)))
-                pl[i], rl[i] = p_esc * f_deg[i], r_esc * f_deg[i]
+                pl[i], rl[i] = p_esc * left, r_esc * left
             else:
-                arr[i] = ln.amount * (1.0 + r) ** (int(y) - my) * f_deg[i]
+                arr[i] = ln.amount * (1.0 + r) ** (int(y) - my) * left
         lines[key] = arr if ok else None
         meta[key] = first
     flags.extend(f"contract_ends:{cid}:{year}" for cid, year in sorted(ends.items()))

@@ -2214,8 +2214,7 @@ def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYea
     * its costs fade only as far as the income they earn: by the share of its discharge that is
       exported, and not at all where that income does not fade. The avoided bill has its own ticket;
     * charging from the grid: a pair like the bill effect's (`_c5_pair`);
-    * its variable cost: the line fades in full, as the discharge under the LCOS does, and a pair
-      gives back the rest in the cash.
+    * its variable cost (`TemplateLine.fading_share`).
 
     `shared`: the export belongs to several owners, so which part of this owner's lines is the
     storage's is not known: not faded, flagged. `avoided`: the owner is compared with a bill
@@ -2227,8 +2226,6 @@ def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYea
     known = bool(exports) and all(ln.amount is not None for ln in exports)
     faded: dict[str, float] = {}
     for a, sy in sorted(storage.items()):
-        out = [dataclasses.replace(ln, degrades_with=a)
-               if ln.key in sy.om_keys and ln.stream == "vom" else ln for ln in out]
         if exports and (sy.export_value is None or shared or not known):
             flags.append(f"battery_fade_export_not_established:{a}")
         elif sy.export_value and total != 0.0:
@@ -2238,12 +2235,8 @@ def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYea
         if a in fees or any(ln.stream == "ancillary" for ln in out):
             flags.append(f"battery_fade_fee_not_faded:{a}")
         share = sy.exported_share if known and sy.export_value is not None and not shared else 0.0
-        for ln in [x for x in out if x.key in sy.om_keys and x.stream == "vom" and x.amount]:
-            if share < 1.0:
-                back = ln.scaled(share - 1.0)
-                out += [dataclasses.replace(back, key=f"battery_vom:{ln.key}"),
-                        dataclasses.replace(back.scaled(-1.0), key=f"battery_vom_base:{ln.key}",
-                                            degrades_with=None)]
+        out = [dataclasses.replace(ln, degrades_with=a, fading_share=share)
+               if ln.key in sy.om_keys and ln.stream == "vom" else ln for ln in out]
         if sy.charge_import_cost and share:
             v = sy.charge_import_cost * share
             common = dict(stream="energy_import", esc_class="tariff", source=DEGRADATION_SOURCE,
@@ -2999,6 +2992,9 @@ def _canon(o):
         # campus-IC 02/05: no campus summary keeps the hash.
         if isinstance(o, FinanceCase) and o.campus is None:
             del out["campus"]
+        # A line that fades whole or not at all keeps its hash (E5-23).
+        if isinstance(o, TemplateLine) and o.fading_share == 1.0:
+            del out["fading_share"]
         # campus-IC 04 (GK point 5): an extra without a lineage keeps its hash.
         # DC chain 45: a storage year without cycling keeps its hash.
         if isinstance(o, StorageYear):
