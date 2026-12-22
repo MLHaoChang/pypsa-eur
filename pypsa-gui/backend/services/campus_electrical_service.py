@@ -122,6 +122,7 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
+    from gridspine.static.island_sc import FAULT_RULE
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -130,7 +131,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = FAULT_RULE = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1426,8 +1427,6 @@ def _fault_rule_pins(run: Path) -> list[Pin]:
     """How the run's island fault currents and relays were calculated, against
     the way applied now (``island_sc.FAULT_RULE``): stale when the summary
     names another way or none, or cannot be read. No pin without one."""
-    from gridspine.static.island_sc import FAULT_RULE
-
     path = run / cs.ISLAND_STATIC_SUMMARY_JSON
     if not path.is_file():
         return []
