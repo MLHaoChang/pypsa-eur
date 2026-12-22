@@ -477,6 +477,20 @@ def test_the_state_serves_no_old_result_of_an_open_connection(tmp_path):
     assert ce._planning_results(run) == {"error": "x", "verdict": "error"}
 
 
+def test_the_results_of_a_run_hold_no_old_result_of_an_open_connection(tmp_path):
+    """What the page, the run and the chat get, not only the helper."""
+    _planning(tmp_path, verdict="fail", failures=2, tie_open=True)
+    run = tmp_path / "campus_electrical" / "run"
+    (run / ce.cs.COMPLIANCE_CSV).write_text("check,verdict\n")
+    (run / ce.cs.SELECTED_CSV).write_text("period,hour,reasons\n2030,1,peak\n")
+    (run / ce.cs.REQUIREMENT_JSON).write_text("{}")
+    assert ce._results(run)["planning"] == {
+        "verdict": "unknown",
+        "not_judged_reason": ce.OPEN_TIE_NOT_RECORDED,
+        "rows": [],
+    }
+
+
 def test_nothing_screened_never_passes(tmp_path):
     _planning(
         tmp_path, verdict="not_evaluated", cases=0, unscreened=["period 2030 hour 3"]
