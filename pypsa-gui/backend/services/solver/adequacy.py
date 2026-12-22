@@ -40,6 +40,9 @@ from services.solver.runtime import _safe_log
 
 logger = logging.getLogger(__name__)
 
+#: Every electrical load is switched off: there is no demand to hold a standard against.
+NO_LOAD_IN_SERVICE = "No load in service (switched off: {names}) — {what}."
+
 
 def _prm_margin(cfg) -> float | None:
     """The configured reserve margin, or None when no standard is asked for.
@@ -322,10 +325,13 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
 
         # Electrical demand per snapshot: static p_set overridden per-column
         # by loads_t.p_set where present, restricted to electrical buses.
-        elec_loads = [
-            str(l) for l in loads.index
-            if str(loads.at[l, "bus"]) in elec_buses
-        ]
+        from services.adequacy.demand import loads_in_service
+        wired = [str(l) for l in loads.index if str(loads.at[l, "bus"]) in elec_buses]
+        on = set(map(str, loads_in_service(n)))
+        elec_loads = [l for l in wired if l in on]
+        if wired and not elec_loads:
+            _emit(NO_LOAD_IN_SERVICE.format(what="cap skipped", names=", ".join(wired[:5])))
+            return
         demand = pd.Series(0.0, index=snapshots)
         p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
         for l in elec_loads:
@@ -1019,16 +1025,15 @@ def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) 
     # ── the demand series, built EXACTLY as _wrap_with_ens_cap builds it
     #    (electrical buses; loads_t.p_set overriding the static value per
     #    column) — the two standards must read the same demand.
-    elec_loads = [
-        str(l) for l in loads.index
-        if str(loads.at[l, "bus"]) in elec_buses
-    ]
+    from services.adequacy.demand import demand_frame_for, loads_in_service
+    wired = [str(l) for l in loads.index if str(loads.at[l, "bus"]) in elec_buses]
+    on = set(map(str, loads_in_service(n)))
+    elec_loads = [l for l in wired if l in on]
     demand = pd.Series(0.0, index=snapshots)
     # Phase 12c-0: the LP's demand basis. From a route (preflight, the
     # margin loop, the payload comparison) the frame is scaled through the
     # shared helper; inside the solve wrapper it is already scaled in place
     # and the caller says so.
-    from services.adequacy.demand import demand_frame_for
     p_set_t = demand_frame_for(
         n, cfg, demand_scaled_in_place=demand_scaled_in_place)
     for l in elec_loads:
@@ -1050,7 +1055,8 @@ def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) 
         period_of = pd.Series("ALL", index=snapshots)
         periods = ["ALL"]
     return {"snapshots": snapshots, "elec_buses": elec_buses, "demand": demand,
-            "period_of": period_of, "periods": periods}
+            "period_of": period_of, "periods": periods,
+            "all_off": wired if not elec_loads else []}
 
 
 class ReserveMarginError(ValueError):
@@ -1313,6 +1319,11 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     scope = firm_scope(n, cfg, snapshots,
                        demand_scaled_in_place=demand_scaled_in_place)
     if scope is None:
+        return None
+    if scope["all_off"]:
+        if emit is not None:
+            emit(NO_LOAD_IN_SERVICE.format(
+                what="reserve margin skipped", names=", ".join(scope["all_off"][:5])))
         return None
     snapshots = scope["snapshots"]
     elec_buses = scope["elec_buses"]
