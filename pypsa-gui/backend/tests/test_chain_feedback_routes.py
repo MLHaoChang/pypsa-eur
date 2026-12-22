@@ -100,6 +100,52 @@ def test_another_job_on_the_project_refuses_the_start(
     assert _jobs(paused, "chain_feedback") == []
 
 
+def test_a_run_another_process_still_leases_refuses_the_start(
+    client, api_project, paused, project_row
+):
+    """K2: no job of it is in this queue, so the log itself refuses the start, and it is left as it is."""
+    import time
+
+    from services import project_registry
+
+    name = api_project("cf-leased")
+    sd = project_registry.project_dir(project_row(name))
+    S.start(
+        sd,
+        "run-far",
+        settings={
+            "owner_replica_id": "another-process",
+            "job_id": "job-far",
+            "lease_until": time.time() + 600,
+        },
+    )
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_running"
+    assert _jobs(paused) == []
+    assert S.read(sd)["run_id"] == "run-far" and S.read(sd)["status"] == "running"
+
+
+def test_a_save_whose_inputs_cannot_be_read_is_refused(
+    client, api_project, paused, monkeypatch
+):
+    name = api_project("cf-unreadable")
+    monkeypatch.setattr(FR, "_fingerprint", lambda ctx: (None, frozenset()))
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_unsaved"
+    assert "cannot be read" in r.json()["detail"]["message"]
+    assert _jobs(paused) == []
+
+
+def test_the_jobs_project_row_is_usable_on_its_own_or_none(
+    client, api_project, project_row
+):
+    import uuid
+
+    row = project_row(api_project("cf-row"))
+    assert FR._row(str(row.id)).name == "cf-row"
+    assert FR._row(str(uuid.uuid4())) is None
+
+
 def test_a_running_sensitivity_chain_refuses_the_start(
     client, api_project, paused, monkeypatch
 ):

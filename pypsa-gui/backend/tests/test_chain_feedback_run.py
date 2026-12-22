@@ -745,3 +745,56 @@ def test_the_view_reads_a_log_without_its_optional_parts(tmp_path, monkeypatch):
     log.update(rounds=[{"round": 1}], not_run=["dispatch"])
     run = FR.view(tmp_path, "o:p")["run"]
     assert run["stages_run"] == 1 and run["not_run"] == ["dispatch"]
+
+
+def test_a_sidecar_that_stays_the_same_lets_the_run_converge(env):
+    (env.dir / "island_cuts.json").write_text('{"kept": true}')
+    env.run()
+    assert S.read(env.dir)["status"] == "converged"
+
+
+def test_a_run_whose_project_is_gone_fails_before_any_round(env, monkeypatch):
+    monkeypatch.setattr(FR, "_row", lambda uid: None)
+    status, _ = env.run()
+    assert status == "failed" and S.read(env.dir) is None
+
+
+def test_a_run_that_never_planned_leaves_another_planning_attempt_alone(env):
+    """The save moved before the run began: no round, so a planning attempt that is running is not this run's."""
+    study_chain.mark_attempt(env.dir, "planning", R.RUNNING)
+    env.run(fp="fp-later")
+    assert S.read(env.dir)["status"] == "inputs_changed"
+    assert _attempt(env.dir)["status"] == R.RUNNING
+
+
+def _probes(*values):
+    left = iter(values)
+    return lambda *a: next(left)
+
+
+def test_the_first_reason_to_stop_is_the_one_kept(env):
+    env.run(probe=_probes("inputs_changed", "inputs_unverified"))
+    assert S.read(env.dir)["status"] == "inputs_changed"
+
+
+def test_only_a_converged_end_is_read_once_more(env):
+    """A change after the last round's check does not rename a run that did not converge."""
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0 - k}) for k in range(4)]
+    env.run(env.make_job(max_rounds=2), probe=_probes(None, None, "inputs_changed"))
+    assert S.read(env.dir)["status"] == "not_converged"
+
+
+@pytest.mark.parametrize(
+    "log,wrote",
+    [
+        ({}, True),
+        ({"run_id": "run-2"}, False),
+        ({"status": "not_converged"}, False),
+        ({"record": None}, False),
+        (None, False),
+    ],
+)
+def test_a_plan_counts_as_written_only_for_this_converged_run(monkeypatch, log, wrote):
+    full = {"run_id": "run-1", "status": "converged", "record": "fp-record"}
+    monkeypatch.setattr(S, "read", lambda d: None if log is None else {**full, **log})
+    assert FR._wrote_planning("sd", "run-1") is wrote
