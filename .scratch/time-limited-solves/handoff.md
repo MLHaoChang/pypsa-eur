@@ -43,15 +43,20 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 - Tests: `test_time_limited_solves.py`, `test_lc06_d05_foresight.py`. T5: `test_stopped_solve_not_served.py`, needs #3081.
 - Review finding fixed: a successful AC power flow after the solve replaced the condition with `lopf+ac_pf_ok`, so a stopped MIP read as optimal everywhere. It now reads `time_limit; ac_pf_ok`.
 
-## State (2026-12-22, fourth session). No PR yet
+## State (2026-12-22, end of the fourth session). No PR yet
 
-All review findings of the third session are fixed (lost load and CO2 price of a stopped LP, T3 tests, the myopic period in the condition, a search that stops early, `infeasible_or_unbounded` in the cost curve, `optimum_only` refuses `suboptimal`, stopped windows in the operational gap, plain words). New: the sizing loop's relaxed rounds (`solve_once`). `test_time_limited_solves.py` and `test_lc06_d05_foresight.py`: 116 passed on cca30bf0. The PR text is `pr-body.md` here.
+Every review finding of the third session is fixed. Also fixed since: the CO2 price of a stopped LP, the sizing loop's relaxed rounds (`solve_once`), and the rolling judge as a solve site (`judged_windows` repairs the link port frames first).
 
-Engine reviewer now: GK A2 (12), session_01G7qCunKsZWuLXi6atkwAr8. GK A2 (8) agreed that `optimum_only` refuses `suboptimal`; each caller has its test. The loops still read `infeasible_or_unbounded` as infeasible, as on master: GK A2 (11) wants that changed in E8-06 to E8-09 (its hand-off has the condition).
+- Tests (`priority-tests.txt`): 346 suites on cca30bf0, all passed but `test_link_port_frames.py`, which this branch had broken and which passes since 0fbe7838. 75 suites on 8eafa57c, all passed. No code changed after 8eafa57c. `tsc` clean. Ruff: no new finding.
+- Mutants: NOT done. A run was stopped after the first few; start again.
+- Texts: `ux-texts.md`, agreed with UX (65) apart from the wording of row 3, which is ours and had no objection. PR text: `pr-body.md` (fill in `MUTANTS_AND_SUITES`).
+- The gatekeeper's conditions are T1 to T10 only. `suboptimal` is refused in `optimum_only`, with a test per caller. The loops still read `infeasible_or_unbounded` as infeasible: that is A13 in the E8-06 to E8-09 hand-off.
 
 ## Next
 
-1. 346 suites on cca30bf0, then the `test_sizing_loop*` suites on the later head.
-2. Mutants of each changed module; survivors into the PR body.
-3. T5: once #3081 is on master, merge it. Conflicts: imports in `operational.py` and `solver_service.py` (keep both), and the rolling call: `with _operational.keep_initial_state(network), _stopped.judged_windows(network) as _judged:`. Copy `test_stopped_solve_not_served.py.txt` to `tests/`.
-4. `prepush.sh`, open the PR, then GK A2 (12), UX (66) session_01G7qCuo5vSsVxFTLKPHe9qg (texts agreed; wants them again with the PR and shots) and second pass (15) session_01G7qCumFoxMknDZ4qG1YRyL.
+1. Mutants, one git worktree per process, 4 at a time: `scripts/coord/mutants.py <module> pypsa-gui/backend/tests/test_time_limited_solves.py --timeout 600` for `solver/` stopped, operational_gap, process_uc, myopic, objective, operational, island; `adequacy/` coupling, levers, redundancy, eh_study, dtc, sweep, sizing_loop_runner; `solver_service.py`. The whole test file takes some minutes, so survivors are slow.
+2. T5: once #3081 is on master, merge it. Conflicts: imports in `operational.py` and `solver_service.py` (keep both), and the rolling call: `with _operational.keep_initial_state(network), _stopped.judged_windows(network) as _judged:`. Copy `test_stopped_solve_not_served.py.txt` to `tests/`, delete it here, and run the suites both PRs touch again.
+3. `prepush.sh` (not run yet), shots (list in `ux-texts.md`), open the PR.
+4. Send PR number and full head to GK A2 (12) session_01G7qCunKsZWuLXi6atkwAr8, UX (67) session_01G7qCujmycTjSmrzEcewJDk (texts sent; wants the shots) and second pass (15) session_01G7qCumFoxMknDZ4qG1YRyL. Reviewers change often: use their latest message.
+5. All OKs and green CI on the current head: `ready for batch <full sha>` to Merge lead (5) session_01G7qCukGMgCxPRENH1VFyfZ.
+6. Then E8-06 to E8-09 on claude/reliability-search-loops.
