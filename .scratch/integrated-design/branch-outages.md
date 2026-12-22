@@ -40,8 +40,32 @@ One genset, a 10 MW / 40 MWh battery, a 10 MW load, 8,760 h, against the full Ma
 
 - **N13 is answered for six templates.** The app drafts with the project's `island_config.json`, and six of nine templates ship one. Hybrid plant, ammonia and concentrator do not. The owner question shrinks to projects without island data.
 - **Every single branch outage on these campuses leaves a dead bus.** They are radial, so the graph gives the lost load, and the load flow judges what is left.
-- **Faster load flow:** on a pandapower test network of similar size, reusing the matrices took 5.8 ms against 33 ms. Not tried on a campus.
-- **Not measured:** a full year, the battery power in the key, cuts, a staged project. The 24 h claim is therefore still open (P2, I6).
+
+### A full year, exact battery power, 19 branches (I6, P2)
+
+`repro/year_states.py` counts the distinct load flows, `repro/lf_speed.py` times one. 2,000 draws of 8,760 hours; the template's week is repeated, but every hour of the year counts as its own. 400 histories per single branch, 40 per pair (the pairs' count is from the run with 40).
+
+| Site | No branch out | One out | Two out | Together |
+|---|---|---|---|---|
+| Data centre, 6 gensets, 2 batteries | 45,081 | 343,712 | about 90,000 | about 480,000 |
+| Microgrid, 3 diesels, 4 batteries | 41,096 | 327,795 | about 90,000 | about 460,000 |
+
+- **Equal units on one bus count as one kind** (how many are out, not which). That is exact and cuts the first column from 188,515 to 45,081. Units of one kind on different buses must stay apart.
+- **The battery power hardly matters** where shortfall is rare: 45,081 against 44,809 states without it. On the lean microgrid 41,096 against 28,170.
+- **Time of one load flow:** grid connected 24 ms (20.6 solving, 3.4 setting the hour); island 116 ms (measured earlier on the microgrid). Starting from the last result fails in 54 of 60 states once branches change, and lightsim2grid through pandapower gives the same result in 26 ms. No faster way found.
+
+| One design, one period | One core | Four cores |
+|---|---|---|
+| Grid connected | 3.2 h | 0.8 h |
+| Island in every hour | 14.8 h | 3.7 h |
+
+(Times calculated from count and time per solve, not run.) **What follows:**
+
+- **The full check of one design fits into 24 h on four cores for every site type,** three periods of an island included (about 11 h).
+- **The full check of many candidates does not.** An island with three periods has time for two designs. So the search without load flow sorts all sets, and the full check runs from the cheapest upwards until one passes, as decision 4 of `packages.md` says. The run estimates its time first and says how many designs fit.
+- 400 histories leave about ± 0.2 h/yr for a branch whose failure cuts all load (calculated: 0.0062 a year, 336 h). A branch without effect needs far fewer: draw in steps, by effect.
+- **The three shipped campuses measured have 1 or 2 branches,** so they are far below this.
+- **Not in these figures:** the smallest load cut (S3), a real year of weather, a battery path that differs because a branch is out, memory. P4 measures them in its PR.
 
 ## GK A2's conditions
 

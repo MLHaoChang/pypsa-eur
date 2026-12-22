@@ -1,0 +1,16 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Review of the P11 plan, planning lead, 22 December 2026
+
+Read: `site-types.md` on `claude/integrated-site-types` @6582d3c9d3ced50d9503b795546f657adcc91609. I ran nothing of it.
+
+**Accepted as the plan of P11,** subject to GK A2 (8) (dispatch without foresight, reference of the hybrid plant, baselines) and GK GridSpine (7) (grid checks per site type, the control-strategy message). The slice order is taken over in `packages.md`. No code before P1 and P2.
+
+To change in the plan:
+
+1. **Owner question answered (PRODUCT-GOAL-1):** 99 % of the contracted yearly amount for hydrogen, ammonia and concentrate, assumed, changeable. Replace the section "For the owner".
+2. **Hybrid plant, 97 %:** its sources count time, not energy. Say so beside the value and mark it assumed. The owner has not decided this one.
+3. **Microgrid:** the 87.6 h/yr come from an unsourced feeder value that is being replaced. Read from the new figure whether a second feeder is needed.
+4. **First test of the engine:** on a site with electricity only, the same draws give the same short hours as `mc.py`. Write it before anything else.
+5. **Money years:** the hybrid plant's finance is refused after the grid study (library 2025, plant 2030). It blocks T2 and needs its own issue with the finance gatekeeper.
