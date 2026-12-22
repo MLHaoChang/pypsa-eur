@@ -306,6 +306,7 @@ def test_a_database_that_never_starts_is_refused(tmp_path, monkeypatch):
     ) as refused:
         app_workers.hold_project_store(url, tmp_path / "p")
     assert "secret-word" not in str(refused.value)
+    assert "postgres on 127.0.0.1" in str(refused.value)
     assert "Another PyPSA Studio server" not in str(refused.value)
 
 

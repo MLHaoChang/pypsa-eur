@@ -1,6 +1,6 @@
 # Refuse a second API process on the same project store
 
-Status: needs-triage
+Status: done (#3087)
 Type: task
 
 The app keeps networks, results and the solve queue in process memory, but it starts and serves with two processes.

@@ -279,6 +279,21 @@ def test_a_projects_folder_that_cannot_hold_a_lock(tmp_path):
     assert app_workers._HELD == {}
 
 
+def test_a_lock_file_that_is_a_link_is_refused(tmp_path):
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / app_workers.PROJECTS_LOCK_NAME).symlink_to(tmp_path / "x")
+    with pytest.raises(app_workers.StoreRefused, match="a link to another place"):
+        app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
+    assert app_workers._HELD == {}
+
+
+def test_a_lock_file_that_cannot_be_created_is_refused(tmp_path):
+    (tmp_path / "p" / app_workers.PROJECTS_LOCK_NAME).mkdir(parents=True)
+    with pytest.raises(app_workers.StoreRefused, match="Cannot create the lock file"):
+        app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
+    assert app_workers._HELD == {}
+
+
 # ── the macOS consent dialog blocks the first read of the folder ────────────
 
 
