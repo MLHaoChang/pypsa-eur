@@ -39,9 +39,17 @@ def site(load=5.0, wind=None, price=None, hours=8760, periods=None, freq="h"):
     return n
 
 
+@pytest.mark.parametrize("value", [0.0, 5.0])
+def test_a_constant_given_by_the_hour_is_constant(value):
+    b = Y.read(site(np.full(168, value), np.full(168, 0.4), hours=168))
+    assert {s.finding for s in b.series} == {Y.CONSTANT} and b.same_all_year
+
+
 def test_a_real_year_has_no_repeats():
     b = Y.read(site(REAL_LOAD, WIND, 60 + 40 * RNG.random(8760)))
     assert (b.hours, b.scaled_to_year, b.repeated, b.same_all_year) == (8760, False, (), False)
+    assert {s.kind for s in b.series} == {Y.LOAD, Y.PRICE, Y.WEATHER}
+    assert b.reason == "The model covers 8,760 hours."
     t = b.time_basis()
     assert (t.hours, t.scaled_to_year, t.repeated_series) == (8760, False, ())
 

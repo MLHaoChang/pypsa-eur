@@ -211,7 +211,11 @@ def _copied(x: np.ndarray, peak: float) -> bool:
     that carry information count: not those at the series' most common value, such as the nights of solar power."""
     values, counts = np.unique(x, return_counts=True)
     informs = x != values[counts.argmax()]
+    probe = np.linspace(0, len(x) // 2 - 1, 200).astype(int)
     for shift in range(24, len(x) // 2 + 1):
+        tell = informs[probe + shift] | informs[probe]
+        if np.count_nonzero(np.abs(x[probe + shift] - x[probe])[tell] <= _EXACT * peak) < 0.9 * np.count_nonzero(tell):
+            continue  # far from a copy on 200 hours: no need to compare them all
         either = informs[shift:] | informs[:-shift]
         total = np.count_nonzero(either)
         if total and np.count_nonzero(np.abs(x[shift:] - x[:-shift])[either] <= _EXACT * peak) >= COPIED * total:
