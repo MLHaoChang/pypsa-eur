@@ -27,7 +27,32 @@ NO_PF = (
 )
 # The solve job's condition when the LP was optimal and its AC power flow raised
 # (`solver_service`); `run_gates.lp_condition` reads it as optimal.
-AC_PF_FAILED = "optimal; ac_pf_failed: "
+_FAILED = "; ac_pf_failed: "
+AC_PF_FAILED = f"optimal{_FAILED}"
+
+
+def lp_after_failed_flow(previous: str | None, exc: BaseException) -> str:
+    """The condition of a run whose AC power flow raised: the optimisation's own outcome stands beside the failure."""
+    lp = (previous or "optimal").split(";")[0].strip()
+    return f"{lp}{_FAILED}{flow_error(exc)}"
+
+
+def flow_error(exc: BaseException) -> str:
+    """The flow's failure in words; a KeyError's own text is only the missing key."""
+    text = str(exc)
+    return text if isinstance(exc, (RuntimeError, ValueError)) and text else f"{type(exc).__name__}: {text}"
+
+
+def failure_reason(condition) -> str | None:
+    """Why the AC power flow of this run failed, or None when it did not."""
+    return condition.partition(_FAILED)[2] or None if isinstance(condition, str) else None
+
+
+def flow_failed(state: dict) -> bool:
+    """Whether the AC power flow that the user started on its own raised. The run's status stays the optimisation's."""
+    return state.get("kind") == "ac_pf" and failure_reason(state.get("condition")) is not None
+
+
 BRANCHES = (
     ("Line", "lines", "lines_t"),
     ("Transformer", "transformers", "transformers_t"),

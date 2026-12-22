@@ -17,8 +17,10 @@ import pandas as pd
 import pypsa
 import pytest
 
+from routers.results import _result_df
 from services.ac_pf_service import run_ac_pf_stage
-from services.results.losses import MAX_NAMED_HOURS, compute_losses_summary
+from services.results import solved_hours
+from services.results.losses import compute_losses_summary
 from services.solver_service import SolverConfig
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
@@ -60,13 +62,11 @@ def _line_loss(p, q=20.0, r=6.0, x=40.0, v=110.0):
 
 
 def _losses(n, out, source="ac_pf"):
-    def frame(_n, table, attr, which):
-        return out["ac_pf_results" if which == "ac_pf" else "lopf_results"].get(
-            f"{table}.{attr}"
-        )
+    def frame(n, table, attr, which):
+        return _result_df(n, table, attr, which, state=out)
 
     return compute_losses_summary(
-        n, source, True, result_df=frame, convergence=out["ac_pf_convergence_list"]
+        n, source, True, result_df=frame, hours=solved_hours.summary(out, n.snapshots)
     )
 
 
@@ -121,14 +121,17 @@ def test_a_convergence_record_that_does_not_say_solved_counts_nothing(record):
 
 
 def test_the_named_hours_are_bounded_and_the_count_is_not():
-    k = MAX_NAMED_HOURS + 5
+    k = solved_hours.MAX_NAMED + 5
     n = _two_buses([60] * k, k)
     out = _solve(n)
     out["ac_pf_convergence_list"] = [
         r | {"ok": i == 0} for i, r in enumerate(out["ac_pf_convergence_list"])
     ]
     s = _losses(n, out)
-    assert s["hours"]["solved"] == 1 and len(s["hours"]["left_out"]) == MAX_NAMED_HOURS
+    assert (
+        s["hours"]["solved"] == 1
+        and len(s["hours"]["left_out"]) == solved_hours.MAX_NAMED
+    )
 
 
 def test_the_optimisations_own_losses_have_no_such_hours():

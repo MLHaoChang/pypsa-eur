@@ -413,6 +413,13 @@ describe('AC PF figures that leave something out', () => {
     expect(screen.getByText(/Gen 1 runs above its limit in 2 snapshots: 15\.02 MW, limit 15 MW/)).toBeTruthy()
     expect(screen.getByText(/The 3 buses around Site have no generator of their own/)).toBeTruthy()
   })
+
+  it('says why there are no AC results when the flow failed', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ available: false, failed: 'no slack bus' } as never)
+    renderPage()
+    expect(await screen.findByText(/stopped with an error, so there are no AC results/)).toBeTruthy()
+    expect(screen.getByText('Error: no slack bus')).toBeTruthy()
+  })
 })
 
 // ── "Add to report" on the bus-voltage chart ────────────────────────────────

@@ -2106,6 +2106,8 @@ export const resultsApi = {
   // (badges in the picker, banner on the canvas for non-converged hours).
   getAcPfStatus: () => client.get<{
     available: boolean
+    // Why the last flow gave no result; absent when it did not fail.
+    failed?: string
     slack_bus_used?: string | null
     stripped_voll_slacks?: string[]
     // Shifting transformers that made lpf() seed the flow (DGS-SEED-1); empty = flat start.

@@ -114,6 +114,7 @@ from services.results.curtailment import compute_curtailment
 from services.results.unit_commitment import compute_unit_commitment
 from services.results.statistics import compute_statistics
 from services.results.loads import compute_load_results
+from services.results import solved_hours
 from services.results.losses import compute_losses_summary
 from services.results.economics_by_carrier import compute_economics_by_carrier
 from services.results.process_view import compute_process_view
@@ -459,7 +460,8 @@ def _result_df(n, accessor_name: str, attr: str, source: str = "lopf", *, state=
 
     Lookup order:
       1. `source='ac_pf'` AND `_state['ac_pf_results']` has the key
-         → return the AC PF snapshot.
+         → return the AC PF snapshot, without the hours that have no
+         solution (`solved_hours`).
       2. `source='lopf'` AND `_state['lopf_results']` has the key
          → return the LOPF snapshot.
       3. Fallback → read live from the network (`getattr(n.<accessor>, attr)`).
@@ -477,6 +479,8 @@ def _result_df(n, accessor_name: str, attr: str, source: str = "lopf", *, state=
     src = source if source in ("lopf", "ac_pf") else "lopf"
     snap = (_state if state is None else state).get(f"{src}_results")
     if isinstance(snap, dict) and key in snap:
+        if src == "ac_pf":
+            return solved_hours.mask(snap[key], key, _state if state is None else state, n.snapshots)
         return snap[key]
     if src == "ac_pf" and isinstance(snap, dict):
         # PF-SAVE-1: the live network holds the LP's tables, never the
@@ -887,6 +891,7 @@ def get_ac_pf_status():
 
     `available=False` ⇒ Stage 2 hasn't run since the last `/run` or
     `/run_ac_pf` invocation, so the frontend hides the result-source toggle.
+    ``failed`` then says why, when the last flow raised.
     `available=True` ⇒ both `_state['lopf_results']` and `_state['ac_pf_results']`
     are populated; the toggle is enabled and the canvas can switch between
     them.
@@ -906,7 +911,10 @@ def get_ac_pf_status():
     available = (s.get("ac_pf_results") is not None
                  and s.get("ac_pf_convergence") is not None)
     if not available:
-        return {"available": False}
+        from services.run_grid_pf import failure_reason
+
+        why = failure_reason(s.get("condition"))
+        return {"available": False} if why is None else {"available": False, "failed": why}
     return {
         "available": True,
         "slack_bus_used": s.get("ac_pf_slack_bus_used"),
@@ -967,7 +975,7 @@ def get_losses_summary(source: str = "lopf"):
     n = run.network
     payload = compute_losses_summary(
         n, source, run.state.get("ac_pf_results") is not None, result_df=run.result_df,
-        convergence=run.state.get("ac_pf_convergence_list"),
+        hours=solved_hours.summary(run.state, n.snapshots),
     )
     return _not_solved() if payload is None else payload
 
@@ -1077,6 +1085,9 @@ def get_emissions(source: str = "lopf"):
     n = run.network
     payload = compute_emissions(n, source, result_df=run.result_df,
                                 goal_cap=run.state.get("last_co2_cap") if source == "lopf" else None)
+    if payload is not None and source == "ac_pf" and run.state.get("ac_pf_results") is not None:
+        # The tonnes cover only these hours of the flow.
+        payload["hours"] = solved_hours.summary(run.state, n.snapshots)
     return _not_solved() if payload is None else payload
 
 

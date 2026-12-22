@@ -266,9 +266,9 @@ def test_ac_pf_nan_from_a_nonconverged_line_is_missing_not_zero():
     )
     n.transformers_t["p0"] = pd.DataFrame({"T1": [1.0, 1.0, 1.0]}, index=n.snapshots)
     n.transformers_t["p1"] = pd.DataFrame({"T1": [-1.0, -1.0, -1.0]}, index=n.snapshots)
-    solved = [{"snapshot": str(s), "period": None, "ok": True} for s in n.snapshots]
     out = compute_losses_summary(
-        n, "ac_pf", True, result_df=_result_df, convergence=solved
+        n, "ac_pf", True, result_df=_result_df,
+        hours={"total": 3, "solved": 3, "left_out": []},
     )
     # L1 = [0.5, nan, 0.0]: one value, one missing, one real zero; L2 all zero;
     # L3 and L4 have no p0/p1 column.

@@ -2020,7 +2020,10 @@ def run_ac_pf():
             import traceback as _tb
             for _line in _tb.format_exc().rstrip().split("\n"):
                 log_queue.put(f"TRACEBACK: {_line}")
-            _state_update(status="failed", condition=str(exc))
+            # The optimisation this flow started from stays solved (E7-01): its
+            # results, status and fingerprint are not the flow's to fail.
+            from services.run_grid_pf import lp_after_failed_flow
+            _state_update(status="completed", condition=lp_after_failed_flow(_solved_as, exc))
 
     # Carry the request's context into the worker. Step 0b resolves the active
     # project into a ContextVar, and a bare `threading.Thread` does NOT inherit
@@ -2053,6 +2056,7 @@ def run_ac_pf():
             if _detail is not None:
                 raise HTTPException(400, {**_detail, "message": _refusal[1]})
             raise HTTPException(400, _refusal[1])
+        _solved_as = _state.get("condition")
         # Atomic claim — lifecycle reset + thread handle in one apply, so no
         # window where status="running" but thread is unset.
         _state_update(

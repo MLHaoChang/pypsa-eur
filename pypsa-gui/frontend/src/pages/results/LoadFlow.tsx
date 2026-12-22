@@ -1006,6 +1006,13 @@ export default function LoadFlow() {
       {/* ── AC Power Flow status section ──────────────────────── */}
       {/* Surface convergence + slack info from the dedicated /ac_pf/status
           endpoint. Hidden when Stage 2 hasn't run since the last solve. */}
+      {acPfStatus?.failed && (
+        <section>
+          <h3 className="text-h3 font-semibold text-text mb-2">AC Power Flow status</h3>
+          <p className="text-[11px] text-danger">The AC power flow stopped with an error, so there are no AC results. The optimisation&apos;s results are not affected.</p>
+          <p className="text-[11px] text-muted mt-2">Error: {acPfStatus.failed}</p>
+        </section>
+      )}
       {acPfStatus?.available && (
         <section>
           <h3 className="text-h3 font-semibold text-text mb-2">AC Power Flow status</h3>
