@@ -3,7 +3,7 @@
 # ruff: noqa
 # Throwaway: which shipped templates change under BATTERY-RELIEF-2 (issue 31). Outage simulation only: no feeder pockets, no grid area.
 # "held": no battery help while the import Link is up. Run on master from pypsa-gui/backend: PYTHONPATH=.:../.. python <this> <args>
-# argv: template shipped|solved draws. Three rules on services.adequacy.link_supply.sampled_fleet (no feeder pockets).
+# argv: template shipped|solved draws [MW of genset_new, MW of bess_new: data centre only]. Three rules on services.adequacy.link_supply.sampled_fleet (no feeder pockets).
 import sys,warnings,logging,time; warnings.filterwarnings('ignore'); logging.disable(50)
 import tests.conftest  # same local test settings as the suite
 import numpy as np
@@ -28,6 +28,9 @@ if mode=='solved':
     install_network_into_backend(n); R._state['solver_config']=cfg; n=PyPSAService.get_network()
     print('solve:',run_simulation(cfg,n,PyPSAService.get_lock(),threading.Event(),queue.SimpleQueue(),state_update=lambda **k:None))
     print({k:round(float(v),1) for c in('generators','storage_units','links') for k,v in getattr(n,c).p_nom_opt.items() if '_new' in k or 'bess' in k})
+if len(sys.argv)>5:
+    n.generators.loc['genset_new','p_nom'],n.storage_units.loc['bess_new','p_nom']=float(sys.argv[4]),float(sys.argv[5])
+    for d_ in(n.generators,n.storage_units,n.links): d_['p_nom_extendable']=False; d_['p_nom_opt']=d_['p_nom']
 inp=sampled_fleet(n,keep_zero_capacity=True,cfg=cfg) if mode=='shipped' else sampled_fleet(n,cfg=cfg)
 H=inp.residual.size
 print('##',tid,mode,'H',H,'nyears',inp.nyears,'units',[(u.name,round(float(u.capacity_mw),1),float(u.q)) for u in inp.units][:14])
