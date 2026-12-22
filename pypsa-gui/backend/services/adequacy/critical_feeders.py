@@ -388,8 +388,15 @@ def critical_feeders(
         if not feeders and not unbuilt:
             continue
         dead = {lk for lk in feeders if not reached[ends[lk][1]].any()}
-        far = {comp[ends[lk][1]] for lk in feeders if lk not in dead}
-        chained = not far <= fed
+        # Per period too: a far side whose own unit comes later lives on what
+        # is further up until then.
+        chained = False
+        for lk in feeders:
+            end, b = ends[lk]
+            for k, (_, start, stop) in enumerate(blocks):
+                own = any(x in supply and supply[x][k] for x in groups[comp[b]])
+                if reached[b][k] and not own and into[lk, end][start:stop].any():
+                    chained = True
         own_units = i in fed
         # Every unread Link on a supply path to this pocket's critical buses,
         # its own feeders or further up (GK R2').
@@ -917,11 +924,13 @@ def bound_undrawn(
 ) -> dict:
     """DC COH 29b: ``res`` (an MC result) with each sampled pocket whose
     draws held no outage (``pocket_cut_cells_drawn`` 0) carried at its
-    closed-form figure on the upper end of ``lole_ci``; a new dict.
+    closed-form figure on the upper end of ``lole_ci``; a new dict. With the
+    feeders' MW, each combination of outages that was not drawn is carried
+    (``pocket_states_drawn``).
 
     Such a pocket's own part of the MC is identically 0, which is not a
     resolved 0: a rare joint outage was simply not drawn. Its closed form
-    (``pocket_terms``: Π q over its feeders, independent, while it has load)
+    (``pocket_terms``: the feeders out that leave less than its load)
     is an upper bound its own supply can only lower. Each period's upper end
     rises by it (Boole: ``min(hi + P, h)``, GK A C1), the total's upper end
     is the sum of the periods'; the estimate stays the MC's. Its rows name
@@ -1097,11 +1106,11 @@ def bounded_verdict(
             "bus with no supply of its own, which this certification cannot "
             "bound. A feeder straight from a bus with supply would settle it"
         )
-    parts += unbounded
-    if not parts:
+    if not parts and not unbounded:
         return verdict, note, None
     held["target_h_per_year"] = target_h / per_year
-    return "inconclusive", "; ".join(parts) + ".", held
+    said = (["; ".join(parts)] if parts else []) + unbounded
+    return "inconclusive", ". ".join(said) + ".", held
 
 
 def certification_note(rows: list[dict]) -> str | None:
@@ -1214,15 +1223,24 @@ def certification_note(rows: list[dict]) -> str | None:
         bus = ", ".join(buses)
         text = (
             f"{', '.join(names)} can carry less than the load of {bus} with a "
-            "feeder out, or at any time: those hours count as short by the "
+            "feeder out, or at any time: those hours count too, as short by the "
             "missing part"
             if len(names) > 1
             else f"{names[0]} can carry less than the load of {bus}: those hours "
-            "count as short by the missing part"
+            "count too, as short by the missing part"
         )
         if any(r["name"] in names and r["model"] == SAMPLED for r in rows):
-            text += f". What {bus} sends back to the hub is not limited by the feeders"
+            text += (
+                f". What {bus} sends back to the hub is not limited by the feeders, "
+                "even where a feeder runs one way"
+            )
         parts.append(text)
+    for names in sorted({tuple(r["fails_with"]) for r in rows if r.get("fails_with")}):
+        parts.append(
+            f"{' and '.join(names)} each have a shared outage rate, which is not "
+            "simulated for feeders inside the hub: their outages are taken as "
+            "independent"
+        )
     if by.get(NO_CAPACITY):
         names = by[NO_CAPACITY]
         one = len(names) == 1

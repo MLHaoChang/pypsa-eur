@@ -190,6 +190,38 @@ def test_supply_behind_a_feeder_is_judged_in_each_period():
     assert cf.pocket_terms([p], w, slice(84, 168))[0] == pytest.approx(84e-4)
 
 
+@pytest.mark.parametrize("built, chained", [(2030, False), (2035, True)])
+def test_a_feeder_is_chained_in_the_years_before_its_bus_has_a_unit(built, chained):
+    """Until its unit comes, ``mid`` lives on ``up``, which can fail too: 5.0 h in 2030, not 0.84 h."""
+    n = _hub_with_one_critical_feeder()
+    n.add("Bus", "mid", carrier="AC")
+    n.add("Generator", "late", bus="mid", carrier="gas", p_nom=50.0)
+    n.links.at["crit_feeder", "bus0"] = "mid"
+    _second(n, "up", bus0="island", bus1="mid", rate=0.05)
+    n = _staged(n)
+    n.generators.at["late", "build_year"] = built
+    n.generators.at["late", "lifetime"] = 40.0
+    rows, _ = cf.critical_feeders(
+        n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
+    )
+    assert [(r["name"], r["chained"]) for r in rows] == [("crit_feeder", chained)]
+
+
+def test_a_feeder_that_comes_with_its_bus_s_unit_is_not_chained():
+    n = _second(_hub_with_one_critical_feeder(), bus0="mid")
+    n.add("Bus", "mid", carrier="AC")
+    n.add("Generator", "late", bus="mid", carrier="gas", p_nom=50.0)
+    _second(n, "up", bus0="island", bus1="mid")
+    n = _staged(n)
+    for df, x in ((n.generators, "late"), (n.links, "crit_feeder_2")):
+        df.at[x, "build_year"] = 2035
+        df.at[x, "lifetime"] = 40.0
+    rows, _ = cf.critical_feeders(
+        n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
+    )
+    assert not any(r["chained"] for r in rows)
+
+
 def test_a_unit_the_solve_did_not_build_is_no_supply_of_its_own():
     n = _hub_with_one_critical_feeder()
     n.add("Generator", "cand", bus="crit", carrier="gas", p_nom_extendable=True)
@@ -220,6 +252,30 @@ def test_the_review_says_why_such_feeders_get_no_pass():
     [f] = [x for x in review["findings"] if x["id"] == "certification_inconclusive"]
     assert "crit_feeder and crit_feeder_2 can fail together" in str(f)
     assert "own units" not in str(f)
+    # Beside a pocket that also holds the pass, both reasons stand.
+    report = _run(n, _pack()).model_dump()
+    fb = report["sections"]["certification"]["payload"]["feeder_bound"]
+    fb["pockets"] = [
+        {"buses": ["crit"], "feeders": ["crit_feeder"], "bound_h_per_year": 9.0}
+    ]
+    [f] = [
+        x
+        for x in review_report(report)["findings"]
+        if x["id"] == "certification_inconclusive"
+    ]
+    assert "own units" in str(f) and "can fail together" in str(f)
+
+
+def test_feeders_that_can_fail_together_are_named_whatever_the_verdict():
+    n = _second(_hub_with_one_critical_feeder(), p_nom=6.0)
+    n.links.at["crit_feeder", "p_nom"] = 6.0
+    n.links["common_mode_rate"] = float("nan")
+    n.links.loc[["crit_feeder", "crit_feeder_2"], "common_mode_rate"] = 1e-3
+    sec = _run(n, _pack()).sections["certification"]
+    assert sec.payload["verdict"] == "fail"
+    said = sec.payload["critical_feeder_note"]
+    assert "crit_feeder and crit_feeder_2 each have a shared outage rate" in said
+    assert "those hours count too" in said
 
 
 def test_one_tagged_feeder_beside_an_untagged_one_shares_nothing():

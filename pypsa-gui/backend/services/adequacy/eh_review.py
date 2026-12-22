@@ -257,7 +257,8 @@ def review_report(report: dict, record: dict | None = None,
                 {**ev, "feeder_bound": fb},
                 why + " second feeder, a lower outage rate on the feeder or "
                 "simulating the bus as its own area (the two-area treatment, "
-                "issue 09) settles it; more simulation draws do not.")
+                "issue 09) settles it; more simulation draws do not."
+                + "".join(f" {x}." for x in fb.get("unbounded") or []))
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
         # template-e2e 21: the target sits under what this many draws can
         # resolve; doubling cannot settle a floor many times the target. The

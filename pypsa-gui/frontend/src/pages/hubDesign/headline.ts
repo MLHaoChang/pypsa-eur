@@ -87,7 +87,8 @@ function feederHeld(fb: EhFeederBound, lole: number | null, target: number): str
     : `${verdictWord('inconclusive')}: ${lole < 0.05 ? 'no shortfall expected'
       : `about ${lole.toFixed(1)} h/yr of shortfall expected`}, ${shown <= target ? 'under' : 'over'} the ${g(target)} h/yr goal.`
   const pk = fb.pockets ?? []
-  if (!pk.length && fb.unbounded?.length) return `${expectedClause} ${fb.unbounded.map(plainIds).join('. ')}.`
+  const unbounded = (fb.unbounded ?? []).map((x) => ` ${plainIds(x)}.`).join('')
+  if (!pk.length && unbounded) return `${expectedClause}${unbounded}`
   if (!pk.length) {
     return `${expectedClause} ${capitalised(withThe(fb.chained ?? []))} reaches a must-stay-on bus only through a bus with no supply of its own, which this check cannot bound. A feeder straight from a supplied bus would settle it.`
   }
@@ -102,12 +103,12 @@ function feederHeld(fb: EhFeederBound, lole: number | null, target: number): str
   // is the first thing that would settle it.
   const unread = [...new Set(pk.flatMap((p) => p.no_data ?? []))]
   if (unread.length === 1) {
-    return `${unresolved}. ${capitalised(withThe(unread))}'s outage rate is not known, so it is taken as always out. Outage data for ${withThe(unread)}, a second feeder, or a more reliable one would settle it.`
+    return `${unresolved}. ${capitalised(withThe(unread))}'s outage rate is not known, so it is taken as always out. Outage data for ${withThe(unread)}, a second feeder, or a more reliable one would settle it.${unbounded}`
   }
   if (unread.length > 1) {
-    return `${unresolved}. The outage rates of ${withThe(unread)} are not known, so they are taken as always out. Outage data for them, a second feeder, or a more reliable one would settle it.`
+    return `${unresolved}. The outage rates of ${withThe(unread)} are not known, so they are taken as always out. Outage data for them, a second feeder, or a more reliable one would settle it.${unbounded}`
   }
-  return `${unresolved}, not counting ${pk.length > 1 ? 'their' : 'its'} own backup. A second feeder, or a more reliable one, would settle it.`
+  return `${unresolved}, not counting ${pk.length > 1 ? 'their' : 'its'} own backup. A second feeder, or a more reliable one, would settle it.${unbounded}`
 }
 
 export function headline(review: OkReview, report: EhReferenceDesignReport | null): string {
