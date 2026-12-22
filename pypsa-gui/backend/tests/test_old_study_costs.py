@@ -262,6 +262,21 @@ def test_the_adequacy_reports_cost(kw, reason):
     CostBlock.model_validate(cost)
 
 
+def test_a_missing_cost_keeps_the_reason_it_was_saved_with():
+    adequacy = _adequacy()
+    adequacy["cost"].update(
+        total_system_cost_eur=None, total_system_cost_reason=SB.MYOPIC
+    )
+    report = _report()
+    report["cost_at_target_eur"] = None
+    report["sections"]["cost"].update(status="not_established", note="solved in parts")
+    state = {"adequacy_report": adequacy, "eh_reference_design_report": report}
+    O.withhold(state)
+    assert state["adequacy_report"]["cost"]["total_system_cost_reason"] == SB.MYOPIC
+    after = state["eh_reference_design_report"]["sections"]["cost"]
+    assert after["note"] == "solved in parts"
+
+
 # ── the cost per MWh ─────────────────────────────────────────────────────
 
 
@@ -310,6 +325,38 @@ def test_a_flat_figure_whose_target_does_not_say_the_demand_stands():
     report = _report(periods=FLAT, tea={"lcoe_eur_per_mwh": 20.0})
     report["ens_cap_permyriad"] = None
     assert _withheld(report)["tea"]["lcoe_eur_per_mwh"] == 20.0
+
+
+@pytest.mark.parametrize("missing", ["ens", "cost", "periods", "target"])
+def test_a_flat_figure_that_cannot_be_checked_stands(missing):
+    report = _report(periods=FLAT, tea={"lcoe_eur_per_mwh": 20.0})
+    target = report["sections"]["target"]
+    if missing == "ens":
+        target["payload"]["system"]["achieved_ens_mwh"] = None
+    elif missing == "cost":
+        report["cost_at_target_eur"] = None
+    elif missing == "periods":
+        target["payload"]["system"].update(by_period=None, cap_mwh=None)
+    else:
+        target["payload"] = {"system": None}
+    assert _withheld(report)["tea"]["lcoe_eur_per_mwh"] == 20.0
+
+
+def test_a_staged_figure_goes_also_where_the_target_has_no_periods():
+    report = _report()
+    report["sections"]["target"]["payload"] = None
+    after = _withheld(report)
+    assert after["tea"]["lcoe_eur_per_mwh"] is None
+    assert after["cost_at_target_eur"] is None  # its shed is not known either
+
+
+def test_a_report_without_a_cost_block_still_opens():
+    report = _report()
+    report["tea"] = None
+    report["sections"]["levers"] = _section(None, "skipped")
+    after = _withheld(report)
+    assert after["pack_hash"] == "p" and after["tea"] is None
+    assert after["sections"]["levers"] == _section(None, "skipped")
 
 
 def test_a_report_that_never_had_a_cost_per_mwh_keeps_its_own_reason():
@@ -412,6 +459,15 @@ def test_the_pick_holds_when_only_an_option_that_misses_the_target_lost_its_cost
     )
     assert table["selection"]["selected_id"] == "good"
     assert table["selection"]["losers"][0]["cost_at_target_eur"] is None
+
+
+def test_a_table_without_a_pick_gets_no_reason_for_a_lost_one():
+    table = {"options": [_option(50.0)], "selection": None}
+    O.withhold(
+        {"eh_redundancy_comparison": table, "eh_reference_design_report": _report()}
+    )
+    assert table["options"][0]["cost_at_target_eur"] is None
+    assert table["selection"] is None and "selection_error" not in table
 
 
 def _curve(*ens) -> dict:
