@@ -300,13 +300,12 @@ def _unsized(transformers):
     return (transformers["type"] == "") & ~transformers["s_nom"].between(0, float("inf"), inclusive="neither")
 
 
-def _matpower_branches(n, bus_idx: dict, base_mva: float) -> tuple[list[dict], dict]:
-    """The branch rows, lines first, and what each bus has to earth, ``{bus: MW + j MVAr at 1 pu}``.
+def _matpower_branches(m, bus_idx: dict, base_mva: float) -> tuple[list[dict], dict]:
+    """The branch rows of ``m`` (``_per_unit``), lines first, and what each bus has to earth, ``{bus: MW + j MVAr at 1 pu}``.
 
     A transformer's ratio is at ``fbus`` in the format, so one with its tap at ``bus1`` is written from there. The
     format has no column for a branch's conductance to earth (a transformer's iron losses): it is put on the buses at
     its two ends, which is the same circuit."""
-    m = _per_unit(n)
     rows, earth = [], {}
     for _, row in m.shunt_impedances.iterrows():
         if row["active"]:
@@ -335,6 +334,17 @@ def _matpower_branches(n, bus_idx: dict, base_mva: float) -> tuple[list[dict], d
     return rows, earth
 
 
+def _matpower_bus_types(m, generators) -> dict:
+    """``{bus: 3 reference, 2 holds its voltage, 1 the rest}`` from the ``generators`` that are on, by PyPSA's own rule:
+    each part of the network that is connected by lines and transformers has one reference, its first generator set to
+    Slack or else its first one. A bus's ``control`` in the network is only right after a flow. Writes to ``m``."""
+    m.remove("Transformer", m.transformers.index[_unsized(m.transformers)])
+    m.add("Generator", generators.index, bus=generators["bus"], control=generators["control"])
+    m.determine_network_topology()
+    supplied, code = set(generators["bus"]), {"Slack": 3, "PV": 2}
+    return {b: code.get(c, 1) if b in supplied else 1 for b, c in m.buses["control"].items()}
+
+
 #: What a MATPOWER case holds of a network; the types are in its values.
 _MATPOWER_CLASSES = ("Bus", "Load", "Generator", "Line", "Transformer", "ShuntImpedance", "LineType",
                      "TransformerType", "SubNetwork")
@@ -356,20 +366,23 @@ def _matpower_text(n) -> str:
     from jinja2 import Environment, FileSystemLoader
 
     bus_idx = {name: i + 1 for i, name in enumerate(n.buses.index)}
-    branches, earth = _matpower_branches(n, bus_idx, 100)
+    m = _per_unit(n)
+    branches, earth = _matpower_branches(m, bus_idx, 100)
+    types = _matpower_bus_types(m, n.generators[n.generators["active"]])
+    voltage = n.buses["v_mag_pu_set"].fillna(1.0)
     left_out = _matpower_left_out(n)
-    control_map = {"Slack": 3, "PV": 2, "PQ": 1}
 
     buses = []
     for name, row in n.buses.iterrows():
         Pd, Qd = 0.0, 0.0
         if not n.loads.empty:
-            bus_loads = n.loads[n.loads.bus == name]
+            bus_loads = n.loads[(n.loads.bus == name) & n.loads["active"]]
             Pd = float(bus_loads["p_set"].sum()) if not bus_loads.empty else 0.0
             Qd = float(bus_loads["q_set"].sum()) if not bus_loads.empty else 0.0
         buses.append({
             "bus_i": bus_idx[name],
-            "type": control_map.get(getattr(row, "control", "PQ"), 1),
+            "type": types[name],
+            "Vm": float(voltage[name]),
             "Pd": round(Pd, 4), "Qd": round(Qd, 4),
             "baseKV": float(row.get("v_nom", 1.0)),
             "Gs": float(complex(earth.get(name, 0.0)).real),
@@ -381,6 +394,8 @@ def _matpower_text(n) -> str:
         gens.append({
             "bus_i": bus_idx.get(row.bus, 1),
             "Pg": round(float(row.get("p_nom", 0)) * 0.5, 4),
+            "Vg": float(voltage.get(row.bus, 1.0)),
+            "status": int(row["active"]),
             "Pmax": round(float(row.get("p_nom", 0)), 4),
             "Pmin": round(float(row.get("p_min_pu", 0)) * float(row.get("p_nom", 0)), 4),
             "marginal_cost": round(float(row.get("marginal_cost", 0)), 4),
@@ -686,12 +701,14 @@ def _parse_matpower(n, text: str) -> None:
     if not math.isfinite(base_mva) or base_mva <= 0:
         raise HTTPException(422, "MATPOWER baseMVA must be positive and finite")
     buses_data = _section("bus")
-    bus_map = {}
+    bus_map, bus_types = {}, {}
     for row in buses_data:
         bus_i = int(row[0])
         bus_name = f"bus_{bus_i}"
         bus_map[bus_i] = bus_name
-        n.add("Bus", bus_name, v_nom=float(row[9]) if len(row) > 9 else 1.0)
+        bus_types[bus_i] = row[1] if len(row) > 1 else 1
+        n.add("Bus", bus_name, v_nom=float(row[9]) if len(row) > 9 else 1.0,
+              v_mag_pu_set=row[7] if len(row) > 9 else 1.0)
         # MATPOWER embeds demand at the bus rather than in a separate table.
         pd, qd = (float(row[2]) if len(row) > 2 else 0), (float(row[3]) if len(row) > 3 else 0)
         if pd or qd:
@@ -707,9 +724,16 @@ def _parse_matpower(n, text: str) -> None:
         p_min = float(row[9]) if len(row) > 9 else 0
         cost = costs[i] if i < len(costs) else []
         marginal_cost = cost[4] if len(cost) >= 6 and int(cost[0]) == 2 and int(cost[3]) == 2 else 0
+        active = row[7] > 0 if len(row) > 7 else True
+        # The first generator that is on at a reference bus is the slack; one that is off holds no voltage.
+        control = {3: "Slack", 2: "PV"}.get(bus_types.get(bus_i), "PQ") if active else "PQ"
+        if control != "PQ":
+            n.buses.at[bus_map[bus_i], "v_mag_pu_set"] = row[5]
+            if control == "Slack":
+                bus_types[bus_i] = 2
         n.add("Generator", f"gen_{i+1}",
               bus=bus_map.get(bus_i, f"bus_{bus_i}"),
-              p_nom=p_nom, p_min_pu=p_min / p_nom if p_nom else 0,
+              p_nom=p_nom, p_min_pu=p_min / p_nom if p_nom else 0, control=control, active=active,
               marginal_cost=marginal_cost)
 
     transformers = 0

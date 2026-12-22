@@ -929,7 +929,9 @@ def test_a_matpower_export_with_another_bus_type_reads_uncertain(
 
     live = ieee14_in_project.network
     changed = live.copy()
-    changed.buses.loc[changed.buses.index[0], "control"] = "Slack"
+    gens = changed.generators
+    gens["control"] = "PQ"
+    gens.loc[gens.index[-1], "control"] = "Slack"
     real = io_router._export_matpower_text
 
     def other():
