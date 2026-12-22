@@ -407,6 +407,17 @@ const siteToday = { sections: { project: { status: 'ok', payload: {
   flags: DC_FLAGS, counterfactual: { basis: 'compared with the site as it stands today', counterfactual_basis: 'site_today',
     notes: ['The site as it stands cannot meet the island requirements without the new builds, so it is compared without them.'] } } } } } as never
 
+it('says which write-off a later purchase takes when its own is closed (E5-07)', () => {
+  expect(projectFlagWords([
+    'depreciation_class_closed:campus:tr#1:2039:afa_20', 'depreciation_class_closed:bess:2039:cca_43.1',
+    'first_year_allowance_closed:bess:2039',
+  ])).toEqual([
+    expect.stringMatching(/^The tax write-off set for .+ is closed for what is bought in 2039: straight-line over 20 years applies\.$/),
+    'The tax write-off set for bess is closed for what is bought in 2039: Class 43.1 applies.',
+    'The first-year tax allowance is closed for bess bought in 2039: the ordinary half-year rule applies.',
+  ])
+})
+
 describe('the data-centre case flags in plain words (IBA-02)', () => {
   it('words every flag the data-centre case emits, with no raw code left', () => {
     const out = projectFlagWords(DC_FLAGS, statedFlags(siteToday))

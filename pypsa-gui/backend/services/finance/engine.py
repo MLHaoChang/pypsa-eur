@@ -217,6 +217,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
             c = tl.index(tl.cod_year)
             ten = debt.tranches[0].tranche.tenor_years
             fee_deduction[c:c + ten] = fees_total / ten
+    vintages = _replacement_vintages(case, tl) + _stage_vintages(case, tl, op)
     if layers is None:
         if pack is None:
             tax_reasons.append("tax_pack_missing")
@@ -232,7 +233,11 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                     a.overnight_cost * (1.0 + (fin.contingency_share or 0.0))
                 owner_assets.append(OwnerAsset(
                     a.name, a.carrier or "", share + idc * share / capex_total if capex_total else 0.0))
-            res = resolve_tax_layers(pack, fin, owner_assets, case.cod)
+            bought: dict[str, tuple[int, ...]] = {}
+            for i, _amount, asset in vintages:
+                bought[asset] = (*bought.get(asset, ()), int(tl.years[i]))
+            res = resolve_tax_layers(pack, fin, owner_assets, case.cod, purchases=bought,
+                                     staged=tuple(stages))
             flags += res.flags
             if res.missing:
                 tax_reasons += [f"tax_input_missing:{m}" for m in res.missing]
@@ -260,7 +265,6 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
         basis_u = capex_total - inc.grant_basis_reduction
         if inc.grant_basis_reduction:
             flags.append("grant_reduces_basis_pro_rata")
-        vintages = _replacement_vintages(case, tl) + _stage_vintages(case, tl, op)
         if fin.terminal_value.method == "book_value":
             try:
                 probe = compute_tax(tl, layers, ebitda=np.zeros(n), basis=basis,
@@ -474,10 +478,13 @@ def _stage_vintages(case: FinanceCase, tl: Timeline, op: Operating) -> tuple:
 
 
 def _refuse_dated_stage_classes(layers: tuple[TaxLayer, ...], stages: tuple[str, ...]) -> None:
-    """A later stage on a dated depreciation schedule is refused (P5): a bonus
-    share or a declining-balance election is resolved against the case COD or
-    acquisition date, not the stage's (`staged_tax_schedule_not_supported:<asset>`)."""
+    """A later stage on a dated depreciation schedule is refused (P5) when the layers were
+    given by the caller: only the resolver works out a schedule for the stage's own year
+    (`TaxLayer.later`), so a bonus share or a declining-balance election here is the first
+    build's (`staged_tax_schedule_not_supported:<asset>`)."""
     for layer in layers:
+        if layer.later:
+            continue
         for c in layer.depreciation:
             asset, sep, cls = c.name.rpartition(":")
             if sep and asset in stages and (c.bonus > 0 or cls.startswith("db_")):

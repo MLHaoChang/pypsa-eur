@@ -114,6 +114,10 @@ def pack_versions(fin: FinanceInputs | None, *, load_pack=None) -> dict[str, str
         return {fin.tax_pack_id: "not_found"}
 
 
+#: The rule by which a purchase gets its tax schedule; raise it when the rule changes.
+TAX_SCHEDULES_VERSION = 2
+
+
 def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatch: str | None,
                        packs: dict[str, str], solver: dict | None = None,
                        owner_assets: str | None = None, extra_assets: str | None = None,
@@ -159,6 +163,10 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         "owner_assets": owner_assets,
         "extra_assets": extra_assets,
     }
+    if packs:
+        # E5-07: each purchase is written off on the schedule of its own year. A case stored
+        # before has no such part, so it reads out of date on the tax pack's rules.
+        parts["tax_schedules"] = TAX_SCHEDULES_VERSION
     if energization is not None:
         parts["energization"] = energization
     if run_source is not None:

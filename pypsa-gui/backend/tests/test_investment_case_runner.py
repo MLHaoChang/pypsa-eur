@@ -262,7 +262,7 @@ def test_assumptions_digest_moves_with_each_part():
     h0, parts = assumptions_digest(**base)
     # IC G3 (R-4, F-2): `owner_assets` and `extra_assets` are always present (None unstated).
     assert set(parts) == {"finance", "value_flows", "commercial", "solver_config",
-                          "dispatch", "packs", "owner_assets", "extra_assets"}
+                          "dispatch", "packs", "owner_assets", "extra_assets", "tax_schedules"}
     assert parts["owner_assets"] is None and parts["extra_assets"] is None
     assert assumptions_digest(**base)[0] == h0                       # deterministic
     for key, val in (("finance", {"a": 2}), ("dispatch", "d1"), ("packs", {"us_federal": "h2"}),
