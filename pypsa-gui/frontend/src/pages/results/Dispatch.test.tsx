@@ -443,7 +443,8 @@ it('a 500 still toasts and shows the unavailable state (UX 31)', async () => {
     renderPage()
     expect(await screen.findByTestId('dispatch-error')).toBeTruthy()
     expect(screen.getByText(/The dispatch could not be read/)).toBeTruthy()
-    expect(screen.getByText('Not available for this run')).toBeTruthy()
+    expect(screen.getByText('Read failed')).toBeTruthy()
+    expect(screen.queryByText('Not available for this run')).toBeNull()
     expect(vi.mocked(toast.error)).toHaveBeenCalledWith('Internal Server Error', expect.anything())
     expect(screen.queryByText(AC_PF_NOT_RUN)).toBeNull()
   } finally {

@@ -248,6 +248,7 @@ from harness.results import (  # noqa: E402, F401 — moved (issue 08); re-expor
     _ERROR_DETAIL_CAP,
     _coerce_jsonable,
     _truncate_result,
+    frame_result,
     _truncation_marker,
     _apply_turn_tool_result_budget,
     _error_result_content,
@@ -3394,7 +3395,7 @@ def _served_late(tool_use_id, tool_name, served, collector):
     yield (
         "tool_result",
         {"tool_use_id": tool_use_id, "tool_name": tool_name,
-         "result": _truncate_result(served)},
+         "result": frame_result(tool_name, served)},
     )
     collector.append(
         {"type": "tool_result", "tool_use_id": tool_use_id,
@@ -5319,7 +5320,7 @@ def _dispatch_real_tool_call(
         {
             "tool_use_id": tool_use_id,
             "tool_name": tool_name,
-            "result": _truncate_result(result_for_model),
+            "result": frame_result(tool_name, result_for_model),
         },
     )
     if tool_name in _WORKFLOW_STATE_TOOLS:

@@ -81,6 +81,7 @@ import { getWorkflowMenu, postChatGoal, postChatRewind, type ChoiceRequestFrame,
 import { CONTINUATION_MESSAGE, continuationMarker, usePlanContinuation } from '../hooks/usePlanContinuation'
 import type { ContinuationLine } from './AssistantResultCard'
 import { WorkbookDownloadCard } from './workbook/WorkbookChatCard'
+import { LiveFetchResultSlot } from './LiveFetchCards'
 import * as speechOut from '../utils/speechOut'
 import { useUIStore, type UiMode } from '../store/uiStore'
 import type { resultsEvidenceApi } from '../api/resultsEvidence'
@@ -195,6 +196,7 @@ interface ToolPendingFrame {
   repeat_card?: unknown
   workbook_card?: unknown
   step_card?: unknown
+  fetch_card?: unknown
   change_set?: unknown
   open_project?: string | null
   external?: { server: string }
@@ -2512,6 +2514,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           repeat_card: d.repeat_card,
           workbook_card: d.workbook_card,
           step_card: d.step_card,
+          fetch_card: d.fetch_card,
           change_set: d.change_set,
           open_project: d.open_project,
           external: d.external,
@@ -2661,7 +2664,10 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           // offers one status check (AssistantResultCard), never an apply again.
           const sceneUnknown = d.error_kind === SCENE_APPLY_OUTCOME_UNKNOWN
           const outcomeBlock = d._outcome && typeof d._outcome === 'object' ? { _outcome: d._outcome } : undefined
-          const tool_result = sceneUnknown ? { ...outcomeBlock, [SCENE_UNKNOWN_KEY]: true } : outcomeBlock
+          // SCU 05 L4 (UX (58) 9): a refused live lookup gets its card in the result slot.
+          const fetchRefused = d.tool_name === 'live_fetch_tariff' && d.error_kind.startsWith('live_fetch_')
+          const tool_result = sceneUnknown ? { ...outcomeBlock, [SCENE_UNKNOWN_KEY]: true }
+            : fetchRefused ? { ...outcomeBlock, live_fetch_refused: d.error_kind } : outcomeBlock
           const outcome = outcomeBlock && d.tool_name ? toolOutcomeOf(outcomeBlock, d.tool_name) : null
           const why = outcome ? refusalDetail(short, d.error_kind) : null
           // LC-47 (UX C6): a change-set row's reason goes on its row of the receipt.
@@ -2676,13 +2682,15 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
               : sceneUnknown
               ? `✗ ${TOOL_OUTCOME_DENIED_DETAIL_WORDS[SCENE_APPLY_OUTCOME_UNKNOWN]}`
               // pvr 10 (UX #1213): a kind with fixed words never shows its kind or the model's message.
+              : fetchRefused
+              ? '✗ Live lookup refused'
               : Object.prototype.hasOwnProperty.call(TOOL_OUTCOME_DENIED_DETAIL_WORDS, d.error_kind)
               ? `✗ ${d.tool_name ?? '?'} — ${TOOL_OUTCOME_DENIED_DETAIL_WORDS[d.error_kind]}`
               : short
               ? `✗ ${d.tool_name ?? '?'} — ${d.error_kind}: ${short}`
               : `✗ ${d.tool_name ?? '?'} — ${d.error_kind}`,
             tool_use_id: d.tool_use_id, tool_name: d.tool_name,
-            ...(outcome || sceneUnknown ? { tool_result, origin_project: streamProjectRef.current } : {}),
+            ...(outcome || sceneUnknown || fetchRefused ? { tool_result, origin_project: streamProjectRef.current } : {}),
           })
         }
         break
@@ -4053,6 +4061,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                   toolWords={uiMode === 'guided' ? guidedToolPhrase : undefined}
                   onRequest={(text, label) => useChatStore.getState().sendRequest(text, { source: 'assistant-task', ...(label ? { label } : {}) })} />
                 {m.tool_name === 'get_input_workbook' && <WorkbookDownloadCard result={m.tool_result} />}
+                {m.tool_name === 'live_fetch_tariff' && <LiveFetchResultSlot result={m.tool_result} />}
                 <RunEstimateLine toolName={m.tool_name} result={m.tool_result} />
                 {index === lastToolRowIndex.get(m.tool_use_id) && <ToolProgressDetails toolUseId={m.tool_use_id} ui={toolProgressUi} />}
                 {monitorLine && index === monitorRowIndex && (

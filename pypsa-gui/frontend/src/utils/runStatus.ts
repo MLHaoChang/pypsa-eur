@@ -61,6 +61,9 @@ export function runFromJob(job: SolveJob): RunView {
   }
 }
 
+/** A running goal study's words, on the header pill and the status bar. */
+export const STUDY_RUNNING_WORD = 'Running study…'
+
 /** The Guided goal study while it runs; null otherwise. */
 export function runFromStudy(study: EhStudyPayload | null | undefined): RunView | null {
   if (study?.status !== 'running') return null

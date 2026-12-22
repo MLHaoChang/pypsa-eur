@@ -11,6 +11,7 @@ import { CHANGE_SET_NONE_TICKED, ChangeSetRows, changeSetApplyLabel, changeSetOf
 import { SAYS_HEADLINE, EditCardTable, editCardOf, editCardWords } from './EditCard'
 import { SweepCardTable, sweepCardOf } from './SweepCard'
 import { FrontApplyRows } from './FrontApplyRows'
+import { FETCH_CARD_UNAVAILABLE, LiveFetchConfirmBody, fetchCardOf } from './LiveFetchCards'
 import { WorkbookImportCardBody, workbookCardOf } from './workbook/WorkbookChatCard'
 
 // Tools that require an EXTRA typed-confirmation step (Phase 4 polish).
@@ -81,6 +82,7 @@ function guidedConfirmWording(tool: string, tier: string): { header: string; not
 const _str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null)
 const _count = (v: unknown): number | null => (Array.isArray(v) ? v.length : null)
 const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>, openProject: string | null) => string> = {
+  live_fetch_tariff: () => 'Read a published tariff from an official site',
   run_eh_study: (a) => {
     const n = typeof a.budget_solves === 'number' && Number.isFinite(a.budget_solves) ? a.budget_solves : null
     return n != null
@@ -334,6 +336,9 @@ export function ConfirmationCard() {
   const workbook = workbookCardOf(pending?.workbook_card)
   const step = stepCardOf(pending?.step_card)
   const stepUnavailable = (pending?.step_card !== undefined || pending?.tool_name === 'run_investment_sensitivity_step') && !step
+  // SCU 05 L4 (UX (58) 4): a live lookup is approvable only with its whole card.
+  const fetch = fetchCardOf(pending?.fetch_card)
+  const fetchUnavailable = (pending?.fetch_card !== undefined || pending?.tool_name === 'live_fetch_tariff') && !fetch
   // LC-47: a change set's rows, the ones ticked, and a refused decision's line.
   const changeSet = changeSetOf(pending?.change_set)
   // A change-set card without well-formed rows is never approvable: an approval with no ticks means every row.
@@ -350,6 +355,7 @@ export function ConfirmationCard() {
     || ((pending?.workbook_card !== undefined || pending?.tool_name === 'import_input_workbook') && !workbook)
     || (isChangeSet && !changeSet)
     || stepUnavailable
+    || fetchUnavailable
 
   // Reset the typed-confirmation field whenever the pending card changes.
   useEffect(() => { setTypedConfirmation('') }, [pending?.confirmation_token])
@@ -607,6 +613,10 @@ export function ConfirmationCard() {
       {workbook && <WorkbookImportCardBody card={workbook} />}
       {pending.tool_name === 'import_input_workbook' && !workbook && <p role="alert" className="mb-2 text-xs text-warn">
         The preview of this workbook is unavailable. Deny it and ask again.
+      </p>}
+      {fetch && <LiveFetchConfirmBody card={fetch} />}
+      {fetchUnavailable && <p role="alert" className="mb-2 text-xs text-warn" data-testid="live-fetch-card-unavailable">
+        {FETCH_CARD_UNAVAILABLE}
       </p>}
       {stepUnavailable && <p role="alert" className="mb-2 text-xs text-warn">
         The details of this step are unavailable. Deny it and ask again.

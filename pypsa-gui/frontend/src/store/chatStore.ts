@@ -122,6 +122,8 @@ export interface PendingConfirmationCard {
   workbook_card?: unknown
   /** Live-voice 24: one investment-case sensitivity step, in the server's words (services/ic_sensitivity.py). */
   step_card?: unknown
+  /** SCU 05 L4: the live lookup's card (`live_fetch_tool.card`). */
+  fetch_card?: unknown
   /** LC-47: the rows of a change-set card, each with a tick box (components/ChangeSetCard.tsx). */
   change_set?: unknown
   /** `save_project` only: the project the server has open, null when none (harness/confirm.py). */

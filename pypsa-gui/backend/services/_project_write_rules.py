@@ -143,6 +143,8 @@ POST   /api/library_reference/preview  allow declared non-mutating (assistant_ro
 PUT    /api/local-settings/anthropic-key  none desktop settings
 POST   /api/local-settings/reveal-log  none desktop settings
 DELETE /api/market-prices/token  none instance administration
+PUT    /api/market-prices/org-switch  none ENTSO-E fetch switch administration (org admin)
+PUT    /api/market-prices/suspended  none ENTSO-E fetch switch administration, super-admin only
 PUT    /api/market-prices/token  none instance administration
 DELETE /api/mcp  none personal MCP connections
 POST   /api/mcp  none personal MCP connections

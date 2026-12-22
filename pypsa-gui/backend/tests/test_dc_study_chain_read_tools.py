@@ -38,6 +38,7 @@ def uncut(monkeypatch):
     from harness import loop
 
     monkeypatch.setattr(loop, "_truncate_result", lambda result, *a, **k: result)
+    monkeypatch.setattr(loop, "frame_result", lambda tool, result: result)
 
 
 @pytest.fixture
