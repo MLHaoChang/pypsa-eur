@@ -46,3 +46,13 @@ Plan GO, GridSpine gatekeeper, 2026-12-22. Conditions, verbatim:
 Slice 2 (Transformers), early view: agreed. Name three-winding star legs and phase shift, do not approximate them. If leaving a transformer out cuts off part of the campus, the draft says so by name. "Matches its source load flow" needs the loads' own Q and the shunts, so the plan either carries them or states a narrower test that is honest about the difference. Its plan goes to the gatekeeper first.
 
 For all: each condition has a test that fails on master or when its guard is reverted, and the PR body names what is skipped.
+
+Build notes, 2026-12-22. `tests/gridspine/test_campus_draft_lists_all.py` holds the tests, written before any code and NOT RUN yet: check that each fails on master for the right reason, and fix the test where it does not. The producer is untouched. Design they assume:
+
+- `_switched_off(df, name)`: True only for a readable False. pypsa 1.1.2 has `active` on every component except Bus, so "a switched-off connection-point bus" means one that only switched-off branches join: refused by name.
+- A branch is a Line, a Transformer, or a Link with both ends on AC buses. Check `active` first in each loop, before the bus, carrier and rating checks. `_unit_tree` considers active elements only.
+- Import in `campus_hourly`: every active Link port (bus0 and up), Line and Transformer at the bus, plus loads there, minus generators outside `GRID_CARRIERS`, storage units and Stores there. With no branch there, the grid generators' dispatch as today.
+- `_active` returns False for a switched-off element, single- and multi-period.
+- `pcc_tie_open` and `_open_tie_rating` leave out switched-off branches. A branch outside its build window conducts.
+- The balance line reuses `campus_hourly` on the drafted spec: units + import - (p0 + p1) of every active Link and Line between AC buses, the replaced feeder of a DC 14 layout included. Above max(0.1 MW, 0.1 % of the hour's load) it states period, hour and signed MW. A ContractError, a NaN or an unsolved network reads "not checked".
+- Still to write: the backend test through the draft route, the template comparison (YAML, `campus_hourly.csv`, `campus_pcc.csv`), the release note, and the pointer to issue 02 (condition 6).
