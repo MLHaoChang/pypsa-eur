@@ -151,6 +151,7 @@ Loops 1 to 3 are checked. Still open, in this order:
    | Frequency cuts, tuning, cuts | tuning answers "capacity is needed" at 10, 60, 150 and 260 MW, so nothing changes. An order where both act was not found |
    | Frequency cuts, taken back, solve, cuts again | **E8-39**: 327.4 MW instead of 382.9 MW |
    | Control strategy, solve, campus run, again | settles after one round at 60 MVA (weak grid), nothing to change at 300 and 2,000 MVA. Both starts, grid-following and grid-forming, end the same at 60 MVA. One grid transformer: **E8-41** |
+   | Campus purchase, purchase again | the same purchase, 182,368 EUR per year |
    | Campus run stopped before its purchases | **E8-40**: old settings beside the new sizing |
    | Frequency cuts that cannot be met, then a plain solve | **E8-34**: the project stays infeasible |
    | Margin then unserved-energy loop, and the other way round, each kept | Same plan both ways. The second loop leaves the first one's setting in force. The margin loop says so, the unserved-energy loop does not |
@@ -168,10 +169,10 @@ Harness: `harness/e8_adequacy_loops.py` (cases c1, c2, m1, m2, t1, t2, f1) and `
 ### Asked by the coordinator after loops 1 to 3 were checked
 
 - **Inputs of each loop**: done from the code, see "Inputs of each loop" at the end. Not checked: that a typed value survives every round.
-- **The E8-01 pattern** in the margin, Monte Carlo, coupling and frontier loops: a size fixed by switching extendable off, and with it its cost, budget share or outage data. Start with `front_runner._apply_rows` and `sweep.freeze_capacities`.
+- **The E8-01 pattern** in the margin, Monte Carlo, coupling and frontier loops: a size fixed by switching extendable off, and with it its cost, budget share or outage data. `sweep.freeze_capacities` keeps the size extendable, so the cost stays (read). Applying a trade-off design switches it off: E8-30, and the old size stays: E8-28.
 - **ELCC**: done, E8-36.
 - **Small network**: done, see "A 100 kW site" at the end.
-- **Campus loops**: a solve stopped by the limit, infeasible or cancelled in the middle of a loop, and what the loop then reports and keeps.
+- **Campus loops**: infeasible in the middle of the cuts loop: E8-34. Campus run stopped: E8-40. Joint optimisation cancelled: keeps its best point and says "cancelled" (read). Not run: a hub solve stopped by the time limit inside the cuts loop.
 - **Re-run the cases on the builders' heads** when they ask: "Sizing loop fixes" (E8-01 to E8-04) and "Reliability search loops" (E8-06 to E8-10 without E8-05).
 
 ## Asked by the coordinator: old solved sizes in the chain
@@ -271,3 +272,13 @@ Fixed limits searched for by name and by pattern in the services and in `gridspi
 - The solver log calls storage "uneconomic" when no unit exceeds 10 kW.
 - The report prints "none built" below 5 kW.
 - Several result pages print MW with one decimal, so 40 kW reads 0.0. Seen in the code, not counted page by page.
+
+## Not checked
+
+- That a value typed by the user reaches every round unchanged.
+- A hub solve stopped by the time limit inside the frequency-cuts loop.
+- Whether 268.2 MW in E8-39 is the cheapest design; no brute force over battery and schedule together.
+- Frequency cuts and tuning where both change something; no such site was found.
+- Campus purchase, islanded flow and tuning at 100 kW.
+- The debt, IRR, PPA and voltage-collapse stops on a case that does not settle: read only, except the debt loop (1,500 random loans).
+- The parts of the chain feedback loop that are still being built.
