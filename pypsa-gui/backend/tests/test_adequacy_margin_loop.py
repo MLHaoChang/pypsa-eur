@@ -544,6 +544,7 @@ def test_a_voll_free_network_is_accepted(client, install_network, monkeypatch):
     body = _poll(client)
     assert body["status"] in ("met", "budget_exhausted", "unreachable"), body
     assert body["error"] is None, body
+    assert body["network_scope"] == {"grid": [0, 0], "feeders": [0, 0]}
 
 
 def test_myopic_is_allowed_and_only_rolling_is_refused(

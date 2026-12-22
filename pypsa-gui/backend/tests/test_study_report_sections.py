@@ -15,6 +15,7 @@ import json
 import pytest
 
 from services import chat_tools, run_evidence
+from services.adequacy.network_note import without_text
 from services.pypsa_service import PyPSAService
 from tests.oj_grid import NAME, build_oj_grid
 from tests.test_oj01_latest_loadflow_journey import oj_grid  # noqa: F401
@@ -64,7 +65,9 @@ def test_a_study_run_keeps_its_status_route_payload_verbatim(project, client):
     kept = run_evidence.get_run_evidence(run_id, run_evidence.STUDY_SECTION)['data']
     served = client.get('/api/results/mc')
     assert served.status_code == 200, served.text
-    assert json.dumps(kept, sort_keys=True) == json.dumps(served.json(), sort_keys=True)
+    # The route adds what the result leaves out as text; the evidence keeps the facts.
+    assert served.json()['result']['network_note']
+    assert json.dumps(kept, sort_keys=True) == json.dumps(without_text(served.json()), sort_keys=True)
     assert kept['result'] == {'lole_h': 1.5, 'eens_mwh': 3.25}
     assert '_run_evidence' not in kept and 'thread' not in kept
     view = client.get('/api/results/run-view',

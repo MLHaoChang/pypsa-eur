@@ -268,6 +268,7 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
 
     body = _poll(client)
     assert body["status"] == "done", body
+    assert body["result"]["network_scope"] == {"grid": [0, 0], "feeders": [0, 0]}
     assert "thread" not in body
     assert body["error"] is None
     assert isinstance(body.get("started_at"), float)

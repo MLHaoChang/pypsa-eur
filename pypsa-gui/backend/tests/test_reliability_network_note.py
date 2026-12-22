@@ -110,10 +110,16 @@ def test_a_connection_that_is_closed_or_never_fails_is_not_claimed():
     assert nn.run_scope([], feeders=[feeder])["feeders"] == [0, 1]
 
 
-@pytest.mark.parametrize(("extendable", "grid"), [(False, [0, 0]), (True, None)])
-def test_a_loop_claims_nothing_of_a_connection_it_can_still_build(extendable, grid):
+@pytest.mark.parametrize(
+    ("p_nom", "extendable", "grid"),
+    [(0.0, False, [0, 0]), (0.0, True, None), (40.0, True, [1, 1])],
+)
+def test_a_loop_claims_nothing_of_a_connection_it_can_still_build(
+    p_nom, extendable, grid
+):
     n = _net()
-    n.links["p_nom"], n.links["p_nom_extendable"] = 0.0, extendable
+    n.links["p_nom"], n.links["p_nom_extendable"] = p_nom, extendable
+    n.links["p_nom_opt"] = p_nom
     fleet = link_supply.sampled_fleet(n, keep_zero_capacity=True)
     assert fleet.network_scope["grid"] == grid
 
@@ -138,6 +144,21 @@ def test_a_fleet_scope_saved_without_link_models_is_unknown():
     assert nn.scope_of_fleet(None) is None
     assert nn.scope_of_fleet({"mode": "hub_side"}) is None
     assert nn.scope_of_fleet({"mode": "whole_network"}) == _scope()
+
+
+def test_a_stored_common_cause_event_counts():
+    event = {"link": "b", "applied": True, "rate": 0.01}
+    fleet = {"mode": "hub_side", "import_link_models": [_link("b", "firm_block")]}
+    assert nn.scope_of_fleet(fleet)["grid"] == [0, 1]
+    fleet["import_common_mode"] = [event]
+    assert nn.scope_of_fleet(fleet)["grid"] == [1, 1]
+
+
+def test_a_run_without_a_supplying_link_drew_no_branch_outage():
+    import dataclasses
+
+    bare = dataclasses.replace(link_supply.sampled_fleet(_net()), network_scope=None)
+    assert nn.scope_of_inputs(bare) == nn.NO_BRANCH_OUTAGES
 
 
 @pytest.mark.parametrize(("data", "grid"), [((0.01, 12.0), [1, 1]), (None, [0, 1])])

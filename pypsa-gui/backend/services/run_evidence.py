@@ -1303,7 +1303,8 @@ def wire_record(record: dict | None) -> dict | None:
 
 
 # LC-03 slice 2: a study or report run keeps its own section. A study keeps
-# what its status route served when it finished, verbatim (no derived field);
+# what its status route served when it finished, verbatim but for the texts of
+# `network_note` (no derived field);
 # a report run keeps ids and counts only.
 STUDY_SECTION = 'study_result'
 REPORT_SECTION = 'report_output'
