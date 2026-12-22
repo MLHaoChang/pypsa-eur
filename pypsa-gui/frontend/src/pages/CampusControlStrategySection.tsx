@@ -120,7 +120,7 @@ export default function CampusControlStrategySection(
   })
 
   const data = shown ? shown.data ?? undefined : prop.data
-  const stateLine = data ? controlStrategyStateWords(data) : null
+  const stateLine = data ? controlStrategyStateWords(data, guided) : null
   const ready = data?.state === 'ready'
   const poc = ready ? pocWords(data.poc, data.reachable) : null
 
@@ -132,7 +132,7 @@ export default function CampusControlStrategySection(
       {shown?.state === 'unreadable' && (
         <div data-testid="cs-unreadable"><ResultState state="read_failed" reason="The control strategy could not be read. Try again in a moment." /></div>
       )}
-      {stateLine && <p className="text-[12px] text-muted mb-1" data-testid="cs-state">{stateLine}</p>}
+      {stateLine && <p className={`text-[12px] mb-1 ${data?.cause === 'failed' ? 'text-warn' : 'text-muted'}`} data-testid="cs-state">{stateLine}</p>}
       {ready && data.rows.length === 0 && (
         <p className="text-[12px] text-muted mb-1" data-testid="cs-state">
           Nothing to propose: the campus file has no converter.

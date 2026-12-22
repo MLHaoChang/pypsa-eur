@@ -662,6 +662,21 @@ def _strength(run: Path, profile: str, profile_dirs) -> None:
                  call, STRENGTH_ERROR, STRENGTH_META)
 
 
+def islanding_outages(v) -> list:
+    """The islanding outages a strength table cell lists (written as a Python list), else []."""
+    import ast
+
+    if isinstance(v, list):
+        return v
+    if not isinstance(v, str) or not v.strip():
+        return []
+    try:
+        out = ast.literal_eval(v)
+    except (ValueError, SyntaxError):
+        return [v]
+    return list(out) if isinstance(out, (list, tuple)) else [out]
+
+
 def _gc03_results(run: Path, meta_file: str, error_file: str, tables: dict) -> dict | None:
     """A GC-03 screen for ``get_state``: ``{error, verdict: "error"}`` when it could not run, else its meta
     with each of ``tables`` (key -> CSV) read; None for a run from before it was a stage."""

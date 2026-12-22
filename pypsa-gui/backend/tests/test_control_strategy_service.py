@@ -179,18 +179,22 @@ def test_failed_does_not_apply_and_never_run_are_three_answers(hub):
     neither = cst.proposal(hub)
     assert never["state"] == "not_run"
     assert {failed["state"], not_judged["state"], neither["state"]} == {"not_evaluated"}
-    assert failed["reason"] == cst.STRENGTH_FAILED.format(why="no fault level at LV2")
-    assert not_judged["reason"] == cst.STRENGTH_OPEN
-    assert neither["reason"] == cst.STRENGTH_NONE
+    assert never["cause"] is None
+    for prop, cause in (
+        (failed, "failed"),
+        (not_judged, "open_connection"),
+        (neither, "no_results"),
+    ):
+        assert prop["cause"] == cause and prop["reason"] == cst.NO_STRENGTH[cause]
+    assert len(set(cst.NO_STRENGTH.values())) == 3
     assert all(p["rows"] == [] for p in (failed, not_judged, neither))
 
 
-@pytest.mark.parametrize("error", [{}, {"error": ""}, {"error": None}])
-def test_a_failure_without_a_reason_says_so(hub, error):
+@pytest.mark.parametrize("error", [{}, {"error": None}, {"error": "KeyError: 'q'"}])
+def test_a_failure_never_shows_the_exception_text(hub, error):
     _no_table(hub, error=error)
-    assert cst.proposal(hub)["reason"] == cst.STRENGTH_FAILED.format(
-        why="the run gave none"
-    )
+    prop = cst.proposal(hub)
+    assert prop["cause"] == "failed" and prop["reason"] == cst.NO_STRENGTH["failed"]
 
 
 @pytest.mark.parametrize("record", [{"error": FAILED}, {"meta": OPEN}, {}])
@@ -252,6 +256,25 @@ def test_one_connection_takes_the_intact_value_and_names_the_outage(hub):
         cst.LINE_ISLANDED.format(bus=bus, outages="GRID-MV-1", sk=2.5 * mva)
         in prop["ledger"]
     )
+
+
+def test_the_ledger_says_the_settings_are_not_checked_for_island_operation(hub):
+    _run_rows(hub, (2.5 * _installed(hub), None, ["GRID-MV-1"]))
+    (line,) = [x for x in cst.proposal(hub)["ledger"] if "GRID-MV-1" in x]
+    assert "cut off from the grid" in line
+    assert "not checked for island operation" in line
+
+
+def test_a_stage_without_a_named_outage_is_not_covered_by_a_finite_one(hub):
+    """GK point 2: decided per row, before the smallest value is taken. The table is read back from
+    the CSV, where an empty list is the text "[]": it names no outage."""
+    mva = _installed(hub)
+    bus = _run_rows(hub, (4 * mva, 3 * mva, []), (2.5 * mva, None, []))
+    text = (ce.campus_dir(hub) / "run" / ce.cs.STRENGTH_CSV).read_text()
+    assert text.count("[]") == 2
+    prop = cst.proposal(hub)
+    assert prop["state"] == "incomplete" and prop["missing"] == [bus]
+    assert prop["cause"] is None and prop["ledger"] == []
 
 
 def test_two_connections_take_the_worst_outage_as_before(hub):

@@ -1095,8 +1095,9 @@ export interface ControlStrategyPoc {
 /** `GET …/island/control-strategy` (DC 12 slice 12b): the proposal from the last campus run's grid strength. */
 export interface ControlStrategyState {
   state: 'not_run' | 'stale' | 'unknown' | 'not_evaluated' | 'incomplete' | 'ready'
-  /** Why it is not ready; shown as it is when the last run has no grid-strength result (`not_evaluated`). */
   reason: string
+  /** Why the last run has no grid-strength result (state `not_evaluated`), else null. */
+  cause: 'open_connection' | 'failed' | 'no_results' | null
   label: string
   rows: ControlStrategyRow[]
   poc: ControlStrategyPoc | null

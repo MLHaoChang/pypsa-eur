@@ -33,7 +33,7 @@ const row = (over: Partial<ControlStrategyRow>): ControlStrategyRow => ({
   ...over,
 })
 const READY: ControlStrategyState = {
-  state: 'ready', reason: '', label: 'screening; confirm in EMT/RMS',
+  state: 'ready', reason: '', cause: null, label: 'screening; confirm in EMT/RMS',
   rows: [
     row({ unit: 'BESS1' }),
     row({ unit: 'PV1', bus: 'B2', escr_worst: 4.2, band: 'moderate', mode: 'gfl_qu', q_mode: null, q_droop_pct: null,
@@ -47,15 +47,14 @@ const NOT_READY: Record<string, ControlStrategyState> = {
   not_run: { ...READY, state: 'not_run', rows: [], poc: null, reason: 'Run the campus study first: …' },
   stale: { ...READY, state: 'stale', rows: [], poc: null, reason: '…' },
   unknown: { ...READY, state: 'unknown', rows: [], poc: null, reason: '…' },
-  not_evaluated: { ...READY, state: 'not_evaluated', rows: [], poc: null,
-    reason: 'Not available: the grid-strength study failed in the last campus run. Reason: no fault level at LV2.' },
+  not_evaluated: { ...READY, state: 'not_evaluated', rows: [], poc: null, cause: 'failed', reason: '…' },
   incomplete: { ...READY, state: 'incomplete', rows: [], poc: null, missing: ['MV2'], reason: '…' },
 }
 const STATE_TEXT: Record<string, string> = {
   not_run: 'Not yet available: run the campus study first.',
   stale: 'Out of date: the inputs changed after the last run. Run again to see the figures.',
   unknown: 'Not yet available: the last campus run kept no record of its inputs, so run the campus study again.',
-  not_evaluated: 'Not available: the grid-strength study failed in the last campus run. Reason: no fault level at LV2.',
+  not_evaluated: 'Not available: the grid-strength study failed in the last campus run.',
   incomplete: 'Not yet available: the grid-strength study gave no fault level at bus MV2, so their control cannot be proposed.',
 }
 
@@ -91,6 +90,31 @@ describe('CampusControlStrategySection states', () => {
       })
     }
   }
+})
+
+describe('CampusControlStrategySection: the last run has no grid-strength result', () => {
+  it.each([
+    ['open_connection', 'text-muted'], ['failed', 'text-warn'], ['no_results', 'text-muted'],
+  ] as const)('%s is shown in %s', async (cause, colour) => {
+    api.controlStrategy.mockResolvedValue({ ...NOT_READY.not_evaluated, cause })
+    renderSection()
+    expect((await screen.findByTestId('cs-state')).className).toContain(colour)
+  })
+  it.each([['guided', 'Run the grid checks again.'], ['expert', 'Run the campus study again.']] as const)(
+    'no result in %s names that mode\'s own action', async (uiMode, action) => {
+      useUIStore.setState({ uiMode })
+      api.controlStrategy.mockResolvedValue({ ...NOT_READY.not_evaluated, cause: 'no_results' })
+      renderSection()
+      expect((await screen.findByTestId('cs-state')).textContent)
+        .toBe(`Not yet available: the last campus run has no grid-strength results. ${action}`)
+    })
+  it('a state this page does not know is no proposal and never "run the study first"', async () => {
+    api.controlStrategy.mockResolvedValue({ ...READY, state: 'new_state' as never })
+    renderSection()
+    expect((await screen.findByTestId('cs-state')).textContent).toBe('Not available: the state of this proposal could not be read.')
+    expect(screen.queryByTestId('cs-proposal')).toBeNull()
+    expect(screen.queryByTestId('cs-review')).toBeNull()
+  })
 })
 
 describe('CampusControlStrategySection ready', () => {
@@ -316,10 +340,13 @@ describe('Controls block line', () => {
     })
   }
 
-  it('no line when the proposal is not ready', async () => {
+  it.each([
+    ['stale', NOT_READY.stale], ['not_evaluated', NOT_READY.not_evaluated],
+    ['not known to this page', { ...NAMED, state: 'new_state' as never }],
+  ])('no line when the proposal is %s', async (_, data) => {
     _resetDrafts()
     api.island.mockResolvedValue(STATE)
-    api.controlStrategy.mockResolvedValue(NOT_READY.stale)
+    api.controlStrategy.mockResolvedValue(data)
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={qc}><ControlsBlock name="bess_a" /></QueryClientProvider>)
     expect(await screen.findByTestId('controls-block')).toBeTruthy()

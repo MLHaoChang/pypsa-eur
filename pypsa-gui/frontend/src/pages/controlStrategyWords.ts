@@ -139,20 +139,35 @@ function busList(buses: string[]): string {
   return `buses ${buses.slice(0, -1).join(', ')} and ${buses[buses.length - 1]}`
 }
 
+/** Why the last run has no grid-strength result, by the server's `cause`. */
+const NO_STRENGTH_WORDS: Record<NonNullable<ControlStrategyState['cause']>, string> = {
+  open_connection: 'Does not apply: the connection to the grid is normally open, so there is no grid strength to base this control on.',
+  failed: 'Not available: the grid-strength study failed in the last campus run.',
+  no_results: 'Not yet available: the last campus run has no grid-strength results. Run the campus study again.',
+}
+/** Guided names the action as its button does (RunGridChecks). */
+const NO_RESULTS_GUIDED = 'Not yet available: the last campus run has no grid-strength results. Run the grid checks again.'
+const NOT_SHOWN = 'Not available: the state of this proposal could not be read.'
+
 /** The one sentence a non-ready state shows: the precondition or the next action (UX (aa), (ag)). */
-export function controlStrategyStateWords(s: Pick<ControlStrategyState, 'state' | 'missing' | 'reason'>): string | null {
+export function controlStrategyStateWords(
+  s: Pick<ControlStrategyState, 'state' | 'missing' | 'cause'>, guided = false,
+): string | null {
   switch (s.state) {
     case 'not_run': return 'Not yet available: run the campus study first.'
     case 'stale': return 'Out of date: the inputs changed after the last run. Run again to see the figures.'
     case 'unknown':
       return 'Not yet available: the last campus run kept no record of its inputs, so run the campus study again.'
-    // the server's own sentence: the reason the last run recorded (services/control_strategy.py STRENGTH_*)
-    case 'not_evaluated': return s.reason
+    case 'not_evaluated':
+      if (guided && s.cause === 'no_results') return NO_RESULTS_GUIDED
+      return (s.cause && NO_STRENGTH_WORDS[s.cause]) ?? NOT_SHOWN
     case 'incomplete':
       return s.missing.length
         ? `Not yet available: the grid-strength study gave no fault level at ${busList(s.missing)}, so their control cannot be proposed.`
         : 'Not yet available: the grid-strength study left some buses without a fault level, so their control cannot be proposed.'
-    default: return null
+    case 'ready': return null
+    // a state this page does not know: never blank, never "run the study first"
+    default: return NOT_SHOWN
   }
 }
 

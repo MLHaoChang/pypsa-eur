@@ -77,7 +77,7 @@ describe('pocWords', () => {
 describe('controlStrategyStateWords', () => {
   it('one sentence per non-ready state, never "stale" or a code', () => {
     const lines = (['not_run', 'stale', 'unknown', 'incomplete'] as const)
-      .map(state => controlStrategyStateWords({ state, reason: 'engine text', missing: state === 'incomplete' ? ['MV1', 'MV2', 'LV3'] : [] })!)
+      .map(state => controlStrategyStateWords({ state, cause: null, missing: state === 'incomplete' ? ['MV1', 'MV2', 'LV3'] : [] })!)
     expect(lines).toEqual([
       'Not yet available: run the campus study first.',
       'Out of date: the inputs changed after the last run. Run again to see the figures.',
@@ -85,22 +85,28 @@ describe('controlStrategyStateWords', () => {
       'Not yet available: the grid-strength study gave no fault level at buses MV1, MV2 and LV3, so their control cannot be proposed.',
     ])
     for (const l of lines) expect(l).not.toMatch(/stale|incomplete|not_run|unknown/)
-    expect(controlStrategyStateWords({ state: 'incomplete', reason: '', missing: ['MV1'] })).toContain('at bus MV1,')
-    expect(controlStrategyStateWords({ state: 'ready', reason: '', missing: [] })).toBeNull()
+    expect(controlStrategyStateWords({ state: 'incomplete', cause: null, missing: ['MV1'] })).toContain('at bus MV1,')
+    expect(controlStrategyStateWords({ state: 'ready', cause: null, missing: [] })).toBeNull()
   })
-  it('a run without a grid-strength result shows the reason the server sends', () => {
-    const reason = 'Does not apply: the connection to the grid is normally open, so there is no grid strength to set this control by.'
-    expect(controlStrategyStateWords({ state: 'not_evaluated', reason, missing: [] })).toBe(reason)
+  it('a run without a grid-strength result says why, by the cause and never by the text', () => {
+    const at = (cause: 'open_connection' | 'failed' | 'no_results' | null) =>
+      controlStrategyStateWords({ state: 'not_evaluated', cause, missing: [] })
+    expect(at('open_connection')).toBe('Does not apply: the connection to the grid is normally open, so there is no grid strength to base this control on.')
+    expect(at('failed')).toBe('Not available: the grid-strength study failed in the last campus run.')
+    expect(at('no_results')).toBe('Not yet available: the last campus run has no grid-strength results. Run the campus study again.')
+    expect(at(null)).toBe('Not available: the state of this proposal could not be read.')
+    expect(at('new_cause' as never)).toBe('Not available: the state of this proposal could not be read.')
   })
 })
 
 describe('rowForUnit', () => {
-  const base = { state: 'ready' as const, reason: '', label: '', poc: null, escr_eff: {}, reachable: true, ledger: [],
+  const base = { state: 'ready' as const, reason: '', cause: null, label: '', poc: null, escr_eff: {}, reachable: true, ledger: [],
     missing: [], k_gfm_assumed: [] }
   it('matches the project element name, else the campus id, only when ready', () => {
     expect(rowForUnit({ ...base, rows: [row({ unit: 'u1', pypsa_name: 'bess A' })] }, 'bess A')?.unit).toBe('u1')
     expect(rowForUnit({ ...base, rows: [row({ unit: 'bess' })] }, 'bess')?.unit).toBe('bess')
     expect(rowForUnit({ ...base, state: 'stale', rows: [row({ unit: 'bess' })] }, 'bess')).toBeNull()
+    expect(rowForUnit({ ...base, state: 'not_evaluated', cause: 'failed', rows: [row({ unit: 'bess' })] }, 'bess')).toBeNull()
     expect(rowForUnit(undefined, 'bess')).toBeNull()
   })
 })

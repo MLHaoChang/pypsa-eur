@@ -83,7 +83,8 @@ LINE_POC = (
 )
 LINE_ISLANDED = (
     "bus {bus}: the outage of {outages} cuts it off, so its fault level is taken with every "
-    "connection in service ({sk:,.0f} MVA)"
+    "connection in service ({sk:,.0f} MVA); with that outage the bus is cut off from the grid, so "
+    "these settings are not checked for island operation"
 )
 LINE_K_GFM = "unit {unit}: k_gfm_min assumed {k:g} pu (the campus file gives no guaranteed value)"
 LINE_FW_Q = (
@@ -95,16 +96,16 @@ LINE_START = (
     "(assumed); recommend GFM settings to narrow them"
 )
 
-#: Why a finished run has no strength table, one sentence each (state ``not_evaluated``).
-STRENGTH_OPEN = (
-    "Does not apply: the connection to the grid is normally open, so there is no grid strength "
-    "to set this control by."
-)
-STRENGTH_FAILED = "Not available: the grid-strength study failed in the last campus run. Reason: {why}."
-STRENGTH_NONE = (
-    "Not yet available: the last campus run has no grid-strength results. "
-    "Run the campus study again."
-)
+#: Why a finished run has no strength table (state ``not_evaluated``): per ``cause``, one sentence.
+#: The study's own failure text is an exception's, so it is not repeated here: the grid readiness
+#: rows carry it.
+NO_STRENGTH = {
+    "open_connection": "Does not apply: the connection to the grid is normally open, so there is "
+    "no grid strength to base this control on.",
+    "failed": "Not available: the grid-strength study failed in the last campus run.",
+    "no_results": "Not yet available: the last campus run has no grid-strength results. "
+    "Run the campus study again.",
+}
 
 
 def _value(entry):
@@ -139,15 +140,14 @@ def fingerprint(project) -> dict:
 
 
 def _no_strength(run) -> str:
-    """Why the finished run in ``run`` has no strength table, from the record it kept."""
+    """The ``NO_STRENGTH`` cause of the finished run in ``run``, from the record it kept."""
     record = ce._gc03_results(run, ce.STRENGTH_META, ce.STRENGTH_ERROR, {}) or {}
-    if record.get("verdict") == "error":
-        why = record.get("error")
-        why = why.strip().rstrip(".") if isinstance(why, str) else ""
-        return STRENGTH_FAILED.format(why=why or "the run gave none")
-    if record.get("verdict") == ce.STRENGTH_NOT_EVALUATED:
-        return STRENGTH_OPEN
-    return STRENGTH_NONE
+    verdict = record.get("verdict")
+    if verdict == "error":
+        return "failed"
+    return (
+        "open_connection" if verdict == ce.STRENGTH_NOT_EVALUATED else "no_results"
+    )
 
 
 def _strength(run, buses):
@@ -157,8 +157,6 @@ def _strength(run, buses):
     bus off (``lines`` names them). A bus with no row, or with a non-finite or non-positive S_k'' in
     any stage, is missing; ``no_row`` are those with no row."""
     import pandas as pd
-
-    from services.adequacy.grid_readiness import _islanding
 
     table = pd.read_csv(run / ce.cs.STRENGTH_CSV)
     out, missing, no_row, lines = {}, [], set(), []
@@ -172,7 +170,7 @@ def _strength(run, buses):
         for r in rows.to_dict("records"):
             # an older table has neither the intact value nor the outages: the worst case alone
             worst, intact = r["sk_worst_mva"], r.get("sk_intact_mva")
-            names = _islanding(r.get("islanding_outages"))
+            names = ce.islanding_outages(r.get("islanding_outages"))
             if pd.isna(worst) and names:
                 alone.append(intact)
                 outages.update(map(str, names))
@@ -419,16 +417,17 @@ def _rerun(run, units, pcc):
 
 
 def proposal(project) -> dict:
-    """``{state, reason, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed,
-    basis}``. ``state``, the first that holds: ``not_run`` (no campus run), ``unknown`` (the
+    """``{state, reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing,
+    k_gfm_assumed, basis}``. ``state``, the first that holds: ``not_run`` (no campus run), ``unknown`` (the
     run has no manifest, so its freshness cannot be told), ``stale`` (the campus
     file, network, library or profile changed since that run), ``not_evaluated`` (the run has no
-    strength table: ``reason`` is why, from the run's record), ``incomplete`` (a converter bus or
+    strength table: ``cause`` is why, a key of ``NO_STRENGTH``, from the run's record), ``incomplete`` (a converter bus or
     the PoC has no finite worst-case S_k'': ``missing`` names them), or ``ready``."""
     ce.require_capacity_expansion(project)
     out = {
         "state": "not_run",
         "reason": "",
+        "cause": None,
         "label": gcs.LABEL,
         "rows": [],
         "poc": None,
@@ -484,9 +483,10 @@ def proposal(project) -> dict:
         return out
     if not table.is_file():
         try:
-            out.update(state="not_evaluated", reason=_no_strength(run))
+            cause = _no_strength(run)
         except UNREADABLE as exc:
             raise _unreadable(exc) from exc
+        out.update(state="not_evaluated", cause=cause, reason=NO_STRENGTH[cause])
         return out
     try:
         basis = {
