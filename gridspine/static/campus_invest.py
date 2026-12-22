@@ -845,7 +845,7 @@ def _no_candidate(need):
                 f"({t['s_n1']:.1f} MVA with a unit out) in 1 to {MAX_UNITS} units with the margin")
     if need.kind == "reactive":
         if math.isnan(t["cap"]):
-            return "the compensation is not sized: no studied hour has a load flow result"
+            return "the compensation is not sized: no studied hour has a result"
         return (f"no library combination at {t['kv']:g} kV covers {t['cap']:.1f} Mvar capacitive and "
                 f"{t['ind']:.1f} Mvar inductive")
     if need.kind == "cable":

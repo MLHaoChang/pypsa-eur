@@ -9,6 +9,7 @@ the large one out the small one cannot, and the load flow has no solution.
 import dataclasses
 import math
 import re
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -17,7 +18,7 @@ from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_flow as F
 from gridspine.static import campus_invest as I
-from gridspine.static.campus_reactive import ReactiveRequirement
+from gridspine.static.campus_reactive import ReactiveRequirement, size_compensation
 from gridspine.templates.campus_assets import load_asset_library
 from gridspine.templates.grid_codes import load_grid_code
 from tests.gridspine.test_campus import campus_spec, t
@@ -465,22 +466,49 @@ def test_the_compensation_has_no_size_when_no_hour_has_a_solution(loads, where):
     ).all()
 
 
-def test_the_joint_optimisation_ends_when_an_hour_has_no_solution():
-    from gridspine.static.campus_milp import select_assets_milp
+@pytest.mark.parametrize("loads", [(25.0, 5000.0), (25.0,)])
+def test_the_joint_optimisation_ends_when_an_hour_has_no_solution(monkeypatch, loads):
+    from gridspine.static import campus_milp as M
 
     spec = lopsided(63.0)
     for x in spec["campus"]["transformers"].values():
         x["existing"] = True
     hourly = pd.DataFrame(
         [{"unit_id": "DC_LOAD", "period": 2030, "hour": h, "p_mw": -p, "status": 1}
-         for h, p in enumerate((25.0, 5000.0))]
+         for h, p in enumerate(loads)]
     )  # fmt: skip
-    out = select_assets_milp(spec, hourly, hourly[["period", "hour"]], LIBRARY, REQ, PROFILE,
+    if len(loads) == 1:
+        lose_every_trial(monkeypatch)
+        monkeypatch.setattr(
+            M, "solve_cases", lambda *a, **k: {"intact": F._not_converged()}
+        )
+    out = M.select_assets_milp(spec, hourly, hourly[["period", "hour"]], LIBRARY, REQ, PROFILE,
                              F.SizingCriteria(margin=0.0))  # fmt: skip
     assert out["fallback"] is not None
     rows = out["compliance"].set_index("check")["status_with_measures"]
     # the fault level does not come from the load flow
     assert "pass" not in set(rows.drop("switchgear"))
+
+
+@pytest.mark.parametrize(
+    "q0, says",
+    [
+        ([1.0], "Not judged: the reactive correction found no solution in the studied"),
+        ([1.0, None], "The reactive correction found no solution in 1 of 2 hours, so"),
+        ([1.0, math.nan], "the load flow or the reactive correction found no solution"),
+        ([math.nan, None], "The load flow found no solution in 1 of 2 hours, so"),
+    ],
+)
+def test_the_compensation_says_what_has_no_solution(q0, says):
+    """An hour whose correction failed has a load flow; None is an hour that is solved."""
+    results = {
+        (2030, h): SimpleNamespace(
+            converged=q is None, no_supply="", q0_mvar=q or 0.0, q_comp_mvar=0.0
+        )
+        for h, q in enumerate(q0)
+    }
+    size = size_compensation(results)
+    assert size[F.SIZING_REASON].str.contains(says, regex=False).all()
 
 
 def test_the_purchases_do_not_read_a_missing_size_as_zero(monkeypatch):
@@ -491,7 +519,7 @@ def test_the_purchases_do_not_read_a_missing_size_as_zero(monkeypatch):
         lambda *a, **k: dataclasses.replace(need(*a, **k), converged=False),
     )  # fmt: skip
     _, left = purchases(lopsided(63.0), {"DC_LOAD": 25.0})
-    assert "compensation is not sized: no studied hour has a load flow result" in left
+    assert "compensation is not sized: no studied hour has a result" in left
 
 
 def test_nothing_is_bought_when_no_hour_has_a_solution():
