@@ -281,6 +281,21 @@ def test_the_report_lists_every_period():
     assert rows["Period 2035 (worst, gives the verdict)"].endswith(": goal missed")
 
 
+def test_the_report_s_first_table_gives_the_worst_period():
+    """2.92 h/yr against a goal of 3 would read as reached."""
+    from services.reports.evidence import _t_headline
+
+    payload = _late_failure().payload
+    row = next(k for k, _ in _t_headline({}).rows if k.startswith("Expected shortfall"))
+    head = {"mc_lole_h": payload["mc_lole_h"]}
+    assert dict(_t_headline(head, payload).rows)[row] == (
+        "4.38 h/yr in the 2035 period, the worst (2.92 h/yr on average over the plan)"
+    )
+    assert dict(_t_headline(head, {"mc_lole_h": 2.92}).rows)[row] == "2.92 h/yr"
+    odd = {**payload, "worst_stage": {"period": "2099"}}
+    assert "2.92" not in dict(_t_headline(head, odd).rows)[row]
+
+
 def test_the_report_s_interval_is_per_year_like_its_figure():
     """``lole_ci`` holds hours over the whole plan; the row says h/yr."""
     from services.reports.evidence import _t_certification

@@ -451,7 +451,21 @@ def _kv(table_id: str, rows: list[tuple[str, str]], caption: str | None,
                          source_path=source_path)
 
 
-def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
+def _headline_shortfall(headline: dict[str, Any], certification: dict) -> str:
+    """The hours the goal is held against: the worst period's on a staged plan
+    (E4-11), with the average behind it."""
+    average = F.fmt_number(headline.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)
+    read = read_stages(certification)
+    if read is None:
+        return STAGES_UNREADABLE
+    worst = read[1]
+    if worst is None:
+        return average
+    hours = F.fmt_number(worst.get("lole_h_per_year"), unit=FW.unit("expected_shortfall"), digits=2)
+    return f"{hours} in the {worst['period']} period, the worst ({average} on average over the plan)"
+
+
+def _t_headline(headline: dict[str, Any], certification: dict | None = None) -> EvidenceTable:
     tea = headline.get("tea") or {}
     cost = F.fmt_number(headline.get("cost_at_target_eur"), unit="€")
     if cost != F.NOT_ESTABLISHED:
@@ -465,8 +479,7 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
         ("ENS cap (‱ of demand)", F.fmt_number(headline.get("ens_cap_permyriad"), digits=2)),
         ("Achieved ENS (‱ of demand)", F.fmt_number(headline.get("achieved_ens_permyriad"), digits=2)),
         ("Achieved shed hours (h/yr)", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
-        (FW.label("expected_shortfall"),
-         F.fmt_number(headline.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
+        (FW.label("expected_shortfall"), _headline_shortfall(headline, certification or {})),
         ("Cost at target", cost),
         # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
         (FW.name("study_cost_per_mwh"),
@@ -977,16 +990,17 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
             pipeline: dict | None, *, has_eh: bool,
             has_study: bool) -> dict[str, EvidenceTable]:
     out: dict[str, EvidenceTable] = {}
-    if has_eh:
-        out["headline"] = _t_headline(headline)
-        out["completeness"] = _t_completeness(sections)
-    if has_study:
-        out["adequacy_sections"] = _t_adequacy_sections(sections)
 
     def ok(section_id: str) -> dict | None:
         s = sections.get(section_id)
         return s.payload if s is not None and s.status == "ok" and s.payload \
             is not None else None
+
+    if has_eh:
+        out["headline"] = _t_headline(headline, ok("certification"))
+        out["completeness"] = _t_completeness(sections)
+    if has_study:
+        out["adequacy_sections"] = _t_adequacy_sections(sections)
 
     if (p := ok("certification")) is not None:
         out["certification"] = _t_certification(p)

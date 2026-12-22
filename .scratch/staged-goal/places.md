@@ -14,6 +14,7 @@ Rule: a goal in h/yr holds in every period of a staged plan. Paths are under `py
 | Readiness row, `grid_readiness._lole_row` | each period, on the row's own limit | the limit can differ from the study's |
 | Review, `eh_review`; sentence, `verdict_line` | worst period | names it |
 | Report table, `reports/evidence._t_certification` | average, then every period | the average is labelled |
+| Report headline, `reports/evidence._t_headline` | worst period, the average behind it | first table of the report |
 | Guided results, summary, reliability panel, study panel | worst period, and the list | |
 | Run gates | the certification's own verdict | no comparison of their own |
 | Stored passes, `engine_revision` | marked "out of date" with more than one period | revision 4 |
