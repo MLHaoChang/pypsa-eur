@@ -56,6 +56,8 @@ export interface ChatMessage {
   receipt?: AnswerReceipt
   /** Retrying a checked question must not silently become ordinary chat. */
   requiresChecked?: boolean
+  /** The server refused it before a turn began, so it has nothing to rewind. */
+  neverSent?: boolean
   /** What `session_init.assurance` said about this turn's checking: shown as a small mark. */
   turnCheck?: 'checking' | 'unchecked'
   // Replayed from an interrupted turn record: why it ended. Shown under the

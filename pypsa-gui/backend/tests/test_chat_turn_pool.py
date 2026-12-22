@@ -24,7 +24,7 @@ from starlette.testclient import TestClient
 import main
 from harness import loop, turn_pool
 from harness.protocol import LLMEvent
-from services import chat_service, chat_tools
+from services import chat_tools
 from services.pypsa_service import PyPSAService
 
 STREAM = "/api/chat/stream"
@@ -33,10 +33,10 @@ PATIENCE = 20.0
 
 @pytest.fixture(autouse=True)
 def _clean():
-    chat_service._reset_sessions_for_tests()
+    loop._reset_sessions_for_tests()
     assert turn_pool.in_use() == {}
     yield
-    chat_service._reset_sessions_for_tests()
+    loop._reset_sessions_for_tests()
     assert turn_pool.in_use() == {}
 
 
@@ -107,7 +107,7 @@ def many_per_user(monkeypatch):
 def senders():
     pool = ThreadPoolExecutor(max_workers=turn_pool.MAX_TURNS + 10)
     yield pool
-    for session in list(chat_service._SESSIONS.values()):
+    for session in list(loop._SESSIONS.values()):
         session.abort_event.set()
     pool.shutdown(wait=True)
 
@@ -171,7 +171,7 @@ def test_a_waiting_turn_holds_no_database_connection(
     try:
         body = card if waits_for == "card" else {}
         turns = [senders.submit(send, client, n, **body) for n in names]
-        sessions = chat_service._SESSIONS
+        sessions = loop._SESSIONS
 
         def all_wait():
             if waits_for == "model":
@@ -221,7 +221,7 @@ def test_one_users_share_is_not_everybodys(
     assert_refused(send(other_org_client, "theirs-2"), turn_pool.SERVER_FULL)
 
     # Nothing about the refused turns exists.
-    assert not {"mine-3", "theirs-2"} & set(chat_service._SESSIONS)
+    assert not {"mine-3", "theirs-2"} & set(loop._SESSIONS)
     blocked.go.set()
     for t in [*mine, theirs]:
         assert frames(t.result(timeout=PATIENCE))[-1][0] == "session_done"
@@ -271,16 +271,14 @@ def test_stop_and_approval_work_when_the_pool_is_full(
     ]
     carded = senders.submit(send, client, "carded", script=script)
     until(
-        lambda: getattr(
-            chat_service._SESSIONS.get("carded"), "pending_confirmations", None
-        ),
+        lambda: getattr(loop._SESSIONS.get("carded"), "pending_confirmations", None),
         "the card",
     )
     running = senders.submit(send, client, "running")
     until(lambda: blocked.waiting == 1, "the running turn")
     assert_refused(send(client, "third"), turn_pool.SERVER_FULL)
 
-    token = next(iter(chat_service._SESSIONS["carded"].pending_confirmations))
+    token = next(iter(loop._SESSIONS["carded"].pending_confirmations))
     answer = client.post(
         "/api/chat/carded/confirm", json={"token": token, "decision": "approve"}
     )
@@ -288,7 +286,7 @@ def test_stop_and_approval_work_when_the_pool_is_full(
     assert frames(carded.result(timeout=PATIENCE))[-1][0] == "session_done"
 
     assert client.post("/api/chat/running/abort").status_code == 200
-    assert chat_service._SESSIONS["running"].abort_event.is_set()
+    assert loop._SESSIONS["running"].abort_event.is_set()
     blocked.go.set()
     running.result(timeout=PATIENCE)
 
@@ -310,7 +308,7 @@ def test_a_refused_turn_uses_nothing_up(client, monkeypatch):
         continuation, "claim", lambda _s, job: claimed.append(job) or "go on"
     )
     assert send(client, "kept", script=[{"type": "session_done"}]).status_code == 200
-    kept = chat_service._SESSIONS["kept"]
+    kept = loop._SESSIONS["kept"]
     kept.goal = {
         "objective": "o",
         "max_rounds": 5,

@@ -6,8 +6,8 @@ model, a retry, a tool or an approval card. Here a turn takes one place for its
 whole life and steps on a limiter of its own, so a waiting turn holds none of
 the worker threads the server's routes share.
 
-The counts are plain integers under a lock because one process can run more
-than one event loop, and an anyio limiter belongs to a single loop. The
+The places are a plain set because one process can run more than one event
+loop, and an anyio limiter belongs to a single loop. The
 per-turn limiter is therefore made inside the response, on its own loop.
 """
 
@@ -65,8 +65,10 @@ USER_FULL = (
     "your message was not sent. Wait for one to finish or stop it, then try again."
 )
 
-_LOCK = threading.Lock()
-_BY_USER: Counter[str | None] = Counter()
+# Taken only by `take`. Giving a place back must not need it: that can happen
+# in a finalizer, on a thread that is inside `take` at that moment.
+_TAKING = threading.Lock()
+_HELD: set[Place] = set()
 
 
 class NoPlace(Exception):
@@ -77,34 +79,28 @@ class Place:
     """One running turn's place. `release` may be called more than once."""
 
     def __init__(self, user_id: str | None) -> None:
-        self._user_id = user_id
-        self._held = True
+        self.user_id = user_id
 
     def release(self) -> None:
-        with _LOCK:
-            if not self._held:
-                return
-            self._held = False
-            _BY_USER[self._user_id] -= 1
-            if _BY_USER[self._user_id] <= 0:
-                del _BY_USER[self._user_id]
+        _HELD.discard(self)
 
 
 def take(user_id: str | None, *, share: bool = True) -> Place:
     """Take a place for `user_id`, or raise `NoPlace`. `share=False`: no per-user limit."""
-    with _LOCK:
-        if share and _BY_USER[user_id] >= MAX_TURNS_PER_USER:
+    with _TAKING:
+        held = in_use()
+        if share and held[user_id] >= MAX_TURNS_PER_USER:
             raise NoPlace(USER_FULL)
-        if _BY_USER.total() >= MAX_TURNS:
+        if held.total() >= MAX_TURNS:
             raise NoPlace(SERVER_FULL)
-        _BY_USER[user_id] += 1
-    return Place(user_id)
+        place = Place(user_id)
+        _HELD.add(place)
+    return place
 
 
-def in_use() -> dict[str | None, int]:
+def in_use() -> Counter[str | None]:
     """Places held now, per user id."""
-    with _LOCK:
-        return {user: n for user, n in _BY_USER.items() if n}
+    return Counter(place.user_id for place in tuple(_HELD))
 
 
 _DONE = object()

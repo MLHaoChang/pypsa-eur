@@ -1,5 +1,6 @@
 # ruff: noqa
 """stub_openai_endpoint, but the first N replies leave together: burst_stub.py PORT N"""
+
 import itertools, sys, threading, time, types
 
 import smoke.stub_openai_endpoint as stub
@@ -9,7 +10,9 @@ gate, count = threading.Barrier(n), itertools.count()
 
 
 def hold(_seconds):
-    if next(count) % (2 * n) < n:  # each turn asks twice: the tool call, then the closing text
+    if (
+        next(count) % (2 * n) < n
+    ):  # each turn asks twice: the tool call, then the closing text
         gate.wait(60)
 
 

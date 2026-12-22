@@ -721,6 +721,8 @@ type SendOptions = {
   continuation?: PlanContinuation
   /** A plan card's verdict (COP-1 Continue, an envelope decision): the server writes the message. */
   harness?: HarnessTurn
+  /** "Try again" on a refused message: sent as it was, whatever the composer says by now. */
+  resend?: { checked: boolean; voice: boolean }
 }
 
 /**
@@ -3009,7 +3011,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       || useChatStore.getState().streaming || useChatStore.getState().pending != null
       || useChatStore.getState().requestQueue.length > 0)) return
     const requestedChecks = !opts?.continuation && !opts?.harness
-      && (opts?.requiresChecked === true || optedIntoChecks || requiredChecks)
+      && ((opts?.resend ? opts.resend.checked : opts?.requiresChecked === true || optedIntoChecks) || requiredChecks)
     if (requestedChecks && !checksAvailable) {
       setError({ error_kind: 'assurance_unavailable',
         message: 'Answer checks are unavailable. Retry availability, or explicitly turn off checking for a new message.' })
@@ -3034,7 +3036,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     // `input_mode` — always yields false, and the bug is invisible: the
     // request still carries the right mode, because that expression is
     // evaluated before the reset too. Only the SPOKEN answer goes missing.
-    voiceTurnRef.current = opts?.fromCard || opts?.continuation ? false : dictatedRef.current
+    const voice = opts?.resend ? opts.resend.voice
+      : opts?.fromCard || opts?.continuation ? false : dictatedRef.current
+    voiceTurnRef.current = voice
     // Nobody typed a continuation: a muted marker, never a user bubble.
     if (opts?.continuation) appendMessage({ role: 'system', content: continuationMarker(opts.continuation.status) })
     else appendMessage({
@@ -3046,7 +3050,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     })
     // A typed turn is nobody's card request: a denial in it drops nothing.
     if ((!opts?.fromCard || opts.gapFollowup) && !opts?.continuation) useChatStore.getState().setActiveRequest(null)
-    if (!opts?.fromCard && !opts?.continuation) {
+    if (!opts?.fromCard && !opts?.continuation && !opts?.resend) {
       setInput('')
       dictatedRef.current = false
     }
@@ -3101,11 +3105,19 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         }
         if (frame.event === 'error' && frame.data.error_kind === 'chat_server_busy') {
           // Refused before it started: the server knows nothing of this turn.
-          // A checked message stays checked, whatever the switch says by then.
-          refusedSendRef.current = { text, attachIds, opts: requestedChecks ? { ...opts, requiresChecked: true } : opts,
-            messageId: opts?.continuation ? undefined : useChatStore.getState().messages.filter((m) => m.role === 'user').at(-1)?.id }
+          const messageId = opts?.continuation ? undefined
+            : useChatStore.getState().messages.filter((m) => m.role === 'user').at(-1)?.id
+          refusedSendRef.current = { text, attachIds, messageId,
+            opts: { ...opts, resend: { checked: requestedChecks, voice } } }
+          if (messageId) {
+            useChatStore.setState((st) => ({
+              messages: st.messages.map((m) => (m.id === messageId ? { ...m, neverSent: true } : m)) }))
+          }
           // Nothing a card queued behind it may run ahead of it.
-          useChatStore.setState({ requestQueue: [] })
+          if (useChatStore.getState().requestQueue.length > 0) {
+            useChatStore.setState({ requestQueue: [] })
+            toast('The requests waiting behind this message were not sent either.')
+          }
           if (opts?.continuation) {
             useChatStore.setState((st) => ({ messages: st.messages.slice(0, -1) }))
             continuationRefusedRef.current(opts.continuation)
@@ -3376,8 +3388,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     const sid = useChatStore.getState().sessionId
     // A refused message never reached the server: rewinding would drop the turn
     // before it.
-    const refusedId = refusedSendRef.current?.messageId
-    const neverSent = refusedId != null && useChatStore.getState().messages[userIdx]?.id === refusedId
+    const neverSent = useChatStore.getState().messages[userIdx]?.neverSent
     if (sid && !neverSent) {
       try {
         await postChatRewind(sid, 1)
@@ -3469,6 +3480,12 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     }
     if (idx < 0) return
     const question = msgs[idx]
+    if (refused?.opts?.resend?.checked && !checksAvailable) {
+      // Said before the message is taken out of the transcript, so it is not lost.
+      setError({ error_kind: 'assurance_unavailable',
+        message: 'Answer checks are unavailable, so your message was not sent again.' })
+      return
+    }
     if (!await withdrawTurn(idx)) return
     if (refused && refused.messageId === question.id) {
       // Exactly what was refused, a card's or a voice turn's options included.
@@ -3477,7 +3494,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       return
     }
     dispatchSend(question.content, question.attachment_file_ids ?? [], { requiresChecked: question.requiresChecked })
-  }, [withdrawTurn, dispatchSend, continueNow])
+  }, [withdrawTurn, dispatchSend, continueNow, checksAvailable, setError])
 
   // ⌘/Ctrl-J toggles the assistant, and the OPEN path lands the caret in the
   // composer.

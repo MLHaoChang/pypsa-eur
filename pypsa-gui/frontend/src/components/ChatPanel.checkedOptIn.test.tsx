@@ -440,3 +440,54 @@ it('sends a checked message the server had no place for again as a checked one',
   const answer = finish()
   await waitFor(() => expect(screen.getByText(answer)).toBeTruthy())
 })
+
+const refuse = () => {
+  emit('error', { error_kind: 'chat_server_busy', message: 'The assistant is busy.' })
+  emit('session_done', { reason: 'chat_server_busy' })
+}
+
+it('sends a refused dictated, unchecked message again as it was and keeps the draft typed since', async () => {
+  mount()
+  const toggle = await screen.findByRole('checkbox', { name: 'Check answers' }) as HTMLInputElement
+  await waitFor(() => expect(toggle.disabled).toBe(false))
+  act(() => speech.onFinal!('Spoken question'))
+  fireEvent.click(screen.getByTestId('chat-send'))
+  const first = vi.mocked(createChatStream).mock.calls[0][0]
+  expect([first.input_mode, first.assurance]).toEqual(['voice', undefined])
+  refuse()
+
+  fireEvent.click(toggle)
+  fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'A draft' } })
+  fireEvent.click(screen.getByTestId('chat-error-retry'))
+  await waitFor(() => expect(createChatStream).toHaveBeenCalledTimes(2))
+  const again = vi.mocked(createChatStream).mock.calls[1][0]
+  expect([again.message, again.input_mode, again.assurance]).toEqual([first.message, 'voice', undefined])
+  expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('A draft')
+})
+
+it('edits an older refused message without dropping the answered turn before it', async () => {
+  useChatStore.setState({ messages: [
+    { id: 'u1', role: 'user', content: 'first', ts: 1 },
+    { id: 'a1', role: 'assistant', content: 'answer', ts: 2 },
+  ] as never })
+  mount()
+  for (const text of ['second', 'third']) {
+    send(text)
+    refuse()
+  }
+  for (const left of [3, 2]) {
+    fireEvent.click(screen.getAllByRole('button', { name: /edit/i }).at(-1)!)
+    await waitFor(() => expect(useChatStore.getState().messages).toHaveLength(left))
+  }
+  expect(postChatRewind).not.toHaveBeenCalled()
+})
+
+it('keeps a refused checked message when checks have become unavailable', async () => {
+  mount(); await optIn(); send(); refuse()
+  capabilities = { ...capabilities, mode: 'disabled' }
+  await act(async () => { await queryClient.invalidateQueries() })
+  fireEvent.click(screen.getByTestId('chat-error-retry'))
+  await waitFor(() => expect(useChatStore.getState().error?.error_kind).toBe('assurance_unavailable'))
+  expect(createChatStream).toHaveBeenCalledTimes(1)
+  expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['Give me the key results.'])
+})
