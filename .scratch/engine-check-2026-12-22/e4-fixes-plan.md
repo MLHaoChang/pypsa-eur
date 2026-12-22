@@ -43,11 +43,12 @@ Order: PR 1 = E4-02 + E4-03 (GO), PR 2 = E4-01 (GO), PR 3 = E4-04 (send the plan
 - H2. The proof uses the table after G1, its error bound added on the unsafe side.
 - H3. Without a proof, the hours per event must be an upper bound, not a mean.
 - H4. Name the statistical method at 1 and 2 events. At most 5 % wrong certificates over 300 seeds; add a fleet with storage and one with a common cause.
+- H6 (GK A2 (9), 22 December). With few shortfall draws the 95 % range (mean +- 1.96 standard errors) is too narrow: two units, known answer, 300 seeds, about 11 draws with a shortfall, and the true value lay above it in 8 to 11 % of runs instead of 2.5 %. The gamma interval for weighted sums (Fay and Feuer 1997) gave 3.0 to 3.7 %. The plan says whether the certificate's "confident" has the same weakness, with a coverage test over 300 seeds.
 - H5. Words: "no shortfall seen, up to X hours possible"; a proven result says it is proven by the table.
 
 ## State of PR 1 (third session, 22 December)
 
-Gatekeeper: GK A2 (8), session_01G7qCumaEVRe3V5FvdKS6A8. UX: UX (64), session_01G7qCuiSTqehPvM8WzCxDBb.
+Gatekeeper: GK A2 (9), session_01G7qCukdbN2Nh6x9EkoRnRp. UX: UX (64), session_01G7qCuiSTqehPvM8WzCxDBb.
 
 ### Built
 
@@ -84,11 +85,17 @@ Passed on this code: test_adequacy_mc_step_and_rounding, test_reliability_engine
 
 ### To do
 
-1. GK A2 (8)'s answer on following the dispatch inside a step (asked twice on 22 December, second message replaces the first). It has not come.
+1. GK A2 (8) gave GO on 22 December, 11:56 UTC, for following the dispatch inside a step. GK A2 (9), session_01G7qCukdbN2Nh6x9EkoRnRp, replaces it and keeps its conditions. Open conditions:
+   - At least 100 random cases with a fixed seed, two and three stores, efficiencies below 1, against 10-second parts; state the largest difference in LOLE and EUE, and show that it shrinks with shorter parts. The test in the branch has 6 seeds per kind, always three stores on the hub, against 20-second parts. A pocket and a two-area case are there.
+   - A mutant that keeps the order of the step's start goes red (not tried).
+   - A guard against an endless run of changes in `_follow_step`, with its own test. There is none; a review's 20,000 random cases needed at most 15 changes per step.
+   - "The smallest shortfall it can show" (`eh_review.py`, `frontend/src/pages/hubDesign/headline.ts`) must be true on steps other than 1 h: the value is one whole step without supply in one run. Words by UX (64), not asked yet.
+   - Time and memory in the PR body for a 3 h year with three stores, at 500 draws and at the draws cap.
+   - Met by the build, still to be shown in the PR: the outage state holds for the whole step, one store or none is unchanged, 1 h axis bit for bit, "fullest" is stored energy.
 2. `scripts/coord/affected-tests.py --jobs 3` from a separate worktree on the final code (424 files, well over an hour); `test_lc40b_reader_stale` is among them. The 24 files that finished on the older code of this session all passed. `affected-tests.txt` in this branch is still the old one.
 3. `mutants.py` on `mc.py` (153 mutants, about 40 s each), `mc_zonal.py`, `engine_revision.py`, `study_state.py`, on the final code. Survivors so far, on older code: `mc.py` `if not n_sn` (step_clock) and `engine_revision.py` `if n is None` (equivalent: an unreadable network also returns False).
 4. Shots: `shots/shoot.mjs` is written but timed out, no picture yet; find out where (it may be the loaded machine). Needed: MC panel and certification block with the step note, Expert study panel and Guided Results card (light and dark) with the correction.
-5. `scripts/coord/prepush.sh`, then PR 1 with the template; reviews by GK A2 (8), UX (64) and the second pass.
+5. `scripts/coord/prepush.sh`, then PR 1 with the template; reviews by GK A2 (9), UX (64) and the second pass.
 6. Tell the site-types work about the concentrator (below); its author session is closed.
 
 ### Earlier findings that stay
