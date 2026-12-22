@@ -1,0 +1,8 @@
+{"binding_overrides": [
+ {"file": "api/displayedResults.ts", "method": "GET", "url": "/api/results/displayed/island",
+  "routes": [["GET", "/api/campus-electrical/{name}/island"], ["GET", "/api/campus-electrical/{name}/island/report"], ["GET", "/api/campus-electrical/{name}/island/cuts"]],
+  "reason": "the Island tab's source-bound view (A5.2 S6c): the island study, the island report and the cuts of the open hub project, read under one guard from one campus run through the services those routes call, plus one binding with each part's hash and state, the study's date and the campus freshness"},
+ {"file": "api/displayedResults.ts", "method": "GET", "url": "/api/results/displayed/grid_forming",
+  "routes": [["GET", "/api/campus-electrical/{name}/island/gfm-settings"], ["GET", "/api/campus-electrical/{name}/island/control-strategy"]],
+  "reason": "the Grid-forming tab's source-bound view (A5.2 S6c): the grid-forming settings and the control strategy of the open hub project, read under one guard from one campus run through the services those routes call, plus one binding with each part's hash and state"}
+]}

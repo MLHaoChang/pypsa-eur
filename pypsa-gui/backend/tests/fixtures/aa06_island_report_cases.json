@@ -1,0 +1,91 @@
+{
+  "_comment": "AA06 S6c (GK B S5): when the island report shows a result. Read by tests/test_aa06_displayed_s6c.py and frontend ControlStudyTabs.test.tsx. The `inputs` tables are the island data the project carries, not a result.",
+  "cases": [
+    {
+      "name": "only_inputs_tables",
+      "report": {
+        "tables": [
+          {
+            "group": "inputs",
+            "rows": [
+              [
+                "sustained_h",
+                4
+              ]
+            ]
+          },
+          {
+            "group": "inputs",
+            "rows": []
+          }
+        ]
+      },
+      "shown": false
+    },
+    {
+      "name": "empty_report",
+      "report": {
+        "tables": []
+      },
+      "shown": false
+    },
+    {
+      "name": "no_tables_key",
+      "report": {
+        "message": "No island data"
+      },
+      "shown": false
+    },
+    {
+      "name": "one_non_inputs_table",
+      "report": {
+        "tables": [
+          {
+            "group": "inputs",
+            "rows": [
+              [
+                "sustained_h",
+                4
+              ]
+            ]
+          },
+          {
+            "group": "ride_through",
+            "rows": [
+              [
+                "t_s",
+                0.2
+              ]
+            ]
+          }
+        ]
+      },
+      "shown": true
+    },
+    {
+      "name": "a_table_with_no_group",
+      "report": {
+        "tables": [
+          {
+            "rows": [
+              [
+                "sustained_h",
+                4
+              ]
+            ]
+          }
+        ]
+      },
+      "shown": true
+    },
+    {
+      "name": "a_table_not_an_object",
+      "report": {
+        "tables": [
+          "raw"
+        ]
+      },
+      "shown": true
+    }
+  ]
+}

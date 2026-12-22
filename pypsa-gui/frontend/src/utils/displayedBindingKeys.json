@@ -92,12 +92,42 @@
       "view",
       "worksheet_sha256"
     ],
+    "grid_forming": [
+      "control_strategy_sha256",
+      "control_strategy_state",
+      "data_sha256",
+      "gfm_sha256",
+      "gfm_state",
+      "input_sha256",
+      "project_id",
+      "project_name",
+      "scope",
+      "version",
+      "view"
+    ],
     "grid_risk": [
       "data_sha256",
       "input_sha256",
       "project_id",
       "project_name",
       "scope",
+      "version",
+      "view"
+    ],
+    "island": [
+      "cuts_sha256",
+      "cuts_state",
+      "data_sha256",
+      "freshness",
+      "input_sha256",
+      "project_id",
+      "project_name",
+      "report_sha256",
+      "report_state",
+      "scope",
+      "study_at",
+      "study_sha256",
+      "study_state",
       "version",
       "view"
     ],

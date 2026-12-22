@@ -445,6 +445,14 @@ _RUN_CHANGED = {
         "error_kind": "products_run_changed",
         "message": "The results changed while Products was read. Read it again.",
     },
+    "island": {
+        "error_kind": "island_run_changed",
+        "message": "The campus or island study changed while Island was read. Read it again.",
+    },
+    "grid_forming": {
+        "error_kind": "grid_forming_run_changed",
+        "message": "The campus study or its grid-forming settings changed while Grid-forming was read. Read it again.",
+    },
 }
 
 
@@ -621,30 +629,42 @@ def _answered(read, answers: list):
     return kept
 
 
-def _parts_bound(tab: str, reads: dict, states_of=None) -> dict:
+def _parts_bound(
+    tab: str, reads: dict, states_of=None, digest=None, extra=None, gate=True
+) -> dict:
     """Read every part under one guard from one run (409 `<tab>_run_changed`),
     bind each part's hash and state, and answer 204 only when every part is
     "not_run" (GK B E1; never when one is unreadable: GK B S1). The 204 carries
-    the first part's 204 answer, so its results state."""
+    the first part's 204 answer, so its results state.
+
+    `digest` names the run the parts are read from (default: the results run);
+    `extra(parts)` adds binding values read inside the same guard; `gate=False`
+    serves the states even when every part is not run (S6c Grid-forming)."""
     from harness.durable import network_guard
 
+    digest = digest or _run_digest
     answers: list = []
     with network_guard():
-        before = _run_digest()
+        before = digest()
         parts, states = {}, {}
         for part, read in reads.items():
             parts[part], states[part] = _read_part(_answered(read, answers))
         if states_of is not None:
             states_of(parts, states)
-        _same_run(tab, before, _run_digest())
-        if all(state == "not_run" for state in states.values()):
-            # Every view here has a part whose route answers 204 when not run.
-            return _unavailable(answers[0])
+        bound_extra = extra(parts) if extra is not None else {}
+        _same_run(tab, before, digest())
+        if gate and all(state == "not_run" for state in states.values()):
+            # A part whose route answers 204 gives the 204 its results state;
+            # a view whose parts answer "not run" in their payload has none.
+            if answers:
+                return _unavailable(answers[0])
+            return {"status": "unavailable", "results_state": None}
         return _bound(
             tab,
             parts,
             **{f"{k}_sha256": _sha256(v) for k, v in parts.items()},
             **{f"{k}_state": s for k, s in states.items()},
+            **bound_extra,
         )
 
 
@@ -704,12 +724,209 @@ def products_view() -> dict:
     )
 
 
+# ── Island and Grid-forming (A5.2 S6c) ─────────────────────────────────────
+# These tabs read the open hub project's campus files (the campus study, the
+# island study, the grid-forming search), not the results run: each part is
+# the service its `/campus-electrical/{name}/island*` route returns, called as
+# the route calls it. Their routes never answer 204: a part not run is its
+# payload's own "nothing yet" answer, kept and bound (the sections render its
+# words), with its state "not_run".
+
+
+def _campus_project():
+    """The open project, resolved through its ACL; a project that is not a hub
+    is refused exactly as `/island` refuses it (GK B S6)."""
+    from services import campus_electrical_service as ce
+
+    from routers import results
+
+    _project_id, project = results._open_project_read(
+        None, "Open the project and ask again."
+    )
+    ce.require_capacity_expansion(project)
+    return project
+
+
+def _campus_freshness(project) -> str:
+    """The Out of date pill the Island tab wears: the campus state's `stale`,
+    as "stale" / "current", or "unreadable" when the state cannot be read
+    (the tab then wears no pill)."""
+    from services import campus_electrical_service as ce
+
+    try:
+        return "stale" if ce.get_state(project)["stale"] else "current"
+    except Exception:  # noqa: BLE001 — the binding says it could not be read
+        logger.exception("campus state could not be read")
+        return "unreadable"
+
+
+def _campus_files(project) -> list:
+    """The files the island and grid-forming parts read (GK B (111) ask 1):
+
+    - the island study (`ce.get_island`): the island sidecar and the last
+      study's JSON;
+    - the cuts (`cic.get_cuts`): the sidecar, the cuts state file and the
+      run's frequency-cut table;
+    - the island report (`cir.island_report`): `ce.get_island`'s files and the
+      run's static and frequency tables and summaries;
+    - the grid-forming settings (`cit.get_settings`): the run's recommendation
+      and frequency events, the last apply's record and the solver settings;
+    - the control strategy (`cst.proposal`): the run's grid-strength table
+      and manifest, the project's grid-code setting and its published
+      grid-code profiles (GK B (112) ask 2).
+
+    Every run output is a file directly under the campus run folder, and every
+    profile one under the grid-codes folder, so both folders are listed rather
+    than each part's file names."""
+    from services import campus_electrical_service as ce
+    from services import campus_island_cuts as cic
+    from services import campus_island_tuning as cit
+    from services import grid_code_setting, project_registry
+
+    return [
+        *ce._island_paths(project),
+        cic._cuts_path(project),
+        cit._applied_path(project),
+        project_registry.project_dir(project) / "solver_config.json",
+        grid_code_setting._dir(project) / grid_code_setting.GRID_CODE_FILE,
+        *_listed(ce.campus_dir(project) / "run"),
+        *_listed(ce.grid_codes_dir(project)),
+    ]
+
+
+def _listed(folder) -> list:
+    """The files directly in `folder`: none when it is absent, not a folder or
+    removed while listed; the folder itself when it cannot be listed, which
+    the digest then stamps "unreadable" (a folder cannot be read as bytes)."""
+    try:
+        return sorted(p for p in folder.iterdir() if p.is_file())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError:
+        logger.exception("campus folder could not be listed: %s", folder.name)
+        return [folder]
+
+
+def _campus_digest(project):
+    """The campus run these tabs read, as one comparable value (GK B S2): the
+    open project, the campus freshness and each file the parts read
+    (`_campus_files`), by a sha256 of its bytes (None when absent, "unreadable" when it
+    cannot be read)."""
+    from services.pypsa_service import PyPSAService
+
+    def content(path):
+        # Absent (or removed while read) is None, so a removal during the
+        # read moves the digest (409); a file that cannot be read is
+        # "unreadable", which the part reading it reports, never a 500.
+        try:
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+        except FileNotFoundError:
+            return None
+        except OSError:
+            logger.exception("campus file could not be read: %s", path.name)
+            return "unreadable"
+
+    return (
+        str(PyPSAService.get_active_context().project_uuid or ""),
+        _campus_freshness(project),
+        tuple((str(path), content(path)) for path in _campus_files(project)),
+    )
+
+
+def _island_report_shown(report) -> bool:
+    """Whether the island report shows a result: a table outside `inputs` (the
+    island data the project carries, which a template ships, is not one). The
+    case table is `tests/fixtures/aa06_island_report_cases.json` (GK B S5)."""
+    tables = report.get("tables") if isinstance(report, dict) else None
+    return any(
+        not isinstance(t, dict) or t.get("group") != "inputs" for t in tables or []
+    )
+
+
+# Each island part's own test of "something to show"; a payload that fails it
+# is that part's "not run" answer.
+_ISLAND_SHOWN = {
+    "study": lambda p: bool(p.get("study")),
+    "report": _island_report_shown,
+    "cuts": lambda p: any(p.get(k) for k in ("proposed", "applied", "trials")),
+}
+# Grid-forming: the search's and the proposal's own `state`.
+_GRID_FORMING_SHOWN = {
+    "gfm": lambda p: p.get("state") != "not_run",
+    "control_strategy": lambda p: p.get("state") != "not_run",
+}
+
+
+def _payload_states(shown_of):
+    def states_of(parts, states) -> None:
+        for part, shown in shown_of.items():
+            if states[part] == "shown" and not shown(parts[part]):
+                states[part] = "not_run"
+
+    return states_of
+
+
+def island_view() -> dict:
+    """Island renders the island study (`/island`: its date), the island
+    report (`/island/report`) and the cuts (`/island/cuts`), and wears the
+    campus run's Out of date pill. Each part's state is bound, and the study's
+    date and the campus freshness. 204 only when every part is not run (the tab
+    then shows its gate, which reads no result)."""
+    from services import campus_electrical_service as ce
+    from services import campus_island_cuts as cic
+    from services import campus_island_report as cir
+
+    project = _campus_project()
+
+    def extra(parts):
+        study = parts["study"]
+        return {
+            "study_at": study.get("study_at") if isinstance(study, dict) else None,
+            "freshness": _campus_freshness(project),
+        }
+
+    return _parts_bound(
+        "island",
+        {
+            "study": lambda: ce.get_island(project),
+            "report": lambda: cir.island_report(project),
+            "cuts": lambda: cic.get_cuts(project),
+        },
+        states_of=_payload_states(_ISLAND_SHOWN),
+        digest=lambda: _campus_digest(project),
+        extra=extra,
+    )
+
+
+def grid_forming_view() -> dict:
+    """Grid-forming renders the grid-forming settings (`/island/gfm-settings`)
+    and the control strategy (`/island/control-strategy`). Each part's state
+    is bound. Never 204: with nothing run the sections still render their
+    payloads' own words and actions, so those are served and bound."""
+    from services import campus_island_tuning as cit
+    from services import control_strategy as cst
+
+    project = _campus_project()
+    return _parts_bound(
+        "grid_forming",
+        {
+            "gfm": lambda: cit.get_settings(project),
+            "control_strategy": lambda: cst.proposal(project),
+        },
+        states_of=_payload_states(_GRID_FORMING_SHOWN),
+        digest=lambda: _campus_digest(project),
+        gate=False,
+    )
+
+
 VIEWS = {
     "summary": summary_view,
     "lostload": lostload_view,
     "fmea": fmea_view,
     "economics": economics_view,
     "products": products_view,
+    "island": island_view,
+    "grid_forming": grid_forming_view,
     "dispatch": dispatch_view,
     "overview": overview_view,
     "prices": prices_view,
@@ -952,3 +1169,24 @@ def get_displayed_products(
     """The Products tab's process view, LCOH and LCOA, each with its state, and their one binding."""
     _no_source(source)
     return _serve(products_view, actor)
+
+
+@router.get("/island")
+def get_displayed_island(
+    source: str | None = _SOURCE,
+    actor: User = Depends(require_user),
+):
+    """The Island tab's island study, report and cuts, each with its state, the study's date and the campus
+    freshness, and their one binding."""
+    _no_source(source)
+    return _serve(island_view, actor)
+
+
+@router.get("/grid_forming")
+def get_displayed_grid_forming(
+    source: str | None = _SOURCE,
+    actor: User = Depends(require_user),
+):
+    """The Grid-forming tab's settings and control strategy, each with its state, and their one binding."""
+    _no_source(source)
+    return _serve(grid_forming_view, actor)

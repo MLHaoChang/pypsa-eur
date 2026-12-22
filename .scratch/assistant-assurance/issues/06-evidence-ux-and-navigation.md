@@ -3,7 +3,7 @@
 
 # P5: evidence navigation and honest process UI
 
-Status: ready-for-agent; slices S1–S5 merged by 2026-11-27 (#2027, #2029, #2032, #2035, #2045, #2046, #2050), S6a (#2987) and S6b (Economics, Products) since; the scope still open is named under "Close-out (2026-11-27)" and filed as issues 28–31
+Status: ready-for-agent; slices S1–S5 merged by 2026-11-27 (#2027, #2029, #2032, #2035, #2045, #2046, #2050), S6a (#2987), S6b (#3004, Economics, Products) and S6c (Island, Grid-forming) since; the scope still open is named under "Close-out (2026-11-27)" and filed as issues 28–31
 Progress: Evidence card, CSRF-bound /ui-ack and the Load flow join shipped; per-family displayed-data proof, browser journeys for every mapped view, the real stage trail and accessibility journeys remain
 Type: task
 Blocked by: 04 (only for the A5.4 failure/retry trail; 03 and 05 are done); live-voice issues 03/06 for exact historical UI
@@ -131,6 +131,20 @@ Still `browser_mounted_view` after S6a: economics and products (bound in S6b, be
 - **Products.** Three parts, the process view (only the route's own no-data answer is "not run", GK B E2), the LCOH and the LCOA. 204 only when all three are not run; every part unreadable is served with its states.
 - **Words.** A `get_results` read of `asset_economics` or `lcoh` names that Economics part; a `get_process_view` read names only Products' process view. No read claims Products' LCOH or LCOA.
 - **Run changed.** `economics_run_changed`, `products_run_changed` (409), including a same-input network copy swapped in mid-read.
-Still `browser_mounted_view`: the campus and GridSpine study-run tabs, and Investment, asset and reports. Exports stays unbound (below).
+Still `browser_mounted_view`: the campus and GridSpine study-run tabs (Island and Grid-forming are bound in S6c, below), and Investment, asset and reports. Exports stays unbound (below).
+
+**S6c (2026-12-21, branch `claude/aa06-s6c-control-tabs`).** Island and Grid-forming, the Control study tabs, now ACK as `browser_displayed_data`. Each view is in `routers/results_displayed.py` (`island_view`, `grid_forming_view`), with its adapter in `harness/displayed_adapters.py`. The tests are in `tests/test_aa06_displayed_s6c.py`. These tabs read the open hub project's campus files, not the results run, so each view guards with its own campus digest: the open project, the island study's file, the campus run's manifest, the campus freshness and the grid-forming recommendation's file. The routes never answer 204, so a part that is not run keeps its own "nothing yet" payload and is bound with the state `not_run`. Island answers 204 only when all three parts are not run. Grid-forming never answers 204: its sections still render the not-run words and actions.
+
+The plan GO came from GK B (110) on 2026-12-21, with these conditions:
+- **S1 (204 gate).** Each part gets a case where it is the only part not `not_run`: Island has three parts (study, report, cuts), Grid-forming two (gfm, control strategy).
+- **S2 (run changed).** Each component of the digest gets its own case: project_id, study_at, the campus run/fingerprint, freshness and gfm recommended_at. The view answers 409 `island_run_changed` / `grid_forming_run_changed`. A cut applied or taken back after display refuses the ACK. So does an ACK from another open project.
+- **S3.** A shown part is never shown as "not run": when any part is shown, the tab renders every section under its binding mark.
+- **S4.** An unreadable part says "could not be read" under its own section. There is one case per part in both the backend and Vitest.
+- **S5.** "The report shows a result" is pinned by one case table, `tests/fixtures/aa06_island_report_cases.json`, read by both suites. The tab no longer computes it; it follows `report_state`.
+- **S6.** A project that is not a hub gets exactly `/island`'s own answer from the real route (409 `campus_wrong_project_kind`).
+- **S7.** Each chat read names only its own part. `campus_island_config` names the island study. `campus_island_gfm_settings` names gfm, and its ref drops only `job`. Nothing claims the report, the cuts or the control strategy. MOUNTED stays on investment until investment is bound. The key table is checked both ways.
+- **S8.** Before merge: parity, inventory and the control matrix; the error-kind manifest; disposition, acl, write-surface lock and golden coverage; the adapter, S6a and S6b suites; and mutants on the new code.
+
+Still `browser_mounted_view` after S6c: Grid code and Electrical design (S6d), then Investment, asset, bill and contracts, and reports.
 
 **Exports (S9).** It renders no result figure, so there is nothing to attest and it has no `RESULT_VIEWS` entry. It shows only format choices and file names, plus two non-result numbers: the export's elapsed seconds while it prepares (`ExportsTab.tsx:192`) and, for the results workbook, the run's start date and time (`layout/sidebar/ResultsWorkbookPicker.tsx:70`, `WorkbookRunNote`). GK B (109) ruled in S9 (option 1): neither number is a result figure, so Exports stays unbound and is N/A in S6b. If Exports later renders a figure read from a result route, it needs a binding.

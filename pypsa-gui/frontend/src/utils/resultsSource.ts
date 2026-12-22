@@ -58,6 +58,14 @@ export interface ResultsSourceBinding {
   lcoh_state?: PartState
   process_view_state?: PartState
   lcoa_state?: PartState
+  /** A5.2 S6c: Island and Grid-forming part states, the island study's date and the campus freshness. */
+  study_state?: PartState
+  report_state?: PartState
+  cuts_state?: PartState
+  gfm_state?: PartState
+  control_strategy_state?: PartState
+  study_at?: string | null
+  freshness?: 'current' | 'stale' | 'unreadable'
   run_id?: string
   section?: string | null
   baseline_run_id?: string | null

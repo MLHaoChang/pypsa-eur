@@ -4,7 +4,8 @@
 import { client } from './client'
 import { resultsApi, type ResultSource, type TSRange } from './simulation'
 import type { GridRiskProduction } from './types'
-import type { ResultsSourceBinding } from '../utils/resultsSource'
+import type { campusApi } from './campusElectrical'
+import type { PartState, ResultsSourceBinding } from '../utils/resultsSource'
 
 export interface Displayed<T> {
   status: 'ok'
@@ -90,6 +91,28 @@ export interface ProductsParts {
   lcoa: Part<typeof resultsApi.getLcoa> | null
 }
 
+/** Island's island study, report and cuts of the open hub project (A5.2 S6c). A part not run is its route's own
+ *  "nothing yet" payload, kept; null only where its source could not be read: the binding's `<part>_state` says
+ *  which, and the binding also carries `study_at` and `freshness` (the Out of date pill). */
+export interface IslandParts {
+  study: Part<typeof campusApi.island> | null
+  report: Part<typeof campusApi.islandReport> | null
+  cuts: Part<typeof campusApi.islandCuts> | null
+}
+
+/** Grid-forming's settings and control strategy (A5.2 S6c); as IslandParts. */
+export interface GridFormingParts {
+  gfm: Part<typeof campusApi.gfmSettings> | null
+  control_strategy: Part<typeof campusApi.controlStrategy> | null
+}
+
+/** One bound part handed to the section that renders it (A5.2 S6c): the section renders `data` and skips its own
+ *  fetch; `unreadable` says so under the section, never as "not run". */
+export interface ShownPart<T> {
+  data: T | null
+  state: PartState
+}
+
 const windowParams = (range?: TSRange) => (range ? { from: range.from, to: range.to } : {})
 
 const bound = <T>(r: { status: number; data: Displayed<T> }) => (r.status === 204 || !r.data ? null : r.data)
@@ -123,6 +146,12 @@ export const displayedResultsApi = {
   economics: () => client.get<Displayed<EconomicsParts>>('/results/displayed/economics').then(bound),
   /** Products' process view, LCOH and LCOA, each with its state, read together (A5.2 S6b). */
   products: () => client.get<Displayed<ProductsParts>>('/results/displayed/products').then(bound),
+  /** Island's study, report and cuts, each with its state, read together (A5.2 S6c). The tab says a
+   *  refusal itself (a project that is not a hub, a campus run that moved), so no toast. */
+  island: () => client.get<Displayed<IslandParts>>('/results/displayed/island', { skipErrorToast: true }).then(bound),
+  /** Grid-forming's settings and control strategy, each with its state, read together (A5.2 S6c). */
+  gridForming: () => client.get<Displayed<GridFormingParts>>('/results/displayed/grid_forming',
+    { skipErrorToast: true }).then(bound),
   /** The storage units' LP dispatch over one window (A5.2 S3b). */
   storage: (range?: TSRange) => client.get<Displayed<NonNullable<Awaited<ReturnType<typeof resultsApi.getStorageDispatchResults>>>>>(
     '/results/displayed/storage', range ? { params: windowParams(range) } : undefined).then(bound),

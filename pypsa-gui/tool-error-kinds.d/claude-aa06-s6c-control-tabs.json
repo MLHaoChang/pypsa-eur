@@ -1,0 +1,12 @@
+{
+  "kinds": {
+    "island_run_changed": {
+      "surface": "inline",
+      "why": "GET /api/results/displayed/island refuses with 409 when the campus run it reads (the open project, the island study's file, the campus run's manifest, the campus freshness, the grid-forming recommendation's file) changed between its island study, report and cuts reads, so it never binds two runs' figures as one (assistant assurance 06, A5.2 S6c); the tab reads the view again, and the assistant reads again before naming a figure."
+    },
+    "grid_forming_run_changed": {
+      "surface": "inline",
+      "why": "GET /api/results/displayed/grid_forming refuses with 409 when the campus run changed between its grid-forming settings and control strategy reads (assistant assurance 06, A5.2 S6c); the tab reads the view again, and the assistant reads again before naming a figure."
+    }
+  }
+}

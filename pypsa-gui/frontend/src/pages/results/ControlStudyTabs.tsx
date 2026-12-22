@@ -6,20 +6,20 @@
 // study); the cuts' loop too. The load-smoothing screen stays in the grid-readiness scorecard
 // (RLR-527), so the island tab links to it and copies nothing.
 import { useQuery } from '@tanstack/react-query'
-import { campusApi, errorText, isOtherKind } from '../../api/campusElectrical'
+import { errorText, isOtherKind } from '../../api/campusElectrical'
+import { displayedResultsApi, type Displayed } from '../../api/displayedResults'
 import { inScope } from '../../api/flow'
 import { useUIStore } from '../../store/uiStore'
 import { openPanel } from './openPanel'
 import { showGridReadiness, showResultsTab } from '../../layout/flowNavigation'
 import { Btn, PageSection } from '../../components/PageKit'
 import EmptyState from '../../components/EmptyState'
-import { StatePill } from '../../components/ResultState'
+import ResultState, { StatePill } from '../../components/ResultState'
 import { ScopeGate } from '../../components/flowScope/ScopeGate'
 import { useFlowScope } from '../../components/flowScope/useFlowScope'
-import { CAMPUS_KEY } from '../CampusElectricalPanel'
-import { ISLAND_KEY, ISLAND_REPORT_KEY, IslandReportView } from '../CampusIslandSection'
+import { ISLAND_REPORT_KEY, IslandReportView } from '../CampusIslandSection'
 import CampusIslandCutsSection from '../CampusIslandCutsSection'
-import CampusIslandGfmSection from '../CampusIslandGfmSection'
+import CampusIslandGfmSection, { GFM_KEY } from '../CampusIslandGfmSection'
 import CampusControlStrategySection from '../CampusControlStrategySection'
 
 /** Next from the Control results (§3.3 A): Reliability when it is in scope, else Hand-off. */
@@ -58,29 +58,51 @@ function Provenance({ at, stale, testId }: { at: string | null | undefined; stal
   )
 }
 
+/** The campus routes refuse a project that is not a hub with this kind (409); any other refusal, a campus run
+ *  that moved while the view was read among them, is said as it is. */
+const isWrongKind = (e: unknown) => isOtherKind(e)
+  && (e as { response?: { data?: { detail?: { error_kind?: string } } } }).response?.data?.detail?.error_kind
+    === 'campus_wrong_project_kind'
+
+/** A bound part whose source could not be read: said under its own section, never as "not run" (A5.2 S6c). */
+function Unreadable({ testId, children }: { testId: string; children: string }) {
+  return <div data-testid={testId}><ResultState state="unavailable" reason={children} /></div>
+}
+
+/** The tab's bound view (A5.2 S6c): what it renders and the binding its root wears. */
+const mark = (tab: string, d: Displayed<unknown>) => ({
+  'data-result-tab': tab, 'data-result-binding': JSON.stringify(d.binding),
+})
+
 export function IslandTab() {
   const name = useUIStore(s => s.currentProject)
-  const island = useQuery({ queryKey: ISLAND_KEY(name ?? ''), queryFn: () => campusApi.island(name!), retry: false, enabled: !!name })
-  const report = useQuery({ queryKey: ISLAND_REPORT_KEY(name ?? ''), queryFn: () => campusApi.islandReport(name!), retry: false, enabled: !!name })
-  const campus = useQuery({ queryKey: CAMPUS_KEY(name ?? ''), queryFn: () => campusApi.state(name!), retry: false, enabled: !!name })
+  // Under the report's key, so the cuts and the control strategy refresh it when they change the island study.
+  const view = useQuery({ queryKey: [...ISLAND_REPORT_KEY(name ?? ''), 'displayed'], queryFn: displayedResultsApi.island,
+    retry: false, enabled: !!name })
   if (!name) return <div className="p-4"><EmptyState testId="control-tab-state" title="No project open">{NO_PROJECT}</EmptyState></div>
-  if (island.isError) {
-    return <div className="p-4">{isOtherKind(island.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(island.error)}</Note>}</div>
+  if (view.isError) {
+    return <div className="p-4">{isWrongKind(view.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(view.error)}</Note>}</div>
   }
-  if (island.isPending || report.isPending) return <div className="p-4"><Note>Loading…</Note></div>
-  // The report's `inputs` tables are the island data the project carries (a template ships it),
-  // not a result: only a study, or a table of the island hours, is something to show.
-  const has = !!island.data?.study || (report.data?.tables ?? []).some(t => t.group !== 'inputs')
+  if (view.isPending) return <div className="p-4"><Note>Loading…</Note></div>
+  // 204: no study, no table of the island hours (the report's `inputs` tables are the island data the project
+  // carries, not a result) and no cuts. Any part shown or unreadable is served and shown, never this gate.
+  const displayed = view.data
+  const b = displayed?.binding
   return (
-    <div className="space-y-3 p-4 h-full overflow-y-auto" data-testid="island-tab">
-      {has ? (
+    <div className="space-y-3 p-4 h-full overflow-y-auto" data-testid="island-tab" {...(displayed ? mark('island', displayed) : {})}>
+      {displayed && b ? (
         <>
-          <Provenance at={island.data?.study_at} stale={campus.data?.stale === true} testId="island-from" />
+          {b.study_state === 'unreadable'
+            ? <Unreadable testId="island-study-unreadable">The island study could not be read. Try again in a moment.</Unreadable>
+            : <Provenance at={b.study_at} stale={b.freshness === 'stale'} testId="island-from" />}
           <PageSection title="Island & ride-through" hint="Ride-through, the instant of islanding, and the cost of island capability">
-            <IslandReportView report={report.data} />
+            {b.report_state === 'unreadable'
+              ? <Unreadable testId="island-report-unreadable">The island report could not be read. Try again in a moment.</Unreadable>
+              : <IslandReportView report={displayed.data.report ?? undefined} />}
           </PageSection>
           <PageSection title="Frequency cuts" hint="Proposed by the last campus run">
-            <CampusIslandCutsSection name={name} mode="read" />
+            <CampusIslandCutsSection name={name} mode="read"
+              shown={{ data: displayed.data.cuts, state: b.cuts_state ?? 'unreadable' }} />
             <div className="mt-2"><Btn data-testid="island-cuts-open"
               onClick={() => openPanel('scenarios', 'campusStudy')}>Apply or take back cuts in Grid study ›</Btn></div>
           </PageSection>
@@ -125,22 +147,31 @@ function NoIslandResults({ children }: { children: React.ReactNode }) {
 
 export function GridFormingTab() {
   const name = useUIStore(s => s.currentProject)
-  const gfm = useQuery({ queryKey: ['campusElectrical', 'gfmSettings', name ?? ''], queryFn: () => campusApi.gfmSettings(name!),
+  // Under the settings' key, so a search, an apply or a control-strategy apply refreshes it.
+  const view = useQuery({ queryKey: [...GFM_KEY(name ?? ''), 'displayed'], queryFn: displayedResultsApi.gridForming,
     retry: false, enabled: !!name })
   if (!name) return <div className="p-4"><EmptyState testId="control-tab-state" title="No project open">{NO_PROJECT}</EmptyState></div>
-  if (gfm.isError) {
-    return <div className="p-4">{isOtherKind(gfm.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(gfm.error)}</Note>}</div>
+  if (view.isError) {
+    return <div className="p-4">{isWrongKind(view.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(view.error)}</Note>}</div>
   }
-  if (gfm.isPending) return <div className="p-4"><Note>Loading…</Note></div>
+  if (view.isPending) return <div className="p-4"><Note>Loading…</Note></div>
+  // Never 204: with nothing run, the sections say so in their own words, with their actions.
+  const displayed = view.data
+  if (!displayed) {
+    return <div className="p-4"><Unreadable testId="control-tab-state">The grid-forming results could not be read. Try again in a moment.</Unreadable></div>
+  }
+  const b = displayed.binding
+  const gfm = displayed.data.gfm
   return (
-    <div className="space-y-3 p-4 h-full overflow-y-auto" data-testid="grid-forming-tab">
+    <div className="space-y-3 p-4 h-full overflow-y-auto" data-testid="grid-forming-tab" {...mark('grid_forming', displayed)}>
       {/* the section below wears the one Out of date pill, with its reason */}
-      {gfm.data.recommendation && (
-        <Provenance at={gfm.data.recommended_at} stale={false} testId="grid-forming-from" />
+      {gfm?.recommendation && (
+        <Provenance at={gfm.recommended_at} stale={false} testId="grid-forming-from" />
       )}
       <p className="text-[11px] text-muted" data-testid="grid-forming-label">Heuristic screening, not a certificate.</p>
-      <CampusControlStrategySection name={name} />
-      <CampusIslandGfmSection name={name} />
+      <CampusControlStrategySection name={name}
+        shown={{ data: displayed.data.control_strategy, state: b.control_strategy_state ?? 'unreadable' }} />
+      <CampusIslandGfmSection name={name} shown={{ data: gfm, state: b.gfm_state ?? 'unreadable' }} />
       <ControlNext />
     </div>
   )
