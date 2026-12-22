@@ -21,8 +21,10 @@ from tests.gridspine.test_loading_both_ends import _branch_set, _connection, _we
 
 
 def _limit_of_one_line(p, q, km=80.0, z=0.06 + 0.35j, c_nf=10.0, kv=110.0):
-    """The largest multiple of p + jq (MVA) that one line from a stiff source carries, and the voltage there (pu):
-    the discriminant of V^4 + (2(RP + XQ) - E^2) V^2 + |Z|^2 |S|^2 = 0, with the line's end charging in E and Z."""
+    """
+    The largest multiple of p + jq (MVA) that one line from a stiff source carries, and the voltage there (pu):
+    the discriminant of V^4 + (2(RP + XQ) - E^2) V^2 + |Z|^2 |S|^2 = 0, with the line's end charging in E and Z.
+    """
     y = 2j * math.pi * 50 * c_nf * 1e-9 * km / 2
     zl = z * km
     e, zt = kv / (1 + y * zl), zl / (1 + y * zl)
