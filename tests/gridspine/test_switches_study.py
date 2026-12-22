@@ -13,7 +13,11 @@ import yaml
 
 from gridspine.drivers import campus_study as cs
 from gridspine.ingest.campus import build_campus
-from gridspine.ranking.campus import campus_metrics, select_campus_hours
+from gridspine.ranking.campus import (
+    _downstream,
+    campus_metrics,
+    select_campus_hours,
+)
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import SWITCH_READERS
@@ -24,6 +28,7 @@ from gridspine.static.switches import switched_over
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_switches_campus import (
     beside,
+    coupler,
     interlocks_only,
     transfer_campus,
     two_bars,
@@ -251,6 +256,16 @@ def test_the_rating_of_a_board_without_any_fault_level_says_why(tmp_path):
     assert "calculated switch position" not in chosen.at["A", "governing"]
 
 
+def test_a_board_whose_name_is_a_number_keeps_its_fault_level_in_the_ratings(tmp_path):
+    spec = yaml.safe_load(
+        yaml.safe_dump(rated(mill("A"))).replace("PUMP_BOARD", "'21'")
+    )
+    run, *_ = study(tmp_path, spec, {0: {}})
+    chosen = cs.rate_campus(run)["switchgear"].set_index("bus")
+    assert chosen.at["21", "ikss_ka"] > 0
+    assert "no fault level" not in chosen.at["21", "governing"]
+
+
 def test_a_rating_from_some_positions_only_carries_a_flag(tmp_path, monkeypatch):
     run, *_ = study(tmp_path, rated(mill("A")), {0: {}})
     flags = cs.rate_campus(run)["switchgear"]["flag"]
@@ -363,6 +378,27 @@ def test_a_transformer_that_no_switch_stands_in_for_is_not_named():
     assert switched_over(build_campus(spec, SIZE)) == ["TA", "TB"]
 
 
+def test_a_board_that_is_never_fed_in_normal_operation_names_no_transformer():
+    spec = mill("A")
+    c = spec["campus"]
+    c["switches"]["BC"]["normal_position"] = "closed"
+    c["buses"]["SPARE"] = {"vn_kv": 10.0}
+    c["switches"]["SC"] = coupler(from_bus="A", to_bus="SPARE")
+    assert switched_over(build_campus(spec, SIZE)) == []
+
+
+def test_a_transformer_with_a_closed_switch_beside_it_cuts_nothing_off():
+    spec = mill("A")
+    c = spec["campus"]
+    c["buses"]["REG"] = {"vn_kv": 10.0}
+    c["transformers"]["TR"] = {**c["transformers"]["TA"], "hv_bus": "A", "lv_bus": "REG"}  # fmt: skip
+    c["switches"]["BY"] = coupler(from_bus="A", to_bus="REG")
+    assert _downstream(spec)[0]["TR"] == {"REG"}
+    c["switches"]["BY"]["normal_position"] = "closed"
+    cut, supplied = _downstream(spec)
+    assert "TR" not in cut and "REG" in supplied and cut["TA"] >= {"A", "REG"}
+
+
 def fault(name, **over):
     return {"switch": name, "ikss_max_ka": 10.0, "ip_max_ka": 25.0, "basis": "bus", "utilisation": 0.5,
             "rated_ka": 20.0, "rating_source": "assumed", "adequate": True, "moved": "{}", "out": None,
@@ -410,6 +446,24 @@ def test_an_hour_counts_once_however_many_of_its_cases_have_no_supply():
     assert len(cases) == 3 and all(f.no_supply for f in cases.values())
     why = F.size_transformers({(2030, 0): cases}, campus)[F.SIZING_REASON]
     assert why.str.startswith("No result in 1 of the 1 studied hours.").all()
+
+
+def test_an_outage_that_cuts_the_supply_is_not_one_without_a_solution():
+    spec = mill("A")
+    spec["campus"]["switches"]["BC"]["normal_position"] = "closed"
+    campus = build_campus(spec, SIZE)
+    intact = F.HourFlow(
+        True,
+        *(math.nan,) * 3,
+        pd.DataFrame(
+            {"trafo": ["TA", "TB"], "s_mva": [1.0, 1.0], "loading_pct": [2.0, 2.0]}
+        ),
+        pd.DataFrame(),
+    )
+    for why, hours in (("", 1), ("No supply: “PUMPS”", 0)):
+        cases = {"intact": intact, "N-1:TA": F._not_converged(no_supply=why)}
+        row = F.size_transformers({(2030, 0): cases}, campus).iloc[0]
+        assert row["unconverged_hours"] == hours and not row["adequate"]
 
 
 def test_a_switch_that_fails_stands_before_those_not_judged():

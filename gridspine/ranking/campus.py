@@ -123,7 +123,8 @@ def _downstream(campus_spec):
     groups = {}
     for name, tr in (c.get("transformers") or {}).items():
         key = frozenset((node[str(tr["hv_bus"])], node[str(tr["lv_bus"])]))
-        groups.setdefault(key, []).append(str(name))
+        if len(key) == 2:                             # one with a closed switch beside it cuts nothing off
+            groups.setdefault(key, []).append(str(name))
     edges = [ends for cb in (c.get("cables") or {}).values()
              if len(ends := frozenset((node[str(cb["from_bus"])], node[str(cb["to_bus"])]))) == 2]
 

@@ -191,24 +191,28 @@ def test_a_position_that_needs_a_transformer_out_counts_with_that_transformer_ou
     assert (judged["adequate"], judged["out"]) == (False, "TA")
 
 
-def test_figures_of_two_positions_are_judged_like_each_position(monkeypatch):
-    """The highest Ik'' and the highest peak may come from two positions."""
+@pytest.mark.parametrize("peak, judged", [(12.0, {"BC": "closed"}), (10.5, {})])
+def test_figures_of_two_positions_are_judged_like_each_position(
+    monkeypatch, peak, judged
+):
+    """
+    The highest Ik'' and the highest peak may come from two positions; the
+    one that uses more of a rating is judged.
+    """
     real = CS.campus_fault_levels
 
     def fake(campus, installed, **kw):
         found = real(campus, installed, **kw)
         closed = bool(campus.net.switch["closed"].iloc[0])
         found[["ikss_max_ka", "ip_max_ka"]] = (
-            (10.0, 10.0 * F * 1.2) if closed else (11.0, 11.0)
+            (10.0, peak * F) if closed else (11.0, 11.0)
         )
         return found
 
     monkeypatch.setattr(CS, "campus_fault_levels", fake)
     row = bus(levels(boards()))
-    assert tuple(row[["ikss_max_ka", "ip_max_ka"]]) == (11.0, 12.0 * F)
-    assert json.loads(row["moved"]) == {
-        "BC": "closed"
-    }  # the peak uses more of a rating than Ik''
+    assert tuple(row[["ikss_max_ka", "ip_max_ka"]]) == (11.0, peak * F)
+    assert json.loads(row["moved"]) == judged
 
 
 def test_a_bus_counts_only_where_it_has_supply(monkeypatch):
@@ -379,6 +383,20 @@ def test_beside_another_closed_way_the_full_fault_current_counts(make):
     assert (row["basis"], row["adequate"]) == ("share_unknown", False)
     assert row["ikss_max_ka"] == pytest.approx(full, rel=1e-9)
     assert json.loads(row["moved"]) == {}
+
+
+def test_no_share_is_read_beside_another_closed_way_even_when_it_adds_up(monkeypatch):
+    real = sc.calc_sc
+
+    def adds_up(net, **kw):
+        real(net, **kw)
+        if kw.get("branch_results"):
+            net.res_switch_sc["ikss_ka"] = float(net.res_bus_sc["ikss_ka"].iloc[1]) / 2
+            net.res_switch_sc["ip_ka"] = 1.0
+
+    monkeypatch.setattr(CS.sc, "calc_sc", adds_up)
+    assert CS._shares(_campus(boards(normal="closed")), set())
+    assert CS._shares(_campus(second_coupler()), set()) == {}
 
 
 def test_two_switches_in_series_carry_the_same():

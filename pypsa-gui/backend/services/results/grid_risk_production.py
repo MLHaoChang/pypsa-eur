@@ -78,7 +78,7 @@ class CampusRun:
     stale: bool = False
     out_of_date: tuple[str, ...] = ()
     stamp: dict = field(default_factory=dict)
-    needs: tuple = CAMPUS_RUN
+    needs: tuple = field(default_factory=lambda: CAMPUS_RUN)
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
