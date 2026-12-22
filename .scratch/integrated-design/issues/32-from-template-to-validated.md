@@ -3,7 +3,7 @@
 
 # 32 A full year in the templates, and what else stands before "Validated"
 
-Status: needs-info; plan first, builder session_01G7qCukHGVUFSaoJMnTKovM. The run itself needs 11
+Status: plan OK by the planning lead with the changes below (plan `.scratch/template-year/plan.md` on `claude/template-year` @77cbade0), next GK A2; builder session_01G7qCukHGVUFSaoJMnTKovM. The run itself needs 11
 Size: M for the plan and the first template, S for each further one
 Review: GK A2; UX for the words; the owner sees changed sizes before a merge
 Blocked by: - for the plan and the builders; REAL-RATE-1 on master before any table of sizes
@@ -42,3 +42,13 @@ Failure data are issue 30, for all rows.
 - 52 copies of one week, given as 8,760 hours, are recognised and refuse the word.
 - A site with constant load and nothing that depends on weather or price: the week does not refuse it.
 - One changed hour in the year changes the fingerprint and marks the result out of date.
+
+## Planning lead on the plan, 22 December
+
+1. **Approach and six slices: yes.** Slices 1 and 2 may start after GK A2's OK.
+2. **A weekly load shape would refuse the word by the plan's own rule.** Loads written from the app's shapes "on the 2024 calendar" are 52 equal weeks unless something changes over the year. And one holiday would then hide 51 copied weeks. So: (a) GK A2 rules when a series counts as repeated, by the share of equal weeks and not by "all or none"; (b) each shipped load carries a seasonal course with its source, or the template says it does not get the word. The user cannot declare it away (VALIDATED-1).
+3. **`TimeBasis`:** #3098 stays as it is, since P0 never gives the word. Slice 1 adds the field for the repeated series, optional, agreed with P0 (6). It must be on master before the final run (11) can say "Validated".
+4. **Run time:** the full year is solved for the baseline and to confirm the chosen design, not in every round and not per set. Budget to plan with: at most six staged full-year solves in 24 h. If the confirmation needs a larger design, that solve counts too. Measure one staged solve alone on 4 cores as well.
+5. **Weather licence, solved:** NASA POWER is CC BY 4.0 by its entry in the AWS open data registry (https://registry.opendata.aws/nasa-power/, read 22 December): "no restrictions on the use, access, and/or download", with the request to cite. Name source, licence and date beside the series. Second source with a clear licence: Deutscher Wetterdienst, CC BY 4.0 (https://opendata.dwd.de/climate_environment/CDC/Terms_of_use.pdf), stations in Germany.
+6. **The same weather year stands in every period** of a staged site: say so beside the figures. "One weather year" goes to GK A2 and UX for the fixed list beside the word.
+7. The repair check in slice 1 touches the files of #3101 and #3111: build it on them.
