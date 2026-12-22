@@ -517,10 +517,10 @@ def test_e6_opens_on_the_residual_with_the_shifted_dispatch():
     # shifted to 9 of 10 MW, the genset has 1 MW left for a 2 MW residual: the shift matters
     res = F.e6_planned([gen(p0=5.0, ramp_mw_per_s=1.0)], 4.0, residual_mw=2.0, t_end=2.0)
     assert res.ramp_s == pytest.approx(4.0, abs=1e-6) and res.p0["G"] == pytest.approx(9.0)
-    by_hand = F.simulate([gen(p0=9.0, ramp_mw_per_s=1.0)], F.step(2.0), t_end=2.0)
-    unshifted = F.simulate([gen(p0=5.0, ramp_mw_per_s=1.0)], F.step(2.0), t_end=2.0)
+    by_hand, unshifted = (F.settled_run(us, lambda t, h, us=us: F.simulate(us, F.step(2.0), t_end=t, dt=h), 2.0) for us in (  # noqa: B023
+        [gen(p0=9.0, ramp_mw_per_s=1.0)], [gen(p0=5.0, ramp_mw_per_s=1.0)]))
     assert np.allclose(res.trace.df, by_hand.df, atol=1e-12)
-    assert not np.allclose(by_hand.df, unshifted.df, atol=1e-3)
+    assert abs(by_hand.df[-1] - unshifted.df[-1]) > 1e-3
 
 
 def test_e6_counts_a_frequency_watt_unit_at_its_ramp():
@@ -581,7 +581,7 @@ def ups_campus(transfers=True, scenarios=("seamless", "ups_bridged", "planned"),
 
 def ups_campus_spec(transfers=True, scenarios=("seamless", "ups_bridged", "planned"), walk_in=15.0, f_trip=None):
     s = spec()
-    s["campus"]["units"]["UPS1"] = {"kind": "ups", "bus": "MV2", "p_mw": t(8.0), "e_mwh": t(2.0), "s_mva": t(9.0),
+    s["campus"]["units"]["UPS1"] = {"kind": "ups", "bus": "MV2", "p_mw": t(25.0), "e_mwh": t(2.0), "s_mva": t(27.0),
                                     "island": {**ups(), "walk_in_s": t(walk_in), "it_load": ["DC_LOAD"],
                                                "transfers_on_islanding": transfers}}
     if f_trip:
@@ -768,7 +768,8 @@ def test_the_study_reports_the_gfm_energy_until_the_cold_genset_joins():
     st = F.campus_frequency_study(camp, hourly(gen=(0.0, 0.0)), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
     b = st.bridge.set_index("unit").loc["BESS1"]
     units = F.units_from_campus(camp, ups_rows(gen=0.0), cold={"GEN1"})
-    tr = F.e1_islanding(units, st.losses["dp_ac_mw"].iloc[0], t_end=20.0)
+    dp = st.losses["dp_ac_mw"].iloc[0]
+    tr = F.settled_run(units, lambda t, h: F.e1_islanding(units, dp, t_end=t, dt=h), 20.0)
     sel = tr.t <= 15.0 + 1e-12
     p = 0.0 + tr.dp["BESS1"][sel]
     assert b["join_s"] == 15.0 and b["until_s"] == 15.0
