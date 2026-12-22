@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import collections
 import contextvars
 import json
@@ -8,6 +7,7 @@ import pathlib
 import logging
 import queue
 import threading
+import time
 from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any
@@ -88,6 +88,12 @@ class BufferedLogQueue:
             for dq in subs_snapshot:
                 dq.append(text)
         self._queue.put(item)
+        # The streams read as subscribers, so nothing may be emptying this.
+        while self._queue.qsize() > self.SUBSCRIBER_MAXLEN:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
 
     # `logging.handlers.QueueHandler.enqueue` calls `put_nowait`, NOT `put`.
     # Without this the whole root-logger -> SSE bridge was dead: every record
@@ -163,6 +169,7 @@ from deps import optional_user
 from models.schemas import SolverConfigSchema
 from services import solve_snapshot as _solve_snapshot
 from services.dispatch_status import dispatch_status as _dispatch_status
+from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
 from services.solver_service import (
     SolverConfig,
@@ -2176,103 +2183,59 @@ def get_log_history():
 @router.get("/log_stream")
 async def log_stream(request: Request):
     """
-    Server-Sent Events stream of solver log lines.
+    Server-Sent Events stream of the open project's solver log
+    (`services.log_stream.log_events`).
 
-    Disconnect handling: each loop iteration polls
-    ``await request.is_disconnected()`` before pulling from the queue. When
-    the client closes the SSE (browser tab close, navigation away, network
-    drop past the auto-reconnect window), the generator returns within one
-    queue-poll interval (~0.5 s). Without this check the generator kept
-    running until the worker pushed ``None`` to the queue — on a multi-hour
-    solve that meant one executor thread per disconnected client was stuck
-    in ``q.get(timeout=0.5)`` for the entire remaining duration, blocking
-    the default thread pool and eventually starving other endpoints that
-    use ``run_in_executor`` (e.g. the undo-snapshot middleware's
-    ``asyncio.to_thread(_push_undo_snapshot)`` call).
+    The run and its project are the ones open when the stream starts, whatever
+    the session opens later.
     """
+    ctx = PyPSAService.get_active_context()
+    with ctx.solver_state_lock:
+        q = ctx.solver_state.get("log_queue")
+
+    def run_state() -> dict | None:
+        """This run's state, or None once another run has replaced it."""
+        with ctx.solver_state_lock:
+            state = dict(ctx.solver_state)
+        return state if state.get("log_queue") is q else None
+
+    dead_since: float | None = None
+
+    def has_ended() -> bool:
+        nonlocal dead_since
+        state = run_state()
+        if state is None or state["status"] != "running":
+            return True
+        # A worker that died before it wrote its outcome never will.
+        thread = state.get("thread")
+        if thread is None or thread.is_alive():
+            dead_since = None
+            return False
+        dead_since = dead_since or time.monotonic()
+        return time.monotonic() - dead_since > 2.0
+
+    def done() -> str | None:
+        s = run_state()
+        if s is None:
+            return None  # the other run's outcome is not this one's
+        payload = json.dumps({
+            "status": s["status"],
+            "objective": s["objective"],
+            "solve_time": s["solve_time"],
+            "condition": s["condition"],
+            # Actionable failure card (None on success/abort) so the
+            # frontend can show "why it failed + what to try" and
+            # auto-open the Issues panel the moment the solve ends.
+            "failure": s.get("last_failure"),
+        })
+        return f"event: done\ndata: {payload}\n\n"
+
     async def generate():
-        q = _state.get("log_queue")
         if q is None:
             yield "data: No simulation running\n\n"
             return
-
-        # Replay history before going live. Late-connecting clients (post-
-        # reload, post-blip auto-reconnect) get every line emitted so far —
-        # avoids the "log empty after refresh" UX bug where the in-memory
-        # Zustand store starts fresh but the backend run is still in flight.
-        # The same line CAN show up once via history + once via live drain
-        # if it was queued between snapshot and drain; the frontend de-dupes
-        # by tracking the last-seen tail of the history.
-        if isinstance(q, BufferedLogQueue):
-            for line in q.history():
-                # Bail early if the client disconnected mid-history-replay
-                # (e.g. clicked away before the dump completed).
-                if await request.is_disconnected():
-                    return
-                safe = str(line).replace("\n", " ").replace("\r", "")
-                yield f"data: {safe}\n\n"
-
-        loop = asyncio.get_event_loop()
-
-        while True:
-            # Check disconnect FIRST — cheaper than queuing another
-            # executor call we'd immediately drop. The check is sub-
-            # millisecond on the asyncio side (just inspects the ASGI
-            # message buffer).
-            if await request.is_disconnected():
-                # Client gone — don't emit `done` (nobody to receive it).
-                # The worker thread keeps producing lines into the queue;
-                # they age out via BufferedLogQueue's bounded ring.
-                return
-            try:
-                msg = await loop.run_in_executor(
-                    None, lambda: q.get(timeout=0.5)
-                )
-            except Exception:
-                if _state["status"] not in ("running",):
-                    break
-                continue
-
-            if msg is None:
-                # Results-delivery race: `run_simulation` queues this sentinel
-                # from its `finally` BEFORE the worker / queue-dispatcher writes
-                # the final lifecycle status (completed/failed/aborted) + the
-                # objective. Snapshotting right now can therefore read a
-                # mid-transition `status="running"`, which the frontend's `done`
-                # handler would mis-map to "failed" on a SUCCESSFUL solve. Wait
-                # briefly (≤2s, cheap 50ms polls) for the status to go terminal
-                # so the `done` payload carries the TRUE outcome + objective.
-                # The worker sets it within ~ms of returning, so this almost
-                # always exits on the first poll; the cap bounds a worker that
-                # died mid-finalise (then "running" → "failed" is acceptable).
-                deadline = loop.time() + 2.0
-                while loop.time() < deadline:
-                    if _state_snapshot()["status"] != "running":
-                        break
-                    # Honour a mid-wait client disconnect (matches the loop's
-                    # disconnect-first discipline) — no point waiting to emit a
-                    # `done` nobody will read.
-                    if await request.is_disconnected():
-                        return
-                    await asyncio.sleep(0.05)
-                # Atomic snapshot of the lifecycle triple for the SSE
-                # `done` event — same consistency reason as /status.
-                s = _state_snapshot()
-                payload = json.dumps({
-                    "status": s["status"],
-                    "objective": s["objective"],
-                    "solve_time": s["solve_time"],
-                    "condition": s["condition"],
-                    # Actionable failure card (None on success/abort) so the
-                    # frontend can show "why it failed + what to try" and
-                    # auto-open the Issues panel the moment the solve ends.
-                    "failure": s.get("last_failure"),
-                })
-                yield f"event: done\ndata: {payload}\n\n"
-                break
-
-            safe = str(msg).replace("\n", " ").replace("\r", "")
-            yield f"data: {safe}\n\n"
+        async for frame in log_events(request, q, has_ended=has_ended, done=done):
+            yield frame
 
     return StreamingResponse(
         generate(),

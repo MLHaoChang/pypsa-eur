@@ -25,7 +25,6 @@ different boundaries they use and why they differ.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import uuid
 
@@ -39,6 +38,7 @@ from db.models import User
 from db.session import get_db
 from deps import optional_user
 from services import project_acl, project_write_gate
+from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
 from services.solve_queue import _TERMINAL, CHAINED_KINDS, KIND_SOLVE, _row_epoch, solve_queue
 
@@ -441,12 +441,6 @@ def _persisted_public_or_none(parsed: uuid.UUID) -> dict | None:
     return _persisted_job_public(row) if row is not None else None
 
 
-def _sse_line(text: object) -> str:
-    """One SSE `data:` frame. Newlines would terminate the frame early."""
-    safe = str(text).replace("\n", " ").replace("\r", "")
-    return f"data: {safe}\n\n"
-
-
 def _done_event(job_id: uuid.UUID) -> str:
     """The `event: done` SSE frame carrying a job's current/terminal snapshot."""
     job = solve_queue.get_job(job_id) or _persisted_public_or_none(job_id) or {}
@@ -514,43 +508,20 @@ async def job_log_stream(
     user: User | None = Depends(optional_user),
 ):
     """
-    Server-Sent Events for ONE job's log.
+    Server-Sent Events for ONE job's log (`services.log_stream.log_events`).
 
-    Reads through `BufferedLogQueue.subscribe()`, not `get()`. The legacy `get()`
-    consumer is DESTRUCTIVE — it pops — so draining the same queue here would
-    race `/api/simulation/log_stream` for the foreground's lines and each would
-    see half of them. The fanout deque is exactly the side channel that exists
-    for a second consumer, and it never observes the `None` close sentinel.
-
-    SUBSCRIBE BEFORE REPLAY. `history()` snapshots under a lock and returns a
-    copy; `subscribe()` only sees lines `put()` AFTER it runs. A line landing
-    in the gap between the two belongs to neither and is silently lost — and
-    that gap is not microseconds: every `yield` in the replay loop suspends
-    this generator while Starlette writes the frame to the socket, so with a
-    full 5000-line history and a slow consumer the gap is the wall-clock time
-    to write 5000 frames. Subscribing first trades that gap for an occasional
-    DUPLICATE at the seam (a line already in `history()` may also arrive again
-    via the live deque) — the correct direction: the legacy
-    `/api/simulation/log_stream` documents the same choice already
-    (`routers/simulation.py:912-914`, duplicate-prone rather than gap-prone).
-    That duplicate window is tiny by comparison — `subscribe()` and
-    `history()` are adjacent statements with no I/O between them, so at most
-    one line can land in it — and harmless regardless of size: every consumer
-    (`SolveQueuePanel.tsx`'s `JobLogPanel`) renders lines as plain strings
-    into a `<pre>`, not React-keyed and not de-duplicated, so a repeated line
-    is just a repeated row.
-
-    Termination is therefore the job's own status, not a sentinel: stop once
-    the job is terminal AND the deque has drained, then emit `done`. A job
-    cleared out of the queue entirely (`clear_finished` ran mid-stream) reads
-    back as `get_job() is None` — also treated as terminal, or the loop would
-    poll forever for a status that can no longer arrive.
+    The end is the job's own status. A job cleared out of the queue
+    (`clear_finished` ran mid-stream) has ended too.
     """
     from services import project_registry
 
     project_registry.require_user(user)
     _visible_job_or_404(db, user, job_id)
     parsed = _parse_job_id(job_id)
+
+    def has_ended() -> bool:
+        snapshot = solve_queue.get_job(parsed)
+        return not snapshot or snapshot.get("status") in _TERMINAL
 
     async def generate():
         q = solve_queue.get_log_queue(parsed)
@@ -564,42 +535,13 @@ async def job_log_stream(
             yield "data: No log for this job\n\n"
             yield _done_event(parsed)
             return
-
-        sub_id, dq = q.subscribe()
-        try:
-            for line in q.history():
-                if await request.is_disconnected():
-                    return
-                yield _sse_line(line)
-
-            while True:
-                if await request.is_disconnected():
-                    return
-                drained = False
-                while dq:
-                    drained = True
-                    yield _sse_line(dq.popleft())
-                if drained:
-                    continue
-                snapshot = solve_queue.get_job(parsed) or {}
-                if not snapshot or snapshot.get("status") in _TERMINAL:
-                    # The producer's guarantee is "put lines, then flip status":
-                    # by the time `status` reads as terminal, every line the
-                    # solve emitted has already been queued. But there is a GIL
-                    # switch point between the `while dq` drain above and this
-                    # status read, wide enough for that final `put()` to land
-                    # in it — so drain once more before stopping, or the tail
-                    # (often the `[PHASE] Failed: ...` / `TRACEBACK: ...` lines)
-                    # is silently dropped.
-                    while dq:
-                        yield _sse_line(dq.popleft())
-                    break
-                await asyncio.sleep(0.25)
-        finally:
-            # A closed browser tab would otherwise leak the deque + dict entry.
-            q.unsubscribe(sub_id)
-
-        yield _done_event(parsed)
+        async for frame in log_events(
+            request,
+            q,
+            has_ended=has_ended,
+            done=lambda: _done_event(parsed),
+        ):
+            yield frame
 
     return StreamingResponse(
         generate(),
