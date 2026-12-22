@@ -71,3 +71,5 @@ Issues marked "subagent" in their Evidence were reproduced by a review subagent'
 - Reactive capability, voltage control, harmonics and TRGC figures; EMT upload and judge through the app; EMT sheets (open PRs #3038, #3039).
 - Fault levels, minimum case; N-1 rows (a subagent matched 60 random rows to pandapower).
 - A multi-period network with a switched-off branch.
+
+Issues 04-06, 23 and 24 are in the files of PR #3061.
