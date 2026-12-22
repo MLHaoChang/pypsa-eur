@@ -64,6 +64,12 @@ describe('frontModel', () => {
     }
   })
 
+  it('names the feeders the shortfalls leave out before anything else (E4-13)', () => {
+    const base = degenerateRecord()
+    const feeders_note = 'The shortfalls here leave out the outages of “t1”.'
+    expect(frontNotices({ ...base, result: { ...base.result!, feeders_note } })).toEqual([feeders_note, DEGENERATE_TEXT])
+  })
+
   it('puts the maintenance note a run saw in plain words, never the raw sentence (DC 72 2d)', () => {
     const base = degenerateRecord()
     const withNote = (note: string) => ({ ...base, result: { ...base.result!, maintenance_note: note } })

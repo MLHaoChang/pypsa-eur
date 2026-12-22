@@ -244,6 +244,8 @@ export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): stri
   const res = record.result
   if (!res) return []
   const out: string[] = []
+  // First: it changes how every shortfall below reads.
+  if (res.feeders_note) out.push(res.feeders_note)
   const d = res.degenerate
   // DC COH 11: Guided reads its own words, falling back to `text` on a record without them.
   const lead = mode === 'guided' ? (d?.text_guided ?? d?.text) : d?.text

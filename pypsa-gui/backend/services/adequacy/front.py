@@ -660,6 +660,22 @@ def _mc_point(
         return None, f"MC result unreadable: {exc}"
 
 
+def _feeders_note(n) -> dict:
+    """``{"feeders_note": …}``: the feeders whose outages no point's shortfall
+    counts (E4-23); ``{}`` with none."""
+    from services.adequacy.link_supply import loop_scope
+    from services.adequacy.scope_statements import front_feeders_text
+
+    try:
+        scope = loop_scope(n, keep_zero_capacity=True)
+    except Exception:  # noqa: BLE001  each point then says why it has no shortfall
+        logger.exception("front: the feeders could not be read")
+        return {}
+    names = [r["name"] for r in scope.critical_feeders if not r.get("no_load")]
+    names += [f["name"] for f in scope.uncounted_feeds if f["has_rate"]]
+    return {"feeders_note": front_feeders_text(sorted(set(names)))} if names else {}
+
+
 def _mc_record(res: dict, cov_target: float) -> dict:
     lole, eue = _finite(res["lole_hours"]), _finite(res["eue_mwh"])
     if lole is None or eue is None:
@@ -1163,6 +1179,7 @@ def run_front_study(
         "currency_assumed": currency_assumed,
         "reference_co2_t_per_yr": None,
         "warning": non_convexity_warning(base, cfg),
+        **_feeders_note(base),
         "aborted": False,
     }
     try:

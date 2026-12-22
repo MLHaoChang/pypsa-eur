@@ -620,7 +620,8 @@ def start_margin_loop(
         metrics = site_shortfall.sample(
             site, draws=draws, seed=seed, max_draws=draws, stop_event=None
         )
-        metrics = {**metrics, "withheld": site_shortfall.withheld(site, metrics, target)}
+        metrics = {**metrics, "withheld": site_shortfall.groups_left_out(record)
+                   or site_shortfall.withheld(site, metrics, target)}
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:                                # noqa: BLE001

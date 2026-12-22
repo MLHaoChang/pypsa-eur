@@ -476,6 +476,29 @@ def test_misses_prove_nothing_with_supply_behind_the_feeder_not_counted(client, 
     )
 
 
+@pytest.mark.parametrize("groups", [0, 1])
+@pytest.mark.parametrize("loop", ["coupling_loop", "margin_loop"])
+def test_a_loop_does_not_say_met_without_the_projects_groups(client, install_network, session_ctx, tmp_path, loop, groups):  # fmt: skip
+    install_network(_site([(30.0, 0.0001)] * 3, link=(5.0, 1.0, None), supply=[(9.0, 0.0)]))
+    ctx = session_ctx(client)
+    ctx.storage_dir = str(tmp_path)
+    if groups:
+        _save(tmp_path, [_g(members=["engine_0", "engine_1"])])
+    state = ctx.solver_state
+    state["solver_config"] = dataclasses.replace(state["solver_config"], voll=1000.0)
+    body = {"target_lole_h": 50.0, "draws": 200, "max_solves": 2, "seed": 1}
+    r = client.post(f"/api/results/{loop}", json=body)
+    assert r.status_code == 200, r.text
+    deadline = time.monotonic() + 60.0
+    while (out := client.get(f"/api/results/{loop}").json())["status"] == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    assert out["status"] == ("not_confident" if groups else "met")
+    if groups:
+        assert out["held"]["reason"] == "common_cause"
+        assert "but this project has common-cause groups" in out["verdict"]
+
+
 def test_no_search_when_nothing_it_may_build_behind_the_feeder_is_counted():
     refused = site_shortfall.out_of_reach(_read(_with_ups()), 1.0)
     assert refused == {

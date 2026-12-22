@@ -1846,3 +1846,27 @@ def test_the_budget_never_rises_above_the_maximum():
 def test_an_integer_argument_refuses_overflow_and_bools(v):
     with pytest.raises(fr.FrontConfigError, match="mc_draws .* is not a number"):
         fr._int_arg("mc_draws", v, 0, 10)
+
+
+@pytest.mark.parametrize("rate, named", [(0.01, True), (0.0, False)])
+def test_the_front_names_the_feeders_its_shortfalls_leave_out(rate, named):
+    from services.adequacy.front_words import _notices
+    from tests.test_energy_hub_critical_feeder import _hub_with_one_critical_feeder
+
+    n = _hub_with_one_critical_feeder(feeder_rate=0.01)
+    n.add("Transformer", "t1", bus0="crit", bus1="far", s_nom=5.0, x=0.1,
+          outage_rate_value=rate, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    n.add("Bus", "far", carrier="AC")
+    n.add("Load", "far", bus="far", p_set=1.0)
+    names = "“crit_feeder” and “t1”" if named else "“crit_feeder”"
+    note = fr._feeders_note(n)["feeders_note"]
+    assert note == (
+        f"The shortfalls here leave out the outages of {names}, so the real ones can be "
+        "higher. No design here is shown to meet the goal; run the energy hub study on "
+        "the one you choose."
+    )
+    assert _notices({"feeders_note": note}) == [note]
+
+
+def test_a_front_without_feeders_says_nothing_of_them():
+    assert "feeders_note" not in _run(_two_periods(), levels=[0.1])

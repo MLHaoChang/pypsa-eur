@@ -183,7 +183,7 @@ def front_rows(record: dict) -> list[dict]:
 
 def _notices(res: dict) -> list[str]:
     """As frontModel's `frontNotices`."""
-    out = []
+    out = [res["feeders_note"]] if res.get("feeders_note") else []
     d = res.get("degenerate") or {}
     if d.get("text"):
         out.append(d["text"])

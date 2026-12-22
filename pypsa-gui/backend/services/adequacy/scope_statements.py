@@ -267,6 +267,15 @@ def feeders_miss_text(entries: list[dict]) -> str:
     )
 
 
+def front_feeders_text(names: list[str]) -> str:
+    """Beside the front, whose shortfalls leave the feeders out."""
+    return (
+        f"The shortfalls here leave out the outages of {quoted(names)}, so the real ones "
+        "can be higher. No design here is shown to meet the goal; run the energy hub "
+        "study on the one you choose."
+    )
+
+
 def supply_not_counted_text(over: list[tuple[list[str], list[str]]]) -> str:
     """Why a loop that found no plan proves nothing. ``over``: (feeders, what the
     loop may build behind them) for each."""

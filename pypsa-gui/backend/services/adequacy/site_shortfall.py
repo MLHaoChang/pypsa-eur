@@ -60,6 +60,10 @@ FEED_NOT_COUNTED = "feeder_not_counted"
 
 #: ``SampledSite.one_sided`` for a project with common-cause groups.
 GROUPS = "common_cause"
+GROUPS_LEFT_OUT_TEXT = (
+    "This project has common-cause groups, and this search does not count them. The "
+    "Monte Carlo run on the Reliability tab does."
+)
 ONE_SIDED_TEXT = (
     "The outages of the grid's own units are not counted, because this project "
     "has common-cause groups. The energy hub study counts them."
@@ -290,6 +294,14 @@ def beside(site: SampledSite, status: str) -> dict:
     feeds without outage data, to stand beside it. ``{}`` with none."""
     note = no_rate_text(site.uncounted) if status == "met" else None
     return {"not_counted": note} if note else {}
+
+
+def groups_left_out(record: dict) -> dict | None:
+    """``withheld`` for a loop on a project with stored common-cause groups, which
+    neither loop models yet (E4-22)."""
+    if not record.get("common_cause_note"):
+        return None
+    return {"reason": GROUPS, "names": [], "text": GROUPS_LEFT_OUT_TEXT}
 
 
 def withheld(site: SampledSite, metrics: dict, target_h: float | None) -> dict | None:
