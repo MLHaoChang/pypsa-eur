@@ -20,3 +20,21 @@ M7 Reactive range at solved size 0 is NOT in this PR (own PR after GridSpine 01)
 M8 Tests: the four cases above through the real `island_study`, plus a time-limited solve. In the PR body, a before/after table of the ride-through rows and costs for every shipped template with an island sidecar. Mutants on the M1 rule: each clause dropped must fail a named test.
 M9 (2b) Fingerprint the network the study actually read: `_network(project)` can return the Guided study's own solved file, and the open project can hold unsaved edits, so the open context's fingerprint may be the wrong one. Record the site frequency as well (it comes from the campus file). Three answers: current, edited since, unknown; a missing or unreadable side is unknown. A stale fail also stops being current, and the note keeps the last result. Send the gatekeeper a short 2b plan first.
 Settled: "Not checked" is verdict `unknown`, no fifth value; a stored study with no record reads unknown until it is run again.
+
+GK A (70), 2026-12-22, plan 2b:
+
+False passes 2b (the island study says whether it still describes the network), plan GO with conditions F1-F9. Record this verbatim under ## Comments in the issue file before review. I read run_island_study and the freshness helpers on master, not every reader. My successor GK A (71) reviews the PR.
+
+Question A: yes, a study without a record reads "unknown, run it again" once. Question B: yes, a solve that changes only results leaves the study current, but only under F2.
+
+F1 (like with like). First run the check you named: digest the saved file loaded on its own against the open project with nothing edited. Include a network that holds an input series equal to its default in every hour (marginal_cost 0, p_max_pu 1, q_set 0): PyPSA drops it on save, and the digests then differ (DC issue 85). A file digest is compared only with a file digest, and an open-project digest only with an open-project one. Never read "edited" because the two kinds differ.
+F2 (results the study reads). List every solver output that island_study or its rows read from the loaded network, p_nom_opt included, with file:line in the PR body. If there is one, a re-solve can change the verdict, so it goes into the record and into the comparison. If there is none, a test pins that.
+F3 (one read). The digest is of the network object that is solved, the sidecar hash is of the bytes that are parsed, and f_hz is the value used. If the file changes while the study solves, the stored study must not read current.
+F4 (reason text). "edited" is said only for a definite difference. Unknown names its own reason: no record, unreadable, unknown recipe version, or write in flight. A solver-settings change also moves the input fingerprint although the study ignores those settings; reading out of date there is accepted, but the text must then not say the network was edited.
+F5 (Guided source). Stale report -> edited; unknown report -> unknown; never current unless both the served run id and the report say so. Also record the digest of the study's solved file, and compare it with that file.
+F6 (no lock, no slow poll). GET /island and the scorecard never take the mutation lock and never load network.nc on each poll. Cache the file digest by the file's identity, and hash nothing when there is no stored study.
+F7 (every reader). List all readers of island_study.json by grep, the assistant's tools and the harness adapters included. Each goes through the one function or is named with why not.
+F8 (own project). The function judges the project it is given, through that project's own context, never the active one. Test it with another project open.
+F9 (both ways). An old pass and an old fail both become unknown when edited, and the note keeps the last result. Edit then undo reads current. Save and reopen without an edit reads current, also for the F1 network if you can; if you can't, it reads unknown, never edited.
+
+Reuse `_stamp_is_readable`, the version rule and `settled_input_fingerprint`; add no second recipe. Look at `_stale` in campus_electrical_service.py first, since it already judges campus runs against the network the campus reads. After my successor's OK: second pass and UX. No security review unless you add a route.
