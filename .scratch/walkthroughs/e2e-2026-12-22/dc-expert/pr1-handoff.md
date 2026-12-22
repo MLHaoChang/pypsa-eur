@@ -1,24 +1,8 @@
 # Hand-off: "Expert reads the study's own solve"
 
-## PR 1 (finding 08, and the FMECA and COPT half of 02): branch `claude/expert-readers-served-solve`, no PR yet
+## PR 1 (finding 08, and the FMECA and COPT half of 02): branch `claude/expert-readers-served-solve`
 
-Built and pushed: see `pr1-body-draft.md`. Reviewer answers are verbatim under `## Comments` in issues 02 and 08.
-
-### Left to do, in order (2026-12-22, third hand-off)
-
-The Monte Carlo part is built and committed with its pictures. No PR is open and no review has been asked for.
-
-0. **UX (59)'s answer on the Monte Carlo notice, before anything else (it changes code).** GO, with these points:
-   - Open: the "no record" sentence becomes "The last Monte Carlo run does not record which state of this network it was made on, so its figures cannot be compared with the COPT screening's. Run it again to compare them." (`SOLVE_NOTES["mc"]["unknown"]` in `study_solve.py`).
-   - Open: show either sentence only when a Monte Carlo result and a COPT result are both on screen; with no COPT result, keep the existing "edited" line if it applies. `McPanel.tsx` does not check for the COPT yet.
-   - Open: pictures of both notices, light and dark, each with the comparison table in the same view (`mcShots` in `shoot.mjs` takes them apart today); the "no record" ones need the new sentence.
-   - Built: no sentence while a run is going (`solve_match` answers None); the alignment tooltip dropped from both headers and every metric cell (the test checks both headers and the COPT cell: add the other two rows); the amber sentence and the row names; the same sentence in the chat and the report.
-   - UX wants the PR's number and full head sha when it is open.
-1. **Mutants on the Monte Carlo part** (`scripts/coord/mutants.py <src> pypsa-gui/backend/tests/test_mc_reads_study_solve.py --base d21e7938`). `mc_loop_runner.py` is complete: 8 mutants, 6 killed, 2 survivors on the location gate. `study_solve.py`: 14 of 16 seen, 2 survivors. `study_state.py`: 6 of 9 seen, none survived. All four survivors were applied by hand and fail in the test files the body names. Still to run: the rest of those two, then `adequacy/campaign.py`, `reports/evidence.py`, `adequacy/study_report.py`, `adequacy/portfolio.py`, `routers/results.py`. The run needs a clean tree, so use a separate worktree. Then replace `MUTANTS_MC` in the body.
-2. **`scripts/coord/prepush.sh` in full on the final head.** Not run on this head, nor finished on any earlier one. Don't edit while it runs. Run by hand on this part so far, all passing: `test_mc_reads_study_solve`, `test_adequacy_reads_study_solve` (the real study test included), the MC endpoint, abort, sampled-fleet, portfolio, link-supply, revision-capture, RAM-input, maintenance-store and `test_*evidence*` files, `tsc`, and the McPanel and LeftOutLine vitest files. The `test_*campaign*`, `test_*study_report*` and `test_studies_off_shared_lock` files pass too.
-3. **Open the PR** from `pr1-body-draft.md`: set the `Session:` line to your own id, check the line numbers. Then ask GK A, the app gatekeeper, UX (with the pictures) and the coordinator (`review <pr>: second pass`).
-
-Trial merge with master (P5, 2026-12-22, `be6b0141`): merged clean; `tsc`, `ChatPanel.manifest`, `LeftOutLine`, `McPanel`, `test_tool_error_kind_manifest`, `test_report_chapters*` and `test_mc_reads_study_solve` pass on it. Repeat if master moved. The P5 check that a report saved on master stays current is `test_a_report_saved_before_the_stamp_stays_current`.
+Built, with UX (59)'s points on the Monte Carlo notice: the new "no record" sentence, either sentence only when a Monte Carlo and a COPT result are both on the page (`McPanel.tsx`), and pictures with the notice and the table in one view. The PR's body holds the mutant results, the readers' table and the known limits. Reviewer answers are verbatim under `## Comments` in issues 02 and 08.
 
 ### To tell the reviewers
 
@@ -32,12 +16,12 @@ Trial merge with master (P5, 2026-12-22, `be6b0141`): merged clean; `tsc`, `Chat
 - The contingency sweep, GK A (66)'s option (a): `start_fmea_sweep` reads through `read_pair`; the record carries `solve_source`; rows of another solve are set aside with a sentence (`SWEEP_SET_ASIDE`). The live test compares the sweep's link outages with the study's, and was red without the fix.
 - The app gatekeeper's P2 (every figure compared), P3 (`asset_label` and a shared case table) and P4 (issue 33).
 - The Expert failure-mode table had no height on a long page (also on master); fixed with `shrink-0`.
-- Pictures `mc-*` (`MC=1`, with the backend's "unknown" sentence in `UNKNOWN`) and `sweep-set-aside-*`. `SWEEP=1` on `shoot.mjs` makes them. A fresh container needs an admin with a workspace: `tools/bootstrap_super_admin.py`, then `tenancy_service.ensure_personal_org`.
+- Pictures `mc-*` (`MC=1`, with the backend's "unknown" sentence in `UNKNOWN`, one file for the notice and the table) and `sweep-set-aside-*`. `SWEEP=1` on `shoot.mjs` makes them. A fresh container needs an admin with a workspace: `tools/bootstrap_super_admin.py`, then `tenancy_service.ensure_personal_org`.
 - No file overlaps with #3056 or with master as of 2026-12-22 06:01Z.
 
 ### Reviewers and ids now
 
-GK A (69) session_01G7qCumcsyvQK4kVA28TtBb (replaces 68; the GO with M1-M6 and V1-V7 stands, as one PR; send it the full sha); app gatekeeper session_01G7qCuj58xxitCv2Lmqf1Hd; UX (59) session_01G7qCunjy9oL7wbeRWj5SV8 (replaces 58; its 8 plan points stand, and it wants the pictures); Merge lead (2) session_01G7qCuixbp3yC9TzrepRJZs. No OK has been given on any head yet.
+GK A (69) session_01G7qCumcsyvQK4kVA28TtBb (replaces 68; the GO with M1-M6 and V1-V7 stands, as one PR; send it the full sha); app gatekeeper session_01G7qCuj58xxitCv2Lmqf1Hd; UX (59) session_01G7qCunjy9oL7wbeRWj5SV8 (replaces 58; its 8 plan points stand, and it wants the pictures); Merge lead (2) session_01G7qCuixbp3yC9TzrepRJZs. Their OKs are comments on the PR.
 
 ### Settled
 

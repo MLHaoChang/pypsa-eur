@@ -1,6 +1,6 @@
 # Results workbook FMEA sheet drops the study's link outages
 
-Status: needs-triage
+Status: fixed (PR 1)
 Severity: major
 Area: data-centre template, Expert mode (e2e-2026-12-22)
 Evidence: walk (seen in the app and checked against the API)
