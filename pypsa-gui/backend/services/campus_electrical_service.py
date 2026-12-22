@@ -660,10 +660,13 @@ def planning_not_judged(run: Path, meta: dict) -> str | None:
     """Why the outage check ``meta`` of ``run`` is no result: its connection is normally open (the run's own
     campus file) and the check does not say so, or that file cannot be read. None when it counts."""
     try:
-        open_ = _tie_open(run)
-    except (ContractError, OSError, ValueError, AttributeError, yaml.YAMLError):
+        open_ = (cs._run_campus_spec(run)["campus"].get("pcc") or {}).get("tie_normally_open", False)
+    except (ContractError, OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError):
         return CAMPUS_UNREADABLE
-    return OPEN_TIE_NOT_RECORDED if open_ and meta.get("not_judged_reason") is None else None
+    if not isinstance(open_, bool):
+        return CAMPUS_UNREADABLE
+    reason = meta.get("not_judged_reason")
+    return OPEN_TIE_NOT_RECORDED if open_ and not (isinstance(reason, str) and reason.strip()) else None
 
 
 def _planning_results(run: Path) -> dict | None:

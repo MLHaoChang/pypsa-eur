@@ -2771,14 +2771,14 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     with themselves or with its table is unreadable (verdict None)."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
-    # Both are written only while the project does not say whether two links are one connection: the cases that
-    # would have passed, and why they do not count.
+    # The cases that were not judged, and why while the project does not say whether two links are one connection:
+    # then they are the cases that would have passed.
     open_, said = _count(meta.get("not_judged", 0)), meta.get("unstated_connections", {})
     why = said.get("reason", "") if isinstance(said, dict) else None
     # Written for a connection that is normally open: no case is judged, whatever the links say.
-    tie = meta.get("not_judged_reason")
+    open_reason = meta.get("not_judged_reason")
     if (None in (cases, failures, open_) or not isinstance(why, str)
-            or not (tie is None or (isinstance(tie, str) and tie.strip()))
+            or not (open_reason is None or (isinstance(open_reason, str) and open_reason.strip()))
             or not all(isinstance(v, list) for v in lists.values())):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
@@ -2793,15 +2793,15 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     table_ok = (frame is not None and "verdict" in frame.columns and len(frame) == cases
                 and int((frame["verdict"].astype(str) == "fail").sum()) == failures
                 and int((frame["verdict"].astype(str) == "not_judged").sum()) == open_) if cases else True
-    if (meta.get("verdict") != expect or failures > cases or not table_ok or (open_ and not (why or tie))
-            or (why and expect == "pass") or (tie and (open_ != cases or failures or nc))):
+    if (meta.get("verdict") != expect or failures > cases or not table_ok or (open_ and not (why or open_reason))
+            or (why and expect == "pass") or (open_reason and (open_ != cases or failures or nc))):
         return None, "The run's planning record disagrees with its own counts"
     words = [f"{cases} case{'s' if cases != 1 else ''} screened at each period's maximum-import and "
              f"maximum-export hour.", f"{failures} fail{'s' if failures == 1 else ''}."]
     if expect == "not_evaluated":
         words = ["No contingency was screened, so the screen cannot pass."]
-    if tie:
-        words = [f"Not judged: {tie}"]
+    if open_reason:
+        words = [f"Not judged: {open_reason}"]
     elif open_:
         words = [*words, f"{open_} not judged: {why}"] if failures else [f"Not judged: {why}"]
     elif why and failures:
@@ -2809,18 +2809,18 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     if nc:
         words.append(f"{nc} load flow{'s' if nc != 1 else ''} did not solve, and each counts as a violation "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
-    if un and not tie:
+    if un and not open_reason:
         words.append(f"{un} hour{'s' if un != 1 else ''} had no contingency to screen.")
     if ex:
         words.append(f"{ex} contingenc{'ies' if ex != 1 else 'y'} of the list {'were' if ex != 1 else 'was'} "
-                     f"left out{'' if tie else ', so the screen cannot pass'} "
+                     f"left out{'' if open_reason else ', so the screen cannot pass'} "
                      f"({', '.join(map(str, lists['excluded'][:3]))}{', …' if ex > 3 else ''}).")
     return planning_verdict(expect), " ".join(words)
 
 
 def _planning_rows(inp: _Inputs) -> list[dict]:
     """The planning-criteria row (``_planning_judged``); off-grid its note says the campus's own N-1 is
-    screened and the TSO's code does not apply."""
+    screened and the TSO's code does not apply, unless the connection is normally open (``_run_not_screened``)."""
     rows = _planning_judged(inp)
     if grid_case(inp) != "grid" and not _run_not_screened(inp):
         for r in rows:
@@ -2829,11 +2829,11 @@ def _planning_rows(inp: _Inputs) -> list[dict]:
 
 
 def _run_not_screened(inp: _Inputs) -> bool:
-    """The campus run has an outage check that screened nothing, or that is no result: its connection is normally
-    open, or its campus file cannot be read. False without a run."""
+    """The campus run's own N-1 is not screened: its connection is normally open, or its campus file cannot be
+    read. False without a run."""
     ce, run = _gc03_run(inp)
-    meta = _read_json(run / ce.PLANNING_META)
-    return isinstance(meta, dict) and bool(meta.get("not_judged_reason") or ce.planning_not_judged(run, meta))
+    kept = (ce.cs.CAMPUS_YAML, ce.PLANNING_META, ce.PLANNING_ERROR)
+    return any((run / f).is_file() for f in kept) and ce.planning_not_judged(run, {}) is not None
 
 
 def _planning_judged(inp: _Inputs) -> list[dict]:

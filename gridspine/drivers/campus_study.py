@@ -2118,7 +2118,8 @@ IBR_KINDS = ("pv", "wind", "fuel_cell", "bess", "ups")
 #: Per-case verdicts in ``campus_planning.csv``.
 PLANNING_CASE_FAIL, PLANNING_CASE_PASS = "fail", "pass"
 #: A case that would pass on a campus with two links that may be one
-#: connection (``run_unstated``): neither a pass nor a fail.
+#: connection (``run_unstated``), and every case of a normally open
+#: connection: neither a pass nor a fail.
 PLANNING_CASE_NOT_JUDGED = "not_judged"
 #: Summary verdicts: "not_evaluated" when nothing was screened, and
 #: "incomplete" when a contingency was left out or not judged; neither is a pass.
