@@ -104,6 +104,7 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
 
 - **The goal needs a second transformer.** With one, its own 18.1 h/yr are more than the goal, whatever else is added. So the missing price of the transformer changes the sum, not the choice.
 - **Cheapest set: a second transformer and one generator.** 20,000 draws leave it open (1.9 to 3.2), 100,000 decide it, also when five looks share the error (2.2 to 2.9, calculated). The confirmation needs about 320,000: with 100,000 it would fail in one run of seven (GK A2, calculated).
+- **Busbar and switchgear faults are not counted and can turn the choice.** With the library's 0.30 h/yr per breaker, two breakers that every supply path shares add about 0.6 h/yr. One generator then misses the goal (about 3.2), and two generators reach it (about 0.8). My sums, not simulated.
 - **The two transformers are drawn independently.** One event that takes both is not counted and is named.
 - **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million plus the transformer. The page shows that answer first and the cheaper set beside it.
 
@@ -144,7 +145,8 @@ ACCURACY-FIRST-1: only for missing data or a run time above the limit. Each one 
 | Simplification | Full model | Reason | Effect | What the user sees |
 |---|---|---|---|---|
 | Load flow of outage states only from the cheapest set upwards until one passes | for every set | time: about 3 h (connected) to 15 h (island) on one core per design and period, calculated | adds shortfall to the other sets; not known | curve points say "without load flow" |
-| Three or more branches out at once are drawn as one group, not each combination | each combination by itself | time | counted as whole lost years they would add 2.2 h/yr at the upper end with 19 branches (GK A2), so they are drawn | share covered |
+| Three or more branches with an outage in the same year are drawn as one group, not each combination | each combination by itself | time | counted as whole lost years they would add 2.2 h/yr at the upper end with 19 branches (GK A2), so they are drawn | share covered |
+| A breaker that fails to open is not counted | a state per breaker | time | about 0.015 h/yr with 19 branches (calculated) | named |
 | Standby generators always start | failure to start on demand | not built yet, issue 05 adds it | not measured; figures too good | named |
 | Stores start every modelled week full | weeks in sequence, or a run-in | not built yet, issue 05 adds it | not measured; figures too good | named |
 | One week, repeated | a year of weather | missing data in the week-based templates | not measured | hours covered, scaled to a year |
@@ -176,5 +178,5 @@ Not simplifications but owner decisions: re-dispatch shown separately, library r
 
 - Failure data for wind, solar, synthesis, crushers and mills: without them the hybrid plant and concentrate stay "not decided" (issue 30).
 - The grid connection's 0.2 % and 12 h in seven templates have no source yet (OUTAGE-DATA-3, own PR). They decide the data centre's figures.
-- Busbar and switchgear faults, a breaker that fails to open, planned branch outages: a state or a named line each (issue 07).
+- May a battery discharge against an overload when a branch is out? Issue 07, condition 11.
 - Prices of transformers above 40 MVA.

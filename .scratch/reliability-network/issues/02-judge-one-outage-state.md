@@ -47,7 +47,7 @@ GK GridSpine (5), 22 December: PLAN GO for S2 and S3 (network side) @1997e0e2b6,
 
 ### For the owner
 
-Answered since: re-dispatch does not count and is shown separately (REL-NET-REDISPATCH-1). Six of nine templates ship island data and the app uses them; hybrid plant, ammonia and concentrator do not. What a project without island data shows is still open, see issue 07 of the integrated design. The original text:
+Answered since: re-dispatch does not count and is shown separately (REL-NET-REDISPATCH-1). Six of nine templates ship island data and the app uses them; hybrid plant, ammonia and concentrator do not. Without island data the grid-out hours raise the upper end (ISLAND-DATA-2, issue 07 of the integrated design). Condition 8 and the battery against an overload: open, same issue, condition 11. The original text:
 
 - Does re-dispatching running units to relieve an overload count as normal operation or as a remedial action? GK GridSpine recommends remedial: off in the base figure, shown on request.
 - For owner answer 2: none of the three drafted templates GK GridSpine ran has island data, so every grid-out hour there is not judged and widens the upper end. Give that share per template.

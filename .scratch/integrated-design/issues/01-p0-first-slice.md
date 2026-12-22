@@ -25,6 +25,7 @@ Blocked by: PR 2: #3059. PR 3: PR 2 and UX
 6. The island rule limits the search; the cheapest set without it is shown.
 7. Always "Not validated": no load flow of the outage states.
 8. Both transformers use the same sourced row for units above 10 MVA (OUTAGE-DATA-2).
+9. Named as not counted: busbar and switchgear faults, with the sentence that they can turn the choice near the goal.
 
 ## Tests, each with a mutant that fails it
 
