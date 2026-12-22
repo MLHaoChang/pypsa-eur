@@ -21,7 +21,9 @@ from models.schemas import Finite as _Finite
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
+from services.adequacy.lever_text import format_lever_value
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.private_study import FINAL_WITHHELD
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -131,15 +133,106 @@ RAM_FLOOR_HELD_COPY_V2 = (
 )
 
 
-def ram_floor_copy(status: str, ram) -> str:
+#: Which rule of `coupling.run_coupling_loop` wrote a stored record. 2: both
+#: sides of the answer are searched, so ``unreachable`` states a proof.
+SEARCH_VERSION = 2
+
+
+def loosest_cap(own, zone_multiple) -> float:
+    """The loosest cap the search may try. The project's own cap when it sets
+    one: a standard the user chose is never loosened. Otherwise the cap that
+    allows every zone to shed all of its demand, which is no cap at all."""
+    if own is not None and float(own) > 0:
+        return float(own)
+    multiple = float(zone_multiple or 0.0)
+    return 10_000.0 / min(1.0, multiple if multiple > 0 else 1.0)
+
+
+_AT_LOOSE = {
+    "miss": "misses the target",
+    "failed": "did not solve, so nothing is known about it",
+}
+
+
+def looser_copy(bracket) -> str:
+    """What the next looser cap turned out to be, for a met verdict."""
+    loose = (bracket or {}).get("loose")
+    if loose is None:
+        return ""
+    return (
+        f" The next looser cap the search knows, {format_lever_value(loose)}‱, "
+        f"{_AT_LOOSE[bracket['loose_outcome']]}."
+    )
+
+
+def proof_copy(proof, bracket, rows, *, own_cap: bool) -> str:
+    """What an ``unreachable`` verdict rests on: the values solved."""
+    if proof == "none_feasible":
+        return (
+            "No feasible plan exists even at your own energy cap. "
+            if own_cap
+            else "No feasible plan exists even without an energy cap. "
+        ) + (
+            "The reliability target is not what stops it: check the "
+            "infeasible solve's log for the constraint that cannot hold."
+        )
+    if proof == "bracket_closed":
+        return (
+            f"At ε = {format_lever_value(bracket['loose'])}‱ the plan misses "
+            f"the target, and at {format_lever_value(bracket['tight'])}‱ no "
+            "feasible plan exists. No cap between them is left to try. "
+        )
+    if proof == "tightest_missed":
+        row = min(rows, key=lambda r: r["eps_permyriad"])
+        return (
+            "The tightest cap this search allows, ε = "
+            f"{format_lever_value(row['eps_permyriad'])}‱, was solved and its "
+            f"plan has a LOLE of {row['mc']['lole_hours']:.3g} h. "
+        )
+    return ""
+
+
+def untried_copy(bracket) -> str:
+    """The range a spent budget left open."""
+    b = bracket or {}
+    tight, loose = b.get("tight"), b.get("loose")
+    if tight is not None and loose is not None:
+        return (
+            f" Caps between {format_lever_value(tight)}‱ and "
+            f"{format_lever_value(loose)}‱ are not all tried."
+        )
+    if loose is not None:
+        return f" Caps tighter than {format_lever_value(loose)}‱ are not all tried."
+    if tight is not None:
+        return f" Caps looser than {format_lever_value(tight)}‱ are not all tried."
+    return ""
+
+
+def own_plan_copy(restore: str, word, base_restored: bool) -> str:
+    """How a study whose answer is the user's own setting left the network."""
+    if restore != "final":
+        return " The study ran on a copy, so your network is unchanged."
+    if word == FINAL_WITHHELD:
+        return " Your network was edited during the run, so it was not re-solved."
+    if not base_restored:
+        return (
+            " The final re-solve failed, so your network does not hold that "
+            "plan yet. Re-solve to hold it."
+        )
+    return " Your network was re-solved with your own settings."
+
+
+def ram_floor_copy(status: str, ram, *, unneeded: bool = False) -> str:
     """The sentence a met verdict adds when its plan held a RAM floor, else
     the empty string."""
     applied = (ram or {}).get("applied") if isinstance(ram, dict) else None
     if status != "met" or not applied:
         return ""
-    return RAM_FLOOR_HELD_COPY_V2.format(
+    text = RAM_FLOOR_HELD_COPY_V2.format(
         margin=f"{float(applied['reserve_margin']):.3g}",
     )
+    # With no cap to hold, a plain Solve applies neither.
+    return text.replace("applies only the cap", "does not apply it") if unneeded else text
 
 
 def start_coupling_loop(
@@ -183,7 +276,6 @@ def start_coupling_loop(
     import time
 
     from services.adequacy.coupling import MAX_LOOP_SOLVES, run_coupling_loop
-    from services.adequacy.lever_text import format_lever_value
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
@@ -191,7 +283,6 @@ def start_coupling_loop(
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.private_study import (
-        FINAL_WITHHELD,
         RESTORE_NOT_NEEDED,
         enter_private_study,
         final_apply_allowed,
@@ -347,6 +438,10 @@ def start_coupling_loop(
     # frontier's own default spread — the cheap side, where a solve is fast.
     if eps0 is None or not (eps0 > 0):
         eps0 = 100.0
+    own_cap = getattr(cfg, "ens_cap_permyriad", None)
+    own_cap = float(own_cap) if own_cap is not None and float(own_cap) > 0 else None
+    loosest = loosest_cap(own_cap, getattr(cfg, "ens_zone_cap_multiple", None))
+    eps0 = min(eps0, loosest)
 
     lock = PyPSAService.get_lock()
     base_cfg = cfg
@@ -488,6 +583,10 @@ def start_coupling_loop(
         "base_restored": False,
         "confident": False,
         "eps_star": None,
+        "search_version": SEARCH_VERSION,
+        "standard_needed": None,
+        "proof": None,
+        "bracket": None,
         "resolution_floor_h": floor_h,
         "solves_used": 0,
         "iterations": [],
@@ -531,7 +630,7 @@ def start_coupling_loop(
     # that four call sites already read (12e shipped-code review, S1).
     _restore_word: list = [None]
 
-    def _restore_closing(met: bool, eps_star) -> bool:
+    def _restore_closing(met: bool, eps_star, unneeded: bool = False) -> bool:
         """The closing step — the route's job, on EVERY path (spec §3,
         §1.3's pattern).
 
@@ -546,14 +645,20 @@ def start_coupling_loop(
         from services.adequacy.sweep import restore_is_clean
         from services.solver_service import run_simulation
 
-        use_final = restore == "final" and met and eps_star is not None
+        # `unneeded`: the plan without a cap is the answer. The live network is
+        # re-solved as the user configured it and nothing is written.
+        use_final = restore == "final" and met and (eps_star is not None or unneeded)
         if not use_final:
             _restore_word[0] = RESTORE_NOT_NEEDED
             return True
         # The private solving context is undone FIRST, so the live re-solve
         # finds its project (`solve_target_context`), not the study's copy.
         private_stack[0].close()
-        final_cfg = dataclasses.replace(base_cfg, ens_cap_permyriad=float(eps_star))
+        final_cfg = (
+            base_cfg
+            if unneeded
+            else dataclasses.replace(base_cfg, ens_cap_permyriad=float(eps_star))
+        )
         with shared_lock:
             # Persisted through the normal config path (read-modify-write
             # under the solver-state lock, exactly as PUT /solver_config
@@ -565,14 +670,15 @@ def start_coupling_loop(
                 if not final_apply_allowed(study_ctx, KEY, record, private_revision[0]):
                     _restore_word[0] = FINAL_WITHHELD
                     return True
-                # Only ε* is held. A RAM floor stays the RAM record's: a
-                # persisted margin would ratchet under never-loosen and
-                # outlive a stale record (GK A (53) on #2690, 1).
-                solver_state["solver_config"] = dataclasses.replace(
-                    solver_state["solver_config"], ens_cap_permyriad=float(eps_star)
-                )
-                # LC-40 hold (see `dirty_state.hold`).
-                dirty_state.hold(record, study_ctx)
+                if not unneeded:
+                    # Only ε* is held. A RAM floor stays the RAM record's: a
+                    # persisted margin would ratchet under never-loosen and
+                    # outlive a stale record (GK A (53) on #2690, 1).
+                    solver_state["solver_config"] = dataclasses.replace(
+                        solver_state["solver_config"], ens_cap_permyriad=float(eps_star)
+                    )
+                    # LC-40 hold (see `dirty_state.hold`).
+                    dirty_state.hold(record, study_ctx)
             try:
                 status, condition = run_simulation(
                     final_cfg,
@@ -611,7 +717,15 @@ def start_coupling_loop(
         return restore_is_clean(word)
 
     def _verdict_copy(
-        status: str, eps_star, rows=None, nearest=None, base_restored: bool = True
+        status: str,
+        eps_star,
+        rows=None,
+        nearest=None,
+        base_restored: bool = True,
+        *,
+        proof=None,
+        bracket=None,
+        unneeded: bool = False,
     ) -> str:
         _margin_bound = _margin_bound_flag[0]
         if status == "not_confident" and nearest is not None:
@@ -625,6 +739,9 @@ def start_coupling_loop(
                 base_restored=base_restored,
             )
         if status == "unreachable":
+            solved_to = proof_copy(proof, bracket, rows, own_cap=own_cap is not None)
+            if proof == "none_feasible":
+                return solved_to
             # WHICH unreachable? The three-mechanism copy assumes the cap was
             # doing something and the MC disagreed with it. The commonest case
             # in practice (QA round S17) is that the cap never bound at all —
@@ -644,9 +761,22 @@ def start_coupling_loop(
                 # recommendation is stale. The margin's own block says whether
                 # it was in force, so ask it.
                 if _margin_bound:
-                    return NEVER_BOUND_WITH_MARGIN_COPY_V1
-                return NEVER_BOUND_COPY_V1
-            return UNREACHABLE_COPY_V1
+                    return solved_to + NEVER_BOUND_WITH_MARGIN_COPY_V1
+                return solved_to + NEVER_BOUND_COPY_V1
+            return solved_to + UNREACHABLE_COPY_V1
+        if unneeded:
+            text = (
+                f"No energy cap is needed: the plan without one already meets "
+                f"{target:g} h. Nothing was written to your solver settings."
+            )
+            return text + own_plan_copy(restore, _restore_word[0], base_restored)
+        if status == "met" and eps_star is not None and eps_star == own_cap:
+            text = (
+                f"The target of {target:g} h is already met at your own energy "
+                f"cap, ε = {format_lever_value(eps_star)}‱. A looser cap was "
+                "not tried."
+            )
+            return text + own_plan_copy(restore, _restore_word[0], base_restored)
         if status == "met" and eps_star is not None:
             # `format_lever_value`, never `%g` — and never the badge's two
             # significant figures either. The panel's own restore explainer
@@ -681,13 +811,14 @@ def start_coupling_loop(
                     f"reliability goal's energy strictness (solver settings "
                     f"ens_cap_permyriad = {cap_text}) and "
                     "re-solved — the network you are holding is the certified "
-                    "plan."
+                    "plan." + looser_copy(bracket)
                 )
             return (
                 f"A plan meeting {target:g} h was verified at ε* = "
                 f"{cap_text}‱. The study ran on a copy, so your network is "
                 "unchanged and does not hold that plan. To keep it, set "
                 f"ens_cap_permyriad = {cap_text} and re-solve."
+                + looser_copy(bracket)
             )
         if status == "aborted":
             return (
@@ -699,8 +830,9 @@ def start_coupling_loop(
             return (
                 f"The solve budget ({max_solves}) was spent without verifying "
                 "a plan that meets the target. Nothing here says the target is "
-                "unreachable — only that this search did not reach it. Raise "
-                "max_solves, or start from a tighter eps0."
+                "unreachable — only that this search did not reach it."
+                + untried_copy(bracket)
+                + " Raise max_solves to go on."
             )
         return (
             "The study did not complete. The iterates recorded below are "
@@ -720,6 +852,7 @@ def start_coupling_loop(
                     max_solves=max_solves,
                     stop_event=stop_event,
                     on_iteration=on_iteration,
+                    loosest=loosest,
                 )
             except BaseException as exc:  # noqa: BLE001
                 # The controller is total by construction; this is the belt
@@ -730,11 +863,14 @@ def start_coupling_loop(
         finally:
             status = (res or {}).get("status") or "failed"
             eps_star = (res or {}).get("eps_star")
+            unneeded = status == "met" and own_cap is None and eps_star == loosest
+            if unneeded:
+                eps_star = None
             try:
                 # Only "met" keeps the plan; "not_confident" (adequacy loops
                 # 04, D4) leaves the user's own config like every other
                 # status, since its nearest iterate is not the met plan.
-                base_restored = _restore_closing(status == "met", eps_star)
+                base_restored = _restore_closing(status == "met", eps_star, unneeded)
             except BaseException:  # noqa: BLE001
                 logger.exception("coupling loop: the restore itself raised")
                 base_restored = False
@@ -768,6 +904,9 @@ def start_coupling_loop(
                 # iterate.
                 **goal_fields((res or {}).get("nearest"), (res or {}).get("final")),
                 eps_star=eps_star,
+                standard_needed=False if unneeded else None,
+                proof=(res or {}).get("proof"),
+                bracket=(res or {}).get("bracket"),
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],
                 base_restored=bool(base_restored),
@@ -781,8 +920,11 @@ def start_coupling_loop(
                     (res or {}).get("iterations"),
                     (res or {}).get("nearest"),
                     base_restored=bool(base_restored),
+                    proof=(res or {}).get("proof"),
+                    bracket=(res or {}).get("bracket"),
+                    unneeded=unneeded,
                 )
-                + ram_floor_copy(status, record.get("ram")),
+                + ram_floor_copy(status, record.get("ram"), unneeded=unneeded),
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

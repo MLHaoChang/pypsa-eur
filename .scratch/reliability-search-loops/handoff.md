@@ -5,14 +5,17 @@
 
 Findings, numbers and harness: branch `claude/engine-check-e8-loops`, `.scratch/engine-check-2026-12-22/`. All five reproduce on master `05ac647b`.
 
-## State of this branch
+## State of this branch (2026-12-22, second session)
 
-Only `services/adequacy/coupling.py` is changed, as a draft. No new tests, no runner changes. **Do not merge.** The loops do not use the new bounds yet, so E8-08 and E8-09 are still open.
+Done: the controller, its tests (`tests/test_adequacy_search.py`, new; the seven old tests rewritten in `tests/test_adequacy_coupling.py`) and the coupling runner with its route tests (`tests/test_adequacy_search_loops.py`, new). The new tests fail on master's code. Items 1 and 3 below are done for the coupling loop; its words are a draft for UX.
 
-`tests/test_adequacy_coupling.py` fails to import, because the draft removes `ENERGY_FLOOR_MWH`. With that name put back in a scratch copy of the test file, seven tests fail and the rest pass. All seven are on the plan's list of tests that pin the old rule:
-first_infeasible_solve_stops_the_tightening, miss_at_the_energy_floor, refinement_stops_when_the_midpoint_reproduces, the three clamped / `solved_value` tests, rows_and_result_carry_exactly_the_spec_keys.
+Open: the margin runner (item 2, E8-08 and E8-09), `run_gates` and the other readers (5, A3, A8, A9), the panels (6), the module docstring of `coupling.py`, release note, mutants, review. **Do not merge.**
 
-The code came before the tests. Write the tests next and check that each fails on master's `coupling.py`.
+Changed old expectations so far, for the PR body (A11):
+- `test_adequacy_coupling.py`: first infeasible solve now bounds the search; a miss under 1 MWh is tightened; refinement goes on after a repeated plan; the three clamp tests are replaced by `tightest` tests in `test_adequacy_search.py`; the result has three more keys (`start`, `proof`, `bracket`).
+- `test_adequacy_coupling_endpoint.py`: six tests whose fake passed at every cap now miss at a looser one (`max_solves` 2), assertions unchanged except solve and MC counts; the three-mechanisms test uses plans that miss, not an infeasible network; the end-to-end test allows no cap when none is needed.
+
+New record fields: `search_version`, `standard_needed` (False when no cap is needed), `proof`, `bracket`.
 
 ## The draft
 
