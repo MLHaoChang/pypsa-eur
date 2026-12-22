@@ -312,6 +312,17 @@ def test_a_flat_figure_whose_target_does_not_say_the_demand_stands():
     assert _withheld(report)["tea"]["lcoe_eur_per_mwh"] == 20.0
 
 
+def test_a_report_that_never_had_a_cost_per_mwh_keeps_its_own_reason():
+    report = _report(tea={"lcoe_eur_per_mwh": None, "notes": "no study cost"})
+    report["sections"]["tea"].update(status="skipped", note="no study cost")
+    report["completeness"]["tea"] = "skipped"
+    before = copy.deepcopy(report)
+    after = _withheld(report)
+    assert after["tea"] == before["tea"]
+    assert after["sections"]["tea"] == before["sections"]["tea"]
+    assert after["completeness"]["tea"] == "skipped"
+
+
 def test_an_old_report_without_sections_loses_the_figure():
     report = _withheld({"tea": {"lcoe_eur_per_mwh": 500.6}})
     assert report["tea"]["lcoe_eur_per_mwh"] is None and "sections" not in report

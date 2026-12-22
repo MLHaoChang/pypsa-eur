@@ -9,6 +9,7 @@ import pathlib
 import pickle
 import sys
 
+made = 0
 for path in pathlib.Path(sys.argv[1]).rglob("results_state.pkl"):
     raw = pickle.loads(path.read_bytes())
     data = raw["data"]
@@ -27,3 +28,6 @@ for path in pathlib.Path(sys.argv[1]).rglob("results_state.pkl"):
     system = report["sections"]["target"]["payload"]["system"]
     print("made old:", path, "ENS MWh", system["achieved_ens_mwh"])
     path.write_bytes(pickle.dumps(raw))
+    made += 1
+if not made:
+    sys.exit(f"no saved study under {sys.argv[1]}")
