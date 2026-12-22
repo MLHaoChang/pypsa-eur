@@ -225,7 +225,7 @@ Not simplifications but owner decisions: re-dispatch shown separately, library r
 
 ## Issues
 
-`issues/01` to `22`, one per package; 23 to 28 are faults in today's grid checks, found on the way, to be fixed before P7; 29 is the conversion of money years, 30 the missing failure data, 31 the battery at the grid connection, 32 what stands between each template and "Validated", 34 the rare outages drawn as groups, 35 the infrequent limit for motor starts (file comes with PR #3117), 33 the certificate that is silent on the fuel store. The network's are `../reliability-network/issues/02` (P3) and `03` (P3b). Every issue has the table of templates. A package that works only on the data centre is not done.
+`issues/01` to `22`, one per package; 23 to 28 are faults in today's grid checks, found on the way, to be fixed before P7; 29 is the conversion of money years, 30 the missing failure data, 31 the battery at the grid connection, 32 what stands between each template and "Validated", 34 the rare outages drawn as groups, 35 the infrequent limit for motor starts (file comes with PR #3117), 36 the EU minimum efficiency beside a chosen transformer (file comes with PR #3127), 33 the certificate that is silent on the fuel store. The network's are `../reliability-network/issues/02` (P3) and `03` (P3b). Every issue has the table of templates. A package that works only on the data centre is not done.
 
 ## Open
 
