@@ -369,6 +369,22 @@ def test_the_hub_gives_a_short_pocket_what_its_feeder_carries(out_hours):
     assert got == pytest.approx((12.0, 72.0))
 
 
+def test_a_cut_off_pocket_gives_the_hub_nothing(out_hours):
+    out_hours(a=[2])
+    # Hub load 15 of which 5 the pocket's, hub plant 8, the pocket's own 9:
+    # enough together. Hour 2: the pocket's 4 to spare stay there, 2 short.
+    units = [_unit("hub", 8.0), _unit("own", 9.0)]
+    assert _one(_spec(mw=(6.0,), units=("own",)), 15.0, units) == (1.0, 2.0)
+
+
+def test_a_feeder_may_carry_nothing_in_some_hours(out_hours):
+    out_hours()
+    spec = _spec(mw=(6.0,))
+    spec.feeder_mw[0][3:5] = 0.0
+    again = PocketSpec("it", spec.feeders, spec.load, feeder_mw=spec.feeder_mw)
+    assert _one(again, 5.0, [_unit("hub", 9.0)]) == (2.0, 10.0)
+
+
 def test_a_short_pockets_battery_covers_what_the_feeder_does_not(out_hours):
     out_hours(a=[0, 1, 2])
     b = StorageSpec(
