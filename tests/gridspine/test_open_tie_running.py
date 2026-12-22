@@ -152,8 +152,12 @@ def test_an_open_tie_hour_counts_the_running_units_as_a_genset_of_their_size():
     cols = ["dp_mw", "rocof0_hz_per_s", "nadir_hz", "df_qss_hz"]
     got, want = (base(x)[cols].astype(float) for x in (four, two))
     pd.testing.assert_frame_equal(got, want, rtol=1e-6)
-    assert four.losses.at[0, "dp_ac_mw"] == pytest.approx(two.losses.at[0, "dp_ac_mw"], abs=1e-6)
-    assert base(whole).at["E2", "df_qss_hz"] > got.at["E2", "df_qss_hz"]  # as a whole it was stiffer
+    assert four.losses.at[0, "dp_ac_mw"] == pytest.approx(
+        two.losses.at[0, "dp_ac_mw"], abs=1e-6
+    )
+    assert (
+        base(whole).at["E2", "df_qss_hz"] > got.at["E2", "df_qss_hz"]
+    )  # as a whole it was stiffer
 
 
 def test_a_closed_tie_hour_keeps_every_unit_of_a_genset():
@@ -237,7 +241,9 @@ def test_the_rebuilt_open_tie_events_reproduce_the_studys_rows():
         assert "GEN1" not in {u.name for u in units}
         m = F.metrics(run(units, t_end))
         for col in ("rocof0_hz_per_s", "nadir_hz", "df_qss_hz"):
-            assert getattr(m, col) == pytest.approx(r[col], abs=1e-12, nan_ok=True), event
+            assert getattr(m, col) == pytest.approx(r[col], abs=1e-12, nan_ok=True), (
+                event
+            )
 
 
 def driver_run(path, s, rows, tie_open=(True, False, False)):
@@ -286,7 +292,9 @@ def test_the_gfm_search_names_the_hours_no_setting_can_help(tmp_path):
     run = driver_run(tmp_path / "run", s, rows_())
     D.island_frequency_campus(run, every_hour=False)
     out = D.gfm_settings_campus(run, max_sims=5)
-    assert any("2030 h0" in x and "cannot form the island" in x for x in out["excluded"])
+    assert any(
+        "2030 h0" in x and "cannot form the island" in x for x in out["excluded"]
+    )
 
 
 # ── what would help ─────────────────────────────────────────────────────────
@@ -377,7 +385,11 @@ def test_the_summary_names_the_rule_the_failing_hours_and_the_help(tmp_path):
     assert s["keep_running"] == [[2030, 0, "GEN1", 3.0, F.KEEP_HELPS]]
     assert json.loads((run / D.FREQ_SUMMARY_JSON).read_text()) == s
     ledger = " ".join(s["ledger"])
-    for words in ("tie open", "start during the event is not credited", "the fewest that can carry"):
+    for words in (
+        "tie open",
+        "start during the event is not credited",
+        "the fewest that can carry",
+    ):
         assert words in ledger
 
 
