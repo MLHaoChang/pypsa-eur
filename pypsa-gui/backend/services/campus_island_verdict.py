@@ -281,6 +281,31 @@ def flow_words(note) -> tuple[str, str]:
     return "does not hold", FLOW_REASONS.get(note, note) if named else "no reason given"
 
 
+def idle_growth_notes(idle) -> list[str]:
+    """What a trial bought in vain, per genset, from ``campus_island_cuts._idle_growth``."""
+    hours: dict = {}
+    for key, grown in idle.items():
+        for bought in grown:
+            _add(hours, bought, key[:2])
+    return [
+        f"Enlarging “{unit}” from {was:g} to {now:g} MW did not help {_at(at)}: what was added does not run "
+        f"in {'that hour' if len(at) == 1 else 'those hours'}"
+        for (unit, was, now), at in hours.items()
+    ]
+
+
+def idle_growth_end(idle) -> str:
+    """Why the loop ends when every hour that still fails is one of ``idle``."""
+    hours = {key[:2] for key in idle}
+    one = len(hours) == 1
+    units = _list([f"“{u}”" for u in sorted({g[0] for grown in idle.values() for g in grown})])
+    return (
+        f"the solve met the cut{'' if len(idle) == 1 else 's'} by enlarging {units}, but what it added does not run "
+        f"{_at(hours)}, so the check still fails there. Keep a unit running in {'that hour' if one else 'those hours'} "
+        "or add a grid-forming battery, then run the campus study again."
+    )
+
+
 def old_rule(run) -> bool:
     """Whether the run's frequency check was made under another rule for which
     gensets count; a summary that is missing or cannot be read says nothing."""

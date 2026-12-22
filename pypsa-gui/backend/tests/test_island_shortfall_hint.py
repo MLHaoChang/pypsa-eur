@@ -10,9 +10,11 @@ from __future__ import annotations
 import queue
 import threading
 
+import pandas as pd
 import pytest
 
 from services.adequacy import eh_study as S
+from services.adequacy.island_survival import FAILS, SURVIVES, survival
 from services.solver import island as isl
 from services.solver.diagnostics import _diagnose_infeasibility
 from services.solver_service import SolverConfig
@@ -41,8 +43,62 @@ def test_island_shortfalls_is_pure_and_lists_only_the_rows_that_are_short():
     assert isl.island_shortfalls({}) == [] and isl.island_shortfalls(None) == []
 
 
-def test_the_log_line_is_unchanged_and_comes_from_the_helper():
-    """Byte-identical text, so the existing diagnostics tests stay as they are."""
+def _step_hub(step):
+    """A battery of 7 MW and 20 MW of supply on the site, no import: ``step`` MW of load at hour 1, 1 MW at the others."""
+    n = _hub(load=1.0)
+    n.add("Generator", "own", bus="site", p_nom=20.0)
+    n.loads_t.p_set["load"] = pd.Series([1.0, step, 1.0, 1.0], index=n.snapshots)
+    n.storage_units.loc["bess", ["p_nom_min", "p_nom_max"]] = 7.0
+    return n
+
+
+def _built(n):
+    """``n`` solved without the island rows, so that the survival check has a plan to judge."""
+    assert n.optimize(solver_name="highs") == ("ok", "optimal")
+    return n
+
+
+def test_a_charging_battery_reaches_from_its_charging_to_its_full_output():
+    """Issue 07: 7 MW that charge at 3 MW pick up the 10 MW step, which the solve proves; at p_min_pu -1 the most
+    is 14 MW. The survival check may not call that plan short."""
+    n = _step_hub(10.0)
+    status = n.optimize(solver_name="highs", extra_functionality=isl.island_extra_functionality(_seamless(_units())))
+    assert status == ("ok", "optimal")
+    assert n.storage_units_t.p["bess"].iloc[1] <= -3.0 + 1e-6
+    assert n._island_facts["events"][0]["gfm_mw"] == pytest.approx(14.0)
+    assert isl.island_shortfalls(n._island_facts) == []
+    out = survival(n, _seamless(_units()))
+    assert out["state"] == SURVIVES and out["shortfalls"] == []
+
+
+def test_one_mw_over_the_reach_fails_and_says_how_far_the_battery_reaches():
+    out = survival(_built(_step_hub(15.0)), _seamless(_units()))
+    assert out["state"] == FAILS
+    (sh,) = out["shortfalls"]
+    assert sh["sentence"] == (
+        "the largest load step is 15.00 MW, but the grid formers can pick up at most 14.00 MW at the instant (GFM "
+        "storage from full charging to full output 14.00 MW, the online gensets' load step 0.00 MW): 1.00 MW is missing.")
+
+
+def test_the_reach_takes_the_lowest_p_min_pu_of_the_period():
+    n = _step_hub(10.0)
+    n.storage_units_t.p_min_pu["bess"] = pd.Series([-0.2, -0.5, -0.2, -0.2], index=n.snapshots)
+    n.optimize(solver_name="highs", extra_functionality=isl.island_extra_functionality(_seamless(_units())))
+    assert n._island_facts["events"][0]["gfm_mw"] == pytest.approx(10.5)
+
+
+def test_an_infeasible_plan_between_idle_and_full_charging_names_the_hour_it_misses():
+    """10 MW in every hour: the 7 MW battery cannot charge all day, so the plan fails, and the reason still says what
+    is missing."""
+    n = _step_hub(10.0)
+    n.loads_t.p_set["load"] = pd.Series(10.0, index=n.snapshots)
+    out = survival(_built(n), _seamless(_units()))
+    assert out["state"] == FAILS
+    assert "3.00 MW is missing in an hour when it is not charging" in out["reason"]
+
+
+def test_the_log_line_comes_from_the_helper():
+    """7 MW idle is short of the 10 MW step; charging, the battery can give up to 14 MW, which the line does not deny."""
     n = _short_hub()
     status, cond = n.optimize(solver_name="highs",
                               extra_functionality=isl.island_extra_functionality(_island()))
@@ -51,8 +107,8 @@ def test_the_log_line_is_unchanged_and_comes_from_the_helper():
     _diagnose_infeasibility(n, None, log)
     text = " ".join(log.get() for _ in range(log.qsize()))
     assert ("[INFEASIBLE]   • Island-e2-up: the largest load step is 10.00 MW, but the grid formers "
-            "can pick up at most 7.00 MW at the instant (GFM storage at its rating 7.00 MW, the online "
-            "gensets' load step 0.00 MW): 3.00 MW is missing. Raise a grid-forming battery's p_nom_max, "
+            "pick up only 7.00 MW at the instant while the GFM storage is idle (GFM storage 7.00 MW, the online "
+            "gensets' load step 0.00 MW): 3.00 MW is missing in an hour when it is not charging. Raise a grid-forming battery's p_nom_max, "
             "or commit or add a genset.") in text
 
 
@@ -69,7 +125,7 @@ def test_a_failed_ens_solve_names_the_missing_mw_in_its_reason(monkeypatch):
     assert reason and "infeasible" in reason
     assert "the pack's ENS target cannot be met" in reason                       # the old wording stays
     assert "Island-e2-up: the largest load step is 10.00 MW" in reason
-    assert "at most 7.00 MW" in reason and "3.00 MW is missing" in reason
+    assert "only 7.00 MW" in reason and "3.00 MW is missing" in reason
 
 
 def test_without_island_facts_the_reason_is_unchanged_byte_for_byte():

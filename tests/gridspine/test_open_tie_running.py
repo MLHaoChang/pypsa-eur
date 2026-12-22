@@ -577,3 +577,12 @@ def test_a_check_made_under_another_rule_proposes_nothing(tmp_path, stored):
         with pytest.raises(ContractError, match="earlier rule"):
             call(run)
     assert not (run / D.FREQ_CUTS_CSV).exists()
+
+
+def test_what_responds_at_an_open_tie_hour_is_the_running_units_and_the_batteries(tmp_path):
+    """2 MW on units of 2.5 MW: one of four responds, whatever is built; hour 1, its tie closed, is left out."""
+    run = driver_run(tmp_path / "run", several(), rows_(gen=2.0))
+    assert D.responding_mw(run, [HOUR, (2030, 1)]) == {HOUR: {"GEN1": (2.5, 10.0), "BESS1": (20.0, 20.0)}}
+    run = driver_run(tmp_path / "off", several(), rows_(gen=0.0))
+    assert D.responding_mw(run, [HOUR])[HOUR]["GEN1"] == (0.0, 10.0)
+    assert D.responding_mw(run, []) == {}

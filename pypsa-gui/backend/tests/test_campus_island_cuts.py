@@ -14,7 +14,9 @@ The solve and the rerun are injected here, so the loop is held to hand
 cases; the real ones are the solve queue and the campus Run.
 """
 import json
+import sys
 import threading
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -385,6 +387,115 @@ def test_the_cuts_of_an_earlier_rule_are_not_applied(saved):
     assert exc.value.status_code == 422 and exc.value.detail == (
         "The proposed cuts are out of date: this campus run was judged under an earlier rule for which gensets count. "
         "Run the campus study again.")
+
+
+# ── a cut met by units that do not run ──────────────────────────────────────
+
+
+def _grown(unit="GEN1", was=3.0, now=6.0):
+    return {"unit": unit, "field": "p_mw", "from": was, "to": now}
+
+
+def _enlarging(saved, monkeypatch, responding, refreshed, rows=None, proposals=1, **tables):
+    """The loop whose reruns enlarge units: ``responding`` as ``responding_mw`` answers, the cut proposed again
+    each time a little higher."""
+    monkeypatch.setattr(D, "responding_mw", lambda run, hours: {h: v for h, v in responding.items() if h in hours})
+    _propose(saved, [_row(required=20.0, hour=5, event="E2")])
+    script = Script(saved, proposals=[None] * proposals)
+
+    def rerun(project):
+        script.proposals.pop(0)
+        left = len(script.proposals)
+        again = [_row(required=30.0 - left, hour=5, event="E2")] if rows is None else rows
+        _propose(project, again, **tables)
+        return refreshed
+    script.rerun = rerun
+    out = _loop(saved, script)
+    return out["trials"], out["stopped"]
+
+
+def test_a_cut_met_by_units_that_do_not_run_ends_the_loop_and_says_so(saved, monkeypatch):
+    """Off the grid 3 of GEN1's 6 MW respond before and after: buying more is no way out."""
+    (trial,), stopped = _enlarging(saved, monkeypatch, {(2030, 5): {"GEN1": (3.0, 6.0), "BESS": (2.0, 2.0)}}, [_grown()])
+    assert trial["verdict"] == (
+        "fails in 1 hour. No cut is proposed for: load step (E2) at hour 5 of 2030. Enlarging “GEN1” from 3 to 6 MW "
+        "did not help at hour 5 of 2030: what was added does not run in that hour")
+    assert stopped == (
+        "the solve met the cut by enlarging “GEN1”, but what it added does not run at hour 5 of 2030, so the check "
+        "still fails there. Keep a unit running in that hour or add a grid-forming battery, then run the campus study "
+        "again.")
+
+
+def test_a_new_genset_that_does_not_run_counts_as_enlarged_from_zero(saved, monkeypatch):
+    (trial,), stopped = _enlarging(saved, monkeypatch, {(2030, 5): {"GEN2": (0.0, 4.0)}}, [{"unit": "GEN2", "added": True}])
+    assert "Enlarging “GEN2” from 0 to 4 MW did not help" in trial["verdict"] and "“GEN2”" in stopped
+
+
+@pytest.mark.parametrize("responding, refreshed", [
+    ({(2030, 5): {"GEN1": (6.0, 6.0)}}, [_grown()]),                                    # the added unit runs
+    ({(2030, 5): {"GEN1": (3.0, 6.0), "BESS": (4.0, 4.0)}}, [_grown(), _grown("BESS", 2.0, 4.0)]),   # a battery grew too
+    ({}, [_grown()]),                                                                  # the tie is closed there
+    ({(2030, 5): {"GEN1": (3.0, 6.0)}}, []),                                           # nothing was enlarged
+    ({(2030, 5): {"GEN1": (3.0, 3.0)}}, [_grown(was=6.0, now=3.0)]),                   # it was made smaller
+])
+def test_any_other_cut_proposed_again_is_tried_again(saved, monkeypatch, responding, refreshed):
+    trials, stopped = _enlarging(saved, monkeypatch, responding, refreshed, proposals=3)
+    assert len(trials) == 3 and stopped == "all 3 trials were used"
+    assert [t["verdict"] for t in trials] == ["fails in 1 hour"] * 3
+
+
+def test_with_another_failure_left_the_loop_ends_with_the_general_reason(saved, monkeypatch):
+    (trial,), stopped = _enlarging(saved, monkeypatch, {(2030, 5): {"GEN1": (3.0, 6.0)}}, [_grown()],
+                                   planned=[{"hour": 7, "feasible": False}])
+    assert stopped == NO_CUT_PROPOSED
+    assert "Enlarging “GEN1”" in trial["verdict"]
+
+
+def test_a_hopeless_cut_is_left_out_while_another_hour_is_tried(saved, monkeypatch):
+    """Trial 1 enlarges GEN1 in vain for hour 5 and leaves a new cut at hour 6; trial 2 applies only that one."""
+    monkeypatch.setattr(D, "responding_mw", lambda run, hours: {(2030, 5): {"GEN1": (3.0, 6.0)}})
+    five, six = _row(required=20.0, hour=5, event="E2"), _row(required=22.0, hour=6, event="E2")
+    _propose(saved, [five])
+    script = Script(saved, proposals=[None, None])
+
+    def rerun(project):
+        first = len(script.proposals) == 2
+        script.proposals.pop(0)
+        _propose(project, [{**five, "required": 30.0}, *([six] if first else [])])
+        return [_grown()] if first else []
+    script.rerun = rerun
+    out = _loop(saved, script)
+    assert [[c["hour"] for c in t["added"]] for t in out["trials"]] == [[5], [6]]
+    assert out["stopped"].startswith("the solve met the cut by enlarging “GEN1”")
+
+
+#: GEN1 of 2.5 MW units delivers 2 MW, so one unit runs whether 5 or 10 MW are built.
+_REAL_IDLE_RUN = """
+import sys
+from pathlib import Path
+from tests.gridspine.test_open_tie_running import D, driver_run, rows_, several, t
+s = several(blocks=3.0)
+units = s["campus"]["units"]
+units["GEN1"].update(p_mw=t(10.0), s_mva=t(12.5))
+units["BESS1"].update(p_mw=t(6.0), s_mva=t(6.6))
+units["BESS1"]["island"]["droop_pct"] = t(5.0)
+run = driver_run(Path(sys.argv[1]), s, rows_(load=5.0, pv=0.0, gen=2.0, bess=3.0))
+D.island_frequency_campus(run, every_hour=False)
+D.cuts_campus(run)
+"""
+
+
+def test_gridspines_own_tables_show_that_the_added_units_do_not_run(saved):
+    import subprocess
+
+    _propose(saved, [_row(kind="droop_gain", required=1.1, current=1.0, event="E2")])
+    script = Script(saved, proposals=[[]])
+    script.rerun = lambda project: subprocess.run(
+        [sys.executable, "-c", _REAL_IDLE_RUN, str(ce.campus_dir(project) / "run")],
+        cwd=Path(__file__).resolve().parents[3], check=True, capture_output=True) and [_grown(was=5.0, now=10.0)]
+    out = _loop(saved, script)
+    assert "Enlarging “GEN1” from 5 to 10 MW did not help at hour 0 of 2030" in out["trials"][0]["verdict"]
+    assert out["stopped"].startswith("the solve met the cut by enlarging “GEN1”")
 
 
 # ── a battery's bridge that the run ends before ─────────────────────────────
@@ -858,7 +969,7 @@ def test_a_stop_ends_the_loop_after_the_trial_in_hand(saved):
     stop = threading.Event()
     script = Script(saved, proposals=[[_row(required=30.0)], [_row(required=40.0)]])
     real_rerun = script.rerun
-    script.rerun = lambda p: (real_rerun(p), stop.set())
+    script.rerun = lambda p: (real_rerun(p), stop.set())[0]
     out = _loop(saved, script, stop=stop)
     assert len(out["trials"]) == 1 and out["stopped"] == "stopped by the user"
 
@@ -940,7 +1051,7 @@ def test_the_job_runs_the_loop_and_records_its_end(saved, monkeypatch):
     _ready(saved)
     reruns = []
     monkeypatch.setattr(cic, "_queue_solve", lambda project, user_id, stop: 2000.0)
-    monkeypatch.setattr(cic, "_rerun", lambda project, settings: (reruns.append(settings), _propose(project, [])))
+    monkeypatch.setattr(cic, "_rerun", lambda project, settings: (reruns.append(settings), _propose(project, []))[0])
     rec = cic.start_apply_job(saved, user_id=None)
     assert rec["state"] == "running" and "thread" not in rec
     rec = _wait_done(saved)

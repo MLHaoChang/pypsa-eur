@@ -271,18 +271,23 @@ def _effective_path(network, cfg) -> dict:
 SHORTFALL_ADVICE = "Raise a grid-forming battery's p_nom_max, or commit or add a genset."
 
 
-def island_shortfalls(facts) -> list[dict]:
+def island_shortfalls(facts, idle=False) -> list[dict]:
     """The event rows the site cannot hold, from ``n._island_facts["events"]``: the largest load
-    step is more than the grid formers can pick up at the instant (the GFM storage at its rating
-    plus the online gensets' step credit). Pure: one definition for the infeasibility log line and
-    for the study's failure reason (UX review N8). Only rows that are actually short appear."""
+    step is more than the grid formers can pick up at the instant (the GFM storage from its full
+    charging to its full output, plus the online gensets' step credit). Pure: one definition for the
+    infeasibility log line and for the study's failure reason (UX review N8). Only rows that are
+    actually short appear. ``idle``, for a solve known to be infeasible: also the rows the storage
+    holds only while it charges, marked ``idle``, with what an idle one misses; a feasible plan may
+    well charge then, so these prove nothing on their own."""
     out = []
     for ev in ((facts or {}).get("events") or []):
-        reach = ev["gfm_mw"] + ev["genset_mw"]
-        if ev["step_mw"] > reach + 1e-6:
-            out.append({"row": ev["row"], "step_mw": ev["step_mw"], "reach_mw": reach,
-                        "missing_mw": ev["step_mw"] - reach,
-                        "gfm_mw": ev["gfm_mw"], "genset_mw": ev["genset_mw"]})
+        for gfm_mw, extra in ((ev["gfm_mw"], {}), *([(ev.get("gfm_idle_mw", ev["gfm_mw"]), {"idle": True})] if idle else [])):
+            reach = gfm_mw + ev["genset_mw"]
+            if ev["step_mw"] > reach + 1e-6:
+                out.append({"row": ev["row"], "step_mw": ev["step_mw"], "reach_mw": reach,
+                            "missing_mw": ev["step_mw"] - reach,
+                            "gfm_mw": gfm_mw, "genset_mw": ev["genset_mw"], **extra})
+                break
     return out
 
 
@@ -293,10 +298,13 @@ def shortfall_line(sh: dict) -> str:
 
 def shortfall_sentence(sh: dict) -> str:
     """One short row in words, exactly as the infeasibility diagnostics print it after the row name."""
-    return (f"the largest load step is {sh['step_mw']:,.2f} MW, "
-            f"but the grid formers can pick up at most {sh['reach_mw']:,.2f} MW at the instant "
-            f"(GFM storage at its rating {sh['gfm_mw']:,.2f} MW, the online gensets' load "
-            f"step {sh['genset_mw']:,.2f} MW): {sh['missing_mw']:,.2f} MW is missing.")
+    step = f"the largest load step is {sh['step_mw']:,.2f} MW, but the grid formers "
+    genset = f"the online gensets' load step {sh['genset_mw']:,.2f} MW): {sh['missing_mw']:,.2f} MW is missing"
+    if sh.get("idle"):
+        return (f"{step}pick up only {sh['reach_mw']:,.2f} MW at the instant while the GFM storage is idle "
+                f"(GFM storage {sh['gfm_mw']:,.2f} MW, {genset} in an hour when it is not charging.")
+    return (f"{step}can pick up at most {sh['reach_mw']:,.2f} MW at the instant "
+            f"(GFM storage from full charging to full output {sh['gfm_mw']:,.2f} MW, {genset}.")
 
 
 def _wrap_with_island(network, user_fn, cfg, island=_UNSET, log_queue=None,
@@ -1092,8 +1100,12 @@ def _cut_coefficients(n, island) -> dict:
 def cut_estimates(n, island, cuts) -> list[dict]:
     """The primal estimate of each cut (I7, owner Q6): the shortfall
     ``required − current`` met by the cheapest extendable candidate,
-    ``added_mw`` of it at its capital cost. A cut already met costs 0; one
+    ``added_mw`` of it at its capital cost; a candidate that is not active
+    in the cut's period cannot meet it. A cut already met costs 0; one
     no candidate can meet has no estimate, and says why."""
+    from services.adequacy.activity import active_mask
+
+    periods = isinstance(n.snapshots, pd.MultiIndex)
     coefs = _cut_coefficients(n, island)
     rows = []
     for cut in cuts:
@@ -1104,14 +1116,19 @@ def cut_estimates(n, island, cuts) -> list[dict]:
             row.update(added_mw=0.0, estimate=0.0)
         else:
             best = None
-            for name, comp, coef in coefs.get(cut["kind"], ()):
+            candidates = coefs.get(cut["kind"], ())
+            label = int(cut["period"]) if periods else "ALL"
+            for name, comp, coef in candidates:
+                if not bool(active_mask(n, comp, label).get(name, True)):
+                    continue
                 frame = getattr(n, _LIST_NAMES[comp])
                 mw = short / coef
                 cost = mw * float(frame.at[name, "capital_cost"])
                 if best is None or cost < best[2]:
                     best = (name, mw, cost)
             if best is None:
-                row["label"] = f"no extendable unit adds {cut['kind']}; no estimate"
+                row["label"] = (f"no extendable unit that adds {cut['kind']} is active in {cut['period']}; no estimate"
+                                if candidates else f"no extendable unit adds {cut['kind']}; no estimate")
             else:
                 row.update(candidate=best[0], added_mw=best[1], estimate=best[2])
         rows.append(row)
@@ -1681,10 +1698,14 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
     if step is not None:
         _row(m, headroom_up(), _Lin(sns_p).plus(step), f"Island-e2-up{tag}", coord, facts=facts)
         # what the row can reach at most, for the infeasibility hint: the GFM
-        # storage at its rating (idle) and the gensets' step credit
+        # storage from full charging (its lowest p_min_pu in the period) to its
+        # rating, from 0 to it when idle, and the gensets' step credit
+        rating = {s: _rating_max(n, "StorageUnit", s) for s in gfm}
+        lowest = _dense(n, "StorageUnit", "p_min_pu", sns_p, gfm).min()
         facts.setdefault("events", []).append({
             "row": f"Island-e2-up{tag}", "step_mw": float(step.max()),
-            "gfm_mw": float(sum(_rating_max(n, "StorageUnit", s) for s in gfm)),
+            "gfm_mw": float(sum(mw * (1.0 - min(float(lowest[s]), 0.0)) for s, mw in rating.items())),
+            "gfm_idle_mw": float(sum(rating.values())),
             "genset_mw": float(genset_credit_max)})
     if not blocks:
         # I6's "largest load" is the most negative p_mw of any campus unit in

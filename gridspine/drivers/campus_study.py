@@ -493,6 +493,30 @@ def _check_running_rule(run_dir):
                             "run island_frequency_campus again")
 
 
+def responding_mw(run_dir, hours) -> dict:
+    """``{(period, hour): {unit: (MW that responds, rating in MW)}}`` of the
+    run's gensets and batteries at those ``hours`` whose tie is open: a genset
+    by its running units, as the frequency check counts it there
+    (``frequency.RUNNING_RULE``; 0 when stopped), a battery at its rating."""
+    from gridspine.static import frequency as F
+
+    run_dir = Path(run_dir)
+    campus = load_run_campus(run_dir)
+    hourly, pcc = campus_tables(run_dir)
+    tables = _island_tables(run_dir)
+    iu = tables[0] if tables is not None else None
+    kinds, rating = campus.units["kind"], campus.units["p_mw"].astype(float)
+    out = {}
+    for period, hour in _tie_open_hours(pcc) & {(int(p), int(h)) for p, h in hours}:
+        rows, urows, *_ = F._hour_units(campus, hourly, iu, period, hour)
+        running = F._running_shares(campus, rows, F.cold_gensets(campus, rows, urows))
+        there = F.built(rows)
+        out[(period, hour)] = {
+            u: (float((running.get(u, 0.0) if kinds[u] == "genset" else 1.0) * rating[u]), float(rating[u]))
+            for u in there if kinds[u] == "bess" or (kinds[u] == "genset" and u in campus.island["units"])}
+    return out
+
+
 def _record_workers(run_dir, stage, n, fresh=False):
     """Note in ``WORKERS_JSON`` how many processes ``stage`` ran on
     (``parallel.used``); ``fresh`` starts the file over (the frequency

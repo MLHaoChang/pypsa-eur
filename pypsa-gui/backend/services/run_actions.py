@@ -2142,7 +2142,8 @@ def mg_frequency(project, task, revision) -> dict:
     if isinstance(summary, dict) and summary.get("running_rule") != RUNNING_RULE:
         return {
             "state": "old_rule",
-            "reason": "the campus run judged the frequency under an earlier rule for which gensets count",
+            "reason": "the campus run judged the frequency under an earlier rule for which gensets count. "
+            "Run the campus study again",
         }
     try:
         hours = sorted(

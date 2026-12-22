@@ -15,10 +15,11 @@ case: 10 MW import, a GFM droop BESS at 100/MW and nothing else, so the
 seamless headroom alone buys p_nom = 10. Per MW the BESS gives
 M = τ_f/(2R) = 0.1/(2·0.04) = 1.25 MW·s and K = 1/(R·f0) = 0.5 MW/Hz.
 """
+import pandas as pd
 import pytest
 
 from services.solver.island import IslandRefusal
-from tests.test_island_rows import TOL, _hub, _p_nom, _seamless, _solve, _units
+from tests.test_island_rows import _BESS, TOL, _hub, _p_nom, _seamless, _solve, _units
 
 
 def _cut(kind, required, hour=0, period=2030, scenario="seamless"):
@@ -123,6 +124,34 @@ def test_the_estimate_is_the_shortfall_over_the_bess_coefficient_times_its_cost(
         assert row["added_mw"] == pytest.approx(mw), kind
         assert row["estimate"] == pytest.approx(cost), kind
         assert row["label"].startswith("estimate")
+
+
+def _staged(**units):
+    """Two periods, 2030 and 2040; ``units`` (build_year, capital cost) are extendable batteries beside ``bess``."""
+    n = _hub(load=10.0)
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], pd.date_range("2030-01-01", periods=2, freq="h")]))
+    n.investment_periods = [2030, 2040]
+    n.storage_units.loc["bess", ["build_year", "lifetime"]] = [2030, 50.0]
+    for name, (year, cost) in units.items():
+        n.add("StorageUnit", name, bus="site", p_nom_extendable=True, capital_cost=cost, max_hours=4.0,
+              build_year=year, lifetime=50.0)
+    return n, _units(extra={name: dict(_BESS) for name in units})
+
+
+def test_a_cheaper_unit_not_yet_built_in_the_cuts_period_is_no_candidate():
+    """Issue 07: "later" costs 1/MW but is built in 2040; the 2030 cut is met by the next one, the 2040 cut by it."""
+    n, units = _staged(later=(2040, 1.0))
+    for period, candidate, cost in ((2030, "bess", 200.0), (2040, "later", 2.0)):
+        row = _estimate({**_cut("headroom_up", 12.0, period=period), "current": 10.0}, n=n, units=units)
+        assert (row["candidate"], row["estimate"]) == (candidate, pytest.approx(cost)), period
+
+
+def test_a_cut_with_every_candidate_built_later_has_no_estimate_and_says_why():
+    n, units = _staged()
+    n.storage_units.at["bess", "build_year"] = 2040
+    row = _estimate({**_cut("headroom_up", 12.0, period=2030), "current": 10.0}, n=n, units=units)
+    assert row["candidate"] is None and row["estimate"] is None and row["added_mw"] is None
+    assert row["label"] == "no extendable unit that adds headroom_up is active in 2030; no estimate"
 
 
 def test_the_cheapest_candidate_wins():
