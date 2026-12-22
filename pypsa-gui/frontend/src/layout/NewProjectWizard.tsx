@@ -583,6 +583,9 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       // to `dest` so the post-clone setCurrentProject(dest) below stays in sync
       // — otherwise saving the clone would 409 against the stale `src` binding.
       // expect is omitted: this is a deliberate save-under-a-new-name.
+      // Duplicating the open project: its unsaved edits belong in the copy, and
+      // load(src) would drop them from memory, so save them first.
+      if (src === currentProject && dirty) await projectsApi.save(src)
       await projectsApi.load(src)
       const res = await projectsApi.save(dest, false, true, undefined, true)
       return res

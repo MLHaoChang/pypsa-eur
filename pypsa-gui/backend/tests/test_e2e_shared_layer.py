@@ -1,0 +1,203 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""Regressions found by the shared-layer end-to-end walk
+(.scratch/walkthroughs/e2e-2026-12-22/shared/)."""
+import contextvars
+import threading
+import time
+import uuid
+
+import pypsa
+import pytest
+from sqlalchemy import select
+
+from db.models import Project
+from harness import eventlog, history
+from services import chat_service, chat_tools
+from services import solve_queue as sq
+from services.pypsa_service import PyPSAService
+from tests.conftest import build_network
+from tests.test_harness_eventlog_truth import (  # noqa: F401 - fixtures
+    _owned,
+    _reset_chat_sessions,
+    _text_turn,
+    _tool_turn,
+    _turn,
+    project,
+)
+from tests.test_pg13_edit_keeps_run import _solved_site
+from tests.test_project_flow import site  # noqa: F401 - fixture
+from tests.test_project_switch_isolation import _move, _xs
+from tests.test_viewer_role_gate import _grant, _member, as_user  # noqa: F401 - fixture
+
+
+# ── the assistant ────────────────────────────────────────────────────────
+
+def test_a_refused_send_does_not_restart_the_stopped_turn(project, monkeypatch):  # noqa: F811
+    session = chat_service.ChatSession(owner_user_id="u")
+    started, release, calls, frames = threading.Event(), threading.Event(), [], []
+
+    def slow_read(**_):
+        calls.append(1)
+        started.set()
+        release.wait(10)
+        return {"rows": []}
+
+    monkeypatch.setitem(chat_tools.DISPATCHERS, "list_projects", slow_read)
+    context = contextvars.copy_context()
+    turn = threading.Thread(target=lambda: context.run(lambda: frames.extend(_turn(
+        session, "go", _tool_turn("list_projects", {}, "a"),
+        _tool_turn("list_projects", {}, "b"), _text_turn("done")))))
+    turn.start()
+    assert started.wait(10)
+    session.abort_event.set()  # POST /abort
+    refused = _turn(session, "another", _text_turn("x"))
+    release.set()
+    turn.join(20)
+
+    assert refused[-1] == ("session_done", {"reason": "turn_already_in_flight"})
+    assert len(calls) == 1
+    assert ("session_done", {"reason": "aborted"}) in frames
+
+
+@pytest.mark.parametrize("char", ["\u2028", "\u2029", "\u0085"])
+def test_a_pasted_line_separator_keeps_the_chat_readable(project, seeded_identity, char):  # noqa: F811
+    session = _owned(seeded_identity)
+    _turn(session, f"pasted{char}text", _text_turn("first"))
+    _turn(session, "second", _text_turn("second"))
+
+    turns, gap = history.read_all_turns_with_gap(project)
+    assert gap == 0
+    assert [t["user"] for t in turns] == [f"pasted{char}text", "second"]
+    assert eventlog.jsonl_lines(f'{{"a": "x{char}y"}}\n{{"b": 1}}\n') == [f'{{"a": "x{char}y"}}', '{"b": 1}']
+
+
+# ── one netCDF lock ──────────────────────────────────────────────────────
+
+@pytest.fixture
+def netcdf_calls(monkeypatch):
+    """Every netCDF read or write, with whether the process-wide lock was held."""
+    calls = []
+    for name in ("export_to_netcdf", "import_from_netcdf"):
+        def watched(self, *args, _real=getattr(pypsa.Network, name), _name=name, **kwargs):
+            calls.append((_name, PyPSAService.get_netcdf_io_lock().locked()))
+            return _real(self, *args, **kwargs)
+        monkeypatch.setattr(pypsa.Network, name, watched)
+    return calls
+
+
+def test_creating_from_a_template_holds_the_netcdf_lock(client, tmp_projects_dir, netcdf_calls):
+    response = client.post("/api/projects/from_template/eh_microgrid", params={"name": "Locked"})
+    assert response.status_code == 200, response.text
+    assert ("export_to_netcdf", True) in netcdf_calls
+    assert not [c for c in netcdf_calls if not c[1]]
+
+
+def test_the_undo_card_holds_the_netcdf_lock(client, install_network, tmp_projects_dir, netcdf_calls):
+    from harness import edit_card
+    from services.network_undo import push_undo_snapshot
+
+    install_network(build_network(), name="Undo")
+    push_undo_snapshot()
+    edit_card._undo_preview({})
+    assert ("import_from_netcdf", True) in netcdf_calls
+    assert not [c for c in netcdf_calls if not c[1]]
+
+
+# ── two users, two tabs ──────────────────────────────────────────────────
+
+@pytest.fixture
+def shared(client, api_project, _auth_db, seeded_identity, as_user):  # noqa: F811
+    """`Shared`, open for its owner, with one viewer and one editor."""
+    _, session_local = _auth_db
+    api_project("Shared")
+    assert client.post("/api/projects/Shared/activate").status_code == 200
+    with session_local() as db:
+        project_id = db.scalar(select(Project).where(Project.name == "Shared")).id
+    people = {}
+    for role in ("viewer", "editor"):
+        member = _member(session_local, seeded_identity["org_id"])
+        _grant(session_local, project_id, member, role, by=seeded_identity["user_id"])
+        people[role] = as_user(member)
+    return {"owner": client, "same_user": as_user(seeded_identity["user_id"]), **people}
+
+
+def _names(client):
+    return [p["name"] for p in client.get("/api/projects/").json()]
+
+
+@pytest.mark.parametrize("who", ["viewer", "editor"])
+def test_opening_a_project_keeps_the_lock_holders_unsaved_edit(shared, who):
+    owner, other = shared["owner"], shared[who]
+    assert owner.post("/api/projects/Shared/lock").status_code == 200
+    assert other.post("/api/projects/Shared/activate").status_code == 200
+    _move(owner, 7.0)
+    edited = _xs(owner)
+    assert other.get("/api/projects/Shared").status_code == 200
+    assert _xs(owner) == edited
+
+
+def test_a_stale_tab_does_not_bring_a_renamed_or_deleted_project_back(shared):
+    owner, tab = shared["owner"], shared["same_user"]
+    assert tab.post("/api/projects/Shared/activate").status_code == 200
+    assert owner.post("/api/projects/Shared/rename", json={"new_name": "Renamed"}).status_code == 200
+    save = {"expect": "Shared", "rebind": True, "clear_undo": False}
+    assert tab.post("/api/projects/Shared", params=save).status_code == 409
+    assert _names(owner) == ["Renamed"]
+    assert owner.delete("/api/projects/Renamed").status_code == 200
+    assert tab.post("/api/projects/Renamed", params={**save, "expect": "Renamed"}).status_code == 409
+    assert _names(owner) == []
+
+
+def test_a_cascade_delete_respects_a_childs_edit_lock(shared):
+    owner, editor = shared["owner"], shared["editor"]
+    assert editor.post("/api/projects/Shared/scenarios", json={"name": "Child"}).status_code == 201
+    assert editor.post("/api/projects/Child/activate").status_code == 200
+    assert editor.post("/api/projects/Child/lock").status_code == 200
+    owner.post("/api/projects/Shared/lock")
+    refused = owner.delete("/api/projects/Shared", params={"cascade": True})
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_kind"] == "project_locked"
+    assert sorted(_names(owner)) == ["Child", "Shared"]
+
+
+# ── runs and reports ─────────────────────────────────────────────────────
+
+def test_a_report_is_refused_for_a_project_that_is_not_open(client, site, tmp_projects_dir):  # noqa: F811
+    site(build_network(), name="Bproj")  # never solved
+    _solved_site(client, site, "Aproj")  # the open project
+    for route in ("reports", "reports/generate"):
+        refused = client.post(f"/api/projects/Bproj/{route}", json={})
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["error_kind"] == "project_not_open"
+    assert client.get("/api/projects/Bproj/reports").json() == []
+    assert client.post("/api/projects/Aproj/reports", json={}).status_code == 200
+
+
+@pytest.mark.parametrize("kind", [sq.KIND_CAMPUS, sq.KIND_PROFILE_GEN, sq.KIND_IC_SENSITIVITY])
+def test_run_again_keeps_the_jobs_kind(client, install_network, tmp_projects_dir, registry_key_for,
+                                       project_storage_dir, monkeypatch, kind):
+    install_network(build_network(), name="Again")
+    client.post("/api/projects/Again", params={"force": True, "rebind": True})
+    sq.solve_queue.reset_for_tests()
+    job = sq.SolveJob(id=uuid.uuid4(), project_id="Again", project_key=registry_key_for("Again"),
+                      storage_dir=str(project_storage_dir("Again")), enqueued_at=time.time(), kind=kind)
+    job.status, job.finished_at = "interrupted", time.time()
+    with sq.solve_queue._lock:
+        sq.solve_queue._jobs[job.id] = job
+        sq.solve_queue._order.append(job.id)
+    asked = []
+
+    def enqueue(project_id, **kwargs):
+        asked.append(kwargs["kind"])
+        return job, True
+
+    monkeypatch.setattr(sq.solve_queue, "enqueue_unique", enqueue)
+    response = client.post(f"/api/simulation/queue/{job.id}/requeue")
+    if kind == sq.KIND_IC_SENSITIVITY:
+        assert response.json()["detail"]["error_kind"] == "requeue_not_supported"
+        assert asked == []
+    else:
+        assert response.status_code == 200, response.text
+        assert asked == [kind]
+    sq.solve_queue.reset_for_tests()

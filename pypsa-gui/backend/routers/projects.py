@@ -1714,7 +1714,8 @@ async def import_bundle(
         staged_nc = staging / "network.nc"
         from services.commercial.settlement_inputs import reserved_buses_in_netcdf
 
-        reserved = reserved_buses_in_netcdf(staged_nc)
+        with PyPSAService.get_netcdf_io_lock():
+            reserved = reserved_buses_in_netcdf(staged_nc)
         if reserved:
             # `ic:` names the commercial reference frames' columns (P2 WP2.2-0):
             # refused before anything is swapped (review 0b #2).
@@ -1723,7 +1724,9 @@ async def import_bundle(
         # name the create routes would refuse.
         from services.component_names import invalid_names_in_netcdf, refuse_invalid_names
 
-        refuse_invalid_names(invalid_names_in_netcdf(staged_nc))
+        with PyPSAService.get_netcdf_io_lock():
+            invalid_names = invalid_names_in_netcdf(staged_nc)
+        refuse_invalid_names(invalid_names)
         # The pinned Library copies (project-io 03, GK B3 L1/L5), checked before
         # the row exists so a bad copy leaves nothing behind.
         _refuse_bad_library_copies(staging, members)
@@ -2466,7 +2469,9 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
     # `copy2` opens the destination for writing before it reads the source, so
     # a template that cannot be read leaves a truncated `network.nc` behind.
     if eh_builder is not None:
-        eh_builder().export_to_netcdf(str(dest / "network.nc"))
+        template_network = eh_builder()
+        with PyPSAService.get_netcdf_io_lock():
+            template_network.export_to_netcdf(str(dest / "network.nc"))
     else:
         atomic_copy(src_nc, dest / "network.nc")
     if site is not None:
@@ -2797,6 +2802,13 @@ def save_project(
         PyPSAService.get_active_context(),
         project.name if project is not None else name, db, user,
     )
+    if project is None and expect == name:
+        # The tab saves the project it has open, and it was renamed or deleted
+        # elsewhere. Refused before `create_root`, which would bring it back.
+        raise HTTPException(
+            409, f"Project '{name}' no longer exists: it was renamed or deleted. "
+            "Reopen the project from the Projects page."
+        )
     if project is None:
         # First save of a new project — register a root row in the DB.
         project = project_registry.create_root(
@@ -4248,6 +4260,14 @@ def release_project_lock(
     return {"released": True}
 
 
+def _edits_are_not_the_callers(db, user, project, lock_info) -> bool:
+    from services import project_write_gate
+
+    if lock_info is not None and not lock_info.get("yours"):
+        return True
+    return project_write_gate.is_viewer(db, user, str(project.id))
+
+
 @router.get("/{name}", response_model=None)
 def load_project(
     name: str,
@@ -4329,11 +4349,14 @@ def load_project(
     # is on another project and this one is merely resident, e.g. the clone
     # wizard's `load(src)` — nobody chose to discard it, so persist its unsaved
     # work FIRST and the read below picks it up: memory and disk then agree on
-    # the edited copy and nothing is lost.
+    # the edited copy and nothing is lost. The same when the caller is only a
+    # viewer, or someone else holds the edit lock: the context is shared, so
+    # the edits in it are not the caller's to discard.
     displaced = PyPSAService._contexts.get(registry_id)
     if (
         displaced is not None
-        and displaced is not PyPSAService.get_active_context()
+        and (displaced is not PyPSAService.get_active_context()
+             or _edits_are_not_the_callers(db, user, project, lock_info))
         and (displaced.results_unsaved or len(displaced.undo.stack) > 0)
     ):
         PyPSAService._save_evicted_ctx(registry_id, displaced)
@@ -4873,6 +4896,8 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
                 "descendants": names,
             },
         )
+    for child in child_projects:
+        _check_project_lock(db, child, user)
 
     # Refuse while the queue holds an ACTIVE job for the project or any child.
     # Deleting under the queue is worse than a race: a queued job fails at

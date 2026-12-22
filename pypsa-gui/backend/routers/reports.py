@@ -775,6 +775,26 @@ def _current_evidence(project: AuthorizedProject) -> tuple[Evidence, dict | None
     return evidence, eh_report
 
 
+def _open_project_uuid() -> str:
+    from services.pypsa_service import PyPSAService
+
+    try:
+        return str(PyPSAService.get_active_context().project_uuid or "")
+    except Exception:                                       # noqa: BLE001 - no session context
+        return ""
+
+
+def _require_open(project: AuthorizedProject) -> None:
+    """409 `project_not_open` unless the session holds this project. A report's
+    evidence is the session's, so another open project's figures would be
+    stored in this one, where its members read them."""
+    if _open_project_uuid() != str(project.uuid):
+        raise HTTPException(409, {
+            "error_kind": "project_not_open",
+            "message": f"A report is written from the open project, and {project.name} is not "
+                       "open here. Open it, then create the report."})
+
+
 @router.post("/{name}/reports")
 def create_report(body: CreateReportBody,
                   project: AuthorizedProject = ProjectAccessDep,
@@ -791,6 +811,7 @@ def create_report(body: CreateReportBody,
                        "generation lands in phase 2. Use mode 'evidence_only'.",
         })
     _check_lock(project, db, user)
+    _require_open(project)
 
     evidence, eh_report = _current_evidence(project)
     figure_pngs = _render_figures(eh_report, project.directory, charts=not assistant_strict_active())
@@ -848,18 +869,13 @@ def _refuse_stale(project: AuthorizedProject, doc) -> None:
 
     The process holds one open project per session, so the session's evidence
     is the open project's (single-process reading, GK B N2)."""
-    from services.pypsa_service import PyPSAService
     from services.reports.evidence import evidence_hash
 
     if not doc.evidence_hash:
         raise _stale(doc, "no_evidence_hash",
                      f"Version {doc.version} of this report stored no evidence hash, so it "
                      "cannot be checked against the study.")
-    try:
-        open_uuid = str(PyPSAService.get_active_context().project_uuid or "")
-    except Exception:                                       # noqa: BLE001 - no session context
-        open_uuid = ""
-    if open_uuid != str(project.uuid):
+    if _open_project_uuid() != str(project.uuid):
         raise _stale(doc, "project_not_open",
                      f"Version {doc.version} is checked against the open project's study, "
                      f"and {project.name} is not the open project; open it, then export.")

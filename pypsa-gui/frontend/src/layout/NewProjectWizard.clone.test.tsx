@@ -114,3 +114,21 @@ describe('CloneTab onError — solver_in_flight refusal', () => {
     expect(shown).toContain("reopen your original project to recover")
   })
 })
+
+describe('CloneTab — duplicating the open project with unsaved edits', () => {
+  it.each([[1, ['save', 'load', 'save']], [0, ['load', 'save']]])(
+    'undo depth %i calls %j', async (depth, expected) => {
+      const { useUIStore } = await import('../store/uiStore')
+      useUIStore.getState().setCurrentProject('source')
+      vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth, unsaved: depth > 0 })
+      const calls: string[] = []
+      vi.mocked(projectsApi.load).mockImplementation(async () => { calls.push('load'); return {} as never })
+      vi.mocked(projectsApi.save).mockImplementation(async name => {
+        calls.push('save'); return { saved: name } as never
+      })
+      await driveClone()
+      await waitFor(() => expect(calls).toEqual(expected))
+      if (depth) expect(vi.mocked(projectsApi.save).mock.calls[0][0]).toBe('source')
+      useUIStore.getState().setCurrentProject(null)
+    })
+})
