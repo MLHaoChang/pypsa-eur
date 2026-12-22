@@ -53,7 +53,6 @@ def _pair(**transformer):
     [
         {},
         {"tap_ratio": 0.95},
-        {"tap_ratio": 0.0},  # read as 1, as PyPSA's flow reads it
         {"tap_ratio": 0.95, "tap_side": 1},
         {"tap_ratio": 1.05, "phase_shift": 30.0},
         {"tap_ratio": 1.05, "phase_shift": 30.0, "tap_side": 1},
@@ -219,3 +218,10 @@ def test_a_type_that_does_not_exist_is_refused_by_name():
     n.transformers.loc["t", "type"] = "gone"
     with pytest.raises(HTTPException, match="gone"):
         io_router._matpower_text(n)
+
+
+def test_a_tap_ratio_of_zero_is_one_as_in_pypsas_flow():
+    m = pypsa.Network()
+    io_router._parse_matpower(m, io_router._matpower_text(_pair(tap_ratio=0.0)))
+    assert m.transformers.at["transformer_1", "tap_ratio"] == 1.0
+    assert m.lines.shape[0] == 2
