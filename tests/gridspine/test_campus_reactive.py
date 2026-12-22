@@ -68,9 +68,67 @@ def test_the_requirement_comes_from_the_profile_or_a_study_power_factor():
     assert req.clause.startswith("DCC Art. 15(1)(a)") and req.source == "code"
     req = requirement_from(profile, p_ref_mw=50.0, pf=0.95)
     assert req.q_limit_mvar == pytest.approx(50.0 * math.tan(math.acos(0.95)))
-    assert req.source == "assumed" and "0.95" in req.clause
-    with pytest.raises(ContractError, match="pf"):
+    assert req.source == "user" and "0.95" in req.clause
+    with pytest.raises(ContractError, match="power factor"):
         requirement_from(profile, p_ref_mw=50.0, pf=1.2)
+
+
+# SOURCE-FLAG-1: ±48 Mvar at 100 MW is DCC Art. 15(1)(a)'s 48 %; tan(acos 0.95) = 0.32868 by hand.
+def test_an_entered_power_factor_names_its_document_or_that_it_has_none():
+    profile = load_grid_code("eu_rfg_dcc_ce")
+    bare = requirement_from(profile, 100.0, pf=0.95)
+    assert bare.q_limit_mvar == pytest.approx(32.868, abs=1e-3)
+    assert (bare.source, bare.document) == ("user", None)
+    assert "entered by hand, no document named" in bare.clause
+    named = requirement_from(profile, 100.0, pf=0.95, document=" Connection agreement 12, clause 4 ")
+    assert named.document == "Connection agreement 12, clause 4"
+    assert named.document in named.clause and "no document" not in named.clause
+    assert requirement_from(profile, 100.0, pf=0.95, document="  ").document is None
+
+
+def test_an_entered_mvar_stays_when_the_capacity_changes_and_a_power_factor_moves():
+    profile = load_grid_code("eu_rfg_dcc_ce")
+    assert [requirement_from(profile, p, q_mvar=20.0).q_limit_mvar for p in (100.0, 200.0)] == [20.0, 20.0]
+    at_100, at_200 = (requirement_from(profile, p, pf=0.95).q_limit_mvar for p in (100.0, 200.0))
+    assert at_200 == pytest.approx(2 * at_100)
+
+
+@pytest.mark.parametrize("entered", [{"pf": 0.85}, {"q_mvar": 60.0}])
+def test_an_entered_value_cannot_widen_the_codes_own_range(entered):
+    req = requirement_from(load_grid_code("eu_rfg_dcc_ce"), 100.0, document="Agreement", **entered)
+    assert req.q_limit_mvar == pytest.approx(48.0) and req.source == "code"
+    assert req.document is None
+    assert req.clause.startswith("DCC Art. 15(1)(a)") and "wider" in req.clause
+
+
+def test_an_entered_value_replaces_a_range_the_profile_only_assumes():
+    profile = load_grid_code("us_ieee2800_nerc")
+    assert profile["q_range_demand"]["source"] == "assumed"
+    req = requirement_from(profile, 100.0, q_mvar=60.0)
+    assert (req.q_limit_mvar, req.source) == (60.0, "user")
+
+
+def test_an_unconfirmed_range_of_an_uploaded_code_is_not_widened_either():
+    profile = {"q_range_demand": {"value": 0.4, "clause": "TSO 3.2", "source": "extracted"}}
+    req = requirement_from(profile, 100.0, q_mvar=60.0)
+    assert (req.q_limit_mvar, req.source) == (pytest.approx(40.0), "extracted")
+
+
+def test_power_factor_one_means_no_exchange():
+    req = requirement_from(load_grid_code("eu_rfg_dcc_ce"), 100.0, pf=1.0)
+    assert req.q_limit_mvar == 0.0 and "no reactive exchange" in req.clause
+
+
+@pytest.mark.parametrize("bad, word", [
+    ({"pf": 0.0}, "power factor"), ({"pf": math.nan}, "power factor"), ({"pf": True}, "power factor"),
+    ({"pf": "0.95"}, "power factor"),
+    ({"q_mvar": 0.0}, "reactive power"), ({"q_mvar": -5.0}, "reactive power"),
+    ({"q_mvar": math.inf}, "reactive power"), ({"q_mvar": True}, "reactive power"),
+    ({"pf": 0.95, "q_mvar": 20.0}, "both"),
+])
+def test_a_bad_entered_value_is_refused_by_its_name(bad, word):
+    with pytest.raises(ContractError, match=word):
+        requirement_from(load_grid_code("eu_rfg_dcc_ce"), 100.0, **bad)
 
 
 def test_an_hour_inside_the_band_needs_nothing():

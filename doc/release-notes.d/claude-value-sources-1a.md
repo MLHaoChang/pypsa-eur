@@ -1,0 +1,1 @@
+* Change(gridspine): A power factor entered for the grid connection counts as entered by hand, no longer as assumed, and the report says when no document is named. It cannot widen the reactive range the grid code itself gives; the grid code's range is then used and the report says so.

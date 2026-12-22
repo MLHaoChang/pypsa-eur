@@ -168,7 +168,7 @@ def test_sizing_corrects_each_selected_hour_into_the_pcc_band_and_records_the_ru
     out = size_campus(run, pf=0.98)
     req = out["requirement"]
     assert req["p_ref_mw"] == 60.0 and req["p_ref_from"] == "campus file p_connection_mw"
-    assert req["source"] == "assumed" and "0.98" in req["clause"]
+    assert req["source"] == "user" and "0.98" in req["clause"]
     q = pd.read_csv(run / "campus_reactive.csv")
     assert q["converged"].all()
     assert (q["q_final_mvar"].abs() <= req["q_limit_mvar"] + 0.011).all()

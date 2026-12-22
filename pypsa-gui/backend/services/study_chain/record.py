@@ -112,7 +112,9 @@ STALE = "stale"
 UNKNOWN = "unknown"
 
 ARTEFACT_KINDS = ("series", "table", "run", "pack")
-PROVENANCES = ("library", "user", "imported", "measured", "assumed")
+#: The one list of sources of an engine input (SOURCE-FLAG-1); the words, the order of strength and the
+#: mapping of the older vocabularies are in ``services/value_sources.py``.
+PROVENANCES = ("library", "user", "imported", "measured", "assumed", "result", "code", "calculated", "research")
 DERATE = "derate"
 #: The RAM stage's firm-capacity floor (DC chain 17, ``adequacy/ram_exchange``),
 #: stored as its N-k cover: the MW of firm capacity required ON TOP OF each

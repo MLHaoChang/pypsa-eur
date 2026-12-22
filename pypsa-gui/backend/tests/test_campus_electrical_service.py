@@ -172,7 +172,7 @@ def test_a_run_sizes_the_campus_and_its_results_read_back(hub):
     assert isinstance(res["reported_requirements"], list)
     assert all(r["status"] == "reported" and r["requirement"] for r in res["reported_requirements"])
     assert res["transformers"][0]["margin"] == 0.1
-    assert res["requirement"]["pf"] == 0.95 and res["requirement"]["source"] == "assumed"
+    assert res["requirement"]["pf"] == 0.95 and res["requirement"]["source"] == "user"
     assert res["selection"] and {"period", "hour", "reasons"} <= set(res["selection"][0])
     assert res["short_circuit"] and res["compensation"]
     state = ce.get_state(hub)

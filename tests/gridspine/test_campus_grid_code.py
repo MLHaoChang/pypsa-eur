@@ -331,8 +331,8 @@ def test_only_an_extracted_limit_can_be_confirmed(source):
 def test_the_reactive_requirement_carries_the_extracted_tag():
     req = requirement_from(validate_profile("tso", extracted()), p_ref_mw=50.0)
     assert req.source == "extracted" and req.clause == "section 4.1"
-    # a study power factor replaces the code's range, and is the study's assumption
-    assert requirement_from(validate_profile("tso", extracted()), p_ref_mw=50.0, pf=0.95).source == "assumed"
+    # an entered power factor inside the code's range is the user's own value (SOURCE-FLAG-1)
+    assert requirement_from(validate_profile("tso", extracted()), p_ref_mw=50.0, pf=0.95).source == "user"
 
 
 def _mv(vm=0.97):

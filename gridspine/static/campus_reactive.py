@@ -8,7 +8,7 @@
   maximum import and export capacity, about power factor 0.9. This is the
   maximum a TSO may require; the actual range is the TSO's choice. A study
   can therefore set the power factor of its connection agreement instead,
-  and ``q_frac = tan(acos(pf))`` is then tagged ``assumed``.
+  and ``q_frac = tan(acos(pf))`` is then tagged ``user``.
 * ``P_ref`` is the connection capacity (see the driver).
 
 **Correcting an hour.** At an hour outside the band, the campus must supply
@@ -87,6 +87,8 @@ class ReactiveRequirement:
     source: str
     #: The connection capacity the band was scaled by (None when not known).
     p_ref_mw: float | None = None
+    #: The document an entered value comes from; None when none is named, and for a value of the code.
+    document: str | None = None
 
 
 @dataclasses.dataclass
@@ -117,22 +119,46 @@ class ReactiveResult:
         return out
 
 
-def requirement_from(profile: dict, p_ref_mw: float, pf: float | None = None) -> ReactiveRequirement:
+def _entered(name, v, high=math.inf):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 < v <= high:
+        top = f" and at most {high:g}" if math.isfinite(high) else " and finite"
+        raise ContractError(f"the {name} must be a number above 0{top}, got {v}")
+    return float(v)
+
+
+def requirement_from(profile: dict, p_ref_mw: float, pf: float | None = None, *, q_mvar: float | None = None,
+                     document: str | None = None) -> ReactiveRequirement:
     """The PCC band from a grid-code profile (its ``q_range_demand``), or from
-    a study power factor ``pf``, applied to the connection capacity."""
+    a value the user entered: a power factor ``pf`` at the connection capacity
+    (it moves with the capacity) or ``q_mvar`` (it does not). ``document``
+    names where the entered value stands.
+
+    The band is what the site may exchange, so a wider one is laxer. An
+    entered value never widens a range the code itself gives; the code's then
+    governs and the clause says so. It replaces a range the profile only
+    assumes."""
     if not p_ref_mw > 0:
         raise ContractError(f"the connection capacity must be positive, got {p_ref_mw}")
-    if pf is None:
-        q = profile["q_range_demand"]
-        return ReactiveRequirement(q["value"] * p_ref_mw, q["clause"], q["source"], p_ref_mw)
-    if not 0 < pf <= 1:
-        raise ContractError(f"pf must be in (0, 1], got {pf}")
-    return ReactiveRequirement(
-        p_ref_mw * math.tan(math.acos(pf)),
-        f"study connection agreement: power factor {pf:g} at the connection capacity",
-        "assumed",
-        p_ref_mw,
-    )
+    if pf is not None and q_mvar is not None:
+        raise ContractError("give a power factor or a reactive power for the connection, not both")
+    code = profile["q_range_demand"]
+    of_code = ReactiveRequirement(code["value"] * p_ref_mw, code["clause"], code["source"], p_ref_mw)
+    if pf is None and q_mvar is None:
+        return of_code
+    if pf is not None:
+        pf = _entered("power factor", pf, high=1.0)
+        q, words = p_ref_mw * math.tan(math.acos(pf)), f"power factor {pf:g} at the connection capacity"
+        if pf == 1.0:
+            words += " (no reactive exchange)"
+    else:
+        q = _entered("reactive power", q_mvar)
+        words = f"{q:g} Mvar at any connection capacity"
+    if code["source"] != "assumed" and q > of_code.q_limit_mvar:
+        return dataclasses.replace(of_code, clause=f"{of_code.clause}. This range governs: the entered value "
+                                                   f"({words}) is wider")
+    document = (document or "").strip() or None
+    return ReactiveRequirement(q, f"{words}, entered by hand, {document or 'no document named'}", "user", p_ref_mw,
+                               document)
 
 
 #: The inverter-based resources IEEE 2800's reactive capability applies to.
