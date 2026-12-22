@@ -45,7 +45,6 @@ def _compute_curtailment_summary(n, periods, is_multi, has_solve) -> Curtailment
     """
     import math as _math
 
-    import pandas as pd
     from models.schemas import CurtailmentComparison
 
     if not has_solve:

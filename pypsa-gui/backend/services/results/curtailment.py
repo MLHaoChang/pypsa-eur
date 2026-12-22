@@ -60,7 +60,6 @@ def curtailment_frame(n):
     generator, or None before a solve. The arithmetic behind
     `compute_curtailment` and `curtailment_by_cause` (one implementation).
     """
-    import pandas as _pd
     p = n.generators_t.p
     if p.empty:
         return None
