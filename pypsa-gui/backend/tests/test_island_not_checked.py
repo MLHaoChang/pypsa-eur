@@ -1099,7 +1099,8 @@ def test_the_own_tank_is_the_sum_of_the_tanks_in_service():
         {"e_nom": 400.0, "active": False},
     )
     _solve(n)
-    n.stores.at["tank_0", "e_nom"] = 90.0  # a fixed tank is its own size, not the last solve's
+    # A fixed tank is its own size, not the last solve's.
+    n.stores.at["tank_0", "e_nom"] = 90.0
     facts, bus = _own_tank(n, config)
     assert bus["have_mwh"] == pytest.approx(140.0)
     assert "sized for 140 MWh" in I.fuel_enlarged(facts)
