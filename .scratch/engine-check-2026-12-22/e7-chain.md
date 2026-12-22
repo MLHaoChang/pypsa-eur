@@ -13,6 +13,7 @@ Projects: `eh_ipp_hybrid` (ipp), `eh_datacenter` (dc), `eh_microgrid` (mg), as s
 |---|---|---|
 | [E7-01](issues/e7-01-power-flow-crash-marks-the-solve-failed.md) | C | The AC power flow crashes on dc and mg, marks the solve failed and blocks the workbook |
 | [E7-02](issues/e7-02-screening-ignores-the-connection-link.md) | A | The reliability screening ignores the connection link: 0.0 against 138.55 h/yr on mg |
+| [E7-03](issues/e7-03-out-of-date-never-clears.md) | B | After an edit of a load, PV or wind unit, "out of date" never clears |
 
 Known, not filed again: the server process ended when a report was made while a campus study ran (matches #3122); opex differs between report and workbook (shared walk 12); out-of-date not marked everywhere (shared walk 17).
 
