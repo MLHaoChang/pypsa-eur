@@ -220,7 +220,7 @@ describe('FinanceInputsEditor', () => {
     await screen.findByTestId('fi-tranche-1')
     expect(screen.getByText(/still follows its wear curve/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'No loss, bess' }))
-    expect(screen.getByText('No capacity is lost.')).toBeInTheDocument()
+    expect(screen.getByText('No capacity is lost.')).toBeTruthy()
     expect(screen.queryByText(/still follows its wear curve/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
     await waitFor(() => expect(api.putFinance).toHaveBeenCalled())
