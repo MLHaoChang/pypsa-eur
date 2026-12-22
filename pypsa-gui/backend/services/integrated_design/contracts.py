@@ -238,7 +238,7 @@ NOT_MODELLED = {
     "operating_errors": "Operating errors",
     "outside_events": "Events that the failure data do not include, such as a flood or a storm",
     INDEPENDENT: "One cause that takes out several units at the same time: units are taken to fail independently",
-    OTHER_CAUSES: "Common causes other than the ones counted here",
+    OTHER_CAUSES: "Common causes other than the ones counted in this run",
 }
 #: The one type of the ``Cause`` that holds what was not split.
 NOT_SPLIT = "not_split"
@@ -2072,7 +2072,7 @@ class Result:
                 # A load flow of the answer alone judges what was left open, and changes nothing else.
                 free = {"low", "high", "covered", "unjudged"}
                 if was.unjudged:
-                    free |= {"value", "causes", "beside"}
+                    free |= {"value", "causes", "beside", "battery_matters"}
                 _need(
                     all(
                         getattr(i, f.name) == getattr(was, f.name)

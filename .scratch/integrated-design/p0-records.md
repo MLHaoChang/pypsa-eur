@@ -45,7 +45,7 @@ Branch `claude/integrated-design-records`. PR 1a is the records only. The plan, 
 | Number of outages not judged until issue 04 | `NOT_YET_JUDGED` | `the_number_of_outages_is_not_judged_yet` |
 | GK A2 (14) 1: a battery that is held gives no range | `Evaluated._check_batteries` | `only_an_unknown_connection_gives_an_exact_figure_a_range` |
 | 2: the range spans both figures | `Evaluated._check_batteries` | `where_the_connection_is_unknown_the_range_spans_both_figures` |
-| 3: an exact figure with something open | `Result._check_confirmed` | `an_exact_figure_with_something_open_may_change_inside_its_range`, `the_figure_beside_may_change_only_with_what_was_open` |
+| 3: an exact figure with something open | `Result._check_confirmed` | `an_exact_figure_with_something_open_may_change_inside_its_range`, `what_a_battery_does_may_change_only_with_what_was_open` |
 | 4: a share of 1 with no failure seen | `Index._check_coverage` | `a_share_of_1_with_no_failure_seen_is_the_best_of_every_share` |
 | Beside, also for shifted output | `Beside`, `Index.beside` | `a_figure_beside_never_decides` |
 
@@ -81,7 +81,7 @@ Earlier rules and where they are:
 - A lifetime-cost goal is "proven" only with every set simulated: the cost of a set left out is not known.
 - With the cost of outages counted, the confirmation has its own lifetime cost from the fresh draws; the higher of the two high ends is compared with the low end of every other set.
 - `connection_unknown`: the figure holds the battery and its range spans both figures, so only there has an exact figure with nothing open a range.
-- Where an exact figure had something open, the load flow of the answer may change its value, its causes and the figures beside it, inside the range of the chosen row.
+- Where an exact figure had something open, the load flow of the answer may change its value, its causes, whether a battery matters and the figures beside it, inside the range of the chosen row.
 - A baseline that could not be worked out still has its row among the simulated sets, with no figure judged.
 - A stated common cause: a figure of the goal counts it, or a unit of the answer has a common-cause group.
 - `chosen` and `without_limits` are places in `simulated`, not copies of a row.

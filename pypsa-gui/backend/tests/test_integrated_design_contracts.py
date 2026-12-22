@@ -738,7 +738,7 @@ def test_an_exact_figure_with_something_open_may_change_inside_its_range():
     on(near, R(near, value=past, low=past, high=past, **done))
 
 
-def test_the_figure_beside_may_change_only_with_what_was_open():
+def test_what_a_battery_does_may_change_only_with_what_was_open():
     def on(before, after):
         def at(u, figure):
             return row(u, figure, batteries=(old,))
@@ -757,10 +757,15 @@ def test_the_figure_beside_may_change_only_with_what_was_open():
     open_ = index(1.0, 1.0, 2.0, unjudged=_unjudged(1.0), covered=0.9, **exact)
     other = (R(HELP, value=1.2),)
     on(open_, R(open_, beside=other))
+    # The load flow can find an overload where the battery would have helped.
+    calm = dict(battery_matters=False, beside=())
+    on(R(open_, **calm), open_)
+    with refused("show the other figure beside"):
+        on(R(open_, **calm), R(open_, beside=()))
     # An effect of known size is in the figure, not open.
     closed = R(open_, covered=1, unjudged=(), sized=(BREAKER,))
     on(closed, closed)
-    for change in (dict(beside=other), dict(value=1.01)):
+    for change in (dict(beside=other), dict(value=1.01), calm):
         with refused("exact is the same"):
             on(closed, R(closed, **change))
 
