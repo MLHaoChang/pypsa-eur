@@ -60,3 +60,5 @@ tests/test_intent_comparison_dc_template.py  PASS  31p 0f  193s
 tests/test_lc06_d19_two_case_compare.py  PASS  2p 0f  78s
 tests/test_lc19_queue_retry_journey.py  PASS  5p 0f  172s
 tests/test_harness_run_explore.py  PASS  88p 0f  768s
+tests/test_live_runner_location_gate.py  PASS  19p 0f  88s
+tests/test_live_speech_output_lc07.py  PASS  26p 0f  52s
