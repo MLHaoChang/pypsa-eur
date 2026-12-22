@@ -278,6 +278,18 @@ def _select_conversion_link(n) -> str | None:
     return None
 
 
+def _site_load_bus(n) -> str | None:
+    """The bus of the site's largest electrical load by its highest hour,
+    where a spare stands; None when the site has none."""
+    from services.adequacy.site_peak import electric_loads
+
+    names = electric_loads(n)
+    if not names:
+        return None
+    peaks = n.get_switchable_as_dense("Load", "p_set")[names].max()
+    return str(n.loads.at[peaks.idxmax(), "bus"])
+
+
 def _na_mutation(scenario_id: str, reason: str) -> dict[str, Any]:
     return {
         "scenario_id": scenario_id,
@@ -320,6 +332,10 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
         "stores_t": {attr: df.copy(deep=True) for attr, df in n.stores_t.items()},
     }
     applied: list[dict[str, Any]] = []
+    bus = _site_load_bus(n)
+    if bus is None:
+        return lambda: None, _na_mutation(
+            scenario_id, "the site has no electrical load for a spare to back up")
 
     def _price(component: str, name: str, technology: str) -> dict[str, Any]:
         from services.library.defaults_pack.pricing import price_from_pack
@@ -328,7 +344,6 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                                version=REDUNDANCY_PACK_VERSION)
 
     if kind == "n1_generation":
-        bus = _primary_load_bus(n)
         if "eh_spare_gen" not in n.generators.index:
             n.add(
                 "Generator", "eh_spare_gen", bus=bus, carrier="gas",
@@ -392,7 +407,6 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
         else:
             # No identifiable conversion Link: invent a spare path rather than
             # mutating an import / random AC link (assessor D1).
-            bus = _primary_load_bus(n)
             if "eh_n1_conv_bus" not in n.buses.index:
                 n.add("Bus", "eh_n1_conv_bus", carrier="AC")
             if "eh_n1_conv_feeder" not in n.generators.index:
@@ -449,7 +463,6 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                 },
             ])
     elif kind == "parallel_storage":
-        bus = _primary_load_bus(n)
         p_max = float(_PLACEHOLDER_STORAGE_MW) * float(trains)
         if "eh_spare_storage" not in n.storage_units.index:
             n.add(
@@ -501,15 +514,6 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
         "trains": int(trains),
         "kind": kind,
     }
-
-
-def _primary_load_bus(n) -> str:
-    if n.loads is None or n.loads.empty:
-        if n.buses is None or n.buses.empty:
-            raise RedundancyScenarioError(
-                "network has no buses for redundancy")
-        return str(n.buses.index[0])
-    return str(n.loads.iloc[0]["bus"])
 
 
 def _detach_solver_model(network) -> None:
