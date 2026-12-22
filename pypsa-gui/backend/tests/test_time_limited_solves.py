@@ -969,7 +969,10 @@ def test_an_infeasible_first_value_is_still_unreachable():
             [("warning", "time_limit"), ("error", "infeasible: x")],
             "1 of 2 did not finish",
         ),
-        ([("warning", "validation_failed")], "ended with: validation_failed. Fix that first"),
+        (
+            [("warning", "validation_failed")],
+            "ended with: validation_failed. Fix that first",
+        ),
         ([("warning", "time_limit")], "(1 of 1 did not finish)"),
         ([("warning", "terminated_by_limit (gap 0.3)")], "Raise or remove that limit"),
     ],
