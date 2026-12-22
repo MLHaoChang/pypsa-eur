@@ -170,3 +170,4 @@ The rulings recorded 2026-11-26 to 2026-12-09 (GK B (71) to GK B (85)) are in [`
 - A guard-busy or unreadable binding reads "could not check", distinct from stale. Only a mismatch or a content guard reads stale. The broad except logs the traceback.
 - A URL whose host is judged by an allow-list returns None for any backslash or userinfo.
 - A gate tuple fails closed: an unreadable gate part is never 204, whatever its siblings are.
+- A value whose quote states a scaled or minor unit (ct/kWh) is refused when it is cited in another unit the quote does not state. A substring match (`kwh` inside `ct/kwh`) never counts as stating the unit (#3045).
