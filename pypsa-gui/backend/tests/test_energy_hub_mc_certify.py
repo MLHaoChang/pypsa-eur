@@ -266,10 +266,10 @@ def test_the_repair_note_says_what_a_store_changes():
     assert "too low; a full year avoids this" in S.repair_note(inputs, 169.0, True)
     assert "full year" in S.repair_note(inputs, 8760.0, True)
     assert "full year" not in S.repair_note(inputs, 8761.0, True)
-    inputs.periods = ()  # one block over the whole horizon, as the simulation reads it
-    assert S.repair_note(inputs, 336.0, False) is None and S.repair_note(inputs, 337.0, False)
     inputs.step_h = np.full(336, 3.0)
     assert S.repair_note(inputs, 504.0, False) is None and S.repair_note(inputs, 505.0, False)
+    inputs.periods, inputs.step_h = (), None  # one block over the whole horizon, as the simulation reads it
+    assert S.repair_note(inputs, 336.0, False) is None and S.repair_note(inputs, 337.0, False)
 
 
 @pytest.mark.parametrize("hub, grids, holds", [
