@@ -97,6 +97,28 @@ def test_only_assumed_loads_move_and_the_spec_given_stays():
         with_load_pf(s, "leading")
 
 
+def test_other_plant_a_bare_number_and_a_load_already_there_do_not_move():
+    s = spec(pf=1.0)
+    units = s["campus"]["units"]
+    units["GEN1"]["pf"] = t(0.8)
+    units["PLAIN"] = {"kind": "load", "bus": "MV1", "p_mw": t(3.0), "pf": 0.9}
+    out, loads = with_load_pf(s, "unity")
+    assert loads == [] and out == s
+    assert [r["unit"] for r in with_load_pf(s, "lower")[1]] == ["DC_LOAD"]
+
+
+def test_a_site_that_is_only_its_connection_bus_has_no_campus_voltage_to_pass():
+    s = spec()
+    c = s["campus"]
+    c["buses"], c["transformers"], c["cables"] = {}, {}, {}
+    c["units"] = {"DC_LOAD": {**c["units"]["DC_LOAD"], "bus": "PCC"}}
+    out = load_pf_cases(s, table().query("unit_id == 'DC_LOAD'"), METRICS, SELECTION, WIDE, PROFILE, k=1)
+    for case in ("lower", "unity"):
+        r = check(out, case, "campus_voltage")
+        assert r["status"] == "unknown" and pd.isna(r["value"])
+        assert check(out, case, "pcc_reactive")["status"] == "pass"
+
+
 def test_a_site_whose_loads_all_have_a_given_value_has_no_case():
     out = cases(spec(source="datasheet"))
     assert out["checks"].empty and out["loads"].empty
