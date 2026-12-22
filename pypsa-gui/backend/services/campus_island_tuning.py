@@ -499,7 +499,10 @@ def write_island_files(sidecar_path: Path, campus_path: Path, study_path: Path, 
         atomic_write_text(campus_path, campus_text)
     except BaseException:
         try:
-            atomic_write_text(sidecar_path, old_sidecar)      # both or neither
+            if old_sidecar is None:
+                sidecar_path.unlink(missing_ok=True)
+            else:
+                atomic_write_text(sidecar_path, old_sidecar)  # both or neither
         except Exception:                                     # noqa: BLE001 - the original error wins
             logger.exception("GFM apply: the campus file write failed and the island sidecar could "
                              "not be restored; the two files may disagree")

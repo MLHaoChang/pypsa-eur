@@ -1,0 +1,245 @@
+"""An edit of the island settings reaches the campus file (microgrid walkthrough issue 05)."""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import pypsa
+import pytest
+import yaml
+
+from services import campus_electrical_service as ce
+from services import campus_island_sync as sync
+from services import project_registry
+from tests.test_campus_electrical_service import hub_network
+from tests.test_campus_island_service import (
+    _a,
+    _config,
+    _sidecar_path,
+    user_and_db,  # noqa: F401
+)
+
+# 100 kW of load behind a 20 kV PCC, beside the size the other campus tests use.
+SCALES = [1.0, 0.0025]
+
+
+def _hub(scale=1.0) -> pypsa.Network:
+    n = hub_network(solved=False)
+    n.add("Carrier", "gas")
+    n.add("Generator", "g", bus="mv", carrier="gas", p_nom=20.0, marginal_cost=90.0)
+    for frame, col in (
+        ("generators", "p_nom"),
+        ("links", "p_nom"),
+        ("storage_units", "p_nom"),
+    ):
+        getattr(n, frame)[col] *= scale
+    n.loads["p_set"] *= scale
+    n.optimize(solver_name="highs")
+    return n
+
+
+def _settings(**units):
+    cfg = _config()
+    cfg["units"]["dc_load"] = cfg["units"].pop("crit")
+    cfg["requirements"]["pickup_blocks"] = _a([40.0])
+    for name, change in units.items():
+        cfg["units"][name].update(change)
+    return cfg
+
+
+@pytest.fixture(params=SCALES)
+def project(request, user_and_db):  # noqa: F811
+    db, user = user_and_db
+    row = project_registry.create_root(db, user, "Island Campus")
+    _hub(request.param).export_to_netcdf(
+        str(project_registry.ensure_project_dir(row) / "network.nc")
+    )
+    ce.save_island(row, _settings())
+    ce.draft(row)
+    return row
+
+
+def _campus(project) -> dict:
+    return yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())[
+        "campus"
+    ]
+
+
+def _unit(project, name="bess") -> dict:
+    return next(
+        u for u in _campus(project)["units"].values() if u.get("pypsa_name") == name
+    )
+
+
+def _hand_edit(project, change) -> None:
+    campus = _campus(project)
+    change(campus)
+    ce.save_campus(project, yaml.safe_dump({"campus": campus}, sort_keys=False))
+
+
+def _hand_unit(project, field, value, name="bess") -> None:
+    def change(campus):
+        unit = next(u for u in campus["units"].values() if u.get("pypsa_name") == name)
+        (unit if field == "xd_pp" else unit["island"])[field] = _a(value)
+
+    _hand_edit(project, change)
+
+
+def _notes(project):
+    return ce.get_state(project)["island_notes"]
+
+
+def test_an_edit_arrives_and_its_undo_restores_the_file(project):
+    before = _campus(project)
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 5.0}}})
+    assert _unit(project)["island"]["droop_pct"]["value"] == 5.0
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 4.0}}})
+    after = _campus(project)
+    for uid, unit in before["units"].items():
+        assert (
+            sync.differing(unit.get("island"), after["units"][uid].get("island")) == []
+        )
+    assert _notes(project) == []
+
+
+def test_a_requirement_arrives(project):
+    cfg = _settings()
+    cfg["requirements"]["frequency_limits"]["transition"]["f_min_hz"] = _a(48.0)
+    cfg["requirements"]["sustained_h"] = _a(2.0)
+    ce.save_island(project, cfg)
+    island = _campus(project)["island"]
+    assert island["frequency_limits"]["transition"]["f_min_hz"]["value"] == 48.0
+    assert island["frequency_limits"]["steady_island"]["f_min_hz"]["value"] == 47.5
+    assert island["sustained_h"]["value"] == 2.0
+
+
+def test_a_hand_edit_of_another_field_stays_without_a_note(project):
+    _hand_unit(project, "i_max_pu", 1.5)
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 5.0}}})
+    held = _unit(project)["island"]
+    assert (held["droop_pct"]["value"], held["i_max_pu"]["value"]) == (5.0, 1.5)
+    assert _notes(project) == []
+
+
+def test_a_hand_edit_of_the_same_field_stays_and_is_named_until_it_is_gone(project):
+    _hand_unit(project, "droop_pct", 3.0)
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 5.0}}})
+    assert _unit(project)["island"]["droop_pct"]["value"] == 3.0
+    named = {"unit": "bess", "field": "droop_pct", "settings": 5.0, "campus": 3.0}
+    assert _notes(project) == [named]
+    # Another edit keeps the note; another hand value shows in it.
+    ce.patch_island(project, {"units": {"bess": {"q_droop_pct": 6.0}}})
+    _hand_unit(project, "droop_pct", 3.5)
+    assert _notes(project) == [{**named, "campus": 3.5}]
+    _hand_unit(project, "droop_pct", 5.0)
+    assert _notes(project) == []
+
+
+def test_the_subtransient_reactance_follows_the_same_rule(project):
+    ce.save_island(project, _settings(g={"xd_pp": _a(0.2)}))
+    assert _unit(project, "g")["xd_pp"]["value"] == 0.2
+    _hand_unit(project, "xd_pp", 0.17, "g")
+    ce.save_island(project, _settings(g={"xd_pp": _a(0.25)}))
+    assert _unit(project, "g")["xd_pp"]["value"] == 0.17
+    assert _notes(project) == [
+        {"unit": "g", "field": "xd_pp", "settings": 0.25, "campus": 0.17}
+    ]
+
+
+def _vsm():
+    cfg = _settings(bess={"control": "gfm_vsm", "H_v_s": _a(2.0)})
+    del cfg["units"]["bess"]["tau_f_s"]
+    return cfg
+
+
+def test_a_new_control_takes_the_block_whole(project):
+    ce.save_island(project, _vsm())
+    held = _unit(project)["island"]
+    assert held["control"] == "gfm_vsm" and held["H_v_s"]["value"] == 2.0
+    assert "tau_f_s" not in held and _notes(project) == []
+
+
+def test_a_new_control_leaves_a_hand_edited_block_whole_and_names_it(project):
+    _hand_unit(project, "i_max_pu", 1.5)
+    held = _unit(project)["island"]
+    ce.save_island(project, _vsm())
+    assert _unit(project)["island"] == held
+    assert {n["field"]: (n["settings"], n["campus"]) for n in _notes(project)} == {
+        "control": ("gfm_vsm", "gfm_droop"),
+        "i_max_pu": (1.2, 1.5),
+        "H_v_s": (2.0, None),
+        "tau_f_s": (None, 0.1),
+    }
+
+
+def test_a_refused_unit_keeps_out_only_itself(project):
+    cfg = _settings(bess={"droop_pct": _a(5.0)})
+    cfg["units"]["gone"] = copy.deepcopy(cfg["units"]["bess"])
+    ce.save_island(project, cfg)
+    assert _unit(project)["island"]["droop_pct"]["value"] == 5.0
+    (left,) = _notes(project)
+    assert left["unit"] == "gone" and "no component of that name" in left["reason"]
+
+
+def test_a_missing_network_never_stops_the_save_and_the_edit_arrives_later(project):
+    nc = project_registry.project_dir(project) / "network.nc"
+    data = nc.read_bytes()
+    nc.unlink()
+    out = ce.patch_island(project, {"units": {"bess": {"droop_pct": 5.0}}})
+    assert out["config"]["units"]["bess"]["droop_pct"]["value"] == 5.0
+    assert _unit(project)["island"]["droop_pct"]["value"] == 4.0
+    (left,) = _notes(project)
+    assert left["reason"].startswith(
+        "The campus file did not take the last change of the island settings: "
+    )
+    nc.write_bytes(data)
+    ce.patch_island(project, {"units": {"bess": {"q_droop_pct": 6.0}}})
+    held = _unit(project)["island"]
+    assert (held["droop_pct"]["value"], held["q_droop_pct"]["value"]) == (5.0, 6.0)
+    assert _notes(project) == []
+
+
+def test_unchanged_settings_leave_the_file_alone_and_no_campus_file_is_made(project):
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    before = path.read_bytes()
+    ce.save_island(project, _settings())
+    ce.save_island(project, json.loads(json.dumps(_settings()).replace("4.0", "4")))
+    assert path.read_bytes() == before
+    path.unlink()
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 5.0}}})
+    assert not path.exists() and _notes(project) == []
+
+
+def test_both_files_or_neither(project, monkeypatch):
+    from services import atomic_io
+
+    write, campus = atomic_io.atomic_write_text, ce.campus_dir(project) / ce.CAMPUS_FILE
+    before = _sidecar_path(project).read_bytes(), campus.read_bytes()
+
+    def fails(path, text, *args, **kwargs):
+        if path == campus:
+            raise OSError("disk full")
+        return write(path, text, *args, **kwargs)
+
+    monkeypatch.setattr(atomic_io, "atomic_write_text", fails)
+    with pytest.raises(OSError, match="disk full"):
+        ce.patch_island(project, {"units": {"bess": {"droop_pct": 5.0}}})
+    assert (_sidecar_path(project).read_bytes(), campus.read_bytes()) == before
+
+
+def test_a_follow_up_of_the_rating_is_no_hand_edit():
+    """`refresh_ratings` changes a unit's size and leaves its fast response as it was sized."""
+    from gridspine.schema.island import ffr_sizing
+
+    def block(rating, **over):
+        return {"control": "gfl_fw", "droop_pct": _a(4.0), **ffr_sizing(rating), **over}
+
+    old, new = block(10.0), block(12.0)
+    assert sync.merge_block("bess", old, new, block(7.0)) == (new, [])
+    kept, notes = sync.merge_block("bess", old, new, block(7.0, fw_p_limit_mw=_a(5.0)))
+    assert kept["fw_p_limit_mw"]["value"] == 5.0 and [n["field"] for n in notes] == [
+        "fw_k_mw_per_hz",
+        "fw_ramp_mw_per_s",
+        "fw_p_limit_mw",
+    ]

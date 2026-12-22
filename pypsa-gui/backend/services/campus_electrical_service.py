@@ -94,7 +94,7 @@ import pandas as pd
 import yaml
 from fastapi import HTTPException
 
-from services import grid_code_setting, project_registry
+from services import campus_island_sync, grid_code_setting, project_registry
 from services.provenance_graph import Pin, pin_broken, pin_stale
 # DC 14 S3: the layout pin's records (beside the campus file, in the run).
 from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
@@ -1548,6 +1548,7 @@ def get_state(project) -> dict:
         "owner_assets_method": method if owner_assets else None,
         "campus_yaml": campus.read_text() if campus.is_file() else None,
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
+        "island_notes": campus_island_sync.notes(project),
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
         "results": results,
@@ -1972,6 +1973,7 @@ def draft(project, overwrite: bool = False) -> dict:
     d = campus_dir(project)
     _write_campus(project, text)
     (d / NOTES_FILE).write_text(json.dumps(skipped))
+    campus_island_sync.keep_record(project, {})      # drawn from the settings of now
     # The layout pin's record: only here, never at preview (GK A (54) Q1).
     sha = dc_layout.digest(layout)
     if sha is None:
@@ -2307,14 +2309,27 @@ def save_island(project, config: dict, base: str | None = None) -> dict:
 
 def _write_island(project, config: dict) -> None:
     """The one island writer (PUT, PATCH, preset): every check
-    ``checked_island_text`` makes, the atomic write, and the stale study gone.
+    ``checked_island_text`` makes, the change carried into the campus file
+    (``campus_island_sync``), both files or neither, and the stale study gone.
     The caller holds ``_lock(sidecar)``."""
     from services.atomic_io import atomic_write_text
+    from services.campus_island_tuning import write_island_files
 
     text = checked_island_text(project, config)
     sidecar, study = _island_paths(project)
-    atomic_write_text(sidecar, text)
-    study.unlink(missing_ok=True)
+    old_text = sidecar.read_text() if sidecar.is_file() else None
+    try:
+        old = None if old_text is None else json.loads(old_text)
+    except ValueError:
+        old = None
+    campus_text, record = campus_island_sync.carry_over(project, old, json.loads(text))
+    if campus_text is None:
+        atomic_write_text(sidecar, text)
+        study.unlink(missing_ok=True)
+    else:
+        write_island_files(sidecar, campus_dir(project) / CAMPUS_FILE, study, old_text, text, campus_text)
+    if record is not None:
+        campus_island_sync.keep_record(project, record)
 
 
 def _revision(raw: bytes | None) -> str | None:

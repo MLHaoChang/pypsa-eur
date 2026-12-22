@@ -1,0 +1,437 @@
+"""The island settings carried into the campus file (microgrid walkthrough issue 05).
+
+The campus file is drafted once and then edited by hand, so an edit of the island settings
+(``island_config.json``) used to stop at the settings: a grid run went on with the old values. This
+module carries an edit over and keeps what somebody changed in the campus file.
+
+It is a three-way comparison, value by value: what the OLD settings draw, what the NEW settings draw
+(both by gridspine's own draft, on the same network and layout) and what the campus file holds.
+
+* The edit does not change the value: the campus file keeps its own.
+* It does, and the file holds the old drawing: the new one replaces it.
+* It does, and the file holds a third value: that one stays, and a note names both.
+* A unit's ``control`` changes: its block goes over whole, or stays whole and is named.
+
+Nothing here refuses a save: what cannot be carried over becomes a note.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+from collections.abc import Iterator
+
+import yaml
+from fastapi import HTTPException
+
+from services.adequacy.island_config import ContractError
+
+#: The fields an FFR preset sizes from the unit's rating (``ffr_sizing``).
+_FFR_SIZED = ("fw_k_mw_per_hz", "fw_ramp_mw_per_s", "fw_p_limit_mw")
+#: Fields that hold campus unit ids.
+_ID_FIELDS = ("it_load", "ride_through_storage")
+_ABSENT = object()
+#: What a note calls the island requirements, beside the units' names.
+REQUIREMENTS = "requirements"
+#: ``{"notes": [...], "base": config}`` beside the campus file. ``base``: the settings the campus file
+#: last followed, kept while a later edit could not be carried over.
+SYNC_FILE = "island_sync.json"
+
+Path = tuple[str, ...]
+
+
+def note(what: str, field: str | None, settings, campus) -> dict:
+    """One value that differs: the unit (or "requirements"), the field, and both values."""
+    return {"unit": what, "field": field, "settings": settings, "campus": campus}
+
+
+def reason(text: str, unit: str | None = None) -> dict:
+    return {"unit": unit, "reason": text}
+
+
+# ── values ──────────────────────────────────────────────────────────────────
+
+
+def _leaves(block, path: Path = ()) -> Iterator[tuple[Path, object]]:
+    """The values of a campus-file block by path; a tagged number (``{value, source}``) is one value."""
+    if isinstance(block, dict) and "value" not in block:
+        for key, inner in block.items():
+            yield from _leaves(inner, (*path, str(key)))
+    elif block is not None:
+        yield path, block
+
+
+def plain(leaf):
+    """A leaf without its source tag; None for an absent one."""
+    if leaf is _ABSENT:
+        return None
+    return leaf["value"] if isinstance(leaf, dict) and "value" in leaf else leaf
+
+
+def same(a, b) -> bool:
+    """Equal as values: the source tag, 2 against 2.0 and a tuple against a list do not count."""
+    if (a is _ABSENT) != (b is _ABSENT):
+        return False
+    return _equal(plain(a), plain(b))
+
+
+def _equal(a, b) -> bool:
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(_equal(x, y) for x, y in zip(a, b))
+    if any(isinstance(x, (bool, str)) or x is None for x in (a, b)):
+        return a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return math.isclose(a, b, rel_tol=1e-9)
+    return a == b
+
+
+def _sized_together(leaves: dict[Path, object]) -> bool:
+    """Whether the block's FFR numbers are what the preset sizes for ONE rating, whichever: the campus
+    file's rating follows a later solve without them, and nobody edited anything then."""
+    from gridspine.schema.island import ffr_sizing
+
+    held = {f: leaves.get((f,)) for f in _FFR_SIZED}
+    if any(not isinstance(plain(v), (int, float)) for v in held.values()):
+        return False
+    try:
+        sized = ffr_sizing(plain(held["fw_p_limit_mw"]))
+    except ContractError:
+        return False
+    return all(same(held[f], sized[f]) for f in _FFR_SIZED)
+
+
+def differing(
+    settings: dict | None, campus: dict | None, *, any_rating: bool = False
+) -> list[tuple[Path, object, object]]:
+    """``(path, settings' value, campus file's value)`` of each value the two blocks hold differently.
+    ``any_rating``: FFR numbers sized for two different ratings count as equal."""
+    a, b = dict(_leaves(settings or {})), dict(_leaves(campus or {}))
+    skip = (
+        _FFR_SIZED if any_rating and _sized_together(a) and _sized_together(b) else ()
+    )
+    return [
+        (path, a.get(path, _ABSENT), b.get(path, _ABSENT))
+        for path in dict.fromkeys([*a, *b])
+        if path[0] not in skip and not same(a.get(path, _ABSENT), b.get(path, _ABSENT))
+    ]
+
+
+def _put(block: dict, path: Path, leaf) -> None:
+    *parents, last = path
+    for key in parents:
+        block = block.setdefault(key, {})
+    if leaf is _ABSENT:
+        block.pop(last, None)
+    else:
+        block[last] = copy.deepcopy(leaf)
+
+
+# ── one block ───────────────────────────────────────────────────────────────
+
+
+def merge_block(
+    what: str, old: dict | None, new: dict | None, campus: dict | None
+) -> tuple[dict | None, list[dict]]:
+    """The campus file's block after the edit from ``old`` to ``new``, and the notes on what it kept."""
+    moved = differing(new, old)
+    if not moved:
+        return campus, []
+    whole = old is None or new is None or old.get("control") != new.get("control")
+    if whole:
+        if not differing(old, campus, any_rating=True):
+            return copy.deepcopy(new), []
+        if not differing(new, campus, any_rating=True):
+            return campus, []
+        return campus, [note(what, None, None, None)]
+    out, notes = copy.deepcopy(campus or {}), []
+    held = dict(_leaves(out))
+    sized = _sized_together(dict(_leaves(old))) and _sized_together(held)
+    for path, after, before in moved:
+        mine = held.get(path, _ABSENT)
+        if same(mine, before) or (sized and path[0] in _FFR_SIZED):
+            _put(out, path, after)
+        elif not same(mine, after):
+            notes.append(note(what, ".".join(path), plain(after), plain(mine)))
+    return out, notes
+
+
+# ── the whole campus ────────────────────────────────────────────────────────
+
+
+def _unit_ids(campus: dict, drawn: dict) -> dict[str, str]:
+    """Campus-file unit id by drafted unit id: the same id for the same PyPSA element, else the element's
+    only unit on both sides (a unit renamed by hand)."""
+
+    def by_name(units: dict) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for uid, unit in units.items():
+            if isinstance(unit, dict) and unit.get("pypsa_name") is not None:
+                out.setdefault(str(unit["pypsa_name"]), []).append(uid)
+        return out
+
+    mine, drafted = by_name(campus), by_name(drawn)
+    ids = {}
+    for name, uids in drafted.items():
+        held = mine.get(name, [])
+        for uid in uids:
+            if uid in held:
+                ids[uid] = uid
+            elif len(uids) == len(held) == 1:
+                ids[uid] = held[0]
+    return ids
+
+
+def _renamed(block: dict | None, ids: dict[str, str]) -> dict | None:
+    """``block`` with the unit ids it names as the campus file writes them."""
+    if not block:
+        return block
+    out = dict(block)
+    for field in _ID_FIELDS:
+        if isinstance(out.get(field), list):
+            out[field] = [ids.get(uid, uid) for uid in out[field]]
+    return out
+
+
+def _unit_block(unit: dict | None) -> dict | None:
+    """A unit's island block with ``xd_pp``, which the file keeps on the unit itself."""
+    if unit is None:
+        return None
+    block = dict(unit.get("island") or {})
+    if "xd_pp" in unit:
+        block["xd_pp"] = unit["xd_pp"]
+    return block or None
+
+
+def merge_campus(
+    old: dict, new: dict, campus: dict, *, left_out: frozenset[str] = frozenset()
+) -> tuple[dict, list[dict]]:
+    """The campus description after the edit, and the notes. ``old`` and ``new`` are what the settings
+    before and after draw; ``left_out`` the PyPSA names the draft refused."""
+    out, notes = copy.deepcopy(campus), []
+    ids = _unit_ids(out["units"], new["units"])
+    for uid, drawn in new["units"].items():
+        name = str(drawn.get("pypsa_name"))
+        if name in left_out:
+            continue
+        before, after = (
+            _renamed(_unit_block(d["units"].get(uid)), ids) for d in (old, new)
+        )
+        if not differing(after, before):
+            continue
+        if uid not in ids:
+            notes.append(
+                reason(
+                    f"{name} is not in the campus file, so its new settings are not there either",
+                    name,
+                )
+            )
+            continue
+        unit = out["units"][ids[uid]]
+        block, kept = merge_block(name, before, after, _unit_block(unit))
+        notes += kept
+        block = dict(block or {})
+        for field, value in (
+            ("xd_pp", block.pop("xd_pp", None)),
+            ("island", block or None),
+        ):
+            if value is None:
+                unit.pop(field, None)
+            else:
+                unit[field] = value
+    block, kept = merge_block(
+        REQUIREMENTS,
+        _renamed(old.get("island"), ids),
+        _renamed(new.get("island"), ids),
+        out.get("island"),
+    )
+    notes += kept
+    if block:
+        out["island"] = block
+    return out, notes
+
+
+def campus_differences(
+    drawn: dict, campus: dict, *, left_out: frozenset[str] = frozenset()
+) -> list[dict]:
+    """Every island value the campus file holds differently from what the settings draw now."""
+    ids = _unit_ids(campus["units"], drawn["units"])
+    pairs = [
+        (
+            str(unit.get("pypsa_name")),
+            _unit_block(unit),
+            _unit_block(campus["units"][ids[uid]]),
+        )
+        for uid, unit in drawn["units"].items()
+        if uid in ids and str(unit.get("pypsa_name")) not in left_out
+    ]
+    pairs.append((REQUIREMENTS, drawn.get("island"), campus.get("island")))
+    found = [
+        note(what, ".".join(path), plain(a), plain(b))
+        for what, mine, theirs in pairs
+        for path, a, b in differing(_renamed(mine, ids), theirs, any_rating=True)
+    ]
+    return [
+        x for k, x in enumerate(found) if x not in found[:k]
+    ]  # split units say it once
+
+
+# ── what the settings draw ──────────────────────────────────────────────────
+
+
+def draw(n, island: dict | None, layout: dict | None) -> tuple[dict, dict[str, str]]:
+    """The campus the settings ``island`` (validated) draw on ``n``, and why a unit was left out, by its
+    PyPSA name. A unit the draft refuses keeps out only itself."""
+    from gridspine.producers.campus import draft_campus
+
+    def attempt(cfg):
+        return draft_campus(n, island=cfg, layout=layout).spec["campus"]
+
+    def only(units, ride_through):
+        needs = {**island["requirements"], "ride_through_storage": ride_through}
+        return {**island, "units": units, "requirements": needs}
+
+    try:
+        return attempt(island), {}
+    except ContractError:
+        if not island or not island["units"]:
+            raise
+    refused = {}
+    for name, block in island["units"].items():
+        try:
+            attempt(only({name: block}, []))
+        except ContractError as exc:
+            refused[name] = str(exc)
+    if not refused:
+        raise ContractError("the island settings draw no campus together, though each unit does alone")
+    ride_through = [x for x in island["requirements"]["ride_through_storage"] or [] if x not in refused]
+    kept = {name: block for name, block in island["units"].items() if name not in refused}
+    return attempt(only(kept, ride_through)), refused
+
+
+# ── the project's files ─────────────────────────────────────────────────────
+
+
+def _record(project) -> dict:
+    from services import campus_electrical_service as ce
+
+    path = ce.campus_dir(project) / SYNC_FILE
+    try:
+        record = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def keep_record(project, record: dict) -> None:
+    """Write (or, empty, remove) the notes."""
+    from services import campus_electrical_service as ce
+    from services.atomic_io import atomic_write_text
+
+    path = ce.campus_dir(project) / SYNC_FILE
+    if record.get("notes"):
+        atomic_write_text(path, json.dumps(record, indent=2))
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _network_and_layout(project):
+    """The solved network a draft reads, and the project's layout."""
+    from services import campus_electrical_service as ce
+
+    with ce._netcdf_lock():
+        n = ce.cs.load_solved_network(ce._network(project))
+    if not ce.cs.is_solved(n):
+        raise ContractError("the project is not solved")
+    return n, ce.project_layout(project)
+
+
+def carry_over(project, old: dict | None, new: dict) -> tuple[str | None, dict | None]:
+    """The campus file's text after the island settings go from ``old`` to ``new`` (raw, ``new`` already
+    checked), None when it does not change; and the record to keep, None to leave it as it is. Never
+    refuses: a network that is missing or not solved, or a campus the new values do not fit, is a note."""
+    from services import campus_electrical_service as ce
+    from services.adequacy.island_config import validate
+
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    if not path.is_file():
+        return None, {}
+    record = _record(project)
+    base = record.get("base", old)
+    if base == new:
+        return None, {} if "base" in record else None
+    try:
+        spec = yaml.safe_load(path.read_text())
+        n, layout = _network_and_layout(project)
+        before, refused = draw(n, None if base is None else validate(base), layout)
+        after, refused_now = draw(n, validate(new), layout)
+        refused |= refused_now
+        merged, kept = merge_campus(
+            before, after, spec["campus"], left_out=frozenset(refused)
+        )
+        text = None
+        if merged != spec["campus"]:
+            text = yaml.safe_dump({**spec, "campus": merged}, sort_keys=False)
+            ce.check_campus_text(text)
+    except (HTTPException, ValueError, KeyError, TypeError, OSError) as exc:
+        why = exc.detail if isinstance(exc, HTTPException) else exc
+        why = why.get("message", why) if isinstance(why, dict) else why
+        return None, {
+            "notes": [
+                reason(
+                    f"The campus file did not take the last change of the island settings: {why}"
+                )
+            ],
+            "base": base,
+        }
+    earlier = [x for x in record.get("notes", []) if "field" in x]
+    whole = {x["unit"] for x in kept if x.get("field") is None and "field" in x}
+    named = {(x["unit"], x["field"]) for x in [*kept, *earlier] if "field" in x}
+    notes = [
+        x
+        for x in campus_differences(after, merged, left_out=frozenset(refused))
+        if x["unit"] in whole or (x["unit"], x["field"]) in named
+    ]
+    notes += [x for x in kept if "field" not in x]
+    notes += [
+        reason(f"The campus file did not take the settings of {name}: {why}", name)
+        for name, why in refused.items()
+    ]
+    return text, {"notes": notes}
+
+
+def notes(project) -> list[dict]:
+    """The notes that still hold: one whose value in the campus file has since become the settings' is
+    gone, one edited to another value shows that value."""
+    from services import campus_electrical_service as ce
+
+    kept = _record(project).get("notes") or []
+    if not kept:
+        return []
+    try:
+        campus = yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())[
+            "campus"
+        ]
+        held: dict[str, list[dict]] = {
+            REQUIREMENTS: [dict(_leaves(campus.get("island") or {}))]
+        }
+        for unit in campus["units"].values():
+            held.setdefault(str(unit.get("pypsa_name")), []).append(
+                dict(_leaves(_unit_block(unit) or {}))
+            )
+    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError):
+        return kept
+    out = []
+    for x in kept:
+        if "field" not in x:
+            out.append(x)
+            continue
+        path = tuple(x["field"].split("."))
+        differ = [
+            plain(b.get(path, _ABSENT))
+            for b in held.get(x["unit"], [])
+            if not _equal(plain(b.get(path, _ABSENT)), x["settings"])
+        ]
+        if differ:
+            out.append({**x, "campus": differ[0]})
+    return out
