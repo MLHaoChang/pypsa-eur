@@ -32,9 +32,11 @@ is reported, its re-buy is not costed and the ledger discloses that.
 Years after the last template's first year repeat its cycling
 (`cycling_repeats_from`). The fade is not fed back into the dispatch: later
 years' energy is optimistic, disclosed as ignored (`IGNORED`; issue 57).
-This fade sets the part's LIFE only; the stated yearly output fade
-(`FinanceInputs.degradation_by_asset`, which the LCOS throughput and the bill
-effect read) is a separate input and is not derived from it here.
+This fade also sets what the battery can still move in each year
+(`capacity_by_year`, E5-23): its export margin, its charging and variable cost
+and the LCOS throughput follow it. A stated yearly rate above 0
+(`FinanceInputs.degradation_by_asset`) replaces the curve there; a stated 0 leaves
+the curve in force, and a stated list of zeros says that no capacity is lost.
 
 Pure: reads the `FinanceCase` and plain series, never a network.
 """
@@ -61,8 +63,8 @@ _MAX_YEARS = 100
 #: What the degradation model leaves out, for the ledger's "disclosed as
 #: ignored" rows.
 IGNORED = (
-    "capacity fade is not fed back into the dispatch: later years' battery "
-    "energy and arbitrage are optimistic",
+    "capacity fade scales what the battery earns and moves, but its dispatch is "
+    "not chosen again: the bill it saves in later years is not reduced",
 )
 #: The disclosure an existing (zero-cost) battery adds.
 SUNK_IGNORED = (
@@ -338,6 +340,53 @@ def _years(case: FinanceCase, asset: str, cod_year: int) -> list[StorageYear] | 
     return out
 
 
+def states_a_rate(spec) -> bool:
+    """Whether a stated yearly rate replaces the fade curve: a rate above 0, or a list of yearly
+    steps, whose zeros say that no capacity is lost. A plain 0 leaves the curve in force."""
+    return isinstance(spec, list) or (spec is not None and float(spec) > 0.0)
+
+
+def capacity_by_year(case: FinanceCase, tl, asset: str):
+    """The share of its first capacity that storage `asset` has left, on the case's axis: per
+    operating year the mean of its start and its end, by the fade curve, or by a stated rate as
+    `cashflow.degradation_factor` reads one. It is full again in the year after the schedule buys
+    new cells (`replacements.schedule`), and only then: cells nobody replaces go on fading, to 0 at
+    the least. None: no rate is stated and the curve does not reach the asset."""
+    import numpy as np
+
+    from services.finance.cashflow import degradation_factor
+    from services.finance.replacements import schedule
+
+    spec = case.inputs.degradation_by_asset.get(asset)
+    a = next((x for x in case.assets if x.name == asset), None)
+    report = next((r for r in case.degradation if r.asset == asset), None)
+    if a is None or (spec is None and report is None):
+        return None
+    cod = cod_year_of(case, asset, tl.cod_year)
+    part = _part(a)
+    bought = sorted(
+        x.year + 1
+        for x in schedule(case, tl)
+        if x.asset == asset and (x.part is None or part is None or x.part == part.name)
+    )
+    since = np.array(
+        [max([y for y in bought if y <= t], default=cod) for t in tl.years], dtype=int
+    )
+    k = np.where(tl.years >= cod, tl.years - since + 1, 0)
+    if report is None or states_a_rate(spec):
+        return degradation_factor(0.0 if spec is None else spec, k)
+    years = _years(case, asset, cod)
+    fades = [report.params.calendar_fade + cycle_fade(report.params, y.cycle_counts) for y in years]
+    out, lost = np.zeros(tl.n), 0.0
+    for i, t in enumerate(tl.years):
+        if not k[i]:
+            continue
+        fade = fades[min(int(t) - cod, len(fades) - 1)]
+        lost = fade if k[i] == 1 else lost + fade
+        out[i] = max(0.0, 1.0 - lost + fade / 2.0)
+    return out
+
+
 def apply(
     case: FinanceCase, params: DegradationParams = GENERIC_LFP
 ) -> tuple[FinanceCase, list[str]]:
@@ -377,6 +426,8 @@ def apply(
         if years is None:
             flags.append(f"degradation_not_established:{a.name}")
             continue
+        if case.inputs.degradation_by_asset.get(a.name) == 0:
+            flags.append(f"battery_fade_curve_over_zero:{a.name}")
         cyc_life, table = fade_by_year(params, years, cod)
         stated = p.lifetime_years
         if cyc_life is not None and (stated is None or cyc_life <= stated):

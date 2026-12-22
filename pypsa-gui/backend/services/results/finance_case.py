@@ -2185,6 +2185,77 @@ def _committed_price(n, link: str | None, solved: dict) -> np.ndarray | None:
     return None
 
 
+def _export_without(n, parsed, ch: np.ndarray, di: np.ndarray, imp: np.ndarray
+                    ) -> tuple[np.ndarray, np.ndarray] | None:
+    """(the site's export, its export without a storage that charged `ch` and discharged `di`), MW
+    per interval (E5-23): the net output with its charge given back and its discharge taken away,
+    held between 0 and the connection's limit. Output the solve curtailed is not known here, so a
+    storage that charged from it is valued at a little less. None without a solved export flow."""
+    link = parsed.export_link
+    p0 = n.links_t.p0
+    if link not in p0.columns:
+        return None
+    export = np.clip(p0[link].reindex(n.snapshots).to_numpy(dtype=float), 0.0, None)
+    size = n.links.at[link, "p_nom_opt"] if "p_nom_opt" in n.links.columns else n.links.at[link, "p_nom"]
+    limit = float(size) * n.get_switchable_as_dense("Link", "p_max_pu", inds=[link])[link] \
+        .to_numpy(dtype=float)
+    without = np.clip(export - (0.0 if link in _lp.import_links(parsed) else imp) - di + ch, 0.0,
+                      np.maximum(limit, 0.0))
+    return (None if np.isnan(export).any() or np.isnan(without).any() else (export, without))
+
+
+def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYear], *, shared: bool,
+                        avoided: bool, fees: set[str], k: str, base_year: int, flags: list[str]) -> list[TemplateLine]:
+    """The owner's lines of one period with what each storage earns and spends following its
+    remaining capacity (E5-23; `degradation.capacity_by_year`). Year 1's sum is unchanged:
+
+    * export: the part of every export price line that the storage adds (`StorageYear.export_value`)
+      becomes a line of its own that fades with it; the rest is the site's export without it;
+    * charging from the grid: a pair like the bill effect's (`_c5_pair`), for the share of its
+      discharge that is exported. The avoided bill is not faded (its own ticket), so the energy
+      behind it is not either;
+    * its variable cost.
+
+    `shared`: the export belongs to several owners, so which part of this owner's lines is the
+    storage's is not known: not faded, flagged. `avoided`: the owner is compared with a bill
+    without the plant, so what the storage saves on it is flagged as not faded; `fees`: the assets a lease
+    or service contract pays a fee for, which that contract sets, not the capacity left."""
+    out = list(lines)
+    exports = [ln for ln in out if ln.stream == "energy_export" and ln.source in ("export_price", "bill")]
+    total = math.fsum(ln.amount or 0.0 for ln in exports)
+    known = bool(exports) and all(ln.amount is not None for ln in exports)
+    faded: dict[str, float] = {}
+    for a, sy in sorted(storage.items()):
+        out = [dataclasses.replace(ln, degrades_with=a)
+               if ln.key in sy.om_keys and ln.stream == "vom" else ln for ln in out]
+        if exports and (sy.export_value is None or shared or not known):
+            flags.append(f"battery_fade_export_not_established:{a}")
+        elif sy.export_value and total != 0.0:
+            faded[a] = sy.export_value / total
+        if avoided and sy.discharge_mwh > 0 and sy.exported_share < 0.999:
+            flags.append(f"battery_fade_bill_not_faded:{a}")
+        if a in fees or any(ln.stream == "ancillary" for ln in out):
+            flags.append(f"battery_fade_fee_not_faded:{a}")
+        if sy.charge_import_cost and sy.exported_share:
+            v = sy.charge_import_cost * sy.exported_share
+            common = dict(stream="energy_import", esc_class="tariff", source=DEGRADATION_SOURCE,
+                          source_id=a, period=k, money_year=base_year)
+            out += [TemplateLine(key=f"battery_charging:{a}", amount=-v, degrades_with=a, **common),
+                    TemplateLine(key=f"battery_charging_base:{a}", amount=v, **common)]
+    if not faded:
+        return out
+    rest = 1.0 - math.fsum(faded.values())
+    split = []
+    for ln in out:
+        if not any(ln is x for x in exports):
+            split.append(ln)
+            continue
+        split.append(ln.scaled(rest))
+        split += [dataclasses.replace(ln.scaled(share), key=f"{ln.key}:battery:{a}", degrades_with=a)
+                  for a, share in faded.items()]
+    return split
+
+
 def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict[str, _Acc]],
                    flags: list[str], factors: dict[str, float] | None = None
                    ) -> dict[str, dict[str, StorageYear]]:
@@ -2269,6 +2340,7 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
         no_export = False
         net = _committed_price(n, parsed.export_link, solved) if solved else None
         surplus_price = None if net is None else -net
+    export_price = surplus_price                                # before the floor: E5-23's value
     # A negative net export price (a negative market price, or export tariff
     # items with no price): the site would curtail rather than export, so the
     # surplus forgoes no revenue — floored at 0, never a negative charging
@@ -2317,9 +2389,19 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
                              + f"{name}:{_num(sur_mwh * factors.get(k, 1.0))}")
             dis_mwh = float((w * di[m]).sum())
             cyc, counts = _cycling(n, comp, name, m, dis_mwh, flags)
+            flow = None if no_export else _export_without(n, parsed, ch, di, imp)
+            value: float | None = 0.0
+            exported = 0.0
+            if not no_export:
+                value = None
+                if flow is not None and export_price is not None:
+                    more = flow[0][m] - flow[1][m]
+                    value = float((w * more * export_price[m]).sum())
+                    exported = float((w * np.clip(more, 0.0, None)).sum()) / dis_mwh if dis_mwh > 1e-9 else 0.0
             out[k][name] = StorageYear(
                 discharge_mwh=dis_mwh, charge_mwh=float((w * ch[m]).sum()),
                 charge_import_cost=imp_cost, charge_surplus_cost=sur_cost, om_keys=om,
+                export_value=value, exported_share=min(1.0, exported),
                 cycles=cyc, depth_of_discharge=mean_depth(counts), cycle_counts=counts)
     return out
 
@@ -2392,6 +2474,7 @@ def _scale_storage(years: dict[str, StorageYear], f: float, base_year: int
                                    charge_mwh=sy.charge_mwh * f,
                                    charge_import_cost=x(sy.charge_import_cost),
                                    charge_surplus_cost=x(sy.charge_surplus_cost),
+                                   export_value=x(sy.export_value),
                                    cycles=x(sy.cycles),
                                    cycle_counts=tuple((d, c * f) for d, c in sy.cycle_counts),
                                    money_year=base_year)
@@ -2795,6 +2878,16 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                                          inputs.site_party, _s_items(parsed.import_tariff),
                                          k, base_year)
                 flags += ["degradation_bill_first_order", "degradation_bill_volume_items_only"]
+        # E5-23. A storage the site has today keeps its flows on both sides of the comparison.
+        # The baseline's network keeps a row of size 0 for every new build: its plan names the kept.
+        kept = set() if baseline is None else {a for _c, a in baseline.plan.kept}
+        lines = _battery_fade_lines(
+            lines, {a: sy for a, sy in storage_years.get(k, {}).items() if a not in kept},
+            shared=vf.export_revenue_to == "asset_owner" and any(
+                not same_party(o.owner, owner) for o in vf.asset_owners
+                if o.component in ("Generator", *_STORAGE_FRAMES)),
+            avoided=k in avoided, fees={a for c in parsed.contracts if c.type in ("lease", "eaas")
+                                        for a in getattr(c, "asset_ids", None) or ()}, k=k, base_year=base_year, flags=flags)
         f = factors[k]
         monthly: dict[str, float | None] = {}
         months = _months_present(n, parsed, _mask(n, p)) if monthly_items else 12
@@ -2906,6 +2999,9 @@ def _canon(o):
                     del out[k]
             if o.cycle_counts == ():
                 del out["cycle_counts"]
+            # E5-23: a storage that adds nothing to the export keeps its hash.
+            if o.export_value == 0.0 and o.exported_share == 0.0:
+                del out["export_value"], out["exported_share"]
         if isinstance(o, ExtraOwnerAsset):
             if o.renewals == ():
                 del out["renewals"]

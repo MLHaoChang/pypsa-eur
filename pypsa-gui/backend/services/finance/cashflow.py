@@ -25,6 +25,7 @@ from services.finance.replacements import (
     Replacement, TerminalTerm, on_axis, remaining_life_terms, schedule,
 )
 from services.finance.replacements import notes as replacement_notes
+from services.finance.degradation import capacity_by_year
 from services.finance.metrics import powers
 from services.finance.timeline import Timeline
 
@@ -178,7 +179,13 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     money_year = [(t.money_year if t.money_year is not None else case.base_year) for t in by_year]
     deg_cache: dict[str | None, np.ndarray | None] = {None: np.where(op, 1.0, 0.0)}
 
+    storages = {name for t in case.templates for name in t.storage}
+
     def degr(asset: str | None) -> np.ndarray | None:
+        if asset not in deg_cache and asset in storages:
+            # No rate and no curve: nothing says that it fades, so it does not.
+            fade = capacity_by_year(case, tl, asset)
+            deg_cache[asset] = deg_cache[None] if fade is None else fade
         if asset not in deg_cache:
             spec = fin.degradation_by_asset.get(asset)
             # Operating year k from the asset's own COD (P5: a later stage is

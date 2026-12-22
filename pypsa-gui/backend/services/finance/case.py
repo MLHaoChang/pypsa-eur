@@ -150,6 +150,11 @@ class StorageYear:
     charge_import_cost: float | None
     charge_surplus_cost: float | None
     om_keys: tuple[str, ...] = ()
+    #: What the asset adds to the site's export revenue by moving energy between hours (E5-23):
+    #: (export − the export without it) × the export price; None = no price per interval. And the
+    #: share of its discharge that leaves the site.
+    export_value: float | None = 0.0
+    exported_share: float = 0.0
     money_year: int | None = None
     #: The year's cycling from the dispatch (DC chain 45): equivalent full
     #: cycles (store-side energy discharged / energy capacity) and the

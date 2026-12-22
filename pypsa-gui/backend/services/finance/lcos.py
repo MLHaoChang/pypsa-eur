@@ -31,8 +31,8 @@ The terms, all from the `FinanceCase` (the engine reads no network, plan C1):
   operating year, netted from its capex (GS's LCOS nets the inverter salvage,
   `proforma.py:536-542`); `pv_terminal` is None under the other methods.
 
-Throughput (discharge and charging cost) scales with the asset's degradation
-(`degradation_by_asset`, first order: a faded battery cycles less energy);
+Throughput (discharge and charging cost) scales with the asset's remaining capacity
+(`degradation.capacity_by_year`, first order: a faded battery cycles less energy);
 an asset with no entry is not established, as for a generator's energy
 (plan C5, C12). Not a tax or financing metric: no tax, debt or incentive is in
 it. A lease or contract on the asset is not O&M and is not counted.
@@ -49,7 +49,8 @@ from __future__ import annotations
 import numpy as np
 
 from services.finance.case import FinanceCase, cod_year_of, effective_parts
-from services.finance.cashflow import Operating, _templates_by_year, degradation_factor
+from services.finance.cashflow import Operating, _templates_by_year
+from services.finance.degradation import capacity_by_year
 from services.finance.metrics import powers
 from services.finance.replacements import on_axis, remaining_life_terms, schedule
 from services.finance.timeline import Timeline
@@ -115,10 +116,7 @@ def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:
         rs: list[str] = []
         if r is None:
             rs.append("wacc_nominal_missing")
-        spec = fin.degradation_by_asset.get(a)
-        cod = cod_year_of(case, a, tl.cod_year)               # its own clock (P5)
-        k_a = np.where(tl.years >= cod, tl.years - cod + 1, 0)
-        f = None if spec is None else degradation_factor(spec, k_a)
+        f = capacity_by_year(case, tl, a)                     # its own clock (P5) and cells (E5-23)
         if f is None:
             rs.append(f"degradation_missing:{a}")
         dis, charge, om = np.zeros(n), np.zeros(n), np.zeros(n)

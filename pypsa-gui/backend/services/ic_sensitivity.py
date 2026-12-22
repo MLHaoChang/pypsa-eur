@@ -406,7 +406,7 @@ def evaluate(
         detail["wacc"] = cfg.finance["wacc_nominal"]
     else:
         cfg.finance, detail["floored"] = S.degradation_step(
-            dict(cfg0.finance or {}), delta
+            dict(cfg0.finance or {}), delta, storages={*n0.storage_units.index, *n0.stores.index}
         )
 
     side = PyPSAService.build_context()

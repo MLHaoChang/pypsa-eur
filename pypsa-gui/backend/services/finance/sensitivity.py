@@ -26,6 +26,7 @@ import os
 import threading
 import time
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -136,13 +137,15 @@ def discount_rate_step(finance: dict, delta: float) -> dict:
     return {**finance, "wacc_nominal": new}
 
 
-def degradation_step(finance: dict, delta: float) -> tuple[dict, list[str]]:
+def degradation_step(finance: dict, delta: float, *, storages: Collection[str] = ()) -> tuple[dict, list[str]]:
     """(the finance inputs with every stated degradation rate moved by
     `delta`, floored at 0; the assets whose rate the floor held). A list of
     yearly steps moves entry by entry. Refused `no_degradation` when no
-    asset states one."""
+    asset states one. A 0 stated for one of `storages` stays: its capacity follows the
+    wear curve, not a rate (E5-23), and a rate would replace that curve."""
     rates = finance.get("degradation_by_asset") or {}
-    if not rates:
+    curve = {a for a, v in rates.items() if a in storages and v == 0}
+    if not set(rates) - curve:
         raise StepRefused("no_degradation", "no asset states a degradation rate")
     floored: list[str] = []
     out: dict[str, Any] = {}
@@ -156,7 +159,7 @@ def degradation_step(finance: dict, delta: float) -> tuple[dict, list[str]]:
         return got
 
     for asset, v in rates.items():
-        out[asset] = (
+        out[asset] = v if asset in curve else (
             [move(x, asset) for x in v] if isinstance(v, list) else move(v, asset)
         )
     return {**finance, "degradation_by_asset": out}, floored
