@@ -305,9 +305,8 @@ def _once(items: Iterable[Any], what: str) -> None:
     _need(len(set(items)) == len(items), f"{what} appears once")
 
 
-def _texts(items: Iterable[Any], what: str) -> None:
+def _texts(items: tuple, what: str) -> None:
     """Texts a page shows as a list: none blank, none twice."""
-    items = list(items)
     for x in items:
         _text(x, what)
     _once(items, what)

@@ -223,7 +223,7 @@ def _parse_part(stored: Any, group: R.StageGroup) -> tuple[dict, dict, str | Non
     """``_parse`` of ``group``'s part. A store that cannot be read as a whole
     is a problem for every group."""
     whole, part = _parse(stored), _part(stored, group)
-    if not whole[2] and part is None and DESIGN_KEY in (stored or {}):
+    if part is None and DESIGN_KEY in (stored or {}):
         return {}, {}, "the stored study chain's design is not an object"
     return whole if whole[2] else _parse(part)
 

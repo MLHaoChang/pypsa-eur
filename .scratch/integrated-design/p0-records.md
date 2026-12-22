@@ -141,6 +141,7 @@ Answered on 22 December: `type`; `absent` with `Absent(part, reason)` and the na
 ## For PR 3 (page), from UX (67) on 22 December
 
 - `NOT_MODELLED` stands right beside the word "Validated" as visible muted text, not a tooltip and not folded, with the same words in the report. Lead-in: "Not covered by this result:". The items have no full stop.
+- UX (68): the example of a storm is wrong where the entered grid outage rate already includes storms. Use "Events that the failure data do not include, such as a flood on the site", if GK GridSpine agrees. Pictures of the list beside "Validated" in Guided and Expert, one of them dark, and one with a stated common cause.
 - Security is now (15), session_01G7qCujAQDSLirD9kF13t6G; GK GridSpine (10), session_01G7qCukigTbf5qMiHJFbkrA; UX (67), session_01G7qCujmycTjSmrzEcewJDk.
 
 ## For PR 2 (engine, flow, job)
