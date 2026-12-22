@@ -355,8 +355,8 @@ def test_a_ups_of_unknown_energy_is_not_judged_in_the_stored_energy_check(saved)
 def test_a_last_block_that_never_settles_fails_without_a_ups(saved):
     events = [{**e, "pickup_complete": False} for e in _blocks([True, True])]
     assert _after(saved, events=events, blocks=(5.0, 5.0)) == (
-        "fails in 1 hour. No cut can fix: start from a dead bus (E4) did not settle after its last block at hour 5 of "
-        "2030", NO_CUT_FIXES)
+        "fails in 1 hour. No cut is proposed for: start from a dead bus (E4) did not settle after its last block at hour 5 of "
+        "2030", NO_CUT_PROPOSED)
 
 
 # ── a run made under an earlier rule ────────────────────────────────────────
