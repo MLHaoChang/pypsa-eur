@@ -12,7 +12,7 @@ From the first write until the solve succeeds, the fingerprints are gone and
 ``KEY`` stands in ``n.meta``; a save keeps both facts.
 
 A solve that fails before writing anything leaves the last run's record alone,
-and the rest of its results too (``Watch.keep_results``, ``nothing_written``).
+and the rest of its results too (``Watch.keep_results``).
 """
 
 from __future__ import annotations
@@ -60,11 +60,6 @@ def is_partial(n) -> bool:
     return bool((getattr(n, "meta", None) or {}).get(KEY))
 
 
-def nothing_written(n) -> bool:
-    """True inside a solve that has written no solution: the results on ``n`` are the last solve's."""
-    return id(n) in _watched and not _watched[id(n)].wrote
-
-
 def _assign_solution(original):
     @functools.wraps(original)
     def assign_solution(self):
@@ -94,6 +89,19 @@ def _output_series(n) -> dict:
     return out
 
 
+def _output_columns(n) -> dict:
+    """The static columns of ``n`` that are not inputs, by component and name: the sizes and duals PyPSA writes and
+    the app's own columns. Not the sub-networks, which PyPSA derives from the branches again."""
+    out = {}
+    for c in n.components:
+        if c.name == "SubNetwork":
+            continue
+        status = c.defaults["status"].astype(str)
+        inputs = set(status.index[status.str.contains("Input")]) | {"sub_network"}
+        out[c.name] = {k: c.static[k].copy() for k in c.static if k not in inputs}
+    return out
+
+
 class Watch:
     """
     Marks ``n`` when PyPSA assigns a solution to it, while the solve runs.
@@ -113,15 +121,11 @@ class Watch:
         self.modelled = False
 
     def __enter__(self) -> Watch:
-        from services.solver.myopic import _NOM_TRIPLES
-
         n = self._n
         self._meta = copy.deepcopy(dict(n.meta))
         self._attrs = {k: getattr(n, k, _ABSENT) for k in _RESULT_ATTRS}
         self._series = _output_series(n)
-        self._sizes = {
-            attr: getattr(n, attr)[f"{nom}_opt"].copy() for _, attr, nom in _NOM_TRIPLES
-        }
+        self._columns = _output_columns(n)
         _watched[id(n)] = self
         return self
 
@@ -158,14 +162,17 @@ class Watch:
             elif key in vars(n):
                 delattr(n, key)
         for name, now in _output_series(n).items():
+            if name not in self._series:
+                continue  # the sub-networks PyPSA found while it built the model
             before, tables = self._series[name], n.components[name].dynamic
             for key in now.keys() - before.keys():
                 del tables[key]
             tables.update(before)
-        for attr, sizes in self._sizes.items():
-            table = getattr(n, attr)
-            sizes = sizes[sizes.index.isin(table.index)]
-            table.loc[sizes.index, sizes.name] = sizes
+        for name, columns in self._columns.items():
+            table = n.components[name].static
+            for key, values in columns.items():
+                values = values[values.index.isin(table.index)]
+                table.loc[values.index, key] = values
 
     def complete(self) -> None:
         """The solve succeeded: its whole dispatch is written."""

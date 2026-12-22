@@ -85,3 +85,9 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` o
 > - **C5 (one named reason):** out_of_date, partial and "not verified" each have one reason text from one helper. Every consumer shows it, meaning the planning study, campus results, the compliance verdict and the report, and none drops it (GK A (60) 5). Check the text that reaches the user at each handler (GK A (62) 2).
 > - **C6 (no change on clean runs):** a clean solve and save gives byte-identical study outputs and manifests to master.
 > - **C7:** tests red on master first, as listed. mutants.py on `saved_run_state` and the solver change, with survivors argued (GK A (63) 1). One release-note fragment. SAGC-1.
+
+**2026-12-22 · Ruling, GK A2, session_01G7qCumC1GWdtqbJxidEdjd (interim read of the solver part, not a verdict; verbatim).**
+
+> The standing ruling is that a solve that writes nothing leaves every record as it was. It replaces the older "cleared at solve start" ruling (#1225, C25) for that case only. Once anything was written, the old records stay dropped.
+
+It also asked that every static result column a solve clears or rewrites is put back too (the PCS and STATCOM sizes were not).

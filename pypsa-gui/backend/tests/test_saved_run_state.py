@@ -27,7 +27,13 @@ from services import (
     workflow_tools,
 )
 from services.provenance_graph import runs
-from services.solver import partial_dispatch
+from services.solver import (
+    dc_curtailment,
+    partial_dispatch,
+    pcs_statcom,
+    reserve_products,
+)
+from services.solver.split_storage import add_split_storage
 from tests.test_campus_electrical_service import hub_network
 from tests.test_campus_island_cuts_e2e import _sidecar
 from tests.test_dc_architecture import _stage_dc
@@ -722,6 +728,110 @@ def test_a_power_flow_that_raises_leaves_no_current_dispatch(
     assert judged(row).reason == runs.PARTIAL
 
 
+@pytest.fixture
+def sizing_hub(
+    client, install_network, tmp_projects_dir, row, monkeypatch, session_ctx
+):
+    """A hub with the app's own result columns and records: PCS and STATCOM sizes, curtailable load, reserves."""
+    n = hub_network(solved=False, priced=True)
+    add_split_storage(
+        n,
+        "split",
+        "mv",
+        "high_c_bess",
+        p_nom=5.0,
+        power_capital_cost=0.0,
+        energy_capital_cost=1.0,
+        e_nom_max=20.0,
+    )
+    pcs_statcom.tag_pcs(n, "split", r=0.2, capital_cost=9.0)
+    pcs_statcom.tag_pq_link(
+        n,
+        "grid_import",
+        x_pu=0.12,
+        pf=0.98,
+        s_n_mva=70.0,
+        p_cap_mw=60.0,
+        pf_req=0.9999,
+        statcom_capital_cost=1.0,
+    )
+    n.add("Bus", "dc_mv", v_nom=20.0)
+    n.add("Link", "cool", bus0="mv", bus1="dc_mv", p_nom=20.0)
+    n.add("Load", "it_load", bus="dc_mv", p_set=1.0)
+    n.add("Load", "cooling", bus="dc_mv", p_set=3.0)
+    terms = dc_curtailment.Terms(price=1.0, share=0.5, max_duration_h=None)
+    monkeypatch.setattr(dc_curtailment, "project_terms", lambda: terms)
+    install_network(n)
+    save(client)
+    status = solve(client)
+    assert status["condition"] == "optimal", status
+    live = session_ctx(client).network
+    # Reserves need a price series from the library: their record stands in, and the real solve clears it.
+    live.meta[reserve_products.META_KEY] = {"products": ["fcr"]}
+    live.storage_units_t["ic_reserve_mw"] = pd.DataFrame(
+        {"bess|fcr": 1.0}, index=live.snapshots
+    )
+    save(client)
+    return live
+
+
+def test_a_failed_solve_keeps_the_apps_own_result_columns(client, sizing_hub, row):
+    def held():
+        n = sizing_hub
+        columns = {
+            f"{c.name}.{k}": c.static[k].sort_index().to_json()
+            for c in n.components
+            if c.name != "SubNetwork"  # derived again from the branches
+            for k in c.static
+        }
+        series = {f"{c.name}_t.{k}" for c in n.components for k in c.dynamic}
+        return columns, series, json.loads(json.dumps(n.meta))
+
+    assert sizing_hub.stores["pcs_s_x_opt"].notna().any()
+    assert sizing_hub.links["statcom_q_ss_opt"].max() > 0
+    assert {
+        pcs_statcom.BASIS_KEY,
+        dc_curtailment.META_KEY,
+        reserve_products.META_KEY,
+    } <= set(sizing_hub.meta)
+    set_load(client, 95.0)  # the same edit and undo, without a solve
+    set_load(client, 40.0)
+    before = held()
+    kept = [
+        ("storage_units_t", "ic_reserve_mw"),
+        ("storage_units_t", "p"),
+        ("buses_t", dc_curtailment.SERIES_ATTR),
+    ]
+    frames = [getattr(sizing_hub, t)[k].copy() for t, k in kept]
+    assert all(f.size for f in frames)
+    set_load(client, 95.0)
+    assert solve(client)["condition"] != "optimal"
+    set_load(client, 40.0)
+    after = held()
+    assert after[0] == before[0]
+    assert after[1] == before[1]
+    changed = {
+        k
+        for k in before[2].keys() | after[2].keys()
+        if before[2].get(k) != after[2].get(k)
+    }
+    assert not changed - {solve_snapshot.TAG_KEY}
+    for (t, k), frame in zip(kept, frames):
+        pd.testing.assert_frame_equal(getattr(sizing_hub, t)[k], frame)
+
+
+def test_a_first_solve_that_fails_leaves_the_project_unsolved(
+    client, install_network, tmp_projects_dir, row
+):
+    install_network(hub_network(solved=False, priced=True))
+    set_load(client, 95.0)
+    save(client)
+    status = solve(client)
+    assert "infeasible" in status["condition"], status
+    save(client)
+    assert judged(row).state == "none"
+
+
 # ── the watch acts on the watched network only ──
 
 
@@ -736,8 +846,6 @@ def test_a_copy_made_during_a_watched_solve_solves_for_itself():
     n.meta.update(dict.fromkeys(partial_dispatch.FINGERPRINTS, "x"))
     with partial_dispatch.Watch(n) as watch:
         by_deepcopy = n.copy()
-        assert partial_dispatch.nothing_written(n)
-        assert not partial_dispatch.nothing_written(by_deepcopy)
         n.optimize(solver_name="highs")
         watch.complete()
         n.meta.update(dict.fromkeys(partial_dispatch.FINGERPRINTS, "x"))
