@@ -4652,7 +4652,13 @@ def load_project(
         # study, during the disk read. Their context stays the registered one.
         # So can someone whose context was registered during the read.
         mark = kept_mark if resident is displaced else fresh_mark
-        if nc_path.stat().st_mtime_ns != read_from or (
+        try:
+            on_disk = nc_path.stat().st_mtime_ns
+        except FileNotFoundError:  # deleted during the read
+            with PyPSAService.get_lock():
+                PyPSAService.reset_network()
+            raise HTTPException(404, f"Project '{name}' not found") from None
+        if on_disk != read_from or (
             resident is not None and mark is not None and _moved_since(resident, mark)
         ):
             with PyPSAService.get_lock():
