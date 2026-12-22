@@ -12,6 +12,8 @@ section 7 adds:
   still refuses by name;
 - CDV-02c a quote stating ct/kWh is never written in a unit it does not state; the note
   names the cited unit; the ÷100 is exact;
+- CDV-02d a synonym of the same unit applies; ct/kWh before the number or after a currency
+  is still ct/kWh; units written before their numbers belong to the number after them;
 - CDV-03 no other unit converts: /kWh or /kW/yr into a per_kw_month item refuses;
 - CDV-04 money is stated, never assumed: no currency is `money_basis_missing`; a project
   with no finance currency is disclosed on the card;
@@ -230,6 +232,41 @@ def test_cdv02c_a_quote_in_ct_per_kwh_is_never_written_as_another_unit(site):
     # The ÷100 is exact (0.07 / 100 is not 0.0007 in float).
     out, _ = _preview(uid, [{**CT_PEAK, "quote": "Arbeitspreis Tag 0.07 ct/kWh"}], currency="EUR")
     assert out["cells"][0]["value"] == 0.0007
+
+
+def test_cdv02d_the_unit_checks_refuse_only_another_scale_wherever_the_unit_is_written(site):
+    # GK B (114) at #3045.
+    sheet = [["Demand charge 12 EUR/kW/mo", "Arbeitspreis ct/kWh 7.25", "Arbeitspreis 7.25 EUR ct/kWh",
+              "ct/kWh: 7.25, EUR/MWh: 72.50", "Spitze 7.25 (Stand 2027) ct/kWh"],
+             ["Contract term 15 yrs", "Volume cap 500 MWh/a"]]
+    uid = _pdf(sheet)
+    # A synonym of the same unit is the same scale: it applies.
+    demand = {"target": "tariff", "entity": "demand", "field": "periods[all].rate", "page": 1,
+              "quote": "Demand charge 12 EUR/kW/mo", "unit": "EUR/kW/month"}
+    out, _ = _preview(uid, [demand])
+    assert out["unmapped"] == [] and out["cells"][0]["value"] == 12
+    ppa = {"target": "ppa", "entity": "ppa1", "page": 2}
+    out, _ = _preview(uid, [{**ppa, "field": "tenor_years", "quote": "Contract term 15 yrs", "unit": "years"}])
+    assert out["unmapped"] == [] and out["cells"][0]["value"] == 15
+    out, _ = _preview(uid, [{**ppa, "field": "volume_cap_mwh_per_year", "quote": "Volume cap 500 MWh/a",
+                             "unit": "MWh/year"}])
+    assert out["unmapped"] == [] and out["cells"][0]["value"] == 500
+    # ct/kWh written before the number, or after a currency, is still ct/kWh.
+    for quote in ("Arbeitspreis ct/kWh 7.25", "Arbeitspreis 7.25 EUR ct/kWh", "Spitze 7.25 (Stand 2027) ct/kWh"):
+        for unit in ("EUR/kWh", "EUR/MWh"):
+            out, _ = _preview(uid, [{**CT_PEAK, "quote": quote, "unit": unit, "value_text": "7.25"}], currency="EUR")
+            assert out["cells"] == [] and [g["kind"] for g in out["unmapped"]] == ["unit_mismatch"], (quote, unit)
+        out, _ = _preview(uid, [{**CT_PEAK, "quote": quote, "unit": "ct/kWh", "value_text": "7.25"}],
+                          currency="EUR")
+        assert out["unmapped"] == [] and out["cells"][0]["value"] == 0.0725, quote
+    # Units written before their numbers: each number takes the unit before it.
+    pairs = {**CT_PEAK, "quote": "ct/kWh: 7.25, EUR/MWh: 72.50"}
+    for unit, text in (("ct/kWh", "7.25"), ("EUR/MWh", "72.50")):
+        out, _ = _preview(uid, [{**pairs, "unit": unit, "value_text": text}], currency="EUR")
+        assert out["unmapped"] == [] and out["cells"][0]["value"] == 0.0725, unit
+    for unit, text in (("EUR/MWh", "7.25"), ("ct/kWh", "72.50")):
+        out, _ = _preview(uid, [{**pairs, "unit": unit, "value_text": text}], currency="EUR")
+        assert [g["kind"] for g in out["unmapped"]] == ["unit_mismatch"], unit
 
 
 def test_cdv03_no_other_unit_converts(site):

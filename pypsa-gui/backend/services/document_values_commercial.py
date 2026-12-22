@@ -321,13 +321,6 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
                                  + "".join(f" or {_label(u)}" for u, k in slot["units"].items() if k != 1)
                                  + "; nothing else is converted.", c, accepted_units=[slot["unit_label"]]))
             continue
-        stated_units = _quote_units(quote)
-        minor_units = [u for u in slot["units"] if u != per and u.split("/")[0] in _MINOR and _states(stated_units, u)]
-        if minor_units and not _states(stated_units, per):
-            unmapped.append(_gap("unit_mismatch", f"The quote states {_label(minor_units[0])}, not "
-                                 f"{_label(per)}; cite it as {_label(minor_units[0])}.", c,
-                                 accepted_units=[_label(minor_units[0])]))
-            continue
         scale = slot["units"][per]
         money = None
         if slot["money"]:
@@ -372,8 +365,17 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
         exact = number["value"] / Decimal(scale)
         if src.get("kind") == LIVE:
             _agree(doc["values"][page - 1], exact, target, slot, c)
-        own = _own_unit(quote, number["text"], decimal_mark, slot["units"])
-        if own and own != per and not _states(_quote_units(_after(quote, number["text"], decimal_mark)), per):
+        # The unit the quote states wins over a cited one of another scale (GK B at #3045).
+        stated_units = _quote_units(quote)
+        minor_units = [u for u in slot["units"] if slot["units"][u] != scale and u.split("/")[0] in _MINOR
+                       and _states(stated_units, u)]
+        if minor_units and not _states(stated_units, per):
+            unmapped.append(_gap("unit_mismatch", f"The quote states {_label(minor_units[0])}, not "
+                                 f"{_label(per)}; cite it as {_label(minor_units[0])}.", c,
+                                 accepted_units=[_label(minor_units[0])]))
+            continue
+        own, beside = _own_unit(quote, number["text"], decimal_mark, slot["units"])
+        if own and slot["units"][own] != scale and not _states(beside, per):
             unmapped.append(_gap("unit_mismatch", f"The quote gives {number['text']} in {_label(own)}, not "
                                  f"{_label(per)}; cite it in {_label(own)}.", c, accepted_units=[_label(own)]))
             continue
@@ -893,26 +895,32 @@ def _quote_units(quote: str) -> str:
 
 
 def _states(quote_units: str, per: str) -> bool:
-    """Whether a quote (`_quote_units`) states a unit: "kwh" inside "ct/kwh" is not /kWh."""
+    """Whether a quote (`_quote_units`) states a unit: "kwh" inside "ct/kwh" is not /kWh.
+    Spaces are gone, so "EUR ct/kWh" reads "eurct/kwh": a minor unit is matched anywhere."""
     if per.split("/")[0] not in _MINOR:
-        quote_units = re.sub(rf"(?<![a-z])(?:{'|'.join(map(re.escape, _MINOR))})/[a-z/]+", " ", quote_units)
+        quote_units = re.sub(rf"(?:{'|'.join(map(re.escape, _MINOR))})/[a-z/]+", " ", quote_units)
     return per in quote_units
 
 
-def _after(quote: str, text: str, decimal_mark: str | None) -> str:
-    """The quote's text after the number read (`text`), up to the next number."""
+def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> tuple[str | None, str]:
+    """`(unit, text)`: the slot's unit the quote writes beside the number read, if any, and
+    that text (`_quote_units`). Units follow their numbers ("7.25 ct/kWh (72.50 EUR/MWh)")
+    unless one comes before the first number ("ct/kWh: 7.25, EUR/MWh: 72.50"); then each
+    number takes the text before it."""
     found = D.numbers(quote, decimal_mark)
-    for i, x in enumerate(found):
-        if x["text"] == text:
-            return quote[x["end"]:found[i + 1]["start"] if i + 1 < len(found) else len(quote)]
-    return ""
+    at = next((i for i, x in enumerate(found) if x["text"] == text), None)
+    if at is None:
+        return None, ""
 
+    def stated(t: str) -> str | None:
+        return next((u for u in sorted(units, key=len, reverse=True) if _states(t, u)), None)
 
-def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> str | None:
-    """The slot's unit the quote states right after the number read, if any: in "7.25 ct/kWh
-    (72.50 EUR/MWh)" 7.25 is in ct/kWh and 72.50 in /MWh."""
-    after = _quote_units(_after(quote, text, decimal_mark))
-    return next((u for u in sorted(units, key=len, reverse=True) if _states(after, u)), None)
+    if stated(_quote_units(quote[:found[0]["start"]])):
+        beside = quote[found[at - 1]["end"] if at else 0:found[at]["start"]]
+    else:
+        beside = quote[found[at]["end"]:found[at + 1]["start"] if at + 1 < len(found) else len(quote)]
+    beside = _quote_units(beside)
+    return stated(beside), beside
 
 
 def wanted(commercial: dict | None) -> dict[str, dict]:

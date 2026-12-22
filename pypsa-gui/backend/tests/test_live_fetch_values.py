@@ -674,6 +674,14 @@ def test_a_held_ct_per_kwh_value_applies_with_its_scale_in_the_lineage(held):
         cell["source"]["raw_unit"],
         cell["source"]["scale"],
     ) == ("f5", "ct/kWh", "100")
+    # The ct quote cited in another unit refuses the whole call, as any other disagreement.
+    for unit in ("EUR/kWh", "EUR/MWh"):
+        d = _gone(
+            lambda unit=unit: DC.plan_active(
+                _args(fetch_id="f5", citations=[{**cite, "unit": unit}], currency="EUR")
+            )
+        )
+        assert d["error_kind"] == "live_fetch_values_disagree", unit
     # The /MWh quote read as ct/kWh is another number: it refuses, nothing is taken.
     d = _gone(
         lambda: DC.plan_active(
