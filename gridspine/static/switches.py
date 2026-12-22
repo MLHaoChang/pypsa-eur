@@ -18,8 +18,12 @@ def joined(net) -> dict:
     ``{bus: one bus of its group}`` for every bus of ``net``: the buses that
     closed bus-bus switches join are one group, with one voltage.
     """
-    shorts = [("", *sorted(pair), None) for pair in SC._switched(net)]
-    rep = SC.fused(shorts)
+    return _groups(net, SC._switched(net))
+
+
+def _groups(net, pairs) -> dict:
+    """``{bus: one bus of its group}`` when ``pairs`` of buses are joined."""
+    rep = SC.fused([("", *sorted(pair), None) for pair in pairs])
     return {int(b): rep.get(int(b), int(b)) for b in net.bus.index}
 
 
@@ -160,31 +164,19 @@ def switch_flow(net, ratings) -> pd.DataFrame:
     it by impedances nobody has entered, so neither is evaluated. ``state``
     says why a figure is missing; a missing one is NaN, never 0.
     """
+    dead = dead_buses(net)
     draw = {int(b): 0j for b in net.bus.index}
     for table, col, p, q, sign in _ENDS:
         res = net[f"res_{table}"]
         for i in net[table].index[net[table]["in_service"].astype(bool)]:
-            s = complex(res.at[i, p], res.at[i, q])
-            draw[int(net[table].at[i, col])] += 0j if s != s else sign * s
-    dead = dead_buses(net)
+            bus = int(net[table].at[i, col])
+            if bus not in dead:  # no result there; elsewhere a NaN fails the balance
+                draw[bus] += sign * complex(res.at[i, p], res.at[i, q])
     sw = net.switch[net.switch["et"] == "b"]
     closed = {
         i: (int(sw.at[i, "bus"]), int(sw.at[i, "element"]))
         for i in sw.index[sw["closed"].astype(bool)]
     }
-
-    def side(start, without):
-        """The buses the other closed switches join to ``start``."""
-        seen, todo = {start}, [start]
-        while todo:
-            b = todo.pop()
-            for i, ends in closed.items():
-                if i != without and b in ends:
-                    for other in ends:
-                        if other not in seen:
-                            seen.add(other)
-                            todo.append(other)
-        return seen
 
     rows = []
     for i in sw.index:
@@ -196,12 +188,14 @@ def switch_flow(net, ratings) -> pd.DataFrame:
         elif closed[i][0] in dead:
             state = DEAD
         else:
-            one, other = (side(b, i) for b in closed[i])
-            s = sum(draw[b] for b in one)
+            group = _groups(net, [ends for j, ends in closed.items() if j != i])
+            one, other = (group[b] for b in closed[i])
+            s = sum(d for b, d in draw.items() if group[b] == one)
+            back = sum(d for b, d in draw.items() if group[b] == other)
             rated = ratings.get(name)
-            if one & other:
+            if one == other:
                 state = IN_A_LOOP
-            elif abs(s + sum(draw[b] for b in other)) > BALANCE_TOL_MVA:
+            elif not abs(s + back) <= BALANCE_TOL_MVA:
                 state = NO_BALANCE
             else:
                 bus = closed[i][0]

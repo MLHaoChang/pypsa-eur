@@ -491,7 +491,7 @@ def test_a_study_whose_every_hour_is_cut_says_so_in_every_row():
     assert set(rows["status_as_is"].drop("campus_voltage")) == {"unknown"}
     assert "transformer_loading" in rows.index
     assert rows.at["switch_loading", "detail"].endswith(
-        "Not judged: no switch is closed."
+        "Not judged: no studied hour has a load flow result."
     )
     assert not rows["detail"].str.contains("no bus of this kind").any()
     assert not rows["detail"].str.contains("no transformer between").any()
@@ -728,6 +728,51 @@ def test_the_current_of_a_coupler_against_a_short_line_in_its_place(pumps_on):
     assert want > 0.05
 
 
+@pytest.mark.parametrize("case", ["intact", "N-1:TA", "N-1:TB"])
+def test_the_current_of_a_switch_at_the_connection_point_and_with_a_transformer_out(
+    case,
+):
+    spec = mill("A", i_rated_ka=2.0)
+    c = spec["campus"]
+    c["switches"]["BC"]["normal_position"] = "closed"
+    c["buses"]["HV2"] = {"vn_kv": 33.0}
+    c["transformers"]["TB"]["hv_bus"] = "HV2"
+    c["switches"]["HV"] = coupler(
+        from_bus="PCC", to_bus="HV2", normal_position="closed"
+    )
+    campus = _campus(spec)
+    got = currents(F.solve_cases(campus, hour(campus))[case])["i_ka"]
+    line = _campus(spec)
+    net = line.net
+    for name, *ends in (("BC", "A", "B"), ("HV", "PCC", "HV2")):
+        net.switch.loc[net.switch["name"] == name, "closed"] = False
+        a, b = (net.bus.index[net.bus["name"] == x][0] for x in ends)
+        pp.create_line_from_parameters(net, a, b, 1.0, 5e-4, 5e-4, 0.0, 10.0, name=name)
+    net.trafo.loc[net.trafo["name"] == case.removeprefix("N-1:"), "in_service"] = False
+    F.apply_hour(line, hour(campus))
+    pp.runpp(net, tolerance_mva=1e-9)
+    want = dict(zip(net.line["name"], net.res_line["i_ka"]))
+    for name in ("BC", "HV"):
+        assert got[name] == pytest.approx(want[name], abs=1e-3), name
+    assert max(want.values()) > 0.05
+
+
+def test_a_switch_is_not_called_adequate_with_measures_nobody_solved():
+    spec = mill("A", i_rated_ka=2.0)
+    campus = _campus(spec)
+    ok = report(campus, hour(campus))[3].loc["switch_loading"]
+    assert (ok["status_as_is"], ok["status_with_measures"]) == ("pass", "pass")
+    spec["campus"]["units"]["PRESS"].update(p_mw=t(9.0), pf=t(0.7))
+    campus = _campus(spec)
+    _, reactive, _, rows = report(campus, hour(campus))
+    assert (size_compensation(reactive)["recommended_mvar"] > 0).any()
+    row = rows.loc["switch_loading"]
+    assert (row["status_as_is"], row["status_with_measures"]) == (
+        "pass",
+        "not_rechecked",
+    )
+
+
 def test_two_closed_ways_beside_each_other_are_not_evaluated():
     spec = mill("A", i_rated_ka=1.0)
     c = spec["campus"]["switches"]
@@ -758,6 +803,7 @@ def test_the_row_of_the_switches_passes_only_when_every_closed_one_is_judged():
     # 3.75 MVA at 10 kV are about 0.22 kA
     small = row(i_rated_ka=0.2)
     assert small["status_as_is"] == "fail" and small["value"] > 100.0
+    assert "worst “TS-PUMPS” (" in small["detail"]
     missing = row()
     assert missing["status_as_is"] == "unknown"
     assert missing["detail"].startswith(
@@ -798,13 +844,12 @@ def test_a_contact_between_dead_buses_and_a_balance_that_fails_are_not_evaluated
     pp.runpp(net)
     got = switch_flow(net, {}).set_index("contact")
     assert got.at["TS-PUMPS~1", "state"] == DEAD
-    net = _campus(mill("A")).net
-    pp.runpp(net)
-    net.res_load.loc[net.load["name"] == "PRESS", "p_mw"] += 0.01
-    assert (
-        switch_flow(net, {}).set_index("contact").at["TS-PUMPS~1", "state"]
-        == NO_BALANCE
-    )
+    for wrong in (6.01, math.nan):
+        net = _campus(mill("A")).net
+        pp.runpp(net)
+        net.res_load.loc[net.load["name"] == "PRESS", "p_mw"] = wrong
+        got = switch_flow(net, {}).set_index("contact")
+        assert got.at["TS-PUMPS~1", "state"] == NO_BALANCE
 
 
 def test_a_campus_without_switches_has_no_new_row_or_column():

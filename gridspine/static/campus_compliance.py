@@ -246,9 +246,10 @@ def _hold_back(row, why):
     row["detail"] = f"{why} {row['detail']}" if row["detail"] else why
 
 
-def _switch_row(supply):
+def _switch_row(supply, measures):
     """The ``switch_loading`` row: every closed contact against its rated
-    current. One that is not evaluated keeps the row from passing."""
+    current. One that is not evaluated keeps the row from passing.
+    ``measures``: some are recommended, and no load flow was solved with them."""
     seen = [(p, h, case, r) for p, h, case, f in supply.cases for r in f.switch.itertuples(index=False)]
     judged = [x for x in seen if x[3].state == CLOSED]
     missing = sorted({(r.switch, r.state) for *_, r in seen if r.state not in (CLOSED, OPEN)})
@@ -257,11 +258,13 @@ def _switch_row(supply):
     opened = [f"open in every case: {named(never)}"] if never else []
     clause = "equipment rating (not a grid-code clause)"
     if not judged:
-        return _unknown("switch_loading", "%", clause, "assumed", " ".join([*why, *opened]) or "Not judged: no switch is closed.")
+        return _unknown("switch_loading", "%", clause, "assumed", " ".join([*why, *opened]) or NO_RESULT)
     period, hour, case, top = max(judged, key=lambda x: x[3].loading_pct)
     status = "fail" if top.loading_pct > 100.0 + 1e-9 else "unknown" if missing else "pass"
-    return _row("switch_loading", status, status, float(top.loading_pct), 100.0, "%", (period, hour), clause,
-                "assumed", " ".join([*why, "; ".join([f"worst {top.contact} ({case}), {top.i_ka:.3f} kA", *opened])]), str(case))
+    after = "not_rechecked" if measures and status != "unknown" else status
+    detail = " ".join([*why, "; ".join([f"worst “{top.switch}” ({case}), {top.i_ka:.3f} kA", *opened])])
+    return _row("switch_loading", status, after, float(top.loading_pct), 100.0, "%", (period, hour), clause,
+                "assumed", detail, str(case))
 
 
 class _Hour(NamedTuple):
@@ -507,7 +510,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
             if r["clause"]:
                 r["clause"] += OPEN_TIE_CLAUSE
     if supply is not None:
-        rows.append(_switch_row(supply))
+        rows.append(_switch_row(supply, measures))
         _not_supplied(rows, supply, trafo)
     return no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))
 
