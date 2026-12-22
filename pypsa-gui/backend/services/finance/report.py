@@ -504,7 +504,7 @@ def _money_conversion_block(case) -> dict[str, Any]:
     def kept(c):
         price, per = c.price or (None, None)
         out = {**row(c), "reason": c.note, "price": _num(price), "price_per": per}
-        return {**out, "text": money_text.kept(out)}
+        return {**out, "text": money_text.kept(out, fin.currency_year)}
 
     block = {
         "to_year": fin.currency_year, "currency": fin.currency,

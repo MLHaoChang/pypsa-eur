@@ -68,6 +68,9 @@ def test_title_lead_and_kept_words():
     only = _block([_kept("bess", reason="no_money_year", item="power")])
     assert (T.title(only), T.lead(only)) == ("Costs used as recorded", None)
     assert T.kept(only["kept"][0]) == "Bess, power part: no money year is recorded"
+    assert T.kept(_kept("wind_farm"), 2030) == (
+        "Wind farm, investment: priced in GBP, so it is not converted to 2030 money"
+    )
     assert T.kept(_kept("wind_farm")) == "Wind farm, investment: priced in GBP, so it is not converted"
     assert T.kept(_kept("w", "no_currency")) == "W, investment: no currency is recorded, so it is not converted"
     assert T.kept(_kept("w", "no_case_year", item="fixed_om", period="2030")) == (
@@ -86,8 +89,16 @@ def test_refusals_open_with_the_field_and_say_what_to_enter():
         "a case in real prices has no rate to convert it."
     )
     assert T.refuse_after_base_year(two[:2], 2031, 2030) == (
-        "Currency year: enter 2030 or earlier. 2031 is after the case's base year, 2030, and the costs of "
-        "“wind farm” and “bess” in 2025 money would be escalated twice."
+        "Currency year: enter 2030 or earlier. 2031 is after the case's base year, 2030, so the price rise would "
+        "count twice for the costs of “wind farm” and “bess”, which are in 2025 money."
+    )
+    one = [("wind_farm", 2025)]
+    assert T.refuse_no_rate(one, 2030) == (
+        "Escalation capex: enter a rate, or 0 for none. The cost of “wind farm” is in 2025 money, and the case "
+        "converts it to its 2030 money at this rate."
+    )
+    assert T.refuse_after_base_year(one, 2031, 2030).endswith(
+        "count twice for the cost of “wind farm”, which is in 2025 money."
     )
     six = T.refuse_no_rate([(f"a{i}", 2025) for i in range(6)], 2030)
     assert "“a4” and 1 more are in 2025 money" in six and "a5" not in six
@@ -109,4 +120,5 @@ def test_the_workbook_rows():
     assert rows[3][1] == ("wind farm, yearly fixed O&M: 20,000 EUR per year in 2025 money, 22,081.62 EUR per year in "
                           "2030 money (2025, taken from its investment cost)")  # fmt: skip
     assert [r[0] for r in rows[4:]] == ["Cost used as recorded"] * 6
+    assert rows[4][1].endswith("so it is not converted to 2030 money")
     assert _money_conversion_rows(None) == []

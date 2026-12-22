@@ -73,9 +73,11 @@ def lead(block: dict, *, default_rate: bool = False) -> str | None:
             f"{whose} capex escalation of {rate(block['rate'])} a year. The converted costs are assumed.{sized}")  # fmt: skip
 
 
-def kept(row: dict) -> str:
-    """"Battery, power part: no money year is recorded": why a cost was used as recorded."""
-    why = _KEPT.get(row["reason"]) or f"priced in {row['currency']}, so it is not converted"
+def kept(row: dict, to_year: int | None = None) -> str:
+    """"Battery, power part: no money year is recorded": why a cost was used as recorded. `to_year` is the
+    case's money year: the sentence on another currency names it."""
+    to = f" to {to_year} money" if to_year is not None else ""
+    why = _KEPT.get(row["reason"]) or f"priced in {row['currency']}, so it is not converted{to}"
     name = asset(row["asset"])
     return f"{name[:1].upper()}{name[1:]}, {item(row)}: {why}"
 
@@ -143,7 +145,7 @@ def refuse_real_basis(due, to_year: int) -> str:
 def refuse_after_base_year(due, to_year: int, base_year: int) -> str:
     costs, money = _due(due)
     return (f"Currency year: enter {base_year} or earlier. {to_year} is after the case's base year, {base_year}, "
-            f"and the {costs} {money} would be escalated twice.")
+            f"so the price rise would count twice for the {costs}, which {_be(costs)} {money}.")
 
 
 def _be(costs: str) -> str:

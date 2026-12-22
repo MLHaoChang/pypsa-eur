@@ -164,7 +164,7 @@ describe('chapterTiles', () => {
   it('investment: a cost in another currency is warned about beside the NPV (MONEY-YEAR-2)', () => {
     const tile = (money_conversion?: object) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
       npv_at_wacc: 13e6, sections: { project: { status: 'ok', payload: { currency: 'EUR', money_conversion } } } } as never } }).investment
-    const kept = [{ asset: 'g', item: 'investment', text: 'G, investment: priced in GBP, so it is not converted' }]
+    const kept = [{ asset: 'g', item: 'investment', text: 'G, investment: priced in GBP, so it is not converted to 2030 money' }]
     expect(tile({ warning: '“g” has its cost in GBP.', converted: [], kept }).warning).toBe('“g” has its cost in GBP.')
     expect(tile({ warning: null, converted: [], kept }).warning).toBeUndefined()
     expect(tile().warning).toBeUndefined()

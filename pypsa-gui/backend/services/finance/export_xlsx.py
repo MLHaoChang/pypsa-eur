@@ -174,7 +174,7 @@ def _money_conversion_rows(block: dict | None) -> list[list[Any]]:
     if block["converted"]:
         out.append([T.title(block), T.lead(block)])
         out += [["Converted cost (assumed)", line(c)] for c in block["converted"]]
-    return out + [["Cost used as recorded", T.kept(c)] for c in block["kept"]]
+    return out + [["Cost used as recorded", T.kept(c, block["to_year"])] for c in block["kept"]]
 
 
 def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) -> bytes:

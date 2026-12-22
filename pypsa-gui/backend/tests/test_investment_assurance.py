@@ -208,6 +208,24 @@ def test_the_money_basis_is_the_reports_own_and_a_free_text_currency_is_no_unit(
     assert {b["unit"] for b in answer["blocks"]} == {"report currency", "fraction/year"}
 
 
+def test_the_card_warns_about_costs_in_another_currency(project):
+    from harness import investment_calculations
+
+    said = "“G1” has its cost in GBP, but this case is in EUR."
+    scope = {"version": 1, "profile": PROFILE, "entity_id": "network"}
+
+    def raw(block):
+        store(project, lambda p: p.update(money_conversion=block) if block else None)
+        return investment_calculations.source(project, "network", investment_calculations.current(project), PROFILE)
+
+    warned, plain = raw({"warning": said}), raw(None)
+    assert said in investment_calculations.notes(warned, str)
+    # A case without one keeps the source, and so the digest, it had before.
+    assert "currency_warning" not in plain and "currency_warning" not in raw({"warning": None})
+    assert not any("GBP" in n for n in investment_calculations.notes(plain, str))
+    assert investment_calculations.calculate(warned, scope) == investment_calculations.calculate(plain, scope)
+
+
 # ── LCOE (investment-lcoe/1) ──────────────────────────────────────────────
 
 

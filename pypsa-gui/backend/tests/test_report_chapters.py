@@ -287,3 +287,22 @@ def test_the_investment_table_says_how_long_the_valuation_runs():
     assert rows({**base, "cod_year": 2027, "analysis_years": 18})["Valued over"] == "2027–2045 (18 years)"
     assert "Valued over" not in rows(base)                       # no years stated: the table as it was
     assert "Valued over" not in rows({**base, "cod_year": 2027, "analysis_years": None})
+
+
+def test_the_investment_table_warns_about_every_cost_in_another_currency():
+    """MONEY-YEAR-2: the file names all six assets, where the page stops at five."""
+    kept = [{"asset": f"G{i}", "item": "investment", "period": None, "amount": 1.0, "currency": "GBP",
+             "money_year": 2024, "reason": "other_currency", "price": 500.0, "price_per": "per kW"}
+            for i in range(1, 7)]
+    block = {"to_year": 2030, "currency": "EUR", "converted": [], "kept": kept}
+
+    def row(money):
+        report = {"sections": {"project": {"payload": {"currency": "EUR", **money}}}}
+        table = chapters.investment_table(chapters.investment_payload(report), "x")
+        return dict(map(tuple, table.rows)).get("Costs in another currency")
+
+    said = row({"money_conversion": block})
+    assert said.startswith("6 assets have their cost in another currency than this case (EUR).")
+    assert "“G6” (500 GBP per kW)" in said and "more" not in said
+    assert row({"money_conversion": {**block, "kept": []}}) is None
+    assert row({}) is None
