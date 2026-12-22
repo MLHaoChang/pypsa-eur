@@ -360,6 +360,12 @@ def test_off_grid_the_row_does_not_say_an_open_connection_is_screened(
     assert _card(tmp_path)[G.PLANNING_ID]["note"].endswith(G.PLANNING_OFF_GRID)
 
 
+def test_off_grid_without_a_run_the_row_keeps_its_sentence(tmp_path, monkeypatch):
+    monkeypatch.setattr(G, "grid_case", lambda inp: "islanded")
+    note = _card(tmp_path)[G.PLANNING_ID]["note"]
+    assert note.startswith("No campus run") and note.endswith(G.PLANNING_OFF_GRID)
+
+
 def test_the_state_serves_no_old_result_of_an_open_connection(tmp_path):
     run = _run_dir(tmp_path)
     _planning(tmp_path, verdict="fail", failures=2, tie_open=True)

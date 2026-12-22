@@ -17,6 +17,8 @@ GK GridSpine (10) gave a GO on 22 December 2026 with these conditions:
 
 Only `pcc.tie_normally_open` decides; a closed connection stays byte-identical.
 
+From the review of #3107 (GK GridSpine 11), owed in this PR once #3107 is in the base: a test on a table the study itself wrote (the `ran` fixture of `test_control_strategy_rerun.py` without its second transformer: 496 MVA intact, "ready", ESCR 15.69), and `handoff.md` without "Left to do for issue 23".
+
 Left: wider tests, mutants on `campus_study.py`, `grid_readiness.py` and `campus_electrical_service.py`, the nine templates before and after, `prepush.sh`, the UX words, the review by GK GridSpine (11).
 
 Follow-up to check: `solve_cases` also runs the transformer outages of the sizing with the grid connected on such a site. Does that decide the rating of a transformer that is not at the connection point?
