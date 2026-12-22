@@ -47,6 +47,7 @@
     "extra_asset_money_year_unstated",
     "generation_not_established",
     "island_critical_load_mw",
+    "lcoe_not_established",
     "lcoe_on_incremental_value",
     "lcos_charge_from_surplus_at_export_price",
     "lcos_charge_from_surplus_unpriced",

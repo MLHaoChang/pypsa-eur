@@ -42,7 +42,6 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from models.commercial import contract_type
 from models.finance import FinanceInputs
 from services import project_write_gate
 from services.finance.case import FinanceCase, FinanceRefused
@@ -58,7 +57,8 @@ STUDY_KEY = "investment_case"
 BUILD_STATS: _contextvars.ContextVar[dict | None] = _contextvars.ContextVar("ic_build_stats", default=None)
 # The version of the LCOE's rule, for the staleness key: raise it when the rule changes.
 # 1 (E5-01): the settlement of a sale is revenue, never an asset cost.
-LCOE_RULE = 1
+# 2 (E5-02): with a comparison site, the added cost over the added electricity.
+LCOE_RULE = 2
 STAGES: tuple[str, ...] = ("build_case", "load_pack", "run_engine", "assemble", "store")
 
 
@@ -158,9 +158,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     A part only when the network carries one, so a key without it stays as
     it was.
 
-    `lcoe_rule` (E5-01) is the version of the LCOE's rule, only when the project has
-    a PPA or a CfD: a case stored under the rule before it reads out of date,
-    and every other key is the key it was."""
+    `lcoe_rule` is the version of the LCOE's rule (`LCOE_RULE`): a case stored under
+    a rule before it reads out of date."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -182,10 +181,7 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
-    # The contract types `finance_case._is_sale` can mark.
-    if any(isinstance(c, dict) and contract_type(c) in ("ppa", "cfd")
-           for c in (commercial or {}).get("contracts") or []):
-        parts["lcoe_rule"] = LCOE_RULE
+    parts["lcoe_rule"] = LCOE_RULE
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds
         # with, and its source (`finance_case.degradation_digest`), only when it

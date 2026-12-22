@@ -488,6 +488,25 @@ def test_route_exports_a_current_run_with_the_stored_case(client, install_networ
         results_router._state.pop(IC_REPORT_STORE_KEY, None)
 
 
+def test_a_case_without_an_lcoe_says_why_in_one_sentence_everywhere(solved):
+    """E5-02: the workbook, the report and the chat repeat the case's own sentence."""
+    from services.chat_tools import _ic_summary
+    from services.finance.added_energy import ALMOST_NO_ENERGY, NOT_ESTABLISHED, WORDS, not_established_words
+    from services.reports import chapters
+
+    assert not_established_words(["x", NOT_ESTABLISHED + ALMOST_NO_ENERGY]) == WORDS[ALMOST_NO_ENERGY]
+    assert not_established_words(["lcoe_on_incremental_value"]) is None
+    why = WORDS[ALMOST_NO_ENERGY]
+    rep = _report().model_copy(update={"lcoe_finance_consistent_eur_per_mwh": None})
+    rep.sections["project"].payload["lcoe_not_established"] = why
+    ws = _wb(_build(solved, report=rep, views=["investment"]))["Overview"]
+    row = _row(ws, next(label for key, label, _u, _r in CASE_ROWS if key == "lcoe_financial"))
+    assert row[1].value is None and row[3].value.endswith(f"not_established: {why}")
+    stored = rep.model_dump(mode="json")
+    assert _ic_summary({}, stored)["lcoe_not_established"] == why
+    assert f"Investment case — no LCOE: {why}." in chapters.investment_disclosures(chapters.investment_payload(stored))
+
+
 def test_a_case_stale_by_the_lcoe_rule_says_so_in_words(solved):
     """E5-01: the rule is the app's own, so no text prints its key."""
     from services.chat_tools import _ic_summary

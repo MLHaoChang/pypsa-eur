@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from models.finance import InvestmentCaseReport, export_investment_case
+from services.finance.added_energy import not_established_words
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
 from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
@@ -342,6 +343,8 @@ def _project_payload(result, case) -> dict[str, Any]:
         "payback_years": _num(m.get("payback_years")),
         "lcoe_nominal_per_mwh": _num(m.get("lcoe_nominal_per_mwh")),
         "lcoe_real_per_mwh": _num(m.get("lcoe_real_per_mwh")),
+        # Why there is no LCOE, in words (E5-02); None with one, and in older reports.
+        "lcoe_not_established": not_established_words(result.flags),
         # Storage LCOS (owner decision 6): the totals and the per-asset block.
         "lcos_nominal_per_mwh": _num(m.get("lcos_nominal_per_mwh")),
         "lcos_real_per_mwh": _num(m.get("lcos_real_per_mwh")),

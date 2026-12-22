@@ -42,6 +42,12 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import brentq
 
+from services.finance.added_energy import (
+    COST_NOT_ADDED,
+    NOT_ESTABLISHED,
+    added_costs,
+    added_energy,
+)
 from services.finance.case import (
     CONTRACT_CLASS, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
@@ -367,26 +373,28 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
         plcr = _cover_ratio(debt.cfads, rates, c, tl.analysis_years, debt.amount)
     m["llcr"], m["plcr"] = llcr, plcr
     # LCOE (SAM's definition, generalised — WP4.5 review B2): (PV of the
-    # investment's value gross of its own operating costs − PV of the post-tax
-    # equity cash) / PV of its generation, i.e. PV of everything the energy
-    # costs. The value = incremental operating cash + the asset costs (fom,
-    # costs — every actual line with no counterfactual counterpart); without
-    # a counterfactual it is SAM's revenue exactly.
-    energy = [e for e in op.energy_mwh.values()]
+    # investment's value gross of the operating costs it adds − PV of the
+    # post-tax equity cash) / PV of the electricity it adds, i.e. PV of
+    # everything that electricity costs (`added_energy`, E5-02). Without a
+    # counterfactual it is SAM's revenue and generation exactly.
     lcoe = lcoe_r = None
     lcoe_inputs: dict = {}
-    if energy and all(e is not None for e in energy) and inc_net is not None and \
-            cash["equity_post_tax"] is not None and fin.cost_of_equity is not None:
-        e_tot = np.sum(energy, axis=0)
-        value = inc_net + _asset_costs(op, case)
+    e_tot = why = None
+    if op.electricity() and inc_net is not None and cash["equity_post_tax"] is not None and \
+            fin.cost_of_equity is not None:
+        e_tot, why = added_energy(case, op, cf_op, fin.cost_of_equity)
+    if e_tot is not None:
+        value = inc_net + added_costs(op, cf_op)
         r = fin.cost_of_equity
         k = np.arange(n)
         d = powers(1.0 + r, k)
         num = float(np.sum(value / d) - np.sum(cash["equity_post_tax"] / d))
         de = float(np.sum(e_tot / d))
         lcoe_inputs = {"energy_mwh": e_tot, "value": value}
-        lcoe = num / de if de > 0 else None
-        if de > 0:
+        if why is None and case.counterfactual and num <= 0:
+            why = COST_NOT_ADDED
+        lcoe = num / de if de > 0 and why is None else None
+        if lcoe is not None:
             if fin.price_basis == "real":
                 # The cash is already constant money (GS Q6): real = nominal.
                 lcoe_r = lcoe
@@ -402,8 +410,10 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                     lcoe_r = num / de_r
                 else:
                     flags_m.append("lcoe_real_not_established:no_discounted_generation")
-        if case.counterfactual:
+        if case.counterfactual and why is None:
             flags_m.append("lcoe_on_incremental_value")
+    if why is not None:
+        flags_m.append(NOT_ESTABLISHED + why)
     m["lcoe_nominal_per_mwh"], m["lcoe_real_per_mwh"] = lcoe, lcoe_r
     # Storage LCOS (owner decision 6): None with its reasons when not
     # established; a case without storage adds no flag.
@@ -447,28 +457,6 @@ def _basis_flags(case: FinanceCase) -> list[str]:
             if ln.esc_class == CONTRACT_CLASS and ln.indexation not in (None, 0.0):
                 out.append(f"real_basis_with_escalation:contract:{ln.contract_id or ln.key}")
     return sorted(set(out))
-
-
-def _asset_costs(op: Operating, case: FinanceCase) -> np.ndarray:
-    """The investment's own costs per year (> 0): the cost part of every
-    actual line with no counterpart in the counterfactual (the shared bill,
-    commodity and connection keys stay netted as savings) — WP4.5 review r2.
-    The adapter's C5 bill-effect pair (`DEGRADATION_SOURCE`) is avoided-bill
-    value, not a cost of the investment: skipped (WP4.6a review B1). So is the
-    settlement of a sale (`TemplateLine.sale`), which is negative revenue in a
-    year it loses (E5-01): the LCOE does not depend on how a contract's cash is
-    written. Without a counterfactual, net + these = the operating revenue less
-    what the losing sales pay. (A year whose export earns less than nothing
-    still counts here as a cost.)"""
-    shared = {ln.key for t in case.counterfactual for ln in t.lines}
-    out = np.zeros(op.tl.n)
-    for key, arr in op.lines.items():
-        meta = op.line_meta.get(key)
-        if meta is not None and meta.value_not_cost:
-            continue
-        if arr is not None and key not in shared:
-            out += np.clip(-arr, 0.0, None)
-    return out
 
 
 def _stage_vintages(case: FinanceCase, tl: Timeline, op: Operating) -> tuple:

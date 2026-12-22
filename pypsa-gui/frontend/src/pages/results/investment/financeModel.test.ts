@@ -103,6 +103,16 @@ describe('the report', () => {
     expect(ratios(headlines({ sections: {} })).map(h => h.notApplicable)).toEqual(Array(4).fill(undefined))
   })
 
+  it('an LCOE that is not established says why, in the report’s own words (E5-02)', () => {
+    const why = 'the investment adds almost no electricity'
+    const rows = headlines({ lcoe_finance_consistent_eur_per_mwh: null, sections: { project: { status: 'ok', payload: {
+      lcoe_nominal_per_mwh: null, lcoe_real_per_mwh: null, lcoe_not_established: why } } } })
+    expect(rows.filter(h => h.id.startsWith('lcoe')).map(h => h.note)).toEqual([why, why])
+    const shown = headlines({ lcoe_finance_consistent_eur_per_mwh: 87.8, sections: { project: { status: 'ok', payload: {
+      lcoe_not_established: null } } } })
+    expect(shown.find(h => h.id === 'lcoe')!.note).toBeNull()
+  })
+
   it('the storage LCOS shows only with storage, a null one with its reason', () => {
     const none = headlines({ sections: { project: { status: 'ok', payload: {
       lcos_nominal_per_mwh: null, lcos: { assets: {}, reasons: ['no_storage'] } } } } })

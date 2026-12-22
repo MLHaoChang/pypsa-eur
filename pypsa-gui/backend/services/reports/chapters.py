@@ -125,6 +125,7 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "project_irr_post_tax_pct": _pct(irr_post),
         "payback_years": _num(p.get("payback_years")),
         "lcoe_eur_per_mwh": _num(report.get("lcoe_finance_consistent_eur_per_mwh")),
+        "lcoe_not_established": p.get("lcoe_not_established"),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,
@@ -178,6 +179,8 @@ def investment_disclosures(payload: dict) -> list[str]:
         out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")
     elif payload.get("no_counterfactual"):
         out.append(f"Investment case — {payload['no_counterfactual']}.")
+    if payload.get("lcoe_not_established"):
+        out.append(f"Investment case — no LCOE: {payload['lcoe_not_established']}.")
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
     if payload.get("island_breakeven_text"):
         out.append(f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "
