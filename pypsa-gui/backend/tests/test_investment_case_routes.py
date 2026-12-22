@@ -567,7 +567,7 @@ def test_the_workbook_names_what_changed_in_the_pages_words():
     assert said(changed=["case_rules"]) == (
         "Out of date: how the app works out this case changed after this case ran." + tail)
     assert said(changed=["dispatch", "finance", "packs"]) == (
-        "Out of date: the dispatch, the finance inputs and a pack changed after this case ran." + tail)
+        "Out of date: the dispatch, the finance inputs and the tax pack changed after this case ran." + tail)
     assert said(reason="hash_differs") == "Out of date: the case no longer fits the project." + tail
     assert said(current_hash=None, reason="current_assumptions_not_established") == (
         "It could not be checked whether this case still fits the project. Run the investment case again.")

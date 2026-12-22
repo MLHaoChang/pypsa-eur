@@ -504,8 +504,8 @@ export default function InvestmentCaseView({ connectionMissing = false }: { conn
             ? <>Unconfirmed: {uncheckableReason(staleness.reason)}.</>
             : <>Out of date: {staleness.changed.length
                 ? `${staleness.changed.map(stalePartLabel).join(', ')} changed`
-                : 'the finance inputs, the value flows, the commercial config, the solver config, the dispatch, '
-                  + "a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
+                : 'the finance inputs, the value flows, the commercial terms, the solver settings, the dispatch, '
+                  + "the tax pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
               {' '}since this report was computed. Run the investment case again for current figures.</>}</p>
       )}
       {report.isError && !running && (

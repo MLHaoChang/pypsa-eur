@@ -132,8 +132,24 @@ def test_a_solve_from_before_the_record_is_not_called_changed(
     assert workflow_tools.solve_freshness(ctx)["inputs_changed_since_solve"] is True
 
 
-def test_the_cached_read_sees_an_edit_of_each_file(tmp_path, monkeypatch):
-    """The header polls a cached fingerprint: each file the island rows read must move its key."""
+def test_an_old_island_solve_does_not_keep_the_edit_marker(tmp_path, monkeypatch):
+    """Nothing it recorded has changed, so the gates that read the marker do not act on it."""
+    from services import workflow_tools
+    from services.dispatch_status import EDIT_KEPT_KEY
+    from services.provenance_graph import runs
+
+    _write(tmp_path)
+    ctx = _stored(tmp_path, monkeypatch, None, island_constraints=True)
+    old = workflow_tools._walk_digests(ctx, (False,), island=False)[False]
+    ctx.network.meta.update(
+        {runs._SOLVED: old, runs._SOLVED_EXACT: old, EDIT_KEPT_KEY: True}
+    )
+    assert runs.kept_run_stale(ctx) is False
+    assert EDIT_KEPT_KEY not in ctx.network.meta
+
+
+def test_the_verdict_follows_an_edit_of_each_file(tmp_path, monkeypatch):
+    """The cache itself is held by `test_page_and_file_see_an_edit_of_each_island_input`."""
     from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
     from services.provenance_graph import runs
 

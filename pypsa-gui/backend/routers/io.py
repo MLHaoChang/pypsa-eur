@@ -62,13 +62,15 @@ OUT_OF_DATE_TEXT = ("Out of date: the inputs changed after this run. The results
 
 def _out_of_date() -> str | None:
     """What an exported file says of its results: the optimisation's own verdict now, None while they are
-    current, absent, or came with the project and were never compared."""
+    current, absent, or came with the project and were never compared. An edit made here counts too where the
+    solve recorded nothing to compare with (`kept_run_stale`)."""
     from services.provenance_graph import runs
 
-    read = runs.read(PyPSAService.get_active_context(), cached=True)
+    ctx = PyPSAService.get_active_context()
+    read = runs.read(ctx, cached=True)
     if read.dispatch == "none":
         return None
-    if runs.results_verdicts(read)["optimisation"].state == "stale":
+    if runs.results_verdicts(read)["optimisation"].state == "stale" or runs.kept_run_stale(ctx):
         return OUT_OF_DATE_TEXT
     return f"Out of date: {runs.ISLAND_UNRECORDED}." if read.island_unrecorded else None
 

@@ -733,10 +733,10 @@ export const label = (k: string) => k.replace(/_/g, ' ')
 const STALE_PART_LABELS: Record<string, string> = {
   finance: 'the finance inputs',
   value_flows: 'the value flows',
-  commercial: 'the commercial config',
-  solver_config: 'the solver config',
+  commercial: 'the commercial terms',
+  solver_config: 'the solver settings',
   dispatch: 'the dispatch',
-  packs: 'a pack',
+  packs: 'the tax pack',
   energization: "the connection's stages",
   degradation: "the battery's degradation curve",
   extra_assets: "the grid checks' equipment",

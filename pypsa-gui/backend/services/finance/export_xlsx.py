@@ -159,10 +159,10 @@ def _currency_year(payload: dict) -> Any:
 STALE_PART_WORDS = {
     "finance": "the finance inputs",
     "value_flows": "the value flows",
-    "commercial": "the commercial config",
-    "solver_config": "the solver config",
+    "commercial": "the commercial terms",
+    "solver_config": "the solver settings",
     "dispatch": "the dispatch",
-    "packs": "a pack",
+    "packs": "the tax pack",
     "energization": "the connection's stages",
     "degradation": "the battery's degradation curve",
     "extra_assets": "the grid checks' equipment",

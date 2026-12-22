@@ -91,6 +91,26 @@ def test_a_changed_setting_counts_as_an_asset_edit_does(
     assert _said(client, tmp_path, fmt) is None
 
 
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_an_edit_counts_where_the_solve_recorded_nothing(
+    client,
+    site,  # noqa: F811
+    session_ctx,
+    tmp_path,
+    fmt,
+):
+    """Without a recorded fingerprint nothing can be compared, but an edit made here is known."""
+    from services.provenance_graph import runs
+
+    _solved_site(client, site, f"exports_no_record_{fmt}")
+    n = session_ctx(client).network
+    for key in (runs._SOLVED, runs._SOLVED_EXACT):
+        n.meta.pop(key, None)
+    assert _said(client, tmp_path, fmt) is None
+    _edit(client, float(n.generators.at["g", "marginal_cost"]) + 900.0)
+    assert _said(client, tmp_path, fmt) == OUT_OF_DATE_TEXT
+
+
 def test_a_file_that_came_with_the_sentence_loses_it_once_it_is_not_true(
     client,
     site,  # noqa: F811
