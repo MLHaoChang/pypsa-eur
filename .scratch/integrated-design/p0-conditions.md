@@ -111,3 +111,9 @@ The battery's investment is the sum of its parts, never worked back from the yea
 - Agreed: one candidate per purchase year, CO2 as an index of the site, common causes as a group name. The share of failures in the group is still missing (R9).
 - Use the shortfall figures in `spec.md`, not the ones with the old transformer value.
 - Tell the lead when the record's fields no longer change: the microgrid slice (T1) waits for that.
+
+## Planning lead (3), final message before its successor (spec branch @17a1268f)
+
+- R13 (owner, LATE-DELIVERY-1): a product goal carries a make-up period in days, default 30, with its source.
+- UX (64): GO for the two marks "Reliability goal reached" and "Not validated". No GO yet for showing sets that break a project rule; the backend sends the rule, the set, its cost and the reason as data.
+- The lead's session changes: ask the coordinator for the new id.
