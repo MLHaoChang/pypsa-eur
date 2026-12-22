@@ -667,7 +667,7 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
     <>
       {t.adequate === false ? <Tag tone="err">undersized</Tag> : <Tag tone="neutral">not judged</Tag>}{' '}
       <span className="text-muted">{t.adequate === false
-        ? 'The split of the flow over two links may be the only cause.' : 'Not judged: two links may be one connection.'}</span>
+        ? 'The split of the flow over two links may be the only cause.' : 'Two links may be one connection.'}</span>
     </>
   )
   const verdict = t.adequate ? 'adequate' : 'undersized'

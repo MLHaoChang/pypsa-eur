@@ -476,7 +476,7 @@ describe('CampusElectricalPanel', () => {
       { ...half, group: 'B', adequate: false, note: `The split of the flow over two links may be the only cause: ${why}` }] } })
     renderPanel()
     const a = await screen.findByTestId('trafo-verdict-A')
-    expect(a.textContent).toBe('not judged Not judged: two links may be one connection.')
+    expect(a.textContent).toBe('not judged Two links may be one connection.')
     expect(a.closest('tr')!.textContent).toContain('51.78 MVA—not judged')
     expect(screen.getByTestId('trafo-verdict-B').textContent).toBe('undersized The split of the flow over two links may be the only cause.')
     expect(screen.getByTestId('trafo-links-reason').textContent).toBe('The project does not say whether the links “a” and “b” are one connection.')
