@@ -165,7 +165,7 @@ def _inputs(n):
 def _kind(component: str, attr: str) -> str:
     if attr in _PRICES:
         return PRICE
-    if component == "Load" or attr.endswith("_set"):
+    if attr.endswith("_set"):
         return LOAD
     if component in _LIMITED and attr.endswith("_pu"):
         return LIMIT
@@ -174,7 +174,7 @@ def _kind(component: str, attr: str) -> str:
 
 def _finding(x: np.ndarray, kind: str, interval: float | None) -> tuple[str, int | None]:
     peak = float(np.nanmax(np.abs(x)))
-    if not peak or np.ptp(x) <= SAME * peak:
+    if np.ptp(x) <= SAME * peak:
         return CONSTANT, None
     # A part of the year holds the schedule only in whole deliveries.
     whole = len(x) >= HOURS_A_YEAR or not interval or len(x) % interval == 0

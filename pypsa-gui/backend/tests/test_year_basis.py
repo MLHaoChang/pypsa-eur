@@ -147,7 +147,7 @@ def test_a_delivery_schedule_repeats_and_is_named():
 
 
 def test_a_part_of_the_year_holds_a_delivery_schedule_in_whole_cycles_only():
-    for hours, stands in ((1008, True), (1030, False)):
+    for hours, stands in ((1008, True), (1030, False), (504, False)):
         n = site(hours=hours)
         n.add("Bus", "ore")
         n.add("Store", "shed", bus="ore", e_nom=10)
@@ -170,6 +170,31 @@ def test_the_worst_period_decides():
     load = np.concatenate([REAL_LOAD, copies(REAL_LOAD, 168)])
     b = Y.read(site(load, periods=[2030, 2035]))
     assert (b.hours, b.repeated) == (8760, ("Load site, p_set",))
+
+
+def test_a_year_of_hours_that_are_weighted_is_scaled():
+    n = site(REAL_LOAD, WIND)
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = 2.0
+    assert Y.read(n).scaled_to_year
+
+
+def test_results_are_no_inputs():
+    n = site(REAL_LOAD, WIND)
+    n.generators_t.p["wind"] = copies(WIND, 168)
+    assert Y.read(n).repeated == ()
+
+
+def test_each_kind_of_series_has_its_own_limit():
+    """A set output by month and day type is held to a load's limit; a heat pump's efficiency follows the weather."""
+    month = pd.date_range("2030-01-01", periods=8760, freq="h").month.to_numpy()
+    table = WEEK_LOAD * (1 + 0.02 * month)
+    n = site(REAL_LOAD)
+    n.add("Generator", "chp", bus="b", p_nom=5, p_set=table)
+    n.add("Bus", "heat")
+    n.add("Link", "pump", bus0="b", bus1="heat", p_nom=1, efficiency=table)
+    b = Y.read(n)
+    assert b.repeated == ("Link pump, efficiency",)
+    assert {s.name: s.kind for s in b.series}["Generator chp, p_set"] == Y.LOAD
 
 
 def test_a_year_in_longer_steps_is_a_year():

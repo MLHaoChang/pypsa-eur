@@ -761,7 +761,8 @@ def _stage_mc_certify(st: _Study) -> None:
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),
         **disclosure,
-        "repair_note": repair_note(inputs, max_mttr),
+        # Only when there is one: a study without it keeps the keys it had.
+        **({"repair_note": repairs} if (repairs := repair_note(inputs, max_mttr)) else {}),
         "verdict": verdict,
         "met_on_mean": met,
         "confident": confident,

@@ -246,7 +246,7 @@ def test_a_repair_longer_than_the_modelled_week_is_noted_not_refused():
     n = _cert_network()
     n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
     p = _cert(_run(n, _pack())).payload
-    assert p["repair_note"] is None
+    assert "repair_note" not in p
     n = _cert_network()
     n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
     n.generators["mttr_hours"] = 1000.0
