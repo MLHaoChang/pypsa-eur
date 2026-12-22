@@ -23,6 +23,8 @@ Blocked by: 01, GridSpine 02, 03, 17
 7. With the microgrid's sea cable open, strength against the grid "does not apply"; the island's fault level, frequency and grid-forming checks take its place, against the site's own limits, marked assumed.
 8. Rows to add from the campus study: voltage stability, subsynchronous interaction, protection and earthing in the island, switchgear rating
 
+**From issue 26** (`.scratch/generating-plant-reactive/handoff.md` on `claude/generating-plant-reactive`): this package replaces the sizing of the compensation by the rule for demand sites. For a generating plant the sentence "the case is not compliant without it" has to change in three places: `CampusInvestmentSection.tsx`, the chat tool's text in `campus_electrical.py`, and the flag of the investment case.
+
 ## Tests, each with a mutant that fails it
 
 - One design that fails on voltage: the next round contains the limit and passes.

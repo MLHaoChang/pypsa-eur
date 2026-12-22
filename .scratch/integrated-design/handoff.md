@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Hand-off: planning lead, integrated design, 22 December 2026 (the sixth's; the reader is the seventh)
+# Hand-off: planning lead, integrated design, 22 December 2026 (state for a reader who starts fresh; lead (6) stays, STAY-OPEN-1)
 
 Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is blocked in this repo: merge.
 
@@ -9,7 +9,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 | File | What |
 |---|---|
-| `spec.md`, `issues/01` to `32` | the spec with worked examples and simplifications; one issue per package |
+| `spec.md`, `issues/01` to `33` | the spec with worked examples and simplifications; one issue per package |
 | `packages.md` | the split, for every site type, with order and owner decisions |
 | `state.md` | what exists; wrong figures found |
 | `generic.md` | GENERIC-1: inventory, site facts, G0 to G7 |
@@ -43,18 +43,10 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Next
 
-**Came in after the hand-off, only noted, not worked in:**
-
-- **OUTAGE-DATA-4 (owner):** the grid connection is one 110 kV breaker plus one transformer without a spare, 18.4 h/yr. This is the value for point 3 below; change it in the examples, the spec's Open list and the simplifications.
-- **Battery life (GK finance):** the sizing takes 25 years of cell life, the finance step 7 to 12. A baseline with a battery moves again when that is corrected. In issue 15 as a condition.
-- **Fuel store:** agreed with GK A2 (14): bad end until it is drawn. Open: whether master's own certificate leaves it out as a fault of today; then it gets an issue of its own. Not checked.
-- **UX (68), session_01G7qCujqkKtcD8jjoJiBoJm,** gave the words for VALIDATED-1: issue 13, last section. Two questions: may an effect sized in hours only stand beside "Validated" when the goal is in energy or outages (GK A2 (12)'s condition a says it is no size there; ask GK A2 (15) what follows), and can the app model a full year today (issue 32; until that is known no "next step" on the page).
-- Switches (5) session_01G7qCuin8GtGXhoRscd86Hg.
-
-
-1. **"Fields fixed" for P0's records (#3098)** comes from GK A2 (15), id from the coordinator, after P0 (6) has built the four asks of issuecomment-7954778136. Not reviewed by a planning lead since @fc8bf6b284ab: read what changed since then on the next head (`Evaluated.batteries`, `Index.battery_matters`, `Index.sized`, `Result.not_modelled`, `TimeBasis.same_all_year`, range of the lifetime cost). Then tell the coordinator: the microgrid slice (17) has its fields; it still waits for 09 and the island load flow.
+0. **Settled since:** OUTAGE-DATA-4 in the spec and the data centre's examples (`repro/example_grid_connection.py`); fuel store on master is issue 33; units without failure data block "reached" everywhere (spec, Reliability); battery life in issue 15; UX's words in issue 13.
+1. **"Fields fixed"** was given by GK A2 (14) for #3098 @0bd2bdb02480284a6841c154b2b148724315f319; the PR itself has two checks to add, no field.
 2. **After REAL-RATE-1 merges** (PR A, session in "Who"): run `repro/example_h2.py` again, and every staged baseline.
-3. **After OUTAGE-DATA-3 merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again; every data-centre figure changes. #3101 (transformer, hospital feeder) comes first and changes nothing in the spec, which uses its values already. The failure data builder tells when each is on master.
+3. **When the grid connection's PR merges:** check that its two values are those of the spec; nothing to run again unless they differ.
 4. **Issue 32's plan** goes to GK A2 before any code. Issue 07's plan to GK A2, GK GridSpine and second pass.
 5. **UX (68)** decides words: common causes "other than the ones counted here" or "you entered"; the list of assumed inputs; the lines of the range; the reason "one week, repeated".
 6. **Microgrid, small room:** one switchgear shared by everything adds about 0.3 h/yr and brings 2.7 to about 3.0 (calculated). A site-wide switchgear is not simulated there yet; worth doing before the slice starts.

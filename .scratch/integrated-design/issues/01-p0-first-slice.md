@@ -20,7 +20,7 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
 4. Every offered set is simulated. Offered: generators, batteries, a second site transformer (price assumed).
 5. Draws: "20 times the draws" is withdrawn. GK A2 (9), GO with these conditions:
    - Five looks of 20,000 draws, fixed beforehand; only undecided sets go on; 0.5 % one-sided each. The chosen set is confirmed on about 320,000 fresh draws at one-sided 2.5 %. Still open: "not decided".
-   - The exact share of a transformer or feeder as built (@e8eef065) is right only where nothing stands behind it: it cuts the mean at 0, and with a generator behind a rare feeder 300 seeds gave 0.42 on average for an exact 0.10 h/yr. Instead draw weeks with and without that outage as two groups, each with its exact probability.
+   - The exact share of a transformer or feeder as built (@e8eef065) is right only where nothing stands behind it: it cuts the mean at 0, and with a generator behind a rare feeder 300 seeds gave 0.42 on average for an exact 0.10 h/yr. Instead draw weeks with and without that outage as two groups, each with its exact probability. The grid connection needs the same since OUTAGE-DATA-4 (0.0362 failures a year, 509 h on average): 100,000 plain draws leave the data centre's one generator at 2.5 (2.0 to 3.0), not decided; with the rate raised 40 times it is 2.4 (2.4 to 2.5).
    - Range: today's formula is too narrow with few shortfall draws. Use the gamma interval for weighted sums (Fay and Feuer 1997). Under 10 such draws, one event counts as the whole horizon for the upper end.
 6. The island rule limits the search; the cheapest set without it is shown.
 7. Always "Not validated": no load flow of the outage states.
