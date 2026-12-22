@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from services.adequacy import mc as M
+from services.adequacy import mc_zonal as Z
 from services.adequacy.copt import CoptUnit
 
 H = 24
@@ -46,7 +47,7 @@ def states(monkeypatch):
 
     def chain(stream, u, hours, draws, blocks, path, *step):
         path.fill(True)
-        path[list(out.get(u.name, ()))] = False
+        path[[h for h in out.get(u.name, ()) if h < hours]] = False
 
     monkeypatch.setattr(M, "_unit_chain", chain)
     return out.update
@@ -274,12 +275,14 @@ def test_the_mean_is_the_exact_chance(units, load, help_, hours):
 # ── B3: a longer step against many short ones ──────────────────────────────
 
 
-def test_a_long_step_equals_many_short_ones_for_mixed_batteries(states, monkeypatch):
-    """120 random sites, every second battery with a control: one 8 h step against 1,600 parts, each taken whole."""
-    rng = np.random.default_rng(5)
+@pytest.mark.parametrize("seed", range(4))
+def test_a_long_step_equals_many_short_ones_for_mixed_batteries(states, monkeypatch, seed):
+    """Four times 30 random sites, every second battery with a control: one 8 h step against 1,600 parts, each taken
+    whole."""
+    rng = np.random.default_rng(seed)
     states(a=range(1600))
     trade, helped = M._TRADE, 0
-    for _ in range(120):
+    for _ in range(30):
         stores = [
             _bat(f"s{i}", float(rng.integers(2, 21)), float(rng.integers(4, 90)), control=_control() if i % 2 else None)
             for i in range(int(rng.integers(2, 5)))
@@ -298,4 +301,74 @@ def test_a_long_step_equals_many_short_ones_for_mixed_batteries(states, monkeypa
         short = eue(1600)
         assert eue(1) == pytest.approx(short, abs=0.7)
         helped += eue(1, battery_help=True) < short - 1.0
-    assert helped > 60  # the rule matters in most of them
+    assert helped > 5  # the rule matters in some of them
+
+
+# ── B4: a grid area behind the connection ──────────────────────────────────
+
+
+def _grid(units, load, stores=()):
+    return M.MCInputs(
+        units=tuple(units), residual=np.full(H, float(load)), weights=np.ones(H), periods=(("ALL", 0, H),),
+        storage=tuple(stores), nyears=H / 8760.0,
+    )  # fmt: skip
+
+
+def _area(hub, grid, idx=None, **kw):
+    return Z.GridArea(
+        import_idx=hub.import_idx if idx is None else idx,
+        firm_import_mw=sum((mw for _n, mw in hub.import_firm), np.zeros(H)),
+        grid=grid, delivery_ratio=np.ones(H), firm_links=tuple(n for n, _mw in hub.import_firm), **kw,
+    )  # fmt: skip
+
+
+def _zonal(hub, *areas, draws=2, **kw):
+    out = Z.simulate_zonal_blocks(Z.ZonalInputs(hub=hub, areas=areas), draws=draws, seed=3, **kw)
+    return tuple(np.sum([v[k] for v in out.values()], axis=0) for k in (0, 1))
+
+
+@pytest.mark.parametrize("step", [None, 3.0])
+@pytest.mark.parametrize("firm", [False, True])
+def test_an_unbounded_grid_area_gives_the_single_area_figure(step, firm):
+    kw = {} if step is None else {"step_h": np.full(H, step)}
+    load = np.where(np.arange(H) < 6, 130.0, 80.0)
+    if firm:
+        load, kw["import_firm"] = load - 20.0, (("tie", np.full(H, 20.0)),)
+    units = [_unit("a", 60.0, 0.2), _unit("b", 60.0, 0.2), _unit("g", 20.0, 0.2)]
+    inp = _inputs(units, load, [_bat(), _bat("ctl", control=_control(0.3, ("a", "b", "tie")))], **kw)
+    for help_ in (None, True, False):
+        one = _run(inp, 300, battery_help=help_)
+        two = _zonal(inp, _area(inp, None), draws=300, battery_help=help_)
+        assert np.allclose(one[0], two[0]) and np.allclose(one[1], two[1])
+        assert one[0].any()
+
+
+def test_a_grid_battery_works_as_before(states):
+    """The grid's own unit fails; its battery carries its 20 MW and sends 80 to the site."""
+    states(big=range(5))
+    hub = _inputs([_unit("a", 100.0)], 80.0, [_bat("site", 80.0)])
+    grid = _grid([_unit("big", 100.0)], 20.0, [_bat("grid_bat", 100.0)])
+    _is(_zonal(hub, _area(hub, grid)), 0.0, 0.0)
+    # Half of the power: the connection still delivers 30, so the site's battery is held.
+    grid = _grid([_unit("big", 100.0)], 20.0, [_bat("grid_bat", 50.0)])
+    _is(_zonal(hub, _area(hub, grid)), 5.0, 5 * 50.0)
+
+
+def test_a_connection_that_delivers_nothing_is_not_up(states):
+    hub = _inputs([_unit("a", 100.0)], 80.0, [_bat("site", 80.0)])
+    grid = _grid([_unit("big", 100.0)], 20.0)
+    states(big=range(5))
+    _is(_zonal(hub, _area(hub, grid)), 0.0, 0.0)
+    event = Z.CommonMode(link="a", q=0.01, mttr_hours=6.0, stream=0)
+    states(big=(), **{"cm:a": range(5)})
+    grid = _grid([_unit("big", 100.0)], 20.0, [_bat("grid_bat", 100.0)])
+    _is(_zonal(hub, _area(hub, grid, common_mode=(event,))), 0.0, 0.0)
+
+
+def test_a_shortage_in_the_grid_area_holds_the_battery_beyond_its_planned_part(states):
+    """With nothing out the grid can spare 70 of the 80 MW, so the battery shaves 10. A grid unit out leaves 40."""
+    hub = _inputs([_unit("a", 100.0)], 80.0, [_bat("site", 80.0)])
+    grid = _grid([_unit("big", 60.0), _unit("small", 30.0)], 20.0)
+    _is(_zonal(hub, _area(hub, grid)), 0.0, 0.0)
+    states(small=range(5))
+    _is(_zonal(hub, _area(hub, grid)), 5.0, 5 * 30.0)

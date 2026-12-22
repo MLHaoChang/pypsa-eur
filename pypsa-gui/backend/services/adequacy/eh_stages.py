@@ -895,6 +895,7 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
                              if lk in sampled_links),
             firm_import_mw=np.ascontiguousarray(firm),
             delivery_ratio=np.ascontiguousarray(ratio),
+            firm_links=tuple(lk for lk in links if lk not in sampled_links),
             stream=k))
         entry = {"area": k, "links": links, "buses": sorted(keep),
                  "sampled": grid is not None, "reason": why,
