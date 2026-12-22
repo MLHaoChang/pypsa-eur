@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from base64 import urlsafe_b64encode
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,7 @@ SCRIPT = ROOT / ".github/scripts/data_cache_key.sh"
 STEPS = yaml.safe_load((ROOT / ".github/workflows/test.yaml").read_text())["jobs"][
     "integration-tests"
 ]["steps"]
-KEY = "data-abc-202651"
+KEY = "data-202651-abc"
 PARTIAL = f"{KEY}-partial-ubuntu-7-1"
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
@@ -58,7 +59,7 @@ def test_only_a_green_job_saves_the_complete_key(job, restored):
 
 
 @pytest.mark.parametrize("status", ["success", "failure"])
-@pytest.mark.parametrize("restored", [KEY, "data-abc-202650", f"{KEY}1"])
+@pytest.mark.parametrize("restored", [KEY, "data-202650-abc", f"{KEY}1"])
 def test_complete_or_older_data_is_not_saved_again(job, restored, status):
     assert key(job, restored, status) == ""
 
@@ -71,6 +72,7 @@ def test_a_failed_job_without_a_new_file_saves_nothing(job):
 
 
 SNAKEFILE = """
+LONG = "data/" + "l" * 200  # snakemake splits the name of its entry
 rule all:
     input: "data/bad.txt"
 rule ok:
@@ -78,23 +80,25 @@ rule ok:
     shell: "echo x > {output}"
 rule bad:
     input: "data/ok.txt"
-    output: "data/bad.txt", directory("data/bad")
+    output: "data/bad.txt", directory("data/bad"), LONG
     run:
         import os, pathlib, signal
         pathlib.Path(output[1]).mkdir()
         pathlib.Path(output[1], "half.csv").write_text("half")
         pathlib.Path(output[0]).write_text("half")
+        pathlib.Path(output[2]).write_text("half")
         if config["how"] == "killed":
             os.killpg(0, signal.SIGKILL)
         raise ValueError
 """
 
 
-@pytest.mark.parametrize(
-    "how, files, saved",
-    [("fails", {"ok.txt"}, PARTIAL), ("killed", {"ok.txt", "bad.txt", "half.csv"}, "")],
-)
-def test_half_written_files_are_never_saved(tmp_path, how, files, saved):
+def files(folder):
+    return {p.name for p in folder.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("how, left", [("fails", 1), ("killed", 4)])
+def test_half_written_files_are_never_saved(tmp_path, how, left):
     pytest.importorskip("snakemake")
     (tmp_path / "Snakefile").write_text(SNAKEFILE)
     (tmp_path / "marker").touch()
@@ -105,22 +109,42 @@ def test_half_written_files_are_never_saved(tmp_path, how, files, saved):
         start_new_session=True,
     )
     assert res.returncode == (-signal.SIGKILL if how == "killed" else 1)
-    assert {p.name for p in (tmp_path / "data").rglob("*") if p.is_file()} == files
-    assert key(tmp_path) == saved
+    assert len(files(tmp_path / "data")) == left
+    assert key(tmp_path) == PARTIAL
+    assert files(tmp_path / "data") == {"ok.txt"}
+
+
+def test_only_unfinished_outputs_in_the_folder_are_removed(job):
+    """A failed download ends snakemake while other jobs run: their entries stay."""
+    incomplete = job / ".snakemake/incomplete"
+    incomplete.mkdir(parents=True)
+    (job / "other.csv").write_text("x")
+    for output in ["data/v1/late.csv", "other.csv", "data/../other.csv"]:
+        (incomplete / urlsafe_b64encode(output.encode()).decode()).touch()
+    (job / "data/v1/late.csv").write_text("x")
+    assert key(job) == PARTIAL
+    assert files(job / "data") == {"old.csv", "new.csv"}
+    assert (job / "other.csv").exists()
+
+    (job / "data/v1/new.csv").unlink()
+    (job / "data/v1/late.csv").write_text("x")
+    assert key(job) == ""  # the only new file was unfinished
 
 
 def step(**want):
     return next(s for s in STEPS if want.items() <= s.items())
 
 
-@pytest.mark.parametrize("name", ["data", "cutouts"])
-def test_only_a_pull_request_may_start_from_an_older_folder(name):
-    this_period, older = step(id=name)["with"]["restore-keys"].splitlines()
+@pytest.mark.parametrize("name, older", [("data", 2), ("cutouts", 1)])
+def test_only_a_pull_request_may_start_from_an_older_folder(name, older):
+    this_period, *rest = step(id=name)["with"]["restore-keys"].splitlines()
     assert this_period == step(id=name)["with"]["key"] + "-partial-"
-    assert older.startswith("${{ github.event_name == 'pull_request' && ")
-    assert older.endswith(" || '' }}")
-    if name == "data":  # a change of versions.csv, even of one URL, downloads again
-        assert "env.VERSIONS_HASH" in older
+    assert len(rest) == older
+    for line in rest:
+        assert line.startswith("${{ github.event_name == 'pull_request' && ")
+        assert line.endswith(" || '' }}")
+        if name == "data":  # a change of versions.csv, even of one URL, downloads again
+            assert "env.VERSIONS_HASH" in line
 
 
 def test_the_data_is_saved_only_under_the_chosen_keys():

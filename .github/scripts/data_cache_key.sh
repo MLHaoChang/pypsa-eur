@@ -13,10 +13,12 @@
 # them again. <marker file> was written after the folder was restored. Nothing is saved:
 #
 # - when <key> itself was restored, or an older folder: old data never gets a new key;
-# - after a failed job that downloaded nothing new;
-# - after a failed job that left a job in .snakemake/incomplete. Snakemake deletes the
-#   files of a job that fails. One that was killed leaves half-written files, and an
-#   entry there.
+# - after a failed job that downloaded nothing new.
+#
+# A failed job may leave half-written files. Snakemake lists the outputs of every job that
+# it did not see finish in .snakemake/incomplete, so this script first DELETES those in
+# <folder>. Some may be complete: when a download fails, Snakemake stops without checking
+# the jobs that were still running.
 set -euo pipefail
 
 folder=$1 key=$2 restored=$3 status=$4 marker=$5 suffix=$6
@@ -24,7 +26,19 @@ folder=$1 key=$2 restored=$3 status=$4 marker=$5 suffix=$6
 [[ -z $restored || $restored == "$key"-partial-* ]] || exit 0
 if [[ $status == success ]]; then
   echo "$key"
-elif [[ $status == failure && -d $folder && -z $(find .snakemake/incomplete -type f 2>/dev/null) ]] \
-  && [[ -n $(find "$folder" -type f -cnewer "$marker") ]]; then
-  echo "$key-partial-$suffix"
+elif [[ $status == failure && -d $folder ]]; then
+  if [[ -d .snakemake/incomplete ]]; then
+    # An entry's name is the output's path in URL-safe base64. A long one is split into
+    # folders that start with "@".
+    entries=$(cd .snakemake/incomplete && find . -type f)
+    while IFS= read -r entry; do
+      [[ -n $entry ]] || continue
+      output=$(printf %s "${entry#./}" | tr -d '@/' | tr '_-' '/+' | base64 --decode)
+      [[ $output == "$folder"/* && /$output/ != */../* ]] || continue
+      rm -rf -- "$output"
+    done <<<"$entries"
+  fi
+  if [[ -n $(find "$folder" -type f -cnewer "$marker") ]]; then
+    echo "$key-partial-$suffix"
+  fi
 fi

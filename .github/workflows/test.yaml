@@ -539,6 +539,9 @@ jobs:
     - name: Setup cache keys
       run: |
         echo "WEEK=$(date +'%Y%U')" >> $GITHUB_ENV # data
+        for n in 1 2; do # the first form is GNU's, the second macOS's
+          echo "WEEK_$n=$(date -d "$((7 * n)) days ago" +'%Y%U' 2>/dev/null || date -v-$((7 * n))d +'%Y%U')" >> $GITHUB_ENV
+        done
         echo "MONTH=$(date +'%Y%m')" >> $GITHUB_ENV # cutouts
         echo "VERSIONS_HASH=${{ hashFiles('data/versions.csv') }}" >> $GITHUB_ENV
 
@@ -550,10 +553,11 @@ jobs:
       id: data
       with:
         path: data
-        key: data-${{ env.VERSIONS_HASH }}-${{ env.WEEK }}
+        key: data-${{ env.WEEK }}-${{ env.VERSIONS_HASH }}
         restore-keys: |
-          data-${{ env.VERSIONS_HASH }}-${{ env.WEEK }}-partial-
-          ${{ github.event_name == 'pull_request' && format('data-{0}-', env.VERSIONS_HASH) || '' }}
+          data-${{ env.WEEK }}-${{ env.VERSIONS_HASH }}-partial-
+          ${{ github.event_name == 'pull_request' && format('data-{0}-{1}', env.WEEK_1, env.VERSIONS_HASH) || '' }}
+          ${{ github.event_name == 'pull_request' && format('data-{0}-{1}', env.WEEK_2, env.VERSIONS_HASH) || '' }}
 
     - uses: actions/cache/restore@v6
       id: cutouts
