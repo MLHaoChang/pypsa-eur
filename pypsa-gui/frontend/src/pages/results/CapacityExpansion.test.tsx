@@ -9,6 +9,7 @@ import CapacityExpansion from './CapacityExpansion'
 import { getKpiValueWithin } from '../../test/kpi'
 import * as shared from './shared'
 import { ALL_NETWORK_KEYS } from '../../utils/projectActions'
+import { invalidateAssetQueries } from '../../utils/assetWrite'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -615,6 +616,12 @@ it("asks for the open project's own unit costs after a project switch (same-name
   await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(1))
   act(() => { useUIStore.setState({ currentProject: 'Other' }) })
   await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(2))
-  // A re-solve, load or cost edit drops it with the project's other reads.
+  // A load or restore, and every asset write (the card, the tables, the chat), drop it with the other reads.
   expect(ALL_NETWORK_KEYS).toContain('asset_costs')
+  act(() => { invalidateAssetQueries(client, 'Other') })
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(3))
+  // Opened again (Solver Settings may have moved the discount rate): read again, inside any fresh window.
+  cleanup()
+  render(<QueryClientProvider client={client}><CapacityExpansion /></QueryClientProvider>)
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(4))
 })

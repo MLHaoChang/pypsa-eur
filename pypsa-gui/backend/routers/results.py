@@ -3641,16 +3641,16 @@ def _bc_ic_current() -> str | None:
     return "investment_case_out_of_date"
 
 
-def _bc_ic_check() -> tuple[str, str | None]:
+def _bc_ic_check(stored: dict | None = None) -> tuple[str, str | None]:
     """(IC assumptions hash, IC case hash) of a current stored investment-case report, or
     409 `investment_case_missing`: no report, a refused one, a stale one or one whose key
-    cannot be read now (C3, through the IC's own staleness reader)."""
+    cannot be read now (C3, through the IC's own staleness reader). `stored` is the report
+    the caller already read (`{}` when there is none), so it reads the report once."""
     from services.business_case.runner import ic_report_key
     from services.finance.investment_case_runner import staleness
 
-    stored = _state.get("investment_case_report")
-    if stored is not None and hasattr(stored, "model_dump"):
-        stored = stored.model_dump(mode="json")
+    if stored is None:
+        stored = _ics_stored_report()
     a_hash, c_hash = ic_report_key(stored)
     if a_hash is None or c_hash is None:
         raise HTTPException(409, {"code": "investment_case_missing", "reason": "no_report",
@@ -3749,11 +3749,12 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
     out = staleness(stored, inputs_raw=_bc_raw(),
                     ic_current=(current[0] if current else None, why))
-    # An edit that keeps the solved run leaves the case's key as it was: the case is then out
-    # of date on its dispatch (`after_stale_run`), and so is the business case built on it.
-    from services.provenance_graph import runs
+    # The investment case's own verdict, by the rule its route reads: an edit that keeps the solved
+    # run leaves the case's key as it was, so the key alone does not say the case is out of date.
+    from services.finance.investment_case_runner import staleness as ic_staleness
 
-    if current and "investment_case" not in out["changed"] and runs.kept_run_stale():
+    ic = _ic_report_after_stale_run(ic_staleness(_ics_stored_report(), current, reason=why))
+    if current and ic["stale"] and "investment_case" not in out["changed"]:
         out = {**out, "stale": True, "changed": [*out["changed"], "investment_case"],
                "reason": "inputs_changed"}
     return out
@@ -3784,13 +3785,15 @@ def post_business_case(user: User | None = Depends(optional_user)):
                                   "message": "set the business-case lines first "
                                              "(PUT /api/results/business_case/inputs)"})
     bc_cfg = config_or_422(raw)
-    ic_hash, ic_case_hash = _bc_ic_check()
+    ic_report = _ics_stored_report() or {}
+    ic_hash, ic_case_hash = _bc_ic_check(ic_report)
     n = PyPSAService.get_network()
     campus = _ic_read_campus(getattr(cfg, "finance", None))
     return start_business_case(
         bc_cfg, raw=raw, ic_hash=ic_hash, ic_case_hash=ic_case_hash,
-        # The owner the stored case ran for: None is ambiguous on a multi-owner project.
-        rebuild_ic_case=_ic_build_case(n, cfg, owner=_ics_owner(_ics_stored_report() or {}), lost_load=_state.get("last_lost_load"),
+        # The owner of the report just checked: None is ambiguous on a multi-owner project.
+        rebuild_ic_case=_ic_build_case(n, cfg, owner=_ics_owner(ic_report),
+                                       lost_load=_state.get("last_lost_load"),
                                        campus=campus, growth_flags=_ic_growth_flags()),
         case_hash=_ic_case_hash,
         read_solve=_bc_read_solve(ic_hash),
@@ -4189,7 +4192,8 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
         from services.finance.investment_case_runner import staleness
 
         ic_key = current, why = _ic_current_assumptions()
-        case_state = staleness(report.model_dump(mode="json"), current, reason=why)
+        case_state = _ic_report_after_stale_run(
+            staleness(report.model_dump(mode="json"), current, reason=why))
     # Business case 08a (C7): the stored report and its staleness on the same IC key
     # read; the export never runs it.
     from services.business_case.runner import REPORT_KEY as _BC_KEY

@@ -399,7 +399,8 @@ def start_investment_case(
             finish("failed", error=project_write_gate.MESSAGE,
                    error_code=project_write_gate.KIND)
             return False
-        state_update(**{"investment_case_report": report.model_dump(mode="json")})
+        state_update(**{"investment_case_report": {
+            **report.model_dump(mode="json"), "created_at": time.time()}})
         return True
 
     def worker():

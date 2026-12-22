@@ -389,7 +389,7 @@ export default function AppHeader() {
 
   const ALL_NETWORK_KEYS = ['buses', 'lines', 'links', 'generators', 'loads', 'storage_units',
     'stores', 'transformers', 'meta', 'load_profiles', 'generator_profiles', 'link_profiles',
-    'timeseries', 'carriers', 'snapshots', 'undoInfo', 'profile_readiness']
+    'timeseries', 'carriers', 'snapshots', 'undoInfo', 'profile_readiness', 'asset_costs']
 
   const undoMut = useMutation({
     mutationFn: networkApi.undo,

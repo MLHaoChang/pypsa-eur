@@ -616,7 +616,11 @@ def test_the_ic_case_is_the_ic_runs_own_case(client, install_network, monkeypatc
     assert _put(client, _bc()).status_code == 200
     assert client.post(BC_URL).status_code == 200
     assert _bc_poll(client)["status"] == "done"
-    assert len(calls) == 2 and calls[0] == calls[1]  # the same adapter inputs
+    # The same adapter inputs: the case was asked for with no owner, and is rebuilt for the
+    # one it resolved to, which its report names.
+    assert len(calls) == 2 and calls[0]["finance"] == calls[1]["finance"]
+    assert calls[0]["owner"] is None
+    assert calls[1]["owner"] == S.to_finance_case("s2").owner
     assert S.to_finance_case("s2") == S.to_finance_case("s2")
 
 
@@ -1312,3 +1316,36 @@ def test_c3_a_stored_ic_report_without_its_assumptions_hash_is_no_report(
     r = client.post(BC_URL)
     assert r.status_code == 409, r.text
     assert r.json()["detail"]["reason"] == "no_report"
+
+
+def test_the_owner_is_the_checked_reports_own(
+    client, install_network, session_state, monkeypatch
+):
+    """The report is read once per start: the owner comes from the report whose hashes
+    were checked, never from one stored in between (GK I4). A report that names no owner
+    passes None, which the build resolves or refuses itself."""
+    import routers.results as R
+
+    calls = _with_ic(client, install_network, monkeypatch)
+    assert _put(client, _bc()).status_code == 200
+    stored = session_state(client)["investment_case_report"]
+    swapped = _with_owner(stored, "someone_else")
+    for owner in ("second_owner", None):
+        reads = iter([_with_owner(stored, owner)])
+        with monkeypatch.context() as m:
+            m.setattr(R, "_ics_stored_report", lambda reads=reads: next(reads, swapped))
+            r = client.post(BC_URL)
+        assert r.status_code == 200, r.text
+        assert calls[-1]["owner"] == owner
+        assert _bc_poll(client)["status"] == "done"
+
+
+def _with_owner(report: dict, owner: str | None) -> dict:
+    import copy
+
+    out = copy.deepcopy(report)
+    prov = out["sections"]["project"]["payload"]["provenance"]
+    prov.pop("owner", None)
+    if owner is not None:
+        prov["owner"] = owner
+    return out

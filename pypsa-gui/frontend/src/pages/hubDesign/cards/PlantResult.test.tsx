@@ -1,6 +1,7 @@
 // Template-e2e 27 (TE2E-27-RUN-1): on a generation-only plant with no load, Guided's
 // Results shows the optimisation's net revenue, with the NPV and IRR of the investment
 // case; never "Go to Goal and run the study", and no reliability-against-cost front.
+import { runStamp } from '../../../components/SourceRunLine'
 import { signedMoney } from '../../../utils/money'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -69,7 +70,8 @@ const DEC = { n_objective: -4.552e6, n_objective_constant: 0, existing_asset_con
   period_weighting_adjustment_eur: 0, reserve_revenue_eur: 0, residual_gap_eur: 0, discount: null }
 const IC_DONE = { status: 'done', finished_at: Date.UTC(2026, 10, 28, 18, 30) / 1000,
   report: { present: true, stale: false, changed: [], verdict: { state: 'fresh', broken: [] } } }
-const IC_REPORT = { npv_at_wacc: 29_333_318, project_irr_post_tax: 0.0812, project_irr_pre_tax: 0.095, sections: {} }
+const IC_REPORT = { npv_at_wacc: 29_333_318, project_irr_post_tax: 0.0812, project_irr_pre_tax: 0.095,
+  created_at: Date.UTC(2026, 10, 28, 18, 30) / 1000, sections: { project: { status: 'ok', payload: { currency: 'EUR' } } } }
 
 beforeEach(() => {
   // The optimisation is current (the study is not offered here).
@@ -93,7 +95,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); vi.mocked
 
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><ResultsCard /></QueryClientProvider>)
+  return render(<QueryClientProvider client={client}><ResultsCard /></QueryClientProvider>)
 }
 const card = () => screen.getByTestId('hub-card-results').textContent ?? ''
 
@@ -206,7 +208,7 @@ describe('Guided Results on a plant with no load', () => {
   it('the equity NPV beside the project NPV when the cost of equity differs from the WACC', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
-      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11_189_722, cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never)
+      sections: { project: { status: 'ok', payload: { currency: 'EUR', equity_post_tax_npv: -11_189_722, cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never)
     mount()
     const eq = await screen.findByTestId('hub-plant-equity-npv')
     expect(eq.textContent).toContain('Equity NPV, after tax (at cost of equity)')
@@ -332,13 +334,23 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.queryByTestId('hub-plant-ic-source')).toBeNull()
   })
 
-  it('an aborted re-run never stamps its own time on the earlier case', async () => {
-    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ ...IC_DONE, status: 'aborted',
-      finished_at: Date.UTC(2026, 11, 1, 9, 0) / 1000 } as never)
-    vi.mocked(financeApi.getReport).mockResolvedValue(IC_REPORT as never)
+  it("the case's own time, through a stopped and a failed re-run and with no time recorded", async () => {
+    // Each re-run ends later than the case it did not replace (GK I6).
+    const later = Date.UTC(2026, 11, 1, 9, 0) / 1000
+    const own = runStamp(IC_REPORT.created_at)!
+    for (const status of ['done', 'aborted', 'failed']) {
+      vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ ...IC_DONE, status, finished_at: later } as never)
+      vi.mocked(financeApi.getReport).mockResolvedValue(IC_REPORT as never)
+      const { unmount } = mount()
+      await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state'), status).toBe('ready'))
+      expect(screen.getByTestId('hub-plant-ic-source').textContent, status).toBe(`From the investment case, ${own}`)
+      unmount()
+    }
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ ...IC_DONE, finished_at: later } as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, created_at: undefined } as never)
     mount()
     await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('ready'))
-    expect(card()).not.toContain('From the investment case, ')
+    expect(screen.queryByTestId('hub-plant-ic-source')).toBeNull()
   })
 
   it("the NPVs are in the case's own currency, as in Expert", async () => {
@@ -348,6 +360,17 @@ describe('Guided Results on a plant with no load', () => {
     mount()
     await waitFor(() => expect(screen.getByTestId('hub-plant-npv').textContent).toContain(signedMoney(29_333_318, 'USD')))
     expect(screen.getByTestId('hub-plant-equity-npv').textContent).toContain(signedMoney(-11_189_722, 'USD'))
+  })
+
+  it('a case that records no currency says so, never EUR (GK I5)', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, sections: { project: { status: 'ok', payload: {
+      wacc_nominal: 0.07, cost_of_equity: 0.1, equity_post_tax_npv: -11_189_722 } } } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').textContent).toContain(signedMoney(29_333_318, 'report currency')))
+    expect(screen.getByTestId('hub-plant-equity-npv').textContent).toContain(signedMoney(-11_189_722, 'report currency'))
+    expect(screen.getByTestId('hub-plant-npv').textContent).not.toContain('€')
+    expect(screen.getByTestId('hub-plant-equity-npv').textContent).not.toContain('€')
   })
 
   it('a refusal before the case can run comes back as its needs, at once (GK B3 P5)', async () => {

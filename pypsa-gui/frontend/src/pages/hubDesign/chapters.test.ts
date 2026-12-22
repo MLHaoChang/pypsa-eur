@@ -78,7 +78,7 @@ describe('chapterTiles', () => {
   it('investment: the post-tax NPV when established, else the pre-tax one, said so', () => {
     const report = (npv: number | null, pre: number | null) => ({
       npv_at_wacc: npv,
-      sections: { project: { status: 'ok', payload: { project_pre_tax_npv: pre } } },
+      sections: { project: { status: 'ok', payload: { currency: 'EUR', project_pre_tax_npv: pre } } },
     }) as unknown as InvestmentCaseReportPayload
     const done = { status: 'done' } as never
     // With a tax pack: the after-tax name and value (GK B (73), cond. 2).
@@ -100,13 +100,13 @@ describe('chapterTiles', () => {
     const report = (coe: number | null, wacc: number | null) => ({
       // Where the report carries them: the project section's payload (report.py `_project_payload`).
       npv_at_wacc: 13e6,
-      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11.19e6, cost_of_equity: coe, wacc_nominal: wacc } } },
+      sections: { project: { status: 'ok', payload: { currency: 'EUR', equity_post_tax_npv: -11.19e6, cost_of_equity: coe, wacc_nominal: wacc } } },
     }) as unknown as InvestmentCaseReportPayload
     const done = { status: 'done' } as never
     let t = byId({ ...NONE, investment: { study: done, report: report(0.12, 0.08) } })
     expect(t.investment.value).toBe(signedMoney(13e6, 'EUR'))
-    expect(t.investment.basis).toBe(`${figureBasis('project_npv')} · ${equityNpvLine(-11.19e6)}`)
-    expect(equityNpvLine(-11.19e6)).toBe(`${figureName('equity_npv')}: ${signedMoney(-11.19e6, 'EUR')}`)
+    expect(t.investment.basis).toBe(`${figureBasis('project_npv')} · ${equityNpvLine(-11.19e6, 'EUR')}`)
+    expect(equityNpvLine(-11.19e6, 'EUR')).toBe(`${figureName('equity_npv')}: ${signedMoney(-11.19e6, 'EUR')}`)
     // Equal rates, or a rate the report does not state: the one NPV says it all.
     for (const [coe, wacc] of [[0.08, 0.08], [null, 0.08], [0.12, null]] as const) {
       t = byId({ ...NONE, investment: { study: done, report: report(coe, wacc) } })
@@ -120,6 +120,16 @@ describe('chapterTiles', () => {
       sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 5e6, equity_post_tax_npv: -11.19e6,
         cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never } })
     expect(t.investment.basis).toBe(NO_TAX_PACK_BASIS)
+  })
+
+  it('investment: the case\'s own currency; one it does not record is said, never EUR (GK I5)', () => {
+    const value = (currency?: string) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: 13e6, sections: { project: { status: 'ok', payload: { currency, equity_post_tax_npv: -11.19e6,
+        cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never } }).investment
+    expect(value('USD').value).toBe(signedMoney(13e6, 'USD'))
+    expect(value('USD').basis).toContain(equityNpvLine(-11.19e6, 'USD'))
+    expect(value().value).toBe(signedMoney(13e6, 'report currency'))
+    expect(value().basis).toContain(equityNpvLine(-11.19e6, 'report currency'))
   })
 
   it('investment: running, stale, refused', () => {

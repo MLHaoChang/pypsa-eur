@@ -23,7 +23,7 @@ import { fmtHeadline, HEADLINES, headlines, reportCurrency, studyStale } from '.
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { useChapterTiles } from '../ChaptersSection'
-import { equityNpvBeside, NO_TAX_PACK_BASIS, npvFigure, type ChapterInputs } from '../chapters'
+import { equityNpvBeside, NO_TAX_PACK_BASIS, npvFigure, REPORT_CURRENCY, type ChapterInputs } from '../chapters'
 import { plainReason } from '../plainWords'
 
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
@@ -79,16 +79,16 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
   // The case values the solved dispatch: out of date with it, or on its own. Read from the report's own
   // verdict, as Expert does: after a failed re-run the tile says why it failed, not that the case is stale.
   const icOutOfDate = (outOfDate || studyStale(icStudy).stale) && !!icReport
-  const icCurrency = (icReport && reportCurrency(icReport)) ?? 'EUR'
+  // A case that records no currency reads "report currency", as the report chapters do, never a silent €.
+  const icCurrency = (icReport && reportCurrency(icReport)) ?? REPORT_CURRENCY
   const npv = icReport ? npvFigure(icReport) : null
   // FIN-10 (owner): the equity NPV beside the project NPV when the cost of equity differs from the WACC.
   const equityNpv = icReport && npv?.id === 'project_npv' && npv.value != null ? equityNpvBeside(icReport) : null
   // Why the NPV is not established, in the case's own words (UX 35 #4).
   const npvNote = icReport ? headlines(icReport).find(h => h.id === 'npv_at_wacc')?.note ?? null : null
   const irr = icReport ? irrOf(icReport) : null
-  // The last run's time is the case's only when that run finished: a failed or stopped one stored no case.
-  const finished = icStudy?.status === 'done'
-    ? (icStudy as { finished_at?: number | null }).finished_at : null
+  // The report's own time, not the last run's: a failed or stopped run stored no case.
+  const finished = icReport?.created_at
   // The same stamp as the optimisation's source line (UX 35): ISO date and time.
   const icAt = finished ? runStamp(finished) : null
 
