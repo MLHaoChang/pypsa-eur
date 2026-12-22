@@ -222,6 +222,11 @@ def test_two_ranges_of_the_import_become_one():
     assert row["delta_eue_range_mwh"] == [10.0, 80.0]
     assert row["criticality_eur_per_year"] == 400.0
     assert row["failure_mode"]["severity_eur"] == 200.0
+    # No outage rate given: no severity, and nothing divided by it.
+    never = screen([90.0, 100.0], [40.0, 70.0])
+    never["rows"][0]["failure_mode"] = {"occurrence_per_year": None}
+    (row,) = C.with_better_import(never, never, voll=10.0, scale=0.5)["rows"]
+    assert row["failure_mode"]["severity_eur"] == 0.0
 
 
 def test_a_whole_mw_fleet_is_as_it_was():
@@ -274,6 +279,52 @@ def test_sizes_that_change_with_the_period(max_sums, monkeypatch):
         assert lo - 1e-6 <= total()[1] - total(up={row["name"]})[1] <= hi + 1e-6
 
 
+def test_one_period_in_whole_mw_and_one_rounded():
+    index = pd.MultiIndex.from_product([[2030, 2040], range(2)])
+    now, later = [12.0, 8.0, 5.0, 3.0], [12.3, 8.7, 5.1, 3.4]
+    q = [0.1, 0.05, 0.2, 0.15]
+    units = [
+        dataclasses.replace(u, capacity_series=np.repeat([x, y], 2))
+        for u, x, y in zip(_fleet(later, q), now, later)
+    ]
+    load, w = np.array([13.0, 20.0, 15.0, 23.4]), np.full(4, 10.0)
+    a = _screen(units, load, w, index=index, max_sums=24)
+
+    def total(up=()):
+        parts = [
+            _enumerated(_fleet(c, q), load[s], w[s], up)
+            for c, s in ((now, slice(0, 2)), (later, slice(2, 4)))
+        ]
+        return np.sum(parts, axis=0)
+
+    assert a["delta_mw"] == a["step_mw"] is not None
+    for key, value in zip(("lole_hours", "eue_mwh"), total()):
+        lo, hi = a["metrics"]["range"][key]
+        assert lo < value < hi == a["metrics"][key]
+    for row in a["rows"]:
+        lo, hi = row["delta_eue_range_mwh"]
+        assert lo < total()[1] - total(up={row["name"]})[1] < hi
+        assert row["delta_eue_mwh"] == hi
+    whole = _screen(
+        [dataclasses.replace(u, capacity_series=np.repeat([12.0, 9.0], 2)) for u in units],
+        load, w, index=index,
+    )  # fmt: skip
+    assert whole["delta_mw"] == 1.0 and whole["step_mw"] is None
+
+
+def test_a_unit_at_its_expected_output_beside_odd_sizes():
+    # The wind farm counts at 90 % of its output, and at all of it when it
+    # never fails: 13 - 3.6 = 9.4 MW and 9.0 MW left for the two engines.
+    wind = C.CoptUnit("wind", 8.0, 0.1, mttr_hours=50.0, profile=np.array([0.5]))
+    engines = _fleet([9.2, 4.5], 0.05)
+    a = _screen([*engines, wind], [13.0], k_exact=0)
+    assert a["split"].netted == (wind,)
+    eue = [_enumerated(engines, np.array([x]), np.array([YEAR]))[1] for x in (9.4, 9.0)]
+    assert a["metrics"]["eue_mwh"] == pytest.approx(eue[0])
+    row = next(r for r in a["rows"] if r["name"] == "wind")
+    assert row["delta_eue_mwh"] == pytest.approx(eue[0] - eue[1])
+
+
 def test_the_order_of_near_equals_is_said_to_be_open():
     # Rounded to steps of about 1 MW the first two units cannot be told apart.
     units = _fleet([10.1, 10.2, 1.3, 4.7, 2.9], 0.1)
@@ -288,6 +339,12 @@ def test_the_order_of_near_equals_is_said_to_be_open():
     assert {"u0", "u1"} <= set(noted)
     exact = _screen(units, [27.0])
     assert not any("order_note" in r for r in exact["rows"])
+    # Against one row or several; a row without a range is no neighbour.
+    ends = [[5.0, 6.0], None, [5.5, 6.5], [1.0, 3.0], [2.0, 4.0], [2.5, 2.6]]
+    rows = [{} if x is None else {"delta_eue_range_mwh": x} for x in ends]
+    C._note_uncertain_order(rows)
+    one, several = C.ORDER_ROW_NOTES
+    assert [r.get("order_note") for r in rows] == [one, None, one, *[several] * 3]
     # Ranges apart from each other leave no doubt.
     rows = [{"delta_eue_range_mwh": x} for x in ([5.0, 6.0], [3.0, 5.0], [1.0, 2.0])]
     C._note_uncertain_order(rows)
