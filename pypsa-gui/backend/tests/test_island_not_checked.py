@@ -795,6 +795,8 @@ ODD = {
     "objective is true": {"objective": True},
     "objective is no number": {"objective": float("nan")},
     "binding is text": {"binding": "x"},
+    "binding is an object": {"binding": {}},
+    "binding is a number": {"binding": 3},
     "a binding row is text": {"binding": ["x"]},
     "a binding row has no name": {"binding": [{"hours": [], "duals": []}]},
     "a binding row has no hours": {"binding": [{"row": "r", "duals": []}]},
@@ -1091,9 +1093,11 @@ def test_the_own_tank_is_the_sum_of_the_tanks_in_service():
         {**sized, "e_nom_min": 50.0},
         {"e_nom": 400.0, "active": False},
     )
-    facts, bus = _own_tank(_solve(n), config)
-    assert bus["have_mwh"] == pytest.approx(150.0)
-    assert "sized for 150 MWh" in I.fuel_enlarged(facts)
+    _solve(n)
+    n.stores.at["tank_0", "e_nom"] = 90.0  # a fixed tank is its own size, not the last solve's
+    facts, bus = _own_tank(n, config)
+    assert bus["have_mwh"] == pytest.approx(140.0)
+    assert "sized for 140 MWh" in I.fuel_enlarged(facts)
 
 
 def test_a_tank_of_a_project_never_solved_is_not_checked():
@@ -1117,11 +1121,31 @@ def test_a_tank_edited_since_the_solve_is_not_checked():
     assert "Solve the project first" in I.fuel_not_held(facts)
 
 
-def test_the_fuel_of_a_staged_plan_is_counted_per_period():
-    """A tank built in the second period holds nothing in the first."""
+def test_a_dispatch_without_a_solve_is_no_solve():
+    """Set by hand or imported: no solve chose the sizes."""
+    n, _ = _fuelled()
+    n.generators_t.p = pd.DataFrame(1.0, n.snapshots, n.generators.index)
+    assert not n.is_solved and not I._holds_a_solve(n)
+
+
+def test_only_a_tank_the_study_sized_counts_as_enlarged():
+    """A fixed tank that is too small is the study's own shortfall, and no fuel record is no shortfall."""
+    fixed = {"status": "fail", "need_mwh": 300, "have_mwh": 100, "solved": True}
+    assert I.fuel_enlarged({"fuel": {"status": "fail", "buses": {"f": fixed}}}) is None
+    for facts in (None, {}, {"fuel": None}):
+        assert I.fuel_enlarged(facts) is None and I.fuel_not_held(facts) is None
+
+
+@pytest.mark.parametrize(
+    "built, lifetime",
+    [(2035, 30), (2025, 8)],
+    ids=["built late", "retired early"],
+)
+def test_the_fuel_of_a_staged_plan_is_counted_per_period(built, lifetime):
+    """A tank that one of the two periods does not have holds nothing in that one."""
     from types import SimpleNamespace
 
-    n, config = _fuelled({"e_nom": 400.0, "build_year": 2035, "lifetime": 30})
+    n, config = _fuelled({"e_nom": 400.0, "build_year": built, "lifetime": lifetime})
     day = n.snapshots
     n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], day]))
     n.investment_periods = [2030, 2035]
@@ -1149,6 +1173,7 @@ def test_a_critical_load_of_zero_in_one_period_only_is_checked():
         )
 
     assert I.not_checked_reason(peaks(0.0, 2.0)) is None
+    assert I.not_checked_reason(peaks(None)) is None  # a peak not recorded is not 0
     assert "ask for 0 MW" in I.not_checked_reason(peaks(0.0, 0.0))
 
 
