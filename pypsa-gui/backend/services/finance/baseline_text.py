@@ -50,7 +50,10 @@ _PROJECT_SHED_TEXT = ("The project leaves up to {mwh} MWh a year unserved that t
 #: ``start_size_not_charged:<asset>:<size>`` (E1-14).
 _START_TEXT = ("{a}: {size} is already there, so the case does not charge it; only the size added is "
                "bought. Its upkeep is on both sides, and its renewal is left out on both. If the project buys "
-               "it, type a start size of 0.")
+               "it, say so under Start sizes in the finance inputs.")
+#: ``start_size_unanswered:<asset>:<size>:<EUR>`` (E1-14).
+_START_ASK = ("{a} starts at {size}, worth {eur} EUR. Is that size already there, or does the project buy it? Say so "
+              "under Start sizes in the finance inputs: until then the NPV and the IRR are not established.")
 _GROWTH_TEXT = ("{label} in {year} is a placeholder (the example's value for the same stage, "
                 "not set for this year): the plan and this case rest on it.")
 
@@ -84,5 +87,8 @@ def flag_text(flag: str) -> str | None:
     if code == "start_size_not_charged":
         name, _sep, size = asset.rpartition(":")
         return _START_TEXT.format(a=name, size=size)
+    if code == "start_size_unanswered":
+        name, size, eur = asset.rsplit(":", 2)
+        return _START_ASK.format(a=name, size=size, eur=f"{float(eur):,.0f}")
     tpl = _PLAIN.get(code)
     return tpl.format(a=asset) if tpl else None

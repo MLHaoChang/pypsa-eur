@@ -322,6 +322,7 @@ _FINANCE_WORDS = {
     "construction_start": "Construction start", "analysis_years": "Analysis years",
     "capex_phasing": "Capex phasing", "contingency_share": "Contingency", "replacement_rule": "Replacements",
     "replacement_capex": "Replacement capex", "escalation": "Escalation", "cod_by_asset": "COD",
+    "start_size_by_asset": "Start size",
     "degradation_by_asset": "Degradation", "depreciation_class_by_asset": "Depreciation class",
     "construction_months_by_asset": "Construction months", "debt": "Debt", "incentives": "Incentives",
     "tax_equity": "Tax equity", "tax_pack_id": "Tax pack", "hebesatz_pct": "Hebesatz (%)",

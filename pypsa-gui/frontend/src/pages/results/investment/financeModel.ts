@@ -999,7 +999,8 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
 ])
 
 /** Flags with a value that `baseline_text.flag_text` words into the counterfactual notes. */
-const NOTE_FLAGS = ['start_size_not_charged', 'baseline_targets_left_out', 'baseline_shed', 'project_sheds_more']
+const NOTE_FLAGS = ['start_size_not_charged', 'start_size_unanswered', 'baseline_targets_left_out', 'baseline_shed',
+  'project_sheds_more']
 
 /** The flags the report's own sentences already state, so the list leaves them out:
  *  - the site-today basis, when the counterfactual sentence is the site-today one;

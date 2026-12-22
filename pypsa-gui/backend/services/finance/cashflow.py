@@ -283,7 +283,8 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     total = 0.0
     for a in case.assets:
         if a.overnight_cost is None:
-            reasons["capex"].append(f"overnight_cost_missing:{a.name}")
+            asked = any(f.startswith(f"start_size_unanswered:{a.name}:") for f in case.flags)    # E1-14
+            reasons["capex"].append(f"{'start_size_unanswered' if asked else 'overnight_cost_missing'}:{a.name}")
             if f"{UPFRONT_FROM_CAPITAL_COST}:{a.name}" in case.flags:    # IC S0b S1
                 reasons["capex"].append(f"{UPFRONT_FROM_CAPITAL_COST}:{a.name}")
         elif a.name not in stages:

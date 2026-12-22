@@ -176,7 +176,7 @@ function BlurInput({ label, a11y, shown, commit, report, width = 'w-40' }: {
  *  not stated; clearing a value removes the entry (never a 0). */
 function AssetMap({ title, unit, noun, path, map, kind, onChange, errors, report, assets }: {
   title: string; unit?: string; noun: string; path: string; map: Record<string, unknown> | undefined
-  kind: 'date' | 'rateOrList' | 'text'
+  kind: 'date' | 'rateOrList' | 'text' | 'startSize'
   onChange: (next: Record<string, unknown>) => void
   errors: Errs; report: Report; assets: string
 }) {
@@ -190,6 +190,14 @@ function AssetMap({ title, unit, noun, path, map, kind, onChange, errors, report
       return <input type="date" {...a} aria-label={label} className={input}
                     value={typeof v === 'string' ? v : ''}
                     onChange={e => put(asset, e.target.value || undefined)} />
+    }
+    if (kind === 'startSize') {
+      return <select {...a} aria-label={label} className={input} value={typeof v === 'string' ? v : ''}
+                     onChange={e => put(asset, e.target.value || undefined)}>
+        <option value="">{NOT_STATED}</option>
+        <option value="there">already there</option>
+        <option value="bought">bought by the project</option>
+      </select>
     }
     if (kind === 'text') {
       return <BlurInput label={label} a11y={a} shown={typeof v === 'string' ? v : ''} report={report}
@@ -228,7 +236,7 @@ function AssetMap({ title, unit, noun, path, map, kind, onChange, errors, report
                 onClick={() => {
                   // A new entry is not stated until a value is typed; a date
                   // starts blank (the server refuses a blank one at its field).
-                  put(name.trim(), kind === 'date' ? '' : kind === 'text' ? '' : null)
+                  put(name.trim(), kind === 'rateOrList' ? null : '')
                   setName('')
                 }}>Add {noun} for this asset</button>
       </div>
@@ -390,7 +398,7 @@ function IncentiveEditor({ inc, i, set, remove, errors, report, currency }: {
 
 /** Every top-level path the form places; the rest of a 422 is shown at the top. */
 const PLACED = ['currency', 'currency_year', 'price_basis', 'financial_close', 'acquisition_date', 'construction_start', 'analysis_years',
-  'annualise', 'cod_by_asset', 'capex_phasing', 'contingency_share', 'replacement_rule', 'escalation',
+  'annualise', 'cod_by_asset', 'start_size_by_asset', 'capex_phasing', 'contingency_share', 'replacement_rule', 'escalation',
   'degradation_by_asset',
   'debt', 'tax_pack_id', 'hebesatz_pct', 'state_rate', 'tax_losses', 'financing_fee_tax', 'pwa_met',
   'small_business_163j', 'depreciation_class_by_asset', 'incentives', 'wacc_nominal', 'cost_of_equity',
@@ -448,6 +456,9 @@ function Form({ d, set, errors, report, assets }: {
       </fieldset>
       <AssetMap title="COD" noun="a COD" path="cod_by_asset" map={d.cod_by_asset} kind="date" errors={errors}
                 report={report} assets={assets} onChange={m => set('cod_by_asset', m)} />
+      <AssetMap title="Start sizes" noun="a start size" path="start_size_by_asset" map={d.start_size_by_asset}
+                kind="startSize" errors={errors} report={report} assets={assets}
+                onChange={m => set('start_size_by_asset', m)} />
       <fieldset className="border border-border rounded p-2 space-y-1">
         <legend className="font-semibold">Capex</legend>
         <Row label="Capex phasing" hint="(a share per construction year, summing to 1; blank: all at close)"

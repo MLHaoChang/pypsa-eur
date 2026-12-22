@@ -1614,7 +1614,10 @@ def baseline_plan(n, cfg, owner: str | None = None):
         _owner, owned = _resolve_owner(vf, owner)
     except (P.ValueFlowsInvalid, FinanceRefused, ValueError, TypeError):
         return None
-    return _B.plan_baseline(n, owned, meter_links=tuple(_uncosted_meter_links(n, parsed, owned)))
+    fin = getattr(cfg, "finance", None)
+    stated = (fin.get("start_size_by_asset") if isinstance(fin, dict) else getattr(fin, "start_size_by_asset", None))
+    return _B.plan_baseline(n, owned, meter_links=tuple(_uncosted_meter_links(n, parsed, owned)),
+                            bought=frozenset(a for a, v in (stated or {}).items() if v == "bought"))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1945,16 +1948,19 @@ def _run_hour_life(n, name: str, parts: tuple[AssetPart, ...], life: float | Non
 
 
 def _assets(n, owned_list, *, discount_rate: float | None = None,
-            kept: dict[tuple[str, str], float] | None = None
+            kept: dict[tuple[str, str], float] | None = None,
+            stated: dict[str, str] | None = None
             ) -> tuple[tuple[AssetFinance, ...], dict[str, float | None], list[str]]:
     """The owner's `AssetFinance`s with their parts (S1, S2), their own
     discount rates, and the flags (`upfront_only_from_capital_cost:<a>`).
     `discount_rate` is the config's: passed so a back-calculation from
     `capital_cost` is detected and flagged rather than read as None. `kept`:
     the size of an asset the solved baseline keeps (`BaselinePlan.fixed`). It
-    is on both sides of the case, so only the size above it is bought (E1-14):
-    no capex, renewal or end value, flagged `start_size_not_charged:<a>:<size>`
-    where the asset has a price."""
+    is on both sides of the case. Where it has a price, `stated`
+    (`FinanceInputs.start_size_by_asset`) must say that it is already there
+    (E1-14): then only the size above it is bought, flagged
+    `start_size_not_charged:<a>:<size>`. Without it the cost is unknown,
+    flagged `start_size_unanswered:<a>:<size>:<EUR>`."""
     assets, rates, flags = [], {}, []
     kept = kept or {}
     for comp, name in owned_list:
@@ -1964,12 +1970,17 @@ def _assets(n, owned_list, *, discount_rate: float | None = None,
         cap = _capacity(df, name, _CAPACITY_COLS[comp])
         there = kept.get((comp, name), 0.0)
         if cap is not None and there > _EPS_MW:
+            start = [p.overnight_cost for p in _parts(n, comp, name, df, there, discount_rate=discount_rate)[0]]
+            worth = sum(start) if start and None not in start else 0.0
+            size = f"{_num(there)} {'MWh' if comp == 'Store' else 'MW'}"
             cap = max(cap - there, 0.0)
+            if worth > 0.0 and (stated or {}).get(name) == "there":
+                flags.append(f"start_size_not_charged:{name}:{size}")
+            elif worth > 0.0:
+                cap = None                          # its cost is unknown until the user says
+                flags.append(f"start_size_unanswered:{name}:{size}:{_num(worth)}")
         parts, f = _parts(n, comp, name, df, cap, discount_rate=discount_rate)
         flags += f
-        if there > _EPS_MW and parts and _fin(df.loc[name].get("overnight_cost")) != 0.0:
-            unit = "MWh" if comp == "Store" else "MW"
-            flags.append(f"start_size_not_charged:{name}:{_num(there)} {unit}")
         costs = [p.overnight_cost for p in parts]
         overnight = None if (not parts or any(c is None for c in costs)) else float(sum(costs))
         life = _fin(df.at[name, "lifetime"]) if "lifetime" in df.columns else None
@@ -2861,7 +2872,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
 
     lp_rate = _fin(getattr(cfg, "discount_rate", None))
     kept = {(c, a): size for c, a, size in baseline.plan.fixed} if cf_lines and baseline is not None else {}
-    assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate, kept=kept)
+    assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate, kept=kept,
+                                         stated=fin.start_size_by_asset)
     dates, cod_flags = _asset_cods(n, fin, invest_list)
     cod = min(dates.values())
     extra_dates, extra_cod_flags = _extra_cods(fin, extras, cod)

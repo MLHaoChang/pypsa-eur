@@ -334,7 +334,9 @@ MODEL_FIELDS: dict[str, tuple[str, ...]] = {
         "pwa_met",
         "replacement_capex", "replacement_rule", "reserves_rate", "small_business_163j",
         "solve_ppa", "stage_capex_lead_years", "state_rate",
-        "tax_equity", "tax_losses", "tax_pack_id", "terminal_value", "wacc_nominal"),
+        "tax_equity", "tax_losses", "tax_pack_id", "terminal_value", "wacc_nominal",
+        # E1-14 (2026-12-22): a priced start size is already there or bought.
+        "start_size_by_asset"),
 }
 
 
