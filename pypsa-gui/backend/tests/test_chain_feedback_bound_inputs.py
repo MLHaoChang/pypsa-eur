@@ -91,6 +91,26 @@ def test_a_project_nobody_changes_converges(run):
     assert end.status == "completed" and log["status"] == "converged", log
 
 
+def test_every_check_resolves_on_the_network_as_it_was_loaded(run, monkeypatch):
+    """Resolving tags the grid connection of the network it is given. A check that resolved on that network again
+    would read the first resolve's tags as the project's own values, and an assumed rating as a saved one."""
+    given, tagged = [], []
+    real = FR.resolve_inputs
+
+    def spy(row, sd, network, *rest):
+        given.append(network.links.to_csv())
+        out = real(row, sd, network, *rest)
+        tagged.append(network.links.to_csv())
+        return out
+
+    monkeypatch.setattr(FR, "resolve_inputs", spy)
+    _, log = run.go(lambda k: None, rounds=2)
+    assert log["status"] == "converged", log
+    assert len(given) == 4  # the start, each round, the converged end
+    assert tagged[0] != given[0]  # the template's link carries no tags of its own
+    assert set(given) == {given[0]}
+
+
 @pytest.mark.parametrize("what", ["goal", "xr"])
 @pytest.mark.parametrize("rounds", [1, 3])
 def test_a_goal_or_xr_change_ends_the_run(run, what, rounds):

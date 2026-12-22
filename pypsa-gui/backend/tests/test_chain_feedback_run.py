@@ -138,7 +138,8 @@ def env(tmp_path, monkeypatch):
 
     def run(job=None, *, stop=None, fp=FP, **kw):
         job = job or make_job()
-        ctx = SimpleNamespace(network=object(), fp=fp)
+        network = SimpleNamespace(copy=lambda: network)
+        ctx = SimpleNamespace(network=network, fp=fp)
         kw.setdefault("load", lambda sd, name: ctx)
         kw.setdefault(
             "resolve", lambda row, sd, n, req, gc: ({}, {"availability_target": 0.999})

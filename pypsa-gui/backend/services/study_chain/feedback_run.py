@@ -632,7 +632,11 @@ def run_queued(
         # moved in between ends the run before any round (the inputs then match the snapshot every plan reads).
         snap, sidecars0 = front_runner._snapshot_sidecars(sd)
 
-        def resolved():
+        # Resolving tags the network it is given (`apply_pq`), and a second resolve would read those tags as the
+        # project's own values: every check resolves on a copy of the network as it was loaded.
+        untagged = ctx.network.copy()
+
+        def resolved(network):
             row = _row(spec["project_uuid"])
             if row is None:
                 raise FeedbackRunError(
@@ -642,13 +646,13 @@ def run_queued(
                     }
                 )
             return (resolve or resolve_inputs)(
-                row, sd, ctx.network, spec["request"], spec.get("grid_code")
+                row, sd, network, spec["request"], spec.get("grid_code")
             )
 
         def basis():
             return study_chain.study_basis(sd)["basis"]
 
-        config, inputs = resolved()
+        config, inputs = resolved(ctx.network)
         digest = _resolved_digest(config, inputs, basis())
         resolved_on_snapshot = _sidecars(sd) == sidecars0
         template = FT.Template(
@@ -670,7 +674,7 @@ def run_queued(
                 if changed:
                     return changed
                 # What the fingerprint leaves out (the reliability goal, the X/R, the ramp limit, the envelope).
-                same = _resolved_digest(*resolved(), basis()) == digest
+                same = _resolved_digest(*resolved(untagged.copy()), basis()) == digest
                 return None if same else "inputs_changed"
             except Exception:  # noqa: BLE001 - a probe that fails cannot vouch for the inputs
                 logger.warning(
