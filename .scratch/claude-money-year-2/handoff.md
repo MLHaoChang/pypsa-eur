@@ -26,17 +26,43 @@ case. Issue: `.scratch/integrated-design/issues/29-money-year.md` on `claude/rel
 
 ## Left to do
 
-1. UX (65) `session_01G7qCukLJYrwDZjpwcxh5Px` was sent the placement and seven texts; no answer yet. The
-   report block, stale label, needs codes, price-basis suffix and the Grid connection warning are built as sent.
-   Not built, waiting for the words: `reference_apply.money_disclosure` (also used by `equipment_table.money_needs`),
-   `flow_service._money_year_items`, `EditCard.tsx:362`. Sent words:
-   "2020 EUR price data. The sizing reads it as 2025 money, not adjusted for inflation; the investment case converts
-   it to its own money year if one is stated." and "Asset costs use different money years (2020, 2025). The sizing
-   does not adjust them for inflation; the investment case converts them if it states its money year."
-   Tests that pin the old words: `test_flow_money_years.py`, `test_library_reference_apply.py`,
-   `test_equipment_table.py`, `LibraryReferences.test.tsx`, `EquipmentTableImport.test.tsx`, `EditCard.test.tsx`.
-2. GK finance (2) `session_01G7qCum5kUFNmEYxuFb6TTr` was asked again about the out-of-date design (the `money_years`
-   part); told to answer only to change it. No answer yet.
+1. UX is now UX (66) `session_01G7qCuo5vSsVxFTLKPHe9qg`. UX (65) gave GO on the placement, with changed words. The
+   report block, price-basis suffix, stale label, needs codes and Grid connection text are built with the words I
+   first sent, so 1 to 4 below still have to be changed. One shared constant per sentence for screen, workbook,
+   report and assistant.
+   1. Block. Title "Costs converted to 2030 EUR" only when something was converted, else "Costs used as recorded"
+      without the lead. Lead: "These costs were recorded in another year's money. The case converts them at its capex
+      escalation of 2 % a year. The converted costs are assumed. The sizing used the recorded costs." ("at the default
+      capex escalation of 2 % a year" when nobody entered it). Columns Asset, Cost, Recorded (with its unit), Money
+      year, In 2030 EUR; figures right-aligned, a unit in each row. Assumed chip where the year is assumed, with "2025,
+      taken from its investment cost". Kept lines: "Battery, power part: no money year is recorded", "Wind farm,
+      investment: priced in GBP, so it is not converted". Fold after five with "(N more) Show all"; files list all.
+   2. Price basis: "nominal basis, 2030 EUR. Costs in 2025 money are converted at 2 % a year."; "Costs in 2020 and 2025
+      money are ..." for several years.
+   3. Refusals: send UX (66) the three sentences; each opens with the field's label in Commercial & finance and says
+      what to enter. The input is called "Currency year": use that word.
+   4. Grid connection: "The project's finance inputs state 2030 money, but the library's costs are in 2025 money. This
+      study uses them as they are. The investment case converts them at its capex escalation." Muted, no
+      `role="alert"`; the last sentence only when the case can convert (nominal, with a capex escalation).
+   5. `reference_apply.money_disclosure` (also used by `equipment_table.money_needs`), not built: "2020 EUR price data.
+      The sizing reads it as 2025 money, not adjusted for inflation. The investment case converts it if its “Currency
+      year” is set."
+   6. `flow_service._money_year_items`, not built: "Asset costs use different money years (2020, 2025). The sizing does
+      not adjust them for inflation. The investment case converts them if its “Currency year” is set."
+   7. `FinanceInputsEditor.tsx:428`, hint of "Currency year", not built: "(the money year of the case; costs recorded in
+      another year are converted to it)". `EditCard.tsx:362` ("not adjusted for inflation"): check whether it holds.
+   UX (66) wants these answered together: the three refusal sentences; whether a GBP cost is read as EUR (from the code:
+   yes, the figure enters the case unchanged, so the line needs a warning "priced in GBP and read as EUR"; UX (65)
+   asks to check that one with GK finance); from which year a 2020 price is converted (from the code: from 2020, the
+   recorded year, to the Currency year; a gap between Currency year and base year is not converted); the hint of
+   "Currency year"; `EditCard.tsx:362`.
+   Tests that pin the old words: `test_flow_money_years.py`, `test_library_reference_apply.py`, `test_equipment_table.py`,
+   `LibraryReferences.test.tsx`, `EquipmentTableImport.test.tsx`, `EditCard.test.tsx`.
+   Shots, crops of at most 800 px: the block with converted and unconverted costs, Guided and Expert, one dark; only
+   unconverted; the price basis line; one refusal; the grid connection line.
+2. GK finance (2) agreed the `money_years` part, with one addition that is NOT built: the digest must also hold a
+   method version, beside each cost's recorded year and currency (`case_money.money_years_digest`). It wants the full
+   head sha when CI is green.
 3. Tests still to write:
    - the report block and workbook rows (`report._money_conversion_block`, `export_xlsx._money_conversion_rows`),
      the price-basis suffix, `upfront_per_unit_as_passed` of a converted extra;
@@ -62,9 +88,12 @@ case. Issue: `.scratch/integrated-design/issues/29-money-year.md` on `claude/rel
 - With no `currency_year` stated, a campus study's price year goes to the builder, which names it, but not into the
   stored key.
 
+Second pass is now (14) `session_01G7qCukauPd98ULVQMoALzN`: send it the PR number and full head sha when the PR is open.
+
 REAL-RATE-1's session is archived. Its branch `claude/real-rate-1` was at `e6fdf307`, no PR; ask the coordinator for the
-successor and tell it REAL-RATE-2 should add its own part through `_ic_assumptions`, as `money_years` does. That branch
-does not touch `routers/results.py`, `finance_case.py` or `finance/case.py`.
+successor and tell it REAL-RATE-2 should add its own part through `_ic_assumptions`, as `money_years` does. At `e6fdf307`
+it did not touch `routers/results.py`, `finance_case.py` or `finance/case.py`, but GK finance says it adds a solver setting
+that must stay out of stored finance keys: expect a conflict around `_ic_assumptions` and `assumptions_digest`.
 
 ## Decided
 
