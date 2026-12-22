@@ -57,7 +57,7 @@ Fixed on this branch, each with a test that failed first:
 | Business case refused `owner_ambiguous` although the case ran for a named owner | minor | review, reproduced |
 | Guided: failed re-run shows old figures as current; an aborted run stamps its time; EUR hardcoded | major | review, reproduced in a component test |
 | Guided: a click on the open Investment case tab opens Reliability | minor | walk |
-| Guided: "Investment case ›" lands on Participants (finance 01) | minor | walk |
+| Guided: "Investment case ›" lands on Participants, on plant and hub projects (finance 01) | minor | walk |
 | Expert Summary: false sentence about Guided's figure | minor | walk |
 | Capacity expansion: unit costs of the previously open project | minor | review, reproduced in a component test |
 
