@@ -311,7 +311,7 @@ def report(campus, *hours, sc_ok=True, supply=True):
                     {**at, "case": case, **x}
                     for x in getattr(f, name).to_dict("records")
                 ]
-            tables["pcc"].append({**at, "case": case, "p_mw": f.pcc_p_mw})
+            tables["pcc"].append({**at, "case": case, "converged": f.converged, "p_mw": f.pcc_p_mw})
         q = ("converged", "q0_mvar", "q_final_mvar", "q_inverters_mvar")
         tables["q"].append(
             {

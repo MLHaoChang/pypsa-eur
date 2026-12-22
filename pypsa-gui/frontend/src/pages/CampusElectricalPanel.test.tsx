@@ -488,6 +488,33 @@ describe('CampusElectricalPanel', () => {
     expect(v.textContent).toBe('undersized')
   })
 
+  it('does not call a size undersized when only the load flow did not converge', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], units: 2, adequate: false, utilisation: 0.8, unconverged_hours: 2 }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t, { ...t, group: 'OVER', utilisation: 1.2 }] } })
+    renderPanel()
+    const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
+    const why = 'The load flow found no solution in 2 hours, so this size is not checked there.'
+    expect(v.textContent).toBe(`not judged${why}`)
+    expect(screen.getByTestId('trafo-verdict-OVER').textContent).toBe(`undersized${why}`)
+  })
+
+  it('says once what no solution can mean, and that an older run passed beside one', async () => {
+    const s = sized()
+    const shown = async (unsolved: { cases: number, of: number, out: boolean, older: boolean } | null) => {
+      cleanup()
+      api.state.mockResolvedValue({ ...s, results: { ...s.results!, unsolved } })
+      renderPanel()
+      await screen.findByTestId('compliance-pcc_reactive')
+      return [screen.queryByTestId('compliance-no-solution'), screen.queryByTestId('compliance-older-run')].map(e => e?.textContent ?? null)
+    }
+    expect(await shown(null)).toEqual([null, null])
+    expect(await shown({ cases: 1, of: 3, out: false, older: false })).toEqual([null, null])
+    expect(await shown({ cases: 1, of: 3, out: true, older: true })).toEqual([
+      'No solution can mean that the remaining equipment cannot carry the load. It is not proof of it.',
+      'This run is from before the app checked for hours without a solution. Run the campus study again.'])
+  })
+
   it('shows the transformer and compensation recommendations', async () => {
     api.state.mockResolvedValue(sized())
     renderPanel()

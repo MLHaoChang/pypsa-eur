@@ -196,7 +196,14 @@ from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.switches import refuse_built
 from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
-from gridspine.static.campus_compliance import ADDED, CHECKS, Q_TOL, campus_compliance, no_pass_without_limit
+from gridspine.static.campus_compliance import (
+    ADDED,
+    CHECKS,
+    Q_TOL,
+    campus_compliance,
+    hold_back_unsolved,
+    no_pass_without_limit,
+)
 from gridspine.static.campus_flow import (
     SizingCriteria,
     held_transformers,
@@ -462,6 +469,7 @@ def _compliance(study, req, profile) -> pd.DataFrame:
     cable = {"check": "cable_loading", "status_as_is": status, "status_with_measures": status, "value": peak,
              "limit": 100.0, "unit": "%", "worst_period": where[0], "worst_hour": where[1], "worst_case": case,
              "clause": "equipment rating (not a grid-code clause)", "source": "assumed", "detail": detail}
+    hold_back_unsolved([cable], _pcc_table(study), study.q)
     return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
 
 
@@ -760,7 +768,10 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
         if whole and bool(r.adequate) and not peak > 100.0 + 1e-9:
             cands = [Candidate("keep (existing)", (), 0.0, existing=True), *cands]
         # what a replacement of the existing units would say failed (``_replace_reason``)
-        if not bool(r.adequate):
+        if r.unconverged_hours and not r.utilisation > 1.0:
+            failed = (f"the load flow with the present {int(r.units)} × {r.unit_rating_mva:g} MVA found no solution in "
+                      f"{int(r.unconverged_hours)} hour{'s' if r.unconverged_hours > 1 else ''}")
+        elif not bool(r.adequate):
             failed = (f"{int(r.units)} x {r.unit_rating_mva:g} MVA as is, {r.required_unit_mva:.2f} MVA a unit "
                       f"needed with the {criteria.margin * 100:g} % design margin")
         elif peak > 100.0 + 1e-9:

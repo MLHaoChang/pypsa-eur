@@ -661,8 +661,15 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
  *  investment buys the group anyway (for N-1, or because the drafted rating is
  *  a placeholder), the group is planned, and the verdict is shown as context. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
-  const verdict = t.adequate ? 'adequate' : 'undersized'
-  if (!bought) return <Tag tone={t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
+  // not adequate only because an hour, or an outage in it, has no load flow result
+  const open = !t.adequate && t.unconverged_hours > 0 && t.utilisation != null && t.utilisation <= 1
+  const verdict = t.adequate ? 'adequate' : open ? 'not judged' : 'undersized'
+  const unsolved = !t.adequate && t.unconverged_hours > 0 && (
+    <span className="block text-[11px] text-muted">
+      The load flow found no solution in {t.unconverged_hours} hour{t.unconverged_hours === 1 ? '' : 's'}, so this size is not checked there.
+    </span>
+  )
+  if (!bought) return <><Tag tone={t.adequate ? 'ok' : open ? 'neutral' : 'err'}>{verdict}</Tag>{unsolved}</>
   return (
     <span className="whitespace-nowrap">
       <Tag tone="accent">planned</Tag>{' '}
@@ -969,6 +976,16 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
             </tbody>
           </table>
         </TableScroll>
+        {r.unsolved?.out && (
+          <p data-testid="compliance-no-solution" className="text-[11px] text-muted mt-2">
+            No solution can mean that the remaining equipment cannot carry the load. It is not proof of it.
+          </p>
+        )}
+        {r.unsolved?.older && (
+          <p data-testid="compliance-older-run" className="text-[11px] text-warn mt-2">
+            This run is from before the app checked for hours without a solution. Run the campus study again.
+          </p>
+        )}
         <p className="text-[11px] text-muted mt-2">
           PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause}); P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
         </p>

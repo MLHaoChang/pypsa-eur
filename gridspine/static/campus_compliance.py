@@ -79,7 +79,7 @@ from typing import NamedTuple
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import SIZING_REASON
+from gridspine.static.campus_flow import SIZING_REASON, no_solution
 from gridspine.static.switches import hours_without_result, never_supplied
 from gridspine.templates.grid_codes import band_for, q_band_at
 
@@ -149,12 +149,15 @@ def _voltage(rows: pd.DataFrame, profile, bus_kv, fixed_band=None):
 
 def _to_resize(sizing):
     """The groups of ``size_transformers`` that need another size. One that
-    only could not be judged (``not_judged``) is not adequate either, and
-    keeps its size."""
-    short = ~sizing["adequate"].astype(bool)
+    only could not be judged (``not_judged``, or a case without a load flow
+    solution) is not adequate either, and keeps its size."""
+    judged = pd.Series(True, index=sizing.index)
     if SIZING_REASON in sizing:
-        short &= (sizing[SIZING_REASON] == "") | (sizing["utilisation"] > 1.0)
-    return sizing[short]
+        judged &= sizing[SIZING_REASON] == ""
+    if "unconverged_hours" in sizing:
+        judged &= sizing["unconverged_hours"] == 0
+    short = ~sizing["adequate"].astype(bool)
+    return sizing[short & (judged | (sizing["utilisation"] > 1.0))] if not judged.all() else sizing[short]
 
 
 def _transformer_row(trafo, sizing, held=frozenset()):
@@ -237,12 +240,42 @@ def _not_supplied(rows, supply, trafo):
             _hold_back(r, why)
 
 
+#: The rows judged on every case of the load flow, and those on the intact hours at the connection point.
+CASE_ROWS = ("pcc_voltage", "campus_voltage", "transformer_loading", "switch_loading", "cable_loading")
+HOUR_ROWS = ("pcc_reactive", "pcc_q_band", "pcc_power_factor")
+
+
+def hold_back_unsolved(rows, pcc, reactive, cut=()):
+    """
+    No row passes on the cases that have a result while another has none
+    (changes ``rows``). A case without a load flow solution (``converged``
+    False in ``pcc`` or ``reactive``) has no voltage and no loading that could
+    fail, so it is counted and named. ``cut`` are the ``(period, hour, case)``
+    without supply, whose own reason stands in the rows.
+    """
+    def why(table, of):
+        keys = [(int(r["period"]), int(r["hour"]), str(r.get("case", "intact"))) for r in table.to_dict("records")]
+        lost = [k for k, ok in zip(keys, table["converged"].astype(bool)) if not ok and k not in cut]
+        return no_solution(len(lost), len(keys), lost[0], of) if lost else ""
+
+    for checks, reason in ((CASE_ROWS, why(pcc, "cases") if pcc is not None and len(pcc) else ""), (HOUR_ROWS, why(reactive, "hours"))):
+        for r in rows:
+            if reason and r["check"] in checks:
+                if r["status_as_is"] == "pass":
+                    _hold_back(r, f"Not judged: the load flow {reason}")
+                else:                              # what the row says already comes first
+                    said = r["detail"].rstrip(".")
+                    _hold_back(r, "")
+                    r["detail"] = f"{said}. The load flow also {reason}"
+
+
 def _hold_back(row, why):
-    """``row`` no longer passes, and says ``why`` first."""
+    """``row`` no longer passes, and says ``why`` first ("": nothing more)."""
     for status in ("status_as_is", "status_with_measures"):
         if row[status] == "pass":
             row[status] = "unknown"
-    row["detail"] = f"{why} {row['detail']}" if row["detail"] else why
+    if why:
+        row["detail"] = f"{why} {row['detail']}" if row["detail"] else why
 
 
 class _Hour(NamedTuple):
@@ -491,6 +524,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
         _not_supplied(rows, supply, trafo)
         rows.append(_unknown("switch_loading", "%", "equipment rating (not a grid-code clause)", "assumed",
                              SWITCHES_NOT_LOADED))
+    hold_back_unsolved(rows, pcc, reactive, [c[:3] for c in supply.cut()] if supply else ())
     return no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))
 
 
