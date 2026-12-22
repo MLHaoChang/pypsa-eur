@@ -28,7 +28,7 @@ export const ALL_NETWORK_KEYS = [
   'buses', 'lines', 'links', 'generators', 'loads', 'storage_units',
   'stores', 'transformers', 'meta', 'load_profiles', 'generator_profiles',
   'link_profiles', 'timeseries', 'timeseries-multi', 'load_aggregate',
-  'carriers', 'snapshots',
+  'carriers', 'snapshots', 'asset_costs',
   'results', 'solverConfig', 'investmentPeriods',
   // Vintage per-period bounds + the solved vintage capacities, and the
   // standalone result roots used by ResultsViewer / SolveQueuePanel — all

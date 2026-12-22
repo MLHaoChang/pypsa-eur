@@ -572,6 +572,20 @@ describe('the LP objective beside the total system cost (template-e2e 18)', () =
     expect(line.textContent).toBe("LP objective €9.02 M · not discounted"
       + " · includes existing assets' fixed cost (€1.41 M), which Guided's yearly cost leaves out")
   })
+
+  it("a plant with no load: Guided's net revenue holds that fixed cost, so the line never says it leaves it out", async () => {
+    flowApi.getFlowScope.mockResolvedValue({
+      scope: { version: 1, groups: ['capacity', 'handoff'], source: 'project', preset_id: null, options: {} },
+      cards: [], preset_id: null, preset_label: null, preset: null, no_load: true })
+    api.getStatus.mockResolvedValue({ running: false, status: 'ok', condition: 'optimal', objective: -4.55e6,
+      solve_time: 1, objective_basis: 'lp_objective', objective_discounted_to: null })
+    api.getObjectiveDecomposition.mockResolvedValue({ ...DEC, n_objective: -14.26e6, n_objective_constant: 9.7e6,
+      existing_asset_constant: 9.7e6, lp_total: -4.55e6, cost_breakdown_total: -4.55e6, nonextendable_fixed_cost_eur: 0,
+      period_weighting_adjustment_eur: 0, discount: null })
+    renderTab()
+    await vi.waitFor(() => expect(screen.getByTestId('summary-objective').textContent)
+      .toMatch(/includes existing assets' fixed cost \(€9\.70 M\)$/))
+  })
 })
 
 describe('Key capacities leaves out the grid supply (template-e2e 18)', () => {

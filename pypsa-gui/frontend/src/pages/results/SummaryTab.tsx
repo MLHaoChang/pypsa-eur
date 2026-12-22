@@ -45,6 +45,7 @@ import { ScopeGate } from '../../components/flowScope/ScopeGate'
 import { CONNECTION_WORDS } from '../../components/gridReadiness/gridConnectionWords'
 import { useGridReadiness } from '../../components/gridReadiness/GridReadinessScorecard'
 import { useFlowScope } from '../../components/flowScope/useFlowScope'
+import { useNoLoadPlant } from '../../hooks/useVerdictStudyEntry'
 import { inScope, type ScopeCardId } from '../../api/flow'
 import type { SimulationStatus } from '../../api/types'
 import SourceRunLine from '../../components/SourceRunLine'
@@ -202,6 +203,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const lineMoney = currencyInScaleOf(status?.objective)
   const gapReasons = objectiveGapReasons(decomposition, lineMoney)
   const lpConstant = objectiveConstant(decomposition)
+  // A plant with no load: Guided shows this same figure, its net revenue (template-e2e 27).
+  const noLoad = useNoLoadPlant()
   // The clauses after the figure, each a plain statement joined by "·" (UX 34): its basis, then why it is
   // not the total (the first reason says from which figure), or the constant Guided's figure leaves out.
   const objectiveWords: string[] = decompositionFailed
@@ -210,7 +213,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       ? [`from the total system cost ${lineMoney(decomposition?.cost_breakdown_total)}, ${gapReasons[0].words}`,
         ...gapReasons.slice(1).map(r => r.words)]
       : [objectiveBasis(status),
-        ...(lpConstant != null ? [`includes existing assets' fixed cost (${lineMoney(lpConstant)}), which Guided's yearly cost leaves out`] : [])]
+        ...(lpConstant != null ? [`includes existing assets' fixed cost (${lineMoney(lpConstant)})${noLoad ? '' : ", which Guided's yearly cost leaves out"}`] : [])]
   // Shown beside the strip only when it says something the strip does not (K1: never the same figure twice).
   const objectiveExplains = decompositionFailed || gapReasons.length > 0 || lpConstant != null
     || status?.objective_basis === 'unknown'

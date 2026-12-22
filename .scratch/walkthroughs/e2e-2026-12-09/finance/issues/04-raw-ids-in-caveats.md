@@ -1,6 +1,6 @@
 # Caveats show raw ids and an unrounded number
 
-Status: ready-for-agent
+Status: done (rechecked 2026-12-22 on f11b1555: seen in the app)
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09)
 

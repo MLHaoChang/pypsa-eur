@@ -1,6 +1,6 @@
 # 'Open here' on the missing-location blocker opens a drawer titled 'Snapshot range & weightings'
 
-Status: needs-triage
+Status: done (rechecked 2026-12-22 on f11b1555: the drawer reads "Project & site › Site coordinates")
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09)
 

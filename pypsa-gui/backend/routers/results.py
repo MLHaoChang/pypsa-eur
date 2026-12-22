@@ -3225,7 +3225,7 @@ def _ics_base() -> tuple:
         _ics_refuse({"error_kind": "ic_sensitivity_no_case", "message":
                     "run the investment case first: the sensitivities step from its NPV"})
     current, why = _ic_current_assumptions()
-    if current is None or staleness(stored, current, reason=why).get("stale"):
+    if current is None or _ic_report_after_stale_run(staleness(stored, current, reason=why)).get("stale"):
         _ics_refuse({"error_kind": "ic_sensitivity_case_stale", "message":
                     "the investment case is out of date: run it again first"})
     ctx = PyPSAService.get_active_context()
@@ -3293,7 +3293,8 @@ def get_investment_case_sensitivities():
         out_of_date = True
     else:
         current, why = _ic_current_assumptions()
-        out_of_date = bool(staleness(stored, current, reason=why).get("stale"))
+        out_of_date = bool(_ic_report_after_stale_run(
+            staleness(stored, current, reason=why)).get("stale"))
     base = {k: v for k, v in (rec.get("base") or {}).items()
             if k in ("npv", "irr", "currency", "owner")}
     return {**{k: v for k, v in rec.items() if k != "base"}, "base": base,
@@ -3746,8 +3747,16 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
         return staleness(stored, inputs_raw=_bc_raw(),
                          ic_current=(None, "investment_case_missing"))
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
-    return staleness(stored, inputs_raw=_bc_raw(),
-                     ic_current=(current[0] if current else None, why))
+    out = staleness(stored, inputs_raw=_bc_raw(),
+                    ic_current=(current[0] if current else None, why))
+    # An edit that keeps the solved run leaves the case's key as it was: the case is then out
+    # of date on its dispatch (`after_stale_run`), and so is the business case built on it.
+    from services.provenance_graph import runs
+
+    if current and "investment_case" not in out["changed"] and runs.kept_run_stale():
+        out = {**out, "stale": True, "changed": [*out["changed"], "investment_case"],
+               "reason": "inputs_changed"}
+    return out
 
 
 @results_router.post("/business_case/abort")
@@ -3780,7 +3789,8 @@ def post_business_case(user: User | None = Depends(optional_user)):
     campus = _ic_read_campus(getattr(cfg, "finance", None))
     return start_business_case(
         bc_cfg, raw=raw, ic_hash=ic_hash, ic_case_hash=ic_case_hash,
-        rebuild_ic_case=_ic_build_case(n, cfg, owner=None, lost_load=_state.get("last_lost_load"),
+        # The owner the stored case ran for: None is ambiguous on a multi-owner project.
+        rebuild_ic_case=_ic_build_case(n, cfg, owner=_ics_owner(_ics_stored_report() or {}), lost_load=_state.get("last_lost_load"),
                                        campus=campus, growth_flags=_ic_growth_flags()),
         case_hash=_ic_case_hash,
         read_solve=_bc_read_solve(ic_hash),

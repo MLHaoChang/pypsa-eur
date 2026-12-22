@@ -184,7 +184,8 @@ export default function Results() {
   const [requestedTab, setRequestedTab] = useState<ResultsTab | null>(null)
   const pickTab = (t: ResultsTab) => {
     manualNavigation()
-    setRequestedTab(null)
+    // A click on the advanced tab already open is not another pick: it stays.
+    if (t !== advancedTab) setRequestedTab(null)
     useUIStore.getState().setResultsHighlight(null)
     setTab(t)
   }

@@ -10,7 +10,7 @@ import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/gr
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { headlines, payloadOf, studyStale } from '../results/investment/financeModel'
+import { headlines, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
 import { FROM_EARLIER_SOLVE } from './flow'
@@ -125,7 +125,8 @@ export function equityNpvBeside(report: NonNullable<ChapterInputs['investment'][
 }
 
 /** "Equity NPV, after tax (at cost of equity): −11 m", the line beside the project NPV (FIN-10). */
-export const equityNpvLine = (value: number): string => `${figureName('equity_npv')}: ${signedMoney(value, 'EUR')}`
+export const equityNpvLine = (value: number, currency = 'EUR'): string =>
+  `${figureName('equity_npv')}: ${signedMoney(value, currency)}`
 
 function investment({ study, report }: ChapterInputs['investment']): Omit<ChapterTile, 'id' | 'group'> {
   const open: ChapterOpen = { panel: 'results', tab: 'investment' }
@@ -154,13 +155,14 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   }
   const stale = studyStale(study).stale
   const equity = id === 'project_npv' ? equityNpvBeside(report) : null
+  const currency = reportCurrency(report) ?? 'EUR'
   const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS
   return {
     // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
     lead, label: figureName(id),
-    value: signedMoney(figure, 'EUR'), state: stale ? 'stale' : 'ready', open,
-    basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity)}` : npvBasis,
+    value: signedMoney(figure, currency), state: stale ? 'stale' : 'ready', open,
+    basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity, currency)}` : npvBasis,
     reason: stale ? 'The inputs changed since the case ran.' : undefined,
   }
 }

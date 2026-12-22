@@ -1,6 +1,6 @@
 # Process walk 01: The backend process segfaulted (libhdf5) when two projects were created from templates at the same moment
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there, by reading)
 Severity: major
 Area: process (WALK-E2E-1, WALK-FIX-1: file)
 

@@ -244,6 +244,8 @@ describe('Guided Results on a plant with no load', () => {
     const ui = useUIStore.getState()
     expect(ui.activeSlidePanel).toBe('results')
     expect(ui.resultsTabRequest).toBe('investment')
+    // On the case itself, not the tab's first section, Participants (e2e 2026-12-09 finance 01).
+    expect(ui.resultsSectionRequest).toBe('case')
   })
 
   it('no after-tax IRR: the before-tax one under its own name', async () => {
@@ -317,6 +319,35 @@ describe('Guided Results on a plant with no load', () => {
     await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('stale'))
     expect(screen.getByTestId('hub-plant-irr').textContent).toContain(OUT_OF_DATE_REASON)
     expect(screen.getByTestId('hub-plant-net-revenue').getAttribute('data-state')).toBe('ready')
+  })
+
+  it('a failed re-run over an out-of-date case: out of date, never the old figures as current', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ ...IC_DONE, status: 'failed', error: 'boom',
+      error_code: 'internal_error',
+      report: { present: true, stale: true, changed: ['finance'], verdict: { state: 'stale', broken: ['finance'] } } } as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue(IC_REPORT as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('stale'))
+    expect(screen.getByTestId('hub-plant-irr').getAttribute('data-state')).toBe('stale')
+    expect(screen.queryByTestId('hub-plant-ic-source')).toBeNull()
+  })
+
+  it('an aborted re-run never stamps its own time on the earlier case', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ ...IC_DONE, status: 'aborted',
+      finished_at: Date.UTC(2026, 11, 1, 9, 0) / 1000 } as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue(IC_REPORT as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('ready'))
+    expect(card()).not.toContain('From the investment case, ')
+  })
+
+  it("the NPVs are in the case's own currency, as in Expert", async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, sections: { project: { status: 'ok', payload: {
+      currency: 'USD', wacc_nominal: 0.07, cost_of_equity: 0.1, equity_post_tax_npv: -11_189_722 } } } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').textContent).toContain(signedMoney(29_333_318, 'USD')))
+    expect(screen.getByTestId('hub-plant-equity-npv').textContent).toContain(signedMoney(-11_189_722, 'USD'))
   })
 
   it('a refusal before the case can run comes back as its needs, at once (GK B3 P5)', async () => {

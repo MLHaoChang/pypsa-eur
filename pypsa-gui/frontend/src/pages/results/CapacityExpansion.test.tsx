@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi, simulationApi } from '../../api/simulation'
@@ -8,6 +8,7 @@ import type { Line, StorageUnit } from '../../api/types'
 import CapacityExpansion from './CapacityExpansion'
 import { getKpiValueWithin } from '../../test/kpi'
 import * as shared from './shared'
+import { ALL_NETWORK_KEYS } from '../../utils/projectActions'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -605,4 +606,15 @@ it('a solve with no expansion keeps its zero state, not "could not be read" (UX 
   await waitFor(() => expect(container.querySelector('[data-result-tab="capex"]')).toBeTruthy())
   expect(screen.queryByTestId('capex-error')).toBeNull()
   expect(container.textContent).not.toMatch(/could not be read/)
+})
+
+it("asks for the open project's own unit costs after a project switch (same-named assets)", async () => {
+  vi.mocked(simulationApi.getAssetCosts).mockResolvedValue({})
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  render(<QueryClientProvider client={client}><CapacityExpansion /></QueryClientProvider>)
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(1))
+  act(() => { useUIStore.setState({ currentProject: 'Other' }) })
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(2))
+  // A re-solve, load or cost edit drops it with the project's other reads.
+  expect(ALL_NETWORK_KEYS).toContain('asset_costs')
 })

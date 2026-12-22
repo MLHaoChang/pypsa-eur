@@ -1,6 +1,6 @@
 # Process walk 12: two other arbitrage messages still contradict the reworded warning
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there, by reading)
 Severity: minor
 Area: process (WALK-E2E-1, WALK-FIX-1: file; from GK review of #2455)
 
