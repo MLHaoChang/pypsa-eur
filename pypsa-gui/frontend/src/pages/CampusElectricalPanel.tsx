@@ -1121,8 +1121,9 @@ function ElectricalDesignBound({ name }: { name: string }) {
     queryKey: [...CAMPUS_KEY(name), 'displayed', 'electrical_design'], queryFn: displayedResultsApi.electricalDesign,
     retry: false,
     // While a run goes, and while the view answers 204 (not run): a first run that ends then shows its results
-    // without a remount (GK B (112) #3037 ask 3); the 204 carries no run state, so it polls at the idle pace.
-    refetchInterval: q => (q.state.status === 'success' && q.state.data == null ? CAMPUS_NOT_RUN_POLL_MS
+    // without a remount (GK B (112) #3037 ask 3); the 204 carries no run state, so it polls at the idle pace. A
+    // later refused or unreadable read keeps the wait; a refused first read (data undefined) never polls.
+    refetchInterval: q => (q.state.data !== undefined && q.state.data?.data.state == null ? CAMPUS_NOT_RUN_POLL_MS
       : runGoing(q.state.data?.data.state) ? CAMPUS_RUN_POLL_MS : false),
   })
   if (view.isError) {

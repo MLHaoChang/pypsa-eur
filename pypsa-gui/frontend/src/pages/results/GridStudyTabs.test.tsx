@@ -259,6 +259,42 @@ describe('Electrical design proves what it displayed (A5.2 S6d)', () => {
     }
   })
 
+  it('one refused poll does not end the wait for a first run', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { displayedResultsApi } = await import('../../api/displayedResults')
+    const spy = vi.spyOn(displayedResultsApi, 'electricalDesign')
+    try {
+      api.campusState.mockResolvedValue(hubState(false))
+      mount(<ElectricalDesignTab />)
+      expect(await screen.findByText('Not run yet')).toBeTruthy()
+      spy.mockRejectedValueOnce(Object.assign(new Error('moved'), {
+        response: { status: 409, data: { detail: { error_kind: 'electrical_design_run_changed',
+          message: 'The campus study changed while Electrical design was read. Read it again.' } } } }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+      await waitFor(() => expect(screen.getByTestId('campus-tab-state').textContent).toContain('Read it again'))
+      api.campusState.mockResolvedValue(hubState(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+      expect(await screen.findByTestId('trafo-GRID_IMPORT')).toBeTruthy()
+    } finally {
+      spy.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps polling while the campus state is unreadable, so the results show once it reads', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.campusState.mockRejectedValue(new Error('disk'))
+      mount(<ElectricalDesignTab />)
+      expect(await screen.findByTestId('campus-tab-unreadable')).toBeTruthy()
+      api.campusState.mockResolvedValue(hubState(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+      expect(await screen.findByTestId('trafo-GRID_IMPORT')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('the stale banner keeps its words from the bound state', async () => {
     api.campusState.mockResolvedValue({ ...hubState(true), stale: true })
     mount(<ElectricalDesignTab />)
