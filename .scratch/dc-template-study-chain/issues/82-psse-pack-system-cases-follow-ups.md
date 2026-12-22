@@ -7,7 +7,7 @@ Status: needs-triage
 Review: GK A
 Blocked by: none (item 1 blocks issue 47 PR 3)
 Size: S
-Source: reviews of issue 47 PR 2 (#3062): GK A (68) and the second pass
+Source: reviews of issue 47 PR 2 (#3062): GK A (68), the second pass and Security (6)
 Confidentiality: SAGC-1. Public grid codes and generic engineering only.
 
 ## What
@@ -27,7 +27,18 @@ Confidentiality: SAGC-1. Public grid codes and generic engineering only.
 6. **A pack written without a plant cannot be read back**: its manifest has no `contract_version`, so `read_manifest`
    refuses it, system cases included.
 
-## Conditions for issue 47 PR 3 (GK A (68))
+Read-back gaps to close before any route accepts a pack from a user (Security (6)):
 
-- It goes through `export_campus_bundle`, never `write_psse_pack` directly, unless items 3 and 4 are done first.
-- The hour or window of a playback series is the dispatch point's own (D4), and the manifest states it.
+7. `system_cases.json` or `manifest.json` nested very deep stops the read with a plain `RecursionError`; catch it
+   beside `ValueError`.
+8. A version 1 EMT pack's listed files are not checked, so one that states `system_cases` stops with
+   `FileNotFoundError` when `system_cases.json` is missing, and is read through a link that leaves the pack.
+   Refuse the keys there, or check that one file.
+9. A wrong `chain_fingerprint` is quoted whole in the refusal; cut it.
+
+## Conditions for issue 47 PR 3
+
+- GK A (68): it goes through `export_campus_bundle`, never `write_psse_pack` directly, unless items 3 and 4 are done first.
+- GK A (68): the hour or window of a playback series is the dispatch point's own (D4), and the manifest states it.
+- Security (6): the plan says who may build the cases, how many cases and dispatch points one request may ask for, and
+  which project the series comes from. Security asks to see that plan.
