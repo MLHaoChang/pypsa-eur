@@ -20,13 +20,15 @@ Whatever cannot be read becomes a reason in the status, never an exception that 
 from __future__ import annotations
 
 import csv
-import hashlib
 import json
 import pathlib
 import re
 from dataclasses import dataclass, field
 
-from gridspine.handoff.emt_playback import Playback, PlaybackWindow
+import pandas as pd
+from fastapi import HTTPException
+
+from gridspine.handoff.emt_playback import SERIES, Playback, PlaybackWindow
 from gridspine.schema.contracts import ContractError
 from services import dc_hires_settings, project_registry, study_chain
 from services.dc_cooling_plant import CoolingPlantUnreadable
@@ -40,8 +42,9 @@ from services.study_chain import record as R
 LAST_STAGE = "dispatch"
 #: How far a stored 07 load may sit from the 06 window's: its CSV holds 6 decimals.
 LOAD_TOLERANCE_MW = 1e-6
+#: The largest stored 07 series opened. An hour at 0.02 s is 180,000 rows, about 8 MB.
+MAX_CSV_BYTES = 64 * 2**20
 _WINDOW_CSV = re.compile(r"window-[0-9a-f]{16}-\d+\.csv")
-_SERIES = ("load_mw", "poc_mw", "bess_mw")
 
 NOT_GENERATED = "the load profile has not been generated"
 OUT_OF_DATE = "the generated load profile is out of date: its inputs changed after it was generated"
@@ -50,7 +53,8 @@ SPEC_UNREADABLE = (
 )
 COOLING_UNREADABLE = "the cooling plant's figures cannot be read"
 CHANGED = (
-    "the load profile was generated again while it was being read; run the study again"
+    "the load profile, its smoothing run or their inputs changed while they were being read; "
+    "run the study again"
 )
 SMOOTHING_NOT_RUN = "no smoothing run of the load-side battery is stored"
 SMOOTHING_OUT_OF_DATE = (
@@ -67,9 +71,11 @@ HOUR_TWICE = (
 )
 SERIES_UNREADABLE = "the smoothing run's series for this window cannot be read"
 NETWORK_CHANGED = (
-    "the project was saved after this study read its network; run the study again"
+    "the network file this study read was written again since; run the study again"
 )
-NETWORK_UNREADABLE = "the network this study read cannot be read again"
+NETWORK_UNREADABLE = "the saved project this study read, its network or its settings, cannot be read again"
+BEING_SAVED = "the project was being saved while it was read; run the study again"
+TIMEZONE_UNKNOWN = "the project's timezone {} is not known"
 RUNS_UNREADABLE = "the project's stored runs cannot be read"
 RECORD_UNREADABLE = "the project's study chain cannot be read"
 NO_RECORD = (
@@ -138,15 +144,10 @@ def read(project, run_dir) -> EmtInputs:
     return EmtInputs(playback, fingerprint, stage, status)
 
 
-def _sha256(path: pathlib.Path) -> str:
-    with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
-
-
 def _campus_context(d: pathlib.Path, name: str, run_dir: pathlib.Path):
     """The saved project as a private context on the network the campus run read: the file its manifest names (the
     saved ``network.nc``, or the Guided study's solve), refused when that file is no longer the one it digested."""
-    from gridspine.drivers.campus_study import CAMPUS_MANIFEST
+    from gridspine.drivers.campus_study import CAMPUS_MANIFEST, _sha256_file
     from services.ic_sensitivity import StepStale, _load_saved
     from services.pypsa_service import PyPSAService
 
@@ -164,10 +165,17 @@ def _campus_context(d: pathlib.Path, name: str, run_dir: pathlib.Path):
             with PyPSAService.get_netcdf_io_lock():
                 PyPSAService.import_network_from_netcdf(solved, path)
             ctx.network = solved
-        read_now = _sha256(path)
+        read_now = _sha256_file(path)
     except StepStale as exc:
-        raise EmtInputsUnreadable(NETWORK_CHANGED) from exc
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise EmtInputsUnreadable(BEING_SAVED) from exc
+    except (
+        AttributeError,
+        HTTPException,
+        KeyError,
+        OSError,
+        TypeError,
+        ValueError,
+    ) as exc:
         raise EmtInputsUnreadable(NETWORK_UNREADABLE) from exc
     if read_now != digest:
         raise EmtInputsUnreadable(NETWORK_CHANGED)
@@ -237,6 +245,11 @@ def _current_runs(project, d: pathlib.Path, ctx) -> _Runs:
     if not (d / HIRES_DIR / MANIFEST).is_file():
         raise EmtInputsUnreadable(NOT_GENERATED)
     timezone = commercial_timezone(ctx)
+    if timezone is not None:
+        try:
+            pd.Timestamp(0, tz="UTC").tz_convert(timezone)
+        except (KeyError, OSError, ValueError) as exc:
+            raise EmtInputsUnreadable(TIMEZONE_UNKNOWN.format(repr(timezone))) from exc
     try:
         digest = inputs_digest(spec, settings[0], timezone=timezone, cooling=None)
         stored = load_windows(d, digest)
@@ -345,8 +358,8 @@ def _window_file(runs: _Runs, w) -> tuple[object, str]:
 
 
 def _smoothed_columns(d: pathlib.Path, runs: _Runs, w) -> tuple[dict | None, str]:
-    """The 07 file of the 06 window ``w``: its load, POC and battery cells as stored, or None and why. Only a file
-    of the store's own name in the run's folder is opened, never a link."""
+    """The 07 file of the 06 window ``w``: its load, POC and battery cells as stored, or None and why. Only a plain
+    file of the store's own name and at most `MAX_CSV_BYTES`, in the run's folder, is opened, never a link."""
     name, why = _window_file(runs, w)
     if why:
         return None, why
@@ -354,12 +367,16 @@ def _smoothed_columns(d: pathlib.Path, runs: _Runs, w) -> tuple[dict | None, str
         return None, SERIES_UNREADABLE
     path = _root(d) / name
     try:
-        if path.is_symlink():
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or path.stat().st_size > MAX_CSV_BYTES
+        ):
             return None, SERIES_UNREADABLE
         with path.open(encoding="utf-8", newline="") as f:
             rows = list(csv.DictReader(f))
-        cols = {c: tuple(r[c] for r in rows) for c in _SERIES}
-        for c in _SERIES:
+        cols = {c: tuple(r[c] for r in rows) for c in SERIES}
+        for c in SERIES:
             [float(v) for v in cols[c]]
     except (OSError, ValueError, KeyError, TypeError, csv.Error):
         return None, SERIES_UNREADABLE
