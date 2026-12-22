@@ -253,6 +253,7 @@ def _not_supplied(rows, supply, trafo):
                 r.update(status_as_is="fail", status_with_measures="fail", value=math.nan, limit=math.nan,
                          limit_min=None, limit_max=None, worst_period=period, worst_hour=hour, worst_case=case)
             _hold_back(r, why)
+            r["no_result"] = why   # the same in every row, so a page can say it once
 
 
 #: The rows judged on every case of the load flow, and those on the intact hours at the connection point.

@@ -2,6 +2,7 @@
 // or a flagged resonance. One line whenever nothing is designed (never hidden); a chosen set shows its candidates
 // and, in Expert, its branches and its re-scan. An indicative best (IEEE 519 unknown) shows its rows with their
 // notes only, never as chosen (W1). Screening only: the filter is a candidate, not a vendor design.
+import { NOT_CALCULATED } from '../api/campusElectrical'
 import type { HarmonicFilterBranch, HarmonicFilterResults, HarmonicFilterRow } from '../api/campusElectrical'
 import { Tag } from '../components/PageKit'
 import { VerdictChip } from '../components/gridReadiness/GridReadinessScorecard'
@@ -158,6 +159,7 @@ function RescanTable({ filter, candidate }: { filter: HarmonicFilterResults; can
 /** The state line: one sentence, in words. */
 function stateLine(f: HarmonicFilterResults, chosen: HarmonicFilterRow | undefined, branches: HarmonicFilterBranch[]): string {
   const status = f.rows[0]
+  if (f.error === NOT_CALCULATED) return f.error
   switch (f.state) {
     case 'chosen': {
       const orders = branches.map(b => fig(b.h_n)).join(' and ')
@@ -206,7 +208,7 @@ export default function CampusHarmonicFilterBlock({ filter }: { filter: Harmonic
         </p>
       )}
       {filter.state !== 'indicative' && (
-        <p data-testid="filter-line" className={`text-[12px] ${filter.state === 'error' ? 'text-warn' : 'text-text'}`}>
+        <p data-testid="filter-line" className={`text-[12px] ${filter.state === 'error' && filter.error !== NOT_CALCULATED ? 'text-warn' : 'text-text'}`}>
           {stateLine(filter, chosen, picked)}
         </p>
       )}

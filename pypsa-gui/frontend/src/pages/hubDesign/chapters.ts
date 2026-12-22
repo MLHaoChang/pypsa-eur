@@ -193,7 +193,8 @@ function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<Chapte
     label, value: `${after.pass} of ${after.judged}`, open,
     unit: ['checks pass', ...left].join(' · '),
     state: after.state === 'stale' ? 'stale' : 'ready',
-    basis: 'Grid checks, with the proposed measures',
+    basis: campus?.results?.not_calculated ? 'Grid checks only. Some studies do not support switches yet.'
+      : 'Grid checks, with the proposed measures',
     reason: after.state === 'stale' ? 'The network changed since the checks ran.' : undefined,
   }
 }

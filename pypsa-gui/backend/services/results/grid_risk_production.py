@@ -78,6 +78,7 @@ class CampusRun:
     stale: bool = False
     out_of_date: tuple[str, ...] = ()
     stamp: dict = field(default_factory=dict)
+    needs: tuple = CAMPUS_RUN
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
@@ -126,6 +127,8 @@ def _target(section, panel=None, component=None, entity=None, field=None) -> dic
 
 
 #: The campus study's dips and restarts (section 10's campus results); the frontend's word for it.
+#: The campus has switches, which the dip and restart screens do not support yet: a run does not help.
+CAMPUS_CLOSED = ("dips and restart of a campus with switches", "campus_closed", _target("results", "campusResults"))
 CAMPUS_RUN = ("campus study run", "campus_run", _target("results", "campusResults"))
 
 
@@ -312,7 +315,7 @@ def _ride_through(n, campus: CampusRun, prices: _Prices, periods) -> dict:
     src = [DIP_TRIPS_CSV]
     rows = None if campus.run_dir is None else _rows(campus.run_dir / DIP_TRIPS_CSV)
     if rows is None:
-        return _line("ride_through", source_files=src, missing=[CAMPUS_RUN])
+        return _line("ride_through", source_files=src, missing=[campus.needs])
     total = next((r for r in rows if r.get("level") == "total"), None)
     units = [r for r in rows if r.get("level") == "unit"]
     known = int(_num((total or {}).get("known_count")) or 0)
@@ -347,7 +350,7 @@ def _ride_through(n, campus: CampusRun, prices: _Prices, periods) -> dict:
             source_files=src,
             stamp=campus.stamp,
             stale=stale,
-            missing=missing or [CAMPUS_RUN],
+            missing=missing or [campus.needs],
             flags=flags,
             rows=detail,
         )
@@ -383,7 +386,7 @@ def _island(n, campus: CampusRun, prices: _Prices, periods) -> dict:
     missing = []
     rows = None if campus.run_dir is None else _rows(campus.run_dir / RESTART_CSV)
     if rows is None:
-        missing.append(CAMPUS_RUN)
+        missing.append(campus.needs)
     link, why = _import_link(n)
     q = mttr = None
     if link is None:
@@ -800,6 +803,8 @@ def campus_run_of(project) -> CampusRun:
 
     d = project_registry.project_dir(project) / ce.SUBDIR
     run = d / "run"
+    if ce.closed_now(run):
+        return CampusRun(needs=CAMPUS_CLOSED)
     files = [run / f for f in (DIP_TRIPS_CSV, RESTART_CSV) if (run / f).is_file()]
     if not files:
         return CampusRun()

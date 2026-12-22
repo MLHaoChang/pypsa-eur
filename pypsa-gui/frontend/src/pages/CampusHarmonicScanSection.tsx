@@ -5,6 +5,7 @@
 import {
   CartesianGrid, Line, LineChart, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
+import { NOT_CALCULATED } from '../api/campusElectrical'
 import type { HarmonicFilterResults, HarmonicResonance, HarmonicScan } from '../api/campusElectrical'
 import { PageSection, Tag } from '../components/PageKit'
 import { VerdictChip } from '../components/gridReadiness/GridReadinessScorecard'
@@ -120,8 +121,8 @@ export default function CampusHarmonicScanSection(
   if (scan.error !== undefined) {
     return (
       <PageSection title={title}>
-        <p data-testid="scan-error" className="px-4 py-3 text-[12px] text-warn">
-          {SCAN_FAILED}
+        <p data-testid="scan-error" className={`px-4 py-3 text-[12px] ${scan.error === NOT_CALCULATED ? 'text-muted' : 'text-warn'}`}>
+          {scan.error === NOT_CALCULATED ? scan.error : SCAN_FAILED}
         </p>
         <div className="px-4 pb-3"><CampusHarmonicFilterBlock filter={filter} /></div>
       </PageSection>

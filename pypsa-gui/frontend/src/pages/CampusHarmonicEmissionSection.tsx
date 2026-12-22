@@ -2,6 +2,7 @@
 // the grid code's voltage-distortion limits, with the background harmonics measured at the PCC added when
 // the project holds a usable measurement. Screening only. The measurement itself is entered under Connection
 // limits; this section only reads what the run took.
+import { NOT_CALCULATED } from '../api/campusElectrical'
 import type { HarmonicBackground, HarmonicEmission, HarmonicEmissionRow } from '../api/campusElectrical'
 import { PageSection } from '../components/PageKit'
 import { showGridReadiness } from '../layout/flowNavigation'
@@ -53,8 +54,8 @@ export default function CampusHarmonicEmissionSection({ emission }: { emission: 
   if (emission.error !== undefined) {
     return (
       <PageSection title={TITLE}>
-        <p data-testid="emission-error" className="px-4 py-3 text-[12px] text-warn">
-          {EMISSION_FAILED}
+        <p data-testid="emission-error" className={`px-4 py-3 text-[12px] ${emission.error === NOT_CALCULATED ? 'text-muted' : 'text-warn'}`}>
+          {emission.error === NOT_CALCULATED ? emission.error : EMISSION_FAILED}
         </p>
       </PageSection>
     )

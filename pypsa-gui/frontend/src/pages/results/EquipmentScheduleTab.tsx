@@ -8,7 +8,7 @@
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { FileDown } from 'lucide-react'
-import { campusApi, type EquipmentSchedule, type EquipmentScheduleRow } from '../../api/campusElectrical'
+import { NOT_CALCULATED, campusApi, errorText, type EquipmentSchedule, type EquipmentScheduleRow } from '../../api/campusElectrical'
 import { blobErrorReason } from '../../api/io'
 import { Btn, PageBody, PageSection } from '../../components/PageKit'
 import { useUIStore } from '../../store/uiStore'
@@ -125,7 +125,8 @@ export default function EquipmentScheduleTab() {
   }
   if (q.isError || !q.data) {
     return <PageBody><p className="text-[12px] text-muted" data-testid="schedule-error">
-      The equipment schedule could not be read. Try again in a moment.</p></PageBody>
+      {q.isError && errorText(q.error) === NOT_CALCULATED ? NOT_CALCULATED
+        : 'The equipment schedule could not be read. Try again in a moment.'}</p></PageBody>
   }
   const data = q.data
   if (data.rows.length === 0) {

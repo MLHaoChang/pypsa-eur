@@ -244,7 +244,13 @@ function hubFor(hub: HubCost | null, period: number, periods: number): number | 
 
 export default function CampusInvestmentSection({ state }: { state: CampusState }) {
   const r = state.results!
-  if (r.investment == null) return null
+  if (r.investment == null) {
+    return r.purchases?.error ? (
+      <PageSection title="Investment">
+        <p data-testid="campus-purchases-closed" className="text-[12px] text-muted">{r.purchases.error}</p>
+      </PageSection>
+    ) : null
+  }
   const cost = r.cost ?? []
   const unresolved = r.unresolved ?? []
   const history = r.history ?? []

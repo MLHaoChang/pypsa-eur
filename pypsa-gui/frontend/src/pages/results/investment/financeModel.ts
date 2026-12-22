@@ -1124,6 +1124,11 @@ export const CAMPUS_REFUSALS: Record<string, CampusRefusal> = {
       + 'the case leaves out its equipment.',
     links: [{ ...GRID_STUDY, label: 'Run the grid study again in Grid study ›' }],
   },
+  // A flag too: the purchases of a campus with switches are not calculated yet.
+  campus_study_purchases_not_calculated: {
+    text: 'The purchases are not calculated, so the case does not include their cost.',
+    links: [],
+  },
   campus_assets_money_year_mismatch: {
     text: 'Fix the money:',
     links: [{ lead: "the asset library's costs in", label: 'Grid connection ›', section: 'connection',
@@ -1134,13 +1139,14 @@ export const CAMPUS_REFUSALS: Record<string, CampusRefusal> = {
 }
 
 /** The campus line a run ended in: the refusal, else the report's (or the
- *  run's) `campus_study_stale` flag; null otherwise. */
+ *  run's) flag that the case leaves the campus equipment out; null otherwise. */
 export function campusRefusal(s: InvestmentCaseStudy | null | undefined,
                               report?: InvestmentCaseReportPayload | null): CampusRefusal | null {
   const code = s?.status === 'refused' ? (s.error_code ?? s.code ?? null) : null
   if (code) return code in CAMPUS_REFUSALS ? CAMPUS_REFUSALS[code] : null
   const flags = [...(s?.flags ?? []), ...(report ? reportFlags(report, 'project') : [])]
-  return flags.includes('campus_study_stale') ? CAMPUS_REFUSALS.campus_study_stale : null
+  const out = ['campus_study_stale', 'campus_study_purchases_not_calculated'].find(f => flags.includes(f))
+  return out ? CAMPUS_REFUSALS[out] : null
 }
 
 /** Where the unmet-needs line points: the Results "Electrical design" tab

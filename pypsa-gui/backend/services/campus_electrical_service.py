@@ -1235,6 +1235,18 @@ def _results(run: Path):
     return out
 
 
+def _fault_levels(run: Path):
+    """The fault levels; with switches ``position`` says in which switch position the highest current of a bus
+    occurs ("" for the normal one)."""
+    from gridspine.static.switches import position_text
+
+    rows = _read_csv(run / cs.SHORT_CIRCUIT_CSV)
+    for r in rows or []:
+        if isinstance(r.get("ikss_max_moved"), str):
+            r["position"] = position_text(json.loads(r["ikss_max_moved"]), r["ikss_max_out"])
+    return rows
+
+
 def _run_results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1246,7 +1258,7 @@ def _run_results(run: Path):
         "selection": _records(selection),
         "transformers": _read_csv(run / cs.SIZING_TRAFO_CSV),
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
-        "short_circuit": _read_csv(run / cs.SHORT_CIRCUIT_CSV),
+        "short_circuit": _fault_levels(run),
         "compliance": _read_csv(run / cs.COMPLIANCE_CSV),
         "unsolved": _unsolved(run),
         "reactive": _read_csv(run / cs.REACTIVE_CSV),
