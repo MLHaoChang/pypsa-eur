@@ -166,7 +166,13 @@ Each is one PR of about 1,500 lines or fewer, tests first, with mutation checks.
 | 7 | Editor, as a group of the campus file form, and the Guided line; see below | **`CampusSwitchesGroup.tsx`**, `CampusFileForm.tsx`, `campusFileForm.ts` | 3, #3037, source labels (SOURCE-FLAG-1), UX on words and sketch |
 | 8 | One-line diagram, read-only, position by shape and word, not by colour alone | **`CampusOneLine.tsx`** | 7, the plan of P9a and P9b, so that there is one diagram, UX |
 
-Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075. GridSpine 02 changes how the campus file follows a solve: it must keep `switches` and `interlocks` as entered. I agree that with its session before slice 2.
+Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075. 
+
+**Campus file after a solve** (answer of the GridSpine 02 session, 22 December; branch `claude/gridspine-coherence-02-03-campus-follows-solve`):
+
+- `merge_campus` in `gridspine/producers/campus_merge.py` updates the file in place and keeps `switches` and `interlocks` as entered.
+- It can remove a bus, transformer or cable that a switch or an interlock names. A check beside `_follow_lists` must refuse that by name. Part of slice 2, after that branch merges.
+- "Draft again" (`campus_electrical_service.draft`) replaces the whole file and would drop both blocks. Carry them over there, or refuse by name. Part of slice 6; that file is also touched by #3064.
 
 ### Slice 7, agreed with UX as direction (words and sketch still to come)
 
