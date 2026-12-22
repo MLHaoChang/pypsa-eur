@@ -35,3 +35,5 @@ The run has a note that it "does not sample the feeders of must-stay-on buses", 
 **Cause.** `mc_loop_runner._goal_block` judges the sampled hours alone. The study adds the feeders through `critical_feeders` first.
 
 **Fix.** The run adds the feeders as the study does, before the verdict. The screening adds the same hours, and its sentence `feeder_not_counted` goes. Test: data centre, goal 1 h/yr, not met.
+
+**Both sizing loops too.** Same master, data centre, goal 1 h/yr, 2,000 draws, seed 1 (`repro/e13/test_loops_met_without_the_feeder.py`). The coupling loop and the margin loop each stop after their first plan, with status **met**, "confident": 0.365 h (0 to 0.79). The transformer's 43.8 h/yr are not in it. No size of any plant can reach this goal.
