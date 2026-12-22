@@ -465,9 +465,12 @@ def test_a_smoothing_run_on_another_load_is_not_used(site, by, differs):
 
 
 @pytest.mark.parametrize(
-    "by, differs", [(2.5e-6, True), (-2.5e-6, True), (1.5e-6, False), (float("nan"), True)]
+    "by, differs",
+    [(2.5e-6, True), (-2.5e-6, True), (1.5e-6, False), (float("nan"), True)],
 )
-def test_a_window_whose_load_is_not_poc_plus_battery_keeps_the_generated_load(site, by, differs):
+def test_a_window_whose_load_is_not_poc_plus_battery_keeps_the_generated_load(
+    site, by, differs
+):
     """One changed battery cell: the README's "load = POC + battery" would no longer hold for the window."""
     _generate(site)
 
