@@ -14,7 +14,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import FuelRunHours from './FuelRunHours'
 import OperatingReserve from './OperatingReserve'
-import { CellLifeRow, CellWearRow } from './investment/cellLife'
+import { BatteryCellRows } from './investment/cellLife'
 import { getObjectiveDecomposition, type ObjectiveDecomposition } from '../../api/results'
 import { studyStale } from './investment/financeModel'
 import type { Generator, Line as LineT, Link as LinkT, ShortLivedCells, StorageUnit, Store, Transformer } from '../../api/types'
@@ -1670,8 +1670,7 @@ function StorageTable({ rows, cells, wear }: { rows: SizedStorageRow[]; cells?: 
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
           </RowBg>
-          <CellLifeRow name={r.name} cells={cells} columns={9} />
-          <CellWearRow name={r.name} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged} columns={9} />
+          <BatteryCellRows name={r.name} cells={cells} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged} columns={9} />
           </Fragment>
         ))}
       </tbody>
@@ -1711,8 +1710,7 @@ function StoresTable({ rows, cells, wear }: { rows: SizedRowBase[]; cells?: Shor
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
           </RowBg>
-          <CellLifeRow name={r.name} cells={cells} columns={7} />
-          <CellWearRow name={r.name} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged} columns={7} />
+          <BatteryCellRows name={r.name} cells={cells} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged} columns={7} store />
           </Fragment>
         ))}
       </tbody>

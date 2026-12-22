@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import type { ShortLivedCells } from '../../../api/types'
 import type { BatteryWear } from '../../../api/results'
-import { CellLifeNote, CellLifeRow, shortLivedCells, wearWords } from './cellLife'
+import { CellLifeNote, BatteryCellRows, CellLifeRow, shortLivedCells, wearWords } from './cellLife'
 
 const cells = (asset: string, over: Partial<ShortLivedCells> = {}): ShortLivedCells =>
   ({ asset, part: 'energy', sizing_years: 25, finance_years: 7, ...over })
@@ -15,7 +15,7 @@ describe('the cell life note', () => {
     expect(screen.getByTestId('ic-cell-life').textContent).toBe(
       '“bess”: the sizing assumes that the cells last 25 years. With this use they last 7 years. '
       + 'The battery may be too large, and the NPV pays for new cells that the sizing did not count. '
-      + 'The sizing now counts the wear of the cells: solve again to use it.')
+      + 'The sizing now counts the wear of the cells. Solve again to use it.')
   })
 
   it('names at most five batteries and says the outcome once', () => {
@@ -28,7 +28,7 @@ describe('the cell life note', () => {
 
   it('leaves the advice out where the cells have no lifetime field of their own', () => {
     render(<CellLifeNote cells={[cells('bess', { part: 'investment' })]} />)
-    expect(screen.getByTestId('ic-cell-life').textContent).not.toContain('solve again')
+    expect(screen.getByTestId('ic-cell-life').textContent).not.toContain('Solve again')
   })
 
   it('shows nothing without a case, or when both lives are the same whole year', () => {
@@ -55,11 +55,11 @@ describe('what the sizing counted for the wear', () => {
     own_cost: 0, may_be_too_small: false, before_mw: null, ...o,
   })
 
-  it('names both lives and the yearly amount, and that it is no payment', () => {
-    const w = wearWords('bess', [wear()], undefined)!
-    expect(w.warn).toBe(false)
-    expect(w.text).toContain('With this use the cells last 9.6 years instead of 25.')
-    expect(w.text).toContain('it is not a payment')
+  it('names both lives and the yearly amount in one line, the rest behind Details', () => {
+    expect(wearWords('bess', [wear()], undefined)).toEqual({
+      line: 'With this use the cells last 9.6 years, not 25. The sizing counts €\u00a0120\u00a0k a year for this wear.',
+      warnings: [], details: ['This wear cost is not a payment. The investment case uses whole years.'],
+    })
   })
   it('says nothing where nothing was charged', () => {
     expect(wearWords('bess', [wear({ life_years: 25, eur_per_year: 0 })], undefined)).toBeNull()
@@ -68,19 +68,33 @@ describe('what the sizing counted for the wear', () => {
   })
   it('takes the period with the shortest life', () => {
     const w = wearWords('bess', [wear({ period: 2030, life_years: 12 }), wear({ period: 2035, life_years: 8 })], undefined)!
-    expect(w.text).toContain('With this use in 2035 the cells last 8 years')
+    expect(w.line).toContain('With this use in 2035 the cells last 8 years')
   })
-  it('warns of a very short life, shallow cycles and a running cost of its own', () => {
-    expect(wearWords('bess', [wear({ life_years: 2.4 })], undefined)).toMatchObject({ warn: true, text: expect.stringContaining('Below 3 years') })
-    expect(wearWords('bess', [wear({ may_be_too_small: true })], undefined)).toMatchObject({ warn: true, text: expect.stringContaining('may be too small') })
-    expect(wearWords('bess', [wear({ own_cost: 2 })], undefined)).toMatchObject({ warn: true, text: expect.stringContaining('running cost of 2 €/MWh') })
+  it('warns of a very short life, shallow cycles and a running cost of its own, each on its own line', () => {
+    const w = wearWords('bess', [wear({ life_years: 2.4, may_be_too_small: true, own_cost: 2 })], undefined)!
+    expect(w.warnings).toEqual([
+      expect.stringContaining('less than 3 years'), expect.stringContaining('sized too small'), expect.stringContaining('running cost of 2 €/MWh')])
   })
   it('gives the size before without blaming the wear for the change', () => {
-    const { text } = wearWords('bess', [wear({ before_mw: 46.8 })], undefined)!
+    const text = wearWords('bess', [wear({ before_mw: 46.8 })], undefined)!.details.join(' ')
     expect(text).toContain('Before this solve the size was 46.8 MW')
-    expect(text).toContain('other changes since then count too')
+    expect(text).toContain('other changes since then also play a part')
   })
-  it('names a battery whose wear the sizing could not count', () => {
-    expect(wearWords('bess', undefined, ['bess'])).toMatchObject({ warn: true, text: expect.stringContaining('does not count the wear') })
+  it('names a battery whose wear the sizing could not count, without a life', () => {
+    expect(wearWords('bess', [wear()], ['bess'])).toEqual(
+      { line: null, details: [], warnings: [expect.stringContaining('Energy part: lifetime')] })
+  })
+  it('gives no advice about fields for a battery that is a store', () => {
+    expect(wearWords('bess', undefined, ['bess'], true)!.warnings).toEqual([expect.stringContaining('only for storage units')])
+  })
+  it('replaces the older note under the same row', () => {
+    render(<table><tbody>
+      <BatteryCellRows name="bess" cells={[cells('bess')]} wear={[wear()]} columns={9} />
+      <BatteryCellRows name="old" cells={[cells('old')]} columns={9} />
+    </tbody></table>)
+    expect(screen.queryByTestId('cell-life-bess')).toBeNull()
+    expect(screen.getByTestId('cell-wear-bess').textContent).toContain('Details')
+    expect(screen.getByTestId('cell-life-old')).toBeTruthy()
+    expect(screen.queryByTestId('cell-wear-old')).toBeNull()
   })
 })

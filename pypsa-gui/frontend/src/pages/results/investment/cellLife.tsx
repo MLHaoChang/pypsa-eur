@@ -1,6 +1,7 @@
 import type { BatteryWear } from '../../../api/results'
 import type { ShortLivedCells } from '../../../api/types'
-import { fmtCurrency, fmtPower } from '../../../utils/format'
+import { fmtPower } from '../../../utils/format'
+import { money } from '../../../utils/money'
 
 const LISTED = 5
 
@@ -23,7 +24,7 @@ export function CellLifeNote({ cells }: { cells: ShortLivedCells[] | null | unde
     + `With this use they last ${yearsText(c.finance_years)} years.`
   const outcome = `${many ? 'These batteries' : 'The battery'} may be too large, and the NPV pays for new cells that the sizing did not count.`
   const advice = shown.every(c => c.part === 'energy')
-    ? ' The sizing now counts the wear of the cells: solve again to use it.' : ''
+    ? ' The sizing now counts the wear of the cells. Solve again to use it.' : ''
   return (
     <div className="space-y-1 text-[11px] text-warn" data-testid="ic-cell-life">
       {many
@@ -52,47 +53,68 @@ export function CellLifeRow({ name, cells, columns }:
   )
 }
 
-/** The sentences under a battery's size: what the sizing counted for the wear of its cells. */
-export function wearWords(name: string, wear: BatteryWear[] | undefined, notCharged: string[] | undefined): { text: string; warn: boolean } | null {
+export interface WearWords {
+  /** How long the cells last and what the sizing counted; null where it counted nothing. */
+  line: string | null
+  warnings: string[]
+  details: string[]
+}
+
+/** Under a battery's size: what the sizing counted for the wear of its cells. */
+export function wearWords(name: string, wear: BatteryWear[] | undefined, notCharged: string[] | undefined, store = false): WearWords | null {
+  if (notCharged?.includes(name) && store) {
+    return { line: null, details: [], warnings: ["The sizing does not count the wear of this battery's cells: it counts wear only for storage units."] }
+  }
   if (notCharged?.includes(name)) {
-    return { warn: true, text: 'The sizing does not count the wear of its cells, because the cells have no cost and life of their own.' }
+    return { line: null, details: [], warnings: ["The sizing does not count the wear of this battery's cells, because the cells have no "
+      + 'cost and lifetime of their own. Enter “Energy part: overnight cost” and “Energy part: lifetime” on the battery to count it.'] }
   }
   const mine = (wear ?? []).filter(w => w.asset === name)
   if (mine.length === 0) return null
   // The period or purchase stage with the shortest life.
   const w = mine.reduce((a, b) => (b.life_years ?? Infinity) < (a.life_years ?? Infinity) ? b : a)
-  const out: string[] = []
-  let warn = false
+  const out: WearWords = { line: null, warnings: [], details: [] }
   if (w.life_years != null && w.life_years < w.stated_years && w.eur_per_year > 0) {
     const when = mine.length > 1 && w.period != null ? ` in ${w.period}` : ''
-    out.push(`With this use${when} the cells last ${yearsText(w.life_years)} years instead of ${yearsText(w.stated_years)}. `
-      + `The sizing counts ${fmtCurrency(w.eur_per_year)} a year for this wear; it is not a payment. The investment case uses whole years.`)
-    if (w.life_years < 3) { warn = true; out.push('Below 3 years the counted wear is less exact.') }
+    out.line = `With this use${when} the cells last ${yearsText(w.life_years)} years, not ${yearsText(w.stated_years)}. `
+      + `The sizing counts ${money(w.eur_per_year, 'EUR')} a year for this wear.`
+    out.details.push('This wear cost is not a payment. The investment case uses whole years.')
+    if (w.life_years < 3) out.warnings.push("The cells last less than 3 years, so the wear cost is less exact. Check the battery's size and use.")
   }
   if (mine.some(x => x.may_be_too_small)) {
-    warn = true
-    out.push('The cycles are shallow, so the counted wear is higher than the real wear and the battery may be too small.')
+    out.warnings.push('The battery runs in shallow cycles. The wear cost is then too high, and the battery may be sized too small.')
   }
   if (w.own_cost > 0) {
-    warn = true
-    out.push(`The battery also has a running cost of ${w.own_cost} €/MWh. If it stands for wear, wear is counted twice: set it to 0 and solve again.`)
+    out.warnings.push(`The battery also has a running cost of ${w.own_cost} €/MWh. If that stands for wear, wear is counted twice: set it to 0 and solve again.`)
   }
   if (w.before_mw != null) {
-    out.push(`Before this solve the size was ${fmtPower(w.before_mw, 1)}. This is the first solve that counts wear; other changes since then count too.`)
+    out.details.push(`Before this solve the size was ${fmtPower(w.before_mw, 1)}. This is the first solve that counts wear; other changes since then also play a part.`)
   }
-  return out.length ? { text: out.join(' '), warn } : null
+  return out.line || out.warnings.length || out.details.length ? out : null
 }
 
-/** Under a battery's own size row in Results, for a solve that counted the wear. */
-export function CellWearRow({ name, wear, notCharged, columns }:
-  { name: string; wear?: BatteryWear[]; notCharged?: string[]; columns: number }) {
-  const words = wearWords(name, wear, notCharged)
-  if (!words) return null
+/** Under a battery's own size row in Results. The wear the sizing counted, else (a result from before it did)
+ *  the two cell lives; never both. */
+export function BatteryCellRows({ name, cells, wear, notCharged, columns, store }:
+  { name: string; cells: ShortLivedCells[] | null | undefined; wear?: BatteryWear[]; notCharged?: string[]; columns: number; store?: boolean }) {
+  const words = wearWords(name, wear, notCharged, store)
   return (
-    <tr>
-      <td colSpan={columns} className={`px-2 pb-1 text-[11px] ${words.warn ? 'text-warn' : 'text-muted'}`} data-testid={`cell-wear-${name}`}>
-        {words.text}
-      </td>
-    </tr>
+    <>
+      {!words?.line && <CellLifeRow name={name} cells={cells} columns={columns} />}
+      {words && (
+        <tr>
+          <td colSpan={columns} className="px-2 pb-1 text-[11px] text-muted" data-testid={`cell-wear-${name}`}>
+            {words.line && <p>{words.line}</p>}
+            {words.warnings.map(t => <p key={t} className="text-warn">{t}</p>)}
+            {words.details.length > 0 && (
+              <details>
+                <summary className="cursor-pointer">Details</summary>
+                {words.details.map(t => <p key={t}>{t}</p>)}
+              </details>
+            )}
+          </td>
+        </tr>
+      )}
+    </>
   )
 }

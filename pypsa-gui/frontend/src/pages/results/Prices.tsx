@@ -437,7 +437,7 @@ export default function Prices() {
           )}
           {priceSource === 'lp' && wear?.some(w => w.eur_per_year > 0) && (
             <div className="mb-2 text-[10px] text-muted italic" data-testid="prices-battery-wear">
-              Where a battery sets the price, the LP price includes the wear of its cells. That part is not a payment.
+              Where a battery sets the price, the price includes the wear of its cells. That part is not a payment.
             </div>
           )}
           <div ref={hourlyChartRef}>
