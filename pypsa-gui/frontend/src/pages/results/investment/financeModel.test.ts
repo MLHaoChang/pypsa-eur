@@ -8,6 +8,7 @@ import {
 } from './financeModel'
 import type { CashflowLine, InvestmentCaseReportPayload } from '../../../api/types'
 import projectFlagKeys from './projectFlagKeys.json'
+import ASSET_LABEL_CASES from '../../../../../backend/tests/fixtures/asset_label_cases.json'
 
 describe('the form mappings', () => {
   it('an empty number is null, never 0', () => {
@@ -323,6 +324,10 @@ describe('campus wording', () => {
     expect(assetLabel('campus:TR_132_33_40#1', 'Main transformer')).toBe('Main transformer')
     expect(assetLabel('campus:TR_132_33_40#1')).toBe('TR 132 33 40 #1')
     expect(assetLabel('campus:TR_132_33_40#1', '  ')).toBe('TR 132 33 40 #1')
+  })
+
+  it.each(ASSET_LABEL_CASES)('names $input as the backend does', ({ input, expected }) => {
+    expect(assetLabel(input)).toBe(expected)
   })
 
   it('says an unreplaced life once and keeps no raw codes for the campus flags', () => {

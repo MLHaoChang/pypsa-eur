@@ -123,6 +123,36 @@ def _workbook_fmea(client, title="Failure modes"):
     return rows, "\n".join(str(r[0]) for r in grid if r[0])
 
 
+def _same_rows(rows, modes):
+    """The workbook's rows are the tab's, figure for figure, each in the column of its own basis."""
+    from services.results_workbook import views_adequacy as V
+
+    columns = {
+        "per_horizon": (V.CRITICALITY, V.SEVERITY),
+        "per_horizon_legacy": (V.CRITICALITY, V.SEVERITY),
+        "annualised": (V.CRITICALITY_PER_YEAR, V.SEVERITY_PER_EVENT),
+    }
+    assert [(r["mode_id"], r["failure_class"]) for r in rows] == [
+        (m["mode_id"], m["failure_class"]) for m in modes
+    ]
+    for r, m in zip(rows, modes):
+        basis = m.get("criticality_basis") or "per_horizon"
+        figure = {c: None if r[c] == "not_established" else r[c] for c in r}
+        criticality, severity = columns[basis]
+        for column, field in (
+            (criticality, "criticality_eur_per_year"),
+            (severity, "severity_eur"),
+            (V.OCCURRENCE, "occurrence_per_year"),
+            (V.DELTA_EUE, "delta_eue_mwh"),
+        ):
+            assert figure[column] == pytest.approx(m[field]), (m["mode_id"], field)
+        others = {c for pair in columns.values() for c in pair} - {
+            criticality,
+            severity,
+        }
+        assert all(figure[c] is None for c in others), m["mode_id"]
+
+
 # ── finding 02 ──────────────────────────────────────────────────────────────
 
 
@@ -303,6 +333,15 @@ def test_no_payload_stays_no_payload_beside_a_unit_left_out():
     assert pair.disclosed(None) is None
 
 
+def test_a_unit_is_named_as_the_frontend_names_it():
+    import json
+    from pathlib import Path
+
+    table = Path(__file__).parent / "fixtures" / "asset_label_cases.json"
+    for case in json.loads(table.read_text()):
+        assert study_solve.asset_label(case["input"]) == case["expected"]
+
+
 def test_several_units_and_an_unknown_state_read_in_words():
     two = [
         {"name": "a", "study_size": 36.6667, "unit": "MW"},
@@ -431,6 +470,21 @@ def test_an_edit_during_the_read_answers_the_live_path_whole(
     )
 
 
+def test_a_live_read_that_fails_keeps_its_own_error(after_study):
+    """Only a study read is taken again: a refusal on the live network is the answer, edit or not."""
+    after_study.solver_state.pop("eh_study")
+    calls = []
+
+    def refusing(pair):
+        calls.append(pair.source)
+        dirty_state.bump_revision(after_study)
+        raise ValueError("no fleet")
+
+    with pytest.raises(ValueError, match="no fleet"):
+        study_solve.read_pair(after_study, refusing)
+    assert calls == ["live"]
+
+
 def test_a_study_restarted_during_the_read_is_not_served(
     client, after_study, monkeypatch
 ):
@@ -525,9 +579,7 @@ def test_the_report_chapters_name_the_solve_and_what_is_left_out(client, after_s
 def test_the_workbook_lists_the_failure_modes_the_tab_lists(client, after_study):
     tab = _get(client, "/api/results/fmea_modes").json()["per_mode"]
     rows, _text = _workbook_fmea(client)
-    assert [(r["mode_id"], r["failure_class"]) for r in rows] == [
-        (m["mode_id"], m["failure_class"]) for m in tab
-    ]
+    _same_rows(rows, tab)
     assert rows[0]["mode_id"] == TOP
     fmeca_rows, _text = _workbook_fmea(client, "FMECA")
     assert BUILT in {r["Element"] for r in fmeca_rows}
@@ -608,7 +660,7 @@ def test_a_later_sweep_is_read_by_the_workbook_as_by_the_tab(client, after_study
     tab = _get(client, "/api/results/fmea_modes").json()
     assert tab["source"] == "live" and "study_rows_missing" not in tab
     rows, _text = _workbook_fmea(client)
-    assert [r["mode_id"] for r in rows] == [m["mode_id"] for m in tab["per_mode"]]
+    _same_rows(rows, tab["per_mode"])
     assert "link:swept:forced_outage" in [r["mode_id"] for r in rows]
 
 
@@ -793,7 +845,7 @@ def test_another_studys_sweep_does_not_stand_in_for_this_ones_rows(
     assert tab["study_rows_missing"] == study_solve.ROWS_MISSING
     assert tab["sweep_set_aside"] == study_solve.SWEEP_SET_ASIDE
     rows, text = _workbook_fmea(client)
-    assert [r["mode_id"] for r in rows] == [m["mode_id"] for m in tab["per_mode"]]
+    _same_rows(rows, tab["per_mode"])
     assert study_solve.SWEEP_SET_ASIDE in text
 
 
@@ -835,9 +887,7 @@ def test_a_real_study_reads_one_solve_everywhere(
     assert BUILT in _names(_get(client, "/api/results/copt").json())
     tab = _get(client, "/api/results/fmea_modes").json()["per_mode"]
     rows, _text = _workbook_fmea(client)
-    assert [(m["mode_id"], m["failure_class"]) for m in tab] == [
-        (r["mode_id"], r["failure_class"]) for r in rows
-    ]
+    _same_rows(rows, tab)
     assert rows[0]["mode_id"] == TOP
 
     # A sweep after the study measures the study's solve, so it finds what the study found.

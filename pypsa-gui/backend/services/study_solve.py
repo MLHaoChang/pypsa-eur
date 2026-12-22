@@ -307,9 +307,15 @@ def _size(v: float) -> str:
 
 
 def _label(name: str) -> str:
-    """A unit as the FMECA table names it (the frontend's `assetLabel`), as a sentence opens."""
-    words = name.replace("_", " ")
+    """A unit as the FMECA table names it, as a sentence opens."""
+    words = asset_label(name)
     return words[:1].upper() + words[1:]
+
+
+def asset_label(name: str) -> str:
+    """The frontend's `assetLabel` of a unit with no display name. Both sides read the shared case table
+    `tests/fixtures/asset_label_cases.json`."""
+    return name.removeprefix("campus:").replace("_", " ").replace("#", " #")
 
 
 def left_out_text(state: str, units: list[dict], shown: int | None = None) -> str:
