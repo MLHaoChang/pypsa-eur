@@ -23,6 +23,7 @@ import app_paths
 import local_mode
 import main
 import settings as settings_module
+import static_gate
 
 _REAL_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 
@@ -80,7 +81,8 @@ def test_real_assets_are_compressed_and_cached(real_dist_client):
         r = real_dist_client.get(f"/assets/{name}", headers={"Accept-Encoding": "gzip"})
         assert r.headers.get("content-encoding") == "gzip", name
         assert r.content == (_REAL_DIST / "assets" / name).read_bytes(), name
-        assert "immutable" in r.headers["cache-control"], name
+        # A build less than a minute old is not kept yet, so ask about the name.
+        assert "immutable" in static_gate.asset_cache_control(name, age=3600), name
 
 
 def test_full_local_journey(real_dist_client):

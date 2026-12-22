@@ -16,6 +16,7 @@ checkout.
 """
 import gzip
 import os
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -221,12 +222,20 @@ def _vary(response) -> set[str]:
     return {name.strip() for name in response.headers.get("vary", "").split(",")}
 
 
+def _set_age(file, seconds):
+    changed = time.time() - seconds
+    os.utime(file, (changed, changed))
+
+
 @pytest.fixture
 def built(dist):
     """The app script as the build leaves it: the file and its `.gz`."""
     script = dist / APP_JS.lstrip("/")
     script.write_bytes(SOURCE)
-    script.with_name(script.name + ".gz").write_bytes(gzip.compress(SOURCE))
+    packed = script.with_name(script.name + ".gz")
+    packed.write_bytes(gzip.compress(SOURCE))
+    for file in (script, packed):
+        _set_age(file, 3600)
     return script
 
 
@@ -358,6 +367,35 @@ def test_only_hashed_names_are_kept_for_a_year(local_spa_client, dist):
         assert r.status_code == 200 and r.headers["cache-control"] == expected, path
         again = local_spa_client.get(path, headers={"If-None-Match": r.headers["etag"]})
         assert again.status_code == 304, path
+
+
+@pytest.mark.parametrize("accept", ["gzip", "identity"])
+@pytest.mark.parametrize("age, expected", [
+    (0, "no-store"),
+    (50, "no-store"),
+    (70, YEAR),
+    (-3600, "no-store"),  # dated in the future
+])
+def test_a_file_is_kept_only_once_it_has_settled(local_spa_client, built, accept, age, expected):
+    """Only the file that is sent counts, so the other one gets the other age."""
+    packed = built.with_name(built.name + ".gz")
+    sent, other = (packed, built) if accept == "gzip" else (built, packed)
+    _set_age(sent, age)
+    _set_age(other, 0 if expected == YEAR else 3600)
+    r = local_spa_client.get(APP_JS, headers={"Accept-Encoding": accept})
+    assert r.headers.get("content-encoding") == ("gzip" if accept == "gzip" else None)
+    assert r.headers["cache-control"] == expected
+
+
+def test_a_half_written_script_is_not_kept(local_spa_client, built):
+    """A request during a build in place: the script is cut short, its `.gz` gone."""
+    built.with_name(built.name + ".gz").unlink()
+    built.write_bytes(SOURCE[:200])
+    cut = local_spa_client.get(APP_JS, headers={"Accept-Encoding": "gzip"})
+    assert cut.content == SOURCE[:200] and cut.headers["cache-control"] == "no-store"
+    built.write_bytes(SOURCE)
+    whole = local_spa_client.get(APP_JS, headers={"Accept-Encoding": "gzip"})
+    assert whole.status_code == 200 and whole.content == SOURCE
 
 
 def test_a_missing_asset_is_not_cached(local_spa_client):

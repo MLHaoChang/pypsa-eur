@@ -1787,7 +1787,16 @@ class _DistAssets(StaticFiles):
         if response is None:
             response = await super().get_response(path, scope)
         response.headers["Vary"] = "Accept-Encoding"
-        response.headers["Cache-Control"] = static_gate.asset_cache_control(path)
+        return response
+
+    def file_response(
+        self, full_path: str | Path, stat_result: os.stat_result, scope: Scope, status_code: int = 200
+    ) -> Response:
+        # Set here because this is the stat the response's length comes from.
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = static_gate.asset_cache_control(
+            str(full_path).removesuffix(".gz"), age=time.time() - stat_result.st_mtime
+        )
         return response
 
 

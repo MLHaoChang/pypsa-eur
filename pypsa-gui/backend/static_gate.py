@@ -49,9 +49,22 @@ NO_STORE = "no-store"
 _HASHED_NAME = re.compile(r"-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$")
 
 
-def asset_cache_control(path: str) -> str:
-    """For a file under /assets: a year if its name changes with its content."""
-    return IMMUTABLE if _HASHED_NAME.search(path) else unhashed_cache_control(path)
+# A build into a folder that is being served rewrites its files in place. One
+# changed this recently may still be half written.
+SETTLED_SECONDS = 60
+
+
+def asset_cache_control(path: str, *, age: float) -> str:
+    """
+    For a file under /assets: a year if its name changes with its content.
+
+    `age` is the seconds since the file changed. A young file is not kept, or a
+    browser could hold a half-written script for that year. A negative age (a
+    file dated in the future) counts as young.
+    """
+    if not _HASHED_NAME.search(path):
+        return unhashed_cache_control(path)
+    return IMMUTABLE if age >= SETTLED_SECONDS else NO_STORE
 
 
 def unhashed_cache_control(path: str) -> str:
@@ -97,8 +110,9 @@ def decide_route(path: str, *, local_mode: bool, authed: bool) -> Decision:
 
     if path == "/login.html":
         # login.html, not index.html. vite.auth-gate.ts:49 passes this path
-        # through to dist/login.html; the two are byte-identical today, but the
-        # port should not quietly substitute one file for the other.
+        # through to dist/login.html. The two differ only in the /brand.css
+        # address the build writes, but the port should not quietly substitute
+        # one file for the other.
         return ("serve", "login.html")
 
     if authed:
