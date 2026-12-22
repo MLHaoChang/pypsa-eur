@@ -427,7 +427,10 @@ def test_run_ratings_reads_the_campus_connection(tmp_path):
     ):
         (tmp_path / "campus.yaml").write_text(text)
         r = run_ratings(tmp_path)
-        assert (r.rated_mw, r.mw_missing) == (None, "")
+        assert r.rated_mw is None and r.mw_missing.startswith(
+            "No rated power for the plant, and the campus file states no connection "
+            "capacity, so the results cannot be put in per unit. Name the plant's unit"
+        )
 
 
 def test_a_capacity_equal_to_the_installed_power_is_the_rated_power(tmp_path):
@@ -468,7 +471,7 @@ def _with_a_large_capacity(spec):
     ("change", "cause"),
     [
         (_with_a_load, "the site has loads"),
-        (_with_an_open_tie, "the connection is a normally open tie"),
+        (_with_an_open_tie, "the connection to the grid is normally open"),
         (
             _with_a_large_capacity,
             "it is above the installed power of the generating units and batteries "
@@ -484,7 +487,7 @@ def test_a_capacity_that_is_not_the_rating_of_the_site_is_not_used(
     r = run_ratings(_run_dir(tmp_path, spec))
     assert (r.rated_mw, r.mw_source) == (None, "")
     assert cause in r.mw_missing
-    others = {"has loads", "open tie", "installed power"}
+    others = {"has loads", "normally open", "installed power"}
     assert [o for o in others if o in r.mw_missing] == [o for o in others if o in cause]
 
 
@@ -493,7 +496,19 @@ def test_every_cause_is_named(tmp_path):
     _with_a_load(spec)
     _with_a_large_capacity(spec)
     why = run_ratings(_run_dir(tmp_path, spec)).mw_missing
-    assert "the site has loads, and it is above the installed power" in why
+    assert why == (
+        "No rated power for the plant. The connection capacity (45.1 MW) is not used as "
+        "its rating, because the site has loads and it is above the installed power of "
+        "the generating units and batteries (45 MW). Name the plant's unit and its "
+        "transformer under pcc.plant in the campus file, run the study again, then run "
+        "the EMT cases of the new pack."
+    )
+    _with_an_open_tie(spec)
+    why = run_ratings(_run_dir(tmp_path, spec)).mw_missing
+    assert (
+        "the site has loads, the connection to the grid is normally open and it is above"
+        in why
+    )
 
 
 def test_a_ups_is_not_generation_of_the_site():

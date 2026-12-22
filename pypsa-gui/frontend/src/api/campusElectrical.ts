@@ -234,6 +234,8 @@ export interface EmtJudgmentCase {
   kind: string
   status: string
   detail?: string | null
+  /** One row per check; empty when no check could be read, for instance without a result file. */
+  rows?: { status: string }[]
 }
 
 /** `GET /judgment` and the answer of an EMT results upload: the latest run's stored pack judgment. */

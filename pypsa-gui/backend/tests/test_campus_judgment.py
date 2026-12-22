@@ -126,8 +126,8 @@ def test_an_upload_judges_the_pack_and_the_stored_judgment_is_served_as_written(
         "mva_source": "",
     }
     assert got["header"]["rated_p_base"].startswith(
-        "no rated P: the connection capacity (0.5 MW) is not used as the plant's rating, "
-        "because the site has loads. Name the plant under pcc.plant"
+        "No rated power for the plant. The connection capacity (0.5 MW) is not used as its "
+        "rating, because the site has loads. Name the plant's unit"
     )
     judged = {c["case_id"]: c for c in got["cases"]}
     assert judged[case.case_id]["detail"] != "no result file"

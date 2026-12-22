@@ -59,6 +59,13 @@ RATED_MW_SOURCE = "connection capacity p_connection_mw (campus file)"
 _DELIVERING_KINDS = ("bess", "pv", "wind", "fuel_cell", "genset")
 
 
+#: What gives a pack a rated power of its own (``ingest.campus``: the plant's unit and transformer).
+_NAME_THE_PLANT = ("Name the plant's unit and its transformer under pcc.plant in the campus file, run the study "
+                   "again, then run the EMT cases of the new pack.")
+NO_CAPACITY = ("No rated power for the plant, and the campus file states no connection capacity, so the results "
+               f"cannot be put in per unit. {_NAME_THE_PLANT}")
+
+
 def _capacity_not_rated(campus: dict, capacity: float) -> str:
     """
     Why the connection capacity cannot be the rated power of the generating
@@ -71,15 +78,15 @@ def _capacity_not_rated(campus: dict, capacity: float) -> str:
     if any(u["kind"] == "load" for u in units):
         causes.append("the site has loads")
     if campus["pcc"].get("tie_normally_open"):
-        causes.append("the connection is a normally open tie")
+        causes.append("the connection to the grid is normally open")
     if capacity > installed and not math.isclose(capacity, installed):
         causes.append("it is above the installed power of the generating units and "
                       f"batteries ({installed:g} MW)")
     if not causes:
         return ""
-    return (f"no rated P: the connection capacity ({capacity:g} MW) is not used as the plant's "
-            f"rating, because {', and '.join(causes)}. Name the plant under pcc.plant in the "
-            "campus file, run the study again, then run the EMT cases of the new pack")
+    named = " and ".join(filter(None, (", ".join(causes[:-1]), causes[-1])))
+    return (f"No rated power for the plant. The connection capacity ({capacity:g} MW) is not used as its "
+            f"rating, because {named}. {_NAME_THE_PLANT}")
 
 
 def run_ratings(run_dir, rated_mva=None, mva_source="", rated_mw=None, mw_source=""):
@@ -103,7 +110,9 @@ def run_ratings(run_dir, rated_mva=None, mva_source="", rated_mw=None, mw_source
         if path.is_file():
             campus = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("campus") or {}
             capacity = (campus.get("pcc") or {}).get("p_connection_mw")
-            if capacity is not None:
+            if capacity is None:
+                missing = NO_CAPACITY
+            else:
                 missing = _capacity_not_rated(campus, capacity["value"])
                 if not missing:
                     rated_mw = capacity["value"]
