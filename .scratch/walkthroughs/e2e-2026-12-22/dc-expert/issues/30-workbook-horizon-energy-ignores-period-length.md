@@ -1,6 +1,6 @@
 # Workbook horizon energy ignores period length
 
-Status: needs-triage
+Status: needs-triage (E2E 1 plans to fix the Energy flow total; the storage throughput part stays open)
 Severity: major
 Area: data-centre template, Expert mode (e2e-2026-12-22)
 Evidence: code review (reproduced by script; not rechecked in the app)

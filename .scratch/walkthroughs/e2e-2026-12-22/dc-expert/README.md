@@ -84,12 +84,14 @@ Not compared: staged project in Guided, anything after an edit or a second solve
 | 29 | major | Project report leaves out solved capacity, dispatch and storage | code review |
 | 30 | major | Workbook horizon energy ignores period length | code review |
 | 31 | minor | Workbook and carrier economics: missing storage, zero LCOE, fixed EUR label | code review |
+E2E 1 (Guided) says it plans to fix 28, and the Energy flow part of 30, in its own PR. Its study figures on the same templates match these: 44.42 h/yr, 44.4 M EUR and 36.67 MW; staged 47.43 h/yr.
+
 ## Not reached
 
 - Dispatch solve, investment case, business case.
 - Backup Assess, architecture Compare, intent comparison, frequency cuts, applying grid-forming settings, joint optimisation.
 - Load smoothing, torsional, power quality, and every study-chain stage in Expert (all read 'not run').
-- Assistant: no turn was run. The plan is the repo's scripted provider (`smoke/stub_openai_endpoint.py`), because the brief rules out `PROBE_ANTHROPIC_KEY`, which the app does not read. A real model's behaviour will stay untested.
+- Assistant: no turn was run. The coordinator's correction to the brief says owner decision KEY-1 applies: start the API with `ANTHROPIC_API_KEY="$PROBE_ANTHROPIC_KEY"` for that process only, about one live turn per stage, and the scripted provider (`smoke/stub_openai_endpoint.py`) for the rest.
 - Reports, project bundle, NetCDF, CSV and MATPOWER exports; charts against their data; the expert catalogue; dark theme.
 - Staged project: grid, island and control.
 - Old findings DC-02, 07, 13 and 16 were not rechecked.
