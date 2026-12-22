@@ -435,7 +435,7 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     for c in CASES:
         assert f"| `run_{c.case_id}.py` | {c.kind} | `{c.raw}` |" in text
     assert "| `dp_peak.raw` | minimum | (3, '1') | none |" in text  # unit_trip: no parameters
-    assert "| bus_fault | `dp_peak.raw` | 3 | " in text  # one bus, not a tuple
+    assert "| bus_fault | `dp_peak.raw` | minimum | 3 | " in text  # one bus, not a tuple
     assert "PI 100 %, PY 0 %, QI 0 %, QY 100 %" in text
     assert "zero-order hold" in text and "clears by tripping (2, 3, '1')" in text
     assert m["system_cases"]["sys_load_playback"]["playback"]["sha256"] in text
