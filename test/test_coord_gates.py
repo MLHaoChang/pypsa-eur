@@ -72,8 +72,11 @@ def test_screens_need_ux_and_tests_need_the_gatekeeper():
         "tests/gridspine/x.py",
         "pixi.lock",
     ):
-        assert needs([path], none, "ok") == ["GK: first review"]
-        assert needs(["docs/a.md", path], none, "ok") == ["GK: first review"]
+        want = ["GK: first review"]
+        if path == "pixi.lock":  # its contents decide the rest
+            want.append("SECURITY: needed if test settings or package sources changed")
+        assert needs([path], none, "ok") == want
+        assert needs(["docs/a.md", path], none, "ok") == want
 
 
 @pytest.mark.parametrize(
@@ -155,7 +158,13 @@ def test_a_gate_file_needs_the_gatekeeper_and_security(path):
 
 
 @pytest.mark.parametrize(
-    "path", ["pixi.toml", "pyproject.toml", "pypsa-gui/frontend/package.json"]
+    "path",
+    [
+        "pixi.toml",
+        "pyproject.toml",
+        "pypsa-gui/frontend/package.json",
+        "pypsa-gui/frontend/package-lock.json",
+    ],
 )
 def test_a_file_whose_contents_decide_is_never_silent(path):
     none = review_states([], HEAD)

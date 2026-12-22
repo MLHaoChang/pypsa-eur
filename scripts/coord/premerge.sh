@@ -554,7 +554,8 @@ else
   git -C "$wt" checkout -q --detach "$trial"
 
   # Nothing of the caller's environment reaches the tests: no GitHub token, no proxy, and a
-  # home folder of their own.
+  # home folder of their own. This protects against mistakes, not against code that wants
+  # to get out: the tests run as the same user. That is what the reviews before them are for.
   in_trial() {
     env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" HOME="$test_home" \
       GH_CONFIG_DIR="$test_home" PREMERGE=1 PYTHONPATH="$wt/pypsa-gui/backend:$wt" "$@"

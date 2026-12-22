@@ -19,7 +19,8 @@ what agents work by: docs/agents/ and the files in FILES and NAME.
 
 Gate files are the workflows, the coordination scripts, the agent settings, hooks and
 instructions, the template copies of all these, and what could make a test run pass
-without running the tests. A PR that changes one needs a SECURITY OK too, and both that
+without running the tests. A lock file is one when its packages come from other places
+than before. A PR that changes one needs a SECURITY OK too, and both that
 and the GK OK on its exact head (owner decision GATE-FILES-1). A deleted file counts, and
 a renamed one counts under both names.
 """
@@ -71,6 +72,7 @@ NOTE = re.compile(
 )
 AGENT_NOTES = "docs/agents/"
 LOCK = "pixi.lock"
+NPM_LOCK = "package-lock.json"
 PLAIN = ("000000", "100644")  # git's modes of an absent and of an ordinary file
 
 
@@ -97,7 +99,8 @@ def is_gate_file(path):
 def is_partly_gate(path):
     """Whether only some parts of the file count: the ones ``gate_part`` reads."""
     name = PurePosixPath(path).name
-    return path == "pixi.toml" or name in ("pyproject.toml", "package.json")
+    named = ("pyproject.toml", "package.json", NPM_LOCK)
+    return path in ("pixi.toml", LOCK) or name in named
 
 
 def required(files, gate=None, odd=()):
@@ -151,18 +154,53 @@ def pixi_gate_parts(config):
     return {name: part for name, part in kept.items() if part}
 
 
+def npm_gate_parts(config):
+    """The scripts, the overrides and the dependencies that name their own source."""
+    kept = {key: config[key] for key in ("scripts", "overrides") if config.get(key)}
+    for table, packages in config.items():
+        if not table.endswith("ependencies") or not isinstance(packages, dict):
+            continue
+        for package, spec in packages.items():
+            # A version range has no colon or slash; "npm:" is the ordinary registry.
+            if re.search("[:/]", spec) and not spec.startswith("npm:"):
+                kept[f"{table}.{package}"] = spec
+    return kept
+
+
+def lock_sources(path, text):
+    """Where a lock file has its packages from: the hosts, for pixi.lock the channels too."""
+    if path == LOCK:
+        # A backslash could hide an address; the file as pixi writes it has none.
+        found = re.findall(r"[\w+.-]+://[^/\s]+(?:/[^/\s]+)?|.*\\.*", text)
+        return sorted(set(found))
+    found, todo = set(), [json.loads(text)] if text else []
+    while todo:
+        value = todo.pop()
+        if isinstance(value, dict):
+            source = value.get("resolved")
+            if isinstance(source, str):
+                host = re.match(r"https?://[^/]+", source)
+                found.add(host[0] if host else source)
+        todo += value.values() if isinstance(value, dict) else ()
+        todo += value if isinstance(value, list) else ()
+    return sorted(found)
+
+
 def gate_part(commit, path):
     """What counts of ``path`` at ``commit``: its git entry, or the parts CI tests use."""
     entry = git("ls-tree", "--full-tree", commit, "--", path)
-    if not entry or not is_partly_gate(path):
+    is_lock = path == LOCK or PurePosixPath(path).name == NPM_LOCK
+    if not is_partly_gate(path) or not entry and not is_lock:
         return entry
-    text = git("show", f"{commit}:{path}")
+    text = git("show", f"{commit}:{path}") if entry else ""
     try:
+        if is_lock:
+            return json.dumps(lock_sources(path, text))
         config = (json if path.endswith(".json") else tomllib).loads(text)
         if path == "pixi.toml":
             part = pixi_gate_parts(config)
         elif path.endswith(".json"):
-            part = config.get("scripts")
+            part = npm_gate_parts(config)
         else:
             part = config.get("tool", {}).get("pytest")
     except (ValueError, AttributeError, TypeError):  # not in the form its tool reads

@@ -36,6 +36,8 @@ import json, re, subprocess, sys
 from pathlib import Path
 args = [a for a in sys.argv[2:] if a != "--paginate"]
 path = args[0].removeprefix("repos/{REPO}/")
+if args[0].count("?") > 1:
+    sys.exit(f"two queries in one path: {{args[0]}}")
 page = re.search(r"[?&]page=(\\d+)", path)
 path = re.sub(r"[?&](per_page|page)=\\d+", "", path)
 data = json.loads((Path(__file__).parent / "api.json").read_text())
@@ -305,6 +307,45 @@ def test_a_merged_branch_without_an_open_pr_against_master_blocks(hub, change):
     else:
         hub.api[f"commits/{one}/pulls"] = []
     hub.blocked("which is the current head of 0 open PRs")
+
+
+def test_a_member_closed_since_the_list_was_made_blocks(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    hub.batch(one)
+    hub.api["pulls/1"] = {**hub.api["pulls/1"], "state": "closed"}
+    assert hub.api[f"commits/{one}/pulls"][0]["state"] == "open"
+    hub.blocked("which is the current head of 0 open PRs")
+
+
+def test_a_conflict_committed_with_its_markers_blocks(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    two = hub.member(2, {"gridspine/x.py": "y\n"})
+    first = hub.batch(one)
+    git(hub.remote, "checkout", "-q", "claude/batch-x")
+    merge = ["git", "merge-tree", "--write-tree", first, two]
+    res = subprocess.run(merge, cwd=hub.remote, capture_output=True, text=True)
+    assert res.returncode == 1
+    tree = res.stdout.split("\n")[0]
+    sha = git(
+        hub.remote, "commit-tree", tree, "-p", first, "-p", two, "-m", "merge two"
+    )
+    git(hub.remote, "reset", "-q", "--hard", sha)
+    hub.publish_batch()
+    hub.blocked(f"{sha[:10]} is not a clean merge")
+
+
+def test_a_member_whose_fork_is_gone_is_from_a_fork(hub):
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.api["pulls/1"]["head"]["repo"] = None
+    hub.blocked("BLOCKS: #1 is from a fork")
+
+
+def test_a_run_without_a_repository_does_not_count(hub):
+    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.test_run(head, 101, head_repository=None)
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "run 100, attempt 1" in res.stdout
 
 
 def test_an_empty_batch_blocks(hub):

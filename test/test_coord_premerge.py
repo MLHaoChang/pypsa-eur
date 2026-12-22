@@ -1219,6 +1219,68 @@ def test_test_settings_in_a_toml_file_are_gate_content(repos, path, old, new, ga
     assert ("SECURITY OK missing" in res.stdout) is gated
 
 
+CONDA = "- conda: https://conda.anaconda.org/conda-forge/noarch/a-{}.conda\n"
+PYPI = "- pypi: https://files.pythonhosted.org/packages/a-{}.whl\n"
+
+
+@pytest.mark.parametrize(
+    "new, gated",
+    [
+        (CONDA.format(2) + PYPI.format(3), False),
+        (CONDA.format(1) + PYPI.format(1) + "- pypi: https://x.org/a/b.whl\n", True),
+        (CONDA.format(1).replace("conda-forge", "other") + PYPI.format(1), True),
+        (CONDA.format(1) + PYPI.format(1) + "- git+https://x.org/a\n", True),
+        (CONDA.format(1) + PYPI.format(1) + '- pypi: "https:\\x2f/x.org/a"\n', True),
+        (CONDA.format(1) + PYPI.format(1) + "- pypi: http://pypi.org/a/b\n", True),
+    ],
+)
+def test_a_new_source_in_pixi_lock_is_gate_content(repos, new, gated):
+    remote, clone = repos
+    commit(remote, {"pixi.lock": CONDA.format(1) + PYPI.format(1)}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {"pixi.lock": new})
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert "GK OK missing" in res.stdout, res.stdout + res.stderr
+    assert "SECOND PASS OK missing" not in res.stdout
+    assert ("SECURITY OK missing" in res.stdout) is gated
+
+
+REGISTRY = "https://registry.npmjs.org"
+
+
+@pytest.mark.parametrize(
+    "name, old, new, gated",
+    [
+        ("package.json", {}, {"devDependencies": {"a": "^1.2 || ~3"}}, False),
+        ("package.json", {}, {"dependencies": {"a": "npm:@b/c@1"}}, False),
+        ("package.json", {}, {"bundleDependencies": ["a"]}, False),
+        ("package.json", {}, {"dependencies": {"a": "git+https://x.org/a"}}, True),
+        ("package.json", {}, {"devDependencies": {"a": "https://x.org/a.tgz"}}, True),
+        ("package.json", {}, {"optionalDependencies": {"a": "file:a"}}, True),
+        ("package.json", {}, {"dependencies": {"a": "owner/repo"}}, True),
+        ("package.json", {}, {"overrides": {"a": "2"}}, True),
+        ("package-lock.json", f"{REGISTRY}/a/1", f"{REGISTRY}/b/2", False),
+        ("package-lock.json", f"{REGISTRY}/a/1", "https://x.org/a/1", True),
+        ("package-lock.json", f"{REGISTRY}/a/1", "git+ssh://git@x.org/a", True),
+        ("package-lock.json", f"{REGISTRY}/a/1", "file:a", True),
+    ],
+)
+def test_a_new_source_of_npm_packages_is_gate_content(repos, name, old, new, gated):
+    def text(value):
+        if isinstance(value, str):
+            value = {"packages": {"": {}, "node_modules/a": {"resolved": value}}}
+        return json.dumps(value)
+
+    remote, clone = repos
+    path = f"pypsa-gui/frontend/{name}"
+    commit(remote, {path: text(old)}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {path: text(new)})
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert "GK OK missing" in res.stdout, res.stdout + res.stderr
+    assert ("SECURITY OK missing" in res.stdout) is gated
+
+
 @pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
 def test_a_gate_list_that_cannot_be_read_blocks(
     repos, tmp_path, template_script, template
