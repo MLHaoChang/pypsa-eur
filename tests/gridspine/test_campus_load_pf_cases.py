@@ -211,12 +211,17 @@ def test_an_hour_without_a_solution_is_neither_a_fail_nor_a_pass():
     s["campus"]["cables"]["CB1"]["length_km"] = t(60.0)
     out = cases(s)["checks"].query("case == 'lower'")
     assert len(out) and set(out["status"]) == {"no_solution"} and out["value"].isna().all()
-    both = [("campus_voltage", "low"), ("pcc_reactive", "drawing")]
-    named = [(c, x, side) for c, x, side in out[["case", "check", "side"]].itertuples(index=False)]
-    assert [(x, side) for c, x, side in named if c == "lower"][:2] == both
-    assert {x for c, x, side in named if c == "lower" and side is None} == {
-        "transformer_loading", "cable_loading", "pcc_q_band", "pcc_power_factor"}
-    assert [(x, side) for c, x, side in named if c == "unity"] == [("campus_voltage", "high"), ("pcc_reactive", "feeding")]
+    assert [(c, x) for c, x in out[["check", "side"]].itertuples(index=False)][:2] == [
+        ("campus_voltage", "low"), ("pcc_reactive", "drawing")]
+    assert set(out["check"][2:]) == {"transformer_loading", "cable_loading", "pcc_q_band", "pcc_power_factor"}
+
+
+def test_a_unity_case_without_a_solution_names_only_its_own_two_checks():
+    s = spec()
+    s["campus"]["cables"]["CB1"]["length_km"] = t(400.0)
+    out = cases(s)["checks"].query("case == 'unity'")
+    assert [tuple(r) for r in out[["check", "side", "status"]].itertuples(index=False)] == [
+        ("campus_voltage", "high", "no_solution"), ("pcc_reactive", "feeding", "no_solution")]
 
 
 # --- the driver ----------------------------------------------------------------
