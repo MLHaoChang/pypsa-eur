@@ -4,7 +4,7 @@ Status: raw material for the design (ONE-PROCESS-1, step 2). The design itself i
 
 Collected by a helper agent from the code of branch `claude/one-server-per-store` (its first commits, on master `c36b9dcf`), 22 December 2026. Paths are relative to `pypsa-gui/backend`. The author has not re-checked the lines: check each one the design relies on. `[I]` = inferred. "Diverge" = the effect if two processes served one store.
 
-#3055 and #3058 change how a project is loaded, saved and duplicated (`routers/projects.py`, `services/pypsa_service.py`, `harness/history.py`). Both were open then. The unpushed project access fix (`claude/project-access-per-request`) could not be read.
+As of 22 December 2026, #3055 and #3058 are open. #3055 saves the holder's unsaved edits before someone else opens the project and refuses the opening when it cannot; it also puts more netCDF work under the process-wide lock. #3058 contains #3055 and copies the chat history on every save under another name instead of moving it (`routers/projects.py`, `services/pypsa_service.py`, `harness/history.py`).
 
 ## 0. Today's guard
 | Fact | Where |
