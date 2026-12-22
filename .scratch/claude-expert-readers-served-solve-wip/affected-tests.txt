@@ -124,3 +124,4 @@ tests/test_finance_case_extra_assets.py  PASS  60p 0f  44s
 tests/test_finance_case_storage_and_meters.py  PASS  8p 0f  21s
 tests/test_finance_case_adapter.py  PASS  28p 0f  89s
 tests/test_firm_power_route.py  PASS  21p 0f  16s
+tests/test_flow_assumed_connection_rows.py  PASS  8p 0f  8s
