@@ -211,6 +211,16 @@ def test_a_record_that_does_not_fit_the_hours_counts_as_not_solved(rows):
     }
 
 
+def test_the_hours_left_out_are_the_unsolved_ones_with_a_row():
+    rows = [{"ok": True, "snapshot": "a"}, None, {"ok": None, "snapshot": "c"}]
+    state = {"ac_pf_convergence_list": rows}
+    assert solved_hours.summary(state, pd.RangeIndex(3)) == {
+        "total": 3,
+        "solved": 1,
+        "left_out": [{"snapshot": "c", "period": None}],
+    }
+
+
 def test_what_is_not_a_table_is_handed_back():
     assert solved_hours.mask(None, "lines_t.p0", {}, pd.RangeIndex(2)) is None
 
