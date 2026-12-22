@@ -144,6 +144,20 @@
   "pack_overrides": {},
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "off_grid",
+  "site": {
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "residential",
+        "name": "residential"
+      },
+      {
+        "component": "Load",
+        "kind": "hospital",
+        "name": "hospital_load"
+      }
+    ]
+  },
   "stages": null,
   "study_notes": [
     "The off_grid pack islands the subsea tie; the island must be adequate on its own resources.",

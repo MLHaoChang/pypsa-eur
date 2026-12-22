@@ -207,6 +207,25 @@
   ],
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "strong_grid",
+  "site": {
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "process",
+        "name": "process_load"
+      },
+      {
+        "component": "Link",
+        "kind": "electrolysis",
+        "name": "electrolyser"
+      },
+      {
+        "component": "Link",
+        "kind": "electrolysis",
+        "name": "electrolyser_new_{year}"
+      }
+    ]
+  },
   "stages": null,
   "study_notes": [
     "Each period is the same representative week, with the period's H2 offtake.",

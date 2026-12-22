@@ -18,7 +18,7 @@ directory per hour, standing alone:
   ``REGFM_A1`` (droop) or ``REGFM_B1`` (VSM), in long form. They are not in
   the .dyr: those records' PSS/E CON order is not verified here, and a record
   in a guessed order imports cleanly as a wrong converter (owner decision);
-* ``dc_load_models.csv``: each campus load's DC load model (``CMLDBLU2``,
+* ``dc_load_models.csv``: each IT load's DC load model (``CMLDBLU2``,
   a composite load with a constant-power electronic share) by parameter name,
   with sources; the record is refused by name, its layout unpinned (DC 48);
 * ``README.md``: the event, the records, every value drafted rather than
@@ -48,9 +48,10 @@ a unit changes the .raw. ``exciter: ESST4B`` the static exciter in place of SEXS
 ``pss: true`` an ``IEEEST`` stabiliser. Their values come from
 ``unit_params.CONTROL_SETS``, each with its source; the droop and rating are
 the campus's. ``model_assignment.csv`` and the README list every unit as
-modelled, placeholder, pending or missing (``model_assignment``); the DC load
+modelled, placeholder, pending or missing (``model_assignment``); an IT load
 is pending: its record is refused by name and its electronic-load parameters
-are in ``dc_load_models.csv`` (``DC_LOAD_PARAMS``).
+are in ``dc_load_models.csv`` (``DC_LOAD_PARAMS``). A load of any other kind,
+or of a kind not stated (``kinds_of_loads``), is missing: static in the .raw.
 
 **Omitted, and listed:** grid-following converters (REGCA1/REECA1 need the
 OEM's 45 parameters; none is invented), UPSs, STATCOMs, and gensets without
@@ -70,6 +71,7 @@ from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_S
                                           format_record, machine_records)
 from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMMENT, raw_fixed_shunts
 from gridspine.handoff.raw_writer import write_raw
+from gridspine.ingest.campus import check_load_kind
 from gridspine.schema.contracts import ContractError
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
 from gridspine.static.campus_flow import apply_hour
@@ -132,7 +134,7 @@ LEDGER_CC_LIMITS = ("campus bundle: a steam turbine's TGOV1 VMAX and VMIN are it
 ST_SUFFIX = "_ST"
 #: The gas turbine's GGOV1 Trate once its steam turbine is split off.
 GT_TRATE_SOURCE = "campus P_n (MW) x the gas turbine's share (assumed)"
-#: The DC load model a campus ``load`` unit would need: a composite load with
+#: The DC load model a campus load of kind ``it`` would need: a composite load with
 #: a constant-power electronic share. Refused by name (``NO_PUBLIC_LAYOUT``);
 #: its electronic-load parameters go by name into ``DC_LOAD_CSV``.
 DC_LOAD_MODEL = "CMLDBLU2"
@@ -142,10 +144,17 @@ DC_LOAD_CSV = "dc_load_models.csv"
 #: Model" (Fel from its load-fraction list). Values: the WECC MVS interim
 #: data-centre representation (interim, posted as a draft), IT/UPS electronic load: Fel 0.90 (its
 #: 0.80-0.90 range), PFel 1.0, Vd1 0.85 pu, Vd2 0.50 pu (its 0.50-0.52 range),
-#: frcel 0.85. A data centre's own ride-through replaces them.
+#: frcel 0.85. A data centre's own ride-through replaces them. Its Fel is the share of a whole data centre
+#: ("Mapping PUE to CMLD Fractions": 0.90 IT/UPS beside 0.10 cooling fans), said in ``DC_LOAD_FEL``.
 DC_LOAD_NAMES = "WECC Composite Load Model Specification (MVS, April 2021), Electronic Load Model"
 DC_LOAD_VALUES = ("WECC MVS, Interim Data Center Load Representation in the WECC Composite Load Model, "
                   "September 2025 (interim; posted as a draft), generic example (assumed)")
+DC_LOAD_FEL = ("Fel is the source's share of a whole data centre, its cooling fans being the other 0.10; a campus "
+               "that states cooling as a load of its own counts it twice")
+#: The one load kind (``ingest.campus.LOAD_KINDS``) with a load model here. Every other load is ``missing``.
+IT_LOAD = "it"
+#: What a load without a model says after its kind.
+NO_LOAD_MODEL = "static in the .raw, no dynamic model; how it rides through a voltage dip is not represented"
 DC_LOAD_PARAMS = {"Fel": 0.90, "PFel": 1.0, "Vd1": 0.85, "Vd2": 0.50, "frcel": 0.85}
 DC_LOAD_COLUMNS = ["unit_id", "model", "parameter", "value", "source"]
 #: The model assignment's columns and statuses. ``modelled``: every value of
@@ -379,17 +388,31 @@ def check_dc_load(params) -> None:
         raise ContractError(f"{DC_LOAD_MODEL}: Vd2 = {params['Vd2']:g} pu must be below Vd1 = {params['Vd1']:g} pu")
 
 
-def dc_load_rows(campus) -> pd.DataFrame:
+def kinds_of_loads(campus, load_kinds=None) -> dict:
+    """``{load unit: its kind, or None when it is not stated}``, in campus
+    order. The campus's own ``load_kind`` wins over ``load_kinds``, the
+    caller's ``{load unit: kind}`` for a campus that does not state it."""
+    loads = [str(u) for u in campus.units.index[campus.units["kind"] == "load"]]
+    given = {str(u): check_load_kind(f"load_kinds.{u}", k) for u, k in (load_kinds or {}).items()}
+    unknown = sorted(set(given) - set(loads))
+    if unknown:
+        raise ContractError(f"load_kinds: {unknown} are not loads of campus {campus.name}")
+    return {u: campus.load_kinds.get(u, given.get(u)) for u in loads}
+
+
+def dc_load_rows(kinds) -> pd.DataFrame:
     """The DC load model's electronic-load parameters, by name with sources,
-    one block per campus ``load`` unit (``DC_LOAD_PARAMS``, checked)."""
+    one block per IT load of ``kinds`` (``kinds_of_loads``;
+    ``DC_LOAD_PARAMS``, checked)."""
     check_dc_load(DC_LOAD_PARAMS)
-    loads = campus.units.index[campus.units["kind"] == "load"]
-    return pd.DataFrame([(uid, DC_LOAD_MODEL, k, float(v), f"name: {DC_LOAD_NAMES}; value: {DC_LOAD_VALUES}")
-                         for uid in loads for k, v in DC_LOAD_PARAMS.items()], columns=DC_LOAD_COLUMNS)
+    source = f"name: {DC_LOAD_NAMES}; value: {DC_LOAD_VALUES}"
+    return pd.DataFrame([(uid, DC_LOAD_MODEL, k, float(v), f"{DC_LOAD_FEL}; {source}" if k == "Fel" else source)
+                         for uid, kind in kinds.items() if kind == IT_LOAD for k, v in DC_LOAD_PARAMS.items()],
+                        columns=DC_LOAD_COLUMNS)
 
 
 def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, model_set=None,
-                         variant=None, ratings=None, filter_branches=()) -> CampusBundle:
+                         variant=None, ratings=None, filter_branches=(), load_kinds=None) -> CampusBundle:
     """Write the bundle for one island ``hour`` (a label) from that hour's
     rows of the campus hourly table. ``ledger`` adds the caller's entries
     to the README's. ``plant`` (the aggregated plant, a ``psse_pack.Plant``)
@@ -400,7 +423,10 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     ratings) goes to both the PSS/E and the EMT pack. ``filter_branches``
     (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
     DC review 08) are RAW fixed shunts, fundamental only, listed in the
-    manifest; the EMT pack does not carry them."""
+    manifest; the EMT pack does not carry them. ``load_kinds`` is
+    ``kinds_of_loads``'s: only an IT load gets load-model parameters, and the
+    manifest's ``load_models`` states every load's kind. A manifest without
+    that key is from before load kinds, when every load got them."""
     case = f"{campus.name}_{hour}"
     out = Path(outdir) / case
     out.mkdir(parents=True, exist_ok=True)
@@ -448,14 +474,15 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     gfm_df = pd.DataFrame(gfm, columns=["unit_id", "bus_number", "machine_id", "model", "parameter", "value", "base",
                                         "source"])
     gfm_df.to_csv(out / "gfm_models.csv", index=False)
-    dc_load = dc_load_rows(campus)
-    if len(dc_load):  # only a campus with loads gets the sidecar; one without is as before
+    kinds = kinds_of_loads(campus, load_kinds)
+    dc_load = dc_load_rows(kinds)
+    if len(dc_load):  # only a campus with an IT load gets the sidecar
         dc_load.to_csv(out / DC_LOAD_CSV, index=False)
     drafted_df = pd.DataFrame(drafted, columns=["unit", "record", "param", "value", "source"])
     from gridspine.handoff.psse_pack import SUBDIR, write_psse_pack  # noqa: PLC0415 (GC-04 pack, one call)
     psse = write_psse_pack(out / SUBDIR, raw_campus, case, lines, grid_id, plant=plant,
                            model_set=model_set, variant=variant, ratings=ratings)
-    assignment = model_assignment(raw_campus, net, drafted_df, gfm_df, omitted)
+    assignment = model_assignment(raw_campus, net, drafted_df, gfm_df, omitted, kinds)
     assignment.to_csv(out / ASSIGNMENT, index=False)
     own_ledger = (LEDGER_GAS, *LEDGER[1:]) if records.get("GGOV1") else LEDGER
     if any(b.get("prime_mover") == "combined_cycle" for b in campus.island["units"].values()):  # gensets only
@@ -471,6 +498,9 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if filter_branches:  # the key only with a chosen set, so other manifests are unchanged
         manifest["harmonic_filter"] = {"raw_fixed_shunts": [b.name for b in filter_branches],
                                        "basis": RAW_COMMENT, "emt_pack": FILTER_NOT_IN_EMT}
+    if kinds:  # a campus without a load keeps its bytes
+        manifest["load_models"] = {u: {"load_kind": k, "model": DC_LOAD_MODEL if k == IT_LOAD else None}
+                                   for u, k in kinds.items()}
     manifest["psse_pack"] = psse
     raw_r_note = export_note(net, f"RAW branch R is {OPERATING_WRITTEN}; {PSSE_SPLIT}")
     if raw_r_note:   # LG-05: only then, so a bundle without a library cable keeps its bytes
@@ -481,12 +511,13 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     return CampusBundle(out, records, drafted_df, omitted, assignment)
 
 
-def model_assignment(campus, net, drafted, gfm, omitted) -> pd.DataFrame:
+def model_assignment(campus, net, drafted, gfm, omitted, kinds) -> pd.DataFrame:
     """One row per RAW machine and per campus load: the records the bundle's
     .dyr writes for it and its status (``STATUSES``). A grid-following
     converter has none here; it is a placeholder because the PSS/E pack gives
     it the generic WECC set, which a plant adds REPCA1 to; the table does not
-    depend on the plant. This is the Expert model assignment and, filtered
+    depend on the plant. An IT load of ``kinds`` (``kinds_of_loads``) has the
+    DC load model by name; any other load has none. This is the Expert model assignment and, filtered
     by status, the Guided list."""
     from gridspine.handoff.psse_pack import grid_following  # noqa: PLC0415 (local, as the pack call above)
 
@@ -517,10 +548,13 @@ def model_assignment(campus, net, drafted, gfm, omitted) -> pd.DataFrame:
                          "converter set (assumed), not OEM parameters"))
         else:
             rows.append((uid, kind, "", "missing", why.get(uid, "no dynamic record")))
-    for uid in campus.units.index[campus.units["kind"] == "load"]:
-        rows.append((uid, "load", "", "pending",
-                     f"DC load model (constant-power electronic share): parameters by name in {DC_LOAD_CSV}, "
-                     f"record pending ({_refusal(DC_LOAD_MODEL)}); the load is static in the .raw"))
+    for uid, kind in kinds.items():
+        if kind == IT_LOAD:
+            rows.append((uid, "load", "", "pending",
+                         f"DC load model (constant-power electronic share): parameters by name in {DC_LOAD_CSV}, "
+                         f"record pending ({_refusal(DC_LOAD_MODEL)}); the load is static in the .raw; {DC_LOAD_FEL}"))
+        else:
+            rows.append((uid, "load", "", "missing", f"load kind {kind or 'not stated'}: {NO_LOAD_MODEL}"))
     return pd.DataFrame(rows, columns=ASSIGNMENT_COLUMNS)
 
 
@@ -571,8 +605,13 @@ def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger,
               "| unit | kind | records | status | note |", "|---|---|---|---|---|"]
     lines += [f"| {r.unit_id} | {r.kind} | {r.records or '-'} | {r.status} | {r.note} |"
               for r in assignment.itertuples()]
-    if (assignment["kind"] == "load").any():
-        lines += ["", f"The DC load model's electronic-load parameters and their sources are in {DC_LOAD_CSV}."]
+    loads = assignment[assignment["kind"] == "load"]
+    if (loads["status"] == "missing").any():
+        lines += ["", "A load with the status missing is a constant load in the .raw. Its note gives its load kind; how it "
+                      "rides through a voltage dip is not represented."]
+    if (loads["status"] == "pending").any():
+        lines += ["", f"The DC load model's electronic-load parameters and their sources are in {DC_LOAD_CSV}, for the IT "
+                      "loads only."]
     if records.get("ESST4B"):
         lines += ["", "ESST4B, a static exciter, stands in for the brushless exciter of avr_pmg and avr_shunt "
                       "units (assumed)."]

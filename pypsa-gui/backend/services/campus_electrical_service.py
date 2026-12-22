@@ -110,7 +110,7 @@ try:
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.schema.contracts import ContractError
     from gridspine.ingest import background_harmonics as bh
-    from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
+    from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS, DC_LOAD_CSV
     from gridspine.handoff import harmonic_filter_export as hfe
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
@@ -2618,7 +2618,22 @@ PSSE_STATUS_FILE = "psse_status.json"
 PSSE_NO_HOURS = "no island critical hours in this run"
 
 
-def _psse_bundles(run_dir: Path, project) -> None:
+def _site_load_kinds(project, nc, units: dict) -> dict:
+    """``{unit id: kind}`` for the loads of ``units`` (a campus file's) that state no ``load_kind`` and whose kind the
+    site's facts know (``services.site_facts``); the network is read only when a load asks for it."""
+    from services import site_facts
+    from services.template_marker import read_marker
+
+    marker = read_marker(project_registry.project_dir(project))
+    if marker is None or not any(isinstance(u, dict) and u.get("kind") == "load" and "load_kind" not in u
+                                 for u in units.values()):
+        return {}
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc)
+    return site_facts.kinds_of_units(marker, n, units)
+
+
+def _psse_bundles(run_dir: Path, project, load_kinds: dict | None = None) -> None:
     """The PSS/E hand-off bundles of a ranked run (grid-compliance 23): one per
     island critical hour, under ``psse/``, written by ``cs.psse_campus`` and
     never changing what the other stages read. ``PSSE_STATUS_FILE`` records the
@@ -2632,7 +2647,10 @@ def _psse_bundles(run_dir: Path, project) -> None:
     the psspy scripts and the model-set citation. Its status adds ``"plant"``
     (its unit) and ``"model_set"`` (the id cited, or None with
     ``"model_set_note"`` saying why), beside ``bundles`` or ``error``. A campus
-    that declares none is passed as before, and its status is too."""
+    that declares none is passed as before, and its status is too.
+
+    ``load_kinds`` (``_site_load_kinds``) gives the kind of a load whose
+    campus file does not state it."""
     path = run_dir / PSSE_STATUS_FILE
     status = {}
     try:
@@ -2643,15 +2661,15 @@ def _psse_bundles(run_dir: Path, project) -> None:
             plant = cs.load_run_campus(run_dir).plant
             branches, record = _filter_export_branches(run_dir)  # DC review 08: the RAW's fixed shunts
             if plant is None:
-                status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours,
-                                                                          filter_branches=branches)]}
+                status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours, filter_branches=branches,
+                                                                          load_kinds=load_kinds)]}
             else:
                 ms, variant, note = _psse_citation(run_dir, project)
                 status = {"plant": plant.unit_id, "model_set": None if ms is None else ms.model_set_id}
                 if note is not None:
                     status["model_set_note"] = note
                 bundles = cs.psse_campus(run_dir, hours, plant=plant, model_set=ms, variant=variant,
-                                         filter_branches=branches)
+                                         filter_branches=branches, load_kinds=load_kinds)
                 status = {"bundles": [b.path.name for b in bundles], **status}
             status.update(_filter_status(branches, record))
     except (ContractError, OSError) as exc:
@@ -2821,7 +2839,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 _harmonic_scan(work, s["profile"], profile_dirs)
                 _harmonic_filter(work, s["profile"], profile_dirs)  # DC review 08, after this run's scan
                 # The hand-off bundles carry the chosen filter set (DC review 08, PR2b), so they follow it.
-                _psse_bundles(work, project)  # grid-compliance 23 / GC-04e
+                _psse_bundles(work, project, _site_load_kinds(project, nc, spec["campus"]["units"]))  # grid-compliance 23 / GC-04e
                 _powerfactory_bundles(work)  # grid-compliance 09 item 6 (GC-05)
                 _harmonic_emission(project, work, s["profile"], profile_dirs)  # grid-compliance 29, this stage
                 stage("voltage_stability")
@@ -3277,12 +3295,28 @@ def psse_bundles(project) -> dict:
     root = _psse_root(project)
     for b in listing["bundles"]:                                    # the per-unit model assignment (DC 48)
         b["assignment"] = _model_assignment(root / b["name"], root)
+        b["load_kinds_known"] = _load_kinds_known(root / b["name"], root)
     try:                                                            # the sheet beside the packs (DC 10a)
         listing["control_settings"] = control_settings_sheet(project)
     except Exception as exc:                                        # noqa: BLE001 - one block degrades, not the packs
         logger.warning("control-settings sheet not listed", exc_info=True)
         listing["control_settings"] = {**_NO_SHEET, "error": f"The control-settings sheet cannot be listed: {exc}"}
     return listing
+
+
+def _load_kinds_known(bundle: Path, root: Path) -> bool | None:
+    """Whether the bundle's loads were modelled by their kind (its manifest's ``load_models``). False: written before
+    load kinds, so every load has data-centre load parameters. None: no load, or a manifest that cannot be read."""
+    f = bundle / "manifest.json"
+    if f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(root.resolve()):
+        return None
+    try:
+        manifest = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return None
+    if isinstance(manifest, dict) and "load_models" in manifest:
+        return True
+    return False if isinstance(manifest, dict) and DC_LOAD_CSV in (manifest.get("files") or []) else None
 
 
 def _model_assignment(bundle: Path, root: Path) -> list | None:

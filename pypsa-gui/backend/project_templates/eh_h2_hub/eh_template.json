@@ -132,6 +132,20 @@
   "pack_overrides": {},
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "strong_grid",
+  "site": {
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "process",
+        "name": "process_load"
+      },
+      {
+        "component": "Link",
+        "kind": "electrolysis",
+        "name": "electrolyser"
+      }
+    ]
+  },
   "stages": null,
   "study_notes": [
     "Electrolyser and fuel cell carry conversion roles and outage data: fmea_top ranks them, redundancy can add a spare.",

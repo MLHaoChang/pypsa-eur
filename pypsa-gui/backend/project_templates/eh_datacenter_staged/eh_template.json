@@ -227,6 +227,25 @@
   ],
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "weak_flexible",
+  "site": {
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "it",
+        "name": "it_load"
+      },
+      {
+        "component": "Load",
+        "kind": "cooling",
+        "name": "cooling"
+      },
+      {
+        "component": "Load",
+        "kind": "offices",
+        "name": "offices"
+      }
+    ]
+  },
   "stages": null,
   "study_notes": [
     "Each period is the same representative July week, with the period's load and import cap.",

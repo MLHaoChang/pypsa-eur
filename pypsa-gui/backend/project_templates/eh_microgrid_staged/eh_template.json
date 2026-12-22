@@ -155,6 +155,20 @@
   ],
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "off_grid",
+  "site": {
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "residential",
+        "name": "residential"
+      },
+      {
+        "component": "Load",
+        "kind": "hospital",
+        "name": "hospital_load"
+      }
+    ]
+  },
   "stages": null,
   "study_notes": [
     "Each period is the same representative week, with the period's load.",

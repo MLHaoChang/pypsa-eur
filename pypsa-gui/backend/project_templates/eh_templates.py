@@ -2931,6 +2931,27 @@ ISLAND_FILE = "island_config.json"
 SCHEMA = 1
 
 
+def _loads(kind: str, *names: str, component: str = "Load") -> list[dict]:
+    return [{"component": component, "name": name, "kind": kind} for name in names]
+
+
+_DC_LOADS = [*_loads("it", "it_load"), *_loads("cooling", "cooling"), *_loads("offices", "offices")]
+_ISLAND_LOADS = [*_loads("residential", "residential"), *_loads("hospital", "hospital_load")]
+_HUB_LOADS = [*_loads("process", "process_load"), *_loads("electrolysis", "electrolyser", component="Link")]
+_HUB_LOADS_STAGED = [*_HUB_LOADS, *_loads("electrolysis", "electrolyser_new_{year}", component="Link")]
+#: What each electrical load of a template is, written as ``site.loads`` (``services/site_facts.py``, the only
+#: reader). A template without an electrical load has none.
+SITE_LOADS: dict[str, list[dict]] = {
+    "eh_datacenter": _DC_LOADS, "eh_datacenter_staged": _DC_LOADS,
+    "eh_microgrid": _ISLAND_LOADS, "eh_microgrid_staged": _ISLAND_LOADS,
+    "eh_h2_hub": _HUB_LOADS, "eh_h2_hub_staged": _HUB_LOADS_STAGED,
+    "eh_ammonia_staged": [*_HUB_LOADS_STAGED, *_loads("process", "haber_bosch", component="Link")],
+    "eh_concentrator_staged": [
+        *_loads("process", "crusher", "mill_1", "mill_2", "mill_3", "flotation", "flotation_2035", component="Link"),
+        *_loads("other", "site_services")],
+}
+
+
 def template_meta(template_id: str, planning: Planning | None = None, *, load_spec=None) -> dict:
     """The template's ``eh_template.json`` content for ``planning`` (None or
     the example's own years: the shipped metadata)."""
@@ -2947,6 +2968,8 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
         _META_BUILT[template_id](meta)
     meta["ledger"] = [*meta.get("ledger", []), *candidate_ledger(template_id, p, load_spec)]
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
+    if template_id in SITE_LOADS:
+        meta["site"] = {"loads": copy.deepcopy(SITE_LOADS[template_id])}
     return meta
 
 

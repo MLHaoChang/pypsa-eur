@@ -706,6 +706,13 @@ export function CampusPsseSection({ name }: { name: string }) {
           These cases are out of date: the campus or the project changed after this run. Run the study again before sending them.
         </p>
       )}
+      {d.bundles.some(b => b.load_kinds_known === false) && (
+        <p data-testid="psse-old-loads" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
+          {d.bundles.length === 1
+            ? 'This case was written before an app update. It gives every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct it.'
+            : 'These cases were written before an app update. They give every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct them.'}
+        </p>
+      )}
       <ul className="space-y-1">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">

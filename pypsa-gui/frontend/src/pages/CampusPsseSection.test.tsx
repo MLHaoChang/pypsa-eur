@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { PsseBundles } from '../api/campusElectrical'
 import { CampusPsseSection } from './CampusElectricalPanel'
+import { LOAD_KINDS } from './loadKinds'
 
 const store = vi.hoisted(() => ({ currentProject: 'Hub A' as string | null, uiMode: 'expert' as 'guided' | 'expert' }))
 vi.mock('../store/uiStore', () => ({
@@ -16,6 +19,11 @@ vi.mock('../api/campusElectrical', async () => {
   const real = await vi.importActual<typeof import('../api/campusElectrical')>('../api/campusElectrical')
   return { ...real, campusApi: api }
 })
+
+const toCampusFile = vi.hoisted(() => vi.fn())
+vi.mock('./CampusIslandSection', async () => ({
+  ...(await vi.importActual<typeof import('./CampusIslandSection')>('./CampusIslandSection')), openCampusFile: toCampusFile,
+}))
 
 const listing = (over: Partial<PsseBundles> = {}): PsseBundles => ({
   has_run: true, stale: false, run_at: '2026-11-24T08:00:00+00:00', skipped: null, error: null,
@@ -155,6 +163,69 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     expect(screen.getByTestId('model-assignment-key')).toBeTruthy()
     expect(screen.queryByTestId('model-assignment-expert')).toBeNull()
     expect(screen.getByTestId('model-assignment-honest')).toBeTruthy()
+  })
+
+  // Package G, G2: the load model by load kind.
+  const DIP = 'The case does not show how it rides through a voltage dip.'
+  const load = (unit_id: string, kind: string | null) => ({ unit_id, kind: 'load', records: '', status: 'missing',
+    note: `load kind ${kind ?? 'not stated'}: static in the .raw, no dynamic model; how it rides through a voltage dip is not represented` })
+
+  it.each(Object.entries(LOAD_KINDS).filter(([k]) => k !== 'it'))('Expert words a %s load without a model as a static load', async (kind, w) => {
+    api.psse.mockResolvedValue(withRows([load('L1', kind)]))
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-row-L1')).textContent).toBe(
+      `L1load—Static load${w.note} The app has no load model for this kind yet, so the load stays static in the .raw. ${DIP}`)
+    expect(screen.queryByTestId('model-assignment-not-stated')).toBeNull()
+  })
+
+  it('has a word for every load kind of the engine, and no other', () => {
+    const py = readFileSync(resolve(process.cwd(), '../../gridspine/ingest/campus.py'), 'utf8')
+    const kinds = [.../^LOAD_KINDS = \(([^)]*)\)/m.exec(py)![1].matchAll(/"(\w+)"/g)].map(m => m[1])
+    expect(kinds.length).toBeGreaterThan(0)
+    expect(Object.keys(LOAD_KINDS)).toEqual(kinds)
+  })
+
+  it('keeps a static load apart from a unit without a model', async () => {
+    api.psse.mockResolvedValue(withRows([ROWS[3], ROWS[4], load('COOL', 'cooling')]))
+    renderSection()
+    const table = await screen.findByTestId('model-assignment-expert')
+    expect(table.querySelector('summary')!.textContent).toBe('Model assignment · 3 units: 1 not written yet, 1 kept static, 1 with no model')
+    expect(screen.getByTestId('model-assignment-key').textContent).toContain('Static loada constant load, with no dynamic model')
+  })
+
+  it.each(['guided', 'expert'] as const)('names the loads of no stated kind and links the campus file (%s)', async mode => {
+    store.uiMode = mode
+    const said = async (n: number) => {
+      cleanup()
+      api.psse.mockResolvedValue(withRows([load('EL', 'electrolysis'), ...Array.from({ length: n }, (_, i) => load(`L${i + 1}`, null))]))
+      renderSection()
+      return (await screen.findByTestId('model-assignment-not-stated')).textContent
+    }
+    expect(await said(1)).toBe('The load kind of L1 is not stated, so it is kept as a static load. Choose it in the campus file, then run the study again. Campus file ›')
+    if (mode === 'expert') expect(screen.getByTestId('model-assignment-row-L1').textContent).toBe(`L1load—Static loadIts load kind is not stated, so it stays static in the .raw. ${DIP}`)
+    expect(await said(2)).toMatch(/^The load kinds of L1 and L2 are not stated, so they are kept as static loads\. Choose them in the campus file/)
+    expect(await said(5)).toMatch(/of L1, L2, L3, L4 and L5 are not stated/)
+    expect(await said(6)).toMatch(/of L1, L2, L3, L4, L5 and 1 more are not stated/)
+    await userEvent.click(screen.getByRole('button', { name: 'Campus file ›' }))
+    expect(toCampusFile).toHaveBeenCalledOnce()
+  })
+
+  it('says once that older cases give every load data-centre parameters', async () => {
+    const bundle = (name: string, known: boolean | null) => ({ ...(withRows(ROWS).bundles[0]), name, load_kinds_known: known })
+    api.psse.mockResolvedValue(listing({ bundles: [bundle('a', false)] }))
+    renderSection()
+    expect((await screen.findByTestId('psse-old-loads')).textContent).toBe('This case was written before an app update. It gives every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct it.')
+    cleanup()
+    api.psse.mockResolvedValue(listing({ bundles: [bundle('a', false), bundle('b', false)] }))
+    renderSection()
+    expect((await screen.findAllByTestId('psse-old-loads')).map(e => e.textContent)).toEqual(['These cases were written before an app update. They give every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct them.'])
+    for (const known of [true, null]) {
+      cleanup()
+      api.psse.mockResolvedValue(listing({ bundles: [bundle('a', known)] }))
+      renderSection()
+      await screen.findByTestId('psse-bundle-a')
+      expect(screen.queryByTestId('psse-old-loads')).toBeNull()
+    }
   })
 
   it('drops the no-sourced-unit line once a campus unit is modelled, and a note that repeats the status', async () => {

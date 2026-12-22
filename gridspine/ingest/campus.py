@@ -194,6 +194,10 @@ the shares must sum to 1 within ``SHARE_TOL``, so a share set never loses
 or doubles load. Units sharing a name with no share at all are read as
 before.
 
+A load may carry ``load_kind`` (untagged, one of ``LOAD_KINDS``): what the
+load is. It decides which load model a hand-off gives it; without the key the
+kind is not stated, and nothing guesses it.
+
 yaml/pandas/pandapower only, like the rest of ``ingest/``; never the unsafe
 full ``yaml.load``.
 """
@@ -223,6 +227,9 @@ from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
 SOURCES = frozenset({"measured", "datasheet", "assumed"})
 UNIT_KINDS = ("load", "bess", "pv", "wind", "fuel_cell", "genset", "ups")
+#: What a load can be (``load_kind``). The app's site facts use the same list.
+LOAD_KIND = "load_kind"
+LOAD_KINDS = ("it", "cooling", "offices", "process", "electrolysis", "residential", "hospital", "other")
 COMP_KINDS = ("capacitor_bank", "shunt_reactor", "statcom")
 #: The unit kinds a vendor model may be given for (GC-01): every kind that
 #: is plant, not a load.
@@ -385,6 +392,8 @@ class Campus:
     #: The declared plant (``pcc.plant``, GC-04e): a ``psse_pack.Plant`` on
     #: its PoC transformer, or None when the campus does not declare one.
     plant: object = None
+    #: What each load is, ``{load unit: one of LOAD_KINDS}``; only loads that state ``load_kind`` appear.
+    load_kinds: dict = dataclasses.field(default_factory=dict)
 
     @property
     def series_caps(self) -> list:
@@ -600,6 +609,13 @@ def _shares_sum(units):
         total = math.fsum(float(us[PYPSA_SHARE]) for _, us in members)
         if abs(total - 1.0) > SHARE_TOL:
             raise ContractError(f"units sharing pypsa_name {pname!r}: their {PYPSA_SHARE} sum to {total!r}, not 1")
+
+
+def check_load_kind(where, kind) -> str:
+    """``kind``, refused unless it is one of ``LOAD_KINDS``."""
+    if kind not in LOAD_KINDS:
+        raise ContractError(f"{where}.{LOAD_KIND}: unknown load kind {kind!r}; allowed {list(LOAD_KINDS)}")
+    return kind
 
 
 def _flags(where, spec):
@@ -836,6 +852,7 @@ def build_campus(spec) -> Campus:
 
     unit_rows, reg_rows, island_units = [], [{"unit_id": GRID_NAME, "bus": pcc_bus, "kind": "ext_grid"}], {}
     torsional_modes, torsional_mode_sources = {}, {}
+    load_kinds = {}
     for uname, us in units.items():
         where = f"units.{uname}"
         if not isinstance(us, dict):
@@ -846,8 +863,10 @@ def build_campus(spec) -> Campus:
         required = _UNIT_FIELDS[kind]
         _fields(where, us, required,
                 ("kind", "bus", "pypsa_name", PYPSA_SHARE, "island",
-                 *((TORSIONAL_MODES_KEY,) if kind == "genset" else ())))
+                 *((TORSIONAL_MODES_KEY,) if kind == "genset" else ()), *((LOAD_KIND,) if kind == "load" else ())))
         _share(where, us)
+        if LOAD_KIND in us:
+            load_kinds[str(uname)] = check_load_kind(where, us[LOAD_KIND])
         bus = str(us.get("bus"))
         _bus_kv(where, buses, bus)
         v = {f: _tagged(where, f, us, rows) for f in required}
@@ -920,7 +939,7 @@ def build_campus(spec) -> Campus:
                   earthing_transformers=earthing_transformers, assumptions=assumptions, taps=taps,
                   tie_normally_open=tie_open, vendor_models=vendor_models,
                   series_capacitors=series_capacitors, torsional_modes=torsional_modes,
-                  torsional_mode_sources=torsional_mode_sources)
+                  torsional_mode_sources=torsional_mode_sources, load_kinds=load_kinds)
     if "plant" in pcc:
         campus.plant = _plant(campus, pcc["plant"], pcc_bus)
     return campus

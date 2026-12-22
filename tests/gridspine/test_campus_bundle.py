@@ -231,10 +231,11 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: added six files and re-recorded emt/README.md, emt/manifest.json, emt/to_be_supplied.csv and
 #: manifest.json, recomputed from this branch on base origin/master 3cf79487; moving commits 8a25f1f2 (DC 50 PR-1,
 #: emt_network), 5b04f9a6 (review fixes), be364467 (GK A (66): rated transformer basis) and eb8a03b4 (unit Q and shunt steps empty); every other entry is master's.
+#: G2 (load model by load kind) re-recorded README.md, manifest.json and model_assignment.csv and
+#: dropped dc_load_models.csv: this campus states no load kind; every .dyr, .raw and pack file is unchanged.
 MASTER_SHA256 = {
-    "dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
-    "model_assignment.csv": "0911ffde07ee24653695bc12c8c0854cde7d639356dcc4e9ccda5880e1713649",
-    "README.md": "349a68d6f445c9fa6ce06dd4d189d5c2e5a80a99c00c03ea57d21812c4d95cfa",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
+    "model_assignment.csv": "20be58bd618fea0e66da8f419bf7d33cfa8a5fc197796f078433e248ba7fb829",
+    "README.md": "09b09c12540a8b2b251298407ab4c84a2ed0d222ea0510e35c6ffbaacdb53dfa",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
     "TEST_HUB_h18.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
     "TEST_HUB_h18.raw": "e326b91847fc5ff6f943f6ccf7529ed9bf1e18a4b262b41619444047aef06ef7",
     "emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",  # DC 10: the converter control note; GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1; DC 50 PR-1: the network files
@@ -261,7 +262,7 @@ MASTER_SHA256 = {
     "emt/to_be_supplied.csv": "b79b25074b2bfb1082311371df8e452bc3830cd21c5cda67289b3c43621784d2",  # DC 50 PR-1: the network files
     "emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "manifest.json": "d2ebcc037ca75d015e76d79bde570d093fbd3370253cdda50853b41689e538d5",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
+    "manifest.json": "66f70685dbef4c35d7590df417209674b691598bc17c7d89bc3a299e50823d72",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
     "psse_v35/README.md": "b05848f4a2932fcf9531d0ffeeaacec81affa1d62557c62a0a1014b7ee273259",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
     "psse_v35/TEST_HUB_h18.con": "e646da8c52d6c573434fc702d8af4f5f03c3dba47b2430bffab220d1d8302d63",
     "psse_v35/TEST_HUB_h18.conmap.csv": "4d343381be2bcda347d5fd9044ab9e6da9eb2f229a231eda4e39b1659df3d257",
