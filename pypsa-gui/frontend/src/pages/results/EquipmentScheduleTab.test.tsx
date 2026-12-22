@@ -77,6 +77,21 @@ describe('Hand-off › Equipment schedule', () => {
     expect(screen.queryByTestId('schedule-stale')).toBeNull()
   })
 
+  it('a possible half of one connection reads as an open question, and the total says what it leaves out', async () => {
+    useUIStore.setState({ currentProject: 'dc-a' })
+    const [priced] = SCHEDULE.rows
+    const open = row({ rating: null, capex_eur: null, library_id: null, flag: 'not_judged', governing: 'Not judged: the project does not say …' })
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [priced, open] })
+    renderTab()
+    expect((await screen.findByTestId('schedule-row-1')).textContent).toContain('One connection or two: not stated')
+    expect(screen.getByTestId('schedule-row-1').textContent).toContain('Not judged: the project does not say')
+    expect(screen.getByTestId('schedule-total').textContent).toMatch(/^Capex total of the 1 priced row: €.* · Without 1 item that has no price$/)
+    cleanup()
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [priced, priced, open, open] })
+    renderTab()
+    expect((await screen.findByTestId('schedule-total')).textContent).toMatch(/ 2 priced rows: €.* · Without 2 items that have no price$/)
+  })
+
   it('says in words when the schedule is out of date', async () => {
     useUIStore.setState({ currentProject: 'dc-a' })
     api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, stale: true })

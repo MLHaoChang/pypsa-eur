@@ -7,12 +7,21 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { campusApi, type CampusState, type ComplianceRow, type InvestedComplianceRow } from '../../api/campusElectrical'
 import { useUIStore } from '../../store/uiStore'
+import { sentence } from '../series/SeriesKit'
 import { CHECK_LABEL, CONNECTION_WORDS, GENERIC_CHECK_LABEL, STATUS_TEXT } from './gridConnectionWords'
 
 const CAMPUS_STATE_KEY = (name: string) => ['campusElectrical', 'state', name] as const
 
 export function afterRunRows(state: CampusState | undefined): (ComplianceRow | InvestedComplianceRow)[] {
   return state?.results?.compliance_invested ?? state?.results?.compliance ?? []
+}
+
+const NOT_JUDGED = /^Not judged: /
+
+/** Why a check is "not checked" although it ran: gridspine starts that detail with "Not judged: ". */
+function reasonOf(r: ComplianceRow | InvestedComplianceRow): string | null {
+  const detail = 'detail_with_measures' in r ? r.detail_with_measures : r.detail
+  return r.status_with_measures === 'unknown' && NOT_JUDGED.test(detail ?? '') ? sentence(detail.replace(NOT_JUDGED, '')) : null
 }
 
 /** A pending read says nothing for the first moment, then a busy status (never "Not run yet"). */
@@ -51,10 +60,12 @@ export function AfterRunChecks({ count }: { count: { after_run: { state: string 
         <ul className="mt-1 flex flex-col gap-0.5">
           {rows.map(r => {
             const status = r.status_with_measures
+            const reason = reasonOf(r)
             return (
-              <li key={r.check} data-testid={`gr-after-run-${r.check}`} className="flex gap-2 text-[11.5px]">
+              <li key={r.check} data-testid={`gr-after-run-${r.check}`} className="flex flex-wrap gap-x-2 text-[11.5px]">
                 <span className="flex-1 text-text">{CHECK_LABEL[r.check] ?? GENERIC_CHECK_LABEL}</span>
                 <span data-status={status} className="text-muted">{STATUS_TEXT[status]}</span>
+                {reason && <span data-testid={`gr-after-run-reason-${r.check}`} className="w-full text-[11px] text-muted">{reason}</span>}
               </li>
             )
           })}

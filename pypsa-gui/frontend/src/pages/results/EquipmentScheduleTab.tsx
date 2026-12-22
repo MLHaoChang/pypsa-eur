@@ -38,6 +38,7 @@ const qtyText = (r: EquipmentScheduleRow) => (r.quantity == null ? 'Not evaluate
 function ScheduleTable({ data }: { data: EquipmentSchedule }) {
   const rows = data.rows
   const priced = rows.filter(r => r.capex_eur != null)
+  const unpriced = rows.length - priced.length
   const total = priced.reduce((s, r) => s + (r.capex_eur as number), 0)
   return (
     <>
@@ -71,8 +72,8 @@ function ScheduleTable({ data }: { data: EquipmentSchedule }) {
         </table>
       </ScheduleScroll>
       <p className="text-[11px] mt-2 tabular-nums" data-testid="schedule-total">
-        Capex total of the {priced.length} priced rows: {money(total, 'EUR')}
-        {rows.length > priced.length && <span className="text-muted"> · {rows.length - priced.length} rows not priced are left out</span>}
+        Capex total of the {priced.length} priced {priced.length === 1 ? 'row' : 'rows'}: {money(total, 'EUR')}
+        {unpriced > 0 && <span className="text-muted"> · Without {unpriced} {unpriced === 1 ? 'item that has' : 'items that have'} no price</span>}
       </p>
     </>
   )

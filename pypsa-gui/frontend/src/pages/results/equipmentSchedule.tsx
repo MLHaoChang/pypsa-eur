@@ -42,7 +42,7 @@ export const FLAG_WORDS: Record<EquipmentFlag, { warn: boolean; words: (r: Equip
   not_evaluated: { warn: false, words: () => 'Not evaluated: no fault level was computed here' },
   not_rated: { warn: false, words: () => 'Not rated: no load flow reached this cable' },
   withstand_not_evaluated: { warn: false, words: () => 'Short-circuit withstand not evaluated' },
-  not_judged: { warn: false, words: () => 'Not judged: the project does not say whether two links are one connection' },
+  not_judged: { warn: false, words: () => 'One connection or two: not stated' },
   partly_evaluated: { warn: false, words: () => 'Rated on the periods with a fault level only' },
 }
 

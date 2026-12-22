@@ -93,6 +93,8 @@ describe('CampusHarmonicFilterBlock', () => {
 describe('harmonic filter words', () => {
   it('maps known reasons and falls back to a generic sentence, never the raw text', () => {
     expect(notEvaluatedWords('not evaluated: no short-circuit level at the PoC')).toMatch(/short-circuit/)
+    expect(notEvaluatedWords('Not judged: the project does not say whether the links “a” and “b” are one connection. They join …'))
+      .toBe('two links may be one connection, and the project does not say which. State it on the links and run the study again')
     expect(notEvaluatedWords('some_engine_key=3')).toBe(FILTER_GENERIC_NOT_EVALUATED)
     expect(unknownWords('could not be checked: the project network is gone')).toBe('the project network is gone')
     expect(unknownWords('weird_key')).toBe(FILTER_GENERIC_UNKNOWN)

@@ -52,6 +52,9 @@ const isSeries = (r: HarmonicResonance): boolean => r.kind === 'series'
 
 const dotColour = (r: HarmonicResonance): string => r.verdict === 'flag' ? 'var(--color-warn)' : 'var(--color-muted)'
 
+/** Only "clear" passes: any verdict this build does not know is not a pass. */
+const chipOf = (v: HarmonicResonance['verdict']) => v === 'flag' ? 'warn' : v === 'clear' ? 'pass' : 'unknown'
+
 function ResonanceRow({ r }: { r: HarmonicResonance }) {
   const caps = capStateText(r.cap_state)
   return (
@@ -75,7 +78,7 @@ function ResonanceRow({ r }: { r: HarmonicResonance }) {
       </td>
       <td className="align-top">
         <span className="inline-flex items-center gap-1.5">
-          <VerdictChip verdict={r.verdict === 'flag' ? 'warn' : 'pass'} />
+          <VerdictChip verdict={chipOf(r.verdict)} />
           {r.assumed && <Tag tone="warn">assumed</Tag>}
         </span>
       </td>
@@ -132,6 +135,7 @@ export default function CampusHarmonicScanSection(
   const inside = scan.resonance.filter(r => r.verdict === 'flag').length
   // The chosen set's envelope drawn over the scan's: only a chosen set has one (an indicative best has none).
   const withFilter = filter && chosenRow(filter) && filter.envelope.length > 0 ? filter.envelope : null
+  const open = scan.resonance.filter(r => chipOf(r.verdict) === 'unknown').length
   const flagged = scan.resonance.filter(r => r.verdict === 'flag')
   const data = scan.envelope.map(p => ({
     ...p, z_with_ohm: withFilter?.find(q => q.h === p.h)?.z_max_ohm ?? null,
@@ -139,7 +143,7 @@ export default function CampusHarmonicScanSection(
   return (
     <PageSection title={title}
       hint={scan.resonance.length
-        ? `${scan.resonance.length} ${scan.resonance.length === 1 ? 'resonance' : 'resonances'} · ${inside} inside the clearance`
+        ? `${scan.resonance.length} ${scan.resonance.length === 1 ? 'resonance' : 'resonances'} · ${inside} inside the clearance${open ? ` · ${open} not judged` : ''}`
         : 'no resonance found'}>
       <div className="px-4 py-3 flex flex-col gap-2">
         <div data-testid="scan-legend" className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">

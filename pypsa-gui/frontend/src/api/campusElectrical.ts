@@ -495,8 +495,9 @@ export interface HarmonicResonance {
   order_set: string
   margin_h: number
   limit_h: number
-  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts. */
-  verdict: 'clear' | 'flag'
+  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts;
+   *  `not evaluated` in place of `clear` while two links may be one connection (`note` says so). */
+  verdict: 'clear' | 'flag' | 'not evaluated'
   assumed: boolean
   note: string | null
 }

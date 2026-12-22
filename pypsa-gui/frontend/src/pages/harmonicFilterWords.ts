@@ -11,6 +11,8 @@ export const FILTER_UNKNOWN_ROW = 'Indicative: the resonance is cleared, but IEE
 
 /** A status row's note ("not evaluated: …") in words; matched on the engine's stable sentence starts. */
 const NOT_EVALUATED_WORDS: ReadonlyArray<[RegExp, string]> = [
+  [/are one connection/i,
+    'two links may be one connection, and the project does not say which. State it on the links and run the study again'],
   [/IEEE 519 is unknown/i, 'IEEE 519 is unknown (no harmonic spectrum) and no resonance is flagged'],
   [/no load behind the PoC/i, 'the campus has no load at the connection point to size a filter against'],
   [/no short-circuit level/i, 'the connection point has no short-circuit level'],
