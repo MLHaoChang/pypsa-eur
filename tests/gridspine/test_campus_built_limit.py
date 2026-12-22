@@ -6,8 +6,10 @@ At or below 1 W (``P_TOL_MW``) an asset is not built: no unit in the draft, and
 no hour in service for a unit that the campus file already has.
 """
 
+import pandas as pd
 import pytest
 
+from gridspine.drivers import campus_study as cs
 from gridspine.producers.campus import campus_hourly, draft_campus
 from gridspine.schema.campus import P_TOL_MW
 from tests.gridspine.test_campus_hourly import solved_hub
@@ -96,3 +98,23 @@ def test_a_staged_unit_counts_only_in_the_periods_it_is_built_in():
     )
     status = hourly[hourly["unit_id"] == uid].groupby("period")["status"].agg(set)
     assert status.to_dict() == {2030: {0}, 2040: {1}}
+
+
+@pytest.mark.parametrize("built", [5.0, 0.0])
+def test_the_purchase_has_no_bay_for_a_unit_that_no_period_builds(tmp_path, built):
+    """The file still has the battery, PV plant and Link; the solve decides on their bays."""
+    n, spec = hub(built), draft_campus(hub(5.0)).spec
+    n.links.loc["electrolyser", ["marginal_cost"]] = 0.0
+    path = tmp_path / "network.nc"
+    n.export_to_netcdf(str(path))
+    run = tmp_path / "run"
+    cs.prepare_campus(run, spec, path)
+    cs.rank_campus(run)
+    cs.size_campus(run)
+    cs.invest_campus(run)
+    table = pd.read_csv(run / cs.INVESTMENT_CSV)
+    (bays,) = table.loc[
+        (table["need"] == "switchgear MV") & (table["purchase"] == 1), "units"
+    ]
+    # the transformer, DC load, PV plant, battery and office; the three others when built
+    assert bays == (8 if built else 5)

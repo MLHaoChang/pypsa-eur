@@ -359,6 +359,11 @@ def _installed(hourly):
     return {int(p): set(b.loc[b["status"] == 1, "unit_id"]) for p, b in hourly.groupby("period")}
 
 
+def ever_built(installed) -> set:
+    """The units of ``_installed`` that are in service in some period; another one has no equipment to buy."""
+    return set().union(*installed.values())
+
+
 def taps_dispatch(campus, rows, req, tapper):
     """One hour of the re-check (plan C15): C8's dispatch with the taps
     (``Taps.settle``), then every case solved with it, the taps set per
@@ -833,11 +838,12 @@ def _taken(c):
             *(str(x["name"]) for x in c.get("compensation") or [])}
 
 
-def _bays(c, bus):
+def _bays(c, bus, built):
+    """The connections at ``bus``, one bay each; of the units only those in ``built`` (``ever_built``)."""
     n = sum(1 for t in (c.get("transformers") or {}).values() if bus in (str(t["hv_bus"]), str(t["lv_bus"])))
     n += sum(int(cb.get("parallel", 1)) for cb in (c.get("cables") or {}).values()
              if bus in (str(cb["from_bus"]), str(cb["to_bus"])))
-    n += sum(1 for u in c["units"].values() if str(u["bus"]) == bus)
+    n += sum(1 for k, u in c["units"].items() if str(u["bus"]) == bus and k in built)
     n += sum(1 for x in c.get("compensation") or [] if str(x["bus"]) == bus)
     return n + (1 if str(c["pcc"]["bus"]) == bus else 0)
 
@@ -1228,7 +1234,7 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
     return out
 
 
-def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=None, span_source=None):
+def _investment(needs, added, spec, study, library, lib_by_id, periods, built, spans=None, span_source=None):
     """The investment table, the cost per period and the horizon's scope
     (module docstring; plan C14 for the purchases)."""
     if spans is None:
@@ -1280,7 +1286,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
             e = lib_by_id[lid]
             length = need.target.get("length_km") if kind == "cable" else None
             if kind == "switchgear":
-                n = _bays(c, need.target["bus"])
+                n = _bays(c, need.target["bus"], built)
             period = need.first_period
             if need.kind == "reactive":
                 mine = [next(names) for _ in range(n)]
@@ -1488,8 +1494,8 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                 after = need.choice.label
             history.append({"iteration": it, "need": key, "from": before, "to": after, "check": check,
                             "detail": detail})
-    investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods, spans,
-                                            span_source)
+    investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods,
+                                            ever_built(installed), spans, span_source)
     final = with_measures(as_is, compliance)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
