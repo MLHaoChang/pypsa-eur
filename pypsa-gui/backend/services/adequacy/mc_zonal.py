@@ -553,7 +553,8 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
 
 # ── WP3: the grid surplus as the COPT screening sees it ──────────────────
 
-def _grid_surfaces(units, xs, periods, *, high=False, steps=None) -> list[tuple[np.ndarray, np.ndarray]]:
+def _grid_surfaces(units, xs, periods, *, high=False, steps=None,
+                   netted=None) -> list[tuple[np.ndarray, np.ndarray]]:
     """
     Per hour ``(P[C_h < x_h], E[max(x_h − C_h, 0)])`` for the fleet
     ``units``, once per threshold array in ``xs`` — the COPT surface's own
@@ -568,7 +569,8 @@ def _grid_surfaces(units, xs, periods, *, high=False, steps=None) -> list[tuple[
     E4-01: where a fleet is too varied for an exact table, its sizes are
     rounded DOWN (``FleetTables.low``): less surplus to import, more shortfall.
     ``high`` reads the sizes rounded up, the favourable end; the rounding steps
-    used are appended to ``steps``.
+    used are appended to ``steps``, the units netted at expectation to
+    ``netted``.
     """
     from services.adequacy.activity import block_capacity
     from services.adequacy.copt import (
@@ -602,6 +604,8 @@ def _grid_surfaces(units, xs, periods, *, high=False, steps=None) -> list[tuple[
                 u, capacity_mw=cap, capacity_series=None, profile=prof))
         hb = end - start
         split = split_fleet(block_units)
+        if netted is not None:
+            netted.extend(split.netted)
         shift = (netted_expectation(split.netted, hb)
                  + deterministic_output(split.deterministic, hb))
         tables = FleetTables(split.table, MAX_SUMS // max(len(blocks), 1))

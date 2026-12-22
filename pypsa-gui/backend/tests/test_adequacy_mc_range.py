@@ -1,0 +1,146 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-04: the Monte Carlo's range when a shortfall is rare or was never drawn.
+
+The true values come from hand sums or from enumeration, never from the module.
+"""
+
+import dataclasses
+import types
+
+import numpy as np
+import pytest
+
+from services.adequacy import mc as M
+from services.adequacy import mc_range as RG
+from services.adequacy.copt import CoptUnit
+
+YEAR = 8760
+
+
+def _inputs(units, load, *, storage=(), step=None, weight=1.0, periods=None, **kw):
+    load = np.asarray(load, dtype=float)
+    k = len(load)
+    return M.MCInputs(
+        units=tuple(CoptUnit(n, c, q, mttr_hours=r) for n, c, q, r in units),
+        residual=load, weights=np.full(k, float(weight)),
+        periods=periods or (("ALL", 0, k),), storage=tuple(storage), nyears=1.0,
+        step_h=None if step is None else np.full(k, float(step)), **kw,
+    )  # fmt: skip
+
+
+def _case_a():
+    load = np.full(YEAR, 50.0)
+    load[1000:1400] = 100.0
+    return _inputs([("sure", 60.0, 0.0, 50.0), ("feeder", 60.0, 0.0012, 500.0)], load)
+
+
+def _case_b():
+    return _inputs(
+        [("a", 100.0, 0.0057, 500.0), ("b", 100.0, 0.0057, 500.0)], np.full(YEAR, 100.0)
+    )
+
+
+@pytest.mark.parametrize(
+    "inputs, hours, energy",
+    [
+        (_case_a(), 0.48, 0.48 * 40),
+        (_case_b(), 0.0057**2 * YEAR, 0.0057**2 * YEAR * 100),
+    ],
+)
+def test_the_table_knows_an_outage_no_draw_shows(inputs, hours, energy):
+    got = RG.storeless_table(inputs)
+    assert got.ends["ALL"][0] == pytest.approx((hours, hours))
+    assert got.ends["ALL"][1] == pytest.approx((energy, energy))
+    # No draw short, no storage: the upper end is the true value, not 0.
+    none = np.zeros(500)
+    assert RG.table_upper(hours, none, none) == pytest.approx(hours)
+
+
+def test_the_table_reads_weights_steps_and_periods():
+    # Short whenever the unit is out: q of the weighted hours of each period.
+    load = np.full(10, 5.0)
+    inp = _inputs(
+        [("u", 5.0, 0.1, 20.0)], load, step=3.0, weight=7.0,
+        periods=(("P1", 0, 4), ("P2", 4, 10)),
+    )  # fmt: skip
+    got = RG.storeless_table(inp)
+    assert got.ends["P1"][0] == pytest.approx((0.1 * 28,) * 2)
+    assert got.ends["P2"][0] == pytest.approx((0.1 * 42,) * 2)
+    assert got.ends["P2"][1] == pytest.approx((0.1 * 42 * 5,) * 2)
+
+
+def test_a_rounded_table_gives_both_ends(monkeypatch):
+    from services.adequacy import copt
+
+    sizes = [3.3, 5.7, 8.9, 11.1, 2.3]
+    inp = _inputs([(f"u{i}", c, 0.1, 50.0) for i, c in enumerate(sizes)], [20.0] * 10)
+    exact = RG.storeless_table(inp).ends["ALL"][0]
+    assert exact[0] == exact[1]
+    monkeypatch.setattr(copt, "MAX_SUMS", 12)
+    lo, hi = RG.storeless_table(inp).ends["ALL"][0]
+    assert lo < exact[0] < hi
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"pockets": (M.PocketSpec("P", (("f", 0.1, 10.0),), np.zeros(10)),)},
+        {"common_cause": (types.SimpleNamespace(name="ev", q=0.1, mttr_hours=5.0, members=(0,)),)},
+        {"planned_out": ((0, np.ones(10, dtype=bool)),)},
+    ],
+)  # fmt: skip
+def test_no_table_for_what_it_cannot_describe(extra):
+    inp = _inputs([("u", 5.0, 0.1, 20.0)], [5.0] * 10)
+    assert RG.storeless_table(inp) is not None
+    assert RG.storeless_table(dataclasses.replace(inp, **extra)) is None
+
+
+def test_no_table_where_units_enter_at_their_expected_output():
+    many = [
+        CoptUnit(f"w{i}", 5.0, 0.1, mttr_hours=20.0, profile=np.linspace(0.1, 1, 10))
+        for i in range(30)
+    ]
+    inp = _inputs([("u", 5.0, 0.1, 20.0)], [5.0] * 10)
+    assert RG.storeless_table(dataclasses.replace(inp, units=tuple(many))) is None
+
+
+@pytest.mark.parametrize("step", [None, 3.0])
+def test_the_spread_covers_the_draws_own(step):
+    inp = _inputs(
+        [("a", 6.0, 0.1, 30.0), ("b", 6.0, 0.05, 80.0)], np.tile([5.0, 9.0], 250),
+        step=step, weight=2.0,
+    )  # fmt: skip
+    table = RG.storeless_table(inp)
+    draws = M.simulate(inp, draws=2000, seed=3)
+    for got, sd, (lo, _hi) in zip(draws, table.sd["ALL"], table.ends["ALL"]):
+        assert got.std() < sd < 4 * got.std()
+        assert not RG.table_mismatch((lo, lo), sd, got)
+        # Another fleet: its mean is well off.
+        assert RG.table_mismatch((1.4 * lo, 1.4 * lo), sd, got)
+        assert RG.table_mismatch((0.5 * lo, 0.6 * lo), sd, got)
+
+
+def test_one_or_no_rare_event_is_not_a_mismatch():
+    table = RG.storeless_table(_case_b())
+    sd, ends = table.sd["ALL"][0], table.ends["ALL"][0]
+    z = np.zeros(500)
+    assert not RG.table_mismatch(ends, sd, z)
+    for i in range(4):
+        z[i] = 900.0
+        assert not RG.table_mismatch(ends, sd, z)
+
+
+def test_a_draw_that_loses_more_with_storage_is_refused():
+    with pytest.raises(RuntimeError, match="fault in the program"):
+        RG.table_upper(1.0, np.array([2.0, 0.0]), np.array([1.0, 0.0]))
+
+
+def test_the_split_cannot_fall_below_its_floor():
+    # -ln(0.0125) = 4.382 events of the whole year over 100,000 draws.
+    none = np.zeros(500)
+    floor = RG.split_floor(YEAR, 100_000)
+    assert floor == pytest.approx(4.382 * YEAR / 100_000, rel=1e-3)
+    many = np.zeros(100_000)
+    assert RG.split_upper(none, none, many, many, YEAR) == pytest.approx(floor)
