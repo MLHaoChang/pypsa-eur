@@ -632,6 +632,24 @@ def out_of_service(row) -> float:
     return down / (HOURS_PER_YEAR + down)
 
 
+def _interval_chance(x) -> float:
+    """
+    ``1 - (1 - exp(-x)) / x``, the average chance over a test interval ``T``
+    with ``x = uT``.
+    """
+    if x < 0.5:  # the closed form cancels here: x/2! - x^2/3! + x^3/4! - ...
+        return -math.fsum((-x) ** n / math.factorial(n + 1) for n in range(1, 16))
+    return 1.0 + math.expm1(-x) / x
+
+
+def _interval_product(chance) -> float:
+    """The ``x`` at which ``_interval_chance`` is ``chance``, for a small one."""
+    x = 2 * chance
+    for _ in range(20):
+        x *= chance / _interval_chance(x)
+    return x
+
+
 def failure_on_demand(row) -> Chance:
     """
     The chance that the switch, in service, does not operate on demand. The
@@ -650,12 +668,10 @@ def failure_on_demand(row) -> Chance:
         return Chance(0.0, "no_unnoticed_failures")
     if row["test_interval_years"] is None:
         return Chance(
-            ASSUMED_FAILURE_ON_DEMAND, "assumed", 2 * ASSUMED_FAILURE_ON_DEMAND / u
+            ASSUMED_FAILURE_ON_DEMAND,
+            "assumed",
+            _interval_product(ASSUMED_FAILURE_ON_DEMAND) / u,
         )
-    x = u * row["test_interval_years"]["value"]
-    if x < 0.5:  # the closed form cancels here: x/2! - x^2/3! + x^3/4! - ...
-        return Chance(
-            -math.fsum((-x) ** n / math.factorial(n + 1) for n in range(1, 16)),
-            "test_interval",
-        )
-    return Chance(1.0 + math.expm1(-x) / x, "test_interval")
+    return Chance(
+        _interval_chance(u * row["test_interval_years"]["value"]), "test_interval"
+    )

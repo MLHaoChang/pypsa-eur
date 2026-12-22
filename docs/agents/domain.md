@@ -18,7 +18,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 ├── pypsa-gui/
 │   ├── CONTEXT.md                     ← the GUI glossary
 │   └── docs/adr/                      ← GUI decisions
-└── gridspine/                         ← no glossary yet
+└── gridspine/GLOSSARY.md              ← the engine glossary
 ```
 
 ## Use the glossary's vocabulary

@@ -988,3 +988,13 @@ def test_an_assumption_unit_writes_mm_squared(tmp_path):
     out = es.build(_run(tmp_path))
     units = [a["unit"] for a in out["assumptions"] if isinstance(a.get("unit"), str)]
     assert any("mm²" in u for u in units) and not any("mm2" in u for u in units)
+
+
+def test_the_schedule_refuses_a_campus_with_switches(tmp_path):
+    run = _run(tmp_path)
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    tie = {"kind": "tie", "from_bus": "MV1", "to_bus": "MV2", "normal_position": "open"}
+    spec["campus"]["switches"] = {"TIE": tie}
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    with pytest.raises(cs.ContractError, match="switches are not supported here yet"):
+        es.build(run)

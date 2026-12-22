@@ -769,12 +769,13 @@ def test_only_failures_that_stay_unnoticed_count_on_demand_and_all_count_for_rep
 
 def test_without_an_interval_the_chance_is_one_in_a_hundred_and_names_the_interval_it_stands_for():
     p = S.failure_on_demand(rated(failure_rate_per_year=0.01))
-    assert (p.value, p.how) == (
-        0.01,
-        "assumed",
-    ) and p.stands_for_years == pytest.approx(2.0)
-    p = S.failure_on_demand(rated(failure_rate_per_year=0.01, monitored_share=0.5))
-    assert p.stands_for_years == pytest.approx(4.0)
+    assert (p.value, p.how) == (0.01, "assumed")
+    assert p.stands_for_years == pytest.approx(2.013445, abs=1e-6)
+    assert _exact(0.01 * p.stands_for_years) == pytest.approx(0.01, rel=1e-13)
+    half = S.failure_on_demand(rated(failure_rate_per_year=0.01, monitored_share=0.5))
+    assert half.stands_for_years == pytest.approx(2 * p.stands_for_years, rel=1e-14)
+    again = rated(failure_rate_per_year=0.01, test_interval_years=p.stands_for_years)
+    assert S.failure_on_demand(again).value == pytest.approx(0.01, rel=1e-13)
     assert S.failure_on_demand(one(transfer())).value == 0.01
 
 

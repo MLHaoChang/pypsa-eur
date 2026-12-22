@@ -74,6 +74,7 @@ import pandas as pd
 from gridspine.ranking.select import _top_k_spread
 from gridspine.schema.campus import validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_switches
 
 BASE_CRITERIA = (
     ("max_import_mw", "import_mw"),
@@ -98,7 +99,9 @@ _GFM = frozenset({"gfm_droop", "gfm_vsm"})
 
 def _downstream(campus_spec):
     """``{group name: set of buses cut off from the PCC by removing it}``,
-    for every transformer group whose removal cuts something off."""
+    for every transformer group whose removal cuts something off. It reads no
+    switch, so a campus with switches is refused."""
+    refuse_switches(campus_spec, __name__)
     c = campus_spec["campus"]
     pcc = str(c["pcc"]["bus"])
     buses = {pcc, *map(str, c.get("buses") or {})}

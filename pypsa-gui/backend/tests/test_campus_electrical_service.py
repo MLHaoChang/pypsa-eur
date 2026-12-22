@@ -135,6 +135,50 @@ def test_drafting_again_does_not_overwrite_edits_unless_asked(hub):
     assert ce.draft(hub, overwrite=True)["campus_yaml"]
 
 
+def _with_blocks(hub, **blocks):
+    """The hub's campus file with ``blocks`` added by hand; returns the file and its text."""
+    spec = yaml.safe_load(ce.draft(hub, overwrite=True)["campus_yaml"])
+    spec["campus"].update(blocks)
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    return path, path.read_text()
+
+
+SWITCHES = {"BC-20": {"kind": "bus_coupler", "from_bus": "A", "to_bus": "B", "normal_position": "open"}}
+INTERLOCKS = {"IL": {"members": ["T1", "T2"], "max_closed": 1}}
+
+
+@pytest.mark.parametrize("blocks, named", [
+    ({"switches": SWITCHES}, "switches"), ({"interlocks": INTERLOCKS}, "interlocks"),
+    ({"switches": SWITCHES, "interlocks": INTERLOCKS}, "switches and interlocks")])
+@pytest.mark.parametrize("draft", [ce.draft, ce.planned_draft])
+def test_drafting_again_never_drops_switches_or_interlocks(hub, blocks, named, draft):
+    path, text = _with_blocks(hub, **blocks)
+    with pytest.raises(HTTPException) as exc:
+        draft(hub, overwrite=True)
+    assert exc.value.status_code == 422
+    assert f"The campus file has {named}, which a new draft would delete" in exc.value.detail
+    assert path.read_text() == text
+
+
+@pytest.mark.parametrize("text", ["campus: {switches: null, interlocks: {}}", "campus: [", "- a", "", "campus: null"])
+def test_a_file_without_switches_or_that_cannot_be_read_is_still_replaced(hub, text):
+    path, _ = _with_blocks(hub)
+    path.write_text(text)
+    assert ce.draft(hub, overwrite=True)["campus_yaml"] == path.read_text()
+
+
+def test_a_campus_with_switches_is_not_saved_and_not_run(hub):
+    path, text = _with_blocks(hub, switches=SWITCHES)
+    for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
+        with pytest.raises(HTTPException) as exc:
+            action()
+        assert exc.value.status_code == 422 and "switches are not supported here yet" in str(exc.value.detail)
+    assert path.read_text() == text
+    assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
+    assert ce.get_state(hub)["campus_yaml"] == text
+
+
 def test_a_saved_campus_is_validated_and_a_bad_one_is_refused_with_the_field(hub):
     spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
     spec["campus"]["pcc"]["sk_min_mva"]["value"] = 1e9
