@@ -13,13 +13,63 @@ a stop raises ``parallel.Stopped`` before anything is returned, so a caller
 that writes its files afterwards writes none.
 """
 
-import math
+import copy
 from collections.abc import Callable, Hashable, Iterable, Mapping
 from dataclasses import dataclass
+
+import pandas as pd
 
 from gridspine.static import parallel
 
 Hour = tuple[int, int]  # (period, hour)
+
+
+#: The mark of a check that judged every hour. Each check writes it as
+#: ``hours_rule`` into its own result file, so that a result from before reads
+#: as out of date on its own, whatever other checks of the study were run since.
+HOURS_RULE = "every-hour-1"
+
+
+def judged_every_hour(summary: Mapping) -> bool:
+    """Whether the check that wrote ``summary`` judged every hour."""
+    return summary.get("hours_rule") == HOURS_RULE
+
+
+def _whole(hours) -> list[Hour]:
+    """``hours`` as pairs of ``int``; refused where one is not a whole number."""
+    hours = [tuple(h) for h in hours]
+    out = []
+    for p, h in hours:
+        if any(isinstance(x, str) or pd.isna(x) or int(x) != x for x in (p, h)):
+            raise ValueError(f"(period, hour) must be whole numbers, got {(p, h)!r}")
+        out.append((int(p), int(h)))
+    return out
+
+
+def _rows_of_hours(table) -> dict[Hour, tuple]:
+    """
+    ``{hour: its rows, each cell as its exact text}``. Refused where a row
+    could be lost or compared without all it holds.
+    """
+    if (
+        table.index.nlevels > 1
+        or table.index.name
+        or table.index.dtype.kind not in "iu"
+    ):
+        raise ValueError(
+            "the table's index holds data that would not be compared; reset it into columns"
+        )
+    rest = table.drop(columns=["period", "hour"])
+    for c in rest.select_dtypes(object):
+        if not rest[c].map(pd.api.types.is_scalar).all():
+            raise ValueError(
+                f"column {c!r} holds lists or arrays, which are not compared"
+            )
+    cells = [rest.iloc[:, k].map(repr) for k in range(rest.shape[1])]
+    out: dict[Hour, tuple] = {}
+    for hour, *row in zip(_whole(zip(table["period"], table["hour"])), *cells):
+        out[hour] = (*out.get(hour, ()), tuple(row))
+    return out
 
 
 def alike_hours(hours: Iterable[Hour], tables, *marks) -> dict[Hour, Hour]:
@@ -34,15 +84,9 @@ def alike_hours(hours: Iterable[Hour], tables, *marks) -> dict[Hour, Hour]:
     reads anything else of the hour goes without this and runs every hour,
     and a check that uses it has a test that changes each thing it reads.
     """
-    rows = []
-    for table in tables:
-        rest = [c for c in table.columns if c not in ("period", "hour")]
-        rows.append(
-            {
-                (int(p), int(h)): g[rest].to_csv(index=False)
-                for (p, h), g in table.groupby(["period", "hour"])
-            }
-        )
+    hours = _whole(hours)
+    marks = [m if m is None else frozenset(_whole(m)) for m in marks]
+    rows = [_rows_of_hours(t) for t in tables]
     first: dict[Hashable, Hour] = {}
     return {
         h: first.setdefault(
@@ -68,11 +112,11 @@ def judge_hours(
     ``hours`` and the same at any ``n_workers``. ``judge`` and ``context``
     must be module-level functions, their arguments and results picklable
     (``parallel.ordered_map``). Hours that are ``alike`` (``alike_hours``) are
-    run once and share the one result, so a text or row that names its hour
-    must be written per hour afterwards. ``progress(done, total)`` counts the
+    run once and each gets a copy of the one result, so a text or row that
+    names its hour must be written per hour afterwards. ``progress(done, total)`` counts the
     hours that are run.
     """
-    hours = [(int(p), int(h)) for p, h in hours]
+    hours = _whole(hours)
     if alike is None:
         alike = {h: h for h in hours}
     run = list(dict.fromkeys(alike[h] for h in hours))
@@ -86,7 +130,9 @@ def judge_hours(
         progress=progress,
     )
     ran = dict(zip(run, ran))
-    return {h: ran[alike[h]] for h in hours}
+    if should_stop is not None and should_stop():  # asked while the last hours ran
+        raise parallel.Stopped
+    return {h: ran[h] if h in ran else copy.deepcopy(ran[alike[h]]) for h in hours}
 
 
 @dataclass(frozen=True)
@@ -122,9 +168,7 @@ def summarise(
     values the first hour is the worst one.
     """
     values = {h: value(r) for h, r in results.items()}
-    judged = {
-        h: float(v) for h, v in values.items() if v is not None and not math.isnan(v)
-    }
+    judged = {h: float(v) for h, v in values.items() if not pd.isna(v)}
     at = worst(judged, key=judged.__getitem__) if judged else None
     return HoursFound(
         hours=len(values),
