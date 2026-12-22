@@ -1296,6 +1296,52 @@ def test_the_fuel_of_a_staged_plan_is_counted_per_period(built, lifetime):
     }
 
 
+def _solve_two_periods(*tanks):
+    """A staged project's own solve with the island rows: 5/3 MW critical in 2030 (100 MWh of fuel), 5 MW in
+    2035 (300 MWh). Returns the fuel facts and the tanks' sizes."""
+    n, config = _fuelled(*tanks)
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots]))
+    n.investment_periods = [2030, 2035]
+    crit = [5.0 / 3.0 if period == 2030 else 5.0 for period, _ in n.snapshots]
+    n.loads_t.p_set["crit"] = pd.Series(crit, n.snapshots)
+    status, condition = n.optimize(
+        solver_name="highs",
+        multi_investment_periods=True,
+        extra_functionality=I.island_extra_functionality(config),
+    )
+    assert (status, condition) == ("ok", "optimal")
+    return n._island_facts["fuel"], n.stores.e_nom_opt.round(4).tolist()
+
+
+def test_each_period_of_a_staged_solve_needs_the_fuel_of_its_own_peak():
+    fuel, _ = _solve_two_periods(
+        {"e_nom": 100.0, "build_year": 2030}, {"e_nom": 200.0, "build_year": 2035}
+    )
+    assert I.fuel_shortfall({"fuel": fuel}) is None
+    assert fuel["buses"]["fuel"]["status"] == "pass"
+
+
+def test_a_staged_solve_sizes_each_tank_for_the_period_it_serves():
+    """The early tank costs more: it holds the 100 MWh of 2030, and the late one the rest of 2035's 300."""
+    sized = {"e_nom_extendable": True}
+    fuel, sizes = _solve_two_periods(
+        {**sized, "build_year": 2030, "capital_cost": 1.0},
+        {**sized, "build_year": 2035, "capital_cost": 0.5},
+    )
+    assert sizes == pytest.approx([100.0, 200.0], abs=1e-3)
+    assert fuel["buses"]["fuel"]["need_mwh"] == pytest.approx(300.0)
+
+
+def test_a_tank_to_size_in_one_period_outranks_a_fixed_one_in_another():
+    """A fixed tank covers 2030 and is gone in 2035, where the solve sizes the tank."""
+    fuel, _ = _solve_two_periods(
+        {"e_nom": 100.0, "build_year": 2030, "lifetime": 5},
+        {"e_nom_extendable": True, "build_year": 2035, "capital_cost": 0.5},
+    )
+    assert fuel["buses"]["fuel"]["status"] == "row"
+    assert fuel["buses"]["fuel"]["need_mwh"] == pytest.approx(300.0)
+
+
 def test_a_critical_load_of_zero_checked_nothing():
     """The load is there and asks for nothing: ``critical_loads`` is not empty, the study held 0 MW."""
     out = I.island_study(_hub(load=5.0, crit=0.0), _seamless(_units()))

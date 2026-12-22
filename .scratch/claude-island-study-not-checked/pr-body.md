@@ -18,7 +18,8 @@
   "Solved" reads the saved objective and the dispatch, because a saved network drops a tank whose solved size is 0.
 - Report, Word report, workbook, Guided Control tile and the Island & ride-through table say "Not checked" with the reason and leave the cost empty. Guided's Dynamics stage is not done when no scenario was checked (M5).
 - Staged projects: `GET /island` carries `study_refusal`; the Expert run button is disabled with the sentence beside it; the run answers 422 with `error_kind: island_study_multi_period_unsupported` in the same sentence. A study stored before the project was staged no longer shows its cost.
-- Follow-up filed (M6): `.scratch/claude-island-study-not-checked/issues/01-island-study-of-a-fixed-plan-runs-the-survival-check.md`.
+- In a staged project's own solve, the fuel need of each period is that period's own critical peak. Before, a tank of 2030 had to hold the load of 2035.
+- Follow-ups filed in `.scratch/claude-island-study-not-checked/issues/`: 01, the study of a fixed plan runs the survival check (M6); 02, a critical load that is switched off still counts in the island limits (same on master).
 
 ### Before and after, every shipped template with an island sidecar
 

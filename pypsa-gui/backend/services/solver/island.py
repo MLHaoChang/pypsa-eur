@@ -2172,7 +2172,6 @@ def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
                 "reason": "the gensets have no fuel bus" if running else NO_GENSETS}
     if hours is None:
         return {"status": "not requested", "unchecked": []}
-    peak = (_dense(n, "Load", "p_set", sns, critical).sum(axis=1).max() if critical else 0.0)
     # ``unchecked``: the gensets whose fuel is in no tank of the model. Always written: a stored study
     # without it does not say.
     out = {"status": "row", "buses": {}, "unchecked": [g for g in running if g not in fed]}
@@ -2183,8 +2182,10 @@ def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
         if bus not in out["buses"] or rank(entry) > rank(out["buses"][bus]):
             out["buses"][bus] = entry
 
-    for period, _ in _periods(sns):
+    for period, sns_p in _periods(sns):
         tag = "" if period is None else f"-{period}"
+        # The period's own peak: a tank that is there in 2030 need not hold the load of 2035.
+        peak = _dense(n, "Load", "p_set", sns_p, critical).sum(axis=1).max() if critical else 0.0
         fed_p = [g for g in fed if g in in_service[period]]
         for bus in sorted({n.links.at[g, "bus0"] for g in fed_p}):
             eta = min(float(n.links.at[g, "efficiency"]) for g in fed_p if n.links.at[g, "bus0"] == bus)
