@@ -42,14 +42,14 @@ Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for
 | 06 | [PSS/E and PowerFactory hour cases lose the study's reactive dispatch](issues/06-exported-hour-loses-the-reactive-dispatch.md) | M | ready-for-agent |
 | 07 | [The PowerFactory export drops machine and earthing data without saying so](issues/07-powerfactory-export-loses-machine-and-earthing-data.md) | M | ready-for-agent |
 | 08 | [A reliability study still reads current after a re-solve changes the capacities](issues/08-reliability-study-survives-a-re-solve.md) | M | ready-for-agent |
-| 09 | [The grid-compliance pack prints an out-of-date study without saying so](issues/09-compliance-pack-prints-out-of-date-tables.md) | S | ready-for-agent |
+| 09 | [The grid-compliance pack prints an out-of-date study without saying so](issues/09-compliance-pack-prints-out-of-date-tables.md) | S | done |
 | 10 | [The planning study drops batteries and process links, and never checks the balance](issues/10-planning-study-drops-batteries-and-process-links.md) | S | ready-for-agent |
 | 11 | [AC power flow ignores the chosen slack bus and uses the unexpanded transformer](issues/11-ac-power-flow-ignores-the-chosen-slack-bus.md) | S | ready-for-agent |
 | 12 | [The campus draft drops or revives elements without listing them](issues/12-campus-draft-drops-elements-silently.md) | M | ready-for-agent |
 | 13 | [A 60 Hz import becomes a 50 Hz campus](issues/13-a-60-hz-import-becomes-a-50-hz-campus.md) | S | ready-for-agent |
 | 14 | [The PSS/E file has fixed source impedances and rounds short lines badly](issues/14-raw-source-impedance-and-short-lines.md) | S | ready-for-agent |
 | 15 | [The link-outage sweep skips links the solver sized](issues/15-link-outage-sweep-skips-solver-sized-links.md) | S | ready-for-agent |
-| 16 | [Four panels do not say that the flow behind them is out of date](issues/16-out-of-date-flow-not-shown-by-four-readers.md) | S | ready-for-agent |
+| 16 | [Four panels do not say that the flow behind them is out of date](issues/16-out-of-date-flow-not-shown-by-four-readers.md) | S | done |
 | 17 | [Later checks and exports use the campus from before reinforcement](issues/17-later-checks-use-the-campus-before-reinforcement.md) | S (label) / L (rerun) | needs-triage |
 | 18 | [A genset fleet is several units in one check and one machine in the others](issues/18-genset-fleet-counted-differently.md) | M | needs-triage |
 | 19 | [The stated rated power factor does not set the campus MVA](issues/19-rated-power-factor-ignored-by-the-campus.md) | S | ready-for-agent |
@@ -58,6 +58,7 @@ Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for
 | 22 | [Island checks take minutes for a day and do not finish for a week](issues/22-island-checks-do-not-scale-to-a-week.md) | M | needs-triage |
 | 23 | [The planning study accepts a real project's grid](issues/23-planning-study-accepts-a-real-grid.md) | L | needs-triage |
 | 24 | [Grid findings return to the expansion plan](issues/24-grid-findings-return-to-the-expansion-plan.md) | L | needs-triage |
+| 25 | [A solver-settings edit leaves the results without an out-of-date label](issues/25-solver-settings-edit-leaves-results-unlabelled.md) | M | needs-triage |
 
 **Build order.** 01 first, since 08 and part of 16 depend on it. Then 02 with 03, 10 with 11, 09, 12 with 19, 13 and 15. 06, 07 and 14 wait for open PRs #3038 and #3039, which change the same packs. 04 is ready; its callers in DC 27 and DC 32 need coordinating. 05 is with another session.
 

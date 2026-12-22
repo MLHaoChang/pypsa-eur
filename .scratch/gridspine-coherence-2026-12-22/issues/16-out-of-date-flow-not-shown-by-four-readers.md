@@ -3,7 +3,7 @@
 
 # 16 Four panels do not say that the flow behind them is out of date
 
-Status: ready-for-agent
+Status: done
 Size: S
 Review: GK B + UX
 Source: GridSpine coherence review 2026-12-22, master f11b1555
@@ -18,7 +18,7 @@ After a value edit the energization timeline and cooling plant say `fresh`, beca
 
 Use the flow's own verdict in the first three, and include `_grid_code_changed` in the fourth.
 
-- [ ] Each reader says out of date after the edit, and not after an unrelated one
+- [x] Each reader says out of date after the edit, and not after an unrelated one
 
 ## Files
 

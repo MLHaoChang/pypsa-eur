@@ -3,7 +3,7 @@
 
 # 09 The grid-compliance pack prints an out-of-date study without saying so
 
-Status: ready-for-agent
+Status: done
 Size: S
 Review: GK A + GK B
 Source: GridSpine coherence review 2026-12-22, master f11b1555
@@ -18,8 +18,8 @@ After the campus file and network changed, the study read stale, but the pack li
 
 Give the sources an `out_of_date` state and print it in the caption and the manifest.
 
-- [ ] Stale GC-07 and GC-08 sources are marked in the document and the manifest
-- [ ] A fresh pack is unchanged
+- [x] Stale GC-07 and GC-08 sources are marked in the document and the manifest
+- [x] A fresh pack is unchanged
 
 ## Files
 

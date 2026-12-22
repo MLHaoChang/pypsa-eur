@@ -131,7 +131,7 @@ describe('the fixture is the server shape (U1)', () => {
       for (const it of d.data) expect(keys(it)).toEqual(keys(ITEM))
       for (const c of d.comments) expect(keys(c)).toEqual(keys(COMMENT))
       for (const f of [d.freeze, ...d.submissions]) if (f) expect(keys(f)).toEqual(keys(FREEZE))
-      for (const f of d.feeds) expect(keys(f)).toEqual(['available', 'label', 'package', 'state'])
+      for (const f of d.feeds) expect(keys(f)).toEqual(['available', 'label', 'package', 'state', 'withheld'])
       for (const p of d.packs) expect(keys(p)).toEqual(['digest', 'version'])
     }
     for (const { detail } of Object.values(FIX.errors)) {
@@ -297,15 +297,21 @@ describe('GridComplianceSection', () => {
     expect(screen.getByText(`Not in yet: ${pending.label}.`)).toBeTruthy()
   })
 
-  it('says which feeds are out of date and what to do', async () => {
+  it.each([
+    [null, 'Out of date, and marked so in a report pack', 'Run the campus study again.'],
+    ['judge_again', 'Out of date, and left out of a report pack',
+      'The pack these results were judged against has changed. Judge the results again.'],
+    ['new_run', 'Out of date, and left out of a report pack',
+      'The pack these results were judged against can no longer be used. Run the campus study again, then run the new pack and upload its results.'],
+  ] as const)('says what an out-of-date feed (%s) means for a pack and what to do', async (withheld, lead, rest) => {
     const user = userEvent.setup()
     const s = state()
     const feeds = s.deliverables.find(d => d.code === '15')!.feeds
-    feeds[0].state = 'out_of_date'
+    Object.assign(feeds[0], { state: 'out_of_date', withheld })
     api.state.mockResolvedValue(s)
     renderSection()
     await openRow(user, '15')
-    expect(screen.getByText(`Out of date, and marked so in a report pack: ${feeds[0].label}. Run the campus study again.`)).toBeTruthy()
+    expect(screen.getAllByText(/^Out of date, and/).map(e => e.textContent)).toEqual([`${lead}: ${feeds[0].label}. ${rest}`])
     expect(screen.queryByText(/Could not be read/)).toBeNull()
     expect(screen.getByText(`Not in yet: ${feeds[1].label}.`)).toBeTruthy()
   })

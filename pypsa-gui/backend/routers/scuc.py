@@ -6,10 +6,13 @@ serves the run `results._results_run` picks: live, its solve's kept copy when th
 finished study's. The pick, the read and the verdict run inside one `ctx_read` (a 409 ``network_busy`` while a
 gated write runs), and it answers 409 ``solver_in_flight`` while a solve runs.
 
-`X-Results-State` is ``out_of_date`` on an earlier run's result and ``unknown`` on one whose inputs no solve
-recorded. An out-of-date run no reader can serve (no kept copy, or its dispatch was cleared) answers
-``{title, on, out_of_date}`` with no figures and no header: a 200 with the header tells the screens the last
-run's figures are being served.
+The body says ``out_of_date: true`` on every answer of an earlier run, and only there. `X-Results-State` stays
+what the other readers send for that run: the middleware's ``out_of_date`` on a kept copy, ``unknown`` here on a
+run whose inputs no solve recorded, and nothing on a live run whose solver settings changed since, because one
+such header turns on the results band for the whole project (GridSpine coherence 25).
+
+A record with no readable run behind it never gives its figures: after an edit (no kept copy, or its dispatch
+was cleared) it answers ``{title, on, out_of_date}``; when nothing tells whether it was edited, ``on`` is False.
 """
 
 from __future__ import annotations
@@ -18,7 +21,9 @@ from fastapi import APIRouter, HTTPException, Response
 
 router = APIRouter()
 
-_HEADER = {"out_of_date": "out_of_date", "not_compared": "unknown"}
+NO_RUN = (
+    "The last run left no results to read. Run again to see which losses it covers."
+)
 
 
 @router.get("/scuc")
@@ -44,13 +49,19 @@ def get_scuc(response: Response) -> dict:
     def read(n):
         run = R._results_run()
         out = scuc_view.read(n if run is None else run.network)
-        # The kept copy's header is the middleware's (`results_source_middleware`), and a study's run is current.
-        if not out["on"] or (run is not None and run.source != "live"):
+        if not out["on"]:
             return out, None
-        state = run_state(ctx)
-        if run is None and state == "out_of_date":
-            return {"title": out["title"], "on": True, "out_of_date": True}, None
-        return out, _HEADER.get(state)
+        if run is None:
+            # The other readers' own answer says whether an edit is why no run stands behind the record.
+            edited = R._not_solved().headers.get("X-Results-State") == "out_of_date"
+            if edited or run_state(ctx) == "out_of_date":
+                return {"title": out["title"], "on": True, "out_of_date": True}, None
+            return {"title": out["title"], "on": False, "message": NO_RUN}, None
+        # A finished study's run is current. A kept copy is served only for a run whose inputs changed.
+        state = {"live": run_state(ctx), "snapshot": "out_of_date"}.get(run.source)
+        if state == "out_of_date":
+            out["out_of_date"] = True
+        return out, "unknown" if state == "not_compared" else None
 
     out, state = ctx_read(ctx, read)
     if state is not None:

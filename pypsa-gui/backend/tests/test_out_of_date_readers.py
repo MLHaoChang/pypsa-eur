@@ -104,6 +104,21 @@ def test_a_dispatch_reader_carries_the_flows_verdict(client, solved_dc, url):
     assert state() == "fresh"
 
 
+def test_the_verdict_is_of_the_context_it_is_given(
+    client, solved_dc, session_ctx, monkeypatch
+):
+    """The routes hand `run_state` the context their figures come from; it never falls back to the active one."""
+    from services import dc_energization_timeline as T
+    from services.provenance_graph import runs
+
+    seen, real = [], runs.read_runs
+    monkeypatch.setattr(runs, "read_runs", lambda *a: seen.append(a) or real(*a))
+    ctx = session_ctx(client)
+    assert T.run_state(ctx) == "fresh"
+    assert T.run_state(None) == "not_compared"
+    assert seen == [(ctx,)]
+
+
 @pytest.mark.parametrize(
     "reader", ["dc_energization_timeline", "dc_cooling_plant"], ids=str
 )
@@ -166,10 +181,12 @@ def _scuc(client):
 def test_the_loss_of_a_unit_record_is_labelled(client, solved_scuc):
     fresh = _scuc(client)
     assert fresh[0]["on"] is True and fresh[0]["losses"] and fresh[1] is None
+    assert "out_of_date" not in fresh[0]
     _finance_edit(client)
     assert _scuc(client) == fresh
     _bulk(client, "Load", "l", p_set=150.0)
-    assert _scuc(client) == (fresh[0], "out_of_date")  # the kept copy's own record
+    # the kept copy's own record, with the other readers' header
+    assert _scuc(client) == ({**fresh[0], "out_of_date": True}, "out_of_date")
     assert client.get("/api/results/generators").status_code == 200
     _bulk(client, "Load", "l", p_set=100.0)
     assert _scuc(client) == fresh
@@ -206,6 +223,79 @@ def test_a_loss_of_a_unit_record_no_solve_recorded_is_unknown(client, solved_scu
         solved_scuc.network.meta.pop(key)
     body, state = _scuc(client)
     assert body["losses"] and state == "unknown"
+
+
+def test_an_uncompared_loss_of_a_unit_record_is_withheld_once_edited(
+    client, solved_scuc
+):
+    """No fingerprint, so the flow says "uncompared" after the edit too; the other readers answer 204."""
+    for key in (
+        "assistant_solve_input_fingerprint",
+        "assistant_solve_exact_input_fingerprint",
+    ):
+        solved_scuc.network.meta.pop(key)
+    _bulk(client, "Load", "l", p_set=150.0)
+    r = client.get("/api/results/generators")
+    assert (r.status_code, r.headers["X-Results-State"]) == (204, "out_of_date")
+    assert _scuc(client) == (
+        {"title": "Cover the loss of a unit", "on": True, "out_of_date": True},
+        None,
+    )
+
+
+def test_the_loss_of_a_unit_record_of_a_failed_solve_has_no_figures(
+    client, solved_scuc
+):
+    _bulk(client, "Load", "l", p_set=5000.0)
+    assert client.post("/api/simulation/run", json={}).status_code < 300
+    for _ in range(600):
+        status = client.get("/api/simulation/status").json()
+        if status["status"] not in ("running", "solving", "queued"):
+            break
+        time.sleep(0.1)
+    assert status["condition"] != "optimal", status
+    solved_scuc.network.meta["scuc"] = SCUC  # the failed solve's own record
+    assert client.get("/api/results/generators").status_code == 204
+    assert _scuc(client) == (
+        {"title": "Cover the loss of a unit", "on": True, "out_of_date": True},
+        None,
+    )
+
+
+def test_a_loss_of_a_unit_record_with_no_run_and_no_verdict_has_no_figures(
+    client, solved_scuc
+):
+    """No fingerprint and a cleared dispatch: nothing tells whether it was edited, and nothing is served."""
+    for key in (
+        "assistant_solve_input_fingerprint",
+        "assistant_solve_exact_input_fingerprint",
+    ):
+        solved_scuc.network.meta.pop(key)
+    r = client.post("/api/network/loads", json={"name": "l2", "bus": "b", "p_set": 5.0})
+    assert r.status_code < 300, r.text
+    assert client.get("/api/results/generators").status_code == 204
+    body, state = _scuc(client)
+    assert (body["on"], state) == (False, None)
+    assert "losses" not in body and "no results to read" in body["message"]
+
+
+def test_a_solver_settings_edit_labels_the_loss_of_a_unit_record(client, solved_scuc):
+    """The other readers serve the live run with no header yet (coherence 25), and one header turns on the band
+    for the whole project: the body alone says it. The setting put back reads current."""
+
+    def put(voll):
+        r = client.put("/api/simulation/solver_config", json={"voll": voll})
+        assert r.status_code == 200, r.text
+
+    fresh = _scuc(client)
+    assert fresh[0]["losses"] and fresh[1] is None
+    before = client.get("/api/simulation/solver_config").json()["voll"]
+    put(before + 1.0)
+    r = client.get("/api/results/generators")
+    assert r.status_code == 200 and "X-Results-State" not in r.headers
+    assert _scuc(client) == ({**fresh[0], "out_of_date": True}, None)
+    put(before)
+    assert _scuc(client) == fresh
 
 
 def test_a_run_without_a_loss_of_a_unit_record_is_not_labelled(client, solved_scuc):
@@ -376,24 +466,39 @@ def test_the_tracker_shows_an_out_of_date_source(campus_run):
     assert (feed()["state"], feed()["available"]) == ("present", True)
     _edit_campus(campus_run)
     assert (feed()["state"], feed()["available"]) == ("out_of_date", False)
+    assert feed()["withheld"] is None  # its tables are in the pack, marked
 
 
+@pytest.mark.parametrize("cause", [cj.JUDGE_AGAIN, cj.NEW_RUN])
 @pytest.mark.parametrize("campus_moved_too", [False, True])
 def test_a_judgment_of_another_pack_is_out_of_date_and_not_printed(
-    judged_run, campus_moved_too
+    judged_run, campus_moved_too, cause
 ):
     project, run = judged_run
-    side = run / cj.JUDGMENT_SOURCE_FILE
-    side.write_text(json.dumps({**json.loads(side.read_text()), "bundle": "gone"}))
+    if cause == cj.NEW_RUN:
+        side = run / cj.JUDGMENT_SOURCE_FILE
+        side.write_text(json.dumps({**json.loads(side.read_text()), "bundle": "gone"}))
+    else:
+        path = cj._judgment_files(run)[0]
+        judgment = json.loads(path.read_text())
+        judgment["header"]["data_hash"] = "another pack"
+        path.write_text(json.dumps(judgment))
     if campus_moved_too:
         _edit_campus(project)
     assert sources.read(project, "GC-07") == ("out_of_date", None)
+    feeds = [f for d in tracker.state(project)["deliverables"] for f in d["feeds"]]
+    assert next(f["withheld"] for f in feeds if f["package"] == "GC-07") == cause
     state, text, tables = _pack(project, "GC-07")
     assert state == "out_of_date" and not tables
     label = cat.PACKAGE_LABELS["GC-07"]
     section = _results_section(text)
     assert f"{label[:1].upper()}{label[1:]}. {judgment_source.WITHHELD}" in section
     assert f"The {label} is not in yet." not in section
+    if cause == cj.JUDGE_AGAIN and not campus_moved_too:  # the advice clears it
+        cj.judge(
+            project, json.loads((run / cj.JUDGMENT_SOURCE_FILE).read_text())["bundle"]
+        )
+        assert sources.read(project, "GC-07")[0] == "present"
 
 
 @pytest.mark.parametrize("package", ["GC-07", "GC-08"])
@@ -415,9 +520,6 @@ def test_a_missing_file_reads_unavailable_never_present(
                 p, [Table(table_id="t", columns=["a"], rows=[], caption="c")]
             ),
         )
-    else:
-        real = cj.stored(project)
-        monkeypatch.setattr(cj, "stored", lambda p: real)
     assert sources.read(project, package)[0] == "present"
     d = ce.campus_dir(project)
     {

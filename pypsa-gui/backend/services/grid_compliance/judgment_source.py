@@ -69,16 +69,18 @@ def _row(case_id, r: dict) -> list[str]:
 
 def gc07_tables(project) -> list[Table] | OutOfDate | None:
     """The case summary and the judged rows of the stored judgment; None when
-    the latest campus run has none. An unreadable judgment
+    the latest campus run has none. An unreadable judgment, or one whose run lost its manifest,
     raises, so the tracker shows the source as unavailable, never present."""
     from services import campus_judgment
     from services.grid_compliance.ssti_source import _text
 
     got = campus_judgment.stored(project)
     if got is None:
+        if campus_judgment.judgment_without_run(project):
+            raise ValueError("the judged campus run has no manifest")
         return None
     if got["stale"]:
-        return OutOfDate(WITHHELD, None)
+        return OutOfDate(WITHHELD, None, campus_judgment.remedy(project, got))
     cases = got["judgment"]["cases"]
     n = campus_judgment.counts(cases)
     caption = (

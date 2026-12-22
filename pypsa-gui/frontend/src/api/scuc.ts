@@ -19,7 +19,7 @@ export interface ScucPayload {
   /** False when the last solve did not cover the loss of a unit. */
   on: boolean
   message?: string
-  /** True when the last run is out of date and no reader can serve its figures: none are sent. */
+  /** True on every answer of an earlier run, with that run's figures or, when no reader can serve them, with none. */
   out_of_date?: boolean
   response_min?: number
   /** `kind` is a plain noun: Unit, Battery or Grid link. */

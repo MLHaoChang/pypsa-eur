@@ -25,20 +25,23 @@ log = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class OutOfDate:
     """A provider's answer for an earlier run: why it is out of date, in one sentence, and its tables as that
-    run wrote them (None: withheld)."""
+    run wrote them (None: withheld). ``withheld`` says what brings withheld tables back
+    (``campus_judgment.JUDGE_AGAIN`` or ``NEW_RUN``)."""
 
     reason: str
     tables: list[Table] | None
+    withheld: str | None = None
 
 
 @dataclass(frozen=True)
 class Source:
     """One package's source: ``state`` (present, pending, out_of_date or unavailable), its tables and, out of
-    date, the reason."""
+    date, the reason and, for withheld tables, what brings them back."""
 
     state: str
     tables: list[Table] | None = None
     reason: str = ""
+    withheld: str | None = None
 
 
 Provider = Callable[[object], "list[Table] | OutOfDate | None"]
@@ -76,13 +79,13 @@ def judged_against_run(project, tables: list[Table]) -> list[Table] | OutOfDate:
     return OutOfDate(" ".join(reasons), tables)
 
 
-def _gc08(project) -> list[Table] | None:
+def _gc08(project) -> list[Table] | OutOfDate | None:
     from services.grid_compliance.ssti_source import gc08_tables
 
     return gc08_tables(project)
 
 
-def _gc07(project) -> list[Table] | None:
+def _gc07(project) -> list[Table] | OutOfDate | None:
     from services.grid_compliance.judgment_source import gc07_tables
 
     return gc07_tables(project)
@@ -111,7 +114,7 @@ def load(project, package: str) -> Source:
         t.model_copy(update={"caption": f"{got.reason} {t.caption}"})
         for t in got.tables
     ]
-    return Source("out_of_date", tables or None, got.reason)
+    return Source("out_of_date", tables or None, got.reason, got.withheld)
 
 
 def read(project, package: str) -> tuple[str, list[Table] | None]:

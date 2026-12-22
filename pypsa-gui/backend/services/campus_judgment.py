@@ -360,27 +360,46 @@ def judge(project, bundle: str) -> dict:
     return _read_back(project, bundle, None)
 
 
-def _is_stale(project, run: Path, judgment: dict, bundle) -> bool:
-    """True when the judgment no longer matches the pack it names: the bundle is
-    gone, or its manifest's ``data_hash`` or contract version (or, for a rated
-    pack, the run's campus data hash) differ from the judgment's."""
+#: What brings a judgment that no longer matches its pack back: judging the pack again, or, with the pack gone,
+#: unreadable or built from other campus data, a new campus run, which writes new packs.
+JUDGE_AGAIN = "judge_again"
+NEW_RUN = "new_run"
+
+
+def _stale_cause(project, run: Path, judgment: dict, bundle) -> str | None:
+    """None while the judgment matches the pack it names, else ``JUDGE_AGAIN`` or ``NEW_RUN``. It does not match
+    when the bundle is gone, or its manifest's ``data_hash`` or contract version (or, for a rated pack, the
+    run's campus data hash) differ from the judgment's."""
     header = judgment.get("header")
     if not isinstance(bundle, str) or not isinstance(header, dict):
-        return True
+        return JUDGE_AGAIN
     try:
         manifest = _gp.read_manifest(_pack_dir(project, bundle))
-        if (manifest["data_hash"], manifest["contract_version"]) != (
-            header.get("data_hash"),
-            header.get("contract_version"),
-        ):
-            return True
+        pack = (manifest["data_hash"], manifest["contract_version"])
         if "campus_data_hash" in header and header[
             "campus_data_hash"
         ] != _rb.run_data_hash(run):
-            return True
+            return NEW_RUN
     except (HTTPException, ContractError, OSError, ValueError, KeyError, TypeError):
-        return True
-    return False
+        return NEW_RUN
+    if pack != (header.get("data_hash"), header.get("contract_version")):
+        return JUDGE_AGAIN
+    return None
+
+
+def _is_stale(project, run: Path, judgment: dict, bundle) -> bool:
+    """True when the judgment no longer matches the pack it names (``_stale_cause``)."""
+    return _stale_cause(project, run, judgment, bundle) is not None
+
+
+def remedy(project, got: dict) -> str:
+    """What brings the stale judgment ``got`` (``stored``) back: ``JUDGE_AGAIN`` or ``NEW_RUN``."""
+    return (
+        _stale_cause(
+            project, _run_dir(project), got["judgment"], got["source"].get("bundle")
+        )
+        or JUDGE_AGAIN
+    )
 
 
 def counts(cases: list) -> dict:
@@ -396,6 +415,17 @@ def counts(cases: list) -> dict:
                 for c in cases
             ]
         }
+    )
+
+
+def judgment_without_run(project) -> bool:
+    """Whether a judgment is stored for a run whose manifest is missing (``stored`` reads None there)."""
+    if _rb is None:
+        return False
+    run = _run_dir(project)
+    return (
+        _judgment_files(run)[0].is_file()
+        and not (run / ce.cs.CAMPUS_MANIFEST).is_file()
     )
 
 

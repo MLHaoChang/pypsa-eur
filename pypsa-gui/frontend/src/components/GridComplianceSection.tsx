@@ -244,6 +244,15 @@ function useRefresh(name: string) {
   return () => qc.invalidateQueries({ queryKey: GRID_COMPLIANCE_KEY(name) })
 }
 
+/** One line per answer to an out-of-date feed: marked in a pack, or left out and what brings it back. */
+const OUT_OF_DATE_LINES: { withheld: Deliverable['feeds'][number]['withheld']; lead: string; rest: string }[] = [
+  { withheld: null, lead: 'Out of date, and marked so in a report pack', rest: 'Run the campus study again.' },
+  { withheld: 'judge_again', lead: 'Out of date, and left out of a report pack',
+    rest: 'The pack these results were judged against has changed. Judge the results again.' },
+  { withheld: 'new_run', lead: 'Out of date, and left out of a report pack',
+    rest: 'The pack these results were judged against can no longer be used. Run the campus study again, then run the new pack and upload its results.' },
+]
+
 function Detail({ name, d, statuses, hasCampusInput }: {
   name: string; d: Deliverable; statuses: GcStatus[]; hasCampusInput: boolean
 }) {
@@ -329,11 +338,10 @@ function Detail({ name, d, statuses, hasCampusInput }: {
         {pending.length > 0 && (
           <p className="text-muted">Not in yet: {pending.map(f => f.label).join('; ')}.</p>
         )}
-        {outOfDate.length > 0 && (
-          <p className="text-warn">
-            Out of date, and marked so in a report pack: {outOfDate.map(f => f.label).join('; ')}. Run the campus study again.
-          </p>
-        )}
+        {OUT_OF_DATE_LINES.map(({ withheld, lead, rest }) => {
+          const feeds = outOfDate.filter(f => f.withheld === withheld)
+          return feeds.length > 0 && <p key={lead + rest} className="text-warn">{lead}: {feeds.map(f => f.label).join('; ')}. {rest}</p>
+        })}
         {unavailable.length > 0 && (
           <p className="text-warn">Could not be read: {unavailable.map(f => f.label).join('; ')}.</p>
         )}
