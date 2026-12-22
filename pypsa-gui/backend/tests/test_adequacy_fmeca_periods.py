@@ -759,6 +759,7 @@ def test_the_results_workbook_note_lists_every_period(monkeypatch):
     assert len(table.frame) == len(p["rows"])
     assert F.period_words(p) in note
     assert all(line in note for line in F.period_lines(p))
+    assert F.period_lines(payload(flat())) == []
     run.network = flat()
     assert "nvestment period" not in V._fmeca(run, {}, contextlib.nullcontext)[1]
 
