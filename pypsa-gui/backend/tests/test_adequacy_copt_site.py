@@ -277,6 +277,20 @@ def test_a_rounded_import_is_said(link, grid, grid_load, step, efficiency):
         "down, so the shortfall can be too high."])  # fmt: skip
 
 
+def test_the_study_says_the_same_beside_its_screening():
+    """The rounding step too, which is known only after the exact total."""
+    from models.energy_hub import ImportOverlaySpec
+    from services.adequacy import eh_stages
+
+    n = _site(DIESELS, link=(12.5, 1.0, 0.02), supply=[(30.0, 0.04)], grid_load=5.0)
+    study = eh_stages.freeze_fixed_plan(
+        n, None, PyPSAService.get_lock(), overlay=ImportOverlaySpec()
+    )
+    said = study.copt_scope["statements"]
+    assert "import_rounded" in [s["id"] for s in said]
+    assert said == _copt(n)["scope"]["statements"]
+
+
 @pytest.mark.parametrize("more", [0, 1, 2])
 @pytest.mark.parametrize("marked", [True, False])
 def test_at_most_five_links_are_named(more, marked):
@@ -680,6 +694,21 @@ def test_the_report_says_the_feeder_warning_beside_the_figure():
     hub = _copt(T.BUILDERS["eh_h2_hub"]())
     rows = {r["id"]: r for r in _sections(lambda k: hub if k == "copt" else None)}
     assert rows["copt"]["caveat"].startswith("screening only")
+
+
+def test_the_report_says_once_what_the_screening_counts():
+    from services.adequacy.study_report import _disclosures
+
+    said = [{"id": i, "text": t} for i, t in [("link_counted", "A."), ("storage", "B.")]]
+    ok = {"id": "copt", "status": "ok", "payload": {"scope": {"statements": said}}}
+
+    def lines(**row):
+        out = _disclosures([{**ok, **row}])
+        return [t for t in out if t.startswith("COPT screening: ")]
+
+    assert lines() == ["COPT screening: A."]
+    assert lines(status="no_data") == []
+    assert lines(payload={}) == []
 
 
 def test_only_an_import_link_between_supply_and_the_site_looks_like_the_grid():
