@@ -951,8 +951,10 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
                      "common-cause share beta adds 43.8 \u00d7 beta h/yr: beta 0.05 adds about "
                      "2.2 h/yr, above a 2 h/yr goal. If the two feeders share a route or a "
                      "switchboard, set their share in Common-cause groups in Results."},
-            {"item": "discount rate", "value": f"{DISCOUNT_RATE:.0%} nominal",
-             "source": "assumed", "note": "the solve discounts each period's costs at it"},
+            {"item": "discount rate", "value": f"{DISCOUNT_RATE:.0%} nominal, 4.90 % real after 2 % inflation",
+             "source": "assumed",
+             "note": "costs are in constant money, so the solve annuitises investments and discounts "
+                     "each period's costs at the real rate"},
             {"item": "PoC and feeder losses", "value": "efficiency 1.0 on grid_import and "
                                                        "critical_feeder and critical_feeder_2 (N-1)",
              "source": "assumed",

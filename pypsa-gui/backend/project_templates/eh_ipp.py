@@ -508,7 +508,7 @@ def _ledger(planning=None) -> list[dict]:
          "source": "assumed",
          "note": f"a nominal, post-tax case in base-year money ({year}), escalated from that year. "
                  f"The defaults pack's {PACK_VERSION} discount rate (7 %) is real and pre-tax, "
-                 "so it is not this WACC; the optimisation's discount rate is the WACC (K0)"},
+                 "so it is not this WACC; the optimisation uses the WACC, made real with the case's inflation (K0)"},
         {"item": "tax", "value": f"German corporate tax (pack eu_de), Hebesatz {HEBESATZ_PCT:g} %",
          "source": "assumed",
          "note": f"the Hebesatz depends on the municipality; the battery's depreciation class "

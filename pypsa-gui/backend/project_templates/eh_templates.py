@@ -1978,9 +1978,11 @@ def _dc_staged_meta(plan: _DcPlan, load_spec=None) -> dict:
             for y in years],
         "period_years": {str(y): n for y, n in p.period_years.items()},
         "ledger": [
-            {"item": "discount rate", "value": "7 % nominal (the solver settings' discount_rate)",
+            {"item": "discount rate", "value": "7 % nominal, 4.90 % real after 2 % inflation (the "
+                                                       "solver settings' discount_rate and inflation_rate)",
              "source": "assumed",
-             "note": "the solve discounts each period's costs at it (auto_discount_periods)"},
+             "note": "costs are in constant money, so the solve annuitises investments and discounts "
+                     "each period's costs at the real rate (auto_discount_periods)"},
             {"item": "PUE", "value": "1.3 design figure",
              "source": "assumed",
              "note": "metadata: cooling is the single-year template's profile scaled with the IT "
@@ -2250,10 +2252,10 @@ TEMPLATE_META: dict[str, dict] = {
             {"item": "island rows", "value": "off (island_constraints false)",
              "source": "assumed",
              "note": "the plan is not sized to island; turn them on to plan for islanding. "
-                     "Measured on this template (live solves, 2026-10-15): the solve's "
-                     "objective goes from 7.0 M to 8.8 M EUR at 1 h sustained (26 MW of new "
-                     "battery), 11.4 M at 4 h (42 MW) and 28.9 M at 24 h (170 MW), and the grid "
-                     "import falls from about 93 MW to 2-10 MW (owner: island data on, rows "
+                     "Measured on this template (live solves at the real rate, 2026-12-22): "
+                     "the solve's objective goes from 7.8 M to 11.9 M EUR at 1 h sustained "
+                     "(44 MW of new battery), 12.5 M at 4 h (46 MW) and 26.0 M at 24 h (171 MW), "
+                     "and the grid import falls to 3-10 MW (owner: island data on, rows "
                      "off, the user opts in)"},
         ],
         "provenance": PROVENANCE,
