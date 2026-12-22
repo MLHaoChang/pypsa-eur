@@ -250,7 +250,11 @@ def offered_on_disk(base_dir) -> list[str] | None:
     path = pathlib.Path(base_dir) / "network.nc"
     if not path.exists():
         return None
-    return offered(pypsa.Network(str(path)))
+    from services.pypsa_service import PyPSAService
+
+    with PyPSAService.get_netcdf_io_lock():
+        n = pypsa.Network(str(path))
+    return offered(n)
 
 
 # ── classes and the hold ──────────────────────────────────────────────────
@@ -644,6 +648,7 @@ def classes_row(project_dir) -> tuple[dict | None, str | None]:
     import pypsa
 
     from harness.guards import fingerprint
+    from services.pypsa_service import PyPSAService
 
     path = pathlib.Path(project_dir) / "network.nc"
     try:
@@ -654,7 +659,8 @@ def classes_row(project_dir) -> tuple[dict | None, str | None]:
     value = _CLASSES_CACHE.get(key)
     if value is None:
         try:
-            n = pypsa.Network(str(path))
+            with PyPSAService.get_netcdf_io_lock():
+                n = pypsa.Network(str(path))
         except Exception as exc:  # noqa: BLE001 - named, never read as fresh
             return None, f"the mix fork's saved network cannot be read: {exc}"
         value = fingerprint(class_assignment(n))
