@@ -543,6 +543,19 @@ def test_a_headroom_cut_takes_current_from_i3a_s_unit_rows(monkeypatch):
     assert r["current"] == 10.0 and r["required"] == 11.0 and "no I3a unit rows" not in r["note"]   # GEN1's and BESS1's 5 MW
 
 
+def test_an_event_that_never_settles_is_run_to_its_longest_once_not_at_every_doubling():
+    """``settled_run`` has already taken it to 600 s; 20, 40, ... 320 s would each go there again."""
+    ran = []
+
+    def run(us, t):
+        ran.append(t)
+        t = np.linspace(0.0, F.EVENT_T_MAX, 601)
+        return F.Trace(t, np.sin(t / 50.0), {}, {}, None, 0.0)
+
+    F._settle_run(run, [], 20.0)
+    assert ran == [20.0]
+
+
 def test_settle_run_reports_the_horizon_it_ran_when_it_never_settles():
     # a ramp never settles: five runs at 10, 20, 40, 80 and 160 s, and the trace and the horizon are the last run's
     calls = []
