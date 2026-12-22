@@ -283,6 +283,6 @@ def test_readiness_counts_the_solves_the_study_makes():
     assert ready["dtc"]["stress_cases"] == [D.GRID_LOSS, *LINKS] and ready["dtc"]["planning_cases"] == [D.GRID_LOSS]
     said = {r["stage"]: r["solves"] for r in ready["stages"]}
     assert (said["dtc_stress"], said["dtc_planning"]) == (3, 1)
-    n.remove("Link", LINKS)
+    n.remove("Link", list(n.links.index))
     ready = eh_readiness(n, default_weak_flexible_pack(), budget_solves=30, stages=stages, voll=500.0)
     assert ready["dtc"]["stress_cases"] == [] and ready["dtc"]["reason"]
