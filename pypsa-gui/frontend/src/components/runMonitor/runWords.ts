@@ -76,7 +76,7 @@ export const FACT_WORDS: Record<string, string> = {
   'ic.returns': 'The investment case reports its NPV and IRR',
   // Study harness 12b: the microgrid's island facts.
   'mg.island.survival': 'The island check finds the plan rides through losing the grid tie',
-  'mg.island.critical_served': 'The critical load is served in each islanding contingency the study solves',
+  'mg.island.critical_served': 'The critical load is served with every grid connection lost at once',
   'mg.island.frequency': 'The island keeps its frequency in every island hour the campus run judges',
   'mg.tie.open': 'The grid tie is open when the site runs as an island',
   'mg.critical.tagged': 'The critical load is marked in the model',

@@ -688,8 +688,9 @@ kind refuses (GK B (46) M2). The data-centre record is unchanged (M1).
   - `mg.island.survival`: `survives` or `fails` (shortfalls in `detail`),
     current only at the live edit counter and sidecar digest (B4).
   - `mg.island.critical_served` (MWh): the critical load's unserved energy
-    over the islanding contingencies of the EH study's `dtc_stress` stage,
-    from the run's own current EH record (B6: its revision; the stress reads
+    with every grid connection lost at once (the `grid_loss` row of the EH
+    study's `dtc_stress` stage; the rows that lose one connection of several
+    are never read), from the run's own current EH record (B6: its revision; the stress reads
     no island sidecar).
   - `mg.island.frequency` (h): the island hours the run's own campus run
     fails the frequency judge in, each (period, hour) once and named, not
@@ -710,10 +711,11 @@ archetype `off_grid` the template card's.
   (the off_grid pack does not run it by default), then `mg_island_survival`.
 - **K (G1).** The EH block's `contingency_solves` makes `run_eh.freeze`
   count the islanding contingencies K on the project's network
-  (`run_eh.islanding`, as the study derives them), freeze them as the args'
+  (`run_eh.islanding`, the names of `dtc.islanding_cases`: the whole grid
+  connection, then each connection alone when there are several), freeze them as the args'
   `dtc_config` (so the digest binds them) and set `budget_solves = 2 + K`,
   never capped down: too few solves left refuses the freeze. The step's
-  `card` and the granted envelope's text show K and the links. `admit`
+  `card` and the granted envelope's text show K and what is lost in each. `admit`
   derives them again before any reservation; a different set stops the run
   with `eh_contingencies`.
 - **Budget (G1, G2).** `run_profiles.mg_budget(K)`: one pass is the solve,
