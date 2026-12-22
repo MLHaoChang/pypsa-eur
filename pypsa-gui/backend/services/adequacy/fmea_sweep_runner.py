@@ -218,7 +218,7 @@ class FmecaRefusal(ValueError):
 # What the About sheet says about the sweep cross-reference.
 SWEEP_REFERENCE_WORDS = {
     "current": "the last sweep describes the current network",
-    "other_solve": "the last sweep measured a different run of this network, so its figures are not shown",
+    "other_solve": "the last sweep was run on an earlier state of the network, so its figures are not shown",
     "stale": "the network was edited since the last sweep, so its figures are not shown",
     "unknown": "it cannot be told whether the last sweep describes the current network, "
                "so its figures are not shown",

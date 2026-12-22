@@ -107,7 +107,17 @@ try {
       if (s?.status !== 'running') return `${s?.status} ${s?.error ?? ''}`
     }
   }, PROJECT))
-  if (!process.env.AFTER_EDIT_ONLY) await views(auth, 'after-study')
+  // SWEEP=1: a contingency sweep of the study's solve, whose rows the edit below sets aside.
+  if (process.env.SWEEP) console.log('sweep', await page.evaluate(async () => {
+    const client = (await import('/src/api/client.ts')).default
+    await client.post('/results/fmea_sweep')
+    for (;;) {
+      await new Promise(r => setTimeout(r, 2000))
+      const s = (await client.get('/results/fmea_sweep')).data
+      if (s?.status !== 'running') return `${s?.status} ${s?.error ?? ''} ${s?.solve_source}`
+    }
+  }))
+  else if (!process.env.AFTER_EDIT_ONLY) await views(auth, 'after-study')
   console.log('edit', await page.evaluate(async () => {
     const client = (await import('/src/api/client.ts')).default
     const { networkApi } = await import('/src/api/network.ts')
@@ -118,8 +128,19 @@ try {
       .catch(e => { throw new Error(JSON.stringify(e.response?.data)) })
     return (await client.get('/results/fmeca')).data.left_out
   }))
-  await views(auth, 'after-edit')
-  await views(auth, 'after-edit-several', { several: true })
+  if (process.env.SWEEP) {
+    for (const scheme of ['light', 'dark']) for (const mode of ['expert', 'guided']) {
+      const c = await context(auth, scheme, mode)
+      await tab(c.page, 'fmea')
+      await c.page.getByTestId('fmea-sweep-set-aside').waitFor()
+      await c.page.evaluate(() => { document.querySelector('[data-testid="fmea-sweep-set-aside"]').closest('header').dataset.testid = 'fmea-head' })
+      await shot(c.page, 'fmea-head', `sweep-set-aside-${mode}-${scheme}`)
+      await c.ctx.close()
+    }
+  } else {
+    await views(auth, 'after-edit')
+    await views(auth, 'after-edit-several', { several: true })
+  }
   await ctx.close()
 } finally { await browser.close() }
 console.log('problems', problems)

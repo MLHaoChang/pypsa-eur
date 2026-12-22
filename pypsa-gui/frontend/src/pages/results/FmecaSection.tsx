@@ -86,7 +86,7 @@ export const roleWords = (role: string) => ROLE_WORDS[role] ?? 'Other equipment'
 
 const SWEEP_MISSING: Record<FmecaPayload['sweep_reference'], string> = {
   current: 'Not switched off in the sweep',
-  other_solve: 'Sweep of another run',
+  other_solve: 'Sweep of an earlier state',
   stale: 'Sweep out of date',
   unknown: 'Sweep date unknown',
   none: 'No contingency sweep run',

@@ -152,8 +152,8 @@ ROWS_MISSING = (
 )
 #: What the current rows leave out when the last contingency sweep measured another solve (below).
 SWEEP_SET_ASIDE = (
-    "The last contingency sweep measured a different run of this network, so its rows are left out "
-    "here. Run the sweep again to include them."
+    "The last check of equipment failures (the contingency sweep) was run on an earlier state of this "
+    "network, so its rows are left out here. Run it again to include them."
 )
 LIVE = "live"
 

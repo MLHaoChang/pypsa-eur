@@ -790,6 +790,17 @@ def test_another_studys_sweep_does_not_stand_in_for_this_ones_rows(
     assert study_solve.SWEEP_SET_ASIDE in text
 
 
+def test_a_running_sweep_of_another_solve_still_shows_as_running(client, after_study):
+    """The tab polls and offers its stop button on ``sweep_status``; a running sweep has no rows yet."""
+    after_study.solver_state["fmea_sweep"] = {
+        "status": "running",
+        "rows": [],
+        "solve_source": "live",
+    }
+    tab = _get(client, "/api/results/fmea_modes").json()
+    assert tab["sweep_status"] == "running" and "sweep_set_aside" not in tab
+
+
 # ── the stock template, solved ──────────────────────────────────────────────
 
 
@@ -828,5 +839,7 @@ def test_a_real_study_reads_one_solve_everywhere(
     sweep = _poll(client, "/api/results/fmea_sweep")
     assert sweep["status"] == "done", sweep.get("error")
     mine = {x["id"]: x["delta_eue_mwh"] for x in sweep["rows"]}
-    theirs = {m["mode_id"]: m["delta_eue_mwh"] for m in tab if m["failure_class"] == "B"}
+    theirs = {
+        m["mode_id"]: m["delta_eue_mwh"] for m in tab if m["failure_class"] == "B"
+    }
     assert theirs and mine == pytest.approx(theirs)
