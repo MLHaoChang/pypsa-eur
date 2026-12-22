@@ -317,8 +317,8 @@ def hard_uc() -> pypsa.Network:
     return one_bus((1,) * UC_HOURS, rng.uniform(20, 140, UC_HOURS), gens)
 
 
-def failed_on_the_limit(state):
-    assert (state['status'], state['condition']) == ('failed', 'time_limit'), state
+def failed_on_the_limit(state, condition='time_limit'):
+    assert (state['status'], state['condition']) == ('failed', condition), state
     assert state['objective'] is None
     assert state['failure']['category'] == 'time_limit'
     assert any('without a feasible solution' in line for line in log_lines())
@@ -376,7 +376,8 @@ def test_a_limit_stop_without_an_incumbent_fails_at_every_call_site(seam, solver
     else:
         solver_stops('__call__', incumbent=False)
         solve = seam(_analytic_network(), **MULTI, solve_strategy='myopic')
-    failed_on_the_limit(solve())
+    # A myopic run also names the period that stopped (E8-10).
+    failed_on_the_limit(solve(), 'time_limit: period 2030' if call_site == 'myopic' else 'time_limit')
     if call_site == 'sclopf':
         assert any('SCLOPF' in line for line in log_lines())
     if call_site == 'myopic':

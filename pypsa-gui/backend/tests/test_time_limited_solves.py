@@ -157,9 +157,11 @@ def test_a_stopped_loop_round_is_neither_sampled_nor_an_answer(
     for row in out["iterations"]:
         assert row.get("mc") is None and row.get("cost_eur") is None, row
     assert word in str(out["iterations"][0]), out["iterations"]
-    # A larger budget can't help when no solve finished: the verdict names the limit.
+    # A larger budget can't help when no solve finished: the verdict names the limit in plain words.
     assert "No solve in this search gave a plan" in out["verdict"], out["verdict"]
-    assert word in out["verdict"] and "Raise max_solves" not in out["verdict"], out["verdict"]
+    says = {"time_limit": "hit the time limit", "terminated_by_limit": "stopped at a solver limit"}[word]
+    assert says in out["verdict"] and word not in out["verdict"], out["verdict"]
+    assert "Raise max_solves" not in out["verdict"], out["verdict"]
     assert "limit in the solver settings" in out["verdict"], out["verdict"]
 
 
@@ -262,15 +264,43 @@ def test_a_really_stopped_lp_fails_on_each_path(reset_backend, path):
 @pytest.mark.parametrize("path, which, named", [
     ("rolling", 2, "window 2"),
     ("operational", 3, "window 2"),
-    ("myopic_sized", 2, "2040"),
-    ("myopic_fixed", 2, "2040"),
+    ("myopic_sized", 2, "period 2040"),
+    ("myopic_fixed", 2, "period 2040"),
 ])
 def test_one_stopped_lp_solve_fails_the_run_and_is_named(reset_backend, stop_solve, path, which, named):
     stop_solve(which)
     _, status, condition, state, lines = _solve_path(reset_backend, path)
     assert status == "warning" and "time_limit" in condition, (status, condition)
     _nothing_published(state)
-    assert named in condition or any(named in x and "time_limit" in x for x in lines), (condition, lines)
+    assert named in condition, (condition, lines)
+
+
+def _short() -> pypsa.Network:
+    """`_flat` with less capacity than the load, so an hour sheds at the price
+    of unserved energy, and a carrier the CO2 limit counts."""
+    n = _flat()
+    n.generators.loc["dear", "p_nom"] = 20.0
+    n.carriers.loc["gas", "co2_emissions"] = 0.2
+    return n
+
+
+@pytest.mark.parametrize("stops", [False, True])
+def test_a_stopped_lp_publishes_no_shedding_and_no_co2_price(reset_backend, stop_solve, stops):
+    """The solve is real, so the slack generators and the CO2 row carry values:
+    the control publishes them, the stopped twin may not."""
+    from tests.test_fixed_sizes import _install, _solve
+
+    if stops:
+        stop_solve(1)
+    status, condition, state, _ = _solve(_install(_short()), voll=3000.0, co2_limit_t_per_yr=1.0)
+    assert (status, condition) == (("warning", "time_limit") if stops else ("ok", "optimal"))
+    row = state["last_co2_cap"]["rows"][0]
+    if stops:
+        _nothing_published(state)
+        assert (row["mu"], row["shadow_price_eur_per_t"]) == (None, None)
+    else:
+        assert state["last_lost_load"]["lost_load_total_mwh"] > 0
+        assert row["mu"] and row["shadow_price_eur_per_t"] > 0
 
 
 @pytest.mark.parametrize("path, method", [("full", "__call__"), ("sclopf", "optimize_security_constrained")])
@@ -296,6 +326,19 @@ def test_a_run_with_one_stopped_mip_solve_completes_and_never_reads_optimal(
     assert len(calls) == total + reference
     assert (status, condition) == ("ok", f"time_limit: 1 of {total} {unit}s stopped before the optimum")
     assert state["last_solve_settings"], state
+
+
+@pytest.mark.parametrize("stops", [False, True])
+def test_the_operational_gap_counts_the_windows_a_limit_stopped(reset_backend, stop_solve, stops):
+    from services.solver.operational_gap import GAP_KEY, well_formed
+
+    if stops:
+        stop_solve(3)       # the reference, then the second window
+    n, *_ = _solve_path(reset_backend, "operational", uc=True)
+    record = n.meta[GAP_KEY]
+    assert well_formed(record)
+    assert record["windows"] == {"total": 4, "solved": 4, "failed": 0, "failed_index": None,
+                                 **({"stopped": 1} if stops else {})}
 
 
 def test_a_stopped_full_horizon_reference_gives_no_gap(reset_backend, stop_solve):
@@ -576,6 +619,27 @@ def test_a_power_flow_after_a_stopped_mip_keeps_the_limit(reset_backend, stop_so
     assert not restore_is_clean(condition)
 
 
+def test_a_search_that_stops_early_does_not_say_its_budget_was_spent():
+    """A miss, a tighter value that did not solve, then an infeasible one."""
+    from services.adequacy.coupling import nothing_solved_copy, run_coupling_loop
+
+    seen = iter([("ok", "optimal"), ("warning", "time_limit"), ("warning", "infeasible")])
+
+    def solve_at(_eps):
+        status, condition = next(seen)
+        return {"status": status, "condition": condition, "cost_eur": 1.0, "ens_mwh": 5.0,
+                "cap_mwh": 5.0, "binding": "system_cap"}
+
+    metrics = {"lole_hours": 50.0, "lole_ci": (45.0, 55.0), "eue_mwh": 9.0, "n_samples": 500, "event_h": 0.1}
+    out = run_coupling_loop(solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=8)
+    assert out["status"] == "budget_exhausted" and out["solves_used"] == 3
+    text = nothing_solved_copy(out["iterations"], 8)
+    assert "stopped after 3 of 8 solves" in text and "1 of them did not finish" in text
+    assert "hit the time limit" in text and "budget does not help" in text
+    # With every solve spent, the caller's own words about the budget are right.
+    assert nothing_solved_copy(out["iterations"], 3) is None
+
+
 def test_an_infeasible_first_value_is_still_unreachable():
     assert _loop([("warning", "infeasible")])["status"] == "unreachable"
 
@@ -595,11 +659,60 @@ def test_the_words_when_no_solve_gave_a_plan(rows, says):
     assert text is None if says is None else says in text
 
 
+# ── LP or MIP, read from the solved model (T3) ──────────────────────────────
+
+
+def _model(objective, *, kind=None):
+    """A solved network's stand-in: a linopy model with one variable of ``kind``."""
+    import types
+
+    import linopy
+
+    m = linopy.Model()
+    m.add_variables(lower=1, upper=5, name="x", **({kind: True} if kind else {}))
+    return types.SimpleNamespace(model=m, objective=objective)
+
+
+@pytest.mark.parametrize("kind, objective, status", [
+    ("binary", 1.0, "ok"),
+    ("integer", 1.0, "ok"),
+    ("semi_continuous", 1.0, "ok"),
+    (None, 1.0, "warning"),
+    ("integer", float("nan"), "warning"),
+    ("integer", None, "warning"),
+])
+@pytest.mark.parametrize("limit", ["time_limit", "iteration_limit", "terminated_by_limit"])
+def test_only_a_mip_with_a_plan_survives_a_stop(kind, objective, status, limit):
+    from services.solver import stopped
+
+    if kind == "binary":
+        import linopy
+
+        n = _model(objective)
+        n.model = linopy.Model()
+        n.model.add_variables(binary=True, name="x")
+    else:
+        n = _model(objective, kind=kind)
+    assert stopped.judge(n, "ok", limit) == (status, limit)
+    assert stopped.judge(n, "ok", "optimal") == ("ok", "optimal")
+    assert stopped.judge(n, "ok", "suboptimal") == ("ok", "suboptimal")
+
+
+def test_a_stop_without_a_readable_model_is_a_failure():
+    import types
+
+    from services.solver import stopped
+
+    assert stopped.judge(types.SimpleNamespace(objective=1.0), "ok", "time_limit") == ("warning", "time_limit")
+    assert stopped.judge(types.SimpleNamespace(objective=1.0, model=None), "ok", "time_limit")[0] == "warning"
+
+
 # ── the solvers that compare two optima ─────────────────────────────────────
 
 
 @pytest.mark.parametrize("condition, status", [
-    ("time_limit", "warning"), ("terminated_by_limit", "warning"), ("optimal", "ok"), ("suboptimal", "ok")])
+    ("time_limit", "warning"), ("terminated_by_limit", "warning"), ("optimal", "ok"), ("ok", "ok"), ("suboptimal", "warning"),
+    ("imprecise", "warning")])
 def test_a_solve_compared_with_another_must_be_an_optimum(condition, status):
     from services.solver import stopped
 

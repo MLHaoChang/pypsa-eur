@@ -28,6 +28,19 @@ def is_stopped(condition) -> bool:
     return str(condition) in LIMITS
 
 
+_WORDS = {
+    "time_limit": "hit the time limit",
+    "iteration_limit": "hit the iteration limit",
+    "terminated_by_limit": "stopped at a solver limit",
+}
+
+
+def stop_words(condition) -> str | None:
+    """What a condition that names a limit says in plain words, or None. The
+    condition may also name a window, a period or the gap."""
+    return next((w for limit, w in _WORDS.items() if limit in str(condition)), None)
+
+
 def _is_mip(n) -> bool:
     """Whether the solved model has integer, binary or semi-continuous
     variables. False when the model can't be read: a stop is then no result."""
@@ -54,9 +67,10 @@ def judge(n, status, condition) -> tuple[str, str]:
 
 
 def optimum_only(status, condition) -> tuple[str, str]:
-    """``judge`` for a solve whose figure is compared with another's: any stop
-    reads "warning", a MIP's feasible plan included."""
-    if status in _OK and is_stopped(condition):
+    """``judge`` for a solve whose figure is compared with another's: any ending
+    but an optimum reads "warning", a MIP's feasible plan and a "suboptimal"
+    one included."""
+    if status in _OK and str(condition) not in _OK:
         return "warning", str(condition)
     return status, condition
 

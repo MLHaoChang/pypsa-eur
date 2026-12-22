@@ -771,7 +771,7 @@ def _run_myopic_foresight(
             if stopped.is_stopped(op_condition) and op_status != "ok":
                 phase(f"Myopic period {current_period} was stopped ({op_condition}) before "
                       "its optimum, so its dispatch is not solved. Aborting.")
-                return op_status, op_condition, iteration_undo
+                return op_status, f"{op_condition}: period {current_period}", iteration_undo
             if op_status != "ok":
                 phase(
                     f"Myopic period {current_period} is operationally INFEASIBLE "
@@ -1046,6 +1046,8 @@ def _run_myopic_foresight(
                 f"{status}/{condition}. Aborting before later periods get "
                 f"a chance to drift further from the optimum."
             )
+            if stopped.is_stopped(condition):
+                condition = f"{condition}: period {current_period}"
             return status, condition, iteration_undo
 
         # Post-iteration diagnostics. Together they make the LP's behaviour

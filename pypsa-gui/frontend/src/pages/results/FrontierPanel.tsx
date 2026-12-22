@@ -11,7 +11,7 @@ import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvali
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { CHART_GRID, downloadCSV, refLine } from './shared'
-import { solveWords } from './solveWords'
+import { solveWords, stopWords } from './solveWords'
 import { signFirstEuro } from '../../utils/format'
 
 // The cost-vs-availability frontier (spec §5.6, Phase 5) — the trade-off the
@@ -79,14 +79,18 @@ const eur = (v: number) => {
 }
 
 /** Whether the solver proved that no plan meets the target. */
-const noPlan = (status: string) => status.includes('infeasible')
+const noPlan = (status: string) => /infeasible(?!_or_unbounded)/.test(status)
 
 /** Why a swept target has no point. Only an infeasible solve is an answer. */
 export function noPointWords(status: string): string {
   if (noPlan(status)) return `no plan meets this target (${status})`
   if (status === 'cost_not_established') return 'no result: the cost is not established'
   if (status === 'no_report') return 'no result: the solve reported no reliability figures'
-  return `no result: the solve ${solveWords(status)} (${status})`
+  if (status.includes('infeasible_or_unbounded')) {
+    return 'no result: the solver found no plan, and did not prove that none exists'
+  }
+  const stop = stopWords(status)
+  return `no result: the solve ${stop ?? `${solveWords(status)} (${status})`}`
 }
 
 /**

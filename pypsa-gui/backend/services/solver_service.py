@@ -1832,7 +1832,10 @@ def run_simulation(
                 # The lost-production capture (grid-to-process ticket 08) rides in the
                 # same record (`captured["lost_production"]`): saved, reloaded and
                 # handed to every reader with it.
-                if captured.get("lost_load_t") is not None or captured.get("lost_production"):
+                # Only of a solve that gave a plan: a stopped LP (E8-10) fills the
+                # slack columns with its last iterate, which no plan sheds.
+                if status in ("ok", "optimal") and (
+                        captured.get("lost_load_t") is not None or captured.get("lost_production")):
                     try:
                         # Keyed to the network as restored, so a later edit reads it stale.
                         _lost_production.stamp(network, captured)
@@ -1878,6 +1881,10 @@ def run_simulation(
                     network, _co2, _co2_lhs, config.solver_name,
                     getattr(config, "solver_options", None) or {}))
                 phase(_co2["refusal"]["message"])
+            if _co2 is not None and status not in ("ok", "optimal"):
+                # E8-10: a stopped LP writes the duals of its last iterate.
+                _co2 = dict(_co2, rows=[dict(r, mu=None, shadow_price_eur_per_t=None)
+                                        for r in _co2["rows"]])
             _emit_state(last_co2_cap=_co2)
 
             # Post-process — PyPSA already populates the result DataFrames in

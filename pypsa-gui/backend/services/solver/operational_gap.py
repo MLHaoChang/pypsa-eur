@@ -91,7 +91,10 @@ GAP_DEFINITION = (
 WINDOWS_DEFINITION = (
     "total: the windows the horizon is cut into; solved: the windows that solved "
     "ok; failed: the windows that did not (the run stops at the first one); "
-    "failed_index: the 0-based index of the failed window, or None."
+    "failed_index: the 0-based index of the failed window, or None; stopped: the "
+    "solved windows that a limit stopped at a feasible plan before their optimum, "
+    "left out when there are none. The gap then includes how far those plans are "
+    "from their optimum."
 )
 
 
@@ -209,6 +212,8 @@ def record(
     """The ``n.meta[GAP_KEY]`` record of an operational run: its key, the
     windows counted, the reference's status and metrics, and the operational
     metrics (None after a failed window)."""
+    kept = sum(1 for w in windows
+               if w.get("status") == "ok" and stopped.is_stopped(w.get("condition")))
     return {
         "version": VERSION,
         "key": {
@@ -222,6 +227,7 @@ def record(
             "solved": sum(1 for w in windows if w.get("status") == "ok"),
             "failed": 0 if failed is None else 1,
             "failed_index": None if failed is None else failed["index"],
+            **({"stopped": kept} if kept else {}),
         },
         "reference": None
         if ref is None

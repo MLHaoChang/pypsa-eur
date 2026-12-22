@@ -952,7 +952,7 @@ def start_margin_loop(
                     "already evaluated are shown; the study ran on a copy, so "
                     "your network is unchanged.")
         if status == "budget_exhausted":
-            unsolved = nothing_solved_copy(rows)
+            unsolved = nothing_solved_copy(rows, max_solves)
             if unsolved is not None:
                 return unsolved
             return (

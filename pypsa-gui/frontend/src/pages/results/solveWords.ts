@@ -16,3 +16,24 @@ export function solveWords(condition: string | null | undefined): string {
   if (own && SOLVED_CONDITIONS.has(own)) return 'solved'
   return (own && REFERENCE_CONDITION_WORDS[own]) || 'did not solve'
 }
+
+const LIMITS = ['time_limit', 'iteration_limit', 'terminated_by_limit']
+
+/**
+ * A solve that a limit stopped, in plain words with the gap where the solver
+ * gave one: "hit the time limit with a 31 % gap left". Null for any other ending.
+ */
+export function stopWords(condition: string | null | undefined): string | null {
+  const limit = LIMITS.find(l => condition?.includes(l))
+  if (!limit) return null
+  const gap = Number(/\(gap ([^)]+)\)/.exec(condition ?? '')?.[1] ?? NaN)
+  const at = Number.isFinite(gap) ? ` with a ${Number((100 * gap).toPrecision(2))} % gap left` : ''
+  return `${REFERENCE_CONDITION_WORDS[limit]}${at}`
+}
+
+/** A search row's solve cell. */
+export function rowSolveWords(status: string | null, condition: string | null | undefined): string {
+  const stop = stopWords(condition)
+  if (stop) return `no result: ${stop}`
+  return `${status ?? ''}${condition && condition !== status ? ` (${condition})` : ''}`
+}

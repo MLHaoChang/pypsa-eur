@@ -44,10 +44,12 @@ const row = (target: number, ens: number, cost: number): FrontierRow => ({
 describe('noPointWords', () => {
   it('says that no plan exists only for an infeasible solve (E8-10)', () => {
     expect(noPointWords('infeasible')).toBe('no plan meets this target (infeasible)')
-    expect(noPointWords('infeasible_or_unbounded')).toMatch(/^no plan meets/)
-    expect(noPointWords('time_limit')).toBe('no result: the solve hit the time limit (time_limit)')
+    expect(noPointWords('operational_window_failed: window 2: infeasible')).toMatch(/^no plan meets/)
+    expect(noPointWords('infeasible_or_unbounded'))
+      .toBe('no result: the solver found no plan, and did not prove that none exists')
+    expect(noPointWords('time_limit')).toBe('no result: the solve hit the time limit')
     expect(noPointWords('terminated_by_limit (gap 0.31)'))
-      .toBe('no result: the solve stopped at a solver limit (terminated_by_limit (gap 0.31))')
+      .toBe('no result: the solve stopped at a solver limit with a 31 % gap left')
     expect(noPointWords('no_report')).toBe('no result: the solve reported no reliability figures')
     expect(noPointWords('cost_not_established')).toBe('no result: the cost is not established')
   })

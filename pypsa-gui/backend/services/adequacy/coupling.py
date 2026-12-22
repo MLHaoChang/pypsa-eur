@@ -96,7 +96,7 @@ import math
 
 from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.mc import MAX_DRAWS
-from services.solver.stopped import LIMITS
+from services.solver.stopped import stop_words
 
 logger = logging.getLogger(__name__)
 
@@ -150,22 +150,31 @@ def _f(v) -> float | None:
     return out if math.isfinite(out) else None
 
 
-def nothing_solved_copy(rows) -> str | None:
-    """The verdict of a search in which no solve gave a plan, or None when one
-    did, or when none failed. More solves can't help there; the first failure can."""
+def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
+    """The verdict of a search that ended without an answer because of solves
+    that did not finish: none of them gave a plan, or the search stopped with
+    solves left. None when neither holds. More solves can't help there; the
+    first failure can."""
     rows = list(rows or [])
     failed = [r for r in rows if r.get("solve_status") not in _OPTIMAL
               and not _is_infeasible(r.get("solve_status"), r.get("condition"))]
-    if not failed or any(r.get("solve_status") in _OPTIMAL for r in rows):
+    if not failed:
         return None
-    word = str(failed[0].get("condition") or failed[0].get("solve_status"))
-    limit = any(w in word for w in LIMITS)
+    if not any(r.get("solve_status") in _OPTIMAL for r in rows):
+        lead = (f"No solve in this search gave a plan to check ({len(failed)} of "
+                f"{len(rows)} did not finish)")
+    elif max_solves is not None and len(rows) < max_solves:
+        lead = (f"The search stopped after {len(rows)} of {max_solves} solves without an "
+                f"answer, because {len(failed)} of them did not finish")
+    else:
+        return None
+    word = failed[0].get("condition") or failed[0].get("solve_status")
+    limit = stop_words(word)
     return (
-        f"No solve in this search gave a plan to check ({len(failed)} of {len(rows)} "
-        f"did not finish), so nothing here says whether the target can be met. "
-        f"The first one ended with: {word}. "
-        + ("Raise or remove that limit in the solver settings" if limit
-           else "Fix that first")
+        f"{lead}, so nothing here says whether the target can be met. "
+        + (f"The first one that did not finish {limit}. Raise or remove that limit in "
+           "the solver settings" if limit
+           else f"The first one that did not finish ended with: {word}. Fix that first")
         + " and run the study again; a larger solve budget does not help.")
 
 

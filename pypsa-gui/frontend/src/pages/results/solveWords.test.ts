@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { solveWords } from './solveWords'
+import { rowSolveWords, solveWords, stopWords } from './solveWords'
 
 describe('solveWords', () => {
   it.each(['optimal', 'ok', 'lopf+ac_pf_ok', 'ac_pf_ok'])('reads %s as solved', c => {
@@ -27,5 +27,26 @@ describe('solveWords', () => {
     expect(solveWords('warning')).toBe('did not solve')
     expect(solveWords('')).toBe('did not solve')
     expect(solveWords(null)).toBe('did not solve')
+  })
+})
+
+describe('stopWords', () => {
+  it('names the limit, and the gap where there is one', () => {
+    expect(stopWords('time_limit')).toBe('hit the time limit')
+    expect(stopWords('terminated_by_limit (gap 0.314)')).toBe('stopped at a solver limit with a 31 % gap left')
+    expect(stopWords('operational_window_failed: window 2: iteration_limit')).toBe('hit the iteration limit')
+  })
+
+  it('is null for any other ending', () => {
+    for (const c of ['optimal', 'infeasible', '', null, undefined]) expect(stopWords(c)).toBeNull()
+  })
+})
+
+describe('rowSolveWords', () => {
+  it('puts a stop in plain words and leaves every other row as it was', () => {
+    expect(rowSolveWords('warning', 'time_limit')).toBe('no result: hit the time limit')
+    expect(rowSolveWords('ok', 'optimal')).toBe('ok (optimal)')
+    expect(rowSolveWords('infeasible', 'infeasible')).toBe('infeasible')
+    expect(rowSolveWords('ok', null)).toBe('ok')
   })
 })
