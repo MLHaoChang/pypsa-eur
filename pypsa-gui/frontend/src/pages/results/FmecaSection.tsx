@@ -14,6 +14,7 @@ import { assetLabel, sentenceStart } from './investment/financeModel'
 import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { FmecaDownload, useFmeca } from '../../components/downloads/FmecaDownload'
 import { RamSummary } from './RamSummary'
+import LeftOutLine, { type LeftOut } from './LeftOutLine'
 import RbdSection from './RbdSection'
 import MaintenanceSection from './MaintenanceSection'
 import CommonCauseSection, { ccRefusal, ccFixAction } from './CommonCauseSection'
@@ -44,6 +45,8 @@ export interface FmecaPayload {
   capped?: boolean
   max_cut_order: number
   sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
+  /** What an out-of-date study sized and these rows leave out (dc-expert 02). */
+  left_out?: LeftOut
   /** DC chain 18: the reliability-block diagram's table rows and the units it does not credit. */
   rbd_rows?: import('./RbdSection').RbdRow[]
   not_credited?: { name: string; capacity_mw: number | null; note: string }[]
@@ -227,6 +230,9 @@ export default function FmecaSection() {
           <FmecaDownload rowCount={rows.length} loading={isLoading} />
         )}
       </div>
+      {!error && data?.left_out && (
+        <div className="mb-1.5"><LeftOutLine leftOut={data.left_out} testId="fmeca-left-out" /></div>
+      )}
       {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} />}
       {body}
       {!guided && <RbdSection />}

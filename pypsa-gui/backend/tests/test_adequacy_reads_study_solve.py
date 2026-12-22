@@ -208,7 +208,7 @@ def test_after_an_edit_the_units_left_out_are_named_with_their_size(client, afte
     assert study_solve.SOURCE_HEADER not in r.headers
     assert r.json()["left_out"] == {
         "state": "out_of_date",
-        "units": [{"name": BUILT, "component": "generators", "study_mw": BUILT_MW}],
+        "units": [{"name": BUILT, "component": "generators", "study_size": BUILT_MW, "unit": "MW"}],
         "text": "Left out: genset_new (36.5 MW). The last study sized it, but the network has changed "
                 "since. Run the study again to include it.",
     }
@@ -221,14 +221,30 @@ def test_the_fmeca_workbook_says_what_is_left_out_above_its_rows(client, after_s
 
 
 def test_several_units_and_an_unknown_state_read_in_words():
-    two = [{"name": "a", "study_mw": 36.6667}, {"name": "b", "study_mw": 10.0}]
+    two = [{"name": "a", "study_size": 36.6667, "unit": "MW"}, {"name": "b", "study_size": 10.0, "unit": "MVA"}]
     assert study_solve.left_out_text("out_of_date", two) == (
-        "Left out: a (36.67 MW) and b (10 MW). The last study sized them, but the network has changed "
+        "Left out: a (36.67 MW) and b (10 MVA). The last study sized them, but the network has changed "
         "since. Run the study again to include them.")
-    many = [{"name": f"u{i}", "study_mw": 1.0} for i in range(7)]
-    assert "u4 (1 MW) and 2 more." in study_solve.left_out_text("out_of_date", many)
+    many = [{"name": f"u{i}", "study_size": 1.0, "unit": "MW"} for i in range(7)]
+    assert "u4 (1 MW), u5 (1 MW) and u6 (1 MW). " in study_solve.left_out_text("out_of_date", many)
+    assert "u4 (1 MW) and 2 more. " in study_solve.left_out_text("out_of_date", many, shown=5)
     assert "it could not be checked whether the network has changed since" in study_solve.left_out_text(
         "unknown", two[:1])
+
+
+@pytest.mark.parametrize("count, short", [(5, False), (7, True)])
+def test_with_more_than_five_units_a_short_sentence_joins_the_full_one(after_study, count, short):
+    held = after_study.solver_state[study_solve.KEY]["network"]
+    for i in range(count - 1):  # genset_new is the first
+        for n, mw in ((after_study.network, 0.0), (held, 2.0)):
+            n.add("Generator", f"extra_{i}", bus=n.generators.at[BUILT, "bus"], p_nom_extendable=True)
+            n.generators.loc[f"extra_{i}", "p_nom_opt"] = mw
+    dirty_state.bump_revision()
+    out = study_solve.left_out(after_study)
+    assert len(out["units"]) == count and all(u["name"] in out["text"] for u in out["units"])
+    assert ("short_text" in out) is short
+    if short:
+        assert "extra_3 (2 MW) and 2 more. " in out["short_text"] and "extra_4" not in out["short_text"]
 
 
 def test_a_unit_no_longer_in_the_network_is_not_called_left_out(client, after_study):
@@ -358,6 +374,21 @@ def test_a_group_naming_a_unit_only_the_study_built_is_refused_by_name(
     detail = r.json()["detail"]
     assert detail["error_kind"] == "cc_member_refused"
     assert detail["message"].startswith("Members: “genset_new” in group “Shared gas” "), detail
+
+
+def test_a_window_for_a_unit_only_the_study_built_is_refused_by_name(
+        client, after_study, tmp_projects_dir, monkeypatch):
+    """V6: a maintenance window is checked as a group is, and the refusal names the unit."""
+    monkeypatch.setattr(after_study, "storage_dir", tmp_projects_dir / "P")
+    version = _get(client, "/api/results/fmeca/maintenance").json()["version"]
+    r = client.put("/api/results/fmeca/maintenance", json={
+        "expected_version": version,
+        "windows": [{"component": BUILT, "start_h": 0, "end_h": 24}]})
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert detail["error_kind"] == "mw_component_refused"
+    assert detail["message"].startswith("Component: “genset_new” is not credited in the model (no capacity ")
+    assert detail["message"].endswith("), so it cannot have a maintenance window."), detail
 
 
 # ── the stock template, solved ──────────────────────────────────────────────

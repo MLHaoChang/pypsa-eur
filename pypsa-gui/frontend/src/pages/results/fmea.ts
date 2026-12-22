@@ -31,6 +31,10 @@ export interface ModesPayload {
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */
   edited_since_sweep?: boolean | null
+  /** What an out-of-date study sized and the live rows leave out (dc-expert 02). */
+  left_out?: import('./LeftOutLine').LeftOut
+  /** dc-expert 08: the study's own failure modes are gone, so the live rows stand in; the backend's sentence. */
+  study_rows_missing?: string
 }
 
 /**

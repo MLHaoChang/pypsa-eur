@@ -221,20 +221,21 @@ def _same(a: tuple, b: tuple) -> bool:
     return a[:2] == b[:2] and all(x is y for x, y in zip(a[2:], b[2:]))
 
 
-#: The component tables whose size an adequacy reader counts, each with its capacity column.
+#: The component tables whose size an adequacy reader counts, each with its capacity column and unit.
 _SIZED = (
-    ("generators", "p_nom"),
-    ("links", "p_nom"),
-    ("lines", "s_nom"),
-    ("transformers", "s_nom"),
+    ("generators", "p_nom", "MW"),
+    ("links", "p_nom", "MW"),
+    ("lines", "s_nom", "MVA"),
+    ("transformers", "s_nom", "MVA"),
 )
 _SHOWN_UNITS = 5
 
 
 def left_out(ctx: Any) -> dict | None:
-    """``{"state", "units", "text"}`` of the units only an out-of-date study sized: the live network
+    """``{"state", "units", "text"[, "short_text"]}`` of the units only an out-of-date study sized: the live network
     holds them at no size, so the FMECA and the COPT leave them out. ``state`` is `withheld_state`'s
-    word. None when the study is current, the live network has a solve of its own, or it left none."""
+    word. ``text`` names every unit; ``short_text``, with more than five, is the sentence a screen opens
+    with. None when the study is current, the live network has a solve of its own, or it left none."""
     from services.adequacy.copt import solved_capacity
     from services.dispatch_status import dispatch_status
 
@@ -243,7 +244,7 @@ def left_out(ctx: Any) -> dict | None:
         return None
     held = ctx.solver_state[KEY]["network"]
     units = []
-    for table, nom in _SIZED:
+    for table, nom, unit in _SIZED:
         live, study = getattr(ctx.network, table), getattr(held, table)
         flag = f"{nom}_extendable"
         for name in live.index[live[flag].fillna(False).astype(bool)]:
@@ -252,10 +253,13 @@ def left_out(ctx: Any) -> dict | None:
             now = solved_capacity(_as_p_nom(live.loc[name], nom))
             was = solved_capacity(_as_p_nom(study.loc[name], nom))
             if now <= 0.0 < was:
-                units.append({"name": str(name), "component": table, "study_mw": was})
+                units.append({"name": str(name), "component": table, "study_size": was, "unit": unit})
     if not units:
         return None
-    return {"state": state, "units": units, "text": left_out_text(state, units)}
+    out = {"state": state, "units": units, "text": left_out_text(state, units)}
+    if len(units) > _SHOWN_UNITS:
+        out["short_text"] = left_out_text(state, units, shown=_SHOWN_UNITS)
+    return out
 
 
 def _as_p_nom(row: Any, nom: str) -> dict:
@@ -263,11 +267,11 @@ def _as_p_nom(row: Any, nom: str) -> dict:
     return {f"p_nom{s}": row.get(f"{nom}{s}") for s in ("", "_opt", "_extendable")}
 
 
-def left_out_text(state: str, units: list[dict]) -> str:
-    """The one sentence every screen and file shows for `left_out`."""
-    names = [f"{u['name']} ({round(u['study_mw'], 2):g} MW)" for u in units[:_SHOWN_UNITS]]
-    if len(units) > _SHOWN_UNITS:
-        names.append(f"{len(units) - _SHOWN_UNITS} more")
+def left_out_text(state: str, units: list[dict], shown: int | None = None) -> str:
+    """The one sentence every screen and file shows for `left_out`; ``shown`` counts the units past it."""
+    names = [f"{u['name']} ({round(u['study_size'], 2):g} {u['unit']})" for u in units[:shown]]
+    if len(names) < len(units):
+        names.append(f"{len(units) - len(names)} more")
     listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
     it = "it" if len(units) == 1 else "them"
     why = (

@@ -38,6 +38,7 @@ import {
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
+import LeftOutLine from './LeftOutLine'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
 import { openVollField } from '../../layout/flowNavigation'
 
@@ -262,6 +263,12 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         )}
         {sourceLine && (
           <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
+        )}
+        {modesPayload?.study_rows_missing && (
+          <p data-testid="fmea-study-rows-missing" className="text-[10.5px] text-muted mt-1">{modesPayload.study_rows_missing}</p>
+        )}
+        {modesPayload?.left_out && (
+          <div className="mt-1"><LeftOutLine leftOut={modesPayload.left_out} testId="fmea-left-out" /></div>
         )}
       </header>
 

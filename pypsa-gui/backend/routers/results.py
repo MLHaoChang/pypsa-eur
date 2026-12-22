@@ -1594,8 +1594,8 @@ def put_maintenance(body: MaintenancePut):
                 except ValueError as exc:
                     raise RamInputError("mw_no_diagram", str(exc)) from exc
                 try:
-                    known = {c.name for c in rbd.components(model.root)}
-                    missing_components(windows, known)
+                    root, refused = common_cause.diagram_root(model)
+                    missing_components(windows, {c.name for c in rbd.components(root)}, refused)
                     maintenance.calendar_availability(
                         model, windows_map(windows), groups, hours=YEAR_H, support={}
                     )

@@ -336,10 +336,11 @@ def _maintenance_block(model, groups, windows) -> dict:
     availability and overlap hours of ``windows`` (``ram_inputs.Window``s)
     on ``model``. ``support={}``: the app keeps no planned hours per year,
     so the both-given refusal cannot fire from here (GK A (55) M6)."""
-    from services.adequacy import maintenance, rbd
+    from services.adequacy import common_cause, maintenance, rbd
     from services.adequacy.ram_inputs import YEAR_H, missing_components, windows_map
 
-    missing_components(windows, {c.name for c in rbd.components(model.root)})
+    root, refused = common_cause.diagram_root(model)
+    missing_components(windows, {c.name for c in rbd.components(root)}, refused)
     availability, overlap_h = maintenance.calendar_availability(
         model, windows_map(windows), groups, hours=YEAR_H, support={}
     )

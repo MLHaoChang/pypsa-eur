@@ -3,6 +3,7 @@
 // unit-testable without mounting SolverSettings or LostLoadTab.
 import { AlertTriangle, Target } from 'lucide-react'
 import type { ActivitySummary } from '../../api/simulation'
+import LeftOutLine, { type LeftOut } from './LeftOutLine'
 
 // Payload of GET /results/adequacy (models/adequacy.py, serialized). Only
 // the fields the UI renders — the backend owns the full contract.
@@ -185,6 +186,8 @@ export interface CoptPayload {
   /** P7 honesty: rate library + provenance only — not full RAM/CMMS. */
   ram_note?: string | null
   voll_eur_per_mwh: number
+  /** What an out-of-date study sized and this screening leaves out (dc-expert 02). */
+  left_out?: LeftOut
 }
 
 /** P7 rate-source ledger entry (COPT fleet / MC result). */
@@ -413,6 +416,9 @@ export function CoptChips({ copt, proxyEnsMwh }: {
         >
           screening ≫ proxy — storage/network carry the adequacy
         </span>
+      )}
+      {copt.left_out && (
+        <div className="basis-full"><LeftOutLine leftOut={copt.left_out} testId="copt-left-out" /></div>
       )}
     </div>
   )
