@@ -244,7 +244,7 @@ def _kind(n, c, asset: str, attr: str) -> str:
     carrier = str(c.static["carrier"].get(asset) or "") if "carrier" in c.static else ""
     if attr == "inflow" or attr.startswith("efficiency"):
         return WEATHER
-    if c.name != "Load" and _is_renewable_carrier(carrier):
+    if _is_renewable_carrier(carrier):
         # A plant that burns or taps its source runs when it is told to.
         if not any(w in carrier.lower() for w in ("bio", "geothermal")):
             return WEATHER
@@ -295,19 +295,19 @@ def _finding(
     ):
         return SCHEDULE, None, ""
     # A week at zero, or at any one value, says nothing about copies.
-    weeks, still = _moving(x, WEEK_H, SAME * peak)
+    weeks = _moving(x, WEEK_H, SAME * peak)
     different = _count(weeks, SAME * peak)
     # A real year may hold a few equal weeks, and a season with weeks at zero has fewer to compare.
     least = min(DIFFERENT_WEEKS[kind], max(len(weeks) - 2, min(len(weeks), 2)))
     if different < least:
         return REPEATED, different, f"{different} different weeks"
     if kind != LOAD:
-        days, _ = _moving(x, 24, SAME * peak)
+        days = _moving(x, 24, SAME * peak)
         # By the day's own spread: days of a series that moves little are close to each other without being copies.
         alike = SAME * float(np.median(np.ptp(days, axis=1))) if len(days) else 0.0
         if len(days) >= DAYS and (k := _count(days, alike)) < len(days) / 2:
             return REPEATED, different, f"{k} different days"
-    if _copied(x, peak, whole_weeks=still > len(weeks)):
+    if _copied(x, peak):
         return REPEATED, different, "one run of hours, over and over"
     means = weeks.mean(axis=1, keepdims=True)
     if len(weeks) > 2 and (means > 0).all():
@@ -324,13 +324,10 @@ def _finding(
     return VARIES, different, ""
 
 
-def _moving(x: np.ndarray, hours: int, tolerance: float) -> tuple[np.ndarray, int]:
-    """The runs of ``hours`` in which ``x`` moves, and how many others are not at zero."""
+def _moving(x: np.ndarray, hours: int, tolerance: float) -> np.ndarray:
+    """The runs of ``hours`` in which ``x`` moves."""
     runs = x[: len(x) // hours * hours].reshape(-1, hours)
-    moves = np.ptp(runs, axis=1) > tolerance
-    return runs[moves], int(
-        np.count_nonzero(np.abs(runs[~moves]).max(axis=1, initial=0) > tolerance)
-    )
+    return runs[np.ptp(runs, axis=1) > tolerance]
 
 
 def _delivers(x: np.ndarray, interval: int, peak: float) -> bool:
@@ -350,16 +347,15 @@ def _count(weeks: np.ndarray, tolerance: float) -> int:
     return len(kept)
 
 
-def _copied(x: np.ndarray, peak: float, *, whole_weeks: bool = False) -> bool:
+def _copied(x: np.ndarray, peak: float) -> bool:
     """Whether the series is a run of hours in copies that is no whole number of weeks, so that counting weeks does not
     find it. Only hours that carry information count: not those at the series' most common value, such as the nights of
-    solar power. A run shorter than a week shows at a multiple of its length. ``whole_weeks``: look at whole weeks too, for
-    a series that holds its value for weeks."""
+    solar power. A run shorter than a week shows at a multiple of its length."""
     values, counts = np.unique(x, return_counts=True)
     informs = x != values[counts.argmax()]
     probe = np.linspace(0, len(x) // 2 - 1, 200).astype(int)
     for shift in range(WEEK_H + 1, len(x) // 2 + 1):
-        if shift % WEEK_H == 0 and not whole_weeks:
+        if shift % WEEK_H == 0:
             continue
         tell = informs[probe + shift] | informs[probe]
         if np.count_nonzero(

@@ -448,6 +448,33 @@ def test_a_planned_outage_of_any_unit_is_no_copy(carrier):
     assert unit("p_max_pu", out, carrier).finding != Y.REPEATED
 
 
+def test_a_market_price_in_few_levels_is_no_schedule_when_it_moves_every_hour():
+    """The levels of a contract are held; these are 12 round prices that jump from hour to hour, a week in copies."""
+    x = copies(np.round(WIND * 11), 168)
+    assert unit("marginal_cost", x).finding == Y.REPEATED
+
+
+def test_a_price_that_is_negative_on_average_has_no_scaled_week():
+    """Dividing by such a mean would turn the week over; the hours themselves decide."""
+    assert unit("marginal_cost", WIND - 0.6).finding == Y.VARIES
+
+
+def test_a_few_equal_days_of_repairs_are_no_typical_days():
+    """Two days off in each of 20 weeks, at the same hours: 40 equal days, no two equal weeks."""
+    off = [(i, j) for i in range(7) for j in range(i)][:20]
+    x = np.ones(8760)
+    for week, pair in enumerate(off):
+        for day in pair:
+            at = (week * 14 + day) * 24
+            x[at + 8 : at + 16] = 0.0
+    assert unit("p_max_pu", x, "wind").finding == Y.VARIES
+
+
+def test_a_small_noise_on_a_large_price_hides_no_copies():
+    x = 100 * copies(WIND, 168) + 0.02 * RNG.random(8760)
+    assert unit("marginal_cost", x).how == "1 different weeks"
+
+
 def test_inflow_is_weather():
     n = site(REAL_LOAD)
     n.add("StorageUnit", "dam", bus="b", p_nom=5, inflow=np.where(HOUR < 12, 1.0, 2.0))
@@ -502,6 +529,10 @@ def test_weekly_river_inflow_is_no_copy_but_thirteen_weeks_of_it_are():
 def test_a_network_without_its_wholesale_price_is_refused(ref):
     n = site(hours=168)
     commercial = {ref: {"id": "da", "version": 1}}
+    with pytest.raises(ValueError, match="not on the network"):
+        read(n, commercial)
+    n.links_t[Y.IMPORT_PRICE_ATTR] = pd.DataFrame(index=n.snapshots)
+    n.links_t[Y.EXPORT_PRICE_ATTR] = pd.DataFrame(index=n.snapshots)
     with pytest.raises(ValueError, match="not on the network"):
         read(n, commercial)
     attr = Y.IMPORT_PRICE_ATTR if ref.startswith("import") else Y.EXPORT_PRICE_ATTR
