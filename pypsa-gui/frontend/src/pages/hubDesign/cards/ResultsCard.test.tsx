@@ -206,6 +206,52 @@ describe('ResultsCard body', () => {
     expect(screen.queryByTestId('hub-results-stale')).toBeNull()
   })
 
+  it('says beside the cost that a product runs short, and that the cost leaves it out', async () => {
+    const withUnmet = (unmet: unknown[], extra = {}) => vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({
+      ...REPORT, ...extra, sections: { ...REPORT.sections, multi_energy: { status: 'ok', payload: { unmet_products: unmet } } } }))
+    withUnmet([
+      { product: 'H2', name: 'Hydrogen', share: 0.6691 },
+      { product: 'concentrate', name: 'Concentrate', share: 0.0002 },
+      { product: 'NH3', name: 'Ammonia', share: null },
+    ])
+    mount()
+    const lines = await screen.findAllByTestId('hub-results-product-short')
+    expect(lines.map(l => l.textContent)).toEqual([
+      'Hydrogen delivery not met: 66.9 % of demand is missing, and this cost leaves it out.',
+      'Concentrate delivery not met: under 0.1 % of demand is missing, and this cost leaves it out.',
+      'Ammonia delivery not known: the solve did not record it. Run the study again.',
+    ])
+    expect(lines.map(l => l.className.includes('text-warn'))).toEqual([true, false, true])
+    // The tile and its lines only: no stray text beside them.
+    expect([...lines[0].parentElement!.childNodes].every(c => c.nodeType === Node.ELEMENT_NODE)).toBe(true)
+    cleanup()
+    withUnmet([])
+    mount()
+    await screen.findByTestId('hub-results-cost')
+    expect(screen.queryByTestId('hub-results-product-short')).toBeNull()
+  })
+
+  it('a study without a cost keeps the tile, with the reason said once', async () => {
+    vi.mocked(simulationApi.getStatus).mockResolvedValue({ running: false, dispatch: 'fresh', objective: 3.2e6 } as never)
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, cost_at_target_eur: null,
+      completeness: { ...REPORT.completeness, cost: 'not_established', tea: 'not_established' },
+      sections: { ...REPORT.sections,
+        cost: { status: 'not_established', payload: {}, note: 'Study cost not established: the plan was solved one period at a time' },
+        tea: { status: 'not_established', payload: {}, note: 'Cost per MWh served not established: the plan was solved one period at a time' },
+        multi_energy: { status: 'ok', payload: { unmet_products: [{ product: 'H2', name: 'Hydrogen', share: 0.5 }] } } } }))
+    mount()
+    const tile = await screen.findByTestId('hub-results-cost')
+    expect(tile.getAttribute('data-state')).toBe('unavailable')
+    expect(tile.textContent).toContain('Not established: the plan was solved one period at a time.')
+    expect(tile.querySelector('[data-kpi-value]')).toBeNull()
+    expect(document.body.textContent!.match(/one period at a time/g)).toHaveLength(1)
+    expect(screen.queryByTestId('hub-why-design_cost')).toBeNull()
+    expect(screen.getByTestId('hub-results-product-short').textContent)
+      .toBe('Hydrogen delivery not met: 50.0 % of demand is missing.')
+    await waitFor(() => expect(screen.getByTestId('hub-chapter-operation').textContent).toContain('Every modelled hour dispatched'))
+    expect(screen.getByTestId('hub-chapter-operation').textContent).not.toContain('yearly cost above')
+  })
+
   it('a risk with no measurable cost says so instead of "€0.00"', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, sections: { ...REPORT.sections,
       fmea_top: { status: 'ok', payload: { rows: [

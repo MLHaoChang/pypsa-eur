@@ -252,7 +252,7 @@ function FrontTable({ record, rows, showUse, onUse, useDisabled, pendingIndex, t
               <tr data-testid={`${testId}-built-${r.index}`} className={r.chosen ? 'bg-accent/5' : undefined}>
                 <td />
                 <td colSpan={2 + rest} className="pb-1 pr-2 text-muted">
-                  {!r.costReason && <>Capex {cost.cell(r.capex)} · opex {cost.cell(r.opex)} {cost.unit} · </>}built: {r.built.map((b, k) => (
+                  {r.costReason ? 'Built: ' : <>Capex {cost.cell(r.capex)} · opex {cost.cell(r.opex)} {cost.unit} · built: </>}{r.built.map((b, k) => (
                     <span key={b.key} className="whitespace-nowrap">
                       {k > 0 && ', '}<AssetName id={b.name} /> · {b.size}
                     </span>

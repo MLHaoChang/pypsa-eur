@@ -624,7 +624,7 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
       cost_before_shortfall_eur: null, cost_before_shortfall_reason: 'solved one period at a time', served_from: 'study' })
     renderTab()
     expect((await screen.findByTestId('summary-study-cost-reason')).textContent)
-      .toBe('Study cost not established: solved one period at a time')
+      .toBe('Study cost not established: solved one period at a time.')
     expect(screen.queryByTestId('summary-study-cost')).toBeNull()
   })
 

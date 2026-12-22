@@ -31,7 +31,8 @@ export interface FrontierPoint {
   /** The same shed on the cost's own basis (present value), for the knee only. */
   ens_on_cost_basis_mwh?: number | null
   achieved_shed_hours: number
-  total_system_cost_eur: number
+  /** Null on a target that solved without an established cost. */
+  total_system_cost_eur: number | null
   engine: string
   fidelity: string
 }
@@ -124,9 +125,10 @@ export function kneeMessage(
     return 'No economic knee inside the swept range — every step still buys more '
       + 'avoided-shed value than it costs. Sweep tighter targets to find one.'
   }
+  // An ok row has a cost; one without is `cost_not_established`.
   const a = ok[knee].point!, b = ok[knee + 1]?.point
   if (!b) return null
-  const dCost = b.total_system_cost_eur - a.total_system_cost_eur
+  const dCost = b.total_system_cost_eur! - a.total_system_cost_eur!
   const dEns = (a.ens_on_cost_basis_mwh ?? a.achieved_ens_mwh)
     - (b.ens_on_cost_basis_mwh ?? b.achieved_ens_mwh)
   const perMwh = dEns > 0 ? dCost / dEns : NaN
@@ -174,7 +176,7 @@ export function FrontierPanel({ goalMwh }: {
   const chart = useMemo(
     () => rows.filter(r => r.status === 'ok' && r.point).map(r => ({
       ens: r.point!.achieved_ens_mwh,
-      cost: r.point!.total_system_cost_eur,
+      cost: r.point!.total_system_cost_eur!,
       target: r.target_permyriad,
     })),
     [rows],
@@ -185,7 +187,7 @@ export function FrontierPanel({ goalMwh }: {
   const knee = payload?.knee
   const kneePt = knee != null && okRows[knee]?.point
     ? { ens: okRows[knee].point!.achieved_ens_mwh,
-        cost: okRows[knee].point!.total_system_cost_eur }
+        cost: okRows[knee].point!.total_system_cost_eur! }
     : null
 
   const exportCsv = () => downloadCSV(
@@ -319,7 +321,9 @@ export function FrontierPanel({ goalMwh }: {
                         <>
                           <td className="text-right">{r.point.achieved_ens_mwh.toFixed(2)}</td>
                           <td className="text-right">{r.point.achieved_shed_hours.toFixed(1)}</td>
-                          <td className="text-right">{eur(r.point.total_system_cost_eur)}</td>
+                          <td className={`text-right ${r.point.total_system_cost_eur == null ? 'font-sans text-warn' : ''}`}>
+                            {r.point.total_system_cost_eur == null ? 'not established' : eur(r.point.total_system_cost_eur)}
+                          </td>
                           <td className="pl-3 font-sans">{r.binding ?? '—'}</td>
                         </>
                       ) : (

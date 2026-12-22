@@ -33,7 +33,7 @@ LEFT_OUT = (PRODUCT, HEAT)
 #: Why a study cost (or the cost per MWh over it) has no value, in the words
 #: every reader shows.
 REASON_TEXT = {
-    OBJECTIVE_NOT_FINITE: "the solve recorded no finite objective",
+    OBJECTIVE_NOT_FINITE: "the solve did not return a usable cost",
     WEIGHTS_UNKNOWN: (
         "this result does not record how the solve discounted its periods. "
         "Run it again to get the figure"
@@ -223,6 +223,17 @@ def objective_years(n) -> float | None:
     return None if w is None else float(w.sum()) / HOURS_PER_YEAR
 
 
+def _product_name(n, carrier: str) -> str:
+    """The product in words: the network's own name for the carrier, else the
+    catalogue's ("H2" is Hydrogen), else the carrier as written."""
+    from services.carrier_catalog import CARRIER_CATALOG
+
+    own = n.carriers["nice_name"].get(carrier) if "nice_name" in n.carriers else None
+    if isinstance(own, str) and own.strip():
+        return own.strip()
+    return CARRIER_CATALOG.get(carrier, {}).get("nice_name") or carrier
+
+
 def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
     """Every product (non-electrical) delivery the solved plan left short, over
     the horizon and undiscounted: the shed of its Load, plus what every
@@ -263,11 +274,11 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
             not known or short > 1e-6 * want
         ):  # solver dust is not a shortfall
             carriers = [str(c) for c in loads["carrier"] if str(c)]
+            product = carriers[0] if carriers else str(n.buses.at[bus, "carrier"])
             out.append(
                 {
-                    "product": carriers[0]
-                    if carriers
-                    else str(n.buses.at[bus, "carrier"]),
+                    "product": product,
+                    "name": _product_name(n, product),
                     "loads": [str(x) for x in loads.index],
                     "unmet": short if known else None,
                     "demand": want,

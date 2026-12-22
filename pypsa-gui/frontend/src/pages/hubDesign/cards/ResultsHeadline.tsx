@@ -291,7 +291,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
       <div className="grid grid-cols-2 gap-2">
         {rel && <div className="flex flex-col gap-1 self-start"><TileFigure tile={rel} testId="hub-results-reliability" studyBanner={reliability.stale === true}
           dimmed={freshnessUnknown} />{!reliability.noVerdict && <WhyThisNumber figure="expected_shortfall" />}</div>}
-        {cost && <div className="flex flex-col gap-1 self-start">{cost}<WhyThisNumber figure="design_cost" value={costEur} /></div>}
+        {cost && <div className="flex flex-col gap-1 self-start">{cost}{costEur != null && <WhyThisNumber figure="design_cost" value={costEur} />}</div>}
         {npv && (
           <div className="flex flex-col gap-1 self-start">
             {/* The panel states "not run yet" and a refusal's needs itself: the figure's reason steps aside. */}

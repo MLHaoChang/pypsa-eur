@@ -336,7 +336,7 @@ def _stage_ens_solve(st: _Study) -> None:
         cost_why = reason_text(cost.get("total_system_cost_reason"))
         st.sections["cost"] = (
             "not_established", cost_payload,
-            f"Total system cost not established: {cost_why or 'no reason recorded'}")
+            f"Study cost not established: {cost_why or 'no reason recorded'}")
     else:
         st.sections["cost"] = ("ok", cost_payload, None)
     # P5: sizing from the solved network (installed p_nom). The study's own

@@ -313,7 +313,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               why it is not the total system cost above, so the two never read as a contradiction. Where it is
               the strip's figure under another name (no gap to explain), it is not repeated (K1). */}
           {studyCost == null && studyCostReason && (
-            <span data-testid="summary-study-cost-reason">Study cost not established: {studyCostReason}</span>
+            <span data-testid="summary-study-cost-reason">Study cost not established: {studyCostReason}.</span>
           )}
           {studyCost != null && (
             // Guided's cost tile, word for word and the same number (UX 37 on te 58).

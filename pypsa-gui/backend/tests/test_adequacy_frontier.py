@@ -433,8 +433,12 @@ def test_a_point_whose_cost_was_not_established_is_not_an_ok_point(monkeypatch):
                              [200.0, 50.0, 20.0], log_queue=queue.SimpleQueue())
     p = res["points"]
     assert [x["status"] for x in p] == ["ok", "cost_not_established", "ok"], p
-    assert p[1]["point"] is None and p[1]["reason"] == "objective_not_finite"
-    assert p[1]["cost_reason"] == "the solve recorded no finite objective"
+    assert p[1]["reason"] == "objective_not_finite"
+    assert p[1]["cost_reason"] == "the solve did not return a usable cost"
+    # What the plan reached is still shown (UX 59); only its cost is missing.
+    assert p[1]["point"]["total_system_cost_eur"] is None
+    assert p[1]["point"]["achieved_ens_mwh"] == p[0]["point"]["achieved_ens_mwh"]
+    assert p[1]["point"]["achieved_shed_hours"] == p[0]["point"]["achieved_shed_hours"]
     assert all(x["point"]["total_system_cost_eur"] == 42.0 for x in p if x["status"] == "ok")
     # The knee reads only the ok points; the dropped one cannot raise or bend it.
     assert knee_index(p, VOLL) is None

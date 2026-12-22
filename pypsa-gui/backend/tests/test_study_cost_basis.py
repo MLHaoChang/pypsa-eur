@@ -348,7 +348,7 @@ def test_a_planning_contingency_says_why_it_has_no_cost(monkeypatch):
 
 
 def _no_cost_sections() -> dict:
-    note = f"Total system cost not established: {SB.reason_text(SB.MYOPIC)}"
+    note = f"Study cost not established: {SB.reason_text(SB.MYOPIC)}"
     return {
         "cost": {
             "status": "not_established",
@@ -519,14 +519,15 @@ def test_unmet_product_is_a_finding_with_its_quantity_and_share():
     n = _hub(2.0)
     shed = pd.DataFrame({"offtake": 1.0}, index=n.snapshots)
     (u,) = SB.unmet_products(n, {"lost_load_t": shed})
-    assert (u["product"], u["unit"]) == ("H2", "MWh")
+    assert (u["product"], u["name"], u["unit"]) == ("H2", "Hydrogen", "MWh")
     assert u["unmet"] == pytest.approx(210_240.0) and u["share"] == pytest.approx(0.15)
     (f,) = _review([u])
     assert f["severity"] == "high"
     assert f["title"] == (
-        "H2 delivery not met: 210,240 MWh short over the horizon (15.0 % of demand)"
+        "Hydrogen delivery not met: 210,240 MWh short over the horizon (15.0 % of demand)"
     )
     assert "undiscounted" in f["recommendation"]
+    assert f["evidence"]["product"] == "Hydrogen" and "name" not in f["evidence"]
 
 
 @pytest.mark.parametrize(
@@ -593,7 +594,16 @@ def test_the_solves_own_slack_counts_as_unmet_and_is_never_read_as_zero():
         (u,) = SB.unmet_products(n, unreadable)
         assert u["unmet"] is None and u["share"] is None
         (f,) = _review([u])
-        assert (f["severity"], f["title"]) == ("medium", "NH3 delivery not known")
+        assert (f["severity"], f["title"]) == ("medium", "Ammonia delivery not known")
+
+
+def test_an_unmet_product_reads_in_words():
+    """The network's own name first, then the catalogue's, then the carrier as written."""
+    n = _hub(2.0)
+    n.add("Carrier", ["H2", "slag"], nice_name=["Green hydrogen", ""])
+    assert SB.unmet_products(n, {})[0]["name"] == "Green hydrogen"
+    assert SB._product_name(n, "NH3") == "Ammonia"
+    assert SB._product_name(n, "slag") == "slag"
 
 
 def test_a_product_delivered_in_full_is_no_finding():
@@ -757,7 +767,7 @@ def test_a_missing_cost_is_one_finding_and_hides_no_other_section():
         }
 
     got = findings(None)
-    assert got["cost_not_established"]["title"] == "Total system cost not established"
+    assert got["cost_not_established"]["title"] == "Study cost not established"
     others = [i for i in got if "levers" in i]
     assert others and not [i for i in got if "tea" in i]
     assert findings("Why.")["cost_not_established"]["title"] == "Why"

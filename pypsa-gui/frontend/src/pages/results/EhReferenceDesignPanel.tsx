@@ -2039,7 +2039,7 @@ export function EhReferenceDesignPanel() {
                                   <span className="text-warn font-sans" data-testid="eh-frontier-knee"> knee</span>
                                 )}
                               </td>
-                              <td className="py-0.5 pr-3 font-sans">{p.status}</td>
+                              <td className="py-0.5 pr-3 font-sans">{p.status === 'cost_not_established' ? 'cost not established' : p.status}</td>
                               <td className="py-0.5 pr-3 text-right">
                                 {p.point?.total_system_cost_eur != null
                                   ? eur(p.point.total_system_cost_eur) : '—'}
@@ -2056,6 +2056,7 @@ export function EhReferenceDesignPanel() {
                       </tbody>
                     </table>
                   </div>
+                  <CostReasons rows={frPoints} testId="eh-frontier-cost-reason" />
                   {report.sections?.frontier?.note && (
                     <p className="text-[10px] text-muted" data-testid="eh-frontier-note">
                       {report.sections.frontier.note}

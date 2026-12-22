@@ -587,6 +587,22 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.getByTestId('eh-report-lcoh').textContent).toContain('€3.21/kg')
   })
 
+  it('says in words that a target solved without a cost, and why', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid',
+      report: { ...REPORT, sections: { frontier: { status: 'ok', payload: { points: [
+        { target_permyriad: 5, status: 'cost_not_established', cost_reason: 'the solve did not return a usable cost',
+          point: { achieved_ens_mwh: 7.25, achieved_shed_hours: 3.5, total_system_cost_eur: null } }] } } } },
+    } as never)
+    await openPanel()
+    const row = await screen.findByTestId('eh-frontier-row-0')
+    expect(row.textContent).toContain('cost not established')
+    expect(row.textContent).toContain('3.5')
+    expect(screen.queryByText(/cost_not_established/)).toBeNull()
+    expect(screen.getByTestId('eh-frontier-cost-reason').textContent)
+      .toBe('Cost not established: the solve did not return a usable cost.')
+  })
+
   it('says why a staged report saved before the change has no cost per MWh', async () => {
     const note = 'Cost per MWh served not established: this study ran before the figure counted every year of the plan. Run the study again to get it'
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
@@ -594,7 +610,7 @@ describe('EhReferenceDesignPanel', () => {
       report: { ...REPORT,
         tea: { lcoe_eur_per_mwh: null, lcoe_status: 'not_established', lcoe_note: 'Not established: x', notes: note },
         completeness: { ...REPORT.completeness, tea: 'not_established' },
-        sections: { ...REPORT.sections, tea: { status: 'not_established', payload: {}, note } } },
+        sections: { tea: { status: 'not_established', payload: {}, note } } },
     } as never)
     await openPanel()
     expect((await screen.findByTestId('eh-section-note-tea')).textContent).toContain(note)

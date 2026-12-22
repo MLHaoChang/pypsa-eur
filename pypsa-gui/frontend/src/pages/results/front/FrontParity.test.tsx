@@ -170,6 +170,7 @@ describe('front parity', () => {
     serve(rec)
     await renderExpert()
     expect(screen.getByTestId('front-view-cost-reasons').textContent).toBe('Cost not established: no record.')
+    expect(screen.getByTestId('front-view-built-0').textContent).toMatch(/^Built: /)
     cleanup()
     await renderGuided()
     expect(screen.getByTestId('hub-front-view-cost-reasons').textContent).toBe('Cost not established: no record.')

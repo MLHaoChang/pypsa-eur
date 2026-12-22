@@ -135,6 +135,30 @@ export function loleCi(report: ReturnType<typeof useHubReport>): [number, number
     ? [ci[0] as number, ci[1] as number] : null
 }
 
+/** One line per product the plan leaves short, or whose delivery is not known (UX 59 on #3060).
+ *  `short` is false under 0.1 % of demand, which the review does not raise either. */
+export function productShortLines(
+  report: ReturnType<typeof useHubReport>, hasCost: boolean,
+): { text: string; short: boolean }[] {
+  const rows = report?.sections?.multi_energy?.payload?.unmet_products
+  if (!Array.isArray(rows)) return []
+  return rows.map((r: { product: string; name?: string; share: number | null }) => {
+    const name = r.name ?? r.product
+    if (r.share == null) return { short: true, text: `${name} delivery not known: the solve did not record it. Run the study again.` }
+    const pct = 100 * r.share
+    return { short: pct >= 0.1,
+      text: `${name} delivery not met: ${pct >= 0.1 ? pct.toFixed(1) : 'under 0.1'} % of demand is missing${hasCost ? ', and this cost leaves it out' : ''}.` }
+  })
+}
+
+/** The study's own reason for a missing cost (its cost section's note), as a sentence; null when there is a cost. */
+export function noCostReason(report: ReturnType<typeof useHubReport>): string | null {
+  const note = report?.sections?.cost?.note
+  if (!report || report.cost_at_target_eur != null || report.completeness?.cost !== 'not_established' || !note) return null
+  const why = plainReason(note).replace(/^(Study|Total system) cost not established: /, '').replace(/\.$/, '')
+  return `Not established: ${why}.`
+}
+
 export function ResultsCard() {
   const { study, running } = useHubStudy()
   const { review } = useHubReview(studyHasResults(study))
@@ -156,7 +180,9 @@ export function ResultsCard() {
     r.zero_reason === 'no_shortfall' && !r.criticality_eur_per_year
   const risks = rows.filter(r => !isNoShortfall(r)).slice(0, 3)
   const coped = rows.filter(isNoShortfall).map(r => riskName(r.name || r.mode_id))
-  const gaps = report ? notEstablishedNotes(report) : []
+  const noCost = noCostReason(report)
+  // The cost's reason is on its own tile, so it is not repeated among the gaps.
+  const gaps = report ? notEstablishedNotes(report).filter(g => !(g.name === 'cost' && noCost)) : []
   // A cheaper battery duration the study's levers already found (WALK-IMPROVE-1).
   const levers = useHubLevers(!running && leversFinding(review?.findings) != null)
   const cheaper = cheaperDuration(review?.findings, levers, report)
@@ -322,17 +348,20 @@ export function ResultsCard() {
       {/* An edit since the study makes the study's figures out of date too: the edited banner is their
           mark, and the headline's mixed-source line and chart then say so (review P1, GK B G1). */}
       <ResultsHeadline reliability={{ ...reliability, stale: stale || study?.edited_since_study === true }}
-        freshnessUnknown={freshnessUnknown} ci={loleCi(report)} costEur={cost ?? null} cost={cost != null && (
-        // The cost of the planned design at the pack's energy target, without
-        // shortfall costs — never "the cost of your goal" (P24-FE gate B1).
-        // The shared KPI tile (UX S6, G-item 2), the glossary text on hover.
+        freshnessUnknown={freshnessUnknown} ci={loleCi(report)} costEur={cost ?? null} cost={(cost != null || noCost != null) && (<>
+        {/* The cost of the planned design at the pack's energy target, without shortfall costs, never "the
+            cost of your goal" (P24-FE gate B1). The shared KPI tile (UX S6, G-item 2), glossary text on hover. */}
         <Kpi testId="hub-results-cost" headline
           label={costTileLabel(report?.period_basis, periods.data?.periods, report?.valued_to_year)}
-          value={cost != null ? signedMoney(cost, 'EUR') : '—'} fromStudy={solved === false && !stale && !freshnessUnknown}
+          value={cost != null ? signedMoney(cost, 'EUR') : '—'} fromStudy={cost != null && solved === false && !stale && !freshnessUnknown}
           hint={solved === false && !stale && !freshnessUnknown ? `${TERM_FALLBACK.cost_at_target} ${FROM_STUDY_HINT}` : TERM_FALLBACK.cost_at_target}
           // The banner above says "Out of date" once for the card; the tile only dims.
-          state="ready" dimmed={stale || freshnessUnknown} />
-      )} />
+          state={cost != null ? 'ready' : 'unavailable'} reason={noCost ?? undefined} dimmed={stale || freshnessUnknown} />
+        {productShortLines(report, cost != null).map(l => (
+          <p key={l.text} data-testid="hub-results-product-short"
+            className={`text-[12px] ${l.short ? 'text-warn' : 'text-muted'}`}>{l.text}</p>
+        ))}
+      </>)} />
 
       {/* The load kept on in an outage, once and muted, in SiteCard's own words (te-24, UX 32 GO);
           no line when the template has no must-stay-on share. */}
@@ -421,7 +450,7 @@ export function ResultsCard() {
       <ExportRow />
       <GridExtensionCard />
       <FrontTile />
-      <ChaptersSection reliability={reliability} headlined={[...HEADLINED]} />
+      <ChaptersSection reliability={reliability} headlined={[...HEADLINED]} noCost={cost == null} />
     </CardShell>
   )
 }

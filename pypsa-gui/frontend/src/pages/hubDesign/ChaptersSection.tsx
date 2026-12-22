@@ -36,7 +36,7 @@ function is409(e: unknown): boolean {
 
 /** The four tiles and the reads behind them. The Results headline calls it too: the
  *  query keys are shared, so both read one cache and never disagree (guided-results 01). */
-export function useChapterTiles(reliability: ChapterInputs['reliability']) {
+export function useChapterTiles(reliability: ChapterInputs['reliability'], noCost = false) {
   const project = useUIStore(s => s.currentProject)
   const icStudy = useQuery({
     queryKey: nk(project, 'results', 'investment_case'),
@@ -96,7 +96,7 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
     investment: { study: icStudy.data ?? null, report: icRunning ? null : icReport.data ?? null },
     grid: { campus: campus.data ?? null, notHub: is409(campus.error), count: readiness.data?.count ?? null },
     reliability: { ...reliability, solved: status.isSuccess ? dispatchSolved(status.data) : undefined },
-    operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad, solving,
+    operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad, solving, noCost,
       current: dispatchRun?.solved ? dispatchRun.current : undefined },
   })
   // The stored report as the run panel reads it: null before a run (or while
@@ -107,12 +107,14 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
 
 /** `headlined`: tiles whose figure, state and Expert link the Results headline shows; here
  *  they keep their group and say so (one number, one place; one entry point per destination). */
-export function ChaptersSection({ reliability, headlined = [] }: {
+export function ChaptersSection({ reliability, headlined = [], noCost = false }: {
   reliability: ChapterInputs['reliability']; headlined?: ChapterId[]
+  /** The study's cost tile above reads not established. */
+  noCost?: boolean
 }) {
   const project = useUIStore(s => s.currentProject)
   const setStep = useHubDesignStore(s => s.setStep)
-  const { tiles, processView, icReport } = useChapterTiles(reliability)
+  const { tiles, processView, icReport } = useChapterTiles(reliability, noCost)
   // Before the study has results the Investment tile is not headlined: it runs
   // the investment case itself (issue 22, S2b), as the headline's NPV does after.
   const icRun = useInvestmentCaseRun()

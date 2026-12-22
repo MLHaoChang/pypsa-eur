@@ -510,7 +510,7 @@ def review_report(report: dict, record: dict | None = None,
     if cost_reason:
         from services.adequacy.solve_basis import MYOPIC, ROLLING
         add("cost_not_established", "medium",
-            str(cost_sec.get("note") or "Total system cost not established").rstrip("."),
+            str(cost_sec.get("note") or "Study cost not established").rstrip("."),
             {},  # the title is the reason
             "The study shows no cost and no cost per MWh. "
             + ("Solve the whole plan at once (full horizon), then run the study again."
@@ -519,18 +519,19 @@ def review_report(report: dict, record: dict | None = None,
     # ── product deliveries left short ──────────────────────────────────
     me = (sections.get("multi_energy") or {}).get("payload") or {}
     for u in me.get("unmet_products") or []:
+        name = u.get("name") or u["product"]
         if u["share"] is None:
             add(f"unmet_product_{u['product']}", "medium",
-                f"{u['product']} delivery not known",
-                {"product": u["product"], "loads": ", ".join(u["loads"])},
+                f"{name} delivery not known",
+                {"product": name, "loads": ", ".join(u["loads"])},
                 "The solve did not record whether this product ran short. Run the study again.")
             continue
         share = 100.0 * float(u["share"])
         shown = f"{share:.1f} %" if share >= 0.1 else "under 0.1 %"
         add(f"unmet_product_{u['product']}", "high" if share >= 1.0 else "medium" if share >= 0.1 else "low",
-            f"{u['product']} delivery not met: {_fmt(u['unmet'], u['unit'], 0)} "
+            f"{name} delivery not met: {_fmt(u['unmet'], u['unit'], 0)} "
             f"short over the horizon ({shown} of demand)",
-            {**u, "loads": ", ".join(u["loads"])},
+            {**{k: v for k, v in u.items() if k != "name"}, "product": name, "loads": ", ".join(u["loads"])},
             "The reliability target covers electricity only, so it can read as "
             "met while this product runs short. The study's cost leaves out what "
             "the plan did not deliver, so do not compare it with a plan that "
