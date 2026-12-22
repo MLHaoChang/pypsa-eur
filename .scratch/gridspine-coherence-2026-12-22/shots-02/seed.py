@@ -31,9 +31,11 @@ def net(
     solved=True,
     tie_c=False,
     line="feeder",
+    hours=2.0,
 ):
     n = hub_network(priced=True)
     n.storage_units.loc["bess", ["p_nom_extendable", "p_nom_opt"]] = [True, bess]
+    n.storage_units["max_hours"] = hours
     if pv2:
         n.add(
             "Generator",
@@ -153,6 +155,7 @@ with SessionLocal() as db:
         lambda c: c["units"]["PV2"].update(kind="wind"),
     )
     make("One old value 4", net(), net(pv2=0), record=False)
+    make("One updated value 6", net(), net(hours=4.0), record=False)
     make(
         "Refused bus 4",
         net(b2=True),

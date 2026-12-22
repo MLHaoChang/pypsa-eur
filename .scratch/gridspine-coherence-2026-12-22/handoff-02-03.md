@@ -21,25 +21,20 @@ Tests:
 - On e88fa244, before K2 to K4: 42 of 145 affected files ran, none failed. Among them `test_saved_solve_gates.py`, `test_campus_follow.py`, `test_control_strategy_service.py`, `test_campus_rated_mva.py`, `test_campus_du_draft.py`, `test_campus_island_cuts.py` and `test_campus_island_cuts_e2e.py`. `test_campus_electrical_service.py` had not finished. All need a run on the final code.
 - Not run: `prepush.sh`, any mutant. Mutants on the changed lines at 77ca82bb: `campus_merge.py` 438, `campus_follow.py` 264, `campus_island_cuts.py` 6, `campus_island_tuning.py` 5. Split them over several worktrees; `test_campus_merge.py` takes about 45 s, and seven slow tests of `test_campus_follow.py` take most of its time.
 
-UX (66), after this section was written: "And 1 more unit is also ..." and the unit kinds are fine as built. One correction, not built: the singular text of the first run without a record (`_no_record`) needs two forms, each with a test, and the same endings after "The app's record of the values it wrote could not be read":
-
-- one updated value: "This project was saved before the app recorded which values it wrote, so the value below was taken as the app's own. If you typed it, enter it again in the campus file."
-- one removed element: "This project was saved before the app recorded which values it wrote, so “pv2” was taken as the app's own. If you added it yourself, add it again in the campus file."
-
-Also test that an element added again stays at the next run; if it does not, tell UX, who then changes the last sentence. Shoot block-one-old-value again, and one block with a single updated value. The plural text stays.
+UX (66), after this section was written: "And 1 more unit is also ..." and the unit kinds are fine as built. The two singular texts of the first run without a record are built (`_no_record`), each with a test and a shot (`block-one-old-value`, `block-one-updated-value`); a removed bus or branch is named with its word ("the cable “on”"). An element added again stays at the next runs (`test_a_unit_removed_without_a_record_stays_once_the_user_adds_it_again`).
 
 GK A2 is now (12), session_01G7qCunKsZWuLXi6atkwAr8: K1 to K5 stand.
 
 To do for 02, in this order:
 
-0. UX's correction above.
+0. UX's correction above: done.
 1. Every file of `prepush.sh --plan` and `tests/gridspine/test_campus_*.py` in parallel, then the mutants with K5's own one, then `prepush.sh`.
 2. Tell GK A2 how K2 to K4 are built (above) and list in the PR body who reads the kind. Open point for 03: the island tables take the kind from the island settings, the events take it from the campus file.
 3. One master merge after #3074, #3075, #3064, #3081 and #3095 (the cuts-loop fix: `_judge` for `_verdict`, `_cuts_to_apply`, `apply_loop`, `start_apply_job`, `get_cuts`). Check the `note` line against its new stop reasons. Then the PR.
 
 03: nothing built. Plan: the run's merge also follows the island blocks (`_merge_block`, `_merge_island`, `_legacy_block` in f5c62aaf), and `_write_island` merges the same blocks into the campus file through `write_island_files`. `_attach_island` in `producers/campus.py` makes the blocks and needs the network only for the known names. A record without an island block for a unit means "not known", not "typed".
 
-Seen, not changed: on the Guided tile the line "checks pass · 2 without a limit · 1 not checked" runs out of its card. Issue 34.
+Seen, not changed: on the Guided tile the line "checks pass · 2 without a limit · 1 not checked" runs out of its card. Issue 37, a PR of its own (`claude/guided-grid-tile-count-37`).
 
 ## State (fifth session, 2026-12-22)
 
