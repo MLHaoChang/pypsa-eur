@@ -11,3 +11,5 @@
 * Known fault(pypsa-gui): Sizing assumes that battery cells last their stated life, 25 years in the examples, while the finance step replaces them when they wear out, for example after 7 years. Sizing can therefore build a battery that is too large, and the new rate makes it larger still. New projects from the hybrid plant, hydrogen hub and concentrator examples are affected. Results now say so beside the battery's size and beside the NPV, with both lives. A later update corrects the sizing.
 
 * Change(pypsa-gui): Costs of reliability upgrades now use the project's own rate instead of a fixed 7 %. In a saved project with 0 % inflation, typing an inflation now changes the sizing, because it is taken out of the discount rate.
+
+* Fix(pypsa-gui): Options for storage or grid connection whose costs differ only by rounding in the solver are now reported as equal, not as a choice.
