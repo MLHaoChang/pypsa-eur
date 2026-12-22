@@ -329,6 +329,24 @@ def test_an_out_of_service_unit_is_written_dead_and_listed():
 # --- units, the pack, the fingerprint ------------------------------------------
 
 
+def test_shunts_are_written_per_step_and_a_dead_one_is_listed():
+    net, a, b = two_bus()
+    pp.create_shunt(net, b, q_mvar=-2.5, p_mw=0.0, step=1, max_step=4, name="C1")
+    pp.create_shunt(net, b, q_mvar=-1.0, p_mw=0.0, name="C2", in_service=False)
+    t = NET.network_tables(net)
+    c1 = row(t.shunts, "C1")
+    assert (
+        c1["q_mvar [Mvar]"],
+        c1["step [-]"],
+        c1["max_step [-]"],
+        c1["in_service"],
+    ) == (-2.5, 1, 4, 1)
+    assert row(t.shunts, "C2")["in_service"] == 0
+    assert t.excluded.to_dict("records") == [
+        {"table": "shunt", "name": "C2", "why": NET._OOS}
+    ]
+
+
 def test_every_numeric_network_column_carries_its_unit():
     t = NET.network_tables(build_campus(cap_spec()).net)
     text = {

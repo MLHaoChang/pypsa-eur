@@ -140,9 +140,7 @@ def _num(v):
 
 def _refuse_unmodelled(net, excluded) -> None:
     for table in UNMODELLED:
-        df = getattr(net, table, None)
-        if df is None or df.empty:
-            continue
+        df = net[table]  # every pandapower net holds these tables, empty or not
         live = df[df["in_service"].astype(bool)]
         if not live.empty:
             raise ContractError(
@@ -150,8 +148,8 @@ def _refuse_unmodelled(net, excluded) -> None:
                 f"writes no {table}, so the EMT network would lose it"
             )
         excluded += [{"table": table, "name": str(n), "why": _OOS} for n in df["name"]]
-    imp = getattr(net, "impedance", None)
-    if imp is not None and not imp.empty:
+    imp = net.impedance
+    if not imp.empty:
         caps = set(SC.series_caps(net, live_only=False).index)
         other = imp.loc[[k for k in imp.index if k not in caps]]
         live = other[other["in_service"].astype(bool)]
@@ -380,9 +378,7 @@ def _injections(net, names, excluded, gaps):
         return v
 
     for table in ("ext_grid", "gen", "sgen", "storage", "load"):
-        df = getattr(net, table, None)
-        if df is None:
-            continue
+        df = net[table]
         for _, u in df.iterrows():
             name = str(u["name"])
             live = bool(u["in_service"])
