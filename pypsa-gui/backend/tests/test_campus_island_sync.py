@@ -9,6 +9,7 @@ import pandas as pd
 import pypsa
 import pytest
 import yaml
+from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
 from services import campus_island_sync as sync
@@ -703,3 +704,36 @@ def test_a_unit_renamed_by_hand_still_follows(project):
     held = _campus(project)["units"]["MY_BATTERY"]
     assert held["island"]["droop_pct"]["value"] == 5.0
     assert _notes(project) == []
+
+
+def test_a_unit_renamed_by_hand_is_named_as_the_file_names_it(project):
+    old = _campus(project)
+    uid = next(k for k, u in old["units"].items() if u.get("pypsa_name") == "bess")
+    old["island"].pop("ride_through_storage", None)
+    new, held = copy.deepcopy(old), copy.deepcopy(old)
+    new["island"]["ride_through_storage"] = [uid]
+    held["units"]["MY_BATTERY"] = held["units"].pop(uid)
+    out, notes = sync.merge_campus(old, new, held)
+    assert out["island"]["ride_through_storage"] == ["MY_BATTERY"] and notes == []
+
+
+def test_a_new_draft_ends_the_notes(project):
+    _hand_unit(project, "droop_pct", 3.0)
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 5.0}}})
+    assert (ce.campus_dir(project) / sync.SYNC_FILE).is_file()
+    ce.draft(project, overwrite=True)
+    assert not (ce.campus_dir(project) / sync.SYNC_FILE).exists()
+    assert _unit(project)["island"]["droop_pct"]["value"] == 5.0
+
+
+def test_a_merged_file_the_campus_checks_refuse_is_not_written(project, monkeypatch):
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    before = path.read_text()
+
+    def refuse(text):
+        raise HTTPException(status_code=422, detail="refused")
+
+    monkeypatch.setattr(ce, "check_campus_text", refuse)
+    ce.save_island(project, _settings(bess={"droop_pct": _a(5.0)}))
+    assert path.read_text() == before
+    assert _notes(project)[0]["reason"].endswith("do not fit the campus file.")
