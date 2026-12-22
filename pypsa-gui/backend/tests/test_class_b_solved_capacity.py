@@ -411,6 +411,13 @@ def test_readiness_counts_a_link_not_sized_yet_as_an_upper_bound():
     assert row["reason"] == "needs 3 solves, 2 left"
 
 
+def test_readiness_runs_the_links_it_can_beside_one_left_out():
+    row = _ready(_surface_net())
+    assert (row["prediction"], row["solves"], row["reason"]) == ("run", 2, None)
+    row = _ready(_surface_net(tie=False, off=False))
+    assert row["reason"] == "no Class-B-eligible Links (no outage data)"
+
+
 def test_readiness_never_counts_an_unsized_link_the_sweep_refuses():
     n = _net()
     _sized(n, "refused", 0.0, outage_rate_basis="EAF")
