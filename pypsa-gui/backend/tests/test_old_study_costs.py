@@ -327,7 +327,7 @@ def test_a_flat_figure_whose_target_does_not_say_the_demand_stands():
     assert _withheld(report)["tea"]["lcoe_eur_per_mwh"] == 20.0
 
 
-@pytest.mark.parametrize("missing", ["ens", "cost", "periods", "target"])
+@pytest.mark.parametrize("missing", ["ens", "cost", "cap", "periods", "target"])
 def test_a_flat_figure_that_cannot_be_checked_stands(missing):
     report = _report(periods=FLAT, tea={"lcoe_eur_per_mwh": 20.0})
     target = report["sections"]["target"]
@@ -335,6 +335,8 @@ def test_a_flat_figure_that_cannot_be_checked_stands(missing):
         target["payload"]["system"]["achieved_ens_mwh"] = None
     elif missing == "cost":
         report["cost_at_target_eur"] = None
+    elif missing == "cap":
+        target["payload"]["system"]["cap_mwh"] = None
     elif missing == "periods":
         target["payload"]["system"].update(by_period=None, cap_mwh=None)
     else:
@@ -509,6 +511,50 @@ def test_the_curve_loses_its_shed_points_and_its_knee():
 
     report["sections"]["frontier"] = _section(_curve(0.0, 0.0))
     assert _withheld(report)["sections"]["frontier"]["payload"]["knee_index"] == 1
+
+
+def test_a_point_or_option_without_a_cost_keeps_its_own_status():
+    report = _report()
+    curve = _curve(9.0, 0.0, 0.0)
+    failed = [
+        {"status": "infeasible", "point": None},
+        {"status": "cost_not_established", "point": {"total_system_cost_eur": None}},
+    ]
+    curve["points"] += copy.deepcopy(failed)
+    report["sections"]["frontier"] = _section(curve)
+    lost = _option(50.0, cost_at_target_eur=None, cost_reason="own reason")
+    report["sections"]["levers"] = _section({"options": [lost, _option(50.0)]})
+    sections = _withheld(report)["sections"]
+    assert sections["frontier"]["payload"]["points"][3:] == failed
+    options = sections["levers"]["payload"]["options"]
+    assert [o["cost_reason"] for o in options] == ["own reason", WHY]
+
+
+def test_the_curve_of_a_site_with_a_product_loses_every_cost():
+    # A point records electrical shed only.
+    report = _report(others={"hydrogen": 0.0})
+    report["sections"]["frontier"] = _section(_curve(0.0, 0.0))
+    points = _withheld(report)["sections"]["frontier"]["payload"]["points"]
+    assert [p["point"]["total_system_cost_eur"] for p in points] == [None, None]
+
+
+def test_blocks_saved_as_null_do_not_cost_the_rest_of_the_record():
+    report = {**_report(), "sections": None, "completeness": None}
+    adequacy = {**_adequacy(), "target": None, "reserve_margin": None}
+    front = {"points": None}
+    state = {
+        "eh_reference_design_report": report,
+        "adequacy_report": adequacy,
+        "eh_front": front,
+    }
+    O.withhold(state)
+    assert state["eh_reference_design_report"]["tea"]["lcoe_eur_per_mwh"] is None
+    assert state["adequacy_report"]["cost"]["total_system_cost_reason"] == SB.OLD_BASIS
+    assert state["eh_front"] == {"points": None}
+
+    partial = {**_report(), "completeness": None}
+    after = _withheld(partial)
+    assert after["sections"]["tea"]["status"] == "not_established"
 
 
 def _front() -> dict:
