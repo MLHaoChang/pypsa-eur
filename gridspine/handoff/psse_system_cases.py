@@ -141,16 +141,16 @@ QUANTITIES = {
     "efd_pu": Quantity("machine", 5, "pu", "field voltage"),
     "bess_p_pu": Quantity("bess", 2, "pu", "active power; base unverified"),
     "bess_q_pu": Quantity("bess", 3, "pu", "reactive power; base unverified"),
-    "fdev_pu": Quantity(
-        "bus", None, "pu", "frequency deviation; base unverified"
-    ),
+    "fdev_pu": Quantity("bus", None, "pu", "frequency deviation; base unverified"),
 }
 
 #: quantity -> (psspy call, note)
 SYSTEM_CHANNEL_CALLS = {
     q: (
         "bus_frequency_channel" if d.code is None else "machine_array_channel",
-        d.meaning if d.code is None else f"code {d.code} ({d.meaning}); code unverified",
+        d.meaning
+        if d.code is None
+        else f"code {d.code} ({d.meaning}); code unverified",
     )
     for q, d in QUANTITIES.items()
 }
@@ -229,7 +229,9 @@ class SystemCase:
         if not isinstance(self.dispatch_point, str) or not _ID.fullmatch(
             self.dispatch_point
         ):
-            _fail(cid, f"dispatch_point: {self.dispatch_point!r} is not a lower-case id")
+            _fail(
+                cid, f"dispatch_point: {self.dispatch_point!r} is not a lower-case id"
+            )
         _pack_local(f"system case {cid}: raw", self.raw)
         for name in ("t_event_s", "t_end_s"):
             v = getattr(self, name)
@@ -239,7 +241,9 @@ class SystemCase:
         if self.t_event_s <= 0:
             _fail(cid, f"t_event_s: {self.t_event_s} must be > 0")
         if self.t_event_s >= self.t_end_s:
-            _fail(cid, f"t_event_s: {self.t_event_s} is not before t_end_s={self.t_end_s}")
+            _fail(
+                cid, f"t_event_s: {self.t_event_s} is not before t_end_s={self.t_end_s}"
+            )
         object.__setattr__(
             self, "target", _element(cid, "target", _TARGET[self.kind], self.target)
         )
@@ -288,7 +292,9 @@ class SystemCase:
         if self.kind != "bus_fault":
             _fail(cid, f"clear_branch: kind {self.kind} clears no fault")
         object.__setattr__(
-            self, "clear_branch", _element(cid, "clear_branch", "branch", self.clear_branch)
+            self,
+            "clear_branch",
+            _element(cid, "clear_branch", "branch", self.clear_branch),
         )
 
     def _check_playback(self):
@@ -343,7 +349,9 @@ class SystemCase:
             if q is None:
                 _fail(cid, f"channels[{k}]: unknown quantity {ch.quantity!r}")
             if q.element == "bus" and ch.mid is not None:
-                _fail(cid, f"channels[{k}]: {ch.quantity} is a bus channel, no machine id")
+                _fail(
+                    cid, f"channels[{k}]: {ch.quantity} is a bus channel, no machine id"
+                )
             _element(cid, f"channels[{k}]", q.element, ch.element)
             out.append(ch)
         names = [c.name for c in out]
@@ -376,8 +384,11 @@ def _element(cid, label, kind, value):
         if not ok:
             _fail(cid, f"{label}: {value!r} is not an (I, J, CKT) branch")
         return t
-    if t is None or len(t) != 2 or not _is_positive_int(t[0]) or not (
-        isinstance(t[1], str) and _MID.fullmatch(t[1])
+    if (
+        t is None
+        or len(t) != 2
+        or not _is_positive_int(t[0])
+        or not (isinstance(t[1], str) and _MID.fullmatch(t[1]))
     ):
         _fail(cid, f"{label}: {value!r} is not a (bus, 1-2 character id) {kind}")
     return t
@@ -399,11 +410,14 @@ class RawIds:
         if kind == "branch":
             i, j, c = element
             return (i, j, c) in self.branches or (j, i, c) in self.branches
-        return tuple(element) in {
-            "machine": self.machines,
-            "bess": self.bess,
-            "load": self.loads,
-        }[kind]
+        return (
+            tuple(element)
+            in {
+                "machine": self.machines,
+                "bess": self.bess,
+                "load": self.loads,
+            }[kind]
+        )
 
 
 def check_targets(case: SystemCase, ids: RawIds) -> None:
@@ -413,7 +427,9 @@ def check_targets(case: SystemCase, ids: RawIds) -> None:
     if case.clear_branch is not None:
         checks.append(("clear_branch", "branch", case.clear_branch))
     for ch in case.channels:
-        checks.append((f"channel {ch.name}", QUANTITIES[ch.quantity].element, ch.element))
+        checks.append(
+            (f"channel {ch.name}", QUANTITIES[ch.quantity].element, ch.element)
+        )
     for label, kind, el in checks:
         if not ids.has(kind, el):
             _fail(cid, f"{label}: {kind} {el!r} is not in RAW {case.raw}")
@@ -440,10 +456,7 @@ def _channel_lines(case):
 
 
 def _load_pl(bus, lid, value):
-    return (
-        f"psspy.load_chng_5({bus!r}, {lid!r}, [_i] * 6, "
-        f"[{value}] + [_f] * 7)"
-    )
+    return f"psspy.load_chng_5({bus!r}, {lid!r}, [_i] * 6, [{value}] + [_f] * 7)"
 
 
 def _event_lines(case):

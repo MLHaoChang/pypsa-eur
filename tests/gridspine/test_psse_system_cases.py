@@ -126,7 +126,10 @@ class FakeDyntools:
         class C:
             def get_data(self):
                 idents = {"time": "time", **{k + 1: n for k, n in enumerate(names)}}
-                values = {"time": [0.0, 1.0], **{k + 1: [0.5, 0.25] for k in range(len(names))}}
+                values = {
+                    "time": [0.0, 1.0],
+                    **{k + 1: [0.5, 0.25] for k in range(len(names))},
+                }
                 return "title", idents, values
 
         return C()
@@ -176,7 +179,9 @@ def _event_stop(log):
     """The calls between the run to T_EVENT and the next run."""
     i = log.index(("run", 1.0))
     j = next(k for k in range(i + 1, len(log)) if log[k][0] == "run")
-    return [e for e in log[i + 1 : j] if e[0] not in ("getdefaultint", "getdefaultreal")], log[j:]
+    return [
+        e for e in log[i + 1 : j] if e[0] not in ("getdefaultint", "getdefaultreal")
+    ], log[j:]
 
 
 @pytest.mark.parametrize(
@@ -252,7 +257,10 @@ def test_the_solve_precedes_dynamics_and_a_failed_solve_stops(tmp_path, monkeypa
 
 def test_playback_is_a_zero_order_hold_with_stops_at_each_sample(tmp_path, monkeypatch):
     out = written(tmp_path, case("load_playback"))
-    assert out["load_playback"] == ["run_load_playback.py", "load_playback.playback.csv"]
+    assert out["load_playback"] == [
+        "run_load_playback.py",
+        "load_playback.playback.csv",
+    ]
     fake = run_script(tmp_path, "load_playback", monkeypatch)
     i = fake.log.index(("run", 1.0))
     ev = [e for e in fake.log[i + 1 :] if e[0] in ("run", "load_chng_5")]
@@ -348,9 +356,7 @@ def test_the_csv_is_written_as_recorded_with_units(tmp_path, monkeypatch):
     written(tmp_path, case())
     run_script(tmp_path, "unit_trip", monkeypatch)
     rows = (tmp_path / "results" / "unit_trip.csv").read_text().splitlines()
-    assert rows[0] == ",".join(
-        ["time [s]", *(f"{c.name} [{c.unit}]" for c in ALL)]
-    )
+    assert rows[0] == ",".join(["time [s]", *(f"{c.name} [{c.unit}]" for c in ALL)])
     assert rows[0].startswith("time [s],angle_deg__101_1 [deg],speed_pu__101_1 [pu]")
     assert rows[1:] == ["0.0," + ",".join(["0.5"] * 8), "1.0," + ",".join(["0.25"] * 8)]
 
@@ -362,7 +368,11 @@ def test_the_csv_is_written_as_recorded_with_units(tmp_path, monkeypatch):
     "kind, kw, why",
     [
         ("unit_trip", dict(kind="gen_trip"), "kind: unknown"),
-        ("load_step", dict(params={"step_mw": 1.0, "extra": 1.0}), r"params: kind load_step takes no \['extra'\]"),
+        (
+            "load_step",
+            dict(params={"step_mw": 1.0, "extra": 1.0}),
+            r"params: kind load_step takes no \['extra'\]",
+        ),
         ("load_step", dict(params={}), "params: kind load_step needs"),
         ("load_step", dict(params={"step_mw": True}), "params.step_mw: True"),
         ("load_step", dict(params={"step_mw": float("nan")}), "params.step_mw: nan"),
@@ -375,7 +385,11 @@ def test_the_csv_is_written_as_recorded_with_units(tmp_path, monkeypatch):
         ("unit_trip", dict(t_end_s=float("nan")), "t_end_s: nan"),
         ("unit_trip", dict(channels=()), "channels: names no output channels"),
         ("unit_trip", dict(channels=(ANG, ANG)), "channels: repeats"),
-        ("unit_trip", dict(channels=(SysChannel("volt_pu", 1, "1"),)), "unknown quantity"),
+        (
+            "unit_trip",
+            dict(channels=(SysChannel("volt_pu", 1, "1"),)),
+            "unknown quantity",
+        ),
         ("unit_trip", dict(channels=(SysChannel("fdev_pu", 201, "1"),)), "bus channel"),
         ("unit_trip", dict(channels=(SysChannel("speed_pu", 201),)), r"channels\[0\]"),
         ("unit_trip", dict(channels=("angle_deg",)), "not a SysChannel"),
@@ -385,20 +399,56 @@ def test_the_csv_is_written_as_recorded_with_units(tmp_path, monkeypatch):
         ("islanding", dict(target=(1, 1, "1")), "target"),
         ("islanding", dict(target=(1, 201, 1)), "target"),
         ("bus_fault", dict(target=(0,)), "target"),
-        ("bus_fault", dict(params={"duration_s": 0.0, "base_kv": 33.0}), "duration_s: 0.0 must be > 0"),
-        ("bus_fault", dict(params={"duration_s": 4.0, "base_kv": 33.0}), "clears at 5.0 s, not before"),
-        ("bus_fault", dict(params={"duration_s": 0.1, "base_kv": 0.0}), "base_kv: 0.0 must be > 0"),
+        (
+            "bus_fault",
+            dict(params={"duration_s": 0.0, "base_kv": 33.0}),
+            "duration_s: 0.0 must be > 0",
+        ),
+        (
+            "bus_fault",
+            dict(params={"duration_s": 4.0, "base_kv": 33.0}),
+            "clears at 5.0 s, not before",
+        ),
+        (
+            "bus_fault",
+            dict(params={"duration_s": 0.1, "base_kv": 0.0}),
+            "base_kv: 0.0 must be > 0",
+        ),
         ("bus_fault", dict(clear_branch=(201, "2")), "clear_branch"),
-        ("unit_trip", dict(clear_branch=(201, 301, "2")), "clear_branch: kind unit_trip"),
+        (
+            "unit_trip",
+            dict(clear_branch=(201, 301, "2")),
+            "clear_branch: kind unit_trip",
+        ),
         ("unit_trip", dict(playback=SERIES), "playback: kind unit_trip"),
         ("load_playback", dict(playback=()), "non-empty series"),
-        ("load_playback", dict(playback=((0.0, 1.0), (0.0005, 1.0))), r"playback\[1\]: spacing"),
-        ("load_playback", dict(playback=((0.0, 1.0), (-0.1, 1.0))), r"playback\[1\]: spacing"),
-        ("load_playback", dict(playback=((0.1, 1.0),)), r"playback\[0\]: t_rel_s=0.1 must be 0"),
+        (
+            "load_playback",
+            dict(playback=((0.0, 1.0), (0.0005, 1.0))),
+            r"playback\[1\]: spacing",
+        ),
+        (
+            "load_playback",
+            dict(playback=((0.0, 1.0), (-0.1, 1.0))),
+            r"playback\[1\]: spacing",
+        ),
+        (
+            "load_playback",
+            dict(playback=((0.1, 1.0),)),
+            r"playback\[0\]: t_rel_s=0.1 must be 0",
+        ),
         ("load_playback", dict(playback=((0.0, math.nan),)), r"playback\[0\]"),
-        ("load_playback", dict(playback=((0.0, 1.0), (math.inf, 1.0))), r"playback\[1\]"),
+        (
+            "load_playback",
+            dict(playback=((0.0, 1.0), (math.inf, 1.0))),
+            r"playback\[1\]",
+        ),
         ("load_playback", dict(playback=((0.0, 1.0, 2.0),)), r"playback\[0\]"),
-        ("load_playback", dict(playback=((0.0, 1.0), (4.0, 1.0))), r"playback\[1\]: last sample at 5.0"),
+        (
+            "load_playback",
+            dict(playback=((0.0, 1.0), (4.0, 1.0))),
+            r"playback\[1\]: last sample at 5.0",
+        ),
         ("unit_trip", dict(dispatch_point="Peak Hour"), "dispatch_point"),
         ("unit_trip", dict(raw="../dp.raw"), "not pack-local"),
         ("unit_trip", dict(raw="/abs/dp.raw"), "absolute"),
@@ -421,9 +471,21 @@ def test_the_csv_is_written_as_recorded_with_units(tmp_path, monkeypatch):
         ("islanding", dict(target=(1, 201, "ABC")), "target"),
         ("unit_trip", dict(channels=5), "channels: names no output channels"),
         ("load_playback", dict(playback=5), "non-empty series"),
-        ("load_playback", dict(playback=("ab",)), r"playback\[0\]: 'ab' is not a \(t_rel_s, delta_mw\) pair"),
-        ("load_playback", dict(playback=((0.0, 1.0), (math.nan, 1.0))), r"playback\[1\]: \(nan, 1.0\) is not two finite"),
-        ("load_playback", dict(playback=((0.0, 1.0), (0.1, 10**400))), r"playback\[1\]: .* is not two finite"),
+        (
+            "load_playback",
+            dict(playback=("ab",)),
+            r"playback\[0\]: 'ab' is not a \(t_rel_s, delta_mw\) pair",
+        ),
+        (
+            "load_playback",
+            dict(playback=((0.0, 1.0), (math.nan, 1.0))),
+            r"playback\[1\]: \(nan, 1.0\) is not two finite",
+        ),
+        (
+            "load_playback",
+            dict(playback=((0.0, 1.0), (0.1, 10**400))),
+            r"playback\[1\]: .* is not two finite",
+        ),
     ],
 )
 def test_refusals_name_case_and_field(kind, kw, why):
@@ -451,7 +513,11 @@ def test_spacing_exactly_at_the_minimum_is_accepted():
 @pytest.mark.parametrize(
     "kind, kw, why",
     [
-        ("unit_trip", dict(target=(101, "2")), r"target: machine \(101, '2'\) is not in RAW"),
+        (
+            "unit_trip",
+            dict(target=(101, "2")),
+            r"target: machine \(101, '2'\) is not in RAW",
+        ),
         ("unit_trip", dict(target=(301, "B1")), "target: machine"),
         ("bess_trip", dict(target=(101, "1")), "target: bess"),
         ("load_step", dict(target=(201, "9")), "target: load"),
@@ -459,9 +525,21 @@ def test_spacing_exactly_at_the_minimum_is_accepted():
         ("islanding", dict(target=(1, 301, "1")), "target: branch"),
         ("bus_fault", dict(target=(999,)), "target: bus"),
         ("bus_fault", dict(clear_branch=(201, 301, "1")), "clear_branch: branch"),
-        ("unit_trip", dict(channels=(SysChannel("speed_pu", 301, "B1"),)), "speed_pu__301_B1: machine"),
-        ("unit_trip", dict(channels=(SysChannel("speed_pu", 201, "1"),)), "speed_pu__201_1: machine"),
-        ("unit_trip", dict(channels=(SysChannel("bess_p_pu", 101, "1"),)), "bess_p_pu__101_1: bess"),
+        (
+            "unit_trip",
+            dict(channels=(SysChannel("speed_pu", 301, "B1"),)),
+            "speed_pu__301_B1: machine",
+        ),
+        (
+            "unit_trip",
+            dict(channels=(SysChannel("speed_pu", 201, "1"),)),
+            "speed_pu__201_1: machine",
+        ),
+        (
+            "unit_trip",
+            dict(channels=(SysChannel("bess_p_pu", 101, "1"),)),
+            "bess_p_pu__101_1: bess",
+        ),
         ("unit_trip", dict(channels=(SysChannel("fdev_pu", 7),)), "fdev_pu__7: bus"),
     ],
 )
@@ -497,7 +575,11 @@ def test_write_refuses_repeats_and_empties(tmp_path):
     with pytest.raises(ContractError, match="has no RawIds"):
         written(tmp_path, case(), ids={"dp_peak.raw": "not ids"})
     # a generator of cases is taken whole
-    assert list(write_system_scripts((c for c in [case()]), tmp_path, dyr=DYR, ids={"dp_peak.raw": IDS})) == ["unit_trip"]
+    assert list(
+        write_system_scripts(
+            (c for c in [case()]), tmp_path, dyr=DYR, ids={"dp_peak.raw": IDS}
+        )
+    ) == ["unit_trip"]
 
 
 # --- D6: the one read check_script allows ----------------------------------------------------
@@ -514,26 +596,72 @@ def _check(body, inputs=(_IN,), allowed=("results/c.csv",)):
 
 
 def test_a_with_read_of_a_declared_input_passes():
-    files = _check(f"with open(os.path.join(HERE, {_IN!r}), 'r') as fh:\n    fh.read()\n")
+    files = _check(
+        f"with open(os.path.join(HERE, {_IN!r}), 'r') as fh:\n    fh.read()\n"
+    )
     assert _IN in files
 
 
 @pytest.mark.parametrize(
     "body, inputs, why",
     [
-        (f"with open(os.path.join(HERE, {_IN!r}), 'w') as fh:\n    pass\n", (_IN,), "call to open"),
-        (f"with open(os.path.join(HERE, {_IN!r}), 'a') as fh:\n    pass\n", (_IN,), "call to open"),
-        (f"with open(os.path.join(HERE, {_IN!r}), 'r+') as fh:\n    pass\n", (_IN,), "call to open"),
-        (f"with open(os.path.join(HERE, {_IN!r}), 'rb') as fh:\n    pass\n", (_IN,), "call to open"),
-        (f"with open(os.path.join(HERE, {_IN!r})) as fh:\n    pass\n", (_IN,), "call to open"),
-        (f"with open(os.path.join(HERE, {_IN!r}), mode='r') as fh:\n    pass\n", (_IN,), "call to open"),
-        ("with open(os.path.join(HERE, 'other.csv'), 'r') as fh:\n    pass\n", (_IN,), "other.csv"),
-        (f"with open(os.path.join(HERE, {_IN!r}), 'r') as fh:\n    pass\n", (), "c.playback.csv"),
-        (f"N = {_IN!r}\nwith open(os.path.join(HERE, N), 'r') as fh:\n    pass\n", (_IN,), "call to open"),
-        (f"with open(os.path.join('.', {_IN!r}), 'r') as fh:\n    pass\n", (_IN,), "call to open"),
+        (
+            f"with open(os.path.join(HERE, {_IN!r}), 'w') as fh:\n    pass\n",
+            (_IN,),
+            "call to open",
+        ),
+        (
+            f"with open(os.path.join(HERE, {_IN!r}), 'a') as fh:\n    pass\n",
+            (_IN,),
+            "call to open",
+        ),
+        (
+            f"with open(os.path.join(HERE, {_IN!r}), 'r+') as fh:\n    pass\n",
+            (_IN,),
+            "call to open",
+        ),
+        (
+            f"with open(os.path.join(HERE, {_IN!r}), 'rb') as fh:\n    pass\n",
+            (_IN,),
+            "call to open",
+        ),
+        (
+            f"with open(os.path.join(HERE, {_IN!r})) as fh:\n    pass\n",
+            (_IN,),
+            "call to open",
+        ),
+        (
+            f"with open(os.path.join(HERE, {_IN!r}), mode='r') as fh:\n    pass\n",
+            (_IN,),
+            "call to open",
+        ),
+        (
+            "with open(os.path.join(HERE, 'other.csv'), 'r') as fh:\n    pass\n",
+            (_IN,),
+            "other.csv",
+        ),
+        (
+            f"with open(os.path.join(HERE, {_IN!r}), 'r') as fh:\n    pass\n",
+            (),
+            "c.playback.csv",
+        ),
+        (
+            f"N = {_IN!r}\nwith open(os.path.join(HERE, N), 'r') as fh:\n    pass\n",
+            (_IN,),
+            "call to open",
+        ),
+        (
+            f"with open(os.path.join('.', {_IN!r}), 'r') as fh:\n    pass\n",
+            (_IN,),
+            "call to open",
+        ),
         (f"with open({_IN!r}, 'r') as fh:\n    pass\n", (_IN,), "call to open"),
         (f"fh = open(os.path.join(HERE, {_IN!r}), 'r')\n", (_IN,), "call to open"),
-        (f"with open(os.path.join(HERE, {_IN!r}, 'x'), 'r') as fh:\n    pass\n", (_IN,), "call to open"),
+        (
+            f"with open(os.path.join(HERE, {_IN!r}, 'x'), 'r') as fh:\n    pass\n",
+            (_IN,),
+            "call to open",
+        ),
     ],
 )
 def test_every_other_read_is_refused(body, inputs, why):
@@ -542,7 +670,12 @@ def test_every_other_read_is_refused(body, inputs, why):
 
 
 @pytest.mark.parametrize(
-    "name, why", [("../c.csv", "not pack-local"), ("/tmp/c.csv", "absolute"), ("", "not a file name")]
+    "name, why",
+    [
+        ("../c.csv", "not pack-local"),
+        ("/tmp/c.csv", "absolute"),
+        ("", "not a file name"),
+    ],
 )
 def test_inputs_must_be_pack_local(name, why):
     with pytest.raises(ContractError, match=why):
@@ -586,12 +719,19 @@ def test_the_docstring_names_the_parameters(tmp_path):
 
 
 def test_channel_call_rows():
-    assert SYSTEM_CHANNEL_CALLS["fdev_pu"] == ("bus_frequency_channel", QUANTITIES["fdev_pu"].meaning)
+    assert SYSTEM_CHANNEL_CALLS["fdev_pu"] == (
+        "bus_frequency_channel",
+        QUANTITIES["fdev_pu"].meaning,
+    )
     assert SYSTEM_CHANNEL_CALLS["angle_deg"] == (
         "machine_array_channel",
         "code 1 (rotor angle); code unverified",
     )
-    assert all(v[0] == "machine_array_channel" for k, v in SYSTEM_CHANNEL_CALLS.items() if k != "fdev_pu")
+    assert all(
+        v[0] == "machine_array_channel"
+        for k, v in SYSTEM_CHANNEL_CALLS.items()
+        if k != "fdev_pu"
+    )
 
 
 def test_a_failing_case_leaves_no_file(tmp_path, monkeypatch):
@@ -614,14 +754,38 @@ def test_a_failing_case_leaves_no_file(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "body, why",
     [
-        (f"with open(os.path.join(HERE, {_IN!r}), 'r', encoding='utf-8') as fh:\n    pass\n", "call to open"),
-        (f"with open(os.path.join(HERE, {_IN!r}, x=1), 'r') as fh:\n    pass\n", "call to open"),
-        (f"THERE = HERE\nwith open(os.path.join(THERE, {_IN!r}), 'r') as fh:\n    pass\n", "call to open"),
-        ("with open(os.path.join(HERE, 'data'), 'r') as fh:\n    pass\n", "call to open"),
-        (f"M = 'r'\nwith open(os.path.join(HERE, {_IN!r}), M) as fh:\n    pass\n", "call to open"),
-        (f"with open(os.path.relpath(HERE, {_IN!r}), 'r') as fh:\n    pass\n", "call to open"),
-        (f"with eval(os.path.join(HERE, {_IN!r}), 'r') as fh:\n    pass\n", "call to eval"),
-        ("with eval(os.path.join(HERE, 'results/c.csv'), 'w') as fh:\n    pass\n", "call to eval"),
+        (
+            f"with open(os.path.join(HERE, {_IN!r}), 'r', encoding='utf-8') as fh:\n    pass\n",
+            "call to open",
+        ),
+        (
+            f"with open(os.path.join(HERE, {_IN!r}, x=1), 'r') as fh:\n    pass\n",
+            "call to open",
+        ),
+        (
+            f"THERE = HERE\nwith open(os.path.join(THERE, {_IN!r}), 'r') as fh:\n    pass\n",
+            "call to open",
+        ),
+        (
+            "with open(os.path.join(HERE, 'data'), 'r') as fh:\n    pass\n",
+            "call to open",
+        ),
+        (
+            f"M = 'r'\nwith open(os.path.join(HERE, {_IN!r}), M) as fh:\n    pass\n",
+            "call to open",
+        ),
+        (
+            f"with open(os.path.relpath(HERE, {_IN!r}), 'r') as fh:\n    pass\n",
+            "call to open",
+        ),
+        (
+            f"with eval(os.path.join(HERE, {_IN!r}), 'r') as fh:\n    pass\n",
+            "call to eval",
+        ),
+        (
+            "with eval(os.path.join(HERE, 'results/c.csv'), 'w') as fh:\n    pass\n",
+            "call to eval",
+        ),
     ],
 )
 def test_read_guard_edges(body, why):
