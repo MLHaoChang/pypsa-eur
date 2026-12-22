@@ -70,6 +70,8 @@ logger = logging.getLogger(__name__)
 
 #: The checks that need a campus model; each runs only through an adapter the caller supplies.
 CAMPUS_CHECKS = ("campus_flow", "campus_reactive", "grid_readiness", "gfm_tuning")
+# The note on a campus check skipped because the project has no campus model (not applicable, not unjudged).
+NO_CAMPUS_MODEL = "needs a campus model"
 #: The load's reactive swing per MW of active swing when the envelope gives none. Assumed: needs vendor data.
 TAN_PHI_SWING_ASSUMED = 0.1
 #: Fault-current credit per MVA of grid-forming converter, pu (assumed).
@@ -937,7 +939,7 @@ def forward_checks(result: dict, state: dict, inp: SizingInputs) -> list[dict]:
         checks.append(_check("harmonics", cost <= 0, lever="filter_cost", filter_cost_eur=cost))
     for name in CAMPUS_CHECKS:
         fn = inp.campus.get(name)
-        checks.append(_check(name, True, skipped=True, note="needs a campus model") if fn is None
+        checks.append(_check(name, True, skipped=True, note=NO_CAMPUS_MODEL) if fn is None
                       else {**fn(n, result), "name": name})
     bess = _bess_check(n, inp, state, sizes)
     if bess is not None:
@@ -987,12 +989,13 @@ def _bess_check(n, inp, state, sizes) -> dict | None:
 
 def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_ROUNDS,
                freeze_after: int = sl.FREEZE_AFTER, stop_event=None, on_iteration=None, solver_name: str = "highs",
-               solver_options: dict | None = None, solve=None, storage_dir=None) -> dict:
+               solver_options: dict | None = None, solve=None, storage_dir=None, initial_cuts=None) -> dict:
     """Run the sizing loop on a copy of `network`; `network` and `config` are left untouched. `solve` (tests)
     replaces `solve_once` with the same signature. `storage_dir` is where the solves read the project's solve
     sidecars (the island config, its cuts and campus file, the template marker, the grid limits): a private copy,
     `front_runner._snapshot_sidecars`, as the front reads since DC coherence C#02 (C#18). The result is `run_sizing_loop`'s, plus `sheet` (the AS-07
-    control-settings sheet of a converged run, or None) and `sheet_paths`."""
+    control-settings sheet of a converged run, or None) and `sheet_paths`. `initial_cuts` seed the loop's cuts
+    (`run_sizing_loop`; DC 32's chain feedback driver carries its cuts in through it)."""
     from services.adequacy.coupling import with_ram_k
 
     config, ram_k = with_ram_k(config, inp.ram_rows)    # a new object when it raises k; `config` is never changed
@@ -1014,7 +1017,7 @@ def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_R
         try:
             out = _run(base, config, inp, solve, last, undo, max_rounds=max_rounds, freeze_after=freeze_after,
                        stop_event=stop_event, on_iteration=on_iteration, solver_name=solver_name,
-                       solver_options=solver_options)
+                       solver_options=solver_options, initial_cuts=initial_cuts)
             out["firm_power"] = firm_power_facts(last.get("network"), ram_k)
             return out
         finally:
@@ -1022,7 +1025,7 @@ def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_R
 
 
 def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop_event, on_iteration, solver_name,
-         solver_options) -> dict:
+         solver_options, initial_cuts=None) -> dict:
     def run(state, reduce):
         # The previous round's forward checks are done: restore its copy now, so one solved copy is alive at a time.
         _restore(undo)
@@ -1042,7 +1045,7 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
     out = sl.run_sizing_loop(lambda s: run(s, inp.reduce), lambda r, s: forward_checks(r, s, inp),
                              max_rounds=max_rounds, freeze_after=freeze_after,
                              final_solve=(lambda s: run(s, False)) if inp.reduce else None,
-                             stop_event=stop_event, on_iteration=on_iteration)
+                             stop_event=stop_event, on_iteration=on_iteration, initial_cuts=initial_cuts)
     lines = basis_lines(config, base)
     linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]
     if inp.reduce and linked:

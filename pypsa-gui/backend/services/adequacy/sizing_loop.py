@@ -195,7 +195,7 @@ def _failed(row: dict, result: dict | None, cond: str) -> None:
 
 def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_after: int = FREEZE_AFTER,
                     cost_tol: float = COST_TOL, capacity_tol: float = CAPACITY_TOL, final_solve=None,
-                    stop_event=None, on_iteration=None) -> dict:
+                    stop_event=None, on_iteration=None, initial_cuts=None) -> dict:
     """
     Run the loop until the revised rule stops it.
 
@@ -204,11 +204,14 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
     "warnings", "seconds"}``. ``status`` is ``converged`` / ``not_converged`` / ``unresolved`` / ``failed`` /
     ``aborted``; ``verdict`` is the sentence for the user. ``final`` is the row the verdict reads (the full-year
     row when ``final_solve`` ran). ``stop_event`` is checked before every solve, and a solve that ends unsolved
-    after a stop request is an abort; ``on_iteration`` sees each row.
+    after a stop request is an abort; ``on_iteration`` sees each row. ``initial_cuts`` (DC 32: the chain feedback
+    driver's cuts carried into this run) seed the cut set through ``merge_cuts``, so an unknown or non-finite key
+    raises its error; a non-empty seed is echoed as ``seeded``, and none leaves the result as it was.
     """
     budget = _budget(max_rounds)
     freeze_after = max(1, int(freeze_after))
-    cuts: dict = {}
+    cuts, _seeded = merge_cuts({}, initial_cuts or {})
+    seeded = {"seeded": dict(cuts)} if cuts else {}
     frozen: dict = {}
     library: dict = {}       # each library asset's latest rounded-up size
     rounds: list[dict] = []
@@ -220,7 +223,7 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
         return {"status": status, "verdict": verdict, "rounds": rounds, "final": last, "cuts": dict(cuts),
                 "frozen": dict(frozen), "library": dict(library), "failing": (last or {}).get("failing", []),
                 "unresolved": (last or {}).get("unresolved", []), "not_run": (last or {}).get("not_run", []),
-                "warnings": warnings, "seconds": time.perf_counter() - t0, **extra}
+                "warnings": warnings, "seconds": time.perf_counter() - t0, **seeded, **extra}
 
     def stopped() -> bool:
         return stop_event is not None and stop_event.is_set()
