@@ -102,6 +102,12 @@ describe('the states', () => {
     expect(screen.queryByTestId('load-smoothing-charts')).toBeNull()
     expect(campus.getDcLoadSmoothingWindow).not.toHaveBeenCalled()
   })
+  it.each([[409, 'Not available for this run'], [500, 'Read failed']])('a %i on the run reads "%s"', async (status, pill) => {
+    campus.getDcLoadSmoothing.mockRejectedValue(Object.assign(new Error('x'), { response: { status } }))
+    renderIt()
+    expect(await screen.findByText(UNAVAILABLE_REASON)).toBeTruthy()
+    expect(screen.getByText(pill)).toBeTruthy()
+  })
   it('an error says the run cannot be read', async () => {
     campus.getDcLoadSmoothing.mockRejectedValue(new Error('x'))
     renderIt()

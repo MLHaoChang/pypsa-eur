@@ -56,7 +56,6 @@ def test_the_route_never_waits_on_a_running_solve(client, reset_backend, monkeyp
     """Gatekeeper review of #314: a solve holds the network lock; the read
     answers "unknown" within its short wait instead of hanging."""
     import threading
-    import time
 
     import routers.simulation as sim_router
     from routers.projects import _solver_config_from_dict
@@ -67,20 +66,31 @@ def test_the_route_never_waits_on_a_running_solve(client, reset_backend, monkeyp
     sim_router._state["solver_config"] = _solver_config_from_dict(
         T.solver_config("eh_microgrid_staged"))
     monkeypatch.setattr(sim_router, "_POC_LOCK_WAIT_S", 0.5)
-    held, done = threading.Event(), threading.Event()
+    held, done, released = threading.Event(), threading.Event(), threading.Event()
+    real_lock, waits = PyPSAService.get_lock(), []
+
+    class Spy:
+        def acquire(self, blocking=True, timeout=-1):
+            waits.append(timeout)
+            return real_lock.acquire(blocking, timeout)
+
+        def release(self):
+            real_lock.release()
 
     def solve():
-        with PyPSAService.get_lock():
+        with real_lock:
             held.set()
-            done.wait(10)
+            done.wait(60)  # hang guard: only a route that waits for us gets here
+            released.set()
 
     t = threading.Thread(target=solve)
     t.start()
     try:
-        assert held.wait(5)
-        start = time.monotonic()
+        assert held.wait(60)
+        monkeypatch.setattr(PyPSAService, "get_lock", lambda: Spy())
         r = client.get("/api/simulation/commercial/poc")
-        assert time.monotonic() - start < 3.0
+        assert not released.is_set(), "the read waited for the solve to finish"
+        assert waits == [sim_router._POC_LOCK_WAIT_S]
         assert r.status_code == 200
         assert r.json() == {"poc_link": "subsea_tie", "open": None, "reason": "network_busy"}
     finally:
