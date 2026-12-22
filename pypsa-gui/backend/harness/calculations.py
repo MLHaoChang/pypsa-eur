@@ -200,6 +200,7 @@ def solve_matches_inputs(ctx, after_pf=False):
     ):
         return False
     from services.run_grid_pf import AC_PF_FAILED
+    from services.solver import solve_rules
 
     # A flow that failed restores the LP's tables too (`ac_pf_service.run_ac_pf_stage`): the
     # failure is judged by the PF rules alone (GK B SH-15 (1)); no other suffix is accepted.
@@ -213,6 +214,8 @@ def solve_matches_inputs(ctx, after_pf=False):
         flowed == (state.get("lopf_results") is not None)
         and state.get("status") == "completed"
         and lp_kept
+        # A plan from before a solve rule that reaches this project (`solve_rules`).
+        and not solve_rules.outdated_in(ctx)
         # Matched under every recipe (FP-OLD-1).
         and n.meta.get("assistant_solve_input_fingerprint")
         == workflow_tools.matching_input_fingerprint(ctx, n.meta.get("assistant_solve_input_fingerprint"))

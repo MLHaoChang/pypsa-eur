@@ -1313,3 +1313,6 @@ def _record_solve_inputs(network, config):
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again
     network.meta["assistant_solve_input_fingerprint"] = plain_digest
     network.meta["assistant_solve_exact_input_fingerprint"] = exact_digest
+    from services.solver import solve_rules
+
+    solve_rules.record(network, config)
