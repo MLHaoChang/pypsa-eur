@@ -24,6 +24,8 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
         <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale} />
       ) : running ? (
         <ResultState state="running" reason="The reliability study is running." />
+      ) : studyHasResults(study) ? (
+        <p data-testid="ram-summary-no-shortfall" className="text-[11px] text-muted">The last study has no expected shortfall figure.</p>
       ) : (
         <ResultState state="not_run" reason="The reliability study has not run. Run it to compare the expected shortfall (h/yr) with the goal." />
       )}

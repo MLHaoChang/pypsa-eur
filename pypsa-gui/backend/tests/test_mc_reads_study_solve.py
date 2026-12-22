@@ -292,6 +292,7 @@ def test_a_run_of_another_solve_is_stale_and_says_so(
     assert body["edited_since_study"] is True
     assert body["solve_match"] == "other"
     assert body["solve_note"] == study_solve.SOLVE_NOTES["mc"]["other"]
+    assert body["stale_note"] == study_solve.MC_STALE_NOTE
 
 
 def test_a_run_before_the_study_is_not_the_studys(client, after_study):
@@ -307,6 +308,7 @@ def test_a_run_from_before_the_stamp_reads_not_known(client, after_study):
     body = _get(client, MC).json()
     assert body["solve_match"] == "unknown"
     assert body["solve_note"] == study_solve.SOLVE_NOTES["mc"]["unknown"]
+    assert "stale_note" not in body
     assert body["edited_since_study"] is False
 
 

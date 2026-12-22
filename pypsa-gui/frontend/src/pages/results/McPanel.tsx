@@ -495,9 +495,9 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
-      {/* The sentence is about comparing with the COPT, so it needs both results on the page. */}
+      {/* `solve_note` is about comparing with the COPT, so it needs both results on the page. */}
       <EditedSinceStudyBanner edited={payload?.edited_since_study}
-        note={m && copt ? payload?.solve_note : undefined} testId="mc-edited" />
+        note={m && copt ? payload?.solve_note : payload?.stale_note} testId="mc-edited" />
       {/* Once per page: the COPT chips above say it when there is a COPT result. */}
       {m && !copt && payload?.left_out && (
         <div className="mx-3 my-1"><LeftOutLine leftOut={payload.left_out} testId="mc-left-out" /></div>

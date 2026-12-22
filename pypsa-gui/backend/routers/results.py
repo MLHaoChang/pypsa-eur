@@ -1921,7 +1921,10 @@ def get_mc():
     # dc-expert 02: whether the run measured the solve the COPT shows, in words when it did not.
     from services import study_solve
     shown = study_solve.shown_state(PyPSAService.get_active_context())
-    return {**out, **study_solve.solve_note("mc", st, shown)}
+    note = study_solve.solve_note("mc", st, shown)
+    if note.get("solve_match") == "other":
+        note["stale_note"] = study_solve.MC_STALE_NOTE
+    return {**out, **note}
 
 
 @results_router.post("/mc/abort")

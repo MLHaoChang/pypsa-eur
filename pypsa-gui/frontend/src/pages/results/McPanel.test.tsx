@@ -943,17 +943,18 @@ describe('McPanel — edited since the study (LC-41)', () => {
 
   // UX (59): the sentence compares two results, so it waits for both.
   it.each([
-    ['no COPT result', null, DONE.result, true],
-    ['no COPT result, not edited', null, DONE.result, false],
-    ['no Monte Carlo figures', COPT, null, true],
-  ] as const)('%s: only the edited line, when it applies', async (_, copt, result, edited) => {
+    ['no COPT result, another solve', null, DONE.result, true, 'The stale sentence.'],
+    ['no COPT result, edited, no other solve', null, DONE.result, true, undefined],
+    ['no COPT result, not edited', null, DONE.result, false, undefined],
+    ['no Monte Carlo figures', COPT, null, true, 'The stale sentence.'],
+  ] as const)('%s: never the comparison sentence', async (_, copt, result, edited, stale_note) => {
     vi.mocked(resultsApi.getCopt).mockResolvedValue(copt as never)
     vi.mocked(resultsApi.getMc).mockResolvedValue({
-      ...DONE, result, edited_since_study: edited, solve_match: 'other', solve_note: 'The backend sentence.' } as never)
+      ...DONE, result, edited_since_study: edited, solve_match: stale_note ? 'other' : 'unknown', solve_note: 'The backend sentence.', stale_note } as never)
     await openPanel()
     await waitFor(() => expect(screen.getByTestId('cmp-value-copt').textContent === '—').toBe(copt === null))
-    await waitFor(() => expect(screen.getByTestId('cmp-row-mc').textContent).toContain('(earlier state)'))
-    expect(screen.queryByTestId('mc-edited')?.textContent).toBe(edited ? EDITED_TEXT : undefined)
+    await waitFor(() => expect(screen.getByTestId('cmp-row-mc').textContent).toContain(stale_note ? '(earlier state)' : '(state not recorded)'))
+    expect(screen.queryByTestId('mc-edited')?.textContent).toBe(stale_note ?? (edited ? EDITED_TEXT : undefined))
     expect(screen.queryByText('The backend sentence.')).toBeNull()
   })
 

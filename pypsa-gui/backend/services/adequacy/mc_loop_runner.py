@@ -241,9 +241,9 @@ def start_mc(
             margin_payload = _copy.deepcopy(pair.state.get("last_reserve_margin"))
             if margin_payload is None and study_ctx.solver_state.get("last_reserve_margin"):
                 margin_missing = (
-                    "the project's last reserve margin was calculated for another solve than the "
-                    "one this run measures, so there is nothing to compare the portfolio credit "
-                    "with; the ELCC rows stand alone")
+                    "The project's last reserve margin was calculated for another solve than the "
+                    "one this run measures. There is nothing to compare the portfolio credit with, "
+                    "so the ELCC rows stand alone.")
         return (study_solve.solve_name(pair.state), pair.left_out, mc_goal, target_horizon, installed,
                 grid_side, inputs, common_cause_block, ram_inputs_basis, maintenance_block,
                 activity_block, has_process, population, snapshot_fp, margin_payload,

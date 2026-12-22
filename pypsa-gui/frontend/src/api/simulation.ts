@@ -402,6 +402,8 @@ export interface McStatus {
    *  is from before runs named theirs. `solve_note` is the backend's sentence, printed as it comes. */
   solve_match?: 'other' | 'unknown'
   solve_note?: string
+  /** With `solve_match: 'other'`: the sentence for a panel with no COPT result to compare with. */
+  stale_note?: string
   /** What the last study sized and this run's fleet leaves out, in the backend's sentence. */
   left_out?: import('../pages/results/LeftOutLine').LeftOut
   /** `aborted` since Phase 12e: stopped by `/results/mc/abort`, carrying the

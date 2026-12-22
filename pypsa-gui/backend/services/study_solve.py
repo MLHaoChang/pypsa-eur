@@ -155,8 +155,8 @@ ROWS_MISSING = (
 )
 #: A finished study whose solve is not in memory, as after reopening the project (template-e2e 71).
 NOT_LOADED = (
-    "The last study's own solve is not loaded, so units it sized may be missing from these figures. "
-    "Run the study again to include them."
+    "The sizes from the last study are no longer loaded, so units it sized may be missing from these "
+    "figures. Run the study again to include them."
 )
 #: What the current rows leave out when the last contingency sweep measured another solve (below).
 SWEEP_SET_ASIDE = (
@@ -179,6 +179,8 @@ SOLVE_NOTES = {
         ),
     },
 }
+#: The same, for the Monte Carlo panel while there is no COPT result to compare with.
+MC_STALE_NOTE = "The last Monte Carlo run was made on an earlier state of this network. Run it again to refresh it."
 LIVE = "live"
 
 
