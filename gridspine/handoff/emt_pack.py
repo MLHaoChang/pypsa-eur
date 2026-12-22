@@ -714,9 +714,7 @@ def write_emt_pack(
         texts[README] += f"\nCable resistance: {r_note}.\n"
     supply += sheet_gaps.to_dict("records")
     if network:
-        net_texts, net_gaps = NET.network_texts(
-            campus.net, campus.windings, hour=True
-        )
+        net_texts, net_gaps = NET.network_texts(campus.net, campus.windings, hour=True)
         texts.update(net_texts)
         supply += net_gaps
         texts[README] += NET.README_NOTE
