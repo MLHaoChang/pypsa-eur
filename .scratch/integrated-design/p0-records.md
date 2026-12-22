@@ -29,6 +29,11 @@ Branch `claude/integrated-design-records`. PR 1a is the records only. The plan, 
 | 19a, d | `Index.battery`, `Baseline.batteries`, `BATTERIES` | `a_figure_says_how_a_battery_was_treated` |
 | 19b | `Beside` with `BATTERY_HELP` | `the_help_of_a_battery_never_reaches_a_goal` |
 | 19c | `Control`, `Evaluated.controls` | `a_control_that_is_counted_is_a_requirement_of_the_design` |
+| Lifetime cost: its own range, the cost of outages counted or said to be left out | `Evaluated.lifetime_low_eur`, `lifetime_high_eur`, `outage_cost`, `_ranges_overlap` | `the_baseline_has_a_lifetime_cost_…`, `a_lifetime_cost_…`, `a_set_whose_lifetime_cost_overlaps_…`, `the_confirmation_has_the_lifetime_cost_of_its_own_draws`, `a_cut_result_keeps_the_later_set_…` |
+| Battery without a grid connection; why one is held | `BATTERY_OFF_GRID`, `HeldBattery`, `Evaluated.held` | `a_battery_off_the_grid_…`, `a_held_battery_has_its_reason` |
+| VALIDATED-1: effects of known size | `Sized`, `Index.added` | `an_effect_of_known_size_raises_the_bad_end`, `validated_takes_what_is_left_out_only_with_its_size` |
+| VALIDATED-1: fixed list beside the word | `METHOD_LIMITS`, `Verdict.method_limits` | `the_limits_of_the_method_…`, `a_stated_common_cause_…` |
+| Number of outages not judged until issue 04 | `NOT_YET_JUDGED` | `the_number_of_outages_is_not_judged_yet` |
 | Beside, also for shifted output | `Beside`, `Index.beside` | `a_figure_beside_never_decides` |
 
 Earlier rules and where they are:
@@ -61,6 +66,9 @@ Earlier rules and where they are:
 - A set with a unit without a price comes after all sets without one. The curve compares only sets that lack the same prices.
 - With a share below 1 judged and no `unjudged`, a target reads "not decided" even when the whole range misses (K8 word for word).
 - A lifetime-cost goal is "proven" only with every set simulated: the cost of a set left out is not known.
+- With the cost of outages counted, the confirmation has its own lifetime cost from the fresh draws; the higher of the two high ends is compared with the low end of every other set.
+- A grid connection that is not known has no value of its own: the figure holds the battery, or is not judged with the reason.
+- A stated common cause: a figure of the goal counts it, or a unit of the answer has a common-cause group.
 - `chosen` and `without_limits` are places in `simulated`, not copies of a row.
 - The baseline row must equal the simulated set without upgrades, so it also carries the limit checks.
 - `cut` trusts its count of cheaper sets; a reader can only check that count against the sets on offer.
@@ -100,6 +108,7 @@ Answered on 22 December: `type`; `absent` with `Absent(part, reason)` and the na
 - Issue 31 (a battery at the grid connection, a PR of its own) merges before PR 2.
 - The engine holds the battery unless the project states a control, and shows its help as `Beside` (`BATTERY_HELP`).
 - GK A2 (12): an outage already running at the start of a modelled period may not be counted as a new event. The hours are right, the count of outages is not.
+- An effect whose size is known for one figure of the goal needs a size in each; 0 is one.
 - PR 2 refuses the goal `lifetime_cost` by name before the run, until an engine fills it.
 - A compliance step that crashes on a usable model is a failed job, not "not run".
 - A share's reference is the failure-free delivery of the baseline as first dimensioned; the record cannot check that.

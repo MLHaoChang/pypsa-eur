@@ -573,6 +573,23 @@ def test_the_confirmation_has_the_lifetime_cost_of_its_own_draws():
         result(up=fresh(31.0, None, None), **kw)
 
 
+def test_the_range_of_a_lifetime_cost_decides_only_a_lifetime_goal():
+    wide = [(c, 0.0, 99.0) for c, _, _ in APART]
+    sets = living(wide, (MISS, MISS, HIT, HIT, HIT, HIT))
+    lifetime(sets, C.UNDECIDED, 2)
+    result(sets, C.PROVEN, 2)
+
+
+def test_every_lifetime_cost_of_a_result_has_a_range_or_none_has():
+    """Without the cost of outages a range is allowed, and may end at the value."""
+    ends = [(c, low, c) for c, low, _ in APART]
+    sets = living(ends, [HIT] * 6, C.OUTAGES_LEFT_OUT)
+    lifetime(sets, C.NOT_NEEDED, 0)
+    sets[5] = R(sets[5], lifetime_low_eur=None, lifetime_high_eur=None)
+    with refused("in every row or in none"):
+        lifetime(sets, C.NOT_NEEDED, 0)
+
+
 def test_a_cut_result_keeps_the_later_set_that_may_cost_less():
     costs = [*APART[:3], (40.0, 39.0, 42.0), (50.0, 31.0, 52.0), APART[5]]
     sets = living(costs, (MISS, MISS, HIT, HIT, HIT, HIT))
