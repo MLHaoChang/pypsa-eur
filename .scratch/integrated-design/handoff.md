@@ -62,7 +62,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 - **In work:** P0 (01), G (02), P12 (22), 23 to 30, 32, switches, pages, sourced failure data, the notes that no load flow is run (`../reliability-network/issues/01`).
 - **Waiting for a place when last heard, 13:20Z:** 31 and the island load flow. Both wait for nothing else.
 - **Not ready:** P1, P5, P7 (P0 merged; P5 also G4), P2 (P2a, G4), P2a and P3 (E4 fixes on master), P8 (G3, #3059), T1 (P0's fields, 09, island loop).
-- **No builder:** the price of transformers above 40 MVA and prices per purchase year (06, sources only; could start now).
+- **Prices of transformers above 40 MVA and per purchase year (06):** done, `cost-path.md`.
 
 ### Brief: island load flow that does not settle
 

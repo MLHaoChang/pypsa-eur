@@ -122,8 +122,8 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
 
 By hand, two transformers: one of five generators is out 14.1 % of the time, so 0.141 x 18.4 = 2.6 at most for one added generator; two of six 1.25 %, so 0.27 for two.
 
-- **The goal needs a second transformer.** With one, its own 18.1 h/yr are more than the goal, whatever else is added. So the missing price of the transformer changes the sum, not the choice.
-- **Cheapest set: a second transformer and one generator,** as before the new data.
+- **The goal needs a second transformer.** With one, its own 18.1 h/yr are more than the goal, whatever else is added. The transformer with its two bays costs about EUR 1.76 million (assumed, `cost-path.md`; today's price may be higher). It is in every set that reaches the goal, so it changes the sum, not the choice.
+- **Cheapest set: a second transformer and one generator,** about EUR 7.6 million, as before the new data.
 - **Batteries are worth less than before:** the outage of the connection now lasts weeks, a battery four hours. Two batteries beside one generator give 1.9 instead of 1.3.
 - **The outage is rare and long, so plain draws are weak:** 100,000 of them give 2.5 (2.0 to 3.0) for one generator, not decided. The table raises the rate of the connection 40 times and divides the difference by 40; 20 times gives the same within the range. The engine needs the two groups of issue 01, condition 5, for the grid connection too.
 - **The rooftop solar has no failure data.** With it always out, four generators still give 0.04.
