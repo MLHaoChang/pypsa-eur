@@ -83,20 +83,19 @@ Not E4-03 and no engine fault: its steps are 1 h. The figures are totals over th
 
 Passed on this code: test_adequacy_mc_step_and_rounding, test_reliability_engine_revision, test_provenance_graph_eh_study, test_eh_study_edited_since (without a time limit). On the commit before the last: test_energy_hub_certify, the two loops' new step-note tests. The changed vitest files and tsc finished on the first commit of this session.
 
-### To do
+### GO conditions of GK A2 (8) and (9), met (fourth session)
 
-1. GK A2 (8) gave GO on 22 December, 11:56 UTC, for following the dispatch inside a step. GK A2 (9), session_01G7qCukdbN2Nh6x9EkoRnRp, replaces it and keeps its conditions. Open conditions:
-   - At least 100 random cases with a fixed seed, two and three stores, efficiencies below 1, against 10-second parts; state the largest difference in LOLE and EUE, and show that it shrinks with shorter parts. The test in the branch has 6 seeds per kind, always three stores on the hub, against 20-second parts. A pocket and a two-area case are there.
-   - A mutant that keeps the order of the step's start goes red (not tried).
-   - A guard against an endless run of changes in `_follow_step`, with its own test. There is none; a review's 20,000 random cases needed at most 15 changes per step.
-   - "The smallest shortfall it can show" (`eh_review.py`, `frontend/src/pages/hubDesign/headline.ts`) must be true on steps other than 1 h: the value is one whole step without supply in one run. Words by UX (64), not asked yet.
-   - Time and memory in the PR body for a 3 h year with three stores, at 500 draws and at the draws cap.
-   - Met by the build, still to be shown in the PR: the outage state holds for the whole step, one store or none is unchanged, 1 h axis bit for bit, "fullest" is stored energy.
-2. `scripts/coord/affected-tests.py --jobs 3` from a separate worktree on the final code (424 files, well over an hour); `test_lc40b_reader_stale` is among them. The 24 files that finished on the older code of this session all passed. `affected-tests.txt` in this branch is still the old one.
-3. `mutants.py` on `mc.py` (153 mutants, about 40 s each), `mc_zonal.py`, `engine_revision.py`, `study_state.py`, on the final code. Survivors so far, on older code: `mc.py` `if not n_sn` (step_clock) and `engine_revision.py` `if n is None` (equivalent: an unreadable network also returns False).
-4. Shots: `shots/shoot.mjs` is written but timed out, no picture yet; find out where (it may be the loaded machine). Needed: MC panel and certification block with the step note, Expert study panel and Guided Results card (light and dark) with the correction.
-5. `scripts/coord/prepush.sh`, then PR 1 with the template; reviews by GK A2 (9), UX (64) and the second pass.
-6. Tell the site-types work about the concentrator (below); its author session is closed.
+- 120 random cases (seeds 0 to 29 of two stores, three stores, pocket, two areas; four 3 h steps each) against the whole-hour path on short parts. Largest difference: 0.021 h and 0.081 MWh at 60 s parts, 0.0034 h and 0.019 MWh at 10 s parts.
+- `MAX_CHANGES` = 1,000 changes in one step stop the run with an error (own test).
+- The mutant that keeps the order of the step's start fails five tests.
+- `repro/e4/time_and_memory.py`, a 3 h year with three stores: 500 draws 1.2 s CPU and 24 MB, 2,000 draws 2.7 s and 95 MB; the same steps taken as 1 h: 0.5 s and 1.3 s, same memory.
+- "The smallest shortfall it can show" stays on 1 h steps; on others the headline, the review and the "Next" line name one full time step without supply. The refusal before a study says it so on every axis.
+
+### Left
+
+1. The 426-file affected run and the mutants on the final code; their results go into the PR body.
+2. The PR's reviews: GK A2 (10), UX (65), second pass (13).
+3. Tell the site-types work about the concentrator (above); its author session is closed.
 
 ### Earlier findings that stay
 
