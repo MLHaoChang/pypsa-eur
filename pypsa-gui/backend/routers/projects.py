@@ -96,7 +96,7 @@ _FORK_SKIPPED_FILES = frozenset(f for f in _BUNDLE_FILES if PC.FORK not in PC.en
 
 # The campus electrical study's files under `campus_electrical/` (plan C9):
 # exported and imported with the bundle, each only when it exists. Save-As and
-# a scenario copy the study through `services.campus_copy`; snapshots do not.
+# a scenario copy the study through `services.campus_copy`; saved snapshots do not.
 _BUNDLE_CAMPUS_FILES = PC.names(PC.BUNDLE, group=PC.CAMPUS)
 
 # Per-project folders every project-to-project transition carries (Save-As,
@@ -3719,6 +3719,13 @@ def _write_context(
         ctx, loaded=loaded, name=name, rebind=rebind,
         dest=dest, db=db, user=user, force=force,
     )
+    if loaded is None and force and expect != name:  # as the chat above: the replaced project's own
+        from services.campus_copy import NOT_REMOVED, GridStudyNotCopied, clear_grid_study
+
+        try:
+            clear_grid_study(dest, op=PC.SAVE_AS)
+        except GridStudyNotCopied:
+            grid_study_warning = NOT_REMOVED
 
     # SCU06B-PIN-1: the pin goes last, after the config and every other write, so a
     # failed pin write cannot cut the save short. It is written only for the
@@ -4722,8 +4729,8 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         except GridStudyNotCopied as exc:
             raise HTTPException(409, {
                 "error_kind": "grid_study_not_copied",
-                "message": "The scenario was not created: a grid study is running on this project. "
-                           "Create it again when the study has finished." if exc.busy else
+                "message": "The scenario was not created: this project's grid study is running or being copied. "
+                           "Create it again when that has finished." if exc.busy else
                            "The scenario was not created: the project's grid study could not be copied. Try again.",
             }) from exc
         # The conversation travels with the branch, which is what

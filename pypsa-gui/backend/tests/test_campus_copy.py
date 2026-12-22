@@ -123,7 +123,7 @@ def test_nothing_is_copied_while_a_joint_optimisation_runs(tmp_path, monkeypatch
     assert _tree(b) == {}
 
 
-@pytest.mark.parametrize("step", ["copytree", "place"])
+@pytest.mark.parametrize("step", ["copytree", "place", "staging folder", "remove"])
 def test_a_copy_that_fails_part_way_leaves_nothing_of_either_study(
     tmp_path, monkeypatch, step
 ):
@@ -139,6 +139,27 @@ def test_a_copy_that_fails_part_way_leaves_nothing_of_either_study(
             return real(src, *args, **kw)
 
         monkeypatch.setattr(CC.shutil, "copytree", fail)
+    elif step == "staging folder":
+        real_mkdir = CC.Path.mkdir
+
+        def fail(self, *args, **kw):
+            if ".new-" in self.name:
+                raise OSError("disk full")
+            return real_mkdir(self, *args, **kw)
+
+        monkeypatch.setattr(CC.Path, "mkdir", fail)
+    elif step == "remove":
+        real_remove, tried = CC._remove, []
+
+        def fail(path):
+            if (
+                path.name == "run" and not tried
+            ):  # the first try only; the others are removed all the same
+                tried.append(path)
+                raise OSError("in use")
+            real_remove(path)
+
+        monkeypatch.setattr(CC, "_remove", fail)
     else:
         real_replace = CC.os.replace
 
@@ -179,6 +200,45 @@ def test_two_network_files_are_the_same_when_only_the_name_differs(
     assert CC.same_network(a, b) is same
     shutil.copy(a, b)
     assert CC.same_network(a, b) is True
+
+
+def test_a_network_file_with_a_damaged_block_keeps_the_copy_going(
+    tmp_path, monkeypatch
+):
+    import xarray
+
+    a, b = tmp_path / "a.nc", tmp_path / "b.nc"
+    _net(a)
+    _net(b, name="two")
+
+    def damaged(self, other):
+        raise RuntimeError("NetCDF: HDF error")
+
+    monkeypatch.setattr(xarray.Dataset, "identical", damaged)
+    assert CC.same_network(a, b) is False
+
+
+@pytest.mark.parametrize("source", [None, "empty"])
+def test_a_project_saved_over_leaves_no_run_to_be_put_back(tmp_path, source):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, {})
+    _write(b, {**FILES, f"{ce._RUN_BACKUP}/campus_investment.csv": "older"})
+    if source:
+        CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    else:
+        CC.clear_grid_study(b, op=PC.SAVE_AS)
+    assert _tree(b) == {}
+
+
+def test_a_linked_campus_folder_is_not_followed_and_the_user_is_told(tmp_path):
+    a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    _write(a, {})
+    _write(b, {})
+    _write(c, FILES)
+    (a / "campus_electrical").symlink_to(c / "campus_electrical")
+    with pytest.raises(CC.GridStudyNotCopied) as exc:
+        CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert str(exc.value) == CC.FAILED and _tree(b) == {} and _tree(c) == FILES
 
 
 def test_two_network_files_with_other_tables_are_not_the_same(tmp_path):
@@ -392,6 +452,26 @@ def test_save_as_says_when_a_running_grid_study_was_not_copied(
     assert not _tree(project_storage_dir("grid study copy"))
     assert "grid_study_warning" not in _save(client, "grid study copy", rebind=False)
     assert _tree(project_storage_dir("grid study copy")) == FILES
+
+
+@pytest.mark.parametrize("how", ["replaced", "own", "busy"])
+def test_a_network_of_no_project_saved_over_one_takes_its_grid_study_out(
+    client, studied, project_storage_dir, how
+):
+    d = project_storage_dir(studied) / "campus_electrical"
+    kept = {k: v for k, v in LEFT.items() if k.startswith("grid_codes/")}
+    _ok(client.post("/api/network/reset"))
+    _ok(client.post("/api/network/buses", json={"name": "other"}))
+    if how == "own":  # the caller has this project open: its own save after a reset
+        assert "grid_study_warning" not in _save(client, studied, expect=studied)
+        assert _tree(project_storage_dir(studied)) == {**FILES, **LEFT}
+    elif how == "busy":
+        with ce._lock(d / "run"):
+            assert _save(client, studied)["grid_study_warning"] == CC.NOT_REMOVED
+        assert _tree(project_storage_dir(studied)) == {**FILES, **LEFT}
+    else:
+        assert "grid_study_warning" not in _save(client, studied)
+        assert _tree(project_storage_dir(studied)) == kept
 
 
 @pytest.mark.parametrize("why", ["busy", "failed"])

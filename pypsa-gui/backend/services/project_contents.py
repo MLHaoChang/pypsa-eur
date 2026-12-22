@@ -141,7 +141,7 @@ TABLE: tuple[Entry, ...] = (
     *(_importer(p) for p in IMPORTER_SIDECARS),
     _f("import_report.json", _ALL, "what a model import read, mapped and assumed"),
     # The campus electrical study (plan C9). A bundle carries the named files; Save As and a scenario carry
-    # these outside `run/`, and both run folders below (E7-05, `services.campus_copy`). A snapshot carries none.
+    # these outside `run/`, and both run folders below (E7-05, `services.campus_copy`). A saved snapshot carries none.
     # The grid-code documents and drafts stay with their licensee, so an uploaded grid code does too.
     *(
         _f(
