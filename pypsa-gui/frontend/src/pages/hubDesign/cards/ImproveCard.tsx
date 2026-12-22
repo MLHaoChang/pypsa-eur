@@ -170,6 +170,7 @@ export function ImproveCard() {
     : (modes as { sweep_status?: string | null } | null)?.sweep_status ?? null)
   const sweepRunning = following
     && ((modes as { sweep_status?: string | null } | null | undefined)?.sweep_status ?? 'running') === 'running'
+  const noRows = sweepRunning ? undefined : (modes as { no_rows?: string } | null | undefined)?.no_rows
   const sweepElapsed = formatElapsed(useElapsed(sweepRunning))
   const findings = (review?.findings ?? [])
     .filter(f => f.severity === 'high' || f.severity === 'medium')
@@ -213,7 +214,7 @@ export function ImproveCard() {
         </div>
         {following && (
           <p data-testid="hub-improve-fmea-started" className="text-muted">
-            Started: the check runs in the background; the risk table fills in as it goes.
+            {noRows ?? 'Started: the check runs in the background; the risk table fills in as it goes.'}
             {sweepRunning && ` Running for ${sweepElapsed}.`}
           </p>
         )}

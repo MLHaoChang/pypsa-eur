@@ -143,13 +143,18 @@ describe('links the sweep did not check (coherence issue 25)', () => {
     expect(screen.getByTestId('fmea-table').parentElement?.className).toContain('shrink-0')
   })
 
-  it('names them when no link could be checked at all, and does not say that outage data is missing', async () => {
+  const NO_ROWS = 'None of the links could be checked, so there is no ranking yet.'
+  it.each([false, true])('says why there is no row, and names the links (viewer %s)', async (viewer) => {
+    useUIStore.setState({ readOnly: viewer, readOnlyReason: viewer ? 'viewer' : 'writable' })
     vi.mocked(resultsApi.getFmeaModes).mockReset().mockResolvedValue({ per_mode: [], source: 'live',
-      sweep_status: 'done', voll_eur_per_mwh: 3000, sweep_left_out: LEFT })
+      sweep_status: 'aborted', voll_eur_per_mwh: 3000, sweep_left_out: LEFT, no_rows: NO_ROWS })
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><FmeaTab /></QueryClientProvider>)
     expect((await screen.findByTestId('fmea-not-checked')).textContent).toBe(LEFT_TEXT)
-    expect(screen.getByTestId('fmea-none-ranked').textContent).toBe('No link outage was ranked. You can add your own rows below.')
+    expect(screen.getByTestId('fmea-no-rows').textContent)
+      .toBe(viewer ? NO_ROWS : `${NO_ROWS} You can add your own rows below.`)
     expect(screen.queryByText(/No failure modes yet/)).toBeNull()
+    expect(screen.queryByTestId('sweep-aborted')).toBeNull()
+    useUIStore.setState({ readOnly: false, readOnlyReason: 'writable' })
   })
 
   it.each([{}, { study_left_out: [], study_basis_refused: [] }])('shows nothing when every link was checked (%o)', async (over) => {

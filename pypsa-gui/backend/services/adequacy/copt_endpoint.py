@@ -296,7 +296,27 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
             **_sweep_cause(sweep),
-            **_sweep_refused(sweep)}
+            **_sweep_refused(sweep),
+            **({} if per_mode else {"no_rows": _no_rows_text(sweep)})}
+
+
+def _no_rows_text(sweep: dict) -> str:
+    """Why a sweep left nothing to rank (coherence 25). The tab, the Improve
+    card and the chat read this, so no rows never means "no failure modes"."""
+    status = sweep.get("status")
+    if status == "running":
+        return "The check is still running, so there is no ranking yet."
+    if status == "failed":
+        return "The check failed, so there is no ranking."
+    if status == "aborted":
+        return ("The check was stopped before it ranked an outage. The failures it "
+                "never reached are missing, not harmless.")
+    if sweep.get("rows"):
+        return "No outage was ranked yet."
+    if _sweep_refused(sweep):
+        return "None of the links could be checked, so there is no ranking yet."
+    return ("There was nothing to check: no link has outage data and no stress "
+            "scenario is set. This does not mean that the site has no weak point.")
 
 
 def _edited_since_sweep(sweep: dict | None) -> bool | None:

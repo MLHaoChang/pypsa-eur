@@ -235,6 +235,8 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
   const modesPayload = modes as ModesPayload | null | undefined
   const sourceLine = modesSourceText(modesPayload, guided)
   const repriceNote = studyRepriceText(modesPayload)
+  const noRows = modesPayload?.no_rows
+  const viewerReadOnly = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const notChecked = studyRows
     ? linksNotCheckedText(modesPayload?.study_left_out, modesPayload?.study_basis_refused)
     : linksNotCheckedText(modesPayload?.sweep_left_out, modesPayload?.sweep_basis_refused)
@@ -326,7 +328,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             <Square size={9} /> Abort
           </button>
         )}
-        {(modes as ModesPayload | null | undefined)?.sweep_status === 'aborted' && (
+        {(modes as ModesPayload | null | undefined)?.sweep_status === 'aborted' && !noRows && (
           <span className="text-[10px] text-warn" data-testid="sweep-aborted">
             {guided ? (
               'Check stopped — the rows below are the ones measured before you ' +
@@ -357,11 +359,12 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             : 'The computed failure modes could not be read. Try again in a moment.'}
         </p>
       )}
-      {rows.length === 0 ? (fmeaUnreadable ? null : notChecked ? (
-        <p data-testid="fmea-none-ranked" className="text-[11px] text-muted">
-          No link outage was ranked. You can add your own rows below.
+      {!fmeaUnreadable && noRows && (
+        <p data-testid="fmea-no-rows" className="text-[11px] text-muted">
+          {noRows}{!viewerReadOnly && ' You can add your own rows below.'}
         </p>
-      ) : guided ? (
+      )}
+      {rows.length === 0 ? (fmeaUnreadable || noRows ? null : guided ? (
         <p className="text-[11px] text-muted">
           Nothing to show yet. Rows appear once the site's equipment has outage
           data; you can add your own rows below.

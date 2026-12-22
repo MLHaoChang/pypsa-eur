@@ -33,6 +33,6 @@ Built on `claude/fmea-left-out-links`, 2026-12-22 (UX (67) GO; GK A2 (14): text 
 
 2026-12-22, found while taking the pictures (`../shots/25-*.small.png`), fixed on the same branch:
 
-- `/results/fmea_modes` answered 204 whenever there was no row, so a sweep that could check no link named none, and the tab did not follow a first sweep while it ran. It now answers for any sweep; 204 stays for a project without rows and without a sweep. The workbook still writes no failure-mode table without rows.
+- `/results/fmea_modes` answered 204 whenever there was no row, so a sweep that could check no link named none, and the tab did not follow a first sweep while it ran. It now answers for any sweep, and says in `no_rows` why there is no row: still running, failed, stopped, no link could be checked, nothing ranked, or nothing to check. The tab, the Improve card and the chat tool give that sentence (GK A2 (14), conditions 1 to 3; UX (68), words). 204 stays for no rows and no sweep. The workbook still writes no failure-mode table without rows.
 - On a full page the table's scroll box shrank to height 0 (Expert, 1440×900; on master too). It keeps its height now.
-- Not covered: a study that ranked no link still falls back to the live rows, so its own left-out links are named in the study's note only.
+- A study that ranked no link: issue 28.

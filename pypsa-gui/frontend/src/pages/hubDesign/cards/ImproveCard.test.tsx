@@ -246,6 +246,15 @@ describe('ImproveCard follows the sweep it started (P26)', () => {
     expect(vi.mocked(resultsApi.getFmeaModes).mock.calls.length).toBeGreaterThanOrEqual(2)
   })
 
+  it('a check that ranked nothing says why, not that the table fills in', async () => {
+    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue(
+      { per_mode: [], sweep_status: 'done', no_rows: 'None of the links could be checked.' } as never)
+    sweep.isSuccess = true
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-improve-fmea-started').textContent)
+      .toBe('None of the links could be checked.'))
+  })
+
   // template-e2e 59 (2): the A1-FE gate's one read is retired with the gate,
   // so with no sweep started here the modes are not read at all.
   it('no sweep started from here → the modes are not polled', async () => {

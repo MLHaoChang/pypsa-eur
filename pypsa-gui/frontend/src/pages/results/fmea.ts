@@ -13,6 +13,8 @@ export interface ModesPayload {
   voll_eur_per_mwh?: number | null
   sweep_status?: string | null
   sweep_error?: string | null
+  /** Coherence 25: why a sweep left nothing to rank; sent only without rows. */
+  no_rows?: string
   /** template-e2e 59: the sweep solves a private copy and never touches the
    *  user's network, so there is no closing re-solve; the backend reports
    *  True with `not_needed (private copy)`. A False can only come from a

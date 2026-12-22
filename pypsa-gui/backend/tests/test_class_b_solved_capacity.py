@@ -844,23 +844,61 @@ def test_a_sweep_that_failed_sends_neither_flag_nor_cause(install):
     assert "edited_since_sweep_cause" not in modes
 
 
-@pytest.mark.parametrize("status", ["running", "done", "failed"])
-def test_a_sweep_without_rows_is_still_served(install, monkeypatch, status):
-    """The tab polls while it runs and names the links when none was checked."""
+#: One per way a sweep can end without a row, and what each reader then says.
+NO_ROWS = {
+    "running": "The check is still running, so there is no ranking yet.",
+    "failed": "The check failed, so there is no ranking.",
+    "aborted": "The check was stopped before it ranked an outage. The failures it "
+    "never reached are missing, not harmless.",
+    "none checked": "None of the links could be checked, so there is no ranking yet.",
+    "none ranked": "No outage was ranked yet.",
+    "nothing to check": "There was nothing to check: no link has outage data and no "
+    "stress scenario is set. This does not mean that the site has no weak point.",
+}
+
+
+@pytest.mark.parametrize("case", NO_ROWS)
+def test_a_sweep_without_rows_says_why_to_the_tab_and_the_chat(
+    install, monkeypatch, case
+):
+    """The tab polls while it runs; no rows never reads as "no failure modes"."""
     import routers.results as R
+    from routers.results_displayed import fmea_view
     from routers.simulation import _state
+    from services.chat_tools import get_adequacy_results
 
     monkeypatch.setattr(
         "services.adequacy.copt_endpoint.build_copt_payload", lambda *_a, **_k: None
     )
+    status = case if case in ("running", "failed", "aborted") else "done"
+    left_out = OFF if case == "none checked" else None
     record = install("fmea_sweep", False, False)
-    record |= {"status": status, "rows": [], "left_out": OFF, "error": "why"}
+    record |= {
+        "status": status,
+        "rows": [{"failure_mode": None}] if case == "none ranked" else [],
+        "error": "why" if case == "failed" else None,
+    }
+    if left_out:
+        record["left_out"] = left_out
     modes = R.get_fmea_modes()
     assert modes["per_mode"] == [] and modes["sweep_status"] == status
-    assert modes["sweep_error"] == "why"
-    assert modes.get("sweep_left_out") == (OFF if status == "done" else None)
+    assert modes["sweep_error"] == record["error"]
+    assert modes.get("sweep_left_out") == left_out
+    assert modes["no_rows"] == NO_ROWS[case]
+    assert get_adequacy_results("fmea_modes") == modes
+    shown = fmea_view()["binding"]["fmea_modes_sha256"]
     del _state["fmea_sweep"]
     assert R.get_fmea_modes().status_code == 204
+    assert get_adequacy_results("fmea_modes")["status"] == "no_data"
+    assert fmea_view()["binding"]["fmea_modes_sha256"] != shown
+
+
+def test_a_sweep_with_rows_gives_no_reason_for_none(install):
+    import routers.results as R
+
+    install("fmea_sweep", False, False)
+    modes = R.get_fmea_modes()
+    assert modes["per_mode"] and "no_rows" not in modes
 
 
 def test_the_workbook_has_no_failure_mode_sheet_for_a_sweep_without_rows(monkeypatch):
