@@ -3,7 +3,7 @@
 
 # 28 Concentrator: mill start method and its remedy
 
-Status: ready-for-agent, waits for nothing, session_01G7qCuk3U2uW1Dzu6ubSdNa
+Status: PR #3117 open (22 December), session_01G7qCuk3U2uW1Dzu6ubSdNa. After it: the motor-start and restart gates read "not evaluated", no motor data for crusher and flotation, 150 MVA still assumed
 Size: S
 Review: GK GridSpine, UX for new words
 Blocked by: -
