@@ -93,7 +93,7 @@ def test_coordinator_id_written_literally(tmp_path):
     text, _ = brief(tmp_path, "--task", "t", "--coordinator", "session_01ABC")
     first = text.split("\n\n")[0]
     assert "coordinator session `session_01ABC`" in first
-    assert "to the coordinator `session_01ABC` once green" in text
+    assert "send questions to the coordinator `session_01ABC`" in text
     assert "@COORDINATOR@" not in text and "docs/agents/coordinator.md" not in text
 
 

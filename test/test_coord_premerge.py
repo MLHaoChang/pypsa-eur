@@ -289,6 +289,21 @@ def test_route_change_runs_semantic_tests(repos, tmp_path, code, verdict):
     assert git(clone, "worktree", "list").count("\n") == 0
 
 
+def test_a_route_file_moved_away_still_runs_the_semantic_tests(repos, tmp_path):
+    remote, clone = repos
+    old = "pypsa-gui/backend/routers/x.py"
+    commit(remote, {old: "line\n" * 20}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    (remote / "docs").mkdir(exist_ok=True)
+    git(remote, "mv", old, "docs/x.py")
+    git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "move"))
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, 1))
+    assert "semantic tests: FAIL" in res.stdout, res.stdout + res.stderr
+    assert res.returncode == 1
+
+
 def test_unrelated_change_skips_semantic_tests(repos, tmp_path):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})
@@ -863,6 +878,8 @@ GATE_FILES = [
     ".github/workflows/test_x.yaml",
     ".github/scripts/guard.py",
     ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".mcp.json",
     ".claude/hooks/guard.sh",
     ".claude/hooks/test-guard.sh",
     "templates/agent-coordination/files/dot-claude/settings.json",
@@ -896,6 +913,8 @@ GATE_FILES = [
     "tests/gridspine/setup.cfg",
     "pypsa-gui/frontend/vite.config.ts",
     "pypsa-gui/frontend/vitest.config.mts",
+    "pypsa-gui/frontend/vitest.setup.ts",
+    "pypsa-gui/frontend/vitest.workspace.ts",
     "scripts/coord/umlaut-\u00e4.py",
 ]
 
@@ -1193,6 +1212,20 @@ def test_a_file_master_edits_and_the_pr_moves_away_is_an_overlap(repos):
     git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "move"))
     git(remote, "checkout", "-q", "master")
     commit(remote, {"gridspine/a.py": text + "more\n"}, "master edits it")
+    res = run(clone)
+    section = res.stdout.split("== files changed on both sides")[1].split("\n== ")[0]
+    assert "gridspine/a.py" in section, res.stdout
+
+
+def test_a_file_the_pr_edits_and_master_moves_away_is_an_overlap(repos):
+    remote, clone = repos
+    text = "".join(f"line {i}\n" for i in range(20))
+    commit(remote, {"gridspine/a.py": text}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {"gridspine/a.py": text + "more\n"})
+    (remote / "docs").mkdir(exist_ok=True)
+    git(remote, "mv", "gridspine/a.py", "docs/a.py")
+    commit(remote, {}, "master moves it")
     res = run(clone)
     section = res.stdout.split("== files changed on both sides")[1].split("\n== ")[0]
     assert "gridspine/a.py" in section, res.stdout

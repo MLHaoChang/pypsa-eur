@@ -35,6 +35,8 @@ PREFIXES = (
 )
 FILES = (
     ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".mcp.json",
     "pypsa-gui/backend/tests/_shard.py",
     "pypsa-gui/backend/tests/run_qa_drivers.py",
     "pypsa-gui/backend/tools/check_shards.py",
@@ -42,7 +44,7 @@ FILES = (
 # In any folder: what decides which tests run.
 NAME = re.compile(
     r"\.gitattributes|\.?pytest\.(ini|toml)|tox\.ini|setup\.cfg|conftest\.py"
-    r"|(vite|vitest)\.config\.\w+"
+    r"|(vite|vitest)\.(config|setup|workspace)\.\w+"
 )
 CODE = re.compile(r"(gridspine|pypsa-gui|scripts)/")
 SCREEN = re.compile(r"pypsa-gui/frontend/src/")
