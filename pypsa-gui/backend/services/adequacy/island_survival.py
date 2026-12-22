@@ -38,9 +38,6 @@ SURVIVES, FAILS, NOT_EVALUATED, NOT_SOLVED = (
     "not_evaluated",
     "not_solved",
 )
-#: The solver conditions that say the rows cannot be held by the fixed sizes.
-_INFEASIBLE = ("infeasible", "infeasible_or_unbounded")
-
 
 #: The solved dispatch table an asset of each class is in after a solve.
 _DISPATCH = {
@@ -222,14 +219,13 @@ def survival(n, island, *, solve=None) -> dict:
         for sh in rows.island_shortfalls(facts)
     ]
     if status == "ok" and str(condition) == "optimal" and not short:
-        if (facts or {}).get("skipped") or not facts:
-            return {
-                **out,
-                "state": NOT_EVALUATED,
-                "reason": "the island rows were not added to the solve",
-            }
+        why = rows.not_checked_reason(
+            {"status": str(status), "condition": str(condition), "facts": facts}
+        )
+        if why:
+            return {**out, "state": NOT_EVALUATED, "reason": why}
         return {**out, "state": SURVIVES, "binding": rows.binding_rows(c)}
-    if short or str(condition) in _INFEASIBLE:
+    if short or str(condition) in rows.INFEASIBLE:
         return {
             **out,
             "state": FAILS,

@@ -267,7 +267,9 @@ class _Inputs:
                 self.island_error = str(exc)
         else:
             self.island_raw = None
-        self.island_study = _read_json(self.dir / "campus_electrical" / "island_study.json")
+        from services.solver.island import settled_study
+        # A study stored before the "checked nothing" rule reads as one run today (GK A M1).
+        self.island_study = settled_study(_read_json(self.dir / "campus_electrical" / "island_study.json"))
         self.eh_study = eh_study if isinstance(eh_study, dict) else None
         self.study_edited = study_edited
         self.links = import_links(n) if n is not None else []
@@ -2436,19 +2438,32 @@ def _island_rows(inp: _Inputs) -> list[dict]:
     bridge = _num((vals.get("bridge_s") or {}).get("value") if isinstance(vals.get("bridge_s"), dict)
                   else vals.get("bridge_s"))
     storage = vals.get("ride_through_storage") or []
+    from services.solver import island as study_rules
+
     variants = (inp.island_study or {}).get("variants") or {}
+    unrun = _no_island_study(inp)
+    fuel = _fuel_row(inp, [v for sc in scenarios if (v := variants.get(sc))], unrun, target)
     for sc in scenarios:
         v = variants.get(sc)
-        if inp.island_study is None or v is None:
-            verdict, value, note = ("unknown", None,
-                                    "No island study since the island requirements were saved")
-        elif v.get("status") == "ok":
-            verdict, value, note = "pass", "feasible", "The plan, sized with the island rows, is feasible"
+        value = None
+        if unrun or v is None:
+            verdict, note = "unknown", unrun or NO_ISLAND_STUDY
+        elif v.get("status") == study_rules.NOT_CHECKED:
+            verdict, note = "unknown", f"Not checked: {v.get('reason')}"
+            if short := study_rules.fuel_shortfall(v.get("facts")):
+                note += f" {short[:1].upper()}{short[1:]}."
         else:
-            verdict, value = "fail", str(v.get("status"))
-            note = (f"The island study's {SCENARIO_WORDS.get(sc, sc)} case: "
-                    f"{v.get('reason') or v.get('condition') or v.get('status')}")
-        if inp.island_study is not None:
+            short = study_rules.fuel_shortfall(v.get("facts")) if v.get("status") == "ok" else None
+            if short:
+                verdict, value, note = "fail", "fuel too small", f"{short[:1].upper()}{short[1:]}"
+            elif v.get("status") == "ok":
+                verdict, value, note = "pass", "feasible", "The plan, sized with the island rows, is feasible"
+                if fuel and fuel["verdict"] == "unknown":
+                    note += f"; the study did not check the fuel, see the \u201c{FUEL_ROW_TITLE}\u201d line"
+            else:
+                verdict, value = "fail", str(v.get("status"))
+                note = (f"The island study's {SCENARIO_WORDS.get(sc, sc)} case: "
+                        f"{v.get('reason') or v.get('condition') or v.get('status')}")
             note += "; the study is the stored one, re-run it after a network edit"
         rows.append(_row(f"ride_through:{sc}", f"Island ride-through ({SCENARIO_WORDS.get(sc, sc)})",
                          limit=(f"bridge {bridge:g} s on {_asset_names(storage) or 'the site storage'}"
@@ -2457,7 +2472,55 @@ def _island_rows(inp: _Inputs) -> list[dict]:
                          project_value=value, verdict=verdict,
                          assumed=_sidecar_assumed(inp.island_raw), note=note, section="assets",
                          target=target))
-    return rows
+    return [*rows, fuel] if fuel else rows
+
+
+NO_ISLAND_STUDY = "No island study since the island requirements were saved"
+FUEL_ROW_TITLE = "Fuel on site"
+
+
+def _no_island_study(inp: _Inputs) -> str | None:
+    """Why no island study can be read for this project, or None: a staged project has none that applies
+    (the study runs on one planning period), and one may not have been run."""
+    from services.solver import island as study_rules
+
+    years = study_rules.stage_years(inp.n.snapshots) if inp.n is not None else []
+    if years:
+        return f"Not checked: {study_rules.multi_period_reason(years)}"
+    return NO_ISLAND_STUDY if inp.island_study is None else None
+
+
+def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dict) -> dict | None:
+    """The fuel autonomy the island requirements ask for, as its own line (GK A M3): pass or fail from what a
+    checked study found (``facts["fuel"]``), unknown with the reason when none checked it, and no line when
+    no autonomy is asked for. The fuel does not depend on the scenario, so any checked one answers."""
+    from services.solver import island as study_rules
+
+    req = inp.island["requirements"]
+    hours = _num(req["values"].get("fuel_autonomy_h"))
+    if hours is None:
+        return None
+    found = [v["facts"] for v in variants if v.get("status") == "ok"]
+    fuels = {(f.get("fuel") or {}).get("status"): f for f in found}
+    verdict, value = "unknown", None
+    if "fail" in fuels:
+        short = study_rules.fuel_shortfall(fuels["fail"])
+        verdict, value, note = "fail", "too small", f"{short[:1].upper()}{short[1:]}"
+    elif "row" in fuels:
+        verdict, value, note = "pass", "enough", f"The fuel tank holds the critical load's peak for {hours:g} h"
+    elif unrun:
+        note = unrun
+    elif not found:
+        reasons = list(dict.fromkeys(v["reason"] for v in variants if v.get("reason")))
+        note = f"Not checked: {' '.join(reasons)}" if reasons else NO_ISLAND_STUDY
+    elif any((f.get("fuel") or {}).get("reason") == study_rules.NO_GENSETS for f in found):
+        note = "Not checked: the network has none of the island's generators, so there is no fuel to check"
+    else:
+        note = "Not checked: the generators have no fuel tank in the model, so the study could not check it"
+    return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h at the critical load's peak", unit=None,
+                source="The island requirements' fuel autonomy", project_value=value, verdict=verdict,
+                assumed=req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
+                section="assets", target=target)
 
 
 def _sidecar_assumed(raw: dict) -> bool:

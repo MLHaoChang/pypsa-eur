@@ -1,0 +1,14 @@
+{
+ "template": "eh_datacenter_staged",
+ "mode": "shipped",
+ "refused": "island_study_multi_period_unsupported: the cost-of-islanding study runs single-period networks only; this network has investment periods",
+ "rows": [
+  {
+   "id": "ride_through:ups_bridged",
+   "verdict": "unknown",
+   "project_value": null,
+   "limit": "bridge 600 s on \u201cBESS new 2027\u201d, \u201cBESS new 2030\u201d, \u201cBESS new 2035\u201d",
+   "note": "No island study since the island requirements were saved."
+  }
+ ]
+}

@@ -157,6 +157,36 @@ class IslandRefusal(ValueError):
     """The island rows cannot be built as asked; the message says why."""
 
 
+#: The machine-readable kind of the study's refusal of a staged project: the 422's ``error_kind``.
+MULTI_PERIOD_KIND = "island_study_multi_period_unsupported"
+
+
+def stage_years(snapshots) -> list[int]:
+    """The investment periods of a multi-period network's snapshots; ``[]`` for a single-period one."""
+    if not isinstance(snapshots, pd.MultiIndex):
+        return []
+    return [int(p) for p in snapshots.get_level_values(0).unique()]
+
+
+def multi_period_reason(years) -> str:
+    """Why the cost-of-islanding study cannot run on a project staged over ``years``: the one sentence
+    the 422, the scorecard and the Expert run button all show."""
+    years = [str(y) for y in years]
+    stages = (f"has stages {', '.join(years[:-1])} and {years[-1]}" if len(years) > 1
+              else f"is set up in stages ({''.join(years)})")
+    return f"the cost-of-islanding study runs on projects with one planning period, and this one {stages}."
+
+
+class IslandMultiPeriodRefusal(IslandRefusal):
+    """The cost-of-islanding study on a network with investment periods."""
+
+    error_kind = MULTI_PERIOD_KIND
+
+    def __init__(self, years):
+        self.years = list(years)
+        super().__init__(f"Not checked: {multi_period_reason(self.years)}")
+
+
 class IslandLinearisedModularRefusal(IslandRefusal, LinearisedModularRefusal):
     """The island's linearised UC with a modular committable unit (GK A G1 on #2310): an
     ``IslandRefusal`` for the island callers, a ``LinearisedModularRefusal`` for the plan's."""
@@ -461,6 +491,9 @@ def _sizable(n, island) -> list[tuple[str, str]]:
     return out
 
 
+NOTHING_EXTENDABLE = "dispatch-only: nothing the rows can size is extendable"
+
+
 def dispatch_only(n, island) -> str | None:
     """Why this solve cannot buy the reserve, or None for a sizing solve."""
     if getattr(n, OPERATIONAL_ATTR, False):
@@ -471,7 +504,7 @@ def dispatch_only(n, island) -> str | None:
         col = "e_nom_extendable" if frame == "stores" else "p_nom_extendable"
         if bool(getattr(n, frame).at[name, col]):
             return None
-    return "dispatch-only: nothing the rows can size is extendable"
+    return NOTHING_EXTENDABLE
 
 
 # ── linearised unit commitment (I2c) ───────────────────────────────────────
@@ -603,6 +636,139 @@ def _integer_solve(n) -> bool:
     return m is not None and (len(m.binaries) > 0 or len(m.integers) > 0)
 
 
+#: A variant the study solved without checking the site against its island limits.
+NOT_CHECKED = "not_checked"
+#: The solver conditions that say the rows cannot be held.
+INFEASIBLE = ("infeasible", "infeasible_or_unbounded")
+#: The sidecar's unit kinds in a reason (``facts["missing"]``'s keys).
+_MISSING_WORDS = {"load": "critical load", "genset": "generator", "bess": "grid-forming battery",
+                  "ups": "UPS", "ride_through_storage": "ride-through battery",
+                  "gfl_fw": "unit that curtails on frequency"}
+
+
+def _named(names) -> str:
+    """Asset ids as the app reads them, each in curly quotes."""
+    from services.run_actions import _display_name
+
+    return ", ".join(f"\u201c{_display_name(x)}\u201d" for x in names)
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _unfinished(variant) -> str | None:
+    """Why a solve that is neither optimal nor infeasible proves nothing, or None."""
+    status, condition = str(variant.get("status")), variant.get("condition")
+    if status == "ok" and str(condition) == "optimal":
+        return None
+    ended = str(condition or status).replace("_", " ")
+    return (f"the solver did not finish with a proven answer (it ended with: {ended}), so the result says "
+            "nothing about the island limits." if ended != "ok" else
+            "the study did not record how its solve ended, so the result says nothing about the island limits.")
+
+
+def not_checked_reason(variant) -> str | None:
+    """THE rule for whether a solved island variant checked the site (owner finding "False passes", GK A M1):
+    None when it did, else why not, in words that name the units. Checked needs all of: status ``ok``,
+    condition ``optimal``, facts, rows not skipped, a critical load, and no unit of the sidecar missing from
+    the network (one the mix removed is ``not_built``, not missing).
+
+    ``variant`` is ``{status, condition, facts}``. A refused or infeasible variant has its own verdict and
+    gives None here. Read by ``settled_study`` (the producer and every reader of a stored study) and by
+    ``services.adequacy.island_survival``."""
+    status = str(variant.get("status"))
+    if status == NOT_CHECKED:
+        return variant.get("reason") or "the study recorded no reason. Run the study again."
+    if status == "refused" or status in INFEASIBLE or str(variant.get("condition")) in INFEASIBLE:
+        return None
+    facts = variant.get("facts") or {}
+    reasons = [_unfinished(variant)]
+    if facts.get("skipped"):
+        reasons.append(_skipped_reason(facts))
+    elif not facts:
+        reasons.append("the study recorded no island limits, so what it checked is not known. "
+                       "Run the study again.")
+    else:
+        kinds: dict[str, str] = {}
+        for kind, names in (facts.get("missing") or {}).items():
+            for name in names:
+                kinds.setdefault(name, _MISSING_WORDS.get(kind, kind))
+        if kinds:
+            which = ", ".join(f"{_named([name])} ({kind})" for name, kind in kinds.items())
+            reasons.append(f"the island requirements name {which}, which the network does not have, so the "
+                           "study left out of its limits what they ask for.")
+        if not facts.get("critical_loads"):
+            reasons.append("the network has no critical load for the island to carry, so the study had no "
+                           "load to hold.")
+    reasons = [r for r in reasons if r]
+    return " ".join([reasons[0], *map(_capital, reasons[1:])]) if reasons else None
+
+
+def _skipped_reason(facts) -> str:
+    fixed = facts.get("fixed")
+    if facts["skipped"] != NOTHING_EXTENDABLE:
+        return "this solve could not size any battery or generator, so it applied no island limit."
+    if fixed == []:
+        return ("the network has none of the batteries and generators the island requirements name, so the "
+                "study applied no island limit.")
+    return ("every battery and generator the island limits could size has a fixed size, so the study applied "
+            "no island limit. Let one of them be sized, then run the study again."
+            + (f" Fixed: {_named(fixed)}." if fixed else ""))
+
+
+def fuel_shortfall(facts) -> str | None:
+    """Each fuel bus whose tank is too small, or that has none, in words (``facts["fuel"]``); None when the
+    study found no shortfall."""
+    fuel = (facts or {}).get("fuel") or {}
+    if fuel.get("status") != "fail":
+        return None
+    out = []
+    for bus, b in (fuel.get("buses") or {}).items():
+        if b.get("status") == "no store":
+            out.append(f"the fuel bus {_named([bus])} needs {_mwh(b['need_mwh'])[0]} MWh and has no tank")
+        elif b.get("status") == "fail":
+            need, have = _mwh(b["need_mwh"], b["have_mwh"])
+            out.append(f"the fuel bus {_named([bus])} needs {need} MWh and holds {have} MWh")
+    return "; ".join(out) or "the fuel on site is too small"
+
+
+def _mwh(*values) -> list[str]:
+    """Energies as text, with the decimals that keep different values apart."""
+    for digits in range(1, 7):
+        text = [f"{float(v):,.{digits}f}".rstrip("0").rstrip(".") for v in values]
+        if len(set(text)) == len(set(values)):
+            break
+    return text
+
+
+def settled_study(study):
+    """The island study with ``not_checked_reason`` applied to each variant: one that checked nothing reads
+    ``not_checked`` with its reason, no objective and no binding rows, and a cost needs a checked variant on
+    each side of it (and a baseline whose solve finished). The producer and every reader of a stored study
+    pass through here, so a study stored before the rule reads the same as one run today. Returns a copy; the
+    file is never rewritten, and applying it twice changes nothing."""
+    if not isinstance(study, dict) or not isinstance(study.get("variants"), dict):
+        return study
+    variants = {}
+    for name, variant in study["variants"].items():
+        variant = variant if isinstance(variant, dict) else {}
+        # The baseline has no island rows to check; its solve must still finish for a cost to mean something.
+        why = (not_checked_reason(variant) if name != "baseline" or variant.get("status") == NOT_CHECKED
+               else _unfinished(variant) if variant.get("status") == "ok" else None)
+        variants[name] = variant if why is None else {
+            **variant, "status": NOT_CHECKED, "reason": why, "objective": None,
+            **({"binding": None} if "binding" in variant else {})}
+
+    def checked(name):
+        return (variants.get(name) or {}).get("status") == "ok"
+
+    capability = {sc: cost for sc, cost in (study.get("cost_of_island_capability") or {}).items()
+                  if checked(sc) and checked("baseline")}
+    seamless = study.get("cost_of_seamless") if checked("seamless") and checked("ups_bridged") else None
+    return {**study, "variants": variants, "cost_of_island_capability": capability, "cost_of_seamless": seamless}
+
+
 def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     """The islanding variants as separate solves of copies of ``n`` (Q3):
     a baseline with no island rows, and one solve per scenario (the
@@ -611,7 +777,8 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     **cost of seamless islanding** (seamless − ups_bridged), and the binding
     rows with their hours and duals (None, with ``binding_note``, after a
     mixed-integer solve, which has no duals). A refused or failed variant is recorded
-    with its reason and has no cost. ``solve(n, extra_functionality, **kw)``
+    with its reason and has no cost, and so is one that checked nothing (``not_checked``,
+    ``settled_study``). ``solve(n, extra_functionality, **kw)``
     returns (status, condition); HiGHS by default."""
     import copy
 
@@ -621,9 +788,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
         # The variants are plain single-period LOPFs of copies (no
         # multi_investment_periods; PyPSA's copy() also drops the MultiIndex
         # name), so a multi-period network would crash mid-study.
-        raise IslandRefusal("island_study_multi_period_unsupported: the cost-of-islanding "
-                            "study runs single-period networks only; this network has "
-                            "investment periods")
+        raise IslandMultiPeriodRefusal(stage_years(n.snapshots))
     solve = solve or _default_solve
     scenarios = list(scenarios or island["requirements"]["scenarios"])
     variants = {}
@@ -642,7 +807,8 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
         one["requirements"]["scenarios"] = [sc]
         if sc == "ups_bridged" and "pickup_blocks" not in one["requirements"]["values"]:
             variants[sc] = {"status": "refused", "objective": None,
-                            "reason": "ups_bridged needs pickup_blocks in the sidecar"}
+                            "reason": "the UPS-bridged scenario needs the pickup blocks, and the island "
+                                      "requirements give none"}
             continue
         c = n.copy()
         apply_energization(c)
@@ -676,8 +842,8 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
                   if obj(sc) is not None and base_obj is not None}
     seamless = (obj("seamless") - obj("ups_bridged")
                 if obj("seamless") is not None and obj("ups_bridged") is not None else None)
-    return {"variants": variants, "cost_of_island_capability": capability,
-            "cost_of_seamless": seamless}
+    return settled_study({"variants": variants, "cost_of_island_capability": capability,
+                          "cost_of_seamless": seamless})
 
 
 # ── the rows ───────────────────────────────────────────────────────────────
@@ -700,7 +866,8 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     emit = emit or (lambda msg: None)
     skipped = None if check else dispatch_only(n, island)
     if skipped:
-        n._island_facts = {"skipped": skipped}
+        n._island_facts = {"skipped": skipped,
+                           "fixed": list(dict.fromkeys(name for _, name in _sizable(n, island)))}
         emit(f"island rows skipped ({skipped}); they size the site, and this solve cannot")
         return n._island_facts
     m = n.model
@@ -1757,13 +1924,16 @@ def not_islandable_hours(n) -> pd.Index:
     return n.snapshots[(dp_down > 1e-6).to_numpy()]
 
 
+NO_GENSETS = "no gensets"
+
+
 def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
     """(c): a fuel Store's e_nom covers the critical peak for fuel_autonomy_h."""
     hours = vals.get("fuel_autonomy_h")
     fed = [g for g in gensets if g in n.links.index]
     if not fed:
         return {"status": "not checked",
-                "reason": "the gensets have no fuel bus" if gensets else "no gensets"}
+                "reason": "the gensets have no fuel bus" if gensets else NO_GENSETS}
     if hours is None:
         return {"status": "not requested"}
     peak = (_dense(n, "Load", "p_set", sns, critical).sum(axis=1).max() if critical else 0.0)

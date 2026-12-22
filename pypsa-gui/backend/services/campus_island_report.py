@@ -113,21 +113,48 @@ def _units(island) -> dict:
                   ("unit", "kind", "control or governor", "assumed fields"), rows, assumed)
 
 
+def _outcome(v) -> tuple[str | None, str | None]:
+    """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
+    status says it all. ``services.solver.island`` owns the rules and the words."""
+    from services.solver.island import INFEASIBLE, NOT_CHECKED, fuel_shortfall
+
+    status, reason = v.get("status"), v.get("reason")
+    if status == NOT_CHECKED:
+        status = "not checked"
+    elif status in INFEASIBLE or v.get("condition") in INFEASIBLE:
+        status, reason = "infeasible", reason or "no plan within the allowed sizes meets the island limits"
+    if short := fuel_shortfall(v.get("facts")):
+        reason = f"{reason} {short[:1].upper()}{short[1:]}" if reason else short
+        status = "fuel too small" if status == "ok" else status
+    if reason:
+        reason = reason[:1].upper() + reason[1:]
+        reason += "" if reason.endswith(".") else "."
+    return status, reason
+
+
 def _costs(study) -> dict:
     variants = study["variants"]
     capability = study.get("cost_of_island_capability") or {}
-    rows = [["baseline (no island rows)", variants["baseline"]["status"],
-             variants["baseline"].get("objective"), 0.0]]
+    status, reason = _outcome(variants["baseline"])
+    rows = [["baseline (no island rows)", status, variants["baseline"].get("objective"),
+             0.0 if status == "ok" else None, reason]]
     for sc in study.get("scenarios") or [k for k in variants if k != "baseline"]:
         v = variants.get(sc) or {}
-        rows.append([sc, v.get("status"), v.get("objective"), capability.get(sc)])
+        status, reason = _outcome(v)
+        rows.append([sc, status, v.get("objective"), capability.get(sc), reason])
     return _table("costs", "Cost of island capability", study.get("model", "hub LP"),
-                  ("scenario", "status", "objective", "cost of island capability"), rows, group="study")
+                  ("scenario", "status", "objective", "cost of island capability", "reason"), rows, group="study")
 
 
 def _binding(study) -> dict:
     rows = []
+    from services.solver.island import NOT_CHECKED
+
     for sc, v in study["variants"].items():
+        if v.get("status") == NOT_CHECKED:         # never "none reached": no limit was applied or proven
+            if sc != "baseline":
+                rows.append([sc, "not checked", None, None])
+            continue
         if v.get("binding_note"):                  # a mixed-integer solve: no duals, so never "none reached"
             rows.append([sc, v["binding_note"], None, None])
             continue
@@ -143,7 +170,7 @@ def _facts(study) -> dict:
     rows = []
     for sc, v in study["variants"].items():
         facts = v.get("facts") or {}
-        if not facts:
+        if not facts or facts.get("skipped"):      # no rows were built, so there is nothing to state
             continue
         uc = facts.get("uc") or {}
         rows.append([sc, facts.get("n_plus_k"), (facts.get("fuel") or {}).get("status"),

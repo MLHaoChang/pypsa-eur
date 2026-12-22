@@ -379,7 +379,8 @@ def _island(run, project) -> ViewData | None:
         if t.get("id") == "costs":
             for r in rows:
                 d.keys.append(Key(f"Cost of island capability — {r.get('scenario')}", "EUR",
-                                  {HORIZON: r.get("cost of island capability")}))
+                                  {HORIZON: "not checked" if r.get("status") == "not checked"
+                                   else r.get("cost of island capability")}))
     d.keys.append(Key("Report tables with assumed rows", "count",
                       {HORIZON: sum(1 for t in report.get("tables") or []
                                     if t.get("assumed_rows"))}))
