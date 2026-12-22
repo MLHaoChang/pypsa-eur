@@ -8,16 +8,19 @@ compared as printed.
 """
 
 import copy
+import hashlib
 import json
 
 import pytest
 
+from gridspine.drivers.planning import CASE39_F_HZ
 from gridspine.handoff import campus_bundle as CB
 from gridspine.handoff import dyr_writer as DW
 from gridspine.handoff import psse_pack as PP
 from gridspine.handoff.psse_system_cases import not_held
 from gridspine.handoff.raw_writer import write_raw
 from gridspine.ingest.campus import build_campus
+from gridspine.ingest.pandapower_source import load_case39, load_case39_res
 from gridspine.ingest.psse_import import read_psse
 from gridspine.readback.pack import read_manifest
 from gridspine.schema.contracts import ContractError
@@ -216,6 +219,27 @@ def test_a_reactance_of_no_machine_is_refused(tmp_path, key):
     ):
         write_raw(campus_at().net, tmp_path / "x.raw", xdpp={(3, "1"): 0.2, key: 0.2})
     assert not (tmp_path / "x.raw").exists()
+
+
+@pytest.mark.parametrize(
+    "load, title, sha256",
+    [  # as origin/master 4ac43655 writes them (computed there and on this branch)
+        (
+            load_case39,
+            "case39 UC dispatch hour 7",  # planning.py's call
+            "0acfa37e40c6ba103e9a0c5c37f338e84cc09bdf9118fc10d410077e53297bd2",
+        ),
+        (
+            load_case39_res,
+            "case39_res UC dispatch hour 7",  # year_study.py's call
+            "dc2e4d8db4328addb8b1c03a2b8e6d47bbccc2baf500e07b5f7bc537a3771036",
+        ),
+    ],
+    ids=["planning", "year_study"],
+)
+def test_a_raw_without_the_map_keeps_masters_bytes(tmp_path, load, title, sha256):
+    write_raw(load(), tmp_path / "x.raw", title=title, f_hz=CASE39_F_HZ)
+    assert hashlib.sha256((tmp_path / "x.raw").read_bytes()).hexdigest() == sha256
 
 
 @pytest.mark.parametrize("version", [33, 35])

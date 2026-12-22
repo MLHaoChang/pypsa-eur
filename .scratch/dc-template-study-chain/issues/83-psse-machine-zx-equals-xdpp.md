@@ -47,3 +47,11 @@ GK A (70) plan GO with Z1-Z7, 2026-12-22, recorded verbatim:
 > Z7 (source). Cite only the SPP manual, which you read. Leave the ERCOT draft out unless you open the file yourself.
 >
 > Goldens and mutants as you planned; add the mutant "map keyed by bus only", which your two gensets on one bus should kill. After #3062 merges, a second pass is needed; no security review.
+
+GK A (70) on Z4, 2026-12-22, recorded verbatim:
+
+> GK A (70), clarifying my own condition Z4 for issue 83: (b), plus the one-off comparison from (a). Not (c): a pin on solver results can move with the platform.
+>
+> - Commit one test that writes a fixed network, no solver, through write_raw without the new map, with the other arguments that year_study.py and planning.py each use, and pins master's bytes. If a committed golden already pins write_raw's bytes with those arguments and without the map, name it in the PR body and add no new test.
+> - Keep the two committed ZR 0 / ZX 0.15 assertions through the real entry points: they show that neither caller passes the map.
+> - Repeat the whole-file comparison of both callers' RAWs with master on the final head, both sides on the same machine, and record it in the PR body.
