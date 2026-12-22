@@ -38,7 +38,8 @@ export function EnergizationTimelineView({ data, busy = false }: { data: Timelin
       <div className="font-semibold">Demand against energization</div>
       <div data-testid="energization-timeline-basis" className="text-muted">
         {data.basis === 'run'
-          ? `Last run${data.run_state === 'out_of_date' ? ' (out of date: inputs changed since)' : ''}: `
+          ? `Last run${data.run_state === 'out_of_date' ? ' (out of date: inputs changed since)'
+            : data.run_state === 'not_compared' ? ' (not checked against the current inputs)' : ''}: `
           : 'From inputs, no run: '}{data.basis_note}
       </div>
       <div data-testid="energization-timeline-key" className="text-muted">

@@ -1399,6 +1399,39 @@ def _grid_code_changed(project, d: Path) -> bool:
         Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
+class RunUnreadable(RuntimeError):
+    """Whether the campus run still matches the project cannot be told: a file it is compared with is missing."""
+
+
+# What `run_changes` names: the campus run's inputs moved, the project's grid code moved, or the run kept no
+# readable record of the grid code it was held to.
+RUN_INPUTS_CHANGED = "inputs"
+RUN_GRID_CODE_CHANGED = "grid_code"
+RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
+
+
+def run_files_present(project) -> bool:
+    """Whether every file ``_stale`` compares is there. It reads "fresh" when one is missing, so a reader that
+    must not take unknown for current asks this first."""
+    d = campus_dir(project)
+    return all(p.is_file() for p in (d / "run" / cs.CAMPUS_MANIFEST, d / CAMPUS_FILE,
+                                     project_registry.project_dir(project) / NETWORK_FILE))
+
+
+def run_changes(project) -> tuple[str, ...]:
+    """What moved since the campus run (the ``RUN_*`` names above), () when it still matches the project. Raises
+    ``RunUnreadable`` when a file the check reads is missing."""
+    if not run_files_present(project):
+        raise RunUnreadable("the campus run's manifest, the campus file or the network is missing")
+    d = campus_dir(project)
+    out = [RUN_INPUTS_CHANGED] if _stale(project, d) else []
+    if _profile_used(d / "run") is None:
+        out.append(RUN_GRID_CODE_UNKNOWN)
+    elif _grid_code_changed(project, d):
+        out.append(RUN_GRID_CODE_CHANGED)
+    return tuple(out)
+
+
 def _stale(project, d: Path) -> bool:
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
@@ -1889,9 +1922,9 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     """The body of ``GET /api/campus-electrical/{name}/owner-assets``:
     ``{"assets": extra_owner_assets, "source_hash": campus_study_hash or None,
     "stale": bool, "study_method": "milp" | "least_cost" | None}``. ``stale`` is
-    the stale flag of the run the assets come from: the results-stale flag of
-    get_state for the least-cost run (a joint optimisation is used only when it
-    is fresh, so it is False then). ``study_method`` is the run's method, None
+    True when the project's grid code changed after the run, whichever run the
+    assets come from, or, for the least-cost run, when get_state's results-stale
+    flag is (a joint optimisation is used only when that flag is clear). ``study_method`` is the run's method, None
     when there are no assets. The assets of a stale study are still listed,
     flagged: the IC refuses to build a case on them. ``replacements`` is
     ``extra_owner_assets``'s (plan C14; off by default, so the IC route gets
@@ -1907,7 +1940,9 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     d = campus_dir(project)
     method, run_dir = _owner_source(project)
     assets = _owner_assets(method, run_dir, replacements=replacements)
-    stale = False if method == "milp" else bool(_results(d / "run")) and _stale(project, d)
+    # A joint optimisation is held to the grid code of the least-cost run it starts from.
+    stale = (method != "milp" and bool(_results(d / "run")) and _stale(project, d)) \
+        or _grid_code_changed(project, d)
     return {"assets": assets, "source_hash": _study_hash(method, run_dir), "stale": stale,
             "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir)}
 

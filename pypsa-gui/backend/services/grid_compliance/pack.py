@@ -155,6 +155,25 @@ def _pending_callout(package: str, state: str = "pending") -> Callout:
     return Callout(kind="not_established", text=text)
 
 
+def _out_of_date_callout(package: str, source: sources.Source) -> Callout:
+    """Which source is out of date and why; a source with no tables is stated as not established."""
+    label = cat.PACKAGE_LABELS[package]
+    return Callout(
+        kind="gap" if source.tables else "not_established",
+        text=f"{label[:1].upper()}{label[1:]}. {source.reason}",
+    )
+
+
+def _results_note(pending: dict, out_of_date: dict) -> str | None:
+    """What the results section says of its sources; None when every one is in and current."""
+    notes = []
+    if out_of_date:
+        notes.append("Some feeding results are out of date.")
+    if pending:
+        notes.append("Some feeding results are not in yet.")
+    return " ".join(notes) or None
+
+
 def _skeleton(
     d: cat.Deliverable,
     entry: DeliverableState,
@@ -162,6 +181,7 @@ def _skeleton(
     since: dict | None,
     tables: dict[str, Table],
     pending: dict[str, str],
+    out_of_date: dict[str, sources.Source],
     version: int,
     stamp: str,
 ) -> ReportDocument:
@@ -251,7 +271,8 @@ def _skeleton(
             blocks=[TableRef(table_id="data_list", caption="Data list")],
         )
     )
-    result_blocks = [
+    result_blocks = [_out_of_date_callout(p, s) for p, s in out_of_date.items()]
+    result_blocks += [
         TableRef(table_id=t, caption=tables[t].caption)
         for t in tables
         if t not in ("data_list", "revision_log")
@@ -262,8 +283,10 @@ def _skeleton(
             section_id="results",
             heading="Results and judgment",
             source="code",
-            status="not_established" if pending else "ok",
-            note="Some feeding results are not in yet." if pending else None,
+            status="not_established"
+            if pending or any(not s.tables for s in out_of_date.values())
+            else "ok",
+            note=_results_note(pending, out_of_date),
             blocks=result_blocks,
         )
     )
@@ -327,9 +350,10 @@ def _render(
         ),
     }
     files: dict[str, bytes] = {}
-    source_states, pending = [], {}
+    source_states, pending, out_of_date = [], {}, {}
     for package in d.packages:
-        state, got = sources.read(project, package)
+        source = sources.load(project, package)
+        state = source.state
         source_states.append(
             {
                 "package": package,
@@ -337,15 +361,20 @@ def _render(
                 "state": state,
             }
         )
-        if got is None:
+        if state == "out_of_date":
+            out_of_date[package] = source
+        elif source.tables is None:
             pending[package] = state
-            continue
-        for t in got:
+        for t in source.tables or ():
             key = f"{package}-{t.table_id}"
             tables[key] = t.model_copy(update={"table_id": key})
-            files[f"tables/{key}.csv"] = _csv(t.columns, t.rows)
+            files[f"tables/{key}.csv"] = (
+                f"# {source.reason}\n".encode() if source.reason else b""
+            ) + _csv(t.columns, t.rows)
     docx = render_document_docx(
-        _skeleton(d, entry, fstate, since, tables, pending, version, stamp),
+        _skeleton(
+            d, entry, fstate, since, tables, pending, out_of_date, version, stamp
+        ),
         figure_bytes={},
     )
     files[f"report/TRGC-{d.code}.docx"] = docx

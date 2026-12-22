@@ -3312,8 +3312,7 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
                 return rows, False, False
             # ``ce._stale`` reads "fresh" when a file it compares is missing and raises on a bad manifest:
             # either way the run's freshness is unknown, which is unreadable, never fresh.
-            if not all(x.is_file() for x in (d / "run" / cs.CAMPUS_MANIFEST, d / ce.CAMPUS_FILE,
-                                              project_registry.project_dir(project) / ce.NETWORK_FILE)):
+            if not ce.run_files_present(project):
                 return None, False, True
             try:
                 return rows, ce._stale(project, d), False

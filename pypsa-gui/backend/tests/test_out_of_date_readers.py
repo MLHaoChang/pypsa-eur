@@ -1,0 +1,481 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""GridSpine coherence 09 and 16: a reader of an earlier run says so once the model has moved on.
+
+One test per reader, each in three steps: fresh after the run, still fresh after an unrelated change, out of
+date after a change the run depends on. The verdict is the owning module's (the flow's for a dispatch,
+``campus_electrical_service`` for the campus run); the readers only carry it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import re
+import time
+import zipfile
+
+import pandas as pd
+import pypsa
+import pytest
+import yaml
+
+from services import campus_electrical_service as ce
+from services import campus_judgment as cj
+from services import grid_code_setting, project_registry
+from services.grid_compliance import catalogue as cat
+from services.grid_compliance import judgment_source, pack, sources, tracker
+from tests.test_campus_electrical_service import (  # noqa: F401
+    fake_investment,
+    hub,
+    user_and_db,
+)
+from tests.test_campus_judgment import island_run  # noqa: F401
+from tests.test_dc_cooling_plant import STORED
+from tests.test_dc_load_update import _make
+
+
+# ── the dispatch readers (16) ────────────────────────────────────────────────
+
+
+def _bulk(client, cls, name, **updates):
+    r = client.patch(
+        "/api/network/_bulk",
+        json={"component_class": cls, "names": [name], "updates": updates},
+    )
+    assert r.status_code == 200, r.text
+
+
+def _finance_edit(client, years=30):
+    """An edit the solve does not read, once finance inputs exist (`workflow_tools._solve_read_config`)."""
+    r = client.put(
+        "/api/simulation/finance",
+        json={
+            "finance": {
+                "currency": "EUR",
+                "analysis_years": years,
+                "financial_close": "2028-01-01",
+            }
+        },
+        headers={"If-Match": "*"},
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.fixture
+def solved_dc(client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx):
+    from services.workflow_tools import _record_solve_inputs
+
+    name = _make(
+        client, tmp_path, monkeypatch, "eh_datacenter", "ood", {"cooling": STORED}
+    )
+    ctx = session_ctx(client)
+    ctx.network.set_snapshots(ctx.network.snapshots[:48])
+    _finance_edit(client, years=25)
+    status, _ = ctx.network.optimize(solver_name="highs", log_to_console=False)
+    assert status == "ok"
+    _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
+    return name
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/projects/{}/flow/energization_timeline",
+        "/api/campus-electrical/{}/dc-cooling-plant",
+    ],
+    ids=["energization_timeline", "cooling_plant"],
+)
+def test_a_dispatch_reader_carries_the_flows_verdict(client, solved_dc, url):
+    def state():
+        r = client.get(url.format(solved_dc))
+        assert r.status_code == 200, r.text
+        return r.json()["run_state"]
+
+    assert state() == "fresh"
+    r = client.get("/api/network/loads")
+    before = next(x for x in r.json() if x["name"] == "offices")["p_set"]
+    _finance_edit(client)
+    assert state() == "fresh"
+    _bulk(client, "Load", "offices", p_set=60.0)
+    assert state() == "out_of_date"
+    _bulk(client, "Load", "offices", p_set=before)
+    assert state() == "fresh"
+
+
+@pytest.mark.parametrize(
+    "reader", ["dc_energization_timeline", "dc_cooling_plant"], ids=str
+)
+def test_a_dispatch_no_solve_recorded_is_not_compared(
+    client, solved_dc, session_ctx, reader
+):
+    """A project that arrives with results: they were compared with nothing, so they are not "fresh" (#1170)."""
+    for key in (
+        "assistant_solve_input_fingerprint",
+        "assistant_solve_exact_input_fingerprint",
+    ):
+        session_ctx(client).network.meta.pop(key)
+    url = {
+        "dc_energization_timeline": "/api/projects/{}/flow/energization_timeline",
+        "dc_cooling_plant": "/api/campus-electrical/{}/dc-cooling-plant",
+    }[reader]
+    assert client.get(url.format(solved_dc)).json()["run_state"] == "not_compared"
+
+
+SCUC = {
+    "response_min": 10,
+    "builds": [],
+    "contingencies": [{"component": "Generator", "name": "g"}],
+}
+
+
+@pytest.fixture
+def solved_scuc(client, install_network, session_ctx, tmp_projects_dir):
+    """A project solved through the run route, its record (and its kept copy's) as a SCUC run writes it."""
+    from services import solve_snapshot
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=6, freq="h"))
+    n.add("Carrier", "gas")
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=100.0)
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=200, marginal_cost=10)
+    install_network(n)
+    assert client.post("/api/projects/ood_scuc").status_code < 300
+    _finance_edit(client, years=25)
+    assert client.post("/api/simulation/run", json={}).status_code < 300
+    for _ in range(600):
+        status = client.get("/api/simulation/status").json()
+        if status["status"] not in ("running", "solving", "queued"):
+            break
+        time.sleep(0.1)
+    assert status["condition"] == "optimal", status
+    ctx = session_ctx(client)
+    ctx.network.meta["scuc"] = SCUC
+    solve_snapshot.held(ctx).meta["scuc"] = SCUC
+    return ctx
+
+
+def _scuc(client):
+    r = client.get("/api/results/scuc")
+    assert r.status_code == 200, r.text
+    return r.json(), r.headers.get("X-Results-State")
+
+
+def test_the_loss_of_a_unit_record_is_labelled(client, solved_scuc):
+    fresh = _scuc(client)
+    assert fresh[0]["on"] is True and fresh[0]["losses"] and fresh[1] is None
+    _finance_edit(client)
+    assert _scuc(client) == fresh
+    _bulk(client, "Load", "l", p_set=150.0)
+    assert _scuc(client) == (fresh[0], "out_of_date")  # the kept copy's own record
+    assert client.get("/api/results/generators").status_code == 200
+    _bulk(client, "Load", "l", p_set=100.0)
+    assert _scuc(client) == fresh
+
+
+@pytest.mark.parametrize("why", ["no_kept_copy", "dispatch_cleared"])
+def test_a_loss_of_a_unit_record_no_reader_can_serve_has_no_figures(
+    client, solved_scuc, why
+):
+    """The other readers answer 204 here. A 200 with the header would tell the screens that the last run's
+    figures are served (`resultsOutOfDate.ts`), so the answer says it in its body."""
+    from services import solve_snapshot
+
+    if why == "no_kept_copy":
+        solve_snapshot.drop(solved_scuc)
+        _bulk(client, "Load", "l", p_set=150.0)
+    else:
+        r = client.post(
+            "/api/network/loads", json={"name": "l2", "bus": "b", "p_set": 5.0}
+        )
+        assert r.status_code < 300, r.text
+    assert client.get("/api/results/generators").status_code == 204
+    assert _scuc(client) == (
+        {"title": "Cover the loss of a unit", "on": True, "out_of_date": True},
+        None,
+    )
+
+
+def test_a_loss_of_a_unit_record_no_solve_recorded_is_unknown(client, solved_scuc):
+    for key in (
+        "assistant_solve_input_fingerprint",
+        "assistant_solve_exact_input_fingerprint",
+    ):
+        solved_scuc.network.meta.pop(key)
+    body, state = _scuc(client)
+    assert body["losses"] and state == "unknown"
+
+
+def test_a_run_without_a_loss_of_a_unit_record_is_not_labelled(client, solved_scuc):
+    solved_scuc.network.meta.pop("scuc")
+    _finance_edit(client)
+    r = client.put("/api/simulation/solver_config", json={"voll": 1.0})
+    assert r.status_code == 200, r.text
+    body, state = _scuc(client)
+    assert body["on"] is False and state is None
+
+
+# ── the campus run's readers (09, 16) ────────────────────────────────────────
+
+
+def _edit_campus(project):
+    spec = yaml.safe_load(ce.get_state(project)["campus_yaml"])
+    spec["campus"]["pcc"]["sk_min_mva"]["value"] = 300.0
+    ce.save_campus(project, yaml.safe_dump(spec))
+    assert ce.get_state(project)["stale"] is True
+
+
+def _unrelated(project):
+    (project_registry.project_dir(project) / "notes.txt").write_text("a note")
+
+
+def _pack(project, package):
+    """The pack of a deliverable ``package`` feeds: its manifest state, its document's text and its tables."""
+    code = next(
+        d["code"]
+        for d in tracker.state(project)["deliverables"]
+        if package in [f["package"] for f in d["feeds"]]
+    )
+    blob, manifest = pack.build(project, code, include_pdf=False)
+    z = zipfile.ZipFile(io.BytesIO(blob))
+    assert json.loads(z.read("manifest.json"))["sources"] == manifest["sources"]
+    doc = z.read(f"report/TRGC-{code}.docx")
+    xml = zipfile.ZipFile(io.BytesIO(doc)).read("word/document.xml").decode()
+    text = re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", xml))
+    state = next(s["state"] for s in manifest["sources"] if s["package"] == package)
+    names = [f for f in z.namelist() if f.startswith(f"tables/{package}-")]
+    return state, text, {f: z.read(f).decode() for f in names}
+
+
+def _results_section(text):
+    return text.split("Results and judgment", 1)[1].split("TSO comments", 1)[0]
+
+
+@pytest.fixture
+def campus_run(hub):  # noqa: F811
+    grid_code_setting.put(hub, "sagc_assumed")
+    ce.draft(hub)
+    ce.run(hub, {"k": 1, "invest": False, "profile": "sagc_assumed"})
+    return hub
+
+
+@pytest.fixture
+def judged_run(request, hub):  # noqa: F811
+    grid_code_setting.put(
+        hub, "sagc_assumed"
+    )  # the pack is built only under this grid code
+    project, run, bundle = request.getfixturevalue("island_run")
+    cj.judge(project, bundle)
+    return project, run
+
+
+#: A fresh pack's document text (sha256) and tables, computed on master 7f170830 before the mark existed.
+MASTER_GC08 = (
+    "4234c26e2d1797d5430beb37b5e57c29cde3f228b7162bccbee1d064565a94f7",
+    {
+        "tables/GC-08-ssti_uif.csv": "Bus,Case,Machine,UIF,Threshold,Verdict\n",
+        "tables/GC-08-subsync_series_resonance.csv": "Case,Machine,Resonance (Hz),Complement (Hz),"
+        "Mode (Hz),Margin (Hz),Verdict\nmax,,,,,,not judged\nmin,,,,,,not judged\n",
+    },
+)
+MASTER_GC07 = (
+    "8d5bf790b178c28c5573d0c3e8acc96f7b63dfbbe7b8e0b9712a31e40414aa93",
+    {
+        "tables/GC-07-gc07_cases.csv": "a276d0de020badea4ab405b426b4ae64cab09e2fc9d62ad012b92589303abbf8",
+        "tables/GC-07-gc07_rows.csv": "6ae6dbeba46b5731efc5926b4eec0d14825546a5673f16bc95b93689cecaf4ab",
+    },
+)
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_a_fresh_pack_is_masters(campus_run, monkeypatch):
+    monkeypatch.setattr(pack, "now", lambda: "2026-01-01T00:00:00Z")
+    _unrelated(campus_run)
+    state, text, tables = _pack(campus_run, "GC-08")
+    assert (state, _sha(text), tables) == ("present", *MASTER_GC08)
+
+
+def test_a_fresh_judged_pack_is_masters(judged_run, monkeypatch):
+    monkeypatch.setattr(pack, "now", lambda: "2026-01-01T00:00:00Z")
+    _unrelated(judged_run[0])
+    state, text, tables = _pack(judged_run[0], "GC-07")
+    got = (state, _sha(text), {k: _sha(v) for k, v in tables.items()})
+    assert got == ("present", *MASTER_GC07)
+
+
+def _change(project, what):
+    """Move what the campus run is compared with; the reason the pack then gives."""
+    if what in ("campus", "both"):
+        _edit_campus(project)
+    if what in ("grid_code", "both"):
+        # The same code published again with other content: the pack still builds under it.
+        used = ce.campus_dir(project) / "run" / ce.PROFILE_USED_FILE
+        used.write_text(
+            json.dumps({**json.loads(used.read_text()), "sha256": "0" * 64})
+        )
+    if what == "no_grid_code_record":
+        (ce.campus_dir(project) / "run" / ce.PROFILE_USED_FILE).unlink()
+    return {
+        "campus": sources.CAMPUS_CHANGED,
+        "grid_code": sources.GRID_CODE_CHANGED,
+        "both": sources.BOTH_CHANGED,
+        "no_grid_code_record": sources.GRID_CODE_UNKNOWN,
+    }[what]
+
+
+def _assert_marked(project, package, fresh, reason):
+    state, got = sources.read(project, package)
+    assert state == "out_of_date"
+    assert [t.rows for t in got] == [t.rows for t in fresh]  # marked, not altered
+    assert [t.caption for t in got] == [f"{reason} {t.caption}" for t in fresh]
+    state, text, tables = _pack(project, package)
+    assert state == "out_of_date" and len(tables) == len(fresh)
+    assert all(v.startswith(f"# {reason}\n") for v in tables.values())
+    section = _results_section(text)
+    assert section.count(reason) == len(fresh) + 1  # each caption and the callout
+
+
+CHANGES = ["campus", "grid_code", "both", "no_grid_code_record"]
+
+
+@pytest.mark.parametrize("what", CHANGES)
+def test_the_pack_marks_out_of_date_gc08_tables(campus_run, what):
+    state, fresh = sources.read(campus_run, "GC-08")
+    assert state == "present" and fresh
+    reason = _change(campus_run, what)
+    _assert_marked(campus_run, "GC-08", fresh, reason)
+    section = _results_section(_pack(campus_run, "GC-08")[1])
+    assert "Some feeding results are out of date." in section
+    assert "not in yet" not in section
+
+
+@pytest.mark.parametrize("what", ["campus", "grid_code"])
+def test_the_pack_marks_an_out_of_date_gc07_judgment(judged_run, what):
+    project, _run = judged_run
+    state, fresh = sources.read(project, "GC-07")
+    assert state == "present" and fresh
+    reason = _change(project, what)
+    assert cj.get_judgment(project)["stale"] is False  # it still matches its pack
+    _assert_marked(project, "GC-07", fresh, reason)
+
+
+def test_the_tracker_shows_an_out_of_date_source(campus_run):
+    def feed():
+        return next(
+            f
+            for d in tracker.state(campus_run)["deliverables"]
+            for f in d["feeds"]
+            if f["package"] == "GC-08"
+        )
+
+    assert (feed()["state"], feed()["available"]) == ("present", True)
+    _edit_campus(campus_run)
+    assert (feed()["state"], feed()["available"]) == ("out_of_date", False)
+
+
+@pytest.mark.parametrize("campus_moved_too", [False, True])
+def test_a_judgment_of_another_pack_is_out_of_date_and_not_printed(
+    judged_run, campus_moved_too
+):
+    project, run = judged_run
+    side = run / cj.JUDGMENT_SOURCE_FILE
+    side.write_text(json.dumps({**json.loads(side.read_text()), "bundle": "gone"}))
+    if campus_moved_too:
+        _edit_campus(project)
+    assert sources.read(project, "GC-07") == ("out_of_date", None)
+    state, text, tables = _pack(project, "GC-07")
+    assert state == "out_of_date" and not tables
+    label = cat.PACKAGE_LABELS["GC-07"]
+    section = _results_section(text)
+    assert f"{label[:1].upper()}{label[1:]}. {judgment_source.WITHHELD}" in section
+    assert f"The {label} is not in yet." not in section
+
+
+@pytest.mark.parametrize("package", ["GC-07", "GC-08"])
+@pytest.mark.parametrize("missing", ["manifest", "campus", "network"])
+def test_a_missing_file_reads_unavailable_never_present(
+    judged_run, monkeypatch, package, missing
+):
+    from models.report import Table
+    from services.grid_compliance import ssti_source
+
+    project, run = judged_run
+    if (
+        package == "GC-08"
+    ):  # only the freshness check is under test: the tables read other files
+        monkeypatch.setattr(
+            ssti_source,
+            "gc08_tables",
+            lambda p: sources.judged_against_run(
+                p, [Table(table_id="t", columns=["a"], rows=[], caption="c")]
+            ),
+        )
+    else:
+        real = cj.stored(project)
+        monkeypatch.setattr(cj, "stored", lambda p: real)
+    assert sources.read(project, package)[0] == "present"
+    d = ce.campus_dir(project)
+    {
+        "manifest": run / ce.cs.CAMPUS_MANIFEST,
+        "campus": d / ce.CAMPUS_FILE,
+        "network": project_registry.project_dir(project) / ce.NETWORK_FILE,
+    }[missing].unlink()
+    assert sources.read(project, package) == ("unavailable", None)
+
+
+def test_a_source_whose_freshness_cannot_be_checked_is_unavailable(
+    campus_run, monkeypatch
+):
+    def broken(*_a):
+        raise ValueError("manifest")
+
+    monkeypatch.setattr(ce, "_stale", broken)
+    assert sources.read(campus_run, "GC-08") == ("unavailable", None)
+
+
+@pytest.mark.parametrize("method", ["least_cost", "milp"])
+def test_the_investment_case_leaves_out_equipment_of_another_grid_code(
+    client, install_network, session_ctx, _auth_db, monkeypatch, method
+):
+    from tests import test_investment_case_campus_route as IC
+
+    calls = IC._fake_adapter(monkeypatch)
+    IC._save(client, install_network, f"ood_ic_{method}")
+    with IC._row(_auth_db, session_ctx, client) as (_db, row):
+        fake_investment(row, IC._purchase())
+        run = ce.campus_dir(row) / "run"
+        code = "generic_assumed"
+        grid_code_setting.put(row, code)
+        (run / ce.PROFILE_USED_FILE).write_text(
+            json.dumps({"profile": code, "sha256": ce.profile_fingerprint(row, code)})
+        )
+        if (
+            method == "milp"
+        ):  # this run's files stand in for the joint optimisation's own result
+            monkeypatch.setattr(ce, "_owner_source", lambda _p: ("milp", run))
+        IC._put_fin(client, IC._s2_inputs(currency="EUR", currency_year=2025))
+        body = IC._run(client)
+        assert body["status"] == "done", body
+        assert calls[-1]["extra_assets"] and "campus_study_stale" not in body["flags"]
+        _unrelated(row)
+        assert client.get(IC.STUDY_URL).json()["report"]["stale"] is False
+
+        grid_code_setting.put(row, "eu_rfg_dcc_ce")
+        out = ce.owner_assets_response(row)
+        assert (out["study_method"], out["stale"]) == (method, True)
+    report = client.get(IC.STUDY_URL).json()["report"]
+    assert report["stale"] is True and report["changed"] == ["extra_assets"]
+    body = IC._run(client)
+    assert body["status"] == "done" and calls[-1]["extra_assets"] == ()
+    assert "campus_study_stale" in body["flags"]
+
+
+def test_no_campus_run_is_not_out_of_date(hub):  # noqa: F811
+    grid_code_setting.put(hub, "generic_assumed")
+    assert ce.owner_assets_response(hub)["stale"] is False
+    assert sources.read(hub, "GC-08") == ("pending", None)

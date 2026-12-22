@@ -267,6 +267,7 @@ function Detail({ name, d, statuses, hasCampusInput }: {
     requestPanelSection('campusElectrical', 'campus_file')
   })
   const pending = d.feeds.filter(f => f.state === 'pending')
+  const outOfDate = d.feeds.filter(f => f.state === 'out_of_date')
   const unavailable = d.feeds.filter(f => f.state === 'unavailable')
   const submittedOn = statuses.indexOf(d.status) >= SUBMITTED_RANK ? d.submissions.at(-1) ?? null : null
   return (
@@ -327,6 +328,11 @@ function Detail({ name, d, statuses, hasCampusInput }: {
         )}
         {pending.length > 0 && (
           <p className="text-muted">Not in yet: {pending.map(f => f.label).join('; ')}.</p>
+        )}
+        {outOfDate.length > 0 && (
+          <p className="text-warn">
+            Out of date, and marked so in a report pack: {outOfDate.map(f => f.label).join('; ')}. Run the campus study again.
+          </p>
         )}
         {unavailable.length > 0 && (
           <p className="text-warn">Could not be read: {unavailable.map(f => f.label).join('; ')}.</p>

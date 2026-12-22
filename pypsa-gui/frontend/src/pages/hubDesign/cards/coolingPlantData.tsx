@@ -49,6 +49,7 @@ export function PlantPueField({ project, label, origin = 'IT load' }: { project:
         {estimate && <span className="text-muted" data-testid="dc-pue-estimate">
           {storage ? ESTIMATE_LINE : 'Estimate before the solve'}</span>}
         {outOfDate && <span className="text-muted" data-testid="dc-pue-out-of-date">Out of date</span>}
+        {view?.run_state === 'not_compared' && <span className="text-muted" data-testid="dc-pue-not-checked">Not checked against the inputs</span>}
       </label>
       <button type="button" data-testid="dc-pue-set-by-plant" onClick={() => openCoolingPlant(origin)}
         className="self-start pl-[7.5rem] text-left text-link underline">

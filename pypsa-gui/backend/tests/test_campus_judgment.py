@@ -381,7 +381,7 @@ def test_a_judgment_that_no_longer_matches_its_pack_is_stale_and_not_a_source(
     for key, value in (("data_hash", "0" * 64), ("contract_version", "0")):
         path.write_text(json.dumps({**j, "header": {**j["header"], key: value}}))
         assert cj.get_judgment(project)["stale"] is True, key
-        assert sources.read(project, "GC-07") == ("pending", None), key
+        assert sources.read(project, "GC-07") == ("out_of_date", None), key
     path.write_text(json.dumps(j))
     side = run / cj.JUDGMENT_SOURCE_FILE
     side.write_text(
@@ -518,7 +518,8 @@ def test_a_rated_judgment_for_other_campus_data_is_stale(island_run):
             json.dumps({**j, "header": {**j["header"], "campus_data_hash": value}})
         )
         assert cj.get_judgment(project)["stale"] is stale, value
-        assert (sources.read(project, "GC-07")[0] == "pending") is stale, value
+        state = "out_of_date" if stale else "present"
+        assert sources.read(project, "GC-07")[0] == state, value
 
 
 def test_the_tables_print_ids_whole_keep_a_value_apart_from_its_limit_and_hide_unjudged_values(

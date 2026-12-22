@@ -595,7 +595,7 @@ def get_dc_cooling_plant(proj: AuthorizedProject = ProjectAccessDep):
             },
         )
     with PyPSAService.get_lock():
-        return dc_cooling_plant.view(ctx.network)
+        return dc_cooling_plant.view(ctx.network, ctx)
 
 
 @router.post("/{name}/dc-backup/assess")

@@ -383,7 +383,8 @@ export interface EnergizationTimelinePeriod {
 export interface EnergizationTimeline {
   unit: 'MW'
   basis: 'inputs' | 'run'
-  run_state?: 'fresh' | 'out_of_date' | null
+  /** `not_compared`: no solve recorded the inputs of these results, so nothing was checked. */
+  run_state?: 'fresh' | 'out_of_date' | 'not_compared' | null
   basis_note: string
   periods: EnergizationTimelinePeriod[]
   time_to_power:

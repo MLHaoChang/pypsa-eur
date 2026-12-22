@@ -54,7 +54,7 @@ export interface Deliverable {
   submissions: Freeze[]
   /** Submitted rows only: the current inputs against the kept record. */
   since_submission: { inputs: 'unchanged' | 'changed' | 'not_compared'; reason: string | null } | null
-  feeds: { package: string; label: string; available: boolean; state: 'present' | 'pending' | 'unavailable' }[]
+  feeds: { package: string; label: string; available: boolean; state: 'present' | 'pending' | 'out_of_date' | 'unavailable' }[]
   comments: TsoComment[]
   packs: { version: number; digest: string }[]
 }
