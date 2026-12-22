@@ -851,7 +851,7 @@ describe('adequacy loops 04: a not-confident finish', () => {
 describe('LoopPanel: a site side that was assumed (E4-14)', () => {
   it('stands beside the verdict and under the figures', async () => {
     const row = {
-      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', hub_study_differs: false,
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
       text: 'This figure takes “hub” as the site.',
     }
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, site_assumed: [row] } as never)

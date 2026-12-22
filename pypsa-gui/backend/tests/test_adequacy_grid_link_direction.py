@@ -159,6 +159,32 @@ def test_when_nothing_decides_the_first_bus_is_the_grid_and_a_note_says_so(limit
         assert note in result["fleet_notes"]
 
 
+@pytest.mark.parametrize("turned", [False, True])
+def test_a_critical_bus_on_both_sides_decides_nothing(turned):
+    both = ("site", "grid")
+    # the next rules decide where they can
+    one_way = loop_scope(_net(turned, critical=both))
+    assert (one_way.excluded_buses, one_way.site_assumed) == (["grid"], None)
+    only_site_load = loop_scope(_net(turned, town=0.0, towards_grid=1.0, critical=both))
+    assert only_site_load.excluded_buses == ["grid"]
+    assert only_site_load.site_assumed is None
+    # else the drawing does, and the note says which marks stand in the way
+    n = _net(turned, towards_grid=1.0, critical=both)
+    scope = loop_scope(n)
+    (row,) = scope.site_assumed
+    g, h = ("site", "grid") if turned else ("grid", "site")
+    assert scope.excluded_buses == [g]
+    assert (row["site_critical"], row["grid_critical"]) == ([h], [g])
+    assert "because both sides have a critical bus and the link" in row["text"]
+    (note,) = (s for s in sampled_fleet(n).fleet_notes if "This figure" in s)
+    assert "take the critical mark off the grid's side" in note
+    assert "mark a critical bus" not in note
+    # the marks were there when the study ran: only taking one side's off settles it
+    assert sites_marked_since([row], n) == []
+    assert sites_marked_since([row], _net(critical=("site",))) == ["tie"]
+    assert sites_marked_since([row], _net()) == []
+
+
 def test_the_note_goes_once_the_site_is_marked():
     n = _net(True, towards_grid=1.0)
     n.buses["eh_critical"] = [b == "site" for b in n.buses.index]
@@ -168,6 +194,8 @@ def test_the_note_goes_once_the_site_is_marked():
     # another pair of sides stays open: the mark does not settle it
     other = {**rows[0], "link": "tie2", "site_mark": "elsewhere", "grid_mark": "gone"}
     assert sites_marked_since([other, *rows], n) == [rows[0]["link"]]
+    # both offered buses marked: still open
+    assert sites_marked_since(rows, _net(critical=("site", "grid"))) == []
     assert loop_scope(n).site_assumed is None
     assert "site_assumed" not in loop_scope(n).as_payload()
     assert not any("This figure" in s for s in sampled_fleet(n).fleet_notes)

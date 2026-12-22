@@ -924,7 +924,7 @@ describe('McPanel — edited since the study (LC-41)', () => {
 describe('McPanel: a site side that was assumed (E4-14)', () => {
   it('stands beside the goal verdict and under the figure', async () => {
     const row = {
-      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', hub_study_differs: false,
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
       text: 'This figure takes “hub” as the site.',
     }
     vi.mocked(resultsApi.getMc).mockResolvedValue({

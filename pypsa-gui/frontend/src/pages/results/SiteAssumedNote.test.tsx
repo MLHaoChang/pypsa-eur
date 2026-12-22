@@ -16,7 +16,7 @@ vi.mock('../../api/network', async (importOriginal) => {
 })
 
 const ROW: SiteAssumed = {
-  link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', hub_study_differs: false,
+  link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
   text: 'This figure takes “hub” as the site and “grid” as the grid side, because the link “tie” is drawn from '
     + '“grid” to “hub”. If that is wrong, the figure is wrong too.',
 }
@@ -87,7 +87,19 @@ describe('SiteAssumedNote', () => {
     cleanup()
     show([ROW], ['tie'])
     expect(screen.queryByRole('button')).toBeNull()
-    expect(screen.getByText(`${ROW.text} A bus is marked as critical now: run again to use it.`)).toBeTruthy()
+    expect(screen.getByText(`${ROW.text} Only one side has a critical bus now: run again to use it.`)).toBeTruthy()
+  })
+
+  it('with a critical bus on both sides it names them and offers no mark', () => {
+    const both = { ...ROW, site_critical: ['hub'], grid_critical: ['grid', 'town'] }
+    show([both])
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByText(/Which one is the site/)).toBeNull()
+    expect(screen.getByText(/On the grid's side: “grid”, “town”\. Take the critical mark off/)).toBeTruthy()
+    cleanup()
+    show([both], ['tie'])
+    expect(screen.queryByText(/Take the critical mark off/)).toBeNull()
+    expect(screen.getByText(/run again to use it/)).toBeTruthy()
   })
 
   it('a viewer cannot click', () => {
@@ -109,6 +121,6 @@ it('the verdict line names each bus taken as the site once', () => {
 })
 
 it('the out-of-date line names the edit', () => {
-  render(<EditedSinceStudyBanner edited busMarked testId="b" />)
-  expect(screen.getByTestId('b').textContent).toContain('Since then, a bus was marked as critical.')
+  render(<EditedSinceStudyBanner edited marksChanged testId="b" />)
+  expect(screen.getByTestId('b').textContent).toContain('Since then, the critical buses have changed.')
 })

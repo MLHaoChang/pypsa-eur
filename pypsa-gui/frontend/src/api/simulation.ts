@@ -304,6 +304,9 @@ export interface SiteAssumed {
   grid_bus: string
   site_mark: string
   grid_mark: string
+  /** The critical buses of each side: none on either, or some on both. */
+  site_critical: string[]
+  grid_critical: string[]
   hub_study_differs: boolean
   /** The sentence every surface shows. */
   text: string

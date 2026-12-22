@@ -16,7 +16,7 @@ export function siteTakenText(rows: SiteAssumed[] | null | undefined): string {
 
 /** Under a reliability figure: which side of a grid link was taken as the site because nothing in the network
  *  says so, and one button per side that settles it. The marks are the bus's ordinary critical field.
- *  `settled`: the links with a bus marked since the study (`sites_marked`), where nothing is left to choose. */
+ *  `settled`: the links that the critical marks settle since the study (`sites_marked`), where nothing is left to choose. */
 export function SiteAssumedNote({ rows, settled }: { rows: SiteAssumed[] | null | undefined; settled?: string[] }) {
   if (!rows?.length) return null
   return (
@@ -28,6 +28,8 @@ export function SiteAssumedNote({ rows, settled }: { rows: SiteAssumed[] | null 
     </div>
   )
 }
+
+const named = (buses: string[]) => buses.map(b => `“${b}”`).join(', ')
 
 function OneLink({ row, marked }: { row: SiteAssumed; marked: boolean }) {
   const qc = useQueryClient()
@@ -42,14 +44,21 @@ function OneLink({ row, marked }: { row: SiteAssumed; marked: boolean }) {
     { bus: row.site_bus, marks: row.site_mark },
     { bus: row.grid_bus, marks: row.grid_mark },
   ]
+  const both = row.grid_critical.length > 0
   const elsewhere = sides.filter(s => s.marks !== s.bus)
   return (
     <div className="rounded border border-border bg-panel px-3 py-2 text-[11px] text-text flex flex-col gap-1.5">
-      <p>{row.text}{marked ? ' A bus is marked as critical now: run again to use it.' : ' Which one is the site?'}</p>
+      <p>{row.text}{marked ? ' Only one side has a critical bus now: run again to use it.' : both ? '' : ' Which one is the site?'}</p>
       {row.hub_study_differs && (
         <p className="text-warn">The hub study takes “{row.grid_bus}” as the site.</p>
       )}
-      {!marked && <><div className="flex flex-wrap gap-2">
+      {!marked && both && (
+        <p>
+          Critical buses on the side taken as the site: {named(row.site_critical)}. On the grid's side: {named(row.grid_critical)}.
+          {' '}Take the critical mark off the buses on the grid's side, then run again.
+        </p>
+      )}
+      {!marked && !both && <><div className="flex flex-wrap gap-2">
         {sides.map(s => (
           <button key={s.bus} type="button" disabled={viewer || mark.isPending || mark.isSuccess}
             title={viewer ? readOnlyMessage('viewer') ?? undefined : undefined}

@@ -407,8 +407,8 @@ def _link_sides(n, links, comp, by_comp, crit):
         c0, c1 = comp[b0], comp[b1]
         crit0, crit1 = bool(by_comp[c0] & crit), bool(by_comp[c1] & crit)
         forward, reverse = _carries(n, lk)
-        if crit0 or crit1:
-            site_first = crit0 and not crit1
+        if crit0 != crit1:
+            site_first = crit0
         elif loaded[c0] != loaded[c1]:
             site_first = loaded[c0]
         elif forward != reverse:
@@ -445,11 +445,15 @@ def _link_sides(n, links, comp, by_comp, crit):
                    if _truthy(n.buses.at[b, "eh_poc"])}
             differs = not (poc & by_comp[comp[g]])
         settled[min(comp[g], comp[h]), max(comp[g], comp[h])] = (comp[g], comp[h])
+        # A critical bus on neither side, or on both: then these say where.
+        site_critical, grid_critical = (sorted(by_comp[comp[b]] & crit) for b in (h, g))
+        both = "both sides have a critical bus and " if site_critical else ""
         assumed.append({"link": lk, "site_bus": h, "grid_bus": g,
                         "site_mark": to_mark(h), "grid_mark": to_mark(g),
+                        "site_critical": site_critical, "grid_critical": grid_critical,
                         "hub_study_differs": differs,
                         "text": (f"This figure takes “{h}” as the site and “{g}” as the "
-                                 f"grid side, because the link “{lk}” is drawn from “{g}” "
+                                 f"grid side, because {both}the link “{lk}” is drawn from “{g}” "
                                  f"to “{h}”. If that is wrong, the figure is wrong too.")})
     return sides, assumed
 
@@ -878,16 +882,23 @@ def site_assumed_note(row: dict) -> str:
     """The sentence for one ``FleetScope.site_assumed`` row (E4-14)."""
     other = (f" The hub study takes “{row['grid_bus']}” as the site."
              if row.get("hub_study_differs") else "")
-    return f"{row['text']}{other} To settle it, mark a critical bus on the site's side."
+    step = ("take the critical mark off the grid's side" if row.get("grid_critical")
+            else "mark a critical bus on the site's side")
+    return f"{row['text']}{other} To settle it, {step}."
 
 
 def sites_marked_since(rows, n) -> list[str]:
-    """The links of these rows of which a bus on offer has been marked as critical since."""
+    """The links of these rows that the critical marks now settle: of the buses
+    marked when the study ran, else of the two on offer, one side's only."""
     if "eh_critical" not in n.buses.columns:
         return []
+
+    def marked(buses) -> bool:
+        return any(b in n.buses.index and _truthy(n.buses.at[b, "eh_critical"]) for b in buses)
+
     return [row["link"] for row in rows or ()
-            if any(b in n.buses.index and _truthy(n.buses.at[b, "eh_critical"])
-                   for b in (row["site_mark"], row["grid_mark"]))]
+            if marked(row["site_critical"] or [row["site_mark"]])
+            != marked(row["grid_critical"] or [row["grid_mark"]])]
 
 
 def _hub_side_copy(network, excluded_buses: list[str]):
