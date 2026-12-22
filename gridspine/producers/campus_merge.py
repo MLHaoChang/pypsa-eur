@@ -81,6 +81,16 @@ from gridspine.schema.contracts import ContractError
 
 SECTIONS = ("buses", "transformers", "cables", "units")
 #: What one element of a section is called in a message.
+#: The unit kinds in the app's words (``equipment_schedule.KIND_LABELS``).
+KIND_WORDS = {
+    "genset": "genset",
+    "bess": "battery storage",
+    "ups": "UPS",
+    "fuel_cell": "fuel cell",
+    "pv": "solar PV",
+    "wind": "wind",
+    "load": "load",
+}
 WORD = {
     "buses": "bus",
     "transformers": "transformer",
@@ -469,8 +479,9 @@ def merge_campus(
             ):
                 if not _untouched(target, bases.get(eid)):
                     refusals.append(
-                        f"“{_name(eid, el)}” is a {target.get('kind')} in the campus file and a {el.get('kind')} in "
-                        "the solved project, and you typed data for it. Change its kind in the campus file."
+                        f"The kind of “{_name(eid, el)}” is {kind_word(target.get('kind'))} in the campus file and "
+                        f"{kind_word(el.get('kind'))} in the solved project, and you typed data for it. Change its "
+                        "kind in the campus file."
                     )
                     continue
                 note("updated", "kind", target["kind"], el["kind"])
@@ -566,6 +577,11 @@ def merge_campus(
     for f in ("f_hz", "name"):
         _put(new, f, _get(mine, f))
     return CampusMerge(campus=out, record=new, notes=notes, names=kept)
+
+
+def kind_word(kind) -> str:
+    """A unit's kind as the app names it."""
+    return KIND_WORDS.get(kind, f"“{kind}”")
 
 
 def _joined(names) -> str:

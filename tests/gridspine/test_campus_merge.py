@@ -943,7 +943,10 @@ def test_a_kind_both_sides_changed_or_nobody_can_tell_is_refused():
     edit(mine)
     new["units"]["PV"]["kind"] = "genset"
     for record, now in ((old, new), (None, old)):
-        with pytest.raises(CampusMergeRefused, match="“pv” is a wind in the campus"):
+        with pytest.raises(
+            CampusMergeRefused,
+            match="The kind of “pv” is wind in the campus file and (genset|solar PV) in the solved",
+        ):
             merge_campus(record, mine, now)
 
 

@@ -104,7 +104,11 @@ def _shallow(v, depth=0) -> bool:
 
 def _well_formed(campus) -> bool:
     """``campus`` has the shape the merge reads, whatever its values are."""
-    if not isinstance(campus, dict) or not isinstance(campus.get("pcc"), dict) or not _shallow(campus):
+    if (
+        not isinstance(campus, dict)
+        or not isinstance(campus.get("pcc"), dict)
+        or not _shallow(campus)
+    ):
         return False
     island = campus.get("island", {})
     if not isinstance(campus["pcc"].get("bus"), str) or not isinstance(island, dict):
@@ -117,7 +121,10 @@ def _well_formed(campus) -> bool:
         for el in elements.values():
             if not isinstance(el, dict) or not isinstance(el.get("island", {}), dict):
                 return False
-            names = [el.get(f) for f in ("pypsa_name", "bus", "hv_bus", "lv_bus", "from_bus", "to_bus")]
+            names = [
+                el.get(f)
+                for f in ("pypsa_name", "bus", "hv_bus", "lv_bus", "from_bus", "to_bus")
+            ]
             if any(x is not None and not isinstance(x, str) for x in names):
                 return False
             lists.append(el.get("island", {}).get("it_load", []))
@@ -140,8 +147,15 @@ def _read(d) -> tuple[dict | None, bool]:
         return None, True
     if not isinstance(data, dict):
         return None, True
-    record = {"campus": data.get("campus"), **{k: data.get(k, {}) for k in NAMES}, "by_hand": data.get("by_hand") is True}
-    named = all(isinstance(record[k], dict) and all(map(_names, record[k].values())) for k in NAMES)
+    record = {
+        "campus": data.get("campus"),
+        **{k: data.get(k, {}) for k in NAMES},
+        "by_hand": data.get("by_hand") is True,
+    }
+    named = all(
+        isinstance(record[k], dict) and all(map(_names, record[k].values()))
+        for k in NAMES
+    )
     return (record, False) if named and _well_formed(record["campus"]) else (None, True)
 
 
@@ -153,11 +167,15 @@ def read_record(project) -> tuple[dict | None, bool]:
 
 
 def _write_record(d, campus, names, by_hand) -> None:
-    text = json.dumps({"campus": campus, **dict.fromkeys(NAMES, {}), **names, "by_hand": by_hand})
+    text = json.dumps(
+        {"campus": campus, **dict.fromkeys(NAMES, {}), **names, "by_hand": by_hand}
+    )
     atomic_write_text(d / RECORD_FILE, text)
 
 
-def write_record(project, campus: dict, names: dict | None = None, *, by_hand: bool = False) -> None:
+def write_record(
+    project, campus: dict, names: dict | None = None, *, by_hand: bool = False
+) -> None:
     """The caller holds ``campus_lock``."""
     _write_record(ce.campus_dir(project), campus, names or {}, by_hand)
 
@@ -175,7 +193,9 @@ def record_island_edit(d, old: str, new: str) -> None:
         campus = ce.cs.follow_island_edit(record["campus"], before, after)
         _write_record(d, campus, {k: record[k] for k in NAMES}, record["by_hand"])
     except OSError:
-        logger.exception("campus file: its record was not updated; the applied settings will count as typed")
+        logger.exception(
+            "campus file: its record was not updated; the applied settings will count as typed"
+        )
 
 
 # ── the plan ────────────────────────────────────────────────────────────────
@@ -231,7 +251,13 @@ def plan(project, nc) -> Plan:
         raise FollowRefused(
             f"With the units of the latest solve the campus file would be larger than {ce.MAX_CAMPUS_BYTES} bytes."
         )
-    lines = _lines(done, no_record=record is None, unreadable=unreadable, changed=changed, spec=merged)
+    lines = _lines(
+        done,
+        no_record=record is None,
+        unreadable=unreadable,
+        changed=changed,
+        spec=merged,
+    )
     return Plan(
         old,
         text,
@@ -246,7 +272,11 @@ def plan(project, nc) -> Plan:
 
 
 def _loads(spec) -> set:
-    return {uid for uid, u in (spec["campus"].get("units") or {}).items() if u.get("kind") == "load"}
+    return {
+        uid
+        for uid, u in (spec["campus"].get("units") or {}).items()
+        if u.get("kind") == "load"
+    }
 
 
 def write(project, p: Plan) -> bool:
@@ -274,9 +304,13 @@ def _changes(notes, loads) -> list:
         if x["what"] == "added":
             out.append({"unit": x["id"], "added": True})
         elif x["what"] == "updated" and x["field"] in ("p_mw", "s_mva", "e_mwh"):
-            out.append({"unit": x["id"], "field": x["field"], "from": x["from"], "to": x["to"]})
+            out.append(
+                {"unit": x["id"], "field": x["field"], "from": x["from"], "to": x["to"]}
+            )
         elif x["what"] == "kept" and x["field"] == "p_mw" and x["id"] not in loads:
-            out.append({"unit": x["id"], "field": "p_mw", "kept": x["from"], "solve": x["to"]})
+            out.append(
+                {"unit": x["id"], "field": "p_mw", "kept": x["from"], "solve": x["to"]}
+            )
     return out
 
 
@@ -340,8 +374,11 @@ def _value(v, unit, digits=4) -> str:
     return f"“{v}”"
 
 
-def _pair(a, b, unit) -> tuple[str, str]:
-    """Both values in words, with as many digits as it takes to tell them apart."""
+def _pair(x, unit) -> tuple[str, str]:
+    """Both values of a note in words, with as many digits as it takes to tell them apart."""
+    a, b = x["from"], x["to"]
+    if x["field"] == "kind":
+        return ce.cs.kind_word(a), ce.cs.kind_word(b)
     for digits in range(4, 13):
         out = _value(a, unit, digits), _value(b, unit, digits)
         if out[0] != out[1]:
@@ -363,7 +400,13 @@ def _of_element(notes, what, every=False) -> list:
     out = []
     for group in groups.values():
         fields = {x["field"] for x in group}
-        out.append([x for x in group if every or x["field"] is None or FOLLOWS.get(x["field"]) not in fields])
+        out.append(
+            [
+                x
+                for x in group
+                if every or x["field"] is None or FOLLOWS.get(x["field"]) not in fields
+            ]
+        )
     return out
 
 
@@ -371,7 +414,7 @@ def _updated(group) -> str:
     parts = []
     for x in group:
         name, unit = _named(x["field"])
-        a, b = _pair(x["from"], x["to"], unit)
+        a, b = _pair(x, unit)
         parts.append(f"{'' if x['field'] == 'p_mw' else name + ' '}from {a} to {b}")
     return f"Updated from the latest solve: “{group[0]['name']}” {', '.join(parts)}."
 
@@ -381,7 +424,7 @@ def _kept(x, above, load) -> str:
     if x["field"] is None:
         return f"{who} is drawn as several elements in the campus file, so their data is kept. Check that they add up."
     name, unit = _named(x["field"])
-    a, b = _pair(x["from"], x["to"], unit)
+    a, b = _pair(x, unit)
     if x["field"] != "p_mw":
         return f"Your value is kept: the {name} of {who} is {a} in the campus file. The latest solve gives {b}."
     solved = "The project has" if load else "The latest solve built"
@@ -399,7 +442,10 @@ def _kept(x, above, load) -> str:
 
 #: What to check in one added element, and in several.
 _TYPICAL = {
-    "units": ("Check its data in the campus file.", "Check their data in the campus file."),
+    "units": (
+        "Check its data in the campus file.",
+        "Check their data in the campus file.",
+    ),
     "transformers": (
         "Its size is the next standard one above the solve's rating; its impedance and losses are assumed. Check them "
         "in the campus file.",
@@ -433,9 +479,15 @@ def _added(notes, spec, no_record) -> list:
         kind = x["section"]
         if kind == "cables":
             # a Link's bus tie has the draft's typical data; a Line its own
-            kind = "tie" if ce.cs.is_typical_tie(spec["campus"]["cables"][x["id"]]) else "line"
+            kind = (
+                "tie"
+                if ce.cs.is_typical_tie(spec["campus"]["cables"][x["id"]])
+                else "line"
+            )
         name = f"“{x['name']}”"
-        groups.setdefault(kind, []).append(f"{name} ({_value(x['to'], 'MW')})" if kind == "units" else name)
+        groups.setdefault(kind, []).append(
+            f"{name} ({_value(x['to'], 'MW')})" if kind == "units" else name
+        )
     out = []
     for kind, names in groups.items():
         many = len(names) > 1
@@ -457,7 +509,9 @@ def _removed(x) -> str:
 
 def _tie(x) -> str | None:
     """A normally open branch: the file cannot say it is open."""
-    who = f"{'transformer' if x['section'] == 'transformers' else 'cable'} “{x['name']}”"
+    who = (
+        f"{'transformer' if x['section'] == 'transformers' else 'cable'} “{x['name']}”"
+    )
     if x["what"] == "left_open":
         return (
             f"Left out of the campus file: the {who}, because it is normally open in the latest solve. The checks do "
@@ -490,14 +544,20 @@ def _left_out(notes) -> dict | None:
         return None
     ordered = sorted(sizes.items(), key=lambda x: (_LEFT_ORDER.index(x[0][0]), -x[1]))
     names = [
-        f"“{name}” ({_value(mw, 'MW')})" if section == "units" else f"the {WORD[section]} “{name}”"
+        f"“{name}” ({_value(mw, 'MW')})"
+        if section == "units"
+        else f"the {WORD[section]} “{name}”"
         for (section, name), mw in ordered
     ]
     what = _listed(names)
     if len(names) > MOST_NAMED:
         sections = {section for section, _ in sizes}
         units = [mw for (section, _), mw in ordered if section == "units"]
-        word = "elements" if sections - {"units", "buses"} else " and ".join(s for s in ("units", "buses") if s in sections)
+        word = (
+            "elements"
+            if sections - {"units", "buses"}
+            else " and ".join(s for s in ("units", "buses") if s in sections)
+        )
         together = " together" if sections == {"units"} else " of units"
         total = f" ({_value(sum(units), 'MW')}{together})" if units else ""
         what = f"{len(names)} {word}{total}"
@@ -518,11 +578,16 @@ def kept_ratings(changes) -> str | None:
         return None
     one, more = len(short) == 1, len(short) - MOST_NAMED
     each = [
-        "“{}” is {}, and the latest solve built {}.".format(c["unit"], *_pair(c["kept"], c["solve"], "MW"))
+        "“{}” is {}, and the latest solve built {}.".format(
+            c["unit"],
+            *_pair({"field": "p_mw", "from": c["kept"], "to": c["solve"]}, "MW"),
+        )
         for c in short[:MOST_NAMED]
     ]
     if more > 0:
-        each.append(f"and {more} more {'unit is' if more == 1 else 'units are'} also below what the solve built.")
+        each.append(
+            f"And {more} more {'unit is' if more == 1 else 'units are'} also below what the solve built."
+        )
     return (
         f"The checks used your {'size' if one else 'sizes'} from the campus file. {' '.join(each)} That can be why some "
         f"checks still fail. To check what the solve built, enter {'that size' if one else 'those sizes'} in the campus "
@@ -530,16 +595,16 @@ def kept_ratings(changes) -> str | None:
     )
 
 
-def _no_record(unreadable, listed, changed) -> str:
+def _no_record(unreadable, listed: int, changed) -> str:
     text = (
         "The app's record of the values it wrote could not be read"
         if unreadable
         else "This project was saved before the app recorded which values it wrote"
     )
-    if listed:
-        text += (
-            ", so all of these were taken as the app's own. If you typed one of them, enter it again in the campus file"
-        )
+    if listed == 1:
+        text += ", so this was taken as the app's own. If you typed it, enter it again in the campus file"
+    elif listed:
+        text += ", so all of these were taken as the app's own. If you typed one of them, enter it again in the campus file"
     if changed:
         return (
             f"{text}. An exported project holds the campus file from before its first update as "
@@ -559,7 +624,11 @@ def _lines(done, *, no_record, unreadable, changed, spec) -> list:
     loads = _loads(spec)
     apart = [x for x in done.notes if x["what"] == "not_compared"]
     if not apart and (unreadable or (no_record and changed)):
-        line("no_record", _no_record(unreadable, bool(updated or removed), changed), True)
+        line(
+            "no_record",
+            _no_record(unreadable, sum(map(len, updated)) + len(removed), changed),
+            True,
+        )
     for x in apart:
         line(
             "not_compared",
@@ -570,7 +639,15 @@ def _lines(done, *, no_record, unreadable, changed, spec) -> list:
     above = {x["id"]: x for x in done.above}
     for group in _of_element(done.notes, "kept"):
         for x in group:
-            line("kept", _kept(x, above.get(x["id"]) if x["field"] == "p_mw" else None, x["id"] in loads), True)
+            line(
+                "kept",
+                _kept(
+                    x,
+                    above.get(x["id"]) if x["field"] == "p_mw" else None,
+                    x["id"] in loads,
+                ),
+                True,
+            )
     for x in done.notes:
         if x["what"] == "check":
             name, unit = _named(x["field"])
@@ -629,7 +706,11 @@ def document_texts(lines) -> list:
     for x in lines:
         out.append(x["text"])
         if len(x.get("all", ())) > MOST_NAMED:
-            start = "Added to the campus file" if x["kind"] == "added" else "Left out of the grid checks"
+            start = (
+                "Added to the campus file"
+                if x["kind"] == "added"
+                else "Left out of the grid checks"
+            )
             out += [f"{start}: {name}." for name in x["all"]]
     return out
 

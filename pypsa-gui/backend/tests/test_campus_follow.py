@@ -44,7 +44,10 @@ def edit(project, change):
 
 
 def size(mw):
-    typed = {"p_mw": {"value": mw, "source": "datasheet"}, "s_mva": {"value": 1.2 * mw, "source": "datasheet"}}
+    typed = {
+        "p_mw": {"value": mw, "source": "datasheet"},
+        "s_mva": {"value": 1.2 * mw, "source": "datasheet"},
+    }
     return lambda c: c["units"]["BESS"].update(typed)
 
 
@@ -80,7 +83,7 @@ DEEP = "[" * 20 + "]" * 20
     '{"campus": {"pcc": {"bus": "G"}, "units": {"A": {"pypsa_name": ["x"]}}}}',
     '{"campus": {"pcc": {"bus": "G"}, "units": {"A": {"island": 3}}}}',
     '{"campus": {"pcc": {"bus": "G"}}, "left_out": []}', '{"campus": {"pcc": {"bus": "G"}}, "left_out": {"units": "gen"}}',
-    '{"campus": {"pcc": {"bus": "G"}}, "restored": {"units": [["gen"]]}}', '{"campus": {"pcc": {"bus": "G"}, "x": %s}}' % DEEP, "[" * 200_000,
+    '{"campus": {"pcc": {"bus": "G"}}, "restored": {"units": [["gen"]]}}', f'{{"campus": {{"pcc": {{"bus": "G"}}, "x": {DEEP}}}}}', "[" * 200_000,
 ])  # fmt: skip
 def test_a_record_that_is_no_campus_counts_as_none_and_the_run_says_so(ext_hub, text):  # noqa: F811
     record_of(ext_hub).write_text(text)
@@ -115,7 +118,12 @@ def test_no_record_ends_in_a_server_error(tmp_path):
     raw["requirements"]["ride_through_storage"] = ["bess"]
     drafts = [draft_campus(_ext_network(**kw), island=validate(raw), f_hz=50).spec["campus"]
               for kw in ({}, {"bess": 20.0, "pv2": 5.0})]  # fmt: skip
-    good = {"campus": drafts[0], "left_out": {"units": ["pv2"]}, "restored": {}, "by_hand": False}
+    good = {
+        "campus": drafts[0],
+        "left_out": {"units": ["pv2"]},
+        "restored": {},
+        "by_hand": False,
+    }
     seen = {"none": 0, "merged": 0, "refused": 0}
     for junk in _junked(good):
         (tmp_path / cf.RECORD_FILE).write_text(json.dumps(junk))
@@ -126,7 +134,11 @@ def test_no_record_ends_in_a_server_error(tmp_path):
             continue
         names = {k: record[k] for k in cf.NAMES}
         try:
-            json.dumps(cm.merge_campus(record["campus"], drafts[0], drafts[1], names=names).record)
+            json.dumps(
+                cm.merge_campus(
+                    record["campus"], drafts[0], drafts[1], names=names
+                ).record
+            )
             seen["merged"] += 1
         except cm.CampusMergeRefused:
             seen["refused"] += 1
@@ -146,7 +158,10 @@ def test_the_file_before_its_first_update_is_kept_once(ext_hub):  # noqa: F811
     before = file_of(ext_hub).read_text()
     _resolve(ext_hub, bess=20.0)
     p = plan(ext_hub)
-    assert "saved before the app recorded" in texts(p, "no_record")[0] and cf.BACKUP_FILE in texts(p, "no_record")[0]
+    assert (
+        "saved before the app recorded" in texts(p, "no_record")[0]
+        and cf.BACKUP_FILE in texts(p, "no_record")[0]
+    )
     assert cf.write(ext_hub, p) and backup.read_text() == before
     record_of(ext_hub).unlink()
     _resolve(ext_hub, bess=30.0)
@@ -168,12 +183,20 @@ def test_an_edit_between_the_plan_and_the_write_wins(ext_hub):  # noqa: F811
     edit(ext_hub, size(12.0))
     mine = file_of(ext_hub).read_text()
     assert cf.write(ext_hub, p) is False
-    assert file_of(ext_hub).read_text() == mine and record_of(ext_hub).read_text() == record
+    assert (
+        file_of(ext_hub).read_text() == mine
+        and record_of(ext_hub).read_text() == record
+    )
 
 
 def test_a_changed_layout_asks_for_a_new_draft(ext_hub):  # noqa: F811
-    (ce.campus_dir(ext_hub) / ce.LAYOUT_DRAFTED_FILE).write_text(json.dumps({"sha256": "0" * 64}))
-    with pytest.raises(cf.FollowRefused, match="layout of the project changed.*Draft the campus file again"):
+    (ce.campus_dir(ext_hub) / ce.LAYOUT_DRAFTED_FILE).write_text(
+        json.dumps({"sha256": "0" * 64})
+    )
+    with pytest.raises(
+        cf.FollowRefused,
+        match="layout of the project changed.*Draft the campus file again",
+    ):
         plan(ext_hub)
 
 
@@ -182,6 +205,7 @@ def test_a_changed_layout_asks_for_a_new_draft(ext_hub):  # noqa: F811
 
 def by_hand(project):
     """No rating of the file is a draft's, and nothing recorded one."""
+
     def typed(c):
         for u in c["units"].values():
             u["p_mw"]["source"] = "datasheet"
@@ -200,7 +224,9 @@ def test_a_hand_written_file_runs_whatever_the_project_is(ext_hub):  # noqa: F81
     assert file_of(ext_hub).read_text() == text and not record_of(ext_hub).exists()
     lines = ce.get_state(ext_hub)["campus_follow"]
     told = [x["text"] for x in lines if x["kind"] == "not_compared"]
-    assert told[0].startswith("The campus file was not compared with the latest solve: the project must mark exactly one")
+    assert told[0].startswith(
+        "The campus file was not compared with the latest solve: the project must mark exactly one"
+    )
     assert told[0].endswith(". The grid checks used it as it is.") and lines[0]["check"]
 
 
@@ -246,8 +272,19 @@ def applied(ext_hub):  # noqa: F811
     def apply(droop):
         old, now = file_of(ext_hub).read_text(), side.read_text()
         spec = yaml.safe_load(old)
-        spec["campus"]["units"]["BESS"]["island"]["droop_pct"] = {"value": droop, "source": "assumed"}
-        cit.write_island_files(side, file_of(ext_hub), side.parent / "x", now, old, now, yaml.safe_dump(spec))
+        spec["campus"]["units"]["BESS"]["island"]["droop_pct"] = {
+            "value": droop,
+            "source": "assumed",
+        }
+        cit.write_island_files(
+            side,
+            file_of(ext_hub),
+            side.parent / "x",
+            now,
+            old,
+            now,
+            yaml.safe_dump(spec),
+        )
         return ext_hub
 
     return apply
@@ -261,7 +298,9 @@ def test_settings_the_app_applied_are_not_typed(applied):
     assert "BESS" not in plan(project).spec["campus"]["units"]
 
 
-def test_applied_settings_make_no_record_and_a_full_disk_leaves_the_old_one(applied, monkeypatch, caplog):
+def test_applied_settings_make_no_record_and_a_full_disk_leaves_the_old_one(
+    applied, monkeypatch, caplog
+):
     project = applied(2.5)
     before = record_of(project).read_text()
 
@@ -271,7 +310,10 @@ def test_applied_settings_make_no_record_and_a_full_disk_leaves_the_old_one(appl
     with monkeypatch.context() as m:
         m.setattr(cf, "atomic_write_text", full)
         applied(3.5)  # both files are written; only the record is not
-    assert record_of(project).read_text() == before and "its record was not updated" in caplog.text
+    assert (
+        record_of(project).read_text() == before
+        and "its record was not updated" in caplog.text
+    )
     record_of(project).unlink()
     applied(4.0)
     assert not record_of(project).exists()
@@ -282,9 +324,16 @@ def test_settings_are_not_applied_over_an_island_save(ext_hub, tmp_path):  # noq
     side.write_text("saved meanwhile")
     text = file_of(ext_hub).read_text()
     with pytest.raises(HTTPException) as exc:
-        cit.write_island_files(side, file_of(ext_hub), tmp_path / "x", "read", text, "new", "new")
-    assert exc.value.status_code == 409 and "the island settings changed" in exc.value.detail
-    assert side.read_text() == "saved meanwhile" and file_of(ext_hub).read_text() == text
+        cit.write_island_files(
+            side, file_of(ext_hub), tmp_path / "x", "read", text, "new", "new"
+        )
+    assert (
+        exc.value.status_code == 409
+        and "the island settings changed" in exc.value.detail
+    )
+    assert (
+        side.read_text() == "saved meanwhile" and file_of(ext_hub).read_text() == text
+    )
 
 
 # ── the sentences ───────────────────────────────────────────────────────────
@@ -294,22 +343,37 @@ def test_a_typed_rating_stays_and_the_difference_is_named(ext_hub):  # noqa: F81
     edit(ext_hub, size(12.0))
     _resolve(ext_hub, bess=20.0)
     p = plan(ext_hub)
-    assert p.spec["campus"]["units"]["BESS"]["p_mw"] == {"value": 12.0, "source": "datasheet"}
+    assert p.spec["campus"]["units"]["BESS"]["p_mw"] == {
+        "value": 12.0,
+        "source": "datasheet",
+    }
     (text,) = texts(p, "kept")
-    assert text.startswith("Your value is kept: “bess” is 12 MW in the campus file. The latest solve built 20 MW.")
+    assert text.startswith(
+        "Your value is kept: “bess” is 12 MW in the campus file. The latest solve built 20 MW."
+    )
     assert {"unit": "BESS", "field": "p_mw", "kept": 12.0, "solve": 20.0} in p.changes
 
 
 def test_the_hours_above_a_typed_rating_are_named(ext_hub):  # noqa: F811
     edit(ext_hub, size(4.0))  # the solve runs it at 5 MW in every hour
     (text,) = texts(plan(ext_hub), "kept")
-    assert "The solve runs “bess” above your 4 MW in" in text and "by up to 1 MW" in text
+    assert (
+        "The solve runs “bess” above your 4 MW in" in text and "by up to 1 MW" in text
+    )
 
 
 def test_a_normally_open_tie_is_named_in_words(ext_hub):  # noqa: F811
     def tie(p_max):
         n = _ext_network()
-        n.add("Link", "tie_b", bus0="grid", bus1="mv", p_nom=30.0, p_max_pu=p_max, p_min_pu=0.0)
+        n.add(
+            "Link",
+            "tie_b",
+            bus0="grid",
+            bus1="mv",
+            p_nom=30.0,
+            p_max_pu=p_max,
+            p_min_pu=0.0,
+        )
         n.export_to_netcdf(str(project_registry.project_dir(ext_hub) / "network.nc"))
         return plan(ext_hub)
 
@@ -327,11 +391,15 @@ def test_a_normally_open_tie_is_named_in_words(ext_hub):  # noqa: F811
     ]
 
     def without(c):
-        c["transformers"] = {i: t for i, t in c["transformers"].items() if t["pypsa_name"] != "tie_b"}
+        c["transformers"] = {
+            i: t for i, t in c["transformers"].items() if t["pypsa_name"] != "tie_b"
+        }
 
     edit(ext_hub, without)
     after = tie(0.0)  # as the line says: not refused, not put back
-    assert after.text == after.old and texts(after, "left_open") == texts(p, "left_open")
+    assert after.text == after.old and texts(after, "left_open") == texts(
+        p, "left_open"
+    )
 
 
 def _campus_added(project):
@@ -358,11 +426,16 @@ def test_a_size_kept_below_the_solve_explains_a_failing_trial(changes, words):
 
 
 @pytest.mark.parametrize("n, words", [
-    (5, None), (6, " and 1 more unit is also below what the solve built. That"),
-    (7, " and 2 more units are also below what the solve built. That"),
+    (5, None), (6, " And 1 more unit is also below what the solve built. That"),
+    (7, " And 2 more units are also below what the solve built. That"),
 ])  # fmt: skip
 def test_the_trial_names_five_kept_sizes_and_counts_the_rest(n, words):
-    text = cf.kept_ratings([{"unit": f"G{i}", "field": "p_mw", "kept": 1.0, "solve": 2.0} for i in range(n)])
+    text = cf.kept_ratings(
+        [
+            {"unit": f"G{i}", "field": "p_mw", "kept": 1.0, "solve": 2.0}
+            for i in range(n)
+        ]
+    )
     assert text.count("“G") == 5
     assert words in text if words else "more unit" not in text
 
@@ -372,13 +445,17 @@ def hub_with(project, *gensets, bus="mv"):
     n = _ext_network()
     if bus not in n.buses.index:
         n.add("Bus", bus, v_nom=20.0, carrier="AC")
-        n.add("Line", "feeder", bus0="mv", bus1=bus, s_nom=20.0, r=0.1, x=0.2, length=2.0)
+        n.add(
+            "Line", "feeder", bus0="mv", bus1=bus, s_nom=20.0, r=0.1, x=0.2, length=2.0
+        )
     for name, mw in gensets:
         n.add("Generator", name, bus=bus, carrier="diesel", p_nom=mw, p_nom_opt=mw)
     n.export_to_netcdf(str(project_registry.project_dir(project) / "network.nc"))
 
 
-def test_a_project_without_a_record_names_what_its_draft_got_and_what_it_goes_without(ext_hub):  # noqa: F811
+def test_a_project_without_a_record_names_what_its_draft_got_and_what_it_goes_without(
+    ext_hub,  # noqa: F811
+):  # noqa: F811
     record_of(ext_hub).unlink()
     hub_with(ext_hub, ("genset_new", 30.0))
     p = plan(ext_hub)
@@ -399,21 +476,31 @@ def test_a_project_without_a_record_names_what_its_draft_got_and_what_it_goes_wi
         "edits."
     ]
     assert cf.write(ext_hub, p)
-    assert cf.read_record(ext_hub)[0]["left_out"] == {"buses": ["b2"], "cables": ["feeder"], "units": ["genset_new"]}
+    assert cf.read_record(ext_hub)[0]["left_out"] == {
+        "buses": ["b2"],
+        "cables": ["feeder"],
+        "units": ["genset_new"],
+    }
     second = plan(ext_hub)
     assert second.text == second.old and second.lines == p.lines
     hub_with(ext_hub)
     assert not texts(plan(ext_hub), "left_out")
 
 
-def test_a_unit_an_older_project_was_given_is_left_out_once_the_user_removes_it(ext_hub):  # noqa: F811
+def test_a_unit_an_older_project_was_given_is_left_out_once_the_user_removes_it(
+    ext_hub,  # noqa: F811
+):  # noqa: F811
     record_of(ext_hub).unlink()
     hub_with(ext_hub, ("genset_new", 30.0))
     assert cf.write(ext_hub, plan(ext_hub))
     edit(ext_hub, lambda c: c["units"].pop("GENSET_NEW"))
     for _ in range(2):
         p = plan(ext_hub)
-        assert p.text == p.old and "leave out “genset_new” (30 MW), because it is" in texts(p, "left_out")[0]
+        assert (
+            p.text == p.old
+            and "leave out “genset_new” (30 MW), because it is"
+            in texts(p, "left_out")[0]
+        )
         assert cf.write(ext_hub, p)
 
 
@@ -432,7 +519,15 @@ def test_the_line_of_what_is_left_out_names_the_five_largest_and_adds_up_a_split
     assert "leave out “a” (6 MW) and “b” (4 MW), because they are" in split["text"]
     five = cf._left_out(out_of_file(a=1.0, b=2.0, c=3.0, d=4.0, e=5.0))
     assert "“b” (2 MW) and “a” (1 MW), because" in five["text"]
-    bus = {"what": "left_out", "section": "buses", "id": "B2", "name": "b2", "field": None, "from": None, "to": None}
+    bus = {
+        "what": "left_out",
+        "section": "buses",
+        "id": "B2",
+        "name": "b2",
+        "field": None,
+        "from": None,
+        "to": None,
+    }
     units = out_of_file(a=1.0, b=2.0, c=3.0, d=4.0, e=50.0)
     assert cf._left_out([*units, *out_of_file(f=0.5)])["text"] == (
         "The grid checks leave out 6 units (60.5 MW together), because they are not in the campus file: “e” (50 MW), "
@@ -440,19 +535,27 @@ def test_the_line_of_what_is_left_out_names_the_five_largest_and_adds_up_a_split
         "draft the file again, which replaces your edits."
     )
     six = cf._left_out([bus, *units])
-    assert "leave out 6 units and buses (60 MW of units), because they are" in six["text"]
+    assert (
+        "leave out 6 units and buses (60 MW of units), because they are" in six["text"]
+    )
     assert len(six["all"]) == 6 and six["all"][-1] == "the bus “b2”"
     buses = [{**bus, "name": f"b{i}"} for i in range(6)]
     assert "leave out 6 buses, because" in cf._left_out(buses)["text"]
     line = {**bus, "section": "cables", "name": "on"}
-    assert "leave out 7 elements (60 MW of units), because" in cf._left_out([bus, line, *units])["text"]
+    assert (
+        "leave out 7 elements (60 MW of units), because"
+        in cf._left_out([bus, line, *units])["text"]
+    )
     assert "leave out 7 elements, because" in cf._left_out([line, *buses])["text"]
 
 
 def test_a_document_lists_every_name_a_sentence_only_counts(ext_hub):  # noqa: F811
     run = ce.campus_dir(ext_hub) / "run"
     run.mkdir()
-    few, many = (cf._left_out(out_of_file(**{x: 3.0 for x in names})) for names in ("abcde", "abcdef"))
+    few, many = (
+        cf._left_out(out_of_file(**{x: 3.0 for x in names}))
+        for names in ("abcde", "abcdef")
+    )
     lines = [{"kind": "left_out", "check": True, **x} for x in (few, many)]
     cf.write_lines(run, lines)
     assert cf.read_lines(run) == lines
@@ -469,7 +572,15 @@ def told_by(notes, *, units=None, above=(), balance=(), **how):
 
 
 def note(what, section="units", name="g", field=None, old=None, new=None):
-    return {"what": what, "section": section, "id": name.upper(), "name": name, "field": field, "from": old, "to": new}
+    return {
+        "what": what,
+        "section": section,
+        "id": name.upper(),
+        "name": name,
+        "field": field,
+        "from": old,
+        "to": new,
+    }
 
 
 def test_loads_a_ups_does_not_protect_are_named():
@@ -481,7 +592,9 @@ def test_loads_a_ups_does_not_protect_are_named():
     assert told("it2") == (
         "The UPS “ups” does not protect “it2” in the grid checks, because that load is not in the campus file."
     )
-    assert "“a” and “b” in the grid checks, because those loads are not" in told("a", "b")
+    assert "“a” and “b” in the grid checks, because those loads are not" in told(
+        "a", "b"
+    )
 
 
 def test_the_lines_come_in_the_order_of_what_there_is_to_do():
@@ -528,9 +641,13 @@ def test_several_added_units_share_a_line():
         "them again."
     )
     (line,) = told_by(many)
-    assert "“e” (3 MW) and 1 more. Check their" in line["text"] and len(line["all"]) == 6
+    assert (
+        "“e” (3 MW) and 1 more. Check their" in line["text"] and len(line["all"]) == 6
+    )
     (line,) = told_by([note("added", "transformers", x) for x in "ab"])
-    assert line["text"].startswith("Added from the latest solve: transformers “a” and “b”. Their sizes are")
+    assert line["text"].startswith(
+        "Added from the latest solve: transformers “a” and “b”. Their sizes are"
+    )
 
 
 def test_the_first_run_without_a_record_lists_every_value():
@@ -538,8 +655,51 @@ def test_the_first_run_without_a_record_lists_every_value():
     (line,) = told_by(both)
     assert "MVA" not in line["text"] and line["values"] == 1
     first, line = told_by(both, no_record=True)
-    assert line["text"] == "Updated from the latest solve: “g” from 1 MW to 2 MW, rating from 1 MVA to 2 MVA."
-    assert line["values"] == 2 and "all of these were taken as the app's own" in first["text"]
+    assert (
+        line["text"]
+        == "Updated from the latest solve: “g” from 1 MW to 2 MW, rating from 1 MVA to 2 MVA."
+    )
+    assert (
+        line["values"] == 2
+        and "all of these were taken as the app's own" in first["text"]
+    )
+
+
+@pytest.mark.parametrize("notes, many", [
+    (("p_mw",), False), (("removed",), False), (("p_mw", "s_mva"), True), (("p_mw", "removed"), True),
+])  # fmt: skip
+def test_one_value_without_a_record_is_told_as_one(notes, many):
+    listed = [
+        note("removed", name="x")
+        if f == "removed"
+        else note("updated", field=f, old=1.0, new=2.0)
+        for f in notes
+    ]
+    text = told_by(listed, no_record=True)[0]["text"]
+    assert (
+        "so all of these were taken as the app's own. If you typed one of them, enter it again"
+        in text
+    ) is many
+    assert (
+        "so this was taken as the app's own. If you typed it, enter it again" in text
+    ) is not many
+
+
+def test_a_kind_is_told_in_the_apps_words():
+    from services.equipment_schedule import KIND_LABELS
+
+    (kept,) = told_by([note("kept", field="kind", old="wind", new="pv")])
+    assert kept["text"] == (
+        "Your value is kept: the kind of “g” is wind in the campus file. The latest solve gives solar PV."
+    )
+    (updated,) = told_by([note("updated", field="kind", old="fuel_cell", new="bess")])
+    assert (
+        updated["text"]
+        == "Updated from the latest solve: “g” kind from fuel cell to battery storage."
+    )
+    for kind in ("genset", "bess", "ups", "fuel_cell", "pv", "wind"):
+        assert ce.cs.kind_word(kind).lower() == KIND_LABELS[kind].lower()
+    assert ce.cs.kind_word("typo") == "“typo”"
 
 
 def test_an_unreadable_record_is_told_also_when_nothing_changed():
@@ -554,8 +714,8 @@ def test_an_unreadable_record_is_told_also_when_nothing_changed():
 @pytest.mark.parametrize("refusal, words", [
     ("“g” was removed. Add it there.",
      "“g” was removed. Add it there in the Text view, or draft the file again, which replaces your edits."),
-    ("“g” is a wind. Change its kind in the campus file.",
-     "“g” is a wind. Change its kind in the campus file. Or draft the file again, which replaces your edits."),
+    ("The kind of “g” is wind. Change its kind in the campus file.",
+     "The kind of “g” is wind. Change its kind in the campus file. Or draft the file again, which replaces your edits."),
 ])  # fmt: skip
 def test_a_refusal_names_both_ways_on(refusal, words):
     assert cf._or_redraft(refusal) == words
@@ -580,7 +740,9 @@ def test_a_run_after_a_new_solve_gives_the_redrafted_fault_levels(ext_hub):  # n
     assert {x["kind"] for x in state["campus_follow"]} >= {"added", "updated"}
     text = file_of(ext_hub).read_text()
     ce.run(ext_hub, SETTINGS)  # nothing left to follow
-    assert file_of(ext_hub).read_text() == text and ce.get_state(ext_hub)["stale"] is False
+    assert (
+        file_of(ext_hub).read_text() == text and ce.get_state(ext_hub)["stale"] is False
+    )
     ce.draft(ext_hub, overwrite=True)
     assert _campus(ext_hub) == file
     ce.run(ext_hub, SETTINGS)
@@ -596,15 +758,26 @@ def test_a_requester_who_lost_edit_access_leaves_the_file_as_it_was(ext_hub):  #
 
     with pytest.raises(project_write_gate.RequesterViewOnly):
         ce.run(ext_hub, SETTINGS, may_write=refuse)
-    assert file_of(ext_hub).read_text() == before and record_of(ext_hub).read_text() == record
+    assert (
+        file_of(ext_hub).read_text() == before
+        and record_of(ext_hub).read_text() == record
+    )
 
 
-def test_a_trial_keeps_the_new_campus_file_with_its_results_or_neither(ext_hub, monkeypatch):  # noqa: F811
+def test_a_trial_keeps_the_new_campus_file_with_its_results_or_neither(
+    ext_hub,  # noqa: F811
+    monkeypatch,
+):  # noqa: F811
     """R5c: edit access that goes during a trial's study leaves the campus file,
     its record and the results as the trial before left them."""
     ce.run(ext_hub, SETTINGS)
     run = ce.campus_dir(ext_hub) / "run"
-    files = [file_of(ext_hub), record_of(ext_hub), run / cf.NOTES_FILE, run / ce.cs.CAMPUS_YAML]
+    files = [
+        file_of(ext_hub),
+        record_of(ext_hub),
+        run / cf.NOTES_FILE,
+        run / ce.cs.CAMPUS_YAML,
+    ]
     before = [p.read_bytes() for p in files]
     asked = []
 
@@ -613,13 +786,24 @@ def test_a_trial_keeps_the_new_campus_file_with_its_results_or_neither(ext_hub, 
         if len(asked) == 4:  # cuts, solve, rerun, then the study's own
             raise project_write_gate.RequesterViewOnly()
 
-    row = {"applicable": True, "period": 0, "hour": 0, "scenario": "seamless", "kind": "inertia", "required": 1.0}
+    row = {
+        "applicable": True,
+        "period": 0,
+        "hour": 0,
+        "scenario": "seamless",
+        "kind": "inertia",
+        "required": 1.0,
+    }
     monkeypatch.setattr(cic, "_proposed_rows", lambda project: [row])
     out = cic.apply_loop(
         ext_hub, solve=lambda p: _resolve(p, bess=20.0) or 1.0, rerun=lambda p: cic._rerun(p, SETTINGS, may_write),
         stop_event=threading.Event(), may_write=may_write,
     )  # fmt: skip
-    assert len(asked) == 4 and out["stopped"] == project_write_gate.KIND and out["refused"]["before"] == "rerun"
+    assert (
+        len(asked) == 4
+        and out["stopped"] == project_write_gate.KIND
+        and out["refused"]["before"] == "rerun"
+    )
     assert [p.read_bytes() for p in files] == before
 
 
@@ -643,8 +827,14 @@ def test_a_campus_file_behind_the_solve_is_refused_before_the_run(ext_hub):  # n
     edit(ext_hub, lambda c: c["units"].pop("BESS"))
     with pytest.raises(HTTPException) as exc:
         ce.run(ext_hub, SETTINGS)
-    assert exc.value.status_code == 422 and exc.value.detail["error_kind"] == "campus_file_behind"
-    assert "“bess” (10 MW), but it was removed from the campus file" in exc.value.detail["message"]
+    assert (
+        exc.value.status_code == 422
+        and exc.value.detail["error_kind"] == "campus_file_behind"
+    )
+    assert (
+        "“bess” (10 MW), but it was removed from the campus file"
+        in exc.value.detail["message"]
+    )
     assert not (ce.campus_dir(ext_hub) / "run").exists()
 
 
@@ -652,7 +842,10 @@ def test_a_queued_solve_compares_the_campus_file_by_its_frequency_alone(ext_hub)
     d = project_registry.project_dir(ext_hub)
     before, hashes = solve_capture.sidecar_state(d), solve_capture.sidecar_hashes(d)
     edit(ext_hub, size(12.0))
-    assert solve_capture.sidecar_hashes(d) != hashes and solve_capture.sidecar_state(d) == before
+    assert (
+        solve_capture.sidecar_hashes(d) != hashes
+        and solve_capture.sidecar_state(d) == before
+    )
     edit(ext_hub, lambda c: c.update(f_hz=60))
     assert solve_capture.sidecar_state(d) != before
 
@@ -686,19 +879,33 @@ def test_the_lines_are_in_the_workbook_the_pack_and_the_report(ran):
     verdicts = Table(table_id="t", columns=["Verdict"], rows=[["pass"]], caption="c")
     first, lines = sources.judged_against_run(ran, [verdicts])
     assert first == verdicts and any(row[0].startswith(KEPT) for row in lines.rows)
-    assert sources.judged_against_run(ran, []) == []  # no verdicts, nothing to print beside them
+    assert (
+        sources.judged_against_run(ran, []) == []
+    )  # no verdicts, nothing to print beside them
 
     project = SimpleNamespace(name=ran.name, org_id=ran.org_id, uuid=ran.id)
     d = pathlib.Path(project_registry.project_dir(ran))
     texts = reports._campus_file_lines(d, project)
     readiness = chapters.grid_readiness_payload({"rows": [], "campus_follow": texts})
     island = chapters.island_payload(
-        {"report": {"tables": [{"id": chapters.ISLAND_TABLES[0], "columns": [], "rows": []}]}, "campus_follow": texts})
-    for told in (chapters.grid_readiness_disclosures(readiness), chapters.island_disclosures(island)):
+        {
+            "report": {
+                "tables": [{"id": chapters.ISLAND_TABLES[0], "columns": [], "rows": []}]
+            },
+            "campus_follow": texts,
+        }
+    )
+    for told in (
+        chapters.grid_readiness_disclosures(readiness),
+        chapters.island_disclosures(island),
+    ):
         assert any(x.startswith(f"Campus file — {KEPT}") for x in told)
 
 
-@pytest.mark.parametrize("text", ["not json", "[]", '{"lines": 3}', '{"lines": [1, {"text": 2}, {"kind": "x"}]}'])
+@pytest.mark.parametrize(
+    "text",
+    ["not json", "[]", '{"lines": 3}', '{"lines": [1, {"text": 2}, {"kind": "x"}]}'],
+)
 def test_sentences_that_cannot_be_read_are_none(ext_hub, text):  # noqa: F811
     assert cf.run_texts(ext_hub) == []
     run = ce.campus_dir(ext_hub) / "run"
