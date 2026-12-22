@@ -159,7 +159,7 @@ def _clear_stale_errors(outdir) -> None:
         path.unlink(missing_ok=True)
 
 
-def run_study(config: StudyConfig, progress=None, stop_event=None, project_file=None):
+def run_study(config: StudyConfig, progress=None, stop_event=None, project_file=None, *, network_sha256=None):
     """Run `config` to a `StudyResult`, reporting progress and honouring a stop.
 
     `progress(stage, done, total)` is called at every stage boundary and inside
@@ -176,6 +176,9 @@ def run_study(config: StudyConfig, progress=None, stop_event=None, project_file=
 
     `project_file` is the project behind a `from_dispatch` run's tables, as the
     caller knows it (`drivers.freshness.project_now`).
+
+    `network_sha256` is the `from_network` file the caller checked; a file
+    saved since then is refused (`SourceChanged`).
     """
     if not isinstance(config, StudyConfig):
         raise ContractError(f"run_study takes a StudyConfig, got {type(config).__name__}")
@@ -187,14 +190,14 @@ def run_study(config: StudyConfig, progress=None, stop_event=None, project_file=
     begin_run(config.outdir, config)
     bus = Progress(progress, stop_event, record=Path(config.outdir) / PROGRESS_RECORD)
     try:
-        return _run(config, bus, project_file)
+        return _run(config, bus, project_file, network_sha256)
     finally:
         # The record is a live view of THIS run; once it ends, done or failed,
         # the run directory keeps only its artifacts (GK P6).
         bus.close()
 
 
-def _run(config: StudyConfig, bus: Progress, project_file=None):
+def _run(config: StudyConfig, bus: Progress, project_file=None, network_sha256=None):
     common = dict(
         k=config.k, screen=config.screen,
         n2_prune_threshold_pct=config.n2_prune_threshold_pct,
@@ -205,7 +208,7 @@ def _run(config: StudyConfig, bus: Progress, project_file=None):
         return resume_from_dispatch(config.from_dispatch, config.outdir, project_file=project_file, **common)
     if config.from_network is not None:
         net, registry, dispatch, loads, source = dispatch_from_network(
-            config.from_network, config.outdir, progress=bus,
+            config.from_network, config.outdir, progress=bus, network_sha256=network_sha256,
         )
         return study_dispatch(
             config.outdir, net, registry, dispatch, loads, dispatch_source=source,

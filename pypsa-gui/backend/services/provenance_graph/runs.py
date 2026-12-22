@@ -25,19 +25,20 @@ An unreadable current fingerprint is stale (fail closed, ADR-0001). Reads only: 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import threading
 import weakref
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from collections.abc import Callable
 
 from services.provenance_graph import pins
 from services.provenance_graph.types import Edge, Node, Verdict
+from services.solver import partial_dispatch
 
 KINDS = ("optimisation", "study", "loadflow")
 
-_SOLVED = "assistant_solve_input_fingerprint"
-_SOLVED_EXACT = "assistant_solve_exact_input_fingerprint"
+_SOLVED, _SOLVED_EXACT = partial_dispatch.FINGERPRINTS
 
 
 def results_id(kind: str) -> str:
@@ -327,6 +328,8 @@ def _records(ctx) -> dict:
         dispatch = dispatch_status(n, transient=None if _is_active(ctx) else {})
     except Exception:  # noqa: BLE001 — as the flow read it: no results to compare
         dispatch = "none"
+    if dispatch == "fresh" and partial_dispatch.is_partial(n):
+        dispatch = "stale"  # part of it is from a solve that did not finish
     # Lock order: mutation, then solver_state. A context with no solver_state lock has nothing to wait for.
     with getattr(ctx, "solver_state_lock", None) or contextlib.nullcontext():
         state = dict(getattr(ctx, "solver_state", None) or {})
@@ -552,12 +555,15 @@ def kept_run_stale(ctx=None) -> bool:
     gate that must not act on such a run. An edit of something the dispatch does not depend on (a commercial
     term) leaves no marker, so it never counts. Once the marker stands, a verdict that cannot be read fails
     closed (stale, ADR-0001); a verdict that reads fresh means the edits were undone, so the marker is
-    dropped and a later commercial edit is not mistaken for one."""
-    from services.dispatch_status import EDIT_KEPT_KEY, edit_kept
+    dropped and a later commercial edit is not mistaken for one. A dispatch a solve wrote only in part counts
+    without an edit, and is told from the mark alone: that solve may still hold the locks a verdict needs."""
+    from services.dispatch_status import EDIT_KEPT_KEY, dispatch_status, edit_kept
     from services.pypsa_service import PyPSAService
 
     try:
         n = ctx.network if ctx is not None else PyPSAService.get_network()
+        if partial_dispatch.is_partial(n):
+            return dispatch_status(n) != "none"
         if not edit_kept(n):
             return False
     except Exception:  # noqa: BLE001 — no network to read a marker from: nothing was kept
@@ -575,13 +581,104 @@ def kept_run_stale(ctx=None) -> bool:
         return True
 
 
+# ── a saved project's run ────────────────────────────────────────────────────
+
+# Why a saved dispatch is out of date, as the user reads it (`saved_solve` builds the refusal around it).
+CHANGED = "the project's inputs changed after the solve"
+PARTIAL = "the last solve did not finish after it began to write its dispatch"
+SHAPE = "assets were added or removed after the solve"
+FAILED = "the last solve did not finish, so the results are an earlier solve's"
+UNREADABLE = "the project's inputs could not be checked against the solve"
+UNRECORDED = (
+    "the project file does not record which inputs its results were solved from"
+)
+
+# Conditions that end a solve with a result: a success, or a limit reached with an incumbent.
+_WITH_RESULT = (
+    "optimal",
+    "ok",
+    "lopf+ac_pf",
+    "ac_pf",
+    "time_limit",
+    "iteration_limit",
+    "terminated_by_limit",
+    "suboptimal",
+    "imprecise",
+)
+
+
+@dataclass(frozen=True)
+class SavedRun:
+    """Whether a saved project's dispatch matches its saved inputs. `state`: none (no dispatch), current,
+    out_of_date, or unknown (nothing recorded to compare with). `network_sha256` is the `network.nc` judged,
+    `solved` the input fingerprints its solve recorded."""
+
+    state: Literal["none", "current", "out_of_date", "unknown"]
+    reason: str | None
+    network_sha256: str
+    solved: tuple[str, str] | None = None
+
+
+def file_sha256(path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def saved_run_state(project_dir, name: str) -> SavedRun:
+    """The optimisation's verdict on the project saved in `project_dir`, for a study that reads its dispatch
+    (coherence 01). It loads and hashes the whole project: call it when a study starts, never on a polled read.
+    A save landing meanwhile raises `ic_sensitivity.StepStale`."""
+    from services import ic_sensitivity as ics
+    from services.dispatch_status import edit_kept
+    from services.user_timeseries import _reapply_user_ts_to_network
+
+    before = ics._saved_stamp(project_dir)
+    sha = file_sha256(f"{project_dir}/network.nc")
+    ctx = ics._load_saved(str(project_dir), name)
+    if ics._saved_stamp(project_dir) != before:
+        raise ics.StepStale(
+            "the saved project was being saved while it was read: run again"
+        )
+    n = ctx.network
+    r = read(ctx)
+
+    def out(reason):
+        return SavedRun("out_of_date", reason, sha)
+
+    if r.dispatch == "none":
+        return SavedRun("none", None, sha)
+    if partial_dispatch.is_partial(n):
+        return out(PARTIAL)
+    if r.dispatch == "stale":
+        return out(SHAPE)
+    if r.solved is None:
+        if edit_kept(n):
+            return out(CHANGED)
+        condition = str(ctx.solver_state.get("condition") or "").lower()
+        if condition and not condition.startswith(_WITH_RESULT):
+            return out(FAILED)
+        return SavedRun("unknown", UNRECORDED, sha)
+    if results_verdicts(r)["optimisation"].state != "fresh":
+        # A save leaves out a series equal to its default everywhere (a unit uploaded at 100 % availability);
+        # opening the project puts it back from `user_ts.json`, so the project is judged as it opens.
+        _reapply_user_ts_to_network(n, store=ctx.user_ts)
+        r = read(ctx)
+    if r.current is None:
+        return out(UNREADABLE)
+    if results_verdicts(r)["optimisation"].state != "fresh":
+        return out(CHANGED)
+    return SavedRun("current", None, sha, r.solved)
+
+
 def kept_run_withheld(n) -> bool:
     """`kept_run_stale` for the network ``n``: only the active network has a run verdict here, so another
-    run's network (a scenario) is withheld on the marker alone."""
+    run's network (a scenario) is withheld on its marks alone."""
     from services.dispatch_status import edit_kept
     from services.pypsa_service import PyPSAService
 
-    return kept_run_stale() if n is PyPSAService.get_network() else edit_kept(n)
+    if n is PyPSAService.get_network():
+        return kept_run_stale()
+    return edit_kept(n) or partial_dispatch.is_partial(n)
 
 
 def read_runs(ctx=None) -> RunsRead:

@@ -94,6 +94,7 @@ from services.validation_service import has_errors, validate_for_run
 from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
+from services.solver import partial_dispatch as _partial_dispatch
 from services.solver import assumptions as _assumptions
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
@@ -884,20 +885,22 @@ def run_simulation(
     # once-guarded wrapper after the apply; stays None on the PF path / pre-apply.
     restore_modelling = None
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
+    # From the first solution written until success, no recorded solve describes the dispatch (coherence 01).
+    _writes = _partial_dispatch.Watch(network)
     try:
         # Compile user code + curtailment wrapper INSIDE the try so a
         # ValueError (e.g. user-code disabled gate) or SyntaxError gets
         # surfaced as a graceful `[PHASE] Failed` instead of crashing the
         # worker before any sentinel is emitted on log_queue (which would
         # hang the SSE consumer waiting for `None`).
-        extra_fn = build_lp_chain(network, config, log_queue)
-
         tmp_log.touch()
         tail_thread = threading.Thread(
             target=_tail_log_file, args=(tmp_log, log_queue, tail_stop), daemon=True
         )
         tail_thread.start()
-        with lock:
+        with lock, _writes:
+            # Under the lock: it clears records of the last run, and an aborted solve may still be winding down.
+            extra_fn = build_lp_chain(network, config, log_queue)
             # SP-1: held before the first lasting normalisation, so a reader
             # outside the lock hashes the inputs the solve started from until
             # `refresh()` below publishes the normalised ones: never a mix.
@@ -1149,8 +1152,8 @@ def run_simulation(
                 # Capacity › sizing off (F1): pin every extendable size to the
                 # chosen source BEFORE the commercial binding, so the
                 # connection agreement pins the connection (a fixed design). The bounds are always restored, last of all, by
-                # `_real_restore`; `*_nom_opt` is never stashed (a failed
-                # solve writes none, so the previous sizes stay).
+                # `_real_restore`; `_writes` keeps every static result
+                # column when the solve wrote nothing.
                 _unfreeze = lambda: None   # noqa: E731
                 _fixed = getattr(config, "fixed_sizes", "off")
                 if _fixed != "off":
@@ -1168,7 +1171,7 @@ def run_simulation(
                             _frozen["v"] = False
                             _undo_freeze()
 
-                    restore_modelling = _unfreeze
+                    restore_modelling = _writes.undo = _unfreeze
                     phase(f"Sizing off: dispatching on fixed sizes from "
                           f"{'the capacity run' if _fixed == 'capacity_run' else 'the nameplate'}.")
                 _emit_state(sizing=_fixed_sizes.run_label(network, config))
@@ -1240,6 +1243,7 @@ def run_simulation(
                     _restore_done["v"] = True
 
                 restore_modelling = _guarded_restore
+                _writes.undo = _guarded_restore
                 # Clear any stale loss DataFrames from a previous solve. PyPSA
                 # only writes `lines_t.loss` / `transformers_t.loss` when the LP
                 # is built with transmission_losses=True; toggling the kwarg
@@ -1509,14 +1513,15 @@ def run_simulation(
                         _roll_logger = logging.getLogger("pypsa.optimization.abstract")
                         _roll_logger.addHandler(_roll_catcher)
                         try:
-                            network.optimize.optimize_with_rolling_horizon(
-                                horizon=H,
-                                overlap=O,
-                                solver_name=config.solver_name,
-                                extra_functionality=extra_fn,
-                                **proc_uc_kwargs,
-                                **merged_solver_options,
-                            )
+                            with _operational.keep_initial_state(network):
+                                network.optimize.optimize_with_rolling_horizon(
+                                    horizon=H,
+                                    overlap=O,
+                                    solver_name=config.solver_name,
+                                    extra_functionality=extra_fn,
+                                    **proc_uc_kwargs,
+                                    **merged_solver_options,
+                                )
                         finally:
                             _roll_logger.removeHandler(_roll_catcher)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
@@ -1834,6 +1839,7 @@ def run_simulation(
             elif config.mode == "pf":
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
                 from services.solver.pf_seed import run_pf as _run_pf
+                _writes.note()
                 _run_pf(network, phase)
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
@@ -1988,6 +1994,7 @@ def run_simulation(
                         log_queue.put(f"TRACEBACK: {line}")
                     condition = f"{condition}; ac_pf_failed: {exc}"
             if status in ("ok", "optimal"):
+                _writes.complete()
                 # Persist input provenance with results under the SAME solve
                 # lock. Axis alignment alone cannot detect parameter edits.
                 try:
@@ -2146,7 +2153,7 @@ def run_simulation(
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()
-        # tail_thread may be None if compile/wrap raised before we spawned it.
+        # tail_thread may be None if the log file could not be made.
         if tail_thread is not None:
             tail_thread.join(timeout=2)
         _drop_solve_log()
