@@ -1029,7 +1029,7 @@ def test_member_cap_is_checked_again_while_reading(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("name", ["gone.xml", "gone.zip"])
 def test_an_unreadable_model_is_named_without_its_folder(tmp_path, name):
-    with pytest.raises(ImportFormatError, match=f"^{name} ") as e:
+    with pytest.raises(ImportFormatError, match=f"^{name} .*: No such file or directory$") as e:
         _read_input([tmp_path / name])
     assert str(tmp_path) not in str(e.value)
 

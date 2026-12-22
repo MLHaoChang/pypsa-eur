@@ -398,7 +398,7 @@ def test_line_numbers_count_only_line_breaks():
 @pytest.mark.parametrize(
     "content, words",
     [
-        (None, "cannot be read"),
+        (None, "cannot be read (No such file or directory)"),
         (b"$$General;ID(a:40)\n\x81\xff\n", "neither UTF-8 nor Windows-1252"),
     ],
 )
@@ -417,7 +417,7 @@ def test_a_bad_line_names_the_file_without_its_folder(tmp_path):
     path = tmp_path / "bad.dgs"
     path.write_bytes(b"1;a data row before any class header\n")
     with pytest.raises(ContractError) as e:
-        parse_dgs(path)
+        parse_dgs(str(path))
     assert str(e.value).startswith("DGS bad.dgs, line 1: ")
     assert str(tmp_path) not in str(e.value)
 
