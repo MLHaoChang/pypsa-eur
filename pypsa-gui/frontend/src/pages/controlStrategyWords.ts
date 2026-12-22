@@ -140,12 +140,14 @@ function busList(buses: string[]): string {
 }
 
 /** The one sentence a non-ready state shows: the precondition or the next action (UX (aa), (ag)). */
-export function controlStrategyStateWords(s: Pick<ControlStrategyState, 'state' | 'missing'>): string | null {
+export function controlStrategyStateWords(s: Pick<ControlStrategyState, 'state' | 'missing' | 'reason'>): string | null {
   switch (s.state) {
     case 'not_run': return 'Not yet available: run the campus study first.'
     case 'stale': return 'Out of date: the inputs changed after the last run. Run again to see the figures.'
     case 'unknown':
       return 'Not yet available: the last campus run kept no record of its inputs, so run the campus study again.'
+    // the server's own sentence: the reason the last run recorded (services/control_strategy.py STRENGTH_*)
+    case 'not_evaluated': return s.reason
     case 'incomplete':
       return s.missing.length
         ? `Not yet available: the grid-strength study gave no fault level at ${busList(s.missing)}, so their control cannot be proposed.`

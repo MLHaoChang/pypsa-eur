@@ -13,7 +13,8 @@ from the worst-case ESCR of its bus. Here it is:
   network, the library, the background harmonics and the contingency list)
   plus the profile's (``_grid_code_changed``); either moving makes the
   proposal ``stale``. A converter bus with no finite, positive worst-case
-  S_k'' makes it ``incomplete``: never banded by default;
+  S_k'' makes it ``incomplete``: never banded by default. A bus that every
+  outage cuts off takes its intact S_k'', and the ledger names the outage;
 - applied (``apply``): the proposed modes written into the island sidecar and
   the campus file, every value a preset fills tagged ``assumed``, with the
   same writes and record as the GFM settings' apply
@@ -80,6 +81,10 @@ LINE_POC = (
     "the PoC bus {bus} carries no converter, so the strength study has no row there: its S_k'' is "
     "the campus file's grid S_k''min ({sk:g} MVA), its filters' Q_c not deducted"
 )
+LINE_ISLANDED = (
+    "bus {bus}: the outage of {outages} cuts it off, so its fault level is taken with every "
+    "connection in service ({sk:,.0f} MVA)"
+)
 LINE_K_GFM = "unit {unit}: k_gfm_min assumed {k:g} pu (the campus file gives no guaranteed value)"
 LINE_FW_Q = (
     "unit {unit}: gfl_fw carries no Q(V) points in the island data; its proposed Q(V) droop "
@@ -88,6 +93,17 @@ LINE_FW_Q = (
 LINE_START = (
     "a unit made GFM starts from the preset droop, H or tau_f, clipped into its proposed range "
     "(assumed); recommend GFM settings to narrow them"
+)
+
+#: Why a finished run has no strength table, one sentence each (state ``not_evaluated``).
+STRENGTH_OPEN = (
+    "Does not apply: the connection to the grid is normally open, so there is no grid strength "
+    "to set this control by."
+)
+STRENGTH_FAILED = "Not available: the grid-strength study failed in the last campus run. Reason: {why}."
+STRENGTH_NONE = (
+    "Not yet available: the last campus run has no grid-strength results. "
+    "Run the campus study again."
 )
 
 
@@ -122,32 +138,61 @@ def fingerprint(project) -> dict:
     }
 
 
+def _no_strength(run) -> str:
+    """Why the finished run in ``run`` has no strength table, from the record it kept."""
+    record = ce._gc03_results(run, ce.STRENGTH_META, ce.STRENGTH_ERROR, {}) or {}
+    if record.get("verdict") == "error":
+        why = record.get("error")
+        why = why.strip().rstrip(".") if isinstance(why, str) else ""
+        return STRENGTH_FAILED.format(why=why or "the run gave none")
+    if record.get("verdict") == ce.STRENGTH_NOT_EVALUATED:
+        return STRENGTH_OPEN
+    return STRENGTH_NONE
+
+
 def _strength(run, buses):
-    """``({bus: BusStrength}, missing, no_row)``: per bus the smallest worst-case S_k'' over the
-    stages and the largest Q_c; a NaN Q_c is None (ESCR not run). A bus with no row, or with a
-    non-finite or non-positive S_k'' in any stage, is missing; ``no_row`` are those with no row."""
+    """``({bus: BusStrength}, missing, no_row, lines)``: per bus the smallest S_k'' over intact, every
+    outage and the stages, and the largest Q_c; a NaN Q_c is None (ESCR not run). The intact S_k''
+    stands alone only in a stage with an empty worst case whose row names the outages that cut the
+    bus off (``lines`` names them). A bus with no row, or with a non-finite or non-positive S_k'' in
+    any stage, is missing; ``no_row`` are those with no row."""
     import pandas as pd
 
+    from services.adequacy.grid_readiness import _islanding
+
     table = pd.read_csv(run / ce.cs.STRENGTH_CSV)
-    out, missing, no_row = {}, [], set()
+    out, missing, no_row, lines = {}, [], set(), []
     for bus in sorted(buses):
         rows = table[table["bus"].astype(str) == bus]
         if rows.empty:
             no_row.add(bus)
-        sk = pd.to_numeric(rows["sk_worst_mva"], errors="coerce")
-        if (
-            rows.empty
-            or sk.isna().any()
-            or not bool((sk > 0).all())
-            or not all(map(math.isfinite, sk))
-        ):
+            missing.append(bus)
+            continue
+        values, alone, outages = [], [], set()
+        for r in rows.to_dict("records"):
+            # an older table has neither the intact value nor the outages: the worst case alone
+            worst, intact = r["sk_worst_mva"], r.get("sk_intact_mva")
+            names = _islanding(r.get("islanding_outages"))
+            if pd.isna(worst) and names:
+                alone.append(intact)
+                outages.update(map(str, names))
+            else:
+                values += [worst] if pd.isna(intact) else [worst, intact]
+        sk = [
+            float(pd.to_numeric(v, errors="coerce")) if v is not None else math.nan
+            for v in values + alone
+        ]
+        if not all(math.isfinite(v) and v > 0 for v in sk):
             missing.append(bus)
             continue
         q = pd.to_numeric(rows["q_c_mvar"], errors="coerce")
-        out[bus] = gcs.BusStrength(
-            float(sk.min()), None if q.isna().all() else float(q.max())
-        )
-    return out, missing, no_row
+        out[bus] = gcs.BusStrength(min(sk), None if q.isna().all() else float(q.max()))
+        if alone:
+            named = ", ".join(sorted(outages))
+            lines.append(
+                LINE_ISLANDED.format(bus=bus, outages=named, sk=min(sk[len(values) :]))
+            )
+    return out, missing, no_row, lines
 
 
 def _profile(project, pid):
@@ -375,9 +420,10 @@ def _rerun(run, units, pcc):
 
 def proposal(project) -> dict:
     """``{state, reason, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed,
-    basis}``. ``state``: ``not_run`` (no strength table for the last campus run), ``unknown`` (the
+    basis}``. ``state``, the first that holds: ``not_run`` (no campus run), ``unknown`` (the
     run has no manifest, so its freshness cannot be told), ``stale`` (the campus
-    file, network, library or profile changed since that run), ``incomplete`` (a converter bus or
+    file, network, library or profile changed since that run), ``not_evaluated`` (the run has no
+    strength table: ``reason`` is why, from the run's record), ``incomplete`` (a converter bus or
     the PoC has no finite worst-case S_k'': ``missing`` names them), or ``ready``."""
     ce.require_capacity_expansion(project)
     out = {
@@ -394,12 +440,14 @@ def proposal(project) -> dict:
         "basis": None,
     }
     run, d = _run(project), ce.campus_dir(project)
-    if not (run / ce.cs.STRENGTH_CSV).is_file():
+    manifest = run / ce.cs.CAMPUS_MANIFEST
+    table = run / ce.cs.STRENGTH_CSV
+    kept = (manifest, table, run / ce.STRENGTH_META, run / ce.STRENGTH_ERROR)
+    if not any(f.is_file() for f in kept):
         out["reason"] = (
             "Run the campus study first: the control strategy reads its grid-strength results"
         )
         return out
-    manifest = run / ce.cs.CAMPUS_MANIFEST
     if (
         not manifest.is_file()
     ):  # ce._stale reads a missing manifest as fresh; here it is unknown
@@ -434,6 +482,12 @@ def proposal(project) -> dict:
             "changed since the campus run; run the campus study again",
         )
         return out
+    if not table.is_file():
+        try:
+            out.update(state="not_evaluated", reason=_no_strength(run))
+        except UNREADABLE as exc:
+            raise _unreadable(exc) from exc
+        return out
     try:
         basis = {
             "campus_sha256": m.get("campus_sha256"),
@@ -442,10 +496,12 @@ def proposal(project) -> dict:
         spec = _spec(project)["campus"]
         units, island, assumed = _units(spec)
         pcc = str(spec["pcc"]["bus"])
-        strength, missing, no_row = _strength(run, {u.bus for u in units} | {pcc})
+        strength, missing, no_row, islanded = _strength(
+            run, {u.bus for u in units} | {pcc}
+        )
     except UNREADABLE as exc:
         raise _unreadable(exc) from exc
-    lines = []
+    lines = list(islanded)
     if pcc in no_row:  # a PoC row with a bad S_k'' stays missing (P2)
         sk = _value(spec["pcc"].get("sk_min_mva"))
         if isinstance(sk, (int, float)) and math.isfinite(sk) and sk > 0:

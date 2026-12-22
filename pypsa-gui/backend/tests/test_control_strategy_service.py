@@ -152,6 +152,164 @@ def test_no_strength_table_is_not_run(hub):
     assert cst.proposal(hub)["state"] == "not_run"
 
 
+def _no_table(project, error=None, meta=None):
+    """A finished run without a strength table, with what its strength stage recorded."""
+    run = _run(project)
+    (run / ce.cs.STRENGTH_CSV).unlink()
+    if error is not None:
+        (run / ce.STRENGTH_ERROR).write_text(json.dumps(error))
+    if meta is not None:
+        (run / ce.STRENGTH_META).write_text(json.dumps(meta))
+    return run
+
+
+OPEN = {"verdict": ce.STRENGTH_NOT_EVALUATED, "note": ce.STRENGTH_OPEN_TIE}
+FAILED = {"error": "no fault level at LV2"}
+
+
+def test_failed_does_not_apply_and_never_run_are_three_answers(hub):
+    """Issue 23 A: a finished run gives the reason it recorded, never "run the study first"."""
+    never = cst.proposal(hub)
+    run = _no_table(hub, error=FAILED)
+    failed = cst.proposal(hub)
+    (run / ce.STRENGTH_ERROR).unlink()
+    (run / ce.STRENGTH_META).write_text(json.dumps(OPEN))
+    not_judged = cst.proposal(hub)
+    (run / ce.STRENGTH_META).unlink()
+    neither = cst.proposal(hub)
+    assert never["state"] == "not_run"
+    assert {failed["state"], not_judged["state"], neither["state"]} == {"not_evaluated"}
+    assert failed["reason"] == cst.STRENGTH_FAILED.format(why="no fault level at LV2")
+    assert not_judged["reason"] == cst.STRENGTH_OPEN
+    assert neither["reason"] == cst.STRENGTH_NONE
+    assert all(p["rows"] == [] for p in (failed, not_judged, neither))
+
+
+@pytest.mark.parametrize("error", [{}, {"error": ""}, {"error": None}])
+def test_a_failure_without_a_reason_says_so(hub, error):
+    _no_table(hub, error=error)
+    assert cst.proposal(hub)["reason"] == cst.STRENGTH_FAILED.format(
+        why="the run gave none"
+    )
+
+
+@pytest.mark.parametrize("record", [{"error": FAILED}, {"meta": OPEN}, {}])
+def test_a_recorded_reason_of_a_changed_project_or_unknown_run_is_not_shown(
+    hub, monkeypatch, record
+):
+    """GK condition 1: unknown and out of date come before the recorded reason."""
+    run = _no_table(hub, **record)
+    monkeypatch.setattr(ce, "_grid_code_changed", lambda project, d: True)
+    assert cst.proposal(hub)["state"] == "stale"
+    monkeypatch.setattr(ce, "_grid_code_changed", lambda project, d: False)
+    assert cst.proposal(hub)["state"] == "not_evaluated"
+    (run / ce.cs.CAMPUS_MANIFEST).unlink()
+    assert cst.proposal(hub)["state"] == ("unknown" if record else "not_run")
+
+
+def test_an_unreadable_strength_record_is_a_422(hub):
+    run = _no_table(hub)
+    (run / ce.STRENGTH_ERROR).write_text("{")
+    with pytest.raises(HTTPException) as exc:
+        cst.proposal(hub)
+    assert exc.value.detail["error_kind"] == "control_strategy_input_unreadable"
+
+
+def _run_rows(project, *rows):
+    """A run whose strength table has the engine's columns: ``(sk_intact, sk_worst, outages)`` per
+    stage at the converters' bus."""
+    import pandas as pd
+
+    run, bus = _run(project), _bus(project, "pv")
+    pd.DataFrame(
+        [
+            {
+                "stage": str(i),
+                "poc": bus,
+                "bus": bus,
+                "sk_intact_mva": intact,
+                "sk_worst_mva": worst,
+                "islanding_outages": outages,
+                "q_c_mvar": 0.0,
+            }
+            for i, (intact, worst, outages) in enumerate(rows, 1)
+        ]
+    ).to_csv(run / ce.cs.STRENGTH_CSV, index=False)
+    return bus
+
+
+def _escr(project):
+    return _row(cst.proposal(project), _uid(project, "pv"))["escr_worst"]
+
+
+def test_one_connection_takes_the_intact_value_and_names_the_outage(hub):
+    """Issue 23 C: the outage of the only transformer leaves no worst case; the intact value counts."""
+    mva = _installed(hub)
+    bus = _run_rows(hub, (2.5 * mva, None, ["GRID-MV-1"]))
+    prop = cst.proposal(hub)
+    assert prop["state"] == "ready" and _escr(hub) == pytest.approx(2.5)
+    assert (
+        cst.LINE_ISLANDED.format(bus=bus, outages="GRID-MV-1", sk=2.5 * mva)
+        in prop["ledger"]
+    )
+
+
+def test_two_connections_take_the_worst_outage_as_before(hub):
+    mva = _installed(hub)
+    _run_rows(hub, (4 * mva, 2.5 * mva, []))
+    prop = cst.proposal(hub)
+    assert _escr(hub) == pytest.approx(2.5)
+    assert not any("cuts it off" in line for line in prop["ledger"])
+
+
+def test_an_outage_that_cuts_the_bus_off_beside_a_finite_worst_case_changes_nothing(
+    hub,
+):
+    mva = _installed(hub)
+    _run_rows(hub, (4 * mva, 2.5 * mva, ["DC-IT-1"]))
+    prop = cst.proposal(hub)
+    assert _escr(hub) == pytest.approx(2.5)
+    assert not any("cuts it off" in line for line in prop["ledger"])
+
+
+def test_an_intact_value_below_the_worst_outage_is_the_smallest(hub):
+    mva = _installed(hub)
+    _run_rows(hub, (2.5 * mva, 3 * mva, []))
+    assert _escr(hub) == pytest.approx(2.5)
+
+
+def test_the_smallest_stage_counts_and_only_the_islanded_ones_are_named(hub):
+    mva = _installed(hub)
+    bus = _run_rows(hub, (4 * mva, 3 * mva, ["X-1"]), (2.5 * mva, None, ["B-1", "A-1"]))
+    prop = cst.proposal(hub)
+    assert _escr(hub) == pytest.approx(2.5)
+    lines = [line for line in prop["ledger"] if "cuts it off" in line]
+    assert lines == [
+        cst.LINE_ISLANDED.format(bus=bus, outages="A-1, B-1", sk=2.5 * mva)
+    ]
+
+
+@pytest.mark.parametrize(
+    "intact, worst, outages",
+    [
+        (100.0, None, []),  # GK condition 2: empty with no outage named
+        (100.0, 0.0, ["GRID-MV-1"]),
+        (100.0, -5.0, ["GRID-MV-1"]),
+        (100.0, float("inf"), ["GRID-MV-1"]),
+        (None, None, ["GRID-MV-1"]),
+        (0.0, None, ["GRID-MV-1"]),
+        (float("inf"), None, ["GRID-MV-1"]),
+        (100.0, "bad", ["GRID-MV-1"]),
+    ],
+)
+def test_a_missing_worst_case_is_only_replaced_when_an_outage_explains_it(
+    hub, intact, worst, outages
+):
+    bus = _run_rows(hub, (intact, worst, outages))
+    prop = cst.proposal(hub)
+    assert prop["state"] == "incomplete" and prop["missing"] == [bus]
+
+
 def test_a_weak_bus_proposes_q_of_v_for_the_gfl_unit_and_keeps_the_island_former(hub):
     _run(hub)
     prop = cst.proposal(hub)
@@ -549,7 +707,8 @@ def test_a_gfl_fw_row_says_its_q_droop_goes_to_the_emt_model():
 
 
 @pytest.mark.parametrize(
-    "state, code", [("not_run", 409), ("stale", 409), ("incomplete", 422)]
+    "state, code",
+    [("not_run", 409), ("stale", 409), ("incomplete", 422), ("not_evaluated", 422)],
 )
 def test_apply_refuses_a_proposal_that_is_not_ready(hub, monkeypatch, state, code):
     _run(hub)

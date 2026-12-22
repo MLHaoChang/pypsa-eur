@@ -77,7 +77,7 @@ describe('pocWords', () => {
 describe('controlStrategyStateWords', () => {
   it('one sentence per non-ready state, never "stale" or a code', () => {
     const lines = (['not_run', 'stale', 'unknown', 'incomplete'] as const)
-      .map(state => controlStrategyStateWords({ state, missing: state === 'incomplete' ? ['MV1', 'MV2', 'LV3'] : [] })!)
+      .map(state => controlStrategyStateWords({ state, reason: 'engine text', missing: state === 'incomplete' ? ['MV1', 'MV2', 'LV3'] : [] })!)
     expect(lines).toEqual([
       'Not yet available: run the campus study first.',
       'Out of date: the inputs changed after the last run. Run again to see the figures.',
@@ -85,8 +85,12 @@ describe('controlStrategyStateWords', () => {
       'Not yet available: the grid-strength study gave no fault level at buses MV1, MV2 and LV3, so their control cannot be proposed.',
     ])
     for (const l of lines) expect(l).not.toMatch(/stale|incomplete|not_run|unknown/)
-    expect(controlStrategyStateWords({ state: 'incomplete', missing: ['MV1'] })).toContain('at bus MV1,')
-    expect(controlStrategyStateWords({ state: 'ready', missing: [] })).toBeNull()
+    expect(controlStrategyStateWords({ state: 'incomplete', reason: '', missing: ['MV1'] })).toContain('at bus MV1,')
+    expect(controlStrategyStateWords({ state: 'ready', reason: '', missing: [] })).toBeNull()
+  })
+  it('a run without a grid-strength result shows the reason the server sends', () => {
+    const reason = 'Does not apply: the connection to the grid is normally open, so there is no grid strength to set this control by.'
+    expect(controlStrategyStateWords({ state: 'not_evaluated', reason, missing: [] })).toBe(reason)
   })
 })
 

@@ -123,6 +123,14 @@ describe('ControlChapter (control-strategy 06)', () => {
     expect(screen.queryByTestId('hub-chapter-control')).toBeNull()
   })
 
+  it('says why there is no proposal when the last run has no grid-strength result', async () => {
+    const reason = 'Does not apply: the connection to the grid is normally open, so there is no grid strength to set this control by.'
+    api.islandReport.mockRejectedValue(new Error('409'))
+    api.controlStrategy.mockResolvedValue({ ...PROPOSAL, state: 'not_evaluated', rows: [], poc: null, reason })
+    mount()
+    expect((await screen.findByTestId('cs-state')).textContent).toBe(reason)
+  })
+
   it('shows the heading and the control proposal with no island study', async () => {
     api.islandReport.mockRejectedValue(new Error('409'))
     api.controlStrategy.mockResolvedValue(PROPOSAL)

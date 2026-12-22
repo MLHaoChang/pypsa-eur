@@ -47,12 +47,15 @@ const NOT_READY: Record<string, ControlStrategyState> = {
   not_run: { ...READY, state: 'not_run', rows: [], poc: null, reason: 'Run the campus study first: …' },
   stale: { ...READY, state: 'stale', rows: [], poc: null, reason: '…' },
   unknown: { ...READY, state: 'unknown', rows: [], poc: null, reason: '…' },
+  not_evaluated: { ...READY, state: 'not_evaluated', rows: [], poc: null,
+    reason: 'Not available: the grid-strength study failed in the last campus run. Reason: no fault level at LV2.' },
   incomplete: { ...READY, state: 'incomplete', rows: [], poc: null, missing: ['MV2'], reason: '…' },
 }
 const STATE_TEXT: Record<string, string> = {
   not_run: 'Not yet available: run the campus study first.',
   stale: 'Out of date: the inputs changed after the last run. Run again to see the figures.',
   unknown: 'Not yet available: the last campus run kept no record of its inputs, so run the campus study again.',
+  not_evaluated: 'Not available: the grid-strength study failed in the last campus run. Reason: no fault level at LV2.',
   incomplete: 'Not yet available: the grid-strength study gave no fault level at bus MV2, so their control cannot be proposed.',
 }
 

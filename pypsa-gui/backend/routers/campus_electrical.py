@@ -1049,8 +1049,8 @@ CONTROL_APPLY_TOOL = "campus_apply_control_strategy"
 @router.get("/{name}/island/control-strategy")
 def get_control_strategy(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
     """The proposed GFM/GFL control per converter from the last campus run's grid strength
-    (screening; confirm in EMT/RMS): ``{state: not_run|stale|incomplete|ready, reason, label,
-    rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed}``."""
+    (screening; confirm in EMT/RMS): ``{state: not_run|unknown|stale|not_evaluated|incomplete|ready,
+    reason, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed}``."""
     from services import control_strategy as cst
     return cst.proposal(_row(proj, db))
 
