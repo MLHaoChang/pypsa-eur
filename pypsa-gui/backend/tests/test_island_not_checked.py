@@ -526,8 +526,8 @@ def test_an_infeasible_study_does_not_read_as_no_study(tmp_path):
     ride, fuel = _card(tmp_path, variant)
     assert (ride["verdict"], fuel["verdict"]) == ("fail", "unknown")
     assert fuel["note"] == (
-        "Not checked: the island study found no plan that meets the island limits, so it says nothing about "
-        "the fuel."
+        "Not checked: the island study found no plan that meets the island limits, so there is no fuel "
+        "use to check. The fuel on site can itself be the reason."
     )
     (tmp_path / "refused").mkdir()
     _, fuel = _card(tmp_path / "refused", {"status": "refused"})

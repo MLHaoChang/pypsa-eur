@@ -691,7 +691,8 @@ def _infeasible(variant) -> bool:
 def no_reason_words(variant) -> str:
     """What a variant that recorded no reason says about the fuel: an infeasible one never records any."""
     if _infeasible(variant):
-        return "the island study found no plan that meets the island limits, so it says nothing about the fuel."
+        return ("the island study found no plan that meets the island limits, so there is no fuel use to check. "
+                "The fuel on site can itself be the reason.")
     return "the study recorded no reason. Run the study again."
 
 

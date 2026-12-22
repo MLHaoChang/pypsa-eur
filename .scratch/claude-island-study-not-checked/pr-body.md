@@ -3,7 +3,7 @@
 **A cost-of-islanding study that checked nothing no longer reads as a pass.** First PR of the "False passes" package (2a). Spec and gatekeeper conditions M1-M9: `.scratch/walkthroughs/e2e-2026-12-22/microgrid/issues/03-island-study-checked-nothing-reads-pass.md` and `.../h2/issues/18-island-ride-through-false-pass.md`.
 
 - One rule, `services/solver/island.py::not_checked_reason` (M1). The producer, every reader of a stored study (`settled_study`) and `island_survival` call it. An unchecked scenario has no objective, no cost and no "limits reached" (M4).
-- A critical load that asks for 0 MW in every hour is no load to hold: not checked. So is a stored study whose record has another shape (`_variant_readable`, one check in `settled_study`).
+- A critical load that asks for 0 MW in every hour is no load to hold: not checked. So is a stored study whose record has another shape (`_variant_readable`, one check in `settled_study`), a number too large for a float, text that is no UTF-8, or more than 50 levels of nesting.
 - Bug found on the way, older than this PR: a study of a battery with no size limit records an infinite rating, and `GET /island` answered 500. `settled_study` now gives such a value as `null`.
 - Scorecard: `unknown` with the reason. Fuel has its own line, "Fuel on site" (M3), counting only the tanks and generators in service:
 
@@ -48,8 +48,8 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 
 ### Tests
 
-- Mutants on the changed lines of the five backend modules: 386 made on head 4a8ca193, 381 killed, 5 survivors that are equivalent or out of the study's reach, each explained in the comment on the PR.
-- Run locally on head 4a8ca193: every backend test file that `overlap_tests.py` maps to this diff, and on the final code again the island, scorecard, workbook and run separability files; the contract tests, `tsc` and the mapped frontend tests, all passing. The full affected set in random order is left to CI.
+- Mutants on the changed lines of the five backend modules: 386 made on head 4a8ca193, 381 killed; one of the five survivors has a test now. On the lines changed since: 40 made, 39 killed. Each of the five that are left is explained in the comment on the PR and makes no difference a user can meet.
+- Run locally on the final code: the island, scorecard, workbook, island report, run separability, energization and staged-project test files, the contract tests, `tsc` and the mapped frontend tests, all passing. The full affected set in random order is left to CI.
 
 ## Checklist
 
