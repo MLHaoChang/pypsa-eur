@@ -92,3 +92,6 @@ tests/test_e1d_planning_single_year_ipp.py  PASS  86p 0f  88s
 tests/test_dc_load_candidates.py  PASS  47p 0f  508s
 tests/test_eh_h2_hub_staged_site_today.py  PASS  2p 0f  46s
 tests/test_eh_datacenter_staged_case.py  PASS  17p 0f  194s
+tests/test_eh_ipp.py  PASS  50p 0f  152s
+tests/test_eh_microgrid_case.py  PASS  3p 0f  21s
+tests/test_eh_ammonia_staged.py  PASS  30p 0f  360s
