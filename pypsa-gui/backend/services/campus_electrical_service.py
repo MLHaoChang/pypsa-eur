@@ -880,6 +880,12 @@ FILTER_DESIGN_FAILED = "no harmonic filter exported: the filter design did not c
 FILTER_EXPORT_STALE = "harmonic filter: these bundles were written with another filter design; run the study again"
 
 
+def filter_known_only(design: dict) -> str | None:
+    """The note of a design sized while harmonic sources had no inputs (``hf.KNOWN_ONLY`` and their names)."""
+    parts = (p for r in design["rows"] for p in str(r.get("note") or "").split("; "))
+    return next((p for p in parts if p.startswith(hf.KNOWN_ONLY)), None)
+
+
 def harmonic_filter_export_note(run: Path, written: dict | None = None, missing: str | None = None) -> str | None:
     """The note of a run's bundles on its filter design. ``written`` is what the bundle step recorded under
     ``FILTER_STATUS_KEY`` (``{"branches", "record_sha256"}``), None for bundles from before the filter was
@@ -899,7 +905,7 @@ def harmonic_filter_export_note(run: Path, written: dict | None = None, missing:
     if written is not None and written.get("record_sha256") != design["record_sha256"]:
         return FILTER_EXPORT_STALE
     if design["state"] != "chosen":
-        return FILTER_NONE_EXPORTED.format(why=design["state"])
+        return FILTER_NONE_EXPORTED.format(why=filter_known_only(design) or design["state"])
     try:  # the set as the bundle steps read it; one that does not read is not known (GK A (61) P1)
         q = [b.q_mvar for b in hfe.chosen_branches(design["rows"], design["branches"])]
     except ContractError:

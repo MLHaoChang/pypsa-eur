@@ -1102,6 +1102,11 @@ def _unchanged_project(run_dir: Path):
     return load_solved_network(network_path)
 
 
+def _ups_names(spec: dict) -> set:
+    """The project elements that the campus description drafts as UPSs."""
+    return {u.get("pypsa_name") for u in (spec["campus"].get("units") or {}).values() if u.get("kind") == "ups"}
+
+
 def _screen_inputs(run_dir, profile, profile_dirs):
     """A prepared run's campus description, its project network (refused when
     it changed since the run was prepared) and the grid-code profile."""
@@ -1152,7 +1157,7 @@ def harmonics_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), l
     poc = str(pcc["bus"])
     sk = _pcc_sk_min(pcc)
     sk_source, typical = _sk_source(campus, n)
-    study = hm.harmonic_table(harmonic_units(n, poc), {poc: sk}, limits, law=law)
+    study = hm.harmonic_table(harmonic_units(n, poc, ups=_ups_names(campus)), {poc: sk}, limits, law=law)
     pocs = _with_background(run_dir, study.pocs, limits, law)
 
     limit_assumed = not cited or any(c["source"] != "code" for c in cited)
@@ -1383,7 +1388,7 @@ def tdd_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), law: st
     pcc = campus["campus"]["pcc"]
     poc = str(pcc["bus"])
     sk_source, typical = _sk_source(campus, n)
-    pocs = td.tdd_table(harmonic_units(n, poc), {poc: _pcc_sk_min(pcc)}, {poc: _rated_load_mva(build_campus(campus))},
+    pocs = td.tdd_table(harmonic_units(n, poc, ups=_ups_names(campus)), {poc: _pcc_sk_min(pcc)}, {poc: _rated_load_mva(build_campus(campus))},
                         {poc: float(pcc["vn_kv"])}, standard, law=law, basis=(td.STRICTER, td.I_L_NOTE))
     # Every row is assumed: I_L is the rated campus load, and the table values are not verified. The screen
     # has PoC rows only, so the unit level is empty.
@@ -1525,7 +1530,7 @@ def _filter_site(run_dir, profile, profile_dirs):
         else:
             buses.append((mv, int(hit[0]), float(net.bus.at[int(hit[0]), "vn_kv"]), z_tr))
     background = load_background(run_dir)
-    site = hf.Site(units=harmonic_units(n, poc), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
+    site = hf.Site(units=harmonic_units(n, poc, ups=_ups_names(spec)), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
                    basis=(td.STRICTER, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
                    background_pct=dict(background["orders_pct"]) if background else {})

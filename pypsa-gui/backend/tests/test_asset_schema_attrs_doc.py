@@ -117,3 +117,15 @@ def test_the_docs_stay_compact():
     # (short-circuit power, R/X ratios, rated MVA, harmonic source and spectrum; DGS-EXTRAS-1).
     # 5200 (owner EC10-DOCCAP, expert-catalogue 10): room for the load-flow inputs of Bus, Line and Transformer.
     assert len(attrs_doc()) < 5200
+
+
+def test_a_long_option_list_is_printed_once_and_the_others_name_that_class():
+    """E6-03: "harmonic_source=as Generator" must point to a line that prints every option."""
+    import re
+
+    lines = {line.split(":", 1)[0]: line for line in attrs_doc().split("\n")}
+    options = "harmonic_source=" + "|".join({f.key: f for f in fields_for("Load")}["harmonic_source"].options)
+    refs = {c: re.findall(r"(\w+)\*?=as (\w+)", line) for c, line in lines.items()}
+    assert {c for c, r in refs.items() if r} == {"Link", "Load", "StorageUnit"}
+    assert all(r == [("harmonic_source", "Generator")] for r in refs.values() if r)
+    assert options in lines["Generator"] and attrs_doc().count(options) == 1

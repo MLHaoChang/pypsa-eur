@@ -129,7 +129,7 @@ def test_an_even_order_is_judged_on_its_quarter_limit():
 def test_generation_equipment_takes_the_lowest_row_with_a_note():
     row = _one(sk=20.0 * 500, generation=[True])             # Isc/IL 500 would be 100-1000
     assert row["band"] == "<= 20" and row["tdd_limit_pct"] == 5.0
-    assert row["generation_units"] == ["U1"] and "generation equipment (U1)" in row["note"]
+    assert row["generation_units"] == ["U1"] and "site has generation: U1" in row["note"]
     assert _one(sk=20.0 * 500, generation=[math.nan])["band"] == "100-1000"
 
 

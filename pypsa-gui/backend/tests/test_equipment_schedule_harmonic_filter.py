@@ -162,6 +162,18 @@ def test_an_indicative_best_emits_no_row(tmp_path):
     assert rows == [] and not [a for a in assumptions if a["applies_to"] == "filter"]
 
 
+def test_a_filter_for_the_known_sources_only_is_one_row_without_a_price(tmp_path):
+    """E6-03: a harmonic source without inputs: nothing is sized for the total, and the row names it."""
+    site = _site(source="18-pulse", spectrum=None)
+    blank = dict.fromkeys(site.units.columns) | {"unit": "offices", "poc": site.poc}
+    site.units = pd.DataFrame([*site.units.to_dict("records"), blank])
+    d = hf.design(site)
+    assert d.chosen is None
+    (r,), assumptions = _filters(tmp_path, d)
+    assert r["source"] == "not sized" and r["governing"] == f"not sized: {hf.KNOWN_ONLY}offices"
+    assert not [a for a in assumptions if a["applies_to"] == "filter"]
+
+
 @pytest.mark.parametrize(
     "site, source, governing",
     [

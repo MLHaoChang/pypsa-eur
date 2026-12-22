@@ -857,7 +857,7 @@ def _harmonic_row(inp: _Inputs) -> dict:
     unit = "% THD" if by_thd else "% of nominal"
     part = {"thd_limit_pct": "THD", "harmonic_limits_pct": "Individual orders"}
     source = f"{_profile_title(inp)}: " + "; ".join(f"{part[c['key']]}: {c['clause']}" for c in cited)
-    units = harmonic_units(inp.n, "PoC") if inp.n is not None else None
+    units = harmonic_units(inp.n, "PoC", ups=_ups_names(inp.island_raw)) if inp.n is not None else None
     if units is None or units.empty:
         return _row(rid, req, rule=RULE_HARMONIC, limit=limit, unit=unit, source=source, project_value=None,
                     verdict="unknown", assumed=True,
@@ -948,6 +948,12 @@ def _poc_vn_kv(n) -> float | None:
     return min(pocs)[1] if pocs else None
 
 
+def _ups_names(island) -> set:
+    """The storage units the project's island data marks as UPSs."""
+    units = island.get("units") if isinstance(island, dict) else None
+    return {k for k, u in units.items() if isinstance(u, dict) and u.get("kind") == "ups"} if isinstance(units, dict) else set()
+
+
 def _tdd_row(inp: _Inputs) -> dict:
     """The current distortion the process units draw at the PoC (DC grid readiness 12 part 1,
     ``gridspine.static.current_tdd``): the single-PoC form of ``tdd_table``, every unit lumped at the PoC,
@@ -974,7 +980,7 @@ def _tdd_row(inp: _Inputs) -> dict:
                     note="The grid code names no current-distortion standard", section="assets",
                     target=unit_target)
     source = f"{_profile_title(inp)}: {cited[0]['clause']}"
-    units = harmonic_units(inp.n, "PoC") if inp.n is not None else None
+    units = harmonic_units(inp.n, "PoC", ups=_ups_names(inp.island_raw)) if inp.n is not None else None
     if units is None or units.empty:
         return _row(rid, req, rule=RULE_TDD, limit=None, unit=_TDD_UNIT, source=source, project_value=None,
                     verdict="unknown", assumed=True,
@@ -1060,7 +1066,7 @@ def _tdd_row(inp: _Inputs) -> dict:
     if linear:
         notes.append("Declared linear, so counted as no emission: " + ", ".join(map(str, linear)) + ".")
     if poc["generation_units"]:
-        notes.append("Limited to the lowest short-circuit ratio's row because of generation: "
+        notes.append(f"The limit is {limit:g} % because the site has generation: "
                      + ", ".join(map(str, poc["generation_units"])) + ".")
     notes.append(f"{_TDD_SK_NOTE}. {i_l_note}. Screening: above the limit, run a harmonic load-flow study.")
     verdict = {"pass": "pass", "fail": RULE_TDD["otherwise"]}.get(poc["verdict"], "unknown")

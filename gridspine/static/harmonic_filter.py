@@ -705,7 +705,7 @@ def design(site: Site) -> Design:
             if tdd_unknown
             else []
         )
-        + ([KNOWN_ONLY + ", ".join(partial)] if partial else [])
+        + ([KNOWN_ONLY + ", ".join(map(str, partial))] if partial and i_h else [])
     )
     if len({h for h, _ in triggers}) > MAX_BRANCHES:
         notes.append(f"branches on the lowest {MAX_BRANCHES} triggered orders only")

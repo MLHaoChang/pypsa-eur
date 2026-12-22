@@ -9,8 +9,10 @@ without its inputs stays "no input", which blocks a pass:
 * every Generator on an electrical bus, except the synchronous ones
   (``SYNCHRONOUS``); a carrier this module does not know is listed;
 * every Link that is a process unit (``eh_process``) or converts to or from an
-  AC bus (an electrolyser, a fuel cell, a DC converter), unless its carrier is
-  a synchronous machine's;
+  AC bus at any of its ports (an electrolyser, a fuel cell, a DC converter),
+  unless its carrier is a synchronous machine's. A Link between AC buses alone
+  is a transformer or a cable, unless its carrier says that it is a converter
+  (``CONVERTER_CARRIERS``);
 * and any of them that states a ``harmonic_source`` or ``harmonic_spectrum``.
 
 An element at or below ``P_TOL_MW`` is not built, and one that is switched off
@@ -31,6 +33,8 @@ ELECTRICAL_CARRIERS = AC_CARRIERS | {"dc"}
 
 COLUMNS = ("unit", "poc", "rated_mva", "harmonic_source", "harmonic_spectrum", "post_filter", "component",
            "generation")
+#: Carriers that make a Link between two AC buses a converter station.
+CONVERTER_CARRIERS = frozenset({"dc", "hvdc", "back-to-back", "back to back", "b2b"})
 _TABLES = (("Link", "links"), ("Load", "loads"), ("Generator", "generators"), ("StorageUnit", "storage_units"))
 
 #: How the stored screens pick their sources. A run that names another way, or none, is out of date.
@@ -61,10 +65,30 @@ def _built(n, component: str, df, name) -> bool:
     return not abs(_rating(df, name)) <= P_TOL_MW  # a rating that is no number counts as built
 
 
-def harmonic_units(n, poc: str, process_only: bool = False) -> pd.DataFrame:
+def _feeds_ac(n, component: str, df, name, ports, ac, ups) -> bool:
+    """Whether the element is generation equipment to the site's AC network. A
+    battery that cannot discharge is not; nor is a UPS (``ups``), which feeds
+    its own load and is a rectifier to the grid."""
+    if component == "Generator":
+        return _text(df.at[name, "carrier"]).lower() not in GRID_CARRIERS
+    if component == "StorageUnit":
+        limit = n.storage_units_t.p_max_pu
+        return name not in ups and (limit[name].max() if name in limit.columns else df.at[name, "p_max_pu"]) > 0
+    if component != "Link":
+        return False
+    if "bus0" in ac:  # it draws from the AC side, unless it can run backwards from another carrier
+        limit = n.links_t.p_min_pu
+        low = limit[name].min() if name in limit.columns else df.at[name, "p_min_pu"]
+        return bool(set(ports) - set(ac)) and low < 0
+    return any(df.at[name, "efficiency" + ("" if p == "bus1" else p[3:])] > 0 for p in ac)
+
+
+def harmonic_units(n, poc: str, process_only: bool = False, ups=()) -> pd.DataFrame:
     """The harmonic sources of a project network (``COLUMNS``), all lumped at
     ``poc``. ``component`` and ``unit`` together name one element.
-    ``generation``: it feeds an AC bus and is not the grid itself, so IEEE 519 holds it to its strictest row.
+    ``generation``: it feeds an AC bus and is neither the grid itself nor one of
+    ``ups`` (the storage units the island data knows as UPSs), so IEEE 519 holds
+    it to its strictest row.
     ``process_only``: the Links alone that are process units or state a source, for
     the screens whose inputs only those have."""
     bus_carrier = n.buses["carrier"].map(lambda c: _text(c).lower())
@@ -83,17 +107,18 @@ def harmonic_units(n, poc: str, process_only: bool = False) -> pd.DataFrame:
             stated = bool(_text(field("harmonic_source")) or _text(field("harmonic_spectrum")))
             carrier = _text(field("carrier")).lower()
             synchronous = carrier in SYNCHRONOUS
-            generation = component in ("Generator", "StorageUnit") and carrier not in GRID_CARRIERS
             if component == "Link":
-                ends = [on(df.at[name, "bus0"], AC_CARRIERS), on(df.at[name, "bus1"], AC_CARRIERS)]
-                converts = any(on(df.at[name, p], AC_CARRIERS) for p in ports) and not all(ends)
+                used = [p for p in ports if df.at[name, p] in bus_carrier.index]
+                ac = [p for p in used if on(df.at[name, p], AC_CARRIERS)]
+                converts = bool(ac) and (len(ac) < len(used) or carrier in CONVERTER_CARRIERS)
                 emits = _process(field("eh_process")) or (converts and not synchronous)
-                generation = ends == [False, True]
             else:
+                used = ac = ["bus"]
                 emits = on(df.at[name, "bus"], ELECTRICAL_CARRIERS) and not (component == "Generator" and synchronous)
             if process_only and not (component == "Link" and (stated or _process(field("eh_process")))):
                 continue
             if (stated or emits) and _built(n, component, df, name):
                 rows.append((name, poc, field("rated_mva"), field("harmonic_source"), field("harmonic_spectrum"),
-                             field("spectrum_post_filter"), component, generation))
+                             field("spectrum_post_filter"), component,
+                             _feeds_ac(n, component, df, name, used, ac, ups)))
     return pd.DataFrame(rows, columns=list(COLUMNS))

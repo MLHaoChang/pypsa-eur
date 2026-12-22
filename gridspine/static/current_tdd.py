@@ -18,8 +18,11 @@ order groups are half-open: 3 <= h < 11, 11 <= h < 17, 17 <= h < 23,
 23 <= h < 35 and 35 <= h <= 50. An even order is limited to 25 % of the odd
 limit of its group; order 2 takes the first group's.
 
-Generation equipment: IEEE 519 limits it to the lowest Isc/IL row whatever
-the actual ratio. A PCC with any unit flagged ``generation`` is judged on
+Generation equipment: IEEE 519-2014, Tables 2-4, note c, limits it to the
+lowest Isc/IL row whatever the actual ratio ("All power generation equipment is
+limited to these values of current distortion, regardless of actual Isc/IL", as
+published reproductions give it). The note names equipment, not generating
+plants, so it is applied to a mixed site too. A PCC with any unit flagged ``generation`` is judged on
 that row, and its note names the units.
 
 The caller passes S_sc and I_L. The campus study passes the PCC's minimum
@@ -253,8 +256,8 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
         j = _judge({h: 100.0 * v / i_l for h, v in i_h.items()}, band.odd, band.tdd)
         notes = [f"IEEE 519-2014 {table.name}, Isc/IL {ratio:.4g}, band {band.label}", *j.pop("notes"), *basis]
         if entry["generation"]:
-            notes.insert(1, "generation equipment (" + ", ".join(map(str, entry["generation"]))
-                         + ") is limited to the lowest Isc/IL row whatever the ratio")
+            notes.insert(1, f"limit {band.tdd:g} % because the site has generation: "
+                         + ", ".join(map(str, entry["generation"])) + " (the lowest Isc/IL row, whatever the ratio)")
         if entry["missing"]:
             if j["verdict"] != "fail":
                 j["verdict"] = "unknown"

@@ -170,3 +170,54 @@ def test_process_only_keeps_the_links_of_the_screens_that_read_links():
     n.add("Link", "mill", bus0="ac", bus1="mv", p_nom=5.0)
     _state(n, "links", "mill", eh_process=True)
     assert list(harmonic_units(n, "P", process_only=True)["unit"]) == ["mill"]
+
+
+@pytest.mark.parametrize("ups, limit", [((), 2.5), (("store",), 4.0)])
+def test_a_battery_is_generation_and_a_ups_of_the_same_size_is_not(ups, limit):
+    n = _net()
+    n.add("Load", "it", bus="ac", p_set=5.0)
+    n.add("StorageUnit", "store", bus="ac", p_nom=5.0)
+    _state(n, "loads", "it", rated_mva=5.0, harmonic_source="active-front-end")
+    _state(n, "storage_units", "store", rated_mva=5.0, harmonic_source="active-front-end")
+    units = harmonic_units(n, "P", ups=ups)
+    assert _keys(n) == [("Load", "it"), ("StorageUnit", "store")]  # its current counts either way
+    row = td.tdd_table(units, {"P": 200.0}, {"P": 5.0}, {"P": 110.0}, "ieee519-2014").iloc[0]
+    assert row["tdd_limit_pct"] == limit
+    assert ("limit 2.5 % because the site has generation: StorageUnit store" in row["note"]) is not bool(ups)
+
+
+def test_a_battery_that_cannot_discharge_is_no_generation():
+    n = _net()
+    n.set_snapshots([0, 1])
+    n.add("StorageUnit", "static", bus="ac", p_nom=5.0, p_max_pu=0.0)
+    n.add("StorageUnit", "hourly", bus="ac", p_nom=5.0, p_max_pu=[0.0, 0.0])
+    n.add("StorageUnit", "sometimes", bus="ac", p_nom=5.0, p_max_pu=[0.0, 1.0])
+    units = harmonic_units(n, "P")
+    assert len(units) == 3 and list(units.loc[units["generation"], "unit"]) == ["sometimes"]
+
+
+def test_every_port_of_a_link_counts():
+    n = _net()
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Bus", "blank", carrier="")
+    n.add("Link", "third port feeds", bus0="h2", bus1="heat", bus2="ac", efficiency=0.4, efficiency2=0.5, p_nom=5.0)
+    n.add("Link", "third port draws", bus0="h2", bus1="heat", bus2="ac", efficiency=0.4, efficiency2=-0.1, p_nom=5.0)
+    n.add("Link", "blank is ac", bus0="blank", bus1="mv", p_nom=5.0)
+    n.add("Link", "station", bus0="ac", bus1="mv", carrier="DC", p_nom=5.0)
+    n.add("Link", "battery link", bus0="ac", bus1="dc", p_min_pu=-1.0, p_nom=5.0)
+    n.add("Link", "rectifier", bus0="ac", bus1="dc", p_nom=5.0)
+    n.add("Link", "inverter", bus0="dc", bus1="ac", p_nom=5.0)
+    n.add("Link", "gas heater", bus0="h2", bus1="heat", p_nom=5.0)
+    units = harmonic_units(n, "P").set_index("unit")["generation"]
+    assert units.to_dict() == {"third port feeds": True, "third port draws": False, "station": False,
+                               "battery link": True, "rectifier": False, "inverter": True}
+
+
+def test_an_extendable_electrolyser_solved_to_nothing_is_not_listed():
+    n = _net()
+    n.add("Generator", "grid", bus="ac", carrier="grid", p_nom=10.0, marginal_cost=1.0)
+    n.add("Load", "it", bus="ac", p_set=5.0)
+    n.add("Link", "electrolyser", bus0="ac", bus1="h2", p_nom_extendable=True, capital_cost=10.0)
+    assert ("Link", "electrolyser") in _keys(n)
+    n.optimize(solver_name="highs")
+    assert _keys(n) == [("Load", "it")]
