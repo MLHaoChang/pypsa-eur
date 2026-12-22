@@ -48,3 +48,10 @@ A case that no rule touches keeps its key, as with `degradation` and `energizati
 8. Sizing (6)'s `sale` mark stays on the line, and its LCOE test stays green.
 
 **Shipped templates.** None has either contract, so all nine keep their figures. Measured before the merge.
+
+## Finance ruling (22 December), over the plan where they differ
+
+1. Floor and cap: build the exact form now, one amount per operating year, worked out hour by hour when the case is built (as `_price_co2`). Check: a wind contract, floor 50, cap 90, year 10: 11.92 m exact, 13.17 m if the whole line grows. The floor and cap are not indexed; say so.
+2. The market part of a premium contract stays under PPA; the row's label changes.
+3. `case_rules` is {rule: version}, shared with Sizing (6) (#3135). Mine: `contract_market_part`.
+4. Correction: "nothing new in the arithmetic" was wrong for staged cases. The market part grows from the template's year, export sales from the base year; with a second template in 2035 the line is −7.65 m and should be −8.45 m. Fixed for financial contracts and contracts for difference too, and they join the rule's condition.

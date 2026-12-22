@@ -61,3 +61,7 @@ The contract pays from its first year to first year + length − 1, within the c
 **Tests, red first.** The table in the finding, all four cells; the five rows above; 0 MW in 2027 and 40 MW in 2035 counts from 2035; plant of two stages in one contract; leased plant; retail; a single-stage case unchanged to the cent and with the same hash; a contract never paid always raises the message.
 
 **Shipped templates.** No staged template has a contract with a length, to be confirmed by the measured table.
+
+## Finance ruling (22 December), over the plan where they differ
+
+Approved for building after the owner's answer; the hand figures match. An indexed contract without a base year restarts its price each period (`indexed()`): count from the contract's first year, or refuse. A baseload contract pays nothing before its first year.

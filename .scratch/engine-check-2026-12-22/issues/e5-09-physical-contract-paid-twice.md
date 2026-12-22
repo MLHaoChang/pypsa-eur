@@ -54,3 +54,12 @@ Status: needs-triage
 **Stored cases.** A stored report with such a contract reads out of date through the rule `contract_paid_twice` (mechanism in E5-08's plan).
 
 **Risk.** A user with a sleeved or premium contract on an exporting plant gets no investment case until option 3 is built. The owner should know this before saying yes.
+
+## Finance ruling (22 December), over the plan where they differ
+
+New recommendation to the owner: option 3, with option 1 for what cannot be matched. This replaces the rule above.
+
+1. Per hour, when the case is built: take off min(settled contract MWh, export) × the export price, with its sign, on the contract's own line, so that it ends with the contract. Settled means after share and volume cap; contracts on one plant are summed.
+2. My count (share × export) was too low: 124 636 MWh against 128 506 by min(), of 158 119 contracted. The other 29 613 MWh did not leave in that hour (battery): such a case is refused.
+3. Baseload is out. Curtailed MWh are not paid. A note says that the dispatch follows the market.
+4. Test whoever receives the export revenue, and include export revenue items in the tariff.

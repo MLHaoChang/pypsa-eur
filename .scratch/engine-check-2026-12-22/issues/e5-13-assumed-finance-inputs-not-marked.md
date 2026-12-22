@@ -4,6 +4,7 @@
 # E5-13 · B · The results do not say that the discount rate and growth rates are assumed
 
 Status: needs-triage
+Taken by: value sources, PR 6a "Economics" (.scratch/value-sources/spec.md on claude/value-sources).
 
 The templates mark 14 finance inputs as assumed, each with its source: discount rate, cost of equity, growth rates, inflation, study length, tax pack, municipal rate, write-off classes, ageing, end value and others (`finance_assumed` in `solver_config.json`). The server returns these marks with the inputs (`routers/simulation.py:1198` `_assumed_state`). After that they are lost:
 

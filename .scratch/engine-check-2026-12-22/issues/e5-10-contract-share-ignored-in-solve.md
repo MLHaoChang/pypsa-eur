@@ -24,3 +24,10 @@
 **Shipped templates.** None has a contract that changes the dispatch.
 
 **Size.** With E5-08, about 500 lines including tests: one PR.
+
+## Finance ruling (22 December), over the plan where they differ
+
+1. Correction to the finding: the app's own bill also charges 438 000 EUR (`_committed_ppa`, `services/results/billing.py:307`). 219 000 is what the contract's terms give. Tests go through `settlement_lines`, not `settle`.
+2. `ppa_recipe_changed` does not block the investment case. An old solve with a share below 100 % must read out of date, and the case is not established on it.
+3. The recipe is checked where a contract record exists; today only the branch without a record looks.
+4. Note for the user: the part the contract does not cover is used free of charge.

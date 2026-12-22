@@ -61,3 +61,7 @@ The shipped templates close one or more years before operation, so their figures
 **Tests, red first.** The finding's case with the close on 1 January, 30 June and on 31 December of the year before: the same NPV, IRR, LCOE and payback. Lead time 0 against 1 with no price growth: the same figures. With debt; with a loss in the first tax year; the typed date still picks the tax pack. The SAM cases have one construction year and must not move.
 
 **Stored cases.** These cases read out of date through the rule `investment_year` (mechanism in E5-08's plan); all others keep their key.
+
+## Finance ruling (22 December), over the plan where they differ
+
+Approved for building after the owner's answer; 17 384 586 EUR confirmed by hand. Take the start year from the network. Include `study_chain/lifecycle_cost.py:752`. The lead-time rule applies only to cases with later stages.
