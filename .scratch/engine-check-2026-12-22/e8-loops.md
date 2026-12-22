@@ -110,7 +110,20 @@ Loops 1 to 3 are checked. Still open, in this order:
    - **Reactive dispatch:** E8-21, 4 of 120 random hours. It never passes an hour that fails.
    - **Taps and voltage control:** read, not run again. The suite already compares the taps with every position, for one and two groups, and tests the control loop on both grids and at its limits.
    - Not covered: several hours at once, cables and switchgear in the brute force, a job cancelled while it runs (there is a test for it in the suite).
-5. Chain feedback (`study_chain/feedback.py`, #3059): not started. It reads the sizing loop's `cost_eur`, so E8-01 reaches its cost comparison and its "cost fell" warning.
+5. Chain feedback (`study_chain/feedback.py` with `feedback_template.py`; the queue job is in open PR #3059):
+
+   | | |
+   |---|---|
+   | Each round | Planning (the sizing loop), then the reliability check, then the dispatch check |
+   | Moves between rounds | Sizing cuts, the firm floor, a derate per generator; each only tightens, with its source |
+   | Stop | Planning converged, both checks ran, judged something, passed, and nothing tightened |
+   | Limit | 4 rounds (8 at most) and an optional time budget; ends "not converged" and names what still moved |
+   | Ends shown | converged, not converged, failed, stopped, interrupted, budget ended, inputs changed or not checked |
+
+   - **Right answer:** E8-25, the reliability check judges the saved grid size.
+   - **Cost:** reads the sizing loop's `cost_eur`, so E8-01 reaches the comparison between rounds.
+   - **Stops:** read in the code and in its tests; every end has its own word and none reads as a pass. A derate has no tolerance, so rounding noise could keep the loop moving; it would then end "not converged", never "converged".
+   - Not covered: a run through the queue (#3059), the staged template.
 6. Numerical iterations and debt sculpting: not started.
 7. Loops after each other on one project: not started.
 
