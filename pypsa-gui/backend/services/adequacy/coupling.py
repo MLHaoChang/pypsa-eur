@@ -3,8 +3,8 @@ The adequacy-coupled planning loop — the controller (spec §2, plan §1).
 
 Realises the Phase-6 decision record's candidate (i): **solve the LP under an
 energy cap → run the sequential MC on the PLAN it produced → retune the cap →
-re-solve**, until the plan meets the user's target on the MC's own LOLE rather
-than on the LP proxy's shed energy. The two numbers are not the same standard:
+re-solve**, for the loosest cap whose plan meets the user's target on the MC's
+own LOLE rather than on the LP proxy's shed energy. The two numbers are not the same standard:
 the LP has perfect foresight over storage and no outages at all, so a plan that
 sheds exactly its cap in the LP can lose load for tens of hours in the MC.
 
@@ -15,10 +15,10 @@ callables it is handed:
 * ``solve_at(eps) -> SolveResult`` — one capacity-expansion solve at that cap,
   read out exactly as ``run_frontier_sweep`` reads its points
   (``status``/``condition``/``cost_eur``/``ens_mwh``/``cap_mwh``/``binding``/
-  ``report``). Solve failures arrive as a status, never as an exception. It may
-  carry an OPTIONAL ``solved_value(eps)`` attribute saying what it would
-  actually solve at a coordinate — see ``_would_re_solve``; a caller whose
-  lever clamps offers it and saves the solve that a clamped midpoint wastes.
+  ``report``). Solve failures arrive as a status, never as an exception. Two
+  optional extras: a result may state ``same_plan_to``, the strictest value its
+  plan still satisfies, and the callable may carry ``without_presolve(eps)``,
+  the same solve with the solver's presolve off (see below).
 * ``evaluate() -> (plan_hash, metrics)`` — one sequential-MC evaluation of the
   network as the last solve left it, plus a hash of exactly what that MC read.
 
@@ -43,24 +43,42 @@ spends four or five full solves walking through a region where the plan does
 not change at all. ``0.5 · eps · achieved/cap`` crosses that region in one
 step and costs nothing when the cap is binding (the ÷4 still floors it).
 
-WHY INFEASIBILITY STOPS BUT A TIME LIMIT DOES NOT (plan [S1]). The ε-feasible
-sets are nested — F(ε′) ⊆ F(ε) for ε′ < ε — so the FIRST infeasible ε proves
-every tighter one infeasible. A time-limit, numerical or validation failure is
-not monotone in ε and proves nothing; conflating the two turns "the solver ran
-out of time" into "no plan meets this standard", which are the same words for
-opposite user actions.
+THE SEARCH. Every value tried is a pass, a miss, infeasible, or unfinished,
+and the answer lies between two of them: a tight end (the loosest pass, or
+while nothing passed the tightest infeasible or unfinished value) and a loose
+end (the nearest value above it that is no pass). While no miss has a tight
+end the cap is tightened, down to ``tightest``. Without a loose end the
+``loosest`` value is solved, which says whether any standard is needed at all.
+Between the two ends the search halves the log-distance and stops when they are
+within ``SEARCH_TOLERANCE`` of each other. Both ends are kept whatever order
+the values came in, so neither side of the answer is left untried in silence.
+A miss counts down to its edge, the strictest value the same plan satisfies:
+nothing between the two is untried.
 
-TERMINATION IS TOTAL, and by construction rather than by argument: **no
-iteration of either loop performs more than one ``solve_at`` call — the one
-body that performs none leaves the loop on the spot (the clamped-midpoint stop
-in the refinement bracket) — and neither loop body is entered unless
-``solves_used < budget``**, so the whole run makes at most
-``budget ≤ MAX_LOOP_SOLVES`` solves and then stops. Nothing else is
-load-bearing — but two further monotonicities keep the run from wasting that
-budget: the tightening step is strictly decreasing (``eps_next ≤ eps/4``) until
-it reaches ``EPS_FLOOR_PERMYRIAD``, at which point a miss is final; and the
-refinement bracket shrinks geometrically in log-ε and stops outright when the
-midpoint reproduces the met endpoint's plan.
+WHAT EACH ENDING PROVES. The ε-feasible sets are nested — F(ε′) ⊆ F(ε) for
+ε′ < ε — so an infeasible ε proves every tighter one infeasible. A time limit
+or a numerical or validation failure is not monotone in ε and proves nothing;
+conflating the two turns "the solver ran out of time" into "no plan meets this
+standard", which are the same words for opposite user actions. ``unreachable``
+therefore needs a proof from solved values:
+
+* ``tightest_missed``: the tightest allowed value was solved and misses;
+* ``bracket_closed``: a miss and an infeasible value with nothing left between;
+* ``none_feasible``: the loosest value is infeasible too, so the standard is
+  not what stops the plan.
+
+When the LOLE range of the last miss still reaches the target, more draws may
+turn it: the proof reads ``undecided`` and the status ``budget_exhausted``.
+
+"INFEASIBLE OR UNBOUNDED" is no answer: a solver's presolve can stop there
+without knowing which. The same value is solved once more through
+``without_presolve``; that second solve is a row of its own
+(``presolve_off``), counts in the budget, and alone judges the value.
+
+TERMINATION IS TOTAL: every pass of the loop solves at least once and none
+starts unless ``solves_used < budget``, so the run makes at most
+``budget ≤ MAX_LOOP_SOLVES`` solves, plus the one at ``start`` when the caller
+gives one.
 
 TWO ADJUDICATIONS, recorded because the master ratifies or reworks them.
 
@@ -78,13 +96,9 @@ TWO ADJUDICATIONS, recorded because the master ratifies or reworks them.
 2. **``budget_exhausted`` means "no answer", not "no refinement".** The spec
    says an exhausted budget reports ``budget_exhausted`` with the best
    verified met iterate as ``final``; the refinement rule separately lists
-   "budget spent" as a normal refinement stop. They collide, because with a
-   well-behaved LP the hash-equality stop provably cannot fire — a looser cap
-   yields the same plan only when that plan is the UNCONSTRAINED optimum, and
-   then the looser miss endpoint would have met too — so refinement runs to
-   the budget on essentially every real network. Reporting ``budget_exhausted``
-   for a run that VERIFIED a met plan would therefore label almost every
-   successful study a failure. So: a verified met iterate makes the verdict
+   "budget spent" as a normal refinement stop. Reporting ``budget_exhausted``
+   for a run that VERIFIED a met plan would label a successful study a
+   failure. So: a verified met iterate makes the verdict
    ``met`` (with ``final`` un-refined but valid — plan [S5]/[N8]: a broken
    bracket degrades optimality, never validity), and ``budget_exhausted`` is
    kept for the run that never met, where ``final`` is None.
@@ -125,7 +139,7 @@ LOOP_STATUSES = frozenset({"met", "not_confident", "budget_exhausted",
 # A HARD BACKSTOP ONLY. `_wrap_with_ens_cap` reads `permyriad <= 0` as NO
 # TARGET and returns the loosest plan, so a step that reaches 0 would leave the
 # loop holding the UNCONSTRAINED plan while believing it produced the tightest
-# one (plan [S3]). The real stopping floor is the energy one below.
+# one (plan [S3]).
 EPS_FLOOR_PERMYRIAD = 0.01
 
 # The search stops once the two values around the answer are this close (the
@@ -179,8 +193,10 @@ def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
         return None
     failed = unfinished(rows)
     if end == "no_result":
+        # A value solved twice is one value.
+        tried = len(rows) - sum(bool(r.get("presolve_off")) for r in rows)
         lead = (f"No solve in this search gave a plan to check ({len(failed)} of "
-                f"{len(rows)} did not finish)")
+                f"{tried} did not finish)")
     else:
         lead = (f"The search stopped after {len(rows)} of {max_solves} solves without an "
                 f"answer, because {len(failed)} of them did not finish")
@@ -315,7 +331,10 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     Drive the cap until the PLAN meets ``target_lole_h`` on the MC's LOLE.
 
     Returns ``{"status", "iterations", "final", "nearest", "confident",
-    "eps_star", "solves_used"}`` — the shapes the route serialises verbatim (spec §2).
+    "eps_star", "solves_used", "start", "proof", "bracket"}`` — the shapes the route
+    serialises verbatim (spec §2). ``start`` is the row solved first, outside the budget,
+    when the caller gives a ``start`` value; ``bracket`` holds the two values the answer
+    lies between and what each turned out to be.
     ``status`` is one of ``met`` / ``not_confident`` / ``unreachable`` /
     ``budget_exhausted`` / ``aborted`` / ``failed``; ``final`` is the CHEAPEST
     VERIFIED met iterate (``lole_verdict`` pass, adequacy loops 04),

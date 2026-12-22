@@ -37,10 +37,15 @@ Start row "Start: your own margin" / "Start: no margin", counted in the number o
 - `test_time_limited_solves.py`: three controller tests give the outcome by the value asked for, assertions kept except solve counts.
 - `test_adequacy_search.py`: "never unreachable with a failed solve" became two tests (A12).
 
+- `test_run_profile_microgrid.py::test_the_hand_off_run_on_each_template`: the loop's solves 1 to 2 (the stated cap, then no cap at all), `standard_needed` is False, and the envelope's sum 5 to 6.
+- `MarginLoopPanel.test.tsx`: the number of solves counts the start (5, was "4 + 1 probe solve"); the not-run text says up to 9 solves.
+
+## Built since (gate, panels, words)
+
+- `run_gates`: an `unreachable` record without `search_version` is "unproven", not evaluated, run it again; an old `met` keeps its pass with a note; `granted < wanted` still wins (A9). The gate's copies hold no rows, so A3's exception for rows never applies there: tell the gatekeeper.
+- A start that only its second solve settled counts as "no margin needed" too (`margin_loop_runner`, `res["final"]["binding"]`).
+- Panels: start row, note for a value solved again, one number of solves, the intro and restore texts. Pictures in `shots/`, made from real records (the unclear answer in `cap-again` is set by hand, its second solve is real).
+
 ## Still to do
 
-1. A route test per loop for A13 (`unclear` then clear, then still unclear) and one unit test of `without_presolve`; the margin runner's "undecided" text.
-2. `run_gates` (`LOOP_FIELDS`: `search_version`, `standard_needed`, `proof`, `start`) and the other readers (A3, A8, A9): `run_evidence`, `assistant_activity`, `study_chain/feedback.py`, `harness/activity_history.py`, `eh_study`, `engine_applied` (nothing is held when no standard is needed).
-3. Panels and `simulation.ts`: the start row, the two notes, the new fields.
-4. Module docstring of `coupling.py` (old rule, `solved_value`, hash stop, energy floor), and the comments in `margin_loop_runner.py` that name them.
-5. Release note, mutants, mp-code-review, prepush, PR.
+Mutants, the affected suites, mp-code-review, prepush, PR body; then reviews. PR 1 goes first.

@@ -679,6 +679,30 @@ describe('LoopPanel iteration table', () => {
     expect(screen.getByTestId('loop-iter-1').textContent).toMatch(/plateau/i)
   })
 
+  it('says why a cap was solved a second time, and "presolve" only in the tooltip', async () => {
+    const unclear = iterate(25, { solve_status: 'warning', condition: 'infeasible_or_unbounded',
+      cost_eur: null, binding: null, mc: null })
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(
+      { ...MET, iterations: [unclear, iterate(25, { presolve_off: true })] })
+    await openPanel()
+    expect((await screen.findByTestId('loop-iter-0')).textContent)
+      .toContain('no result: infeasible or unbounded, solved again below')
+    const second = screen.getByTestId('loop-iter-1')
+    expect(second.textContent).toContain('Solved again, because the first answer did not say whether a plan exists')
+    expect(second.textContent).not.toMatch(/presolve/)
+    expect(second.querySelector('[title*="presolve"]')).not.toBeNull()
+  })
+
+  it('names no setting to apply when no energy cap is needed', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(
+      { ...MET, standard_needed: false, eps_star: null, verdict: 'No energy cap is needed: …' })
+    await openPanel()
+    const copy = (await screen.findByTestId('loop-restore-explain')).textContent ?? ''
+    expect(copy).toContain('The plan needs no new setting.')
+    expect(copy).not.toContain('To keep that plan, set')
+    expect(screen.queryByTestId('loop-eps-star')).toBeNull()
+  })
+
   // ★ Bite: render `±` in the MC-LOLE column (same variant as the pure test
   // above, checked at the rendered surface).
   it('never renders ± in the MC-LOLE column', async () => {

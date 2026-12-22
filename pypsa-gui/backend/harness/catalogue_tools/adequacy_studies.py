@@ -135,8 +135,9 @@ TOOLS = [
     _t(
         "run_coupling_loop",
         "Start the reliability-targeted planning loop on the ENERGY lever: "
-        "solve at an ENS cap, measure LOLE by Monte Carlo, adjust the cap, "
-        "repeat until the plan meets `target_lole_h`. `target_lole_h` is "
+        "solve at an ENS cap, measure LOLE by Monte Carlo, and search for the "
+        "loosest cap whose plan meets `target_lole_h`; `standard_needed` "
+        "false means the plan without a cap already does. `target_lole_h` is "
         "HORIZON-basis hours, NOT h/yr — convert first on a multi-year "
         "horizon and state the basis when reporting. Omit `target_lole_h` / "
         "`draws` to use the project's reliability goal; the result's "
@@ -160,12 +161,13 @@ TOOLS = [
     _t(
         "run_margin_loop",
         "Start the reliability-targeted planning loop on the FIRM-CAPACITY "
-        "lever: raise the planning reserve margin until the plan meets "
+        "lever: search for the lowest planning reserve margin whose plan meets "
         "`target_lole_h` (horizon-basis hours, as run_coupling_loop; omit it "
         "and `draws` to use the project's reliability goal, named in "
         "`goal_sources`). There "
-        "is deliberately NO starting-margin parameter — the start is measured "
-        "by a probing solve. Many solves, returns {status:'running'} — poll "
+        "is deliberately NO starting-margin parameter — the loop starts at the "
+        "project's own margin, or at none (`standard_needed` false means that "
+        "plan already meets the goal). Many solves, returns {status:'running'} — poll "
         "get_adequacy_results('margin_loop'). 409 while another study or a "
         "foreground solve is running. Safety: execution.",
         {

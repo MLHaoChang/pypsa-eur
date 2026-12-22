@@ -76,8 +76,8 @@ PROBE_MARGIN = 1e-4
 
 
 class MarginLoopRequest(_BaseModel):
-    # No `m0`: the starting margin is not a user parameter but a MEASUREMENT
-    # (§2.3, the probing solve). A user-supplied start would be the one number
+    # No `m0`: the search starts at the project's own margin, or without one,
+    # and measures its next step there (§2.3). A user-supplied start would be the one number
     # in this request that can silently make the study worthless — too small
     # and the search walks through a region where the plan does not change,
     # too large and it overshoots the bracket entirely.
@@ -107,7 +107,7 @@ def start_margin_loop(
     all, and the lever that buys firm capacity the LP sees no deterministic
     reason to build is the margin.
 
-    ASYNCHRONOUS BY CONSTRUCTION: one probing solve plus up to ``max_solves``
+    ASYNCHRONOUS BY CONSTRUCTION: one starting solve plus up to ``max_solves``
     full capacity expansions with an MC evaluation each, plus the closing
     restore.
 
@@ -209,8 +209,8 @@ def start_margin_loop(
             422,
             f"max_solves must be between 1 and {MAX_LOOP_SOLVES} (got "
             f"{max_solves}) — each solve is a full capacity expansion, so the "
-            "budget is the wall-clock promise this request makes (the probing "
-            "solve of the informed step is one more, outside it)")
+            "budget is the wall-clock promise this request makes (the starting "
+            "solve is one more, outside it)")
 
     restore = getattr(body, "restore", None) or "base"
     if restore not in ("base", "final"):
@@ -664,7 +664,7 @@ def start_margin_loop(
         "bracket": None,
         "resolution_floor_h": floor_h,
         "solves_used": 0,
-        # The probing solve of §2.3 is OUTSIDE the controller's budget, so it
+        # The starting solve of §2.3 is OUTSIDE the controller's budget, so it
         # is reported separately rather than folded into `solves_used`: the
         # budget is a promise about the search, and a user timing the run
         # should be able to account for every solve it made.
@@ -915,7 +915,7 @@ def start_margin_loop(
             # At the smallest margin a plan that does not bind is the plan
             # without a margin; one that binds is not.
             unneeded = (status == "met" and own_margin is None and x_star == x_start
-                        and start_row["binding"] == "voll")
+                        and res["final"]["binding"] == "voll")
             if unneeded:
                 m_star = None
             try:

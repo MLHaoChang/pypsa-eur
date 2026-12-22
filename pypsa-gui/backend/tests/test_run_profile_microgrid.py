@@ -1859,7 +1859,9 @@ def test_the_hand_off_run_on_each_template(
     loop = lole["facts"][0]["loop"]
     years = float(horizon_years(_live().network))
     assert years == pytest.approx(1.0 if template == "eh_microgrid" else 18.0)
-    assert (loop["status"], loop["error"], loop["solves_used"]) == ("met", None, 1)
+    assert (loop["status"], loop["error"], loop["solves_used"]) == ("met", None, 2)
+    # The goal is met without a cap: the loop solves the stated cap, then none.
+    assert loop["standard_needed"] is False
     assert loop["target_lole_h"] == pytest.approx(2.0 * years)
     assert loop["basis"] == (
         "hours_per_year" if template == "eh_microgrid" else "hours_per_horizon"
@@ -1923,7 +1925,7 @@ def test_the_hand_off_run_on_each_template(
     assert len(queued) == 1
     passed = 1 + rows["eh_study"][1] + rows["mg_island"][1]
     assert passed <= run_profiles.mg_pass_solves(k) == 5
-    assert run_envelope.solves_used(envelope) == passed + looped == 5 + closing
+    assert run_envelope.solves_used(envelope) == passed + looped == 6 + closing
     assert envelope["budget"]["solves"] == run_profiles.mg_budget(k) == 19
 
 
@@ -1944,3 +1946,61 @@ def test_a_not_confident_lole_loop_is_not_evaluated_and_never_met(tmp_path):
     assert "never counts as met" in result["reason"]
     assert "about 1200 draws would settle it" in result["reason"]
     assert not run_gates.converged({"status": "not_confident"})
+
+
+def _read_loop(tmp_path, status, granted=None, **fields):
+    path, lole, capped = _capped_lole(tmp_path)
+    task = json.loads(path.read_text())
+    step = _looped(lole, capped if granted is None else granted, status=status)
+    step["result"]["loop"].update(fields)
+    task["steps"].append(step)
+    [result] = run_gates.evaluate([lole], run_gates.Env(task, None, None, None))
+    return result
+
+
+def test_an_unreachable_goal_from_before_both_sides_were_searched_is_not_evaluated(
+    tmp_path,
+):
+    """Reliability search loops (A3): that search could miss a plan on the side it
+    did not try, so its `unreachable` proves nothing."""
+    result = _read_loop(tmp_path, "unreachable")
+    assert result["verdict"] == "not_evaluated"
+    assert result["facts"][0]["value"] == run_gates.LOOP_UNPROVEN == "unproven"
+    assert "run it again" in result["reason"]
+
+
+def test_an_unreachable_goal_from_todays_search_fails_with_its_proof(tmp_path):
+    result = _read_loop(
+        tmp_path, "unreachable", search_version=2, proof="tightest_missed"
+    )
+    assert result["verdict"] == "fail"
+    loop = result["facts"][0]["loop"]
+    assert (loop["search_version"], loop["proof"]) == (2, "tightest_missed")
+
+
+def test_an_old_met_loop_stays_met_and_says_a_cheaper_setting_may_exist(tmp_path):
+    old = _read_loop(tmp_path, "met")
+    assert old["verdict"] == "pass"
+    assert "a cheaper setting may also meet the goal" in old["note"]
+
+
+def test_a_met_loop_that_needed_no_standard_passes_and_says_so(tmp_path):
+    result = _read_loop(
+        tmp_path, "met", search_version=2, standard_needed=False, eps_star=None
+    )
+    assert result["verdict"] == "pass"
+    assert result["facts"][0]["loop"]["standard_needed"] is False
+    assert "note" not in result
+
+
+@pytest.mark.parametrize("version", [None, 2])
+def test_the_envelopes_cap_is_still_what_ended_a_loop_it_cut_short(tmp_path, version):
+    """A9: old record or new, the cap wins over the loop's own words."""
+    fields = {} if version is None else {"search_version": 2, "proof": "undecided"}
+    result = _read_loop(tmp_path, "budget_exhausted", **fields)
+    assert result["facts"][0]["value"] == run_gates.LOOP_BUDGET_SPENT
+
+
+@pytest.mark.parametrize("status", ["budget_exhausted", "aborted", "failed"])
+def test_an_old_loop_that_ended_any_other_way_reads_as_before(tmp_path, status):
+    assert _read_loop(tmp_path, status, granted=3)["verdict"] == "fail"

@@ -215,3 +215,101 @@ def test_an_own_margin_no_fleet_reaches_is_named_as_the_cause(loop):
     out = loop(_firm_network(), MARGIN, target_lole_h=10.0, config={"reserve_margin": 3.0})
     assert (out["status"], out["proof"]) == ("unreachable", "none_feasible"), out["verdict"]
     assert "Your own reserve margin, 300.0%, is above" in out["verdict"], out["verdict"]
+
+
+def test_a_largest_margin_the_draws_do_not_settle_is_not_decided(loop):
+    """The ceiling's plan misses, but its range reaches the goal."""
+    network = _network(firm=(70.0, 70.0), candidates=1)
+    top = loop(network, MARGIN, target_lole_h=0.0006)
+    miss = max(top["iterations"], key=lambda r: r["lever_value"])["mc"]["lole_hours"]
+    out = loop(network, MARGIN, target_lole_h=0.97 * miss)
+    assert (out["status"], out["proof"], out["unsolved"]) == (
+        "budget_exhausted", "undecided", "not_decided"), out["verdict"]
+    assert out["verdict"].startswith("The search ended at a margin of ")
+    assert "More draws would decide it; more solves would not." in out["verdict"]
+
+
+# ── a solve that does not say whether a plan exists (A13) ───────────────────
+
+@pytest.fixture
+def unclear(monkeypatch):
+    """Every solve with presolve on ends `infeasible_or_unbounded`; the solve
+    without it is real, or as unclear as the first."""
+    from services.adequacy import sweep
+
+    real = sweep._solve_once
+
+    def install(*, settled=True) -> list:
+        asked = []
+
+        def solve(cfg, n, lock, log_queue, sink):
+            off = (cfg.solver_options or {}).get("presolve") == "off"
+            asked.append((off, cfg.presolve_enabled, (cfg.solver_options or {}).get("time_limit")))
+            if off and settled:
+                return real(cfg, n, lock, log_queue, sink)
+            sink.update(_status="warning", _condition="infeasible_or_unbounded")
+
+        monkeypatch.setattr(sweep, "_solve_once", solve)
+        return asked
+    return install
+
+
+LIMIT = {"solver_options": {"time_limit": 60.0}}
+
+
+def test_an_unclear_cap_is_solved_again_and_the_second_answer_counts(loop, unclear):
+    asked = unclear()
+    out = loop(_network(**CHEAP), COUPLING, target_lole_h=10.0, config=LIMIT)
+    assert (out["status"], out["standard_needed"]) == ("met", False), out["verdict"]
+    rows = out["iterations"]
+    assert [bool(r.get("presolve_off")) for r in rows] == [False, True] * (len(rows) // 2)
+    assert all(a["eps_permyriad"] == b["eps_permyriad"] for a, b in zip(rows[::2], rows[1::2]))
+    assert out["solves_used"] == len(rows) == len(asked)
+    # The second solve keeps the time limit.
+    assert asked[:2] == [(False, True, 60.0), (True, False, 60.0)]
+
+
+def test_no_margin_is_needed_when_only_the_second_solve_of_the_start_said_so(loop, unclear, client):
+    unclear()
+    out = loop(_firm_network(), MARGIN, target_lole_h=10.0, restore="final")
+    assert (out["status"], out["lever_star"], out["standard_needed"]) == ("met", None, False), out["verdict"]
+    assert out["start"]["condition"] == "infeasible_or_unbounded"
+    assert [(r["lever_value"], r["presolve_off"]) for r in out["iterations"]] == [(0.0, True)]
+    assert (out["probe_solves"], out["solves_used"]) == (1, 1)
+    assert out["final"] == out["iterations"][0]
+    assert "no reserve margin is needed" in out["verdict"].lower()
+    assert client.get("/api/simulation/solver_config").json()["reserve_margin"] is None
+
+
+@pytest.mark.parametrize("url", [COUPLING, MARGIN])
+def test_a_search_that_stays_unclear_never_says_no_plan_exists(loop, unclear, url):
+    asked = unclear(settled=False)
+    out = loop(_firm_network(), url, target_lole_h=10.0, max_solves=4)
+    assert (out["status"], out["proof"], out["unsolved"]) == ("budget_exhausted", None, "no_result"), out["verdict"]
+    assert len(asked) == out["solves_used"] + out.get("probe_solves", 0)
+    values = sum(not r.get("presolve_off") for r in [*filter(None, [out.get("start")]), *out["iterations"]])
+    assert f"({values} of {values} did not finish)" in out["verdict"]
+    assert "no feasible plan" not in out["verdict"].lower()
+    assert "no plan" not in out["verdict"].lower()
+
+
+@pytest.mark.parametrize("solver, options, enabled, off", [
+    ("highs", {}, True, {"presolve": "off"}),
+    ("HiGHS", {"presolve": "choose", "time_limit": 5}, True, {"presolve": "off", "time_limit": 5}),
+    ("gurobi", {"TimeLimit": 5}, True, {"Presolve": 0, "TimeLimit": 5}),
+    ("highs", {"presolve": "off"}, True, None),
+    ("highs", {}, False, None),
+    ("highs", {"presolve": "on"}, False, {"presolve": "off"}),
+    ("cbc", {}, True, None),
+])
+def test_the_second_solve_turns_presolve_off_and_keeps_every_other_option(solver, options, enabled, off):
+    from services.solver_service import SolverConfig
+    from services.solver.assumptions import without_presolve
+
+    config = SolverConfig(solver_name=solver, solver_options=options, presolve_enabled=enabled, voll=5.0)
+    second = without_presolve(config)
+    if off is None:
+        assert second is None
+        return
+    assert (second.solver_options, second.presolve_enabled, second.voll) == (off, False, 5.0)
+    assert config.solver_options == options and config.presolve_enabled is enabled

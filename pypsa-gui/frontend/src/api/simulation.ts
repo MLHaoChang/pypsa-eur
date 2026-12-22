@@ -482,6 +482,9 @@ export interface CouplingIteration {
   binding: string | null
   /** true when the plan hash repeated and the metrics were REUSED, not sampled. */
   plateau: boolean
+  /** Present when the same value was solved a second time without presolve,
+   *  because the first solve did not say whether a plan exists. */
+  presolve_off?: boolean
   /** null when the iterate was never evaluated (failed / infeasible solve). */
   mc: CouplingMcBlock | null
 }
@@ -491,6 +494,8 @@ export type CouplingLoopStatus =
 
 /** `budget_exhausted` only: solves that did not finish ended the search (E8-10). */
 export type LoopUnsolved = 'no_result' | 'not_decided' | null
+
+export type LoopProof = 'tightest_missed' | 'bracket_closed' | 'none_feasible' | 'undecided' | null
 
 export interface CouplingLoopPayload {
   study: 'coupling_loop'
@@ -519,6 +524,12 @@ export interface CouplingLoopPayload {
   /** 95% CI upper bound cleared the target. Reported, never iterated for. */
   confident: boolean
   eps_star: number | null
+  /** Which search ran; missing on a record from before both sides were tried. */
+  search_version?: number
+  /** false when the plan without this standard already meets the goal. */
+  standard_needed?: false | null
+  /** What a verdict without a plan rests on (`services/adequacy/coupling.py`). */
+  proof?: LoopProof
   /** Smallest NONZERO LOLE these draws can resolve; null when unknowable. */
   resolution_floor_h: number | null
   solves_used: number
@@ -586,14 +597,14 @@ export interface MarginIteration {
   /** null on every non-solved iterate — an infeasible solve has no cost. */
   cost_eur: number | null
   ens_mwh: number | null
-  /** ALWAYS null for this lever (spec §2.2): the margin has no energy cap,
-   *  and the route returns `cap_mwh=None` deliberately so the controller's
-   *  ENERGY_FLOOR test stays a genuine no-op instead of ending every run
-   *  `unreachable` after one solve. */
+  /** ALWAYS null for this lever (spec §2.2): the margin has no energy cap. */
   cap_mwh: number | null
   binding: string | null
   /** true when the plan hash repeated and the metrics were REUSED. */
   plateau: boolean
+  /** Present when the same value was solved a second time without presolve,
+   *  because the first solve did not say whether a plan exists. */
+  presolve_off?: boolean
   /** null when the iterate was never evaluated (failed / refused solve). */
   mc: CouplingMcBlock | null
 }
@@ -620,8 +631,8 @@ export interface MarginLoopPayload {
   horizon_years?: number | null
   draws: number
   seed: number
-  /** The margin the search STARTED from — measured by the probing solve
-   *  (spec §2.3), never a user parameter. Null until the probe lands. */
+  /** The first margin tried after the start, just past the one the starting
+   *  plan already holds. Null until the start has missed the goal. */
   margin0: number | null
   /** The smallest margin at which the incumbent plan is already tight. */
   margin_tight: number | null
@@ -646,12 +657,19 @@ export interface MarginLoopPayload {
   confident: boolean
   /** The CERTIFIED MARGIN (a fraction), not `x` and not a cap. */
   lever_star: number | null
+  /** Which search ran; missing on a record from before both sides were tried. */
+  search_version?: number
+  /** false when the plan without this standard already meets the goal. */
+  standard_needed?: false | null
+  /** What a verdict without a plan rests on (`services/adequacy/coupling.py`). */
+  proof?: LoopProof
   resolution_floor_h: number | null
   solves_used: number
-  /** The probing solve is OUTSIDE the controller's budget (amendment
-   *  v1.1(5)): folding it into `solves_used` would break the budget's
-   *  meaning, hiding it would misreport the wall-clock. */
+  /** The starting solve, which `solves_used` (the search's budget) leaves out. */
   probe_solves: number
+  /** Its row: the plan at the user's own margin, or without one (`lever_value`
+   *  0). Null until it lands; missing on an older record. */
+  start?: MarginIteration | null
   /** REBOUND by the worker between iterates — the list GROWS mid-run. */
   iterations: MarginIteration[]
   final: MarginIteration | null

@@ -263,6 +263,9 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
                "event_h", "settle_draws", "settle_reason",
+               # Reliability search loops: which search judged it, what an
+               # `unreachable` rests on, and False when no standard was needed.
+               "search_version", "proof", "bracket", "standard_needed",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes")
 
@@ -281,6 +284,19 @@ def _firm_import_words(loop):
 # Read as not evaluated with words, like the budget cut: never met, never a
 # pass.
 LOOP_NOT_CONFIDENT = "not_confident"
+
+# A loop recorded before the search tried both sides of the answer has no
+# `search_version`. Its `unreachable` may have missed a plan on the side it did
+# not try, so it is no evidence; its `met` stands, at a setting that may be
+# dearer than needed.
+LOOP_UNPROVEN = "unproven"
+LOOP_UNPROVEN_WORDS = ("the engine loop ran with an earlier search that did not try every side of the answer, so "
+                       "\"no plan meets the goal\" is not proven and the rule is not evaluated; run it again")
+
+
+def _old_met_words(loop):
+    return ("" if loop.get("search_version") or not converged(loop) else
+            "an earlier search found this setting, so a cheaper setting may also meet the goal")
 
 
 def _not_confident_words(loop):
@@ -341,6 +357,8 @@ def _loop_converged(env, rule):
             return NoEvidence(LOOP_BUDGET_SPENT, _capped_words(granted, wanted))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
+    if loop.get("status") == "unreachable" and not loop.get("search_version"):
+        return NoEvidence(LOOP_UNPROVEN, LOOP_UNPROVEN_WORDS)
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
 
 
@@ -1799,8 +1817,9 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
             result["facts"][0]["rows"] = scored.rows
         if looped is not None:
             result["facts"][0]["loop"] = looped.record
-            if _firm_import_words(looped.record):
-                result["note"] = _firm_import_words(looped.record)
+            notes = [w for w in (_firm_import_words(looped.record), _old_met_words(looped.record)) if w]
+            if notes:
+                result["note"] = "; ".join(notes)
         if detailed is not None:
             result["facts"][0]["detail"] = list(detailed.detail)
             if detailed.basis:

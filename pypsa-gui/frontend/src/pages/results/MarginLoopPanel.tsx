@@ -12,7 +12,7 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
-import { rowSolveWords } from './solveWords'
+import { rowNote, rowSolveWords, SOLVED_AGAIN_HINT } from './solveWords'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
 import {
@@ -225,7 +225,10 @@ export function MarginLoopPanel() {
       queryKey: nk(currentProject, 'results', 'margin_loop') }),
   })
 
-  const rows: MarginIteration[] = payload?.iterations ?? []
+  // The start is a solved plan like the others, so it is the table's first row.
+  const start = payload?.start ?? null
+  const rows: MarginIteration[] = [...(start ? [start] : []), ...(payload?.iterations ?? [])]
+  const solves = payload ? payload.solves_used + payload.probe_solves : 0
   const floor = payload?.resolution_floor_h ?? null
 
   return (
@@ -245,11 +248,11 @@ export function MarginLoopPanel() {
             The same coupled search as the loop above, driving the{' '}
             <strong>planning reserve margin</strong> instead of an energy cap:
             solve the plan at a margin, run the sequential MC on the plan that
-            solve produced, raise the margin and re-solve — until the plan
-            meets your target on the <strong>MC's own LOLE</strong>. Your ENS
-            cap, if you set one, is left in force for every iterate and is
-            never rewritten. One probing solve measures where the search should
-            start; it is reported separately from the solve budget.
+            solve produced, and retune the margin to find the lowest one whose
+            plan meets your target on the <strong>MC's own LOLE</strong>. Your
+            ENS cap, if you set one, is left in force for every iterate and is
+            never rewritten. The search starts at your own margin, or without
+            one if you set none.
           </p>
 
           {/* ── the goal (h/yr; the backend puts it on the horizon basis) ── */}
@@ -319,7 +322,7 @@ export function MarginLoopPanel() {
             >
               <span className={restore === 'base' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">base</span>
-                {' — '}{restoreSentence('base', payload?.lever_star, lever)}
+                {' — '}{restoreSentence('base', payload?.lever_star, lever, payload?.standard_needed)}
               </span>
               <span className={restore === 'final' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">final</span>
@@ -333,8 +336,8 @@ export function MarginLoopPanel() {
           {!payload && (
             <p className="text-[10px] text-muted" data-testid="margin-loop-not-run">
               No reserve-margin loop has been run in this session. Nothing below
-              is a result of zero: there is no result. A run costs one probing
-              solve plus up to {MAX_LOOP_SOLVES} full capacity expansions with a
+              is a result of zero: there is no result. A run costs up to{' '}
+              {MAX_LOOP_SOLVES + 1} full capacity expansions with a
               sampling study each, and it runs on a copy of the network.
             </p>
           )}
@@ -388,17 +391,12 @@ export function MarginLoopPanel() {
                     <ShieldCheck size={10} /> confident
                   </span>
                 )}
-                {/* The probe is OUTSIDE the budget (amendment v1.1(5)): the
-                    budget is a promise about the SEARCH, and a user timing the
-                    run must be able to account for every solve it made. */}
+                {/* Every solve the run made, the start included. */}
                 <span
                   className="text-[10px] text-muted font-mono"
                   data-testid="margin-loop-solves-used"
                 >
-                  {payload.solves_used} solve
-                  {payload.solves_used === 1 ? '' : 's'}
-                  {' + '}{payload.probe_solves} probe solve
-                  {payload.probe_solves === 1 ? '' : 's'}
+                  {solves} solve{solves === 1 ? '' : 's'}
                 </span>
                 <span
                   className={'text-[10px] font-mono '
@@ -420,18 +418,17 @@ export function MarginLoopPanel() {
                   {payload.verdict}
                 </p>
               )}
-              {/* Where the search STARTED and why — both measured, neither
-                  chosen. `margin_tight` is the smallest margin at which the
-                  incumbent plan is already tight; the start overshoots it,
-                  because at exactly that value nothing moves. */}
+              {/* The first margin tried after the start and why: the starting
+                  plan already holds `margin_tight`, and at exactly that value
+                  nothing moves, so the search steps just past it. */}
               {payload.margin0 != null && (
                 <span
                   className="text-[10px] text-muted font-mono"
                   data-testid="margin-loop-start"
                 >
-                  start {leverPct(payload.margin0, leverUnit)}
+                  first margin tried {leverPct(payload.margin0, leverUnit)}
                   {payload.margin_tight != null && (
-                    <> (measured tight at{' '}
+                    <> (the starting plan already holds{' '}
                       {leverPct(payload.margin_tight, leverUnit)})</>
                   )}
                 </span>
@@ -487,7 +484,7 @@ export function MarginLoopPanel() {
                         {leverPct(r.lever_value, leverUnit)}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">
-                        {rowSolveWords(r.solve_status, r.condition)}
+                        {rowSolveWords(r, rows[i + 1])}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">{bindingLabel(r.binding)}</td>
                       <td className="py-0.5 pr-3 text-right"
@@ -497,8 +494,12 @@ export function MarginLoopPanel() {
                       <td className="py-0.5 pr-3" data-testid={`margin-loop-iter-${i}-lole`}>
                         {loleCell(r.mc, unit, floor)}
                       </td>
-                      <td className="py-0.5 font-sans text-muted">
-                        {r.plateau ? 'plateau (metrics reused)' : ''}
+                      <td className="py-0.5 font-sans text-muted"
+                          title={r.presolve_off ? SOLVED_AGAIN_HINT : undefined}>
+                        {r === start && (
+                          <div>Start: {r.lever_value === 0 ? 'no margin' : 'your own margin'}</div>
+                        )}
+                        {rowNote(r)}
                       </td>
                     </tr>
                   ))}

@@ -34,9 +34,27 @@ export function stopWords(condition: string | null | undefined): string | null {
   return `${REFERENCE_CONDITION_WORDS[limit]}${at}`
 }
 
-/** A search row's solve cell. */
-export function rowSolveWords(status: string | null, condition: string | null | undefined): string {
+type SearchRow = { solve_status: string | null; condition?: string | null; presolve_off?: boolean }
+
+/** A search row's solve cell. `next` is the row below it. */
+export function rowSolveWords(row: SearchRow, next?: SearchRow): string {
+  const { solve_status: status, condition } = row
+  if (condition === 'infeasible_or_unbounded') {
+    // The solver did not say which: never "no plan meets this".
+    return `no result: infeasible or unbounded${next?.presolve_off && !row.presolve_off ? ', solved again below' : ''}`
+  }
   const stop = stopWords(condition)
   if (stop) return `no result: ${stop}`
   return `${status ?? ''}${condition && condition !== status ? ` (${condition})` : ''}`
 }
+
+/** A search row's note: a value solved twice, or a plan that did not change. */
+export function rowNote(row: { presolve_off?: boolean; plateau: boolean }): string {
+  return [
+    row.presolve_off ? 'Solved again, because the first answer did not say whether a plan exists' : '',
+    row.plateau ? 'plateau (metrics reused)' : '',
+  ].filter(Boolean).join('; ')
+}
+
+/** The tooltip of a value solved twice: what the second solve did differently. */
+export const SOLVED_AGAIN_HINT = 'The second solve ran without the solver\'s presolve step.'

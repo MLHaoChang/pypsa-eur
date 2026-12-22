@@ -13,7 +13,7 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
-import { rowSolveWords } from './solveWords'
+import { rowNote, rowSolveWords, SOLVED_AGAIN_HINT } from './solveWords'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, ciRange, trim } from './McPanel'
 import { signFirstEuro } from '../../utils/format'
@@ -247,7 +247,7 @@ export const CAP_LEVER: LeverCopy = {
  */
 export function restoreSentence(
   mode: 'base' | 'final', leverStar: number | null | undefined,
-  lever: LeverCopy = CAP_LEVER,
+  lever: LeverCopy = CAP_LEVER, needed?: false | null,
 ): string {
   const v = leverStar != null && isFinite(leverStar)
     ? lever.format(leverStar) : lever.symbol
@@ -258,6 +258,10 @@ export function restoreSentence(
       + 'the verdict is about. Applied only on a met verdict, and only if the '
       + 'network was not edited during the run. Anything else leaves your '
       + 'network unchanged.'
+  }
+  if (needed === false) {
+    return 'Leave your settings alone: the study runs on a copy, so your original '
+      + 'network is left unchanged. The plan needs no new setting.'
   }
   return 'Leave your settings alone: the study runs on a copy, so your original '
     + 'network is left unchanged and does not hold the certified plan. '
@@ -409,9 +413,9 @@ export function LoopPanel() {
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
             Solves the plan under an energy cap, runs the sequential MC on the
-            plan that solve produced, retunes the cap and re-solves — until the
-            plan meets your target on the <strong>MC's own LOLE</strong> rather
-            than on the LP proxy's shed energy. Each iterate is a full capacity
+            plan that solve produced, and retunes the cap to find the loosest one
+            whose plan meets your target on the <strong>MC's own LOLE</strong>{' '}
+            rather than on the LP proxy's shed energy. Each iterate is a full capacity
             expansion plus a sampling run, so a study is minutes to tens of
             minutes; it runs on a copy, so you can keep editing the network.
           </p>
@@ -478,7 +482,7 @@ export function LoopPanel() {
             >
               <span className={restore === 'base' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">base</span>
-                {' — '}{restoreSentence('base', payload?.eps_star, CAP_LEVER)}
+                {' — '}{restoreSentence('base', payload?.eps_star, CAP_LEVER, payload?.standard_needed)}
               </span>
               <span className={restore === 'final' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">final</span>
@@ -615,7 +619,7 @@ export function LoopPanel() {
                         data-testid={`loop-iter-${i}`}>
                       <td className="py-0.5 pr-3 text-right">{compact(r.eps_permyriad)}</td>
                       <td className="py-0.5 pr-3 font-sans">
-                        {rowSolveWords(r.solve_status, r.condition)}
+                        {rowSolveWords(r, rows[i + 1])}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">{r.binding ?? '—'}</td>
                       <td className="py-0.5 pr-3 text-right"
@@ -629,8 +633,9 @@ export function LoopPanel() {
                           the plan hash repeated, so the MC would have been
                           bit-identical. Marking it is the difference between
                           "measured twice" and "measured once". */}
-                      <td className="py-0.5 font-sans text-muted">
-                        {r.plateau ? 'plateau (metrics reused)' : ''}
+                      <td className="py-0.5 font-sans text-muted"
+                          title={r.presolve_off ? SOLVED_AGAIN_HINT : undefined}>
+                        {rowNote(r)}
                       </td>
                     </tr>
                   ))}
