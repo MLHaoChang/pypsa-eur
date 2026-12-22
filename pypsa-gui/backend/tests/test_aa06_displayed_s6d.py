@@ -678,3 +678,55 @@ def test_a_schedule_not_run_reworded_moves_its_hash(client, hub):
     hub.payloads["equipment_schedule"]["assumptions"] = ["reworded"]
     after = _get(client).json()["binding"]
     assert after["equipment_schedule_sha256"] != before
+
+
+# ── Mutant survivors (E8) ───────────────────────────────────────────────────
+
+
+def _manifest_names(project, named):
+    manifest = ce.campus_dir(project) / "run" / ce.cs.CAMPUS_MANIFEST
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(json.dumps({"network_path": named}))
+
+
+def test_the_network_the_manifest_names_is_bound(client, hub, baseline, tmp_path):
+    """The freshness hashes the network the run's manifest names; a rewrite of
+    it with its mtime kept moves the digest."""
+    project = _project(baseline[1])
+    named = tmp_path / "run_network.nc"
+    named.write_bytes(b"a")
+    _manifest_names(project, str(named))
+    assert named in results_displayed._campus_files(project)
+    st = named.stat()
+    before = results_displayed._campus_digest(project)
+    named.write_bytes(b"b")
+    os.utime(named, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert results_displayed._campus_digest(project) != before
+
+
+@pytest.mark.parametrize("named", ["", 123, None, ["a.nc"]])
+def test_a_manifest_naming_no_network_path_names_nothing(hub, baseline, named):
+    """Only a non-empty string is a path: "" (which would read the working
+    folder) and a non-string name nothing, never a 500."""
+    project = _project(baseline[1])
+    _manifest_names(project, named)
+    manifest = ce.campus_dir(project) / "run" / ce.cs.CAMPUS_MANIFEST
+    assert results_displayed._manifest_network(manifest) == []
+
+
+@pytest.mark.parametrize("text", ["not json", "[1, 2]"])
+def test_a_manifest_that_does_not_parse_names_nothing(hub, baseline, text):
+    project = _project(baseline[1])
+    manifest = ce.campus_dir(project) / "run" / ce.cs.CAMPUS_MANIFEST
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(text)
+    assert results_displayed._manifest_network(manifest) == []
+
+
+def test_the_state_ref_claims_a_read_with_exactly_its_keys():
+    """Probe for `<=` -> `<`: a read holding exactly the four keys is claimed."""
+    ref = displayed_adapters.ADAPTERS[TAB].read_ref
+    exact = {"campus_yaml": "c", "results": {"x": 1}, "stale": False, "campus_sha256": "s"}
+    assert ref(exact) == {
+        "state_sha256": _sha({"campus_yaml": "c", "results": {"x": 1}, "stale": False})
+    }
