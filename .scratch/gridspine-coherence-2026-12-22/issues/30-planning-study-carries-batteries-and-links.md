@@ -22,11 +22,14 @@ A project whose battery, store or process link exchanges power cannot be studied
 | N-1 and N-2 | outage of the unit | loss of the load | outage of the link |
 | RAW and DYR | generator record and a converter model | load record | two-terminal or VSC record |
 
+An idle one is not modelled either. A battery, store or link that exchanges at most 0.1 MW passes with a note under "About the dispatch source", but the study leaves out its fault contribution and its outage. A converter that is connected and idle still feeds a fault.
+
 ## Fix and acceptance
 
 Needs a slice plan and the gatekeeper's GO. Suggested first slice: process links drawing power at a bus that already carries load.
 
 - [ ] A type is carried through every stage in the table, or stays refused by name
+- [ ] An idle one is modelled too: its fault contribution and its outage are in the study, and the note that they are left out is gone
 - [ ] Converter and power-factor values are stated or asked for, never defaulted silently
 
 ## Files

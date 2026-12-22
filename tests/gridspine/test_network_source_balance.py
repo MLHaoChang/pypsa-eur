@@ -25,6 +25,8 @@ from gridspine.drivers.freshness import (
     BALANCE_JSON,
     RECORD_VERSION,
     SUPERSEDED_ARTIFACTS,
+    project_now,
+    project_of,
     read_balance,
     run_inputs,
     said_of_dispatch,
@@ -618,6 +620,15 @@ def test_a_uniform_edit_without_periods_is_refused_with_its_ratio(grid, plain):
         tables_from_network(plain, *grid)
 
 
+@pytest.mark.parametrize(
+    "others, said", [(1, "1 more load differs."), (2, "2 more loads differ.")]
+)
+def test_a_demand_refusal_counts_the_other_loads(others, said, grid, plain):
+    plain.loads_t.p_set.loc[1, plain.loads.index[: others + 1]] += 10.0
+    with pytest.raises(ContractError, match=f"times that. {said}"):
+        tables_from_network(plain, *grid)
+
+
 def test_a_load_added_after_the_solve_is_refused_as_not_solved(grid, plain):
     plain.add("Load", "NEW", bus=BUS, p_set=25.0)
     with pytest.raises(ContractError, match="The project is not solved for load “NEW”"):
@@ -1183,6 +1194,40 @@ def test_an_old_run_without_a_project_says_nothing(source, tmp_path):
     assert stage_status(old)["source_unchecked"] == []
 
 
+def test_an_old_manifest_that_names_no_source_is_not_vouched_for(tmp_path):
+    old = tmp_path / "old"
+    shutil.copytree(OLD_RUN, old)
+    (old / "manifest.json").write_text("{}")
+    assert project_of(old) is None
+    (old / "manifest.json").write_text(json.dumps({"status": "completed"}))
+    assert project_of(old) is None
+    (note,) = stage_status(old)["source_unchecked"]
+    assert note.startswith("Not checked: this run was made before")
+
+
+@pytest.mark.parametrize("missing", ["dispatch.csv", "loads.csv"])
+def test_a_run_with_half_its_tables_says_nothing_about_them(missing, tmp_path):
+    old = tmp_path / "old"
+    shutil.copytree(OLD_RUN, old)
+    (old / missing).unlink()
+    assert stage_status(old)["source_unchecked"] == []
+
+
+def test_a_project_that_is_not_known_cannot_be_compared(plain_path):
+    assert project_now(None, plain_path) == "unknown"
+
+
+def test_a_record_without_tables_is_no_record(plain_path, tmp_path):
+    out = tmp_path / "out"
+    _study(out, from_network=plain_path)
+    record = json.loads((out / BALANCE_JSON).read_text())
+    record["dispatch_sha256"] = record["loads_sha256"] = None
+    (out / BALANCE_JSON).write_text(json.dumps(record))
+    for name in ("dispatch.csv", "loads.csv"):
+        (out / name).unlink()
+    assert read_balance(out) is None
+
+
 def test_a_refusal_takes_the_tables_of_an_earlier_run_with_it(solve, tmp_path):
     """The old code accepted this project, and its inputs are the same now."""
     project, out = solve(_battery), tmp_path / "out"
@@ -1268,7 +1313,7 @@ DEEP = "[" * 100_000 + "]" * 100_000
 @pytest.mark.parametrize(
     "field, value",
     [
-        ("project", MISSING), ("project", "p"), ("project", {"a": 1}), ("project", 3),
+        ("project", MISSING), ("project", "p"), ("project", {"a": 1}), ("project", 3), ("project", ""),
         ("balance", MISSING), ("balance", 3), ("balance", []),
         ("balance", {"checked": True, "largest_gap_mw": "x", "hour": 0}),
         ("balance", {"checked": True, "largest_gap_mw": float("nan"), "hour": 0}),

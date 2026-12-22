@@ -103,7 +103,7 @@ def test_the_status_answers_whatever_text_the_runs_files_hold(client, row):
     said = {"balance": {"checked": True, "largest_gap_mw": 0.0, "hour": 0}, "project": {}}
     source = {**said, "notes": ["a \ud800 note"], "unchecked": ["not \udfff checked", "Zürich 😀"]}
     (run / "manifest.json").write_text(json.dumps({"dispatch_source": source}))
-    nested = "[" * 300 + "]" * 300
+    nested = "[" * 3_000 + "]" * 3_000
     (run / "error_dispatch.json").write_text(
         '{"stage": "dispatch", "cause": "bad \\ud800", "\\ud800": 1, "element_ids": %s}' % nested
     )
