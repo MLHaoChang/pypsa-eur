@@ -1,0 +1,123 @@
+KILLED    pypsa-gui/backend/services/gridspine_service.py:266  record is not None and (not {'from_network', 'from_dispatch'} & set(sources)) → record is not None or not {'from_network', 'from_dispatch'} & set(sources)  [test_an_unverified_source_is_accepted_and_the_mark_travels] 1t 37s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:552  if patch.get('from_dispatch'): → if not patch.get('from_dispatch'):  [test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 1t 42s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:263  found.state == 'current' → found.state != 'current'  [test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 1t 35s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:263  if found.state == 'current': → if not found.state == 'current':  [test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 1t 41s
+KILLED    pypsa-gui/backend/services/saved_solve.py:69  raise moved(name) from exc → pass  [test_a_save_during_the_check_says_try_again] 1t 23s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:264  found = replace(found, state='unknown', reason=saved_solve.GONE) → pass  [test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 1t 35s
+KILLED    pypsa-gui/backend/services/saved_solve.py:72  raise out_of_date(name, runs.UNREADABLE) from exc → pass  [test_an_unreadable_project_file_is_refused] 1t 21s
+KILLED    HAND pypsa-gui/backend/services/solver_service.py:1842  '_writes.note()' → ''  [test_a_power_flow_that_raises_leaves_no_current_dispatch] 1t 18s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:177  'del tables[key]' → 'pass'  [test_what_the_failed_solve_added_is_dropped] 1t 10s
+KILLED    HAND pypsa-gui/backend/services/solve_queue.py:1349  'error = saved_solve.sentence(exc)\n                log_queue.put(f"campus' → 'error = str(exc.__class__)\n                log_queue.put(f"c'  [test_a_queued_campus_run_judges_the_solve_again_and_says_why_in_words] 1t 22s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:252  if compared and 'from_network' in stage_status_for_dir(src.parent).get('stale_inputs', []): → if not (compared and 'from_network' in stage_status_for_dir(src.parent).get('stale_inputs', [])):  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 27s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:255  if check is not None: → if not check is not None:  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 30s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:252  if compared and 'from_network' in stage_status_for_dir(src.parent).get('stale_inputs', []): → if False:  [test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 2t 53s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:251  'from_network' in sources and _normalized(src) != _normalized(Path(gs_dir) / 'run') → 'from_network' in sources or _normalized(src) != _normalized(Path(gs_dir) / 'run')  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 29s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:251  'from_network' in sources and _normalized(src) != _normalized(Path(gs_dir) / 'run') → 'from_network' in sources  [test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 2t 46s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:252  compared and 'from_network' in stage_status_for_dir(src.parent).get('stale_inputs', []) → compared or 'from_network' in stage_status_for_dir(src.parent).get('stale_inputs', [])  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 26s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:252  compared and 'from_network' in stage_status_for_dir(src.parent).get('stale_inputs', []) → compared  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 25s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:252  compared and 'from_network' in stage_status_for_dir(src.parent).get('stale_inputs', []) → 'from_network' in stage_status_for_dir(src.parent).get('stale_inputs', [])  [test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 2t 44s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:255  check is not None → check is None  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 30s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:260  if network.is_file(): → if not network.is_file():  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 36s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:227  raise saved_solve.moved('') from exc → pass  [test_a_network_saved_between_the_check_and_the_load_is_refused[False]] 2t 23s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:252  'from_network' in stage_status_for_dir(src.parent).get('stale_inputs', []) → 'from_network' not in stage_status_for_dir(src.parent).get('stale_inputs', [])  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 25s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:251  _normalized(src) != _normalized(Path(gs_dir) / 'run') → _normalized(src) == _normalized(Path(gs_dir) / 'run')  [test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 2t 49s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:261  if not compared and (not saved_solve.same_solve(check, network)): → if not (not compared and (not saved_solve.same_solve(check, network))):  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 26s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:261  not compared and (not saved_solve.same_solve(check, network)) → not compared or not saved_solve.same_solve(check, network)  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 29s
+SURVIVED  pypsa-gui/backend/services/gridspine_service.py:261  not compared and (not saved_solve.same_solve(check, network)) → not saved_solve.same_solve(check, network)  [] 2t 51s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:261  not compared and (not saved_solve.same_solve(check, network)) → not compared  [test_an_unverified_source_is_accepted_and_the_mark_travels] 2t 35s
+KILLED    pypsa-gui/backend/services/saved_solve.py:116  return True → return False  [test_a_solve_recorded_since_an_unverified_run_is_another_solve] 2t 19s
+KILLED    pypsa-gui/backend/services/saved_solve.py:122  if exc.detail['error_kind'] == 'saved_solve_moved': → if not exc.detail['error_kind'] == 'saved_solve_moved':  [test_a_source_saved_during_the_comparison_says_try_again] 2t 27s
+KILLED    pypsa-gui/backend/services/saved_solve.py:122  exc.detail['error_kind'] == 'saved_solve_moved' → exc.detail['error_kind'] != 'saved_solve_moved'  [test_a_source_saved_during_the_comparison_says_try_again] 2t 18s
+SURVIVED  HAND pypsa-gui/backend/services/solver_service.py:1174  'restore_modelling = _writes.undo = _unfreeze' → 'restore_modelling = _unfreeze'  [] 2t 49s
+SURVIVED  gridspine/drivers/year_study.py:364  {'network': str(src), 'network_sha256': read_sha256, 'hours': int(pd.Series(dispatch['hour']).nunique()), 'commitment': commitment} → {'network': str(src), 'network_sha256':  … (element 1 dropped)  [] 2t 60s
+KILLED    HAND pypsa-gui/backend/services/solver/operational.py:418  'partial_dispatch.note_write(\n                n\n            )' → '(\n                n\n            )'  [test_an_operational_run_that_fails_in_its_first_window] 2t 32s
+KILLED    HAND pypsa-gui/backend/services/solve_queue.py:1307  'error = saved_solve.sentence(exc)\n                log_queue.put(f"gridspine' → 'error = str(exc.__class__)\n                log_queue.put(f"g'  [test_a_queued_planning_run_judges_the_solve_again_and_says_why_in_words] 2t 44s
+KILLED    HAND pypsa-gui/backend/services/campus_electrical_service.py:2940  'checked_solve(project, nc)      # here too' → '# here too'  [test_a_campus_run_is_refused_on_a_dispatch_the_edit_left_behind] 2t 26s
+KILLED    pypsa-gui/backend/services/saved_solve.py:125  now.solved is not None → now.solved is None  [test_a_project_solved_again_holds_another_solve[solved0-True]] 4t 22s
+KILLED    HAND pypsa-gui/backend/services/campus_electrical_service.py:2833  '_record_solve_check(work, nc, solve)' → ''  [test_no_record_is_not_verified_and_the_campus_run_goes_on] 3t 40s
+KILLED    pypsa-gui/backend/services/saved_solve.py:125  list(now.solved) == list(check['solved']) → list(now.solved) != list(check['solved'])  [test_a_project_solved_again_holds_another_solve[solved1-False]] 4t 20s
+KILLED    HAND pypsa-gui/backend/services/solver_service.py:1516  'with _operational.keep_initial_state(network):' → 'if True:'  [test_an_aborted_rolling_solve_keeps_the_initial_state] 4t 20s
+KILLED    HAND pypsa-gui/backend/services/solver/operational.py:311  'n.components[comp].static[INITIAL_ATTR[comp]] = values' → 'pass'  [test_an_aborted_rolling_solve_keeps_the_initial_state] 4t 19s
+SURVIVED  gridspine/drivers/year_study.py:358  network_sha256 is not None and read_sha256 != network_sha256 → read_sha256 != network_sha256  [] 4t 69s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:171  'delattr(n, key)' → 'pass'  [test_a_failed_solve_that_wrote_nothing_leaves_the_whole_run_as_it_was[firm] 5t 71s
+SURVIVED  pypsa-gui/backend/services/gridspine_service.py:585  if found is not None and found[0].state == 'none': → if False:  [] 6t 89s
+SURVIVED  pypsa-gui/backend/services/gridspine_service.py:239  if not nc.is_file(): → if False:  [] 6t 79s
+KILLED    HAND pypsa-gui/backend/services/dispatch_status.py:328  'n.meta.pop(partial_dispatch.KEY, None)' → ''  [test_clearing_the_dispatch_clears_the_mark] 6t 10s
+KILLED    pypsa-gui/backend/services/saved_solve.py:115  if runs.file_sha256(network) == check.get('network_sha256'): → if not runs.file_sha256(network) == check.get('network_sha256'):  [test_a_source_saved_during_the_comparison_says_try_again] 7t 16s
+SURVIVED  pypsa-gui/backend/services/gridspine_service.py:622  if not nc.is_file(): → if False:  [] 6t 79s
+KILLED    pypsa-gui/backend/services/saved_solve.py:115  if runs.file_sha256(network) == check.get('network_sha256'): → if False:  [test_a_solve_recorded_since_an_unverified_run_is_another_solve] 7t 29s
+KILLED    pypsa-gui/backend/services/saved_solve.py:117  if not check.get('solved'): → if not not check.get('solved'):  [test_a_source_saved_during_the_comparison_says_try_again] 7t 23s
+KILLED    pypsa-gui/backend/services/saved_solve.py:117  if not check.get('solved'): → if False:  [test_a_solve_recorded_since_an_unverified_run_is_another_solve] 7t 28s
+KILLED    pypsa-gui/backend/services/saved_solve.py:115  runs.file_sha256(network) == check.get('network_sha256') → runs.file_sha256(network) != check.get('network_sha256')  [test_a_source_saved_during_the_comparison_says_try_again] 7t 24s
+KILLED    pypsa-gui/backend/services/saved_solve.py:131  isinstance(detail, dict) and detail.get('message') → isinstance(detail, dict)  [test_a_job_error_is_a_sentence[error2-HTTPException:] 7t 9s
+SURVIVED  pypsa-gui/backend/services/provenance_graph/runs.py:655  condition and (not condition.startswith(_WITH_RESULT)) → not condition.startswith(_WITH_RESULT)  [] 10t 98s
+SURVIVED  pypsa-gui/backend/services/provenance_graph/runs.py:654  ctx.solver_state.get('condition') or '' → ctx.solver_state.get('condition')  [] 10t 92s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:168  if value is not _ABSENT: → if not value is not _ABSENT:  [test_a_first_solve_that_fails_leaves_the_project_unsolved] 15t 16s
+KILLED    HAND pypsa-gui/backend/services/campus_electrical_service.py:2805  'solve = checked_solve(project, nc)\n    spec' → 'solve = None\n    spec'  [test_a_save_between_the_campus_check_and_its_load_is_refused[after]] 14t 26s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:173  if name not in self._series: → if not name not in self._series:  [test_what_the_failed_solve_added_is_dropped] 15t 10s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:168  value is not _ABSENT → value is _ABSENT  [test_a_first_solve_that_fails_leaves_the_project_unsolved] 15t 17s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:170  if key in vars(n): → if not key in vars(n):  [test_what_the_failed_solve_added_is_dropped] 15t 11s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:173  name not in self._series → name in self._series  [test_what_the_failed_solve_added_is_dropped] 15t 12s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:182  values = values[values.index.isin(table.index)] → pass  [test_what_the_failed_solve_added_is_dropped] 15t 11s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:170  key in vars(n) → key not in vars(n)  [test_what_the_failed_solve_added_is_dropped] 15t 11s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:165  'n.meta.clear()' → 'pass'  [test_what_the_failed_solve_added_is_dropped] 15t 12s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:166  'n.meta.update(self._meta)' → 'pass'  [test_a_solve_stopped_before_its_model_puts_the_run_back_under_the_lock[stop1]] 15t 22s
+SURVIVED  pypsa-gui/backend/services/solver/partial_dispatch.py:173  if name not in self._series: → if False:  [] 15t 187s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:169  'setattr(n, key, value)' → 'pass'  [test_a_failed_solve_that_wrote_nothing_leaves_the_whole_run_as_it_was[contingency_refused]] 15t 96s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:183  'table.loc[values.index, key] = values' → 'pass'  [test_what_the_failed_solve_added_is_dropped] 15t 10s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:182  'values = values[values.index.isin(table.index)]' → ''  [test_what_the_failed_solve_added_is_dropped] 15t 11s
+KILLED    pypsa-gui/backend/services/saved_solve.py:80  if any((sha != run.network_sha256 for sha in read)): → if not any((sha != run.network_sha256 for sha in read)):  [test_a_source_saved_during_the_comparison_says_try_again] 43t 16s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:178  'tables.update(before)' → ''  [test_a_failed_solve_does_not_rescale_the_kept_prices] 15t 46s
+KILLED    pypsa-gui/backend/services/saved_solve.py:80  if any((sha != run.network_sha256 for sha in read)): → if False:  [test_a_save_between_the_campus_check_and_its_load_is_refused[after]] 43t 67s
+KILLED    HAND pypsa-gui/backend/services/campus_electrical_service.py:1965  'solve = checked_solve(project, nc)\n    with _netcdf_lock():' → 'solve = None\n    with _netcdf_lock():'  [test_a_save_between_the_check_and_the_draft_is_refused[draft]] 43t 90s
+KILLED    HAND pypsa-gui/backend/services/campus_electrical_service.py:1980  '_solve_unchanged(project, nc, solve)\n    return' → 'return'  [test_a_save_between_the_check_and_the_draft_is_refused[draft]] 43t 100s
+KILLED    HAND pypsa-gui/backend/services/campus_electrical_service.py:1022  'project.name, _sha256_file(nc), *read)' → 'project.name, *read)'  [test_a_save_between_the_campus_check_and_its_load_is_refused[after]] 43t 77s
+KILLED    HAND pypsa-gui/backend/services/solver_service.py:1997  '_writes.complete()' → 'pass'  [test_a_source_saved_during_the_comparison_says_try_again] 59t 22s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:188  'self._n.meta.pop(KEY, None)' → 'pass'  [test_a_source_saved_during_the_comparison_says_try_again] 60t 23s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:647  if partial_dispatch.is_partial(n): → if not partial_dispatch.is_partial(n):  [test_a_source_saved_during_the_comparison_says_try_again] 61t 23s
+KILLED    HAND pypsa-gui/backend/services/campus_electrical_service.py:1022  'project.name, _sha256_file(nc), *read)' → 'project.name, _sha256_file(nc))'  [test_a_save_between_the_campus_check_and_its_load_is_refused[read] 43t 125s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:649  if r.dispatch == 'stale': → if not r.dispatch == 'stale':  [test_a_source_saved_during_the_comparison_says_try_again] 61t 18s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:647  if partial_dispatch.is_partial(n): → if False:  [test_a_power_flow_that_raises_leaves_no_current_dispatch] 61t 92s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:651  if r.solved is None: → if not r.solved is None:  [test_an_idle_unit_reads_current] 61t 27s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:651  r.solved is None → r.solved is not None  [test_an_idle_unit_reads_current] 61t 28s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:649  if r.dispatch == 'stale': → if False:  [test_an_asset_added_or_removed_outside_the_app_is_out_of_date[removed]] 61t 244s
+KILLED    HAND pypsa-gui/backend/services/solver_service.py:901  'with lock, _writes:' → 'with lock:'  [test_an_aborted_rolling_solve_keeps_the_initial_state] 61t 101s
+KILLED    HAND pypsa-gui/backend/services/solver_service.py:901  'with lock, _writes:\n            # Under the lock: it clears records of the last ' → 'extra_fn = build_lp_chain(network, config, log_queue)\n      '  [test_a_failed_solve_keeps_the_vintage_run] 61t 358s
+SURVIVED  HAND pypsa-gui/backend/services/solver_service.py:1246  '_writes.undo = _guarded_restore' → ''  [] 61t 598s
+SURVIVED  HAND pypsa-gui/backend/services/solver/partial_dispatch.py:142  'self.undo()' → 'pass'  [] 61t 605s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:60  '_watched[id(n)].wrote = True' → 'pass'  [test_a_power_flow_that_raises_leaves_no_current_dispatch] 61t 100s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:59  id(n) in _watched → id(n) not in _watched  [test_clearing_the_dispatch_clears_the_mark] 62t 13s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:59  if id(n) in _watched: → if not id(n) in _watched:  [test_clearing_the_dispatch_clears_the_mark] 62t 18s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:64  getattr(n, 'meta', None) or {} → getattr(n, 'meta', None) and {}  [test_a_power_flow_that_raises_leaves_no_current_dispatch] 62t 106s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:64  getattr(n, 'meta', None) or {} → {}  [test_a_power_flow_that_raises_leaves_no_current_dispatch] 62t 110s
+SURVIVED  pypsa-gui/backend/services/solver/partial_dispatch.py:64  getattr(n, 'meta', None) or {} → getattr(n, 'meta', None)  [] 62t 663s
+SURVIVED  HAND pypsa-gui/backend/services/solver/partial_dispatch.py:57  'n.meta.pop(key, None)\n    n.meta[KEY] = True' → 'pass\n    n.meta[KEY] = True'  [] 62t 663s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:635  if ics._saved_stamp(project_dir) != before: → if not ics._saved_stamp(project_dir) != before:  [test_a_mark_without_a_dispatch_is_no_results] 63t 17s
+KILLED    HAND pypsa-gui/backend/services/solver/partial_dispatch.py:58  'n.meta[KEY] = True' → ''  [test_a_power_flow_that_raises_leaves_no_current_dispatch] 62t 89s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:645  if r.dispatch == 'none': → if not r.dispatch == 'none':  [test_a_mark_without_a_dispatch_is_no_results] 63t 13s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:645  if r.dispatch == 'none': → if False:  [test_a_mark_without_a_dispatch_is_no_results] 63t 14s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:331  dispatch == 'fresh' and partial_dispatch.is_partial(n) → dispatch == 'fresh' or partial_dispatch.is_partial(n)  [test_a_mark_without_a_dispatch_is_no_results] 63t 13s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:635  if ics._saved_stamp(project_dir) != before: → if False:  [test_a_save_during_the_check_says_try_again] 63t 106s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:331  dispatch == 'fresh' and partial_dispatch.is_partial(n) → partial_dispatch.is_partial(n)  [test_a_mark_without_a_dispatch_is_no_results] 63t 12s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:635  ics._saved_stamp(project_dir) != before → ics._saved_stamp(project_dir) == before  [test_a_mark_without_a_dispatch_is_no_results] 63t 12s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:331  dispatch == 'fresh' and partial_dispatch.is_partial(n) → dispatch == 'fresh'  [test_a_source_saved_during_the_comparison_says_try_again] 63t 24s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:645  r.dispatch == 'none' → r.dispatch != 'none'  [test_a_mark_without_a_dispatch_is_no_results] 63t 12s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:331  dispatch == 'fresh' → dispatch != 'fresh'  [test_a_mark_without_a_dispatch_is_no_results] 63t 17s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:101  if c.name == 'SubNetwork': → if not c.name == 'SubNetwork':  [test_what_the_failed_solve_added_is_dropped] 63t 12s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:163  if self._complete or self.wrote: → if not (self._complete or self.wrote):  [test_what_the_failed_solve_added_is_dropped] 63t 11s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:163  if self._complete or self.wrote: → if False:  [test_a_source_saved_during_the_comparison_says_try_again] 63t 20s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:101  c.name == 'SubNetwork' → c.name != 'SubNetwork'  [test_what_the_failed_solve_added_is_dropped] 63t 12s
+SURVIVED  pypsa-gui/backend/services/solver/partial_dispatch.py:101  if c.name == 'SubNetwork': → if False:  [] 63t 613s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:147  if self.wrote and (not self._complete): → if not (self.wrote and (not self._complete)):  [test_a_source_saved_during_the_comparison_says_try_again] 63t 26s
+SURVIVED  pypsa-gui/backend/services/solver/partial_dispatch.py:140  if self.undo is not None: → if not self.undo is not None:  [] 63t 601s
+SURVIVED  pypsa-gui/backend/services/solver/partial_dispatch.py:163  self._complete or self.wrote → self.wrote  [] 63t 605s
+SURVIVED  pypsa-gui/backend/services/solver/partial_dispatch.py:163  self._complete or self.wrote → self._complete and self.wrote  [] 63t 618s
+SURVIVED  pypsa-gui/backend/services/solver/partial_dispatch.py:163  self._complete or self.wrote → self._complete  [] 63t 627s
+SURVIVED  pypsa-gui/backend/services/solver/partial_dispatch.py:140  self.undo is not None → self.undo is None  [] 63t 638s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:147  self.wrote and (not self._complete) → self.wrote or not self._complete  [test_a_source_saved_during_the_comparison_says_try_again] 63t 20s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:147  self.wrote and (not self._complete) → self.wrote  [test_a_source_saved_during_the_comparison_says_try_again] 63t 23s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:92  k not in inputs → k in inputs  [test_what_the_failed_solve_added_is_dropped] 63t 13s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:105  k not in inputs → k in inputs  [test_what_the_failed_solve_added_is_dropped] 63t 12s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:147  self.wrote and (not self._complete) → not self._complete  [test_a_solve_stopped_before_its_model_puts_the_run_back_under_the_lock[stop1]] 63t 153s
+SURVIVED  HAND pypsa-gui/backend/services/solver/partial_dispatch.py:104  '| {"sub_network"}' → ''  [] 63t 692s
+SURVIVED  HAND pypsa-gui/backend/services/solver/partial_dispatch.py:105  'c.static[k].copy() for k in c.static' → 'c.static[k] for k in c.static'  [] 63t 730s
