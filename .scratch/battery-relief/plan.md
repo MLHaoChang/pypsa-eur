@@ -83,7 +83,7 @@ Columns on `StorageUnit` and on a split storage's `Store`, created only when use
 | N-1 sweep, stress scenarios, contingency dispatch, energy-cap search | re-solve the network, where a battery helps with foresight. Not this step. Question 5 |
 | Reserve margin | second PR, section 8 |
 
-**Treatment**, on every payload: `held`, `counted_by_control`, `counted_off_grid`, `no_battery` or `connection_unknown`; per battery its reason; whether anything was held in any draw. P0 fills its own field from it.
+**Treatment**, on every payload: `held`, `controlled`, `off_grid`, `no_battery` or `connection_unknown`; per battery its reason; whether anything was held in any draw. `held` and `controlled` are the names in P0's records (`Index.battery`, #3098 @eff145b4); `no_battery` is None there. The records have no value yet for `off_grid` and `connection_unknown`: open between P0's next session and GK A2 (P0's proposal for the second: "held", or not judged with the reason).
 
 **Figure beside:** the same batches and seeds with every battery helping, run only when something was held. It costs the time of the simulation once more on those sites. When nothing was held the two figures are equal and that is said.
 
@@ -112,6 +112,8 @@ Counted: none of the nine templates sets a reserve margin, so no shipped size mo
 ## 9. Size and order
 
 About 1,500 lines with tests. After the engine fixes PR, before P0's PR 2. If it grows past that: engine, record and API first, then form and texts, both before the merge of either.
+
+Agreed with reliability engine fixes (5) on 22 December: its PR 1 merges first and this one is built on its head; `_fullest_first`, `_next_change` and `_follow_step` are final unless a review asks. Its PR 2 needs a revision number in `engine_revision.py` too: whoever lands second takes the next free one and keeps the other's proof. Its PR 3 may count shortfall events beside the dispatch.
 
 Not changed, named: other gensets pick up at once when one fails.
 
