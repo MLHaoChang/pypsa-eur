@@ -239,7 +239,7 @@ def _damped(w, last, now):
     """The share of the next Q step: the secant through the last two rounds'
     law errors, at most the full step and at most twice the last share (a kink
     in the curve must not throw it back to the full step)."""
-    if last is None or last == now:
+    if last is None:
         return w
     return min(1.0, 2.0 * w, w * last / (last - now)) if last * now < 0 or abs(now) < abs(last) else w
 
@@ -264,8 +264,8 @@ def _solve(campus, rows, online, settings, damped):
     early = False            # a limit was taken while a law still moved
     share = dict.fromkeys(gfl.index, 1.0)    # damped: the share of the Q step taken
     error = dict.fromkeys(gfl.index)         # damped: the Q law's error in the round before
-    before = []              # undamped: every set-point of the rounds since the last limit (the slack
-                             # and the held references change only with a limit)
+    before = []              # every set-point of the rounds since the last limit (the slack and the held
+                             # references change only with a limit)
 
     def unsettled():
         return _result(net, plan, settings, False, "the outer loops did not settle", df, math.nan, saturated,
@@ -366,7 +366,7 @@ def _solve(campus, rows, online, settings, damped):
         if not changed:
             break
         before.append(net.sgen[["p_mw", "q_mvar"]].to_numpy(copy=True))
-        if not damped and len(before) > 2 and abs(before[-1] - before[-3]).max() < _REPEAT_MW:
+        if len(before) > 2 and abs(before[-1] - before[-3]).max() < _REPEAT_MW:
             return unsettled()
     else:
         return unsettled()

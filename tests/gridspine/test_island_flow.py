@@ -440,8 +440,8 @@ def test_a_first_answer_without_an_early_limit_keeps_its_reason():
     assert IF.island_flow(camp, r).reason == "the island load flow did not converge"
 
 
-def two_batteries_and_a_genset(load_mvar, q2, i_max):
-    s = two_gfm(0.04, q2=q2)
+def two_batteries_and_a_genset(load_mvar, q2, i_max, tie=0.04):
+    s = two_gfm(tie, q2=q2)
     u, w = s["campus"]["units"], weak_hub(load_mvar=load_mvar, pv_mva=100.0)["campus"]["units"]
     u["LOAD"], u["PV"] = w["LOAD"], w["PV"]
     u["G"] = {**copy.deepcopy(campus_spec()["campus"]["units"]["GEN1"]), "bus": "A", "island": genset()}
@@ -465,6 +465,14 @@ def test_two_genuine_current_limits_are_found_together_or_one_after_the_other(lo
     assert unit(res, "B1").saturated == unit(res, "B2").saturated == "current_limit"
     assert unit(res, "G").saturated == "none"
     assert IF.check_gate(res)["ok"]
+
+
+def test_a_false_limit_does_not_stick_when_both_passes_end_with_the_same_words():
+    """Both passes call B1 and the genset overloaded, but only the first holds
+    B1 at its limit."""
+    res = two_batteries_and_a_genset(60.0, 4.0, i_max=1.2, tie=0.4)
+    assert res.reason == "overload: unit B1, unit G"
+    assert (res.units["saturated"] == "none").all() and IF.check_gate(res)["ok"]
 
 
 @pytest.mark.parametrize("w,last,now,share", [
