@@ -71,6 +71,7 @@ from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_S
 from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMMENT, raw_fixed_shunts
 from gridspine.handoff.raw_writer import write_raw
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
 from gridspine.static.campus_flow import apply_hour
 from gridspine.templates.unit_params import (CC_ST_SHARE, CC_ST_SHARE_SOURCE, _check_physics, control_set,
@@ -401,6 +402,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
     DC review 08) are RAW fixed shunts, fundamental only, listed in the
     manifest; the EMT pack does not carry them."""
+    refuse_built(campus)
     case = f"{campus.name}_{hour}"
     out = Path(outdir) / case
     out.mkdir(parents=True, exist_ok=True)

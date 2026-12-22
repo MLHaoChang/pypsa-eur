@@ -186,7 +186,7 @@ from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import refuse_switches
+from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
@@ -2422,6 +2422,7 @@ def strength_rerun_campus(run_dir, units, buses):
 
 def campus_rerun(campus, hourly, units, buses):
     """``strength_rerun_campus`` on a built campus and its hourly table."""
+    refuse_built(campus)
     from gridspine.static.control_strategy import strength_rerun
 
     if campus.tie_normally_open:

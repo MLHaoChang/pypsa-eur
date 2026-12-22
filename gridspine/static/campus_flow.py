@@ -69,8 +69,9 @@ import pandas as pd
 
 from gridspine.schema.campus import STANDARD_MVA
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
-from gridspine.static.switches import joined
+from gridspine.static.switches import SWITCH_COLUMNS, dead_buses, joined, no_supply, rated_currents, switch_flow
 
 #: Q of an idle load, and the tolerance for "a load does not inject".
 P_TOL_MW = 1e-6
@@ -110,6 +111,13 @@ class HourFlow:
     #: Each series capacitor's current (GC-01f, :func:`series_cap_flow`); empty when the campus has none.
     series_cap: pd.DataFrame = dataclasses.field(
         default_factory=lambda: pd.DataFrame(columns=list(SERIES_CAP_COLUMNS)))
+    #: Units with power on buses without supply (``static/switches.no_supply``). The case then has no figures and
+    #: ``converged`` is False; whoever says why reads this first, because no load flow was tried.
+    no_supply: str = ""
+    #: The buses without supply that no unit draws from or feeds in this case: not in ``bus``, never judged.
+    not_supplied: tuple = ()
+    #: Each switch contact's current (``static/switches.switch_flow``); empty when the campus has none.
+    switch: pd.DataFrame = dataclasses.field(default_factory=lambda: pd.DataFrame(columns=list(SWITCH_COLUMNS)))
 
 
 def trafo_groups(campus) -> dict:
@@ -174,13 +182,17 @@ def apply_hour(campus, rows: pd.DataFrame) -> None:
             net.sgen.at[i, "in_service"] = on
 
 
-def _not_converged(control=None) -> HourFlow:
+def _not_converged(control=None, no_supply="") -> HourFlow:
     empty_t = pd.DataFrame(columns=["trafo", "s_mva", "loading_pct"])
     empty_b = pd.DataFrame(columns=["bus", "vm_pu"])
-    return HourFlow(False, math.nan, math.nan, math.nan, empty_t, empty_b, control=control)
+    return HourFlow(False, math.nan, math.nan, math.nan, empty_t, empty_b, control=control, no_supply=no_supply)
 
 
-def _solve(net) -> HourFlow:
+def _solve(net, ratings=None) -> HourFlow:
+    """The flow on ``net``; ``ratings`` as ``static/switches.switch_flow`` reads them."""
+    missing = no_supply(net, P_TOL_MW)
+    if missing:
+        return _not_converged(no_supply=missing)
     try:
         pp.runpp(net)
     except pp.LoadflowNotConverged:
@@ -197,10 +209,17 @@ def _solve(net) -> HourFlow:
     line = pd.DataFrame({"cable": net.line["name"].astype(str).to_numpy(),
                          "i_ka": net.res_line["i_ka"].to_numpy(),
                          "loading_pct": net.res_line["loading_percent"].to_numpy()})
+    dead = dead_buses(net)
+    if dead:                       # nothing flows there and nothing is judged there: no voltage, no loading, no current
+        trafo.loc[net.trafo.loc[on, "hv_bus"].isin(dead).to_numpy(), ["s_mva", "loading_pct"]] = 0.0, math.nan
+        line.loc[net.line["from_bus"].isin(dead).to_numpy(), ["i_ka", "loading_pct"]] = math.nan
+        bus = bus[~net.bus.index.isin(dead)].reset_index(drop=True)
     p_grid = float(net.res_ext_grid["p_mw"].sum())
     injected = float(net.res_sgen["p_mw"].sum()) - float(net.res_load["p_mw"].sum())
     return HourFlow(True, p_grid, float(net.res_ext_grid["q_mvar"].sum()), p_grid + injected, trafo, bus, line,
-                    series_cap=series_cap_flow(net))
+                    series_cap=series_cap_flow(net),
+                    not_supplied=tuple(sorted(str(net.bus.at[b, "name"]) for b in dead)),
+                    switch=switch_flow(net, ratings or {}))
 
 
 def series_cap_flow(net) -> pd.DataFrame:
@@ -285,10 +304,13 @@ def solve_cases(campus, rows: pd.DataFrame, setpoints=None, inspect=None, retap=
     on the units (``setpoints["sgen_q"]``) cannot also be given, since the
     PPC sets their Q, nor ``retap``, since the source no longer sits on the
     PCC bus a tap hook reads."""
+    if control is not None:                    # its outer loop moves the grid source off the PCC bus
+        refuse_built(campus)
     work = copy.copy(campus)
     work.net = copy.deepcopy(campus.net)
     apply_hour(work, rows)
     net = work.net
+    ratings = rated_currents(campus) if getattr(campus, "switches", None) else None
     if control is not None and retap is not None:
         raise ContractError("a tap hook and a plant controller cannot run together: the controller moves the grid "
                             "source off the PCC bus, which a PCC tap hook reads")
@@ -305,7 +327,7 @@ def solve_cases(campus, rows: pd.DataFrame, setpoints=None, inspect=None, retap=
     def run(case):
         if retap is not None:
             retap(case, net)
-        out[case] = _solve(net) if control is None else _solve_controlled(net, work, control, equivalent)
+        out[case] = _solve(net, ratings) if control is None else _solve_controlled(net, work, control, equivalent)
         if inspect is not None and out[case].converged:
             inspect(case, net)
 
@@ -339,11 +361,35 @@ SIZING_COLUMNS = ["group", "units", "unit_rating_mva", "max_s_intact_mva", "max_
                   "unconverged_hours", "margin", "n_minus_1"]
 
 
+#: A last column of ``size_transformers``, only for a campus with switches: why a group has no verdict.
+SIZING_REASON = "not_judged"
+NEVER_SUPPLIED = "not evaluated: without supply in every hour"
+
+
+def _supply_reason(members, flows) -> str:
+    """Why the group ``members`` cannot be judged on ``flows``, or "": an hour
+    has units without supply, or the group is without supply in every hour."""
+    cut = [(key, f.no_supply) for key, cases in flows.items()
+           if (f := next((f for f in cases.values() if f.no_supply), None))]
+    if cut:
+        (period, hour), text = cut[0]
+        return f"{len(cut)} of {len(flows)} hours without a result, first period {period} hour {hour}: {text}"
+    seen = [f.trafo.loc[f.trafo["trafo"].isin(members), "loading_pct"] for cases in flows.values()
+            for f in cases.values() if f.converged]
+    return NEVER_SUPPLIED if seen and not any(s.notna().any() for s in seen) else ""
+
+
 def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCriteria()) -> pd.DataFrame:
     """One row per transformer group, from ``flows`` = ``{(period, hour):
     solve_cases(...)}``. See the module docstring for the rule. A campus
     without a transformer gets the columns and no rows; a normally open
-    tie's groups (``held_groups``) are left out."""
+    tie's groups (``held_groups``) are left out.
+
+    With switches the table has the column ``not_judged``. A group with a
+    reason there is not adequate and is never recommended smaller than it is:
+    an hour with units without supply counts and has no figures, and a
+    transformer without supply in every hour was not tested."""
+    switched = bool(getattr(campus, "switches", None))
     net = campus.net
     rating = dict(zip(net.trafo["name"].astype(str), net.trafo["sn_mva"].astype(float)))
     m = criteria.margin
@@ -368,7 +414,7 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
         for (period, hour), cases in flows.items():
             intact = cases["intact"]
             if not intact.converged:
-                unconverged += 1
+                unconverged += not intact.no_supply
                 continue
             t = intact.trafo.set_index("trafo")["s_mva"].reindex(members).fillna(0.0)
             total = float(t.sum())
@@ -388,14 +434,17 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
                 best = {"need": need, "period": int(period), "hour": int(hour)}
         unit_rating = min(rating[x] for x in members)
         required = max(best["need"], 0.0) * (1.0 + m)
+        reason = _supply_reason(members, flows) if switched else ""
+        recommended = _standard_up(required)
         rows.append({
             "group": group, "units": n, "unit_rating_mva": unit_rating,
             "max_s_intact_mva": max_intact, "max_s_n1_mva": max_n1,
-            "required_unit_mva": required, "recommended_unit_mva": _standard_up(required),
-            "adequate": bool(worst["excess"] <= 1e-9),
+            "required_unit_mva": required, "recommended_unit_mva": max(unit_rating, recommended) if reason else recommended,
+            "adequate": bool(worst["excess"] <= 1e-9) and not reason,
             "utilisation": worst["util"], "worst_unit": worst["unit"],
             "worst_period": best["period"], "worst_hour": best["hour"],
             "unconverged_hours": unconverged, "margin": m,
             "n_minus_1": bool(criteria.n_minus_1 and n >= 2),
+            SIZING_REASON: reason,
         })
-    return pd.DataFrame(rows, columns=SIZING_COLUMNS)
+    return pd.DataFrame(rows, columns=SIZING_COLUMNS + [SIZING_REASON] * switched)

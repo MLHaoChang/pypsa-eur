@@ -69,8 +69,8 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import SizingCriteria, apply_hour
-from gridspine.static.switches import dead_buses, joined
+from gridspine.static.campus_flow import P_TOL_MW, SizingCriteria, apply_hour
+from gridspine.static.switches import dead_buses, joined, no_supply
 from gridspine.templates.grid_codes import q_band_at
 
 _SUPPLIERS = frozenset({"bess", "pv", "wind", "fuel_cell", "genset"})
@@ -104,6 +104,9 @@ class ReactiveResult:
     #: The tap positions the study set in the intact case (plan C15,
     #: ``campus_taps``): the moved units only; empty when none moved.
     taps: dict = dataclasses.field(default_factory=dict)
+    #: Units with power on buses without supply (``static/switches.no_supply``): the hour has no figures and
+    #: ``converged`` is False, though no load flow was tried.
+    no_supply: str = ""
 
     @property
     def setpoints(self) -> dict:
@@ -364,12 +367,16 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         pp.create_shunt(net, names[str(bus)], q_mvar=-float(q), p_mw=0.0, name=f"_FIXED{k}")
     sgen_idx = dict(zip(net.sgen["name"].astype(str), net.sgen.index))
     shunt_idx = dict(zip(net.shunt["name"].astype(str), net.shunt.index))
+    missing = no_supply(net, P_TOL_MW)
+    if missing:
+        return ReactiveResult(False, math.nan, math.nan, 0.0, 0.0, {}, False, no_supply=missing)
+    dead = dead_buses(net)                      # what stands there gives the connection point nothing
     head = {}
     for uid, u in work.units.iterrows():
         if u["kind"] not in _SUPPLIERS:
             continue
         i = sgen_idx[uid]
-        if not bool(net.sgen.at[i, "in_service"]):
+        if not bool(net.sgen.at[i, "in_service"]) or int(net.sgen.at[i, "bus"]) in dead:
             continue
         p = float(net.sgen.at[i, "p_mw"])
         if u["kind"] not in ALWAYS_ON and abs(p) <= 1e-9:
@@ -378,7 +385,8 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
     total_head = sum(head.values())
     comp_df = getattr(work, "compensation", None)
     comp_df = comp_df if comp_df is not None else pd.DataFrame(columns=["kind", "steps"])
-    statcom = {str(n): float(c["q_mvar"]) for n, c in comp_df.iterrows() if c["kind"] == "statcom"}
+    statcom = {str(n): float(c["q_mvar"]) for n, c in comp_df.iterrows()
+               if c["kind"] == "statcom" and int(net.sgen.at[sgen_idx[str(n)], "bus"]) not in dead}
     total_stat = sum(statcom.values())
     bus_idx = dict(zip(net.bus["name"].astype(str), net.bus.index))
     comp = (pp.create_sgen(net, bus_idx[compensation_bus(work)], p_mw=0.0, q_mvar=0.0, name="_COMP")
@@ -442,7 +450,8 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         return q_now
 
     kind = "capacitor_bank" if sign > 0 else "shunt_reactor"
-    ladder = [str(n) for n, c in comp_df.iterrows() if c["kind"] == kind for _ in range(int(c["steps"]))]
+    ladder = [str(n) for n, c in comp_df.iterrows() if c["kind"] == kind
+              and int(net.shunt.at[shunt_idx[str(n)], "bus"]) not in dead for _ in range(int(c["steps"]))]
     steps = {}
 
     def switch(k):
@@ -505,4 +514,8 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
         rows.append({"direction": "dynamic", "required_mvar": float(q_dyn_mvar),
                      "recommended_mvar": float(math.ceil(q_dyn_mvar * (1 + criteria.margin) - 1e-9)),
                      "worst_period": None, "worst_hour": None, "margin": criteria.margin})
+    cut = [r.no_supply for r in results.values() if r.no_supply]
+    if cut:                             # those hours have no figures: the size stands for the others only
+        for row in rows:
+            row["not_judged"] = f"{len(cut)} of {len(results)} hours without a result: {cut[0]}"
     return pd.DataFrame(rows)

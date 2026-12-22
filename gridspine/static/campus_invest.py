@@ -194,6 +194,7 @@ from gridspine.ingest.campus import build_campus
 from gridspine.static.cable_r import with_basis
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import MAX_NAME_LEN
+from gridspine.schema.switches import refuse_built
 from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
 from gridspine.static.campus_compliance import ADDED, CHECKS, Q_TOL, campus_compliance, no_pass_without_limit
 from gridspine.static.campus_flow import (
@@ -405,6 +406,7 @@ def study_from(campus, reactive, flows, installed, req, criteria, recheck=True, 
     ``{(period, hour): ReactiveResult}`` and ``{(period, hour): solve_cases(...)}``.
     Shared with the MILP (``campus_milp``), which brings its own dispatch.
     ``taps`` is the tap table and ``tapper`` the rule that set it (plan C15)."""
+    refuse_built(campus)
     bus, trafo, line, q = [], [], [], []
     converged = True
     for key in flows:

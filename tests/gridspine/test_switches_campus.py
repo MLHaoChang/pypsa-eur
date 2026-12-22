@@ -283,6 +283,7 @@ HOW = {
     "gridspine/static/series_caps.py": BUILT,
     "gridspine/static/shortcircuit.py": BUILT,
     "gridspine/static/strength_outages.py": BUILT,
+    "gridspine/static/switches.py": BUILT,
     "gridspine/templates/campus_assets.py": LIBRARY,
     "pypsa-gui/backend/harness/edit_card.py": RESULT,
     "pypsa-gui/backend/harness/edit_card_campus.py": LIBRARY,

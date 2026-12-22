@@ -53,6 +53,7 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.island import CONVERTER_KINDS, GFM_CONTROLS
+from gridspine.schema.switches import refuse_built
 from gridspine.static.campus_flow import apply_hour
 
 LABEL = "steady-state screening"
@@ -121,6 +122,7 @@ def _plan(campus, online):
 def island_net(campus, rows, online=None, settings=IslandSettings()):
     """The island net for the hour: a copy of the campus net with the PCC
     open and every reference behind its virtual droop reactance."""
+    refuse_built(campus)
     net, _, _ = _build(campus, rows, online, settings)
     return net
 
@@ -208,6 +210,7 @@ def _fw_delta(values, df):
 def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandFlow:
     """The island the units form at this hour (see the module docstring).
     ``online`` is the set of unit ids in the island; None means every unit."""
+    refuse_built(campus)
     net, plan, (sgen_idx, load_idx) = _build(campus, rows, online, settings)
     f0 = float(net.f_hz)
     gen_idx = dict(zip(net.gen["name"], net.gen.index))
@@ -421,6 +424,7 @@ def control_law_flow(campus, rows, settings=IslandSettings()) -> ControlLawFlow:
     stays in power-factor control; a unit without island data stays PQ, as on
     today's campus. The MILP assumes a plant controller that can dispatch any
     Q inside the capability; the difference to this flow is ledgered."""
+    refuse_built(campus)
     net, plan, (sgen_idx, _) = _build(campus, rows, None, settings, island=False)
     gen_idx = dict(zip(net.gen["name"], net.gen.index))
     gfl = plan[plan["role"] == "gfl"]

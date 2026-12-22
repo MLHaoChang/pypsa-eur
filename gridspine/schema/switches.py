@@ -193,6 +193,25 @@ def _short(v) -> str:
     return text if len(text) <= _SHOWN else f"{text[:_SHOWN]}..."
 
 
+def _not_supported(found) -> ContractError:
+    named = " and ".join(found)
+    return ContractError(
+        f"Campus file: {named} are not supported yet. The studies would read every switch as missing "
+        f"and give a wrong result. Take the {named} out of the campus file and save it."
+    )
+
+
+def refuse_built(campus) -> None:
+    """
+    The gate for a built campus: every function that takes one and does not
+    know switches calls this first. It refuses switches, and interlocks
+    without switches too, in the words of :func:`refuse_switches`.
+    """
+    found = [key for key in BLOCKS if getattr(campus, key, None)]
+    if found:
+        raise _not_supported(found)
+
+
 def refuse_switches(spec, reader) -> None:
     """
     The one gate: a campus description ``spec`` with switches or interlocks is
@@ -206,11 +225,7 @@ def refuse_switches(spec, reader) -> None:
     beside = [key for key in BLOCKS if spec.get(key)]
     found = [key for key in BLOCKS if key in beside or block.get(key)]
     if found and reader not in SWITCH_READERS:
-        named = " and ".join(found)
-        raise ContractError(
-            f"Campus file: {named} are not supported yet. The studies would read every switch as missing "
-            f"and give a wrong result. Take the {named} out of the campus file and save it."
-        )
+        raise _not_supported(found)
     if beside:
         raise ContractError(
             f"Campus file: {' and '.join(beside)} stand beside “campus”, where no study reads them. "

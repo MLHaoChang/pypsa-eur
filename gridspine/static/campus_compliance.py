@@ -36,7 +36,12 @@ check (``CHECKS``):
     near zero exchange says nothing about its reactive behaviour. When no
     hour falls on a side with a limit, nothing is judged: ``unknown``.
 
-Both read ``requirement["p_ref_mw"]`` (the connection capacity the profile's
+``switch_loading``
+    Only for a campus with switches (``supply``): the current of every closed
+    contact, intact or N-1, against the switch's rated current. A contact that
+    is not evaluated keeps the row from passing; an open one is named.
+
+The two PCC checks above read ``requirement["p_ref_mw"]`` (the connection capacity the profile's
 per-unit values scale by) and the intact rows of ``pcc``. Without the
 profile's limit, without ``p_ref_mw`` or without ``pcc``, the row is
 ``unknown`` (detail ``NO_LIMIT`` for a missing limit): never pass, never
@@ -61,6 +66,12 @@ Every row carries:
   above the band by no more than it) says so in its detail. ``source`` is the limit's own tag, so a limit
   read from an uploaded grid code and not yet confirmed says ``extracted``.
 
+With switches a case can have units on buses without supply. The campus
+voltage then fails, no other row passes, and each row names this reason first:
+no load flow was tried, so nothing says that it did not converge. A bus or a
+transformer without supply in every hour is not evaluated and keeps its row
+from passing. In a case that was solved, a voltage that is no number fails.
+
 pandas only, plus the profile's band lookup.
 """
 import math
@@ -68,6 +79,7 @@ from typing import NamedTuple
 
 import pandas as pd
 
+from gridspine.schema.switches import CLOSED, OPEN
 from gridspine.templates.grid_codes import band_for, q_band_at
 
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
@@ -85,6 +97,8 @@ Q_TOL = 0.011
 #: Hours whose PCC ``|P|`` is below this share of ``p_ref`` have no power
 #: factor check: near zero exchange the ratio is undefined or meaningless.
 PF_MIN_P_SHARE = 0.1
+#: The detail of a row whose studied hours have no load flow result at all.
+NO_RESULT = "no studied hour has a load flow result"
 #: The detail of a row whose limit the profile does not set.
 NO_LIMIT = "The grid code sets no limit for this."
 
@@ -117,7 +131,9 @@ def _voltage(rows: pd.DataFrame, profile, bus_kv, fixed_band=None):
     for r in rows.itertuples(index=False):
         band = fixed_band or band_for(profile, bus_kv[r.bus])
         over, under = r.vm_pu - band["v_max"], band["v_min"] - r.vm_pu
-        if over >= under:
+        if math.isnan(r.vm_pu):                     # no voltage where there should be one: worse than any
+            key, limit = math.inf, band["v_min"]
+        elif over >= under:
             key, limit = over, band["v_max"]
         else:
             key, limit = under, band["v_min"]
@@ -129,6 +145,16 @@ def _voltage(rows: pd.DataFrame, profile, bus_kv, fixed_band=None):
     return ("fail" if key > 1e-9 else "pass"), value, limit, where, band, bus, case
 
 
+def _to_resize(sizing):
+    """The groups of ``size_transformers`` that need another size. One that
+    only could not be judged (``not_judged``) is not adequate either, and
+    keeps its size."""
+    short = ~sizing["adequate"].astype(bool)
+    if "not_judged" in sizing:
+        short &= (sizing["not_judged"] == "") | (sizing["utilisation"] > 1.0)
+    return sizing[short]
+
+
 def _transformer_row(trafo, sizing, held=frozenset()):
     """The ``transformer_loading`` row. ``held`` are a normally open tie's
     transformers (``campus_flow.held_transformers``): unsized, so no measure
@@ -138,7 +164,7 @@ def _transformer_row(trafo, sizing, held=frozenset()):
     peak = float(trafo.at[j, "loading_pct"])
     as_is = "fail" if peak > 100.0 + 1e-9 else "pass"
     recs = [f"{r.group}: {r.units} x {r.recommended_unit_mva:g} MVA recommended (now {r.unit_rating_mva:g} MVA)"
-            for r in sizing.itertuples(index=False) if not bool(r.adequate)]
+            for r in _to_resize(sizing).itertuples(index=False)]
     tie = trafo[trafo["trafo"].astype(str).isin(held)]
     tie_over = bool(len(tie)) and float(tie["loading_pct"].astype(float).max()) > 100.0 + 1e-9
     after = "pass" if all(pd.notna(r.recommended_unit_mva) for r in sizing.itertuples(index=False)) \
@@ -157,6 +183,82 @@ def _transformer_row(trafo, sizing, held=frozenset()):
 
 def _unknown(check, unit, clause, source, detail):
     return _row(check, "unknown", "unknown", math.nan, math.nan, unit, None, clause, source, detail)
+
+
+class Supply(NamedTuple):
+    """What a study of a campus with switches adds to its tables. ``cases`` is
+    one ``(period, hour, case, HourFlow)`` per case of the load flow."""
+    cases: list
+
+    def cut(self):
+        """The cases that have units with power on buses without supply."""
+        return [c for c in self.cases if c[3].no_supply]
+
+    def never(self, names, here):
+        """Those of ``names`` that ``here(flow)`` holds in every case that converged."""
+        flows = [f for *_, f in self.cases if f.converged]
+        return sorted(n for n in names if flows and all(n in here(f) for f in flows))
+
+
+def _not_supplied(rows, supply, trafo):
+    """
+    The rows with what the switches leave without supply (changes ``rows``).
+
+    A case with units without supply has no voltage, no loading and no
+    exchange: the campus voltage fails, whatever is built, and no other row
+    passes. A bus or transformer without supply in every hour was never
+    tested, so its row does not pass either. The reason stands first.
+    """
+    buses = supply.never({b for *_, f in supply.cases for b in f.not_supplied}, lambda f: f.not_supplied)
+    if buses:
+        for r in rows:
+            if r["check"] == "campus_voltage":
+                _hold_back(r, f"not evaluated: {', '.join(buses)} without supply in every hour")
+    if len(trafo):
+        tested = set(trafo.loc[trafo["loading_pct"].notna(), "trafo"])
+        idle = sorted(set(trafo["trafo"]) - tested)
+        if idle:
+            for r in rows:
+                if r["check"] == "transformer_loading":
+                    _hold_back(r, f"not evaluated: {', '.join(idle)} without supply in every hour")
+    cut = supply.cut()
+    if cut:
+        period, hour, case, flow = cut[0]
+        hours = {c[:2] for c in cut}
+        why = (f"{flow.no_supply} (period {period} hour {hour}, {case}); {len(hours)} of "
+               f"{len({c[:2] for c in supply.cases})} hours without a result")
+        for r in rows:
+            if r["check"] == "campus_voltage":
+                r.update(status_as_is="fail", status_with_measures="fail", value=math.nan, limit=math.nan,
+                         limit_min=None, limit_max=None, worst_period=period, worst_hour=hour, worst_case=case)
+            _hold_back(r, why)
+
+
+def _hold_back(row, why):
+    """``row`` no longer passes, and says ``why`` first."""
+    for status in ("status_as_is", "status_with_measures"):
+        if row[status] == "pass":
+            row[status] = "unknown"
+    row["detail"] = f"{why}; {row['detail']}" if row["detail"] else why
+
+
+def _switch_row(supply):
+    """The ``switch_loading`` row: every closed contact against its rated
+    current. One that is not evaluated keeps the row from passing."""
+    seen = [(p, h, case, r) for p, h, case, f in supply.cases for r in f.switch.itertuples(index=False)]
+    judged = [x for x in seen if x[3].state == CLOSED]
+    missing = sorted({(r.switch, r.state) for *_, r in seen if r.state not in (CLOSED, OPEN)})
+    never = sorted({r.switch for *_, r in seen} - {r.switch for *_, r in seen if r.state != OPEN})
+    said = [f"{name} {state}" for name, state in missing]
+    if never:
+        said.append(f"open in every case: {', '.join(never)}")
+    clause = "equipment rating (not a grid-code clause)"
+    if not judged:
+        return _unknown("switch_loading", "%", clause, "assumed", "; ".join(said) or "no closed switch to judge")
+    period, hour, case, top = max(judged, key=lambda x: x[3].loading_pct)
+    status = "fail" if top.loading_pct > 100.0 + 1e-9 else "unknown" if missing else "pass"
+    return _row("switch_loading", status, status, float(top.loading_pct), 100.0, "%", (period, hour), clause,
+                "assumed", "; ".join([f"worst {top.contact} ({case}), {top.i_ka:.3f} kA", *said]), str(case))
 
 
 class _Hour(NamedTuple):
@@ -292,15 +394,16 @@ def _pf_row(profile, hours, p_ref):
 
 
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
-                      pcc_bus, bus_kv, held=frozenset(), pcc=None) -> pd.DataFrame:
+                      pcc_bus, bus_kv, held=frozenset(), pcc=None, supply=None) -> pd.DataFrame:
+    """The rows of the module docstring. ``supply`` (:class:`Supply`) is given
+    for a campus with switches, and only then is there a ``switch_loading`` row."""
     rows = []
     comp = compensation.set_index("direction")
-    measures = bool((compensation["recommended_mvar"] > 0).any() or (~sizing["adequate"].astype(bool)).any())
+    measures = bool((compensation["recommended_mvar"] > 0).any() or len(_to_resize(sizing)))
 
     # PCC reactive band
     lim = float(requirement["q_limit_mvar"])
     ok = reactive[reactive["converged"].astype(bool)]
-    i = ok["q0_mvar"].abs().idxmax()
     as_is = "pass" if ok["compliant_without"].astype(bool).all() else "fail"
     after = "pass" if (ok["q_final_mvar"].abs() <= lim + Q_TOL).all() else "fail"
     cap, ind = float(comp.at["capacitive", "recommended_mvar"]), float(comp.at["inductive", "recommended_mvar"])
@@ -312,15 +415,24 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     if q_edge > lim:
         detail += (f"; passes within the solver tolerance of {Q_TOL:g} Mvar: {q_edge:.3f} Mvar against the "
                    f"{lim:.3f} Mvar band")
-    rows.append(_row("pcc_reactive", as_is, after, float(ok.at[i, "q0_mvar"]), lim, "Mvar",
-                     (int(ok.at[i, "period"]), int(ok.at[i, "hour"])), requirement["clause"],
-                     requirement["source"], detail))
+    if len(ok):
+        i = ok["q0_mvar"].abs().idxmax()
+        rows.append(_row("pcc_reactive", as_is, after, float(ok.at[i, "q0_mvar"]), lim, "Mvar",
+                         (int(ok.at[i, "period"]), int(ok.at[i, "hour"])), requirement["clause"],
+                         requirement["source"], detail))
+    else:
+        rows.append(_unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"], NO_RESULT))
 
     # voltages
+    if not len(bus):
+        bus = pd.DataFrame(columns=["period", "hour", "case", "bus", "vm_pu"])
     for check, sel, design in (("pcc_voltage", bus["bus"] == pcc_bus, False),
                                ("campus_voltage", bus["bus"] != pcc_bus, True)):
         own = profile.get("campus_voltage") if design else None
         v = _voltage(bus[sel], profile, bus_kv, own)
+        if v is None and not len(bus):              # no case has a result, which is not "no such bus"
+            rows.append(_unknown(check, "pu", "", "assumed", NO_RESULT))
+            continue
         if v is None:
             rows.append(_row(check, "pass", "pass", math.nan, math.nan, "pu", None, "", "assumed",
                              "no bus of this kind"))
@@ -345,8 +457,12 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
         for r in rows:
             if r["check"] == "pcc_voltage" and not r["clause"].endswith(OPEN_TIE_CLAUSE):
                 r["clause"] += OPEN_TIE_CLAUSE
-    if len(trafo):
-        rows.append(_transformer_row(trafo, sizing, held))
+    loaded = trafo[trafo["loading_pct"].notna()] if len(trafo) else trafo
+    if len(loaded):
+        rows.append(_transformer_row(loaded, sizing, held))
+    elif len(trafo) or len(sizing) or held:
+        rows.append(_unknown("transformer_loading", "%", "equipment rating (not a grid-code clause)", "assumed",
+                             NO_RESULT))
     else:
         kvs = [bus_kv[pcc_bus]] + sorted({v for b, v in bus_kv.items() if b != pcc_bus}, reverse=True)
         note = NO_TRANSFORMER.format(kv="/".join(f"{v:g}" for v in kvs) if len(kvs) > 1 else f"{kvs[0]:g}")
@@ -383,6 +499,9 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
         for r in rows[-2:]:
             if r["clause"]:
                 r["clause"] += OPEN_TIE_CLAUSE
+    if supply is not None:
+        _not_supplied(rows, supply, trafo)
+        rows.append(_switch_row(supply))
     return no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))
 
 

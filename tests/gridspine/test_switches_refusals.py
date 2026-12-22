@@ -1,0 +1,335 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+Who may be handed a built campus with switches (``schema/switches.refuse_built``).
+
+* every public function that takes a built campus refuses one with switches,
+  or is listed here as one that knows them or reads only units;
+* a function that takes a net cannot refuse for itself, because a grid's net
+  may hold switches: each one a campus path reaches is listed with the
+  function that refuses.
+"""
+
+import ast
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from gridspine.schema import switches as S
+from gridspine.schema.contracts import ContractError
+from gridspine.static.campus_sc import campus_fault_levels
+from tests.gridspine.test_switches_campus import _campus, two_bars
+from tests.gridspine.test_switches_flow import one_bar
+
+ROOT = Path(__file__).resolve().parents[2] / "gridspine"
+
+#: They read the switches, or hand the campus only to functions that do.
+KNOWS = {
+    "schema/switches.py": {"refuse_built", "interlocks_hold", "allowed_positions"},
+    "static/switches.py": {"rated_currents", "with_position"},
+    "static/campus_flow.py": {
+        "apply_hour",
+        "held_groups",
+        "held_transformers",
+        "size_transformers",
+        "solve_cases",
+        "trafo_groups",
+    },
+    "static/campus_invest.py": {"taps_dispatch"},
+    "static/campus_reactive.py": {"compensation_bus", "reactive_need"},
+    "static/campus_taps.py": {"voltage_bands"},
+}
+#: They read a unit's own data or the file's tagged values, never what is connected to what.
+UNITS_ONLY = {
+    "handoff/campus_bundle.py": {"dc_load_rows", "model_assignment"},
+    "handoff/converter_controls.py": {"converter_controls", "csv_text"},
+    "handoff/psse_pack.py": {"grid_following"},
+    "handoff/test_battery.py": {"check_plant_ratings"},
+    "producers/campus.py": {"campus_hourly"},
+    "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve"},
+    "static/frequency.py": {"cold_gensets", "equipment"},
+    "static/island_sc.py": {"converter_k", "genset_machine"},
+    "static/island_sc_seq.py": {
+        "grid_zero_seq",
+        "line_zero_seq",
+        "trafo_neutral_ohm",
+    },
+    "static/voltage_control.py": {"droop_from"},
+}
+#: They take a campus file, which ``refuse_switches`` checks.
+FILE = {"drivers/campus_study.py": {"prepare_campus"}}
+#: The methods with a built campus. The solver builds its campus itself, through the gate.
+METHODS = {
+    "static/campus_milp.py": {
+        "_constraints",
+        "_reactive",
+        "reference",
+        "ts_values",
+    },
+    "static/campus_taps.py": {"__init__", "at", "settle"},
+}
+
+#: The two ways to read a run's campus, both behind the gate.
+RUN = ("load_run_campus", "_run_campus_spec")
+#: ``{function: (the net functions it hands a campus net, who refuses)}``. A
+#: private function names the public ones that call it.
+NETS = {
+    "drivers/campus_study.py:island_frequency_campus": (
+        {"with_basis"},
+        "the run's file",
+    ),
+    "drivers/campus_study.py:island_static_campus": ({"with_basis"}, "the run's file"),
+    "drivers/campus_study.py:size_campus": ({"with_basis"}, "the run's file"),
+    "drivers/campus_study.py:harmonic_scan_campus": (
+        {"impedance_scan"},
+        "the run's file",
+    ),
+    "drivers/campus_study.py:ssti_screens_campus": (
+        {"far_side", "subsync_scan"},
+        "the run's file",
+    ),
+    "drivers/campus_study.py:voltage_stability_campus": (
+        {"voltage_stability"},
+        "the run's file",
+    ),
+    "drivers/campus_study.py:voltage_control_campus": (
+        {"grid_equivalent", "with_basis"},
+        "the run's file",
+    ),
+    "drivers/campus_study.py:_gc03_hour_net": (
+        {"apply_snapshot", "registry_from_net"},
+        ("_gc03_fault_net", "planning_campus"),
+    ),
+    "drivers/campus_study.py:planning_campus": (
+        {"branch_contingencies", "read_contingency_list", "screen_planning"},
+        "the run's file",
+    ),
+    "drivers/campus_study.py:_gc03_fault_net": (
+        {"genset_machine", "registry_from_net"},
+        ("_gc03_strength", "campus_rerun"),
+    ),
+    "drivers/campus_study.py:_gc03_strength": (
+        {"outage_fault_levels"},
+        ("strength_campus",),
+    ),
+    "drivers/campus_study.py:campus_rerun": ({"strength_rerun"}, "itself"),
+    "drivers/campus_study.py:powerfactory_campus": (
+        {"run_lf", "with_filter_shunts", "write_dgs"},
+        "the run's file",
+    ),
+    "handoff/campus_bundle.py:export_campus_bundle": (
+        {"export_note", "machine_records", "model_assignment", "write_raw"},
+        "itself",
+    ),
+    "handoff/campus_bundle.py:model_assignment": (
+        {"machine_records"},
+        ("export_campus_bundle",),
+    ),
+    "handoff/emt_pack.py:write_emt_pack": ({"export_note", "network_texts"}, "itself"),
+    "handoff/psse_pack.py:_no_record": ({"machine_records"}, ("write_psse_pack",)),
+    "handoff/psse_pack.py:_contingency_set": (
+        {"branch_contingencies", "bus_section_contingencies", "registry_from_net"},
+        ("write_psse_pack",),
+    ),
+    "handoff/psse_pack.py:write_psse_pack": (
+        {
+            "converter_records",
+            "export_note",
+            "fault_bypasses",
+            "machine_records",
+            "unequal_dispatch",
+            "write_con",
+            "write_raw",
+            "write_sub",
+        },
+        "itself",
+    ),
+    "handoff/seq_writer.py:write_seq": (
+        {
+            "branch_ids",
+            "cap_ids",
+            "cap_rx",
+            "export_note",
+            "machine_records",
+            "trafo_impedance",
+        },
+        "itself",
+    ),
+    "static/campus_flow.py:_solve_controlled": ({"control_case"}, ("solve_cases",)),
+    "static/campus_flow.py:solve_cases": ({"grid_equivalent"}, "itself"),
+    "static/campus_sc.py:campus_fault_levels": ({"series_caps"}, "itself"),
+    "static/island_sc.py:machine_net": (
+        {
+            "bypass_for_faults",
+            "fault_basis",
+            "fold_k_g_on_shared_buses",
+            "genset_machine",
+        },
+        "itself",
+    ),
+    "static/island_sc.py:_island_min": (
+        {"current_source_fault"},
+        ("island_fault_levels",),
+    ),
+    "static/island_sc.py:island_fault_levels": (
+        {"current_source_fault", "series_caps"},
+        "itself",
+    ),
+    "static/island_sc.py:_relay_current": ({"current_source_fault"}, ("relay_check",)),
+    "static/island_sc_seq.py:sequence_net": ({"fault_branches"}, "itself"),
+    "static/ssti_uif.py:campus_uif": ({"fault_levels"}, "itself"),
+    "static/voltage_control.py:control_case": ({"ppc_units", "share"}, "itself"),
+    "static/voltage_control.py:poc_pq_chart": ({"ppc_units", "share"}, "itself"),
+}
+
+
+def _args(f):
+    return {a.arg for a in (*f.args.posonlyargs, *f.args.args, *f.args.kwonlyargs)}
+
+
+def _called(tree):
+    return {
+        getattr(n.func, "id", getattr(n.func, "attr", None))
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+    }
+
+
+def _functions():
+    """``(module, function)`` for every module-level function of gridspine."""
+    for path in sorted(ROOT.rglob("*.py")):
+        for n in ast.parse(path.read_text()).body:
+            if isinstance(n, ast.FunctionDef):
+                yield path.relative_to(ROOT).as_posix(), n
+
+
+FUNCTIONS = list(_functions())
+
+
+def _refuses_first(f):
+    """``f``'s first statement after its text is ``refuse_built(campus)``."""
+    body = f.body[1:] if ast.get_docstring(f) is not None else f.body
+    return ast.unparse(body[0]) == "refuse_built(campus)"
+
+
+def _listed(module, name):
+    return [t for t in (KNOWS, UNITS_ONLY, FILE) if name in t.get(module, ())]
+
+
+def test_every_function_that_takes_a_built_campus_refuses_or_is_listed():
+    for module, f in FUNCTIONS:
+        if "campus" in _args(f) and not f.name.startswith("_"):
+            ways = len(_listed(module, f.name)) + _refuses_first(f)
+            assert ways == 1, f"{module}: {f.name}"
+
+
+def test_the_lists_name_only_functions_that_exist():
+    real = {(module, f.name) for module, f in FUNCTIONS if "campus" in _args(f)}
+    for table in (KNOWS, UNITS_ONLY, FILE):
+        assert {(m, name) for m, names in table.items() for name in names} <= real
+
+
+def test_a_listed_reader_of_units_never_touches_the_net():
+    for module, f in FUNCTIONS:
+        if f.name in UNITS_ONLY.get(module, ()):
+            assert "campus.net" not in ast.unparse(f), f.name
+
+
+#: Private, used in another module, and only a look-up of one tagged value of the file.
+LOOK_UPS = {("handoff/campus_bundle.py", "_source"), ("static/island_sc.py", "_param")}
+
+
+def test_a_private_function_with_a_campus_is_used_in_its_own_module_only():
+    private = {
+        (module, f.name)
+        for module, f in FUNCTIONS
+        if "campus" in _args(f) and f.name.startswith("_")
+    }
+    for path in sorted(ROOT.rglob("*.py")):
+        here = path.relative_to(ROOT).as_posix()
+        for n in ast.walk(ast.parse(path.read_text())):
+            if isinstance(n, ast.ImportFrom) and (n.module or "").startswith(
+                "gridspine"
+            ):
+                source = n.module.removeprefix("gridspine.").replace(".", "/") + ".py"
+                borrowed = {(source, a.name) for a in n.names} & private - LOOK_UPS
+                assert not borrowed, f"{here} borrows {borrowed}"
+
+
+def test_the_methods_with_a_campus_are_listed():
+    found = {}
+    for path in sorted(ROOT.rglob("*.py")):
+        for c in ast.parse(path.read_text()).body:
+            for f in c.body if isinstance(c, ast.ClassDef) else ():
+                if isinstance(f, ast.FunctionDef) and "campus" in _args(f):
+                    found.setdefault(path.relative_to(ROOT).as_posix(), set()).add(
+                        f.name
+                    )
+    assert found == METHODS
+
+
+def _net_calls():
+    """``{module: {function: the public net functions it calls}}`` on the campus paths."""
+    takes_net = {
+        f.name
+        for _, f in FUNCTIONS
+        if not f.name.startswith("_") and _args(f) & {"net", "base", "work"}
+    }
+    known = {"dead_buses", "joined", "no_supply", "switch_flow", "apply_setpoints"}
+    out = {}
+    for module, f in FUNCTIONS:
+        if (
+            "campus" in _args(f)
+            or _called(f) & set(RUN)
+            or module == "drivers/campus_study.py"
+        ):
+            hit = (_called(f) & takes_net) - known
+            if hit:
+                out[f"{module}:{f.name}"] = hit
+    return out
+
+
+def test_every_net_function_a_campus_path_reaches_is_listed_with_who_refuses():
+    assert _net_calls() == {k: set(v) for k, (v, _) in NETS.items()}
+
+
+def _refuses(module, name):
+    """It refuses itself, reads the run through the gate, or is private and all its callers do."""
+    calls = {n: _called(f) for m, f in FUNCTIONS if m == module for n in [f.name]}
+    if calls[name] & {*RUN, "refuse_built"}:
+        return True
+    users = [n for n, called in calls.items() if name in called]
+    return bool(users) and all(_refuses(module, n) for n in users)
+
+
+def test_who_is_named_as_refusing_does():
+    for caller, (_, by) in NETS.items():
+        module, name = caller.split(":")
+        calls = {f.name: _called(f) for m, f in FUNCTIONS if m == module}
+        if by == "the run's file":
+            assert calls[name] & set(RUN), caller
+        elif by == "itself":
+            assert "refuse_built" in calls[name], caller
+        else:
+            assert {n for n, called in calls.items() if name in called} == set(by), (
+                caller
+            )
+        assert _refuses(module, name), caller
+
+
+@pytest.mark.parametrize("named", S.BLOCKS)
+def test_a_built_campus_is_refused_by_name_in_the_words_of_the_file(named):
+    campus = _campus(one_bar(two_bars()))
+    setattr(campus, named, {"X": {}})  # interlocks without switches too
+    with pytest.raises(ContractError, match=f"{named} are not supported") as built:
+        campus_fault_levels(campus, set())
+    with pytest.raises(ContractError) as file:
+        S.refuse_switches({"campus": {named: {"X": {}}}}, "some.reader")
+    assert str(built.value) == str(file.value)
+
+
+def test_a_campus_without_them_is_not_refused():
+    S.refuse_built(_campus(one_bar(two_bars())))
+    S.refuse_built(SimpleNamespace())

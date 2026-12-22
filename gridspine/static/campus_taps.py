@@ -402,7 +402,8 @@ class Taps:
             if r.bus not in self.bands:
                 continue
             lo, hi = self.bands[r.bus]
-            k = max(float(r.vm_pu) - hi, lo - float(r.vm_pu))
+            v = float(r.vm_pu)
+            k = math.inf if math.isnan(v) else max(v - hi, lo - v)
             if best is None or k > best[0]:
                 best = (k, (int(r.period), int(r.hour)), str(r.case), str(r.bus), float(r.vm_pu))
         return best
