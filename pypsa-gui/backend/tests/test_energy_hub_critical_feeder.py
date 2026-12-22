@@ -650,8 +650,8 @@ def test_a_chained_feeder_has_no_bound_and_withholds_a_pass():
 
 
 def _dc_pack(target_lole_h: float = 25.0):
-    # The template's recommended pack. The hub alone is about 15 h/yr (CI
-    # upper ≈ 21 h/yr) at these draws, so a 25 h/yr goal isolates the bound.
+    # The template's recommended pack. The 200 draws hold hardly any outage of
+    # the grid connection (rare_outages).
     from models.energy_hub import default_weak_flexible_pack
 
     base = default_weak_flexible_pack()
@@ -682,10 +682,11 @@ def test_data_centre_transformer_outage_is_in_the_lole_and_fails_the_goal():
     # DC COH 28, OUTAGE-DATA-1: site_transformer λ = 1/65 a year, 1178.5 h,
     # so 18.1308 / 8778.1308 × 8,760 = 18.09 h/yr of IT bus outage. Its UPS
     # is sub-hourly, so the IT bus has nothing of its own an hour and keeps
-    # the exact closed form (GK A E3); with the hub's ≈ 15 h/yr the expected
-    # shortfall is over the 25 h/yr goal: a fail on one measure, not an
-    # inconclusive beside a bound.
-    report = _run(_dc(), _dc_pack())
+    # the exact closed form (GK A E3). That alone is over an 18 h/yr goal: a
+    # fail on one measure, not an inconclusive beside a bound. At 25 h/yr the
+    # grid connection's 18.40 h/yr decides, which 200 draws hardly hold (the
+    # rare-outages test beside this one).
+    report = _run(_dc(), _dc_pack(target_lole_h=18.0))
     sec = report.sections["certification"]
     [row] = sec.payload["critical_feeders"]
     assert (row["name"], row["model"], row["upper_bound"]) == (
