@@ -186,6 +186,7 @@ class RelayFault:
     total_ka: float              # the fault current, at the fault bus's voltage
     total_at_relay_ka: float     # the same current at the relay's voltage
     bypass_ka: float             # the part of it that does not pass the relay, at the fault bus's voltage
+    vn_relay_kv: float           # the nominal voltage at the relay
     in_loop: bool                # the branch is in a loop, so no side of it is the fault's: direction not judged
 
 
@@ -667,9 +668,9 @@ def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
     keep = [k for k in range(n) if k != f]
     machines = [m for m in sn.machines if m[1] in pos]
     y = sn.y1[np.ix_(comp, comp)]                                          # the machines passive in it
-    alone = y.copy()
+    y_no_machines = y.copy()
     for _, b, y_g, _ in machines:
-        alone[pos[b], pos[b]] -= y_g
+        y_no_machines[pos[b], pos[b]] -= y_g
 
     def solve(y, v_f, inj):
         v = np.full(n, v_f, dtype=complex)
@@ -687,15 +688,16 @@ def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
     for _, b, i_pu, _ in sn.conv:
         if b in pos:
             inj_c[pos[b]] += i_pu
-    v_g, i_g = solve(alone, -c, inj_g)
+    v_g, i_g = solve(y_no_machines, -c, inj_g)
     v_c, i_c = solve(y, 0.0, inj_c * _rotation(sn, comp, f))
     total = i_g + i_c
 
     br = next(b for b in sn.branches if b.name == branch)
     ibase_f, ibase_r = (sn.sbase / (math.sqrt(3.0) * sn.vn[k]) for k in (f_all, br.i))
     whole = float(abs(total))
-    if br.i not in pos:
-        return RelayFault(0.0 * whole, whole * ibase_f, whole * ibase_r, whole * ibase_f, False)
+    vn_r = float(sn.vn[br.i])
+    if br.i not in pos:                                                    # no current, unless none is known (NaN)
+        return RelayFault(0.0 * whole, whole * ibase_f, whole * ibase_r, whole * ibase_f, vn_r, False)
     volt = np.zeros(len(sn.vn), dtype=complex)
     volt[comp] = v_g + v_c
     into_i, out_of_j = br.current(br.y1, volt), br.y1 * (volt[br.i] / br.t - volt[br.j])
@@ -712,7 +714,8 @@ def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
         relay = 0.0
     else:
         relay = float(math.copysign(abs(seen), toward)) * ibase_r
-    return RelayFault(relay, whole * ibase_f, whole * ibase_r, float(abs(total - leaves)) * ibase_f, in_loop)
+    return RelayFault(relay, whole * ibase_f, whole * ibase_r, float(abs(total - leaves)) * ibase_f, vn_r,
+                      in_loop)
 
 
 # ── the studies ─────────────────────────────────────────────────────────────

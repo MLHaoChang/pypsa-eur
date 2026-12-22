@@ -103,6 +103,7 @@ def test_the_relay_that_was_said_to_see_the_fault_is_blind(km, pickup, literal):
     assert r.relay_ka == pytest.approx(hand, rel=1e-9)
     assert r.fault_total_ka == pytest.approx(hand, rel=1e-9) and r.bypass_ka == pytest.approx(0.0, abs=1e-9)
     assert r.verdict == BLIND and "the island drives only" in r.detail
+    assert "relay's" not in r.detail                               # one voltage: nothing to say about it
 
 
 # ── decay ───────────────────────────────────────────────────────────────────
@@ -202,10 +203,10 @@ def test_the_whole_current_named_beside_a_blind_transformer_relay_is_at_the_rela
     # between the two: blinded by infeed; above both, though below the current at 6.3 kV: too little current
     spec["relays"][0]["i_pickup_ka"] = t((seen.relay_ka + whole) / 2.0 / 1.5, "datasheet")
     r = the_relay(build_campus({"campus": copy.deepcopy(spec)}))
-    assert r.verdict == BLIND and "infeed that bypasses" in r.detail and f"of {whole:.3f} kA" in r.detail
+    assert r.verdict == BLIND and "infeed that bypasses" in r.detail and f"of {whole:.3f} kA (at the relay's 20 kV)" in r.detail
     spec["relays"][0]["i_pickup_ka"] = t((whole + seen.fault_total_ka) / 2.0 / 1.5, "datasheet")
     r = the_relay(build_campus({"campus": spec}))
-    assert r.verdict == BLIND and f"drives only {whole:.3f} kA" in r.detail
+    assert r.verdict == BLIND and f"drives only {whole:.3f} kA into the fault (at the relay's 20 kV)" in r.detail
 
 
 # ── converters, the sensitivity and the largest source out ──────────────────
@@ -294,6 +295,20 @@ def test_a_minimum_the_solver_cannot_give_is_not_calculated_with_its_reason(monk
     levels = ISC.island_fault_levels(camp).set_index("bus")
     assert math.isnan(levels.at["C", "ikss_min_ka"]) and levels.at["C", "method_min"] == "not calculated: no path"
     assert levels.at["A", "method_min"] == ISC.METHOD_MIN
+
+
+def test_a_minimum_that_only_fails_with_one_source_out_keeps_its_own_figure(monkeypatch):
+    camp = one_bus(5.0, 2, 40.0, 0.1)
+    real = SEQ.solve_fault
+
+    def no_answer_without_the_battery(sn, bus, fault):
+        res = real(sn, bus, fault)
+        return res if sn.conv else dataclasses.replace(res, ik_ka=math.nan, determinable=False, note="no path")
+
+    monkeypatch.setattr(SEQ, "solve_fault", no_answer_without_the_battery)
+    row = ISC.island_fault_levels(camp).set_index("bus").loc["C"]
+    assert row.ikss_min_ka == pytest.approx(by_hand(5.0, 2, 40.0), rel=1e-9) and math.isnan(row.ikss_min_n1_ka)
+    assert row.method_min == f"{ISC.METHOD_MIN}; with one out not calculated: no path"
 
 
 # ── a genset with only some of its units running ────────────────────────────

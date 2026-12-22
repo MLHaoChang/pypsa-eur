@@ -429,9 +429,11 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
              else dict.fromkeys(names, (0.0, "")))
     rows = []
     for n in names:
-        why = ik_min[n][1] or ik_n1[n][1]
+        why, why_n1 = ik_min[n][1], ik_n1[n][1]
+        method = (f"{NOT_CALCULATED}: {why}" if why else
+                  f"{METHOD_MIN}; with one out {NOT_CALCULATED}: {why_n1}" if why_n1 else METHOD_MIN)
         rows.append({"bus": n, "ikss_max_ka": ik_max[n], "ikss_min_ka": ik_min[n][0], "ikss_min_n1_ka": ik_n1[n][0],
-                     "largest_out": largest, "method_min": f"{NOT_CALCULATED}: {why}" if why else METHOD_MIN})
+                     "largest_out": largest, "method_min": method})
     return pd.DataFrame(rows)
 
 
@@ -460,8 +462,8 @@ def _decay(campus, relay):
 
 def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.DataFrame:
     """One row per relay with a phase pickup: the current it sees in the island's minimum case, every source
-    solved together and the gensets' part decayed to its operating time (``SEQ.relay_fault``; ``relay_ka``,
-    negative when it flows away from the fault; ``initial_ka`` before decay), the fault's total there
+    solved together and the gensets' part decayed to its operating time (``SEQ.relay_fault``; ``relay_ka``;
+    ``initial_ka`` before decay; every relay current is negative when it flows away from the fault), the fault's total there
     (``fault_total_ka``) and what bypasses the relay (``bypass_ka``; currents add as phasors, so the parts can
     add up to more than the total), the
     verdict at s * pickup, the grid-connected Ik''max at the fault bus and
@@ -484,6 +486,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
     largest = max(sorted(sources), key=lambda u: sources[u]) if sources else None
     rest = {u: v for u, v in sources.items() if u != largest}
     grid = campus_fault_levels(campus, set(campus.units.index)).set_index("bus")
+    vn = dict(zip(campus.net.bus["name"].astype(str), campus.net.bus["vn_kv"].astype(float)))
     nets = {}
     rows = []
     for _, r in campus.relays.iterrows():
@@ -498,6 +501,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
         now, initial = seen(sources), seen(sources, at=None)
         relay_ka, whole = now.relay_ka, now.total_at_relay_ka
         need = s * float(r["i_pickup_ka"])
+        at_relay = f" (at the relay's {now.vn_relay_kv:g} kV)" if now.vn_relay_kv != vn[bus] else ""
         if math.isnan(relay_ka):
             no_data = sorted(u for u in sources if campus.units.at[u, "kind"] == "genset"
                              and u not in campus.island["units"])
@@ -507,11 +511,12 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
             verdict, detail = "sees the fault", f"{relay_ka:.3f} kA against {need:.3f} kA (s = {s:g} x pickup)"
         else:
             verdict = "protection blind in island"
-            detail = (f"{-relay_ka:.3f} kA flows through the relay away from the fault"
+            detail = (f"{-relay_ka:.3f} kA flows through the relay away from the fault; the check "
+                      "assumes a relay that acts only towards the fault"
                       if relay_ka < 0 else
-                      f"blinded by infeed that bypasses the relay: it sees {relay_ka:.3f} of {whole:.3f} kA, "
+                      f"blinded by infeed that bypasses the relay: it sees {relay_ka:.3f} of {whole:.3f} kA{at_relay}, "
                       f"against {need:.3f} kA" if whole >= need else
-                      f"the island drives only {whole:.3f} kA into the fault, against {need:.3f} kA")
+                      f"the island drives only {whole:.3f} kA into the fault{at_relay}, against {need:.3f} kA")
         if now.in_loop and verdict != NOT_CALCULATED:
             detail += "; the relay's branch is part of a loop: direction not judged"
         grid_ik = float(grid.at[bus, "ikss_max_ka"])
