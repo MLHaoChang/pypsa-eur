@@ -538,6 +538,17 @@ def test_an_asset_that_pays_no_upkeep_needs_no_conversion(ipp):
     assert got.conversions == ()
 
 
+def test_upkeep_of_a_component_the_app_does_not_price_is_left_alone(ipp):
+    from services.finance.case import Template
+    from services.results.case_money import to_case_money
+
+    key = "fom:SubNetwork:t1"
+    line = TemplateLine("fom", "fom", -5.0, "opex", source="asset", source_id=key)
+    case = (Template(2030, (line,)),)
+    got = to_case_money(ipp[0], [("SubNetwork", "t1")], [], case, [], _FIN, 2030)
+    assert (got.templates, got.conversions) == (case, ())
+
+
 def test_an_unknown_upkeep_amount_stays_unknown():
     from services.finance.case import Template
     from services.results import case_money as C
@@ -617,6 +628,19 @@ def test_a_case_without_finance_inputs_or_currency_year_has_no_money_part(ipp):
     assert (
         money_years_digest(n, commercial, SimpleNamespace(currency_year=None)) is None
     )
+
+
+def test_owners_the_app_cannot_price_add_no_money_part(ipp):
+    from services.results.case_money import money_years_digest
+
+    fin = SimpleNamespace(**{**vars(_FIN), "escalation": {"capex": 0.02}})
+    owners = [
+        {"component": "SubNetwork", "asset_id": "t1"},
+        {"component": "Generator", "asset_id": ["wind_farm"]},
+        "wind_farm",
+    ]
+    commercial = {"value_flows": {"asset_owners": owners}}
+    assert money_years_digest(ipp[0], commercial, fin) is None
 
 
 def test_another_way_of_converting_puts_a_stored_case_out_of_date(ipp, monkeypatch):
