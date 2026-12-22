@@ -769,6 +769,96 @@ def test_a_file_error_while_the_runs_are_read_is_a_reason(site, monkeypatch):
     _assert_no_playback(site, E.RUNS_UNREADABLE)
 
 
+DEEP = "[" * 200_000 + "]" * 200_000
+ERRORS = [
+    AttributeError("x"),
+    IndexError("x"),
+    OverflowError("x"),
+    RecursionError("x"),
+    RuntimeError("NetCDF: HDF error"),
+    TypeError("x"),
+]
+
+
+def _broken(error):
+    def broken(*a, **k):
+        raise error
+
+    return broken
+
+
+@pytest.mark.parametrize("commercial", ["5", "[1]", '"x"'])
+def test_commercial_settings_of_the_wrong_type_are_said(site, commercial):
+    _generate(site)
+    (site.root / "solver_config.json").write_text('{"commercial": ' + commercial + "}")
+    _assert_no_playback(site, E.SETTINGS_UNREADABLE)
+
+
+@pytest.mark.parametrize("config", [DEEP, '{"commercial": ' + DEEP + "}"])
+def test_solver_settings_nested_too_deep_are_said(site, config):
+    _generate(site)
+    _record(site, "planning", _saved_fingerprint(site))
+    (site.root / "solver_config.json").write_text(config)
+    _assert_no_playback(site, E.NETWORK_UNREADABLE)
+    assert _bundles(site)["chain_record"] == {"reason": E.NETWORK_UNREADABLE}
+
+
+@pytest.mark.parametrize("name", ["eh_template.json", "metadata.json"])
+def test_a_project_file_nested_too_deep_is_said(site, name):
+    """The template marker or the chain store: the study goes on and the status names what cannot be read."""
+    _generate(site)
+    _record(site, "planning", _saved_fingerprint(site))
+    (site.root / name).write_text(DEEP)
+    status = _bundles(site)
+    assert status["bundles"] and "error" not in status
+    if name == "metadata.json":
+        assert status["chain_record"] == {"reason": E.RECORD_UNREADABLE}
+        assert status["emt_playback"] == {"windows": 0, "reason": E.NETWORK_UNREADABLE}
+    else:
+        assert status["chain_record"] == {"reason": E.MARKER_UNREADABLE}
+        assert status["emt_playback"] == {"windows": 0, "reason": E.MARKER_UNREADABLE}
+
+
+def test_an_error_without_words_still_gives_a_reason(site, monkeypatch):
+    _generate(site)
+    monkeypatch.setattr(E, "_current_runs", _broken(E.ContractError()))
+    _assert_no_playback(site, E.RUNS_UNREADABLE)
+
+
+@pytest.mark.parametrize("error", ERRORS, ids=lambda e: type(e).__name__)
+@pytest.mark.parametrize("where", ["network", "runs", "chain"])
+def test_any_error_while_the_project_is_read_is_a_logged_reason(
+    site, monkeypatch, caplog, where, error
+):
+    """W7: whatever a read raises, the bundles are written, the status names the reason and the log holds the error."""
+    from services import ic_sensitivity
+
+    _generate(site)
+    _through_planning(site, _saved_fingerprint(site))
+    owner, name = {
+        "network": (ic_sensitivity, "_load_saved"),
+        "runs": (E, "load_windows"),
+        "chain": (study_chain, "chain_state"),
+    }[where]
+    monkeypatch.setattr(owner, name, _broken(error))
+    status = _bundles(site)
+    assert status["bundles"] and "error" not in status
+    play, chain = status["emt_playback"], status["chain_record"]
+    if where == "network":
+        assert play == {"windows": 0, "reason": E.NETWORK_UNREADABLE}
+        assert chain == {"reason": E.NETWORK_UNREADABLE}
+    elif where == "runs":
+        reason = E.SPEC_UNREADABLE if type(error) is TypeError else E.RUNS_UNREADABLE
+        assert play == {"windows": 0, "reason": reason}
+        assert chain["stage"] == "planning"
+    else:
+        assert play["windows"] == 2
+        assert chain == {"reason": E.RECORD_UNREADABLE}
+    if not (where == "runs" and type(error) is TypeError):  # named by the reader itself
+        logged = [r.exc_info[1] for r in caplog.records if r.exc_info]
+        assert error in logged
+
+
 # -- a run replaced while it is read (W8) --------------------------------------------------------------------------
 
 

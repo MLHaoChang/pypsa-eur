@@ -21,12 +21,12 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import pathlib
 import re
 from dataclasses import dataclass, field
 
 import pandas as pd
-from fastapi import HTTPException
 
 from gridspine.handoff.emt_playback import SERIES, Playback, PlaybackWindow
 from gridspine.schema.contracts import ContractError
@@ -37,6 +37,8 @@ from services.dc_load_profile import META_KEY
 from services.solver import load_smoothing_view as view
 from services.solver.load_smoothing_store import _root
 from services.study_chain import record as R
+
+logger = logging.getLogger(__name__)
 
 #: The last stage a pack can be tied to: the dynamics stage reads it.
 LAST_STAGE = "dispatch"
@@ -78,6 +80,8 @@ BEING_SAVED = "the project was being saved while it was read; run the study agai
 TIMEZONE_UNKNOWN = "the project's timezone {} is not known"
 RUNS_UNREADABLE = "the project's stored runs cannot be read"
 RECORD_UNREADABLE = "the project's study chain cannot be read"
+MARKER_UNREADABLE = "the template marker cannot be read"
+SETTINGS_UNREADABLE = "the project's commercial settings cannot be read"
 NO_RECORD = (
     "no study-chain stage that can be matched to this network is done and up to date"
 )
@@ -121,33 +125,54 @@ EMPTY = EmtInputs()
 def read(project, run_dir) -> EmtInputs:
     """The EMT inputs of the campus run in ``run_dir`` (see the module docstring)."""
     d = project_registry.project_dir(project)
-    marker, problem = study_chain._marker(d)
+    (marker, problem), why = _guarded(
+        lambda: study_chain._marker(d), MARKER_UNREADABLE, (None, None)
+    )
+    why = why or problem
     is_dc = marker is None or META_KEY in marker
-    started = study_chain.stored_state(d) != "none"
+    stored, unread = _guarded(
+        lambda: study_chain.stored_state(d), RECORD_UNREADABLE, "unreadable"
+    )
+    started = stored != "none"
     if not (is_dc or started):
         return EMPTY
-    ctx, why = None, problem
-    if why is None:
-        try:
-            ctx = _campus_context(d, project.name, pathlib.Path(run_dir))
-        except EmtInputsUnreadable as exc:
-            why = str(exc)
+    ctx = None
+    if not why:
+        ctx, why = _guarded(
+            lambda: _campus_context(d, project.name, pathlib.Path(run_dir)),
+            NETWORK_UNREADABLE,
+        )
     status: dict = {}
     playback = stage = fingerprint = None
     if is_dc:
-        playback = Playback(reason=why) if why else _playback(project, d, ctx)
+        if not why:
+            playback, unplayed = _guarded(
+                lambda: _playback(project, d, ctx), RUNS_UNREADABLE
+            )
+        if playback is None:
+            playback = Playback(reason=why or unplayed)
         status["emt_playback"] = _playback_status(playback)
     if started:
-        try:
-            cited = {"reason": why} if why else _chain_record(d, ctx)
-        except (
-            OSError,
-            ValueError,
-        ):  # the chain also reads the grid code and the template's defaults
-            cited = {"reason": RECORD_UNREADABLE}
+        cited = None
+        if not why:
+            cited, unread = _guarded(lambda: _chain_record(d, ctx), RECORD_UNREADABLE)
+        if cited is None:
+            cited = {"reason": unread or why}
         stage, fingerprint = cited.get("stage"), cited.get("fingerprint")
         status["chain_record"] = cited
     return EmtInputs(playback, fingerprint, stage, status)
+
+
+def _guarded(read, reason: str, unread=None) -> tuple:
+    """``(read(), "")``, or ``(unread, why)`` when it raises: a `ContractError` in its own words, any other error as
+    ``reason``, with the error in the log. The bundles do not depend on what is read here, so none may stop them."""
+    try:
+        return read(), ""
+    except ContractError as exc:  # EmtInputsUnreadable, or a window the pack refuses
+        return unread, str(exc) or reason
+    except Exception:  # noqa: BLE001
+        logger.exception("EMT pack inputs: %s", reason)
+        return unread, reason
 
 
 def _campus_context(d: pathlib.Path, name: str, run_dir: pathlib.Path):
@@ -177,19 +202,8 @@ def _campus_context(d: pathlib.Path, name: str, run_dir: pathlib.Path):
                 PyPSAService.import_network_from_netcdf(solved, path)
             ctx.network = solved
         read_now = _sha256_file(path)
-    except EmtInputsUnreadable:  # a ValueError too: its own reason stands
-        raise
     except StepStale as exc:
         raise EmtInputsUnreadable(BEING_SAVED) from exc
-    except (
-        AttributeError,
-        HTTPException,
-        KeyError,
-        OSError,
-        TypeError,
-        ValueError,
-    ) as exc:
-        raise EmtInputsUnreadable(NETWORK_UNREADABLE) from exc
     if read_now != digest:
         raise EmtInputsUnreadable(NETWORK_CHANGED)
     return ctx
@@ -257,7 +271,10 @@ def _current_runs(project, d: pathlib.Path, ctx) -> _Runs:
         raise EmtInputsUnreadable(SPEC_UNREADABLE)
     if not (d / HIRES_DIR / MANIFEST).is_file():
         raise EmtInputsUnreadable(NOT_GENERATED)
-    timezone = commercial_timezone(ctx)
+    try:
+        timezone = commercial_timezone(ctx)
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise EmtInputsUnreadable(SETTINGS_UNREADABLE) from exc
     if timezone is not None:
         try:
             pd.Timestamp(0, tz="UTC").tz_convert(timezone)
@@ -294,17 +311,12 @@ def _current_smoothing(
 
 
 def _playback(project, d: pathlib.Path, ctx) -> Playback:
-    try:
-        for _ in range(2):  # a run replaced during the read is read once more
-            try:
-                return _read_playback(project, d, ctx)
-            except _RunReplaced:
-                continue
-        return Playback(reason=CHANGED)
-    except ContractError as exc:  # EmtInputsUnreadable, or a window the pack refuses
-        return Playback(reason=str(exc))
-    except OSError:
-        return Playback(reason=RUNS_UNREADABLE)
+    for _ in range(2):  # a run replaced during the read is read once more
+        try:
+            return _read_playback(project, d, ctx)
+        except _RunReplaced:
+            continue
+    return Playback(reason=CHANGED)
 
 
 def _read_playback(project, d: pathlib.Path, ctx) -> Playback:
