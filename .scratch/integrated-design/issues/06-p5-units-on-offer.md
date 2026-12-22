@@ -41,4 +41,4 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 | Hydrogen | wind, solar, battery, fuel cell; add electrolyser, store, second connection |
 | Hydrogen, staged | the same, per purchase year |
 | Ammonia, staged | wind, solar, battery, electrolyser, store, tank; add second connection |
-| Concentrator, staged | solar, battery, stockpile; add generator, second connection, spare mill |
+| Concentrator, staged | solar, battery, stockpile; add generator, second connection, spare mill; transformer class for the connection missing in the library |

@@ -14,7 +14,7 @@ Blocked by: 15, 20
 
 ## Conditions
 
-1. All three periods must solve in the time of the long run; one takes 43 s (P11's author).
+1. All three periods solve in 142 s (P11's author).
 2. Its shortfall is about 8.5 times too high today; E4-03 is the suspect.
 3. Crushers and mills need failure data.
 

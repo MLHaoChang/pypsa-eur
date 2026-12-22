@@ -18,7 +18,7 @@ Blocked by: 01, GridSpine 02, 03, 17
 2. A check that has no meaning says "does not apply" with the reason. Today the microgrid passes checks of a grid connection that delivers nothing.
 3. The engine's own words (`not_rated`, `not_rechecked`) are translated to "unknown", never to a pass.
 4. Each failed check names the limit for the search or the remedy.
-5. Known faults to clear first: the control strategy says "Run the campus study first" after a finished study on the microgrid and the hybrid plant; no fault level at the hydrogen hub's bus. Both are with GK GridSpine.
+5. Known faults to clear first: the control strategy says "Run the campus study first" after a finished study on the microgrid and the hybrid plant; no fault level at the site bus on hydrogen, ammonia and concentrator. Both are with GK GridSpine.
 
 ## Tests, each with a mutant that fails it
 
@@ -39,5 +39,5 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 | Hybrid plant | as a generating plant; cable class missing |
 | Hydrogen | as a demand site; fault level missing |
 | Hydrogen, staged | the same, per period |
-| Ammonia, staged | not run yet |
-| Concentrator, staged | not run yet; mill start and flicker |
+| Ammonia, staged | as a demand site, per period; fault level missing |
+| Concentrator, staged | as a demand site; mill starts dip the voltage by 30 % against 3 %; fault level and transformer class missing |
