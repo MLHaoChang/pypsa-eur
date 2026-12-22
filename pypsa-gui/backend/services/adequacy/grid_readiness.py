@@ -2020,7 +2020,10 @@ def _band_clear(series):
     """``series`` when every row is a far-side band row the engine wrote for a scan with no crossing
     (``gridspine.static.ssti_uif.band_clear``), else None (GC-08d2, GK A2 H1-H3). A table without those columns
     has none, and a blank or unreadable note is not one (fail closed)."""
-    from gridspine.static.ssti_uif import band_clear  # the caller already refused a build without gridspine
+    try:
+        from gridspine.static.ssti_uif import band_clear
+    except ImportError:  # pragma: no cover - build-shape branch: fail closed, as the caller already does
+        return None
 
     return series if not series.empty and band_clear(series).all() else None
 
