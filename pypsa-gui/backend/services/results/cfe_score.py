@@ -158,19 +158,23 @@ def hour_keys(sns, timezone) -> np.ndarray:
 
 
 # DC 27 PR1: the hourly rows behind each period's score, capped per period. Above the cap the contiguous window
-# with the most unmatched load is kept, the earliest on a tie, with the true hour count beside it (ruling #1353).
+# with the most unmatched energy (load − matched) is kept, the earliest on a tie, with the true hour count beside
+# it (ruling #1353). Rows are per period, so a window never spans periods.
 MAX_HOURLY_ROWS = 8784
 
 
 def _hour_label(key: int, tz) -> str:
-    """A local hour key (`hour_keys`) as its local ISO time."""
+    """A local hour key (`hour_keys`) as its local ISO time, with its UTC offset in a zone (the two repeated
+    hours of an autumn clock change differ by it); a plain ISO time without a zone."""
     t = pd.Timestamp(int(key))
     return (t if tz is None else t.tz_localize("UTC").tz_convert(tz)).isoformat()
 
 
 def _hourly(hourly: pd.DataFrame, clean_h: pd.Series, tz) -> dict:
-    """Per local hour, the energy of the hour (its mean MW): load, clean supply and the matched part."""
+    """Per local hour, the weighted energy (Σ w·MW, the score's own basis, so the rows add up to the period):
+    load, clean supply, the matched part, and the hour's snapshot weight in hours."""
     load = hourly["load"].to_numpy(dtype=float)
+    weight = hourly["w"].to_numpy(dtype=float)
     clean = clean_h.to_numpy(dtype=float)
     matched = np.minimum(load, clean)
     total = len(load)
@@ -180,10 +184,10 @@ def _hourly(hourly: pd.DataFrame, clean_h: pd.Series, tz) -> dict:
         start = int(np.argmax(np.convolve(load - matched, np.ones(k), "valid")))
     keys = hourly.index[start:start + k]
     return {
-        "rows": [{"snapshot": _hour_label(h, tz), "load_mw": float(a), "clean_mw": float(b),
-                  "matched_mw": float(m)}
-                 for h, a, b, m in zip(keys, load[start:start + k], clean[start:start + k],
-                                       matched[start:start + k])],
+        "rows": [{"snapshot": _hour_label(h, tz), "weight_h": float(x), "load_mwh": float(a),
+                  "clean_mwh": float(b), "matched_mwh": float(m)}
+                 for h, x, a, b, m in zip(keys, weight[start:start + k], load[start:start + k],
+                                          clean[start:start + k], matched[start:start + k])],
         "total": total, "shown": len(keys), "truncated": len(keys) < total,
     }
 
@@ -262,12 +266,12 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
     tz = _lp._local_clock(sns, c.timezone).tz
     multi = isinstance(sns, pd.MultiIndex)
     period = np.asarray(sns.get_level_values(0)) if multi else np.full(len(sns), None)
-    frame = pd.DataFrame({"p": period, "h": hour, "load": load_mw * w, "nan": load_nan,
+    frame = pd.DataFrame({"p": period, "h": hour, "load": load_mw * w, "nan": load_nan, "w": w,
                           "onsite": consumed * w, "offsite": offsite * w, "grid": grid * w})
     per_period: dict = {}
     groups = list(frame.groupby("p", sort=True)) if multi else [(None, frame)]
     for p_key, part in groups:
-        hourly = part.groupby("h")[["load", "onsite", "offsite", "grid"]].sum()
+        hourly = part.groupby("h")[["load", "onsite", "offsite", "grid", "w"]].sum()
         clean_h = hourly["onsite"] + hourly["offsite"] + hourly["grid"]
         load_total = float(hourly["load"].sum())
         matched = float(np.minimum(hourly["load"], clean_h).sum())

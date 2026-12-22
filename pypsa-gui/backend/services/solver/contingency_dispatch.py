@@ -510,12 +510,24 @@ def _solution(n, name) -> pd.DataFrame | None:
 
 
 # ── Dispatch series (DC 27 PR1) ───────────────────────────────────────────────
-# Each event's stage-2 dispatch by carrier per snapshot, for the "normal day, bad day" charts. Capped per event at
-# MAX_DISPATCH_POINTS values (series × snapshots); above it the contiguous window with the most shed is kept, with
-# the true snapshot count beside it (ruling #1353).
+# Each event's stage-2 dispatch by carrier per snapshot, for the "normal day, bad day" charts. An event stores at
+# most `dispatch_budget(n_events)` values (series × snapshots): MAX_DISPATCH_POINTS, and MAX_DISPATCH_POINTS_RECORD
+# shared among the events. Above it the contiguous window with the most shed (then cost, then earliest) inside one
+# investment period is kept, with the true snapshot count beside it (ruling #1353). When even one snapshot of
+# every series is over the budget, no snapshot is kept (shown 0): the bound is never broken.
 MAX_DISPATCH_POINTS = 5000
+MAX_DISPATCH_POINTS_RECORD = 100_000
 UNSPECIFIED_CARRIER = "unspecified"
 DISPATCH_KINDS = ("generator", "storage", "import", "shed")
+DISPATCH_NOTE = (
+    "Rows are the model's snapshots in order; with weighted or representative snapshots they are not "
+    "chronological hours. Import is the MW delivered at the site. A window never spans investment periods."
+)
+
+
+def dispatch_budget(n_events: int) -> int:
+    """The values one event may store."""
+    return min(MAX_DISPATCH_POINTS, MAX_DISPATCH_POINTS_RECORD // max(1, int(n_events)))
 
 
 def snapshot_labels(sns) -> list[str]:
@@ -529,42 +541,55 @@ def snapshot_labels(sns) -> list[str]:
     return [one(x) for x in sns]
 
 
-def worst_window(shed, cost, k: int) -> int:
-    """Start of the ``k`` contiguous snapshots with the most shed, then the most cost; the earliest on a tie."""
+def carrier_label(x) -> str:
+    """A unit's carrier as a series label: blank, None, NaN or anything but text reads ``unspecified``."""
+    return (x.strip() or UNSPECIFIED_CARRIER) if isinstance(x, str) else UNSPECIFIED_CARRIER
+
+
+def worst_window(shed, cost, k: int, groups=None) -> int:
+    """Start of the ``k`` contiguous snapshots with the most shed, then the most cost, the earliest on a tie.
+    With ``groups`` (the investment period of each snapshot) a window lies inside one group; 0 when none fits."""
     k = max(1, min(int(k), len(shed)))
     ones = np.ones(k)
     s = np.convolve(np.asarray(shed, dtype=float), ones, "valid")
     c = np.convolve(np.asarray(cost, dtype=float), ones, "valid")
-    best = 0
-    for j in range(1, len(s)):
-        if s[j] > s[best] or (s[j] == s[best] and c[j] > c[best]):
+    ok = np.ones(len(s), dtype=bool)
+    if groups is not None:
+        g = np.asarray(groups)
+        ok = g[: len(s)] == g[k - 1 :]
+    best = None
+    for j in np.flatnonzero(ok):
+        if best is None or s[j] > s[best] or (s[j] == s[best] and c[j] > c[best]):
             best = j
-    return best
+    return 0 if best is None else int(best)
 
 
 def _by_carrier(n, comp: str, sol, sns) -> list[tuple[str, np.ndarray]]:
-    """A stage-2 solution summed by the units' carrier, carriers sorted; a blank carrier reads unspecified."""
+    """A stage-2 solution summed by its units' carrier, carriers sorted. Only the solution's own columns count,
+    so a unit the event lost never appears."""
     if sol is None or not len(sol.columns):
         return []
     carriers = n.components[comp].static["carrier"]
-    labels = [str(carriers.get(c, "")).strip() or UNSPECIFIED_CARRIER for c in sol.columns]
+    labels = [carrier_label(carriers.get(c)) for c in sol.columns]
     grouped = sol.reindex(sns).astype(float).T.groupby(np.asarray(labels)).sum()
     return [(str(c), grouped.loc[c].to_numpy(dtype=float)) for c in sorted(grouped.index)]
 
 
-def _dispatch(n, sns, w, cost, p, d, i, shed) -> dict[str, Any]:
+def _dispatch(n, sns, w, cost, p, d, i, shed, budget: int) -> dict[str, Any]:
     series = [("generator", c, x) for c, x in _by_carrier(n, "Generator", p, sns)]
     series += [("storage", c, x) for c, x in _by_carrier(n, "StorageUnit", d, sns)]
     if i is not None and len(i.columns):
         series.append(("import", "import", i.reindex(sns).astype(float).sum(axis=1).to_numpy()))
     series.append(("shed", "shed", shed.to_numpy(dtype=float)))
     total = len(sns)
-    k = total
-    if len(series) * total > MAX_DISPATCH_POINTS:
-        k = max(1, MAX_DISPATCH_POINTS // len(series))
-    start = 0
-    if k < total:
-        start = worst_window((w * shed).to_numpy(), (w * cost).to_numpy(), k)
+    periods = sns.get_level_values(0) if isinstance(sns, pd.MultiIndex) else None
+    k = min(total, budget // len(series))
+    start, period = 0, None
+    if 0 < k < total:
+        if periods is not None:
+            k = min(k, int(pd.Series(periods).value_counts().max()))
+        start = worst_window((w * shed).to_numpy(), (w * cost).to_numpy(), k, periods)
+        period = None if periods is None else str(periods[start])
     cut = slice(start, start + k)
     return {
         "snapshots": snapshot_labels(sns)[cut],
@@ -574,6 +599,8 @@ def _dispatch(n, sns, w, cost, p, d, i, shed) -> dict[str, Any]:
         "total": total,
         "shown": k,
         "truncated": k < total,
+        "period": period,
+        "note": DISPATCH_NOTE,
     }
 
 
@@ -585,6 +612,7 @@ def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
     annual_mwh = float((w * l_c).sum())
     objective = float(n.objective)
     per: dict[str, dict[str, Any]] = {}
+    budget = dispatch_budget(len(scenarios))
     for s in scenarios:
         tag = f"{PREFIX}-{s.name}"
         cost = pd.Series(0.0, index=sns)
@@ -611,7 +639,7 @@ def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
             "expected_shortfall_mwh_per_yr": s.weight * shed_mwh,
             "covered": covered(shed_mwh, annual_mwh),
             "served_share": (1.0 - shed_mwh / annual_mwh) if annual_mwh > 0 else 1.0,
-            "dispatch": _dispatch(n, sns, w, cost, p, d, i, shed),
+            "dispatch": _dispatch(n, sns, w, cost, p, d, i, shed, budget),
         }
     emergency = sum(v["cost"] for v in per.values())
     normal = objective - emergency

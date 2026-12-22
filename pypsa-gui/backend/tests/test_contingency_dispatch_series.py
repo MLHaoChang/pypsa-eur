@@ -140,11 +140,43 @@ def test_above_the_cap_the_worst_shed_window_is_kept(solved, monkeypatch):
     assert len(disp["series"]) * disp["shown"] <= cd.MAX_DISPATCH_POINTS
 
 
-def test_a_cap_below_the_series_count_still_keeps_one_snapshot(solved, monkeypatch):
+@pytest.mark.parametrize("cap", [1, 2])
+def test_a_budget_below_the_series_count_keeps_no_snapshot(solved, monkeypatch, cap):
+    # Three series: even one snapshot of each is over the budget, so none is kept and the bound holds.
     n, _ = solved
-    monkeypatch.setattr(cd, "MAX_DISPATCH_POINTS", 1)
+    monkeypatch.setattr(cd, "MAX_DISPATCH_POINTS", cap)
+    disp = cd.result(n, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)["scenarios"]["grid loss"]["dispatch"]
+    assert (disp["total"], disp["shown"], disp["truncated"], disp["snapshots"]) == (4, 0, True, [])
+    assert [s["mw"] for s in disp["series"]] == [[], [], []]
+
+
+def test_three_series_at_a_budget_of_three_keep_one_snapshot(solved, monkeypatch):
+    n, _ = solved
+    monkeypatch.setattr(cd, "MAX_DISPATCH_POINTS", 3)
     disp = cd.result(n, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)["scenarios"]["grid loss"]["dispatch"]
     assert (disp["shown"], disp["snapshots"]) == (1, ["2"])
+
+
+def test_the_record_cap_is_shared_among_the_events(solved, monkeypatch):
+    # Two events, a record cap of 23: each gets 11 values, below the per-event cap, so 3 snapshots of 3 series.
+    n, _ = solved
+    monkeypatch.setattr(cd, "MAX_DISPATCH_POINTS_RECORD", 23)
+    out = cd.result(n, [GRID_LOSS, SOLAR_TRIP], critical_loads=["dc"], voll=VOLL)
+    disp = out["scenarios"]["grid loss"]["dispatch"]
+    assert (disp["shown"], disp["snapshots"]) == (3, ["1", "2", "3"])
+    assert sum(len(s["mw"]) for v in out["scenarios"].values() for s in v["dispatch"]["series"]) <= 23
+    assert cd.dispatch_budget(2) == 11
+    assert cd.dispatch_budget(1) == 23
+    assert cd.dispatch_budget(0) == 23
+    monkeypatch.setattr(cd, "MAX_DISPATCH_POINTS_RECORD", 10**9)
+    assert cd.dispatch_budget(2) == cd.MAX_DISPATCH_POINTS
+
+
+def test_the_record_carries_the_window_note(solved):
+    _, out = solved
+    disp = out["scenarios"]["grid loss"]["dispatch"]
+    assert disp["note"] == cd.DISPATCH_NOTE
+    assert disp["period"] is None
 
 
 @pytest.mark.parametrize(
@@ -161,6 +193,39 @@ def test_a_cap_below_the_series_count_still_keeps_one_snapshot(solved, monkeypat
 )
 def test_worst_window(shed, cost, k, start):
     assert cd.worst_window(np.asarray(shed, float), np.asarray(cost, float), k) == start
+
+
+@pytest.mark.parametrize(
+    "shed, groups, k, start",
+    [
+        ([0, 4, 4, 0], [1, 1, 2, 2], 2, 0),  # 1..2 has the most shed but spans two periods
+        ([0, 4, 4, 1], [1, 1, 2, 2], 2, 2),
+        ([9, 9, 9], [1, 2, 3], 2, 0),  # no window fits one period
+    ],
+)
+def test_a_window_never_spans_periods(shed, groups, k, start):
+    assert cd.worst_window(np.asarray(shed, float), np.zeros(len(shed)), k, groups) == start
+
+
+def test_a_multi_period_window_is_kept_inside_one_period_and_named():
+    sns = pd.MultiIndex.from_product([[2030, 2040], pd.date_range("2030-01-01", periods=3, freq="h")])
+    w = pd.Series(1.0, index=sns)
+    shed = pd.Series([0.0, 1.0, 0.0, 5.0, 0.0, 0.0], index=sns)
+    disp = cd._dispatch(None, sns, w, shed * VOLL, None, None, None, shed, 2)
+    assert (disp["shown"], disp["period"]) == (2, "2040")
+    assert disp["snapshots"] == ["2040|2030-01-01T00:00:00", "2040|2030-01-01T01:00:00"]
+    # A budget beyond one period's length is held to the longest period.
+    disp = cd._dispatch(None, sns, w, shed * VOLL, None, None, None, shed, 5)
+    assert (disp["shown"], disp["period"]) == (3, "2040")
+
+
+@pytest.mark.parametrize("raw", ["", "  ", None, float("nan"), 3])
+def test_a_missing_carrier_reads_unspecified(raw):
+    assert cd.carrier_label(raw) == cd.UNSPECIFIED_CARRIER
+
+
+def test_a_carrier_is_stripped():
+    assert cd.carrier_label(" gas ") == "gas"
 
 
 def test_multi_index_snapshots_are_labelled_by_period():
@@ -189,15 +254,31 @@ def test_cfe_hourly_rows_add_up_to_the_period():
     assert (hourly["total"], hourly["shown"], hourly["truncated"]) == (24, 24, False)
     rows = hourly["rows"]
     assert rows[0]["snapshot"] == "2030-06-01T00:00:00"
+    assert [r["weight_h"] for r in rows] == pytest.approx([1.0] * 24)
     assert rows[23]["snapshot"] == "2030-06-01T23:00:00"
     clean = pv - np.minimum(pv, exp * pv / (pv + gas))
     clean_h = (clean * 0.25).reshape(24, 4).sum(axis=1)
-    assert [r["clean_mw"] for r in rows] == pytest.approx(list(clean_h), abs=1e-9)
-    assert [r["load_mw"] for r in rows] == pytest.approx([100.0] * 24)
-    assert [r["matched_mw"] for r in rows] == pytest.approx(list(np.minimum(100.0, clean_h)), abs=1e-9)
-    assert sum(r["load_mw"] for r in rows) == pytest.approx(per["load_mwh"])
-    assert sum(r["clean_mw"] for r in rows) == pytest.approx(per["clean_mwh"])
-    assert sum(r["matched_mw"] for r in rows) == pytest.approx(per["matched_mwh"])
+    assert [r["clean_mwh"] for r in rows] == pytest.approx(list(clean_h), abs=1e-9)
+    assert [r["load_mwh"] for r in rows] == pytest.approx([100.0] * 24)
+    assert [r["matched_mwh"] for r in rows] == pytest.approx(list(np.minimum(100.0, clean_h)), abs=1e-9)
+    assert sum(r["load_mwh"] for r in rows) == pytest.approx(per["load_mwh"])
+    assert sum(r["clean_mwh"] for r in rows) == pytest.approx(per["clean_mwh"])
+    assert sum(r["matched_mwh"] for r in rows) == pytest.approx(per["matched_mwh"])
+
+
+def test_cfe_hourly_rows_are_weighted_energy():
+    # The first hour's four snapshots weigh 3 h in all, the second's 2 h: rows are Σ w·MW, not mean MW.
+    from services.results.cfe_score import compute_cfe_score
+    from tests.test_results_billing import _cfe_site, _cfg
+
+    n = _cfe_site()[0]
+    n.snapshot_weightings.iloc[0:4, :] = 0.75
+    n.snapshot_weightings.iloc[4:8, :] = 0.5
+    per = compute_cfe_score(n, _cfg())["per_period"]["_"]
+    rows = per["hourly"]["rows"]
+    assert [r["weight_h"] for r in rows[:3]] == pytest.approx([3.0, 2.0, 1.0])
+    assert [r["load_mwh"] for r in rows[:3]] == pytest.approx([300.0, 200.0, 100.0])
+    assert sum(r["load_mwh"] for r in rows) == pytest.approx(per["load_mwh"])
 
 
 def test_cfe_hourly_cap(monkeypatch):
@@ -214,6 +295,18 @@ def test_cfe_hourly_cap(monkeypatch):
     rows = _cfe()[0]["per_period"]["_"]["hourly"]["rows"]
     # PV runs 07-18, so 00-05 is the first six-hour window of fully unmatched load.
     assert [r["snapshot"][11:13] for r in rows] == ["00", "01", "02", "03", "04", "05"]
+
+
+def test_cfe_labels_keep_the_two_repeated_hours_of_a_fall_back_day_apart():
+    from services.results.cfe_score import _hour_label, hour_keys
+
+    # 00:30 and 01:30 UTC on 2030-10-27 are both 02:30 local in Berlin, before and after the clock change.
+    sns = pd.DatetimeIndex(["2030-10-27 00:30", "2030-10-27 01:30"])
+    keys = hour_keys(sns, "Europe/Berlin")
+    assert [_hour_label(k, "Europe/Berlin") for k in keys] == [
+        "2030-10-27T02:00:00+02:00",
+        "2030-10-27T02:00:00+01:00",
+    ]
 
 
 def test_cfe_hour_labels_read_in_the_local_zone():
