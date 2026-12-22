@@ -51,7 +51,7 @@ const values = [
   v('demand_charge', 1234.5, 'per_kw_year', '1.234,50', 'EUR/kW/a', 'Leistungspreis 1.234,50 EUR/kW/a'),
   v('metering_fee', 12.9, 'per_month', '12,90', 'EUR/Monat', 'Messstellenbetrieb 12,90 EUR je Monat'),
 ]
-const source = { host: 'www.stromnetz-fixture.de', final_host: 'www.stromnetz-fixture.de', operator: 'Stromnetz Fixture GmbH',
+const source = { host: 'www.stromnetz-fixture.de', final_host: 'www.stromnetz-fixture.de', operator: 'Stromnetz Fixture GmbH', final_operator: 'Stromnetz Fixture GmbH',
   path: F(PATH), path_without_query: F(DOC), has_query: true, sha256: 'e', fetched_at: new Date(2026, 11, 22, 9, 6).toISOString(), format: 'pdf' }
 const base = { fetch_id: 'att-1', source, values, values_total: 3, refused: [], refused_total: 0 }
 const results: Record<string, unknown> = {

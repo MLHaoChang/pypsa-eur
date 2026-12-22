@@ -84,7 +84,7 @@ describe('the confirmation card (UX (58) 1–4)', () => {
 
 const RESULT = {
   summary: 's', fetch_id: 'att-1',
-  source: { host: 'tariffs.fixture.test', final_host: 'tariffs.fixture.test', operator: 'Fixture DSO',
+  source: { host: 'tariffs.fixture.test', final_host: 'tariffs.fixture.test', operator: 'Fixture DSO', final_operator: 'Fixture DSO',
     path: F(PATH), path_without_query: F(DOC), has_query: true, sha256: 'e'.repeat(64), fetched_at: '2026-12-22T09:06:00Z', format: 'html' },
   tariff_parsed: true,
   values: [
@@ -120,6 +120,33 @@ describe('the fetched-values card (UX (58) 5–8, GK B (112) H2–H4)', () => {
     slot({ ...RESULT, source: { ...RESULT.source, final_host: 'cdn.fixture.test' } })
     expect(screen.getByTestId('live-fetch-result-source').textContent).toBe('Fixture DSO · cdn.fixture.test')
     expect(screen.getByTestId('live-fetch-result-asked').textContent).toBe('Asked: tariffs.fixture.test')
+  })
+
+  it('a redirect to another listed operator names that operator, never the one asked', () => {
+    slot({ ...RESULT, source: { ...RESULT.source, final_host: 'data.tso.fixture.test', final_operator: 'Fixture TSO' } })
+    expect(screen.getByTestId('live-fetch-result-source').textContent).toBe('Fixture TSO · data.tso.fixture.test')
+    expect(screen.getByTestId('live-fetch-result-asked').textContent).toBe('Asked: tariffs.fixture.test')
+  })
+
+  it('a final host with no operator on the list shows the host alone', () => {
+    slot({ ...RESULT, source: { ...RESULT.source, final_host: 'cdn.fixture.test', final_operator: null } })
+    expect(screen.getByTestId('live-fetch-result-source').textContent).toBe('cdn.fixture.test')
+  })
+
+  it('a result the chat frame cut short shows a line, never nothing', () => {
+    slot({ _truncated: true, length: 52_000, preview: '{"summary": ...' })
+    expect(screen.getByTestId('live-fetch-result-cut').textContent).toBe(
+      'The fetched values are too long to show here. Ask the assistant to list them.')
+    cleanup()
+    const { container } = slot({ ok: true })
+    expect(container.textContent).toBe('')
+  })
+
+  it('values past the held cap say they cannot be applied', () => {
+    slot({ ...RESULT, values: [RESULT.values[0], { ...RESULT.values[1], page: null }] })
+    expect(screen.getAllByTestId('live-fetch-result-value-not-held')).toHaveLength(1)
+    expect(screen.getByTestId('live-fetch-result-some-not-applicable').textContent).toBe(
+      'Only the first value is held; the ones marked cannot be applied.')
   })
 
   it('H2: with no final host the profile host is never shown as the source', () => {

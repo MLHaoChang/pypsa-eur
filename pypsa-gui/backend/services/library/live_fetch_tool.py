@@ -528,7 +528,9 @@ def _fetched_at(doc: lf.Document) -> tuple[str, str] | None:
         return None
 
 
-def _hold(ctx, doc: lf.Document, host, kept, when: tuple[str, str], fmt) -> bool:
+def _hold(
+    ctx, doc: lf.Document, operator: str | None, kept, when: tuple[str, str], fmt
+) -> bool:
     """Put the parent-validated values in the server store for the apply (V8:
     the path redacted, the query hashed, as the fetch core gave it)."""
     try:
@@ -538,7 +540,7 @@ def _hold(ctx, doc: lf.Document, host, kept, when: tuple[str, str], fmt) -> bool
             str(ctx.project_id or ""),
             source={
                 "host": when[1],
-                "operator": host.operator,
+                "operator": operator,
                 "path": _shown_path_of_redacted(doc.url),
                 "sha256": doc.sha256,
                 "fetched_at": when[0],
@@ -570,7 +572,13 @@ def _payload(ctx, doc, host, parsed, allow, key) -> dict:
     kept = [v for v in parsed.values if (v.item_id, v.period) in pairs]
     when = _fetched_at(doc)
     fetched_at = when[0] if when else None
-    held = when is not None and _hold(ctx, doc, host, kept, when, parsed.meta.format)
+    # Second pass at #3043: a redirect can land on another listed operator's host,
+    # so the operator is the final host's own; None when the list has no such host.
+    final = allow.by_host(when[1]) if when else None
+    final_operator = final.operator if final else None
+    held = when is not None and _hold(
+        ctx, doc, final_operator, kept, when, parsed.meta.format
+    )
     values = [
         {
             "page": i + 1 if held and i < values_store.MAX_VALUES else None,
@@ -602,6 +610,7 @@ def _payload(ctx, doc, host, parsed, allow, key) -> dict:
             # records (after any redirect); null when that row is missing.
             "final_host": when[1] if when else None,
             "operator": host.operator,
+            "final_operator": final_operator,
             "path": _fence(_shown_path_of_redacted(doc.url)),
             "path_without_query": _fence(
                 _without_query(_shown_path_of_redacted(doc.url))["path_without_query"]

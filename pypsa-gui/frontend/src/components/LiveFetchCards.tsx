@@ -136,6 +136,7 @@ interface FetchedValue { item: string; period: string; value: unknown; unit: unk
 interface NotRead { label: string; reason: string }
 
 export interface FetchResult {
+  /** The final host's own operator (second pass at #3043); '' when the list has none. */
   operator: string
   host: string
   finalHost: string | null
@@ -169,7 +170,7 @@ export function fetchResultOf(value: unknown): FetchResult | null {
   const notRead = r.refused.filter((v): v is Record<string, unknown> => !!v && typeof v === 'object')
     .map((v) => ({ label: unfence(v.label), reason: typeof v.reason === 'string' ? v.reason : '' }))
   return {
-    operator: typeof s.operator === 'string' ? s.operator : '',
+    operator: str(s.final_operator) ? s.final_operator : '',
     host: s.host,
     finalHost: str(s.final_host) ? s.final_host : null,
     fetchedAt: str(s.fetched_at) ? s.fetched_at : null,
@@ -197,6 +198,10 @@ function QuoteDisclosure({ quote }: { quote: string }) {
   )
 }
 
+function heldWords(n: number): string {
+  return `Only the first ${n === 1 ? 'value is' : `${n} values are`} held; the ones marked cannot be applied.`
+}
+
 export function notReadSummary(total: number): string {
   return total === 1 ? '1 value not read' : `${total} values not read`
 }
@@ -205,6 +210,8 @@ export function LiveFetchResultCard({ result }: { result: FetchResult }) {
   const held = result.finalHost !== null
   // No project bound, or nothing held: every value's page is null (live_fetch_tool._payload).
   const applicable = held && (result.values.length === 0 || result.values.some((v) => v.page !== null))
+  // Values past the held cap (live_fetch_values.MAX_VALUES) come back with no page.
+  const someNotApplicable = applicable && result.values.some((v) => v.page === null)
   const shownNotRead = result.notRead
   return (
     <div className="mt-1 text-[11px] border border-border rounded p-2 bg-bg-2" data-testid="live-fetch-result">
@@ -223,7 +230,7 @@ export function LiveFetchResultCard({ result }: { result: FetchResult }) {
           </div>
           {result.path && <DocumentPath path={result.path} hasQuery={result.hasQuery} testId="live-fetch-result-path" />}
           {!applicable && <p role="status" className="text-warn" data-testid="live-fetch-result-not-applicable">
-            These values are not held, so they cannot be applied. Ask for the lookup again with a project open.
+            These values are not held, so they cannot be applied. Check that a project is open, then ask for the lookup again.
           </p>}
         </>
       ) : (
@@ -244,12 +251,18 @@ export function LiveFetchResultCard({ result }: { result: FetchResult }) {
               {': '}
               <span className="text-text" data-testid="live-fetch-result-value">{valueWords(v.value, v.unit)}</span>
               {v.written && <span className="text-muted"> (written “{v.written}”)</span>}
+              {someNotApplicable && v.page === null && <span className="text-warn" data-testid="live-fetch-result-value-not-held"> · cannot be applied</span>}
               {' '}<QuoteDisclosure quote={v.quote} />
             </li>
           ))}
         </ul>
       ) : result.notReadTotal === 0 && (
         <p className="mt-1 text-muted" data-testid="live-fetch-result-empty">No values were read from this document.</p>
+      )}
+      {someNotApplicable && (
+        <p className="mt-1 text-muted" data-testid="live-fetch-result-some-not-applicable">
+          {heldWords(result.values.filter((v) => v.page !== null).length)}
+        </p>
       )}
       {result.values.length < result.valuesTotal && (
         <p className="mt-1 text-muted" data-testid="live-fetch-result-truncated">
@@ -334,5 +347,14 @@ export function LiveFetchResultSlot({ result }: { result: unknown }) {
   const kind = fetchRefusalOf(result)
   if (kind) return <LiveFetchRefusalCard kind={kind} />
   const parsed = fetchResultOf(result)
-  return parsed ? <LiveFetchResultCard result={parsed} /> : null
+  if (parsed) return <LiveFetchResultCard result={parsed} />
+  // Second pass at #3043: a result the chat frame still cut short is never silently dropped.
+  if (result && typeof result === 'object' && (result as Record<string, unknown>)._truncated === true) {
+    return (
+      <p className="mt-1 text-[11px] text-muted" data-testid="live-fetch-result-cut">
+        The fetched values are too long to show here. Ask the assistant to list them.
+      </p>
+    )
+  }
+  return null
 }

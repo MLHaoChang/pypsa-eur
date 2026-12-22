@@ -457,7 +457,7 @@ describe('chat tool-line outcome marks', () => {
     await turn(mode)
     emit('tool_request', { tool_use_id: 'lv', tool_name: 'live_fetch_tariff', safety_tier: 'execution' })
     emit('tool_result', { tool_use_id: 'lv', tool_name: 'live_fetch_tariff', result: {
-      fetch_id: 'att-1', source: { host: 'a.test', final_host: 'b.test', operator: 'Op', path: '/p', fetched_at: null },
+      fetch_id: 'att-1', source: { host: 'a.test', final_host: 'b.test', operator: 'Asked op', final_operator: 'Op', path: '/p', fetched_at: null },
       values: [], values_total: 0, refused: [], refused_total: 0 } })
     const row = rows().at(-1)!
     expect(within(row).getByTestId('live-fetch-result-source').textContent).toBe('Op · b.test')

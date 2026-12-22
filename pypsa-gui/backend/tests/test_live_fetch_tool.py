@@ -1603,6 +1603,7 @@ def test_fetched_at_is_the_ledger_time_of_the_last_allowed_row(held_tool, monkey
     assert entry.source["fetched_at"] == "2020-01-02T03:04:05Z"
     assert entry.source["host"] == out["source"]["host"]
     assert out["source"]["final_host"] == entry.source["host"]  # no redirect
+    assert out["source"]["final_operator"] == out["source"]["operator"]
     assert out["next"] == T._NEXT
 
 
@@ -1626,6 +1627,7 @@ def test_no_ledger_time_gives_null_and_nothing_held(held_tool, monkeypatch, rows
     _card, out = _run(held_tool.tool)
     assert out["source"]["fetched_at"] is None
     assert out["source"]["final_host"] is None  # H1
+    assert out["source"]["final_operator"] is None
     assert held_tool.store._entries == {}
     assert out["next"] == T._NOT_HELD
     assert all(v["page"] is None for v in out["values"])
@@ -1734,7 +1736,9 @@ def test_the_held_path_is_the_redacted_one_never_a_raw_url(held_tool):
         content_type="text/html",
     )
     host = SimpleNamespace(host="tariffs.fixture.test", operator="Fixture DSO")
-    assert T._hold(ctx, doc, host, [], ("2020-01-01T00:00:00Z", host.host), "html")
+    assert T._hold(
+        ctx, doc, host.operator, [], ("2020-01-01T00:00:00Z", host.host), "html"
+    )
     entry = values_store.STORE.peek(
         "att-1", T._scope(ctx), held_tool.tool.active.project_uuid
     )
@@ -1833,3 +1837,49 @@ def test_the_loop_sends_the_frame_result_on_both_tool_result_paths():
     assert '"result": frame_result(tool_name, result_for_model)' in inspect.getsource(
         loop
     )
+
+
+def test_a_redirect_to_another_listed_operator_names_that_operator(
+    held_tool, monkeypatch
+):
+    """Second pass at #3043: asked of the regulator, served by the TSO's host."""
+    from datetime import UTC, datetime
+
+    at = datetime(2020, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr(
+        ledger,
+        "rows_for_attempt",
+        lambda a, s=None: [
+            _row("allowed", at, "tariffs.fixture.test"),
+            _row("allowed", at, "data.tso.fixture.test"),
+        ],
+    )
+    _card, out = _run(held_tool.tool)
+    src = out["source"]
+    assert (src["host"], src["operator"]) == (
+        "tariffs.fixture.test",
+        "Fixture regulator",
+    )
+    assert (src["final_host"], src["final_operator"]) == (
+        "data.tso.fixture.test",
+        "Fixture TSO",
+    )
+    entry = _held_entry(held_tool, out)
+    assert (entry.source["host"], entry.source["operator"]) == (
+        "data.tso.fixture.test",
+        "Fixture TSO",
+    )
+
+
+def test_a_final_host_off_the_list_has_no_operator(held_tool, monkeypatch):
+    from datetime import UTC, datetime
+
+    at = datetime(2020, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr(
+        ledger,
+        "rows_for_attempt",
+        lambda a, s=None: [_row("allowed", at, "final.fixture.test")],
+    )
+    _card, out = _run(held_tool.tool)
+    assert out["source"]["final_operator"] is None
+    assert _held_entry(held_tool, out).source["operator"] is None
