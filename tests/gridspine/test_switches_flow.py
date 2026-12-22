@@ -7,6 +7,7 @@ Switches in the load flow, the transformer groups, the taps and the voltage chec
 """
 
 import math
+from types import SimpleNamespace
 
 import pandapower as pp
 import pandas as pd
@@ -14,7 +15,11 @@ import pytest
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_flow as F
-from gridspine.static.campus_compliance import Supply, _voltage, campus_compliance
+from gridspine.static.campus_compliance import (
+    Supply,
+    _voltage,
+    campus_compliance,
+)
 from gridspine.static.campus_reactive import (
     ReactiveRequirement,
     compensation_bus,
@@ -27,6 +32,7 @@ from gridspine.static.switches import (
     IN_A_LOOP,
     NO_BALANCE,
     NO_RATING,
+    at_connection_point,
     dead_buses,
     joined,
     switch_flow,
@@ -109,6 +115,8 @@ def test_a_transformer_behind_a_closed_switch_at_the_connection_point_is_at_it()
         campus = _campus(spec)
         assert F.held_transformers(campus) == held
         assert ("HV2" in voltage_bands(campus, PROFILE)) == (position == "open")
+        at_pcc = {g.name for g in Taps(campus, PROFILE).groups if g.pcc}
+        assert at_pcc == held
 
 
 def test_compensation_never_goes_to_a_bus_without_supply():
@@ -118,6 +126,16 @@ def test_compensation_never_goes_to_a_bus_without_supply():
     assert compensation_bus(campus) == "MV3"
     campus.net.trafo["in_service"] = False
     assert compensation_bus(campus) == "PCC"
+
+
+def test_compensation_goes_to_a_transformer_at_the_connection_point():
+    spec = mill()
+    c = spec["campus"]
+    c["buses"]["LOW"] = {"vn_kv": 0.4}
+    low = {**c["transformers"]["TA"], "hv_bus": "A", "lv_bus": "LOW"}
+    low.update(vn_hv_kv=t(10.0), vn_lv_kv=t(0.4), sn_mva=t(1.0))
+    c["transformers"] = {"T-LOW": low, **c["transformers"]}
+    assert compensation_bus(_campus(spec)) == "A"
 
 
 # --------------------------------------------------------------------------
@@ -163,6 +181,19 @@ def test_a_voltage_that_is_no_number_is_the_worst_excursion_wherever_it_stands()
     # a bus without supply is not judged here, and hides nothing
     assert excursion({"A": None, "B": 0.5}, bands) == pytest.approx(0.4)
     assert excursion({"A": 0.8, "B": None}, bands) == pytest.approx(0.1)
+
+
+@pytest.mark.parametrize("order", [("MV1", "MV2"), ("MV2", "MV1")])
+def test_the_worst_reading_of_the_taps_is_the_one_that_is_no_number(order):
+    vm = {"MV1": math.nan, "MV2": 0.5}
+    bus = pd.DataFrame(
+        [
+            {"period": 2030, "hour": 0, "case": "intact", "bus": b, "vm_pu": vm[b]}
+            for b in order
+        ]
+    )
+    worst = Taps(_campus(tapped(two_bars())), PROFILE).worst(bus)
+    assert worst[0] == math.inf and worst[3] == "MV1"
 
 
 def test_the_tap_search_leaves_out_a_bus_without_supply():
@@ -307,7 +338,7 @@ def report(campus, *hours, sc_ok=True):
         pcc_bus="PCC",
         bus_kv=dict(zip(net.bus["name"], net.bus["vn_kv"])),
         pcc=pd.DataFrame(tables["pcc"]),
-        supply=Supply(cases),
+        supply=Supply(cases, at_connection_point(campus)),
     )
     return flows, reactive, sizing, frame.set_index("check")
 
@@ -411,10 +442,60 @@ def test_a_study_whose_every_hour_is_cut_says_so_in_every_row():
     assert not rows["detail"].str.contains("no transformer between").any()
 
 
+def test_an_hour_that_did_not_converge_is_not_called_without_supply():
+    campus = _campus(mill("A"))
+    sizing = F.size_transformers({(2030, 0): {"intact": F._not_converged()}}, campus)
+    assert set(sizing["not_judged"]) == {""} and set(sizing["unconverged_hours"]) == {1}
+
+
+def test_a_cut_hour_does_not_hide_that_no_standard_size_is_large_enough():
+    campus = _campus(mill("open"))
+    big = F.HourFlow(
+        True,
+        *(math.nan,) * 3,
+        pd.DataFrame({"trafo": ["TA"], "s_mva": [5000.0], "loading_pct": [900.0]}),
+        pd.DataFrame(),
+    )
+    cut = F._not_converged(no_supply="no supply: PUMPS")
+    for flows in ([big], [big, cut]):
+        sizing = F.size_transformers(
+            {(2030, h): {"intact": f} for h, f in enumerate(flows)}, campus
+        ).set_index("group")
+        assert math.isnan(sizing.at["TA", "recommended_unit_mva"])
+        assert not sizing.at["TA", "adequate"]
+
+
+def test_a_bus_a_closed_switch_joins_to_the_connection_point_is_judged_there_only():
+    for position, there in (("open", set()), ("closed", {"HV2"})):
+        spec = mill()
+        c = spec["campus"]
+        c["buses"]["HV2"] = {"vn_kv": c["pcc"]["vn_kv"]}
+        c["transformers"]["TB"]["hv_bus"] = "HV2"
+        c["switches"]["HV"] = coupler(
+            from_bus="PCC", to_bus="HV2", normal_position=position
+        )
+        campus = _campus(spec)
+        assert at_connection_point(campus) == there
+        assert ("HV2" in voltage_bands(campus, PROFILE)) == (not there)
+    c["pcc"]["vm_pu"] = t(1.2)
+    _, _, _, rows = report(_campus(spec), hour(campus))
+    assert rows.at["pcc_voltage", "status_as_is"] == "fail"
+    assert "HV2" not in rows.at["campus_voltage", "detail"]
+
+
 def test_a_failed_check_stays_failed_beside_a_cut_hour():
     campus = _campus(mill("open"))
     _, _, _, rows = report(campus, hour(campus), sc_ok=False)
     assert rows.at["switchgear", "status_as_is"] == "fail"
+
+
+def test_only_a_bus_dead_in_every_solved_case_was_never_supplied():
+    def flow(*dead, converged=True):
+        return SimpleNamespace(converged=converged, not_supplied=dead)
+
+    cases = [flow("X", "Y"), flow("X"), flow(converged=False)]
+    supply = Supply([(2030, h, "intact", f) for h, f in enumerate(cases)])
+    assert supply.never({"X", "Y"}, lambda f: f.not_supplied) == ["X"]
 
 
 def test_a_transformer_without_supply_in_every_hour_is_not_adequate():
@@ -437,7 +518,7 @@ def test_a_transformer_without_supply_in_every_hour_is_not_adequate():
     assert trafo.at["TH", "s_mva"] == 0.0 and math.isnan(trafo.at["TH", "loading_pct"])
     th = sizing.set_index("group").loc["TH"]
     assert not th["adequate"] and th["recommended_unit_mva"] == 2.0
-    assert th["not_judged"] == F.NEVER_SUPPLIED
+    assert th["not_judged"] == "not evaluated: without supply in every hour"
     assert sizing.set_index("group").at["TA", "adequate"]
     row = rows.loc["transformer_loading"]
     assert row["status_as_is"] == "unknown" and "TH without supply" in row["detail"]
@@ -648,6 +729,11 @@ def test_what_stands_on_a_dead_bus_gives_the_connection_point_nothing():
     assert r.converged and r.unit_q == {}
     assert r.q_final_mvar == pytest.approx(r.q0_mvar) and r.q0_mvar > 0.5
     assert r.dispatch["CAP"]["steps"] == 0 and r.dispatch["STAT"]["q_mvar"] == 0.0
+    # a bank that has supply switches in its own steps and none of the dead one's
+    c["compensation"].append({**c["compensation"][0], "name": "CAP_A", "bus": "A"})
+    campus = _campus(spec)
+    r = reactive_need(campus, hour(campus, PUMPS=0.0), req, residual=False)
+    assert r.dispatch["CAP"]["steps"] == 0 and r.dispatch["CAP_A"]["steps"] > 0
 
 
 def test_the_plant_controller_refuses_a_campus_with_switches():

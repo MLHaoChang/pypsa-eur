@@ -60,4 +60,13 @@ the changeover (`takes_over_without_gap`).
 **Switch reader**:
 A module that reads a campus with switches correctly and is on
 `SWITCH_READERS`. A module that builds a campus or reads its transformers or
-cables, and is not on it, refuses such a campus (`refuse_switches`).
+cables, and is not on it, refuses such a campus (`refuse_switches`). A function
+that takes a built campus and does not know switches does the same
+(`refuse_built`).
+
+**No supply**:
+The state of a bus without a closed way to the grid connection. With a unit
+that draws or feeds power on such a bus, the hour has no result (a cut hour,
+`HourFlow.no_supply`); without one, the bus is only not judged
+(`HourFlow.not_supplied`). In code such a bus is dead (`dead_buses`).
+_Avoid_: did not converge (no load flow was tried)

@@ -28,7 +28,11 @@ ROOT = Path(__file__).resolve().parents[2] / "gridspine"
 #: They read the switches, or hand the campus only to functions that do.
 KNOWS = {
     "schema/switches.py": {"refuse_built", "interlocks_hold", "allowed_positions"},
-    "static/switches.py": {"rated_currents", "with_position"},
+    "static/switches.py": {
+        "at_connection_point",
+        "rated_currents",
+        "with_position",
+    },
     "static/campus_flow.py": {
         "apply_hour",
         "held_groups",
@@ -69,6 +73,20 @@ METHODS = {
         "ts_values",
     },
     "static/campus_taps.py": {"__init__", "at", "settle"},
+}
+
+#: The methods that hand a campus net to a net function: ``_Problem`` builds
+#: its campus from the file, behind the gate.
+NET_METHODS = {"static/campus_milp.py:_Problem.evaluate"}
+#: The taps know switches.
+NET_METHODS |= {
+    f"static/campus_taps.py:Taps.{f}" for f in ("__init__", "_vm", "settle")
+}
+#: Those that work on the grid net, which may hold switches of its own.
+GRID_METHODS = {
+    "ingest/contingency_list.py:_NetIndex.__init__",
+    "static/planning_criteria.py:_Handles.of",
+    "static/voltage_stability.py:_Probe._set_load",
 }
 
 #: The two ways to read a run's campus, both behind the gate.
@@ -299,6 +317,22 @@ def _net_calls():
 
 def test_every_net_function_a_campus_path_reaches_is_listed_with_who_refuses():
     assert _net_calls() == {k: set(v) for k, (v, _) in NETS.items()}
+
+
+def test_the_methods_that_call_a_net_function_are_listed():
+    nets = {
+        f.name
+        for _, f in FUNCTIONS
+        if not f.name.startswith("_") and _args(f) & {"net", "base", "work"}
+    }
+    found = {
+        f"{path.relative_to(ROOT).as_posix()}:{c.name}.{f.name}"
+        for path in ROOT.rglob("*.py")
+        for c in ast.parse(path.read_text()).body
+        for f in (c.body if isinstance(c, ast.ClassDef) else ())
+        if isinstance(f, ast.FunctionDef) and _called(f) & nets
+    }
+    assert found == NET_METHODS | GRID_METHODS
 
 
 def _refuses(module, name):

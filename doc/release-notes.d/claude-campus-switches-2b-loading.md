@@ -1,0 +1,1 @@
+* Feat(gridspine): The current through each closed switch of a campus is calculated from the balance of the buses it joins and checked against the rated current of the switch. A switch in a loop or without a rating is reported as not evaluated. The studies and the save still refuse a campus file with switches.

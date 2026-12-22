@@ -80,6 +80,7 @@ from typing import NamedTuple
 import pandas as pd
 
 from gridspine.schema.switches import CLOSED, OPEN
+from gridspine.static.campus_flow import SIZING_REASON
 from gridspine.templates.grid_codes import band_for, q_band_at
 
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
@@ -150,8 +151,8 @@ def _to_resize(sizing):
     only could not be judged (``not_judged``) is not adequate either, and
     keeps its size."""
     short = ~sizing["adequate"].astype(bool)
-    if "not_judged" in sizing:
-        short &= (sizing["not_judged"] == "") | (sizing["utilisation"] > 1.0)
+    if SIZING_REASON in sizing:
+        short &= (sizing[SIZING_REASON] == "") | (sizing["utilisation"] > 1.0)
     return sizing[short]
 
 
@@ -187,8 +188,11 @@ def _unknown(check, unit, clause, source, detail):
 
 class Supply(NamedTuple):
     """What a study of a campus with switches adds to its tables. ``cases`` is
-    one ``(period, hour, case, HourFlow)`` per case of the load flow."""
+    one ``(period, hour, case, HourFlow)`` per case of the load flow,
+    ``at_pcc`` the buses that are at the connection point
+    (``static/switches.at_connection_point``): not judged inside the campus."""
     cases: list
+    at_pcc: frozenset = frozenset()
 
     def cut(self):
         """The cases that have units with power on buses without supply."""
@@ -196,8 +200,7 @@ class Supply(NamedTuple):
 
     def never(self, names, here):
         """Those of ``names`` that ``here(flow)`` holds in every case that converged."""
-        flows = [f for *_, f in self.cases if f.converged]
-        return sorted(n for n in names if flows and all(n in here(f) for f in flows))
+        return sorted(n for n in names if all(n in here(f) for *_, f in self.cases if f.converged))
 
 
 def _not_supplied(rows, supply, trafo):
@@ -427,12 +430,12 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     if not len(bus):
         bus = pd.DataFrame(columns=["period", "hour", "case", "bus", "vm_pu"])
     for check, sel, design in (("pcc_voltage", bus["bus"] == pcc_bus, False),
-                               ("campus_voltage", bus["bus"] != pcc_bus, True)):
+                               ("campus_voltage", ~bus["bus"].isin({pcc_bus} | (supply.at_pcc if supply else frozenset())), True)):
         own = profile.get("campus_voltage") if design else None
-        v = _voltage(bus[sel], profile, bus_kv, own)
-        if v is None and not len(bus):              # no case has a result, which is not "no such bus"
+        if not len(bus):                            # no case has a result, which is not "no such bus"
             rows.append(_unknown(check, "pu", "", "assumed", NO_RESULT))
             continue
+        v = _voltage(bus[sel], profile, bus_kv, own)
         if v is None:
             rows.append(_row(check, "pass", "pass", math.nan, math.nan, "pu", None, "", "assumed",
                              "no bus of this kind"))
@@ -460,9 +463,9 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     loaded = trafo[trafo["loading_pct"].notna()] if len(trafo) else trafo
     if len(loaded):
         rows.append(_transformer_row(loaded, sizing, held))
-    elif len(trafo) or len(sizing) or held:
+    elif len(sizing) or held:
         rows.append(_unknown("transformer_loading", "%", "equipment rating (not a grid-code clause)", "assumed",
-                             NO_RESULT))
+                             "no transformer has a loading" if len(trafo) else NO_RESULT))
     else:
         kvs = [bus_kv[pcc_bus]] + sorted({v for b, v in bus_kv.items() if b != pcc_bus}, reverse=True)
         note = NO_TRANSFORMER.format(kv="/".join(f"{v:g}" for v in kvs) if len(kvs) > 1 else f"{kvs[0]:g}")

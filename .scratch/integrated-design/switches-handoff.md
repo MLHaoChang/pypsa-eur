@@ -37,15 +37,15 @@ For 2b:
 - `pandapower.topology.unsupplied_buses(net)` is a candidate for dead buses from the topology (S5); not tried.
 - `campus_compliance._voltage` passes a bus with voltage NaN, and a NaN that comes first hides a later 0.5 pu. Reproduced on master 05ac647b only with both transformers taken out by hand: I found no campus that reaches it today.
 
-## State on 22 December, 15:55 (CET), for the next session
+## State on 22 December, evening
 
 - **#3094** (slice 1) @c512bdcc: every OK, not merged yet.
-- **#3100** (slice 2a) @06090a5da69d8718dc77ba6a6cedeeb926e2bc3e: GK, UX, SECURITY and SECOND PASS OK on that head. Only CI is open (13 runs queued). When green, and after #3094: `ready for batch <full sha>` to Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt.
-- **#3105** @b4106c00e222f211002f88debf0d7384d09bd3c4: the four asks of GK are done and the body is new. Open: UX (68), session_01G7qCujqkKtcD8jjoJiBoJm, was asked for the words of the reason by message and has not answered; then GK (11) again, second pass (18), session_01G7qCuo2Nt1LAKgWndJ6jns, and CI. GK and the second pass were not asked yet.
-- Small fixes (5), session_01G7qCunhfVJssgNSWeBDojd, was told: it changes `_refuse_dropping_switches` in its own PR after #3100 is on master, and it takes issue 26.
-- The `Session:` lines of the three PRs name session_01G7qCuin8GtGXhoRscd86Hg: put yours there.
+- **#3100** (slice 2a) @06090a5da69d8718dc77ba6a6cedeeb926e2bc3e: every OK. Open: CI, and #3094 first. Then `ready for batch <full sha>` to Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt.
+- **#3105** @57ffb913af145579f499126a72e0f1bd2690d2ff: UX (68) OK. Open: GK (12), second pass (18), CI.
+- Small fixes (5), session_01G7qCunhfVJssgNSWeBDojd, changes `_refuse_dropping_switches` in its own PR after #3100 is on master, and takes issue 26.
+- **The loading of a switch is its own PR**, `claude/campus-switches-2b-loading` on top of 2b, as point 5 below allows. Until then 2b's row `switch_loading` always reads "not evaluated".
 
-## Slice 2b: `claude/campus-switches-2b`, on top of 06090a5d, no PR yet
+## Slice 2b: `claude/campus-switches-2b`, on top of 06090a5d
 
 **GO of GK GridSpine (10), 22 December, with eight conditions (below); (11) confirms it stands.** Points 1, 3 and 5 are accepted as proposed. The plan in short:
 
@@ -72,28 +72,23 @@ From (11), where it is sharper than the list: "no supply" is its own state and i
 
 "Any other voltage NaN is a fail" can change a campus without switches. The S10 table must show that no shipped template changes; if one does, report it before going on. If switch loading becomes its own PR, 2b says "not evaluated" for every closed switch until then.
 
-**Written, with tests** (points 1 to 7 and the eight conditions; most code came before its tests, so few were seen failing first):
+**Written, with tests** (most code came before its tests, so few were seen failing first):
 
-- `no_supply`, `switch_flow` and `rated_currents` in `static/switches.py`; `HourFlow.no_supply`, `.not_supplied` and `.switch`; `ReactiveResult.no_supply`; a column `not_judged` in both sizing tables, only with switches.
-- `campus_compliance(supply=Supply(cases))`: nothing passes beside a cut hour, the campus voltage fails, the row `switch_loading`. `size_campus` does not hand it over yet: that is slice 3, with the save.
+- `no_supply` in `static/switches.py`; `HourFlow.no_supply` and `.not_supplied`; `ReactiveResult.no_supply`; a column `not_judged` in both sizing tables, only with switches.
+- `campus_compliance(supply=Supply(cases))`: nothing passes beside a cut hour, the campus voltage fails. `size_campus` does not hand it over yet: that is slice 3, with the save.
 - `refuse_built(campus)` first in every public function that takes a built campus and does not know switches. The lists and the table of the net functions are in `tests/gridspine/test_switches_refusals.py`.
-- Release note `claude-campus-switches-2b.md`.
-
-**Open, in this order:**
-
-1. The gridspine suite on this branch. It was started and stopped at 14 to 29 % with no failure. The files on switches pass, and the campus flow, compliance, reactive and taps tests passed before `refuse_built` went in.
-2. The backend tests of the campus service.
-3. The table per template (S10) against master. For a voltage that is NaN: does any shipped template change? If so, report it before going on.
-4. `scripts/coord/mutants.py` on `static/switches.py`, `campus_flow.py`, `campus_compliance.py`, `campus_reactive.py`, `campus_taps.py`, `schema/switches.py`, with `--base` at the head of #3100.
-5. `mp-code-review`, then the PR, stacked on #3100: about 1,620 changed lines against 2a, 1,000 of them tests. If that is too much for GK, switch loading is the part to split off.
-6. GK (11), second pass (18), UX (68) for the words of `no_supply` and the states of a switch. Security is not needed: the file format does not change.
+- Table per template (S10) against master 05ac647b: the nine campus templates give identical results, plain and with doubled transformers and on-load taps.
+- In the loading PR: `switch_flow`, `rated_currents`, `HourFlow.switch`.
 
 **To check with GK:**
 
 - A bus or a transformer without supply in every hour keeps its row at "unknown". One that is without supply in some hours only is not named in the row.
 - Switchgear also stops passing beside a cut hour, though its fault level does not come from the load flow.
-- An open switch is named and does not keep `switch_loading` from passing.
+- A bus that a closed switch joins to the connection point is judged by `pcc_voltage` only (`Supply.at_pcc`), in the taps and in the compliance alike. Point 4 of the plan does not name the compliance.
+- In the loading PR: an open switch is named and does not keep `switch_loading` from passing.
 - A line on dead buses has a current of NaN, not 0, so that no cable is chosen for 0 A.
+
+For slice 3, readers that no campus with switches reaches today and that must read `no_supply` first (condition 1): `campus_invest.py` (`_failures`, "did not converge"), `campus_milp.py` (the message of an hour without a solution), `campus_study.py` (the tables per hour, the operating point of a period, the largest import and export hour). `size_campus` hands over `Supply(cases, at_connection_point(campus))`.
 
 Seen while reading, for point 3:
 

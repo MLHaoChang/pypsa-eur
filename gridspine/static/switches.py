@@ -23,6 +23,16 @@ def joined(net) -> dict:
     return {int(b): rep.get(int(b), int(b)) for b in net.bus.index}
 
 
+def at_connection_point(campus) -> frozenset:
+    """The names of the buses that closed switches join to the PCC bus: they
+    are at the connection point and are judged there, not inside the campus."""
+    net, node = campus.net, joined(campus.net)
+    pcc = int(net.ext_grid["bus"].iloc[0])
+    return frozenset(
+        str(net.bus.at[b, "name"]) for b in node if b != pcc and node[b] == node[pcc]
+    )
+
+
 def dead_buses(net) -> set:
     """
     The buses of ``net`` without supply: no path to the grid through elements
