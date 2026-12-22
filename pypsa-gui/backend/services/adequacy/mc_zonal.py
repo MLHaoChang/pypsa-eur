@@ -769,6 +769,11 @@ def exact_import_metrics(z: ZonalInputs, *,
     return {
         "lole_hours": float((weights * lolp).sum()),
         "eue_mwh": float((weights * eue).sum()),
+        "lolp_max": float(lolp.max(initial=0.0)),
+        "by_period": {
+            str(label): {"lole_hours": float((weights[a:b] * lolp[a:b]).sum()),
+                         "eue_mwh": float((weights[a:b] * eue[a:b]).sum())}
+            for label, a, b in hub.periods},
         "delta_mw": float(delta),
         "levels": int(pmf.shape[1]),
         "storage_included": False,

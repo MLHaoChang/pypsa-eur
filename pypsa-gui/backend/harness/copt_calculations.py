@@ -149,8 +149,8 @@ def _basis_detail(refused):
 
 
 def source(ctx, entity, profile=PROFILE):
-    from services.adequacy.copt import fleet_and_residual
-    from services.adequacy.copt_endpoint import build_copt_payload
+    from services.adequacy.copt_endpoint import build_copt_payload, site_view
+    from services.adequacy.link_supply import fleet_side
     from services.adequacy.occurrence import OutageBasisError, OutageRateError
     from services.pypsa_service import PyPSAService
 
@@ -158,12 +158,15 @@ def source(ctx, entity, profile=PROFILE):
         raise ValueError("network_scope_required")
     n, cfg = ctx.network, ctx.solver_state.get("solver_config")
     try:
-        units, engine_residual, weights = fleet_and_residual(n, cfg=cfg)
+        with PyPSAService.get_lock():
+            scope, inputs, zonal = site_view(n, cfg)
+            side = fleet_side(n, scope)
+        units = inputs.units
         payload = build_copt_payload(n, cfg, get_lock=PyPSAService.get_lock)
     # Order matters (GK B (94), (106)): OutageBasisError is a subclass of
     # OutageRateError, so it must come first or every basis refusal reads as
     # a rate problem. With both causes on one network the basis wins:
-    # fleet_and_residual refuses a basis (refuse_bases) before it raises the
+    # the fleet walk refuses a basis (refuse_bases) before it raises the
     # rate error, so the basis is the first gate the network fails.
     # Any other ValueError (a shape or data fault, never an outage rate) is
     # not relabelled: it reaches the caller as it is and the assurance check
@@ -175,20 +178,24 @@ def source(ctx, entity, profile=PROFILE):
         raise ValueError("unusable_outage_rate") from exc
     if not units or payload is None:
         raise ValueError("no_copt_fleet")
-    if payload["fleet"]["delta_mw"] != DELTA_MW or any(
+    # A sampled grid behind the link is mixed in hour by hour, not in this table (E7-02).
+    if zonal is not None or payload["fleet"]["delta_mw"] != DELTA_MW or any(
         u.profile is not None or u.capacity_series is not None
         or (u.folded_constant is not None and u.folded_constant != 1)
         or abs(u.capacity_mw - round(u.capacity_mw)) >= GRID_TOLERANCE
         for u in units
-    ) or _must_take_varies(n):
+    ) or _must_take_varies(side):
         raise ValueError("copt_conventions_not_reproduced")
     points = sum(int(round(u.capacity_mw)) for u in units) + 1
     if points * len(units) > COPT_WORK_BUDGET:
         raise ValueError("copt_table_too_large")
-    residual, weights_here = _residual(n, cfg), _weights(n)
-    engine_weights = weights.reindex(n.snapshots).to_numpy(dtype=float)
+    residual, weights_here = _residual(side, cfg), _weights(n)
+    if scope.mode == "hub_side":  # links taken as never failing, as the engine declares them
+        residual = residual - np.asarray(scope.import_firm_mw, dtype=float)
+    engine_residual = np.asarray(inputs.residual, dtype=float)
+    engine_weights = np.asarray(inputs.weights, dtype=float)
     if not (np.isfinite(residual).all() and np.isfinite(weights_here).all()
-            and np.isfinite(engine_residual.to_numpy(dtype=float)).all() and np.isfinite(engine_weights).all()):
+            and np.isfinite(engine_residual).all() and np.isfinite(engine_weights).all()):
         raise ValueError("copt_inputs_not_finite")
     metrics = payload["metrics"]
     return {
@@ -200,7 +207,7 @@ def source(ctx, entity, profile=PROFILE):
         "weights": [float(v) for v in weights_here],
         "engine_weights": [float(v) for v in engine_weights],
         "residual": [float(v) for v in residual],
-        "engine_residual": [float(v) for v in engine_residual.reindex(n.snapshots)],
+        "engine_residual": [float(v) for v in engine_residual],
         "engine": {"screening_lole": metrics["lole_hours"], "screening_eue": metrics["eue_mwh"],
                    "screening_lolp_max": metrics["lolp_max"]},
         "fidelity": payload.get("fidelity"),

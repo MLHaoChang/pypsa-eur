@@ -1,0 +1,186 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+E7-02: the COPT screening reads the site, not the supply behind its grid link.
+
+``/results/copt`` put every unit on one bus and ignored the link between them:
+an open tie to a 100 MW supply read as no shortfall at all. Every expected
+figure is counted here over all states of the units.
+"""
+
+from __future__ import annotations
+
+import itertools
+
+import numpy as np
+import pypsa
+import pytest
+
+from services.adequacy import copt_endpoint, link_supply
+from services.pypsa_service import PyPSAService
+
+LOAD = np.array([6.0, 14.0, 23.0, 31.0, 38.0, 44.0])
+WEIGHT = 20.0
+
+
+def _site(units, *, link=None, supply=None, grid_load=0.0):
+    """Units ``(MW, rate)`` on a site; ``link``: ``p_nom``, ``p_max_pu``, rate;
+    ``supply``: the grid's units ``(MW, rate or None)``."""
+    n = pypsa.Network()
+    n.set_snapshots(range(len(LOAD)))
+    n.snapshot_weightings.loc[:, :] = WEIGHT
+    n.add("Bus", "hub", carrier="AC")
+    n.add("Load", "site", bus="hub", p_set=LOAD)
+
+    def unit(name, bus, mw, rate):
+        n.add("Generator", name, bus=bus, carrier="supply", p_nom=mw)
+        if rate is not None:
+            n.generators.loc[name, ["outage_rate_value", "mttr_hours"]] = [rate, 10.0]
+
+    for i, (mw, rate) in enumerate(units):
+        unit(f"engine_{i}", "hub", mw, rate)
+    if link is not None:
+        mw, p_max_pu, rate = link
+        n.add("Bus", "grid", carrier="AC")
+        if grid_load:
+            n.add("Load", "town", bus="grid", p_set=grid_load)
+        for i, (size, q) in enumerate(supply):
+            unit(f"grid_{i}", "grid", size, q)
+        n.add("Link", "tie", bus0="grid", bus1="hub", p_nom=mw, p_max_pu=p_max_pu)
+        n.links.loc["tie", ["eh_role", "outage_rate_value", "mttr_hours"]] = [
+            "grid_import", rate, 10.0]  # fmt: skip
+    return n
+
+
+def _counted(units, link=None, supply=(), grid_load=0.0):
+    """LOLE, EUE and the highest hourly risk over every state."""
+    mw, p_max_pu, rate = link or (0.0, 0.0, 0.0)
+    rates = [q for _mw, q in units] + [rate or 0.0] + [q or 0.0 for _mw, q in supply]
+    lolp, eue = np.zeros(len(LOAD)), np.zeros(len(LOAD))
+    for state in itertools.product((0, 1), repeat=len(rates)):
+        p = np.prod([1 - q if up else q for q, up in zip(rates, state)])
+        own = sum(size * up for (size, _q), up in zip(units, state))
+        tie, grid = state[len(units)], state[len(units) + 1 :]
+        spare = max(sum(s * up for (s, _q), up in zip(supply, grid)) - grid_load, 0.0)
+        short = np.maximum(LOAD - own - min(tie * mw * p_max_pu, spare), 0.0)
+        lolp += p * (short > 1e-9)
+        eue += p * short
+    return lolp.sum() * WEIGHT, eue.sum() * WEIGHT, lolp.max()
+
+
+def _copt(n):
+    return copt_endpoint.build_copt_payload(n, None, get_lock=PyPSAService.get_lock)
+
+
+DIESELS = [(20.0, 0.05), (15.0, 0.05), (10.0, 0.1)]
+BIG = [(500.0, None)]
+
+
+@pytest.mark.parametrize(
+    "link, supply, grid_load, model",
+    [
+        ((100.0, 0.0, None), [(100.0, 0.01)], 0.0, "islanded"),  # the tie is open
+        ((12.0, 1.0, 0.02), BIG, 0.0, "sampled_unit"),
+        ((12.0, 0.5, 0.02), BIG, 0.0, "sampled_unit"),
+        ((12.0, 1.0, None), BIG, 0.0, "firm_block"),
+        ((12.0, 1.0, 0.02), [(30.0, 0.04), (25.0, 0.1)], 35.0, "zonal"),
+        ((12.0, 1.0, None), [(30.0, 0.04), (25.0, 0.1)], 35.0, "zonal"),
+    ],
+)
+def test_the_site_gets_what_the_link_can_bring(link, supply, grid_load, model):
+    out = _copt(_site(DIESELS, link=link, supply=supply, grid_load=grid_load))
+    m, want = out["metrics"], _counted(DIESELS, link, supply, grid_load)
+    got = (m["lole_hours"], m["eue_mwh"], m["lolp_max"])
+    assert got == pytest.approx(want, rel=1e-9)
+    (period,) = m["by_period"].values()
+    assert (period["lole_hours"], period["eue_mwh"]) == pytest.approx(want[:2])
+    assert out["site"]["mode"] == "hub_side"
+    assert out["site"]["import_model"] == model
+    assert out["fleet"]["units"] == 3 + (link[2] is not None)
+    assert not {r["name"] for r in out["per_mode"]} & {"grid_0", "grid_1"}
+
+
+def test_without_a_link_to_the_grid_nothing_changes():
+    n = _site(DIESELS)
+    out = _copt(n)
+    m = out["metrics"]
+    assert (m["lole_hours"], m["eue_mwh"], m["lolp_max"]) == pytest.approx(
+        _counted(DIESELS)
+    )
+    assert out["site"]["mode"] == "whole_network" and out["site"]["notes"] == []
+    from services.adequacy import copt
+
+    units, residual, w = copt.fleet_and_residual(n)
+    old = copt.screening_analysis(units, residual, weights=w, voll=0.0, delta_mw=1.0)
+    assert {k: m[k] for k in old["metrics"]} == old["metrics"]
+    assert [r["delta_eue_mwh"] for r in out["per_mode"]] == [
+        r["delta_eue_mwh"] for r in old["rows"]
+    ]
+
+
+def test_a_link_never_failing_is_said_and_one_that_is_open_too():
+    never = _copt(_site(DIESELS, link=(12.0, 1.0, None), supply=BIG))["site"]["notes"]
+    assert never == ["grid import taken as never failing: no outage data for tie"]
+    is_open = _copt(_site(DIESELS, link=(12.0, 0.0, None), supply=BIG))["site"]["notes"]
+    assert is_open == ["import Link tie: no capacity in any hour; not counted"]
+
+
+def test_the_link_has_its_own_row_and_is_ranked_once():
+    link = (12.0, 1.0, 0.02)
+    n = _site(DIESELS, link=link, supply=BIG)
+    row = next(r for r in _copt(n)["per_mode"] if r["name"] == "tie")
+    assert (
+        row["component_class"] == "Link" and row["mode_id"] == "link:tie:forced_outage"
+    )
+    never = _counted(DIESELS, (12.0, 1.0, 0.0), BIG)[1]
+    assert row["delta_eue_mwh"] == pytest.approx(
+        _counted(DIESELS, link, BIG)[1] - never
+    )
+
+    def rows(sweep):
+        out = copt_endpoint.build_fmea_modes_payload(
+            n, None, sweep_record=sweep, get_lock=PyPSAService.get_lock
+        )
+        return sorted((r["name"], r["failure_class"]) for r in out["per_mode"])
+
+    engines = [(f"engine_{i}", "A") for i in range(3)]
+    assert rows(None) == [*engines, ("tie", "A")]
+    mode = {"name": "tie", "failure_class": "B", "mode_id": "link:tie:n-1"}
+    sweep = {"status": "done", "rows": [{"failure_mode": mode, "delta_eue_mwh": 1.0}]}
+    assert rows(sweep) == [*engines, ("tie", "B")]
+    mode["name"] = "another"
+    assert rows(sweep) == [("another", "B"), *engines, ("tie", "A")]
+
+
+def test_nothing_on_the_site_can_fail():
+    # Units with outage data only behind an open tie: no screening, where the
+    # grid's units used to give one.
+    supply = [(100.0, 0.05)]
+    assert _copt(_site([(50.0, None)], link=(60.0, 0.0, None), supply=supply)) is None
+
+
+def test_the_tab_reads_the_fleet_the_monte_carlo_draws():
+    n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=BIG)
+    scope, inputs, zonal = copt_endpoint.site_view(n, None)
+    drawn = link_supply.sampled_fleet(n)
+    assert inputs.units == drawn.units and zonal is None
+    np.testing.assert_array_equal(inputs.residual, drawn.residual)
+
+
+@pytest.mark.parametrize("tid", ["eh_microgrid", "eh_datacenter", "eh_h2_hub"])
+def test_the_tab_agrees_with_the_hub_study(tid):
+    from models.energy_hub import ImportOverlaySpec
+    from project_templates import eh_templates as T
+    from services.adequacy import archetypes, eh_stages, eh_study  # noqa: F401
+
+    n = T.BUILDERS[tid]()
+    study = eh_stages.freeze_fixed_plan(
+        n, None, PyPSAService.get_lock(), overlay=ImportOverlaySpec()
+    )
+    out = _copt(n)
+    exact = study.copt_metrics.get("import_exact") or study.copt_metrics
+    for key in ("lole_hours", "eue_mwh"):
+        assert out["metrics"][key] == exact[key]
+    assert [r["delta_eue_mwh"] for r in out["per_mode"]] == [
+        r["delta_eue_mwh"] for r in study.copt_rows
+    ]

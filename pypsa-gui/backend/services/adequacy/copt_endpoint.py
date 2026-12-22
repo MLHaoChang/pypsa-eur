@@ -33,6 +33,28 @@ def _cc_rows(project_dir) -> list:
     return rows + ([maintenance_row(mw)] if mw else [])
 
 
+def site_view(n, cfg):
+    """What the COPT screens on ``n`` → ``(scope, inputs, zonal)``.
+
+    E7-02: the site as the Monte Carlo tab and the loops read it
+    (``link_supply.loop_scope``), through the study's own ``site_fleet``: a
+    network that joins the grid through a Link is read on its own side, with
+    the Link as a unit. Without such a Link, the whole network. Call under
+    the PyPSAService lock.
+    """
+    from services.adequacy.eh_stages import site_fleet
+    from services.adequacy.link_supply import loop_scope
+
+    scope = loop_scope(n)
+    return (scope, *site_fleet(n, scope, cfg=cfg))
+
+
+def _supply_link_of(inputs) -> dict[str, str]:
+    """Unit name → Link name, for the units that are Links."""
+    links = {f"link:{lk}": lk for lk in inputs.supply_links}
+    return {u.name: links[u.name] for u in inputs.units if u.name in links}
+
+
 def build_copt_payload(
     n,
     cfg,
@@ -52,12 +74,13 @@ def build_copt_payload(
     from services.adequacy.activity import period_blocks as _period_blocks
     from services.adequacy.copt import (
         K_EXACT,
-        fleet_and_residual,
         is_flag_deterministic as _is_flag_deterministic,
         must_take_generators,
         rate_is_zero as _rate_is_zero,
-        screening_analysis,
     )
+    from services.adequacy.eh_stages import _rank_import_links_once, _screen
+    from services.adequacy.link_supply import grid_side_assets
+    from services.adequacy.mc_zonal import exact_import_metrics
 
     # Phase 12c-0: under the mutation lock, like /mc — a solve scales the
     # load frame IN PLACE for its duration, and a bare read mid-solve saw a
@@ -67,25 +90,29 @@ def build_copt_payload(
         # Whole-branch review S1: an outage rate outside [0, 1) is
         # refused by the walk as ValueError — the router maps that to 422,
         # matching /mc and both planning loops.
-        units, residual, w = fleet_and_residual(n, cfg=cfg)
+        scope, inputs, zonal = site_view(n, cfg)
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
-        n_must_take = len(must_take_generators(n))
+        n_must_take = len(set(must_take_generators(n))
+                          - grid_side_assets(n, scope, ("generators",)))
+        index = n.snapshots
         # Phase 12d: the activity disclosure reads the NETWORK (must-take
         # farms and rows dropped at zero capacity are not in the fleet —
         # shipped-code review, finding 1), so it is taken under the same
         # hold as the fleet it describes.
-        activity = _activity_summary(n, _period_blocks(residual.index))
-    if not units:
+        activity = _activity_summary(n, _period_blocks(index))
+    if not inputs.units:
         return None
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)
     priced = voll_is_set(cfg)
     # Phase 12c-pre: split, net the remainder, table, mixture, attribution —
     # one call so this route and the engine tests see the same arithmetic.
-    analysis = screening_analysis(units, residual, weights=w, voll=voll,
-                                  delta_mw=1.0)
-    metrics = analysis["metrics"]
-    rows = analysis["rows"]
+    analysis, units, note = _screen(inputs, zonal, scope, voll=voll, index=index)
+    # Behind a sampled grid the rows are ranked with the grid at its expected
+    # surplus; the headline is the exact figure.
+    metrics = analysis["metrics"] if zonal is None else exact_import_metrics(zonal)
+    rows, _ranking = _rank_import_links_once(
+        analysis["rows"], {"import_units": _supply_link_of(inputs)})
     split = analysis["split"]
     # The must-take count comes from the SAME walk that decided membership.
     # The previous `electrical non-slack gens − len(units)` subtraction
@@ -173,7 +200,18 @@ def build_copt_payload(
                 for u in units
             ],
         },
-        "fidelity_note": analysis["fidelity_note"],
+        # E7-02: which part of the network was screened, and what of its
+        # supply was left out or taken as never failing.
+        "site": {
+            "mode": scope.mode,
+            "import_model": scope.import_model(),
+            "import_links": [m.as_payload() for m in scope.link_models],
+            "excluded_units": list(scope.excluded_units),
+            "notes": list(inputs.fleet_notes),
+            "basis": "screening" if zonal is None else "import_exact",
+        },
+        "fidelity_note": "; ".join(
+            x for x in (analysis["fidelity_note"], note) if x) or None,
         # Phase 12d: which units the engines masked in which period, by
         # build year / lifetime (and which are below nameplate, a later
         # vintage not yet built), with the sentence that says so.
@@ -247,6 +285,12 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
                 # full-horizon ΔEUE out of the column (`mark_legacy_delta_eue`).
                 per_mode.append(mark_legacy_delta_eue(
                     {**r["failure_mode"], "delta_eue_mwh": r.get("delta_eue_mwh")}))
+    # E7-02: a Link the sweep measured is ranked once, by that row, as in the
+    # study (``eh_stages.IMPORT_LINK_RANKING_NOTE``).
+    swept = {r.get("name") for r in per_mode if r.get("failure_class") == "B"}
+    per_mode = [r for r in per_mode
+                if not (r.get("failure_class") == "A"
+                        and r.get("component_class") == "Link" and r.get("name") in swept)]
     if not per_mode:
         return None
     # Phase 12e (shipped-code review, finding 11): `(-criticality, mode_id)`,

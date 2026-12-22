@@ -1158,6 +1158,37 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     return {**base_analysis, "metrics": metrics, "rows": rows}, base_units, note
 
 
+def site_fleet(network, scope: FleetScope, *, cfg=None,
+               import_model: str = "auto"):
+    """
+    The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
+    residual, and the two-area inputs when the grid behind a Link can be
+    sampled (else ``None``). The one way the screening reads a network,
+    behind both ``freeze_fixed_plan`` and ``/results/copt``. Call under the
+    PyPSAService lock.
+    """
+    from services.adequacy.link_supply import assemble_fleet
+
+    # Adequacy loops 01 (Q1 = a): the loops' own assembly of units, residual
+    # and notes, on the caller's scope.
+    inputs = assemble_fleet(network, scope, cfg=cfg)
+    zonal, why = None, None
+    if scope.mode == "hub_side":
+        if import_model == "auto":
+            zonal, why = _grid_areas(network, cfg, scope, inputs)
+        # Review of WP4 (B1): only the "auto" path builds the chains.
+        for e in scope.common_mode:
+            if e["applied"] and e["area"] is None:
+                e["applied"] = False
+                e["reason"] = (
+                    f"import_model={import_model}: common-mode events "
+                    "are modelled only on the default 'auto' path")
+        # AFTER the loop: the note states import_firmness, which
+        # reads the `applied` flags the loop may just have cleared.
+        scope.note = _scope_note(scope, why)
+    return inputs, zonal
+
+
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                       import_model: str = "auto",
                       boundary: dict | None = None) -> FixedPlanSnapshot:
@@ -1183,8 +1214,6 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     """
-    from services.adequacy.link_supply import assemble_fleet
-
     if import_model not in ("auto", "sampled_unit", "firm_block"):
         raise ValueError(f"unknown import_model {import_model!r}")
     snap = FixedPlanSnapshot(voll=float(getattr(cfg, "voll", 0.0) or 0.0))
@@ -1196,25 +1225,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                      if overlay is not None
                      else FleetScope(mode="whole_network",
                                      note="no import overlay given"))
-            # Adequacy loops 01 (Q1 = a): the loops' own assembly of units,
-            # residual and notes, on this route's scope (pack overlay and
-            # carrier fallback).
-            inputs = assemble_fleet(network, scope, cfg=cfg)
-            if scope.mode == "hub_side":
-                why = None
-                if import_model == "auto":
-                    snap.zonal_inputs, why = _grid_areas(network, cfg, scope,
-                                                         inputs)
-                # Review of WP4 (B1): only the "auto" path builds the chains.
-                for e in scope.common_mode:
-                    if e["applied"] and e["area"] is None:
-                        e["applied"] = False
-                        e["reason"] = (
-                            f"import_model={import_model}: common-mode events "
-                            "are modelled only on the default 'auto' path")
-                # AFTER the loop: the note states import_firmness, which
-                # reads the `applied` flags the loop may just have cleared.
-                scope.note = _scope_note(scope, why)
+            inputs, snap.zonal_inputs = site_fleet(
+                network, scope, cfg=cfg, import_model=import_model)
             snap.critical_pockets = _critical_pockets(network, scope, inputs,
                                                       cfg=cfg)
             from services.adequacy import critical_feeders as cf
