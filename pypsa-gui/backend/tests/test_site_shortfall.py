@@ -314,8 +314,8 @@ def test_no_search_while_a_feed_that_nothing_replaces_is_left_out(client, instal
     assert (r.status_code, r.json()["detail"]) == (422, {
         "error_kind": "feeder_not_counted",
         "message": "The loop did not start: the outages of “feed” are not counted, although a "
-        "load can't be fully supplied without it. No plan can be shown to reach the goal. "
-        "Add a second feeder to the load.",
+        "load can't be fully supplied without it, so no plan can be shown to reach the goal. "
+        "Add a second supply path to the load.",
     })  # fmt: skip
     assert n.lines.at["feed", "s_nom"] == 20.0
 

@@ -189,8 +189,8 @@ def not_started_text(feeds: list[dict]) -> str:
     """Why a sizing loop doesn't start: nothing it may build replaces these feeds."""
     said = withheld_text(feeds).rstrip(".")
     return (
-        f"The loop did not start: {said[0].lower()}{said[1:]}. No plan can be shown to "
-        "reach the goal. Add a second feeder to the load."
+        f"The loop did not start: {said[0].lower()}{said[1:]}, so no plan can be "
+        "shown to reach the goal. Add a second supply path to the load."
     )
 
 

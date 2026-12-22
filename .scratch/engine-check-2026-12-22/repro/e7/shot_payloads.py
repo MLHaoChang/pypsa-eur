@@ -29,7 +29,7 @@ def both(n, cfg):
 
 out = {}
 n, c = load("eh_h2_hub")
-lk = C.screened_scope(n, c)[0].import_links
+lk = C.screened_site(n, c)[0].import_links
 print(lk, n.links.loc[lk, ["eh_role", "carrier"]].values)
 out["counted"] = both(n, c)
 n, c = load("eh_h2_hub")
@@ -68,7 +68,7 @@ out["years"] = both(n, c)
 # The most sentences a real case shows: a data centre behind a grid whose units
 # can fail, and a second grid cable that nobody marked.
 n, c = load("eh_datacenter")
-tie = C.screened_scope(n, c)[0].import_links[0]
+tie = C.screened_site(n, c)[0].import_links[0]
 n.add("Bus", "second_grid", carrier="AC")
 n.add("Generator", "second_grid_supply", bus="second_grid", p_nom=500, carrier="grid")
 n.add("Link", "second_cable", bus0="second_grid", bus1=n.links.at[tie, "bus1"], p_nom=40.5, carrier="AC")
