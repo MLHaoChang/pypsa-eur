@@ -17,8 +17,18 @@ GK GridSpine (10) gave a GO on 22 December 2026 with these conditions:
 
 Only `pcc.tie_normally_open` decides; a closed connection stays byte-identical.
 
-From the review of #3107 (GK GridSpine 11), owed in this PR once #3107 is in the base: a test on a table the study itself wrote (the `ran` fixture of `test_control_strategy_rerun.py` without its second transformer: 496 MVA intact, "ready", ESCR 15.69), and `handoff.md` without "Left to do for issue 23".
+GK GridSpine (11) confirmed the GO and the conditions. UX (68) gave the words of the row, both built: "Not judged: the connection to the grid is normally open, and the outage check does not run on the island load flow yet.", and no sentence about the TSO's grid code beside it. Tell the gatekeeper; if it wants the point kept, UX's form is: "While the site runs off the grid, the grid operator's outage rules do not apply."
 
-Left: wider tests, mutants on `campus_study.py`, `grid_readiness.py` and `campus_electrical_service.py`, the nine templates before and after, `prepush.sh`, the UX words, the review by GK GridSpine (11).
+## State, 22 December 2026
+
+- Nine templates before and after: only the two microgrids change, eh_microgrid from 4 fails of 18 to 0 of 18 and eh_microgrid_staged from 12 of 84 to 0 of 84, all not judged. The other seven were studied without an error; their figures still have to be compared with the "before" by the next session. `nine_sites.py` must read the table with `reindex(columns=...)`, because the unjudged table has no `load_lost_mw`.
+- Passed on the last code: `test_open_connection_planning.py` (7), `test_grid_readiness_off_grid.py` (23), 23 selected tests of `test_grid_readiness_gc03.py`.
+- Passed before the last wording change: `test_one_connection.py` (52), `test_campus_planning_strength.py` (61), all of `test_grid_readiness_gc03.py` (102), `test_campus_planning_strength_stage.py` (14), `test_control_strategy_service.py` (97).
+- Mutants before the last change: `campus_study.py` 9 killed, 1 survived (`if not emergency`, only indented here; `test_campus_planning_strength.py` counts that note). `grid_readiness.py` had three survivors: two in a function that is now gone, and `un and not tie`, for which the test without a case was made stricter. `campus_electrical_service.py` had no result yet. Run the two service modules again.
+
+Left:
+
+1. The rest of the wider tests (`test_campus_electrical_service.py`, `test_campus_contingency_list.py`, `test_grid_readiness.py`, `test_campus_grid_code_service.py`), `prepush.sh`, `mp-code-review`.
+2. The PR, stacked on `claude/one-connection-checks`, with the readers of the summary and the table: `grid_readiness._planning_judged`, `get_state` (`_planning_results`), which the campus endpoint and the chat tool serve; no page, report or workbook reads it by name (searched, not proven). Then GK GridSpine (11), UX (68) and the second pass (18).
 
 Follow-up to check: `solve_cases` also runs the transformer outages of the sizing with the grid connected on such a site. Does that decide the rating of a transformer that is not at the connection point?

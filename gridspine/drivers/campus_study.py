@@ -2122,7 +2122,8 @@ PLANNING_CASE_NOT_JUDGED = "not_judged"
 #: "incomplete" when a contingency was left out or not judged; neither is a pass.
 PLANNING_VERDICTS = ("pass", "fail", "incomplete", "not_evaluated")
 #: Why no case of a campus whose connection is normally open is judged (``pcc.tie_normally_open``).
-OPEN_TIE_PLANNING = "the outage check does not run on the island load flow yet."
+OPEN_TIE_PLANNING = ("the connection to the grid is normally open, and the outage check does not run on the island "
+                     "load flow yet.")
 NO_EMERGENCY_NOTE = "Judged on normal ratings: no emergency rating given"
 UNIT_Q_NOTE = ("converter Q held at 0 (unity power factor), as in the campus load flow: "
                "the campus spec gives no unit Q; load Q from each load's power factor")

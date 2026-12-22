@@ -2722,8 +2722,6 @@ _PLANNING_REQ = "Planning criteria under contingency (TRGC 15)"
 #: evaluated, error, blank, a value from another version) is unknown, never a pass.
 #: The planning row's line on an off-grid scorecard: the campus N-1 still applies, the TSO's code does not.
 PLANNING_OFF_GRID = "Off-grid, this screens the campus's own N-1, and the TSO's grid code does not apply."
-#: The same line where the connection is normally open, since nothing is screened there.
-PLANNING_OPEN_TIE_OFF_GRID = "Off-grid, the TSO's grid code does not apply."
 PLANNING_VERDICTS = {"pass": "pass", "fail": "fail"}
 #: Each strength row: its profile key, its ratio, the run table and column it reads.
 _STRENGTH = {
@@ -2824,25 +2822,18 @@ def _planning_rows(inp: _Inputs) -> list[dict]:
     """The planning-criteria row (``_planning_judged``); off-grid its note says the campus's own N-1 is
     screened and the TSO's code does not apply."""
     rows = _planning_judged(inp)
-    if grid_case(inp) != "grid":
-        said = PLANNING_OPEN_TIE_OFF_GRID if _run_tie_open(inp) else PLANNING_OFF_GRID
+    if grid_case(inp) != "grid" and not _run_not_screened(inp):
         for r in rows:
-            r["note"] = f"{r['note'].rstrip('.')}. {said}"
+            r["note"] = f"{r['note'].rstrip('.')}. {PLANNING_OFF_GRID}"
     return rows
 
 
-def _run_tie_open(inp: _Inputs) -> bool:
-    """The campus run's own file says that the connection is normally open, or cannot be read: then no N-1 is
-    claimed. False without a run."""
-    import yaml
-
+def _run_not_screened(inp: _Inputs) -> bool:
+    """The campus run has an outage check that screened nothing, or that is no result: its connection is normally
+    open, or its campus file cannot be read. False without a run."""
     ce, run = _gc03_run(inp)
-    if not run.is_dir():
-        return False
-    try:
-        return ce._tie_open(run)
-    except (OSError, ValueError, AttributeError, yaml.YAMLError):
-        return True
+    meta = _read_json(run / ce.PLANNING_META)
+    return isinstance(meta, dict) and bool(meta.get("not_judged_reason") or ce.planning_not_judged(run, meta))
 
 
 def _planning_judged(inp: _Inputs) -> list[dict]:

@@ -256,7 +256,7 @@ def test_a_pass_from_before_the_check_for_one_connection_does_not_count(tmp_path
     assert _card(tmp_path)[G.PLANNING_ID]["verdict"] == "fail"
 
 
-OPEN = "the outage check does not run on the island load flow yet."
+OPEN = "the connection to the grid is normally open, and the outage check does not run on the island load flow yet."
 
 
 @pytest.mark.parametrize("unstated", [None, UNSTATED])
@@ -292,7 +292,7 @@ def test_an_open_connection_without_a_case_shows_the_reason(tmp_path, over):
     )
     row = _card(tmp_path)[G.PLANNING_ID]
     assert (row["verdict"], row["project_value"]) == ("unknown", None)
-    assert f"Not judged: {OPEN}" in row["note"] and "cannot pass" not in row["note"]
+    assert row["note"].endswith(f"Not judged: {OPEN}") and "cannot pass" not in row["note"]
 
 
 @pytest.mark.parametrize(
@@ -346,18 +346,21 @@ def test_a_run_whose_campus_file_cannot_be_read_is_unknown(tmp_path):
         ), broken
 
 
-def test_off_grid_the_row_does_not_say_an_open_connection_is_screened(
-    tmp_path, monkeypatch
-):
+def test_off_grid_the_row_does_not_say_an_open_connection_is_screened(tmp_path, monkeypatch):
     monkeypatch.setattr(G, "grid_case", lambda inp: "islanded")
     _planning(tmp_path, verdict="incomplete", not_judged=4, reason=OPEN, tie_open=True)
-    note = _card(tmp_path)[G.PLANNING_ID]["note"]
-    assert (
-        note.endswith(f"Not judged: {OPEN} {G.PLANNING_OPEN_TIE_OFF_GRID}")
-        and "N-1, and" not in note
-    )
+    assert _card(tmp_path)[G.PLANNING_ID]["note"].endswith(f"Not judged: {OPEN}")
+    _planning(tmp_path, verdict="fail", failures=2, tie_open=True)
+    assert _card(tmp_path)[G.PLANNING_ID]["note"] == ce.OPEN_TIE_NOT_RECORDED
     _planning(tmp_path)
     assert _card(tmp_path)[G.PLANNING_ID]["note"].endswith(G.PLANNING_OFF_GRID)
+
+
+def test_an_open_connection_still_names_what_the_list_left_out(tmp_path):
+    _planning(tmp_path, verdict="incomplete", not_judged=4, reason=OPEN, tie_open=True, excluded=["TSO_7"])
+    assert _card(tmp_path)[G.PLANNING_ID]["note"].endswith(
+        f"Not judged: {OPEN} 1 contingency of the list was left out (TSO_7)."
+    )
 
 
 def test_off_grid_without_a_run_the_row_keeps_its_sentence(tmp_path, monkeypatch):
