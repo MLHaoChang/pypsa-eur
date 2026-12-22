@@ -25,8 +25,8 @@ const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 const ALL = BUSY_DELAYS_MS.reduce((a, b) => a + b, 0)
 const again = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Try again: My card' })
 
-beforeEach(() => { vi.useFakeTimers(); read.mockReset() })
-afterEach(() => { cleanup(); vi.useRealTimers() })
+beforeEach(() => { vi.useFakeTimers(); read.mockReset(); vi.spyOn(Math, 'random').mockReturnValue(0) })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('a read the app sends by itself', () => {
   it('is tried again while the project is busy, and shows its loading state meanwhile', async () => {
@@ -87,6 +87,12 @@ describe('a read the app sends by itself', () => {
     expect(read).toHaveBeenCalledTimes(calls)
     expect(screen.getByText('failed')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('spreads the new tries by up to a quarter', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(1)
+    expect(BUSY_DELAYS_MS.map((_, n) => busyRetry().retryDelay(n, BUSY))).toEqual([375, 1000, 2500])
+    expect(busyRetry().retryDelay(0, new Error('x'))).toBe(1000)
   })
 
   it('is only the 409 of that kind', () => {

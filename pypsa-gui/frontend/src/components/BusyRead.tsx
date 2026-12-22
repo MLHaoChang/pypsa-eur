@@ -5,7 +5,8 @@ import { errorKind } from '../api/profiles'
 import { StateAction } from './ResultState'
 
 export const BUSY_REASON = 'Could not be read, because the project is busy, for example with a save or an optimisation.'
-/** The waits before each new try, in ms. The browser waits, so no server thread does. */
+/** The shortest wait before each new try, in ms; up to a quarter is added at random, so the reads of one page
+ *  do not all come back at once. The browser waits, so no server thread does. */
 export const BUSY_DELAYS_MS = [300, 800, 2000]
 
 export function isNetworkBusy(e: unknown): boolean {
@@ -15,7 +16,7 @@ export function isNetworkBusy(e: unknown): boolean {
 /** The `useQuery` options of such a read. `other`: the new tries after any other error. */
 export const busyRetry = (other = 0) => ({
   retry: (n: number, e: unknown) => n < (isNetworkBusy(e) ? BUSY_DELAYS_MS.length : other),
-  retryDelay: (n: number, e: unknown) => (isNetworkBusy(e) ? BUSY_DELAYS_MS[n] : 1000),
+  retryDelay: (n: number, e: unknown) => (isNetworkBusy(e) ? BUSY_DELAYS_MS[n] * (1 + Math.random() / 4) : 1000),
 })
 
 interface BusyQuery { data?: unknown; error: unknown; isError: boolean; isFetching: boolean; refetch: () => unknown }
