@@ -10,9 +10,12 @@ Conditions and owner decisions: comments of issue 02. Two PRs: 02 first, then 03
 Read this first. The survivors listed in the next section are closed (tests, or conditions without effect removed).
 
 - `test_the_campus_run_itself_is_unchanged` did not go with #3081 alone: `enqueue_run` plans the merge, so the `hub` fixture of `test_campus_run_queue.py` stands in for that too. That file was in no list and failed as well; both pass on a trial merge with #3081.
-- Reviewers: GK GridSpine (11) session_01G7qCumvtCyjPtUgEFCyGuu; GK A2 (14) session_01G7qCukHXsgV2UEkGxhWdJd; second pass (18) session_01G7qCuo2Nt1LAKgWndJ6jns; UX (67) as below. GOs and K1 to K5 stand.
+- Reviewers: GK A2 (14) session_01G7qCukHXsgV2UEkGxhWdJd; second pass (18) session_01G7qCuo2Nt1LAKgWndJ6jns. GOs and K1 to K5 stand.
 - New condition of GK GridSpine: a bus, transformer or cable that a switch or an interlock names (#3100) may not be removed by the merge. Whichever of the two PRs merges second adds the check.
 - Issue 24 (branch `claude/one-connection-checks`, 66deff55; a fresh session follows): `pypsa_names` is a set of two or more link names, never beside `pypsa_name`. The same element can go from one key to the other both ways, so the merge matches on any shared name. To decide: a file with two elements, one per link, where the new draft has one that shares a name with both. Whoever lands second teaches the merge.
+- Load kinds (`claude/g2-load-kinds`, session_01G7qCujKhJyNruVNoRFeUQT): a load unit gets `load_kind: {value, source: template | user}`. Source `user` (also `not_stated`, also plain text) stays as it is; `template` or no key takes the new draft's, which may be none; a kind of the draft is never written as `user`. The app writes the key in `campus_electrical_service.state_load_kinds`, after gridspine's draft, so it must be applied to the draft of `follow_solve` before `merge_campus`, or the merge takes template keys out. "Draft again" is not this merge and still replaces the file.
+- `test_campus_psse_declared_plant.py::test_a_campus_without_the_key_is_passed_as_before_whatever_the_store_holds` fails in this container on the merge base too, with the same PSS/E files; check it in CI.
+- Current ids: GK GridSpine (12) session_01G7qCujzn3gxLA6b6KvCYQb; UX (68) session_01G7qCujqkKtcD8jjoJiBoJm; merge lead (7) session_01G7qCujeeqpxzhbrTjaevGt; issue 24 session_01G7qCum1zGFAQA3HZmjbogh. #3102 is with the merge lead.
 
 ## State (seventh session, 2026-12-22)
 
