@@ -148,7 +148,7 @@ def test_a_mark_and_a_missing_row_make_an_hour_its_own():
     assert E.alike_hours(HOURS, [t], {(2030, 1)})[(2030, 1)] == (2030, 1)
     assert E.alike_hours(HOURS, [t], None)[(2030, 1)] == (2030, 0)
     gone = t[~((t["period"] == 2030) & (t["hour"] == 1))]
-    assert E.alike_hours(HOURS, [gone])[(2030, 1)] == (2030, 1)
+    assert E.alike_hours(HOURS, [gone.reset_index(drop=True)])[(2030, 1)] == (2030, 1)
 
 
 def test_a_stop_and_an_error_give_no_result():
