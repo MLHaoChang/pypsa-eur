@@ -1,0 +1,462 @@
+"""DC 50 PR-1: the EMT pack's network at the dispatch point (gridspine.handoff.emt_network)."""
+
+import ast
+import hashlib
+import math
+import re
+
+import pandapower as pp
+import pandas as pd
+import pytest
+
+from gridspine.handoff import emt_network as NET
+from gridspine.handoff.raw_writer import branch_ids, cap_ids
+from gridspine.ingest.campus import build_campus
+from gridspine.ingest.psse_raw_parse import read_raw
+from gridspine.schema.contracts import ContractError
+from tests.gridspine.test_campus_bundle import bundle
+from tests.gridspine.test_campus_series_capacitors import cap_spec
+from tests.gridspine.test_emt_pack import pack
+
+
+def two_bus(hv_kv=130.0, lv_kv=33.0):
+    net = pp.create_empty_network(f_hz=50.0)
+    a = pp.create_bus(net, hv_kv, name="A")
+    b = pp.create_bus(net, lv_kv, name="B")
+    pp.create_ext_grid(net, a, vm_pu=1.02, name="G")
+    return net, a, b
+
+
+def row(frame, name):
+    return frame.set_index("name").loc[name]
+
+
+# --- hand cases --------------------------------------------------------------
+
+
+def test_transformer_hand_case_tapped_hv_parallel_and_rated_not_bus_kv():
+    """
+    132/33 kV, 100 MVA, vk 12 %, vkr 0.5 %, on a 130 kV bus, HV tap +2 x 1.25 %, parallel 2.
+
+    z on 100 MVA = 0.12 x (100/100) / 2 = 0.06 pu, r = 0.005 / 2 = 0.0025 pu.
+    Tapped HV winding = 132 x 1.025 = 135.3 kV; Zbase = 135.3^2 / 100 = 183.0609 ohm.
+    R = 0.0025 x 183.0609 = 0.45765225 ohm; X = sqrt(0.06^2 - 0.0025^2) x 183.0609 = 10.974115 ohm.
+    A bus-kV base (130), an untapped base (132) or a dropped parallel each moves these.
+    """
+    net, a, b = two_bus()
+    pp.create_transformer_from_parameters(
+        net,
+        a,
+        b,
+        sn_mva=100.0,
+        vn_hv_kv=132.0,
+        vn_lv_kv=33.0,
+        vkr_percent=0.5,
+        vk_percent=12.0,
+        pfe_kw=0.0,
+        i0_percent=0.0,
+        shift_degree=150.0,
+        tap_side="hv",
+        tap_neutral=0,
+        tap_min=-8,
+        tap_max=8,
+        tap_step_percent=1.25,
+        tap_pos=2,
+        tap_changer_type="Ratio",
+        parallel=2,
+        name="T1",
+    )
+    t = row(NET.network_tables(net).branches, "T1")
+    assert t["r_ohm [ohm]"] == pytest.approx(0.45765225, rel=1e-9)
+    assert t["x_ohm [ohm]"] == pytest.approx(
+        math.sqrt(0.06**2 - 0.0025**2) * 183.0609, rel=1e-9
+    )
+    assert t["x_ohm [ohm]"] == pytest.approx(10.974115, rel=1e-6)
+    assert t["windv1_pu [pu]"] == pytest.approx(135.3 / 130.0)
+    assert t["windv2_pu [pu]"] == pytest.approx(1.0)
+    assert (
+        t["parallel [-]"],
+        t["tap_pos [-]"],
+        t["tap_step_percent [%]"],
+        t["shift_degree [deg]"],
+    ) == (2.0, 2.0, 1.25, 150.0)
+    assert t["tap_side"] == "hv"
+
+
+def test_line_hand_case_totals_with_parallel_and_given_zero_sequence():
+    """
+    R 0.1, x 0.4 ohm/km, c 10 nF/km, g 1 uS/km, 5 km, parallel 2:
+    R 0.25, X 1.0 ohm, B = 2 pi 50 x 10e-9 x 5 x 2 = 31.4159 uS, G 10 uS;
+    r0 0.3, x0 1.2 ohm/km, c0 6 nF/km: R0 0.75, X0 3.0 ohm, B0 18.8496 uS.
+    """
+    net, a, _ = two_bus()
+    c = pp.create_bus(net, 130.0, name="C")
+    pp.create_line_from_parameters(
+        net,
+        a,
+        c,
+        length_km=5.0,
+        r_ohm_per_km=0.1,
+        x_ohm_per_km=0.4,
+        c_nf_per_km=10.0,
+        g_us_per_km=1.0,
+        max_i_ka=1.0,
+        parallel=2,
+        name="L1",
+        r0_ohm_per_km=0.3,
+        x0_ohm_per_km=1.2,
+        c0_nf_per_km=6.0,
+    )
+    t = NET.network_tables(net)
+    ln = row(t.branches, "L1")
+    assert (ln["r_ohm [ohm]"], ln["x_ohm [ohm]"]) == (
+        pytest.approx(0.25),
+        pytest.approx(1.0),
+    )
+    assert ln["b_us [uS]"] == pytest.approx(31.41592654, rel=1e-9)
+    assert ln["g_us [uS]"] == pytest.approx(10.0)
+    assert (ln["r0_ohm [ohm]"], ln["x0_ohm [ohm]"]) == (
+        pytest.approx(0.75),
+        pytest.approx(3.0),
+    )
+    assert ln["b0_us [uS]"] == pytest.approx(18.84955592, rel=1e-9)
+    assert not [g for g in t.gaps if g["element"] == "L1"]
+
+
+def test_a_line_without_zero_sequence_leaves_it_empty_and_lists_it():
+    net, a, _ = two_bus()
+    c = pp.create_bus(net, 130.0, name="C")
+    pp.create_line_from_parameters(net, a, c, 1.0, 0.1, 0.4, 10.0, 1.0, name="L1")
+    t = NET.network_tables(net)
+    ln = row(t.branches, "L1")
+    assert all(
+        pd.isna(ln[c]) for c in ("r0_ohm [ohm]", "x0_ohm [ohm]", "b0_us [uS]")
+    )  # never 0
+    assert {(g["element"], g["param"]) for g in t.gaps} == {
+        ("L1", "r0_ohm"),
+        ("L1", "x0_ohm"),
+        ("L1", "b0_us"),
+    }
+
+
+# --- the branch set is the RAW's ---------------------------------------------
+
+
+def test_branches_are_the_raws_set_with_its_circuit_ids_series_capacitor_included():
+    net = build_campus(cap_spec()).net
+    lines, trafos = branch_ids(net)
+    caps = cap_ids(net)
+    assert caps, "the fixture must hold a series capacitor"
+    br = NET.network_tables(net).branches
+    nums = {n: i + 1 for i, n in enumerate(net.bus["name"])}
+    got = [
+        (r.kind, nums[r.from_bus], nums[r.to_bus], str(r.ckt)) for r in br.itertuples()
+    ]
+    want = (
+        [("line", i, j, c) for i, j, c in lines]
+        + [("trafo", i, j, c) for i, j, c in trafos]
+        + [("series_cap", i, j, c) for i, j, c, _ in caps.values()]
+        + [("bypass", i, j, b) for i, j, _, b in caps.values()]
+    )
+    assert got == want
+    assert len(NET.network_tables(net).buses) == len(net.bus)
+
+
+def test_the_bundles_branches_match_its_raw_record_for_record(tmp_path):
+    camp, b = bundle(tmp_path, cap_spec())
+    raw = read_raw(next(b.path.glob("*.raw")))
+    br = pd.read_csv(b.path / "emt" / NET.BRANCHES_CSV)
+    nums = dict(zip(raw.tables["bus"]["NAME"].str.strip(), raw.tables["bus"]["I"]))
+    emt = sorted(
+        (nums[r.from_bus], nums[r.to_bus], str(r.ckt), int(r.in_service))
+        for r in br.itertuples()
+        if r.kind != "trafo"
+    )
+    rb = raw.tables["branch"]
+    assert emt == sorted(
+        zip(rb["I"], rb["J"], rb["CKT"].astype(str).str.strip(), rb["ST"])
+    )
+    emt_t = sorted(
+        (nums[r.from_bus], nums[r.to_bus], str(r.ckt))
+        for r in br.itertuples()
+        if r.kind == "trafo"
+    )
+    rt = raw.tables["transformer"]
+    assert emt_t == sorted(zip(rt["I"], rt["J"], rt["CKT"].astype(str).str.strip()))
+    assert len(pd.read_csv(b.path / "emt" / NET.BUSES_CSV)) == len(raw.tables["bus"])
+
+
+def test_a_dead_series_capacitor_and_its_closed_bypass_are_kept_and_listed():
+    from gridspine.static import series_caps as SC
+
+    net = build_campus(cap_spec()).net
+    k = SC.series_caps(net).index[0]
+    SC.bypass(net, k)
+    t = NET.network_tables(net)
+    name = str(net.impedance.at[k, "name"])
+    assert row(t.branches, name)["in_service"] == 0
+    assert row(t.branches, f"{name}~bypass")["in_service"] == 1
+    assert {"table": "impedance", "name": name, "why": NET._OOS} in t.excluded.to_dict(
+        "records"
+    )
+
+
+# --- switches, out-of-service and unmodelled tables --------------------------
+
+
+def test_an_open_line_switch_takes_the_line_out_and_says_why():
+    net, a, _ = two_bus()
+    c = pp.create_bus(net, 130.0, name="C")
+    ln = pp.create_line_from_parameters(net, a, c, 1.0, 0.1, 0.4, 10.0, 1.0, name="L1")
+    pp.create_switch(net, c, ln, et="l", closed=False)
+    t = NET.network_tables(net)
+    assert row(t.branches, "L1")["in_service"] == 0
+    assert t.excluded.to_dict("records") == [
+        {"table": "line", "name": "L1", "why": "an open switch at bus C takes it out"}
+    ]
+
+
+def test_an_open_transformer_switch_takes_it_out():
+    net, a, b = two_bus()
+    tr = pp.create_transformer_from_parameters(
+        net, a, b, 40.0, 130.0, 33.0, 0.5, 12.0, 0.0, 0.0, name="T1"
+    )
+    pp.create_switch(net, b, tr, et="t", closed=False)
+    assert row(NET.network_tables(net).branches, "T1")["in_service"] == 0
+
+
+def test_a_closed_bus_bus_switch_is_a_closed_tie_and_an_open_one_is_listed():
+    net, a, _ = two_bus()
+    c = pp.create_bus(net, 130.0, name="C")
+    d = pp.create_bus(net, 130.0, name="D")
+    pp.create_switch(net, a, c, et="b", closed=True, name="S1")
+    pp.create_switch(net, a, d, et="b", closed=False, name="S2")
+    t = NET.network_tables(net)
+    assert (row(t.branches, "S1")["kind"], row(t.branches, "S1")["in_service"]) == (
+        "bus_tie",
+        1,
+    )
+    assert row(t.branches, "S2")["in_service"] == 0
+    assert {
+        "table": "switch",
+        "name": "S2",
+        "why": "open bus-bus switch",
+    } in t.excluded.to_dict("records")
+
+
+def test_an_out_of_service_line_is_written_dead_and_listed():
+    net, a, _ = two_bus()
+    c = pp.create_bus(net, 130.0, name="C")
+    pp.create_line_from_parameters(
+        net, a, c, 1.0, 0.1, 0.4, 10.0, 1.0, name="L1", in_service=False
+    )
+    t = NET.network_tables(net)
+    assert row(t.branches, "L1")["in_service"] == 0
+    assert {"table": "line", "name": "L1", "why": NET._OOS} in t.excluded.to_dict(
+        "records"
+    )
+
+
+def test_a_live_three_winding_transformer_is_refused_by_name_and_a_dead_one_listed():
+    net, a, b = two_bus()
+    c = pp.create_bus(net, 11.0, name="C")
+    k = pp.create_transformer3w(net, a, b, c, "63/25/38 MVA 110/20/10 kV", name="T3")
+    with pytest.raises(ContractError, match=r"trafo3w \['T3'\] in service"):
+        NET.network_tables(net)
+    net.trafo3w.at[k, "in_service"] = False
+    assert {"table": "trafo3w", "name": "T3", "why": NET._OOS} in NET.network_tables(
+        net
+    ).excluded.to_dict("records")
+
+
+def test_a_live_impedance_that_is_no_series_capacitor_is_refused_by_name():
+    net, a, _ = two_bus()
+    c = pp.create_bus(net, 130.0, name="C")
+    pp.create_impedance(net, a, c, rft_pu=0.01, xft_pu=0.1, sn_mva=100.0, name="Z1")
+    with pytest.raises(
+        ContractError, match=r"impedance \['Z1'\] in service and not a series capacitor"
+    ):
+        NET.network_tables(net)
+
+
+# --- the dispatch point -------------------------------------------------------
+
+
+def test_injections_match_the_raw_of_the_same_bundle_unit_by_unit(tmp_path):
+    camp, b = bundle(tmp_path)
+    raw = read_raw(next(b.path.glob("*.raw")))
+    inj = pd.read_csv(b.path / "emt" / NET.INJECTIONS_CSV)
+    num = dict(zip(raw.tables["bus"]["NAME"].str.strip(), raw.tables["bus"]["I"]))
+    gens = inj[inj["kind"].isin(["gen", "sgen", "storage"])]
+    emt = sorted((num[r.bus], round(r[6], 6)) for r in gens.itertuples())  # p_mw [MW]
+    rg = raw.tables["generator"]
+    slack = set(num[n] for n in inj.loc[inj["kind"] == "ext_grid", "bus"])
+    assert emt == sorted(
+        (i, round(p, 6)) for i, p in zip(rg["I"], rg["PG"]) if i not in slack
+    )
+    loads = inj[inj["kind"] == "load"]
+    rl = raw.tables["load"]
+    assert sorted(loads["p_mw [MW]"].round(6)) == sorted(rl["PL"].round(6))
+    hour = camp.net.sgen.set_index("name")[
+        "p_mw"
+    ]  # the campus before the hour: the rows set it
+    assert len(gens) == len(hour)
+
+
+def test_a_setpoint_the_network_does_not_hold_is_listed_never_zero():
+    net, a, b = two_bus()
+    pp.create_sgen(net, b, p_mw=5.0, q_mvar=float("nan"), name="PV")
+    t = NET.network_tables(net)
+    assert pd.isna(row(t.injections, "PV")["q_mvar [Mvar]"])
+    assert {
+        "sheet": NET.SHEET,
+        "element": "PV",
+        "param": "q_mvar",
+        "why": NET._SETPOINT_WHY.format(what="q_mvar"),
+    } in t.gaps
+
+
+def test_an_out_of_service_unit_is_written_dead_and_listed():
+    net, a, b = two_bus()
+    pp.create_sgen(net, b, p_mw=5.0, name="PV", in_service=False)
+    t = NET.network_tables(net)
+    assert row(t.injections, "PV")["in_service"] == 0
+    assert {"table": "sgen", "name": "PV", "why": NET._OOS} in t.excluded.to_dict(
+        "records"
+    )
+
+
+# --- units, the pack, the fingerprint ------------------------------------------
+
+
+def test_every_numeric_network_column_carries_its_unit():
+    t = NET.network_tables(build_campus(cap_spec()).net)
+    text = {
+        "kind",
+        "name",
+        "from_bus",
+        "to_bus",
+        "ckt",
+        "in_service",
+        "tap_side",
+        "vector_group",
+        "note",
+        "number",
+        "bus",
+    }
+    for frame in (t.buses, t.branches, t.injections, t.shunts):
+        for c in frame.columns:
+            assert c in text or re.fullmatch(r"\w+ \[[^\]]+\]", c), c
+
+
+def test_the_bundle_writes_the_network_hashes_it_and_lists_its_gaps(tmp_path):
+    _camp, b = bundle(tmp_path)
+    emt = b.path / "emt"
+    import json
+
+    m = json.loads((emt / "manifest.json").read_text())
+    for f in (
+        NET.BUSES_CSV,
+        NET.BRANCHES_CSV,
+        NET.INJECTIONS_CSV,
+        NET.SHUNTS_CSV,
+        NET.EXCLUDED_CSV,
+        NET.BUILDER,
+    ):
+        assert m["files"][f] == hashlib.sha256((emt / f).read_bytes()).hexdigest()
+    supply = pd.read_csv(emt / "to_be_supplied.csv")
+    assert set(supply.loc[supply["sheet"] == NET.SHEET, "param"]) == {
+        "r0_ohm",
+        "x0_ohm",
+        "b0_us",
+    }
+    assert NET.README_NOTE in (emt / "README.md").read_text()
+    assert "chain_fingerprint" not in m
+
+
+#: sha256 of every file the standalone writer writes for test_emt_pack's base campus,
+#: recorded on origin/master 3cf79487 (before DC 50 PR-1) by importing that worktree:
+#: the standalone pack (no network asked) keeps its bytes.
+MASTER_STANDALONE = {
+    "README.md": "cc72edff9beef55232f1592caf3878c971ab756b3bac569c7651e780ae953c88",
+    "RSCAD_NOTES.md": "be12376e26799425ed992cfa063df31874849a655a581168f6fe4b1aabf3c46f",
+    "battery.json": "02d91f4e3ccfe325a38eba95a28501714f3c6786e3dab7dfb915282fb1d2924c",
+    "cables.csv": "ab71639d60c2f1f9ef6c5e6b74022ebe8170a14a91269250f7b692ba53fb12bf",
+    "case_schedule.csv": "53ee7dd6512a6673eeee8ae0bca4a5bd23d6161c074ae5472d25e6be0cedf5d2",
+    "case_schedule.json": "082ea10628a23e8c6332b10b5e97329fcd9ce7efe8ccf7aba5f8cac2e04740eb",
+    "converter_controls.csv": "8797bc6303d0b5942a4918294e06d01b3c34bf7aa22dbe26299edcbdec8fb700",
+    "converters.csv": "4fc3d57d787c4591243d29cfbf4513cc137798feed4969a4b7a30dc12e2a971a",
+    "earthing_transformers.csv": "c37f283c8998522b5f445ef65a77a0820cb8db13c1b7c9a8569053748f2cb051",
+    "filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
+    "gensets.csv": "262da92234ede9069dba2de9389dc83132741757c28093fedd0084c95f859226",
+    "insulation.csv": "28545e4d1ba616b621789a96554cdf91a8d23e555a4dbb6134665d9b47a3e940",
+    "manifest.json": "cbc0df4636a45dd6703fc15ac7193f443d82d451d189767b7429c912d5fc3cf9",
+    "plant_units.csv": "6b419a3a3a03dd4179da259cb635987dce13ae850f95e0d2335aad2d5e0da542",
+    "protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
+    "run_schedule.py": "dc11ff5a54e46ae94fcd14b8b71c015f1b9d6b3370143b6214b7e9738ae5ed9e",
+    "thevenin_set.csv": "e213ba0bddc2932c86d24a5673215cacde6f7e336ca21fa9b73bb8f3751adc85",
+    "thevenin_set.json": "592f6ac801bd2b2ba16f301f569f3edcfbcab97e7b32ca43ad9955a2dd22dd98",
+    "thevenin_stages.csv": "d642ed3db0d5a016fb2baefaa2c16dad065ff0b31822d963696375fb67048a76",
+    "to_be_supplied.csv": "78b6476e79483bea1f5ef2a521b0516f5278d247be674172d82ea55f04bff25a",
+    "transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
+}
+
+
+def test_the_standalone_pack_keeps_masters_bytes(tmp_path):
+    p = pack(tmp_path)
+    got = {
+        f.relative_to(p.path).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
+        for f in p.path.rglob("*")
+        if f.is_file()
+    }
+    assert got == MASTER_STANDALONE
+
+
+def test_the_chain_fingerprint_is_cited_only_when_given(tmp_path):
+    p = pack(tmp_path / "a", chain_fingerprint="abc123")
+    assert p.manifest["chain_fingerprint"] == "abc123"
+    assert "chain_fingerprint" not in pack(tmp_path / "b").manifest
+
+
+def test_the_bundle_passes_the_chain_fingerprint(tmp_path):
+    import json
+
+    from gridspine.handoff.emt_pack import bundle_emt_pack
+
+    camp = build_campus(cap_spec())
+    rows = pd.DataFrame({"unit_id": [], "p_mw": [], "status": []})
+    bundle_emt_pack(tmp_path, camp, rows, chain_fingerprint="f00d")
+    m = json.loads((tmp_path / "emt" / "manifest.json").read_text())
+    assert m["chain_fingerprint"] == "f00d"
+
+
+def test_the_builder_stub_compiles_reads_only_pack_files_and_calls_only_cited_api():
+    text = NET.builder_text()
+    ast.parse(text)
+    for f in re.findall(r"network/\w+\.csv", text):
+        assert f in (
+            NET.BUSES_CSV,
+            NET.BRANCHES_CSV,
+            NET.INJECTIONS_CSV,
+            NET.SHUNTS_CSV,
+        )
+    cited = {
+        "mhi.pscad.launch",
+        "pscad.load",
+        "pscad.project",
+        "project.canvas",
+        "canvas.create_component",
+        "pscad.quit",
+    }
+    lines = text.splitlines()
+    calls = 0
+    for n, line in enumerate(lines):
+        if line.lstrip().startswith("#"):
+            continue
+        for call in re.findall(r"\b((?:mhi\.)?(?:pscad|project|canvas)\.\w+)\(", line):
+            assert call in cited, call
+            assert "https://www.pscad.com/webhelp-v5-al/reference/" in lines[n - 1], (
+                line
+            )
+            calls += 1
+    assert calls == len(cited)

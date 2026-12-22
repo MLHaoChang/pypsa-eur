@@ -42,3 +42,29 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, 
 - Guided: part of the download in the dynamics step
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Comments
+
+### GK A (65) plan GO, 2026-12-22 (verbatim, GK A (43))
+
+GK A (65): DC 50 plan GO, with conditions E1–E10. Record this GO and E1–E10 verbatim under ## Comments in the DC 50 issue file before review (GK A (43)). PR-2 to PR-4 each get their own plan check; E9 previews what I'll ask there.
+
+E1 (one branch set, the RAW's): branches.csv covers every branch element raw_writer writes, not only lines and 2-winding trafos. That includes series capacitors (net.impedance) with their bypass, and closed bus-bus switches (fused or written as a named tie). Open line or trafo switches take the element out, listed with why. Any table the writer does not export (trafo3w, dcline, xward, ward, shunt, impedance with shunt fields) refuses by name when it holds an in-service row, or is listed; never dropped silently (GK A (48)). Count test: branches.csv matches raw_writer's full branch set on test_campus, series capacitor included.
+
+E2 (transformer impedance from the shared code): derive R/X from raw_writer.trafo_impedance (tap-adjusted, on the tapped side, CZ/CW as RAW writes them), converted to ohm on the HV winding's rated vn_hv_kv, not the bus vn_kv. Don't write a second vk/vkr formula. Write the tap position, tap side, tap step %, shift_degree and vector_group, and trafo `parallel`. Add to the hand case: vn_hv_kv ≠ bus vn_kv, a tap off neutral, and parallel 2, so a bus-kV, untapped or parallel-dropping mutant changes the literal (GK A (47) weighted-sum rule).
+
+E3 (lines): include g_us_per_km, and parallel on R, X, B and G. Write r0/x0/c0 where the net holds them. Otherwise the zero-sequence columns read to_be_supplied with the element named; never 0 (an EMT fault study reads them).
+
+E4 (dispatch point): injections are read from the same apply_hour copy the RAW uses, so the RAW and EMT of one bundle agree (test: per unit, p_mw equal across both writers). An out-of-service element is listed with why. A unit's q or vm setpoint that the net does not hold reads to_be_supplied, not a default.
+
+E5 (fingerprint, GK A (61) 4 and the model_set_id pattern in emt_pack): chain_fingerprint enters the manifest only when given, as model_set_id does. An EMT pack written without it keeps master's manifest bytes, pinned by a test computed on master. Drop the "not supplied" literal. The README may say how to supply it.
+
+E6 (pins): adding network/*.csv moves data_hash and the campus bundle's hash. Every pin you move is recomputed on master and on the base yourself, importing the worktree, with the moving commit named in its comment (GK A (49) 2, (39) 3). An EMT pack with no net given (standalone writer) writes no network files and keeps its bytes.
+
+E7 (builder stub, GK A (61) 3): build_network.py uses only mhi.pscad automation calls you can cite from MHI's public documentation, each cited in a comment. Anything you cannot cite is a clearly marked TODO, never a guessed call. The README says the stub has not been run against PSCAD here.
+
+E8 (units and read-back): every column header carries its unit (emt_workbook.header). The pack's read-back (if any) checks the new files the way it checks the existing ones. A read-back that newly checks files must not refuse packs master accepted (GK A2 (11)).
+
+E9 (PR-2..4 preview): 07 → 06 playback fallback is visible per window, naming the source (GK A (48) G4-4). Downsampling, if any, is a block mean and records the largest step it hides (GK A (44)). Control-sheet values mirrored from .dyr drafts carry "(assumed …)" where the draft was assumed (GK A (63) 2), and a layout follows GK A (56) 2. Shaft data is seeded only from held torsional modes; the rest is to_be_supplied.
+
+E10 (tests and mutants): your mutant list plus: bus-kV vs rated-kV base, untapped impedance, a series capacitor dropped, an open switch ignored, and chain_fingerprint emitted when None. Run mutants.py on emt_network.py and the changed part of emt_pack.py. List survivors and argue each against every entry point (GK A (63) 1). SAGC-1: generic engineering and template data only. One release-note fragment.

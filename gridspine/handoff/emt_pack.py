@@ -83,6 +83,7 @@ from typing import NamedTuple
 import pandas as pd
 
 from gridspine.handoff import converter_controls as CC
+from gridspine.handoff import emt_network as NET
 from gridspine.handoff.emt_workbook import RSCAD_NOTES, rscad_notes, workbook
 from gridspine.handoff.test_battery import (
     C_BRACKET_NOTE,
@@ -601,7 +602,15 @@ if __name__ == "__main__":
 
 
 def write_emt_pack(
-    outdir, campus, *, battery=None, stages=None, model_set_id=None, ratings=None
+    outdir,
+    campus,
+    *,
+    battery=None,
+    stages=None,
+    model_set_id=None,
+    ratings=None,
+    network=False,
+    chain_fingerprint=None,
 ) -> EmtPack:
     """
     Write the EMT pack into ``outdir``.
@@ -616,6 +625,11 @@ def write_emt_pack(
     are repeated in the manifest; read-back then judges on them. Ratings
     that are not the campus's declared plant ratings are refused before
     anything is written (``test_battery.check_plant_ratings``, GC-28).
+    ``network`` (DC 50) adds the campus network at its dispatch point
+    (:mod:`gridspine.handoff.emt_network`: ``network/*.csv`` and the builder
+    stub), its gaps in ``to_be_supplied.csv``; the bundle passes it, the
+    standalone writer keeps its bytes. ``chain_fingerprint`` is cited in the
+    manifest only when given, as ``model_set_id`` is.
     """
     if ratings is not None:
         check_plant_ratings(ratings, campus)
@@ -699,12 +713,18 @@ def write_emt_pack(
     if r_note:  # LG-05: only then, so a pack without a library cable keeps its bytes
         texts[README] += f"\nCable resistance: {r_note}.\n"
     supply += sheet_gaps.to_dict("records")
+    if network:
+        net_texts, net_gaps = NET.network_texts(campus.net, campus.windings)
+        texts.update(net_texts)
+        supply += net_gaps
+        texts[README] += NET.README_NOTE
     texts[SUPPLY_CSV] = _csv(supply, SUPPLY_COLUMNS)
     if ratings is not None:
         texts[RATINGS_JSON] = ratings_json(ratings)
 
     out.mkdir(parents=True, exist_ok=True)
     for name, text in texts.items():
+        (out / name).parent.mkdir(parents=True, exist_ok=True)
         (out / name).write_text(text, encoding="utf-8", newline="\n")
     # the bytes on disk, through the read-back's recipe (GC-27)
     files = {name: file_sha256((out / name).read_bytes()) for name in sorted(texts)}
@@ -727,6 +747,8 @@ def write_emt_pack(
     }
     if model_set_id is not None:
         manifest["model_set_id"] = str(model_set_id)
+    if chain_fingerprint is not None:
+        manifest["chain_fingerprint"] = str(chain_fingerprint)
     if ratings is not None:
         manifest.update(ratings.as_dict())
     (out / MANIFEST).write_text(_dumps(manifest), encoding="utf-8", newline="\n")
@@ -738,7 +760,9 @@ def write_emt_pack(
 BUNDLE_DIR = "emt"
 
 
-def bundle_emt_pack(bundle_dir, campus, rows, ratings=None) -> dict:
+def bundle_emt_pack(
+    bundle_dir, campus, rows, ratings=None, chain_fingerprint=None
+) -> dict:
     """
     The EMT pack inside a campus bundle (``<bundle>/emt/``), for its manifest.
 
@@ -748,13 +772,21 @@ def bundle_emt_pack(bundle_dir, campus, rows, ratings=None) -> dict:
     (any :class:`ContractError`, e.g. R/X = 0 at the PCC or a workbook field
     with no unit), so the PSS/E bundle is still written and the refusal is
     recorded, not dropped. Any other exception propagates. ``ratings``
-    (GC-28) is passed to :func:`write_emt_pack`.
+    (GC-28) and ``chain_fingerprint`` (DC 50) are passed to
+    :func:`write_emt_pack`, which also writes the network at this hour.
     """
     installed = set(rows.loc[rows["status"] == 1, "unit_id"])
     target = Path(bundle_dir) / BUNDLE_DIR
     shutil.rmtree(target, ignore_errors=True)  # no stale pack from an earlier export
     try:
-        p = write_emt_pack(target, campus, stages={"hour": installed}, ratings=ratings)
+        p = write_emt_pack(
+            target,
+            campus,
+            stages={"hour": installed},
+            ratings=ratings,
+            network=True,
+            chain_fingerprint=chain_fingerprint,
+        )
     except ContractError as e:  # EmtPackError and the workbook's refusals
         return {"not_written": str(e)}
     return {
