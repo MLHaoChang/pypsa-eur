@@ -2326,26 +2326,46 @@ def _cuts_context(campus, hourly, ih, iu, f0, study, sweep_run, tie_open=frozens
             "eq": equipment(campus, f0), "ctx": {}}     # ctx: the hours' units, built once (``_event_run``)
 
 
+#: Why an event that a battery's energy fails gets no cut.
+ENERGY_NOT_A_CUT = ("the island needs more stored energy or another running unit at this hour, not a cut, which counts "
+                    "a battery's rated power")
+
+
+def _batteries_at_a_limit(units):
+    """The batteries of ``units`` that are empty or full at the hour, as text."""
+    return [f"battery {u.name} is {'empty' if u.e_out <= 0.0 else 'full'}" for u in units
+            if u.e_out <= 0.0 or u.e_in <= 0.0]
+
+
 def _event_cuts(c, r):
     """``propose_cuts``' rows for one failing event row ``r``."""
     campus, hourly, ih, iu, f0, ctx = c["campus"], c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
     limits, window, eq, study, sweep_run = c["limits"], c["window"], c["eq"], c["study"], c["sweep_run"]
     period, hour, scenario, event = int(r["period"]), int(r["hour"]), str(r["scenario"]), str(r["event"])
     built_ = _event_run(campus, hourly, iu, r, ctx, study, sweep_run, f0, c["tie_open"])
+
+    def not_fixable(binding, derivation, note, heuristic=False):
+        return {"period": period, "hour": hour, "scenario": scenario, "event": event, "kind": "inertia",
+                "required": math.inf, "current": math.nan, "delta": math.inf, "unit": CUT_KINDS["inertia"],
+                "binding": binding, "derivation": derivation, "heuristic": heuristic, "feasible": False,
+                "note": note, "outcome": "not_fixable"}
+
     if built_ is None:
-        return [{"period": period, "hour": hour, "scenario": scenario, "event": event, "kind": "inertia",
-                 "required": math.inf, "current": math.nan, "delta": math.inf, "unit": CUT_KINDS["inertia"],
-                 "binding": r.get("binding"), "derivation": "island flow of the running units", "heuristic": True,
-                 "feasible": False, "note": "the running units need a grid former, not a cut", "outcome": "not_fixable"}]
+        out_of_energy = _batteries_at_a_limit(_hour_units(campus, hourly, iu, period, hour)[2])
+        return [not_fixable(r.get("binding"), "island flow of the running units",
+                            f"{', '.join(out_of_energy)}: {ENERGY_NOT_A_CUT}" if out_of_energy
+                            else "the running units need a grid former, not a cut", heuristic=True)]
     units, run, (dt, t_end) = built_
     binding_ = r.get("binding")
     failed = str(binding_) if binding_ == binding_ and binding_ is not None else "failing in the study"
-    ups_fails = ups_findings(run(units, t_end))[0] if any(u.model == "ups" for u in units) else []
-    out = [{"period": period, "hour": hour, "scenario": scenario, "event": event, "kind": "inertia",
-            "required": math.inf, "current": math.nan, "delta": math.inf, "unit": CUT_KINDS["inertia"],
-            "binding": fail, "derivation": "what the UPS was asked for", "heuristic": False, "feasible": False,
-            "note": "the UPS itself needs a larger rating or more energy, not a cut on the island's total",
-            "outcome": "not_fixable"} for fail in ups_fails]
+    trace = run(units, t_end)
+    ups_fails = ups_findings(trace)[0]
+    out = [not_fixable(fail, "what the UPS was asked for",
+                       "the UPS itself needs a larger rating or more energy, not a cut on the island's total")
+           for fail in ups_fails]
+    if trace.batteries:                                  # a cut counts a battery's rated power, not what it has stored
+        return [*out, not_fixable(failed, "what the batteries were asked for",
+                                  f"{', '.join(_battery_words(trace))}: {ENERGY_NOT_A_CUT}")]
     if ups_fails and failed == "; ".join(ups_fails):
         return out                                       # the UPS is all that failed: no limit to invert
     urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None

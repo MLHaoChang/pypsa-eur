@@ -183,3 +183,26 @@ def test_an_empty_battery_turns_the_hours_events_into_named_failures(tmp_path):
     assert not F.failed(at["good"]["ok"]) and F.failed(at["bad"]["ok"])
     assert "BESS1" in at["bad"]["binding"] or F.NOT_VIABLE in at["bad"]["binding"]
     assert summary["energy_assumed"] == ["BESS1"] and list(HOUR) in summary["failing_hours"]
+
+
+@pytest.mark.parametrize("soc, says", [
+    (0.0, "battery BESS1 is empty"),                 # the hour has no island to start the events from
+    (0.05, "battery BESS1 runs empty after")])       # it starts, and is lost once the battery is empty
+def test_what_an_empty_battery_fails_gets_no_cut(tmp_path, soc, says):
+    """A cut counts a battery's rated power, so it cannot mend an empty one."""
+    _study(tmp_path, soc)
+    cuts = D.cuts_campus(tmp_path / f"run{soc}")
+    e2 = cuts[(cuts["event"] == "E2") & (cuts["hour"] == HOUR[1])]
+    assert len(e2) and set(e2["outcome"]) == {"not_fixable"} and not e2["feasible"].any()
+    assert e2["note"].str.startswith(says).all() and e2["note"].str.contains("more stored energy").all()
+
+
+@pytest.mark.parametrize("mwh, ok", [(0.02, False), (0.03, True)])
+def test_the_bridge_row_and_the_run_use_the_same_energy(mwh, ok):
+    """5 MW until the cold genset joins at 20 s: 100 MWs = 0.0278 MWh. The
+    genset takes over from there, and the row says what the run did."""
+    units = [held(out=mwh), dataclasses.replace(genset(), p0=0.0, join_s=20.0)]
+    tr = F.settled_run(units, lambda t, h: F.simulate(units, F.step(5.0), t_end=t, dt=h))
+    row = F._gfm_bridge({}, units, tr)[0]
+    assert (row["ok"], row["e_mwh"], row["join_s"]) == (ok, mwh, 20.0)
+    assert (tr.collapse is None) is ok
