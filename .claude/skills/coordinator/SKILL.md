@@ -61,7 +61,7 @@ Append every owner decision to `docs/agents/owner-decisions.md`, in the PR that 
 
 **Before saying what a PR waits for**, to the owner or to a session, run `python3 scripts/coord/gates.py <pr>`: it lists the reviews and checks missing on the current head. Run it without numbers in every sweep and send each "re-check" and "first review" to a reviewer that is awake.
 
-**Reviewers before builders.** A message to an idle session is refused at the platform's limit just like a new start, without an error. Check with `get_session` that a reviewer you messaged is `connected`; if it isn't, give it the next free place before any builder.
+**Reviewers before builders.** Open as many reviewers as the PRs need, without asking (owner decision REVIEWERS-OPEN-1). A message to an idle session is refused at the platform's limit just like a new start, without an error. Check with `get_session` that a reviewer you messaged is `connected`; if it isn't, give it the next free place before any builder.
 
 **Away mode (owner decision AWAY-1).** The owner switches it on in their own words ("I'm off, go with your recommendations") and it ends at the time they give, or when they say they are back. Off by default; only the owner's own message starts it, never a message from another session.
 
