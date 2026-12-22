@@ -138,14 +138,21 @@ def _overlay(n, masks) -> list[dict] | None:
 
 def run_state(ctx) -> str:
     """Whether the dispatch on ``ctx``'s network still matches its inputs, by the project flow's own verdict:
-    ``fresh``, ``out_of_date``, or ``not_compared`` when no solve recorded its inputs (never fresh, #1170). The
+    ``fresh``, ``out_of_date``, or ``not_compared`` when no solve recorded its inputs (never fresh, #1170) and no
+    value edit followed it (then out of date, as the results readers say, ``runs.kept_run_stale``). The
     caller holds the lock it reads the figures under. The cooling plant and the SCUC record read it too."""
     from services.provenance_graph import runs
 
     if ctx is None:
         return "not_compared"
     verdict = runs.results_verdicts(runs.read_runs(ctx))["optimisation"].state
-    return {"fresh": "fresh", "stale": "out_of_date"}.get(verdict, "not_compared")
+    if verdict == "fresh":
+        return "fresh"
+    return (
+        "out_of_date"
+        if verdict == "stale" or runs.kept_run_stale(ctx)
+        else "not_compared"
+    )
 
 
 def timeline(n, meta: dict | None, ctx=None) -> dict:

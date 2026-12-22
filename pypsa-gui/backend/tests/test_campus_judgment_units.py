@@ -634,6 +634,47 @@ def test_a_pack_that_cannot_be_read_makes_the_judgment_stale(
     assert cj._is_stale(None, Path("r"), _header(), "b1") is True
 
 
+@pytest.mark.parametrize(
+    "judgment,bundle,cause",
+    [
+        (_header(data_hash="x"), "b1", cj.JUDGE_AGAIN),
+        (_header(contract_version="x"), "b1", cj.JUDGE_AGAIN),
+        ({}, "b1", cj.JUDGE_AGAIN),
+        (_header(), None, cj.JUDGE_AGAIN),
+        (_header(campus_data_hash="other"), "b1", cj.NEW_RUN),
+        (_header(data_hash="x", campus_data_hash="other"), "b1", cj.NEW_RUN),
+    ],
+)
+def test_the_remedy_of_a_stale_judgment(
+    stale_env, monkeypatch, judgment, bundle, cause
+):
+    monkeypatch.setattr(cj, "_run_dir", lambda p: Path("r"))
+    got = {"judgment": judgment, "source": {"bundle": bundle}}
+    assert cj.remedy(None, got) == cause
+
+
+def test_a_judgment_whose_pack_cannot_be_read_needs_a_new_run(stale_env, monkeypatch):
+    monkeypatch.setattr(cj, "_run_dir", lambda p: Path("r"))
+    del stale_env["data_hash"]
+    got = {"judgment": _header(), "source": {"bundle": "b1"}}
+    assert cj.remedy(None, got) == cj.NEW_RUN
+
+
+def test_a_judgment_without_its_run_is_told_apart_from_none(tmp_path, monkeypatch):
+    monkeypatch.setattr(cj, "_run_dir", lambda p: tmp_path)
+    assert cj.judgment_without_run(None) is False
+    path = cj._judgment_files(tmp_path)[0]
+    path.parent.mkdir(parents=True)
+    path.write_text("{}")
+    assert cj.judgment_without_run(None) is True
+    (tmp_path / cj.ce.cs.CAMPUS_MANIFEST).write_text("{}")
+    assert cj.judgment_without_run(None) is False
+    path.unlink()
+    assert cj.judgment_without_run(None) is False
+    monkeypatch.setattr(cj, "_rb", None)
+    assert cj.judgment_without_run(None) is False
+
+
 def test_a_missing_manifest_key_makes_the_judgment_stale(stale_env):
     del stale_env["contract_version"]
     assert cj._is_stale(None, Path("r"), _header(), "b1") is True

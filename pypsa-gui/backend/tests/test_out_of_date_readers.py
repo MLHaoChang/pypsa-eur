@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import re
+import shutil
 import time
 import zipfile
 
@@ -136,6 +137,10 @@ def test_a_dispatch_no_solve_recorded_is_not_compared(
         "dc_cooling_plant": "/api/campus-electrical/{}/dc-cooling-plant",
     }[reader]
     assert client.get(url.format(solved_dc)).json()["run_state"] == "not_compared"
+    _bulk(
+        client, "Load", "offices", p_set=60.0
+    )  # the results readers say out of date too
+    assert client.get(url.format(solved_dc)).json()["run_state"] == "out_of_date"
 
 
 SCUC = {
@@ -280,7 +285,7 @@ def test_a_loss_of_a_unit_record_with_no_run_and_no_verdict_has_no_figures(
 
 
 def test_a_solver_settings_edit_labels_the_loss_of_a_unit_record(client, solved_scuc):
-    """The other readers serve the live run with no header yet (coherence 25), and one header turns on the band
+    """The other readers serve the live run with no header yet (coherence 27), and one header turns on the band
     for the whole project: the body alone says it. The setting put back reads current."""
 
     def put(voll):
@@ -304,7 +309,7 @@ def test_a_run_without_a_loss_of_a_unit_record_is_not_labelled(client, solved_sc
     r = client.put("/api/simulation/solver_config", json={"voll": 1.0})
     assert r.status_code == 200, r.text
     body, state = _scuc(client)
-    assert body["on"] is False and state is None
+    assert body["on"] is False and state is None and "out_of_date" not in body
 
 
 # ── the campus run's readers (09, 16) ────────────────────────────────────────
@@ -321,8 +326,8 @@ def _unrelated(project):
     (project_registry.project_dir(project) / "notes.txt").write_text("a note")
 
 
-def _pack(project, package):
-    """The pack of a deliverable ``package`` feeds: its manifest state, its document's text and its tables."""
+def _build(project, package):
+    """The pack of a deliverable ``package`` feeds: its manifest, its document's text and its tables."""
     code = next(
         d["code"]
         for d in tracker.state(project)["deliverables"]
@@ -330,13 +335,20 @@ def _pack(project, package):
     )
     blob, manifest = pack.build(project, code, include_pdf=False)
     z = zipfile.ZipFile(io.BytesIO(blob))
-    assert json.loads(z.read("manifest.json"))["sources"] == manifest["sources"]
+    stored = json.loads(z.read("manifest.json"))
+    assert stored == {k: v for k, v in manifest.items() if k != "digest"}
     doc = z.read(f"report/TRGC-{code}.docx")
     xml = zipfile.ZipFile(io.BytesIO(doc)).read("word/document.xml").decode()
     text = re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", xml))
-    state = next(s["state"] for s in manifest["sources"] if s["package"] == package)
     names = [f for f in z.namelist() if f.startswith(f"tables/{package}-")]
-    return state, text, {f: z.read(f).decode() for f in names}
+    return stored, text, {f: z.read(f).decode() for f in names}
+
+
+def _pack(project, package):
+    """``_build`` with the package's state in the manifest in place of the manifest."""
+    manifest, text, tables = _build(project, package)
+    state = next(s["state"] for s in manifest["sources"] if s["package"] == package)
+    return state, text, tables
 
 
 def _results_section(text):
@@ -379,6 +391,120 @@ MASTER_GC07 = (
 )
 
 
+#: Everything in a fresh pack's manifest, computed on master 7f170830 under the pinned ``now``. The .docx entry's
+#: checksum differs between two builds of the same code, and its size follows the zip library, so both are blank
+#: (the document's text is pinned above). Files are (path, bytes, sha256).
+MASTER_MANIFEST = {
+    "freeze_state": "none",
+    "generated_at": "2026-01-01T00:00:00Z",
+    "grid_code": "Saudi Arabian Grid Code (SAGC) and its Technical Requirements for Grid Connection (TRGC) reports, published by SE / NGSA",
+    "model_set": None,
+    "pack_version": 1,
+    "schema_version": 1,
+    "since_submission": None,
+    "submissions": [],
+}
+MASTER_GC08_MANIFEST = {
+    **MASTER_MANIFEST,
+    **{
+        "deliverable": {
+            "phase": 3,
+            "title": "Sub-synchronous torsional interaction (SSTI) screening",
+            "tool": "PSCAD",
+            "trgc": "19",
+        },
+        "files": [
+            [
+                "data_list.csv",
+                91,
+                "271ed45531c70d8a386aaa245dd4e7349481af5f0fb82dda6e10a0babcf1f8ae",
+            ],
+            ["report/TRGC-19.docx", None, None],
+            [
+                "revision_log.csv",
+                69,
+                "eb102fc69ccd1654adf8dab732ea0e4f917beb2ab3c1d47490878adf7cbe463f",
+            ],
+            [
+                "tables/GC-08-ssti_uif.csv",
+                39,
+                "a58c4e87c7b26b390ef65af8a351d884c4d0fa88bd030797a04b007138af656e",
+            ],
+            [
+                "tables/GC-08-subsync_series_resonance.csv",
+                114,
+                "f8a6eccccd3a2c9b6042fd9372c535d231c1818b567e6facc1abdf2415623fe7",
+            ],
+        ],
+        "skipped": [
+            {"path": "report/TRGC-19.pdf", "reason": "PDF conversion is not available"}
+        ],
+        "sources": [
+            {
+                "label": "sub-synchronous interaction screens",
+                "package": "GC-08",
+                "state": "present",
+            }
+        ],
+    },
+}
+MASTER_GC07_MANIFEST = {
+    **MASTER_MANIFEST,
+    **{
+        "deliverable": {
+            "phase": 2,
+            "title": "Grid-code compliance study (RMS)",
+            "tool": "PSS/E",
+            "trgc": "06",
+        },
+        "files": [
+            [
+                "data_list.csv",
+                113,
+                "2db8283c40d8a411f123f8c307ff08e21409e4191c4500003e4620ef88cf9b66",
+            ],
+            ["report/TRGC-06.docx", None, None],
+            [
+                "revision_log.csv",
+                69,
+                "eb102fc69ccd1654adf8dab732ea0e4f917beb2ab3c1d47490878adf7cbe463f",
+            ],
+            [
+                "tables/GC-07-gc07_cases.csv",
+                3426,
+                "a276d0de020badea4ab405b426b4ae64cab09e2fc9d62ad012b92589303abbf8",
+            ],
+            [
+                "tables/GC-07-gc07_rows.csv",
+                71,
+                "6ae6dbeba46b5731efc5926b4eec0d14825546a5673f16bc95b93689cecaf4ab",
+            ],
+        ],
+        "skipped": [
+            {"path": "report/TRGC-06.pdf", "reason": "PDF conversion is not available"}
+        ],
+        "sources": [
+            {"label": "PSS/E study results", "package": "GC-04", "state": "pending"},
+            {
+                "label": "judged dynamic results and benchmarks",
+                "package": "GC-07",
+                "state": "present",
+            },
+        ],
+    },
+}
+
+
+def _blanked(manifest):
+    files = [
+        [f["path"], None, None]
+        if f["path"].endswith(".docx")
+        else [f["path"], f["bytes"], f["sha256"]]
+        for f in manifest["files"]
+    ]
+    return {**manifest, "files": files}
+
+
 def _sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -386,16 +512,17 @@ def _sha(text):
 def test_a_fresh_pack_is_masters(campus_run, monkeypatch):
     monkeypatch.setattr(pack, "now", lambda: "2026-01-01T00:00:00Z")
     _unrelated(campus_run)
-    state, text, tables = _pack(campus_run, "GC-08")
-    assert (state, _sha(text), tables) == ("present", *MASTER_GC08)
+    manifest, text, tables = _build(campus_run, "GC-08")
+    assert (_sha(text), tables) == MASTER_GC08
+    assert _blanked(manifest) == MASTER_GC08_MANIFEST
 
 
 def test_a_fresh_judged_pack_is_masters(judged_run, monkeypatch):
     monkeypatch.setattr(pack, "now", lambda: "2026-01-01T00:00:00Z")
     _unrelated(judged_run[0])
-    state, text, tables = _pack(judged_run[0], "GC-07")
-    got = (state, _sha(text), {k: _sha(v) for k, v in tables.items()})
-    assert got == ("present", *MASTER_GC07)
+    manifest, text, tables = _build(judged_run[0], "GC-07")
+    assert (_sha(text), {k: _sha(v) for k, v in tables.items()}) == MASTER_GC07
+    assert _blanked(manifest) == MASTER_GC07_MANIFEST
 
 
 def _change(project, what):
@@ -428,6 +555,8 @@ def _assert_marked(project, package, fresh, reason):
     assert all(v.startswith(f"# {reason}\n") for v in tables.values())
     section = _results_section(text)
     assert section.count(reason) == len(fresh) + 1  # each caption and the callout
+    label = cat.PACKAGE_LABELS[package]
+    assert f"Gap: {label[:1].upper()}{label[1:]}. {reason}" in section
 
 
 CHANGES = ["campus", "grid_code", "both", "no_grid_code_record"]
@@ -492,7 +621,9 @@ def test_a_judgment_of_another_pack_is_out_of_date_and_not_printed(
     assert state == "out_of_date" and not tables
     label = cat.PACKAGE_LABELS["GC-07"]
     section = _results_section(text)
-    assert f"{label[:1].upper()}{label[1:]}. {judgment_source.WITHHELD}" in section
+    said = f"{label[:1].upper()}{label[1:]}. {judgment_source.WITHHELD}"
+    assert f"Not established: {said}" in section
+    assert "Note: Some feeding results" not in section
     assert f"The {label} is not in yet." not in section
     if cause == cj.JUDGE_AGAIN and not campus_moved_too:  # the advice clears it
         cj.judge(
@@ -544,6 +675,7 @@ def test_a_source_whose_freshness_cannot_be_checked_is_unavailable(
 def test_the_investment_case_leaves_out_equipment_of_another_grid_code(
     client, install_network, session_ctx, _auth_db, monkeypatch, method
 ):
+
     from tests import test_investment_case_campus_route as IC
 
     calls = IC._fake_adapter(monkeypatch)
@@ -558,8 +690,17 @@ def test_the_investment_case_leaves_out_equipment_of_another_grid_code(
         )
         if (
             method == "milp"
-        ):  # this run's files stand in for the joint optimisation's own result
-            monkeypatch.setattr(ce, "_owner_source", lambda _p: ("milp", run))
+        ):  # the least-cost run's files, as a finished job leaves them
+            milp, settings = ce.campus_dir(row) / ce.MILP_SUBDIR, {"k": 1}
+            shutil.copytree(run, milp)
+            (ce.campus_dir(row) / ce.SETTINGS_FILE).write_text(json.dumps(settings))
+            table = ce.cs.INVESTMENT_CSV
+            inputs = {table: ce._file_digest(run / table)}
+            (milp / ce.MILP_BASIS_FILE).write_text(
+                json.dumps({"settings": settings, "inputs": inputs})
+            )
+            (milp / ce.MILP_SUMMARY_FILE).write_text(json.dumps({"fallback": None}))
+        assert ce._owner_source(row)[0] == method
         IC._put_fin(client, IC._s2_inputs(currency="EUR", currency_year=2025))
         body = IC._run(client)
         assert body["status"] == "done", body

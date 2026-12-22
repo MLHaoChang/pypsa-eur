@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 25 A solver-settings edit leaves the results without an out-of-date label
+# 27 A solver-settings edit leaves the results without an out-of-date label
 
 Status: needs-triage
 Size: M

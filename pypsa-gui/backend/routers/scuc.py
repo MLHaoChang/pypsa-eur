@@ -9,7 +9,7 @@ gated write runs), and it answers 409 ``solver_in_flight`` while a solve runs.
 The body says ``out_of_date: true`` on every answer of an earlier run, and only there. `X-Results-State` stays
 what the other readers send for that run: the middleware's ``out_of_date`` on a kept copy, ``unknown`` here on a
 run whose inputs no solve recorded, and nothing on a live run whose solver settings changed since, because one
-such header turns on the results band for the whole project (GridSpine coherence 25).
+such header turns on the results band for the whole project (GridSpine coherence 27).
 
 A record with no readable run behind it never gives its figures: after an edit (no kept copy, or its dispatch
 was cleared) it answers ``{title, on, out_of_date}``; when nothing tells whether it was edited, ``on`` is False.
