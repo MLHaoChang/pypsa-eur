@@ -26,6 +26,7 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 | [E2-15](issues/e2-15-cable-and-switchgear-assumptions-cannot-be-changed.md) | The assumptions behind cable and switchgear ratings are shown but cannot be changed | C |
 | [E2-16](issues/e2-16-site-without-load-no-screen.md) | A site without a load gets no planning screen and no grid strength | C |
 | [E2-17](issues/e2-17-campus-ignores-a-stated-reactive-demand.md) | The campus study ignores a load's own reactive demand | B |
+| [E2-18](issues/e2-18-say-how-far-the-grid-holds-an-outage.md) | An outage without a solution does not say how far the grid holds | C |
 
 Known, not repeated: the chosen slack bus is ignored and a grown transformer keeps its old impedance (GridSpine coherence 11); an hour or outage without a solution read as a pass (#3118, #3125); capacitor banks and reactors missing from the PSS/E file (GC-01k: with a 16 Mvar bank the voltages differ by up to 0.029 pu); five decimals and one reactance for every machine in it (GridSpine coherence 14); the study's reactive setpoints missing from every pack (06); generators written to PowerFactory as converters (07).
 
