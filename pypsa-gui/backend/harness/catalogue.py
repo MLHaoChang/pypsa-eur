@@ -3579,8 +3579,10 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _t(
         "preview_commercial_document_values",
-        "Check values cited from an uploaded PDF (a tariff sheet or a PPA) against the "
-        "project's import tariff and PPA contracts, without writing. Values only, onto "
+        "Check values cited from an uploaded PDF (a tariff sheet or a PPA), or from a "
+        "live lookup's values (fetch_id from live_fetch_tariff; page is the value's "
+        "page, quote its span quote; give exactly one of upload_id and fetch_id), "
+        "against the project's import tariff and PPA contracts, without writing. Values only, onto "
         "items and contracts that exist: build the structure in section 7 first. Each "
         "citation is {target ('tariff' or 'ppa'), entity (the tariff item id, or the PPA "
         "contract id), field (tariff: periods[<period name>].rate, periods[<name>]."
@@ -3599,6 +3601,7 @@ TOOLS: list[dict[str, Any]] = [
         "read.",
         {
             "upload_id": {"type": "string"},
+            "fetch_id": {"type": "string"},
             "citations": {"type": "array", "items": {
                 "type": "object", "properties": {
                     "target": {"type": "string", "enum": ["tariff", "ppa"]},
@@ -3611,11 +3614,12 @@ TOOLS: list[dict[str, Any]] = [
             "money_year": {"type": "integer"},
             "confirm": {"type": "array", "items": {"type": "string", "enum": ["money_year"]}},
         },
-        ["upload_id", "citations"],
+        ["citations"],
     ),
     _t(
         "apply_commercial_document_values",
-        "Write values cited from a PDF onto the import tariff and PPA contracts. Same "
+        "Write values cited from a PDF or a live lookup (fetch_id, applied once) onto "
+        "the import tariff and PPA contracts. Same "
         "arguments as preview_commercial_document_values plus `source_sha256` (the "
         "preview's source.sha256). The user sees one old→new card with each value's "
         "page and quote and confirms it; unmapped citations are not written. A config "
@@ -3628,6 +3632,7 @@ TOOLS: list[dict[str, Any]] = [
         "undo}. Safety: write.",
         {**{
             "upload_id": {"type": "string"},
+            "fetch_id": {"type": "string"},
             "citations": {"type": "array", "items": {
                 "type": "object", "properties": {
                     "target": {"type": "string", "enum": ["tariff", "ppa"]},
@@ -3640,7 +3645,7 @@ TOOLS: list[dict[str, Any]] = [
             "money_year": {"type": "integer"},
             "confirm": {"type": "array", "items": {"type": "string", "enum": ["money_year"]}},
         }, "source_sha256": {"type": "string"}},
-        ["upload_id", "citations", "source_sha256"],
+        ["citations", "source_sha256"],
     ),
     # ── Site connection (1) — IC U1 follow-up, item b ─────────────────────
     _t(

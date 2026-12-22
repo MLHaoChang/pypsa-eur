@@ -1556,3 +1556,195 @@ def test_budget_left_is_zero_not_negative_when_usage_is_over_the_cap(tool):
         assert left["turn"]["used"] == 2 and left["org_requests"]["used"] >= 2
     finally:
         budgets.set_org_caps(tool.live["org"], None, None, caps, sessions)
+
+
+# --- PR4c3a: the card's time from the fetch core, and the held values (GK B (111)) ---
+
+
+@pytest.fixture
+def held_tool(tool, monkeypatch):
+    from services.library import live_fetch_values as values_store
+
+    store = values_store.ValueStore()
+    monkeypatch.setattr(values_store, "STORE", store)
+    tool.active.project_uuid = "00000000-0000-4000-8000-000000000001"
+    return SimpleNamespace(tool=tool, store=store)
+
+
+def _held_entry(held_tool, out):
+    return held_tool.store.peek(
+        out["fetch_id"], T._scope(T.context()), held_tool.tool.active.project_uuid
+    )
+
+
+def test_fetched_at_is_the_ledger_time_of_the_last_allowed_row(held_tool, monkeypatch):
+    from datetime import UTC, datetime
+
+    frozen = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
+    monkeypatch.setattr(ledger, "_now", lambda: frozen)
+    _card, out = _run(held_tool.tool)
+    assert out["source"]["fetched_at"] == "2020-01-02T03:04:05Z"  # not wall-clock
+    entry = _held_entry(held_tool, out)
+    assert entry.source["fetched_at"] == "2020-01-02T03:04:05Z"
+    assert entry.source["host"] == out["source"]["host"]
+    assert out["next"] == T._NEXT
+
+
+@pytest.mark.parametrize(
+    "rows_for",
+    [
+        lambda real: (
+            lambda a, s=None: [r for r in real(a, s) if r.decision != "allowed"]
+        ),
+        lambda real: lambda a, s=None: (_ for _ in ()).throw(RuntimeError("db down")),
+        lambda real: (
+            lambda a, s=None: [
+                SimpleNamespace(**{**vars(r), "host": None}) for r in real(a, s)
+            ]
+        ),
+    ],
+    ids=["no_allowed_row", "reader_raises", "no_host"],
+)
+def test_no_ledger_time_gives_null_and_nothing_held(held_tool, monkeypatch, rows_for):
+    monkeypatch.setattr(ledger, "rows_for_attempt", rows_for(ledger.rows_for_attempt))
+    _card, out = _run(held_tool.tool)
+    assert out["source"]["fetched_at"] is None
+    assert held_tool.store._entries == {}
+    assert out["next"] == T._NOT_HELD
+    assert all(v["page"] is None for v in out["values"])
+
+
+def test_held_values_are_numbered_and_counted_before_the_cap(held_tool, monkeypatch):
+    _card, out = _run(held_tool.tool)
+    assert [v["page"] for v in out["values"]] == list(range(1, len(out["values"]) + 1))
+    assert (out["values_total"], out["refused_total"]) == (2, 0)
+    entry = _held_entry(held_tool, out)
+    assert [v["quote"] for v in entry.values] == [
+        re.sub(r"^<untrusted_data>\n?|\n?</untrusted_data>$", "", v["span"]["quote"])
+        for v in out["values"]
+    ]
+    monkeypatch.setattr(T, "RESULT_MAX_CHARS", 1300)
+    _card, cut = _run(held_tool.tool)
+    assert len(_held_entry(held_tool, cut).values) == 2  # held before the cap trims
+
+
+THREE_ROWS = [
+    ["Arbeitspreis", "4,52", "ct/kWh"],
+    ["Leistungspreis:", "1.234,50 EUR/kW/a"],
+    ["Grundpreis", "99999999", "EUR/month"],  # no rule: refused
+]
+
+
+@pytest.mark.parametrize(
+    "rows_, cap, listed, refused_listed, values_total, refused_total, truncated",
+    [
+        (THREE_ROWS, 40_000, 2, 1, 2, 1, False),
+        (THREE_ROWS, 1300, 1, 0, 2, 1, True),
+        (None, 1300, 1, 0, 2, 0, True),  # zero refused
+    ],
+)
+def test_the_counts_are_the_totals_before_the_cap(
+    held_tool,
+    monkeypatch,
+    rows_,
+    cap,
+    listed,
+    refused_listed,
+    values_total,
+    refused_total,
+    truncated,
+):
+    # GK B (111) V13: literals, never a count the code under test computed. V14: the
+    # counts sit inside the payload the cap measures.
+    monkeypatch.setattr(T, "RESULT_MAX_CHARS", cap)
+    _card, out = _run(held_tool.tool, body=page(rows_=rows_))
+    assert (len(out["values"]), len(out["refused"])) == (listed, refused_listed)
+    assert (out["values_total"], out["refused_total"]) == (values_total, refused_total)
+    assert out["truncated"] is truncated
+    assert len(json.dumps(out)) <= cap
+
+
+def test_without_a_project_nothing_is_held(tool, monkeypatch):
+    from services.library import live_fetch_values as values_store
+
+    store = values_store.ValueStore()
+    monkeypatch.setattr(values_store, "STORE", store)
+    _card, out = _run(tool)
+    assert store._entries == {} and out["next"] == T._NOT_HELD
+
+
+def _row(decision, at, host="tariffs.fixture.test"):
+    return SimpleNamespace(decision=decision, created_at=at, host=host)
+
+
+def test_the_time_and_host_are_the_last_allowed_rows_and_a_naive_time_is_utc(
+    held_tool, monkeypatch
+):
+    from datetime import UTC, datetime
+
+    first = datetime(2020, 1, 1, 0, 0, 0, tzinfo=UTC)
+    last = datetime(2020, 1, 1, 0, 0, 7)  # naive, as SQLite reads it back
+    monkeypatch.setattr(
+        ledger,
+        "rows_for_attempt",
+        lambda a, s=None: [
+            _row("attempt", datetime(2021, 1, 1, tzinfo=UTC)),
+            _row("allowed", first, "start.fixture.test"),
+            _row("allowed", last, "final.fixture.test"),  # after a redirect
+            _row("refused", datetime(2022, 1, 1, tzinfo=UTC), "other.test"),
+        ],
+    )
+    _card, out = _run(held_tool.tool)
+    assert out["source"]["fetched_at"] == "2020-01-01T00:00:07Z"
+    entry = _held_entry(held_tool, out)
+    assert (entry.source["fetched_at"], entry.source["host"]) == (
+        "2020-01-01T00:00:07Z",
+        "final.fixture.test",
+    )
+
+
+def test_the_held_path_is_the_redacted_one_never_a_raw_url(held_tool):
+    from services.library import live_fetch_values as values_store
+
+    ctx = T.context()
+    doc = SimpleNamespace(
+        url="https://tariffs.fixture.test/docs/DE/index.html?q=sha256:0123abcd",
+        attempt_id="att-1",
+        sha256="e" * 64,
+        content_type="text/html",
+    )
+    host = SimpleNamespace(host="tariffs.fixture.test", operator="Fixture DSO")
+    assert T._hold(ctx, doc, host, [], ("2020-01-01T00:00:00Z", host.host), "html")
+    entry = values_store.STORE.peek(
+        "att-1", T._scope(ctx), held_tool.tool.active.project_uuid
+    )
+    assert entry.source["path"] == "/docs/DE/index.html?q=sha256:0123abcd"
+    assert "https://" not in repr(entry) and "country=" not in repr(entry)
+
+
+def test_the_apply_scope_is_the_one_the_fetch_held_under(held_tool):
+    from services.library import live_fetch_values as values_store
+
+    _card, out = _run(held_tool.tool)
+    entry = _held_entry(held_tool, out)
+    assert values_store.request_scope() == (entry.scope, entry.project_id)
+
+
+def test_an_aware_time_in_another_zone_is_written_in_utc(held_tool, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    at = datetime(2020, 1, 1, 2, 0, 7, tzinfo=timezone(timedelta(hours=2)))
+    monkeypatch.setattr(
+        ledger, "rows_for_attempt", lambda a, s=None: [_row("allowed", at)]
+    )
+    _card, out = _run(held_tool.tool)
+    assert out["source"]["fetched_at"] == "2020-01-01T00:00:07Z"
+
+
+def test_values_past_the_held_cap_have_no_page(held_tool, monkeypatch):
+    from services.library import live_fetch_values as values_store
+
+    monkeypatch.setattr(values_store, "MAX_VALUES", 1)
+    _card, out = _run(held_tool.tool)
+    assert [v["page"] for v in out["values"]] == [1, None]
+    assert len(_held_entry(held_tool, out).values) == 1

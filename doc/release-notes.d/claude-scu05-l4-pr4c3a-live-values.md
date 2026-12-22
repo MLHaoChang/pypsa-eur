@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Live lookup values can be applied to the import tariff. The server keeps a fetch's checked values for 30 minutes in that chat, and the commercial apply takes the fetch as its source, once, re-reading each number from its quote. The lookup's time is now the audit log's.

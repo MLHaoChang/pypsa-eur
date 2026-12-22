@@ -75,6 +75,14 @@
   "live_fetch_link_refused": {
    "surface": "inline",
    "why": "live_fetch_tariff: the link_id is unknown, used, expired or from another chat or user. The assistant fetches the page again."
+  },
+  "live_fetch_values_gone": {
+   "surface": "inline",
+   "why": "preview/apply_commercial_document_values with fetch_id: the live lookup's held values are unknown, expired, already applied, or another chat's, user's, org's or project's (one uniform refusal). The assistant offers to fetch the page again."
+  },
+  "live_fetch_values_disagree": {
+   "surface": "inline",
+   "why": "preview/apply_commercial_document_values with fetch_id: the number or unit read from the cited quote is not the one the live-lookup parser validated. Nothing is applied; the assistant cites the value's quote and unit as fetched."
   }
  }
 }

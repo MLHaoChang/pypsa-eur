@@ -193,7 +193,10 @@ component (`frontend/src/components/EditCard.tsx`).
   (`POST /api/simulation/document_values/apply`, behind the foreign-lock gate)
   holds the network and solver-state locks from the compare-and-set through the
   readback, refuses a new preflight error (`commercial_preflight_failed`; older
-  ones are card notes) and saves through the solver-config route.
+  ones are card notes) and saves through the solver-config route. The source is an
+  upload (`upload_id`) or a live lookup's held values (`fetch_id`, SCU 05 L4 PR4c3a:
+  one page per value, its quote as the page text; the row's source names the fetch,
+  host, redacted path, audit time and sha256, so a card binds its fetch).
   `commercial.provenance` records each value's source, value, unit, currency and
   money year; it is outside the library item hashes and the assumptions digest, and
   `document_source` speaks for a value only while it is unchanged. The solver
