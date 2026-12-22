@@ -1120,8 +1120,8 @@ const GRID_STUDY: CampusLink = { label: 'Grid study ›', section: 'scenarios', 
 export const CAMPUS_REFUSALS: Record<string, CampusRefusal> = {
   // A flag, not a refusal: the case is built without the campus equipment.
   campus_study_stale: {
-    text: 'The grid study no longer matches the campus file, the network or the asset library, so '
-      + 'the case leaves out its equipment.',
+    text: 'The grid study no longer matches the campus file, the network, the asset library or the '
+      + 'grid code, so the case leaves out its equipment.',
     links: [{ ...GRID_STUDY, label: 'Run the grid study again in Grid study ›' }],
   },
   campus_assets_money_year_mismatch: {

@@ -1570,7 +1570,8 @@ export interface DcHiresSettings {
 }
 
 /** GET .../dc-cooling-plant: `plant` null with the plant off. `basis` is `solved` or an unsolved
- *  estimate (never screen text); `run_state` is null before a solve. */
+ *  estimate (never screen text); `run_state` is null before a solve and `not_compared` when no solve
+ *  recorded the inputs of the results on the network. */
 export type DcCoolingPlantView = { plant: null } | {
   plant: {
     pue_hourly: (number | null)[]
@@ -1579,7 +1580,7 @@ export type DcCoolingPlantView = { plant: null } | {
     notes: string[]
   }
   basis: string
-  run_state: 'fresh' | 'out_of_date' | null
+  run_state: 'fresh' | 'out_of_date' | 'not_compared' | null
   cooling_plant_note: string
 }
 

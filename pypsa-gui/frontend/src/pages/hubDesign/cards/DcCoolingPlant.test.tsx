@@ -25,7 +25,10 @@ const nav = vi.hoisted(() => ({ openCoolingPlant: vi.fn(), openCoolingPlantInExp
 vi.mock('../../../layout/flowNavigation', () => nav)
 vi.mock('../../../hooks/useProjectRun', () => ({ useProjectRun: () => null }))
 const flow = vi.hoisted(() => ({ stale: [] as string[] }))
-vi.mock('../../../hooks/useStaleRunKinds', () => ({ useStaleRunKinds: () => flow.stale }))
+vi.mock('../../../hooks/useStaleRunKinds', async () => {
+  const real = await vi.importActual<typeof import('../../../hooks/useStaleRunKinds')>('../../../hooks/useStaleRunKinds')
+  return { ...real, useStaleRunKinds: () => flow.stale }
+})
 // recharts measures nothing in jsdom; the chart's frame and axis label are what the tests read.
 vi.mock('recharts', async () => {
   const real = await vi.importActual<typeof import('recharts')>('recharts')
@@ -209,6 +212,21 @@ describe('cooling plant results', () => {
     expect(screen.getByTestId('cooling-tile-pue').textContent).toBe('1.23')
   })
 
+  it('not compared: one line above the figures, no out-of-date band; a fresh run has neither', async () => {
+    withCooling({ type: 'evaporative' })
+    campus.getDcCoolingPlant.mockResolvedValue(view({ run_state: 'not_compared' }))
+    const { unmount } = renderIt(<DcCoolingPlantResults />)
+    expect((await screen.findByTestId('cooling-results-not-checked')).textContent)
+      .toBe('Optimisation results came with the project and were not checked against its inputs. Run to check them.')
+    expect(screen.queryByTestId('results-out-of-date-band')).toBeNull()
+    expect(screen.getByTestId('cooling-tile-pue').textContent).toBe('1.23')
+    unmount()
+    campus.getDcCoolingPlant.mockResolvedValue(view())
+    renderIt(<DcCoolingPlantResults />)
+    await screen.findByTestId('cooling-results')
+    expect(screen.queryByTestId('cooling-results-not-checked')).toBeNull()
+  })
+
   it('an evaporative plant shows WUE (2 dp) and water (whole, thousands)', async () => {
     withCooling({ type: 'evaporative' })
     renderIt(<DcCoolingPlantResults />)
@@ -264,6 +282,14 @@ describe('section 4 PUE with the plant on', () => {
     renderIt(<DcLoadCard />)
     expect((await screen.findByTestId('dc-pue-out-of-date')).textContent).toBe('Out of date')
     expect(screen.queryByTestId('dc-pue-estimate')).toBeNull()
+  })
+
+  it('says the plant PUE was not checked when no solve recorded its inputs', async () => {
+    withCooling({ type: 'dry' })
+    campus.getDcCoolingPlant.mockResolvedValue(view({ run_state: 'not_compared' }))
+    renderIt(<DcLoadCard />)
+    expect((await screen.findByTestId('dc-pue-not-checked')).textContent).toBe('Not checked against the inputs')
+    expect(screen.queryByTestId('dc-pue-out-of-date')).toBeNull()
   })
 
   it('stays editable with the plant off', async () => {

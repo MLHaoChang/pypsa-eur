@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from models.schemas import Finite
 
@@ -41,7 +41,7 @@ class SmoothingSettings(BaseModel):
     soc_max_pu: Finite | None = Field(default=None, gt=0, le=1)
     #: DC study-chain 08: when the campus's grid study gives torsional bands, a band-stop on each band shapes
     #: the PoC target so the battery takes that content (``load_smoothing``). Without bands it changes nothing.
-    torsional_shaping: bool = True
+    torsional_shaping: StrictBool = True
 
     @model_validator(mode="after")
     def _ordered(self) -> SmoothingSettings:

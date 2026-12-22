@@ -676,16 +676,16 @@ def outputs(n) -> dict | None:
     }
 
 
-def view(n) -> dict:
+def view(n, ctx=None) -> dict:
     """What the plant's read route returns for the open network ``n``:
     ``{"plant": null}`` without a plant; else ``outputs`` with each period's
     cooling ``type`` and ``water_modelled`` (an evaporative plant that uses
     water), the ``basis`` (``solved`` once the solve's flows are on the
-    network, else unsolved, the store not dispatched), ``run_state`` (as the
-    energization timeline reads it: ``out_of_date`` when the network changed
-    shape since the solve) and the power-architecture screen's plant note."""
+    network, else unsolved, the store not dispatched), ``run_state`` (``ctx``'s
+    dispatch as the energization timeline reads it,
+    ``dc_energization_timeline.run_state``) and the power-architecture screen's plant note."""
     from services.dc_architecture import COOLING_PLANT_NOTE
-    from services.dispatch_status import dispatch_status
+    from services.dc_energization_timeline import run_state
 
     out = outputs(n)
     if out is None:
@@ -710,13 +710,10 @@ def view(n) -> dict:
             n.snapshots
         )
         unsolved = "unsolved"
-    run_state = None
-    if solved:
-        run_state = "out_of_date" if dispatch_status(n) == "stale" else "fresh"
     return {
         "plant": out,
         "basis": "solved" if solved else unsolved,
-        "run_state": run_state,
+        "run_state": run_state(ctx) if solved else None,
         "cooling_plant_note": COOLING_PLANT_NOTE,
     }
 
