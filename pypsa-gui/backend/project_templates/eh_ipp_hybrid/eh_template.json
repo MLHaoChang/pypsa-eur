@@ -105,7 +105,7 @@
     },
     {
       "item": "finance",
-      "note": "a nominal, post-tax case in base-year money (2030), escalated from that year. The defaults pack's 2026-10-26 discount rate (7 %) is real and pre-tax, so it is not this WACC; the optimisation's discount rate is the WACC (K0)",
+      "note": "a nominal, post-tax case in base-year money (2030), escalated from that year. The defaults pack's 2026-10-26 discount rate (7 %) is real and pre-tax, so it is not this WACC; the optimisation uses the WACC, made real with the case's inflation (K0)",
       "source": "assumed",
       "value": "7 % WACC, 9 % cost of equity, 2 % escalation, 25 years"
     },

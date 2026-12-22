@@ -6,9 +6,9 @@
   "ledger": [
     {
       "item": "discount rate",
-      "note": "the solve discounts each period's costs at it",
+      "note": "costs are in constant money, so the solve annuitises investments and discounts each period's costs at the real rate",
       "source": "assumed",
-      "value": "7 % nominal"
+      "value": "7 % nominal, 4.90 % real after 2 % inflation"
     },
     {
       "item": "money year",
@@ -60,7 +60,7 @@
     },
     {
       "item": "island rows",
-      "note": "measured 2026-10-16 on this plan: battery 6 (existing) + 6.08 / 6.08 / 3.27 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +43.2 M EUR (+43.9 M EUR when the rows held the islanding step alone); re-checked 2026-11-13 with the retuned grid-forming settings (study-harness 40): the same sizes, and no island-hour event (E1, E2, E3, E5) fails the frequency check; its bridge check still fails at 24 hours, where an empty battery is asked for its share of the islanding step",
+      "note": "measured 2026-12-22 on this plan, sized at the real rate: battery 6 (existing) + 6.39 / 6.39 / 2.65 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +37.6 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / 3.27 MW) with the retuned grid-forming settings (study-harness 40): no island-hour event (E1, E2, E3, E5) fails the frequency check; its bridge check still fails at 24 hours, where an empty battery is asked for its share of the islanding step",
       "source": "assumed",
       "value": "on, seamless: the islanding step and the island's own events (the largest load step, any one unit's trip, the PV lost)"
     },

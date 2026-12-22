@@ -300,11 +300,11 @@ def _ledger(plan) -> list[dict]:
          "source": "assumed",
          "note": H._measured(
                  "the relaxation understates restarts, so the binary operational check runs after "
-                 "the plan and reports its per-period gap. Measured on this plan (electrolysis priced "
-                 "per MW of electrical input, RE fleet 1.75x, GS-2b ticket 03, 2026-10-22): in 2027 the "
-                 "loop is on 101 of 168 h (stops of 32 h and 8 h, runs of 31 h and 25 h), no grey NH3 is "
-                 "bought and the binary check equals the linearised one (0.39 M EUR); gaps 2027 / 2030 / "
-                 "2035: 0.0 % / 2.57 % / 0.008 % (0.0 M / 3.43 M / 0.43 M EUR)", plan)},
+                 "the plan and reports its per-period gap. Measured on this plan (sized at the real rate, "
+                 "RE fleet 1.75x, 2026-12-22): in 2027 the loop runs in 130 of 168 h (stops of 28 h and "
+                 "10 h), no grey NH3 is bought and the binary check equals the linearised one (0.39 M "
+                 "EUR); gaps 2027 / 2030 / 2035: 0.0 M / 3.49 M / 0.25 M EUR a year. The 2030 gap is "
+                 "about four times that period's small running cost (0.9 M EUR), the 2035 gap 0.4 %", plan)},
         {"item": "grey NH3 buy-in (__buy_nh3)", "value": f"{BUY_EUR_PER_MWH:g} EUR/MWh_NH3 "
                                                          f"(about {BUY_EUR_PER_MWH * MWH_PER_T:.0f} EUR/t)",
          "source": "sourced",
@@ -331,8 +331,9 @@ def _ledger(plan) -> list[dict]:
          "note": "sized so the 2027 loop cycles at the honest electrolyser price: 2027 delivers 10.8 MW_NH3, "
                  "below the loop's 13.8 MW minimum load, so it must run and stop, and that pays only when "
                  "electricity is cheap (below about 66 EUR/MWh; else the whole 94,280 MWh of grey NH3 is "
-                 "bought, 41 M EUR). Measured: 1.5x keeps the loop off for the week (grey NH3 bought), 1.75x "
-                 "cycles. Sunk and priced at 0 (no capital or fixed cost), so only the free energy "
+                 "bought, 41 M EUR). Measured: 1.75x cycles; at 1.5x the loop stayed off in the check (grey NH3 "
+                 "bought) when the plan was sized at 7 % real, and cycles at the real rate (2026-12-22). Sunk and "
+                 "priced at 0 (no capital or fixed cost), so only the free energy "
                  "changes. The H2 hub keeps 120 MW / 80 MW"},
     {"item": "prices, process load", "value": "as the H2 hub", "source": "synthetic",
          "note": "eh_templates.build_eh_h2_hub"},
