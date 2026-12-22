@@ -1,0 +1,163 @@
+"""Each investment period is planned on its own (E1-01, E1-02, E1-09, E1-20).
+
+A plant's typed years decide when it runs; storage, ramps, starts and minimum times do not reach across the
+years between two periods. The reference: a staged plan costs what its periods cost solved alone.
+"""
+
+import queue
+import threading
+
+import pandas as pd
+import pypsa
+import pytest
+
+from services.solver import staged_assets
+from services.solver_service import SolverConfig, run_simulation
+
+pytestmark = pytest.mark.live_solve
+
+
+def _net(years=(5, 5), hours=24, weight=365.0, periods=(2030, 2035)):
+    n = pypsa.Network()
+    axis = pd.date_range("2030-01-01", periods=hours, freq="h")
+    if years:
+        n.set_snapshots(
+            pd.MultiIndex.from_product([periods, axis], names=["period", "timestep"])
+        )
+        n.investment_periods = list(periods)
+        for c in ("years", "objective"):
+            n.investment_period_weightings[c] = [float(y) for y in years]
+    else:
+        n.set_snapshots(axis)
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = weight
+    n.add("Bus", "b", carrier="AC")
+    return n
+
+
+def _solve(n, stop=False, **kw):
+    kw["multi_investment_periods"] = isinstance(n.snapshots, pd.MultiIndex)
+    cfg, log, event = SolverConfig(**kw), queue.SimpleQueue(), threading.Event()
+    if stop:
+        event.set()
+    status = run_simulation(cfg, n, threading.RLock(), event, log)
+    lines = []
+    while not log.empty():
+        lines.append(str(log.get()))
+    return cfg, status, "\n".join(lines)
+
+
+# ── E1-01 ────────────────────────────────────────────────────────────────────
+
+
+def _beside_a_dear_unit(years=(5, 5), periods=(2030, 2035), **plant):
+    n = _net(years, periods=periods)
+    n.add("Load", "l", bus="b", p_set=10.0)
+    n.add("Generator", "dear", bus="b", p_nom=20.0, marginal_cost=100.0)
+    n.add(
+        "Generator", "plant", bus="b", **{"p_nom": 20.0, "marginal_cost": 20.0, **plant}
+    )
+    return n
+
+
+@pytest.mark.parametrize(
+    "years,words",
+    [
+        (
+            {"build_year": 2000, "lifetime": 20},
+            "its last year is 2019, before the first period (2030)",
+        ),
+        ({"build_year": 2040}, "it is built in 2040, after the last period (2035)"),
+        (
+            {"build_year": 2031, "lifetime": 3},
+            "it runs from 2031 to 2033, between two periods",
+        ),
+    ],
+)
+def test_a_plant_outside_every_period_does_not_run_and_is_named(years, words):
+    from services.results.cost_breakdown import compute_cost_breakdown
+
+    n = _beside_a_dear_unit(**years)
+    cfg, _, log = _solve(n)
+    assert n.objective == pytest.approx(87_600_000)
+    note = f"plant takes no part in this plan: {words}."
+    assert note in log and compute_cost_breakdown(n, cfg)["plan_notes"] == [note]
+
+
+def test_a_sizeable_plant_outside_every_period_reads_zero():
+    n = _beside_a_dear_unit(
+        build_year=2040, p_nom=0.0, p_nom_extendable=True, capital_cost=1.0
+    )
+    _solve(n)
+    assert n.generators.at["plant", "p_nom_opt"] == 0.0
+
+
+def test_a_plant_without_a_build_year_still_runs():
+    n = _beside_a_dear_unit(lifetime=20)
+    _solve(n)
+    assert n.objective == pytest.approx(17_520_000)
+    assert n.generators.at["plant", "build_year"] == 0 and staged_assets.notes(n) == []
+
+
+@pytest.mark.parametrize(
+    "build_year,periods,runs",
+    [
+        (2000, (2030, 2035), (True, True)),  # the filled 25 years end in 2024
+        (2008, (2030, 2035), (True, True)),  # ... in 2032, between the two periods
+        (2035, (2030, 2035), (False, True)),
+        (0, (2030, 2035), (True, True)),
+        (
+            2020,
+            (2025, 2055),
+            (True, True),
+        ),  # the periods span more than the filled life
+    ],
+)
+def test_a_life_the_app_filled_in_retires_nothing(build_year, periods, runs):
+    """`default_lifetime` (25) prices the yearly cost only; the readers of the cost see the same years."""
+    from services.solver.periodized_costs import periodized_cost_view
+
+    n = _beside_a_dear_unit(
+        periods=periods,
+        build_year=build_year,
+        overnight_cost=1000.0,
+        discount_rate=0.07,
+    )
+    before = n.generators.copy()
+    cfg, _, _ = _solve(n)
+    served = n.generators_t.p["plant"].groupby(level=0).sum() > 0
+    assert tuple(served) == runs and staged_assets.notes(n) == []
+    pd.testing.assert_frame_equal(
+        n.generators[["build_year", "lifetime"]], before[["build_year", "lifetime"]]
+    )
+    with periodized_cost_view(n, cfg) as view:
+        assert (
+            tuple(
+                bool(view.get_active_assets("Generator", p)["plant"]) for p in periods
+            )
+            == runs
+        )
+
+
+def test_bounds_per_period_follow_the_typed_years():
+    """The per-period bounds expand a parent into one unit per period after this step: a parent whose typed
+    years touch no period still gets what the bounds ask for, and it does not run itself."""
+    n = _beside_a_dear_unit(
+        build_year=2000,
+        lifetime=20,
+        p_nom_extendable=True,
+        p_nom_max=50.0,
+        capital_cost=1.0,
+    )
+    bounds = {
+        "2030": {"p_nom_min": 0.0, "p_nom_max": 1.0},
+        "2035": {"p_nom_min": 0.0, "p_nom_max": 4.0},
+    }
+    n.meta["vintage_bounds"] = {"Generator": {"plant": bounds}}
+    _solve(n)
+    # 1 MW new in 2030 (it lives 20 years) and 4 MW more in 2035; the 20 MW of 2000 are gone.
+    assert n.objective == pytest.approx(
+        43_800 * (1 * 20 + 9 * 100 + 5 * 20 + 5 * 100), rel=1e-3
+    )
+    assert staged_assets.notes(n) == [
+        "The 20 MW of plant already there takes no part in this plan: its last year is 2019, before the first period (2030)."
+    ]

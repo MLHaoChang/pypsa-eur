@@ -145,6 +145,7 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
     except Exception:  # noqa: BLE001 — the Overview stays; the cost lines say why they are empty
         cb = {}
         notes.append("The cost breakdown failed for this run; its rows are not_established.")
+    notes += cb.get("plan_notes") or []
     by_carrier = econ.get("by_carrier") or {}
     if "error" in econ or not econ.get("available"):
         notes.append("The per-carrier economics could not be computed for this run; "

@@ -56,6 +56,8 @@ export const simulationApi = {
 }
 
 export interface CostBreakdown {
+  /** One sentence each: an asset outside every investment period, storage content nobody pays for. */
+  plan_notes?: string[]
   // capex           — annualised FIXED cost of ALL installed capacity:
   //                   annuitised investment + fixed O&M, i.e. what the LP
   //                   objective paid (PyPSA's periodized_cost × capacity)

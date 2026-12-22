@@ -32,6 +32,7 @@ from services.solver_service import (
     _reference_build_year,
 )
 from services.solver.periodized_costs import periodized_cost_view
+from services.solver.staged_assets import notes as _plan_notes
 from typing import Any
 
 # The SAME logger the router uses, not a child of it: `logger.exception(...)`
@@ -712,6 +713,8 @@ def compute_cost_breakdown(n, cfg):
         })
     return {
         "commercial": _commercial["block"],
+        # E1-01/02: assets outside every period, and storage content nobody pays for.
+        "plan_notes": _plan_notes(n),
         "pcs_statcom_notes": _pcs_statcom_notes,
         "capex": capex_total,
         "capex_lifetime": capex_lifetime_total,

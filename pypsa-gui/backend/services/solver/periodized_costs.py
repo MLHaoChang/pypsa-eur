@@ -392,6 +392,10 @@ def _fill_overnight_defaults(n, cfg: "SolverConfig", undo: list, *, for_back_cal
                 original = df.loc[idx, "lifetime"].copy()
                 df.loc[idx, "lifetime"] = cfg.default_lifetime
                 undo.append((comp_attr, "lifetime", idx, original))
+                # The filled life is for the yearly cost only: it retires nothing (E1-01).
+                from services.solver.staged_assets import keep_active
+
+                keep_active(n, comp_attr, idx, undo)
 
 
 @contextmanager

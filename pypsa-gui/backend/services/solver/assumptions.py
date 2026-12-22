@@ -1405,8 +1405,11 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    investment periods like 2026 / 2027 entirely. PyPSA then can't dispatch
         #    it: the LP sheds load and "curtails" renewables that simply can't run.
         #    Rebase build_year to the first investment period for any asset that
-        #    would otherwise be inactive in EVERY period, and stretch a too-short
+        #    has none and would be inactive in EVERY period, and stretch a too-short
         #    lifetime to cover the horizon. Transient — reverted in restore().
+        #    An asset with a TYPED build year stays as typed (E1-01): the plan names it.
+        from services.solver import staged_assets as _staged_assets
+
         if cfg.multi_investment_periods and isinstance(n.snapshots, pd.MultiIndex):
             try:
                 mp_periods = sorted(int(p) for p in n.investment_periods)
@@ -1467,6 +1470,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                             lt = float("inf")
                         if any(by <= p < by + lt for p in mp_periods):
                             continue  # already active in at least one period
+                        if by > 0:
+                            continue  # typed years decide: retired, or not built yet (E1-01)
                         # Stretch lifetime only when finite AND too short to cover
                         # the horizon from the new build_year.
                         resize_lt: float | None = None
@@ -1498,6 +1503,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                         f"control which period they're built in."
                     )
 
+            for text in _staged_assets.notes(n):
+                phase(text)
         # 7) Per-period capacity bounds (vintage expansion). For each asset that
         #    the user assigned `p_nom_min` / `p_nom_max` per investment period via
         #    `n.meta["vintage_bounds"]`, replace the single extendable parent row

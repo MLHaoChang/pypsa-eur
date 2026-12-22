@@ -115,6 +115,18 @@ describe('the Summary tab (M3)', () => {
     expect(within(card).getByText('€3.00 M')).toBeTruthy()
   })
 
+  it('names an asset outside every investment period, and nothing when there is none (E1-01)', async () => {
+    const note = 'old_chp takes no part in this plan: its last year is 2019, before the first period (2030).'
+    api.getCostBreakdown.mockResolvedValue({ ...COST, plan_notes: [note] })
+    renderTab()
+    expect((await screen.findByTestId('summary-plan-notes')).textContent).toBe(note)
+    cleanup()
+    api.getCostBreakdown.mockResolvedValue({ ...COST, plan_notes: [] })
+    renderTab()
+    await screen.findByTestId('summary-cost')
+    expect(screen.queryByTestId('summary-plan-notes')).toBeNull()
+  })
+
   it('shows the emissions and a binding cap with its shadow price', async () => {
     renderTab()
     const card = await screen.findByTestId('summary-emissions')

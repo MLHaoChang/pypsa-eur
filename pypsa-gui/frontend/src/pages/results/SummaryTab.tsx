@@ -344,6 +344,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
           <span>Showing the {scope}</span>
         </div>
       )}
+      {!fromStudy && (cost?.plan_notes?.length ?? 0) > 0 && (
+        <ul data-testid="summary-plan-notes" className="space-y-0.5 text-[11px] text-text">
+          {cost!.plan_notes!.map(note => <li key={note}>{note}</li>)}
+        </ul>
+      )}
       <CardRows
         status={status} onOpenTab={onOpenTab} onOpenGroup={onOpenGroup}
         isIn={card => !scopeRead || inScope(flowScope, card)}
