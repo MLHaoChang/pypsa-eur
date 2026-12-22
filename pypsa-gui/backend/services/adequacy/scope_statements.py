@@ -64,7 +64,7 @@ def _named(links, say) -> list[dict]:
 
 
 def _import_link(m, alone: bool) -> dict | None:
-    """``alone``: no other link looks like the grid connection."""
+    """``alone``: no other link brings power from the grid."""
     through = f"The grid counts {'only ' * alone}through “{m.name}”, up to {m.cap_mw_max:,.4g} MW"
     if m.model == "sampled_unit":
         return _statement(
@@ -121,11 +121,16 @@ def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
     network: call under the PyPSAService lock. ``zonal``: the two-area inputs,
     else None. ``left_out``: ``critical_feeders.left_out_feeders``."""
     split = scope.mode == "hub_side"
-    unmarked = _unmarked_grid_links(n, set(scope.import_links))
+    # A feeder of a load that must stay on is no grid connection.
+    fed = {f for e in left_out for f in e["feeders"]}
+    links = _unmarked_grid_links(n, set(scope.import_links))
+    unmarked = [lk for lk in links if lk not in fed]
     out = _feeders(left_out) + _named(unmarked, _unmarked)
     if not split:
         out += _named(scope.import_links, _bypassed)
-    out += _named(scope.link_models, lambda m: _import_link(m, alone=not unmarked))
+    open_links = [m for m in scope.link_models if m.model != "islanded"]
+    alone = not links and len(open_links) <= 1
+    out += _named(scope.link_models, lambda m: _import_link(m, alone=alone))
     if not split:
         out.append(
             _statement(
@@ -198,12 +203,18 @@ def _feeders(left_out: list[dict]) -> list[dict]:
     feed = (
         "it feeds" if len(left_out) == len(left_out[0]["feeders"]) == 1 else "they feed"
     )
+    # Hours that are a limit, or not known, may be none.
+    real = (
+        "The real shortfall is higher. The energy hub study counts them."
+        if all(e["known"] == "exact" for e in left_out)
+        else "The real shortfall can be higher. The energy hub study's verdict takes "
+        "them into account."
+    )
     return [
         _statement(
             "feeder_not_counted",
             f"Outages of {_listed(parts)} are not counted here, although {feed} loads "
-            "that must stay on. The real shortfall is higher. The energy hub study "
-            "counts them.",
+            f"that must stay on. {real}",
             *names,
         )
     ]
@@ -248,10 +259,14 @@ WARNINGS = ("feeder_not_counted", "link_unmarked", "link_bypassed")
 
 
 def warning_texts(scope: dict | None) -> list[str]:
-    """The warnings of a screening's scope, to stand right beside its figure."""
-    return [
-        s["text"] for s in (scope or {}).get("statements", ()) if s["id"] in WARNINGS
-    ]
+    """The warnings of a screening's scope, to stand right beside its figure, each
+    with how many more links it is about."""
+    out, more = [], False
+    for s in (scope or {}).get("statements", ()):
+        more = s["id"] in WARNINGS or (more and s["id"] == "link_more")
+        if more:
+            out.append(s["text"])
+    return out
 
 
 def statement_texts(scope: dict | None, but=()) -> list[str]:

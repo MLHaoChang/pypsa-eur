@@ -261,6 +261,9 @@ def critical_feeder_rows(
     relevant = {lk for lk, hit in on_path.items() if hit}
     cut = set(usable) | relevant
     rows: list[dict] = []
+    demand = n.get_switchable_as_dense("Load", "p_set").abs().max()
+    on = n.loads["active"].astype(bool) & (demand.reindex(n.loads.index) > 0)
+    loaded = {str(b) for b in n.loads.bus[on]}
     comp, groups = comps(cut)
     fed = {i for i, g in groups.items() if g & supplied}
     for i, g in sorted(groups.items(), key=lambda kv: sorted(kv[1])):
@@ -385,6 +388,7 @@ def critical_feeder_rows(
                     # A feeder whose far side is never supplied: always out.
                     # Only when so, so every other row is as it was (GK A B1).
                     **({"dead": True} if lk in dead else {}),
+                    **({} if g & loaded else {"no_load": True}),
                     "upper_bound": model == UNSAMPLED and not chained,
                     "lole_h": None,
                     "eue_mwh": None,
@@ -966,7 +970,7 @@ def left_out_feeders(rows: list[dict], pockets: list[Pocket], inputs) -> list[di
     out = []
     for p in pockets:
         hours, _ = pocket_terms([p], w)
-        if not (p.load > 0).any():
+        if not (p.load > 0).any() or (hours == 0.0 and not (p.bound or p.no_data)):
             continue
         known = (
             "no"
@@ -983,7 +987,11 @@ def left_out_feeders(rows: list[dict], pockets: list[Pocket], inputs) -> list[di
                 "known": known,
             }
         )
-    chained = {tuple(r["pocket_buses"]): r for r in rows if r.get("chained")}
+    chained = {
+        tuple(r["pocket_buses"]): r
+        for r in rows
+        if r.get("chained") and not r.get("no_load")
+    }
     out += [
         {
             "feeders": sorted({*r["feeders"], *r["no_data_feeders"]}),

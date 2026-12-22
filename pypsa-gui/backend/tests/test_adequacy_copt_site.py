@@ -499,7 +499,8 @@ def test_left_out_feeders_are_named_with_their_hours():
     assert said["text"] == (
         "Outages of “t1” (43.8 h/yr), “a” and “b” at the same time (at most 0.25 h/yr) and “c” "
         "(hours not known here) are not counted here, although they feed loads that must "
-        "stay on. The real shortfall is higher. The energy hub study counts them."
+        "stay on. The real shortfall can be higher. The energy hub study's verdict takes them "
+        "into account."
     )
     assert said["names"] == ["t1", "a", "b", "c"]
     (many,) = _feeders([pocket(f"f{i}") for i in range(7)])
@@ -511,11 +512,8 @@ def test_left_out_feeders_are_named_with_their_hours():
     assert _feeders([]) == []
 
 
-@pytest.mark.parametrize(
-    "case, known",
-    [("alone", "exact"), ("own units", "at_most"), ("no data", "no"), ("chain", "no")],
-)
-def test_the_hours_of_a_left_out_feeder(case, known):
+def _fed_site(case="alone"):
+    """A 50 MW unit at the hub and a load that must stay on behind feeder “f”."""
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=8760, freq="h"))
     n.add("Bus", "hub", carrier="AC")
@@ -552,9 +550,79 @@ def test_the_hours_of_a_left_out_feeder(case, known):
             mttr_hours=24.0,
         )
     n.buses["eh_critical"] = [b == "it" for b in n.buses.index]
-    (entry,) = _copt(n)["scope"]["left_out_feeders"]
+    return n
+
+
+@pytest.mark.parametrize(
+    "case, known",
+    [("alone", "exact"), ("own units", "at_most"), ("no data", "no"), ("chain", "no")],
+)
+def test_the_hours_of_a_left_out_feeder(case, known):
+    (entry,) = _copt(_fed_site(case))["scope"]["left_out_feeders"]
     assert (entry["feeders"], entry["known"]) == (["f"], known)
     assert entry["h_per_year"] == (None if known == "no" else pytest.approx(43.8))
+
+
+@pytest.mark.parametrize(
+    "case, change",
+    [
+        ("alone", lambda n: n.links.__setitem__("outage_rate_value", 0.0)),
+        ("alone", lambda n: n.loads.__setitem__("p_set", 0.0)),
+        ("chain", lambda n: n.loads.__setitem__("p_set", 0.0)),
+        ("chain", lambda n: n.loads.__setitem__("active", False)),
+    ],
+    ids=["never fails", "no load", "chain, no load", "chain, load switched off"],
+)
+def test_a_feeder_that_cuts_nothing_off_is_not_named(case, change):
+    n = _fed_site(case)
+    n.add("Load", "hub", bus="hub", p_set=1.0)
+    n.loads["active"] = True
+    change(n)
+    n.loads.loc["hub", ["p_set", "active"]] = [1.0, True]
+    scope = _copt(n)["scope"]
+    assert scope["left_out_feeders"] == []
+    assert "feeder_not_counted" not in {s["id"] for s in scope["statements"]}
+
+
+def test_a_feeder_is_not_also_taken_for_the_grid_connection():
+    n = _fed_site()
+    n.links["carrier"] = "grid_import"
+    said = [s["id"] for s in _copt(n)["scope"]["statements"]]
+    assert "feeder_not_counted" in said and "link_unmarked" not in said
+
+
+def test_two_grid_links_are_neither_the_only_one():
+    from types import SimpleNamespace
+
+    from services.adequacy.scope_statements import scope_statements
+
+    def links(*models):
+        rows = [
+            SimpleNamespace(name=f"i{k}", cap_mw_max=5.0, model=m, source="asset")
+            for k, m in enumerate(models)
+        ]
+        scope = SimpleNamespace(mode="hub_side", import_links=[r.name for r in rows], link_models=rows)  # fmt: skip
+        n = _site(DIESELS)
+        said = scope_statements(n, scope, None)
+        return [s["text"] for s in said if s["id"] == "link_counted"]
+
+    both = links("sampled_unit", "sampled_unit")
+    assert len(both) == 2 and not any("only" in t for t in both)
+    (one,) = links("sampled_unit", "islanded")
+    assert "counts only through “i0”" in one
+
+
+def test_the_report_says_how_many_more_links_a_warning_is_about():
+    from services.adequacy.scope_statements import warning_texts
+
+    said = [
+        {"id": "link_unmarked", "text": "a"},
+        {"id": "link_more", "text": "And 2 more links."},
+        {"id": "link_counted", "text": "b"},
+        {"id": "link_more", "text": "And 1 more link."},
+    ]
+    assert warning_texts({"statements": said}) == ["a", "And 2 more links."]
+    assert warning_texts(None) == []
 
 
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_microgrid"])
