@@ -218,6 +218,52 @@ def test_a_network_file_with_a_damaged_block_keeps_the_copy_going(
     assert CC.same_network(a, b) is False
 
 
+def test_a_project_copied_onto_itself_keeps_its_grid_study(tmp_path):
+    a = tmp_path / "a"
+    _write(a, FILES)
+    CC.copy_grid_study(a, tmp_path / "x" / ".." / "a", op=PC.SAVE_AS)
+    assert _tree(a) == FILES
+
+
+def test_a_build_without_the_grid_engine_leaves_the_folders_alone(
+    tmp_path, monkeypatch
+):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, FILES)
+    _write(b, {"campus_input.yaml": "own"})
+    monkeypatch.setattr(ce, "CAMPUS_AVAILABLE", False)
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert _tree(b) == {"campus_input.yaml": "own"}
+
+
+@pytest.mark.parametrize("link", ["settings.json", "run"])
+def test_a_link_inside_the_study_is_not_followed(tmp_path, link):
+    a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    _write(a, {"campus_input.yaml": "x"})
+    _write(b, {})
+    _write(c, FILES)
+    (a / "campus_electrical" / link).symlink_to(c / "campus_electrical" / link)
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert _tree(b) == {"campus_input.yaml": "x"}
+
+
+@pytest.mark.parametrize("missing", ["a", "b"])
+def test_a_run_without_its_network_file_is_copied_as_out_of_date(tmp_path, missing):
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    sha = _net(a / "network.nc")
+    shutil.copytree(a, b)
+    (a / "campus_electrical" / "run").mkdir(parents=True)
+    manifest = {"network_path": "network.nc", "network_sha256": sha}
+    (a / "campus_electrical/run/campus_manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / missing / "network.nc").unlink()
+    (tmp_path / ("b" if missing == "a" else "a") / SIDECAR_NAME).write_text("{}")
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    got = json.loads((b / "campus_electrical/run/campus_manifest.json").read_text())
+    assert got["network_sha256"] == sha
+
+
 @pytest.mark.parametrize("source", [None, "empty"])
 def test_a_project_saved_over_leaves_no_run_to_be_put_back(tmp_path, source):
     a, b = tmp_path / "a", tmp_path / "b"
