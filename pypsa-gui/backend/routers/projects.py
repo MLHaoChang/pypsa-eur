@@ -3035,8 +3035,13 @@ def _carry_sidecars_on_move(
 
         from services.campus_copy import GridStudyNotCopied, copy_grid_study
 
+        source = None
+        if db is not None and user is not None:
+            from services import project_registry
+
+            source = project_registry.find_project(db, user, loaded)
         try:
-            copy_grid_study(src_dir, dest, op=PC.SAVE_AS)
+            copy_grid_study(src_dir, dest, op=PC.SAVE_AS, source=source)
         except GridStudyNotCopied as exc:
             return str(exc)
     return None
@@ -4713,7 +4718,7 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         from services.campus_copy import GridStudyNotCopied, copy_grid_study
 
         try:
-            copy_grid_study(base_dir, child_dir, op=PC.FORK)
+            copy_grid_study(base_dir, child_dir, op=PC.FORK, source=base_project)
         except GridStudyNotCopied as exc:
             raise HTTPException(409, {
                 "error_kind": "grid_study_not_copied",

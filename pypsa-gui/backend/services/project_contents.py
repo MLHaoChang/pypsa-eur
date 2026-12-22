@@ -187,6 +187,12 @@ TABLE: tuple[Entry, ...] = (
         "what drafting the campus file left out, shown beside it",
         group=CAMPUS,
     ),
+    _f(
+        "campus_electrical/gfm_applied.json",
+        {SAVE_AS, FORK},
+        "converter settings applied to this grid model and not solved since",
+        group=CAMPUS,
+    ),
     *(
         Entry(
             f"campus_electrical/{d}",
@@ -292,7 +298,6 @@ NOT_CARRIED: dict[str, str] = {
     "psse_status.json": "campus: derived on every run (the PSS/E bundle outcome)",
     "powerfactory_status.json": "campus: derived on every run (the PowerFactory bundle outcome)",
     "judgment_source.json": "campus: which EMT bundle a run's judgment came from; stays with that judgment",
-    "gfm_applied.json": "campus island tuning: derived from island_config.json",
     "market_prices.json": "the ENTSO-E zone pick: a copy decides again from the site pin",
 }
 

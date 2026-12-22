@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import time
 
@@ -264,6 +265,110 @@ def test_the_copied_run_is_current_only_when_it_was_and_the_network_is_the_same(
     )
 
 
+def _times(root, **ages):
+    """Give each named file a time that many seconds before now."""
+    now = time.time()
+    for key, age in ages.items():
+        os.utime(root / key, (now - age, now - age))
+
+
+@pytest.mark.parametrize("op", [PC.SAVE_AS, PC.FORK])
+def test_every_copied_file_keeps_its_time(tmp_path, op):
+    """Some checks tell an old result by its file time, and the page shows the manifest's as "run at"."""
+    a, b = tmp_path / "a", tmp_path / "b"
+    manifest = json.dumps({"network_path": "network.nc", "network_sha256": "0"})
+    run = {
+        **FILES,
+        "run/campus_manifest.json": manifest,
+        "run_milp/campus_manifest.json": manifest,
+    }
+    run[f"run_milp/{ce.MILP_BASIS_FILE}"] = json.dumps(
+        {"settings": {}, "inputs": {ce.cs.CAMPUS_MANIFEST: "x"}}
+    )
+    _write(a, run)
+    _write(b, {})
+    d = a / "campus_electrical"
+    for i, rel in enumerate(run):
+        os.utime(d / rel, (1_700_000_000 + i, 1_700_000_000 + i))
+    was = ce._sha256_file(d / "run/campus_manifest.json")
+    (d / "run_milp" / ce.MILP_BASIS_FILE).write_text(
+        json.dumps({"settings": {}, "inputs": {ce.cs.CAMPUS_MANIFEST: was}})
+    )
+    os.utime(d / "run_milp" / ce.MILP_BASIS_FILE, (1_700_000_500, 1_700_000_500))
+    CC.copy_grid_study(a, b, op=op)
+    for rel in run:
+        copy = b / "campus_electrical" / rel
+        assert copy.stat().st_mtime_ns == (d / rel).stat().st_mtime_ns, rel
+
+
+@pytest.mark.parametrize("newer", ["settings", "run"])
+def test_island_settings_changed_after_the_run_stay_newer_in_the_copy(tmp_path, newer):
+    from services.adequacy.island_config import SIDECAR_NAME
+    from services.run_actions import _island_newer
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, FILES)
+    (a / SIDECAR_NAME).write_text("{}")
+    ran = "campus_electrical/run/campus_hourly.csv"
+    old, new = (ran, SIDECAR_NAME) if newer == "settings" else (SIDECAR_NAME, ran)
+    _times(a, **{old: 200, new: 100})
+    _write(b, {})
+    (b / SIDECAR_NAME).write_text(
+        "{}"
+    )  # a scenario writes the settings again, at the time of the copy
+    CC.copy_grid_study(a, b, op=PC.FORK)
+    assert (
+        _island_newer(a, a / ran) is _island_newer(b, b / ran) is (newer == "settings")
+    )
+
+
+def test_other_island_settings_in_the_copy_keep_their_own_time(tmp_path):
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    for root, text in ((a, "{}"), (b, '{"x": 1}')):
+        _write(root, FILES)
+        (root / SIDECAR_NAME).write_text(text)
+    _times(a, **{SIDECAR_NAME: 500})
+    own = (b / SIDECAR_NAME).stat().st_mtime_ns
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert (b / SIDECAR_NAME).stat().st_mtime_ns == own
+
+
+def test_a_run_folder_still_being_written_is_not_copied(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, {**FILES, "run.partial/campus_investment.csv": "half"})
+    _write(b, {})
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert _tree(b) == FILES
+
+
+def test_a_network_file_that_cannot_be_read_is_no_proof_that_the_run_is_current(
+    tmp_path,
+):
+    a, b = tmp_path / "a.nc", tmp_path / "b.nc"
+    _net(a)
+    b.write_bytes(b"not a network")
+    assert CC.same_network(a, b) is CC.same_network(b, a) is False
+
+
+@pytest.mark.parametrize("solved", [False, True])
+def test_converter_settings_waiting_for_a_solve_travel_and_solved_ones_do_not(
+    tmp_path, monkeypatch, solved
+):
+    from services import campus_island_tuning as cit
+    from services import project_registry
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    record = json.dumps({"at": 1.0, "changes": [], "recommendation_mtime": 5.0})
+    _write(a, {**FILES, cit.APPLIED_FILE: record})
+    _write(b, {})
+    monkeypatch.setattr(project_registry, "project_dir", lambda project: a)
+    monkeypatch.setattr(cit, "_hub_solved_since", lambda project, at: solved)
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS, source=object())
+    assert _tree(b) == {**FILES, **({} if solved else {cit.APPLIED_FILE: record})}
+
+
 # ── through the app ──────────────────────────────────────────────────────────
 
 
@@ -459,6 +564,16 @@ def test_a_copy_counts_the_same_equipment_and_knows_when_it_is_out_of_date(
     _save(client, base)
     api = f"/api/campus-electrical/{base}"
     _ok(client.post(f"{api}/draft", json={"overwrite": True}))
+    # The run takes the user's measurement and the grid operator's outage list; both travel with it.
+    _ok(
+        client.put(
+            f"{api}/background-harmonics",
+            files={"file": ("bg.csv", b"order,u_h_pct_p95\n5,2.0\n7,1.1\n")},
+            data={"source": "Utility", "measured_on": "2026-10-03"},
+        )
+    )
+    outage = b"CONTINGENCY A\n OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 1\nEND\nEND\n"
+    _ok(client.put(f"{api}/contingency-list", files={"file": ("tso.con", outage)}))
     _job(
         client,
         _ok(client.post(f"{api}/run", json={"k": 1, "invest": True, "margin": 0.25})),
@@ -487,6 +602,14 @@ def test_a_copy_counts_the_same_equipment_and_knows_when_it_is_out_of_date(
             assert _assets(client, copy) == original, copy
             assert _state(client, copy) == state, copy
             assert state["settings"]["margin"] == 0.25
+            tuning = f"/api/campus-electrical/{copy}/island/gfm-settings"
+            assert _ok(client.get(tuning))["state"] == "stale", copy
+            # What was written for PSS/E and PowerFactory stays behind; the copy offers none and says so.
+            for kind in ("psse", "powerfactory"):
+                packs = _ok(client.get(f"/api/campus-electrical/{copy}/{kind}"))
+                assert packs["bundles"] == [] and packs["skipped"] == CC.BUNDLES_LEFT, (
+                    copy
+                )
             # The kept report is current, and the case made again in the copy has the same cash flows.
             open_(copy)
             assert (
@@ -494,6 +617,18 @@ def test_a_copy_counts_the_same_equipment_and_knows_when_it_is_out_of_date(
                 is False
             ), copy
             assert _case(client) == case, copy
+
+    # Converter settings recommended before the run's frequency check was made again: out of date, here and in
+    # the copies (`check` compares them).
+    run = project_storage_dir(base) / "campus_electrical" / "run"
+    events, settings = run / ce.cs.FREQ_EVENTS_CSV, run / ce.cs.GFM_SETTINGS_JSON
+    if not events.is_file():
+        events.write_text("period,hour,event\n")
+    settings.write_text('{"ledger": []}')
+    now = time.time()
+    os.utime(settings, (now - 100, now - 100))
+    os.utime(events, (now - 50, now - 50))
+    assert _ok(client.get(f"{api}/island/gfm-settings"))["state"] == "stale"
 
     check("least", "least_cost")
 

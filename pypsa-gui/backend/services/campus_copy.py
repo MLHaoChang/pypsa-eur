@@ -3,6 +3,8 @@
 What travels is said in one place, `project_contents`: the campus files and the two run folders, less what stays
 behind (the uploaded grid-code documents, the PSS/E, PowerFactory and EMT hand-off files).
 
+Every file keeps its time: some checks tell an old result by it.
+
 The copy is one set. It is built beside the destination and swapped in, so a failure leaves none of it, and the
 destination never keeps its own old study beside the network that replaced its own.
 
@@ -97,25 +99,40 @@ def _stage(src: Path, staged: Path, op: str) -> None:
 
 
 def same_network(a: Path, b: Path) -> bool:
-    """The two network files hold the same network: byte for byte, or every table and attribute but its name."""
+    """The two network files hold the same network: byte for byte, or every table, coordinate and attribute (an
+    empty value equals an empty one) but the network's name. A file that cannot be read is no proof: False."""
     from services import campus_electrical_service as ce
 
     if ce._file_digest(a) == ce._file_digest(b):
         return True
-    import numpy as np
     import xarray as xr
 
-    def attrs(ds):
-        return {k: v for k, v in ds.attrs.items() if k != "network_name"}
+    try:
+        with ce._netcdf_lock(), xr.open_dataset(a) as x, xr.open_dataset(b) as y:
+            for ds in (x, y):
+                ds.attrs.pop("network_name", None)
+            return bool(x.identical(y))
+    except (OSError, ValueError):
+        logger.warning("network files %s and %s could not be compared", a, b, exc_info=True)
+        return False
 
-    with ce._netcdf_lock(), xr.open_dataset(a) as x, xr.open_dataset(b) as y:
-        ax, ay = attrs(x), attrs(y)
-        return (
-            set(x.variables) == set(y.variables)
-            and all(x[v].variable.identical(y[v].variable) for v in x.variables)
-            and set(ax) == set(ay)
-            and all(np.array_equal(ax[k], ay[k]) for k in ax)
-        )
+
+def _rewrite(path: Path, content: dict, indent: int | None = None) -> None:
+    """Write ``content`` and keep the file's time: the app shows a manifest's as "run at"."""
+    st = path.stat()
+    path.write_text(json.dumps(content, indent=indent))
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def _keep_island_time(src: Path, dst: Path) -> None:
+    """Give the copied island settings the original's time. They count as newer or older than the run by their
+    file time (`run_actions._island_newer`), and a scenario writes them again."""
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    a, b = src / SIDECAR_NAME, dst / SIDECAR_NAME
+    if a.is_file() and b.is_file() and a.read_bytes() == b.read_bytes():
+        st = a.stat()
+        os.utime(b, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
 def _bind(src: Path, dst: Path, staged: Path) -> None:
@@ -144,14 +161,14 @@ def _bind(src: Path, dst: Path, staged: Path) -> None:
         )
         if current and m.get("network_sha256") == ran_on:
             m["network_sha256"] = ce._file_digest(new)
-        path.write_text(json.dumps(m, indent=2))
+        _rewrite(path, m, indent=2)
     # The joint optimisation records the digest of the run's manifest it was made from.
     basis_file = staged / ce.MILP_SUBDIR / ce.MILP_BASIS_FILE
     if basis_file.is_file():
         basis = json.loads(basis_file.read_text())
         if basis.get("inputs", {}).get(ce.cs.CAMPUS_MANIFEST) == was:
             basis["inputs"][ce.cs.CAMPUS_MANIFEST] = ce._sha256_file(manifest)
-            basis_file.write_text(json.dumps(basis))
+            _rewrite(basis_file, basis)
     for name in _BUNDLE_STATUS:
         (staged / "run" / name).write_text(json.dumps({"skipped": BUNDLES_LEFT}))
 
@@ -177,10 +194,13 @@ def _swap(staged: Path, aside: Path, d: Path, op: str) -> None:
         raise
 
 
-def copy_grid_study(src: Path, dst: Path, *, op: str) -> None:
+def copy_grid_study(src: Path, dst: Path, *, op: str, source=None) -> None:
     """Make `dst`'s grid study a copy of `src`'s, for `op` (SAVE_AS or FORK). A source without one leaves `dst`
     without one. Raises `GridStudyNotCopied`, with nothing of either study left in `dst`, except that a study
-    running in `dst` is left alone. The network must be in `dst` already."""
+    running in `dst` is left alone. The network and the island settings must be in `dst` already.
+
+    `source` is the project row of `src`: with it, the record that applied converter settings wait for a solve is
+    read once first, which drops it when the solve has been made (`campus_island_tuning.applied_record`)."""
     from services import campus_electrical_service as ce
 
     src, dst = Path(src), Path(dst)
@@ -200,8 +220,13 @@ def copy_grid_study(src: Path, dst: Path, *, op: str) -> None:
             try:
                 with _idle(s):
                     if s.is_dir() and not s.is_symlink():
+                        if source is not None:
+                            from services.campus_island_tuning import applied_record
+
+                            applied_record(source)
                         _stage(s, staged, op)
                         _bind(src, dst, staged)
+                        _keep_island_time(src, dst)
             except BaseException:
                 shutil.rmtree(staged)
                 staged.mkdir()
