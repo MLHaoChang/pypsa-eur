@@ -59,6 +59,10 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
         )
 
     assert cells(replacement_rule="fixed") == []  # finance shortens nothing
+    weights = n.snapshot_weightings["objective"].copy()
+    n.snapshot_weightings["objective"] = weights * 0.5
+    assert cells() == named  # half a year solved: its cycles are scaled to a full one
+    n.snapshot_weightings["objective"] = weights
     life = n.storage_units.at["bess_new", "inv_energy_lifetime"]
     n.storage_units.loc["bess_new", "inv_energy_lifetime"] = d.life_years
     assert cells() == []  # the sizing was told the same life
