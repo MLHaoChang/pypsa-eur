@@ -477,6 +477,44 @@ def test_with_every_genset_running_there_is_none_to_keep():
     assert pd.isna(h["unit"]) and h["note"] == F.KEEP_NO_IDLE
 
 
+def test_a_site_without_a_genset_is_not_told_that_every_genset_runs():
+    s = spec_(blocks=40.0)
+    del s["campus"]["units"]["GEN1"]
+    _, st = study(s, rows_().query("unit_id != 'GEN1'"))
+    (h,) = st.keep_running.to_dict("records")
+    assert pd.isna(h["unit"]) and h["note"] == "there is no genset to keep running"
+
+
+def test_a_genset_of_another_period_is_not_running_in_this_one():
+    rows = rows_()
+    rows.loc[rows["unit_id"] == "GEN1", "status"] = 0
+    _, st = study(spec_(blocks=40.0), rows)
+    (h,) = st.keep_running.to_dict("records")
+    assert h["note"] == F.KEEP_NO_GENSET
+
+
+def _q8_reruns_fail(monkeypatch):
+    real = F._start_events
+
+    def failing(*a, **k):
+        base_, reruns, traces = real(*a, **k)
+        assert reruns
+        return base_, [{**r, "ok": False} for r in reruns], traces
+    monkeypatch.setattr(F, "_start_events", failing)
+
+
+def test_a_rerun_at_another_current_limit_neither_asks_for_advice_nor_refuses_it(monkeypatch):
+    _q8_reruns_fail(monkeypatch)
+    _, st = study(spec_(), alone())                      # E3 fails, and GEN1 kept running mends it
+    assert st.keep_running["unit"].tolist() == ["GEN1"]
+    _, st = study(spec_(), rows_(load=12.0, pv=8.0, gen=3.0, bess=1.0))      # only the reruns fail
+    assert not base(st)["ok"].map(F.failed).any() and st.keep_running.empty
+
+
+def test_the_ledger_says_from_which_output_a_genset_runs():
+    assert any("0.1 % of the rating of one of its units" in line for line in F.LEDGER)
+
+
 def test_a_passing_hour_and_a_closed_tie_hour_get_no_advice():
     _, st = study(spec_(), rows_(load=12.0, pv=8.0, gen=3.0, bess=1.0))
     assert not base(st)["ok"].map(F.failed).any() and st.keep_running.empty

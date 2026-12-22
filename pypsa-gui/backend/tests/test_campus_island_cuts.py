@@ -386,9 +386,10 @@ def test_the_cuts_of_an_earlier_rule_are_not_applied(saved):
     _under_an_earlier_rule(saved)
     with pytest.raises(HTTPException) as exc:
         cic._cuts_to_apply(saved, [])
-    assert exc.value.status_code == 422 and exc.value.detail == (
-        "The proposed cuts are out of date: this campus run was judged under an earlier rule for which gensets count. "
-        "Run the campus study again.")
+    assert exc.value.status_code == 422 and exc.value.detail == {
+        "error_kind": "campus_cuts_out_of_date",
+        "message": "The proposed cuts are out of date: this campus run was judged under an earlier rule for which gensets "
+                   "count. Run the campus study again."}
 
 
 # ── a cut met by units that do not run ──────────────────────────────────────
@@ -426,6 +427,15 @@ def test_a_cut_met_by_units_that_do_not_run_ends_the_loop_and_says_so(saved, mon
         "the solve met the cut by enlarging “GEN1”, but what it added does not run at hour 5 of 2030, so the check "
         "still fails there. Keep a unit running in that hour or add a grid-forming battery, then run the campus study "
         "again.")
+
+
+def test_a_failure_beside_the_cut_met_in_vain_is_not_blamed_on_the_genset(saved, monkeypatch):
+    """The start from a dead bus fails in the same hour: a genset kept running does not mend it."""
+    (trial,), stopped = _enlarging(
+        saved, monkeypatch, {(2030, 5): {"GEN1": (3.0, 6.0), "BESS": (2.0, 2.0)}}, [_grown()],
+        events=[_event("E4", hour=5, scenario="ups_bridged", ok=False)])
+    assert stopped == NO_CUT_PROPOSED
+    assert "start from a dead bus (E4)" in trial["verdict"] and "Enlarging “GEN1” from 3 to 6 MW" in trial["verdict"]
 
 
 def test_a_new_genset_that_does_not_run_counts_as_enlarged_from_zero(saved, monkeypatch):

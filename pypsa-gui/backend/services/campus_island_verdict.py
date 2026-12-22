@@ -75,7 +75,9 @@ class Judgement:
     ``unjudged``: the single results that were not; ``limited``: the Q8
     reruns that fail; ``results``: how many results were judged;
     ``no_result``: the island load flows with the tie open that gave no
-    result, which count as failing without the site being at fault."""
+    result, which count as failing without the site being at fault;
+    ``beyond_running``: whether something fails that a genset kept running
+    does not mend, a start from a dead bus, say."""
 
     fails: set
     no_cut: list
@@ -84,6 +86,7 @@ class Judgement:
     limited: list
     results: int
     no_result: list
+    beyond_running: bool = False
 
     @property
     def passes(self) -> bool:
@@ -484,8 +487,9 @@ def judge(run, proposed=(), new=()) -> Judgement:
     for row in planned:
         read(_hour(row), row["feasible"], EVENT_WORDS["E6"])
 
-    # An island load flow that does not hold leaves E2, E3 and E5 out. With
-    # the tie open the site is that island, so the hour fails in every scenario.
+    # An island load flow that does not hold leaves E2, E3 and E5 out with the
+    # tie closed. With it open the site is that island, so the hour fails in
+    # every scenario; a seamless run says so in rows of its own (``ran``).
     ran = {
         _hour(r)
         for r in events
@@ -550,4 +554,5 @@ def judge(run, proposed=(), new=()) -> Judgement:
         ],
         results=results,
         no_result=[f"{words} {_at(hours)}" for words, hours in no_result.items()],
+        beyond_running=bool(no_result) or not no_cut.keys() <= {EVENT_WORDS[e] for e in FLOW_EVENTS},
     )

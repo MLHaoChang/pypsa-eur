@@ -1012,7 +1012,7 @@ LEDGER += (
     "frequency: at an hour with the tie open, E2, E3 and E5 count only the gensets that run in that hour; a "
     "stopped one is out of the island and its start during the event is not credited. With the tie closed, "
     "every built genset has joined before them",
-    "frequency: a genset runs when it is marked as always running or delivers more than 0.1 % of its rating (under "
+    "frequency: a genset runs when it is marked as always running or delivers more than 0.1 % of the rating of one of its units (under "
     "linearised unit commitment, from a share of 0.5)",
     "frequency: the solve does not record how many units of a genset run. Where a genset stands for several units "
     "(unit_mw), an hour with the tie open counts the fewest that can carry its dispatch: the rating, the inertia, the "
@@ -1214,6 +1214,7 @@ KEEP_RUNNING_ALREADY = "; {} of them run already"
 KEEP_NO_MINIMUM = "; no minimum load is stated, so it was tried at 0 MW"
 KEEP_NONE = "no single genset kept running is enough, whatever the number of its units"
 KEEP_NO_IDLE = "every unit of every genset already runs in this hour"
+KEEP_NO_GENSET = "there is no genset to keep running"
 PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw")
 UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_drop_s", "energy_mwh", "e_mwh",
                "t_online_s", "autonomy_ok")
@@ -1521,15 +1522,16 @@ def _keep_options(campus, rows, cold):
 
 def _keep_running(c, key, rows, urows, cold, step_mw):
     """What would help at a failing open-tie hour (``KEEP_COLUMNS``): the
-    first of ``_keep_options`` with which E2, E3 and E5 (and E2's Q8 reruns)
-    all pass, the running units giving way (``_make_room``) and the island
+    first of ``_keep_options`` with which E2, E3 and E5 all pass (E2's Q8
+    reruns are a sensitivity and decide nothing), the running units giving way (``_make_room``) and the island
     flow solved again. It speaks of these checks only."""
     campus = c["campus"]
     at = {"period": key["period"], "hour": key["hour"], "unit": None, "units": math.nan, "p_mw": math.nan}
     running = _running_shares(campus, rows, cold)
     options = _keep_options(campus, rows, cold)
     if not options:
-        return {**at, "note": KEEP_NO_IDLE}
+        gensets = {u for u, b in campus.island["units"].items() if b["kind"] == "genset"}
+        return {**at, "note": KEEP_NO_IDLE if gensets & built(rows) else KEEP_NO_GENSET}
     for more, mw, g, n in options:
         shares = {**running, g: _share_of(campus, g, n)}
         trial = _make_room(campus, rows, built(rows) - set(cold), g, mw, shares)
@@ -1545,8 +1547,8 @@ def _keep_running(c, key, rows, urows, cold, step_mw):
         size, count = _unit_size(campus, g)
         if p_g < p_min - RUNNING_MIN_PU * size:
             continue                                 # the island flow pushes it below its minimum load
-        base, reruns, _ = _start_events(c, key, campus, isl, i4, step_mw, None, True)
-        if all(passed(r["ok"]) for r in base + reruns):
+        base, _, _ = _start_events(c, key, campus, isl, i4, step_mw, None, True)
+        if all(passed(r["ok"]) for r in base):
             return {**at, "unit": g, "units": n if _size_stated(campus, g) else math.nan, "p_mw": mw,
                     "note": KEEP_HELPS + (KEEP_RUNNING_ALREADY.format(n - more) if n > more else "")
                     + ("" if stated else KEEP_NO_MINIMUM)}
@@ -1634,7 +1636,7 @@ def _study_hour(c, hour_key):
                 for v, tr in i_max_sensitivity(units, e1, rv["i_max_sensitivity_pu"]):
                     ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt, i_max_pu=v))
             ev += reruns
-            if tie_open and any(failed(r["ok"]) for r in started + reruns):
+            if tie_open and any(failed(r["ok"]) for r in started):
                 keep.append(_keep_running(c, key, rows, urows, cold, step_mw))
         elif scenario == "ups_bridged":
             gens = [u for u in units if u.model == "genset"]

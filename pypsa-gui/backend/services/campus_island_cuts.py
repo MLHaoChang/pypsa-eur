@@ -183,8 +183,10 @@ def _cuts_to_apply(project, applied) -> list[dict]:
     from services.campus_electrical_service import campus_dir
 
     if campus_island_verdict.old_rule(campus_dir(project) / "run"):
-        raise HTTPException(status_code=422, detail=(
-            f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study again."))
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "campus_cuts_out_of_date",
+            "message": f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study "
+                       "again."})
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)
     if not new:
@@ -391,7 +393,7 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             stopped = found.stopped
             break
         if not new:
-            only_idle = found.fails <= {key[:2] for key in idle}
+            only_idle = found.fails <= {key[:2] for key in idle} and not found.beyond_running
             stopped = campus_island_verdict.idle_growth_end(idle) if only_idle else found.dead_end
             break
         if stop_event.is_set():
