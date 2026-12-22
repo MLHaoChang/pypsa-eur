@@ -151,10 +151,19 @@ def test_the_file_and_the_answer_say_what_is_left_out(client):
     n = _pair()
     n.add("Transformer", "unsized", bus0="hv", bus1="mv", x=0.1, s_nom=0.0)
     n.add("Link", "hvdc", bus0="grid", bus1="end", p_nom=5)
+    n.add("Load", "hourly", bus="mv", p_set=[3.0], q_set=[1.0])
     PyPSAService.set_network(n)
     got = client.get("/api/io/export/matpower")
-    assert json.loads(got.headers["x-not-carried"]) == {"Link": 1, "Transformer": 1}
-    assert "%% Not in this file: Link (1), Transformer (1)\n" in got.text
+    assert json.loads(got.headers["x-not-carried"]) == {
+        "Link": 1,
+        "Load": 1,
+        "Transformer": 1,
+        "series": 2,
+    }
+    assert (
+        "%% Not in this file: Link (1), Load (1), Transformer (1), series (2)\n"
+        in got.text
+    )
     assert "nan" not in got.text and "inf" not in got.text.replace("info", "")
 
 

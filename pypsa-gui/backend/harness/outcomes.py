@@ -2107,9 +2107,11 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
 def _matpower_not_carried(live) -> dict[str, int]:
     """{class: rows} MATPOWER cannot carry, and "series": the non-empty time series."""
     unsized = int(_transformer_without_size(live).sum())
+    # The file has a load's fixed value, which its series replaces.
+    hourly = len({*live.loads_t.p_set, *live.loads_t.q_set})
     out = {
         cls: len(live.static(cls))
-        for cls in sorted(
+        for cls in (
             set(live.all_components)
             - DERIVED_CLASSES
             - MATPOWER_CLASSES
@@ -2122,11 +2124,8 @@ def _matpower_not_carried(live) -> dict[str, int]:
         for cls in live.all_components
         for frame in live.dynamic(cls).values()
     )
-    return {
-        **out,
-        **({"Transformer": unsized} if unsized else {}),
-        **({"series": series} if series else {}),
-    }
+    out |= {k: v for k, v in (("Load", hourly), ("Transformer", unsized)) if v}
+    return dict(sorted(out.items())) | ({"series": series} if series else {})
 
 
 def _rows(n) -> dict[str, set[str]]:

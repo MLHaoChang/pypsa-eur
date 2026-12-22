@@ -342,12 +342,14 @@ _MATPOWER_CLASSES = ("Bus", "Load", "Generator", "Line", "Transformer", "ShuntIm
 
 def _matpower_left_out(n) -> dict[str, int]:
     """``{class: rows}`` that the file does not hold: what the format has no place for, transformers without a size,
-    and "series", the time series with values."""
-    out = {c: len(n.static(c)) for c in sorted(n.all_components) if c not in _MATPOWER_CLASSES and len(n.static(c))}
+    loads given by the hour (the file has their fixed value, which PyPSA does not use), and "series", the time series with values."""
+    out = {c: len(n.static(c)) for c in n.all_components if c not in _MATPOWER_CLASSES and len(n.static(c))}
     if unsized := int(_unsized(n.transformers).sum()):
         out["Transformer"] = unsized
+    if by_the_hour := len(n.loads_t.p_set.columns.union(n.loads_t.q_set.columns)):
+        out["Load"] = by_the_hour
     series = sum(not t.empty for c in n.all_components for t in n.dynamic(c).values())
-    return out | ({"series": series} if series else {})
+    return dict(sorted(out.items())) | ({"series": series} if series else {})
 
 
 def _matpower_text(n) -> str:

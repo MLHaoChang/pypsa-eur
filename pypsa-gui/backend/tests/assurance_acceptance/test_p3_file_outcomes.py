@@ -674,12 +674,14 @@ def test_a_matpower_export_is_completed_and_names_what_it_cannot_carry(
     assert out["counts"]["not_carried"] == [
         "Carrier",
         "Link",
+        "Load",
         "Store",
         "series",
     ]
     assert out["counts"]["not_carried_rows"] == {
         "Carrier": len(live.carriers),
         "Link": 1,
+        "Load": len(live.loads),
         "Store": 1,
         "series": 2,  # the loads' p_set and q_set
     }

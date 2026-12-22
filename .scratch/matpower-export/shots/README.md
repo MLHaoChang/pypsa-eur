@@ -1,0 +1,4 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+The Exports tab after a MATPOWER download of the 14-bus template, in the running app, in Expert and Guided. The line under the row names what the file does not hold.
