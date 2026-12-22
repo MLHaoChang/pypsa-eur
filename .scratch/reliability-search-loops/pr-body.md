@@ -35,7 +35,7 @@ The two reliability loops look for the loosest energy cap, or the lowest reserve
 
 The gate's stored copies hold no rows, so it cannot tell whether an old `unreachable` had solved the strictest value. All of them ask for a new run.
 
-**Pictures** (`.scratch/reliability-search-loops/shots/`) show stored answers of real loops. Filled in by hand: the unclear first answer in `cap-again-*`; its second solve is real.
+**Pictures** (`.scratch/reliability-search-loops/shots/`) show stored answers of real loops. Filled in by hand: the unclear first answer in `cap-again-*`; its second solve is real. `front-applied-*` is the notice after "Use this design" with an asset left out.
 
 **The closing solve** (E8-31) is one function for both loops, `private_study.closing_solve`. It publishes the way a normal run does: old results and cost go first, then status, cost and solve time, and the project counts as having unsaved results.
 

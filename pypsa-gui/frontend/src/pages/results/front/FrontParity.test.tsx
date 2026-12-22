@@ -185,7 +185,7 @@ describe('front parity', () => {
       await renderIt()
       const notice = screen.getByTestId(`${id}-out-of-date`)
       expect(notice.textContent).toContain(OUT_OF_DATE_TEXT)
-      expect(notice.textContent).toContain('This design does not build wind, battery: set to inactive in the network.')
+      expect(notice.textContent).toContain('Not built in this design, so set to inactive in the network: wind, battery.')
       expect(within(notice).getByRole('button', { name: 'Run the solve' })).toBeTruthy()
       expect(screen.getByTestId(`${id}-row-2`).getAttribute('data-chosen')).toBe('true')
       expect(screen.getByTestId(`${id}-key-chosen`)).toBeTruthy()
