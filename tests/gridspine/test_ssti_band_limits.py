@@ -400,6 +400,7 @@ def test_a_row_the_engine_writes_for_no_resonance_leaves_the_band_judged(row):
         {**NO_CAP_ROW, "verdict": "ok"},
         {**CHECK_ROW, "note": ""},
         {**CHECK_ROW, "note": "missing data"},
+        {**CHECK_ROW, "verdict": "ok"},
         {**CHECK_ROW, "f_er_hz": 37.5},
     ],
 )
