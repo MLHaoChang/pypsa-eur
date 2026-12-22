@@ -1,0 +1,226 @@
+"""The campus verdicts at another load power factor (LOAD-PF-1). The oracle is the
+test campus solved directly in pandapower, never the code under test."""
+import copy
+
+import pandas as pd
+import pytest
+
+from gridspine.schema.contracts import ContractError
+from gridspine.static.campus_load_pf import (
+    COLUMNS,
+    LOAD_COLUMNS,
+    load_pf_cases,
+    lower_pf,
+    unity_hours,
+    with_load_pf,
+)
+from gridspine.static.campus_reactive import ReactiveRequirement
+from gridspine.templates.grid_codes import load_grid_code
+from tests.gridspine.test_campus import t
+from tests.gridspine.test_campus_flow import rows
+from tests.gridspine.test_campus_invest import WIDE, solve_direct, wide_cable_spec
+
+PROFILE = load_grid_code("eu_rfg_dcc_ce")
+OFF = {"BESS1": 0, "GEN1": 0}
+HEAVY = {"DC_LOAD": -50.0, "BESS1": 0.0, "PV1": 0.0, "GEN1": 0.0}
+SUNNY = {"DC_LOAD": -20.0, "BESS1": 0.0, "PV1": 15.0, "GEN1": 0.0}
+LIGHT = {"DC_LOAD": -2.0, "BESS1": 0.0, "PV1": 0.0, "GEN1": 0.0}
+PLAIN = {"DC_LOAD": -30.0, "BESS1": 0.0, "PV1": 0.0, "GEN1": 0.0}
+HOURS = {1: HEAVY, 2: SUNNY, 3: LIGHT, 4: PLAIN}
+TRAFOS = [(40.0, 12.0), (40.0, 12.0)]
+
+
+def spec(pf=0.95, source="assumed", kind=None, sn=None):
+    out = wide_cable_spec()
+    load = out["campus"]["units"]["DC_LOAD"]
+    load["pf"] = t(pf, source)
+    if kind:
+        load["load_kind"] = {"value": kind, "source": "template"}
+    for tr in out["campus"]["transformers"].values():
+        tr["vn_lv_kv"] = t(20.0)
+        if sn:
+            tr["sn_mva"] = t(sn)
+    return out
+
+
+def table():
+    return pd.concat([rows(h, OFF, 2030, k) for k, h in HOURS.items()], ignore_index=True)
+
+
+METRICS = pd.DataFrame([{"period": 2030, "hour": k, "consumption_mw": -h["DC_LOAD"]} for k, h in HOURS.items()])
+SELECTION = pd.DataFrame([{"period": 2030, "hour": 1, "reasons": ["max_import_mw", "max_consumption_mw"]},
+                          {"period": 2030, "hour": 2, "reasons": ["max_renewable_mw"]}])
+
+
+def cases(s=None, req=WIDE, k=1, **kw):
+    return load_pf_cases(s or spec(), table(), METRICS, SELECTION, req, PROFILE, k=k, **kw)
+
+
+def check(out, case, name):
+    got = out["checks"]
+    (r,) = got[(got["case"] == case) & (got["check"] == name)].to_dict("records")
+    return r
+
+
+def solved(hour, pf, sn=40.0):
+    """Intact and each N-1 case of one hour."""
+    trafos = [(sn, 12.0)] * 2
+    return [solve_direct(HOURS[hour], trafos, out=o, pf=pf) for o in (None, 0, 1)]
+
+
+# --- which load moves, and to what -------------------------------------------
+
+
+@pytest.mark.parametrize("kind, afe, pf, want", [
+    ("it", False, 0.98, 0.95), ("electrolysis", False, 0.95, 0.82), ("electrolysis", True, 0.95, None),
+    ("cooling", False, 0.95, 0.90), (None, False, 0.95, 0.90), ("not_stated", False, 0.98, 0.90),
+    ("it", False, 0.95, None), ("process", False, 0.85, None),
+])
+def test_the_lower_value_follows_the_kind_and_is_never_above_the_loads_own(kind, afe, pf, want):
+    unit = {"pf": t(pf)} | ({"load_kind": {"value": kind, "source": "user"}} if kind else {})
+    assert lower_pf(unit, afe) == want
+
+
+def test_only_assumed_loads_move_and_the_spec_given_stays():
+    s = spec(kind="electrolysis")
+    units = s["campus"]["units"]
+    units["DC_LOAD"]["pypsa_name"] = "ely"
+    units["GIVEN"] = {"kind": "load", "bus": "MV1", "p_mw": t(3.0), "pf": t(0.93, "datasheet")}
+    before = copy.deepcopy(s)
+    out, loads = with_load_pf(s, "lower")
+    assert s == before
+    assert loads == [{"case": "lower", "unit": "DC_LOAD", "load_kind": "electrolysis", "pf": 0.95, "pf_case": 0.82}]
+    assert out["campus"]["units"]["GIVEN"] == units["GIVEN"] and out["campus"]["units"]["GEN1"] == units["GEN1"]
+    assert with_load_pf(s, "lower", {"ely"}) == (s, [])       # an active front end has no lower value
+    assert with_load_pf(s, "unity", {"ely"})[1][0]["pf_case"] == 1.0
+    with pytest.raises(ContractError, match="unknown load power factor case 'leading'"):
+        with_load_pf(s, "leading")
+
+
+def test_a_site_whose_loads_all_have_a_given_value_has_no_case():
+    out = cases(spec(source="datasheet"))
+    assert out["checks"].empty and out["loads"].empty
+    assert tuple(out["checks"].columns) == COLUMNS and tuple(out["loads"].columns) == LOAD_COLUMNS
+
+
+# --- the hours ---------------------------------------------------------------
+
+
+def test_the_unity_hours_are_the_export_and_renewable_ones_and_the_lowest_consumption_of_each_period():
+    metrics = pd.concat([METRICS, METRICS.assign(period=2040)])
+    assert unity_hours(metrics, SELECTION, 1) == [(2030, 2), (2030, 3), (2040, 3)]
+    assert unity_hours(metrics, SELECTION, 2) == [(2030, 2), (2030, 3), (2040, 2), (2040, 3)]
+
+
+# --- the load flows ----------------------------------------------------------
+
+
+def test_the_lower_case_is_the_full_load_flow_of_the_selected_hours():
+    out = cases()
+    nets = {(h, i): n for h in (1, 2) for i, n in enumerate(solved(h, 0.90))}
+    loading = max(float(n.res_trafo["loading_percent"][n.trafo["in_service"]].max()) for n in nets.values())
+    low = min(float(n.res_bus["vm_pu"].iloc[1:].min()) for n in nets.values())
+    draw = max(float(nets[h, 0].res_ext_grid["q_mvar"].sum()) for h in (1, 2))
+    cable = check(out, "lower", "cable_loading")
+    assert cable["value"] == pytest.approx(max(float(n.res_line["loading_percent"].max()) for n in nets.values()), abs=1e-6)
+    trafo, volt, q = (check(out, "lower", c) for c in ("transformer_loading", "campus_voltage", "pcc_reactive"))
+    assert trafo["value"] == pytest.approx(loading, abs=1e-6) and trafo["status"] == "fail" and loading > 100
+    assert (volt["side"], volt["limit"]) == ("low", 0.90) and volt["value"] == pytest.approx(low, abs=1e-8)
+    assert volt["status"] == ("fail" if low < 0.90 else "pass")
+    assert (q["side"], q["status"]) == ("drawing", "pass") and q["value"] == pytest.approx(draw, abs=1e-6)
+    assert (volt["worst_hour"], q["worst_hour"], volt["worst_case"][:3]) == (1, 1, "N-1")
+
+
+def test_an_overload_of_the_equipment_in_place_fails_although_a_larger_size_exists():
+    assert check(cases(), "lower", "transformer_loading")["status"] == "fail"
+    assert check(cases(spec(sn=80.0)), "lower", "transformer_loading")["status"] == "pass"
+
+
+def test_the_unity_case_reads_the_high_voltage_side_and_what_the_site_feeds_in():
+    out = cases()
+    nets = [n for h in (2, 3) for n in solved(h, 1.0)]
+    high = max(float(n.res_bus["vm_pu"].iloc[1:].max()) for n in nets)
+    volt = check(out, "unity", "campus_voltage")
+    assert (volt["side"], volt["limit"], volt["status"]) == ("high", 1.10, "pass")
+    assert volt["value"] == pytest.approx(high, abs=1e-8)
+    assert set(out["checks"].query("case == 'unity'")["check"]) == {"campus_voltage", "pcc_reactive"}
+
+
+def test_a_raised_grid_voltage_fails_the_unity_case_only():
+    s = spec(sn=80.0)
+    s["campus"]["pcc"]["vm_pu"] = t(1.105)
+    out = cases(s)
+    assert check(out, "unity", "campus_voltage")["status"] == "fail"
+    assert check(out, "lower", "campus_voltage")["status"] == "pass"
+
+
+def test_feeding_in_reactive_power_is_judged_at_unity_and_drawing_at_lower():
+    s = spec(sn=80.0)
+    s["campus"]["cables"]["CB1"]["c_nf_per_km"] = t(60000.0)       # a site that feeds in when the load draws none
+    tight = ReactiveRequirement(1.0, "test band", "assumed")
+    for uid in ("PV1", "BESS1", "GEN1"):                              # no inverter to correct it
+        del s["campus"]["units"][uid]
+    hourly = table().query("unit_id == 'DC_LOAD'")
+    out = load_pf_cases(s, hourly, METRICS, SELECTION, tight, PROFILE, k=1)
+    q = check(out, "unity", "pcc_reactive")
+    assert (q["side"], q["status"]) == ("feeding", "fail") and q["value"] > 1.0
+    assert check(out, "lower", "pcc_reactive")["side"] == "drawing"
+
+
+def test_the_reactive_dispatch_is_solved_again():
+    running = {**HEAVY, "PV1": 10.0}
+    hourly = rows(running, OFF, 2030, 1)
+    q_free = float(solve_direct(running, TRAFOS, pf=0.90).res_ext_grid["q_mvar"].sum())
+    req = ReactiveRequirement(q_free - 5.0, "test band", "assumed")
+    out = load_pf_cases(spec(), hourly, METRICS.query("hour == 1"), SELECTION.iloc[:1], req, PROFILE, k=1)
+    q = check(out, "lower", "pcc_reactive")
+    assert q["status"] == "pass" and q["value"] == pytest.approx(q_free - 5.0, abs=0.011)
+
+
+def test_an_hour_without_a_solution_is_neither_a_fail_nor_a_pass():
+    s = spec()
+    s["campus"]["cables"]["CB1"]["length_km"] = t(60.0)
+    out = cases(s)["checks"].query("case == 'lower'")
+    assert len(out) and set(out["status"]) == {"no_solution"} and out["value"].isna().all()
+
+
+# --- the driver ----------------------------------------------------------------
+
+
+def test_the_driver_reads_the_bought_equipment_and_the_projects_active_front_ends(tmp_path, monkeypatch):
+    from gridspine.drivers import campus_study as cs
+    from tests.gridspine.test_campus_hourly import solved_hub
+
+    n = solved_hub()
+    n.links["harmonic_source"] = ""
+    nc = tmp_path / "n.nc"
+    n.export_to_netcdf(str(nc))
+    draft = cs.draft_from_project(nc).spec
+    (uid,) = (u for u, x in draft["campus"]["units"].items() if x["kind"] == "load")
+    run = tmp_path / "run"
+    cs.prepare_campus(run, draft, nc)
+    cs.rank_campus(run, k=1)
+    bare = cs.load_pf_campus(run, k=1)
+    assert list(bare["loads"]["unit"]) == [uid, uid] and list(bare["loads"]["pf_case"]) == [0.90, 1.0]
+    selected = (run / cs.SELECTED_CSV).read_bytes()
+    cs.size_campus(run)
+    cs.invest_campus(run)
+    out = cs.load_pf_campus(run, k=1)
+    a, b = (check(x, "lower", "transformer_loading")["value"] for x in (bare, out))
+    assert b / a == pytest.approx(80 / 63, rel=0.05)                 # the study swaps the 80 MVA draft for 63 MVA
+    assert "cable_loading" not in set(out["checks"]["check"])        # the hub has no cable
+    assert (run / cs.SELECTED_CSV).read_bytes() == selected
+    written = pd.read_csv(run / cs.LOAD_PF_CSV, keep_default_na=False, na_values={"value": [""], "limit": [""]})
+    assert list(written["check"]) == list(out["checks"]["check"]) and list(written["unit"]) == list(out["checks"]["unit"])
+    assert list(written["value"].dropna()) == pytest.approx(list(out["checks"]["value"].dropna()))
+    assert len(pd.read_csv(run / cs.LOAD_PF_LOADS_CSV)) == 2
+
+    n.links["harmonic_source"] = "active-front-end"
+    seen = {}
+    real = cs.load_pf_cases
+    n.export_to_netcdf(str(nc))
+    cs.prepare_campus(tmp_path / "run2", draft, nc)
+    cs.rank_campus(tmp_path / "run2", k=1)
+    monkeypatch.setattr(cs, "load_pf_cases", lambda *a, **kw: seen.update(kw) or real(*a, **kw))
+    cs.load_pf_campus(tmp_path / "run2", k=1)
+    assert seen["active_front_ends"] == {"grid_import"}
