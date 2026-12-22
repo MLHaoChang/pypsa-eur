@@ -15,7 +15,7 @@ walk, script on the network the live import created
 
 ## Fix
 
-`services/solver/inactive_parts.py::without_inactive`, around `lpf()` and `pf()` in `run_pf`. It also covers switched-off links, whose set point PyPSA counted, and an island whose generators are all off.
+`services/solver/inactive_parts.py::without_inactive`, around `lpf()` and `pf()` in `run_pf`. It also covers switched-off links, whose set point PyPSA counted, and an island whose generators are all off (`refuse_unserved`).
 
 ## Comments
 

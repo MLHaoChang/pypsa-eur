@@ -9,10 +9,13 @@ removed.
 
 from __future__ import annotations
 
+import ast
+import functools
 import pathlib
 import queue
 import subprocess
 import sys
+import threading
 
 import numpy as np
 import pandas as pd
@@ -24,7 +27,8 @@ from services.solver import inactive_parts
 from services.solver.assumptions import resolve_branch_outages
 from services.solver.diagnostics import _log_sclopf_post_solve
 from services.solver.pf_seed import run_pf
-from services.solver_service import SolverConfig
+from services.solver_service import SolverConfig, run_simulation
+from tests.test_link_port_frames import _SOLVE_CALLS, _app_sources
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
@@ -244,7 +248,22 @@ def test_install_wraps_once():
     wrapped = pypsa.Network.determine_network_topology
     inactive_parts.install()
     assert pypsa.Network.determine_network_topology is wrapped
-    assert not hasattr(wrapped.__wrapped__, "__wrapped__")
+    assert not hasattr(wrapped.__wrapped__, "hides_inactive_parts")
+
+
+def test_install_wraps_a_method_someone_else_decorated(monkeypatch):
+    original = pypsa.Network.determine_network_topology.__wrapped__
+
+    @functools.wraps(original)
+    def decorated(self, *args, **kwargs):
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(pypsa.Network, "determine_network_topology", decorated)
+    inactive_parts.install()
+    n = _ring()
+    _dead_diagonal(n)
+    _solve(n)
+    assert n.objective == pytest.approx(1200.0)
 
 
 def test_canary_pypsa_alone_still_loops_over_a_dead_branch(monkeypatch):
@@ -287,12 +306,81 @@ SOLVE_SITES = [
 def test_every_solve_site_installs_the_wrapper(module):
     code = (
         f"import {module}, pypsa\n"
-        "assert hasattr(pypsa.Network.determine_network_topology, '__wrapped__')"
+        "assert hasattr(pypsa.Network.determine_network_topology, 'hides_inactive_parts')"
     )
     done = subprocess.run(
         [sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True
     )
     assert done.returncode == 0, done.stderr[-2000:]
+
+
+#: Every function that solves or builds PyPSA's sub-networks. Its module is in
+#: SOLVE_SITES, so it runs on the wrapped topology.
+SOLVE_FUNCTIONS = {
+    ("project_templates/_build.py", "_verify_feasible"),
+    ("routers/clustering.py", "_build_busmap"),
+    ("services/adequacy/island_survival.py", "_solve"),
+    ("services/adequacy/sizing_loop_runner.py", "solve_once"),
+    ("services/solver/diagnostics.py", "_log_sclopf_post_solve"),
+    ("services/solver/inactive_parts.py", "install"),
+    ("services/solver/island.py", "_default_solve"),
+    ("services/solver/myopic.py", "_run_myopic_foresight"),
+    ("services/solver/operational.py", "run_windows"),
+    ("services/solver/operational_gap.py", "reference"),
+    ("services/solver/pf_seed.py", "_seeded_pf"),
+    ("services/solver/process_uc.py", "_solve_window"),
+    ("services/solver_service.py", "run_simulation"),
+    ("services/validation_service.py", "_check_sclopf"),
+    ("services/workflow_tools.py", "_walk_digests"),
+}
+_GUARDED_CALLS = _SOLVE_CALLS | {
+    "determine_network_topology",
+    "cycle_matrix",
+    "calculate_BODF",
+}
+
+
+def _solve_functions(sources) -> set[tuple[str, str]]:
+    """``(file, innermost function)`` of every guarded method named, called or not."""
+    found = set()
+
+    def walk(node, rel, function):
+        for child in ast.iter_child_nodes(node):
+            inner = function
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                inner = child.name
+            named = getattr(child, "attr", None)
+            if isinstance(child, ast.Call) and len(child.args) > 1:
+                if getattr(child.func, "id", None) == "getattr":
+                    named = getattr(child.args[1], "value", None)
+            # ``pypsa.options.params.optimize`` is a settings namespace.
+            settings = getattr(getattr(child, "value", None), "attr", "") == "params"
+            if named in _GUARDED_CALLS and not settings:
+                found.add((rel, function))
+            walk(child, rel, inner)
+
+    for rel, text in sources:
+        walk(ast.parse(text), rel, "")
+    return found
+
+
+@pytest.mark.parametrize(
+    "call", [f"n.{name}()" for name in sorted(_GUARDED_CALLS)] + ["getattr(n, 'pf')()"]
+)
+def test_the_guard_sees_a_new_solve_function(call):
+    planted = ("services/solver_service.py", f"def new(n):\n    {call}\n")
+    assert _solve_functions([planted]) == {("services/solver_service.py", "new")}
+
+
+def test_every_solve_function_is_listed_and_its_module_installs():
+    templates = [
+        (path.relative_to(BACKEND).as_posix(), path.read_text(encoding="utf-8"))
+        for path in (BACKEND / "project_templates").rglob("*.py")
+    ]
+    found = _solve_functions([*_app_sources(), *templates])
+    assert found == SOLVE_FUNCTIONS
+    modules = {rel.removesuffix(".py").replace("/", ".") for rel, _ in found}
+    assert modules - {inactive_parts.__name__} <= set(SOLVE_SITES)
 
 
 # ── the power flow (issue 02) ─────────────────────────────────────
@@ -475,7 +563,7 @@ def test_every_port_of_a_dead_link_reads_zero():
 
 
 def test_a_dead_unit_the_optimisation_marked_slack_is_not_the_slack():
-    """The LP's own topology step writes ``generators.control``."""
+    """PyPSA's own topology step wrote ``generators.control`` in older files."""
     kept = pypsa.Network()
     kept.add("Bus", ["a", "b"], v_nom=110.0)
     kept.add("Generator", "off", bus="b", p_nom=99.0, active=False)
@@ -483,12 +571,211 @@ def test_a_dead_unit_the_optimisation_marked_slack_is_not_the_slack():
     kept.add("Load", "load", bus="b", p_set=50.0, q_set=20.0)
     kept.add("Line", "ab", bus0="a", bus1="b", x=20.0, r=2.0, s_nom=100.0)
     _solve(kept)
-    assert kept.generators.at["off", "control"] == "Slack"
+    assert kept.buses.control.tolist() == ["Slack", "PQ"]
+    kept.generators.loc["off", "control"] = "Slack"  # as a file solved earlier
     run_pf(kept)
     assert kept.sub_networks.at["0", "slack_bus"] == "a"
     _assert_v_at_b(kept, _v_at_b())
     assert kept.generators_t.p.at["now", "off"] == 0.0
     assert kept.generators_t.q.at["now", "off"] == 0.0
+
+
+def _control_case(user: str | None) -> pypsa.Network:
+    """The ring, dead units listed first, and an island with only dead ones."""
+    n = _ring()
+    for cls in ("cheap", "dear"):
+        n.remove("Generator", cls)
+    n.add("Generator", "dead", bus="b", control="Slack", active=False)
+    n.add("Generator", "dead 2", bus="b", control="PV", active=False)
+    n.add("Generator", "cheap", bus="a", p_nom=200.0, marginal_cost=10.0)
+    n.add("Generator", "dear", bus="c", p_nom=200.0, marginal_cost=50.0)
+    n.add("Generator", "third", bus="d", control="Slack", p_nom=1.0, marginal_cost=99.0)
+    n.generators.loc["third", "control"] = "PV"
+    if user:
+        n.generators.loc[user, "control"] = "Slack"
+    n.add("Bus", "i", v_nom=110.0)
+    n.add("Generator", "alone", bus="i", control="PV", active=False)
+    return n
+
+
+@pytest.mark.parametrize("period", [None, 2030])
+@pytest.mark.parametrize("user", [None, "dear"])
+def test_an_optimisation_leaves_the_controls_pypsa_would(user, period):
+    """W3b: active units as with the dead ones removed, dead ones unchanged."""
+    kept, removed = _control_case(user), _control_case(user)
+    before = kept.generators.control.copy()
+    dead = ["dead", "dead 2", "alone"]
+    removed.remove("Generator", dead)
+    for n in (kept, removed):
+        if period:
+            n.set_investment_periods([period])
+        _optimal(
+            n.optimize(
+                solver_name="highs",
+                log_to_console=False,
+                multi_investment_periods=bool(period),
+            )
+        )
+        n.determine_network_topology(investment_period=period)
+    pd.testing.assert_series_equal(
+        kept.generators.control.drop(dead), removed.generators.control
+    )
+    pd.testing.assert_series_equal(kept.generators.control[dead], before[dead])
+    assert kept.sub_networks.at["0", "slack_bus"] == ("c" if user else "a")
+    # A dead unit still has to be the slack of the island with no other.
+    others = kept.buses.index.drop("i")
+    pd.testing.assert_series_equal(
+        kept.buses.control[others], removed.buses.control[others]
+    )
+
+
+def test_the_controls_come_back_when_pypsa_raises(monkeypatch):
+    n = _control_case(None)
+    before = n.generators.control.copy()
+
+    def boom(*_a, **_k):
+        raise RuntimeError("topology failed")
+
+    monkeypatch.setattr(pypsa.Network, "determine_network_topology", boom)
+    inactive_parts.install()
+    with pytest.raises(RuntimeError, match="topology failed"):
+        n.determine_network_topology()
+    pd.testing.assert_series_equal(n.generators.control, before)
+
+
+def test_the_flow_after_an_optimisation_uses_the_users_slack():
+    n = _pf_case()
+    n.generators.loc["slack", ["control", "marginal_cost"]] = ["PQ", 1.0]
+    n.add("Generator", "dead", bus="b", control="Slack", p_nom=9.0, active=False)
+    n.add("Generator", "user", bus="b", control="Slack", p_nom=9.0, marginal_cost=9.0)
+    _solve(n)
+    out = ac_pf_service.run_ac_pf_stage(n, SolverConfig(), queue.Queue())
+    assert out["ac_pf_slack_bus_used"] == "b"
+    p = out["ac_pf_results"]["generators_t.p"].iloc[0]
+    assert p["slack"] == pytest.approx(50.0) and 0.0 < p["user"] < 1.0
+
+
+def _hours(n, count=2) -> None:
+    n.set_snapshots(range(count))
+
+
+def test_only_the_snapshots_of_the_flow_are_cleared():
+    n = _pf_case()
+    _hours(n)
+    _add_dead_regulator(n)
+    n.generators_t.p["off"] = 7.0
+    run_pf(n, snapshots=n.snapshots[1:])
+    assert n.generators_t.p["off"].tolist() == [7.0, 0.0]
+
+
+def _link_fed_island() -> pypsa.Network:
+    n = _pf_case()
+    _hours(n)
+    n.add("Bus", ["i", "j"], v_nom=110.0)
+    n.add("Generator", "dead", bus="i", active=False)
+    n.add("Line", "ij", bus0="i", bus1="j", x=20.0, r=2.0, s_nom=100.0)
+    n.add("Link", "feed", bus0="a", bus1="i", p_nom=50.0, p_set=20.0)
+    n.add("Load", "part", bus="j", p_set=20.0)
+    return n
+
+
+def test_a_link_fed_island_that_leaves_its_losses_to_a_dead_unit_is_refused():
+    n = _link_fed_island()
+    # The losses by the same fixed point: I²R and I²X of 20 MW at j.
+    z = complex(2.0, 20.0) / 121.0
+    v = 1 + 0j
+    for _ in range(200):
+        v = 1 - z * np.conj(0.2 / v)
+    loss = abs(0.2 / v) ** 2 * z * 100.0
+    with pytest.raises(ValueError, match="would need up to") as refused:
+        run_pf(n)
+    assert f"{loss.real:.3g} MW and {loss.imag:.3g} Mvar" in str(refused.value)
+
+
+def test_a_snapshot_that_does_not_converge_is_not_judged():
+    n = _link_fed_island()
+    n.lines.loc["ij", ["r", "x"]] = [1e-9, 1e-6]
+    # Hour 0 is balanced; hour 1 asks for more than the line can carry.
+    n.lines.loc["ij", "x"] = 20.0
+    n.loads_t.p_set["part"] = [0.0, 1e5]
+    n.links_t.p_set["feed"] = [0.0, 20.0]
+    result, _ = run_pf(n)
+    island = n.buses.at["i", "sub_network"]
+    assert result["converged"][island].tolist() == [True, False]
+    assert (n.generators_t.p["dead"] == 0.0).all()
+
+
+@pytest.mark.parametrize("attr", ["p", "q"])
+@pytest.mark.parametrize(
+    ("value", "x_tol", "refused"),
+    [
+        (0.9e-3, 1e-6, False),
+        (1.1e-3, 1e-6, True),
+        (-1.1e-3, 1e-6, True),
+        (4e-3, 5e-3, False),
+        (np.nan, 1e-6, True),
+        (np.inf, 1e-6, True),
+    ],
+)
+def test_the_limit_on_a_dead_units_output(attr, value, x_tol, refused):
+    n = _link_fed_island()
+    n.determine_network_topology()
+    sub = n.buses.at["i", "sub_network"]
+    result = {"converged": pd.DataFrame({sub: [False, True]}, index=n.snapshots)}
+    for name in ("p", "q"):
+        n.generators_t[name]["dead"] = 0.0
+    n.generators_t[attr]["dead"] = [9.0, value]  # hour 0 did not converge
+    island = [pd.Index(["i", "j"])]
+    if refused:
+        with pytest.raises(ValueError, match="switched off"):
+            inactive_parts.refuse_unserved(n, island, result, x_tol)
+    else:
+        inactive_parts.refuse_unserved(n, island, result, x_tol)
+
+
+@pytest.mark.parametrize(
+    "flags", [None, {}, {"converged": pd.DataFrame()}, "text", "nan"]
+)
+def test_an_unreadable_convergence_is_not_balanced(flags):
+    n = _link_fed_island()
+    n.determine_network_topology()
+    if flags == "nan":
+        sub = n.buses.at["i", "sub_network"]
+        flags = {"converged": pd.DataFrame({sub: [True, np.nan]}, index=n.snapshots)}
+    n.generators_t.p["dead"] = 0.0
+    n.generators_t.q["dead"] = 0.0
+    with pytest.raises(ValueError, match="an unknown MW and an unknown Mvar"):
+        inactive_parts.refuse_unserved(n, [pd.Index(["i", "j"])], flags)
+
+
+def test_the_pf_mode_keeps_no_refused_flow():
+    """``run_simulation`` calls ``run_pf`` without the AC stage's restore."""
+    n = _pf_case()
+    _hours(n, 1)
+    _add_dead_island(n)
+    n.add("Load", "part", bus="i", p_set=5.0)
+    n.buses.loc["a", "control"] = "Slack"  # the pre-flight check asks for one
+    n.buses_t.v_mag_pu = pd.DataFrame(0.5, index=n.snapshots, columns=n.buses.index)
+    n.lines_t.p0 = pd.DataFrame(7.0, index=n.snapshots, columns=n.lines.index)
+    n.buses_t.v_mag_pu.columns.name = n.lines_t.p0.columns.name = "name"
+    log: queue.SimpleQueue = queue.SimpleQueue()
+    run = (SolverConfig(mode="pf"), n, threading.RLock(), threading.Event(), log)
+    status, condition = run_simulation(*run)
+    assert status not in ("ok", "optimal")
+    assert (n.buses_t.v_mag_pu == 0.5).all().all()
+    assert (n.lines_t.p0 == 7.0).all().all()
+    lines = []
+    while not log.empty():
+        lines.append(str(log.get()))
+    assert any("Switch a generator on there" in line for line in lines)
+
+
+def test_a_part_may_have_any_name():
+    n = _pf_case()
+    n.add("Link", "self", bus0="a", bus1="b", p_nom=30.0, active=False)
+    n.links_t.p_set["self"] = 30.0
+    run_pf(n)
+    _assert_v_at_b(n, _v_at_b())
 
 
 def test_pypsa_never_reads_a_storage_units_control():
@@ -520,44 +807,84 @@ def test_an_empty_island_without_a_source_gives_nothing_and_is_named(number):
     assert n.generators_t.p.at["now", "dead"] == 0.0
     assert n.generators_t.q.at["now", "dead"] == 0.0
     assert len(log) == 1
-    assert f"{number} island(s) have no active source" in log[0]
+    assert f"{number} island(s) have no active generator" in log[0]
     assert "(bus i" in log[0]
     assert ("..." in log[0]) == (number > 5)
     run_pf(n)  # without a phase callback too
     _assert_inputs(n, before)
 
 
-UNSERVED = {
+TO_SERVE = {
     "Load": {"bus": "i", "p_set": 5.0},
-    "StorageUnit": {"bus": "i", "p_nom": 5.0},
-    "Store": {"bus": "i", "e_nom": 5.0},
-    "Link": {"bus0": "a", "bus1": "b", "bus2": "i", "p_nom": 5.0},
+    "StorageUnit": {"bus": "i", "p_nom": 5.0, "p_set": -5.0},
+    "Store": {"bus": "i", "e_nom": 5.0, "p_set": -5.0},
+    "Link": {"bus0": "i", "bus1": "a", "p_nom": 5.0, "p_set": 5.0},
 }
 
 
-@pytest.mark.parametrize("cls", UNSERVED)
-def test_an_island_to_serve_without_a_source_is_refused_by_name(cls):
+@pytest.mark.parametrize("cls", TO_SERVE)
+def test_an_island_only_a_dead_unit_could_serve_is_refused_by_name(cls):
     n = _pf_case()
     _add_dead_island(n)
-    n.add(cls, "part", **UNSERVED[cls])
+    n.add(cls, "part", **TO_SERVE[cls])
     before = _inputs(n)
     with pytest.raises(ValueError, match="switched off") as refused:
         run_pf(n)
     for word in (
         "'dead'",
         "island of bus 'i'",
-        f"{cls} 'part'.",
+        f"{cls} 'part' would need up to 5.",
         "Switch a generator on",
     ):
         assert word in str(refused.value)
     _assert_inputs(n, before)
-    n.add("Load", "second", bus="j", p_set=1.0)
-    with pytest.raises(ValueError, match="and 1 more"):
-        run_pf(n)
-    # Switching the parts off is one of the two ways out the message names.
+    # Switching the part off is one of the two ways out the message names.
     n.c[cls].static.loc["part", "active"] = False
-    n.loads.loc["second", "active"] = False
     run_pf(n)
+
+
+def test_the_refusal_counts_neither_old_results_nor_the_seed():
+    n = _pf_case()
+    n.add("Bus", ["i", "lv"], v_nom=[110.0, 20.0])
+    n.add("Transformer", "t", bus0="b", bus1="lv", x=0.1, s_nom=50.0, phase_shift=30.0)
+    n.add("Generator", "dead", bus="i", active=False)
+    n.add("Load", "part", bus="i", p_set=5.0)
+    n.generators_t.p["dead"] = 40.0
+    n.generators_t.q["dead"] = 40.0
+    with pytest.raises(ValueError, match="need up to 5 MW and 0 Mvar"):
+        run_pf(n)
+    n.loads.loc["part", "p_set"] = 0.0
+    for old in (40.0, np.nan):
+        n.generators_t.p["dead"] = old
+        n.generators_t.q["dead"] = old
+        assert run_pf(n)[1] == ["t"]
+        assert n.generators_t.p.at["now", "dead"] == 0.0
+
+
+def test_an_island_that_needs_only_reactive_power_is_refused_too():
+    n = _pf_case()
+    n.add("Bus", "i", v_nom=110.0)
+    n.add("Generator", "dead", bus="i", active=False)
+    n.add("Load", ["l1", "l2", "l3", "l4"], bus="i", q_set=0.5)
+    with pytest.raises(ValueError, match=r"'l3'\.\.\. would .* 0 MW and 2 Mvar"):
+        run_pf(n)
+
+
+@pytest.mark.parametrize("load", [0.0, 6.0])
+def test_a_heat_bus_a_link_feeds_needs_no_generator(load):
+    """A switched-off boiler is PyPSA's slack there, but gives nothing."""
+    n = _pf_case()
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Generator", "boiler", bus="heat", p_nom=9.0, active=False)
+    n.add("Load", "heat load", bus="heat", p_set=load)
+    n.add("Link", "hp", bus0="a", bus1="heat", efficiency=3.0, p_set=load / 3.0)
+    log: list[str] = []
+    result, _ = run_pf(n, log.append)
+    assert bool(result["converged"].all().all())
+    _assert_v_at_b(n, _v_at_b())
+    assert n.links_t.p1.at["now", "hp"] == pytest.approx(-load)
+    assert n.generators_t.p.at["now", "boiler"] == 0.0
+    assert "no active generator" in log[0] and "heat" in log[0]
 
 
 @pytest.mark.parametrize("seeded", [False, True])

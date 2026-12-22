@@ -6,25 +6,33 @@ issues 01 and 02):
 - without an investment period, ``determine_network_topology`` leaves a
   switched-off line or transformer in its sub-network, so a loop through it
   gets a Kirchhoff constraint over a flow that has no variable: the solve is
-  infeasible, or "optimal" with wrong flows. ``install`` corrects that for every
-  network in the process, copies included.
+  infeasible, or "optimal" with wrong flows. It also takes a switched-off
+  generator as the slack and turns the user's own Slack into PV. ``install``
+  corrects both for every network in the process, copies included.
 - ``pf`` and ``lpf`` read the admittance of every shunt, the ``control`` of
   every generator and the ``p_set`` of every link. ``without_inactive`` hides
   the switched-off ones for one call.
 
-The canary in ``tests/test_inactive_parts.py`` fails once PyPSA fixes the first.
+The canary in ``tests/test_inactive_parts.py`` fails once PyPSA fixes the loops.
 """
 
 from __future__ import annotations
 
 import functools
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+import numpy as np
 import pandas as pd
 import pypsa
+from pypsa.common import as_index
 from pypsa.network.power_flow import find_cycles
 from scipy.sparse import csgraph
+
+#: Least output (MW, Mvar) of a switched-off slack unit that counts as serving
+#: something: a balanced island leaves it the solver's and the flow's rounding.
+SOURCELESS_TOL = 1e-3
 
 
 def install() -> None:
@@ -35,127 +43,201 @@ def install() -> None:
     live-parse sandbox child must never load PyPSA.
     """
     original = pypsa.Network.determine_network_topology
-    if hasattr(original, "__wrapped__"):
+    if getattr(original, "hides_inactive_parts", False):
         return
 
     @functools.wraps(original)
     def determine_network_topology(
         self, investment_period=None, skip_isolated_buses=False
     ):
-        result = original(self, investment_period, skip_isolated_buses)
-        if investment_period is not None:
-            return result  # PyPSA drops the inactive branches itself
-        dead = False
-        for name in self.passive_branch_components:
-            c = self.c[name]
-            off = c.static.index.get_level_values("name").isin(c.inactive_assets)
-            if off.any():
-                # The column's default. PyPSA writes NaN with a period, which
-                # would leave a mixed text and number column to save.
-                c.static.loc[off, "sub_network"] = ""
-                dead = True
-        if dead:
-            for sub_network in self.c.sub_networks.static.obj:
-                find_cycles(sub_network)
-                sub_network.find_bus_controls()
+        with _active_controls(self, investment_period) as (_, promoted):
+            result = original(self, investment_period, skip_isolated_buses)
+            # With a period PyPSA drops the inactive branches itself.
+            if investment_period is None and _drop_inactive_branches(self):
+                for sub_network in self.c.sub_networks.static.obj:
+                    find_cycles(sub_network)
+                    sub_network.find_bus_controls()
+        # As PyPSA leaves it when it picks a slack itself.
+        self.c.generators.static.loc[promoted, "control"] = "Slack"
         return result
 
+    determine_network_topology.hides_inactive_parts = True
     pypsa.Network.determine_network_topology = determine_network_topology
 
 
-def _islands(n) -> pd.Series:
+def _drop_inactive_branches(n) -> bool:
+    """Take the inactive passive branches out of their sub-networks."""
+    dropped = False
+    for name in n.passive_branch_components:
+        c = n.c[name]
+        inactive = c.static.index.get_level_values("name").isin(c.inactive_assets)
+        if inactive.any():
+            # The column's default. PyPSA writes NaN with a period, which
+            # would leave a mixed text and number column to save.
+            c.static.loc[inactive, "sub_network"] = ""
+            dropped = True
+    return dropped
+
+
+def _inactive(n, name: str) -> pd.Index:
+    static = n.c[name].static
+    return static.index[~static["active"].astype(bool)]
+
+
+def _islands(n, investment_period=None) -> pd.Series:
     """Island number per bus over the active lines and transformers."""
     adjacency = n.adjacency_matrix(
-        branch_components=n.passive_branch_components, return_dataframe=True
+        branch_components=n.passive_branch_components,
+        investment_period=investment_period,
+        return_dataframe=True,
     )
     _, labels = csgraph.connected_components(adjacency.values, directed=False)
     return pd.Series(labels, adjacency.index)
 
 
-def _unserved(n, buses: pd.Index) -> list[str]:
+@contextmanager
+def _overridden(n, changes) -> Iterator[None]:
+    """Set each ``(component, rows, columns, value)`` and put the old values back."""
+    undo = []
+    try:
+        for name, rows, columns, value in changes:
+            if len(rows):
+                static = n.c[name].static
+                undo.append((name, rows, columns, static.loc[rows, columns].copy()))
+                static.loc[rows, columns] = value
+        yield
+    finally:
+        for name, rows, columns, before in reversed(undo):
+            n.c[name].static.loc[rows, columns] = before
+
+
+@contextmanager
+def _active_controls(n, investment_period=None) -> Iterator[tuple[list, list]]:
+    """Let PyPSA read ``control`` from the active generators only.
+
+    It takes the first generator of an island without a Slack, active or not.
+    So the inactive ones become PQ, and an island without an active Slack gets
+    its first active generator as Slack, for the call.
+
+    Yields the buses of each island whose generators are all inactive (PyPSA
+    still needs one there as the slack), and the generators it made Slack.
+
+    A storage unit's ``control`` needs nothing: PyPSA never reads it.
+    """
+    inactive = _inactive(n, "Generator")
+    promoted, sourceless = [], []
+    if len(inactive):
+        generators = n.c.generators.static
+        island = _islands(n, investment_period)
+        for number, group in generators.groupby(generators["bus"].map(island)):
+            active = group[group["active"].astype(bool)]
+            if active.empty:
+                sourceless.append(island.index[island == number])
+            elif not (active["control"] == "Slack").any():
+                promoted.append(active.index[0])
+    changes = [
+        ("Generator", inactive, ["control"], "PQ"),
+        ("Generator", promoted, ["control"], "Slack"),
+    ]
+    with _overridden(n, changes):
+        yield sourceless, promoted
+
+
+def _to_serve(n, buses: pd.Index) -> list[str]:
     """Active loads, storage units, stores and links on ``buses``."""
     found = []
     for name in ("Load", "StorageUnit", "Store", "Link"):
         static = n.c[name].static
-        ports = [col for col in static.columns if col.startswith("bus")]
+        ports = [col for col in static.columns if re.fullmatch(r"bus\d*", col)]
         on = static[ports].isin(buses).any(axis=1) & static["active"].astype(bool)
         found += [f"{name} '{part}'" for part in static.index[on]]
     return found
 
 
+def zero_inactive_output(n, snapshots=None) -> None:
+    """Set p and q of the inactive generators to 0 in ``snapshots``.
+
+    PyPSA adds the slack's share to what is there and resets only the active
+    ones, so an old value, or that of a seeding ``lpf()``, would add up.
+    """
+    sns = as_index(n, snapshots, "snapshots")
+    for attr in ("p", "q"):
+        out = n.c.generators.dynamic[attr]
+        out.loc[sns, out.columns.intersection(_inactive(n, "Generator"))] = 0.0
+
+
+def _converged(n, buses: pd.Index, pf_result) -> pd.Series | None:
+    """Whether the island converged, per snapshot; None when that is unreadable."""
+    try:
+        flags = pf_result["converged"][n.buses.at[buses[0], "sub_network"]]
+    except (KeyError, TypeError):
+        return None
+    if not all(isinstance(ok, bool | np.bool_) for ok in flags):
+        return None
+    return flags.astype(bool)
+
+
+def refuse_unserved(n, sourceless: list[pd.Index], pf_result, x_tol=0.0) -> None:
+    """Raise a ``ValueError`` when an island needed its switched-off slack unit.
+
+    ``sourceless`` comes from ``without_inactive`` and ``pf_result`` from the
+    ``n.pf`` made inside it. An island with nothing to serve passes: its line
+    charging or shunt is not energised. So does one a link or a storage unit
+    balances. Only converged snapshots count. A convergence flag or an output
+    that cannot be read is refused, never taken as balanced.
+    """
+    generators = n.c.generators
+    for buses in sourceless:
+        to_serve = _to_serve(n, buses)
+        if not to_serve:
+            continue
+        units = generators.static.index[generators.static["bus"].isin(buses)]
+        needs = {"MW": np.nan, "Mvar": np.nan}
+        flags = _converged(n, buses, pf_result)
+        if flags is not None:
+            for attr, unit in (("p", "MW"), ("q", "Mvar")):
+                out = generators.dynamic[attr].reindex(columns=units)
+                out = out.loc[flags.index[flags]].abs().to_numpy()
+                needs[unit] = out.max(initial=0.0)
+        limit = max(SOURCELESS_TOL, x_tol)
+        if all(need <= limit for need in needs.values()):
+            continue
+        figures = " and ".join(
+            f"{need:.3g} {unit}" if np.isfinite(need) else f"an unknown {unit}"
+            for unit, need in needs.items()
+        )
+        raise ValueError(
+            f"Generator '{units[0]}' and every other generator on the island of bus "
+            f"'{buses[0]}' are switched off, but {', '.join(to_serve[:3])}"
+            f"{'...' if len(to_serve) > 3 else ''} would need up to {figures} from "
+            "them. Switch a generator on there, or switch those parts off."
+        )
+
+
 @contextmanager
-def without_inactive(n) -> Iterator[list[str]]:
+def without_inactive(n, snapshots=None) -> Iterator[list[pd.Index]]:
     """Run ``n.lpf`` or ``n.pf`` as if the switched-off parts were removed.
 
-    Inactive shunts get g = b = 0, inactive links p_set = 0 and inactive
-    generators control PQ. PyPSA takes the first generator of an island without
-    a Slack, on or off, so such an island gets its first active one as Slack.
-    A storage unit's ``control`` needs nothing: PyPSA never reads it.
+    Inactive shunts get g = b = 0, inactive links p_set = 0, and
+    ``_active_controls`` keeps inactive generators from holding a voltage. The
+    changed inputs are restored on exit, also when the call raises.
 
-    Yields the first bus of each island whose generators are all off and that
-    has nothing to serve: PyPSA needs a generator there, so a switched-off one
-    stays the slack, and its p and q are set to 0 after the call. An island
-    whose generators are all off and that does have something to serve is
-    refused with a ``ValueError``.
-
-    The changed inputs are restored on exit, also when the call raises.
+    Yields the buses of each island whose generators are all switched off, for
+    ``refuse_unserved``. p and q of every inactive generator are 0 afterwards.
     """
-    undo: list = []
-
-    def put(name: str, index, columns: list[str], value) -> None:
-        if len(index):
-            static = n.c[name].static
-            undo.append((name, index, columns, static.loc[index, columns].copy()))
-            static.loc[index, columns] = value
-
-    def off(name: str) -> pd.Index:
-        static = n.c[name].static
-        return static.index[~static["active"].astype(bool)]
-
-    # Before any input changes: a refusal leaves the network as it was.
-    dead_generators = off("Generator")
-    generators = n.c.generators.static
-    promoted: list[str] = []
-    sourceless: list[str] = []
-    if len(dead_generators):
-        island = _islands(n)
-        for number, group in generators.groupby(generators["bus"].map(island)):
-            active = group[group["active"].astype(bool)]
-            if active.empty:
-                buses = island.index[island == number]
-                unserved = _unserved(n, buses)
-                if unserved:
-                    raise ValueError(
-                        f"Generator '{group.index[0]}' and every other generator on "
-                        f"the island of bus '{buses[0]}' are switched off, so nothing "
-                        f"can supply {unserved[0]}"
-                        + (
-                            f" and {len(unserved) - 1} more"
-                            if len(unserved) > 1
-                            else ""
-                        )
-                        + ". Switch a generator on there, or switch those parts off."
-                    )
-                sourceless.append(str(buses[0]))
-            elif not (active["control"] == "Slack").any():
-                promoted.append(active.index[0])
-
-    links_p_set = n.c.links.dynamic["p_set"]
-    dead_series = links_p_set.columns.intersection(off("Link"))
-    try:
-        put("ShuntImpedance", off("ShuntImpedance"), ["g", "b"], 0.0)
-        put("Link", off("Link"), ["p_set"], 0.0)
-        if len(dead_series):
-            n.c.links.dynamic["p_set"] = links_p_set.assign(
-                **dict.fromkeys(dead_series, 0.0)
-            )
-        put("Generator", dead_generators, ["control"], "PQ")
-        put("Generator", pd.Index(promoted), ["control"], "Slack")
-        yield sourceless
-        for attr in ("p", "q"):
-            out = n.c.generators.dynamic[attr]
-            out[out.columns.intersection(dead_generators)] = 0.0
-    finally:
-        n.c.links.dynamic["p_set"] = links_p_set
-        for name, index, columns, before in reversed(undo):
-            n.c[name].static.loc[index, columns] = before
+    links = n.c.links.dynamic
+    p_set = links["p_set"]
+    hidden = p_set.copy()
+    hidden[hidden.columns.intersection(_inactive(n, "Link"))] = 0.0
+    changes = [
+        ("ShuntImpedance", _inactive(n, "ShuntImpedance"), ["g", "b"], 0.0),
+        ("Link", _inactive(n, "Link"), ["p_set"], 0.0),
+    ]
+    with _active_controls(n) as (sourceless, _), _overridden(n, changes):
+        zero_inactive_output(n, snapshots)
+        links["p_set"] = hidden
+        try:
+            yield sourceless
+        finally:
+            links["p_set"] = p_set
+        zero_inactive_output(n, snapshots)

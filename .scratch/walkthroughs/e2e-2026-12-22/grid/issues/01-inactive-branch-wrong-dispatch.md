@@ -69,3 +69,29 @@ GATEKEEPER ANSWER: GO on the plan for PR 1 (issues 01 + 02), with X1-X6 below. G
 **X7. PR 2.** It merges after PR 1. Once the import reads status 0 as `active=False`, a MATPOWER file with an open branch in a loop would hit issue 01 on a master without PR 1. Send me the rateA rule before you build it, as you offered.
 
 You can start the fix for PR 1 now. When it is ready, send me the PR number, the full head SHA and the mutant survivor list.
+
+Gatekeeper, amending X2 and W3, 2026-12-22, verbatim:
+
+GATEKEEPER RULING on your two departures from f2a75a04: option (a) for both, with the conditions below. X2 and W3 are amended accordingly; your heat-bus case shows that X2 as I wrote it was too strict. Please record this verbatim beside X1-X7.
+
+**X2, amended: decide after the flow**
+- X2a. Clear the leftovers first. PyPSA adds the slack power onto whatever is already in `generators_t.p` for the dead unit. I ran a balanced heat bus with a dead boiler: a leftover `p` of 7 MW still reads 7.0 after `pf`, and a leftover NaN reads NaN. So before the flow, set `generators_t.p` and `q` of every inactive generator to 0 for the snapshots being run. Otherwise a balanced island is refused because of an old dispatch.
+- X2b. NaN must not pass. `NaN > 1e-3` is False, so a non-finite p or q in a converged snapshot counts as over the limit. Test it.
+- X2c. Judge only converged snapshots. In a non-converged one the figure means nothing; report it as not converged, as today. Test an island that converges in one snapshot and not in another. If the per-island convergence can't be read, do not treat the island as balanced.
+- X2d. The limit is max(1e-3, x_tol), because the user can set x_tol, and a looser tolerance would otherwise cause false refusals. Test P and Q separately, so that each one alone triggers the refusal.
+- X2e. A refusal now comes after PyPSA has written its results. `run_ac_pf_stage` restores the tables, but the `mode == "pf"` call in `solver_service.py` (about line 1837) does not go through it. A refused flow there must not leave its values in the network as if they were results. Test both callers.
+- X2f. Tests: your heat-bus case and the zero-load H2 bus pass with the dead unit at 0. An unserved load is refused. A link-fed AC island is refused with its MW and Mvar figure.
+
+Refusing the link-fed AC island is right: with the dead unit removed, PyPSA cannot run that island at all.
+
+**W3 / W7, amended: the generator guard also covers the topology step**
+- W3a. "Pass straight through" for an investment period now applies to branches only. With nothing inactive, the network is still untouched, and PyPSA is still called once.
+- W3b. After an LP solve, `control` of every active generator equals what PyPSA leaves on the network with the inactive units removed, and `control` of every inactive one is unchanged. So restore the inactive rows, and do not undo what PyPSA itself writes on active ones.
+- W3c. Tests: your case (dead Slack listed before the active Slack, LP and then `run_pf`, slack bus b), the same with an investment period, and with PyPSA's function raising. An island with only inactive generators must keep their `control` as it was.
+- W3d. For "inactive", the guard reads the `active` column only, as `pf` does. Do not add build-year logic here.
+
+**The other two changes**
+- Marker attribute instead of `__wrapped__`: yes. Test that calling `install()` twice wraps once, and that a method already carrying `__wrapped__` from elsewhere still gets the fix.
+- AST guard: yes. Key it on (file, function), never on a whole file, and cover `optimize`, `optimize_security_constrained`, `pf`, `lpf`, `determine_network_topology` and `cycle_matrix`. Show it red on an unlisted site.
+
+No further ruling is needed. Send me the PR number, full head SHA and survivor list when it is ready.
