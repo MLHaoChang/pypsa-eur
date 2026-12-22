@@ -336,7 +336,7 @@ GK finance (3) settled: A merges without B; the birth mark and the Excel fix bel
 
 `table/run_affected.py` and `copyspy.py` need their paths set by hand; `measure_notes.py` is `measure_template.py` with ISLAND_H, CELLS and RE.
 
-Reviewers now: GK A2 (14) session_01G7qCukHXsgV2UEkGxhWdJd (conditions unchanged), GK finance (3), GK GridSpine (11) session_01G7qCumvtCyjPtUgEFCyGuu for the workbook, UX (67), second pass (16).
+Reviewers now: GK A2 (14) session_01G7qCukHXsgV2UEkGxhWdJd (conditions unchanged), GK finance (3), GK GridSpine (12) session_01G7qCujzn3gxLA6b6KvCYQb for the workbook, UX (67), second pass (16).
 
 ### Messages that arrived after the fourth hand-off, 22 December
 
