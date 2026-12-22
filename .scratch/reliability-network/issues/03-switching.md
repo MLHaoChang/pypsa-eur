@@ -10,7 +10,25 @@ Waits for: issue 02 (P3), the switch data ("Switches in the electrical model")
 
 Owner rules: SWITCHING-1 and SWITCHING-2, in `../../integrated-design/handoff.md`. This file holds the agreed conditions, numbered on from issue 02. It replaces every earlier text of 16 to 26 and N15 to N17. Agreed by GK GridSpine (6) and GK A2 (7) on 22 December 2026.
 
-Two times that must not share a name: **switching time** is how long a manual switch takes to act; **test interval** is the time between two tests of a switch.
+Two times that must not share a name: **switching time** runs from the fault until supply is back; **test interval** is the time between two tests of a switch.
+
+## Proposed change after SWITCHING-3, waiting for both gatekeepers
+
+Owner, 22 December 2026: for load without a UPS, or a battery that takes over without a gap, the time of a remote switch counts as an outage too. Where the proposal differs from the agreed text below, it replaces that text once both have agreed.
+
+**22, new.** Switching time runs from the fault until supply is back, for remote and manual switches alike, judged per load.
+
+- *Bridged load:* a UPS, or a battery that takes over without a gap, at that bus has power and energy for the whole time. No interruption. A battery that takes over with a gap does not bridge; its gap is the interruption.
+- *Unbridged load* that is dead or cut before switching: interrupted for the switching time. It counts in hours and energy, and as one event, if the time is longer than the load's **ride-through limit**. The limit is a field per load with a sourced default (computer load: ITI curve, 20 ms), marked assumed and changeable. A load without a default: every interruption counts, and the result says so.
+- *Restart time* of the load after supply is back: an optional field. Left out, it is not counted, and the result says so.
+- *Short and long interruptions* are shown apart, never only as a sum. The boundary is a labelled, changeable setting (proposal: 3 minutes, EN 50160).
+- Manual steps in a row add up; in parallel, the longest counts.
+
+**23, new.** Hours = outage rate x switching time, not `P_b` alone, for both kinds of switch. Events = outage rate. Unit outages that trigger a switch too. A time shorter than a step is never rounded up to the step or down to 0.
+
+**N15 and N16, new.** They apply to both kinds of switch, for unbridged load. The text stays, with T_sw in hours from either field. The test "a manual switch gives the remote switch's result as its minutes go to 0" becomes: "a manual and a remote switch with the same time give the same result; with T_sw to 0 the hours go to 0 and the events do not, until T_sw reaches the ride-through limit."
+
+**26, more tests.** 0.1 s at 1 outage a year gives 0.1/3600 h/yr and 1 event; a time just under and just over the ride-through limit; a battery with and without a gap; restart time left out and entered.
 
 ## Conditions of GK GridSpine
 

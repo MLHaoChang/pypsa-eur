@@ -31,6 +31,7 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 - **ACCURACY-FIRST-1:** a simplification needs missing data or a measured run time above the limit. The spec carries a table of all of them. The final run uses a full year and AC load flow.
 - **RUNTIME-24H-1:** up to 24 h for the whole chain. A long run is its own job, resumes after a restart and never changes a result by a time limit. A quick estimate is offered and labelled as one.
 - **SWITCHING-1 and SWITCHING-2:** switches that exist in the electrical model count in the base figure, within interlocks and fault level. A remote switch that works causes no outage (its time is shown, not counted); a manual one interrupts for its minutes unless a UPS or battery bridges it; a failed one gives no relief. Shifting output between running units is shown separately. The campus file has no such switches today.
+- **SWITCHING-3** changes that for load without a UPS or a battery that takes over without a gap: there the time of a remote switch counts too, as hours, energy and one event, above the load's ride-through limit. Short and long interruptions are shown apart.
 - **BASELINE-1:** "without upgrades" means as first dimensioned: what the site has, plus what it needs to serve the load when nothing fails. "Exactly as it is today" and "bare site" stay selectable.
 - **ALL-TEMPLATES-1:** every site type gets the whole chain, not only the data centre. See the next section.
 - **GENERIC-1:** the engine takes facts, never a template name. Package G, inventory and split in `generic.md`.
@@ -72,7 +73,7 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 | P3 | Judge one outage state by load flow, and the smallest cut (network plan S2, S3) | **`gridspine/static/outage_state.py`** | - | GK GridSpine |
 | P3b | Switching in the outage state: every allowed position, before and after | `gridspine/static/outage_state.py` | P3, **switch data** | GK GridSpine |
 | P4 | Load flow of outage states in the reliability figure (network plan S4) | **`adequacy/network_states.py`** | P2, P3, GS 02; P3b for sites with switches | GK A |
-| P5 | Offered units: size, cost per purchase year, failure rate, common-cause share, fade, each with source | **`integrated_design/candidates.py`**, defaults pack, campus library, `bop.py` rows | P0 | GK A, finance |
+| P5 | Offered units: size, cost per purchase year, failure rate, common-cause share, fade, each with source | **`integrated_design/candidates.py`**, defaults pack, campus library, `bop.py` rows | P0, G4 | GK A, finance |
 | P6 | Joint search, curve and knee, value of each asset and goal, blocking goal and nearest reachable value | **`integrated_design/search.py`**, **`solver/unit_choice.py`** | P2, P5; P4 for the certified figure | GK A |
 | P7 | Compliance on the final design with its control strategy; failed check to limit or remedy | **`integrated_design/compliance.py`**, `control_strategy.py`, `campus_island_cuts.py` | P0, GS 02, 03, 17 | GK GridSpine |
 | P8 | Chain for every template; background job; the "validated" rule | `study_chain/*`, `run_profiles.py` | P0, G3, #3059 merged | GK B |
