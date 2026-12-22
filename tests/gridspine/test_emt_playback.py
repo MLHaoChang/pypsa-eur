@@ -339,6 +339,7 @@ def test_no_load_in_service_is_listed_and_its_total_left_empty():
         ({"focus_s": (-0.5, 1.0)}, "focus_s"),
         ({"focus_s": (0.0, 2.5)}, "focus_s"),
         ({"focus_s": (0.0,)}, "focus_s"),
+        ({"focus_s": (False, 1.0)}, "focus_s"),
         ({"focus_s": (0.0, 1.0, 1.5)}, "focus_s"),
         ({"focus_s": {0.5: 1, 1.5: 1}}, "focus_s"),
         ({"focus_s": (0.0, float("inf"))}, "focus_s"),
