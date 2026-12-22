@@ -114,6 +114,28 @@ def test_no_sum_of_energy_hours_or_money_without_a_solved_hour():
     assert sums([True] * 3, None, None) == [None] * 3
 
 
+@pytest.mark.parametrize(
+    "cls, source, noted",
+    [
+        ("Bus", "lopf", True),  # its voltages come from the flow under either source
+        ("Bus", "ac_pf", True),
+        ("Link", "lopf", False),  # it has no figure of the flow
+        ("Link", "ac_pf", True),
+    ],
+)
+def test_the_note_is_on_the_cards_that_show_the_flow(cls, source, noted):
+    from services.asset_results.service import _hours_note
+
+    n = _two_buses([60, 60], 2)
+    state = {
+        "ac_pf_results": {},
+        "ac_pf_convergence_list": [{"ok": True}, {"ok": False}],
+    }
+    notes = _hours_note(n, cls, source, state)
+    assert ["1 of 2" in t for t in notes] == [True] * noted
+    assert _hours_note(n, cls, source, state | {"ac_pf_results": None}) == []
+
+
 def test_a_flow_that_solved_every_hour_says_nothing(client, site):
     _solved_in(client, _two_buses([60, 60], 2), "allok", site)
     client.post("/api/simulation/run_ac_pf")
