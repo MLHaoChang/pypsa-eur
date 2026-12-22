@@ -561,7 +561,7 @@ def _payload(ctx, doc, host, parsed, allow, key) -> dict:
     kept = [v for v in parsed.values if (v.item_id, v.period) in pairs]
     when = _fetched_at(doc)
     fetched_at = when[0] if when else None
-    held = (_hold(ctx, doc, host, kept, when, parsed.meta.format))
+    held = when is not None and _hold(ctx, doc, host, kept, when, parsed.meta.format)
     values = [
         {
             "page": i + 1 if held and i < values_store.MAX_VALUES else None,
