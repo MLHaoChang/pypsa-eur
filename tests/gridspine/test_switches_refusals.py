@@ -237,8 +237,14 @@ def test_a_listed_reader_of_units_never_touches_the_net():
             assert "campus.net" not in ast.unparse(f), f.name
 
 
-#: Private, used in another module, and only a look-up of one tagged value of the file.
-LOOK_UPS = {("handoff/campus_bundle.py", "_source"), ("static/island_sc.py", "_param")}
+#: Private and used in another module: the look-ups of one tagged value of the
+#: file, and the island net, whose only borrower ``units_from_campus`` refuses.
+BORROWED = {
+    ("handoff/campus_bundle.py", "_source"),
+    ("static/island_flow.py", "_build"),
+    ("static/island_sc.py", "_param"),
+    ("static/island_sc_seq.py", "_p"),
+}
 
 
 def test_a_private_function_with_a_campus_is_used_in_its_own_module_only():
@@ -254,7 +260,7 @@ def test_a_private_function_with_a_campus_is_used_in_its_own_module_only():
                 "gridspine"
             ):
                 source = n.module.removeprefix("gridspine.").replace(".", "/") + ".py"
-                borrowed = {(source, a.name) for a in n.names} & private - LOOK_UPS
+                borrowed = {(source, a.name) for a in n.names} & private - BORROWED
                 assert not borrowed, f"{here} borrows {borrowed}"
 
 

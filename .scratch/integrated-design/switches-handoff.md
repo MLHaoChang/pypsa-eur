@@ -4,7 +4,7 @@
 # Hand-off: switches in the campus model
 
 Status: ready-for-agent
-Updated 22 December 2026 by session_01G7qCuj5yK3djonk4wvwsQR. Written 22 December 2026 by session_01G7qCun18h4Cm3oHGN9P9ER at its context limit. Plan and conditions S1 to S10: `switches.md` beside this file.
+Updated 22 December 2026 by session_01G7qCuin8GtGXhoRscd86Hg. Written 22 December 2026 by session_01G7qCun18h4Cm3oHGN9P9ER at its context limit. Plan and conditions S1 to S10: `switches.md` beside this file.
 
 ## Slice 1: PR #3094, `claude/campus-switches`, head c512bdcc09591a35bb91332c431f7bb0aba9ccae
 
@@ -37,17 +37,13 @@ For 2b:
 - `pandapower.topology.unsupplied_buses(net)` is a candidate for dead buses from the topology (S5); not tried.
 - `campus_compliance._voltage` passes a bus with voltage NaN, and a NaN that comes first hides a later 0.5 pu. Reproduced on master 05ac647b only with both transformers taken out by hand: I found no campus that reaches it today.
 
-## State on 22 December, 15:12 (CET), for the next session
+## State on 22 December, 15:55 (CET), for the next session
 
-- **#3094** (slice 1) @c512bdcc: in batch 6, nothing to do.
-- **#3100** (slice 2a) @06090a5da69d8718dc77ba6a6cedeeb926e2bc3e: GK OK, UX OK and SECURITY OK on that head. Open: second pass (18), session_01G7qCuo2Nt1LAKgWndJ6jns; #3100 is third on its list. CI had just started. Then `ready for batch <full sha>` to Merge lead (6), session_01G7qCukWLJoRyh4nHLDzqTs.
-- **#3105** @28cde6680b37d1d6b386ade76d844c486a49b2c9: **GK NOT OK** from GK GridSpine (11), session_01G7qCumvtCyjPtUgEFCyGuu; full text on the PR. The path is right, but the connection capacity as base lets a case pass falsely (a 60 MW plant at a 100 MW connection). Nothing of this is started:
-  1. The capacity is the rated power only when the campus has no load, no `tie_normally_open`, and a capacity not above the summed `p_mw` of generating units and batteries. Otherwise no rated power, the checks stay "unknown".
-  2. The reason names the cause and what to do; ask UX for the words.
-  3. The source of the entry is carried, so an assumed capacity reads as assumed.
-  4. A test for each and for the droop case; a literal in the backend test that compares with `run_ratings` itself; release note, function text and PR body corrected.
-  Then second pass and UX. Security is not needed.
-- Small fixes (5), session_01G7qCunhfVJssgNSWeBDojd, fixes the uncaught errors of "Draft again" and touches `_refuse_dropping_switches` too: agree who lands first. It is also asked whether it takes issue 26; no answer yet.
+- **#3094** (slice 1) @c512bdcc: every OK, not merged yet.
+- **#3100** (slice 2a) @06090a5da69d8718dc77ba6a6cedeeb926e2bc3e: GK, UX, SECURITY and SECOND PASS OK on that head. Only CI is open (13 runs queued). When green, and after #3094: `ready for batch <full sha>` to Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt.
+- **#3105** @b4106c00e222f211002f88debf0d7384d09bd3c4: the four asks of GK are done and the body is new. Open: UX (68), session_01G7qCujqkKtcD8jjoJiBoJm, was asked for the words of the reason by message and has not answered; then GK (11) again, second pass (18), session_01G7qCuo2Nt1LAKgWndJ6jns, and CI. GK and the second pass were not asked yet.
+- Small fixes (5), session_01G7qCunhfVJssgNSWeBDojd, was told: it changes `_refuse_dropping_switches` in its own PR after #3100 is on master, and it takes issue 26.
+- The `Session:` lines of the three PRs name session_01G7qCuin8GtGXhoRscd86Hg: put yours there.
 
 ## Slice 2b: `claude/campus-switches-2b`, on top of 06090a5d, no PR yet
 
@@ -76,7 +72,28 @@ From (11), where it is sharper than the list: "no supply" is its own state and i
 
 "Any other voltage NaN is a fail" can change a campus without switches. The S10 table must show that no shipped template changes; if one does, report it before going on. If switch loading becomes its own PR, 2b says "not evaluated" for every closed switch until then.
 
-Written (the code came before the tests, so none was seen failing first), with tests in `tests/gridspine/test_switches_flow.py`: point 4, point 7, the NaN rule and the buses without supply in the tap search (`joined`, `dead_buses` in `static/switches.py`). Not started: 2, 3 in `campus_flow`, `campus_reactive` and `campus_compliance`, 5, 6, the S10 table, mutation checks, the release note.
+**Written, with tests** (points 1 to 7 and the eight conditions; most code came before its tests, so few were seen failing first):
+
+- `no_supply`, `switch_flow` and `rated_currents` in `static/switches.py`; `HourFlow.no_supply`, `.not_supplied` and `.switch`; `ReactiveResult.no_supply`; a column `not_judged` in both sizing tables, only with switches.
+- `campus_compliance(supply=Supply(cases))`: nothing passes beside a cut hour, the campus voltage fails, the row `switch_loading`. `size_campus` does not hand it over yet: that is slice 3, with the save.
+- `refuse_built(campus)` first in every public function that takes a built campus and does not know switches. The lists and the table of the net functions are in `tests/gridspine/test_switches_refusals.py`.
+- Release note `claude-campus-switches-2b.md`.
+
+**Open, in this order:**
+
+1. The gridspine suite on this branch. It was started and stopped at 14 to 29 % with no failure. The files on switches pass, and the campus flow, compliance, reactive and taps tests passed before `refuse_built` went in.
+2. The backend tests of the campus service.
+3. The table per template (S10) against master. For a voltage that is NaN: does any shipped template change? If so, report it before going on.
+4. `scripts/coord/mutants.py` on `static/switches.py`, `campus_flow.py`, `campus_compliance.py`, `campus_reactive.py`, `campus_taps.py`, `schema/switches.py`, with `--base` at the head of #3100.
+5. `mp-code-review`, then the PR, stacked on #3100: about 1,620 changed lines against 2a, 1,000 of them tests. If that is too much for GK, switch loading is the part to split off.
+6. GK (11), second pass (18), UX (68) for the words of `no_supply` and the states of a switch. Security is not needed: the file format does not change.
+
+**To check with GK:**
+
+- A bus or a transformer without supply in every hour keeps its row at "unknown". One that is without supply in some hours only is not named in the row.
+- Switchgear also stops passing beside a cut hour, though its fault level does not come from the load flow.
+- An open switch is named and does not keep `switch_loading` from passing.
+- A line on dead buses has a current of NaN, not 0, so that no cable is chosen for 0 A.
 
 Seen while reading, for point 3:
 
