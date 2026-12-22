@@ -6,6 +6,7 @@ import type {
   ElccCandidate, ElccInstalled, ElccRow, McGoalVerdict, McMetrics, McRequestBody, McStatus, ElccPortfolioBlock, ElccPortfolioPeriod,
 } from '../../api/simulation'
 import { blockerMessage } from '../../utils/blockerMessage'
+import NetworkNote from '../../components/NetworkNote'
 import { NATIVE_OUTCOME_WORDS } from '../../components/activityWords'
 import { ASSUMED_GOAL_SOURCE } from '../../hooks/useReliabilityGoal'
 import { AssumedChip } from '../../components/AssumedChip'
@@ -619,6 +620,7 @@ export function McPanel() {
             </div>
           )}
 
+          <NetworkNote text={result?.network_note} testId="mc-network-note" />
           {warning && (
             <p
               className="inline-flex items-start gap-1 text-[10px] text-warn border border-warn/40 rounded px-2 py-1"

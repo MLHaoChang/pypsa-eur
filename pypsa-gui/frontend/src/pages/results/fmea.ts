@@ -6,6 +6,10 @@ import { GOAL_CARD_TITLE, GOAL_VOLL_LABEL } from '../hubDesign/cards/goalCardWor
 import { isStudySourced, STUDY_REPRICE } from './fmeaSourceWords'
 
 export interface ModesPayload {
+  /** What this result says about the site's internal network (`network_note.py`); show it, never rebuild it. */
+  network_note?: string | null
+  /** The same text for a table that shows class letters. */
+  network_note_by_class?: string | null
   per_mode: Array<Record<string, unknown>>
   // Criticality is ΔEUE × VoLL × occurrence. With no VoLL the entire ranking
   // is €0/yr, which reads as "these modes cost nothing" rather than "these

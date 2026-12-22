@@ -101,6 +101,33 @@ describe('ResultsCard headline (§5.5)', () => {
   }
 })
 
+describe('ResultsCard network line (RELIABILITY-NETWORK-1)', () => {
+  const noted = (over = {}): EhReferenceDesignReport => ({ ...REPORT, sections: { ...REPORT.sections,
+    certification: { status: 'ok', payload: {
+      network_note: 'FULL-WORDS', network_note_short: 'SHORT-WORDS', ...over } } } })
+  const showing = async (verdict: string | null, report = noted()) => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study(report))
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(
+      review({ summary: { verdict, mc_lole_h_per_year: 2, target_lole_h: 3 } }))
+    mount()
+    await verdictText()
+    return screen.queryByTestId('hub-results-network-note')
+  }
+  it.each(['pass', 'fail', 'inconclusive'])('%s: one line, the full text in Details', async verdict => {
+    const line = await showing(verdict)
+    expect(line?.querySelector('p')?.textContent).toBe('SHORT-WORDS')
+    const details = line?.querySelector('details')
+    expect(details?.open).toBe(false)
+    expect(details?.textContent).toBe('DetailsFULL-WORDS')
+    expect(screen.getAllByText('SHORT-WORDS')).toHaveLength(1)
+  })
+  it('no verdict, or a backend without the text: no line', async () => {
+    expect(await showing(null)).toBeNull()
+    cleanup()
+    expect(await showing('pass', noted({ network_note_short: undefined }))).toBeNull()
+  })
+})
+
 // P24-FE gate B1: `cost_at_target_eur` is the cost of the planned design at
 // the pack's energy target, without shortfall costs — never the cost of
 // meeting the user's reliability goal.

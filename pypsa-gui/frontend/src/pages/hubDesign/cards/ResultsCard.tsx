@@ -191,6 +191,7 @@ export function ResultsCard() {
   const stale = review?.stale === true && study?.edited_since_study !== true && !earlierSolve
   // Null or missing means the server could not compare (GK B F1): only a strict `false` reads as current.
   const freshnessUnknown = study?.edited_since_study !== true && study?.edited_since_study !== false && !stale
+  const cert = report ? certificationPayload(report) : null
   const reliability = {
     hasResults: studyHasResults(study), running,
     lole: summary.mc_lole_h_per_year ?? report?.mc_lole_h ?? null,
@@ -201,7 +202,7 @@ export function ResultsCard() {
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
-    belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,
+    belowFloor: cert?.below_floor === true,
   } as const
 
   if (!studyHasResults(study)) {
@@ -285,6 +286,15 @@ export function ResultsCard() {
             <p data-testid="hub-results-verdict" className="text-[14px] font-semibold text-text">
               {headline(review, report)}
             </p>
+            {reliability.verdict && cert?.network_note_short && (
+              <div data-testid="hub-results-network-note">
+                <p className="text-[12px] text-muted">{cert.network_note_short}</p>
+                <details className="text-[12px] text-muted">
+                  <summary className="cursor-pointer select-none">Details</summary>
+                  <p className="mt-1">{cert.network_note}</p>
+                </details>
+              </div>
+            )}
             <WhyThisNumber figure="verdict" />
           </>)}
           <WhatWeAssumed testId="hub-results-what-we-assumed" />

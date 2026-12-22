@@ -49,6 +49,18 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('Expert FMECA table', () => {
+  it("shows the backend's network text once, above the table; Guided has no diagram and no line", async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS, { network_note: 'NETWORK-WORDS' }) as never)
+    renderIt('expert')
+    const table = await screen.findByTestId('fmeca-table')
+    const note = screen.getByTestId('fmeca-network-note')
+    expect(note.textContent).toBe('NETWORK-WORDS')
+    expect(note.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    cleanup()
+    renderIt('guided')
+    await screen.findByTestId('fmeca-guided')
+    expect(screen.queryByTestId('fmeca-network-note')).toBeNull()
+  })
   it('pins the headers in the xlsx order, with units in words', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
     renderIt('expert')

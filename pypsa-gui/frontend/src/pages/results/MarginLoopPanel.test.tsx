@@ -662,6 +662,15 @@ describe('MarginLoopPanel verdict', () => {
     expect(s).toMatch(/not applied/i)
   })
 
+  it("shows the backend's network text above the warning", async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, network_note: 'NETWORK-WORDS' })
+    await openPanel()
+    const note = await screen.findByTestId('margin-loop-network-note')
+    expect(note.textContent).toBe('NETWORK-WORDS')
+    expect(note.compareDocumentPosition(screen.getByTestId('margin-loop-warning'))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('renders the standing warning FROM THE PAYLOAD', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
       { ...MET, warning: 'REWORDED-WARNING-V9' })

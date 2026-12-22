@@ -311,6 +311,23 @@ describe('McPanel', () => {
     expect(w).toMatch(/demand response is EXCLUDED as a resource/) // clause 3
   })
 
+  it("shows the backend's network text above the warning, and no line without it", async () => {
+    const before = (a: HTMLElement, b: HTMLElement) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, result: { ...DONE.result!, network_note: 'NETWORK-WORDS' },
+    })
+    await openPanel()
+    const note = await screen.findByTestId('mc-network-note')
+    expect(note.textContent).toBe('NETWORK-WORDS')
+    expect(before(note, screen.getByTestId('mc-warning'))).toBe(true)
+    cleanup()
+    vi.mocked(resultsApi.getMc).mockResolvedValue(DONE)
+    await openPanel()
+    await screen.findByTestId('mc-warning')
+    expect(screen.queryByTestId('mc-network-note')).toBeNull()
+  })
+
   // The warning must not be a component constant: a re-worded backend
   // constant has to reach the user without a frontend edit.
   it('renders whatever warning the payload carries, not a hardcoded string', async () => {
