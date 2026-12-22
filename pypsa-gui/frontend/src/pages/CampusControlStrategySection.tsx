@@ -130,7 +130,7 @@ export default function CampusControlStrategySection(
       {prop.isError && <p className="text-[12px] text-danger" data-testid="cs-error">{errorText(prop.error)}</p>}
       {!shown && prop.isPending && <p className="text-[12px] text-muted">Loading…</p>}
       {shown?.state === 'unreadable' && (
-        <div data-testid="cs-unreadable"><ResultState state="unavailable" reason="The control strategy could not be read. Try again in a moment." /></div>
+        <div data-testid="cs-unreadable"><ResultState state="read_failed" reason="The control strategy could not be read. Try again in a moment." /></div>
       )}
       {stateLine && <p className="text-[12px] text-muted mb-1" data-testid="cs-state">{stateLine}</p>}
       {ready && data.rows.length === 0 && (

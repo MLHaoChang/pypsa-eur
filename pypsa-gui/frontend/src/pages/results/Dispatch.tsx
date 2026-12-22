@@ -40,6 +40,7 @@ import { storageCarrierKey, storageCarrierLabel } from './carrierAliases'
 import NotSolved from './NotSolved'
 import ResultState from '../../components/ResultState'
 import { withheldCell } from './sectionWords'
+import { failedReadState } from '../../components/ResultState'
 
 // The load duration curve's two series: total load, then load minus renewables.
 const LOAD_SERIES: DurationSeries = { key: 'load', name: 'Load', colour: carrierColour('load'), csv: 'load_MW' }
@@ -1243,7 +1244,7 @@ export default function Dispatch() {
   if (isError && !displayed) {
     return (
       <div className="p-6" data-testid="dispatch-error">
-        <ResultState state="unavailable" reason="The dispatch could not be read. Try again in a moment." />
+        <ResultState state={failedReadState(readError)} reason="The dispatch could not be read. Try again in a moment." />
       </div>
     )
   }

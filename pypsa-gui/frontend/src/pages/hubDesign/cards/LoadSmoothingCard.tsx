@@ -28,6 +28,7 @@ import {
   rowFigure, settingRows, socBandText, torsionalBandText, torsionalLine, TORSIONAL_ASSUMED_WORDS, TORSIONAL_HINT,
   TORSIONAL_STATE_WORDS, TORSIONAL_TITLE, windowLabel, workloadRows, type CurrentSmoothing,
 } from '../loadSmoothingWords'
+import { failedReadState } from '../../../components/ResultState'
 
 export const LOAD_SMOOTHING_PANEL_SECTION = 'dc-load-smoothing'
 
@@ -175,7 +176,7 @@ function Panel({ data, keys, unit, testId }: {
 
 function WindowCharts({ project, run, index }: { project: string; run: CurrentSmoothing; index: number }) {
   const q = useWindow(project, index, true, run.digest)
-  if (q.isError) return <ResultState state="unavailable" reason={UNAVAILABLE_REASON} />
+  if (q.isError) return <ResultState state={failedReadState(q.error)} reason={UNAVAILABLE_REASON} />
   if (!q.data) return <p className="text-xs text-muted">Reading the window…</p>
   const s = q.data.series
   const data = s.time_s.map((t, i) => ({ t, load: s.load_mw[i], poc: s.poc_mw[i], bess: s.bess_mw[i] }))
@@ -336,7 +337,7 @@ export function LoadSmoothingBlock({ expert = false }: { expert?: boolean }) {
   if (!project) return null
   const d = q.data
   let body
-  if (q.isError) body = <ResultState state="unavailable" reason={UNAVAILABLE_REASON} />
+  if (q.isError) body = <ResultState state={failedReadState(q.error)} reason={UNAVAILABLE_REASON} />
   else if (!d) body = <p className="text-xs text-muted">Reading the load profile…</p>
   else if (d.state === 'none') {
     body = (

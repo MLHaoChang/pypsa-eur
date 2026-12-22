@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import StudyChainStepper, { assumedCounts, outOfDateLines, nextStage, becauseWords, failedWords, FAILED_REASON_WORDS, STAGE_VIEW } from './StudyChainStepper'
 import * as nav from '../../layout/flowNavigation'
@@ -125,6 +125,7 @@ describe('StudyChainStepper', () => {
     c.stages[1].problem = 'the stored record does not fit the stage-record schema'
     mount(c)
     expect((await screen.findByTestId('stage-load-why')).textContent).toBe('Its stored result could not be read.')
+    expect(within(screen.getByTestId('stage-load')).getByText('Read failed')).toBeTruthy()
   })
 
   it('points to the study basis as each mode titles its home, with no editor', async () => {

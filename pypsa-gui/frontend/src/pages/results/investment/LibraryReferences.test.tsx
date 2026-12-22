@@ -10,7 +10,7 @@ import { libraryReferencesApi, type ReferencePreview, type ReferenceSummary } fr
 import { networkApi } from '../../../api/network'
 import { LibraryReferences } from './LibraryReferences'
 import { ReferenceApplyDrawer } from './ReferenceApplyDrawer'
-import { spellOutNotes } from './referenceWords'
+import { priceYearWords, quantityWords, spellOutNotes } from './referenceWords'
 import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 
 vi.mock('../../../api/libraryReferences', async (importOriginal) => {
@@ -85,15 +85,16 @@ describe('LibraryReferences', () => {
     const { container } = wrap(<LibraryReferences />)
     const item = await screen.findByRole('button', { name: 'Utility-scale PV, fixed tilt, 2030' })
     const list = screen.getByTestId('lib-reference-list')
-    expect(list.textContent).toContain('2025 EUR per MW AC output')
+    expect(list.textContent).toContain('2025 prices · per MW AC output')
     expect(list.textContent).toContain('Includes grid connection')
     expect(screen.getByTestId('lib-reference-badge').textContent).toBe('DEA · CC BY 4.0')
     fireEvent.click(item)
     const detail = await screen.findByTestId('lib-reference-detail')
     const row = within(screen.getByTestId('lib-reference-comparison')).getByText('Investment cost').closest('tr')!
     expect(row.getAttribute('data-differs')).toBe('true')
-    expect(row.textContent).toContain('EUR/kW (2020 EUR)')
-    expect(row.textContent).toContain('(2025 EUR)')
+    expect(row.textContent).toContain('€\u00a0482.48/kW (2020 prices)')
+    expect(row.textContent).toContain('€\u00a0556.22/kW (2025 prices)')
+    expect(container.textContent).not.toMatch(/\bEUR\b/)
     const notes = screen.getByTestId('lib-reference-notes').textContent!
     expect(notes).toContain('fixed O&M (FOM) includes land rent')
     expect(notes.match(/fixed O&M \(FOM\)/g)).toHaveLength(1)
@@ -134,9 +135,19 @@ describe('ReferenceApplyDrawer', () => {
     expect(needs.textContent).toContain('2025 EUR price data, read as 2020 money: not adjusted for inflation.')
     expect(needs.textContent).toContain('Compared with the default it replaces (2020 EUR)')
     expect(screen.queryByTestId('ref-apply-confirm-grid_connection')).toBeNull()
+    expect((screen.getByTestId('ref-apply-choice') as HTMLSelectElement).textContent)
+      .toContain('2025 EUR per MW AC output')
+    // The drawer's figures stay in the backend's notation, one notation with its sentences and card.
+    const table = screen.getByTestId('ref-apply-comparison')
+    expect(table.textContent).toContain('556.22 EUR/kW (2025 EUR)')
+    expect(table.textContent).not.toContain('€')
     fireEvent.click(screen.getByTestId('ref-apply-confirm-dc_ac'))
     fireEvent.click(screen.getByTestId('ref-apply-confirm-money_year'))
-    fireEvent.click(await screen.findByTestId('ref-apply-apply'))
+    // With the card showing, nothing in the whole drawer is in the symbol notation.
+    const apply = await screen.findByTestId('ref-apply-apply')
+    expect(screen.getByTestId('ref-apply-drawer').textContent).toContain('EUR')
+    expect(document.body.textContent).not.toContain('€')
+    fireEvent.click(apply)
     await waitFor(() => expect(api.apply).toHaveBeenCalledWith(expect.objectContaining({
       digest: 'd1', confirm: ['dc_ac', 'money_year'] })))
     const receipt = await screen.findByTestId('ref-apply-receipt')
@@ -231,5 +242,34 @@ describe('sourceWords', () => {
     expect(sourceWords('Danish Energy Agency, inputs/technology_data_for_el_and_dh.xlsx'))
       .toBe('Danish Energy Agency technology data')
     expect(sourceWords('my quote')).toBe('my quote')
+  })
+})
+
+describe('quantityWords', () => {
+  it('writes euro figures in full, per year as words, and leaves the rest as stated', () => {
+    expect(quantityWords(12_300, 'EUR/MW/yr')).toBe('€\u00a012.3/kW per year')
+    expect(quantityWords(5000, 'GBP/MW')).toBe('5,000 GBP/MW')
+    expect(quantityWords(0.02, 'share/year')).toBe('2 % per year')
+    expect(priceYearWords(2025, 'share/year')).toBe('')
+  })
+
+  it('keeps the sign, writes a money unit that is not per MW as stated, and dashes a missing value', () => {
+    expect(quantityWords(-12_300, 'EUR/MW')).toBe('-€\u00a012.3/kW')
+    expect(quantityWords(12.5, 'EUR/MWh')).toBe('€\u00a012.5/MWh')
+    expect(quantityWords(null, 'EUR/MW')).toBe('—')
+  })
+
+  it('formats money and shares in the same, the browser\u2019s, locale', () => {
+    // A German browser: an unstated locale resolves to de-DE.
+    const spy = vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(
+      function (this: number, locales?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+        return new Intl.NumberFormat((locales as string | undefined) ?? 'de-DE', options).format(this)
+      })
+    try {
+      expect(quantityWords(1_146_640, 'EUR/MW')).toBe('€\u00a01.146,64/kW')
+      expect(quantityWords(0.0145, 'share/year')).toBe('1,45 % per year')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
