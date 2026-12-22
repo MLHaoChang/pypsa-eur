@@ -222,6 +222,7 @@ describe('Island: the bound view', () => {
     fail()
     mount(<IslandTab />)
     expect((await screen.findByTestId(testId)).textContent).toContain('could not be read')
+    expect(screen.getByTestId(testId).textContent).toContain('Read failed')
     expect(screen.queryByTestId('island-gate-why')).toBeNull()
     expect(screen.getByTestId('island-tab').getAttribute('data-result-tab')).toBe('island')
   })
