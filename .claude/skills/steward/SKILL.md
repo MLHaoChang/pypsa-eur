@@ -26,7 +26,7 @@ Many sessions work on this repo in parallel. One **coordinator** session relays 
    - the full 40-character head SHA, copied from premerge.sh's `head:` line;
    - the premerge.sh output.
 
-   Report only after "GUI backend" is completed/success on that exact SHA.
+   Report only after the backend check is completed/success on that exact SHA, in one of its two accepted forms: "GUI backend" with every "GUI backend shard i/N" and "GUI backend pilot gate and QA drivers" also run, or "GUI backend (not run: no file in its filter changed)". scripts/coord/ci_required.py checks this for premerge.sh and ciwait.sh.
    Done when the message is sent and premerge.sh exited 0, or the message names what blocks it.
 6. **Hand off early when only CI is left.** When everything left on your PR is CI and premerge (every reviewer OK current, no open threads) and your context is above 150k, send the coordinator `ci-only <pr> <full head sha>` with your hand-off note and stop. Do not idle near 300k re-reading context on each CI event.
 7. **Hold.** The coordinator merges, and runs premerge once more at merge; the PR's own session leaves the merge button alone. Act again only on a new CI or review event, a conflict, or a coordinator request.
