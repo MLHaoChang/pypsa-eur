@@ -223,6 +223,38 @@ def test_a_solve_recorded_since_an_unverified_run_is_another_solve(hub, row):
     assert saved_solve.same_solve(same_file, nc)
 
 
+@pytest.mark.parametrize("text", ["[]", "{}", '{"state": 1}', "not json"])
+def test_a_check_file_that_says_nothing_reads_as_no_check(tmp_path, text):
+    (tmp_path / saved_solve.CHECK_FILE).write_text(text)
+    assert saved_solve.read_check(tmp_path) is None
+
+
+def test_the_guided_studys_own_solve_is_recorded_as_current(tmp_path):
+    """Its run stamp named the run, so the saved project is not judged; the file it read is recorded."""
+    nc = tmp_path / ce.study_solve_file()
+    nc.write_bytes(b"the study's network")
+    solve = ce.checked_solve(None, nc)
+    assert solve is None
+    ce._record_solve_check(tmp_path, nc, solve)
+    assert saved_solve.read_check(tmp_path) == {
+        "state": "current",
+        "reason": None,
+        "network": str(nc),
+        "network_sha256": runs.file_sha256(nc),
+        "solved": None,
+    }
+
+
+def test_a_mark_without_a_dispatch_is_no_results(
+    client, install_network, tmp_projects_dir, row
+):
+    """The mark speaks of a dispatch; a project without one is unsolved, not out of date."""
+    install_network(hub_network(solved=False, priced=True))
+    save(client)
+    rewrite(row(), meta={partial_dispatch.KEY: True})
+    assert judged(row).state == "none"
+
+
 # ── solves that stop part-way ──
 
 
