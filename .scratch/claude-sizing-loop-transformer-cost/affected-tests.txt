@@ -1,9 +1,24 @@
-# affected-tests 2026-12-22 11:36:51 161 files, 4 jobs
-tests/test_availability_wire_conformance.py  PASS  6p 0f  10s
+# affected-tests 2026-12-22 11:51:26 161 files, 3 jobs
 tests/test_adequacy_metrics.py  PASS  10p 0f  11s
-tests/test_assistant_route_parity.py  PASS  49p 0f  36s
-tests/test_bess_four_stage.py  PASS  77p 0f  27s
-tests/test_bundle_campus.py  PASS  6p 0f  13s
-tests/test_bess_floor_cut.py  PASS  64p 0f  43s
-tests/test_aa06_displayed_s6c.py  PASS  157p 0f  71s
-tests/test_campus_control_settings_sheet.py  PASS  49p 0f  26s
+tests/test_availability_wire_conformance.py  PASS  6p 0f  7s
+tests/test_assistant_route_parity.py  PASS  48p 0f  31s
+tests/test_bess_floor_cut.py  PASS  64p 0f  32s
+tests/test_bess_four_stage.py  PASS  77p 0f  22s
+tests/test_aa06_displayed_s6c.py  PASS  157p 0f  55s
+tests/test_bundle_campus.py  PASS  6p 0f  9s
+tests/test_bess_requirement_pr2.py  PASS  107p 0f  59s
+tests/test_campus_control_settings_sheet.py  PASS  49p 0f  25s
+tests/test_campus_dips_restart.py  PASS  5p 0f  49s
+tests/test_campus_du_draft.py  PASS  38p 0f  49s
+tests/test_campus_electrical_file_digest.py  PASS  16p 0f  45s
+tests/test_campus_contingency_list.py  PASS  50p 0f  225s
+tests/test_campus_electrical_ic_source.py  PASS  20p 0f  188s
+tests/test_campus_electrical_router.py  PASS  30p 0f  14s
+tests/test_campus_electrical_milp_job.py  PASS  26p 0f  253s
+tests/test_campus_background_harmonics.py  PASS  36p 0f  499s
+tests/test_campus_grid_code_live_probe.py  PASS  0p 0f  8s
+tests/test_campus_electrical_unresolved.py  PASS  15p 0f  70s
+tests/test_campus_grid_code_service.py  PASS  169p 0f  50s
+tests/test_campus_ic_replacements.py  PASS  67p 0f  18s
+tests/test_campus_island_controls.py  PASS  28p 0f  15s
+tests/test_campus_island_cuts.py  PASS  39p 0f  20s

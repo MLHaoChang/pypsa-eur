@@ -365,10 +365,12 @@ def test_the_cost_note_names_every_size_that_is_not_in_the_cost():
 def test_the_closing_solve_runs_once_at_the_library_sizes_and_gives_the_verdict():
     seen = []
     script = Script([_ok(100.0)], [_lib(), _lib()])
-    out = run_sizing_loop(script.solve, script.forward, closing_solve=lambda s: seen.append(s) or _ok(107.0))
+    out = run_sizing_loop(script.solve, script.forward, initial_cuts={"import_cap_mw": 60.0},
+                          closing_solve=lambda s: seen.append(s) or _ok(107.0))
     assert [s["frozen"] for s in seen] == [{"trafo": 80.0}]
     assert out["status"] == "converged" and out["warnings"] == []
     assert out["final"]["basis"] == "library_sizes" and out["final"]["cost_eur"] == 107.0
+    assert out["final"]["round"] == 2 and out["final"]["cuts"] == {"import_cap_mw": 60.0}
 
 
 def test_the_closing_solve_is_skipped_when_the_last_round_held_the_library_sizes():
