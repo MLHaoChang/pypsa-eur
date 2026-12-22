@@ -1,0 +1,13 @@
+/* SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+   SPDX-License-Identifier: MIT */
+@import "../../../../pypsa-gui/frontend/src/index.css";
+@source "./*.tsx";
+@source "../../../../pypsa-gui/frontend/src/components/*.tsx";
+@source "../../../../pypsa-gui/frontend/src/components/charts/*.tsx";
+@font-face { font-family: 'Inter'; font-weight: 100 900; src: url('@fonts/inter-latin-wght-normal.woff2') format('woff2-variations'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 100 800; src: url('@fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations'); }
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--color-bg); color: var(--color-text); overflow: hidden; }
+/* Out of date: the figures dim, the words around them stay readable. */
+.is-stale :is(td, h2, .font-mono) { opacity: .6; }
+.is-stale td .font-mono, .is-stale [data-chart-frame] :is(td, .font-mono) { opacity: 1; }
