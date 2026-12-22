@@ -21,8 +21,13 @@ name: Desktop app (macOS)
 # "Open Anyway" in System Settings -> Privacy & Security lets it through (or
 # `xattr -dr com.apple.quarantine "PyPSA Studio.app"` before the first launch).
 #
-# Not on every push: the gate alone is the full backend suite, and the whole
-# job is well over an hour of macOS runner time. It runs on demand, and on
+# The gate is the full backend suite, about 12 hours of tests. It runs as 5
+# parallel "Test gate" jobs, each on a Mac and through build-macos.sh, so with
+# the same preparation as the build. The build job needs all of them, and
+# build-macos.sh checks their reports itself before it freezes: every test file
+# in exactly one part, no failure, same commit.
+#
+# Not on every push: that is hours of macOS runner time. It runs on demand, and on
 # pushes to the branch that carries packaging changes.
 
 on:
@@ -31,10 +36,62 @@ on:
     branches: [ci/macos-desktop-build]
 
 jobs:
+  test-gate:
+    name: Test gate ${{ matrix.shard }}/5
+    runs-on: macos-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        # Five, because the account's plan runs at most 5 macOS jobs at a time.
+        shard: [1, 2, 3, 4, 5]
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Setup Pixi
+      uses: prefix-dev/setup-pixi@v0.10.0
+      with:
+        pixi-version: v0.68.1
+        cache: true
+        cache-write: false
+
+    - name: Install the frontend's node modules
+      # build-macos.sh runs `npm run build` but assumes node_modules exist; node
+      # itself comes from the pixi environment, as the script requires.
+      run: |
+        pixi install -e default --frozen
+        cd pypsa-gui/frontend && ../../.pixi/envs/default/bin/npm ci
+
+    - name: Standalone CPython for the build venv
+      # D14: the frozen app is built from a pip-wheel venv on a standalone
+      # CPython, never from the conda interpreter. Same build the script names.
+      run: |
+        curl -sSL -o "$RUNNER_TEMP/cpython.tar.gz" \
+          https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-3.13.14%2B20260728-aarch64-apple-darwin-install_only.tar.gz
+        mkdir -p pypsa-gui/.build-python
+        tar xzf "$RUNNER_TEMP/cpython.tar.gz" -C pypsa-gui/.build-python --strip-components=1
+        pypsa-gui/.build-python/bin/python3 -V
+
+    - name: Run this part of the test gate
+      run: BUILD_PYTHON="$PWD/pypsa-gui/.build-python/bin/python3" bash pypsa-gui/build-macos.sh
+      env:
+        GATE_SHARD: ${{ matrix.shard }}/5
+
+    - name: Upload the reports
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: macos-gate-${{ matrix.shard }}-of-5
+        path: pypsa-gui/backend/test-results/
+        if-no-files-found: warn
+        retention-days: 14
+
   build-and-smoke:
     name: Build and smoke-test the .app
+    # Default `if: success()`: one red part and no app is built.
+    needs: test-gate
     runs-on: macos-latest
-    timeout-minutes: 240
+    timeout-minutes: 60
     env:
       SKIP_DMG: "1"
     steps:
@@ -64,7 +121,15 @@ jobs:
         tar xzf "$RUNNER_TEMP/cpython.tar.gz" -C pypsa-gui/.build-python --strip-components=1
         pypsa-gui/.build-python/bin/python3 -V
 
-    - name: Build (test gate, freeze, bundle scan)
+    - name: Download the test gate's reports
+      uses: actions/download-artifact@v4
+      with:
+        pattern: macos-gate-*
+        path: ${{ runner.temp }}/gate
+
+    - name: Build (check the gate's reports, freeze, bundle scan)
+      env:
+        GATE_REPORTS: ${{ runner.temp }}/gate
       run: BUILD_PYTHON="$PWD/pypsa-gui/.build-python/bin/python3" bash pypsa-gui/build-macos.sh
 
     - name: Launch the frozen app and run a study through it

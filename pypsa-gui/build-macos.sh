@@ -25,6 +25,23 @@ APP="$DIST/PyPSA Studio.app"
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 
+# How the test gate runs (see "the test gate" below). By default it runs here,
+# whole. CI splits it over several Macs:
+#   GATE_SHARD=2/5      prepare as usual, run part 2 of 5, then stop: no app.
+#   GATE_REPORTS=<dir>  build only if the reports in <dir> prove that every part
+#                       passed for exactly this commit.
+RESULTS="$HERE/backend/test-results"
+if [ -n "${GATE_SHARD:-}" ] && [ -n "${GATE_REPORTS:-}" ]; then
+  echo "Set GATE_SHARD or GATE_REPORTS, not both." >&2; exit 2
+fi
+if [ -n "${GATE_SHARD:-}" ] && ! [[ "$GATE_SHARD" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]; then
+  echo "GATE_SHARD must look like 2/5, got '$GATE_SHARD'." >&2; exit 2
+fi
+if [ -n "${GATE_SHARD:-}${GATE_REPORTS:-}" ] && ! git -C "$REPO" diff --quiet HEAD; then
+  echo "Tracked files have uncommitted changes. A split gate only counts for a commit." >&2
+  exit 2
+fi
+
 # ── the build interpreter ───────────────────────────────────────────────────
 if [ ! -x "$VENV/bin/python" ]; then
   if [ -z "${BUILD_PYTHON:-}" ]; then
@@ -139,12 +156,34 @@ test -f "$HERE/frontend/dist/spa.html" || {
 # shared package cache. That cost buys the only property that matters here: the
 # tree being gated is the tree being frozen. Pointing the gate at another
 # checkout would test source this build is not shipping.
-step "Running the test gate"
-command -v pixi >/dev/null 2>&1 || {
-  echo "pixi not found — the gate ('pixi run gui-tests') cannot run." >&2
-  echo "Install pixi and re-invoke this script. Do not build around the gate." >&2
-  exit 2; }
-( cd "$REPO" && pixi run gui-tests )
+#
+# The suite is too long for one CI job, so CI runs it in parts (GATE_SHARD), each
+# on a Mac and after the same preparation as here. GATE_REPORTS is not a skip
+# flag: check_shards.py refuses unless the reports cover every test file exactly
+# once, all of them passed, and all were made for the commit being built.
+if [ -n "${GATE_REPORTS:-}" ]; then
+  step "Checking the test gate's reports"
+  "$VENV/bin/python" "$HERE/backend/tools/check_shards.py" "$GATE_REPORTS" \
+    --passed-for "$(git -C "$REPO" rev-parse HEAD)"
+else
+  step "Running the test gate${GATE_SHARD:+, part $GATE_SHARD}"
+  command -v pixi >/dev/null 2>&1 || {
+    echo "pixi not found — the gate ('pixi run gui-tests') cannot run." >&2
+    echo "Install pixi and re-invoke this script. Do not build around the gate." >&2
+    exit 2; }
+  if [ -n "${GATE_SHARD:-}" ]; then
+    rm -rf "$RESULTS" && mkdir -p "$RESULTS"
+    ( cd "$REPO" && pixi run gui-tests \
+        --num-shards="${GATE_SHARD#*/}" --shard-id=$(( ${GATE_SHARD%/*} - 1 )) \
+        -n auto --dist loadfile --no-loadscope-reorder \
+        --shard-record=test-results/shard-record.json \
+        --junitxml=test-results/junit.xml --durations=30 )
+    git -C "$REPO" rev-parse HEAD > "$RESULTS/commit.txt"
+    step "Part $GATE_SHARD of the test gate passed. No app is built in this mode."
+    exit 0
+  fi
+  ( cd "$REPO" && pixi run gui-tests -n auto --dist loadfile )
+fi
 
 step "Freezing the app"
 ( cd "$HERE" && "$VENV/bin/pyinstaller" pypsa-gui.spec --noconfirm \

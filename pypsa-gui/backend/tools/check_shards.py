@@ -2,6 +2,7 @@
 check_shards.py — fail unless the CI shards ran every test file exactly once.
 
     python3 tools/check_shards.py <dir with the downloaded shard artifacts>
+    python3 tools/check_shards.py <dir> --passed-for <commit>
 
 The "GUI backend" job in .github/workflows/test.yaml runs this after all shards
 passed. Each shard records what it collected and what it selected
@@ -12,14 +13,18 @@ It also prints each shard's test time, and a warning when the split has become
 uneven, which is the sign to run tools/refresh_shard_times.py. That warning
 never fails the job.
 
+With `--passed-for`, it also fails unless every shard's reports show that all
+its tests ran, that none failed, and that they ran on that commit. build-macos.sh
+uses this to accept a test gate that ran on other machines.
+
 Standard library only: the job has no pixi environment.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
-import sys
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -76,22 +81,58 @@ def test_files() -> set[str]:
     }
 
 
+def not_passed(artifacts: Path, commit: str) -> list[str]:
+    """Why these reports do not prove that every shard passed on `commit`."""
+    out = []
+    for folder in sorted(p.parent for p in artifacts.glob("*/shard-record.json")):
+        selected = sum(
+            json.loads((folder / "shard-record.json").read_text())["selected"].values()
+        )
+        sha = folder / "commit.txt"
+        ran_on = sha.read_text().strip() if sha.is_file() else None
+        if ran_on != commit:
+            out.append(f"{folder.name} ran on commit {ran_on}, not {commit}")
+        totals = _totals(folder / "junit.xml")
+        if totals is None:
+            out.append(f"{folder.name} has no readable junit.xml")
+        elif totals["tests"] < selected or totals["failures"] or totals["errors"]:
+            out.append(f"{folder.name}: {selected} tests selected, reported {totals}")
+    return out
+
+
+def _suite_attributes(junit: Path) -> dict[str, str]:
+    """The attributes of a pytest JUnit report's <testsuite>, from its head."""
+    if not junit.is_file():
+        return {}
+    with junit.open(errors="replace") as fh:
+        found = re.search(r"<testsuite\s([^>]*)>", fh.read(4096))
+    return dict(re.findall(r'(\w+)="([^"]*)"', found[1])) if found else {}
+
+
+def _totals(junit: Path) -> dict[str, int] | None:
+    suite = _suite_attributes(junit)
+    try:
+        return {k: int(suite[k]) for k in ("tests", "failures", "errors")}
+    except (KeyError, ValueError):
+        return None
+
+
 def shard_minutes(artifacts: Path) -> dict[str, float]:
     """Each shard's wall time in its tests, from the head of its JUnit report."""
     out = {}
     for path in sorted(artifacts.glob("*/junit.xml")):
-        with path.open(errors="replace") as fh:
-            found = re.search(r'<testsuite [^>]*?\btime="([\d.]+)"', fh.read(4096))
-        if found:
-            out[path.parent.name] = float(found[1]) / 60
+        if seconds := _suite_attributes(path).get("time"):
+            out[path.parent.name] = float(seconds) / 60
     return out
 
 
-def main(artifacts: Path) -> int:
+def main(artifacts: Path, commit: str | None = None) -> int:
     records = [
         json.loads(p.read_text()) for p in sorted(artifacts.glob("*/shard-record.json"))
     ]
     found = problems(records, test_files())
+    if commit is not None:
+        found += not_passed(artifacts, commit)
     for line in found:
         print(f"::error::{line}")
 
@@ -116,6 +157,8 @@ def main(artifacts: Path) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    sys.exit(main(Path(sys.argv[1])))
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("artifacts", type=Path)
+    parser.add_argument("--passed-for", metavar="COMMIT")
+    args = parser.parse_args()
+    raise SystemExit(main(args.artifacts, args.passed_for))
