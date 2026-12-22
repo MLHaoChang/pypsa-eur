@@ -62,7 +62,13 @@ def install() -> None:
         return result
 
     determine_network_topology.hides_inactive_parts = True
+    determine_network_topology.pypsa_original = original
     pypsa.Network.determine_network_topology = determine_network_topology
+
+
+def pypsa_topology(n) -> None:
+    """PyPSA's own topology step, for reading what was recorded before ``install``."""
+    pypsa.Network.determine_network_topology.pypsa_original(n)
 
 
 def _drop_inactive_branches(n) -> bool:

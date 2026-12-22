@@ -28,7 +28,8 @@ from services.solver.assumptions import resolve_branch_outages
 from services.solver.diagnostics import _log_sclopf_post_solve
 from services.solver.pf_seed import run_pf
 from services.solver_service import SolverConfig, run_simulation
-from tests.test_energization_per_period import _fps
+from services.workflow_tools import matching_input_fingerprint
+from tests.test_energization_per_period import _fp_ctx, _fps
 from tests.test_link_port_frames import _SOLVE_CALLS, _app_sources
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -324,6 +325,7 @@ SOLVE_FUNCTIONS = {
     ("services/adequacy/sizing_loop_runner.py", "solve_once"),
     ("services/solver/diagnostics.py", "_log_sclopf_post_solve"),
     ("services/solver/inactive_parts.py", "install"),
+    ("services/solver/inactive_parts.py", "pypsa_topology"),
     ("services/solver/island.py", "_default_solve"),
     ("services/solver/myopic.py", "_run_myopic_foresight"),
     ("services/solver/operational.py", "run_windows"),
@@ -752,6 +754,22 @@ def test_no_switched_off_part_keeps_an_old_flow():
     assert n.storage_units_t.state_of_charge.at["now", "off"] == 7.0
 
 
+def test_a_part_switched_off_after_a_flow_gives_none_in_the_next():
+    n = _pf_case()
+    n.add("Line", "off", bus0="a", bus1="b", x=20.0, r=2.0, s_nom=100.0)
+    n.add("StorageUnit", "off", bus="b", p_nom=30.0, p_set=20.0)
+    n.add("Store", "off", bus="b", e_nom=30.0, p_set=7.0)
+    n.add("Load", "off", bus="b", p_set=11.0)
+    outputs = [("Line", "p0"), ("StorageUnit", "p"), ("Store", "p"), ("Load", "p")]
+    run_pf(n)
+    assert all(abs(n.c[c].dynamic[a]["off"].iloc[0]) > 5.0 for c, a in outputs)
+    for cls, _ in outputs:
+        n.c[cls].static.loc["off", "active"] = False
+    run_pf(n)
+    _assert_v_at_b(n, _v_at_b())
+    assert all(n.c[c].dynamic[a]["off"].iloc[0] == 0.0 for c, a in outputs)
+
+
 def _link_fed_island() -> pypsa.Network:
     n = _pf_case()
     _hours(n)
@@ -1032,6 +1050,32 @@ def test_only_a_dead_branch_puts_an_earlier_run_out_of_date(add_dead):
         add_dead(n)
     for now, then in zip(_fps(n), MASTER_FP[add_dead], strict=True):
         assert (now == then) == (add_dead is None)
+
+
+# `_control_case(None)`'s on the same master, before and after a solve there.
+MASTER_FP_DEAD_FIRST = (
+    "0e88ff22a23a80bde2f751191c08993d9be2cf79de5af17d872e1520f5a11868",
+    "1668a9408bd8f1357d083df309b386750d7de75487bd2c648caefb7cf5be110e",
+)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("control", ["PQ", "Slack"])
+def test_a_dead_unit_listed_first_keeps_an_earlier_run_current(control, exact):
+    """Master made the dead unit Slack and saved it so; its results were right."""
+    n = _control_case(None)
+    n.generators.loc["dead", "control"] = control
+    recorded = MASTER_FP_DEAD_FIRST[exact]
+
+    def current(value):
+        return matching_input_fingerprint(_fp_ctx(n), value, exact=exact)
+
+    assert current(recorded) == recorded
+    stamped = _fps(n)[exact]  # a run of this version
+    _solve(n)
+    assert _fps(n)[exact] == current(stamped) == stamped
+    n.loads_t.p_set["load"] += 1.0
+    assert current(recorded) != recorded and current(stamped) != stamped
 
 
 # ── the app's own calls ───────────────────────────────────────────
