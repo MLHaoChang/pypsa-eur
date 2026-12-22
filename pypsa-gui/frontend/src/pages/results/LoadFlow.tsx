@@ -1526,7 +1526,13 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
     }),
     ...(notes.unserved ? [{
       key: 'unserved', tone: 'text-muted',
-      text: `The optimisation left load unserved in ${snapshotsText(notes.unserved.hours)}, up to ${mw(notes.unserved.peak_mw)} MW. The flow carries only the load that was served.`,
+      text: `The optimisation left load unserved in ${snapshotsText(notes.unserved.hours)}, up to ${mw(notes.unserved.peak_mw)} MW. ${notes.unserved.carried_mw > 0
+        ? `The flow still carries up to ${mw(notes.unserved.carried_mw)} MW of it, because links take that power (an electrolyser, for example).`
+        : 'The flow carries only the load that was served.'}`,
+    }] : []),
+    ...(notes.no_balance ? [{
+      key: 'no balance', tone: 'text-muted',
+      text: `In ${snapshotsText(notes.no_balance)} the optimisation's record is incomplete, so load that it left unserved cannot be told. The flow carries the whole load there. Solve the network again.`,
     }] : []),
     ...notes.balancing.filter(g => !above.has(g.generator)).map(g => ({
       key: `balancing ${g.generator}`, tone: 'text-muted',
@@ -1534,7 +1540,7 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
     })),
     ...notes.without_generator.map(p => ({
       key: `part ${p.bus}`, tone: 'text-muted',
-      text: `The ${p.buses} buses around ${quoted(p.bus)} have no generator of their own. The flow balances them at ${quoted(p.bus)}, with up to ${mw(p.max_mw)} MW that the optimisation did not plan.`,
+      text: `The ${p.buses} buses around ${quoted(p.bus)} have no generator of their own. The flow balances them at ${quoted(p.bus)}${p.max_mw == null ? '.' : `, with up to ${mw(p.max_mw)} MW that the optimisation did not plan.`}`,
     })),
     ...(notes.single_buses.length > 0 ? [{
       key: 'single', tone: 'text-muted',

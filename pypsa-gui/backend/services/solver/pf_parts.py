@@ -25,16 +25,32 @@ def _parts(n) -> list:
     return list(n.c.sub_networks.static["obj"])
 
 
-def _fed_by_a_link(n, buses) -> str:
-    """The bus that balances a part without a generator: the first one that a link delivers to, else the first."""
-    active = n.links[n.links["active"].astype(bool)]
-    fed = set(active["bus1"].astype(str))
-    return next((str(b) for b in buses if str(b) in fed), str(buses[0]))
+def _delivered(n) -> pd.Series:
+    """The power that the links deliver to each bus, summed over the snapshots: what the flow gives their ports."""
+    links = n.links[n.links["active"].astype(bool)]
+    total = pd.Series(0.0, index=n.buses.index)
+    if links.empty:
+        return total
+    p0 = n.get_switchable_as_dense("Link", "p_set")[links.index]
+    for port in [c[3:] for c in links.columns if c.startswith("bus") and c != "bus0"]:
+        attr = "efficiency" if port == "1" else f"efficiency{port}"
+        arrives = (p0 * n.get_switchable_as_dense("Link", attr)[links.index]).clip(
+            lower=0.0
+        )
+        by_bus = arrives.sum().groupby(links[f"bus{port}"].astype(str)).sum()
+        total = total.add(by_bus.reindex(total.index, fill_value=0.0))
+    return total
+
+
+def _balancing_bus(delivered: pd.Series, buses) -> str:
+    """The bus that balances a part without a generator: the one that the links deliver most to, first by name."""
+    at = delivered[sorted(buses)]
+    return str(at.index[(at >= at.max() - 1e-6)][0])
 
 
 def solve(network, pf) -> tuple[object, list[dict]]:
     """``pf(network)``, on a repaired copy where PyPSA needs one; and the parts that no generator balances: the
-    balancing bus, the number of buses, and the most power (MW) that it had to make up in an hour."""
+    balancing bus, the number of buses, and the power (MW) that it had to make up in each snapshot."""
     parts = _parts(network)
     # A part's own class lists a branch type once the network has a row of it.
     types = [c for c in ("Line", "Transformer") if not network.c[c].static.empty]
@@ -47,11 +63,12 @@ def solve(network, pf) -> tuple[object, list[dict]]:
         return pf(network), []
 
     copy = copy_solved(network)
+    delivered = _delivered(network)
     names: dict[str, str] = {}
     for i, part in enumerate(parts):
         buses = list(part.buses_i())
         if unbalanced[i]:
-            names[f"{_NAME}{i}"] = bus = _fed_by_a_link(network, buses)
+            names[f"{_NAME}{i}"] = bus = _balancing_bus(delivered, buses)
             copy.add(
                 "Generator",
                 f"{_NAME}{i}",
@@ -68,12 +85,11 @@ def solve(network, pf) -> tuple[object, list[dict]]:
             copy.add(c, end, bus0=buses[0], bus1=end, x=0.1, r=0.0, s_nom=1.0)
     result = pf(copy)
     _copy_outputs(copy, network)
-    made_up = copy.generators_t.p.abs().max()
     fed = [
         {
             "bus": bus,
             "buses": len(part.buses_i()),
-            "max_mw": float(made_up[f"{_NAME}{i}"]),
+            "power": copy.generators_t.p[f"{_NAME}{i}"],
         }
         for i, part in enumerate(parts)
         if (bus := names.get(f"{_NAME}{i}")) is not None

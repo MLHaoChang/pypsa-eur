@@ -213,6 +213,58 @@ def test_a_site_fed_only_by_a_link_is_balanced_where_the_link_arrives():
     assert part["max_mw"] == pytest.approx(_line_loss(60), rel=1e-4)
 
 
+def _fed_by_a_link(p_set):
+    n = _net(len(p_set))
+    n.add("Bus", ["grid", "far", "site"], v_nom=110.0)
+    n.add("Generator", "supply", bus="grid", p_nom=1000, marginal_cost=1)
+    n.add("Link", "poc", bus0="grid", bus1="site", p_nom=500)
+    n.add("Line", "l", bus0="far", bus1="site", r=6.0, x=40.0, s_nom=500)
+    n.add("Load", "d", bus="far", p_set=p_set, q_set=20.0)
+    return n
+
+
+def test_the_power_made_up_leaves_out_the_hours_without_a_solution():
+    """PyPSA's last trial value of the third hour is 10^17 MW."""
+    out = _solve(_fed_by_a_link([60, 60, 150]))
+    assert out["ac_pf_converged_count"] == 2
+    (part,) = out["ac_pf_notes"]["without_generator"]
+    assert part == {
+        "bus": "site",
+        "buses": 2,
+        "max_mw": pytest.approx(_line_loss(60), rel=1e-4),
+    }
+    out = _solve(_fed_by_a_link([150]))
+    assert out["ac_pf_converged_count"] == 0
+    (part,) = out["ac_pf_notes"]["without_generator"]
+    assert part["max_mw"] is None
+
+
+def test_the_flow_balances_a_part_where_the_links_deliver_most():
+    n = _fed_by_a_link([60])
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Generator", "h2 supply", bus="h2", p_nom=100, marginal_cost=0.1)
+    n.add("Link", "fuel cell", bus0="h2", bus1="far", p_nom=2, efficiency=0.5)
+    (part,) = _solve(n)["ac_pf_notes"]["without_generator"]
+    assert part["bus"] == "site"  # 59 MW arrive here, 1 MW at "far"
+
+
+def test_a_delivery_at_a_later_port_counts():
+    n = _fed_by_a_link([60])
+    n.links["bus2"], n.links["efficiency2"] = "", 0.0
+    n.add("Bus", "waste", carrier="heat")
+    n.add("Load", "heat", bus="waste", p_set=60.0)
+    n.links.loc["poc", ["bus1", "bus2", "efficiency2"]] = ["waste", "site", 1.0]
+    (part,) = _solve(n)["ac_pf_notes"]["without_generator"]
+    assert part["bus"] == "site"
+
+
+def test_two_equal_deliveries_balance_at_the_first_by_name():
+    n = _fed_by_a_link([0])
+    n.links.at["poc", "p_set"] = 0.0
+    (part,) = _solve(n)["ac_pf_notes"]["without_generator"]
+    assert part["bus"] == "far"
+
+
 def test_one_part_of_lines_and_one_of_transformers():
     n = _two_buses(60)
     n.add("Bus", ["c", "d"], v_nom=110.0)
@@ -256,7 +308,12 @@ def test_the_flow_carries_only_the_served_load():
     assert frames["loads_t.p"]["d"].iloc[0] == pytest.approx(15)
     assert frames["loads_t.q"]["d"].iloc[0] == pytest.approx(3)
     assert frames["generators_t.p"]["g"].iloc[0] == pytest.approx(15 + loss, rel=1e-4)
-    assert notes["unserved"] == {"hours": 1, "peak_mw": pytest.approx(5)}
+    assert notes["unserved"] == {
+        "hours": 1,
+        "peak_mw": pytest.approx(5),
+        "carried_mw": 0,
+    }
+    assert notes["no_balance"] == 0
     (over,) = notes["above_rating"]
     assert (over["generator"], over["hours"], over["limit_mw"]) == ("g", 1, 15)
     assert over["worst_mw"] == pytest.approx(15 + loss, rel=1e-4)
@@ -277,6 +334,36 @@ def test_the_unserved_load_of_a_bus_is_shared_by_size():
     )
 
 
+def test_what_a_link_could_not_get_is_unserved_and_the_flow_still_carries_it():
+    """A bus with 5 MW of load and a 30 MW electrolyser, and 15 MW to supply them."""
+    n = _short(5.0)
+    n.loads.at["d", "q_set"] = 0.0
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "electrolyser", bus0="b", bus1="h2", p_nom=30, efficiency=0.7)
+    n.add("Load", "hydrogen", bus="h2", p_set=21.0)
+    out = _solve(n)
+    assert out["ac_pf_notes"]["unserved"] == {
+        "hours": 1,
+        "peak_mw": pytest.approx(20),
+        "carried_mw": pytest.approx(15),
+    }
+    # The link keeps its 30 MW: x = 5, r = 1 ohm at 110 kV.
+    assert out["ac_pf_results"]["generators_t.p"]["g"].iloc[0] == pytest.approx(
+        30 + _line_loss(30, 0, 1.0, 5.0), rel=1e-4
+    )
+
+
+def test_a_record_without_the_line_flows_keeps_the_load():
+    n = _two_buses([60, 80], 2)
+    n.optimize(solver_name="highs")
+    for port in ("p0", "p1"):
+        n.lines_t[port] = n.lines_t[port].iloc[:, :0]
+    out = _flow(n)
+    assert out["ac_pf_notes"]["unserved"] is None
+    assert out["ac_pf_notes"]["no_balance"] == 2
+    assert out["ac_pf_results"]["loads_t.p"]["d"].tolist() == pytest.approx([60, 80])
+
+
 @pytest.mark.parametrize("losses", [False, True])
 def test_a_served_load_is_left_alone(losses):
     n = _two_buses(60)
@@ -284,6 +371,7 @@ def test_a_served_load_is_left_alone(losses):
     out = _flow(n)
     notes = out["ac_pf_notes"]
     assert notes["unserved"] is None and not notes["above_rating"]
+    assert notes["no_balance"] == 0
     assert out["ac_pf_results"]["loads_t.p"]["d"].iloc[0] == pytest.approx(60)
 
 

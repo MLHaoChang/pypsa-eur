@@ -409,7 +409,7 @@ describe('AC PF figures that leave something out', () => {
 
   it('says what the flow did that the optimisation did not', async () => {
     vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
-      unserved: { hours: 1, peak_mw: 5 },
+      unserved: { hours: 1, peak_mw: 5, carried_mw: 0 }, no_balance: 0,
       above_rating: [{ generator: 'Gen 1', hours: 2, worst_mw: 15.02, limit_mw: 15 }],
       balancing: [{ generator: 'Gen 1', max_mw: 0.7 }, { generator: 'Gen 2', max_mw: -0.3 }],
       without_generator: [{ bus: 'Site', buses: 3, max_mw: 0.4 }],
@@ -427,7 +427,7 @@ describe('AC PF figures that leave something out', () => {
   it('does not advise transmission losses that are already on', async () => {
     load(4)
     vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
-      unserved: null, balancing: [], without_generator: [], single_buses: [],
+      unserved: null, no_balance: 0, balancing: [], without_generator: [], single_buses: [],
       above_rating: [{ generator: 'Gen 1', hours: 1, worst_mw: 16, limit_mw: 15 }],
     } } as never)
     renderPage()
@@ -437,7 +437,7 @@ describe('AC PF figures that leave something out', () => {
 
   it('shows an assumed voltage as assumed, and leaves it out of the chart and the CSV', async () => {
     vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
-      unserved: null, balancing: [], without_generator: [], above_rating: [], single_buses: ['Ward', 'Hall'],
+      unserved: null, no_balance: 0, balancing: [], without_generator: [], above_rating: [], single_buses: ['Ward', 'Hall'],
     } } as never)
     vi.mocked(resultsApi.getVoltages).mockResolvedValue({
       index: ['2030-01-01T00:00:00'], columns: ['B1', 'Ward', 'Hall'], data: [[0.98, 1, 1.02]],
@@ -453,9 +453,21 @@ describe('AC PF figures that leave something out', () => {
       ['B1', '0.98000', '0.98000', '0.98000'], ['Ward', '', '', ''], ['Hall', '', '', '']])
   })
 
+  it('says what of the unserved load the flow still carries, and when that cannot be told', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
+      unserved: { hours: 1, peak_mw: 20, carried_mw: 15 }, no_balance: 2, balancing: [], above_rating: [],
+      without_generator: [{ bus: 'Site', buses: 2, max_mw: null }], single_buses: [],
+    } } as never)
+    renderPage()
+    expect(await screen.findByText(/up to 20 MW\. The flow still carries up to 15 MW of it, because links take that power/)).toBeTruthy()
+    expect(screen.queryByText(/only the load that was served/)).toBeNull()
+    expect(screen.getByText(/^In 2 snapshots the optimisation's record is incomplete/)).toBeTruthy()
+    expect(screen.getByText(/The flow balances them at “Site”\.$/)).toBeTruthy()
+  })
+
   it('folds a long list of notes', async () => {
     vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
-      unserved: null, balancing: [], without_generator: [], single_buses: [],
+      unserved: null, no_balance: 0, balancing: [], without_generator: [], single_buses: [],
       above_rating: Array.from({ length: 7 }, (_, i) => ({ generator: `G${i}`, hours: 1, worst_mw: 2, limit_mw: 1 })),
     } } as never)
     renderPage()

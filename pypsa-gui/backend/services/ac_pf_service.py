@@ -395,10 +395,10 @@ def _fix_dispatch_for_ac_pf(n) -> None:
 _BALANCE_TOL_MW = 1e-3
 
 
-def _unserved_by_bus(n) -> pd.DataFrame:
-    """What each bus is short of in the optimisation's own dispatch, in MW: the load that the removed VOLL and
-    demand-response slacks stood in for. Read from the balance and not from the run's lost-load record, so a
-    standalone run after a reload has it too."""
+def _shortage_by_bus(n, load: pd.DataFrame) -> pd.DataFrame:
+    """What each bus is short of in the optimisation's own dispatch, in MW: the power that the removed VOLL and
+    demand-response slacks stood in for. A bus with too much is negative. Read from the balance and not from the run's
+    lost-load record, so a standalone run after a reload has it too."""
     short = pd.DataFrame(0.0, index=n.snapshots, columns=n.buses.index)
 
     def take(values, buses) -> None:
@@ -409,28 +409,38 @@ def _unserved_by_bus(n) -> pd.DataFrame:
         short = short.add(by_bus.reindex(columns=short.columns, fill_value=0.0), fill_value=0.0)
 
     for c in ("Generator", "StorageUnit", "Store", "Load"):
-        table = n.c[c].static
-        take(-n.c[c].dynamic["p"] * table["sign"].reindex(n.c[c].dynamic["p"].columns), table["bus"])
+        table, p = n.c[c].static, load if c == "Load" else n.c[c].dynamic["p"]
+        take(-p * table["sign"].reindex(p.columns), table["bus"])
     for c in ("Line", "Transformer", "Link"):
         table = n.c[c].static
         for port in [x[3:] for x in table.columns if x.startswith("bus") and x[3:].isdigit()]:
             take(n.c[c].dynamic.get(f"p{port}"), table[f"bus{port}"])
-    return short.where(short > _BALANCE_TOL_MW, 0.0)
+    return short.where(short.abs() > _BALANCE_TOL_MW, 0.0)
 
 
-def _fix_served_load(n) -> dict | None:
+def _fix_served_load(n) -> dict:
     """Give the flow the load that the optimisation served, at each load's own power factor, instead of the load as
     entered (E2-05): else the slack generator supplies the rest, above its rating. The optimisation's load is its own
     record, since a scaling of the load is undone before the flow runs. A bus's unserved power is shared between its
-    loads by their size. Returns the hours with unserved load and its peak (MW), or None without any."""
+    loads by their size.
+
+    Returns two notes. ``unserved``: the hours, the most power (MW) that the buses were short of, and the most of it
+    that the flow still carries, because it is no load but the input of a link; None without any. ``no_balance``: the
+    hours in which the record of the optimisation also gives a bus too much, so that it is incomplete and says nothing
+    about unserved load; the flow then carries the whole load."""
+    notes = {"unserved": None, "no_balance": 0}
     if n.loads.empty or n.loads_t.p.empty:
-        return None
+        return notes
     entered = n.get_switchable_as_dense("Load", "p_set")
     load = n.loads_t.p.reindex(index=n.snapshots, columns=n.loads.index)
     load = load.where(load.notna(), entered)
     bus, drawn = n.loads["bus"], load.clip(lower=0.0)
     at_bus = drawn.T.groupby(bus).sum().T
-    short = _unserved_by_bus(n).reindex(columns=at_bus.columns)
+    balance = _shortage_by_bus(n, load)
+    incomplete = (balance < 0).any(axis=1)
+    notes["no_balance"] = int(incomplete.sum())
+    balance[incomplete] = 0.0
+    short = balance.reindex(columns=at_bus.columns)
     share = (1.0 - short / at_bus.where(at_bus > 0)).clip(0.0, 1.0).fillna(1.0)
     served = load * share[bus].set_axis(n.loads.index, axis=1).where(load > 0, 1.0)
     changed = (served - entered).abs() > _BALANCE_TOL_MW
@@ -438,10 +448,12 @@ def _fix_served_load(n) -> dict | None:
         ratio = (served / entered.where(entered != 0)).fillna(1.0)
         n.loads_t.q_set = n.get_switchable_as_dense("Load", "q_set") * ratio
         n.loads_t.p_set = served
-    unserved = (load - served).sum(axis=1)
-    if not (unserved > 0).any():
-        return None
-    return {"hours": int((unserved > 0).sum()), "peak_mw": float(unserved.max())}
+    unserved = balance.sum(axis=1)
+    if (unserved > 0).any():
+        carried = unserved - (load - served).sum(axis=1)
+        notes["unserved"] = {"hours": int((unserved > 0).sum()), "peak_mw": float(unserved.max()),
+                             "carried_mw": float(carried.where(carried > _BALANCE_TOL_MW, 0.0).max())}
+    return notes
 
 
 def _balancing(n, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[dict]:
@@ -626,10 +638,14 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     dispatch_fix_snapshot = _snapshot_dispatch_fix_state(network)
     _fix_dispatch_for_ac_pf(network)
     lp_dispatch = network.generators_t.p.copy()
-    unserved = _fix_served_load(network)
-    if unserved:
+    load_notes = _fix_served_load(network)
+    if load_notes["no_balance"]:
+        phase(f"Stage 2: The optimisation's record does not balance in {load_notes['no_balance']} snapshots, so the "
+              "flow carries the whole load there.")
+    if unserved := load_notes["unserved"]:
         phase(f"Stage 2: The optimisation left load unserved in {unserved['hours']} snapshots, up to "
-              f"{unserved['peak_mw']:.4g} MW. The flow carries the served load.")
+              f"{unserved['peak_mw']:.4g} MW. The flow carries the served load"
+              + (f", and up to {unserved['carried_mw']:.4g} MW of the unserved." if unserved["carried_mw"] else "."))
 
     # 4. Resolve slack bus.
     slack_bus = _pick_ac_pf_slack_bus(network, config)
@@ -658,9 +674,13 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
             alone = [p["bus"] for p in no_generator
                      if p["buses"] == 1 and network.buses.at[p["bus"], "carrier"] in ("", "AC")]
             fed_by_links = [p for p in no_generator if p["buses"] > 1]
+            solved = np.array([x is True for x in _convergence_rows(pf_result, network.snapshots)])
             for part in fed_by_links:
+                power = part.pop("power").abs().loc[solved]
+                part["max_mw"] = None if power.empty else float(power.max())
                 phase(f"Stage 2: No generator in the part around bus '{part['bus']}' ({part['buses']} buses): "
-                      f"the flow balances it there, up to {part['max_mw']:.4g} MW.")
+                      "the flow balances it there"
+                      + (f", up to {part['max_mw']:.4g} MW." if solved.any() else "."))
         except Exception as exc:
             # Per-snapshot non-convergence shouldn't raise — but bad config (e.g.
             # zero-impedance lines, missing slack) does. Surface and re-raise so
@@ -745,7 +765,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         # lpf() (`pf(use_seed=True)`); empty when it started flat.
         "ac_pf_seeded_by": seeded_by,
         # What the flow did that the optimisation did not (E2-03, E2-05).
-        "ac_pf_notes": {"unserved": unserved, "balancing": balancing, "above_rating": above_rating,
+        "ac_pf_notes": {**load_notes, "balancing": balancing, "above_rating": above_rating,
                         "without_generator": fed_by_links, "single_buses": alone},
         "ac_pf_converged_count": n_ok,
         "ac_pf_unknown_count": n_unknown,

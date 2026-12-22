@@ -1490,11 +1490,15 @@ export type CurtailmentByCausePayload =
       plants: Record<string, CurtailmentByCausePlant> }
 
 export interface AcPfNotes {
-  unserved: { hours: number; peak_mw: number } | null
+  // `carried_mw`: the part of `peak_mw` that the flow still carries, as the input of a link.
+  unserved: { hours: number; peak_mw: number; carried_mw: number } | null
+  // Snapshots in which the optimisation's record is incomplete; the flow carries the whole load there.
+  no_balance: number
   above_rating: Array<{ generator: string; hours: number; worst_mw: number; limit_mw: number }>
   // Largest change against the optimisation, per generator that balances the flow.
   balancing: Array<{ generator: string; max_mw: number }>
-  without_generator: Array<{ bus: string; buses: number; max_mw: number }>
+  // `max_mw` is null when no snapshot has a solution.
+  without_generator: Array<{ bus: string; buses: number; max_mw: number | null }>
   // Buses with neither a generator nor a branch: only links reach them.
   single_buses: string[]
 }
