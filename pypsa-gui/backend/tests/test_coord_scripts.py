@@ -115,6 +115,9 @@ def test_premerge_still_fails_closed_when_gh_fails(directory, tmp_path):
     gh.chmod(0o755)
     script = tmp_path / 'premerge.sh'
     script.write_text('set -euo pipefail\nfail=0\nreasons=()\npr=1\ngh_repo=owner/repo\n'
+                      # What the live script sets above the block, for a PR that needs a GK OK.
+                      'script_dir=$(dirname "$0")\nkind=member\nonly_verdicts=0\ngate=\nwaive=\n'
+                      'declare -A need=([GK]=some/file.py)\n'
                       + text[start:end] + '\necho "failure=$fail"\n')
     if (directory / 'verdicts.py').exists():
         (tmp_path / 'verdicts.py').write_text((directory / 'verdicts.py').read_text())

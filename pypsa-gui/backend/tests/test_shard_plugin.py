@@ -261,8 +261,10 @@ def test_the_check_names_what_is_wrong_with_a_split(damage, expected):
     assert expected in check_shards.problems(records, on_disk)
 
 
-def _write_artifacts(root: pathlib.Path, selected: list[list[str]], minutes) -> None:
-    collected = dict.fromkeys(sorted(check_shards.test_files()), 1)
+def _write_artifacts(
+    root: pathlib.Path, selected: list[list[str]], minutes, collected=None
+) -> None:
+    collected = dict.fromkeys(collected or sorted(check_shards.test_files()), 1)
     for k, files in enumerate(selected):
         folder = root / f"gui-backend-shard-{k + 1}-of-{len(selected)}"
         folder.mkdir()
@@ -279,11 +281,11 @@ def _write_artifacts(root: pathlib.Path, selected: list[list[str]], minutes) -> 
         )
 
 
-def _run_check(root: pathlib.Path) -> subprocess.CompletedProcess:
+def _run_check(root: pathlib.Path, *files) -> subprocess.CompletedProcess:
     # As CI runs it: a plain script, `-I` keeping this environment's path out.
     script = _BACKEND / "tools" / "check_shards.py"
     return subprocess.run(
-        [sys.executable, "-I", str(script), str(root)],
+        [sys.executable, "-I", str(script), str(root), *map(str, files)],
         capture_output=True,
         text=True,
         timeout=60,
@@ -309,6 +311,24 @@ def test_the_check_fails_when_a_file_on_disk_ran_nowhere(tmp_path):
     proc = _run_check(tmp_path)
     assert proc.returncode == 1
     assert f"::error::{files[0]} is in no shard" in proc.stdout
+
+
+def test_the_check_holds_affected_tests_to_the_list_of_selected_files(tmp_path):
+    # `GUI backend (affected tests only)`: pytest was given only the listed files.
+    ran = ["tests/test_a.py", "tests/test_b.py"]
+    shards = tmp_path / "shards"
+    shards.mkdir()
+    _write_artifacts(shards, [ran[:1], ran[1:]], (1, 1), collected=ran)
+    listed = tmp_path / "files.txt"
+    listed.write_text("".join(f"{f}\n" for f in ran))
+    proc = _run_check(shards, listed)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "2 tests in 2 files" in proc.stdout
+    # pytest passes over a file without tests in silence when others have some.
+    listed.write_text(listed.read_text() + "tests/test_empty.py\n")
+    proc = _run_check(shards, listed)
+    assert proc.returncode == 1
+    assert "::error::tests/test_empty.py is in no shard" in proc.stdout
 
 
 def test_the_check_exits_non_zero_without_records(tmp_path, capsys):
