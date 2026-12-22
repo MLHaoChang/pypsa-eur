@@ -4,14 +4,15 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
+import dataclasses
 import threading
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from services.adequacy import mc
+from services.adequacy import mc_zonal as Z
 from services.adequacy import rare_outages as R
 from services.adequacy.copt import CoptUnit
 from services.adequacy.lole_verdict import (
@@ -462,3 +463,59 @@ def test_the_loops_text_blames_a_rare_outage_only_when_it_decides():
     own = mc_block(20.0, 9.0)
     assert "held_by" not in own["goal"]
     assert "grid" not in not_confident_copy(own, 3.0, "x")
+
+
+@pytest.mark.parametrize("rare", ["supply", "common mode"])
+def test_an_outage_on_the_grid_side_is_forced_there(rare):
+    # A sure Link in front of the grid's one unit: the hub is short while that unit, or the event, is out.
+    flat = np.full(168, 4.0)
+    events = (Z.CommonMode("link", Q, REPAIR, 0),) if rare == "common mode" else ()
+    area = Z.GridArea(
+        grid=dataclasses.replace(
+            _inputs([_unit("supply", cap=9.0, q=0.0 if events else Q)]),
+            residual=np.zeros(168),
+        ),
+        import_idx=(0,),
+        firm_import_mw=np.zeros(168),
+        delivery_ratio=np.ones(168),
+        common_mode=events,
+    )
+    hub = dataclasses.replace(_inputs([_unit("link:l", q=0.0)]), residual=flat)
+
+    def run(hub, areas, draws):
+        z = Z.ZonalInputs(hub=hub, areas=tuple(areas))
+        return Z.zonal_mc_adequacy(z, draws=draws, max_draws=draws, seed=2)
+
+    res = run(hub, (area,), 200)
+    [line] = R.rare_outages(hub, 200, areas=(area,))
+    forced = run(*R._with_certain(hub, (area,), line.place), 200)
+    # Each draw holds an outage: 126.6 h of 168, against 1.4 % of that in the plain run.
+    assert forced["lole_hours"] / 8760 == pytest.approx(126.6 / 168, abs=0.06)
+    assert res["lole_hours"] < 0.02 * forced["lole_hours"]
+
+
+def test_a_unit_that_cannot_fail_or_serves_nothing_has_no_line():
+    units = [_unit("sure", q=0.0), _unit("none", cap=0.0), _unit("rare")]
+    assert [r.name for r in R.rare_outages(_inputs(units), 500)] == ["rare"]
+    assert R.touch_probability(0.0, REPAIR, 168) == 0.0
+
+
+def test_one_rare_unit_takes_one_run_and_a_pass_with_the_lines_none():
+    runs = []
+
+    def run(*a):
+        runs.append(a)
+        return _run(*a)
+
+    one = _inputs([_unit()])
+    R.with_rare_outages(_simulate(one, 200), one, run)
+    assert len(runs) == 1
+    two = _inputs([_unit("a"), _unit("b")])
+    R.with_rare_outages(_simulate(two, 200), two, run, passes=lambda r: True)
+    assert len(runs) == 1
+
+
+def test_without_a_goal_the_range_still_counts_the_outage():
+    inputs = _inputs([_unit()])
+    out = R.against_goal(_simulate(inputs, 500, seed=22), inputs, None, seed=22)
+    assert out["lole_ci"][1] >= Q * 8760 * 0.9
