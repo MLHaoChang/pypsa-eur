@@ -60,6 +60,7 @@ import numpy as np
 import pandas as pd
 
 from services.adequacy.battery_relief import Relief, ReliefControl, Split
+from services.adequacy.grid_connection import battery_field, beside_helps
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +188,8 @@ class MCInputs:
     import_idx: tuple = ()
     import_firm: tuple = ()
     connection_unknown: tuple = ()
+    # ``grid_connection.BatteryUse`` per battery, for the payload only.
+    battery_uses: tuple = field(default=(), compare=False)
 
     def __post_init__(self):
         _check_step_h(self.step_h, np.asarray(self.residual).size)
@@ -1594,6 +1597,24 @@ def connection_names(inputs: MCInputs) -> tuple:
             *(str(name) for name, _mw in inputs.import_firm))
 
 
+def relief_key(inputs) -> bytes:
+    """What the battery rule reads beyond the fleet, for the hashes of a run
+    (``coupling.snapshot_hash``, ``elcc.baseline_key``); empty where it changes
+    nothing, so a site without a battery or off the grid keeps its key."""
+    on = (inputs.import_idx or inputs.import_firm or inputs.connection_unknown)
+    if not on or not inputs.storage:
+        return b""
+    # By name, not by position: the loops' hash is over the sorted fleet.
+    key = "\x1f".join([
+        "\x18relief", *sorted(connection_names(inputs)),
+        repr(bool(inputs.connection_unknown)),  # repr-ok: hash key material
+        *sorted(f"{s.name}\x1e{s.control!r}"  # repr-ok: hash key material
+                for s in inputs.storage if s.control is not None)]).encode()
+    return key + b"".join(np.asarray(mw, dtype=np.float64).tobytes()
+                          for _name, mw in sorted(inputs.import_firm,
+                                                  key=lambda x: str(x[0])))
+
+
 def _relief(inputs: MCInputs, stores, battery_help, *, seed, draws) -> Relief | None:
     """The batteries' treatment in this run, or None where they count as ever:
     all may help, there is none, or the site is off the grid."""
@@ -1841,10 +1862,50 @@ def clock_field(inputs: MCInputs, extra=()) -> dict:
     return {"clock": {**clock, "notes": notes}}
 
 
+def _figures(lole, eue, parts: dict) -> dict:
+    """The headline figures of per-draw ``(n,)`` totals and of the periods'
+    ``parts`` (``{label: (lole arrays, eue arrays)}``)."""
+    lole_mean, lole_ci, _ = _mean_ci(lole)
+    eue_mean, eue_ci, _ = _mean_ci(eue)
+    by_period = {}
+    for lab, (loles, eues) in parts.items():
+        p_lole = np.concatenate(loles)
+        p_eue = np.concatenate(eues)
+        # Phase 12c: the period's own interval, from the same per-draw
+        # arrays — a per-period ELCC row must not carry the horizon's CI
+        # beside a period LOLE that lies outside it (shipped-code review,
+        # finding 4).
+        by_period[lab] = {"lole_hours": float(p_lole.mean()),
+                          "eue_mwh": float(p_eue.mean()),
+                          "lole_ci": _mean_ci(p_lole)[1],
+                          "eue_ci": _mean_ci(p_eue)[1]}
+    return {"lole_hours": lole_mean, "lole_ci": lole_ci, "eue_mwh": eue_mean,
+            "eue_ci": eue_ci, "by_period": by_period}
+
+
+def _replay(inputs: MCInputs, batches, simulate_blocks, stop_event,
+            sim_kwargs) -> dict | None:
+    """``_figures`` of the same ``batches`` ``((draws, seed), ...)`` under
+    ``sim_kwargs`` (B9); None when stopped before the last one."""
+    parts: dict = {b[0]: ([], []) for b in inputs.periods}
+    for size, seed in batches:
+        if stop_event is not None and stop_event.is_set():
+            return None
+        for lab, (lole, eue) in simulate_blocks(
+                inputs, draws=size, seed=seed, **sim_kwargs).items():
+            parts[lab][0].append(lole)
+            parts[lab][1].append(eue)
+    return {"id": "battery_help" if sim_kwargs["battery_help"]
+            else "without_control",
+            **_figures(sum(np.concatenate(p[0]) for p in parts.values()),
+                       sum(np.concatenate(p[1]) for p in parts.values()),
+                       parts)}
+
+
 def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                 cov_target: float = 0.05, max_draws: int = MAX_DRAWS,
                 batch: int = 250, stop_event=None, blocks_fn=None,
-                **sim_kwargs) -> dict:
+                beside: bool = False, **sim_kwargs) -> dict:
     """
     Batch until ``CoV(mean LOLE) ≤ cov_target`` or ``max_draws`` (spec §2.5).
 
@@ -1874,6 +1935,12 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     (``mc_zonal.zonal_mc_adequacy``) passes it; it must return the
     ``_simulate_blocks`` shape for ``inputs.periods``. Every existing call
     site omits it and is unchanged bit for bit.
+
+    ``beside`` (BATTERY-RELIEF-2): where the batteries' treatment changed
+    anything, run exactly the same batches once more the other way
+    (``batteries.beside``): with every battery's help, or without the control
+    when each battery has one. The figures, the draws and the convergence stay
+    this run's. Never from a loop, a curve or ELCC, which read one figure.
     """
     simulate_blocks = _simulate_blocks if blocks_fn is None else blocks_fn
     seq = seed if isinstance(seed, np.random.SeedSequence) \
@@ -1896,11 +1963,18 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     takes = blocks_fn is None or getattr(blocks_fn, "counts_pockets", False)
     drawn: dict | None = ({} if takes and getattr(inputs, "pockets", ())
                           else None)
+    batteries = battery_field(inputs).get("batteries")
+    first_kwargs, seen, batches = dict(sim_kwargs), {}, []
+    if batteries is not None and takes:
+        first_kwargs["relief_seen"] = seen
     if drawn is not None:
-        sim_kwargs = {**sim_kwargs, "pocket_drawn": drawn}
+        first_kwargs["pocket_drawn"] = drawn
     while True:
-        blocks = simulate_blocks(inputs, draws=size, seed=seq.spawn(1)[0],
-                                 **sim_kwargs)
+        child = seq.spawn(1)[0]
+        # A copy: the run spawns from its seed, which a replay must find new.
+        batches.append((size, np.random.SeedSequence(
+            entropy=child.entropy, spawn_key=child.spawn_key)))
+        blocks = simulate_blocks(inputs, draws=size, seed=child, **first_kwargs)
         batch_lole = np.zeros(size, dtype=np.float64)
         batch_eue = np.zeros(size, dtype=np.float64)
         for lab in labels:
@@ -1943,20 +2017,15 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         if size <= 0:
             break
 
-    lole_mean, lole_ci, _ = _mean_ci(lole_all)
-    eue_mean, eue_ci, _ = _mean_ci(eue_all)
-    by_period = {}
-    for lab in labels:
-        p_lole = np.concatenate(parts[lab][0])
-        p_eue = np.concatenate(parts[lab][1])
-        # Phase 12c: the period's own interval, from the same per-draw
-        # arrays — a per-period ELCC row must not carry the horizon's CI
-        # beside a period LOLE that lies outside it (shipped-code review,
-        # finding 4).
-        by_period[lab] = {"lole_hours": float(p_lole.mean()),
-                          "eue_mwh": float(p_eue.mean()),
-                          "lole_ci": _mean_ci(p_lole)[1],
-                          "eue_ci": _mean_ci(p_eue)[1]}
+    figures = _figures(lole_all, eue_all, parts)
+    if batteries is not None:
+        if takes:
+            batteries["matters"] = bool(seen.get("matters"))
+        if beside and seen.get("matters") and not (
+                stop_event is not None and stop_event.is_set()):
+            batteries["beside"] = _replay(
+                inputs, batches, simulate_blocks, stop_event,
+                {**sim_kwargs, "battery_help": beside_helps(batteries)})
 
     from services.adequacy.metrics import resolve_time_basis
 
@@ -1969,11 +2038,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     floor = (float(w_pos.min()) / n_total) if (w_pos.size and n_total) else None
 
     return {
-        "lole_hours": lole_mean,
-        "lole_ci": lole_ci,
-        "eue_mwh": eue_mean,
-        "eue_ci": eue_ci,
-        "by_period": by_period,
+        **figures,
         "n_samples": int(n_total),
         "converged": bool(converged),
         "time_basis": resolve_time_basis(nyears),
@@ -1990,6 +2055,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         **({"pocket_cut_cells_drawn": dict(drawn)} if drawn is not None else {}),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
+        **({"batteries": batteries} if batteries is not None else {}),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
     }

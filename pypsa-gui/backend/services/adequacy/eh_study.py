@@ -553,6 +553,17 @@ def certification_verdict(*, lole_ci, target_h: float | None,
     return "inconclusive", "the LOLE 95% CI straddles the target"
 
 
+def _batteries_per_year(res: dict, years: float) -> dict | None:
+    """The run's ``batteries`` with the LOLE beside in h/yr too, the page's own
+    unit; None without a battery."""
+    batteries = res.get("batteries")
+    if not (batteries or {}).get("beside"):
+        return batteries
+    beside = batteries["beside"]
+    return {**batteries, "beside": {
+        **beside, "lole_h_per_year": float(beside["lole_hours"]) / years}}
+
+
 def _stage_mc_certify(st: _Study) -> None:
     """MC LOLE certification of the ENS plan (spec decisions 1–2, §4 P11).
 
@@ -573,6 +584,7 @@ def _stage_mc_certify(st: _Study) -> None:
     """
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal as zonal_mod
+    from services.adequacy.grid_connection import either_h, span_both
 
     pack = st.pack
     target = pack.availability.target_lole_h
@@ -644,13 +656,15 @@ def _stage_mc_certify(st: _Study) -> None:
                     zonal.hub, pockets=mc_pockets))
             res = zonal_mod.zonal_mc_adequacy(
                 zonal, draws=st.mc_draws, seed=st.mc_seed,
-                cov_target=st.mc_cov_target, stop_event=st.stop_event)
+                cov_target=st.mc_cov_target, stop_event=st.stop_event,
+                beside=True)
         else:
             pocketed = (dataclasses.replace(inputs, pockets=mc_pockets)
                         if mc_pockets else inputs)
             res = mc_mod.mc_adequacy(
                 pocketed, draws=st.mc_draws, seed=st.mc_seed,
-                cov_target=st.mc_cov_target, stop_event=st.stop_event)
+                cov_target=st.mc_cov_target, stop_event=st.stop_event,
+                beside=True)
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC certification failed")
         return _not_established(f"MC certification failed: {exc}",
@@ -671,13 +685,23 @@ def _stage_mc_certify(st: _Study) -> None:
     # frozen plan a later stage (fmea_top) records.
     feeders = [dict(r) for r in scope.get("critical_feeders") or []]
     try:
-        res = cf.compose(res, list(frozen.critical_pockets or []),
-                         weights=inputs.weights, periods=inputs.periods)
-        # DC COH 29b: a sampled pocket whose draws held no outage carries its
-        # closed-form figure on the interval's upper end, not a bare [0, 0].
-        res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
-                               weights=inputs.weights, periods=inputs.periods,
-                               years=horizon_years)
+        def with_pockets(figures):
+            out = cf.compose(figures, list(frozen.critical_pockets or []),
+                             weights=inputs.weights, periods=inputs.periods)
+            # DC COH 29b: a sampled pocket whose draws held no outage carries its
+            # closed-form figure on the interval's upper end, not a bare [0, 0].
+            return cf.bound_undrawn(out, list(frozen.critical_pockets or []), feeders,
+                                    weights=inputs.weights, periods=inputs.periods,
+                                    years=horizon_years)
+
+        res_mc, res = res, with_pockets(res)
+        # BATTERY-RELIEF-2: the figure beside is of the same site, so it carries
+        # the same pockets, and the range spans both where either may be right.
+        batteries = res.get("batteries") or {}
+        if batteries.get("beside"):
+            other = with_pockets({**res_mc, **batteries["beside"]})
+            res = span_both({**res, "batteries": {**batteries, "beside": {
+                k: other[k] for k in batteries["beside"]}}})
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
     lole = float(res["lole_hours"])
@@ -688,10 +712,18 @@ def _stage_mc_certify(st: _Study) -> None:
         target_h = float(target) * horizon_years
         met = lole <= target_h
         confident = hi <= target_h
+    batteries = _batteries_per_year(res, horizon_years)
     verdict, note = certification_verdict(
         lole_ci=(lo, hi), target_h=target_h, resolution_floor_h=floor,
         n_samples=res.get("n_samples"), ens_met=st.ens_met,
         horizon_years=horizon_years)
+    other_h = either_h(res)
+    if (verdict == "inconclusive" and other_h is not None
+            and not below_floor(target_h, floor)
+            and (lole <= target_h) != (other_h <= target_h)):
+        met = None
+        note = ("the goal is met by only one of the two results, with and "
+                "without the batteries' help")
     # template-e2e 21: a target under the floor is not a straddle; the
     # verdict text and Improve state the floor and the fewest draws.
     is_below = below_floor(target_h, floor)
@@ -738,6 +770,7 @@ def _stage_mc_certify(st: _Study) -> None:
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
+        **({"batteries": batteries} if batteries is not None else {}),
         "engine": "mc_zonal" if zonal is not None else "mc",
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),

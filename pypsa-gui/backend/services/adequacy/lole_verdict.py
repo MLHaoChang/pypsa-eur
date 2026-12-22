@@ -75,11 +75,26 @@ def _settle(lole: float, hi: float, target: float, n: int, max_draws: int):
     return need, None
 
 
-def lole_verdict(lole_h, lole_ci, target_h, event_h, n_samples, max_draws) -> dict:
+def lole_verdict(
+    lole_h, lole_ci, target_h, event_h, n_samples, max_draws, other_h=None
+) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
-    estimate against one goal (module docstring). All hours per horizon."""
+    estimate against one goal (module docstring). All hours per horizon.
+    ``other_h``: a second estimate that may be the right one as well
+    (BATTERY-RELIEF-2, B5): the goal is reached or missed only when both agree."""
     lole = float(lole_h)
     target = float(target_h)
+    if other_h is not None and (lole > target) != (float(other_h) > target):
+        return {
+            "confident": False,
+            "event_h": event_h,
+            "settle_draws": None,
+            "settle_reason": "the goal is met by only one of the two results, "
+            "with and without the batteries' help",
+            "verdict": "not_confident",
+        }
+    if other_h is not None:
+        lole = max(lole, float(other_h))
     hi = float(lole_ci[1]) if lole_ci is not None else math.nan
     confident = math.isfinite(hi) and hi <= target
     out = {

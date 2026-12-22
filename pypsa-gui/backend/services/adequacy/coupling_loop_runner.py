@@ -184,6 +184,7 @@ def start_coupling_loop(
 
     from services.adequacy.coupling import MAX_LOOP_SOLVES, run_coupling_loop
     from services.adequacy.lever_text import format_lever_value
+    from services.adequacy.grid_connection import battery_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
@@ -479,6 +480,7 @@ def start_coupling_loop(
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
+        **battery_field(inputs),
         "target_lole_h": target,
         "goal_sources": goal_sources,
         "basis": basis,

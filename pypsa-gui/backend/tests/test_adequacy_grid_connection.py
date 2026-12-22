@@ -1,0 +1,255 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""BATTERY-RELIEF-2 on networks: which Links are the grid connection, what the project states about a battery's control
+and the figure beside. The rule itself: ``test_adequacy_battery_relief.py``.
+"""
+
+import dataclasses
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+
+from services.adequacy import elcc, link_supply
+from services.adequacy import mc as M
+from services.adequacy.coupling import snapshot_hash
+from services.adequacy.grid_connection import either_h, span_both
+from services.adequacy.lole_verdict import lole_verdict
+from services.adequacy.occurrence import OutageRateError
+
+
+def _site(links=(("a", 60.0), ("b", 60.0)), load=80.0, control=None, tag="eh_role", q=0.05, hours=168):
+    n = pypsa.Network(snapshots=pd.date_range("2030-01-01", periods=hours, freq="h"))
+    for c in ("AC", "gas", "grid", "battery"):
+        n.add("Carrier", c)
+    n.add("Bus", ["grid", "site"], carrier="AC")
+    n.add("Load", "it", bus="site", p_set=load)
+    n.add("Generator", "supply", bus="grid", carrier="grid", p_nom=500.0)
+    for name, mw in links:
+        n.add("Link", name, bus0="grid", bus1="site", carrier="AC", p_nom=mw)
+    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=25.0, max_hours=80.0)
+    for c, v in {"outage_rate_value": q, "outage_rate_basis": "FOR", "mttr_hours": 6.0}.items():
+        n.links[c] = v
+    if tag == "eh_role":
+        n.links["eh_role"] = "grid_import"
+    elif tag == "eh_poc":
+        n.buses["eh_poc"] = [True, False]
+    for column, value in (control or {}).items():
+        n.storage_units[column] = [value]
+    return n
+
+
+STATED = {
+    "relief_control": "automatic", "relief_protects": "a\nb", "relief_response_s": 2.0,
+    "relief_failure_on_demand": 0.01, "relief_source": "site test",
+}  # fmt: skip
+
+
+def _fleet(n, **kw):
+    return link_supply.sampled_fleet(n, **kw)
+
+
+def _uses(inputs):
+    return [(u.battery, u.use, u.code) for u in inputs.battery_uses]
+
+
+def _mc(inputs, **kw):
+    return M.mc_adequacy(inputs, draws=200, max_draws=400, seed=1, **kw)
+
+
+# ── the connection ─────────────────────────────────────────────────────────
+
+
+def test_two_import_links_are_the_connections_and_the_battery_is_held():
+    inp = _fleet(_site())
+    assert M.connection_names(inp) == ("a", "b") and not inp.connection_unknown
+    assert _uses(inp) == [("bess", "held", "no_control_stated")]
+
+
+def test_a_link_without_outage_data_never_fails():
+    n = _site()
+    n.links.loc["b", ["outage_rate_value", "mttr_hours"]] = np.nan
+    n.links.loc["b", "outage_rate_basis"] = ""
+    inp = _fleet(n)
+    assert M.connection_names(inp) == ("a", "b")
+    assert [name for name, _mw in inp.import_firm] == ["b"]
+
+
+@pytest.mark.parametrize("change, causes", [
+    (lambda n: n.add("Line", "tie", bus0="grid", bus1="site", x=0.1, s_nom=10.0), [("not_separating", ("a", "b"))]),
+    (lambda n: n.remove("Link", ["a", "b"]), [("no_link", ("supply",))]),
+    (lambda n: (n.remove("Link", ["a", "b"]), n.remove("Generator", "supply"),
+                n.buses.__setitem__("eh_poc", [True, False])), [("no_link", ("grid",))]),
+])  # fmt: skip
+def test_a_connection_the_app_cannot_place_holds_the_battery(change, causes):
+    n = _site()
+    change(n)
+    inp = _fleet(n)
+    assert list(inp.connection_unknown) == causes
+    assert _uses(inp) == [("bess", "connection_unknown", "connection_unknown")]
+
+
+@pytest.mark.parametrize("change", [
+    lambda n: (n.remove("Link", ["a", "b"]), n.remove("Generator", "supply")),
+    lambda n: n.links.__setitem__("p_nom", 0.0),
+])  # fmt: skip
+def test_no_sign_of_a_connection_or_none_with_a_size_is_off_the_grid(change):
+    n = _site()
+    change(n)
+    n.add("Generator", "genset", bus="site", carrier="gas", p_nom=80.0)
+    for c, v in {"outage_rate_value": 0.05, "outage_rate_basis": "FOR", "mttr_hours": 6.0}.items():
+        n.generators[c] = np.where(n.generators.index == "genset", v, None)
+    inp = _fleet(n)
+    assert not inp.connection_unknown
+    assert _uses(inp) == [("bess", "off_grid", None)]
+    assert _mc(inp)["lole_hours"] == _mc(inp, battery_help=True)["lole_hours"]
+
+
+def test_a_microgrid_is_no_grid_unit():
+    n = _site()
+    n.remove("Link", ["a", "b"])
+    n.generators.loc["supply", "carrier"] = "microgrid diesel"
+    assert not _fleet(n).connection_unknown
+
+
+# ── one cable or transformer as two Links ──────────────────────────────────
+
+
+@pytest.mark.parametrize("tag", ["eh_role", "eh_poc"])
+def test_one_connection_drawn_as_two_links_gives_one_result(tag):
+    """100 MW as one Link, and as a pair of transformer Links that are one connection."""
+    one = _mc(_fleet(_site(links=(("a", 100.0),), load=90.0, tag=tag)))
+    pair = _site(links=(("a", 60.0), ("b", 40.0)), load=90.0, tag=tag)
+    assert _mc(_fleet(pair))["lole_hours"] > 1.5 * one["lole_hours"]
+    pair.links["physical_connection"] = "transformer 1"
+    inp = _fleet(pair)
+    assert [u.name for u in inp.units if u.name.startswith("link:")] == ["link:a"]
+    assert _mc(inp)["lole_hours"] == one["lole_hours"] > 0.0
+
+
+def test_two_statements_about_one_connection_are_refused_by_name():
+    n = _site()
+    n.links["physical_connection"] = "cable 1"
+    n.links.loc["b", "mttr_hours"] = 12.0
+    with pytest.raises(OutageRateError, match=r"a and b are one connection \(cable 1\)"):
+        _fleet(n)
+
+
+def test_a_connection_text_on_one_link_moves_nothing():
+    n = _site()
+    before = _mc(_fleet(n))
+    n.links["physical_connection"] = ["cable 1", ""]
+    assert _mc(_fleet(n)) == before
+
+
+# ── the stated control ─────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("change, use, code, words", [
+    ({}, "controlled", None, None),
+    ({"relief_control": "none"}, "held", "no_control", "has no automatic control"),
+    ({"relief_control": ""}, "held", "no_control_stated", "No automatic control is stated"),
+    ({"relief_failure_on_demand": np.nan}, "held", "control_incomplete", "the chance that its control fails"),
+    ({"relief_failure_on_demand": 1.5}, "held", "control_incomplete", "the chance that its control fails"),
+    ({"relief_response_s": 61.0}, "held", "control_incomplete", "the start time"),
+    ({"relief_response_s": 0.0}, "held", "control_incomplete", "the start time"),
+    ({"relief_protects": ""}, "held", "control_incomplete", "the connections its control watches"),
+    ({"relief_protects": "a\nold"}, "held", "control_incomplete", "watches “old”"),
+    ({"relief_protects": "a"}, "held", "connection_not_watched", "does not watch “b”"),
+])  # fmt: skip
+def test_a_statement_counts_only_when_it_is_complete(change, use, code, words):
+    (got,) = _fleet(_site(control={**STATED, **change})).battery_uses
+    assert (got.use, got.code) == (use, code)
+    assert got.reason is None if words is None else words in got.reason
+
+
+def test_the_name_of_one_link_covers_its_whole_connection():
+    n = _site(control={**STATED, "relief_protects": "b"})
+    n.links["physical_connection"] = "cable 1"
+    (got,) = _fleet(n).battery_uses
+    assert got.use == "controlled"
+
+
+def test_a_load_side_battery_is_named_as_not_counted():
+    n = _site()
+    n.storage_units["eh_bess_role"] = "load_side"
+    inp = _fleet(n)
+    assert _uses(inp) == [("bess", "not_counted", "ups")]
+
+
+# ── hashes and replays ─────────────────────────────────────────────────────
+
+
+def test_the_hashes_follow_the_control_and_the_connection():
+    def keys(inp):
+        return snapshot_hash(inp), elcc.baseline_key(inp, draws=10, seed=1, cov_target=0.1, max_draws=10, batch=10)
+
+    base = _fleet(_site())
+    seen = [keys(base)]
+    seen.append(keys(_fleet(_site(control=STATED))))
+    seen.append(keys(_fleet(_site(control={**STATED, "relief_failure_on_demand": 0.5}))))
+    seen.append(keys(dataclasses.replace(base, connection_unknown=(("no_link", ("x",)),))))
+    seen.append(keys(dataclasses.replace(base, import_idx=())))
+    for column in zip(*seen):
+        assert len(set(column)) == len(seen)
+    # Off the grid the keys are what they always were: nothing is added.
+    assert M.relief_key(dataclasses.replace(base, import_idx=())) == b""
+
+
+def test_the_figure_beside_is_the_same_run_with_the_batterys_help():
+    inp = _fleet(_site())
+    got = _mc(inp, beside=True)
+    want = _mc(inp, battery_help=True, cov_target=-1.0)
+    beside = got["batteries"]["beside"]
+    assert got["batteries"]["matters"] is True and beside["id"] == "battery_help"
+    assert got["n_samples"] == want["n_samples"] == 400
+    for k in ("lole_hours", "lole_ci", "eue_mwh", "eue_ci", "by_period"):
+        assert beside[k] == want[k]
+    assert beside["lole_hours"] < got["lole_hours"]
+    assert {k: v for k, v in _mc(inp).items() if k != "batteries"} == {k: v for k, v in got.items() if k != "batteries"}
+    assert span_both(got) is got and either_h(got) is None
+
+
+def test_with_a_control_the_figure_beside_is_without_it():
+    got = _mc(_fleet(_site(control=STATED)), beside=True)
+    held = _mc(_fleet(_site()))
+    assert got["batteries"]["beside"]["id"] == "without_control"
+    assert got["batteries"]["beside"]["lole_hours"] == held["lole_hours"] > got["lole_hours"]
+
+
+def test_without_a_difference_there_is_no_figure_beside():
+    got = _mc(_fleet(_site(load=60.0, links=(("a", 60.0),))), beside=True)["batteries"]
+    assert got["matters"] is False and "beside" not in got
+
+
+def test_an_unknown_connection_spans_both_and_decides_only_what_both_agree_on():
+    n = _site()
+    n.add("Generator", "genset", bus="site", carrier="gas", p_nom=70.0)
+    for c, v in {"outage_rate_value": 0.05, "outage_rate_basis": "FOR", "mttr_hours": 6.0}.items():
+        n.generators[c] = np.where(n.generators.index == "genset", v, None)
+    n.remove("Link", ["a", "b"])
+    n.generators.loc["supply", "carrier"] = "gas"
+    n.buses["eh_poc"] = [True, False]
+    n.loads.loc["it", "p_set"] = 60.0
+    n.generators.loc["supply", "p_nom"] = 45.0
+    for c, v in {"outage_rate_value": 0.05, "outage_rate_basis": "FOR", "mttr_hours": 6.0}.items():
+        n.generators[c] = v
+    got = _mc(_fleet(n), beside=True)
+    both = span_both(got)
+    beside = got["batteries"]["beside"]
+    assert beside["lole_hours"] < got["lole_hours"]
+    assert both["lole_ci"] == [
+        min(got["lole_ci"][0], beside["lole_ci"][0]),
+        max(got["lole_ci"][1], beside["lole_ci"][1]),
+    ]
+    between = (beside["lole_hours"] + got["lole_hours"]) / 2
+
+    def verdict(goal):
+        return lole_verdict(both["lole_hours"], both["lole_ci"], goal, got["event_h"], got["n_samples"], 2000,
+                            either_h(both))  # fmt: skip
+
+    assert verdict(between)["verdict"] == "not_confident" and verdict(between)["settle_draws"] is None
+    assert verdict(beside["lole_hours"] / 2)["verdict"] == "miss"
+    assert verdict(got["lole_ci"][1] * 2)["verdict"] == "pass"

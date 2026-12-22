@@ -86,7 +86,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from services.adequacy.mc import MAX_DRAWS, mc_adequacy
+from services.adequacy.mc import MAX_DRAWS, mc_adequacy, relief_key
 
 logger = logging.getLogger(__name__)
 
@@ -338,6 +338,7 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     if step_h is not None:
         h.update(b"\x19")
         h.update(np.ascontiguousarray(step_h, dtype=np.float64).tobytes())
+    h.update(relief_key(inputs))
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):
