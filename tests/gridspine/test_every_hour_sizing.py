@@ -303,3 +303,24 @@ def test_hours_that_differ_in_anything_are_solved_each(tmp_path, change, solved)
     hourly.to_csv(run / cs.HOURLY_CSV, index=False)
     cs.size_campus(run, progress=lambda *at: said.append(at))
     assert said[-1] == (solved, solved)
+
+
+def _dies(context, at):
+    import os
+
+    if at[1] == 7:
+        os._exit(1)
+    return _SIZE_HOUR(context, at)
+
+
+_SIZE_HOUR = cs._size_hour
+
+
+def test_a_process_that_dies_is_named_and_leaves_the_earlier_result(tmp_path, monkeypatch):
+    run = tmp_path / "run"
+    motors(run)
+    before = {p.name: p.read_bytes() for p in run.iterdir() if p.is_file()}
+    monkeypatch.setattr(cs, "_size_hour", _dies)
+    with pytest.raises(ContractError, match=r"process of the load flow ended .* of \d+ hours.*GRIDSPINE_WORKERS=1"):
+        cs.size_campus(run, workers=2)
+    assert {p.name: p.read_bytes() for p in run.iterdir() if p.is_file()} == before

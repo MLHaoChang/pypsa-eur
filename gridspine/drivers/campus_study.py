@@ -177,6 +177,7 @@ import os
 import shutil
 import tempfile
 import uuid
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import pandas as pd
@@ -916,16 +917,29 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
     hours = sorted({(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])})
     alike = alike_hours(hours, [hourly])
-    parts = judge_hours(hours, _size_hour, _size_context,
-                        (yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text()), req, hourly, hours),
-                        alike=alike, n_workers=workers, should_stop=should_stop, progress=progress)
+    solved = [0, len(set(alike.values()))]
+
+    def count(done, total):
+        solved[:] = done, total
+        if progress is not None:
+            progress(done, total)
+
+    try:
+        parts = judge_hours(hours, _size_hour, _size_context,
+                            (yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text()), req, hourly, hours),
+                            alike=alike, n_workers=workers, should_stop=should_stop, progress=count)
+    except BrokenProcessPool as exc:                  # its hour is lost with the process
+        raise ContractError(
+            f"A process of the load flow ended before its result, after {solved[0]} of {solved[1]} hours. The machine "
+            f"may be out of memory. Nothing was written. Set {parallel.WORKERS_ENV}=1 to solve the hours one after "
+            "another in one process; an hour that fails is then named.") from exc
     flows = {at: part["flows"] for at, part in parts.items()}
     reactive = {at: part["reactive"] for at, part in parts.items()}
     trafo_rows, bus_rows, pcc_rows, q_rows, line_rows, cap_rows = (
         [{"period": p, "hour": h, **r} for (p, h), part in parts.items() for r in part[k]]
         for k in ("trafo", "bus", "pcc", "q", "line", "cap"))
     require_solved(pd.DataFrame(pcc_rows))  # before anything is written
-    _record_workers(run_dir, "size", parallel.used(workers, len(set(alike.values()))))
+    _record_workers(run_dir, "size", parallel.used(workers, solved[1]))
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
     sc_frames = []
