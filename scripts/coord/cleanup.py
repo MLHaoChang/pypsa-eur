@@ -86,7 +86,11 @@ def reason_to_check(detail):
     unpushed = (detail.get("external_metadata") or {}).get("unpushed_work")
     if unpushed is False:
         return None
-    return "unpushed work" if unpushed else "its record does not say whether work is unpushed"
+    return (
+        "unpushed work"
+        if unpushed
+        else "its record does not say whether work is unpushed"
+    )
 
 
 def read(path):
@@ -96,7 +100,9 @@ def read(path):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.strip().split("\n\n")[0])
-    p.add_argument("list", type=Path, help="saved list_sessions JSON, file or directory")
+    p.add_argument(
+        "list", type=Path, help="saved list_sessions JSON, file or directory"
+    )
     p.add_argument("--board", type=Path, required=True, help="board.json")
     p.add_argument("--details", type=Path, help="directory of saved get_session JSON")
     args = p.parse_args(argv)
@@ -111,8 +117,13 @@ def main(argv=None):
     for s in found:
         why = reason_to_check(details.get(s["id"]))
         safe += why is None
-        print(f"{'ARCHIVE' if why is None else 'CHECK'}\t{s['id']}\t{s.get('title')}" + (f"\t{why}" if why else ""))
-    print(f"{safe} safe to archive, {len(found) - safe} to check, {len(rows) - len(found)} left alone")
+        print(
+            f"{'ARCHIVE' if why is None else 'CHECK'}\t{s['id']}\t{s.get('title')}"
+            + (f"\t{why}" if why else "")
+        )
+    print(
+        f"{safe} safe to archive, {len(found) - safe} to check, {len(rows) - len(found)} left alone"
+    )
     return 0
 
 

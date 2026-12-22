@@ -18,7 +18,14 @@ OLD = "b" * 40
 ENGINE = ["gridspine/x.py"]
 ALL_OK = {"GK": "ok", "SECOND PASS": "ok", "SECURITY": "ok", "UX": "ok"}
 GREEN = [
-    ("completed", "success", n) for n in ("Changes", "GUI backend", "GUI frontend")
+    ("completed", "success", n)
+    for n in (
+        "Changes",
+        "GUI backend",
+        "GUI backend shard 1/1",
+        "GUI backend pilot gate and QA drivers",
+        "GUI frontend",
+    )
 ]
 
 
@@ -67,6 +74,10 @@ def test_ci():
     assert ci_state([]) == "running"
     assert ci_state(GREEN[:1]) == "running"  # later stages not created yet
     assert ci_state([*GREEN, ("in_progress", None, "Lint")]) == "running"
+    unrun = [
+        ("completed", "skipped", n) if "shard" in n else (a, b, n) for a, b, n in GREEN
+    ]
+    assert ci_state(unrun) == "running"  # a green name whose shards were skipped
     red = ("completed", "failure", "Lint")
     assert ci_state([*GREEN, red]) == "failed: Lint"
     assert ci_state([*GREEN, red, ("completed", "success", "Lint")]) == "ok"
@@ -75,4 +86,5 @@ def test_ci():
 def test_verdicts_reads_all_four_reviews():
     lines = ["GK OK", "UX NOT OK", "SECOND PASS OK", "SECURITY NOT OK"]
     comments = [json.dumps({"login": "x", "body": f"{t} @{HEAD}: y"}) for t in lines]
-    assert [f"{w} {v}" for w, v, _ in verdicts(comments)] == lines
+    assert [f"{w} {v}" for w, v, _ in verdicts(comments, ["X"])] == lines
+    assert list(verdicts(comments, ["someone-else"])) == []

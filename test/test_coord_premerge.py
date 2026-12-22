@@ -623,14 +623,14 @@ def test_coord_scripts_tests_and_docs_need_no_review(repos, path):
     assert "required (e.g." not in res.stdout, res.stdout
 
 
-def test_an_ok_carries_over_commits_that_change_no_gated_file(repos):
+def test_an_ok_goes_stale_when_a_commit_changes_only_ungated_files(repos):
+    """Owner decision OK-FRESH-1: only a clean master merge carries an OK."""
     remote, clone = repos
     old = publish_pr(remote, {"pypsa-gui/frontend/src/A.tsx": "a\n"})
-    publish_pr(remote, {"pypsa-gui/backend/m.py": "m\n", "docs/x.md": "d\n"}, "backend")
-    res = run(clone, comments=[f"UX OK @{old}: checked"])
-    assert f"UX OK @{old}: carries (no UX-gated file changed)" in res.stdout, res.stdout
-    res = run(clone, comments=[f"GK OK @{old}: checked"])
-    assert f"GK OK @{old}: stale" in res.stdout, res.stdout
+    publish_pr(remote, {"docs/x.md": "d\n"}, "docs")
+    for who in ("GK", "UX"):
+        res = run(clone, comments=[f"{who} OK @{old}: checked"])
+        assert f"{who} OK @{old}: stale" in res.stdout, res.stdout
 
 
 def test_quick_checks_green_without_the_test_workflow_checks_blocks(repos):

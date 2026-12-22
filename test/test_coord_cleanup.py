@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts" / "coord"))
 import cleanup  # noqa: E402
 
+
 def session(sid="s1", title="Build · DC 1", status="IDLE", bucket="COMPLETED", **kw):
     return {
         "id": sid,
@@ -33,7 +34,9 @@ def ids(*sessions, kept=()):
 
 def test_a_finished_project_session_is_a_candidate():
     assert ids(session()) == ["s1"]
-    assert ids(session(title="Coordinator v91 onboarding", tags=["team:lead"])) == ["s1"]
+    assert ids(session(title="Coordinator v91 onboarding", tags=["team:lead"])) == [
+        "s1"
+    ]
 
 
 @pytest.mark.parametrize(

@@ -19,7 +19,11 @@ ROWS = [
     {"board": "sessions", "session": "a", "doing": "Build · A: #12, then B"},
     {"board": "sessions", "session": "b", "doing": "Build · B: writing tests"},
     {"board": "sessions", "session": "c", "doing": "Build · C (held until #9 merges)"},
-    {"board": "sessions", "session": "d", "doing": "Build · D: done (#11 merged); to archive"},
+    {
+        "board": "sessions",
+        "session": "d",
+        "doing": "Build · D: done (#11 merged); to archive",
+    },
     {"board": "sessions", "session": "e", "doing": "Build · E: #11 merged, next slice"},
     {"board": "sessions", "session": "r", "doing": "Review · GK A"},
 ]

@@ -23,7 +23,7 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from ci_required import missing
 from verdicts import verdicts
@@ -112,7 +112,11 @@ def read(pr):
     runs.sort(key=lambda r: r["id"])
     configured = os.environ.get("PREMERGE_REVIEWER_LOGINS")
     # Without a list, only the repository owner's comments count as verdicts.
-    logins = set(configured.split()) if configured else {pr["base"]["repo"]["owner"]["login"]}
+    logins = (
+        set(configured.split())
+        if configured
+        else {pr["base"]["repo"]["owner"]["login"]}
+    )
     states = review_states(verdicts(comments, logins), head)
     ci = ci_state((r["status"], r["conclusion"], r["name"]) for r in runs)
     return head, states, ci, needs(files, states, ci)
@@ -126,7 +130,7 @@ def main():
     if args.prs:
         prs = [gh(f"repos/{REPO}/pulls/{n}") for n in args.prs]
     else:
-        since = datetime.now(timezone.utc) - timedelta(days=args.days)
+        since = datetime.now(UTC) - timedelta(days=args.days)
         prs = [
             p
             for p in pages(f"repos/{REPO}/pulls?state=open")
@@ -136,7 +140,9 @@ def main():
     with ThreadPoolExecutor(8) as pool:
         jobs = [(pr, pool.submit(read, pr)) for pr in prs]
         for pr, job in jobs:
-            print(f"#{pr['number']} {pr['title'][:70]}{' (draft)' if pr['draft'] else ''}")
+            print(
+                f"#{pr['number']} {pr['title'][:70]}{' (draft)' if pr['draft'] else ''}"
+            )
             try:
                 head, states, ci, left = job.result()
             except (RuntimeError, KeyError, ValueError) as exc:
@@ -144,7 +150,10 @@ def main():
                 print(f"  NOT READ: {exc}")
                 continue
             print(f"  @{head}  " + "  ".join(f"{w}={s}" for w, s in states.items()))
-            print("  needs: " + ("; ".join(left) if left else "nothing here; run premerge.sh"))
+            print(
+                "  needs: "
+                + ("; ".join(left) if left else "nothing here; run premerge.sh")
+            )
     return failed
 
 

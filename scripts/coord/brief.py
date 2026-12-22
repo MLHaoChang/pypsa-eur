@@ -67,7 +67,8 @@ CAP = 6  # files named per open PR in "Stay out of"
 
 LABEL_MAX = 70  # characters of a live-session label in "Stay out of"
 DONE_RE = re.compile(
-    r"\b(done|handed[ -]off|hand-?off|rotated|to archive|waiting on owner:\s*archive)\b", re.I
+    r"\b(done|handed[ -]off|hand-?off|rotated|to archive|waiting on owner:\s*archive)\b",
+    re.I,
 )
 
 
