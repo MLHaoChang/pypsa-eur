@@ -50,10 +50,3 @@ export function signedChange(v: number, currency?: string | null): string {
   const s = signedMoney(v, currency)
   return v > 0 && /[1-9]/.test(s) ? `+${s}` : s
 }
-
-/** A backend unit for a euro figure in the symbol notation ("EUR/MW" → "€/MW"); any other unit as sent. */
-export const euroUnit = (unit: string): string => (unit.startsWith('EUR/') ? `${SYMBOL.EUR}${unit.slice(3)}` : unit)
-
-/** A backend sentence's money years in the same notation ("2025 EUR price data" → "2025 € price data").
- *  Only a year followed by EUR: a refusal or a currency name keeps its code. */
-export const euroYears = (text: string): string => text.replace(/\b(\d{4}) EUR\b/g, `$1 ${SYMBOL.EUR}`)
