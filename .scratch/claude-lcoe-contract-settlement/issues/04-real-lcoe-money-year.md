@@ -3,13 +3,15 @@
 
 # 04 · E5-19: the real LCOE and LCOS in the money year of their label
 
-Status: needs-triage; plan for the finance review, not built
+Status: needs-triage; plan for the finance review, not built. No merge before the owner has chosen.
+
+The owner chooses between: (1, recommended) show the figure in base-year money, as this plan does; (2) keep the figure and name the closing year in every label. The engine follows SAM's convention, so the figure itself is not a slip; its label is wrong.
 
 Finding: `.scratch/engine-check-2026-12-22/issues/e5-19-real-lcoe-in-closing-year-money.md` on `claude/engine-check-e5-economics`.
 
 ## Cause
 
-Inflation is taken out from the first year of the case, the financial close (`engine.py`, exponent 0 at `Timeline.y0`). So the constant price is in that year's money. Every label names the base year (`report.money_year`; no year at all when the currency year is not stated). The costs are in base-year money too.
+SAM's convention: inflation is taken out from the first year of the case, the financial close (`engine.py`, exponent 0 at `Timeline.y0`). So the constant price is in that year's money. Every label names the base year (`report.money_year`; no year at all when the currency year is not stated). The costs are in base-year money too.
 
 ## Plan
 

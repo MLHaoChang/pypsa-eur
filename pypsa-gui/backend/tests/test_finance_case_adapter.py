@@ -1032,6 +1032,8 @@ def test_a_financial_ppa_line_carries_its_price_and_owner_signed_volume(reset_ba
     dev = _case(n, cfg, _fin(annualise=True, cod_by_asset={"pv": COD}), owner="developer")
     ln = _lines(dev.templates[0])["contract:ppa1:ppa_energy"]
     assert ln.price == pytest.approx(PPA["price"]) and ln.price_qty_mwh > 0
+    # The year loses money, and it is still the owner's sale (E5-01): never read from the sign.
+    assert ln.amount < 0 and ln.sale is True
     assert ln.amount is not None
     # The reference leg per MWh is a generation-weighted average of the reference.
     per_mwh = (ln.price * ln.price_qty_mwh - ln.amount) / ln.price_qty_mwh

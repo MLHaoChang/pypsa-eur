@@ -43,4 +43,4 @@ As shipped every rate is 2 %, so no shipped figure moves. The table of nine temp
 
 ## Order
 
-01, 04, 02, then this one. 01 and 03 share the adapter's line builder, 02 and 03 the comparison site's lines.
+01, 04, 02, then this one. 02 does not wait for 04 if the owner's answer on 04 takes longer. 01 and 03 share the adapter's line builder, 02 and 03 the comparison site's lines.
