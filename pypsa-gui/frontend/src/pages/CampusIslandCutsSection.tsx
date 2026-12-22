@@ -167,7 +167,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
                   <td className={TD}>{t.added.map(c => `${kindWords(c.kind)} ${hourWords(c.period, c.hour)} ≥ ${num(c.required)}`).join('; ')}</td>
                   <td className={TD}>{cost(t.objective)}</td>
                   <td className={TD}>{(t.refreshed ?? []).map(refreshedText).join('; ') || 'none'}</td>
-                  <td className={TD}>{t.verdict}</td>
+                  <td className={`${TD} whitespace-normal min-w-[260px]`}>{t.verdict}</td>
                 </tr>
               ))}
             </tbody>

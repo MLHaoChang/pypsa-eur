@@ -14,7 +14,9 @@ either way (MW) or the droop gain ΣK (MW/Hz). Here they are:
   cuts are written to the project's ``island_cuts.json`` (owner QB), which
   the solve reads with the sidecar; the hub is re-solved and the campus
   study rerun, which proposes the next cuts; until nothing fails, nothing
-  more can be cut, or ``MAX_TRIALS``. Every trial is kept, as C11's loop;
+  more can be cut, or ``MAX_TRIALS``. What fails is read from the rerun's
+  own checks (``campus_island_verdict``), never from the cuts: some
+  failures have none. Every trial is kept, as C11's loop;
 - taken back (``remove_cut``, ``clear_cuts``).
 
 The cuts are heuristic where gridspine says so, and the estimate is primal:
@@ -152,6 +154,9 @@ def get_cuts(project) -> dict:
                    estimate=est["estimate"] if est else None,
                    label=est["label"] if est else "")
     state = _state(project)
+    for trial in state["trials"]:
+        if trial["verdict"] == "pass" and "judged" not in trial:
+            trial["verdict"] = NO_CUT      # an older trial read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
            "applied": state["cuts"], "trials": state["trials"]}
     from services.campus_island_report import _finite
@@ -159,11 +164,30 @@ def get_cuts(project) -> dict:
     return _finite(json.loads(json.dumps(out, default=ce._jsonable)))
 
 
-def _verdict(proposed) -> str:
-    hours = {(r["period"], r["hour"]) for r in proposed}
-    if not hours:
-        return "pass"
-    return f"fails at {len(hours)} hour" + ("" if len(hours) == 1 else "s")
+#: How an older trial's "pass" reads: it was only ever that no cut was proposed.
+NO_CUT = "no cut proposed"
+NO_CUT_FIXES = "no cut can fix what still fails"
+
+
+def _judge(project, proposed, new):
+    """What the last campus run's own tables say (``campus_island_verdict``)."""
+    from services import campus_island_verdict
+    from services.campus_electrical_service import campus_dir
+
+    return campus_island_verdict.judge(campus_dir(project) / "run", proposed, new)
+
+
+def _cuts_to_apply(project, applied) -> list[dict]:
+    """The new cuts of the last campus run; refused with none (422), naming
+    what fails all the same."""
+    proposed = _proposed_rows(project)
+    new = _new_cuts(proposed, applied)
+    if not new:
+        found = _judge(project, proposed, new)
+        raise HTTPException(status_code=422, detail=(
+            "nothing to apply: the last campus run proposes no cut the hub can take"
+            + ("" if found.verdict == "pass" else f" ({found.verdict})")))
+    return new
 
 
 #: The ratings a trial refreshes from the re-solved hub (owner, 2026-10-14):
@@ -295,10 +319,7 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
     does trial N, unfinished, in the history; a rerun's YAML stays with the
     campus results made from it."""
     state = _state(project)
-    new = _new_cuts(_proposed_rows(project), state["cuts"])
-    if not new:
-        raise HTTPException(status_code=422, detail="nothing to apply: the last campus run proposes "
-                                                    "no cut the hub can take")
+    new = _cuts_to_apply(project, state["cuts"])
     trials, stopped, refused = [], "N reached", None
     files = _trial_files(project)
     for i in range(MAX_TRIALS):
@@ -318,7 +339,9 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             may_write()
             refreshed = rerun(project) or []
             proposed = _proposed_rows(project)
-            trial.update(objective=objective, refreshed=refreshed, verdict=_verdict(proposed))
+            new = _new_cuts(proposed, state["cuts"])
+            found = _judge(project, proposed, new)
+            trial.update(objective=objective, refreshed=refreshed, verdict=found.verdict, judged=found.record)
             step = "record"
             may_write()
         except project_write_gate.RequesterViewOnly:
@@ -328,12 +351,11 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             break
         trials.append(trial)
         _write(project, state)
-        new = _new_cuts(proposed, state["cuts"])
-        if not proposed:
-            stopped = "all pass"
+        if not found.fails:
+            stopped = found.stopped
             break
         if not new:
-            stopped = "no cut can fix what still fails"
+            stopped = NO_CUT_FIXES
             break
         if stop_event.is_set():
             stopped = "stopped by the user"
@@ -498,9 +520,7 @@ def start_apply_job(project, user_id) -> dict:
             "message": f"The last campus study ran on {known.get(settings.get('profile'), settings.get('profile'))}, "
                        f"and the project's grid code is now {known.get(set_code, set_code)}. Run the campus "
                        "study again first: each trial reruns it."})
-    if not _new_cuts(_proposed_rows(project), _state(project)["cuts"]):
-        raise HTTPException(status_code=422, detail="nothing to apply: the last campus run proposes no "
-                                                    "cut the hub can take")
+    _cuts_to_apply(project, _state(project)["cuts"])
     record = {"state": "running", "project": project.name, "started_at": time.time(), "finished_at": None,
               "trials": 0, "max_trials": MAX_TRIALS, "stopped": None, "error": None,
               "message": "applying the cuts", "thread": None, "stop_event": threading.Event()}
