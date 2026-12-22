@@ -209,6 +209,7 @@ def refresh_ratings(project) -> list[dict]:
         except dc_layout.DcLayoutError as exc:
             raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
         draft = ce.cs.draft_from_project(ce._network(project), island=island, layout=layout).spec["campus"]
+    ce.state_load_kinds(project, draft["units"])
     try:
         mine = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(campus["units"]).items()}
         drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}

@@ -182,6 +182,13 @@ export interface ModelAssignmentRow {
   records: string
   status: string
   note: string
+  /** A load only, from the case's manifest: its kind (gridspine `LOAD_KINDS`; null: not stated) and who said so
+   *  (`user` or `template`: the campus file; `site_facts`: the project; null: nobody was asked; `not_recorded`: an
+   *  older case, which has no `load_kind` field when it does not hold the kind either). */
+  load_kind?: string | null
+  kind_source?: string | null
+  /** The template's kind in the campus file and the project's kind today, when they differ: neither was used. */
+  contradicts?: { campus_file: string; site_facts: string }
 }
 
 export interface PsseBundle {
@@ -724,6 +731,8 @@ export interface CampusMilp {
 
 export interface CampusState {
   campus_yaml: string | null
+  /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
+  site_load_kinds?: Record<string, string>
   skipped: string[]
   profiles: Record<string, string>
   settings: CampusSettings | null

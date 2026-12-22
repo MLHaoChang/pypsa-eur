@@ -86,3 +86,65 @@ it('a number can be cleared and retyped; text that is not a number is not passed
   fireEvent.change(field, { target: { value: '2500' } })
   expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva', 'value'], 2500)
 })
+
+// Package G, G2: what each load is.
+const units = (load_kind?: unknown) => ({ campus: { units: {
+  HALL: { kind: 'load', bus: 'MV', pypsa_name: 'hall', ...(load_kind === undefined ? {} : { load_kind }) },
+  PV1: { kind: 'pv', bus: 'MV', pypsa_name: 'pv' },
+} } })
+const kindField = () => screen.getByLabelText('Load kind') as HTMLSelectElement
+const chosen = () => kindField().selectedOptions[0].text
+const showUnits = (load_kind?: unknown, site?: Record<string, string>, onSet = vi.fn()) => {
+  render(<CampusFileForm tree={units(load_kind)} siteLoadKinds={site} onSet={onSet} onRemove={() => {}} />)
+  return onSet
+}
+
+it('asks every load for its kind, also when the file has none, and no other unit', () => {
+  showUnits()
+  expect(screen.getAllByLabelText('Load kind')).toHaveLength(1)
+  expect(chosen()).toBe('Not stated')
+  expect([...kindField().options].map(o => o.text)).toEqual(
+    ['Not stated', 'IT', 'Cooling', 'Office', 'Process', 'Electrolysis', 'Residential', 'Hospital', 'Other'])
+  expect(screen.queryByText('from the project')).toBeNull()
+})
+
+it.each([
+  ['the project, for a file without a kind', undefined, 'IT', true],
+  ['the template, in the file', { value: 'it', source: 'template' }, 'IT', true],
+  ['the user, in the file', { value: 'cooling', source: 'user' }, 'Cooling', false],
+  ['the user, as plain text', 'cooling', 'Cooling', false],
+  ['the user, who left it open', { value: 'not_stated', source: 'user' }, 'Not stated', false],
+])('shows whose kind it is: %s', (_, inFile, word, marked) => {
+  const onSet = showUnits(inFile, { hall: 'it' })
+  expect(chosen()).toBe(word)
+  expect(screen.queryAllByText('from the project')).toHaveLength(marked ? 1 : 0)
+  expect(kindField().getAttribute('aria-describedby')).toBe(marked ? screen.getByText('from the project').id : null)
+  expect(onSet).not.toHaveBeenCalled()  // showing a kind is no edit
+})
+
+it.each([['process', 'process'], ['not_stated', 'not_stated']])('saves a pick as the user’s: %s', (pick, value) => {
+  const onSet = showUnits(undefined, { hall: 'it' })
+  fireEvent.change(kindField(), { target: { value: pick } })
+  expect(onSet).toHaveBeenCalledExactlyOnceWith(['campus', 'units', 'HALL', 'load_kind'], { value, source: 'user' })
+})
+
+it('says when the project now gives another kind than the draft wrote, and keeps the file’s kind in one click', () => {
+  const onSet = showUnits({ value: 'it', source: 'template' }, { hall: 'cooling' })
+  expect(chosen()).toBe('IT')
+  expect(screen.queryByText('from the project')).toBeNull()
+  expect(kindField().getAttribute('aria-describedby')).toBe(screen.getByText('the project now says Cooling').id)
+  fireEvent.click(screen.getByRole('button', { name: 'Keep IT' }))
+  expect(onSet).toHaveBeenCalledExactlyOnceWith(['campus', 'units', 'HALL', 'load_kind'], { value: 'it', source: 'user' })
+})
+
+it('a project that no longer knows the load leaves the drafted kind as it is', () => {
+  showUnits({ value: 'it', source: 'template' }, {})
+  expect(screen.getByText('from the project')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /^Keep/ })).toBeNull()
+})
+
+it('a kind the form does not know reads in words, never raw', () => {
+  showUnits({ value: 'server', source: 'user' })
+  expect(chosen()).toBe('Unrecognised kind')
+  expect(document.body.textContent).not.toMatch(/server|load_kind/)
+})

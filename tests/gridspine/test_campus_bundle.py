@@ -262,7 +262,7 @@ MASTER_SHA256 = {
     "emt/to_be_supplied.csv": "b79b25074b2bfb1082311371df8e452bc3830cd21c5cda67289b3c43621784d2",  # DC 50 PR-1: the network files
     "emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "manifest.json": "66f70685dbef4c35d7590df417209674b691598bc17c7d89bc3a299e50823d72",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
+    "manifest.json": "fe82e063744916ddc80f31be93ffb4bd0744dcec1dc03cc59603b89310f986ba",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
     "psse_v35/README.md": "b05848f4a2932fcf9531d0ffeeaacec81affa1d62557c62a0a1014b7ee273259",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
     "psse_v35/TEST_HUB_h18.con": "e646da8c52d6c573434fc702d8af4f5f03c3dba47b2430bffab220d1d8302d63",
     "psse_v35/TEST_HUB_h18.conmap.csv": "4d343381be2bcda347d5fd9044ab9e6da9eb2f229a231eda4e39b1659df3d257",

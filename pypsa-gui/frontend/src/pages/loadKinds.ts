@@ -13,3 +13,5 @@ export const LOAD_KINDS: Record<string, { option: string; note: string }> = {
   other: { option: 'Other', note: 'A load of another kind.' },
 }
 export const NOT_STATED = 'Not stated'
+/** A kind as the campus file form lists it; one the map lacks is never shown raw. */
+export const kindOption = (kind: string): string => (kind in LOAD_KINDS ? LOAD_KINDS[kind].option : 'another kind')

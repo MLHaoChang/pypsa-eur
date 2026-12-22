@@ -11,12 +11,12 @@ import { Tag } from '../components/PageKit'
 import type { ModelAssignmentRow } from '../api/campusElectrical'
 import { openCampusFile } from './CampusIslandSection'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
-import { LOAD_KINDS } from './loadKinds'
+import { kindOption, LOAD_KINDS } from './loadKinds'
 
 type Tone = 'ok' | 'warn' | 'err' | 'neutral'
 interface StatusWords { tone: Tone; tag: string; count: string; key: string }
 
-/** A load gridspine lists as `missing`: it has no dynamic model by design, so it is no error. */
+/** A load that is static because of its kind (another kind than IT, or not stated): by design, so no error. */
 const STATIC_LOAD = 'static_load'
 /** The statuses gridspine writes, in reading order (gridspine `STATUSES`), with the static load beside them. */
 const STATUS: Record<string, StatusWords> = {
@@ -32,12 +32,21 @@ const UNKNOWN = 'unknown'
 const UNKNOWN_WORDS: StatusWords = { tone: 'neutral', tag: 'Unknown', count: 'with an unknown status',
   key: 'the study gave a status this view cannot word yet' }
 
+const isStatic = (r: ModelAssignmentRow) =>
+  r.status === 'missing' && r.kind === 'load' && r.load_kind !== undefined && r.load_kind !== 'it'
 const statusOf = (r: ModelAssignmentRow) =>
-  r.status === 'missing' && r.kind === 'load' ? STATIC_LOAD : r.status in STATUS && r.status !== STATIC_LOAD ? r.status : UNKNOWN
+  isStatic(r) ? STATIC_LOAD : r.status in STATUS && r.status !== STATIC_LOAD ? r.status : UNKNOWN
 const words = (s: string) => STATUS[s] ?? UNKNOWN_WORDS
 
 const NO_DIP = 'The case does not show how it rides through a voltage dip.'
-const NOT_STATED_NOTE = 'load kind not stated:'
+
+/** What a static load's row says, from its kind. */
+function staticNote({ load_kind: kind, kind_source, contradicts: c }: ModelAssignmentRow): string {
+  if (c) return `The campus file says ${kindOption(c.campus_file)}, the project now says ${kindOption(c.site_facts)}, so neither is used and the load stays static in the .raw. ${NO_DIP}`
+  if (kind == null) return `${kind_source === 'user' ? 'You left its load kind open' : 'Its load kind is not stated'}, so it stays static in the .raw. ${NO_DIP}`
+  const known = kind in LOAD_KINDS ? `${LOAD_KINDS[kind].note} ` : ''
+  return `${known}The app has no load model for this kind yet, so the load stays static in the .raw. ${NO_DIP}`
+}
 
 /** The grid's own equivalent machine is named as the connection, every other unit by its campus id. */
 export const unitName = (r: ModelAssignmentRow) => (r.kind === 'grid' ? 'Grid connection' : r.unit_id)
@@ -75,12 +84,9 @@ export function noteWords(note: string): string | null {
     return 'Not in this .dyr. The PSS/E v35 pack gives it the generic WECC converter set, with assumed values.'
   if (note.startsWith('DC load model')) {
     const csv = /parameters by name in (\S+\.csv)/.exec(note)
-    return `${csv ? `Its DC load parameters are in ${csv[1]}. ` : ''}No DC load model has a public PSS/E layout yet, so the load stays static in the .raw.`
+    const share = /; Fel (\S+) \(assumed\)/.exec(note)
+    return `${csv ? `Its DC load parameters are in ${csv[1]}. ` : ''}${share ? `The electronic share of ${share[1]} is assumed for a whole data centre, fans included. If cooling is a load of its own here, part of it is counted twice. ` : ''}No DC load model has a public PSS/E layout yet, so the load stays static in the .raw.`
   }
-  if (note.startsWith(NOT_STATED_NOTE)) return `Its load kind is not stated, so it stays static in the .raw. ${NO_DIP}`
-  const kind = /^load kind (\w+):/.exec(note)
-  if (kind && kind[1] in LOAD_KINDS)
-    return `${LOAD_KINDS[kind[1]].note} The app has no load model for this kind yet, so the load stays static in the .raw. ${NO_DIP}`
   if (note.startsWith('a STATCOM')) return 'No dynamic model is drafted for a STATCOM.'
   if (note.startsWith('a genset without island data')) return 'The island data give it no inertia, droop or excitation to draft from.'
   if (note.startsWith('a UPS')) return 'A UPS rides on its battery and needs no network model.'
@@ -105,21 +111,40 @@ function StatusTag({ status }: { status: string }) {
   return <Tag tone={w.tone}>{w.tag}</Tag>
 }
 
-/** The loads whose kind nobody stated, up to five by name, and the way to the campus file. */
-function NotStatedLoads({ rows }: { rows: ModelAssignmentRow[] }) {
-  const loads = rows.filter(r => r.note.startsWith(NOT_STATED_NOTE)).map(unitName)
+const NAMES_SHOWN = 5
+
+/** Loads kept static that the campus file can settle, up to five by name, and the way to it. */
+function OpenLoads({ rows, testid, say }: {
+  rows: ModelAssignmentRow[]; testid: string; say: (names: string, one: boolean) => string
+}) {
+  const loads = rows.map(unitName)
   if (loads.length === 0) return null
   const names = loads.length > NAMES_SHOWN ? [...loads.slice(0, NAMES_SHOWN), `${loads.length - NAMES_SHOWN} more`] : loads
   return (
-    <p data-testid="model-assignment-not-stated" className="text-[11px] text-muted mt-1">
-      {loads.length === 1
-        ? `The load kind of ${loads[0]} is not stated, so it is kept as a static load. Choose it in the campus file, then run the study again.`
-        : `The load kinds of ${list(names)} are not stated, so they are kept as static loads. Choose them in the campus file, then run the study again.`}{' '}
+    <p data-testid={testid} className="text-[11px] text-muted mt-1">
+      {say(list(names), loads.length === 1)}{' '}
       <button type="button" className="text-link underline" onClick={openCampusFile}>Campus file ›</button>
     </p>
   )
 }
-const NAMES_SHOWN = 5
+
+/** The loads nobody was asked about, and those whose kind in the file the project now contradicts. A load the user left
+ *  open is in neither: the user has answered. */
+function LoadsToSettle({ rows }: { rows: ModelAssignmentRow[] }) {
+  const open = rows.filter(r => isStatic(r) && r.load_kind === null)
+  return (
+    <>
+      <OpenLoads rows={open.filter(r => !r.contradicts && r.kind_source !== 'user')} testid="model-assignment-not-stated"
+        say={(names, one) => one
+          ? `The load kind of ${names} is not stated, so it is kept as a static load. Choose it in the campus file, then run the study again.`
+          : `The load kinds of ${names} are not stated, so they are kept as static loads. Choose them in the campus file, then run the study again.`} />
+      <OpenLoads rows={open.filter(r => r.contradicts)} testid="model-assignment-contradicts"
+        say={(names, one) => one
+          ? `The campus file and the project give different load kinds for ${names}, so it is kept as a static load. Choose its kind in the campus file, then run the study again.`
+          : `The campus file and the project give different load kinds for ${names}, so they are kept as static loads. Choose their kinds in the campus file, then run the study again.`} />
+    </>
+  )
+}
 
 /** The visible key of the status chips present (UX #1199). */
 function ChipKey({ statuses }: { statuses: string[] }) {
@@ -146,7 +171,7 @@ export function ModelAssignment({ rows, guided }: { rows: ModelAssignmentRow[] |
   const after = (
     <>
       <ChipKey statuses={groups.map(([s]) => s)} />
-      <NotStatedLoads rows={rows} />
+      <LoadsToSettle rows={rows} />
       {noSourcedUnit(rows) && (
         <p data-testid="model-assignment-honest" className="text-[11px] text-muted mt-1">
           No campus unit has a model with every value sourced yet. The TSO’s study runs on typical values until the plant’s own data replace them.
@@ -191,7 +216,7 @@ export function ModelAssignment({ rows, guided }: { rows: ModelAssignmentRow[] |
                   <td className="pr-3 whitespace-nowrap">{kindWords(r.kind)}</td>
                   <td className="pr-3 whitespace-nowrap font-mono">{r.records || '—'}</td>
                   <td className="pr-3 whitespace-nowrap"><StatusTag status={statusOf(r)} /></td>
-                  <td>{noteWords(r.note) ?? '—'}</td>
+                  <td>{(isStatic(r) ? staticNote(r) : noteWords(r.note)) ?? '—'}</td>
                 </tr>
               ))}
             </tbody>

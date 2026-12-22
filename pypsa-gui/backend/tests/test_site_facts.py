@@ -86,7 +86,7 @@ def test_each_electrical_load_of_a_template_has_its_kind(networks, tid):
         u: d["pypsa_name"] for u, d in units.items() if d["kind"] == "load"
     }
     assert set(loads.values()) == set(KINDS[tid])
-    assert S.kinds_of_units(_marker(tid), n, units) == {
+    assert _kinds(_marker(tid), n, units) == {
         u: KINDS[tid][name] for u, name in loads.items()
     }
 
@@ -111,6 +111,10 @@ def _net(loads=(), links=(), periods=()):
     return n
 
 
+def _kinds(marker, n, units):
+    return S.kinds_of_units(S.kinds_by_name(marker, n), units)
+
+
 def _unit(name, **more):
     return {"kind": "load", "pypsa_name": name, **more}
 
@@ -118,32 +122,39 @@ def _unit(name, **more):
 def test_a_load_the_user_renamed_or_added_is_not_stated():
     n = _net(["it_load_2", "server_hall"])
     units = {"A": _unit("it_load_2"), "B": _unit("server_hall")}
-    assert S.kinds_of_units(_marker("eh_datacenter"), n, units) == {}
+    assert _kinds(_marker("eh_datacenter"), n, units) == {}
     assert {f.kind for f in S.load_facts(_marker("eh_datacenter"), n)} == {None}
 
 
 def test_a_name_that_is_a_load_and_a_link_is_not_stated():
     n = _net(["electrolyser", "process_load"], ["electrolyser"])
     units = {"E": _unit("electrolyser"), "P": _unit("process_load")}
-    assert S.kinds_of_units(_marker("eh_h2_hub"), n, units) == {"P": "process"}
+    assert _kinds(_marker("eh_h2_hub"), n, units) == {"P": "process"}
 
 
 def test_a_load_named_as_a_stated_link_is_not_stated():
     n = _net(["electrolyser"])
-    assert S.kinds_of_units(_marker("eh_h2_hub"), n, {"E": _unit("electrolyser")}) == {}
+    assert _kinds(_marker("eh_h2_hub"), n, {"E": _unit("electrolyser")}) == {}
 
 
-def test_every_part_of_a_split_load_gets_its_kind_and_a_stated_one_keeps_its_own():
+def test_every_part_of_a_split_load_gets_its_kind_whatever_the_file_says():
     units = {
         "IT1": _unit("it_load", pypsa_share=0.5),
         "IT2": _unit("it_load", pypsa_share=0.3),
         "IT3": _unit("it_load", pypsa_share=0.2, load_kind="other"),
         "UPS": {"kind": "ups", "pypsa_name": "it_load"},
     }
-    assert S.kinds_of_units(_marker("eh_datacenter"), _net(["it_load"]), units) == {
+    assert _kinds(_marker("eh_datacenter"), _net(["it_load"]), units) == {
         "IT1": "it",
         "IT2": "it",
+        "IT3": "it",
     }
+
+
+def test_a_unit_that_names_no_element_gets_no_kind():
+    n = _net(["it_load"])
+    units = {"A": {"kind": "load"}, "B": _unit(["it_load"]), "C": _unit("gone"), "D": 3}
+    assert _kinds(_marker("eh_datacenter"), n, units) == {}
 
 
 def test_the_year_in_a_name_is_one_of_the_projects_own_periods():

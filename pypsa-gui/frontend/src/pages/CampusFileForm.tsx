@@ -1,10 +1,11 @@
 // The Campus file as a form: one labelled field per value, a source choice beside
 // each number, one row per list item. It edits a parsed tree and hands the whole
 // tree back; the caller turns it into YAML text and saves it.
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
+import { kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -73,6 +74,52 @@ function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
   )
 }
 
+/** What the project knows of each load, `{element name: load kind}`, for a file that does not state it. */
+const SiteLoadKinds = createContext<Record<string, string>>({})
+/** gridspine's word for a kind the user leaves open: an answer, which a file without the key is not. */
+const OPEN = 'not_stated'
+
+/** What a load is. A kind the user did not pick is marked as the project's, whether the file holds it or the project
+ *  supplies it to an older file; showing it changes nothing in the file. Every pick is saved as the user's. */
+function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path; unit: Record<string, unknown> }) {
+  const site = useContext(SiteLoadKinds)
+  const markId = useId()
+  const inFile = unit.load_kind
+  const known: unknown = site[String(unit.pypsa_name)]
+  const { value, source } = isTagged(inFile) ? inFile
+    : inFile !== undefined ? { value: inFile, source: 'user' }
+      : typeof known === 'string' ? { value: known, source: 'template' } : { value: OPEN, source: 'user' }
+  const shown = String(value)
+  const fromProject = source === 'template'
+  const moved = fromProject && typeof known === 'string' && known !== shown  // the study uses neither kind
+  const pick = (kind: string) => onSet([...path, 'load_kind'], { value: kind, source: 'user' })
+  return (
+    <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
+      Load kind
+      <div className="flex items-center gap-1.5">
+        <select aria-label="Load kind" aria-describedby={fromProject ? markId : undefined} className={INPUT} value={shown}
+                onChange={e => pick(e.target.value)}>
+          {shown !== OPEN && !(shown in LOAD_KINDS) && <option value={shown}>Unrecognised kind</option>}
+          <option value={OPEN}>{NOT_STATED}</option>
+          {Object.entries(LOAD_KINDS).map(([k, w]) => <option key={k} value={k}>{w.option}</option>)}
+        </select>
+        {fromProject && (
+          <span id={markId} className={moved ? 'text-warn' : undefined}>
+            {moved ? `the project now says ${kindOption(known)}` : 'from the project'}
+          </span>
+        )}
+        {moved && (
+          <button type="button" className="text-link underline" onClick={() => pick(shown)}>Keep {kindOption(shown)}</button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** A unit of the campus that is a load: `campus.units.<id>` with `kind: load`. */
+const isLoadUnit = (path: Path, value: Record<string, unknown>) =>
+  path.length === 3 && path[0] === 'campus' && path[1] === 'units' && value.kind === 'load'
+
 function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { name: string; label?: string; path: Path; value: unknown }) {
   const label = given ?? campusLabel(name)
   if (isTagged(value)) return <Tagged label={label} path={path} value={value} onSet={onSet} />
@@ -92,13 +139,15 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
     )
   }
   if (isObj(value)) {
+    const load = isLoadUnit(path, value)
     return (
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>
         <legend className="text-[11.5px] font-semibold px-1">{label}</legend>
         <div className="flex flex-wrap gap-3">
-          {Object.entries(value).map(([k, v]) => (
+          {Object.entries(value).filter(([k]) => !(load && k === 'load_kind')).map(([k, v]) => (
             <Node key={k} name={k} path={[...path, k]} value={v} onSet={onSet} onRemove={onRemove} />
           ))}
+          {load && <LoadKindField path={path} unit={value} onSet={onSet} />}
         </div>
       </fieldset>
     )
@@ -106,15 +155,21 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
   return <Scalar label={label} path={path} value={value} onSet={onSet} />
 }
 
-/** The form for a parsed Campus file (`{campus: {...}}`). */
-export default function CampusFileForm({ tree, onSet, onRemove }: FormEdits & { tree: Tree }) {
+const NO_KINDS: Record<string, string> = {}
+
+/** The form for a parsed Campus file (`{campus: {...}}`). `siteLoadKinds` is the state's `site_load_kinds`. */
+export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, onSet, onRemove }: FormEdits & {
+  tree: Tree; siteLoadKinds?: Record<string, string>
+}) {
   const campus = isObj(tree) ? tree.campus : undefined
   if (!isObj(campus)) return <p className="text-[12px] text-muted">The file has no campus description to show as a form.</p>
   return (
-    <div className="flex flex-col gap-3" data-testid="campus-file-form">
-      {Object.entries(campus).map(([k, v]) => (
-        <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
-      ))}
-    </div>
+    <SiteLoadKinds.Provider value={siteLoadKinds}>
+      <div className="flex flex-col gap-3" data-testid="campus-file-form">
+        {Object.entries(campus).map(([k, v]) => (
+          <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
+        ))}
+      </div>
+    </SiteLoadKinds.Provider>
   )
 }

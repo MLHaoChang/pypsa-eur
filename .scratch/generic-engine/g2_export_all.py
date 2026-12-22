@@ -29,7 +29,12 @@ run=out/'run'; shutil.rmtree(run,ignore_errors=True)
 cs.prepare_campus(run,d.spec,nc)
 h,_=cs.campus_tables(run)
 p,hr=h.iloc[0][['period','hour']]
-b=cs.psse_campus(run,[(p,hr)])
+import json
+from services import site_facts
+from gridspine.producers.pypsa_nodal import load_solved_network
+m=out/'eh_template.json'
+kinds=site_facts.kinds_of_units(site_facts.kinds_by_name(json.loads(m.read_text()) if m.is_file() else None,load_solved_network(nc)),d.spec['campus']['units'])
+b=cs.psse_campus(run,[(p,hr)],load_kinds=kinds)
 for x in b:
     a=x.assignment; print(a[a.kind=='load'][['unit_id','status','note']].assign(note=lambda d:d.note.str[:60]).to_string())
     c=x.path/'dc_load_models.csv'; print('  csv units', pd.read_csv(c).unit_id.unique().tolist() if c.exists() else None)

@@ -167,8 +167,8 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
 
   // Package G, G2: the load model by load kind.
   const DIP = 'The case does not show how it rides through a voltage dip.'
-  const load = (unit_id: string, kind: string | null) => ({ unit_id, kind: 'load', records: '', status: 'missing',
-    note: `load kind ${kind ?? 'not stated'}: static in the .raw, no dynamic model; how it rides through a voltage dip is not represented` })
+  const load = (unit_id: string, kind: string | null) => ({ unit_id, kind: 'load', records: '', status: 'missing', load_kind: kind, kind_source: kind && 'user',
+    note: 'worded by the study' })  // the screen reads the fields, never the note
 
   it.each(Object.entries(LOAD_KINDS).filter(([k]) => k !== 'it'))('Expert words a %s load without a model as a static load', async (kind, w) => {
     api.psse.mockResolvedValue(withRows([load('L1', kind)]))
@@ -193,6 +193,17 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     expect(screen.getByTestId('model-assignment-key').textContent).toContain('Static loada constant load, with no dynamic model')
   })
 
+  it('keeps "No model" for an IT load without a model, and for a load whose kind the case does not give', async () => {
+    const { load_kind: _k, kind_source: _s, ...bare } = load('OLD', null)
+    api.psse.mockResolvedValue(withRows([load('HALL', 'it'), bare, load('NEW', 'a_later_kind')]))
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-row-HALL')).textContent).toContain('No model')
+    expect(screen.getByTestId('model-assignment-row-OLD').textContent).toContain('No model')
+    expect(screen.getByTestId('model-assignment-row-NEW').textContent).toBe(
+      `NEWload—Static loadThe app has no load model for this kind yet, so the load stays static in the .raw. ${DIP}`)
+    expect(screen.queryByTestId('model-assignment-not-stated')).toBeNull()
+  })
+
   it.each(['guided', 'expert'] as const)('names the loads of no stated kind and links the campus file (%s)', async mode => {
     store.uiMode = mode
     const said = async (n: number) => {
@@ -208,6 +219,32 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     expect(await said(6)).toMatch(/of L1, L2, L3, L4, L5 and 1 more are not stated/)
     await userEvent.click(screen.getByRole('button', { name: 'Campus file ›' }))
     expect(toCampusFile).toHaveBeenCalledOnce()
+  })
+
+  it.each(['guided', 'expert'] as const)('keeps a kind the user left open and one the project contradicts apart (%s)', async mode => {
+    store.uiMode = mode
+    const moved = (id: string) => ({ ...load(id, null), kind_source: 'template', contradicts: { campus_file: 'it', site_facts: 'cooling' } })
+    api.psse.mockResolvedValue(withRows([load('ASK', null), { ...load('OPEN', null), kind_source: 'user' }, moved('M1')]))
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-not-stated')).textContent).toMatch(/^The load kind of ASK is not stated/)
+    expect(screen.getByTestId('model-assignment-contradicts').textContent).toBe('The campus file and the project give different load kinds for M1, so it is kept as a static load. Choose its kind in the campus file, then run the study again. Campus file ›')
+    if (mode === 'expert') {
+      expect(screen.getByTestId('model-assignment-row-OPEN').textContent).toBe(`OPENload—Static loadYou left its load kind open, so it stays static in the .raw. ${DIP}`)
+      expect(screen.getByTestId('model-assignment-row-M1').textContent).toBe(`M1load—Static loadThe campus file says IT, the project now says Cooling, so neither is used and the load stays static in the .raw. ${DIP}`)
+    }
+    cleanup()
+    api.psse.mockResolvedValue(withRows([moved('M1'), moved('M2')]))
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-contradicts')).textContent).toMatch(/for M1 and M2, so they are kept as static loads\. Choose their kinds in/)
+    expect(screen.queryByTestId('model-assignment-not-stated')).toBeNull()
+  })
+
+  it('says that the assumed electronic share is a whole data centre’s', async () => {
+    const it48 = { unit_id: 'HALL', kind: 'load', records: '', status: 'pending', load_kind: 'it', kind_source: 'user',
+      note: 'DC load model (constant-power electronic share): parameters by name in dc_load_models.csv, record pending (x); the load is static in the .raw; Fel 0.90 (assumed) is the source\'s share of a whole data centre' }
+    api.psse.mockResolvedValue(withRows([it48]))
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-row-HALL')).textContent).toContain('Its DC load parameters are in dc_load_models.csv. The electronic share of 0.90 is assumed for a whole data centre, fans included. If cooling is a load of its own here, part of it is counted twice. No DC load model')
   })
 
   it('says once that older cases give every load data-centre parameters', async () => {

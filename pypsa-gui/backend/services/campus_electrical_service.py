@@ -74,6 +74,7 @@ unsolved network, a description that does not build, and bad settings are
 """
 import contextlib
 import contextvars
+import functools
 import io
 import hashlib
 import json
@@ -94,7 +95,7 @@ import pandas as pd
 import yaml
 from fastapi import HTTPException
 
-from services import grid_code_setting, project_registry
+from services import grid_code_setting, project_registry, site_facts
 from services.provenance_graph import Pin, pin_broken, pin_stale
 # DC 14 S3: the layout pin's records (beside the campus file, in the run).
 from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
@@ -1547,6 +1548,8 @@ def get_state(project) -> dict:
         "owner_assets_unresolved": len(_owner_unresolved(source)),
         "owner_assets_method": method if owner_assets else None,
         "campus_yaml": campus.read_text() if campus.is_file() else None,
+        # {element name: kind}: what a load of the file is when the file does not state its load_kind.
+        "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
@@ -1933,6 +1936,13 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
     return text, skipped
 
 
+def state_load_kinds(project, units: dict) -> None:
+    """Write what the site knows of each load into a draft's ``units``: ``load_kind`` with the source ``template``,
+    never ``user``, so a kind nobody chose never reads as chosen. A load the site does not know keeps no key."""
+    for uid, kind in site_facts.kinds_of_units(_site_kinds(project), units).items():
+        units[uid]["load_kind"] = {"value": kind, "source": "template"}
+
+
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     """``planned_draft`` plus the layout it drafted from (None: lumped)."""
     from services import dc_layout
@@ -1958,6 +1968,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
             result = cs.draft_from_project(nc, island=island, f_hz=f_hz, layout=layout)
         except (ContractError, dc_layout.DcLayoutError) as exc:
             raise _unprocessable(exc)
+    state_load_kinds(project, result.spec["campus"]["units"])
     return yaml.safe_dump(result.spec, sort_keys=False), result.skipped, layout
 
 
@@ -2618,19 +2629,32 @@ PSSE_STATUS_FILE = "psse_status.json"
 PSSE_NO_HOURS = "no island critical hours in this run"
 
 
-def _site_load_kinds(project, nc, units: dict) -> dict:
-    """``{unit id: kind}`` for the loads of ``units`` (a campus file's) that state no ``load_kind`` and whose kind the
-    site's facts know (``services.site_facts``); the network is read only when a load asks for it."""
-    from services import site_facts
+def _site_kinds(project, nc=None) -> dict:
+    """``{element name: kind}`` for the loads whose kind the site's facts know (``site_facts.kinds_by_name``), in the
+    network the campus reads (or ``nc``, a run's own)."""
     from services.template_marker import read_marker
 
     marker = read_marker(project_registry.project_dir(project))
-    if marker is None or not any(isinstance(u, dict) and u.get("kind") == "load" and "load_kind" not in u
-                                 for u in units.values()):
+    if marker is None:
         return {}
+    return dict(_read_site_kinds(_file_key(nc or _network(project)), json.dumps(marker, sort_keys=True)))
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_kinds(nc_key: tuple, marker: str) -> dict:
+    """``get_state`` is polled, so one version of a network (``_file_key``) is read once per marker."""
     with _netcdf_lock():
-        n = cs.load_solved_network(nc)
-    return site_facts.kinds_of_units(marker, n, units)
+        n = cs.load_solved_network(nc_key[0])
+    return site_facts.kinds_by_name(json.loads(marker), n)
+
+
+def _site_kinds_or_none(project) -> dict:
+    """``_site_kinds`` for the state: it must never fail it, so a network that cannot be read gives no kind."""
+    try:
+        return _site_kinds(project)
+    except Exception:                                          # noqa: BLE001 - logged; the run itself refuses by name
+        logger.warning("campus load kinds not read for %s", project.name, exc_info=True)
+        return {}
 
 
 def _psse_bundles(run_dir: Path, project, load_kinds: dict | None = None) -> None:
@@ -2649,7 +2673,7 @@ def _psse_bundles(run_dir: Path, project, load_kinds: dict | None = None) -> Non
     ``"model_set_note"`` saying why), beside ``bundles`` or ``error``. A campus
     that declares none is passed as before, and its status is too.
 
-    ``load_kinds`` (``_site_load_kinds``) gives the kind of a load whose
+    ``load_kinds`` (``{unit id: kind}``) gives the kind of a load whose
     campus file does not state it."""
     path = run_dir / PSSE_STATUS_FILE
     status = {}
@@ -2839,7 +2863,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 _harmonic_scan(work, s["profile"], profile_dirs)
                 _harmonic_filter(work, s["profile"], profile_dirs)  # DC review 08, after this run's scan
                 # The hand-off bundles carry the chosen filter set (DC review 08, PR2b), so they follow it.
-                _psse_bundles(work, project, _site_load_kinds(project, nc, spec["campus"]["units"]))  # grid-compliance 23 / GC-04e
+                _psse_bundles(work, project, site_facts.kinds_of_units(_site_kinds(project, nc), spec["campus"]["units"]))  # grid-compliance 23 / GC-04e
                 _powerfactory_bundles(work)  # grid-compliance 09 item 6 (GC-05)
                 _harmonic_emission(project, work, s["profile"], profile_dirs)  # grid-compliance 29, this stage
                 stage("voltage_stability")
@@ -3294,8 +3318,9 @@ def psse_bundles(project) -> dict:
                        filter_missing=FILTER_NOT_IN_PSCAD)
     root = _psse_root(project)
     for b in listing["bundles"]:                                    # the per-unit model assignment (DC 48)
-        b["assignment"] = _model_assignment(root / b["name"], root)
-        b["load_kinds_known"] = _load_kinds_known(root / b["name"], root)
+        manifest = _bundle_manifest(root / b["name"], root)
+        b["assignment"] = _with_load_kinds(_model_assignment(root / b["name"], root), manifest)
+        b["load_kinds_known"] = _load_kinds_known(manifest)
     try:                                                            # the sheet beside the packs (DC 10a)
         listing["control_settings"] = control_settings_sheet(project)
     except Exception as exc:                                        # noqa: BLE001 - one block degrades, not the packs
@@ -3304,19 +3329,46 @@ def psse_bundles(project) -> dict:
     return listing
 
 
-def _load_kinds_known(bundle: Path, root: Path) -> bool | None:
-    """Whether the bundle's loads were modelled by their kind (its manifest's ``load_models``). False: written before
-    load kinds, so every load has data-centre load parameters. None: no load, or a manifest that cannot be read."""
+def _bundle_manifest(bundle: Path, root: Path) -> dict | None:
+    """The bundle's own manifest; None when it is absent, a symlink, outside ``root`` or does not parse."""
     f = bundle / "manifest.json"
     if f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(root.resolve()):
         return None
     try:
         manifest = json.loads(f.read_text())
     except (OSError, ValueError):
+        logger.warning("campus %s unreadable", f, exc_info=True)
         return None
-    if isinstance(manifest, dict) and "load_models" in manifest:
+    return manifest if isinstance(manifest, dict) else None
+
+
+def _load_kinds_known(manifest: dict | None) -> bool | None:
+    """Whether the bundle's loads were modelled by their kind (its manifest's ``load_models``). False: written before
+    load kinds, so every load has data-centre load parameters. None: no load, or no manifest to read."""
+    if manifest is None:
+        return None
+    if "load_models" in manifest:
         return True
-    return False if isinstance(manifest, dict) and DC_LOAD_CSV in (manifest.get("files") or []) else None
+    return False if DC_LOAD_CSV in (manifest.get("files") or []) else None
+
+
+#: The ``kind_source`` of a load in a case written before the manifest held it.
+NOT_RECORDED = "not_recorded"
+
+
+def _with_load_kinds(rows: list | None, manifest: dict | None) -> list | None:
+    """The assignment ``rows`` with each load's ``load_kind``, ``kind_source`` and ``contradicts`` from the manifest's
+    ``load_models``, so the screen reads fields and never the note. What an older manifest does not hold is said:
+    ``kind_source`` is then ``NOT_RECORDED``, and a kind it lacks gets no field, never None, which would read as not
+    stated. Other rows are as written."""
+    models = (manifest or {}).get("load_models")
+    for r in rows or []:
+        if r["kind"] != "load":
+            continue
+        m = models.get(r["unit_id"]) if isinstance(models, dict) else None
+        r.update({"kind_source": NOT_RECORDED,
+                  **{k: m[k] for k in ("load_kind", "kind_source", "contradicts") if isinstance(m, dict) and k in m}})
+    return rows
 
 
 def _model_assignment(bundle: Path, root: Path) -> list | None:

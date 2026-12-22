@@ -88,21 +88,26 @@ def load_facts(marker: dict | None, n) -> tuple[LoadFact, ...]:
     )
 
 
-def kinds_of_units(marker: dict | None, n, units: dict) -> dict[str, str]:
-    """``{unit id: kind}`` for the loads of a campus file's ``units`` that do not state ``load_kind`` and whose kind
-    the site states. A unit names its element without the component, so a name that is both a Load and a Link of
-    ``n`` is left out. Units that share an element (a split load) all get its kind."""
-    asked = {
-        str(uid): u.get("pypsa_name")
-        for uid, u in units.items()
-        if isinstance(u, dict) and u.get("kind") == "load" and "load_kind" not in u
-    }
-    if not asked:
-        return {}
+def kinds_by_name(marker: dict | None, n) -> dict[str, str]:
+    """``{element name: kind}`` for the loads whose kind the site states. A campus unit names its element without the
+    component, so a name that is both a Load and a Link of ``n`` is left out."""
     both = set(n.loads.index) & set(n.links.index)
-    kinds = {
+    return {
         f.name: f.kind
         for f in load_facts(marker, n)
         if f.kind is not None and f.name not in both
     }
-    return {uid: kinds[name] for uid, name in asked.items() if name in kinds}
+
+
+def kinds_of_units(kinds: dict[str, str], units: dict) -> dict[str, str]:
+    """``{unit id: kind}`` for the loads of a campus file's ``units`` whose element is in ``kinds``
+    (``kinds_by_name``), whatever the file itself says of them: the hand-off compares the two
+    (``campus_bundle.kinds_of_loads``). Units that share an element (a split load) all get its kind."""
+    return {
+        str(uid): kinds[u["pypsa_name"]]
+        for uid, u in units.items()
+        if isinstance(u, dict)
+        and u.get("kind") == "load"
+        and isinstance(u.get("pypsa_name"), str)
+        and u["pypsa_name"] in kinds
+    }
