@@ -22,7 +22,6 @@ import math
 from pathlib import Path
 
 from gridspine.schema.contracts import ContractError
-from gridspine.templates.yaml_read import read_yaml
 from gridspine.templates.unit_params import (
     REECA1_CONS,
     REECA1_ICONS,
@@ -35,6 +34,7 @@ from gridspine.templates.unit_params import (
     REPCA1_ICONS,
     _check_physics,
 )
+from gridspine.templates.yaml_read import read_yaml
 
 PATH = Path(__file__).parent / "data" / "wecc_generic.yaml"
 SOURCE = "assumed"
