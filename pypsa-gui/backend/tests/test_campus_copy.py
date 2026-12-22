@@ -276,6 +276,23 @@ def test_a_project_saved_over_leaves_no_run_to_be_put_back(tmp_path, source):
     assert _tree(b) == {}
 
 
+def test_an_old_run_that_cannot_be_removed_is_reported(tmp_path, monkeypatch):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, {"campus_input.yaml": "new"})
+    _write(b, FILES)
+    real = CC._remove
+
+    def locked(path):
+        if path.name == "run":
+            raise OSError("in use")
+        real(path)
+
+    monkeypatch.setattr(CC, "_remove", locked)
+    with pytest.raises(CC.GridStudyNotCopied):
+        CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert all(k.startswith("run/") for k in _tree(b))  # what could be removed is gone
+
+
 def test_a_linked_campus_folder_is_not_followed_and_the_user_is_told(tmp_path):
     a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
     _write(a, {})
