@@ -88,8 +88,9 @@ def deciding_outages(lines, excess_h) -> list[dict]:
     return out
 
 
-def lole_verdict(lole_h, lole_ci, target_h, event_h, n_samples, max_draws,
-                 rare_outages=None) -> dict:
+def lole_verdict(
+    lole_h, lole_ci, target_h, event_h, n_samples, max_draws, rare_outages=None
+) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
     estimate against one goal (module docstring). All hours per horizon.
 
@@ -110,8 +111,7 @@ def lole_verdict(lole_h, lole_ci, target_h, event_h, n_samples, max_draws,
         out["verdict"] = "miss"
         return out
     rare_h = sum(float(r["upper_h"]) for r in rare_outages or ())
-    if confident or (event_h is not None
-                     and lole + float(event_h) + rare_h <= target):
+    if confident or (event_h is not None and lole + float(event_h) + rare_h <= target):
         out["verdict"] = "pass"
         return out
     out["verdict"] = "not_confident"
@@ -128,8 +128,10 @@ def lole_verdict(lole_h, lole_ci, target_h, event_h, n_samples, max_draws,
             # The simulation alone would pass: these lines hold it back.
             out["held_by"] = [r["name"] for r in held]
         if need > max_draws:
-            out["settle_draws"], out["settle_reason"] = None, (
-                f"beyond the limit of {int(max_draws)} draws")
+            out["settle_draws"], out["settle_reason"] = (
+                None,
+                (f"beyond the limit of {int(max_draws)} draws"),
+            )
         elif out["settle_draws"] is not None or hi - rare_h <= target:
             out["settle_draws"] = max(need, out["settle_draws"] or 0)
             out["settle_reason"] = None

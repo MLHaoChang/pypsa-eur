@@ -710,7 +710,10 @@ def test_data_centre_transformer_outage_is_in_the_lole_and_fails_the_goal():
 def test_a_data_centre_behind_a_rare_grid_outage_is_not_certified_unseen():
     n = _dc()
     # One transformer without a spare each: 18.09 h/yr on the site, 18.40 in the grid connection.
-    data = {"site_transformer": (0.002065448, 1178.5), "grid_import": (0.002100973, 509.2)}
+    data = {
+        "site_transformer": (0.002065448, 1178.5),
+        "grid_import": (0.002100973, 509.2),
+    }
     for link, values in data.items():
         n.links.loc[link, ["outage_rate_value", "mttr_hours"]] = values
     sec = _run(n, _dc_pack()).sections["certification"]
@@ -905,7 +908,9 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
     assert sum(x["upper_h_per_year"] for x in rare) < 2e-5
     for key in ("lole_ci", "eue_ci"):
         assert got["payload"][key][0] == golden["payload"][key][0]
-        assert got["payload"][key][1] == pytest.approx(golden["payload"][key][1], abs=2e-3)
+        assert got["payload"][key][1] == pytest.approx(
+            golden["payload"][key][1], abs=2e-3
+        )
         got["payload"][key] = golden["payload"][key]
     for label, row in got["payload"]["by_period"].items():
         for key in ("lole_ci", "eue_ci"):

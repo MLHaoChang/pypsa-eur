@@ -740,15 +740,24 @@ def bound_undrawn(
     from services.adequacy.rare_outages import MIN_DRAWN
 
     expected = expected or {}
-    undrawn = [p for p in sampled if drawn.get(mc_pocket_name(p)) == 0
-               or expected.get(mc_pocket_name(p), MIN_DRAWN) < MIN_DRAWN]
+    undrawn = [
+        p
+        for p in sampled
+        if drawn.get(mc_pocket_name(p)) == 0
+        or expected.get(mc_pocket_name(p), MIN_DRAWN) < MIN_DRAWN
+    ]
     for p in sampled:
         hit = any(p is u for u in undrawn)
         for r in rows:
             if r["name"] in p.feeders:
                 none = drawn.get(mc_pocket_name(p)) == 0
-                r["method"] = (SAMPLED if not hit else UNDRAWN_METHOD if none
-                               else RARELY_DRAWN_METHOD)
+                r["method"] = (
+                    SAMPLED
+                    if not hit
+                    else UNDRAWN_METHOD
+                    if none
+                    else RARELY_DRAWN_METHOD
+                )
                 if hit:
                     r["lole_ci_h"] = [0.0, pocket_terms([p], w)[0] / per_year]
                 else:
@@ -916,8 +925,11 @@ def certification_note(rows: list[dict]) -> str | None:
             from services.adequacy.eh_review import _fmt
 
             shown = _fmt(ci)
-            held = ("drew no hour" if group[0]["method"] == UNDRAWN_METHOD
-                    else "holds too few runs")
+            held = (
+                "drew no hour"
+                if group[0]["method"] == UNDRAWN_METHOD
+                else "holds too few runs"
+            )
             parts.append(
                 f"The simulation {held} with {listed} out"
                 + (" together" if many else "")
