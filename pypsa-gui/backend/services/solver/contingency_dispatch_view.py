@@ -35,6 +35,9 @@ OFF = (
     "Network tab, Reliability, then run again."
 )
 UNREADABLE = "This run's event record cannot be read. Run again to rebuild it."
+# Per event, when there is no dispatch to chart (DC 27 PR1). A run stored before the series were recorded has none.
+DISPATCH_NOT_RECORDED = "The event's dispatch was not recorded for this run. Run again to record it."
+DISPATCH_UNREADABLE = "The event's dispatch record cannot be read. Run again to rebuild it."
 # One plain label per event kind; any other kind reads as a plain "Event" and kind None, never its code.
 KIND = {
     "grid_loss": "Grid loss",
@@ -198,6 +201,8 @@ def _dispatch(x: Any) -> dict[str, Any] | None:
     )
     return {
         "snapshots": [t[:NAME_CAP] for t in snaps],
+        "period": _text(x.get("period")),
+        "note": _text(x.get("note"), TEXT_CAP),
         "series": series,
         "total": total,
         "shown": shown,
@@ -227,8 +232,16 @@ def _event(spec: dict, res: Any, cut: _Cut) -> dict[str, Any]:
         "covered": _flag(res.get("covered")),
         "served_share": _num(res.get("served_share")),
         "expected_shortfall_mwh_per_yr": _num(res.get("expected_shortfall_mwh_per_yr")),
-        "dispatch": _dispatch(res.get("dispatch")),
+        **_dispatch_of(res),
     }
+
+
+def _dispatch_of(res: dict) -> dict[str, Any]:
+    """The event's ``dispatch`` and, when there is none, the named reason in ``dispatch_message``."""
+    if "dispatch" not in res:
+        return {"dispatch": None, "dispatch_message": DISPATCH_NOT_RECORDED}
+    got = _dispatch(res["dispatch"])
+    return {"dispatch": got, "dispatch_message": None if got else DISPATCH_UNREADABLE}
 
 
 def _source(src: Any, cut: _Cut) -> dict[str, Any] | None:

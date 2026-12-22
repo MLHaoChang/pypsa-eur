@@ -106,6 +106,9 @@ def test_each_event_reads_its_inputs_and_its_result(solved):
         "covered": True,
         "served_share": res["served_share"],
         "expected_shortfall_mwh_per_yr": res["expected_shortfall_mwh_per_yr"],
+        # DC 27 PR1: the stored series, re-checked (`test_contingency_dispatch_series_view`).
+        "dispatch": {**res["dispatch"], "series_total": len(res["dispatch"]["series"])},
+        "dispatch_message": None,
     }
     assert ev["weight"] == pytest.approx(8.0 / 8760.0)
 
@@ -422,6 +425,8 @@ def test_a_malformed_record_keeps_its_shape(solved):
         "covered",
         "served_share",
         "expected_shortfall_mwh_per_yr",
+        "dispatch",
+        "dispatch_message",
     }
     assert len(ev["outaged"]) == V.LIST_CAP and out["truncated"] is True
     assert out["scope"]["coverage"] is None

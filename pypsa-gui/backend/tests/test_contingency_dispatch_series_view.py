@@ -12,6 +12,7 @@ import pytest
 
 from services.solver import contingency_dispatch as cd
 from services.solver import contingency_dispatch_view as V
+from tests.test_contingency_dispatch_view import solved  # noqa: F401
 
 
 def _dispatch(n=3):
@@ -26,6 +27,8 @@ def _dispatch(n=3):
         "total": n,
         "shown": n,
         "truncated": False,
+        "period": None,
+        "note": cd.DISPATCH_NOTE,
     }
 
 
@@ -73,17 +76,28 @@ def _event(rec):
 def test_an_old_record_reads_as_before_with_a_null_dispatch():
     old = V.read(_record(with_key=False))
     assert old["events"][0]["dispatch"] is None
+    assert old["events"][0]["dispatch_message"] == V.DISPATCH_NOT_RECORDED
     new = V.read(_record(_dispatch()))
+    assert new["events"][0]["dispatch_message"] is None
     for k in old:
         if k != "events":
             assert old[k] == new[k], k
     a, b = dict(old["events"][0]), dict(new["events"][0])
-    a.pop("dispatch"), b.pop("dispatch")
+    for e in (a, b):
+        e.pop("dispatch"), e.pop("dispatch_message")
     assert a == b
 
 
 def test_a_stored_null_stays_null():
-    assert _event(_record(None))["dispatch"] is None
+    ev = _event(_record(None))
+    assert (ev["dispatch"], ev["dispatch_message"]) == (None, V.DISPATCH_UNREADABLE)
+
+
+def test_reading_never_writes_back():
+    rec = _record(with_key=False)
+    before = copy.deepcopy(rec.meta)
+    V.read(rec)
+    assert rec.meta == before
 
 
 def test_a_well_formed_block_reads_as_stored():
@@ -110,7 +124,25 @@ def test_a_truncated_block_says_so():
     ],
 )
 def test_an_unreadable_block_is_null(bad):
-    assert _event(_record(bad))["dispatch"] is None
+    ev = _event(_record(bad))
+    assert (ev["dispatch"], ev["dispatch_message"]) == (None, V.DISPATCH_UNREADABLE)
+
+
+def test_period_and_note_are_texts_cut_to_their_caps():
+    d = _dispatch()
+    d["period"], d["note"] = "2030" * 100, "n" * 5000
+    got = _event(_record(d))["dispatch"]
+    assert (got["period"], got["note"]) == ("2030" * 20, "n" * V.TEXT_CAP)
+    d["period"], d["note"] = 2030, ["x"]
+    got = _event(_record(d))["dispatch"]
+    assert (got["period"], got["note"]) == (None, None)
+
+
+def test_an_empty_window_reads():
+    d = _dispatch(0)
+    d["total"] = 8760
+    got = _event(_record(d))["dispatch"]
+    assert (got["shown"], got["total"], got["truncated"], got["snapshots"]) == (0, 8760, True, [])
 
 
 @pytest.mark.parametrize(
@@ -164,3 +196,19 @@ def test_counts_come_from_the_series_not_the_stored_figures():
     d["total"] = "many"
     got = _event(_record(d))["dispatch"]
     assert (got["shown"], got["total"], got["truncated"]) == (3, 3, False)
+
+
+def test_a_record_in_masters_shape_reads_as_before(solved):  # noqa: F811
+    """A solved record with its `dispatch` keys taken out is the shape master's engine stores (GK A (66) P5)."""
+    old = copy.deepcopy(solved.meta)
+    for res in old[cd.META_KEY]["result"]["scenarios"].values():
+        res.pop("dispatch")
+    before = copy.deepcopy(old)
+    got = V.read(types.SimpleNamespace(meta=old))
+    assert old == before  # never written back
+    new = V.read(solved)
+    for ev in got["events"]:
+        assert (ev.pop("dispatch"), ev.pop("dispatch_message")) == (None, V.DISPATCH_NOT_RECORDED)
+    for ev in new["events"]:
+        assert ev.pop("dispatch") is not None and ev.pop("dispatch_message") is None
+    assert got == new

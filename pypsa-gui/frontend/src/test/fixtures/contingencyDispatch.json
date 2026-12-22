@@ -18,6 +18,43 @@
   {
    "cost": 16000.0,
    "covered": true,
+   "dispatch": {
+    "note": "Rows are the model's snapshots in order; with weighted or representative snapshots they are not chronological hours. Import is the MW delivered at the site. A window never spans investment periods.",
+    "period": null,
+    "series": [
+     {
+      "carrier": "unspecified",
+      "kind": "generator",
+      "mw": [
+       10.0,
+       10.0,
+       10.0,
+       10.0
+      ]
+     },
+     {
+      "carrier": "shed",
+      "kind": "shed",
+      "mw": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "series_total": 2,
+    "shown": 4,
+    "snapshots": [
+     "0",
+     "1",
+     "2",
+     "3"
+    ],
+    "total": 4,
+    "truncated": false
+   },
+   "dispatch_message": null,
    "duration_h": 8.0,
    "expected_shortfall_mwh_per_yr": 0.0,
    "frequency_per_year": 1.0,
