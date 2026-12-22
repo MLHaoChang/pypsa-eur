@@ -254,7 +254,7 @@ def _static_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers.campus_study import ISLAND_STATIC_CSV, ISLAND_STATIC_SUMMARY_JSON
         from gridspine.static.cable_r import BASIS_COLUMN, display_note
-        from gridspine.static.island_hours import MODELS, SUMMARY_KEYS, TABLES
+        from gridspine.static.island_hours import MODELS, SUMMARY_KEYS, TABLES, TWO_VALUES_KEYS
     except ImportError:                          # a build without gridspine has no island hours
         missing.append(STATIC_MISSING)
         return []
@@ -265,7 +265,7 @@ def _static_tables(run_dir, missing) -> list:
     summary = json.loads(summary_path.read_text())
     models = summary.get("models") or {}
     tables = [_summary_table("static_summary", "Island steady state and short circuit: what fails",
-                             summary, SUMMARY_KEYS, "static")]
+                             summary, (*SUMMARY_KEYS, *TWO_VALUES_KEYS), "static")]
     for name, columns in TABLES:
         fname = ISLAND_STATIC_CSV[name]
         if not (run_dir / fname).is_file():
@@ -383,7 +383,7 @@ def _differences(run_dir) -> list:
         return []
     cells = [["Island requirements" if x["unit"] == sync.REQUIREMENTS else x["unit"] or "", x["field"] or "all of it" if "field" in x else x["reason"],
               _cell(x.get("settings")), _cell(x.get("campus"))] for x in rows]
-    return [_table("differences", "Island settings and campus file: what differs", sync.WHO_USES_WHICH,
+    return [_table("differences", "Where the island settings and the campus file differ", sync.WHO_USES_WHICH,
                    ("unit", "field", "island_settings", "campus_file"), cells)]
 
 

@@ -356,6 +356,8 @@ function CampusFileSection({ name, state, onChange }: {
   const has = state.campus_yaml != null
   const dirty = has && text !== state.campus_yaml
 
+  const islandNotes = state.island_notes ?? []
+  const islandDiffer = islandNotes.filter(n => n.reason === undefined).map(islandNoteText)
   return (
     <PageSection
       panelSection="campus_file"
@@ -380,10 +382,17 @@ function CampusFileSection({ name, state, onChange }: {
           Left out of the draft: <ul className="list-disc ml-5">{state.skipped.map(s => <li key={s}>{s}</li>)}</ul>
         </div>
       )}
-      {(state.island_notes ?? []).length > 0 && (
+      {islandNotes.length > 0 && (
         <div data-testid="campus-island-notes" className="text-[11.5px] text-warn mb-2">
-          The island settings and this file do not agree. A grid check held to such a limit is not judged until they do:
-          <ul className="list-disc ml-5">{state.island_notes!.map(islandNoteText).map(t => <li key={t}>{t}</li>)}</ul>
+          {islandDiffer.length > 0 && <>
+            The island settings and the campus file hold different values. Set each to the same value in both and run the
+            study again. Until then, a frequency check is not judged where its limit differs:
+            <ul className="list-disc ml-5">
+              {islandDiffer.slice(0, NOTES_SHOWN).map(t => <li key={t}>{t}</li>)}
+              {islandDiffer.length > NOTES_SHOWN && <li>and {islandDiffer.length - NOTES_SHOWN} more</li>}
+            </ul>
+          </>}
+          {islandNotes.filter(n => n.reason !== undefined).map(n => <p key={n.reason}>{n.reason}</p>)}
         </div>
       )}
       {text.trim() !== '' && (
@@ -797,6 +806,8 @@ function PowerFactoryNotWritten({ b }: { b: PowerFactoryBundle }) {
 
 /** How long the download-failed notice stays before it clears. */
 const PF_NOTICE_MS = 8000
+/** Differing island values the campus file's note lists before "and N more". */
+const NOTES_SHOWN = 5
 
 /** Opens the Grid study panel with a Back pill to the results tab the link sits in. */
 function openGridStudyFrom(tab: Exclude<CampusResultsPart, 'all'>) {

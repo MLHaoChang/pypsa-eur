@@ -547,22 +547,25 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
     }
-    if unclear:
+    one_sided = F.scenarios_on_one_side(differences or {})
+    if unclear or one_sided:
         rows = pd.concat([study.events, sweep])
         rows = rows[rows["binding"].map(lambda b: str(b).startswith(F.NOT_JUDGED))]
-        summary["not_judged"] = [str(t) for t in unclear.values()]
+        summary["not_judged"] = [*(str(t) for t in unclear.values()), *one_sided]
         summary["not_judged_hours"] = [list(h) for h in sorted({(int(r["period"]), int(r["hour"]))
                                                                 for _, r in rows.iterrows()})]
     _write_text_atomic(run_dir / FREQ_SUMMARY_JSON, json.dumps(summary, indent=2))
     return summary
 
 
-def island_static_campus(run_dir) -> dict:
+def island_static_campus(run_dir, differences=None) -> dict:
     """The island steady state and short circuit of a ranked run at its
     island critical hours (plan I4, I5, I5b; see the module docstring).
     Needs the campus island data; reads I3a's per-unit table when the run
-    has the island tables, for which gensets run at each hour. Returns the
-    summary it writes."""
+    has the island tables, for which gensets run at each hour.
+    ``differences``: as ``island_frequency_campus``'s; a relay whose verdict
+    rests on one is not judged. Returns the summary it writes."""
+    from gridspine.static import frequency as F
     from gridspine.static import island_hours as IH
 
     run_dir = Path(run_dir)
@@ -573,13 +576,17 @@ def island_static_campus(run_dir) -> dict:
     tables = _island_tables(run_dir)
     hourly, _ = campus_tables(run_dir)
     hours = island_hours(run_dir)
-    study = IH.island_static_study(campus, hourly, hours, tables[0] if tables is not None else None)
+    unclear = F.two_values(differences or {}, F.RELAY_REQUIREMENT_WORDS)
+    study = IH.island_static_study(campus, hourly, hours, tables[0] if tables is not None else None, unclear)
     for name, fname in ISLAND_STATIC_CSV.items():
         table = getattr(study, name)
         if name.startswith("flow"):  # LG-05 (GK A R3): the island load flow names its cable R basis
             table = with_basis(table, campus.net)
         _write_text_atomic(run_dir / fname, table.to_csv(index=False))
     summary = IH.summary(study, hours)
+    if unclear:
+        summary["not_judged"] = [str(t) for t in unclear.values()]
+        summary["not_judged_relay_hours"] = IH.not_judged_relay_hours(study)
     summary["models"] = {ISLAND_STATIC_CSV[name]: text for name, text in summary["models"].items()}
     _write_text_atomic(run_dir / ISLAND_STATIC_SUMMARY_JSON, json.dumps(summary, indent=2))
     return summary
@@ -639,7 +646,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     not_judged = (json.loads((run_dir / FREQ_SUMMARY_JSON).read_text()).get("not_judged")
                   if (run_dir / FREQ_SUMMARY_JSON).is_file() else None)
     if not_judged:
-        raise ContractError("settings cannot be recommended while a limit has two values: " + "; ".join(not_judged))
+        raise ContractError("settings cannot be recommended while the island settings and the campus file differ: " + "; ".join(not_judged))
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
     hourly, _ = campus_tables(run_dir)

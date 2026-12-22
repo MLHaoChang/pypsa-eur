@@ -191,8 +191,9 @@ def test_a_missing_network_never_stops_the_save_and_the_edit_arrives_later(proje
     assert out["config"]["units"]["bess"]["droop_pct"]["value"] == 5.0
     assert _unit(project)["island"]["droop_pct"]["value"] == 4.0
     (left,) = _notes(project)
-    assert left["reason"].startswith(
-        "The campus file did not take the last change of the island settings: "
+    assert left["reason"] == (
+        "The last change of the island settings did not reach the campus file because "
+        "the project is not solved. Solve it, then save the island settings again."
     )
     nc.write_bytes(data)
     ce.patch_island(project, {"units": {"bess": {"q_droop_pct": 6.0}}})
@@ -262,8 +263,8 @@ def _report(project) -> dict:
 
 ROCOF = "frequency_limits.transition.rocof_hz_per_s"
 TWO_ROCOFS = (
-    "not judged: two values for the transition RoCoF limit, 0.5 Hz/s in the island settings "
-    "and 1 Hz/s in the campus file"
+    "not judged: the island settings and the campus file hold different values for the rate of change (transition): 0.5 Hz/s "
+    "and 1 Hz/s"
 )
 
 
@@ -358,7 +359,7 @@ def test_the_edit_card_names_the_campus_file_and_the_run(project):
 
     before = (ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes()
     change = {"bess": {"droop_pct": _a(6.0)}}
-    follows = "The campus file takes the same change."
+    follows = "The campus file takes these changes:"
     outdated = "The results of the last campus run become out of date."
     assert notes(change) == [follows]
     # A preview writes nothing.
@@ -370,7 +371,45 @@ def test_the_edit_card_names_the_campus_file_and_the_run(project):
     assert notes(change) == [follows, outdated]
     (run / ce.cs.COMPLIANCE_CSV).unlink()
     _hand_unit(project, "droop_pct", 7.0)
-    assert notes(change) == []
+    kept = (
+        "The campus file keeps your own value for Droop pct of “bess”: 7 instead of 6."
+    )
+    assert notes(change) == [kept]
+    both = {"bess": {"droop_pct": _a(6.0), "q_droop_pct": _a(6.0)}}
+    assert notes(both) == [kept, "The campus file takes the other changes:"]
+
+
+def test_the_edit_card_names_three_kept_values_and_counts_the_rest():
+    from harness.edit_card_campus import _kept_words
+
+    kept = [
+        sync.note(
+            sync.REQUIREMENTS, "frequency_limits.transition.rocof_hz_per_s", 0.5, 1.0
+        ),
+        sync.note(sync.REQUIREMENTS, "pickup_blocks", [2.0, 2.0], None),
+        sync.note("bess", None, None, None),
+        sync.note("bess", "droop_pct", 6.0, 7.0),
+    ]
+    assert _kept_words(kept) == (
+        "The campus file keeps your own values: Transition: rate of change (1 Hz/s instead of 0.5 Hz/s), "
+        "Pickup blocks (no value instead of 2 / 2), control settings of “bess”, and 1 more."
+    )
+
+
+def test_an_unexpected_error_goes_to_the_log_not_to_the_page(
+    project, monkeypatch, caplog
+):
+    def broken(*_a, **_k):
+        raise ce.ContractError("units.bess_1.island: internal words")
+
+    monkeypatch.setattr(sync, "merge_campus", broken)
+    ce.save_island(project, _settings(bess={"droop_pct": _a(5.0)}))
+    (left,) = _notes(project)
+    assert left["reason"] == (
+        "The last change of the island settings did not reach the campus file: "
+        "the new values do not fit the campus file."
+    )
+    assert "internal words" in caplog.text
 
 
 def _templates():
@@ -407,3 +446,113 @@ def test_a_change_of_a_unit_outside_the_campus_file_makes_the_run_out_of_date(pr
     assert path.read_bytes() == before
     state = ce.get_state(project)
     assert (state["stale"], state["island_out_of_date"]) == (True, sync.CHANGED)
+
+
+def _card(project, **change):
+    from harness import edit_card
+
+    cfg = _settings(**change)
+    return edit_card.preview(
+        "campus_set_island_config", {"project_id": project.name, "config": cfg}
+    )["rows"]
+
+
+def _campus_rows(rows):
+    """The card's changed values of the campus file: field, old, new."""
+    return {
+        r["field"].split("island.")[-1]: (r["old"], r["new"])
+        for r in rows
+        if r["role"] != "note" and r["field"].startswith("campus.")
+    }
+
+
+def test_the_card_shows_an_earlier_change_that_goes_along(project):
+    nc = project_registry.project_dir(project) / "network.nc"
+    data = nc.read_bytes()
+    nc.unlink()
+    ce.save_island(project, _settings(bess={"i_max_pu": _a(1.4)}))
+    nc.write_bytes(data)
+    shown = _campus_rows(
+        _card(project, bess={"i_max_pu": _a(1.4), "droop_pct": _a(5.0)})
+    )
+    assert set(shown) >= {"i_max_pu.value", "droop_pct.value"}
+    assert float(shown["i_max_pu.value"][1]) == 1.4
+
+
+def test_the_card_shows_a_new_control_and_that_comments_go(project):
+    from harness import edit_card
+
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    name = "The comments in the campus file are removed."
+    cfg = _settings(bess={"control": "gfm_vsm", "H_v_s": _a(4.0)})
+    del cfg["units"]["bess"]["tau_f_s"]
+    rows = edit_card.preview(
+        "campus_set_island_config", {"project_id": project.name, "config": cfg}
+    )["rows"]
+    assert any(f.startswith("control") for f in _campus_rows(rows))
+    assert name not in [r.get("note") for r in rows]
+    path.write_text("# my own remark\n" + path.read_text())
+    assert name in [r.get("note") for r in _card(project, bess={"droop_pct": _a(5.0)})]
+
+
+def test_a_sign_inside_a_text_is_no_comment():
+    from harness.edit_card_campus import _has_comments
+
+    assert not _has_comments("a: 'x # y'\nb: c#d\n")
+    assert _has_comments("a: 1 # why\n") and _has_comments("# why\na: 1\n")
+
+
+_NOTE = {"unit": "bess", "field": "droop_pct", "settings": 5.0, "campus": 4.0}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[" * 100_000,
+        "[]",
+        '{"notes": 3}',
+        '{"notes": [1, null, [], {}, {"unit": 3, "field": "x"}]}',
+        '{"notes": [{"unit": "bess", "field": "droop_pct"}]}',
+        '{"notes": [{"unit": [], "reason": "x"}, {"reason": 4}, {"reason": "\\ud800"}]}',
+        json.dumps({"notes": [{**_NOTE, "field": 7}, {**_NOTE, "unit": {}}]}),
+        json.dumps({"notes": [{**_NOTE, "settings": 10**400}]}),
+        json.dumps({"notes": [{**_NOTE, "settings": float("inf")}]}),
+        json.dumps({"notes": [{**_NOTE, "campus": {"a": 1}}]}),
+        '{"base": 3}',
+        '{"base": {"units": []}}',
+        '{"notes": [], "base": {"units": {"bess": null}, "requirements": 1e400}}',
+    ],
+)
+def test_an_odd_record_from_a_bundle_blocks_nothing(project, text):
+    (ce.campus_dir(project) / sync.SYNC_FILE).write_text(text)
+    assert ce.get_state(project)["island_notes"] == []
+    assert _campus_rows(_card(project, bess={"droop_pct": _a(5.0)}))
+    ce.save_island(project, _settings(bess={"droop_pct": _a(5.0)}))
+    assert _unit(project)["island"]["droop_pct"]["value"] == 5.0
+
+
+def test_a_long_reason_from_a_bundle_is_cut(project):
+    path = ce.campus_dir(project) / sync.SYNC_FILE
+    path.write_text(
+        json.dumps({"notes": [{"unit": None, "reason": "x" * 9000}, _NOTE]})
+    )
+    long, _ = ce.get_state(project)["island_notes"]
+    assert len(long["reason"]) == 500
+
+
+def test_the_requirements_are_compared_when_the_units_cannot_be(project):
+    """A name the project does not have stops the drawing; the limits still have two values."""
+    from services.adequacy.island_config import validate
+
+    cfg = copy.deepcopy(_settings())
+    campus = yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())[
+        "campus"
+    ]
+    held = campus["island"]["frequency_limits"]["transition"]["rocof_hz_per_s"]["value"]
+    cfg["requirements"]["frequency_limits"]["transition"]["rocof_hz_per_s"] = _a(9.0)
+    n, layout = sync._network_and_layout(project)
+    config = validate(cfg)
+    config["requirements"]["ride_through_storage"] = ["nowhere"]
+    found = sync.compare_at_run(n, config, campus, layout)
+    assert "were not compared" in found[0]["reason"]
+    assert sync.requirement_differences(found) == {ROCOF: (9.0, held)} and held != 9.0

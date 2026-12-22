@@ -103,6 +103,7 @@ const FIELD_WORDS: Record<string, string> = {
   sustained_h: 'Sustained ride-through (h)', bridge_s: 'UPS bridge (s)', fuel_autonomy_h: 'Fuel autonomy (h)',
   genset_redundancy_n: 'Genset redundancy (N+k)', gfm_margin: 'Grid-forming margin',
   i_max_sensitivity_pu: 'Current limits tried (pu)', relay_sensitivity: 'Relay sensitivity',
+  gfl_min_case: 'Grid-following units in the minimum fault case',
   rocof_window_ms: 'Rate-of-change window (ms)', scenarios: 'Scenarios', linearised_uc: 'Linearised unit commitment',
   ride_through_storage: 'Ride-through storage', pickup_blocks: 'Pickup blocks',
   f_max_hz: 'Highest frequency (Hz)', f_min_hz: 'Lowest frequency (Hz)', qss_band_hz: 'Settled band (Hz)',
@@ -194,7 +195,7 @@ function ReportTable({ table }: { table: IslandTable }) {
               <tr key={i} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
                 {row.map((v, j) => {
                   const col = table.columns[j]
-                  const text = ((table.id === 'requirements' && j === 0) || (table.id === 'differences' && col === 'field')) && typeof v === 'string' ? fieldWords(v)
+                  const text = ((table.id === 'requirements' && j === 0) || (table.id === 'differences' && col === 'field' && !String(v).includes(' '))) && typeof v === 'string' ? fieldWords(v)
                     : col === 'scenario' && typeof v === 'string' ? scenarioWords(v)
                     : col === 'status' && v === 'ok' ? 'OK'
                     : col === 'row' && typeof v === 'string' ? limitWords(v)

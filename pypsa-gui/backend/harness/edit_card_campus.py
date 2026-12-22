@@ -387,6 +387,7 @@ _ISLAND_WORDS = {
     "gfm_margin": ("Grid-forming margin", ""),
     "i_max_sensitivity_pu": ("Current limits tried", "pu"),
     "relay_sensitivity": ("Relay sensitivity", ""),
+    "gfl_min_case": ("Grid-following units in the minimum fault case", ""),
     "rocof_window_ms": ("Rate-of-change window", "ms"),
     "scenarios": ("Scenarios", ""),
     "linearised_uc": ("Linearised unit commitment", ""),
@@ -437,6 +438,53 @@ def _stored_island(project):
         return None  # an unreadable sidecar is replaced by the save; there is no old value to show
 
 
+def _campus_label(path: list[str]) -> tuple[str, str]:
+    """A value of the campus file's island blocks, named as the island settings name it."""
+    if path[:2] == ["campus", "island"]:
+        return _island_label(["requirements", *(p for p in path[2:] if p != "frequency_limits")])
+    if path[:2] == ["campus", "units"]:
+        return _island_label(["units", path[2], *(p for p in path[3:] if p != "island")])
+    return _island_label(path[1:])
+
+
+def _has_comments(text: str) -> bool:
+    """Whether the YAML ``text`` has a comment: a "#" outside every value."""
+    values = [(t.start_mark.index, t.end_mark.index) for t in yaml.scan(text) if isinstance(t, yaml.ScalarToken)]
+    return any(not any(a <= m.end() - 1 < b for a, b in values) for m in re.finditer(r"(?:^|\s)#", text))
+
+
+def _first_three(parts: list[str], sep: str = ", ") -> str:
+    more = len(parts) - 3
+    return sep.join(parts[:3]) + (f"{sep}and {more} more" if more > 0 else "")
+
+
+def _kept_words(kept: list[dict]) -> str:
+    """What the campus file keeps because somebody edited it there, against the card's new values."""
+    from services.campus_island_sync import REQUIREMENTS
+
+    def value(v, unit):
+        if v is None:
+            return "no value"
+        parts = v if isinstance(v, (list, tuple)) else [v]
+        text = " / ".join(f"{x:g}" if isinstance(x, float) else str(x) for x in parts)
+        return f"{text} {unit}".rstrip()
+
+    def one(n):
+        of = "" if n["unit"] == REQUIREMENTS else f" of “{n['unit']}”"
+        if n["field"] is None:
+            return f"control settings{of}", ""
+        path = n["field"].removeprefix("frequency_limits.").split(".")
+        label, unit = _island_label([REQUIREMENTS, *path]) if not of else (_title(path[-1]), "")
+        return f"{label}{of}", f"{value(n['campus'], unit)} instead of {value(n['settings'], unit)}"
+
+    said = [one(n) for n in kept]
+    if len(said) == 1:
+        what, values = said[0]
+        return f"The campus file keeps your own {'value for ' if values else ''}{what}{': ' if values else ''}{values}."
+    return "The campus file keeps your own values: " + _first_three(
+        [f"{what} ({values})" if values else what for what, values in said]) + "."
+
+
 def _island_preview(args: dict) -> list[dict]:
     from services import campus_electrical_service as ce
     from services import campus_island_sync, project_registry
@@ -477,11 +525,22 @@ def _island_preview(args: dict) -> list[dict]:
             rows.append(_note("Settings", _ISLAND_NAME, "study", "The island study made with the current data is discarded."))
         # The write carries the change into the campus file (`campus_island_sync`), so the card names that file too.
         campus_text, record = campus_island_sync.carry_over(project, old, config)
+        left = (record or {}).get("notes", [])
+        reasons = [n["reason"] for n in left if n.get("reason")]
+        kept = [n for n in left if "field" in n]
+        if kept:
+            rows.append(_note("Settings", _CAMPUS_NAME, "kept", _kept_words(kept)))
+        if reasons:
+            rows.append(_note("Settings", _CAMPUS_NAME, "not taken", _first_three(reasons, " ")))
         if campus_text is not None:
-            rows.append(_note("Settings", _CAMPUS_NAME, "follows", "The campus file takes the same change."))
-        left = [n["reason"] for n in (record or {}).get("notes", []) if n.get("reason")]
-        if left:
-            rows.append(_note("Settings", _CAMPUS_NAME, "not taken", left[0]))
+            rows.append(_note("Settings", _CAMPUS_NAME, "follows",
+                              f"The campus file takes {'the other' if left else 'these'} changes:"))
+            # From the file itself: an earlier edit it had not taken goes along, and is shown too.
+            now = (ce.campus_dir(project) / ce.CAMPUS_FILE).read_text()
+            rows += _capped(_document_rows(_CAMPUS_NAME, yaml.safe_load(now), yaml.safe_load(campus_text), {},
+                                           _campus_label, str, ("not set", "removed")), _CAMPUS_NAME)
+            if _has_comments(now):
+                rows.append(_note("Settings", _CAMPUS_NAME, "comments", "The comments in the campus file are removed."))
         if (ce.campus_dir(project) / "run" / ce.cs.COMPLIANCE_CSV).is_file():
             rows.append(_note("Settings", _CAMPUS_NAME, "run", "The results of the last campus run become out of date."))
         return rows
@@ -490,8 +549,12 @@ def _island_preview(args: dict) -> list[dict]:
 
 
 def _island_readback(args: dict, rows: list[dict]) -> list[Any]:
-    return _with_project(args, lambda project, db, user: _document_readback(
-        _ISLAND_NAME, _stored_island(project), _ISLAND_GROUPS, rows))
+    def run(project, db, user):
+        island = _document_readback(_ISLAND_NAME, _stored_island(project), _ISLAND_GROUPS, rows)
+        campus = _document_readback(_CAMPUS_NAME, _stored_campus(project), {}, rows)
+        return [c if str(r["field"]).startswith("campus.") else i for r, i, c in zip(rows, island, campus)]
+
+    return _with_project(args, run)
 
 
 register("campus_set_island_config", Adapter("settings_edit", _island_preview, _island_readback, section_id="assets"))

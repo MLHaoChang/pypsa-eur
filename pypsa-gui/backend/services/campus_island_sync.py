@@ -20,6 +20,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import math
 from collections.abc import Iterator
 
@@ -40,6 +41,13 @@ REQUIREMENTS = "requirements"
 SYNC_FILE = "island_sync.json"
 
 Path = tuple[str, ...]
+log = logging.getLogger(__name__)
+#: Why a value was not carried over, when the cause is not one a user can name; the log has the error.
+_NO_FIT = "do not fit the campus file"
+
+
+class NotSolved(ContractError):
+    """The project has no solved network, so nothing can be drawn from its settings."""
 
 
 def note(what: str, field: str | None, settings, campus) -> dict:
@@ -223,7 +231,7 @@ def merge_campus(
         if uid not in ids:
             notes.append(
                 reason(
-                    f"{name} is not in the campus file, so its new settings are not there either",
+                    f"“{name}” is not in the campus file, so its new settings are not there either.",
                     name,
                 )
             )
@@ -280,6 +288,15 @@ def campus_differences(
 # ── what the settings draw ──────────────────────────────────────────────────
 
 
+def _refusal(n, name: str, exc: ContractError) -> str:
+    """Why the draft left the unit ``name`` out, in words; the error's own text goes to the log."""
+    kinds = ("generators", "storage_units", "stores", "links", "loads")
+    if not any(name in getattr(n, kind).index for kind in kinds):
+        return "the network has no component of that name"
+    log.warning("the draft refused the island settings of %s: %s", name, exc)
+    return f"its settings {_NO_FIT}"
+
+
 def draw(n, island: dict | None, layout: dict | None) -> tuple[dict, dict[str, str]]:
     """The campus the settings ``island`` (validated) draw on ``n``, and why a unit was left out, by its
     PyPSA name. A unit the draft refuses keeps out only itself."""
@@ -302,7 +319,7 @@ def draw(n, island: dict | None, layout: dict | None) -> tuple[dict, dict[str, s
         try:
             attempt(only({name: block}, []))
         except ContractError as exc:
-            refused[name] = str(exc)
+            refused[name] = _refusal(n, name, exc)
     if not refused:
         raise ContractError(
             "the island settings draw no campus together, though each unit does alone"
@@ -375,9 +392,32 @@ def compare_at_run(
     try:
         drawn, refused = draw(n, island, layout)
     except ContractError as exc:
-        return [reason(f"The two could not be compared: {exc}")]
+        log.warning(
+            "the island settings and the campus file were not compared: %s", exc
+        )
+        return [
+            reason(
+                f"The units were not compared: their island settings {_NO_FIT}. The requirements were."
+            ),
+            *_requirements_differing(island, campus),
+        ]
     out = campus_differences(drawn, campus, left_out=frozenset(refused))
-    return out + [reason(f"Not compared: {why}", name) for name, why in refused.items()]
+    return out + [
+        reason(f"Not compared: {why}.", name) for name, why in refused.items()
+    ]
+
+
+def _requirements_differing(island: dict, campus: dict) -> list[dict]:
+    """The requirements the two hold differently, read without drawing a unit. The ride-through storage,
+    unit names on one side and campus ids on the other, is no limit of a check and is left out."""
+    from gridspine.producers.campus import draft_requirements
+
+    found = differing(draft_requirements(island["requirements"]), campus.get("island"))
+    return [
+        note(REQUIREMENTS, ".".join(path), plain(a), plain(b))
+        for path, a, b in found
+        if path[0] != "ride_through_storage"
+    ]
 
 
 def requirement_differences(differences: list[dict]) -> dict[str, tuple]:
@@ -397,10 +437,60 @@ def _record(project) -> dict:
 
     path = ce.campus_dir(project) / SYNC_FILE
     try:
-        record = json.loads(path.read_text())
-    except (OSError, ValueError):
+        return _checked_record(json.loads(path.read_text()))
+    except (OSError, ValueError, RecursionError):
         return {}
-    return record if isinstance(record, dict) else {}
+
+
+#: The file travels in a project bundle: at most this many notes, and texts this long, are read from it.
+_MAX_NOTES, _MAX_TEXT = 200, 500
+
+
+def _checked_record(record) -> dict:
+    """What of a sync file has the shape this module writes; the rest is dropped, never refused."""
+    from services.adequacy.island_config import validate
+
+    if not isinstance(record, dict):
+        return {}
+    held = record.get("notes")
+    notes = [_checked_note(x) for x in (held if isinstance(held, list) else [])]
+    out: dict = {"notes": [x for x in notes if x is not None][:_MAX_NOTES]}
+    if "base" in record:
+        try:
+            if record["base"] is not None:
+                validate(copy.deepcopy(record["base"]))
+            out["base"] = record["base"]
+        except Exception as exc:  # noqa: BLE001 — whatever an odd file raises, a save goes on without it
+            log.warning(
+                "the base in %s was not read: %s", SYNC_FILE, type(exc).__name__
+            )
+    return out
+
+
+def _checked_note(x) -> dict | None:
+    def text(v) -> bool:
+        return isinstance(v, str) and v.isprintable()
+
+    def value(v) -> bool:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return -1e15 < v < 1e15
+        return v is None or isinstance(v, bool) or text(v) and len(v) <= _MAX_TEXT
+
+    if not isinstance(x, dict):
+        return None
+    unit = x.get("unit")
+    if not (unit is None or text(unit) and len(unit) <= _MAX_TEXT):
+        return None
+    if "reason" in x:
+        return reason(x["reason"][:_MAX_TEXT], unit) if text(x["reason"]) else None
+    if unit is None or not {"field", "settings", "campus"} <= set(x):
+        return None
+    if not (x["field"] is None or text(x["field"]) and len(x["field"]) <= _MAX_TEXT):
+        return None
+    for v in (x["settings"], x["campus"]):
+        if not all(map(value, v if isinstance(v, list) and len(v) <= 100 else [v])):
+            return None
+    return note(unit, x["field"], x["settings"], x["campus"])
 
 
 def keep_record(project, record: dict) -> None:
@@ -419,10 +509,14 @@ def _network_and_layout(project):
     """The solved network a draft reads, and the project's layout."""
     from services import campus_electrical_service as ce
 
+    try:
+        path = ce._network(project)
+    except HTTPException as exc:
+        raise NotSolved("the project has no saved network") from exc
     with ce._netcdf_lock():
-        n = ce.cs.load_solved_network(ce._network(project))
+        n = ce.cs.load_solved_network(path)
     if not ce.cs.is_solved(n):
-        raise ContractError("the project is not solved")
+        raise NotSolved("the project is not solved")
     return n, ce.project_layout(project)
 
 
@@ -454,16 +548,13 @@ def carry_over(project, old: dict | None, new: dict) -> tuple[str | None, dict |
             text = yaml.safe_dump({**spec, "campus": merged}, sort_keys=False)
             ce.check_campus_text(text)
     except (HTTPException, ValueError, KeyError, TypeError, OSError) as exc:
-        why = exc.detail if isinstance(exc, HTTPException) else exc
-        why = why.get("message", why) if isinstance(why, dict) else why
-        return None, {
-            "notes": [
-                reason(
-                    f"The campus file did not take the last change of the island settings: {why}"
-                )
-            ],
-            "base": base,
-        }
+        text = "The last change of the island settings did not reach the campus file"
+        if isinstance(exc, NotSolved):
+            text += " because the project is not solved. Solve it, then save the island settings again."
+        else:
+            log.warning("the island settings were not carried over: %s", exc)
+            text += f": the new values {_NO_FIT}."
+        return None, {"notes": [reason(text)], "base": base}
     earlier = [x for x in record.get("notes", []) if "field" in x]
     whole = {x["unit"] for x in kept if x.get("field") is None and "field" in x}
     named = {(x["unit"], x["field"]) for x in [*kept, *earlier] if "field" in x}
@@ -474,7 +565,7 @@ def carry_over(project, old: dict | None, new: dict) -> tuple[str | None, dict |
     ]
     notes += [x for x in kept if "field" not in x]
     notes += [
-        reason(f"The campus file did not take the settings of {name}: {why}", name)
+        reason(f"The settings of “{name}” did not reach the campus file: {why}.", name)
         for name, why in refused.items()
     ]
     return text, {"notes": notes}

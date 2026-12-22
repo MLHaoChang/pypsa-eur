@@ -492,6 +492,10 @@ def _relay_current(campus, relay, sources, gfl_min_case, override):
     return relay_ka, initial_ka, total_ka
 
 
+#: The verdict of a relay that picks the fault up.
+SEES = "sees the fault"
+
+
 def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.DataFrame:
     """One row per relay with a phase pickup: the current it sees in the island's minimum case
     (``relay_ka``; ``initial_ka`` before decay), the fault's total there
@@ -522,7 +526,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
         relay_ka, initial_ka, total_ka = _relay_current(campus, r, sources, gfl_min_case, None)
         need = s * float(r["i_pickup_ka"])
         if relay_ka >= need:
-            verdict, detail = "sees the fault", f"{relay_ka:.3f} kA against {need:.3f} kA (s = {s:g} x pickup)"
+            verdict, detail = SEES, f"{relay_ka:.3f} kA against {need:.3f} kA (s = {s:g} x pickup)"
         else:
             verdict = "protection blind in island"
             detail = (f"blinded by infeed that bypasses the relay: it sees {relay_ka:.3f} of {total_ka:.3f} kA, "

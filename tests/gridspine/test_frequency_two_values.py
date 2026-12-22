@@ -3,6 +3,7 @@ A frequency requirement with two values, one in the project's island settings an
 (microgrid walkthrough, issue 05): the checks held to it are not judged, and say so.
 """
 
+import copy
 import json
 
 import pandas as pd
@@ -15,8 +16,8 @@ from tests.gridspine.test_campus_island_frequency_driver import campus_spec, wri
 
 ROCOF = "frequency_limits.transition.rocof_hz_per_s"
 ROCOF_TEXT = (
-    "not judged: two values for the transition RoCoF limit, 2 Hz/s in the island settings "
-    "and 1 Hz/s in the campus file"
+    "not judged: the island settings and the campus file hold different values for the rate of change (transition): 2 Hz/s "
+    "and 1 Hz/s"
 )
 
 
@@ -115,7 +116,7 @@ def test_the_run_names_the_limit_in_its_rows_and_its_summary(tmp_path):
         (int(p), int(h)) for p, h in events.loc[was_ok, ["period", "hour"]].to_numpy()
     }
     assert hours <= {tuple(h) for h in out["not_judged_hours"]}
-    with pytest.raises(ContractError, match="while a limit has two values"):
+    with pytest.raises(ContractError, match="settings and the campus file differ"):
         D.gfm_settings_campus(run)
 
 
@@ -133,7 +134,7 @@ def test_two_values_of_the_pickup_leave_the_pickup_and_its_bridge_unjudged(tmp_p
         and bridge["ok"].isna().all()
     )
     assert set(events["binding"]) == {
-        "not judged: two values for the load pickup blocks, 4 MW in the island settings and 2 / 2 MW in the campus file"
+        "not judged: the island settings and the campus file hold different values for the pickup blocks: 4 MW and 2 / 2 MW"
     }
 
 
@@ -141,6 +142,81 @@ def test_a_rocof_window_with_two_values_leaves_the_rocof_unjudged(tmp_path):
     run = write_run(tmp_path / "run", campus_spec(), dp_up=(2.0, 2.0, 2.0))
     out = D.island_frequency_campus(run, differences={"rocof_window_ms": (250, 500)})
     assert out["not_judged"] == [
-        "not judged: two values for the RoCoF window, 250 ms in the island settings and 500 ms in the campus file"
+        "not judged: the island settings and the campus file hold different values for the rate-of-change window: 250 ms and 500 ms"
     ]
     assert not pd.read_csv(run / D.FREQ_E1_HOURLY_CSV)["ok"].map(F.passed).any()
+
+
+def test_a_scenario_only_one_file_holds_is_not_judged(tmp_path):
+    run = write_run(tmp_path / "run", campus_spec())
+    both, one = ["ups_bridged", "seamless"], ["seamless"]
+    text = "not judged: the scenario “UPS-bridged” is in {} and not in {}"
+    out = D.island_frequency_campus(run, differences={"scenarios": (both, one)})
+    assert out["not_judged"] == [text.format("the island settings", "the campus file")]
+    out = D.island_frequency_campus(run, differences={"scenarios": (one, both)})
+    assert out["not_judged"] == [text.format("the campus file", "the island settings")]
+    assert "not_judged" not in D.island_frequency_campus(
+        run, differences={"scenarios": (one, one)}
+    )
+
+
+def _relay_run(path, sensitivity):
+    """A run whose relays see 1.35 times their pickup in the steady island: enough at 1.2, not at 1.5."""
+    from tests.gridspine import test_island_hours as H
+
+    spec = H.campus_spec()
+    spec["campus"]["island"]["relay_sensitivity"] = H.t(sensitivity)
+    first = H.write_run(path / "first", spec, gen_online=1.0)
+    D.island_static_campus(first)
+    relay = spec["campus"]["relays"][0]
+    for table, current, pickup in (
+        ("relays", "relay_ka", "i_pickup_ka"),
+        ("earth_relays", "relay_e_ka", "i_pickup_e_ka"),
+    ):
+        df = pd.read_csv(first / D.ISLAND_STATIC_CSV[table]).set_index("case")
+        relay[pickup] = H.t(float(df.at["steady", current]) / 1.35)
+    return H.write_run(path / "run", copy.deepcopy(spec), gen_online=1.0)
+
+
+def _verdicts(run):
+    return {
+        t: pd.read_csv(run / D.ISLAND_STATIC_CSV[t]).set_index("case").loc["steady"]
+        for t in ("relays", "earth_relays")
+    }
+
+
+@pytest.mark.parametrize("settings, campus", [(1.5, 1.2), (1.2, 1.5)])
+def test_a_relay_the_two_sensitivities_decide_differently_is_not_judged(
+    tmp_path, settings, campus
+):
+    run = _relay_run(tmp_path, campus)
+    assert "not_judged" not in D.island_static_campus(run)
+    sees = campus == 1.2
+    assert all(("sees" in r["verdict"]) == sees for r in _verdicts(run).values())
+    out = D.island_static_campus(
+        run, differences={"relay_sensitivity": (settings, campus)}
+    )
+    text = (
+        "not judged: the island settings and the campus file hold different values for the "
+        f"relay sensitivity: {settings} and {campus}"
+    )
+    assert out["not_judged"] == [text]
+    assert [2030, 0, "steady", "R1"] in out["not_judged_relay_hours"]
+    for r in _verdicts(run).values():
+        assert (r["verdict"], r["detail"]) == ("not judged", text)
+    # Two values that decide the same leave the verdict.
+    D.island_static_campus(
+        run, differences={"relay_sensitivity": (campus, campus + 0.01)}
+    )
+    assert all(("sees" in r["verdict"]) == sees for r in _verdicts(run).values())
+
+
+def test_two_values_of_the_fault_sources_leave_no_relay_passing(tmp_path):
+    difference = {"gfl_min_case": ("keep", "drop")}
+    run = _relay_run(tmp_path / "sees", 1.2)
+    out = D.island_static_campus(run, differences=difference)
+    assert {r["verdict"] for r in _verdicts(run).values()} == {"not judged"}
+    assert out["not_judged"][0].endswith("minimum fault case: keep and drop")
+    run = _relay_run(tmp_path / "blind", 1.5)
+    D.island_static_campus(run, differences=difference)
+    assert all("blind" in r["verdict"] for r in _verdicts(run).values())

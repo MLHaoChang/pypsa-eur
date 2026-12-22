@@ -1973,11 +1973,12 @@ def draft(project, overwrite: bool = False) -> dict:
     campus file it replaces, so a 60 Hz campus gets 60 Hz line capacitance."""
     from services import dc_layout
 
-    text, skipped, layout = _planned_draft(project, overwrite)
     d = campus_dir(project)
-    _write_campus(project, text)
-    (d / NOTES_FILE).write_text(json.dumps(skipped))
-    campus_island_sync.keep_record(project, {})      # drawn from the settings of now
+    with _lock(_island_paths(project)[0]):       # an edit of the island settings writes the campus file too
+        text, skipped, layout = _planned_draft(project, overwrite)
+        _write_campus(project, text)
+        (d / NOTES_FILE).write_text(json.dumps(skipped))
+        campus_island_sync.keep_record(project, {})      # drawn from the settings of now
     # The layout pin's record: only here, never at preview (GK A (54) Q1).
     sha = dc_layout.digest(layout)
     if sha is None:
@@ -1991,7 +1992,8 @@ def save_campus(project, text: str) -> dict:
     """Validate the description by building it, then keep it."""
     require_capacity_expansion(project)
     check_campus_text(text)
-    _write_campus(project, text)
+    with _lock(_island_paths(project)[0]):       # an edit of the island settings writes this file too
+        _write_campus(project, text)
     return {"campus_yaml": text}
 
 
@@ -2637,12 +2639,13 @@ def _run_island_hours(run_dir: Path, should_stop=None, differences=()) -> bool:
     island = cs.load_run_campus(run_dir).island
     if not island["units"]:
         return False
-    cs.island_static_campus(run_dir)
+    differences = campus_island_sync.requirement_differences(differences)
+    cs.island_static_campus(run_dir, differences=differences)
     if island["requirements"] is None or not (run_dir / ISLAND_UNIT_HOURLY_CSV).is_file():
         return False
     with _aborted_on_stop("island_checks"):
         cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop,
-                                   differences=campus_island_sync.requirement_differences(differences))
+                                   differences=differences)
     return True
 
 

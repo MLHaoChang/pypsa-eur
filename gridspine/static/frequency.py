@@ -548,14 +548,20 @@ def metrics(trace, window_ms=500.0, band_hz=0.1) -> Metrics:
 
 #: The key beside ``limits``' sets with the limits that have two values: ``{(set, field): TwoValues}``.
 TWO_VALUES = "two_values"
-LIMIT_SET_WORDS = {"transition": "transition", "steady_island": "steady-island"}
-#: What each requirement that may have two values is called, and its unit.
+LIMIT_SET_WORDS = {"transition": "transition", "steady_island": "steady island"}
+#: What each requirement that may have two values is called (the island settings page's names), and its unit.
 _REQUIREMENT_WORDS = {
-    "rocof_hz_per_s": ("RoCoF limit", "Hz/s"), "f_min_hz": ("lowest frequency", "Hz"),
-    "f_max_hz": ("highest frequency", "Hz"), "qss_band_hz": ("settled deviation", "Hz"),
-    "rocof_window_ms": ("RoCoF window", "ms"), "pickup_blocks": ("load pickup blocks", "MW"),
-    "bridge_s": ("UPS bridge time", "s"), "genset_redundancy_n": ("genset redundancy", ""),
+    "rocof_hz_per_s": ("rate of change", "Hz/s"), "f_min_hz": ("lowest frequency", "Hz"),
+    "f_max_hz": ("highest frequency", "Hz"), "qss_band_hz": ("settled band", "Hz"),
+    "rocof_window_ms": ("rate-of-change window", "ms"), "pickup_blocks": ("pickup blocks", "MW"),
+    "bridge_s": ("UPS bridge", "s"), "genset_redundancy_n": ("genset redundancy", ""),
 }
+#: The same for the relay checks (``island_hours``).
+RELAY_REQUIREMENT_WORDS = {
+    "relay_sensitivity": ("relay sensitivity", ""),
+    "gfl_min_case": ("grid-following units in the minimum fault case", ""),
+}
+_SCENARIO_WORDS = {"seamless": "Seamless", "ups_bridged": "UPS-bridged", "planned": "Planned"}
 #: Requirements that shape E4's pickup and its UPS bridge: with two values, neither is judged.
 _PICKUP_REQUIREMENTS = ("pickup_blocks", "bridge_s", "genset_redundancy_n")
 #: The limits ``judge`` reads; the sets hold two more that nothing is held to.
@@ -577,24 +583,35 @@ class TwoValues:
         def words(v):
             if v is None:
                 return "no value"
+            if isinstance(v, str):
+                return v
             v = " / ".join(f"{x:g}" for x in v) if isinstance(v, (list, tuple)) else f"{v:g}"
             return f"{v} {self.unit}".rstrip()
-        return (f"{NOT_JUDGED}: two values for the {self.name}, {words(self.settings)} in the island settings "
-                f"and {words(self.campus)} in the campus file")
+        return (f"{NOT_JUDGED}: the island settings and the campus file hold different values for the {self.name}: "
+                f"{words(self.settings)} and {words(self.campus)}")
 
 
-def two_values(differences) -> dict:
+def scenarios_on_one_side(differences) -> list[str]:
+    """In words, each scenario only one of the two files holds: its checks do not stand for both."""
+    settings, campus = (set(v or ()) for v in differences.get("scenarios", ((), ())))
+    here, there = "the island settings", "the campus file"
+    return [f"{NOT_JUDGED}: the scenario “{words}” is in {a} and not in {b}" for name, words in _SCENARIO_WORDS.items()
+            for a, b, only in ((here, there, settings - campus), (there, here, campus - settings)) if name in only]
+
+
+def two_values(differences, words=None) -> dict:
     """``{requirement path: TwoValues}`` of the requirements in ``differences``, ``{path: (settings' value,
     campus file's value)}``, that a check here is held to; a path is dotted, as the campus file nests it
-    (``frequency_limits.transition.rocof_hz_per_s``). The others are left out."""
-    out = {}
+    (``frequency_limits.transition.rocof_hz_per_s``). The others are left out. ``words``: the requirements a
+    check is held to, by default the frequency check's."""
+    words, out = words or _REQUIREMENT_WORDS, {}
     for path, (settings, campus) in differences.items():
         *parents, field = path.split(".")
-        if field not in _REQUIREMENT_WORDS or parents and (parents[-1], field) not in _JUDGED_LIMITS:
+        if field not in words or parents and (parents[-1], field) not in _JUDGED_LIMITS:
             continue
-        name, unit = _REQUIREMENT_WORDS[field]
+        name, unit = words[field]
         if parents:
-            name = f"{LIMIT_SET_WORDS[parents[-1]]} {name}"
+            name = f"{name} ({LIMIT_SET_WORDS[parents[-1]]})"
         out[path] = TwoValues(name, unit, settings, campus)
     return out
 
