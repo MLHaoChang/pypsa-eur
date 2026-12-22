@@ -433,6 +433,12 @@ def test_a_ranking_made_before_reads_out_of_date_where_a_pair_exists():
     assert S.class_b_rule_moved(_site()) is True
     assert S.class_b_rule_moved(_site(imp=None), size) is False
     assert S.class_b_rule_moved(_state_connection(_site(), exp="B"), size) is False
+    # A link sized by a solve moved the ranking before the size rule only.
+    sized = _site()
+    sized.remove("Link", "exp")
+    sized.links["p_nom_extendable"] = True
+    assert S.class_b_rule_moved(sized) is True
+    assert S.class_b_rule_moved(sized, size) is False
 
 
 @pytest.mark.parametrize(
