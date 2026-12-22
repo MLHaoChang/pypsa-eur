@@ -127,18 +127,22 @@ def parse_dgs(path) -> DgsTables:
     """
     Parse the ASCII DGS file at ``path``: UTF-8, else Windows-1252 (the
     encoding the tool writes on Windows). A file that is neither, or that
-    cannot be read, is refused naming the file.
+    cannot be read, is refused naming the file, never its folder: an upload is
+    read from a temporary folder on the server.
     """
+    path = Path(path)
     try:
-        raw = Path(path).read_bytes()
+        raw = path.read_bytes()
     except OSError as e:
-        raise ContractError(f"DGS {path}: cannot be read ({e})") from e
+        # Not `e`: its text holds the full path.
+        why = e.strerror or "the file could not be opened"
+        raise ContractError(f"DGS {path.name}: cannot be read ({why})") from e
     for encoding in ("utf-8-sig", "cp1252"):
         try:
-            return parse_dgs_text(raw.decode(encoding), source=str(path))
+            return parse_dgs_text(raw.decode(encoding), source=path.name)
         except UnicodeDecodeError:
             continue
-    raise ContractError(f"DGS {path}: neither UTF-8 nor Windows-1252 text")
+    raise ContractError(f"DGS {path.name}: neither UTF-8 nor Windows-1252 text")
 
 
 def parse_dgs_text(
