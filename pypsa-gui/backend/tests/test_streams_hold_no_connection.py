@@ -67,7 +67,9 @@ def _project(path):
 
 def _upload(get):
     client, url = _project("uploads")(get)
-    stored = client.post(url, files={"file": ("notes.txt", b"some notes", "text/plain")})
+    stored = client.post(
+        url, files={"file": ("notes.txt", b"some notes", "text/plain")}
+    )
     assert stored.status_code == 200, stored.text
     return client, f"{url}/{stored.json()['file_id']}/blob"
 
@@ -97,14 +99,23 @@ def _handoff(get):
 FILES = {
     ("GET", "/api/io/export/csv"): (_network("/api/io/export/csv"), b"PK"),
     ("GET", "/api/io/export/excel"): (_network("/api/io/export/excel"), b"PK"),
-    ("GET", "/api/io/export/matpower"): (_network("/api/io/export/matpower"), b"function mpc"),
+    ("GET", "/api/io/export/matpower"): (
+        _network("/api/io/export/matpower"),
+        b"function mpc",
+    ),
     ("GET", "/api/io/export/netcdf"): (_network("/api/io/export/netcdf"), b"\x89HDF"),
     ("GET", "/api/network/generators/template"): (
         _network("/api/network/generators/template"),
         b"PK",
     ),
-    ("GET", "/api/network/links/template"): (_network("/api/network/links/template"), b"PK"),
-    ("GET", "/api/network/loads/template"): (_network("/api/network/loads/template"), b"PK"),
+    ("GET", "/api/network/links/template"): (
+        _network("/api/network/links/template"),
+        b"PK",
+    ),
+    ("GET", "/api/network/loads/template"): (
+        _network("/api/network/loads/template"),
+        b"PK",
+    ),
     ("GET", "/api/network/snapshots/weightings.csv"): (
         _network("/api/network/snapshots/weightings.csv"),
         b"snapshot,",
@@ -117,13 +128,19 @@ FILES = {
         reports._PNG,
     ),
     ("GET", "/api/gridspine/{name}/bundles/{hour}"): (_handoff, b"PK"),
-    ("GET", "/{full_path:path}"): (lambda get: (get("local_spa_client"), "/brand.css"), b"body{}"),
+    ("GET", "/{full_path:path}"): (
+        lambda get: (get("local_spa_client"), "/brand.css"),
+        b"body{}",
+    ),
 }
 ELSEWHERE = {
     ("GET", "/api/simulation/log_stream"): "test_the_simulation_log",
     ("GET", "/api/simulation/queue/{job_id}/log_stream"): "test_a_jobs_log",
     ("GET", "/api/chat/{session_id}/progress"): "test_the_progress_stream",
-    ("POST", "/api/chat/stream"): "test_chat_turn_pool.test_connections_in_use_while_turns_wait",
+    (
+        "POST",
+        "/api/chat/stream",
+    ): "test_chat_turn_pool.test_connections_in_use_while_turns_wait",
     ("HEAD", "/{full_path:path}"): "sends no body; GET runs the same code",
 }
 
@@ -144,12 +161,21 @@ def test_a_file_that_is_read_slowly(route, request, connections):
 
 @pytest.mark.parametrize(
     "path",
-    ["bundle", "workbook", f"uploads/{uuid.uuid4().hex}/blob", f"reports/{'0' * 16}/figures/fig"],
+    [
+        "bundle",
+        "workbook",
+        f"uploads/{uuid.uuid4().hex}/blob",
+        f"reports/{'0' * 16}/figures/fig",
+    ],
 )
-def test_another_orgs_file_stays_a_404(client, api_project, other_org_client, connections, path):
+def test_another_orgs_file_stays_a_404(
+    client, api_project, other_org_client, connections, path
+):
     name = api_project("private")
     theirs = read_slowly(other_org_client, f"/api/projects/{name}/{path}", connections)
-    missing = read_slowly(other_org_client, f"/api/projects/nowhere/{path}", connections)
+    missing = read_slowly(
+        other_org_client, f"/api/projects/nowhere/{path}", connections
+    )
     assert theirs.status == missing.status == 404
     assert theirs.body.replace(b"private", b"nowhere") == missing.body
 
@@ -211,7 +237,9 @@ def test_what_arrives_just_after_the_status_is_still_read(client, session_run, l
     assert ("data: a last line\n\n" if late else "event: done") in body
 
 
-def test_the_simulation_log_ends_soon_after_a_run_without_an_end_mark(client, session_run):
+def test_the_simulation_log_ends_soon_after_a_run_without_an_end_mark(
+    client, session_run
+):
     _log, state = session_run
     state(status="failed")
     start = time.monotonic()
@@ -278,7 +306,9 @@ def test_a_jobs_log_stays_hidden_from_others(client, job, other_org_client, _aut
         assert refused.json()["detail"] == f"No solve job with id {job.id}."
 
 
-def test_the_progress_stream(client, owned, api_project, connections, _auth_db, monkeypatch):
+def test_the_progress_stream(
+    client, owned, api_project, connections, _auth_db, monkeypatch
+):
     """Also when the session's stored active project is gone: that pointer is cleared."""
     from sqlalchemy import text
 
@@ -319,9 +349,13 @@ def test_the_progress_stream(client, owned, api_project, connections, _auth_db, 
     assert set(answer.held) == {0} and connections.most == 1
     assert set(seen) == {str(owned.owner_user_id)}
     with session_local() as db:
-        assert db.query(SessionRow).filter_by(user_id=uuid.UUID(seen[0])).filter(
-            SessionRow.active_project_id.is_not(None)
-        ).count() == 0
+        assert (
+            db.query(SessionRow)
+            .filter_by(user_id=uuid.UUID(seen[0]))
+            .filter(SessionRow.active_project_id.is_not(None))
+            .count()
+            == 0
+        )
 
 
 @pytest.mark.parametrize("which", ["simulation", "job"])
@@ -338,7 +372,9 @@ def test_a_long_log_does_not_keep_others_waiting(client, job, session_run, which
         async with anyio.create_task_group() as group:
 
             async def page() -> None:
-                assert (await request_app(client, "/api/simulation/status")).status == 200
+                assert (
+                    await request_app(client, "/api/simulation/status")
+                ).status == 200
                 at.append(len(lines))
 
             def line(_n) -> None:

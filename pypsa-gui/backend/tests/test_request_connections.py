@@ -96,7 +96,9 @@ def test_the_steps_use_the_session_factory_of_the_moment(client, monkeypatch):
         return real()
 
     monkeypatch.setattr(db_session_module, "SessionLocal", factory)
-    client.get(STATUS)  # registers the session's network, which asks the database once more
+    client.get(
+        STATUS
+    )  # registers the session's network, which asks the database once more
     opened.clear()
     client.get(STATUS)
     assert len(opened) == 4, "two in the middleware, the binding, the write check"

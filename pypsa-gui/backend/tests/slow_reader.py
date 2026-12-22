@@ -10,6 +10,7 @@ import anyio
 import pytest
 from sqlalchemy import event
 
+
 class Connections:
     def __init__(self) -> None:
         self.held = 0

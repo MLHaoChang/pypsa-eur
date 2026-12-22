@@ -33,7 +33,9 @@ def _uses(function: FunctionType) -> tuple[object, ...]:
         if isinstance(module, ModuleType):
             scopes.append(vars(module))
     found = {id(s[n]): s[n] for s in scopes for n in names if n in s}
-    return tuple(v for v in found.values() if inspect.isclass(v) or inspect.isfunction(v))
+    return tuple(
+        v for v in found.values() if inspect.isclass(v) or inspect.isfunction(v)
+    )
 
 
 def _streams(endpoint: FunctionType) -> bool:
@@ -65,7 +67,9 @@ def stream_and_file_routes(app) -> set[tuple[str, str]]:
                 continue
             original = getattr(route, "original_route", route)
             endpoint = getattr(original, "endpoint", None)
-            if not inspect.isfunction(endpoint) or not getattr(original, "methods", None):
+            if not inspect.isfunction(endpoint) or not getattr(
+                original, "methods", None
+            ):
                 continue
             declared = getattr(original, "response_class", None)
             if _streams(endpoint) or (
