@@ -109,6 +109,7 @@ try:
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.schema.contracts import ContractError
+    from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
     from gridspine.handoff import harmonic_filter_export as hfe
@@ -130,7 +131,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = SWITCH_BLOCKS = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1935,14 +1936,20 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
 
 def _refuse_dropping_switches(path: Path) -> None:
     """Refuse a new draft over a campus file with switches or interlocks: the
-    draft writes neither, so they would be lost without a word."""
+    draft writes neither, so they would be lost without a word. A file that
+    is no campus is searched for the two words instead."""
     if not path.is_file():
         return
+    raw = path.read_bytes()
     try:
-        campus = yaml.safe_load(path.read_text())["campus"]
-        found = [key for key in ("switches", "interlocks") if campus.get(key)]
-    except (yaml.YAMLError, KeyError, TypeError, AttributeError):
-        return                                # unreadable: replaced, as before
+        spec = yaml.safe_load(raw)
+    except (yaml.YAMLError, ValueError):
+        spec = None
+    campus = spec.get("campus") if isinstance(spec, dict) else None
+    if isinstance(campus, dict):
+        found = [key for key in SWITCH_BLOCKS if campus.get(key)]
+    else:
+        found = [key for key in SWITCH_BLOCKS if key.encode() in raw]
     if found:
         raise HTTPException(status_code=422, detail=f"The campus file has {' and '.join(found)}, which a new draft would "
                             "delete. Copy them, take them out of the file and save it, then draft again and add them back.")

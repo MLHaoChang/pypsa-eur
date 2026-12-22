@@ -3,15 +3,15 @@
 
 # gridspine
 
-The engine behind the grid and campus studies. Every term below is defined by
-the code at the cited location. Add a term when a spec needs one that is
+The engine behind the grid and campus studies. The terms for switches are
+defined by `schema/switches.py`. Add a term when a spec needs one that is
 missing; leave general programming concepts out.
 
 ## Language: switches in a campus
 
 **Switch**:
 An element that joins buses of one nominal voltage and that is operated: a
-bus coupler, a tie or a transfer switch (`schema/switches.py`).
+bus coupler, a tie or a transfer switch.
 _Avoid_: breaker (a switch stands for the whole changeover, with detection and
 control), the `net.switch` of pandapower without saying so
 
@@ -23,14 +23,15 @@ One switch with two contacts that feeds a load bus from one of two source
 buses, or from none. No position closes both contacts.
 
 **Position**:
-Where every switch of a campus stands, `{switch: position}`. The **normal
-position** is the one entered in the campus file. Not: the tap position of a
-transformer.
+Where a switch stands; of a campus, where every one of its switches stands.
+_Avoid_: position for the tap of a transformer without saying so
+
+**Normal position**:
+The position that is entered in the campus file.
 
 **Interlock**:
 A rule that at most a number of its members (switches, transformers, cables)
-are closed at once. A member that is **out** counts as open. Parallel
-operation is allowed when no interlock forbids it.
+are closed at once. A member that is out counts as open.
 
 **Switching time**:
 From the fault until supply is back, for a remote and a manual switch alike.
@@ -38,8 +39,11 @@ _Avoid_: test interval, which is how often a switch is tested
 
 **Failure on demand**:
 The chance that a switch in service does not operate when it is needed, for
-the whole changeover. **Out of service** is the share of time it is under
-repair. The two are counted beside each other.
+the whole changeover.
+
+**Out of service**:
+The share of time a switch is under repair, counted beside its failure on
+demand.
 
 **Ride-through time**:
 The longest interruption that a load survives (`ride_through_s`). Nothing is
@@ -55,4 +59,5 @@ the changeover (`takes_over_without_gap`).
 
 **Switch reader**:
 A module that reads a campus with switches correctly and is on
-`SWITCH_READERS`. `refuse_switches` refuses such a campus for every other one.
+`SWITCH_READERS`. A module that builds a campus or reads its transformers or
+cables, and is not on it, refuses such a campus (`refuse_switches`).

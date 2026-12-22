@@ -54,6 +54,7 @@ import dataclasses
 import math
 import re
 import reprlib
+from collections import deque
 from itertools import combinations, product
 from typing import NamedTuple
 
@@ -78,6 +79,8 @@ SWITCH_READERS = frozenset({"gridspine.static.switches"})
 MAX_SWITCHES, MAX_INTERLOCKS, MAX_MEMBERS = 64, 32, 32
 #: ``allowed_positions`` answers in full up to these, and refuses above.
 MAX_POSITIONS, MAX_TRIED = 1024, 100_000
+#: The steps ``unfed_buses`` takes before it refuses.
+MAX_STEPS = 10_000
 
 HOURS_PER_YEAR = 8760.0
 #: The chance per demand that a changeover fails, detection, control and every
@@ -125,7 +128,7 @@ _NUMBERS = {
 }
 #: The smallest value other than 0: below it, products of two fields lose all meaning.
 _SMALLEST = 1e-9
-#: The same for a load's interruption fields (``check_load_interruption``).
+#: ``_NUMBERS`` for a load's interruption fields (``check_load_interruption``).
 _LOAD_NUMBERS = {
     "ride_through_s": (86_400.0, True),
     "restart_time_h": (8_760.0, True),
@@ -503,6 +506,58 @@ def contacts(name, row) -> tuple:
             for i, source in enumerate(row["source_buses"], 1)
         )
     return ((name, row["from_bus"], row["to_bus"], CLOSED),)
+
+
+def unfed_buses(switching, start, edges, buses) -> list:
+    """
+    The ``buses`` that no path from ``start`` reaches in a position the
+    interlocks allow. ``edges`` are ``(bus, bus, element, position)``: for a
+    contact the switch and the position that closes it, for another element
+    without a position. A path counts when it can be closed by itself, with
+    everything beside it open or out, and it never uses both contacts of a
+    transfer switch. Refused when the search is too long, never cut short.
+    """
+    if not switching.switches:
+        return []
+    bit, of_element, adjacent = {}, {}, {b: [] for b in buses}
+    for a, b, element, *position in edges:
+        key = (element, *position)
+        one = bit.setdefault(key, 1 << len(bit))
+        of_element[element] = of_element.get(element, 0) | one
+        adjacent[a].append((b, one))
+        adjacent[b].append((a, one))
+    limits = [
+        (of_element[n], 1)
+        for n, r in switching.switches.items()
+        if r["kind"] == TRANSFER
+    ] + [
+        (sum(of_element[m] for m in k["members"]), k["max_closed"])
+        for k in switching.interlocks.values()
+    ]
+    counted = 0
+    for mask, _ in limits:
+        counted |= mask
+
+    seen = {b: [] for b in buses}  # the counted elements closed on each way there
+    todo, steps = deque([(start, 0)]), 0
+    while todo and not all(seen.values()):
+        bus, used = todo.popleft()
+        if any(used & s == s for s in seen[bus]):
+            continue  # a way that closes no more is known
+        seen[bus].append(used)
+        steps += 1
+        if steps > MAX_STEPS:
+            raise ContractError(
+                f"campus.interlocks: too many ways through the switches of {switching.name} to tell "
+                "whether every bus can be fed; use fewer transfer switches or interlocks"
+            )
+        for other, one in adjacent[bus]:
+            now = used | (one & counted)
+            if now == used:
+                todo.appendleft((other, now))
+            elif all((now & mask).bit_count() <= most for mask, most in limits):
+                todo.append((other, now))
+    return sorted(b for b, ways in seen.items() if not ways)
 
 
 def _out(campus, out) -> frozenset:

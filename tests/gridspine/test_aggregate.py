@@ -1254,3 +1254,27 @@ def test_a_declared_plant_is_refused_by_the_aggregation_and_freezes_detailed_onl
         "transformer": "TRM",
     }
     assert ms.model_hashes["aggregated"] is None
+
+
+def test_a_battery_that_takes_over_without_a_gap_is_aggregated_and_the_loss_is_named():
+    from tests.gridspine.test_island_schema import gfm_bess
+
+    spec = plant()
+    inside = next(
+        u for u, x in spec["campus"]["units"].items() if x["kind"] == "bess"
+    )
+    outside = {**copy.deepcopy(spec["campus"]["units"][inside]), "bus": "COL"}
+    spec["campus"]["units"]["BESS_ROOT"] = outside
+    for u in (inside, "BESS_ROOT"):
+        spec["campus"]["units"][u].update(
+            island=gfm_bess(), takes_over_without_gap=True
+        )
+    campus, agg = aggregate_campus(spec)
+    assert not any(
+        "takes_over_without_gap" in u for u in agg.spec["campus"]["units"].values()
+    )
+    assert campus.load_interruption["BESS_ROOT"] == {"takes_over_without_gap": False}
+    (note,) = [a for a in agg.assumptions if "without a gap" in a]
+    assert inside in note and "BESS_ROOT" in note
+    spec = plant()
+    assert not any("without a gap" in a for a in aggregate(spec).assumptions)

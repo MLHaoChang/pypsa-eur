@@ -11,6 +11,9 @@ Switches in a campus file: the one gate, the net and the positions of a net.
 
 import ast
 import copy
+import itertools
+import random
+import time
 from pathlib import Path
 
 import pandapower as pp
@@ -196,6 +199,7 @@ BUILT = "takes a net or a built campus; the gate refuses to build one with switc
 GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
 LIBRARY = "names the kinds of the equipment library"
+RESULT = "names a result table, a class of the project or a check, never the campus file's block"
 
 HOW = {
     "gridspine/drivers/campus_study.py": GATE,
@@ -240,15 +244,22 @@ HOW = {
     "gridspine/static/shortcircuit.py": BUILT,
     "gridspine/static/strength_outages.py": BUILT,
     "gridspine/templates/campus_assets.py": LIBRARY,
+    "pypsa-gui/backend/harness/edit_card.py": RESULT,
     "pypsa-gui/backend/harness/edit_card_campus.py": LIBRARY,
+    "pypsa-gui/backend/services/campus_electrical_service.py": GATE,
     "pypsa-gui/backend/services/equipment_schedule.py": GATE,
+    "pypsa-gui/backend/services/results_workbook/views_grid.py": RESULT,
+    "pypsa-gui/backend/services/run_gates.py": RESULT,
 }
 
 
-def _modules(folder):
+def _modules(folder, *words):
+    """The modules of ``folder`` that hold one of ``words`` (all without any), parsed."""
     for path in sorted((ROOT / folder).rglob("*.py")):
         if "tests" not in path.parts and not path.name.startswith("test_"):
-            yield path.relative_to(ROOT).as_posix(), ast.parse(path.read_text())
+            text = path.read_text()
+            if not words or any(w in text for w in words):
+                yield path.relative_to(ROOT).as_posix(), ast.parse(text)
 
 
 def _reads_branches(tree, words, attributes):
@@ -272,6 +283,63 @@ def _calls(tree, *names):
     ]
 
 
+#: The functions that take the transformers or cables from a campus description,
+#: not from a net. Each must be reached only behind the gate; a new one is
+#: added here after that is checked.
+RAW = {
+    "gridspine/drivers/campus_study.py": {"rate_campus", "size_campus"},
+    "gridspine/handoff/emt_workbook.py": {"workbook"},  # names of its sheets
+    "gridspine/ingest/aggregate.py": {
+        "_collector",
+        "_plan",
+        "_tree",
+        "_unit_transformer",
+        "aggregate",
+    },
+    "gridspine/ingest/campus.py": {"build_campus"},
+    "gridspine/ranking/campus.py": {"_downstream"},
+    "gridspine/static/campus_invest.py": {
+        "_add_candidates",
+        "_apply",
+        "_bays",
+        "_cable_candidates",
+        "_cable_need",
+        "_investment",
+        "_needs",
+        "_taken",
+        "_trafo_candidates",
+        "select_assets",
+    },
+    "gridspine/static/campus_ratings.py": {
+        "assumptions_table",
+        "choose_cable",
+    },  # library
+    # the name of a result table
+    "pypsa-gui/backend/services/campus_electrical_service.py": {"_results"},
+    "pypsa-gui/backend/services/equipment_schedule.py": {
+        "_bays",
+        "_transformers",
+    },
+}
+
+
+def _raw_readers(tree):
+    """The outermost functions that name a campus file's transformers or cables."""
+    parts = [f for f in tree.body if isinstance(f, ast.FunctionDef | ast.ClassDef)]
+    return {
+        f.name for f in parts if _reads_branches(f, {"transformers", "cables"}, set())
+    }
+
+
+#: What a backend module that has to do with the campus study names.
+CAMPUS_WORDS = (
+    "import campus_electrical_service",
+    "campus_electrical_service import",
+    "import campus_study",
+    "campus_study import",
+)
+
+
 def test_every_module_that_reads_transformers_or_cables_is_in_the_table():
     words = {"trafo", "line", "transformers", "cables"}
     found = {
@@ -279,11 +347,11 @@ def test_every_module_that_reads_transformers_or_cables_is_in_the_table():
         for m, tree in _modules("gridspine")
         if _reads_branches(tree, words, {"trafo", "line"})
     }
-    # in the backend "line" and "transformers" are the project's own words
+    # "line" is the project's own word in the backend
     found |= {
         m
-        for m, tree in _modules("pypsa-gui/backend")
-        if _reads_branches(tree, {"trafo", "cables"}, {"trafo"})
+        for m, tree in _modules("pypsa-gui/backend", *CAMPUS_WORDS)
+        if _reads_branches(tree, words - {"line"}, {"trafo"})
     }
     assert found == set(HOW)
 
@@ -295,16 +363,50 @@ def test_the_table_says_what_the_modules_do():
         assert calls == (how == GATE), module
 
 
+def test_every_function_that_reads_them_from_a_campus_file_is_listed():
+    found = {}
+    for module, how in HOW.items():
+        if how in (GATE, BUILT):
+            names = _raw_readers(ast.parse((ROOT / module).read_text()))
+            if names:
+                found[module] = names
+    assert found == RAW
+
+
+def _wrong_readers(module, tree):
+    """The ``build_campus`` calls that name a reader other than their own listed module."""
+    name = module.removeprefix("pypsa-gui/backend/")[:-3].replace("/", ".")
+    wrong = []
+    for call in _calls(tree, "build_campus"):
+        given = [*call.args[1:], *(k.value for k in call.keywords if k.arg != "spec")]
+        own = [isinstance(r, ast.Name) and r.id == "__name__" for r in given]
+        if given and not (all(own) and name in S.SWITCH_READERS):
+            wrong.append(ast.unparse(call))
+    return wrong
+
+
 def test_only_a_module_on_the_list_names_itself_as_a_reader():
     for folder in ("gridspine", "pypsa-gui/backend"):
-        for module, tree in _modules(folder):
-            for call in _calls(tree, "build_campus"):
-                if len(call.args) + len(call.keywords) == 1:
-                    continue
-                (reader,) = [*call.args[1:], *(k.value for k in call.keywords)]
-                assert isinstance(reader, ast.Name) and reader.id == "__name__", module
-                name = module.removeprefix("pypsa-gui/backend/")
-                assert name[:-3].replace("/", ".") in S.SWITCH_READERS, module
+        for module, tree in _modules(folder, "build_campus"):
+            assert _wrong_readers(module, tree) == [], module
+
+
+@pytest.mark.parametrize(
+    "module, call, ok",
+    [
+        ("gridspine/static/switches.py", "build_campus(s, reader=__name__)", True),
+        ("gridspine/static/campus_sc.py", "build_campus(s)", True),
+        ("gridspine/static/campus_sc.py", "build_campus(s, reader=__name__)", False),
+        (
+            "gridspine/static/campus_sc.py",
+            "ic.build_campus(s, 'gridspine.static.switches')",
+            False,
+        ),
+        ("gridspine/static/switches.py", "build_campus(s, **kw)", False),
+    ],
+)
+def test_the_check_of_the_readers_finds_a_borrowed_name(module, call, ok):
+    assert (_wrong_readers(module, ast.parse(call)) == []) == ok
 
 
 def test_every_module_on_the_list_exists():
@@ -314,13 +416,13 @@ def test_every_module_on_the_list_exists():
 
 def test_the_study_reads_the_campus_of_a_run_in_one_place():
     tree = ast.parse(Path(cs.__file__).read_text())
-    readers = [
+    users = {
         f.name
         for f in ast.walk(tree)
         if isinstance(f, ast.FunctionDef)
-        and any("CAMPUS_YAML" in ast.unparse(c) for c in _calls(f, "_require"))
-    ]
-    assert readers == ["_run_campus_spec"]
+        and any(isinstance(n, ast.Name) and n.id == "CAMPUS_YAML" for n in ast.walk(f))
+    }
+    assert users == {"prepare_campus", "_run_campus_spec"}  # the first one writes it
 
 
 # --------------------------------------------------------------------------
@@ -390,6 +492,153 @@ def test_a_bus_that_no_position_reaches_is_refused():
         _campus(spec)
 
 
+def with_bars(switches, interlocks=None, bars=("MV5", "MV6")):
+    spec = two_bars()
+    c = spec["campus"]
+    c["buses"].update({b: {"vn_kv": 20.0} for b in bars})
+    c["switches"].update(switches)
+    c["interlocks"] = interlocks
+    return spec
+
+
+def chain():
+    """MV1 to MV5 to MV6, by two ties."""
+    ties = (("T-5", "MV1", "MV5"), ("T-6", "MV5", "MV6"))
+    return {n: coupler(kind="tie", from_bus=a, to_bus=b) for n, a, b in ties}
+
+
+def changeover(load, *sources):
+    return {
+        "kind": "transfer_switch",
+        "load_bus": load,
+        "source_buses": list(sources),
+        "normal_position": sources[0],
+    }
+
+
+def test_a_transfer_switch_does_not_feed_one_source_bus_from_the_other():
+    spec = with_bars({"TS": changeover("MV6", "MV2", "MV5")})
+    with pytest.raises(ContractError, match=r"\['MV5'\] .* in any position"):
+        _campus(spec)
+    # a second way to MV5 makes it a source
+    spec["campus"]["switches"]["T-5"] = chain()["T-5"]
+    _campus(spec)
+
+
+def test_a_bus_that_the_interlocks_never_let_through_is_refused():
+    lock = {"IL": {"members": ["T-5", "T-6"], "max_closed": 1}}
+    with pytest.raises(ContractError, match=r"\['MV6'\] .* in any position"):
+        _campus(with_bars(chain(), lock))
+    _campus(with_bars(chain()))
+    # the way round the first tie leaves only one of the two closed
+    more = {**chain(), "T-7": coupler(kind="tie", from_bus="MV3", to_bus="MV5")}
+    _campus(with_bars(more, lock))
+
+
+def test_a_way_counts_the_transformers_and_cables_on_it_and_none_beside_it():
+    # MV5 hangs behind TR1, CB1 and T-5; TR2 may be out, so it does not count
+    ties = {"T-5": coupler(kind="tie", from_bus="MV2", to_bus="MV5")}
+    on_it = {"IL": {"members": ["TR1", "CB1", "T-5"], "max_closed": 2}}
+    beside = {"IL": {"members": ["TR1", "TR2", "T-5"], "max_closed": 2}}
+    _campus(with_bars(ties, beside, bars=("MV5",)))
+    # another way in leaves TR1 out: TR2 and BC-20
+    _campus(with_bars(ties, on_it, bars=("MV5",)))
+    del (spec := with_bars(ties, on_it, bars=("MV5",)))["campus"]["switches"]["BC-20"]
+    with pytest.raises(ContractError, match=r"\['MV5'\] .* in any position"):
+        _campus(spec)
+
+
+def _fed_by_trying(switching, start, edges, buses):
+    """The rule by brute force: some choice of closed elements feeds the bus."""
+    fed = {start}
+    branches = sorted({e[2] for e in edges} - set(switching.switches))
+    for closed in itertools.product([True, False], repeat=len(branches)):
+        out = [b for b, on in zip(branches, closed) if not on]
+        for place in itertools.product(
+            *map(S.positions_of, switching.switches.values())
+        ):
+            position = dict(zip(switching.switches, place))
+            if not S.interlocks_hold(switching, position, out):
+                continue
+            live = [
+                (a, b)
+                for a, b, name, *at in edges
+                if name not in out and (not at or position[name] == at[0])
+            ]
+            fed |= ingest._connected_from(start, live, buses)
+    return sorted(set(buses) - fed)
+
+
+def test_the_search_agrees_with_trying_every_position_on_random_campuses():
+    rng, some = random.Random(7), 0
+    buses = {f"B{i}": 20.0 for i in range(6)}
+    for _ in range(150):
+        edges = [(*rng.sample(sorted(buses), 2), n) for n in ("C1", "C2")]
+        switches = {}
+        for i in range(4):
+            a, b, c = rng.sample(sorted(buses), 3)
+            switches[f"S{i}"] = (
+                {**changeover(a, b, c), "normal_position": "open"}
+                if rng.random() < 0.5
+                else coupler(from_bus=a, to_bus=b)
+            )
+        members = rng.sample(["C1", "C2", *switches], 4)
+        locks = {"IL": {"members": members, "max_closed": 2}}
+        switching = S.check_switching(
+            switches,
+            locks,
+            buses=buses,
+            branches=["C1", "C2"],
+            others=[],
+            campus_name="X",
+        )
+        edges += [
+            (a, b, n, at)
+            for n, row in switching.switches.items()
+            for _, a, b, at in S.contacts(n, row)
+        ]
+        want = _fed_by_trying(switching, "B0", edges, buses)
+        assert S.unfed_buses(switching, "B0", edges, buses) == want
+        some += want != sorted(set(buses) - ingest._connected_from("B0", edges, buses))
+    assert some > 5  # the positions matter, not only the connections
+
+
+def test_a_search_that_is_too_long_is_refused_and_not_cut_short(monkeypatch):
+    lock = {"IL": {"members": ["T-5", "T-6"], "max_closed": 1}}
+    monkeypatch.setattr(S, "MAX_STEPS", 3)
+    with pytest.raises(
+        ContractError, match="too many ways through the switches of TEST_HUB"
+    ):
+        _campus(with_bars(chain(), lock))
+
+
+def test_the_largest_file_is_searched_in_a_short_time():
+    # 64 transfer switches over 12 buses, 32 interlocks and one bus nothing can feed
+    names = [f"B{i}" for i in range(12)]
+    rng = random.Random(1)
+    buses = dict.fromkeys(["PCC", *names, "X", "Y"], 20.0)
+    switches = {f"S{i}": changeover(*rng.sample(names, 3)) for i in range(63)}
+    switches["LAST"] = changeover("Y", "B0", "X")
+    for s in switches.values():
+        s["normal_position"] = "open"
+    locks = {
+        f"L{i}": {"members": rng.sample(sorted(switches), 32), "max_closed": 6}
+        for i in range(32)
+    }
+    switching = S.check_switching(
+        switches, locks, buses=buses, branches=["C"], others=[], campus_name="BIG"
+    )
+    edges = [("PCC", "B0", "C")] + [
+        (a, b, n, at)
+        for n, row in switching.switches.items()
+        for _, a, b, at in S.contacts(n, row)
+    ]
+    start = time.process_time()
+    with pytest.raises(ContractError, match="too many ways"):
+        S.unfed_buses(switching, "PCC", edges, buses)
+    assert time.process_time() - start < 30
+
+
 def test_the_switches_and_interlocks_are_on_the_campus_with_their_tagged_values():
     spec = two_bars(i_rated_ka=t(2.0, "datasheet"))
     spec["campus"]["interlocks"] = {
@@ -408,7 +657,13 @@ def test_the_switches_and_interlocks_are_on_the_campus_with_their_tagged_values(
         "assumed",
     ]
     # a missing rating or test interval is missing, not a value
-    assert set(params.index) == {"i_rated_ka", *S.LIBRARY}
+    assert set(params.index) == {
+        "i_rated_ka",
+        "switching_time_s",
+        "failure_rate_per_year",
+        "repair_time_h",
+        "monitored_share",
+    }
     assert S.allowed_positions(campus, out=["TR2"])[1] == ({"BC-20": "closed"}, 1)
 
 

@@ -5,7 +5,7 @@ The switches of a built campus (``schema/switches.py``) on its pandapower net.
 import copy
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import contacts, interlocks_hold
+from gridspine.schema.switches import OPEN, contacts, interlocks_hold
 
 
 def with_position(campus, position, out=()):
@@ -24,7 +24,7 @@ def with_position(campus, position, out=()):
         for name, row in campus.switches.items()
         for contact, _, _, closing in contacts(name, row)
     }
-    stuck = sorted(n for n in out if n in campus.switches and position[n] != "open")
+    stuck = sorted(n for n in out if n in campus.switches and position[n] != OPEN)
     if stuck:
         raise ContractError(
             f"{campus.name}: {', '.join(stuck)} is out and cannot be closed"

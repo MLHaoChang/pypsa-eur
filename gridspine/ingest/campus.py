@@ -237,6 +237,7 @@ from gridspine.schema.switches import (
     check_switching,
     contacts,
     refuse_switches,
+    unfed_buses,
 )
 from gridspine.schema.transformer import VECTOR_GROUP, check_tap
 from gridspine.static import series_caps as SC
@@ -477,7 +478,7 @@ def _series_capacitors(caps, buses, idx, net, rows, edges):
         # the marker static/series_caps.py reads (fault paths bypass, walkers refuse)
         net.impedance.loc[i, SC.MARK] = True
         net.impedance.loc[i, SC.PROTECTION] = protection
-        edges.append((a, b))
+        edges.append((a, b, str(cname)))
         out.append({"name": str(cname), "from_bus": a, "to_bus": b, "xc_ohm": xc, "source": source,
                     "protection": protection, "pypsa_name": cs.get("pypsa_name")})
     return pd.DataFrame(out, columns=_SERIES_CAP_COLUMNS).set_index("name") if out else _empty_series_capacitors()
@@ -664,7 +665,7 @@ def _bus_kv(where, buses, name):
 
 def _connected_from(start, edges, buses):
     adj = {b: set() for b in buses}
-    for a, b in edges:
+    for a, b, *_ in edges:
         adj[a].add(b)
         adj[b].add(a)
     seen, todo = {start}, deque([start])
@@ -809,7 +810,7 @@ def build_campus(spec, reader=None) -> Campus:
             net, idx[hv], idx[lv], sn_mva=v["sn_mva"], vn_hv_kv=v["vn_hv_kv"], vn_lv_kv=v["vn_lv_kv"],
             vkr_percent=v["vkr_percent"], vk_percent=v["vk_percent"], pfe_kw=v["pfe_kw"],
             i0_percent=v["i0_percent"], name=str(tname), **tap_kw)
-        edges.append((hv, lv))
+        edges.append((hv, lv, str(tname)))
         for side, (field, r_field) in _TRAFO_EARTHING.items():
             if field not in ts:
                 if r_field in ts:
@@ -852,7 +853,7 @@ def build_campus(spec, reader=None) -> Campus:
             net, idx[a], idx[b], length_km=v["length_km"], r_ohm_per_km=r_lf,
             x_ohm_per_km=v["x_ohm_per_km"], c_nf_per_km=v["c_nf_per_km"], max_i_ka=v["max_i_ka"],
             endtemp_degree=LINE_ENDTEMP_DEGREE, parallel=parallel, name=str(cname), r20_ohm_per_km=r20)
-        edges.append((a, b))
+        edges.append((a, b, str(cname)))
 
     et_rows = []
     for ename, es in ets.items():
@@ -869,13 +870,17 @@ def build_campus(spec, reader=None) -> Campus:
     for sname, row in switching.switches.items():
         for contact, a, b, closing in contacts(sname, row):
             pp.create_switch(net, idx[a], idx[b], et="b", closed=row["normal_position"] == closing, name=contact)
-            edges.append((a, b))
+            edges.append((a, b, sname, closing))
         rows.extend({"element": sname, "param": f, "value": v["value"], "source": v["source"]}
                     for f, v in row.items() if isinstance(v, dict))
     reachable = _connected_from(pcc_bus, edges, buses)
     stranded = sorted(set(buses) - reachable)
     if stranded:
         raise ContractError(f"campus: bus(es) {stranded} are not connected to the PCC {pcc_bus!r}")
+    unfed = unfed_buses(switching, pcc_bus, edges, buses)
+    if unfed:
+        raise ContractError(f"campus: bus(es) {unfed} are not connected to the PCC {pcc_bus!r} in any position "
+                            "the switches and interlocks allow")
 
     unit_rows, reg_rows, island_units = [], [{"unit_id": GRID_NAME, "bus": pcc_bus, "kind": "ext_grid"}], {}
     torsional_modes, torsional_mode_sources, load_interruption = {}, {}, {}
