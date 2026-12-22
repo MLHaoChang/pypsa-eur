@@ -56,7 +56,7 @@ campus:
 ```
 
 - **Interlocks name transformers and cables too.** The usual rule is "two incomers and the coupler, never all three closed". A list of switches alone cannot say it. Allowed parallel operation is the absence of an interlock.
-- **A transfer switch is one element with two contacts** that are never closed together. In the net it is two bus-bus switches, `TS-1~1` and `TS-1~2`.
+- **A transfer switch is one element with two contacts** that are never closed together. In the net it is two bus-bus switches, `TS-1~1` and `TS-1~2`. Those names can be 14 characters long: no export may cut them so that the two become equal.
 - **Two optional fields per load** (SWITCHING-3), beside its power: `ride_through_s`, the longest interruption it survives, and `restart_time_h`, the name process units already use. Both carry a source. An empty restart time stays empty and is not counted.
 - `ik_rated_ka` has the name the buses already use.
 - **Test interval and switching time are two things** and never share a name: how often the switch is tested, and how long it takes to act.
@@ -83,7 +83,15 @@ campus:
 
 ### Refused, each naming the switch and the field
 
-Unknown field or kind; missing bus; both ends on one bus; two ends at different nominal voltages (open or closed); `normal_position` missing or unknown; a number that is negative, not finite or not tagged; a chance or share above 1; a test interval of 0; manual with no `manual_minutes` or 0; minutes on a remote switch or seconds on a manual one; more than 24 switches (the positions double with each one); an interlock with an unknown member, fewer than two members or `max_closed` outside 1 to members minus 1; a normal position that breaks an interlock; a name already used by another element. A bus that no position can connect to the grid connection point stays refused as today.
+Unknown field or kind; missing bus; both ends on one bus; two ends at different nominal voltages (open or closed); `normal_position` missing or unknown; a number that is negative, not finite or not tagged; a chance or share above 1; a test interval of 0; manual with no `manual_minutes` or 0; minutes on a remote switch or seconds on a manual one; an interlock with an unknown or repeated member, fewer than two members or `max_closed` outside 1 to members minus 1; a normal position that breaks an interlock; a name already used by another element. A bus that no position can connect to the grid connection point stays refused as today.
+
+Also refused, from the security review:
+
+- Counts, checked before any loop over names: more than 64 switches, 32 interlocks, or 32 members in one interlock.
+- A transfer switch whose `source_buses` are not two different buses, or include the load bus; a source bus named `open`.
+- `kind`, `control`, `normal_position` or a member that is not text (YAML reads an unquoted `on` or `no` as true or false); `max_closed` that is not a whole number, `true` and `2.0` included; an interlock name that fails the name check or is taken.
+- Times, rates and repair above an upper bound per field, so that rate x repair stays finite.
+- A refusal names the field and shows a shortened value, never the whole input.
 
 A file without `manual_minutes` for a manual switch is refused; the editor fills in the 60 minutes, labelled, when the user picks manual. That satisfies both the owner (a labelled default) and the gatekeeper (never a silent 0).
 
@@ -176,7 +184,9 @@ Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075. GridSpine 02 change
 - Two transformers at 60 % on a closed coupler, one out: 120 %, fails.
 - Dead bus as first and as later row, with and without load: never a pass.
 - Main-tie-main: all three closed is refused as a normal position; the third position is never offered.
-- Transfer switch: both sources never closed together.
+- Transfer switch: both sources never closed together; every export with a 12-character name keeps the two contacts apart.
+- Limits: just under is complete, just over is refused by name.
+- No name or default of one site type in the code or the texts (GENERIC-1); one campus without a data centre in the tests.
 - Export and re-import: PowerFactory, PSS/E, campus file.
 - Condition 26 with 0.01 failures per year, one year and 50 h: 0.004983 on demand, 0.0050405 with the repair share. No interval: 0.01, never 0. Rate 0 or all monitored: 0 without an interval. Very small values stay exact.
 - A load without the new fields gives the same bytes as today; 0.02 s appears as an assumed value only when the campus has switches.
@@ -188,16 +198,17 @@ Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075. GridSpine 02 change
 - `failure_on_demand(row)`, `out_of_service(row)`: see the library section.
 - `switching_time_h(row)`: one time in hours for remote and manual, so that no reader converts units itself.
 - `campus.load_interruption`: per load `ride_through_s` and `restart_time_h`, each with its source.
-- `allowed_positions(campus, out=(), max_operations=None)`: every position the interlocks allow with the named elements out, with the operations it needs. Deterministic order.
+- `interlocks_hold(campus, position, out=())`: the test for one position, for each step of a sequence. The order of the steps is P3b's.
+- `allowed_positions(campus, out=(), max_operations=None)`: every position the interlocks allow with the named elements out, with the operations it needs. Deterministic order. **All or a refusal, never a shortened list:** above 1,024 positions or 100,000 tried combinations it refuses, naming the campus, the limit and `max_operations` as the way out. A transfer switch counts as three positions.
 - `with_position(campus, position)`: a copy of the campus in that position, for the same load flow and fault level as the base.
-- `position_fault_levels(campus, installed)`: the fault level table per position.
+- `position_fault_levels(campus, installed, island=False)`: the fault level table per position, with the grid connection out as well. It has its own, lower limit on solved positions and runs as a campus job, never inside a page read.
 
 A new switch as an invest candidate is the same block added to a copy of the file. Its cost comes with that package.
 
 ## Questions
 
 1. **One-line diagram.** None exists. UX: its own PR, after the pages P9a and P9b are planned, so that both share one diagram. Open: whether it stays in this package.
-2. **For the planning lead:** are the field names and the functions right for P3b, P4, P5 and P7? Sequence and interlock checks at each step (condition 19) are P3b's; is `allowed_positions` enough for it?
+2. **Entered `failure_on_demand`** (GK GridSpine): condition 24 has no such case. Proposed: an entered value replaces only the chance on demand; the share of time under repair stays beside it.
 3. **Battery without a gap** (gatekeepers): is a grid-forming battery on the same board enough, or does the file need a field for it? Recommended: a field, false when left out, because grid-forming alone does not say that the board is separated from the fault fast enough.
 
-Answered: remote switching time (SWITCHING-3, 22 December).
+Answered: field names and interface (planning lead, 22 December); limits and values (Security, 22 December); remote switching time (SWITCHING-3, 22 December).
