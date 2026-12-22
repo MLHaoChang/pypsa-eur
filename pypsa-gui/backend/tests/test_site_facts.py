@@ -378,7 +378,7 @@ def test_an_availability_that_is_not_a_number_is_named():
         assert "availability or the efficiency of tie" in grid.reason
     # The import is known, the export is not.
     grid = S.read(None, _site(p_min_pu=np.nan)).periods["all"].grid
-    assert (grid.state, grid.imports) == (None, "connected")
+    assert (grid.state, grid.imports, grid.exports) == (None, "connected", None)
 
 
 @pytest.mark.parametrize(
@@ -395,6 +395,7 @@ def test_a_site_that_can_deliver_says_whether_it_can_import(tie, imports):
     n.add("Link", "out", bus0="site", bus1="grid", p_nom=10)
     grid = S.read(None, n).periods["all"].grid
     assert (grid.state, grid.imports) == ("connected_export", imports)
+    assert grid.exports == "connected"
     assert (grid.reason is None) == (imports is not None)
 
 
@@ -407,6 +408,27 @@ def test_one_link_that_is_there_settles_the_import():
     assert _grids(n) == [None]  # the first may be there
     n.links.at["tie", "p_max_pu"] = 0
     assert _imports(n) == ["undecided"]
+
+
+@pytest.mark.parametrize(
+    "out, exports",
+    [
+        ({"p_nom": 0, "p_nom_extendable": True}, "undecided"),
+        ({"p_nom": 0}, "absent"),
+        (None, "absent"),
+    ],
+)
+def test_a_connected_site_says_whether_it_can_still_get_an_export(out, exports):
+    """``connected`` alone looks like a known "no export"."""
+    n = _site()
+    if out is not None:
+        n.add("Link", "out", bus0="site", bus1="grid", **out)
+    grid = S.read(None, n).periods["all"].grid
+    assert (grid.state, grid.imports, grid.exports) == (
+        "connected",
+        "connected",
+        exports,
+    )
 
 
 def test_closing_the_tie_connects_the_site():

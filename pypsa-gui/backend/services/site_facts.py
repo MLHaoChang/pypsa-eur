@@ -159,8 +159,9 @@ class GridFact:
     (the connection is marked, and nothing can flow through it), ``UNDECIDED``, or None with the ``reason``. ``links``
     are the links between the site and its grid.
 
-    ``imports`` is whether the site can take power from its grid: ``CONNECTED``, ``UNDECIDED``, ``ABSENT``, or None
-    with the ``reason``. ``EXPORT`` does not say it: a site may only deliver.
+    ``imports`` and ``exports`` are whether the site can take power from its grid, and deliver to it: ``CONNECTED``,
+    ``UNDECIDED``, ``ABSENT``, or None with the ``reason``. ``state`` does not say either: an ``EXPORT`` site may only
+    deliver, and a ``CONNECTED`` one may have an export link that the solve may still build.
 
     Both are about what the network allows, not about what a finished solve built: a connection that the solve left at
     0 MW stays ``UNDECIDED``."""
@@ -169,6 +170,7 @@ class GridFact:
     links: tuple[str, ...] = ()
     reason: str | None = None
     imports: str | None = None
+    exports: str | None = None
 
 
 @dataclass(frozen=True)
@@ -339,16 +341,14 @@ def _grid(
             side_of.append(ABSENT if can is False or size == ABSENT else can and size)
         if size != ABSENT and None in (along, back):
             unknown = f"the availability or the efficiency of {x} is not a number"
-    imports, exports = _best(into), _best(out)
+    imports, exports = sides = _best(into), _best(out)
     if exports == CONNECTED:
-        return GridFact(EXPORT, links, None if imports else unknown, imports)
-    if None in (imports, exports):
-        return GridFact(None, links, unknown, imports)
+        return GridFact(EXPORT, links, None if imports else unknown, *sides)
+    if None in sides:
+        return GridFact(None, links, unknown, *sides)
     if imports == CONNECTED:
-        return GridFact(CONNECTED, links, None, imports)
-    return GridFact(
-        UNDECIDED if UNDECIDED in (imports, exports) else ABSENT, links, None, imports
-    )
+        return GridFact(CONNECTED, links, None, *sides)
+    return GridFact(UNDECIDED if UNDECIDED in sides else ABSENT, links, None, *sides)
 
 
 def _best(states: list[str | None]) -> str | None:
