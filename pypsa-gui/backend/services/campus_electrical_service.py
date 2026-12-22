@@ -725,6 +725,13 @@ def _scan_note(note: str) -> str:
     return note[:1].upper() + note[1:]
 
 
+def _no_repeat(row: dict) -> dict:
+    """A resonance row without the note that no normal case was given: the scan's own notes say it once."""
+    if isinstance(row.get("note"), str) and hs.NO_NORMAL in row["note"]:
+        row["note"] = "; ".join(x for x in row["note"].split("; ") if x != hs.NO_NORMAL) or None
+    return row
+
+
 def _harmonic_scan_results(run: Path) -> dict | None:
     """The scan for ``get_state``: ``{error}`` when it could not run, else its
     meta with the resonance rows and the envelope (h, |Z| max, X min and max);
@@ -738,7 +745,7 @@ def _harmonic_scan_results(run: Path) -> dict | None:
     env = pd.read_csv(run / cs.HARMONIC_ENVELOPE_CSV)
     meta = json.loads(meta.read_text())
     return {**meta, "notes": [_scan_note(n) for n in meta.get("notes") or []],
-            "resonance": _read_csv(run / cs.HARMONIC_RESONANCE_CSV) or [],
+            "resonance": [_no_repeat(r) for r in _read_csv(run / cs.HARMONIC_RESONANCE_CSV) or []],
             "envelope": _records(env[["h", "z_max_ohm", "x_min_ohm", "x_max_ohm"]])}
 
 
@@ -1139,15 +1146,33 @@ def _ibr_q_curve_not_computed(run: Path) -> bool:
     return "q_capability_unit" in code
 
 
+def _split_says(as_is: str, with_measures: str, second: str) -> str:
+    """What a compliance row says of two links that may be one connection, for its two verdicts."""
+    words = {"fail": "the split of the flow over two links may be the only cause", "unknown": "not judged"}
+    a, b = words.get(as_is), words.get(with_measures)
+    if a == b:
+        return "Not judged: two links may be one connection." if as_is == "unknown" else f"{a[0].upper()}{a[1:]}."
+    return " ".join(f"{side}: {w}." for side, w in (("As is", a), (second, b)) if w)
+
+
 def _links_reason(run: Path, results: dict) -> dict:
-    """``results`` with the bare reason, for the app, on what is not judged because two links may be one
-    connection (``cs.UNSTATED``): ``not_judged`` on a compliance, sizing, investment or unresolved row,
-    ``open_links`` (the pairs) on the filter design. The tables keep their own sentences; a run without such
+    """``results`` with what the app shows where two links may be one connection (``cs.UNSTATED``):
+    ``links_reason``, the reason once, and on each compliance row that rests on them ``links_note``, the row's
+    own short sentence, and ``as_drawn``, its figures. ``not_judged`` is the bare reason on a compliance, sizing,
+    investment or unresolved row, ``open_links`` the pairs, on the filter design. The tables keep their full sentences; a run without such
     links is unchanged."""
     path = run / cs.CAMPUS_MANIFEST
     unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
     if not unstated:
         return results
+    results["links_reason"] = cs.unstated_reason(unstated)
+    for table, column, second in (("compliance", "detail", "With measures"),
+                                  ("compliance_invested", "detail_with_measures", "With the assets")):
+        for r in results.get(table) or []:
+            said = [str(r.get(c) or "") for c in ("detail", column)]
+            if any(x.startswith((cs.UNJUDGED_NOTE, cs.SPLIT_FAIL_NOTE)) for x in said):
+                r["links_note"] = _split_says(r["status_as_is"], r["status_with_measures"], second)
+                r["as_drawn"] = said[1].partition(cs.AS_DRAWN)[2]
     for table, column in (("compliance", "detail"), ("compliance_invested", "detail_with_measures"),
                           ("transformers", "note"), ("investment", "reason"), ("unresolved", "reason")):
         for r in results.get(table) or []:

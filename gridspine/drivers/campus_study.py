@@ -234,10 +234,14 @@ SPLIT_CHECKS = ("transformer_loading", "cable_loading", "campus_voltage", "pcc_r
 #: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
 UNJUDGED_NOTE = "Not judged: "
 SPLIT_FAIL_NOTE = "The split of the flow over two links may be the only cause: "
+#: The same on compensation that is bought: as one connection the site can need more or less of it.
+SPLIT_SIZE_NOTE = "Sized for the flow over the links as drawn; the size can go up or down once this is stated: "
 #: The same on a row of a screen that reads impedances and fault levels: a clear that does not count, and the rest.
 SCREEN_UNJUDGED_NOTE = "Not judged: links that may be one connection count as two"
 SCREEN_SPLIT_NOTE = "Links that may be one connection count as two here, which may be the only cause"
-SPLIT_FAULT_NOTE = "links that may be one connection count as two here, the higher fault level"
+SPLIT_FAULT_NOTE = "Links that may be one connection count as two here, which gives the higher fault level."
+#: Between the reason and a row's own figures.
+AS_DRAWN = " As drawn: "
 METRICS_CSV = "campus_metrics.csv"
 SELECTED_CSV = "campus_selected.csv"
 DEFAULT_K = 3
@@ -486,9 +490,9 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
                              if not (" MVA recommended" in x and set(x.split(": ")[0].split("+")) & set(unstated))
                              and not (judged[i] and x.startswith("passes ")))
             if not judged[i]:
-                out.at[i, detail] = f"{said}; {SPLIT_FAULT_NOTE}" if said else SPLIT_FAULT_NOTE
+                out.at[i, detail] = f"{said}. {SPLIT_FAULT_NOTE}" if said else SPLIT_FAULT_NOTE
             elif was & {"pass", "fail"}:
-                out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why}" + (f" As drawn: {said}" if said else "")
+                out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why}" + (f"{AS_DRAWN}{said}" if said else "")
     out.loc[judged, both] = out.loc[judged, both].replace("pass", "unknown")
     return out
 
@@ -506,7 +510,7 @@ def _reactive_not_judged(run_dir, out: dict) -> None:
     if idle.any():
         table.loc[idle, ["status", "reason"]] = ["unresolved", f"{UNJUDGED_NOTE}{why}"]
         out["unresolved"] = [*out["unresolved"], {"need": "reactive", "reason": f"{UNJUDGED_NOTE}{why}"}]
-    table.loc[bought, "reason"] = [_join_note(f"{SPLIT_FAIL_NOTE}{why}", r) for r in table.loc[bought, "reason"]]
+    table.loc[bought, "reason"] = [_join_note(f"{SPLIT_SIZE_NOTE}{why}", r) for r in table.loc[bought, "reason"]]
 
 
 def _require(run_dir: Path, name: str) -> Path:

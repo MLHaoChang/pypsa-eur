@@ -2849,7 +2849,7 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     if open_:
         words = [*words, f"{open_} not judged: {why}"] if failures else [f"Not judged: {why}"]
     elif why and failures:
-        words.append(f"The split of the flow over two links may cause a fail: {why}")
+        words.append(f"The split of the flow over two links may be the only cause: {why}")
     if nc:
         words.append(f"{nc} load flow{'s' if nc != 1 else ''} did not solve, and each counts as a violation "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")

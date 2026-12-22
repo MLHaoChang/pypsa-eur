@@ -8,8 +8,10 @@ or leaves its row out.
 """
 
 import json
+from types import SimpleNamespace
 
 import pandas as pd
+import pypsa
 import pytest
 
 from services import campus_electrical_service as ce
@@ -23,6 +25,7 @@ from tests.test_campus_scan_and_grid_code_since_run import _publish
 from tests.test_grid_readiness_motor_start import _site
 
 LINKS = "“grid_export” and “grid_import”"
+RUN = SimpleNamespace(name="Base", network=pypsa.Network())
 
 
 def _study(project, texts=None):
@@ -121,7 +124,8 @@ def test_the_equipment_schedule_sizes_and_prices_no_possible_half(open_run):
     comp = [r for r in schedule["rows"] if r["kind"] == "reactive"]
     assert comp and "none needed" not in str(comp)
     for r in comp:
-        assert LINKS in r["governing"] and ((r["rating"] or 0) > 0 or (r["flag"], r["quantity"]) == ("not_judged", None))
+        assert LINKS in r["governing"] and ((r["rating"] or 0) > 0 or (r["flag"], r["quantity"], r["capex_eur"], r["source"]) == (
+            "not_judged", None, None, "not sized"))
 
 
 def test_the_equipment_schedule_of_a_stated_connection_is_sized(hub):  # noqa: F811
@@ -138,8 +142,9 @@ def test_the_workbook_keeps_the_rows_and_counts_no_pass(open_run):
     rows = state["compliance"]
     held = [r for r in rows if r["status_as_is"] == "unknown"]
     assert held and V._count(rows, "status_as_is", "pass") == sum(r["status_as_is"] == "pass" for r in rows)
-    keys = {k.label: k.by for k in V._grid_code(None, project).keys}
+    keys = {k.label: k.by for k in V._grid_code(RUN, project).keys}
     unknown = sum(r["status_with_measures"] == "unknown" for r in state["compliance_invested"])
+    assert "the electrical costs leave out" in str(V._electrical_design(RUN, project).notes)
     assert unknown and keys["Checks unknown with the assets (AC re-solved)"] == {V.HORIZON: unknown}
     assert len(V._records("PCC compliance", "", rows).frame) == len(rows)
 

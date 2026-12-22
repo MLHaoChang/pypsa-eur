@@ -81,7 +81,7 @@ describe('CampusHarmonicFilterBlock', () => {
       open_links: [['a', 'b'], ['c', 'd']],
     })} />)
     expect(screen.getByTestId('filter-line').textContent).toBe('Not judged: the project does not say whether the links “a” and “b”, '
-      + 'or “c” and “d” are one connection, so no filter is designed. State it on the links, then run the study again.')
+      + 'or “c” and “d” are one connection, so no filter is designed. State it on the links, then select “Draft again” under Campus file and run the study again.')
   })
 
   it('says out of date or not checked in words, never "stale" or a raw reason', () => {

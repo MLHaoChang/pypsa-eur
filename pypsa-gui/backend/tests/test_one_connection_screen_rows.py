@@ -126,3 +126,12 @@ def test_the_stage_records_the_open_question(tmp_path, monkeypatch):
     monkeypatch.setattr(ce.cs, "ssti_screens_campus", lambda *a: out)
     ce._ssti_screens(tmp_path, "generic_assumed", ())
     assert json.loads((tmp_path / ce.SSTI_SCREENS_META).read_text())["unstated_connections"] == SAID["unstated_connections"]
+
+
+def test_a_resonance_row_does_not_repeat_that_no_normal_case_was_given():
+    from gridspine.static.harmonic_scan import NO_NORMAL
+
+    said = ce.cs.SCREEN_UNJUDGED_NOTE
+    assert ce._no_repeat({"note": f"{said}; {NO_NORMAL}"}) == {"note": said}
+    assert ce._no_repeat({"note": NO_NORMAL}) == {"note": None}
+    assert [ce._no_repeat({"note": x}) for x in ("other", None)] == [{"note": "other"}, {"note": None}]

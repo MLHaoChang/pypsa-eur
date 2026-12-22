@@ -21,7 +21,7 @@ const NOT_EVALUATED_WORDS: ReadonlyArray<[RegExp, string]> = [
 export function openConnectionLine(pairs: readonly [string, string][] | undefined): string | null {
   if (!pairs?.length) return null
   const names = pairs.map(([a, b]) => `“${a}” and “${b}”`).join(', or ')
-  return `Not judged: the project does not say whether the links ${names} are one connection, so no filter is designed. State it on the links, then run the study again.`
+  return `Not judged: the project does not say whether the links ${names} are one connection, so no filter is designed. State it on the links, then select “Draft again” under Campus file and run the study again.`
 }
 
 export function notEvaluatedWords(note: string | null | undefined): string {

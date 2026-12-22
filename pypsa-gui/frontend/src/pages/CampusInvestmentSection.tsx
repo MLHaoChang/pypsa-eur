@@ -311,7 +311,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         <CostTable cost={cost} hub={hub} />
         <p className="text-[11px] text-muted mt-2">
           Reported alongside the hub's cost; the hub's optimisation is unchanged. Unresolved needs are priced but
-          not summed.
+          not summed.{open.length > 0 && ` Without ${open.length === 1 ? 'the need that is' : `the ${open.length} needs that are`} not judged.`}
         </p>
         {hub == null && (
           <p className="text-[11.5px] text-warn mt-1">

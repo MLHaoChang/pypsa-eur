@@ -134,10 +134,10 @@ export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** The Rating cell's words when there is no figure. */
 export function missingRating(r: EquipmentScheduleRow): string {
-  if (r.source === 'not sized') return 'Not sized yet'
   const flags = flagsOf(r)
-  if (flags.includes('beyond_ladder') || flags.includes('no_library_cable')) return 'None large enough'
   if (flags.includes('not_judged')) return 'Not judged'
+  if (r.source === 'not sized') return 'Not sized yet'
+  if (flags.includes('beyond_ladder') || flags.includes('no_library_cable')) return 'None large enough'
   return flags.includes('not_rated') ? 'Not rated' : 'Not evaluated'
 }
 

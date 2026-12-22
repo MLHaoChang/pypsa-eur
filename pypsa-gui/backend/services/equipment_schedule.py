@@ -795,11 +795,12 @@ def _not_judged(run: Path, rows: list) -> list:
         if r["kind"] == "reactive" and r["rating"] is not None:
             why = cs.unstated_reason(unstated)
             if r["rating"] > 0:
-                r["governing"] += f"; {cs.SPLIT_FAIL_NOTE}{why}"
+                r["governing"] += f". {cs.SPLIT_SIZE_NOTE}{why}"
             else:
                 r.update(
                     rating=None,
                     quantity=None,
+                    source="not sized",
                     flag="not_judged",
                     governing=f"{cs.UNJUDGED_NOTE}{why}",
                 )
@@ -808,6 +809,7 @@ def _not_judged(run: Path, rows: list) -> list:
                 rating=None,
                 library_id=None,
                 capex_eur=None,
+                source="not sized",
                 flag="not_judged",
                 governing=f"{cs.UNJUDGED_NOTE}{cs.unstated_reason(pair)}",
             )

@@ -17,6 +17,7 @@ from gridspine.drivers.campus_study import (
     INVESTMENT_CSV,
     SIZING_TRAFO_CSV,
     SPLIT_FAIL_NOTE,
+    SPLIT_SIZE_NOTE,
     UNJUDGED_NOTE,
     _reactive_not_judged,
     invest_campus,
@@ -138,11 +139,12 @@ def test_two_cables_that_carry_the_flow_as_halves_are_an_open_need(tmp_path, met
     assert set(rows["status"]) == {"unresolved"} and len(rows) == 2 and rows["capex_eur"].sum() == 0
 
 
+@pytest.mark.parametrize("method", METHODS)
 @pytest.mark.parametrize(("texts", "status"), [(None, "unresolved"), (("a", "b"), "not_needed")])
-def test_compensation_is_not_called_unneeded_on_two_halves(tmp_path, texts, status):
+def test_compensation_is_not_called_unneeded_on_two_halves(tmp_path, texts, status, method):
     n, spec = site(texts)
     out = run(tmp_path, n, spec=spec)
-    result = invest_campus(out)
+    result = invest_campus(out, method=method)
     table = pd.read_csv(out / INVESTMENT_CSV).set_index("need")
     assert table.loc["reactive", "status"] == status
     said = [u["reason"] for u in result["unresolved"] if u["need"] == "reactive"]
@@ -155,7 +157,7 @@ def test_compensation_that_is_bought_on_two_halves_says_what_may_cause_it(tmp_pa
     table = pd.DataFrame({"need": ["reactive", "switchgear POI"], "status": "chosen", "reason": ["", ""], "capex_eur": 1.0})
     result = {"investment": table, "unresolved": []}
     _reactive_not_judged(out, result)
-    assert table["reason"][0].startswith(f"{SPLIT_FAIL_NOTE}{REASON}") and table["reason"][1] == ""
+    assert table["reason"][0].startswith(f"{SPLIT_SIZE_NOTE}{REASON}") and table["reason"][1] == ""
     assert set(table["status"]) == {"chosen"} and result["unresolved"] == []
 
 

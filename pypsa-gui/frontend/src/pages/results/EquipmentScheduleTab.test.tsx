@@ -158,7 +158,7 @@ describe('the flag word map', () => {
   })
 
   it('a possible half of one connection has no rating, and says so', () => {
-    expect(ratingText(row({ rating: null, flag: 'not_judged' }))).toBe('Not judged')
+    expect(ratingText(row({ rating: null, flag: 'not_judged', source: 'not sized' }))).toBe('Not judged')
   })
 
   it('several flags joined by "; " show one chip each, most severe first', () => {

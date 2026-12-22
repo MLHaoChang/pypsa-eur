@@ -330,6 +330,10 @@ def _electrical_design(run, project) -> ViewData | None:
             by[HORIZON] = (_sum_or_none(per.values())
                            if unit == "EUR" and whole else None)
             d.keys.append(Key(label, unit, by if _periods(n) else {HORIZON: by[HORIZON]}))
+        open_ = [u["need"] for u in res.get("unresolved") or [] if u.get("not_judged")]
+        if open_:
+            d.notes.append(f"{run.name}: the electrical costs leave out {', '.join(open_)}: not judged, because two "
+                           "links may be one connection.")
     elif res.get("investment") is None:
         d.notes.append(f"{run.name}: the last run did not invest; no costs.")
     d.keys.append(Key("Unresolved needs", "count",

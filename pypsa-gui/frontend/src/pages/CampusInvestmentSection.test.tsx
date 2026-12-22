@@ -256,6 +256,7 @@ describe('investment: unresolved needs and history', () => {
     expect(box.textContent).toBe('2 needs are not judged: nothing is bought and no price is given'
       + 'cable A, cable B: The project does not say whether the links “a” and “b” are one connection.')
     expect(screen.queryByTestId('unresolved')).toBeNull()
+    expect(document.body.textContent).toContain('Without the 2 needs that are not judged.')
     const line = screen.getByTestId('invest-cable A')
     expect(line.textContent).toMatch(/——no\s*not judged$/)
     expect(line.className).not.toMatch(/danger/)

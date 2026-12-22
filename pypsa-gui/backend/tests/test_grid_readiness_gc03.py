@@ -220,7 +220,7 @@ def test_a_fail_stays_a_fail_beside_cases_that_were_not_judged(tmp_path):
     _planning(tmp_path, verdict="fail", failures=4, not_judged=0, unstated=UNSTATED)
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "fail" and row["project_value"] == 4
-    assert row["note"].endswith(f"4 fail. The split of the flow over two links may cause a fail: {WHY}")
+    assert row["note"].endswith(f"4 fail. The split of the flow over two links may be the only cause: {WHY}")
 
 
 @pytest.mark.parametrize(
