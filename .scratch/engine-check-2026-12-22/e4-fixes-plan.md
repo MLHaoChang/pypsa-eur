@@ -72,6 +72,25 @@ Gatekeeper: GK A2 (8), session_01G7qCumaEVRe3V5FvdKS6A8. UX: UX (64), session_01
 
 Not E4-03 and no engine fault: its steps are 1 h. The figures are totals over the horizon (`time_basis: hours_per_horizon`), and the one-period build stands for 18 years. 293 h / 18 = 16.3 h/yr, against 17.5 expected (`repro/e4/concentrator_one_period.py`).
 
+### Done after the first review round (all in the last commit)
+
+- mp-code-review ran on 9667e049. Fixed: a study with any Link is no longer spared (an import without outage data was summed in 32 bit by the two-area engine too); a study is spared only while the open network's fingerprint is the study's (`study_state._inputs_moved`; without a fingerprint it is marked); a long last segment after equal gaps; the empty and full tolerance is each store's own; the period split is reused; the LOLE row says "Out of date", not "Stale"; the provenance graph decides inside its one read.
+- Kept, with reasons for the PR body: the edited and corrected marks stay two values (UX asked for two causes); the `step_h` keyword is passed only when set because a test stand-in lacks it; the engine writes the step note's sentences, in UX's words; the review's "repair shorter than a step" sentence is UX's A3.
+- To judge: `provenance_graph.eh_study.read` holds the mutation lock, so the fingerprint reads "write in flight" there and the network alone decides.
+- One-snapshot blocks run as 1 h steps whatever their weight; the difference is named.
+- F8 stays partial: saved report documents, workbook files, decision studies, run evidence and snapshots beyond the same pickle were not checked. Say so in the PR.
+
+Passed on this code: test_adequacy_mc_step_and_rounding, test_reliability_engine_revision, test_provenance_graph_eh_study, test_eh_study_edited_since (without a time limit). On the commit before the last: test_energy_hub_certify, the two loops' new step-note tests. The changed vitest files and tsc finished on the first commit of this session.
+
+### To do
+
+1. GK A2 (8)'s answer on following the dispatch inside a step (asked twice on 22 December, second message replaces the first). It has not come.
+2. `scripts/coord/affected-tests.py --jobs 3` from a separate worktree on the final code (424 files, well over an hour); `test_lc40b_reader_stale` is among them. The 24 files that finished on the older code of this session all passed. `affected-tests.txt` in this branch is still the old one.
+3. `mutants.py` on `mc.py` (153 mutants, about 40 s each), `mc_zonal.py`, `engine_revision.py`, `study_state.py`, on the final code. Survivors so far, on older code: `mc.py` `if not n_sn` (step_clock) and `engine_revision.py` `if n is None` (equivalent: an unreadable network also returns False).
+4. Shots: `shots/shoot.mjs` is written but timed out, no picture yet; find out where (it may be the loaded machine). Needed: MC panel and certification block with the step note, Expert study panel and Guided Results card (light and dark) with the correction.
+5. `scripts/coord/prepush.sh`, then PR 1 with the template; reviews by GK A2 (8), UX (64) and the second pass.
+6. Tell the site-types work about the concentrator (below); its author session is closed.
+
 ### Earlier findings that stay
 
 - The four 32-bit pins are rounding alone. With only the float32 accumulators back, all four pass on master's pins. `test_adequacy_rbd`, `test_adequacy_common_cause`, `test_adequacy_profiled_units`: values equal, dtype differs. `b5` golden: LOLE equal, per-draw EUE within 1.7e-5 MWh, trace sums within 6.1e-5. `repro/e4/pinned_cases_dump.py` writes the arrays.

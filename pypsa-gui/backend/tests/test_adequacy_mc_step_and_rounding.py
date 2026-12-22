@@ -408,6 +408,15 @@ def test_a_segmented_axis_follows_its_stores_weights():
     assert len(clock["notes"]) == 1 and "are up to 5 h long" in clock["notes"][0]
 
 
+def test_a_long_last_segment_after_equal_gaps():
+    t = pd.date_range("2030-01-01", periods=3, freq="3h")
+    assert _clock(t, np.array([3.0, 3.0, 18.0]))[0].tolist() == [3.0, 3.0, 18.0]
+
+
+def test_a_huge_store_does_not_empty_a_small_one():
+    assert _lost([3.0] * 4, 10.001, [(10.0, 40.0), (0.001, 1e12)])[0] == 8.0
+
+
 def test_each_period_has_its_own_steps():
     t = pd.date_range("2030-01-01", periods=4, freq="3h")
     h = pd.date_range("2040-01-01", periods=4, freq="h")

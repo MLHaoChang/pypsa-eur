@@ -319,7 +319,7 @@ class StudyRead:
     revision: int
     current: dict[str, Any] = field(default_factory=dict)
     rows: tuple = ()
-    ctx: Any = None  # the context read, for `corrected_since`
+    corrected: bool = False  # `study_state.corrected_since`
 
 
 def _first_error(exc) -> str:
@@ -516,9 +516,12 @@ def read(ctx=None) -> StudyRead:
         record = normalise(state.get("eh_study"))
         revision = runs._revision(ctx)
         if lock is not None and not got:
-            return StudyRead(record, True, revision, ctx=ctx)
+            return StudyRead(record, True, revision)
         current, rows = _current(ctx, state, record)
-        return StudyRead(record, False, revision, current, rows, ctx)
+        from services import study_state
+
+        corrected = study_state.corrected_since(record.raw, ctx=ctx)
+        return StudyRead(record, False, revision, current, rows, corrected)
     finally:
         if got:
             lock.release()
@@ -626,18 +629,17 @@ def study_graph(r: StudyRead) -> StudyGraph:
         b.edge(Edge("derived_from", figure_id(figure), LOLE_CI))
     b.edge(Edge("derived_from", LOLE_CI, RESULTS))
 
-    edited, corrected = None, False
+    edited = None
     if blocked is None:
         from services import study_state
 
         edited = study_state.edited_since(rec.raw, revision=r.revision)
-        corrected = study_state.corrected_since(rec.raw, ctx=r.ctx)
     runs.add_study(
         b,
         rec.status == "done",
         edited,
         Unrecorded(blocked or "the study recorded no network revision"),
-        corrected,
+        blocked is None and r.corrected,
     )
     info[RESULTS] = {
         "label": "study results",

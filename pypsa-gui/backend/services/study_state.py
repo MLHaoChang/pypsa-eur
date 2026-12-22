@@ -198,7 +198,26 @@ def corrected_since(record, *, ctx=None) -> bool:
             ctx = PyPSAService.get_active_context()
         except Exception:  # noqa: BLE001  no project proves nothing
             ctx = None
-    return outdated(record, getattr(ctx, "network", None))
+    n = getattr(ctx, "network", None)
+    if not outdated(record, n):
+        return n is not None and outdated(record) and _inputs_moved(record, ctx)
+    return True
+
+
+def _inputs_moved(record, ctx) -> bool:
+    """Whether the open network is not provably the one the study read, so it
+    proves nothing about it: the report's input digest is missing or differs.
+    While a write is in flight the last network speaks (as every polled read)."""
+    from services.provenance_graph import runs
+    from services.study_chain import _quiet
+
+    stamp = (record.get("report") or {}).get("input_stamp")
+    digest = stamp.get("digest") if isinstance(stamp, dict) else None
+    if not digest:
+        return True
+    settled, current = runs.settled_input_fingerprint(
+        ctx, lambda: _quiet(ctx), recorded=digest)
+    return settled and current != digest
 
 
 def corrected_since_field(record, *, ctx=None) -> dict:

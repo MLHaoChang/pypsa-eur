@@ -46,8 +46,8 @@ energy are weighted in the sums exactly as the COPT weights them, while MTTR,
 sojourns and SoC evolve in MODELLED hours. A 52×-weighted representative week
 is one week of chronology standing for 52, not a stretched year. How many
 hours one step lasts is read from the time index (``step_clock``, E4-03) and
-carried as ``MCInputs.step_h``. On an axis of whole hours a short hour counts
-whole; on any other the dispatch is followed inside the step, and only the
+carried as ``MCInputs.step_h``. When every step is one hour, a short hour counts
+whole; otherwise the dispatch is followed inside the step, and only the
 time without supply counts (``_follow_step``).
 """
 from __future__ import annotations
@@ -436,7 +436,7 @@ def step_clock(snapshots, stores_weights, blocks) -> tuple:
     before it lasts the usual length, unless its ``stores`` weight (the LP's
     storage clock) equals the gap: then the axis is segmented and the step is
     that long. The last step of a block lasts the usual length, or its
-    ``stores`` weight when the block has steps of its own lengths. Without a
+    ``stores`` weight when every other weight of the block is its gap. Without a
     readable time index every step is one hour. ``step_h`` is None when every
     step is one hour.
 
@@ -461,7 +461,7 @@ def step_clock(snapshots, stores_weights, blocks) -> tuple:
             usual = float(lengths[np.argmax(counts)])
             own = np.isclose(gap, w[start:end - 1], rtol=1e-9)
             step[start:end - 1] = np.where((gap > usual) & ~own, usual, gap)
-            segmented = lengths.size > 1 and bool(own.all()) and w[end - 1] > 0
+            segmented = bool(own.all()) and w[end - 1] > 0
             step[end - 1] = w[end - 1] if segmented else usual
     hourly = bool(np.all(step == 1.0))
     differs = not np.allclose(step, w, rtol=1e-9)
@@ -1201,7 +1201,7 @@ def _fullest_first(need, soc, p_nom, e_nom, eff_store, eff_dispatch) -> tuple:
     each up to its own power: the limit of ``_dispatch`` for ever shorter
     steps."""
     eff_s, eff_d = eff_store[:, None], eff_dispatch[:, None]
-    tol = _level_tol(e_nom)
+    tol = _empty_tol(e_nom)
     out = need > 0.0
     # One rule for both: ``rank`` falls while a store works; the highest first.
     rank = np.where(out, soc, -soc)
@@ -1214,7 +1214,8 @@ def _fullest_first(need, soc, p_nom, e_nom, eff_store, eff_dispatch) -> tuple:
         if not open_.any():
             break
         ranks = np.where(open_, rank, -np.inf)
-        level = open_ & (ranks >= ranks.max(axis=0) - tol)
+        top = ranks.max(axis=0)
+        level = open_ & (ranks >= top - LEVEL_TOL * np.maximum(np.abs(top), 1.0))
         open_ = open_ & ~level
         while level.any():  # level by level: who is at full power, who shares
             weight = np.where(level, share, 0.0)
@@ -1232,15 +1233,19 @@ def _fullest_first(need, soc, p_nom, e_nom, eff_store, eff_dispatch) -> tuple:
             np.where(out, -give / eff_d, give * eff_s))
 
 
-def _level_tol(e_nom) -> float:
-    """MWh within which two stores are level, or one is empty or full."""
-    return 1e-9 * max(1.0, float(np.max(e_nom, initial=0.0)))
+#: Two stores are level within this share of their energy (at least 1 MWh of it).
+LEVEL_TOL = 1e-9
+
+
+def _empty_tol(e_nom) -> np.ndarray:
+    """``(S, 1)`` MWh within which each store is empty or full: its own size
+    decides, so a huge store beside it does not empty a small one."""
+    return 1e-9 * np.maximum(e_nom, 1.0)[:, None]
 
 
 def _next_change(soc, slope, e_nom) -> np.ndarray:
     """``(draws,)``: hours until a store runs empty or full or two of them
     reach one level, at which ``_fullest_first``'s answer changes."""
-    tol = _level_tol(e_nom)
     room = np.where(slope < 0.0, soc, e_nom[:, None] - soc)
     until = np.divide(room, np.abs(slope), out=np.full(soc.shape, np.inf),
                       where=slope != 0.0).min(axis=0, initial=np.inf)
@@ -1248,7 +1253,10 @@ def _next_change(soc, slope, e_nom) -> np.ndarray:
         for j in range(i):
             gap = soc[i] - soc[j]
             closing = slope[j] - slope[i]
-            meet = (np.abs(gap) > tol) & (gap * closing > 0.0)
+            # Half of LEVEL_TOL: a pair passed over here is level for
+            # ``_fullest_first``, so none can cross unseen.
+            near = 0.5 * LEVEL_TOL * np.maximum(np.minimum(soc[i], soc[j]), 1.0)
+            meet = (np.abs(gap) > near) & (gap * closing > 0.0)
             until = np.minimum(until, np.divide(
                 gap, closing, out=np.full(gap.shape, np.inf), where=meet))
     return until
@@ -1494,7 +1502,7 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     any_series = any(getattr(s, "capacity_series", None) is not None
                      for s in all_stores)
 
-    # E4-03: on a whole-hour axis a short step counts whole; on any other only
+    # E4-03: with steps of one hour a short step counts whole; otherwise only
     # its time without supply does (GK A2).
     by_time = inputs.step_h is not None
 

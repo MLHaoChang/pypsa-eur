@@ -69,10 +69,12 @@ def test_a_solved_size_that_differs_marks_it():
     assert R.outdated(_record(), n) is True
 
 
-def test_a_link_with_outage_data_marks_it():
+@pytest.mark.parametrize("rate", [0.01, float("nan")])
+def test_a_link_marks_it_with_outage_data_or_without(rate):
+    # Without, the two-area engine still summed its import in 32 bit.
     n = _net()
     n.add("Link", "imp", bus0="c", bus1="b", p_nom=100.0, carrier="x",
-          outage_rate_value=0.01, outage_rate_basis="FOR", mttr_hours=5.0)  # fmt: skip
+          outage_rate_value=rate, outage_rate_basis="FOR", mttr_hours=5.0)  # fmt: skip
     assert R.outdated(_record(), n) is True
 
 
@@ -124,8 +126,34 @@ def open_project(monkeypatch):
 FIELD = {"corrected_since_study": True, "corrected_since_text": R.CORRECTED_TEXT}
 
 
+STAMPED = {"mc_lole_h": 1.0, "input_stamp": {"digest": "d"}}
+
+
+@pytest.fixture(autouse=True)
+def fingerprint(monkeypatch):
+    """What the open project's inputs read as: ``(settled, digest)``."""
+    from services.provenance_graph import runs
+
+    now = {"is": (True, "d")}
+    monkeypatch.setattr(
+        runs, "settled_input_fingerprint", lambda *_a, **_k: now["is"]
+    )
+    return now
+
+
+def test_only_the_network_the_study_read_can_spare_it(open_project, fingerprint):
+    open_project.network = _net()
+    rec = _record(report=STAMPED)
+    assert study_state.corrected_since(rec) is False
+    fingerprint["is"] = (True, "other")  # edited since: it proves nothing
+    assert study_state.corrected_since(rec) is True
+    fingerprint["is"] = (False, None)  # a write in flight: no mark on a guess
+    assert study_state.corrected_since(rec) is False
+    assert study_state.corrected_since(_record()) is True  # no fingerprint
+
+
 def test_a_correction_is_not_an_edit(open_project):
-    rec = _record()
+    rec = _record(report=STAMPED)
     assert study_state.edited_since(rec) is False
     assert study_state.corrected_since(rec) is True
     assert study_state.corrected_since_field(rec) == FIELD
@@ -193,7 +221,7 @@ def test_the_scorecard_row_names_the_cause():
         return G._lole_row(inp)
 
     row = note(study_edited=True, study_corrected=True)
-    assert row["verdict"] == "unknown" and R.CORRECTED_TEXT in row["note"]
+    assert row["verdict"] == "unknown" and R.CORRECTED_TEXT[1:] in row["note"]
     assert "edited" in note(study_edited=True, study_corrected=False)["note"]
 
 
@@ -217,6 +245,10 @@ def test_every_surface_says_the_same_sentence():
     root = pathlib.Path(__file__).parents[2]
     ts = (root / "frontend/src/utils/correctedStudy.ts").read_text(encoding="utf-8")
     assert f"const CAUSE = '{R.CORRECTED_TEXT}'" in ts
+    # The card and the greeting run on after "after".
+    said = R.CORRECTED_TEXT.split(" the study ran")[0]
+    for name in ("CORRECTED_BANNER_TEXT", "CORRECTED_GREETING"):
+        assert f"export const {name} =\n  '{said} " in ts
     cause = R.CORRECTED_TEXT[1:]
     assert W.CORRECTED_FRONT_TEXT == f"Out of date: a{cause} Run the study again to refresh."
 
