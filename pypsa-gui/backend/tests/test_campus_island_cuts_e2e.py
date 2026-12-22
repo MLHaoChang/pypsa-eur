@@ -114,7 +114,7 @@ def test_one_trial_with_the_refresh_fixes_everything_a_cut_can_fix(hub):
     left = cic.get_cuts(hub)["proposed"]
     assert {(r["hour"], r["event"]) for r in left} == {(0, "E3")}    # only the trip no cut can fix
     assert not any(r["applicable"] for r in left)
-    assert trial["verdict"] == "fails at 1 hour"
+    assert trial["verdict"] == "fails at 1 hour. No cut can fix: unit trip (E3) at hour 0 of 2030"
 
 
 def test_without_the_refresh_the_loop_does_not_get_there(hub, monkeypatch):
