@@ -11,7 +11,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from services.results.cfe_converters import _electricity_per_unit
+from services.results.cfe_converters import _electricity_per_unit, _storage_cost
 from services.results.cfe_score import _names, compute_cfe_score
 from services.solver import cfe_constraint as CC
 from services.solver_service import SolverConfig
@@ -427,6 +427,22 @@ def test_an_efficiency_that_is_no_number_leaves_the_share_open_and_refuses_the_t
     assert refused.value.code == CC.LOAD_UNKNOWN
     _dispatch(n, gen={"pv": 5.0}, links={"electrolyser": 1.0}, loads={"mill": 1.0})
     assert _score(n)["score"] is None
+
+
+def test_a_lossy_feeder_is_no_converter():
+    n = _site(1)
+    n.add("Bus", "hall", carrier="AC")
+    n.add("Link", "feeder", bus0="site", bus1="hall", efficiency=0.9, p_nom=20.0)
+    n.add("Load", "mill", bus="hall", p_set=9.0)
+    _dispatch(n, gen={"pv": 10.0}, links={"feeder": 10.0}, loads={"mill": 9.0})
+    got = _score(n)
+    assert got["load_mwh"] == pytest.approx(9.0) and got["words"] == []
+
+
+def test_a_storage_unit_that_never_gives_back_leaves_the_way_back_alone():
+    n = _site(1)
+    n.add("StorageUnit", "sink", bus="h2", efficiency_dispatch=0.0, p_nom=1.0)
+    assert _storage_cost(n) == {}
 
 
 def test_an_inactive_converter_is_not_one():
