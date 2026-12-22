@@ -153,6 +153,11 @@ ROWS_MISSING = (
     "The study's own failure modes are not stored with it, so only the generator outages are "
     "screened here. Run the study again to list the link outages too."
 )
+#: A finished study whose solve is not in memory, as after reopening the project (template-e2e 71).
+NOT_LOADED = (
+    "The last study's own solve is not loaded, so units it sized may be missing from these figures. "
+    "Run the study again to include them."
+)
 #: What the current rows leave out when the last contingency sweep measured another solve (below).
 SWEEP_SET_ASIDE = (
     "The last check of equipment failures (the contingency sweep) was run on an earlier state of this "
@@ -305,10 +310,14 @@ def left_out(ctx: Any) -> dict | None:
     """``{"state", "units", "text"[, "short_text"]}`` of the units only an out-of-date study sized: the live network
     holds them at no size, so the FMECA and the COPT leave them out. ``state`` is `withheld_state`'s
     word. ``text`` names every unit; ``short_text``, with more than five, is the sentence a screen opens
-    with. None when the study is current, the live network has a solve of its own, or it left none."""
+    with. None when the study is current, the live network has a solve of its own, or it left none.
+    A finished study whose solve is not loaded answers ``state`` "not_loaded" with no ``units``: which
+    ones it sized is not known, so the sentence says only that some may be missing."""
     from services.adequacy.copt import solved_capacity
     from services.dispatch_status import dispatch_status
 
+    if _not_loaded(ctx) and dispatch_status(ctx.network) == "none":
+        return {"state": "not_loaded", "units": [], "text": NOT_LOADED}
     state = withheld_state(ctx)
     if state is None or dispatch_status(ctx.network) != "none":
         return None
@@ -337,6 +346,26 @@ def left_out(ctx: Any) -> dict | None:
     if len(units) > _SHOWN_UNITS:
         out["short_text"] = left_out_text(state, units, shown=_SHOWN_UNITS)
     return out
+
+
+def _not_loaded(ctx: Any) -> bool:
+    """Whether a finished study kept a solve that is not in memory, and the live network holds a unit
+    at no size that the study could have sized."""
+    from services.adequacy.copt import solved_capacity
+
+    record = ctx.solver_state.get("eh_study") or {}
+    if (
+        record.get("status") != "done"
+        or record.get("solve_file") == "no_solve"
+        or isinstance(ctx.solver_state.get(KEY), dict)
+    ):
+        return False
+    for table, nom, _unit in _SIZED:
+        live = getattr(ctx.network, table)
+        for name in live.index[live[f"{nom}_extendable"].fillna(False).astype(bool)]:
+            if solved_capacity(_as_p_nom(live.loc[name], nom)) < _SHOWN_SIZE:
+                return True
+    return False
 
 
 def _as_p_nom(row: Any, nom: str) -> dict:

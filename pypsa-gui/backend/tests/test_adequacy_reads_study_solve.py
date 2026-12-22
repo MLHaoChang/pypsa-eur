@@ -196,6 +196,7 @@ def test_the_assurance_check_reads_the_run_the_copt_shows(
 
     def spy(n, cfg, **kw):
         seen["mw"] = float(n.generators.at[BUILT, "p_nom_opt"])
+        seen["cfg"] = cfg
         return real(n, cfg, **kw)
 
     monkeypatch.setattr(E, "build_copt_payload", spy)
@@ -204,6 +205,7 @@ def test_the_assurance_check_reads_the_run_the_copt_shows(
             after_study, "network"
         )  # 36.5 MW is off its whole-MW grid: refused, not dropped
     assert seen["mw"] == BUILT_MW
+    assert seen["cfg"] is after_study.solver_state[study_solve.KEY]["cfg"]
 
 
 def test_the_assurance_check_refuses_a_part_of_the_network(after_study):
@@ -490,6 +492,55 @@ def test_a_live_read_that_fails_keeps_its_own_error(after_study):
     with pytest.raises(ValueError, match="no fleet"):
         study_solve.read_pair(after_study, refusing)
     assert calls == ["live"]
+
+
+def test_a_study_read_that_fails_is_taken_again_only_when_the_study_moved(after_study):
+    calls = []
+
+    def refusing(pair, edit):
+        calls.append(pair.source)
+        if pair.source == "study":
+            if edit:
+                dirty_state.bump_revision(after_study)
+            raise ValueError("no fleet")
+        return pair.source
+
+    with pytest.raises(ValueError, match="no fleet"):
+        study_solve.read_pair(after_study, lambda pair: refusing(pair, edit=False))
+    assert calls == ["study"]
+    answer = study_solve.read_pair(after_study, lambda pair: refusing(pair, edit=True))
+    assert answer == "live" and calls == ["study", "study", "live"]
+
+
+# ── a study whose solve is not in memory, as after reopening the project ────
+
+
+def test_a_study_whose_solve_is_not_loaded_says_units_may_be_missing(
+    client, after_study
+):
+    after_study.solver_state.pop(study_solve.KEY)
+    after_study.solver_state.pop(EH_REPORT_STORE_KEY)  # so /fmea_modes serves live rows
+    line = {"state": "not_loaded", "units": [], "text": study_solve.NOT_LOADED}
+    for url in ("copt", "fmeca", "fmea_modes"):
+        assert _get(client, f"/api/results/{url}").json()["left_out"] == line, url
+    dirty_state.bump_revision(after_study)  # an edit does not make the units known
+    assert study_solve.left_out(after_study) == line
+
+
+@pytest.mark.parametrize("why", ["no solve kept", "own solve", "running", "all sized"])
+def test_nothing_is_said_when_no_unit_can_be_missing(after_study, template, why):
+    after_study.solver_state.pop(study_solve.KEY)
+    record = after_study.solver_state["eh_study"]
+    if why == "no solve kept":
+        record["solve_file"] = "no_solve"
+    elif why == "own solve":
+        after_study.network = _solved(template)
+    elif why == "running":
+        record["status"] = "running"
+    else:
+        for table, nom, _unit in study_solve._SIZED:
+            getattr(after_study.network, table)[f"{nom}_extendable"] = False
+    assert study_solve.left_out(after_study) is None
 
 
 def test_a_study_restarted_during_the_read_is_not_served(
@@ -966,3 +1017,17 @@ def test_a_real_study_reads_one_solve_everywhere(
         m["mode_id"]: m["delta_eue_mwh"] for m in tab if m["failure_class"] == "B"
     }
     assert theirs and mine == pytest.approx(theirs)
+
+    # Reopened from disk: the study's record is back, its solve is not (template-e2e 71). The figures
+    # are the live network's, without the genset, and say that units may be missing.
+    from tests.test_activate import _evict_from_registry, _save_project
+
+    _save_project(client, name)
+    _evict_from_registry(name)
+    r = client.post(f"/api/projects/{name}/activate")
+    assert r.status_code == 200, r.text
+    assert _get(client, "/api/results/eh_study").json()["status"] == "done"
+    for url, key in (("copt", "per_mode"), ("fmeca", "rows")):
+        body = _get(client, f"/api/results/{url}").json()
+        assert BUILT not in _names(body, key)
+        assert body["left_out"]["text"] == study_solve.NOT_LOADED

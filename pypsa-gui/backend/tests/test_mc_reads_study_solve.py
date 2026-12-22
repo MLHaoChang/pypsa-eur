@@ -127,6 +127,25 @@ def portfolio(monkeypatch):
     return seen
 
 
+def test_the_portfolio_population_is_the_studys(
+    client, after_study, portfolio, monkeypatch
+):
+    from services.adequacy import portfolio as P
+
+    after_study.solver_state[study_solve.KEY]["network"].generators.loc[
+        "rooftop_pv", ["p_nom", "p_nom_opt"]
+    ] = 9.0
+    real, seen = P.portfolio_population, []
+
+    def spy(n, inputs):
+        seen.append(float(n.generators.at["rooftop_pv", "p_nom"]))
+        return real(n, inputs)
+
+    monkeypatch.setattr(P, "portfolio_population", spy)
+    _run(client, after_study, elcc_portfolio=True)
+    assert seen == [9.0] and portfolio["population"]["members"]
+
+
 def test_the_margin_compared_is_the_same_solves(client, after_study, portfolio):
     from services.adequacy.portfolio import network_fingerprint
 
@@ -394,6 +413,24 @@ def test_every_candidate_offered_is_accepted_by_the_run(client, after_study):
         chunk = names[i : i + body["max_assets"]]
         rows = _run(client, after_study, elcc_assets=chunk)["result"]["elcc"]
         assert [{"kind": x["kind"], "name": x["name"]} for x in rows] == chunk
+
+
+def test_the_candidates_are_read_with_the_studys_config(
+    client, after_study, monkeypatch
+):
+    from services.adequacy import elcc
+
+    real, seen = elcc.elcc_candidates, []
+
+    def spy(n, **kw):
+        seen.append((n, kw["cfg"]))
+        return real(n, **kw)
+
+    monkeypatch.setattr(elcc, "elcc_candidates", spy)
+    held = after_study.solver_state[study_solve.KEY]
+    _get(client, CANDIDATES)
+    ((n, cfg),) = seen
+    assert n is held["network"] and cfg is held["cfg"]
 
 
 def test_after_an_edit_the_unit_is_not_offered(client, after_study):
