@@ -563,7 +563,10 @@ def test_the_step_note_names_every_fast_repair():
         "notes"
     ][1]
     assert "“u3”, “u4” and 2 more are" in note and "u5" not in note
+    # A unit that never fails has no repair to name.
+    never = types.SimpleNamespace(name="never", q=0.0, mttr_hours=1.0)
     single = dataclasses.replace(z.hub, clock=clock)
+    assert len(M.clock_field(single, [never])["clock"]["notes"]) == 1
     note = M.clock_field(single, many[:5])["clock"]["notes"][1]
     assert "“u3” and “u4” are" in note and "more" not in note
 
@@ -710,6 +713,31 @@ def test_a_connections_outages_last_the_repair_time_in_hours(step, source):
     starts = (down[:, 1:] & ~down[:, :-1]).sum()
     assert down.sum() * step / starts == pytest.approx(12.0, rel=0.03)
     assert down.mean() == pytest.approx(0.2, rel=0.03)
+
+
+@pytest.mark.parametrize("step", [0.25, 1.0, 3.0])
+def test_a_pockets_feeder_is_out_for_the_repair_time_in_hours(step):
+    k, draws = int(60_000 / step), 20
+    pocket = M.PocketSpec("P", (("f", 0.2, 12.0),), np.zeros(k))
+    _cap, run = M._PocketRun.sample(
+        (pocket,), (CoptUnit("u", 1.0, 0.0, mttr_hours=5.0),), k, draws, 7,
+        step_h=None if step == 1.0 else np.full(k, step),
+    )  # fmt: skip
+    (cut,) = run.cuts
+    down = np.asarray(cut, dtype=bool).reshape(k, draws).T
+    starts = (down[:, 1:] & ~down[:, :-1]).sum()
+    assert down.sum() * step / starts == pytest.approx(12.0, rel=0.03)
+    assert down.mean() == pytest.approx(0.2, rel=0.03)
+
+
+def test_two_very_large_stores_are_level_within_their_own_rounding():
+    # 1,000 TWh each, 0.1 MWh apart: level, so they share the load.
+    soc = np.array([[1e9], [1e9 * (1 - 1e-10)]])
+    one = np.ones(2)
+    _rest, slope = M._fullest_first(
+        np.array([10.0]), soc, np.full((2, 1), 10.0), np.full(2, 2e9), one, one
+    )
+    assert slope[:, 0] == pytest.approx([-5.0, -5.0])
 
 
 def test_the_hubs_own_outages_are_the_single_bus_engines():
