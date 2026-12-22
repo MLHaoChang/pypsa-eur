@@ -226,7 +226,8 @@ def build_fmea_modes_payload(
     from services import study_solve
     from services.adequacy.ram_inputs import maintenance_note, mw_note_field
 
-    set_aside = {"sweep_set_aside": study_solve.SWEEP_SET_ASIDE} if sweep_other_solve else {}
+    set_aside = ({"sweep_set_aside": study_solve.SOLVE_NOTES["fmea_sweep"]["other"]}
+                 if sweep_other_solve else {})
     if sweep_other_solve:
         sweep_record = None
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
