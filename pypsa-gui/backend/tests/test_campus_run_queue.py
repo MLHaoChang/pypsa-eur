@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 from db.models import Project, SolveJobRow, User
 from services import campus_electrical_service as ce
+from services import campus_follow
 from services import project_registry
 from services import solve_queue as sq
 
@@ -37,7 +38,9 @@ def _clean_queue():
 
 
 @pytest.fixture
-def hub(_auth_db, seeded_identity):
+def hub(_auth_db, seeded_identity, monkeypatch):
+    # The network here is a stand-in, not a file that can be judged; test_saved_solve_gates.py covers the check.
+    monkeypatch.setattr(ce, "checked_solve", lambda p, nc: None)
     _engine, session_local = _auth_db
     with session_local() as db:
         user = db.get(User, seeded_identity["user_id"])
@@ -46,12 +49,14 @@ def hub(_auth_db, seeded_identity):
         d = ce.campus_dir(project)
         (d / ce.CAMPUS_FILE).write_text("campus: {}\n")
         (project_registry.project_dir(project) / ce.NETWORK_FILE).write_bytes(b"nc")
+        # Nor is there a solve for the campus file to follow; test_campus_follow.py covers that.
+        monkeypatch.setattr(campus_follow, "plan", lambda p, nc: None)
         yield db, user, project
 
 
 def fake_run(seen, *, fail=None, gate=None):
     """A stand-in for ``ce.run``: walks the stages, records what it got."""
-    def run(project, settings, *, progress=None, should_stop=None):
+    def run(project, settings, *, progress=None, should_stop=None, may_write=None):
         seen.append((project, settings))
         for i, name in enumerate(ce.RUN_STAGES):
             if gate is not None and name == "size":
