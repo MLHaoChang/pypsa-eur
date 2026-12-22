@@ -467,6 +467,19 @@ def test_two_genuine_current_limits_are_found_together_or_one_after_the_other(lo
     assert IF.check_gate(res)["ok"]
 
 
+@pytest.mark.parametrize("w,last,now,share", [
+    (1.0, None, 5.0, 1.0),           # first round: the full step
+    (1.0, 6.0, -18.0, 0.25),         # overshot: the secant between the two errors
+    (0.25, 6.0, 5.0, 0.5),           # closing in from one side: a longer step, at most twice
+    (0.25, 6.0, 1.5, 1.0 / 3.0),     # ... or where the secant points
+    (0.8, 6.0, 5.0, 1.0),            # ... and never past the full step
+    (0.25, 5.0, 6.0, 0.25),          # drifting off: no longer step
+    (0.25, 5.0, 5.0, 0.25),
+])
+def test_the_share_of_the_q_step(w, last, now, share):
+    assert IF._damped(w, last, now) == pytest.approx(share, abs=1e-12)
+
+
 # ── verdicts and structure ─────────────────────────────────────────────────
 
 def test_a_voltage_outside_the_band_is_not_viable():

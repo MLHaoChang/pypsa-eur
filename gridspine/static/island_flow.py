@@ -237,10 +237,11 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
 
 def _damped(w, last, now):
     """The share of the next Q step: the secant through the last two rounds'
-    law errors, at most the full step."""
+    law errors, at most the full step and at most twice the last share (a kink
+    in the curve must not throw it back to the full step)."""
     if last is None or last == now:
         return w
-    return min(1.0, w * last / (last - now)) if last * now < 0 or abs(now) < abs(last) else w
+    return min(1.0, 2.0 * w, w * last / (last - now)) if last * now < 0 or abs(now) < abs(last) else w
 
 
 def _solve(campus, rows, online, settings, damped):
