@@ -6,6 +6,8 @@ Two transformers of 63 and 5 MVA side by side carry about 25 MVA well. With
 the large one out the small one cannot, and the load flow has no solution.
 """
 
+import re
+
 import pandas as pd
 import pytest
 
@@ -174,25 +176,25 @@ def test_another_groups_outage_does_not_count_against_a_group():
     }
 
 
+NO_SOLUTION_WITH = "the load flow with the present 2 × 5 MVA found no solution in"
+
+
 @pytest.mark.parametrize(
-    "load, n_minus_1, want",
+    "loads, n_minus_1, want",
     [
-        (
-            25.0,
-            True,
-            "the load flow with the present 2 × 5 MVA found no solution in 1 hour",
-        ),
-        (25.0, False, "part of the group is not built yet"),
-        (63.0, True, "2 x 5 MVA as is, 68.17 MVA a unit needed"),
+        ([25.0], True, rf"{NO_SOLUTION_WITH} 1 hour"),
+        ([25.0, 25.0], True, rf"{NO_SOLUTION_WITH} 2 hours"),
+        ([25.0], False, "part of the group is not built yet, .*"),
+        ([63.0], True, "2 x 5 MVA as is, 68.17 MVA a unit needed .*"),
     ],
 )
-def test_the_purchase_says_why_the_present_units_do_not_do(load, n_minus_1, want):
-    got, _ = study(lopsided(), load)
+def test_the_purchase_says_why_the_present_units_do_not_do(loads, n_minus_1, want):
+    got, _ = study(lopsided(), *loads)
     got.sizing = F.size_transformers(
         got.flows, got.campus, F.SizingCriteria(margin=0.0, n_minus_1=n_minus_1)
     )
     (need,) = transformer_needs(lopsided(), got)
-    assert need.target["failed"].startswith(want)
+    assert re.fullmatch(want, need.target["failed"])
 
 
 def test_no_smaller_transformers_are_bought_than_there_are():
