@@ -905,8 +905,8 @@ def _states(quote_units: str, per: str) -> bool:
 def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> tuple[str | None, str]:
     """`(unit, text)`: the slot's unit the quote writes beside the number read, if any, and
     that text (`_quote_units`). Units follow their numbers ("7.25 ct/kWh (72.50 EUR/MWh)")
-    unless one comes before the first number ("ct/kWh: 7.25, EUR/MWh: 72.50"); then each
-    number takes the text before it."""
+    unless one comes before the first number and none after the last ("ct/kWh: 7.25, EUR/MWh:
+    72.50"; not "Preis je kWh: 7.25 ct/kWh"); then each number takes the text before it."""
     found = D.numbers(quote, decimal_mark)
     at = next((i for i, x in enumerate(found) if x["text"] == text), None)
     if at is None:
@@ -915,7 +915,7 @@ def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> t
     def stated(t: str) -> str | None:
         return next((u for u in sorted(units, key=len, reverse=True) if _states(t, u)), None)
 
-    if stated(_quote_units(quote[:found[0]["start"]])):
+    if stated(_quote_units(quote[:found[0]["start"]])) and not stated(_quote_units(quote[found[-1]["end"]:])):
         beside = quote[found[at - 1]["end"] if at else 0:found[at]["start"]]
     else:
         beside = quote[found[at]["end"]:found[at + 1]["start"] if at + 1 < len(found) else len(quote)]
