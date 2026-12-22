@@ -167,6 +167,10 @@ def sgen_q(s) -> tuple:
     return qg, qg, qg
 
 
+#: Every machine's ZX (pu on its MBASE), with ZR = 0: one value for all, not machine data
+ZX_PU = 0.15
+
+
 class _IdCounter:
     """Sequential 2-char IDs per key — (I, ID) / (I, J, CKT) uniqueness."""
 
@@ -584,7 +588,7 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_
         return (
             f"{num},'{mach_ids.next(num):<2s}',{p_mw:10.3f},{qg:8.3f},"
             f"{qt:8.3f},{qb:9.3f},"
-            f"{vm_pu:7.5f}, 0,{nreg}{mbase:9.3f}, 0.00000,0.15000, 0.00000, 0.00000,1.00000,"
+            f"{vm_pu:7.5f}, 0,{nreg}{mbase:9.3f}, 0.00000,{ZX_PU:7.5f}, 0.00000, 0.00000,1.00000,"
             f"{stat},100.0,{mbase:9.3f},   0.000,{baslod} 1,1.0000"
         )
 

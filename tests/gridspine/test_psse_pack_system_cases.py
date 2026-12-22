@@ -25,8 +25,10 @@ from gridspine.handoff import psse_pack as PP
 from gridspine.handoff.psse_system_cases import (
     SysChannel,
     SystemCase,
+    check_targets,
     dispatch_ids,
     not_held,
+    write_system_scripts,
 )
 from gridspine.handoff.raw_writer import raw_elements, write_raw
 from gridspine.ingest.campus import build_campus
@@ -179,10 +181,22 @@ def _dead_bus_campus():
     s["campus"]["cables"]["CB9"] |= {"from_bus": "MV2", "to_bus": "MV3"}
     camp = build_campus(s)
     b = camp.net.bus.index[camp.net.bus["name"] == "MV3"][0]
-    camp.net.bus.at[b, "vn_kv"] = 11.54701
+    camp.net.bus.at[b, "vn_kv"] = 11.54756
     camp.net.bus.at[b, "in_service"] = False
     camp.net.load.loc[0, "bus"] = b
     camp.net.sgen.loc[0, "bus"] = b
+    return camp
+
+
+def _two_load_campus():
+    camp = campus_at()
+    pp.create_load(camp.net, 2, p_mw=4.0, name="DC_LOAD2")  # (3, '2') beside (3, '1')
+    return camp
+
+
+def _gen_at_the_grid():
+    camp = campus_at()
+    pp.create_gen(camp.net, 0, p_mw=1.0, name="G9")
     return camp
 
 
@@ -207,6 +221,8 @@ CAMPUSES = {
     "peak": campus_at,
     "night": lambda: campus_at(night_rows()),
     "scaled": _scaled_campus,
+    "two loads": lambda: _two_load_campus(),
+    "generator at the grid": lambda: _gen_at_the_grid(),
     "dead bus": _dead_bus_campus,
     "capacitor": lambda: _cap_campus(False),
     "capacitor bypassed": lambda: _cap_campus(True),
@@ -262,7 +278,7 @@ def test_raw_ids_name_the_fixtures_elements_by_hand():
         ("bess", (4, "1")),
         ("branch", (3, 4, "1")),
     }
-    assert dead.bus_kv[4] == 11.547  # BASKV as the RAW writes it, four decimals
+    assert dead.bus_kv[4] == 11.5476  # BASKV as the RAW writes it, four decimals
 
 
 def test_a_load_off_on_a_live_bus_is_off_and_no_case_may_step_it(tmp_path, direct):
@@ -275,6 +291,20 @@ def test_a_load_off_on_a_live_bus_is_off_and_no_case_may_step_it(tmp_path, direc
     _refused(
         tmp_path, direct, why, cases=[sys_case("load_step")], points={"peak": camp}
     )
+
+
+def test_a_load_change_is_judged_on_its_own_load():
+    ids = dispatch_ids(_two_load_campus(), "peak")
+    assert ids.load_mw == {LOAD: 25.0, (3, "2"): 4.0}
+    step = {"params": {"step_mw": -10.0}}
+    check_targets(sys_case("load_step", **step), ids)
+    with pytest.raises(ContractError, match="-10.0 MW on the dispatch point's 4.0 MW"):
+        check_targets(sys_case("load_step", target=(3, "2"), **step), ids)
+
+
+def test_a_generator_beside_the_grid_takes_the_first_id():
+    machines = raw_elements(_gen_at_the_grid().net).machines
+    assert (machines[1, "1"].name, machines[1, "2"].name) == ("G9", "GRID")
 
 
 def test_the_one_branch_of_a_two_bus_network_is_in_service():
@@ -408,6 +438,10 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     assert "zero-order hold" in text and "clears by tripping (2, 3, '1')" in text
     assert m["system_cases"]["sys_load_playback"]["playback"]["sha256"] in text
     assert "base unverified" in text
+    assert (
+        "a short-circuit power of 667 MVA; the campus states 2000 to 3000 MVA" in text
+    )
+    assert "A smaller figure is a weaker grid" in text
     q = "assumed 0 Mvar: the dispatch point does not hold Q; the cases run without its"
     assert f"- GEN1 (bus 3, id '1') QG: {q} reactive support" in text
     assert "gives no reactive support before the event" in text
@@ -435,15 +469,15 @@ def test_a_readme_without_a_playback_does_not_describe_one(tmp_path, direct):
 # --- what the RAW fills but the dispatch point does not hold --------------------------------
 
 
-def _held(net):
-    return {(n["element"].split(" (")[0], n["field"]): n for n in not_held(net)}
+def _held(camp):
+    return {(n["element"].split(" (")[0], n["field"]): n for n in not_held(camp)}
 
 
 def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
     camp = campus_at()
     i = camp.net.sgen.index[camp.net.sgen["name"] == "PV1"][0]
     camp.net.sgen.loc[i, ["min_q_mvar", "max_q_mvar"]] = [-5.0, 5.0]
-    held = _held(camp.net)
+    held = _held(camp)
     assert set(held) == {
         ("every bus", "VM, VA"),
         ("GRID", "PG, QG"),
@@ -451,6 +485,7 @@ def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
         ("PV1", "QG"),
         ("PV1", "VS"),
         ("GEN1", "QG"),
+        *((name, "ZR, ZX") for name in ("GRID", "BESS1", "PV1", "GEN1")),
     }
     solved = {k for k, n in held.items() if n["handling"] == "starting value, solved"}
     assert solved == {("every bus", "VM, VA"), ("GRID", "PG, QG"), ("PV1", "QG")}
@@ -463,13 +498,38 @@ def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
     # QT = QB is fixed Q, and one finite limit alone is no range
     for lo, hi in ((5.0, 5.0), (float("nan"), 5.0), (-5.0, float("nan"))):
         camp.net.sgen.loc[i, ["min_q_mvar", "max_q_mvar"]] = [lo, hi]
-        assert _held(camp.net)["PV1", "QG"]["handling"] == "assumed"
+        assert _held(camp)["PV1", "QG"]["handling"] == "assumed"
+
+
+def test_the_source_impedance_is_assumed_against_what_the_campus_states(tmp_path):
+    s = _gfl_bess()
+    s["campus"]["units"]["GEN1"]["xd_pp"]["value"] = 0.22
+    camp = campus_at(s=s)
+    write_raw(camp.net, tmp_path / "x.raw", version=35)
+    records = _section((tmp_path / "x.raw").read_text(), "GENERATOR")
+    assert {(float(f[10]), float(f[11])) for f in records} == {(0.0, 0.15)}
+    mbase = {(int(f[0]), f[1]): float(f[9]) for f in records}
+    held = {k[0]: n for k, n in _held(camp).items() if k[1] == "ZR, ZX"}
+    assert {n["handling"] for n in held.values()} == {"assumed"}
+    one = "pu on {:g} MVA, the RAW's one value for every machine"
+    sk = camp.net.ext_grid.iloc[0]
+    assert (sk["s_sc_min_mva"], sk["s_sc_max_mva"]) == (2000.0, 3000.0)
+    assert held["GRID"]["reason"] == (  # 100 MVA / 0.15 pu, by hand
+        f"assumed 0 and 0.15 {one.format(100)}: a short-circuit power of 667 MVA; the "
+        "campus states 2000 to 3000 MVA"
+    )
+    assert held["GEN1"]["reason"] == (
+        f"assumed 0 and 0.15 {one.format(mbase[GEN])}; its X''d is 0.22 pu"
+    )
+    assert held["PV1"]["reason"] == f"assumed 0 and 0.15 {one.format(mbase[PV])}"
+    camp.net.ext_grid["s_sc_max_mva"] = float("nan")
+    assert _held(camp)["GRID", "ZR, ZX"]["reason"].endswith("the campus states none")
 
 
 def test_a_pv_generator_regulates_to_its_own_setpoint():
     camp = campus_at()
     pp.create_gen(camp.net, 1, p_mw=1.0, vm_pu=1.02, name="G9")
-    held = _held(camp.net)
+    held = _held(camp)
     assert held["G9", "QG"]["handling"] == "starting value, solved"
     assert "within QB to QT" in held["G9", "QG"]["reason"]
     assert ("G9", "VS") not in held  # vm_pu is the network's, not a default
@@ -485,9 +545,12 @@ def test_a_machine_out_of_service_assumes_nothing(exported):
     # each case row carries its own dispatch point's assumptions
     peak = m["system_cases"]["sys_load_step"]["assumed"]
     night = m["system_cases"]["sys_load_playback"]["assumed"]
-    assert [a.split(" ")[0] for a in peak] == ["BESS1", "PV1", "GEN1"]
-    assert [a.split(" ")[0] for a in night] == ["BESS1", "PV1"]
-    assert "BESS1" not in {name for name, _f in _held(_dead_bus_campus().net)}
+    z = ["GRID", "BESS1", "PV1", "GEN1"]
+    for got, q, zs in ((peak, z[1:], z), (night, z[1:3], z[:3])):
+        assert [a.split(" ")[0] for a in got if " QG: " in a] == q
+        assert [a.split(" ")[0] for a in got if " ZR, ZX: " in a] == zs
+        assert len(got) == len(q) + len(zs)
+    assert "BESS1" not in {name for name, _f in _held(_dead_bus_campus())}
 
 
 # --- refusals ------------------------------------------------------------------------------
@@ -918,6 +981,29 @@ def test_a_dispatch_raw_states_the_networks_own_frequency(tmp_path, direct):
         assert float(head.split("/")[0].split(",")[5]) == 60.0
 
 
+def test_a_fault_closes_the_bypasses_of_its_own_dispatch_point(tmp_path):
+    """The capacitor is already bypassed at the first point, so only the second's is closed."""
+    camp = build_campus(cap_spec())
+    hour = CB._hour_campus(camp, rows())[1]
+    bypassed = CB._hour_campus(camp, rows())[1]
+    c = SC.series_caps(bypassed.net, live_only=False).iloc[0]
+    pp.create_switch(bypassed.net, c["from_bus"], c["to_bus"], et="b", closed=True)
+    ids = {
+        "dp_night.raw": dispatch_ids(bypassed, "night"),
+        "dp_peak.raw": dispatch_ids(hour, "peak"),
+    }
+    assert [len(i.fault_bypasses) for i in ids.values()] == [0, 1]
+    cases = [
+        sys_case("bus_fault", point=p, case_id=p, clear_branch=None)
+        for p in ("night", "peak")
+    ]
+    write_system_scripts(cases, tmp_path, dyr="x.dyr", ids=ids)
+    got = {
+        p: "BYPASS" in (tmp_path / f"run_{p}.py").read_text() for p in ("night", "peak")
+    }
+    assert got == {"night": False, "peak": True}
+
+
 def test_opening_one_of_two_parallel_paths_is_said_to_form_no_island(tmp_path, direct):
     hc, case, lines, grid = direct
     flipped = sys_case("islanding", case_id="flipped", target=(2, 1, "1"))
@@ -1167,8 +1253,11 @@ PLAY = ("system_cases", "sys_load_playback")
             _set("dispatch_points", "night", "raw", to=["x"]),
             "dispatch point night names",
         ),
-        (_set("dispatch_points", to=None), "needs a dispatch_points object"),
-        (_set("system_cases", to=[]), "needs a dispatch_points object"),
+        (
+            _set("dispatch_points", to=None),
+            "needs a system_cases and a dispatch_points",
+        ),
+        (_set("system_cases", to=[]), "needs a system_cases and a dispatch_points"),
         # a row no other file binds is system_cases.json's
         (_set(*PLAY, "target", to=[2, "1"]), "system_cases differs from system_cases"),
         (_set(*PLAY, "t_event_s", to=2.0), "system_cases differs from system_cases"),
@@ -1176,6 +1265,26 @@ PLAY = ("system_cases", "sys_load_playback")
             _set("dispatch_points", "night", "not_held", to=[]),
             "dispatch_points differs from system_cases.json",
         ),
+        (lambda m: m.pop("system_cases"), "needs a system_cases and a dispatch_points"),
+        (
+            lambda m: [m.pop(k) for k in ("system_cases", "dispatch_points")],
+            "needs a system_cases and a dispatch_points",
+        ),
+        (
+            lambda m: [m.pop("system_cases"), m["files"].pop("system_cases.json")],
+            "needs a system_cases and a dispatch_points",
+        ),
+        (
+            lambda m: [m.pop("dispatch_points"), m["files"].pop("system_cases.json")],
+            "needs a system_cases and a dispatch_points",
+        ),
+        (
+            lambda m: m["files"].pop("run_sys_unit_trip.py"),
+            "lists no run_sys_unit_trip.py, system case sys_unit_trip's script",
+        ),
+        (_set("chain_fingerprint", to="0" * 64), "chain_fingerprint differs from"),
+        (lambda m: m.pop("chain_fingerprint"), "chain_fingerprint differs from"),
+        (_set("chain_fingerprint", to=CHAIN + "0"), "is not 64 lower-case hex"),
         (_set("chain_fingerprint", to="junk"), "chain_fingerprint 'junk' is not 64"),
         (_set("chain_fingerprint", to=None), "chain_fingerprint None is not 64"),
     ],

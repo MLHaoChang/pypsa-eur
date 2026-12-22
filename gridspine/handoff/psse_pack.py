@@ -447,7 +447,7 @@ def _write_system(out, cases, dispatch_points, ids, dyr, title) -> tuple:
         points[label] = {
             "raw": raw,
             "sha256": file_sha256((out / raw).read_bytes()),
-            "not_held": not_held(point.net),
+            "not_held": not_held(point),
         }
     written = write_system_scripts(cases, out, dyr=dyr, ids=ids)
     rows = {
@@ -766,6 +766,9 @@ def write_psse_pack(
         )
         files.append(RATINGS_JSON)
     system = {}
+    fingerprint = (
+        {} if chain_fingerprint is None else {"chain_fingerprint": chain_fingerprint}
+    )
     if sys_cases:
         new, system = _write_system(
             out, sys_cases, dispatch_points, raw_ids, names["dyr"], case
@@ -776,7 +779,9 @@ def write_psse_pack(
             if notes:
                 system["dispatch_points"][label]["plant_assumed"] = notes
         (out / SYSTEM_JSON).write_text(
-            json.dumps(system, indent=2) + "\n", encoding="utf-8", newline="\n"
+            json.dumps(system | fingerprint, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
         )
     manifest = {
         "pack": PACK,
@@ -908,7 +913,12 @@ def _system_readme(m) -> list:
         "PSS/E reads a blank RAW field as its own default, so each RAW states a value here. "
         "A starting value is solved by the power flow. An assumed value is an input: a "
         "machine with an assumed 0 Mvar gives no reactive support before the event, so the "
-        "voltages the case starts from can differ from the real plant's.",
+        "voltages the case starts from can differ from the real plant's. Every machine's "
+        "source impedance ZR, ZX is assumed too, and these scripts do not change it: the "
+        "grid then has the short-circuit power listed below, not the campus's. A smaller "
+        "figure is a weaker grid: voltage changes come out larger, and fault currents "
+        "smaller, than on the campus's own connection. The battery's scripts set the grid's impedance themselves, so the two sets "
+        "of results do not compare.",
         "",
     ]
     for label, p in points.items():

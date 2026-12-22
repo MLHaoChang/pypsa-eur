@@ -194,13 +194,14 @@ def read_manifest(pack_dir) -> dict:
     if (pack, version) not in LEGACY_PACKS:
         for name, sha in sorted(files.items()):
             _check_listed(pack_dir, name, sha)
-    if "system_cases" in manifest:  # DC 47: only a pack written with them has the key
-        _check_system_cases(pack_dir, manifest)
     fingerprint = manifest.get("chain_fingerprint", "0" * 64)
     if not isinstance(fingerprint, str) or not _FINGERPRINT.fullmatch(fingerprint):
         raise ContractError(
             f"{MANIFEST}: chain_fingerprint {fingerprint!r} is not 64 lower-case hex digits"
         )
+    if SYSTEM_JSON in files or {"system_cases", "dispatch_points"} & set(manifest):
+        # DC 47: only a pack written with system cases has any of them
+        _check_system_cases(pack_dir, manifest)
     return manifest
 
 
@@ -208,12 +209,15 @@ def _check_system_cases(pack_dir, manifest) -> None:
     """
     Each system case's RAW and playback CSV are the pack's listed files, by the
     SHA-256 its ``dispatch_points`` and ``playback`` entries give, and both
-    objects are ``system_cases.json``'s (DC 47); anything else is refused by name.
+    objects and the fingerprint are ``system_cases.json``'s (DC 47); each case's
+    script is listed; anything else is refused by name.
     """
     files, points = manifest["files"], manifest.get("dispatch_points")
-    cases = manifest["system_cases"]
+    cases = manifest.get("system_cases")
     if not isinstance(cases, dict) or not isinstance(points, dict):
-        raise ContractError(f"{MANIFEST}: system_cases needs a dispatch_points object")
+        raise ContractError(
+            f"{MANIFEST} needs a system_cases and a dispatch_points object"
+        )
 
     def bound(where, entry, key):
         name = entry.get(key) if isinstance(entry, dict) else None
@@ -232,6 +236,8 @@ def _check_system_cases(pack_dir, manifest) -> None:
         where = f"system case {cid}"
         if not isinstance(case, dict) or not isinstance(case.get("outputs"), list):
             raise ContractError(f"{MANIFEST}: {where} is not a case entry")
+        if f"run_{cid}.py" not in files:
+            raise ContractError(f"{MANIFEST} lists no run_{cid}.py, {where}'s script")
         point = case.get("dispatch_point")
         if not isinstance(point, str) or case.get("raw") != raws.get(point, _NO_RAW):
             raise ContractError(
@@ -248,8 +254,8 @@ def _check_system_cases(pack_dir, manifest) -> None:
         raise ContractError(f"{SYSTEM_JSON} is not JSON: {exc}") from None
     if not isinstance(written, dict):
         raise ContractError(f"{SYSTEM_JSON} is not a JSON object")
-    for key in ("dispatch_points", "system_cases"):
-        if manifest[key] != written.get(key):
+    for key in ("dispatch_points", "system_cases", "chain_fingerprint"):
+        if manifest.get(key) != written.get(key):
             raise ContractError(f"{MANIFEST}: {key} differs from {SYSTEM_JSON}")
 
 

@@ -66,6 +66,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from gridspine.handoff.dyr_writer import machine_records
 from gridspine.handoff.psspy_scripts import (
     FNSL_OPTIONS,
     MAKEDIRS,
@@ -77,7 +78,7 @@ from gridspine.handoff.psspy_scripts import (
     _run_call,
     check_script,
 )
-from gridspine.handoff.raw_writer import fault_bypasses, raw_elements
+from gridspine.handoff.raw_writer import ZX_PU, fault_bypasses, raw_elements
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
 
@@ -616,14 +617,36 @@ SOLVED = "starting value, solved"
 ASSUMED = "assumed"
 
 
-def not_held(net) -> list:
+def _source_impedance(campus, name, kind, mbase) -> str:
+    """Why a machine's ZR, ZX are assumed, against what the campus states."""
+    net = campus.net
+    why = f"assumed 0 and {ZX_PU:g} pu on {mbase:g} MVA, the RAW's one value for every machine"
+    if kind == "swing":
+        grid = net.ext_grid[net.ext_grid["name"] == name].iloc[0]
+        lo, hi = (float(grid.get(f"s_sc_{e}_mva", math.nan)) for e in ("min", "max"))
+        stated = (
+            f"the campus states {lo:g} to {hi:g} MVA"
+            if math.isfinite(lo) and math.isfinite(hi)
+            else "the campus states none"
+        )
+        return f"{why}: a short-circuit power of {mbase / ZX_PU:.0f} MVA; {stated}"
+    if name in campus.units.index and campus.units.at[name, "kind"] == "genset":
+        p = campus.params
+        xd = p[(p["element"] == name) & (p["param"] == "xd_pp")]["value"].iloc[0]
+        return f"{why}; its X''d is {float(xd):g} pu"
+    return why
+
+
+def not_held(campus) -> list:
     """
     The values ``write_raw`` fills that the dispatch point does not hold, as
     ``[{element, field, handling, reason}]``: those the power flow solves are
     starting values, the others are inputs every case runs on. Machines out of
     service are left out: they act on nothing.
     """
+    net = campus.net
     raw = raw_elements(net)
+    mbase = {(num, mid.strip()): mva for _, num, mid, mva, _ in machine_records(net)}
     out = [
         {
             "element": "every bus",
@@ -637,6 +660,14 @@ def not_held(net) -> list:
         if not on or not raw.buses[bus][0]:
             continue
         element = f"{name} (bus {bus}, id '{mid}')"
+        out.append(
+            {
+                "element": element,
+                "field": "ZR, ZX",
+                "handling": ASSUMED,
+                "reason": _source_impedance(campus, name, kind, mbase[bus, mid]),
+            }
+        )
         if kind == "fixed":
             out.append(
                 {
