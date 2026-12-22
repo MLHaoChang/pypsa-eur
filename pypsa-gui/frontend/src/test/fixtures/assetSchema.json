@@ -3174,7 +3174,7 @@
       "key": "q_set",
       "group": "size",
       "label": "Reactive demand",
-      "help": "Reactive-power demand, used by the AC power flow only.",
+      "help": "Reactive-power demand, used by the AC power flow, the sizing of converters and, at the load's peak, the campus study.",
       "unit_display": "MVAr",
       "unit_storage": "MVAr",
       "scale": 1.0,

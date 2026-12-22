@@ -35,11 +35,11 @@ def test_a_stated_demand_gives_the_power_factor():
     assert stated_load_pf(n) == {"cooling": pytest.approx(0.8165, abs=1e-4)}
 
 
-def test_no_demand_anywhere_is_not_stated_and_one_makes_the_zeros_stated():
+def test_a_demand_on_one_load_does_not_move_the_others():
     assert not stated_loads(net(a={"p_set": 5.0}, b={"p_set": 5.0})).any()
     n = net(a={"p_set": 3.0, "q_set": 4.0}, b={"p_set": 5.0})
-    assert stated_loads(n).all()
-    assert stated_load_pf(n) == {"a": pytest.approx(0.6), "b": 1.0}
+    assert dict(stated_loads(n)) == {"a": True, "b": False}
+    assert stated_load_pf(n) == {"a": pytest.approx(0.6)}
 
 
 def test_a_zero_with_a_source_is_stated_and_survives_saving(tmp_path):

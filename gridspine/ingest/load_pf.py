@@ -6,8 +6,9 @@ different loads. A reactive demand the project gives (``q_set``, a value or a pr
 replaced by the default. A default is an assumption and is tagged so by the caller.
 
 PyPSA gives every load ``q_set`` 0 and leaves an all-default column out of a saved network, so a 0 says nothing by
-itself. It is read as stated where ``Q_SET_SOURCE`` has an entry for the load, or where another load of the network
-has a reactive demand: whoever wrote that one gave this network its demands. A Link that draws power (an electrolyser,
+itself. It is stated only where ``Q_SET_SOURCE`` has an entry for that load. Another load's demand does not count: a
+demand typed on one load must not move the others to power factor 1. An importer that reads demands from a file says so
+in that column. A Link that draws power (an electrolyser,
 a mill) has no reactive demand in PyPSA, so for it only ``default_load_pf`` applies.
 """
 
@@ -36,15 +37,10 @@ def default_load_pf(kind) -> float:
 
 def stated_loads(n) -> pd.Series:
     """Per Load of ``n``: whether the project states its reactive demand (module docstring)."""
-    q = n.get_switchable_as_dense("Load", "q_set")
-    given = pd.Series(
-        (q.fillna(0.0) != 0.0).any().reindex(n.loads.index, fill_value=False),
-        dtype=bool,
-    )
-    if given.any():
-        return pd.Series(True, index=n.loads.index)
+    q = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)
+    given = (q != 0.0).any().reindex(n.loads.index, fill_value=False).astype(bool)
     if Q_SET_SOURCE in n.loads:
-        return n.loads[Q_SET_SOURCE].fillna("").astype(str).str.strip() != ""
+        given |= n.loads[Q_SET_SOURCE].fillna("").astype(str).str.strip() != ""
     return given
 
 
