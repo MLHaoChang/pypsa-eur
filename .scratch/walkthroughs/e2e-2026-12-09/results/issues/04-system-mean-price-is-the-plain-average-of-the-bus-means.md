@@ -1,6 +1,6 @@
 # 'System mean 136.6 EUR/MWh' is the unweighted average of the three bus means
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present (read in code))
 Severity: polish
 Area: results (e2e walkthrough 2026-12-09)
 
