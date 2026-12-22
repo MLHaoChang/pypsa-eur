@@ -658,11 +658,10 @@ def test_the_search_agrees_with_trying_every_position_on_random_campuses():
 
 def test_a_search_that_is_too_long_is_refused_and_not_cut_short(monkeypatch):
     lock = {"IL": {"members": ["T-5", "T-6"], "max_closed": 1}}
-    # one for MV5, one for all the buses that no named element parts
-    monkeypatch.setattr(S, "MAX_STEPS", 2)
+    monkeypatch.setattr(S, "MAX_STEPS", 13)
     with pytest.raises(ContractError, match=r"\['MV6'\] .* in any position"):
         _campus(with_bars(chain(), lock))
-    monkeypatch.setattr(S, "MAX_STEPS", 1)
+    monkeypatch.setattr(S, "MAX_STEPS", 12)
     with pytest.raises(
         ContractError, match="too many ways through the switches of TEST_HUB"
     ):
@@ -704,6 +703,34 @@ def test_the_largest_file_is_searched_in_a_short_time():
     with pytest.raises(ContractError, match="too many ways"):
         S.unfed_buses(switching, "PCC", [*edges, *more], buses)
     assert time.process_time() - start < 2 * alone + 2
+
+
+def test_the_ways_that_wait_count_too(monkeypatch):
+    # few buses with many interlocked elements between them: a way opens many others
+    buses = dict.fromkeys(["PCC", "B0", "B1", "X"], 20.0)
+    switches = {f"S{i}": coupler(from_bus="B0", to_bus="B1") for i in range(64)}
+    locks = {"L": {"members": sorted(switches)[:32], "max_closed": 16}}
+    locks["M"] = {"members": sorted(switches)[32:], "max_closed": 16}
+    switching = S.check_switching(
+        switches, locks, buses=buses, branches=["C"], others=[], campus_name="BIG"
+    )
+    edges = [("PCC", "B0", "C")] + [
+        (a, b, n, at)
+        for n, r in switching.switches.items()
+        for _, a, b, at in S.contacts(n, r)
+    ]
+    put = []
+
+    class Queue(S.deque):
+        def append(self, way):
+            put.append(way)
+            super().append(way)
+
+    monkeypatch.setattr(S, "deque", Queue)
+    monkeypatch.setattr(S, "MAX_STEPS", 1000)
+    with pytest.raises(ContractError, match="too many ways"):
+        S.unfed_buses(switching, "PCC", edges, buses)
+    assert 0 < len(put) <= 1000
 
 
 def test_the_switches_and_interlocks_are_on_the_campus_with_their_tagged_values():

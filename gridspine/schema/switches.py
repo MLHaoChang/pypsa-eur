@@ -79,8 +79,9 @@ SWITCH_READERS = frozenset({"gridspine.ranking.campus", "gridspine.static.switch
 MAX_SWITCHES, MAX_INTERLOCKS, MAX_MEMBERS = 64, 32, 32
 #: ``allowed_positions`` answers in full up to these, and refuses above.
 MAX_POSITIONS, MAX_TRIED = 1024, 100_000
-#: The steps ``unfed_buses`` takes before it refuses.
-MAX_STEPS = 10_000
+#: The steps ``unfed_buses`` takes before it refuses: every way it takes up,
+#: compares or puts in its queue is one, so the limit holds time and memory.
+MAX_STEPS = 300_000
 
 HOURS_PER_YEAR = 8760.0
 #: The chance per demand that a changeover fails, detection, control and every
@@ -583,15 +584,18 @@ def unfed_buses(switching, start, edges, buses) -> list:
     todo, steps = deque([(part[start], 0)]), 0
     while todo and not all(seen.values()):
         bus, used = todo.popleft()
-        if any(used & s == s for s in seen[bus]):
-            continue  # a way that closes no more is known
-        seen[bus].append(used)
-        steps += 1
+        steps += 1 + len(seen[bus])
+        known = any(used & s == s for s in seen[bus])  # a way that closes no more
+        if not known:
+            steps += len(adjacent[bus])
         if steps > MAX_STEPS:
             raise ContractError(
                 f"campus.interlocks: too many ways through the switches of {switching.name} to tell "
                 "whether every bus can be fed; use fewer transfer switches or interlocks"
             )
+        if known:
+            continue
+        seen[bus].append(used)
         for other, one in adjacent[bus]:
             now = used | (one & counted)
             if now == used:
