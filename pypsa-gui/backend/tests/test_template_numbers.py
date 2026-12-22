@@ -128,7 +128,6 @@ def test_the_result_routes_are_found():
 
 #: The Monte-Carlo run of every template: fixed, so both sides draw the same outages.
 MC = {"draws": 2000, "seed": 1}
-STUDY = {"budget_solves": 12}
 #: The data-centre screens that G4 and G5 make generic, run on every template: a refusal is a result too.
 POSTS = {
     "dc-backup/assess [bess]": ("dc-backup/assess", {"mode": "bess"}),

@@ -1,8 +1,8 @@
 """Every number of every energy-hub template, before and after a change (package G0).
 
 A refactor that claims "same results" shows it with this tool. Per template it drives the app's own
-routes: create the project, solve, the reliability simulation, the Guided study, the campus study with
-its hand-off bundles, and the investment case. It keeps every figure they return, and every refusal,
+routes: create the project, solve, the reliability simulation, the campus study with its hand-off
+bundles, and the investment case; then it reads every result route. It keeps every figure they return, and every refusal,
 exactly as written. ``compare`` then lists each value that differs. There is no tolerance: one changed
 digit is a difference.
 
@@ -51,6 +51,9 @@ VOLATILE_KEYS = frozenset({
     "elapsed_s", "duration_s", "solve_time", "solve_time_s", "wall_s", "runtime_s", "seconds", "solver_seconds",
     # Where a run was stored, and the hash of that file: the figures inside it are compared one by one.
     "network_path", "project_dir", "network_sha256",
+    # Hashes over a record that also holds the project's id or the hash of its network file. The record's own
+    # figures are compared one by one.
+    "data_sha256", "control_strategy_sha256",
 })
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 
