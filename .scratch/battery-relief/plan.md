@@ -58,7 +58,7 @@ Columns on `StorageUnit` and on a split storage's `Store`, created only when use
 
 | Field | Values | Empty |
 |---|---|---|
-| `relief_control` | "" or `automatic` | not stated: held |
+| `relief_control` | "", `none` or `automatic` | not stated: held. `none` is held too, but says the user has answered (UX (67)) |
 | `relief_protects` | names of the connections it watches | incomplete: held, named |
 | `relief_response_s` | above 0, at most 60 | incomplete: held, named |
 | `relief_failure_on_demand` | 0 to 1 | incomplete: held, named; never assumed |
@@ -85,7 +85,12 @@ Columns on `StorageUnit` and on a split storage's `Store`, created only when use
 
 **Treatment**, on every payload: `held`, `controlled`, `off_grid`, `no_battery` or `connection_unknown`; per battery its reason; whether anything was held in any draw. `held` and `controlled` are the names in P0's records (`Index.battery`, #3098 @eff145b4); `no_battery` is None there. The records have no value yet for `off_grid` and `connection_unknown`: open between P0's next session and GK A2 (P0's proposal for the second: "held", or not judged with the reason).
 
-**Figure beside:** the same batches and seeds with every battery helping, run only when something was held. It costs the time of the simulation once more on those sites. When nothing was held the two figures are equal and that is said.
+**Figure beside:** the same batches and seeds once more, only when it can differ:
+
+- something was held: with every battery helping ("With the battery's help"; with several, some of them controlled: "With the help of all batteries");
+- every battery has a complete control and one was needed: all held ("Without the control").
+
+A field of the payload says whether the two differ; no reader compares rounded figures. It costs the time of the simulation once more on those sites. When they are equal, only the details and the report say so.
 
 **Grid drawn as a generator, or a connection that does not separate the site:** `connection_unknown`; the batteries count as today and the result says that the rule could not be applied and how to state the connection. Of the templates that is the hybrid plant (no load).
 
@@ -125,3 +130,27 @@ Not changed, named: other gensets pick up at once when one fails.
 4. **Limit of 60 s** for "within seconds": my number, no source. Fine as an input limit?
 5. **Re-solving studies** (N-1 sweep, stress): name the difference in their result here, own issue for the change. Agreed?
 6. **Failure once per overload**, not once until repair. Agreed?
+
+## 11. Page and texts: UX (67) GO with changes, 22 December
+
+Shown names in curly quotes, five and then "and N more", with a plural form.
+
+**Result**
+
+- Second line only when the figures differ, muted: "With the battery's help" / "With the batteries' help". Visible reason below: "Not counted: no automatic control is stated for “bess_1”. State a control ›" (scrolls to the fields and focuses them, in place in Guided, with Back). For `none`: "Not counted: “bess_1” has no automatic control.", without the link.
+- At (i): "When a unit or a connection is out and a grid connection is still in use, a battery counts only if an automatic control starts it within seconds. It always counts for planned use, such as peak shaving, and when no grid connection is left."
+- Controlled: "“bess_1” counts at the grid connection through its automatic control, which fails in 1 % of its starts." Several batteries: one line each.
+- Incomplete, one sentence per field: "“bess_1” is not counted at the grid connection: the chance that its control fails is not entered." / "the connections its control watches are not entered." / "the start time of its control is not entered." / "its control does not watch “grid_import_2”."
+- No source: "No source is given for the control of “bess_1”." Start time, muted: "The start time is not compared with how long the connection can carry an overload."
+- Connection not known, warning colour: "The app can't tell which connection limits this site, so its batteries count in every outage and the real shortfall can be higher. Draw the grid connection as a link from the grid to the site."
+- Below the cost curve and loops, only with such a battery: "Batteries without a stated automatic control are not counted while a grid connection is still in use."
+
+**Form,** in the outage-data group: Automatic overload control (Not stated / No automatic control / Starts automatically), then Connections it watches (choice list with the app's names), Starts within (s), Fails to start (% of starts), Source. No default. Empty: "Needed before the battery counts at the grid connection." Refusals open with the label: "Starts within: enter more than 0 and at most 60 s." Help: "Choose “Starts automatically” only if the site has, or will have, a control that starts the battery by itself within seconds when a connection is overloaded. The design then relies on it."
+
+**Other readers**
+
+- Old study: the existing headline, then "A battery now counts at the grid connection only with a stated automatic control."
+- Reserve margin until the second PR: "The reserve margin still counts the batteries in full, also without a stated control."
+- Sweep and stress scenarios: "Here the batteries help in every outage, also without a stated control."
+
+**Pictures in the PR:** second line with its reason in Guided (also dark) and Expert; controlled; one incomplete; connection not known; the form with each choice; the sentence below the cost curve; an old study.
