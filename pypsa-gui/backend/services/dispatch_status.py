@@ -311,14 +311,15 @@ def note_size_cleared(n, component_class: str, name: str, solved, was_extendable
 
 def size_cleared(n, component_class: str, name: str) -> bool:
     """Whether an edit since the last solve took this asset's solved size away (`note_size_cleared`).
-    ``component_class`` or its table ("Generator" or "generators"). An asset that is gone or has since been
-    given a size of its own is not waiting for one."""
+    ``component_class`` or its table ("Generator" or "generators"). An asset that is gone, that has since
+    been given a size of its own, or that a solve stopped after its plan has sized is not waiting for one."""
     component_class = _AXIS_CLASS.get(component_class, component_class)
     cleared = (getattr(n, "meta", None) or {}).get(SIZES_CLEARED_KEY) or {}
     if f"{component_class}/{name}" not in cleared:
         return False
-    df = n.static(component_class)
-    return name in df.index and bool(df.at[name, f"{NOM_OF_CLASS[component_class]}_extendable"])
+    df, nom = n.static(component_class), NOM_OF_CLASS[component_class]
+    return (name in df.index and bool(df.at[name, f"{nom}_extendable"])
+            and not df.at[name, f"{nom}_opt"] > 0)
 
 
 def clear_dispatch(n: pypsa.Network) -> bool:

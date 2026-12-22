@@ -43,7 +43,7 @@ def test_which_size_counts(own, solved, extendable, counted):
     assert solved_capacity(pd.Series(row)) == counted
 
 
-def solve(client):
+def _solve_ends(client):
     r = client.post("/api/simulation/run")
     assert r.status_code == 200, r.text
     for _ in range(600):
@@ -51,7 +51,11 @@ def solve(client):
         if status.get("status") not in ("running", "queued", "building", "solving"):
             break
         time.sleep(0.05)
-    assert status["status"] == "completed", status
+    return status["status"]
+
+
+def solve(client):
+    assert _solve_ends(client) == "completed"
 
 
 def _hours_short(client):
@@ -308,13 +312,49 @@ def edited(client, install_network, session_ctx):
 def test_a_solve_without_a_plan_keeps_the_record(client, edited):
     n = edited()
     n.loads.loc["l", "p_set"] = 1e4
-    client.post("/api/simulation/run")
-    for _ in range(600):
-        status = client.get("/api/simulation/status").json()
-        if status.get("status") not in ("running", "queued", "building", "solving"):
-            break
-        time.sleep(0.05)
-    assert status["status"] != "completed", status
+    assert _solve_ends(client) != "completed"
+    assert size_cleared(edited(), "Generator", "g1")
+
+
+@pytest.mark.parametrize(
+    "point, size",
+    [("before LP solve", 0.0), ("after LP, before AC PF auto-chain", 70.0)],
+)
+def test_a_stopped_solve_keeps_the_record(client, edited, monkeypatch, point, size):
+    """Stopped after its plan, the solve has left a size, and that one counts."""
+    from services import solver_service
+
+    check, stopped = solver_service._check_stop, []
+
+    def stop_here(stop_event, phase, where):
+        if where == point:
+            stopped.append(where)
+            stop_event.set()
+        check(stop_event, phase, where)
+
+    monkeypatch.setattr(solver_service, "_check_stop", stop_here)
+    assert _solve_ends(client) != "completed"
+    assert stopped == [point]
+    n = edited()
+    assert "Generator/g1" in n.meta["sizes_cleared"]
+    assert n.generators.at["g1", "p_nom_opt"] == pytest.approx(size)
+    assert size_cleared(n, "Generator", "g1") is (size == 0)
+
+
+def test_the_record_comes_along_in_an_imported_project(client, edited, install_network):
+    name = "alpha"
+    install_network(copy_network(edited()), name=name)
+    r = client.post(f"/api/projects/{name}", params={"force": True, "rebind": True})
+    assert r.status_code == 200, r.text
+    bundle = client.get(f"/api/projects/{name}/bundle").content
+    install_network(_sizing_network())
+    assert not size_cleared(edited(), "Generator", "g1")
+    r = client.post(
+        "/api/projects/import_bundle",
+        files={"file": ("alpha.zip", bundle, "application/zip")},
+        params={"name": "imported"},
+    )
+    assert r.status_code == 200, r.text
     assert size_cleared(edited(), "Generator", "g1")
 
 
