@@ -207,10 +207,11 @@ def test_the_capacity_leaves_no_end_over_its_rating():
     assert worst(r["capacity_mw"] + 2 * crit.tol_mw) > 100.0
 
 
-def test_admittances_that_do_not_reproduce_the_solvers_current_are_refused():
+@pytest.mark.parametrize("wrong_by", [1.5, 1.003])
+def test_admittances_that_do_not_reproduce_the_solvers_current_are_refused(wrong_by):
     net = _plant()
     gm, v0 = _solved(net)
-    net._ppc["branch"][2:4, 3] *= 1.5  # another reactance than the one solved
+    net._ppc["branch"][2:4, 3] *= wrong_by  # another reactance than the one solved
     with pytest.raises(CON.ContractError, match="do not reproduce"):
         CON._branch_outcomes(net, gm, v0, _branch_set(net))
 
