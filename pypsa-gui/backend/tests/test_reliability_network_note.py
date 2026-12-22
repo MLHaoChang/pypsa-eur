@@ -7,15 +7,28 @@ flow is run for the outages, and which branch outages it does count."""
 from __future__ import annotations
 
 import copy
+from types import SimpleNamespace
 
+import pandas as pd
 import pytest
+from openpyxl import Workbook
 
 from services.adequacy import elcc, link_supply
 from services.adequacy import network_note as nn
+from services.adequacy.front_words import describe_front
 from services.adequacy.study_report import build_study_report
 from services.reports.assemble import evidence_only_document
-from services.reports.evidence import collect_evidence, evidence_hash, slice_for
+from services.reports.chapters import STUDY_RAM_FMECA, study_ram_payload
+from services.reports.evidence import (
+    collect_evidence,
+    evidence_hash,
+    network_lines,
+    slice_for,
+)
+from services.reports.report_job import _summary_slice
+from services.results_workbook.views import Table, _write_table
 from tests.test_adequacy_mc_sampled_fleet import _net
+from tests.test_report_ram import CURRENT
 
 NO_FLOW = (
     "No load flow is run for the outages, so hours lost because a line, cable or "
@@ -430,6 +443,53 @@ def test_the_evidence_hash_does_not_move_and_the_text_is_shown():
     assert summary.count(f"{new.sections['mc'].title}: {mc_text}") == 1
     assert CERT_TEXT in slice_for(new, "certification")["required_disclosures"]
     assert mc_text not in slice_for(new, "certification")["required_disclosures"]
+    # The same lines go to the writer of the summary.
+    writer = _summary_slice(
+        SimpleNamespace(evidence=new), SimpleNamespace(heading="h", status="ok", blocks=[])
+    )
+    assert f"{title}: {CERT_TEXT}" in writer["required_disclosures"]
+
+
+def test_the_summary_repeats_only_the_results_it_quotes():
+    ev = _collected(MC, _report(cert=CERT))
+    ev.network_notes.update({"certification": "c", "mc": "c", "fmea_top": "f"})
+    titles = ", ".join(ev.sections[k].title for k in ("certification", "mc"))
+    assert network_lines(ev) == [f"{titles}: c"]
+
+
+@pytest.mark.parametrize("note", ["x", None])
+def test_the_front_in_words_carries_it(note):
+    result = {} if note is None else {nn.TEXT_KEY: note}
+    said = describe_front({"status": "done", "result": result}, "front", 1)
+    assert said.get("network_note") == note
+
+
+def test_the_studys_front_is_served_with_it(client, install_network, monkeypatch):
+    from routers.simulation import _state
+
+    install_network(_net())
+    point = {"mc": {nn.SCOPE_KEY: _scope((1, 1))}}
+    monkeypatch.setitem(_state, "eh_front", {"points": [point]})
+    served = client.get("/api/results/eh_front").json()["result"]
+    assert served["network_note"] == " ".join([NO_FLOW, GRID, OTHER])
+
+
+def test_the_report_of_an_fmeca_has_the_text_for_a_table_alone():
+    figs = {**CURRENT["figures"], nn.WORKSHEET_KEY: nn.FMECA}
+    chapter = study_ram_payload(STUDY_RAM_FMECA, {**CURRENT, "figures": figs})
+    assert chapter[nn.TEXT_KEY] == nn.FMECA
+
+
+def test_the_workbook_names_the_runs_only_when_their_texts_differ():
+    def written(*notes):
+        frame = pd.DataFrame({"mode": ["g"], "MWh": [1.0]})
+        tables = [Table("t", "", frame, footnote=n) for n in notes]
+        ws = Workbook().active
+        _write_table(ws, 1, "t", ["base", "b"], tables)
+        return [c.value for (c,) in ws.iter_rows(min_row=5, max_col=1) if c.value]
+
+    assert written("x", "x") == ["x"]
+    assert written("x", "y") == ["base: x", "b: y"]
 
 
 def test_the_chat_write_up_requires_each_text_once_with_its_sections():
