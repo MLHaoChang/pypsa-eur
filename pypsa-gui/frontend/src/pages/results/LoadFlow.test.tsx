@@ -1,6 +1,6 @@
 import { resultsEvidenceApi } from '../../api/resultsEvidence'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, cleanup, waitFor, screen, within } from '@testing-library/react'
+import { render, fireEvent, cleanup, waitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ChartSpec } from '../../api/reports'
 import { resetReportCharts } from './reportCharts'
@@ -406,19 +406,36 @@ describe('AC PF figures that leave something out', () => {
     vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
       unserved: { hours: 1, peak_mw: 5 },
       above_rating: [{ generator: 'Gen 1', hours: 2, worst_mw: 15.02, limit_mw: 15 }],
+      balancing: [{ generator: 'Gen 1', max_mw: 0.7 }],
       without_generator: [{ bus: 'Site', buses: 3, max_mw: 0.4 }],
+      single_buses: ['Ward', 'Hall'],
     } } as never)
     renderPage()
     expect(await screen.findByText(/left load unserved in 1 snapshot, up to 5 MW/)).toBeTruthy()
     expect(screen.getByText(/Gen 1 runs above its limit in 2 snapshots: 15\.02 MW, limit 15 MW/)).toBeTruthy()
     expect(screen.getByText(/The 3 buses around Site have no generator of their own/)).toBeTruthy()
+    expect(screen.getByText(/Gen 1 balances the flow: \+0\.7 MW against the optimisation at most/)).toBeTruthy()
+    expect(screen.getByText(/Only links reach Ward, Hall\. The flow assumes 1\.0 p\.u\. there/)).toBeTruthy()
+  })
+
+  it('folds a long list of notes', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
+      unserved: null, balancing: [], without_generator: [], single_buses: [],
+      above_rating: Array.from({ length: 7 }, (_, i) => ({ generator: `G${i}`, hours: 1, worst_mw: 2, limit_mw: 1 })),
+    } } as never)
+    renderPage()
+    expect(await screen.findByText(/G4 runs above/)).toBeTruthy()
+    expect(screen.queryByText(/G5 runs above/)).toBeNull()
+    fireEvent.click(screen.getByText('(2 more) Show all'))
+    expect(screen.getByText(/G6 runs above/)).toBeTruthy()
   })
 
   it('says why there are no AC results when the flow failed', async () => {
     vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ available: false, failed: 'no slack bus' } as never)
     renderPage()
-    expect(await screen.findByText(/stopped with an error, so there are no AC results/)).toBeTruthy()
-    expect(screen.getByText('Error: no slack bus')).toBeTruthy()
+    expect(await screen.findByText(/The AC power flow failed: no slack bus\. There are no AC results/)).toBeTruthy()
+    // It ran, so nothing says that it was not part of the run.
+    expect(screen.queryByText('AC power flow was not part of this run.')).toBeNull()
   })
 })
 

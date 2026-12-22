@@ -179,7 +179,24 @@ def test_a_bus_without_a_generator_leaves_the_ac_part_as_it_was(extra):
     np.testing.assert_allclose(
         got["buses_t.v_mag_pu"]["b"], want["buses_t.v_mag_pu"]["b"], atol=1e-9
     )
+    # A hydrogen bus is no part of the AC network, so it needs no notice.
     assert out["ac_pf_notes"]["without_generator"] == []
+    assert out["ac_pf_notes"]["single_buses"] == []
+
+
+def test_a_bus_that_only_a_link_reaches_is_named():
+    n = _two_buses(60)
+    n.add("Bus", "hospital", v_nom=20.0, carrier="AC")
+    n.add("Link", "tie", bus0="a", bus1="hospital", p_nom=5)
+    n.add("Load", "ward", bus="hospital", p_set=2.0)
+    notes = _solve(n)["ac_pf_notes"]
+    assert notes["single_buses"] == ["hospital"] and notes["without_generator"] == []
+
+
+def test_the_change_of_the_balancing_generator_is_stated():
+    """It supplies the losses, which the optimisation left out; a snapshot without a solution does not count."""
+    (g,) = _solve(_two_buses([60, 80, 150], 3))["ac_pf_notes"]["balancing"]
+    assert g == {"generator": "g", "max_mw": pytest.approx(_line_loss(80), rel=1e-4)}
 
 
 def test_a_site_fed_only_by_a_link_is_balanced_where_the_link_arrives():
@@ -265,11 +282,8 @@ def test_a_served_load_is_left_alone(losses):
     n = _two_buses(60)
     n.optimize(solver_name="highs", transmission_losses=2 if losses else False)
     out = _flow(n)
-    assert out["ac_pf_notes"] == {
-        "unserved": None,
-        "above_rating": [],
-        "without_generator": [],
-    }
+    notes = out["ac_pf_notes"]
+    assert notes["unserved"] is None and not notes["above_rating"]
     assert out["ac_pf_results"]["loads_t.p"]["d"].iloc[0] == pytest.approx(60)
 
 

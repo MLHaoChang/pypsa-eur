@@ -45,7 +45,7 @@ const SHOW_RETIRED_SECTIONS = false as boolean
  *  A network with no lines or transformers has no load flow to switch on: the
  *  "Not applicable" statement below is then the only reason given, and an Energy
  *  Hub points to Grid study. */
-function RunAgain({ acPfAvailable, from, to, enabled }: { acPfAvailable: boolean, from: number, to: number, enabled: boolean }) {
+function RunAgain({ acPfAvailable, acPfFailed, from, to, enabled }: { acPfAvailable: boolean, acPfFailed: boolean, from: number, to: number, enabled: boolean }) {
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
   const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const project = useUIStore(s => s.currentProject)
@@ -76,7 +76,7 @@ function RunAgain({ acPfAvailable, from, to, enabled }: { acPfAvailable: boolean
           Grid checks are in Grid study ›
         </button>
       )}
-      {!acPfAvailable && !noBranches && (
+      {!acPfAvailable && !acPfFailed && !noBranches && (
         <>
           <StatePill state="not_modelled" />
           <span className="text-muted">AC power flow was not part of this run.</span>
@@ -463,6 +463,11 @@ export default function LoadFlow() {
 
   return (
     <div data-testid="results-view-loadflow" className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm [&>*]:shrink-0">
+      {acPfStatus?.failed && (
+        <section>
+          <p className="text-[11px] text-danger">The AC power flow failed: {acPfStatus.failed}. There are no AC results. The optimisation&apos;s results are not affected.</p>
+        </section>
+      )}
 
       {/* ── Truncated-window banner (FIX 1 secondary, results-tabs-window
           final review) — a narrow-but-wide window can still hit the
@@ -478,7 +483,7 @@ export default function LoadFlow() {
       <section>
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-h3 font-semibold text-text">Network</h3>
-          <RunAgain acPfAvailable={acPfAvailable} from={win.from} to={win.to} enabled={winValid} />
+          <RunAgain acPfAvailable={acPfAvailable} acPfFailed={!!acPfStatus?.failed} from={win.from} to={win.to} enabled={winValid} />
           {/* Result-source toggle. Hidden when Stage 2 hasn't run yet — the
               backend would just return the same LOPF data either way, so
               giving the user a no-op pill would be misleading. Same store
@@ -1006,13 +1011,6 @@ export default function LoadFlow() {
       {/* ── AC Power Flow status section ──────────────────────── */}
       {/* Surface convergence + slack info from the dedicated /ac_pf/status
           endpoint. Hidden when Stage 2 hasn't run since the last solve. */}
-      {acPfStatus?.failed && (
-        <section>
-          <h3 className="text-h3 font-semibold text-text mb-2">AC Power Flow status</h3>
-          <p className="text-[11px] text-danger">The AC power flow stopped with an error, so there are no AC results. The optimisation&apos;s results are not affected.</p>
-          <p className="text-[11px] text-muted mt-2">Error: {acPfStatus.failed}</p>
-        </section>
-      )}
       {acPfStatus?.available && (
         <section>
           <h3 className="text-h3 font-semibold text-text mb-2">AC Power Flow status</h3>
@@ -1459,7 +1457,6 @@ export default function LoadFlow() {
   )
 }
 
-/** Seed tile: a count (names in the tooltip) so the value never outgrows its quarter-width tile. */
 type LossHours = NonNullable<Awaited<ReturnType<typeof resultsApi.getLosses>>>['hours']
 
 /** Names the snapshots that the AC loss figures leave out, because the flow found no solution for them. */
@@ -1484,29 +1481,47 @@ const mw = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2
 const snapshotsText = (k: number) => `${k} ${k === 1 ? 'snapshot' : 'snapshots'}`
 
 /** What the AC power flow did that the optimisation did not. */
+const LIST_FOLD = 5
+
 function FlowNotes({ notes }: { notes?: AcPfNotes | null }) {
+  const [showAll, setShowAll] = useState(false)
   if (notes == null) return null
+  const lines = [
+    ...notes.above_rating.map(g => ({
+      key: `above ${g.generator}`, tone: 'text-danger',
+      text: `${g.generator} runs above its limit in ${snapshotsText(g.hours)}: ${mw(g.worst_mw)} MW, limit ${mw(g.limit_mw)} MW. It balances the network, so it also supplies the losses.`,
+    })),
+    ...(notes.unserved ? [{
+      key: 'unserved', tone: 'text-muted',
+      text: `The optimisation left load unserved in ${snapshotsText(notes.unserved.hours)}, up to ${mw(notes.unserved.peak_mw)} MW. The flow carries only the load that was served.`,
+    }] : []),
+    ...notes.balancing.map(g => ({
+      key: `balancing ${g.generator}`, tone: 'text-muted',
+      text: `${g.generator} balances the flow: ${g.max_mw > 0 ? '+' : '−'}${mw(Math.abs(g.max_mw))} MW against the optimisation at most.`,
+    })),
+    ...notes.without_generator.map(p => ({
+      key: `part ${p.bus}`, tone: 'text-muted',
+      text: `The ${p.buses} buses around ${p.bus} have no generator of their own. The flow balances them at ${p.bus}, with up to ${mw(p.max_mw)} MW that the optimisation did not plan.`,
+    })),
+    ...(notes.single_buses.length > 0 ? [{
+      key: 'single', tone: 'text-muted',
+      text: `Only links reach ${notes.single_buses.slice(0, LIST_FOLD).join(', ')}${notes.single_buses.length > LIST_FOLD ? ` and ${notes.single_buses.length - LIST_FOLD} more` : ''}. The flow assumes 1.0 p.u. there, it does not calculate it.`,
+    }] : []),
+  ]
+  const shown = showAll ? lines : lines.slice(0, LIST_FOLD)
   return (
     <>
-      {notes.unserved && (
-        <p className="text-[11px] text-muted mt-2">
-          The optimisation left load unserved in {snapshotsText(notes.unserved.hours)}, up to {mw(notes.unserved.peak_mw)} MW. The flow carries only the load that was served.
-        </p>
+      {shown.map(l => <p key={l.key} className={`text-[11px] mt-2 ${l.tone}`}>{l.text}</p>)}
+      {lines.length > shown.length && (
+        <button type="button" className="text-[11px] text-accent mt-2 hover:underline" onClick={() => setShowAll(true)}>
+          ({lines.length - shown.length} more) Show all
+        </button>
       )}
-      {notes.above_rating.map(g => (
-        <p key={g.generator} className="text-[11px] text-danger mt-2">
-          {g.generator} runs above its limit in {snapshotsText(g.hours)}: {mw(g.worst_mw)} MW, limit {mw(g.limit_mw)} MW. It balances the network, so it also supplies the losses.
-        </p>
-      ))}
-      {notes.without_generator.map(p => (
-        <p key={p.bus} className="text-[11px] text-muted mt-2">
-          The {p.buses} buses around {p.bus} have no generator of their own. The flow balances them at {p.bus}, with up to {mw(p.max_mw)} MW that the optimisation did not plan.
-        </p>
-      ))}
     </>
   )
 }
 
+/** Seed tile: a count (names in the tooltip) so the value never outgrows its quarter-width tile. */
 function SeededByKPI({ seededBy }: { seededBy: string[] }) {
   const n = seededBy.length
   if (n === 0) return <KPI label="Seeded by" value="Flat start" hint="No active phase-shifting transformer: the flow started flat." />

@@ -224,6 +224,11 @@ export function listPeriods(ts: TSPayload | null | undefined): Array<number | st
     : arr.map(String).sort()
 }
 
+/** A row without any value: the AC power flow found no solution there. Its sum is NaN (a gap), never 0. */
+export function isUnsolvedRow(row: ReadonlyArray<number | null>): boolean {
+  return row.length > 0 && row.every(v => v == null)
+}
+
 export function aggregateTS(
   ts: TSPayload | null | undefined,
   pickCols: Set<string>,
@@ -246,7 +251,7 @@ export function aggregateTS(
   const out: Array<{ snapshot: string; value: number }> = []
   for (let row = rFrom; row <= rTo; row++) {
     const r = ts.data[row]
-    let s = 0
+    let s = isUnsolvedRow(r) ? NaN : 0
     for (const i of idxs) {
       const v = r[i]
       if (typeof v === 'number' && Number.isFinite(v)) s += v

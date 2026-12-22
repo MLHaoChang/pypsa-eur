@@ -1489,14 +1489,18 @@ export type CurtailmentByCausePayload =
   | { status: 'not_established'; reason: CurtailmentNotEstablishedReason | (string & {})
       plants: Record<string, CurtailmentByCausePlant> }
 
-// One AC PF convergence row: `ok: null` means PyPSA did not report convergence
-// for that snapshot (unknown: neither converged nor failed).
 export interface AcPfNotes {
   unserved: { hours: number; peak_mw: number } | null
   above_rating: Array<{ generator: string; hours: number; worst_mw: number; limit_mw: number }>
+  // Largest change against the optimisation, per generator that balances the flow.
+  balancing: Array<{ generator: string; max_mw: number }>
   without_generator: Array<{ bus: string; buses: number; max_mw: number }>
+  // Buses with neither a generator nor a branch: only links reach them.
+  single_buses: string[]
 }
 
+// One AC PF convergence row: `ok: null` means PyPSA did not report convergence
+// for that snapshot (unknown: neither converged nor failed).
 export type AcPfConvergenceRow = { snapshot: string; period?: number | string | null; ok: boolean | null }
 
 /** One card of the Results headline strip (`GET /results/headline_kpis`). */

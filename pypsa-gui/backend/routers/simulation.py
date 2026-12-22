@@ -2020,10 +2020,10 @@ def run_ac_pf():
             import traceback as _tb
             for _line in _tb.format_exc().rstrip().split("\n"):
                 log_queue.put(f"TRACEBACK: {_line}")
-            # The optimisation this flow started from stays solved (E7-01): its
-            # results, status and fingerprint are not the flow's to fail.
-            from services.run_grid_pf import lp_after_failed_flow
-            _state_update(status="completed", condition=lp_after_failed_flow(_solved_as, exc))
+            # The solve this flow started from stays as it was (E7-01): its
+            # status, condition and results are not the flow's to fail.
+            from services.run_grid_pf import flow_error
+            _state_update(status="completed", condition=_solved_as, ac_pf_error=flow_error(exc))
 
     # Carry the request's context into the worker. Step 0b resolves the active
     # project into a ContextVar, and a bare `threading.Thread` does NOT inherit
@@ -2072,6 +2072,7 @@ def run_ac_pf():
             ac_pf_stripped_voll_slacks=None,
             ac_pf_seeded_by=None,
             ac_pf_notes=None,
+            ac_pf_error=None,
             ac_pf_converged_count=None,
             ac_pf_total_snapshots=None,
             ac_pf_unknown_count=None,

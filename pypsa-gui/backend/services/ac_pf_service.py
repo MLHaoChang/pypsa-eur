@@ -445,6 +445,16 @@ def _fix_served_load(n) -> dict | None:
     return {"hours": int((unserved > 0).sum()), "peak_mw": float(unserved.max())}
 
 
+def _balancing(n, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[dict]:
+    """The generators whose power the flow changed, with the largest change (MW) in a snapshot it solved."""
+    p = n.generators_t.p.loc[np.array([x is True for x in converged])]
+    if p.empty:
+        return []
+    change = p - lp_p.reindex(index=p.index, columns=p.columns).fillna(0.0)
+    largest = {str(g): float(change.at[change[g].abs().idxmax(), g]) for g in change.columns if change[g].notna().any()}
+    return [{"generator": g, "max_mw": mw} for g, mw in largest.items() if abs(mw) > _BALANCE_TOL_MW]
+
+
 def _above_rating(n, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[dict]:
     """The generators that the flow moved above their rating, in the hours it solved. It balances the network's losses
     on one generator per part, whatever that unit can deliver."""
@@ -619,7 +629,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     lp_dispatch = network.generators_t.p.copy()
     unserved = _fix_served_load(network)
     if unserved:
-        phase(f"Stage 2: The optimisation left load unserved in {unserved['hours']} hour(s), up to "
+        phase(f"Stage 2: The optimisation left load unserved in {unserved['hours']} snapshots, up to "
               f"{unserved['peak_mw']:.4g} MW. The flow carries the served load.")
 
     # 4. Resolve slack bus.
@@ -638,7 +648,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
 
             from services.solver import pf_parts
 
-            (pf_result, seeded_by), fed_by_links = pf_parts.solve(network, lambda m: run_pf(
+            (pf_result, seeded_by), no_generator = pf_parts.solve(network, lambda m: run_pf(
                 m,
                 phase,
                 snapshots=m.snapshots,
@@ -646,6 +656,9 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
                 use_seed=False,
                 distribute_slack=False,
             ))
+            alone = [p["bus"] for p in no_generator
+                     if p["buses"] == 1 and network.buses.at[p["bus"], "carrier"] in ("", "AC")]
+            fed_by_links = [p for p in no_generator if p["buses"] > 1]
             for part in fed_by_links:
                 phase(f"Stage 2: No generator in the part around bus '{part['bus']}' ({part['buses']} buses): "
                       f"the flow balances it there, up to {part['max_mw']:.4g} MW.")
@@ -719,6 +732,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
 
     # 6. Snapshot AC PF result state.
     ac_pf_snapshot = _snapshot_result_state(network)
+    balancing = _balancing(network, lp_dispatch, oks)
     above_rating = _above_rating(network, lp_dispatch, oks)
 
     return {
@@ -732,7 +746,8 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         # lpf() (`pf(use_seed=True)`); empty when it started flat.
         "ac_pf_seeded_by": seeded_by,
         # What the flow did that the optimisation did not (E2-03, E2-05).
-        "ac_pf_notes": {"unserved": unserved, "above_rating": above_rating, "without_generator": fed_by_links},
+        "ac_pf_notes": {"unserved": unserved, "balancing": balancing, "above_rating": above_rating,
+                        "without_generator": fed_by_links, "single_buses": alone},
         "ac_pf_converged_count": n_ok,
         "ac_pf_unknown_count": n_unknown,
         "ac_pf_total_snapshots": n_total,

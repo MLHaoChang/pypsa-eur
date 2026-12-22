@@ -119,7 +119,7 @@ def read_live(expected: dict) -> dict:
                 for k in (
                     "status",
                     "kind",
-                    "condition",
+                    "ac_pf_error",
                     "ac_pf_converged_count",
                     "ac_pf_total_snapshots",
                 )

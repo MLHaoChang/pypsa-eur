@@ -1057,7 +1057,8 @@ def publish_foreground_run(token: dict | None, ctx: Any) -> dict | None:
         summary['metrics'] = copy.deepcopy(metrics)
     elif run_status == 'failed':
         error = {'error_kind': 'solver_failed',
-                 'message': str(state.get('condition') or 'The solve failed.')[:500]}
+                 'message': str((state.get('ac_pf_error') if flow_failed(state) else state.get('condition'))
+                                or 'The solve failed.')[:500]}
     sections = None
     fingerprint = None
     warnings: list[str] = []

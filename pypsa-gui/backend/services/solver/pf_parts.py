@@ -33,8 +33,8 @@ def _fed_by_a_link(n, buses) -> str:
 
 
 def solve(network, pf) -> tuple[object, list[dict]]:
-    """``pf(network)``, on a repaired copy where PyPSA needs one; and the parts of several buses that no generator
-    balances: the balancing bus, the number of buses, and the most power (MW) that it had to make up in an hour."""
+    """``pf(network)``, on a repaired copy where PyPSA needs one; and the parts that no generator balances: the
+    balancing bus, the number of buses, and the most power (MW) that it had to make up in an hour."""
     parts = _parts(network)
     # A part's own class lists a branch type once the network has a row of it.
     types = [c for c in ("Line", "Transformer") if not network.c[c].static.empty]
@@ -76,7 +76,7 @@ def solve(network, pf) -> tuple[object, list[dict]]:
             "max_mw": float(made_up[f"{_NAME}{i}"]),
         }
         for i, part in enumerate(parts)
-        if (bus := names.get(f"{_NAME}{i}")) is not None and len(part.buses_i()) > 1
+        if (bus := names.get(f"{_NAME}{i}")) is not None
     ]
     return result, fed
 

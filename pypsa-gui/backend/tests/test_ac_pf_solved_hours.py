@@ -8,6 +8,8 @@ Engine check E2-12 (the bus card averaged trial values) and E7-01 (a flow that r
 # ruff: noqa: F811 -- imported pytest fixtures
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -18,7 +20,8 @@ from harness import outcomes
 from services.pypsa_service import PyPSAService
 from services.results import solved_hours
 from services.results.emissions import compute_emissions
-from services.run_grid_pf import failure_reason, flow_failed, lp_after_failed_flow
+from services import run_grid_pf
+from services.run_grid_pf import failure_reason, flow_error, flow_failed
 from tests.test_ac_pf_honest_hours import _solve, _two_buses
 from tests.test_project_flow import site  # noqa: F401  (fixture)
 from tests.test_run_separability import _line_network, _wait_idle
@@ -123,6 +126,43 @@ def test_emissions_of_the_flow_count_the_solved_hours_only():
     assert np.isfinite(want) and got["total_tCO2"] == pytest.approx(want)
 
 
+def test_storage_emits_in_the_solved_hours_only():
+    n = _two_buses([60, 120], 2)
+    n.add("Carrier", "diesel", co2_emissions=0.5)
+    n.add("StorageUnit", "s", bus="b", carrier="diesel", p_nom=10)
+    state = _solve(n)
+    state["ac_pf_results"]["storage_units_t.p"] = pd.DataFrame(
+        {"s": [10.0, 10.0]}, index=n.snapshots
+    )
+
+    def frame(n, table, attr, src="lopf"):
+        return _result_df(n, table, attr, src, state=state)
+
+    assert compute_emissions(n, "ac_pf", result_df=frame)[
+        "total_tCO2"
+    ] == pytest.approx(5)
+
+
+def test_the_emissions_answer_says_what_it_covers(client, site):
+    _solved_in(client, _two_buses([60, 120], 2), "em", site)
+    client.post("/api/simulation/run_ac_pf")
+    _wait_idle(client)
+    got = client.get("/api/results/emissions?source=ac_pf").json()
+    assert (got["hours"]["solved"], got["hours"]["total"], got["total_tCO2"]) == (
+        1,
+        2,
+        0,
+    )
+    assert "hours" not in client.get("/api/results/emissions").json()
+
+    _solved_in(client, _two_buses([150], 1), "em0", site)
+    client.post("/api/simulation/run_ac_pf")
+    _wait_idle(client)
+    assert (
+        client.get("/api/results/emissions?source=ac_pf").json()["total_tCO2"] is None
+    )
+
+
 # --- E7-01 -----------------------------------------------------------------------------------
 
 
@@ -145,9 +185,8 @@ def test_a_flow_that_fails_leaves_the_solve_as_it_was(
     book = client.get("/api/results/workbook.xlsx")
 
     after = _failing_flow(client, monkeypatch)
-    assert after["status"] == "completed" and after["condition"].startswith(
-        "optimal; ac_pf_failed: "
-    )
+    assert after["status"] == "completed"
+    assert after["condition"] == before["condition"] == "optimal"
     assert after["objective"] == before["objective"]
     with bound_ctx(client):
         ctx = PyPSAService.get_active_context()
@@ -157,7 +196,7 @@ def test_a_flow_that_fails_leaves_the_solve_as_it_was(
     )
     assert client.get("/api/results/ac_pf/status").json() == {
         "available": False,
-        "failed": "KeyError: None",
+        "failed": "an internal error; the solver log has the details",
     }
 
     # The same solve can be tried again, and a flow that works clears the failure.
@@ -167,15 +206,19 @@ def test_a_flow_that_fails_leaves_the_solve_as_it_was(
     assert "failed" not in client.get("/api/results/ac_pf/status").json()
 
 
+FAILED = {
+    "kind": "ac_pf",
+    "status": "completed",
+    "condition": "optimal",
+    "ac_pf_error": "no slack",
+}
+
+
 def test_the_failed_flow_is_still_reported_as_a_failed_job():
-    state = {
-        "kind": "ac_pf",
-        "status": "completed",
-        "condition": "optimal; ac_pf_failed: x",
-    }
-    assert flow_failed(state)
-    # The same words after a chained flow belong to a solve that succeeded.
-    assert not flow_failed(state | {"kind": "lopf"})
+    assert flow_failed(FAILED)
+    assert not flow_failed(FAILED | {"kind": "lopf"}) and not flow_failed(
+        FAILED | {"ac_pf_error": None}
+    )
     worker = object()
     expected = {
         "ctx": 1,
@@ -185,7 +228,7 @@ def test_the_failed_flow_is_still_reported_as_a_failed_job():
         "job_id": "j",
         "started_at": "t",
     }
-    read = state | {
+    read = FAILED | {
         "ctx": 1,
         "project": "p",
         "worker": worker,
@@ -205,50 +248,48 @@ def test_the_sealed_run_of_a_failed_flow_is_failed(monkeypatch):
     monkeypatch.setattr(run_evidence, "publish_run", lambda *_a, **k: sealed.update(k))
 
     class Ctx:
-        import threading
-
         solver_state_lock = threading.RLock()
-        solver_state = {
-            "kind": "ac_pf",
-            "status": "completed",
-            "condition": "optimal; ac_pf_failed: x",
-        }
+        solver_state = FAILED
 
-    token = dict.fromkeys(
-        (
-            "root",
-            "project_id",
-            "run_id",
-            "kind",
-            "started_at",
-            "solver_kind",
-            "job_id",
-            "unsaved_inputs",
-            "actor_id",
-        )
+    fields = (
+        "root project_id run_id kind started_at job_id unsaved_inputs actor_id".split()
     )
-    run_evidence.publish_foreground_run(token | {"solver_kind": "ac_pf"}, Ctx())
-    assert sealed["status"] == "failed" and "ac_pf_failed" in sealed["error"]["message"]
+    run_evidence.publish_foreground_run(
+        dict.fromkeys(fields) | {"solver_kind": "ac_pf"}, Ctx()
+    )
+    assert sealed["status"] == "failed" and sealed["error"]["message"] == "no slack"
+
+
+def test_a_power_flow_rule_names_the_failure():
+    class Ctx:
+        solver_state = FAILED
+        network = None
+
+    missing = run_grid_pf.read(Ctx())
+    assert missing.code == "ac_pf_failed" and missing.reason.endswith("no slack")
 
 
 @pytest.mark.parametrize(
-    "before, exc, want",
+    "exc, want",
     [
-        ("optimal", RuntimeError("no slack"), "optimal; ac_pf_failed: no slack"),
-        (
-            "optimal; ac_pf_failed: old",
-            RuntimeError("new"),
-            "optimal; ac_pf_failed: new",
-        ),
-        ("suboptimal", KeyError(None), "suboptimal; ac_pf_failed: KeyError: None"),
-        (None, RuntimeError(), "optimal; ac_pf_failed: RuntimeError: "),
+        (RuntimeError("no slack"), "no slack"),
+        (RuntimeError(), "an internal error; the solver log has the details"),
+        (KeyError(None), "an internal error; the solver log has the details"),
     ],
 )
-def test_the_optimisations_condition_stands_beside_the_failure(before, exc, want):
-    assert lp_after_failed_flow(before, exc) == want
-    assert failure_reason(want) == want.split("ac_pf_failed: ")[1]
+def test_the_failure_is_said_in_words(exc, want):
+    assert flow_error(exc) == want
 
 
-@pytest.mark.parametrize("condition", [None, "", "optimal", "lopf+ac_pf_ok", 3])
-def test_a_condition_without_a_failure_has_no_reason(condition):
-    assert failure_reason(condition) is None
+@pytest.mark.parametrize(
+    "state, why",
+    [
+        ({"condition": "optimal; ac_pf_failed: x"}, "x"),  # a flow chained to its solve
+        (FAILED, "no slack"),
+        ({"condition": "optimal"}, None),
+        ({"condition": "lopf+ac_pf_ok"}, None),
+        ({}, None),
+    ],
+)
+def test_the_reason_of_either_flow(state, why):
+    assert failure_reason(state) == why

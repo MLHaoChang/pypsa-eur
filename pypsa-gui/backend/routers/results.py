@@ -913,7 +913,7 @@ def get_ac_pf_status():
     if not available:
         from services.run_grid_pf import failure_reason
 
-        why = failure_reason(s.get("condition"))
+        why = failure_reason(s)
         return {"available": False} if why is None else {"available": False, "failed": why}
     return {
         "available": True,
@@ -1088,6 +1088,8 @@ def get_emissions(source: str = "lopf"):
     if payload is not None and source == "ac_pf" and run.state.get("ac_pf_results") is not None:
         # The tonnes cover only these hours of the flow.
         payload["hours"] = solved_hours.summary(run.state, n.snapshots)
+        if not payload["hours"]["solved"]:
+            payload["total_tCO2"] = None
     return _not_solved() if payload is None else payload
 
 

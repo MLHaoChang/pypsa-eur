@@ -1987,8 +1987,8 @@ def run_simulation(
                     log_queue.put(f"ERROR: Stage 2 AC PF: {exc}")
                     for line in tb_str.rstrip().split("\n"):
                         log_queue.put(f"TRACEBACK: {line}")
-                    from services.run_grid_pf import lp_after_failed_flow
-                    condition = lp_after_failed_flow(condition, exc)
+                    from services.run_grid_pf import flow_error
+                    condition = f"{condition}; ac_pf_failed: {flow_error(exc)}"
             if status in ("ok", "optimal"):
                 # Persist input provenance with results under the SAME solve
                 # lock. Axis alignment alone cannot detect parameter edits.
