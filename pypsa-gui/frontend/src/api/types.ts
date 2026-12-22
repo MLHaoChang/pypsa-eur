@@ -1489,6 +1489,8 @@ export interface FinanceState {
   digest: string
   status: string
   message?: string
+  /** The priced assets that start above 0 (E1-14). */
+  start_sizes?: Array<{ asset: string; size: string }>
 }
 
 /** One broken edge of a report's or the investment case's verdict (`provenance_graph.studies.verdict_wire`, PG-05):
