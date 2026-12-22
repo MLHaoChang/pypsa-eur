@@ -42,7 +42,8 @@ On `claude/reliability-network-spec` @08b91470b177ab7219a944b083fc40de49bcd994, 
 7. Missing values never block. The result says how many assumed values it used, with a link.
 8. After a run, changing the goal makes the result out of date, and Save says so.
 9. **Owner, PRODUCT-GOAL-1:** hydrogen, ammonia and concentrate start with 99 % of the contracted yearly amount, assumed and changeable. The prototype has typed amounts not delivered, and counts load hours at the concentrator.
-10. Hybrid plant: 97 % of what it delivers without failures is proposed; the owner has not decided.
+10. **Owner, LATE-DELIVERY-1:** a delivery lost in an outage counts as delivered if it is made up within a month (an input, default 30 days). Hours below the contract stand beside it. The prototype has no such input; it only has the choice whether the store may bridge an outage. Settle with the planning lead whether that choice stays beside the new input.
+11. Hybrid plant: 97 % of what it delivers without failures is proposed; the owner has not decided.
 
 ## Shared campus diagram
 
