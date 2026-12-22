@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import pathlib
 
+import pandas as pd
 import pytest
 import pypsa
 
@@ -231,6 +232,45 @@ def test_a_vintage_counts_from_its_own_year_on_units_and_branches():
         assert caps[feeder] == pytest.approx(branch * eff)
 
 
+def test_a_later_vintage_outlives_its_retired_row():
+    n = staged()
+    n.generators.loc["genset_1", ["p_nom_opt", "p_nom_extendable"]] = [6.0, True]
+    n.meta["vintage_results"] = {
+        "Generator": {
+            "genset_1": {
+                "initial_capacity": 0.0,
+                "periods": [{"build_year": 2035, "p_nom_opt": 6.0, "lifetime": 25.0}],
+            }
+        }
+    }
+    blocks = {b[0]: b for b in period_blocks(n.snapshots)}
+    rows = {p: rbd._PeriodView(n, b).generators for p, b in blocks.items()}
+    # The row itself retires in 2028; before 2035 it has no capacity.
+    assert rows[2027].at["genset_1", "p_nom_opt"] == 0.0
+    assert "genset_1" not in rows[2030].index
+    assert rows[2035].at["genset_1", "p_nom_opt"] == 6.0
+
+
+def test_an_import_without_a_schedule_for_the_period_keeps_its_capacity(monkeypatch):
+    from services.adequacy import energization
+
+    n = staged()
+    eff = n.links.at["grid_import", "efficiency"]
+    monkeypatch.setattr(energization, "energized_mw_by_period", lambda n, link: None)
+    got = _import_mw(rbd.template_rbd(n, period=2027))
+    assert got == pytest.approx(33.0 * eff)
+
+
+def test_a_flat_network_refuses_in_its_own_words():
+    n = flat()
+    n.links.loc[n.links.bus1 == "it_bus", "active"] = False
+    n.generators.loc[n.generators.bus == "it_bus", "active"] = False
+    n.storage_units.loc[n.storage_units.bus == "it_bus", "active"] = False
+    with pytest.raises(ValueError) as exc:
+        rbd.period_rbds(n)
+    assert type(exc.value) is ValueError and "ALL" not in str(exc.value)
+
+
 # ── the headline ──────────────────────────────────────────────────────────
 
 
@@ -257,6 +297,8 @@ def test_the_headline_is_the_worst_period_and_lists_every_one():
 def test_a_tie_goes_to_the_earliest_period():
     assert AV.worst_period({2030: 0.9, 2027: 0.9, 2035: 0.95}) == 2027
     assert AV.worst_period({2027: None, 2030: 0.9}) == 2030
+    with pytest.raises(AV.MetricInputError, match="no period has"):
+        AV.worst_period({2027: None})
 
 
 def test_the_mix_verdict_is_the_worst_periods():
@@ -311,6 +353,20 @@ def test_the_all_periods_diagram_is_a_catalogue_never_a_figure():
         X.constraints_out(m, n.generators.index, 0.99, "r1")
 
 
+def test_a_flat_network_leaves_its_schedule_unread():
+    # The gap S1 leaves for its own follow-up: only a period caps the import.
+    n = flat()
+    link = n.links.index[n.links.bus1 != "it_bus"][0]
+    (before,) = rbd.period_rbds(n).values()
+    n.links_t["eh_energization_mw"] = pd.DataFrame({link: 1.0}, index=n.snapshots)
+    (after,) = rbd.period_rbds(n).values()
+    caps = [
+        [(c.name, c.capacity_mw) for c in rbd.components(m.root)]
+        for m in (before, after)
+    ]
+    assert link in dict(caps[0]) and caps[0] == caps[1]
+
+
 # ── the RAM exchange ──────────────────────────────────────────────────────
 
 
@@ -348,12 +404,17 @@ def test_the_exchange_carries_the_worst_period_and_each_values_period():
     assert kept["derate_periods"]["genset_1"] == 2027
     assert kept["derate_periods"]["genset_new_2035"] == 2035
     assert kept["not_derated"] == []
+    assert list(ex["derates"]) == sorted(ex["derates"])
+    assert ex["floor"]["refused"] is None
     assert X.floor_row(ex["rows"])["value"] == ex["floor"]["cover_mw"]
 
 
-def test_a_derate_is_the_lowest_over_the_periods(monkeypatch):
+@pytest.mark.parametrize(
+    ("each", "period"), [((0.9, 0.7, 0.8), 2030), ((0.7, 0.7, 0.8), 2027)]
+)
+def test_a_derate_is_the_lowest_over_the_periods(monkeypatch, each, period):
     real = X.constraints_out
-    lower = iter((0.9, 0.7, 0.8))
+    lower = iter(each)
 
     def out(*a):
         ex = real(*a)
@@ -362,7 +423,7 @@ def test_a_derate_is_the_lowest_over_the_periods(monkeypatch):
     monkeypatch.setattr(X, "constraints_out", out)
     ex = exchange(staged())
     assert ex["derates"]["grid_supply"] == 0.7
-    assert ex["derate_periods"]["grid_supply"] == 2030
+    assert ex["derate_periods"]["grid_supply"] == period
 
 
 def test_one_period_that_refuses_the_floor_refuses_it_for_all():
@@ -370,12 +431,21 @@ def test_one_period_that_refuses_the_floor_refuses_it_for_all():
     ex = exchange(staged(), 0.999)
     assert X.floor_row(ex["rows"]) is None and ex["floor"]["cover_mw"] is None
     assert list(ex["floor"]["refused_periods"]) == [2030]
+    assert ex["floor"]["refused"].startswith("2030: ")
 
 
 def test_a_unit_serving_only_without_critical_load_is_named():
     ex = exchange(_without_load(staged(), 2035))
     assert "genset_new_2035" not in ex["derates"]
     assert X.by_period(ex)["not_derated"] == ["genset_new_2035"]
+
+
+def test_load_shedding_is_never_named_as_a_unit_without_a_derate():
+    n = _without_load(staged(), 2035)
+    n.add("Generator", "shed", bus="it_bus", carrier="load_shedding", p_nom=99.0)
+    n.generators.loc["shed", ["build_year", "lifetime"]] = [2035, 40]
+    models = rbd.period_rbds(n)
+    assert rbd.undrawn_generators(n, models) == ["genset_new_2035"]
 
 
 # ── a flat network is unchanged ───────────────────────────────────────────
@@ -418,6 +488,13 @@ def test_a_ram_record_of_all_periods_at_once_is_out_of_date():
     assert R.ALL_PERIODS_CODE not in _ram_row(old, False)["stale_because"]
     new = _ram_record(by_period=X.by_period(exchange(staged())))
     assert R.ALL_PERIODS_CODE not in _ram_row(new, True)["stale_because"]
+    # Only the RAM stage reads the diagram.
+    load = R.build_record(
+        "load", status="done", ledger=None, records={}, network_fingerprint="fp"
+    )
+    rows = R.evaluate({"load": load}, None, network_fingerprint="fp", staged=True)
+    row = next(r for r in rows if r["stage"] == "load")
+    assert R.ALL_PERIODS_CODE not in row["stale_because"]
     assert R.validate(json.loads(json.dumps(new))) == new
 
 
@@ -438,7 +515,17 @@ def test_an_old_skip_read_from_all_periods_at_once_is_out_of_date(reason, marked
     assert R.ALL_PERIODS_CODE not in _ram_row(old, False)["stale_because"]
 
 
-@pytest.mark.parametrize("raw", [{}, {"periods": []}, {"periods": [{"period": 1}]}, 3])
+@pytest.mark.parametrize(
+    ("raw", "listed"),
+    [({"periods": [{}]}, True), ({"periods": []}, False), ({"periods": 3}, False)],
+)
+def test_only_a_filled_list_lists_the_periods(raw, listed):
+    assert R.lists_periods(raw) is listed
+
+
+@pytest.mark.parametrize(
+    "raw", [{}, {"periods": []}, {"periods": [{"period": 1}]}, {"periods": [3]}, 3]
+)
 def test_a_malformed_by_period_is_refused(raw):
     with pytest.raises(R.StageRecordError):
         _ram_record(by_period=raw)
