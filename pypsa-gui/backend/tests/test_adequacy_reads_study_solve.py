@@ -188,6 +188,19 @@ def test_a_live_solve_wins_over_the_study(client, after_study, template, install
         assert "left_out" not in r.json()
 
 
+def test_a_live_solve_that_built_nothing_leaves_nothing_out(client, after_study, template, install_network):
+    """The user's own LOPF chose no genset after the edit: that is its answer, not a gap."""
+    from services.pypsa_service import PyPSAService
+
+    install_network(_solved(template, built=0.0), name="P")
+    ctx = PyPSAService.get_active_context()
+    ctx.solver_state.update({k: v for k, v in after_study.solver_state.items()
+                             if k in (study_solve.KEY, "eh_study")})
+    dirty_state.bump_revision(ctx)
+    assert study_solve.withheld_state(ctx) == "out_of_date"
+    assert study_solve.left_out(ctx) is None
+
+
 def test_no_study_reads_the_live_network_with_nothing_added(client, after_study):
     for key in (study_solve.KEY, "eh_study", EH_REPORT_STORE_KEY):
         after_study.solver_state.pop(key, None)
