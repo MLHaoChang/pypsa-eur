@@ -739,17 +739,17 @@ def _reattach_component_series(n, attr: str, name: str,
             continue
 
 
-def _table_order(n, attr: str) -> list[tuple[object, bool, pd.Index]]:
-    """``(table, is a row table, its labels in order)`` for the component's row table and every
-    ``n.<attr>_t`` table, read before a remove+add."""
+def _table_order(n, attr: str) -> list[tuple[str | None, pd.Index]]:
+    """``(table, its labels in order)`` for the component's row table (None) and every ``n.<attr>_t``
+    table, read before a remove+add."""
     ts_store = getattr(n, f"{attr}_t", None)
-    out = [(None, True, getattr(n, attr).index.copy())]
+    out = [(None, getattr(n, attr).index.copy())]
     for ts_attr in (list(ts_store.keys()) if ts_store is not None else []):
-        out.append((ts_attr, False, ts_store[ts_attr].columns.copy()))
+        out.append((ts_attr, ts_store[ts_attr].columns.copy()))
     return out
 
 
-def _keep_table_order(n, attr: str, order: list[tuple[object, bool, pd.Index]]) -> None:
+def _keep_table_order(n, attr: str, order: list[tuple[str | None, pd.Index]]) -> None:
     """Put the re-added component back in its place, in its row table and its time-series tables.
 
     ``n.add`` appends, so an edit moved the asset to the end of its table. The solve's input
@@ -757,7 +757,8 @@ def _keep_table_order(n, attr: str, order: list[tuple[object, bool, pd.Index]]) 
     an edited project read out of date even after its next solve (engine check E7-03), and so did
     one whose edit was undone. Labels not in ``order`` go last."""
     ts_store = getattr(n, f"{attr}_t", None)
-    for ts_attr, rows, labels in order:
+    for ts_attr, labels in order:
+        rows = ts_attr is None
         df = getattr(n, attr) if rows else ts_store[ts_attr]
         now = df.index if rows else df.columns
         if now.equals(labels):
