@@ -290,6 +290,17 @@ def text_of(payload: dict | None) -> str | None:
     return inner or payload.get(TEXT_KEY)
 
 
+def without_text(value: Any) -> Any:
+    """A served payload without the texts at any level, the facts they are
+    worded from kept: what a run's evidence stores. A new object."""
+    if isinstance(value, dict):
+        texts = (TEXT_KEY, SHORT_KEY, CLASS_KEY)
+        return {k: without_text(v) for k, v in value.items() if k not in texts}
+    if isinstance(value, list):
+        return [without_text(v) for v in value]
+    return value
+
+
 def take(payload: dict | None) -> str | None:
     """Remove this module's keys from a payload copy the caller owns (and
     from its ``result``) and return the text. The report collector's: what it

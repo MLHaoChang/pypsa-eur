@@ -1359,7 +1359,9 @@ def _study_result(study_key: str, record: dict) -> dict | None:
         return None
     if isinstance(out, Response) or not isinstance(out, dict):
         return None
-    return jsonable_encoder(out)
+    from services.adequacy.network_note import without_text
+
+    return jsonable_encoder(without_text(out))
 
 
 def _report_output(record: dict) -> dict:

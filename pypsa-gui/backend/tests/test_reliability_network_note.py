@@ -344,6 +344,19 @@ def _collected(mc, body):
     return collect_evidence(study_report=_study(mc), eh_report=body, worksheet=None)
 
 
+def test_a_stored_payload_keeps_the_facts_and_no_text():
+    served = {
+        "result": {nn.TEXT_KEY: "x", nn.SCOPE_KEY: {"grid": [1, 1]}},
+        "sections": [{nn.CLASS_KEY: "x", nn.SHORT_KEY: "x", nn.KINDS_KEY: ["links"]}],
+    }
+    before = copy.deepcopy(served)
+    assert nn.without_text(served) == {
+        "result": {nn.SCOPE_KEY: {"grid": [1, 1]}},
+        "sections": [{nn.KINDS_KEY: ["links"]}],
+    }
+    assert served == before
+
+
 def test_the_evidence_hash_does_not_move_and_the_text_is_shown():
     body = _report(cert=CERT)
     old = _collected(MC, body)

@@ -722,7 +722,10 @@ def _evidence(bases):
 
 
 def test_the_run_evidence_of_a_for_only_sweep_is_masters(solved):
-    assert _digest(_evidence({"good": "FOR", "other": "FOR"})) == EVIDENCE_MASTER
+    ev = _evidence({"good": "FOR", "other": "FOR"})
+    # New since that recording: what the network note is worded from.
+    assert ev.pop("network_limited_kinds") == ["links"]
+    assert _digest(ev) == EVIDENCE_MASTER
 
 
 def test_the_run_evidence_keeps_the_refused_links_verbatim(solved):
@@ -770,6 +773,13 @@ def test_an_old_record_without_the_key_reads_as_on_master():
     )
     live.pop("edited_since_sweep")
     study.pop("edited_since_sweep")
+    # The network note is new since that recording, and names no limits here.
+    for body in (live, study):
+        for key in ("network_note", "network_note_by_class"):
+            assert body.pop(key).endswith(
+                "Each outage is solved again. "
+                "Voltages and reactive power are not checked."
+            )
     assert _digest([live, study]) == OLD_RECORD_MASTER
 
 

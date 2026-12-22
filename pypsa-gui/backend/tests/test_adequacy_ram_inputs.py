@@ -693,6 +693,10 @@ def test_fmeca_without_groups_is_unchanged(dc_network):
     ).hexdigest() == (
         "8c7dc432c468dc8544c13c90d342fd4d9da1d7f8b41148b1718c7b4365e64832"
     )
+    # The note names the FMECA's parts on one side and the diagram's on the
+    # other: they are the same parts.
+    parts = rbd.components(rbd.template_rbd(dc_network).root)
+    assert {r["name"] for r in body["rows"]} == {c.name for c in parts}
     assert body["system_availability"] == rbd.availability(
         rbd.template_rbd(dc_network).root
     )

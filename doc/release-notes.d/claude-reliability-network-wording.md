@@ -1,0 +1,3 @@
+* Feat(pypsa-gui): Every reliability result now says what it leaves out about the site's internal network: no load flow is run for the outages, so hours lost to an overloaded line, cable or transformer, or to a voltage outside its limits, are not counted. The text also says which grid connections and feeders do fail in the run. It stands beside the Monte Carlo, screening, loop, front and certification results, above the FMEA and FMECA tables, under the Guided verdict (in full in its Details), and in the reports, the workbook and the chat's write-up. Results saved before this change show it too. No figure changes.
+
+* Fix(pypsa-gui): The FMEA worksheet table no longer disappears when the FMECA below it is long.
