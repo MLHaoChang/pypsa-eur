@@ -542,7 +542,7 @@ def reconcile_on_boot() -> tuple[int, int]:
         # leased is left for a later read (`feedback_run.settle`).
         from services.solve_queue import KIND_CHAIN_FEEDBACK
         from services.study_chain import feedback_run
-        for row in running or ():
+        for row in running:
             if row.get("kind") != KIND_CHAIN_FEEDBACK or not row.get("storage_dir"):
                 continue
             try:

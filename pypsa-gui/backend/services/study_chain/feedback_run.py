@@ -135,7 +135,7 @@ def _settings(log: Mapping) -> dict:
 
 def _lease_until(log: Mapping) -> float:
     try:
-        return float(log.get("lease_until") or _settings(log).get("lease_until") or 0.0)
+        return float(log.get("lease_until") or _settings(log).get("lease_until"))
     except (TypeError, ValueError, OverflowError):
         return 0.0
 
@@ -398,7 +398,6 @@ def start(
     budget_s=None,
     grid_code=None,
     user_id=None,
-    resolve=None,
 ) -> dict:
     """Queue the run (F7): the job's public view. Refusals raise FeedbackRunError (409) or FeedbackRefusal."""
     from services import ic_sensitivity as ics
@@ -455,9 +454,7 @@ def start(
                     "message": "the open project has changes that are not saved: save it first",
                 }
             )
-        _, inputs = (resolve or resolve_inputs)(
-            row, sd, ctx.network, request, grid_code
-        )
+        _, inputs = resolve_inputs(row, sd, ctx.network, request, grid_code)
         if inputs.get("availability_target") is None:
             raise FeedbackRunError(
                 {
@@ -573,7 +570,7 @@ def _budget_ended(out: Mapping, budget_s) -> bool:
         budget_s is not None
         and out.get("status") == F.NOT_CONVERGED
         and float(out.get("seconds") or 0.0) >= float(budget_s)
-        and "budget ended" in str(out.get("verdict") or "")
+        and "budget ended" in str(out.get("verdict"))
     )
 
 
@@ -596,7 +593,7 @@ def run_queued(
 
     from services import ic_sensitivity as ics
 
-    spec = json.loads(job.solver_config_json or "{}")
+    spec = json.loads(job.solver_config_json)
     sd, run_id, bound = job.storage_dir, spec["run_id"], spec["fingerprint"]
     owner, job_id = _replica(), str(job.id)
     lease = lease_for(job_id, owner, clock)
@@ -631,7 +628,7 @@ def run_queued(
 
         config, inputs = resolved()
         digest = _resolved_digest(config, inputs, basis())
-        resolved_on_snapshot = _sidecars(sd) == (sidecars0 or {})
+        resolved_on_snapshot = _sidecars(sd) == sidecars0
         template = FT.Template(
             ctx.network,
             config,
@@ -681,7 +678,7 @@ def run_queued(
                     round_row
                 )  # the finished round is saved first: it stays whatever comes next
                 changed = check_inputs()
-                if changed and not ended:
+                if changed:
                     ended["status"] = changed
                     stop_event.set()
 

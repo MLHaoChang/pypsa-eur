@@ -730,3 +730,54 @@ def test_a_feedback_job_records_no_run_of_its_project(
     paused.resume()
     _wait_terminal(paused, job["id"])
     assert recorded == []
+
+
+def test_the_job_carries_the_whole_request(
+    client, api_project, paused, project_row, monkeypatch
+):
+    import json
+    import uuid
+
+    name = api_project("cf-spec")
+    row = project_row(name)
+    seen = []
+
+    def resolve(row, sd, network, request, grid_code):
+        seen.append((dict(request), grid_code))
+        return {}, {"availability_target": 0.999}
+
+    monkeypatch.setattr(FR, "resolve_inputs", resolve)
+    body = {
+        "inputs": {"sk_mva": 250.0},
+        "max_rounds": 3,
+        "budget_s": 60,
+        "grid_code": "some-code",
+    }
+    job = client.post(_url(name), json=body).json()["job"]
+    assert seen == [({"sk_mva": 250.0}, "some-code")]
+    spec = json.loads(paused._jobs[uuid.UUID(job["id"])].solver_config_json)
+    assert spec.pop("run_id") and spec.pop("fingerprint")
+    assert spec == {
+        "project_uuid": str(row.id),
+        "request": {"sk_mva": 250.0},
+        "grid_code": "some-code",
+        "max_rounds": 3,
+        "budget_s": 60.0,
+    }
+
+
+def test_a_project_that_is_not_open_can_start(client, api_project, paused, monkeypatch):
+    name = api_project("cf-closed")
+    monkeypatch.setattr(study_chain, "_resident", lambda n, k: None)
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 202, r.text
+
+
+def test_a_job_gone_from_the_queue_at_once_is_still_named(
+    client, api_project, paused, monkeypatch
+):
+    name = api_project("cf-dismissed")
+    monkeypatch.setattr(paused, "get_job", lambda job_id: None)
+    job = client.post(_url(name), json=BODY).json()["job"]
+    assert job["id"] == _jobs(paused, "chain_feedback")[0]["id"]
+    assert job["status"] == "queued"

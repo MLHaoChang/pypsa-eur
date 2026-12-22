@@ -1398,3 +1398,65 @@ def test_a_start_time_without_a_zone_has_no_elapsed_time():
     assert FR._elapsed(zone) == 90.0
     assert FR._elapsed({**zone, "started_at": "2020-01-01T00:00:00"}) is None
     assert FR._elapsed({"started_at": "2020-01-01T00:00:00"}) is None
+
+
+@pytest.mark.parametrize("plan", [_plan(status="failed"), _plan(cost=None)])
+def test_a_plan_that_fails_without_a_raise_fails_the_job_with_its_verdict(env, plan):
+    FakeTemplate.plans = [plan]
+    status, _ = env.run()
+    log = S.read(env.dir)
+    assert status == "failed" and log["status"] == "failed"
+    assert env.job_state["error"] == log["verdict"].strip()
+    assert log["verdict"].startswith("failed: round 1")
+
+
+def test_a_stop_after_the_last_round_does_not_rename_a_run_that_did_not_converge(env):
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0 - k}) for k in range(4)]
+    stop = threading.Event()
+    status, _ = env.run(
+        env.make_job(max_rounds=1), stop=stop, probe=lambda *a: stop.set()
+    )
+    assert status == "completed" and S.read(env.dir)["status"] == "not_converged"
+
+
+def test_an_unchecked_view_says_only_that_it_could_not_check(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(FR, "_active_job", lambda key: None)
+    _running_log(tmp_path, owner="far", until=time.time() + 60)
+    with FR._LOCK:
+        v = FR.view(tmp_path, "o:p", wait=False)
+    assert v["checked"] is False and v["note"] == FR.COULD_NOT_CHECK
+
+
+def test_an_ended_run_of_another_process_is_replaced(env):
+    """Its lease still has time left, but the run is over."""
+    import time
+
+    _running_log(env.dir, owner="far", until=time.time() + 60, run_id="run-far")
+    S.finish(env.dir, "run-far", "not_converged", "x")
+    status, _ = env.run()
+    assert status == "completed" and S.read(env.dir)["run_id"] == "run-1"
+
+
+def test_a_project_without_a_log_has_nothing_to_interrupt(tmp_path):
+    assert S.interrupt(tmp_path, "run-1", "x") is None
+    assert S.read(tmp_path) is None
+
+
+def test_the_good_parts_of_a_malformed_log_are_kept(tmp_path):
+    _running_log(tmp_path)
+    study_chain.project_meta.update_key(
+        tmp_path,
+        study_chain.META_KEY,
+        lambda st: {
+            **st,
+            "feedback": {
+                **st["feedback"],
+                "rounds": [ROW, {"round": 2, "cost": float("nan")}],
+                "settings": {"max_rounds": 4, "budget_s": float("inf")},
+            },
+        },
+    )
+    log = S.read(tmp_path)
+    assert log["rounds"] == [ROW] and log["settings"] == {"max_rounds": 4}
