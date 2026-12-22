@@ -279,7 +279,9 @@ def _current_runs(project, d: pathlib.Path, ctx) -> _Runs:
         try:
             pd.Timestamp(0, tz="UTC").tz_convert(timezone)
         except (KeyError, OSError, ValueError) as exc:
-            raise EmtInputsUnreadable(TIMEZONE_UNKNOWN.format(repr(timezone))) from exc
+            raise EmtInputsUnreadable(
+                TIMEZONE_UNKNOWN.format(repr(timezone[:60]))
+            ) from exc
     try:
         digest = inputs_digest(spec, settings[0], timezone=timezone, cooling=None)
         stored = load_windows(d, digest)

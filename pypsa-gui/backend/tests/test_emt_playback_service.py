@@ -749,13 +749,13 @@ def test_a_project_saved_over_and_over_while_it_is_read_is_said(site, monkeypatc
     _assert_no_playback(site, E.BEING_SAVED)
 
 
-@pytest.mark.parametrize("zone", ["Mars/Base", "../x"])
+@pytest.mark.parametrize("zone", ["Mars/Base", "../x", "Z" * 5000])
 def test_an_unknown_timezone_is_said(site, zone):
     _generate(site)
     (site.root / "solver_config.json").write_text(
         json.dumps({"commercial": {"timezone": zone}})
     )
-    _assert_no_playback(site, E.TIMEZONE_UNKNOWN.format(repr(zone)))
+    _assert_no_playback(site, E.TIMEZONE_UNKNOWN.format(repr(zone[:60])))
 
 
 def test_a_file_error_while_the_runs_are_read_is_a_reason(site, monkeypatch):
