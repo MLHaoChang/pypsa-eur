@@ -1128,9 +1128,15 @@ function ElectricalDesignBound({ name }: { name: string }) {
       : (q.state.data !== undefined && q.state.data?.data.state == null)
         || (isOtherKind(q.state.error) && !isWrongProjectKind(q.state.error)) ? CAMPUS_NOT_RUN_POLL_MS : false),
   })
-  if (view.isError) {
-    return isWrongProjectKind(view.error) ? <NotHub />
-      : <p className="text-[12px] text-muted" data-testid="campus-tab-state">{errorText(view.error)}</p>
+  // A re-read with no data yet goes back to pending and drops its error: the refusal line stays until an answer,
+  // so it does not flicker to "Loading…" on every poll (UX (59) #3037).
+  const refused = useRef<{ name: string; error: unknown } | null>(null)
+  if (view.isError) refused.current = { name, error: view.error }
+  else if (view.isSuccess) refused.current = null
+  const refusal = refused.current?.name === name ? refused.current : null
+  if (refusal && (view.isError || view.isPending)) {
+    return isWrongProjectKind(refusal.error) ? <NotHub />
+      : <p className="text-[12px] text-muted" data-testid="campus-tab-state">{errorText(refusal.error)}</p>
   }
   if (view.isPending) return <p className="text-[12px] text-muted" data-testid="campus-tab-state">Loading…</p>
   // 204: the campus state has no results (the schedule is not rendered under the gate). A state that could not

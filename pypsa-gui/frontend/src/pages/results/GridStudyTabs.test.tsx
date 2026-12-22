@@ -332,6 +332,26 @@ describe('Electrical design proves what it displayed (A5.2 S6d)', () => {
     response: { status: 409, data: { detail: { error_kind: 'electrical_design_run_changed',
       message: 'The campus study changed while Electrical design was read. Read it again.' } } } })
 
+  it('a refused first read keeps its line while the next read is in flight', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { displayedResultsApi } = await import('../../api/displayedResults')
+    const slowRefusal = () => new Promise<never>((_, reject) => { setTimeout(() => reject(moved()), 300) })
+    const spy = vi.spyOn(displayedResultsApi, 'electricalDesign')
+      .mockImplementationOnce(slowRefusal).mockImplementationOnce(slowRefusal)
+    try {
+      mount(<ElectricalDesignTab />)
+      expect((await screen.findByTestId('campus-tab-state')).textContent).toBe('Loading…')
+      await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+      await waitFor(() => expect(screen.getByTestId('campus-tab-state').textContent).toContain('Read it again'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(screen.getByTestId('campus-tab-state').textContent).toContain('Read it again')
+    } finally {
+      spy.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
   it('a refused first read is read again, so the results show', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const { displayedResultsApi } = await import('../../api/displayedResults')
