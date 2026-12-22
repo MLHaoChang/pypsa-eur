@@ -93,3 +93,17 @@ W10 (bytes and size). Pins: your expectation is accepted for calls with None. A 
 Mutants to add to your list: block mean to first sample, hidden step taken after averaging, focus extract off by one sample, 07 used when the loads differ, `done` but stale record cited, the stage name swapped, the second digest check removed.
 
 #3062 is getting a new head (grid impedance in the system scripts, plus read-back asks). Take its keyword and hex check from master once it is merged; don't copy them from the branch. One PR, one release-note fragment, SAGC-1. Send me the full sha when it is ready. Because the pack now reads stored project files, a second pass is needed after my OK, and a short security look at the file reads.
+
+### GK A (70) ruling on W5 and added conditions W5a–W5f, 2026-12-22 (verbatim)
+
+GK A (70): DC 50 PR-2, ruling on W5: (a), as you built it. Keep the shared rule and add no second reader. It fails on the safe side: the record is not cited, and the status says so. Record this under ## Comments in issue 50, beside W5.
+
+Conditions:
+W5a. The text for such a record says that the network was edited or can't be matched to the record. It must not claim that the network changed, because in this case it did not.
+W5b. The fingerprint issue names your three measured cases (marginal_cost 0, p_max_pu 1, q_set 0 in every hour), says that `chain_state` gives the same answer on a reloaded network, and says that recorded digests must keep matching. Name it in the PR body as a known limit.
+W5c. The third test asserts the whole outcome: which earlier record is cited or that none is, the stage named under `later`, and the status text.
+
+06 and 07 paired by snapshot: right, and needed. Three more points:
+W5d. A window whose snapshot is missing from the 07 manifest's `schedule` gets its own reason, not "07 load differs from 06". A snapshot that appears twice is refused by name. Neither ever falls back to the index.
+W5e. Match the snapshot with its period on a staged network, since the same hour exists in each period; add that test.
+W5f. If other code pairs 06 and 07 by index (you say the inherited code did), check whether it is on master. If it is, file it with a repro or fix it here if it is the same function.
