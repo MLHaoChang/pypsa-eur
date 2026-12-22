@@ -632,5 +632,7 @@ def review_latest(store: dict, record: dict | None, *,
     # wire record (`GET /eh_study` derives it), so the route and the chat
     # tool carry the same value; null when the record cannot say.
     out["edited_since_study"] = (record or {}).get("edited_since_study")
+    if (record or {}).get("edited_since_study_cause"):
+        out["edited_since_study_cause"] = record["edited_since_study_cause"]
     out["status"] = "ok"
     return out

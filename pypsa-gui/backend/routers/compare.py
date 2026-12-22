@@ -278,7 +278,7 @@ def get_compare_state(
         **_scenario_fields_from_meta(meta),
         created_at=meta.get("created_at"),
         last_saved=meta.get("last_saved"),
-        eh_study=_saved_study(src, meta, temp_n),
+        eh_study=_saved_study(src, meta),
     )
 
 
@@ -343,7 +343,7 @@ def _inherited_marker_changed(project_dir: pathlib.Path, rec: dict) -> bool:
         return True
 
 
-def _saved_study(project_dir: pathlib.Path, meta: dict, network=None) -> CompareStudy | None:
+def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     """The headline of the project's saved Guided study (issue 23), or None
     when it has no finished (``done``) one. A study the network was edited
     after, or whose revision is unknown, reads ``out_of_date``
@@ -356,7 +356,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network=None) -> Compare
         return None
     report = rec.get("report") if isinstance(rec.get("report"), dict) else {}
     edited = edited_since(rec, revision=int(meta.get("network_revision") or 0),
-                          network=network)
+                          link_ranking=False)
     if edited is False and _inherited_marker_changed(project_dir, rec):
         edited = True
     certified = report.get("certified")

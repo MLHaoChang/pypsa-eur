@@ -556,8 +556,7 @@ MAX_CLASS_B_LINKS = 20
 UNBUILT_LINK_MW = 1e-5
 
 LEFT_OUT_INACTIVE = "not active in any period"
-LEFT_OUT_NOT_BUILT = (
-    "no capacity in this plan: the solve built none, or it has not been solved")
+LEFT_OUT_NOT_BUILT = "no capacity in this plan (none built, or not solved yet)"
 LEFT_OUT_NO_CAPACITY = "no capacity entered"
 
 #: Stamped on every record that holds class-B rows (``CLASS_B_RULE_KEY``). A
@@ -627,10 +626,23 @@ def class_b_unsized(n) -> int:
 
 
 def left_out_text(entries) -> str:
-    """``name: reason`` of the first five ``class_b_left_out`` entries."""
-    more = f"; and {len(entries) - 5} more" if len(entries) > 5 else ""
-    return "not evaluated: " + "; ".join(
-        f"{e['name']} ({e['reason']})" for e in entries[:5]) + more
+    """The sentence naming the first five ``class_b_left_out`` entries."""
+    items = [f"“{e['name']}”, {e['reason']}" for e in entries[:5]]
+    if len(entries) > 5:
+        items.append(f"and {len(entries) - 5} more")
+    return f"Left out: {' · '.join(items)}."
+
+
+NO_LINK_RANKED = "No link outage was ranked."
+
+
+def not_swept_text(refused, left_out) -> str:
+    """One sentence per kind of Link the sweep did not evaluate; empty when
+    there is none."""
+    from services.adequacy.occurrence import refused_list_text
+
+    return " ".join(([f"{refused_list_text(refused)}."] if refused else [])
+                    + ([left_out_text(left_out)] if left_out else []))
 
 
 def class_b_rule_moved(n) -> bool:

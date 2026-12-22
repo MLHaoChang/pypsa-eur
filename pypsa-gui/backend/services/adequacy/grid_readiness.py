@@ -3529,4 +3529,5 @@ def _active_study(project_dir: pathlib.Path) -> tuple[dict | None, bool | None]:
     record: Any = ctx.solver_state.get("eh_study") if hasattr(ctx, "solver_state") else None
     if not isinstance(record, dict) or record.get("status") == "running":
         return None, None
-    return record, edited_since(record)
+    # The LOLE row reads the certification, never the link ranking.
+    return record, edited_since(record, link_ranking=False)

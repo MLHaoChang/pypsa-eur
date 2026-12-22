@@ -813,7 +813,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     landed yet can read the last state's digest until it does (``study_chain._quiet``)."""
     from services.adequacy.front_runner import study_basis_changed
     from services.provenance_graph import runs
-    from services.study_state import class_b_rule_moved
+    from services.study_state import LINK_SWEEP_RULE_CHANGED, class_b_rule_moved
 
     stamp = report.input_stamp
     if stamp is None:
@@ -844,7 +844,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     moved = class_b_rule_moved(rec, ctx=ctx, other_project=True)
     if moved is not False:
         return {"state": "stale" if moved else "unknown",
-                "reason": "link_sweep_rule_changed"}
+                "reason": LINK_SWEEP_RULE_CHANGED}
     return {"state": "current", "reason": None}
 
 
@@ -889,6 +889,8 @@ def eh_reference_design_http_payload(
     if isinstance(record, dict):
         body["stale"] = stale
         body["edited_since_study"] = record.get("edited_since_study")
+        if record.get("edited_since_study_cause"):
+            body["edited_since_study_cause"] = record["edited_since_study_cause"]
     if freshness is not None:
         # Only now, with a report in hand, is the network read (GK A (42)).
         body["inputs_freshness"] = freshness(report, record)

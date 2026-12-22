@@ -181,8 +181,13 @@ def _storage_dir(ctx=None):
     return getattr(ctx, "storage_dir", None)
 
 
+#: Why ``edited_since`` reads True with no edit: the record's link ranking was
+#: made before ``sweep.CLASS_B_RULE`` (coherence issue 15).
+LINK_SWEEP_RULE_CHANGED = "link_sweep_rule_changed"
+
+
 def edited_since(
-    record, *, revision: int | None = None, ctx=None, network=None
+    record, *, revision: int | None = None, ctx=None, link_ranking: bool = True
 ) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
@@ -225,8 +230,9 @@ def edited_since(
 
     A record that holds a class-B link sweep from before it read solved sizes
     (coherence issue 15) reads True when that sweep could have picked other
-    links on the project's ``network`` (the named one, else ``ctx``'s), and
-    None when there is no network to tell by.
+    links on the project's network, and None when there is none to tell by.
+    ``link_ranking=False`` leaves that out, for a reader that shows nothing
+    from the ranking. ``edited_since_cause`` tells it from an edit.
     """
     if not isinstance(record, dict):
         return None
@@ -242,11 +248,10 @@ def edited_since(
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
-    moved = class_b_rule_moved(
-        record, network=network, ctx=ctx, other_project=other_project
-    )
-    if moved is not False:
-        return moved
+    if link_ranking:
+        moved = class_b_rule_moved(record, ctx=ctx, other_project=other_project)
+        if moved is not False:
+            return moved
     # The study record itself, not a campaign log entry of the same study
     # (`campaign.record_entry`), which carries no report and no basis.
     if record.get("study") == "eh_study":
@@ -276,8 +281,22 @@ def edited_since(
     return False
 
 
+def edited_since_cause(record) -> str | None:
+    """``LINK_SWEEP_RULE_CHANGED`` when that alone is why the active project's
+    ``record`` reads ``edited_since``; None otherwise, an edit included."""
+    if edited_since(record) and not edited_since(record, link_ranking=False):
+        return LINK_SWEEP_RULE_CHANGED
+    return None
+
+
+def cause_field(key: str, record) -> dict:
+    """``{key: cause}`` beside an ``edited_since`` flag; empty for an edit."""
+    cause = edited_since_cause(record)
+    return {key: cause} if cause else {}
+
+
 def class_b_rule_moved(
-    record: dict, *, network=None, ctx=None, other_project: bool = False
+    record: dict, *, ctx=None, other_project: bool = False
 ) -> bool | None:
     """Whether ``record`` holds a class-B sweep made before
     ``sweep.CLASS_B_RULE`` that could have picked other links; None when
@@ -297,10 +316,9 @@ def class_b_rule_moved(
                 return None
     elif not ("rows" in record and "base_restore_status" in record):
         return False  # not the FMEA sweep's record
-    if network is None:
-        if ctx is None and not other_project:
-            ctx = PyPSAService.get_active_context()
-        network = getattr(ctx, "network", None)
+    if ctx is None and not other_project:
+        ctx = PyPSAService.get_active_context()
+    network = getattr(ctx, "network", None)
     if network is None:
         return None
     try:

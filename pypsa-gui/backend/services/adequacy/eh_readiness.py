@@ -23,6 +23,11 @@ from services.adequacy import archetypes as arch
 from services.adequacy import eh_study as S
 
 
+class BudgetReason(str):
+    """A stage's reason that is the budget, or the sweep's Link limit: the row
+    reads as skipped for budget, not as not established."""
+
+
 def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
         int, str, str | None]:
     """(solves, basis, not_established_reason) for one requested stage."""
@@ -45,7 +50,8 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
             return 0, "exact", "frontier needs the pack's ENS target"
         n = S.frontier_point_count(ctx["remaining"], ctx["budget"])
         if n < 2:
-            return 0, "exact", "budget leaves room for fewer than two points"
+            return 0, "exact", BudgetReason(
+                "budget leaves room for fewer than two points")
         return (len(S.frontier_targets(pack.availability.ens_cap_permyriad, n,
                                        ladder=tuple(pack.frontier_ladder))),
                 "exact", None)
@@ -56,7 +62,8 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
         from services.adequacy import front as fr
         n = S.frontier_point_count(ctx["remaining"], ctx["budget"])
         if n < 2:
-            return 0, "exact", "budget leaves room for fewer than two points"
+            return 0, "exact", BudgetReason(
+                "budget leaves room for fewer than two points")
         lever, _why = fr.choose_lever(net, None)
         if lever == "ens_cap" and not ctx["voll_ok"]:
             return 0, "exact", (f"the front's ENS lever needs VOLL > 0 (the "
@@ -77,7 +84,7 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
     if stage == "fmea_top":
         k = ctx["class_b"]["k"]
         if ctx["class_b"].get("error"):
-            return 0, "exact", ctx["class_b"]["error"]
+            return 0, "exact", BudgetReason(ctx["class_b"]["error"])
         # The study sizes the plan before it sweeps, so a link the current
         # plan has no size for may be swept after all.
         unsized = ctx["class_b"].get("unsized", 0)
@@ -85,23 +92,19 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
             from services.adequacy.sweep import MAX_CLASS_B_LINKS
 
             if k + unsized > MAX_CLASS_B_LINKS:
-                return 0, "upper_bound", (
+                return 0, "upper_bound", BudgetReason(
                     f"up to {k + unsized} links with outage data if the plan "
-                    f"builds them all, over the sweep's budget of {MAX_CLASS_B_LINKS}")
+                    "builds them all, and one sweep takes at most "
+                    f"{MAX_CLASS_B_LINKS}")
             return S.fmea_solve_cost(k + unsized), "upper_bound", None
-        named = []
-        if not k and ctx["class_b"].get("basis_refused"):
-            # LG-13c: the Links are there, on a basis no study reads as forced.
-            from services.adequacy.occurrence import refused_list_text
-
-            named.append(refused_list_text(ctx["class_b"]["basis_refused"]))
-        if not k and ctx["class_b"].get("left_out"):
-            from services.adequacy.sweep import left_out_text
-
-            named.append(left_out_text(ctx["class_b"]["left_out"]))
-        if named:
-            return 0, "exact", "; ".join(["no Class-B Link evaluated", *named])
         if not k:
+            # LG-13c: the Links are there, but none can be swept.
+            from services.adequacy.sweep import NO_LINK_RANKED, not_swept_text
+
+            named = not_swept_text(ctx["class_b"].get("basis_refused"),
+                                   ctx["class_b"].get("left_out"))
+            if named:
+                return 0, "exact", f"{NO_LINK_RANKED} {named}"
             return 0, "exact", "no Class-B-eligible Links (no outage data)"
         return S.fmea_solve_cost(k), "exact", None
     if stage == "redundancy":
@@ -462,7 +465,8 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
         elif reason is not None:
             if basis == "upper_bound":
                 skip_budget = "may_skip_budget"
-            pred = skip_budget if "budget" in reason else "not_established"
+            pred = (skip_budget if isinstance(reason, BudgetReason)
+                    else "not_established")
             solves = 0
         elif stage == "fmea_top" and solves > ctx["remaining"]:
             if basis == "upper_bound":

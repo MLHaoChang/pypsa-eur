@@ -101,7 +101,7 @@ def withheld_state(ctx: Any = None) -> str | None:
         or record.get("status") != "done"
     ):
         return None
-    edited = study_state.edited_since(record)
+    edited = study_state.edited_since(record, link_ranking=False)
     if edited is True:
         return "out_of_date"
     return "unknown" if edited is None else None
@@ -124,7 +124,7 @@ def fallback(ctx: Any = None) -> dict | None:
         or record.get("status") != "done"
     ):
         return None
-    if study_state.edited_since(record) is not False:
+    if study_state.edited_since(record, link_ranking=False) is not False:
         return None
     try:
         if PREFERRED == "live" and dispatch_status(ctx.network) != "none":
@@ -191,7 +191,8 @@ def write_file(project_dir, record: dict, held: dict, *, lock, io_lock) -> str:
     d = pathlib.Path(project_dir)
     with lock:
         # Read as the finished run it is about to be (`edited_since` answers None while running).
-        if study_state.edited_since({**record, "status": "done"}) is not False:
+        done = {**record, "status": "done"}
+        if study_state.edited_since(done, link_ranking=False) is not False:
             return "edited_since_study"
         with io_lock:
             # The stamp goes first: a stamp left without its file, or naming another file, is ignored.

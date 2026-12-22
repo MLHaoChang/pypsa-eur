@@ -215,6 +215,8 @@ class FmecaRefusal(ValueError):
 SWEEP_REFERENCE_WORDS = {
     "current": "the last sweep describes the current network",
     "stale": "the network was edited since the last sweep, so its figures are not shown",
+    "rule_changed": "the link-outage check has changed since the last sweep, "
+                    "so its figures are not shown",
     "unknown": "it cannot be told whether the last sweep describes the current network, "
                "so its figures are not shown",
     "none": "no finished contingency sweep",
@@ -228,7 +230,8 @@ _BASIS_WORDS = {None: "per study horizon", "per_horizon": "per study horizon",
 def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
     """``(state, {branch name: its class-B failure mode})``: the contingency
     sweep's measured rows, and whether they describe the current network
-    ("current"), an edited one ("stale"), cannot tell ("unknown": a record
+    ("current"), an edited one ("stale"), were made before the
+    link-outage check changed ("rule_changed"), cannot tell ("unknown": a record
     with no captured revision, which is never taken as current), or there is
     no finished sweep ("none")."""
     from services import study_state
@@ -239,7 +242,8 @@ def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
     if edited is None:
         return "unknown", {}
     if edited:
-        return "stale", {}
+        return ("rule_changed" if study_state.edited_since_cause(sweep_record)
+                else "stale"), {}
     swept: dict = {}
     for r in sweep_record.get("rows") or []:
         fm = r.get("failure_mode") or {}
