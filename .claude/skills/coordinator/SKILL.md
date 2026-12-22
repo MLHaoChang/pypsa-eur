@@ -95,7 +95,8 @@ Title and tag every session per owner decision NAMING: pass `title` as "<Team> Â
 | Probes, key checks, link checks, summaries of logs or lists | `claude-haiku-5-5` |
 | Frontend-only fixes, template data, CI and infra scripts, docs, walkthrough audits, landing stale PRs | `claude-sonnet-5-6` |
 | Gridspine, investment/finance, adequacy and IC engine code; security; design-first features; gatekeeper review | `claude-opus-5-6` |
-| Only when the owner asks for it in so many words; never on the coordinator's own initiative (owner decision FABLE-NONE-1) | `claude-fable-5-1` |
+
+Use only the models in this table, for sessions, subagents and scheduled tasks alike. Fable is never used (owner decision FABLE-NEVER-1).
 
 After `create_session`, re-enable the sweep routine if [Wakes](#wakes) disabled it.
 

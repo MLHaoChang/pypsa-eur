@@ -464,3 +464,6 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Sessions were archived without a check for unpushed work.**
   - Fix: `cleanup.py` names a session as safe only when its record says `unpushed_work: false`.
   - Lives in: `scripts/coord/cleanup.py`, coordinator "Sweep" step 2.
+- **A model the owner had ruled out stayed in the model table as an exception.**
+  - Fix: the table lists only allowed models and applies to subagents and scheduled tasks too; the session brief repeats it.
+  - Lives in: coordinator "Opening a session", `session-brief.md` "Context budget".
