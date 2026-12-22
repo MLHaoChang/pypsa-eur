@@ -398,9 +398,9 @@ function InflationNotes({ report }: { report: InvestmentCaseReportPayload }) {
       {notes.map(note => (
         <p key={note.fix}>{note.text}{' '}
           {note.fix === 'inflation_rate'
-            ? <button type="button" className="underline" onClick={openInflationRate}>Inflation rate &gt;</button>
+            ? <button type="button" className="underline" onClick={openInflationRate}>Inflation rate ›</button>
             : <button type="button" className="underline"
-                onClick={openFinanceInputs}>Finance inputs &gt;</button>}
+                onClick={openFinanceInputs}>Finance inputs ›</button>}
         </p>
       ))}
     </div>

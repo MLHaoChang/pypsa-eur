@@ -106,6 +106,7 @@ describe('the Finance tab (7d)', () => {
   it('offers the real rate only to a project whose annuities leave the inflation out, and sends only that', async () => {
     renderFinance({ discount_rate: 0.07, inflation_rate: 0.02, annuity_rate_basis: 'real' })
     expect(screen.queryByTestId('economics-rates-nominal')).toBeNull()
+    expect(screen.getByTestId('economics-rates').textContent).toContain('Sizing takes the inflation rate out')
     cleanup()
     renderFinance({ discount_rate: 0.07, inflation_rate: 0, annuity_rate_basis: 'nominal' })
     expect(screen.queryByTestId('economics-rates-nominal')).toBeNull()
@@ -113,6 +114,13 @@ describe('the Finance tab (7d)', () => {
     renderFinance({ discount_rate: 0.07, inflation_rate: 0.02, annuity_rate_basis: 'nominal' })
     expect(screen.getByTestId('economics-rates-nominal').textContent)
       .toContain('so the yearly cost of each investment comes out higher than with the new way')
+    // The help says what this project does, like the note under it.
+    const help = screen.getByTestId('economics-rates').textContent!
+    expect(help).toContain('This project sizes with this rate as it is, see the note below.')
+    expect(help).toContain('Used only for the weight of each investment period, see the note below.')
+    expect(help).toContain('Sizing uses 7.00 %.')
+    expect(help).not.toContain('Sizing takes the inflation rate out')
+    expect(help).not.toContain('Takes price rises out')
     fireEvent.click(screen.getByRole('button', { name: 'Take inflation out of the yearly costs' }))
     await waitFor(() => expect(update).toHaveBeenCalledWith({ annuity_rate_basis: 'real' }))
   })
