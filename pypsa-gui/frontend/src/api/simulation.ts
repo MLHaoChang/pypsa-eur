@@ -994,6 +994,8 @@ export interface EhFmeaTopMode {
   delta_eue_basis?: string | null
   engine?: string
   note?: string
+  /** E4-01: said when the rounded table leaves this row's place in the list open. */
+  order_note?: string
 }
 
 /** Durable product artifact from GET /results/eh_reference_design. */

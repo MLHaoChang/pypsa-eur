@@ -562,6 +562,9 @@ def test_the_step_note_names_every_fast_repair():
         "notes"
     ][1]
     assert "“u3”, “u4” and 2 more are" in note and "u5" not in note
+    single = dataclasses.replace(z.hub, clock=clock)
+    note = M.clock_field(single, many[:5])["clock"]["notes"][1]
+    assert "“u3” and “u4” are" in note and "more" not in note
 
 
 def test_the_baseline_key_reads_the_step():

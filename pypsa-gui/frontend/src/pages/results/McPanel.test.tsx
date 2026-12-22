@@ -17,7 +17,7 @@ import { goal } from '../../test/fixtures/reliabilityGoal'
 import { resultsApi } from '../../api/simulation'
 import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import {
-  McPanel, blockerMessage, ciRange, loleStatement, elccShare, capMessage,
+  EngineComparison, McPanel, blockerMessage, ciRange, loleStatement, elccShare, capMessage,
   elccSize, elccShareBase, mcGoalText,
 } from './McPanel'
 import type {
@@ -577,6 +577,17 @@ describe('McPanel goal verdict', () => {
 // ── the cross-engine comparison table ───────────────────────────────────────
 
 describe('EngineComparison', () => {
+  it('says "up to" for a screening whose unit sizes were rounded (E4-01)', () => {
+    const value = (copt: unknown) => {
+      cleanup()
+      render(<EngineComparison adequacy={null} copt={copt as never} mc={null} />)
+      return screen.getByTestId('cmp-value-copt').textContent
+    }
+    expect(value(COPT)).toMatch(/^EUE 1.?080 MWh · LOLE 24 /)
+    expect(value({ ...COPT, metrics: { ...COPT.metrics, range: { lole_hours: [23, 24], eue_mwh: [1070, 1080] } } }))
+      .toMatch(/^EUE up to 1.?080 MWh · LOLE up to 24 /)
+  })
+
   it('has one row per engine even when none has run', async () => {
     await openPanel()
     const t = await screen.findByTestId('engine-comparison')

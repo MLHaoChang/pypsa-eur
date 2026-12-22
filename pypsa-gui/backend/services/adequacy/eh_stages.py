@@ -94,8 +94,8 @@ class FixedPlanSnapshot:
     # the screening's fidelity note (profiled units beyond K_EXACT netted).
     screening_units: list = field(default_factory=list)
     copt_fidelity_note: str | None = None
-    # E4-01: the step and both ends, when the fleet was too varied for an
-    # exact table (``copt.rounding_note``); None on exact tables.
+    # E4-01: said when the fleet, or the grid behind its import, was too varied
+    # for an exact table (``copt.rounding_note``); None otherwise.
     copt_rounding_note: str | None = None
     # Composed and bounded critical pockets (``critical_feeders.Pocket``), per snapshot;
     # the certification adds their loss of supply to the MC LOLE.
@@ -179,6 +179,9 @@ class FleetScope:
     # WP3: area index → f_h, the expected share of the area's Link cap its
     # grid can back (``mc_zonal.expected_surplus_fraction``) — screening only.
     copt_fractions: dict = field(default_factory=dict)
+    # E4-01: the same at its favourable end, only for an area whose unit sizes
+    # had to be rounded; the screening then runs on both.
+    copt_fractions_high: dict = field(default_factory=dict)
     # WP4: common-mode events from opt-in Link data — one entry per import
     # Link that carries ``common_mode_rate`` (applied or not, with the reason).
     common_mode: list = field(default_factory=list)
@@ -904,10 +907,14 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
                  "copt_surplus_fraction_min": None}
         if grid is not None:
             try:
+                kw = dict(cap=deliv, ratio=ratio, periods=grid.periods)
+                steps: list = []
                 f = expected_surplus_fraction(
-                    grid.units, grid.residual, cap=deliv, ratio=ratio,
-                    periods=grid.periods)
+                    grid.units, grid.residual, steps=steps, **kw)
                 scope.copt_fractions[k] = f
+                if steps:
+                    scope.copt_fractions_high[k] = expected_surplus_fraction(
+                        grid.units, grid.residual, high=True, **kw)
                 live_h = deliv > 0.0
                 entry["copt_surplus_fraction_min"] = (
                     float(np.min(f[live_h])) if live_h.any() else None)
@@ -961,7 +968,8 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
     return ZonalInputs(hub=hub_inputs, areas=tuple(areas)), None
 
 
-def _screening_fleet(inputs, zonal, scope: FleetScope, *, down=frozenset()):
+def _screening_fleet(inputs, zonal, scope: FleetScope, *, down=frozenset(),
+                     fractions=None):
     """
     The COPT screening's fleet and residual (plan 2026-09-28, WP3).
 
@@ -976,7 +984,9 @@ def _screening_fleet(inputs, zonal, scope: FleetScope, *, down=frozenset()):
     ``down`` (WP4): the areas whose common-mode event is DOWN in this
     screening state — their Link units leave the fleet and their firm block
     returns to the residual in full (``_screen`` mixes the states).
+    ``fractions``: the areas' ``f_h``, ``scope.copt_fractions`` by default.
     """
+    fractions = scope.copt_fractions if fractions is None else fractions
     units = list(inputs.units)
     res = np.array(inputs.residual, dtype=np.float64, copy=True)
     # A Link with an HOURLY cap (time-varying p_max_pu) carries an hourly
@@ -1008,7 +1018,7 @@ def _screening_fleet(inputs, zonal, scope: FleetScope, *, down=frozenset()):
             drop.update(int(i) for i in area.import_idx)
             res = res + firm
             continue
-        f = scope.copt_fractions.get(k)
+        f = fractions.get(k)
         if f is None or bool(np.all(f >= 1.0)):
             continue
         for i in area.import_idx:
@@ -1048,20 +1058,38 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
 
     from services.adequacy.copt import (
         MAX_SUMS,
-        _drop_order_note,
         _note_uncertain_order,
         _point_range,
         screening_analysis,
+        with_better_import,
     )
     from services.adequacy.mc_zonal import _area_common_mode_q
+    from services.adequacy.metrics import (
+        HOURS_PER_YEAR,
+        criticality_scale,
+        delta_eue_basis,
+    )
 
     weights = pd.Series(inputs.weights, index=index)
 
-    def run(down):
-        units, res = _screening_fleet(inputs, zonal, scope, down=down)
+    # LC-30: per year, like the COPT's own rows.
+    nyears = float(weights.sum()) / HOURS_PER_YEAR
+    scale, basis = criticality_scale(nyears)
+
+    def one(down, fractions):
+        units, res = _screening_fleet(inputs, zonal, scope, down=down,
+                                      fractions=fractions)
         return screening_analysis(units, pd.Series(res, index=index),
                                   weights=weights, voll=voll,
                                   max_sums=MAX_SUMS // n_states), units
+
+    def run(down):
+        worse, units = one(down, scope.copt_fractions)
+        if scope.copt_fractions_high:  # E4-01: the grid's sizes were rounded
+            better, _units = one(
+                down, {**scope.copt_fractions, **scope.copt_fractions_high})
+            worse = with_better_import(worse, better, voll=voll, scale=scale)
+        return worse, units
 
     n_states = 1
     cm_areas = ([k for k, a in enumerate(zonal.areas)
@@ -1108,11 +1136,10 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
         "common_mode_states": len(states),
     }
     # E4-01: both ends, when a state's fleet was too varied for exact tables.
-    step_mw = max((a["step_mw"] for _p, _d, a, _u in states if a["step_mw"]),
-                  default=None)
+    ranged = any("range" in a["metrics"] for _p, _d, a, _u in states)
     ends = [a["metrics"].get("range") or _point_range(a["metrics"])
             for _p, _d, a, _u in states]
-    if step_mw:
+    if ranged:
         ps = [st[0] for st in states]
         metrics["range"] = {
             k: [float(sum(p * e[k][i] for p, e in zip(ps, ends))) for i in (0, 1)]
@@ -1126,24 +1153,16 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             if m is None:
                 m = {**r, "failure_mode": dict(r["failure_mode"]),
                      "delta_eue_mwh": 0.0, "criticality_eur_per_year": 0.0}
-                if step_mw:
+                if ranged:
                     m["delta_eue_range_mwh"] = [0.0, 0.0]
                 merged[r["name"]] = m
             m["delta_eue_mwh"] += p * float(r["delta_eue_mwh"])
             m["criticality_eur_per_year"] += p * float(
                 r["criticality_eur_per_year"])
-            if step_mw:
+            if ranged:
                 ends_r = r.get("delta_eue_range_mwh") or [r["delta_eue_mwh"]] * 2
                 m["delta_eue_range_mwh"] = [
                     x + p * y for x, y in zip(m["delta_eue_range_mwh"], ends_r)]
-    # LC-30: per year, like the rows above (annualised in the COPT).
-    from services.adequacy.metrics import (
-        HOURS_PER_YEAR,
-        criticality_scale,
-        delta_eue_basis,
-    )
-    nyears = float(weights.sum()) / HOURS_PER_YEAR
-    scale, basis = criticality_scale(nyears)
     for k in cm_areas:
         area = zonal.areas[k]
         q = qs[k]
@@ -1176,7 +1195,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             "note": ("shared event: the area's import Link(s) and grid down "
                      "together; ΔEUE = EUE − E[EUE | event up]"),
         }
-        if step_mw:
+        if ranged:
             merged[name]["delta_eue_range_mwh"] = [
                 max(metrics["range"]["eue_mwh"][0] - up_high, 0.0), delta]
     for m in merged.values():
@@ -1191,10 +1210,8 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             occurrence_per_year=occ,
             in_metric_scope=bool(fm.get("in_metric_scope", True)), voll=voll)
     rows = sorted(merged.values(), key=lambda r: (-r["delta_eue_mwh"], r["name"]))
-    _drop_order_note(rows)
     _note_uncertain_order(rows)
-    return ({**base_analysis, "metrics": metrics, "rows": rows,
-             "step_mw": step_mw}, base_units, note)
+    return {**base_analysis, "metrics": metrics, "rows": rows}, base_units, note
 
 
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
@@ -1293,9 +1310,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         if cm_note:
             snap.copt_fidelity_note = "; ".join(
                 x for x in (snap.copt_fidelity_note, cm_note) if x)
-        snap.copt_rounding_note = rounding_note(analysis["step_mw"],
-                                                snap.copt_metrics,
-                                                snap.copt_rows)
+        snap.copt_rounding_note = rounding_note(snap.copt_metrics)
         if snap.zonal_inputs is not None:
             from services.adequacy.mc_zonal import exact_import_metrics
             try:
@@ -1336,7 +1351,7 @@ def _flatten_mode(row: dict, *, rank: int) -> dict:
     fm = dict(row.get("failure_mode") or {})
     out = {"rank": rank, **fm}
     out["delta_eue_mwh"] = row.get("delta_eue_mwh")
-    for key in ("note", "delta_eue_range_mwh"):
+    for key in ("note", "order_note", "delta_eue_range_mwh"):
         if key in row:
             out[key] = row[key]
     return out

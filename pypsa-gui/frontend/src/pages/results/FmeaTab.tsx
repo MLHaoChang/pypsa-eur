@@ -36,6 +36,7 @@ import {
   CRITICALITY_PER_YEAR_LABEL,
 } from './fmea'
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
+import { roundedSizesText } from './roundedSizes'
 import { outageRowsReason } from '../../utils/correctedStudy'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
@@ -265,7 +266,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
         )}
         {modesPayload?.rounding_note && (
-          <p data-testid="fmea-rounding-note" className="text-[11px] text-muted mt-1">{modesPayload.rounding_note}</p>
+          <p data-testid="fmea-rounding-note" className="text-[11px] text-muted mt-1">{roundedSizesText()}</p>
         )}
       </header>
 
@@ -274,9 +275,9 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
         </div>
       )}
-      {outageRowsReason(modesPayload?.outage_rows_corrected_text) && (
+      {outageRowsReason(modesPayload) && (
         <div data-testid="fmea-outage-rows-corrected">
-          <ResultState state="stale" reason={outageRowsReason(modesPayload?.outage_rows_corrected_text)!} />
+          <ResultState state="stale" reason={outageRowsReason(modesPayload)!} />
         </div>
       )}
       {sweepRowsOutOfDate(modesPayload) && (
@@ -389,6 +390,9 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
                         (not counted)
                       </span>
                     )}
+                    {r.order_note && (
+                      <p className="font-sans text-[10px] text-muted" data-testid="fmea-order-note">{r.order_note}</p>
+                    )}
                   </td>
                   <td className="py-1 pr-2">
                     {cls ? <Term k={cls.k}>{cls.label}</Term> : r.failure_class}
@@ -453,6 +457,9 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
                         title="Outside the electricity-only availability metric — reported, not counted.">
                         (out of scope)
                       </span>
+                    )}
+                    {r.order_note && (
+                      <p className="font-sans text-[10px] text-muted" data-testid="fmea-order-note">{r.order_note}</p>
                     )}
                   </td>
                   <td className="py-1 pr-2">{r.failure_class}</td>

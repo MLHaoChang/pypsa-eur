@@ -311,6 +311,8 @@ def _fmea(run) -> ViewData | None:
                          "date. Run the study again to refresh.")
     if p.get("rounding_note"):
         notes.append(p["rounding_note"])
+        if any(m.get("order_note") for m in modes):
+            notes.append("Units with nearly equal values may stand in a different order.")
     if p.get("sweep_status"):
         notes.append(f"Contingency sweep: {p['sweep_status']}.")
     if p.get("sweep_error"):

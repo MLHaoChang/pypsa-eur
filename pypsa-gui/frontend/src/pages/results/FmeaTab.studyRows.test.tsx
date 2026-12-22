@@ -73,16 +73,27 @@ describe('FMEA worksheet with the study as its source', () => {
   })
 
   it('names an app update that corrected the outage rows, and rounded sizes (E4-01)', async () => {
-    await renderTab({ per_mode: STUDY, source: 'eh_study', edited_since_study: false, voll_eur_per_mwh: null,
-      outage_rows_corrected_text: 'An app update corrected them.', rounding_note: 'Sizes are rounded.' })
+    const NOTE = 'Nearly equal to another row: the order of the two is not certain.'
+    const rows = [STUDY[0], STUDY[1], { ...STUDY[2], order_note: NOTE }]
+    const marked = { per_mode: rows, source: 'eh_study', edited_since_study: false, voll_eur_per_mwh: null,
+      outage_rows_corrected_text: 'An app update corrected them.', rounding_note: 'the backend\'s words' }
+    await renderTab(marked)
     const stale = screen.getByTestId('fmea-outage-rows-corrected')
     expect(stale.querySelector('[data-state="stale"]')).toBeTruthy()
-    expect(stale.textContent).toContain('An app update corrected them. Run the study again to refresh.')
-    expect(screen.getByTestId('fmea-rounding-note').textContent).toBe('Sizes are rounded.')
+    expect(stale.textContent).toContain('An app update corrected them. The verdict and the expected shortfall are not '
+      + 'affected. Run the study again to refresh.')
+    // No LOLE or EUE stands here, so no range is named.
+    expect(screen.getByTestId('fmea-rounding-note').textContent).toBe('The unit sizes are rounded for this table, '
+      + 'because they add up to too many different totals; the higher figures are shown.')
+    expect(screen.getAllByTestId('fmea-order-note').map(e => e.textContent)).toEqual([NOTE])
+    cleanup()
+    await renderTab({ ...marked, corrected_since_study: true })
+    expect(screen.getByTestId('fmea-outage-rows-corrected').textContent).toContain('An app update corrected the '
+      + 'reliability calculation and the generator outage figures after the study ran. Run the study again to refresh.')
     cleanup()
     await renderTab({ per_mode: STUDY, source: 'eh_study', edited_since_study: false, voll_eur_per_mwh: null })
-    expect(screen.queryByTestId('fmea-outage-rows-corrected')).toBeNull()
-    expect(screen.queryByTestId('fmea-rounding-note')).toBeNull()
+    for (const id of ['fmea-outage-rows-corrected', 'fmea-rounding-note', 'fmea-order-note'])
+      expect(screen.queryByTestId(id)).toBeNull()
   })
 
   it('marks the study rows out of date once the network was edited since', async () => {

@@ -29,6 +29,8 @@ export interface ModesPayload {
   edited_since_study?: boolean | null
   /** E4-01: why the study's generator outage rows are out of date after an app update. */
   outage_rows_corrected_text?: string | null
+  /** Whether the study's Monte Carlo figures were corrected as well. */
+  corrected_since_study?: boolean
   /** E4-01: said when the unit sizes were rounded for the generator outage rows. */
   rounding_note?: string | null
   /** template-e2e 59 (2): whether the project changed after the last finished
@@ -92,6 +94,8 @@ export interface WorksheetRow {
   delta_eue_mwh?: number
   /** C#14: what the ΔEUE is (e.g. expected_per_year), as the backend sent it. */
   delta_eue_basis?: string
+  /** E4-01: said when the rounded table leaves this row's place among its neighbours open. */
+  order_note?: string
   in_metric_scope: boolean
   mitigability: string
   engine: string
@@ -143,6 +147,7 @@ export function mergeWorksheet(
       engine: String(r.engine ?? ''),
       fidelity: String(r.fidelity ?? ''),
       zero_reason: zeroReasonText(r.zero_reason) ? (r.zero_reason as ZeroReason) : undefined,
+      ...(typeof r.order_note === 'string' ? { order_note: r.order_note } : {}),
       editable: false,
     })
   }

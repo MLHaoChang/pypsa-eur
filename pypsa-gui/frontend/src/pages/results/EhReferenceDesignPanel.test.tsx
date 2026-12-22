@@ -1960,7 +1960,10 @@ describe('review of WP5: labels that do not hide an event or a firm Link', () =>
       .toMatch(/import rounded down to 4 MW levels/)
     expect(coptImportSummary(
       { mode: 'hub_side', copt_import_model: 'expected_surplus_profile' },
-      { import_exact: { lole_hours: 10, delta_mw: 1 } })).not.toMatch(/rounded/)
+      { import_exact: { lole_hours: 10, delta_mw: 1 } })).not.toMatch(/rounded|at most/)
+    expect(coptImportSummary(
+      { mode: 'hub_side', copt_import_model: 'expected_surplus_profile' },
+      { import_exact: { lole_hours: 10, sizes_rounded: true } })).toMatch(/exact import LOLE at most 10\.00 h/)
   })
 
   it('shows the COPT caveat and fidelity notes, and nothing on an older report', () => {
@@ -2005,10 +2008,11 @@ describe('review of WP5: labels that do not hide an event or a firm Link', () =>
           payload: { top: [{ rank: 1, mode_id: 'common_mode:poc:forced_outage',
             component_class: 'CommonMode', name: 'common_mode:poc', failure_class: 'A',
             criticality_eur_per_year: 1200, delta_eue_mwh: 8 }],
+          rows: [{ mode_id: 'x', order_note: 'Nearly equal.' }],
           fleet_scope: { mode: 'hub_side' as const, copt_import_model: 'two_state' as const,
             copt_common_mode: 'event_mixture' as const,
             copt_import_note: 'common-mode events are MIXED exactly' },
-          copt_rounding_note: 'Sizes are rounded.' } },
+          copt_metrics: { range: { lole_hours: [1, 2], eue_mwh: [3, 4] } } } },
       },
     }
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
@@ -2019,9 +2023,9 @@ describe('review of WP5: labels that do not hide an event or a firm Link', () =>
     expect((await screen.findByTestId('eh-fmea-top-row-1')).textContent)
       .toMatch(/CommonMode/)
     expect(screen.getByTestId('eh-fmea-top-copt-notes').textContent)
-      .toMatch(/MIXED exactly.*Sizes are rounded\./)
+      .toMatch(/MIXED exactly.*totals; the higher figures are shown\.Units with nearly equal values may stand in a different order\./)
     expect(screen.getByTestId('eh-fmea-outage-rows-corrected').textContent)
-      .toBe('An app update corrected them. Run the study again to refresh.')
+      .toBe('An app update corrected them. The verdict and the expected shortfall are not affected. Run the study again to refresh.')
     expect(screen.getByTestId('eh-fmea-top-copt-import').textContent)
       .toMatch(/common-mode events mixed exactly/)
   })

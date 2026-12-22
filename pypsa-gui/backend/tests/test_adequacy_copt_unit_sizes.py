@@ -238,21 +238,33 @@ def test_the_order_of_near_equals_is_said_to_be_open():
     units = _fleet([10.1, 10.2, 1.3, 4.7, 2.9], 0.1)
     a = _screen(units, [27.0], max_sums=31)
     spans = {r["name"]: r["delta_eue_range_mwh"] for r in a["rows"]}
-    noted = {r["name"] for r in a["rows"] if C.ORDER_ROW_NOTE in r.get("note", "")}
-    assert noted == {
-        x for x, (lo, hi) in spans.items()
-        if any(lo < other[1] and other[0] < hi for y, other in spans.items() if y != x)
+    noted = {r["name"]: r["order_note"] for r in a["rows"] if "order_note" in r}
+    near = {
+        x: sum(lo < other[1] and other[0] < hi for y, other in spans.items() if y != x)
+        for x, (lo, hi) in spans.items()
     }  # fmt: skip
-    assert {"u0", "u1"} <= noted
-    assert "order" in C.rounding_note(a["step_mw"], a["metrics"], a["rows"])
-    assert "order" not in C.rounding_note(a["step_mw"], a["metrics"])
+    assert noted == {x: C.ORDER_ROW_NOTES[k > 1] for x, k in near.items() if k}
+    assert {"u0", "u1"} <= set(noted)
     exact = _screen(units, [27.0])
-    assert not any("note" in r for r in exact["rows"])
-    assert C.rounding_note(exact["step_mw"], exact["metrics"]) is None
+    assert not any("order_note" in r for r in exact["rows"])
     # Ranges apart from each other leave no doubt.
     rows = [{"delta_eue_range_mwh": x} for x in ([5.0, 6.0], [3.0, 5.0], [1.0, 2.0])]
     C._note_uncertain_order(rows)
-    assert not any("note" in r for r in rows)
+    assert not any("order_note" in r for r in rows)
+
+
+def test_the_rounding_is_said_with_the_ranges_that_show():
+    why = "The unit sizes are rounded for this table, because they add up to too many different totals"
+    ends = {"lole_hours": [302.91, 303.58], "eue_mwh": [11512.0, 11526.0]}
+    assert C.rounding_note({}) is None
+    assert C.rounding_note({"range": ends}) == (
+        f"{why}. The LOLE is between 302.9 and 303.6 h and the EUE between "
+        "11,512.0 and 11,526.0 MWh; the higher figures are shown.")  # fmt: skip
+    ends["lole_hours"] = [303.0, 303.01]
+    assert C.rounding_note({"range": ends}) == (
+        f"{why}. The EUE is between 11,512.0 and 11,526.0 MWh; the higher figures are shown.")  # fmt: skip
+    ends["eue_mwh"] = [1.0, 1.0]
+    assert C.rounding_note({"range": ends}) == f"{why}; the higher figures are shown."
 
 
 def test_the_import_reads_the_table_that_gives_it_less(monkeypatch):
@@ -267,8 +279,10 @@ def test_the_import_reads_the_table_that_gives_it_less(monkeypatch):
     ]  # fmt: skip
     assert short == pytest.approx(want, abs=1e-9)
     monkeypatch.setattr(C, "MAX_SUMS", 10)
-    rounded = Z.expected_surplus_fraction(units, residual, **kw)
-    assert (rounded < exact).all()
+    steps = []
+    rounded = Z.expected_surplus_fraction(units, residual, steps=steps, **kw)
+    assert (rounded < exact).all() and steps
+    assert (Z.expected_surplus_fraction(units, residual, high=True, **kw) > exact).all()
     assert (Z._grid_expected_shortfall(units, residual, kw["periods"]) > short).all()
 
 
@@ -303,6 +317,53 @@ def test_the_hub_study_with_a_shared_event_keeps_both_ends(monkeypatch):
         assert ST._flatten_mode(row, rank=1)["delta_eue_range_mwh"] == [lo, hi]
 
 
+@pytest.mark.parametrize("hub_whole", [True, False])
+@pytest.mark.parametrize("rate", [None, 0.05])
+def test_a_rounded_grid_moves_both_ends_of_the_hubs_range(rate, hub_whole, monkeypatch):
+    # The hub is screened with the least and with the most the grid can spare.
+    def frozen():
+        n = _weak(rate=rate, mttr=None if rate is None else 20.0)
+        n.loads.loc[n.loads.bus == "grid", "p_set"] = 0.0
+        n.generators.at["grid_supply", "p_nom"] = 31.4
+        for i, size in enumerate((17.3, 12.9)):
+            n.add("Generator", f"grid{i}", bus="grid", p_nom=size, carrier="x",
+                  outage_rate_value=0.1, outage_rate_basis="FOR", mttr_hours=20.0)  # fmt: skip
+        n.links["p_nom"] = 50.0
+        if not hub_whole:
+            hub = (n.generators.bus != "grid") & (n.generators.outage_rate_value > 0.0)
+            n.generators.loc[hub, "p_nom"] += 0.37
+        return ST.freeze_fixed_plan(
+            n, SolverConfig(voll=1000.0), threading.Lock(),
+            overlay=default_strong_grid_pack().import_overlay)  # fmt: skip
+
+    exact = frozen()
+    # Coarse grid tables, and for a hub of other sizes a coarse hub table too.
+    monkeypatch.setattr(C, "MAX_SUMS", 6)
+    fleet = C.FleetTables.__init__
+    monkeypatch.setattr(
+        C.FleetTables, "__init__", lambda self, u, cap=6: fleet(self, u, 6)
+    )
+    rounded = frozen()
+    assert exact.copt_error is None and rounded.copt_error is None
+    assert "range" not in exact.copt_metrics
+    r = rounded.copt_metrics["range"]
+    for key in ("lole_hours", "eue_mwh"):
+        assert r[key][0] <= exact.copt_metrics[key] <= r[key][1]
+        assert rounded.copt_metrics[key] == pytest.approx(r[key][1])
+    assert r["eue_mwh"][0] < exact.copt_metrics["eue_mwh"] < r["eue_mwh"][1]
+    true = {row["name"]: row["delta_eue_mwh"] for row in exact.copt_rows}
+    for row in rounded.copt_rows:
+        lo, hi = row["delta_eue_range_mwh"]
+        assert lo - 1e-6 <= true[row["name"]] <= hi + 1e-6
+        assert row["delta_eue_mwh"] == pytest.approx(hi)
+        mode = row["failure_mode"]
+        assert mode["criticality_eur_per_year"] == row["criticality_eur_per_year"]
+    assert "sizes_rounded" not in exact.copt_metrics["import_exact"]
+    assert rounded.copt_metrics["import_exact"]["sizes_rounded"] is True
+    assert (rounded.copt_metrics["import_exact"]["eue_mwh"]
+            > exact.copt_metrics["import_exact"]["eue_mwh"])  # fmt: skip
+
+
 def test_the_route_says_when_sizes_were_rounded(monkeypatch):
     n = _network()
     n.generators.loc["thermal1", "p_nom"] = 60.5
@@ -316,7 +377,7 @@ def test_the_route_says_when_sizes_were_rounded(monkeypatch):
     out = R.get_copt()
     assert out["fleet"]["delta_mw"] > 1.0
     assert out["metrics"]["eue_mwh"] == out["metrics"]["range"]["eue_mwh"][1]
-    assert "the higher values are shown" in out["rounding_note"]
+    assert "the higher figures are shown" in out["rounding_note"]
     assert all("delta_eue_range_mwh" in m for m in out["per_mode"])
     assert R.get_fmea_modes()["rounding_note"] == out["rounding_note"]
 

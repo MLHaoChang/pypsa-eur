@@ -50,6 +50,7 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
+import { OPEN_ORDER_TEXT, roundedSizesText, type CoptRange } from './roundedSizes'
 import { CORRECTED_EXPORT_TEXT, outageRowsReason, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { countsPartSteps, StepClockNote, type StepClock } from './StepClockNote'
 
@@ -429,6 +430,8 @@ export interface EhImportExact {
   lole_hours?: number | null
   eue_mwh?: number | null
   delta_mw?: number
+  /** E4-01: the unit sizes were rounded down for it, so the figure is an upper end. */
+  sizes_rounded?: boolean
   levels?: number
   note?: string
 }
@@ -477,7 +480,7 @@ export function coptImportSummary(
   const rounding = delta != null && delta > 1
     ? `, import rounded down to ${Number(delta).toFixed(0)} MW levels`
     : ''
-  return `${withEvents}; exact import LOLE ${Number(exact).toFixed(2)} h (analytic, no storage${rounding})`
+  return `${withEvents}; exact import LOLE ${coptMetrics?.import_exact?.sizes_rounded ? 'at most ' : ''}${Number(exact).toFixed(2)} h (analytic, no storage${rounding})`
 }
 
 /** True when there is a certification verdict or an honest reason to show. */
@@ -557,9 +560,8 @@ export function fmeaClassA(report: EhReferenceDesignReport): {
   reason?: string | null
   rows?: EhFmeaTopMode[]
   fleet_scope?: EhFleetScope | null
-  copt_metrics?: { import_exact?: EhImportExact | null } | null
+  copt_metrics?: { import_exact?: EhImportExact | null; range?: CoptRange } | null
   copt_fidelity_note?: string | null
-  copt_rounding_note?: string | null
   /** C#14: set on a study saved before the expected class-B ΔEUE. */
   delta_eue_caveat?: string | null
   import_link_ranking?: Record<string, string>
@@ -585,7 +587,9 @@ export function fmeaCoptNotes(report: EhReferenceDesignReport): string[] {
   // C#14: a study saved before the expected ΔEUE says why its class-B
   // ΔEUE cells are blank, first.
   return [payload?.delta_eue_caveat, payload?.fleet_scope?.copt_import_note,
-    payload?.copt_fidelity_note, payload?.copt_rounding_note]
+    payload?.copt_fidelity_note,
+    payload?.copt_metrics?.range ? roundedSizesText() : null,
+    payload?.rows?.some(r => r.order_note) ? OPEN_ORDER_TEXT : null]
     .filter((x): x is string => typeof x === 'string' && x.length > 0)
 }
 
@@ -2141,9 +2145,9 @@ export function EhReferenceDesignPanel() {
                       </tbody>
                     </table>
                   </div>
-                  {outageRowsReason(study?.outage_rows_corrected_text) && (
+                  {outageRowsReason(study) && (
                     <p className="text-[10px] text-warn" data-testid="eh-fmea-outage-rows-corrected">
-                      {outageRowsReason(study?.outage_rows_corrected_text)}
+                      {outageRowsReason(study)}
                     </p>
                   )}
                   <p className="text-[10px] text-muted" data-testid="eh-fmea-delta-eue-basis">

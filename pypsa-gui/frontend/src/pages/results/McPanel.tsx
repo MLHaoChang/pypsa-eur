@@ -293,6 +293,8 @@ export function EngineComparison({ adequacy, copt, mc }: {
       + (ciRange(m.lole_ci) ? ` (${ciRange(m.lole_ci)})` : '')
     : null
 
+  // E4-01: with rounded unit sizes the figures are the higher ends of a range.
+  const upTo = copt?.metrics.range ? 'up to ' : ''
   const rows: EngineRow[] = [
     {
       engine: 'lp_proxy', label: 'LP proxy', metric: 'ENS / shed-hours',
@@ -309,8 +311,8 @@ export function EngineComparison({ adequacy, copt, mc }: {
     {
       engine: 'copt', label: 'COPT', metric: 'EUE / LOLE',
       value: copt
-        ? `EUE ${trim(copt.metrics.eue_mwh)} MWh · LOLE `
-          + `${trim(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`
+        ? `EUE ${upTo}${trim(copt.metrics.eue_mwh)} MWh · LOLE `
+          + `${upTo}${trim(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`
         : null,
       fidelity: copt?.fidelity ?? 'analytic_convolution',
       storage: { text: '—', title: COPT_STORAGE_TIP, structural: true },

@@ -29,7 +29,14 @@ export const correctedBannerText = (edited: boolean | null | undefined): string 
 export const CORRECTED_GREETING =
   'An app update corrected the reliability calculation after the last study ran. Run the study again in Hub design.'
 
-/** The generator outage rows' own cause (E4-01), which leaves the verdict as it was; the backend's
- *  `engine_revision.OUTAGE_ROWS_TEXT`, sent only when it holds. */
-export const outageRowsReason = (cause: string | null | undefined): string | null =>
-  cause ? `${cause} Run the study again to refresh.` : null
+/** Why a study's generator outage rows are out of date (E4-01), or null. The cause is the backend's
+ *  `engine_revision.OUTAGE_ROWS_TEXT`, sent only when it holds; with the study's own mark set as well,
+ *  one line names both. */
+export function outageRowsReason(
+  s: { outage_rows_corrected_text?: string | null; corrected_since_study?: boolean } | null | undefined,
+): string | null {
+  if (!s?.outage_rows_corrected_text) return null
+  return s.corrected_since_study === true
+    ? 'An app update corrected the reliability calculation and the generator outage figures after the study ran. Run the study again to refresh.'
+    : `${s.outage_rows_corrected_text} The verdict and the expected shortfall are not affected. Run the study again to refresh.`
+}

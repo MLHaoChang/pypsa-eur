@@ -120,7 +120,7 @@ def build_copt_payload(
              # GK B Q1 (template-e2e 08): with no VOLL a € figure is not
              # priced — None, never €0; ΔEUE still ranks.
              **({} if priced else {k: None for k in _EUR_FIELDS}),
-             **{k: r[k] for k in ("note", "delta_eue_range_mwh") if k in r}}
+             **{k: r[k] for k in ("note", "order_note", "delta_eue_range_mwh") if k in r}}
             for r in rows
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
@@ -179,7 +179,7 @@ def build_copt_payload(
             ],
         },
         "fidelity_note": analysis["fidelity_note"],
-        "rounding_note": rounding_note(analysis["step_mw"], metrics, rows),
+        "rounding_note": rounding_note(metrics),
         # Phase 12d: which units the engines masked in which period, by
         # build year / lifetime (and which are below nameplate, a later
         # vintage not yet built), with the sentence that says so.
@@ -198,7 +198,7 @@ def build_fmea_modes_payload(
     study_fmea_top: dict | None = None,
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
-    study_outage_rows_corrected: str | None = None,
+    study_outage_rows_corrected: dict | None = None,
     study_maintenance_note: str | None = None,
     project_dir=None,
 ) -> dict | None:
@@ -216,8 +216,9 @@ def build_fmea_modes_payload(
     its refusals (422) cannot block the study's rows. ``study_edited_since``
     (``study_state.edited_since``: True, False or None for cannot tell) and
     the study's finish time travel with the rows so the worksheet can date
-    them and mark them out of date. ``study_outage_rows_corrected``: why its
-    generator outage rows are out of date after an app update (E4-01).
+    them and mark them out of date. ``study_outage_rows_corrected``: the
+    fields that say an app update put its generator outage rows out of date
+    (E4-01, ``study_state.corrected_since_field``).
 
     DC chain 72 PR 2d: stored maintenance windows are disclosed with
     ``maintenance_note`` (a note only, never an input): the live rows read the
@@ -231,8 +232,8 @@ def build_fmea_modes_payload(
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
                               study_edited_since)
     if study is not None:
-        if study_outage_rows_corrected:
-            study["outage_rows_corrected_text"] = study_outage_rows_corrected
+        if (study_outage_rows_corrected or {}).get("outage_rows_corrected_text"):
+            study.update(study_outage_rows_corrected)
         return {**study, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
     if out is None:
@@ -407,7 +408,6 @@ def study_fmea_args(state: dict) -> dict:
     return {"study_fmea_top": section.payload,
             "study_finished_at": record.get("finished_at"),
             "study_edited_since": edited_since(record),
-            "study_outage_rows_corrected": corrected_since_field(record).get(
-                "outage_rows_corrected_text"),
+            "study_outage_rows_corrected": corrected_since_field(record),
             "study_maintenance_note": recorded_maintenance_note(
                 getattr(report, "notes", None))}

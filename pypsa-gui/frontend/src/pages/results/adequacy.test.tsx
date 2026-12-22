@@ -81,12 +81,28 @@ function coptPayload(extra: Partial<CoptPayload> = {}): CoptPayload {
 }
 
 describe('CoptChips — rounded unit sizes (E4-01)', () => {
-  it('says so in words beside the figures, and nothing on an exact table', () => {
-    const note = 'The LOLE lies between 1.6 and 1.7 h.'
-    const { rerender } = render(<CoptChips copt={coptPayload({ rounding_note: note })} proxyEnsMwh={null} />)
-    expect(screen.getByTestId('copt-rounding-note').textContent).toBe(note)
-    rerender(<CoptChips copt={coptPayload({ rounding_note: null })} proxyEnsMwh={null} />)
+  const ranged = (lole: [number, number], eue: [number, number]) => coptPayload({
+    metrics: { ...coptPayload().metrics, lole_hours: lole[1], eue_mwh: eue[1], range: { lole_hours: lole, eue_mwh: eue } } })
+  const WHY = 'The unit sizes are rounded for this table, because they add up to too many different totals'
+
+  it('names the ranges at the digits of the chips, and nothing on an exact table', () => {
+    const { rerender } = render(<CoptChips copt={ranged([302.91, 303.58], [11512, 11526])} proxyEnsMwh={null} />)
+    const text = () => screen.getByTestId('copt-rounding-note').textContent
+    expect(text()).toBe(`${WHY}. The LOLE is between 302.9 and 303.6 h and the EUE between 11512.0 and 11526.0 MWh; `
+      + 'the higher figures are shown.')
+    rerender(<CoptChips copt={ranged([303.01, 303.02], [11512, 11526])} proxyEnsMwh={null} />)
+    expect(text()).toBe(`${WHY}. The EUE is between 11512.0 and 11526.0 MWh; the higher figures are shown.`)
+    rerender(<CoptChips copt={ranged([303.01, 303.02], [1, 1])} proxyEnsMwh={null} />)
+    expect(text()).toBe(`${WHY}; the higher figures are shown.`)
+    rerender(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)
     expect(screen.queryByTestId('copt-rounding-note')).toBeNull()
+  })
+
+  it('calls the screening far above the proxy only when the whole range is', () => {
+    const { rerender } = render(<CoptChips copt={ranged([1, 2], [1, 1e6])} proxyEnsMwh={10} />)
+    expect(screen.queryByText(/screening ≫ proxy/)).toBeNull()
+    rerender(<CoptChips copt={ranged([1, 2], [9e5, 1e6])} proxyEnsMwh={10} />)
+    expect(screen.getByText(/screening ≫ proxy/)).toBeTruthy()
   })
 })
 

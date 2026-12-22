@@ -1227,32 +1227,24 @@ NETTED_ROW_NOTE = (
 #: H ≤ 168: direct wins 1.3–1.6×, ≤35 ms) and gives up at most 0.14 s anywhere
 #: in a 60-point sweep — against a floor of seconds. A machine-measured
 #: constant would drift; this cannot.
-#: On a row whose place among its neighbours the table does not settle.
-ORDER_ROW_NOTE = (
-    "Its place in this list is not certain: the ranges of two rows overlap.")
-
-
-def _drop_order_note(rows) -> None:
-    """A block's word on the order says nothing on the order of the sums."""
-    for row in rows:
-        if ORDER_ROW_NOTE in row.get("note", ""):
-            row["note"] = row["note"].replace(ORDER_ROW_NOTE, "").strip()
-            if not row["note"]:
-                del row["note"]
+#: On a row whose order the table does not settle: against one row, or several.
+ORDER_ROW_NOTES = (
+    "Nearly equal to another row: the order of the two is not certain.",
+    "Nearly equal to other rows: their order is not certain.",
+)
 
 
 def _note_uncertain_order(rows) -> None:
-    """``ORDER_ROW_NOTE`` on every ranked row whose ``delta_eue_range_mwh``
-    overlaps another row's (rows are sorted by the upper end)."""
-    for i, lower in enumerate(rows):
-        for upper in rows[:i]:
-            if "delta_eue_range_mwh" not in lower or "delta_eue_range_mwh" not in upper:
-                continue
-            if lower["delta_eue_range_mwh"][1] > upper["delta_eue_range_mwh"][0]:
-                for row in (upper, lower):
-                    if ORDER_ROW_NOTE not in row.get("note", ""):
-                        row["note"] = " ".join(
-                            x for x in (row.get("note"), ORDER_ROW_NOTE) if x)
+    """``order_note`` on every row whose ``delta_eue_range_mwh`` overlaps
+    another row's, and on no other."""
+    spans = [r.get("delta_eue_range_mwh") for r in rows]
+    for i, (row, a) in enumerate(zip(rows, spans)):
+        near = sum(
+            a is not None and b is not None and i != j and a[0] < b[1] and b[0] < a[1]
+            for j, b in enumerate(spans))
+        row.pop("order_note", None)
+        if near:
+            row["order_note"] = ORDER_ROW_NOTES[near > 1]
 
 
 BIN_MIN_MIXED = 2
@@ -1676,7 +1668,6 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
             occurrence_per_year=occ,
             in_metric_scope=bool(fm.get("in_metric_scope", True)), voll=voll)
     rows = sorted(merged.values(), key=lambda r: (-r["delta_eue_mwh"], r["name"]))
-    _drop_order_note(rows)
     _note_uncertain_order(rows)
 
     # The merged split describes the fleet that was actually EVALUATED: a
@@ -1710,21 +1701,55 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
             "fidelity_note": fidelity_note(split, k_exact=k_exact)}
 
 
-def rounding_note(step_mw, metrics, rows=()) -> str | None:
-    """What a reader is told when the units were rounded (E4-01): why, by how
-    much, and both ends, and whether it leaves the order of ``rows`` open.
-    None on exact tables."""
-    if not step_mw:
+def rounding_note(metrics) -> str | None:
+    """What a reader without the app is told when the unit sizes were rounded
+    (E4-01); None on exact tables. The app writes it from the same fields."""
+    if "range" not in metrics:
         return None
-    (lole_lo, lole_hi), (eue_lo, eue_hi) = (
-        metrics["range"][k] for k in ("lole_hours", "eue_mwh"))
-    order = (" The order of units with nearly equal values is not certain."
-             if any(ORDER_ROW_NOTE in r.get("note", "") for r in rows) else "")
-    return (f"The units can add up to too many different totals for an exact table, "
-            f"so their sizes are rounded to steps of {step_mw:.2g} MW. The LOLE lies "
-            f"between {lole_lo:.4g} and {lole_hi:.4g} h and the EUE between "
-            f"{eue_lo:.4g} and {eue_hi:.4g} MWh; the higher values are shown."
-            + order)
+    parts = []
+    for key, name, unit in (("lole_hours", "LOLE", "h"), ("eue_mwh", "EUE", "MWh")):
+        lo, hi = (f"{x:,.1f}" for x in metrics["range"][key])
+        if lo != hi:
+            parts.append(f"the {name}{' is' if not parts else ''} between {lo} and {hi} {unit}")
+    said = (" and ".join(parts) + "; the") if parts else "the"
+    end = f"{said} higher figures are shown."
+    text = "The unit sizes are rounded for this table, because they add up to too many different totals"
+    return f"{text}. {end[0].upper()}{end[1:]}" if parts else f"{text}; {end}"
+
+
+def with_better_import(worse: dict, better: dict, *, voll: float, scale: float) -> dict:
+    """``worse`` with the favourable ends of ``better``: one fleet screened with
+    the least and with the most its import can bring (E4-01, a grid whose own
+    sizes were rounded). A ΔEUE is a difference, so its ends cross over. ``scale``:
+    ``metrics.criticality_scale``'s."""
+    a, b = (x["metrics"].get("range") or _point_range(x["metrics"])
+            for x in (worse, better))
+    out = {**worse, "metrics": {
+        **worse["metrics"], "range": {k: [b[k][0], a[k][1]] for k in a}}}
+    others = {r["name"]: r for r in better["rows"]}
+    out["rows"] = rows = []
+    for row in worse["rows"]:
+        other = others.get(row["name"], {"delta_eue_mwh": 0.0})
+        (lo_a, _hi), (_lo, hi_b) = (
+            r.get("delta_eue_range_mwh") or [r["delta_eue_mwh"]] * 2 for r in (row, other))
+        # EUE with the unit always up: at most this in ``worse``, at least that.
+        most, least = a["eue_mwh"][0] - lo_a, b["eue_mwh"][1] - hi_b
+        hi = max(a["eue_mwh"][1] - least, 0.0)
+        crit = hi * max(float(voll), 0.0) * scale
+        fm = dict(row["failure_mode"])
+        occ = float(fm.get("occurrence_per_year") or 0.0)
+        fm["criticality_eur_per_year"] = crit
+        fm["severity_eur"] = crit / occ if occ > 0 else 0.0
+        fm["zero_reason"] = zero_reason(
+            severity_eur=fm["severity_eur"], delta_eue_mwh=hi, occurrence_per_year=occ,
+            in_metric_scope=bool(fm.get("in_metric_scope", True)), voll=voll)
+        rows.append({
+            **row, "delta_eue_mwh": hi, "criticality_eur_per_year": crit,
+            "failure_mode": fm,
+            "delta_eue_range_mwh": [max(b["eue_mwh"][0] - most, 0.0), hi]})
+    rows.sort(key=lambda r: (-r["delta_eue_mwh"], r["name"]))
+    _note_uncertain_order(rows)
+    return out
 
 
 def _point_range(metrics) -> dict:

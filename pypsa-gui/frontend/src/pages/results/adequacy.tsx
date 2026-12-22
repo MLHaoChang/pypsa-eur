@@ -3,6 +3,7 @@
 // unit-testable without mounting SolverSettings or LostLoadTab.
 import { AlertTriangle, Target } from 'lucide-react'
 import type { ActivitySummary } from '../../api/simulation'
+import { roundedSizesText, type CoptRange } from './roundedSizes'
 
 // Payload of GET /results/adequacy (models/adequacy.py, serialized). Only
 // the fields the UI renders — the backend owns the full contract.
@@ -152,6 +153,8 @@ export interface CoptPayload {
   fidelity: string
   metrics: {
     lole_hours: number; eue_mwh: number; lolp_max: number
+    /** E4-01: both ends when the unit sizes were rounded for the table; the figures are the higher ones. */
+    range?: CoptRange
     // "hours_per_year" only when the modelled horizon really is a year;
     // otherwise "hours_per_horizon". Optional `horizon_years` says how long
     // that horizon is, so the chip can name it.
@@ -182,8 +185,6 @@ export interface CoptPayload {
   }
   /** The one sentence about profiled units; null when the fleet has none. */
   fidelity_note?: string | null
-  /** E4-01: said when the unit sizes were rounded, with both ends; null on exact tables. */
-  rounding_note?: string | null
   /** Phase 12d: the activity disclosure (see `ActivitySummary`). */
   activity?: ActivitySummary
   /** P7 honesty: rate library + provenance only — not full RAM/CMMS. */
@@ -350,7 +351,7 @@ export function CoptChips({ copt, proxyEnsMwh }: {
     'from the LP proxy is the diagnostic.'
   const diverges =
     proxyEnsMwh != null && proxyEnsMwh >= 0 &&
-    copt.metrics.eue_mwh > DIVERGENCE_RATIO * Math.max(proxyEnsMwh, 1e-9)
+    (copt.metrics.range?.eue_mwh[0] ?? copt.metrics.eue_mwh) > DIVERGENCE_RATIO * Math.max(proxyEnsMwh, 1e-9)
   return (
     <div className="flex flex-wrap items-center gap-2 mb-3" data-testid="copt-chips">
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-semibold" title={tip}>
@@ -410,9 +411,12 @@ export function CoptChips({ copt, proxyEnsMwh }: {
             : ''}
         </span>
       )}
-      {copt.rounding_note && (
+      {copt.metrics.range && (
         <span className="basis-full text-[10px] text-muted" data-testid="copt-rounding-note">
-          {copt.rounding_note}
+          {roundedSizesText([
+            { name: 'LOLE', unit: 'h', ends: copt.metrics.range.lole_hours, format: v => v.toFixed(1) },
+            { name: 'EUE', unit: 'MWh', ends: copt.metrics.range.eue_mwh, format: v => v.toFixed(1) },
+          ])}
         </span>
       )}
       {diverges && (

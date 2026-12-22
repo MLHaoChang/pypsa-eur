@@ -553,7 +553,7 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
 
 # ── WP3: the grid surplus as the COPT screening sees it ──────────────────
 
-def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
+def _grid_surfaces(units, xs, periods, *, high=False, steps=None) -> list[tuple[np.ndarray, np.ndarray]]:
     """
     Per hour ``(P[C_h < x_h], E[max(x_h − C_h, 0)])`` for the fleet
     ``units``, once per threshold array in ``xs`` — the COPT surface's own
@@ -567,6 +567,8 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
 
     E4-01: where a fleet is too varied for an exact table, its sizes are
     rounded DOWN (``FleetTables.low``): less surplus to import, more shortfall.
+    ``high`` reads the sizes rounded up, the favourable end; the rounding steps
+    used are appended to ``steps``.
     """
     from services.adequacy.activity import block_capacity
     from services.adequacy.copt import (
@@ -602,7 +604,10 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
         split = split_fleet(block_units)
         shift = (netted_expectation(split.netted, hb)
                  + deterministic_output(split.deterministic, hb))
-        dist = FleetTables(split.table, MAX_SUMS // max(len(blocks), 1)).low
+        tables = FleetTables(split.table, MAX_SUMS // max(len(blocks), 1))
+        if steps is not None and not tables.exact:
+            steps.append(tables.step_mw)
+        dist = tables.high if high else tables.low
         for x, (lolp, es) in zip(xs, out):
             lolp[start:end], es[start:end] = mixture_hourly(
                 dist, x[start:end] - shift, split.mixed)
@@ -626,7 +631,7 @@ SURPLUS_SNAP_TOL = 1e-9
 
 
 def expected_surplus_fraction(grid_units, grid_residual, *, cap, ratio,
-                              periods) -> np.ndarray:
+                              periods, high=False, steps=None) -> np.ndarray:
     """
     ``f_h = E[min(cap_h, S_h)] / cap_h`` with ``S_h = max(C_h − r_h, 0) ×
     ratio_h`` — the share of a Link's hub-side cap the grid area can back,
@@ -636,7 +641,8 @@ def expected_surplus_fraction(grid_units, grid_residual, *, cap, ratio,
     fleet's expected shortfall, ``E[min(c', (C − r)⁺)] = c' + ES(r) −
     ES(r + c')`` — exact on the COPT grid — so ``f = ratio × (c' + ES(r) −
     ES(r + c')) / cap``, clipped to ``[0, 1]``. Hours with no cap return 1
-    (nothing to derate). Storage is not in the COPT (it never is).
+    (nothing to derate). Storage is not in the COPT (it never is). ``high`` and
+    ``steps`` as in ``_grid_surfaces``.
     """
     cap = np.asarray(cap, dtype=np.float64)
     ratio = np.asarray(ratio, dtype=np.float64)
@@ -644,7 +650,7 @@ def expected_surplus_fraction(grid_units, grid_residual, *, cap, ratio,
     live = (cap > 0.0) & (ratio > 0.0)
     c_grid = np.where(live, cap / np.where(ratio > 0.0, ratio, 1.0), 0.0)
     (_, es_r), (_, es_rc) = _grid_surfaces(grid_units, [r, r + c_grid],
-                                           periods)
+                                           periods, high=high, steps=steps)
     with np.errstate(divide="ignore", invalid="ignore"):
         f = np.where(live, ratio * (c_grid + es_r - es_rc) / np.where(
             live, cap, 1.0), 1.0)
@@ -714,6 +720,7 @@ def exact_import_metrics(z: ZonalInputs, *,
         specs.append((a, firm, links, omax))
     delta = max(1.0, total_max / float(max_levels)) if total_max > 0 else 1.0
     res = hub.residual + firm_total
+    steps: list = []
 
     pmf = np.ones((H, 1), dtype=np.float64)
     for a, firm, links, omax in specs:
@@ -734,7 +741,7 @@ def exact_import_metrics(z: ZonalInputs, *,
                     a.grid.units,
                     [np.where(finite, r + j * delta * inv, 0.0)
                      for j in range(1, L + 2)],
-                    a.grid.periods)
+                    a.grid.periods, steps=steps)
                 for j, (lp, _) in enumerate(surfaces, start=1):
                     # A dead Link (ratio 0) passes nothing: survival 0.
                     S[:, j] = np.where(finite, 1.0 - lp, 0.0)
@@ -764,7 +771,7 @@ def exact_import_metrics(z: ZonalInputs, *,
     eue = np.zeros(H, dtype=np.float64)
     levels = [j for j in range(pmf.shape[1]) if (pmf[:, j] > 0.0).any()]
     surfaces = _grid_surfaces(base, [res - j * delta for j in levels],
-                              hub.periods)
+                              hub.periods, steps=steps)
     for j, (lp, es) in zip(levels, surfaces):
         w = pmf[:, j]
         lolp += w * lp
@@ -776,9 +783,12 @@ def exact_import_metrics(z: ZonalInputs, *,
         "delta_mw": float(delta),
         "levels": int(pmf.shape[1]),
         "storage_included": False,
+        **({"sizes_rounded": True} if steps else {}),
         "note": ("analytic LOLE / EUE with the import's per-hour distribution "
                  "(Link states × grid-area COPT × common mode) mixed in "
                  "exactly; hours independent, no storage — the MC's "
                  "expectation when neither the hub nor the grid has storage; "
-                 f"import rounded down to {delta:g} MW levels"),
+                 f"import rounded down to {delta:g} MW levels"
+                 + ("; the unit sizes are rounded down too, so the true "
+                    "figures are at most these" if steps else "")),
     }
