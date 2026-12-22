@@ -6,6 +6,7 @@ Oracles:
 * values: GL and BL by hand, at 1.0 pu of the bus, for the steps that are in;
 * nothing is silent: a bank with no step in is written off, and both READMEs and manifests name every bank.
 """
+
 import copy
 import json
 
@@ -29,9 +30,22 @@ def campus(steps):
     s = copy.deepcopy(spec())
     bus = build_campus(s).net.bus["name"].iloc[-1]
     s["campus"]["compensation"] = [
-        {"name": "CAP1", "bus": bus, "kind": "capacitor_bank", "q_mvar": tagged(6.0), "steps": 3},
-        {"name": "CAP2", "bus": bus, "kind": "capacitor_bank", "q_mvar": tagged(4.0), "steps": 1},
-        {"name": "REA1", "bus": bus, "kind": "shunt_reactor", "q_mvar": tagged(3.0)}]
+        {
+            "name": "CAP1",
+            "bus": bus,
+            "kind": "capacitor_bank",
+            "q_mvar": tagged(6.0),
+            "steps": 3,
+        },
+        {
+            "name": "CAP2",
+            "bus": bus,
+            "kind": "capacitor_bank",
+            "q_mvar": tagged(4.0),
+            "steps": 1,
+        },
+        {"name": "REA1", "bus": bus, "kind": "shunt_reactor", "q_mvar": tagged(3.0)},
+    ]
     camp = build_campus(s)
     camp.net.shunt["step"] = steps
     return camp
@@ -79,7 +93,12 @@ def test_the_record_holds_the_steps_that_are_in_at_the_buss_voltage():
     cap, off, rea = raw_shunts(net)
     assert (cap.id, cap.on, cap.steps, cap.max_steps) == ("1", True, 2, 3)
     assert (cap.gl_mw, cap.bl_mvar) == pytest.approx((0.04, 4.0))
-    assert (off.id, off.on, off.gl_mw, off.bl_mvar) == ("2", False, pytest.approx(0.01), pytest.approx(4.0))
+    assert (off.id, off.on, off.gl_mw, off.bl_mvar) == (
+        "2",
+        False,
+        pytest.approx(0.01),
+        pytest.approx(4.0),
+    )
     assert (rea.id, rea.on) == ("3", True)
     assert (rea.gl_mw, rea.bl_mvar) == pytest.approx((0.3 / 1.21, -3.0 / 1.21))
     net.shunt["in_service"] = False
@@ -107,11 +126,21 @@ def test_both_readmes_and_manifests_name_every_bank(tmp_path):
     for where in (b.path, b.path / SUBDIR):
         readme = (where / "README.md").read_text()
         man = json.loads((where / "manifest.json").read_text())["shunts"]
-        assert [(s["name"], s["on"]) for s in man["records"]] == [("CAP1", True), ("CAP2", False), ("REA1", True)]
-        assert "- CAP1: bus " in readme and "on, 2 of 3 steps in, GL 0 MW, BL 4 Mvar" in readme
+        assert [(s["name"], s["on"]) for s in man["records"]] == [
+            ("CAP1", True),
+            ("CAP2", False),
+            ("REA1", True),
+        ]
+        assert (
+            "- CAP1: bus " in readme
+            and "on, 2 of 3 steps in, GL 0 MW, BL 4 Mvar" in readme
+        )
         assert "- CAP2: bus " in readme and "off (status 0), 0 of 1 steps in" in readme
         assert "BL -3 Mvar" in readme
-        assert "before any reactive correction" in readme and "the .dgs file does not hold the active power" in readme
+        assert (
+            "before any reactive correction" in readme
+            and "the .dgs file does not hold the active power" in readme
+        )
 
 
 def test_a_campus_without_a_bank_says_nothing_of_them(tmp_path):
