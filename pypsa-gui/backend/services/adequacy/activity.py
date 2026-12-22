@@ -275,7 +275,7 @@ def link_steps_move(n, names=None) -> bool:
     meta = getattr(n, "meta", None)
     root = meta.get("vintage_results") if isinstance(meta, dict) else None
     entries = root.get("Link") if isinstance(root, dict) else None
-    if not isinstance(entries, dict) or not entries:
+    if not entries:
         return False
     ctx = ActivityContext(n, "links", period_blocks(n.snapshots))
     for name in n.links.index:
@@ -298,7 +298,7 @@ def link_steps_unread(n, strategy: str | None = None) -> bool:
         return False
     meta = getattr(n, "meta", None)
     bounds = meta.get("vintage_bounds") if isinstance(meta, dict) else None
-    if isinstance(bounds, dict) and set(map(str, n.links.index)) & set(bounds.get("Link") or ()):
+    if isinstance(bounds, dict) and set(map(str, n.links.index)) & set(bounds.get("Link", ())):
         return True
     return strategy == "myopic" and bool(n.links["p_nom_extendable"].astype(bool).any())
 

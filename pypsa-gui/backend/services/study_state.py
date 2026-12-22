@@ -236,7 +236,6 @@ def edited_since(record, *, revision: int | None = None, ctx=None,
     captured = record.get("network_revision")
     if not isinstance(captured, int) or isinstance(captured, bool):
         return None
-    other_project = revision is not None
     if revision is None:
         from services import dirty_state
 
@@ -244,7 +243,7 @@ def edited_since(record, *, revision: int | None = None, ctx=None,
     if int(revision) != captured:
         return True
     moved = engine_rules_moved(record, network=network, solver_config=solver_config,
-                               ctx=ctx, other_project=other_project)
+                               ctx=ctx)
     if moved is not False:
         return moved
     # The study record itself, not a campaign log entry of the same study
@@ -303,17 +302,16 @@ _ENGINE_RULES = (
 )
 
 
-def engine_rules_moved(record: dict, *, network=None, solver_config=None, ctx=None,
-                       other_project: bool = False) -> bool | None:
+def engine_rules_moved(record: dict, *, network=None, solver_config=None, ctx=None) -> bool | None:
     """Whether an engine rule ``record`` was not computed under moves its
-    figures; None when the network cannot be read. ``other_project``: the
-    record's project need not be the active one, so that one is not read."""
+    figures; None when the network cannot be read. Without ``network``
+    or ``ctx`` the record is the active project's."""
     checks = [moves for key, stamp, subject, moves in _ENGINE_RULES
               if record.get(key) != stamp and subject(record)]
     if not checks:
         return False
     if network is None:
-        if ctx is None and not other_project:
+        if ctx is None:
             ctx = PyPSAService.get_active_context()
         if getattr(ctx, "network", None) is None:
             return None

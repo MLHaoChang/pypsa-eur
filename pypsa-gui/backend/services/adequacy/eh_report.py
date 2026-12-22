@@ -841,7 +841,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     if moved is None:
         return {"state": "unknown", "reason": "no_sidecar_basis"}
     # Adequacy-loops 05: the inputs did not move, a rule that reads them did.
-    moved = engine_rules_moved(rec, ctx=ctx, other_project=True)
+    moved = engine_rules_moved(rec, ctx=ctx)
     if moved is not False:
         return {"state": "stale" if moved else "unknown",
                 "reason": "link_capacity_rule_changed"}

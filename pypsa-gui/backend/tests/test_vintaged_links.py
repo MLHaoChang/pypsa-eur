@@ -297,11 +297,39 @@ def test_an_old_record_reads_edited_only_where_the_rule_moves_it(old):
 
 def test_an_old_record_without_a_readable_network_cannot_tell(old):
     revision = old["network_revision"]
-    assert study_state.edited_since(old, revision=revision) is None
     assert study_state.edited_since(old, revision=revision, ctx=_ctx(None)) is None
     assert study_state.edited_since(old, revision=revision, ctx=_ctx(BROKEN)) is None
     # The named network comes before the context's.
     assert _edited(old, None, network=import_site()) is True
+
+
+def test_a_caller_that_names_a_revision_names_the_project_too():
+    """Without a context or a network the record is read as the active
+    project's: another project's reader must say whose it is."""
+    named = 0
+    for folder in ("services", "routers", "harness"):
+        for path in sorted((BACKEND / folder).rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                name = getattr(func, "attr", None) or getattr(func, "id", None)
+                given = {k.arg for k in node.keywords}
+                if name == "edited_since" and "revision" in given:
+                    named += 1
+                    assert given & {"ctx", "network"}, f"{path.name}:{node.lineno}"
+    assert named == 6
+
+
+def test_an_old_record_without_a_project_named_reads_the_active_one(old, monkeypatch):
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    revision = old["network_revision"]
+    monkeypatch.setattr(ctx, "network", import_site())
+    assert study_state.edited_since(old, revision=revision) is True
+    monkeypatch.setattr(ctx, "network", import_site(steps=None))
+    assert study_state.edited_since(old, revision=revision) is False
 
 
 def test_an_old_records_edit_still_reads_first(old):
