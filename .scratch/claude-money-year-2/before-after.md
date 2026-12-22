@@ -4,15 +4,16 @@
 # Before and after, measured 2026-12-22
 
 The app's own runs (template created, solved, investment case; then a grid study and the case again) on the base `8b8ba0cf` and on
-this branch at `928b805c`. NPV and IRR after tax, EUR.
+this branch at `928b805c`; the hybrid plant measured again at `b99b4602`, with equal figures. NPV and IRR after tax, EUR. Capex is the
+purchase cost before the case's 5 % contingency (with it, the plant without grid study goes from 128.35 m to 141.71 m).
 
 ## Renewables IPP (`eh_ipp_hybrid`), no grid study
 
-| | project NPV | project IRR | equity NPV | LCOE nominal, EUR/MWh |
-|---|---|---|---|---|
-| today | 12.89 m | 7.99 % | -11.19 m | 91.24 |
-| purchase costs converted | 0.30 m | 7.02 % | -23.69 m | 97.55 |
-| and upkeep (this PR) | -1.26 m | 6.91 % | -24.96 m | 98.20 |
+| | capex | project NPV | project IRR | equity NPV | LCOE nominal, EUR/MWh |
+|---|---|---|---|---|---|
+| today | 122.24 m | 12.89 m | 7.99 % | -11.19 m | 91.24 |
+| purchase costs converted | 134.96 m | 0.30 m | 7.02 % | -23.69 m | 97.55 |
+| and upkeep (this PR) | 134.96 m | -1.26 m | 6.91 % | -24.96 m | 98.20 |
 
 The base run gives the same figures as "today" (12,888,498.92).
 
@@ -21,11 +22,11 @@ The base run gives the same figures as "today" (12,888,498.92).
 Today the case is refused (`campus_assets_money_year_mismatch`) and gives no figure. The first row is what it would give with the
 costs read as they are.
 
-| | project NPV | project IRR | equity NPV | LCOE nominal, EUR/MWh |
-|---|---|---|---|---|
-| costs as they are (no figure today) | 10.31 m | 7.77 % | -13.81 m | 92.56 |
-| purchase costs converted | -2.51 m | 6.83 % | -26.55 m | 99.00 |
-| and upkeep (this PR) | -4.11 m | 6.71 % | -27.86 m | 99.66 |
+| | capex | project NPV | project IRR | equity NPV | LCOE nominal, EUR/MWh |
+|---|---|---|---|---|---|
+| costs as they are (no figure today) | 124.99 m | 10.31 m | 7.77 % | -13.81 m | 92.56 |
+| purchase costs converted | 138.00 m | -2.51 m | 6.83 % | -26.55 m | 99.00 |
+| and upkeep (this PR) | 138.00 m | -4.11 m | 6.71 % | -27.86 m | 99.66 |
 
 The after-tax figures need a tax class for the switchgear, which the user picks; the test used 20 years straight-line. Without it the
 after-tax NPV is "not established", before and after this PR. One cable stays unresolved in this study: no library cable fits it.
