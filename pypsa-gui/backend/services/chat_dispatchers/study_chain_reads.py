@@ -73,7 +73,10 @@ def get_fmeca(top: int | None = None) -> dict:
         out = _route(_h)
     except HTTPException as exc:
         d = exc.detail if isinstance(exc.detail, dict) else {"message": exc.detail}
-        if exc.status_code == 422 and d.get("error_kind", "") in ("", "fmeca_period_no_diagram"):
+        if exc.status_code == 422 and d.get("error_kind", "") in (
+            "",
+            "fmeca_period_no_diagram",
+        ):
             raise HTTPException(
                 422,
                 detail={

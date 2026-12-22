@@ -497,7 +497,11 @@ def test_a_period_without_a_diagram_reads_refused(route):
     def refuse():
         raise HTTPException(
             422,
-            {"error_kind": "fmeca_period_no_diagram", "message": message, "periods": []},
+            {
+                "error_kind": "fmeca_period_no_diagram",
+                "message": message,
+                "periods": [],
+            },
         )
 
     route.calls["fn"] = refuse

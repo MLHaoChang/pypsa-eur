@@ -272,7 +272,9 @@ def in_service(groups, b) -> tuple:
     fewer than two there, which are not applied; and for each applied one that
     lost a member, ``{group, out_of_service}``."""
     here = {c.name for c in rbd.components(diagram_root(b)[0])}
-    held = [replace(g, members=tuple(m for m in g.members if m in here)) for g in groups]
+    held = [
+        replace(g, members=tuple(m for m in g.members if m in here)) for g in groups
+    ]
     return (
         tuple(g for g in held if len(g.members) >= 2),
         [g.name for g in held if len(g.members) < 2],

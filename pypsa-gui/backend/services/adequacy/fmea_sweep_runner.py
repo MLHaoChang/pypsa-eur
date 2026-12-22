@@ -327,7 +327,7 @@ def build_fmeca_payload(
         if out != period:
             calendar["text"] += (
                 f" The calendar figures are those of investment period {out}, the one with the lowest calendar "
-                f"availability; the rows and the system availability above are those of {period}, so the "
+                f"availability. The rows and the system availability above are those of {period}, so the "
                 "difference between them is not the effect of the windows."
             )
     rows = table["rows"]

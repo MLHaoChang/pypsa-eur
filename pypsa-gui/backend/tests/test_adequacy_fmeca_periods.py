@@ -156,7 +156,10 @@ def test_a_calendar_of_another_period_names_both_in_every_output(monkeypatch):
     text = p["maintenance"]["text"]
     assert text.startswith(F.MAINTENANCE_TEXT)
     assert "calendar figures are those of investment period 2027" in text
-    assert "system availability above are those of 2030" in text
+    assert (
+        "availability. The rows and the system availability above are those of 2030"
+        in text
+    )
     assert text in _cells(F.fmeca_workbook(p), "About")
     src = {"state": "current", "figures": p, "network_revision": 1, "digests": {}}
     said = "\n".join(
@@ -367,6 +370,36 @@ def test_a_tie_claims_no_lowest_period_and_the_lines_name_every_element():
         "Common-cause group “G” is counted without “g1”, “g2”, “g3”, “g4”, “g5” and "
         "“g6”, which are not in service."
     ]
+
+
+def test_the_panel_and_the_files_give_one_sentence_per_reason():
+    """The panel words the period, the capped search and the groups itself, in
+    ``FmecaPeriods.tsx``; the clauses it shares with the files are the same."""
+    panel = (
+        pathlib.Path(__file__).parents[2]
+        / "frontend/src/pages/results/FmecaPeriods.tsx"
+    ).read_text(encoding="utf-8")
+    p = payload(staged())
+    p["common_cause_counted"] = ["G"]
+    apart = F.period_words(p)
+    by_period(p)[2027]["availability"] = by_period(p)[2035]["availability"]
+    tied = F.period_words(p)
+    idle, partial = F.not_applied_lines({
+        "common_cause_not_applied": ["A"],
+        "common_cause_partial": [{"group": "G", "out_of_service": ["g1"]}],
+    })  # fmt: skip
+    for said, clause in (
+        (apart, "the lowest availability"),
+        (tied, "No other period has a lower availability"),
+        (tied, ", with common-cause groups counted"),
+        (F.CAPPED_NOTE, F.CAPPED_NOTE[1:]),
+        (idle, "Common-cause groups not counted"),
+        (idle, ", because fewer than "),
+        (idle, "two members are in service: "),
+        (partial, "is counted without "),
+        (partial, "not in service."),
+    ):
+        assert clause in said and clause in panel, clause
 
 
 def test_the_payload_says_whether_groups_and_assumed_values_count(monkeypatch):
