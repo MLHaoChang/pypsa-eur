@@ -217,9 +217,12 @@ The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`
 3. A per-period figure takes a connection's capacity from its energization schedule in that period, not its full rating (Staged availability, S1).
 4. A stored figure whose definition changes reads out of date after the change, even if its network fingerprint still matches (Staged availability, S7).
 
-## Standing rulings (GK A (68), recorded 2026-12-22)
+## Standing rulings (GK A (68) and (69), recorded 2026-12-22)
 
 1. A hook on a live network acts only on that network and never travels with a copy (GridSpine 01, A1).
 2. A solve that writes nothing leaves every record of the kept run as it was, build-time records included. Test it with a whole-network comparison and a named list of exceptions (GridSpine 01, A2).
 3. A gap in a recording is measured against what the check must resolve (the shortest curve segment or time limit), never against the median step. An unresolved gap makes a pass unknown; a recorded violation stays FAIL (#3061).
 4. Two adequacy engines shown side by side read the same solve, or the comparison says they differ and gives no agreement verdict (Expert reads the study's own solve, M1).
+5. A generated run script sets the grid's source impedance from the case's own short-circuit data and names the corner it used; a RAW placeholder is never the basis of a run (GK A (69), #3062).
+6. An exported time series that is averaged also carries the original samples around its event, and states the largest step the averaging hides (GK A (69), DC 50 W1).
+7. A fingerprint cited in a pack that leaves the project travels with the name of the stage it pins (GK A (69), DC 50 W4).
