@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-import os, uvicorn
+import os
+
+import uvicorn
 from services import ac_pf_service as a
 
 real = a._flow_and_capture

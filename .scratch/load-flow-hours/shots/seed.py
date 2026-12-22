@@ -1,6 +1,11 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-import logging, os, sys, time, httpx, pandas as pd, pypsa
+import sys
+import time
+
+import httpx
+import pandas as pd
+import pypsa
 
 D = sys.argv[1]
 c = httpx.Client(base_url="http://127.0.0.1:8000", timeout=300, trust_env=False)
