@@ -198,6 +198,7 @@ Tests that must fail first:
 | 5 | Reliability: outage rates, repair times, common cause |
 | 6 | Expansion and dispatch |
 | 7 | Site and power quality, then control and dynamics |
+| 7a | The sizing loop behind the intent comparison (engine check issue E8-33, `claude/engine-check-e8-loops`). Three assumed values act without being named: reactive share of the load swing 0.1 (only when the load envelope gives none), credit of 1.2 per MVA of grid-forming converter, lowest effective short-circuit ratio 3.0. This PR lists them in `inputs.sources`, which the page's `InputsUsed` already shows, and gives the request a field for each, so the user can change them. |
 | 8 | A check that fails when an engine input is added without a registry entry |
 
 PRs 4 to 7 take their inputs from the engine check's tables and are reordered by its findings (B: source not shown; C: cannot be changed). On 22 December only E4 and E8 have a branch, and neither has filled its table yet: E4 says "Not done", E8 lists it as open. E5 has since filed E5-13, taken into PR 6a. PR 1 does not depend on them.
