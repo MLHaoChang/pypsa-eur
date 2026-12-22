@@ -18,7 +18,7 @@ PR #3077, branch `claude/gridspine-coherence-10-batteries-links`. Remove this fi
 2. "(not solved yet)", asked by UX: the Project list reads `objective` from a project's `metadata.json` (`routers/projects.py`), and the first rig wrote none, so it is a test artefact by reading the code. The rig now writes it; the list was not looked at again. Tell UX.
 3. Collect the asks of the other reviewers, then run prepush and push once.
 4. Mutants, run on 85272b61 with `test_network_source_balance.py`, stopped partway: `pypsa_nodal.py` 14 of 91 (one survivor, the single-load wording in `_load_names`, killed by the backend growth test), `year_study.py` 6 of 37 (none). Run them again on the final code (about 45 s each) and put the survivors in the PR body.
-5. PR body: the mutants line, and the claims about the refusal text (`ContractError("...")` is gone for the dispatch stage). UX says the shot links are broken by stray backticks: check them.
+5. PR body: the mutants line, and the claims about the refusal text (`ContractError("...")` is gone for the dispatch stage). The shots are named there by path, because links to them come back wrapped in backticks.
 6. Seen in the refusal shot, not looked into: "Ingest" reads RUNNING on a failed study.
 
 ## Reviewers
