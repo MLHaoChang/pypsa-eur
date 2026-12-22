@@ -324,7 +324,7 @@ def capacity_rule_moved(stored: dict | None, inputs_raw: dict | None, ctx) -> bo
     if not stored or stored.get(activity.CAPACITY_RULE_KEY) == activity.CAPACITY_RULE:
         return False
     lines = ((inputs_raw or {}).get("inputs") or {}).get("lines") or []
-    sources = [str(ln.get("quantity_source") or "") for ln in lines]
+    sources = [str(ln.get("quantity_source")) for ln in lines]
     links = {
         s.removeprefix(_LINK_CAPACITY).rsplit("@", 1)[0]
         for s in sources

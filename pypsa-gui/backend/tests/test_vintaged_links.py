@@ -261,6 +261,11 @@ def test_the_portfolio_fingerprint_moves_only_with_link_steps(monkeypatch):
     monkeypatch.setattr(A, "link_steps_move", lambda n, names=None: False)
     master = {k: P.network_fingerprint(n) for k, n in sites.items()}
     assert {k for k in sites if now[k] != master[k]} == {"steps"}
+    monkeypatch.undo()
+    # Only a network the rule moves carries the rule's name.
+    monkeypatch.setattr(A, "CAPACITY_RULE", "another")
+    renamed = {k: P.network_fingerprint(n) for k, n in sites.items()}
+    assert {k for k in sites if now[k] != renamed[k]} == {"steps"}
 
 
 # ── records of before the fix ───────────────────────────────────────────────
@@ -480,6 +485,13 @@ def test_a_myopic_study_builds_any_sized_link_in_steps(
         study_state.edited_since(old, revision=revision, network=n, solver_config=cfg)
         is want
     )
+
+
+def test_a_context_without_a_write_counter_is_read(old):
+    ctx = _ctx(import_site())
+    del ctx.write_epoch
+    revision = old["network_revision"]
+    assert study_state.edited_since(old, revision=revision, ctx=ctx) is True
 
 
 def test_a_network_being_written_cannot_tell_and_is_not_waited_for(old):
@@ -728,6 +740,9 @@ def test_an_old_business_case_report_that_the_rule_does_not_move_stays_current()
         R.capacity_rule_moved({**old, **RULE_STAMPS}, raw, _ctx(import_site())) is False
     )
     assert R.capacity_rule_moved(old, raw, _ctx(None)) is None
+    assert R.capacity_rule_moved(None, raw, _ctx(import_site())) is False
+    untyped = {"inputs": {"lines": [{"quantity_source": None}, {}]}}
+    assert R.capacity_rule_moved(old, untyped, _ctx(import_site())) is False
     assert R.capacity_rule_moved(old, raw, _ctx(BROKEN)) is None
 
 
