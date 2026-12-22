@@ -164,7 +164,7 @@ def test_an_indicative_best_emits_no_row(tmp_path):
 
 def test_a_filter_for_the_known_sources_only_is_one_row_without_a_price(tmp_path):
     """E6-03: a harmonic source without inputs: nothing is sized for the total, and the row names it."""
-    site = _site(source="18-pulse", spectrum=None)
+    site = _site(**CHOSEN)
     blank = dict.fromkeys(site.units.columns) | {"unit": "offices", "poc": site.poc}
     site.units = pd.DataFrame([*site.units.to_dict("records"), blank])
     d = hf.design(site)
