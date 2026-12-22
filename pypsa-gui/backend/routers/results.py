@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic_core import to_jsonable_python
 from db.models import User
 from deps import optional_user, require_user
 
@@ -4362,11 +4363,16 @@ def get_eh_review():
 
 @results_router.get("/eh_redundancy")
 def get_eh_redundancy():
-    """Last redundancy scenario comparison table (Phase 3a). 204 if none."""
+    """Last redundancy scenario comparison table (Phase 3a). 204 if none.
+
+    A study saved by an older build holds NaN for a price the defaults pack
+    leaves blank, which the response encoder refuses (a 500): it is served as
+    null, missing.
+    """
     table = _state.get("eh_redundancy_comparison")
     if not table:
         return Response(status_code=204)
-    return table
+    return to_jsonable_python(table, inf_nan_mode="null")
 
 
 @results_router.get("/eh_levers")
