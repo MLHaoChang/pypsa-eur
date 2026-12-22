@@ -16,3 +16,7 @@ walk, script on the network the live import created
 ## Fix
 
 Planned for this PR in `run_pf`: zero g/b of inactive shunts and set control PQ on inactive generators for the call, restore after. Red test in the same file.
+
+## Comments
+
+GK B's conditions (GO, W1-W10) are in issue 01.

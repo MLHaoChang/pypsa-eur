@@ -16,3 +16,7 @@ Export (`routers/io.py::_matpower_text`): case14 goes out with 17 lines and 0 of
 ## Fix
 
 Planned for this PR: write and read transformers, status, ratio, angle, Gs/Bs, Pg/Qg/Vg and bus type; case14 round trip as the test.
+
+## Comments
+
+GK B's conditions (GO, W1-W10) are in issue 01.
