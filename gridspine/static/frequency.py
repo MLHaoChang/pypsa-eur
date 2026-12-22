@@ -1027,7 +1027,9 @@ def emt_inputs(campus, rows):
     if conv and sources:
         levels = island_fault_levels(campus, online=sources).set_index("bus")
         vn = dict(zip(campus.net.bus["name"].astype(str), campus.net.bus["vn_kv"]))
-        island_scr = min(math.sqrt(3.0) * vn[b] * float(levels.at[b, "ikss_min_ka"]) for b in conv_buses) / conv
+        # NaN where a minimum is not calculated: min() would drop it or not by its place
+        island_scr = float(np.min([math.sqrt(3.0) * vn[b] * float(levels.at[b, "ikss_min_ka"])
+                                   for b in conv_buses])) / conv
     return {"scr_pcc": sk_min / s["gfl"] if s["gfl"] else math.inf,
             "gfl_share": s["gfl"] / total if total else 0.0,
             "island_scr": island_scr,
