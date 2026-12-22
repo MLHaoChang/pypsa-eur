@@ -534,23 +534,35 @@ def test_a_lock_taken_between_prepare_and_apply_refuses_and_writes_nothing(clien
 
 # ── lock order under real concurrency (GK B condition 1) ──
 
+@pytest.mark.parametrize("order", ["together", "edit first"])
 @pytest.mark.parametrize("edit", ["rename", "delete"])
-def test_a_threaded_placement_apply_and_a_crud_edit_keep_both_sites_writes(client, scene, edit):
+def test_a_threaded_placement_apply_and_a_crud_edit_keep_both_sites_writes(client, scene, edit, order):
     from concurrent.futures import ThreadPoolExecutor
 
     _apply(client, _propose(client, "place_existing", {"placements": {
         "Generator:gas": {"x": 70.0, "y": -40.0, "heading": 0}}}))
-    p = _propose(client, "place_existing", {"placements": {"StorageUnit:bess": {"x": 60.0, "y": -50.0, "heading": 0}}})
+    bess = {"placements": {"StorageUnit:bess": {"x": 60.0, "y": -50.0, "heading": 0}}}
+    p = _propose(client, "place_existing", bess)
 
     def crud():
         if edit == "rename":
             return client.put("/api/network/generators/gas", json={"name": "gas2", "bus": "B1"})
         return client.delete("/api/network/generators/gas")
 
-    with ThreadPoolExecutor(2) as pool:
-        placing, editing = pool.submit(_apply, client, p), pool.submit(crud)
-        placing.result(timeout=60)
-        assert editing.result(timeout=60).status_code in (200, 204)
+    if order == "together":
+        with ThreadPoolExecutor(2) as pool:
+            placing, editing = pool.submit(_apply, client, p, ok=False), pool.submit(crud)
+            applied, edited = placing.result(timeout=60), editing.result(timeout=60)
+    else:
+        edited, applied = crud(), _apply(client, p, ok=False)
+    assert edited.status_code in (200, 204), edited.text
+    if order == "edit first" or applied.status_code != 200:              # the edit won: the preview is stale
+        now = _get(client)
+        assert applied.status_code == 409, applied.text
+        assert _detail(applied)["error_kind"] == "revision_conflict", applied.text
+        assert _detail(applied)["current_revision"] == now["revision"] > p["base_revision"]
+        assert "StorageUnit:bess" not in now["site"]["placements"]       # refused whole
+        _apply(client, _propose(client, "place_existing", bess))
     bindings = ss.read_sites(scene).get("bindings") or {}
     placed = _get(client)["site"]["placements"]
     assert "StorageUnit:bess" in bindings and "StorageUnit:bess" in placed, (bindings, placed)
