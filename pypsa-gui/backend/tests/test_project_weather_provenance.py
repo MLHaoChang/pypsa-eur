@@ -60,6 +60,23 @@ def _entry(**kw) -> dict:
 # ── the cutout's record (W1, W2) ────────────────────────────────────────────
 
 
+def test_recording_a_cutout_holds_the_netcdf_lock(tmp_path, monkeypatch):
+    import xarray as xr
+
+    from services.pypsa_service import PyPSAService
+
+    path = _cutout(tmp_path / "era5_0123456789ab_2023.nc")
+    held, real = [], xr.open_dataset
+
+    def opened(*args, **kwargs):
+        held.append(PyPSAService.get_netcdf_io_lock().locked())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(xr, "open_dataset", opened)
+    CD.cutout_record(path)
+    assert held == [True]
+
+
 def test_the_record_is_the_cutouts_own_extent_year_and_bytes(tmp_path):
     path = _cutout(tmp_path / "era5_0123456789ab_2023.nc")
     got = CD.cutout_record(path)

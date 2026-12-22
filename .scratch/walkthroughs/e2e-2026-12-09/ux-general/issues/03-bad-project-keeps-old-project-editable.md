@@ -1,6 +1,6 @@
 # Opening a project id that does not exist leaves the previously opened project on screen, with two error messages
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present)
 Severity: major
 Area: ux-general (walkthrough e2e-2026-12-09)
 

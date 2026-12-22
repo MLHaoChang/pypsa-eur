@@ -286,26 +286,31 @@ def test_the_projects_stored_solver_config_reaches_the_runner(
 @pytest.mark.parametrize(
     "commercial, tz", [({"timezone": "Europe/Berlin"}, "Europe/Berlin"), (None, None)]
 )
-def test_the_smoothing_floors_read_the_saved_configs_timezone(
+def test_the_smoothing_run_is_read_once_with_the_saved_configs_timezone(
     client, api_project, monkeypatch, commercial, tz
 ):
-    """DC 07c: the smoothing run's currency is judged with the project's saved ``commercial.timezone``."""
+    """DC 07c: the smoothing run's currency is judged with the project's saved ``commercial.timezone``. Issue 77:
+    one read gives the floors and the torsional rows, so the two never come from different runs."""
+    from services.solver import load_smoothing_store, load_smoothing_view
+
     name = api_project()
     raw = {} if commercial is None else {"commercial": commercial}
     monkeypatch.setattr("services.reliability_goal.stored_config", lambda d: raw)
     seen = []
-    monkeypatch.setattr(
-        compare_router,
-        "project_floors",
-        lambda d, n, ramp, *, timezone: seen.append((ramp, timezone)),
-    )
+
+    def read(d, n, ramp, *, timezone):
+        seen.append((ramp, timezone))
+        return "stale", None, "inputs_changed"
+
+    monkeypatch.setattr(load_smoothing_view, "current_manifest", read)
+    monkeypatch.setattr(load_smoothing_store, "read_bands", lambda d: ([{}], None))
     monkeypatch.setattr(
         "services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result()
     )
     r = _post(client, name, [{"intent": "A"}, {"intent": "B"}])
     assert r.status_code < 300, r.text
     _wait(client, name)
-    assert seen and seen[0] == (INPUTS["ramp_mw_per_min"], tz)
+    assert seen == [(INPUTS["ramp_mw_per_min"], tz)]
 
 
 def test_an_unbuildable_saved_config_is_422_not_defaults(
