@@ -793,8 +793,13 @@ def test_the_static_summary_carries_the_rule_and_keeps_every_built_unit(tmp_path
     assert any("steady case" in x and "tie is open" in x for x in s["ledger"])
 
 
-@pytest.mark.parametrize("key, words", [
-    ("running_rule", "earlier rule for which gensets count"), ("event_rule", "earlier rule for how fast")])
+@pytest.mark.parametrize(
+    "key, words",
+    [
+        ("running_rule", "earlier rule for which gensets count"),
+        ("event_rule", "earlier rule for how fast"),
+    ],
+)
 @pytest.mark.parametrize("stored", ["an earlier rule", None])
 def test_a_check_made_under_another_rule_proposes_nothing(tmp_path, stored, key, words):
     run = driver_run(tmp_path / "run", spec_(blocks=12.0), rows_())
