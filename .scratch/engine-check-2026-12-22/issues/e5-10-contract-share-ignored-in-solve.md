@@ -1,21 +1,26 @@
-<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
-<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# E5-10 · A · A contract for part of a plant's output is charged in full in the solve
 
-Status: needs-triage
+## Plan (for the finance reviewer, 22 December)
 
-**Wrong.** A contract that changes the dispatch, with the site as buyer, adds its price to every MWh the plant makes. The covered share is ignored (`services/commercial/lp_bindings.py:2094-2150`, `_ppa_dispatch_spec`: `out[a] = price`). The bill, and so the investment case, does apply the share (`contracts.py`, `mw * share`).
+**Rule.** The solver pays what the bill settles: `share × price` for each MWh the plant makes. The share is applied before anything else in the settlement (`contracts.py`, `mw * share`). A volume cap is already refused for contracts that change the dispatch, so nothing else stands between the two.
 
-One site: 1 MW load, 1 MW on-site plant, grid power at 60 EUR/MWh, a year of hours, contract for half the output (`e5-scripts/share.py`):
+**Changes, all in `services/commercial/`.**
 
-| Contract price | What the solve does | Solver's contract cost, EUR/yr | Settled by the bill, EUR/yr |
-|---|---|---|---|
-| 80 EUR/MWh | plant off, buys 8 760 MWh from the grid for 525 600 EUR; running the plant would cost 350 400 | 0 | 0 |
-| 50 EUR/MWh | plant runs | **438 000** | 219 000 |
+1. `lp_bindings.py`, `_ppa_dispatch_spec`: the added cost per MWh is `share × price`. The cost breakdown multiplies the recorded added cost by the output, so it follows without a change of its own.
+2. A new step of the solve recipe: `LP_RECIPE = 7`, `PPA_SHARE_RECIPE = 7`.
+3. A solve made before recipe 7, with a share below 100 %, had the wrong price: `billing.py` and `cost_rows.py` report it as `ppa_recipe_changed`, which means "solve again". The contract's own hash does not change, so without this step an old solve would read as current. With a share of 100 % nothing is reported.
+4. The investment case and the "out of date" marks must follow. The report's key holds the dispatch, not the recipe, so to verify first: whether the solve's own verdict already turns stale with this flag. If not, the verdict gets the same check, and with it every reader of the run.
 
-**Routes.** By hand (8 760 × 0.5 × price), and by the contract engine on the same dispatch. The cost breakdown reads the solver's figure (`cost_rows.py:248`), so cost breakdown and bill differ by a factor of two.
+**Not changed.** Two contracts on one plant, 50 % each, are refused today (`asset is in two changes_dispatch PPAs`). With shares this would now make sense, but it is a new function and stays out.
 
-**Who sees it.** Any buyer with a share below 100 % and "changes dispatch" on: wrong operation, wrong sizes, wrong cost breakdown. No shipped template does this.
+**Tests, red first.**
 
-**Fix, for the builder.** Multiply the price by the share in `_ppa_dispatch_spec`, and count the lower cost in the solve's record. Test: the table above.
+1. The table above, both rows: dispatch, solver's cost equal to the bill.
+2. The solver's contract cost equals the settled amount for shares of 25 %, 50 % and 100 %, one year and two investment periods, with indexation.
+3. A share of 100 %: the same model terms as before.
+4. An old solve (recipe 6): share 50 % reads "solve again", share 100 % reads current.
+5. The cost breakdown and the bill agree.
+
+**Shipped templates.** None has a contract that changes the dispatch.
+
+**Size.** With E5-08, about 500 lines including tests: one PR.

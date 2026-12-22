@@ -40,3 +40,24 @@ The shipped templates close one or more years before operation, so their figures
 3. Refuse a close in the year operation starts.
 
 **Test.** The case above gives the same NPV for both closing dates to within the 0.3 % that exact dates give.
+
+## Plan (22 December). Built, but not merged before the owner's answer
+
+**Rule.** The investment sits at the end of the year before operation starts, and NPV is valued there. Closing in the start year then gives the same axis as closing in the December before.
+
+**Changes.**
+
+1. `timeline.py`: the first point of the axis is the earlier of the closing year and the year before operation starts. With one share of spending ([1.0]) this is one construction year, a case the engine already has. Debt is then drawn on that point and first repaid a year later; no new formula.
+2. The typed closing date stays as it is for everything that reads the date itself: the tax pack's version, tax rules, the inputs shown.
+3. Later stages and their grid equipment with lead time 0 (`cashflow.py:312`, `replacements.py:147` and `413`): paid on the point before their start year. Prices still grow to the year of purchase, which is the start year.
+4. The flag `first_service_at_draw_point` can no longer occur and goes, with its text on screen.
+5. A new note `close_in_start_year`: "The investment is placed at the end of <year>, one year before the first full year of income. NPV is valued there."
+6. A start later than 1 January still counts a full first year. A note says so: `cod_mid_year_counts_full:<date>`.
+
+**What moves.** Only cases that close in the start year, or with lead time 0. For the finding's case, NPV falls by about one year of discounting on the income. The years shown start one year earlier.
+
+**To check while building.** Everything that reads the first point as "the closing year": the real LCOE's money year (E5-19, built by another session), incentive years, the first tax year, the workbook's year row, the business case's axis.
+
+**Tests, red first.** The finding's case with the close on 1 January, 30 June and on 31 December of the year before: the same NPV, IRR, LCOE and payback. Lead time 0 against 1 with no price growth: the same figures. With debt; with a loss in the first tax year; the typed date still picks the tax pack. The SAM cases have one construction year and must not move.
+
+**Stored cases.** These cases read out of date through the rule `investment_year` (mechanism in E5-08's plan); all others keep their key.

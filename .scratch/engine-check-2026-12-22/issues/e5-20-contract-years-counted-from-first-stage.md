@@ -25,3 +25,39 @@ The contract form has no start date, so the user cannot correct it except by typ
 2. Only add the start year, empty meaning the start of the case, and say on the form which year that is.
 
 **Test.** The table above; and a contract that is never paid always raises a message.
+
+## Plan (22 December). Built, but not merged before the owner's answer
+
+**Rule.** A contract's years count from its own first year:
+
+1. The start year typed on the contract, if there is one.
+2. Otherwise the first year of its plant: the earliest stage actually built. A stage with 0 MW does not count.
+3. Otherwise the start of the case: contracts without plant (retail, demand response) and plant that already stands.
+
+The contract pays from its first year to first year + length − 1, within the case.
+
+| Case | First year | What is said |
+|---|---|---|
+| Plant from 2035, 10 years | 2035 | pays 2035 to 2044 |
+| Typed start 2030, plant from 2035, 10 years | 2030 | pays 2035 to 2039; five years pass before the plant exists |
+| Typed start before the case | as typed | the years before the case are used up |
+| Length runs past the case | | pays until the last year of the case, then is cut |
+| Ends before the plant or after the case | | **never paid**, in the report's warnings |
+
+**Whose plant.** `asset_cod` names only what the owner invests in. For leased or third-party plant the year comes from the network's build year and installed size.
+
+**Changes.**
+
+1. `models/commercial.py`: an optional `start_year` on every contract with a length (PPA, contract for difference, lease, energy-as-a-service, retail). Empty by default, so stored contracts stay valid.
+2. `finance_case.py`: works out each contract's first year and puts it on its lines (`TemplateLine.start_year`, empty when it is the start of the case, so the hash of single-stage cases stays the same). Stored staged cases read out of date through the rule `contract_first_year` (mechanism in E5-08's plan).
+3. `cashflow.py`: counts the length from there. The flag `contract_ends` becomes `contract_pays:<contract>:<first>:<last>`, with `contract_never_paid:<contract>` and `contract_cut_by_horizon:<contract>:<year>`.
+4. `timeline.py`: refuses nothing new.
+5. Contract form and report: first and last paid year; the start-year field, with the year used when it is empty.
+
+**Other places that read the length.** Only `cashflow.py` and `timeline.py` read a contract's length. The debt's length is a separate field.
+
+**Growth.** Prices are already stated in each period's year and grow from there. A later first year does not change the price of a given year.
+
+**Tests, red first.** The table in the finding, all four cells; the five rows above; 0 MW in 2027 and 40 MW in 2035 counts from 2035; plant of two stages in one contract; leased plant; retail; a single-stage case unchanged to the cent and with the same hash; a contract never paid always raises the message.
+
+**Shipped templates.** No staged template has a contract with a length, to be confirmed by the measured table.

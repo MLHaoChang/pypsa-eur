@@ -24,3 +24,33 @@ Status: needs-triage
 1. (Recommended) Refuse the case and name the contract and the cure (settle as financial). A figure five times too high is worse than none.
 2. Show the figure with a red note beside the headline and in the report.
 3. Take the contracted MWh out of the market sales, so a physical contract replaces them.
+
+## Plan (22 December). Built, but not merged before the owner's answer
+
+**Checked against the critic's points.**
+
+- The present warning is too broad, as the critic says. It also fires for `as_consumed_btm` (paid only for energy that is not exported), for baseload (settled against the market), and when nothing is exported.
+- "Settle as financial" fits only a fixed-price pay-as-produced contract with a reference price. A sleeved contract and a market-plus-premium one cannot be financial (`models/commercial.py`, `_settlement_rules`).
+- It is also wrong when part of the output is used on site. The financial form takes the reference price off every contracted MWh. The part used on site never earned that price in the market; it saved the import price. The form's own comment says it is "for a site that sells it while its export earns the reference price on every MWh".
+
+**Rule.** Refuse the case only when the run shows contracted MWh that were also exported and paid by the market.
+
+- Per hour: the contracted plants' part of the export, by the rule `as_consumed_btm` already uses (export × plant output ÷ all site generation, at most the plant's output), times the contract's share.
+- Counted only for a physical pay-as-produced or sleeved contract with the site as the seller, and only when the export earns a price.
+- More than 1 MWh in a year: the case is refused with `ppa_paid_twice:<contract>`. The message names the contract, the MWh and the cure.
+
+| Contract | Cure named |
+|---|---|
+| Fixed price, pay as produced, nothing used on site | Settle as financial, against the export price |
+| Fixed price, pay as produced, part used on site | None in the app yet |
+| Sleeved, or market plus premium | None in the app yet |
+
+**Changes.** The hourly count in `contracts.py`, next to the rule it shares; the refusal where the case is built, so the report, the workbook and the business case follow; the same condition and the same words in the check before the run (`preflight.py`), which can only warn there, because it does not know the export yet. The advice "let the PPA change dispatch" goes.
+
+**Filed for later.** Option 3: contracted MWh replace the market sales. This gives sleeved and premium contracts a right way in. It touches the solve, since the plant then sees the contract price and not the market price.
+
+**Tests, red first.** The table above: refused. Shipped template: as before. `as_consumed_btm`, baseload, no export, no export price, the site as the buyer: not refused. Half the output exported: the count by hand. Each cure text only where the cure works.
+
+**Stored cases.** A stored report with such a contract reads out of date through the rule `contract_paid_twice` (mechanism in E5-08's plan).
+
+**Risk.** A user with a sleeved or premium contract on an exporting plant gets no investment case until option 3 is built. The owner should know this before saying yes.
