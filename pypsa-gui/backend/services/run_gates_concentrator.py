@@ -267,11 +267,13 @@ def _on_network(env, read):
 
 def motor_start_of(inp):
     """Q2: `Detailed("pass" | "fail", rows)` from the scorecard's own motor-start rows; a fail names each
-    failing unit's ΔU against the limit. An unknown row with no fail is no evidence."""
+    failing unit's ΔU against the limit. An unknown row with no fail is no evidence; its reason names
+    each unknown unit and keeps the computed starts."""
     from services.adequacy import grid_readiness as gr
 
     rows = gr._motor_start_rows(inp)
     detail, fails, unknown = [], 0, []
+    no_motor, others, computed = [], [], []
     for r in rows:
         ms = r.get("motor_start") or {}
         name = r["id"].split(":", 1)[1] if ":" in r["id"] else r["id"]
@@ -279,6 +281,7 @@ def motor_start_of(inp):
             detail.append(
                 f"{name}: ΔU {r['project_value']:.2f} % ≤ {r['limit']:g} % ({ms.get('start_method')}): PASS"
             )
+            computed.append(f"{name} {r['project_value']:.2f} %")
         elif (
             r["verdict"] == gr.RULE_MOTOR_START["otherwise"]
             and r["project_value"] is not None
@@ -288,9 +291,15 @@ def motor_start_of(inp):
                 f"{name}: ΔU {r['project_value']:.2f} % > {r['limit']:g} % ({ms.get('start_method')}): FAIL"
             )
             if ms.get("remedy"):
-                detail.append(f"{name}: {ms['remedy']}")
+                detail.append(
+                    f"{name}: {ms['remedy']} Assumed data behind this result: {', '.join(ms['assumed_inputs'])}."
+                )
         else:
             unknown.append(f"{name}: {r.get('note') or 'not computed'}")
+            if ms and ms.get("motor_kw") is None:
+                no_motor.append(name)
+            else:
+                others.append(unknown[-1])
     if fails:
         return G.Detailed(
             "fail",
@@ -299,7 +308,15 @@ def motor_start_of(inp):
             "start, against the grid code's rapid-voltage-change limit",
         )
     if unknown:
-        return G.NoEvidence("motor_start_unknown", "; ".join(unknown))
+        # In sentences, since the run monitor shows it: who has no motor data, and the starts that were computed.
+        said = [f"No motor data for {', '.join(no_motor)}."] if no_motor else []
+        if computed:
+            limit = next(r["limit"] for r in rows if r["verdict"] == "pass")
+            said.append(
+                f"Voltage change within the limit of {limit:g} % for {', '.join(computed)}."
+            )
+        said += ["; ".join(others)] if others else []
+        return G.NoEvidence("motor_start_unknown", " ".join(said))
     return G.Detailed("pass", detail)
 
 

@@ -208,16 +208,23 @@ def start_method_options(unit: dict, source: Source | None, q_gfm_mvar: float | 
                          limit_pct: float | None) -> list[dict]:
     """The voltage change of one unit's start for every method of ``START_METHODS``, each from
     ``motor_start_table``. ``unit``: a record as the table reads it. The method in use keeps the unit's own
-    ``i_start_pu``; for any other method it is cleared, since it describes the start in use."""
+    ``i_start_pu``; for any other method it is cleared, since it describes the start in use. When the unit has
+    its own multiple, ``default_du_pct`` and ``default_verdict`` give the method in use without it."""
     used = str(unit["start_method"]).strip()
+
+    def screened(method: str, own):
+        rec = {**unit, "poc": "PoC", "start_method": method, "i_start_pu": own}
+        return motor_start_table(pd.DataFrame([rec]), {"PoC": source}, {"PoC": q_gfm_mvar}, limit_pct).iloc[0]
+
     out = []
     for method in START_METHODS:
         in_use = method == used
-        rec = {**unit, "poc": "PoC", "start_method": method,
-               "i_start_pu": unit.get("i_start_pu") if in_use else None}
-        r = motor_start_table(pd.DataFrame([rec]), {"PoC": source}, {"PoC": q_gfm_mvar}, limit_pct).iloc[0]
+        r = screened(method, unit.get("i_start_pu") if in_use else None)
         out.append({"method": method, "in_use": in_use, "start_multiple": _num(r["start_multiple"]),
                     "du_pct": _num(r["du_pct"]), "verdict": r["verdict"]})
+        if in_use and _num(unit.get("i_start_pu")) is not None:
+            d = screened(method, None)
+            out[-1].update(default_du_pct=_num(d["du_pct"]), default_verdict=d["verdict"])
     return out
 
 
@@ -240,6 +247,7 @@ def remedy_text(options: list[dict], limit_pct: float | None, own_multiple: floa
                    key=lambda o: (o["verdict"] != "pass", o["du_pct"]))
     missing = [o for o in options if o["du_pct"] is None]
     fits = any(o["verdict"] == "pass" for o in known)
+    default_fits = used.get("default_verdict") == "pass"
     parts = []
     for o in known:
         words = ["in use"] if o["in_use"] else []
@@ -251,10 +259,14 @@ def remedy_text(options: list[dict], limit_pct: float | None, own_multiple: floa
     out = []
     if fits:
         out.append(f"Another start method would meet the limit of {limit_pct:g} %.")
-    elif not missing:
+    if default_fits:
+        out.append(f"With the default start current, {METHOD_NAMES[used['method']]} would give "
+                   f"{_pct(used['default_du_pct'], limit_pct)}, within the limit of {limit_pct:g} %. Check that the "
+                   "entered start current multiple belongs to this start method.")
+    if not fits and not default_fits and not missing:
         out.append(f"No start method meets the limit of {limit_pct:g} %.")
     out.append(f"Estimated voltage change: {', '.join(parts)}.")
-    if not fits and not missing:
+    if not fits and not default_fits and not missing:
         out.append("A smaller motor or a stronger grid connection would lower it.")
     if own_multiple is not None:
         name = METHOD_NAMES[used["method"]]

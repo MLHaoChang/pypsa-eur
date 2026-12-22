@@ -160,6 +160,22 @@ describe('RunMonitor', () => {
     expect(useUIStore.getState().activeSlidePanel).toBe('issues')
   })
 
+  it('a rule that could not be judged reads "not evaluated", and the motor start says why in words', async () => {
+    const why = 'No motor data for crusher, flotation. Voltage change within the limit of 3 % for mill_1 1.62 %.'
+    useUIStore.setState({ uiMode: 'guided' })
+    const view = structuredClone(STATES.gate_fail)
+    view.run.stages.find(s => s.status === 'failed')!.gate = [
+      { rule: 'conc.motor_start', verdict: 'not_evaluated', fact: 'process.motor_start', value: 'motor_start_unknown', reason: why },
+      { rule: 'conc.restart', verdict: 'not_evaluated', fact: 'process.restart', value: 'restart_unknown', reason: 'mill_1: motor start unknown; x' },
+    ]
+    vi.mocked(api.getRun).mockResolvedValue(view)
+    render(<AssistantResultCard result={START} disabled={false} onRequest={vi.fn()} />)
+    await screen.findByTestId('run-current-stage')
+    expect(screen.getAllByTestId('run-gate-rule').map(r => r.textContent)).toEqual([
+      `The large process motors start without breaking the site's voltage dip limit · not evaluated. ${why}`,
+      'Every process unit restarts in time after a grid trip · not evaluated'])
+  })
+
   it('a failing counted rule says its count in singular or plural; a passing one only its name', async () => {
     show('gate_fail')
     await screen.findByTestId('run-current-stage')

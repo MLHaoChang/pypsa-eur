@@ -425,10 +425,10 @@ def test_the_shipped_mills_start_is_not_evaluated_for_lack_of_other_motor_data(
     """Issue 28: the shipped drives are within the limit, but the crusher and flotation carry no motor data."""
     r = screens("conc.motor_start", n0.copy())
     assert r["verdict"] == "not_evaluated"
-    for unit in ("crusher", "flotation", "flotation_2035"):
-        assert (
-            f"{unit}: No input" in r["reason"] or f"{unit}: no input" in r["reason"]
-        ), r["reason"]
+    assert r["reason"] == (
+        "No motor data for crusher, flotation, flotation_2035. "
+        "Voltage change within the limit of 3 % for mill_1 1.62 %, mill_2 1.62 %, mill_3 1.62 %."
+    )
     r = screens("conc.restart", n0.copy())
     assert r["verdict"] == "not_evaluated" and "restart time not set" in r["reason"]
 

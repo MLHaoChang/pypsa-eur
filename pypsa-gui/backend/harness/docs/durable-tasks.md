@@ -821,7 +821,7 @@ this network.
     campus grid code (settings or a grid code it cannot read are no evidence,
     `grid_code_unreadable`, never the default); a FAIL names the unit, its ΔU, the limit and the ΔU of
     each start method the screen knows; an unknown
-    row with no fail is no evidence;
+    row with no fail is no evidence, and its reason names the units with no motor data and the computed starts;
   - `process.restart` (warn, `eq 0`): the units that fail to restart after a
     grid trip (`gridspine` restart sequence on the units the dip classes trip,
     each start on the motor-start rows' PoC source);

@@ -507,7 +507,8 @@ def _ledger() -> list[dict]:
          "source": "demo",
          "note": "chosen because the grid connection is weak. Drives with a voltage source inverter are well suited "
                  "to weak networks (Ahrens and Gonser, ABB, SME 2007, Preprint 07-024, p. 4, and ABB, Ring-geared "
-                 "mill drives, 2018, p. 6). Not every drive type is. SAG mills are mainly driven with variable speed "
+                 "mill drives, 2018, p. 6). The first source says this of that "
+                 "drive type only. SAG mills are mainly driven with variable speed "
                  "(von Ow and Gerhard, ABB, SME 2010, Preprint 10-136, p. 2). All three sources are from one "
                  "manufacturer that sells these drives. The motor size, start current and power factor are demo "
                  "values. Use the maker's data. The drive's cost and losses are not in the model, and its rectifier "
@@ -515,7 +516,8 @@ def _ledger() -> list[dict]:
         {"item": "mill restart time and ride-through curve",
          "value": f"{MILL_RESTART_H:g} h to full rate; curve {MILL_RIDE_THROUGH} (depth %:duration s)",
          "source": "demo",
-         "note": "for the dip and restart screens only (the LP reads min down time): the curve is not a drive's. A "
+         "note": "for the dip and restart screens only (the LP reads min down time): the curve is of the order of "
+                 "a contactor-fed drive with no ride-through support, not a variable-speed drive's. A variable-speed "
                  "drive may trip on shallower dips than this curve, so the trips and the tonnes lost can be too "
                  "low. The unit's tested curve governs. The crusher and flotation carry none, so they read unknown"},
         {"item": "PV, BESS candidates", "value": "pack prices (solar-utility, battery)", "source": "sourced",

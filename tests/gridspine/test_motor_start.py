@@ -220,3 +220,25 @@ def test_the_assumed_inputs_name_only_what_applies():
     assert ms.assumed_inputs(None, True, True) == ["start current and power factor", "the limit", "the fault level"]
     assert ms.assumed_inputs(7.0, False, True) == ["start power factor", "the fault level"]
     assert ms.assumed_inputs(None, True, False) == ["start current and power factor", "the limit"]
+
+
+@pytest.mark.parametrize("own", [6.0, 2.0])
+def test_a_drive_that_fails_only_on_its_entered_multiple_is_not_called_hopeless(own):
+    """A user who changed the method and left the old multiple: by default the drive gives 1.616352 %."""
+    options = _options({"start_method": "vfd", "i_start_pu": own})
+    used = next(o for o in options if o["in_use"])
+    assert used["verdict"] == "fail" and used["default_verdict"] == "pass"
+    assert used["default_du_pct"] == pytest.approx(1.616352, abs=1e-6)
+    text = ms.remedy_text(options, LIMIT, own_multiple=own)
+    assert text.startswith(
+        "With the default start current, variable-speed drive would give 1.6 %, within the limit of 3 %. Check that "
+        "the entered start current multiple belongs to this start method. Estimated voltage change: "
+    )
+    assert "No start method" not in text and "smaller motor" not in text
+
+
+def test_a_drive_that_fails_with_and_without_its_entered_multiple_has_no_fitting_method():
+    options = _options({"start_method": "vfd", "i_start_pu": 6.0}, limit=1.0)
+    text = ms.remedy_text(options, 1.0, own_multiple=6.0)
+    assert text.startswith("No start method meets the limit of 1 %.") and "With the default" not in text
+    assert "A smaller motor or a stronger grid connection would lower it." in text
