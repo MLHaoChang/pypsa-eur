@@ -146,7 +146,9 @@ def test_a_name_the_dgs_never_wrote_is_refused(case, tmp_path):
         read_back(case, bus_csv)
 
 
-@pytest.mark.parametrize("fault, words", [("twice", "more than once"), ("zero", "is 0")])
+@pytest.mark.parametrize(
+    "fault, words", [("twice", "more than once"), ("zero", "is 0")]
+)
 def test_a_refused_dgs_export_names_the_file_and_the_terminal_as_exported(
     case, tmp_path, fault, words
 ):
@@ -161,6 +163,25 @@ def test_a_refused_dgs_export_names_the_file_and_the_terminal_as_exported(
     with pytest.raises(ContractError, match=words) as exc:
         read_back(case, bus_csv)
     assert "pf_bus_in.csv" in str(exc.value) and terminal in str(exc.value)
+
+
+@pytest.mark.parametrize("col", ["bus_name", "vm_pu"])
+def test_a_dgs_export_without_a_column_is_refused_by_name(case, tmp_path, col):
+    bus_csv, _ = _pf_exports(case, tmp_path)
+    pd.read_csv(bus_csv).drop(columns=col).to_csv(bus_csv, index=False)
+    with pytest.raises(ContractError, match=f"missing required columns.*{col}"):
+        read_back(case, bus_csv)
+
+
+def test_a_blank_dgs_branch_name_is_refused_by_file_and_row(case, tmp_path):
+    bus_csv, br_csv = _pf_exports(case, tmp_path)
+    br = pd.read_csv(br_csv)
+    br.loc[0, "branch_name"] = None
+    br.to_csv(br_csv, index=False)
+    with pytest.raises(
+        ContractError, match="pf_br_in.csv: branch_name is blank in data row 1"
+    ):
+        read_back(case, bus_csv, br_csv)
 
 
 BG = "order,u_h_pct_p95\n5,2.0\n7,0.9\n"

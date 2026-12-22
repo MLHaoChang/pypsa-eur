@@ -8,6 +8,7 @@ and the size recommended without it says so.
 """
 
 import copy
+import dataclasses
 
 import pandas as pd
 import pytest
@@ -185,3 +186,15 @@ def test_a_cable_loading_that_misses_a_case_is_unknown(case):
         "unknown",
     )
     assert f"(2030, 7) {case}" in cable()["detail"]
+
+
+def test_an_hour_without_an_intact_solution_is_counted_and_never_sized_from():
+    camp = build_campus(campus_spec())
+    good = solve_cases(camp, rows())
+    lost = dataclasses.replace(good["intact"], converged=False)
+    for cases in ({**good, "intact": lost}, {"intact": lost}):
+        got = size_transformers({(2030, 7): cases}, camp).iloc[0]
+        assert got["unconverged_hours"] == 1
+        assert pd.isna(got["worst_hour"]) and got["max_s_intact_mva"] == 0
+    only = size_transformers({(2030, 7): {"intact": good["intact"]}}, camp).iloc[0]
+    assert only["unconverged_hours"] == 0  # an outage that was not run is not unsolved

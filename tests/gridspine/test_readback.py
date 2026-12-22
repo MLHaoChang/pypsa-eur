@@ -18,6 +18,7 @@ import pytest
 
 from gridspine.drivers import readback as rb
 from gridspine.drivers.status import stage_status
+from gridspine.readback.pf_compare import BUS_VALUES, check_pf_rows
 from gridspine.readback.results import (
     READBACK_JSON,
     load_bundle_lf,
@@ -277,3 +278,25 @@ def test_stage_status_reports_the_read_back_per_hour(run_dir, tmp_path):
     assert set(status) == {"19"}
     assert status["19"]["pass"] is False and status["19"]["bus"] == {"n": 3, "n_ok": 2}
     assert status["19"]["branches"] is None
+
+
+def test_a_refusal_counts_the_further_bad_rows():
+    pf = pd.DataFrame({"bus_name": ["a", "b", "c"], "vm_pu": [None, 1.0, 1.0], "va_degree": 0.0})
+    with pytest.raises(ContractError) as exc:
+        check_pf_rows(pf, ["bus_name"], BUS_VALUES, "f.csv")
+    assert "more" not in str(exc.value)
+    pf.loc[1, "vm_pu"] = None
+    with pytest.raises(ContractError, match=r"\(and 1 more\)"):
+        check_pf_rows(pf, ["bus_name"], BUS_VALUES, "f.csv")
+
+
+@pytest.mark.parametrize("side, hint", [("pf", True), ("pp", False)])
+def test_only_a_missing_powerfactory_value_asks_for_a_new_upload(run_dir, tmp_path, side, hint):
+    b = run_dir / "bundle_h19"
+    read_back(b, pf_bus(tmp_path / "bus.csv"))
+    cmp = pd.read_csv(b / "readback_bus.csv")
+    cmp.loc[1, f"vm_pu_{side}"] = float("nan")
+    cmp.to_csv(b / "readback_bus.csv", index=False)
+    with pytest.raises(ContractError) as exc:
+        readback_figure(b, "vm")
+    assert ("upload the PowerFactory results again" in str(exc.value)) == hint

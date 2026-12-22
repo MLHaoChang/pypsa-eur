@@ -17,7 +17,17 @@ import pandas as pd
 import pytest
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_compliance import CHECKS, NO_LIMIT, READS, campus_compliance
+from gridspine.static.campus_compliance import (
+    CHECKS,
+    NO_LIMIT,
+    READS,
+    Unsolved,
+    _named,
+    _sized_without,
+    campus_compliance,
+    require_solved,
+    unsolved_cases,
+)
 from gridspine.templates.grid_codes import list_grid_codes, load_grid_code
 
 PROFILE = load_grid_code("eu_rfg_dcc_ce")
@@ -568,3 +578,58 @@ def test_a_solved_campus_reads_byte_for_byte_as_before():
     for name, given in (("measures", inputs()), ("passes", inputs(**solved()))):
         want = (Path(__file__).parent / "fixtures" / "campus_compliance_solved" / f"{name}.csv").read_text()
         assert campus_compliance(**given).to_csv(index=False, lineterminator="\n") == want
+
+
+def test_an_unjudged_row_keeps_its_own_reason():
+    row = report(**lose("intact", profile=PROFILE)).loc["pcc_q_band"]
+    assert row["status_as_is"] == "unknown" and "solution for" not in row["detail"]
+
+
+def test_an_exchange_missing_from_the_reactive_table_alone_is_unknown():
+    row = report(**{**lose("intact"), "pcc": solved()["pcc"]}).loc["pcc_reactive"]
+    assert row["status_as_is"] == "unknown"
+
+
+@pytest.mark.parametrize("q0", [None, float("nan")])
+def test_an_unsolved_hour_without_a_q_has_no_known_exchange(q0):
+    lost = pd.DataFrame({"period": [2030], "hour": [1], "converged": [False], "q0_mvar": pd.Series([q0], dtype=object)})
+    assert unsolved_cases(lost, None).as_is == ((2030, 1, "intact"),)
+
+
+def test_the_detail_counts_the_hours_unknown_as_is_not_the_failed_corrections():
+    s = lose("intact")
+    s["reactive"].loc[0, ["converged", "q_final_mvar"]] = [False, float("nan")]
+    detail = report(**s).loc["pcc_reactive", "detail"]
+    assert "no load-flow solution for 1 case(s): (2030, 2) intact" in detail
+
+
+def test_a_failed_correction_in_the_first_hour_does_not_hide_a_later_violation():
+    s = solved()
+    s["reactive"] = s["reactive"].assign(converged=[False, True], q0_mvar=[10.0, 45.0], q_final_mvar=[float("nan"), 45.0],
+                                         compliant_without=[True, False])
+    assert report(**s).loc["pcc_q_band", "status_with_measures"] == "fail"
+
+
+def test_only_the_intact_cases_decide_whether_a_study_is_refused():
+    pcc = solved()["pcc"]
+    intact = pcc["case"] == "intact"
+    require_solved(pcc.assign(converged=intact))            # every outage unsolved: judged, not refused
+    require_solved(pcc[~intact])                            # no intact row to refuse on
+    with pytest.raises(ContractError):
+        require_solved(pcc.assign(converged=~intact))
+
+
+def test_five_unsolved_cases_are_all_named():
+    assert "more" not in _named([(2030, h, "intact") for h in range(5)])
+
+
+def test_a_recommended_compensation_alone_leaves_the_voltage_unchecked_with_measures():
+    s = solved()
+    s["compensation"] = s["compensation"].assign(recommended_mvar=5.0)
+    assert report(**s).loc["campus_voltage", "status_with_measures"] == "not_rechecked"
+
+
+@pytest.mark.parametrize("case, words", [("intact", ", sized without 1 unsolved case(s)"), ("N-1:TR1", ", sized without 1 unsolved case(s)"),
+                                         ("N-1:TR9", "")])
+def test_a_size_leaves_out_only_the_cases_of_its_own_group(case, words):
+    assert _sized_without("TR1+TR2", True, Unsolved(cases=((2030, 2, case),))) == words

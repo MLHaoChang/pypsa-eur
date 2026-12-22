@@ -26,11 +26,12 @@ from gridspine.handoff.test_battery import (
     battery_json,
     contract_channels,
 )
-from gridspine.readback.channels import STATUS_NOT_READ, read_csv
+from gridspine.readback.channels import STATUS_NOT_READ, ChannelFrame, read_csv
 from gridspine.readback.pack import (
     CONNECTED_READ,
     KNOWN_CONTRACT_VERSIONS,
     NO_CONNECTED,
+    _truncated,
     judge_pack,
     status_counts,
 )
@@ -606,3 +607,33 @@ def test_a_record_without_a_step_is_unknown_by_name(tmp_path, case, samples):
     got = judge_pack(pack, PROFILE, RATINGS)["cases"][0]
     assert got["status"] == "unknown" and got["rows"] == []
     assert f"needs at least two time points, got {samples}" in got["detail"]
+
+
+def test_a_ramp_measured_too_slow_in_a_cut_record_stays_fail(tmp_path, monkeypatch):
+    ramp = {**PROFILE["active_power_recovery"], "ramp_min_pu_per_s": 50.0}
+    monkeypatch.setitem(PROFILE, "active_power_recovery", ramp)
+    case = _cut(tmp_path, FAULT, _recovering(0.2), 0.8)["cases"][0]
+    row = _rows(case)["active_power_ramp"]
+    assert row["measured"] is not None and row["status"] == "fail"
+
+
+def test_a_trip_on_the_last_sample_of_a_short_record_is_seen(tmp_path):
+    last = T[T <= 0.30 + 1e-9][-1]
+    case = _cut(tmp_path, FAULT, _recovering(0.03), 0.30, trip=last)["cases"][0]
+    assert case["status"] == "fail"
+    assert "only the violations it shows are judged" in case["detail"]
+
+
+def test_a_row_unknown_for_another_reason_keeps_it_when_cut(tmp_path):
+    ch = {**_recovering(0.03), "p_poc_mw": ("MW", np.zeros_like(T))}
+    row = _rows(_cut(tmp_path, FAULT, ch, 0.8)["cases"][0])["active_power_recovery"]
+    assert row["status"] == "unknown"
+    assert row["detail"].startswith("pre-fault active power")
+
+
+@pytest.mark.parametrize("step", [1e-4, 5e-4, 1e-3, 0.01, 0.02])
+def test_one_step_short_is_not_cut_whatever_the_rounding(step):
+    for n in range(20, 400):
+        t = np.arange(n) * step
+        frame = ChannelFrame(t, {"v": np.ones(n)}, {"v": "pu"})
+        assert _truncated(frame, n * step) == ""
