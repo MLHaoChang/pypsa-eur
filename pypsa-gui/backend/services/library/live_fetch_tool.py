@@ -589,6 +589,9 @@ def _payload(ctx, doc, host, parsed, allow, key) -> dict:
         "fetch_id": str(doc.attempt_id),
         "source": {
             "host": host.host,
+            # GK B (112) H1: the last `allowed` row's host, the one the held entry
+            # records (after any redirect); null when that row is missing.
+            "final_host": when[1] if when else None,
             "operator": host.operator,
             "path": _fence(_shown_path_of_redacted(doc.url)),
             "sha256": doc.sha256,

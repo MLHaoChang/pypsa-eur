@@ -1587,6 +1587,7 @@ def test_fetched_at_is_the_ledger_time_of_the_last_allowed_row(held_tool, monkey
     entry = _held_entry(held_tool, out)
     assert entry.source["fetched_at"] == "2020-01-02T03:04:05Z"
     assert entry.source["host"] == out["source"]["host"]
+    assert out["source"]["final_host"] == entry.source["host"]  # no redirect
     assert out["next"] == T._NEXT
 
 
@@ -1609,6 +1610,7 @@ def test_no_ledger_time_gives_null_and_nothing_held(held_tool, monkeypatch, rows
     monkeypatch.setattr(ledger, "rows_for_attempt", rows_for(ledger.rows_for_attempt))
     _card, out = _run(held_tool.tool)
     assert out["source"]["fetched_at"] is None
+    assert out["source"]["final_host"] is None  # H1
     assert held_tool.store._entries == {}
     assert out["next"] == T._NOT_HELD
     assert all(v["page"] is None for v in out["values"])
@@ -1701,6 +1703,9 @@ def test_the_time_and_host_are_the_last_allowed_rows_and_a_naive_time_is_utc(
         "2020-01-01T00:00:07Z",
         "final.fixture.test",
     )
+    # GK B (112) H1: the result names the held entry's host, not the profile's.
+    assert out["source"]["final_host"] == entry.source["host"] == "final.fixture.test"
+    assert out["source"]["host"] == "tariffs.fixture.test"
 
 
 def test_the_held_path_is_the_redacted_one_never_a_raw_url(held_tool):
