@@ -579,6 +579,10 @@ def review_report(report: dict, record: dict | None = None,
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         "mc_lole_h_per_year": lole,
+        # BATTERY-RELIEF-2: how that figure counts the batteries, and the
+        # figure the other way; None without a battery.
+        "batteries": (cert.get("batteries")
+                      if isinstance(cert.get("batteries"), dict) else None),
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,
         "achieved_ens_permyriad": achieved,

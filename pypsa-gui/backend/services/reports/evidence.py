@@ -510,9 +510,9 @@ def _battery_rows(payload: dict) -> list[tuple[str, str]]:
     """BATTERY-RELIEF-2: how the study counts the batteries, and the figure the
     other way where it differs; no row without a battery."""
     batteries = payload.get("batteries")
-    if not isinstance(batteries, dict):
+    if not isinstance(batteries, dict) or not batteries.get("notes"):
         return []
-    rows = [("Batteries after a failure", F.fmt_text(" ".join(batteries.get("notes") or [])))]
+    rows = [("Batteries after a failure", F.fmt_text(" ".join(batteries["notes"])))]
     beside = batteries.get("beside")
     if isinstance(beside, dict):
         name = {"battery_help": "with the batteries' help", "without_control": "without the control"}

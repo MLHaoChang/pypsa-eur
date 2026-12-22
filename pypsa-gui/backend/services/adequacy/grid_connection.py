@@ -162,6 +162,11 @@ def protected_names(value) -> tuple[str, ...]:
     return tuple(dict.fromkeys(str(x).strip() for x in parts if str(x).strip()))
 
 
+#: Beside a result that keeps the batteries' help without a stated control.
+MARGIN_NOTE = "The reserve margin still counts the batteries in full, also without a stated control."
+SWEEP_NOTE = "Here the batteries help in every outage, also without a stated control."
+
+
 def check_protected(n, value) -> None:
     """Refuse a name that is no grid connection of ``n`` (B7); any Link will do where the app cannot tell which one
     is. Raises ValueError with the user-facing rule."""

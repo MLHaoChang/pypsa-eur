@@ -831,6 +831,15 @@ def test_the_lole_row_names_stored_groups_the_study_did_not_model(tmp_path):
     assert row["verdict"] == "pass" and note in row["note"]
 
 
+def test_the_lole_row_says_how_the_batteries_count(tmp_path):
+    """BATTERY-RELIEF-2: the figure carries the study's own note."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _study(1.0, [0.0, 2.0])
+    study["report"]["sections"]["certification"]["payload"]["batteries"] = {"notes": ["“bess” is held."]}
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "pass" and "“bess” is held." in row["note"]
+
+
 def test_the_period_count_is_whole(tmp_path):
     # DC COH 03: a horizon summed from snapshot weights reads 4, never 4.000000000000004.
     d, n = _project(tmp_path, "eh_datacenter")

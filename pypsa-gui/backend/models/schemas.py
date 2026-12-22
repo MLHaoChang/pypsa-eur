@@ -1242,6 +1242,8 @@ class CompareStudy(BaseModel):
     ens_cap_permyriad: float | None = None
     #: Expected loss of load, h per year (Monte Carlo).
     mc_lole_h: float | None = None
+    #: How that figure counts the batteries after a failure (BATTERY-RELIEF-2); empty without a battery.
+    battery_notes: list[str] = Field(default_factory=list)
     #: True on a pass verdict, False on a fail, None when no goal was set.
     certified: bool | None = None
 

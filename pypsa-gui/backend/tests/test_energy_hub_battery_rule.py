@@ -100,3 +100,26 @@ def test_a_stated_control_counts_and_the_figure_beside_is_without_it():
     assert cert["mc_lole_h"] == held["batteries"]["beside"]["lole_h_per_year"] < held["mc_lole_h"]
     assert cert["batteries"]["beside"]["id"] == "without_control"
     assert cert["batteries"]["beside"]["lole_h_per_year"] == held["mc_lole_h"]
+
+
+def test_the_readers_carry_the_treatment(unknown):
+    from routers.compare import _battery_notes
+
+    report, cert = unknown
+    wire = report.model_dump(mode="json")
+    assert review_report(wire)["summary"]["batteries"]["notes"] == cert["batteries"]["notes"]
+    assert _battery_notes(wire) == cert["batteries"]["notes"] != []
+    assert _battery_notes({}) == []
+
+
+def test_results_that_keep_the_batteries_help_say_so():
+    from services.adequacy.engine_revision import battery_note_field
+    from services.adequacy.grid_connection import MARGIN_NOTE
+
+    n = _hub(True)
+    assert battery_note_field(n, MARGIN_NOTE) == {"battery_note": MARGIN_NOTE}
+    n.remove("StorageUnit", "bess")
+    assert battery_note_field(n, MARGIN_NOTE) == {}
+    islanded = _hub(True)
+    islanded.links["p_nom"] = 0.0
+    assert battery_note_field(islanded, MARGIN_NOTE) == {}
