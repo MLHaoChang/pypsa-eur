@@ -22,9 +22,10 @@ The description is one YAML mapping under ``campus``:
     normally open tie: the study then checks it at ``p_connection_mw`` as
     grid-connected operation and does not size the transformers at the PCC
     from the hours it carries no power (``Campus.tie_normally_open``).
-    ``generating_plant`` (an untagged true or false, optional) says whether
-    the site is a generating plant at its connection; without it
-    ``is_generating_plant`` decides (``Campus.generating_plant``).
+    ``generating_plant`` (an untagged true or false, optional) is the user's
+    override of the site's class at its connection. Without it the class is
+    calculated each time the file is read (``site_class``); the draft never
+    writes it.
     ``plant: {unit, transformer}`` (untagged, optional; GC-04e) declares the
     plant the PSS/E pack models: ``unit`` is its grid-following converter
     (one aggregated unit) and ``transformer`` its PoC branch, which must
@@ -373,6 +374,8 @@ class Campus:
     #: The site is a generating plant at its connection (``is_generating_plant``):
     #: the limits on the exchange of a demand site are not its limits.
     generating_plant: bool = False
+    #: Whether that class is calculated or stated, and from what (``site_class``).
+    site_class: str = ""
     #: The vendor (black-box) model references (GC-01), ``{unit_kind: {file,
     #: tool, model, version, sha256}}`` (``schema/campus.py``); stored, never
     #: parsed. Empty when none is given.
@@ -669,11 +672,36 @@ def is_generating_plant(units, stated=None) -> bool:
             raise ContractError(f"pcc.generating_plant must be true or false, got {stated!r}")
         return stated
 
+    return not _loads(units)
+
+
+def _loads(units) -> list:
+    """The ids of the units that are an electrical load above 0 MW."""
     def mw(u):
         p = u["p_mw"]
         return float(p["value"] if isinstance(p, dict) else p)
 
-    return not any(u["kind"] == "load" and mw(u) > 0 for u in units.values())
+    return [str(k) for k, u in units.items() if u["kind"] == "load" and mw(u) > 0]
+
+
+#: How many loads ``site_class`` names before it counts the rest.
+NAMED_LOADS = 3
+
+
+def site_class(units, stated=None) -> tuple:
+    """``(is_generating_plant(units, stated), why)``: ``why`` says whether the
+    class is calculated or stated, and names the load that decides it or that
+    the stated class contradicts."""
+    plant, loads = is_generating_plant(units, stated), _loads(units)
+    more = f" and {len(loads) - NAMED_LOADS} more" if len(loads) > NAMED_LOADS else ""
+    load = f"electrical load in the campus file ({', '.join(loads[:NAMED_LOADS])}{more})"
+    if stated is None:
+        return plant, "calculated: " + (load if loads else "no electrical load in the campus file")
+    if plant and loads:
+        return plant, f"stated in the campus file, which also has {load.replace(' in the campus file', '')}"
+    if not plant and not loads:
+        return plant, "stated in the campus file, which has no electrical load"
+    return plant, "stated in the campus file"
 
 
 def build_campus(spec) -> Campus:
@@ -940,11 +968,12 @@ def build_campus(spec) -> Campus:
     island = {"units": island_units, "requirements": _island_requirements(c, units_df, island_units, rows)}
     relays = _relays(c, buses, trafos, cables, rows)
     params = pd.DataFrame(rows, columns=["element", "param", "value", "source"])
+    plant, plant_why = site_class(units_df.to_dict("index"), pcc.get("generating_plant"))
     campus = Campus(name=name, net=net, units=units_df, params=params, registry=registry, compensation=compensation,
                   island=island, earthing=earthing, relays=relays, windings=windings,
                   earthing_transformers=earthing_transformers, assumptions=assumptions, taps=taps,
                   tie_normally_open=tie_open,
-                  generating_plant=is_generating_plant(units_df.to_dict("index"), pcc.get("generating_plant")),
+                  generating_plant=plant, site_class=plant_why,
                   vendor_models=vendor_models,
                   series_capacitors=series_capacitors, torsional_modes=torsional_modes,
                   torsional_mode_sources=torsional_mode_sources)

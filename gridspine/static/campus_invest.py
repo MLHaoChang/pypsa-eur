@@ -203,7 +203,7 @@ from gridspine.static.campus_flow import (
     solve_cases,
     trafo_groups,
 )
-from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
+from gridspine.static.campus_reactive import SIZED_FOR_DEMAND, compensation_bus, reactive_need, size_compensation
 from gridspine.static.campus_sc import campus_fault_levels, judge
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
@@ -439,8 +439,10 @@ def _compliance(study, req, profile) -> pd.DataFrame:
         bus=study.bus, trafo=study.trafo, reactive=study.q, sizing=study.sizing, compensation=study.compensation,
         short_circuit=study.short_circuit, requirement={"q_limit_mvar": req.q_limit_mvar, "clause": req.clause,
                                                          "source": req.source, "p_ref_mw": req.p_ref_mw,
+                                                         "pf": req.pf,
                                                          "tie_open": study.campus.tie_normally_open,
-                                                         "generating_plant": study.campus.generating_plant},
+                                                         "generating_plant": study.campus.generating_plant,
+                                                         "site_class": study.campus.site_class},
         profile=profile, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
         held=held_transformers(study.campus), pcc=_pcc_table(study))
@@ -1276,6 +1278,9 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
                           else "buy")
         if base["action"] == "replace":
             base["reason"] = "; ".join(x for x in (need.unresolved, _replace_reason(t)) if x)
+        note = t.get("note", "")                          # what the item was sized for, said by its own rows
+        if note:
+            base["reason"] = "; ".join(x for x in (base["reason"], note) if x)
         names = iter(added.get(need.key, []))
         for kind, lid, n in cand.items:
             e = lib_by_id[lid]
@@ -1295,7 +1300,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
                     "commissioned": None, "commissioned_source": ""}
             rows.append(head)
             if not need.unresolved:
-                rows += _renewals(head, lineage, hz, later, first_purchase=2, extra={"reason": ""})
+                rows += _renewals(head, lineage, hz, later, first_purchase=2, extra={"reason": note})
     needed = {n.key for n in needs}
     for name, cb in (c.get("cables") or {}).items():
         if cb.get("existing") and cb.get("library_id") and f"cable {name}" not in needed:
@@ -1419,6 +1424,8 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     as_is = _compliance(base, req, profile)
     skip = frozenset() if pcc_switchgear else frozenset({str(campus_spec["campus"]["pcc"]["bus"])})
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, skip, parallel)
+    if req.sized_for_demand(base.campus):
+        next(n for n in needs if n.key == "reactive").target["note"] = SIZED_FOR_DEMAND
     history, last_voltage, stop = [], None, any(n.unresolved for n in needs)
     pcc_reported = {}                                   # need key -> its set-point reason
     for it in range(1, max_iter + 1):

@@ -1525,6 +1525,16 @@ def hub_cost(project) -> tuple:
     return out, None
 
 
+def _site_class(campus: Path) -> dict | None:
+    """The saved campus file's site class (``campus_study.campus_site_class``); None without a readable file."""
+    if not campus.is_file():
+        return None
+    try:
+        return cs.campus_site_class(yaml.safe_load(campus.read_text()))
+    except (yaml.YAMLError, ContractError, KeyError, TypeError, AttributeError, ValueError):
+        return None
+
+
 def get_state(project) -> dict:
     require_capacity_expansion(project)
     d = campus_dir(project)
@@ -1547,6 +1557,8 @@ def get_state(project) -> dict:
         "owner_assets_unresolved": len(_owner_unresolved(source)),
         "owner_assets_method": method if owner_assets else None,
         "campus_yaml": campus.read_text() if campus.is_file() else None,
+        # A demand site or a generating plant at its connection, calculated from the saved file.
+        "site_class": _site_class(campus),
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,

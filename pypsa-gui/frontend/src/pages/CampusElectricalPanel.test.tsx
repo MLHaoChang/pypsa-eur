@@ -377,7 +377,7 @@ describe('CampusElectricalPanel', () => {
     const state = sized()
     state.results!.compliance = [{ ...state.results!.compliance[0], status_as_is: 'unknown', status_with_measures: 'unknown',
       limit: null, clause: '', detail: 'not judged: this site is a generating plant' } as never]
-    state.results!.requirement = { ...state.results!.requirement!, generating_plant: true,
+    state.results!.requirement = { ...state.results!.requirement!, generating_plant: true, pf: null,
       p_ref_from: 'peak export over every hour of the prepared periods' }
     api.state.mockResolvedValue(state)
     renderPanel()
@@ -388,6 +388,26 @@ describe('CampusElectricalPanel', () => {
     expect(screen.getByText(/No PCC reactive band/).textContent).toBe(
       'No PCC reactive band: this site is a generating plant, and the band is a limit for demand sites; '
       + 'P_ref 40\u00a0MW, peak export over every hour of the prepared periods.')
+  })
+
+  it('keeps the band of a power factor stated for a generating plant', async () => {
+    const state = sized()
+    state.results!.requirement = { ...state.results!.requirement!, generating_plant: true, pf: 0.95, q_limit_mvar: 13.1,
+      clause: 'study connection agreement: power factor 0.95 at the connection capacity' }
+    api.state.mockResolvedValue(state)
+    renderPanel()
+    expect((await screen.findByText(/PCC reactive band/)).textContent).toMatch(/^PCC reactive band ±13\.1/)
+    expect(screen.queryByText(/No PCC reactive band/)).toBeNull()
+  })
+
+  it('says on the compensation row that it was sized for a limit that is not the site\'s', async () => {
+    const state = sized()
+    const note = 'sized for the limit of demand sites, which does not apply to this site'
+    state.results!.compensation = state.results!.compensation.map(c => (c.direction === 'capacitive' ? { ...c, note } : c))
+    api.state.mockResolvedValue(state)
+    renderPanel()
+    expect((await screen.findByTestId('comp-capacitive')).textContent).toContain(note)
+    expect(screen.getByTestId('comp-inductive').textContent).not.toContain('demand sites')
   })
 
   it('prints a Q band with a negative edge as "−a to b", never with an en dash', async () => {

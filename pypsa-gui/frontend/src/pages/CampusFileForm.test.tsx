@@ -86,3 +86,37 @@ it('a number can be cleared and retyped; text that is not a number is not passed
   fireEvent.change(field, { target: { value: '2500' } })
   expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva', 'value'], 2500)
 })
+
+const PLANT = { generating_plant: true, why: 'calculated: no electrical load in the campus file', stated: null }
+
+it('shows the calculated site class with its reason and writes only the user\'s own answer', () => {
+  const onSet = vi.fn()
+  const onRemove = vi.fn()
+  render(<CampusFileForm tree={SAMPLE} siteClass={PLANT} onSet={onSet} onRemove={onRemove} />)
+  const select = screen.getByLabelText('Site class') as HTMLSelectElement
+  expect(screen.getByTestId('campus-form-campus.pcc').contains(select)).toBe(true)
+  expect([...select.options].map(o => o.text)).toEqual(['Calculated: generating plant', 'Generating plant', 'Demand site'])
+  expect(select.value).toBe('')
+  expect(screen.getByTestId('campus-site-class').textContent).toContain(
+    'Calculated as a generating plant: no electrical load in the campus file.')
+  expect(document.body.textContent).not.toContain('Save the file to calculate it again.')
+  fireEvent.change(select, { target: { value: 'false' } })
+  expect(onSet).toHaveBeenLastCalledWith(['campus', 'pcc', 'generating_plant'], false)
+  fireEvent.change(select, { target: { value: 'true' } })
+  expect(onSet).toHaveBeenLastCalledWith(['campus', 'pcc', 'generating_plant'], true)
+  expect(onRemove).not.toHaveBeenCalled()
+})
+
+it('shows a stated site class beside the calculated one; "Calculated" takes it out of the file', () => {
+  const onRemove = vi.fn()
+  const tree = { campus: { pcc: { bus: 'PCC', generating_plant: true } } }
+  render(<CampusFileForm tree={tree} unsaved onSet={() => {}} onRemove={onRemove}
+    siteClass={{ generating_plant: false, why: 'calculated: electrical load in the campus file (HALL)', stated: true }} />)
+  const select = screen.getByLabelText('Site class') as HTMLSelectElement
+  expect(select.value).toBe('true')
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.getByTestId('campus-site-class').textContent).toContain(
+    'Calculated as a demand site: electrical load in the campus file (HALL). Save the file to calculate it again.')
+  fireEvent.change(select, { target: { value: '' } })
+  expect(onRemove).toHaveBeenCalledWith(['campus', 'pcc', 'generating_plant'])
+})

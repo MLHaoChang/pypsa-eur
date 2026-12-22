@@ -431,6 +431,8 @@ def _reactive(run: Path) -> list:
             if _num(r.worst_period) is not None
             else ""
         )
+        # a generating plant's rows say that the limit they were sized to is not its own
+        note = r.note if isinstance(getattr(r, "note", None), str) else ""
         rows.append(
             _row(
                 kind="reactive",
@@ -443,9 +445,9 @@ def _reactive(run: Path) -> list:
                     f"PCC reactive band: {NOT_EVALUATED}"
                     if q is None
                     else f"PCC reactive band: {_fmt(r.required_mvar, '.1f', ' Mvar')} + {_fmt(r.margin, '.0%')} margin"
-                    f"{when}"
+                    f"{when}{note and '; ' + note}"
                     if q > 0
-                    else "none needed: the PCC stays in its band"
+                    else note or "none needed: the PCC stays in its band"
                 ),
                 source="computed",
             )

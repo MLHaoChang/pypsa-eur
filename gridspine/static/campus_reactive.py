@@ -87,6 +87,21 @@ class ReactiveRequirement:
     source: str
     #: The connection capacity the band was scaled by (None when not known).
     p_ref_mw: float | None = None
+    #: The power factor the user stated for this site; None when the band is
+    #: the profile's own, which is one for demand sites (``q_range_demand``).
+    pf: float | None = None
+
+    def sized_for_demand(self, campus) -> bool:
+        """The band is the profile's for demand sites and ``campus`` is a
+        generating plant: what is sized to it is sized to a limit that is not
+        the site's own."""
+        return self.pf is None and campus.generating_plant
+
+
+#: What a compensation row of a generating plant says when it was sized to the
+#: limit for demand sites (``ReactiveRequirement.sized_for_demand``).
+SIZED_FOR_DEMAND = "sized for the limit of demand sites, which does not apply to this site"
+NONE_FOR_DEMAND = "none needed for the limit of demand sites, which does not apply to this site"
 
 
 @dataclasses.dataclass
@@ -132,6 +147,7 @@ def requirement_from(profile: dict, p_ref_mw: float, pf: float | None = None) ->
         f"study connection agreement: power factor {pf:g} at the connection capacity",
         "assumed",
         p_ref_mw,
+        pf,
     )
 
 

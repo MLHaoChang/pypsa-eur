@@ -1317,6 +1317,27 @@ def test_the_pcc_switchgear_the_operator_owns_is_not_an_owner_asset(hub):
     assert theirs["owner_assets_count"] == mine["owner_assets_count"] - 1
 
 
+def test_the_state_carries_the_site_class_the_saved_campus_file_gives(hub):
+    assert ce.get_state(hub)["site_class"] is None
+    spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
+    got = ce.get_state(hub)["site_class"]
+    assert (got["generating_plant"], got["stated"]) == (False, None)
+    assert got["why"].startswith("calculated: electrical load in the campus file (")
+    # the user's own answer is kept beside the calculated class, which it does not change
+    spec["campus"]["pcc"]["generating_plant"] = True
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
+    assert ce.get_state(hub)["site_class"] == {**got, "stated": True}
+    # without the load the class changes at the next reading, with nothing written into the file
+    del spec["campus"]["pcc"]["generating_plant"]
+    c = spec["campus"]
+    c["units"] = {k: u for k, u in c["units"].items() if u["kind"] != "load"}
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
+    assert ce.get_state(hub)["site_class"] == {
+        "generating_plant": True, "why": "calculated: no electrical load in the campus file", "stated": None}
+    (ce.campus_dir(hub) / ce.CAMPUS_FILE).write_text("campus: [")
+    assert ce.get_state(hub)["site_class"] is None
+
+
 def test_the_state_counts_the_owner_assets(hub):
     assert ce.get_state(hub)["owner_assets_count"] == 0
     fake_investment(hub, purchase_rows())

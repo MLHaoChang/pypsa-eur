@@ -5,9 +5,11 @@ check (``CHECKS``):
 
 ``pcc_reactive``
     The PCC reactive exchange against the study's band (C4b). The clause
-    and tag are the requirement's. That limit is one for demand sites: on a
-    generating plant (``requirement["generating_plant"]``) the row is
-    ``unknown`` with ``GENERATING_PLANT``, whatever the exchange is.
+    and tag are the requirement's. The profile's limit is one for demand
+    sites: on a generating plant (``requirement["generating_plant"]``) the
+    row is ``unknown``, whatever the exchange is, and says why. A power factor
+    the user stated (``requirement["pf"]``) is the site's own agreement, so
+    the row stays judged against it.
 ``pcc_voltage``
     The PCC voltage, in every selected hour and case, against the profile's
     band for its nominal voltage. The clause and tag are the band's.
@@ -63,13 +65,14 @@ Every row carries:
   above the band by no more than it) says so in its detail. ``source`` is the limit's own tag, so a limit
   read from an uploaded grid code and not yet confirmed says ``extracted``.
 
-pandas only, plus the profile's band lookup.
+pandas only, plus the profile's band lookup and one sentence of the sizing's.
 """
 import math
 from typing import NamedTuple
 
 import pandas as pd
 
+from gridspine.static.campus_reactive import SIZED_FOR_DEMAND
 from gridspine.templates.grid_codes import band_for, q_band_at
 
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
@@ -78,11 +81,8 @@ CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading"
 #: (``requirement["tie_open"]``): they are made at the tie's rating, as
 #: grid-connected operation.
 OPEN_TIE_CLAUSE = " [applies with the tie closed (grid-connected operation), not to islanded operation]"
-#: Why ``pcc_reactive`` is not judged on a generating plant.
-GENERATING_PLANT = (
-    "not judged: this site is a generating plant, and the limit on the reactive exchange is one for demand sites. "
-    "The reactive range a generating plant must be able to deliver is not checked yet"
-)
+#: What no row checks yet on a generating plant.
+RANGE_NOT_CHECKED = "the reactive range a generating plant must be able to deliver is not checked"
 #: The transformer row's note for a normally open tie's PCC transformers.
 OPEN_TIE_TRAFO = "normally open tie: rated at p_connection_mw, not sized from islanded hours"
 #: The note a campus without a transformer carries in its voltage row.
@@ -320,12 +320,19 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
         detail += (f"; passes within the solver tolerance of {Q_TOL:g} Mvar: {q_edge:.3f} Mvar against the "
                    f"{lim:.3f} Mvar band")
     where = (int(ok.at[i, "period"]), int(ok.at[i, "hour"]))
-    if requirement.get("generating_plant"):
-        sized = (f"; the recommended compensation ({cap:g} Mvar capacitive, {ind:g} Mvar inductive) is still sized to "
-                 f"the demand limit of ±{lim:g} Mvar") if cap > 0 or ind > 0 else ""
+    plant, why = requirement.get("generating_plant"), requirement.get("site_class")
+    if plant and requirement.get("pf") is None:
+        sized = (f"; the recommended compensation ({cap:g} Mvar capacitive, {ind:g} Mvar inductive) is "
+                 f"{SIZED_FOR_DEMAND}") if cap > 0 or ind > 0 else ""
         rows.append(_row("pcc_reactive", "unknown", "unknown", float(ok.at[i, "q0_mvar"]), math.nan, "Mvar", where,
-                         "", "assumed", GENERATING_PLANT + sized))
+                         "", "assumed", f"not judged: this site is a generating plant ({why}), and the limit on the "
+                         f"reactive exchange is one for demand sites; {RANGE_NOT_CHECKED}{sized}"))
     else:
+        if plant:
+            detail += (f"; judged against the power factor stated for this site, a generating plant ({why}); "
+                       f"{RANGE_NOT_CHECKED}")
+        elif str(why).startswith("stated"):
+            detail += f"; judged as a demand site ({why})"
         rows.append(_row("pcc_reactive", as_is, after, float(ok.at[i, "q0_mvar"]), lim, "Mvar", where,
                          requirement["clause"], requirement["source"], detail))
 

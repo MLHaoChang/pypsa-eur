@@ -390,7 +390,7 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree}
+        <CampusFileForm tree={tree} siteClass={state.site_class} unsaved={dirty}
           onSet={(path, value) => editDoc(d => d.setIn(path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
@@ -970,7 +970,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
           </table>
         </TableScroll>
         <p className="text-[11px] text-muted mt-2">
-          {req.generating_plant
+          {req.generating_plant && req.pf == null
             ? 'No PCC reactive band: this site is a generating plant, and the band is a limit for demand sites'
             : <>PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause})</>}; P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
         </p>
@@ -1030,7 +1030,10 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                   <td className="py-1 pr-3 capitalize">{c.direction}</td>
                   <td className="pr-3 tabular-nums">required {numU(c.required_mvar, 'Mvar')}</td>
                   <td className="pr-3 tabular-nums font-semibold">recommended {numU(c.recommended_mvar, 'Mvar')}</td>
-                  <td className="text-muted">{where(c.worst_period, c.worst_hour)}</td>
+                  <td className="text-muted">
+                    {where(c.worst_period, c.worst_hour)}
+                    {c.note && <div className="text-[11px]">{c.note}</div>}
+                  </td>
                 </tr>
               ))}
             </tbody>

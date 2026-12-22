@@ -76,6 +76,8 @@ export interface CompensationSizing {
   worst_period: number | null
   worst_hour: number | null
   margin: number
+  /** On a generating plant: what the row was sized for (absent on every other site). */
+  note?: string | null
 }
 
 export interface FaultLevel {
@@ -101,9 +103,16 @@ export interface Requirement {
   pf: number | null
   p_ref_mw: number
   p_ref_from: string
-  /** The site is a generating plant at its connection: `q_limit_mvar` is a limit for demand sites, not its own. */
+  /** The site is a generating plant at its connection: without a stated `pf`, `q_limit_mvar` is a limit for
+   *  demand sites, not its own. Both keys are absent in a run from before they were kept. */
   generating_plant?: boolean
+  /** Whether that class is calculated or stated, and from what. */
+  site_class?: string
 }
+
+/** The class of the site at its connection, calculated from the saved campus file (`why` says from what);
+ *  `stated` is the file's own answer, null when it gives none. */
+export interface SiteClass { generating_plant: boolean; why: string; stated: boolean | null }
 
 // ── the investment step (plan C9) ───────────────────────────────────────────
 
@@ -723,6 +732,8 @@ export interface CampusMilp {
 
 export interface CampusState {
   campus_yaml: string | null
+  /** Null without a readable campus file; absent from a backend older than the field. */
+  site_class?: SiteClass | null
   skipped: string[]
   profiles: Record<string, string>
   settings: CampusSettings | null

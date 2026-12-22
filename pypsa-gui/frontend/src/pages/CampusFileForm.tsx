@@ -1,10 +1,11 @@
 // The Campus file as a form: one labelled field per value, a source choice beside
 // each number, one row per list item. It edits a parsed tree and hands the whole
 // tree back; the caller turns it into YAML text and saves it.
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Trash2 } from 'lucide-react'
 import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
+import type { SiteClass } from '../api/campusElectrical'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -73,7 +74,36 @@ function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
   )
 }
 
-function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { name: string; label?: string; path: Path; value: unknown }) {
+const CLASS_PATH: Path = ['campus', 'pcc', 'generating_plant']
+const classWord = (plant: boolean) => (plant ? 'generating plant' : 'demand site')
+
+/** A demand site or a generating plant: calculated at each run, unless the file states it. "Calculated" removes
+ *  the file's own answer. */
+function SiteClassField({ stated, calculated, unsaved, onSet, onRemove }: FormEdits & {
+  stated: unknown; calculated?: SiteClass | null; unsaved: boolean
+}) {
+  return (
+    <div className="flex flex-col gap-0.5 text-[11.5px] text-muted w-full" data-testid="campus-site-class">
+      <label className="flex flex-col gap-0.5 self-start">
+        Site class
+        <select className={INPUT} value={stated === undefined ? '' : String(stated)}
+                onChange={e => (e.target.value === '' ? onRemove(CLASS_PATH) : onSet(CLASS_PATH, e.target.value === 'true'))}>
+          <option value="">{calculated ? `Calculated: ${classWord(calculated.generating_plant)}` : 'Calculated'}</option>
+          <option value="true">Generating plant</option>
+          <option value="false">Demand site</option>
+        </select>
+      </label>
+      <p>
+        {calculated && `Calculated as a ${classWord(calculated.generating_plant)}: ${calculated.why.replace(/^calculated: /, '')}.`}
+        {unsaved && ' Save the file to calculate it again.'}
+      </p>
+    </div>
+  )
+}
+
+function Node({ name, label: given, path, value, onSet, onRemove, children }: Edit & {
+  name: string; label?: string; path: Path; value: unknown; children?: ReactNode
+}) {
   const label = given ?? campusLabel(name)
   if (isTagged(value)) return <Tagged label={label} path={path} value={value} onSet={onSet} />
   if (Array.isArray(value)) {
@@ -99,6 +129,7 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
           {Object.entries(value).map(([k, v]) => (
             <Node key={k} name={k} path={[...path, k]} value={v} onSet={onSet} onRemove={onRemove} />
           ))}
+          {children}
         </div>
       </fieldset>
     )
@@ -106,15 +137,26 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
   return <Scalar label={label} path={path} value={value} onSet={onSet} />
 }
 
-/** The form for a parsed Campus file (`{campus: {...}}`). */
-export default function CampusFileForm({ tree, onSet, onRemove }: FormEdits & { tree: Tree }) {
+/** The form for a parsed Campus file (`{campus: {...}}`). `siteClass` is the saved file's; `unsaved` says the tree
+ *  has edits it does not hold yet. */
+export default function CampusFileForm({ tree, siteClass, unsaved = false, onSet, onRemove }: FormEdits & {
+  tree: Tree; siteClass?: SiteClass | null; unsaved?: boolean
+}) {
   const campus = isObj(tree) ? tree.campus : undefined
   if (!isObj(campus)) return <p className="text-[12px] text-muted">The file has no campus description to show as a form.</p>
   return (
     <div className="flex flex-col gap-3" data-testid="campus-file-form">
-      {Object.entries(campus).map(([k, v]) => (
-        <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
-      ))}
+      {Object.entries(campus).map(([k, v]) => {
+        if (k !== 'pcc' || !isObj(v)) {
+          return <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
+        }
+        const { generating_plant: stated, ...rest } = v
+        return (
+          <Node key={k} name={k} path={['campus', k]} value={rest} onSet={onSet} onRemove={onRemove}>
+            <SiteClassField stated={stated} calculated={siteClass} unsaved={unsaved} onSet={onSet} onRemove={onRemove} />
+          </Node>
+        )
+      })}
     </div>
   )
 }

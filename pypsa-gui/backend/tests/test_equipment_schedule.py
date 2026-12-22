@@ -171,6 +171,21 @@ def _by(rows, kind):
     return [r for r in rows if r["kind"] == kind]
 
 
+def test_the_reactive_rows_of_a_generating_plant_say_the_limit_is_not_its_own(tmp_path):
+    from gridspine.static.campus_reactive import NONE_FOR_DEMAND, SIZED_FOR_DEMAND
+
+    run = _run(tmp_path)
+    comp = pd.read_csv(run / cs.SIZING_COMP_CSV)
+    comp["note"] = [
+        SIZED_FOR_DEMAND if q > 0 else NONE_FOR_DEMAND for q in comp["recommended_mvar"]
+    ]
+    comp.to_csv(run / cs.SIZING_COMP_CSV, index=False)
+    cap, ind = _by(es.build(run)["rows"], "reactive")
+    assert "5.0 Mvar + 20% margin, period 2030 hour 7; " in cap["governing"]
+    assert cap["governing"].endswith(SIZED_FOR_DEMAND)
+    assert ind["governing"] == NONE_FOR_DEMAND  # never "the PCC stays in its band"
+
+
 def test_every_kind_with_rating_source_and_criterion(tmp_path):
     out = es.build(_run(tmp_path))
     rows = out["rows"]
