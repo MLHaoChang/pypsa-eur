@@ -169,7 +169,7 @@ def _outaged(items: list) -> list[dict[str, str]]:
     return out
 
 
-def _dispatch(x: Any) -> dict[str, Any] | None:
+def _checked_dispatch(x: Any) -> dict[str, Any] | None:
     """An event's stored dispatch series (DC 27 PR1), re-checked; None when it cannot be read.
 
     Sign of ``mw``, per kind: the engine stores every value at or above 0 (generator output, storage discharge,
@@ -266,11 +266,14 @@ def _dispatch_of(res: dict) -> dict[str, Any]:
     (not recorded, unreadable, too large to keep); the message is None only when hours are served."""
     if "dispatch" not in res:
         return {"dispatch": None, "dispatch_message": DISPATCH_NOT_RECORDED}
-    got = _dispatch(res["dispatch"])
+    got = _checked_dispatch(res["dispatch"])
+    if got is not None and got["shown"] == 0:
+        # Nothing to draw: too large to keep only when the run had snapshots; otherwise the record is broken.
+        if got["total"] is not None and got["total"] > 0:
+            return {"dispatch": got, "dispatch_message": DISPATCH_TOO_LARGE}
+        got = None
     if got is None:
         return {"dispatch": None, "dispatch_message": DISPATCH_UNREADABLE}
-    if got["shown"] == 0:
-        return {"dispatch": got, "dispatch_message": DISPATCH_TOO_LARGE}
     return {"dispatch": got, "dispatch_message": None}
 
 

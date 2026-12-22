@@ -87,14 +87,14 @@ def test_rows_add_up_to_the_period():
 
 
 def test_rows_are_weighted_energy_on_a_sampled_network():
-    # The first hour's four snapshots weigh 3 h in all, the second's 2 h: rows are Σ w·MW, not mean MW.
+    # Each of the first hour's four snapshots stands for 3 h, the second's for 2 h: rows are Σ w·MW, not mean MW.
     n = _cfe_site()[0]
-    n.snapshot_weightings.iloc[0:4, :] = 0.75
-    n.snapshot_weightings.iloc[4:8, :] = 0.5
+    n.snapshot_weightings.iloc[0:4, :] = 3.0
+    n.snapshot_weightings.iloc[4:8, :] = 2.0
     per = _hourly_of(n)
     rows = per["hourly"]["rows"]
-    assert [r["weight_h"] for r in rows[:3]] == pytest.approx([3.0, 2.0, 1.0])
-    assert [r["load_mwh"] for r in rows[:3]] == pytest.approx([300.0, 200.0, 100.0])
+    assert [r["weight_h"] for r in rows[:3]] == pytest.approx([12.0, 8.0, 1.0])
+    assert [r["load_mwh"] for r in rows[:3]] == pytest.approx([1200.0, 800.0, 100.0])
     for k in ("load_mwh", "clean_mwh", "matched_mwh"):
         assert sum(r[k] for r in rows) == pytest.approx(per[k], rel=1e-12)
 
@@ -183,15 +183,38 @@ def test_an_unestablished_clean_source_nulls_clean_and_matched(where):
     assert rows[10]["clean_mwh"] is not None
 
 
-@pytest.mark.parametrize("drop", ["load", "clean unit"])
+def test_a_non_clean_units_gap_counts_only_through_the_export():
+    # Gas NaN at snapshot 2 (hour 0, no export) and 45 (hour 11, PV exports): only hour 11 loses clean.
+    n = _cfe_site()[0]
+    gas = n.generators_t.p["gas"].copy()
+    gas.iloc[[2, 45]] = np.nan
+    n.generators_t.p["gas"] = gas
+    assert n.links_t.p0["export"].iloc[2] == 0 and n.links_t.p0["export"].iloc[45] > 0
+    rows = _hourly_of(n)["hourly"]["rows"]
+    assert rows[0]["clean_mwh"] is not None and rows[0]["matched_mwh"] is not None
+    assert (rows[11]["clean_mwh"], rows[11]["matched_mwh"]) == (None, None)
+
+
+def test_a_missing_non_clean_unit_still_serves_rows():
+    n = _cfe_site()[0]
+    n.generators_t.p = n.generators_t.p.drop(columns="gas")
+    h = _hourly_of(n)["hourly"]
+    assert (h["shown"], h["reason"]) == (24, None)
+
+
+@pytest.mark.parametrize("drop", ["load", "clean unit", "export link", "import link"])
 def test_a_source_missing_from_its_dispatch_frame_serves_no_rows(drop):
     n = _cfe_site()[0]
     if drop == "load":
         n.loads_t.p = n.loads_t.p.drop(columns="site_load")
         name = "load 'site_load'"
-    else:
+    elif drop == "clean unit":
         n.generators_t.p = n.generators_t.p.drop(columns="pv")
         name = "clean unit 'pv'"
+    else:
+        link = drop.split()[0]
+        n.links_t.p0 = n.links_t.p0.drop(columns=link)
+        name = f"{drop} '{link}'"
     h = _hourly_of(n)["hourly"]
     assert (h["rows"], h["shown"], h["total"], h["truncated"]) == ([], 0, 24, True)
     assert h["reason"] == cfe_score.HOURLY_MISSING.format(what=name)
@@ -264,3 +287,14 @@ def test_a_null_hour_is_never_counted_as_zero_in_the_pick(unmatched, null, start
     hourly, clean = _frame(unmatched, null)
     got = _hourly(hourly, clean, None, 2, None)
     assert got["rows"][0]["snapshot"] == _hour_label(hourly.index[start], None)
+
+
+def test_no_hours_with_a_missing_source_is_not_cut():
+    hourly, clean = _frame([], [])
+    got = _hourly(hourly, clean, None, 5, "why")
+    assert (got["rows"], got["total"], got["truncated"], got["reason"]) == (
+        [],
+        0,
+        False,
+        "why",
+    )

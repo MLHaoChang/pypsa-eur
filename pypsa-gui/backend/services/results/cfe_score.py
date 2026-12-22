@@ -166,11 +166,11 @@ def hour_keys(sns, timezone) -> np.ndarray:
 MAX_HOURLY_ROWS = 8784
 MAX_HOURLY_ROWS_RESPONSE = 17_568
 HOURLY_NOTE = (
-    "Each row is one local clock hour of the model's snapshots: weighted energy (Σ w·MW), so the rows add up to "
-    "the period. On a sampled network, consecutive rows are not consecutive hours of the year. A null is a value "
-    "the run did not establish, never 0."
+    "Each row is one local clock hour of the model's snapshots: weighted energy (Σ w·MW). The rows add up to the "
+    "period only when none is cut or null. On a sampled network, consecutive rows are not consecutive hours of the "
+    "year. A null is a value the run did not establish, never 0."
 )
-HOURLY_MISSING = "No hourly rows: {what} has no dispatch row in this run."
+HOURLY_MISSING = "No hourly rows: {what} has no dispatch row in this run."  # a load, clean unit or link
 
 
 def _hour_label(key: int, tz) -> str:
@@ -254,41 +254,55 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
 
     by_load, curt_flags = _dc_curt.curtailed_by_load(n)
     flags.extend(curt_flags)
+    hour_load_nan = load_nan.copy()   # hourly rows: an unestablished curtailment nulls the load too
     for l, mw in by_load.items():
         if l in loads:
+            hour_load_nan |= np.isnan(mw.reindex(sns).to_numpy(dtype=float))
             load_mw -= np.maximum(np.nan_to_num(mw.reindex(sns).to_numpy(dtype=float)), 0.0)
 
-    def gen(names, *, clean_units=False) -> np.ndarray:
-        nonlocal clean_nan
+    def gen(names, *, clean_units=False) -> tuple[np.ndarray, np.ndarray]:
+        """Summed output, and where any of it is not established (hourly rows only)."""
         out = np.zeros(len(sns))
+        nan = np.zeros(len(sns), dtype=bool)
         for g in names:
             if g in p.columns:
                 col = p[g].reindex(sns)
-                clean_nan |= col.isna().to_numpy()
+                nan |= col.isna().to_numpy()
                 out += col.fillna(0.0).to_numpy(dtype=float).clip(min=0.0)
             elif clean_units:
                 missing.append(f"clean unit '{g}'")
-        return out
+        return out, nan
 
-    total_site = gen(onsite)
-    clean_site = gen(onsite_clean, clean_units=True)
+    total_site, site_nan = gen(onsite)
+    clean_site, clean_site_nan = gen(onsite_clean, clean_units=True)
     p0 = _frame(n, "links_t", "p0")
-    if c.export_link and p0 is not None and c.export_link in p0.columns:
-        clean_nan |= p0[c.export_link].reindex(sns).isna().to_numpy()
+
+    def link_nan(link, what) -> np.ndarray:
+        if p0 is None or link not in p0.columns:
+            missing.append(f"{what} '{link}'")
+            return np.zeros(len(sns), dtype=bool)
+        return p0[link].reindex(sns).isna().to_numpy()
+
+    exp_nan = link_nan(c.export_link, "export link") if c.export_link else np.zeros(len(sns), dtype=bool)
     exp = (p0[c.export_link].reindex(sns).fillna(0.0).to_numpy(dtype=float).clip(min=0.0)
            if c.export_link and p0 is not None and c.export_link in p0.columns
            else np.zeros(len(sns)))
     share = np.divide(clean_site, total_site, out=np.zeros(len(sns)), where=total_site > 0)
     consumed = clean_site - np.minimum(clean_site, exp * share)
+    # A non-clean on-site unit reaches the clean figure only through the export's pro-rata share.
+    clean_nan |= clean_site_nan | exp_nan | (site_nan & (exp > 0))
 
-    offsite = gen(d.offsite_assets, clean_units=True) + d.offsite_baseload_mw
+    offsite_mw, offsite_nan = gen(d.offsite_assets, clean_units=True)
+    offsite = offsite_mw + d.offsite_baseload_mw
+    clean_nan |= offsite_nan
 
     # Grid import × its carbon-free share.
     imp = np.zeros(len(sns))
+    for link in d.import_links:
+        clean_nan |= link_nan(link, "import link")
     if p0 is not None:
         for link in d.import_links:
             if link in p0.columns:
-                clean_nan |= p0[link].reindex(sns).isna().to_numpy()
                 imp += p0[link].reindex(sns).fillna(0.0).to_numpy(dtype=float).clip(min=0.0)
     grid = (np.zeros(len(sns)) if d.grid_cfe is None
             else imp * d.grid_cfe.to_numpy(dtype=float))
@@ -301,7 +315,7 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
     if d.grid_cfe is not None:
         clean_nan |= np.isnan(d.grid_cfe.to_numpy(dtype=float))
     frame = pd.DataFrame({"p": period, "h": hour, "load": load_mw * w, "nan": load_nan, "w": w,
-                          "lnan": load_nan, "cnan": clean_nan,
+                          "lnan": hour_load_nan, "cnan": clean_nan,
                           "onsite": consumed * w, "offsite": offsite * w, "grid": grid * w})
     per_period: dict = {}
     groups = list(frame.groupby("p", sort=True)) if multi else [(None, frame)]

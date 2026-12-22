@@ -132,6 +132,21 @@ def test_a_snapshot_that_is_not_text_makes_the_block_unreadable(bad):
     assert _got(d) is None
 
 
+@pytest.mark.parametrize("total", [0, None, "x", True])
+def test_an_empty_window_without_a_positive_total_is_unreadable(total):
+    d = _dispatch(0)
+    d["total"] = total
+    ev = _event(_record(d))
+    assert (ev["dispatch"], ev["dispatch_message"]) == (None, V.DISPATCH_UNREADABLE)
+
+
+def test_a_bool_total_is_not_a_count():
+    d = _dispatch(1)
+    d["total"] = True
+    got = _got(d)
+    assert (got["total"], got["truncated"]) == (None, True)
+
+
 def test_a_window_too_large_to_keep_says_so():
     d = _dispatch(0)
     d["total"] = 8760

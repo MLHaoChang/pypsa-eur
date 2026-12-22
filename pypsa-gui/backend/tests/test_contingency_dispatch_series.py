@@ -300,3 +300,71 @@ def test_multi_index_snapshots_are_labelled_by_period():
     assert cd.snapshot_labels(pd.DatetimeIndex(["2030-01-01 05:00"])) == [
         "2030-01-01T05:00:00"
     ]
+
+
+def test_the_cost_identity_from_per_unit_solutions(solved):
+    """GK A (66) P4: the stored cost from each unit's own solution, the import at its c_l(t), on both events."""
+    n, out = solved
+    sns = n.snapshots
+    w = n.snapshot_weightings["objective"]
+    for s in (GRID_LOSS, SOLAR_TRIP):
+        tag = f"{cd.PREFIX}-{s.name}"
+        per_t = cd._solution(n, f"{tag}-shed").reindex(sns).astype(float) * VOLL
+        p = cd._solution(n, f"{tag}-p")
+        per_t = per_t + (p * n.generators.loc[p.columns, "marginal_cost"]).sum(axis=1)
+        i = cd._solution(n, f"{tag}-i")
+        if i is not None:
+            per_t = per_t + (i * cd._import_price(n, sns, list(i.columns))).sum(axis=1)
+        res = out["scenarios"][s.name]
+        assert res["cost"] == pytest.approx(
+            res["weight"] * float((w * per_t).sum()), rel=1e-9
+        )
+        # The carrier series are the per-unit solutions summed.
+        got = _series(res["dispatch"])
+        for carrier, names in (
+            n.generators.loc[p.columns].groupby("carrier").groups.items()
+        ):
+            assert got[("generator", carrier)] == pytest.approx(
+                list(p[list(names)].sum(axis=1)), abs=1e-9
+            )
+
+
+def _sns():
+    return pd.MultiIndex.from_product(
+        [[2030, 2040], pd.date_range("2030-01-01", periods=3, freq="h")]
+    )
+
+
+def test_an_uncut_or_empty_window_names_no_period():
+    sns = _sns()
+    w = pd.Series(1.0, index=sns)
+    shed = pd.Series([0.0, 1.0, 0.0, 5.0, 0.0, 0.0], index=sns)
+    for budget, shown in ((6, 6), (99, 6), (0, 0)):
+        disp = cd._dispatch(None, sns, w, shed, None, None, None, shed, budget)
+        assert (disp["shown"], disp["period"]) == (shown, None)
+
+
+def test_an_empty_solution_adds_no_series():
+    sns = _sns()
+    w = pd.Series(1.0, index=sns)
+    shed = pd.Series(0.0, index=sns)
+    empty = pd.DataFrame(index=sns)
+    disp = cd._dispatch(None, sns, w, shed, empty, empty, empty, shed, 99)
+    assert [(s["kind"], s["carrier"]) for s in disp["series"]] == [("shed", "shed")]
+
+
+@pytest.mark.parametrize("what", ["shed", "cost"])
+def test_the_window_is_picked_on_weighted_energy(what):
+    # Weighted [0, 3, 5, 0] picks 2; the raw values would pick 1 and the weights alone 3.
+    sns = pd.RangeIndex(4)
+    w = pd.Series([1.0, 1.0, 5.0, 9.0], index=sns)
+    x = pd.Series([0.0, 3.0, 1.0, 0.0], index=sns)
+    zero = pd.Series(0.0, index=sns)
+    shed, cost = (x, zero) if what == "shed" else (zero, x)
+    disp = cd._dispatch(None, sns, w, cost, None, None, None, shed, 1)
+    assert disp["snapshots"] == ["2"]
+
+
+@pytest.mark.parametrize("k, start", [(0, 2), (9, 0)])
+def test_a_window_length_outside_the_series_is_held_to_it(k, start):
+    assert cd.worst_window(np.asarray([0.0, 1.0, 3.0]), np.zeros(3), k) == start
