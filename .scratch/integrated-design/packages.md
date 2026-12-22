@@ -30,7 +30,7 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 
 - **ACCURACY-FIRST-1:** a simplification needs missing data or a measured run time above the limit. The spec carries a table of all of them. The final run uses a full year and AC load flow.
 - **RUNTIME-24H-1:** up to 24 h for the whole chain. A long run is its own job, resumes after a restart and never changes a result by a time limit. A quick estimate is offered and labelled as one.
-- **SWITCHING-1:** switches that exist in the electrical model count in the base figure, with their time, interlocks, fault level and own failure. Shifting output between running units is shown separately. The campus file has no such switches today, so they are a package of their own.
+- **SWITCHING-1 and SWITCHING-2:** switches that exist in the electrical model count in the base figure, within interlocks and fault level. A remote switch that works causes no outage (its time is shown, not counted); a manual one interrupts for its minutes unless a UPS or battery bridges it; a failed one gives no relief. Shifting output between running units is shown separately. The campus file has no such switches today.
 
 ## Packages
 
@@ -38,9 +38,10 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 |---|---|---|---|---|
 | **P0** | **First slice**, below. Fixes the shared records | **`services/integrated_design/`** `contracts.py`, `flow.py`; `study_chain/record.py` | - | GK A, GK B, UX |
 | P1 | Goal: what is minimised, several reliability goals, sustainability, limits, proposed defaults with source | `reliability_goal.py`, `study_chain/basis.py`, `SolverConfig` fields | P0 | GK A, GK B |
-| P2 | Reliability of a design: outage frequency, outage hours of the critical load, share per outage type, common cause and maintenance inside, batteries that fail | **`adequacy/design_reliability.py`**, small changes in `mc.py` | P0, E4 fixes | GK A |
+| **P2a** | Outage frequency and outage hours of the critical load from the drawn paths, with a rate per outage state | **`adequacy/outage_frequency.py`**, small changes in `mc.py` | E4 fixes | GK A |
+| P2 | Reliability of a design: share per outage type, common cause and maintenance inside, batteries that fail | **`adequacy/design_reliability.py`**, small changes in `mc.py` | P0, P2a | GK A |
 | P3 | Judge one outage state by load flow, and the smallest cut (network plan S2, S3) | **`gridspine/static/outage_state.py`** | - | GK GridSpine |
-| P3b | Switch data in the campus file: ties, couplers, transfer switches, with time, interlocks, failure on demand, ratings; editor. Then switching in the outage state | `gridspine/ingest/campus.py`, `producers/campus.py`, `CampusFileForm.tsx`, then `outage_state.py` | own plan first; switching itself after P3 | GK GridSpine, UX, Security |
+| P3b | Switching in the outage state: every allowed position, before and after | `gridspine/static/outage_state.py` | P3, **switch data** | GK GridSpine |
 | P4 | Load flow of outage states in the reliability figure (network plan S4) | **`adequacy/network_states.py`** | P2, P3, GS 02; P3b for sites with switches | GK A |
 | P5 | Offered units: size, cost per purchase year, failure rate, common-cause share, fade, each with source | **`integrated_design/candidates.py`**, defaults pack, campus library, `bop.py` rows | P0 | GK A, finance |
 | P6 | Joint search, curve and knee, value of each asset and goal, blocking goal and nearest reachable value | **`integrated_design/search.py`**, **`solver/unit_choice.py`** | P2, P5; P4 for the certified figure | GK A |
@@ -54,11 +55,13 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 | P11 | Site types without an electric load goal: hybrid plant, hydrogen, ammonia; then a heat template | **`adequacy/product_reliability.py`**, templates | P2 | GK A |
 | P12 | Independent tests: small network by brute force, RBTS with sourced line data | tests only | P0 | GK A |
 
+**Outside this split:** "Switches in the electrical model" (campus fields, checks, editor, library values, import and export) has its own builder. On it depend P3b, P4 for sites with switches, P5 (a new tie or transfer switch as a candidate) and P7 (fault level with the coupler closed). It needs from this plan: per switch a name, both ends, normal position, remote or manual, minutes if manual, failure on demand, ratings and interlocks, each with a source label.
+
 ## Order
 
-- **Now, in parallel:** P0, the data half of P3b (plan first), P12 (starts with sourcing the 1989 line data), and the UX design for P9a and P9b. P3 once E4-01 to E4-04 are on master (gatekeeper's condition).
-- **After P0 merges:** P1, P5, P7, and P2 once the E4 fixes are on master. P8, then P8b, once #3059 is merged.
-- **Then:** P4 and P6 in parallel, P9a and P9b.
+- **Now, in parallel:** P0, P12 (starts with sourcing the 1989 line data), and the UX design for P9a and P9b. P2a and P3 once E4-01 to E4-04 are on master (gatekeeper's condition). P3 includes the island load flow from the start: on the data centre the shortages are in the hours with the grid out.
+- **After P0 merges:** P1, P5 and P7. P2 after P2a. P8, then P8b, once #3059 is merged.
+- **Then:** P3b, P4 and P6 in parallel, P9a and P9b.
 - **Last:** P9c, P10, P11.
 
 At most six builders at once. Only P0 changes `contracts.py` before it merges; after that a change to it goes through me. `mc.py` belongs to the E4 session until its PR merges, then to P2. `search.py` belongs to P6, then P10. `study_chain/` belongs to #3059, then P8.
