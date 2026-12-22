@@ -3,7 +3,7 @@
 
 # Where every engine input comes from, and how to change it
 
-Status: needs-triage (plan, no code; UX GO for PR 1 with conditions, waits for GK GridSpine)
+Status: ready-for-agent (PR 1: GO from UX (68) and GK GridSpine (12), both with conditions below)
 
 Owner decision SOURCE-FLAG-1, 22 December 2026: "Make sure that if an engine uses data outside of the results of the previous engine that produced some of the results, then flag them as default or flag them as calculated using reasonable assumptions or industry data or library or calculation or whatever makes sense. For example, reactive power can be set from industry standard from grid code, and then you just calculate that, right? […] Flag them as calculated, or flag them, but give the options so that they can be updated."
 
@@ -56,7 +56,7 @@ Three faults follow from this:
 | `user` | Entered by hand | no |
 | `imported` | From a file | no |
 | `code` (new) | Grid code; Standard | no; yes while a limit read from an uploaded code is not confirmed |
-| `library` | Library; Datasheet | library yes; datasheet no |
+| `library` | Library; Datasheet | library yes; datasheet no, when it is named |
 | `calculated` (new) | Calculated | when any input is |
 | `research` (new) | Research; Industry figure | yes |
 | `assumed` | Default, no source; Source not recorded | yes |
@@ -68,7 +68,7 @@ A second field, `standing`, holds what `AssumedChip` shows today: `assumed`, `ke
 - Existing rulings stand: library failure rates count and are marked assumed (REL-NET-DATA-1), and a limit from a profile whose own source is `assumed` stays assumed.
 - **Keeping** a default makes it read "Library · confirmed", without a chip. It never turns an assumed limit into a code limit.
 
-**Weakest source.** From strong to weak: measured, typed, file, code, datasheet, library, research, default without a source. A calculated value stores its formula and its direct inputs. It is assumed when any of them is, and names them: "Calculated from peak load and an assumed power factor of 0.98". An input with no recorded source counts as the weakest.
+**Weakest source.** From strong to weak: measured; datasheet of the named product; code; entered or from a file, with a named document; the same without one; library; research; default without a source; source not recorded. `code` is a source for limits, not for equipment data. A calculated value stores its formula and its direct inputs. It is assumed when any of them is, and names them: "Calculated from peak load and an assumed power factor of 0.98". A stored "datasheet" without a reference reads "Source not recorded": the app itself writes that word for an edited number (`EDITED_SOURCE`, `services/campus_electrical_service.py:2347`). From PR 1a an edit writes `user`.
 
 **Results of a step** do not turn everything after them into "assumed". A figure that uses a dispatch result says so and links to that step's own assumed values, with their count. Otherwise every figure in the app would carry the same chip and it would tell the user nothing.
 
@@ -79,7 +79,8 @@ A second field, `standing`, holds what `AssumedChip` shows today: `assumed`, `ke
 | computed, project (derived) | `calculated` or `result`, as the producer states |
 | declared, customised, client-supplied, entered, request | `user` |
 | file, uploaded, network | `imported` |
-| datasheet | `library`, given |
+| datasheet with a reference | `library`, given |
+| datasheet without one | `assumed`, "Source not recorded" |
 | extracted | `code`, assumed until confirmed |
 | default, illustrative, placeholder, template | `library` or `research` when a source is named, else `assumed` |
 
@@ -100,7 +101,7 @@ A second field, `standing`, holds what `AssumedChip` shows today: `assumed`, `ke
 - **Old records** without the new keys stay valid and read "source not recorded".
 - **Choices are computed, not stored.** Each is `{id, label, value, unit, source, reference}`. Only the choice made is stored. A choice that follows something (the grid code, a library entry) moves with it; a typed value does not move.
 - **A typed value is never replaced silently** (CAMPUS-RATING-1). When the suggestion behind it changes, the row names both numbers.
-- **One registry**, `services/value_sources.py`: per input its id, label, unit, flow section, reader, choices, writer, and the steps that use it.
+- **One registry**, `services/value_sources.py`: per input its id, label, unit, flow section, reader, choices, writer, the steps that use it, and whether a larger value is laxer, stricter or neither.
 - **Routes.** `GET /projects/{name}/study-chain/assumptions` gains the new keys per row. `GET` and `PUT /projects/{name}/inputs/{id}` read the choices and set one. The write takes the project lock, checks the revision it was read at, and refuses with the field's label.
 
 ## (d) One chip and one "Change" control
@@ -164,6 +165,8 @@ What PR 1 builds, in two stacked slices because the areas have different reviewe
 - The shared list, mapping module and registry, with these two inputs.
 - The connection requirement becomes a project setting like the grid code (GRID-04): `campus_electrical/reactive_requirement.json`, then the last run, then the default. It is pinned in `_stale` and listed in `project_contents.py`. A run request that names another value is refused, as for the grid code.
 - `requirement_from` also takes a value in Mvar. A typed power factor or Mvar is tagged `user`, no longer `assumed`; `connection.SOURCES` gains `user`.
+- Where the profile's range is from the code, a wider typed value does not widen it: the smaller of the two is judged, and the row says which one governs. An `assumed` profile range is replaced by the typed value.
+- A typed Mvar stays when the connection capacity changes; a typed power factor moves with it. The row says so and shows both numbers.
 - Loads: the campus file's `pf` accepts source `user` and an optional `reference`. The Change control writes there. One action sets all loads that the user has not set one by one.
 - `reactive_need` and sizing are otherwise unchanged. Projects that change nothing give the same numbers.
 
@@ -208,11 +211,7 @@ PRs 4 to 7 take their inputs from the engine check's tables and are reordered by
 
 ## Questions for the reviewers
 
-**GK GridSpine**
-1. A typed agreement power factor moves from `assumed` to `user`, so its pass becomes a plain pass. Is that right without a named document, or should it say "Entered by hand, no document named"?
-2. Is it right that a step's result does not pass "assumed" on, and shows a linked count instead?
-3. May a typed Mvar or power factor be wider or narrower than the code's range? Proposed: both allowed, with one line when it is narrower than the code's.
-4. The order of strength in (b).
+GK GridSpine has answered its four questions. Two later ones are open: the voltage-rise case at low load (LOAD-PF-1, point 1), and which alternative values belong to which check (INPUT-ASSUMED-1, point 3).
 
 UX has answered its three questions; see the conditions below.
 
@@ -227,7 +226,7 @@ Decided on 22 December under the owner's night rule and relayed by the coordinat
 3. If a listed alternative value flips the verdict, say so: "Pass, but fails at power factor 0.95".
 4. An assumed limit still reads "Pass (assumed limit)", counted separately (SAGC-ASSUMED-1); a list of assumptions that can't be read never counts as zero.
 
-On 3: a campus verdict at another power factor needs another load flow over the selected hours. Proposed: the line shows only for alternatives that were calculated, and a check whose alternatives were not calculated says so. GK GridSpine to rule.
+On 3: a campus verdict at another power factor needs another load flow over the selected hours. The coordinator (RUNTIME-24H-1, ACCURACY-FIRST-1): the listed alternatives are calculated by default, one at a time; "not calculated" is only for what cannot be run or what the user left out. GK GridSpine decides which alternatives belong to which check.
 
 ### LOAD-PF-1: one default for a load, 0.95, marked assumed
 
@@ -254,7 +253,51 @@ Checked in the code (reading only):
 
 ## Reviewers' conditions
 
-GK GridSpine: not answered yet.
+### GK GridSpine (12), session_01G7qCujzn3gxLA6b6KvCYQb, on 1fe08f61: GO for PR 1a (word for word)
+
+PLAN GO for PR 1a of SOURCE-FLAG-1 (spec @1fe08f61), from GK GridSpine (12), with the rulings and conditions below. I read the code for them; I ran nothing. PR 1b's words are UX's.
+
+THE FOUR QUESTIONS
+1. Typed power factor, source `user`: right, it is no longer "assumed". Without a named document its pass is not a plain pass: the row says "against a value you typed, no document named". With a named document it is a plain pass. The run gate stays closed without a document (condition A).
+2. Results of a step: agreed, with the linked count. Two limits. A gate or verdict that waits on an assumed input today must still wait after this change; one test for each such gate. And a count that cannot be read says so, never "0 assumed".
+3. Wider or narrower: both may be typed, but the line belongs on the WIDER one. This limit is what the site may exchange (`abs(q_final) <= q_limit_mvar`), so wider is laxer: fewer capacitors bought and more passes. Narrower is stricter and needs no warning. Where the grid code's own range has source `code` (DCC Art. 15(1)(a): "not wider than 48 percent"), a typed value cannot widen it: judge against the smaller of the two and say which one governs. Where the profile's range is itself `assumed`, the typed value replaces it. For a capability a generating unit must OFFER (`q_range_ibr`) the direction is the opposite. The registry therefore needs a field per input: "a larger value is laxer / stricter / neither".
+4. Order of strength, changed: measured; datasheet of the named product; code; typed or from a file, with a named document; typed or from a file, without one; library; research; default without a source. A source that was not recorded counts as the weakest. `code` is a source for limits, not for equipment data.
+
+CONDITIONS
+A. List every reader of these source words, with a test per reader that an unknown word is refused or read as the weakest. Two I found:
+   - `run_actions.contingency`: with `user` it falls to `source != "code"` and says "names no source for its band", which would be wrong. Give it its own sentence; it stays "not evaluated" without a document.
+   - `campus_study._gc03_source`: a word it does not know becomes "datasheet", so `user` would read STRONGER than it is.
+   `connection.SOURCES` and `campus.SOURCES` also refuse `user` today.
+B. "datasheet" in a stored campus file does not prove a datasheet: `EDITED_SOURCE = "datasheet"` in `campus_electrical_service.py` is what the app itself writes for an edited value, as far as I read it. So an old "datasheet" without a reference reads "source not recorded", not "given". From now on an edit in the app writes `user`.
+C. Mvar: finite and above 0, power factor above 0 and at most 1; each refused by its label. A power factor of exactly 1 gives 0 Mvar: allow it, and say that it means no exchange. If both are stored, refuse the file; never pick one.
+D. A typed Mvar does not move with the connection capacity, a typed power factor does. Say so in the row, and show both numbers when the capacity changes afterwards.
+E. "All loads that the user has not set": a load typed equal to the default counts as set. The load's power factor changes transformer sizing, compensation and voltage, so the run reads out of date after it.
+F. Changing nothing: all nine templates byte-identical before and after, apart from the new keys.
+G. Copy, export, import, snapshot and template creation carry the new setting file; a damaged one is refused by name.
+
+OWNER QUESTION 2 (0.98 or 0.95 for loads): no objection to one value for the site, but that is its own PR with the nine templates before and after, never part of 1a.
+
+Please copy this into the spec word for word. Send me the PR 1a head when it is open, and any change to 1a's scope before you build it.
+
+### Readers of the source words (condition A)
+
+Found by search on 0f35efbb. "Silent" means an unknown word is neither refused nor named.
+
+| Reader | With a new word today |
+|---|---|
+| `gridspine/ingest/campus.py:224`, `schema/island.py:38`, `schema/connection.py:23`, `templates/grid_codes.py:203`, `templates/unit_params.py:55`, `templates/campus_assets.py:73` | refused |
+| `gridspine/drivers/campus_study.py:2239` `_gc03_source` | read as "datasheet" |
+| `gridspine/handoff/bundle.py:118, 210`, `services/gridspine_service.py:678` | silent: left out of the counts |
+| `gridspine/ingest/aggregate.py:80`, `gridspine/drivers/year_study.py:103` | to check in PR 1a |
+| `services/run_actions.py:1945-1957` | wrong sentence |
+| every `source != "code"` test in `services/adequacy/grid_readiness.py`, `gridspine/drivers/campus_study.py`, `static/motor_start.py` | counts as assumed, which is safe; the words need checking |
+| `services/adequacy/grid_limits.py:45`, `services/study_chain/record.py:216`, `data_request.py:37` | to check in PR 1a |
+| `src/pages/islandWords.ts`, `ConnectionLimits.tsx`, `CampusElectricalPanel.tsx:962`, `harness/campus_cards.py:593` | PR 1b |
+
+### Where the two reviews meet
+
+- UX put the line on a value narrower than the code's; GK GridSpine rules that it belongs on the wider one, because wider is laxer. GK's rule stands for the engine; the words are UX's to confirm.
+- GK's "against a value you typed, no document named" becomes "against a value entered by hand, no document named", after UX's word for typed values.
 
 ### UX (68), session_01G7qCujqkKtcD8jjoJiBoJm, on 1fe08f61: GO for PR 1 (word for word)
 
