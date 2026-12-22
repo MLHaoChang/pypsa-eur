@@ -41,8 +41,17 @@ Where the two differ, this one holds. Branch `claude/money-year-2`, stacked on #
 
 ## Left to do
 
-1. UX (66) `session_01G7qCuo5vSsVxFTLKPHe9qg` has my message with the refusals, the hint, the place of the warning and
-   EditCard's "copied as stated". No answer yet: it may come to this session's id, so write to UX with yours.
+1. UX (66) `session_01G7qCuo5vSsVxFTLKPHe9qg` gave GO on the words and places, with these changes, NOT built yet (in
+   `money_text.py` and its tests):
+   - Kept line: "Wind farm, investment: priced in GBP, so it is not converted to 2030 money".
+   - Refusal c: "Currency year: enter 2030 or earlier. 2031 is after the case's base year, 2030, so the price rise would
+     count twice for the costs of “wind farm” and “bess”, which are in 2025 money." One asset: "the cost of “wind farm”,
+     which is in 2025 money". Test the one-asset form of a, b and c (only b has one now).
+   - The opening words are the form's labels exactly ("Escalation capex", "Price basis", "Currency year": check them).
+   - If several refusals apply, each has its own line and the link shows once. `case_money._refuse` raises only the first
+     today: collect them, or tell UX that only one is shown at a time.
+   - Shots, Guided and Expert: the warning under the NPV for one asset (also dark) and for six; the converted block with a
+     cost that is not converted; the checklist with a and with c; the "Currency year" hint.
 2. Tests: the files above that were not seen to finish; `chapters.py`, `chat_tools.py` and `investment_calculations.py`
    have no test for the new currency line yet; the list of `scripts/coord/affected-tests.py --base 8b8ba0cf` (753 files, not
    run); the finance, workbook, study and provenance files `handoff.md` names as not reached. The study files also answer
