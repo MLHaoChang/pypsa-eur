@@ -2,17 +2,33 @@
 
 Before: REAL-RATE PR A. After: the sizing also charges the wear of the cells. One full solve and one investment case each. Sizes in MW, NPV after tax in million EUR.
 
-| Example | Battery before | Battery after | NPV before | NPV after |
-| --- | --- | --- | --- | --- |
-| Hybrid plant | 46.8 | none | 8.81 | 28.75 |
-| Hydrogen hub | 2.1 | none | -3.41 | -2.08 |
-| Concentrator | 1.0 + 18.0 | 5.2 (2030) | 38.80 | 43.26 |
-| Staged microgrid | 6.4 + 6.4 + 2.6 | 6.0 + 4.9 + 2.1 | 25.41 | 27.18 |
-| Microgrid | 7.5 | 7.5, used less | 1.65 | 2.33 |
-| Staged data centre | 0.7 + 0.4 | none | -6.55 | -6.41 |
-| Data centre | none | none | -17.78 | -17.78 |
-| Staged hydrogen hub | none | none | -9.96 | -9.96 |
-| Ammonia | none | none | 40.12 | 40.12 |
+| Example | Battery before | Battery after | Investment before | Investment after | Cycles a year after | NPV before | NPV after |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Hybrid plant | 46.8 | none | 130.9 | 103.1 | | 8.81 | 28.75 |
+| Hydrogen hub | 2.1 | none | 79.6 | 77.9 | | -3.41 | -2.08 |
+| Concentrator | 1.0 + 18.0 | 5.2 (2030) | 74.9 | 53.9 | 310 to 322 | 38.80 | 43.26 |
+| Staged microgrid | 6.4 + 6.4 + 2.6 | 6.0 + 4.9 + 2.1 | 29.5 | 33.6 | 134 to 231 | 25.41 | 27.18 |
+| Microgrid | 7.5 | 7.5 | 7.3 | 7.3 | 150 | 1.65 | 2.33 |
+| Staged data centre | 0.7 + 0.4 | none | 12.7 | 12.3 | | -6.55 | -6.41 |
+| Data centre | none | none | 21.3 | 21.3 | | -17.78 | -17.78 |
+| Staged hydrogen hub | none | none | 131.5 | 131.5 | | -9.96 | -9.96 |
+| Ammonia | none | none | 63.8 | 63.8 | | 40.12 | 40.12 |
+
+Investment: upfront cost of everything the solve sized, all stages added, million EUR, not discounted, without later replacements.
+
+## Hybrid plant with a better wear curve
+
+The curve's cycle life changed in the sizing and the finance step alike (`CYCLE_LIFE` in `measure_template.py`).
+
+| Cycles to end of life | Battery | Cycles a year | Cell life in the sizing | Investment | NPV after tax | NPV before tax |
+| --- | --- | --- | --- | --- | --- | --- |
+| 6,000 (used now) | none | | | 103.1 | 28.75 | 53.10 |
+| 12,000 | 17.5 | 419 | 13.5 years | 113.5 | 26.57 | 51.80 |
+| 18,000 | 40.1 | 456 | 16.5 years | 126.9 | 26.02 | 53.02 |
+
+So the battery comes back, but it still lowers the NPV, by 2.2 to 2.7 million EUR after tax. Wear is then no longer the cause. Not yet explained; the two known differences left are the end value (issue 02) and the tax (issue 06).
+
+## Notes
 
 - The hybrid plant and the hydrogen hub agree with the earlier runs that forced the finance step's life by hand (28.75 and -2.07).
 - The hybrid plant's flat 2 EUR/MWh on its battery is gone: the wear replaces it.
