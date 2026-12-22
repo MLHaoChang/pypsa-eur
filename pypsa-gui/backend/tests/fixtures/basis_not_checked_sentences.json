@@ -1,0 +1,96 @@
+[
+  {
+    "id": "one",
+    "refused": [
+      {
+        "name": "grid_tie",
+        "basis": "EFORx"
+      }
+    ],
+    "text": "“grid_tie” was not checked, because its outage-rate basis is “EFORx”. Enter its FOR or EFORd instead."
+  },
+  {
+    "id": "no basis",
+    "refused": [
+      {
+        "name": "a",
+        "basis": ""
+      }
+    ],
+    "text": "“a” was not checked, because it has no outage-rate basis. Enter its FOR or EFORd instead."
+  },
+  {
+    "id": "two",
+    "refused": [
+      {
+        "name": "a",
+        "basis": "EAF"
+      },
+      {
+        "name": "b",
+        "basis": "EUOF"
+      }
+    ],
+    "text": "“a” and “b” were not checked, because their outage-rate basis is not FOR or EFORd. Enter their FOR or EFORd instead."
+  },
+  {
+    "id": "five",
+    "refused": [
+      {
+        "name": "a",
+        "basis": "EAF"
+      },
+      {
+        "name": "b",
+        "basis": "EAF"
+      },
+      {
+        "name": "c",
+        "basis": "EAF"
+      },
+      {
+        "name": "d",
+        "basis": "EAF"
+      },
+      {
+        "name": "e",
+        "basis": "EAF"
+      }
+    ],
+    "text": "“a”, “b”, “c”, “d” and “e” were not checked, because their outage-rate basis is not FOR or EFORd. Enter their FOR or EFORd instead."
+  },
+  {
+    "id": "seven",
+    "refused": [
+      {
+        "name": "a",
+        "basis": "EAF"
+      },
+      {
+        "name": "b",
+        "basis": "EAF"
+      },
+      {
+        "name": "c",
+        "basis": "EAF"
+      },
+      {
+        "name": "d",
+        "basis": "EAF"
+      },
+      {
+        "name": "e",
+        "basis": "EAF"
+      },
+      {
+        "name": "f",
+        "basis": "EAF"
+      },
+      {
+        "name": "g",
+        "basis": "EAF"
+      }
+    ],
+    "text": "“a”, “b”, “c”, “d”, “e” and 2 more were not checked, because their outage-rate basis is not FOR or EFORd. Enter their FOR or EFORd instead."
+  }
+]

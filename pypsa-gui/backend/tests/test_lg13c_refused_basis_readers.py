@@ -520,7 +520,7 @@ def test_the_eh_report_names_the_refused_link(stage, basis):
     assert payload["basis_refused"] == [
         {"name": "bad", "basis": basis, "reason": _reason(basis)}
     ]
-    assert f"bad: not evaluated: outage-rate basis '{basis}'" in note
+    assert f"“bad” was not checked, because its outage-rate basis is “{basis}”" in note
 
 
 def test_an_eh_report_whose_only_link_is_refused_names_it(stage):
@@ -530,7 +530,7 @@ def test_an_eh_report_whose_only_link_is_refused_names_it(stage):
     assert status == "not_established" and payload["rows"] == []
     assert [r["name"] for r in payload["basis_refused"]] == ["bad"]
     assert (
-        "bad: not evaluated: outage-rate basis 'EAF'" in note
+        "“bad” was not checked, because its outage-rate basis is “EAF”" in note
         and "no Link carries occurrence data" not in note
     )
 
@@ -639,7 +639,7 @@ def test_the_readiness_estimate_names_the_refused_links_not_missing_data():
     }
     _n, _kind, why = _stage_estimate("fmea_top", None, None, ctx)
     assert (
-        "bad: not evaluated: outage-rate basis 'EAF'" in why
+        "“bad” was not checked, because its outage-rate basis is “EAF”" in why
         and "no outage data" not in why
     )
     ctx = {"voll_ok": True, "class_b": {"k": 0, "error": None}}
@@ -801,7 +801,9 @@ def _fmea_top_row(n):
 def test_readiness_predicts_the_fmea_top_stage_naming_refused_links():
     row = _fmea_top_row(_sweep_net({"bad": "EAF"}))
     assert row["prediction"] == "not_established"
-    assert "bad: not evaluated: outage-rate basis 'EAF'" in row["reason"]
+    assert (
+        "“bad” was not checked, because its outage-rate basis is “EAF”" in row["reason"]
+    )
     row = _fmea_top_row(_sweep_net({"good": "FOR"}))
     assert "not evaluated" not in (row["reason"] or "")
 

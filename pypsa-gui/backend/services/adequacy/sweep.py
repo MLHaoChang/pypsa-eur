@@ -639,9 +639,9 @@ NO_LINK_RANKED = "No link outage was ranked."
 def not_swept_text(refused, left_out) -> str:
     """One sentence per kind of Link the sweep did not evaluate; empty when
     there is none."""
-    from services.adequacy.occurrence import refused_list_text
+    from services.adequacy.occurrence import not_checked_text
 
-    return " ".join(([f"{refused_list_text(refused)}."] if refused else [])
+    return " ".join(([not_checked_text(refused)] if refused else [])
                     + ([left_out_text(left_out)] if left_out else []))
 
 

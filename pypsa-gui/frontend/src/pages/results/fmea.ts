@@ -46,7 +46,8 @@ export interface LinkBasisRefused { name: string; basis: string }
 
 const LISTED = 5
 
-/** The links the sweep did not check, a sentence per kind, or null when there are none. */
+/** The links the sweep did not check, a sentence per kind, or null when there are none. The basis
+ *  sentence is the backend's `occurrence.not_checked_text`; both tests read the same cases. */
 export function linksNotCheckedText(
   leftOut: LinkLeftOut[] | null | undefined, refused: LinkBasisRefused[] | null | undefined,
 ): string | null {
@@ -59,12 +60,12 @@ export function linksNotCheckedText(
   if (refused?.length === 1) {
     const [{ name, basis }] = refused
     const why = basis ? `its outage-rate basis is “${basis}”` : 'it has no outage-rate basis'
-    out.push(`“${name}” was not checked, because ${why}. Enter its rate as FOR or EFORd.`)
+    out.push(`“${name}” was not checked, because ${why}. Enter its FOR or EFORd instead.`)
   } else if (refused?.length) {
     const names = refused.slice(0, LISTED).map(l => `“${l.name}”`)
     const last = refused.length > LISTED ? `${refused.length - LISTED} more` : names.pop()
     out.push(`${names.join(', ')} and ${last} were not checked, because their outage-rate basis is not FOR or EFORd. `
-      + 'Enter their rates as one of these.')
+      + 'Enter their FOR or EFORd instead.')
   }
   return out.length ? out.join(' ') : null
 }

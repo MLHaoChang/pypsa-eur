@@ -22,7 +22,7 @@ import pytest
 
 from services import study_state
 from services.adequacy import sweep as S
-from services.adequacy.occurrence import refused_list_text
+from services.adequacy.occurrence import not_checked_text
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig
 
@@ -192,7 +192,7 @@ def test_the_text_names_five_links_and_counts_the_rest():
 def test_refused_and_left_out_links_are_a_sentence_each():
     refused = [{"name": "eaf", "basis": "EAF", "reason": "why"}]
     left_out = [{"name": "off", "reason": S.LEFT_OUT_INACTIVE}]
-    first = f"{refused_list_text(refused)}."
+    first = "“eaf” was not checked, because its outage-rate basis is “EAF”. Enter its FOR or EFORd instead."
     second = "Left out: “off”, not active in any period."
     assert S.not_swept_text(refused, left_out) == f"{first} {second}"
     assert S.not_swept_text(refused, []) == first
@@ -338,6 +338,30 @@ def test_the_sweep_record_and_its_worksheet_name_the_link(held):
     )
     assert out["sweep_left_out"] == OFF and "sweep_basis_refused" not in out
     assert "left_out" not in _sweep_record(_surface_net(off=False))
+
+
+BASIS_CASES = json.loads(
+    (
+        pathlib.Path(__file__).parent / "fixtures" / "basis_not_checked_sentences.json"
+    ).read_text("utf-8")
+)
+
+
+@pytest.mark.parametrize("case", BASIS_CASES, ids=lambda c: c["id"])
+def test_the_note_the_readiness_reason_and_the_tab_say_one_sentence(case):
+    """The tab's test (`fmea.test.ts`) reads the same cases."""
+    from services.adequacy.eh_readiness import _stage_estimate
+
+    refused = case["refused"]
+    assert not_checked_text(refused) == case["text"]
+    # What the study's note ends with (`_stage_fmea_top`).
+    assert S.not_swept_text(refused, []) == case["text"]
+    ctx = {
+        "voll_ok": True,
+        "class_b": {"k": 0, "error": None, "basis_refused": refused},
+    }
+    why = _stage_estimate("fmea_top", None, None, ctx)[2]
+    assert why == f"{S.NO_LINK_RANKED} {case['text']}"
 
 
 def _fmea_top(n, monkeypatch):

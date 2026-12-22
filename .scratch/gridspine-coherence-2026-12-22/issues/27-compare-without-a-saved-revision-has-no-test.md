@@ -3,7 +3,7 @@
 
 # 27 Comparing a saved project without a revision has no test
 
-Status: ready-for-agent
+Status: done
 Size: XS
 Review: GK A
 Source: mutants of #3092, 2026-12-22; GK A2 (13) asked for this issue
@@ -16,10 +16,12 @@ Related: 15
 
 ## Fix and acceptance
 
-- [ ] A saved project without `network_revision` is judged by its own record, whatever the open project's revision is; the test fails without the `or 0`
+- [x] A saved project without `network_revision` is judged by its own record, whatever the open project's revision is; the test fails without the `or 0`
 
 ## Files
 
 `pypsa-gui/backend/tests/test_compare_eh_study.py`
 
 ## Comments
+
+The test is in #3092.

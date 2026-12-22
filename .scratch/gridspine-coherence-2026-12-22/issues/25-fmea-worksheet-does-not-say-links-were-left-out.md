@@ -28,3 +28,5 @@ Show the lists above the table, in Guided and Expert, in the words the study's n
 `pypsa-gui/frontend/src/pages/results/FmeaTab.tsx`, `pypsa-gui/frontend/src/pages/results/fmea.ts`
 
 ## Comments
+
+Built on `claude/fmea-left-out-links`, 2026-12-22 (UX (67) GO; GK A2 (14): text option (a), G6 relaxed for the study's note, the readiness reason and the tab). `occurrence.not_checked_text` holds the sentence, `tests/fixtures/basis_not_checked_sentences.json` holds the tab to it. Open: UX's answer on "Enter its FOR or EFORd instead"; pictures (the line with a left-out link and an unaccepted basis, in Guided and Expert, one dark, one with more than five); mutants; the PR, after #3092 has merged.

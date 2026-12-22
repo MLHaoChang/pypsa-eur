@@ -116,7 +116,7 @@ describe('links the sweep did not check (coherence issue 25)', () => {
   ]
   const REFUSED = [{ name: 'grid_tie', basis: 'EFORx', reason: 'the long text' }]
   const LEFT_TEXT = 'Links left out: “grid_import”, no capacity in this plan (none built, or not solved yet) · “Old tie”, not active in any period.'
-  const REFUSED_TEXT = '“grid_tie” was not checked, because its outage-rate basis is “EFORx”. Enter its rate as FOR or EFORd.'
+  const REFUSED_TEXT = '“grid_tie” was not checked, because its outage-rate basis is “EFORx”. Enter its FOR or EFORd instead.'
 
   it('names the study\'s links for study rows, not the sweep\'s', async () => {
     await renderTab({ per_mode: STUDY, source: 'eh_study', voll_eur_per_mwh: 3000,

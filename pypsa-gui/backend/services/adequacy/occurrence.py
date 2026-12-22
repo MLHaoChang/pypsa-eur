@@ -384,6 +384,26 @@ def refused_list_text(entries) -> str:
     return "; ".join(refused_basis_text(e["name"], e["basis"]) for e in entries)
 
 
+def not_checked_text(entries) -> str:
+    """The sentence naming the first five ``{name, basis}`` entries a sweep did
+    not check, for the EH study's note, the readiness reason and the FMEA tab
+    (coherence issue 25; the tab's copy, ``linksNotCheckedText``, is held to
+    this one by ``tests/fixtures/basis_not_checked_sentences.json``). Every
+    other reader shows ``refused_basis_text``."""
+    accepted = " or ".join(VALID_BASES)
+    names = [f"“{e['name']}”" for e in entries[:5]]
+    if len(entries) == 1:
+        basis = entries[0]["basis"]
+        why = (f"its outage-rate basis is “{basis}”" if basis
+               else "it has no outage-rate basis")
+        return (f"{names[0]} was not checked, because {why}. "
+                f"Enter its {accepted} instead.")
+    last = f"{len(entries) - 5} more" if len(entries) > 5 else names.pop()
+    return (f"{', '.join(names)} and {last} were not checked, because their "
+            f"outage-rate basis is not {accepted}. "
+            f"Enter their {accepted} instead.")
+
+
 def rate_is_usable(rate: object) -> bool:
     """Finite and in [0, 1) — the only shape a two-state unit can take."""
     q = _as_float(rate)
