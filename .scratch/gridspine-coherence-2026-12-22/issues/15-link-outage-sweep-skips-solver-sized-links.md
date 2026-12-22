@@ -59,3 +59,23 @@ Links with outage data / swept before / swept after, on a copy solved with the t
 | eh_microgrid_staged | 1 | 1 | 1 | not solved (see below) |
 
 The last four templates did not solve in the bare script (it wrote no `island_config.json`; the IPP hybrid failed validation), so their "after" is on the unsolved network. All their links with outage data were already swept before. MAX_CLASS_B_LINKS (20) holds everywhere. `fmea_top` costs links + 1 solves: 5 instead of 3 and 6 instead of 4, against a default `budget_solves` of 30. What earlier stages leave of that 30 has not been measured.
+
+### Readers of `study_state.edited_since`, 2026-12-22 (GK A2 (7), ask 1)
+
+A record from before `CLASS_B_RULE` reads out of date only for a reader that shows the link ranking. The others pass `link_ranking=False`; an edit still marks them all. The default is the safe side.
+
+| Reader | Link ranking | What it shows |
+|---|---|---|
+| `/eh_study` (and `/eh_review`, `/eh_reference_design`, which read its flag) | shows it | the study panel, the Results card, the review's dominant-mode finding |
+| `copt_endpoint.study_fmea_args`, `_edited_since_sweep` (`/fmea_modes`, the workbook's FMEA sheet) | shows it | the worksheet's rows |
+| `fmea_sweep_runner._sweep_reference` (FMECA table, file and report chapter) | shows it | the sweep's criticality per link |
+| `study_solve.withheld_state`, `fallback`, `write_file` | does not | the study's dispatch, live and as a saved file |
+| `/eh_front` | does not | the cost against reliability table |
+| `compare._saved_study` | does not | cost, unserved energy, LOLE, certified |
+| `grid_readiness._active_study` | does not | the expected-shortfall row |
+| `run_gates._eh_record` | does not | three gates: the study's status and skipped stages, the review's high-severity findings, the off-grid stress. The one finding built on the ranking (`fmea_dominant_mode`) is medium, so no gate reads it |
+| `provenance_graph/runs.py`, `provenance_graph/eh_study.py` | does not | the study's run as the source of expected shortfall, design cost and verdict; neither graph has a node for the ranking |
+| `campaign._snapshot` | holds none | log entries without rows or report |
+| `/frontier`, `/mc`, `/coupling_loop`, `/margin_loop`, `/front`, `harness/run_loops.py` | holds none | records of other studies, which the rule never matches |
+
+`eh_report.report_freshness` asks `class_b_rule_moved` itself: it judges the stored report, which holds the ranking.

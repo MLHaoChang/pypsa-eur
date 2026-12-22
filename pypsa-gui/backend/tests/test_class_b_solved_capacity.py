@@ -753,3 +753,35 @@ def test_a_reader_without_the_ranking_ignores_only_the_rule(
     assert compare._saved_study(tmp_path, meta).state == (
         "out_of_date" if edit else "current"
     )
+
+
+def test_a_study_run_now_reads_current_on_a_project_with_a_sized_link(
+    client, install_network, monkeypatch, session_state, session_ctx
+):
+    """The runner stamps its record: without the stamp every new study on such
+    a project would read out of date the moment it finishes."""
+    from tests.test_eh_study_edited_since import _both, _done_study
+
+    _done_study(client, install_network, monkeypatch, session_state, "stamped")
+    ctx = session_ctx(client)
+    n = ctx.network
+    first, second = n.buses.index[:2]
+    n.add(
+        "Link",
+        "sized_tie",
+        bus0=first,
+        bus1=second,
+        p_nom_extendable=True,
+        **OUTAGE,
+    )
+    n.links.at["sized_tie", "p_nom_opt"] = 20.0
+    record = session_state(client)["eh_study"]
+    # A finished ranking on the record, as `_stage_fmea_top` leaves one.
+    record["report"] = copy.deepcopy(RECORDS["eh_study"]["report"])
+    assert S.class_b_rule_moved(n) is True
+    assert study_state.class_b_rule_moved(record, ctx=ctx) is False
+    study, review = _both(client)
+    assert study["edited_since_study"] is False
+    assert review["edited_since_study"] is False
+    del record[S.CLASS_B_RULE_KEY]
+    assert _both(client)[0]["edited_since_study_cause"] == RULE
