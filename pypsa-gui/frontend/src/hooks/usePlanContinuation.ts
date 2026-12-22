@@ -38,6 +38,9 @@ export function usePlanContinuation({ sessionId, watching, hold, onContinue }: {
   const [handled, setHandled] = useState<ReadonlyMap<string, 'continued' | 'stopped'>>(new Map())
   const handledRef = useRef(handled)
   handledRef.current = handled
+  // Continuations the server had no free place for: offered again, but only the
+  // user sends them, so a busy server is not asked over and over.
+  const byHandRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     setDue(null)
@@ -62,10 +65,17 @@ export function usePlanContinuation({ sessionId, watching, hold, onContinue }: {
   }, [onContinue])
 
   useEffect(() => {
-    if (due && !hold) send(due)
+    if (due && !hold && !byHandRef.current.has(due.job_id)) send(due)
   }, [due, hold, send])
 
   const continueNow = useCallback(() => { if (due) send(due) }, [due, send])
+
+  /** The server refused this one before it started: it is still due. */
+  const refused = useCallback((item: PlanContinuation) => {
+    byHandRef.current.add(item.job_id)
+    setHandled((h) => { const next = new Map(h); next.delete(item.job_id); return next })
+    setDue(item)
+  }, [])
 
   const stopWaiting = useCallback((jobId: string) => {
     setHandled((h) => new Map(h).set(jobId, 'stopped'))
@@ -73,5 +83,5 @@ export function usePlanContinuation({ sessionId, watching, hold, onContinue }: {
     if (sessionId) void dismissContinuation(sessionId, jobId).catch(() => {})
   }, [sessionId])
 
-  return { due, held: due != null && hold, handled, continueNow, stopWaiting }
+  return { due, held: due != null && hold, handled, continueNow, stopWaiting, refused }
 }

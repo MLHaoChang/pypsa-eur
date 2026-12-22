@@ -365,6 +365,25 @@ run and the stream emits `error_kind='approval_unavailable'`. A card
 withdrawn because the conversation's scope changed ends at once with
 `error_kind='confirmation_revoked'` instead of waiting for its timeout.
 
+## How many chats can run at once
+
+A running turn takes one place, from its start until its last step has ended.
+Waiting for the model, a tool or an approval card counts. Turns have their own
+places, so they do not slow down pages, Stop or approval cards. While a turn
+waits it holds no database connection.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `PYPSA_GUI_CHAT_MAX_TURNS` | 100 | Turns running at once in one server process |
+| `PYPSA_GUI_CHAT_MAX_TURNS_PER_USER` | 20 | Turns running at once for one signed-in user; the desktop app has no such limit |
+
+Both take a whole number from 1 to 1000. Any other value is logged and the
+default is used. They are read when the server starts.
+
+When no place is free, the message is refused with
+`error_kind='chat_server_busy'` before a session is created and before anything
+is recorded, and the panel offers "Try again".
+
 ## Error flows
 
 The error banner above the message list recognises:

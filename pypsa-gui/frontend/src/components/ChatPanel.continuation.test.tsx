@@ -121,3 +121,63 @@ it('replays a continuation turn from history as the marker', async () => {
   const [first] = useChatStore.getState().messages
   expect([first.role, first.content]).toEqual(['system', 'The solve finished · continuing'])
 })
+
+// ── A turn the server refused because no place was free ────────────────────
+
+const busy = (call: number) => async () => {
+  const chat = await import('../api/chat')
+  const onFrame = vi.mocked(chat.createChatStream).mock.calls[call][1]
+  act(() => {
+    onFrame({ event: 'error', data: { error_kind: 'chat_server_busy', message: 'The assistant is busy.' } })
+    onFrame({ event: 'session_done', data: { reason: 'chat_server_busy' } })
+  })
+}
+
+it('offers a refused continuation again and never resends it by itself', async () => {
+  const chat = await import('../api/chat')
+  vi.mocked(chat.listContinuations).mockResolvedValue([due])
+  useChatStore.setState({ messages: [{ id: 'u1', role: 'user', content: 'Raise L1 and L2', ts: 1 }] as never })
+  renderPanel()
+  await vi.waitFor(() => expect(chat.createChatStream).toHaveBeenCalledTimes(1))
+  await busy(0)()
+
+  expect(screen.getByText('Your message was not sent')).toBeTruthy()
+  expect(useChatStore.getState().streaming).toBe(false)
+  // The "continuing" marker is gone, and re-checking what is due sends nothing.
+  expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['Raise L1 and L2'])
+  act(() => { useChatStore.setState({ sessionId: 'sess-2' }) })
+  await vi.waitFor(() => expect(chat.listContinuations).toHaveBeenCalledWith('sess-2'))
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  expect(chat.createChatStream).toHaveBeenCalledTimes(1)
+
+  act(() => { screen.getByTestId('chat-error-retry').click() })
+  await vi.waitFor(() => expect(chat.createChatStream).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(chat.createChatStream).mock.calls[1][0].continuation_job_id).toBe(due.job_id)
+})
+
+it('sends a refused voice message again as it was, without dropping the turn before it', async () => {
+  const chat = await import('../api/chat')
+  const rewind = vi.spyOn(chat, 'postChatRewind').mockResolvedValue({ ok: true, dropped: 1 } as never)
+  useChatStore.setState({ messages: [
+    { id: 'u1', role: 'user', content: 'first', ts: 1 },
+    { id: 'a1', role: 'assistant', content: 'answer', ts: 2 },
+  ] as never })
+  renderPanel()
+  await screen.findByRole('textbox')
+  await vi.waitFor(() => {
+    act(() => { window.dispatchEvent(new CustomEvent('companion:live-utterance', { detail: 'second' })) })
+    expect(chat.createChatStream).toHaveBeenCalled()
+  })
+  const sent = vi.mocked(chat.createChatStream).mock.calls[0][0]
+  expect(sent.utterance_id).toBeTruthy()
+  await busy(0)()
+  expect(useChatStore.getState().streaming).toBe(false)
+
+  act(() => { screen.getByTestId('chat-error-retry').click() })
+  await vi.waitFor(() => expect(chat.createChatStream).toHaveBeenCalledTimes(2))
+  const again = vi.mocked(chat.createChatStream).mock.calls[1][0]
+  expect([again.message, again.utterance_id, again.generation])
+    .toEqual(['second', sent.utterance_id, sent.generation])
+  expect(rewind).not.toHaveBeenCalled()
+  expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['first', 'answer', 'second'])
+})

@@ -69,6 +69,7 @@ harness/
   mcp_client.py   external tools from admin-listed MCP servers (issue 19): the server list, the stdio and HTTP JSON-RPC client, the per-session tool list and tiers, the dispatcher
   goals.py        a goal with a round budget: set/pause/complete, what stops it after a turn, the per-turn goal block (rounds run in loop.run_turn)
   ratelimit.py    the /stream token bucket
+  turn_pool.py    the places for running turns: a turn steps on its own thread allowance, never on the server's shared one, and is refused (`chat_server_busy`) when the server or the user has no place left (CHATBOT.md, "How many chats can run at once")
   sse.py          the SSE framing of a yielded (event, payload); an optional `id:` line, written only on the /progress stream (live-voice 11c); that stream also sends a `: keepalive` comment while idle (live-voice 20)
   fence.py        the untrusted-content delimiters and the neutraliser
   results.py      tool-result shaping: coercion, truncation, the per-turn result budget, error content
