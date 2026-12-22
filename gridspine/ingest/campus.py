@@ -371,11 +371,9 @@ class Campus:
     taps: dict = dataclasses.field(default_factory=dict)
     #: The PCC is a normally open tie (the ``pcc.tie_normally_open`` flag).
     tie_normally_open: bool = False
-    #: The site is a generating plant at its connection (``is_generating_plant``):
-    #: the limits on the exchange of a demand site are not its limits.
-    generating_plant: bool = False
-    #: Whether that class is calculated or stated, and from what (``site_class``).
-    site_class: str = ""
+    #: What the site is at its connection (``site_class``). The limits on the
+    #: exchange of a demand site are not those of a generating plant.
+    site_class: "SiteClass" = dataclasses.field(default_factory=lambda: SiteClass())
     #: The vendor (black-box) model references (GC-01), ``{unit_kind: {file,
     #: tool, model, version, sha256}}`` (``schema/campus.py``); stored, never
     #: parsed. Empty when none is given.
@@ -684,24 +682,50 @@ def _loads(units) -> list:
     return [str(k) for k, u in units.items() if u["kind"] == "load" and mw(u) > 0]
 
 
-#: How many loads ``site_class`` names before it counts the rest.
+#: How many loads a site class names before it counts the rest.
 NAMED_LOADS = 3
 
 
-def site_class(units, stated=None) -> tuple:
-    """``(is_generating_plant(units, stated), why)``: ``why`` says whether the
-    class is calculated or stated, and names the load that decides it or that
-    the stated class contradicts."""
-    plant, loads = is_generating_plant(units, stated), _loads(units)
-    more = f" and {len(loads) - NAMED_LOADS} more" if len(loads) > NAMED_LOADS else ""
-    load = f"electrical load in the campus file ({', '.join(loads[:NAMED_LOADS])}{more})"
-    if stated is None:
-        return plant, "calculated: " + (load if loads else "no electrical load in the campus file")
-    if plant and loads:
-        return plant, f"stated in the campus file, which also has {load.replace(' in the campus file', '')}"
-    if not plant and not loads:
-        return plant, "stated in the campus file, which has no electrical load"
-    return plant, "stated in the campus file"
+@dataclasses.dataclass(frozen=True)
+class SiteClass:
+    """What the site is at its connection, whether the campus file states it
+    or it was calculated, and the ids of the site's own electrical loads."""
+    generating_plant: bool = False
+    stated: bool = False
+    loads: tuple = ()
+
+    @property
+    def text(self) -> str:
+        """"calculated: ..." or "stated in the campus file ...", naming the
+        load that decides the class or that a stated class contradicts."""
+        if not self.stated:
+            return "calculated: " + self.reason
+        if self.generating_plant and self.loads:
+            return f"stated in the campus file, which also has electrical load: {self.named}"
+        if not self.generating_plant and not self.loads:
+            return "stated in the campus file, which has no electrical load"
+        return "stated in the campus file"
+
+    @property
+    def reason(self) -> str:
+        """What the calculated class follows from."""
+        if not self.loads:
+            return "no electrical load in the campus file"
+        return f"electrical load in the campus file: {self.named}"
+
+    @property
+    def named(self) -> str:
+        more = len(self.loads) - NAMED_LOADS
+        return ", ".join(self.loads[:NAMED_LOADS]) + (f" and {more} more" if more > 0 else "")
+
+    def record(self) -> dict:
+        """The class as the study's requirement carries it."""
+        return {"generating_plant": self.generating_plant, "site_class_stated": self.stated, "site_class": self.text}
+
+
+def site_class(units, stated=None) -> SiteClass:
+    """The class of a site; the arguments are ``is_generating_plant``'s."""
+    return SiteClass(is_generating_plant(units, stated), stated is not None, tuple(_loads(units)))
 
 
 def build_campus(spec) -> Campus:
@@ -968,12 +992,11 @@ def build_campus(spec) -> Campus:
     island = {"units": island_units, "requirements": _island_requirements(c, units_df, island_units, rows)}
     relays = _relays(c, buses, trafos, cables, rows)
     params = pd.DataFrame(rows, columns=["element", "param", "value", "source"])
-    plant, plant_why = site_class(units_df.to_dict("index"), pcc.get("generating_plant"))
     campus = Campus(name=name, net=net, units=units_df, params=params, registry=registry, compensation=compensation,
                   island=island, earthing=earthing, relays=relays, windings=windings,
                   earthing_transformers=earthing_transformers, assumptions=assumptions, taps=taps,
                   tie_normally_open=tie_open,
-                  generating_plant=plant, site_class=plant_why,
+                  site_class=site_class(units_df.to_dict("index"), pcc.get("generating_plant")),
                   vendor_models=vendor_models,
                   series_capacitors=series_capacitors, torsional_modes=torsional_modes,
                   torsional_mode_sources=torsional_mode_sources)

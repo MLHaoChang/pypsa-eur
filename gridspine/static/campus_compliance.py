@@ -82,7 +82,7 @@ CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading"
 #: grid-connected operation.
 OPEN_TIE_CLAUSE = " [applies with the tie closed (grid-connected operation), not to islanded operation]"
 #: What no row checks yet on a generating plant.
-RANGE_NOT_CHECKED = "the reactive range a generating plant must be able to deliver is not checked"
+RANGE_NOT_CHECKED = "The reactive range a generating plant must be able to deliver is not checked."
 #: The transformer row's note for a normally open tie's PCC transformers.
 OPEN_TIE_TRAFO = "normally open tie: rated at p_connection_mw, not sized from islanded hours"
 #: The note a campus without a transformer carries in its voltage row.
@@ -322,17 +322,17 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     where = (int(ok.at[i, "period"]), int(ok.at[i, "hour"]))
     plant, why = requirement.get("generating_plant"), requirement.get("site_class")
     if plant and requirement.get("pf") is None:
-        sized = (f"; the recommended compensation ({cap:g} Mvar capacitive, {ind:g} Mvar inductive) is "
-                 f"{SIZED_FOR_DEMAND}") if cap > 0 or ind > 0 else ""
+        sized = (f" The recommended compensation, {cap:g} Mvar capacitive and {ind:g} Mvar inductive, is "
+                 f"{SIZED_FOR_DEMAND}.") if cap > 0 or ind > 0 else ""
         rows.append(_row("pcc_reactive", "unknown", "unknown", float(ok.at[i, "q0_mvar"]), math.nan, "Mvar", where,
-                         "", "assumed", f"not judged: this site is a generating plant ({why}), and the limit on the "
-                         f"reactive exchange is one for demand sites; {RANGE_NOT_CHECKED}{sized}"))
+                         "", "assumed", "Not judged: this site is a generating plant, and the limit on the reactive "
+                         f"exchange is one for demand sites. The class is {why}. {RANGE_NOT_CHECKED}{sized}"))
     else:
         if plant:
-            detail += (f"; judged against the power factor stated for this site, a generating plant ({why}); "
-                       f"{RANGE_NOT_CHECKED}")
-        elif str(why).startswith("stated"):
-            detail += f"; judged as a demand site ({why})"
+            detail += (". Judged against the power factor stated for this site, which is a generating plant. "
+                       f"The class is {why}. {RANGE_NOT_CHECKED}")
+        elif requirement.get("site_class_stated"):
+            detail += f". Judged as a demand site. The class is {why}."
         rows.append(_row("pcc_reactive", as_is, after, float(ok.at[i, "q0_mvar"]), lim, "Mvar", where,
                          requirement["clause"], requirement["source"], detail))
 

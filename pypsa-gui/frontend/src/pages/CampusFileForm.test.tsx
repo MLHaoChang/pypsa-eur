@@ -87,7 +87,7 @@ it('a number can be cleared and retyped; text that is not a number is not passed
   expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva', 'value'], 2500)
 })
 
-const PLANT = { generating_plant: true, why: 'calculated: no electrical load in the campus file', stated: null }
+const PLANT = { generating_plant: true, reason: 'no electrical load in the campus file' }
 
 it('shows the calculated site class with its reason and writes only the user\'s own answer', () => {
   const onSet = vi.fn()
@@ -111,12 +111,12 @@ it('shows a stated site class beside the calculated one; "Calculated" takes it o
   const onRemove = vi.fn()
   const tree = { campus: { pcc: { bus: 'PCC', generating_plant: true } } }
   render(<CampusFileForm tree={tree} unsaved onSet={() => {}} onRemove={onRemove}
-    siteClass={{ generating_plant: false, why: 'calculated: electrical load in the campus file (HALL)', stated: true }} />)
+    siteClass={{ generating_plant: false, reason: 'electrical load in the campus file: HALL' }} />)
   const select = screen.getByLabelText('Site class') as HTMLSelectElement
   expect(select.value).toBe('true')
   expect(screen.queryByRole('checkbox')).toBeNull()
   expect(screen.getByTestId('campus-site-class').textContent).toContain(
-    'Calculated as a demand site: electrical load in the campus file (HALL). Save the file to calculate it again.')
+    'Calculated as a demand site: electrical load in the campus file: HALL. Save the file to calculate it again.')
   fireEvent.change(select, { target: { value: '' } })
   expect(onRemove).toHaveBeenCalledWith(['campus', 'pcc', 'generating_plant'])
 })

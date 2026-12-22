@@ -94,7 +94,7 @@ function SiteClassField({ stated, calculated, unsaved, onSet, onRemove }: FormEd
         </select>
       </label>
       <p>
-        {calculated && `Calculated as a ${classWord(calculated.generating_plant)}: ${calculated.why.replace(/^calculated: /, '')}.`}
+        {calculated && `Calculated as a ${classWord(calculated.generating_plant)}: ${calculated.reason}.`}
         {unsaved && ' Save the file to calculate it again.'}
       </p>
     </div>

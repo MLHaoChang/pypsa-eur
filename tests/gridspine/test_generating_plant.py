@@ -16,6 +16,7 @@ from gridspine.drivers.campus_study import (
 from gridspine.ingest.campus import build_campus, is_generating_plant, site_class
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import RANGE_NOT_CHECKED
+from gridspine.static.campus_flow import SizingCriteria
 from gridspine.static.campus_invest import select_assets
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_reactive import (
@@ -72,9 +73,10 @@ def test_a_generating_plant_neither_passes_nor_fails_the_demand_limit(q):
     assert row["status_as_is"] == row["status_with_measures"] == "unknown"
     assert row["value"] == q and pd.isna(row["limit"]) and "DCC" not in row["clause"]
     assert (
-        row["detail"].startswith(f"not judged: this site is a generating plant ({why})")
+        row["detail"].startswith("Not judged: this site is a generating plant")
         and "4 Mvar capacitive" in row["detail"]
         and SIZED_FOR_DEMAND in row["detail"]
+        and f"The class is {why}." in row["detail"]
     )
     demand = report(reactive=reactive).loc["pcc_reactive"]
     assert demand["status_as_is"] == ("pass" if q == 0.0 else "fail")
@@ -108,11 +110,11 @@ def test_a_site_with_load_is_a_demand_site_and_its_draft_does_not_say_so(tmp_pat
     spec, _, out = _run(tmp_path)
     assert "generating_plant" not in spec["campus"]["pcc"]
     campus = build_campus(spec)
-    assert not campus.generating_plant
+    assert not campus.site_class.generating_plant
     assert out["requirement"]["generating_plant"] is False
-    assert out["requirement"]["site_class"] == campus.site_class
-    assert campus.site_class.startswith(
-        "calculated: electrical load in the campus file ("
+    assert out["requirement"]["site_class"] == campus.site_class.text
+    assert campus.site_class.text.startswith(
+        "calculated: electrical load in the campus file: "
     )
     assert out["compliance"].set_index("check").at["pcc_reactive", "status_as_is"] in (
         "pass",
@@ -183,6 +185,56 @@ def test_both_investment_methods_say_it_on_the_first_purchase_and_on_every_renew
     )
 
 
+@pytest.mark.parametrize("plant", [True, False])
+def test_an_unresolved_compensation_need_says_it_too(tmp_path, plant):
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    lib = {**lib, "capacitor_banks": [], "statcoms": []}
+    spec["campus"]["pcc"]["generating_plant"] = plant
+    out = select_assets(spec, table, sel, lib, req, PROFILE)
+    row = out["investment"].set_index("need").loc["reactive"]
+    (listed,) = [x["reason"] for x in out["unresolved"] if x["need"] == "reactive"]
+    assert row["status"] == "unresolved" and "no library combination" in row["reason"]
+    assert (SIZED_FOR_DEMAND in row["reason"], SIZED_FOR_DEMAND in listed) == (
+        plant,
+        plant,
+    )
+
+
+@pytest.mark.parametrize("plant", [True, False])
+def test_the_failure_that_makes_the_choice_larger_names_whose_limit_it_is(
+    tmp_path, plant
+):
+    from gridspine.static import campus_invest as ci
+
+    spec, table, sel, _, req = joint_case(tmp_path)
+    spec["campus"]["pcc"]["generating_plant"] = plant
+    key = (2030, 0)
+    study = ci._study(
+        build_campus(spec),
+        [key],
+        {key: table},
+        {2030: set()},
+        req,
+        SizingCriteria(),
+        recheck=False,
+    )
+    study.q["q_final_mvar"] = 99.0
+    ((_, check, detail, _),) = [
+        f
+        for f in ci._failures(
+            study,
+            ci._compliance(study, req, PROFILE),
+            [],
+            req,
+            SizingCriteria(),
+        )
+        if f[1] == "pcc_reactive"
+    ]
+    assert (
+        "the limit of demand sites, which does not apply to this site" in detail
+    ) is plant
+
+
 def test_a_demand_site_buys_compensation_without_the_sentence(tmp_path):
     _, run, _ = _run(tmp_path)
     inv = invest_campus(run)["investment"]
@@ -210,7 +262,7 @@ def test_a_power_factor_the_user_states_keeps_a_generating_plant_judged(q, statu
         row["limit"] == pytest.approx(own.q_limit_mvar)
         and "power factor 0.95" in row["clause"]
     )
-    assert RANGE_NOT_CHECKED in row["detail"] and "not judged" not in row["detail"]
+    assert RANGE_NOT_CHECKED in row["detail"] and "Not judged" not in row["detail"]
 
 
 def test_a_stated_power_factor_reaches_both_tables_of_a_generating_plant(tmp_path):
@@ -232,20 +284,20 @@ def test_a_stated_power_factor_reaches_both_tables_of_a_generating_plant(tmp_pat
 
 
 def test_a_stated_demand_site_without_a_load_is_judged_and_says_who_stated_it():
-    _, why = site_class({"w": u("wind")}, False)
+    got = site_class({"w": u("wind")}, False)
+    why = got.text
     assert why == "stated in the campus file, which has no electrical load"
-    req = {**inputs()["requirement"], "generating_plant": False, "site_class": why}
+    req = {**inputs()["requirement"], **got.record()}
     row = report(requirement=req).loc["pcc_reactive"]
     assert row["status_as_is"] in ("pass", "fail")
-    assert f"judged as a demand site ({why})" in row["detail"]
+    assert f"Judged as a demand site. The class is {why}." in row["detail"]
 
 
 def test_the_class_names_a_few_loads_and_counts_the_rest():
     units = {f"L{i}": u("load") for i in range(1, 8)}
-    assert site_class(units) == (
-        False,
-        "calculated: electrical load in the campus file (L1, L2, L3 and 4 more)",
-    )
+    got = site_class(units)
+    assert not got.generating_plant and not got.stated
+    assert got.reason == "electrical load in the campus file: L1, L2, L3 and 4 more"
 
 
 def test_the_reference_capacity_says_export_when_the_largest_exchange_is_one(tmp_path):
@@ -272,10 +324,10 @@ def test_a_project_without_a_load_is_calculated_and_nothing_is_written_to_the_fi
     assert not any(v["kind"] == "load" for v in spec["campus"]["units"].values())
     assert "generating_plant" not in spec["campus"]["pcc"]
     campus = build_campus(spec)
-    assert campus.generating_plant
-    assert campus.site_class == "calculated: no electrical load in the campus file"
+    assert campus.site_class.generating_plant
+    assert campus.site_class.text == "calculated: no electrical load in the campus file"
     spec["campus"]["pcc"]["generating_plant"] = False
-    assert not build_campus(spec).generating_plant
+    assert not build_campus(spec).site_class.generating_plant
 
 
 def test_a_load_added_to_the_file_later_makes_it_a_demand_site_that_can_fail():
@@ -285,8 +337,7 @@ def test_a_load_added_to_the_file_later_makes_it_a_demand_site_that_can_fail():
     )
 
     def status():
-        plant, why = site_class(units)
-        req = {**inputs()["requirement"], "generating_plant": plant, "site_class": why}
+        req = {**inputs()["requirement"], **site_class(units).record()}
         return report(reactive=q, requirement=req).at["pcc_reactive", "status_as_is"]
 
     assert status() == "unknown"

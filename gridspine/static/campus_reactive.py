@@ -95,7 +95,7 @@ class ReactiveRequirement:
         """The band is the profile's for demand sites and ``campus`` is a
         generating plant: what is sized to it is sized to a limit that is not
         the site's own."""
-        return self.pf is None and campus.generating_plant
+        return self.pf is None and campus.site_class.generating_plant
 
 
 #: What a compensation row of a generating plant says when it was sized to the

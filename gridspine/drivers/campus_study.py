@@ -347,12 +347,10 @@ def draft_from_project(network_path, island=None, f_hz=None, layout=None) -> Cam
 
 
 def campus_site_class(spec: dict) -> dict:
-    """The class of the site at its connection: ``generating_plant`` and
-    ``why`` as the next run calculates them from ``spec``, whatever the file
-    states; ``stated`` is the file's own answer (None when it gives none)."""
-    c = spec["campus"]
-    plant, why = site_class(c["units"])
-    return {"generating_plant": plant, "why": why, "stated": c["pcc"].get("generating_plant")}
+    """The class of the site at its connection as the next run calculates it
+    from ``spec``, and its ``reason``, whatever the file states."""
+    got = site_class(spec["campus"]["units"])
+    return {"generating_plant": got.generating_plant, "reason": got.reason}
 
 
 def check_campus(spec: dict) -> None:
@@ -898,7 +896,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     short_circuit = pd.concat(sc_frames, ignore_index=True)
     requirement = {"q_limit_mvar": req.q_limit_mvar, "clause": req.clause, "source": req.source,
                    "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from,
-                   "generating_plant": campus.generating_plant, "site_class": campus.site_class}
+                   **campus.site_class.record()}
     if campus.tie_normally_open:
         requirement["tie_open"] = True
     _write_text_atomic(run_dir / LF_TRAFO_CSV, pd.DataFrame(trafo_rows).to_csv(index=False))
@@ -1529,6 +1527,8 @@ def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
         out[f"q_ind_{key}_mvar"] = min([0.0, *q])
     out["balance_note"] = (f"residual compensation over {len(need[False])} sized hours with the filter's "
                            f"{q_mvar:.3g} Mvar always in at {bus}; the PCC band from the profile"
+                           + (", one for demand sites, which does not apply to this site"
+                              if req.sized_for_demand(campus) else "")
                            + (f"; {failed} hour(s) left out: the load flow did not converge" if failed else ""))
     return out
 

@@ -441,8 +441,7 @@ def _compliance(study, req, profile) -> pd.DataFrame:
                                                          "source": req.source, "p_ref_mw": req.p_ref_mw,
                                                          "pf": req.pf,
                                                          "tie_open": study.campus.tie_normally_open,
-                                                         "generating_plant": study.campus.generating_plant,
-                                                         "site_class": study.campus.site_class},
+                                                         **study.campus.site_class.record()},
         profile=profile, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
         held=held_transformers(study.campus), pcc=_pcc_table(study))
@@ -971,7 +970,9 @@ def _failures(study, compliance, needs, req, criteria):
         qf = float(q.at[i, "q_final_mvar"])
         out.append(("reactive", "pcc_reactive",
                     f"PCC Q {qf:.2f} Mvar against +-{req.q_limit_mvar:.2f} at ({int(q.at[i, 'period'])}, "
-                    f"{int(q.at[i, 'hour'])})", 1 if qf > 0 else -1))
+                    f"{int(q.at[i, 'hour'])})"
+                    + (", the limit of demand sites, which does not apply to this site"
+                       if req.sized_for_demand(camp) else ""), 1 if qf > 0 else -1))
     for r in compliance.itertuples(index=False):
         if r.check in ("pcc_voltage", "campus_voltage") and r.status_as_is == "fail":
             out.append(("reactive", r.check, f"{r.value:.4f} pu against {r.limit:g} pu; {r.detail}", 0))
@@ -1003,6 +1004,13 @@ def _also(reason, more):
     reactive need reported for the PCC's set-point, then for a campus
     voltage)."""
     return f"{reason} | {more}" if reason else more
+
+
+def _reason(need):
+    """What the rows of ``need`` say: why it is unresolved, and what it was
+    sized for (``target["note"]``) when something is needed or bought."""
+    sized = (need.unresolved or (need.choice and need.choice.items)) and need.target.get("note")
+    return "; ".join(x for x in (need.unresolved, sized) if x)
 
 
 def _escalate(need, check, direction, lib_by_id):
@@ -1251,7 +1259,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
     trafos = c.get("transformers") or {}
     for need in needs:
         status = "unresolved" if need.unresolved else "chosen"
-        base = {"need": need.key, "existing": False, "status": status, "reason": need.unresolved or "",
+        base = {"need": need.key, "existing": False, "status": status, "reason": _reason(need) or "",
                 "length_km": math.nan, "action": ""}
         cand = need.choice
         if cand is None or not cand.items:
@@ -1278,9 +1286,6 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
                           else "buy")
         if base["action"] == "replace":
             base["reason"] = "; ".join(x for x in (need.unresolved, _replace_reason(t)) if x)
-        note = t.get("note", "")                          # what the item was sized for, said by its own rows
-        if note:
-            base["reason"] = "; ".join(x for x in (base["reason"], note) if x)
         names = iter(added.get(need.key, []))
         for kind, lid, n in cand.items:
             e = lib_by_id[lid]
@@ -1300,7 +1305,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
                     "commissioned": None, "commissioned_source": ""}
             rows.append(head)
             if not need.unresolved:
-                rows += _renewals(head, lineage, hz, later, first_purchase=2, extra={"reason": note})
+                rows += _renewals(head, lineage, hz, later, first_purchase=2, extra={"reason": t.get("note", "")})
     needed = {n.key for n in needs}
     for name, cb in (c.get("cables") or {}).items():
         if cb.get("existing") and cb.get("library_id") and f"cable {name}" not in needed:
@@ -1499,7 +1504,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods, spans,
                                             span_source)
     final = with_measures(as_is, compliance)
-    unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
+    unresolved = [{"need": n.key, "reason": _reason(n)} for n in needs if n.unresolved]
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec,
             "history": pd.DataFrame(history, columns=["iteration", "need", "from", "to", "check", "detail"]),

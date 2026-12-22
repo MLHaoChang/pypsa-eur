@@ -110,9 +110,8 @@ export interface Requirement {
   site_class?: string
 }
 
-/** The class of the site at its connection, calculated from the saved campus file (`why` says from what);
- *  `stated` is the file's own answer, null when it gives none. */
-export interface SiteClass { generating_plant: boolean; why: string; stated: boolean | null }
+/** The class of the site at its connection, calculated from the saved campus file and what it follows from. */
+export interface SiteClass { generating_plant: boolean; reason: string }
 
 // ── the investment step (plan C9) ───────────────────────────────────────────
 
