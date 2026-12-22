@@ -22,6 +22,7 @@
     "counterfactual_exceeds_supply",
     "counterfactual_includes_conversion_load",
     "counterfactual_keeps_contract",
+    "counterfactual_keeps_contract_fee",
     "counterfactual_not_established",
     "counterfactual_owner_conversion_links",
     "counterfactual_purchase_replaces",

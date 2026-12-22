@@ -313,7 +313,7 @@ def test_a_case_with_a_sales_contract_stored_under_the_old_case_rules_is_out_of_
     stored["sections"]["project"]["payload"] = {"provenance": {"inputs": before}}
     s = staleness(stored, (h, parts))
     assert s["stale"] is True and s["changed"] == ["case_rules"]
-    for commercial in (None, {}, {"contracts": None}, {"contracts": [{"type": "lease"}]},
+    for commercial in (None, {}, {"contracts": None}, {"contracts": [{"type": "dr"}]},
                        {"contracts": [{"id": "old", "annual_payment": 1.0}]}):
         assert "case_rules" not in assumptions_digest(**base, commercial=commercial)[1]
 
@@ -578,14 +578,15 @@ def test_every_tax_reason_the_engine_writes_reads_in_words():
 
 @pytest.mark.parametrize("contract, rules", [
     ({"type": "ppa", "kind": "pay_as_produced"}, {"lcoe"}),
-    ({"type": "ppa", "kind": "baseload"}, {"lcoe", "contract_market_part"}),
+    ({"type": "ppa", "kind": "baseload"}, {"lcoe", "contract_market_part", "contract_on_new_plant"}),
     ({"type": "ppa", "kind": "sleeved", "pricing": "market_plus_premium"}, {"lcoe", "contract_market_part"}),
     ({"type": "ppa", "settlement": "financial"}, {"lcoe", "contract_market_part"}),
     ({"type": "cfd"}, {"lcoe", "contract_market_part"}),
     ({"type": "ppa", "changes_dispatch": True, "share": 0.5}, {"lcoe", "contract_share"}),
     ({"type": "ppa", "changes_dispatch": True}, {"lcoe"}),
     ({"type": "ppa", "share": 0.5}, {"lcoe"}),
-    ({"type": "lease"}, set()),
+    ({"type": "lease"}, {"contract_on_new_plant"}),
+    ({"type": "dr"}, set()),
 ])
 def test_each_case_rule_reaches_only_the_contracts_it_can_move(contract, rules):
     from services.finance.investment_case_runner import case_rules

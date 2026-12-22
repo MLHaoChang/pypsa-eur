@@ -22,6 +22,8 @@ capacity:
 A case with no kept existing asset needs no baseline: removing every owned
 asset is the analytic counterfactual's own definition, which then stays.
 
+A contract goes with its plant (`without_contracts`).
+
 A load with a `reference_purchases` entry (grey H2, say) can be bought in the
 baseline: a supply Generator on its bus (`reference_supply:<load>`), priced
 at the reference price plus that period's CO2 (owner decision on #312, option
@@ -116,6 +118,28 @@ def plan_baseline(n, owned: list[tuple[str, str]], *,
                 flags.append(f"baseline_typing_mismatch:{name}")
     return BaselinePlan(removed=tuple(removed), kept=tuple(kept), flags=tuple(flags),
                         fixed=tuple(fixed))
+
+
+def without_contracts(cfg, plan: BaselinePlan):
+    """`cfg` without the contracts whose whole plant the baseline removes (engine check E5-26): today's
+    site has no such contract, so its fee belongs to the investment. A contract stays whole when a
+    part of its plant stays or stood before, or when none of it was built. `cfg` itself when nothing
+    goes, so that baseline keeps its cache key; else a copy, the project's own config untouched."""
+    com = getattr(cfg, "commercial", None)
+    contracts = com.get("contracts") if isinstance(com, dict) else None
+    built = {name for _c, name, _k in plan.removed}
+    gone = {name for _c, name, keep in (*plan.removed, *plan.fixed) if not keep > _EPS_MW}
+
+    def goes(c) -> bool:
+        plant = set(c.get("asset_ids") or ()) if isinstance(c, dict) else set()
+        return bool(plant & built) and plant <= gone
+
+    left = [c for c in contracts or () if not goes(c)]
+    if len(left) == len(contracts or ()):
+        return cfg
+    out = copy.copy(cfg)
+    out.commercial = {**com, "contracts": left}
+    return out
 
 
 def reference_supplies(n, cfg) -> tuple[dict, ...]:
@@ -318,6 +342,7 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
 
     live = PyPSAService.solve_target_context()
     storage = getattr(live, "storage_dir", None) if live is not None else None
+    cfg = without_contracts(cfg, plan)
     supplies = reference_supplies(n, cfg)
     key = _key(n, cfg, plan, _island_sidecar(storage), supplies)
     with _CACHE_LOCK:

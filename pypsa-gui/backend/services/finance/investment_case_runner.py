@@ -135,7 +135,9 @@ def case_rules(commercial: dict | None) -> dict[str, int]:
     market from the base year. A CfD, or a PPA that holds it: financial, baseload, market plus
     premium.
     `contract_share` 1 (E5-10): the solve prices a contract on the share it covers. A
-    `changes_dispatch` PPA for a part of the output."""
+    `changes_dispatch` PPA for a part of the output.
+    `contract_on_new_plant` 1 (E5-26): the comparison with today's site drops a contract whose
+    whole plant it removes. A contract with a fee its plant's output does not set."""
     contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
     ppas = [c for c in contracts if contract_type(c) == "ppa"]
     cfds = [c for c in contracts if contract_type(c) == "cfd"]
@@ -145,6 +147,9 @@ def case_rules(commercial: dict | None) -> dict[str, int]:
             c.get("settlement") == "financial" or c.get("kind") == "baseload"
             or c.get("pricing") == "market_plus_premium" for c in ppas),
         "contract_share": any(c.get("changes_dispatch") and c.get("share", 1.0) != 1.0 for c in ppas),
+        "contract_on_new_plant": any(
+            contract_type(c) == "lease" or c.get("kind") == "baseload"
+            or contract_type(c) == "eaas" and c.get("fee_eur_per_year") is not None for c in contracts),
     }
     return {rule: 1 for rule, applies in rules.items() if applies}
 

@@ -1712,6 +1712,12 @@ def _import_value(side: _Side, k: str, s_items: set) -> float | None:
     return total - sum(a.amount for a in commodity)
 
 
+def _has_fixed_fee(c) -> bool:
+    """Whether a contract pays an amount that its plant's output does not set."""
+    return c.type == "lease" or c.type == "eaas" and c.fee_eur_per_year is not None \
+        or c.type == "ppa" and c.kind == "baseload"
+
+
 def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs, owner,
                              lost_load, base_year: int, flags: list[str],
                              actual: dict[str, list[TemplateLine]] | None = None
@@ -1735,9 +1741,9 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
     analytic basis: the site today could not serve it and nothing prices it."""
     from services.adequacy.eh_report import _live_result_df
 
-    from services.results.baseline import SUPPLY_PREFIX
+    from services.results.baseline import SUPPLY_PREFIX, without_contracts
 
-    side = _build_finance_case(baseline.network, cfg, fin, result_df=_live_result_df,
+    side = _build_finance_case(baseline.network, without_contracts(cfg, baseline.plan), fin, result_df=_live_result_df,
                                lost_load=baseline.lost_load, owner=owner, side_only=True)
     # The reference supplies only steer the baseline's dispatch (#312, option
     # 1): their LP cost is not cash. The purchase is priced below, per
@@ -1749,6 +1755,10 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
                              and SUPPLY_PREFIX not in str(ln.source_id)]
                          for k, v in side.actual.items()})
     flags += ["counterfactual_basis:site_today", *baseline.plan.flags]
+    # E5-26: whether a contract on standing plant was signed for the project is not known.
+    paid = {ln.contract_id for v in side.actual.values() for ln in v if ln.contract_id and ln.amount != 0.0}
+    flags += [f"counterfactual_keeps_contract_fee:{c.id}" for c in parsed.contracts
+              if c.id in paid and _has_fixed_fee(c)]
     if "baseline_island_rows_relaxed" in baseline.plan.flags:
         # The critical load the island capability carries (owner decision
         # 2026-10-15): with the user's outage hours, the break-even per MWh.
