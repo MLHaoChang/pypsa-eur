@@ -1041,7 +1041,7 @@ def _eh(monkeypatch, section, edited=False):
 
     monkeypatch.setattr(run_eh, "own_record", lambda task, ctx: record)
     monkeypatch.setattr(
-        study_state, "edited_since", lambda rec, *, revision, ctx: edited
+        study_state, "edited_since", lambda rec, *, revision, ctx, link_ranking: edited
     )
 
 
