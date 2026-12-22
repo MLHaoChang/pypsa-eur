@@ -83,7 +83,26 @@ def test_a_generator_puts_the_site_on_the_strictest_row_and_is_named(tmp_path):
     n.generators["harmonic_source"] = ["", "linear"]
     after = _two(tmp_path, n)[1]
     assert after["limit"] < before["limit"] and "Generator pv" in after["note"]
-    assert "because of generation" not in before["note"]
+    assert (
+        "has generation" not in before["note"] and "ordinary row" not in before["note"]
+    )
+    assert "ordinary row" in after["note"] and "the site passes." in after["note"]
+
+
+def test_a_mixed_site_that_fails_only_through_the_strict_reading_says_so(tmp_path):
+    from gridspine.static import current_tdd as td
+
+    n = _site(rated_mva=40.0, harmonic_spectrum="5: 4.5")
+    before = _two(tmp_path, n)[1]
+    n.add("Generator", "pv", bus="mv", carrier="solar", p_nom=5.0)
+    n.generators["harmonic_source"] = ["", "linear"]
+    after = _two(tmp_path, n)[1]
+    assert before["verdict"] == "pass" and after["verdict"] == "warn"
+    assert (
+        "the site passes." in after["note"]
+        and f"It fails {td.READING_ONLY}." in after["note"]
+    )
+    assert "to be confirmed in the standard" in after["note"]
 
 
 def test_a_linear_unit_without_a_rating_leaves_the_summed_load_current_unknown(

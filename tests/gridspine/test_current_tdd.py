@@ -133,6 +133,41 @@ def test_generation_equipment_takes_the_lowest_row_with_a_note():
     assert _one(sk=20.0 * 500, generation=[math.nan])["band"] == "100-1000"
 
 
+def test_a_mixed_site_that_fails_only_through_the_strict_reading_says_so():
+    # Isc/IL 500: the ordinary row (100-1000) allows 12 % per order and 15 % TDD, the generation row 4 % and 5 %.
+    row = _one(sk=20.0 * 500, generation=[True])
+    assert row["verdict"] == "fail" and row["failing_orders"] == [5, 7]
+    assert row["own_row_band"] == "100-1000" and row["own_row_verdict"] == "pass"
+    assert row["reading_only_orders"] == [5, 7]
+    assert td.READING in row["note"] and f"so the site fails {td.READING_ONLY}" in row["note"]
+
+
+def test_only_the_orders_that_pass_the_ordinary_row_rest_on_the_reading():
+    # Order 5 at 15 % fails both rows, order 7 at 5 % only the strict one.
+    row = _one(spectrum="5: 30, 7: 10", sk=20.0 * 500, generation=[True])
+    assert row["own_row_verdict"] == "fail" and row["reading_only_orders"] == [7]
+    assert f"order 7 above the limit {td.READING_ONLY}" in row["note"] and "so the site fails" not in row["note"]
+
+
+def test_a_tdd_only_fail_through_the_reading_names_its_worst_order():
+    # Orders 5, 7 and 11 under their strict limits (4, 4, 2 %), TDD sqrt(3.9^2 + 3.9^2) = 5.52 % above 5 %.
+    row = _one(spectrum="5: 7.8, 7: 7.8", sk=20.0 * 500, generation=[True])
+    assert row["verdict"] == "fail" and row["failing_orders"] == [] and row["reading_only_orders"] == [5]
+
+
+@pytest.mark.parametrize("sk, generation", [(20.0 * 500, None), (20.0 * 10, [True])])
+def test_a_site_on_its_own_row_has_no_reading_to_name(sk, generation):
+    row = _one(sk=sk, generation=generation)
+    assert row["own_row_band"] == row["band"] and row["own_row_verdict"] == row["verdict"]
+    assert row["reading_only_orders"] == [] and td.READING not in row["note"]
+
+
+def test_the_ordinary_row_is_unknown_while_a_unit_has_no_input():
+    units = _units(("U1", "PCC", 10.0, "", "5: 20"), ("U2", "PCC", None, "", None), generation=[True, False])
+    row = td.tdd_table(units, {"PCC": 10000.0}, {"PCC": 20.0}, {"PCC": 33.0}, STD).iloc[0]
+    assert row["verdict"] == "fail" and row["own_row_verdict"] == "unknown" and row["reading_only_orders"] == [5]
+
+
 # --- unknown and refused -----------------------------------------------------------
 
 def test_no_standard_is_unknown():

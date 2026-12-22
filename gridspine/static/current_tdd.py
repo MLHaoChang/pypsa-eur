@@ -21,9 +21,12 @@ limit of its group; order 2 takes the first group's.
 Generation equipment: IEEE 519-2014, Tables 2-4, note c, limits it to the
 lowest Isc/IL row whatever the actual ratio ("All power generation equipment is
 limited to these values of current distortion, regardless of actual Isc/IL", as
-published reproductions give it). The note names equipment, not generating
-plants, so it is applied to a mixed site too. A PCC with any unit flagged ``generation`` is judged on
-that row, and its note names the units.
+published reproductions give it; to be confirmed in the standard). The note
+limits the equipment's own current. This screen reads it more strictly: a PCC
+with any unit flagged ``generation`` is judged as a whole on that row, and its
+note names the units and says so (``READING``). The row for the site's own
+Isc/IL is judged beside it (``own_row_verdict``), and the orders that fail only
+through this reading are named (``reading_only_orders``). They still fail.
 
 The caller passes S_sc and I_L. The campus study passes the PCC's minimum
 fault level, while IEEE 519 uses the maximum short-circuit current, so the
@@ -118,12 +121,18 @@ TABLES = (
 
 STRICTER = ("band from S_sc,min, while IEEE 519 uses the maximum short-circuit current, so the screen is "
             "stricter than the standard")
+READING = ("this screen's strict reading applies the generation row to the whole connection point, while the note "
+           "limits the generation equipment's own current; its wording is from published reproductions, to be "
+           "confirmed in the standard")
+#: What an order, a row or a purchase says that rests on ``READING`` alone.
+READING_ONLY = "only through the strict reading for sites with generation"
 I_L_NOTE = "I_L: rated campus load, not IEEE 519's average of monthly maximum demands"
 
 POC_COLUMNS = (
     "poc", "units", "no_input_units", "generation_units", "law", "standard", "vn_kv", "sk_mva", "i_l_mva",
     "isc_il", "table", "band", "i_h_pct", "tdd_pct", "tdd_limit_pct", "tdd_margin_pct", "worst_order",
-    "worst_i_h_pct", "worst_limit_pct", "failing_orders", "verdict", "note", "label",
+    "worst_i_h_pct", "worst_limit_pct", "failing_orders", "own_row_band", "own_row_verdict", "reading_only_orders", "verdict", "note",
+    "label",
 )
 
 
@@ -159,8 +168,9 @@ def order_limit(h: int, odd_limits: tuple) -> float | None:
 
 def _unknown(row: dict, note: str) -> dict:
     return row | dict.fromkeys(("isc_il", "table", "band", "i_h_pct", "tdd_pct", "tdd_limit_pct",
-                                "tdd_margin_pct", "worst_order", "worst_i_h_pct", "worst_limit_pct"), None) | {
-        "failing_orders": [], "verdict": "unknown", "note": note}
+                                "tdd_margin_pct", "worst_order", "worst_i_h_pct", "worst_limit_pct",
+                                "own_row_band", "own_row_verdict"), None) | {
+        "failing_orders": [], "reading_only_orders": [], "verdict": "unknown", "note": note}
 
 
 def _judge(i_h_pct: dict, odd_limits: tuple, tdd_limit: float) -> dict:
@@ -181,6 +191,22 @@ def _judge(i_h_pct: dict, odd_limits: tuple, tdd_limit: float) -> dict:
             "worst_order": worst, "worst_i_h_pct": None if worst is None else limited[worst],
             "worst_limit_pct": None if worst is None else limits[worst], "failing_orders": failing,
             "verdict": "fail" if failing or tdd_fail else "pass", "notes": notes}
+
+
+def _against_own_row(strict: dict, own: dict, label: str, missing: bool) -> tuple[dict, str]:
+    """The PCC's result on the row of its own Isc/IL beside the ``strict`` one, and its sentence. An order (the
+    worst one, for a TDD-only fail) that fails on the strict row alone is a ``reading_only_orders``."""
+    verdict = "unknown" if missing and own["verdict"] == "pass" else own["verdict"]
+    if strict["failing_orders"]:
+        only = [h for h in strict["failing_orders"] if h not in own["failing_orders"]]
+    else:
+        only = [strict["worst_order"]] if strict["verdict"] == "fail" and own["verdict"] == "pass" else []
+    text = f"the ordinary row for this Isc/IL (band {label}, TDD limit {own['tdd_limit_pct']:g} %): {verdict}"
+    if strict["verdict"] == "fail" and own["verdict"] == "pass":
+        text += f", so the site fails {READING_ONLY}"
+    elif only:
+        text += f"; {', '.join(f'order {h}' for h in only)} above the limit {READING_ONLY}"
+    return {"own_row_band": label, "own_row_verdict": verdict, "reading_only_orders": only}, text
 
 
 def _positive(by_poc, poc) -> float | None:
@@ -249,19 +275,31 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
             continue
         table = table_for(vn)
         ratio = sk / i_l
-        band = table.rows[0 if entry["generation"] else band_index(ratio, table.bounds)]
+        own_band = table.rows[band_index(ratio, table.bounds)]
+        band = table.rows[0] if entry["generation"] else own_band
         i_h = hm._i_h(entry["known"], law)
         share = (transfer_by_poc or {}).get(poc) or {}
         i_h = {h: v * share.get(h, 1.0) for h, v in i_h.items()}
-        j = _judge({h: 100.0 * v / i_l for h, v in i_h.items()}, band.odd, band.tdd)
+        i_h_pct = {h: 100.0 * v / i_l for h, v in i_h.items()}
+        j = _judge(i_h_pct, band.odd, band.tdd)
+        j |= {"own_row_band": own_band.label, "own_row_verdict": None, "reading_only_orders": []}
+        own_text = None
+        if band is not own_band:
+            own, own_text = _against_own_row(j, _judge(i_h_pct, own_band.odd, own_band.tdd), own_band.label,
+                                             bool(entry["missing"]))
+            j |= own
         notes = [f"IEEE 519-2014 {table.name}, Isc/IL {ratio:.4g}, band {band.label}", *j.pop("notes"), *basis]
         if entry["generation"]:
             notes.insert(1, f"limit {band.tdd:g} % because the site has generation: "
                          + ", ".join(map(str, entry["generation"])) + " (the lowest Isc/IL row, whatever the ratio)")
+            if own_text:
+                notes[2:2] = [READING, own_text]
         if entry["missing"]:
             if j["verdict"] != "fail":
                 j["verdict"] = "unknown"
             notes.append("no input for " + ", ".join(map(str, entry["missing"])) + ": a missing unit blocks a pass")
+        if j["own_row_verdict"] is None:
+            j["own_row_verdict"] = j["verdict"]
         rows.append(row | j | {"isc_il": ratio, "table": table.name, "band": band.label, "note": "; ".join(notes)})
     return pd.DataFrame(rows, columns=list(POC_COLUMNS))
 

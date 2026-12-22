@@ -162,6 +162,22 @@ def test_an_indicative_best_emits_no_row(tmp_path):
     assert rows == [] and not [a for a in assumptions if a["applies_to"] == "filter"]
 
 
+@pytest.mark.parametrize("generation", [True, False])
+def test_a_filter_bought_only_for_the_strict_reading_says_so(tmp_path, generation):
+    """E6-03: Isc/IL 25. Order 5 at 6 % passes the ordinary row (7 %) and fails the generation row (4 %)."""
+    from gridspine.static.current_tdd import READING_ONLY
+
+    site = _site(spectrum="5: 6", i_l=20.0)
+    site.units["generation"] = generation
+    d = hf.design(site)
+    rows, _ = _filters(tmp_path, d)
+    if not generation:
+        assert d.chosen is None and rows[0]["governing"].startswith("none needed")
+        return
+    assert d.chosen is not None and rows and all(r["capex_eur"] for r in rows)
+    assert all(f"order 5 {READING_ONLY}" in r["governing"] for r in rows)
+
+
 def test_a_filter_for_the_known_sources_only_is_one_row_without_a_price(tmp_path):
     """E6-03: a harmonic source without inputs: nothing is sized for the total, and the row names it."""
     site = _site(**CHOSEN)

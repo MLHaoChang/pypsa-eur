@@ -1,4 +1,5 @@
-"""Which elements of a project network the harmonic screens read, and what each
+"""
+Which elements of a project network the harmonic screens read, and what each
 one states (engine check E6-03).
 
 Loads, generators, batteries and Links all carry harmonic inputs. A source that
@@ -76,9 +77,11 @@ def _process(value) -> bool:
 
 
 def _built(n, component: str, df, name) -> bool:
-    """False for an element at or below ``P_TOL_MW``, or switched off
+    """
+    False for an element at or below ``P_TOL_MW``, or switched off
     (``active``). The size of an extendable one is unknown before a solve, so
-    it counts as built."""
+    it counts as built.
+    """
     if "active" in df.columns and not df.at[name, "active"]:
         return False
     if component == "Load":
@@ -98,9 +101,11 @@ def _built(n, component: str, df, name) -> bool:
 
 
 def _feeds_ac(n, component: str, df, name, ports, ac, ups) -> bool:
-    """Whether the element is generation equipment to the site's AC network. A
+    """
+    Whether the element is generation equipment to the site's AC network. A
     battery that cannot discharge is not; nor is a UPS (``ups``), which feeds
-    its own load and is a rectifier to the grid."""
+    its own load and is a rectifier to the grid.
+    """
     if component == "Generator":
         return _text(df.at[name, "carrier"]).lower() not in GRID_CARRIERS
     if component == "StorageUnit":
@@ -126,13 +131,15 @@ def _feeds_ac(n, component: str, df, name, ports, ac, ups) -> bool:
 
 
 def harmonic_units(n, poc: str, process_only: bool = False, ups=()) -> pd.DataFrame:
-    """The harmonic sources of a project network (``COLUMNS``), all lumped at
+    """
+    The harmonic sources of a project network (``COLUMNS``), all lumped at
     ``poc``. ``component`` and ``unit`` together name one element.
     ``generation``: it feeds an AC bus and is neither the grid itself nor one of
     ``ups`` (the storage units the island data knows as UPSs), so IEEE 519 holds
     it to its strictest row.
     ``process_only``: the Links alone that are process units or state a source, for
-    the screens whose inputs only those have."""
+    the screens whose inputs only those have.
+    """
     bus_carrier = n.buses["carrier"].map(lambda c: _text(c).lower())
 
     def on(bus, carriers) -> bool:

@@ -1068,6 +1068,16 @@ def _tdd_row(inp: _Inputs) -> dict:
     if poc["generation_units"]:
         notes.append(f"The limit is {limit:g} % because the site has generation: "
                      + ", ".join(map(str, poc["generation_units"])) + ".")
+        if poc["own_row_band"] != poc["band"]:
+            own_band = str(poc["own_row_band"]).replace("<=", "≤")
+            own = {"pass": "passes", "fail": "fails"}.get(poc["own_row_verdict"], "cannot be judged")
+            notes.append(f"On the ordinary row for its short-circuit ratio (band {own_band}) the site {own}.")
+            if poc["verdict"] == "fail" and poc["own_row_verdict"] != "fail":
+                notes.append(f"It fails {td.READING_ONLY}.")
+            elif poc["reading_only_orders"]:
+                notes.append("Over the limit " + td.READING_ONLY + ": "
+                             + ", ".join(f"order {h}" for h in poc["reading_only_orders"]) + ".")
+            notes.append(td.READING[0].upper() + td.READING[1:] + ".")
     notes.append(f"{_TDD_SK_NOTE}. {i_l_note}. Screening: above the limit, run a harmonic load-flow study.")
     verdict = {"pass": "pass", "fail": RULE_TDD["otherwise"]}.get(poc["verdict"], "unknown")
     row = _row(rid, req, rule=RULE_TDD, limit=limit, unit=_TDD_UNIT, source=source,

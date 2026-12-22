@@ -603,12 +603,23 @@ def _status(verdict: str, note: str, tdd_before=None) -> dict:
 def _triggers(tdd: dict, resonance) -> list:
     """
     ``[(order, why)]``: each failing IEEE 519 order (the worst, for a TDD-only fail), and each
-    flagged resonance's nearest order.
+    flagged resonance's nearest order. An order that fails only through the strict reading for
+    sites with generation says so, and with it the branch that is bought for it.
     """
+    from gridspine.static.current_tdd import READING_ONLY
+
     out = []
     if tdd["verdict"] == "fail":
         failing = tdd["failing_orders"] or [tdd["worst_order"]]
-        out += [(int(h), f"IEEE 519 fails at order {h}") for h in failing]
+        only = tdd.get("reading_only_orders") or ()
+        out += [
+            (
+                int(h),
+                f"IEEE 519 fails at order {h}"
+                + (f" {READING_ONLY}" if h in only else ""),
+            )
+            for h in failing
+        ]
     for r in resonance[resonance["verdict"] == "flag"].itertuples(index=False):
         out.append(
             (
