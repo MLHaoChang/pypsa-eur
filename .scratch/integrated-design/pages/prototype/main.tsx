@@ -2,18 +2,19 @@
 // SPDX-License-Identifier: MIT
 // PROTOTYPE, throwaway. The question: what should the goal setup and the result page of the integrated
 // design look like? State lives in memory; the hash only makes a view shareable, e.g.
-//   #screen=result&state=running&mode=expert&theme=dark&version=full&layout=B
+//   #screen=result&state=running&site=hydrogen&mode=expert&theme=dark&version=full
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import './style.css'
-import { STATES, initialGoal, type RunState, type Version } from './data'
+import { STATES, initialGoal, type Goal, type RunState, type Version } from './data'
+import { SITES, siteById } from './sites'
 import { ResultPage, type Mode } from './result'
 import { GoalPage, RunPage } from './goal'
 
 type Screen = 'goal' | 'run' | 'result'
-interface View { screen: Screen; state: RunState; mode: Mode; theme: 'light' | 'dark'; version: Version; layout: 'A' | 'B'; bar: string }
-const START: View = { screen: 'result', state: 'reached', mode: 'guided', theme: 'light', version: 'first', layout: 'A', bar: '1' }
+interface View { screen: Screen; site: string; state: RunState; mode: Mode; theme: 'light' | 'dark'; version: Version; bar: string }
+const START: View = { screen: 'result', site: 'dc', state: 'reached', mode: 'guided', theme: 'light', version: 'first', bar: '1' }
 const fromHash = (): View => ({ ...START, ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }) as View
 
 const RAIL = ['Project & site', 'Carriers & processes', 'Connection & grid', 'Loads & demand', 'Assets & sizing', 'Time series & profiles', 'Commercial & parties', 'Scenarios & optimisation', 'Readiness and run', 'Results & reports']
@@ -24,7 +25,9 @@ const TABS: Record<Mode, string[]> = {
 
 function App() {
   const [v, setV] = useState<View>(fromHash)
-  const [goal, setGoalRaw] = useState(initialGoal)
+  const site = siteById(v.site)
+  const [goals, setGoals] = useState<Record<string, Goal>>({})
+  const goal = goals[site.id] ?? initialGoal(site)
   const [saved, setSaved] = useState(true)
   const [note, setNote] = useState('')
   const set = (c: Partial<View>) => setV(o => {
@@ -42,12 +45,12 @@ function App() {
   const active = v.screen === 'result' ? 9 : v.screen === 'run' ? 8 : 7
   const states = STATES.filter(s => !s.only || s.only === v.version)
   const step = (d: number) => set({ screen: 'result', state: states[(states.findIndex(s => s.id === v.state) + d + states.length) % states.length].id })
-  const hasResult = ['reached', 'validated', 'check_fails', 'not_reached', 'quick'].includes(v.state)
+  const hasResult = ['reached', 'validated', 'undecided', 'check_fails', 'not_reached', 'quick'].includes(v.state)
   const sel = 'rounded border border-white/30 bg-[#222] px-1.5 py-1 text-[11px] text-white'
   return (
     <div className="flex h-full flex-col bg-bg text-text">
       <header className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4 text-[12px]" style={{ background: 'var(--band-gradient)' }}>
-        <span className="text-muted">Projects /</span><span className="font-semibold">Example campus</span>
+        <span className="text-muted">Projects /</span><span className="font-semibold">Example campus</span><span className="text-muted">· {site.label}</span>
         <span className="hidden rounded-control border border-border-2 bg-bg px-2 py-0.5 text-[11px] text-muted sm:inline">Prototype · every figure is invented</span>
         <div role="group" aria-label="Mode" className="ml-auto flex overflow-hidden rounded-control border border-border-2 bg-bg">
           {(['guided', 'expert'] as const).map(m => <button key={m} type="button" aria-pressed={v.mode === m} onClick={() => set({ mode: m })}
@@ -73,10 +76,10 @@ function App() {
             {TABS[v.mode].map(t => <button key={t} type="button" role="tab" aria-selected={t === 'Integrated design'} onClick={() => t !== 'Integrated design' && setNote(`${t} is as it is today; not part of this prototype.`)}
               className={`whitespace-nowrap border-b-2 px-3 py-2 ${t === 'Integrated design' ? 'border-accent font-semibold text-text' : 'border-transparent text-muted'}`}>{t}</button>)}
           </div>}
-          {v.screen === 'result' && <ResultPage key={`${v.state}${v.version}${v.mode}`} {...v} goal={goal} go={go} setState={state => set({ state })} say={setNote} />}
-          {v.screen === 'goal' && <GoalPage {...v} goal={goal} saved={saved} setGoal={g => { setGoalRaw(g); setSaved(false) }} go={go} say={setNote}
+          {v.screen === 'result' && <ResultPage key={`${site.id}${v.state}${v.version}${v.mode}`} {...v} site={site} goal={goal} go={go} setState={state => set({ state })} say={setNote} />}
+          {v.screen === 'goal' && <GoalPage key={site.id} {...v} site={site} goal={goal} saved={saved} setGoal={g => { setGoals(o => ({ ...o, [site.id]: g })); setSaved(false) }} go={go} say={setNote}
             save={() => { setSaved(true); if (hasResult) { set({ state: 'stale' }); setNote('Goal saved. The last result is now out of date.') } }} />}
-          {v.screen === 'run' && <RunPage {...v} goal={goal} go={go} start={k => set({ screen: 'result', state: k === 'quick' ? 'quick' : 'running' })} />}
+          {v.screen === 'run' && <RunPage {...v} site={site} goal={goal} go={go} start={k => set({ screen: 'result', state: k === 'quick' ? 'quick' : 'running' })} />}
         </main>
       </div>
       <div role="status" className="pointer-events-none fixed inset-x-0 bottom-16 z-20 flex justify-center">{note && <span className="rounded-control border border-border-2 bg-bg px-3 py-2 text-[12px] shadow-lg">{note}</span>}</div>
@@ -87,7 +90,7 @@ function App() {
           <select aria-label="Result state" className={sel} value={v.state} onChange={e => set({ screen: 'result', state: e.target.value as RunState })}>{states.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
           <button type="button" aria-label="Next state" onClick={() => step(1)}><ChevronRight size={16} /></button>
           <select aria-label="Version" className={sel} value={v.version} onChange={e => set({ version: e.target.value as Version })}><option value="first">First version</option><option value="full">Full version</option></select>
-          <select aria-label="Arrangement" className={sel} value={v.layout} onChange={e => set({ screen: 'result', layout: e.target.value as 'A' | 'B' })}><option value="A">A: in order</option><option value="B">B: curve first</option></select>
+          <select aria-label="Site type" className={sel} value={site.id} onChange={e => set({ site: e.target.value })}>{SITES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
         </div>)}
     </div>
   )
