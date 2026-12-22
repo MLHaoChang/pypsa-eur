@@ -116,6 +116,7 @@ try:
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
+    from gridspine.static.campus_compliance import UNSOLVED
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
@@ -131,7 +132,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = SWITCH_BLOCKS = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = SWITCH_BLOCKS = UNSOLVED = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1159,8 +1160,6 @@ def _unsolved(run: Path) -> dict | None:
     the grid-code table it shows (after the measures, if there are any) names
     one with equipment out; ``older``, the study had such a case and is from
     before its table said so. None when there is nothing to say."""
-    from gridspine.static.campus_compliance import UNSOLVED
-
     def said(name, column="detail"):
         return [d for d in pd.read_csv(run / name)[column].fillna("") if UNSOLVED in d]
 
