@@ -23,8 +23,9 @@ from services.finance.case import (
     TemplateLine,
 )
 from services.finance.engine import run_case
-from services.finance.investment_case_runner import case_rules
+from services.finance.investment_case_runner import assumptions_digest, case_rules
 from services.finance.money_year import in_money_of
+from services.finance.packs.base import load_pack
 from services.finance.tax import DepreciationClass, TaxLayer, sl_half_year
 from services.study_chain import lifecycle_cost as LC
 
@@ -109,6 +110,20 @@ def test_a_missing_rate_gives_no_investment_and_is_never_zero():
     assert op.capex is None and op.reasons["capex"] == ["escalation_missing:capex"]
 
 
+def test_a_later_stage_needs_the_rate_even_when_the_first_payment_does_not():
+    assets = tuple(
+        AssetFinance(a, "Generator", 1000.0, 40.0, carrier="solar")
+        for a in ("pv", "pv2")
+    )
+    dates = {"pv": date(2031, 1, 1), "pv2": date(2035, 1, 1)}
+    degr = {"pv": 0.0, "pv2": 0.0}
+    case = _case(
+        None, close=2031, assets=assets, cod_by_asset=dates, degradation_by_asset=degr
+    )
+    op = run_case(dataclasses.replace(case, asset_cod=dates), layers=LAYER).op
+    assert op.capex is None and op.reasons["capex"] == ["escalation_missing:capex"]
+
+
 def test_no_rate_is_needed_when_the_payment_is_in_the_cases_year():
     r = _run(capex=None, close=2031)
     assert r.op.capex[0] == 1000.0 and r.op.reasons["capex"] == []
@@ -144,6 +159,47 @@ def test_a_grant_on_the_cost_reads_the_money_paid_and_a_typed_one_stays():
 
     assert grant(rate=0.1) == pytest.approx(0.1 * PAID)
     assert grant(amount=50.0) == 50.0
+
+
+def test_the_contingency_is_part_of_the_money_a_credit_and_a_grant_read():
+    paid = 1.1 * PAID
+    itc = Incentive(kind="itc", rate=0.3)
+    got = _run(incentives=[itc], contingency_share=0.1).incentives
+    assert got.itc_amount == pytest.approx(0.3 * paid)
+
+    def refused(amount):
+        inc = Incentive(
+            kind="grant", amount=amount, grant_tax_treatment="reduces_basis"
+        )
+        r = _run(incentives=[inc], contingency_share=0.1)
+        return any(f.startswith("grant_exceeds_cost") for f in r.incentives.reasons)
+
+    # A grant may cover all that is paid, and no more.
+    assert not refused(paid - 0.01)
+    assert refused(paid + 0.01)
+
+
+def test_a_tax_pack_shares_the_money_paid_by_cost():
+    """Wind 900 and a battery 100: nine tenths and one tenth of the depreciation base."""
+    pack = load_pack("eu_de", as_of=date(2029, 1, 1))
+    assets = (
+        AssetFinance("w", "Generator", 900.0, 40.0, carrier="onwind"),
+        AssetFinance("b", "StorageUnit", 100.0, 20.0, carrier="battery"),
+    )
+    over = {
+        "cod_by_asset": {"w": date(2031, 1, 1), "b": date(2031, 1, 1)},
+        "degradation_by_asset": {"pv": 0.0, "w": 0.0, "b": 0.0},
+        "tax_pack_id": "eu_de",
+        "hebesatz_pct": 400.0,
+        "depreciation_class_by_asset": {"w": "sl_10", "b": "sl_5"},
+        "contingency_share": 0.1,
+    }
+    r = run_case(_case(assets=assets, **over), pack)
+    assert r.tax is not None, r.reasons
+    tax = r.tax
+    first = next(iter(tax.depreciation.values()))[2]
+    by_hand = 0.9 * sl_half_year(10)[0] + 0.1 * sl_half_year(5)[0]
+    assert first == pytest.approx(1.1 * PAID * by_hand)
 
 
 def test_debt_by_share_follows_the_money_paid_and_a_typed_loan_stays():
@@ -210,3 +266,5 @@ def test_a_first_and_a_later_stage_pay_the_same_real_price():
 )
 def test_only_a_case_the_rule_can_move_reads_out_of_date(finance, moved):
     assert ("first_investment_money" in case_rules(None, finance)) is moved
+    key = assumptions_digest(finance=finance, commercial=None, dispatch="d", packs={})
+    assert ("case_rules" in key[1]) is moved
