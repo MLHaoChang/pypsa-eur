@@ -3,92 +3,77 @@
 
 # Hand-off: sourced failure data in the templates (OUTAGE-DATA-1 to -3)
 
-Branch `claude/sourced-outage-data`, from master 05ac647b. **No product code has changed yet.** The plan is approved with conditions, so the next step is to build. No PR is open.
+Written 22 December 2026, about 12:53Z. Branch `claude/sourced-outage-data`, base master 05ac647b. **PR 1 is built and pushed. No PR is open.** The earlier plan, with conditions O1 to O9 in full, is in this file at commit 968a46a4.
 
-## Gatekeeper's update, 22 December 12:11Z: build
+## What PR 1 contains
 
-This replaces O3 and O4 below and settles the first three points under "Found, not yet settled".
+- `services/adequacy/bop.py`: rows `power_transformer_above_10mva` (1/65, 1178.5 h, 192 h with a spare), `mv_cable_per_km`, `mv_cable_termination`; `bop_component(spare_on_site=)`, `series_rate_and_repair()`, `cable_feeder(length_km)`. `step_up_transformer` says its 336 h is assumed, no source.
+- `project_templates/eh_templates.py`: the data centres' transformer and the microgrids' feeder call those functions. `outage_ledger()` is added in `template_meta()`, so it covers shipped and entered years. `grid_import` (and `grid_export` in the hybrid plant) marked "assumed, no source" in seven templates and `eh_site.py`; values unchanged.
+- `flow_service.py`, `study_chain/data_gaps.py`: outage rates show three significant figures. The stored value and the acknowledgement keep all digits.
+- Sidecars and `templateParity.generated.json` regenerated. Release note `doc/release-notes.d/claude-sourced-outage-data.md`. Issues 02 (O2 and the guard at `eh_study.py:628`) and 03 (grid supply rows lost on entered years); issue 01 updated (O9).
 
-- **O3:** the feeder's breaker is **not** counted. The ledger row says "breaker not counted; each would add about 0.30 h/yr" (library row `mv_switchgear`).
-- **O4:** the ledger row gives the hours per km (1.93 h/yr, plus 0.02 for the terminations) and the length at which the 3 h goal is missed, about 1.5 km.
-- `grid_import` and `grid_export` marked "assumed, no source": agreed in every template that has them, so those ledgers may change. Test that no result moves.
-- New text of `step_up_transformer`: agreed, values unchanged.
-- Feeder length: no length field in this PR. The user edits the outage rate and repair time; the row gives the calculation so another length can be worked out by hand. A real length input is a separate PR. The coordinator has this as an owner question; check for an answer.
-- New ledger rows on both paths of `template_meta()`, both tested. The missing `grid_supply` rows are a separate small issue, first shown by a run.
+## Reviews
 
-## Decided by the owner (relayed by the coordinator, 22 December)
-
-1. `site_transformer` (data centre, single and staged): above 10 MVA, repaired, no spare. 1/65 failures a year, 1178.5 h, 18.09 h/yr.
-2. `hospital_feeder` (microgrid, single and staged): 1 km buried cable plus two terminations. 1/49.4 a year per km at 95.5 h, and 1/3300 a year per termination at 25.0 h. Together 0.020849 a year, 93.45 h, 1.95 h/yr. The 1 km is shown as assumed and editable.
-3. `grid_import` (0.002, 12 h): published data in its own PR right after this one. Until then it is marked "assumed, no source" in all seven templates that have it and in the site form.
-4. The library's `step_up_transformer`: 336 h is an assumption that reads like a published value; label it so. Values unchanged.
-
-## Source
-
-M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993), https://pure.tue.nl/ws/files/4315803/9312415.pdf. I opened it; the gatekeeper opened it too and confirmed the figures.
-
-- Table 3 p. 7 (1979 IEEE survey), above 10 MVA: 65 years (range 35 to 400), repair 1178.5 h, replace with a spare 192 h. The times are estimates for work around the clock.
-- Table 42 p. 94 (Gold Book 1991): cable. Table 46 p. 99 (1972 survey): termination, in duct or conduit below ground.
-- Cross-check, Table 2 p. 7 (1972 survey), transformers above 15 kV: 77 years, 1076 h of actual downtime.
-
-IEEE Std 493 and the survey papers were **not** opened. Write "as reported in Bollen 1993".
-
-## Plan, approved by GK A2 (9), session_01G7qCukdbN2Nh6x9EkoRnRp
-
-1. `services/adequacy/bop.py`: new `BOP_LIBRARY` rows for a transformer above 10 MVA, an MV cable per km and an MV cable termination.
-2. The transformer row holds both times, repair and replace with a spare. `bop_component` gets an argument for a spare on site; default no spare. A row without a replacement time refuses a spare by name. One test each.
-3. A small function for parts in series: rate = sum of rates, repair = sum(rate x repair) / sum of rates. Then the existing `unavailability()`.
-4. The templates call these functions; no copied numbers.
-5. Ledger rows for rate and repair time, built like `grid_supply_outage_ledger()`.
-6. Tests first, seen to fail.
-
-Conditions, shortened from the gatekeeper's message:
-
-- **O1** Staged data centre: test that the drawn feeder part agrees with 8760 x u when nothing stands behind the feeder. Publish before and after with the most draws the study allows, with ranges. The trial figure 34.8 is not for publishing.
-- **O2** Stores start every modelled week full, even during an outage (`mc._simulate_blocks`). Measure the effect on the staged data centre and name it in the ledger row. No engine change; write an issue that also covers the guard at `eh_study.py:628`, which compares with the weighted year.
-- **O3** Feeder breaker (`mv_switchgear`, 0.30 h/yr each): count it, unless `with_balance_of_plant` already has the same breaker. In that case don't count it twice, and name it in the ledger as missing from the certificate, with its 0.30.
-- **O4** The feeder's ledger row says at which length the goal is missed: about 1.5 km without a breaker, 1.4 with one, 1.2 with two. Put this into the owner's question about the length too.
-- **O5** The transformer row shows the survey range, about 33.5 to 2.9 h/yr, and says that 1178.5 h is an estimate.
-- **O6** Release note: existing projects keep the old values, and where to change them.
-- **O7** Before and after for certificate, failure ranking, block diagram and cost search on the four templates. The other five templates stay byte-equal.
-- **O8** New pins as strict as the old. Control test with 0.01 and 8 h stays a fail. Check text that quotes 43.8 or 87.6.
-- **O9** The issue file also lists `eh_site.py`: feeders at 0.005, and the note "43.8 x beta". The feeders are in it; the note is not yet.
-
-Also approved: correct the docstring at `eh_templates.py:19` ("every MTTR here (≤ 72 h)").
-
-## Found, not yet settled
-
-- **O3, from reading the code:** `with_balance_of_plant` puts one `mv_switchgear` block for the source bus in series with the whole site. It has no breaker of the feeder's own. Whether that is "the same breaker" is the gatekeeper's call; ask before choosing.
-- **O7 against owner decision 3:** marking `grid_import` changes the ledger, and so the shipped `eh_template.json`, of the other templates that have it. Their networks can stay equal, their metadata cannot. The gatekeeper answered before it could have weighed this. Ask.
-- **Feeder length as an input:** nothing reads a Link's `length` (`asset_schema/not_offered.py:74`). I proposed a ledger row with the rate per km, with the user editing the outage rate and repair time. The gatekeeper has not answered this, and the coordinator does not know yet that the length itself would not be an input. The owner asked for "editable".
-- **Editing link in the assumptions table:** `outage_rate_value` is in `_UNVERIFIED_FIELDS` (`study_chain/data_gaps.py`), so its row offers no link to the field.
-- **Entered planning years:** `template_meta()` seems not to add the two `grid_supply` rows back for the data centres on that path. From reading only, not run. Add the new rows on both paths and test both.
-- **Integrated design P0** needs the new transformer row's final name.
-
-## Trial runs (master 05ac647b, recommended pack, goal 3 h/yr)
-
-2,000 draws single, 1,000 staged. For orientation only; see O1.
-
-| Template | Before | After |
+| Who | Session | State |
 |---|---|---|
-| Data centre | 62.7, fail | 37.1, fail |
-| Data centre, staged | 61.5, fail | 34.8, fail |
-| Microgrid, single and staged | 87.6, fail | 1.95, pass |
+| GK A2 (11) | session_01G7qCunw3AE2GpG72JCmPyv | plan GO stands; asked at 12:50Z for a ruling, no answer yet; no code OK |
+| UX (65) | session_01G7qCukLJYrwDZjpwcxh5Px | GO on the six labels and the notes ("assumed, no source" stays); wants two crops in the PR; told about the digits change; no OK on a head yet |
+| Second pass (14) | session_01G7qCukauPd98ULVQMoALzN | wants the PR number and full head sha when the PR is open |
+| P0 (4) | session_01G7qCuiwEwoPLv4B5QqkfBN | has the row's name; tell it if review changes the name |
+| Merge lead (6) | session_01G7qCukWLJoRyh4nHLDzqTs | gets `ready for batch <full sha>` |
 
-Feeder at 0.5 km: 0.98, pass. At 2 km: 3.88, fail. Library transformer row with 168 h, 336 h and 672 h: 1.0, 2.1 and 4.2 h/yr for the transformer alone; the planning lead asked for half and double in the PR.
+**Open question to the gatekeeper.** `test_energy_hub_templates.py::test_template_is_feasible_tagged_and_mttr_safe` allowed no repair time above 168 h. It now keeps that limit for every generator and link and names one exception: `site_transformer` in the two data centres, exactly 1178.5 h.
 
-Scripts, run from the repo root with `/root/.venv-pypsa-gui/bin/python`: `trial_lole.py`, `trial_sensitivity.py`.
+## Test state
 
-The planning lead also asked for the shortfall of all load and of critical load apart. Not measured yet.
+- Passed on 894aea8c's code: `test_energy_hub_critical_feeder.py` (with the O1 test, 40,000 draws, and the 0.01 / 8 h control that still fails), `test_adequacy_bop.py`, `test_adequacy_rbd.py`, `test_adequacy_ram.py`, `test_study_chain_availability.py`: 261 tests.
+- Passed after the digits change: only the five new tests for it.
+- **Not seen to pass:** all of `test_template_outage_data.py` in one run on the final code; `test_energy_hub_templates.py` after its edit; `affected-tests.py` (about 100 files; started, not finished).
+- **Not run:** `prepush.sh`, `mutants.py` on `bop.py`, `mp-code-review`, any frontend test.
 
-## Files that carry the values
+## Before and after, recommended pack, 2,000 draws (the most allowed)
 
-- `project_templates/eh_templates.py:733` and `:1772`; the staged templates inherit them.
-- `project_templates/*/eh_template.json`: written by `write_sidecars`, called from `_build.py`. `network.nc` is ignored by git.
-- `frontend/src/test/fixtures/templateParity.generated.json`: written by `backend/smoke/template_parity_fixture.py`.
-- `tests/test_energy_hub_critical_feeder.py:637-685`: the pins on the shipped templates. Most other 43.8 and 87.6 in the tests belong to made-up networks.
-- `services/adequacy/critical_feeders.py:8-10`: docstring with 0.01 and 87.6 for the microgrid template.
+Before is 05ac647b, after is commit b0fa2cd2, which has the final values. Ranges are the study's own interval. EUE is per study horizon, 18 years in the staged templates.
 
-## Next PR: the grid connection
+| Template | LOLE before (h/yr) | LOLE after (h/yr) | EUE before / after (MWh) | Diagram availability before / after |
+|---|---|---|---|---|
+| Data centre | 62.71 (56.47 to 68.95), fail | 37.06 (30.80 to 43.32), fail | 1711.4 / 785.2 | 0.994487 / 0.997423 |
+| Data centre, staged | 50.46 (37.74 to 63.18), fail | 27.46 (17.12 to 37.80), fail | 21609 / 9031 | 0.994487 / 0.997423 |
+| Microgrid | 87.60, fail | 1.948, pass | 131.4 / 2.92 | 0.989492 / 0.999315 |
+| Microgrid, staged | 87.60, fail | 1.948, pass | 2693.7 / 59.9 | 0.989492 / 0.999315 |
+| Hydrogen hub | 1.408 (0.311 to 2.505) | the same | 20.13 / the same | 0 / 0 |
+| Hydrogen hub, staged | 0.225 (0.030 to 0.419) | not finished | 26.54 / - | refused: two source buses |
+| Ammonia | 0.343 (0.176 to 0.511) | not finished | 44.41 / - | 0 / 0 |
+| Concentrator | not finished | not finished | - | 0 / 0 |
+| Hybrid plant | no certificate: the grid cannot be separated | not finished | - | refused: no critical bus |
 
-One lead: IEEE survey of utility supplies to industrial plants, single circuit, 1.956 failures a year at 1.32 h (Gold Book 1997), 1.78 a year in the 2007 edition. Seen only in search results, not opened. Such a figure may include failures of the upstream grid, which the data centres already carry in `grid_supply`; avoid counting them twice. `grid_export` in the hybrid plant has the same unsourced figure.
+Failure ranking (criticality, EUR per year; the expected unserved energy per year in brackets, MWh):
+
+| Template | Link | Before | After |
+|---|---|---|---|
+| Data centre | site_transformer | 236,660 (1577.7), first | 97,762 (651.7), second |
+| Data centre | grid_import | 122,014 (813.4), second | the same, first |
+| Data centre, staged | site_transformer | 188,202 (1254.7), first | 77,744 (518.3), second |
+| Data centre, staged | grid_import | 96,883 (645.9), second | the same, first |
+| Microgrid | hospital_feeder | 8,761 (58.4) | 195 (1.30) |
+| Microgrid, staged | hospital_feeder | 22,025 (146.8) | 490 (3.27) |
+
+The cost curve (stage `frontier`, five shortfall targets) is identical before and after in the five templates that finished. The opt-in `front` stage was not run; O7 says "cost search", so check with the gatekeeper which one is meant.
+
+O2: see issue 02. The shipped staged result does not move; a battery large enough to carry the IT load would read 0.71 ± 0.12 h/yr too low.
+
+Scripts, run from the repo root: `measure.py <backend dir> <out.json> <template> <draws> <stages csv or rbd>` with stages `apply_pack,ens_solve,frontier,mc_certify,fmea_top,assemble`; `show.py <dir of json>`; `o2.py <seed>`. A study takes 20 to 100 s; ammonia and the concentrator take many minutes with several running at once.
+
+## Next, PR 1
+
+1. Finish the missing before and after runs and the tests above.
+2. `mutants.py`, `mp-code-review`, `prepush.sh`. Get the gatekeeper's ruling.
+3. The planning lead (5), session_01G7qCukqg8wM8dZ9Wzxkox9, also asked for `step_up_transformer` at half and double the repair time (trial: 1.0, 2.1 and 4.2 h/yr for the transformer alone), and for the shortfall of all load and of critical load apart, which is not measured.
+4. Two crops for UX: the "to check" list and the assumptions table (`scripts/coord/shots.sh`).
+5. Open the PR with every figure above, then tell GK A2, UX and second pass.
+
+## Then
+
+- **PR 2, OUTAGE-DATA-3:** published data for the grid connection in all seven templates and the site form. It now ranks first in both data centres. Constants: `GRID_CONNECTION_FOR`, `GRID_CONNECTION_MTTR_H`; `eh_ipp.py` still has its own literals. Lead, seen only in search results: IEEE survey of utility supplies, single circuit, 1.956 failures a year at 1.32 h (Gold Book 1997). Avoid counting upstream grid failures twice with `grid_supply`.
+- **PR 3:** a real length field for the hospital feeder that recalculates its rate, because the owner was told the 1 km is editable. `cable_feeder(length_km)` and `hospital_feeder_outage(length_km)` take the length. UX (65) waits for the design before any code.
+- **After that:** `.scratch/integrated-design/issues/30` on `claude/reliability-network-spec`.
