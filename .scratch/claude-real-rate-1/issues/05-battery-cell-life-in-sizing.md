@@ -50,3 +50,21 @@ With E the cells in MWh, T the MWh discharged a year, c the cell price and r the
 - W is shown as its own cost line wherever the objective is broken down; the cost rows add up to the objective.
 
 Tests first: hub and hybrid plant fail today (implied life 25 against 10 and 7); a hand case of one battery with a known T and E; W is 0 when the stated life binds; no double charge; W per investment period; objective equals the sum of the rows; the sizing loop charges the same as the plain solve; a network without priced cells has an unchanged objective and model.
+
+## GK A2 (14) on the plan, 22 December: GO for the method, eleven conditions (read at `cc46f6cb`)
+
+GK finance (3) judges the cost side. Answers: (a) all four paths and every solve that is compared with one of them; (b) T = sum of `objective` weight x discharge / dispatch efficiency (as `finance_case._cycling`), not the generator weights; (c) no depth layers in the first version, with condition 5.
+
+1. List every solve path here with "has W" or why not: full, sizing loop, reliability investment, myopic (planning and operation), rolling horizon, operational gap, island study, island survival, outage sweeps, frontier, front and levers. Two solves whose costs are subtracted treat W the same. A path without W says so in the user's result.
+2. W follows the horizon scaling of `capital_cost`, the objective scale and the period weights. Test: 168 h against the same week repeated to 8,760 h gives the same yearly W and battery.
+3. W uses the cells' share of `capital_cost` with the same c and r. One typed figure, or cells without a price: no W, and the result names the battery.
+4. Curve and replacement rule are read where the finance step reads them. `replacement_rule` "fixed": no W.
+5. After the solve, count cycles by depth and show per battery the wear charged, the wear by the curve and both lives. Charge more than 10 % above the curve's: say the battery may be too small for this reason.
+6. The finance life is whole years, so the sizing charges more even without a depth error: 7.4 % for 9.13 against 10 years, 12.4 % for 6.1 against 7. Name it here and in the text; report a difference of lives only beyond one year.
+7. Add a tangent at the stated life (1/25): without it the error is 0.9 % at 24.5 years. Below 3 years the lines stay under the true cost: name the battery if its solved life is shorter.
+8. W is not cash: never in the finance case, the bill or a payback. List every reader of `objective` with what it does with W. Test: the NPV of an unchanged dispatch is the same with and without W.
+9. Prices at the battery's bus contain wear: say so where prices are explained.
+10. Networks without priced cells: model and objective byte-identical.
+11. Before and after for all nine templates (battery size, objective, W, both lives, NPV), to the owner through the coordinator as a choice before the merge.
+
+Own PR after PR A, reviewed by GK A2 (14).

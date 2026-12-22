@@ -354,7 +354,7 @@ describe('InvestmentCaseView', () => {
     act(() => useUIStore.setState({ uiMode: 'expert' }))
     fireEvent.click(screen.getByRole('button', { name: 'Inflation rate >' }))
     expect(useUIStore.getState()).toMatchObject({ uiMode: 'expert', activeSlidePanel: 'economics', economicsTabRequest: 'finance' })
-    expect(useUIStore.getState().flowReturn?.label).toBe('Investment case')
+    expect(useUIStore.getState().flowReturn).toMatchObject({ label: 'Investment case', resultsBack: { tab: 'investment', section: 'case' } })
     cleanup()
     gates({ inflation: null }, { inflation: 0.02, lp_inflation_rate: null })
     await screen.findByTestId('ic-report')

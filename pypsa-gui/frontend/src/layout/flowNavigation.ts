@@ -351,26 +351,33 @@ export function openVollField(from?: string): void {
   }, false, from)
 }
 
-/** The finance inputs (section 7) from the investment case, without a mode flip; Back returns there. */
+/** A jump out of the investment case: Back shows the case again, not the first Results tab. */
+function withReturnToInvestmentCase(jump: () => void): void {
+  withReturn(null, jump, false, 'Investment case')
+  const o = useUIStore.getState().flowReturn
+  if (o) useUIStore.setState({ flowReturn: { ...o, resultsBack: { tab: 'investment', section: 'case' } } })
+}
+
+/** The finance inputs (section 7) from the investment case, without a mode flip. */
 export function openFinanceInputs(): void {
   const guided = useUIStore.getState().uiMode === 'guided'
-  withReturn(null, () => (guided ? openSectionInGuided : openSectionInExpert)('commercial'), false, 'Investment case')
+  withReturnToInvestmentCase(() => (guided ? openSectionInGuided : openSectionInExpert)('commercial'))
 }
 
 /** The Rates form's inflation field (`data-field`). */
 export const INFLATION_FIELD = 'inflation_rate'
 
 /** Show the inflation rate the sizing uses: section 7's Finance block, at the field. Never flips the
- *  mode; Back returns to the investment case. */
+ *  mode. */
 export function openInflationRate(): void {
-  withReturn(null, () => {
+  withReturnToInvestmentCase(() => {
     if (useUIStore.getState().uiMode === 'guided') openSectionInGuided('commercial')
     else {
       openSectionInExpert('commercial')
       useUIStore.getState().requestEconomicsTab('finance')
     }
     focusWhenShown(INFLATION_FIELD)
-  }, false, 'Investment case')
+  })
 }
 
 /** Show the site type select (W3b-R): Guided's Site card (section 3), or the
