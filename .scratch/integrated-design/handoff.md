@@ -43,6 +43,15 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Next
 
+**Came in after the hand-off, only noted, not worked in:**
+
+- **OUTAGE-DATA-4 (owner):** the grid connection is one 110 kV breaker plus one transformer without a spare, 18.4 h/yr. This is the value for point 3 below; change it in the examples, the spec's Open list and the simplifications.
+- **Battery life (GK finance):** the sizing takes 25 years of cell life, the finance step 7 to 12. A baseline with a battery moves again when that is corrected. In issue 15 as a condition.
+- **Fuel store:** agreed with GK A2 (14): bad end until it is drawn. Open: whether master's own certificate leaves it out as a fault of today; then it gets an issue of its own. Not checked.
+- **UX (68), session_01G7qCujqkKtcD8jjoJiBoJm,** gave the words for VALIDATED-1: issue 13, last section. Two questions: may an effect sized in hours only stand beside "Validated" when the goal is in energy or outages (GK A2 (12)'s condition a says it is no size there; ask GK A2 (15) what follows), and can the app model a full year today (issue 32; until that is known no "next step" on the page).
+- Switches (5) session_01G7qCuin8GtGXhoRscd86Hg.
+
+
 1. **"Fields fixed" for P0's records (#3098)** comes from GK A2 (15), id from the coordinator, after P0 (6) has built the four asks of issuecomment-7954778136. Not reviewed by a planning lead since @fc8bf6b284ab: read what changed since then on the next head (`Evaluated.batteries`, `Index.battery_matters`, `Index.sized`, `Result.not_modelled`, `TimeBasis.same_all_year`, range of the lifetime cost). Then tell the coordinator: the microgrid slice (17) has its fields; it still waits for 09 and the island load flow.
 2. **After REAL-RATE-1 merges** (PR A, session in "Who"): run `repro/example_h2.py` again, and every staged baseline.
 3. **After OUTAGE-DATA-3 merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again; every data-centre figure changes. #3101 (transformer, hospital feeder) comes first and changes nothing in the spec, which uses its values already. The failure data builder tells when each is on master.

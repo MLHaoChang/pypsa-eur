@@ -52,3 +52,19 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 - Beside the answer one muted line, only when that set is cheaper: "Without the project's rule “<rule in plain words>”, € <amount> would reach the goal: <units>.", then a link to where the rule is set. Never "proposed", no second headline.
 - The rule in the words of its field.
 - Only sets that break the rule reach the goal: the answer reads "Not reached", and that line shows the way out.
+
+## UX (68): words for VALIDATED-1, 22 December
+
+One shared constant for page, report and export. Order under the word: what is assumed, what was added to the range, the fixed list of #3098.
+
+**a. Assumed,** visible without a click: the chip "Assumed", then the inputs by kind, in this order: failure rates and repair times, prices, lengths and ratings, load, weather, limits, goal. Kinds without one are left out. Up to five names each, then "and N more"; "Show all" opens the rest; report and export name all. Assumed means that the source is assumed or a library value; a default the user keeps stays assumed. From the source field, never from a text. None: "No input is assumed."
+
+**b. Known size:** heading "Added to the upper end of the range", for a share delivered "Taken off the lower end of the range"; never "bad end" on screen.
+- A row per effect: name, amount, source, for example "Breaker that fails to open (19 branches) · 0.015 h/yr · Assumed, library value".
+- Last row "Upper end with these effects · 0.92 h/yr", one digit more than the headline, which already contains them.
+- The goal is judged on the unrounded value; as many digits as it takes to tell 3.004 from 3.
+- Sized in hours only: in the other views the line "Size known for hours only: <effect>", never 0.
+
+**c. New reason for "Not validated":** "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real shortfall can be higher or lower." Several weeks: "covers 4 weeks and repeats them". A share: "so the real delivery can be higher or lower". Only when the check finds something that changes over the year. A next step only if the app can take it.
+
+**Pictures** with the PR: "Validated" with a, b and the fixed list, Guided and Expert, one dark; "Not validated" with c; the same part of the report.
