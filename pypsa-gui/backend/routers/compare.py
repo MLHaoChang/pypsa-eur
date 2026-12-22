@@ -765,8 +765,8 @@ def post_intent_comparison(
 ) -> dict:
     """Start the comparison as a background job on the project's own saved network (AS-10)."""
     from services.adequacy.bess_stage4_inputs import sources_sha256, stage4_inputs
-    from services.adequacy.sizing_loop_runner import (SizingInputs, SizingLoopRefusal, _check_inputs, project_inputs,
-                                                      refusals, run_sizing)
+    from services.adequacy.sizing_loop_runner import (SizingInputs, SizingLoopRefusal, TransformerSizesRefusal, _check_inputs,
+                                                      project_inputs, refusals, run_sizing)
     from services.compare import intent_jobs
     from services.compare.intent_table import compare_intents
     from services.design_intent import grid_code_warnings
@@ -815,7 +815,7 @@ def post_intent_comparison(
             raise HTTPException(422, " ".join(refusals(config)))
         for spec in body.intents:
             grid_code_warnings(spec, profile)
-    except intent_inputs.IntentInputsRefusal as exc:
+    except (intent_inputs.IntentInputsRefusal, TransformerSizesRefusal) as exc:
         raise HTTPException(422, str(exc))           # opens with the field's label (review-ux.md)
     except (SizingLoopRefusal, TypeError, ValueError, KeyError, AttributeError) as exc:
         raise HTTPException(422, f"The comparison cannot run: {exc}")

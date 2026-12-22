@@ -585,6 +585,31 @@ def test_a_link_with_no_maximum_capacity_is_refused_by_name_through_post(
     )
 
 
+def test_transformer_sizes_outside_the_links_limits_are_refused_in_the_sentence_the_form_links(
+    client, hub
+):
+    """The form's "Transformer sizes" link reads the opening words, so the route puts nothing before them."""
+    import pypsa
+
+    name, project_dir = hub
+    nc = next(project_dir.rglob("network.nc"))
+    n = pypsa.Network(str(nc))
+    n.links.loc["grid_import", ["p_nom_extendable", "p_nom", "p_nom_max"]] = [
+        True,
+        0.0,
+        60.0,
+    ]
+    n.export_to_netcdf(str(nc))
+    _island_off(client)
+    body = _body(_defaults(client, name), "BC")
+    body["inputs"]["transformer_library_mva"] = [80.0]
+    r = client.post(URL.format(name), json=body)
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith(
+        "None of the transformer sizes (80 MVA) fits the capacity limits of the link “grid_import” (0 to 60 MW)."
+    )
+
+
 def test_a_backup_intent_is_refused_only_without_a_reserve_and_keeps_the_projects_floors(
     monkeypatch,
 ):

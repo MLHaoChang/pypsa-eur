@@ -282,6 +282,11 @@ class SizingLoopRefusal(ValueError):
     """The network or inputs cannot carry the sizing loop."""
 
 
+class TransformerSizesRefusal(SizingLoopRefusal):
+    """No entered transformer size fits the link. Its text is a whole sentence for the user: the comparison route
+    shows it as it is, and the form's link to the field reads its opening words."""
+
+
 @dataclasses.dataclass
 class SizingInputs:
     """What the loop needs beyond the network. `envelope` is a `dynamic_envelope` result (its `phases` and `max`).
@@ -414,7 +419,7 @@ def _check_inputs(n, inp: SizingInputs) -> None:
     if sized and not _allowed_sizes(n, inp):
         lo, hi = _size_limits(n, inp.link)
         limits = f"{lo:g} to {hi:g} MW" if math.isfinite(hi) else f"{lo:g} MW or more"
-        raise SizingLoopRefusal(
+        raise TransformerSizesRefusal(
             f"None of the transformer sizes ({', '.join(f'{s:g}' for s in sorted(inp.transformer_library_mva))} MVA) "
             f"fits the capacity limits of the link “{inp.link}” ({limits}). Enter a size within the limits, or change "
             "the link's limits.")

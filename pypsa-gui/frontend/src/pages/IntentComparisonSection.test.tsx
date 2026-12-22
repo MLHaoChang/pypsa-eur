@@ -243,6 +243,8 @@ describe('IntentComparisonSection', () => {
     expect(refusalField('Point of connection: transformer rating (MVA): enter it')).toEqual(
       { label: 'Transformer rating (MVA)', testId: 'intent-pq-s_n_mva' })
     expect(refusalField('Point of connection: every value must be a number')?.testId).toBe('intent-pq-x_pu')
+    expect(refusalField('None of the transformer sizes (40, 63 MVA) fits the capacity limits of the link “poc” (80 to 125 MW).')).toEqual(
+      { label: 'Transformer sizes', testId: 'intent-in-library' })
     expect(refusalField('Island limits in the optimisation: on for this project')).toBeNull()
   })
 
