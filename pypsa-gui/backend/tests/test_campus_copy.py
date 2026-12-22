@@ -123,7 +123,7 @@ def test_nothing_is_copied_while_a_joint_optimisation_runs(tmp_path, monkeypatch
     assert _tree(b) == {}
 
 
-@pytest.mark.parametrize("step", ["copytree", "place", "staging folder", "remove"])
+@pytest.mark.parametrize("step", ["copytree", "place", "staging folder"])
 def test_a_copy_that_fails_part_way_leaves_nothing_of_either_study(
     tmp_path, monkeypatch, step
 ):
@@ -148,18 +148,6 @@ def test_a_copy_that_fails_part_way_leaves_nothing_of_either_study(
             return real_mkdir(self, *args, **kw)
 
         monkeypatch.setattr(CC.Path, "mkdir", fail)
-    elif step == "remove":
-        real_remove, tried = CC._remove, []
-
-        def fail(path):
-            if (
-                path.name == "run" and not tried
-            ):  # the first try only; the others are removed all the same
-                tried.append(path)
-                raise OSError("in use")
-            real_remove(path)
-
-        monkeypatch.setattr(CC, "_remove", fail)
     else:
         real_replace = CC.os.replace
 
@@ -342,21 +330,46 @@ def test_a_project_saved_over_leaves_no_run_to_be_put_back(tmp_path, source):
     assert _tree(b) == {}
 
 
-def test_an_old_run_that_cannot_be_removed_is_reported(tmp_path, monkeypatch):
+@pytest.mark.parametrize("stuck", ["campus_input.yaml", "run", "run_milp", "run.bak"])
+@pytest.mark.parametrize("source", ["none", "no study", "a study", "failing"])
+def test_an_old_study_that_cannot_be_moved_stays_whole(
+    tmp_path, monkeypatch, stuck, source
+):
+    """Half of it would count: a run without its campus file reads current."""
     a, b = tmp_path / "a", tmp_path / "b"
-    _write(a, {"campus_input.yaml": "new"})
-    _write(b, FILES)
-    real = CC._remove
+    old = {**FILES, "run.bak/campus_investment.csv": "older"}
+    _write(
+        a,
+        {}
+        if source == "no study"
+        else {"campus_input.yaml": "new", "run/x.csv": "new"},
+    )
+    _write(b, old)
+    real = os.replace
 
-    def locked(path):
-        if path.name == "run":
+    def locked(src, dst):
+        if src == b / "campus_electrical" / stuck or (
+            source == "failing" and ".new-" in str(src)
+        ):
             raise OSError("in use")
-        real(path)
+        real(src, dst)
 
-    monkeypatch.setattr(CC, "_remove", locked)
-    with pytest.raises(CC.GridStudyNotCopied):
-        CC.copy_grid_study(a, b, op=PC.SAVE_AS)
-    assert all(k.startswith("run/") for k in _tree(b))  # what could be removed is gone
+    monkeypatch.setattr(CC.os, "replace", locked)
+    with pytest.raises(CC.GridStudyNotCopied) as exc:
+        CC.copy_grid_study(None if source == "none" else a, b, op=PC.SAVE_AS)
+    assert exc.value.kept and str(exc.value) == CC.NOT_COPIED_OLD_KEPT
+    assert _tree(b) == old
+    _no_leftovers(b)
+
+
+def test_a_run_folder_that_is_a_link_is_removed_as_a_link(tmp_path):
+    b, c = tmp_path / "b", tmp_path / "c"
+    _write(b, {"campus_input.yaml": "own"})
+    _write(c, FILES)
+    (b / "campus_electrical/run").symlink_to(c / "campus_electrical/run")
+    CC.clear_grid_study(b, op=PC.SAVE_AS)
+    assert _tree(b) == {} and _tree(c) == FILES
+    assert not (b / "campus_electrical/run").is_symlink()
 
 
 def test_a_linked_campus_folder_is_not_followed_and_the_user_is_told(tmp_path):
@@ -598,6 +611,34 @@ def test_a_network_of_no_project_saved_over_one_takes_its_grid_study_out(
     else:
         assert "grid_study_warning" not in _save(client, studied)
         assert _tree(project_storage_dir(studied)) == kept
+
+
+def test_a_kept_old_study_reads_out_of_date_beside_the_new_network(
+    client, studied, project_storage_dir, project_row, monkeypatch
+):
+    root = project_storage_dir(studied)
+    d = root / "campus_electrical"
+    text = ce.yaml.safe_dump({"campus": {}}, sort_keys=False)
+    manifest = {
+        "campus_sha256": ce.hashlib.sha256(text.encode()).hexdigest(),
+        "network_path": str(root / "network.nc"),
+        "network_sha256": ce._sha256_file(root / "network.nc"),
+    }
+    (d / "run/campus_manifest.json").write_text(json.dumps(manifest))
+    assert ce._stale(project_row(studied), d) is False
+    _ok(client.post("/api/network/reset"))
+    _ok(client.post("/api/network/buses", json={"name": "other"}))
+    real = os.replace
+
+    def locked(src, dst):
+        if src == d / "run":
+            raise OSError("in use")
+        real(src, dst)
+
+    with monkeypatch.context() as m:
+        m.setattr(CC.os, "replace", locked)
+        assert _save(client, studied)["grid_study_warning"] == CC.NOT_REMOVED
+    assert ce._stale(project_row(studied), d) is True
 
 
 @pytest.mark.parametrize("why", ["busy", "failed"])

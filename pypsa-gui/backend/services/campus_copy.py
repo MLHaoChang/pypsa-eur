@@ -44,38 +44,35 @@ NOT_REMOVED = (
     "The grid study of the project saved over is still there: it is running, or its files could not be removed. "
     "Draft the campus file and run the grid study again before you use its results."
 )
+NOT_COPIED_OLD_KEPT = f"The grid study was not copied. {NOT_REMOVED}"
 #: The status of a hand-off the original has files of, and the copy does not.
 BUNDLES_LEFT = "The hand-off files stay with the project this one was copied from. Run the grid study again to write them here."
 _BUNDLES = {"psse": "psse_status.json", "powerfactory": "powerfactory_status.json"}
 
 
 class GridStudyNotCopied(RuntimeError):
-    """`str(exc)` is a sentence for the user. The destination holds no grid study, or its own when that one is
-    running. `busy`: one of the two was in use."""
+    """`str(exc)` is a sentence for the user. The destination holds no grid study, or with `kept` its own, whole:
+    that one reads out of date beside another network. `busy`: a study was in use."""
 
-    def __init__(self, *, busy: bool = False) -> None:
-        super().__init__(BUSY if busy else FAILED)
-        self.busy = busy
+    def __init__(self, *, busy: bool = False, kept: bool = False) -> None:
+        super().__init__(NOT_COPIED_OLD_KEPT if kept else BUSY if busy else FAILED)
+        self.busy, self.kept = busy, kept
 
 
 @contextmanager
-def _idle(*campus_dirs: Path):
-    """Hold every folder's run lock, or raise at once when a run or a joint optimisation has one."""
+def _idle(d: Path, *, kept: bool = False):
+    """Hold the folder's run lock, or raise at once when a run or a joint optimisation has it."""
     from services import campus_electrical_service as ce
 
-    held = []
+    lock = ce._lock(d / "run")
+    if not lock.acquire(blocking=False):
+        raise GridStudyNotCopied(busy=True, kept=kept)
     try:
-        for d in sorted(set(campus_dirs)):
-            lock = ce._lock(d / "run")
-            if not lock.acquire(blocking=False):
-                raise GridStudyNotCopied(busy=True)
-            held.append(lock)
-            if ce._record_running(ce._MILP_JOBS.get(str(d))):
-                raise GridStudyNotCopied(busy=True)
+        if ce._record_running(ce._MILP_JOBS.get(str(d))):
+            raise GridStudyNotCopied(busy=True, kept=kept)
         yield
     finally:
-        for lock in held:
-            lock.release()
+        lock.release()
 
 
 def _carried(op: str) -> list[tuple[PC.Entry, PurePosixPath]]:
@@ -208,26 +205,24 @@ def _bind(src: Path, dst: Path, staged: Path) -> None:
             (staged / "run" / name).write_text(json.dumps(status))
 
 
-def _remove(path: Path) -> None:
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
-    else:
-        path.unlink(missing_ok=True)
-
-
-def _clear(d: Path, op: str) -> None:
-    """Take the carried files out of ``d``, and a run's backup, which the next grid run would put back. One that
-    cannot be removed does not keep the others: the first failure is raised at the end."""
+def _take_out(d: Path, aside: Path, op: str) -> None:
+    """Move the carried files of ``d`` into ``aside``, and a run's backup, which the next grid run would put back.
+    All or none: when one cannot be moved, the others go back and the error is raised. A run without its campus
+    file reads current (`campus_electrical_service._stale`), so half a study must not stay."""
     from services import campus_electrical_service as ce
 
-    failed: list[OSError] = []
-    for rel in (*(rel for _, rel in _carried(op)), ce._RUN_BACKUP):
-        try:
-            _remove(d / rel)
-        except OSError as exc:
-            failed.append(exc)
-    if failed:
-        raise failed[0]
+    moved: list[PurePosixPath] = []
+    try:
+        for rel in (*(rel for _, rel in _carried(op)), PurePosixPath(ce._RUN_BACKUP)):
+            if not os.path.lexists(d / rel):
+                continue
+            (aside / rel).parent.mkdir(parents=True, exist_ok=True)
+            os.replace(d / rel, aside / rel)
+            moved.append(rel)
+    except OSError:
+        for rel in reversed(moved):
+            os.replace(aside / rel, d / rel)
+        raise
 
 
 def _place(staged: Path, d: Path, op: str) -> None:
@@ -244,8 +239,8 @@ def clear_grid_study(dst: Path, *, op: str) -> None:
 
 def copy_grid_study(src: Path | None, dst: Path, *, op: str, source=None) -> None:
     """Make `dst`'s grid study a copy of `src`'s, for `op` (SAVE_AS or FORK). A source without one, or no source,
-    leaves `dst` without one. Raises `GridStudyNotCopied`, with nothing of either study left in `dst`, except that
-    a study running in `dst` is left alone. The network and the island settings must be in `dst` already.
+    leaves `dst` without one. Raises `GridStudyNotCopied`, with nothing of either study left in `dst`; only when its
+    own is running, or cannot be moved, that one stays whole (`kept`). The network and the island settings must be in `dst` already.
 
     `source` is the project row of `src`: with it, the record that applied converter settings wait for a solve is
     read once first, which drops it when the solve has been made (`campus_island_tuning.applied_record`)."""
@@ -260,8 +255,11 @@ def copy_grid_study(src: Path | None, dst: Path, *, op: str, source=None) -> Non
         or (has and s.resolve() == d.resolve())
     ):
         return
-    staged = dst / f".{SUBDIR}.new-{os.getpid()}-{time.time_ns()}"
-    with _idle(d):
+    stamp = f"{os.getpid()}-{time.time_ns()}"
+    staged, old, undone = (
+        dst / f".{SUBDIR}.{part}-{stamp}" for part in ("new", "old", "undone")
+    )
+    with _idle(d, kept=True):
         try:
             if has:
                 staged.mkdir()
@@ -275,17 +273,20 @@ def copy_grid_study(src: Path | None, dst: Path, *, op: str, source=None) -> Non
                     _stage(s, staged, op)
                     _bind(Path(src), dst, staged)
                     _keep_island_time(Path(src), dst)
-            _clear(d, op)
+            _take_out(d, old, op)
             if has:
                 _place(staged, d, op)
         except Exception as exc:  # the caller tells the user; the reason is logged
+            if not isinstance(exc, GridStudyNotCopied):
+                logger.exception("grid study not copied: %s to %s", src, dst)
             try:
-                _clear(d, op)
+                _take_out(d, undone, op)
             except OSError:
                 logger.exception("grid study not removed from %s", dst)
+                raise GridStudyNotCopied(kept=True) from exc
             if isinstance(exc, GridStudyNotCopied):
                 raise
-            logger.exception("grid study not copied: %s to %s", src, dst)
             raise GridStudyNotCopied() from exc
         finally:
-            shutil.rmtree(staged, ignore_errors=True)
+            for left in (staged, old, undone):
+                shutil.rmtree(left, ignore_errors=True)
