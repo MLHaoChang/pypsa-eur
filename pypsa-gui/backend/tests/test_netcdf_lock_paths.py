@@ -29,6 +29,15 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 REPO = BACKEND.parents[1]
 
 
+@pytest.fixture(autouse=True, scope="module")
+def reentrant():
+    """The nested reads below would hang on a plain Lock: fail at once instead."""
+    lock = PyPSAService.get_netcdf_io_lock()
+    with lock:
+        assert lock.acquire(timeout=1), "the netCDF lock is not re-entrant"
+        lock.release()
+
+
 # ── the paths that crashed ──────────────────────────────────────────────────
 
 
@@ -168,7 +177,12 @@ def test_a_grid_study_names_the_file_it_read_not_one_saved_since(tmp_path, monke
         saves.append(_save_while(path, new))
         return n
 
+    def hashed(p, _real=ys._sha256):
+        saves[0].join(timeout=0.3)  # the save goes first, if the lock is free
+        return _real(p)
+
     monkeypatch.setattr(ys, "load_solved_network", read)
+    monkeypatch.setattr(ys, "_sha256", hashed)
     table = pd.DataFrame({"hour": [0]})
     monkeypatch.setattr(ys, "tables_from_network", lambda *a: (table, table, "solved"))
     source = ys.dispatch_from_network(path, tmp_path / "out")[-1]
@@ -230,9 +244,6 @@ def test_the_holder_reads_again_while_another_thread_waits(tmp_path):
     thread = threading.Thread(target=other, daemon=True)
     with lock:
         hub_network().export_to_netcdf(path)
-        # A plain Lock would hang the holder here: fail instead.
-        assert lock.acquire(timeout=1)
-        lock.release()
         load_solved_network(path)
         thread.start()
         assert not read.wait(0.5)

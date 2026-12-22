@@ -215,15 +215,17 @@ def test_the_cutout_is_read_and_closed_under_the_lock_with_the_same_result(
         return real_open(*args, **kwargs)
 
     def convert(*args, **kwargs):
-        seen.append(("convert", lock._is_owned(), _open_files(path)))
-        return real_convert(*args, **kwargs)
+        out = real_convert(*args, **kwargs)
+        # xarray opens a closed file again for a lazy read: look afterwards.
+        seen.append(("converted", lock._is_owned(), _open_files(path)))
+        return out
 
     params = _wind_params(path) if technology == "wind" else _pv_params(path)
     with monkeypatch.context() as patch:
         patch.setattr(xr, "open_dataset", opened)
         patch.setattr(atlite.Cutout, method, convert)
         res = _gen(POINTS, technology, params)
-    assert seen == [("open", True), ("convert", False, [])]
+    assert seen == [("open", True), ("converted", False, [])]
 
     whole = atlite.Cutout(path=str(path))
     if technology == "wind":
