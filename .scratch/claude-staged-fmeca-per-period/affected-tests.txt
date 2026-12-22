@@ -81,3 +81,6 @@ tests/test_dc_layout_readers.py  PASS  31p 0f  31s
 tests/test_dc_backup.py  PASS  84p 0f  188s
 tests/test_dc_study_chain_read_tools.py  PASS  51p 0f  42s
 tests/test_dispatch_digest_roundtrip.py  PASS  38p 0f  46s
+tests/test_dc_load_update.py  PASS  55p 0f  263s
+tests/test_e1_planning_staged_dc.py  PASS  52p 0f  134s
+tests/test_e1_set_growth_placeholders.py  PASS  16p 0f  60s
