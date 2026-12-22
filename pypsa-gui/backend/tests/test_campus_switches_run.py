@@ -68,6 +68,7 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
     state = ce.get_state(hub)   # not run again yet: outdated, and nothing of a closed study or a purchase counts
     assert state["stale"] and state["owner_assets_count"] == 0 and state["owner_assets_not_calculated"]
     assert all(state["results"][part]["error"] == NOT_CALCULATED for part in ce.CLOSED_PARTS)
+    assert before["harmonic_filter"]["state"] != "error" and state["results"]["harmonic_filter"]["state"] == "error"
     assert state["results"]["investment"] is None and state["results"]["compliance_invested"] is None
     assert ce.get_investment(hub)["reason"] == NOT_CALCULATED
     assert owner_assets_flags(hub) == ("campus_study_purchases_not_calculated",)
@@ -119,6 +120,13 @@ def test_the_grid_readiness_takes_no_pass_from_before_the_switches(hub):
     said = [r for r in after.values() if NOT_CALCULATED in r["note"]]
     assert not [r["note"] for r in said if "could not run" in r["note"]]
     assert len(said) >= 4 and {r["verdict"] for r in said} == {"unknown"}, closed
+
+
+def test_a_contingency_list_is_refused_with_switches(hub):
+    ce.save_campus(hub, with_a_coupler(hub))
+    with pytest.raises(HTTPException, match="Contingency lists do not support a campus with switches yet") as e:
+        ce.put_contingency_list(hub, b"CONTINGENCY A\nOPEN BRANCH FROM BUS 1 TO BUS 2 CKT 1\nEND\nEND\n", "tso.con", None)
+    assert e.value.status_code == 422
 
 
 @pytest.mark.parametrize("text, yes", [
