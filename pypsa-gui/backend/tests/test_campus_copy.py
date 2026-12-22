@@ -279,6 +279,40 @@ def test_the_copied_run_names_its_own_projects_file(tmp_path, ran_on, name):
     assert got == {"network_path": str(b / name), "network_sha256": "0" * 64}
 
 
+@pytest.mark.parametrize("folder", ["psse", "powerfactory"])
+@pytest.mark.parametrize(
+    "files, status, copied",
+    [
+        (True, '{"bundles": 1, "plant": "x"}', {"skipped": CC.BUNDLES_LEFT}),
+        (False, '{"skipped": "no island critical hours in this run"}', None),
+        (
+            False,
+            '{"error": "the export failed", "plant": "x"}',
+            {"error": "the export failed"},
+        ),
+        (False, "not json", {}),
+        (False, "[]", {}),
+        (False, "", {}),
+    ],
+)
+def test_hand_off_files_are_said_to_stay_behind_only_when_there_were_some(
+    tmp_path, folder, files, status, copied
+):
+    a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    run = {"run/campus_manifest.json": "{}", f"run/{folder}_status.json": status}
+    if files:
+        run[f"run/{folder}/DC_p2030_h1/case.txt"] = "x"
+    _write(a, run)
+    _write(b, {})
+    _write(c, {})
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    CC.copy_grid_study(b, c, op=PC.SAVE_AS)  # a copy of the copy says the same
+    want = json.loads(status) if copied is None else copied
+    for root in (b, c):
+        got = root / "campus_electrical/run" / f"{folder}_status.json"
+        assert (json.loads(got.read_text()) if got.is_file() else {}) == want
+
+
 @pytest.mark.parametrize("missing", ["a", "b"])
 def test_a_run_without_its_network_file_is_copied_as_out_of_date(tmp_path, missing):
     from services.adequacy.island_config import SIDECAR_NAME
@@ -400,10 +434,7 @@ def test_the_copied_run_is_current_only_when_it_was_and_the_network_is_the_same(
         ce.cs.CAMPUS_MANIFEST: ce._sha256_file(d / "run/campus_manifest.json"),
         "campus.yaml": "x",
     }
-    for name in ("psse_status.json", "powerfactory_status.json"):
-        assert json.loads((d / "run" / name).read_text()) == {
-            "skipped": CC.BUNDLES_LEFT
-        }
+    assert not (d / "run" / "psse_status.json").exists()
 
     # A joint optimisation made from another run stays out of date; one of another network keeps its record.
     (a / "campus_electrical/run_milp/campus_manifest.json").write_text(own)
@@ -782,9 +813,10 @@ def test_a_copy_counts_the_same_equipment_and_knows_when_it_is_out_of_date(
             # What was written for PSS/E and PowerFactory stays behind; the copy offers none and says so.
             for kind in ("psse", "powerfactory"):
                 packs = _ok(client.get(f"/api/campus-electrical/{copy}/{kind}"))
-                assert packs["bundles"] == [] and packs["skipped"] == CC.BUNDLES_LEFT, (
-                    copy
-                )
+                had = _ok(client.get(f"{api}/{kind}"))
+                left = CC.BUNDLES_LEFT if had["bundles"] else had["skipped"]
+                assert left and packs["bundles"] == [], copy
+                assert (packs["skipped"], packs["error"]) == (left, had["error"]), copy
             # The kept report is current, and the case made again in the copy has the same cash flows.
             open_(copy)
             assert (

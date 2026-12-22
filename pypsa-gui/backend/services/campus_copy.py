@@ -33,17 +33,20 @@ NETWORK_FILE = "network.nc"
 RUN_DIRS = ("run", "run_milp")
 
 BUSY = (
-    "The grid study was not copied: a grid study is running or being copied. Copy the project again when it has finished, "
-    "or run the grid study in the copy."
+    "The grid study was not copied, because a grid study is running or being copied. Save the copy again when it "
+    "has finished."
 )
-FAILED = "The grid study was not copied: its files could not be written. Run the grid study in the copy."
+FAILED = (
+    "The grid study was not copied: its files could not be written. Save the copy again. If that fails too, draft "
+    "the campus file in the copy and run the grid study there."
+)
 NOT_REMOVED = (
     "The grid study of the project saved over is still there: it is running, or its files could not be removed. "
-    "Draft the grid model and run the grid study again before you use its results."
+    "Draft the campus file and run the grid study again before you use its results."
 )
-#: In place of the bundle status files, which name folders the copy does not hold.
+#: The status of a hand-off the original has files of, and the copy does not.
 BUNDLES_LEFT = "The hand-off files stay with the project this one was copied from. Run the grid study again to write them here."
-_BUNDLE_STATUS = ("psse_status.json", "powerfactory_status.json")
+_BUNDLES = {"psse": "psse_status.json", "powerfactory": "powerfactory_status.json"}
 
 
 class GridStudyNotCopied(RuntimeError):
@@ -149,6 +152,22 @@ def _keep_island_time(src: Path, dst: Path) -> None:
         os.utime(b, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
+def _bundle_status(run: Path, folder: str, name: str) -> dict:
+    """The copy's status of one kind of hand-off files: they stayed behind when ``run`` has any, else why the
+    run wrote none, in its own words."""
+    from services import campus_electrical_service as ce
+
+    if ce._psse_bundle_dirs(run / folder):
+        return {"skipped": BUNDLES_LEFT}
+    try:
+        status = json.loads((run / name).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(status, dict):
+        return {}
+    return {k: status[k] for k in ("skipped", "error") if status.get(k)}
+
+
 def _bind(src: Path, dst: Path, staged: Path) -> None:
     """Point the copied run at the destination's network file (see the module docstring)."""
     from services import campus_electrical_service as ce
@@ -183,8 +202,10 @@ def _bind(src: Path, dst: Path, staged: Path) -> None:
         if basis.get("inputs", {}).get(ce.cs.CAMPUS_MANIFEST) == was:
             basis["inputs"][ce.cs.CAMPUS_MANIFEST] = ce._sha256_file(manifest)
             _rewrite(basis_file, basis)
-    for name in _BUNDLE_STATUS:
-        (staged / "run" / name).write_text(json.dumps({"skipped": BUNDLES_LEFT}))
+    for folder, name in _BUNDLES.items():
+        status = _bundle_status(src / SUBDIR / "run", folder, name)
+        if status:
+            (staged / "run" / name).write_text(json.dumps(status))
 
 
 def _remove(path: Path) -> None:
