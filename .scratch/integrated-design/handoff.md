@@ -9,7 +9,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 | File | What |
 |---|---|
-| `spec.md`, `issues/01` to `30` | the spec with worked examples and simplifications; one issue per package |
+| `spec.md`, `issues/01` to `31` | the spec with worked examples and simplifications; one issue per package |
 | `packages.md` | the split, for every site type, with order and owner decisions |
 | `state.md` | what exists; wrong figures found |
 | `generic.md` | GENERIC-1: inventory, site facts, G0 to G7 |
@@ -34,6 +34,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 4. **After the grid connection's source (OUTAGE-DATA-3) merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again (arguments in the spec's tables and the files' heads); every data-centre figure changes. The price of transformers above 40 MVA is still missing (issue 06).
 5. **Money year (29):** its builder may report a changed scope from the finance gatekeeper or the owner; change the issue.
 6. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults; site types (2) does it, not urgent.
+8. **Issue 31, new:** a battery that keeps the grid connection within its limit already counts today, in every grid-connected project. GK A2 (10) rules on it; count the affected templates. It may go to the owner.
 7. E7's findings into `state.md` (asked twice, no answer).
 
 ## Packages: ready or waiting
