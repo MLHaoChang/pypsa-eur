@@ -301,7 +301,8 @@ def test_the_driver_takes_current_from_the_runs_i3a_tables(tmp_path):
     run = write_run(tmp_path / "run", campus_spec())
     D.island_frequency_campus(run)
     cuts = D.cuts_campus(run)
-    lp = cuts[cuts["kind"].isin(["inertia", "droop_gain"])]
+    # the campus's UPS is rated below its load: no cut on the island's total fixes that, and its row has no current
+    lp = cuts[cuts["kind"].isin(["inertia", "droop_gain"]) & (cuts["outcome"] != "not_fixable")]
     assert len(lp) and (lp["current"] == 1.0).all()                         # write_run's inertia_mws, k_mw_per_hz
     assert lp["note"].str.contains("against I3a").all()
 
@@ -538,6 +539,19 @@ def test_a_headroom_cut_takes_current_from_i3a_s_unit_rows(monkeypatch):
     cuts = F.propose_cuts(camp, hourly(), st.events, island_hourly=ih, island_unit_hourly=iu)
     r = cuts[cuts["feasible"]].iloc[0]
     assert r["current"] == 5.0 and r["required"] == 6.0 and "no I3a unit rows" not in r["note"]   # GEN1's 5 MW
+
+
+def test_an_event_that_never_settles_is_run_to_its_longest_once_not_at_every_doubling():
+    """``settled_run`` has already taken it to 600 s; 20, 40, ... 320 s would each go there again."""
+    ran = []
+
+    def run(us, t):
+        ran.append(t)
+        t = np.linspace(0.0, F.EVENT_T_MAX, 601)
+        return F.Trace(t, np.sin(t / 50.0), {}, {}, None, 0.0)
+
+    F._settle_run(run, [], 20.0)
+    assert ran == [20.0]
 
 
 def test_settle_run_reports_the_horizon_it_ran_when_it_never_settles():

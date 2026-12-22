@@ -461,6 +461,9 @@ EVENT_T_MAX = 600.0
 EVENT_STEADY_HZ_PER_S = 1e-4
 #: The time step (s) of a run beyond its first horizon.
 EVENT_LONG_DT = 5e-3
+#: Further from f0 than any limit the schema takes (40 to 70 Hz): such an
+#: event has failed, so its run is not made longer.
+RUNAWAY_HZ = 20.0
 
 
 def _settled(trace, units):
@@ -476,10 +479,12 @@ def _settled(trace, units):
 
 def settled_run(units, run, t_end=20.0, dt=1e-3) -> Trace:
     """``run(t_end, dt)``, an event on ``units``, from its first horizon
-    doubled until it has settled (``_settled``), at most ``EVENT_T_MAX``;
+    doubled until it has settled (``_settled``), at most ``EVENT_T_MAX`` and
+    no longer once the frequency has run away (``RUNAWAY_HZ``);
     ``Trace.settled`` False where it still has not."""
     trace = run(t_end, dt)
-    while not (done := _settled(trace, units)) and t_end < EVENT_T_MAX:
+    while (not (done := _settled(trace, units)) and t_end < EVENT_T_MAX
+           and np.max(np.abs(trace.df)) <= RUNAWAY_HZ):
         t_end, dt = min(2.0 * t_end, EVENT_T_MAX), max(dt, EVENT_LONG_DT)
         trace = run(t_end, dt)
     trace.settled = done
@@ -1966,7 +1971,7 @@ def _settle_run(run, units, t_end, tries=5):
         if i:
             t *= 2.0
         trace = run(units, t)
-        if trace.collapse is not None:
+        if trace.collapse is not None or trace.t[-1] >= EVENT_T_MAX - 1e-9:      # ``settled_run`` went to its end
             break
         half = trace.df[int(np.searchsorted(trace.t, 0.5 * trace.t[-1]))]
         if abs(trace.df[-1] - half) <= 0.005 * abs(trace.df[-1]) + 1e-3:
