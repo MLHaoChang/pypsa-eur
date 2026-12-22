@@ -20,14 +20,24 @@ def _results(project):
 def test_the_run_keeps_both_cases_with_the_bought_equipment(hub, monkeypatch):  # noqa: F811
     seen = {}
     real = ce.cs.load_pf_campus
-    monkeypatch.setattr(ce.cs, "load_pf_campus", lambda *a, **kw: seen.update(args=a[1:], **kw) or real(*a, **kw))
+    monkeypatch.setattr(
+        ce.cs,
+        "load_pf_campus",
+        lambda *a, **kw: seen.update(args=a[1:], **kw) or real(*a, **kw),
+    )
     ce.draft(hub)
     ce.run(hub, {**SETTINGS, "invest": True, "k": 2, "pf": 0.96})
     out = _results(hub)
     assert out["equipment"] == "bought" and "error" not in out
-    assert {r["case"] for r in out["rows"]} == {"lower", "unity"} == {r["case"] for r in out["loads"]}
+    assert (
+        {r["case"] for r in out["rows"]}
+        == {"lower", "unity"}
+        == {r["case"] for r in out["loads"]}
+    )
     assert {r["pf"] for r in out["loads"]} == {0.95}
-    assert (seen["k"], seen["args"][2]) == (2, 0.96) and seen["pcc_tap_control"] == "campus"
+    assert (seen["k"], seen["args"][2]) == (2, 0.96) and seen[
+        "pcc_tap_control"
+    ] == "campus"
     assert not ce.get_state(hub)["stale"]
 
 

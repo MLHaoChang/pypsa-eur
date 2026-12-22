@@ -54,7 +54,9 @@ def test_a_draft_writes_the_sites_kind_as_the_templates_and_nothing_else(hub):
     (uid,) = _loads(drafted["units"])
     assert drafted["units"][uid].pop("load_kind") == IT
     assert plain["units"][uid]["pf"] == {"value": 0.95, "source": "assumed"}
-    plain["units"][uid]["pf"]["value"] = 0.98  # the default power factor follows the kind (LOAD-PF-1)
+    plain["units"][uid]["pf"]["value"] = (
+        0.98  # the default power factor follows the kind (LOAD-PF-1)
+    )
     assert (
         drafted == plain
     )  # one key more on the load, every other byte is gridspine's draft
@@ -155,7 +157,9 @@ def test_a_refresh_keeps_the_users_kind_and_states_an_added_loads(hub):
 
 
 def test_no_other_stage_of_the_study_reads_the_kind_or_its_source(island):
-    """GK condition 2: the sources of the file's numbers are read by many stages, the kind's by the PSS/E case only."""
+    """GK condition 2: the sources of the file's numbers are read by many stages, the kind's by the PSS/E case only,
+    and by the checks at another load power factor, whose lower value goes by the kind (LOAD-PF-1)."""
+    by_kind = {ce.cs.LOAD_PF_CSV, ce.cs.LOAD_PF_LOADS_CSV}
 
     def tables(run):
         return {p.name: p.read_bytes() for p in run.glob("*.csv")}
@@ -170,7 +174,10 @@ def test_no_other_stage_of_the_study_reads_the_kind_or_its_source(island):
     ce.save_campus(island, yaml.safe_dump(spec, sort_keys=False))
     assert _file(island).read_text().count("source: template") == 1
     stated = tables(_run(island))
-    assert len(plain) > 5 and stated == plain
+    assert by_kind <= set(plain) and set(stated) == set(plain)
+    others = set(plain) - by_kind
+    assert len(others) > 5
+    assert {n: stated[n] for n in others} == {n: plain[n] for n in others}
     assert b"template" not in stated.get("campus_assumptions.csv", b"")
 
 
