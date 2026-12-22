@@ -33,7 +33,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 4. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults.
 5. E7's findings into `state.md` (asked twice, no answer).
 
-6. **Second pass (13): NOT OK** @cca22eb7, four asks. P4, T5 and the groups are worked in; the battery against an overload is with GK A2 and GK GridSpine (issue 07, condition 11). Then ask it again.
+6. **Second pass (13): NOT OK** @cca22eb7, four asks. P4, T5 and the groups are worked in; the battery against an overload is with the owner (issue 07, condition 11). After the answer: write it in, open the issue for import Links if needed, tell both gatekeepers, ask the second pass again.
 
 ## Packages: ready or waiting
 
