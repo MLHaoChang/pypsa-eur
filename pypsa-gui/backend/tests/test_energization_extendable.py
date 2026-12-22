@@ -171,6 +171,21 @@ def test_the_hours_the_schedule_binds_have_a_shadow_price_on_a_sized_link():
     assert np.allclose(mu[True], mu[False])
 
 
+def test_the_shadow_price_of_a_link_built_in_steps_is_a_fixed_links():
+    """The steps' outputs are summed onto the link when they are merged back, so the price is counted once."""
+    mu = {}
+    for steps in (True, False):
+        n = network(periods=[2030, 2040], p_nom_extendable=steps, p_nom=0.0 if steps else 100.0, lifetime=50.0,
+                    build_year=2030)
+        if steps:
+            n.meta["vintage_bounds"] = {"Link": {LINK: {"2030": {"p_nom_min": 60.0, "p_nom_max": 60.0},
+                                                        "2040": {"p_nom_min": 40.0, "p_nom_max": 40.0}}}}
+        solve(n, multi_investment_periods=True)
+        mu[steps] = n.links_t.mu_upper[LINK].to_numpy()
+    assert np.allclose(np.abs(mu[False]), 30.0 * 365.0 * 10.0)
+    assert np.allclose(mu[True], mu[False])
+
+
 def test_the_island_study_solves_its_copies_with_the_rows():
     from services.solver import island as I
 

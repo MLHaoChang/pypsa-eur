@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from numbers import Real
 
+from services.adequacy.energization import energization_mw, energized_links
 from services.adequacy.metrics import DEFAULT_SHED_THRESHOLD_MW
 from services.period_utils import snapshot_weights
 
@@ -261,7 +262,7 @@ def _lost_load(n, capture, ens_targets, raw_prices, period_objective_weights):
     return findings, missing
 
 
-def _branches(n, source):
+def _branches(n, source, schedule_known=False):
     findings, missing = [], []
     if source != "lopf":
         return [], ["No labelled LOPF results; AC PF apparent power is not covered."]
@@ -339,7 +340,7 @@ def _branches(n, source):
                             f"{name} exceeds its LOPF active-power planning limit; a numerical or solver sanity check, not grid-code compliance.",
                         )
                     )
-    _links(n, findings, missing)
+    _links(n, findings, missing, schedule_known)
     return findings, missing or (
         [] if len(n.lines) + len(n.transformers) + len(n.links) else ["No branches."]
     )
@@ -350,7 +351,7 @@ def _pu(frame, static, attr, name, sns, default):
     return pd.Series(static.get(attr, default), index=sns) if series is None else series
 
 
-def _links(n, findings, missing):
+def _links(n, findings, missing, schedule_known):
     """Link p0 against p_nom(_opt) * p_max_pu(t) forward and p_min_pu(t) in reverse.
 
     Only p0 is limited: p1 carries the efficiency losses. The tolerance is
@@ -358,7 +359,14 @@ def _links(n, findings, missing):
     against a zero bound (p_min_pu = 0, an unbuilt link) is not an overload. A
     committable link's limits scale with its on/off status, so its screen
     widens each limit to include zero.
+
+    A connection schedule (``energization``, MW) lowers the forward limit where
+    it is below that. The p0 of a link built in steps is the sum over them, as
+    the schedule is. ``schedule_known``: whether the schedule is the one the
+    solve used; without that a schedule edited since would read as a solver
+    error, so it is reported as not evaluated.
     """
+    scheduled = set(energized_links(n))
     # Reindex each time-series table once per period, not once per Link.
     frames = {
         period: {
@@ -377,13 +385,34 @@ def _links(n, findings, missing):
             ) < row.get("build_year", 0) + row.get("lifetime", np.inf):
                 missing.append(f"{name}, period {period}: outside build year/lifetime.")
                 continue
+            schedule = None
+            if name in scheduled:
+                if schedule_known:
+                    mw = pd.Series(energization_mw(n, name), index=n.snapshots)
+                    # An hour without a value is not limited by the schedule.
+                    schedule = mw.reindex(sns).clip(lower=0).fillna(np.inf)
+                else:
+                    missing.append(
+                        f"{name}, period {period}: whether its connection schedule changed since the solve is not known."
+                    )
+            frame = frames[period]
+            p0 = frame["p0"].get(name)
             if period is not None and extendable:
                 missing.append(
                     f"{name}, period {period}: effective branch capacity is not covered."
                 )
+                # The schedule alone still limits it, whatever was built by then.
+                if schedule is None:
+                    continue
+                if not _valid(p0):
+                    missing.append(
+                        f"{name}, period {period}: missing finite p0 for its connection schedule."
+                    )
+                    continue
+                _link_overload(
+                    n, name, row, period, p0, None, None, schedule, None, findings
+                )
                 continue
-            frame = frames[period]
-            p0 = frame["p0"].get(name)
             hi = _pu(frame["p_max_pu"], row, "p_max_pu", name, sns, 1.0)
             lo = _pu(frame["p_min_pu"], row, "p_min_pu", name, sns, 0.0)
             if (
@@ -408,49 +437,86 @@ def _links(n, findings, missing):
             upper, lower = hi * rating, lo * rating
             if row.get("committable"):
                 upper, lower = upper.clip(lower=0), lower.clip(upper=0)
-            span = pd.concat([upper.abs(), lower.abs()], axis=1).max(axis=1)
-            relative = REL_TOL * span
-            tolerance = relative.clip(lower=ABS_POWER_TOL_MW)
-            forward, reverse = p0 - upper, lower - p0
-            excess = pd.concat([forward, reverse], axis=1).max(axis=1)
-            if (excess > tolerance).any():
-                at = (excess / tolerance).idxmax()
-                bound, limit = (
-                    ("p_max_pu", upper)
-                    if forward.at[at] >= reverse.at[at]
-                    else ("p_min_pu", lower)
-                )
-                facts = [
-                    _fact(
-                        "LOPF p0",
-                        p0.at[at],
-                        "MW",
-                        component=str(name),
-                        snapshot=str(at[-1] if isinstance(at, tuple) else at),
-                        period=period,
-                        bus0_carrier=str(n.buses.carrier.get(row.get("bus0"), "")),
-                    ),
-                    _fact("p_nom_opt" if extendable else "p_nom", rating, "MW"),
-                    _fact(f"{bound} * rating", limit.at[at], "MW"),
-                    _fact("p0 beyond the limit", excess.at[at], "MW"),
-                    _fact(
-                        "tolerance (relative)"
-                        if relative.at[at] > ABS_POWER_TOL_MW
-                        else "tolerance (absolute)",
-                        tolerance.at[at],
-                        "MW",
-                    ),
-                ]
-                findings.append(
-                    _finding(
-                        "branch_overload",
-                        "error",
-                        facts,
-                        {"absolute_mw": ABS_POWER_TOL_MW, "relative": REL_TOL},
-                        "Link LOPF p0 against p_max_pu * rating forward and p_min_pu * rating in reverse, beyond max(absolute, relative * larger directional limit), in MW of bus0's carrier. p1 (after efficiency) is not limited.",
-                        f"{name} p0 is outside its LOPF {bound} planning limit; a numerical or solver sanity check, not grid-code compliance.",
-                    )
-                )
+            _link_overload(
+                n,
+                name,
+                row,
+                period,
+                p0,
+                upper,
+                lower,
+                schedule,
+                ("p_nom_opt" if extendable else "p_nom", rating),
+                findings,
+            )
+
+
+def _link_overload(
+    n, name, row, period, p0, upper, lower, schedule, rating, findings
+):
+    """The worst hour of one link's p0 in one period beyond the limits given, as
+    a finding. ``upper``, ``lower`` and ``rating`` are None where only the
+    schedule is known (a staged link the solve sizes), ``schedule`` without one."""
+    limits = {
+        "p_max_pu": upper,
+        "p_min_pu": lower,
+        "connection schedule": schedule,
+    }
+    limits = {k: v for k, v in limits.items() if v is not None}
+    beyond = pd.DataFrame(
+        {k: (v - p0 if k == "p_min_pu" else p0 - v) for k, v in limits.items()}
+    )
+    excess = beyond.max(axis=1)
+    # The schedule sets the scale only where nothing else does; inf: no limit.
+    own = [v.abs() for v in (upper, lower) if v is not None] or [schedule]
+    span = pd.concat(own, axis=1).max(axis=1)
+    relative = REL_TOL * span.where(np.isfinite(span), 0.0)
+    tolerance = relative.clip(lower=ABS_POWER_TOL_MW)
+    if not (excess > tolerance).any():
+        return
+    at = (excess / tolerance).idxmax()
+    # On a tie the first: the link's own limit before an equal schedule.
+    bound = beyond.loc[[at]].iloc[0].idxmax()
+    facts = [
+        _fact(
+            "LOPF p0",
+            p0.at[at],
+            "MW",
+            component=str(name),
+            snapshot=str(at[-1] if isinstance(at, tuple) else at),
+            period=period,
+            bus0_carrier=str(n.buses.carrier.get(row.get("bus0"), "")),
+        ),
+        *([] if rating is None else [_fact(*rating, "MW")]),
+        _fact(
+            bound if bound == "connection schedule" else f"{bound} * rating",
+            limits[bound].at[at],
+            "MW",
+        ),
+        _fact("p0 beyond the limit", excess.at[at], "MW"),
+        _fact(
+            "tolerance (relative)"
+            if relative.at[at] > ABS_POWER_TOL_MW
+            else "tolerance (absolute)",
+            tolerance.at[at],
+            "MW",
+        ),
+    ]
+    basis = "Link LOPF p0 against p_max_pu * rating forward and p_min_pu * rating in reverse, beyond max(absolute, relative * larger directional limit), in MW of bus0's carrier. p1 (after efficiency) is not limited."
+    if schedule is not None:
+        basis += (
+            " A connection schedule in MW is the forward limit where it is lower."
+        )
+    findings.append(
+        _finding(
+            "branch_overload",
+            "error",
+            facts,
+            {"absolute_mw": ABS_POWER_TOL_MW, "relative": REL_TOL},
+            basis,
+            f"{name} p0 is outside its LOPF {bound} planning limit; a numerical or solver sanity check, not grid-code compliance.",
+        )
+    )
 
 
 def _curtailment(n):
@@ -643,6 +709,7 @@ def evaluate(
     raw_prices=None,
     period_objective_weights=None,
     source="lopf",
+    schedule_known=False,
 ) -> dict:
     """Return flagged native facts plus explicit per-rule/partial coverage.
 
@@ -650,13 +717,14 @@ def evaluate(
     source. It must come from this solve's adequacy report, never a draft goal.
     Raw prices are UNNORMALISED nodal duals; multi-period objective weights
     must be the solve-time values (restored input weights are insufficient).
+    schedule_known: the connection schedule on the network is the solve's own.
     """
     findings, rules = [], {}
     readers = (
         lambda: _lost_load(
             n, capture, ens_targets, raw_prices, period_objective_weights
         ),
-        lambda: _branches(n, source),
+        lambda: _branches(n, source, schedule_known),
         lambda: _curtailment(n),
         lambda: _storage(n),
         lambda: _bounds(n),

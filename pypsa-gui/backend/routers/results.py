@@ -284,7 +284,8 @@ def get_plausibility(source: Literal['lopf'] = 'lopf'):
             model = getattr(n, '_model', None)
             if model is not None and 'Bus-nodal_balance' in model.constraints:
                 raw = model.constraints['Bus-nodal_balance'].dual.to_pandas()
-        out = evaluate(n, capture=state.get('last_lost_load'), ens_targets=caps, raw_prices=raw, source=result_source)
+        out = evaluate(n, capture=state.get('last_lost_load'), ens_targets=caps, raw_prices=raw, source=result_source,
+                       schedule_known=freshness['inputs_changed_since_solve'] is False)
         return {'status': 'ok', 'scope': 'native_screening', 'source': result_source, **out, **freshness,
                 'scope_note': 'Screening only; loaded/unverified results are not a current verified optimum. See coverage/freshness.'}
     finally:

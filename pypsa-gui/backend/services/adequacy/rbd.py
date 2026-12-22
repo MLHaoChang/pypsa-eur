@@ -511,7 +511,8 @@ class _PeriodView:
     without a copy (a solved network refuses one): the rows in service
     (``activity``'s rule, vintages included), each branch or unit at that
     period's capacity, a connection at no more than its energized MW, and the
-    period's own snapshots. Anything else is ``n``'s own."""
+    period's own snapshots. Anything else is ``n``'s own. ``every_row`` keeps
+    the rows out of service too."""
 
     #: Component frame -> (PyPSA class, capacity attribute, None for a load).
     _FRAMES = {
@@ -523,9 +524,10 @@ class _PeriodView:
         "loads": ("Load", None),
     }
 
-    def __init__(self, n, block: tuple):
+    def __init__(self, n, block: tuple, every_row: bool = False):
         label, start, end = block
         self._n = n
+        self._every_row = every_row
         self.snapshots = n.snapshots[start:end]
         for comp, (cls, attr) in self._FRAMES.items():
             setattr(self, comp, self._in_service(comp, cls, attr, label))
@@ -540,7 +542,7 @@ class _PeriodView:
         if df.empty:
             return df
         keep = active_mask(self._n, comp, label).reindex(df.index).fillna(False)
-        keep = keep.astype(bool)
+        keep = keep.astype(bool) | self._every_row
         staged = isinstance(label, int)
         if attr is None or not (staged or comp == "links"):
             return df[keep]
@@ -744,7 +746,8 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     ``period`` is a label of ``activity.period_blocks`` (an investment period,
     or ``"ALL"`` on a flat axis): the diagram then holds only what is in
     service in it, at its own peak and its connection's energized MW
-    (``_PeriodView``). Without it the diagram holds every asset of the table.
+    (``_PeriodView``). Without it the diagram holds every asset of the table, on
+    a flat axis with the connection at its energized MW as well.
     On a staged network that is a catalogue of names and rates, marked
     ``ALL_PERIODS`` and refused as a figure; ``period_rbds`` gives the
     diagrams a figure is read from.
@@ -760,6 +763,9 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     blocks = {b[0]: b for b in period_blocks(n.snapshots)}
     if period is not None:
         n = _PeriodView(n, blocks[period])
+    elif "ALL" in blocks:
+        # A flat network's whole table is read as a figure too (the FMECA).
+        n = _PeriodView(n, blocks["ALL"], every_row=True)
     critical = critical_buses(n)
     if len(critical) != 1:
         raise ValueError(

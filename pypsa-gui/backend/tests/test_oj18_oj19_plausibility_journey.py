@@ -292,3 +292,51 @@ def test_known_input_changes_refuse_before_reinterpreting_old_dispatch(seeded, c
     res = client.get("/api/results/plausibility")
     assert res.status_code == 409
     assert "out of date" in res.json()["detail"]["message"]
+
+
+def test_a_schedule_edited_after_the_solve_never_reads_as_a_solver_error(
+    client, install_network, session_ctx
+):
+    """E8-12: 30 MW came in on a schedule of 30 MW. Lowered to 10 MW since, the
+    results are refused as out of date; where it is not known whether the inputs
+    changed, the schedule is not evaluated."""
+    import pandas as pd
+    import pypsa
+
+    from services import workflow_tools
+
+    idx = pd.date_range("2030-01-01", periods=2, freq="h")
+    n = pypsa.Network(snapshots=idx)
+    n.add("Bus", ["grid", "site"])
+    n.add("Generator", "market", bus="grid", p_nom=100.0, marginal_cost=60.0)
+    n.add("Generator", "onsite", bus="site", p_nom=100.0, marginal_cost=90.0)
+    n.add("Load", "load", bus="site", p_set=50.0)
+    n.add("Link", "import", bus0="grid", bus1="site", p_nom=40.0, p_max_pu=0.75)
+    assert n.optimize(solver_name="highs") == ("ok", "optimal")
+    n.links["p_max_pu"] = 1.0
+    n.links_t["eh_energization_mw"] = pd.DataFrame({"import": 30.0}, index=idx)
+    install_network(n)
+    assert client.post("/api/projects/scheduled").status_code == 200
+    ctx = session_ctx(client)
+    ctx.solver_state.update(status="completed", condition="optimal")
+
+    def screen():
+        res = client.get("/api/results/plausibility")
+        if res.status_code != 200:
+            return res.status_code, res.json()["detail"]["error_kind"]
+        got = res.json()
+        assert got["findings"] == []
+        return 200, got["coverage"]["rules"]["branch_overload"]["verdict"]
+
+    def lower(mw):
+        ctx.network.links_t["eh_energization_mw"].loc[:, "import"] = mw
+
+    lower(10.0)
+    assert screen() == (200, "not_evaluated")
+    lower(30.0)
+    workflow_tools._record_solve_inputs(
+        ctx.network, ctx.solver_state.get("solver_config")
+    )
+    assert screen() == (200, "passed")
+    lower(10.0)
+    assert screen() == (409, "plausibility_results_unavailable")

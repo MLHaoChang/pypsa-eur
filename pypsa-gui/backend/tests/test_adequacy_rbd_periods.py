@@ -353,18 +353,50 @@ def test_the_all_periods_diagram_is_a_catalogue_never_a_figure():
         X.constraints_out(m, n.generators.index, 0.99, "r1")
 
 
-def test_a_flat_network_leaves_its_schedule_unread():
-    # The gap S1 leaves for its own follow-up: only a period caps the import.
+def _flat_import(schedule=None, **link):
     n = flat()
-    link = n.links.index[n.links.bus1 != "it_bus"][0]
-    (before,) = rbd.period_rbds(n).values()
-    n.links_t["eh_energization_mw"] = pd.DataFrame({link: 1.0}, index=n.snapshots)
-    (after,) = rbd.period_rbds(n).values()
-    caps = [
-        [(c.name, c.capacity_mw) for c in rbd.components(m.root)]
-        for m in (before, after)
-    ]
-    assert link in dict(caps[0]) and caps[0] == caps[1]
+    for col, v in link.items():
+        n.links.loc["grid_import", col] = v
+    if schedule is not None:
+        n.links_t["eh_energization_mw"] = pd.DataFrame(
+            {"grid_import": schedule}, index=n.snapshots
+        )
+    return n
+
+
+@pytest.mark.parametrize(
+    "read", [lambda n: rbd.period_rbds(n)["ALL"], rbd.template_rbd]
+)
+def test_a_flat_import_counts_no_more_than_it_is_energized_for(read):
+    """E8-12: a 1 MW schedule reads as a 1 MW link, in the figure of the mix and
+    in the whole table the FMECA reads."""
+
+    def available(n):
+        return rbd.availability(read(n).root)
+
+    assert available(_flat_import()) == pytest.approx(0.994487, abs=1e-6)
+    small = available(_flat_import(p_nom=1.0))
+    assert small == pytest.approx(0.879769, abs=1e-6)
+    assert available(_flat_import(1.0)) == small
+    # The least hour of the schedule is what is firm; an hour without a value is free.
+    hours = [float("nan"), 1.0] + [40.0] * (len(flat().snapshots) - 2)
+    assert available(_flat_import(hours)) == small
+
+
+def test_a_flat_import_the_solve_sized_above_its_schedule_counts_the_schedule():
+    sized = {"p_nom_extendable": True, "p_nom": 0.0, "p_nom_opt": 40.0}
+    eff = flat().links.at["grid_import", "efficiency"]
+    for schedule, mw in ((None, 40.0), (5.0, 5.0), (60.0, 40.0)):
+        (m,) = rbd.period_rbds(_flat_import(schedule, **sized)).values()
+        assert _import_mw(m) == pytest.approx(mw * eff), schedule
+
+
+def test_the_whole_table_of_a_flat_network_keeps_what_is_out_of_service():
+    # The editors name members from it, with a schedule or without.
+    for n in (flat(), _flat_import(1.0)):
+        n.generators.loc["genset_1", "active"] = False
+        assert "genset_1" in _names(rbd.template_rbd(n))
+        assert "genset_1" not in _names(rbd.period_rbds(n)["ALL"])
 
 
 # ── the RAM exchange ──────────────────────────────────────────────────────

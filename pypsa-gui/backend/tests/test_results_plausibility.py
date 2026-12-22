@@ -362,6 +362,127 @@ def test_multi_period_links_follow_build_year_lifetime_and_extendability(network
     ]
 
 
+def schedule(n, mw, name="DC"):
+    n.links_t["eh_energization_mw"] = pd.DataFrame({name: mw}, index=n.snapshots)
+
+
+@pytest.mark.parametrize(
+    "sized", [{}, {"p_nom": 0.0, "p_nom_extendable": True}], ids=["fixed", "sized"]
+)
+def test_a_link_above_its_connection_schedule_is_a_finding(network, sized):
+    """E8-12: 40 MW on a 30 MW schedule and a 100 MW size."""
+    link(network, [40.0, 20.0], **sized)
+    network.links.loc["DC", "p_nom_opt"] = 100.0
+    schedule(network, [30.0, 30.0])
+    got = evaluate(network, capture=None, schedule_known=True)
+    (f,) = flagged(got, "branch_overload")
+    values = {x["source"]: x["value"] for x in f["facts"]}
+    assert values["LOPF p0"] == 40.0 and values["connection schedule"] == 30.0
+    assert values["p0 beyond the limit"] == pytest.approx(10.0)
+    assert "connection schedule" in f["explanation"] and "schedule in MW" in f["basis"]
+    assert f["facts"][0]["snapshot"] == str(network.snapshots[0])
+
+
+@pytest.mark.parametrize("mw", [[40.0, 200.0], [40.0, float("nan")]])
+def test_flow_within_its_schedule_or_in_an_hour_without_one_passes(network, mw):
+    link(network, [40.0, 100.0])
+    schedule(network, mw)
+    got = evaluate(network, capture=None, schedule_known=True)
+    assert not flagged(got, "branch_overload")
+    assert got["coverage"]["rules"]["branch_overload"]["verdict"] == "passed"
+
+
+def test_the_links_own_limit_is_named_where_it_is_below_the_schedule(network):
+    link(network, [60.0, 0.0], p_max_pu=0.5)
+    schedule(network, [55.0, 55.0])
+    (f,) = flagged(
+        evaluate(network, capture=None, schedule_known=True), "branch_overload"
+    )
+    assert f["facts"][2]["source"] == "p_max_pu * rating"
+    assert f["facts"][2]["value"] == 50.0
+
+
+def test_reverse_flow_is_not_limited_by_the_schedule(network):
+    link(network, [-80.0, 0.0], p_min_pu=-1.0)
+    schedule(network, [30.0, 30.0])
+    assert not flagged(
+        evaluate(network, capture=None, schedule_known=True), "branch_overload"
+    )
+
+
+def test_a_negative_schedule_value_allows_no_import(network):
+    link(network, [0.0, 1.0])
+    schedule(network, [-5.0, -5.0])
+    (f,) = flagged(
+        evaluate(network, capture=None, schedule_known=True), "branch_overload"
+    )
+    assert f["facts"][2]["value"] == 0.0
+
+
+def test_a_schedule_that_may_have_changed_is_not_evaluated(network):
+    """Its flow kept to the schedule of the solve, not to today's: no solver error."""
+    link(network, [40.0, 20.0])
+    schedule(network, [30.0, 30.0])
+    got = evaluate(network, capture=None)
+    assert not flagged(got, "branch_overload")
+    assert got["coverage"]["rules"]["branch_overload"]["verdict"] == "not_evaluated"
+    assert not_evaluated(got, "branch_overload") == [
+        "DC, period None: whether its connection schedule changed since the solve is not known."
+    ]
+    # The link's own limit is still screened.
+    network.links_t.p0.iloc[0, 0] = 120.0
+    (f,) = flagged(evaluate(network, capture=None), "branch_overload")
+    assert f["facts"][2]["source"] == "p_max_pu * rating"
+
+
+@pytest.mark.parametrize(("flow", "found"), [(30.0, False), (40.0, True)])
+def test_a_staged_link_the_solve_sizes_is_held_to_its_schedule(network, flow, found):
+    """The steps of a link are one link after the solve and its p0 is their sum. What was built by a period is not
+    covered; the schedule of that period is."""
+    network.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030, 2040], pd.date_range("2026-01-01", periods=2, freq="h")]
+        )
+    )
+    network.add("Bus", "C")
+    network.add("Link", "Ext", bus0="B", bus1="C", p_nom_extendable=True)
+    network.links.loc["Ext", "p_nom_opt"] = 100.0
+    network.links_t.p0 = pd.DataFrame(
+        {"Ext": [flow, 0.0, 80.0, 80.0]}, index=network.snapshots
+    )
+    schedule(network, [30.0, 30.0, 80.0, float("nan")], "Ext")
+    got = evaluate(network, capture=None, schedule_known=True)
+    assert "Ext, period 2030: effective branch capacity is not covered." in (
+        not_evaluated(got, "branch_overload")
+    )
+    findings = flagged(got, "branch_overload")
+    assert bool(findings) is found
+    if found:
+        (f,) = findings
+        assert f["facts"][0]["period"] == "2030"
+        assert [x["source"] for x in f["facts"]] == [
+            "LOPF p0",
+            "connection schedule",
+            "p0 beyond the limit",
+            "tolerance (relative)",
+        ]
+
+
+def test_a_staged_link_with_a_schedule_and_no_flow_is_not_evaluated(network):
+    network.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030], pd.date_range("2026-01-01", periods=2, freq="h")]
+        )
+    )
+    network.add("Link", "Ext", bus0="B", bus1="B", p_nom_extendable=True)
+    schedule(network, [30.0, 30.0], "Ext")
+    got = evaluate(network, capture=None, schedule_known=True)
+    assert (
+        "Ext, period 2030: missing finite p0 for its connection schedule."
+        in not_evaluated(got, "branch_overload")
+    )
+
+
 @pytest.mark.parametrize("dust", [-1e-10, 1e-9, 1e-3])
 def test_lp_dust_at_or_below_the_shed_threshold_is_evaluated_without_a_finding(
     network, dust

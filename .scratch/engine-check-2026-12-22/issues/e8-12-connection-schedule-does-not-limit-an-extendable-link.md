@@ -52,3 +52,11 @@ The gatekeeper's rulings, GK A2 (10), 22 December 2026 (services diff read in pa
 - `plausibility._links` takes it, parent and steps together. A schedule edited after the solve must not read as a solver error. Killing test: 40 MW on a 30 MW schedule and a 100 MW size is found.
 - `flow_service._import_limits`, `pcs_statcom._check`, `profile_gen._bus_sink_mw`: leave. The body lists every reader with "takes it" or the reason.
 - Own issue, rank A, to file: the diagram ignores `p_max_pu`. Import closed (`p_max_pu` 0) still reads 0.994487; without the link 0.879775. The shipped microgrids give the same figure with and without their closed tie.
+
+Built after the rulings, 22 December 2026:
+
+- RBD: `_PeriodView` takes the schedule on a flat network too, in the mix, the RAM stage and the FMECA alike (gridspine-coherence 25). A 1 MW schedule on the data centre template gives 0.879769, as a 1 MW link does. `template_rbd` without a period keeps the units out of service on a flat network, as before.
+- `load_shape` and `site-import/1` share `load_shape.import_limit`; the tab's basis sentence names the limit that holds in the week shown.
+- `plausibility._links` takes the schedule. The route passes whether the inputs are known to be unchanged since the solve; if that is not known, the schedule reads as not evaluated. A staged link the solve sizes is held to the schedule alone, as its size per period is not covered.
+- The shadow price of a link in steps equals a fixed link's: the row's dual goes on the link alone.
+- The own issue on `p_max_pu` is E8-13.

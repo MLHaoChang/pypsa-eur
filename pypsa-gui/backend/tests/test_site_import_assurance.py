@@ -60,6 +60,13 @@ def tab(n):
     return {"grid_import_energy": row["grid"], "export_energy": row["export"], "peak_grid_import": peak}
 
 
+def flagged_hours(n):
+    """The weighted hours the tab's week view flags."""
+    week = load_shape(n)["week"]
+    assert len(week["index"]) == len(n.snapshots)
+    return n.snapshot_weightings["generators"].iloc[week["flagged"]].sum()
+
+
 def site(baseline, load, local, limit_pu):
     """A site bus behind a 6 MW grid_import meter; the grid buys at 20 and sells at 20."""
     ctx = baseline[0]
@@ -94,6 +101,7 @@ def test_import_and_its_limit_per_snapshot(importing, checked):
     values = {"grid_import_energy": 15, "peak_grid_import": 6, "export_energy": 0, "hours_at_import_limit": 3}
     frames = ask(checked, ctx, values)
     assert answered(checked, frames) == pytest.approx(values)
+    assert flagged_hours(ctx.network) == 3
     expected = tab(ctx.network)
     for metric in ("grid_import_energy", "peak_grid_import", "export_energy"):
         assert values[metric] == pytest.approx(expected[metric], abs=1e-4)
@@ -166,4 +174,5 @@ def test_a_connection_schedule_below_the_capacity_is_the_limit(importing, checke
         values = {"grid_import_energy": 15, "peak_grid_import": 6, "export_energy": 0, "hours_at_import_limit": hours}
         frames = ask(checked, ctx, values)
         assert answered(checked, frames) == pytest.approx(values), schedule
+        assert flagged_hours(ctx.network) == hours, schedule
         assert "or the connection schedule where that is lower" in public_text(frames)

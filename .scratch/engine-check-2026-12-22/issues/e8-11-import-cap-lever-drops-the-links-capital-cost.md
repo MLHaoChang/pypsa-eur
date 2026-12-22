@@ -46,4 +46,4 @@ The gatekeeper on a fixed link under a firm agreement with a connection fee, GK 
 | counted right | 73,840,000 | 65,528,000 | 57,216,000 |
 | extendable, this branch | 73,840,000 | 65,528,000 | 57,216,000 |
 
-Same on both, so its own issue, still to file.
+Same on both, so its own issue: E8-14.
