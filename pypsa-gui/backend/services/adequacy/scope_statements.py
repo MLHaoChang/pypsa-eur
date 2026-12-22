@@ -188,7 +188,8 @@ def _feeders(left_out: list[dict]) -> list[dict]:
         return []
     parts, names = [], []
     for e in left_out[:_LINKS_NAMED]:
-        many = len(e["feeders"]) > 1
+        # Of a group without hours, one may lie behind another.
+        many = len(e["feeders"]) > 1 and e["known"] != "no"
         hours = _HOURS[e["known"]].format(e["h_per_year"])
         parts.append(f"{quoted(e['feeders'])}{' at the same time' * many} ({hours})")
         names += e["feeders"][:_LINKS_NAMED]

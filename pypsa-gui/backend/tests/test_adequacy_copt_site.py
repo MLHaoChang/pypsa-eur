@@ -477,6 +477,10 @@ def test_left_out_feeders_are_named_with_their_hours():
     assert said["names"] == ["t1", "a", "b", "c"]
     (many,) = _feeders([pocket(f"f{i}") for i in range(7)])
     assert "“f4” (hours not known here) and 2 more are not" in many["text"]
+    (group,) = _feeders([pocket("a", "b")])
+    assert group["text"].startswith(
+        "Outages of “a” and “b” (hours not known here) are not counted here, although they"
+    )
     assert _feeders([]) == []
 
 
