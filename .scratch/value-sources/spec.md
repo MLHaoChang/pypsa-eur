@@ -212,7 +212,7 @@ PRs 4 to 7 take their inputs from the engine check's tables and are reordered by
 
 ## Questions for the reviewers
 
-GK GridSpine has answered its six questions; see the conditions below. One is open: an unconfirmed (`extracted`) range of an uploaded code is not widened by an entered value either. Built that way in 1a; GK to confirm.
+GK GridSpine has answered all its questions; see the conditions below.
 
 UX has answered its three questions; see the conditions below.
 
@@ -319,6 +319,22 @@ CONFLICT WITH A UX CONDITION, please bring it to UX (68). UX's line "Narrower th
 ONE EFFECT OF 0.95 THE OWNER SHOULD SEE BEFORE DECIDING. The generic, US and SAGC placeholder profiles limit the exchange to 0.329 × the connection capacity, which is power factor 0.95. A load at exactly 0.95 has a ratio of 0.3287, against 0.203 at 0.98. In an hour in which the loads import close to the connection capacity without on-site generation, the load alone uses the whole range, and the transformers' own reactive demand comes on top. So on these profiles such an hour will exceed the range before measures, and the study will buy compensation. That is a result of two assumptions, not a finding about the site. Show it in the table per template (as is, with measures, Mvar bought and cost), and please pass this point to the coordinator with the 02:00Z question.
 
 The other places with 0.98 (`static/connection.py`, `static/capacity.py`, `drivers/connection.py`) belong to the grid study of a new load, not to the campus. The nine templates do not cover them, so they need their own before and after case, or their own PR.
+
+### GK GridSpine (12), third message, on 1deeb56f (word for word)
+
+EXTRACTED RANGE: confirmed. An entered value replaces the profile's range only when that range is exactly `assumed`. For `code`, `extracted` and any word the reader does not know, the smaller of the two governs, and the row names which one. For `extracted` the row also says that nobody has confirmed the code's range yet, so a pass against it is not a plain pass. Tests: extracted range narrower and wider than the entered value, and an unknown source word.
+
+5. LOAD-PF-1: add the unity case, in the same PR as the new default. Hours per period: the ones already chosen for largest export and largest renewable output, plus the k hours with the lowest consumption. Those added hours serve only this case and do not change the selection. Intact and N-1. Only loads on the assumed default go to 1.0. Read from it: the UPPER side of the campus voltage, and the reactive exchange on the feeding side. Nothing is bought or sized from it. Leading power factors: "not checked".
+
+6. INPUT-ASSUMED-1, with the coordinator's view (calculated by default). Which alternatives belong to which check, for a load power factor that is the assumed default 0.95:
+   - 0.90 (my engineering judgement, not a cited value; mark it assumed): transformer loading, cable loading, switch loading, the LOWER side of the campus voltage, the reactive exchange and power factor on the drawing side, and whether the bought compensation and transformers still do. Same hours and cases as the study.
+   - 1.0: the unity case of point 5, only for the two checks named there.
+   - None: fault levels, switchgear, switch fault current, grid strength. The load's power factor is not in them, so they must not show a line about it.
+   - A load whose power factor was entered stays as entered in every alternative. A site with no load on the default gets no alternative.
+   - Other assumed inputs (grid fault level, X/R, impedances) get alternatives only in the PR that brings their registry entry, each with its own list approved by me. Until then one line under the table says that other values were not calculated.
+   Rules that stay: a full load flow with the same equipment and the reactive dispatch solved again, never an estimate; no solution at the alternative is neither a fail nor "holds"; the stored alternative goes out of date with the run; a failure in the base case stays a failure; "not calculated" never reads like "holds".
+
+THE TWO READERS (`run_actions.contingency`, `_gc03_source`) must be in the same PR as the code that writes `user`; 1a must not merge without them, as you say.
 
 ### UX (68), second message (word for word)
 
