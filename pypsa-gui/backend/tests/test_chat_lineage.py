@@ -54,7 +54,7 @@ def test_save_lineage_uses_explicit_source_name_after_rebind(tmp_projects_dir, m
     Phase 4 walkthrough bug: by the time _save_context calls
     handle_save_lineage(rebind) at its tail, ctx.loaded_project has
     ALREADY been re-bound to the new name. Without an explicit source_name,
-    the helper would resolve src == dst and the move would be a no-op.
+    the helper would resolve src == dst and the copy would be a no-op.
 
     Simulate this exactly: bind ctx to the NEW name (post-rebind state) and
     pass the OLD name explicitly. The lineage should still COPY from the
@@ -123,7 +123,7 @@ def test_save_lineage_rebind_copies_chat_jsonl(tmp_projects_dir, monkeypatch):
 
 
 def test_save_lineage_rebind_overwrites_existing_target(tmp_projects_dir, monkeypatch):
-    """rebind into a target that already has chat.jsonl: target is replaced."""
+    """Rebind into a target that already has chat.jsonl: target is replaced."""
     from routers import projects as projects_router
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
@@ -240,7 +240,7 @@ def test_save_lineage_unbound_ctx_is_noop(tmp_projects_dir, monkeypatch):
     ctx = ProjectContext(network=n, loaded_project=None)
     chat_service.handle_save_lineage(ctx, target_name="B",
                                        mode=chat_service.SAVE_LINEAGE_REBIND)
-    # Nothing should be created or moved.
+    # Nothing should be created or copied.
     assert not (tmp_projects_dir / "B").exists()
 
 

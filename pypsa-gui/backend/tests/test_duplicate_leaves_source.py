@@ -72,7 +72,9 @@ def test_after_a_duplicate_the_next_turn_is_written_to_the_copy(world, client):
 
     copy = _folder(world, "next_turn_copy")
     bound = [
-        c for c in PyPSAService._contexts.values() if c.loaded_project == "next_turn_copy"
+        c
+        for c in PyPSAService._contexts.values()
+        if c.loaded_project == "next_turn_copy"
     ]
     assert bound
     assert chat_service.get_persist_path(bound[0]) == copy / "chat.jsonl"
