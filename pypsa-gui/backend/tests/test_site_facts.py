@@ -136,6 +136,11 @@ def test_a_load_named_as_a_stated_link_is_not_stated():
     assert _kinds(_marker("eh_h2_hub"), n, {"E": _unit("electrolyser")}) == {}
 
 
+def test_a_link_named_as_a_stated_load_is_not_stated():
+    n = _net(links=["it_load"])
+    assert S.load_facts(_marker("eh_datacenter"), n) == ()
+
+
 def test_every_part_of_a_split_load_gets_its_kind_whatever_the_file_says():
     units = {
         "IT1": _unit("it_load", pypsa_share=0.5),

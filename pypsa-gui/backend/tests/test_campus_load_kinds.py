@@ -294,6 +294,15 @@ def test_an_older_case_is_known_by_its_manifest_and_is_never_rewritten(
     assert (f.read_bytes() if f.is_file() else None) == before
 
 
+def test_a_manifest_linked_from_another_bundle_of_the_run_is_not_read(tmp_path):
+    for x in "ab":
+        (tmp_path / x).mkdir()
+    (tmp_path / "a" / "manifest.json").write_text('{"load_models": {}}')
+    (tmp_path / "b" / "manifest.json").symlink_to(tmp_path / "a" / "manifest.json")
+    assert ce._bundle_manifest(tmp_path / "a", tmp_path) == {"load_models": {}}
+    assert ce._bundle_manifest(tmp_path / "b", tmp_path) is None
+
+
 def test_a_manifest_that_is_a_symlink_or_outside_the_run_is_not_read(tmp_path):
     outside = tmp_path / "out" / "manifest.json"
     outside.parent.mkdir()
