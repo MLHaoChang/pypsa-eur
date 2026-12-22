@@ -5,6 +5,39 @@
 
 Conditions and owner decisions: comments of issue 02. Two PRs: 02 first, then 03.
 
+## State (seventh session, 2026-12-22)
+
+Read this first; the older sections are history where they differ. No PR for 02, no OKs. The issue about the cut-off line of the Guided grid tile is 37 (34 to 36 are used by other branches) and has its own PR, #3102.
+
+Done for 02:
+
+- UX's two singular texts (`_no_record`), with tests and shots `block-one-old-value`, `block-one-updated-value`. An element added again stays. UX (67) accepts the texts and checks the two shots on the PR.
+- A condition of GK A2 (12) to K2: a typed kind is refused when the solved hours of the unit fall below -0.001 MW (`_check_tables`, `_TAKES_POWER`), with a test. K1 to K4 are met by reading at 194a3c70. The PR body lists who reads the kind; K5's own mutant must be caught.
+- `prepush.sh` ran at ae4f00ae: only `ruff` failed (two files, formatted in b3f446e8); mapped backend and random order were cut off at 600 s without a failure; the rest passed.
+- Test files: `tests-02.txt`, run on 56cb4fe9. One failure, `test_campus_island_tuning.py::test_the_campus_run_itself_is_unchanged`: its network file is a stand-in that #3081's solve check refuses. #3081's newer head has the fix (3f8b18a8, the `hub` fixture of `test_campus_run_queue.py`), so it comes with the master merge; check it then. The files not in the list are open.
+
+Mutants on `campus_merge.py` (474): shard 0 of 3 had 88 of its 158 done, 18 survived. Nothing done for shards 1 and 2, `campus_follow.py`, `campus_island_cuts.py`, `campus_island_tuning.py`. The driver is in `mutant-driver.md`. Survivors, with what closes them:
+
+- `_same`: the `_MISSING` branch (equivalent: `a == b` gives the same, so the branch can go); `and` to `or` for numbers, dicts and lists, `if False` for lists, `len(a) == len(b) and all(...)` to `or`. One table test of `_same`: number against text, dict against list, list against number, lists of other lengths, list against tuple, numbers in a list that differ by 1e-12.
+- `_untouched`, `if base is None`: a unit that is in the file and the project but not in the record, with another kind in each. It must be refused by name, not crash.
+- `_app_grid`: a typical grid level with source datasheet is not the app's; one whose lowest level differs from the highest is not either (`_same(sk, low)`).
+- `_under_kind`: drop of `_same(target["p_mw"], ...)`: a typed MW with an MVA that fits its power factor.
+- `_app_rating`: `or` to `and` of the two ways to the MVA, and the last `return False`. `_app_trafo`: `return False` for a size that is not standard. `is_typical_tie`: only the tags checked, not the values.
+- `_check_splits`, `if name not in have or ...` to `if False`; `_follow_lists`, `f == "ride_through_storage" and not have` to `not have`; the UPS note, `f == "it_load"` dropped; `_counts_as_closed`, `out["pcc"]["bus"] in _ends(el)` dropped (a tie elsewhere while the connection is normally open). Not looked at yet: test each, or argue it.
+
+To do for 02, in this order:
+
+1. The survivors above, then the other mutants, in several worktrees.
+2. The test files that are missing in `tests-02.txt`, and `test_campus_merge.py` again.
+3. One master merge after #3074, #3075, #3064, #3081 and #3095. Check the `note` line of the cuts loop against #3095's stop reasons. All affected files again, `prepush.sh`, then the PR. Ask GK GridSpine whether a split helps when it is over about 1,500 changed lines without tests and pictures.
+4. Send the PR number to the issue 24 builder, session_01G7qCunskTsBHj8PDsvG9BA (it knows the functions to change for `pypsa_names`), and to the #3074/#3075 session.
+
+Reviewers: GK A2 (12) session_01G7qCunKsZWuLXi6atkwAr8; GK GridSpine (10) session_01G7qCukigTbf5qMiHJFbkrA (the GO for 02, then 03, stands); UX (67) session_01G7qCujmycTjSmrzEcewJDk; second pass (16) session_01G7qCumiRrvodJQyEsPM9MB; Security as in `docs/agents/coordinator.md`.
+
+Shots: the API needs `PYPSAGUI_APP_DATA_DIR=/tmp/shots-02/app`, and `seed.py` needs `services.app_secrets.bootstrap_environment()` called first. The page must run on port 5173 (the API refuses another origin). Each project needs `ce.run(project, {"k": 1, "invest": False})` before its block shows.
+
+03: nothing built. Its code to start from is in the tree of f5c62aaf (`git show f5c62aaf:gridspine/producers/campus_merge.py`: `_merge_block`, `_merge_island`, `_legacy_block`); the rest of the plan is in the next section and under "03".
+
 ## State (sixth session, 2026-12-22)
 
 Read this first; the fifth session's section below is history where the two differ. No PR, no OKs. 02 goes before issue 24 (`claude/one-connection-checks`), whose builder agreed to teach the merge `pypsa_names` (one cable or transformer for several Links, only under `cables` and `transformers`).

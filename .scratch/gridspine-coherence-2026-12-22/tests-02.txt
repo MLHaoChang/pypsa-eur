@@ -1,0 +1,78 @@
+# affected test files run on 56cb4fe9 (before the K2 condition and the two formatted files); 77 of 148 done
+pypsa-gui/backend/tests/test_assurance_contracts.py rc0 31s 73 passed, 4 warnings in 19.32s
+pypsa-gui/backend/tests/test_assurance_returned_shapes.py rc0 20s 12 passed, 4 warnings in 8.24s
+pypsa-gui/backend/tests/test_bundle_campus.py rc0 14s 6 passed, 4 warnings in 4.09s
+pypsa-gui/backend/tests/test_campus_background_harmonics.py rc0 644s 36 passed, 209 warnings in 635.85s (0:10:35)
+pypsa-gui/backend/tests/test_campus_contingency_list.py rc0 341s 50 passed, 295 warnings in 331.59s (0:05:31)
+pypsa-gui/backend/tests/test_campus_draft_lists_all_route.py rc0 16s 3 passed, 16 warnings in 4.78s
+pypsa-gui/backend/tests/test_campus_du_draft.py rc0 80s 38 passed, 4 warnings in 69.52s (0:01:09)
+pypsa-gui/backend/tests/test_campus_electrical_file_digest.py rc0 86s 16 passed, 94 warnings in 75.51s (0:01:15)
+pypsa-gui/backend/tests/test_campus_electrical_ic_source.py rc0 358s 20 passed, 614 warnings in 348.76s (0:05:48)
+pypsa-gui/backend/tests/test_campus_electrical_milp_job.py rc0 456s 26 passed, 881 warnings in 442.66s (0:07:22)
+pypsa-gui/backend/tests/test_campus_electrical_router.py rc0 29s 30 passed, 4 warnings in 16.66s
+pypsa-gui/backend/tests/test_campus_electrical_service.py rc0 1118s 135 passed, 1399 warnings in 1107.03s (0:18:27)
+pypsa-gui/backend/tests/test_campus_electrical_unresolved.py rc0 125s 15 passed, 157 warnings in 114.20s (0:01:54)
+pypsa-gui/backend/tests/test_campus_follow.py rc0 284s 82 passed, 124 warnings in 271.93s (0:04:31)
+pypsa-gui/backend/tests/test_campus_island_cuts.py rc0 42s 41 passed, 4 warnings in 29.73s
+pypsa-gui/backend/tests/test_campus_island_cuts_e2e.py rc0 483s 2 passed, 277 warnings in 469.75s (0:07:49)
+pypsa-gui/backend/tests/test_campus_island_cuts_viewer_role.py rc0 26s 17 passed, 4 warnings in 13.58s
+pypsa-gui/backend/tests/test_campus_island_tuning.py rc1 19s 1 failed, 20 passed, 4 warnings in 9.42s
+pypsa-gui/backend/tests/test_campus_island_tuning_apply.py rc0 270s 38 passed, 95 warnings in 259.22s (0:04:19)
+pypsa-gui/backend/tests/test_campus_island_tuning_card.py rc0 60s 17 passed, 21 warnings in 47.11s
+pypsa-gui/backend/tests/test_campus_judgment.py rc0 698s 40 passed, 1844 warnings in 688.11s (0:11:28)
+pypsa-gui/backend/tests/test_campus_judgment_plant.py rc0 112s 5 passed, 234 warnings in 98.90s (0:01:38)
+pypsa-gui/backend/tests/test_campus_judgment_router.py rc0 17s 8 passed, 4 warnings in 6.52s
+pypsa-gui/backend/tests/test_campus_judgment_units.py rc0 31s 106 passed, 4 warnings in 20.77s
+pypsa-gui/backend/tests/test_campus_rated_mva.py rc0 20s 4 passed, 4 warnings in 9.03s
+pypsa-gui/backend/tests/test_chat_tools_endpoint_map.py rc0 16s 15 passed, 4 warnings in 4.05s
+pypsa-gui/backend/tests/test_chat_tools_lock_gate_parity.py rc0 12s 4 passed, 4 warnings in 1.97s
+pypsa-gui/backend/tests/test_chat_tools_schema_match.py rc0 15s 6 passed, 4 warnings in 2.46s
+pypsa-gui/backend/tests/test_control_strategy_rerun.py rc0 160s 11 passed, 142 warnings in 147.93s (0:02:27)
+pypsa-gui/backend/tests/test_control_strategy_routes.py rc0 21s 8 passed, 4 warnings in 6.53s
+pypsa-gui/backend/tests/test_control_strategy_service.py rc0 186s 97 passed, 81 warnings in 175.00s (0:02:55)
+pypsa-gui/backend/tests/test_dc_cooling_plant.py rc0 210s 166 passed, 226 warnings in 197.88s (0:03:17)
+pypsa-gui/backend/tests/test_dc_cooling_plant_readers.py rc0 39s 25 passed, 24 warnings in 29.01s
+pypsa-gui/backend/tests/test_dc_cooling_plant_route.py rc0 46s 9 passed, 21 warnings in 35.53s
+pypsa-gui/backend/tests/test_dc_cooling_plant_s2c.py rc0 20s 17 passed, 4 warnings in 9.15s
+pypsa-gui/backend/tests/test_dc_cooling_plant_ui_states.py rc0 23s 2 passed, 15 warnings in 13.06s
+pypsa-gui/backend/tests/test_dc_cooling_plant_update.py rc0 224s 39 passed, 246 warnings in 212.48s (0:03:32)
+pypsa-gui/backend/tests/test_dispatch_status_transient.py rc0 12s 5 passed, 4 warnings in 2.58s
+pypsa-gui/backend/tests/test_edit_card_campus.py rc0 50s 26 passed, 4 warnings in 38.14s
+pypsa-gui/backend/tests/test_flow_assumed_connection_rows.py rc0 14s 8 passed, 4 warnings in 2.71s
+pypsa-gui/backend/tests/test_flow_connection_limit.py rc0 32s 34 passed, 4 warnings in 21.06s
+pypsa-gui/backend/tests/test_flow_dispatch_limits.py rc0 20s 11 passed, 4 warnings in 8.60s
+pypsa-gui/backend/tests/test_flow_filing_complete.py rc0 138s 102 passed, 13 warnings in 126.34s (0:02:06)
+pypsa-gui/backend/tests/test_flow_holds.py rc0 81s 93 passed, 4 warnings in 69.14s (0:01:09)
+pypsa-gui/backend/tests/test_flow_money_years.py rc0 18s 5 passed, 4 warnings in 6.94s
+pypsa-gui/backend/tests/test_flow_scope.py rc0 100s 78 passed, 8 warnings in 88.14s (0:01:28)
+pypsa-gui/backend/tests/test_flow_sections_complete.py rc0 53s 218 passed, 4 warnings in 41.30s
+pypsa-gui/backend/tests/test_flow_site_card_parity.py rc0 16s 21 passed, 4 warnings in 4.03s
+pypsa-gui/backend/tests/test_flow_summary_words.py rc0 11s 4 passed, 4 warnings in 1.68s
+pypsa-gui/backend/tests/test_grid_compliance.py rc0 193s 89 passed, 4 warnings in 182.25s (0:03:02)
+pypsa-gui/backend/tests/test_grid_compliance_ssti_source.py rc0 64s 60 passed, 16 warnings in 49.80s
+pypsa-gui/backend/tests/test_grid_readiness.py rc0 198s 201 passed, 6 warnings in 185.89s (0:03:05)
+pypsa-gui/backend/tests/test_grid_readiness_assurance.py rc0 56s 27 passed, 4 warnings in 46.91s
+pypsa-gui/backend/tests/test_grid_readiness_converters.py rc0 77s 37 passed, 4 warnings in 67.35s (0:01:07)
+pypsa-gui/backend/tests/test_grid_readiness_count.py rc0 14s 22 passed, 4 warnings in 4.53s
+pypsa-gui/backend/tests/test_grid_readiness_gc03.py rc0 50s 67 passed, 4 warnings in 40.08s
+pypsa-gui/backend/tests/test_grid_readiness_limits.py rc0 44s 20 passed, 4 warnings in 34.65s
+pypsa-gui/backend/tests/test_grid_readiness_live.py rc0 48s 11 passed, 21 warnings in 36.67s
+pypsa-gui/backend/tests/test_grid_readiness_motor_start.py rc0 21s 17 passed, 4 warnings in 11.29s
+pypsa-gui/backend/tests/test_grid_readiness_off_grid.py rc0 29s 23 passed, 4 warnings in 19.31s
+pypsa-gui/backend/tests/test_grid_readiness_poc_xr.py rc0 37s 20 passed, 4 warnings in 26.46s
+pypsa-gui/backend/tests/test_grid_readiness_rules.py rc0 25s 19 passed, 4 warnings in 14.70s
+pypsa-gui/backend/tests/test_grid_readiness_ssti.py rc0 122s 178 passed, 124 warnings in 113.68s (0:01:53)
+pypsa-gui/backend/tests/test_grid_readiness_subsync_out_of_band.py rc0 12s 2 passed, 4 warnings in 2.64s
+pypsa-gui/backend/tests/test_grid_readiness_tdd.py rc0 26s 14 passed, 4 warnings in 14.92s
+pypsa-gui/backend/tests/test_grid_readiness_unbalance.py rc0 17s 8 passed, 4 warnings in 7.71s
+pypsa-gui/backend/tests/test_grid_readiness_voltage_stability.py rc0 32s 30 passed, 4 warnings in 20.79s
+pypsa-gui/backend/tests/test_gridspine_service.py rc0 32s 84 passed, 347 warnings in 23.87s
+pypsa-gui/backend/tests/test_json_fragments.py rc0 16s 18 passed, 4 warnings in 5.88s
+pypsa-gui/backend/tests/test_openai_tool_selection.py rc0 98s 453 passed, 4 warnings in 86.38s (0:01:26)
+pypsa-gui/backend/tests/test_operational_gap_words.py rc0 12s 2 passed, 4 warnings in 1.46s
+pypsa-gui/backend/tests/test_saved_solve_gates.py rc0 241s 22 passed, 553 warnings in 229.58s (0:03:49)
+tests/gridspine/test_campus_draft_island.py rc0 9s  14 passed in 7.05s 
+tests/gridspine/test_campus_island.py rc0 7s  15 passed, 12 warnings in 5.38s 
+tests/gridspine/test_campus_island_frequency_driver.py rc0 29s  12 passed, 66 warnings in 26.99s 
+tests/gridspine/test_campus_island_ranking.py rc0 12s  21 passed, 40 warnings in 10.58s 
+tests/gridspine/test_campus_merge.py rc0 50s  92 passed in 47.72s 
