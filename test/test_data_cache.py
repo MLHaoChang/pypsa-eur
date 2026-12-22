@@ -136,7 +136,9 @@ def test_nothing_is_saved_when_an_unfinished_path_cannot_be_matched(job, output)
     incomplete = job / ".snakemake/incomplete"
     incomplete.mkdir(parents=True)
     entry = urlsafe_b64encode(output.format(job=job).encode()).decode()
-    path = incomplete.joinpath(*(["@" + entry[:200], entry[200:]] if entry[200:] else [entry]))
+    path = incomplete.joinpath(
+        *(["@" + entry[:200], entry[200:]] if entry[200:] else [entry])
+    )
     path.parent.mkdir(exist_ok=True)
     path.touch()
     assert key(job) == ""
