@@ -486,7 +486,9 @@ def add_runs(b, r: RunsRead) -> None:
     add_study(b, r.study_done, r.study_edited, corrected=r.study_corrected)
 
 
-def add_study(b, done: bool, edited: bool | None, unrecorded: Any = None, corrected: bool = False) -> None:
+def add_study(
+    b, done: bool, edited: bool | None, unrecorded: Any = None, corrected: bool = False
+) -> None:
     """`results:study` -computed_in-> `run:study`, pinned on `study_state.edited_since` (`edited`). None compared
     nothing: the edge records `unrecorded` (an `Unrecorded` reason, or None). `corrected`
     (`study_state.corrected_since`) breaks it by its own name, whatever `edited` says."""
@@ -498,7 +500,11 @@ def add_study(b, done: bool, edited: bool | None, unrecorded: Any = None, correc
             "computed_in",
             st,
             run_id("study"),
-            pins.Pin("reliability calculation corrected since the study ran", False, lambda: True)
+            pins.Pin(
+                "reliability calculation corrected since the study ran",
+                False,
+                lambda: True,
+            )
             if corrected
             else unrecorded
             if edited is None

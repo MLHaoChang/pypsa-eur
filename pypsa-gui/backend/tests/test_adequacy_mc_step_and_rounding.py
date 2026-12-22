@@ -215,9 +215,7 @@ def _random_case(kind, seed, steps=6):
     if kind == "pocket":  # always cut off, with two of the three batteries
         load = np.full(steps, rng.uniform(5, 30))
         pocket = M.PocketSpec("P", (("f", 1 - 1e-9, 1e12),), load, stores=("s0", "s1"))
-        inp = dataclasses.replace(
-            inp, residual=inp.residual + load, pockets=(pocket,)
-        )
+        inp = dataclasses.replace(inp, residual=inp.residual + load, pockets=(pocket,))
     link = rng.uniform(10, 50)
     grid = _random_inputs(rng, "g", 2, -60.0, 40.0, steps)
 
@@ -557,8 +555,12 @@ def test_the_step_note_names_every_fast_repair():
         "The repair of “ev” is shorter than the 3 h step. Each of its outages "
         "lasts at least one step here, and its total outage time is unchanged."
     )
-    many = [types.SimpleNamespace(name=f"u{i}", q=0.1, mttr_hours=1.0) for i in range(7)]
-    note = M.clock_field(dataclasses.replace(z.hub, clock=clock), many)["clock"]["notes"][1]
+    many = [
+        types.SimpleNamespace(name=f"u{i}", q=0.1, mttr_hours=1.0) for i in range(7)
+    ]
+    note = M.clock_field(dataclasses.replace(z.hub, clock=clock), many)["clock"][
+        "notes"
+    ][1]
     assert "“u3”, “u4” and 2 more are" in note and "u5" not in note
 
 

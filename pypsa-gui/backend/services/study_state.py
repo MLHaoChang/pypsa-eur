@@ -216,7 +216,8 @@ def _inputs_moved(record, ctx) -> bool:
     if not digest:
         return True
     settled, current = runs.settled_input_fingerprint(
-        ctx, lambda: _quiet(ctx), recorded=digest)
+        ctx, lambda: _quiet(ctx), recorded=digest
+    )
     return settled and current != digest
 
 

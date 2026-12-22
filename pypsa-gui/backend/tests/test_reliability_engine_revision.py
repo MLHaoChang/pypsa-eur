@@ -106,7 +106,10 @@ def test_a_record_without_old_monte_carlo_figures_is_left_alone(record):
 @pytest.mark.parametrize("made_with", [None, 1, "2"])
 @pytest.mark.parametrize(
     "report",
-    [{"mc_lole_h": 0.0}, {"pipeline": {"stages": [{"stage": "front", "status": "run"}]}}],
+    [
+        {"mc_lole_h": 0.0},
+        {"pipeline": {"stages": [{"stage": "front", "status": "run"}]}},
+    ],
 )
 def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     rec = _record(report=report, **{R.ENGINE_KEY: made_with})
@@ -135,9 +138,7 @@ def fingerprint(monkeypatch):
     from services.provenance_graph import runs
 
     now = {"is": (True, "d")}
-    monkeypatch.setattr(
-        runs, "settled_input_fingerprint", lambda *_a, **_k: now["is"]
-    )
+    monkeypatch.setattr(runs, "settled_input_fingerprint", lambda *_a, **_k: now["is"])
     return now
 
 
@@ -189,8 +190,15 @@ def test_without_an_open_project_nothing_is_proved(monkeypatch):
 def test_the_review_and_the_export_carry_the_cause(fields):
     from services.adequacy import eh_report, eh_review
 
-    rec = _record(report={"archetype": "weak_flexible", "pack_hash": "p",
-                          "assumptions_hash": "a"}, edited_since_study=False, **fields)
+    rec = _record(
+        report={
+            "archetype": "weak_flexible",
+            "pack_hash": "p",
+            "assumptions_hash": "a",
+        },
+        edited_since_study=False,
+        **fields,
+    )
     body, status = eh_report.eh_reference_design_http_payload({}, rec)
     assert status == 200
     for out in (eh_review.review_latest({}, rec), body):
@@ -202,7 +210,9 @@ def test_the_front_words_name_the_cause():
     from services.adequacy import front_words as W
 
     done = {"status": "done", "result": {}}
-    both = W.describe_front({**done, "edited_since_study": True, **FIELD}, "eh_study", 0)
+    both = W.describe_front(
+        {**done, "edited_since_study": True, **FIELD}, "eh_study", 0
+    )
     assert both["out_of_date"] == W.CORRECTED_FRONT_TEXT
     edited = W.describe_front({**done, "edited_since_study": True}, "eh_study", 0)
     assert edited["out_of_date"] == W.OUT_OF_DATE_TEXT
@@ -250,14 +260,19 @@ def test_every_surface_says_the_same_sentence():
     for name in ("CORRECTED_BANNER_TEXT", "CORRECTED_GREETING"):
         assert f"export const {name} =\n  '{said} " in ts
     cause = R.CORRECTED_TEXT[1:]
-    assert W.CORRECTED_FRONT_TEXT == f"Out of date: a{cause} Run the study again to refresh."
+    assert (
+        W.CORRECTED_FRONT_TEXT
+        == f"Out of date: a{cause} Run the study again to refresh."
+    )
 
 
 def test_the_workbook_drops_the_verdict_of_a_corrected_study(open_project, monkeypatch):
     from routers import results
     from services.adequacy import eh_review, verdict_line
 
-    monkeypatch.setattr(eh_review, "review_latest", lambda *_a: {"status": "ok", "summary": {}})
+    monkeypatch.setattr(
+        eh_review, "review_latest", lambda *_a: {"status": "ok", "summary": {}}
+    )
     monkeypatch.setattr(verdict_line, "verdict_line", lambda _r: "Meets 3 h/yr")
     assert results._workbook_verdict({}, _record()) is None
     new = _record(**{R.ENGINE_KEY: R.ENGINE_REVISION})
@@ -281,7 +296,9 @@ def test_the_compare_reads_a_corrected_study_out_of_date(monkeypatch, tmp_path):
     from routers import compare
 
     rec = _record()
-    monkeypatch.setattr(compare, "_saved_results_state", lambda _d: {"eh_study_record": rec})
+    monkeypatch.setattr(
+        compare, "_saved_results_state", lambda _d: {"eh_study_record": rec}
+    )
     monkeypatch.setattr(compare, "_inherited_marker_changed", lambda *_a: False)
     assert compare._saved_study(tmp_path, {}).state == "out_of_date"
     rec[R.ENGINE_KEY] = R.ENGINE_REVISION

@@ -106,4 +106,3 @@ def _whole_mw(n) -> bool:
     pu = n.get_switchable_as_dense("Generator", "p_max_pu")[gens.index]
     mw = pu.to_numpy(dtype=float) * gens["p_nom"].to_numpy(dtype=float)
     return bool(np.all(np.isfinite(mw)) and np.all(mw == np.round(mw)))
-
