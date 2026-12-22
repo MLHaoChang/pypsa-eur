@@ -607,7 +607,7 @@ def _network(multi: bool = False) -> pypsa.Network:
     # was never built, one slack-carrier row, one slack-NAMED row, and one on
     # a non-electrical bus. Only the first two may survive.
     n.add("StorageUnit", "batt", bus="b", carrier="battery", p_nom=10.0,
-          max_hours=4.0, efficiency_store=0.9, efficiency_dispatch=0.8)
+          p_nom_extendable=True, max_hours=4.0, efficiency_store=0.9, efficiency_dispatch=0.8)
     n.storage_units.loc["batt", "p_nom_opt"] = 25.0
     n.add("StorageUnit", "batt2", bus="b", carrier="battery", p_nom=8.0,
           max_hours=2.0)
@@ -647,8 +647,8 @@ def test_snapshot_inputs_copies_and_never_aliases_the_network():
 
 
 def test_storage_extraction_applies_the_capacity_rule_and_the_slack_tests():
-    """Spec §2.1: p_nom_opt when finite and > 0 else p_nom (the CoptUnit
-    rule — an extendable battery the LP built must be simulated at its built
+    """Spec §2.1, E8-28: an extendable's p_nom_opt, a fixed asset's own p_nom
+    (the CoptUnit rule — an extendable battery the LP built must be simulated at its built
     size); e_nom = max_hours × p_nom; slack carriers/names and non-electrical
     buses excluded."""
     inp = M.snapshot_inputs(_network())

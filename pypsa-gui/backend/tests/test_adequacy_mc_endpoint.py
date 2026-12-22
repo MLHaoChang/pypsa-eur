@@ -808,8 +808,8 @@ def test_mc_without_draws_takes_the_goals_and_names_its_source(client, install_n
 def test_installed_is_the_capacity_the_mc_draws_with_its_basis():
     """GK A 30 A6 / GK B3 1: `mw` is `copt.solved_capacity` (the size the MC
     samples), and `basis` names the figure it is. An extendable unit the
-    solve declined, or one no solve has sized (PyPSA's 0.0 default), is 0 MW
-    `not_built`, never its p_nom. A unit with no finite size reads null; an
+    solve declined is 0 MW `not_built`, one no solve has sized (PyPSA's 0.0
+    default) 0 MW `not_sized` (E8-28), never its p_nom. A unit with no finite size reads null; an
     unknown name is None."""
     import pandas as pd
     import pypsa
@@ -823,13 +823,14 @@ def test_installed_is_the_capacity_the_mc_draws_with_its_basis():
     n.add("Generator", "wind", bus="b", p_nom=4.0, p_nom_extendable=True)
     n.add("Generator", "fixed", bus="b", p_nom=5.0)
     # Unsolved: p_nom_opt is PyPSA's 0.0 default.
-    assert _installed(n, "wind") == {"mw": 0.0, "basis": "not_built"}
+    assert _installed(n, "wind") == {"mw": 0.0, "basis": "not_sized"}
     assert _installed(n, "fixed") == {"mw": 5.0, "basis": "p_nom"}
     n.generators.loc["wind", "p_nom_opt"] = 6.0
     n.generators.loc["fixed", "p_nom_opt"] = 5.0
     n._objective = 1.0
+    n.generators_t.p = pd.DataFrame(1.0, n.snapshots, n.generators.index)
     assert _installed(n, "wind") == {"mw": 6.0, "basis": "p_nom_opt"}
-    assert _installed(n, "fixed") == {"mw": 5.0, "basis": "p_nom_opt"}
+    assert _installed(n, "fixed") == {"mw": 5.0, "basis": "p_nom"}
     # Declined by the solve: 0 MW, not the 4 MW nameplate.
     n.generators.loc["wind", "p_nom_opt"] = 0.0
     assert _installed(n, "wind") == {"mw": 0.0, "basis": "not_built"}
