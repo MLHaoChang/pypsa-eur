@@ -642,6 +642,7 @@ def from_finance_result(result) -> LifecycleCost:
     no part life to annualise over."""
     import numpy as np
 
+    from services.finance.added_energy import product_reason
     from services.finance.case import DEGRADATION_SOURCE, cod_year_of, effective_parts
     from services.finance.replacements import PART_LIFETIMES
 
@@ -742,8 +743,9 @@ def from_finance_result(result) -> LifecycleCost:
             Investment(x.asset, int(x.year) + 1, float(v), life, term=REPLACEMENT)
         )
     # Per MWh only without a comparison site: with one, this total leaves savings out,
-    # so no energy covers the same units (E5-02). The LCOE nets both.
-    e_by_year, no_unit_cost = None, bool(case.counterfactual)
+    # so no energy covers the same units (E5-02). The LCOE nets both. Nor when part of
+    # the investment makes another product, as for the LCOE.
+    e_by_year, no_unit_cost = None, bool(case.counterfactual or product_reason(case))
     electricity = list(op.electricity().values())
     if not no_unit_cost and electricity and all(e is not None for e in electricity):
         tot = np.sum(electricity, axis=0)
@@ -759,13 +761,15 @@ def from_finance_result(result) -> LifecycleCost:
         horizon_years=tl.n,
         energy_mwh=e_by_year,
         scope="owner investment (finance case)"
-        + (": added costs, savings not deducted" if no_unit_cost else ""),
+        + (": added costs, savings not deducted" if case.counterfactual else ""),
         excludes=FINANCE_EXCLUDES,
         unserved_energy_basis="lost production value (the finance case's lost_production lines)",
         flags=(
             f"price_basis:{fin.price_basis}",
             *(
                 ("levelised_per_mwh_not_established:savings_left_out",)
+                if case.counterfactual
+                else ("levelised_per_mwh_not_established:makes_another_product",)
                 if no_unit_cost
                 else ()
             ),

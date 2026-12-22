@@ -747,8 +747,8 @@ def _output_buses(n, link: str) -> list[str]:
 
 def _other_output(n, parsed, owned) -> set[tuple[str, str]]:
     """The owned units that make something else than electricity (a boiler, an electrolyser, a
-    hydrogen store), except the supply of a fuel an owned Link turns into electricity: its cost is
-    that electricity's (`TemplateLine.other_output`)."""
+    hydrogen store), except what is part of making electricity (`TemplateLine.other_output`): the
+    supply of a fuel an owned Link turns into it, and equipment whose product all returns as it (`_all_returns`)."""
     fuel = {str(n.links.at[k, "bus0"]) for k in _lp.site_generating_links(n, parsed) if ("Link", k) in owned}
     out = set()
     for comp, name in owned:
@@ -757,18 +757,67 @@ def _other_output(n, parsed, owned) -> set[tuple[str, str]]:
             continue
         buses = _output_buses(n, name) if comp == "Link" else [str(df.at[name, "bus"])] if "bus" in df else []
         if buses and all(_makes_electricity(n, parsed, b) is False for b in buses) and \
-                not (comp == "Generator" and buses[0] in fuel):
+                not (comp == "Generator" and buses[0] in fuel) and \
+                (comp == "Generator" or not _all_returns(n, parsed, buses)):
             out.add((comp, name))
     return out
 
 
+def _all_returns(n, parsed, buses: list[str]) -> bool:
+    """Whether all that these buses take in returns as electricity (an electrolyser, a tank and a fuel
+    cell without a hydrogen customer): followed from bus to bus through the Links, it reaches an electric
+    bus, and on the way no demand, no sale and no store that ends fuller than it began."""
+    ports = {}
+    for name in n.links.index:
+        into = {str(n.links.at[name, "bus0"])}
+        out = set(_output_buses(n, name))
+        into |= {str(n.links.at[name, f"bus{k}"]) for k in range(1, 5)
+                 if str(n.links.at[name, f"bus{k}"] if f"bus{k}" in n.links else "") in n.buses.index} - out
+        both = _lp.link_negative(n, "p_min_pu", name)
+        ports[name] = (into | out, into | out) if both else (into, out)
+    todo, seen, returns = list(buses), set(buses), False
+    while todo:
+        bus = todo.pop()
+        for into, out in ports.values():
+            for b in out if bus in into else ():
+                if _makes_electricity(n, parsed, b):
+                    returns = True
+                elif b not in seen:
+                    seen.add(b)
+                    todo.append(b)
+    return returns and not any(_leaves(n, b) for b in seen)
+
+
+def _leaves(n, bus: str) -> bool:
+    """Whether something is taken from the plant at this bus: a demand, a sale (a Generator that can
+    run negative), or a Store left fuller than it began."""
+    loads = n.loads.index[n.loads.bus == bus]
+    if (n.get_switchable_as_dense("Load", "p_set")[loads].fillna(0.0) != 0.0).any(axis=None):
+        return True
+    for g in n.generators.index[n.generators.bus == bus]:
+        low = n.generators_t.p_min_pu[g] if g in n.generators_t.p_min_pu else n.generators.at[g, "p_min_pu"]
+        if n.generators.at[g, "sign"] < 0 or np.any(np.asarray(low, dtype=float) < 0):
+            return True
+    for s in n.stores.index[n.stores.bus == bus]:
+        cyclic = n.stores.at[s, "e_cyclic"] or (n.has_periods and n.stores.at[s, "e_cyclic_per_period"])
+        if not cyclic and s in n.stores_t.e and \
+                n.stores_t.e[s].iloc[-1] > n.stores.at[s, "e_initial"] + _EPS_MW:
+            return True
+    return False
+
+
 #: Product equipment uses more energy than on the comparison site above this factor (solver noise).
 _MORE_ENERGY = 1.01
+#: A size (MW, or MWh of a store) at or below this is a solver's residue, not a built unit.
+_RESIDUE_MW = 1e-3
 
 
 def _product_equipment(n, baseline, other_output, assets) -> tuple[str, ...]:
     """The owned units of `_other_output` this case pays for, or that use more energy than on the
-    comparison site (`FinanceCase.product_equipment`); the analytic site (`baseline` None) has none."""
+    comparison site (`FinanceCase.product_equipment`); the analytic site and a case without one
+    (`baseline` None) have none. A unit of almost no size is not built."""
+    other_output = {(comp, k) for comp, k in other_output
+                    if (built := _built_capacity(n, comp, k)) is None or built > _RESIDUE_MW}
     def used(net) -> dict[str, float]:
         w = net.snapshot_weightings.objective.to_numpy(dtype=float)
         p0 = net.links_t.p0
@@ -843,7 +892,8 @@ def _new_capacity_share(n, baseline) -> dict[str, float]:
     out |= {name: 0.0 for _comp, name, _size in baseline.plan.fixed}
     for comp, name, keep in baseline.plan.removed:
         built = _built_capacity(n, comp, name)
-        out[name] = 1.0 if not built else 1.0 - keep / built
+        # Almost no size: not built, so nothing of it is new.
+        out[name] = 1.0 if built is None else 1.0 - keep / built if built > _RESIDUE_MW else 0.0
     return out
 
 
@@ -2990,8 +3040,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                        product_shortfall=shortfall,
                        unknown_output=_unknown_output(n, parsed, [*electricity.values(), *cf_electricity.values()]),
                        new_capacity_share=_new_capacity_share(n, baseline if cf_lines else None),
-                       product_equipment=_product_equipment(n, baseline, other_output, assets)
-                       if cf_lines else (),
+                       product_equipment=_product_equipment(n, baseline if cf_lines else None, other_output, assets),
                        party_scope=_party_scope(ledger, vf, owner))
     # DC chain 45: each cycling battery's fading part takes the life its
     # dispatch's cycling gives it, before any reader schedules a re-buy.

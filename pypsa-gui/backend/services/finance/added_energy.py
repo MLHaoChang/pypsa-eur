@@ -3,10 +3,11 @@ the owner makes over the comparison site's, and the running cost it adds over th
 
 With a comparison site the LCOE divides by the ADDED electricity, never by all of the owner's: the
 cost above it is the added cost, so both cover the same units. Without one the site has nothing of
-the owner's, and all of its output counts, as before.
+the owner's, and all of its output counts.
 
 Not established, with one reason code (`NOT_ESTABLISHED`), when the output of a unit is not known,
-when the investment adds almost none (`LIMIT`), or when it lowers the cost it is divided by."""
+when part of the investment makes another product (with a comparison site or without), when it adds
+almost no electricity (`LIMIT`), or when it lowers the cost it is divided by."""
 
 from __future__ import annotations
 
@@ -19,6 +20,8 @@ from services.finance.metrics import powers
 #: At or below this share the figure says nothing: of the output of the new capacity, or, where no
 #: new capacity runs, of all the owner's output (discounted).
 LIMIT = 0.05
+#: New capacity with less than this share of the owner's output does not run: a solver's residue.
+_RESIDUE = 1e-6
 
 # The three below are followed by ":" and the units, as `_names` writes them.
 GENERATION_UNKNOWN = "generation_unknown"
@@ -46,6 +49,14 @@ WORDS = {
     COST_NOT_ADDED: "the investment saves more than it costs, so there is no added cost to divide. "
     "Use NPV and IRR instead",
 }
+
+
+def product_reason(case: FinanceCase) -> str | None:
+    """The reason code when part of the investment makes another product, with a comparison site or
+    without; None when it does not, or while the rule is off."""
+    if PRODUCT_RULE and case.product_equipment:
+        return f"{MAKES_PRODUCT}:{_names(case.product_equipment)}"
+    return None
 
 
 def _names(units) -> str:
@@ -135,10 +146,8 @@ def added_energy(
         np.sum([np.zeros(n), *_units(o).values()], axis=0) for o in (op, cf_op)
     )
     added = own - site
-    if not case.counterfactual:
-        return added, None
-    if PRODUCT_RULE and case.product_equipment:
-        return added, f"{MAKES_PRODUCT}:{_names(case.product_equipment)}"
+    if not case.counterfactual or product_reason(case):
+        return added, product_reason(case)
     share = case.new_capacity_share
     new = np.sum(
         [np.zeros(n), *(e * share.get(u, 1.0) for u, e in op.electricity().items())],
@@ -148,5 +157,5 @@ def added_energy(
     def pv(e):
         return float(np.sum(e / powers(1.0 + rate, np.arange(n))))
 
-    base = pv(new) if pv(new) > 0 else pv(own)
+    base = pv(new) if pv(new) > _RESIDUE * pv(own) else pv(own)
     return added, (ALMOST_NO_ENERGY if pv(added) <= LIMIT * base else None)

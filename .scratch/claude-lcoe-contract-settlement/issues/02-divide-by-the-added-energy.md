@@ -99,6 +99,9 @@ The code is `services/finance/added_energy.py`; the finance conditions above and
 - A reason stands in one sentence on the screen, on the headline card and in the workbook, the report and the chat. An unknown generation names its unit.
 
 - BC-LCOE-2, open with the owner: product equipment (an electrolyser, a tank) that has a cost in the case, or uses more energy than on the comparison site, gives "not established: the investment makes another product". The switch is `added_energy.PRODUCT_RULE`, on as recommended.
+- The same rule holds without a comparison site (finance ruling on #3146): the hydrogen hub built without one showed 12.23. There every piece of product equipment that runs or has a cost counts. The lifecycle cost per MWh follows. The 5 % limit stays for cases with a comparison site only.
+- Also with the owner: equipment whose product all returns as electricity (electrolyser, tank and fuel cell, no hydrogen customer) is storage, not product equipment, so the LCOE is shown (`finance_case._all_returns`). Product leaves by a demand, by a Generator that can run negative (a sale), or by a store that ends fuller than it began. None of the nine templates has such a chain.
+- A size of at most 0.001 MW (MWh for a store) is a solver's residue: not built, so neither new capacity nor product equipment.
 
 Before (after ticket 01) and after, nominal EUR/MWh, on the nine shipped templates. NPV and IRR are equal in all of them:
 

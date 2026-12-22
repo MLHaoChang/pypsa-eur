@@ -667,7 +667,8 @@ class FinanceCase:
     # the report.
     party_scope: tuple[tuple[str, str | None], ...] = ()
     # The owner's equipment that makes another product (an electrolyser, a tank), bought in this
-    # case or using more energy than on the comparison site: no LCOE then (E5-02, BC-LCOE-2).
+    # case or using more energy than on the comparison site, if there is one: no LCOE then
+    # (E5-02, BC-LCOE-2). Not equipment that only stores electricity.
     product_equipment: tuple[str, ...] = field(default=(), kw_only=True)
     # Why the electricity of a unit is None in the templates (`added_energy.OUTPUT_KIND_UNKNOWN` or
     # `FUEL_MIXED`); a unit not named has no solved output.
