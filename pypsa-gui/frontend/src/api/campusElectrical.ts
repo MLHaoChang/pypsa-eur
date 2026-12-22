@@ -219,6 +219,9 @@ export interface ControlSettingsSheet {
   chosen: boolean
   error: string | null
   state: 'fresh' | 'stale' | 'unknown'
+  /** Why it is stale or unknown: the run's network or grid code differs, or the compared costs left out the
+   *  transformer (`unknown`: cannot be told). */
+  state_reason?: 'inputs' | 'transformer_cost' | null
   intent: string | null
   outcome: string | null
   sheet_ok: boolean | null
@@ -1103,8 +1106,10 @@ export interface ControlStrategyPoc {
 
 /** `GET …/island/control-strategy` (DC 12 slice 12b): the proposal from the last campus run's grid strength. */
 export interface ControlStrategyState {
-  state: 'not_run' | 'stale' | 'unknown' | 'incomplete' | 'ready'
+  state: 'not_run' | 'stale' | 'unknown' | 'not_evaluated' | 'incomplete' | 'ready'
   reason: string
+  /** Why the last run has no grid-strength result (state `not_evaluated`), else null. */
+  cause: 'open_connection' | 'no_converter' | 'failed' | 'no_results' | null
   label: string
   rows: ControlStrategyRow[]
   poc: ControlStrategyPoc | null
@@ -1115,6 +1120,8 @@ export interface ControlStrategyState {
   /** The buses with no worst-case fault level (state `incomplete`). */
   missing: string[]
   k_gfm_assumed: string[]
+  /** The buses that an outage cuts off from the grid: their settings are not checked for island operation. */
+  cut_off: { bus: string; outages: string[] }[]
   basis?: unknown
 }
 
