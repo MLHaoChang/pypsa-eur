@@ -98,6 +98,26 @@ def test_only_a_drawn_outage_of_a_supplying_link_counts():
     assert nn.run_scope(links, [{**event, "rate": 0.0}])["grid"] == [1, 2]
 
 
+def test_a_connection_that_is_closed_or_never_fails_is_not_claimed():
+    a = {**_link("a", "sampled_unit"), "q": 0.02, "cap_mw_max": 50.0}
+    assert nn.run_scope([a])["grid"] == [1, 1]
+    assert nn.run_scope([{**a, "cap_mw_max": 0.0}])["grid"] == [0, 0]
+    assert nn.run_scope([{**a, "q": 0.0}])["grid"] == [0, 1]
+    event = {"link": "a", "applied": True, "rate": 0.01}
+    assert nn.run_scope([{**a, "q": 0.0}], [event])["grid"] == [1, 1]
+    assert nn.run_scope([{**a, "cap_mw_max": 0.0}], [event])["grid"] == [0, 0]
+    feeder = {"name": "f", "model": "composed", "q": 0.0}
+    assert nn.run_scope([], feeders=[feeder])["feeders"] == [0, 1]
+
+
+@pytest.mark.parametrize(("extendable", "grid"), [(False, [0, 0]), (True, None)])
+def test_a_loop_claims_nothing_of_a_connection_it_can_still_build(extendable, grid):
+    n = _net()
+    n.links["p_nom"], n.links["p_nom_extendable"] = 0.0, extendable
+    fleet = link_supply.sampled_fleet(n, keep_zero_capacity=True)
+    assert fleet.network_scope["grid"] == grid
+
+
 def test_a_bounded_or_unread_feeder_is_not_counted():
     rows = [
         {"name": n, "model": m}
@@ -192,6 +212,13 @@ def test_the_screening_and_the_sweep():
     assert nn.serve("fmea_sweep", {"rows": [{}], **kinds})["network_note"] == (
         f"Each outage is solved again {limits}. {NOT_CHECKED}"
     )
+    # Nor has a stress scenario, and one without its profiles was never solved.
+    unsolved = {"id": "scenario:cold", "status": "infeasible", "failure_mode": None}
+    assert nn.serve("fmea_sweep", {"rows": [unsolved], **kinds})["network_note"] == (
+        f"Each stress scenario is solved again {limits}. {NOT_CHECKED}"
+    )
+    never = {"rows": [{**unsolved, "status": "profiles_incomplete"}]}
+    assert nn.serve("fmea_sweep", never) == never
     assert nn.serve("fmea_sweep", {"rows": []}) == {"rows": []}
 
 
@@ -347,7 +374,7 @@ def _collected(mc, body):
 def test_a_stored_payload_keeps_the_facts_and_no_text():
     served = {
         "result": {nn.TEXT_KEY: "x", nn.SCOPE_KEY: {"grid": [1, 1]}},
-        "sections": [{nn.CLASS_KEY: "x", nn.SHORT_KEY: "x", nn.KINDS_KEY: ["links"]}],
+        "sections": [{nn.CLASS_KEY: "x", nn.SHORT_KEY: "x", nn.WORKSHEET_KEY: "x", nn.KINDS_KEY: ["links"]}],
     }
     before = copy.deepcopy(served)
     assert nn.without_text(served) == {

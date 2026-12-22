@@ -32,9 +32,12 @@ TEXT_KEY = "network_note"
 SHORT_KEY = "network_note_short"
 #: The FMEA table's text where the table shows class letters, not words.
 CLASS_KEY = "network_note_by_class"
+#: The FMECA's text where the diagram is not beside it: a sheet, a report.
+WORKSHEET_KEY = "network_note_worksheet"
 #: What a link-outage sweep held to its power limits (``limited_kinds``).
 KINDS_KEY = "network_limited_kinds"
-KEYS = (SCOPE_KEY, TEXT_KEY, SHORT_KEY, CLASS_KEY, KINDS_KEY)
+_TEXTS = (TEXT_KEY, SHORT_KEY, CLASS_KEY, WORKSHEET_KEY)
+KEYS = (SCOPE_KEY, KINDS_KEY, *_TEXTS)
 
 _LIMITS = (
     "hours lost because a line, cable or transformer overloads, or a voltage "
@@ -58,7 +61,7 @@ def limited_kinds(n) -> list[str]:
     return [k for k in kinds if len(getattr(n, k).index)]
 
 
-def sweep_text(kinds=None, classes=("B",)) -> str:
+def sweep_text(kinds, classes) -> str:
     """The class B/C sweep's text: a full re-solve per outage, so the branch
     limits hold. ``kinds``: ``limited_kinds`` of the network it solved; a
     sweep saved without them names no limits."""
@@ -88,11 +91,14 @@ def run_scope(link_models, common_mode=(), feeders=()) -> dict:
     rows or their payload dicts; a Link that supplies nothing (``islanded``,
     ``excluded``) is no grid connection here. ``common_mode``: the events the
     run drew, which take their Link down whatever its own model is.
-    ``feeders``: the rows the run counted, by ``critical_feeders``' models."""
+    ``feeders``: the rows the run counted, by ``critical_feeders``' models.
+    A Link without capacity supplies nothing either, and a part whose rate is
+    0 is never drawn out."""
     live = {
-        str(_get(m, "name")): _get(m, "model")
+        str(_get(m, "name")): _get(m, "model") if _get(m, "q") != 0 else None
         for m in link_models
         if _get(m, "model") not in ("islanded", "excluded")
+        and _get(m, "cap_mw_max") != 0
     }
     hit = {
         str(e.get("link"))
@@ -102,7 +108,9 @@ def run_scope(link_models, common_mode=(), feeders=()) -> dict:
     out = [k for k, model in live.items() if model == "sampled_unit" or k in hit]
     models: dict[str, set] = {}
     for r in feeders:
-        models.setdefault(str(r["name"]), set()).add(r["model"])
+        models.setdefault(str(r["name"]), set()).add(
+            r["model"] if r.get("q") != 0 else None
+        )
     counted = [k for k, m in models.items() if m <= {COMPOSED, SAMPLED}]
     return {"grid": [len(out), len(live)], "feeders": [len(counted), len(models)]}
 
@@ -193,8 +201,12 @@ def serve(kind: str, record: dict) -> dict:
         return _with_text(record, NO_BRANCH_OUTAGES)
     if kind == "fmea_sweep":
         classes = {
-            (r.get("failure_mode") or {}).get("failure_class") or "B"
+            # A row that did not solve has no failure mode; its id says which
+            # sweep it is from. One without its profiles was not solved at all.
+            (r.get("failure_mode") or {}).get("failure_class")
+            or ("C" if str(r.get("id")).startswith("scenario:") else "B")
             for r in record.get("rows") or []
+            if r.get("status") != "profiles_incomplete"
         }
         if not classes:
             return record
@@ -294,8 +306,7 @@ def without_text(value: Any) -> Any:
     """A served payload without the texts at any level, the facts they are
     worded from kept: what a run's evidence stores. A new object."""
     if isinstance(value, dict):
-        texts = (TEXT_KEY, SHORT_KEY, CLASS_KEY)
-        return {k: without_text(v) for k, v in value.items() if k not in texts}
+        return {k: without_text(v) for k, v in value.items() if k not in _TEXTS}
     if isinstance(value, list):
         return [without_text(v) for v in value]
     return value

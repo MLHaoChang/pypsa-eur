@@ -1370,8 +1370,8 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
             if k in figs:
                 out[k] = figs[k]
         # The report shows the FMECA without the diagram.
-        if "network_note_worksheet" in figs:
-            out[network_note.TEXT_KEY] = figs["network_note_worksheet"]
+        if network_note.WORKSHEET_KEY in figs:
+            out[network_note.TEXT_KEY] = figs[network_note.WORKSHEET_KEY]
         return out
     spofs = figs.get("spofs")
     rows = figs.get("rows")

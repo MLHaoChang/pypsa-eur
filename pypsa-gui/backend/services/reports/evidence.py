@@ -1526,7 +1526,7 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
         "headline": headline,
         "required_disclosures": [d for d in evidence.required_disclosures
                                  if _mentions(d, section)]
-        + [evidence.network_notes[s] for s in (section_id,) if s in evidence.network_notes],
+        + ([note] if (note := evidence.network_notes.get(section_id)) else []),
         "not_established": [d for d in evidence.not_established
                             if _mentions(d, section)],
         "table_ids": table_ids,

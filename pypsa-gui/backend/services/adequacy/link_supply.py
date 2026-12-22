@@ -168,6 +168,18 @@ def sampled_fleet(
     )
 
 
+def _network_scope(n, link_models) -> dict:
+    """``run_scope``, with the grid unknown while a loop can still build a
+    connection: at its first size, 0 MW, that one is not in the run yet."""
+    from services.adequacy.network_note import run_scope
+
+    built_later = any(
+        m.cap_mw_max == 0 and bool(n.links.at[m.name, "p_nom_extendable"])
+        for m in link_models
+    )
+    return {**run_scope(link_models), **({"grid": None} if built_later else {})}
+
+
 def assemble_fleet(
     n,
     scope,
@@ -186,7 +198,6 @@ def assemble_fleet(
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
     from services.adequacy.mc import snapshot_inputs
-    from services.adequacy.network_note import run_scope
 
     notes: list[str] = []
     if getattr(scope, "loop_note", None):
@@ -234,7 +245,7 @@ def assemble_fleet(
         residual=residual,
         fleet_notes=tuple(notes + firm_notes),
         supply_links=tuple(candidates + firm_cands),
-        network_scope=run_scope(scope.link_models),
+        network_scope=_network_scope(n, scope.link_models),
     )
 
 

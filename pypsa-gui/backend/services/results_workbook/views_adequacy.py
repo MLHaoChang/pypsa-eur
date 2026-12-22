@@ -29,6 +29,7 @@ import contextlib
 import pandas as pd
 
 from services.adequacy import metrics as _m
+from services.adequacy import network_note
 from services.results_workbook.views import HORIZON, Key, Table, ViewData
 from services.results_workbook.views_grid import NO_PERIODS, _is_number, _records, _scalar
 from services.results_workbook.scenarios import run_state as _state
@@ -311,7 +312,7 @@ def _fmea(run) -> ViewData | None:
     if p.get("sweep_error"):
         notes.append(f"Sweep error: {p['sweep_error']}.")
     tables = [Table("Failure modes", "", frame, labels=len(_FMEA_LABELS),
-                    footnote=p.get("network_note_by_class"))]
+                    footnote=p.get(network_note.CLASS_KEY))]
     if fmeca_table is not None:
         tables.append(fmeca_table)
     notes.append(fmeca_note)
@@ -354,7 +355,7 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
         return None, f"FMECA: not shown, the common-cause groups are refused ({exc}).{mw_tail}"
     frame = pd.DataFrame([fmeca.worksheet_cells(r) for r in p["rows"]],
                          columns=[label for _key, label in fmeca.COLUMNS])
-    return (Table("FMECA", "", frame, labels=6, footnote=p["network_note_worksheet"]),
+    return (Table("FMECA", "", frame, labels=6, footnote=p[network_note.WORKSHEET_KEY]),
             "FMECA: the site's reliability-block diagram, one row per failure mode, ranked by "
             f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: "
             f"{fmeca.CRITICALITY_FORMULA_TEXT}); a single point of failure is a minimal cut "

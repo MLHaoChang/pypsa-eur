@@ -3,10 +3,10 @@
 
 # 01 Every reliability result says that no load flow is run
 
-Status: ready-for-agent (backend started on claude/reliability-network-wording)
+Status: ready-for-human (built on claude/reliability-network-wording, in review)
 Size: S
 Review: GK A2, UX
-Decision: RELIABILITY-NETWORK-1, step 1. UX (63) GO on 22 December with the words below. Not started.
+Decision: RELIABILITY-NETWORK-1, step 1. UX (63) GO on 22 December with the words below.
 GK A2 (6): GO on 22 December, with conditions at the end of `../handoff.md`; they cover more places than the list below.
 
 ## Full text, one shared builder in the backend
@@ -32,9 +32,9 @@ A result stored before this PR shows sentence 1 only, with no hint to run again.
 
 ## Check first
 
-- [ ] UX asks to confirm that only the import Link and the must-stay-on feeders are ever out. Read so far, not tested: the Monte Carlo panel's run samples units and trusted import Links; `critical_feeders.loop_note` says that this view leaves the feeders out, and only the certification adds them.
-- [ ] A contingency solve never runs the AC step when Load flow is on in the settings. If it can, UX rewords the sweep line.
-- [ ] Other views that say an outage is survived without a load flow (reliability diagram, FMECA, contingency dispatch, backup and island survival): the coordinator wants these to say so too. UX has not seen words for them.
+- [x] UX asks to confirm that only the import Link and the must-stay-on feeders are ever out. Read so far, not tested: the Monte Carlo panel's run samples units and trusted import Links; `critical_feeders.loop_note` says that this view leaves the feeders out, and only the certification adds them.
+- [x] A contingency solve never runs the AC step when Load flow is on in the settings. If it can, UX rewords the sweep line.
+- [x] Other views that say an outage is survived without a load flow (reliability diagram, FMECA, contingency dispatch, backup and island survival): the coordinator wants these to say so too. UX has not seen words for them.
 
 ## Tests and shots
 
@@ -75,3 +75,22 @@ Extra shots: one loop panel, the front, the FMEA table with both notes (Expert, 
 - "No fact" and "none counted" are different texts; test both.
 - Test xlsx, report files and chat on their real routes with a result file written by master.
 - Name session_01G7qCumPv8HxyLZpamr7vDj (`step_h` on `MCInputs`, `mc.py`, `eh_report.py`) and the open PRs on the same files in the PR body.
+
+## Built, and what is different from the plan above
+
+- One builder, `services/adequacy/network_note.py`. The text is added when a result is read and is never stored, also not in a run's evidence.
+- A connection of 0 MW, or a part with a failure rate of 0, is not claimed as "included". While a loop can still build a connection of 0 MW, nothing is said about it.
+- A stress scenario that did not solve is still named as a stress scenario.
+- A sweep saved before this change does not name its limits: "Each outage is solved again. Voltages and reactive power are not checked."
+- The summary of a report names the result beside each text, because the certificate and the Monte Carlo run can leave out different outages.
+- Words UX has not seen: "Stress scenario rows: " for a table with only class C; the sweep text without limits.
+
+Without a line, and why:
+
+| Place | Reason |
+|---|---|
+| `dtc.py`, `redundancy.py`, `island_survival.py` | Each solves a fixed plan again with the power limits held, and draws no outages. They give no hours of shortfall. |
+| `rbd.py`, availability and RAM beside the FMECA | The line for the diagram stands above the FMECA table and in its sheet. Guided shows neither. |
+| Grid readiness row and its chapter, `eh_review`, "why this number", compare, Summary, the RAM summary bullet | They repeat a figure whose own screen has the line. A line in the readiness row would change the stored evidence of a report. |
+| `study_chain/availability.py` | It turns an availability into hours; no run. |
+| Business case, campaign log | They show no such figure. |
