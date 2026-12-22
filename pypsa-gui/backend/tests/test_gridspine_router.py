@@ -12,6 +12,7 @@ The cross-org case is the one worth spelling out: a project belonging to
 another org must 404, never 403, because a 403 tells the caller the name
 exists somewhere — the existence oracle `routers/deps.py` closes.
 """
+import json
 import uuid
 import zipfile
 
@@ -92,6 +93,26 @@ def test_status_of_a_capacity_expansion_project_is_an_empty_state_not_a_4xx(clie
     resp = client.get(f"/api/gridspine/{name}/status")
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "not_a_study"
+
+
+def test_the_status_answers_whatever_text_the_runs_files_hold(client, row):
+    """A bundle brings its own files: half a surrogate pair is JSON but not
+    UTF-8, and nesting has no end in JSON."""
+    run = gs.run_dir(row[1])
+    run.mkdir(parents=True, exist_ok=True)
+    said = {"balance": {"checked": True, "largest_gap_mw": 0.0, "hour": 0}, "project": {}}
+    source = {**said, "notes": ["a \ud800 note"], "unchecked": ["not \udfff checked", "Zürich 😀"]}
+    (run / "manifest.json").write_text(json.dumps({"dispatch_source": source}))
+    nested = "[" * 300 + "]" * 300
+    (run / "error_dispatch.json").write_text(
+        '{"stage": "dispatch", "cause": "bad \\ud800", "\\ud800": 1, "element_ids": %s}' % nested
+    )
+    resp = client.get("/api/gridspine/Router Study/status")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["source_notes"] == ["a ? note"]
+    assert body["source_unchecked"] == ["not ? checked", "Zürich 😀"]
+    assert body["error"]["cause"] == "bad ?" and body["error"]["?"] == 1
 
 
 # --------------------------------------------------------------------------

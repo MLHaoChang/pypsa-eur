@@ -108,8 +108,22 @@ def test_without_a_saved_status_commitment_is_inferred_and_the_tables_are_the_sa
 def test_an_unsolved_network_is_refused_before_anything_is_mapped(grid):
     net, registry = grid
     fresh = to_pypsa(net, snapshots=HOURS, res_cf=res_cf_for(net, HOURS))
-    with pytest.raises(ContractError, match="not solved"):
+    with pytest.raises(ContractError, match="generators_t.p does not cover every unit"):
         tables_from_network(fresh, net, registry)
+
+
+@pytest.mark.parametrize("hole", ["empty", "a unit without a column", "a unit without a value"])
+def test_a_solve_that_does_not_cover_every_unit_is_refused_as_not_solved(hole, grid, solved):
+    n = load_solved_network(solved[1])
+    p = n.generators_t.p
+    if hole == "empty":
+        n.generators_t["p"] = p.iloc[:, :0]
+    elif hole == "a unit without a column":
+        n.generators_t["p"] = p.iloc[:, 1:]
+    else:
+        n.generators_t.p.iloc[1, 0] = float("nan")
+    with pytest.raises(ContractError, match="generators_t.p does not cover every unit"):
+        tables_from_network(n, *grid)
 
 
 def test_a_missing_unit_is_named(grid, solved):

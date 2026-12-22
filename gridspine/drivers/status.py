@@ -291,7 +291,23 @@ def stage_status(outdir, inputs: dict | None = None, project_file=None) -> dict:
     }
     if freshness is not None:
         out["freshness"], out["stale_inputs"], out["freshness_reason"] = freshness
-    return out
+    return _encodable(out)
+
+
+def _encodable(value, depth: int = 0):
+    """`value` with "?" for each half of a surrogate pair in its texts. JSON can
+    hold one, UTF-8 cannot, and a bundle brings its own files: one such text
+    would make every answer with this status fail. So would endless nesting,
+    which ends as null: a status is a few levels deep."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace").decode("utf-8")
+    if not isinstance(value, (dict, list)):
+        return value
+    if depth > 50:
+        return None
+    if isinstance(value, dict):
+        return {_encodable(k): _encodable(v, depth + 1) for k, v in value.items()}
+    return [_encodable(v, depth + 1) for v in value]
 
 
 def _readback_short(outdir: Path) -> dict:

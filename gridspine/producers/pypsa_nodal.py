@@ -747,17 +747,28 @@ def _refuse_unmapped(n: pypsa.Network, elements: list) -> None:
     raise refusal
 
 
-def _solve_unknown(e: dict, balance: dict) -> float:
+def _left_behind(n: pypsa.Network, elements: list) -> int:
+    """How many elements, units and loads still have saved power while they are
+    out of service."""
+    count = sum(any((mw.abs() > UNMAPPED_TOL_MW).any() for mw in e["left"].values()) for e in elements)
+    for component in ("Generator", "Load"):
+        left = _saved(n, component, "p").mask(n.c[component].get_activity_mask(), 0.0)
+        count += int((left.abs() > UNMAPPED_TOL_MW).any().sum())
+    return count
+
+
+def _solve_unknown(e: dict, balance: dict, alone: bool) -> float:
     """MW saved for an element while it is out of service, when that may have
     been part of the saved solve; else 0.
 
     The balance settles it for an element that would have left a gap: the tables
     balance without it, so the project was solved again since. A link between
-    two grid buses leaves none.
+    two grid buses leaves none. Nor may several together, such as the two links
+    of a DC line, so the balance settles only the one that is `alone`.
     """
     left = [np.nan_to_num(mw.to_numpy(dtype=float)) for mw in e["left"].values()]
     largest = max(float(np.abs(mw).max(initial=0.0)) for mw in left)
-    settled = balance["checked"] and np.abs(np.sum(left, axis=0)).max(initial=0.0) > BALANCE_TOL_MW
+    settled = alone and balance["checked"] and np.abs(np.sum(left, axis=0)).max(initial=0.0) > BALANCE_TOL_MW
     return 0.0 if settled or largest <= UNMAPPED_TOL_MW else largest
 
 
@@ -767,12 +778,13 @@ def _first_few(sentences: list, more: str) -> list:
     return sentences if rest <= 0 else [*sentences[:NAMED_AT_MOST], more.format(rest)]
 
 
-def _left_out(elements: list, balance: dict) -> tuple:
+def _left_out(n: pypsa.Network, elements: list, balance: dict) -> tuple:
     """`(notes, unchecked)` for the elements that `_refuse_unmapped` let pass."""
     notes, unchecked = [], []
+    alone = _left_behind(n, elements) == 1
     for e in elements:
         where = f"{e['label']} on {' and '.join(e['mw'])}"
-        if left := _solve_unknown(e, balance):
+        if left := _solve_unknown(e, balance, alone):
             state = (
                 "switched off in the project" if not e["active"]
                 else "outside its build year and lifetime in at least one period"
@@ -1018,7 +1030,7 @@ def tables_from_network(n: pypsa.Network, net, registry):
     demand, notes = _solved_demand(n)
     dispatch, loads = to_dispatch_table(n), to_loads_table(n, net, demand)
     balance = check_balance(n, net, dispatch, loads)
-    left_out, unchecked = _left_out(elements, balance)
+    left_out, unchecked = _left_out(n, elements, balance)
     if not balance["checked"]:
         unchecked.append(
             "Not checked: the project was solved with grid losses, and the saved file does not hold them, so the "

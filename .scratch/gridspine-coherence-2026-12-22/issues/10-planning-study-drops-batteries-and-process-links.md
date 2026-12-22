@@ -82,5 +82,7 @@ The tolerance in 2 is 0.001 MW per load and hour (`DEMAND_TOL_MW`).
 - Nothing that a manifest names is opened, because a project bundle brings its own manifest. So a reuse of a reuse made before the balance record is no longer followed to its first run: it says "Not checked".
 - A run made before the balance record says so itself. When the dispatch stage refuses, the tables of an earlier run of the same inputs go too.
 - `from_dispatch` is fingerprinted with the source's balance record. A run recorded before that reads as having seen no record: `stale` once its source has one, else unchanged.
-- A link between two grid buses that is out of service but still has saved power is listed as not checked: the balance cannot see it. For a battery the balance settles it, so it keeps the plain note.
+- A link between two grid buses that is out of service but still has saved power is listed as not checked: the balance cannot see it. For a battery the balance settles it, so it keeps the plain note, but only when no other element, unit or load that is out of service has saved power: the two links of a DC line leave no gap together, though each would alone.
+- The digest of the project is taken before its file is read. A save while the study runs then reads as a change of the project.
+- Text in a run's files that UTF-8 cannot hold is shown with `?`. Before, the status route answered 500.
 - A record of another shape, too large or too deep counts as no record. The lists name five elements and count the rest.

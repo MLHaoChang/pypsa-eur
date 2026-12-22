@@ -20,6 +20,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from gridspine.drivers import year_study
 from gridspine.drivers.freshness import (
     BALANCE_JSON,
     RECORD_VERSION,
@@ -522,6 +523,66 @@ def test_power_left_behind_by_a_battery_is_settled_by_the_balance(known, grid, l
     assert any("“OLD”" in u for u in record["notes"]) is known
 
 
+def _pair(n):
+    """A DC line made of two links: each alone would leave a gap, both leave none."""
+    n.add("Bus", "DC", carrier="DC")
+    n.add("Link", "DC1", bus0=BUS, bus1="DC", p_nom=200, p_min_pu=1.0)
+    n.add("Link", "DC2", bus0="DC", bus1="BUS_01", p_nom=200, p_min_pu=1.0)
+
+
+def _pair_off(n):
+    n.links.loc[["DC1", "DC2"], "active"] = False
+
+
+def _not_checked(record):
+    return [
+        name
+        for u in record["unchecked"]
+        for name in ("DC1", "DC2", "OLD")
+        if f"“{name}”" in u
+    ]
+
+
+def test_two_links_in_series_switched_off_after_the_solve_are_not_vouched_for(
+    grid, solve
+):
+    record = _tables(solve(_pair, after=_pair_off), grid)[2]
+    assert record["balance"]["checked"] is True and record["notes"] == []
+    assert _not_checked(record) == ["DC1", "DC2"]
+
+
+def test_a_battery_that_was_solved_out_does_not_hide_the_pair(grid, solve):
+    n = load_solved_network(solve(_pair, after=_pair_off))
+    n.add("StorageUnit", "OLD", bus=BUS, p_nom=800, active=False)
+    n.storage_units_t.p["OLD"] = 700.0
+    assert sorted(_not_checked(tables_from_network(n, *grid)[2])) == [
+        "DC1",
+        "DC2",
+        "OLD",
+    ]
+
+
+@pytest.mark.parametrize(
+    "component, frame", [("Generator", "generators"), ("Load", "loads")]
+)
+def test_a_battery_switched_off_with_what_it_served_is_not_vouched_for(
+    component, frame, grid, plain
+):
+    """Both off after the solve: together they leave no gap."""
+    n, name = plain, {"Generator": "G_BUS_30", "Load": "LD_BUS_16"}[component]
+    n.add("StorageUnit", "OLD", bus=BUS, p_nom=800, active=False)
+    served = getattr(n, f"{frame}_t").p[name]
+    assert served.abs().max() > 1
+    n.storage_units_t.p["OLD"] = served if component == "Load" else -served
+    getattr(n, frame).loc[name, "active"] = False
+    # another unit gave what the solve with both of them would have left to it
+    other = n.generators_t.p.min().drop(name, errors="ignore").idxmax()
+    n.generators_t.p[other] += served if component == "Generator" else -served
+    record = tables_from_network(n, *grid)[2]
+    assert record["balance"]["checked"] is True and record["notes"] == []
+    assert _not_checked(record) == ["OLD"]
+
+
 def test_power_left_behind_outside_the_lifetime_is_named_too(grid, grown):
     n = grown
     _tie(n)
@@ -971,6 +1032,31 @@ def test_running_both_studies_again_clears_the_note(chain):
     st = _status(b, from_dispatch=a, project_file=project)
     assert (st["freshness"], st["source_unchecked"]) == ("current", [])
     assert any("“IDLE”" in note for note in st["source_notes"])
+
+
+def test_a_project_saved_while_its_study_runs_is_not_the_one_studied(
+    plain_path, tmp_path, monkeypatch
+):
+    project, a, b = tmp_path / "network.nc", tmp_path / "a", tmp_path / "b"
+    shutil.copy(plain_path, project)
+    build = year_study.tables_from_network
+
+    def saved_meanwhile(*args):
+        tables = build(*args)
+        _change(project, _battery)
+        return tables
+
+    monkeypatch.setattr(year_study, "tables_from_network", saved_meanwhile)
+    source = _study(a, from_network=project)["dispatch_source"]
+    studied = hashlib.sha256(plain_path.read_bytes()).hexdigest()
+    assert source["network_sha256"] == source["project"]["network_sha256"] == studied
+    _study(b, from_dispatch=a, project_file=project)
+    assert _status(a, from_network=project)["freshness"] == "stale"
+    st = _status(b, from_dispatch=a, project_file=project)
+    assert (st["freshness"], st["source_unchecked"]) == (
+        "stale",
+        [PROJECT_NOTES["changed"]],
+    )
 
 
 def test_a_reuse_says_when_the_project_behind_it_is_gone(chain):

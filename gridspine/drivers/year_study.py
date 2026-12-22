@@ -430,17 +430,20 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS):
         progress.tick("ingest", 1, 1)
 
         stage = "dispatch"
+        # Before the file is read: a save while the study runs then reads as a
+        # change of the project, and never as the project that was studied.
+        digest = _sha256(src)
         n = load_solved_network(src)
         dispatch, loads, record = tables_from_network(n, net, registry)
         _write_stage_tables(outdir, loads, dispatch)
         dispatch_source = {
             "network": str(src),
-            "network_sha256": _sha256(src),
+            "network_sha256": digest,
             "hours": int(pd.Series(dispatch["hour"]).nunique()),
             "commitment": record["commitment"],
             **_write_balance(
                 outdir, record["balance"], record["notes"], record["unchecked"],
-                {"network_sha256": _sha256(src)},
+                {"network_sha256": digest},
             ),
         }
         progress.tick("dispatch", 1, 1)
