@@ -1,8 +1,10 @@
-"""Loading is the larger of both ends (engine check E2-09), and an outage without
+"""
+Loading is the larger of both ends (engine check E2-09), and an outage without
 a load flow solution is named, never passed over (E2-11).
 
 The oracle is pandapower's own ``loading_percent``, which takes the larger end,
-each against its own winding's rating."""
+each against its own winding's rating.
+"""
 
 import copy
 import math
@@ -159,8 +161,10 @@ def test_a_pair_of_outages_reads_the_larger_end():
 
 
 def test_the_lower_voltage_end_can_be_the_one_over_its_rating():
-    """The tap makes the two ends differ: at the higher voltage end alone every
-    transformer is within its rating."""
+    """
+    The tap makes the two ends differ: at the higher voltage end alone every
+    transformer is within its rating.
+    """
     net = _plant("lv", -4, load=22.0)
     net.trafo.at[1, "in_service"] = False
     pp.runpp(net)

@@ -244,7 +244,10 @@ def test_a_screened_run_of_an_earlier_judging_rule_reads_stale(out):
     path = out / fr.INPUTS_RECORD
     record = json.loads(path.read_text())
     assert record["rules"] == fr.JUDGING_RULES
-    for old in ({k: v for k, v in record.items() if k != "rules"}, {**record, "rules": 1}):
+    for old in (
+        {k: v for k, v in record.items() if k != "rules"},
+        {**record, "rules": 1},
+    ):
         path.write_text(json.dumps(old))
         assert _judge(out, cfg) == ("stale", ["rules"], None)
 

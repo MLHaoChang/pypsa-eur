@@ -296,6 +296,9 @@ def test_a_run_whose_planning_screen_used_an_earlier_rule_reads_out_of_date(ran)
     assert ce.get_state(hub)["stale"] is False
     path.write_text(json.dumps({k: v for k, v in meta.items() if k != "rules"}))
     assert ce.get_state(hub)["stale"] is True
-    for unreadable in ("not json", "[]"):  # no summary to compare: the other pins decide
+    for unreadable in (
+        "not json",
+        "[]",
+    ):  # no summary to compare: the other pins decide
         path.write_text(unreadable)
         assert ce._planning_pins(ce.campus_dir(hub)) == []
