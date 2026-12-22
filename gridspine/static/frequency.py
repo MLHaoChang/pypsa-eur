@@ -461,7 +461,7 @@ def native_droop_reference(genset, gfm, dp, t_end=5.0, dt=1e-3, f0=F0):
 @dataclasses.dataclass
 class Metrics:
     rocof0_hz_per_s: float
-    rocof_window_hz_per_s: float
+    rocof_window_hz_per_s: float  # the largest change over any ``window_ms`` (signed), as a rate
     window_ms: float
     nadir_hz: float              # the extreme Δf (signed: below 0 for a deficit)
     t_nadir_s: float
@@ -528,9 +528,11 @@ def metrics(trace, window_ms=500.0, band_hz=0.1) -> Metrics:
     if trace.trip is not None:
         return Metrics(trace.rocof0, math.nan, window_ms, math.nan, math.nan, math.nan, math.nan,
                        dict(trace.saturated), None, trace.trip)
-    w = window_ms / 1000.0
-    iw = min(int(round(w / (trace.t[1] - trace.t[0]))), len(trace.t) - 1)
-    rocof_w = (trace.df[iw] - trace.df[0]) / trace.t[iw]
+    # RoCoF: the steepest window anywhere in the event, Δf 0 before it (E3-01)
+    dt = trace.t[1] - trace.t[0]
+    iw = max(1, int(round(window_ms / 1000.0 / dt)))
+    change = trace.df - np.concatenate([np.zeros(iw), trace.df])[:len(trace.df)]
+    rocof_w = change[int(np.argmax(np.abs(change)))] / (iw * dt)
     i_ext = int(np.argmax(np.abs(trace.df)))
     qss = float(trace.df[-1])
     outside = np.flatnonzero(np.abs(trace.df - qss) > band_hz)
