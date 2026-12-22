@@ -134,3 +134,20 @@ def test_a_child_reads_out_of_date_when_its_parents_template_changed(client, stu
     os.utime(marker, (later, later))
     assert _study(client, "Tool What If")["state"] == "out_of_date"
     assert _study(client, "Tool Baseline")["state"] == "current"  # its own marker
+
+
+def test_a_project_without_a_revision_is_not_judged_by_the_open_ones(
+    client, studied, monkeypatch, tmp_path
+):
+    """Coherence issue 27: metadata without a revision counts as revision 0."""
+    from routers import compare
+    from services import dirty_state
+
+    dirty_state.bump_revision()
+    assert dirty_state.revision() != 0
+    record = {"status": "done", "report": dict(REPORT), "network_revision": 0}
+    monkeypatch.setattr(
+        compare, "_saved_results_state", lambda _d: {"eh_study_record": record}
+    )
+    monkeypatch.setattr(compare, "_inherited_marker_changed", lambda *_a: False)
+    assert compare._saved_study(tmp_path, {}).state == "current"
