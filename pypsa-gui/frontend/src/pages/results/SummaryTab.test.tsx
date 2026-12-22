@@ -320,6 +320,24 @@ describe('the Summary under the headline strip (ui-modern 03)', () => {
     expect(screen.getByTestId('summary-cost').querySelector('[data-kpi-value]')?.getAttribute('data-kpi-value')).toBe('€4.50 M')
   })
 
+  it('capital cost over several periods is named as their sum, never per year', async () => {
+    const period = (p: number) => ({ period: p, capex: 4e6, opex: 5e5, total: 4.5e6 })
+    api.getCostBreakdown.mockResolvedValue({ ...COST, by_period: [period(2030), period(2040)] })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('Capital cost, all periods'))
+    expect(cost.textContent).not.toContain('Capital cost per year')
+  })
+
+  it('capital cost narrowed to one of several periods stays a yearly figure', async () => {
+    const period = (p: number) => ({ period: p, capex: 4e6, opex: 5e5, total: 4.5e6 })
+    api.getCostBreakdown.mockResolvedValue({ ...COST, by_period: [period(2030), period(2040)] })
+    renderTab(vi.fn(), 2030)
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('Capital cost per year'))
+    expect(cost.textContent).not.toContain('all periods')
+  })
+
   it('says "solved" on the status line, never the solver term', async () => {
     renderTab()
     const status = await screen.findByTestId('summary-status')

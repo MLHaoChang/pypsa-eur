@@ -91,21 +91,56 @@ def _quiet(ctx) -> int | None:
     return epoch if ctx.write_epoch.value == epoch else None
 
 
-#: How long one try of a page read waits for the lock (s). A short read that
-#: holds it, such as ``GET .../dc-load``, lets go well within this.
-QUIET_WAIT_S = 0.5
+#: How long one page read waits for the network to hold still, in all (s). A
+#: short read that holds the lock, such as ``GET .../dc-load``, lets go well
+#: within this.
+QUIET_WAIT_S = 1.0
+_QUIET_POLL_S = 0.02
 
 
-def quiet_wait(ctx) -> int | None:
-    """``_quiet``, waiting up to ``QUIET_WAIT_S`` for the network to hold still.
+class NetworkBusy(Exception):
+    """The network never held still for a page read."""
+
+
+def _may_wait(ctx, deadline: float) -> bool:
+    """Whether a page read may sleep for the lock: before ``deadline``, never
+    while this thread holds the lock, never behind a running solve."""
+    from services.commercial.binding import _solve_running
+
+    owned = getattr(getattr(ctx, "mutation_lock", None), "_is_owned", None)
+    if time.monotonic() >= deadline or (owned is not None and owned()):
+        return False
+    return getattr(ctx, "solver_state_lock", None) is None or not _solve_running(ctx)
+
+
+def quiet_read(ctx, read):
+    """``read()`` while the context's network holds still (``_quiet`` before
+    and after, the same token), else ``NetworkBusy``.
 
     A read holds the mutation lock too, and a page sends its reads together, so
-    one try calls a neighbour's read a write. For a page read only: the flow
-    poll and the pins keep ``_quiet``, which never waits."""
+    one refused try is no write: it is tried again until ``QUIET_WAIT_S`` has
+    passed, and at least twice. An answer is never kept across a wait: a REST
+    edit moves no epoch. What ``read`` raises on a network that held still is
+    its own, raised at once. For a page read only, from a plain ``def`` route:
+    the flow poll and the pins keep ``_quiet``, which never waits."""
     deadline = time.monotonic() + QUIET_WAIT_S
-    while (epoch := _quiet(ctx)) is None and time.monotonic() < deadline:
-        time.sleep(0.02)
-    return epoch
+    tries = 0
+    while True:
+        epoch = _quiet(ctx)
+        if epoch is not None:
+            try:
+                out = read()
+            except Exception:
+                if _quiet(ctx) == epoch:
+                    raise
+            else:
+                if _quiet(ctx) == epoch:
+                    return out
+        tries += 1
+        if _may_wait(ctx, deadline):
+            time.sleep(_QUIET_POLL_S)
+        elif tries >= 2:
+            raise NetworkBusy
 
 
 def network_probe(name: str, registry_key: str) -> NetworkProbe:

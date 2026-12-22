@@ -70,35 +70,28 @@ def assumptions_payload(proj: AuthorizedProject) -> dict:
     )  # {name}'s own: the live one if open, else its file
     links: frozenset[str] = frozenset()
     if ctx is not None and getattr(ctx, "network", None) is not None:
-        for _ in range(2):
-            epoch = study_chain.quiet_wait(ctx)
-            if epoch is None:
-                continue
-            try:
-                template = read_template(proj.directory)
-                rows = run_assumptions(ctx.network, cfg, template)
-                links = frozenset(
-                    flow_service._connection(ctx.network, cfg, template)[1]
-                )
-            except Exception:  # noqa: BLE001 - an unreadable source is a row, not a 500
-                logger.warning(
-                    "assumptions: the run's assumed inputs of %s could not be read",
-                    proj.name,
-                    exc_info=True,
-                )
-                run_problem = "the run's assumed inputs could not be read"
-                break
-            if study_chain._quiet(ctx) == epoch:
-                run_rows = rows
-                break
-        else:
+        def take():
+            template = read_template(proj.directory)
+            rows = run_assumptions(ctx.network, cfg, template)
+            return rows, frozenset(flow_service._connection(ctx.network, cfg, template)[1])
+
+        try:
+            run_rows, links = study_chain.quiet_read(ctx, take)
+        except study_chain.NetworkBusy:
             raise HTTPException(
                 409,
                 {
                     "error_kind": "network_busy",
                     "message": "The network is being changed; try again.",
                 },
+            ) from None
+        except Exception:  # noqa: BLE001 - an unreadable source is a row, not a 500
+            logger.warning(
+                "assumptions: the run's assumed inputs of %s could not be read",
+                proj.name,
+                exc_info=True,
             )
+            run_problem = "the run's assumed inputs could not be read"
     else:
         # No network open: the goal rows still stand (run_assumptions(None, ...)).
         try:

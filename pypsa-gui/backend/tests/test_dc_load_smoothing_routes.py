@@ -3,6 +3,7 @@
 # ruff: noqa: F811
 from __future__ import annotations
 
+import itertools
 from types import SimpleNamespace
 
 import pytest
@@ -159,11 +160,11 @@ def test_a_viewer_reads_all_three(world, as_user, monkeypatch):
     ] == [200] * 3
 
 
-def test_a_write_in_flight_is_retried_once_then_network_busy(
+def test_a_write_in_flight_is_retried_then_network_busy(
     client, hub, served, monkeypatch
 ):
-    """GK B (98) 5: the network is read under the write epoch; a busy epoch twice is a 409, nothing served."""
-    _open(monkeypatch, epochs=[None, None])
+    """GK B (98) 5: the network is read under the write epoch; busy to the end of the wait is a 409, nothing served."""
+    _open(monkeypatch, epochs=itertools.repeat(None))
     r = client.get(BASE)
     assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "network_busy"
     assert served == []
