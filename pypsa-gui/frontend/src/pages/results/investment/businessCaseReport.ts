@@ -397,7 +397,6 @@ export const KPI_REASON: Record<string, string> = {
   not_established: 'an input section is not established',
   investment_case_missing: 'there is no current investment case',
   current_assumptions_not_established: 'the current inputs cannot be read now',
-  link_capacity_rule_changed: 'how capacity built in steps is counted changed',
 }
 
 /** "operating_not_established: x, y" → "the operating section is not established (x, y)". */
@@ -486,10 +485,21 @@ const STALE_PART: Record<string, string> = {
   investment_case: 'the investment case',
 }
 
+/** Causes that are an app update, not a change of the user's: said in full, never
+ *  through the "changed since this report was computed" line. */
+const APP_UPDATE: Record<string, string> = {
+  link_capacity_rule_changed: 'an app update corrected how capacity built in steps is counted',
+}
+
 /** One out-of-date line (UX 7), or null when the report is current. */
 export function staleText(s: BusinessCaseStudy | null): string | null {
   const st = s?.staleness
   if (!s?.report || !st) return null
+  const update = st.changed?.length ? undefined : APP_UPDATE[st.reason ?? '']
+  if (update && st.stale === null) {
+    return `Unconfirmed: ${update}, and the app can't tell yet whether that affects this report. Reload the page in a moment.`
+  }
+  if (update && st.stale) return `Out of date: ${update}. Run the business case again for current figures.`
   if (st.stale === null) return `Unconfirmed: ${reasonWords(st.reason ?? null)}.`
   if (!st.stale) return null
   const parts = (st.changed ?? []).map(c => STALE_PART[c] ?? words(c).toLowerCase())

@@ -266,8 +266,15 @@ describe('the run', () => {
 
   it('a report from before Link steps were counted per period says so', () => {
     mount({ ...DONE, staleness: { stale: true, changed: [], reason: 'link_capacity_rule_changed' } })
-    expect(screen.getByTestId('bc-out-of-date').textContent)
-      .toContain('Out of date: how capacity built in steps is counted changed since this report was computed.')
+    expect(screen.getByTestId('bc-out-of-date').textContent).toBe(
+      'Out of date: an app update corrected how capacity built in steps is counted. Run the business case again for current figures.')
+  })
+
+  it('a network that cannot be read leaves that report unconfirmed, with the cause', () => {
+    mount({ ...DONE, staleness: { stale: null, changed: [], reason: 'link_capacity_rule_changed' } })
+    expect(screen.getByTestId('bc-out-of-date').textContent).toBe(
+      "Unconfirmed: an app update corrected how capacity built in steps is counted, and the app can't tell yet "
+      + 'whether that affects this report. Reload the page in a moment.')
   })
 
   it('the break-even select stores through the caller', () => {

@@ -777,9 +777,15 @@ def test_the_workbook_says_why_an_old_report_is_out_of_date():
     from services.results_workbook.business_case import business_case_text
 
     state = {"stale": True, "changed": [], "reason": "link_capacity_rule_changed"}
-    assert business_case_text({"x": 1}, state).startswith(
-        "Out of date: changed since the run (how capacity built in steps is counted)."
+    want = (
+        "Out of date: an app update corrected how capacity built in steps is counted. "
+        "The figures describe an earlier run and are not shown. "
+        "Run the business case again."
     )
+    assert business_case_text({"x": 1}, state) == want
+    assert business_case_text({"x": 1}, {**state, "stale": None}) == want
+    edited = business_case_text({"x": 1}, {**state, "changed": ["investment_case"]})
+    assert edited.startswith("Out of date: changed since the run (investment_case).")
 
 
 # ── without Link steps nothing moves ────────────────────────────────────────

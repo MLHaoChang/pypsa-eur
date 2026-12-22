@@ -99,9 +99,9 @@ def _put(ws, row: int, col: int, value: Any):
     return put(ws, row, col, value)
 
 
-#: A stale reason that is no input's name, in words.
-_STALE_WORDS = {
-    "link_capacity_rule_changed": "how capacity built in steps is counted",
+#: A stale reason that is an app update, not a change of the user's, in words.
+_APP_UPDATE = {
+    "link_capacity_rule_changed": "an app update corrected how capacity built in steps is counted",
 }
 
 
@@ -111,13 +111,11 @@ def business_case_text(report: dict | None, state: dict | None) -> str:
         return "None stored. Run the business case on the Results page, Investment tab."
     st = state or {}
     if st.get("stale") is not False:
-        changed = (
-            ", ".join(st.get("changed") or [])
-            or _STALE_WORDS.get(st.get("reason"), st.get("reason"))
-            or "not readable now"
-        )
+        changed = ", ".join(st.get("changed") or [])
+        update = None if changed else _APP_UPDATE.get(st.get("reason"))
+        changed = changed or st.get("reason") or "not readable now"
         return (
-            f"Out of date: changed since the run ({changed}). The figures describe an earlier "
+            f"Out of date: {update or f'changed since the run ({changed})'}. The figures describe an earlier "
             f"run and are not shown. Run the business case again."
         )
     return f"current, {report.get('basis', {}).get('label', '')}"
