@@ -148,6 +148,9 @@ Loops 1 to 3 are checked. Still open, in this order:
    | Margin loop six times, each kept | **E8-32**: 26,280 to 340,959 EUR with the target met from the start |
    | Unserved-energy loop six times, each kept | Same setting and cost each time |
    | Frequency cuts, load changed, solve, campus run, cuts again | **E8-35**: battery 382.9 MW, 262.5 MW from a fresh start |
+   | Frequency cuts, tuning, cuts | tuning answers "capacity is needed" at 10, 60, 150 and 260 MW, so nothing changes. An order where both act was not found |
+   | Frequency cuts, taken back, solve, cuts again | **E8-39**: 327.4 MW instead of 382.9 MW |
+   | Campus run stopped before its purchases | **E8-40**: old settings beside the new sizing |
    | Frequency cuts that cannot be met, then a plain solve | **E8-34**: the project stays infeasible |
    | Margin then unserved-energy loop, and the other way round, each kept | Same plan both ways. The second loop leaves the first one's setting in force. The margin loop says so, the unserved-energy loop does not |
 
