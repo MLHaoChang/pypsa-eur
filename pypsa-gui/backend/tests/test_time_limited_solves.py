@@ -452,22 +452,24 @@ def test_one_stopped_lp_solve_fails_a_single_solve(
     assert any("Solver stopped (time_limit)" in line for line in lines), lines
 
 
+# "myopic_sized" sizes in its first period and only dispatches in its second:
+# two different solve calls. The operational run solves its reference first.
 @pytest.mark.parametrize(
-    "path, total, unit",
+    "path, which, total, unit",
     [
-        ("rolling", 4, "window"),
-        ("operational", 4, "window"),
-        ("myopic_sized", 2, "period"),
-        ("myopic_fixed", 2, "period"),
+        ("rolling", 2, 4, "window"),
+        ("operational", 3, 4, "window"),
+        ("myopic_sized", 1, 2, "period"),
+        ("myopic_sized", 2, 2, "period"),
+        ("myopic_fixed", 2, 2, "period"),
     ],
 )
 def test_a_run_with_one_stopped_mip_solve_completes_and_never_reads_optimal(
-    reset_backend, stop_solve, path, total, unit
+    reset_backend, stop_solve, path, which, total, unit
 ):
-    reference = path == "operational"
-    calls = stop_solve(2 + reference)
+    calls = stop_solve(which)
     _, status, condition, state, _ = _solve_path(reset_backend, path, uc=True)
-    assert len(calls) == total + reference
+    assert len(calls) == total + (path == "operational")
     assert (status, condition) == (
         "ok",
         f"time_limit: 1 of {total} {unit}s stopped before the optimum",
@@ -1011,6 +1013,7 @@ def test_an_infeasible_first_value_is_still_unreachable():
             [("warning", "validation_failed")],
             "ended with: validation_failed. Fix that first",
         ),
+        ([("error", None)], "ended with: error. Fix that first"),
         ([("warning", "time_limit")], "(1 of 1 did not finish)"),
         ([("warning", "terminated_by_limit (gap 0.3)")], "Raise or remove that limit"),
     ],
