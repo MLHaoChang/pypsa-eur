@@ -117,10 +117,10 @@ def _units(island) -> dict:
 NOT_CHECKED_WORDS = "Not checked"
 
 
-def _outcome(v) -> tuple[str | None, str | None]:
+def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
     """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
-    status says it all. ``services.solver.island`` owns the rules and the words."""
-    from services.solver.island import INFEASIBLE, NOT_CHECKED, fuel_shortfall, refusal_words
+    status says it all. ``limits``: False for the baseline, which has none. ``services.solver.island`` owns the rules and the words."""
+    from services.solver.island import INFEASIBLE, NOT_CHECKED, capital, fuel_shortfall, refusal_words
 
     status, reason = v.get("status"), v.get("reason")
     if status == NOT_CHECKED:
@@ -128,12 +128,14 @@ def _outcome(v) -> tuple[str | None, str | None]:
     elif status == "refused":
         status, reason = "Refused", refusal_words(reason) if reason else None
     elif status in INFEASIBLE or v.get("condition") in INFEASIBLE:
-        status, reason = "Infeasible", reason or "no plan within the allowed sizes meets the island limits"
+        status, reason = "Infeasible", reason or (
+            "no plan within the allowed sizes meets the island limits" if limits else
+            "no plan within the allowed sizes serves the site, even without the island limits")
     if short := fuel_shortfall(v.get("facts")):
-        reason = f"{reason} {short[:1].upper()}{short[1:]}" if reason else short
+        reason = f"{reason} {capital(short)}" if reason else short
         status = "Fuel too small" if status == "ok" else status
     if reason:
-        reason = reason[:1].upper() + reason[1:]
+        reason = capital(reason)
         reason += "" if reason.endswith(".") else "."
     return status, reason
 
@@ -141,7 +143,7 @@ def _outcome(v) -> tuple[str | None, str | None]:
 def _costs(study) -> dict:
     variants = study["variants"]
     capability = study.get("cost_of_island_capability") or {}
-    status, reason = _outcome(variants["baseline"])
+    status, reason = _outcome(variants["baseline"], limits=False)
     rows = [["baseline (no island rows)", status, variants["baseline"].get("objective"),
              0.0 if status == "ok" else None, reason]]
     for sc in study.get("scenarios") or [k for k in variants if k != "baseline"]:

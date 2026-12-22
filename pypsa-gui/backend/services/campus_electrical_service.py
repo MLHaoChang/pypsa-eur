@@ -2221,13 +2221,14 @@ def get_island(project) -> dict:
         offered_services,
         validate,
     )
-    from services.solver.island import settled_study
+    from services.solver.island import multi_period_reason, settled_study
 
     require_capacity_expansion(project)
     sidecar, study = _island_paths(project)
     # One read: the revision is the hash of the very bytes parsed (GK B3 (6)).
     raw = sidecar.read_bytes() if sidecar.is_file() else None
     config = json.loads(raw) if raw is not None else None
+    refusal = island_study_refusal(project)
     services, warnings, unit_controls = None, [], None
     if config is not None:
         try:
@@ -2241,8 +2242,9 @@ def get_island(project) -> dict:
             # The sidecar's content hash: a PATCH passes it back as ``base`` and
             # is refused (409) when the file changed since (GK B3 K1).
             "revision": _revision(raw),
-            "study": settled_study(json.loads(study.read_text())) if study.is_file() else None,
-            "study_refusal": island_study_refusal(project),
+            "study": settled_study(json.loads(study.read_text()), refused=multi_period_reason(refusal["years"])
+                                   if refusal else None) if study.is_file() else None,
+            "study_refusal": refusal,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
                          if study.is_file() else None),

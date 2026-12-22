@@ -659,19 +659,31 @@ def _named(names) -> str:
     return ", ".join(f"\u201c{_display(x)}\u201d" for x in names)
 
 
-def _capital(text: str) -> str:
+def capital(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+#: How a solve that proved nothing ended: the words of the Results pages' REFERENCE_CONDITION_WORDS.
+_ENDED = {"unbounded": "has no bounded answer", "time_limit": "hit the time limit",
+          "iteration_limit": "hit the iteration limit", "suboptimal": "did not converge",
+          "numeric": "did not converge"}
+
+
 def _unfinished(variant) -> str | None:
-    """Why a solve that is neither optimal nor infeasible proves nothing, or None."""
-    status, condition = str(variant.get("status")), variant.get("condition")
-    if status == "ok" and str(condition) == "optimal":
+    """Why a solve that is not optimal proves nothing, or None."""
+    condition = variant.get("condition")
+    if str(variant.get("status")) == "ok" and str(condition) == "optimal":
         return None
-    ended = str(condition or status).replace("_", " ")
-    return (f"the solver did not finish with a proven answer (it ended with: {ended}), so the result says "
-            "nothing about the island limits." if ended != "ok" else
-            "the study did not record how its solve ended, so the result says nothing about the island limits.")
+    if condition is None and variant.get("status") == "ok":
+        return "the study did not record how its solve ended, so the result says nothing about the island limits."
+    return (f"the study's solve {_ENDED.get(str(condition), 'did not finish')}, so the result says nothing about the "
+            "island limits.")
+
+
+def _infeasible(variant) -> bool:
+    """The solver proved no plan holds the limits. ``ok`` beside an infeasible condition is no such proof."""
+    status = str(variant.get("status"))
+    return status in INFEASIBLE or (status != "ok" and str(variant.get("condition")) in INFEASIBLE)
 
 
 def not_checked_reason(variant) -> str | None:
@@ -686,9 +698,10 @@ def not_checked_reason(variant) -> str | None:
     status = str(variant.get("status"))
     if status == NOT_CHECKED:
         return variant.get("reason") or "the study recorded no reason. Run the study again."
-    if status == "refused" or status in INFEASIBLE or str(variant.get("condition")) in INFEASIBLE:
+    if status == "refused" or _infeasible(variant):
         return None
-    facts = variant.get("facts") or {}
+    facts = variant.get("facts")
+    facts = facts if isinstance(facts, dict) else {}
     reasons = [_unfinished(variant)]
     if facts.get("skipped"):
         reasons.append(_skipped_reason(facts))
@@ -708,7 +721,7 @@ def not_checked_reason(variant) -> str | None:
             reasons.append("the network has no critical load for the island to carry, so the study had no "
                            "load to hold.")
     reasons = [r for r in reasons if r]
-    return " ".join([reasons[0], *map(_capital, reasons[1:])]) if reasons else None
+    return " ".join([reasons[0], *map(capital, reasons[1:])]) if reasons else None
 
 
 def _skipped_reason(facts) -> str:
@@ -759,7 +772,7 @@ def fuel_shortfall(facts) -> str | None:
         elif b.get("status") == "fail":
             need, have = _mwh(b["need_mwh"], b["have_mwh"])
             out.append(f"the fuel bus {_named([bus])} needs {need} MWh and holds {have} MWh")
-    return "; ".join(out) or "the fuel on site is too small"
+    return ". ".join([out[0], *map(capital, out[1:])]) if out else "the fuel on site is too small"
 
 
 def _mwh(*values) -> list[str]:
@@ -771,20 +784,25 @@ def _mwh(*values) -> list[str]:
     return text
 
 
-def settled_study(study):
+def settled_study(study, *, refused: str | None = None):
     """The island study with ``not_checked_reason`` applied to each variant: one that checked nothing reads
     ``not_checked`` with its reason, no objective and no binding rows, and a cost needs a checked variant on
     each side of it (and a baseline whose solve finished). The producer and every reader of a stored study
     pass through here, so a study stored before the rule reads the same as one run today. Returns a copy; the
-    file is never rewritten, and applying it twice changes nothing."""
-    if not isinstance(study, dict) or not isinstance(study.get("variants"), dict):
-        return study
+    file is never rewritten, and applying it twice changes nothing.
+
+    ``refused``: why the study does not run on the project as it is now (it was staged since), which leaves
+    none of the stored study's results standing."""
+    if not isinstance(study, dict):
+        return None
+    stored = study.get("variants")
     variants = {}
-    for name, variant in study["variants"].items():
+    for name, variant in (stored if isinstance(stored, dict) else {}).items():
         variant = variant if isinstance(variant, dict) else {}
         # The baseline has no island rows to check; its solve must still finish for a cost to mean something.
         why = (not_checked_reason(variant) if name != "baseline" or variant.get("status") == NOT_CHECKED
-               else _unfinished(variant) if variant.get("status") == "ok" else None)
+               else None if _infeasible(variant) else _unfinished(variant))
+        why = refused or why
         variants[name] = variant if why is None else {
             **variant, "status": NOT_CHECKED, "reason": why, "objective": None,
             **({"binding": None} if "binding" in variant else {})}

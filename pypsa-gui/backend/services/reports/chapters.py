@@ -228,7 +228,9 @@ def island_tables(payload: dict, source_path: str) -> dict:
         t = payload["tables"].get(tid)
         if not t:
             continue
-        rows = [[_g(v) if _num(v) is not None else F.fmt_text(v) for v in r] for r in t["rows"]]
+        # The costs table says in its status and reason why a cell is empty, so it stays empty.
+        rows = [["" if v is None and tid == "costs" else _g(v) if _num(v) is not None else F.fmt_text(v)
+                 for v in r] for r in t["rows"]]
         out[f"island_{tid}"] = EvidenceTable(
             table_id=f"island_{tid}", columns=t["columns"], rows=rows,
             caption=f"{t['title']} ({t['model']})" if t.get("model") else t["title"],

@@ -84,6 +84,7 @@ describe('ControlChapter (control-strategy 06)', () => {
 
   it('says no limit was reached only when every scenario was checked and its duals read', () => {
     const ok = ['seamless', 'ok', 110, 10, null]
+    expect(controlFindings(study([['seamless', 'Fuel too small', 110, 10, 'Too small.']]))!.limits).toBeNull()
     expect(controlFindings(study([ok]))!.limits).toBe(0)
     expect(controlFindings(study([ok], [['seamless', 'A mixed-integer solve has no duals', null, null]]))!.limits).toBeNull()
     expect(controlFindings(study([ok, ['ups_bridged', 'Not checked', null, null, WHY]],

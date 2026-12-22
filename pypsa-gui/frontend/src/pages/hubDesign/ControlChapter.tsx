@@ -51,7 +51,7 @@ export function controlFindings(report: IslandReport | null | undefined): Contro
     return { scenario: String(r[0]), eur: typeof v === 'number' && Number.isFinite(v) ? v : null, status,
       checked: !UNCHECKED.includes(status) }
   })
-  const unread = found.some(c => !c.checked) || (binding?.rows.length ?? 0) > reached
+  const unread = found.some(c => !!c.status && c.status !== 'ok') || (binding?.rows.length ?? 0) > reached
   return {
     costs: found,
     limits: reached === 0 && unread ? null : reached,

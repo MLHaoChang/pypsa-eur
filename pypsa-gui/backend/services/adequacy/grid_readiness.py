@@ -2451,11 +2451,11 @@ def _island_rows(inp: _Inputs) -> list[dict]:
         elif v.get("status") == study_rules.NOT_CHECKED:
             verdict, note = "unknown", f"Not checked: {v.get('reason')}"
             if short := study_rules.fuel_shortfall(v.get("facts")):
-                note += f" {short[:1].upper()}{short[1:]}."
+                note += f" {study_rules.capital(short)}."
         else:
             short = study_rules.fuel_shortfall(v.get("facts")) if v.get("status") == "ok" else None
             if short:
-                verdict, value, note = "fail", "fuel too small", f"{short[:1].upper()}{short[1:]}"
+                verdict, value, note = "fail", "fuel too small", study_rules.capital(short)
             elif v.get("status") == "ok":
                 verdict, value, note = "pass", "feasible", "The plan, sized with the island rows, is feasible"
                 if fuel and fuel["verdict"] == "unknown":
@@ -2505,7 +2505,7 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
     verdict, value = "unknown", None
     if "fail" in fuels:
         short = study_rules.fuel_shortfall(fuels["fail"])
-        verdict, value, note = "fail", "too small", f"{short[:1].upper()}{short[1:]}"
+        verdict, value, note = "fail", "too small", study_rules.capital(short)
     elif unfed := next((f["fuel"]["unchecked"] for f in found if (f.get("fuel") or {}).get("unchecked")), None):
         note = (f"Not checked: {_asset_names(unfed)} {'has' if len(unfed) == 1 else 'have'} no fuel tank in the "
                 "model, so the study checked the other generators' fuel only")

@@ -108,7 +108,7 @@ def test_a_time_limited_solve_proves_nothing():
     out = _study(solve=limited)
     assert out["variants"]["seamless"]["condition"] == "time_limit"
     _assert_nothing_claimed(out)
-    assert "it ended with: time limit" in out["variants"]["seamless"]["reason"]
+    assert "hit the time limit" in out["variants"]["seamless"]["reason"]
 
 
 def test_an_unfinished_baseline_leaves_the_checked_scenario_without_a_cost():
@@ -152,8 +152,13 @@ def test_a_variant_that_holds_every_clause_is_checked():
     "variant, words",
     [
         ({**CHECKED, "status": "warning"}, "did not finish"),
-        ({**CHECKED, "condition": "suboptimal"}, "it ended with: suboptimal"),
+        ({**CHECKED, "condition": "suboptimal"}, "did not converge"),
         ({**CHECKED, "condition": None}, "did not record how its solve ended"),
+        (
+            {**CHECKED, "condition": "infeasible"},
+            "did not finish",
+        ),  # "ok" beside it proves nothing
+        ({**CHECKED, "facts": ["not", "a", "record"]}, "recorded no island limits"),
         ({**CHECKED, "facts": None}, "recorded no island limits"),
         ({**CHECKED, "facts": {}}, "recorded no island limits"),
         (_with(skipped=I.NOTHING_EXTENDABLE), "has a fixed size"),
@@ -180,6 +185,7 @@ def test_each_clause_alone_makes_a_variant_not_checked(variant, words):
         {"status": "warning", "condition": "infeasible"},
         {"status": "warning", "condition": "infeasible_or_unbounded"},
         {"status": "infeasible"},
+        {"status": "infeasible", "condition": "error"},
     ],
 )
 def test_a_refused_or_infeasible_variant_keeps_its_own_verdict(variant):
@@ -575,3 +581,114 @@ def test_the_workbook_key_figure_says_not_checked(monkeypatch):
     }
     assert keys["Cost of island capability \u2014 seamless"] == "Not checked"
     assert keys["Cost of island capability \u2014 planned"] == 2.0
+
+
+# ── what the reviews of this change found ───────────────────────────────────
+
+
+def test_a_malformed_stored_study_is_no_result_and_no_error():
+    assert I.settled_study(["x"]) is None
+    assert I.settled_study({"variants": ["x"]})["variants"] == {}
+    out = I.settled_study({"variants": {"seamless": "x"}, "cost_of_seamless": 0.0})
+    _assert_nothing_claimed(out)
+
+
+def test_a_project_staged_after_its_study_keeps_no_result(project):
+    ce.save_island(project, _config())
+    ce.run_island_study(project)
+    assert ce.get_island(project)["study"]["variants"]["seamless"]["status"] == "ok"
+    _stage(project)
+    study = ce.get_island(project)["study"]
+    _assert_nothing_claimed(study)
+    assert "stages 2027, 2030 and 2035" in study["variants"]["seamless"]["reason"]
+    columns, rows = _table(project, "costs")
+    assert all(r[columns.index("status")] == NOT_CHECKED_WORDS for r in rows.values())
+    assert all(
+        r[columns.index("cost of island capability")] is None for r in rows.values()
+    )
+
+
+@pytest.mark.parametrize(
+    "tank, words", [(100.0, "holds 100 MWh"), (None, "has no tank")]
+)
+def test_a_real_study_finds_the_fuel_shortfall(tank, words):
+    """5 MW critical for 24 h through a 0.4 genset needs 300 MWh of fuel."""
+    n = _hub(load=5.0, crit=5.0)
+    n.add("Bus", "fuel")
+    n.add(
+        "Link",
+        "g",
+        bus0="fuel",
+        bus1="site",
+        p_nom=25.0,
+        efficiency=0.4,
+        marginal_cost=1000.0,
+    )
+    if tank is not None:
+        n.add("Store", "tank", bus="fuel", e_nom=tank)
+    config = _seamless(_units(gensets={"g": _genset()}), fuel_h=24.0)
+    v = I.island_study(n, config)["variants"]["seamless"]
+    assert v["status"] == "ok"
+    assert "needs 300 MWh" in I.fuel_shortfall(
+        v["facts"]
+    ) and words in I.fuel_shortfall(v["facts"])
+
+
+def test_a_real_fixed_check_that_fails_is_named_in_words():
+    """The refusal the solve raises, not a typed copy of it."""
+    with pytest.raises(I.IslandRefusal) as exc:
+        I._row(None, I._Lin(), I._Lin().plus(2.5), "Island-n1-up-bess_new", None)
+    assert "loss of BESS new, upward reserve\u201d is short by 2.5" in I.refusal_words(
+        str(exc.value)
+    )
+
+
+def test_an_infeasible_baseline_does_not_blame_the_island_limits():
+    from services.campus_island_report import _outcome
+
+    status, reason = _outcome(
+        {"status": "warning", "condition": "infeasible"}, limits=False
+    )
+    assert status == "Infeasible" and "even without the island limits" in reason
+
+
+def test_the_word_report_leaves_an_unchecked_cost_empty():
+    from services.reports.chapters import island_tables
+
+    t = {
+        "title": "Cost of island capability",
+        "columns": ["scenario", "status", "objective", "cost", "reason"],
+        "rows": [["seamless", NOT_CHECKED_WORDS, None, None, "Why."]],
+    }
+    assert island_tables({"tables": {"costs": t}}, "x")["island_costs"].rows == [
+        ["seamless", "Not checked", "", "", "Why."]
+    ]
+
+
+def test_the_page_uses_the_same_words():
+    """Parity with the frontend's copies: the limit names, the solve endings and the unchecked statuses."""
+    import pathlib
+
+    src = pathlib.Path(__file__).parents[2] / "frontend" / "src" / "pages"
+    table = (src / "CampusIslandSection.tsx").read_text(encoding="utf-8")
+    for words in (
+        "`Island N-1: loss of ${displayName(m[2])}, ${m[1].toLowerCase() === 'up' ? 'upward' : 'downward'} reserve`",
+        "`Island: largest load step, upward reserve${m[1] ? ` (${displayName(m[1])})` : ''}`",
+        "'Island: loss of the PV output, upward reserve'",
+    ):
+        assert words in table
+    refused = "{}: short by 1 with nothing this solve can size"
+    assert "\u201cIsland N-1: loss of X, downward reserve\u201d" in I.refusal_words(
+        refused.format("Island-n1-down-x")
+    )
+    assert (
+        "\u201cIsland: largest load step, upward reserve (X)\u201d"
+        in I.refusal_words(refused.format("Island-e2-up-x"))
+    )
+    assert "\u201cIsland: largest load step, upward reserve\u201d" in I.refusal_words(
+        refused.format("Island-e2-up")
+    )
+    endings = (src / "results" / "OperationalGap.tsx").read_text(encoding="utf-8")
+    assert all(f"{k}: '{v}'" in endings for k, v in I._ENDED.items())
+    tile = (src / "hubDesign" / "ControlChapter.tsx").read_text(encoding="utf-8")
+    assert f"const UNCHECKED = ['{NOT_CHECKED_WORDS}', 'Refused']" in tile
