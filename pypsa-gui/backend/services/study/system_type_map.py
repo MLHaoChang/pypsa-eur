@@ -20,6 +20,9 @@ Pure part, built on the 03a comparison (`supply_architectures.compare`):
   fixed asset it changes no optimum. Assets come from the 03a groups
   (`SA.classify`), which leave out every shortfall slack, so a fuel price
   never touches the value of lost load.
+* **What it moves.** The input the solve reads (E5-22): a fuel curve's fuel
+  price, an upfront cost or its parts, the priced fuel supply of a genset Link.
+  A column the solve writes again would leave the result unchanged.
 * **Cells.** Every pair of the two axes' values, solved by the 03a comparison
   (the other assets omitted, each architecture sized by the LP). A cell's
   winner is the cheapest solved architecture; its gap is the runner-up's cost
@@ -34,6 +37,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from services import fuel_curve
+from services.asset_schema.derive import effective_discount_rate, scale_purchase_cost
 from services.study import supply_architectures as SA
 
 __all__ = [
@@ -186,8 +191,70 @@ _EXTENDABLE = {
 }
 
 
+#: Any valid rate: see `_scale_purchase_costs`.
+_RATE = 0.07
+
+
 def _weights(n):
     return n.snapshot_weightings["objective"]
+
+
+def _scale_purchase_costs(n, var: Variable, factor: float, groups: dict) -> int:
+    """The sized assets whose purchase cost was multiplied, where the solve reads it (E5-22)."""
+    moved = 0
+    for component, name in _members(n, var, groups):
+        static = n.components[component].static
+        flag = _EXTENDABLE.get(component)
+        if var.extendable_only and not (
+            flag in static.columns and bool(static.at[name, flag])
+        ):
+            continue
+        # The solve prices the parts again at the project's rate, so the rate here only fills the stored column.
+        rate = effective_discount_rate(static.loc[name].get("discount_rate"), _RATE)
+        moved += scale_purchase_cost(n, component, name, factor, discount_rate=rate)
+    return moved
+
+
+def _scale_curve_fuel(n, var: Variable, factor: float, groups: dict) -> set[str]:
+    """The gensets whose marginal cost the solve writes from a fuel curve: their fuel price moves (E5-22)."""
+    if var.variable_id != "genset_fuel_price":
+        return set()
+    gens = n.generators
+    names = {
+        name
+        for component, name in _members(n, var, groups)
+        if component == "Generator"
+        and "marginal_cost" in fuel_curve.owned(gens.loc[name])
+        and gens.at[name, fuel_curve.PRICE]
+    }
+    for name in names:
+        gens.at[name, fuel_curve.PRICE] *= factor
+    fuel_curve.apply(n, sorted(names), stamp=False)
+    return names
+
+
+def _priced_members(n, var: Variable, groups: dict) -> list[tuple[str, str]]:
+    """The members whose field holds what the variable names. A genset Link's fuel is priced at the generators on
+    its fuel bus; the Link's own cost is then its upkeep, and each supply counts once. Unpriced there, the Link's
+    cost is the fuel."""
+    members = _members(n, var, groups)
+    if var.variable_id != "genset_fuel_price":
+        return members
+    gens, slacks = n.generators, SA.slack_names(n)
+    timed = n.generators_t.marginal_cost
+    out: dict[tuple[str, str], None] = {}
+    for component, name in members:
+        supplies = []
+        if component == "Link":
+            on_bus = gens.index[gens["bus"] == n.links.at[name, "bus0"]]
+            supplies = [
+                ("Generator", str(g))
+                for g in on_bus
+                if str(g) not in slacks
+                and (gens.at[g, "marginal_cost"] or (g in timed and timed[g].any()))
+            ]
+        out.update(dict.fromkeys(supplies or [(component, name)]))
+    return list(out)
 
 
 def apply_variable(
@@ -197,15 +264,16 @@ def apply_variable(
     values and time series; a resource clipped at 1.0, see the module
     docstring). ``n`` must be a private copy."""
     groups = SA.classify(n) if groups is None else groups
-    scaled = 0
+    if var.component_field == "capital_cost":
+        return Applied(_scale_purchase_costs(n, var, factor, groups))
+    curves = _scale_curve_fuel(n, var, factor, groups)
+    scaled = len(curves)
     kept = lost = 0.0
-    for component, name in _members(n, var, groups):
+    for component, name in _priced_members(n, var, groups):
+        if name in curves:
+            continue
         comp = n.components[component]
         static = comp.static
-        if var.extendable_only:
-            flag = _EXTENDABLE.get(component)
-            if flag not in static.columns or not bool(static.at[name, flag]):
-                continue
         series = comp.dynamic.get(var.component_field)
         dynamic = series is not None and name in series.columns
         if var.component_field in static.columns and name in static.index:

@@ -140,3 +140,32 @@ def apply_parts(n, component_class: str, name: str, parts: Mapping[str, Any], *,
             df.at[name, col] = float("nan") if v is None else v
     for col, v in derived.items():
         df.at[name, col] = v
+
+
+def scale_purchase_cost(n, component_class: str, name: str, factor: float, *, discount_rate: float) -> bool:
+    """
+    Multiply an asset's purchase cost by `factor` where the solve reads it; False when it has none. A priced
+    composite asset moves each part's upfront cost, and its FOM share / `factor` so its fixed O&M stays put. A plain
+    asset moves `overnight_cost` and `capital_cost` together, since the solve ignores the second beside the first.
+    """
+    df = getattr(n, CLASS_ATTR[component_class])
+    row = df.loc[name]
+    if has_parts(component_class, row):
+        parts: dict[str, float] = {}
+        for spec in composite_parts(component_class):
+            overnight = number(row.get(spec.column("overnight")))
+            if overnight is None:
+                continue
+            parts[spec.column("overnight")] = overnight * factor
+            share = number(row.get(spec.column("fom_share")))
+            if share:
+                parts[spec.column("fom_share")] = share / factor
+        apply_parts(n, component_class, name, parts, discount_rate=discount_rate)
+        return True
+    moved = False
+    for col in ("capital_cost", "overnight_cost"):
+        value = number(row.get(col))
+        if value:
+            df.at[name, col] = value * factor
+            moved = True
+    return moved

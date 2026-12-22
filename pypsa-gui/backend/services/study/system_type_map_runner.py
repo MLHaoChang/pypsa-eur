@@ -39,7 +39,8 @@ logger = logging.getLogger(__name__)
 
 KIND = "system_type_map"
 AUX = "system_type_map"
-SCHEMA_VERSION = 1
+#: 2: a fuel curve's fuel price and an upfront cost move the result (E5-22); an older map may show no effect.
+SCHEMA_VERSION = 2
 
 
 def start(

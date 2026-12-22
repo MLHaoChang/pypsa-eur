@@ -1,0 +1,233 @@
+"""E5-22: a sensitivity factor moves the cost it names in the solved result, or is refused. Never a silent zero."""
+
+import queue
+import threading
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+
+from services.asset_schema.derive import apply_parts
+from services.asset_schema.schema import composite_parts
+from services.finance import sensitivity as S
+from services.solver_service import SolverConfig, run_simulation
+from services.study import system_type_map as M
+
+YEAR = 365.0
+CAPITAL = {
+    "pv_capital_cost": "pv",
+    "battery_capital_cost": "bat",
+    "genset_capital_cost": "g",
+}
+
+
+def _net(priced="yearly"):
+    """One site day standing for a year; `priced`: how the sized assets carry their purchase cost."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030", periods=24, freq="h"))
+    n.snapshot_weightings.loc[:, :] = YEAR
+    n.add("Carrier", ["AC", "solar", "wind", "gas", "battery", "grid"])
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=5.0)
+    hour = np.arange(24)
+    sun = 0.8 * np.clip(np.sin((hour - 6) / 12 * np.pi), 0, 1)
+
+    def cost(eur):
+        sized = dict(p_nom_extendable=True, p_nom_max=50.0, lifetime=20.0)
+        if priced != "yearly":
+            sized |= dict(overnight_cost=eur * 10.0, discount_rate=0.07)
+        return sized | (dict(capital_cost=eur) if priced != "upfront" else {})
+
+    n.add("Generator", "pv", bus="b", carrier="solar", p_max_pu=sun, **cost(40_000.0))
+    n.add(
+        "Generator",
+        "wind",
+        bus="b",
+        carrier="wind",
+        p_nom=2.0,
+        p_max_pu=0.4 + 0.2 * np.cos(hour / 4),
+    )
+    n.add(
+        "Generator",
+        "g",
+        bus="b",
+        carrier="gas",
+        marginal_cost=80.0,
+        p_nom_min=1.0,
+        **cost(30_000.0),
+    )
+    n.add("Generator", "grid", bus="b", carrier="grid", p_nom=2.5, marginal_cost=60.0)
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="b",
+        carrier="battery",
+        max_hours=4.0,
+        cyclic_state_of_charge=True,
+        p_nom_min=1.0,
+        **cost(20_000.0),
+    )
+    return n
+
+
+def _curve(n, slope=2.5, price=32.0):
+    n.generators["fuel_curve_slope"] = np.nan
+    n.generators["fuel_price"] = np.nan
+    n.generators.loc["g", ["fuel_curve_slope", "fuel_price"]] = [slope, price]
+    return n
+
+
+def _battery_parts(n):
+    n.storage_units["overnight_cost"] = np.nan
+    parts = {}
+    for spec, upfront in zip(
+        composite_parts("StorageUnit"), (150_000.0, 60_000.0), strict=True
+    ):
+        parts |= {
+            spec.column("overnight"): upfront,
+            spec.column("lifetime"): 20.0,
+            spec.column("fom_share"): 0.02,
+        }
+    apply_parts(n, "StorageUnit", "bat", parts, discount_rate=0.07)
+    return n
+
+
+def _cost(n):
+    status, condition = run_simulation(
+        SolverConfig(solver_name="highs"),
+        n,
+        threading.Lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **_kw: None,
+    )
+    assert status in ("ok", "optimal"), condition
+    return float(n.objective) + float(n.objective_constant or 0.0)
+
+
+def _moved(build, variable_id, factor=1.2):
+    n = build()
+    assert M.apply_variable(n, M.VARIABLES[variable_id], factor).scaled
+    return _cost(n) - _cost(build())
+
+
+@pytest.mark.parametrize("variable_id", sorted(M.VARIABLES))
+def test_every_map_variable_moves_the_solved_cost(variable_id):
+    assert abs(_moved(_net, variable_id)) > 1_000.0
+
+
+def test_the_fuel_price_moves_a_genset_with_a_fuel_curve_as_a_typed_price_does():
+    typed = _cost(_curve(_net(), price=32.0 * 1.2)) - _cost(_curve(_net()))
+    assert typed > 1_000.0
+    assert _moved(lambda: _curve(_net()), "genset_fuel_price") == pytest.approx(
+        typed, rel=1e-6
+    )
+
+
+@pytest.mark.parametrize("variable_id", sorted(CAPITAL))
+@pytest.mark.parametrize("priced", ["upfront", "both"])
+def test_a_capital_cost_moves_an_asset_priced_by_its_upfront_cost(variable_id, priced):
+    n = _net(priced)
+    name = CAPITAL[variable_id]
+    frame = n.storage_units if name == "bat" else n.generators
+    before = float(frame.at[name, "overnight_cost"])
+    assert M.apply_variable(n, M.VARIABLES[variable_id], 1.2).scaled == 1
+    assert float(frame.at[name, "overnight_cost"]) == pytest.approx(1.2 * before)
+    assert _moved(lambda: _net(priced), variable_id) > 1_000.0
+
+
+def test_a_battery_priced_by_parts_moves_its_purchase_cost_and_not_its_upkeep():
+    n = _battery_parts(_net("upfront"))
+    upkeep, yearly = (
+        float(n.storage_units.at["bat", c]) for c in ("fom_cost", "capital_cost")
+    )
+    assert M.apply_variable(n, M.VARIABLES["battery_capital_cost"], 1.2).scaled == 1
+    assert float(n.storage_units.at["bat", "fom_cost"]) == pytest.approx(upkeep)
+    assert float(n.storage_units.at["bat", "capital_cost"]) == pytest.approx(
+        1.2 * yearly
+    )
+    # At least the forced 1 MW pays the step in full.
+    assert (
+        _moved(lambda: _battery_parts(_net("upfront")), "battery_capital_cost")
+        >= 0.2 * yearly - 1.0
+    )
+
+
+def _link_genset(shared=False, supply_cost=30.0):
+    n = _net()
+    n.remove("Generator", "g")
+    n.add("Bus", "fuel", carrier="gas")
+    n.add(
+        "Generator",
+        "supply",
+        bus="fuel",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=supply_cost,
+    )
+    for name in ("g1", "g2"):
+        n.add(
+            "Link",
+            name,
+            bus0="fuel",
+            bus1="b",
+            carrier="OCGT",
+            p_nom=10.0,
+            efficiency=0.4,
+            marginal_cost=5.0,
+        )
+    if shared:
+        n.add("Load", "boiler", bus="fuel", p_set=1.0)
+    return n
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_the_fuel_price_of_a_genset_link_is_its_supply_once_and_not_its_own_upkeep(
+    shared,
+):
+    n = _link_genset(shared)
+    assert M.apply_variable(n, M.VARIABLES["genset_fuel_price"], 1.2).scaled == 1
+    assert float(n.generators.at["supply", "marginal_cost"]) == pytest.approx(36.0)
+    assert list(n.links.marginal_cost) == [5.0, 5.0]
+
+
+def test_a_genset_link_on_unpriced_fuel_keeps_its_price_on_the_link():
+    n = _link_genset(supply_cost=0.0)
+    assert M.apply_variable(n, M.VARIABLES["genset_fuel_price"], 1.2).scaled == 2
+    assert list(n.links.marginal_cost) == [6.0, 6.0]
+
+
+def _ppa(**kw):
+    return {
+        "contracts": [
+            {"type": "ppa", "id": "c", "seller": "owner", "buyer": "site", **kw}
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    "contract",
+    [
+        {"price": 0.0},
+        {"price": 50.0, "pricing": "market_plus_premium", "premium_eur_per_mwh": 0.0},
+    ],
+)
+def test_a_ppa_priced_at_zero_is_refused_and_not_shown_as_no_effect(contract):
+    with pytest.raises(S.StepRefused) as exc:
+        S.ppa_step(_ppa(**contract), "owner", 1.1)
+    assert exc.value.code == "no_ppa_contract"
+
+
+def test_a_sweep_refuses_a_yearly_cost_the_upfront_cost_overrides():
+    from services.workflow_tools import SensitivityChange, cost_the_parts_own_problem
+
+    def problem(priced, attribute="capital_cost"):
+        change = SensitivityChange(
+            component_class="Generator", names=["pv"], attribute=attribute, value=1.0
+        )
+        return cost_the_parts_own_problem(_net(priced), change)
+
+    assert "upfront cost" in problem("both") and "pv" in problem("both")
+    assert problem("yearly") is None
+    assert problem("both", "marginal_cost") is None

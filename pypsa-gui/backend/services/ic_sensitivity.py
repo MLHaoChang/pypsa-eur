@@ -43,6 +43,7 @@ from services.asset_schema.derive import (
     effective_discount_rate,
     has_parts,
     number,
+    scale_purchase_cost,
 )
 from services.asset_schema.schema import CLASS_ATTR, composite_parts
 from services.finance import sensitivity as S
@@ -78,36 +79,15 @@ def _rate(row, global_rate: float) -> float:
 
 def capex_step(n, owned, f: float, global_rate: float) -> list[str]:
     """Owner assets' purchase costs × `f` on `n` (mutated); the assets
-    touched. A priced composite asset moves each part's upfront cost, and its
-    FOM share ÷ `f` so its fixed O&M stays put (that is the opex driver); a
-    plain asset moves `overnight_cost` and `capital_cost` together."""
+    touched (`derive.scale_purchase_cost`); the fixed O&M is the opex driver."""
     touched: list[str] = []
     for comp, name in owned:
         df = _frame(n, comp)
         if name not in df.index:
             continue
-        row = df.loc[name]
-        if has_parts(comp, row):
-            parts: dict[str, float] = {}
-            for spec in composite_parts(comp):
-                ov = number(row.get(spec.column("overnight")))
-                if ov is None:
-                    continue
-                parts[spec.column("overnight")] = ov * f
-                share = number(row.get(spec.column("fom_share")))
-                if share:
-                    parts[spec.column("fom_share")] = share / f
-            apply_parts(n, comp, name, parts, discount_rate=_rate(row, global_rate))
-            touched.append(name)
-            continue
-        moved = False
-        for col in ("capital_cost", "overnight_cost"):
-            if col in df.columns:
-                v = number(df.at[name, col])
-                if v is not None and v != 0:
-                    df.at[name, col] = v * f
-                    moved = True
-        if moved:
+        if scale_purchase_cost(
+            n, comp, name, f, discount_rate=_rate(df.loc[name], global_rate)
+        ):
             touched.append(name)
     if not touched:
         raise S.StepRefused(

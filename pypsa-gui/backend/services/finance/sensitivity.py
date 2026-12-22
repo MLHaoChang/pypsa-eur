@@ -109,7 +109,7 @@ def ppa_step(commercial: dict, owner: str, f: float) -> tuple[dict, list[str]]:
                 if c.get("pricing") == "market_plus_premium"
                 else "price"
             )
-            if c.get(field) is not None:
+            if c.get(field):  # a price of 0 stays 0: nothing to change
                 c = {**c, field: float(c[field]) * f}
                 touched.append(str(c.get("id")))
         contracts.append(c)
