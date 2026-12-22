@@ -53,17 +53,24 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
     # `site_battery` stands already: the sizing chose nothing there.
     assert study["short_lived_cells"] == named == short_lived_cells(n, cfg)
 
-    def cells(**finance):
+    def cells(cfg_default=cfg.default_lifetime, **finance):
+        changed = {"finance": {**cfg.finance, **finance}}
         return short_lived_cells(
-            n, dataclasses.replace(cfg, finance={**cfg.finance, **finance})
+            n, dataclasses.replace(cfg, default_lifetime=cfg_default, **changed)
         )
 
     assert cells(replacement_rule="fixed") == []  # finance shortens nothing
+    # A blank or endless life is annuitised over the config's default.
+    life = n.storage_units.at["bess_new", "inv_energy_lifetime"]
+    for blank in (float("nan"), float("inf")):
+        n.storage_units.loc["bess_new", "inv_energy_lifetime"] = blank
+        assert [c["sizing_years"] for c in cells()] == [cfg.default_lifetime]
+        assert [c["sizing_years"] for c in cells(cfg_default=30.0)] == [30.0]
+    n.storage_units.loc["bess_new", "inv_energy_lifetime"] = life
     weights = n.snapshot_weightings["objective"].copy()
     n.snapshot_weightings["objective"] = weights * 0.5
     assert cells() == named  # half a year solved: its cycles are scaled to a full one
     n.snapshot_weightings["objective"] = weights
-    life = n.storage_units.at["bess_new", "inv_energy_lifetime"]
     n.storage_units.loc["bess_new", "inv_energy_lifetime"] = d.life_years
     assert cells() == []  # the sizing was told the same life
     n.storage_units.loc["bess_new", "inv_energy_lifetime"] = life
