@@ -25,7 +25,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
 
 describe('Exports › MATPOWER', () => {
   it.each([
-    ['{"Link": 2, "series": 1}', 'The MATPOWER file does not hold 2 links · 1 time series.'],
+    ['{"Link": 2, "series": 1}', 'Not in the file: 2 links and 1 time series.'],
+    ['{"Carrier": 4, "Link": 1, "series": 2}', 'Not in the file: 4 carriers, 1 link and 2 time series.'],
     ['{}', ''],
     [undefined, ''],
   ])('with the header %s it says "%s"', async (header, said) => {
@@ -39,9 +40,9 @@ describe('Exports › MATPOWER', () => {
   })
 
   it.each([
-    [{}, 'The MATPOWER file holds one of 24 snapshots, 2030-01-05 18:00: 12.35 MW of demand, the highest. The MATPOWER file does not hold 1 time series.'],
-    [{ period: 2040, highest: false }, 'The MATPOWER file holds one of 24 snapshots, 2030-01-05 18:00 of period 2040: 12.35 MW of demand. The MATPOWER file does not hold 1 time series.'],
-    [{ snapshots: 1 }, 'The MATPOWER file does not hold 1 time series.'],
+    [{}, 'The file holds one hour of 24: 2030-01-05 18:00, with the highest demand, 12.35 MW. Not in the file: 1 time series.'],
+    [{ period: 2040, highest: false }, 'The file holds one hour of 24: 2030-01-05 18:00 of period 2040, with a demand of 12.35 MW. Not in the file: 1 time series.'],
+    [{ snapshots: 1 }, 'Not in the file: 1 time series.'],
   ])('says which snapshot the file holds (%j)', async (more, said) => {
     const hour = { snapshot: '2030-01-05T18:00:00', period: null, demand_mw: 12.3456, highest: true, snapshots: 24, ...more }
     vi.spyOn(client, 'get').mockResolvedValue({ data: new Blob(['x']),
