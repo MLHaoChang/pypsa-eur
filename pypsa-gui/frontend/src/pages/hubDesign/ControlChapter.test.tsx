@@ -54,10 +54,51 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('ControlChapter (control-strategy 06)', () => {
   it('reads the cost of island capability and the limits reached from the report', () => {
-    expect(controlFindings(REPORT)).toEqual({ costs: [{ scenario: 'island', eur: 184125 }], limits: 1 })
+    expect(controlFindings(REPORT)).toEqual({
+      costs: [{ scenario: 'island', eur: 184125, status: 'ok', checked: true }], limits: 1, reasons: [] })
     expect(controlFindings({ ...REPORT, tables: [] })).toBeNull()
     expect(controlFindings(null)).toBeNull()
     expect(controlFindings({} as IslandReport)).toBeNull()
+  })
+
+  const WHY = 'Every battery and generator the island limits could size has a fixed size, so the study applied no island limit.'
+  const COSTS = ['scenario', 'status', 'objective', 'cost of island capability', 'reason']
+  const BINDING = ['scenario', 'row', 'hours binding', 'sum of duals']
+  const BASELINE = ['baseline (no island rows)', 'ok', 100, 0, null]
+  const study = (costs: unknown[][], binding: unknown[][] = []): IslandReport => ({ caveat: '', missing: [],
+    tables: [table('costs', COSTS, [BASELINE, ...costs]), table('binding', BINDING, binding)] })
+
+  it('a study that checked nothing: "not checked", its reason once, and no word on limits or euros', async () => {
+    api.islandReport.mockResolvedValue(study(
+      [['seamless', 'Not checked', null, null, WHY], ['ups_bridged', 'Not checked', null, null, WHY]],
+      [['seamless', 'Not checked', null, null], ['ups_bridged', 'Not checked', null, null]]))
+    mount()
+    const costs = await screen.findByTestId('hub-chapter-control-costs')
+    expect([...costs.querySelectorAll('li')].map(li => li.textContent)).toEqual(['Seamless: not checked', 'UPS-bridged: not checked'])
+    expect(screen.getAllByTestId('hub-chapter-control-reason').map(p => p.textContent)).toEqual([WHY])
+    expect(costs.compareDocumentPosition(screen.getByTestId('hub-chapter-control-reason'))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByTestId('hub-chapter-control-limits')).toBeNull()
+    expect(screen.getByTestId('hub-chapter-control-tile').textContent).not.toMatch(/€|limit was reached/)
+  })
+
+  it('says no limit was reached only when every scenario was checked and its duals read', () => {
+    const ok = ['seamless', 'ok', 110, 10, null]
+    expect(controlFindings(study([ok]))!.limits).toBe(0)
+    expect(controlFindings(study([ok], [['seamless', 'A mixed-integer solve has no duals', null, null]]))!.limits).toBeNull()
+    expect(controlFindings(study([ok, ['ups_bridged', 'Not checked', null, null, WHY]],
+      [['ups_bridged', 'Not checked', null, null]]))!.limits).toBeNull()
+    expect(controlFindings(study([ok, ['ups_bridged', 'Not checked', null, null, WHY]],
+      [['seamless', 'reserve', 3, 12.5], ['ups_bridged', 'Not checked', null, null]]))!.limits).toBe(1)
+  })
+
+  it('counts a refused scenario as unchecked, and an infeasible one as a finding with its reason', async () => {
+    api.islandReport.mockResolvedValue(study([['seamless', 'Infeasible', null, null, 'No plan meets the limits.'],
+      ['ups_bridged', 'Refused', null, null, 'It needs pickup blocks.']]))
+    mount()
+    const costs = await screen.findByTestId('hub-chapter-control-costs')
+    expect([...costs.querySelectorAll('li')].map(li => li.textContent)).toEqual(['Seamless: infeasible', 'UPS-bridged: refused'])
+    expect(controlFindings(await api.islandReport())!.costs.map(c => c.checked)).toEqual([true, false])
   })
 
   it('shows the island study and opens its detail in Expert', async () => {

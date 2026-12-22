@@ -322,6 +322,32 @@ describe('island section: the form', () => {
     expect((screen.getByRole('button', { name: /Run cost-of-islanding study/ }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('a staged project: the run button is disabled, with the reason as visible text beside it', async () => {
+    const message = 'Not checked: the cost-of-islanding study runs on projects with one planning period, and this one has stages 2027, 2030 and 2035.'
+    api.island.mockResolvedValue({ config: CONFIG, study: null, revision: 'r1', study_refusal: {
+      error_kind: 'island_study_multi_period_unsupported', message, years: [2027, 2030, 2035] } })
+    renderSection()
+    const said = await screen.findByTestId('island-study-refusal')
+    expect(said.textContent).toBe(message)
+    const button = screen.getByRole('button', { name: /Run cost-of-islanding study/ }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.getAttribute('aria-describedby')).toBe(said.id)
+    expect(said.parentElement).toBe(button.parentElement)
+  })
+
+  it('shows a reason in full, wrapped and left-aligned, with an empty cost cell', () => {
+    const why = 'Every battery and generator the island limits could size has a fixed size, so the study applied no island limit.'
+    renderReport({ ...REPORT, tables: [{ ...REPORT.tables[1],
+      columns: ['scenario', 'status', 'objective', 'cost of island capability', 'reason'],
+      rows: [['seamless', 'Not checked', null, null, why]] }] })
+    const cells = [...screen.getByTestId('island-table-costs').querySelectorAll('tbody td')].map(td => td.textContent)
+    expect(cells.slice(0, 5)).toEqual(['Seamless', 'Not checked', '', '', why])
+    const cell = screen.getByTestId('island-reason')
+    expect(cell.className).toMatch(/whitespace-normal/)
+    expect(cell.className).toMatch(/text-left/)
+    expect(cell.className).not.toMatch(/truncate/)
+  })
+
   it('says when the project has no island requirements', async () => {
     api.island.mockResolvedValue({ config: null, study: null })
     api.islandReport.mockResolvedValue({ caveat: CAVEAT, tables: [], missing: ['island_config.json'] })

@@ -183,6 +183,15 @@ describe('StudyChainStepper', () => {
     expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
   })
 
+  it('Guided Dynamics is not done when the island study checked no scenario', async () => {
+    mount(chain({ dynamics: 'done' }), 'guided', true, false)
+    vi.spyOn(campusApi, 'islandReport').mockResolvedValue({ caveat: '', missing: [], tables: [
+      { id: 'costs', group: 'study', columns: ['scenario', 'status', 'cost of island capability'],
+        rows: [['base', 'ok', 0], ['seamless', 'Not checked', null]] }] } as never)
+    expect(await screen.findByTestId('stage-dynamics-no-result')).toBeTruthy()
+    expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
+  })
+
   it('Expert Dynamics follows the Grid-forming result, not the solve', async () => {
     // Solved, but no Grid-forming result: the neutral line, no link to a tab that reads Not run yet.
     const c = chain({ dynamics: 'done' })

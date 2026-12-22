@@ -188,7 +188,8 @@
         "scenario",
         "status",
         "objective",
-        "cost of island capability"
+        "cost of island capability",
+        "reason"
       ],
       "group": "study",
       "id": "costs",
@@ -198,19 +199,22 @@
           "baseline (no island rows)",
           "ok",
           400.0,
-          0.0
+          0.0,
+          null
         ],
         [
           "ups_bridged",
           "ok",
           400.0,
-          0.0
+          0.0,
+          null
         ],
         [
           "seamless",
           "ok",
           1400.0,
-          1000.0
+          1000.0,
+          null
         ]
       ],
       "title": "Cost of island capability"

@@ -23,23 +23,39 @@ import { scenarioWords } from '../CampusIslandCutsSection'
 import { ISLAND_REPORT_KEY } from '../CampusIslandSection'
 
 export interface ControlFindings {
-  costs: { scenario: string; eur: number | null }[]
-  limits: number
+  /** `checked`: the study held the site to its island limits in this scenario. */
+  costs: { scenario: string; eur: number | null; status: string; checked: boolean }[]
+  /** The limits reached; null when no scenario's limits could be read. */
+  limits: number | null
+  /** Why a scenario has no result, or falls short: each reason once. */
+  reasons: string[]
 }
+
+/** The report's status words for a scenario held to no island limit. */
+const UNCHECKED = ['Not checked', 'Refused']
 
 /** The report's study tables, in words; null when the report has no study. */
 export function controlFindings(report: IslandReport | null | undefined): ControlFindings | null {
   const costs = report?.tables?.find(t => t.id === 'costs' && t.group === 'study')
   if (!costs) return null
   const col = costs.columns.indexOf('cost of island capability')
+  const [statusCol, reasonCol] = [costs.columns.indexOf('status'), costs.columns.indexOf('reason')]
   const rows = costs.rows.slice(1)  // row 0 is the baseline, 0 by definition
   const binding = report?.tables?.find(t => t.id === 'binding' && t.group === 'study')
+  // A row whose cost is no number names no limit: it says a scenario was not checked, or has no duals to read.
+  const costCol = binding?.columns.indexOf('sum of duals') ?? -1
+  const reached = binding?.rows.filter(r => typeof r[costCol] === 'number').length ?? 0
+  const found = rows.map(r => {
+    const v = col >= 0 ? r[col] : null
+    const status = String(r[statusCol] ?? '')
+    return { scenario: String(r[0]), eur: typeof v === 'number' && Number.isFinite(v) ? v : null, status,
+      checked: !UNCHECKED.includes(status) }
+  })
+  const unread = found.some(c => !c.checked) || (binding?.rows.length ?? 0) > reached
   return {
-    costs: rows.map(r => {
-      const v = col >= 0 ? r[col] : null
-      return { scenario: String(r[0]), eur: typeof v === 'number' && Number.isFinite(v) ? v : null }
-    }),
-    limits: binding?.rows.length ?? 0,
+    costs: found,
+    limits: reached === 0 && unread ? null : reached,
+    reasons: [...new Set(costs.rows.map(r => r[reasonCol]).filter((r): r is string => typeof r === 'string' && !!r))],
   }
 }
 
@@ -102,13 +118,18 @@ export function ControlChapter() {
           </p>
           <ul className={`text-[11.5px] text-text ${stale ? 'opacity-60' : ''}`} data-testid="hub-chapter-control-costs">
             {found.costs.map(c => (
-              <li key={c.scenario}>{scenarioWords(c.scenario)}: {c.eur != null ? eur(c.eur) : 'not solved'}</li>
+              <li key={c.scenario}>{scenarioWords(c.scenario)}: {c.eur != null ? eur(c.eur) : c.status && c.status !== 'ok' ? c.status.toLowerCase() : 'not solved'}</li>
             ))}
           </ul>
-          <p className="text-[11.5px] text-muted" data-testid="hub-chapter-control-limits">
-            {found.limits === 0 ? 'No island limit was reached.'
-              : `${found.limits} island limit${found.limits === 1 ? ' was' : 's were'} reached.`}
-          </p>
+          {found.reasons.map(r => (
+            <p key={r} className="text-[11.5px] text-muted" data-testid="hub-chapter-control-reason">{r}</p>
+          ))}
+          {found.limits != null && (
+            <p className="text-[11.5px] text-muted" data-testid="hub-chapter-control-limits">
+              {found.limits === 0 ? 'No island limit was reached.'
+                : `${found.limits} island limit${found.limits === 1 ? ' was' : 's were'} reached.`}
+            </p>
+          )}
         </div>
         {inScope ? (
           <button type="button" data-testid="hub-chapter-control-open" onClick={openIsland}

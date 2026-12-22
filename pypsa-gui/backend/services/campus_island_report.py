@@ -113,19 +113,25 @@ def _units(island) -> dict:
                   ("unit", "kind", "control or governor", "assumed fields"), rows, assumed)
 
 
+#: The report's word for a variant that checked nothing (``services.solver.island.not_checked_reason``).
+NOT_CHECKED_WORDS = "Not checked"
+
+
 def _outcome(v) -> tuple[str | None, str | None]:
     """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
     status says it all. ``services.solver.island`` owns the rules and the words."""
-    from services.solver.island import INFEASIBLE, NOT_CHECKED, fuel_shortfall
+    from services.solver.island import INFEASIBLE, NOT_CHECKED, fuel_shortfall, refusal_words
 
     status, reason = v.get("status"), v.get("reason")
     if status == NOT_CHECKED:
-        status = "not checked"
+        status = NOT_CHECKED_WORDS
+    elif status == "refused":
+        status, reason = "Refused", refusal_words(reason) if reason else None
     elif status in INFEASIBLE or v.get("condition") in INFEASIBLE:
-        status, reason = "infeasible", reason or "no plan within the allowed sizes meets the island limits"
+        status, reason = "Infeasible", reason or "no plan within the allowed sizes meets the island limits"
     if short := fuel_shortfall(v.get("facts")):
         reason = f"{reason} {short[:1].upper()}{short[1:]}" if reason else short
-        status = "fuel too small" if status == "ok" else status
+        status = "Fuel too small" if status == "ok" else status
     if reason:
         reason = reason[:1].upper() + reason[1:]
         reason += "" if reason.endswith(".") else "."
@@ -153,7 +159,7 @@ def _binding(study) -> dict:
     for sc, v in study["variants"].items():
         if v.get("status") == NOT_CHECKED:         # never "none reached": no limit was applied or proven
             if sc != "baseline":
-                rows.append([sc, "not checked", None, None])
+                rows.append([sc, NOT_CHECKED_WORDS, None, None])
             continue
         if v.get("binding_note"):                  # a mixed-integer solve: no duals, so never "none reached"
             rows.append([sc, v["binding_note"], None, None])

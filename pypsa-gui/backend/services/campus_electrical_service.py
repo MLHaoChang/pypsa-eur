@@ -74,6 +74,7 @@ unsolved network, a description that does not build, and bad settings are
 """
 import contextlib
 import contextvars
+import functools
 import io
 import hashlib
 import json
@@ -2166,10 +2167,42 @@ def _jsonable(value):
     return str(value)
 
 
+@functools.lru_cache(maxsize=32)
+def _stages_of(key: tuple) -> tuple[int, ...]:
+    """The investment periods of the saved network ``_file_key`` names, from its snapshot index alone (the
+    whole network takes seconds to load); ``()`` for a single-period one."""
+    import xarray as xr
+
+    with _netcdf_lock(), xr.open_dataset(key[0]) as ds:
+        if "snapshots_period" not in ds.variables:
+            return ()
+        return tuple(int(p) for p in pd.unique(ds["snapshots_period"].values))
+
+
+def island_study_refusal(project) -> dict | None:
+    """``{error_kind, message, years}`` when the cost-of-islanding study does not run on this project (it is
+    staged), in the words of the study's own 422; None when it does, or when the saved network cannot be
+    read here (the study then answers with its own error)."""
+    from services.solver.island import IslandMultiPeriodRefusal
+
+    try:
+        years = _stages_of(_file_key(_network(project)))
+    except (HTTPException, OSError, ValueError) as exc:
+        logger.info("island: the stages of %s could not be read: %s", project.name, exc)
+        return None
+    return _study_refusal(IslandMultiPeriodRefusal(years)) if years else None
+
+
+def _study_refusal(exc) -> dict:
+    return {"error_kind": exc.error_kind, "message": str(exc), "years": exc.years}
+
+
 def get_island(project) -> dict:
-    """``{config, study, presets, services, warnings}``: the project's island
+    """``{config, study, study_refusal, presets, services, warnings}``: the project's island
     sidecar as written (None when it has none), the last island study (None
-    when none has run since the sidecar was saved), the control presets a
+    when none has run since the sidecar was saved; a scenario that checked nothing
+    reads ``not_checked``, ``settled_study``), why the study does not run on this project
+    (``island_study_refusal``, else None), the control presets a
     project can select, the grid services its converters offer
     (``offered_services``; None without a valid sidecar) and its typed
     warnings (``island_warnings``).
@@ -2188,6 +2221,7 @@ def get_island(project) -> dict:
         offered_services,
         validate,
     )
+    from services.solver.island import settled_study
 
     require_capacity_expansion(project)
     sidecar, study = _island_paths(project)
@@ -2207,7 +2241,8 @@ def get_island(project) -> dict:
             # The sidecar's content hash: a PATCH passes it back as ``base`` and
             # is refused (409) when the file changed since (GK B3 K1).
             "revision": _revision(raw),
-            "study": json.loads(study.read_text()) if study.is_file() else None,
+            "study": settled_study(json.loads(study.read_text())) if study.is_file() else None,
+            "study_refusal": island_study_refusal(project),
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
                          if study.is_file() else None),
@@ -2512,7 +2547,7 @@ def run_island_study(project, scenarios=None) -> dict:
 
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
-    from services.solver.island import IslandRefusal, campus_f_hz, island_study
+    from services.solver.island import IslandMultiPeriodRefusal, IslandRefusal, campus_f_hz, island_study
 
     require_capacity_expansion(project)
     sidecar, study_path = _island_paths(project)
@@ -2532,6 +2567,8 @@ def run_island_study(project, scenarios=None) -> dict:
         n = pypsa.Network(str(nc))
     try:
         out = island_study(n, island, scenarios=scenarios)
+    except IslandMultiPeriodRefusal as exc:
+        raise HTTPException(status_code=422, detail=_study_refusal(exc)) from exc
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     out = json.loads(json.dumps(out, default=_jsonable))

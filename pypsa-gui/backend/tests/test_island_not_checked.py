@@ -1,0 +1,372 @@
+"""An island study that checked nothing never reads as a pass (owner finding "False passes", GK A M1-M5).
+
+The rule is ``services.solver.island.not_checked_reason``. The cases run through the real ``island_study`` on
+the I2 hand network (10 MW load of which 5 MW critical, an extendable battery), then through every reader of
+the stored study: the scorecard, the report, the workbook's key figure and ``GET /island``."""
+from __future__ import annotations
+
+import copy
+import json
+
+import pandas as pd
+import pytest
+from fastapi import HTTPException
+
+from services import campus_electrical_service as ce
+from services import project_registry
+from services.adequacy import grid_readiness as G
+from services.campus_island_report import NOT_CHECKED_WORDS, island_report
+from services.solver import island as I
+from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401  (fixtures)
+from tests.test_grid_readiness import PROFILE, _project, _rows
+from tests.test_island_rows import _genset, _hub, _seamless, _units
+
+FIXED = ("every battery and generator the island limits could size has a fixed size, so the study applied no "
+         "island limit. Let one of them be sized, then run the study again.")
+STAGED = ("Not checked: the cost-of-islanding study runs on projects with one planning period, and this one has "
+          "stages 2027, 2030 and 2035.")
+
+
+def _study(n=None, units=None, **kw):
+    return I.island_study(_hub(load=5.0, crit=5.0) if n is None else n, _seamless(units or _units()), **kw)
+
+
+def _fixed_hub():
+    n = _hub(load=5.0, crit=5.0)
+    n.storage_units["p_nom_extendable"] = False
+    n.storage_units["p_nom"] = 50.0
+    return n
+
+
+def _assert_nothing_claimed(study, *, sc="seamless"):
+    """M4: no objective, no binding rows, no cost."""
+    v = study["variants"][sc]
+    assert v["status"] == I.NOT_CHECKED and v["objective"] is None and not v.get("binding")
+    assert sc not in study["cost_of_island_capability"] and study["cost_of_seamless"] is None
+
+
+# ── the rule, through the real study (M1, M8) ───────────────────────────────
+
+
+def test_a_checked_study_is_ok_and_priced():
+    out = _study()
+    assert out["variants"]["seamless"]["status"] == "ok"
+    assert out["cost_of_island_capability"]["seamless"] == pytest.approx(1000.0, abs=1e-3)
+
+
+def test_a_study_of_fixed_sizes_checked_nothing_and_names_the_units():
+    out = _study(_fixed_hub())
+    _assert_nothing_claimed(out)
+    assert out["variants"]["seamless"]["reason"] == f"{FIXED} Fixed: \u201cBESS\u201d."
+    assert out["variants"]["baseline"]["status"] == "ok"
+
+
+def test_a_unit_the_network_lacks_is_named():
+    out = _study(units=_units(gensets={"diesel_1": _genset()}))
+    _assert_nothing_claimed(out)
+    reason = out["variants"]["seamless"]["reason"]
+    assert "(generator), which the network does not have" in reason and "iesel 1\u201d" in reason
+    assert "diesel_1" not in reason
+
+
+def test_a_site_with_no_critical_load_checked_nothing():
+    units = {k: v for k, v in _units().items() if k != "crit"}
+    out = _study(units=units)
+    _assert_nothing_claimed(out)
+    assert "no critical load" in out["variants"]["seamless"]["reason"]
+
+
+def test_a_time_limited_solve_proves_nothing():
+    """linopy calls a solve that hit its time limit ``ok``; only the condition tells."""
+    def limited(c, fn, **kw):
+        return c.optimize(solver_name="highs", extra_functionality=fn, solver_options={"time_limit": 1e-9}, **kw)
+
+    out = _study(solve=limited)
+    assert out["variants"]["seamless"]["condition"] == "time_limit"
+    _assert_nothing_claimed(out)
+    assert "it ended with: time limit" in out["variants"]["seamless"]["reason"]
+
+
+def test_an_unfinished_baseline_leaves_the_checked_scenario_without_a_cost():
+    ended = []
+
+    def solve(c, fn, **kw):
+        I._default_solve(c, fn, **kw)
+        ended.append(1)
+        return ("ok", "time_limit" if len(ended) == 1 else "optimal")
+
+    out = _study(solve=solve)
+    assert out["variants"]["baseline"]["status"] == I.NOT_CHECKED
+    assert out["variants"]["seamless"]["status"] == "ok" and out["cost_of_island_capability"] == {}
+
+
+# ── each clause on its own: dropping any one must fail here ─────────────────
+
+CHECKED = {"status": "ok", "condition": "optimal", "facts": {"critical_loads": ["crit"], "missing": {}}}
+
+
+def _with(**facts):
+    return {**CHECKED, "facts": {**CHECKED["facts"], **facts}}
+
+
+def test_a_variant_that_holds_every_clause_is_checked():
+    assert I.not_checked_reason(CHECKED) is None
+    assert I.not_checked_reason(_with(missing={"genset": []}, not_built=["bess_new"])) is None
+
+
+@pytest.mark.parametrize("variant, words", [
+    ({**CHECKED, "status": "warning"}, "did not finish"),
+    ({**CHECKED, "condition": "suboptimal"}, "it ended with: suboptimal"),
+    ({**CHECKED, "condition": None}, "did not record how its solve ended"),
+    ({**CHECKED, "facts": None}, "recorded no island limits"),
+    ({**CHECKED, "facts": {}}, "recorded no island limits"),
+    (_with(skipped=I.NOTHING_EXTENDABLE), "has a fixed size"),
+    (_with(skipped=I.NOTHING_EXTENDABLE, fixed=[]), "has none of the batteries and generators"),
+    (_with(skipped="a design check"), "could not size any battery"),
+    (_with(critical_loads=[]), "no critical load"),
+    (_with(missing={"bess": ["bess_new"]}), "(grid-forming battery), which the network does not have"),
+])
+def test_each_clause_alone_makes_a_variant_not_checked(variant, words):
+    assert words in I.not_checked_reason(variant)
+
+
+@pytest.mark.parametrize("variant", [
+    {"status": "refused", "reason": "x"},
+    {"status": "warning", "condition": "infeasible"},
+    {"status": "warning", "condition": "infeasible_or_unbounded"},
+    {"status": "infeasible"},
+])
+def test_a_refused_or_infeasible_variant_keeps_its_own_verdict(variant):
+    assert I.not_checked_reason(variant) is None
+
+
+def test_a_study_stored_before_the_rule_reads_the_same_and_settling_twice_changes_nothing():
+    v = _with(skipped=I.NOTHING_EXTENDABLE)
+    old = {"variants": {"baseline": {"status": "ok", "condition": "optimal", "objective": 10.0},
+                        "seamless": {**v, "objective": 10.0, "binding": []},
+                        "ups_bridged": {**CHECKED, "objective": 12.0, "binding": []}},
+           "cost_of_island_capability": {"seamless": 0.0, "ups_bridged": 2.0}, "cost_of_seamless": -2.0}
+    before = copy.deepcopy(old)
+    once = I.settled_study(old)
+    assert old == before                                       # a copy: the stored study is not rewritten
+    _assert_nothing_claimed(once)
+    assert once["cost_of_island_capability"] == {"ups_bridged": 2.0}
+    assert I.settled_study(once) == once
+    assert I.settled_study(None) is None
+
+
+# ── a refusal's limit in words ──────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("raw, words", [
+    ("Island-n1-up-bess_new: short by 2.5 with nothing this solve can size",
+     "Island N-1: loss of BESS new, upward reserve\u201d is short by 2.5"),
+    ("Island-e5-up: short by 1 with nothing this solve can size", "Island: loss of the PV output, upward reserve"),
+    ("Island-min-load-g_1: short by 1 with nothing this solve can size", "Island min load g 1\u201d is short by 1"),
+])
+def test_a_refusal_names_its_limit_in_words(raw, words):
+    got = I.refusal_words(raw)
+    assert words in got and "Island-" not in got
+
+
+def test_another_refusal_reads_as_it_is():
+    assert I.refusal_words("sustained_h (9 h) is longer than the period") == "sustained_h (9 h) is longer than the period"
+
+
+# ── the scorecard (M2, M3) ──────────────────────────────────────────────────
+
+FAIL = {"status": "fail", "buses": {"fuel_bus": {"status": "fail", "need_mwh": 600.0, "have_mwh": 100.0}}}
+NO_TANK = {"status": "fail", "buses": {"fuel_bus": {"status": "no store", "need_mwh": 600.0}}}
+UNFED = {"status": "not checked", "reason": "the gensets have no fuel bus"}
+
+
+def _card(tmp_path, variant):
+    d, n = _project(tmp_path, "eh_datacenter")
+    if variant is not None:
+        (d / "campus_electrical").mkdir()
+        (d / "campus_electrical" / "island_study.json").write_text(json.dumps(
+            {"variants": {"baseline": {"status": "ok", "condition": "optimal"}, "ups_bridged": variant}}))
+    rows = _rows(G.grid_readiness(d, n, PROFILE))
+    return rows["ride_through:ups_bridged"], rows["fuel_on_site"]
+
+
+def test_a_study_of_fixed_sizes_reads_unknown_on_the_scorecard(tmp_path):
+    ride, fuel = _card(tmp_path, _with(skipped=I.NOTHING_EXTENDABLE, fixed=["bess_new"]))
+    assert (ride["verdict"], ride["project_value"]) == ("unknown", None)
+    assert ride["note"] == f"Not checked: {FIXED} Fixed: \u201cBESS new\u201d."
+    assert fuel["verdict"] == "unknown" and FIXED in fuel["note"]
+
+
+def test_a_stored_study_with_no_facts_is_no_pass(tmp_path):
+    ride, _ = _card(tmp_path, {"status": "ok", "condition": "optimal"})
+    assert ride["verdict"] == "unknown" and "Run the study again" in ride["note"]
+
+
+@pytest.mark.parametrize("fuel, words", [
+    (FAIL, "needs 600 MWh and holds 100 MWh"), (NO_TANK, "needs 600 MWh and has no tank")])
+def test_a_known_fuel_shortfall_fails_both_lines(tmp_path, fuel, words):
+    for row in _card(tmp_path, _with(fuel=fuel)):
+        assert row["verdict"] == "fail" and words in row["note"] and "fuel_bus" not in row["note"]
+
+
+def test_an_unchecked_study_with_a_known_shortfall_gives_both_reasons(tmp_path):
+    ride, _ = _card(tmp_path, _with(critical_loads=[], fuel=FAIL))
+    assert ride["verdict"] == "unknown"
+    assert "no critical load" in ride["note"] and "holds 100 MWh" in ride["note"]
+
+
+@pytest.mark.parametrize("fuel, verdict, words", [
+    ({"status": "row", "buses": {"f": {"status": "pass"}}}, "pass", "holds the critical load's peak"),
+    ({"status": "row", "buses": {"f": {"status": "pass"}}, "unchecked": ["diesel_1"]}, "unknown",
+     "has no fuel tank in the model"),
+    (UNFED, "unknown", "have no fuel tank in the model"),
+    ({"status": "not checked", "reason": I.NO_GENSETS}, "unknown", "none of the island's generators"),
+])
+def test_the_fuel_line_says_what_the_study_found(tmp_path, fuel, verdict, words):
+    ride, row = _card(tmp_path, _with(fuel=fuel))
+    assert ride["verdict"] == "pass"                             # an unchecked fuel leaves it (M3)
+    assert ("Fuel on site" in ride["note"]) == (verdict == "unknown")
+    assert row["verdict"] == verdict and words in row["note"]
+
+
+def test_the_fuel_line_without_a_study_is_unknown(tmp_path):
+    ride, fuel = _card(tmp_path, None)
+    assert ride["note"] == fuel["note"] == f"{G.NO_ISLAND_STUDY}."
+    assert fuel["verdict"] == "unknown"
+
+
+def test_no_fuel_line_when_no_autonomy_is_asked_for(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    config = json.loads((d / "island_config.json").read_text())
+    del config["requirements"]["fuel_autonomy_h"]
+    (d / "island_config.json").write_text(json.dumps(config))
+    assert "fuel_on_site" not in _rows(G.grid_readiness(d, n, PROFILE))
+
+
+def test_a_generator_with_no_fuel_bus_beside_a_fed_one_is_recorded():
+    """The tank row holds for the fed genset only, so the other one's fuel stays unchecked."""
+    from tests.test_island_rows import _island, _net, _solve
+
+    n = _net(bess=False, gensets=[("g2", 25.0)])
+    n.add("Bus", "fuel")
+    n.add("Link", "g", bus0="fuel", bus1="site", p_nom=25.0, efficiency=0.4, marginal_cost=1000.0)
+    n.add("Store", "tank", bus="fuel", e_nom_extendable=True, capital_cost=1.0, e_cyclic=True)
+    units = {"crit": {"kind": "load", "critical": True}, "g": _genset(), "g2": _genset()}
+    n = _solve(n, _island(units=units, k=0, fuel_h=1.0))
+    assert n._island_facts["fuel"]["status"] == "row" and n._island_facts["fuel"]["unchecked"] == ["g2"]
+
+
+# ── a staged project ────────────────────────────────────────────────────────
+
+
+def test_a_staged_project_reads_its_stages_on_the_scorecard(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter_staged")
+    years = [int(y) for y in n.investment_periods]
+    rows = _rows(G.grid_readiness(d, n, PROFILE))
+    note = rows["ride_through:ups_bridged"]["note"]
+    assert note == rows["fuel_on_site"]["note"] == f"Not checked: {I.multi_period_reason(years)}"
+    assert rows["ride_through:ups_bridged"]["verdict"] == "unknown"
+
+
+def test_the_staged_sentence():
+    assert str(I.IslandMultiPeriodRefusal([2027, 2030, 2035])) == STAGED
+    assert I.multi_period_reason([2027, 2030]).endswith("has stages 2027 and 2030.")
+    assert I.multi_period_reason([2027]).endswith("is set up in stages (2027).")
+
+
+def _stage(project):  # noqa: F811
+    """The saved project with three stages, never solved: only its snapshots say so."""
+    path = project_registry.project_dir(project) / "network.nc"
+    n = _hub(load=10.0)
+    n.set_snapshots(pd.DatetimeIndex(n.snapshots))
+    n.investment_periods = [2027, 2030, 2035]
+    n.export_to_netcdf(str(path))
+
+
+def test_the_route_says_why_the_study_does_not_run_and_the_run_refuses_in_the_same_words(project):  # noqa: F811
+    ce.save_island(project, _config())
+    assert ce.get_island(project)["study_refusal"] is None
+    _stage(project)
+    said = ce.get_island(project)["study_refusal"]             # the new file, not the remembered one
+    assert said == {"error_kind": "island_study_multi_period_unsupported", "message": STAGED,
+                    "years": [2027, 2030, 2035]}
+    with pytest.raises(HTTPException) as exc:
+        ce.run_island_study(project)
+    assert exc.value.status_code == 422 and exc.value.detail == said
+
+
+def test_a_project_whose_network_cannot_be_read_still_opens(project):  # noqa: F811
+    ce.save_island(project, _config())
+    path = project_registry.project_dir(project) / "network.nc"
+    path.write_bytes(b"not a network")
+    assert ce.get_island(project)["study_refusal"] is None
+    path.unlink()
+    assert ce.get_island(project)["study_refusal"] is None
+
+
+# ── the route, the report and the workbook (M4, M5) ─────────────────────────
+
+
+def _table(project, tid):  # noqa: F811
+    table = next(t for t in island_report(project)["tables"] if t["id"] == tid)
+    return table["columns"], {r[0]: r for r in table["rows"]}
+
+
+def test_the_report_says_not_checked_with_its_reason_and_no_cost(project):  # noqa: F811
+    path = project_registry.project_dir(project) / "network.nc"
+    n = _hub(load=10.0, gensets=[("g", 20.0)])
+    n.storage_units["p_nom_extendable"] = False
+    n.storage_units["p_nom"] = 50.0
+    n.export_to_netcdf(str(path))
+    ce.save_island(project, _config())
+    ce.run_island_study(project)
+    columns, rows = _table(project, "costs")
+    assert columns == ["scenario", "status", "objective", "cost of island capability", "reason"]
+    status, objective, cost, reason = rows["seamless"][1:]
+    assert (status, objective, cost) == ("Not checked", None, None)
+    assert reason.startswith("Every battery and generator the island limits could size has a fixed size")
+    assert reason.endswith(".") and "_" not in reason
+    _, binding = _table(project, "binding")
+    assert binding["seamless"][1:] == [NOT_CHECKED_WORDS, None, None]
+    assert not any(t["id"] == "facts" and t["rows"] for t in island_report(project)["tables"])
+    study = ce.get_island(project)["study"]
+    assert study["variants"]["seamless"]["status"] == I.NOT_CHECKED and study["cost_of_island_capability"] == {}
+
+
+@pytest.mark.parametrize("variant, status, reason", [
+    ({"status": "refused", "reason": "Island-e5-up: short by 1 with nothing this solve can size"}, "Refused",
+     "The limit \u201cIsland: loss of the PV output, upward reserve\u201d is short by 1, and this study can size "
+     "nothing that would close it."),
+    ({"status": "warning", "condition": "infeasible"}, "Infeasible",
+     "No plan within the allowed sizes meets the island limits."),
+    ({**_with(fuel=NO_TANK), "objective": 5.0}, "Fuel too small",
+     "The fuel bus \u201cFuel bus\u201d needs 600 MWh and has no tank."),
+])
+def test_the_report_gives_each_other_outcome_as_a_sentence(project, variant, status, reason):  # noqa: F811
+    ce.save_island(project, _config())
+    _, study_path = ce._island_paths(project)
+    study_path.parent.mkdir(parents=True, exist_ok=True)
+    study_path.write_text(json.dumps({"scenarios": ["seamless"], "cost_of_island_capability": {},
+                                      "variants": {"baseline": {"status": "ok", "condition": "optimal",
+                                                                "objective": 1.0}, "seamless": variant}}))
+    _, rows = _table(project, "costs")
+    assert (rows["seamless"][1], rows["seamless"][4]) == (status, reason)
+
+
+def test_the_workbook_key_figure_says_not_checked(monkeypatch):
+    from types import SimpleNamespace
+
+    from services import campus_island_report
+    from services.results_workbook import views_grid
+    from services.results_workbook.views import HORIZON
+
+    monkeypatch.setattr(views_grid, "_is_hub", lambda p: True)
+    monkeypatch.setattr(ce, "get_island", lambda p: {"study_at": None})
+    monkeypatch.setattr(campus_island_report, "island_report", lambda p: {"tables": [
+        {"id": "costs", "group": "study", "title": "Cost of island capability",
+         "columns": ["scenario", "status", "objective", "cost of island capability", "reason"],
+         "rows": [["seamless", NOT_CHECKED_WORDS, None, None, "Why."], ["planned", "ok", 5.0, 2.0, None]]}]})
+    keys = {k.label: k.by[HORIZON] for k in views_grid._island(SimpleNamespace(name="r"), object()).keys}
+    assert keys["Cost of island capability \u2014 seamless"] == "Not checked"
+    assert keys["Cost of island capability \u2014 planned"] == 2.0
+

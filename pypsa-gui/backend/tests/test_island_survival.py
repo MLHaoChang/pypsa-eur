@@ -403,7 +403,8 @@ def test_an_ok_solve_without_the_rows_is_not_a_pass(solved):
     )
     assert (out["state"], out["reason"]) == (
         S.NOT_EVALUATED,
-        "the island rows were not added to the solve",
+        "the study recorded no island limits, so what it checked is not known. "
+        "Run the study again.",
     )
 
 
@@ -686,7 +687,8 @@ def test_rows_the_solve_skipped_are_not_a_pass_and_missing_units_are_reported(so
     out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
     assert (out["state"], out["reason"]) == (
         S.NOT_EVALUATED,
-        "the island rows were not added to the solve",
+        "this solve could not size any battery or generator, so it applied no "
+        "island limit.",
     )
 
     def solve(c, fn, **kw):
@@ -826,6 +828,7 @@ def test_the_rows_stay_skipped_by_default_on_a_dispatch_only_solve(solved):
     S.fix_design(c)
     facts = I.add_island_rows(c, c.snapshots, _island("eh_microgrid"))
     assert facts == {
-        "skipped": "dispatch-only: nothing the rows can size is extendable"
+        "skipped": "dispatch-only: nothing the rows can size is extendable",
+        "fixed": ["diesel_1", "diesel_2", "diesel_3", "diesel_new", "bess_new"],
     }
     assert c._island_facts == facts

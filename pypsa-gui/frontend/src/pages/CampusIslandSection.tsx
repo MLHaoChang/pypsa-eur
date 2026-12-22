@@ -186,6 +186,11 @@ function ReportTable({ table }: { table: IslandTable }) {
                     : col === 'row' && typeof v === 'string' ? limitWords(v)
                     : (table.id === 'costs' || (table.id === 'binding' && col === 'sum of duals')) && typeof v === 'number' ? money(v, 'EUR')
                     : cell(v)
+                  // A reason is a full sentence, read in place: it wraps rather than hides behind a hover.
+                  if (table.id === 'costs' && col === 'reason') {
+                    return <td key={j} data-testid="island-reason"
+                      className="px-2 py-0.5 min-w-[280px] max-w-[480px] whitespace-normal text-left">{text}</td>
+                  }
                   return text.length > LONG
                     ? <td key={j} className="px-2 max-w-[320px] truncate" title={text}>{text}</td>
                     : <td key={j} className="px-2">{text}</td>
@@ -247,6 +252,8 @@ export default function CampusIslandSection({ name }: { name: string }) {
     onError: e => setRefusal(errorText(e)),
   })
 
+  // A staged project: the study does not run on it, so the button says why instead of failing on a click.
+  const studyRefusal = island.data?.study_refusal?.message
   const req = config?.requirements
   const dirty = saved ? !!diff && Object.keys(diff.patch).length > 0
     : config !== null && JSON.stringify(config) !== JSON.stringify(saved)
@@ -333,11 +340,16 @@ export default function CampusIslandSection({ name }: { name: string }) {
             {refused.map(r => <li key={r}>{r}</li>)}
           </ul>
         )}
-        <div className="flex justify-end gap-2 mt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 mt-2">
+          {studyRefusal && (
+            <p id="island-study-refusal" data-testid="island-study-refusal"
+              className="flex-1 min-w-[240px] text-[12px] text-muted">{studyRefusal}</p>
+          )}
           <Btn onClick={() => save.mutate()} disabled={save.isPending || !dirty || !!textError || !config || refused.length > 0}>
             <Save size={13} /> Save island config
           </Btn>
-          <Btn onClick={() => run.mutate()} disabled={run.isPending || !saved || dirty}>
+          <Btn onClick={() => run.mutate()} disabled={run.isPending || !saved || dirty || !!studyRefusal}
+            aria-describedby={studyRefusal ? 'island-study-refusal' : undefined}>
             <Play size={13} /> {run.isPending ? 'Solving the variants…' : 'Run cost-of-islanding study'}
           </Btn>
         </div>

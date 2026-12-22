@@ -123,7 +123,7 @@ def test_every_template_sidecar_takes_every_preset(template, preset):
     try:
         out = island_study(n, cfg)
     except IslandRefusal as exc:
-        assert "island_study_multi_period_unsupported" in str(exc)
+        assert getattr(exc, "error_kind", None) == "island_study_multi_period_unsupported", exc
         return
     assert out["variants"]["baseline"]["status"] == "ok"
 

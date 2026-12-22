@@ -145,6 +145,7 @@ import contextlib
 import json
 import math
 import pathlib
+import re
 
 import numpy as np
 import pandas as pd
@@ -646,11 +647,16 @@ _MISSING_WORDS = {"load": "critical load", "genset": "generator", "bess": "grid-
                   "gfl_fw": "unit that curtails on frequency"}
 
 
-def _named(names) -> str:
-    """Asset ids as the app reads them, each in curly quotes."""
+def _display(name) -> str:
+    """An asset id as the app reads it."""
     from services.run_actions import _display_name
 
-    return ", ".join(f"\u201c{_display_name(x)}\u201d" for x in names)
+    return _display_name(name)
+
+
+def _named(names) -> str:
+    """Asset ids as the app reads them, each in curly quotes."""
+    return ", ".join(f"\u201c{_display(x)}\u201d" for x in names)
 
 
 def _capital(text: str) -> str:
@@ -715,6 +721,29 @@ def _skipped_reason(facts) -> str:
     return ("every battery and generator the island limits could size has a fixed size, so the study applied "
             "no island limit. Let one of them be sized, then run the study again."
             + (f" Fixed: {_named(fixed)}." if fixed else ""))
+
+
+#: A limit's engine name, as the start of a refusal ("Island-n1-up-bess: short by 2 with nothing ...").
+_REFUSED_ROW = re.compile(r"^(Island-[^:]+): short by (\S+) with nothing this solve can size$")
+_LIMIT_WORDS = (
+    (re.compile(r"^Island-n1-(up|down)-(.+)$"),
+     lambda m: f"Island N-1: loss of {_display(m[2])}, {_RESERVE[m[1]]} reserve"),
+    (re.compile(r"^Island-e2-up(?:-(.+))?$"),
+     lambda m: "Island: largest load step, upward reserve" + (f" ({_display(m[1])})" if m[1] else "")),
+    (re.compile(r"^Island-e5-up$"), lambda m: "Island: loss of the PV output, upward reserve"),
+)
+_RESERVE = {"up": "upward", "down": "downward"}
+
+
+def refusal_words(reason: str) -> str:
+    """A refused variant's reason with the limit named in words (the Island & ride-through table's words for
+    it, ``limitWords``) in place of its engine name; any other reason as it is."""
+    m = _REFUSED_ROW.match(reason)
+    if not m:
+        return reason
+    words = next((say(hit) for rule, say in _LIMIT_WORDS if (hit := rule.match(m[1]))),
+                 m[1].replace("-", " ").replace("_", " "))
+    return f"the limit \u201c{words}\u201d is short by {m[2]}, and this study can size nothing that would close it."
 
 
 def fuel_shortfall(facts) -> str | None:
@@ -1938,6 +1967,8 @@ def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
         return {"status": "not requested"}
     peak = (_dense(n, "Load", "p_set", sns, critical).sum(axis=1).max() if critical else 0.0)
     out = {"status": "row", "buses": {}}
+    if unfed := [g for g in gensets if g not in fed]:       # their fuel is in no tank of the model
+        out["unchecked"] = unfed
     for bus in sorted({n.links.at[g, "bus0"] for g in fed}):
         eta = min(float(n.links.at[g, "efficiency"]) for g in fed if n.links.at[g, "bus0"] == bus)
         need = float(peak) * float(hours) / eta

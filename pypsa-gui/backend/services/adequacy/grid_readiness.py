@@ -2463,8 +2463,8 @@ def _island_rows(inp: _Inputs) -> list[dict]:
             else:
                 verdict, value = "fail", str(v.get("status"))
                 note = (f"The island study's {SCENARIO_WORDS.get(sc, sc)} case: "
-                        f"{v.get('reason') or v.get('condition') or v.get('status')}")
-            note += "; the study is the stored one, re-run it after a network edit"
+                        f"{study_rules.refusal_words(v.get('reason') or v.get('condition') or v.get('status'))}")
+            note = note.removesuffix(".") + "; the study is the stored one, re-run it after a network edit"
         rows.append(_row(f"ride_through:{sc}", f"Island ride-through ({SCENARIO_WORDS.get(sc, sc)})",
                          limit=(f"bridge {bridge:g} s on {_asset_names(storage) or 'the site storage'}"
                                 if bridge is not None else "the island requirements"),
@@ -2506,6 +2506,9 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
     if "fail" in fuels:
         short = study_rules.fuel_shortfall(fuels["fail"])
         verdict, value, note = "fail", "too small", f"{short[:1].upper()}{short[1:]}"
+    elif unfed := next((f["fuel"]["unchecked"] for f in found if (f.get("fuel") or {}).get("unchecked")), None):
+        note = (f"Not checked: {_asset_names(unfed)} {'has' if len(unfed) == 1 else 'have'} no fuel tank in the "
+                "model, so the study checked the other generators' fuel only")
     elif "row" in fuels:
         verdict, value, note = "pass", "enough", f"The fuel tank holds the critical load's peak for {hours:g} h"
     elif unrun:

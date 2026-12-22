@@ -38,6 +38,7 @@ RULE_WORDS: dict[str, str] = {
     "dc.energization_peak": "Energisation peak",
     "dc.flicker": "Voltage flicker",
     "dc.frequency_support": "Frequency support",
+    "dc.fuel_on_site": "Fuel on site",
     "dc.grid_former": "Grid-forming ability",
     "dc.gridcode.frequency": "Grid frequency match",
     "dc.gridcode.published": "Grid-code profile published",

@@ -1,0 +1,3 @@
+{"kinds": {
+  "island_study_multi_period_unsupported": {"surface": "inline", "why": "The cost-of-islanding study runs on projects with one planning period, and this project is staged (422 from campus_run_island_study, and study_refusal in campus_island_config). Nothing was solved or stored; the assistant tells the user the study does not apply to this project and names its stages."}
+}}

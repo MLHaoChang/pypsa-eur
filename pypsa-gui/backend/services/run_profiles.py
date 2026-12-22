@@ -757,6 +757,7 @@ DC_SCORECARD = (
     ("frequency_support", "warn", "The campus offers the frequency support the code asks.", _ISLAND),
     ("grid_former", "warn", "A unit forms the island's voltage.", _ISLAND),
     ("ride_through:", "warn", "Ride-through needs the operator's study; it never passes here.", _ISLAND),
+    ("fuel_on_site", "warn", "The fuel on site lasts the hours the island requirements ask for.", _ISLAND),
     ("dynamic:", "warn", "Dynamic requirements need an RMS/EMT study; they never pass here.",
      "an RMS/EMT study outside the app (none)"),
 )
