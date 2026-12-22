@@ -73,6 +73,7 @@ describe('Island & ride-through', () => {
     mount(<IslandTab />)
     expect(await screen.findByTestId('island-table-requirements')).toBeTruthy()
     expect(screen.getByTestId('island-from').textContent).toContain('From the island study (run 2026-10-21).')
+    expect(screen.getByTestId('island-from').textContent).not.toContain('Could not check')
     expect(screen.queryByTestId('control-stale')).toBeNull()
     expect(screen.queryByText(/From the latest run/)).toBeNull()
     expect(screen.queryByRole('button', { name: /Run |Apply cuts|Save island config/ })).toBeNull()
@@ -93,6 +94,7 @@ describe('Island & ride-through', () => {
     mount(<IslandTab />)
     expect((await screen.findByTestId('control-stale')).textContent).toBe('Out of date')
     expect(screen.queryByText(/stale/i)).toBeNull()
+    expect(screen.getByTestId('island-from').textContent).not.toContain('Could not check')
   })
 
   it('shows the cuts read-only and links to Grid study to apply them', async () => {
