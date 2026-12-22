@@ -862,6 +862,20 @@ def test_the_hours_above_a_kept_rating_are_counted():
     assert follow_solve(n, old, mine).above[0]["of_year"] is False
 
 
+def test_the_hours_of_two_investment_periods_are_not_those_of_a_year():
+    old, n = draft(), hub(gen=20.0)
+    n.set_investment_periods([2030, 2040])
+    n.generators_t.p["gen"] = [20.0, 8.0, 20.0, 20.0]
+    n.storage_units_t.p["bess"] = 0.0
+    n.loads_t.p["it"] = 5.0
+    n.links_t.p0["tie"], n.links_t.p1["tie"] = 0.0, 0.0
+    n.lines_t.p0["feeder"], n.lines_t.p1["feeder"] = 5.0, -5.0
+    mine = copy.deepcopy(old)
+    mine["units"]["GEN"].update(p_mw=typed(12.0), s_mva=typed(15.0))
+    (above,) = follow_solve(n, old, mine).above
+    assert (above["hours"], above["of_year"]) == (3, False)
+
+
 def test_the_balance_of_the_merged_file_names_what_is_missing():
     n = solved()
     n.add("StorageUnit", "extra", bus="mv", p_nom=0.0)

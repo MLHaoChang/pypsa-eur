@@ -825,7 +825,7 @@ def _app_grid(pcc) -> bool:
 
 def _app_fields(section, el, now) -> tuple:
     """The fields of one element that are the app's, before its island block."""
-    if section == "units" and _app_rating(el):
+    if _app_rating(el):  # of a unit: nothing else has a p_mw
         return tuple(
             f for f in (*_RATING, "pf", "e_mwh") if f in el and _assumed(el, f)
         )
