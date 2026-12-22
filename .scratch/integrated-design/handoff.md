@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Hand-off: planning lead, integrated design, 22 December 2026 (third)
+# Hand-off: planning lead, integrated design, 22 December 2026 (fourth; the third planning lead's)
 
 Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is blocked in this repo: merge.
 
@@ -21,11 +21,16 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Next
 
-1. Answer builders. P0 builds the store on R1 to R12.
-2. Verdicts on `spec.md`: GK A2, GK GridSpine, second pass, finance gatekeeper (06), UX (12, 13).
-3. Site-type successor: `p11-review.md`; opens when P0's records are fixed enough for the microgrid slice (tell the coordinator).
-4. **Owner questions to prepare:** projects without island data (before P4); hybrid plant default of 97 %.
-5. E7's findings into `state.md` (asked twice, no answer).
+1. **Not delivered, these sessions were closed.** Send to their successors (ids from the coordinator):
+   - **GK A2 (9):** (a) 24, N15 and N17 of `03-switching.md` carry GK A2 (8)'s three additions. (b) Q1 to Q9 on P11 are in `issues/16`. (c) C16 is withdrawn, the coordinator agrees. (d) Review asked of `spec.md` ("The rules", "Simplifications"), issues 04, 05, 07, 08, 15 and `branch-outages.md`, "A full year". Did GK A2 (8) see this? It was sent, no answer came. Three questions: are equal units on one bus exactly one kind, with common causes and maintenance too? How large a margin before a set that misses without load flow is dropped, with batteries? More draws near the goal for P0, under D3? (e) GK A2 gave P0's records @7a8949e3 a NOT YET with 15 asks; it decides on what a figure means. Ask when the fields are fixed.
+   - **Generic engine (G):** field `physical_connection` on the link, no list in `site_facts.py`; grid-code class per connection and per unit with source, defaults in `generic.md`; the hybrid plant's default goal stays empty until the owner answers.
+   - **Pages:** hydrogen figures from the current `spec.md`; the hub is the case for "no upgrade needed". The page shows "Reliability goal reached" beside "Not validated". Take issues 12 and 13 to UX (64), who was asked whether its GO still holds.
+2. **Tell the coordinator when P0's fields are fixed:** it then opens the microgrid slice (issue 17).
+3. **Reviews out, no answer yet:** GK GridSpine (7) on `spec.md` "Compliance", issues 07 and 09, and whether the concentrator's 30 % dip at a mill start is true; second pass on `spec.md`; finance gatekeeper on issue 06 (four questions); UX (64).
+4. **Asked of the coordinator:** the second pass's eight asks on the P11 plan (two are in issue 16); a builder for issues 23 to 26.
+5. **With the owner:** projects without island data (before P4; recommended: as today with a sentence, never "validated"); default of the hybrid plant (recommended: 97 %, assumed).
+6. E7's findings into `state.md` (asked twice, no answer).
+7. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults.
 
 ## Packages: ready or waiting
 
