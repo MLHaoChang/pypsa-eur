@@ -372,6 +372,11 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
         exact = number["value"] / Decimal(scale)
         if src.get("kind") == LIVE:
             _agree(doc["values"][page - 1], exact, target, slot, c)
+        own = _own_unit(quote, number["text"], decimal_mark, slot["units"])
+        if own and own != per and not _states(_quote_units(_after(quote, number["text"], decimal_mark)), per):
+            unmapped.append(_gap("unit_mismatch", f"The quote gives {number['text']} in {_label(own)}, not "
+                                 f"{_label(per)}; cite it in {_label(own)}.", c, accepted_units=[_label(own)]))
+            continue
         if slot["whole"]:
             if exact != exact.to_integral_value():
                 unmapped.append(_gap("invalid_edit_value", f"{slot['label']} is a whole number of years; the "
@@ -892,6 +897,22 @@ def _states(quote_units: str, per: str) -> bool:
     if per.split("/")[0] not in _MINOR:
         quote_units = re.sub(rf"(?<![a-z])(?:{'|'.join(map(re.escape, _MINOR))})/[a-z/]+", " ", quote_units)
     return per in quote_units
+
+
+def _after(quote: str, text: str, decimal_mark: str | None) -> str:
+    """The quote's text after the number read (`text`), up to the next number."""
+    found = D.numbers(quote, decimal_mark)
+    for i, x in enumerate(found):
+        if x["text"] == text:
+            return quote[x["end"]:found[i + 1]["start"] if i + 1 < len(found) else len(quote)]
+    return ""
+
+
+def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> str | None:
+    """The slot's unit the quote states right after the number read, if any: in "7.25 ct/kWh
+    (72.50 EUR/MWh)" 7.25 is in ct/kWh and 72.50 in /MWh."""
+    after = _quote_units(_after(quote, text, decimal_mark))
+    return next((u for u in sorted(units, key=len, reverse=True) if _states(after, u)), None)
 
 
 def wanted(commercial: dict | None) -> dict[str, dict]:

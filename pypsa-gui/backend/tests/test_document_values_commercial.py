@@ -213,6 +213,12 @@ def test_cdv02c_a_quote_in_ct_per_kwh_is_never_written_as_another_unit(site):
     for unit, text in (("EUR/MWh", "72.50"), ("ct/kWh", "7.25")):
         out, _ = _preview(uid, [{**both, "unit": unit, "value_text": text}], currency="EUR")
         assert out["unmapped"] == [] and out["cells"][0]["value"] == 0.0725, unit
+    # Each number applies only in its own unit: the crossed pairs refuse.
+    for unit, text in (("EUR/MWh", "7.25"), ("ct/kWh", "72.50")):
+        out, _ = _preview(uid, [{**both, "unit": unit, "value_text": text}], currency="EUR")
+        assert out["cells"] == [], unit
+        (gap,) = out["unmapped"]
+        assert gap["kind"] == "unit_mismatch" and text in gap["message"], unit
     # "ct per kWh" states ct/kWh: no note says it does not.
     out, _ = _preview(uid, [{**CT_PEAK, "quote": "Arbeitspreis Nacht 8.21 ct per kWh"}], currency="EUR")
     assert out["cells"][0]["value"] == 0.0821
