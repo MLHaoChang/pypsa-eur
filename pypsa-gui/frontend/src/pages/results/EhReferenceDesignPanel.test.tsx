@@ -587,6 +587,20 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.getByTestId('eh-report-lcoh').textContent).toContain('€3.21/kg')
   })
 
+  it('says why a staged report saved before the change has no cost per MWh', async () => {
+    const note = 'Cost per MWh served not established: this study ran before the figure counted every year of the plan. Run the study again to get it'
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid',
+      report: { ...REPORT,
+        tea: { lcoe_eur_per_mwh: null, lcoe_status: 'not_established', lcoe_note: 'Not established: x', notes: note },
+        completeness: { ...REPORT.completeness, tea: 'not_established' },
+        sections: { ...REPORT.sections, tea: { status: 'not_established', payload: {}, note } } },
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-section-note-tea')).textContent).toContain(note)
+    expect(screen.queryByTestId('eh-report-lcoe')).toBeNull()
+  })
+
   it('renders report headlines and completeness when done', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'strong_grid', report: REPORT,

@@ -136,13 +136,19 @@ def study_cost(n, captured: dict | None) -> tuple[float | None, str | None]:
     return objective - shed_cost, None
 
 
+def _is_on(n, load: str) -> bool:
+    """False for a switched-off Load: the LP leaves its demand out, though a solved
+    ``loads_t.p`` still shows it."""
+    return "active" not in n.loads.columns or bool(n.loads.at[load, "active"])
+
+
 def product_loads(n) -> list[str]:
     """The Loads that take something other than electricity (hydrogen, ammonia,
-    tonnes, heat) and ask for any of it."""
+    tonnes, heat) and ask for any of it. A switched-off Load asks for nothing."""
     from services.adequacy.metrics import electrical_columns
 
     electrical = set(electrical_columns(n, list(n.loads.index)))
-    products = [x for x in n.loads.index if x not in electrical]
+    products = [x for x in n.loads.index if x not in electrical and _is_on(n, x)]
     if not products:
         return []
     demand = n.get_switchable_as_dense("Load", "p_set")[products]
@@ -163,14 +169,15 @@ def _is_heat(n, load: str) -> bool:
 
 def _demand(n, cols: list[str]) -> pd.DataFrame:
     """Demand per Load of ``cols`` (bus units per hour). A solved network's own ``loads_t.p``:
-    the demand the LP was built on, load growth and inactive periods included.
-    Unsolved, or a Load without a column there (a save drops an all-zero one):
+    the demand the LP was built on, load growth included. A switched-off Load asks
+    for nothing. Unsolved, or a Load without a column there (a save drops an all-zero one):
     its ``p_set``, fixed Loads included."""
     demand = n.get_switchable_as_dense("Load", "p_set")[cols].astype(float)
     p = getattr(n.loads_t, "p", None)
     if getattr(n, "is_solved", False) and p is not None:
         have = [c for c in cols if c in p.columns]
         demand[have] = p[have]
+    demand[[c for c in cols if not _is_on(n, c)]] = 0.0
     return demand
 
 
@@ -194,7 +201,8 @@ def served_electricity_mwh(n, captured: dict | None) -> tuple[float | None, str 
 
 
 def shed_electricity_mwh(n, captured: dict | None) -> float | None:
-    """Electrical shed on the weights the solve charged; None when not known."""
+    """Electrical shed on the weights the solve charged; None when not known. The
+    shed of a switched-off Load counts: it can only have covered the other Loads."""
     from services.adequacy.metrics import electrical_columns
 
     w = snapshot_weights(n, "generators")
@@ -237,7 +245,9 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
         want = float(demand[list(loads.index)].mul(w, axis=0).sum().sum())
         short = 0.0
         if shed is not None:
-            cols = [c for c in loads.index if c in shed.columns]
+            # A switched-off Load's shed covered the others on its bus.
+            off = [x for x in n.loads.index[n.loads["bus"] == bus] if not _is_on(n, x)]
+            cols = [c for c in [*loads.index, *off] if c in shed.columns]
             short += float(shed[cols].mul(w, axis=0).sum().sum())
         known = True
         for s in sources:
@@ -271,7 +281,8 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
 def withhold_old_cost_per_mwh(report: dict | None) -> None:
     """Take the cost per MWh off a report saved before `lcoe_status` existed, where that
     version got it wrong: a staged plan (the energy left the years out) and a site that
-    makes a product (STUDY-LCOE-2). A single-period electricity site's figure stands."""
+    makes a product (STUDY-LCOE-2). A single-period electricity site's figure stands.
+    The report's own section and completeness say the same, as `eh_study` writes them."""
     tea = (report or {}).get("tea")
     if (
         not isinstance(tea, dict)
@@ -280,18 +291,36 @@ def withhold_old_cost_per_mwh(report: dict | None) -> None:
     ):
         return
     product = any(tea.get(k) is not None for k in ("lcoh_eur_per_kg", "lcoa_eur_per_t"))
-    if not product and report.get("period_basis") == "single_period":
-        return
-    why = (
-        REASON_TEXT[PRODUCT]
-        if product
-        else (
+    # Product plant without a cost per kg or tonne: the report does not say if it delivered.
+    unsure = any(
+        tea.get(k) == "not_established" for k in ("lcoh_status", "lcoa_status")
+    )
+    if product:
+        why = REASON_TEXT[PRODUCT]
+    elif report.get("period_basis") != "single_period":
+        why = (
             "this study ran before the figure counted every year of the plan. "
             "Run the study again to get it"
         )
-    )
+    elif unsure:
+        why = (
+            "this study does not record whether its cost also covers a product. "
+            "Run the study again to get it"
+        )
+    else:
+        return
+    left = "left out" if product else "not established"
+    note = f"Cost per MWh served {left}: {why}"
     tea.update(
         lcoe_eur_per_mwh=None,
         lcoe_status="skipped" if product else "not_established",
-        lcoe_note=f"{'Left out' if product else 'Not established'}: {why}",
+        lcoe_note=f"{left.capitalize()}: {why}",
+        notes=note,
     )
+    section = (report.get("sections") or {}).get("tea")
+    if isinstance(section, dict):
+        # The cost per kg or tonne is still the section's figure.
+        status = "ok" if product else "not_established"
+        section.update(status=status, payload=dict(tea), note=note)
+        if "tea" in (report.get("completeness") or {}):
+            report["completeness"]["tea"] = status

@@ -430,6 +430,65 @@ def test_the_report_chapter_says_why_a_figure_is_missing():
     )
 
 
+# ── the snapshot column of each term, and Loads switched off ─────────────
+
+
+def test_cost_reads_the_objective_column_and_energy_the_generators_column():
+    """The objective column is half the generators column: 4,380 h against 8,760 h.
+    Shed cost 4,380 × (3 + 4) × 1 MW × 5,000 = 153.3 m EUR; shed 8,760 × 7 = 61,320 MWh;
+    served 8,760 × 7 × 9 MW = 551,880 MWh."""
+    n = _staged()
+    n.snapshot_weightings["objective"] = 4380.0
+    n._objective = 153_300_000.0 + 5_518_800.0
+    assert SB.study_cost(n, _capture(n)) == (pytest.approx(5_518_800.0), None)
+    assert SB.shed_electricity_mwh(n, _capture(n)) == pytest.approx(61_320.0)
+    assert SB.served_electricity_mwh(n, _capture(n)) == (
+        pytest.approx(551_880.0),
+        None,
+    )
+    assert SB.objective_years(n) == pytest.approx(3.5)
+
+
+def test_a_switched_off_load_is_no_demand_but_its_shed_still_counts():
+    """PyPSA writes the 3 MW of a Load that is off into ``loads_t.p``, and leaves it out
+    of the balance. Its slack (2 MW) covers `el`'s shortfall: 8 of 10 MW are served,
+    8,760 × 7 × 8 = 490,560 MWh."""
+    n = _staged()
+    n.add("Load", "off", bus="b", carrier="AC", p_set=3.0, active=False)
+    n.add("Generator", "g", bus="b", p_nom=8.0)
+    n.add("Generator", "slack", bus="b", p_nom=100.0, marginal_cost=5000.0)
+    n.optimize(solver_name="highs", multi_investment_periods=True)
+    assert n.loads_t.p["off"].tolist() == [3.0, 3.0]
+    shed = pd.DataFrame(
+        {"el": 0.0, "off": n.generators_t.p["slack"]}, index=n.snapshots
+    )
+    assert shed["off"].tolist() == pytest.approx([2.0, 2.0])
+    served, why = SB.served_electricity_mwh(n, {"lost_load_t": shed})
+    assert why is None and served == pytest.approx(490_560.0)
+
+
+def test_a_switched_off_product_load_leaves_the_cost_per_mwh():
+    n = _staged()
+    n.add("Bus", "h", carrier="H2")
+    n.add("Load", "h2", bus="h", carrier="H2", p_set=2.0, active=False)
+    assert SB.product_loads(n) == [] and SB.unmet_products(n, {}) == []
+    assert SB.served_electricity_mwh(n, {}) == (pytest.approx(613_200.0), None)
+
+
+def test_a_switched_off_loads_shed_counts_toward_the_product_it_covered():
+    """1 MW shed by a Load that is off on the hydrogen bus, of the 20 MW asked there. An
+    electrical Load's shed on that bus is not hydrogen."""
+    n = _hub(0.0)
+    n.add("Load", "off", bus="p", carrier="H2", p_set=5.0, active=False)
+    n.add("Load", "aux", bus="p", carrier="AC", p_set=5.0)
+    shed = pd.DataFrame({"off": 1.0, "aux": 1.0}, index=n.snapshots)
+    (u,) = SB.unmet_products(n, {"lost_load_t": shed})
+    assert u["loads"] == ["offtake"]
+    assert u["demand"] == pytest.approx(1_401_600.0) and u["share"] == pytest.approx(
+        0.05
+    )
+
+
 # ── unmet product (GK A L7) ──────────────────────────────────────────────
 
 
@@ -623,6 +682,9 @@ def test_levers_and_redundancy_say_why_their_options_have_no_cost():
         ("npv_multi_period", {"lcoh_eur_per_kg": 4.0}, "skipped"),
         ("single_period", {"lcoa_eur_per_t": 900.0}, "skipped"),
         ("single_period", {}, None),
+        ("single_period", {"lcoh_status": "skipped", "lcoa_status": "skipped"}, None),
+        ("single_period", {"lcoh_status": "not_established"}, "not_established"),
+        ("single_period", {"lcoa_status": "not_established"}, "not_established"),
         ("npv_multi_period", {"lcoe_status": "ok"}, "ok"),
     ],
 )
@@ -631,13 +693,35 @@ def test_a_report_saved_before_keeps_only_a_cost_per_mwh_that_was_right(
 ):
     from routers.projects import _map_eh_study_mirror
 
-    report = {"period_basis": basis, "tea": {"lcoe_eur_per_mwh": 500.6, **tea}}
+    block = {"lcoe_eur_per_mwh": 500.6, "notes": "LCOE = cost / energy", **tea}
+    report = {
+        "period_basis": basis,
+        "tea": block,
+        "sections": {"tea": {"status": "ok", "payload": dict(block), "note": None}},
+        "completeness": {"tea": "ok"},
+    }
     state = {"eh_study_record": {"status": "done", "report": report}}
     _map_eh_study_mirror(state)
     got = state["eh_study"]["report"]["tea"]
     assert got.get("lcoe_status") == status
     assert got["lcoe_eur_per_mwh"] == (500.6 if status in (None, "ok") else None)
-    assert bool(got.get("lcoe_note")) is (status in ("skipped", "not_established"))
+    withheld = status in ("skipped", "not_established")
+    assert bool(got.get("lcoe_note")) is withheld
+    # The section and its completeness agree: the panel reads the reason there.
+    mapped = state["eh_study"]["report"]
+    section = mapped["sections"]["tea"]
+    assert section["payload"] == got
+    expected = "not_established" if status == "not_established" else "ok"
+    assert section["status"] == mapped["completeness"]["tea"] == expected
+    assert section["note"] == (got["notes"] if withheld else None)
+    if withheld:
+        assert got["notes"].startswith("Cost per MWh served ")
+
+
+def test_an_old_report_without_sections_still_loses_the_wrong_figure():
+    report = {"period_basis": "npv_multi_period", "tea": {"lcoe_eur_per_mwh": 500.6}}
+    SB.withhold_old_cost_per_mwh(report)
+    assert report["tea"]["lcoe_eur_per_mwh"] is None and "sections" not in report
 
 
 def test_a_missing_cost_is_one_finding_and_hides_no_other_section():
