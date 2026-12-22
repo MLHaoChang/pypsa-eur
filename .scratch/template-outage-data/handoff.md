@@ -5,6 +5,17 @@
 
 Branch `claude/sourced-outage-data`, from master 05ac647b. **No product code has changed yet.** The plan is approved with conditions, so the next step is to build. No PR is open.
 
+## Gatekeeper's update, 22 December 12:11Z: build
+
+This replaces O3 and O4 below and settles the first three points under "Found, not yet settled".
+
+- **O3:** the feeder's breaker is **not** counted. The ledger row says "breaker not counted; each would add about 0.30 h/yr" (library row `mv_switchgear`).
+- **O4:** the ledger row gives the hours per km (1.93 h/yr, plus 0.02 for the terminations) and the length at which the 3 h goal is missed, about 1.5 km.
+- `grid_import` and `grid_export` marked "assumed, no source": agreed in every template that has them, so those ledgers may change. Test that no result moves.
+- New text of `step_up_transformer`: agreed, values unchanged.
+- Feeder length: no length field in this PR. The user edits the outage rate and repair time; the row gives the calculation so another length can be worked out by hand. A real length input is a separate PR. The coordinator has this as an owner question; check for an answer.
+- New ledger rows on both paths of `template_meta()`, both tested. The missing `grid_supply` rows are a separate small issue, first shown by a run.
+
 ## Decided by the owner (relayed by the coordinator, 22 December)
 
 1. `site_transformer` (data centre, single and staged): above 10 MVA, repaired, no spare. 1/65 failures a year, 1178.5 h, 18.09 h/yr.
