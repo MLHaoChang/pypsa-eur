@@ -502,7 +502,12 @@ def test_no_fuel_line_when_no_autonomy_is_asked_for(tmp_path):
     config = json.loads((d / "island_config.json").read_text())
     del config["requirements"]["fuel_autonomy_h"]
     (d / "island_config.json").write_text(json.dumps(config))
-    assert "fuel_on_site" not in _rows(G.grid_readiness(d, n, PROFILE))
+    (d / "campus_electrical").mkdir()
+    stored = {"variants": {"ups_bridged": CHECKED}}
+    (d / "campus_electrical" / "island_study.json").write_text(json.dumps(stored))
+    rows = _rows(G.grid_readiness(d, n, PROFILE))
+    assert "fuel_on_site" not in rows
+    assert rows["ride_through:ups_bridged"]["verdict"] == "pass"
 
 
 def test_a_generator_with_no_fuel_bus_beside_a_fed_one_is_recorded():
