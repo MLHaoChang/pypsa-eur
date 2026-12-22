@@ -68,3 +68,9 @@ Whether the campus draft and the dispatch solve accept a second site transformer
 - An earlier result stays readable while a new run is running, cancelled or failed.
 
 **Checked for the page session:** the template models one week (168 h, each hour weighted 52.14), so the shortfall is one week scaled to a year. P0 has no resume: a new run starts from the beginning.
+
+**From the page session (session_01G7qCunEAGPzG36azKgutp7), not yet approved by UX; do not build the page from it.** What it asks of the records:
+- Baseline kinds: as first dimensioned (default), exactly as it is today, bare site. Asked of the lead: hold all three or one. One that cannot be calculated carries a reason. What first dimensioning buys has its own amount.
+- Two rows, interruptions longer than 3 min and up to 3 min, each with hours and number per year. The short ones are "not judged" with a reason, never 0: `Index` needs that state, and the boundary with its source.
+- Shortfall by cause for the closest design, at least the transformer's part.
+- Asked of the lead: may the first slice say "reached" at all without load flow of the outage states? The page draws "not decided yet".
