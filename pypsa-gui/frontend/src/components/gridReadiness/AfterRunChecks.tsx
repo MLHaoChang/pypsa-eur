@@ -18,10 +18,11 @@ export function afterRunRows(state: CampusState | undefined): (ComplianceRow | I
 
 const NOT_JUDGED = /^Not judged: /
 
-/** Why a check is "not checked" although it ran: gridspine starts that detail with "Not judged: ". */
+/** Why a check is "not checked" although it ran, the same on every such row: gridspine starts that detail with
+ *  "Not judged: " and puts the row's own figures after "As drawn: ". */
 function reasonOf(r: ComplianceRow | InvestedComplianceRow): string | null {
   const detail = 'detail_with_measures' in r ? r.detail_with_measures : r.detail
-  return r.status_with_measures === 'unknown' && NOT_JUDGED.test(detail ?? '') ? sentence(detail.replace(NOT_JUDGED, '')) : null
+  return r.status_with_measures === 'unknown' && NOT_JUDGED.test(detail ?? '') ? sentence(detail.replace(NOT_JUDGED, '').split(' As drawn: ')[0]) : null
 }
 
 /** A pending read says nothing for the first moment, then a busy status (never "Not run yet"). */
@@ -40,6 +41,7 @@ export function AfterRunChecks({ count }: { count: { after_run: { state: string 
     enabled: !!project && count.after_run.state !== 'not_run', retry: false,
   })
   const rows = afterRunRows(q.data)
+  const reasons = [...new Set(rows.map(reasonOf).filter(r => r != null))]
   return (
     <section data-testid="gr-after-run" aria-label={CONNECTION_WORDS.afterRun} className="border-t border-border px-4 py-2">
       <h4 className="text-[11px] font-semibold text-text">{CONNECTION_WORDS.afterRun}</h4>
@@ -65,11 +67,12 @@ export function AfterRunChecks({ count }: { count: { after_run: { state: string 
               <li key={r.check} data-testid={`gr-after-run-${r.check}`} className="flex flex-wrap gap-x-2 text-[11.5px]">
                 <span className="flex-1 text-text">{CHECK_LABEL[r.check] ?? GENERIC_CHECK_LABEL}</span>
                 <span data-status={status} className="text-muted">{STATUS_TEXT[status]}</span>
-                {reason && <span data-testid={`gr-after-run-reason-${r.check}`} className="w-full text-[11px] text-muted">{reason}</span>}
+                {reason && <span data-testid={`gr-after-run-reason-${r.check}`} className="w-full text-[11px] text-muted">Two links may be one connection.</span>}
               </li>
             )
           })}
         </ul>
+        {reasons.map(r => <p key={r} data-testid="gr-after-run-why" className="mt-1 text-[11px] text-muted">{r}</p>)}
         </>
       )}
     </section>

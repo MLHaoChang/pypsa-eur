@@ -38,7 +38,8 @@ const qtyText = (r: EquipmentScheduleRow) => (r.quantity == null ? 'Not evaluate
 function ScheduleTable({ data }: { data: EquipmentSchedule }) {
   const rows = data.rows
   const priced = rows.filter(r => r.capex_eur != null)
-  const unpriced = rows.length - priced.length
+  // compensation the study found no need for (0 Mvar) is not missing from the total
+  const unpriced = rows.filter(r => r.capex_eur == null && !(r.source === 'computed' && r.quantity === 0)).length
   const total = priced.reduce((s, r) => s + (r.capex_eur as number), 0)
   return (
     <>

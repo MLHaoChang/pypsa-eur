@@ -87,7 +87,8 @@ describe('Hand-off › Equipment schedule', () => {
     expect(screen.getByTestId('schedule-row-1').textContent).toContain('Not judged: the project does not say')
     expect(screen.getByTestId('schedule-total').textContent).toMatch(/^Capex total of the 1 priced row: €.* · Without 1 item that has no price$/)
     cleanup()
-    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [priced, priced, open, open] })
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [priced, priced, open, open,
+      row({ kind: 'compensation', rating: 0, quantity: 0, capex_eur: null, library_id: null })] })
     renderTab()
     expect((await screen.findByTestId('schedule-total')).textContent).toMatch(/ 2 priced rows: €.* · Without 2 items that have no price$/)
   })
