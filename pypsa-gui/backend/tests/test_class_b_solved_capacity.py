@@ -809,3 +809,12 @@ def test_a_record_that_cannot_tell_other_changes_says_so(install, tmp_path, stud
         body = read()
         assert body["edited_since_study"] is True, read
         assert body["edited_since_study_cause"] == unknown, read
+
+
+def test_a_sweep_that_failed_sends_neither_flag_nor_cause(install):
+    import routers.results as R
+
+    install("fmea_sweep", True, False)["status"] = "failed"
+    modes = R.get_fmea_modes()
+    assert modes.get("edited_since_sweep") is None
+    assert "edited_since_sweep_cause" not in modes

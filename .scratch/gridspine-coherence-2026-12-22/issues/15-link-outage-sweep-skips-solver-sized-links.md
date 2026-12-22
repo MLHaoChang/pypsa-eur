@@ -79,3 +79,7 @@ A record from before `CLASS_B_RULE` reads out of date only for a reader that sho
 | `/frontier`, `/mc`, `/coupling_loop`, `/margin_loop`, `/front`, `harness/run_loops.py` | holds none | records of other studies, which the rule never matches |
 
 `eh_report.report_freshness` asks `class_b_rule_moved` itself: it judges the stored report, which holds the ranking.
+
+### When other changes cannot be told, 2026-12-22 (GK A2 (8) and the second pass on c040c22b)
+
+`edited_since_cause` sends `link_sweep_rule_changed` only when `edited_since(record, link_ranking=False)` is False. When that is None (a saved project's study from before `sidecar_digests`) it sends `link_sweep_rule_changed_rest_unknown`: the ranking's readers say that the check changed, and everything else reads as it does for null, never as "not edited".
