@@ -42,7 +42,8 @@ for (const [name,proj,c,theme,mock,tid] of J) {
   if (mock) {
     await p.route(/\/api\/results\/(eh_study|eh_reference_design)(\?.*)?$/, async r=>{const x=await r.fetch();const j=await x.json(); noCost(j?.report??j); await r.fulfill({response:x,json:j})})
     await p.route(/\/api\/results\/frontier$/, r=>r.fulfill({json:{status:'done',points:pts,knee:null,voll_eur_per_mwh:5000,base_restored:true}}))
-    await p.route(/\/api\/results\/objective_decomposition/, async r=>{const x=await r.fetch();const j=await x.json().catch(()=>({}))??{}; await r.fulfill({json:{...j,cost_before_shortfall_eur:null,cost_before_shortfall_reason:REASON,served_from:'study'}})})
+    await p.route(/\/api\/results\/objective_decomposition/, async r=>{const x=await r.fetch();const j=await x.json().catch(()=>({}))??{}; await r.fulfill({response:x,json:{...j,cost_before_shortfall_eur:null,cost_before_shortfall_reason:REASON}})  // its header says the study's solve answered
+   })
   }
   const wide=['eh','frontier','front','summary'].includes(c)
   await p.setViewportSize({width:wide?1000:680,height:1100})
