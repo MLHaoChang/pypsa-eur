@@ -170,7 +170,10 @@ def test_a_filter_for_the_known_sources_only_is_one_row_without_a_price(tmp_path
     d = hf.design(site)
     assert d.chosen is None
     (r,), assumptions = _filters(tmp_path, d)
-    assert r["source"] == "not sized" and r["governing"] == f"not sized: {hf.KNOWN_ONLY}offices"
+    assert (
+        r["source"] == "not sized"
+        and r["governing"] == f"not sized: {hf.KNOWN_ONLY}offices"
+    )
     assert not [a for a in assumptions if a["applies_to"] == "filter"]
 
 

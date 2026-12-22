@@ -223,7 +223,9 @@ def test_the_background_adds_a_with_background_row_by_the_iec_sum(run, tmp_path)
     assert "PQ survey" in bg["note"] and "2026-09-30" in bg["note"]
     assert "no background measured at order(s) 11" in bg["note"]
     # PUMP has no rated MVA: the background row cannot pass either
-    assert bg["verdict"] in ("unknown", "fail") and "no input for Link pump" in bg["note"]
+    assert (
+        bg["verdict"] in ("unknown", "fail") and "no input for Link pump" in bg["note"]
+    )
     assert "with background" in (run / HARMONICS_CSV).read_text()
 
 
@@ -583,7 +585,10 @@ def test_the_export_matches_a_source_on_component_and_name(tmp_path):
     n.add("Generator", "dc_load", bus="far", carrier="tidal", p_nom=1.0)
     n.generators.loc["dc_load", "harmonic_spectrum"] = "7:9"
     units = harmonic_units(n, "x")
-    assert list(units.loc[units["unit"] == "dc_load", "component"]) == ["Load", "Generator"]
+    assert list(units.loc[units["unit"] == "dc_load", "component"]) == [
+        "Load",
+        "Generator",
+    ]
     from gridspine.drivers.campus_study import _dgs_spectra
 
     run, _ = _run(tmp_path, _hub())

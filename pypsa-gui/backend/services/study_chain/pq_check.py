@@ -612,7 +612,11 @@ def check(
             u["rated_mva"] is None and u["spectrum_source"] == hm.DECLARED_LINEAR
             for u in table
         )
-        i_l = None if unrated_linear else sum(float(r) for r in rated if r is not None) or None
+        i_l = (
+            None
+            if unrated_linear
+            else sum(float(r) for r in rated if r is not None) or None
+        )
         i_l_source = "the emission set's rated MVA (no maximum demand stated)"
         gaps.append(
             _gap(

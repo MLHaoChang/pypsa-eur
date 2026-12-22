@@ -18,27 +18,53 @@ without its inputs stays "no input", which blocks a pass:
 An element at or below ``P_TOL_MW`` is not built, and one that is switched off
 is not running: neither emits, so neither is listed. ``linear`` is how a user declares that an element emits none.
 """
+
 from __future__ import annotations
 
 import pandas as pd
 
-from gridspine.producers.campus import CARRIER_KIND, GRID_CARRIERS, _marked, _rating, is_solved
+from gridspine.producers.campus import (
+    CARRIER_KIND,
+    GRID_CARRIERS,
+    _marked,
+    _rating,
+    is_solved,
+)
 from gridspine.schema.campus import P_TOL_MW
 
 #: Sources behind a rotating machine or the grid itself: no converter, so no harmonic input is asked for.
-SYNCHRONOUS = GRID_CARRIERS | {c for c, kind in CARRIER_KIND.items() if kind == "genset"} | {"hydro", "ror", "steam"}
+SYNCHRONOUS = (
+    GRID_CARRIERS
+    | {c for c, kind in CARRIER_KIND.items() if kind == "genset"}
+    | {"hydro", "ror", "steam"}
+)
 AC_CARRIERS = frozenset({"", "ac", "electricity", "low voltage", "lv", "mv", "hv"})
 #: A load on a DC bus draws through a converter, so it counts as electrical too.
 ELECTRICAL_CARRIERS = AC_CARRIERS | {"dc"}
 
-COLUMNS = ("unit", "poc", "rated_mva", "harmonic_source", "harmonic_spectrum", "post_filter", "component",
-           "generation")
+COLUMNS = (
+    "unit",
+    "poc",
+    "rated_mva",
+    "harmonic_source",
+    "harmonic_spectrum",
+    "post_filter",
+    "component",
+    "generation",
+)
 #: Carriers that make a Link between two AC buses a converter station.
 CONVERTER_CARRIERS = frozenset({"dc", "hvdc", "back-to-back", "back to back", "b2b"})
-_TABLES = (("Link", "links"), ("Load", "loads"), ("Generator", "generators"), ("StorageUnit", "storage_units"))
+_TABLES = (
+    ("Link", "links"),
+    ("Load", "loads"),
+    ("Generator", "generators"),
+    ("StorageUnit", "storage_units"),
+)
 
 #: How the stored screens pick their sources. A run that names another way, or none, is out of date.
-HARMONIC_RULE = "links, loads, generators and storage units; one without inputs blocks a pass"
+HARMONIC_RULE = (
+    "links, loads, generators and storage units; one without inputs blocks a pass"
+)
 
 
 def _text(value) -> str:
@@ -60,9 +86,15 @@ def _built(n, component: str, df, name) -> bool:
         if name in n.loads_t.p_set.columns:
             values = list(n.loads_t.p_set[name])
         return not values or pd.Series(values, dtype=float).abs().max() > P_TOL_MW
-    if "p_nom_extendable" in df.columns and _marked(df.at[name, "p_nom_extendable"]) and not is_solved(n):
+    if (
+        "p_nom_extendable" in df.columns
+        and _marked(df.at[name, "p_nom_extendable"])
+        and not is_solved(n)
+    ):
         return True
-    return not abs(_rating(df, name)) <= P_TOL_MW  # a rating that is no number counts as built
+    return (
+        not abs(_rating(df, name)) <= P_TOL_MW
+    )  # a rating that is no number counts as built
 
 
 def _feeds_ac(n, component: str, df, name, ports, ac, ups) -> bool:
@@ -73,14 +105,24 @@ def _feeds_ac(n, component: str, df, name, ports, ac, ups) -> bool:
         return _text(df.at[name, "carrier"]).lower() not in GRID_CARRIERS
     if component == "StorageUnit":
         limit = n.storage_units_t.p_max_pu
-        return name not in ups and (limit[name].max() if name in limit.columns else df.at[name, "p_max_pu"]) > 0
+        return (
+            name not in ups
+            and (
+                limit[name].max() if name in limit.columns else df.at[name, "p_max_pu"]
+            )
+            > 0
+        )
     if component != "Link":
         return False
-    if "bus0" in ac:  # it draws from the AC side, unless it can run backwards from another carrier
+    if (
+        "bus0" in ac
+    ):  # it draws from the AC side, unless it can run backwards from another carrier
         limit = n.links_t.p_min_pu
         low = limit[name].min() if name in limit.columns else df.at[name, "p_min_pu"]
         return bool(set(ports) - set(ac)) and low < 0
-    return any(df.at[name, "efficiency" + ("" if p == "bus1" else p[3:])] > 0 for p in ac)
+    return any(
+        df.at[name, "efficiency" + ("" if p == "bus1" else p[3:])] > 0 for p in ac
+    )
 
 
 def harmonic_units(n, poc: str, process_only: bool = False, ups=()) -> pd.DataFrame:
@@ -101,24 +143,42 @@ def harmonic_units(n, poc: str, process_only: bool = False, ups=()) -> pd.DataFr
         df = getattr(n, attr)
         ports = [c for c in df.columns if c.startswith("bus") and c[3:].isdigit()]
         for name in df.index:
+
             def field(col):
                 return df.at[name, col] if col in df.columns else None
 
-            stated = bool(_text(field("harmonic_source")) or _text(field("harmonic_spectrum")))
+            stated = bool(
+                _text(field("harmonic_source")) or _text(field("harmonic_spectrum"))
+            )
             carrier = _text(field("carrier")).lower()
             synchronous = carrier in SYNCHRONOUS
             if component == "Link":
                 used = [p for p in ports if df.at[name, p] in bus_carrier.index]
                 ac = [p for p in used if on(df.at[name, p], AC_CARRIERS)]
-                converts = bool(ac) and (len(ac) < len(used) or carrier in CONVERTER_CARRIERS)
+                converts = bool(ac) and (
+                    len(ac) < len(used) or carrier in CONVERTER_CARRIERS
+                )
                 emits = _process(field("eh_process")) or (converts and not synchronous)
             else:
                 used = ac = ["bus"]
-                emits = on(df.at[name, "bus"], ELECTRICAL_CARRIERS) and not (component == "Generator" and synchronous)
-            if process_only and not (component == "Link" and (stated or _process(field("eh_process")))):
+                emits = on(df.at[name, "bus"], ELECTRICAL_CARRIERS) and not (
+                    component == "Generator" and synchronous
+                )
+            if process_only and not (
+                component == "Link" and (stated or _process(field("eh_process")))
+            ):
                 continue
             if (stated or emits) and _built(n, component, df, name):
-                rows.append((name, poc, field("rated_mva"), field("harmonic_source"), field("harmonic_spectrum"),
-                             field("spectrum_post_filter"), component,
-                             _feeds_ac(n, component, df, name, used, ac, ups)))
+                rows.append(
+                    (
+                        name,
+                        poc,
+                        field("rated_mva"),
+                        field("harmonic_source"),
+                        field("harmonic_spectrum"),
+                        field("spectrum_post_filter"),
+                        component,
+                        _feeds_ac(n, component, df, name, used, ac, ups),
+                    )
+                )
     return pd.DataFrame(rows, columns=list(COLUMNS))

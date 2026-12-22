@@ -743,7 +743,9 @@ def _filters(run: Path) -> tuple[list, list]:
         ), []
     if state == "indicative":
         known_only = ce.filter_known_only(design)
-        return (_no_filter("not sized", f"not sized: {known_only}") if known_only else []), []
+        return (
+            _no_filter("not sized", f"not sized: {known_only}") if known_only else []
+        ), []
     if state != "chosen":
         note = design["rows"][0]["note"] if design["rows"] else ""
         if state == "no filter needed":
