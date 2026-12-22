@@ -170,9 +170,13 @@ def test_a_stored_run_reads_current_and_its_files_are_there(tmp_path, hires):
     )
 
 
+def _floors(*args, **kw):
+    return S.project_smoothing(*args, **kw)[0]
+
+
 @pytest.fixture
 def project(monkeypatch):
-    """The project's marker as `project_floors` and the gated write read it: the DC spec and the stored
+    """The project's marker as `project_smoothing` and the gated write read it: the DC spec and the stored
     `dc_hires` settings block `_store` ran with. Tests move its values to move the project's inputs."""
     from services import dc_hires_settings
 
@@ -207,7 +211,7 @@ def test_anything_moved_reads_stale(tmp_path, hires, project, change):
     kw = dict(CUR)
     _store(tmp_path, hires, n)
     assert (
-        S.project_floors(tmp_path, n, RAMP, timezone=None) is not None
+        _floors(tmp_path, n, RAMP, timezone=None) is not None
     )  # current before the move
     spec, ramp, root = _spec(), RAMP, tmp_path / "dc_hires"
     if change == "ramp":
@@ -236,7 +240,7 @@ def test_anything_moved_reads_stale(tmp_path, hires, project, change):
     else:
         (root / "smoothing" / "manifest.json").write_text("{not json")
     assert S.current_run(tmp_path, n, spec, ramp, "smooth", **kw) is None
-    assert S.project_floors(tmp_path, n, ramp, timezone=tz) is None
+    assert _floors(tmp_path, n, ramp, timezone=tz) is None
 
 
 def test_the_callers_settings_are_what_counts_never_the_runs_copy(tmp_path, hires):
@@ -330,7 +334,7 @@ def test_compare_and_the_card_agree_on_currency(tmp_path, hires, project, tz):
     compare_tz = config_commercial(config).get("timezone") or None
     assert compare_tz == card_tz
     state, _, _ = V.current_manifest(tmp_path, n, RAMP, timezone=card_tz)
-    floors = S.project_floors(tmp_path, n, RAMP, timezone=compare_tz)
+    floors = _floors(tmp_path, n, RAMP, timezone=compare_tz)
     assert (floors is not None) is (state == "current") is (tz is None)
 
 
@@ -405,7 +409,7 @@ def test_no_manifest_reads_nothing_else(tmp_path, monkeypatch):
         S, "inputs_digest", lambda *a, **k: pytest.fail("hashed without a manifest")
     )
     assert S.current_run(tmp_path, _network(), _spec(), RAMP, "smooth", **CUR) is None
-    assert S.project_floors(tmp_path, _network(), RAMP, timezone=None) is None
+    assert _floors(tmp_path, _network(), RAMP, timezone=None) is None
 
 
 # -- the floors -------------------------------------------------------------------------------------------------
@@ -441,15 +445,12 @@ def test_project_floors_come_from_the_current_run(tmp_path, hires, project):
         (tmp_path / "dc_hires" / "smoothing" / "manifest.json").read_text()
     )
     by_id = {r["id"]: r["value"] for r in stored["requirements"]}
-    assert S.project_floors(tmp_path, n, RAMP, timezone=None) == {
+    assert _floors(tmp_path, n, RAMP, timezone=None) == {
         "power_floor_mw": by_id["power_mw"],
         "energy_floor_mwh": by_id["energy_mwh"],
     }
     assert (
-        S.project_floors(
-            tmp_path, _network(role="generation_side"), RAMP, timezone=None
-        )
-        is None
+        _floors(tmp_path, _network(role="generation_side"), RAMP, timezone=None) is None
     )
 
 
@@ -459,13 +460,13 @@ def test_project_floors_drop_after_a_settings_save(tmp_path, hires, project):
 
     n = _network()
     _store(tmp_path, hires, n)
-    assert S.project_floors(tmp_path, n, RAMP, timezone=None) is not None
+    assert _floors(tmp_path, n, RAMP, timezone=None) is not None
     project[dc_hires_settings.KEY]["smoothing"]["recovery_s"] = 60.0
-    assert S.project_floors(tmp_path, n, RAMP, timezone=None) is None
+    assert _floors(tmp_path, n, RAMP, timezone=None) is None
     del project[
         dc_hires_settings.KEY
     ]  # nothing stored: the seed-1 defaults, which this run was not made from
-    assert S.project_floors(tmp_path, n, RAMP, timezone=None) is None
+    assert _floors(tmp_path, n, RAMP, timezone=None) is None
 
 
 def test_project_floors_take_only_the_run_unit(tmp_path, hires, project, monkeypatch):
@@ -485,7 +486,7 @@ def test_project_floors_take_only_the_run_unit(tmp_path, hires, project, monkeyp
     n.storage_units.loc["first", R.COLUMN] = "load_side"
     monkeypatch.setattr(R, "scheduled", lambda net: ["first", "smooth"])
     assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is not None
-    assert S.project_floors(tmp_path, n, RAMP, timezone=None) is None
+    assert _floors(tmp_path, n, RAMP, timezone=None) is None
 
 
 def test_an_unreadable_cooling_plant_is_refused_not_read_as_no_run(
@@ -506,7 +507,7 @@ def test_an_unreadable_cooling_plant_is_refused_not_read_as_no_run(
         S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
     assert exc.value.field == "dc_load.cooling"
     with pytest.raises(CoolingPlantUnreadable):
-        S.project_floors(tmp_path, n, RAMP, timezone=None)
+        _floors(tmp_path, n, RAMP, timezone=None)
 
     def other(*a, **k):
         raise ValueError("not the plant")
@@ -913,7 +914,7 @@ def test_current_run_reads_while_the_lock_is_held_elsewhere(tmp_path, hires):
         reader = threading.Thread(
             target=lambda: out.update(
                 m=S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR),
-                floors=S.project_floors(tmp_path, n, None, timezone=None),
+                floors=_floors(tmp_path, n, None, timezone=None),
             )
         )
         reader.start()

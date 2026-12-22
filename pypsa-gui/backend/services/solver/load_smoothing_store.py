@@ -16,7 +16,7 @@ run is not the one the current spec makes, or the ramp, the unit's parameters or
 with a measured trace (06 ``measured``) reads stale, since the trace is not re-read here; staleness is
 over-reported, never under-reported. The 06 and smoothing settings and the timezone are required: the caller
 passes the project's (`dc_hires_settings.project_settings`, ``commercial.timezone``), never a run's own copy
-(DC 07c). `project_floors` and `apply_schedule_gated` take them from the project through
+(DC 07c). `project_smoothing` and `apply_schedule_gated` take them from the project through
 `load_smoothing_view.current_manifest`, as the load card does. A stale or missing run is never used: the floors
 keep the closed form (`smoothing_floors` gives None) and no schedule is written.
 DC study-chain 08: the campus's torsional bands (`torsional_bands.read_bands`) enter the digest and the manifest
@@ -221,7 +221,44 @@ def current_run(
     path = _root(project_dir) / MANIFEST
     if not path.is_file():
         return None
-    stored, hires = _read(path), _read(pathlib.Path(project_dir) / HIRES_DIR / MANIFEST)
+    stored, hires = read_manifests(project_dir)
+    current = reads_current(
+        stored,
+        hires,
+        project_dir,
+        n,
+        spec,
+        ramp_mw_per_min,
+        unit,
+        load=load,
+        smoothing=smoothing,
+        timezone=timezone,
+    )
+    return stored if current else None
+
+
+def read_manifests(project_dir) -> tuple[dict | None, dict | None]:
+    """The stored 07 and 06 manifests, each read once; None for one that is missing or unreadable."""
+    return (
+        _read(_root(project_dir) / MANIFEST),
+        _read(pathlib.Path(project_dir) / HIRES_DIR / MANIFEST),
+    )
+
+
+def reads_current(
+    stored: dict | None,
+    hires: dict | None,
+    project_dir,
+    n,
+    spec: DataCentreLoadSpec,
+    ramp_mw_per_min: float,
+    unit: str,
+    *,
+    load: HiresLoadSettings,
+    smoothing: SmoothingSettings,
+    timezone: str | None,
+) -> bool:
+    """Whether the manifests the caller read (`read_manifests`) are current for these inputs, as `current_run`."""
     if (
         stored is None
         or hires is None
@@ -229,11 +266,11 @@ def current_run(
         or "measured" in hires
         or not _band_rereadable(stored.get("soc_source"))
     ):
-        return None
+        return False
     try:
         d6 = inputs_digest(spec, load, timezone=timezone, cooling=None)
         if d6 != hires.get("digest"):
-            return None
+            return False
         resolutions = [float(r["resolution_s"]) for r in hires["windows"]]
         bands, _ = read_bands(
             project_dir
@@ -244,8 +281,8 @@ def current_run(
     except CoolingPlantUnreadable:
         raise  # a plant whose figures cannot be read is refused by name, not "no run" (GK A S2-4)
     except (KeyError, TypeError, ValueError):
-        return None
-    return stored if stored.get("digest") == digest else None
+        return False
+    return stored.get("digest") == digest
 
 
 def smoothing_floors(manifest: dict | None) -> dict | None:
@@ -408,23 +445,32 @@ def _rows_readable(rows) -> bool:
     )
 
 
-def project_torsional(
+def project_smoothing(
     project_dir, n, ramp_mw_per_min, *, timezone: str | None
-) -> dict | None:
-    """DC study-chain 08: the input of the sizing loop's ``torsional`` check. None when the grid study gives no
-    torsional bands. Else ``{"state": "current", "digest", "rows", "power_floor_mw"}`` from the project's current
-    run, whose digest binds the bands read now (`current_run`), or ``{"state": "not_evaluated", "reason"}`` when
-    the bands cannot be read or no current run was made on them. A read."""
+) -> tuple[dict | None, dict | None]:
+    """``(floors, torsional)`` for the sizing loop, both from one read of the project's current run
+    (`load_smoothing_view.current_manifest`), so a run stored meanwhile never gives the floors of one run beside
+    the torsional rows of another. ``floors`` is `smoothing_floors`, None without a current run; ``torsional`` is
+    `_torsional`. A read: no manifest costs one stat."""
     from services.solver.load_smoothing_view import current_manifest
 
+    run = current_manifest(project_dir, n, ramp_mw_per_min, timezone=timezone)
+    state, manifest, _ = run
+    floors = smoothing_floors(manifest) if state == "current" else None
+    return floors, _torsional(project_dir, run)
+
+
+def _torsional(project_dir, run) -> dict | None:
+    """DC study-chain 08: the input of the sizing loop's ``torsional`` check. None when the grid study gives no
+    torsional bands. Else ``{"state": "current", "digest", "rows", "power_floor_mw"}`` from ``run``, the
+    `current_manifest` answer whose digest binds the bands, or ``{"state": "not_evaluated", "reason"}`` when
+    the bands cannot be read or no current run was made on them. A read."""
     bands, reason = read_bands(project_dir)
     if reason is not None:
         return {"state": "not_evaluated", "reason": reason}
     if not bands:
         return None
-    state, manifest, why = current_manifest(
-        project_dir, n, ramp_mw_per_min, timezone=timezone
-    )
+    state, manifest, why = run
     if state != "current" or not isinstance(manifest.get("torsional"), list):
         return {
             "state": "not_evaluated",
@@ -449,17 +495,3 @@ def project_torsional(
         "rows": manifest["torsional"],
         "power_floor_mw": floors["power_floor_mw"],
     }
-
-
-def project_floors(
-    project_dir, n, ramp_mw_per_min, *, timezone: str | None
-) -> dict | None:
-    """`smoothing_floors` of the project's current run, or None: currency as the load card reads it
-    (`load_smoothing_view.current_manifest`: the project's spec, stored settings, ``timezone`` and `run_unit`).
-    A read: no manifest costs one stat."""
-    from services.solver.load_smoothing_view import current_manifest
-
-    state, manifest, _ = current_manifest(
-        project_dir, n, ramp_mw_per_min, timezone=timezone
-    )
-    return smoothing_floors(manifest) if state == "current" else None

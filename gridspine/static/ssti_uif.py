@@ -193,8 +193,9 @@ NO_SHARE = (
     "the machine takes no share of the plant's oscillation here (UIF 0): no limit"
 )
 NO_ROW = "the UIF screen has no evaluated row for this machine: no limit can be read"
-#: A series row that carries a resonance (a finite ``f_er_hz`` or a ``flag``) with no finite complement: whether it
-#: lies near the mode cannot be read, so the band is not judged (GK A (64) T8).
+#: A series row with no finite complement that is not one the engine writes for "no resonance here"
+#: (``resonance_free``): whether a resonance lies near the mode cannot be read, so the band is not judged
+#: (GK A (64) T8, (66)).
 RESONANCE_UNREAD = "a sub-synchronous series resonance has no readable complement frequency: its distance to the mode is not known"
 
 
@@ -209,6 +210,46 @@ def pulsation_from_profile(profile: dict | None) -> tuple[float | None, list]:
     return value, [
         {"key": PULSATION_KEY, "clause": lim.get("clause"), "source": lim.get("source")}
     ]
+
+
+def _no_resonance_shown(series: pd.DataFrame) -> pd.Series:
+    """
+    Per row: empty ``f_er_hz`` and ``margin_hz`` and a note that says why. Empty means empty: text that is not a
+    number is not. A table without those columns shows it on no row (fail closed).
+    """
+    if not {"verdict", "f_er_hz", "margin_hz", "note"} <= set(series.columns):
+        return pd.Series(False, index=series.index)
+    named = series["note"].map(lambda v: isinstance(v, str) and bool(v.strip()))
+    return series["f_er_hz"].isna() & series["margin_hz"].isna() & named.astype(bool)
+
+
+def band_clear(series: pd.DataFrame) -> pd.Series:
+    """
+    Per row: a far-side band row the engine wrote for a scan with no crossing (``ssti_screens_campus``:
+    verdict ``clear``, an empty f_er and margin, a note naming the band).
+    """
+    shown = _no_resonance_shown(series)
+    return shown & (series["verdict"] == "clear") if shown.any() else shown
+
+
+def resonance_free(series: pd.DataFrame) -> pd.Series:
+    """
+    Per row: one the engine writes when the model has no series resonance to place: ``band_clear``, the same
+    row held at ``check`` by a mode outside the scan band, or ``not evaluated`` because the model has no series
+    capacitor (``subsync_scan.NO_SERIES_CAP``; for any other reason it is not one).
+    """
+    from gridspine.static.subsync_scan import NO_SERIES_CAP
+
+    shown = _no_resonance_shown(series)
+    if not shown.any():
+        return shown
+    no_cap = series["note"].map(
+        lambda v: isinstance(v, str) and NO_SERIES_CAP in v.split("; ")
+    )
+    verdict = series["verdict"]
+    return band_clear(series) | (
+        shown & ((verdict == "check") | ((verdict == "not evaluated") & no_cap))
+    )
 
 
 def band_limits(
@@ -235,9 +276,9 @@ def band_limits(
     ``basis`` is ``uif``, ``no_share`` (every row UIF 0: no limit) or ``no_row`` (no evaluated row: no limit can
     be read). A series row of ``resonance`` whose complement lies less than c from the mode marks the band
     ``emt`` (``EMT_NEEDED``): the plant's damping there is the EMT study's answer. ``assumed`` lists the assumed
-    inputs (``eps``, ``clearance``). A series row with a resonance but no finite complement marks every band not
-    ``emt`` ``resonance_unread`` (``RESONANCE_UNREAD``): never judged clear. Screening only: the binding answer
-    is the EMT study.
+    inputs (``eps``, ``clearance``). A series row with no finite complement that is not ``resonance_free`` marks
+    every band not ``emt`` ``resonance_unread`` (``RESONANCE_UNREAD``): never judged clear. Screening only: the
+    binding answer is the EMT study.
     """
     c = _finite("clearance_hz", clearance_hz)
     if c <= 0:
@@ -255,19 +296,13 @@ def band_limits(
     series = (
         resonance[resonance["kind"] == SERIES_KIND]
         if resonance is not None and len(resonance)
-        else pd.DataFrame(columns=["f_er_hz", "f_comp_hz", "verdict"])
+        else pd.DataFrame(columns=["f_comp_hz"])
     )
     comp = pd.to_numeric(series["f_comp_hz"], errors="coerce").astype(float)
-    nan = pd.Series(math.nan, index=series.index, dtype=float)
-    f_er = (
-        pd.to_numeric(series["f_er_hz"], errors="coerce").astype(float)
-        if "f_er_hz" in series
-        else nan
-    )
-    flagged = series["verdict"] == "flag" if "verdict" in series else nan.notna()
-    crossing = f_er.map(math.isfinite) | flagged
     comps = [float(f) for f in comp if math.isfinite(f)]
-    unread = bool((crossing & ~comp.map(math.isfinite)).any())
+    unread = bool(
+        (~comp.map(math.isfinite).astype(bool) & ~resonance_free(series)).any()
+    )
     out = []
     for machine in sorted(modes, key=str):
         mine = rows[rows["machine"].astype(str) == str(machine)]

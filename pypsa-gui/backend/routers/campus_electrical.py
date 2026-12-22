@@ -1522,8 +1522,8 @@ def run_dc_hires(
         with R.single_flight(proj.directory):
             try:
                 load, smoothing, _ = dc_hires_settings.for_run(proj.directory)
-            except dc_hires_settings.StoredSettingsInvalid:
-                _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": "The stored load profile settings are no longer valid. Change them in Expert, then generate again."})
+            except dc_hires_settings.StoredSettingsInvalid as err:
+                _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": f"The stored load profile settings are no longer valid ({err}). Change them in Expert, then generate again.", "field": err.field})
             try:
                 digest = R.generate_and_store(proj.directory, spec, load, smoothing,
                                               ramp_mw_per_min=ramp, timezone=timezone, unit=params)

@@ -19,6 +19,7 @@ import pytest
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static import ssti_uif as su
+from gridspine.static import subsync_scan as ss
 
 
 def _row(
@@ -266,7 +267,18 @@ def test_an_empty_resonance_frame_flags_nothing():
     [
         ({"f_er_hz": 37.5, "f_comp_hz": math.nan, "verdict": "pass"}, True),
         ({"f_er_hz": math.nan, "f_comp_hz": math.nan, "verdict": "flag"}, True),
-        ({"f_er_hz": math.nan, "f_comp_hz": math.nan, "verdict": "pass"}, False),
+        # "pass" is no verdict of the engine's and the row has no note: not a row it writes for "no resonance"
+        ({"f_er_hz": math.nan, "f_comp_hz": math.nan, "verdict": "pass"}, True),
+        (
+            {
+                "f_er_hz": math.nan,
+                "f_comp_hz": math.nan,
+                "margin_hz": math.nan,
+                "verdict": "clear",
+                "note": "clear in the 5-55 Hz scan band",
+            },
+            False,
+        ),
         ({"f_er_hz": 37.5, "f_comp_hz": 30.0, "verdict": "pass"}, False),
     ],
 )
@@ -327,3 +339,101 @@ def test_the_campus_bands_mark_an_input_assumed_unless_the_code_cites_it(
     bands = cs._bands(su, ROWS, {"G1": [12.5]}, clearance, c_cited, code, None)
     assert bands[0]["assumed"] == assumed
     assert bands[0]["eps_pu"] == (su.DEFAULT_PULSATION_PU if e_source is None else 0.02)
+
+
+# --- a series row with no complement is read only when it says there is no resonance (issue 77 item 1) -----------
+
+CLEAR_ROW = {
+    "case": "max",
+    "kind": su.SERIES_KIND,
+    "f_er_hz": math.nan,
+    "f_comp_hz": math.nan,
+    "margin_hz": math.nan,
+    "verdict": "clear",
+    "note": "clear in the 5-55 Hz scan band: series capacitor(s) ['c1'] scanned, no series resonance",
+}
+NO_CAP_ROW = {
+    **CLEAR_ROW,
+    "verdict": "not evaluated",
+    "note": f"a case note; {ss.NO_SERIES_CAP}; {ss.NO_MACHINES}",
+}
+CHECK_ROW = {
+    **CLEAR_ROW,
+    "verdict": "check",
+    "note": "torsional mode(s) G1 3 Hz not judged by the scan",
+}
+
+
+def _band(*rows):
+    return su.band_limits(
+        ROWS,
+        {"G1": [12.5]},
+        1.0,
+        clearance_assumed=False,
+        resonance=pd.DataFrame(list(rows)),
+    )[0]
+
+
+@pytest.mark.parametrize("row", [CLEAR_ROW, NO_CAP_ROW, CHECK_ROW])
+def test_a_row_the_engine_writes_for_no_resonance_leaves_the_band_judged(row):
+    band = _band(row)
+    assert band["resonance_unread"] is False and band["note"] == ""
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {**CLEAR_ROW, "verdict": None},
+        {**CLEAR_ROW, "verdict": " "},
+        {**CLEAR_ROW, "verdict": "ok"},
+        {**CLEAR_ROW, "verdict": "flag"},
+        {**CLEAR_ROW, "note": None},
+        {**CLEAR_ROW, "note": "  "},
+        {**CLEAR_ROW, "note": 7},
+        {**CLEAR_ROW, "margin_hz": 3.0},
+        {**CLEAR_ROW, "f_er_hz": 37.5},
+        {**CLEAR_ROW, "f_er_hz": "n/a"},
+        {**CLEAR_ROW, "f_er_hz": math.inf},
+        {**NO_CAP_ROW, "note": "not evaluated: the case has no fault level"},
+        {**NO_CAP_ROW, "note": f"see {ss.NO_SERIES_CAP}"},
+        {**NO_CAP_ROW, "margin_hz": 3.0},
+        {**CHECK_ROW, "note": ""},
+        {**CHECK_ROW, "f_er_hz": 37.5},
+    ],
+)
+def test_any_other_row_without_a_complement_reads_resonance_unread(row):
+    for rows in ([row], [CLEAR_ROW, row], [row, NO_CAP_ROW]):
+        band = _band(*rows)
+        assert band["resonance_unread"] is True and band["emt"] is False
+        assert band["note"] == su.RESONANCE_UNREAD
+
+
+@pytest.mark.parametrize("gone", ["verdict", "note", "margin_hz", "f_er_hz"])
+def test_a_table_without_a_column_the_rule_reads_is_resonance_unread(gone):
+    band = _band({k: v for k, v in CLEAR_ROW.items() if k != gone})
+    assert band["resonance_unread"] is True
+
+
+def test_the_campus_screens_judge_a_band_without_a_resonance_and_say_what_was_not_scanned(
+    tmp_path, monkeypatch
+):
+    """
+    End to end: a capacitor with no crossing, and no capacitor at all. The bands stay judged on their power;
+    without a capacitor the series verdict stays ``not evaluated``, never ``clear``.
+    """
+    from tests.gridspine.test_campus import campus_spec, t
+    from tests.gridspine.test_campus_series_capacitors import cap_spec
+    from tests.gridspine.test_campus_torsional_modes import _modes, _screens
+
+    for name, spec, verdict in (
+        ("tiny", cap_spec(xc_ohm=t(1e-4)), "clear"),
+        ("none", campus_spec(), "not evaluated"),
+    ):
+        run = tmp_path / name
+        run.mkdir()
+        out, _ = _screens(run, monkeypatch, _modes(spec, [t(30.0)]))
+        series = out.subsync.resonance.query("kind == @ss.SERIES")
+        assert series["f_er_hz"].isna().all() and set(series["verdict"]) >= {verdict}
+        assert out.subsync_verdict == verdict
+        assert [b["resonance_unread"] for b in out.bands] == [False]
+        assert su.RESONANCE_UNREAD not in out.bands[0]["note"]
