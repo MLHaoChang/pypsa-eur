@@ -727,6 +727,9 @@ export function CampusPsseSection({ name }: { name: string }) {
           </li>
         ))}
       </ul>
+      <p data-testid="psse-uncorrected" className="text-[12px] text-muted mt-2">
+        Each case holds its hour before reactive correction: the capacitor banks and shunt reactors are switched off, and the converters give no reactive power.
+      </p>
       {d.run_at && <p className="text-[11px] text-muted mt-1">From the run of {d.run_at.slice(0, 16).replace('T', ' ')} UTC.</p>}
       {failure && <p data-testid="psse-download-error" className="text-[12px] text-warn mt-1">{failure}</p>}
     </>

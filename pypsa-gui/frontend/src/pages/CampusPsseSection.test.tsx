@@ -60,6 +60,18 @@ describe('the PSS/E case section of the grid-code results', () => {
     expect(screen.getByText(/From the run of 2026-11-24 08:00 UTC/)).toBeTruthy()
   })
 
+  it.each(['guided', 'expert'] as const)('says beside the download that the hour is before reactive correction (%s)', async mode => {
+    store.uiMode = mode
+    api.psse.mockResolvedValue(listing())
+    renderSection()
+    expect((await screen.findByTestId('psse-uncorrected')).textContent).toMatch(/before reactive correction: the capacitor banks and shunt reactors are switched off/)
+    cleanup()
+    api.psse.mockResolvedValue(listing({ bundles: [] }))
+    renderSection()
+    await screen.findByTestId('psse-skipped')
+    expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+  })
+
   it('says a bundle from a run older than the last edit is stale', async () => {
     api.psse.mockResolvedValue(listing({ stale: true }))
     renderSection()
