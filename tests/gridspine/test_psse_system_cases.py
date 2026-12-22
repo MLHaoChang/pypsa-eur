@@ -1,0 +1,528 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""DC 47 PR1: PSS/E system-event cases, their scripts and channels."""
+
+import ast
+import math
+import sys
+
+import pytest
+
+from gridspine.handoff import psse_system_cases as sc
+from gridspine.handoff.psse_system_cases import (
+    MAX_PLAYBACK_SAMPLES,
+    MIN_PLAYBACK_DT_S,
+    PLAYBACK_HEADER,
+    QUANTITIES,
+    SYSTEM_CHANNEL_CALLS,
+    SYSTEM_EVENT_CALLS,
+    SYSTEM_KIND_PARAMS,
+    RawIds,
+    SysChannel,
+    SystemCase,
+    check_targets,
+    playback_csv,
+    write_system_scripts,
+)
+from gridspine.handoff.psspy_scripts import check_script
+from gridspine.schema.contracts import ContractError
+
+DYR = "pack.dyr"
+ANG = SysChannel("angle_deg", 101, "1")
+SPD = SysChannel("speed_pu", 101, "1")
+PEL = SysChannel("pelec_pu", 101, "1")
+PMC = SysChannel("pmech_pu", 101, "1")
+EFD = SysChannel("efd_pu", 101, "1")
+BP = SysChannel("bess_p_pu", 301, "B1")
+BQ = SysChannel("bess_q_pu", 301, "B1")
+FB = SysChannel("fdev_pu", 201)
+ALL = (ANG, SPD, PEL, PMC, EFD, BP, BQ, FB)
+IDS = RawIds(
+    buses=frozenset({1, 101, 201, 301}),
+    machines=frozenset({(101, "1")}),
+    bess=frozenset({(301, "B1")}),
+    loads=frozenset({(201, "1")}),
+    branches=frozenset({(1, 201, "1"), (201, 301, "2")}),
+)
+SERIES = ((0.0, 1.5), (0.02, 2.0), (0.04, -1.0))
+
+
+def case(kind="unit_trip", /, **kw):
+    base = {
+        "unit_trip": dict(target=(101, "1")),
+        "bess_trip": dict(target=(301, "B1")),
+        "load_step": dict(target=(201, "1"), params={"step_mw": -2.5}),
+        "load_playback": dict(target=(201, "1"), playback=SERIES),
+        "islanding": dict(target=(1, 201, "1")),
+        "bus_fault": dict(
+            target=(201,),
+            params={"duration_s": 0.12, "base_kv": 33.0},
+            clear_branch=(201, 301, "2"),
+        ),
+    }[kind]
+    kw = dict(kw)
+    args = dict(
+        case_id=kw.pop("case_id", kind),
+        kind=kw.pop("kind", kind),
+        dispatch_point="dp_peak",
+        raw="dp_peak.raw",
+        t_event_s=1.0,
+        t_end_s=5.0,
+        channels=ALL,
+    )
+    args.update(base)
+    args.update(kw)
+    return SystemCase(**args)
+
+
+# --- fake PSS/E: logs every call with the simulation time it happened at -----------------
+
+
+class FakePsspy:
+    def __init__(self, delt=0.01):
+        self.t, self.log, self.delt, self.channels = 0.0, [], delt, []
+
+    def run(self, _opt, t, *_a):
+        self.t = t
+        self.log.append(("run", t))
+
+    def solved(self):
+        return 0
+
+    def dsrval(self, name):
+        assert name == "DELT"
+        return 0, self.delt
+
+    def getdefaultint(self):
+        return -1
+
+    def getdefaultreal(self):
+        return -9.9e9
+
+    def machine_array_channel(self, status, mid, ident):
+        self.channels.append(ident)
+        self.log.append(("machine_array_channel", tuple(status), mid, ident))
+
+    def bus_frequency_channel(self, status, ident):
+        self.channels.append(ident)
+        self.log.append(("bus_frequency_channel", tuple(status), ident))
+
+    def __getattr__(self, name):
+        def call(*args):
+            self.log.append((name, self.t, *args))
+            return 0
+
+        return call
+
+
+class FakeDyntools:
+    def __init__(self, psspy):
+        self.psspy = psspy
+
+    def CHNF(self, _out):
+        names = self.psspy.channels
+
+        class C:
+            def get_data(self):
+                idents = {"time": "time", **{k + 1: n for k, n in enumerate(names)}}
+                values = {"time": [0.0, 1.0], **{k + 1: [0.5, 0.25] for k in range(len(names))}}
+                return "title", idents, values
+
+        return C()
+
+
+def run_script(pack, cid, monkeypatch, delt=0.01):
+    fake = FakePsspy(delt)
+    monkeypatch.setitem(sys.modules, "psspy", fake)
+    monkeypatch.setitem(sys.modules, "dyntools", FakeDyntools(fake))
+    path = pack / f"run_{cid}.py"
+    code = compile(path.read_text(), str(path), "exec")
+    exec(code, {"__file__": str(path), "__name__": "__main__"})
+    return fake
+
+
+def written(tmp_path, *cases, ids=None):
+    return write_system_scripts(cases, tmp_path, dyr=DYR, ids=ids)
+
+
+# --- every kind: a script that compiles, passes check_script and runs its event at T_EVENT ---
+
+
+@pytest.mark.parametrize("kind", sorted(SYSTEM_KIND_PARAMS))
+def test_every_kind_writes_a_checked_script(tmp_path, kind):
+    c = case(kind)
+    files = written(tmp_path, c, ids={"dp_peak.raw": IDS})[kind]
+    text = (tmp_path / files[0]).read_text()
+    ast.parse(text)
+    inputs = {c.playback_file} if c.playback_file else set()
+    check_script(
+        text,
+        {"dp_peak.raw", DYR, f"results/{kind}.out", f"results/{kind}.csv"},
+        [ch.name for ch in ALL],
+        inputs,
+    )
+    assert "dispatch point dp_peak" in text
+    assert "RAW = os.path.join(HERE, 'dp_peak.raw')" in text
+
+
+def test_kind_tables_agree():
+    assert set(SYSTEM_EVENT_CALLS) == set(SYSTEM_KIND_PARAMS) == set(sc._TARGET)
+    assert set(SYSTEM_CHANNEL_CALLS) == set(QUANTITIES)
+
+
+def _event_stop(log):
+    """The calls between the run to T_EVENT and the next run."""
+    i = log.index(("run", 1.0))
+    j = next(k for k in range(i + 1, len(log)) if log[k][0] == "run")
+    return [e for e in log[i + 1 : j] if e[0] not in ("getdefaultint", "getdefaultreal")], log[j:]
+
+
+@pytest.mark.parametrize(
+    "kind, call",
+    [
+        ("unit_trip", ("dist_machine_trip", 1.0, 101, "1")),
+        ("bess_trip", ("dist_machine_trip", 1.0, 301, "B1")),
+        ("islanding", ("dist_branch_trip", 1.0, 1, 201, "1")),
+    ],
+)
+def test_trips_happen_at_exactly_t_event(tmp_path, monkeypatch, kind, call):
+    written(tmp_path, case(kind))
+    fake = run_script(tmp_path, kind, monkeypatch)
+    at, rest = _event_stop(fake.log)
+    assert at == [call]
+    assert rest == [("run", 5.0)] + rest[1:]
+
+
+def test_a_load_step_sets_pl_to_the_signed_step(tmp_path, monkeypatch):
+    written(tmp_path, case("load_step"))
+    fake = run_script(tmp_path, "load_step", monkeypatch)
+    at, _ = _event_stop(fake.log)
+    assert at == [("load_chng_5", 1.0, 201, "1", [-1] * 6, [-2.5] + [-9.9e9] * 7)]
+
+
+def test_conl_split_is_the_batterys_and_stated(tmp_path, monkeypatch):
+    written(tmp_path, case("load_step"))
+    text = (tmp_path / "run_load_step.py").read_text()
+    assert "conl split [PI, PY, QI, QY] = [100.0, 0.0, 0.0, 100.0] %" in text
+    fake = run_script(tmp_path, "load_step", monkeypatch)
+    conl = [e for e in fake.log if e[0] == "conl"]
+    assert [e[4] for e in conl] == [1, 2, 3]
+    assert all(e[6] == [100.0, 0.0, 0.0, 100.0] for e in conl)
+
+
+def test_a_bus_fault_clears_at_exactly_t_event_plus_duration(tmp_path, monkeypatch):
+    written(tmp_path, case("bus_fault"))
+    fake = run_script(tmp_path, "bus_fault", monkeypatch)
+    at, rest = _event_stop(fake.log)
+    assert at == [("dist_bus_fault", 1.0, 201, 1, 33.0, [0.0, -2.0e11])]
+    assert rest[0] == ("run", 1.0 + 0.12)
+    assert rest[1:4] == [
+        ("dist_clear_fault", 1.12, 1),
+        ("dist_branch_trip", 1.12, 201, 301, "2"),
+        ("run", 5.0),
+    ]
+
+
+def test_a_bus_fault_without_clear_branch_trips_nothing(tmp_path, monkeypatch):
+    written(tmp_path, case("bus_fault", clear_branch=None))
+    fake = run_script(tmp_path, "bus_fault", monkeypatch)
+    assert not [e for e in fake.log if e[0] == "dist_branch_trip"]
+
+
+def test_the_solve_precedes_dynamics_and_a_failed_solve_stops(tmp_path, monkeypatch):
+    written(tmp_path, case())
+    fake = run_script(tmp_path, "unit_trip", monkeypatch)
+    names = [e[0] for e in fake.log]
+    assert names.index("fnsl") < names.index("cong") < names.index("strt")
+
+    class Unsolved(FakePsspy):
+        def solved(self):
+            return 1
+
+    monkeypatch.setitem(sys.modules, "psspy", Unsolved())
+    path = tmp_path / "run_unit_trip.py"
+    with pytest.raises(SystemExit, match="power flow did not converge"):
+        exec(compile(path.read_text(), str(path), "exec"), {"__file__": str(path)})
+
+
+# --- playback: zero-order hold over the pack CSV --------------------------------------------
+
+
+def test_playback_is_a_zero_order_hold_with_stops_at_each_sample(tmp_path, monkeypatch):
+    out = written(tmp_path, case("load_playback"))
+    assert out["load_playback"] == ["run_load_playback.py", "load_playback.playback.csv"]
+    fake = run_script(tmp_path, "load_playback", monkeypatch)
+    i = fake.log.index(("run", 1.0))
+    ev = [e for e in fake.log[i + 1 :] if e[0] in ("run", "load_chng_5")]
+    pl = lambda v: ("load_chng_5", None, 201, "1", [-1] * 6, [v] + [-9.9e9] * 7)  # noqa: E731
+    got = [(e[0], None, *e[2:]) if e[0] == "load_chng_5" else e for e in ev]
+    assert got == [
+        pl(1.5),
+        ("run", 1.0 + 0.02),
+        pl(2.0),
+        ("run", 1.0 + 0.04),
+        pl(-1.0),
+        ("run", 5.0),
+    ]
+    # each PL is set at the stop it holds from
+    sets = [e for e in fake.log if e[0] == "load_chng_5"]
+    assert [e[1] for e in sets] == [1.0, 1.02, 1.04]
+
+
+def test_the_playback_csv_holds_the_series_exactly(tmp_path):
+    written(tmp_path, case("load_playback"))
+    text = (tmp_path / "load_playback.playback.csv").read_text()
+    assert text == f"{PLAYBACK_HEADER}\n0.0,1.5\n0.02,2.0\n0.04,-1.0\n"
+    assert text == playback_csv(case("load_playback"))
+
+
+def test_playback_closer_than_delt_stops_the_script(tmp_path, monkeypatch):
+    written(tmp_path, case("load_playback"))
+    with pytest.raises(SystemExit, match="closer than the time step"):
+        run_script(tmp_path, "load_playback", monkeypatch, delt=0.025)
+    # exactly one step apart runs
+    run_script(tmp_path, "load_playback", monkeypatch, delt=0.02)
+
+
+@pytest.mark.parametrize(
+    "text, why",
+    [
+        ("t,d\n0.0,1.5\n0.02,2.0\n0.04,-1.0\n", "header"),
+        (f"{PLAYBACK_HEADER}\n0.0,1.5\n0.02,2.0\n", "rows"),
+        (f"{PLAYBACK_HEADER}\n0.0,1.5\n0.02,2.0\n0.04,-1.0\n0.06,0.0\n", "rows"),
+        (f"{PLAYBACK_HEADER}\n0.0,1.5\n0.02,2.0,3\n0.04,-1.0\n", "rows"),
+    ],
+)
+def test_a_playback_csv_that_differs_from_the_pack_stops_the_script(
+    tmp_path, monkeypatch, text, why
+):
+    written(tmp_path, case("load_playback"))
+    (tmp_path / "load_playback.playback.csv").write_text(text)
+    with pytest.raises(SystemExit, match=why):
+        run_script(tmp_path, "load_playback", monkeypatch)
+
+
+def test_the_playback_file_is_read_before_the_run_starts(tmp_path, monkeypatch):
+    written(tmp_path, case("load_playback"))
+    (tmp_path / "load_playback.playback.csv").write_text("bad\n")
+    fake = FakePsspy()
+    monkeypatch.setitem(sys.modules, "psspy", fake)
+    monkeypatch.setitem(sys.modules, "dyntools", FakeDyntools(fake))
+    path = tmp_path / "run_load_playback.py"
+    with pytest.raises(SystemExit):
+        exec(compile(path.read_text(), str(path), "exec"), {"__file__": str(path)})
+    assert not [e for e in fake.log if e[0] == "run"]
+
+
+# --- channels: codes, units, CSV -------------------------------------------------------------
+
+
+def test_channel_calls_and_codes(tmp_path, monkeypatch):
+    written(tmp_path, case())
+    fake = run_script(tmp_path, "unit_trip", monkeypatch)
+    rec = [e for e in fake.log if e[0].endswith("_channel")]
+    assert rec == [
+        ("machine_array_channel", (-1, 1, 101), "1", "angle_deg__101_1"),
+        ("machine_array_channel", (-1, 7, 101), "1", "speed_pu__101_1"),
+        ("machine_array_channel", (-1, 2, 101), "1", "pelec_pu__101_1"),
+        ("machine_array_channel", (-1, 6, 101), "1", "pmech_pu__101_1"),
+        ("machine_array_channel", (-1, 5, 101), "1", "efd_pu__101_1"),
+        ("machine_array_channel", (-1, 2, 301), "B1", "bess_p_pu__301_B1"),
+        ("machine_array_channel", (-1, 3, 301), "B1", "bess_q_pu__301_B1"),
+        ("bus_frequency_channel", (-1, 201), "fdev_pu__201"),
+    ]
+
+
+def test_powers_are_pu_with_the_base_unverified():
+    # D1: no MW column until a public PSS/E document cites the base
+    for q in ("pelec_pu", "pmech_pu", "bess_p_pu", "bess_q_pu"):
+        assert QUANTITIES[q].unit == "pu"
+        assert "base unverified" in QUANTITIES[q].meaning
+        assert "unverified" in SYSTEM_CHANNEL_CALLS[q][1]
+    assert all(not q.endswith("_mw") for q in QUANTITIES)
+
+
+def test_the_csv_is_written_as_recorded_with_units(tmp_path, monkeypatch):
+    written(tmp_path, case())
+    run_script(tmp_path, "unit_trip", monkeypatch)
+    rows = (tmp_path / "results" / "unit_trip.csv").read_text().splitlines()
+    assert rows[0] == ",".join(
+        ["time [s]", *(f"{c.name} [{c.unit}]" for c in ALL)]
+    )
+    assert rows[0].startswith("time [s],angle_deg__101_1 [deg],speed_pu__101_1 [pu]")
+    assert rows[1:] == ["0.0," + ",".join(["0.5"] * 8), "1.0," + ",".join(["0.25"] * 8)]
+
+
+# --- D8: SystemCase refuses up front, naming case and field ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "kind, kw, why",
+    [
+        ("unit_trip", dict(kind="gen_trip"), "kind: unknown"),
+        ("load_step", dict(params={"step_mw": 1.0, "extra": 1.0}), r"params: kind load_step takes no \['extra'\]"),
+        ("load_step", dict(params={}), "params: kind load_step needs"),
+        ("load_step", dict(params={"step_mw": True}), "params.step_mw: True"),
+        ("load_step", dict(params={"step_mw": float("nan")}), "params.step_mw: nan"),
+        ("load_step", dict(params={"step_mw": math.inf}), "params.step_mw: inf"),
+        ("load_step", dict(params={"step_mw": 0.0}), "step_mw: must be nonzero"),
+        ("unit_trip", dict(t_event_s=0.0), "t_event_s: 0.0 must be > 0"),
+        ("unit_trip", dict(t_event_s=-1.0), "t_event_s: -1.0 must be > 0"),
+        ("unit_trip", dict(t_event_s=5.0), "t_event_s: 5.0 is not before"),
+        ("unit_trip", dict(t_event_s=True), "t_event_s: True"),
+        ("unit_trip", dict(t_end_s=float("nan")), "t_end_s: nan"),
+        ("unit_trip", dict(channels=()), "channels: names no output channels"),
+        ("unit_trip", dict(channels=(ANG, ANG)), "channels: repeats"),
+        ("unit_trip", dict(channels=(SysChannel("volt_pu", 1, "1"),)), "unknown quantity"),
+        ("unit_trip", dict(channels=(SysChannel("fdev_pu", 201, "1"),)), "bus channel"),
+        ("unit_trip", dict(channels=(SysChannel("speed_pu", 201),)), r"channels\[0\]"),
+        ("unit_trip", dict(channels=("angle_deg",)), "not a SysChannel"),
+        ("unit_trip", dict(target=(101,)), "target"),
+        ("unit_trip", dict(target=(101, True)), "target"),
+        ("unit_trip", dict(target=(True, "1")), "target"),
+        ("islanding", dict(target=(1, 1, "1")), "target"),
+        ("islanding", dict(target=(1, 201, 1)), "target"),
+        ("bus_fault", dict(target=(0,)), "target"),
+        ("bus_fault", dict(params={"duration_s": 0.0, "base_kv": 33.0}), "duration_s: 0.0 must be > 0"),
+        ("bus_fault", dict(params={"duration_s": 4.0, "base_kv": 33.0}), "clears at 5.0 s, not before"),
+        ("bus_fault", dict(params={"duration_s": 0.1, "base_kv": 0.0}), "base_kv: 0.0 must be > 0"),
+        ("bus_fault", dict(clear_branch=(201, "2")), "clear_branch"),
+        ("unit_trip", dict(clear_branch=(201, 301, "2")), "clear_branch: kind unit_trip"),
+        ("unit_trip", dict(playback=SERIES), "playback: kind unit_trip"),
+        ("load_playback", dict(playback=()), "non-empty series"),
+        ("load_playback", dict(playback=((0.0, 1.0), (0.0005, 1.0))), r"playback\[1\]: spacing"),
+        ("load_playback", dict(playback=((0.0, 1.0), (-0.1, 1.0))), r"playback\[1\]: spacing"),
+        ("load_playback", dict(playback=((0.1, 1.0),)), r"playback\[0\]: t_rel_s=0.1 must be 0"),
+        ("load_playback", dict(playback=((0.0, math.nan),)), r"playback\[0\]"),
+        ("load_playback", dict(playback=((0.0, 1.0), (math.inf, 1.0))), r"playback\[1\]"),
+        ("load_playback", dict(playback=((0.0, 1.0, 2.0),)), r"playback\[0\]"),
+        ("load_playback", dict(playback=((0.0, 1.0), (4.0, 1.0))), r"playback\[1\]: last sample at 5.0"),
+        ("unit_trip", dict(dispatch_point="Peak Hour"), "dispatch_point"),
+        ("unit_trip", dict(raw="../dp.raw"), "not pack-local"),
+        ("unit_trip", dict(raw="/abs/dp.raw"), "absolute"),
+        ("unit_trip", dict(case_id="Bad Id"), "not a lower-case id"),
+    ],
+)
+def test_refusals_name_case_and_field(kind, kw, why):
+    with pytest.raises(ContractError, match=why):
+        case(kind, **kw)
+
+
+def test_the_sample_cap_refuses_a_long_series_promptly():
+    n = MAX_PLAYBACK_SAMPLES + 1
+    rows = tuple((k * MIN_PLAYBACK_DT_S, 0.0) for k in range(n))
+    with pytest.raises(ContractError, match=f"{n} samples, more than"):
+        case("load_playback", playback=rows, t_end_s=100.0)
+    ok = rows[:-1]
+    assert len(case("load_playback", playback=ok, t_end_s=100.0).playback) == n - 1
+
+
+def test_spacing_exactly_at_the_minimum_is_accepted():
+    c = case("load_playback", playback=((0.0, 1.0), (MIN_PLAYBACK_DT_S, 2.0)))
+    assert c.playback == ((0.0, 1.0), (MIN_PLAYBACK_DT_S, 2.0))
+
+
+# --- D2: targets bound to the RAW's own numbering --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "kind, kw, why",
+    [
+        ("unit_trip", dict(target=(101, "2")), r"target: machine \(101, '2'\) is not in RAW"),
+        ("unit_trip", dict(target=(301, "B1")), "target: machine"),
+        ("bess_trip", dict(target=(101, "1")), "target: bess"),
+        ("load_step", dict(target=(201, "9")), "target: load"),
+        ("islanding", dict(target=(1, 201, "2")), "target: branch"),
+        ("islanding", dict(target=(1, 301, "1")), "target: branch"),
+        ("bus_fault", dict(target=(999,)), "target: bus"),
+        ("bus_fault", dict(clear_branch=(201, 301, "1")), "clear_branch: branch"),
+        ("unit_trip", dict(channels=(SysChannel("speed_pu", 301, "B1"),)), "speed_pu__301_B1: machine"),
+        ("unit_trip", dict(channels=(SysChannel("speed_pu", 201, "1"),)), "speed_pu__201_1: machine"),
+        ("unit_trip", dict(channels=(SysChannel("bess_p_pu", 101, "1"),)), "bess_p_pu__101_1: bess"),
+        ("unit_trip", dict(channels=(SysChannel("fdev_pu", 7),)), "fdev_pu__7: bus"),
+    ],
+)
+def test_check_targets_refuses_what_the_raw_does_not_hold(kind, kw, why):
+    with pytest.raises(ContractError, match=why):
+        check_targets(case(kind, **kw), IDS)
+
+
+def test_a_branch_is_found_in_either_orientation():
+    check_targets(case("islanding", target=(201, 1, "1")), IDS)
+
+
+def test_writing_checks_every_case_before_writing_any(tmp_path):
+    good, bad = case(), case("bess_trip", target=(301, "B9"))
+    with pytest.raises(ContractError, match="target: bess"):
+        written(tmp_path / "p", good, bad, ids={"dp_peak.raw": IDS})
+    assert not (tmp_path / "p").exists()
+    with pytest.raises(ContractError, match="has no RawIds"):
+        written(tmp_path / "p", good, ids={"other.raw": IDS})
+
+
+def test_write_refuses_repeats_and_empties(tmp_path):
+    with pytest.raises(ContractError, match="repeats"):
+        written(tmp_path, case(), case())
+    with pytest.raises(ContractError, match="no system cases"):
+        written(tmp_path)
+    with pytest.raises(ContractError, match="not a SystemCase"):
+        written(tmp_path, "unit_trip")
+    with pytest.raises(ContractError, match="not pack-local"):
+        write_system_scripts([case()], tmp_path, dyr="a/pack.dyr")
+
+
+# --- D6: the one read check_script allows ----------------------------------------------------
+
+_HEAD = (
+    "import os\nimport psspy\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+    "psspy.fnsl([0])\nif psspy.solved() != 0:\n    raise SystemExit('x')\npsspy.cong(0)\n"
+)
+_IN = "c.playback.csv"
+
+
+def _check(body, inputs=(_IN,), allowed=("results/c.csv",)):
+    return check_script(_HEAD + body, set(allowed), (), inputs)
+
+
+def test_a_with_read_of_a_declared_input_passes():
+    files = _check(f"with open(os.path.join(HERE, {_IN!r}), 'r') as fh:\n    fh.read()\n")
+    assert _IN in files
+
+
+@pytest.mark.parametrize(
+    "body, inputs, why",
+    [
+        (f"with open(os.path.join(HERE, {_IN!r}), 'w') as fh:\n    pass\n", (_IN,), "call to open"),
+        (f"with open(os.path.join(HERE, {_IN!r}), 'a') as fh:\n    pass\n", (_IN,), "call to open"),
+        (f"with open(os.path.join(HERE, {_IN!r}), 'r+') as fh:\n    pass\n", (_IN,), "call to open"),
+        (f"with open(os.path.join(HERE, {_IN!r}), 'rb') as fh:\n    pass\n", (_IN,), "call to open"),
+        (f"with open(os.path.join(HERE, {_IN!r})) as fh:\n    pass\n", (_IN,), "call to open"),
+        (f"with open(os.path.join(HERE, {_IN!r}), mode='r') as fh:\n    pass\n", (_IN,), "call to open"),
+        ("with open(os.path.join(HERE, 'other.csv'), 'r') as fh:\n    pass\n", (_IN,), "other.csv"),
+        (f"with open(os.path.join(HERE, {_IN!r}), 'r') as fh:\n    pass\n", (), "c.playback.csv"),
+        (f"N = {_IN!r}\nwith open(os.path.join(HERE, N), 'r') as fh:\n    pass\n", (_IN,), "call to open"),
+        (f"with open(os.path.join('.', {_IN!r}), 'r') as fh:\n    pass\n", (_IN,), "call to open"),
+        (f"with open({_IN!r}, 'r') as fh:\n    pass\n", (_IN,), "call to open"),
+        (f"fh = open(os.path.join(HERE, {_IN!r}), 'r')\n", (_IN,), "call to open"),
+        (f"with open(os.path.join(HERE, {_IN!r}, 'x'), 'r') as fh:\n    pass\n", (_IN,), "call to open"),
+    ],
+)
+def test_every_other_read_is_refused(body, inputs, why):
+    with pytest.raises(ContractError, match=why):
+        _check(body, inputs)
+
+
+@pytest.mark.parametrize(
+    "name, why", [("../c.csv", "not pack-local"), ("/tmp/c.csv", "absolute"), ("", "not a file name")]
+)
+def test_inputs_must_be_pack_local(name, why):
+    with pytest.raises(ContractError, match=why):
+        _check("", (name,))
+
+
+def test_an_input_is_never_writable_even_if_also_allowed():
+    body = f"with open(os.path.join(HERE, {_IN!r}), 'w') as fh:\n    pass\n"
+    _check(body, (), allowed=(_IN,))  # an output: writable as before
+    with pytest.raises(ContractError, match="call to open"):
+        _check(body, (_IN,), allowed=(_IN,))
