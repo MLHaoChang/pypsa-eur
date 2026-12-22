@@ -553,6 +553,24 @@ def test_the_energy_line_is_the_load_at_risk():
     assert out["eue_ci"][1] == pytest.approx(Q * 336 * 4)
 
 
+def test_the_energy_line_stops_at_all_the_load_of_the_period():
+    inputs = _inputs([_unit()], weight=2.0)
+    [line] = R.rare_outages(inputs, 500)
+    line = dataclasses.replace(line, mwh=(1e9,))
+    out = R.raise_upper_end({**_simulate(inputs, 500, seed=22)}, [line], inputs)
+    # 168 steps of weight 2 with 4 MW.
+    assert out["eue_ci"][1] == pytest.approx(1344.0)
+
+
+def test_stores_built_in_different_years_are_not_alike():
+    early, late = (
+        dataclasses.replace(_store(), capacity_series=np.array(mw, dtype=float))
+        for mw in ([5, 5], [0, 5])
+    )
+    assert R._stores_alike([early, early]) is True
+    assert R._stores_alike([early, late]) is False
+
+
 def test_a_pockets_expected_joint_outages_follow_the_period_with_the_fewest():
     feeders = (("a", 0.2, 8.0), ("b", 0.1, 20.0))
     load = np.concatenate([np.ones(24), np.zeros(24), np.r_[1.0, np.zeros(23)]])
