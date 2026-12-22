@@ -115,6 +115,9 @@ datas = [
     # The frozen assurance contracts `GET /api/chat/reliability/contracts`
     # serves; `harness/assurance_contracts.py` reads it beside itself.
     (str(BACKEND / "harness" / "assurance_contracts.v1.json"), "harness"),
+    # LG-21: the reviewed research host list `harness/providers/research_egress.py`
+    # reads beside itself; without it every research turn is refused (fail closed).
+    (str(BACKEND / "harness" / "providers" / "research_hosts.json"), "harness/providers"),
     # The generic defaults pack (IC U1 a): `services/library/defaults_pack/
     # loader.py` resolves `Path(__file__).parent / "versions"`; the loader is a
     # module (collected by import), its data files are not.

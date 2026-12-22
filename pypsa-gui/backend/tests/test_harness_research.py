@@ -24,6 +24,9 @@ from tests.test_harness_envelope import BLOCK, ask, envelope_of, on_run
 from tests.test_harness_envelope import granted, profile  # noqa: F401 -- pytest fixtures
 from tests.test_harness_run_skeleton import site, start  # noqa: F401
 from tests.test_harness_runner import detached, task_path  # noqa: F401
+from tests._research_gate import OPEN_HOSTS, open_provider, open_research  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("open_research")
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 URL = "https://tariffs.example.org/industrial-2026"
@@ -168,7 +171,7 @@ def test_a_chat_request_never_carries_web_search_and_a_research_request_does():
         1,
     )  # usage reports server calls
 
-    researching = capability.ResearchProvider(wire, capability.web_research(_profile()))
+    researching = open_provider(wire, capability.web_research(_profile()))
     done = [e for e in researching.stream(_request()) if e.type == "message_done"][0]
     sent = client.sent[1]["tools"]
     assert [t.get("name") for t in sent] == ["get_component", "web_search", "web_fetch"]
@@ -194,7 +197,7 @@ class _Refusing:
 
 
 def test_a_send_the_reservation_refuses_marks_the_cap_reached():
-    researching = capability.ResearchProvider(_Refusing(), capability.SPEC)
+    researching = open_provider(_Refusing(), capability.SPEC)
     with pytest.raises(ProviderError):
         list(researching.stream(_request()))
     assert researching.cap_reached and researching.refused == "research_budget"
@@ -218,7 +221,7 @@ def test_a_research_send_is_reserved_under_the_research_scope():
     from harness import send_reservation
 
     inner = _Scoped()
-    list(capability.ResearchProvider(inner, capability.SPEC).stream(_request()))
+    list(open_provider(inner, capability.SPEC).stream(_request()))
     assert inner.scopes == ["research"] and send_reservation._SCOPE.get() is None
 
 
@@ -277,8 +280,8 @@ def test_a_provider_without_web_search_is_not_available():
 
 
 def test_server_tool_variants_follow_the_model():
-    new = capability.server_tools("claude-opus-5-5", capability.SPEC)
-    old = capability.server_tools("claude-haiku-4-5", capability.SPEC)
+    new = capability.server_tools("claude-opus-5-5", capability.SPEC, OPEN_HOSTS)
+    old = capability.server_tools("claude-haiku-4-5", capability.SPEC, OPEN_HOSTS)
     assert [t["type"] for t in new] == ["web_search_20260209", "web_fetch_20260209"]
     assert [t["type"] for t in old] == ["web_search_20250305", "web_fetch_20250910"]
 

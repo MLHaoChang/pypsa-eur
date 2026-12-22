@@ -1,0 +1,3 @@
+{"kinds": {
+  "research_switched_off": {"surface": "inline", "why": "Open-web research is switched off for this run: the deployment turned it off (PYPSA_GUI_RESEARCH_OFF or the super-admin research suspend), the organisation has not turned research on (off by default), or the switch or audit could not be read. No request went to the provider and the refusal is audited. The stage goes on with the Library and template defaults and lists the gaps; an org admin may turn research on."}
+}}
