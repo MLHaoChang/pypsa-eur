@@ -3,7 +3,7 @@
 
 # Switches in the campus electrical model: plan
 
-Status: ready-for-agent (GO of GK GridSpine (6), 22 December, given on b24a1fda, with conditions W1 to W9 at the end; where they differ from the text, they win)
+Status: ready-for-agent (GO of GK GridSpine (6) for all slices, 22 December, on 37406cd4, with conditions S1 to S10 at the end; they replace W1 to W9, and where they differ from the text, they win)
 Owner rules: SWITCHING-1, -2 and **-3** (22 December). The new text of conditions 22, 23, 26, N15 and N16 is proposed in `03-switching.md` @913724df and waits for both gatekeepers.
 Review: GK GridSpine, UX (editor), Security (file fields)
 Read with: `../reliability-network/issues/03-switching.md` (agreed conditions 16 to 26, N15 to N17) and `packages.md`, on `claude/reliability-network-spec` @223eb022.
@@ -60,7 +60,7 @@ campus:
 - `ik_rated_ka` has the name the buses already use.
 - **Test interval and switching time are two things** and never share a name: how often the switch is tested, and how long it takes to act.
 - **A missing test interval stays missing** in the file and in `campus.switches`. It is never stored as 0.
-- `failure_on_demand` (0 to 1) is optional. Order: from the test interval if one is entered; else the entered chance, labelled as entered; else 0.01, assumed. Interval and own chance both entered: refused by name.
+- `failure_on_demand` (0 to 1) is optional and stands for the whole changeover: detection, control and every operation. Order: the entered chance, else the formula with the test interval, else 0.01, assumed. Interval and own chance both entered: refused by name. An entered chance never replaces the share of time under repair.
 - `sync_check` (condition 19) and `control_group` (N17, shared control) only store what those conditions ask of the data. Left out: no sync check, no shared control known; both are listed.
 - A missing optional value takes the library value and is listed as assumed. **A missing rating has no library value:** it is stored as missing and its check reads "not evaluated".
 
@@ -76,7 +76,7 @@ campus:
 | `monitored_share` | 0 | condition 16 |
 | `test_interval_years` | none | I have no sourced default. Condition 24 then uses a chance of 0.01 per demand, `bop.PROTECTION_FAIL_TO_TRIP_PROB`. |
 
-**Cross-check of the 0.01.** INL/EXT-21-65055 (2020 update), Table 1, US nuclear plants, chance that a breaker does not open or close on demand, mean: 0.00086 at 480 V (`CRB-FTOC-480`), 0.0026 at 4.16 and 6.9 kV (`CRBMV-FTOC`), 0.0019 at 13.8 and 16 kV (`CRBHV-FTOC`); automatic transfer switch 0.0013 (`ABT-FF`). So 0.01 is on the safe side by a factor of 4 to 12. These plants test often, so the figures are not proposed as defaults. The editor shows them as guidance.
+**What the 0.01 can be compared with (S2).** INL/EXT-21-65055 (2020 update), Table 1, report pages 10 and 11, US nuclear plants, chance that **one breaker** does not open or close in **one operation**, column "Mean" of the fitted distribution: 0.000857 at 480 V (`CRB-FTOC-480`, p. 11), 0.00264 at 4.16 and 6.9 kV (`CRBMV-FTOC`, p. 11), 0.00190 at 13.8 and 16 kV (`CRBHV-FTOC`, p. 11); automatic transfer switch 0.00133 (`ABT-FF`, p. 10). A changeover also needs detection and control and usually two operations, which these figures leave out, so they do not show how safe 0.01 is. The editor may show them as "one breaker, one operation", never as a default.
 
 **Calculated in one place.** `failure_on_demand(row)` in `gridspine/schema/switches.py` follows condition 24 exactly and returns the chance, the way it was reached (entered, from the interval, assumed 0.01, or 0 because no failure stays unnoticed) and, for the 0.01, the test interval it stands for. `out_of_service(row)` gives the share of time under repair. The editor calculates nothing. How several switches combine stays with P3b and P4.
 
@@ -89,7 +89,7 @@ Also refused, from the security review:
 - Counts, checked before any loop over names: more than 64 switches, 32 interlocks, or 32 members in one interlock.
 - A transfer switch whose `source_buses` are not two different buses, or include the load bus; a source bus named `open`.
 - `kind`, `control`, `normal_position` or a member that is not text (YAML reads an unquoted `on` or `no` as true or false); `max_closed` that is not a whole number, `true` and `2.0` included; an interlock name that fails the name check or is taken.
-- Times, rates, repair, test interval, ride-through and restart above an upper bound per field, so that rate x repair and rate x interval stay finite.
+- A number above the upper bound of its field, or other than 0 and below 1e-9, so that rate x repair and rate x interval stay finite: switching time 3,600 s, manual 10,080 minutes, 100 failures per year, repair 87,600 h, test interval 100 years, ratings 1,000 kA. Ride-through and restart get theirs with the fields.
 - `sync_check` or `takes_over_without_gap` that is not true or false; a `control_group` that is not text or fails the name check.
 - A refusal names the field and shows a shortened value, never the whole input.
 
@@ -131,6 +131,11 @@ A file without `manual_minutes` for a manual switch is refused; the editor fills
 | EMT network | written today as `bus_tie`, one test | written today with status 0, one test |
 | EMT workbook | new sheet `switches`, only when the campus has one | same |
 | Bundle, readback | switch names listed; no result compared | same |
+| Ranking `ranking/campus.py` (own graph, lines 106 to 109) | refuses by the gate (S4) | same |
+| Island hours `static/island_hours.py` (151 to 169) | refuses by the gate | same |
+| Equipment schedule in `drivers/campus_study.py` (842 to 990), and its transformer lookup by bus pair (1472) | refuses by the gate | same |
+| Backend `services/equipment_schedule.py`, `results_workbook/views_grid.py` | refuse by the gate | same |
+| `cable_r.py`, `planning_criteria.py`, `strength_outages.py` | to be checked in slice 2, then in this table or on the list | same |
 
 **The coupler's own fault duty.** With a fault on side A the switch carries what side B feeds, less than the bus total. I compute that from the branch currents on each side, not from the total.
 
@@ -157,7 +162,7 @@ Each is one PR of about 1,500 lines or fewer, tests first, with mutation checks.
 | # | Content | Files | Waits for |
 |---|---|---|---|
 | 1 | Data, checks, library, interlock logic, positions. Not yet reachable from a file. | **`gridspine/schema/switches.py`**, **`tests/gridspine/test_switches.py`** | GO |
-| 2 | The file key, net, dead buses, load flow, groups, taps, voltage check. Every other reader refuses by name. | `ingest/campus.py`, **`static/switches.py`**, `campus_flow.py`, `campus_taps.py`, `campus_compliance.py`, `campus_reactive.py` | 1 |
+| 2 | The file key, net, dead buses, load flow, groups, taps, voltage check. Every other reader refuses by the one gate (S4), with its guard test. "Draft again" refuses by name (S7). | `ingest/campus.py`, **`static/switches.py`**, `campus_electrical_service.py`, `campus_flow.py`, `campus_taps.py`, `campus_compliance.py`, `campus_reactive.py` | 1 |
 | 3 | Fault level both ways, relays, sequence networks, harmonics, island | `campus_sc.py`, `island_sc.py`, `island_sc_seq.py`, `island_flow.py`, `harmonic_scan.py` | 2 |
 | 4 | Investment and optimiser | `campus_invest.py`, `campus_milp.py` | 3 |
 | 5 | PowerFactory, PSS/E, EMT workbook; closes GC-01q for campus switches | `handoff/*` | 2 |
@@ -171,7 +176,7 @@ Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075.
 
 - `merge_campus` in `gridspine/producers/campus_merge.py` updates the file in place and keeps `switches` and `interlocks` as entered.
 - It can remove a bus, transformer or cable that a switch or an interlock names. A check beside `_follow_lists` must refuse that by name. Part of slice 2, after that branch merges.
-- "Draft again" (`campus_electrical_service.draft`) replaces the whole file and would drop both blocks. Carry them over there, or refuse by name. Part of slice 6; that file is also touched by #3064.
+- "Draft again" (`campus_electrical_service.draft`) replaces the whole file and would drop both blocks. Refused by name in slice 2 (S7); carrying them over may stay in slice 6. That file is also touched by #3064. If the GridSpine 02 branch has not merged by then, slice 2 waits with the merge check or refuses that path by name.
 
 ### Slice 7, agreed with UX as direction (words and sketch still to come)
 
@@ -201,12 +206,13 @@ Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075.
 ## Interface for the later packages
 
 - `campus.switches`: one row per switch, the field names above, each number with its source.
-- `failure_on_demand(row)`, `out_of_service(row)`: see the library section.
+- `check_switching(switches, interlocks, buses=, branches=, others=)`: reads both blocks. The functions below take its result, or the campus, which gets the same three attributes in slice 2: `switches`, `interlocks`, `branches` (names of transformers and cables).
+- `failure_on_demand(row)`, `out_of_service(row)`: see the library section. The first gives `value`, `how` (`entered`, `test_interval`, `assumed`, `no_unnoticed_failures`) and `stands_for_years`.
 - `switching_time_h(row)`: one time in hours for remote and manual, so that no reader converts units itself.
 - `campus.load_interruption`: per load `ride_through_s` and `restart_time_h`, each with its source, missing where not entered; and the batteries that take over without a gap.
 - `interlocks_hold(campus, position, out=())`: the test for one position, for each step of a sequence. The order of the steps is P3b's.
-- `allowed_positions(campus, out=(), max_operations=None)`: every position the interlocks allow with the named elements out, with the operations it needs. Deterministic order. **All or a refusal, never a shortened list:** above 1,024 positions or 100,000 tried combinations it refuses, naming the campus, the limit and `max_operations` as the way out. A transfer switch counts as three positions.
-- `with_position(campus, position)`: a copy of the campus in that position, for the same load flow and fault level as the base.
+- `allowed_positions(campus, out=(), max_operations=None)`: every position the interlocks allow with the named elements out, with the operations it needs, that is the number of switches that leave their normal position. A name in `out` that is no switch, transformer or cable is refused. Deterministic order. **All or a refusal, never a shortened list:** above 1,024 positions or 100,000 tried combinations it refuses, naming the campus, the limit and `max_operations` as the way out. A transfer switch counts as three positions.
+- `with_position(campus, position)` (slice 2, since it changes the net): a copy of the campus in that position, for the same load flow and fault level as the base.
 - `position_fault_levels(campus, installed, island=False)`: the fault level table per position, with the grid connection out as well. It has its own, lower limit on solved positions and runs as a campus job, never inside a page read.
 
 A new switch as an invest candidate is the same block added to a copy of the file. Its cost comes with that package.
@@ -217,26 +223,31 @@ A new switch as an invest candidate is the same block added to a copy of the fil
 
 Answered: field names and interface (planning lead, 22 December); limits and values (Security, 22 December); remote switching time (SWITCHING-3, 22 December).
 
-## Conditions of the GO: GK GridSpine (6), 22 December, on b24a1fda
+## Conditions of the GO: GK GridSpine (6), 22 December, on 37406cd4
 
-The verdict was written on the first version of this plan. "Now" says where the later text stands.
+For all slices. They replace W1 to W9.
 
-- **W1. Failure data.** Test interval (unit in the name) and `monitored_share` as in conditions 16 and 24. Order: interval entered = calculated; else a sourced chance per demand; else 0.01, assumed. Interval **and** own chance both entered: refused by name. GK A2 (7) is asked to confirm this order; **until then keep both fields and put no precedence in the code.** *Now: the fields are in. The text above that an entered chance wins over the calculated one is overruled.*
-- **W2. Library values.** The INL breaker figures cover one breaker and one operation. A changeover by coupler or tie needs detection, control and usually two operations: 0.01 for the whole changeover, assumed; INL may stand beside it as "breaker alone". For a transfer switch `ABT-FF` may be the default. Quote table, page and which figure it is: 57 in 50,897 is 0.0011, so the mean 0.00264 comes from a fitted distribution, and the text says so. 0.0036 per year and 83 h are for a metal-clad drawout breaker; for low voltage and transfer switches they are carried over and labelled so. *Now: 0.01 is in for all kinds; `ABT-FF`, the page and the labels are to do.*
-- **W3. Interlocks.** An element that is out counts as open. Only switches are operated: a healthy transformer is never opened to make a position legal, and the result says so. An optional name for a shared control scheme. *Now: `control_group` is in; the first two are to do.*
-- **W4. Closed by default.** One gate refuses a campus with switches for every reader not on an allow-list. A guard test fails when a module reads cables or transformers and is neither in the table nor on the list. Missing from the table: `ranking/campus.py` (own graph, lines 106 to 109), `static/island_hours.py` (151 to 169), the equipment schedule in `drivers/campus_study.py` (842 to 990) and its transformer lookup by bus pair (1472), backend `services/equipment_schedule.py` and `results_workbook/views_grid.py`. Check `cable_r.py`, `planning_criteria.py` and `strength_outages.py`.
-- **W5. Dead buses** come from the topology, not from NaN. An hour with dead load fails as a whole: grid exchange, reactive power, losses, transformer loading and sizing of that hour never read as a pass. `campus_taps.excursion` reads NaN as 0: cover it. A section with its own units but no path to the grid connection is named.
-- **W6. Fault level per position.** Two switches closed at once read "not judged" in the table; `position_fault_levels` calculates them on request. A closed loop is "not evaluated". The ledger names that the peak (making) current is not checked.
-- **W7. Remote time.** 0.1 s is labelled "automatic scheme with fast transfer, assumed". The editor's help says that a changeover ordered from a control room is a `manual` one with its minutes. *Now: the rest of W7 (time shown, not counted) was written before SWITCHING-3 and is replaced by it.*
-- **W8. Without switches** byte-identical on every template that drafts a campus. The PR body has the ALL-TEMPLATES-1 table. No reader asks for a template name.
-- **W9. Manual without minutes** stays refused. The 60 minutes need a source or the label judgement. *Now: labelled judgement.*
+- **S1.** An entered `failure_on_demand` replaces only the chance on demand; the share of time under repair stays beside it. Order: entered chance, else the formula with the test interval, else 0.01 assumed. A test interval and an own chance entered together are REFUSED by name (settled later with GK A2 (7)). The entered chance is for the whole changeover (detection, control, every operation); the help says so.
+- **S2.** Correct the cross-check of the 0.01: the INL values are for one breaker and one operation; a changeover needs control and usually two operations, so "safe by a factor of 4 to 12" does not hold. Quote table and page.
+- **S3.** Interlocks: an element that is out counts as open. Only switches are operated, never a healthy transformer to make a position legal.
+- **S4.** ONE gate refuses a campus with switches for every reader not on an allow-list. A guard test fails when a module reads cables or transformers and is in neither the table nor the list. Missing from the table: ranking/campus.py (106 to 109), static/island_hours.py (151 to 169), the equipment schedule in drivers/campus_study.py (842 to 990) and its transformer lookup by bus pair (1472), backend services/equipment_schedule.py, results_workbook/views_grid.py. Check cable_r.py, planning_criteria.py, strength_outages.py.
+- **S5.** Dead buses are found from the topology, not from NaN. An hour with dead load fails as a whole: grid exchange, reactive power, losses, transformer loading and sizing of that hour never read as a pass. Cover campus_taps.excursion, which reads NaN as 0.
+- **S6.** Fault level: combinations of two or more switches closed at once read "not judged" until calculated on request. The ledger names that the peak (making) current is not checked.
+- **S7.** "Draft again" would drop `switches` and `interlocks` silently from slice 2 on: refuse by name in slice 2; carrying them over may stay in slice 6. If GridSpine 02 has not merged by then, slice 2 waits with the merge check or refuses that path by name.
+- **S8.** `takes_over_without_gap: true` only for a battery with grid-forming control; else refused by name.
+- **S9.** Remote time 0.1 s counts now, so the result names it "assumed: automatic scheme with fast transfer; where a person switches from a control room, enter that time".
+- **S10.** Without switches byte-identical on every template that drafts a campus, with the per-template table in the PR body.
 
-Tests for W3 to W6: one each that fails without the rule. Each slice's head goes to the gatekeeper. Slice 1 is concerned by W1 and W2, and by W3 for the interlock logic.
+One test each for S3 to S8 that fails without the rule.
+
+**Ride-through:** 0.02 s for IT load (source as really read); other loads 0 s unless a source says more. Restart time empty and not counted unless entered.
+
+**Checked on master 05ac647b, 22 December:** `campus_compliance._voltage` does pass a dead bus, and a dead bus listed first also hides a later voltage of 0.5 pu. No campus can reach it today: `build_campus` refuses a bus without a path to the connection point, and N-1 takes a transformer out only where another one joins the same two buses. Reproduced only by taking both transformers out by hand. The fix belongs to slice 2, which makes it reachable.
 
 ## Answers of GK A2 (7), 22 December, on 816e2c8d
 
-- **W1 is settled:** an entered chance goes before the assumed 0.01; together with a test interval it is refused. The order may be coded.
-- **W2:** a transfer switch keeps 0.01 by default as well. The INL figures stay guidance. `ABT-FF`: 4 in 3,377 is 0.00118; 0.00133 is the mean the source gives for its fitted distribution (column "Mean"). Say which one is quoted.
+- **The order (now S1) is settled:** an entered chance goes before the assumed 0.01; together with a test interval it is refused. The order may be coded.
+- **Library values (now S2):** a transfer switch keeps 0.01 by default as well. The INL figures stay guidance. `ABT-FF`: 4 in 3,377 is 0.00118; 0.00133 is the mean the source gives for its fitted distribution (column "Mean"). Say which one is quoted.
 - **N15 and N16** apply to remote switches for load that is not bridged, with `switching_time_s` / 3600 as the time in hours. Exact text: `03-switching.md`, kept by the planning lead.
 - **`ride_through_s`:** no default for load that is not IT load; empty counts every interruption. As this plan has it.
 - **`restart_time_h`:** if entered, it lengthens the same event in hours and energy, is shown as its own line, and applies to every interruption above the limit, not only to switched ones.

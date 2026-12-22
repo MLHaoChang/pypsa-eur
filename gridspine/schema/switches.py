@@ -1,0 +1,571 @@
+"""
+Switches between the buses of a campus: bus couplers, ties and transfer
+switches, with the interlocks that limit how they may stand.
+
+``check_switching`` reads the two blocks of a campus file and refuses, by
+name, whatever is wrong. Its result has one row per switch, with the field
+names of the file:
+
+``kind``
+    ``bus_coupler`` or ``tie``, between ``from_bus`` and ``to_bus``, whose
+    position is ``open`` or ``closed``; or ``transfer_switch``, which puts
+    ``load_bus`` on one of its two ``source_buses`` and whose position is the
+    name of that bus, or ``open``. It is one element with two contacts that
+    are never closed together. All buses of a switch have one nominal voltage.
+``control``
+    ``remote`` (when left out, then ``control_assumed``) with
+    ``switching_time_s``, or ``manual`` with ``manual_minutes``, which is
+    never assumed. Both run from the fault until supply is back, a person's
+    decision included. The time between two tests of a switch is something
+    else and has its own name, ``test_interval_years``.
+numbers
+    ``{value, source, note}``, or None when the file has none and there is no
+    library value. A missing test interval or rating is None, never 0.
+``sync_check``, ``control_group``
+    Whether it may close onto a live island, and the control scheme it shares
+    with other switches. None when not stated.
+
+Rules for whoever reads these rows:
+
+* Every switch that operates, remote or manual, interrupts the load that is
+  dead or cut for its switching time.
+* A switch that does not operate gives no relief. It fails in two ways, each
+  counted once: it is out of service, under repair (``out_of_service``), or
+  it is in service and fails on demand (``failure_on_demand``). A failure
+  counts as unnoticed until the next test or demand, except the monitored
+  share.
+* An interlock allows at most ``max_closed`` of its members closed at once.
+  An element that is out counts as open. Only switches are operated: no
+  healthy transformer or cable is opened to make a position legal.
+
+Plain Python only, like every other contract in ``schema/``.
+"""
+
+import dataclasses
+import math
+import re
+import reprlib
+from itertools import combinations, product
+from typing import NamedTuple
+
+from gridspine.schema.contracts import ContractError
+from gridspine.schema.island import SOURCES
+from gridspine.schema.network import MAX_NAME_LEN, NAME_CHARSET
+
+TWO_ENDED = ("bus_coupler", "tie")
+TRANSFER = "transfer_switch"
+KINDS = (*TWO_ENDED, TRANSFER)
+CONTROLS = ("remote", "manual")
+OPEN, CLOSED = "open", "closed"
+
+#: Counts a file may reach. Checked before anything is read by name.
+MAX_SWITCHES, MAX_INTERLOCKS, MAX_MEMBERS = 64, 32, 32
+#: ``allowed_positions`` answers in full up to these, and refuses above.
+MAX_POSITIONS, MAX_TRIED = 1024, 100_000
+
+HOURS_PER_YEAR = 8760.0
+#: The chance per demand that a changeover fails, detection, control and every
+#: operation included, when neither a test interval nor a chance is entered:
+#: ``adequacy/bop.PROTECTION_FAIL_TO_TRIP_PROB`` (a test keeps them equal).
+#: Figures for one breaker and one operation (INL/EXT-21-65055, Table 1,
+#: pp. 10-11, means: 0.000857 at 480 V, 0.00264 at 4.16 and 6.9 kV, 0.00190 at
+#: 13.8 and 16 kV, automatic transfer switch 0.00133) leave that out, so they
+#: do not show how safe this value is.
+ASSUMED_FAILURE_ON_DEMAND = 0.01
+#: Used where the file has no value, and then marked assumed. The failure data
+#: are ``adequacy/bop.BOP_LIBRARY["mv_switchgear"]`` (a test keeps them equal).
+LIBRARY = {
+    "switching_time_s": 0.1,
+    "failure_rate_per_year": 0.0036,
+    "repair_time_h": 83.0,
+    "monitored_share": 0.0,
+}
+
+_BREAKER = (
+    "assumed: medium-voltage metal-clad drawout breaker, IEEE Std 493-1980 Table 24"
+)
+_NOTES = {
+    # ABB, 30 ms High Speed Transfer System, product description, p. 5
+    "switching_time_s": "assumed: automatic scheme with fast transfer; where a person switches from a control room, "
+    "enter that time",
+    "failure_rate_per_year": _BREAKER,
+    "repair_time_h": _BREAKER,
+    "monitored_share": "assumed: no failure is noticed before the next test or demand",
+}
+#: Up to this voltage the breaker figures are carried over, as for a transfer switch.
+_LOW_VOLTAGE_KV = 1.0
+
+#: ``{field: (highest value, may it be 0)}``.
+_NUMBERS = {
+    "switching_time_s": (3600.0, False),
+    "manual_minutes": (10_080.0, False),
+    "failure_rate_per_year": (100.0, True),
+    "repair_time_h": (87_600.0, False),
+    "test_interval_years": (100.0, False),
+    "monitored_share": (1.0, True),
+    "failure_on_demand": (1.0, True),
+    "i_rated_ka": (1000.0, False),
+    "ik_rated_ka": (1000.0, False),
+}
+#: The smallest value other than 0: below it, products of two fields lose all meaning.
+_SMALLEST = 1e-9
+_ENDS = {
+    **dict.fromkeys(TWO_ENDED, ("from_bus", "to_bus")),
+    TRANSFER: ("load_bus", "source_buses"),
+}
+_COMMON = (
+    "kind",
+    "normal_position",
+    "control",
+    "sync_check",
+    "control_group",
+    *_NUMBERS,
+)
+
+_REPR = reprlib.Repr()
+_REPR.maxstring = _REPR.maxother = _REPR.maxlong = 40
+_REPR.maxlist = _REPR.maxdict = _REPR.maxtuple = 4
+_REPR.maxlevel = 2
+
+
+@dataclasses.dataclass(frozen=True)
+class Switching:
+    """
+    The checked blocks: ``switches`` (module docstring), ``interlocks``
+    (``{name: {"members": (...), "max_closed": n}}``) and the names of the
+    transformers and cables, which an interlock or an outage may name.
+    """
+
+    switches: dict
+    interlocks: dict
+    branches: frozenset
+
+
+class Chance(NamedTuple):
+    """
+    A chance per demand and ``how`` it was reached: ``entered``,
+    ``test_interval``, ``assumed`` or ``no_unnoticed_failures``. For an
+    assumed one, ``stands_for_years`` is the test interval that would give it.
+    """
+
+    value: float
+    how: str
+    stands_for_years: float | None = None
+
+
+def _short(v) -> str:
+    try:
+        return _REPR.repr(v)
+    except ValueError:  # an int too long for Python to print
+        return f"a very large {type(v).__name__}"
+
+
+def _name(where, v):
+    if (
+        not isinstance(v, str)
+        or len(v) > MAX_NAME_LEN
+        or not re.fullmatch(NAME_CHARSET, v)
+    ):
+        raise ContractError(
+            f"{where} must be text of 1 to {MAX_NAME_LEN} characters from A-Z a-z 0-9 _ -, "
+            f"got {_short(v)}"
+        )
+    return v
+
+
+def _block(key, block, most):
+    if block is None:
+        return {}
+    if not isinstance(block, dict):
+        raise ContractError(
+            f"campus.{key} must be a mapping, got {type(block).__name__}"
+        )
+    if len(block) > most:
+        raise ContractError(f"campus.{key}: at most {most} entries, got {len(block)}")
+    return block
+
+
+def _fields(where, spec, allowed, required):
+    if not isinstance(spec, dict):
+        raise ContractError(f"{where} must be a mapping, got {type(spec).__name__}")
+    unknown = [k for k in spec if k not in allowed]
+    if unknown:
+        shown = ", ".join(sorted(_short(k) for k in unknown[:4])) + (
+            ", ..." if len(unknown) > 4 else ""
+        )
+        raise ContractError(
+            f"{where}: unknown field(s) {shown}; allowed {', '.join(allowed)}"
+        )
+    for f in required:
+        if f not in spec:
+            raise ContractError(f"{where}: missing {f}")
+
+
+def _choice(where, v, allowed):
+    if not isinstance(v, str) or v not in allowed:
+        raise ContractError(
+            f"{where} must be one of {', '.join(allowed)} (as text), got {_short(v)}"
+        )
+    return v
+
+
+def _number(where, field, entry) -> dict:
+    where = f"{where}.{field}"
+    if not isinstance(entry, dict) or set(entry) != {"value", "source"}:
+        raise ContractError(
+            f"{where} must be a mapping with 'value' and 'source' only, got {_short(entry)}"
+        )
+    source, v = entry["source"], entry["value"]
+    if not isinstance(source, str) or source not in SOURCES:
+        raise ContractError(
+            f"{where} has unknown source {_short(source)}; allowed {', '.join(sorted(SOURCES))}"
+        )
+    top, zero = _NUMBERS[field]
+    if (
+        isinstance(v, bool)
+        or not isinstance(v, (int, float))
+        or not (_SMALLEST <= v <= top or (zero and v == 0))
+    ):
+        raise ContractError(
+            f"{where} must be a number from {_SMALLEST:g} to {top:g}{', or 0' if zero else ''}, "
+            f"got {_short(v)}"
+        )
+    return {"value": float(v), "source": source, "note": ""}
+
+
+def _bus(where, v, buses):
+    if isinstance(v, int) and not isinstance(v, bool):
+        v = _short(v)  # a bus written as a number, as elsewhere in the file
+    if not isinstance(v, str) or v not in buses:
+        raise ContractError(f"{where}: unknown bus {_short(v)}")
+    return v
+
+
+def _ends(where, spec, buses) -> dict:
+    """
+    The buses of a switch, by field name; refused unless they are different
+    buses of one nominal voltage.
+    """
+    if spec["kind"] == TRANSFER:
+        pair = spec["source_buses"]
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise ContractError(
+                f"{where}.source_buses must be a list of two buses, got {_short(pair)}"
+            )
+        ends = {
+            "load_bus": _bus(f"{where}.load_bus", spec["load_bus"], buses),
+            "source_buses": tuple(
+                _bus(f"{where}.source_buses", b, buses) for b in pair
+            ),
+        }
+        names = (ends["load_bus"], *ends["source_buses"])
+        if OPEN in ends["source_buses"]:
+            raise ContractError(
+                f"{where}.source_buses: a bus named {OPEN!r} cannot be told from the open position"
+            )
+    else:
+        ends = {f: _bus(f"{where}.{f}", spec[f], buses) for f in ("from_bus", "to_bus")}
+        names = tuple(ends.values())
+    if len(set(names)) < len(names):
+        raise ContractError(
+            f"{where}: {' and '.join(ends)} must name different buses, got {', '.join(names)}"
+        )
+    if len({buses[b] for b in names}) > 1:
+        raise ContractError(
+            f"{where}: its buses have different nominal voltages "
+            f"({', '.join(f'{b} {buses[b]:g} kV' for b in names)})"
+        )
+    return ends
+
+
+def _switch(name, spec, buses) -> dict:
+    where = f"switches.{name}"
+    if not isinstance(spec, dict):
+        raise ContractError(f"{where} must be a mapping, got {type(spec).__name__}")
+    if "kind" not in spec:
+        raise ContractError(f"{where}: missing kind")
+    kind = _choice(f"{where}.kind", spec["kind"], KINDS)
+    ends = _ENDS[kind]
+    _fields(where, spec, (*ends, *_COMMON), (*ends, "normal_position"))
+    row = {"kind": kind, **_ends(where, spec, buses)}
+    row["normal_position"] = _choice(
+        f"{where}.normal_position", spec["normal_position"], positions_of(row)
+    )
+    control = row["control"] = _choice(
+        f"{where}.control", spec.get("control", CONTROLS[0]), CONTROLS
+    )
+    row["control_assumed"] = "control" not in spec
+
+    wanted, other = (
+        ("switching_time_s", "manual_minutes")
+        if control == "remote"
+        else ("manual_minutes", "switching_time_s")
+    )
+    if other in spec:
+        raise ContractError(
+            f"{where}.{other} does not belong to a {control} switch; its time is {wanted}"
+        )
+    if control == "manual" and wanted not in spec:
+        raise ContractError(
+            f"{where}: a manual switch needs manual_minutes, the time from the fault until supply is back"
+        )
+    if "test_interval_years" in spec and "failure_on_demand" in spec:
+        raise ContractError(
+            f"{where}: give test_interval_years or failure_on_demand, not both; the chance on demand "
+            "is calculated from the test interval"
+        )
+    carried = (
+        kind == TRANSFER
+        or buses[row.get("from_bus", row.get("load_bus"))] <= _LOW_VOLTAGE_KV
+    )
+    for f in _NUMBERS:
+        if f in spec:
+            row[f] = _number(where, f, spec[f])
+        elif f in LIBRARY and f != other:
+            note = _NOTES[f]
+            if carried and note == _BREAKER:
+                note += f"; carried over to this {'transfer switch' if kind == TRANSFER else 'low-voltage switch'}"
+            row[f] = {"value": LIBRARY[f], "source": "assumed", "note": note}
+        else:
+            row[f] = None
+
+    row["sync_check"] = spec.get("sync_check")
+    if "sync_check" in spec and not isinstance(spec["sync_check"], bool):
+        raise ContractError(
+            f"{where}.sync_check must be true or false, got {_short(spec['sync_check'])}"
+        )
+    row["control_group"] = (
+        _name(f"{where}.control_group", spec["control_group"])
+        if "control_group" in spec
+        else None
+    )
+    return row
+
+
+def _interlock(name, spec, known) -> dict:
+    where = f"interlocks.{name}"
+    _fields(where, spec, ("members", "max_closed"), ("members", "max_closed"))
+    members, most = spec["members"], spec["max_closed"]
+    if not isinstance(members, (list, tuple)) or not 2 <= len(members) <= MAX_MEMBERS:
+        got = (
+            f"{len(members)} of them"
+            if isinstance(members, (list, tuple))
+            else _short(members)
+        )
+        raise ContractError(
+            f"{where}.members must be a list of 2 to {MAX_MEMBERS} names, got {got}"
+        )
+    for i, m in enumerate(members):
+        if not isinstance(m, str) or m not in known:
+            raise ContractError(
+                f"{where}.members: {_short(m)} is not a switch, transformer or cable of this campus"
+            )
+        if m in members[:i]:
+            raise ContractError(f"{where}.members names {m} twice")
+    if (
+        isinstance(most, bool)
+        or not isinstance(most, int)
+        or not 1 <= most < len(members)
+    ):
+        raise ContractError(
+            f"{where}.max_closed must be a whole number from 1 to {len(members) - 1}, got {_short(most)}"
+        )
+    return {"members": tuple(members), "max_closed": most}
+
+
+def check_switching(switches, interlocks, *, buses, branches, others) -> Switching:
+    """
+    The ``switches`` and ``interlocks`` blocks of a campus file, checked
+    (module docstring). ``buses`` is ``{name: nominal kV}``, ``branches`` the
+    names of the transformers and cables, ``others`` every other element name.
+    """
+    switches = _block("switches", switches, MAX_SWITCHES)
+    interlocks = _block("interlocks", interlocks, MAX_INTERLOCKS)
+    branches = frozenset(branches)
+    taken = branches | set(others)
+    for key, block in (("switches", switches), ("interlocks", interlocks)):
+        for name in block:
+            if _name(f"campus.{key}: a name", name) in taken:
+                raise ContractError(
+                    f"campus.{key}: the name {name!r} is already used by another element"
+                )
+        taken |= set(block)
+    rows = {name: _switch(name, spec, buses) for name, spec in switches.items()}
+    out = Switching(
+        rows,
+        {
+            n: _interlock(n, spec, branches | set(rows))
+            for n, spec in interlocks.items()
+        },
+        branches,
+    )
+    for name in _broken(
+        out, {n: r["normal_position"] for n, r in rows.items()}, frozenset()
+    ):
+        lock = out.interlocks[name]
+        raise ContractError(
+            f"interlocks.{name} allows {lock['max_closed']} of its {len(lock['members'])} members closed, "
+            f"and the normal position closes more: {', '.join(lock['members'])}"
+        )
+    return out
+
+
+def positions_of(row) -> tuple:
+    """Every position of one switch."""
+    return (*row["source_buses"], OPEN) if row["kind"] == TRANSFER else (OPEN, CLOSED)
+
+
+def _out(campus, out) -> frozenset:
+    if isinstance(out, str):
+        raise ContractError(
+            f"the elements that are out must be a list of names, got the text {_short(out)}"
+        )
+    out = frozenset(out)
+    unknown = out - campus.branches - set(campus.switches)
+    if unknown:
+        raise ContractError(
+            f"out: {_short(sorted(unknown, key=str))} is not a switch, transformer or cable of this campus"
+        )
+    return out
+
+
+def _broken(campus, position, out) -> list:
+    """The names of the interlocks that ``position`` breaks."""
+
+    def closed(m):
+        return (
+            m not in out and position.get(m) != OPEN
+        )  # a transformer or cable has no position: closed unless out
+
+    return [
+        n
+        for n, k in campus.interlocks.items()
+        if sum(map(closed, k["members"])) > k["max_closed"]
+    ]
+
+
+def interlocks_hold(campus, position, out=()) -> bool:
+    """
+    Whether every interlock allows ``position`` (``{switch: position}`` for
+    every switch, and for nothing else) while the elements ``out`` are out.
+    """
+    out = _out(campus, out)
+    strange = set(position) ^ set(campus.switches)
+    if strange:
+        raise ContractError(
+            f"a position names every switch and nothing else; check {_short(sorted(strange, key=str))}"
+        )
+    for name, p in position.items():
+        _choice(f"the position of {name}", p, positions_of(campus.switches[name]))
+    return not _broken(campus, position, out)
+
+
+def allowed_positions(campus, out=(), max_operations=None) -> list:
+    """
+    Every position the interlocks allow while ``out`` is out, as
+    ``[(position, operations)]``, fewest operations first and then by name.
+
+    ``operations`` is the number of switches that leave their normal position.
+    A switch that is out stands open and is not operated. The list is complete
+    or refused, never shortened: ``max_operations`` narrows it.
+    """
+    if max_operations is not None and (
+        isinstance(max_operations, bool)
+        or not isinstance(max_operations, int)
+        or max_operations < 0
+    ):
+        raise ContractError(
+            f"max_operations must be a whole number of 0 or more, got {_short(max_operations)}"
+        )
+    out = _out(campus, out)
+    normal = {
+        n: OPEN if n in out else r["normal_position"]
+        for n, r in sorted(campus.switches.items())
+    }
+    moves = {
+        n: [p for p in positions_of(campus.switches[n]) if p != normal[n]]
+        for n in normal
+        if n not in out
+    }
+    most = len(moves) if max_operations is None else min(max_operations, len(moves))
+
+    # combinations with k operations, for each k, counted before any is tried
+    count = [1] + [0] * len(moves)
+    for alternatives in moves.values():
+        for k in range(len(moves), 0, -1):
+            count[k] += count[k - 1] * len(alternatives)
+    _within("combinations to try", sum(count[: most + 1]), MAX_TRIED)
+
+    # the rule of _broken on bit masks of closed switches, as this loop can run MAX_TRIED times
+    bit = {n: 1 << i for i, n in enumerate(normal)}
+    closed = sum(bit[n] for n, p in normal.items() if p != OPEN)
+    locks = [
+        (
+            sum(bit[m] for m in k["members"] if m in bit),
+            k["max_closed"] - sum(m not in bit and m not in out for m in k["members"]),
+        )
+        for k in campus.interlocks.values()
+    ]
+    found = []
+    for k in range(most + 1):
+        for names in combinations(moves, k):
+            kept = closed & ~sum(bit[n] for n in names)
+            for new in product(*(moves[n] for n in names)):
+                now = kept | sum(bit[n] for n, p in zip(names, new) if p != OPEN)
+                if all((now & mask).bit_count() <= left for mask, left in locks):
+                    found.append(({**normal, **dict(zip(names, new))}, k))
+                    _within("allowed positions", len(found), MAX_POSITIONS)
+    return found
+
+
+def _within(what, n, limit):
+    if n > limit:
+        raise ContractError(
+            f"the switches of this campus give more than {limit} {what}; "
+            "limit the operations in a row with max_operations"
+        )
+
+
+def switching_time_h(row) -> float:
+    """
+    The time from the fault until supply is back, in hours, for a remote
+    and a manual switch alike.
+    """
+    if row["control"] == "manual":
+        return row["manual_minutes"]["value"] / 60.0
+    return row["switching_time_s"]["value"] / 3600.0
+
+
+def out_of_service(row) -> float:
+    """The share of time the switch is under repair, from all its failures."""
+    down = row["failure_rate_per_year"]["value"] * row["repair_time_h"]["value"]
+    return down / (HOURS_PER_YEAR + down)
+
+
+def failure_on_demand(row) -> Chance:
+    """
+    The chance that the switch, in service, does not operate on demand. The
+    time under repair is not in it (``out_of_service``), nor is it replaced by
+    an entered chance.
+
+    In this order: the entered chance, for the whole changeover; 0 when no
+    failure stays unnoticed; from the test interval ``T`` and the rate ``u`` of
+    unnoticed failures, ``1 - (1 - exp(-uT)) / (uT)``, the average over the
+    interval; else ``ASSUMED_FAILURE_ON_DEMAND``.
+    """
+    if row["failure_on_demand"] is not None:
+        return Chance(row["failure_on_demand"]["value"], "entered")
+    u = row["failure_rate_per_year"]["value"] * (1.0 - row["monitored_share"]["value"])
+    if u == 0:
+        return Chance(0.0, "no_unnoticed_failures")
+    if row["test_interval_years"] is None:
+        return Chance(
+            ASSUMED_FAILURE_ON_DEMAND, "assumed", 2 * ASSUMED_FAILURE_ON_DEMAND / u
+        )
+    x = u * row["test_interval_years"]["value"]
+    if x < 0.5:  # the closed form cancels here: x/2! - x^2/3! + x^3/4! - ...
+        return Chance(
+            -math.fsum((-x) ** n / math.factorial(n + 1) for n in range(1, 16)),
+            "test_interval",
+        )
+    return Chance(1.0 + math.expm1(-x) / x, "test_interval")
