@@ -7,8 +7,6 @@ the campus study calls neither half large enough and buys nothing for them
 ``test_one_connection.py`` holds the plant and the checks before these.
 """
 
-import json
-
 import pandas as pd
 import pytest
 import yaml
@@ -20,7 +18,6 @@ from gridspine.drivers.campus_study import (
     SIZING_TRAFO_CSV,
     SPLIT_FAIL_NOTE,
     UNJUDGED_NOTE,
-    UNSTATED,
     _reactive_not_judged,
     invest_campus,
 )
