@@ -54,3 +54,24 @@ Answers: Q1 the refresh covers everything the draft derives, not only unit sizes
 - R10 (03). The island edit tools' read-back, effect map and edit card say that the campus file changes too.
 - Tests besides those: the merge as a table; solve B then back to A gives A's file; a second run writes nothing and reads fresh; `test_campus_du_draft.py` and `test_campus_island_cuts.py` pass, each changed expectation named in the PR body; surviving mutants argued per entry point.
 - Order: merge after #3074, #3075, #3064, #3081. Needs a second pass, security (new file from imported bundles; the run writes a user file) and UX. Past about 1,500 changed lines, split off 03.
+
+### GK A2 (5), 22 December: answers to the two open questions
+
+Ruled on 216f8fca with small networks through `follow_solve` and `merge_campus`; not a review of the branch. R1-R10 stand. The PR needs GK, second pass, Security and UX.
+
+**Q1, a newly built normally open tie: leave it out of the campus file and name it; the run goes on.** An absent branch behaves like an open one in the load flow and the fault levels; a refusal would leave adding the tie as closed as the only way on. Replaces "exactly as the draft draws it" for such ties.
+
+- T1. The rule covers every new branch that never conducts, not only one between the same two buses as another branch. Today an open coupler between two busbars with their own transformers is added as a closed cable with only an "added" note, which closes a ring.
+- T2. Exception: a tie at the PCC when the merged file says `pcc.tie_normally_open` goes in as drafted. Today a second open tie beside a first one at an open PCC is refused with "the checks would count it as closed", which is untrue there (the fresh draft gives 70 MW for the two).
+- T3. The record does not hold a tie that was left out; otherwise the next run reads it as deleted by the user. Test: a second run writes nothing and says the same line; once the tie conducts, it is added.
+- T4. A branch already in the file that the new solve opens stays, but the run says that the checks count it as closed (today: no note).
+- T5. The line says that the tie is left out because it is normally open, and that the checks do not cover the site with it closed. UX sees both texts.
+- T6. Removing a closed branch and leaving out the open one that replaces it can cut off a bus: refused by name (R1).
+- T7. Separate issue and PR for `draft_campus`: such ties are left out and listed, same PCC exception, plus a bus that only an open tie reaches and the files drafted before.
+
+**Q2, island data in 02: OK as built, with two fixes.**
+
+- L1. When the only battery in `ride_through_storage` goes, the merge ends in "campus.island.ride_through_storage must be a non-empty list of names, got []". No battery left in the campus: drop the field, as a fresh draft does. Other batteries remain: refuse by name, because a missing field means every battery. Test both.
+- L2. A battery that becomes a UPS under the same name stays in the list, and the run ends in "names ['BESS'], which are not bess units". For these lists a unit that changed kind counts as removed and added.
+
+**`p_connection_mw` and `tie_normally_open` apart: OK** (read, not run). The kept connection capacity is still named when the draft gives another figure.
