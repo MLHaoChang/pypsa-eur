@@ -1530,7 +1530,7 @@ class SolveQueue:
             log_queue.put(None)
             self._finish(job, status, error=error)
 
-    def _apply_capture(self, job: SolveJob, solved, config, manifest, final_status) -> None:
+    def _apply_capture(self, job: SolveJob, solved, manifest, final_status) -> None:
         """HH-10 write-back (C6e, C6f): the captured solve's result becomes the
         project's only when, under the project's locks, its full identity
         (exact input fingerprint, edit counter, sidecar sha256) still equals
@@ -1571,21 +1571,18 @@ class SolveQueue:
             solved.storage_dir = str(project_dir)
             solved.solver_state["eh_study"] = self._study_to_keep(probe, project_dir)
             try:
+                # The project's config as it is now, not the job's: `unchanged`
+                # passed, so they agree on everything the solve reads, and a
+                # finance or business-case edit made meanwhile is kept.
                 _save_context(solved, job.project_id, expect=job.project_id,
-                              solver_config_override=config,
+                              solver_config_override=probe.solver_state["solver_config"],
                               persist_user_ts=True, storage_dir=project_dir)
             except BaseException:
                 settle(False, "write_back_failed")  # never read as the project's
                 raise
             if resident is not None:
                 unwritten = self._write_pending_pin(resident, project_dir, job.project_id)
-                settings = resident.solver_state["solver_config"]
                 _hydrate_context_from_disk(resident, project_dir, job.project_id)
-                # The open project keeps its own settings, as after an ordinary
-                # queued solve: a finance or business-case edit made while the
-                # job waited moves no identity field, and the file holds the
-                # job's config.
-                resident.solver_state["solver_config"] = settings
                 if unwritten is not None:  # the re-hydrate cleared it: the next save retries
                     resident.solver_state[market_packs.PENDING_KEY] = unwritten
             # Sidecar writers (campus and island routes, the island-cuts apply
@@ -1975,7 +1972,7 @@ class SolveQueue:
                 #    The save is logged under THIS job's org (`_owning_org`).
                 with _owning_org(job.project_key):
                     if manifest is not None:
-                        self._apply_capture(job, ctx, config, manifest, final_status)
+                        self._apply_capture(job, ctx, manifest, final_status)
                     elif final_status == "completed":
                         _save_context(
                             ctx, project_id, expect=project_id,

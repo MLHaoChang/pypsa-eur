@@ -226,55 +226,80 @@ def test_a_settings_change_while_the_job_waits_is_not_applied_and_keeps_the_pin(
     assert not (pathlib.Path(root) / MP.PIN_FILE).exists()
 
 
-def test_a_finance_edit_while_the_job_waits_stays_on_the_open_project(
-    eh, site, held_queue
-):
-    """No solve reads the finance inputs, so the edit moves neither the
-    fingerprint nor the edit counter and the result is applied. The job's
-    config goes to disk; the open project keeps the edit, as after an
-    ordinary queued solve."""
+def _put_finance(value):
     from routers import simulation
 
-    _, root = site
-    pack = _pend(root)
     simulation.put_finance(
         simulation.FinanceIn(
-            finance={"currency": "EUR", "financial_close": "2030-01-01"}
+            finance={"currency": "EUR", "financial_close": f"{value}-01-01"}
         ),
         None,
     )
-    job_id, _ = _enqueued(eh, site)
-    simulation.put_finance(
-        simulation.FinanceIn(
-            finance={"currency": "EUR", "financial_close": "2031-01-01"}
-        ),
-        None,
-    )
-    edited = ctx().solver_state["solver_config"].finance
-    assert edited["financial_close"] == "2031-01-01"
-    _solved(job_id, held_queue)
-    assert ctx().solver_state["solver_config"].finance == edited
-    assert MP.read_pin(pathlib.Path(root))["pack_hash"] == pack.pack_hash
 
 
-def test_a_business_case_edit_while_the_job_waits_stays_on_the_open_project(
-    eh, site, held_queue
-):
-    """As the finance edit above: no solve reads these inputs either."""
+def _put_business_case(value):
     from routers import results
 
-    def put(price):
-        results.put_business_case_inputs(
-            results.BusinessCaseIn(business_case=_bc(_line(price=price))), None
-        )
-        return ctx().solver_state["solver_config"].business_case
+    results.put_business_case_inputs(
+        results.BusinessCaseIn(business_case=_bc(_line(price=float(value)))), None
+    )
 
-    first = put(50.0)
+
+@pytest.mark.parametrize("when", ["waiting", "solving"])
+@pytest.mark.parametrize(
+    "field,put",
+    [("finance", _put_finance), ("business_case", _put_business_case)],
+    ids=["finance", "business_case"],
+)
+def test_an_edit_no_solve_reads_is_kept_in_memory_and_on_disk(
+    eh, site, held_queue, monkeypatch, field, put, when
+):
+    """No solve reads the finance or business-case inputs, so an edit moves
+    neither the fingerprint nor the edit counter and the result is applied.
+    The write-back saves the config the project holds then: memory and disk
+    agree, with the edit and the pack's values the pin names."""
+    from routers.projects import _solver_config_from_dict
+
+    _, root = site
+    root = pathlib.Path(root)
+    pack = _pend(root)
+    put(2030)
+    first = getattr(ctx().solver_state["solver_config"], field)
+    ctx().solver_state["eh_study"] = dict(KEPT)
+    ctx().solver_state["investment_case_report"] = {"made": "before the solve"}
     job_id, _ = _enqueued(eh, site)
-    edited = put(60.0)
-    assert edited != first
-    _solved(job_id, held_queue)
-    assert ctx().solver_state["solver_config"].business_case == edited
+    if when == "waiting":
+        put(2031)
+        _solved(job_id, held_queue)
+    else:  # after the solve, right before the write-back takes the locks
+        queue_type = type(solve_queue.solve_queue)
+        reached, edited, apply = (
+            threading.Event(),
+            threading.Event(),
+            queue_type._apply_capture,
+        )
+
+        def applying(self, *args):
+            reached.set()
+            assert edited.wait(60)
+            return apply(self, *args)
+
+        monkeypatch.setattr(queue_type, "_apply_capture", applying)
+        held_queue.resume()
+        assert reached.wait(120)
+        put(2031)
+        edited.set()
+        _solved(job_id, held_queue)
+    held = ctx().solver_state["solver_config"]
+    assert getattr(held, field) != first and "2031" in json.dumps(getattr(held, field))
+    on_disk = json.loads((root / "solver_config.json").read_text())
+    assert _solver_config_from_dict(on_disk) == held
+    assert MP.read_pin(root)["pack_hash"] == pack.pack_hash
+    # The study is of the inputs that were solved, which the edit is not; a
+    # finance report made before the solve is never shown as this result's.
+    assert ctx().solver_state["eh_study"] == KEPT
+    assert _reloaded(root).solver_state["eh_study"] == KEPT
+    assert ctx().solver_state["investment_case_report"] is None
 
 
 def test_a_sidecar_landing_after_the_save_leaves_the_pin_and_the_study_right(
@@ -428,6 +453,7 @@ def test_a_rule_with_groups_is_written_back_to_a_project_that_is_not_open(
     root, target = pathlib.Path(root), ctx()
     target.network, _ = _dc_project(root)
     target.solver_state["solver_config"].contingency_scenarios = [CC]
+    _put_finance(2030)
     with target.mutation_lock, target.solver_state_lock:
         _save_context(target, "Tool Baseline", expect="Tool Baseline", storage_dir=root)
     opened = _reloaded(root)
@@ -439,16 +465,20 @@ def test_a_rule_with_groups_is_written_back_to_a_project_that_is_not_open(
     _hydrate_context_from_disk(solved, pathlib.Path(record["dir"]), "Tool Baseline")
     if edited:
         _dc_project(root, beta=0.2)
+    # A finance edit saved while the job waited stays too.
+    config = json.loads((root / "solver_config.json").read_text())
+    finance = {**config["finance"], "financial_close": "2031-01-01"}
+    (root / "solver_config.json").write_text(json.dumps({**config, "finance": finance}))
     job = solve_queue.SolveJob(
         id=uuid.uuid4(),
         project_id="Tool Baseline",
         storage_dir=str(root),
         capture=record,
     )
-    solve_queue.solve_queue._apply_capture(
-        job, solved, solved.solver_state["solver_config"], manifest, "completed"
-    )
+    solve_queue.solve_queue._apply_capture(job, solved, manifest, "completed")
     assert job.capture["applied"] is not edited, job.capture
+    on_disk = json.loads((root / "solver_config.json").read_text())
+    assert on_disk["finance"] == finance
 
 
 def test_an_unused_groups_edit_while_the_job_waits_does_not_discard_the_result(

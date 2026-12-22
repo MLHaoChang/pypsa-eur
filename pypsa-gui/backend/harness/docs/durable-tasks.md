@@ -1144,10 +1144,11 @@ else.
     and is not the run's evidence). Only `applied: true` counts: the
     `solve.*` gate facts read anything else on a captured job as no
     evidence, so the run stops for the user, and the run evidence's summary
-    names the capture. The open project keeps what only it holds: a pending
-    market-pack pin is written beside the saved config (if that write fails
-    it stays pending), and its own settings stay, so a finance or
-    business-case edit made while the job waited is kept.
+    names the capture. The config saved is the project's own at that moment,
+    not the job's: the compare showed they agree on everything the solve
+    reads, so a finance or business-case edit made meanwhile is kept. A
+    pending market-pack pin is written beside it; if that write fails, it
+    stays pending.
   - **Refusals and cleanup.** A run's enqueue is refused
     `solve_already_queued` while another job of the project is active: it is
     never merged into one. One naming another project is refused
