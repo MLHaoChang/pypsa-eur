@@ -38,7 +38,7 @@ Mutation checks were stopped early and are to be run again after the rebuild. No
 - `loop_scope`'s note says feeders are not drawn; in `reliability.py` they are, so that note is dropped.
 - The study's certificate also draws the grid behind the connection (`mc_zonal`); this one takes the connection as one unit. Name it as left out.
 
-**Contacts:** lead (3) session_01G7qCujLQEB3Fe12NXfvBLA; GK A2 (8) session_01G7qCumaEVRe3V5FvdKS6A8; GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH; UX (64) session_01G7qCuiSTqehPvM8WzCxDBb; transformer data session_01G7qCunWEucwtLnig6wjHCt (asked for the value and the date, no answer yet); package G session_01G7qCunkMUNMvovjRWvqegJ (its field names wait for our answer); #3059 session_01G7qCumLuZ17r3wJXkyysNH; source labels session_01G7qCujyeqDQWKBnjSUoCcv (told, no answer).
+**Contacts:** page design head `claude/integrated-design-pages` @e094418a; shared "no load flow" wording session_01G7qCumEWL6uxoewXbGNF6E; UX conditions are in `p0-conditions.md`; lead (3) session_01G7qCujLQEB3Fe12NXfvBLA; GK A2 (9) session_01G7qCukdbN2Nh6x9EkoRnRp (K1 to K15 stand); GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH; UX (64) session_01G7qCuiSTqehPvM8WzCxDBb; transformer data session_01G7qCunWEucwtLnig6wjHCt (asked for the value and the date, no answer yet); package G session_01G7qCunkMUNMvovjRWvqegJ (its field names wait for our answer); #3059 session_01G7qCumLuZ17r3wJXkyysNH; source labels session_01G7qCujyeqDQWKBnjSUoCcv (told, no answer).
 
 ---
 
