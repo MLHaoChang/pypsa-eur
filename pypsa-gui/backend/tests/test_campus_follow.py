@@ -502,7 +502,9 @@ def test_the_trial_names_five_kept_sizes_and_counts_the_rest(n, words):
 
 
 def test_the_trial_lists_the_units_the_solve_moved_and_nothing_else():
-    sizes = [note("updated", field=f, old=1.0, new=2.0) for f in ("p_mw", "s_mva", "e_mwh")]
+    sizes = [
+        note("updated", field=f, old=1.0, new=2.0) for f in ("p_mw", "s_mva", "e_mwh")
+    ]
     others = [
         note("added", "cables"), note("updated", "transformers", field="sn_mva", old=1.0, new=2.0),
         note("updated", field="kind", old="pv", new="wind"), note("kept", field="kind", old="pv", new="wind"),

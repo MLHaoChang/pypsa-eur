@@ -68,8 +68,9 @@ def test_no_layout_on_either_side_writes_no_file_and_is_fresh(hub):  # noqa: F81
 
 
 def test_the_run_copies_the_drafted_record_and_a_removed_layout_is_stale(
-    hub, monkeypatch
-):  # noqa: F811
+    hub,  # noqa: F811
+    monkeypatch,
+):
     ce.draft(hub)
     d = ce.campus_dir(hub)
     drafted = {"sha256": "ab" * 32}
