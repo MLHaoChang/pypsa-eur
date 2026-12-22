@@ -77,3 +77,27 @@ List them in the body of the page's PR with where each is met. 5 to 9, 18 and 20
 22. A project the slice cannot serve gets one sentence: "The integrated design does not cover projects with investment periods yet." No run offered, no Summary line.
 
 Shots (small, real API or mocked route): reached (Guided light, Expert dark), not decided, not reached, no upgrade needed, one check fails, running with an earlier result, cancelled, failed, out of date, not run, not covered, Summary line; 1024 px once. Tests: one per state; 5 at the exact edge (equal to the goal is reached); one that page, report and Summary line give the same words. For the backend PRs: send UX every text a user can read before asking for an OK.
+
+## GK app (7), arrived after the hand-off
+
+**Records @7a8949e3: NOT YET.** Six asks, one killing test per rule. Send it the new sha; it checks only the difference.
+
+- a. Reading fails only with `ContractError`. Today a very large whole number gives OverflowError in 27 fields (through `_number`); a list or object as `index`, and a text, list or object as `upgrade.of`, give TypeError.
+- b. Check every scalar's type, best once in `_build` from the type hints. Accepted today: "no" for `scaled_to_year` and `full_search`; text, NaN or list for a check's `value` and `limit`; NaN or list for an input's `value`; a number or list for `reason`, `detail`, `remedy`, `unit`, `period`, `stage`, `common_cause_group`, `contributed`, `counted`, `critical_loads`, the verdict's `reasons`.
+- c. A source for each figure a candidate has set (unit size, both costs, outage rate, repair time).
+- d. "Validated" needs the steps; today it passes with none.
+- e. Refuse: `proven` while a cheaper simulated set reaches the goal; `unreachable` while one reaches it; `not_needed` while the baseline misses; the same set twice with different figures; `simulated` not cheapest first; a curve out of order or with a place twice.
+- f. Refuse two candidates with one id, and two figures for the same index, subject, product, length and period in one set.
+
+**Store, route, job: GO with points 1 to 5 of `p0-verdict-app.md`.** Where the plan differed from them:
+
+- Pin also the outage inputs the simulation reads (rate, basis, repair time; not in the network fingerprint) and the grid code profile; store seed, draws and engine version (3a, 3b).
+- Take all inputs once at the start, under the lock, and hash the bytes that are parsed. An edit during the run leaves the result out of date (3c).
+- A project with only a design run looks to the eight stages as if nothing were stored (1a). The result pins the fingerprints of its three records (2a). Cap the stored size, keep the true count (2c).
+- The old value comes from the stored `inputs`; when either cannot be read say "unknown", not "changed".
+- Start and stop need the write role and respect the edit lock (5). The role is read again when the job runs and before it writes (4c). A restart turns a running attempt into failed (4e).
+- It asks for the conditions in the issue file.
+
+## Finance gatekeeper, arrived after the hand-off
+
+The battery's investment is the sum of its parts, never worked back from the yearly cost: 213,927.9 EUR/MW + 4 h x 189,861.0 EUR/MWh = 973,371.9 EUR/MW, 4.867 m EUR for 5 MW, 2025 money. `candidates.upfront_per_mw` already gives this figure, but it adds the parts itself: read them through `finance_case._parts` instead, and pin 973,371.9 in a test. The yearly cost is 95,626.8 plus 722 fixed O&M; the row's `discount_rate` is not the rate behind it.
