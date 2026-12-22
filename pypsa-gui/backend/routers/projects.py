@@ -4364,9 +4364,11 @@ def load_project(
     ):
         from routers.simulation import _solver_in_flight_ctx
 
-        # Reading the disk copy would leave a running solve on a context nobody
-        # holds, and after a failed save it would drop those edits, so the load
-        # is refused instead.
+        # Reading the disk copy would leave a running study or solve on a context
+        # nobody holds, and after a failed save it would drop those edits, so
+        # the load is refused instead. The study check above reads the caller's
+        # own context, not this one.
+        PyPSAService.refuse_if_study_running("load a project", ctx=displaced)
         unsaved = displaced.results_unsaved or len(displaced.undo.stack) > 0
         if not unsaved and _solver_in_flight_ctx(displaced):
             raise HTTPException(409, {

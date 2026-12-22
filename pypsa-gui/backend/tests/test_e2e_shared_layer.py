@@ -31,6 +31,7 @@ from tests.test_harness_eventlog_truth import (  # noqa: F401 - fixtures
 from tests.test_pg13_edit_keeps_run import _solved_site
 from tests.test_project_flow import site  # noqa: F401 - fixture
 from tests.test_project_switch_isolation import _move, _xs
+from tests.test_save_activate_during_study import _FakeStudy
 from tests.test_viewer_role_gate import _grant, _member, as_user  # noqa: F401 - fixture
 
 
@@ -241,6 +242,29 @@ def test_opening_a_project_is_refused_while_the_holder_solves_it(
     assert refused.json()["detail"]["error_kind"] == "solver_in_flight"
     assert PyPSAService._contexts[key] is solving
     assert other.get("/api/projects/Shared").status_code == 200
+
+
+@pytest.mark.parametrize("on_the_project", [False, True])
+def test_opening_a_project_is_refused_while_the_holders_study_runs(
+    shared, on_the_project
+):
+    """Also from a session on another project, as the clone wizard opens one."""
+    owner, viewer = shared["owner"], shared["viewer"]
+    assert owner.post("/api/projects/Shared/lock").status_code == 200
+    if on_the_project:
+        assert viewer.post("/api/projects/Shared/activate").status_code == 200
+    [(key, studied)] = [
+        (k, c)
+        for k, c in PyPSAService._contexts.items()
+        if c.loaded_project == "Shared"
+    ]
+    assert not studied.results_unsaved and not studied.undo.stack
+    with _FakeStudy(studied.solver_state):
+        refused = viewer.get("/api/projects/Shared")
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"].startswith("an FMEA sweep is running")
+    assert PyPSAService._contexts[key] is studied
+    assert viewer.get("/api/projects/Shared").status_code == 200
 
 
 def test_a_stale_tab_does_not_bring_a_renamed_or_deleted_project_back(shared):
