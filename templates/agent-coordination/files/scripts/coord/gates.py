@@ -32,7 +32,7 @@ from datetime import UTC, datetime, timedelta
 from carries import batch_waits, carries
 from ci_required import check_name, label_skip, missing
 from gate_files import is_code, is_gate_file, is_partly_gate, required
-from verdicts import verdicts
+from verdicts import UNKNOWN, verdicts
 
 REPO = "{{REPO}}"
 REVIEWS = ("GK", "SECOND PASS", "SECURITY", "UX")
@@ -88,6 +88,8 @@ def needs(files, states, ci, waits=()):
             out.append(f"{who}: re-check this head")
         elif state == "-" and who in need:
             out.append(f"{who}: first review")
+    if UNKNOWN in states:
+        out.append("unreadable NOT OK: edit that comment")
     if any(is_code(f) for f in files) and "SECURITY" not in need:
         if states["SECURITY"] == "-":
             out.append("SECURITY: settle whether it is needed")

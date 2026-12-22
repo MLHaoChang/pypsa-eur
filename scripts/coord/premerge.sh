@@ -425,6 +425,11 @@ if verdicts=$(command -v gh >/dev/null &&
       sed 's/^/    /' <<<"$carry_why"
     fi
   done
+  if grep -q '^?' <<<"$verdicts"; then
+    echo "a NOT OK that cannot be read names no single reviewer: blocks until its comment is edited"
+    fail=1
+    reasons+=("unreadable NOT OK")
+  fi
   for who in GK UX "SECOND PASS" SECURITY; do
     why=${need[$who]:-}
     # A review that has begun must end in an OK on this head (owner decision OK-FRESH-1).

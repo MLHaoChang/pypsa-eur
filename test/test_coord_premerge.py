@@ -813,6 +813,23 @@ def test_a_comment_that_is_no_verdict_does_not_block(repos, body):
     assert res.returncode == READY, res.stdout + res.stderr
 
 
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_a_not_ok_of_no_single_reviewer_blocks(repos, template_script, template):
+    remote, clone = repos
+    head = publish_pr(remote, {"docs/x.md": "x\n"})
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = kw if template else {}
+    kinds = ("GK", "UX", "SECOND PASS", "SECURITY")
+    oks = [f"{who} OK @{head}: fine" for who in kinds]
+    waive = "; ".join(f"{who}: fixture" for who in kinds)
+    line = "Review result: NOT OK"
+    res = run(clone, comments=[line, *oks], PREMERGE_WAIVE=waive, **kw)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "unreadable NOT OK" in res.stdout.split("RESULT: blocked")[1]
+    res = run(clone, comments=[f"Re: {line}", *oks], PREMERGE_WAIVE=waive, **kw)
+    assert res.returncode == (0 if template else READY), res.stdout + res.stderr
+
+
 def test_a_not_ok_on_the_second_page_of_comments_blocks(repos):
     remote, clone = repos
     head = publish_pr(remote, {"docs/x.md": "x\n"})

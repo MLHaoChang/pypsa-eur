@@ -605,6 +605,18 @@ def test_a_not_ok_blocks_on_the_batch_and_on_a_member(hub, who):
     hub.blocked("BLOCKS: #1 is not fully reviewed", PREMERGE_WAIVE=waive)
 
 
+@pytest.mark.parametrize("number", [1, BATCH])
+def test_a_not_ok_of_no_single_reviewer_blocks(hub, number):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    hub.batch(one)
+    assert hub.premerge().returncode == 0
+    held = [f"GK OK @{one}: a", f"SECOND PASS OK @{one}: b"] if number == 1 else []
+    hub.comments(number, "Result: NOT OK", *held)
+    why = "#1 is not fully reviewed" if number == 1 else "unreadable NOT OK"
+    hub.blocked(why)
+    hub.blocked(why, PREMERGE_WAIVE="#1 GK: no; #1 SECOND PASS: no; #1 UX: no")
+
+
 @pytest.mark.parametrize("path", ["docs/x.md", "tests/gridspine/x.py"])
 def test_a_commit_after_the_ok_of_a_member_blocks(hub, path):
     old = hub.member(1, {"gridspine/x.py": "x\n"})

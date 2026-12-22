@@ -147,6 +147,56 @@ def test_a_not_ok_that_does_not_parse_puts_the_reviewer_up():
     assert states["SECURITY"] == "old NOT OK"
 
 
+def kind(line):
+    """The reviewer of the only NOT OK that ``verdicts`` reads in the comment, or None."""
+    comments = [json.dumps({"login": "x", "body": line})]
+    rows = [r for r in verdicts(comments, ["x"]) if r[1] == "NOT OK"]
+    assert len(rows) < 2
+    return rows[0][0] if rows else None
+
+
+@pytest.mark.parametrize(
+    "line, who",
+    [
+        (f"\u274c SECURITY NOT OK @{HEAD}", "SECURITY"),
+        (f"[SECURITY NOT OK @{HEAD}](link)", "SECURITY"),
+        ("1. GK NOT OK", "GK"),
+        ("SECOND-PASS NOT OK", "SECOND PASS"),
+        ("second  pass: not ok", "SECOND PASS"),
+        ("Gatekeeper NOT OK", "GK"),
+        ("Verdict: SECURITY NOT OK", "SECURITY"),
+        ("NOT OK (GK)", "GK"),
+        (f"NOT OK @{HEAD} (SECURITY)", "SECURITY"),
+        ("not ok from ux", "UX"),
+        ("NOT OK by the gatekeeper", "GK"),
+        ("Gatekeeper review, GK: this is NOT OK", "GK"),
+        ("Result of the UX review: NOT OK", "UX"),
+        ("Result: NOT-OK for UX", "UX"),
+        ("Re-check by SECURITY: NOT OK", "SECURITY"),
+        ("Result: NOT OK", "?"),
+        ("My NOT OK (UX, SECURITY) stays", "?"),
+        ("Reviewed: **NOT** OK", "?"),
+        (f"1. Re GK NOT OK @{HEAD}: fixed", None),
+        ("RE: the NOT OK is fixed", None),
+        (f"GK OK @{HEAD}: the UX NOT OK is met", None),
+        ("GK OK: the UX NOT OK is met", None),
+        ("All OK now, the NOT OK is met", None),
+        ("UX copy is not okay yet", None),
+        ("This is not ok yet", None),
+        ("Fixed.\n\nSECURITY NOT OK was on the old head", None),
+    ],
+)
+def test_whose_not_ok_a_first_line_is(line, who):
+    assert kind(line) == who
+
+
+def test_a_not_ok_of_no_single_reviewer_stays_until_it_is_edited():
+    lines = ["Result: NOT OK", *(f"{who} OK @{HEAD}: fine" for who in ALL_OK)]
+    comments = [json.dumps({"login": "x", "body": line}) for line in lines]
+    states = review_states(verdicts(comments, ["x"]), HEAD)
+    assert needs(ENGINE, states, "ok") == ["unreadable NOT OK: edit that comment"]
+
+
 @pytest.mark.parametrize(
     "path",
     [
