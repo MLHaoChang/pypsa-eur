@@ -1063,3 +1063,51 @@ def test_only_a_super_admin_sets_a_profile_role(client):
     r = client.post("/api/chat/settings/llm/roles",
                     json={"role": "memory_analyzer", "profile_id": "anthropic-opus"})
     assert r.status_code == 403
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# A profile's own address, and the note on a key saved into its slot
+# ─────────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("overrides", [
+    {"wire": "anthropic", "auth": "none", "base_url": None},
+    {"wire": "anthropic", "base_url": "https://"},
+    {"wire": "openai", "base_url": "https:///v1"},
+])
+def test_an_unusable_endpoint_is_refused_on_save_with_the_reason(
+    super_admin_client, overrides
+):
+    resp = super_admin_client.put(
+        "/api/chat/settings/llm/profiles/my-server",
+        json=_custom_profile_body(**overrides),
+    )
+    assert resp.status_code == 422
+    assert "base_url" in resp.json()["detail"]
+    ids = [p["id"] for p in super_admin_client.get("/api/chat/settings/llm").json()["profiles"]]
+    assert "my-server" not in ids
+
+
+def _stored_key_format(profile_id):
+    from services import llm_config
+    profiles, _ = llm_config.load_profiles()
+    return next(p.key_format for p in profiles if p.id == profile_id)
+
+
+def test_only_saving_a_key_notes_its_format(super_admin_client):
+    url = "/api/chat/settings/llm/profiles/my-server"
+    body = _custom_profile_body(auth="bearer")
+    assert super_admin_client.put(url, json=body).status_code == 200
+    assert _stored_key_format("my-server") is None
+
+    # Saving the profile again without a key does not set it.
+    assert super_admin_client.put(url, json=body).status_code == 200
+    assert _stored_key_format("my-server") is None
+
+    assert super_admin_client.put(f"{url}/key", json={"value": "made-up-key-0123456789"}).status_code == 200
+    assert _stored_key_format("my-server") == 1
+    # It stays with the key across an edit, and goes with it.
+    assert super_admin_client.put(url, json={**body, "label": "Renamed"}).status_code == 200
+    assert _stored_key_format("my-server") == 1
+    assert super_admin_client.delete(f"{url}/key").status_code == 200
+    assert _stored_key_format("my-server") is None

@@ -310,7 +310,16 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
   function applyPreset(id: string) {
     setPresetId(id)
     const p = presets.find(x => x.id === id)
-    if (!p) return
+    if (!p) {
+      // "Custom endpoint": nothing of the preset chosen before may stay behind.
+      setLabel('')
+      setBaseUrl('')
+      setWire('openai')
+      setAuth('bearer')
+      setTools(true)
+      setVision(true)
+      return
+    }
     setLabel(p.label)
     setBaseUrl(p.base_url ?? '')
     setWire(p.wire)
@@ -364,6 +373,23 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
         onChange={e => setLabel(e.target.value)}
         data-testid="assistant-model-add-label"
       />
+      {preset === null && (
+        <div>
+          <label className="text-xs text-muted block mb-1" htmlFor="assistant-model-add-wire">
+            Protocol
+          </label>
+          <select
+            id="assistant-model-add-wire"
+            className="w-full rounded border border-border bg-bg px-2 py-1 text-xs"
+            value={wire}
+            onChange={e => setWire(e.target.value === 'anthropic' ? 'anthropic' : 'openai')}
+            data-testid="assistant-model-add-wire"
+          >
+            <option value="openai">OpenAI-compatible</option>
+            <option value="anthropic">Anthropic-compatible</option>
+          </select>
+        </div>
+      )}
       <input
         className="w-full rounded border border-border bg-bg px-2 py-1 text-xs"
         placeholder="Base URL (leave blank for the wire's default endpoint)"
