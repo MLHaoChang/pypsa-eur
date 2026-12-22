@@ -418,3 +418,19 @@ def test_import_links_that_do_not_separate_and_have_no_size_hide_nothing():
     n = _site(links=(("a", 0.0), ("b", 0.0)))
     n.add("Line", "around", bus0="grid", bus1="site", s_nom=10.0, x=0.1)
     assert _fleet(n).connection_unknown == ()
+
+
+def test_many_batteries_are_cut_with_their_true_number():
+    from services.adequacy.grid_connection import BatteryUse, _notes, shortened
+
+    uses = [BatteryUse(f"b{i}", "held", "no_control_stated", f"No automatic control is stated for “b{i}”.")
+            for i in range(30)]  # fmt: skip
+    notes = _notes(uses, ())
+    assert len([x for x in notes if x.startswith("No automatic")]) == 10
+    assert "20 more batteries are not counted at the grid connection either." in notes
+    whole = {"a": [{"batteries": {"uses": [u.as_payload() for u in uses], "notes": []}}], "b": 1}
+    short = shortened(whole)["a"][0]["batteries"]
+    assert len(short["uses"]) == 25 and short["uses_total"] == 30
+    assert len(whole["a"][0]["batteries"]["uses"]) == 30
+    small = {"batteries": {"uses": [uses[0].as_payload()]}}
+    assert shortened(small) is small

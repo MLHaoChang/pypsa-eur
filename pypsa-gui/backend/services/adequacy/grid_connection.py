@@ -324,6 +324,10 @@ def _cause_text(cause: str, names, beside: str) -> str:
     return "Draw the grid connection as a link from the grid to the site."
 
 
+#: How many batteries get a sentence of their own, and how many the assistant's list holds; the rest are counted.
+NOTES_MAX, USES_MAX = 10, 25
+
+
 def _notes(uses, causes) -> list[str]:
     """What a reader without the page's own layout says about the batteries."""
     counted = [u for u in uses if u.use != NOT_COUNTED]
@@ -347,14 +351,19 @@ def _notes(uses, causes) -> list[str]:
         "automatic control starts it within seconds. It always counts for planned use, such as peak shaving or "
         "planned maintenance, and when no grid connection is left."
     ]
-    notes += [u.reason for u in counted if u.use == HELD]
-    for u in controlled:
+    held = [u.reason for u in counted if u.use == HELD]
+    notes += held[:NOTES_MAX]
+    if len(held) > NOTES_MAX:
+        notes.append(f"{len(held) - NOTES_MAX} more batteries are not counted at the grid connection either.")
+    for u in controlled[:NOTES_MAX]:
         notes.append(
             f"“{u.battery}” counts at the grid connection through its automatic control, which fails in "
             f"{100 * u.failure_on_demand:g} % of its starts."
         )
         if not u.source:
             notes.append(f"No source is given for the control of “{u.battery}”.")
+    if len(controlled) > NOTES_MAX:
+        notes.append(f"{len(controlled) - NOTES_MAX} more batteries count through their own automatic control.")
     if controlled:
         notes.append("The start time is not compared with how long the connection can carry an overload.")
     if len(controlled) > 1:
@@ -383,6 +392,21 @@ def battery_field(inputs) -> dict:
             "notes": _notes(uses, causes),
         }
     }
+
+
+def shortened(payload):
+    """``payload`` for the assistant: a copy whose lists of batteries stop at ``USES_MAX``, each with its true
+    ``uses_total``. The same object where no list is that long."""
+    if isinstance(payload, list):
+        new = [shortened(x) for x in payload]
+        return new if any(a is not b for a, b in zip(new, payload)) else payload
+    if not isinstance(payload, dict):
+        return payload
+    new = {k: shortened(v) for k, v in payload.items()}
+    uses = (payload.get("batteries") or {}).get("uses") if isinstance(payload.get("batteries"), dict) else None
+    if isinstance(uses, list) and len(uses) > USES_MAX:
+        new["batteries"] = {**new["batteries"], "uses": uses[:USES_MAX], "uses_total": len(uses)}
+    return new if any(new[k] is not v for k, v in payload.items()) else payload
 
 
 def beside_helps(batteries: dict) -> bool:

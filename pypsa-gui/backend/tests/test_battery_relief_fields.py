@@ -107,7 +107,11 @@ def test_a_connection_that_has_gone_does_not_block_another_edit(client, n):
 BESS = {"name": "bess", "bus": "site", "carrier": "battery", "p_nom": 10.0}
 
 
-def test_a_rename_leaves_no_battery_on_the_old_name_and_undo_takes_both_back(client, n):
+def test_a_rename_leaves_no_battery_on_the_old_name_and_undo_takes_both_back(client, n, monkeypatch):
+    from services import undo_service
+
+    # Edits less than half a second apart are one undo step; here each is its own.
+    monkeypatch.setattr(undo_service, "claim_push_slot", lambda *a, **k: True)
     for i in (1, 2):
         assert client.post(_url("storage_units"), json={**BESS, **CONTROL, "name": f"bess{i}"}).status_code == 201
     link = next(x for x in client.get(_url("links")).json() if x["name"] == "grid_import_2")
@@ -214,3 +218,33 @@ def test_the_assistants_edit_card_shows_every_value(client, n, session_ctx):
     assert json.loads(rows["relief_protects"]["new"]) == CONTROL["relief_protects"]
     assert rows["relief_failure_on_demand"]["new"] == 0.01 and rows["relief_source"]["new"] == "site test"
     assert "relief_control" not in n.storage_units.columns
+
+
+def test_a_scenario_carries_the_statement(client, n):
+    assert client.post(_url("storage_units"), json={**BESS, **CONTROL}).status_code == 201
+    assert client.post("/api/projects/relief base").status_code == 200
+    r = client.post("/api/projects/relief base/scenarios", json={"name": "relief copy"})
+    assert r.status_code == 201, r.text
+    n.storage_units["relief_control"] = ""
+    r = client.get("/api/projects/relief copy")
+    assert r.status_code == 200, r.text
+    row = next(x for x in client.get(_url("storage_units")).json() if x["name"] == BESS["name"])
+    assert {k: row[k] for k in ("relief_control", "relief_response_s", "relief_failure_on_demand", "relief_source")} == {
+        k: v for k, v in CONTROL.items() if k != "relief_protects"}  # fmt: skip
+    assert json.loads(row["relief_protects"]) == CONTROL["relief_protects"]
+
+
+def test_a_network_without_a_statement_keeps_masters_fingerprints(client, install_network, session_ctx):
+    """The values were read on master, before the fields existed."""
+    from services.adequacy.portfolio import network_fingerprint
+    from services.workflow_tools import _network_input_fingerprint
+
+    n = pypsa.Network()
+    n.add("Bus", ["grid", "site"])
+    n.add("Link", "grid_import", bus0="grid", bus1="site", p_nom=60.0)
+    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=10.0, max_hours=4.0)
+    install_network(n)
+    ctx = session_ctx(client)
+    assert _network_input_fingerprint(ctx) == "2396de0429a2017b304fb3eead55f50616d179f14cafbeec44c4a1bee25ec6be"
+    assert _network_input_fingerprint(ctx, exact=True) == "93c0eb24a5feb39672909f571db3585f40bc98c63b07d6b34faffd033c7fdb15"
+    assert network_fingerprint(n) == "v2:d3f993093d720e3f3f7d6b1734a40076caafd196f74b397e79b97e033cd483d3"
