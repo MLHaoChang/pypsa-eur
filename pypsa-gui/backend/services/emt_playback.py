@@ -66,6 +66,8 @@ NETWORK_CHANGED = (
     "the project was saved after this study read its network; run the study again"
 )
 NETWORK_UNREADABLE = "the network this study read cannot be read again"
+RUNS_UNREADABLE = "the project's stored runs cannot be read"
+RECORD_UNREADABLE = "the project's study chain cannot be read"
 NO_RECORD = "no study-chain stage that read this network is done and up to date"
 
 
@@ -258,11 +260,13 @@ def _playback(project, d: pathlib.Path, ctx) -> Playback:
         return Playback(reason=CHANGED)
     except ContractError as exc:  # EmtInputsUnreadable, or a window the pack refuses
         return Playback(reason=str(exc))
+    except OSError:
+        return Playback(reason=RUNS_UNREADABLE)
 
 
 def _read_playback(project, d: pathlib.Path, ctx) -> Playback:
     runs = _current_runs(project, d, ctx)
-    parts = [_window_parts(d, runs, i, w) for i, w in enumerate(runs.windows)]
+    parts = [_window_parts(d, runs, w) for w in runs.windows]
     try:
         again = _current_runs(project, d, ctx).digests
     except EmtInputsUnreadable as exc:
@@ -286,12 +290,12 @@ def _read_playback(project, d: pathlib.Path, ctx) -> Playback:
     )
 
 
-def _window_parts(d: pathlib.Path, runs: _Runs, i: int, w) -> dict:
+def _window_parts(d: pathlib.Path, runs: _Runs, w) -> dict:
     """One window's series as text: the 07 run's own cells, else the 06 load and why."""
     load = [float(v) for v in w.facility_mw]
     why = runs.smoothing_reason
     if runs.smoothing is not None:
-        cols = _smoothed_columns(d, runs, i)
+        cols = _smoothed_columns(d, runs, w)
         if cols is None:
             why = SERIES_UNREADABLE
         elif len(cols["load_mw"]) != len(load) or not all(
@@ -304,15 +308,24 @@ def _window_parts(d: pathlib.Path, runs: _Runs, i: int, w) -> dict:
     return {"load_mw": tuple(map(repr, load)), "source_reason": why}
 
 
-def _smoothed_columns(d: pathlib.Path, runs: _Runs, i: int) -> dict | None:
-    """The 07 window file's load, POC and battery cells as stored, or None when it cannot be read. Only a file of
-    the store's own name in the run's folder is opened, never a link."""
-    files = runs.smoothing.get("windows")
-    name = (
-        files[i]
-        if isinstance(files, list) and len(files) == len(runs.windows)
-        else None
-    )
+def _window_file(smoothing: dict, w):
+    """The file the run names for ``w``'s hour. A smoothing run keeps its windows in time order, the 06 run in the
+    order of its events, so they are matched on the snapshot (``schedule`` names the hour of each file)."""
+    files, hours = smoothing.get("windows"), smoothing.get("schedule")
+    if (
+        not (isinstance(files, list) and isinstance(hours, list))
+        or len(files) != len(hours)
+        or not all(isinstance(h, list) and h for h in hours)
+    ):
+        return None
+    named = [f for f, h in zip(files, hours) if h[0] == w.snapshot.isoformat()]
+    return named[0] if len(named) == 1 else None
+
+
+def _smoothed_columns(d: pathlib.Path, runs: _Runs, w) -> dict | None:
+    """The 07 file of the 06 window ``w``: its load, POC and battery cells as stored, or None when it cannot be
+    read. Only a file of the store's own name in the run's folder is opened, never a link."""
+    name = _window_file(runs.smoothing, w)
     if not isinstance(name, str) or _WINDOW_CSV.fullmatch(name) is None:
         return None
     path = _root(d) / name

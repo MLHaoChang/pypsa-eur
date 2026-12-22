@@ -12,6 +12,7 @@ from __future__ import annotations
 import inspect
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -870,6 +871,11 @@ def test_the_export_note_names_the_chosen_set_and_says_unknown_when_it_does_not_
     assert ce.harmonic_filter_export_note(tmp_path) == ce.FILTER_EXPORT_UNKNOWN
 
 
+def _project(folder):
+    """A project row stored in ``folder``: no template marker and no study chain, so nothing for the EMT packs."""
+    return SimpleNamespace(name="p", storage_path=str(folder))
+
+
 def test_both_bundle_steps_write_the_chosen_set_and_record_it(tmp_path, monkeypatch):
     """The real PSS/E and PowerFactory steps pass the chosen set to their writers and record it, with the
     filter record they read, in their status (GK A (61) E2)."""
@@ -900,7 +906,7 @@ def test_both_bundle_steps_write_the_chosen_set_and_record_it(tmp_path, monkeypa
     )
     monkeypatch.setattr(ce.cs, "psse_campus", psse)
     monkeypatch.setattr(ce.cs, "powerfactory_campus", pf)
-    ce._psse_bundles(run, "p")
+    ce._psse_bundles(run, _project(tmp_path))
     ce._powerfactory_bundles(run)
     branches, _ = ce._filter_export_branches(run)
     assert got["psse"] == got["pf"] == branches and branches
@@ -959,7 +965,7 @@ def test_a_chosen_set_that_does_not_read_is_recorded_by_both_bundle_steps(
     monkeypatch.setattr(
         ce.cs, "powerfactory_campus", lambda *a, **k: pytest.fail("written")
     )
-    ce._psse_bundles(run, "p")
+    ce._psse_bundles(run, _project(tmp_path))
     ce._powerfactory_bundles(run)
     for status in (ce.PSSE_STATUS_FILE, ce.POWERFACTORY_STATUS_FILE):
         (error,) = json.loads((run / status).read_text()).values()
