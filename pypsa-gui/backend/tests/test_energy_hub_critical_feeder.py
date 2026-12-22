@@ -800,6 +800,15 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
     got = json.loads(
         json.dumps({"payload": sec.payload, "note": sec.note}, default=str)
     )
+    # The step note (E4-03) is newer than the fixture: pinned here by value.
+    assert got["payload"].pop("clock") == {
+        "step_hours": [1.0],
+        "stores_weight_hours": [pytest.approx(365 / 7)],
+        "notes": [
+            "Batteries and repairs run in steps of 1 h here. The solve counted each "
+            "step as 52.1429 h for the batteries, so the two can differ."
+        ],
+    }
     assert got == golden
 
 
