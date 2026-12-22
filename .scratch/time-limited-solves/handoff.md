@@ -46,7 +46,7 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 ## State (2026-12-22, end of the sixth session). No PR yet: waits for #3081
 
 - Mutants: done, `mutants.txt`: 151 killed, 7 left with their reason in `pr-body.md`. The three open gaps have tests.
-- The six pictures are retaken and in `shots/`. Sent to UX (68) session_01G7qCujqkKtcD8jjoJiBoJm at 51418f44, no answer yet. It also looks at failure-guided, frontier-guided, loop-expert-light and windows-gap-guided, so keep them.
+- The six pictures are retaken and in `shots/`. UX (68) session_01G7qCujqkKtcD8jjoJiBoJm found all eleven right; its one change (the knee sentence of the cost curve) is built and both frontier pictures are retaken. The verdict comes on the PR's sha.
 - `test_time_limited_solves.py` (115 tests), both loops' suites, `test_adequacy_abort.py`, `test_harness_run_stepwise_intake.py`, `test_studies_off_shared_lock.py`, `test_adequacy_coupling.py`, `test_lc06_d05_foresight.py` passed before the last two commits. Those added `test_an_infeasible_first_window_is_what_the_run_reports` (passes) and removed one unneeded line in `coupling.py::nothing_solved_copy`: run the loop and wording tests again.
 - Follow-up, not this PR: the cost axis of the cost curve shows "€1.1m" three times and needs one more digit.
 

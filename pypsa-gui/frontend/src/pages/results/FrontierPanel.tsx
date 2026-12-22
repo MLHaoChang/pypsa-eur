@@ -119,6 +119,9 @@ export function kneeMessage(
   const ok = rows.filter(r => r.status === 'ok' && r.point)
   if (knee == null || ok.length < 2 || !voll) {
     if (ok.length < 2) return null
+    if (rows.some(r => !r.point && !noPlan(r.status))) {
+      return 'No economic knee among the targets with a result. The targets without a result may hide one.'
+    }
     // F3: a flat curve is not "every step still buys more than it costs" —
     // no step bought anything, and tighter targets cannot change that. Say
     // which standard is already doing the work when one is in force.

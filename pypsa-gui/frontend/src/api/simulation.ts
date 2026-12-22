@@ -613,6 +613,7 @@ export interface MarginLoopPayload {
   /** The badge/column suffix — "%" here, "‱" on the cap loop. */
   lever_unit: string
   status: MarginLoopStatus
+  unsolved?: LoopUnsolved
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   basis: string

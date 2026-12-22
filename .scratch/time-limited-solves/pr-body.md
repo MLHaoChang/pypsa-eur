@@ -21,6 +21,10 @@ A solve that a time or iteration limit stopped was shown as a completed result. 
 - The cost curve said "no plan meets this target" for a solve that a limit stopped.
 - The operational gap now says how many windows a limit stopped.
 
+- The cost curve said "every step still buys more" while targets had no result. It now says that those targets may hide a knee.
+
+**Pictures** (`.scratch/time-limited-solves/shots/`). What is filled in and not from a run: `frontier-*`, the statuses of the last three rows (a stop with gap 0.31, an unproven and an infeasible one); `windows-gap-*`, the count of stopped windows; `sizing-expert-light`, the row that holds the verdict. `failure-*` and `windows-expert-light` are runs in the app; `loop-*` show the stored answer of a real loop with a 1 microsecond limit.
+
 **Direct solves outside `run_simulation` (T8)**
 
 | Solve | A stop before this PR | Now |
