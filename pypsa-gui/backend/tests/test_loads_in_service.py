@@ -504,7 +504,10 @@ def test_the_portfolio_fingerprint_sees_a_load_switched_off():
     explicit = network()
     explicit.loads["active"] = True
     assert network_fingerprint(plain) == network_fingerprint(explicit)
-    assert len({network_fingerprint(x) for x in (plain, off("hourly"), off("static"))}) == 3
+    assert (
+        len({network_fingerprint(x) for x in (plain, off("hourly"), off("static"))})
+        == 3
+    )
 
 
 def test_the_frontier_refuses_before_its_first_solve(monkeypatch):
@@ -637,4 +640,98 @@ def test_the_sizing_loop_names_them():
     n.add("Load", "spare", bus=n.loads["bus"].iloc[0], p_set=1.0, active=False)
     said = "Switched-off loads are not counted: spare."
     assert said in run_sizing(n, _config(), _inputs())["notes"]
-    assert not any("witched-off" in x for x in run_sizing(_tiny(), _config(), _inputs())["notes"])
+    assert not any(
+        "witched-off" in x for x in run_sizing(_tiny(), _config(), _inputs())["notes"]
+    )
+
+
+# ── the edges of the shared reader and of its words ───────────────────────
+
+
+def test_a_network_without_a_load_table_or_an_active_column_reads_as_all_on():
+    from services.adequacy.demand import refuse_no_load
+
+    bare = SimpleNamespace()
+    assert list(loads_in_service(bare)) == [] and loads_off(bare) == []
+    refuse_no_load(bare)
+    table = SimpleNamespace(loads=pd.DataFrame({"p_set": [1.0]}, index=["a"]))
+    assert list(loads_in_service(table)) == ["a"] and loads_off(table) == []
+    refuse_no_load(table)
+
+
+def test_a_long_list_of_names_is_cut_after_five():
+    from services.adequacy.demand import off_words
+
+    assert off_words("abcde") == "a, b, c, d, e"
+    assert off_words("abcdefg") == "a, b, c, d, e and 2 more"
+
+
+def test_the_served_energy_of_constant_loads_and_of_a_table_without_p_set():
+    def constant(n):
+        n.remove("Load", "hourly")
+        return n
+
+    assert _served(constant(network())) == 15.0 * HOURS
+    assert _served(constant(off("static"))) == 5.0 * HOURS
+    solved = constant(off("static"))
+    index = pd.Index(["static", "far"], name="name")
+    solved.loads_t.p = pd.DataFrame(9.0, solved.snapshots, index)
+    solved.loads_t.p["far"] = 2.0
+    solved.loads = solved.loads.drop(columns="p_set")
+    assert _served(solved) == 2.0 * HOURS
+
+
+def test_the_solve_says_nothing_of_loads_when_none_is_off():
+    said = []
+    cfg = SimpleNamespace(reserve_margin=0.1)
+    reserve_margin_facts(network(), cfg, emit=said.append)
+    assert None not in said and not any("witched" in x for x in said)
+    reserve_margin_facts(off("hourly"), cfg)  # nowhere to say it: no crash
+    log = _capped(network())[1]
+    assert "None" not in log and "witched" not in log
+
+
+def test_no_electric_load_at_all_is_not_called_switched_off():
+    from services.solver.adequacy import firm_scope
+
+    n = network()
+    n.remove("Load", ["hourly", "static", "far"])
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "offtake", bus="h2", p_set=0.0)
+    scope = firm_scope(n, SimpleNamespace(reserve_margin=0.1))
+    assert scope is None or not scope["all_off"]
+    assert "No load in service" not in _capped(n)[1]
+
+
+def test_the_flow_item_names_the_switch_not_a_default():
+    from services.adequacy.run_assumptions import loads_off_rows
+    from services.flow_service import _run_default_items
+
+    one = off("hourly")
+    two = off("hourly")
+    two.loads.loc["static", "active"] = False
+    assert [r["entity"] for r in loads_off_rows(one)] == ["hourly"]
+    assert [r["entity"] for r in loads_off_rows(two)] == [""]
+    fallback = {**loads_off_rows(one)[0], "key": "voll"}
+    item, other = _run_default_items([*loads_off_rows(one), fallback], None)
+    assert item["code"] == "loads_switched_off"
+    assert item["message"].startswith("Loads switched off: hourly. They draw nothing")
+    assert other["code"] == "assumed_run_voll"
+
+
+def test_a_pocket_that_never_had_a_load_keeps_its_figure():
+    from services.adequacy.critical_feeders import COMPOSED, pocket_series
+
+    n = off("hourly")
+    n.add("Bus", "empty", carrier="AC")
+    row = {
+        "name": "imp",
+        "model": COMPOSED,
+        "buses": ["empty"],
+        "pocket_buses": ["empty"],
+        "feeders": ["imp"],
+        "pocket_unavailability": 0.1,
+        "reason": None,
+    }
+    assert len(pocket_series(n, [row], demand_scaled_in_place=True)) == 1
+    assert row["reason"] is None

@@ -187,8 +187,6 @@ def _critical_buses(n, dtc: DtcConfig) -> set[str]:
 
 
 def _loads_at(n, buses: set[str]) -> list[str]:
-    if n.loads is None or n.loads.empty:
-        return []
     return [str(i) for i, b in n.loads["bus"].items() if str(b) in buses]
 
 

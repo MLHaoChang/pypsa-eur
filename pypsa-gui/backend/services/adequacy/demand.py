@@ -42,7 +42,7 @@ def loads_in_service(n) -> pd.Index:
     loads = getattr(n, "loads", None)
     if loads is None:
         return pd.Index([])
-    if loads.empty or "active" not in loads.columns:
+    if "active" not in loads.columns:
         return loads.index
     from services.adequacy.activity import active_mask
 
@@ -65,7 +65,6 @@ class NoLoadInService(ValueError):
 
 
 def off_words(names) -> str:
-    names = [str(x) for x in names]
     return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
 
 
@@ -91,7 +90,7 @@ def refuse_no_load(n, names=None, what: str = "load") -> None:
 
     if names is None:
         loads = getattr(n, "loads", None)
-        if loads is None or loads.empty or "bus" not in loads.columns:
+        if loads is None or "bus" not in loads.columns:
             return
         buses = set(electrical_columns(n, list(n.buses.index)))
         names = [i for i, b in loads["bus"].items() if str(b) in buses]
