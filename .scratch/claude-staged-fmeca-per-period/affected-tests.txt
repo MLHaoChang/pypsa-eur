@@ -84,3 +84,4 @@ tests/test_dispatch_digest_roundtrip.py  PASS  38p 0f  46s
 tests/test_dc_load_update.py  PASS  55p 0f  263s
 tests/test_e1_planning_staged_dc.py  PASS  52p 0f  134s
 tests/test_e1_set_growth_placeholders.py  PASS  16p 0f  60s
+tests/test_e1b_planning_staged_hubs.py  PASS  33p 0f  122s
