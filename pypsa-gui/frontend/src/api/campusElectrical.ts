@@ -750,9 +750,9 @@ export interface CampusState {
   settings: CampusSettings | null
   results: CampusResults | null
   stale: boolean
-  /** The run's grid-code profile was published again with other content since (SCORECARD-STALE-1). */
   /** The run is from before the sizing judged every hour; it reads stale too. */
   chosen_hours_only?: boolean
+  /** The run's grid-code profile was published again with other content since (SCORECARD-STALE-1). */
   grid_code_changed?: boolean
   /** Null, with `hub_cost_reason`, when the hub's cost cannot be computed. */
   hub_cost: HubCost | null
