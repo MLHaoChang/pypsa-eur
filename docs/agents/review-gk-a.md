@@ -216,3 +216,10 @@ The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`
 2. Before a plan reuses a "was this solved" helper, test it on a network saved and reloaded: PyPSA drops all-zero series, so a size of 0 can lose its evidence (False passes 2, M7).
 3. A per-period figure takes a connection's capacity from its energization schedule in that period, not its full rating (Staged availability, S1).
 4. A stored figure whose definition changes reads out of date after the change, even if its network fingerprint still matches (Staged availability, S7).
+
+## Standing rulings (GK A (68), recorded 2026-12-22)
+
+1. A hook on a live network acts only on that network and never travels with a copy (GridSpine 01, A1).
+2. A solve that writes nothing leaves every record of the kept run as it was, build-time records included. Test it with a whole-network comparison and a named list of exceptions (GridSpine 01, A2).
+3. A gap in a recording is measured against what the check must resolve (the shortest curve segment or time limit), never against the median step. An unresolved gap makes a pass unknown; a recorded violation stays FAIL (#3061).
+4. Two adequacy engines shown side by side read the same solve, or the comparison says they differ and gives no agreement verdict (Expert reads the study's own solve, M1).
