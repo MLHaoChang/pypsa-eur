@@ -1,0 +1,47 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Integrated design: what exists today
+
+Master 05ac647b, 22 December 2026. **Run** = I ran it for this table. **Read** = code and module text only. Issue numbers: GS = `.scratch/gridspine-coherence-2026-12-22/`, E4 and E8 = the engine check (branches `claude/engine-check-e4-reliability`, `claude/engine-check-e8-loops`). Paths are under `pypsa-gui/backend/services/` unless they start with `gridspine/`.
+
+## In short
+
+Every step has an engine. No path runs all five steps on one design.
+
+1. **The least-cost solve does not see outages.** On the data-centre template it builds nothing, and the simulation then finds about 16 h/yr of shortfall against a goal of 3 (Run).
+2. **Today's reliability searches turn one dial for the whole site** (reserve margin or energy cap). None compares assets on the outage simulation itself.
+3. **The electrical assets are chosen elsewhere,** by cost and load flow, with no failure rates.
+4. **The chain with version checks and a feedback loop is data-centre only.**
+
+## Steps by engine
+
+| Step | Exists (file, function) | Missing | Where the hand-over breaks |
+|---|---|---|---|
+| **1 Goal** | `reliability_goal.effective_goal`: one stored goal for Guided and Expert (LOLE, energy cap, draws, site type) with its source. `solver/co2_cap.py`, `cfe_constraint.py`, `renewable_fraction.py`, CO2 price per period. Capex budget (`objective._wrap_with_capex_budget`). `study_chain/basis.py` shows LOLE, CO2 and hourly matching as criteria. | What is minimised is not a setting. No goal for outage frequency or outage hours of the critical load. No limit for space. No proposed goal for a strong-grid site (hydrogen, ammonia, hybrid plant). | The sizing loop refuses an hourly-matching target. The basis is data-centre only. |
+| **2 Baseline** | `eh_study._stage_mc_certify`; `mc.mc_adequacy`; `critical_feeders.compose`. | No stored baseline beside the upgraded design. No load flow of outage states (network plan S1 to S4). No outage frequency from the simulation. | The study's certificate leaves out the stored common causes and maintenance windows and only says so (Read). E4-01 to E4-04 are wrong figures in this step. |
+| **3a Invest, energy assets** | Expansion solve; `coupling.run_coupling_loop` with an energy cap or a reserve margin; `front.run_front_study` (cost, LOLE, CO2 per point, same random draws); `frontier.knee_index`; `redundancy.py`; `sizing_loop.py`; `solver/firm_power.py`. | A search over real units. What each asset and each goal gives. Contribution per outage type. A battery that fails: today its rate only shrinks its power (`mc.StorageSpec.q`). | One new generator of any size counts as **one machine** in the simulation. The front ignores common causes and maintenance. A front point cannot be applied to a staged project. The sizing loop refuses staged projects. E8-01 to E8-10. |
+| **3b Invest, electrical assets** | `campus_invest.select_assets`, `campus_milp.select_assets_milp`: transformers, cables, switchgear, reactive support, least cost, checked by AC load flow. | Failure rates in the asset library. A link to the reliability goal. UPS as a candidate (fixed in the templates). | Runs after 3a, on its result. Its cost reaches finance, not the choice in 3a. Later checks use the campus from before the purchase (GS 17). |
+| **3c Costs over time, fade** | One candidate per purchase year in the staged templates; `periodized_costs.py`; `finance/degradation.py` (battery life); `dc_backup.py` (backup battery fade). | Falling cost: the 2027, 2030 and 2035 candidates carry the **same** cost (Run). Fade in the expansion and in the simulation. | Fade shortens the life in finance only; dispatch and reliability see a new battery every year. |
+| **4 Grid compliance** | `campus_compliance`; `grid_readiness.py`; `control_strategy.proposal` and `apply`; `gridspine/static/frequency.py`; `campus_island_cuts.apply_loop`; `grid_compliance/tracker.py`. | One verdict for "this design with this control strategy". A way for every failed check to become a limit or a named remedy; today frequency cuts and the sizing loop's cuts do. | Old ratings and island settings after a re-solve (GS 02, 03). E8 suspects the frequency loop may say "all pass" while a bridging failure remains; not confirmed. |
+| **5 One result** | `study_chain/record.py`: stages with input fingerprints and "out of date". `feedback.run_feedback`: plan, checks, limits, plan again; its background job is PR #3059. `lifecycle_cost.py`. Reports with evidence tables. | "Validated by all engines". Stages for baseline and compliance. | `run_profiles.DC_CHAIN_TEMPLATES`: two templates only. Reliability, campus, compliance and finance each keep their own "current" check. |
+
+## Steps by site type
+
+"Yes" = works with the gaps above. Shortfall figures: Run, templates as shipped, all candidates at zero, 4,000 draws, no feeders, no load flow.
+
+| Site type (template) | 1 Goal | 2 Baseline | 3 Invest | 4 Compliance | 5 Result |
+|---|---|---|---|---|---|
+| Data centre | 3 h/yr proposed | yes, 16.4 h/yr | generators and batteries; UPS, transformer and grid connection are fixed | yes; two transformers in the campus draft | chain exists |
+| Data centre, staged | 3 h/yr proposed | yes, per period | as above, per purchase year; no sizing loop | per period | chain exists; critical-load figure wrong until #3080 |
+| Microgrid, island | 3 h/yr proposed | yes, 5.3 h/yr. The sea cable is taken as not delivering | diesel and battery | needs the island load flow | no chain |
+| Microgrid, staged | 3 h/yr proposed | yes | adds PV and wind | same | no chain |
+| Hybrid plant (IPP) | none | no load, so LOLE says nothing; needs delivered energy or outage hours of the export | battery only; wind and PV sizes fixed | yes, no transformer in the draft | no chain |
+| Hydrogen, single and staged | none | electricity only; lost hydrogen is not simulated | wind, solar, battery, fuel cell; not the electrolyser in the single template | yes; hydrogen load is left out by design | no chain |
+| Ammonia, staged | none | as hydrogen | plus electrolyser, hydrogen store, tank | not run here | no chain |
+| Concentrator, staged | 3 h/yr proposed | not run here: my plain solve did not finish in 85 s | PV, battery, ore stockpile | not run here | no chain |
+| Heat | **no template** has a heat network | `multi_energy.py` reports heat not served, without outages | - | - | - |
+
+## Not checked
+
+The hourly market side of the hybrid plant, finance per template, and what the chat tools show. The chain check (E7) has been asked for its findings; they will be added here.
