@@ -84,7 +84,7 @@ def test_a_three_by_three_map_names_each_winner_and_its_gap(
     )
     rec = _wait(client, "tm-all", sid)
     assert rec["status"] == "done", rec
-    assert rec["schema_version"] == 1 and rec["stale"] is False
+    assert rec["schema_version"] == 2 and rec["stale"] is False
     assert [(c["i"], c["j"]) for c in rec["cells"]] == [
         (i, j) for i in range(3) for j in range(3)
     ]
