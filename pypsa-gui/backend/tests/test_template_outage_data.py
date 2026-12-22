@@ -222,4 +222,5 @@ def test_other_rows_keep_their_digits():
     [table] = data_gaps._ledger_rows([row], frozenset())
     assert table["shown"] == "1,178 h"  # the table's own four figures
     assert data_gaps.outage_rate_text(None) is None
+    assert data_gaps.outage_rate_text(True) is None
     assert data_gaps.outage_rate_text(float("nan")) is None

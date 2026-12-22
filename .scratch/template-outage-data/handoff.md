@@ -68,7 +68,7 @@ Scripts, run from the repo root: `measure.py <backend dir> <out.json> <template>
 
 1. Finish the missing before and after runs and the tests above.
 2. `mutants.py`, `mp-code-review`, `prepush.sh`. Get the gatekeeper's ruling.
-3. The planning lead (5), session_01G7qCukqg8wM8dZ9Wzxkox9, also asked for `step_up_transformer` at half and double the repair time (trial: 1.0, 2.1 and 4.2 h/yr for the transformer alone), and for the shortfall of all load and of critical load apart, which is not measured.
+3. The planning lead (now (6), session_01G7qCukW1hawXxkvn3ud7Yq, to be told the final values when OUTAGE-DATA-3 is on master) also asked for `step_up_transformer` at half and double the repair time (trial: 1.0, 2.1 and 4.2 h/yr for the transformer alone), and for the shortfall of all load and of critical load apart, which is not measured.
 4. Two crops for UX: the "to check" list and the assumptions table (`scripts/coord/shots.sh`).
 5. Open the PR with every figure above, then tell GK A2, UX and second pass.
 
