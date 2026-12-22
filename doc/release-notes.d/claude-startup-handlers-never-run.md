@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A server with live speech enabled now sets up its LiveKit connection when it starts. Before, that step never ran, so speech answered "No speech media service is configured". At startup the server also closes speech sessions that a crashed server left open, and logs whether the chat key is set.

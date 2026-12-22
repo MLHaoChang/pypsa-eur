@@ -40,6 +40,25 @@ def ran(hub):  # noqa: F811
     return hub
 
 
+def test_a_run_with_one_connection_is_judged_from_the_table_the_study_wrote(hub):  # noqa: F811
+    """Issue 23: the shared hub as drafted, with its one transformer. No table by hand, so a renamed
+    column or another list format in ``campus_strength.csv`` fails here."""
+    import pandas as pd
+
+    _publish(hub)
+    ce.draft(hub)
+    ce.run(hub, {**SETTINGS, "profile": "pq_test"})
+    table = pd.read_csv(ce.campus_dir(hub) / "run" / ce.cs.STRENGTH_CSV)
+    assert table["sk_worst_mva"].isna().all() and (table["sk_intact_mva"] > 0).all()
+    prop = cst.proposal(hub)
+    assert prop["state"] == "ready" and prop["missing"] == []
+    (bus,) = table["bus"].unique()
+    assert prop["cut_off"] == [{"bus": bus, "outages": ["GRID-MV-1"]}]
+    sk = table["sk_intact_mva"].min()
+    assert cst.LINE_INTACT.format(bus=bus, sk=sk) in prop["ledger"]
+    assert all(r["escr_worst"] > 0 for r in prop["rows"])
+
+
 def test_a_campus_run_carries_the_rerun_and_names_its_basis(ran, monkeypatch):
     from gridspine.drivers import campus_study as gcd
 

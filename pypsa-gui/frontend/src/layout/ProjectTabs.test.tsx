@@ -111,7 +111,7 @@ describe('ProjectTabs "+" dialog', () => {
     await userEvent.clear(input)
     await userEvent.type(input, 'gamma{Enter}')
     await waitFor(() =>
-      expect(vi.mocked(projectsApi.save)).toHaveBeenCalledWith('gamma', true))
+      expect(vi.mocked(projectsApi.save)).toHaveBeenCalledWith('gamma'))
   })
 
   it('does not let a chosen mode be overwritten when the list settles', async () => {

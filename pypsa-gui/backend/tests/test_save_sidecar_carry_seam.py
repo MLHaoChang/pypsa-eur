@@ -5,9 +5,9 @@ Sidecar carry on a cross-project save — `_carry_sidecars_on_move` lifted out o
 When a save's TARGET differs from the project the network is bound to, two
 sidecars travel with it, and they travel differently:
 
-  * **`chat.jsonl`** — MOVED on `rebind=True` (Save-As claims the new name, so
-    the conversation goes with it) and COPIED otherwise (Save-a-Copy /
-    create_scenario leave the original's thread intact).
+  * **`chat.jsonl`** — ALWAYS copied, so the original keeps its thread (owner
+    decision CHAT-COPY-1). `rebind=True` (Save-As, Duplicate) additionally
+    drops the live session's cached chat path.
   * **`uploads/`** — ALWAYS copied. Uploads are reference material a user may
     want in both projects, not a per-conversation thread.
 
@@ -20,8 +20,8 @@ is a bug this codebase already had once ("Phase 4 walkthrough bug"), and the
 existing `tests/test_chat_lineage.py` guards it at the call level; this file
 guards it at the seam.
 
-**The two modes must not swap.** `rebind_move` where a copy was meant destroys
-the source project's chat history.
+**The two modes must not swap.** `copy` where a rebind was meant leaves the live
+session writing its next turn into the source project's chat.
 
 **Both halves are best-effort.** Neither a lineage failure nor a copy failure
 may abort a save the user asked for — the network is already on disk by this
@@ -99,18 +99,18 @@ def test_an_unbound_save_carries_nothing(spy):
     assert spy["lineage"] == [] and spy["copy"] == []
 
 
-def test_rebind_moves_the_chat_thread(spy):
+def test_rebind_asks_for_the_rebind_lineage(spy):
     _run("A", "B", rebind=True)
     assert len(spy["lineage"]) == 1
     kw = spy["lineage"][0]
-    assert kw["mode"] == chat_service.SAVE_LINEAGE_REBIND_MOVE
+    assert kw["mode"] == chat_service.SAVE_LINEAGE_REBIND
     assert kw["target_name"] == "B"
 
 
 def test_no_rebind_copies_the_chat_thread(spy):
     """
-    Save-a-Copy / create_scenario. A move here would destroy A's history —
-    the user asked for a copy and would lose the original's conversation.
+    Save-a-Copy / create_scenario. The session stays on A, so its cached chat
+    path must stay too.
     """
     _run("A", "B", rebind=False)
     assert spy["lineage"][0]["mode"] == chat_service.SAVE_LINEAGE_COPY
@@ -120,7 +120,7 @@ def test_the_source_name_is_passed_explicitly_not_left_to_the_context(spy):
     """
     The Phase 4 walkthrough bug. `ctx.loaded_project` is already the TARGET by
     now, so a helper left to infer its own source resolves src == dst and the
-    move silently does nothing.
+    copy silently does nothing.
     """
     _run("A", "B", rebind=True)
     kw = spy["lineage"][0]

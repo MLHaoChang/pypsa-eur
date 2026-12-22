@@ -33,6 +33,7 @@ not describe yet (Link) records everything it writes.
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from services.library.defaults_pack.loader import (
@@ -312,7 +313,9 @@ def price_from_pack(n, component: str, name: str, technology: str, *,
             _annotate(n, cls, name, f"inv_{part}_overnight", row)
         capital, fom = float(df.at[name, "capital_cost"]), float(df.at[name, "fom_cost"])
         flags = [r.includes_grid_connection for r in rows.values()]
-        return {**stamp, **parts, "capital_cost": capital, "fom_cost": fom,
+        # A figure the pack leaves blank is NaN in the column and None in the disclosure (it goes out as JSON).
+        disclosed = {k: None if math.isnan(v) else v for k, v in parts.items()}
+        return {**stamp, **disclosed, "capital_cost": capital, "fom_cost": fom,
                 "money_year": rows[names[0]].money_year,
                 "capacity_basis": {part: r.capacity_basis for part, r in rows.items()},
                 "includes_grid_connection": flags[0] if len(set(map(str, flags))) == 1 else "unknown",

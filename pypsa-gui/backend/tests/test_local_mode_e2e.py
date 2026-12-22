@@ -23,6 +23,7 @@ import app_paths
 import local_mode
 import main
 import settings as settings_module
+import static_gate
 
 _REAL_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 
@@ -70,6 +71,18 @@ def test_real_assets_resolve(real_dist_client):
     assert assets, "no root-absolute asset references found in spa.html"
     for asset in assets[:5]:
         assert real_dist_client.get(asset).status_code == 200, asset
+
+
+def test_real_assets_are_compressed_and_cached(real_dist_client):
+    """The build wrote the `.gz` files, and its names match the hash pattern."""
+    names = [p.name for p in (_REAL_DIST / "assets").iterdir() if p.suffix in (".js", ".css")]
+    assert names
+    for name in names:
+        r = real_dist_client.get(f"/assets/{name}", headers={"Accept-Encoding": "gzip"})
+        assert r.headers.get("content-encoding") == "gzip", name
+        assert r.content == (_REAL_DIST / "assets" / name).read_bytes(), name
+        # A build less than a minute old is not kept yet, so ask about the name.
+        assert "immutable" in static_gate.asset_cache_control(name, age=3600), name
 
 
 def test_full_local_journey(real_dist_client):

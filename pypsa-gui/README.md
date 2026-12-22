@@ -496,8 +496,9 @@ must **not** treat this as strong isolation for concurrent live edits.
 Recommended v1 deployment:
 
 - One trusted organization / low concurrency on a shared process, **or**
-- A separate backend process per tenant (stronger isolation), which can later be
-  formalized into per-user resident contexts.
+- A separate backend process per tenant (stronger isolation), each with its own
+  database and projects folder (see "One server per project store"). It can later
+  be formalized into per-user resident contexts.
 
 Durable, per-project data (saved scenarios, results, tenancy) is unaffected by
 this limitation — the caveat applies only to the single live in-memory network.
@@ -518,6 +519,36 @@ set `PYPSAGUI_DEV=1`, and the desktop app sets `PYPSAGUI_LOCAL_MODE=1`. With
 either flag and no key set, the backend keeps a per-install key in the app-data
 directory (`secret-key`, mode 0600) and uses it on every boot. Set the flag
 yourself when you start `uvicorn` by hand. Never set it on a shared deployment.
+
+### One server per project store
+
+Projects, results and the solve queue live in the backend's memory, so only one
+backend process can use a database and a projects folder at a time. A second one
+**refuses to start**: it names the store in use and what to stop. That covers
+`--workers 2`, `WEB_CONCURRENCY=2`, a server started twice by hand, and a
+development server started while the desktop app is open on the same store.
+`--reload` works as before.
+
+- **Deploying a new version:** stop the old process, wait until it has ended,
+  then start the new one. A rolling restart that overlaps the two fails, because
+  the new process waits only 5 seconds for the old one. On Kubernetes, use the
+  `Recreate` strategy with one replica.
+- **After a crash**, start it again at once. The operating system (or Postgres)
+  releases the lock when the process ends, so the lock files can stay. If the
+  whole machine vanished, Postgres notices after about a minute. Only a lock file
+  left by another user (a run with `sudo`, say) has to go; the backend then names it.
+- **Postgres must be reachable at startup.** The backend tries for 60 seconds,
+  then stops. It used to start anyway and answer 503, without recovering the
+  solve queue. Let your process manager restart it.
+- **The disk must support file locks.** Some network shares don't; the backend
+  then says so and does not start.
+- **To run two servers side by side**, give each its own store: set
+  `PYPSAGUI_APP_DATA_DIR`, `PYPSAGUI_PROJECTS_ROOT` and, if you use it,
+  `DATABASE_URL`.
+
+A log line that starts with "Two servers" means that both run on one store, for
+example after a lost database connection. Save your work, then stop the server
+the line names.
 
 ### Run it
 

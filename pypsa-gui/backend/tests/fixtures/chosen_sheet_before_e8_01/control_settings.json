@@ -1,0 +1,181 @@
+{
+  "format": "control_settings v1. The JSON file holds {format, ramp_mw_per_min, latency_limit_s, ok, flags, rows}; the CSV holds the rows with columns id, group, setting, value, unit, source, status, traces_to, note (a structured value is JSON text). source is 'sized' (from a sized capacity) or 'assumed' (generic engineering, SAGC-1). status is 'set' (a setting to apply), 'ok' (a check passed), 'flagged' (a check failed or could not run: ok is then false), 'not checked' (no input to check against, e.g. no oscillation for the latency band; not a failure) or 'needs EMT' (sub-cycle, outside a steady-state or RMS check; never a failure). traces_to names the asset or function behind the value.",
+  "ramp_mw_per_min": 10.0,
+  "latency_limit_s": 0.3183098861837907,
+  "ok": false,
+  "flags": [
+    "gfm_tuning: not run: no island frequency study to tune from"
+  ],
+  "rows": [
+    {
+      "id": "ramp_limiter",
+      "group": "ramp",
+      "setting": "ramp limiter at the PoC",
+      "value": 10.0,
+      "unit": "MW/min",
+      "source": "assumed",
+      "status": "set",
+      "traces_to": "AS-03 envelope floors sized at this ramp",
+      "note": ""
+    },
+    {
+      "id": "smoothing_filter_fc",
+      "group": "filter",
+      "setting": "smoothing filter cut-off f_c",
+      "value": 0.0008841941282883074,
+      "unit": "Hz",
+      "source": "assumed",
+      "status": "set",
+      "traces_to": "envelope: S 30 MW, ramp 10 MW/min",
+      "note": "first-order low-pass, min(f_ramp, f_osc); EMT confirms the shape"
+    },
+    {
+      "id": "tier_split.energy",
+      "group": "tiers",
+      "setting": "smoothing share of energy",
+      "value": {
+        "power_share": 0.2631578947368421,
+        "energy_share": 0.0
+      },
+      "unit": "",
+      "source": "sized",
+      "status": "set",
+      "traces_to": "Store energy: p_smooth 10.53 MW, e_smooth 0 MWh",
+      "note": ""
+    },
+    {
+      "id": "tier_split.highC",
+      "group": "tiers",
+      "setting": "smoothing share of highC",
+      "value": {
+        "power_share": 0.7368421052631579,
+        "energy_share": 1.0
+      },
+      "unit": "",
+      "source": "sized",
+      "status": "set",
+      "traces_to": "Store highC: p_smooth 29.47 MW, e_smooth 1.835 MWh",
+      "note": ""
+    },
+    {
+      "id": "soc_band.energy",
+      "group": "soc",
+      "setting": "SOC band of energy",
+      "value": {
+        "smoothing_lower_mwh": 0.0,
+        "smoothing_upper_mwh": 21.052631578947366,
+        "backup_floor_mwh": 0.0,
+        "fits": true
+      },
+      "unit": "MWh",
+      "source": "sized",
+      "status": "set",
+      "traces_to": "Store energy: e_nom_opt 21.05 MWh, e_smooth 0 MWh",
+      "note": ""
+    },
+    {
+      "id": "soc_band.highC",
+      "group": "soc",
+      "setting": "SOC band of highC",
+      "value": {
+        "smoothing_lower_mwh": 0.917550860794955,
+        "smoothing_upper_mwh": 7.735592414058847,
+        "backup_floor_mwh": 0.0,
+        "fits": true
+      },
+      "unit": "MWh",
+      "source": "sized",
+      "status": "set",
+      "traces_to": "Store highC: e_nom_opt 8.653 MWh, e_smooth 1.835 MWh",
+      "note": ""
+    },
+    {
+      "id": "latency.energy",
+      "group": "latency",
+      "setting": "response latency of energy",
+      "value": 0.2,
+      "unit": "s",
+      "source": "assumed",
+      "status": "ok",
+      "traces_to": "Store energy: control None",
+      "note": "limit 0.318 s = 1/(2\u03c0 f) at 0.5 Hz; grid following, assumed for energy_bess"
+    },
+    {
+      "id": "latency.highC",
+      "group": "latency",
+      "setting": "response latency of highC",
+      "value": 0.02,
+      "unit": "s",
+      "source": "assumed",
+      "status": "ok",
+      "traces_to": "Store highC: control None",
+      "note": "limit 0.318 s = 1/(2\u03c0 f) at 0.5 Hz; grid forming, assumed for high_c_bess"
+    },
+    {
+      "id": "gfm_tuning",
+      "group": "gfm",
+      "setting": "GFM droop and H",
+      "value": null,
+      "unit": "",
+      "source": "assumed",
+      "status": "flagged",
+      "traces_to": "gfm_tuning.recommend_gfm_settings",
+      "note": "not run: no island frequency study to tune from"
+    },
+    {
+      "id": "preset",
+      "group": "preset",
+      "setting": "island preset (select_preset)",
+      "value": null,
+      "unit": "",
+      "source": "assumed",
+      "status": "set",
+      "traces_to": "select_preset",
+      "note": ""
+    },
+    {
+      "id": "emt.current_loop",
+      "group": "emt",
+      "setting": "converter current-loop bandwidth and limiter",
+      "value": null,
+      "unit": "",
+      "source": "assumed",
+      "status": "needs EMT",
+      "traces_to": "",
+      "note": "acts inside one cycle; RMS phasor models do not represent it"
+    },
+    {
+      "id": "emt.pll",
+      "group": "emt",
+      "setting": "PLL bandwidth of grid-following tiers",
+      "value": null,
+      "unit": "",
+      "source": "assumed",
+      "status": "needs EMT",
+      "traces_to": "",
+      "note": "its dynamics are sub-cycle and depend on grid strength"
+    },
+    {
+      "id": "emt.gfm_current_limit",
+      "group": "emt",
+      "setting": "GFM current-limit action in a fault or step",
+      "value": null,
+      "unit": "",
+      "source": "assumed",
+      "status": "needs EMT",
+      "traces_to": "",
+      "note": "the limiter engages within milliseconds"
+    },
+    {
+      "id": "emt.ups_transfer_switching",
+      "group": "emt",
+      "setting": "UPS transfer and static-switch transient",
+      "value": null,
+      "unit": "",
+      "source": "assumed",
+      "status": "needs EMT",
+      "traces_to": "",
+      "note": "the switching transient lasts under a cycle"
+    }
+  ]
+}

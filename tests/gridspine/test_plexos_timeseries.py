@@ -1027,14 +1027,43 @@ def test_member_cap_is_checked_again_while_reading(tmp_path, monkeypatch):
         opener()
 
 
+@pytest.mark.parametrize("name", ["gone.xml", "gone.zip"])
+def test_an_unreadable_model_is_named_without_its_folder(tmp_path, name):
+    with pytest.raises(
+        ImportFormatError, match=f"^{name} .*: No such file or directory$"
+    ) as e:
+        _read_input([tmp_path / name])
+    assert str(tmp_path) not in str(e.value)
+
+
+def test_a_damaged_zip_keeps_its_own_reason(tmp_path):
+    path = tmp_path / "bad.zip"
+    path.write_bytes(b"not a zip")
+    with pytest.raises(ImportFormatError) as e:
+        _read_input([path])
+    assert str(e.value) == (
+        "bad.zip is not a readable zip file: File is not a zip file"
+    )
+
+
+def test_an_unexplained_read_error_is_put_in_plain_words(tmp_path, monkeypatch):
+    def refuse(*_a, **_k):
+        raise OSError("no error number")
+
+    monkeypatch.setattr("zipfile.ZipFile", refuse)
+    with pytest.raises(ImportFormatError, match=": the file could not be opened$"):
+        _read_input([tmp_path / "m.zip"])
+
+
 def test_loose_csv_refusals(tmp_path):
     for d in ("a", "b"):
         (tmp_path / d).mkdir()
         (tmp_path / d / "x.csv").write_bytes(b"1")
     with pytest.raises(ImportFormatError, match="two data files are named x.csv"):
         _read_input([IRL, tmp_path / "a" / "x.csv", tmp_path / "b" / "x.csv"])
-    with pytest.raises(ImportFormatError, match="gone.csv cannot be read"):
+    with pytest.raises(ImportFormatError, match="gone.csv cannot be read") as e:
         _read_input([IRL, tmp_path / "gone.csv"])
+    assert str(tmp_path) not in str(e.value)
     path = _zip_of(tmp_path / "m.zip", {"m.xml": b"<a/>", "x.csv": b"2"})
     with pytest.raises(
         ImportFormatError, match="x.csv is both in m.zip and given separately"

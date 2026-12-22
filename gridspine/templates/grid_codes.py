@@ -198,6 +198,7 @@ from pathlib import Path
 import yaml
 
 from gridspine.schema.contracts import ContractError
+from gridspine.templates.yaml_read import read_yaml
 
 _DEFAULT = Path(__file__).parent / "data" / "grid_codes.yaml"
 SOURCES = frozenset({"code", "assumed", "extracted"})
@@ -723,7 +724,7 @@ def validate_profile(name: str, profile: dict) -> dict:
 
 
 def _shipped(path=None) -> dict:
-    data = yaml.safe_load(Path(path or _DEFAULT).read_text())
+    data = read_yaml(path or _DEFAULT)
     profiles = data.get("profiles") if isinstance(data, dict) else None
     if not isinstance(profiles, dict):
         raise ContractError("the grid-code file has no 'profiles' mapping")

@@ -213,8 +213,7 @@ export default function ProjectTabs() {
     setBusy('__new__')
     try {
       // Resolve a collision-free name BEFORE any destructive step. This flow
-      // seeds an empty network under `name` with force=true, which bypasses
-      // the backend's empty-network-overwrite guard — so a slug matching an
+      // seeds an empty network under `name`, so a slug matching an
       // existing-but-unopened project would silently wipe its network.nc. The
       // "+" quick-create has no overwrite-consent UI (unlike the sidebar
       // wizard's Blank tab), so we uniquify rather than clobber. If the project
@@ -236,7 +235,7 @@ export default function ProjectTabs() {
       }
       if (currentProject) await saveProjectQuietly(currentProject)
       await resetBackendNetwork()
-      try { await projectsApi.save(target, true) }
+      try { await projectsApi.save(target) }
       catch (e) { appLog('WARN', `Could not seed empty project '${target}': ${String((e as Error)?.message ?? e)}`) }
       // G4 (guided-mode spec §3.4 + §10 addendum): a new project starts
       // Guided unless the user chose a mode explicitly.

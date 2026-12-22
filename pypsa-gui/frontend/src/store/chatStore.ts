@@ -126,6 +126,8 @@ export interface PendingConfirmationCard {
   fetch_card?: unknown
   /** LC-47: the rows of a change-set card, each with a tick box (components/ChangeSetCard.tsx). */
   change_set?: unknown
+  /** `save_project` only: the project the server has open, null when none (harness/confirm.py). */
+  open_project?: string | null
   /** Issue 19: set when the tool comes from an admin's MCP server (harness/confirm.py). */
   external?: { server: string }
   /** Study harness 08: a run's card, answered on the run's own session (`run:<task_id>`). */

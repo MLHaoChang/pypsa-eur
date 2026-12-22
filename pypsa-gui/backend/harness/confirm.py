@@ -178,6 +178,21 @@ def _safety_tier_for(tool_name: str) -> str:
     return UNKNOWN_TOOL_TIER
 
 
+def _open_project(tool_name: str) -> str | None:
+    """The project the server has open, for a `save_project` card (CHAT-COPY-1).
+
+    A forced save over any other project also replaces its chat, so the card
+    says that unless this is the project being saved. The browser cannot tell:
+    a network import in another tab leaves it showing a project the server no
+    longer has open.
+    """
+    if tool_name != "save_project":
+        return None
+    from services.pypsa_service import PyPSAService
+
+    return PyPSAService.get_active_context().loaded_project
+
+
 def _confirm_destructive_tool(
     session: ChatSession,
     *,
@@ -329,10 +344,15 @@ def _confirm_destructive_tool(
         card["fetch_card"] = copy.deepcopy(fetch_card)  # SCU 05 L4, services/library/live_fetch_tool.py
     if step_card is not None:
         card["step_card"] = copy.deepcopy(step_card)  # live-voice 24, services/ic_sensitivity.py card_view
+    open_project = _open_project(tool_name)
+    if tool_name == "save_project":
+        card["open_project"] = open_project
     yield "tool_pending_confirmation", card
     decision = session.wait_for_decision(pc.token)
     if decision == 'approve' and confirmation_revision() != revision:
         decision = 'revoked'
+    if decision == 'approve' and _open_project(tool_name) != open_project:
+        decision = 'revoked'  # the card's sentence about the chat may no longer hold
     if decision == 'approve' and restriction_snapshot is not None:
         from harness import restrictions
         try:

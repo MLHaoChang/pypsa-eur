@@ -11,6 +11,11 @@ deployment that serves the conversation API.
 
 ## Topology it assumes
 
+- **One server per project store.** A second process on the same database or
+  projects folder refuses to start (`app_workers.hold_project_store`), so stop
+  the old process before you start the new one. The README's "One server per
+  project store" has the deployment rules. The per-feature gate below stays as a
+  second line of defence.
 - **One application worker.** Each durable thread is pinned to the worker
   process that created it. Nothing coordinates those pins across processes
   yet. So every durable-conversation control answers `503
@@ -85,11 +90,11 @@ equal to `owner_replica_id`.
    `X-PyPSA-Replica`, and `episode_lineage[-1].reason == "takeover"`. Then
    `GET …/$TID` still shows `goals == ["smoke"]` and the same budget charges.
 5. **One worker.** Start a second instance with `--workers 2` (or
-   `WEB_CONCURRENCY=2`) against a scratch data directory. Expect `POST
-   /api/durable-conversations` to answer `503 multi_worker_unsupported` with
-   `workers: 2`. Then start the app twice as separate single-worker processes
-   on the same data directory. Once the first has served a durable control,
-   the second answers `503` with `source: "lock"` for the same project.
+   `WEB_CONCURRENCY=2`) against a scratch data directory. Expect it to stop with
+   "2 worker processes were requested". Then start the app twice as separate
+   single-worker processes on the same data directory. Expect the second to stop
+   with "Another PyPSA Studio server … is already using …", while the first
+   keeps answering.
 
 Record the deployment, the commit and each step's status in the release
 evidence.

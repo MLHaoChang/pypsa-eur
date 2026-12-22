@@ -13,10 +13,11 @@ parties) is built in the Import tariff and Contracts blocks first.
   `periods[<name>].rate`, `periods[<name>].tier_rates[<j>]`, `tiers[<j>].rate`. `ppa`: the
   PPA contract `entity` (its id), `field` one of `PPA_FIELDS`. A tier threshold is not
   read here (its volume basis is the item's); it is set in the TariffBuilder.
-- **Units from the item, one declared scale.** A tariff value takes its item's own unit
-  (`TARIFF_UNITS`); a quote per MWh into a `per_kwh` item is the one extra scale, ×1/1000,
-  and the row shows the raw value and unit beside the converted one. Anything else
-  refuses (`unit_mismatch`): no /kW/yr into `per_kw_month`.
+- **Units from the item, two declared scales.** A tariff value takes its item's own unit
+  (`TARIFF_UNITS`); into a `per_kwh` item a quote per MWh is scaled ×1/1000 and one in
+  ct/kWh ×1/100 (owner SCU05-CTKWH-1; `ct` is a cent of EUR only, as the live parser's
+  `_SUBUNITS`), and the row shows the raw value, unit and scale beside the converted one.
+  Anything else refuses (`unit_mismatch`): no /kW/yr into `per_kw_month`, no ct/kW/month.
 - **Money stated, never assumed.** Every tariff rate and PPA price needs a currency (the
   stated one, or the one the quote or the unit names); a quote naming another, or a stated
   one other than the project's finance currency, is `currency_mismatch`; none at all is
@@ -49,6 +50,7 @@ from fastapi import HTTPException
 
 from services import document_values as D
 from services import equipment_table as T
+from services.library.live_parse import _SUBUNITS
 
 _refuse = T._refuse
 
@@ -61,7 +63,7 @@ BLOCKS = {"tariff": "Import tariff", "ppa": "Contracts"}
 
 # A unit as written, normalised (`_unit`), → the scale the number is divided by.
 TARIFF_UNITS: dict[str, dict[str, int]] = {
-    "per_kwh": {"kwh": 1, "mwh": 1000},
+    "per_kwh": {"kwh": 1, "mwh": 1000, "ct/kwh": 100},
     "per_kw_month": {"kw/month": 1, "kw/mo": 1, "kw-month": 1},
     "per_kw_year": {"kw/year": 1, "kw/yr": 1, "kw/a": 1, "kw-year": 1},
     "per_month": {"month": 1, "mo": 1},
@@ -70,6 +72,11 @@ TARIFF_UNITS: dict[str, dict[str, int]] = {
 }
 UNIT_LABELS = {"per_kwh": "/kWh", "per_kw_month": "/kW/month", "per_kw_year": "/kW/year",
                "per_month": "/month", "per_kva_year": "/kVA/year", "per_day": "/day"}
+# A minor currency unit a unit may be written in → the currency it is a part of ("ct" → "EUR").
+_MINOR = {minor: code for code, minor in _SUBUNITS.items()}
+# A cent as a quote words it: "ct", "Cent", "cents", "Eurocent", "EUR-ct", "€ct".
+_CENTS = re.compile(r"(?:€|\beuro?)?[ -]?(?:\b|(?<=euro)|(?<=eur))(?:ct|cents?)\b", re.I)
+_MONEY_WORD = re.compile(rf"{_CENTS.pattern}|€|\beur(?:o|os)?\b", re.I)
 
 _MWH = {"mwh": 1}
 # field → (label, units, money, any sign, whole number)
@@ -314,7 +321,7 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
             continue
         if per not in slot["units"]:
             unmapped.append(_gap("unit_mismatch", f"{c.get('unit')!r} is not {slot['unit_label']}"
-                                 + (" or /MWh" if "mwh" in slot["units"] and slot["unit_label"] != "/MWh" else "")
+                                 + "".join(f" or {_label(u)}" for u, k in slot["units"].items() if k != 1)
                                  + "; nothing else is converted.", c, accepted_units=[slot["unit_label"]]))
             continue
         scale = slot["units"][per]
@@ -331,6 +338,11 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
             if clash:
                 unmapped.append(_gap("currency_mismatch", f"The quote names {clash}; the value is stated as "
                                      f"{stated}. Nothing is converted.", c))
+                continue
+            minor = _MINOR.get(per.split("/")[0])
+            if minor and minor != stated:
+                unmapped.append(_gap("currency_mismatch", f"{c.get('unit')} is a cent of {minor}; the value is "
+                                     f"stated as {stated}. Nothing is converted.", c))
                 continue
             if project_currency and project_currency != stated:
                 unmapped.append(_gap("currency_mismatch", f"The project's finance inputs are in {project_currency}; "
@@ -356,6 +368,26 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
         exact = number["value"] / Decimal(scale)
         if src.get("kind") == LIVE:
             _agree(doc["values"][page - 1], exact, target, slot, c)
+        # The unit the quote states wins over a cited one of another scale (GK B at #3045).
+        foreign = _foreign_sub_unit(quote) if slot["money"] else None
+        if foreign:
+            unmapped.append(_gap("unit_mismatch", f"The quote states {foreign}; of the sub-units only ct/kWh is "
+                                 "converted, so nothing is applied.", c,
+                                 accepted_units=[_label(u) for u in slot["units"] if u in _DECLARED_MINOR]))
+            continue
+        stated_units = _quote_units(quote)
+        minor_units = [u for u in slot["units"] if slot["units"][u] != scale and u.split("/")[0] in _MINOR
+                       and _states(stated_units, u)]
+        if minor_units and not _states(stated_units, per):
+            unmapped.append(_gap("unit_mismatch", f"The quote states {_label(minor_units[0])}, not "
+                                 f"{_label(per)}; cite it as {_label(minor_units[0])}.", c,
+                                 accepted_units=[_label(minor_units[0])]))
+            continue
+        own, beside = _own_unit(quote, number["text"], decimal_mark, slot["units"])
+        if own and slot["units"][own] != scale and not _states(beside, per):
+            unmapped.append(_gap("unit_mismatch", f"The quote gives {number['text']} in {_label(own)}, not "
+                                 f"{_label(per)}; cite it in {_label(own)}.", c, accepted_units=[_label(own)]))
+            continue
         if slot["whole"]:
             if exact != exact.to_integral_value():
                 unmapped.append(_gap("invalid_edit_value", f"{slot['label']} is a whole number of years; the "
@@ -378,10 +410,10 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
             unmapped.append(_gap("invalid_edit_value", f"{slot['label']}: {reason}", c))
             continue
         notes = []
-        if per not in D.normal(quote).lower().replace(" ", ""):
-            notes.append(f"The quote does not state {slot['unit_label'].lstrip('/')}; it was named for it.")
+        if not _states(stated_units, per):
+            notes.append(f"The quote does not state {_label(per).lstrip('/')}; it was named for it.")
         if scale != 1:
-            notes.append(f"Read as {number['text']} /MWh and written as {value} {slot['unit_label']} (÷{scale}).")
+            notes.append(f"Read as {number['text']} {_label(per)} and written as {value} {slot['unit_label']} (÷{scale}).")
         if money and not project_currency:
             notes.append(f"The project's finance inputs set no currency; recorded as {money['currency']}, as stated.")
         if money and money["money_year"] is not None:
@@ -860,6 +892,89 @@ def _cased(unit: str) -> str:
     return unit
 
 
+def _label(per: str) -> str:
+    """A tariff unit key as written: "mwh" → "/MWh"; one in a minor currency unit names it,
+    "ct/kwh" → "ct/kWh"."""
+    return _cased(per if per.split("/")[0] in _MINOR else f"/{per}")
+
+
+def _quote_units(quote: str) -> str:
+    """A quote as its units are compared: lower case, "cent(s)" read as "ct", " per ", " je "
+    and " pro " as "/", no spaces."""
+    text = re.sub(r"\bcents?\b", "ct", D.normal(quote).lower())
+    return re.sub(r" (?:per|je|pro) ", "/", text).replace(" ", "")
+
+
+def _states(quote_units: str, per: str) -> bool:
+    """Whether a quote (`_quote_units`) states a unit: "kwh" inside "ct/kwh" is not /kWh.
+    Spaces are gone, so "EUR ct/kWh" reads "eurct/kwh": a minor unit is matched anywhere."""
+    if per.split("/")[0] not in _MINOR:
+        quote_units = re.sub(rf"(?:{'|'.join(map(re.escape, _MINOR))})/[a-z/]+", " ", quote_units)
+    return per in quote_units
+
+
+# A sub-unit as a quote may write it ("c/kWh", "Rp/kWh", "ct/MWh", "Cent pro kWh"), and the
+# ones `TARIFF_UNITS` declares; any other is refused by name, never scaled or read as euros.
+_SUB_UNIT = re.compile(r"(?<![a-z])(cents?|ct|c|¢|rp|p)\.?\s*(?:/|\s(?:per|je|pro)\s)\s*([a-z][a-z/]*)", re.I)
+_DECLARED_MINOR = {u for units in TARIFF_UNITS.values() for u in units if u.split("/")[0] in _MINOR}
+
+
+def _foreign_sub_unit(quote: str) -> str | None:
+    """The first sub-unit the quote writes that is not a declared one, as written."""
+    for m in _SUB_UNIT.finditer(D.normal(quote)):
+        sub = "ct" if m.group(1).lower().startswith("cent") else m.group(1).lower()
+        if f"{sub}/{m.group(2).lower()}" not in _DECLARED_MINOR:
+            return m.group(0).strip()
+    return None
+
+
+def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> tuple[str | None, str]:
+    """`(unit, text)`: the slot's unit the quote writes beside the number read, if any, and
+    that text (`_quote_units`). Units follow their numbers ("7.25 ct/kWh (72.50 EUR/MWh)")
+    unless one comes before the first number and none after the last ("ct/kWh: 7.25, EUR/MWh:
+    72.50"; not "Preis je kWh: 7.25 ct/kWh"); then each number takes the text before it."""
+    found = D.numbers(quote, decimal_mark)
+    at = next((i for i, x in enumerate(found) if x["text"] == text), None)
+    if at is None:
+        return None, ""
+
+    def stated(t: str) -> str | None:
+        return next((u for u in sorted(units, key=len, reverse=True) if _states(t, u)), None)
+
+    if stated(_quote_units(quote[:found[0]["start"]])) and not stated(_quote_units(quote[found[-1]["end"]:])):
+        beside = quote[found[at - 1]["end"] if at else 0:found[at]["start"]]
+    else:
+        beside = quote[found[at]["end"]:found[at + 1]["start"] if at + 1 < len(found) else len(quote)]
+    after = _quote_units(quote[found[at]["end"]:])
+    # A slot unit written right after the number is its unit, whatever follows or precedes it
+    # ("Preis je kWh: 7.25 ct/kWh, gueltig ab 2030"; second pass at #3045).
+    direct = next((u for u in sorted(units, key=len, reverse=True)
+                   if re.match(rf"(?:[a-z]{{3}}|[€£$])?/?{re.escape(u)}(?![a-z])", after)), None)
+    # "Preise 2027 in Cent: 7.25 je kWh": the money word that heads the number is the last one
+    # before it, else the first after it, that is not itself a number's ("120 EUR"). A cent
+    # there, and no euro beside this number, makes its /kWh a ct/kWh (second pass at #3045).
+    ends = {x["end"] for x in found}
+    words = [m for m in _MONEY_WORD.finditer(quote) if len(quote[:m.start()].rstrip()) not in ends]
+    heading = next((m.group() for m in reversed(words) if m.end() <= found[at]["start"]),
+                   next((m.group() for m in words if m.start() >= found[at]["end"]), ""))
+    near = D.normal(beside + quote[found[at]["end"]:found[at + 1]["start"] if at + 1 < len(found) else len(quote)])
+    minor = next((u for u in units if u.split("/")[0] in _MINOR), None)
+    if (minor and (direct or stated(_quote_units(beside))) == minor.split("/", 1)[1]
+            and heading and _CENTS.fullmatch(heading)
+            and not re.search(r"€|\beur(?:o|os)?\b", near, re.I)):
+        return minor, minor
+    if direct:
+        return direct, direct
+    # A cent word right after the number, or beside it where no ct/kWh is stated, is its unit
+    # whatever else is there: "Preis je kWh: 7.25 ct", "7.25 Eurocent netto je kWh" (GK B at #3045).
+    own = stated(_quote_units(beside))
+    cents = next((u for u in units if u.split("/")[0] in _MINOR), None)
+    if cents and (_CENTS.match(D.normal(quote[found[at]["end"]:]))
+                  or own != cents and _CENTS.search(D.normal(beside))):
+        return cents, cents
+    return own, _quote_units(beside)
+
+
 def wanted(commercial: dict | None) -> dict[str, dict]:
     """What the quote finder (`document_values.find`) looks for: `{"tariff:<item>": ...}`
     for each import-tariff item (every rate of an item takes the same units) and
@@ -869,7 +984,7 @@ def wanted(commercial: dict | None) -> dict[str, dict]:
     tariff = (commercial or {}).get("import_tariff")
     for item in (tariff.get("items") or []) if isinstance(tariff, dict) else []:
         out[f"tariff:{item['id']}"] = {"label": f"{item['id']} {item.get('kind', '')}",
-                                       "units": [_cased(f"/{u}") for u in TARIFF_UNITS.get(item.get("unit"), {})]}
+                                       "units": [_label(u) for u in TARIFF_UNITS.get(item.get("unit"), {})]}
     if any(c.get("type", "ppa") == "ppa" for c in (commercial or {}).get("contracts") or []):
         for f, (label, units, money, _, _) in PPA_FIELDS.items():
             out[f"ppa:{f}"] = {"label": label, "units": [_cased(f"/{u}" if money else u) for u in units]}
