@@ -36,15 +36,16 @@ class NetworkBusy(HTTPException):
         super().__init__(409, {"error_kind": "network_busy", "message": BUSY_MESSAGE})
 
 
-def ctx_read[T](ctx: Any, fn: Callable[[Any], T]) -> T:
-    """`fn(ctx.network)`, read while no gated write ran on `ctx`."""
+def ctx_read[T](ctx: Any, fn: Callable[[Any], T], *, wait_s: float = WAIT_S) -> T:
+    """`fn(ctx.network)`, read while no gated write ran on `ctx`. `wait_s` 0: a
+    write running now is `NetworkBusy` at once (a status read must not wait)."""
     epoch = ctx.write_epoch
     if epoch.held_here():
         # The gated write's own thread (a handler that reads durably): waiting
         # would wait on itself, and what it would read may yet be rolled back.
         raise NetworkBusy()
     for _ in range(ATTEMPTS):
-        e0 = epoch.wait_even(WAIT_S)
+        e0 = epoch.wait_even(wait_s)
         if e0 is None:
             break
         try:

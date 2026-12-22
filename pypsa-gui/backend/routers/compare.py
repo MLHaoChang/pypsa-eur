@@ -21,6 +21,7 @@ had them at module level) but are added here defensively.
 from __future__ import annotations
 
 import copy
+import json
 import pathlib
 import uuid
 from types import SimpleNamespace
@@ -324,6 +325,15 @@ def _saved_results_state(project_dir: pathlib.Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _saved_solver_config(project_dir: pathlib.Path) -> SimpleNamespace:
+    """The project's saved solver settings; empty when there are none to read."""
+    try:
+        saved = json.loads((project_dir / "solver_config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    return SimpleNamespace(**(saved if isinstance(saved, dict) else {}))
+
+
 def _inherited_marker_changed(project_dir: pathlib.Path, rec: dict) -> bool:
     """Whether the template marker the project reads from its base (a
     scenario child's parent, a case's base) changed after the study
@@ -356,7 +366,8 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network=None) -> Compare
         return None
     report = rec.get("report") if isinstance(rec.get("report"), dict) else {}
     edited = edited_since(rec, revision=int(meta.get("network_revision") or 0),
-                          network=network)
+                          network=network,
+                          solver_config=_saved_solver_config(project_dir))
     if edited is False and _inherited_marker_changed(project_dir, rec):
         edited = True
     certified = report.get("certified")

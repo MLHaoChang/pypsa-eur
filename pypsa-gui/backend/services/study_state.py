@@ -36,6 +36,7 @@ from services.project_context import (
 )
 from services.adequacy import activity
 from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
+from services.network_read import ctx_read
 from services.pypsa_service import PyPSAService
 
 # The keys under the active project's solver state that hold a long-running
@@ -183,7 +184,7 @@ def _storage_dir(ctx=None):
 
 
 def edited_since(record, *, revision: int | None = None, ctx=None,
-                 network=None) -> bool | None:
+                 network=None, solver_config=None) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
     The record carries the project's `network_revision`, stored by
@@ -225,8 +226,8 @@ def edited_since(record, *, revision: int | None = None, ctx=None,
 
     A record from before an engine rule (``_ENGINE_RULES``, stamped by
     ``private_study.RULE_STAMPS``) reads True when the rule moves its figures
-    on the project's ``network`` (the named one, else ``ctx``'s), and None when
-    there is no network to tell by.
+    on the project's ``network`` (the named one, with its ``solver_config``,
+    else ``ctx``'s), and None when the network cannot tell.
     """
     if not isinstance(record, dict):
         return None
@@ -242,8 +243,8 @@ def edited_since(record, *, revision: int | None = None, ctx=None,
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
-    moved = engine_rules_moved(record, network=network, ctx=ctx,
-                               other_project=other_project)
+    moved = engine_rules_moved(record, network=network, solver_config=solver_config,
+                               ctx=ctx, other_project=other_project)
     if moved is not False:
         return moved
     # The study record itself, not a campaign log entry of the same study
@@ -282,16 +283,27 @@ def _reads_link_capacity(record: dict) -> bool:
     return record.get("study") not in ("investment_case", "decision_study")
 
 
-#: ``(stamp key, stamp, whether a record is subject to the rule, whether the
-#: rule moves a network's figures)``, one row per engine rule that changed what
+def _link_steps_moved(n, solver_config) -> bool | None:
+    """Whether the step rule moves a study's figures on ``n``; None when the
+    study may have built, on its own copy, steps ``n`` does not hold."""
+    from services.solver.assumptions import dispatched_strategy
+
+    if activity.link_steps_move(n):
+        return True
+    strategy = dispatched_strategy(solver_config, sclopf=False)
+    return None if activity.link_steps_unread(n, strategy) else False
+
+
+#: ``(stamp key, stamp, whether a record is subject to the rule, whether the rule
+#: moves the figures: ``(network, solver config)`` to True, False or None)``, one row per engine rule that changed what
 #: a stored study says without an edit.
 _ENGINE_RULES = (
     (activity.CAPACITY_RULE_KEY, activity.CAPACITY_RULE,
-     _reads_link_capacity, activity.link_steps_move),
+     _reads_link_capacity, _link_steps_moved),
 )
 
 
-def engine_rules_moved(record: dict, *, network=None, ctx=None,
+def engine_rules_moved(record: dict, *, network=None, solver_config=None, ctx=None,
                        other_project: bool = False) -> bool | None:
     """Whether an engine rule ``record`` was not computed under moves its
     figures; None when the network cannot be read. ``other_project``: the
@@ -303,11 +315,17 @@ def engine_rules_moved(record: dict, *, network=None, ctx=None,
     if network is None:
         if ctx is None and not other_project:
             ctx = PyPSAService.get_active_context()
-        network = getattr(ctx, "network", None)
-    if network is None:
-        return None
+        if getattr(ctx, "network", None) is None:
+            return None
+        solver_config = (getattr(ctx, "solver_state", None) or {}).get("solver_config")
+
+    def read(n):
+        found = [moves(n, solver_config) for moves in checks]
+        return True if True in found else None if None in found else False
+
     try:
-        return any(moves(network) for moves in checks)
+        # A status read never waits for a write: one running now reads None.
+        return read(network) if network is not None else ctx_read(ctx, read, wait_s=0)
     except Exception:  # noqa: BLE001 - an unreadable network cannot vouch for it
         return None
 

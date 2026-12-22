@@ -30,12 +30,13 @@ C9, for the PR body:
 - `storage_inventory.py:105`: not affected, a StorageUnit.
 - `storage_inventory.py:124`: a split battery's final size. The Monte Carlo reads its power per period beside it and uses it only as the energy ratio's denominator. `site_peak` and `dc_energization_timeline` count only batteries that no solve sizes, which have no steps. `compare/dispatch.py` keeps the final energy in every period: filed in issue 06. `compare/storage_cycling.py` reads the Store's steps.
 - `rbd.py`: #3080 fixes it (C1).
+- `commercial/billing.py:210` and `results/curtailment.py:226`: not affected. The commercial layer refuses size bounds per period on the connection, group and export Links (`lp_bindings.py`, "per-period vintage bounds"), and a connection fee refuses a myopic solve. A myopic solve without that fee still bills the final size: not fixed here.
 
 Templates: all 9 built by their builders; 0 of 32 Links change capacity in any period, none has steps. Unsolved builds, so this shows no shipped steps, not solved verdicts.
 
 Open:
-1. Tests that `routers/compare._saved_study` and `provenance_graph/eh_study` pass the network to `edited_since`: both mutants survive (`network=None`, argument dropped).
-2. C1 after #3080 and C2/C6 with `claude/link-sweep-solved-size` (issue 15, session_01G7qCunnop4gpVGHzgtdard). It expects to merge first and has the public `class_b_rule_moved(record, *, network, ctx, other_project)`; its row joins `_ENGINE_RULES` and its stamp `RULE_STAMPS`. `engine_rules_moved` has the same signature.
+1. Done: Compare and the figure trace have their tests. The spec review then found, and this branch fixes with tests: the harness copied loop and Energy Hub records without the stamp, so no engine loop would have been applied; and an old study whose own copy built steps the project's network does not hold read current (now "cannot tell": `activity.link_steps_unread`).
+2. C1 after #3080 and C2/C6 with `claude/link-sweep-solved-size` (issue 15, #3092). It expects to merge first and has the public `class_b_rule_moved(record, *, network, ctx, other_project)`; its row joins `_ENGINE_RULES` and its stamp `RULE_STAMPS`. `engine_rules_moved` takes the solver settings too. #3092 names a cause for "out of date": this rule needs its own, or the screens say the network was edited.
 3. The affected-test run was stopped part-way, before the last commit: run it again. Then `scripts/coord/mutants.py`, `prepush.sh`, the mp-code-review skill, the PR.
 4. UX (61) session_01G7qCuk1zj5b6rT8ho1bXQR: one new text on the business-case card, "Out of date: how capacity built in steps is counted changed since this report was computed.", and its workbook line.
 

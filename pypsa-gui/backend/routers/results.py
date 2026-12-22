@@ -3750,7 +3750,7 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
     raw = _bc_raw()
     return staleness(stored, inputs_raw=raw,
                      ic_current=(current[0] if current else None, why),
-                     rule_moved=capacity_rule_moved(stored, raw, PyPSAService.get_network()))
+                     rule_moved=capacity_rule_moved(stored, raw, PyPSAService.get_active_context()))
 
 
 @results_router.post("/business_case/abort")

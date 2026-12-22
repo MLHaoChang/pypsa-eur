@@ -670,6 +670,8 @@ def outcome(record, started_at):
 
 
 def _record(ctx):
+    from services.adequacy.private_study import RULE_STAMPS
+
     with ctx.solver_state_lock:
         record = ctx.solver_state.get(STUDY)
         if not isinstance(record, dict):
@@ -685,6 +687,7 @@ def _record(ctx):
                 "network_revision",
                 "goal_sources",
                 "budget_solves",
+                *RULE_STAMPS,
             )
         }
 

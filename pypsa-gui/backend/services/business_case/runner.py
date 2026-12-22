@@ -50,6 +50,7 @@ from services.adequacy import activity
 from services.adequacy.private_study import RULE_STAMPS
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.investment_case_runner import json_digest
+from services.network_read import ctx_read
 
 logger = logging.getLogger(__name__)
 
@@ -316,10 +317,10 @@ def report_body(
 _LINK_CAPACITY = "linked:capacity.Link."
 
 
-def capacity_rule_moved(stored: dict | None, inputs_raw: dict | None, n) -> bool | None:
+def capacity_rule_moved(stored: dict | None, inputs_raw: dict | None, ctx) -> bool | None:
     """Whether ``stored`` priced a Link's capacity before `activity.CAPACITY_RULE`
-    and that Link is built in steps on ``n``, so the report paid for its final
-    size in every period. None when ``n`` cannot be read."""
+    and that Link is built in steps on ``ctx``'s network, so the report paid for its
+    final size in every period. None when the network cannot be read now."""
     if not stored or stored.get(activity.CAPACITY_RULE_KEY) == activity.CAPACITY_RULE:
         return False
     lines = ((inputs_raw or {}).get("inputs") or {}).get("lines") or []
@@ -331,10 +332,10 @@ def capacity_rule_moved(stored: dict | None, inputs_raw: dict | None, n) -> bool
     }
     if not links:
         return False
-    if n is None:
+    if getattr(ctx, "network", None) is None:
         return None
     try:
-        return activity.link_steps_move(n, links)
+        return ctx_read(ctx, lambda n: activity.link_steps_move(n, links), wait_s=0)
     except Exception:  # noqa: BLE001 - an unreadable network cannot vouch for it
         return None
 

@@ -921,7 +921,7 @@ def engine_applied(path, ctx, step, loop):
     from harness import runner
     from services import dirty_state, run_envelope, study_state
     now = dirty_state.revision(ctx)
-    if study_state.edited_since(loop, revision=now) is not False:
+    if study_state.edited_since(loop, revision=now, ctx=ctx) is not False:
         return False
     tool = step["tool"]
     attr, star = _HELD[tool]

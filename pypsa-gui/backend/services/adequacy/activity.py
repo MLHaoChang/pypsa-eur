@@ -290,6 +290,19 @@ def link_steps_move(n, names=None) -> bool:
     return False
 
 
+def link_steps_unread(n, strategy: str | None = None) -> bool:
+    """Whether a study that solves a copy of ``n`` can build Links in steps that
+    ``n`` does not hold: a Link with size bounds per period, or any the solver
+    sizes when ``strategy`` is myopic. `link_steps_move` cannot see those."""
+    if not isinstance(n.snapshots, pd.MultiIndex):
+        return False
+    meta = getattr(n, "meta", None)
+    bounds = meta.get("vintage_bounds") if isinstance(meta, dict) else None
+    if isinstance(bounds, dict) and set(map(str, n.links.index)) & set(bounds.get("Link") or ()):
+        return True
+    return strategy == "myopic" and bool(n.links["p_nom_extendable"].astype(bool).any())
+
+
 def split_power_by_period(n, e, link_ctx: ActivityContext,
                           store_ctx: ActivityContext) -> list[tuple[float, float]]:
     """A split storage's (AS-11) ``(charge, dispatch)`` AC-side MW per block,

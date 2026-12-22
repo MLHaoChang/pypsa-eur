@@ -12,9 +12,12 @@ The records of before the fix come from master (`fixtures/vintaged_links_master.
 from __future__ import annotations
 
 import ast
+import contextlib
 import copy
+import dataclasses
 import json
 import pathlib
+import threading
 import time
 from types import SimpleNamespace
 
@@ -29,6 +32,7 @@ from services.adequacy import portfolio as P
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.private_study import RULE_STAMPS
 from tests.test_compare_eh_study import baseline, eh_base, studied  # noqa: F401
+from services.project_context import WriteEpoch
 from tests.vintaged_link_fixtures import (
     HOURS,
     PERIODS,
@@ -263,7 +267,9 @@ def test_the_portfolio_fingerprint_moves_only_with_link_steps(monkeypatch):
 
 
 def _ctx(n, revision=0):
-    return SimpleNamespace(network=n, storage_dir=None, network_revision=revision)
+    return SimpleNamespace(
+        network=n, storage_dir=None, network_revision=revision, write_epoch=WriteEpoch()
+    )
 
 
 #: A network with Link steps whose frames cannot be read.
@@ -334,6 +340,28 @@ def test_compare_reads_a_saved_study_of_before_the_fix_by_its_own_network(
     studied.ctx.solver_state["eh_study"].update(RULE_STAMPS)
     _save_same_revision(client, studied)
     assert _study(client, "Tool Baseline")["state"] == "current"
+    # The saved solver settings decide too: a myopic study builds in steps.
+    del studied.ctx.solver_state["eh_study"][A.CAPACITY_RULE_KEY]
+    studied.ctx.network = _sized_import_site()
+    _save_same_revision(client, studied)
+    assert _study(client, "Tool Baseline")["state"] == "current"
+    studied.ctx.solver_state["solver_config"] = _myopic(studied.ctx)
+    _save_same_revision(client, studied)
+    assert _study(client, "Tool Baseline")["state"] == "out_of_date"
+
+
+def _sized_import_site():
+    n = import_site(steps=None)
+    n.links["p_nom_extendable"] = True
+    return n
+
+
+def _myopic(ctx):
+    return dataclasses.replace(
+        ctx.solver_state["solver_config"],
+        solve_strategy="myopic",
+        multi_investment_periods=True,
+    )
 
 
 def _save_same_revision(client, studied):
@@ -364,6 +392,136 @@ def test_the_figure_trace_reads_an_old_study_by_the_projects_network(
     record.update(RULE_STAMPS)
     out = explain_study_figure("expected_shortfall")
     assert T._step(out, S.RUN)["state"] == "fresh"
+
+
+def test_the_figure_trace_reads_the_projects_solver_settings(install_network):
+    from services.provenance_graph import eh_study as S
+    from services.provenance_graph.explain import explain_study_figure
+    from services.pypsa_service import PyPSAService
+    from tests import test_provenance_graph_eh_study as T
+
+    install_network(_sized_import_site())
+    ctx = PyPSAService.get_active_context()
+    T._goal(ctx)
+    ctx.solver_state["eh_study"] = T._record(ctx)
+    out = explain_study_figure("expected_shortfall")
+    assert T._step(out, S.RUN)["state"] == "fresh"
+    ctx.solver_state["solver_config"] = _myopic(ctx)
+    out = explain_study_figure("expected_shortfall")
+    assert T._step(out, S.RUN)["state"] == "uncompared"
+
+
+def _bounded(n, *, link="grid_import"):
+    """``n`` with a size limit per period on ``link``, not solved since."""
+    n.meta["vintage_bounds"] = {"Link": {link: {"2030": {"p_nom_max": 10.0}}}}
+    return n
+
+
+def test_an_old_study_that_may_have_built_steps_on_its_copy_cannot_tell(old):
+    """The study solves a copy: the project's own network, not solved since the
+    bounds were set, holds no steps."""
+    assert _edited(old, _bounded(import_site(steps=None))) is None
+    assert _edited(old, _bounded(import_site(steps=None), link="gone")) is False
+    assert _edited(old, _bounded(import_site(steps=None, multi=False))) is False
+    assert _edited(old, _bounded(import_site())) is True
+    stamped = {**old, **RULE_STAMPS}
+    assert _edited(stamped, _bounded(import_site(steps=None))) is False
+
+
+@pytest.mark.parametrize(
+    "strategy, multi, sized, want",
+    [
+        ("myopic", True, True, None),
+        ("myopic", True, False, False),
+        ("myopic", False, True, False),
+        ("full", True, True, False),
+    ],
+)
+def test_a_myopic_study_builds_any_sized_link_in_steps(
+    old, strategy, multi, sized, want
+):
+    cfg = SimpleNamespace(solve_strategy=strategy, multi_investment_periods=multi)
+    n = import_site(steps=None)
+    n.links.loc["grid_import", "p_nom_extendable"] = sized
+    ctx = _ctx(n)
+    ctx.solver_state = {"solver_config": cfg}
+    revision = old["network_revision"]
+    assert study_state.edited_since(old, revision=revision, ctx=ctx) is want
+    assert (
+        study_state.edited_since(old, revision=revision, network=n, solver_config=cfg)
+        is want
+    )
+
+
+def test_a_network_being_written_cannot_tell_and_is_not_waited_for(old):
+    ctx = _ctx(import_site(steps=None))
+    writer = threading.Thread(target=ctx.write_epoch.begin)
+    writer.start()
+    writer.join()
+    begun = time.monotonic()
+    read = study_state.edited_since(old, revision=old["network_revision"], ctx=ctx)
+    assert read is None
+    assert time.monotonic() - begun < 1.0
+
+
+@pytest.mark.parametrize("steps", [STEPS, None])
+def test_the_harness_applies_a_loop_of_today_and_keeps_its_stamp_to_itself(
+    monkeypatch, steps
+):
+    """The step's copy of the loop record carries the stamp to `engine_applied`
+    (without it no engine loop would ever be applied) and drops it before the
+    step keeps the copy."""
+    from harness import continuation, runner
+    from services import assistant_tasks
+
+    ctx = _ctx(import_site(steps=steps), revision=5)
+    ctx.solver_state_lock = threading.Lock()
+    ctx.mutation_lock = threading.Lock()
+    record = {
+        "status": "met",
+        "restore": "base",
+        "started_at": 1.0,
+        "network_revision": 5,
+        **RULE_STAMPS,
+    }
+    ctx.solver_state = {"margin_loop": record}
+    job = {"study": "margin_loop", "started_at": 1.0, "job_id": "j", "revision": 5}
+    step = {
+        "id": "s",
+        "attempt_id": "a",
+        "status": "waiting",
+        "tool": "run_margin_loop",
+        "job": job,
+    }
+    task = {"steps": [step], "run": {"runner": {"lease_owner": "me"}}}
+    monkeypatch.setattr(runner, "_file_lock", lambda path: contextlib.nullcontext())
+    monkeypatch.setattr(runner, "_read", lambda path: task)
+    kept = []
+    monkeypatch.setattr(
+        assistant_tasks, "settle_engine", lambda _p, _t, rec, state: kept.append(rec)
+    )
+
+    def settle():
+        continuation.settle_engine("t", ("t", "s", "a"), instance="me", ctx=ctx)
+        return kept.pop()
+
+    got = settle()
+    assert got["applied"] is True and A.CAPACITY_RULE_KEY not in got
+    # One that ran before the fix, on a network it matters to, is not applied.
+    del record[A.CAPACITY_RULE_KEY]
+    assert settle()["applied"] is (steps is None)
+
+
+def test_a_runs_own_energy_hub_study_of_today_reads_current():
+    from harness import run_eh
+
+    ctx = _ctx(import_site())
+    ctx.solver_state_lock = threading.Lock()
+    record = {"status": "done", "started_at": 1.0, "network_revision": 0}
+    ctx.solver_state = {"eh_study": {**record, **RULE_STAMPS}}
+    assert _edited(run_eh._record(ctx), ctx.network) is False
+    ctx.solver_state = {"eh_study": record}
+    assert _edited(run_eh._record(ctx), ctx.network) is True
 
 
 # ── new records carry the stamp ─────────────────────────────────────────────
@@ -530,16 +688,18 @@ def test_an_old_business_case_report_that_the_rule_does_not_move_stays_current()
             ]
         }
     }
-    assert R.capacity_rule_moved(old, raw, import_site()) is True
-    assert R.capacity_rule_moved(old, raw, import_site(steps=None)) is False
-    assert R.capacity_rule_moved(old, other, import_site()) is False
-    assert R.capacity_rule_moved(old, None, import_site()) is False
+    assert R.capacity_rule_moved(old, raw, _ctx(import_site())) is True
+    assert R.capacity_rule_moved(old, raw, _ctx(import_site(steps=None))) is False
+    assert R.capacity_rule_moved(old, other, _ctx(import_site())) is False
+    assert R.capacity_rule_moved(old, None, _ctx(import_site())) is False
     # No Link priced: nothing to read on a network.
     typed = {"inputs": {"lines": [{"quantity_source": None}]}}
-    assert R.capacity_rule_moved(old, typed, None) is False
-    assert R.capacity_rule_moved({**old, **RULE_STAMPS}, raw, import_site()) is False
-    assert R.capacity_rule_moved(old, raw, None) is None
-    assert R.capacity_rule_moved(old, raw, BROKEN) is None
+    assert R.capacity_rule_moved(old, typed, _ctx(None)) is False
+    assert (
+        R.capacity_rule_moved({**old, **RULE_STAMPS}, raw, _ctx(import_site())) is False
+    )
+    assert R.capacity_rule_moved(old, raw, _ctx(None)) is None
+    assert R.capacity_rule_moved(old, raw, _ctx(BROKEN)) is None
 
 
 @pytest.mark.parametrize("moved, stale", [(False, False), (True, True), (None, None)])
