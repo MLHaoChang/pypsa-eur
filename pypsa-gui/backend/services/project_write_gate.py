@@ -5,7 +5,7 @@ editor or a viewer (`project_acl.project_role`). A viewer may open a project and
 read everything in it; every write is refused with one kind,
 ``project_view_only``.
 
-`require_project_write` is an app-level dependency (``main.app``), so it runs
+`check_project_write` is an app-level dependency (``main.app``), so it runs
 before every handler. It denies by default: every POST/PUT/PATCH/DELETE route
 has a row in `RULES` (`tests/test_viewer_role_gate.py` fails on a route with no
 row and on a row whose route is gone), and a route the table does not know is
@@ -38,11 +38,10 @@ import re
 from dataclasses import dataclass
 from functools import cache
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import HTTPException, Request
 from sqlalchemy.orm import Session as DBSession
 
 from db.models import Project, User
-from db.session import get_db
 from services import project_acl
 
 logger = logging.getLogger(__name__)
@@ -245,8 +244,8 @@ def _active_project(db: DBSession) -> Project | None:
         return None
 
 
-def require_project_write(request: Request, db: DBSession = Depends(get_db)) -> None:
-    """App-level dependency: refuse a viewer's write before the handler runs."""
+def require_project_write(request: Request, db: DBSession) -> None:
+    """Refuse a viewer's write; `check_project_write` runs it before the handler."""
     method = request.method.upper()
     if method not in WRITE_METHODS:
         return
@@ -265,3 +264,14 @@ def require_project_write(request: Request, db: DBSession = Depends(get_db)) -> 
         projects = _path_projects(db, user, str(value)) if value is not None else []
     for project in projects:
         require_writable(db, user, project)
+
+
+def check_project_write(request: Request) -> None:
+    """App-level dependency: `require_project_write` on a session of its own.
+
+    It is closed before the route starts, also when the write is refused.
+    """
+    from db import session as db_session
+
+    with db_session.SessionLocal() as db:
+        require_project_write(request, db)

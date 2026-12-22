@@ -2153,6 +2153,11 @@ def get_log_history():
 
 # ── SSE log stream ────────────────────────────────────────────────────────────
 
+_LOG_POLL_SECONDS = 0.1
+# How long the stream still reads after the run's status has changed.
+_LOG_TAIL_SECONDS = 0.5
+
+
 @router.get("/log_stream")
 async def log_stream(request: Request):
     """
@@ -2162,13 +2167,12 @@ async def log_stream(request: Request):
     ``await request.is_disconnected()`` before pulling from the queue. When
     the client closes the SSE (browser tab close, navigation away, network
     drop past the auto-reconnect window), the generator returns within one
-    queue-poll interval (~0.5 s). Without this check the generator kept
-    running until the worker pushed ``None`` to the queue — on a multi-hour
-    solve that meant one executor thread per disconnected client was stuck
-    in ``q.get(timeout=0.5)`` for the entire remaining duration, blocking
-    the default thread pool and eventually starving other endpoints that
-    use ``run_in_executor`` (e.g. the undo-snapshot middleware's
-    ``asyncio.to_thread(_push_undo_snapshot)`` call).
+    queue-poll interval (``_LOG_POLL_SECONDS``).
+
+    The queue is polled from the event loop, never waited on in a thread: a
+    stream lasts as long as its solve, and the default executor's threads are
+    shared with everything that uses ``run_in_executor`` or
+    ``asyncio.to_thread`` (e.g. the undo-snapshot middleware).
     """
     async def generate():
         q = _state.get("log_queue")
@@ -2192,26 +2196,32 @@ async def log_stream(request: Request):
                 safe = str(line).replace("\n", " ").replace("\r", "")
                 yield f"data: {safe}\n\n"
 
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
+        idle_since = None  # when the queue was first empty with no run going on
 
         while True:
-            # Check disconnect FIRST — cheaper than queuing another
-            # executor call we'd immediately drop. The check is sub-
-            # millisecond on the asyncio side (just inspects the ASGI
-            # message buffer).
+            # Check disconnect FIRST. The check is sub-millisecond on the
+            # asyncio side (just inspects the ASGI message buffer).
             if await request.is_disconnected():
                 # Client gone — don't emit `done` (nobody to receive it).
                 # The worker thread keeps producing lines into the queue;
                 # they age out via BufferedLogQueue's bounded ring.
                 return
             try:
-                msg = await loop.run_in_executor(
-                    None, lambda: q.get(timeout=0.5)
-                )
-            except Exception:
-                if _state["status"] not in ("running",):
+                msg = q.get_nowait()
+            except queue.Empty:
+                # The status can change BEFORE the last lines or the `None`
+                # arrive (the solve queue's abort and error paths, the AC power
+                # flow worker), so keep reading for a while after the change.
+                if _state["status"] == "running":
+                    idle_since = None
+                elif idle_since is None:
+                    idle_since = loop.time()
+                elif loop.time() - idle_since >= _LOG_TAIL_SECONDS:
                     break
+                await asyncio.sleep(_LOG_POLL_SECONDS)
                 continue
+            idle_since = None
 
             if msg is None:
                 # Results-delivery race: `run_simulation` queues this sentinel

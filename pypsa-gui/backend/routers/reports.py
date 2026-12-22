@@ -211,8 +211,11 @@ def get_report_version(report_id: str, version: int,
 
 @router.get("/{name}/reports/{report_id}/figures/{figure_id}")
 def get_report_figure(report_id: str, figure_id: str,
-                      project: AuthorizedProject = ProjectAccessDep) -> FileResponse:
+                      project: AuthorizedProject = ProjectAccessDep,
+                      db: DBSession = Depends(get_db)) -> FileResponse:
     """The figure PNG, inline — the viewer's `<img src>` and nothing else."""
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
     try:
         path = store.figure_path(project.directory, report_id, figure_id)
     except store.ReportStoreError as exc:

@@ -550,6 +550,9 @@ async def job_log_stream(
 
     project_registry.require_user(user)
     _visible_job_or_404(db, user, job_id)
+    # The stream lasts as long as the job and must hold no connection. Nothing
+    # below may use `db`: a closed session takes a new connection when used.
+    db.close()
     parsed = _parse_job_id(job_id)
 
     async def generate():

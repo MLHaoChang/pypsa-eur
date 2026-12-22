@@ -756,7 +756,7 @@ app = FastAPI(
     # its active project so the ~110 routes that name no project resolve
     # per-user instead of through a process global (Step 0b). Then refuses a
     # project viewer's write, after the binding it reads (project-viewer-role 01).
-    dependencies=[Depends(bind_active_project), Depends(project_write_gate.require_project_write)],
+    dependencies=[Depends(bind_active_project), Depends(project_write_gate.check_project_write)],
 )
 
 # The Tariff model's defaults-pack stamp lookup (gridspine-library-eu 05, GK A G5-1):

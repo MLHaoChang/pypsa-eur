@@ -302,7 +302,9 @@ def get_upload_meta_route(
 
 @router.get("/{name}/uploads/{file_id}/blob")
 def get_upload_blob(
-    file_id: str, project: AuthorizedProject = ProjectAccessDep
+    file_id: str,
+    project: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
 ) -> Response:
     """
     Stream the blob. Content-Disposition: inline so a browser previews
@@ -310,6 +312,8 @@ def get_upload_blob(
     UI's download button on agent_export chips sets ?download=1 to
     flip it to attachment.
     """
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
     path = upload_service.get_upload_path(
         project.name, file_id, project_dir=project.directory
     )

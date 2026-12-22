@@ -5939,9 +5939,11 @@ def download_bundle(
     project_registry.require_user(user)
     project = project_registry.resolve_project(db, user, name)
     src = project_registry.project_dir(project)
-    name = project.name
+    name, project_kind = project.name, project.project_kind
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
     return StreamingResponse(
-        io.BytesIO(_project_bundle_bytes(name, src, project_kind=project.project_kind)),
+        io.BytesIO(_project_bundle_bytes(name, src, project_kind=project_kind)),
         media_type="application/zip",
         headers={"Content-Disposition": content_disposition(f"{name}.pypsaproj.zip")},
     )
@@ -5958,16 +5960,20 @@ def download_workbook(
 
     project_registry.require_user(user)
     project = project_registry.resolve_project(db, user, name)
-    data = excel_workbook.export_bytes(project_registry.project_dir(project), project.name)
+    src = project_registry.project_dir(project)
+    name, org_id = project.name, str(project.org_id)
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
+    data = excel_workbook.export_bytes(src, name)
     change_log_service.log(
-        "export", "Project", project.name,
-        f"Downloaded the Excel input workbook of '{project.name}' (as last saved)",
-        org_id=str(project.org_id),
+        "export", "Project", name,
+        f"Downloaded the Excel input workbook of '{name}' (as last saved)",
+        org_id=org_id,
     )
     return StreamingResponse(
         io.BytesIO(data),
         media_type=excel_workbook.MIME,
-        headers={"Content-Disposition": content_disposition(f"{project.name}.xlsx")},
+        headers={"Content-Disposition": content_disposition(f"{name}.xlsx")},
     )
 
 
