@@ -1755,6 +1755,12 @@ def test_long_and_short_interruptions_are_no_more_than_all():
         row(G, index(1, 0.5, 2), index(50, 40, 60, duration=C.LONG))
     with refused("no more than all"):
         row(G, whole, long_, R(short, value=1.1))
+    # A share left after the long ones and one left after the short ones do not add up.
+    share = [
+        index(v, v - 0.01, 0.999, duration=d, **SHARE_OF_CONTRACT)
+        for v, d in ((0.97, C.ANY_LENGTH), (0.98, C.LONG), (0.99, C.SHORT))
+    ]
+    row(G, *share)
     # In another period, or without the whole, nothing is compared.
     row(G, whole, index(50, 40, 60, duration=C.LONG, period="b"))
     row(G, long_, short)
@@ -2341,7 +2347,9 @@ def test_a_check_does_not_pass_beyond_its_limit():
     for status in (C.OPEN, C.NOT_RUN, C.DOES_NOT_APPLY):
         with refused("reason"):
             check(status, detail="")
-        check(status, value=2.0, high_limit=1.0)
+        # Its value may stand on either side: it was not decided on it.
+        for value in (0.5, 2.0):
+            check(status, value=value, high_limit=1.0)
 
 
 def test_a_check_does_not_fail_inside_its_limits():

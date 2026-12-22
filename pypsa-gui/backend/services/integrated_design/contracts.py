@@ -230,8 +230,9 @@ INDEPENDENT, OTHER_CAUSES = "independent_outages", "other_common_causes"
 #: and does not refuse it (VALIDATED-1). Of the last two, ``OTHER_CAUSES`` applies where a common cause is stated.
 NOT_MODELLED = {
     "voltage_dips": "Voltage dips during a fault in the grid or on the site",
-    # A relay or breaker that fails to clear a fault, and a trip without a fault, have library values: ``Sized``.
-    "protection_settings": "Protection that is set wrongly and cuts off more than the faulty part",
+    # A relay or breaker that fails to clear a fault, and a trip without a fault, have library values:
+    # they are counted, ``Sized``, or left out by the run, which refuses the word.
+    "protection_settings": "Wrong protection settings that cut off more than the faulty part",
     "operating_errors": "Operating errors",
     "outside_events": "Events that the failure data do not include, such as a flood or a storm",
     INDEPENDENT: "One cause that takes out several units at the same time: units are taken to fail independently",
