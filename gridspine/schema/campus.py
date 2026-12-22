@@ -51,6 +51,12 @@ TIE_OPEN_TOL_MW = 0.01
 _TRUE = frozenset({"true", "1", "1.0"})
 
 
+def quoted(names) -> str:
+    """The names for a sentence: “a”, “b” and “c”."""
+    words = [f"“{x}”" for x in names]
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
+
+
 def _tie_flag(v) -> bool:
     """One ``tie_open`` cell: True only for a clear true; anything else
     (false, empty, NaN, junk) is closed (fail closed)."""

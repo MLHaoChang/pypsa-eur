@@ -68,6 +68,7 @@ from typing import NamedTuple
 
 import pandas as pd
 
+from gridspine.schema.campus import quoted
 from gridspine.templates.grid_codes import band_for, q_band_at
 
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
@@ -366,7 +367,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     k = short_circuit["ikss_max_ka"].idxmax()
     failing = [f"{r.bus}: {r.detail}" for r in rated.itertuples(index=False) if not _true(r.adequate)]
     detail = "; ".join(failing) or (
-        f"no rating for {sorted(set(unrated['bus']))}" if len(unrated)
+        f"No rating for bus{'es' if unrated['bus'].nunique() > 1 else ''} {quoted(sorted(set(unrated['bus'])))}" if len(unrated)
         else f"every rated bus within its rating (worst bus {short_circuit.at[k, 'bus']}: "
              f"{float(short_circuit.at[k, 'rated_ka']):g} kA, source: "
              f"{short_circuit.at[k, 'rating_source'] if 'rating_source' in short_circuit else 'not recorded'})")
