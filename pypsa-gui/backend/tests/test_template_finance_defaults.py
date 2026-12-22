@@ -480,18 +480,18 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
     case, res = _case("eh_datacenter")
     assert res.reasons == {}
     assert res.metrics["project_post_tax_npv"] == pytest.approx(
-        -17_784_674.57, rel=1e-6
+        -17_493_229.29, rel=1e-6
     )
     # Hand check: the one capex the owner pays is the genset candidate at its
-    # overnight cost (the existing campus is sunk at 0; no contingency; the
-    # first stage's capex is not escalated, `cashflow` C6), written off
+    # overnight cost of 21 317 813 (the existing campus is sunk at 0; no
+    # contingency), paid in 2029, so / 1.02 = 20 899 817 (E5-24), written off
     # straight line over the AfA table's 19 years from the 2030 COD:
-    #   21 317 813 EUR / 19 = 1 121 990.16 EUR a year, 2030-2043 (14 years);
+    #   20 899 817 EUR / 19 = 1 099 990.35 EUR a year, 2030-2043 (14 years);
     #   2044, the last case year, also writes off the 4 years left:
-    #   5 × 1 121 990.16 = 5 609 950.79; Σ = 19 × 1 121 990.16 = 21 317 813.
+    #   5 × 1 099 990.35 = 5 499 951.75; Σ = 19 × 1 099 990.35 = 20 899 817.
     genset = next(a for a in case.assets if a.name == "genset_new")
     assert sum(a.overnight_cost or 0.0 for a in case.assets) == genset.overnight_cost
-    basis = genset.overnight_cost
+    basis = genset.overnight_cost / 1.02
     assert float(res.op.capex.sum()) == pytest.approx(basis, rel=1e-9)
     dep = res.tax.depreciation["kst"]
     cod = res.tl.index(2030)
@@ -504,7 +504,7 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize(
-    "tid,npv", [("eh_h2_hub", -1_837_032.50), ("eh_microgrid", 1_653_691.12)]
+    "tid,npv", [("eh_h2_hub", -887_350.51), ("eh_microgrid", 1_772_039.53)]
 )
 def test_the_single_year_hub_and_island_cases_establish_tax(reset_backend, tid, npv):
     """The hub and the island were pre-tax (no pack): now every section is
