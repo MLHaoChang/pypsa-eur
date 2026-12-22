@@ -434,3 +434,21 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Parallel PRs each regenerated one committed, generated register, and premerge treated every overlap in it as untested code.** One PR was blocked three times, each a ~2 h CI restart.
   - Fix: a generated file whose generator has a `--check` mode gets its own waiver: overlap confined to the generator and its outputs passes when, on the clean trial merge, the `--check` and the generator's tests pass. frontier and brief read the same regex from `waivers.conf` and print it as `soft`.
   - Lives in: `scripts/coord/waivers.conf` (`register_overlap_re`), `premerge.sh` (the register section). The template has no generated register, so it keeps the pattern as this note; copy the live section when a project gains one.
+
+## 22 Dec 2026: coordinator rotation retro
+
+- **Finished sessions rode into every brief.** About 130 "to archive" rows reached `sessions-issues.txt`, so each new builder's "Stay out of" named dead sessions.
+  - Fix: `inputs.sh` leaves "to archive" rows out. Retiring a session also drops its row with `board.py --remove-session`.
+  - Lives in: `scripts/coord/inputs.sh`, coordinator "Tool hygiene".
+- **Rotation passed state as retyped text.** The successor wrote back out a ~5k-token brief, then replayed board edits its predecessor never uploaded.
+  - Fix: the outgoing coordinator uploads the board and the state file as assets on the board artifact, and the successor downloads them.
+  - Lives in: coordinator "Rotation", step 2.
+- **The builder count was a judgement.** "8/8 building" was 3 building and 5 landing, so a free place went unused.
+  - Fix: `board.py --count` splits the Build rows into building, landing (`doing` names an open PR), held and done.
+  - Lives in: `scripts/coord/board.py`, coordinator "Sweep" step 4.
+- **send_message went through a subagent.** 14 one-line sends cost 60k subagent tokens.
+  - Fix: `send_message` runs inline. Only calls that return big JSON go to Haiku.
+  - Lives in: coordinator "Tool hygiene".
+- **Hand-offs named directories.** A directory in `brief.py --files` overlapped every open PR under it, and a package was held.
+  - Fix: the hand-off note gains a `Likely files:` line of paths, and `brief.py` warns on a directory.
+  - Lives in: steward "Finishing a package", `scripts/coord/brief.py`.

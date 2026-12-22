@@ -111,6 +111,7 @@ When the last PR of your work package has merged, `send_message` the coordinator
 - open NOT OKs;
 - what the session is waiting on;
 - follow-ups and file pointers;
+- for a next package, a `Likely files:` line of paths (not directories): the coordinator passes it to `brief.py --files`, and a directory reports every open PR under it as an overlap;
 - the last merged SHA.
 
 A reviewer's hand-off carries the same; a new standing rule goes to the coordinator as its own message, to land in `docs/agents/review-ux.md` or `review-gk.md`. The coordinator opens the next package as a fresh session from that note.

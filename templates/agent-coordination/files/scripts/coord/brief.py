@@ -230,6 +230,12 @@ def main(argv=None):
     }
     Path(f"{args.out}.create").write_text(json.dumps(create) + "\n")
     likely = [f.strip() for f in args.files.split(",") if f.strip()]
+    for f in likely:
+        if f.endswith("/") or Path(f).is_dir():
+            print(
+                f"warning: --files {f} is a directory; it overlaps every open PR under it."
+                " Name the package's likely files (the hand-off note's 'Likely files:' line)"
+            )
     waivers = load_waivers()
     hard = 0
     for path, pr, f in overlaps(prs, likely):
