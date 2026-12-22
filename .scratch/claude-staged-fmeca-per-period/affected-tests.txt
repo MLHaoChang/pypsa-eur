@@ -75,3 +75,7 @@ tests/test_dc21_removed_names.py  PASS  9p 0f  18s
 tests/test_dc72_2d_maintenance_note.py  PASS  11p 0f  14s
 tests/test_dc21_gka64_paths.py  PASS  12p 0f  48s
 tests/test_dc72b_chat_copt_disclosure.py  PASS  12p 0f  21s
+tests/test_dc_curtailment.py  PASS  89p 0f  106s
+tests/test_dc_fuel_cell_candidate.py  PASS  47p 0f  110s
+tests/test_dc_layout_readers.py  PASS  31p 0f  31s
+tests/test_dc_backup.py  PASS  84p 0f  188s
