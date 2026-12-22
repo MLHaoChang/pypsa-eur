@@ -3,7 +3,7 @@
 
 # 21 The review finding still words the feeder bound as a cut-off, and reads a missing bound as 0
 
-Status: needs-triage
+Status: done (#2781)
 Type: bug
 Model: Sonnet. Review: GK A (adequacy engine).
 Size: S

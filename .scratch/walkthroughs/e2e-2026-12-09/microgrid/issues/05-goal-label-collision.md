@@ -1,6 +1,6 @@
 # Reliability bar: '0' and 'Goal' labels collide at the left edge
 
-Status: needs-triage
+Status: done (#2642)
 Severity: polish
 Area: microgrid (e2e walkthrough 2026-12-09)
 
