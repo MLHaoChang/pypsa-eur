@@ -231,6 +231,7 @@ def test_a_stopped_loop_round_is_neither_sampled_nor_an_answer(
     assert says in out["verdict"] and word not in out["verdict"], out["verdict"]
     assert "Raise max_solves" not in out["verdict"], out["verdict"]
     assert "limit in the solver settings" in out["verdict"], out["verdict"]
+    assert out["unsolved"] == "no_result", out
 
 
 # ── every path of the main run ──────────────────────────────────────────────
@@ -945,7 +946,11 @@ def test_a_power_flow_after_a_stopped_mip_keeps_the_limit(
 
 def test_a_search_that_stops_early_does_not_say_its_budget_was_spent():
     """A miss, a tighter value that did not solve, then an infeasible one."""
-    from services.adequacy.coupling import nothing_solved_copy, run_coupling_loop
+    from services.adequacy.coupling import (
+        nothing_solved_copy,
+        run_coupling_loop,
+        unsolved_end,
+    )
 
     seen = iter(
         [("ok", "optimal"), ("warning", "time_limit"), ("warning", "infeasible")]
@@ -976,8 +981,16 @@ def test_a_search_that_stops_early_does_not_say_its_budget_was_spent():
     text = nothing_solved_copy(out["iterations"], 8)
     assert "stopped after 3 of 8 solves" in text and "1 of them did not finish" in text
     assert "hit the time limit" in text and "budget does not help" in text
+    assert unsolved_end(out["iterations"], 8) == "not_decided"
     # With every solve spent, the caller's own words about the budget are right.
     assert nothing_solved_copy(out["iterations"], 3) is None
+    assert unsolved_end(out["iterations"], 3) is None
+
+
+def test_a_search_without_rows_has_no_unsolved_end():
+    from services.adequacy.coupling import nothing_solved_copy, unsolved_end
+
+    assert unsolved_end(None) is None and nothing_solved_copy(None) is None
 
 
 def test_an_infeasible_first_value_is_still_unreachable():

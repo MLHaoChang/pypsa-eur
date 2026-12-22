@@ -150,24 +150,37 @@ def _f(v) -> float | None:
     return out if math.isfinite(out) else None
 
 
-def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
-    """The verdict of a search that ended without an answer because of solves
-    that did not finish: none of them gave a plan, or the search stopped with
-    solves left. None when neither holds. More solves can't help there; the
-    first failure can."""
+def _unfinished(rows) -> list[dict]:
+    return [r for r in rows if r.get("solve_status") not in _OPTIMAL
+            and not _is_infeasible(r.get("solve_status"), r.get("condition"))]
+
+
+def unsolved_end(rows, max_solves: int | None = None) -> str | None:
+    """How a search without an answer ended because of solves that did not
+    finish: "no_result" when none of them gave a plan, "not_decided" when it
+    stopped with solves left. None when neither holds."""
     rows = list(rows or [])
-    failed = [r for r in rows if r.get("solve_status") not in _OPTIMAL
-              and not _is_infeasible(r.get("solve_status"), r.get("condition"))]
-    if not failed:
+    if not _unfinished(rows):
         return None
     if not any(r.get("solve_status") in _OPTIMAL for r in rows):
+        return "no_result"
+    return "not_decided" if max_solves is not None and len(rows) < max_solves else None
+
+
+def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
+    """The verdict of a search that `unsolved_end` names, or None. More solves
+    can't help there; the first failure can."""
+    end = unsolved_end(rows, max_solves)
+    if end is None:
+        return None
+    rows = list(rows)
+    failed = _unfinished(rows)
+    if end == "no_result":
         lead = (f"No solve in this search gave a plan to check ({len(failed)} of "
                 f"{len(rows)} did not finish)")
-    elif max_solves is not None and len(rows) < max_solves:
+    else:
         lead = (f"The search stopped after {len(rows)} of {max_solves} solves without an "
                 f"answer, because {len(failed)} of them did not finish")
-    else:
-        return None
     word = failed[0].get("condition") or failed[0].get("solve_status")
     limit = stop_words(word)
     return (

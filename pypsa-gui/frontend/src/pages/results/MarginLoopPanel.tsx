@@ -350,7 +350,7 @@ export function MarginLoopPanel() {
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status)}
+                  {loopStatusWord(payload.status, payload.unsolved)}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"

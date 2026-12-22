@@ -484,6 +484,13 @@ describe('MarginLoopPanel verdict', () => {
     expect(chip.getAttribute('data-status')).toBe('unreachable')
   })
 
+  it.each([['no_result', 'No result'], ['not_decided', 'Not decided'], [null, 'Budget used up']] as const)(
+    'names how a search without an answer ended: %s', async (unsolved, word) => {
+      vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...UNREACHABLE, status: 'budget_exhausted', unsolved })
+      await openPanel()
+      expect((await screen.findByTestId('margin-loop-status')).textContent).toBe(word)
+    })
+
   // ★ Bite: render `lever_star` with the cap's `‱` suffix, or raw.
   it('badges the certified MARGIN as a percentage', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(MET)

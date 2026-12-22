@@ -489,9 +489,13 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
+/** `budget_exhausted` only: solves that did not finish ended the search (E8-10). */
+export type LoopUnsolved = 'no_result' | 'not_decided' | null
+
 export interface CouplingLoopPayload {
   study: 'coupling_loop'
   status: CouplingLoopStatus
+  unsolved?: LoopUnsolved
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */

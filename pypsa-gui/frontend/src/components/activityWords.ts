@@ -126,9 +126,12 @@ export const activityFamilyWord = (f: string): string => ACTIVITY_FAMILY_WORDS[f
 export const ACTIVITY_MODE_WORDS: Record<string, string> = { foreground: 'Foreground', background: 'Background' }
 export const activityModeWord = (m: string): string => ACTIVITY_MODE_WORDS[m] ?? (spaced(m).charAt(0).toUpperCase() + spaced(m).slice(1))
 
+/** How a loop without an answer ended because of solves that did not finish (`coupling.unsolved_end`). */
+const UNSOLVED_WORDS: Record<string, string> = { no_result: 'No result', not_decided: 'Not decided' }
+
 /** A finished loop's status in plain words for its status chip (UX (20): no engine ids in user text). */
-export const loopStatusWord = (status: string): string =>
-  NATIVE_OUTCOME_WORDS[status] ?? (spaced(status).charAt(0).toUpperCase() + spaced(status).slice(1))
+export const loopStatusWord = (status: string, unsolved?: string | null): string =>
+  (unsolved ? UNSOLVED_WORDS[unsolved] : undefined) ?? NATIVE_OUTCOME_WORDS[status] ?? (spaced(status).charAt(0).toUpperCase() + spaced(status).slice(1))
 
 /** The key under a `not_confident` loop's warn chip (adequacy loops 04): what the colour means, in words. */
 export const NOT_CONFIDENT_KEY =

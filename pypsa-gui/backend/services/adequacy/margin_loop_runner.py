@@ -19,7 +19,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import nothing_solved_copy
+from services.adequacy.coupling import nothing_solved_copy, unsolved_end
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.pypsa_service import PyPSAService
@@ -1044,6 +1044,9 @@ def start_margin_loop(
                 final=final_out,
                 nearest=nearest_out,
                 confident=bool((res or {}).get("confident")),
+                # E8-10: the chip must not say the budget was spent.
+                unsolved=(unsolved_end(rows_out, max_solves)
+                          if status == "budget_exhausted" else None),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.

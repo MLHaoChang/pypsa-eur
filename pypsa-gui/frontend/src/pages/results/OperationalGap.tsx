@@ -159,7 +159,7 @@ export function OperationalGapCard({ payload }: { payload: OperationalGapPayload
       <h3 className="text-h3 font-semibold text-muted">Plan vs operation</h3>
       <p className="text-[11px] text-muted" data-testid="operational-gap-lead">
         Operation{settings} against a full-horizon dispatch on the same sizes
-        {w ? ` · ${w.solved} of ${w.total} windows solved` : ''}
+        {w ? ` · ${w.solved} of ${w.total} windows ${w.stopped ? 'have a plan' : 'solved'}` : ''}
       </p>
       {w?.stopped ? (
         <p className="text-[11px] text-warn" data-testid="operational-gap-stopped">
