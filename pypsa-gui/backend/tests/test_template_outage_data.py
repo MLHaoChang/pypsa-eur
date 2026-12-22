@@ -204,7 +204,9 @@ def test_an_outage_rate_shows_three_figures_and_binds_them_all(tid, item, text):
 
     meta = T.template_meta(tid)
     row = _rows(tid)[item]
-    [flow] = [i for i in flow_service._assumed_items(meta) if i["code"] == f"assumed_{item}"]
+    [flow] = [
+        i for i in flow_service._assumed_items(meta) if i["code"] == f"assumed_{item}"
+    ]
     assert f"{row['label']}: {text} (assumed)" in flow["message"]
     # The acknowledgement is bound to the full value, not to the text.
     assert flow["_value"] == str(row["value"])

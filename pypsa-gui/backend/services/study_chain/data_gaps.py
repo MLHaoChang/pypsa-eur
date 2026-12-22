@@ -166,7 +166,11 @@ def _shown(value: Any, unit: Any = None) -> str:
 def outage_rate_text(value: Any) -> str | None:
     """A forced-outage rate as a ledger row shows it: 3 significant figures, since it comes from a
     survey average at best (OUTAGE-DATA-1). None when the value is not a finite number."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
         return None
     return _plain_4sf(float(value), 3)
 
@@ -196,7 +200,11 @@ def _ledger_rows(ledger: Iterable[Any] | None, links: frozenset[str]) -> list[di
                 "stage": "inputs",
                 "label": _sentence(str(r.get("label") or r.get("item") or "")),
                 "shown": _shown(
-                    (r.get("field") == "outage_rate_value" and outage_rate_text(r.get("value"))) or r.get("value"),
+                    (
+                        r.get("field") == "outage_rate_value"
+                        and outage_rate_text(r.get("value"))
+                    )
+                    or r.get("value"),
                     r.get("unit"),
                 ),
                 "provenance": r.get("source") if prov != _GAP else prov,
