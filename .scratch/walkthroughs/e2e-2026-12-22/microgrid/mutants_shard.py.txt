@@ -1,0 +1,6 @@
+import sys, importlib.util
+wt, i, k = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+sp = importlib.util.spec_from_file_location("mutants", f"{wt}/scripts/coord/mutants.py"); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+real = m.mutants
+m.mutants = lambda s, l: list(real(s, l))[i::k]
+sys.exit(m.main(sys.argv[4:]))

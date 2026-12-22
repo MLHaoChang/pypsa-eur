@@ -1418,7 +1418,25 @@ def _stale(project, d: Path) -> bool:
         *_background_pins(project, d),
         *_contingency_pins(project, d),
         _layout_pin(project, d),
+        *_running_rule_pins(d / "run"),
     ])
+
+
+def _running_rule_pins(run: Path) -> list[Pin]:
+    """The rule for which gensets count in the island checks, against the one
+    applied now: a pin for each summary the run wrote, stale when it was made
+    under another rule, or names none, or cannot be read."""
+    from gridspine.static.frequency import RUNNING_RULE
+
+    pins = []
+    for name in (cs.FREQ_SUMMARY_JSON, cs.ISLAND_STATIC_SUMMARY_JSON):
+        if (run / name).is_file():
+            try:
+                stored = json.loads((run / name).read_text()).get("running_rule")
+            except (OSError, ValueError, AttributeError):
+                stored = None
+            pins.append(Pin(name, stored, lambda: RUNNING_RULE))
+    return pins
 
 
 def _layout_record(path: Path) -> str:
@@ -2577,7 +2595,7 @@ def _island_hours_files() -> tuple:
     GFM settings recommended from them (GFM-b), so a rerun reads none stale."""
     return (*cs.ISLAND_STATIC_CSV.values(), cs.ISLAND_STATIC_SUMMARY_JSON,
             cs.FREQ_E1_HOURLY_CSV, cs.FREQ_EVENTS_CSV, cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV,
-            cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
+            cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_WHOLE_GENSET_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
             cs.WORKERS_JSON, cs.GFM_SETTINGS_JSON)
 
 

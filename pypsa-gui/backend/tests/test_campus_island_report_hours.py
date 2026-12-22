@@ -66,7 +66,8 @@ def _static(run, flow_rows=(), relay_rows=(), summary=None):
 
 _FREQ = ((cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS), (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
          (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
-         (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS))
+         (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS),
+         (cs.FREQ_WHOLE_GENSET_CSV, F.EVENT_COLUMNS))
 
 
 def _freq(run, e1_rows=(), event_rows=(), summary=None):
@@ -150,10 +151,10 @@ def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(saved
     shown = _tables(report)[table]
     assert shown["columns"] == list(columns) and not any("columns differ" in m for m in report["missing"])
     assert shown["rows"][0][list(columns).index("trip_s")] is None
-    assert f"{fname} written before the trip floor: re-run for trip times" in report["missing"]
+    assert f"{fname} was written by an earlier version: re-run for trip times" in report["missing"]
     # a current file carries no such note, and any other difference is still off the contract
     _freq(run)
-    assert not any("trip floor" in m for m in island_report(saved)["missing"])
+    assert not any("earlier version" in m for m in island_report(saved)["missing"])
     _write(run, fname, old[:-1], [])
     assert f"{fname} (columns differ from the contract)" in island_report(saved)["missing"]
 
@@ -419,3 +420,54 @@ def test_a_losses_file_mixing_read_and_unread_texts_shows_the_sentences_and_the_
 def test_only_an_empty_basis_cell_counts_as_no_basis(saved, cells, line):
     """LG-05 (GK A W1): only an empty cell is no basis; any other value is shown."""
     assert _losses_basis(saved, cells) == line
+
+
+# ── only the gensets that run (OFFGRID-DIESEL-1, UNIT-TRIP-1) ───────────────
+
+
+def _item(saved, key):
+    return dict(map(tuple, _tables(island_report(saved))["freq_summary"]["rows"]))[key]
+
+
+def test_the_summary_says_which_gensets_count_what_fails_and_what_would_help(saved):
+    note = "no reference: no grid-forming converter or genset can form the island"
+    _freq(_run_dir(saved), summary={
+        "running_rule": F.RUNNING_RULE,
+        "not_viable_hours": [[2030, 5, note], [2030, 6, "the outer loops did not settle"], [2030, 7, None]],
+        "keep_running": [[2030, 5, "GEN1", 2, 1.5, F.KEEP_HELPS], [2030, 6, "GEN2", 1, 0.75, F.KEEP_HELPS],
+                         [2030, 7, "GEN3", None, 3.0, F.KEEP_HELPS], [2030, 8, None, None, None, F.KEEP_NONE]]})
+    assert _item(saved, "running_rule").startswith("with the tie open, only the units of a genset that run in the hour")
+    assert _item(saved, "not_viable_hours") == (
+        "hour 5 of 2030: the island load flow does not hold (no battery converter or genset can form the island); "
+        "hour 6 of 2030: the island load flow gave no result (the calculation did not settle); "
+        "hour 7 of 2030: the island load flow does not hold (no reason given)")
+    assert _item(saved, "keep_running") == (
+        f"hour 5 of 2030: GEN1 with 2 units at 1.5 MW {F.KEEP_HELPS}; "
+        f"hour 6 of 2030: GEN2 with 1 unit at 0.75 MW {F.KEEP_HELPS}; "
+        f"hour 7 of 2030: GEN3 at 3 MW {F.KEEP_HELPS}; hour 8 of 2030: {F.KEEP_NONE}")
+
+
+def test_a_summary_of_an_earlier_rule_says_so(saved):
+    _freq(_run_dir(saved), summary={"running_rule": "older"})
+    assert _item(saved, "running_rule") == "an earlier rule: run the campus study again"
+
+
+def test_the_loss_of_a_whole_genset_is_shown_and_in_an_older_run_not_calculated(saved):
+    run = _run_dir(saved)
+    _freq(run)
+    assert "freq_whole_genset" in _tables(island_report(saved))
+    (run / cs.FREQ_WHOLE_GENSET_CSV).unlink()
+    report = island_report(saved)
+    assert "freq_whole_genset" not in _tables(report)
+    assert "the loss of a whole genset at once was not calculated in this run: re-run the campus study" in report["missing"]
+
+
+def test_a_run_before_the_unit_trip_names_what_it_lacks(saved):
+    run = _run_dir(saved)
+    _freq(run)
+    old = [c for c in F.EVENT_COLUMNS if c not in ("trips", "pickup_complete")]
+    _write(run, cs.FREQ_EVENTS_CSV, old, [_row(old, period=0, hour=3, event="E3", ok=True)])
+    report = island_report(saved)
+    assert (f"{cs.FREQ_EVENTS_CSV} was written by an earlier version: re-run for how much of a genset the unit trip takes "
+            "out, whether the start from a dead bus settled after its last block") in report["missing"]
+    assert len(_tables(report)["freq_events"]["rows"]) == 1

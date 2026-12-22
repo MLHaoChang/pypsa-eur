@@ -179,6 +179,12 @@ def _judge(project, proposed, new):
 def _cuts_to_apply(project, applied) -> list[dict]:
     """The new cuts of the last campus run; refused with none (422), naming
     what fails all the same."""
+    from services import campus_island_verdict
+    from services.campus_electrical_service import campus_dir
+
+    if campus_island_verdict.old_rule(campus_dir(project) / "run"):
+        raise HTTPException(status_code=422, detail=(
+            f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study again."))
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)
     if not new:

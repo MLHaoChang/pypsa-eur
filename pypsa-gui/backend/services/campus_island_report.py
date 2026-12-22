@@ -56,6 +56,7 @@ _FREQ_TITLES = {
     "bridge": "Bridge energy of the UPS and grid-forming units",
     "planned": "Planned islanding",
     "ups": "UPS ride-through",
+    "whole_genset": "Loss of a whole genset at once (shown beside the unit trip; it decides nothing)",
 }
 
 
@@ -69,7 +70,7 @@ TABLE_IDS = (
     "static_flow_branch", "static_sc", "static_relays", "static_relays_imax",
     "static_unbalanced", "static_earth", "static_earth_relays",
     "freq_summary", "freq_e1_hourly", "freq_events", "freq_losses",
-    "freq_bridge", "freq_planned", "freq_ups",
+    "freq_bridge", "freq_planned", "freq_ups", "freq_whole_genset",
 )
 
 
@@ -180,6 +181,39 @@ def _hours_text(entries) -> str:
     return "; ".join(" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries)
 
 
+def _rule_text(rule) -> str:
+    from gridspine.static.frequency import RUNNING_RULE
+
+    if rule != RUNNING_RULE:
+        return "an earlier rule: run the campus study again"
+    return ("with the tie open, only the units of a genset that run in the hour count in the load step, unit trip and "
+            "PV loss; with the tie closed, every built unit counts")
+
+
+def _not_viable_text(entries) -> str:
+    from services.campus_island_verdict import flow_words
+
+    said = []
+    for period, hour, note in entries:
+        how, why = flow_words(note)
+        said.append(f"hour {hour} of {period}: the island load flow {how} ({why})")
+    return "; ".join(said) or "none"
+
+
+def _keep_text(entries) -> str:
+    """``[period, hour, genset, units, MW, note]``: what would help at each failing hour with the tie open."""
+    said = []
+    for period, hour, genset, units, mw, note in entries:
+        size = "" if units is None else f" with {units} unit{'' if units == 1 else 's'}"
+        what = note if genset is None else f"{genset}{size} at {mw:g} MW {note}"
+        said.append(f"hour {hour} of {period}: {what}")
+    return "; ".join(said) or "none"
+
+
+#: The values of the frequency summary that need a sentence; every other list of hours reads as text.
+_SUMMARY_TEXT = {"running_rule": _rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text}
+
+
 def _summary_table(tid, title, summary, keys, group) -> dict:
     """A driver summary as ``(item, value)`` rows: its hour lists as text, its
     other values as they are, then one ``ledger`` row per ledger line."""
@@ -188,7 +222,9 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         if key in ("label", "ledger", "models") or key not in summary:
             continue
         value = summary[key]
-        if isinstance(value, list) and all(isinstance(e, list) for e in value):
+        if group == "frequency" and key in _SUMMARY_TEXT:
+            value = _SUMMARY_TEXT[key](value)
+        elif isinstance(value, list) and all(isinstance(e, list) for e in value):
             value = _hours_text(value)
         elif isinstance(value, list):
             value = ", ".join(str(v) for v in value)
@@ -197,9 +233,13 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
     return _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
 
 
-#: Columns a later contract added (``trip_s``: the frequency check's trip
-#: floor). A run written before them reads them as empty, not as off the contract.
-_LATER_COLUMNS = frozenset({"trip_s"})
+#: Columns a later contract added, and what a run written before them lacks.
+#: Such a run reads them as empty, not as off the contract.
+_LATER_COLUMNS = {
+    "trip_s": "trip times",
+    "trips": "how much of a genset the unit trip takes out",
+    "pickup_complete": "whether the start from a dead bus settled after its last block",
+}
 
 
 def _read(path, columns, missing, notes=None, note_column=None):
@@ -220,11 +260,12 @@ def _read(path, columns, missing, notes=None, note_column=None):
             notes[note_column] = text
     have, want = list(df.columns), list(columns)
     if have != want:
-        if have != [c for c in want if c not in _LATER_COLUMNS]:
+        if have != [c for c in want if c in have or c not in _LATER_COLUMNS]:
             missing.append(f"{path.name} (columns differ from the contract)")
             return None
-        # empty is not "no trip": the run predates the floor
-        missing.append(f"{path.name} written before the trip floor: re-run for trip times")
+        # empty is not "no trip": the run predates the column
+        lacks = ", ".join(_LATER_COLUMNS[c] for c in want if c in _LATER_COLUMNS and c not in have)
+        missing.append(f"{path.name} was written by an earlier version: re-run for {lacks}")
     df = df.reindex(columns=want)
     return df.astype(object).where(pd.notna(df), None)
 
@@ -286,6 +327,9 @@ def _static_tables(run_dir, missing) -> list:
     return tables
 
 
+#: An older run has no such table: never read as "the site holds it".
+WHOLE_GENSET_MISSING = "the loss of a whole genset at once was not calculated in this run: re-run the campus study"
+
 #: The every-hour E1 table shows at most this many failing rows (grid-to-process 10).
 E1_ROWS_SHOWN = 200
 
@@ -308,9 +352,10 @@ def _freq_tables(run_dir, missing) -> list:
                              "frequency")]
     for fname, columns in ((cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS), (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
                            (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
-                           (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS)):
+                           (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS),
+                           (cs.FREQ_WHOLE_GENSET_CSV, F.EVENT_COLUMNS)):
         if not (run_dir / fname).is_file():
-            missing.append(fname)
+            missing.append(WHOLE_GENSET_MISSING if fname == cs.FREQ_WHOLE_GENSET_CSV else fname)
             continue
         notes = {}   # LG-05 (GK A R3): the losses come from a load flow, which names its cable R basis
         df = _read(run_dir / fname, columns, missing, notes,

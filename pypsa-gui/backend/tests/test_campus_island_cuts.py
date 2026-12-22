@@ -46,7 +46,7 @@ def _row(kind="inertia", required=25.0, current=12.5, hour=0, period=2030, scena
 
 def _event(event="E1", hour=0, period=2030, scenario="seamless", ok=False, i_max_pu=None):
     return {"period": period, "hour": hour, "scenario": scenario, "event": event, "ok": ok, "i_max_pu": i_max_pu,
-            "block": 1 if event == "E4" else None}
+            "block": 1 if event == "E4" else None, "pickup_complete": True if event == "E4" else None}
 
 
 def _propose(project, rows, events=None, bridge=(), planned=(), sweep=(), losses=(), tie_open=(), crossing=(),  # noqa: F811
@@ -89,7 +89,8 @@ def _propose(project, rows, events=None, bridge=(), planned=(), sweep=(), losses
                                  (ISLAND_HOURLY_CSV, steps, ISLAND_HOURLY_COLUMNS),
                                  (D.PCC_CSV, pcc, ("period", "hour", "tie_open"))):
         pd.DataFrame(table, columns=list(columns)).to_csv(run / name, index=False)
-    (run / D.FREQ_SUMMARY_JSON).write_text(json.dumps({"scenarios": sorted(scenarios), "island_hours": hours}))
+    (run / D.FREQ_SUMMARY_JSON).write_text(json.dumps({
+        "scenarios": sorted(scenarios), "island_hours": hours, "running_rule": F.RUNNING_RULE}))
     (run / D.CAMPUS_YAML).write_text(json.dumps({"campus": {"island": {      # JSON is YAML
         "pickup_blocks": {"value": list(blocks), "source": "template"}}}}))
 
@@ -349,6 +350,41 @@ def test_a_ups_of_unknown_energy_is_not_judged_in_the_stored_energy_check(saved)
     assert row.ok is False
     left = "Stored energy of “UPS1” not judged at hour 5 of 2030 because the energy stored in it is not known"
     assert _after(saved, bridge=[{"hour": 5, "ok": False, "e_mwh": None}]) == (f"everything judged passes. {left}",) * 2
+
+
+def test_a_last_block_that_never_settles_fails_without_a_ups(saved):
+    events = [{**e, "pickup_complete": False} for e in _blocks([True, True])]
+    assert _after(saved, events=events, blocks=(5.0, 5.0)) == (
+        "fails in 1 hour. No cut can fix: start from a dead bus (E4) did not settle after its last block at hour 5 of "
+        "2030", NO_CUT_FIXES)
+
+
+# ── a run made under an earlier rule ────────────────────────────────────────
+
+
+def _under_an_earlier_rule(project):
+    path = ce.campus_dir(project) / "run" / D.FREQ_SUMMARY_JSON
+    path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "running_rule"}))
+
+
+def test_a_run_of_an_earlier_rule_is_never_a_pass(saved):
+    _propose(saved, [_row()])
+    script = After(saved)
+    real = script.rerun
+    script.rerun = lambda project: (real(project), _under_an_earlier_rule(project)) and None
+    out = _loop(saved, script)
+    why = "his campus run was judged under an earlier rule for which gensets count"
+    assert (out["trials"][0]["verdict"], out["stopped"]) == (f"not judged. T{why}", f"t{why}")
+
+
+def test_the_cuts_of_an_earlier_rule_are_not_applied(saved):
+    _propose(saved, [_row()])
+    _under_an_earlier_rule(saved)
+    with pytest.raises(HTTPException) as exc:
+        cic._cuts_to_apply(saved, [])
+    assert exc.value.status_code == 422 and exc.value.detail == (
+        "The proposed cuts are out of date: this campus run was judged under an earlier rule for which gensets count. "
+        "Run the campus study again.")
 
 
 # ── a battery's bridge that the run ends before ─────────────────────────────

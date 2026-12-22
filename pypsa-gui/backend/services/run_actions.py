@@ -2137,6 +2137,13 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
+    from gridspine.static.frequency import RUNNING_RULE
+
+    if isinstance(summary, dict) and summary.get("running_rule") != RUNNING_RULE:
+        return {
+            "state": "old_rule",
+            "reason": "the campus run judged the frequency under an earlier rule for which gensets count",
+        }
     try:
         hours = sorted(
             {(int(p), int(h)) for key in MG_FREQUENCY_LISTS for p, h in summary[key]}

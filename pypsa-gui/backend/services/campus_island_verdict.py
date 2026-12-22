@@ -13,7 +13,8 @@ sensitivity: named, never a failure.
 
 E4 writes a row for each pickup block it reached and stops at one that does
 not settle, so its rows are counted against the blocks of the run's campus
-file. Not seen here: a last block that never settles on a site without a UPS.
+file; ``pickup_complete`` says whether the last one settled. A run made under
+another rule for which gensets count (``RUNNING_RULE``) is not judged.
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ NEXT_STEP = (
 )
 NO_CUT_FIXES = f"no cut can fix what still fails. {NEXT_STEP}"
 NO_FREQUENCY_CHECK = "this campus run has no frequency check"
+OLD_RULE = "this campus run was judged under an earlier rule for which gensets count"
 #: gridspine's notes on an island load flow that does not hold
 #: (``island_flow``), by the full note, in the user's words. The two that
 #: name what breaks a limit (voltage, overload) are shown as they are.
@@ -216,12 +218,18 @@ def _pickup_blocks(run, gaps) -> int | None:
 
 
 def _stopped_early(events, blocks) -> dict:
-    """``{hour: words}`` where E4 did not reach its last block."""
+    """``{hour: words}`` where E4 did not reach its last block, or never settled after it."""
+    from gridspine.static.frequency import failed
+
     reached: dict = {}
+    unsettled = set()
     for row in events:
         if row["event"] == "E4":
             reached.setdefault(_hour(row), set()).add(row["block"])
-    return {
+            if failed(row["pickup_complete"]):
+                unsettled.add(_hour(row))
+    words = {hour: f"{EVENT_WORDS['E4']} did not settle after its last block" for hour in unsettled}
+    return words | {
         hour: f"{EVENT_WORDS['E4']} stopped after block {len(done)} of {blocks}"
         for hour, done in reached.items()
         if len(done) < blocks
@@ -262,6 +270,27 @@ def _not_covered(scenarios, island_hours, events, sweep, planned, steps) -> list
     return gaps
 
 
+def flow_words(note) -> tuple[str, str]:
+    """What an island load flow did, and why, from gridspine's note on it."""
+    if note in FLOW_NO_RESULT:
+        return "gave no result", FLOW_NO_RESULT[note]
+    named = isinstance(note, str) and note not in ("", "nan", "None")
+    return "does not hold", FLOW_REASONS.get(note, note) if named else "no reason given"
+
+
+def old_rule(run) -> bool:
+    """Whether the run's frequency check was made under another rule for which
+    gensets count; a summary that is missing or cannot be read says nothing."""
+    from gridspine.drivers.campus_study import FREQ_SUMMARY_JSON
+    from gridspine.static.frequency import RUNNING_RULE
+
+    try:
+        summary = json.loads((run / FREQ_SUMMARY_JSON).read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(summary, dict) and summary.get("running_rule") != RUNNING_RULE
+
+
 def judge(run, proposed=(), new=()) -> Judgement:
     """The run in ``run`` judged. ``proposed`` are its cuts and ``new`` those
     still to apply: a failing event is one a cut can fix only while its hour
@@ -282,6 +311,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
     )
     if not any((run / name).is_file() for name in check):
         return Judgement(set(), [], [NO_FREQUENCY_CHECK], [], [], 0, [])
+    if old_rule(run):
+        return Judgement(set(), [], [OLD_RULE], [], [], 0, [])
     try:
         summary = json.loads((run / cs.FREQ_SUMMARY_JSON).read_text())
         scenarios = set(summary["scenarios"])
@@ -443,12 +474,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
         )
         for row in no_flow:
             hour, note = _hour(row), row["i4_reason"]
-            if note in FLOW_NO_RESULT:
-                how, why, under = "gave no result", FLOW_NO_RESULT[note], no_result
-            else:
-                how, why, under = "does not hold", FLOW_REASONS.get(note, note), no_cut
-                if note != note:
-                    why = "no reason given"
+            how, why = flow_words(note)
+            under = no_result if note in FLOW_NO_RESULT else no_cut
             if hour in open_hours:
                 words = f"the island load flow with the tie open {how} ({why})"
                 read(hour, False, words, under=under)
