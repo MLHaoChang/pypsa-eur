@@ -1,6 +1,8 @@
 """The LCOE divides what the investment adds by the electricity it adds (E5-02, BC-LCOE-1)."""
 
+import copy
 import dataclasses
+from datetime import date
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,6 +10,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from models.finance import ESCALATION_CLASSES
 from services.adequacy.slack import INVOLUNTARY_SLACK_CARRIER
 from services.finance.added_energy import (
     FUEL_MIXED,
@@ -28,6 +31,7 @@ from services.results.finance_case import (
     _unknown_output,
 )
 from services.study_chain.lifecycle_cost import from_finance_result
+from tests.test_finance_counterfactual_purchase import H2_OWNED
 from tests.test_finance_engine import LAYER, _case
 
 D = 1.09 ** np.arange(11)  # the close, then ten operating years, at the cost of equity
@@ -492,7 +496,9 @@ def test_equipment_that_only_stores_electricity_makes_no_other_product(
     monkeypatch.setattr(F._lp, "site_generating_links", lambda *a: [])
     plant.add("Bus", ["h2", "h2_lp"], carrier="H2")
     plant.add("Link", "electrolyser", bus0="el", bus1="h2_lp")
-    plant.add("Link", "compressor", bus0="h2_lp", bus1="h2", bus2="el", efficiency2=-0.05)
+    plant.add(
+        "Link", "compressor", bus0="h2_lp", bus1="h2", bus2="el", efficiency2=-0.05
+    )
     plant.add("Store", "tank", bus="h2", e_nom=10.0, e_cyclic=True)
     chain = {("Link", "electrolyser"), ("Link", "compressor"), ("Store", "tank")}
     assert _other_output(plant, PARSED, chain) == chain  # it goes nowhere yet
@@ -513,7 +519,9 @@ def test_equipment_that_only_stores_electricity_makes_no_other_product(
         plant.generators.loc["sale", col] = value
         assert _other_output(plant, PARSED, chain) == chain
         plant.generators.loc["sale", col] = back
-    plant.generators_t["p_min_pu"] = pd.DataFrame({"sale": [0.0, -1.0]}, index=plant.snapshots)
+    plant.generators_t["p_min_pu"] = pd.DataFrame(
+        {"sale": [0.0, -1.0]}, index=plant.snapshots
+    )
     assert _other_output(plant, PARSED, chain) == chain
     plant.generators_t["p_min_pu"] = pd.DataFrame(index=plant.snapshots)
     # A store that ends fuller than it began keeps product; a cyclic one cannot.
@@ -532,7 +540,10 @@ def test_a_two_way_link_returns_the_product_as_electricity(plant, monkeypatch):
     plant.add("Bus", "h2", carrier="H2")
     plant.add("Link", "reversible", bus0="el", bus1="h2", p_min_pu=-1.0)
     plant.add("Store", "tank", bus="h2", e_cyclic=True)
-    assert _other_output(plant, PARSED, {("Link", "reversible"), ("Store", "tank")}) == set()
+    assert (
+        _other_output(plant, PARSED, {("Link", "reversible"), ("Store", "tank")})
+        == set()
+    )
 
 
 def test_product_equipment_is_what_the_case_buys_or_runs_more():
@@ -597,35 +608,150 @@ def test_the_share_of_a_units_capacity_that_is_new(plant):
 
 
 @pytest.mark.live_solve
-def test_a_built_case_carries_the_comparison_sites_electricity(reset_backend):
-    """The wiring, on a site solved twice: 5 MW PV grown to 8 MW, and a new electrolyser."""
+def test_a_built_case_hands_every_fact_to_the_engine(reset_backend, monkeypatch):
+    """The wiring, on a site solved twice for one week in quarter hours: PV grown from 5 to 8 MW, an
+    old gas engine, bought ammonia, and a new electrolyser where the site bought its hydrogen."""
+    import services.finance.added_energy as A
     from services.results import baseline as B
-    from tests.test_finance_baseline import _baseline_case, _site
-    from tests.test_value_flow_reconciliation import _solve
+    from services.results.finance_case import baseline_plan
+    from tests.test_finance_baseline import _existing
+    from tests.test_finance_case_adapter import _case as built_case
+    from tests.test_finance_case_adapter import _lines
+    from tests.test_finance_counterfactual_purchase import (
+        PURCHASE,
+        _fin_h2,
+        _h2_site,
+        _solved,
+    )
 
     B.clear_cache()
-    n, com = _site()
-    site_bus = n.generators.at["pv", "bus"]
+    n = _h2_site(multi=False)
     n.generators.loc[
-        "pv", ["p_nom_extendable", "p_nom_min", "p_nom_max", "overnight_cost"]
-    ] = [True, 8.0, 8.0, 500_000.0]
-    n.add("Bus", "h2", carrier="H2")
-    n.add("Load", "h2_demand", bus="h2", p_set=0.1)
-    n.add("Generator", "h2_bought", bus="h2", p_nom=1.0, marginal_cost=500.0)
-    n.add("Link", "electrolyser", bus0=site_bus, bus1="h2", p_nom=1.0, efficiency=0.7, build_year=2030)
-    n.links.loc["electrolyser", ["overnight_cost", "discount_rate"]] = [1e6, 0.07]
-    com["value_flows"]["asset_owners"].append(
-        {"asset_id": "electrolyser", "component": "Link", "owner": "site"}
-    )
-    n, cfg = _solve(n, com)
-    case, base = _baseline_case(n, cfg)
-    w = n.snapshot_weightings.objective * 8760 / 168  # the solved week, as a year
-    here = float((w * n.generators_t.p["pv"]).sum())
-    there = float((w * base.network.generators_t.p["pv"]).sum())
-    assert 0.0 < there < here
-    assert [t.electricity_mwh["pv"] for t in case.templates] == [pytest.approx(here)]
-    assert [t.electricity_mwh["pv"] for t in case.counterfactual] == [
-        pytest.approx(there)
+        "pv",
+        ["p_nom", "p_nom_extendable", "p_nom_min", "p_nom_max", "overnight_cost"],
+    ] = [5.0, True, 8.0, 8.0, 500_000.0]
+    n.generators.loc["pv", "discount_rate"] = 0.07
+    _existing(n, "bess", comp="StorageUnit")
+    n.links.loc["electrolyser", ["overnight_cost", "lifetime", "discount_rate"]] = [
+        1e6,
+        20.0,
+        0.07,
     ]
-    assert case.new_capacity_share["pv"] == pytest.approx(3.0 / 8.0)
+    n.links.loc["electrolyser", "marginal_cost"] = 1.0
+    n.add("Bus", ["gas", "nh3"], carrier=["gas", "NH3"])
+    n.add("Generator", "gas_supply", bus="gas", p_nom=99.0, marginal_cost=1.0)
+    n.add(
+        "Link",
+        "engine",
+        bus0="gas",
+        bus1="site",
+        p_nom=2.0,
+        efficiency=0.5,
+        build_year=2030,
+    )
+    n.links.loc["engine", ["overnight_cost", "discount_rate"]] = [0.0, 0.07]
+    n.add("Load", "nh3_load", bus="nh3", p_set=0.1)
+    n.add("Generator", "nh3_bought", bus="nh3", p_nom=1.0, marginal_cost=500.0)
+    n.generators.loc["nh3_bought", "process_role"] = "buy_in"
+    vf = copy.deepcopy(H2_OWNED)
+    vf["asset_owners"].append(
+        {"asset_id": "engine", "component": "Link", "owner": "site"}
+    )
+    state = {}
+    n, cfg = _solved(
+        multi=False,
+        network=n,
+        solve_kw={"voll": 5000.0, "state": state},
+        reference_purchases=[PURCHASE],
+        value_flows=vf,
+    )
+    base = B.solve_baseline(n, cfg, baseline_plan(n, cfg))
+    case = built_case(
+        n,
+        cfg,
+        _fin_h2(
+            escalation=dict.fromkeys(ESCALATION_CLASSES, 0.0),
+            degradation_by_asset={"pv": 0.0},
+        ),
+        baseline=base,
+        lost_load=state.get("last_lost_load"),
+    )
+    (own,), (site,) = case.templates, case.counterfactual
+
+    # The solved week, in quarter hours, as a year.
+    w = n.snapshot_weightings.objective * 8760.0 / 168.0
+    pv = float((w * n.generators_t.p["pv"]).sum())
+    pv_site = float((w * base.network.generators_t.p["pv"]).sum())
+    assert 0.0 < pv_site < pv
+    engine = (
+        2.0 * 0.5 * 8760.0
+    )  # its gas is cheap: it runs in every hour, on both sites
+    assert own.electricity_mwh == pytest.approx({"pv": pv, "engine": engine})
+    assert site.electricity_mwh == pytest.approx({"pv": pv_site, "engine": engine})
+    assert case.new_capacity_share == pytest.approx(
+        {"pv": 3.0 / 8.0, "bess": 0.0, "engine": 0.0, "electrolyser": 1.0}
+    )
     assert case.product_equipment == ("electrolyser",)
+    ammonia, hydrogen = (
+        "asset:opex:Generator:nh3_bought",
+        "counterfactual:purchase:h2_load",
+    )
+    o, c = _lines(own), _lines(site)
+    assert {k for k in o if o[k].product} == {ammonia}
+    assert {k for k in c if c[k].product} == {ammonia, hydrogen}
+    electrolyser = "asset:opex:Link:electrolyser"
+    assert {k for k in o if o[k].other_output} == {electrolyser}
+
+    # The added cost by hand, in constant money: the bill with the supply behind it, the larger PV's
+    # O&M and the electrolyser's; the hydrogen no longer bought is a saving, so value.
+    def bill(lines):
+        return -sum(
+            ln.amount
+            for k, ln in lines.items()
+            if k.startswith(("bill:", "export_price:"))
+            or k == "asset:opex:Generator:grid_supply"
+        )
+
+    def paid(lines, *keys):
+        return -sum(lines[k].amount for k in keys)
+
+    om = ("asset:fom:Generator:pv", "asset:opex:StorageUnit:bess")
+    by_hand = bill(o) - bill(c) + paid(o, *om, electrolyser) - paid(c, *om)
+    assert bill(o) > bill(c) and c[hydrogen].amount < 0.0
+    r = run_case(case, layers=LAYER)
+    years = r.op.tl.years
+    runs = years >= 2030
+    assert added_costs(r.op, r.op_counterfactual) == pytest.approx(runs * by_hand)
+    assert "lcoe_not_established:investment_makes_another_product:“electrolyser”" in (
+        r.flags
+    )
+    monkeypatch.setattr(A, "PRODUCT_RULE", False)
+    r = run_case(case, layers=LAYER)
+    assert r.lcoe_inputs["energy_mwh"] == pytest.approx(runs * (pv - pv_site))
+    assert r.metrics["lcoe_nominal_per_mwh"] > 0.0
+
+
+def test_a_links_electricity_starts_in_its_own_first_year():
+    """A Link has no fade of its own; its output still waits for its start."""
+    r = _run((BILL,), (SITE_BILL,), mwh={"engine": 5.0}, site_mwh={})
+    case = dataclasses.replace(
+        r.case, asset_cod={"pv": date(2031, 1, 1), "engine": date(2033, 1, 1)}
+    )
+    op = run_case(case, layers=LAYER).op
+    assert list(op.electricity()["engine"][:5]) == [0.0, 0.0, 0.0, 5.0, 5.0]
+
+
+def test_the_limit_discounts_both_sides():
+    """7 MWh of a new unit's 100 are added, all in the last year: 7 % of the sum, 2.6 % discounted."""
+    r = _run((BILL,), (SITE_BILL,), mwh={"new": 10.0, "old": 10.0}, site_mwh={})
+    first = r.case.templates[0]
+    late = dataclasses.replace(
+        first, first_year=2040, electricity_mwh={"new": 10.0, "old": 10.0}
+    )
+    first = dataclasses.replace(first, electricity_mwh={"new": 10.0, "old": 3.0})
+    site = dataclasses.replace(r.case.counterfactual[0], electricity_mwh={"old": 13.0})
+    case = dataclasses.replace(r.case, templates=(first, late), counterfactual=(site,))
+    assert float(run_case(case, layers=LAYER).lcoe_inputs["energy_mwh"].sum()) == 7.0
+    assert "lcoe_not_established:investment_adds_almost_no_energy" in (
+        run_case(case, layers=LAYER).flags
+    )
