@@ -484,6 +484,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     manifest; the EMT pack does not carry them. ``system_cases`` (DC 47),
     with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), and
     ``chain_fingerprint`` go to the PSS/E pack."""
+    system_cases = None if system_cases is None else tuple(system_cases)  # read twice below
     dispatch_points = None if dispatch_rows is None else _dispatch_campuses(campus, dispatch_rows)
     case = f"{campus.name}_{hour}"
     out = Path(outdir) / case

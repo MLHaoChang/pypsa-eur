@@ -107,10 +107,15 @@ SYSTEM_EVENT_CALLS = {
         "opens the connection branch (I, J, CKT); signature unverified",
     ),
     "bus_fault": (
-        ("dist_bus_fault", "dist_clear_fault", "dist_branch_trip"),
+        (
+            "dist_bus_fault",
+            "dist_clear_fault",
+            "dist_branch_trip",
+            "dist_branch_close",
+        ),
         "bolted three-phase fault, units=1 with the default [0, -2e11] MVA as the "
-        "battery's fault_3ph row; base kV argument and clearing branch trip "
-        "unverified",
+        "battery's fault_3ph row; base kV argument, clearing branch trip and the "
+        "close and trip of a series capacitor's bypass unverified",
     ),
 }
 

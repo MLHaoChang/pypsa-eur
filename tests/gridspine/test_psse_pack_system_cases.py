@@ -393,6 +393,8 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     assert f"- fingerprint: `{CHAIN}`" in text
     for c in CASES:
         assert f"| `run_{c.case_id}.py` | {c.kind} | `{c.raw}` |" in text
+    assert "| `dp_peak.raw` | (3, '1') | none |" in text  # unit_trip: no parameters
+    assert "| bus_fault | `dp_peak.raw` | 3 | " in text  # one bus, not a tuple
     assert "PI 100 %, PY 0 %, QI 0 %, QY 100 %" in text
     assert "zero-order hold" in text and "clears by tripping (2, 3, '1')" in text
     assert m["system_cases"]["sys_load_playback"]["playback"]["sha256"] in text
@@ -772,6 +774,21 @@ def test_a_refused_system_case_leaves_no_bundle(tmp_path, kw, why):
     assert not (tmp_path / "b").exists()
 
 
+def test_the_bundle_accepts_the_cases_as_an_iterator(tmp_path):
+    cases = [sys_case("load_step"), sys_case()]
+    _pack, m = _bundle_cases(tmp_path, _gfl_bess(), iter(cases))
+    assert list(m["system_cases"]) == ["sys_load_step", "sys_unit_trip"]
+
+
+def test_what_the_raw_writer_refuses_is_refused_before_the_first_file(tmp_path, direct):
+    camp = campus_at()
+    camp.net.trafo.loc[0, "pfe_kw"] = float("nan")
+    out = _refused(
+        tmp_path, direct, "dispatch point peak: .*pfe", points={"peak": camp}
+    )
+    assert not out.exists()
+
+
 def test_the_dispatch_points_leave_the_callers_campus_alone(tmp_path):
     camp = build_campus(_gfl_bess())
     before = camp.net.sgen.copy()
@@ -925,6 +942,16 @@ def test_opening_one_of_two_parallel_paths_is_said_to_form_no_island(tmp_path, d
     }
 
 
+def test_a_grid_source_out_of_service_supplies_no_bus():
+    camp = campus_at()
+    assert PP._still_supplied(camp.net, TR1)
+    camp.net.trafo.loc[1, "in_service"] = False
+    second = pp.create_ext_grid(camp.net, 1, name="GRID2")  # on MV1, behind TR1
+    assert PP._still_supplied(camp.net, TR1)
+    camp.net.ext_grid.loc[second, "in_service"] = False
+    assert not PP._still_supplied(camp.net, TR1)
+
+
 def _combined_cycle(**island):
     return spec(gen_island=genset() | {"prime_mover": "combined_cycle"} | island)
 
@@ -940,6 +967,13 @@ def test_a_trip_of_half_a_combined_cycle_unit_names_the_half_that_stays(tmp_path
         "its other machine GEN1 (bus 3, id '1')"
         in m["system_cases"]["steam"]["notes"][0]
     )
+
+
+def test_a_trip_does_not_name_a_half_that_is_already_off():
+    camp = CB._split_combined_cycle(build_campus(_combined_cycle()))
+    for steam_on, n in ((True, 1), (False, 0)):
+        camp.net.sgen.loc[camp.net.sgen["name"] == "GEN1_ST", "in_service"] = steam_on
+        assert len(PP._case_notes(sys_case(), camp, {})) == n
 
 
 def test_a_dispatch_point_with_its_own_dyr_record_is_refused(tmp_path):
@@ -1000,6 +1034,23 @@ def fresh(exported, tmp_path):
 
     shutil.copytree(exported[1], tmp_path / "pack")
     return tmp_path / "pack"
+
+
+@pytest.mark.parametrize(
+    "data, why",
+    [
+        (b"[]", "is not a JSON object"),
+        (b"null", "is not a JSON object"),
+        (b"{", "is not JSON"),
+        (b"\xff", "is not JSON"),
+    ],
+)
+def test_a_malformed_system_file_is_refused_by_name(fresh, data, why):
+    (fresh / "system_cases.json").write_bytes(data)
+    sha = hashlib.sha256(data).hexdigest()
+    _edit(fresh, lambda m: m["files"].update({"system_cases.json": sha}))
+    with pytest.raises(ContractError, match=f"^system_cases.json {why}"):
+        read_manifest(fresh)
 
 
 def _edit(pack, change):

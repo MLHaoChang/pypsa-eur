@@ -96,11 +96,11 @@ KNOWN_PACKS = {"pscad_emt": ("1", "2"), "psse": ("1",)}
 #: Windows write may differ), so only ``battery.json`` and ``ratings.json`` are
 #: checked for them, as before; every other known pack has each file checked
 LEGACY_PACKS = {("pscad_emt", "1")}
-#: Channel-contract versions this reader knows.
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 #: the system cases' file (DC 47, ``psse_pack.SYSTEM_JSON``)
 SYSTEM_JSON = "system_cases.json"
 _NO_RAW = object()  # equal to no RAW name
+#: Channel-contract versions this reader knows.
 KNOWN_CONTRACT_VERSIONS = CONTRACT_VERSIONS
 NOT_JUDGED = ("flat", "f_ramp", "phase_jump")
 NO_CONNECTED = "no connected channel (contract v1)"
@@ -242,7 +242,12 @@ def _check_system_cases(pack_dir, manifest) -> None:
             bound(f"{where}: playback", case.get("playback"), "file")
     if SYSTEM_JSON not in files:
         raise ContractError(f"{MANIFEST} lists no {SYSTEM_JSON}")
-    written = json.loads((pack_dir / SYSTEM_JSON).read_text(encoding="utf-8"))
+    try:
+        written = json.loads((pack_dir / SYSTEM_JSON).read_text(encoding="utf-8"))
+    except ValueError as exc:  # not UTF-8, or not JSON
+        raise ContractError(f"{SYSTEM_JSON} is not JSON: {exc}") from None
+    if not isinstance(written, dict):
+        raise ContractError(f"{SYSTEM_JSON} is not a JSON object")
     for key in ("dispatch_points", "system_cases"):
         if manifest[key] != written.get(key):
             raise ContractError(f"{MANIFEST}: {key} differs from {SYSTEM_JSON}")

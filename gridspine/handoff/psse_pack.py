@@ -42,6 +42,7 @@ is checked against the manifest's file list (GK S1).
 
 import dataclasses
 import json
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -305,6 +306,19 @@ def _dispatch_raw(label) -> str:
     return f"dp_{label}.raw"
 
 
+def _write_dispatch_raw(point, label, path, title) -> None:
+    try:
+        write_raw(
+            point.net,
+            path,
+            title=f"{title} dispatch point {label}",
+            f_hz=float(point.net.f_hz),
+            version=VERSION,
+        )
+    except ContractError as exc:
+        raise ContractError(f"dispatch point {label}: {exc}") from exc
+
+
 def _shared_records(net) -> dict:
     """
     What the pack's one .dyr shares with a RAW, whatever the hour: buses,
@@ -390,6 +404,7 @@ def check_system_request(
                     f"dispatch point {label}: its {what} records differ from the pack's "
                     f"at {differ}; the cases share the pack's .dyr"
                 )
+        _write_dispatch_raw(point, label, os.devnull, case)  # its own refusals, now
     cases = check_cases(cases, dyr=f"{case}.dyr", ids=ids)
     records = machine_records(campus.net)
     following = set(_following(campus, records))
@@ -428,13 +443,7 @@ def _write_system(out, cases, dispatch_points, ids, dyr, title) -> tuple:
     points = {}
     for label, point in dispatch_points.items():
         raw = _dispatch_raw(label)
-        write_raw(
-            point.net,
-            out / raw,
-            title=f"{title} dispatch point {label}",
-            f_hz=float(point.net.f_hz),
-            version=VERSION,
-        )
+        _write_dispatch_raw(point, label, out / raw, title)
         points[label] = {
             "raw": raw,
             "sha256": file_sha256((out / raw).read_bytes()),
