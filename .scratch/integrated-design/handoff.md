@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Hand-off: planning lead, integrated design, 22 December 2026 (the fifth's, kept up to date by the sixth)
+# Hand-off: planning lead, integrated design, 22 December 2026 (the sixth's; the reader is the seventh)
 
 Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is blocked in this repo: merge.
 
@@ -9,7 +9,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 | File | What |
 |---|---|
-| `spec.md`, `issues/01` to `31` | the spec with worked examples and simplifications; one issue per package |
+| `spec.md`, `issues/01` to `32` | the spec with worked examples and simplifications; one issue per package |
 | `packages.md` | the split, for every site type, with order and owner decisions |
 | `state.md` | what exists; wrong figures found |
 | `generic.md` | GENERIC-1: inventory, site facts, G0 to G7 |
@@ -33,28 +33,35 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 - Conditions in issues 01 (page), 04 and 07 (counting outages), 24 (6 to 10); order of 23 to 26. Second pass (14) read all edits up to 262cb77d85: no objection, not an OK on a head.
 - REAL-RATE-1 in issues 06 and 15. The second pass's two notes on switchgear in the spec and issue 07.
 
+## Done by the sixth lead
+
+- **VALIDATED-1 (owner):** when the page may say "Validated". `spec.md`, Verdict; issues 10, 13, 14, 30, 32. No template gets the word as shipped. The way there: `p0-contracts-review.md`, end.
+- **Fuel store of the microgrid,** simulated (`repro/example_fuel_store.py`): one diesel 2.7 h/yr instead of 2.3. Issues 05 and 17.
+- **Outages running at a week's start are no events:** issues 01 and 04.
+- **Several goals together,** the set the island rule asks for, who builds the shared diagram: `spec.md`, issue 13.
+- **Breaker that fails to open:** 0.015 h/yr is 19 x 0.02 x 1 % x 4 h, library values, assumed (issue 07, condition 4).
+
 ## Next
 
-1. **"Validated" is decided (VALIDATED-1, option 1):** in the Verdict section of `spec.md`, issues 10, 13, 14, 30 and 32. The records get it in #3098. **"Fields fixed"** comes from GK A2 (15) after the next head; four small asks, none adds a field: issuecomment-7954778136.
-1a. **Fuel store of the microgrid:** settled, drawn in issue 17 (spec, Microgrid example).
-1b. **Outages running at a week's start are no events:** in issues 01 and 04; P0 told.
-1c. **Can start without waiting:** 31, 28, the transformers of 27, the table of 30, the island load flow fix, the notes of `../reliability-network/issues/01` (begun on `claude/reliability-network-wording`), and from 06 the sources only: prices per purchase year and transformers above 40 MVA.
-2. **When P0's fields are fixed:** tell the coordinator, the microgrid slice (17) opens.
-3. **Issue 07's plan** goes to GK A2 (12), GK GridSpine (9) and second pass (14) before any code.
-4. **After the grid connection's source (OUTAGE-DATA-3) merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again (arguments in the spec's tables and the files' heads); every data-centre figure changes. The price of transformers above 40 MVA is still missing (issue 06).
-5. **Money year (29):** its builder may report a changed scope from the finance gatekeeper or the owner; change the issue.
-6. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults; site types (2) does it, not urgent.
-8. **Issue 31:** ready, own PR before P0's PR 2. The owner sees the builder's list before the merge.
-9. **After REAL-RATE-1** (session_01G7qCumEwsdzNh8QZrFyFjR): run the hydrogen example again, and every staged baseline.
-10. **GK A2 (12) follows (10) and (11):** it gives "fields fixed" and reviews issue 31's plan.
-7. E7's findings into `state.md` (asked twice, no answer).
+1. **"Fields fixed" for P0's records (#3098)** comes from GK A2 (15), id from the coordinator, after P0 (6) has built the four asks of issuecomment-7954778136. Not reviewed by a planning lead since @fc8bf6b284ab: read what changed since then on the next head (`Evaluated.batteries`, `Index.battery_matters`, `Index.sized`, `Result.not_modelled`, `TimeBasis.same_all_year`, range of the lifetime cost). Then tell the coordinator: the microgrid slice (17) has its fields; it still waits for 09 and the island load flow.
+2. **After REAL-RATE-1 merges** (PR A, session in "Who"): run `repro/example_h2.py` again, and every staged baseline.
+3. **After OUTAGE-DATA-3 merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again; every data-centre figure changes. #3101 (transformer, hospital feeder) comes first and changes nothing in the spec, which uses its values already. The failure data builder tells when each is on master.
+4. **Issue 32's plan** goes to GK A2 before any code. Issue 07's plan to GK A2, GK GridSpine and second pass.
+5. **UX (68)** decides words: common causes "other than the ones counted here" or "you entered"; the list of assumed inputs; the lines of the range; the reason "one week, repeated".
+6. **Microgrid, small room:** one switchgear shared by everything adds about 0.3 h/yr and brings 2.7 to about 3.0 (calculated). A site-wide switchgear is not simulated there yet; worth doing before the slice starts.
+7. **Issue 31:** the owner sees the builder's list before the merge; it merges before P0's PR 2.
+8. **Money year (29)** merges after REAL-RATE-1 unless it is in review first.
+9. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults; not urgent.
+10. E7's findings into `state.md` (asked twice by earlier leads, no answer).
+
+**How to run the examples:** worktree of `claude/integrated-design-p0` @e8eef065 in the scratchpad, from `pypsa-gui/backend`, `PYTHONPATH=.:../..`; 20,000 draws take 2 to 3 s. Remove the worktree afterwards. Sessions rotate fast: a message to an archived one fails, look for its successor by title.
 
 ## Packages: ready or waiting
 
-- **In work:** P0, P12, switch data, pages, G, island loop fix, sourced failure data, grid checks (24, 23, 26, 25, 28, then 27).
-- **29 has its builder,** session_01G7qCunbuj3aoHfcwA1fjEf.
-- **Ready next:** 31, builder waits for a place; 30 once OUTAGE-DATA-3 is in review. It does not need P0.
+- **In work:** P0 (01), G (02), P12 (22), 23 to 30, 32, switches, pages, sourced failure data, the notes that no load flow is run (`../reliability-network/issues/01`).
+- **Waiting for a place when last heard, 13:20Z:** 31 and the island load flow. Both wait for nothing else.
 - **Not ready:** P1, P5, P7 (P0 merged; P5 also G4), P2 (P2a, G4), P2a and P3 (E4 fixes on master), P8 (G3, #3059), T1 (P0's fields, 09, island loop).
+- **No builder:** the price of transformers above 40 MVA and prices per purchase year (06, sources only; could start now).
 
 ### Brief: island load flow that does not settle
 
