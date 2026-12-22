@@ -407,35 +407,22 @@ needs_ux=$(ux_gated <<<"$changed" | sed -n 1p)
 waive=${PREMERGE_WAIVE:-}
 declare -A ok_held=([GK]=0 [UX]=0)
 carry_why=
-verdict_carries() { # verdict_carries <full-sha> <GK|UX>: succeeds when an OK at <sha> still holds for the head
-  local x=$1 who=$2 c p1 p2 extra mt ok=1 gated
+verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean master merges came after the OK
+  local x=$1 c p1 p2 extra mt ok=1
   git merge-base --is-ancestor "$x" "$head" || return 1
-  # Pass 1: every commit after the OK is a clean master merge. Pass 2: the
-  # same, except a non-merge commit may stay if it changes no file this
-  # reviewer's required set covers (the rules that print "UX required (e.g. ...)").
-  for pass in clean ungated; do
-    ok=1
-    while read -r c p1 p2 extra; do
-      if [[ -z $p2 ]]; then # a non-merge commit: only pass 2 lets it stay
-        [[ $pass == ungated && -n $p1 ]] || { ok=0; break; }
-        if [[ $who == GK ]]; then gated=$(git diff-tree --no-commit-id --name-only -r "$c" | gk_gated | sed -n 1p)
-        else gated=$(git diff-tree --no-commit-id --name-only -r "$c" | ux_gated | sed -n 1p); fi
-        [[ -z $gated ]] || { ok=0; break; }
-      # A clean master merge: two parents, the second already in master, and a
-      # tree equal to merge-tree of the two parents.
-      elif [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
-        || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
-        || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
-        ok=0; break
-      fi
-    done < <(git rev-list --first-parent --reverse --parents "$x..$head")
-    if ((ok)); then
-      if [[ $pass == clean ]]; then carry_why="clean $base_branch merge"; else carry_why="no $who-gated file changed"; fi
-      return 0
+  carry_why="clean $base_branch merge"
+  while read -r c p1 p2 extra; do
+    # A clean master merge: two parents, the second already in master, and a
+    # tree equal to merge-tree of the two parents. Any other commit needs a
+    # fresh OK, also when it changes only tests or docs (owner decision OK-FRESH-1).
+    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
+      || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
+      || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
+      ok=0; break
     fi
-  done
-  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]] \
-    && carry_why="clean $base_branch merge"
+  done < <(git rev-list --first-parent --reverse --parents "$x..$head")
+  ((ok)) && return 0
+  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
 }
 
 if verdicts=$(command -v gh >/dev/null &&
@@ -463,7 +450,7 @@ if verdicts=$(command -v gh >/dev/null &&
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
       ((last_no > last_ok)) || ok_held[$who]=1
-    elif verdict_carries "$full" "$who"; then
+    elif verdict_carries "$full"; then
       echo "$who OK @$full: carries ($carry_why)"
       ((last_no > last_ok)) || ok_held[$who]=1
     else

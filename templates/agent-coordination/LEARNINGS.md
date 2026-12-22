@@ -476,3 +476,6 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Reviewers never woke because builders had taken every place, and nothing reported it.**
   - Fix: reviewers get a free place before builders, and the coordinator checks that a messaged reviewer is connected.
   - Lives in: coordinator "Reviewers before builders".
+- **An owner's answer in chat contradicted a written skill, and only the coordinator knew.** OKs carried over commits that touched no reviewed file, in the steward skill and in `premerge.sh`.
+  - Fix: only a clean base-branch merge carries an OK. A decision that changes a rule is checked against the skills and scripts (`grep` the rule's words) before it is announced.
+  - Lives in: steward "Report green", `premerge.sh` `verdict_carries`.
