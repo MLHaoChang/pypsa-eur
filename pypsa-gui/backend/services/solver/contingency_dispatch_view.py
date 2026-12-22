@@ -46,6 +46,9 @@ DISPATCH_NOT_RECORDED = (
 DISPATCH_UNREADABLE = (
     "The event's dispatch record cannot be read. Run again to rebuild it."
 )
+DISPATCH_TOO_LARGE = (
+    "The event's dispatch was too large to keep for this run: no hour of it was stored."
+)
 # One plain label per event kind; any other kind reads as a plain "Event" and kind None, never its code.
 KIND = {
     "grid_loss": "Grid loss",
@@ -167,12 +170,18 @@ def _outaged(items: list) -> list[dict[str, str]]:
 
 
 def _dispatch(x: Any) -> dict[str, Any] | None:
-    """An event's stored dispatch series (DC 27 PR1), re-checked; None when there is none or it cannot be read.
+    """An event's stored dispatch series (DC 27 PR1), re-checked; None when it cannot be read.
 
-    ``shown`` is the number of stored snapshots and ``total`` the stored true count (never below ``shown``). A
-    malformed series is dropped; ``series_total`` counts every stored series, a dropped one included, so it
-    exceeds ``len(series)`` exactly when one was dropped. ``truncated`` is true when snapshots or series are
-    missing. A block over ``MAX_DISPATCH_POINTS`` is unreadable, never cut again; an unreadable value is None.
+    Sign of ``mw``, per kind: the engine stores every value at or above 0 (generator output, storage discharge,
+    import delivered at the site, shed); stage 2 has no charging variable. A negative stored value (storage
+    charging, should it be stored) goes out unchanged. An unreadable value is None, never 0.
+
+    ``shown`` is the number of stored snapshots. ``total`` is the stored true count, or None when it is missing,
+    not an integer or below ``shown``. ``truncated`` (the window is cut) is true when shown < total, when total is
+    unknown, or when the record says so. A malformed series is dropped: ``series_total`` counts every stored series
+    and ``series_dropped`` the dropped ones; ``null_values`` counts None values. ``complete`` is true only for an
+    uncut window with no dropped series and no None value. No stored series, or none readable, is unreadable; so is
+    a block over ``MAX_DISPATCH_POINTS`` points or with more stored snapshots or series than that (never cut again).
     """
     if not isinstance(x, dict):
         return None
@@ -180,7 +189,9 @@ def _dispatch(x: Any) -> dict[str, Any] | None:
     cap = _cd.MAX_DISPATCH_POINTS
     if not isinstance(snaps, (list, tuple)) or not isinstance(raw, (list, tuple)):
         return None
-    if len(snaps) > cap or len(raw) > cap or not all(isinstance(t, str) for t in snaps):
+    if len(snaps) > cap or len(raw) > cap:
+        return None
+    if not all(isinstance(t, str) for t in snaps):
         return None
     shown = len(snaps)
     series = []
@@ -188,25 +199,28 @@ def _dispatch(x: Any) -> dict[str, Any] | None:
         if not isinstance(s, dict):
             continue
         kind, carrier, mw = s.get("kind"), s.get("carrier"), s.get("mw")
-        if (
-            not isinstance(kind, str)
-            or kind not in DISPATCH_KINDS
-            or not isinstance(carrier, str)
-            or not isinstance(mw, (list, tuple))
-            or len(mw) != shown
-        ):
+        if not isinstance(kind, str) or kind not in DISPATCH_KINDS:
+            continue
+        if not isinstance(carrier, str):
+            continue
+        if not isinstance(mw, (list, tuple)) or len(mw) != shown:
             continue
         series.append(
             {"kind": kind, "carrier": carrier[:NAME_CAP], "mw": [_num(v) for v in mw]}
         )
+    if not series:
+        return None
     if len(series) * shown > cap:
         return None
     stored = x.get("total")
     total = (
         stored
         if isinstance(stored, int) and not isinstance(stored, bool) and stored >= shown
-        else shown
+        else None
     )
+    truncated = total is None or shown < total or x.get("truncated") is True
+    dropped = len(raw) - len(series)
+    nulls = sum(v is None for s in series for v in s["mw"])
     return {
         "snapshots": [t[:NAME_CAP] for t in snaps],
         "period": _text(x.get("period")),
@@ -214,8 +228,11 @@ def _dispatch(x: Any) -> dict[str, Any] | None:
         "series": series,
         "total": total,
         "shown": shown,
-        "truncated": shown < total or len(series) < len(raw),
+        "truncated": truncated,
         "series_total": len(raw),
+        "series_dropped": dropped,
+        "null_values": nulls,
+        "complete": not truncated and dropped == 0 and nulls == 0,
     }
 
 
@@ -245,11 +262,16 @@ def _event(spec: dict, res: Any, cut: _Cut) -> dict[str, Any]:
 
 
 def _dispatch_of(res: dict) -> dict[str, Any]:
-    """The event's ``dispatch`` and, when there is none, the named reason in ``dispatch_message``."""
+    """The event's ``dispatch`` and, when there is nothing to draw, the named reason in ``dispatch_message``
+    (not recorded, unreadable, too large to keep); the message is None only when hours are served."""
     if "dispatch" not in res:
         return {"dispatch": None, "dispatch_message": DISPATCH_NOT_RECORDED}
     got = _dispatch(res["dispatch"])
-    return {"dispatch": got, "dispatch_message": None if got else DISPATCH_UNREADABLE}
+    if got is None:
+        return {"dispatch": None, "dispatch_message": DISPATCH_UNREADABLE}
+    if got["shown"] == 0:
+        return {"dispatch": got, "dispatch_message": DISPATCH_TOO_LARGE}
+    return {"dispatch": got, "dispatch_message": None}
 
 
 def _source(src: Any, cut: _Cut) -> dict[str, Any] | None:

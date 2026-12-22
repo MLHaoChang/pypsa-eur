@@ -369,20 +369,13 @@ def _rich_billing_site():
 
 def test_the_refactored_score_is_master_s_payload():
     """C2: the digests are master's (c1cd86cb) `compute_cfe_score` on the
-    same fixtures, floats rounded to 1e-9. DC 27 PR1 adds only each period's
-    `hourly` rows (`test_contingency_dispatch_series`); everything else is
-    still master's payload byte for byte."""
+    same fixtures, floats rounded to 1e-9."""
     from tests.test_results_billing import _cfe_site, _cfg
 
-    def without_hourly(payload):
-        for per in payload["per_period"].values():
-            assert set(per.pop("hourly")) == {"rows", "total", "shown", "truncated"}
-        return payload
-
-    assert _digest(without_hourly(compute_cfe_score(_cfe_site()[0], _cfg()))) == (
+    assert _digest(compute_cfe_score(_cfe_site()[0], _cfg())) == (
         "710d4f9f3afa0f996ed60d254564c0cbeeac9e8c305ebd97bcc750cd62f4a7ce"
     )
-    assert _digest(without_hourly(compute_cfe_score(*_rich_billing_site()))) == (
+    assert _digest(compute_cfe_score(*_rich_billing_site())) == (
         "b366008e6afd91e67ab8edcbf94cc08c8cf5c2b58c139a9a673cdf26506053ef"
     )
 

@@ -14,6 +14,7 @@ pandas / numpy / math are imported LOCALLY inside each function (the pattern
 this file already used), so they are intentionally absent from the module
 header.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -63,7 +64,6 @@ from services.adequacy.fmea_sweep_runner import (  # noqa: F401
 )
 from services.adequacy.eh_study_runner import (  # noqa: F401
     EhStudyRequest,
-
 )
 from services.finance.investment_case_runner import (  # noqa: F401
     InvestmentCaseRequest,
@@ -97,6 +97,7 @@ from services.solver_service import (
 from services import study_state as _study_state
 from services import run_evidence
 from services.adequacy import slack as _slack
+
 # The arithmetic behind the endpoints below lives in `services/results/`
 # (see the Phase 2 addendum of the decomposition spec). Each handler here
 # keeps the network lookup, the `_dispatch_ready` gate and the `_state`
@@ -175,15 +176,23 @@ def get_run_view(
         _root, project_id, _owner = run_evidence._authority()
         project_name = PyPSAService.get_active_context().loaded_project
         data = run_evidence.get_run_evidence(run_id, section)
-        baseline = (run_evidence.get_run_evidence(baseline_run_id)
-                    if baseline_run_id is not None else None)
+        baseline = (
+            run_evidence.get_run_evidence(baseline_run_id)
+            if baseline_run_id is not None
+            else None
+        )
     material = json.dumps([data, baseline], sort_keys=True, allow_nan=False)
     return {
-        "status": "ok", "data": data, "baseline": baseline,
+        "status": "ok",
+        "data": data,
+        "baseline": baseline,
         "binding": {
-            "version": 1, "project_id": project_id, "scope": "historical",
+            "version": 1,
+            "project_id": project_id,
+            "scope": "historical",
             "project_name": project_name,
-            "run_id": run_id, "section": section,
+            "run_id": run_id,
+            "section": section,
             "baseline_run_id": baseline_run_id,
             "data_sha256": hashlib.sha256(material.encode()).hexdigest(),
         },
@@ -206,15 +215,24 @@ def get_run_evidence_file(
     from harness.durable import network_guard
 
     if not run_id:
-        raise HTTPException(404, {"error_kind": "run_not_found",
-                                  "message": "No run was named, so there is nothing to export."})
+        raise HTTPException(
+            404,
+            {
+                "error_kind": "run_not_found",
+                "message": "No run was named, so there is nothing to export.",
+            },
+        )
     with _result_actor(actor), network_guard():
         blob, filename = run_evidence.export_bytes(run_id, section)
-    return Response(content=blob, media_type=run_evidence.EXPORT_MEDIA_TYPE,
-                    headers={"Content-Disposition": content_disposition(filename)})
+    return Response(
+        content=blob,
+        media_type=run_evidence.EXPORT_MEDIA_TYPE,
+        headers={"Content-Disposition": content_disposition(filename)},
+    )
 
 
 # ── Results endpoints ─────────────────────────────────────────────────────────
+
 
 def _not_solved():
     """The answer of a results reader that has no figures to serve. When a kept run's inputs have since
@@ -235,8 +253,8 @@ def _not_solved():
     return Response(status_code=204)
 
 
-@results_router.get('/plausibility')
-def get_plausibility(source: Literal['lopf'] = 'lopf'):
+@results_router.get("/plausibility")
+def get_plausibility(source: Literal["lopf"] = "lopf"):
     """Native read-only screening on the bound project's result, never certification."""
     from services.results.plausibility import evaluate
     from services.workflow_tools import solve_freshness
@@ -244,49 +262,83 @@ def get_plausibility(source: Literal['lopf'] = 'lopf'):
     import pandas as pd
 
     def unavailable(message):
-        raise HTTPException(409, {'error_kind': 'plausibility_results_unavailable', 'message': message})
+        raise HTTPException(
+            409, {"error_kind": "plausibility_results_unavailable", "message": message}
+        )
 
-    if source != 'lopf':
-        unavailable('Plausibility screening reads LOPF results only; AC power-flow screening is not covered.')
+    if source != "lopf":
+        unavailable(
+            "Plausibility screening reads LOPF results only; AC power-flow screening is not covered."
+        )
 
     ctx = PyPSAService._scoped()
     if ctx is None or not ctx.project_uuid or not ctx.loaded_project:
-        unavailable('Save and activate a project before screening its results.')
+        unavailable("Save and activate a project before screening its results.")
     _authority()  # The existing project resolver rechecks acting-user ownership.
     lock = PyPSAService.get_lock()
     if not lock.acquire(blocking=False):
-        unavailable('Results are being changed: wait for the run to finish.')
+        unavailable("Results are being changed: wait for the run to finish.")
     try:
-        if _solver_in_flight() or _state.get('status') in ('running', 'solving'):
-            unavailable('Results are being changed: wait for the run to finish.')
+        if _solver_in_flight() or _state.get("status") in ("running", "solving"):
+            unavailable("Results are being changed: wait for the run to finish.")
         n = ctx.network
         if not _dispatch_ready(n):
-            unavailable('Solve the current network before screening its results.')
+            unavailable("Solve the current network before screening its results.")
         state = _state_snapshot()
-        if state.get('ac_pf_results') is not None or state.get('lopf_results') is not None:
-            unavailable('Run LOPF again before screening: AC power flow replaced the live LOPF frames.')
+        if (
+            state.get("ac_pf_results") is not None
+            or state.get("lopf_results") is not None
+        ):
+            unavailable(
+                "Run LOPF again before screening: AC power flow replaced the live LOPF frames."
+            )
         freshness = solve_freshness(ctx)
-        if freshness['inputs_changed_since_solve'] is True:
-            unavailable('These results are out of date: run LOPF again before screening.')
+        if freshness["inputs_changed_since_solve"] is True:
+            unavailable(
+                "These results are out of date: run LOPF again before screening."
+            )
         # This is the solve-time ENS denominator, assembled by the same native
         # report as the coupling loop; a live config/goal is not result evidence.
-        target = (state.get('adequacy_report') or {}).get('target') or {}
+        target = (state.get("adequacy_report") or {}).get("target") or {}
         caps = {}
-        if target.get('energy_target_set'):
-            for row in (target.get('system') or {}).get('by_period', []):
-                period = row['period'] if isinstance(n.snapshots, pd.MultiIndex) else None
-                caps[period] = {'cap_mwh': row['cap_mwh'], 'source': 'services.adequacy.report.build_adequacy_report:target.system.by_period'}
-        result_source = 'lopf' if state.get('condition') == 'optimal' and state.get('ac_pf_results') is None and state.get('lopf_results') is None else 'unknown'
+        if target.get("energy_target_set"):
+            for row in (target.get("system") or {}).get("by_period", []):
+                period = (
+                    row["period"] if isinstance(n.snapshots, pd.MultiIndex) else None
+                )
+                caps[period] = {
+                    "cap_mwh": row["cap_mwh"],
+                    "source": "services.adequacy.report.build_adequacy_report:target.system.by_period",
+                }
+        result_source = (
+            "lopf"
+            if state.get("condition") == "optimal"
+            and state.get("ac_pf_results") is None
+            and state.get("lopf_results") is None
+            else "unknown"
+        )
         raw = None
         # A loaded network has no raw duals. Multi-period automatic discount
         # weights are restored after solve, so do not guess their solve-time basis.
-        if result_source == 'lopf' and not isinstance(n.snapshots, pd.MultiIndex):
-            model = getattr(n, '_model', None)
-            if model is not None and 'Bus-nodal_balance' in model.constraints:
-                raw = model.constraints['Bus-nodal_balance'].dual.to_pandas()
-        out = evaluate(n, capture=state.get('last_lost_load'), ens_targets=caps, raw_prices=raw, source=result_source)
-        return {'status': 'ok', 'scope': 'native_screening', 'source': result_source, **out, **freshness,
-                'scope_note': 'Screening only; loaded/unverified results are not a current verified optimum. See coverage/freshness.'}
+        if result_source == "lopf" and not isinstance(n.snapshots, pd.MultiIndex):
+            model = getattr(n, "_model", None)
+            if model is not None and "Bus-nodal_balance" in model.constraints:
+                raw = model.constraints["Bus-nodal_balance"].dual.to_pandas()
+        out = evaluate(
+            n,
+            capture=state.get("last_lost_load"),
+            ens_targets=caps,
+            raw_prices=raw,
+            source=result_source,
+        )
+        return {
+            "status": "ok",
+            "scope": "native_screening",
+            "source": result_source,
+            **out,
+            **freshness,
+            "scope_note": "Screening only; loaded/unverified results are not a current verified optimum. See coverage/freshness.",
+        }
     finally:
         lock.release()
 
@@ -307,7 +359,9 @@ def _solved_settings(state=None, n=None) -> dict | None:
     own context, in the results workbook) instead of the active ones.
     """
     if state is None and n is None:
-        run = _results_run()  # the served run: a study read reads the study solve's settings (te 58)
+        run = (
+            _results_run()
+        )  # the served run: a study read reads the study solve's settings (te 58)
         if run is not None:
             state, n = run.state, run.network
     if state is None:
@@ -316,13 +370,15 @@ def _solved_settings(state=None, n=None) -> dict | None:
     if settings:
         return settings
     if state.get("status") == "failed" or not _dispatch_ready(
-            PyPSAService.get_network() if n is None else n):
+        PyPSAService.get_network() if n is None else n
+    ):
         return None
     capture = state.get("last_lost_load") or {}
     report = state.get("adequacy_report") or {}
     return {
         "voll_eur_per_mwh": float(capture.get("voll_eur_per_mwh") or 0.0)
-        if capture.get("lost_load_t") is not None else 0.0,
+        if capture.get("lost_load_t") is not None
+        else 0.0,
         "ens_target_applied": report.get("target") is not None,
         "ens_cap_permyriad": None,
         "reserve_margin_applied": bool(state.get("last_reserve_margin")),
@@ -378,7 +434,9 @@ class ResultsRun:
     def context(self, ctx):
         """``ctx`` as a reader of this run sees it: the run's network and state, every other attribute
         (project id, name, template) the project's own. The live context for a live read."""
-        return ctx if self.source == "live" else _RunContext(ctx, self.network, self.state)
+        return (
+            ctx if self.source == "live" else _RunContext(ctx, self.network, self.state)
+        )
 
 
 def _side_results() -> ResultsRun:
@@ -387,7 +445,9 @@ def _side_results() -> ResultsRun:
     run = _results_run()
     if run is not None and run.source == "study":
         return run
-    return ResultsRun(PyPSAService.get_network(), _state, _state.get("solver_config"), "live")
+    return ResultsRun(
+        PyPSAService.get_network(), _state, _state.get("solver_config"), "live"
+    )
 
 
 class _RunContext:
@@ -619,13 +679,18 @@ def get_objective_decomposition():
         cb = None if run is None else compute_cost_breakdown(n, run.cfg)
     except Exception:
         cb = None
-    out = compute_objective_decomposition(n, cb, _state.get('solver_config') if run is None else run.cfg)
+    out = compute_objective_decomposition(
+        n, cb, _state.get("solver_config") if run is None else run.cfg
+    )
     # The study's figure (template-e2e 58): the objective less the shortfall cost this run captured,
     # the same function the study's `cost_at_target` is (`report.cost_before_shortfall`).
     from services.adequacy.report import cost_before_shortfall
 
     out["cost_before_shortfall_eur"] = (
-        None if run is None else cost_before_shortfall(n, run.state.get("last_lost_load")))
+        None
+        if run is None
+        else cost_before_shortfall(n, run.state.get("last_lost_load"))
+    )
     return out
 
 
@@ -658,9 +723,13 @@ def get_economics_by_carrier():
     # on the network (solver_service strips the slacks). The solver config is
     # the same one cost_breakdown / asset_economics resolve their `cfg` from.
     from harness.solve_validity import solved_price_limit
+
     return compute_economics_by_carrier(
-        n, run.cfg, run.state.get("last_lost_load"),
-        result_df=run.result_df, price_limit=solved_price_limit(run.state, n),
+        n,
+        run.cfg,
+        run.state.get("last_lost_load"),
+        result_df=run.result_df,
+        price_limit=solved_price_limit(run.state, n),
     )
 
 
@@ -677,7 +746,10 @@ def get_process_view():
     if run is None:
         return {"available": False, "products": [], "process_units": []}
     n = run.network
-    return {"available": True, **compute_process_view(n, run.state.get("last_lost_load"))}
+    return {
+        "available": True,
+        **compute_process_view(n, run.state.get("last_lost_load")),
+    }
 
 
 def grid_risk_production_payload(project_id: str | None = None) -> dict:
@@ -686,8 +758,10 @@ def grid_risk_production_payload(project_id: str | None = None) -> dict:
     the project ACL before any file is read. `available` false before a solve; `omitted` when the network has no
     process unit. See `services.results.grid_risk_production`."""
     project_id, project = _open_project_read(
-        project_id, "Grid risk to production reads the open project's network and campus run; open that "
-                    "project first.")
+        project_id,
+        "Grid risk to production reads the open project's network and campus run; open that "
+        "project first.",
+    )
     return grid_risk_production_of(project, project_id)
 
 
@@ -700,36 +774,59 @@ def _open_project_read(project_id: str | None, not_open: str) -> tuple[str, Any]
     active = PyPSAService.get_active_context().project_uuid
     project_id = str(project_id or active or "")
     if not project_id:
-        raise HTTPException(409, {"error_kind": "no_active_project",
-                                  "message": "No project is open; open the project and ask again."})
+        raise HTTPException(
+            409,
+            {
+                "error_kind": "no_active_project",
+                "message": "No project is open; open the project and ask again.",
+            },
+        )
     if project_id != str(active or ""):
-        raise HTTPException(409, {"error_kind": "project_not_open", "message": not_open})
+        raise HTTPException(
+            409, {"error_kind": "project_not_open", "message": not_open}
+        )
     with chat_tools._acting() as (db, user):
         try:
             project = project_registry.resolve_project(db, user, project_id)
         except HTTPException:
-            raise HTTPException(404, {"error_kind": "not_authorized",
-                                      "message": "The open project is not one you may read."}) from None
+            raise HTTPException(
+                404,
+                {
+                    "error_kind": "not_authorized",
+                    "message": "The open project is not one you may read.",
+                },
+            ) from None
     return project_id, project
 
 
 def grid_risk_production_of(project, project_id: str) -> dict:
     """The section for a project already resolved through the ACL and open in this session (the route above, and
     the report's chapter source in `routers.reports`)."""
-    from services.results.grid_risk_production import campus_run_of, grid_risk_production
+    from services.results.grid_risk_production import (
+        campus_run_of,
+        grid_risk_production,
+    )
 
     run = _results_run()
     if run is None:
         return {"available": False, "project_id": project_id, "omitted": None}
     n = run.network
-    out = grid_risk_production(n, run.state.get("last_lost_load"), campus=campus_run_of(project))
+    out = grid_risk_production(
+        n, run.state.get("last_lost_load"), campus=campus_run_of(project)
+    )
     if out is None:
-        return {"available": False, "project_id": project_id, "omitted": "no_process_unit"}
+        return {
+            "available": False,
+            "project_id": project_id,
+            "omitted": "no_process_unit",
+        }
     return {"available": True, "project_id": project_id, "omitted": None, **out}
 
 
 @results_router.get("/grid_risk_production")
-def get_grid_risk_production(project_id: str | None = Query(default=None), actor: User = Depends(require_user)):
+def get_grid_risk_production(
+    project_id: str | None = Query(default=None), actor: User = Depends(require_user)
+):
     """Grid-to-process ticket 13: each grid risk (ride-through, island, N-1, connection curtailment) in t/yr and
     EUR/yr per period, with its source file, stamp and stale flag; the total an upper bound (lines may overlap).
     A missing input is null with its name, never 0; EUR null ("Unavailable") with no lost-production value."""
@@ -751,8 +848,12 @@ def get_statistics():
 @results_router.get("/generators")
 def get_generator_results(
     source: str = "lopf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     return _serve_ts("generators_t", "p", source, from_=from_, to_=to_)
 
@@ -760,8 +861,12 @@ def get_generator_results(
 @results_router.get("/storage_dispatch")
 def get_storage_dispatch_results(
     source: str = "lopf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-snapshot StorageUnit power flow (signed MW).
@@ -777,8 +882,12 @@ def get_storage_dispatch_results(
 @results_router.get("/store_dispatch")
 def get_store_dispatch_results(
     source: str = "lopf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-snapshot Store power flow (signed MW). Mirrors /storage_dispatch
@@ -791,8 +900,12 @@ def get_store_dispatch_results(
 @results_router.get("/store_energy")
 def get_store_energy_results(
     source: str = "lopf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-snapshot Store state of energy (MWh). Mirrors n.storage_units_t.state_of_charge
@@ -804,8 +917,12 @@ def get_store_energy_results(
 @results_router.get("/storage")
 def get_storage_results(
     source: str = "lopf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     return _serve_ts("storage_units_t", "state_of_charge", source, from_=from_, to_=to_)
 
@@ -813,8 +930,12 @@ def get_storage_results(
 @results_router.get("/lines")
 def get_line_results(
     source: str = "lopf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     return _serve_ts("lines_t", "p0", source, from_=from_, to_=to_)
 
@@ -822,8 +943,12 @@ def get_line_results(
 @results_router.get("/links")
 def get_link_results(
     source: str = "lopf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-link power flow at ``bus0`` (MW). Signed by PyPSA convention:
@@ -875,8 +1000,13 @@ def get_lcoh():
     n = run.network
     # Effective capital_cost via the same fill PyPSA uses for n.statistics().
     from harness.solve_validity import solved_price_limit
-    payload = compute_lcoh(n, run.cfg or SolverConfig(), result_df=run.result_df,
-                           price_limit=solved_price_limit(run.state, n))
+
+    payload = compute_lcoh(
+        n,
+        run.cfg or SolverConfig(),
+        result_df=run.result_df,
+        price_limit=solved_price_limit(run.state, n),
+    )
     return _not_solved() if payload is None else payload
 
 
@@ -903,8 +1033,9 @@ def get_ac_pf_status():
     # run. RLock allows the same thread to re-enter if a future code path
     # nests another `_state_snapshot()` call.
     s = _state_snapshot()
-    available = (s.get("ac_pf_results") is not None
-                 and s.get("ac_pf_convergence") is not None)
+    available = (
+        s.get("ac_pf_results") is not None and s.get("ac_pf_convergence") is not None
+    )
     if not available:
         return {"available": False}
     return {
@@ -929,8 +1060,10 @@ def get_ac_pf_status():
         # before AA-12 has no `ac_pf_unknown_count` and every row known.
         "converged_count": s.get("ac_pf_converged_count"),
         "known_converged_count": sum(
-            1 for row in (s.get("ac_pf_convergence_list") or [])
-            if isinstance(row, dict) and row.get("ok") is True),
+            1
+            for row in (s.get("ac_pf_convergence_list") or [])
+            if isinstance(row, dict) and row.get("ok") is True
+        ),
         "unknown_count": s.get("ac_pf_unknown_count") or 0,
         "total_snapshots": s.get("ac_pf_total_snapshots") or 0,
     }
@@ -964,7 +1097,10 @@ def get_losses_summary(source: str = "lopf"):
         return _not_solved()
     n = run.network
     payload = compute_losses_summary(
-        n, source, run.state.get("ac_pf_results") is not None, result_df=run.result_df,
+        n,
+        source,
+        run.state.get("ac_pf_results") is not None,
+        result_df=run.result_df,
     )
     return _not_solved() if payload is None else payload
 
@@ -996,7 +1132,10 @@ def get_carrier_kpis():
         return _not_solved()
     n = run.network
     from harness.solve_validity import solved_price_limit
-    payload = compute_carrier_kpis(n, result_df=run.result_df, price_limit=solved_price_limit(run.state, n))
+
+    payload = compute_carrier_kpis(
+        n, result_df=run.result_df, price_limit=solved_price_limit(run.state, n)
+    )
     return _not_solved() if payload is None else payload
 
 
@@ -1017,8 +1156,9 @@ def get_renewable_fraction():
         return _not_solved()
     n = run.network
     settings = _solved_settings(run.state, n) or {}
-    return renewable_fraction_result(n, run.state.get("last_lost_load"),
-                                     settings.get("min_renewable_fraction"))
+    return renewable_fraction_result(
+        n, run.state.get("last_lost_load"), settings.get("min_renewable_fraction")
+    )
 
 
 @results_router.get("/operating_reserve")
@@ -1072,16 +1212,24 @@ def get_emissions(source: str = "lopf"):
     if run is None:
         return _not_solved()
     n = run.network
-    payload = compute_emissions(n, source, result_df=run.result_df,
-                                goal_cap=run.state.get("last_co2_cap") if source == "lopf" else None)
+    payload = compute_emissions(
+        n,
+        source,
+        result_df=run.result_df,
+        goal_cap=run.state.get("last_co2_cap") if source == "lopf" else None,
+    )
     return _not_solved() if payload is None else payload
 
 
 @results_router.get("/transformers")
 def get_transformer_results(
     source: str = "lopf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-snapshot transformer flows (MW on bus0 side). Mirrors /results/lines
@@ -1092,8 +1240,12 @@ def get_transformer_results(
 
 @results_router.get("/unit_commitment")
 def get_unit_commitment(
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-generator unit-commitment results for committable=True units.
@@ -1157,8 +1309,12 @@ def get_line_duals():
 @results_router.get("/voltages")
 def get_voltages(
     source: str = "ac_pf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-snapshot bus voltage magnitude (p.u.) from AC PF.
@@ -1168,14 +1324,20 @@ def get_voltages(
     every bus×snapshot (PyPSA's default v_mag_pu_set). The frontend treats
     "all 1.0" as "no AC PF result" and hides the voltage panel.
     """
-    return _serve_ts("buses_t", "v_mag_pu", source, from_=from_, to_=to_, echo_source=True)
+    return _serve_ts(
+        "buses_t", "v_mag_pu", source, from_=from_, to_=to_, echo_source=True
+    )
 
 
 @results_router.get("/line_reactive")
 def get_line_reactive(
     source: str = "ac_pf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-snapshot reactive power (MVAr) on line bus0 side. AC-PF only.
@@ -1190,18 +1352,28 @@ def get_line_reactive(
 @results_router.get("/transformer_reactive")
 def get_transformer_reactive(
     source: str = "ac_pf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """Per-snapshot reactive power (MVAr) on transformer bus0 side. AC-PF only."""
-    return _serve_ts("transformers_t", "q0", source, from_=from_, to_=to_, echo_source=True)
+    return _serve_ts(
+        "transformers_t", "q0", source, from_=from_, to_=to_, echo_source=True
+    )
 
 
 @results_router.get("/prices")
 def get_prices(
     source: str = "lopf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-bus marginal prices from the LOPF dual variables.
@@ -1225,8 +1397,14 @@ def get_prices(
     try:
         from harness.solve_validity import solved_price_limit
 
-        payload = compute_prices(n, source, from_, to_, result_df=run.result_df,
-                                 price_limit=solved_price_limit(run.state, n))
+        payload = compute_prices(
+            n,
+            source,
+            from_,
+            to_,
+            result_df=run.result_df,
+            price_limit=solved_price_limit(run.state, n),
+        )
     except Exception:  # the service logged it; the route keeps its 204
         return _not_solved()
     return _not_solved() if payload is None else payload
@@ -1257,15 +1435,20 @@ def get_price_drivers(threshold: float = 2000.0, limit: int = 200):
     n = run.network
     from harness.solve_validity import solved_price_limit
 
-    payload = compute_price_drivers(n, threshold, limit,
-                                    price_limit=solved_price_limit(run.state, n))
+    payload = compute_price_drivers(
+        n, threshold, limit, price_limit=solved_price_limit(run.state, n)
+    )
     return _not_solved() if payload is None else payload
 
 
 @results_router.get("/curtailment")
 def get_curtailment(
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     run = _results_run()
     if run is None:
@@ -1291,7 +1474,7 @@ def get_curtailment_by_cause():
     commercial = getattr(run.cfg, "commercial", None)
     try:
         payload = curtailment_by_cause(n, commercial)
-    except Exception:                                   # noqa: BLE001 — as /curtailment does
+    except Exception:  # noqa: BLE001 — as /curtailment does
         logger.exception("results endpoint failed; returning 204 (see traceback)")
         payload = None
     return _not_solved() if payload is None else payload
@@ -1308,7 +1491,11 @@ def get_fmea_modes():
     Hub study is the newest FMEA source, its ``fmea_top`` rows are served
     instead, as the report reads them (template-e2e 24; ``source`` says which).
     """
-    from services.adequacy.copt_endpoint import build_fmea_modes_payload, study_fmea_args
+    from services.adequacy.copt_endpoint import (
+        build_fmea_modes_payload,
+        study_fmea_args,
+    )
+
     try:
         out = build_fmea_modes_payload(
             PyPSAService.get_network(),
@@ -1364,9 +1551,14 @@ def _fmeca_payload() -> dict:
 
     def read(n):
         with PyPSAService.get_lock():
-            return build_fmeca_payload(n, _state.get("solver_config"),
-                                       sweep_record=_state.get("fmea_sweep"),
-                                       groups=groups, windows=windows)
+            return build_fmeca_payload(
+                n,
+                _state.get("solver_config"),
+                sweep_record=_state.get("fmea_sweep"),
+                groups=groups,
+                windows=windows,
+            )
+
     try:
         return ctx_read(PyPSAService.get_active_context(), read)
     except FmecaRefusal as exc:
@@ -1393,7 +1585,12 @@ def get_common_cause():
     ``candidates`` are the diagram's elements a group may name. 409/422 with its kind for a saved file it
     cannot read; 422 when the network has no RBD."""
     from services.adequacy import common_cause, rbd
-    from services.adequacy.ram_inputs import RamInputError, group_dicts, load_groups, member_candidates
+    from services.adequacy.ram_inputs import (
+        RamInputError,
+        group_dicts,
+        load_groups,
+        member_candidates,
+    )
     from services.network_read import ctx_read
 
     project_dir = _ram_project_dir()
@@ -1405,11 +1602,14 @@ def get_common_cause():
     def read(n):
         with PyPSAService.get_lock():
             return member_candidates(rbd.template_rbd(n))
+
     try:
         candidates = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         # As the PUT: the network has no RBD to name members in.
-        raise HTTPException(422, {"error_kind": "cc_no_diagram", "message": str(exc)}) from exc
+        raise HTTPException(
+            422, {"error_kind": "cc_no_diagram", "message": str(exc)}
+        ) from exc
     known = {c["name"] for c in candidates}
     groups = stored.groups if stored else ()
     return {
@@ -1419,7 +1619,8 @@ def get_common_cause():
         # names it, and the FMECA and the MC refuse until it is fixed.
         "unknown_members": {
             g.name: [m for m in g.members if m not in known]
-            for g in groups if any(m not in known for m in g.members)
+            for g in groups
+            if any(m not in known for m in g.members)
         },
         "kinds": list(common_cause.KINDS),
         "max_groups": common_cause.MAX_GROUPS,
@@ -1441,10 +1642,13 @@ def put_common_cause(body: CommonCausePut):
 
     project_dir = _ram_project_dir()
     if project_dir is None:
-        raise HTTPException(409, {
-            "error_kind": "cc_no_project_folder",
-            "message": "Save the project first: its common-cause groups are kept with it.",
-        })
+        raise HTTPException(
+            409,
+            {
+                "error_kind": "cc_no_project_folder",
+                "message": "Save the project first: its common-cause groups are kept with it.",
+            },
+        )
 
     def check(groups):
         def read(n):
@@ -1463,11 +1667,17 @@ def put_common_cause(body: CommonCausePut):
                     # rbd.validate: the network's own diagram data is bad (a
                     # q outside [0, 1], a repeated component), never a 500.
                     raise RamInputError("cc_diagram_invalid", str(exc)) from exc
+
         ctx_read(PyPSAService.get_active_context(), read)
 
     try:
-        stored = save_groups(project_dir, body.expected_version, body.groups, check,
-                             replace_unreadable=body.replace_unreadable)
+        stored = save_groups(
+            project_dir,
+            body.expected_version,
+            body.groups,
+            check,
+            replace_unreadable=body.replace_unreadable,
+        )
     except (RamInputError, common_cause.CommonCauseError) as exc:
         raise _ram_error(exc) from exc
     return {"version": stored.version, "groups": group_dicts(stored.groups)}
@@ -1563,10 +1773,13 @@ def put_maintenance(body: MaintenancePut):
 
     project_dir = _ram_project_dir()
     if project_dir is None:
-        raise HTTPException(409, {
-            "error_kind": "mw_no_project_folder",
-            "message": "Save the project first: its maintenance windows are kept with it.",
-        })
+        raise HTTPException(
+            409,
+            {
+                "error_kind": "mw_no_project_folder",
+                "message": "Save the project first: its maintenance windows are kept with it.",
+            },
+        )
 
     def check(windows):
         groups = load_groups(project_dir).groups
@@ -1595,10 +1808,18 @@ def put_maintenance(body: MaintenancePut):
         ctx_read(PyPSAService.get_active_context(), read)
 
     try:
-        stored = save_windows(project_dir, body.expected_version, body.windows, check,
-                              replace_unreadable=body.replace_unreadable)
-    except (RamInputError, common_cause.CommonCauseError,
-            maintenance.MaintenanceError) as exc:
+        stored = save_windows(
+            project_dir,
+            body.expected_version,
+            body.windows,
+            check,
+            replace_unreadable=body.replace_unreadable,
+        )
+    except (
+        RamInputError,
+        common_cause.CommonCauseError,
+        maintenance.MaintenanceError,
+    ) as exc:
         raise _ram_error(exc) from exc
     return {"version": stored.version, "windows": window_dicts(stored.windows)}
 
@@ -1617,13 +1838,12 @@ def get_fmeca():
 def get_fmeca_xlsx():
     """The same worksheet as ``/fmeca``, its rows in the same order, as xlsx."""
     from services.adequacy.fmea_sweep_runner import fmeca_workbook
+
     return Response(
         content=fmeca_workbook(_fmeca_payload()),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="fmeca.xlsx"'},
     )
-
-
 
 
 # One predicate for the whole mutual-exclusion mesh (sweep / frontier / mc /
@@ -1661,8 +1881,10 @@ def _study_mesh_blocker(self_key: str) -> str | None:
             return f"{label.get(key, key)} is running — wait for it to finish"
     if _solver_in_flight():
         if _state.get("status") == "aborted":
-            return ("a solve is still winding down after its abort — its "
-                    "worker is restoring the network; wait for it to exit")
+            return (
+                "a solve is still winding down after its abort — its "
+                "worker is restoring the network; wait for it to exit"
+            )
         return "a solve is running — wait for it to finish"
     return None
 
@@ -1671,7 +1893,6 @@ def _refuse_if_mesh_busy(self_key: str) -> None:
     blocked = _study_mesh_blocker(self_key)
     if blocked:
         raise HTTPException(409, blocked)
-
 
 
 def _abort_study(key: str, never_run_msg: str) -> dict:
@@ -1712,11 +1933,22 @@ def get_running_study():
     from services.project_context import running_studies
 
     ctx = PyPSAService.get_active_context()
-    project = {"id": getattr(ctx, "project_uuid", None),
-               "name": getattr(ctx, "loaded_project", None)}
+    project = {
+        "id": getattr(ctx, "project_uuid", None),
+        "name": getattr(ctx, "loaded_project", None),
+    }
     rows = running_studies(ctx.solver_state)
-    first = rows[0] if rows else {"study": None, "label": None, "aborting": False,
-                                  "kind": None, "study_id": None}
+    first = (
+        rows[0]
+        if rows
+        else {
+            "study": None,
+            "label": None,
+            "aborting": False,
+            "kind": None,
+            "study_id": None,
+        }
+    )
     return {**first, "running": rows, "project": project}
 
 
@@ -1758,6 +1990,7 @@ def _publish_study(key: str, record: dict, thread: "_threading.Thread") -> None:
             # publish an immutable run manifest (best-effort).
             try:
                 from services import run_evidence as _re
+
                 _re.watch_study_run(key, record)
             except Exception:  # noqa: BLE001
                 pass
@@ -1797,7 +2030,7 @@ def post_fmea_sweep_abort():
     study worker, so a user pressing it would be told the abort succeeded
     while the study kept running.
     """
-    return _abort_study('fmea_sweep', 'no FMEA sweep has been run in this session')
+    return _abort_study("fmea_sweep", "no FMEA sweep has been run in this session")
 
 
 @results_router.post("/fmea_sweep")
@@ -1811,6 +2044,7 @@ def post_fmea_sweep(body: FmeaSweepRequest | None = None):
     """
     from routers.simulation import _state_update
     from services.adequacy.fmea_sweep_runner import start_fmea_sweep
+
     _refuse_if_mesh_busy("fmea_sweep")
     return start_fmea_sweep(
         body,
@@ -1855,7 +2089,7 @@ def post_frontier_abort():
     study worker, so a user pressing it would be told the abort succeeded
     while the study kept running.
     """
-    return _abort_study('frontier', 'no frontier study has been run in this session')
+    return _abort_study("frontier", "no frontier study has been run in this session")
 
 
 @results_router.post("/frontier")
@@ -1871,6 +2105,7 @@ def post_frontier(body: FrontierRequest | None = None):
     """
     from routers.simulation import _state_update
     from services.adequacy.frontier_loop_runner import start_frontier
+
     _refuse_if_mesh_busy("frontier")
     return start_frontier(
         body,
@@ -1919,7 +2154,7 @@ def post_mc_abort():
     study worker, so a user pressing it would be told the abort succeeded
     while the study kept running.
     """
-    return _abort_study('mc', 'no sequential-MC study has been run in this session')
+    return _abort_study("mc", "no sequential-MC study has been run in this session")
 
 
 @results_router.post("/mc")
@@ -1948,6 +2183,7 @@ def post_mc(body: McRequest | None = None):
     cases only the run can discover.
     """
     from services.adequacy.mc_loop_runner import start_mc
+
     _refuse_if_mesh_busy("mc")
     return start_mc(
         body,
@@ -2030,7 +2266,9 @@ def get_coupling_loop():
         # Shallow copy under the lock; `iterations` is REBOUND by the worker,
         # never mutated, so the list this copy captures is frozen for ever.
         out = run_evidence.wire_record(st)
-        out["edited_since_study"] = _study_state.edited_since(st)  # LC-41b, as /margin_loop
+        out["edited_since_study"] = _study_state.edited_since(
+            st
+        )  # LC-41b, as /margin_loop
         return out
 
 
@@ -2052,7 +2290,9 @@ def post_coupling_loop_abort():
     study worker, so a user pressing it would be told the abort succeeded
     while the loop kept solving.
     """
-    return _abort_study('coupling_loop', 'no coupling-loop study has been run in this session')
+    return _abort_study(
+        "coupling_loop", "no coupling-loop study has been run in this session"
+    )
 
 
 @results_router.post("/coupling_loop")
@@ -2080,6 +2320,7 @@ def post_coupling_loop(body: CouplingLoopRequest | None = None):
     """
     from routers.simulation import _state_update
     from services.adequacy.coupling_loop_runner import start_coupling_loop
+
     _refuse_if_mesh_busy("coupling_loop")
     return start_coupling_loop(
         body,
@@ -2104,6 +2345,7 @@ def post_coupling_loop(body: CouplingLoopRequest | None = None):
 # solve (§2.4), that an out-of-reach margin arrives as `validation_failed`
 # rather than as an infeasible LP (§2.5), and that the controller's `x` must
 # never reach the wire (§2.6).
+
 
 @results_router.get("/margin_loop")
 def get_margin_loop():
@@ -2138,7 +2380,9 @@ def post_margin_loop_abort():
     already finishing: "stop" on something that has stopped is satisfied.
     404 only when no run has ever been recorded.
     """
-    return _abort_study('margin_loop', 'no margin-loop study has been run in this session')
+    return _abort_study(
+        "margin_loop", "no margin-loop study has been run in this session"
+    )
 
 
 @results_router.post("/margin_loop")
@@ -2171,6 +2415,7 @@ def post_margin_loop(body: MarginLoopRequest | None = None):
     """
     from routers.simulation import _state_update
     from services.adequacy.margin_loop_runner import start_margin_loop
+
     _refuse_if_mesh_busy("margin_loop")
     return start_margin_loop(
         body,
@@ -2194,6 +2439,7 @@ def get_copt():
     occurrence data (see services/adequacy/occurrence.py).
     """
     from services.adequacy.copt_endpoint import build_copt_payload
+
     try:
         out = build_copt_payload(
             PyPSAService.get_network(),
@@ -2206,8 +2452,6 @@ def get_copt():
     if out is None:
         return Response(status_code=204)
     return out
-
-
 
 
 @results_router.get("/adequacy")
@@ -2225,6 +2469,7 @@ def get_adequacy():
     S2b — the GUI shows "Not modelled", not a missing result).
     """
     from services.adequacy.report import adequacy_payload
+
     # S2b: solved without a target is not "not solved" (`configured: false`).
     run = _side_results()
     out = adequacy_payload(run.state, run.solved_settings)
@@ -2245,11 +2490,13 @@ def get_eh_study():
     if not st:
         return Response(status_code=204)
     from services.study_state import edited_since
+
     out = run_evidence.wire_record(st)
     # C#14 (and LC-30): the panel reads this report first, so a report saved
     # before a basis change is marked here as `/eh_reference_design` marks it.
     if isinstance(out.get("report"), dict):
         from services.adequacy.eh_report import mark_legacy_report
+
         out["report"] = mark_legacy_report(out["report"])
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
@@ -2258,8 +2505,11 @@ def get_eh_study():
 
 
 @results_router.get("/eh_study/why/{figure}")
-def get_eh_study_why(figure: str, project_id: str | None = Query(default=None),
-                     actor: User = Depends(require_user)):
+def get_eh_study_why(
+    figure: str,
+    project_id: str | None = Query(default=None),
+    actor: User = Depends(require_user),
+):
     """
     Why a Guided Energy Hub study figure (`expected_shortfall`, `design_cost`,
     `verdict`) has its value (guided-results 02a): the provenance graph's walk
@@ -2273,14 +2523,21 @@ def get_eh_study_why(figure: str, project_id: str | None = Query(default=None),
     from services.provenance_graph.explain import TargetUnknown, explain_study_figure
 
     with _result_actor(actor):
-        _open_project_read(project_id, "The study's figures are read from the open project; open that "
-                                       "project first.")
+        _open_project_read(
+            project_id,
+            "The study's figures are read from the open project; open that "
+            "project first.",
+        )
         try:
             return explain_study_figure(figure)
         except StudyNotRun as exc:
-            raise HTTPException(exc.status, {"error_kind": "study_not_run", "message": str(exc)}) from exc
+            raise HTTPException(
+                exc.status, {"error_kind": "study_not_run", "message": str(exc)}
+            ) from exc
         except TargetUnknown as exc:
-            raise HTTPException(exc.status, {"error_kind": "why_target_unknown", "message": str(exc)}) from exc
+            raise HTTPException(
+                exc.status, {"error_kind": "why_target_unknown", "message": str(exc)}
+            ) from exc
 
 
 @results_router.post("/eh_study/abort")
@@ -2299,7 +2556,9 @@ def post_eh_study_abort():
 
 
 @results_router.post("/eh_study")
-def post_eh_study_http(body: EhStudyRequest | None = None, user: User = Depends(require_user)):
+def post_eh_study_http(
+    body: EhStudyRequest | None = None, user: User = Depends(require_user)
+):
     """`POST /results/eh_study`. The study's run record is bound to the starting user
     (`run_evidence.start_study_run` reads the acting user); without it the record was silently
     skipped and no run existed (template-e2e 30). The chat tool calls `post_eh_study` itself,
@@ -2319,6 +2578,7 @@ def post_eh_study(body: EhStudyRequest | None = None):
     """
     from routers.simulation import _state_update
     from services.adequacy.eh_study_runner import start_eh_study
+
     _refuse_if_mesh_busy("eh_study")
     return start_eh_study(
         body,
@@ -2422,7 +2682,9 @@ class CampusSource:
     refusal: str | None = None
     detail: str = ""
     digest: str | None = None
-    summary: CampusSummary | None = None    # the study's summary for the report (campus-IC 02/05)
+    summary: CampusSummary | None = (
+        None  # the study's summary for the report (campus-IC 02/05)
+    )
 
     @property
     def run_flags(self) -> tuple[str, ...]:
@@ -2435,8 +2697,9 @@ class CampusSource:
         return cls(refusal=code, detail=detail, digest=json_digest({"error": code}))
 
 
-def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=None,
-                      lineage=()) -> str:
+def _ic_campus_digest(
+    source_hash, stale, flags, assets, unresolved=(), summary=None, lineage=()
+) -> str:
     """The `extra_assets` staleness part. The study's own statements (campus-IC
     02/05: `unresolved` as given; the summary's `study_method` and each asset's
     cost tag, after the cut; campus-IC 04: each asset's `lineage`, `purchase`,
@@ -2444,13 +2707,21 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
     none of them keeps its digest from before (GK plan condition 1)."""
     from services.finance.investment_case_runner import json_digest
 
-    parts = {"source_hash": source_hash, "stale": stale, "flags": list(flags), "assets": assets}
+    parts = {
+        "source_hash": source_hash,
+        "stale": stale,
+        "flags": list(flags),
+        "assets": assets,
+    }
     if unresolved:
         parts["unresolved"] = [dict(u) for u in unresolved]
     if summary is not None and summary.study_method is not None:
         parts["study_method"] = summary.study_method
-    tags = [[n, p, i] for n, p, i in (summary.assets if summary is not None else ())
-            if (p, i) != (None, None)]
+    tags = [
+        [n, p, i]
+        for n, p, i in (summary.assets if summary is not None else ())
+        if (p, i) != (None, None)
+    ]
     if tags:
         parts["cost_tags"] = tags
     if lineage:
@@ -2465,8 +2736,15 @@ def _ic_lineage_meta(assets: list) -> list:
     for a in assets:
         meta = a.get("meta")
         if isinstance(meta, dict) and meta.get("lineage") is not None:
-            out.append((a.get("name"), meta.get("purchase"), meta.get("lineage"),
-                        meta.get("replaces"), meta.get("service_to")))
+            out.append(
+                (
+                    a.get("name"),
+                    meta.get("purchase"),
+                    meta.get("lineage"),
+                    meta.get("replaces"),
+                    meta.get("service_to"),
+                )
+            )
     return out
 
 
@@ -2479,6 +2757,7 @@ def _ic_fold_lineages(assets: list) -> list | str:
     part names differ from it (campus plan C14 buys like for like, so a
     difference is the producer's fault, never stored as a total); a lineage with
     two first purchases."""
+
     def meta(a):
         m = a.get("meta")
         return m if isinstance(m, dict) else {}
@@ -2489,28 +2768,45 @@ def _ic_fold_lineages(assets: list) -> list | str:
         lin = meta(a).get("lineage")
         if meta(a).get("replaces") is None and lin is not None:
             if lin in heads:
-                return f"{_ic_asset_label(a, i)} is a second first purchase of one lineage"
+                return (
+                    f"{_ic_asset_label(a, i)} is a second first purchase of one lineage"
+                )
             heads[lin] = a
     later: dict[int, list] = {}
     for i, a in enumerate(assets):
         if meta(a).get("replaces") is None:
             continue
         seen, prev = set(), a
-        while meta(prev).get("replaces") is not None:      # walk back to the first purchase
+        while meta(prev).get("replaces") is not None:  # walk back to the first purchase
             if id(prev) in seen or meta(prev).get("replaces") not in by_name:
                 return f"{_ic_asset_label(a, i)} replaces no entry of the campus study"
             seen.add(id(prev))
             prev = by_name[meta(prev).get("replaces")]
         head = prev
-        if meta(a).get("lineage") is None or meta(a).get("lineage") != meta(head).get("lineage"):
+        if meta(a).get("lineage") is None or meta(a).get("lineage") != meta(head).get(
+            "lineage"
+        ):
             return f"{_ic_asset_label(a, i)} is not of the lineage it replaces"
-        parts = [p.get("name") if isinstance(p, dict) else None for p in a.get("parts") or ()]
-        first = [p.get("name") if isinstance(p, dict) else None for p in head.get("parts") or ()]
-        if any(a.get(k) != head.get(k) for k in ("kind", "basis", "quantity")) or parts != first:
-            return f"{_ic_asset_label(a, i)} is not like for like with its first purchase"
+        parts = [
+            p.get("name") if isinstance(p, dict) else None for p in a.get("parts") or ()
+        ]
+        first = [
+            p.get("name") if isinstance(p, dict) else None
+            for p in head.get("parts") or ()
+        ]
+        if (
+            any(a.get(k) != head.get(k) for k in ("kind", "basis", "quantity"))
+            or parts != first
+        ):
+            return (
+                f"{_ic_asset_label(a, i)} is not like for like with its first purchase"
+            )
         later.setdefault(id(head), []).append(a)
-    return [(i, a, later.get(id(a), [])) for i, a in enumerate(assets)
-            if meta(a).get("replaces") is None]
+    return [
+        (i, a, later.get(id(a), []))
+        for i, a in enumerate(assets)
+        if meta(a).get("replaces") is None
+    ]
 
 
 #: Lengths a campus string is cut to in the report (campus-IC 02/05): the
@@ -2528,8 +2824,11 @@ def _ic_unresolved(resp: dict) -> list[dict] | None:
         return None
     out = []
     for u in raw:
-        if not isinstance(u, dict) or not isinstance(u.get("need"), str) \
-                or not isinstance(u.get("reason"), str):
+        if (
+            not isinstance(u, dict)
+            or not isinstance(u.get("need"), str)
+            or not isinstance(u.get("reason"), str)
+        ):
             return None
         out.append({"need": u["need"], "reason": u["reason"]})
     return out
@@ -2543,12 +2842,20 @@ def _ic_cost_tags(assets: list) -> list | str:
     tags = []
     for i, a in enumerate(assets):
         meta = a.get("meta", {})
-        prov, ill = (meta.get("provenance"), meta.get("illustrative")) if isinstance(meta, dict) \
+        prov, ill = (
+            (meta.get("provenance"), meta.get("illustrative"))
+            if isinstance(meta, dict)
             else (None, None)
-        if not isinstance(meta, dict) or not (prov is None or isinstance(prov, str)) \
-                or not (ill is None or isinstance(ill, bool)):
-            return (f"{_ic_asset_label(a, i)} has a cost provenance that is not text or an "
-                    "illustrative mark that is not true or false")
+        )
+        if (
+            not isinstance(meta, dict)
+            or not (prov is None or isinstance(prov, str))
+            or not (ill is None or isinstance(ill, bool))
+        ):
+            return (
+                f"{_ic_asset_label(a, i)} has a cost provenance that is not text or an "
+                "illustrative mark that is not true or false"
+            )
         tags.append((a.get("name"), None if prov is None else prov[:_IC_TAG_CUT], ill))
     return tags
 
@@ -2563,11 +2870,18 @@ def _ic_campus_summary(resp: dict, tags: list, unresolved: list):
 
     method = resp.get("study_method")
     method = method if method in _IC_STUDY_METHODS else None
-    needs = dict.fromkeys((u["need"][:_IC_NEED_CUT], u["reason"][:_IC_REASON_CUT])
-                          for u in unresolved)
-    if method is None and not needs and all((p, i) == (None, None) for _n, p, i in tags):
+    needs = dict.fromkeys(
+        (u["need"][:_IC_NEED_CUT], u["reason"][:_IC_REASON_CUT]) for u in unresolved
+    )
+    if (
+        method is None
+        and not needs
+        and all((p, i) == (None, None) for _n, p, i in tags)
+    ):
         return None
-    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs))
+    return CampusSummary(
+        study_method=method, assets=tuple(tags), unresolved=tuple(needs)
+    )
 
 
 def _ic_asset_label(a, i: int) -> str:
@@ -2588,39 +2902,63 @@ def _ic_money_year_problem(assets: list, fin) -> str | None:
     years = set()
     for i, a in enumerate(assets):
         meta = a.get("meta")
-        if not isinstance(meta, dict) or meta.get("currency") is None \
-                or meta.get("price_year") is None:
+        if (
+            not isinstance(meta, dict)
+            or meta.get("currency") is None
+            or meta.get("price_year") is None
+        ):
             return f"{_ic_asset_label(a, i)} states no currency and price year"
         years.add((str(meta["currency"]).upper(), meta["price_year"]))
     if len(years) > 1:
-        logger.warning("investment_case: campus assets priced in %s", sorted(map(str, years)))
+        logger.warning(
+            "investment_case: campus assets priced in %s", sorted(map(str, years))
+        )
         return "the campus assets are priced in different currencies or price years"
     if fin is None or not years:
         return None
     ((currency, year),) = years
     if currency != fin.currency.upper():
-        logger.warning("investment_case: campus assets priced in %r, the case in %s",
-                       currency, fin.currency)
-        return (f"the campus assets are not priced in the case currency {fin.currency}; "
-                + _IC_ONE_MONEY.format(conv="exchange rate", what="currency", case=fin.currency))
+        logger.warning(
+            "investment_case: campus assets priced in %r, the case in %s",
+            currency,
+            fin.currency,
+        )
+        return (
+            f"the campus assets are not priced in the case currency {fin.currency}; "
+            + _IC_ONE_MONEY.format(
+                conv="exchange rate", what="currency", case=fin.currency
+            )
+        )
     if fin.currency_year is not None and year != fin.currency_year:
-        logger.warning("investment_case: campus assets priced in %r money, the case in %s",
-                       year, fin.currency_year)
+        logger.warning(
+            "investment_case: campus assets priced in %r money, the case in %s",
+            year,
+            fin.currency_year,
+        )
         # the library's year is named only when it is a plain year (a detail
         # carries no free-form asset value)
-        theirs = (f"{year} money (the campus asset library's price_year)"
-                  if isinstance(year, int) and not isinstance(year, bool) else "another money year")
-        return (f"the campus assets are priced in {theirs}, the case's price data are "
-                f"{fin.currency_year} (the finance inputs' currency_year); "
-                + _IC_ONE_MONEY.format(conv="price index", what="money year", case=fin.currency_year))
+        theirs = (
+            f"{year} money (the campus asset library's price_year)"
+            if isinstance(year, int) and not isinstance(year, bool)
+            else "another money year"
+        )
+        return (
+            f"the campus assets are priced in {theirs}, the case's price data are "
+            f"{fin.currency_year} (the finance inputs' currency_year); "
+            + _IC_ONE_MONEY.format(
+                conv="price index", what="money year", case=fin.currency_year
+            )
+        )
     return None
 
 
 #: What a money-year refusal asks for (owner, 2026-10-16: keep the refusal, say
 #: what to change). Nothing converts one money into the other.
-_IC_ONE_MONEY = ("no {conv} converts between them, so a case with the campus assets needs the "
-                 "asset library and the finance inputs in one {what}: reprice the campus asset library "
-                 "in {case}, or state the finance inputs in the library's {what}")
+_IC_ONE_MONEY = (
+    "no {conv} converts between them, so a case with the campus assets needs the "
+    "asset library and the finance inputs in one {what}: reprice the campus asset library "
+    "in {case}, or state the finance inputs in the library's {what}"
+)
 
 
 def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
@@ -2634,13 +2972,17 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
 
     assets, source_hash = resp.get("assets"), resp.get("source_hash")
     if not isinstance(assets, list) or not all(isinstance(a, dict) for a in assets):
-        return CampusSource.refused("campus_assets_invalid",
-                                    "the campus study's owner assets are not a list of entries")
+        return CampusSource.refused(
+            "campus_assets_invalid",
+            "the campus study's owner assets are not a list of entries",
+        )
     unresolved = _ic_unresolved(resp)
     if unresolved is None:
-        return CampusSource.refused("campus_assets_invalid",
-                                    "the campus study's unresolved needs are not a list of "
-                                    "entries with a need and a reason")
+        return CampusSource.refused(
+            "campus_assets_invalid",
+            "the campus study's unresolved needs are not a list of "
+            "entries with a need and a reason",
+        )
     if not assets and source_hash is None:
         return CampusSource()
     # The money first: a `meta` that is no record states no money year (as before 02).
@@ -2651,21 +2993,29 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
     if isinstance(tags, str):
         return CampusSource.refused("campus_assets_invalid", tags)
     stale = bool(resp.get("stale"))
-    flags = ("campus_study_stale",) if stale else \
-        (("campus_needs_unresolved",) if unresolved else ())
+    flags = (
+        ("campus_study_stale",)
+        if stale
+        else (("campus_needs_unresolved",) if unresolved else ())
+    )
     bare = [{k: v for k, v in a.items() if k != "meta"} for a in assets]
     summary = _ic_campus_summary(resp, tags, unresolved)
-    digest = _ic_campus_digest(source_hash, stale, flags, bare, unresolved, summary,
-                               _ic_lineage_meta(assets))
-    if stale:                             # GK plan condition 5: no summary for a stale study
+    digest = _ic_campus_digest(
+        source_hash, stale, flags, bare, unresolved, summary, _ic_lineage_meta(assets)
+    )
+    if stale:  # GK plan condition 5: no summary for a stale study
         return CampusSource(flags=flags, unsaved=unsaved, digest=digest)
     folded = _ic_fold_lineages(assets)
     if isinstance(folded, str):
         return CampusSource.refused("campus_assets_invalid", folded)
     lineage_fields = {"renewals", "service_to", "existing_renewal"}
-    names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.name not in lineage_fields]
+    names = [
+        f.name
+        for f in dataclasses.fields(ExtraOwnerAsset)
+        if f.name not in lineage_fields
+    ]
     extras = []
-    for i, a, renewals in folded:         # one at a time: the refused asset is known
+    for i, a, renewals in folded:  # one at a time: the refused asset is known
         try:
             kw = {k: a[k] for k in names}
             meta = a.get("meta") if isinstance(a.get("meta"), dict) else {}
@@ -2673,13 +3023,22 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
                 kw.update(_ic_lineage_fields(meta, renewals))
             extras.append(ExtraOwnerAsset(**kw))
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
-            logger.warning("investment_case: campus asset %s refused: %s",
-                           _ic_asset_label(a, i), type(exc).__name__)
+            logger.warning(
+                "investment_case: campus asset %s refused: %s",
+                _ic_asset_label(a, i),
+                type(exc).__name__,
+            )
             return CampusSource.refused(
                 "campus_assets_invalid",
-                f"{_ic_asset_label(a, i)} is not a valid extra owner asset")
-    return CampusSource(extras=tuple(extras), flags=flags, unsaved=unsaved, digest=digest,
-                        summary=summary)
+                f"{_ic_asset_label(a, i)} is not a valid extra owner asset",
+            )
+    return CampusSource(
+        extras=tuple(extras),
+        flags=flags,
+        unsaved=unsaved,
+        digest=digest,
+        summary=summary,
+    )
 
 
 def _ic_lineage_fields(meta: dict, renewals: list) -> dict:
@@ -2689,13 +3048,21 @@ def _ic_lineage_fields(meta: dict, renewals: list) -> dict:
     `CampusRenewal` per renewal and part, amount = upfront_per_unit × quantity."""
     from services.finance.case import CampusRenewal
 
-    return {"service_to": meta.get("service_to"),
-            "existing_renewal": meta.get("action") == "renew",
-            "renewals": tuple(
-                CampusRenewal(part=p["name"], build_year=r["build_year"],
-                              amount=p["upfront_per_unit"] * r["quantity"], name=r["name"],
-                              service_to=r["meta"].get("service_to"))
-                for r in sorted(renewals, key=lambda r: r["build_year"]) for p in r["parts"])}
+    return {
+        "service_to": meta.get("service_to"),
+        "existing_renewal": meta.get("action") == "renew",
+        "renewals": tuple(
+            CampusRenewal(
+                part=p["name"],
+                build_year=r["build_year"],
+                amount=p["upfront_per_unit"] * r["quantity"],
+                name=r["name"],
+                service_to=r["meta"].get("service_to"),
+            )
+            for r in sorted(renewals, key=lambda r: r["build_year"])
+            for p in r["parts"]
+        ),
+    }
 
 
 def _ic_campus_source(finance: dict | None) -> CampusSource:
@@ -2722,20 +3089,30 @@ def _ic_campus_source(finance: dict | None) -> CampusSource:
         return CampusSource()
     with _db.SessionLocal() as db:
         row = db.get(Project, uuid.UUID(str(pid)))
-        if row is None or not (project_registry.project_dir(row) / ce.SUBDIR / "run").is_dir():
+        if (
+            row is None
+            or not (project_registry.project_dir(row) / ce.SUBDIR / "run").is_dir()
+        ):
             return CampusSource()
         if kind_of(row) != CAPACITY_EXPANSION:
             return CampusSource()
         if not ce.CAMPUS_AVAILABLE:
             flags = ("campus_study_unavailable",)
-            return CampusSource(flags=flags, digest=_ic_campus_digest(None, None, flags, []))
+            return CampusSource(
+                flags=flags, digest=_ic_campus_digest(None, None, flags, [])
+            )
         try:
-            resp = ce.owner_assets_response(row, replacements=True)     # campus-IC 04
+            resp = ce.owner_assets_response(row, replacements=True)  # campus-IC 04
         except Exception as exc:  # noqa: BLE001 — HTTPException, ContractError, anything
-            logger.warning("investment_case: the campus study's owner assets could not be "
-                           "read: %r", exc)
-            return CampusSource.refused("campus_assets_invalid",
-                                        "the campus study's owner assets could not be read")
+            logger.warning(
+                "investment_case: the campus study's owner assets could not be "
+                "read: %r",
+                exc,
+            )
+            return CampusSource.refused(
+                "campus_assets_invalid",
+                "the campus study's owner assets could not be read",
+            )
     try:
         fin = FinanceInputs.model_validate(finance) if finance is not None else None
     except ValueError:
@@ -2753,8 +3130,9 @@ def _ic_read_campus(finance: dict | None) -> CampusSource:
         return _ic_campus_source(finance)
     except Exception as exc:  # noqa: BLE001 — see the docstring
         logger.warning("investment_case: the campus source could not be read: %r", exc)
-        return CampusSource.refused("campus_assets_invalid",
-                                    "the campus study's owner assets could not be read")
+        return CampusSource.refused(
+            "campus_assets_invalid", "the campus study's owner assets could not be read"
+        )
 
 
 def _ic_growth_flags() -> tuple[str, ...]:
@@ -2792,16 +3170,28 @@ def _growth_flags_of(meta: dict | None) -> tuple[str, ...]:
     per (kind, year) its ``growth_inputs`` mark not set, every kind (the
     H2 offtake too, which the electric peak check does not read)."""
     flags: dict[str, None] = {}
-    rows = [g for g in (meta or {}).get("growth_inputs") or []
-            if isinstance(g, dict) and g.get("set") is False]
+    rows = [
+        g
+        for g in (meta or {}).get("growth_inputs") or []
+        if isinstance(g, dict) and g.get("set") is False
+    ]
     for g in sorted(rows, key=lambda g: str(g.get("year"))):
         flags[f"growth_placeholder:{g.get('kind')}_{g.get('year')}"] = None
     return tuple(flags)
 
 
-def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource | None = None,
-                   growth_flags: tuple[str, ...] = (), result_df=None, project_dir=None,
-                   lock=None):
+def _ic_build_case(
+    n,
+    cfg,
+    *,
+    owner: str | None,
+    lost_load,
+    campus: CampusSource | None = None,
+    growth_flags: tuple[str, ...] = (),
+    result_df=None,
+    project_dir=None,
+    lock=None,
+):
     """The adapter closure the runner calls in its worker (plan C1). A seam:
     tests replace this factory with one returning a fake `build_case`.
     `campus` (IC G3 R-2) is the request's campus source: its refusal is raised
@@ -2826,6 +3216,7 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
     # The project directory is read here, on the request, not in the worker.
     if project_dir is None:
         from services.network_lengths import active_project_dir
+
         project_dir = active_project_dir()
     read_df = _result_df if result_df is None else result_df
     net_lock = PyPSAService.get_lock if lock is None else (lambda: lock)
@@ -2837,12 +3228,16 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
     in_run = assistant_tasks.RUN_CONTEXT.get() is not None
     if in_run:
         from services import harness_locks, run_envelope
+
         in_run = not run_envelope.case_baseline_reserved(harness_locks.in_run())
 
     def build():
         from services.finance.investment_case_runner import BUILD_STATS
+
         stats = BUILD_STATS.get()
-        stats = stats if stats is not None else {}  # outside the runner: nobody reads it
+        stats = (
+            stats if stats is not None else {}
+        )  # outside the runner: nobody reads it
         stats["baseline_solves"] = 0  # no LP yet
         from models.finance import FinanceInputs
         from services.finance.case import FinanceRefused
@@ -2864,14 +3259,18 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
         with net_lock():
             plan = baseline_plan(n, cfg, owner)
             if in_run and plan is not None and plan.needed:
-                raise FinanceRefused("baseline_solve", "the case would re-solve the baseline, "
-                                     "which a run's budget does not count")
+                raise FinanceRefused(
+                    "baseline_solve",
+                    "the case would re-solve the baseline, "
+                    "which a run's budget does not count",
+                )
             snap = _network_copy(n) if plan is not None and plan.needed else None
         base = None
         if snap is not None:
             # STUDY-GATE-1 (issue 48): a baseline re-solve of an unlocated
             # project is refused, on the copy it would solve, before any LP.
             from services import site_location
+
             _no_location = site_location.refusal(snap, project_dir)
             if _no_location:
                 raise FinanceRefused(_no_location["code"], _no_location["message"])
@@ -2885,15 +3284,23 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
         with net_lock():
             if BUILD_STATS.get() is not None and getattr(active, "network", None) is n:
                 from services.provenance_graph.runs import input_fingerprint
+
                 stats["network_fingerprint"] = input_fingerprint(active)
-            case = build_finance_case(n, cfg, fin, result_df=read_df, lost_load=lost_load,
-                                      owner=owner,
-                                      extra_assets=campus.extras if campus is not None else (),
-                                      baseline=base)
+            case = build_finance_case(
+                n,
+                cfg,
+                fin,
+                result_df=read_df,
+                lost_load=lost_load,
+                owner=owner,
+                extra_assets=campus.extras if campus is not None else (),
+                baseline=base,
+            )
         if campus is not None and campus.summary is not None:
             case = dataclasses.replace(case, campus=campus.summary)
         flags = (campus.run_flags if campus is not None else ()) + tuple(growth_flags)
         return dataclasses.replace(case, flags=case.flags + flags) if flags else case
+
     return build
 
 
@@ -2932,9 +3339,16 @@ def _ic_source(run: ResultsRun) -> str:
     return study_solve.source_of(_state.get("eh_study"))
 
 
-def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
-                   result_df=None, run_source: str | None = None,
-                   recorded_dispatch: str | None = None) -> tuple[str, dict]:
+def _ic_assumptions(
+    cfg,
+    n,
+    *,
+    lock,
+    extra_assets: str | None = None,
+    result_df=None,
+    run_source: str | None = None,
+    recorded_dispatch: str | None = None,
+) -> tuple[str, dict]:
     """(hash, parts) of the inputs a finance case is built from: the finance
     inputs, the value flows, the rest of the commercial config, the rest of
     the solver config (review B1), the dispatch digest of the solve, the
@@ -2950,7 +3364,10 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
 
     from models.finance import FinanceInputs
     from services.dispatch_status import dispatch_digest
-    from services.finance.investment_case_runner import assumptions_digest, pack_versions
+    from services.finance.investment_case_runner import (
+        assumptions_digest,
+        pack_versions,
+    )
     from services.results.finance_case import degradation_digest, owner_assets_digest
 
     raw = getattr(cfg, "finance", None)
@@ -2968,12 +3385,20 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
         energization = schedule_digest(n)
         # DC chain 45: the degradation curve, when it can reach the case.
         degradation = degradation_digest(n, commercial)
-    return assumptions_digest(finance=raw, commercial=commercial,
-                              dispatch=dispatch_digest(n, result_df or _result_df,
-                                                       recorded=recorded_dispatch), packs=pack_versions(fin),
-                              solver=solver, owner_assets=owner_assets,
-                              extra_assets=extra_assets, energization=energization,
-                              degradation=degradation, run_source=run_source)
+    return assumptions_digest(
+        finance=raw,
+        commercial=commercial,
+        dispatch=dispatch_digest(
+            n, result_df or _result_df, recorded=recorded_dispatch
+        ),
+        packs=pack_versions(fin),
+        solver=solver,
+        owner_assets=owner_assets,
+        extra_assets=extra_assets,
+        energization=energization,
+        degradation=degradation,
+        run_source=run_source,
+    )
 
 
 def _ic_key_as_stored(stored, key, n, result_df) -> tuple[str, dict]:
@@ -3015,18 +3440,29 @@ def _ic_current_assumptions() -> tuple[tuple[str, dict] | None, str | None]:
         cfg, network, live = _state["solver_config"], PyPSAService.get_network(), True
     else:
         cfg, network, live = _ic_cfg(run), run.network, run.source == "live"
-    campus = _ic_read_campus(getattr(cfg, "finance", None))     # outside the lock (IC G3 R-2)
+    campus = _ic_read_campus(
+        getattr(cfg, "finance", None)
+    )  # outside the lock (IC G3 R-2)
     lock = PyPSAService.get_lock()
     if not lock.acquire(timeout=_IC_LOCK_WAIT_S):
         return None, "network_busy"
     try:
+
         def key(recorded):
-            return _ic_assumptions(cfg, network, lock=lock, extra_assets=campus.digest,
-                                   result_df=None if live else run.result_df,
-                                   run_source=None if live else _ic_source(run),
-                                   recorded_dispatch=recorded)
+            return _ic_assumptions(
+                cfg,
+                network,
+                lock=lock,
+                extra_assets=campus.digest,
+                result_df=None if live else run.result_df,
+                run_source=None if live else _ic_source(run),
+                recorded_dispatch=recorded,
+            )
+
         stored = _state.get("investment_case_report")
-        return _ic_key_as_stored(stored, key, network, None if live else run.result_df), None
+        return _ic_key_as_stored(
+            stored, key, network, None if live else run.result_df
+        ), None
     except Exception as exc:  # noqa: BLE001 — a read must not 500 on a bad input
         logger.warning("investment_case staleness key not computable: %s", exc)
         return None, "current_assumptions_not_established"
@@ -3093,14 +3529,16 @@ def _ic_needs(read: Callable[[], list[str]]) -> list[str]:
     a need it cannot read never changes the refusal (template-e2e issue 40)."""
     try:
         return read()
-    except Exception as exc:                            # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.debug("investment_case: a need was not established: %r", exc)
         return []
 
 
 @results_router.post("/investment_case")
-def post_investment_case(body: InvestmentCaseRequest | None = None,
-                         user: User | None = Depends(optional_user)):
+def post_investment_case(
+    body: InvestmentCaseRequest | None = None,
+    user: User | None = Depends(optional_user),
+):
     """
     Start the single-owner investment-case run in a worker thread (IC P4
     WP4.6b): build the `FinanceCase` from the solved network and the stored
@@ -3111,8 +3549,12 @@ def post_investment_case(body: InvestmentCaseRequest | None = None,
     (IC G3, `_ic_campus_source`).
     """
     from routers.simulation import _state_update
-    from services.finance.investment_case_runner import finance_needs, start_investment_case
+    from services.finance.investment_case_runner import (
+        finance_needs,
+        start_investment_case,
+    )
     from services.results.finance_case import connection_need
+
     _refuse_if_mesh_busy("investment_case")
     # DC coherence 04 (owner decision DC-STUDY-RUN-1): the case values the run the results reads
     # serve, through the one selector: the live solve, else the finished, unedited Guided study's.
@@ -3128,12 +3570,24 @@ def post_investment_case(body: InvestmentCaseRequest | None = None,
         from services.provenance_graph import runs
 
         # A value edit kept the last run's dispatch (provenance-graph 13): say so, not "unsolved".
-        why = ("the inputs changed since the last solve: re-run it, the investment case values the "
-               "solved dispatch" if runs.kept_run_stale() else
-               "solve the network first: the investment case values the solved dispatch")
-        raise HTTPException(409, {"code": "not_solved", "message": why,
-                                  "needs": ["not_solved", *known, *_ic_needs(
-                                      lambda: finance_needs(getattr(cfg, "finance", None)))]})
+        why = (
+            "the inputs changed since the last solve: re-run it, the investment case values the "
+            "solved dispatch"
+            if runs.kept_run_stale()
+            else "solve the network first: the investment case values the solved dispatch"
+        )
+        raise HTTPException(
+            409,
+            {
+                "code": "not_solved",
+                "message": why,
+                "needs": [
+                    "not_solved",
+                    *known,
+                    *_ic_needs(lambda: finance_needs(getattr(cfg, "finance", None))),
+                ],
+            },
+        )
     owner = body.owner if body is not None else None
     # IC G3 R-2: the campus study read once, outside the network lock; the case
     # and the staleness key take the same source.
@@ -3142,16 +3596,27 @@ def post_investment_case(body: InvestmentCaseRequest | None = None,
     source = _ic_source(run)
     return start_investment_case(
         body,
-        build_case=_ic_build_case(n, cfg, owner=owner, lost_load=run.state.get("last_lost_load"),
-                                  campus=campus, growth_flags=_ic_growth_flags(),
-                                  # A study run reads its own result snapshots; the live call is as before.
-                                  **({} if run.source == "live" else {"result_df": run.result_df})),
+        build_case=_ic_build_case(
+            n,
+            cfg,
+            owner=owner,
+            lost_load=run.state.get("last_lost_load"),
+            campus=campus,
+            growth_flags=_ic_growth_flags(),
+            # A study run reads its own result snapshots; the live call is as before.
+            **({} if run.source == "live" else {"result_df": run.result_df}),
+        ),
         solver_state=_state,
         state_update=_state_update,
         publish_study=_publish_study,
-        assumptions=lambda: _ic_assumptions(cfg, n, lock=lock, extra_assets=campus.digest,
-                                            result_df=None if run.source == "live" else run.result_df,
-                                            run_source=None if run.source == "live" else source),
+        assumptions=lambda: _ic_assumptions(
+            cfg,
+            n,
+            lock=lock,
+            extra_assets=campus.digest,
+            result_df=None if run.source == "live" else run.result_df,
+            run_source=None if run.source == "live" else source,
+        ),
         source=source,
         case_hash=_ic_case_hash,
         state_lock=PyPSAService.get_solver_state_lock(),
@@ -3199,8 +3664,13 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
 
     ctx, base = _ics_base()
     uid = _run_requester(user)[0]
-    return ics.start(project_name=ctx.loaded_project, project_key=ctx.registry_key,
-                     storage_dir=str(ctx.storage_dir), base=base, user_id=uid)
+    return ics.start(
+        project_name=ctx.loaded_project,
+        project_key=ctx.registry_key,
+        storage_dir=str(ctx.storage_dir),
+        base=base,
+        user_id=uid,
+    )
 
 
 def _ics_base() -> tuple:
@@ -3216,32 +3686,68 @@ def _ics_base() -> tuple:
     from services.workflow_tools import _network_input_fingerprint
 
     if _solver_in_flight():
-        _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "a solve is running; wait for it to finish"})
+        _ics_refuse(
+            {
+                "error_kind": "ic_sensitivity_network_busy",
+                "message": "a solve is running; wait for it to finish",
+            }
+        )
     rec = _state.get("investment_case")
     if isinstance(rec, dict) and rec.get("status") == "running":
-        _ics_refuse({"error_kind": "ic_sensitivity_case_running", "message": "the investment case is running; wait for it"})
+        _ics_refuse(
+            {
+                "error_kind": "ic_sensitivity_case_running",
+                "message": "the investment case is running; wait for it",
+            }
+        )
     stored = _ics_stored_report()
     if not stored or stored.get("npv_at_wacc") is None:
-        _ics_refuse({"error_kind": "ic_sensitivity_no_case", "message":
-                    "run the investment case first: the sensitivities step from its NPV"})
+        _ics_refuse(
+            {
+                "error_kind": "ic_sensitivity_no_case",
+                "message": "run the investment case first: the sensitivities step from its NPV",
+            }
+        )
     current, why = _ic_current_assumptions()
     if current is None or staleness(stored, current, reason=why).get("stale"):
-        _ics_refuse({"error_kind": "ic_sensitivity_case_stale", "message":
-                    "the investment case is out of date: run it again first"})
+        _ics_refuse(
+            {
+                "error_kind": "ic_sensitivity_case_stale",
+                "message": "the investment case is out of date: run it again first",
+            }
+        )
     ctx = PyPSAService.get_active_context()
     if not ctx.storage_dir or not ctx.loaded_project:
-        _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message": "save the project first: the steps solve its saved copy"})
+        _ics_refuse(
+            {
+                "error_kind": "ic_sensitivity_unsaved",
+                "message": "save the project first: the steps solve its saved copy",
+            }
+        )
     if dirty_state.is_dirty(ctx):
-        _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message":
-                    "save the project first: the steps solve its saved copy, and the open project has unsaved changes"})
+        _ics_refuse(
+            {
+                "error_kind": "ic_sensitivity_unsaved",
+                "message": "save the project first: the steps solve its saved copy, and the open project has unsaved changes",
+            }
+        )
     cfg = _state.get("solver_config")
     campus = _ic_read_campus(getattr(cfg, "finance", None))
     if campus.extras:
-        _ics_refuse({"error_kind": "ic_sensitivity_campus_unsupported", "message":
-                    "the case buys campus equipment, which the sensitivities do not re-price yet"})
+        _ics_refuse(
+            {
+                "error_kind": "ic_sensitivity_campus_unsupported",
+                "message": "the case buys campus equipment, which the sensitivities do not re-price yet",
+            }
+        )
     lock = PyPSAService.get_lock()
     if not lock.acquire(timeout=_IC_LOCK_WAIT_S):
-        _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "the network is busy; try again in a moment"})
+        _ics_refuse(
+            {
+                "error_kind": "ic_sensitivity_network_busy",
+                "message": "the network is busy; try again in a moment",
+            }
+        )
     try:
         from services.workflow_tools import _network_copy
 
@@ -3253,8 +3759,13 @@ def _ics_base() -> tuple:
     # was built on, and they then compare against its own key (GK B (80) C2).
     try:
         saved_hash, fingerprint = ics.saved_base(
-            str(ctx.storage_dir), ctx.loaded_project, live_network=live_n,
-            live_parts=current[1], live_fingerprint=live_fp, campus_digest=campus.digest)
+            str(ctx.storage_dir),
+            ctx.loaded_project,
+            live_network=live_n,
+            live_parts=current[1],
+            live_fingerprint=live_fp,
+            campus_digest=campus.digest,
+        )
     except ics.StepStale as exc:
         _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message": exc.reason})
     base = {
@@ -3289,15 +3800,23 @@ def get_investment_case_sensitivities():
     if not rec:
         return Response(status_code=204)
     stored = _ics_stored_report()
-    if not stored or stored.get("assumptions_hash") != (rec.get("base") or {}).get("report_hash"):
+    if not stored or stored.get("assumptions_hash") != (rec.get("base") or {}).get(
+        "report_hash"
+    ):
         out_of_date = True
     else:
         current, why = _ic_current_assumptions()
         out_of_date = bool(staleness(stored, current, reason=why).get("stale"))
-    base = {k: v for k, v in (rec.get("base") or {}).items()
-            if k in ("npv", "irr", "currency", "owner")}
-    return {**{k: v for k, v in rec.items() if k != "base"}, "base": base,
-            "out_of_date": out_of_date}
+    base = {
+        k: v
+        for k, v in (rec.get("base") or {}).items()
+        if k in ("npv", "irr", "currency", "owner")
+    }
+    return {
+        **{k: v for k, v in rec.items() if k != "base"},
+        "base": base,
+        "out_of_date": out_of_date,
+    }
 
 
 @results_router.post("/investment_case/sensitivities/abort")
@@ -3309,7 +3828,12 @@ def post_investment_case_sensitivities_abort():
     ctx = PyPSAService.get_active_context()
     got = ics.abort(str(ctx.storage_dir)) if ctx.storage_dir else None
     if got is None:
-        _ics_refuse({"error_kind": "ic_sensitivity_not_running", "message": "no sensitivities are running"})
+        _ics_refuse(
+            {
+                "error_kind": "ic_sensitivity_not_running",
+                "message": "no sensitivities are running",
+            }
+        )
     return {"status": got.get("status"), "run_id": got.get("run_id")}
 
 
@@ -3324,7 +3848,11 @@ def get_investment_case_report(detail: Literal["export", "full"] = "export"):
 
     if detail == "full":
         report = load_ic_report(_state)
-        return Response(status_code=204) if report is None else report.model_dump(mode="json")
+        return (
+            Response(status_code=204)
+            if report is None
+            else report.model_dump(mode="json")
+        )
     payload, status = ic_report_http_payload(_state)
     return Response(status_code=204) if payload is None else payload
 
@@ -3349,7 +3877,10 @@ def get_investment_case_export():
     return Response(
         content=build_workbook(report, project=project),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
+        headers={
+            "Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")
+        },
+    )
 
 
 # ── business case (business case 08a; spec §7; GK B BC10, 08a C1–C9) ────────
@@ -3375,7 +3906,9 @@ def get_business_case_inputs():
 
 
 @results_router.put("/business_case/inputs")
-def put_business_case_inputs(body: BusinessCaseIn, if_match: str | None = Header(default=None)):
+def put_business_case_inputs(
+    body: BusinessCaseIn, if_match: str | None = Header(default=None)
+):
     """Set (or clear, with null) the business-case inputs. Validated through
     `BusinessCaseConfig`, which runs every `BusinessCaseInputs` validator (422 with the
     field paths, C8); `If-Match` refuses a stale edit (412); 409 while a solve runs.
@@ -3387,30 +3920,46 @@ def put_business_case_inputs(body: BusinessCaseIn, if_match: str | None = Header
     from services.business_case.runner import config_digest, config_or_422, inputs_state
 
     if _solver_in_flight():
-        raise HTTPException(409, {"code": "solver_in_flight",
-                                  "message": "a solve is running on this project; change the "
-                                             "business-case inputs after it finishes"})
+        raise HTTPException(
+            409,
+            {
+                "code": "solver_in_flight",
+                "message": "a solve is running on this project; change the "
+                "business-case inputs after it finishes",
+            },
+        )
     new = None
     if body.business_case is not None:
         new = config_or_422(body.business_case).model_dump(mode="json")
     with PyPSAService.get_solver_state_lock():
-        if _solver_in_flight():          # re-checked under the lock (K1b)
-            raise HTTPException(409, {"code": "solver_in_flight",
-                                      "message": "a solve is running on this project; change "
-                                                 "the business-case inputs after it finishes"})
+        if _solver_in_flight():  # re-checked under the lock (K1b)
+            raise HTTPException(
+                409,
+                {
+                    "code": "solver_in_flight",
+                    "message": "a solve is running on this project; change "
+                    "the business-case inputs after it finishes",
+                },
+            )
         current = _bc_raw()
         tag = _entity_tag(if_match)
         if tag is not None and tag != "*" and tag != config_digest(current):
-            raise HTTPException(412, {"code": "business_case_changed",
-                                      "message": "the business-case inputs changed since they "
-                                                 "were read; reload and re-apply the edit"})
+            raise HTTPException(
+                412,
+                {
+                    "code": "business_case_changed",
+                    "message": "the business-case inputs changed since they "
+                    "were read; reload and re-apply the edit",
+                },
+            )
         merged = dataclasses.asdict(_state["solver_config"])
         merged["business_case"] = new
         try:
-            cfg = _solver_config_from_dict(merged)      # the one config reader (C2, #1009)
+            cfg = _solver_config_from_dict(merged)  # the one config reader (C2, #1009)
         except (TypeError, ValueError) as exc:
-            raise HTTPException(422, {"code": "solver_config_invalid",
-                                      "message": str(exc)[:300]}) from exc
+            raise HTTPException(
+                422, {"code": "solver_config_invalid", "message": str(exc)[:300]}
+            ) from exc
         _state["solver_config"] = cfg
         return inputs_state(new)
 
@@ -3429,25 +3978,39 @@ def get_business_case_preset(variant: str | None = Query(default=None)):
 
     template_id = (_active_template_meta() or {}).get("id")
     if not template_id:
-        raise HTTPException(422, {"code": "template_not_known",
-                                  "message": "this project was not made from a template; add "
-                                             "the business-case lines yourself"})
+        raise HTTPException(
+            422,
+            {
+                "code": "template_not_known",
+                "message": "this project was not made from a template; add "
+                "the business-case lines yourself",
+            },
+        )
     try:
         offered = P.variants(template_id)
     except LookupError as exc:
-        raise HTTPException(422, {"code": "preset_not_found", "message": str(exc)}) from exc
+        raise HTTPException(
+            422, {"code": "preset_not_found", "message": str(exc)}
+        ) from exc
     if variant is None and offered:
         return {"template_id": template_id, "variants": offered, "business_case": None}
     raw_fin = getattr(_state["solver_config"], "finance", None)
     if raw_fin is None:
-        raise HTTPException(422, {"code": "finance_inputs_missing",
-                                  "message": "set the finance inputs first: a preset's cost "
-                                             "defaults are filled in the case's currency"})
+        raise HTTPException(
+            422,
+            {
+                "code": "finance_inputs_missing",
+                "message": "set the finance inputs first: a preset's cost "
+                "defaults are filled in the case's currency",
+            },
+        )
     try:
         fin = FinanceInputs.model_validate(raw_fin)
     except ValidationError as exc:
-        raise HTTPException(422, {"code": "finance_inputs_invalid",
-                                  "message": str(exc.errors()[0]["msg"])}) from exc
+        raise HTTPException(
+            422,
+            {"code": "finance_inputs_invalid", "message": str(exc.errors()[0]["msg"])},
+        ) from exc
     try:
         inputs = P.with_finance_indexation(
             P.preset(template_id, variant, currency=fin.currency), fin.escalation
@@ -3456,17 +4019,31 @@ def get_business_case_preset(variant: str | None = Query(default=None)):
     except DefaultUnitMismatch as exc:
         raise HTTPException(422, refusal_detail(exc)) from exc
     except LookupError as exc:
-        raise HTTPException(422, {"code": "preset_not_found", "message": str(exc)}) from exc
+        raise HTTPException(
+            422, {"code": "preset_not_found", "message": str(exc)}
+        ) from exc
     # The preset's kW per GPU passes the stored config's own check (GK B P1 on C#19): a
     # value it refuses is 422 `business_case_inputs_invalid`, never handed to the client.
-    case = config_or_422({"inputs": inputs.model_dump(mode="json"),
-                          "kw_per_gpu": kw.value if kw else None,
-                          "kw_per_gpu_assumed": kw.model_dump(mode="json") if kw else None})
-    return {"template_id": template_id, "variants": offered,
-            "business_case": {"inputs": case.inputs.model_dump(mode="json"),
-                              "kw_per_gpu": case.kw_per_gpu,
-                              "kw_per_gpu_assumed": (case.kw_per_gpu_assumed.model_dump(mode="json")
-                                                     if case.kw_per_gpu_assumed else None)}}
+    case = config_or_422(
+        {
+            "inputs": inputs.model_dump(mode="json"),
+            "kw_per_gpu": kw.value if kw else None,
+            "kw_per_gpu_assumed": kw.model_dump(mode="json") if kw else None,
+        }
+    )
+    return {
+        "template_id": template_id,
+        "variants": offered,
+        "business_case": {
+            "inputs": case.inputs.model_dump(mode="json"),
+            "kw_per_gpu": case.kw_per_gpu,
+            "kw_per_gpu_assumed": (
+                case.kw_per_gpu_assumed.model_dump(mode="json")
+                if case.kw_per_gpu_assumed
+                else None
+            ),
+        },
+    }
 
 
 def _bc_ic_horizon() -> tuple[tuple[int, int], int] | None:
@@ -3475,7 +4052,9 @@ def _bc_ic_horizon() -> tuple[tuple[int, int], int] | None:
     stored = _state.get("investment_case_report")
     if stored is not None and hasattr(stored, "model_dump"):
         stored = stored.model_dump(mode="json")
-    payload = (((stored or {}).get("sections") or {}).get("project") or {}).get("payload") or {}
+    payload = (((stored or {}).get("sections") or {}).get("project") or {}).get(
+        "payload"
+    ) or {}
     cod, n, base = (payload.get(k) for k in ("cod_year", "analysis_years", "base_year"))
     # A bool is an int to isinstance; a year or a count never is one (GK B F3).
     if not all(isinstance(v, int) and not isinstance(v, bool) for v in (cod, n, base)):
@@ -3516,7 +4095,7 @@ def get_business_case_options():
             variants = P.variants(template_id)
             offered = [o.model_dump(mode="json") for o in P.offered_rows(template_id)]
         except LookupError:
-            pass        # a template with no preset file: a blank table
+            pass  # a template with no preset file: a blank table
     out: dict = {
         "template_id": template_id,
         "variants": variants,
@@ -3526,9 +4105,13 @@ def get_business_case_options():
         # The units a line may take per quantity source (spec §4), from `allowed_units`,
         # the function the validator's `unit_not_allowed` reads (GK B O1).
         "units_by_source": {
-            "typed": {k: list(allowed_units(k, "typed")) for k in ("revenue", "opex", "capex")},
-            "share_of": {k: list(allowed_units(k, "share_of"))
-                         for k in ("revenue", "opex", "capex")},
+            "typed": {
+                k: list(allowed_units(k, "typed")) for k in ("revenue", "opex", "capex")
+            },
+            "share_of": {
+                k: list(allowed_units(k, "share_of"))
+                for k in ("revenue", "opex", "capex")
+            },
             "linked": {},
         },
         # A linked line stores `linked:<output id>@<catalogue_version>`.
@@ -3540,13 +4123,23 @@ def get_business_case_options():
     }
     kinds = ("revenue", "opex", "capex")
     if _solver_in_flight():
-        raise HTTPException(409, {"code": "solver_in_flight",
-                                  "message": "a solve is running on this project; the model "
-                                             "outputs are offered after it finishes"})
+        raise HTTPException(
+            409,
+            {
+                "code": "solver_in_flight",
+                "message": "a solve is running on this project; the model "
+                "outputs are offered after it finishes",
+            },
+        )
     lock = PyPSAService.get_lock()
-    if not lock.acquire(timeout=_IC_LOCK_WAIT_S):       # bounded, never a blocking read (O2)
-        raise HTTPException(409, {"code": "network_busy",
-                                  "message": "the model is busy; read the options again"})
+    if not lock.acquire(timeout=_IC_LOCK_WAIT_S):  # bounded, never a blocking read (O2)
+        raise HTTPException(
+            409,
+            {
+                "code": "network_busy",
+                "message": "the model is busy; read the options again",
+            },
+        )
     try:
         ctx = PyPSAService.get_active_context()
         if ctx.network is None:
@@ -3557,8 +4150,15 @@ def get_business_case_options():
                 out["outputs_reason"] = "no_current_solve"
             else:
                 specs = L.catalogue(ctx.network, solve)
-                out["outputs"] = [{"id": s.id, "label": s.label, "units": list(s.units),
-                                   "derived": s.derived} for s in specs]
+                out["outputs"] = [
+                    {
+                        "id": s.id,
+                        "label": s.label,
+                        "units": list(s.units),
+                        "derived": s.derived,
+                    }
+                    for s in specs
+                ]
                 out["units_by_source"]["linked"] = {
                     s.id: {k: list(allowed_units(k, "linked", s.units)) for k in kinds}
                     for s in specs
@@ -3635,7 +4235,10 @@ def _bc_ic_current() -> str | None:
     current, why = _ic_current_assumptions()
     if current is None:
         return why or "current_assumptions_not_established"
-    if _ic_report_after_stale_run(staleness(stored, current, reason=why))["stale"] is False:
+    if (
+        _ic_report_after_stale_run(staleness(stored, current, reason=why))["stale"]
+        is False
+    ):
         return None
     return "investment_case_out_of_date"
 
@@ -3652,20 +4255,38 @@ def _bc_ic_check() -> tuple[str, str | None]:
         stored = stored.model_dump(mode="json")
     a_hash, c_hash = ic_report_key(stored)
     if a_hash is None or c_hash is None:
-        raise HTTPException(409, {"code": "investment_case_missing", "reason": "no_report",
-                                  "message": "run the investment case first"})
+        raise HTTPException(
+            409,
+            {
+                "code": "investment_case_missing",
+                "reason": "no_report",
+                "message": "run the investment case first",
+            },
+        )
     current, why = _ic_current_assumptions()
     if current is None and why == "network_busy":
         from services.business_case.runner import NETWORK_BUSY_MESSAGE
-        raise HTTPException(409, {"code": "network_busy", "reason": "network_busy",
-                                  "message": NETWORK_BUSY_MESSAGE})
+
+        raise HTTPException(
+            409,
+            {
+                "code": "network_busy",
+                "reason": "network_busy",
+                "message": NETWORK_BUSY_MESSAGE,
+            },
+        )
     st = _ic_report_after_stale_run(staleness(stored, current, reason=why))
     if st["stale"] is not False:
-        raise HTTPException(409, {"code": "investment_case_missing",
-                                  "reason": st.get("reason") or "stale",
-                                  "changed": st.get("changed") or [],
-                                  "message": "the investment case is out of date; run the "
-                                             "investment case first"})
+        raise HTTPException(
+            409,
+            {
+                "code": "investment_case_missing",
+                "reason": st.get("reason") or "stale",
+                "changed": st.get("changed") or [],
+                "message": "the investment case is out of date; run the "
+                "investment case first",
+            },
+        )
     return a_hash, c_hash
 
 
@@ -3673,6 +4294,7 @@ def _bc_read_solve(ic_hash: str):
     """The worker's solve read (C4): under the network lock, the IC key re-read and
     refused if it moved since the route's check, then every linked line's series and the
     lost production from that same live solve."""
+
     def read(case, cfg):
         from models.commercial import CommercialConfig
         from services.business_case import linked_outputs as L
@@ -3680,14 +4302,19 @@ def _bc_read_solve(ic_hash: str):
 
         commercial = getattr(_state["solver_config"], "commercial", None)
         try:
-            bound = CommercialConfig.model_validate(commercial) if isinstance(commercial, dict) \
+            bound = (
+                CommercialConfig.model_validate(commercial)
+                if isinstance(commercial, dict)
                 else None
+            )
         except ValidationError as exc:
             # "Cannot read" is a refusal, never "no shortfall assets" (GK #1079).
-            raise RunRefused("commercial_config_invalid",
-                             "the commercial config cannot be read, so the lost production "
-                             "cannot be bound; fix it and run the investment case again",
-                             detail=str(exc.errors()[0].get("msg"))) from exc
+            raise RunRefused(
+                "commercial_config_invalid",
+                "the commercial config cannot be read, so the lost production "
+                "cannot be bound; fix it and run the investment case again",
+                detail=str(exc.errors()[0].get("msg")),
+            ) from exc
         lock = PyPSAService.get_lock()
         if not lock.acquire(timeout=_IC_LOCK_WAIT_S):
             raise StaleInvestmentCase("network_busy")
@@ -3698,14 +4325,22 @@ def _bc_read_solve(ic_hash: str):
             ctx = PyPSAService.get_active_context()
             n = ctx.network
             solve = L.bind(ctx)
-            outputs = {ln.name: L.resolve(ln, n, solve, kw_per_gpu=cfg.kw_per_gpu,
-                                          lhv_kwh_per_kg=cfg.lhv_kwh_per_kg)
-                       for ln in cfg.inputs.lines
-                       if (ln.quantity_source or "").startswith("linked:")}
+            outputs = {
+                ln.name: L.resolve(
+                    ln,
+                    n,
+                    solve,
+                    kw_per_gpu=cfg.kw_per_gpu,
+                    lhv_kwh_per_kg=cfg.lhv_kwh_per_kg,
+                )
+                for ln in cfg.inputs.lines
+                if (ln.quantity_source or "").startswith("linked:")
+            }
             lost = L.lost_production(n, solve, case, bound)
         finally:
             lock.release()
         return outputs, lost
+
     return read
 
 
@@ -3743,11 +4378,13 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
     if not stored:
         return staleness(None, inputs_raw=None, ic_current=(None, None))
     if not _state.get("investment_case_report"):
-        return staleness(stored, inputs_raw=_bc_raw(),
-                         ic_current=(None, "investment_case_missing"))
+        return staleness(
+            stored, inputs_raw=_bc_raw(), ic_current=(None, "investment_case_missing")
+        )
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
-    return staleness(stored, inputs_raw=_bc_raw(),
-                     ic_current=(current[0] if current else None, why))
+    return staleness(
+        stored, inputs_raw=_bc_raw(), ic_current=(current[0] if current else None, why)
+    )
 
 
 @results_router.post("/business_case/abort")
@@ -3755,7 +4392,9 @@ def post_business_case_abort():
     """Ask a running business-case run to stop (at its next stage; stores nothing)."""
     from services.business_case.runner import STUDY_KEY
 
-    return _abort_study(STUDY_KEY, "no business-case run has been recorded in this session")
+    return _abort_study(
+        STUDY_KEY, "no business-case run has been recorded in this session"
+    )
 
 
 @results_router.post("/business_case")
@@ -3765,23 +4404,41 @@ def post_business_case(user: User | None = Depends(optional_user)):
     report ("run the investment case first", C3); 409 while a solve or another study
     runs, re-checked when the run claims the mesh under the lock (C5)."""
     from routers.simulation import _state_update
-    from services.business_case.runner import STUDY_KEY, config_or_422, start_business_case
+    from services.business_case.runner import (
+        STUDY_KEY,
+        config_or_422,
+        start_business_case,
+    )
 
     _refuse_if_mesh_busy(STUDY_KEY)
     cfg = _state["solver_config"]
     raw = getattr(cfg, "business_case", None)
     if raw is None:
-        raise HTTPException(422, {"code": "business_case_inputs_missing",
-                                  "message": "set the business-case lines first "
-                                             "(PUT /api/results/business_case/inputs)"})
+        raise HTTPException(
+            422,
+            {
+                "code": "business_case_inputs_missing",
+                "message": "set the business-case lines first "
+                "(PUT /api/results/business_case/inputs)",
+            },
+        )
     bc_cfg = config_or_422(raw)
     ic_hash, ic_case_hash = _bc_ic_check()
     n = PyPSAService.get_network()
     campus = _ic_read_campus(getattr(cfg, "finance", None))
     return start_business_case(
-        bc_cfg, raw=raw, ic_hash=ic_hash, ic_case_hash=ic_case_hash,
-        rebuild_ic_case=_ic_build_case(n, cfg, owner=None, lost_load=_state.get("last_lost_load"),
-                                       campus=campus, growth_flags=_ic_growth_flags()),
+        bc_cfg,
+        raw=raw,
+        ic_hash=ic_hash,
+        ic_case_hash=ic_case_hash,
+        rebuild_ic_case=_ic_build_case(
+            n,
+            cfg,
+            owner=None,
+            lost_load=_state.get("last_lost_load"),
+            campus=campus,
+            growth_flags=_ic_growth_flags(),
+        ),
         case_hash=_ic_case_hash,
         read_solve=_bc_read_solve(ic_hash),
         state_update=_state_update,
@@ -3801,20 +4458,34 @@ def _workbook_readers() -> dict:
         try:
             # A scenario's network is its own private copy: no lock to take.
             def key(recorded):
-                return _ic_assumptions(run_ctx.solver_state.get("solver_config"), run_ctx.network,
-                                       lock=contextlib.nullcontext(), result_df=result_df,
-                                       recorded_dispatch=recorded)
-            return _ic_key_as_stored(run_ctx.solver_state.get("investment_case_report"), key,
-                                     run_ctx.network, result_df), None
+                return _ic_assumptions(
+                    run_ctx.solver_state.get("solver_config"),
+                    run_ctx.network,
+                    lock=contextlib.nullcontext(),
+                    result_df=result_df,
+                    recorded_dispatch=recorded,
+                )
+
+            return _ic_key_as_stored(
+                run_ctx.solver_state.get("investment_case_report"),
+                key,
+                run_ctx.network,
+                result_df,
+            ), None
         except Exception as exc:  # noqa: BLE001 — the case then reads stale, never current
-            logger.warning("results workbook: a scenario's case key not computable: %s", exc)
+            logger.warning(
+                "results workbook: a scenario's case key not computable: %s", exc
+            )
             return None, "current_assumptions_not_established"
 
-    return dict(ic_key=ic_key,
-                result_df_for=lambda state: functools.partial(_result_df, state=state),
-                solved_settings_for=lambda state, net: functools.partial(
-                    _solved_settings, state, net),
-                dispatch_ready=_dispatch_ready)
+    return dict(
+        ic_key=ic_key,
+        result_df_for=lambda state: functools.partial(_result_df, state=state),
+        solved_settings_for=lambda state, net: functools.partial(
+            _solved_settings, state, net
+        ),
+        dispatch_ready=_dispatch_ready,
+    )
 
 
 def _workbook_scenarios(cfg, n, freshness: dict):
@@ -3832,16 +4503,28 @@ def _workbook_scenarios(cfg, n, freshness: dict):
     pid = getattr(ctx, "project_uuid", None)
     if not pid:
         return None
-    raw = cfg if isinstance(cfg, dict) else getattr(cfg, "__dict__", {})  # as the comparison reads it
-    fingerprint, digests = wt.input_digest_set(ctx)  # one walk; `digests` vouch for older stamps (FP-OLD-1)
-    base_basis = {"fingerprint": fingerprint, "digests": digests,
-                  "mode": (raw.get("mode"), isinstance(n.snapshots, pd.MultiIndex)),
-                  "basis": basis_digests(ctx), "ok": freshness.get("results_current") is True}
+    raw = (
+        cfg if isinstance(cfg, dict) else getattr(cfg, "__dict__", {})
+    )  # as the comparison reads it
+    fingerprint, digests = wt.input_digest_set(
+        ctx
+    )  # one walk; `digests` vouch for older stamps (FP-OLD-1)
+    base_basis = {
+        "fingerprint": fingerprint,
+        "digests": digests,
+        "mode": (raw.get("mode"), isinstance(n.snapshots, pd.MultiIndex)),
+        "basis": basis_digests(ctx),
+        "ok": freshness.get("results_current") is True,
+    }
 
     readers = _workbook_readers()
     try:
-        return gather_experiments(str(pid), base_basis,
-                                  gather_scenarios(str(pid), base_basis, **readers), **readers)
+        return gather_experiments(
+            str(pid),
+            base_basis,
+            gather_scenarios(str(pid), base_basis, **readers),
+            **readers,
+        )
     except HTTPException as exc:
         if exc.status_code == 404:  # no saved project row (a scratch network)
             return None
@@ -3886,13 +4569,21 @@ def _workbook_verdict(store: dict, record) -> str | None:
 # ResultsWorkbookPicker.tsx's WORKBOOK_NO_RUN by tests/test_workbook_no_run_words_parity.py.
 WORKBOOK_NO_RUN_MESSAGE = "Not run yet: nothing has been solved."
 # The Exports tab's sentence when the inputs changed since the run (UX 42 on provenance-graph 14).
-WORKBOOK_STALE_MESSAGE = "Run again to export the workbook: the inputs changed since the last run."
+WORKBOOK_STALE_MESSAGE = (
+    "Run again to export the workbook: the inputs changed since the last run."
+)
 # The refusals `stored=true` lifts (reports 09, UX 2 (1)): the Exports tab shows the sentence with its
 # "Export the last run" button. One true cause each: the inputs changed, or no fingerprint was recorded.
-_LAST_RUN_AS_IT_IS = " Run again to export current figures, or export the last run as it is."
-WORKBOOK_OUT_OF_DATE_MESSAGE = "Out of date: the inputs changed after the last run." + _LAST_RUN_AS_IT_IS
-WORKBOOK_UNCONFIRMED_MESSAGE = ("Not confirmed current: the last run recorded no input fingerprint, so it "
-                                "cannot be shown to match the current inputs." + _LAST_RUN_AS_IT_IS)
+_LAST_RUN_AS_IT_IS = (
+    " Run again to export current figures, or export the last run as it is."
+)
+WORKBOOK_OUT_OF_DATE_MESSAGE = (
+    "Out of date: the inputs changed after the last run." + _LAST_RUN_AS_IT_IS
+)
+WORKBOOK_UNCONFIRMED_MESSAGE = (
+    "Not confirmed current: the last run recorded no input fingerprint, so it "
+    "cannot be shown to match the current inputs." + _LAST_RUN_AS_IT_IS
+)
 
 
 def _workbook_template():
@@ -3922,8 +4613,9 @@ def _workbook_scope(n, template) -> dict:
         cfg = _state.get("solver_config")
         settings = dataclasses.asdict(cfg) if dataclasses.is_dataclass(cfg) else None
         return flow_scope.read_scope(project_dir, template, settings, no_load=no_load)
-    return flow_scope.effective_preset(flow_scope.preset_for(None)[1],
-                                       has_template=False, no_load=no_load)
+    return flow_scope.effective_preset(
+        flow_scope.preset_for(None)[1], has_template=False, no_load=no_load
+    )
 
 
 _WORKBOOK_NO_DATA = {
@@ -3943,8 +4635,10 @@ def get_results_workbook_views(user: User = Depends(require_user)):
     # never sees a chat write that is rolled back.
     from services.network_read import ctx_read
 
-    return ctx_read(PyPSAService.get_active_context(),
-                    lambda n: _get_results_workbook_views(n, user))
+    return ctx_read(
+        PyPSAService.get_active_context(),
+        lambda n: _get_results_workbook_views(n, user),
+    )
 
 
 def _get_results_workbook_views(n, user: User):
@@ -3952,15 +4646,25 @@ def _get_results_workbook_views(n, user: User):
     from services.flow_scope import CARD_BY_ID
     from services.result_views import _probe
     from services.results_workbook.registry import (
-        WORKBOOK_LABELS, resolve_views, workbook_label, workbook_views)
+        WORKBOOK_LABELS,
+        resolve_views,
+        workbook_label,
+        workbook_views,
+    )
 
     default = set(resolve_views(_workbook_scope(n, _workbook_template())))
-    solved = _dispatch_ready(n)  # before a solve every tab is empty, whatever its probe reads
+    solved = _dispatch_ready(
+        n
+    )  # before a solve every tab is empty, whatever its probe reads
     # After a Guided study only the study's solve exists (template-e2e 30): the probes read the live
     # network, so which tabs the workbook would fill is read off a build from the study's solve.
     from services import study_solve
 
-    from_study = None if solved or study_solve.fallback() is None else _study_workbook_views(n, user)
+    from_study = (
+        None
+        if solved or study_solve.fallback() is None
+        else _study_workbook_views(n, user)
+    )
     if from_study is not None:
         study_solve.note_study_read()  # the chooser lists the study solve's tabs (te 58)
     # `blocked`: the sentence the export's 409 gives when a kept run is out of date, so the chooser
@@ -3972,28 +4676,54 @@ def _get_results_workbook_views(n, user: User):
     stored_export = kept and _kept_run_export(n) is not None
     if stored_export:
         from_study = _study_workbook_views(n, user, stored=True)
-    blocked = (WORKBOOK_OUT_OF_DATE_MESSAGE if stored_export else WORKBOOK_STALE_MESSAGE) if kept else None
+    blocked = (
+        (WORKBOOK_OUT_OF_DATE_MESSAGE if stored_export else WORKBOOK_STALE_MESSAGE)
+        if kept
+        else None
+    )
     previous = chat_tools.acting_user_id()
     chat_tools.set_acting_user(str(user.id))  # the probes read through the chat tools
     try:
         rows = []
         for v in workbook_views():
-            status = (_probe(v)[0] if solved else "no_data" if from_study is None
-                      else "available" if v.label in from_study else "no_data")
-            rows.append({"view_id": v.view_id, "label": workbook_label(v),
-                         "renamed": v.view_id in WORKBOOK_LABELS, "card": v.card,
-                         "card_label": CARD_BY_ID[v.card].label, "selected": v.view_id in default,
-                         "available": status == "available",
-                         "reason": None if status == "available" or blocked else _WORKBOOK_NO_DATA.get(
-                             status, "Not available for this project")})
+            status = (
+                _probe(v)[0]
+                if solved
+                else "no_data"
+                if from_study is None
+                else "available"
+                if v.label in from_study
+                else "no_data"
+            )
+            rows.append(
+                {
+                    "view_id": v.view_id,
+                    "label": workbook_label(v),
+                    "renamed": v.view_id in WORKBOOK_LABELS,
+                    "card": v.card,
+                    "card_label": CARD_BY_ID[v.card].label,
+                    "selected": v.view_id in default,
+                    "available": status == "available",
+                    "reason": None
+                    if status == "available" or blocked
+                    else _WORKBOOK_NO_DATA.get(
+                        status, "Not available for this project"
+                    ),
+                }
+            )
     finally:
         chat_tools.set_acting_user(previous)
     run = _workbook_run(user)
     # The run the workbook holds (its About sheet names the same one): the
     # chooser says which run it exports, beside a past run on Results.
-    return {"views": rows, "blocked": blocked, "run": None if run is None else {
-        "run_id": run.get("run_id"), "started_at": run.get("started_at")},
-        **({"stored_export": True} if stored_export else {})}
+    return {
+        "views": rows,
+        "blocked": blocked,
+        "run": None
+        if run is None
+        else {"run_id": run.get("run_id"), "started_at": run.get("started_at")},
+        **({"stored_export": True} if stored_export else {}),
+    }
 
 
 def _kept_run_out_of_date(n) -> bool:
@@ -4016,8 +4746,11 @@ def _kept_run_export(n) -> dict | None:
     run = _stale_run_snapshot(n)
     if run is None:
         return None
-    return {"network": run.network, "cfg": run.cfg,
-            "state": {**run.state, **dict.fromkeys(_KEPT_RUN_WITHHELD_STUDIES)}}
+    return {
+        "network": run.network,
+        "cfg": run.cfg,
+        "state": {**run.state, **dict.fromkeys(_KEPT_RUN_WITHHELD_STUDIES)},
+    }
 
 
 def _study_workbook_views(n, user: User, stored: bool = False) -> set[str]:
@@ -4037,10 +4770,15 @@ def _study_workbook_views(n, user: User, stored: bool = False) -> set[str]:
             return set()
         about = load_workbook(io.BytesIO(resp.body))["About"]
     except Exception:  # noqa: BLE001 — no readable workbook: every tab reads empty
-        logger.info("results workbook: the study's tabs could not be probed", exc_info=True)
+        logger.info(
+            "results workbook: the study's tabs could not be probed", exc_info=True
+        )
         return set()
-    return {str(r[0]) for r in about.iter_rows(values_only=True)
-            if r[0] and isinstance(r[2], str) and r[2].startswith("sheets:")}
+    return {
+        str(r[0])
+        for r in about.iter_rows(values_only=True)
+        if r[0] and isinstance(r[2], str) and r[2].startswith("sheets:")
+    }
 
 
 def _workbook_run(user: User) -> dict | None:
@@ -4053,7 +4791,9 @@ def _workbook_run(user: User) -> dict | None:
         with _result_actor(user):
             runs = run_evidence.list_project_runs(limit=1, status="completed")["items"]
     except Exception:  # noqa: BLE001 — no run record (a scratch network): About says "not recorded"
-        logger.info("results workbook: no run record for the About sheet", exc_info=True)
+        logger.info(
+            "results workbook: no run record for the About sheet", exc_info=True
+        )
         return None
     return runs[0] if runs else None
 
@@ -4068,18 +4808,29 @@ def _refuse_other_run(run_id: str, latest: dict | None, user: User) -> None:
     with _result_actor(user):
         run_evidence.get_run_evidence(run_id)  # no such run here: typed run_not_found
     held = f" ({latest['run_id']})" if latest is not None else ""
-    raise HTTPException(409, {
-        "error_kind": "results_workbook_past_run",
-        "message": (f"The results workbook holds only the latest run{held}, not run {run_id}. "
-                    "Export that run's kept results instead (export_run_evidence, or "
-                    "Download the kept results in the Export chooser)."),
-        "run_id": run_id, "workbook_run_id": None if latest is None else latest.get("run_id")})
+    raise HTTPException(
+        409,
+        {
+            "error_kind": "results_workbook_past_run",
+            "message": (
+                f"The results workbook holds only the latest run{held}, not run {run_id}. "
+                "Export that run's kept results instead (export_run_evidence, or "
+                "Download the kept results in the Export chooser)."
+            ),
+            "run_id": run_id,
+            "workbook_run_id": None if latest is None else latest.get("run_id"),
+        },
+    )
 
 
 @results_router.get("/workbook.xlsx")
-def get_results_workbook(views: str = "", all_views: bool = Query(False, alias="all"),
-                         stored: bool = False, run_id: str | None = None,
-                         user: User = Depends(require_user)):
+def get_results_workbook(
+    views: str = "",
+    all_views: bool = Query(False, alias="all"),
+    stored: bool = False,
+    run_id: str | None = None,
+    user: User = Depends(require_user),
+):
     """The run's results as one workbook (results-workbook spec; RW-TABS-1):
     About, Overview (investment-grade KPIs with native charts) and a sheet per
     included result view — the project's selected cards, plus `views`
@@ -4096,19 +4847,26 @@ def get_results_workbook(views: str = "", all_views: bool = Query(False, alias="
     `run_not_found` when this project has no such run)."""
     if _solver_in_flight():  # the network carries the LP's transient transforms
         # AA 39 (GK B condition 6): first, so a running solve is refused with no wait.
-        raise HTTPException(409, {
-            "error_kind": "results_workbook_stale",
-            "message": "A solve is running; export once it finishes."})
+        raise HTTPException(
+            409,
+            {
+                "error_kind": "results_workbook_stale",
+                "message": "A solve is running; export once it finishes.",
+            },
+        )
     # AA 39: the whole read goes through the context's write epoch, so it
     # never sees a chat write that is rolled back.
     from services.network_read import ctx_read
 
-    return ctx_read(PyPSAService.get_active_context(),
-                    lambda n: _get_results_workbook(n, views, all_views, stored, run_id, user))
+    return ctx_read(
+        PyPSAService.get_active_context(),
+        lambda n: _get_results_workbook(n, views, all_views, stored, run_id, user),
+    )
 
 
-def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: str | None,
-                          user: User):
+def _get_results_workbook(
+    n, views: str, all_views: bool, stored: bool, run_id: str | None, user: User
+):
     from services import chat_tools
     from services import results_workbook as RW
     from services.finance.report import load_ic_report
@@ -4127,16 +4885,24 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
             # "Not run yet" only when nothing was ever solved; a run kept after an edit, or whose dispatch
             # no longer fits the network, is out of date (the same 409 as a changed-inputs export).
             if not _kept_run_out_of_date(n):
-                raise HTTPException(409, {
-                    "error_kind": "results_workbook_no_run",
-                    "message": WORKBOOK_NO_RUN_MESSAGE})
+                raise HTTPException(
+                    409,
+                    {
+                        "error_kind": "results_workbook_no_run",
+                        "message": WORKBOOK_NO_RUN_MESSAGE,
+                    },
+                )
             # The run's own solve snapshot (provenance-graph 14) is exported on request, labelled out of
             # date: never the kept dispatch recombined with the edited inputs (RPT-09-SNAP-1, PG13-STALE-1).
             kept = _kept_run_export(n)
             if kept is None:
-                raise HTTPException(409, {
-                    "error_kind": "results_workbook_stale",
-                    "message": WORKBOOK_STALE_MESSAGE})
+                raise HTTPException(
+                    409,
+                    {
+                        "error_kind": "results_workbook_stale",
+                        "message": WORKBOOK_STALE_MESSAGE,
+                    },
+                )
             study = kept
         n = study["network"]
         if kept is None:
@@ -4144,16 +4910,29 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     latest = _workbook_run(user)
     if run_id is not None:
         _refuse_other_run(run_id, latest, user)
-    freshness = (solve_freshness() if study is None
-                 else {"inputs_changed_since_solve": True, "results_current": False} if kept
-                 else {"inputs_changed_since_solve": False, "results_current": True})
+    freshness = (
+        solve_freshness()
+        if study is None
+        else {"inputs_changed_since_solve": True, "results_current": False}
+        if kept
+        else {"inputs_changed_since_solve": False, "results_current": True}
+    )
     if not freshness.get("results_current") and not stored:
-        message = (WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
-                   else WORKBOOK_UNCONFIRMED_MESSAGE)
+        message = (
+            WORKBOOK_OUT_OF_DATE_MESSAGE
+            if freshness.get("inputs_changed_since_solve")
+            else WORKBOOK_UNCONFIRMED_MESSAGE
+        )
         # `stored_export`: the one stale refusal `stored=true` lifts, so the picker offers the stored run
         # (reports 09); the in-flight, kept-run and past-run refusals stand with stored=true too.
-        raise HTTPException(409, {"error_kind": "results_workbook_stale", "message": message,
-                                  "stored_export": True})
+        raise HTTPException(
+            409,
+            {
+                "error_kind": "results_workbook_stale",
+                "message": message,
+                "stored_export": True,
+            },
+        )
     template = _workbook_template()
     # A study's solve is judged by its own state (config, lost-load capture, adequacy report, settings,
     # result snapshots): never the live `_state`, which belongs to another solve (template-e2e 30).
@@ -4163,11 +4942,17 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     try:
         included = resolve_views(scope, views.split(","), all_views)
     except UnknownView as exc:
-        raise HTTPException(422, {"error_kind": "unknown_result_view", "message": str(exc)})
+        raise HTTPException(
+            422, {"error_kind": "unknown_result_view", "message": str(exc)}
+        )
     runs = [latest] if latest is not None else []
     # Only a held study's own solve has a verdict to show: a live LOPF workbook is not the study's run
     # (the study solves a private copy), whatever order the two ran in (GK B2 V1).
-    verdict = _workbook_verdict(_state, get_eh_study()) if study is not None and kept is None else None
+    verdict = (
+        _workbook_verdict(_state, get_eh_study())
+        if study is not None and kept is None
+        else None
+    )
     project = PyPSAService.get_loaded_project()
     # A kept run's snapshot records no investment or business case: one stored now may be from after the
     # edit, so neither is shown with the run's figures (GK B on RPT-09-SNAP-1, S1).
@@ -4183,6 +4968,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     # Business case 08a (C7): the stored report and its staleness on the same IC key
     # read; the export never runs it.
     from services.business_case.runner import REPORT_KEY as _BC_KEY
+
     bc_report = None if kept else _state.get(_BC_KEY)
     bc_state = _bc_staleness_now(bc_report, ic_key) if bc_report else None
     # The acting user covers the build too: the views whose routes read a
@@ -4191,20 +4977,42 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     chat_tools.set_acting_user(str(user.id))
     try:
         scenarios = _workbook_scenarios(cfg, n, freshness) if study is None else None
-        blob = RW.build_results_workbook(RW.WorkbookInputs(
-            network=n, cfg=cfg,
-            lost_load=_state.get("last_lost_load") if study is None else held.get("last_lost_load"),
-            result_df=_result_df if study is None else functools.partial(_result_df, state=held),
-            views=included, ic_report=report, case_state=case_state,
-            bc_report=bc_report, bc_state=bc_state, verdict=verdict,
-            project=project, scope=scope, template=template,
-            preset_template=_workbook_preset_template(template), freshness=freshness,
-            stored=stored, run=runs[0] if runs else None, scenarios=scenarios,
-            solved_settings=(_solved_settings if study is None
-                             else functools.partial(_solved_settings, held, n=n)),
-            solver_state=None if study is None else held,
-            project_id=getattr(PyPSAService.get_active_context(), "project_uuid", None),
-            project_for=_workbook_project))
+        blob = RW.build_results_workbook(
+            RW.WorkbookInputs(
+                network=n,
+                cfg=cfg,
+                lost_load=_state.get("last_lost_load")
+                if study is None
+                else held.get("last_lost_load"),
+                result_df=_result_df
+                if study is None
+                else functools.partial(_result_df, state=held),
+                views=included,
+                ic_report=report,
+                case_state=case_state,
+                bc_report=bc_report,
+                bc_state=bc_state,
+                verdict=verdict,
+                project=project,
+                scope=scope,
+                template=template,
+                preset_template=_workbook_preset_template(template),
+                freshness=freshness,
+                stored=stored,
+                run=runs[0] if runs else None,
+                scenarios=scenarios,
+                solved_settings=(
+                    _solved_settings
+                    if study is None
+                    else functools.partial(_solved_settings, held, n=n)
+                ),
+                solver_state=None if study is None else held,
+                project_id=getattr(
+                    PyPSAService.get_active_context(), "project_uuid", None
+                ),
+                project_for=_workbook_project,
+            )
+        )
     except RW.WorkbookTooLarge as exc:
         raise HTTPException(413, {"error_kind": "file_too_large", "message": str(exc)})
     finally:
@@ -4212,16 +5020,28 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     return Response(
         content=blob,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": content_disposition(f"results_{project or 'network'}.xlsx"),
-                 # The run this workbook holds, for the chat tool's result.
-                 **({"X-Workbook-Run-Id": latest["run_id"]} if latest and latest.get("run_id") else {})})
+        headers={
+            "Content-Disposition": content_disposition(
+                f"results_{project or 'network'}.xlsx"
+            ),
+            # The run this workbook holds, for the chat tool's result.
+            **(
+                {"X-Workbook-Run-Id": latest["run_id"]}
+                if latest and latest.get("run_id")
+                else {}
+            ),
+        },
+    )
 
 
 @results_router.get("/eh_readiness")
-def get_eh_readiness(archetype: str, budget_solves: int | None = None,
-                     stages: str | None = None,
-                     dtc_attribution: str | None = None,
-                     pack_overrides: str | None = None):
+def get_eh_readiness(
+    archetype: str,
+    budget_solves: int | None = None,
+    stages: str | None = None,
+    dtc_attribution: str | None = None,
+    pack_overrides: str | None = None,
+):
     """
     Read-only Energy Hub readiness preflight (P14): which Links the pack
     treats as imports and by which §6 rule, critical buses, DtC derivability,
@@ -4240,12 +5060,15 @@ def get_eh_readiness(archetype: str, budget_solves: int | None = None,
 
     if archetype not in _PACK_FACTORY:
         raise HTTPException(
-            422, f"unknown archetype {archetype!r}; expected one of "
-            f"{', '.join(_PACK_FACTORY)}")
+            422,
+            f"unknown archetype {archetype!r}; expected one of "
+            f"{', '.join(_PACK_FACTORY)}",
+        )
     budget = DEFAULT_EH_BUDGET_SOLVES if budget_solves is None else budget_solves
     if not (1 <= budget <= MAX_EH_BUDGET_SOLVES):
         raise HTTPException(
-            422, f"budget_solves must be between 1 and {MAX_EH_BUDGET_SOLVES}")
+            422, f"budget_solves must be between 1 and {MAX_EH_BUDGET_SOLVES}"
+        )
     import json as _json
 
     from services.adequacy.eh_study_runner import (
@@ -4253,18 +5076,21 @@ def get_eh_readiness(archetype: str, budget_solves: int | None = None,
         apply_pack_overrides,
         network_import_overrides,
     )
+
     overrides = None
     if pack_overrides:
         try:
             overrides = _json.loads(pack_overrides)
         except ValueError as exc:
             raise HTTPException(
-                422, f"pack_overrides must be a JSON object: {exc}") from exc
+                422, f"pack_overrides must be a JSON object: {exc}"
+            ) from exc
         if not isinstance(overrides, dict):
             raise HTTPException(422, "pack_overrides must be a JSON object")
     if dtc_attribution is not None and dtc_attribution not in DTC_ATTRIBUTIONS:
         raise HTTPException(
-            422, f"dtc_attribution must be one of {list(DTC_ATTRIBUTIONS)}")
+            422, f"dtc_attribution must be one of {list(DTC_ATTRIBUTIONS)}"
+        )
     stage_list = None
     if stages:
         stage_list = [x.strip() for x in stages.split(",") if x.strip()]
@@ -4278,15 +5104,15 @@ def get_eh_readiness(archetype: str, budget_solves: int | None = None,
     # and walks the network, and must not stall edits or a solve meanwhile.
     with PyPSAService.get_lock():
         snapshot = _private_copy(n)
-    pack = apply_pack_overrides(_PACK_FACTORY[archetype](), overrides,
-                                raise_http=True)
+    pack = apply_pack_overrides(_PACK_FACTORY[archetype](), overrides, raise_http=True)
     if pack.import_overlay.import_p_nom_mw is not None:
         # template-e2e 02d: the preview's import cap is the network's
         # connection limit, filled as the study fills it (and refused where
         # the study refuses), never the pack's constant.
         overrides = network_import_overrides(overrides, archetype, snapshot)
-        pack = apply_pack_overrides(_PACK_FACTORY[archetype](), overrides,
-                                    raise_http=True)
+        pack = apply_pack_overrides(
+            _PACK_FACTORY[archetype](), overrides, raise_http=True
+        )
     try:
         return eh_readiness(
             snapshot,
@@ -4294,9 +5120,11 @@ def get_eh_readiness(archetype: str, budget_solves: int | None = None,
             budget_solves=budget,
             stages=stage_list,
             voll=getattr(cfg, "voll", None) if cfg is not None else None,
-            dtc_attribution=dtc_attribution)
+            dtc_attribution=dtc_attribution,
+        )
     except ValueError as exc:
         from services.adequacy.eh_study import readiness_refusal_classes
+
         if isinstance(exc, readiness_refusal_classes()):
             # The repo's OWN typed refusals: their messages are authored
             # here and tell the caller what to change.
@@ -4306,7 +5134,8 @@ def get_eh_readiness(archetype: str, budget_solves: int | None = None,
         # (CodeQL py/stack-trace-exposure, PR #60).
         logger.exception("eh_readiness failed for archetype %s", archetype)
         raise HTTPException(
-            422, "readiness could not be computed for this network") from exc
+            422, "readiness could not be computed for this network"
+        ) from exc
 
 
 @results_router.get("/eh_reference_design")
@@ -4325,8 +5154,10 @@ def get_eh_reference_design():
 
     record = get_eh_study()
     body, status = eh_reference_design_http_payload(
-        _state, record if isinstance(record, dict) else None,
-        freshness=open_project_freshness)
+        _state,
+        record if isinstance(record, dict) else None,
+        freshness=open_project_freshness,
+    )
     if status == 204:
         return Response(status_code=204)
     return body
@@ -4378,8 +5209,6 @@ def get_eh_levers():
     return table
 
 
-
-
 @results_router.get("/eh_dtc")
 def get_eh_dtc():
     """Last DtC stress table (Phase 4a). 204 if none."""
@@ -4387,6 +5216,7 @@ def get_eh_dtc():
     if not table:
         return Response(status_code=204)
     return table
+
 
 @results_router.get("/reserve_margin")
 def get_reserve_margin():
@@ -4429,8 +5259,12 @@ def get_reserve_margin():
 
 @results_router.get("/lost_load")
 def get_lost_load(
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-bus lost-load dispatch — i.e. the MW that VOLL slack generators
@@ -4445,11 +5279,15 @@ def get_lost_load(
     voll=0 answers `voll_applied: false` with null totals.
     """
     from services.results.lost_load import lost_load_payload
+
     run = _results_run()
-    if run is None:  # nothing solved: the payload's own 204 (no `X-Results-State`, as before)
+    if (
+        run is None
+    ):  # nothing solved: the payload's own 204 (no `X-Results-State`, as before)
         return Response(status_code=204)
-    payload = lost_load_payload(run.network, run.state.get("last_lost_load"),
-                                run.solved_settings, from_, to_)
+    payload = lost_load_payload(
+        run.network, run.state.get("last_lost_load"), run.solved_settings, from_, to_
+    )
     return Response(status_code=204) if payload is None else payload
 
 
@@ -4461,24 +5299,40 @@ def _headline_cards(run: ResultsRun | None = None) -> dict:
     from services.results.lost_load import lost_load_payload
 
     run = run or _results_run()
-    if run is None:  # the caller gated it; a live read of the bound context keeps the old answer
-        run = ResultsRun(PyPSAService.get_network(), _state, _state.get("solver_config"), "live")
+    if (
+        run is None
+    ):  # the caller gated it; a live read of the bound context keeps the old answer
+        run = ResultsRun(
+            PyPSAService.get_network(), _state, _state.get("solver_config"), "live"
+        )
     n = run.network
     try:
         cost = compute_cost_breakdown(n, run.cfg)
     except Exception:  # the service logged it; its cards say there is no breakdown
         cost = None
-    lost_load = lost_load_payload(n, run.state.get("last_lost_load"), run.solved_settings)
+    lost_load = lost_load_payload(
+        n, run.state.get("last_lost_load"), run.solved_settings
+    )
     try:  # the hydrogen cards read the same lcoh as `get_lcoh`, from this run's own cfg and frames
         from harness.solve_validity import solved_price_limit
 
-        lcoh = compute_lcoh(n, run.cfg or SolverConfig(), result_df=run.result_df,
-                            price_limit=solved_price_limit(run.state, n))
+        lcoh = compute_lcoh(
+            n,
+            run.cfg or SolverConfig(),
+            result_df=run.result_df,
+            price_limit=solved_price_limit(run.state, n),
+        )
     except Exception:  # the cards say it could not be read
         logger.exception("headline lcoh could not be read")
         lcoh = None
-    return headline_kpis(run.context(PyPSAService.get_active_context()), template=_workbook_template(),
-                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(run), lcoh=lcoh)
+    return headline_kpis(
+        run.context(PyPSAService.get_active_context()),
+        template=_workbook_template(),
+        cost=cost,
+        lost_load=lost_load,
+        co2=_co2_goal_headline(run),
+        lcoh=lcoh,
+    )
 
 
 def _co2_goal_headline(run) -> dict | None:
@@ -4515,7 +5369,9 @@ def _headline_comparison(cards: list[dict], actor_id) -> dict | None:
     previous = chat_tools.acting_user_id()
     chat_tools.set_acting_user(actor_id)
     try:
-        comparison, base_read = headline_delta.base_case(PyPSAService.get_active_context())
+        comparison, base_read = headline_delta.base_case(
+            PyPSAService.get_active_context()
+        )
         if base_read is None:
             return comparison
         binding = PyPSAService.bind_request_context(base_read["ctx"])
@@ -4524,9 +5380,15 @@ def _headline_comparison(cards: list[dict], actor_id) -> dict | None:
         try:
             base_cards = _headline_cards()["cards"]
         except Exception:  # noqa: BLE001 — the strip still answers, without deltas
-            logger.exception("headline strip: the base case's figures could not be read")
-            return dict(comparison, comparable=False, basis=None,
-                        reason=headline_delta.BASE_UNREADABLE)
+            logger.exception(
+                "headline strip: the base case's figures could not be read"
+            )
+            return dict(
+                comparison,
+                comparable=False,
+                basis=None,
+                reason=headline_delta.BASE_UNREADABLE,
+            )
         finally:
             PyPSAService._turn_cell.reset(cell)
             PyPSAService.reset_request_context(binding)
@@ -4551,11 +5413,15 @@ def get_headline_kpis(request: Request, compare: bool = Query(default=False)):
     if run is None:
         return _not_solved()
     payload = _headline_cards(run)
-    payload["comparison"] = _headline_comparison(
-        payload["cards"], getattr(getattr(request.state, "auth_user", None), "id", None)
-    ) if compare else None
+    payload["comparison"] = (
+        _headline_comparison(
+            payload["cards"],
+            getattr(getattr(request.state, "auth_user", None), "id", None),
+        )
+        if compare
+        else None
+    )
     return payload
-
 
 
 def lp_scaled_load_frame(n, cfg=None, source: str = "lopf", from_state: bool = True):
@@ -4585,8 +5451,12 @@ def lp_scaled_load_frame(n, cfg=None, source: str = "lopf", from_state: bool = T
 @results_router.get("/loads")
 def get_load_results(
     source: str = "lopf",
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
+    from_: int | None = Query(
+        None, alias="from", description="Inclusive start index into the snapshot axis."
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the snapshot axis."
+    ),
 ):
     """
     Per-snapshot load power **as seen by the LP**, after applying
@@ -4614,7 +5484,9 @@ def get_load_results(
     if run is None:
         return _not_solved()
     n = run.network
-    payload = compute_load_results(n, run.cfg, source, from_, to_, result_df=run.result_df)
+    payload = compute_load_results(
+        n, run.cfg, source, from_, to_, result_df=run.result_df
+    )
     return _not_solved() if payload is None else payload
 
 
@@ -4680,8 +5552,13 @@ def get_asset_economics():
         return _not_solved()
     n = run.network
     from harness.solve_validity import solved_price_limit
-    payload = compute_asset_economics(n, run.cfg, result_df=run.result_df,
-                                      price_limit=solved_price_limit(run.state, n))
+
+    payload = compute_asset_economics(
+        n,
+        run.cfg,
+        result_df=run.result_df,
+        price_limit=solved_price_limit(run.state, n),
+    )
     return _not_solved() if payload is None else payload
 
 
@@ -4696,8 +5573,14 @@ def get_billing():
     run = _results_run()
     if _solver_in_flight():
         # The network carries the LP transforms mid-solve (review F9).
-        raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
-                                  "message": "a solve is running; read the bill after it ends"})
+        raise HTTPException(
+            409,
+            {
+                "code": "solver_in_flight",
+                "error_kind": "solver_in_flight",
+                "message": "a solve is running; read the bill after it ends",
+            },
+        )
     if run is None:
         return _not_solved()
     n = run.network
@@ -4726,8 +5609,14 @@ def preview_billing(body: BillingPreviewIn):
     from services.commercial.lp_bindings import CommercialBindingError
     from services.results.billing import compute_billing_preview
 
-    busy = HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
-                               "message": "a solve is running; preview the bill after it ends"})
+    busy = HTTPException(
+        409,
+        {
+            "code": "solver_in_flight",
+            "error_kind": "solver_in_flight",
+            "message": "a solve is running; preview the bill after it ends",
+        },
+    )
     if _solver_in_flight():
         raise busy
     # A solve holds this lock for its whole run: never wait out a solve — a
@@ -4736,16 +5625,27 @@ def preview_billing(body: BillingPreviewIn):
     # lock, so a solve cannot start in between.
     lock = PyPSAService.get_lock()
     if not lock.acquire(timeout=_PREVIEW_LOCK_WAIT_S):
-        raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
-                                  "message": "the network is busy (a solve or an edit); preview "
-                                             "the bill again in a moment"})
+        raise HTTPException(
+            409,
+            {
+                "code": "solver_in_flight",
+                "error_kind": "solver_in_flight",
+                "message": "the network is busy (a solve or an edit); preview "
+                "the bill again in a moment",
+            },
+        )
     try:
         if _solver_in_flight():
             raise busy
         cfg = _state["solver_config"]
         if not getattr(cfg, "commercial", None):
-            raise HTTPException(409, {"code": "no_commercial_config",
-                                      "message": "set the commercial config (poc_link) first"})
+            raise HTTPException(
+                409,
+                {
+                    "code": "no_commercial_config",
+                    "message": "set the commercial config (poc_link) first",
+                },
+            )
         n = PyPSAService.get_network()
         if not _dispatch_ready(n):
             # A kept run whose inputs changed: its own dispatch and settings, labelled (provenance-graph 14).
@@ -4756,35 +5656,51 @@ def preview_billing(body: BillingPreviewIn):
         try:
             payload = compute_billing_preview(n, cfg, body.tariff)
         except _VE as exc:
-            raise HTTPException(422, {"code": "tariff_invalid",
-                                      "message": str(exc.errors()[0].get("msg"))[:300],
-                                      "errors": [{"loc": list(e.get("loc", ())),
-                                                  "msg": str(e.get("msg"))[:200]}
-                                                 for e in exc.errors()[:20]]}) from exc
+            raise HTTPException(
+                422,
+                {
+                    "code": "tariff_invalid",
+                    "message": str(exc.errors()[0].get("msg"))[:300],
+                    "errors": [
+                        {"loc": list(e.get("loc", ())), "msg": str(e.get("msg"))[:200]}
+                        for e in exc.errors()[:20]
+                    ],
+                },
+            ) from exc
         except CommercialBindingError as exc:
-            raise HTTPException(422, {"code": "tariff_not_bindable",
-                                      "message": str(exc)[:500]}) from exc
+            raise HTTPException(
+                422, {"code": "tariff_not_bindable", "message": str(exc)[:500]}
+            ) from exc
     finally:
         lock.release()
     return Response(status_code=204) if payload is None else payload
 
 
 @results_router.get("/cfe_score")
-def get_cfe_score():
+def get_cfe_score(hourly: bool = False):
     """Hourly 24/7 carbon-free matching of the site (P2 WP2.5,
     `services/results/cfe_score.py`). 204 before a solve or without a
-    commercial config."""
+    commercial config. ``?hourly=true`` adds each period's capped hourly rows
+    (DC 27 PR1); a plain bool, since the chat calls this handler directly."""
     from services.results.cfe_score import compute_cfe_score
 
     run = _results_run()
     if _solver_in_flight():
         # The network carries the LP transforms mid-solve (review F9).
-        raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
-                                  "message": "a solve is running; read the score after it ends"})
+        raise HTTPException(
+            409,
+            {
+                "code": "solver_in_flight",
+                "error_kind": "solver_in_flight",
+                "message": "a solve is running; read the score after it ends",
+            },
+        )
     if run is None:
         return _not_solved()
     n = run.network
-    payload = compute_cfe_score(n, run.cfg, result_df=run.result_df)
+    payload = compute_cfe_score(
+        n, run.cfg, result_df=run.result_df, hourly=hourly is True
+    )
     return _not_solved() if payload is None else payload
 
 
@@ -4799,14 +5715,20 @@ def get_value_flows():
 
     run = _results_run()
     if _solver_in_flight():
-        raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
-                                  "message": "a solve is running; read the value flows after it "
-                                             "ends"})
+        raise HTTPException(
+            409,
+            {
+                "code": "solver_in_flight",
+                "error_kind": "solver_in_flight",
+                "message": "a solve is running; read the value flows after it ends",
+            },
+        )
     if run is None:
         return _not_solved()
     n = run.network
-    payload = compute_value_flows(n, run.cfg, result_df=run.result_df,
-                                  lost_load=run.state.get("last_lost_load"))
+    payload = compute_value_flows(
+        n, run.cfg, result_df=run.result_df, lost_load=run.state.get("last_lost_load")
+    )
     return _not_solved() if payload is None else payload
 
 
@@ -4816,22 +5738,44 @@ def _energy_flows_payload(period: int | None, from_: int | None, to_: int | None
 
     run = _results_run()
     if _solver_in_flight():
-        raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
-                                  "message": "a solve is running; read the energy flows after it "
-                                             "ends"})
+        raise HTTPException(
+            409,
+            {
+                "code": "solver_in_flight",
+                "error_kind": "solver_in_flight",
+                "message": "a solve is running; read the energy flows after it ends",
+            },
+        )
     if run is None:
         return _not_solved()
     n = run.network
-    window = None if from_ is None and to_ is None else (from_ or 0, to_ if to_ is not None else 10 ** 9)
-    return energy_flows(n, period, window, result_df=run.result_df,
-                        lost_load=run.state.get("last_lost_load"))
+    window = (
+        None
+        if from_ is None and to_ is None
+        else (from_ or 0, to_ if to_ is not None else 10**9)
+    )
+    return energy_flows(
+        n,
+        period,
+        window,
+        result_df=run.result_df,
+        lost_load=run.state.get("last_lost_load"),
+    )
 
 
 @results_router.get("/energy_flows")
 def get_energy_flows(
-    period: int | None = Query(None, description="Investment period (default: the first)."),
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the period's snapshots."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the period's snapshots."),
+    period: int | None = Query(
+        None, description="Investment period (default: the first)."
+    ),
+    from_: int | None = Query(
+        None,
+        alias="from",
+        description="Inclusive start index into the period's snapshots.",
+    ),
+    to_: int | None = Query(
+        None, alias="to", description="Inclusive end index into the period's snapshots."
+    ),
 ):
     """Source → Via → Destination site energy in MWh for one period
     (`services/results/energy_flows.py`). 204 before a solve; 200
@@ -4852,51 +5796,97 @@ def get_energy_flows_csv(
     from services.results.energy_flows import csv_text
 
     # AA 39: a durable file, so read through the context's write epoch.
-    payload = ctx_read(PyPSAService.get_active_context(),
-                       lambda n: _energy_flows_payload(period, from_, to_))
+    payload = ctx_read(
+        PyPSAService.get_active_context(),
+        lambda n: _energy_flows_payload(period, from_, to_),
+    )
     if isinstance(payload, Response):
         return payload
     if payload.get("status") != "ok":
-        raise HTTPException(409, {"code": "energy_flows_not_established",
-                                  "message": payload.get("reason") or "; ".join(payload.get("flags") or [])
-                                  or "the energy flows could not be established"})
+        raise HTTPException(
+            409,
+            {
+                "code": "energy_flows_not_established",
+                "message": payload.get("reason")
+                or "; ".join(payload.get("flags") or [])
+                or "the energy flows could not be established",
+            },
+        )
     from services import study_solve
 
     text, name = csv_text(payload), "energy_flows.csv"
     if study_solve.served_source() == "snapshot":
         # Stale figures never leave the app unmarked (provenance-graph 14, UX 42).
-        text, name = f"{OUT_OF_DATE_EXPORT_LINE}\n{text}", "energy_flows_out_of_date.csv"
-    return Response(text, media_type="text/csv",
-                    headers={"Content-Disposition": content_disposition(name)})
+        text, name = (
+            f"{OUT_OF_DATE_EXPORT_LINE}\n{text}",
+            "energy_flows_out_of_date.csv",
+        )
+    return Response(
+        text,
+        media_type="text/csv",
+        headers={"Content-Disposition": content_disposition(name)},
+    )
 
 
 # The first line of an export of a stale run's figures: the Results band's own words, as a "# " comment line
 # so a reader's comment handling (pandas `comment="#"`) skips it (UX 42).
-OUT_OF_DATE_EXPORT_LINE = "# Out of date: these figures are from the last run, before your latest edits."
+OUT_OF_DATE_EXPORT_LINE = (
+    "# Out of date: these figures are from the last run, before your latest edits."
+)
 
 
-def _load_shape_payload(period: int | None, from_: int | None, to_: int | None, week: int | None):
+def _load_shape_payload(
+    period: int | None, from_: int | None, to_: int | None, week: int | None
+):
     """The load shape of the solved network, or a Response (204) / 409."""
     from services.results.load_shape import load_shape
 
     run = _results_run()
     if _solver_in_flight():
-        raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
-                                  "message": "a solve is running; read the load shape after it ends"})
+        raise HTTPException(
+            409,
+            {
+                "code": "solver_in_flight",
+                "error_kind": "solver_in_flight",
+                "message": "a solve is running; read the load shape after it ends",
+            },
+        )
     if run is None:
         return _not_solved()
     n = run.network
-    window = None if from_ is None and to_ is None else (from_ or 0, to_ if to_ is not None else 10 ** 9)
-    return load_shape(n, period, window, week, result_df=run.result_df,
-                      lost_load=run.state.get("last_lost_load"))
+    window = (
+        None
+        if from_ is None and to_ is None
+        else (from_ or 0, to_ if to_ is not None else 10**9)
+    )
+    return load_shape(
+        n,
+        period,
+        window,
+        week,
+        result_df=run.result_df,
+        lost_load=run.state.get("last_lost_load"),
+    )
 
 
 @results_router.get("/load_shape")
 def get_load_shape(
-    period: int | None = Query(None, description="Investment period (default: the first)."),
-    from_: int | None = Query(None, alias="from", description="Inclusive start index into the period's snapshots (heatmaps)."),
-    to_: int | None = Query(None, alias="to", description="Inclusive end index into the period's snapshots (heatmaps)."),
-    week: int | None = Query(None, description="Index into the period's calendar weeks (profile snapshot)."),
+    period: int | None = Query(
+        None, description="Investment period (default: the first)."
+    ),
+    from_: int | None = Query(
+        None,
+        alias="from",
+        description="Inclusive start index into the period's snapshots (heatmaps).",
+    ),
+    to_: int | None = Query(
+        None,
+        alias="to",
+        description="Inclusive end index into the period's snapshots (heatmaps).",
+    ),
+    week: int | None = Query(
+        None, description="Index into the period's calendar weeks (profile snapshot)."
+    ),
 ):
     """Import/export heatmaps, a one-week profile, monthly and annual site
     energy (`services/results/load_shape.py`). 204 before a solve; 200

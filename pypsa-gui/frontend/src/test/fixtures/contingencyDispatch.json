@@ -19,7 +19,9 @@
    "cost": 16000.0,
    "covered": true,
    "dispatch": {
+    "complete": true,
     "note": "Rows are the model's snapshots in order; with weighted or representative snapshots they are not chronological hours. Import is the MW delivered at the site. A window never spans investment periods.",
+    "null_values": 0,
     "period": null,
     "series": [
      {
@@ -43,6 +45,7 @@
       ]
      }
     ],
+    "series_dropped": 0,
     "series_total": 2,
     "shown": 4,
     "snapshots": [
