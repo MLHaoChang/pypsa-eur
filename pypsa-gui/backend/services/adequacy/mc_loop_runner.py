@@ -136,30 +136,16 @@ def start_mc(
     # so the network is free the moment the lock is released.
     from services.adequacy.activity import activity_summary as _activity_summary
 
-    n = PyPSAService.get_network()
-    population = None
-    snapshot_fp = None
-    margin_payload = None
-    from services import dirty_state
-    with PyPSAService.get_lock():
-        # STUDY-GATE-1 (issue 48): the gate reads the network this snapshot is
-        # taken from, inside the same hold; the worker only reads the arrays.
-        from services import site_location
-        from services.network_lengths import active_project_dir
+    from services import dirty_state, study_solve
 
-        _no_location = site_location.refusal(n, active_project_dir())
-        if _no_location:
-            raise HTTPException(422, _no_location)
-        # LC-37: the edit counter of the network this snapshot reads, as the
-        # EH study keeps it; `edited_since_study` compares it.
-        network_revision = dirty_state.revision()
-        # template-e2e 59 (2): and the solve sidecars this network goes with,
-        # snapshotted in the same hold, as the freshness basis the record
-        # carries (`study_state.edited_since`); the snapshot itself is not
-        # needed past the hold.
-        study_ctx = PyPSAService.get_active_context()
-        project_dir = getattr(study_ctx, "storage_dir", None)
-        sidecar_basis = _sidecar_basis(project_dir)
+    def snapshot(pair):
+        # dc-expert 02 (GK A M1, M2): everything the run takes from the network
+        # or its solve, from the one solve the COPT stands on. `read_pair` may
+        # call this twice, so it only reads and returns.
+        n = pair.network
+        population = None
+        snapshot_fp = None
+        margin_payload = margin_missing = None
         vre_names = [nm for kind, nm in assets if kind == "vre"]
         # Walkthrough asset-investment 01: the goal's LOLE on this horizon,
         # by the loops' one conversion, for the verdict the result carries.
@@ -214,7 +200,7 @@ def start_mc(
         try:
             inputs = assemble_fleet(
                 n, scope, side=side, vre_assets=vre_names,
-                cfg=solver_state.get("solver_config"))
+                cfg=pair.cfg)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         # DC chain 72: the project's common-cause groups, applied to the
@@ -252,7 +238,41 @@ def start_mc(
             )
             population = portfolio_population(side, inputs)
             snapshot_fp = network_fingerprint(n)
-            margin_payload = _copy.deepcopy(solver_state.get("last_reserve_margin"))
+            margin_payload = _copy.deepcopy(pair.state.get("last_reserve_margin"))
+            if margin_payload is None and study_ctx.solver_state.get("last_reserve_margin"):
+                margin_missing = (
+                    "the project's last reserve margin was calculated for another solve than the "
+                    "one this run measures, so there is nothing to compare the portfolio credit "
+                    "with; the ELCC rows stand alone")
+        return (study_solve.solve_name(pair.state), mc_goal, target_horizon, installed,
+                grid_side, inputs, common_cause_block, ram_inputs_basis, maintenance_block,
+                activity_block, has_process, population, snapshot_fp, margin_payload,
+                margin_missing)
+
+    with PyPSAService.get_lock():
+        # STUDY-GATE-1 (issue 48): the gate reads the project's network inside
+        # the hold the snapshot is taken in; the worker only reads the arrays.
+        from services import site_location
+        from services.network_lengths import active_project_dir
+
+        study_ctx = PyPSAService.get_active_context()
+        project_dir = getattr(study_ctx, "storage_dir", None)
+        n = PyPSAService.get_network()
+        _no_location = site_location.refusal(n, active_project_dir())
+        if _no_location:
+            raise HTTPException(422, _no_location)
+        # LC-37: the edit counter of the network this snapshot reads, as the
+        # EH study keeps it; `edited_since_study` compares it.
+        network_revision = dirty_state.revision()
+        # template-e2e 59 (2): and the solve sidecars this network goes with,
+        # snapshotted in the same hold, as the freshness basis the record
+        # carries (`study_state.edited_since`); the snapshot itself is not
+        # needed past the hold.
+        sidecar_basis = _sidecar_basis(project_dir)
+        (solve_source, mc_goal, target_horizon, installed, grid_side, inputs,
+         common_cause_block, ram_inputs_basis, maintenance_block, activity_block,
+         has_process, population, snapshot_fp, margin_payload,
+         margin_missing) = study_solve.read_pair(study_ctx, snapshot, network=n)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -287,6 +307,7 @@ def start_mc(
     record: dict = {"status": "running", "result": None, "error": None,
                     "goal_sources": goal_sources,
                     "network_revision": network_revision,
+                    "solve_source": solve_source,
                     "project_dir": project_dir,
                     "sidecar_digests": sidecar_basis,
                     "ram_inputs_basis": ram_inputs_basis,
@@ -348,7 +369,8 @@ def start_mc(
                     inputs, population, margin_payload=margin_payload,
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
                     cov_target=cov_target, baseline=metrics, baseline_key=key,
-                    stop_event=stop_event, grid_side=grid_side)
+                    stop_event=stop_event, grid_side=grid_side,
+                    margin_missing=margin_missing)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

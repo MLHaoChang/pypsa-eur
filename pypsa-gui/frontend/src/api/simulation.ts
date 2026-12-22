@@ -398,6 +398,10 @@ export interface ElccPortfolioBlock {
 export interface McStatus {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** dc-expert 02: set when the run cannot stand beside the COPT shown: it measured another solve, or
+   *  is from before runs named theirs. `solve_note` is the backend's sentence, printed as it comes. */
+  solve_match?: 'other' | 'unknown'
+  solve_note?: string
   /** `aborted` since Phase 12e: stopped by `/results/mc/abort`, carrying the
    *  headline metrics and whichever ELCC rows completed first. */
   status: 'running' | 'done' | 'failed' | 'aborted'

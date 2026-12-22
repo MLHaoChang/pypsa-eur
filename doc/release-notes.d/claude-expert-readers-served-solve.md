@@ -7,3 +7,5 @@
 * Fix(pypsa-gui): A contingency sweep run after a study with no dispatch solve measures the study's own solve, with the units it built. Rows of a sweep that measured another solve are left out of the failure modes, with a sentence that says so.
 
 * Fix(pypsa-gui): In Expert, the failure-mode table on Stress & FMEA no longer shrinks to nothing when the page is longer than the window.
+
+* Fix(pypsa-gui): A Monte Carlo run after a study with no dispatch solve samples the units the study built, and the capacity-credit list offers them. When the last run was made on another solve than the COPT screening shows, the Monte Carlo panel, the report and the assistant say so.

@@ -1,6 +1,6 @@
 # The Monte Carlo run and the ELCC candidates may leave out what a study built
 
-Status: needs-triage
+Status: fixed with findings 02 and 08 (PR 1)
 Severity: major
 Area: data-centre template, Expert mode (e2e-2026-12-22)
 Evidence: code reading (not reproduced)
@@ -14,3 +14,7 @@ The contingency sweep (`POST /results/fmea_sweep`) read the live network too; it
 ## Suggested fix
 
 Reproduce first. If confirmed, read the network and its config through `study_solve.read_pair`, and name the units left out when the study is out of date (`study_solve.left_out`).
+
+## Comments
+
+- 2026-12-22: Fixed in PR 1 on GK A (68)'s conditions M1 to M6 (verbatim at the end of issue 02). The run and the candidates read `study_solve.read_pair`; the record carries `solve_source`; `GET /results/mc` says when the run measured another solve than the COPT shows. The units an out-of-date study sized are named once, under the COPT chips on the same page.

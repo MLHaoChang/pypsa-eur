@@ -36,7 +36,7 @@ const tab = async (page, name) => {
   await page.evaluate(async t => (await import('/src/layout/flowNavigation.ts')).showResultsTab(t), name)
   await page.waitForTimeout(2500)
 }
-const shot = async (page, testId, name) => {
+const shot = async (page, testId, name, width = 900) => {
   await page.evaluate(() => { for (const n of document.querySelectorAll('div[style*="z-index: 9999"]')) n.style.visibility = 'hidden' })
   const el = page.getByTestId(testId).first()
   await el.evaluate(n => n.scrollIntoView({ block: 'start' }))
@@ -44,7 +44,22 @@ const shot = async (page, testId, name) => {
   const b = await el.boundingBox()
   // The section with the page around it, never the app's bars below the scroll area.
   const top = Math.max(0, b.y - 60)
-  await page.screenshot({ path: path.join(OUT, `${name}.png`), clip: { x: b.x - 10, y: top, width: Math.min(900, b.width + 20), height: Math.min(520, 1440 - top) } })
+  await page.screenshot({ path: path.join(OUT, `${name}.png`), clip: { x: b.x - 10, y: top, width: Math.min(width, b.width + 20), height: Math.min(520, 1440 - top) } })
+}
+// The Monte Carlo panel: its notice slot, then the cross-engine table.
+const mcShots = async (auth, stage, payload = null) => {
+  for (const scheme of ['light', 'dark']) {
+    const { ctx, page } = await context(auth, scheme, 'expert')
+    if (payload) await page.route(u => u.pathname === '/api/results/mc', async r => {
+      const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), ...payload } })
+    })
+    await tab(page, 'adequacy')
+    await page.getByTestId('mc-toggle').click()
+    await page.getByTestId('engine-comparison').waitFor()
+    await shot(page, 'mc-panel', `${stage}-panel-${scheme}`, 1200)
+    await shot(page, 'engine-comparison', `${stage}-table-${scheme}`, 1200)
+    await ctx.close()
+  }
 }
 const views = async (auth, stage, { several = false } = {}) => {
   for (const scheme of ['light', 'dark']) for (const mode of ['expert', 'guided']) {
@@ -117,6 +132,19 @@ try {
       if (s?.status !== 'running') return `${s?.status} ${s?.error ?? ''} ${s?.solve_source}`
     }
   }))
+  // MC=1: a Monte Carlo run of the study's solve, which the edit below makes an earlier state's.
+  else if (process.env.MC) {
+    console.log('mc', await page.evaluate(async () => {
+      const client = (await import('/src/api/client.ts')).default
+      await client.post('/results/mc', { draws: 64 })
+      for (;;) {
+        await new Promise(r => setTimeout(r, 2000))
+        const s = (await client.get('/results/mc')).data
+        if (s?.status !== 'running') return `${s?.status} ${s?.error ?? ''} ${s?.solve_source} ${s?.solve_match}`
+      }
+    }))
+    await mcShots(auth, 'mc-same-solve')
+  }
   else if (!process.env.AFTER_EDIT_ONLY) await views(auth, 'after-study')
   console.log('edit', await page.evaluate(async () => {
     const client = (await import('/src/api/client.ts')).default
@@ -128,7 +156,11 @@ try {
       .catch(e => { throw new Error(JSON.stringify(e.response?.data)) })
     return (await client.get('/results/fmeca')).data.left_out
   }))
-  if (process.env.SWEEP) {
+  if (process.env.MC) {
+    await mcShots(auth, 'mc-earlier-state')
+    // A run from before the stamp: the backend's own sentence (UNKNOWN), swapped into the real answer.
+    await mcShots(auth, 'mc-not-recorded', { edited_since_study: false, solve_match: 'unknown', solve_note: process.env.UNKNOWN })
+  } else if (process.env.SWEEP) {
     for (const scheme of ['light', 'dark']) for (const mode of ['expert', 'guided']) {
       const c = await context(auth, scheme, mode)
       await tab(c.page, 'fmea')

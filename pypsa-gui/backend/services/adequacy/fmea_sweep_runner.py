@@ -78,9 +78,7 @@ def start_fmea_sweep(
     from services import study_solve
 
     def solve(pair):
-        state = {**study_ctx.solver_state,
-                 study_solve.SERVED_KEY: pair.source == "study"}
-        return pair.network, pair.cfg, study_solve.solve_name(state)
+        return pair.network, pair.cfg, study_solve.solve_name(pair.state)
 
     n, cfg, solve_source = study_solve.read_pair(
         study_ctx, solve, network=PyPSAService.get_network())

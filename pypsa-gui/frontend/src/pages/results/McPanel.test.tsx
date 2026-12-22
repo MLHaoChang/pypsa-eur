@@ -918,4 +918,32 @@ describe('McPanel — edited since the study (LC-41)', () => {
       expect(screen.queryByTestId('mc-edited')).toBeNull()
     }
   })
+
+  // dc-expert 02: the backend's sentence takes the line's place, never beside it.
+  it.each([
+    ['other', true, 'Sequential MC (earlier state)', true],
+    ['unknown', false, 'Sequential MC (state not recorded)', false],
+    ['unknown', true, 'Sequential MC (state not recorded)', true],
+  ] as const)('a run of another solve (%s, edited %s) says so and is not aligned with the COPT',
+    async (solve_match, edited, label, amber) => {
+      vi.mocked(resultsApi.getMc).mockResolvedValue({
+        ...DONE, edited_since_study: edited, solve_match, solve_note: 'The backend sentence.' } as never)
+      await openPanel()
+      const notice = await screen.findByTestId('mc-edited')
+      expect(notice.textContent).toBe('The backend sentence.')
+      expect(notice.className.includes('text-warn')).toBe(amber)
+      expect(screen.queryByText(EDITED_TEXT)).toBeNull()
+      expect(screen.getByTestId('cmp-row-mc').textContent).toContain(label)
+      for (const id of ['cmp-metric-header', 'cmp-value-header', 'cmp-metric-copt']) {
+        expect(screen.getByTestId(id).getAttribute('title')).toBeNull()
+      }
+    })
+
+  it('a run of the solve shown is named and aligned as before', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, edited_since_study: false } as never)
+    await openPanel()
+    expect((await screen.findByTestId('cmp-row-mc')).textContent).toMatch(/^Sequential MCEUE/)
+    expect(screen.queryByTestId('mc-edited')).toBeNull()
+    expect(screen.getByTestId('cmp-metric-header').getAttribute('title')).toMatch(/apples to oranges/)
+  })
 })

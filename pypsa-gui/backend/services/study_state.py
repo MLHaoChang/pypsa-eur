@@ -217,6 +217,10 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     an MC record from before them read none, so it reads True once a groups
     file exists (GK A (55) Q2-1).
 
+    A record that names the solve it measured (``solve_source``: the sweep and
+    the MC) also reads True once the adequacy readers show another solve
+    (`study_solve.shown_state`).
+
     ``ctx`` names the context the record belongs to, for a caller that reads
     another project's records (with its ``revision``): a record without a
     folder reads that context's groups, never the active project's.
@@ -234,6 +238,14 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
+    # dc-expert 02: a sweep or an MC run names the solve it measured. When the readers now show another
+    # one (the study run again, or the user's own solve), it is stale without any edit.
+    if record.get("solve_source") is not None:
+        from services import study_solve
+
+        shown = study_solve.shown_state(ctx or PyPSAService.get_active_context())
+        if record["solve_source"] != study_solve.solve_name(shown):
+            return True
     # The study record itself, not a campaign log entry of the same study
     # (`campaign.record_entry`), which carries no report and no basis.
     if record.get("study") == "eh_study":

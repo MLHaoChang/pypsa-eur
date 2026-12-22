@@ -437,7 +437,8 @@ def _parent(name: str) -> str:
 
 def portfolio_block(inputs, population: dict, *, margin_payload, snapshot_fingerprint,
                     seed, draws, cov_target, baseline, baseline_key,
-                    stop_event=None, grid_side=frozenset(), **sim_kwargs) -> dict:
+                    stop_event=None, grid_side=frozenset(), margin_missing=None,
+                    **sim_kwargs) -> dict:
     """
     The ``elcc_portfolio`` payload (A5): population, the comparison rows per
     period, and a status that names every refusal. ``margin_payload`` is the
@@ -457,6 +458,9 @@ def portfolio_block(inputs, population: dict, *, margin_payload, snapshot_finger
     plate; the hub-side fleet does not hold them, so a margin row of theirs
     is left out of the "absent from the snapshot" check and named in
     ``notes`` instead. Every other absent row is still a mismatch.
+
+    ``margin_missing``: why there is no ``margin_payload``, when it is not that
+    the solve set no margin (dc-expert 02).
     """
     members: list[Member] = list(population.get("members") or [])
     unbuilt = list(population.get("unbuilt") or [])
@@ -594,9 +598,10 @@ def portfolio_block(inputs, population: dict, *, margin_payload, snapshot_finger
                               "credit_net_mw": net if nw.get("status") == "ok" else None}
     else:
         block["status"] = "margin_unavailable"
-        block["reason"] = ("the last solve set no reserve margin, so there is "
-                           "nothing to compare the portfolio credit with; the "
-                           "ELCC rows stand alone")
+        block["reason"] = margin_missing or (
+            "the last solve set no reserve margin, so there is "
+            "nothing to compare the portfolio credit with; the "
+            "ELCC rows stand alone")
 
     rows_out = elcc_of_portfolio(inputs, members, seed=seed, draws=draws,
                                  cov_target=cov_target, baseline=baseline,

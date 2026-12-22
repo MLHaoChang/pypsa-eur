@@ -945,6 +945,17 @@ def test_a_real_study_reads_one_solve_everywhere(
     _same_rows(rows, tab)
     assert rows[0]["mode_id"] == TOP
 
+    # A Monte Carlo run after the study samples the unit the study built, at the size it is offered at.
+    offered = _get(client, "/api/results/mc/elcc_candidates").json()["assets"]
+    size = {a["name"]: a["nameplate_mw"] for a in offered}[BUILT]
+    asset = {"kind": "generator", "name": BUILT}
+    r = client.post("/api/results/mc", json={"draws": 8, "elcc_assets": [asset]})
+    assert r.status_code == 200, r.text
+    mc = _poll(client, "/api/results/mc")
+    assert mc["status"] == "done", mc.get("error")
+    assert mc["result"]["elcc"][0]["nameplate_mw"] == size > 0
+    assert mc["edited_since_study"] is False and "solve_note" not in mc
+
     # A sweep after the study measures the study's solve, so it finds what the study found.
     r = client.post("/api/results/fmea_sweep")
     assert r.status_code == 200, r.text

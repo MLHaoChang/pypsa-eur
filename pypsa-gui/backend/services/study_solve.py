@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 KEY = "eh_study_solve"
@@ -113,7 +113,7 @@ def fallback(ctx: Any = None) -> dict | None:
     live network has no dispatch of its own; None otherwise. ``state`` is the solve's own side results
     plus the study's records (`RECORD_KEYS`), which the study writes to the project's state after the
     solve is kept (dc-expert 08): a reader of this state finds the study's failure modes in it."""
-    from services import study_state
+    from services import dirty_state, study_state
     from services.dispatch_status import dispatch_status
     from services.pypsa_service import PyPSAService
 
@@ -127,7 +127,10 @@ def fallback(ctx: Any = None) -> dict | None:
         or record.get("status") != "done"
     ):
         return None
-    if study_state.edited_since(record) is not False:
+    if (
+        study_state.edited_since(record, revision=dirty_state.revision(ctx), ctx=ctx)
+        is not False
+    ):
         return None
     try:
         if PREFERRED == "live" and dispatch_status(ctx.network) != "none":
@@ -155,18 +158,35 @@ SWEEP_SET_ASIDE = (
     "The last check of equipment failures (the contingency sweep) was run on an earlier state of this "
     "network, so its rows are left out here. Run it again to include them."
 )
+#: What a reader says of a record's figures beside those of the solve shown, by study: "other" when the
+#: record measured another solve, "unknown" for a record from before it named its solve. A sweep from
+#: before the stamp is read as it was, so it has no sentence.
+SOLVE_NOTES = {
+    "fmea_sweep": {"other": SWEEP_SET_ASIDE},
+    "mc": {
+        "other": (
+            "The last Monte Carlo run was made on an earlier state of this network, so its figures "
+            "cannot be compared with the COPT screening's. Run it again to compare them."
+        ),
+        "unknown": (
+            "It is not recorded which state of this network the last Monte Carlo run was made on, so "
+            "its figures cannot be compared with the COPT screening's. Run it again to compare them."
+        ),
+    },
+}
 LIVE = "live"
 
 
 @dataclass(frozen=True)
 class Pair:
-    """What an adequacy reader reads: a network, the config of the same solve, and (live only) the
-    units an out-of-date study sized, which that network leaves out."""
+    """What an adequacy reader reads: a network, the config and the side results (``state``) of the
+    same solve, and (live only) the units an out-of-date study sized, which that network leaves out."""
 
     network: Any
     cfg: Any
     source: str  # "live" | "study"
     left_out: dict | None = None
+    state: dict = field(default_factory=dict)
 
     def disclosed(self, payload: dict | None) -> dict | None:
         """``payload`` with ``left_out`` when there is something to name; unchanged otherwise."""
@@ -194,9 +214,10 @@ def read_pair(ctx: Any, fn: Any, network: Any = None) -> Any:
                 ctx.solver_state.get("solver_config"),
                 "live",
                 left_out(ctx),
+                ctx.solver_state,
             )
         else:
-            pair = Pair(held["network"], held["cfg"], "study")
+            pair = Pair(held["network"], held["cfg"], "study", state=held["state"])
         try:
             out = fn(pair)
         except Exception:
@@ -215,16 +236,38 @@ def solve_name(state: dict) -> str:
     return source_of(state.get("eh_study")) if state.get(SERVED_KEY) else LIVE
 
 
+def solve_match(record: Any, state: dict) -> str | None:
+    """Whether a finished study ``record`` measured the solve ``state`` belongs to: "same", "other", or
+    "unknown" for a record with no ``solve_source`` (one from before the stamp), which is never taken
+    as a match. None for a record with no figures (running, failed, none)."""
+    if not isinstance(record, dict) or record.get("status") not in ("done", "aborted"):
+        return None
+    source = record.get("solve_source")
+    if source is None:
+        return "unknown"
+    return "same" if source == solve_name(state) else "other"
+
+
 def sweep_of_another_solve(state: dict) -> bool:
     """Whether the finished contingency sweep in ``state`` measured another solve than the one ``state``
     belongs to, so its rows must not be ranked beside that solve's. False for a record with no
-    ``solve_source`` (one from before the stamp)."""
-    sweep = state.get("fmea_sweep") or {}
-    return (
-        sweep.get("status") in ("done", "aborted")
-        and sweep.get("solve_source") is not None
-        and sweep["solve_source"] != solve_name(state)
-    )
+    ``solve_source``."""
+    return solve_match(state.get("fmea_sweep"), state) == "other"
+
+
+def shown_state(ctx: Any) -> dict:
+    """The state of the solve `read_pair` reads: the finished study's own, else the live one."""
+    held = fallback(ctx)
+    return ctx.solver_state if held is None else held["state"]
+
+
+def solve_note(key: str, record: Any, state: dict) -> dict:
+    """``{"solve_match", "solve_note"}`` for a study's record whose figures cannot stand beside those of
+    the solve ``state`` belongs to: the one sentence (`SOLVE_NOTES`) every screen, file and the
+    assistant carry. Empty when they can."""
+    match = solve_match(record, state)
+    text = SOLVE_NOTES[key].get(match)
+    return {} if text is None else {"solve_match": match, "solve_note": text}
 
 
 def _token(ctx: Any) -> tuple:

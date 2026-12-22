@@ -287,6 +287,9 @@ def _disclosures(sections: list[dict]) -> list[str]:
             note = _mc_disclosure(section["payload"])
             if note:
                 out.append(note.capitalize() + ".")
+            # dc-expert 02: the run measured another solve than the COPT section's, or did not say which.
+            if section["payload"].get("solve_note"):
+                out.append(section["payload"]["solve_note"])
     out += _engine_warnings(sections)
     return out
 

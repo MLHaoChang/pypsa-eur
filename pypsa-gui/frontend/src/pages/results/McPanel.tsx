@@ -254,6 +254,13 @@ const COPT_STORAGE_TIP =
   + 'a dash rather than a "no" because there is no version of this engine that '
   + 'could answer it.'
 
+// A run that cannot stand beside the COPT shown (dc-expert 02) is named so in
+// its own row; the sentence that explains it is the panel's one notice.
+const MC_SOLVE_LABEL = {
+  other: 'Sequential MC (earlier state)',
+  unknown: 'Sequential MC (state not recorded)',
+} as const
+
 const NOT_RUN_TIP =
   'not run — this engine has produced no result in the current session, which '
   + 'is a different statement from a result of zero.'
@@ -285,6 +292,8 @@ export function EngineComparison({ adequacy, copt, mc }: {
   mc: McStatus | null
 }) {
   const m = mc?.result?.metrics ?? null
+  // The rows align only when the engines read one solve.
+  const alignment = mc?.solve_match ? undefined : ALIGNMENT_TIP
   const mcValue = m
     ? `EUE ${trim(m.eue_mwh)} MWh`
       + (ciRange(m.eue_ci) ? ` (${ciRange(m.eue_ci)})` : '')
@@ -318,7 +327,7 @@ export function EngineComparison({ adequacy, copt, mc }: {
       basis: copt ? copt.metrics.time_basis : null,
     },
     {
-      engine: 'mc', label: 'Sequential MC', metric: 'EUE / LOLE',
+      engine: 'mc', label: mc?.solve_match ? MC_SOLVE_LABEL[mc.solve_match] : 'Sequential MC', metric: 'EUE / LOLE',
       value: mcValue,
       fidelity: mc?.result?.fidelity ?? 'sequential_mc',
       storage: {
@@ -350,13 +359,13 @@ export function EngineComparison({ adequacy, copt, mc }: {
             <th className="text-left font-medium py-1 pr-3">Engine</th>
             <th
               className="text-left font-medium py-1 pr-3"
-              data-testid="cmp-metric-header" title={ALIGNMENT_TIP}
+              data-testid="cmp-metric-header" title={alignment}
             >
               Metric
             </th>
             <th
               className="text-left font-medium py-1 pr-3"
-              data-testid="cmp-value-header" title={ALIGNMENT_TIP}
+              data-testid="cmp-value-header" title={alignment}
             >
               Value (+CI)
             </th>
@@ -373,7 +382,7 @@ export function EngineComparison({ adequacy, copt, mc }: {
                 data-testid={`cmp-row-${r.engine}`}>
               <td className="py-1 pr-3 font-medium">{r.label}</td>
               <td className="py-1 pr-3" data-testid={`cmp-metric-${r.engine}`}
-                  title={ALIGNMENT_TIP}>{r.metric}</td>
+                  title={alignment}>{r.metric}</td>
               {cell(r, 'value', r.value)}
               <td className="py-1 pr-3 font-mono">{r.fidelity}</td>
               <td
@@ -485,7 +494,7 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="mc-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.solve_note} testId="mc-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
