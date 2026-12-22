@@ -222,7 +222,7 @@ def test_a_study_stored_before_the_rule_reads_the_same_and_settling_twice_change
     [
         (
             "Island-n1-up-bess_new: short by 2.5 with nothing this solve can size",
-            "Island N-1: loss of BESS new, upward reserve\u201d is short by 2.5",
+            "Island N-1: loss of BESS new, upward reserve\u201d is short by 2.5 MW,",
         ),
         (
             "Island-e5-up: short by 1 with nothing this solve can size",
@@ -230,7 +230,15 @@ def test_a_study_stored_before_the_rule_reads_the_same_and_settling_twice_change
         ),
         (
             "Island-min-load-g_1: short by 1 with nothing this solve can size",
-            "Island min load g 1\u201d is short by 1",
+            "Island min load g 1\u201d is short by 1 MW,",
+        ),
+        (
+            "Island-ups-bridge-ups_1: short by 0.5 with nothing this solve can size",
+            "\u201cIsland: UPS bridging, UPS 1\u201d is short by 0.5 MWh,",
+        ),
+        (
+            "Island-rocof-up: short by 3 with nothing this solve can size",
+            "\u201cIsland rocof up\u201d is short by 3, and",
         ),
     ],
 )
@@ -283,7 +291,31 @@ def test_a_study_of_fixed_sizes_reads_unknown_on_the_scorecard(tmp_path):
     )
     assert (ride["verdict"], ride["project_value"]) == ("unknown", None)
     assert ride["note"] == f"Not checked: {FIXED} Fixed: \u201cBESS new\u201d."
-    assert fuel["verdict"] == "unknown" and FIXED in fuel["note"]
+    assert (fuel["verdict"], fuel["note"]) == (
+        "unknown",
+        "Not checked: the island study applied no island limit. The \u201cIsland ride-through\u201d line says why.",
+    )
+
+
+def test_the_fuel_line_names_a_refused_limit_in_words(tmp_path):
+    """Every scenario refused: the note gives the reason, never the limit's engine name."""
+    raw = "Island-n1-up-bess_new: short by 2.5 with nothing this solve can size"
+    ride, fuel = _card(tmp_path, {"status": "refused", "reason": raw})
+    assert ride["verdict"] == "fail" and fuel["verdict"] == "unknown"
+    assert fuel["note"] == f"Not checked: {I.refusal_words(raw)}"
+    assert "Island-" not in fuel["note"] and "2.5 MW" in fuel["note"]
+
+
+def test_a_long_list_of_units_names_five_and_counts_the_rest():
+    names = [f"g_{i}" for i in range(7)]
+    fixed = I.not_checked_reason(_with(skipped=I.NOTHING_EXTENDABLE, fixed=names))
+    gone = I.not_checked_reason(_with(missing={"genset": names}))
+    for reason in (fixed, gone):
+        assert (
+            "4\u201d" in reason and "5\u201d" not in reason and " and 2 more" in reason
+        )
+    five = I.not_checked_reason(_with(skipped=I.NOTHING_EXTENDABLE, fixed=names[:5]))
+    assert "4\u201d" in five and "more" not in five
 
 
 def test_a_stored_study_with_no_facts_is_no_pass(tmp_path):
@@ -873,6 +905,7 @@ def test_the_page_uses_the_same_words():
         "`Island N-1: loss of ${displayName(m[2])}, ${m[1].toLowerCase() === 'up' ? 'upward' : 'downward'} reserve`",
         "`Island: largest load step, upward reserve${m[1] ? ` (${displayName(m[1])})` : ''}`",
         "'Island: loss of the PV output, upward reserve'",
+        "`Island: UPS bridging, ${displayName(m[1])}`",
     ):
         assert words in table
     refused = "{}: short by 1 with nothing this solve can size"

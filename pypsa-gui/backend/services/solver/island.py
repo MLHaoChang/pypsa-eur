@@ -651,7 +651,12 @@ def _display(name) -> str:
 
 def _named(names) -> str:
     """Asset ids as the app reads them, each in curly quotes."""
-    return ", ".join(f"\u201c{_display(x)}\u201d" for x in names)
+    return _first_five([f"\u201c{_display(x)}\u201d" for x in names])
+
+
+def _first_five(items: list[str]) -> str:
+    """A list in a sentence: the first five, then how many more there are."""
+    return ", ".join(items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
 
 
 def capital(text: str) -> str:
@@ -709,7 +714,7 @@ def not_checked_reason(variant) -> str | None:
             for name in names:
                 kinds.setdefault(name, _MISSING_WORDS.get(kind, kind))
         if kinds:
-            which = ", ".join(f"{_named([name])} ({kind})" for name, kind in kinds.items())
+            which = _first_five([f"{_named([name])} ({kind})" for name, kind in kinds.items()])
             reasons.append(f"the island requirements name {which}, which the network does not have, so the "
                            "study left out of its limits what they ask for.")
         if not facts.get("critical_loads"):
@@ -739,6 +744,13 @@ _LIMIT_WORDS = (
     (re.compile(r"^Island-e2-up(?:-(.+))?$"),
      lambda m: "Island: largest load step, upward reserve" + (f" ({_display(m[1])})" if m[1] else "")),
     (re.compile(r"^Island-e5-up$"), lambda m: "Island: loss of the PV output, upward reserve"),
+    (re.compile(r"^Island-ups-bridge-(.+)$"), lambda m: f"Island: UPS bridging, {_display(m[1])}"),
+)
+#: The unit a limit's shortfall is in; a limit not listed states its number alone.
+_LIMIT_UNITS = (
+    (re.compile(r"^Island-(n1|e2|e5|headroom)-(up|down)\b"), " MW"),
+    (re.compile(r"^Island-min-load-"), " MW"),
+    (re.compile(r"^Island-(ups-bridge-|gfm-bridge|energy|soc-room)"), " MWh"),
 )
 _RESERVE = {"up": "upward", "down": "downward"}
 
@@ -751,7 +763,8 @@ def refusal_words(reason: str) -> str:
         return reason
     words = next((say(hit) for rule, say in _LIMIT_WORDS if (hit := rule.match(m[1]))),
                  m[1].replace("-", " ").replace("_", " "))
-    return f"the limit \u201c{words}\u201d is short by {m[2]}, and this study can size nothing that would close it."
+    unit = next((u for rule, u in _LIMIT_UNITS if rule.match(m[1])), "")
+    return f"the limit \u201c{words}\u201d is short by {m[2]}{unit}, and this study can size nothing that would close it."
 
 
 def fuel_shortfall(facts) -> str | None:

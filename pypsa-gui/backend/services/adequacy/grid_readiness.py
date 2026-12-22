@@ -2514,8 +2514,13 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
     elif unrun:
         note = unrun
     elif not found:
-        reasons = list(dict.fromkeys(v["reason"] for v in variants if v.get("reason")))
-        note = f"Not checked: {' '.join(reasons)}" if reasons else NO_ISLAND_STUDY
+        reasons = list(dict.fromkeys(study_rules.refusal_words(v["reason"]) for v in variants if v.get("reason")))
+        if variants and all((v.get("facts") or {}).get("skipped") for v in variants):
+            # The ride-through line above gives the whole reason (UX (60) on #3078).
+            note = ("Not checked: the island study applied no island limit. The \u201cIsland ride-through\u201d "
+                    "line says why.")
+        else:
+            note = f"Not checked: {' '.join(reasons)}" if reasons else NO_ISLAND_STUDY
     elif any((f.get("fuel") or {}).get("reason") == study_rules.NO_GENSETS for f in found):
         note = "Not checked: the network has none of the island's generators, so there is no fuel to check"
     else:
