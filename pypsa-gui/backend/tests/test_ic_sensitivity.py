@@ -611,6 +611,20 @@ def test_the_opex_step_reaches_the_solve_of_a_generator_with_a_fuel_curve(f, wan
     assert cost() == pytest.approx(want)
 
 
+def test_the_opex_step_counts_an_asset_as_touched_only_when_a_cost_moved():
+    import pandas as pd
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.RangeIndex(2))
+    n.add("Bus", "b")
+    n.add("Generator", ["free", "static"], bus="b", marginal_cost=[0.0, 40.0])
+    zero = pd.DataFrame({"free": [0.0, 0.0], "static": [0.0, 0.0]}, n.snapshots)
+    n.generators_t.stand_by_cost = zero
+    owned = [("Generator", "free"), ("Generator", "static")]
+    assert ics.opex_step(n, owned, 1.15, 0.07) == ["static"]
+    assert n.generators.at["static", "marginal_cost"] == pytest.approx(46.0)
+
+
 def test_the_opex_step_moves_a_run_hour_cost_and_a_typed_stand_by_cost():
     import pandas as pd
 
