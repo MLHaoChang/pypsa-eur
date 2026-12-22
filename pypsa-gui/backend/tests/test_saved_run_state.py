@@ -872,7 +872,9 @@ def test_a_solve_that_wrote_nothing_undoes_a_change_in_place_but_not_the_topolog
     n = hub_network(solved=False)
     n.determine_network_topology()
     n.generators["p_nom_opt"] = 7.0
+    assert set(n.sub_networks["carrier"]) == {"AC"}
     n.add("Bus", "island")
+    n.buses["carrier"] = "DC"
     before = n.buses["sub_network"].copy()
     with partial_dispatch.Watch(n):
         n.determine_network_topology()
@@ -881,6 +883,7 @@ def test_a_solve_that_wrote_nothing_undoes_a_change_in_place_but_not_the_topolog
         assert (n.generators["p_nom_opt"] == 9.0).all()
     assert derived["island"] != before["island"]
     assert n.buses["sub_network"].to_dict() == derived.to_dict()
+    assert set(n.sub_networks["carrier"]) == {"DC"}
     assert (n.generators["p_nom_opt"] == 7.0).all()
 
 
