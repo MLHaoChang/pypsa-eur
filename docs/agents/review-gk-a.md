@@ -209,3 +209,10 @@ The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`
 3. A tightening a loop refused to apply leaves its check unjudged for that round, and only the plan of an outer run that converged becomes a stage record. A run that ends any other way leaves the record as it was (GK A (65)).
 4. A transformer impedance exported to another tool is written on the rated basis (ohm at rated `vn_hv_kv`, from `raw_writer.trafo_impedance`), with the tap only in its own columns. A value referred to a tapped voltage changes basis with `tap_side`, and advice to enter it with the untapped ratio drops the tap's effect on the voltage ratio. How the target tool applies a tap is stated only from its public documentation (GK A (66), #3038 E2, applying GK A (61) 3).
 5. An export writes a value the dispatch point does not hold (reactive setpoint, bank step) as an empty cell listed in `to_be_supplied` with its reason, never as the default the model used to solve. A load-flow starting value in another writer (the RAW's QG) is no reason to write it. A review traces each exported value's origin through `apply_hour`, not only that the column exists (GK A (66), #3038 E4, found by the second pass).
+
+## Standing rulings (GK A (67), recorded 2026-12-22)
+
+1. A study variant counts as checked only if the solve was optimal and its facts show the rows were added for at least one critical load, with no named unit missing. Status `ok` alone is never a pass (False passes 2, M1).
+2. Before a plan reuses a "was this solved" helper, test it on a network saved and reloaded: PyPSA drops all-zero series, so a size of 0 can lose its evidence (False passes 2, M7).
+3. A per-period figure takes a connection's capacity from its energization schedule in that period, not its full rating (Staged availability, S1).
+4. A stored figure whose definition changes reads out of date after the change, even if its network fingerprint still matches (Staged availability, S7).
