@@ -287,6 +287,39 @@ def test_a_lock_lost_to_another_server_is_reported(
     assert f"stop this server (process {os.getpid()})" in caplog.text
 
 
+def test_its_own_old_connection_is_not_called_another_server(
+    cluster, tmp_path, hold_elsewhere, monkeypatch, caplog
+):
+    """After a broken connection Postgres may count the old one as alive for a
+    while. Another process plays that old connection here."""
+    app_workers.hold_project_store(cluster.url(), tmp_path / "p")
+    lock = next(v for k, v in app_workers._HELD.items() if k.startswith("postgresql"))
+    taken = threading.Event()
+    real = lock._try_lock
+    monkeypatch.setattr(lock, "_try_lock", lambda: real() if taken.wait(10) else None)
+    cluster.sql(f"SELECT pg_terminate_backend({_lock_backend(cluster)})")
+    ghost = hold_elsewhere(cluster.url())
+    taken.set()
+    _wait_for(lambda: caplog.text.count("is still taken") >= 3)
+    ghost.kill()
+    _wait_for(lambda: "holding the server lock" in caplog.text)
+    assert _lock_backend(cluster) is not None
+    assert not [r for r in caplog.records if r.levelno == logging.CRITICAL]
+
+
+def test_a_holder_that_vanished_is_noticed_after_about_a_minute(
+    cluster, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(postgres_store_lock, "CHECK_S", 60)  # leaves the connection
+    app_workers.hold_project_store(cluster.url(), tmp_path / "p")
+    lock = next(v for k, v in app_workers._HELD.items() if k.startswith("postgresql"))
+    settings = [
+        lock._connection.execute(text(f"SHOW tcp_keepalives_{name}")).scalar()
+        for name in ("idle", "interval", "count")
+    ]
+    assert settings == ["30", "10", "3"]
+
+
 def test_a_database_that_starts_later_is_waited_for(cluster, tmp_path, caplog):
     cluster.stop()
     timer = threading.Timer(1.5, cluster.start)
@@ -307,6 +340,7 @@ def test_a_database_that_never_starts_is_refused(tmp_path, monkeypatch):
         app_workers.hold_project_store(url, tmp_path / "p")
     assert "secret-word" not in str(refused.value)
     assert "postgres on 127.0.0.1" in str(refused.value)
+    assert "password and database name in DATABASE_URL" in str(refused.value)
     assert "Another PyPSA Studio server" not in str(refused.value)
 
 

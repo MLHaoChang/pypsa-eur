@@ -361,6 +361,37 @@ def test_a_refused_consent_still_starts_and_locks_later(tmp_path, monkeypatch, c
     assert caplog.text.count("macOS refused access") == 1
 
 
+def test_a_folder_taken_while_macos_refused_it_is_reported(
+    tmp_path, monkeypatch, hold_elsewhere, caplog
+):
+    allowed = threading.Event()
+    real = os.scandir
+
+    def _denied(path):
+        if allowed.is_set():
+            return real(path)
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(app_workers.os, "scandir", _denied)
+    monkeypatch.setattr(app_workers, "FOLDER_RETRY_S", 0.1)
+    monkeypatch.setattr(app_workers, "BUSY_WAIT_S", 0.2)
+    monkeypatch.setattr(app_workers.sys, "platform", "darwin")
+    app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
+    hold_elsewhere(_url(tmp_path / "b.db"), tmp_path / "p")
+    allowed.set()
+    _wait_for(lambda: any(r.levelno == logging.CRITICAL for r in caplog.records))
+    assert "Two servers may be running" in caplog.text
+
+
+def test_an_unexpected_error_is_a_refusal(tmp_path, monkeypatch):
+    def _broken(*_a):
+        raise ValueError("unexpected")
+
+    monkeypatch.setattr(app_workers, "_take_file", _broken)
+    with pytest.raises(app_workers.StoreRefused, match="Cannot lock .*ValueError"):
+        app_workers.hold_project_store("sqlite://", tmp_path / "p")
+
+
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
 def test_a_lock_file_of_another_user_is_named(tmp_path, monkeypatch, platform):
     """Left by a run as root, say. Not a refused consent, also on macOS."""

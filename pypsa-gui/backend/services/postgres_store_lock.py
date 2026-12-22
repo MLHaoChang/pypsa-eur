@@ -144,7 +144,8 @@ class PostgresLock:
                 if waited >= UNREACHABLE_WAIT_S:
                     raise app_workers.StoreRefused(
                         f"Cannot reach {self.store} ({type(exc).__name__}) after "
-                        f"{waited:.0f} s. Start the database, then start this server again."
+                        f"{waited:.0f} s. Check that it runs, and the user, password and "
+                        "database name in DATABASE_URL. Then start this server again."
                     ) from exc
                 logger.warning(
                     "%s is not reachable (%s); trying again for up to %.0f s",
