@@ -40,7 +40,7 @@ Checked:
 - **Right answer.** Against a sweep of 11 margins and an exact enumeration of unit states: E8-08, E8-09.
 - **Sampling.** LOLE within 0.3 h of exact at 4.3 h and within 0.01 h at 0.16 h and below, 2000 draws. Two seeds give the same margin.
 - **Stops.** Target 0.0008 h, too fine for the draws: "not confident", as it should. Ceiling missed: named.
-- **ELCC bisection.** By reading: every probe reuses the baseline's draws, a stop mid-way returns "aborted" with no credit.
+- **ELCC bisection.** Right for large units (24 random fleets against exact enumeration, worst 3.3 % of the nameplate); full credit for any unit of 0.5 MW or less: **E8-36**. By reading: every probe reuses the baseline's draws, a stop mid-way returns "aborted" with no credit.
 
 ## 3. Coupling, frontier and front
 
@@ -165,7 +165,7 @@ Harness: `harness/e8_adequacy_loops.py` (cases c1, c2, m1, m2, t1, t2, f1) and `
 
 - **Inputs of each loop**: done from the code, see "Inputs of each loop" at the end. Not checked: that a typed value survives every round.
 - **The E8-01 pattern** in the margin, Monte Carlo, coupling and frontier loops: a size fixed by switching extendable off, and with it its cost, budget share or outage data. Start with `front_runner._apply_rows` and `sweep.freeze_capacities`.
-- **ELCC**: run at least one case against a direct sweep of firm MW.
+- **ELCC**: done, E8-36.
 - **Small network**: one 100 kW case through every loop. Done so far for the coupling loop only (E8-07).
 - **Campus loops**: a solve stopped by the limit, infeasible or cancelled in the middle of a loop, and what the loop then reports and keeps.
 - **Re-run the cases on the builders' heads** when they ask: "Sizing loop fixes" (E8-01 to E8-04) and "Reliability search loops" (E8-06 to E8-10 without E8-05).
