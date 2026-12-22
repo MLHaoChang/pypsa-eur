@@ -23,8 +23,8 @@ def _unit(name, mw, q=0.01, mttr=6.0):
     return CoptUnit(name=name, capacity_mw=mw, q=q, mttr_hours=mttr)
 
 
-def _bat(name="bat", mw=20.0, mwh=2000.0, control=None):
-    return M.StorageSpec(name, mw, mwh, 1.0, 1.0, control=control)
+def _bat(name="bat", mw=20.0, mwh=2000.0, control=None, gives=1.0):
+    return M.StorageSpec(name, mw, mwh, 1.0, gives, control=control)
 
 
 def _control(fails=0.0, protects=("a", "b")):
@@ -106,9 +106,9 @@ def test_a_connection_without_capacity_in_the_hour_is_not_up(states):
     link = CoptUnit(
         name="a", capacity_mw=60.0, q=0.01, mttr_hours=6.0, capacity_series=series
     )
-    inp = _inputs([link, _unit("g", 80.0)], 20.0 + series, [_bat()])
-    # 80 MW of genset gone: load 20 with no connection (battery carries it), then 80 against 60, held.
-    _is(_run(inp), 2.0, 2 * 20.0)
+    inp = _inputs([link, _unit("g", 80.0)], 20.0 + series, [_bat(mw=15.0)])
+    # 80 MW of genset gone: load 20 with no connection (battery gives 15), then 80 against 60, held.
+    _is(_run(inp), 5.0, 3 * 5.0 + 2 * 20.0)
 
 
 def test_a_connection_that_never_fails_is_up(states):
@@ -180,6 +180,7 @@ def test_a_control_that_never_fails_gives_the_figure_with_help(states):
     assert np.array_equal(got[0], want[0]) and np.array_equal(got[1], want[1])
 
 
+@pytest.mark.parametrize("gives", [1.0, 0.5])
 @pytest.mark.parametrize("step", [None, 3.0])
 @pytest.mark.parametrize("free, controlled, lost", [
     # The fuller battery takes the 10 MW that are planned; then the controlled one gives what power it has left.
@@ -187,13 +188,16 @@ def test_a_control_that_never_fails_gives_the_figure_with_help(states):
     (2000.0, 4000.0, 70.0 - 20.0),
 ])  # fmt: skip
 def test_all_batteries_shave_then_only_the_controlled_one_helps(
-    states, step, free, controlled, lost
+    states, step, free, controlled, lost, gives
 ):
     states(a=range(4))
     load = np.where(np.arange(H) < 4, 130.0, 80.0)
     dt = 1.0 if step is None else step
     kw = {} if step is None else {"step_h": np.full(H, step)}
-    stores = [_bat("free", mwh=free), _bat("ctl", mwh=controlled, control=_control())]
+    stores = [
+        _bat("free", mwh=free, gives=gives),
+        _bat("ctl", mwh=controlled, control=_control(), gives=gives),
+    ]
     inp = dataclasses.replace(_inputs(TWO, load, stores, **kw), weights=np.full(H, dt))
     _is(_run(inp), 4 * dt, 4 * dt * lost)
 
@@ -418,3 +422,51 @@ def test_a_shortage_in_the_grid_area_holds_the_battery_beyond_its_planned_part(s
 def test_the_sampler_refuses_a_control_it_cannot_draw(protects, response, fails, words):
     with pytest.raises(ValueError, match=words):
         M.ReliefControl(protects, response, fails)
+
+
+# ── the parts on their own ─────────────────────────────────────────────────
+
+UNKNOWN = (("no_link", (), ""),)
+
+
+def test_a_control_does_not_count_where_the_connection_is_not_known(states):
+    states(g=range(5))
+    for control in (None, _control()):
+        inp = _inputs(
+            [_unit("g", 20.0)],
+            20.0,
+            [_bat(control=control)],
+            imports=(),
+            connection_unknown=UNKNOWN,
+        )
+        _is(_run(inp), 5.0, 100.0)
+
+
+def test_an_empty_battery_makes_no_difference():
+    relief = M.Relief([_bat()], ("a", "b"), seed=1, draws=1)
+    relief.start_block(("bat",))
+    step = dict(up=np.array([[True], [False]]), p_nom=np.array([20.0]))
+    args = np.array([20.0]), np.array([-40.0])
+    relief.step(*args, soc=np.array([[0.0]]), **step)
+    assert relief.matters is False
+    relief.step(*args, soc=np.array([[1.0]]), **step)
+    assert relief.matters is True
+
+
+def test_a_control_may_fail_always_or_never():
+    assert [_control(x).failure_on_demand for x in (0.0, 1.0)] == [0.0, 1.0]
+
+
+def test_the_key_of_a_run_holds_the_rule_only_where_it_applies():
+    firm = {"import_firm": (("tie", np.full(H, 60.0)),)}
+    off = _inputs(TWO, 80.0, [_bat()], imports=())
+    assert M.relief_key(off) == b"" == M.relief_key(_inputs(TWO, 80.0, []))
+    keys = [
+        M.relief_key(_inputs(TWO, 80.0, [_bat()])),
+        M.relief_key(_inputs(TWO, 80.0, [_bat()], imports=(), **firm)),
+        M.relief_key(
+            _inputs(TWO, 80.0, [_bat()], imports=(), connection_unknown=UNKNOWN)
+        ),
+        M.relief_key(_inputs(TWO, 80.0, [_bat(control=_control())])),
+    ]
+    assert all(keys) and len(set(keys)) == 4

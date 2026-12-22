@@ -570,3 +570,52 @@ def test_several_strange_or_left_out_names_read_in_the_plural():
     assert _cause_text("left_out", ["b", "c"], "") == (
         "The study can't count “b” and “c” as grid connections, because their yearly energy is limited."
     )
+
+
+def test_the_notes_on_controls_say_what_is_assumed():
+    from services.adequacy.grid_connection import BatteryUse, _notes
+
+    def notes(*uses):
+        return _notes(
+            [
+                BatteryUse(f"b{i}", use, None, "x", (), 0.1, "test")
+                for i, use in enumerate(uses)
+            ],
+            (),
+        )
+
+    start = "The start time is not compared with how long the connection can carry an overload."
+    apart = "The app assumes that the controls of “b0” and “b1” fail independently of each other."
+    assert start not in notes("held") and start in notes("controlled")
+    assert apart not in notes("controlled") and apart in notes(
+        "controlled", "controlled"
+    )
+    alone = "The study assumes that the site can then run on its own;"
+    assert notes("held")[1].startswith(alone) and not any(
+        alone in x for x in notes("off_grid")
+    )
+
+
+def test_without_a_battery_that_counts_there_is_nothing_to_say():
+    from services.adequacy.grid_connection import BatteryUse, _notes
+
+    assert _notes([BatteryUse("ups", "not_counted", "ups", "x")], ()) == []
+    n = _site()
+    n.remove("StorageUnit", "bess")
+    assert battery_field(_fleet(n)) == {}
+
+
+def test_a_grid_sign_is_a_real_generator_on_a_bus_of_the_site():
+    from services.adequacy.grid_connection import _grid_units
+
+    n = _site()
+    assert _grid_units(n, {"grid", "site"}) == ["supply"]
+    assert _grid_units(n, {"site"}) == []
+    n.generators.loc["supply", "p_nom"] = 0.0
+    assert _grid_units(n, {"grid"}) == []
+
+
+def test_the_stored_list_is_sorted_and_names_each_once():
+    from services.adequacy.grid_connection import protected_text
+
+    assert protected_text(["b", "a", "b"]) == '["a", "b"]' and protected_text([]) == ""

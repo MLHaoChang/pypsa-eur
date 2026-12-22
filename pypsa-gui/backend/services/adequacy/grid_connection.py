@@ -434,7 +434,9 @@ def _notes(uses, causes) -> list[str]:
     notes = [
         "When a unit or a connection has failed and a grid connection is still in use, a battery counts only if an "
         "automatic control starts it within seconds. It always counts for planned use, such as peak shaving or "
-        "planned maintenance, and when no grid connection is left."
+        "planned maintenance, and when no grid connection is left.",
+        "The study assumes that the site can then run on its own; it does not check whether the battery or a generator "
+        "can hold the voltage and frequency.",
     ]
     held = [u.reason for u in counted if u.use == HELD]
     notes += held[:NOTES_MAX]
