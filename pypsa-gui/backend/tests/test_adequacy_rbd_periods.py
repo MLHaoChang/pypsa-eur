@@ -443,7 +443,8 @@ def test_a_unit_serving_only_without_critical_load_is_named():
 def test_load_shedding_is_never_named_as_a_unit_without_a_derate():
     n = _without_load(staged(), 2035)
     n.add("Generator", "shed", bus="it_bus", carrier="load_shedding", p_nom=99.0)
-    n.generators.loc["shed", ["build_year", "lifetime"]] = [2035, 40]
+    n.add("Generator", "unbuilt", bus="it_bus", p_nom=0.0)
+    n.generators.loc[["shed", "unbuilt"], ["build_year", "lifetime"]] = [2035, 40]
     models = rbd.period_rbds(n)
     assert rbd.undrawn_generators(n, models) == ["genset_new_2035"]
 
@@ -524,7 +525,15 @@ def test_only_a_filled_list_lists_the_periods(raw, listed):
 
 
 @pytest.mark.parametrize(
-    "raw", [{}, {"periods": []}, {"periods": [{"period": 1}]}, {"periods": [3]}, 3]
+    "raw",
+    [
+        {},
+        {"periods": []},
+        {"periods": [{"period": 1}]},
+        {"periods": [3]},
+        {"periods": [{"availability": 1.0}]},
+        3,
+    ],
 )
 def test_a_malformed_by_period_is_refused(raw):
     with pytest.raises(R.StageRecordError):
@@ -556,6 +565,15 @@ def test_a_mix_figure_of_all_periods_at_once_is_not_shown(monkeypatch):
         ]
     )
     assert d["availability"] == a["availability"]
+    # Only an availability VALUE is out of date: a reason and CO2 stay.
+    refused = fork({"value": None, "reason": "no diagram"})
+    refused["result"]["figures"]["co2"] = {"value": 5.0}
+    (e,) = OR.mix_figures([refused])
+    assert e["availability"]["reason"] == "no diagram"
+    assert e["co2"]["value"] == 5.0
+    for state in (None, {}):
+        (f,) = OR.mix_figures([{**fork(old), "state": state}])
+        assert f["availability"]["value"] == 0.9861
     assert a["availability"] == {"value": None, "reason": M.ALL_PERIODS_FIGURE}
     assert not a["meets_target"] and not a["judged_availability"]
     assert b["availability"]["value"] == 0.9628

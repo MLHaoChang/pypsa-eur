@@ -131,7 +131,7 @@ def test_a_stored_record_of_all_periods_at_once_hands_on_no_rows(made, monkeypat
     assert got["state"] == R.STALE and got["rows"] == []
     assert got["because"] == [R.ALL_PERIODS_CODE]
     state = study_chain.chain_state(made.dirs[0], probe)
-    assert state["network"]["staged"] is True
+    assert state["network"]["staged"] is True and state["network"]["compared"]
 
 
 def test_the_live_and_the_saved_network_say_they_are_staged(monkeypatch):
@@ -153,6 +153,9 @@ def test_the_live_and_the_saved_network_say_they_are_staged(monkeypatch):
         )
         probe = study_chain.context_probe(ctx)
         assert probe.fingerprint is None and probe.staged is True
+        assert probe.note == (
+            study_chain.NO_FINGERPRINT if settled else study_chain.BUSY
+        )
     seen = {}
     monkeypatch.setattr(
         study_chain, "chain_state", lambda d, probe: seen.update(probe=probe)
