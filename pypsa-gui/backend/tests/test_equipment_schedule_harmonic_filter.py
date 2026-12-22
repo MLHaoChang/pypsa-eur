@@ -154,12 +154,18 @@ def test_a_c_type_branch_shows_c2_volts_and_mvar_with_the_spec_verbatim(tmp_path
     )
 
 
-def test_an_indicative_best_emits_no_row(tmp_path):
-    """W1: a run whose best is unknown (indicative, fundamental only) never builds."""
+def test_an_indicative_best_builds_nothing_and_names_the_missing_source(tmp_path):
+    """W1: a run whose best is unknown (indicative, fundamental only) never builds; E6-03: it says why."""
     d = hf.design(_site(**INDICATIVE))
     assert "unknown" in set(d.rows["verdict"]) and d.chosen is None
     rows, assumptions = _filters(tmp_path, d)
-    assert rows == [] and not [a for a in assumptions if a["applies_to"] == "filter"]
+    (r,) = rows
+    assert (r["quantity"], r["rating"], r["capex_eur"]) == (0, None, None)
+    assert (
+        r["source"] == "not sized"
+        and r["governing"] == f"not sized: {hf.NONE_KNOWN}drive"
+    )
+    assert not [a for a in assumptions if a["applies_to"] == "filter"]
 
 
 @pytest.mark.parametrize("generation", [True, False])

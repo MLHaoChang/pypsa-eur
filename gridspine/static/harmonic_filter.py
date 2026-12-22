@@ -463,6 +463,9 @@ INDICATIVE = (
 )
 #: Sources without inputs: the set is sized on the known ones, so its size and price are not final.
 KNOWN_ONLY = "covers the known harmonic sources only, so its size and price are not final: no input for "
+NONE_KNOWN = (
+    "no harmonic source has inputs, so its size and price are not final: no input for "
+)
 SMALLEST_KNOWN = (
     "the smallest set that passes for the known sources, not a passing design"
 )
@@ -493,7 +496,8 @@ class Site:
     ``basis`` are ``current_tdd.tdd_table``'s; ``net``, ``poc_bus``, ``cases``, ``limit_h``,
     ``limit_assumed`` and ``scan_notes`` ``harmonic_scan.impedance_scan``'s. ``buses``:
     ``[(name, bus index, vn_kv, (r, x) ohm at f0 of the transformers from the PoC, or None)]``, the PoC
-    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty.
+    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty. ``generation``:
+    the site's generation that is no harmonic source (``tdd_table``'s ``generation_by_poc``).
     """
 
     units: object
@@ -511,6 +515,7 @@ class Site:
     limit_h: float | None = None
     limit_assumed: bool = False
     scan_notes: tuple = ()
+    generation: tuple = ()
     background_pct: dict = dataclasses.field(default_factory=dict)
 
 
@@ -650,6 +655,7 @@ def design(site: Site) -> Design:
             law=site.law,
             basis=site.basis,
             transfer_by_poc=None if transfer is None else {site.poc: transfer},
+            generation_by_poc={site.poc: site.generation},
         )
         if table.empty:  # no unit at all: IEEE 519 is unknown, never a pass
             return {"verdict": "unknown", "note": NO_SOURCE, "tdd_pct": None}
@@ -683,10 +689,13 @@ def design(site: Site) -> Design:
             ),
         )
 
-    tdd_unknown = before["verdict"] == "unknown"
     partial = list(before.get("no_input_units") or [])
+    # With some sources known and a limit to hold them to, a set is judged on those: it can fail, never pass.
+    tdd_unknown = before["verdict"] == "unknown" and not (
+        partial and i_h and before.get("tdd_limit_pct") is not None
+    )
     if not triggers:
-        if tdd_unknown:
+        if before["verdict"] == "unknown":
             return status(
                 NOT_EVALUATED,
                 f"not evaluated: IEEE 519 is unknown ({before['note']}) "
@@ -718,7 +727,11 @@ def design(site: Site) -> Design:
             if tdd_unknown
             else []
         )
-        + ([KNOWN_ONLY + ", ".join(map(str, partial))] if partial and i_h else [])
+        + (
+            [(KNOWN_ONLY if i_h else NONE_KNOWN) + ", ".join(map(str, partial))]
+            if partial
+            else []
+        )
     )
     if len({h for h, _ in triggers}) > MAX_BRANCHES:
         notes.append(f"branches on the lowest {MAX_BRANCHES} triggered orders only")

@@ -5,7 +5,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from gridspine.ingest.harmonic_sources import harmonic_units
+from gridspine.ingest.harmonic_sources import harmonic_units, synchronous_generation
 from gridspine.schema.contracts import ContractError
 from gridspine.static import current_tdd as td
 from gridspine.static import harmonic_filter as hf
@@ -326,3 +326,196 @@ def test_an_extendable_electrolyser_solved_to_nothing_is_not_listed():
     assert ("Link", "electrolyser") in _keys(n)
     n.optimize(solver_name="highs")
     assert _keys(n) == [("Load", "it")]
+
+
+@pytest.mark.parametrize(
+    "carrier",
+    ["medium voltage", "High Voltage", "elec", "EHV", "", "a name nobody knows"],
+)
+def test_a_load_on_any_electrical_bus_name_is_listed(carrier):
+    n = _net()
+    n.add("Bus", "b", carrier=carrier)
+    n.add("Load", "it", bus="b", p_set=40.0)
+    assert _keys(n) == [("Load", "it")]
+
+
+@pytest.mark.parametrize(
+    "bus",
+    [
+        {"carrier": "urban central heat"},
+        {"carrier": "gas"},
+        {"carrier": "H2 pipeline"},
+        {"carrier": "NH3"},
+        {"carrier": "slurry", "unit": "t"},
+    ],
+)
+def test_a_material_or_a_fuel_is_not_electrical(bus):
+    n = _net()
+    n.buses["unit"] = ""
+    n.add("Bus", "b", **bus)
+    n.add("Load", "offtake", bus="b", p_set=40.0)
+    n.add("Generator", "import", bus="b", carrier="new", p_nom=5.0)
+    n.add("Store", "tank", bus="b", e_nom=5.0)
+    assert _keys(n) == []
+
+
+def test_the_electrical_buses_are_the_backends():
+    """The rule of ``site_peak.electric_bus``, which gridspine cannot import."""
+    import ast
+    from pathlib import Path
+
+    from gridspine.ingest import harmonic_sources as hs
+
+    src = Path(__file__).parents[2] / "pypsa-gui/backend/services/adequacy/site_peak.py"
+    (listed,) = [
+        ast.literal_eval(node.value)
+        for node in ast.parse(src.read_text()).body
+        if isinstance(node, ast.Assign)
+        and getattr(node.targets[0], "id", "") == "NON_ELECTRIC_CARRIERS"
+    ]
+    assert {c.lower() for c in listed} <= hs.NON_ELECTRICAL | {"heat"}
+
+
+@pytest.mark.parametrize("carrier", ["steam", "gas", "biomass", "chp"])
+def test_a_synchronous_carrier_exempts_only_a_link_that_feeds_the_site(carrier):
+    n = _net()
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Bus", "fuel", carrier="gas")
+    n.add(
+        "Link", "electrode boiler", bus0="ac", bus1="heat", carrier=carrier, p_nom=20.0
+    )
+    n.add("Link", "engine", bus0="fuel", bus1="ac", carrier=carrier, p_nom=20.0)
+    units = harmonic_units(n, "P")
+    assert "electrode boiler" in list(units["unit"])
+    assert not units.set_index("unit").at["electrode boiler", "generation"]
+    if carrier != "chp":  # no rotating machine this module knows by that name
+        assert _keys(n) == [("Link", "electrode boiler")]
+        assert synchronous_generation(n) == ({"component": "Link", "unit": "engine"},)
+
+
+@pytest.mark.parametrize(
+    "carrier, listed",
+    [
+        ("converter", True),
+        ("VSC", True),
+        ("HVDC link", True),
+        ("frequency converter", True),
+        ("B2B", True),
+        ("AC", False),
+        ("transformer", False),
+        ("cable", False),
+        ("", False),
+        ("medcable", False),
+    ],
+)
+def test_a_link_between_ac_buses_is_silent_unless_its_carrier_names_a_converter(
+    carrier, listed
+):
+    n = _net()
+    n.add("Link", "l", bus0="ac", bus1="mv", carrier=carrier, p_nom=20.0)
+    assert _keys(n) == ([("Link", "l")] if listed else [])
+
+
+@pytest.mark.parametrize(
+    "p_set, listed",
+    [(np.nan, True), (0.0, False), ([0.0, np.nan], True), ([0.0, 0.0], False)],
+)
+def test_a_load_whose_power_is_no_number_counts_as_built(p_set, listed):
+    n = _net()
+    n.set_snapshots([0, 1])
+    n.add("Load", "it", bus="ac", p_set=p_set)
+    if not isinstance(p_set, list):
+        n.loads.loc["it", "p_set"] = p_set
+    assert _keys(n) == ([("Load", "it")] if listed else [])
+
+
+def test_a_store_on_an_ac_bus_blocks_a_pass_says_what_to_do_and_counts_as_generation():
+    n = _net()
+    n.add("Store", "battery", bus="ac", e_nom=10.0)
+    n.add("Store", "none", bus="ac", e_nom=0.0)
+    n.add("Store", "behind the converter", bus="dc", e_nom=10.0)
+    n.add("Store", "tank", bus="h2", e_nom=10.0)
+    units = harmonic_units(n, "P")
+    assert _keys(n) == [("Store", "battery")] and list(units["generation"]) == [True]
+    study = hm.harmonic_table(units, {"P": 250.0}, LIMITS)
+    assert study.pocs.iloc[0]["verdict"] == "unknown"
+    assert hm.STORE_ADVICE in study.units.iloc[0]["note"]
+
+
+def test_every_built_genset_but_the_grid_is_named_as_generation():
+    n = _net()
+    for name, kw in {
+        "grid": {"carrier": "grid", "p_nom": 50.0},
+        "diesel": {"carrier": "diesel", "p_nom": 5.0},
+        "not built": {"carrier": "gas", "p_nom": 0.0},
+        "off": {"carrier": "gas", "p_nom": 5.0, "active": False},
+        "stated": {"carrier": "gas", "p_nom": 5.0},
+        "pv": {"carrier": "solar", "p_nom": 5.0},
+    }.items():
+        n.add("Generator", name, bus="ac", **kw)
+    _state(n, "generators", "stated", harmonic_source="linear")
+    assert synchronous_generation(n) == ({"component": "Generator", "unit": "diesel"},)
+    units = harmonic_units(n, "P")
+    assert set(units.loc[units["generation"], "unit"]) == {"stated", "pv"}
+
+
+def test_a_load_behind_a_converter_that_both_count_says_that_it_overstates():
+    n = _net()
+    n.add("Load", "rack", bus="dc", p_set=5.0)
+    n.add("Load", "it", bus="ac", p_set=5.0)
+    n.add("Link", "rectifier", bus0="ac", bus1="dc", p_nom=5.0)
+    for attr, name in (("loads", "rack"), ("loads", "it"), ("links", "rectifier")):
+        _state(n, attr, name, rated_mva=5.0, harmonic_source="6-pulse")
+    units = harmonic_units(n, "P")
+    text = "Load rack: counted beside the converter that feeds it, so the distortion may be overstated"
+    assert text in hm.harmonic_table(units, {"P": 250.0}, LIMITS).pocs.iloc[0]["note"]
+    row = td.tdd_table(
+        units, {"P": 250.0}, {"P": 15.0}, {"P": 33.0}, "ieee519-2014"
+    ).iloc[0]
+    assert text in row["note"]
+
+
+def test_the_powerfactory_export_refuses_a_load_and_a_link_of_one_name():
+    from types import SimpleNamespace
+
+    from gridspine.drivers.campus_study import _dgs_spectra
+
+    n = _net()
+    n.add("Load", "x", bus="ac", p_set=5.0)
+    n.add("Link", "x", bus0="ac", bus1="h2", p_nom=5.0)
+    _state(n, "loads", "x", rated_mva=5.0, harmonic_source="6-pulse")
+    _state(n, "links", "x", harmonic_source="linear")
+    campus = SimpleNamespace(
+        units=pd.DataFrame({"kind": ["load"], "pypsa_name": ["x"]}, index=["X"]),
+        compensation=pd.DataFrame({"kind": []}),
+    )
+    with pytest.raises(ContractError, match="names a Load and a Link"):
+        _dgs_spectra(campus, harmonic_units(n, "P"))
+
+
+def _with_missing(site):
+    blank = dict.fromkeys(site.units.columns) | {"unit": "offices", "poc": site.poc}
+    site.units = pd.DataFrame([*site.units.to_dict("records"), blank])
+    return site
+
+
+def test_a_set_that_fails_for_the_known_source_alone_is_rejected_though_another_is_missing():
+    """The known drive's 3rd order alone fails IEEE 519, before and after the small set."""
+    alone = hf.design(_site("", "3: 11", bank_mvar=21.0, i_l=60.0)).rows
+    partial = hf.design(
+        _with_missing(_site("", "3: 11", bank_mvar=21.0, i_l=60.0))
+    ).rows
+    assert set(alone["verdict"]) == {"reject"} == set(partial["verdict"])
+    assert partial["note"].str.contains(hf.KNOWN_ONLY + "offices").all()
+
+
+def test_a_known_source_that_passes_alone_never_gives_a_chosen_set_while_another_is_missing():
+    site = _with_missing(_site("", "5: 0.5", bank_mvar=21.0, i_l=60.0))
+    d = hf.design(site)
+    assert d.chosen is None and set(d.rows["verdict"]) <= {"reject", "unknown"}
+    assert d.rows["note"].str.contains(hf.KNOWN_ONLY + "offices").all()
+
+
+def test_a_design_without_any_known_source_names_the_missing_ones():
+    d = hf.design(_site("", bank_mvar=21.0, i_l=60.0))
+    assert d.chosen is None and d.rows["note"].str.contains(hf.NONE_KNOWN).all()

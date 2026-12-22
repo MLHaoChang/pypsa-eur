@@ -226,6 +226,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         ({"limit_assumed": True}, "limit_assumed"),
         ({"buses": [*site.buses, ("MV", 1, 11.0, (0.1, 1.0))]}, "buses"),
         ({"spec": {"campus": {"pcc": {"bus": "PoC", "vn_kv": 20.0}}}}, "campus_spec"),
+        ({"generation": ({"component": "Generator", "unit": "g"},)}, "generation"),
         ({"q_band": {**band, "q_max_mvar": 6.0}}, "q_band"),
     ):
         assert changed(**over) == {key}, key
@@ -255,6 +256,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         "standard",
         "law",
         "units",
+        "generation",
         "background_pct",
         "campus_spec",
         "cases",

@@ -267,6 +267,17 @@ def unit_label(rec: dict) -> str:
     return f"{COMPONENT_WORDS.get(component, component)} {rec['unit']}" if component else rec["unit"]
 
 
+#: A Store on an AC bus has no harmonic inputs: what the user does about it.
+STORE_ADVICE = "draw it as a battery (storage unit), or connect it through a link that states its source"
+
+
+def counted_twice(recs) -> str:
+    """The note on loads counted beside the converter that feeds them; "" when there is none."""
+    names = [unit_label(r) for r in recs if r.get("behind_converter") is True]
+    return "" if not names else (f"{', '.join(names)}: counted beside the converter that feeds "
+                                 f"{'it' if len(names) == 1 else 'them'}, so the distortion may be overstated")
+
+
 def unit_inputs(rec: dict) -> tuple:
     """A unit record's ``(rated_mva or NaN, spectrum or None, spectrum
     source, missing inputs)``; ``missing`` empty means the unit can be
@@ -300,6 +311,7 @@ def harmonic_table(units: pd.DataFrame, sk_mva_by_poc: dict, limits: Limits,
     limits = limits or Limits()
 
     unit_rows, by_poc = [], {}
+    twice = {poc: counted_twice(group.to_dict("records")) for poc, group in units.groupby("poc")}
     for rec in units.to_dict("records"):
         poc, name = rec["poc"], unit_label(rec)
         post = bool(rec.get("post_filter")) if pd.notna(rec.get("post_filter")) else False
@@ -311,7 +323,8 @@ def harmonic_table(units: pd.DataFrame, sk_mva_by_poc: dict, limits: Limits,
         entry = by_poc.setdefault(poc, {"known": [], "missing": [], "names": []})
         entry["names"].append(name)
         if missing:
-            row.update(_empty_judgement(), note="no input: " + "; ".join(missing))
+            advice = f"; {STORE_ADVICE}" if rec.get("component") == "Store" else ""
+            row.update(_empty_judgement(), note="no input: " + "; ".join(missing) + advice)
             entry["missing"].append(name)
         else:
             entry["known"].append((mva, spectrum))
@@ -342,6 +355,8 @@ def harmonic_table(units: pd.DataFrame, sk_mva_by_poc: dict, limits: Limits,
                 j["verdict"] = "unknown"
             notes.append("no input for " + ", ".join(map(str, entry["missing"]))
                          + ": a missing unit blocks a pass")
+        if twice.get(poc):
+            notes.append(twice[poc])
         row.update(j, note="; ".join(notes))
         poc_rows.append(row)
 

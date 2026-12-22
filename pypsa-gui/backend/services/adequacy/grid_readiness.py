@@ -890,6 +890,8 @@ def _harmonic_row(inp: _Inputs) -> dict:
     first = missing[0] if missing else (demo[0] if demo else None)
     field = ("rated_mva" if missing and "rated_mva" in by_label[first]["note"]
              else "harmonic_source" if missing else "harmonic_spectrum" if demo else "harmonic_source")
+    if first and by_label[first]["component"] == "Store":
+        field = "bus"
     target = (_target("assets", by_label[first]["component"], by_label[first]["unit"], field) if first
               else _target("assets", "Link", None, field))
     thd, worst = _num(poc["thd_pct"]), _num(poc["worst_u_h_pct"])
@@ -911,6 +913,9 @@ def _harmonic_row(inp: _Inputs) -> dict:
         notes.append("orders over their limit: " + ", ".join(map(str, poc["failing_orders"])))
     if missing:
         notes.append("no input for " + ", ".join(map(str, missing)) + ": a unit without its inputs blocks a pass")
+        notes += [note.rstrip(".") for note in _store_note(missing, by_label)]
+    if hm.counted_twice(units.to_dict("records")):
+        notes.append(hm.counted_twice(units.to_dict("records")))
     if demo:
         notes.append("demo default spectrum for " + ", ".join(map(str, demo))
                      + " (no vendor spectrum entered)")
@@ -954,6 +959,14 @@ def _ups_names(island) -> set:
     return {k for k, u in units.items() if isinstance(u, dict) and u.get("kind") == "ups"} if isinstance(units, dict) else set()
 
 
+def _store_note(missing, by_label) -> list:
+    """What the user does about a store on an AC bus, which has no harmonic fields to fill in."""
+    from gridspine.static import harmonics as hm
+
+    stores = [m for m in missing if by_label[m]["component"] == "Store"]
+    return [f"{', '.join(stores)} has no harmonic inputs: {hm.STORE_ADVICE}."] if stores else []
+
+
 def _tdd_row(inp: _Inputs) -> dict:
     """The current distortion the site's equipment draws at the PoC (DC grid readiness 12 part 1,
     ``gridspine.static.current_tdd``): the single-PoC form of ``tdd_table``, every unit lumped at the PoC,
@@ -964,7 +977,7 @@ def _tdd_row(inp: _Inputs) -> dict:
     rid, req = "current_distortion", "Current distortion (TDD) at the PoC from the site's equipment"
     unit_target = _target("assets", "Link", None, "harmonic_source")
     try:
-        from gridspine.drivers.campus_study import harmonic_units
+        from gridspine.drivers.campus_study import harmonic_units, synchronous_generation
         from gridspine.schema.contracts import ContractError
         from gridspine.static import current_tdd as td
         from gridspine.static import harmonics as hm
@@ -1022,7 +1035,8 @@ def _tdd_row(inp: _Inputs) -> dict:
         i_l_note = _TDD_IL_PROCESS
     vn_kv = _poc_vn_kv(inp.n)
     poc = td.tdd_table(units, {"PoC": sk}, {"PoC": i_l}, {"PoC": vn_kv}, standard,
-                       basis=(_TDD_SK_NOTE, i_l_note)).iloc[0]
+                       basis=(_TDD_SK_NOTE, i_l_note),
+                       generation_by_poc={"PoC": synchronous_generation(inp.n)}).iloc[0]
     tdd, limit = _num(poc["tdd_pct"]), _num(poc["tdd_limit_pct"])
     missing = list(poc["no_input_units"] or [])
     if poc["verdict"] == "unknown" and poc["band"] is None:
@@ -1040,7 +1054,8 @@ def _tdd_row(inp: _Inputs) -> dict:
     if missing:
         first = by_label[missing[0]]
         rated = pd.to_numeric(first["rated_mva"], errors="coerce")
-        target = _target("assets", first["component"], first["unit"], "rated_mva" if pd.isna(rated) else "harmonic_source")
+        target = (_target("assets", "Store", first["unit"], "bus") if first["component"] == "Store" else
+                  _target("assets", first["component"], first["unit"], "rated_mva" if pd.isna(rated) else "harmonic_source"))
     elif demo:
         # As the harmonic row: Go to field opens the first unit whose spectrum is a topology's demo default.
         target = _target("assets", by_label[demo[0]]["component"], by_label[demo[0]]["unit"], "harmonic_spectrum")
@@ -1050,6 +1065,7 @@ def _tdd_row(inp: _Inputs) -> dict:
     if missing:
         notes.append(f"{', '.join(map(str, missing))} {'has' if len(missing) == 1 else 'have'} no Harmonic source "
                      "or Rated apparent power; a unit without them blocks a pass.")
+        notes += _store_note(missing, by_label)
         if tdd:
             notes.append(f"At least {tdd:.4g} % of the load current from the units with inputs, against {limit:g} %.")
     else:
@@ -1066,6 +1082,8 @@ def _tdd_row(inp: _Inputs) -> dict:
         notes.append("Demo default spectrum for " + ", ".join(map(str, demo)) + " (no vendor spectrum entered).")
     if linear:
         notes.append("Declared linear, so counted as no emission: " + ", ".join(map(str, linear)) + ".")
+    if hm.counted_twice(by_label.values()):
+        notes.append(hm.counted_twice(by_label.values()) + ".")
     if poc["generation_units"]:
         notes.append(f"The limit is {limit:g} % because the site has generation: "
                      + ", ".join(map(str, poc["generation_units"])) + ".")

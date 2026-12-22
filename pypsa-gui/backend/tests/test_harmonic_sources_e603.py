@@ -185,3 +185,24 @@ def test_a_battery_takes_the_harmonic_fields_and_keeps_no_column_without_them(
         r.status_code == 422
         and n.storage_units.at["ups", "harmonic_source"] == "active-front-end"
     )
+
+
+def test_a_store_on_the_ac_side_blocks_both_rows_and_says_what_to_do(tmp_path):
+    n = _site(harmonic_source="linear")
+    n.add("Store", "battery", bus="mv", e_nom=10.0)
+    for row in _two(tmp_path, n):
+        assert row["verdict"] == "unknown" and "Store battery" in row["note"]
+        assert "draw it as a battery" in row["note"]
+        assert (row["target"]["component"], row["target"]["entity"]) == (
+            "Store",
+            "battery",
+        )
+
+
+def test_a_genset_sets_the_strictest_row_and_blocks_nothing(tmp_path):
+    n = _site(harmonic_source="linear")
+    before = _two(tmp_path, n)[1]
+    n.add("Generator", "genset", bus="mv", carrier="gas", p_nom=5.0)
+    after = _two(tmp_path, n)[1]
+    assert after["limit"] < before["limit"] and after["verdict"] == "pass"
+    assert "has generation: Generator genset" in after["note"]

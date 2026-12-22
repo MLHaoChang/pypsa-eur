@@ -178,7 +178,7 @@ import pandas as pd
 import yaml
 
 from gridspine.ingest.campus import Campus, build_campus
-from gridspine.ingest.harmonic_sources import HARMONIC_RULE, harmonic_units  # noqa: F401  (the GUI reads it here)
+from gridspine.ingest.harmonic_sources import HARMONIC_RULE, harmonic_units, synchronous_generation  # noqa: F401  (the GUI reads it here)
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_pypsa_name maps through here)
     CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings, unit_id_by_pypsa_name,
     units_by_pypsa_name,
@@ -1389,7 +1389,8 @@ def tdd_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), law: st
     poc = str(pcc["bus"])
     sk_source, typical = _sk_source(campus, n)
     pocs = td.tdd_table(harmonic_units(n, poc, ups=_ups_names(campus)), {poc: _pcc_sk_min(pcc)}, {poc: _rated_load_mva(build_campus(campus))},
-                        {poc: float(pcc["vn_kv"])}, standard, law=law, basis=(td.STRICTER, td.I_L_NOTE))
+                        {poc: float(pcc["vn_kv"])}, standard, law=law, basis=(td.STRICTER, td.I_L_NOTE),
+                        generation_by_poc={poc: synchronous_generation(n)})
     # Every row is assumed: I_L is the rated campus load, and the table values are not verified. The screen
     # has PoC rows only, so the unit level is empty.
     out = _screen_frame(pocs, pocs.iloc[0:0], pd.Series(dtype=bool), sk_source, typical, profile, True,
@@ -1422,15 +1423,20 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     n = _unchanged_project(run_dir)
     campus = load_run_campus(run_dir)
     bus, cases, notes = hs.campus_cases(campus)
-    spectrum_orders, demo = set(), False
-    for _, u in harmonic_units(n, str(campus.net.bus.at[bus, "name"])).iterrows():
+    spectrum_orders, demo, unseen = set(), False, []
+    for u in harmonic_units(n, str(campus.net.bus.at[bus, "name"])).to_dict("records"):
         spectrum, source = hm.unit_spectrum(u["harmonic_source"], u["harmonic_spectrum"])
+        if spectrum is None:
+            unseen.append(hm.unit_label(u))
         spectrum_orders.update(h for h, pct in (spectrum or {}).items() if pct > 0)
         demo |= bool(spectrum) and source.startswith("demo")
     limit, cited = hs.clearance_from_profile(load_grid_code(profile, extra_dirs=profile_dirs))
     not_code = bool(cited) and cited[0]["source"] != "code"
     if not_code:
         notes.append(f"the resonance clearance is {cited[0]['source']}, not the grid code's")
+    if unseen:
+        notes.append(f"no harmonic spectrum for {', '.join(unseen)}: a resonance is judged on the characteristic "
+                     "orders and the known spectra only")
     study = hs.impedance_scan(campus.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
                               limit_h=limit, limit_assumed=not_code, notes=notes)
     for name, df in ((HARMONIC_SCAN_CSV, study.scan), (HARMONIC_ENVELOPE_CSV, study.envelope),
@@ -1533,7 +1539,8 @@ def _filter_site(run_dir, profile, profile_dirs):
     site = hf.Site(units=harmonic_units(n, poc, ups=_ups_names(spec)), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
                    basis=(td.STRICTER, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
-                   background_pct=dict(background["orders_pct"]) if background else {})
+                   background_pct=dict(background["orders_pct"]) if background else {},
+                   generation=synchronous_generation(n))
     return site, code, campus, spec
 
 
@@ -1587,6 +1594,7 @@ def _filter_basis(site, spec, q_band) -> dict:
     return _plain_json({
         "poc": site.poc, "sk_mva": site.sk_mva, "i_l_mva": site.i_l_mva, "vn_kv": site.vn_kv,
         "standard": site.standard, "law": site.law, "units": units.to_dict("records"),
+        "generation": list(site.generation),
         "background_pct": {str(h): v for h, v in sorted(site.background_pct.items())},
         "campus_spec": campus_spec, "cases": {k: list(v) for k, v in site.cases.items()},
         "f_hz": float(site.net.f_hz), "limit_h": site.limit_h, "limit_assumed": site.limit_assumed,
@@ -2549,10 +2557,13 @@ def _dgs_spectra(campus: Campus, units: pd.DataFrame) -> tuple[dict, set, list]:
     pypsa = campus.units["pypsa_name"].astype(str) if "pypsa_name" in campus.units.columns else pd.Series(dtype=str)
     harmonics, matched = {}, set()
     for uid, name in pypsa.items():
-        for component in _components_of(campus.units.at[uid, "kind"]):
-            if (component, name) in by_unit:
-                harmonics[str(uid)] = by_unit[component, name]
-                matched.add((component, name))
+        hits = [(c, name) for c in _components_of(campus.units.at[uid, "kind"]) if (c, name) in by_unit]
+        if len(hits) > 1:  # as the campus's hourly results refuse it: which element it is cannot be told
+            raise ContractError(f"unit {uid}: {name!r} names a {' and a '.join(c for c, _ in hits)} in the project; "
+                                "give them different names")
+        for hit in hits:
+            harmonics[str(uid)] = by_unit[hit]
+            matched.add(hit)
     converters = {str(u) for u, k in campus.units["kind"].items() if k in CONVERTER_KINDS}
     converters |= {str(c) for c, k in campus.compensation["kind"].items() if k == "statcom"}
     converters |= set(harmonics)

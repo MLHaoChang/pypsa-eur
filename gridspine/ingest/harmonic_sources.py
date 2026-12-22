@@ -6,21 +6,31 @@ Loads, generators, batteries and Links all carry harmonic inputs. A source that
 is left out reads as 0 %, so every element that can emit is listed, and one
 without its inputs stays "no input", which blocks a pass:
 
-* every Load, and every StorageUnit, on an electrical bus;
+* every Load, StorageUnit and Store on an electrical bus. A Store has no
+  harmonic inputs, so it blocks a pass until it is drawn as a battery
+  (StorageUnit) or behind a Link that states its source;
 * every Generator on an electrical bus, except the synchronous ones
   (``SYNCHRONOUS``); a carrier this module does not know is listed;
 * every Link that is a process unit (``eh_process``) or converts to or from an
-  AC bus at any of its ports (an electrolyser, a fuel cell, a DC converter),
-  unless its carrier is a synchronous machine's. A Link between AC buses alone
-  is a transformer or a cable, unless its carrier says that it is a converter
-  (``CONVERTER_CARRIERS``);
+  AC bus at any of its ports (an electrolyser, a fuel cell, an electrode boiler,
+  a DC converter), unless it is a synchronous machine that feeds the AC side. A
+  Link between AC buses alone is a transformer or a cable, unless its carrier
+  says that it is a converter (``CONVERTER``);
 * and any of them that states a ``harmonic_source`` or ``harmonic_spectrum``.
 
+A bus counts as electrical unless it is known not to be: it counts in tonnes or
+its carrier is a material's, a fuel's or heat's (``NON_ELECTRICAL``), as the
+backend's ``site_peak.electric_bus`` has it.
+
 An element at or below ``P_TOL_MW`` is not built, and one that is switched off
-is not running: neither emits, so neither is listed. ``linear`` is how a user declares that an element emits none.
+is not running: neither emits, so neither is listed. ``linear`` is how a user
+declares that an element emits none. ``synchronous_generation`` names the built
+generation that needs no harmonic inputs but still sets IEEE 519's strictest row.
 """
 
 from __future__ import annotations
+
+import re
 
 import pandas as pd
 
@@ -39,9 +49,49 @@ SYNCHRONOUS = (
     | {c for c, kind in CARRIER_KIND.items() if kind == "genset"}
     | {"hydro", "ror", "steam"}
 )
-AC_CARRIERS = frozenset({"", "ac", "electricity", "low voltage", "lv", "mv", "hv"})
-#: A load on a DC bus draws through a converter, so it counts as electrical too.
-ELECTRICAL_CARRIERS = AC_CARRIERS | {"dc"}
+#: Bus carriers known to be AC. A Link between two of them is a transformer or a cable.
+AC_CARRIERS = frozenset(
+    {
+        "",
+        "ac",
+        "elec",
+        "electricity",
+        "low voltage",
+        "medium voltage",
+        "high voltage",
+        "lv",
+        "mv",
+        "hv",
+        "ehv",
+    }
+)
+#: First words of bus carriers that are no electricity (``site_peak.NON_ELECTRIC_CARRIERS`` and the
+#: catalogued products); any carrier that names heat is one too.
+NON_ELECTRICAL = frozenset(
+    {
+        "h2",
+        "hydrogen",
+        "gas",
+        "biogas",
+        "co2",
+        "oil",
+        "methanol",
+        "biomass",
+        "diesel",
+        "coal",
+        "lignite",
+        "nh3",
+        "ammonia",
+        "steam",
+        "n2",
+        "ore",
+        "concentrate",
+    }
+)
+#: A carrier that makes a Link between two AC buses a converter station.
+CONVERTER = re.compile(
+    r"(?<![a-z])((hv|mv|lv)?dc|vsc|lcc|b2b|vfd|sfc)(?![a-z])|back.to.back|convert|invert|rectif"
+)
 
 COLUMNS = (
     "unit",
@@ -52,19 +102,20 @@ COLUMNS = (
     "post_filter",
     "component",
     "generation",
+    "behind_converter",
 )
-#: Carriers that make a Link between two AC buses a converter station.
-CONVERTER_CARRIERS = frozenset({"dc", "hvdc", "back-to-back", "back to back", "b2b"})
 _TABLES = (
     ("Link", "links"),
     ("Load", "loads"),
     ("Generator", "generators"),
     ("StorageUnit", "storage_units"),
+    ("Store", "stores"),
 )
 
 #: How the stored screens pick their sources. A run that names another way, or none, is out of date.
 HARMONIC_RULE = (
-    "links, loads, generators and storage units; one without inputs blocks a pass"
+    "links, loads, generators, storage units and stores; one without inputs blocks a pass; "
+    "any generation sets the strictest current row"
 )
 
 
@@ -88,16 +139,54 @@ def _built(n, component: str, df, name) -> bool:
         values = [df.at[name, "p_set"]] if "p_set" in df.columns else []
         if name in n.loads_t.p_set.columns:
             values = list(n.loads_t.p_set[name])
-        return not values or pd.Series(values, dtype=float).abs().max() > P_TOL_MW
+        return (
+            not values or not (pd.Series(values, dtype=float).abs() <= P_TOL_MW).all()
+        )  # a power that is no number counts as built
+    size = "e_nom" if component == "Store" else "p_nom"
     if (
-        "p_nom_extendable" in df.columns
-        and _marked(df.at[name, "p_nom_extendable"])
+        f"{size}_extendable" in df.columns
+        and _marked(df.at[name, f"{size}_extendable"])
         and not is_solved(n)
     ):
         return True
     return (
-        not abs(_rating(df, name)) <= P_TOL_MW
+        not abs(_rating(df, name, size)) <= P_TOL_MW
     )  # a rating that is no number counts as built
+
+
+class _Buses:
+    """The buses of a network by what they carry."""
+
+    def __init__(self, n):
+        self.carrier = n.buses["carrier"].map(lambda c: _text(c).lower())
+        units = n.buses["unit"] if "unit" in n.buses.columns else None
+        self.tonnes = (
+            set()
+            if units is None
+            else {b for b in units.index if _text(units[b]) == "t"}
+        )
+
+    def known_ac(self, bus) -> bool:
+        return self.electrical(bus) and self.carrier[bus] in AC_CARRIERS
+
+    def electrical(self, bus) -> bool:
+        """AC, DC or a carrier nobody knows, so that a source is never left out for its bus's name."""
+        if bus not in self.carrier.index or bus in self.tonnes:
+            return False
+        carrier = self.carrier[bus]
+        return "heat" not in carrier and carrier.split(" ")[0] not in NON_ELECTRICAL
+
+    def ac(self, bus) -> bool:
+        return self.electrical(bus) and self.carrier[bus] != "dc"
+
+
+def _ports(df, name, buses: _Buses) -> tuple[list, list]:
+    """``(the ports in use, those on the AC side)`` of an element."""
+    ports = [c for c in df.columns if c.startswith("bus") and c[3:].isdigit()] or [
+        "bus"
+    ]
+    used = [p for p in ports if df.at[name, p] in buses.carrier.index]
+    return used, [p for p in used if buses.ac(df.at[name, p])]
 
 
 def _feeds_ac(n, component: str, df, name, ports, ac, ups) -> bool:
@@ -117,6 +206,8 @@ def _feeds_ac(n, component: str, df, name, ports, ac, ups) -> bool:
             )
             > 0
         )
+    if component == "Store":
+        return True
     if component != "Link":
         return False
     if (
@@ -130,62 +221,119 @@ def _feeds_ac(n, component: str, df, name, ports, ac, ups) -> bool:
     )
 
 
+def _stated(df, name) -> bool:
+    return any(
+        _text(df.at[name, col])
+        for col in ("harmonic_source", "harmonic_spectrum")
+        if col in df.columns
+    )
+
+
+def _is_process(df, name) -> bool:
+    return "eh_process" in df.columns and _process(df.at[name, "eh_process"])
+
+
+def _synchronous(n, component: str, df, name, used, ac) -> bool:
+    """A rotating machine, or the grid, that feeds the site. An electrode boiler on steam is none: it draws."""
+    if "carrier" not in df.columns:
+        return False
+    if _text(df.at[name, "carrier"]).lower() not in SYNCHRONOUS:
+        return False
+    if component == "Generator":
+        return True
+    return (
+        component == "Link"
+        and "bus0" not in ac
+        and _feeds_ac(n, component, df, name, used, ac, ())
+    )
+
+
+def _emits(n, component: str, df, name, used, ac, buses: _Buses) -> bool:
+    """Whether the element can emit harmonics as far as the network says, its own statement aside."""
+    if component == "Link":
+        if _is_process(df, name):
+            return True
+        known = all(buses.known_ac(df.at[name, p]) for p in used)
+        converts = bool(ac) and (
+            not known or bool(CONVERTER.search(_text(df.at[name, "carrier"]).lower()))
+        )
+        return converts and not _synchronous(n, component, df, name, used, ac)
+    if component == "Store":  # one on a DC bus sits behind a converting Link
+        return bool(ac)
+    return buses.electrical(df.at[name, "bus"]) and not _synchronous(
+        n, component, df, name, used, ac
+    )
+
+
 def harmonic_units(n, poc: str, process_only: bool = False, ups=()) -> pd.DataFrame:
     """
     The harmonic sources of a project network (``COLUMNS``), all lumped at
     ``poc``. ``component`` and ``unit`` together name one element.
     ``generation``: it feeds an AC bus and is neither the grid itself nor one of
     ``ups`` (the storage units the island data knows as UPSs), so IEEE 519 holds
-    it to its strictest row.
+    it to its strictest row. ``behind_converter``: a Load on a DC bus that a
+    listed Link feeds, so that both are counted and the total is overstated.
     ``process_only``: the Links alone that are process units or state a source, for
     the screens whose inputs only those have.
     """
-    bus_carrier = n.buses["carrier"].map(lambda c: _text(c).lower())
-
-    def on(bus, carriers) -> bool:
-        return bus in bus_carrier.index and bus_carrier[bus] in carriers
-
-    rows = []
-    for component, attr in _TABLES:
+    buses = _Buses(n)
+    rows, fed = [], set()
+    for component, attr in _TABLES[:1] if process_only else _TABLES:
         df = getattr(n, attr)
-        ports = [c for c in df.columns if c.startswith("bus") and c[3:].isdigit()]
         for name in df.index:
+            used, ac = _ports(df, name, buses)
+            stated = _stated(df, name)
+            if process_only and not (stated or _is_process(df, name)):
+                continue
+            if not (stated or _emits(n, component, df, name, used, ac, buses)):
+                continue
+            if not _built(n, component, df, name):
+                continue
 
             def field(col):
                 return df.at[name, col] if col in df.columns else None
 
-            stated = bool(
-                _text(field("harmonic_source")) or _text(field("harmonic_spectrum"))
-            )
-            carrier = _text(field("carrier")).lower()
-            synchronous = carrier in SYNCHRONOUS
             if component == "Link":
-                used = [p for p in ports if df.at[name, p] in bus_carrier.index]
-                ac = [p for p in used if on(df.at[name, p], AC_CARRIERS)]
-                converts = bool(ac) and (
-                    len(ac) < len(used) or carrier in CONVERTER_CARRIERS
+                fed |= {df.at[name, p] for p in used}
+            behind = (
+                component == "Load"
+                and df.at[name, "bus"] in fed
+                and buses.carrier.get(df.at[name, "bus"]) == "dc"
+            )
+            rows.append(
+                (
+                    name,
+                    poc,
+                    field("rated_mva"),
+                    field("harmonic_source"),
+                    field("harmonic_spectrum"),
+                    field("spectrum_post_filter"),
+                    component,
+                    _feeds_ac(n, component, df, name, used, ac, ups),
+                    behind,
                 )
-                emits = _process(field("eh_process")) or (converts and not synchronous)
-            else:
-                used = ac = ["bus"]
-                emits = on(df.at[name, "bus"], ELECTRICAL_CARRIERS) and not (
-                    component == "Generator" and synchronous
-                )
-            if process_only and not (
-                component == "Link" and (stated or _process(field("eh_process")))
-            ):
-                continue
-            if (stated or emits) and _built(n, component, df, name):
-                rows.append(
-                    (
-                        name,
-                        poc,
-                        field("rated_mva"),
-                        field("harmonic_source"),
-                        field("harmonic_spectrum"),
-                        field("spectrum_post_filter"),
-                        component,
-                        _feeds_ac(n, component, df, name, used, ac, ups),
-                    )
-                )
+            )
     return pd.DataFrame(rows, columns=list(COLUMNS))
+
+
+def synchronous_generation(n) -> tuple:
+    """
+    ``({"component", "unit"}, ...)``: the built generation other than the grid
+    that ``harmonic_units`` leaves out, since a rotating machine needs no harmonic
+    inputs. IEEE 519's strictest row holds for it all the same.
+    """
+    buses, out = _Buses(n), []
+    for component, attr in _TABLES[:1] + _TABLES[2:3]:
+        df = getattr(n, attr)
+        for name in df.index:
+            used, ac = _ports(df, name, buses)
+            if (
+                ac
+                and _synchronous(n, component, df, name, used, ac)
+                and _text(df.at[name, "carrier"]).lower() not in GRID_CARRIERS
+                and not _stated(df, name)
+                and not _is_process(df, name)
+                and _built(n, component, df, name)
+            ):
+                out.append({"component": component, "unit": name})
+    return tuple(out)

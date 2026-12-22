@@ -197,7 +197,9 @@ def _against_own_row(strict: dict, own: dict, label: str, missing: bool) -> tupl
     """The PCC's result on the row of its own Isc/IL beside the ``strict`` one, and its sentence. An order (the
     worst one, for a TDD-only fail) that fails on the strict row alone is a ``reading_only_orders``."""
     verdict = "unknown" if missing and own["verdict"] == "pass" else own["verdict"]
-    if strict["failing_orders"]:
+    if own["tdd_pct"] > own["tdd_limit_pct"] + TOLERANCE:
+        only = []  # the ordinary row's TDD fails as well, so no order rests on the reading alone
+    elif strict["failing_orders"]:
         only = [h for h in strict["failing_orders"] if h not in own["failing_orders"]]
     else:
         only = [strict["worst_order"]] if strict["verdict"] == "fail" and own["verdict"] == "pass" else []
@@ -220,8 +222,8 @@ def _positive(by_poc, poc) -> float | None:
 
 
 def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn_kv_by_poc: dict,
-              standard: str | None, law: str = "iec", basis: tuple = (), transfer_by_poc: dict | None = None
-              ) -> pd.DataFrame:
+              standard: str | None, law: str = "iec", basis: tuple = (), transfer_by_poc: dict | None = None,
+              generation_by_poc: dict | None = None) -> pd.DataFrame:
     """One row per PCC (``POC_COLUMNS``): the total demand distortion of its
     units' summed harmonic currents against IEEE 519-2014.
 
@@ -236,7 +238,9 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
     on where the caller's S_sc and I_L come from, added to every judged
     row. ``transfer_by_poc``: ``{poc: {h: |I_grid / I_h|}}``, the share of
     each order's summed current that reaches the grid with a filter in place
-    (``harmonic_filter.divide``); an order it does not name keeps all of it."""
+    (``harmonic_filter.divide``); an order it does not name keeps all of it. ``generation_by_poc``: ``{poc:
+    ({"component", "unit"}, ...)}``, generation that needs no harmonic inputs (a
+    synchronous machine) and is no row of ``units``; it sets the strictest row too."""
     hm.check_units(units, law)
     if standard is not None and standard not in STANDARDS:
         raise ContractError(f"current-distortion standard {standard!r} is not one of {', '.join(STANDARDS)}")
@@ -255,8 +259,10 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
         else:
             entry["known"].append((mva, spectrum))
 
+    twice = {poc: hm.counted_twice(group.to_dict("records")) for poc, group in units.groupby("poc")}
     rows = []
     for poc, entry in by_poc.items():
+        entry["generation"] += [hm.unit_label(g) for g in (generation_by_poc or {}).get(poc) or ()]
         sk, i_l, vn = (_positive(by, poc) for by in (sk_mva_by_poc, i_l_mva_by_poc, vn_kv_by_poc))
         row = {"poc": poc, "units": entry["names"], "no_input_units": entry["missing"],
                "generation_units": entry["generation"], "law": law, "standard": standard,
@@ -298,6 +304,8 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
             if j["verdict"] != "fail":
                 j["verdict"] = "unknown"
             notes.append("no input for " + ", ".join(map(str, entry["missing"])) + ": a missing unit blocks a pass")
+        if twice.get(poc):
+            notes.append(twice[poc])
         if j["own_row_verdict"] is None:
             j["own_row_verdict"] = j["verdict"]
         rows.append(row | j | {"isc_il": ratio, "table": table.name, "band": band.label, "note": "; ".join(notes)})

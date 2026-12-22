@@ -143,10 +143,25 @@ def test_a_mixed_site_that_fails_only_through_the_strict_reading_says_so():
 
 
 def test_only_the_orders_that_pass_the_ordinary_row_rest_on_the_reading():
-    # Order 5 at 15 % fails both rows, order 7 at 5 % only the strict one.
-    row = _one(spectrum="5: 30, 7: 10", sk=20.0 * 500, generation=[True])
+    # Order 5 at 14 % fails both rows, order 7 at 5 % only the strict one; TDD 14.87 % is under the ordinary 15 %.
+    row = _one(spectrum="5: 28, 7: 10", sk=20.0 * 500, generation=[True])
     assert row["own_row_verdict"] == "fail" and row["reading_only_orders"] == [7]
     assert f"order 7 above the limit {td.READING_ONLY}" in row["note"] and "so the site fails" not in row["note"]
+
+
+def test_no_order_rests_on_the_reading_when_the_ordinary_rows_tdd_fails():
+    # Isc/IL 500: orders 5 and 7 at 11.5 % pass the ordinary 12 %, but TDD 16.3 % is above its 15 %.
+    row = _one(spectrum="5: 23, 7: 23", sk=20.0 * 500, generation=[True])
+    assert row["own_row_verdict"] == "fail" and row["reading_only_orders"] == []
+    assert td.READING_ONLY not in row["note"]
+
+
+def test_generation_without_harmonic_inputs_sets_the_strictest_row_and_is_named():
+    units = _units(("U1", "PCC", 10.0, "", "5: 20, 7: 10"))
+    genset = {"PCC": ({"component": "Generator", "unit": "g1"},)}
+    row = td.tdd_table(units, {"PCC": 10000.0}, {"PCC": 20.0}, {"PCC": 33.0}, STD, generation_by_poc=genset).iloc[0]
+    assert row["band"] == "<= 20" and row["generation_units"] == ["Generator g1"]
+    assert row["no_input_units"] == [] and row["units"] == ["U1"]
 
 
 def test_a_tdd_only_fail_through_the_reading_names_its_worst_order():
