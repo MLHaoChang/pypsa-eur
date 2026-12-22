@@ -66,7 +66,9 @@ def plant(texts=(ONE, ONE), site_kv=110.0, load=0.0):
     if texts is not None:
         n.links[PHYSICAL_CONNECTION] = list(texts)
     n.add("Generator", "wind", bus="poi", carrier="wind", p_nom=70.0)
-    n.add("StorageUnit", "bess", bus="poi", carrier="battery", p_nom=20.0, max_hours=2.0)
+    n.add(
+        "StorageUnit", "bess", bus="poi", carrier="battery", p_nom=20.0, max_hours=2.0
+    )
     wind = np.array([60.0, 10.0, 0.0])
     bess = np.array([0.0, 0.0, -15.0])
     if load:
@@ -76,7 +78,9 @@ def plant(texts=(ONE, ONE), site_kv=110.0, load=0.0):
     n.generators_t.p = pd.DataFrame({"wind": wind, "market": -net}, index=n.snapshots)
     n.storage_units_t.p = pd.DataFrame({"bess": bess}, index=n.snapshots)
     imp, exp = np.maximum(-net, 0.0), np.maximum(net, 0.0)
-    n.links_t.p0 = pd.DataFrame({"grid_import": imp, "grid_export": exp}, index=n.snapshots)
+    n.links_t.p0 = pd.DataFrame(
+        {"grid_import": imp, "grid_export": exp}, index=n.snapshots
+    )
     n.links_t.p1 = -n.links_t.p0
     return n
 
@@ -96,7 +100,11 @@ def run(tmp_path, n, spec=None):
 
 def verdicts(out):
     table = pd.read_csv(out / PLANNING_CSV)
-    return table.groupby("contingency_id")["verdict"].agg(lambda v: sorted(set(v))).to_dict()
+    return (
+        table.groupby("contingency_id")["verdict"]
+        .agg(lambda v: sorted(set(v)))
+        .to_dict()
+    )
 
 
 # ── the draft ──────────────────────────────────────────────────────────────
@@ -104,10 +112,14 @@ def verdicts(out):
 
 def test_links_with_the_same_text_are_one_cable_for_the_larger_flow():
     spec = draft_campus(plant()).spec
-    (eid, cable), = spec["campus"]["cables"].items()
+    ((eid, cable),) = spec["campus"]["cables"].items()
     assert eid == "GRID_CONNECT"
-    assert links_of(cable) == ("grid_import", "grid_export") and "pypsa_name" not in cable
-    assert cable["max_i_ka"]["value"] == pytest.approx(70.0 / SIZING_PF / (np.sqrt(3) * 110.0))
+    assert (
+        links_of(cable) == ("grid_import", "grid_export") and "pypsa_name" not in cable
+    )
+    assert cable["max_i_ka"]["value"] == pytest.approx(
+        70.0 / SIZING_PF / (np.sqrt(3) * 110.0)
+    )
     build_campus(spec)
 
 
@@ -115,7 +127,7 @@ def test_links_with_the_same_text_are_one_transformer_between_voltages():
     spec = draft_campus(plant(site_kv=20.0)).spec
     (tr,) = spec["campus"]["transformers"].values()
     assert links_of(tr) == ("grid_import", "grid_export")
-    assert tr["sn_mva"]["value"] == 80.0                  # 70 / 0.95 = 73.7, the next standard size
+    assert tr["sn_mva"]["value"] == 80.0  # 70 / 0.95 = 73.7, the next standard size
     assert tr["lv_bus"] == "POI"
 
 
@@ -124,29 +136,40 @@ def test_ratings_add_up_per_direction_before_the_larger_one_is_taken():
     n.add("Link", "second_import", bus0="grid", bus1="poi", p_nom=60.0)
     n.links.loc["second_import", PHYSICAL_CONNECTION] = ONE
     (cable,) = draft_campus(n).spec["campus"]["cables"].values()
-    assert cable["max_i_ka"]["value"] == pytest.approx(80.0 / SIZING_PF / (np.sqrt(3) * 110.0))
+    assert cable["max_i_ka"]["value"] == pytest.approx(
+        80.0 / SIZING_PF / (np.sqrt(3) * 110.0)
+    )
 
 
 def test_a_link_that_runs_backwards_counts_in_that_direction():
     n = plant()
-    n.links.loc["grid_import", "p_min_pu"] = -0.5         # 10 MW more towards the grid
+    n.links.loc["grid_import", "p_min_pu"] = -0.5  # 10 MW more towards the grid
     (cable,) = draft_campus(n).spec["campus"]["cables"].values()
-    assert cable["max_i_ka"]["value"] == pytest.approx(80.0 / SIZING_PF / (np.sqrt(3) * 110.0))
+    assert cable["max_i_ka"]["value"] == pytest.approx(
+        80.0 / SIZING_PF / (np.sqrt(3) * 110.0)
+    )
 
 
 def test_the_hourly_limits_of_a_link_are_read_before_its_fixed_ones():
     n = plant()
-    n.links.loc["grid_import", "p_min_pu"] = -1.0         # the series below replaces it: 10 MW, not 20
+    n.links.loc[
+        "grid_import", "p_min_pu"
+    ] = -1.0  # the series below replaces it: 10 MW, not 20
     n.links_t.p_min_pu["grid_import"] = [0.0, -0.5, 0.0]
     (cable,) = draft_campus(n).spec["campus"]["cables"].values()
-    assert cable["max_i_ka"]["value"] == pytest.approx(80.0 / SIZING_PF / (np.sqrt(3) * 110.0))
+    assert cable["max_i_ka"]["value"] == pytest.approx(
+        80.0 / SIZING_PF / (np.sqrt(3) * 110.0)
+    )
 
 
 def backwards(n, series=False):
     """The export link drawn from the grid to the site, running only backwards."""
     n.links.loc["grid_export", ["bus0", "bus1"]] = ["grid", "poi"]
     if series:
-        n.links_t.p_max_pu["grid_export"], n.links_t.p_min_pu["grid_export"] = 0.0, [-1.0, -1.0, 0.0]
+        n.links_t.p_max_pu["grid_export"], n.links_t.p_min_pu["grid_export"] = (
+            0.0,
+            [-1.0, -1.0, 0.0],
+        )
     else:
         n.links.loc["grid_export", ["p_max_pu", "p_min_pu"]] = [0.0, -1.0]
     n.links_t.p0["grid_export"] *= -1.0
@@ -156,8 +179,12 @@ def backwards(n, series=False):
 
 @pytest.mark.parametrize("series", [False, True])
 def test_a_link_that_runs_only_backwards_adds_nothing_forwards(series):
-    (cable,) = draft_campus(backwards(plant(), series)).spec["campus"]["cables"].values()
-    assert cable["max_i_ka"]["value"] == pytest.approx(70.0 / SIZING_PF / (np.sqrt(3) * 110.0))
+    (cable,) = (
+        draft_campus(backwards(plant(), series)).spec["campus"]["cables"].values()
+    )
+    assert cable["max_i_ka"]["value"] == pytest.approx(
+        70.0 / SIZING_PF / (np.sqrt(3) * 110.0)
+    )
 
 
 @pytest.mark.parametrize("off", ["active", "p_nom"])
@@ -173,8 +200,11 @@ def test_one_text_on_links_between_different_buses_is_refused_by_name():
     n.add("Bus", "far", v_nom=110.0)
     n.add("Link", "other", bus0="poi", bus1="far", p_nom=5.0)
     n.links.loc["other", PHYSICAL_CONNECTION] = ONE
-    with pytest.raises(ContractError, match="“grid_import”, “grid_export” and “other” have the same “Physical connection”, "
-                                            "“grid connection”, but do not join the same two electrical buses"):
+    with pytest.raises(
+        ContractError,
+        match="“grid_import”, “grid_export” and “other” have the same “Physical connection”, "
+        "“grid connection”, but do not join the same two electrical buses",
+    ):
         draft_campus(n)
 
 
@@ -195,7 +225,9 @@ def test_a_text_no_other_link_shares_changes_nothing(alone):
     before = draft_campus(n)
     n.links[PHYSICAL_CONNECTION] = alone
     after = draft_campus(n)
-    assert yaml.safe_dump(after.spec, sort_keys=False) == yaml.safe_dump(before.spec, sort_keys=False)
+    assert yaml.safe_dump(after.spec, sort_keys=False) == yaml.safe_dump(
+        before.spec, sort_keys=False
+    )
     assert after.skipped == before.skipped
 
 
@@ -219,14 +251,17 @@ def test_opposite_links_that_do_not_say_are_listed_by_the_draft(texts):
         "The project does not say whether the links “grid_export” and “grid_import” are one connection. They join the "
         "same two buses in opposite directions. If they are one, give both the same text in “Physical connection”. If "
         "they are two, give each a different text. Then select “Draft again” under Campus file and run the study "
-        "again."]
+        "again."
+    ]
 
 
 @pytest.mark.parametrize("pairs", [2, 5, 6])
 def test_the_reason_names_five_pairs_once_each_and_counts_the_rest(pairs):
     found = {f"{side}{i}": [f"a{i}", f"b{i}"] for i in range(pairs) for side in "xy"}
     why = unstated_reason(found)
-    assert why.count("does not say whether") == min(pairs, 5) and why.startswith("the project does not say whether")
+    assert why.count("does not say whether") == min(pairs, 5) and why.startswith(
+        "the project does not say whether"
+    )
     assert ("And 1 more. The links of each pair join" in why) == (pairs == 6)
     assert why.count("“a1” and “b1”") == 1 and ("“a5”" in why) is False
 
@@ -235,15 +270,23 @@ def test_opposite_links_stated_as_two_connections_and_parallel_links_are_taken_a
     n = plant(("a", "b"))
     assert unstated_connections(n, draft_campus(n).spec) == {}
     n = plant(texts=None)
-    n.links.loc["grid_export", ["bus0", "bus1"]] = ["grid", "poi"]       # two in the same direction
+    n.links.loc["grid_export", ["bus0", "bus1"]] = [
+        "grid",
+        "poi",
+    ]  # two in the same direction
     assert unstated_connections(n, draft_campus(n).spec) == {}
 
 
 @pytest.mark.parametrize("series", [False, True])
 def test_a_link_that_runs_only_backwards_is_the_opposite_direction(series):
     n = backwards(plant(texts=None), series)
-    assert set(map(tuple, unstated_connections(n, draft_campus(n).spec).values())) == {("grid_export", "grid_import")}
-    n.links.loc["grid_import", ["bus0", "bus1"]] = ["poi", "grid"]       # both towards the grid
+    assert set(map(tuple, unstated_connections(n, draft_campus(n).spec).values())) == {
+        ("grid_export", "grid_import")
+    }
+    n.links.loc["grid_import", ["bus0", "bus1"]] = [
+        "poi",
+        "grid",
+    ]  # both towards the grid
     assert unstated_connections(n, draft_campus(n).spec) == {}
 
 
@@ -266,7 +309,7 @@ def test_cables_without_a_project_name_are_known_by_their_buses():
     with pytest.raises(ContractError, match="draws them as separate connections"):
         check_connections(plant(), spec)
     del spec["campus"]["cables"][second]
-    assert unstated_connections(n, spec) == {}            # one cable is one connection already
+    assert unstated_connections(n, spec) == {}  # one cable is one connection already
     check_connections(plant(), spec)
 
 
@@ -287,7 +330,9 @@ def test_a_second_cable_added_by_hand_to_a_stated_connection_is_no_pair():
     n = plant()
     spec = draft_campus(n).spec
     (cable,) = spec["campus"]["cables"].values()
-    spec["campus"]["cables"]["SPARE"] = {k: v for k, v in cable.items() if k != "pypsa_names"}
+    spec["campus"]["cables"]["SPARE"] = {
+        k: v for k, v in cable.items() if k != "pypsa_names"
+    }
     check_connections(n, spec)
     assert unstated_connections(n, spec) == {}
 
@@ -296,13 +341,19 @@ def test_a_campus_file_that_disagrees_with_the_project_must_be_drafted_again():
     two, one = draft_campus(plant(("a", "b"))).spec, draft_campus(plant()).spec
     check_connections(plant(("a", "b")), two)
     check_connections(plant(), one)
-    check_connections(plant(texts=None), two)             # an old project and its old file
-    with pytest.raises(ContractError, match="“grid_import” and “grid_export” the same “Physical connection”, but the campus file "
-                                            "draws them as separate connections: “.*” and “.*”. Select “Draft again” under"):
+    check_connections(plant(texts=None), two)  # an old project and its old file
+    with pytest.raises(
+        ContractError,
+        match="“grid_import” and “grid_export” the same “Physical connection”, but the campus file "
+        "draws them as separate connections: “.*” and “.*”. Select “Draft again” under",
+    ):
         check_connections(plant(), two)
     for texts in (("a", "b"), None):
-        with pytest.raises(ContractError, match="“grid_import” and “grid_export” as one connection, “GRID_CONNECT”, but the "
-                                                "project no longer gives them the same “Physical connection”. Select"):
+        with pytest.raises(
+            ContractError,
+            match="“grid_import” and “grid_export” as one connection, “GRID_CONNECT”, but the "
+            "project no longer gives them the same “Physical connection”. Select",
+        ):
             check_connections(plant(texts), one)
 
 
@@ -311,7 +362,9 @@ def test_a_run_of_an_out_of_date_campus_file_is_refused(tmp_path):
         run(tmp_path, plant(), spec=draft_campus(plant(("a", "b"))).spec)
 
 
-@pytest.mark.parametrize("bad", ["x", ["x"], ["x", "x"], ["x", 1], ["x", " "], {"a": 1, "b": 2}])
+@pytest.mark.parametrize(
+    "bad", ["x", ["x"], ["x", "x"], ["x", 1], ["x", " "], {"a": 1, "b": 2}]
+)
 def test_a_malformed_list_of_links_is_refused(bad):
     spec = draft_campus(plant()).spec
     spec["campus"]["cables"]["GRID_CONNECT"]["pypsa_names"] = bad
@@ -340,7 +393,9 @@ def test_the_loss_of_the_one_connection_cuts_the_plant_off(tmp_path, kv):
     assert got == {"BESS": ["pass"], "WIND": ["pass"]}
     assert s["verdict"] == "fail" and "not_judged" not in s
     table = pd.read_csv(out / PLANNING_CSV)
-    assert set(table.loc[table["contingency_id"] == branch, "stage2_verdict"]) == {"not_solved"}
+    assert set(table.loc[table["contingency_id"] == branch, "stage2_verdict"]) == {
+        "not_solved"
+    }
 
 
 def test_a_site_without_a_load_gets_its_strength(tmp_path):
@@ -348,7 +403,9 @@ def test_a_site_without_a_load_gets_its_strength(tmp_path):
     strength_campus(out)
     table = pd.read_csv(out / STRENGTH_CSV)
     assert len(table) and (table["scr_intact"] > 0).all()
-    assert table["islanding_outages"].astype(str).str.contains("GRID").all()     # its one connection
+    assert (
+        table["islanding_outages"].astype(str).str.contains("GRID").all()
+    )  # its one connection
 
 
 REASON = "the project does not say whether the links “grid_export” and “grid_import” are one connection"
@@ -358,8 +415,10 @@ REASON = "the project does not say whether the links “grid_export” and “gr
 @pytest.mark.parametrize("load", [0.0, 5.0])
 def test_no_case_passes_on_a_connection_that_may_be_two_halves(tmp_path, kv, load):
     """The same two links without the field, as in every project saved before it."""
-    drawn, stated = run(tmp_path / "a", plant(texts=None, site_kv=kv, load=load)), run(
-        tmp_path / "b", plant(("a", "b"), site_kv=kv, load=load))
+    drawn, stated = (
+        run(tmp_path / "a", plant(texts=None, site_kv=kv, load=load)),
+        run(tmp_path / "b", plant(("a", "b"), site_kv=kv, load=load)),
+    )
     s, two = planning_campus(drawn), planning_campus(stated)
     a, b = pd.read_csv(drawn / PLANNING_CSV), pd.read_csv(stated / PLANNING_CSV)
     assert len(a) == len(b) and set(a["verdict"]) <= {"fail", "not_judged"}
@@ -369,7 +428,10 @@ def test_no_case_passes_on_a_connection_that_may_be_two_halves(tmp_path, kv, loa
     assert a.loc[~fails, "note"].str.startswith(f"Not judged: {REASON}").all()
     assert a.loc[fails, "note"].str.contains(f"may be the only cause: {REASON}").all()
     assert (s["failures"], s["not_judged"]) == (two["failures"], int((~fails).sum()))
-    assert s["verdict"] == ("fail" if fails.any() else "incomplete") and REASON in s[UNSTATED]["reason"]
+    assert (
+        s["verdict"] == ("fail" if fails.any() else "incomplete")
+        and REASON in s[UNSTATED]["reason"]
+    )
     assert s[UNSTATED]["links"] == ["grid_export", "grid_import"]
     assert not {"not_judged", UNSTATED} & set(two)
     json.dumps(s)
@@ -388,22 +450,39 @@ def import_plant(texts, kv):
 
 @pytest.mark.parametrize("kv", [110.0, 20.0])
 def test_no_strength_is_given_on_two_halves(tmp_path, kv):
-    drawn, stated = run(tmp_path / "a", plant(None, site_kv=kv)), run(tmp_path / "b", plant(("a", "b"), site_kv=kv))
+    drawn, stated = (
+        run(tmp_path / "a", plant(None, site_kv=kv)),
+        run(tmp_path / "b", plant(("a", "b"), site_kv=kv)),
+    )
     s, two = strength_campus(drawn), strength_campus(stated)
     for name in (STRENGTH_CSV, STRENGTH_GROUPS_CSV):
         a, b = pd.read_csv(drawn / name), pd.read_csv(stated / name)
-        assert len(a) == len(b) > 0 and list(a.columns) == list(b.columns)      # no row is dropped
-        judged = [c for c in a.columns if c.startswith(("sk_", "scr_", "escr_", "wscr_", "band_"))]
+        assert len(a) == len(b) > 0 and list(a.columns) == list(
+            b.columns
+        )  # no row is dropped
+        judged = [
+            c
+            for c in a.columns
+            if c.startswith(("sk_", "scr_", "escr_", "wscr_", "band_"))
+        ]
         assert judged and a[judged].isna().all().all() and b[judged].notna().any().any()
         assert a["note"].str.startswith(f"Not judged: {REASON}").all()
-    assert REASON in s[UNSTATED]["reason"] and s[UNSTATED]["links"] == ["grid_export", "grid_import"]
+    assert REASON in s[UNSTATED]["reason"] and s[UNSTATED]["links"] == [
+        "grid_export",
+        "grid_import",
+    ]
     assert UNSTATED not in two
     json.dumps(s)
 
 
 @pytest.mark.parametrize("kv", [110.0, 20.0])
-@pytest.mark.parametrize(("texts", "verdict"), [(None, "not_judged"), ((ONE, ONE), "fail"), (("a", "b"), "pass")])
-def test_the_loss_of_the_wind_farm_never_passes_on_two_halves(tmp_path, kv, texts, verdict):
+@pytest.mark.parametrize(
+    ("texts", "verdict"),
+    [(None, "not_judged"), ((ONE, ONE), "fail"), (("a", "b"), "pass")],
+)
+def test_the_loss_of_the_wind_farm_never_passes_on_two_halves(
+    tmp_path, kv, texts, verdict
+):
     """140 MW on one connection of 100 MW fails; on two halves it "passes" with the backup of one half by the other."""
     out = run(tmp_path, import_plant(texts, kv))
     planning_campus(out)
@@ -412,9 +491,15 @@ def test_the_loss_of_the_wind_farm_never_passes_on_two_halves(tmp_path, kv, text
 
 def test_an_imported_list_passes_no_case_on_two_halves(tmp_path):
     out = run(tmp_path, plant(texts=None, site_kv=20.0))
-    listed = unit_contingencies(pd.DataFrame({"kind": ["res"], "bus": ["POI"]}, index=["WIND"])).assign(contingency_id="TSO_1")
+    listed = unit_contingencies(
+        pd.DataFrame({"kind": ["res"], "bus": ["POI"]}, index=["WIND"])
+    ).assign(contingency_id="TSO_1")
     s = planning_campus(out, contingencies=listed)
-    assert set(verdicts(out)) == {"TSO_1"} and "pass" not in verdicts(out)["TSO_1"] and s["verdict"] != "pass"
+    assert (
+        set(verdicts(out)) == {"TSO_1"}
+        and "pass" not in verdicts(out)["TSO_1"]
+        and s["verdict"] != "pass"
+    )
 
 
 def test_a_run_prepared_before_the_pair_was_recorded_is_not_judged_either(tmp_path):
@@ -439,25 +524,40 @@ def loading(out, name=COMPLIANCE_CSV):
     return table.loc["transformer_loading"], table.drop(index="transformer_loading")
 
 
-def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(tmp_path):
+def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(
+    tmp_path,
+):
     """Each half carries part of the one unit's flow, so its loading is no evidence, nor is any row that rests on it."""
     out = run(tmp_path, import_plant(None, 20.0))
     row, rest = loading(out)
     assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
     assert "Physical connection" in row["detail"]
     judged = rest.index.difference(SPLIT_CHECKS)
-    assert set(judged) == {"pcc_voltage", "switchgear"} and rest.at["pcc_voltage", "status_as_is"] == "pass"
-    assert "pass" not in set(rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_as_is"])
+    assert (
+        set(judged) == {"pcc_voltage", "switchgear"}
+        and rest.at["pcc_voltage", "status_as_is"] == "pass"
+    )
+    assert "pass" not in set(
+        rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_as_is"]
+    )
     assert SPLIT_FAULT_NOTE in rest.at["switchgear", "detail"]
     # the figures are marked as drawn, and no detail says that the check passes
     unjudged = rest.loc[rest["status_as_is"] == "unknown", "detail"]
-    assert unjudged.str.contains("run the study again. As drawn: ").any() and not unjudged.str.contains("passes").any()
+    assert (
+        unjudged.str.contains("run the study again. As drawn: ").any()
+        and not unjudged.str.contains("passes").any()
+    )
     invest_campus(out)
     row, rest = loading(out, COMPLIANCE_INVESTED_CSV)
     assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
-    assert "Physical connection" in row["detail"] and "Physical connection" in row["detail_with_measures"]
+    assert (
+        "Physical connection" in row["detail"]
+        and "Physical connection" in row["detail_with_measures"]
+    )
     assert rest.at["pcc_voltage", "status_with_measures"] == "pass"
-    assert "pass" not in set(rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_with_measures"])
+    assert "pass" not in set(
+        rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_with_measures"]
+    )
 
 
 def test_an_overload_of_a_possible_half_stays_a_fail_with_the_reason(tmp_path):
@@ -466,7 +566,9 @@ def test_an_overload_of_a_possible_half_stays_a_fail_with_the_reason(tmp_path):
     for tr in spec["campus"]["transformers"].values():
         tr["sn_mva"]["value"] = 16.0
     row, _ = loading(run(tmp_path, n, spec=spec))
-    assert row["status_as_is"] == "fail" and row["detail"].startswith(f"{SPLIT_FAIL_NOTE}{REASON}")
+    assert row["status_as_is"] == "fail" and row["detail"].startswith(
+        f"{SPLIT_FAIL_NOTE}{REASON}"
+    )
     assert row["status_with_measures"] != "pass" and "recommended" not in row["detail"]
 
 
@@ -490,13 +592,19 @@ def test_the_loading_is_judged_when_only_a_cable_pair_is_unstated(tmp_path):
     assert loading(out)[0]["status_as_is"] in ("pass", "fail")
 
 
-def test_the_invested_campus_still_says_which_links_the_transformer_stands_for(tmp_path):
+def test_the_invested_campus_still_says_which_links_the_transformer_stands_for(
+    tmp_path,
+):
     n = plant(site_kv=20.0)
     spec = draft_campus(n).spec
     (tr,) = spec["campus"]["transformers"].values()
-    tr["sn_mva"]["value"] = 25.0                          # too small for 60 MW: the study buys another
+    tr["sn_mva"]["value"] = 25.0  # too small for 60 MW: the study buys another
     out = run(tmp_path, n, spec=spec)
     invest_campus(out)
-    bought = yaml.safe_load((out / INVESTED_YAML).read_text())["campus"]["transformers"].values()
+    bought = yaml.safe_load((out / INVESTED_YAML).read_text())["campus"][
+        "transformers"
+    ].values()
     assert all(b["sn_mva"]["value"] != 25.0 for b in bought)
-    assert [links_of(b) for b in bought if links_of(b)] == [("grid_import", "grid_export")]
+    assert [links_of(b) for b in bought if links_of(b)] == [
+        ("grid_import", "grid_export")
+    ]

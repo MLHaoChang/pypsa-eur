@@ -87,7 +87,11 @@ def _planning(
             "contingency_id": f"c{i}",
             "kind": "branch",
             "hour": 3,
-            "verdict": "fail" if i < fails else "not_judged" if i < fails + unjudged else "pass",
+            "verdict": "fail"
+            if i < fails
+            else "not_judged"
+            if i < fails + unjudged
+            else "pass",
         }
         for i in range(cases)
     ]
@@ -203,10 +207,23 @@ def test_a_check_that_was_not_judged_says_why_and_shows_no_count(tmp_path):
     _planning(tmp_path, verdict="incomplete", not_judged=4, unstated=UNSTATED)
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert row["note"] == f"Contingencies from campus N-1 (branches and units). Not judged: {WHY}"
+    assert (
+        row["note"]
+        == f"Contingencies from campus N-1 (branches and units). Not judged: {WHY}"
+    )
     # the way to the field that settles it
-    assert [row["target"][k] for k in ("component", "entity", "field")] == ["Link", "a", "physical_connection"]
-    _planning(tmp_path, verdict="fail", not_judged=4, unstated=UNSTATED, not_converged=["period 2030"])
+    assert [row["target"][k] for k in ("component", "entity", "field")] == [
+        "Link",
+        "a",
+        "physical_connection",
+    ]
+    _planning(
+        tmp_path,
+        verdict="fail",
+        not_judged=4,
+        unstated=UNSTATED,
+        not_converged=["period 2030"],
+    )
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "fail" and row["project_value"] == 1
     assert f"Not judged: {WHY} 1 load flow did not solve" in row["note"]
@@ -220,9 +237,14 @@ def test_a_fail_stays_a_fail_beside_cases_that_were_not_judged(tmp_path):
     _planning(tmp_path, verdict="fail", failures=4, not_judged=0, unstated=UNSTATED)
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "fail" and row["project_value"] == 4
-    assert row["note"].endswith(f"4 fail. The split of the flow over two links may be the only cause: {WHY}")
+    assert row["note"].endswith(
+        f"4 fail. The split of the flow over two links may be the only cause: {WHY}"
+    )
     # only a case that fails is put down to the split, and only while the question is open
-    for over in ({"failures": 4}, {"unstated": UNSTATED, "not_converged": ["period 2030"]}):
+    for over in (
+        {"failures": 4},
+        {"unstated": UNSTATED, "not_converged": ["period 2030"]},
+    ):
         _planning(tmp_path, verdict="fail", **over)
         assert "The split of the flow" not in _card(tmp_path)[G.PLANNING_ID]["note"]
 
@@ -231,8 +253,18 @@ def test_a_fail_stays_a_fail_beside_cases_that_were_not_judged(tmp_path):
     "over",
     [
         {"verdict": "pass", "not_judged": 4, "unstated": UNSTATED},
-        {"verdict": "incomplete", "not_judged": 4, "unstated": UNSTATED, "table_not_judged": 0},
-        {"verdict": "incomplete", "not_judged": 4, "unstated": UNSTATED, "table_not_judged": 3},
+        {
+            "verdict": "incomplete",
+            "not_judged": 4,
+            "unstated": UNSTATED,
+            "table_not_judged": 0,
+        },
+        {
+            "verdict": "incomplete",
+            "not_judged": 4,
+            "unstated": UNSTATED,
+            "table_not_judged": 3,
+        },
         {"verdict": "incomplete", "not_judged": 4},
         {"verdict": "pass", "not_judged": 0, "unstated": UNSTATED},
         {"verdict": "pass", "table_not_judged": 1},
@@ -245,9 +277,13 @@ def test_a_record_that_disagrees_on_what_was_judged_is_unknown(tmp_path, over):
     assert row["note"].startswith("The run's planning record disagrees")
 
 
-def test_a_pass_from_before_the_check_for_one_connection_does_not_count(tmp_path, monkeypatch):
+def test_a_pass_from_before_the_check_for_one_connection_does_not_count(
+    tmp_path, monkeypatch
+):
     _planning(tmp_path)
-    monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: run == _run_dir(tmp_path))
+    monkeypatch.setattr(
+        ce, "unstated_not_recorded", lambda run: run == _run_dir(tmp_path)
+    )
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert row["note"] == ce.UNSTATED_NOT_RECORDED
@@ -269,8 +305,15 @@ def test_nothing_screened_never_passes(tmp_path):
 
 @pytest.mark.parametrize(
     "bad",
-    [{"cases": True}, {"cases": -1}, {"failures": "0"}, {"excluded": "TSO_7"}, {"not_judged": "c1"},
-     {"unstated_connections": "c1"}, {"unstated_connections": {"reason": 1}}],
+    [
+        {"cases": True},
+        {"cases": -1},
+        {"failures": "0"},
+        {"excluded": "TSO_7"},
+        {"not_judged": "c1"},
+        {"unstated_connections": "c1"},
+        {"unstated_connections": {"reason": 1}},
+    ],
 )
 def test_an_unreadable_record_is_unknown(tmp_path, bad):
     _planning(tmp_path)
@@ -596,7 +639,10 @@ def test_no_ratio_passes_while_two_links_may_be_one_connection(tmp_path, monkeyp
         row = card[rid]
         assert (row["verdict"], row["project_value"]) == ("unknown", None)
         assert row["note"] == f"Not judged: {why} {BASIS}"
-        assert (row["target"]["entity"], row["target"]["field"]) == ("a", "physical_connection")
+        assert (row["target"]["entity"], row["target"]["field"]) == (
+            "a",
+            "physical_connection",
+        )
     _strength(tmp_path)
     assert _card(tmp_path, profile, dirs)["campus_scr"]["verdict"] == "pass"
     monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: True)

@@ -430,7 +430,12 @@ def test_two_links_that_may_be_one_connection_are_the_reason_for_no_proposal(hub
     assert prop["reason"] == f"Grid strength not judged: {why}"
     assert prop["not_judged"] == why  # the sentence the screen shows
     # a summary without the question or its reason, or none that can be read, keeps the general reason
-    for text in ("{}", "[]", "not json", '{"unstated_connections": {"links": ["a", "b"]}}'):
+    for text in (
+        "{}",
+        "[]",
+        "not json",
+        '{"unstated_connections": {"links": ["a", "b"]}}',
+    ):
         (run / ce.STRENGTH_META).write_text(text)
         prop = cst.proposal(hub)
         assert prop["reason"].startswith("No finite worst-case")
