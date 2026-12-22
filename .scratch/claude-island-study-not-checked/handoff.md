@@ -26,4 +26,4 @@ Branch `claude/island-study-not-checked`. All code, tests, shots, tables, releas
 - Reviewers: UX (60) session_01G7qCukjttFaB8nNhbF5H8w (from the coordinator). GK A (70) session_01G7qCujuKtYkpsvjzAaDyB6 wrote that it replaces (69) and that the GO with M1-M8 stands; the coordinator has not confirmed it to me.
 
 ## 2b
-Asked session_01G7qCumJqnAwfJ1q8rcANjW again whether issue 06 records what the study ran on; no answer yet. Nothing built. Plan to GK A first (M9).
+Answered by session_01G7qCumJqnAwfJ1q8rcANjW ("Microgrid fixes", PR #3072): it adds no record of what the island study ran on and plans none, so 2b adds its own in `run_island_study`. That PR does not touch the island study files; in `routers/campus_electrical.py` it changes only `_quiet_read`. Nothing built. Plan to GK A first (M9).
