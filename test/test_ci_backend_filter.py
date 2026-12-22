@@ -9,11 +9,13 @@ The paths filter that decides whether CI runs the GUI backend suite.
 list it, so the suite did not run, "GUI backend" went green, and master broke.
 This test finds what the backend uses outside its own folder and fails if the
 filter misses any of it. It sees imports, and files and folders written out in the
-code (`"a/b.json"`, `ROOT / "a" / "b.json"`, `ROOT / "a" / "b"`). It cannot see:
+code (`"a/b.json"`, `ROOT / "a" / "b.json"`, `ROOT / "a" / "b"`), and files named in
+the JSON the tests and smoke checks read. It cannot see:
 
 - a path put together at run time, such as `ROOT / folder / name`;
 - a folder written as one name (`ROOT / "data"`), a word too common to be evidence;
 - a file at the repo root other than pixi's, and any README.md at the root;
+- a path named in other data files, such as the source of a library pack;
 - what a file outside the backend reads or imports in turn;
 - what a command started by the backend reads.
 
@@ -22,7 +24,9 @@ suite runs at all.
 """
 
 import ast
+import json
 import subprocess
+from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
@@ -100,6 +104,16 @@ def outside_files(source: str, files: set[str]) -> set[str]:
     return found
 
 
+def _strings(value) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        yield from _strings([*value, *value.values()])
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
 def outside_folders(source: str, folders: set[str]) -> set[str]:
     """
     The folders outside the backend that `source` spells out in two or more parts.
@@ -146,6 +160,14 @@ def used() -> dict[str, str]:
     own = {f[len(BACKEND) :].split("/")[0] for f in tracked if f.startswith(BACKEND)}
     out = {}
     for f in tracked:
+        if f.startswith((f"{BACKEND}tests/", f"{BACKEND}smoke/")) and f.endswith(
+            ".json"
+        ):
+            for path in files.intersection(
+                _strings(json.loads((ROOT / f).read_text()))
+            ):
+                if not path.startswith(BACKEND):
+                    out.setdefault(path, f)
         if f.startswith(BACKEND) and f.endswith(".py"):
             source = (ROOT / f).read_text()
             for path in outside_files(source, files):
@@ -177,6 +199,7 @@ def test_the_scan_sees_imports_and_paths(used):
     assert (
         "docs/superpowers/research/2026-10-12-campus-asset-reference-costs.yaml" in used
     )
+    assert ".scratch/guided-results/issues/05-expert-results-parity.md" in used
     files = {"a/b.json", "pypsa-gui/x/y.json"}
     source = 'p = ROOT / "a" / "b.json"\nq = "x/y.json"\nr = other / name\n'
     assert outside_files(source, files) == files

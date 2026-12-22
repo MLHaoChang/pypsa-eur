@@ -82,6 +82,7 @@ def run(
     gh_exit=0,
     with_gh=True,
     comments=None,
+    login="mlhaochang",
     workflows=WORKFLOWS_DONE,
     **env,
 ):
@@ -99,7 +100,7 @@ def run(
             None
             if comments is None
             else "".join(
-                json.dumps({"login": "x", "body": body}) + "\n" for body in comments
+                json.dumps({"login": login, "body": body}) + "\n" for body in comments
             )
         )
         gh.write_text(
@@ -670,6 +671,32 @@ def test_a_backend_suite_that_did_not_run_is_no_pass(repos, rows, ok):
     res = run(clone, runs=GREEN[:3] + GREEN[4:] + rows)
     assert (res.returncode == 0) is ok, res.stdout + res.stderr
     assert ("not created yet: GUI backend" in res.stdout) is not ok
+
+
+def test_only_a_configured_reviewer_s_verdict_counts(repos):
+    remote, clone = repos
+    head = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    ok, no = f"GK OK @{head}: checked", f"GK NOT OK @{head}: fix it"
+
+    def passes(comments, **kwargs):
+        res = run(clone, comments=comments, PREMERGE_WAIVE="", **kwargs)
+        return res.returncode == 0, res
+
+    assert passes([ok])[0]  # the repository owner, by default
+    approved, res = passes([ok], login="someone")
+    assert not approved
+    assert "skipped verdict by someone" in res.stderr
+    logins = {"PREMERGE_REVIEWER_LOGINS": "gk-bot someone"}
+    assert passes([ok], login="someone", **logins)[0]
+    assert not passes([ok], **logins)[0]
+    # A stranger's NOT OK does not block either.
+    waived = run(clone, comments=[no], login="someone")
+    assert waived.returncode == 0
+    assert "skipped verdict by someone" in waived.stderr
+    # A blank list is an error, not "any login".
+    approved, res = passes([ok], PREMERGE_REVIEWER_LOGINS=" ")
+    assert not approved
+    assert "verdicts: not read" in res.stdout
 
 
 def test_gk_gated_pr_without_survivors_section_reports_none_and_passes(repos):
