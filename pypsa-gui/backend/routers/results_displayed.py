@@ -785,7 +785,8 @@ def _campus_files(project) -> list:
       (campus file, draft notes, settings, grid-code setting, the project's
       library), every run output, the least-cost (MILP) run's outputs, the
       background harmonics and contingency-list folders, the network and
-      study solve the freshness pins hash, the template marker files, the
+      study solve the freshness pins hash, the template marker files (and
+      the base's marker a sensitivity case reads), the
       grid-readiness limits, the shipped library when the project keeps none,
       the shipped grid codes and the network the run's manifest names;
     - the equipment schedule (`equipment_schedule.for_project`, S6d): run
@@ -814,6 +815,7 @@ def _campus_files(project) -> list:
         folder / study_solve.FILE,
         folder / study_solve.STAMP_FILE,
         folder / template_marker.MARKER_FILE,
+        *_marker_source(folder),
         folder / template_marker.CASE_FILE,
         folder / "metadata.json",
         folder / "grid_readiness_limits.json",
@@ -827,6 +829,20 @@ def _campus_files(project) -> list:
         *_listed(campus / "contingency_list"),
         *_listed(ce.grid_codes_dir(project)),
     ]
+
+
+def _marker_source(folder) -> list:
+    """The template marker the project reads (its base's for a sensitivity
+    case: `_stale`'s layout pin reads it): none when there is none or it
+    cannot be resolved, which the marker files bound beside it then show."""
+    from services import template_marker
+
+    try:
+        source = template_marker.source_path(folder)
+    except Exception:  # noqa: BLE001 — the project's own marker files are bound
+        logger.exception("template marker source could not be resolved")
+        return []
+    return [source] if source is not None else []
 
 
 def _manifest_network(manifest) -> list:
@@ -967,7 +983,6 @@ def grid_forming_view() -> dict:
     )
 
 
-
 # ── Electrical design (A5.2 S6d) ────────────────────────────────────────────
 # The Grid study's Electrical design tab renders the campus state
 # (`/campus-electrical/{name}`: investment, transformers, compensation, short
@@ -1010,6 +1025,7 @@ def electrical_design_view() -> dict:
         digest=lambda: _campus_digest(project),
         gate=("state",),
     )
+
 
 VIEWS = {
     "summary": summary_view,

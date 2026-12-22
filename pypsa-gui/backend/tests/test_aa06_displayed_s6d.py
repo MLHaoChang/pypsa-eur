@@ -224,9 +224,7 @@ def test_the_schedule_not_run_beside_a_state_shown_is_served(client, hub):
 
 
 @pytest.mark.parametrize("schedule", ["shown", "not_run", "unreadable"])
-def test_an_unreadable_state_is_served_with_its_states_never_204(
-    client, hub, schedule
-):
+def test_an_unreadable_state_is_served_with_its_states_never_204(client, hub, schedule):
     hub.set(state="unreadable", equipment_schedule=schedule)
     response = _get(client)
     assert response.status_code == 200, response.text
@@ -391,9 +389,7 @@ def test_ack_from_another_open_project_is_refused(client, hub, baseline):
         ("data_sha256", "0" * 64),
     ],
 )
-def test_ack_of_another_bound_value_is_refused_409(
-    client, hub, baseline, field, value
-):
+def test_ack_of_another_bound_value_is_refused_409(client, hub, baseline, field, value):
     _, ack = _issue(baseline[0], TAB)
     body = copy.deepcopy(_ack_body(ack))
     body["source_binding"][field] = value
@@ -442,10 +438,11 @@ def _during_last_read(monkeypatch, change):
 def _campus_file(project, name) -> pathlib.Path:
     """Each file the parts read (`_campus_files`, GK B (112) E2), by the name
     the case uses."""
-    from services import project_registry
+    from services import project_registry, study_solve, template_marker
 
     d = ce.campus_dir(project)
     run = d / "run"
+    folder = project_registry.project_dir(project)
     return {
         "campus_input": d / ce.CAMPUS_FILE,
         "draft_notes": d / "draft_notes.json",
@@ -457,7 +454,16 @@ def _campus_file(project, name) -> pathlib.Path:
         "sizing_trafo": run / ce.cs.SIZING_TRAFO_CSV,
         "kept_library": run / es.RATINGS_LIBRARY_FILE,
         "grid_code_profile": ce.grid_codes_dir(project) / "custom.yaml",
-        "network": project_registry.project_dir(project) / ce.NETWORK_FILE,
+        "network": folder / ce.NETWORK_FILE,
+        "study_solve": folder / study_solve.FILE,
+        "study_solve_stamp": folder / study_solve.STAMP_FILE,
+        "marker": folder / template_marker.MARKER_FILE,
+        "case": folder / template_marker.CASE_FILE,
+        "metadata": folder / "metadata.json",
+        "readiness_limits": folder / "grid_readiness_limits.json",
+        "milp_summary": d / "run_milp" / "campus_milp_summary.json",
+        "background_meta": d / "background" / "meta.json",
+        "contingency_meta": d / "contingency_list" / "meta.json",
     }[name]
 
 
@@ -473,6 +479,15 @@ _CAMPUS_FILES = [
     "kept_library",
     "grid_code_profile",
     "network",
+    "study_solve",
+    "study_solve_stamp",
+    "marker",
+    "case",
+    "metadata",
+    "readiness_limits",
+    "milp_summary",
+    "background_meta",
+    "contingency_meta",
 ]
 
 
@@ -538,6 +553,45 @@ def test_the_shipped_library_is_hashed_when_the_project_has_none(hub, baseline):
         own.unlink()
     shipped = pathlib.Path(ce.cs.ASSET_LIBRARY_PATH)
     assert shipped in results_displayed._campus_files(project)
+
+
+def test_the_shipped_grid_codes_are_bound(hub, baseline):
+    """E2: the shipped grid-code profiles the state's profiles read live
+    outside the project; they are bound too (a test never rewrites them)."""
+    from gridspine.templates import grid_codes
+
+    assert grid_codes._DEFAULT in results_displayed._campus_files(_project(baseline[1]))
+
+
+def test_the_base_marker_a_case_reads_is_bound(hub, baseline, monkeypatch, tmp_path):
+    """E2: a sensitivity case reads its base's template marker (the layout
+    pin); that file is bound, and a rewrite of it moves the digest."""
+    from services import template_marker
+
+    base = tmp_path / "base_eh_template.json"
+    base.write_text("a")
+    monkeypatch.setattr(template_marker, "source_path", lambda _folder: base)
+    project = _project(baseline[1])
+    assert base in results_displayed._campus_files(project)
+    before = results_displayed._campus_digest(project)
+    base.write_text("b")
+    assert results_displayed._campus_digest(project) != before
+
+
+@pytest.mark.parametrize("source", [None, RuntimeError("no base row")])
+def test_no_marker_source_or_one_that_cannot_be_resolved_names_nothing(
+    hub, baseline, monkeypatch, source
+):
+    from services import template_marker
+
+    def resolve(_folder):
+        if isinstance(source, Exception):
+            raise source
+        return source
+
+    monkeypatch.setattr(template_marker, "source_path", resolve)
+    folder = pathlib.Path("/nowhere")
+    assert results_displayed._marker_source(folder) == []
 
 
 @pytest.mark.parametrize("folder", ["campus", "run", "grid_codes"])
@@ -726,7 +780,12 @@ def test_a_manifest_that_does_not_parse_names_nothing(hub, baseline, text):
 def test_the_state_ref_claims_a_read_with_exactly_its_keys():
     """Probe for `<=` -> `<`: a read holding exactly the four keys is claimed."""
     ref = displayed_adapters.ADAPTERS[TAB].read_ref
-    exact = {"campus_yaml": "c", "results": {"x": 1}, "stale": False, "campus_sha256": "s"}
+    exact = {
+        "campus_yaml": "c",
+        "results": {"x": 1},
+        "stale": False,
+        "campus_sha256": "s",
+    }
     assert ref(exact) == {
         "state_sha256": _sha({"campus_yaml": "c", "results": {"x": 1}, "stale": False})
     }
