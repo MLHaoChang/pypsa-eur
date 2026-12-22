@@ -67,6 +67,17 @@ def test_a_failed_energy_limited_plan_is_high_with_a_tighter_replan():
     _validate_action(act)
 
 
+def test_the_certification_evidence_carries_the_horizon_its_interval_covers():
+    # The headline divides `lole_ci_per_horizon` by it to show h/yr.
+    cert = {"verdict": "fail", "target_lole_h": 3.0, "lole_ci": [62.25, 108.2],
+            "horizon_years": 18.0, "draws": 500, "converged": True}
+    out = review_report(_report(sections={"certification": {
+        "status": "ok", "note": None, "payload": cert}}), RECORD)
+    ev = _by_id(out, "certification_fail")["evidence"]
+    assert ev["lole_ci_per_horizon"] == [62.25, 108.2]
+    assert ev["horizon_years"] == 18.0
+
+
 def test_inconclusive_offers_more_draws_and_no_target_offers_one():
     cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500}
     out = review_report(_report(sections={"certification": {
