@@ -71,7 +71,7 @@ from gridspine.schema.campus import STANDARD_MVA
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
-from gridspine.static.switches import dead_buses, joined, no_supply
+from gridspine.static.switches import SWITCH_COLUMNS, dead_buses, joined, no_supply, rated_currents, switch_flow
 
 #: Q of an idle load, and the tolerance for "a load does not inject".
 P_TOL_MW = 1e-6
@@ -116,6 +116,8 @@ class HourFlow:
     no_supply: str = ""
     #: The buses without supply that no unit draws from or feeds in this case: not in ``bus``, never judged.
     not_supplied: tuple = ()
+    #: Each switch contact's current (``static/switches.switch_flow``); empty when the campus has none.
+    switch: pd.DataFrame = dataclasses.field(default_factory=lambda: pd.DataFrame(columns=list(SWITCH_COLUMNS)))
 
 
 def trafo_groups(campus) -> dict:
@@ -186,7 +188,8 @@ def _not_converged(control=None, no_supply="") -> HourFlow:
     return HourFlow(False, math.nan, math.nan, math.nan, empty_t, empty_b, control=control, no_supply=no_supply)
 
 
-def _solve(net) -> HourFlow:
+def _solve(net, ratings=None) -> HourFlow:
+    """The flow on ``net``; ``ratings`` as ``static/switches.switch_flow`` reads them."""
     missing = no_supply(net, P_TOL_MW)
     if missing:
         return _not_converged(no_supply=missing)
@@ -215,7 +218,8 @@ def _solve(net) -> HourFlow:
     injected = float(net.res_sgen["p_mw"].sum()) - float(net.res_load["p_mw"].sum())
     return HourFlow(True, p_grid, float(net.res_ext_grid["q_mvar"].sum()), p_grid + injected, trafo, bus, line,
                     series_cap=series_cap_flow(net),
-                    not_supplied=tuple(sorted(str(net.bus.at[b, "name"]) for b in dead)))
+                    not_supplied=tuple(sorted(str(net.bus.at[b, "name"]) for b in dead)),
+                    switch=switch_flow(net, ratings or {}))
 
 
 def series_cap_flow(net) -> pd.DataFrame:
@@ -306,6 +310,7 @@ def solve_cases(campus, rows: pd.DataFrame, setpoints=None, inspect=None, retap=
     work.net = copy.deepcopy(campus.net)
     apply_hour(work, rows)
     net = work.net
+    ratings = rated_currents(campus) if getattr(campus, "switches", None) else None
     if control is not None and retap is not None:
         raise ContractError("a tap hook and a plant controller cannot run together: the controller moves the grid "
                             "source off the PCC bus, which a PCC tap hook reads")
@@ -322,7 +327,7 @@ def solve_cases(campus, rows: pd.DataFrame, setpoints=None, inspect=None, retap=
     def run(case):
         if retap is not None:
             retap(case, net)
-        out[case] = _solve(net) if control is None else _solve_controlled(net, work, control, equivalent)
+        out[case] = _solve(net, ratings) if control is None else _solve_controlled(net, work, control, equivalent)
         if inspect is not None and out[case].converged:
             inspect(case, net)
 

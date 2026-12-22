@@ -3,11 +3,13 @@ The switches of a built campus (``schema/switches.py``) on its pandapower net.
 """
 
 import copy
+import math
 
 import pandapower.topology as top
+import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import OPEN, contacts, interlocks_hold
+from gridspine.schema.switches import CLOSED, OPEN, contacts, interlocks_hold
 from gridspine.static import series_caps as SC
 
 
@@ -58,6 +60,105 @@ def no_supply(net, tol_mw) -> str:
         "has no closed way to the grid connection"
     )
     return f"{text}; open: {', '.join(opened)}" if opened else text
+
+
+#: Every pandapower table whose power a bus of a campus net can carry:
+#: ``(table, bus column, P, Q, sign of a draw from the bus)``.
+_ENDS = (
+    ("line", "from_bus", "p_from_mw", "q_from_mvar", 1),
+    ("line", "to_bus", "p_to_mw", "q_to_mvar", 1),
+    ("trafo", "hv_bus", "p_hv_mw", "q_hv_mvar", 1),
+    ("trafo", "lv_bus", "p_lv_mw", "q_lv_mvar", 1),
+    ("impedance", "from_bus", "p_from_mw", "q_from_mvar", 1),
+    ("impedance", "to_bus", "p_to_mw", "q_to_mvar", 1),
+    ("load", "bus", "p_mw", "q_mvar", 1),
+    ("shunt", "bus", "p_mw", "q_mvar", 1),
+    ("sgen", "bus", "p_mw", "q_mvar", -1),
+    ("ext_grid", "bus", "p_mw", "q_mvar", -1),
+)
+#: How far the power into a group of joined buses may miss the power out of it.
+BALANCE_TOL_MVA = 1e-3
+SWITCH_COLUMNS = ("switch", "contact", "i_ka", "loading_pct", "state")
+#: ``state`` of a contact that is neither judged (``closed``) nor open: why.
+DEAD = "not evaluated: without supply"
+NO_RATING = "not evaluated: the switch has no rated current"
+IN_A_LOOP = "not evaluated: another closed switch or path of switches lies beside it"
+NO_BALANCE = "not evaluated: the power at its buses does not add up"
+
+
+def switch_flow(net, ratings) -> pd.DataFrame:
+    """
+    One row per contact of the bus-bus switches of a solved ``net``: its
+    current and its loading of ``ratings`` = ``{switch: rated current in kA}``.
+
+    pandapower gives a closed switch no current, because it joins the buses to
+    one. The current is what the buses on one side draw and feed in, as complex
+    power at their common voltage. Two closed ways between the same buses share
+    it by impedances nobody has entered, so neither is evaluated. ``state``
+    says why a figure is missing; a missing one is NaN, never 0.
+    """
+    draw = {int(b): 0j for b in net.bus.index}
+    for table, col, p, q, sign in _ENDS:
+        res = net[f"res_{table}"]
+        for i in net[table].index[net[table]["in_service"].astype(bool)]:
+            s = complex(res.at[i, p], res.at[i, q])
+            draw[int(net[table].at[i, col])] += 0j if s != s else sign * s
+    dead = dead_buses(net)
+    sw = net.switch[net.switch["et"] == "b"]
+    closed = {
+        i: (int(sw.at[i, "bus"]), int(sw.at[i, "element"]))
+        for i in sw.index[sw["closed"].astype(bool)]
+    }
+
+    def side(start, without):
+        """The buses the other closed switches join to ``start``."""
+        seen, todo = {start}, [start]
+        while todo:
+            b = todo.pop()
+            for i, ends in closed.items():
+                if i != without and b in ends:
+                    for other in ends:
+                        if other not in seen:
+                            seen.add(other)
+                            todo.append(other)
+        return seen
+
+    rows = []
+    for i in sw.index:
+        contact = str(sw.at[i, "name"])
+        name = contact.split("~")[0]
+        i_ka = loading = math.nan
+        if i not in closed:
+            state, i_ka = OPEN, 0.0
+        elif closed[i][0] in dead:
+            state = DEAD
+        else:
+            one, other = (side(b, i) for b in closed[i])
+            s = sum(draw[b] for b in one)
+            rated = ratings.get(name)
+            if one & other:
+                state = IN_A_LOOP
+            elif abs(s + sum(draw[b] for b in other)) > BALANCE_TOL_MVA:
+                state = NO_BALANCE
+            else:
+                bus = closed[i][0]
+                kv = float(net.res_bus.at[bus, "vm_pu"]) * float(net.bus.at[bus, "vn_kv"])
+                i_ka = abs(s) / (math.sqrt(3) * kv)
+                state = CLOSED if rated else NO_RATING
+                loading = 100.0 * i_ka / rated if rated else math.nan
+        rows.append(
+            {"switch": name, "contact": contact, "i_ka": i_ka, "loading_pct": loading, "state": state}
+        )
+    return pd.DataFrame(rows, columns=list(SWITCH_COLUMNS))
+
+
+def rated_currents(campus) -> dict:
+    """``{switch: rated current in kA}``, without the switches that have none."""
+    return {
+        n: row["i_rated_ka"]["value"]
+        for n, row in campus.switches.items()
+        if row["i_rated_ka"] is not None
+    }
 
 
 def with_position(campus, position, out=()):

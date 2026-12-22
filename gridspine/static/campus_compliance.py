@@ -37,8 +37,9 @@ check (``CHECKS``):
     hour falls on a side with a limit, nothing is judged: ``unknown``.
 
 ``switch_loading``
-    Only for a campus with switches (``supply``): always ``unknown``, because
-    the current of a switch is not calculated yet.
+    Only for a campus with switches (``supply``): the current of every closed
+    contact, intact or N-1, against the switch's rated current. A contact that
+    is not evaluated keeps the row from passing; an open one is named.
 
 The two PCC checks above read ``requirement["p_ref_mw"]`` (the connection capacity the profile's
 per-unit values scale by) and the intact rows of ``pcc``. Without the
@@ -78,6 +79,7 @@ from typing import NamedTuple
 
 import pandas as pd
 
+from gridspine.schema.switches import CLOSED, OPEN
 from gridspine.templates.grid_codes import band_for, q_band_at
 
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
@@ -95,7 +97,6 @@ Q_TOL = 0.011
 #: Hours whose PCC ``|P|`` is below this share of ``p_ref`` have no power
 #: factor check: near zero exchange the ratio is undefined or meaningless.
 PF_MIN_P_SHARE = 0.1
-SWITCHES_NOT_LOADED = "not evaluated: the current of a closed switch is not calculated yet"
 #: The detail of a row whose studied hours have no load flow result at all.
 NO_RESULT = "no studied hour has a load flow result"
 #: The detail of a row whose limit the profile does not set.
@@ -239,6 +240,25 @@ def _hold_back(row, why):
         if row[status] == "pass":
             row[status] = "unknown"
     row["detail"] = f"{why}; {row['detail']}" if row["detail"] else why
+
+
+def _switch_row(supply):
+    """The ``switch_loading`` row: every closed contact against its rated
+    current. One that is not evaluated keeps the row from passing."""
+    seen = [(p, h, case, r) for p, h, case, f in supply.cases for r in f.switch.itertuples(index=False)]
+    judged = [x for x in seen if x[3].state == CLOSED]
+    missing = sorted({(r.switch, r.state) for *_, r in seen if r.state not in (CLOSED, OPEN)})
+    never = sorted({r.switch for *_, r in seen} - {r.switch for *_, r in seen if r.state != OPEN})
+    said = [f"{name} {state}" for name, state in missing]
+    if never:
+        said.append(f"open in every case: {', '.join(never)}")
+    clause = "equipment rating (not a grid-code clause)"
+    if not judged:
+        return _unknown("switch_loading", "%", clause, "assumed", "; ".join(said) or "no closed switch to judge")
+    period, hour, case, top = max(judged, key=lambda x: x[3].loading_pct)
+    status = "fail" if top.loading_pct > 100.0 + 1e-9 else "unknown" if missing else "pass"
+    return _row("switch_loading", status, status, float(top.loading_pct), 100.0, "%", (period, hour), clause,
+                "assumed", "; ".join([f"worst {top.contact} ({case}), {top.i_ka:.3f} kA", *said]), str(case))
 
 
 class _Hour(NamedTuple):
@@ -481,8 +501,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
                 r["clause"] += OPEN_TIE_CLAUSE
     if supply is not None:
         _not_supplied(rows, supply, trafo)
-        rows.append(_unknown("switch_loading", "%", "equipment rating (not a grid-code clause)", "assumed",
-                             SWITCHES_NOT_LOADED))
+        rows.append(_switch_row(supply))
     return no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))
 
 

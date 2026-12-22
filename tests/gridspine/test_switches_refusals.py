@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2] / "gridspine"
 #: They read the switches, or hand the campus only to functions that do.
 KNOWS = {
     "schema/switches.py": {"refuse_built", "interlocks_hold", "allowed_positions"},
-    "static/switches.py": {"with_position"},
+    "static/switches.py": {"rated_currents", "with_position"},
     "static/campus_flow.py": {
         "apply_hour",
         "held_groups",
@@ -283,7 +283,7 @@ def _net_calls():
         for _, f in FUNCTIONS
         if not f.name.startswith("_") and _args(f) & {"net", "base", "work"}
     }
-    known = {"dead_buses", "joined", "no_supply", "apply_setpoints"}
+    known = {"dead_buses", "joined", "no_supply", "switch_flow", "apply_setpoints"}
     out = {}
     for module, f in FUNCTIONS:
         if (
