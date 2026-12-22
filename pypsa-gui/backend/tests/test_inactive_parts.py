@@ -654,19 +654,25 @@ def test_every_scenario_gets_the_slack_pypsa_would_pick():
     assert controls["s1", "cheap"] == controls["s2", "cheap"] == "Slack"
 
 
-def test_a_unit_on_a_bus_of_its_own_keeps_its_control():
-    """``cycle_matrix`` skips such a bus, so PyPSA leaves the unit there alone."""
+def test_a_unit_on_a_bus_of_its_own_has_the_control_pypsa_gives_it():
+    """``cycle_matrix`` skips such a bus; the plain topology step does not."""
     kept, removed = _control_case(None), _control_case(None)
-    dead = ["dead", "dead 2", "alone"]
-    removed.remove("Generator", dead)
+    dead = ["dead", "dead 2", "alone", "own dead"]
     for n in (kept, removed):
         n.add("Bus", "own", v_nom=110.0)
+        n.add("Generator", "own dead", bus="own", active=False)
         n.add("Generator", "own", bus="own", control="PV", p_nom=1.0)
-        n.cycle_matrix()
-    assert kept.generators.control["own"] == "PV"
-    pd.testing.assert_series_equal(
-        kept.generators.control.drop(dead), removed.generators.control
-    )
+    removed.remove("Generator", dead)
+    for step, control in (
+        ("cycle_matrix", "PV"),
+        ("determine_network_topology", "Slack"),
+    ):
+        for n in (kept, removed):
+            getattr(n, step)()
+        assert kept.generators.control["own"] == control
+        pd.testing.assert_series_equal(
+            kept.generators.control.drop(dead), removed.generators.control
+        )
 
 
 def test_the_controls_come_back_when_pypsa_raises(monkeypatch):
