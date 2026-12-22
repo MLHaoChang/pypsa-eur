@@ -1660,6 +1660,19 @@ def _shed_mwh(n, lost_load, loads: list[str], mask) -> float:
     return total
 
 
+def _shed_cause(baseline, parsed, loads: list[str], voll: float) -> str:
+    """Why the comparison site sheds load (E1-16): `connection` when its imports
+    are at the connection's limit in every hour with shed, else `supply`."""
+    net = baseline.network
+    shed = sum((_shed_t(net, baseline.lost_load, ld, voll) for ld in loads), np.zeros(len(net.snapshots)))
+    hours = shed > _EPS_MW
+    links = [m for m in _lp.import_links(parsed) if m in net.links.index]
+    if not links or not hours.any():
+        return "supply"
+    flow = sum((_billing._flow(net.links_t.p0, m, []) for m in links), np.zeros(len(net.snapshots)))
+    return "connection" if np.all(flow[hours] >= _import_capacity(net, parsed)[hours] - 1e-3) else "supply"
+
+
 def _import_value(side: _Side, k: str, s_items: set) -> float | None:
     """The per-kWh import bill items plus the commodity the site pays in
     period `k` (C5's S terms), None when either is not established."""
@@ -1848,7 +1861,14 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
             _Side(inputs=inputs, accs=accs, actual={}), k, s_items)
         avoided[k] = None if cf_v is None or act_v is None else cf_v - act_v
     if shed_by:
-        flags.append("counterfactual_shed_at_voll:" + _num(sum(shed_by.values())))
+        if (total := sum(shed_by.values())) > 0.0:
+            flags.append("counterfactual_shed_at_voll:" + _num(total))
+        worst, least = max(shed_by.values()), min(shed_by.values())
+        if worst > 0.0:
+            flags.append(f"baseline_shed:{_shed_cause(baseline, parsed, loads, voll)}:{_num(worst)}:"
+                         f"{_num(voll * worst)}")
+        if least < 0.0:
+            flags.append(f"project_sheds_more:{_num(-least)}:{_num(-voll * least)}")
     blob = {"basis": "site_today", "baseline": baseline.digest, "voll": voll,
             "shed": {k: round(v, 6) for k, v in sorted(shed_by.items())}}
     if bought_by or blockers:
@@ -2338,19 +2358,22 @@ def can_degrade(n, comp: str, name: str) -> bool:
     return comp in _STORAGE_FRAMES and state_of_charge(n, comp, name) is not None
 
 
-def network_rules(n) -> dict[str, int]:
-    """The staleness key's `case_rules` that the network brings in: {rule: version}, a rule only for a network
+def network_rules(n, cfg=None) -> dict[str, int]:
+    """The staleness key's `case_rules` that the network and its targets bring in: {rule: version}, a rule only for a network
     whose figures it can move. Raise the version when the rule changes.
 
     `running_costs` 1: the case counts start-up costs weighted like the objective (E5-06) and the opex
     sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05). `start_size` 1: the size
-    an asset starts with is not charged where the comparison site keeps it (E1-14). Never raises (a network it
+    an asset starts with is not charged where the comparison site keeps it (E1-14). `targets_left_out` 1: the
+    comparison site is not held to a climate target (E1-16). Never raises (a network it
     cannot read is version 0); the caller holds the network lock."""
     from services.fuel_curve import running_costs
+    from services.results.baseline import climate_targets
     from services.solver.process_uc import counts_starts
 
     rules = {"running_costs": lambda: counts_starts(n) or running_costs(n),
-             "start_size": lambda: _priced_start_sizes(n)}
+             "start_size": lambda: _priced_start_sizes(n),
+             "targets_left_out": lambda: climate_targets(n, cfg)}
     out = {}
     for rule, touches in rules.items():
         try:

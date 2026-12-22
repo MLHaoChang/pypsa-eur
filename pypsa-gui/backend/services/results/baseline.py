@@ -303,9 +303,34 @@ def _island_sidecar(storage) -> dict | None:
     return {"sidecar": path.read_text(), "f_hz": f_hz}
 
 
+def climate_targets(n, cfg) -> tuple[str, ...]:
+    """The climate targets set on the project, as ids: the CO2 limit (the goal
+    or a cap typed as a network constraint), the renewable share and the clean
+    energy share. The rule reads whether one is set, as the solve does."""
+    from services.fuel_curve import co2_caps
+
+    limit = getattr(cfg, "co2_limit_t_per_yr", None) is not None or bool(co2_caps(n))
+    return tuple(name for name, on in (
+        ("co2_limit", limit),
+        ("renewable_share", getattr(cfg, "min_renewable_fraction", None)),
+        ("clean_energy_share", getattr(cfg, "min_cfe_share", None))) if on)
+
+
+def _without_targets(cfg):
+    """The config the comparison site is solved with (E1-16): the climate
+    targets are what the investment is for, so today's site is not held to
+    them. Physical limits (connection, island, energization) stay."""
+    conf = copy.copy(cfg)
+    for name in ("co2_limit_t_per_yr", "min_renewable_fraction", "min_cfe_share"):
+        if hasattr(conf, name):
+            setattr(conf, name, None)
+    return conf
+
+
 def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     """The baseline solved: a copy of `n` (see `baseline_network`) through
-    `run_simulation` with the same solver config, so energization, the
+    `run_simulation` with the same solver config less the climate targets
+    (`_without_targets`, flagged `baseline_targets_left_out`), so energization, the
     connection agreement, the island rows and the modelling assumptions apply
     as in the actual solve. Isolated: a private lock, stop event, log queue and
     state sink, inside a private solving context that shares only the project's
@@ -314,6 +339,7 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     when the baseline does not solve. The result's `solves` (and a refusal's)
     is the LPs this call ran: 0 on a cache hit. `solve` replaces
     `run_simulation` in tests."""
+    from services.fuel_curve import co2_caps
     from services.pypsa_service import PyPSAService
 
     live = PyPSAService.solve_target_context()
@@ -329,6 +355,8 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
 
     def attempt(conf):
         base = baseline_network(n, plan, supplies)
+        for row in co2_caps(base):
+            base.remove("GlobalConstraint", row)
         ctx = PyPSAService.build_context()
         ctx.network = base
         ctx.storage_dir = storage
@@ -339,14 +367,14 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
                                       state_update=lambda **kw: sink.update(kw))
         return base, sink, status, condition
 
-    base, sink, status, condition = attempt(copy.copy(cfg))
+    base, sink, status, condition = attempt(_without_targets(cfg))
     solves = 1
     relaxed: tuple[str, ...] = ()
     if status not in ("ok", "optimal") and getattr(cfg, "island_constraints", False):
         # The island rows are a requirement the plan's new builds meet (they
         # name its batteries and gensets); the site as it stands may not meet
         # them. Its comparison is then solved without them, disclosed.
-        conf = copy.copy(cfg)
+        conf = _without_targets(cfg)
         conf.island_constraints = False
         base, sink, status, condition = attempt(conf)
         solves = 2
@@ -354,6 +382,8 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     if status not in ("ok", "optimal"):
         raise BaselineRefused(f"baseline_not_established:{condition or status}",
                               "the site without the plan's new builds does not solve", solves=solves)
+    if targets := climate_targets(n, cfg):
+        relaxed += ("baseline_targets_left_out:" + ",".join(targets),)
     if relaxed:
         plan = BaselinePlan(removed=plan.removed, kept=plan.kept,
                             flags=plan.flags + relaxed, fixed=plan.fixed)

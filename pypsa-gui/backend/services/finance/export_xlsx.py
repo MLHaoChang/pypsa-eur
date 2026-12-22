@@ -103,8 +103,8 @@ BASELINE_CAVEATS = (
      "some hours, and no value of lost load is set to price the excess: it could not run as "
      "modelled, so the NPV, IRR and payback compare against an impossible baseline."),
     ("counterfactual_shed_at_voll",
-     "The comparison site without the investment cannot import all of its load: the load above "
-     "its connection is shed and valued at the value of lost load, so the NPV, IRR and payback "
+     "The comparison site without the investment cannot serve all of its load: what it cannot serve "
+     "is shed and valued at the value of lost load, so the NPV, IRR and payback "
      "count that shed as a cost the investment avoids."),
     ("counterfactual_buys",
      "The comparison site without the investment buys the energy of its non-electric load (grey "

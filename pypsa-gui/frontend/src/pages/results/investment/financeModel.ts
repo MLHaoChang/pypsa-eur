@@ -479,8 +479,8 @@ const BASELINE_CAVEATS: [string, string][] = [
    + 'modelled, so the NPV, IRR and payback compare against an impossible baseline. Read them '
    + 'with care.'],
   ['counterfactual_shed_at_voll',
-   'The comparison site without the investment cannot import all of its load: the load above '
-   + 'its connection is shed and valued at the value of lost load, so the NPV, IRR and payback '
+   'The comparison site without the investment cannot serve all of its load: what it cannot '
+   + 'serve is shed and valued at the value of lost load, so the NPV, IRR and payback '
    + 'count that shed as a cost the investment avoids.'],
   // H2e: the comparison buys a non-electric load, and a CO2 price applies.
   ['counterfactual_buys',
@@ -999,7 +999,7 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
 ])
 
 /** Flags with a value that `baseline_text.flag_text` words into the counterfactual notes. */
-const NOTE_FLAGS = ['start_size_not_charged']
+const NOTE_FLAGS = ['start_size_not_charged', 'baseline_targets_left_out', 'baseline_shed', 'project_sheds_more']
 
 /** The flags the report's own sentences already state, so the list leaves them out:
  *  - the site-today basis, when the counterfactual sentence is the site-today one;

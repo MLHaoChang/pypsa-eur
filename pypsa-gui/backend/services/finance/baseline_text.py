@@ -34,6 +34,19 @@ _PLAIN = {
 _GROWTH_LABELS = {"it_mw": "The IT load", "energized_mw": "The energized import",
                   "h2_offtake_mw": "The H2 offtake", "load_scale": "The load growth",
                   "nh3_delivery_tpd": "The NH3 delivery"}
+#: ``baseline_targets_left_out:<ids>`` (E1-16; ``baseline.climate_targets``).
+_TARGETS = {"co2_limit": "CO2 limit", "renewable_share": "minimum renewable share",
+            "clean_energy_share": "minimum clean energy share"}
+_TARGETS_TEXT = ("The site as it stands today is not held to the project's {targets}. The comparison assumes that "
+                 "it may legally go on as it is.")
+#: ``baseline_shed:<cause>:<MWh a year>:<EUR a year>``: what today's site cannot serve and why.
+_SHED_CAUSE = {"connection": "its grid connection is full in those hours",
+               "supply": "its existing plant and grid supply are too small in those hours"}
+_SHED_TEXT = ("The site as it stands today cannot serve up to {mwh} MWh a year that the project serves: {cause}. "
+              "The case counts this as {eur} EUR a year at the value of lost load.")
+#: ``project_sheds_more:<MWh a year>:<EUR a year>``: load the plan leaves unserved and today's site serves.
+_PROJECT_SHED_TEXT = ("The project leaves up to {mwh} MWh a year unserved that the site as it stands today serves. The "
+                      "case counts this against the project, as {eur} EUR a year at the value of lost load.")
 #: ``start_size_not_charged:<asset>:<size>`` (E1-14).
 _START_TEXT = ("{a}: {size} is already there, so the case does not charge it; only the size added is "
                "bought. Its upkeep is on both sides, and its renewal is left out on both. If the project buys "
@@ -60,6 +73,14 @@ def flag_text(flag: str) -> str | None:
     if code == "growth_placeholder":
         kind, _sep, year = asset.rpartition("_")
         return _GROWTH_TEXT.format(label=_GROWTH_LABELS.get(kind, kind), year=year)
+    if code == "baseline_targets_left_out":
+        return _TARGETS_TEXT.format(targets=" and ".join(_TARGETS.get(t, t) for t in asset.split(",")))
+    if code == "baseline_shed":
+        cause, mwh, eur = asset.split(":")
+        return _SHED_TEXT.format(cause=_SHED_CAUSE.get(cause, cause), mwh=f"{float(mwh):,.0f}", eur=f"{float(eur):,.0f}")
+    if code == "project_sheds_more":
+        mwh, eur = (f"{float(v):,.0f}" for v in asset.split(":"))
+        return _PROJECT_SHED_TEXT.format(mwh=mwh, eur=eur)
     if code == "start_size_not_charged":
         name, _sep, size = asset.rpartition(":")
         return _START_TEXT.format(a=name, size=size)
