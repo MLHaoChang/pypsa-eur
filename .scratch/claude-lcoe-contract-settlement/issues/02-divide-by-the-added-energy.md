@@ -52,6 +52,36 @@ NPV is unchanged in all nine.
 
 4. The cost of equipment that generates nothing (battery, electrolyser, fuel cell) is in the added cost, and the denominator counts generators only, both as today. The hybrid's 87.77 includes its battery. For the hydrogen hub it means that the electrolyser's cost lands on the electricity. Keep it, or leave out a unit that makes another product?
 
+## Finance ruling: GO with conditions (reads before the questions above)
+
+1. The limit is 5 % of the discounted energy, but as a share of ALL own generation it would also refuse a sound small wind farm at a large owner. See the table below.
+2. Negative added cost: "not established" with that reason. It applies to `eh_ammonia_staged`.
+3. Not per line: net each group first (the electricity bill with bought energy and network; bought products; CO2), then count an increase. Test: splitting a bill line changes nothing.
+4. The electrolyser is the owner's choice. Its cost stays in, with its tax and end value. Recommended: "not established" when the investment includes product equipment, so 84.46 and 171.32 go.
+5. Data centres and microgrids point to "Cost per MWh served" (#3060) under its own name, never as the LCOE.
+
+### Added energy against the new generators' own output (discounted MWh)
+
+A new generator is one that is not built on the comparison site; here, one that generates nothing there.
+
+| Template | Added | New generators' output | Share of all own | Share of new |
+|---|---|---|---|---|
+| `eh_ipp_hybrid` | 1,979,611 | 1,979,611 | 100 % | 100 % |
+| `eh_concentrator_staged` | 967,739 | 967,739 | 1.06 % (wrong, see below) | 100 % |
+| `eh_h2_hub_staged` | 502,262 | 667,769 | 9.5 % | 75.2 % |
+| `eh_h2_hub` | 929,005 | 1,899,365 | 15.8 % | 48.9 % |
+| `eh_microgrid_staged` | 11,769 | 372,463 | 1.7 % | 3.2 % |
+| `eh_datacenter` | 0 | 286,025 | 0 % | 0 % |
+| `eh_datacenter_staged` | 0 | 4,698 | 0 % | 0 % |
+| `eh_microgrid` | 3,955 | 0 | 0.8 % | none |
+| `eh_ammonia_staged` | 1,205,350 | 0 | 17.7 % | none |
+
+Suggested rule: at most 5 % of the new generators' output; where no new generator runs, at most 5 % of all own generation.
+
+### The concentrator counts ore as energy
+
+Its generator `mine` feeds a bus counted in tonnes, and today's LCOE divides by those tonnes: 0.69 "EUR/MWh". Without them its own generation is the new PV alone, and the added share is 100 %, so by this plan it shows 77.33. A generator on a tonne bus must leave the energy in any case.
+
 ## Tests
 
 Hand case with one old and one new unit: energy moved from the old to the new gives "not established"; energy added gives the hand figure. A shared fixed O&M line counts once. The hybrid's network charge counts. A comparison site with unknown generation gives a reason, never a number. NPV, IRR, tax and debt stay byte-equal.
