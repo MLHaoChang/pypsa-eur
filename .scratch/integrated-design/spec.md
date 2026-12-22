@@ -66,7 +66,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 - No shortfall seen is not zero: it gets an upper value, or an exact proof (ZERO-SHORTFALL-1).
 - Causes stay apart; each hour counts once, combinations on their own line.
 - Outages of lines, cables and transformers happen inside the hour-by-hour simulation, battery included (`branch-outages.md`, conditions I1 to I13). Every state they lead to is judged by AC load flow: acceptable, not acceptable, not judged (`../reliability-network/issues/02`).
-- Existing switches count, and so does a switch that fails (`../reliability-network/issues/03`). Shifting output between running units is shown separately.
+- Existing switches count, and so does a switch that fails (`../reliability-network/issues/03`). Shifting output between running units is shown separately. A battery relieves an overloaded branch only where the project states an automatic control for it (BATTERY-RELIEF-1, issue 07).
 
 ### Compliance
 
@@ -104,7 +104,16 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
 
 - **The goal needs a second transformer.** With one, its own 18.1 h/yr are more than the goal, whatever else is added. So the missing price of the transformer changes the sum, not the choice.
 - **Cheapest set: a second transformer and one generator.** 20,000 draws leave it open (1.9 to 3.2), 100,000 decide it, also when five looks share the error (2.2 to 2.9, calculated). The confirmation needs about 320,000: with 100,000 it would fail in one run of seven (GK A2, calculated).
-- **Busbar and switchgear faults are not counted and can turn the choice.** With the library's 0.30 h/yr per breaker, two breakers that every supply path shares add about 0.6 h/yr. One generator then misses the goal (about 3.2), and two generators reach it (about 0.8). My sums, not simulated.
+- **Switchgear faults are not in the table and turn the choice.** Simulated with the library's value (0.0036 failures a year, 83 h, assumed) for two switchgears that every supply path shares, one at the site's board and one at the IT board (`repro/example_switchgear.py`):
+
+  | Units added, with a second transformer | Without switchgear faults | One shared (site board) | Two shared |
+  |---|---|---|---|
+  | 1 generator, EUR 5.8 million | 2.6 (2.4 to 2.8) | 2.9 (2.7 to 3.1) | **3.2 (3.0 to 3.4)** |
+  | 1 generator, 1 battery, EUR 10.7 million | 2.4 (2.3 to 2.6) | 2.7 (2.5 to 2.9) | 3.0 (2.8 to 3.2) |
+  | 2 generators, EUR 11.6 million | 0.2 (0.1 to 0.3) | 0.5 (0.4 to 0.6) | **0.8 (0.7 to 0.9)** |
+  | 1 generator, 2 batteries, EUR 15.5 million | 1.3 (1.2 to 1.5) | 1.6 (1.5 to 1.8) | 1.9 (1.8 to 2.1) |
+
+  With two shared switchgears, one generator misses the goal and two generators reach it. One generator with one battery is EUR 0.9 million cheaper than two generators and stays undecided at 280,000 draws. So the answer would be two generators, "not settled", with that set named. More units lower none of the switchgears' share, about 0.3 h/yr each. How many a real site shares comes from its campus file (issue 07, condition 4).
 - **The two transformers are drawn independently.** One event that takes both is not counted and is named.
 - **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million plus the transformer. The page shows that answer first and the cheaper set beside it.
 
@@ -179,5 +188,4 @@ Not simplifications but owner decisions: re-dispatch shown separately, library r
 
 - Failure data for wind, solar, synthesis, crushers and mills: without them the hybrid plant and concentrate stay "not decided" (issue 30).
 - The grid connection's 0.2 % and 12 h in seven templates have no source yet (OUTAGE-DATA-3, own PR). They decide the data centre's figures.
-- May a battery discharge against an overload when a branch is out? Issue 07, condition 11; with the owner.
 - Prices of transformers above 40 MVA.

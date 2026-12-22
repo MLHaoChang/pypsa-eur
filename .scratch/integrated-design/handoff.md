@@ -24,6 +24,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 - In the files: ISLAND-DATA-2, HYBRID-GOAL-1, MONEY-YEAR-2 and -3, OUTAGE-DATA-2 and -3, the store sentence beside the 30 days, T1 to T8 in issue 16.
 - The worked examples again with the new failure data, on P0's simulation (`repro/example_sets_exact.py`). "20 times the draws" is withdrawn: 100,000 draws decide every set of the data centre.
 - New issues: 29 (money year), 30 (missing failure data).
+- Switchgear faults in the data centre's example, simulated (`repro/example_switchgear.py`): two shared ones turn the cheapest set from one generator to two.
 
 ## Next
 
@@ -33,7 +34,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 4. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults.
 5. E7's findings into `state.md` (asked twice, no answer).
 
-6. **Second pass (13):** OK on issue 16. On `spec.md` three of four asks are done; the battery against an overload is with the owner (issue 07, condition 11). After the answer: write it in, open the issue for import Links if needed, tell both gatekeepers, ask the second pass again.
+6. **Second pass (13):** OK on issue 16; asked again on `spec.md` after BATTERY-RELIEF-1.
 
 7. Sent to switches (3): a cable or transformer in the campus file can carry `pypsa_names`, a list, in place of `pypsa_name` (issue 24, State). Code that finds or copies elements by `pypsa_name` must allow for both.
 
@@ -75,4 +76,4 @@ BASELINE-1, ALL-TEMPLATES-1, GENERIC-1, SWITCHING-3: in `packages.md`. RUNTIME-2
 
 ## Who
 
-Coordinator session_01G7qCume5QucSBEEycvVWxS · switches (2) session_01G7qCun18h4Cm3oHGN9P9ER, closed → switches (3) session_01G7qCuk3E9iPVGXdVfbuZbH, waits for a place · failure data (2) session_01G7qCunWWmw9qGTAdkfzUH7, waits for a place, goes on with issue 30 · E4 (5) session_01G7qCukpB6eZD4YcgFCnWjQ, waits for a place · GK A2 (10) session_01G7qCuiTQdyXcnwu6zvHd6u, (9)'s GOs stand; says "fields fixed" when P0's records are cleared; rules on import Links after the owner's battery answer · GK GridSpine (9), all earlier rulings stand, session_01G7qCunJt3QEuSrQaq8jNCQ · GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH · UX (64) session_01G7qCuiSTqehPvM8WzCxDBb · waiting for a place: GK finance (2) session_01G7qCum5kUFNmEYxuFb6TTr, G (2) session_01G7qCukZvbi1GEBToTrZwqP, pages (3) session_01G7qCummaMzAN5zQySVABqi, site types (2) session_01G7qCunxJZJYxbiaP73Lr7G · P0 (3), PR 1 only, session_01G7qCuj4osDetebXrtvSww4 · second pass (13) session_01G7qCuke7dA6VAMsKM68PT5 · grid checks (24, 23, 26, 25, 28) session_01G7qCuo3c4AFTioYB5sYj1n, handed off, successor's id from the coordinator · sizing loop (5) session_01G7qCujaFAzj4uRVz9Sf9L4.
+Coordinator session_01G7qCume5QucSBEEycvVWxS · switches (2) session_01G7qCun18h4Cm3oHGN9P9ER, closed → switches (3) session_01G7qCuk3E9iPVGXdVfbuZbH, waits for a place · failure data (2) session_01G7qCunWWmw9qGTAdkfzUH7, waits for a place, goes on with issue 30 · E4 (5) session_01G7qCukpB6eZD4YcgFCnWjQ, waits for a place · GK A2 (10) session_01G7qCuiTQdyXcnwu6zvHd6u, (9)'s GOs stand; says "fields fixed" when P0's records are cleared; rules on import Links after the owner's battery answer · GK GridSpine (9), all earlier rulings stand, session_01G7qCunJt3QEuSrQaq8jNCQ · GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH · UX (64) session_01G7qCuiSTqehPvM8WzCxDBb · waiting for a place: GK finance (2) session_01G7qCum5kUFNmEYxuFb6TTr, G (2) session_01G7qCukZvbi1GEBToTrZwqP, pages (3) session_01G7qCummaMzAN5zQySVABqi, site types (2) session_01G7qCunxJZJYxbiaP73Lr7G · P0 (3), PR 1 only, session_01G7qCuj4osDetebXrtvSww4 · second pass (13) session_01G7qCuke7dA6VAMsKM68PT5 · grid checks (24, 23, 26, 25, 28) session_01G7qCuo3c4AFTioYB5sYj1n, handed off → grid checks (2) session_01G7qCuimvcskwuvGCpGQECt, also takes 27 after 28 · sizing loop (5) session_01G7qCujaFAzj4uRVz9Sf9L4.

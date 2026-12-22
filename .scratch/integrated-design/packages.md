@@ -40,6 +40,7 @@ Approved by the coordinator on 22 December 2026, changed the same day for ALL-TE
 - **HYBRID-GOAL-1:** hybrid plant, 97 % of the energy it would deliver with no failures, assumed, changeable. The reference is fixed on the baseline as first dimensioned.
 - **ISLAND-DATA-2:** electrical model there, no island data: hours with the grid out raise the upper end of the range; the page offers to enter the data.
 - **OUTAGE-DATA-2 and -3:** transformer 18.1 h/yr, no spare; hospital feeder 1 km, 1.9 h/yr; the grid connection's 0.2 % gets published data in seven templates in the next PR.
+- **BATTERY-RELIEF-1:** a battery relieves an overloaded branch only with a stated automatic control; else it is held and its help is shown beside the result.
 - **MONEY-YEAR-2 and -3:** all 2025 costs (purchase, yearly fixed upkeep, grid equipment) converted to the project's money year at the case's 2 % escalation, assumed. Issue 29.
 - **GENERIC-1:** the engine takes facts, never a template name. Package G, inventory and split in `generic.md`.
 

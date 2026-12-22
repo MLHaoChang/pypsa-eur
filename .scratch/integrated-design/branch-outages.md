@@ -28,7 +28,7 @@ One genset, a 10 MW / 40 MWh battery, a 10 MW load, 8,760 h, against the full Ma
 
 **Limits:** one genset, one battery, at most two branches, no load flow in the loop, groups by number of outages only (I1 asks for more).
 
-**Not settled:** the row "Two branches of 6 MW in parallel" lets the battery cover what the remaining branch cannot carry. If the owner's rule on re-dispatch excludes that, the row is run again with the battery held (issue 07, condition 11).
+**One rule changed since:** the row "Two branches of 6 MW in parallel" lets the battery cover what the remaining branch cannot carry. That needs a stated control (BATTERY-RELIEF-1). P4 adds the same row, and the one with 10 times the rate, with the battery held (issue 07, condition 11).
 
 ## Measured (`repro/campus_times.py`, one core, one week of hours, 500 draws)
 
