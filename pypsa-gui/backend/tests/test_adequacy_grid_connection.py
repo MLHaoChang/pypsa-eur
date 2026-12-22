@@ -504,7 +504,7 @@ def test_many_batteries_are_cut_with_their_true_number():
     short = shortened(whole)["a"][0]["batteries"]
     assert len(short["uses"]) == 25 and short["uses_total"] == 30
     assert len(whole["a"][0]["batteries"]["uses"]) == 30
-    small = {"batteries": {"uses": [uses[0].as_payload()]}}
+    small = {"batteries": {"uses": [u.as_payload() for u in uses[:25]]}}
     assert shortened(small) is small
 
 
@@ -635,3 +635,86 @@ def test_one_connection_with_two_outage_rates_is_refused():
 def test_a_goal_is_judged_on_the_worse_of_two_results(first, second):
     got = lole_verdict(first, [1.8, 3.4], 3.0, 0.5, 2000, 2000, second)
     assert got["verdict"] == "not_confident"
+
+
+def test_a_control_without_a_source_says_so():
+    note = "No source is given for the control of “bess”."
+    for source in ("", None, np.nan):
+        inp = _fleet(_site(control={**STATED, "relief_source": source}))
+        assert inp.battery_uses[0].source is None
+        assert note in battery_field(inp)["batteries"]["notes"]
+    inp = _fleet(_site(control={**STATED, "relief_source": "site test"}))
+    assert inp.battery_uses[0].source == "site test"
+    assert note not in battery_field(inp)["batteries"]["notes"]
+
+
+@pytest.mark.parametrize("change, complete", [
+    ({"relief_failure_on_demand": 0.0}, True), ({"relief_failure_on_demand": 1.0}, True),
+    ({"relief_response_s": 60.0}, True), ({"relief_response_s": 60.1}, False), ({"relief_response_s": None}, False),
+])  # fmt: skip
+def test_the_limits_of_a_statement_count_as_stated(change, complete):
+    (use,) = _fleet(_site(control={**STATED, **change})).battery_uses
+    assert (use.code != "control_incomplete") is complete
+
+
+@pytest.mark.parametrize("name, carrier, size", [
+    ("empty", "battery", 0.0), ("voll_slack_x", "AC", 5.0), ("x", "load_shedding", 5.0),
+])  # fmt: skip
+def test_a_store_that_is_no_battery_of_the_site_is_not_listed(name, carrier, size):
+    n = _site()
+    n.add("StorageUnit", name, bus="site", carrier=carrier, p_nom=size, max_hours=4.0)
+    assert [u.battery for u in _fleet(n).battery_uses] == ["bess"]
+
+
+def test_what_counts_as_a_sign_of_a_grid():
+    from services.adequacy.grid_connection import _grid_units
+
+    n = _site()
+    n.generators.loc["supply", ["p_nom", "p_nom_extendable"]] = [0.0, True]
+    assert _grid_units(n, {"grid"}) == ["supply"]
+    n.generators["carrier"] = "gas"
+    assert _grid_units(n, {"grid"}) == []
+    n.generators["eh_role"] = "grid_supply"
+    assert _grid_units(n, {"grid"}) == ["supply"]
+    n.add("Generator", "voll_slack_grid", bus="grid", carrier="grid", p_nom=9.0)
+    assert _grid_units(n, {"grid"}) == ["supply"]
+
+
+def test_any_link_may_be_watched_where_none_is_marked_as_the_connection():
+    from services.adequacy.grid_connection import check_protected
+
+    n = _site(tag="none")
+    assert check_protected(n, ["a"]) is None
+    with pytest.raises(ValueError, match="“x” is no grid connection of this site"):
+        check_protected(n, ["x"])
+
+
+def test_one_control_is_not_called_independent_and_one_name_reads_in_the_singular():
+    inp = _fleet(_site(control=STATED))
+    assert not any(
+        "independently" in x for x in battery_field(inp)["batteries"]["notes"]
+    )
+    (use,) = _fleet(_site(control={**STATED, "relief_protects": '["x"]'})).battery_uses
+    assert "“x”, which is no grid connection of this site" in use.reason
+
+
+def test_a_run_without_batteries_or_with_a_known_connection_is_decided():
+    from services.adequacy.grid_connection import undecided
+
+    plain = {"lole_hours": 1.0}
+    assert (
+        span_both(plain) is plain
+        and either_h(plain) is None
+        and undecided(plain) is False
+    )
+    known = {"batteries": {"connection_unknown": [], "matters": True}}
+    assert undecided(known) is False
+
+
+def test_several_links_known_only_by_their_carrier_read_in_the_plural():
+    from services.adequacy.grid_connection import _cause_text
+
+    assert _cause_text("carrier_only", ["a", "b"], "") == (
+        "“a” and “b” may be grid connections: only their carriers say so. Set the role of each one that is to "
+        "“Grid import”."
+    )
