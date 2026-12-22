@@ -372,7 +372,7 @@ def _contract_warnings(n, cfg, dsr: dict) -> list[tuple[str, str, str, str, str]
                             sold[0],
                             f"The site ({cfg.site_party!r}) sells PPA {c.id!r}'s output of "
                             f"{sold}, and its exported energy also earns the export price through "
-                            f"{cfg.export_link!r}. The investment case counts the contract's price "
+                            f"{cfg.export_link}. The investment case counts the contract's price "
                             "for that energy, not both. The bill and the contracts table still "
                             "show both, and the optimisation follows the export price."))
         if _lp.is_dispatch_ppa(c) and c.share != 1.0:

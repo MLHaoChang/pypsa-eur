@@ -139,6 +139,9 @@ def test_the_site_that_buys_the_energy_earns_what_the_seller_gives_up(reset_back
     kept = {ln.key: ln.amount for t in case.counterfactual for ln in t.lines if ln.contract_id == "ppa1"}
     assert kept == {ln.key: ln.amount for t in case.templates for ln in t.lines if ln.contract_id == "ppa1"}
     assert set(kept) == {MARKET, "contract:ppa1:ppa_energy"}
+    # The site does not own the plant: its ageing is not in this case, and the case says so.
+    assert "bought_energy_not_aged:ppa1" in case.flags
+    assert not any(f.startswith("bought_energy_not_aged") for f in _lines(n, cfg)[0].flags)
 
 
 @pytest.mark.live_solve
