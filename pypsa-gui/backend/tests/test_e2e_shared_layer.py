@@ -19,7 +19,7 @@ from db.models import Project
 from harness import approvals, eventlog, history
 from routers import projects, simulation
 from routers import solve_queue as solve_queue_routes
-from services import chat_service, chat_tools, harness_locks
+from services import chat_service, chat_tools, harness_locks, solve_job_store
 from services import solve_queue as sq
 from services.pypsa_service import PyPSAService
 from services.study_chain import mix
@@ -535,6 +535,7 @@ def test_a_report_is_refused_for_a_project_that_is_not_open(
 @pytest.mark.parametrize(
     "kind", [sq.KIND_CAMPUS, sq.KIND_PROFILE_GEN, *sq.CHAINED_KINDS]
 )
+@pytest.mark.parametrize("after_restart", [False, True])
 def test_run_again_keeps_the_jobs_kind(
     client,
     install_network,
@@ -543,6 +544,7 @@ def test_run_again_keeps_the_jobs_kind(
     project_storage_dir,
     monkeypatch,
     kind,
+    after_restart,
 ):
     install_network(build_network(), name="Again")
     client.post("/api/projects/Again", params={"force": True, "rebind": True})
@@ -556,9 +558,14 @@ def test_run_again_keeps_the_jobs_kind(
         kind=kind,
     )
     job.status, job.finished_at = "interrupted", time.time()
-    with sq.solve_queue._lock:
-        sq.solve_queue._jobs[job.id] = job
-        sq.solve_queue._order.append(job.id)
+    if after_restart:  # only the row is left
+        solve_job_store.record_enqueued(
+            job, solver_config_json="{}", enqueued_by_user_id=None
+        )
+    else:
+        with sq.solve_queue._lock:
+            sq.solve_queue._jobs[job.id] = job
+            sq.solve_queue._order.append(job.id)
     asked = []
 
     def enqueue(project_id, **kwargs):
@@ -566,7 +573,7 @@ def test_run_again_keeps_the_jobs_kind(
         return job, True
 
     def located(*_args):
-        pytest.fail("only a solve needs the project's location")
+        raise AssertionError("only a solve needs the project's location")
 
     monkeypatch.setattr(sq.solve_queue, "enqueue_unique", enqueue)
     monkeypatch.setattr(solve_queue_routes, "_refuse_unlocated", located)
