@@ -119,55 +119,6 @@ def test_a_power_load_named_like_a_tonne_bus_stays_energy(solved):
 
 
 @pytest.mark.parametrize("static_only", [False, True])
-def test_the_comparisons_total_load_leaves_the_tonnes_out(
-    solved, static_only, monkeypatch
-):
-    from services.compare import dispatch
-    from tests.test_results_workbook_views import SolverConfig
-
-    n, scale = solved
-    if static_only:  # no load series at all: the figure comes from the static column
-        monkeypatch.setattr(
-            dispatch, "lp_scaled_load_frame", lambda *a, **k: pd.DataFrame()
-        )
-    out = dispatch._compute_dispatch_summary(n, [], False, True, cfg=SolverConfig())
-    assert out.total_load_gwh.total == pytest.approx(
-        50.0 * scale * HOURS * WEIGHT / 1e3
-    )
-    # The ore supply is no generation either; its cost stays in the OPEX.
-    generation = out.model_dump()["dispatch_gwh_by_carrier"]
-    assert set(generation) == {"gas"}
-    assert out.opex_meur.total == pytest.approx(
-        (50.0 * 45.0 + 300.0 * 2.0) * scale * HOURS * WEIGHT / 1e6
-    )
-
-
-def test_a_power_load_named_like_a_tonne_bus_stays_energy(solved):
-    from services.results_workbook.overview import _energy_served
-    from tests.test_results_workbook_views import _rdf
-
-    n, scale = solved
-    n = n.copy()
-    n.add("Load", "ore_bus", bus="A", p_set=0.0)
-    n.loads_t.p["ore_bus"] = 10.0 * scale
-    served, _ = _energy_served(n, None, _rdf)
-    assert served == pytest.approx(60.0 * scale * HOURS * WEIGHT)
-
-
-def test_the_hubs_energy_cost_divides_by_energy_alone(solved):
-    from services.adequacy.eh_report import served_energy_mwh_from_network
-
-    n, scale = solved
-    expected = 50.0 * scale * HOURS * WEIGHT
-    assert served_energy_mwh_from_network(n) == pytest.approx(expected)
-    n = n.copy()
-    n.loads_t.p_set = pd.DataFrame(
-        {"L": 50.0 * scale, "mill": 300.0 * scale}, index=n.snapshots
-    )
-    assert served_energy_mwh_from_network(n) == pytest.approx(expected)
-
-
-@pytest.mark.parametrize("static_only", [False, True])
 def test_the_scenario_cards_demand_leaves_the_tonnes_out(
     solved, static_only, monkeypatch, tmp_path
 ):
