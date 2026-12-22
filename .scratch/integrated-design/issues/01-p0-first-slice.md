@@ -25,7 +25,10 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
 6. The island rule limits the search; the cheapest set without it is shown.
 7. Always "Not validated": no load flow of the outage states.
 8. Both transformers use the same sourced row for units above 10 MVA (OUTAGE-DATA-2).
-9. Named as not counted: busbar and switchgear faults, with the sentence that they can turn the choice near the goal.
+9. **One shared switchgear stands on the upper end as its own line** (GK A2, 22 December; replaces "named as not counted"), until issue 07 has the real breakers; never both.
+   - Number of breakers on the shared board x hours per breaker, shown as a sum, marked assumed. Upper end only, never the mean. Energy: these hours times the largest load. Frequency: number x failures a year. It follows the set.
+   - If the user entered a common cause "shared switchgear" that holds these units, the line is left out and the result says so.
+   - **To confirm by GK A2:** (a) every breaker on the board counts, existing units included (data centre: 9 plus one per added generator); (b) the value per connected breaker of a switchgear bus instead of the breaker's own: one failure in 885 years and 87 h, 0.10 h/yr (issue 07). With the breaker value of 0.30, 11 breakers alone are 3.3 h/yr, more than the goal of 3, so no set could ever read "reached".
 10. The number of outages (`outage_frequency`) is defined in the records as issue 04, condition 5: an outage already running when a modelled week starts is no event. P0 stores that figure only as "not judged".
 11. **A unit that cannot supply in the run does not count as "without failure data":** zero availability in every step, or reachable only through such a link, tested from the network, not by name. In `Baseline.no_outage_data`, P0's second PR; test case the microgrid's sea cable and mainland supply. GK A2's limits:
     - Read from the size and the availability limits (static and series, both directions of a link), never from the dispatch: a unit that was only not used can still supply.
