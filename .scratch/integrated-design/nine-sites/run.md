@@ -51,7 +51,14 @@ Left in PR 2, GK GridSpine (9)'s answer of 22 December, standing with (10):
 4. All ask `run_unstated`. One test each with GK's case (load 140, wind 60, import link 90, export link 100, import 80 MW): never "pass" without the field.
 5. Harmonic distortion, flicker, dip and restart: one test that GK's case gives the same result stated as one and not stated. A study where they differ falls under the rule.
 
-UX (67) has PR 2's four texts for an answer.
+UX (67)'s answer on PR 2's texts, 22 December; nothing of it is built yet:
+
+1. Transformer table: right. For a group that is too small: "The split of the flow over two links may be the only cause: <reason>", in place of "may cause this fail" (`SPLIT_FAIL_NOTE`, which PR 1 uses too: ask UX whether PR 1 changes with it). "—" for the size is fine.
+2. Equipment schedule: chip "One connection or two: not stated"; the rating cell stays "Not judged", the full reason stays in the criterion column. If the schedule or its export shows a total cost, it says what is missing: "Without N items that have no price", with a singular form.
+3. Control strategy: right; the sentence must name where the user states it, as in PR 1 (`unstated_reason` does).
+4. Checks after the run: "not checked" stays, but the row must show the reason as text.
+
+Pictures for PR 2: the transformer table with one "not judged" and one "undersized" row (also in dark), the equipment schedule, the control state; Guided and Expert where the block is in both. UX waits for PR 1's pictures.
 
 ## Tests
 
