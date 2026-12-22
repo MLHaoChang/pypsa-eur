@@ -168,3 +168,17 @@ def test_session_labels_cut_at_word_boundary_and_done_rows_dropped(tmp_path):
     assert long[len(label) - 2] == " "  # cut fell on a word boundary
     for gone in ("Old work", "Other", "Third"):
         assert gone not in text
+
+
+def test_sessions_to_archive_stay_out_of_the_brief(tmp_path):
+    sessions = tmp_path / "sessions.txt"
+    sessions.write_text("abc Build · live package\ndef Build · old package; to archive\n")
+    text, _ = brief(tmp_path, "--task", "T", "--sessions", str(sessions))
+    assert "live package" in text
+    assert "old package" not in text
+
+
+def test_a_directory_as_likely_file_is_warned_about(tmp_path):
+    _, out = brief(tmp_path, "--task", "T", "--files", "scripts/coord,docs/new/,scripts/coord/brief.py")
+    warned = [ln for ln in out.splitlines() if "is a directory" in ln]
+    assert [w.split("--files ")[1].split()[0] for w in warned] == ["scripts/coord", "docs/new/"]

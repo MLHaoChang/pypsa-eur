@@ -11,9 +11,9 @@
 #                        board: each PR's head is fetched (refs/pull/<pr>/head) and
 #                        diffed against origin/<base>, so a merged or stale PR never
 #                        shows up as an overlap
-#   sessions-issues.txt  one "<session> <doing>" line per live `sessions` row
-#                        (rows whose doing says "to archive" are left out, so a
-#                        brief's "Stay out of" names only live sessions)
+#   sessions-issues.txt  one "<session> <doing>" line per `sessions` row, "to
+#                        archive" rows included: frontier.py needs them to see a
+#                        package as taken, and brief.py leaves them out itself
 #
 # Then: frontier.py --open-prs prs.txt --sessions sessions-issues.txt [--stages]
 # A PR whose head cannot be fetched is named on stderr and left out.
@@ -35,7 +35,7 @@ import json, sys
 rows = json.load(open(sys.argv[1]))["rows"]
 with open(sys.argv[2], "w") as f:
     for r in rows:
-        if r.get("board") == "sessions" and "to archive" not in r.get("doing", ""):
+        if r.get("board") == "sessions":
             f.write(f"{r.get('session', '')} {r.get('doing', '')}\n")
 for r in rows:
     if r.get("board") == "prs":

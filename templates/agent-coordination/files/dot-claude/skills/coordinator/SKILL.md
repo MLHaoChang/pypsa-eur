@@ -209,7 +209,7 @@ Routine prompt to apply with `update_trigger` (append to the dashboard routine's
 - Start a long command with the tool's own background option. A `&` inside a background command detaches it, and its completion notice never arrives.
 - `send_message` runs inline: it returns one line, so a subagent costs far more than the calls (60k against ~2k for 14 sessions).
 - Session admin always runs in a Haiku subagent (`archive_session`, `set_session_title`, `list_triggers`, `list_sessions`, `get_session` of another session: each returns 2–8k tokens of JSON) (Agent tool, `model: haiku`) that returns one line, so the dumps stay out of this context:
-  - retire a session: one `archive_session` call, no `get_session` or retitle (the board row holds the title); then drop its row with `board.py --remove-session <id>`. A row left as "to archive" stays on the board, out of `inputs.sh`, until it is archived;
+  - retire a session: one `archive_session` call, no `get_session` or retitle (the board row holds the title); then drop its row with `board.py --remove-session <id>`. Before the row goes, the issue's status says done or its PR is merged: the row is what shows `frontier.py` that the package is taken. A row left as "to archive" stays on the board, and `brief.py` leaves it out;
   - `list_sessions`: save it and return the `sessions.py` summary;
   - `get_session` of another session.
 - A PR with no session (the coordinator's own, or one whose driver rotated or is Codex, when only CI and premerge are left): start `scripts/coord/ciwait.sh 118 <pr>` with the Bash tool's `run_in_background` and `timeout` 7200000, one PR per call. It prints READY, FAIL, MACOS or TIMEOUT on the first hit: rerun it after a push.

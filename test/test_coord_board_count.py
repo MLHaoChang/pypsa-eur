@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""board.py --count and inputs.sh: builders split by state; finished rows stay out of briefs."""
+"""board.py --count and inputs.sh: builders split by state; every session row is kept."""
 
 import importlib.util
 import json
@@ -31,7 +31,7 @@ def test_count_splits_builders_by_state():
     assert kinds == {"building": 2, "landing": 1, "held": 1, "done": 1}
 
 
-def test_inputs_leaves_finished_sessions_out(tmp_path):
+def test_inputs_keeps_finished_sessions_for_the_frontier(tmp_path):
     (tmp_path / "board.json").write_text(json.dumps({"rows": ROWS[1:]}))
     subprocess.run(
         ["bash", str(COORD / "inputs.sh"), str(tmp_path / "board.json")],
@@ -39,4 +39,4 @@ def test_inputs_leaves_finished_sessions_out(tmp_path):
         capture_output=True,
     )
     lines = (tmp_path / "sessions-issues.txt").read_text().splitlines()
-    assert [ln.split()[0] for ln in lines] == ["a", "b", "c", "e", "r"]
+    assert [ln.split()[0] for ln in lines] == ["a", "b", "c", "d", "e", "r"]

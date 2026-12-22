@@ -438,8 +438,8 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 ## 22 Dec 2026: coordinator rotation retro
 
 - **Finished sessions rode into every brief.** About 130 "to archive" rows reached `sessions-issues.txt`, so each new builder's "Stay out of" named dead sessions.
-  - Fix: `inputs.sh` leaves "to archive" rows out. Retiring a session also drops its row with `board.py --remove-session`.
-  - Lives in: `scripts/coord/inputs.sh`, coordinator "Tool hygiene".
+  - Fix: `brief.py` leaves "to archive" rows out; `inputs.sh` keeps them, because `frontier.py` reads the same file to see that a package is taken. Retiring a session also drops its row with `board.py --remove-session`, once the package's issue says done or its PR is merged.
+  - Lives in: `scripts/coord/brief.py`, coordinator "Tool hygiene".
 - **Rotation passed state as retyped text.** The successor wrote back out a ~5k-token brief, then replayed board edits its predecessor never uploaded.
   - Fix: the outgoing coordinator uploads the board and the state file as assets on the board artifact, and the successor downloads them.
   - Lives in: coordinator "Rotation", step 2.
