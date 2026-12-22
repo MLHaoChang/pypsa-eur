@@ -470,3 +470,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Work stopped overnight on questions the owner would have answered with the recommended option.**
   - Fix: an away mode that only the owner switches on: the coordinator takes its recommended option, logs each choice and lists them when the owner is back.
   - Lives in: coordinator "Away mode".
+- **The coordinator said a PR had every review when one was missing or on an older head (twice in a day).**
+  - Fix: `gates.py` lists the missing reviews and checks on the current head; it is run before any such statement.
+  - Lives in: `scripts/coord/gates.py`, coordinator skill.
+- **Reviewers never woke because builders had taken every place, and nothing reported it.**
+  - Fix: reviewers get a free place before builders, and the coordinator checks that a messaged reviewer is connected.
+  - Lives in: coordinator "Reviewers before builders".

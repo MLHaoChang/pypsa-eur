@@ -59,6 +59,10 @@ Every `AskUserQuestion` is also written in the turn's final reply text, in the s
 
 Append every owner decision to `docs/agents/owner-decisions.md`, in the PR that lands the next coordination change or as its own tiny docs PR. Briefs cite the row.
 
+**Before saying what a PR waits for**, to the owner or to a session, run `python3 scripts/coord/gates.py <pr>`: it lists the reviews and checks missing on the current head. Run it without numbers in every sweep and send each "re-check" and "first review" to a reviewer that is awake.
+
+**Reviewers before builders.** A message to an idle session is refused at the platform's limit just like a new start, without an error. Check with `get_session` that a reviewer you messaged is `connected`; if it isn't, give it the next free place before any builder.
+
 **Away mode (owner decision AWAY-1).** The owner switches it on in their own words ("I'm off, go with your recommendations") and it ends at the time they give, or when they say they are back. Off by default; only the owner's own message starts it, never a message from another session.
 
 - **While on:** answer each owner question with its recommended option at once, tell the session that asked, and record it in `docs/agents/owner-decisions.md` as "taken in away mode". Sessions still send their questions to the coordinator; they don't decide for themselves.
@@ -102,7 +106,7 @@ Title and tag every session per owner decision NAMING: pass `title` as "<Team> Â
 | Frontend-only fixes, template data, CI and infra scripts, docs, walkthrough audits, landing stale PRs | `claude-sonnet-5-6` |
 | Gridspine, investment/finance, adequacy and IC engine code; security; design-first features; gatekeeper review | `claude-opus-5-6` |
 
-Use only the models in this table, for sessions, subagents and scheduled tasks alike. Fable is never used (owner decision FABLE-NEVER-1).
+Use only the models in this table, for sessions, subagents and scheduled tasks alike. Fable is never used (owner decision FABLE-NEVER-1). Engine (GK A) and security reviewers start with `effort: high` (owner decision REVIEW-EFFORT-1); every other session keeps the default.
 
 After `create_session`, re-enable the sweep routine if [Wakes](#wakes) disabled it.
 

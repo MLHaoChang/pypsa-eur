@@ -6,8 +6,8 @@ import os
 import re
 import sys
 
-VERDICT = re.compile(r"^(GK|UX) (NOT OK|OK) @([0-9a-f]{7,40})")
-LOOKS_LIKE_VERDICT = re.compile(r"(?:GK|UX) (?:NOT OK|OK) @[0-9a-f]{7,40}")
+VERDICT = re.compile(r"^(GK|UX|SECOND PASS|SECURITY) (NOT OK|OK) @([0-9a-f]{7,40})")
+LOOKS_LIKE_VERDICT = re.compile(r"(?:GK|UX|SECOND PASS|SECURITY) (?:NOT OK|OK) @[0-9a-f]{7,40}")
 
 
 def verdicts(comments, allowed_logins=None):
