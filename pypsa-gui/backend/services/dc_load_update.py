@@ -213,33 +213,31 @@ def update_dc_load(
     series_changed = any(
         _stated(checked, k) != _stated(spec, k) for k in SERIES_KEYS if k in patch
     )
-    share_now_follows_it = kept_for_room = False
+    share_now_follows_it = kept = False
     short_mw = 0.0
-    # Only an edit that changes the load, or types a share: a stored share below
-    # the IT load never blocks another change, such as the backup's.
-    if patch.get("critical_share") is not None or (
-        series_changed
-        and not _series_stay(network, tpl, tid, checked, planning)
-    ):
-        room = 1.0 - checked.curtailable_share
-        if (
+    if series_changed or patch.get("critical_share") is not None:
+        # A stored share below the IT load never blocks an edit that leaves the
+        # load as it is, such as the backup's.
+        stored_share = (
             "critical_share" not in patch
             and checked.cooling is None
             and checked.critical_share is not None
-            and _share_is_the_templates(project_dir, tpl)
-        ):
+        )
+        if stored_share and _series_stay(network, tpl, tid, checked, planning):
+            kept = True
+        elif stored_share and _share_is_the_templates(project_dir, tpl):
             # With no room beside the curtailable share it stays, with its notice
             # (``dc_load_inputs``); a PUE that cannot hold the losses is refused.
-            share_now_follows_it = checked.it_share_at_design() <= room + 1e-9
-            kept_for_room = not share_now_follows_it and checked.it_share_at_design() <= 1.0
-            if share_now_follows_it:
-                raw["critical_share"] = None
+            least = checked.it_share_at_design()
+            share_now_follows_it = least + checked.curtailable_share <= 1.0 + 1e-9
+            kept = not share_now_follows_it and least <= 1.0
         try:
             if share_now_follows_it:  # again, for what reads the critical load (a layout's counts)
+                raw["critical_share"] = None
                 checked = tpl.dc_load_spec(tid, raw, planning).model_copy(
                     update=provenance
                 )
-            if not kept_for_room:
+            if not kept:
                 check_critical_load(checked)
         except DcLoadError as exc:
             raise DcLoadUpdateError(

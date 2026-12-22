@@ -56,6 +56,9 @@ def _block(tid, body):
     return T.dc_load_meta(tid, T.dc_load_spec(tid, body))
 
 
+#: The template's default layout, with the critical share it had when ``STAGED`` was taken.
+STAGED_BODY = {"layout": {}, "critical_share": 0.75}
+
 STAGED = {
     "du_count": 5,
     "du_count_source": "compute group",
@@ -131,7 +134,17 @@ STAGED = {
 
 
 def test_the_staged_default_layout_report_whole_dict():
-    assert L.report(_block("eh_datacenter_staged", {"layout": {}})) == STAGED
+    assert L.report(_block("eh_datacenter_staged", STAGED_BODY)) == STAGED
+
+
+def test_the_share_that_follows_the_it_load_moves_the_peaks_not_the_counts():
+    """E6-04: the compute carries the IT load with its losses, the mechanical class the rest."""
+    now = L.report(_block("eh_datacenter_staged", {"layout": {}}))
+    assert [(r["unit"], r["class"], r["count"], r["mva"]) for r in now["rows"]] == [
+        (r["unit"], r["class"], r["count"], r["mva"]) for r in STAGED["rows"]
+    ]
+    assert now["du_count"] == STAGED["du_count"]
+    assert now["rows"] != STAGED["rows"]
 
 
 def test_loading_is_peak_over_the_sizing_pf_rating():
@@ -166,7 +179,7 @@ def test_no_layout_gives_no_key(body):
 
 def test_a_layout_marker_gives_the_key():
     inp = types.SimpleNamespace(
-        meta={"dc_load": _block("eh_datacenter_staged", {"layout": {}})}
+        meta={"dc_load": _block("eh_datacenter_staged", STAGED_BODY)}
     )
     assert G._layout_key(inp) == {"dc_layout": STAGED}
 
@@ -324,7 +337,7 @@ def test_the_layout_reaches_the_docx_through_the_scorecard(tmp_path):
 
     from services.reports import assemble, docx_writer
 
-    card = _card(tmp_path, {"layout": {}})
+    card = _card(tmp_path, STAGED_BODY)
     assert card["dc_layout"] == STAGED
     assert card["envelope"] is True  # the key beside it is as before
     ev = _collect(grid_readiness=card)

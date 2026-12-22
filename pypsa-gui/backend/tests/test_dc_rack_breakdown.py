@@ -132,7 +132,8 @@ MASTER_META_HASH = {
 
 @pytest.mark.parametrize("tid", sorted(MASTER_META_HASH))
 def test_spec_without_racks_has_the_master_meta_block(tid):
-    meta = dc_load_profile.meta_block(T.dc_load_spec(tid, {}), None)
+    # The share the template had then (E6-04 made it follow the IT load).
+    meta = dc_load_profile.meta_block(T.dc_load_spec(tid, {"critical_share": 0.75}), None)
     digest = hashlib.sha256(
         json.dumps(meta, sort_keys=True, default=str).encode()
     ).hexdigest()

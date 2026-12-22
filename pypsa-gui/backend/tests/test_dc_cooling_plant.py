@@ -182,7 +182,7 @@ def test_a_spec_without_cooling_hashes_and_fingerprints_as_on_master(tid):
 
     from services.workflow_tools import _network_input_fingerprint
 
-    spec = _spec(tid)
+    spec = _spec(tid, critical_share=0.75)  # the template's share when these were taken
     n = _build(spec, tid)
     fp = _network_input_fingerprint(
         SimpleNamespace(
@@ -669,9 +669,10 @@ def test_curtailment_with_the_plant_off_is_unchanged():
     n = _build(spec)
     assert P.META_KEY not in n.meta
     facility = n.loads_t.p_set["it_load"] + n.loads_t.p_set["cooling"]
-    np.testing.assert_allclose(
-        n.loads_t.p_set["it_load"], spec.critical_share * facility
-    )
+    plain = _build(_spec())
+    np.testing.assert_allclose(n.loads_t.p_set["it_load"], plain.loads_t.p_set["it_load"])
+    typed = _build(_spec(curtailable_share=0.1, critical_share=0.85))
+    np.testing.assert_allclose(typed.loads_t.p_set["it_load"], 0.85 * facility)
 
 
 # ── C13-10: ambient ──────────────────────────────────────────────────────────
@@ -1022,8 +1023,8 @@ def test_the_ledger_with_the_plant_on_does_not_describe_the_pue_split():
     off = {r["item"]: r["value"] for r in ledger(_spec(), None)}
     assert "losses are inside PUE" in off["UPS and distribution losses"]
     assert "added to it_load" in on["UPS and distribution losses"]
-    assert "the rest on cooling" in off["load split"]
-    assert "the rest on cooling" not in on["load split"]
+    assert "cooling the rest of the facility load" in off["load split"]
+    assert "the rest of the facility load" not in on["load split"]
     assert "PUE is an output" in on["PUE"]
 
 
