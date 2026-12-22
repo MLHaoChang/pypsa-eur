@@ -112,7 +112,17 @@ Open, none blocks this PR:
 3. **Staged projects (issue 15)** rank by the discounted investment with base year, rate and money year named (issue 06, point 4). The records rank by the plain sum. For one period both are the same. Issue 15 adds optional fields.
 4. **Renewable share and hourly matching** are not in `INDICES`. A new index is a new row there, when an engine can judge it (issue 03, condition 5).
 
-### Question for the owner, not ready: the rule goes to GK A2 (12) first
+### GK A2 (12), 22 December
+
+- **Point 19:** `beside` and `assumed` are not enough. Each figure gets its own field for how the battery was treated; a missing statement is refused. P0 adds it; "fields fixed" follows after a check of the new head.
+- **"Validated":** option A below, on four conditions.
+  - a. A sized effect is added to the upper end, with its own upper value, as a line apart from the draws. The goal is judged on the raised end: 2.99 + 0.015 against 3 is not reached. Separately for hours, energy and number of outages; a size for hours only is no size for the others.
+  - b. The list of effects without a size is fixed in code, the same for every project: limits of the method, such as voltage dips. A run cannot add to it.
+  - c. Anything this run left out still refuses the word: a missing input, a unit without outage data, a capped search, states not judged, a step not run, a stated common cause not counted. "Outages are independent" is on the fixed list only where no common-cause group is stated.
+  - d. The list stands in the same place as the word on every page, report and export.
+- Asked back: is one week repeated for a year (data centre) a case of c? An overload without data on schemes and relays? Assumed values: marked, no refusal?
+
+### Question for the owner, not ready: waits for that answer and for the derivation of 0.015 h/yr
 
 When may the page say "Validated"? As the records are built, everything left out must be able to make the figure only better. The full run still leaves out things that can make it worse, or move it either way (one week repeated for a year).
 
