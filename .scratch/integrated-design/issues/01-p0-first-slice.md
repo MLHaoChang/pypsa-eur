@@ -25,10 +25,22 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
 6. The island rule limits the search; the cheapest set without it is shown.
 7. Always "Not validated": no load flow of the outage states.
 8. Both transformers use the same sourced row for units above 10 MVA (OUTAGE-DATA-2).
-9. **One shared switchgear stands on the upper end as its own line** (GK A2, 22 December; replaces "named as not counted"), until issue 07 has the real breakers; never both.
-   - Number of breakers on the shared board x hours per breaker, shown as a sum, marked assumed. Upper end only, never the mean. Energy: these hours times the largest load. Frequency: number x failures a year. It follows the set.
+9. **Switchgear faults stand on the upper end as a line of their own** (GK A2, 22 December; replaces "named as not counted"), until issue 07 has the real breakers; never both. Upper end only, never the mean.
+   - **Boards:** every connection (breaker) of every board in series, existing units included, x 0.103 h/yr: bus fault one in 890 years, 87 h around the clock (0.098), plus a short circuit in a breaker, one in 1,000 years x 5.2 h with a spare (0.005). Sources: issue 07.
+   - **Breakers that alone feed a load:** each 0.30 h/yr (library): one per load, and both breakers of a single feeder.
+   - Counted from the network, not by name; follows the set. For a goal on critical load alone, only the boards and breakers in its path. Energy: each part x the load it takes out. Frequency: the failure rates added.
+   - The line is shown as a sum, marked assumed, with "holds for repair around the clock; in normal working hours (430 h) no set would reach the goal" and, beside the result, how much of it is this line: "of 2.8 h/yr, 2.5 are assumed switchgear faults".
    - If the user entered a common cause "shared switchgear" that holds these units, the line is left out and the result says so.
-   - **To confirm by GK A2:** (a) every breaker on the board counts, existing units included (data centre: 9 plus one per added generator); (b) the value per connected breaker of a switchgear bus instead of the breaker's own: one failure in 885 years and 87 h, 0.10 h/yr (issue 07). With the breaker value of 0.30, 11 breakers alone are 3.3 h/yr, more than the goal of 3, so no set could ever read "reached".
+   - Test cases: data centre with a second transformer: 10 connections on `dc_mv` plus one per added generator, 4 on `it_bus`. Microgrid: 9 on `island` plus one per diesel and one for a second feeder, 2 or 3 on `hospital`.
+
+     | Set | Simulated upper end | Boards | Load breakers | Sum |
+     |---|---|---|---|---|
+     | Data centre, second transformer, 1 generator | 2.75 | 15 | 3 | 5.2, not decided |
+     | Data centre, second transformer, 2 generators | 0.30 | 16 | 3 | **2.8, reached** |
+     | Microgrid, 1 diesel | 2.87 | 12 | 4 | 5.3, not decided |
+     | Microgrid, 2 diesels | 2.53 | 13 | 4 | 5.1, not decided |
+     | Microgrid, 1 diesel, second feeder | 0.91 | 14 | 2 | **2.9, reached** |
+
 10. The number of outages (`outage_frequency`) is defined in the records as issue 04, condition 5: an outage already running when a modelled week starts is no event. P0 stores that figure only as "not judged".
 11. **A unit that cannot supply in the run does not count as "without failure data":** zero availability in every step, or reachable only through such a link, tested from the network, not by name. In `Baseline.no_outage_data`, P0's second PR; test case the microgrid's sea cable and mainland supply. GK A2's limits:
     - Read from the size and the availability limits (static and series, both directions of a link), never from the dispatch: a unit that was only not used can still supply.
