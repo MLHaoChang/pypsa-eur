@@ -496,15 +496,25 @@ describe('CampusElectricalPanel', () => {
     renderPanel()
     const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
     const why = 'The load flow found no solution in 2 hours, so this size is not checked there.'
-    expect(v.textContent).toBe(`not judged${why}`)
+    expect(v.textContent).toBe(`not checked${why}`)
     expect(screen.getByTestId('trafo-verdict-OVER').textContent).toBe(`undersized${why}`)
     cleanup()
     api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t], cost: [], history: [], unresolved: [],
       investment: [buy('transformer GRID_IMPORT', 'TR_132_33_63', 1)] } })
     renderPanel()
     const bought = (await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent
-    expect(bought).toContain('drafted rating not judged')
-    expect(bought).toContain(why)
+    expect(bought).toContain('drafted rating not checked')
+    expect(bought).toContain('found no solution in 2 hours, so the drafted size is not checked there.')
+  })
+
+  it('names the units of a group that differ in size', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], units: 2, unit_rating_mva: 5 }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [
+      { ...t, group: 'UNEQUAL', unit_ratings_mva: '63 + 5' }, { ...t, group: 'EQUAL', unit_ratings_mva: null }] } })
+    renderPanel()
+    expect((await screen.findByTestId('trafo-UNEQUAL')).textContent).toContain('63 + 5 MVA')
+    expect(screen.getByTestId('trafo-EQUAL').textContent).toContain('2 × 5 MVA')
   })
 
   it('says once what no solution can mean, and that an older run passed beside one', async () => {

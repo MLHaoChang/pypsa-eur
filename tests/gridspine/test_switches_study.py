@@ -199,6 +199,8 @@ def test_a_run_with_switches_has_its_rows_and_files(tmp_path):
     good = ["pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "switch_loading",
             "switch_fault_level"]  # fmt: skip
     assert rows.loc[good, "status_as_is"].to_dict() == dict.fromkeys(good, "pass")
+    # a pass names the position of its worst figure too
+    assert "source: assumed, with “BC” closed" in rows.at["switchgear", "detail"]
     over = rows.loc["switch_over"]
     assert over["status_as_is"] == over["status_with_measures"] == "unknown"
     assert (
@@ -260,6 +262,7 @@ def test_a_rating_from_some_positions_only_carries_a_flag(tmp_path, monkeypatch)
     (tmp_path / "b").mkdir()
     run, _, rows = study(tmp_path / "b", rated(mill("A")), {0: {}})
     assert rows.at["switchgear", "status_as_is"] == "unknown"
+    assert "switch positions are not calculated" in rows.at["switchgear", "detail"]
     assert rows.at["switch_fault_level", "status_as_is"] == "unknown"
     flags = cs.rate_campus(run)["switchgear"]["flag"]
     assert flags.str.contains("positions_not_calculated").all()
@@ -394,3 +397,19 @@ def test_the_fault_current_row_of_the_switches(rows, status, says):
     row = _switch_fault_row(pd.DataFrame(rows))
     assert (row["status_as_is"], row["status_with_measures"]) == (status, status)
     assert says in row["detail"]
+
+
+def test_an_hour_counts_once_however_many_of_its_cases_have_no_supply():
+    spec = mill("open")
+    spec["campus"]["switches"]["BC"]["normal_position"] = "closed"
+    campus = build_campus(spec, SIZE)
+    rows = pd.DataFrame(
+        [
+            {"unit_id": u, "p_mw": -x["p_mw"], "status": 1}
+            for u, x in campus.units.iterrows()
+        ]
+    )
+    cases = F.solve_cases(campus, rows)
+    assert len(cases) == 3 and all(f.no_supply for f in cases.values())
+    why = F.size_transformers({(2030, 0): cases}, campus)[F.SIZING_REASON]
+    assert why.str.startswith("No result in 1 of the 1 studied hours.").all()

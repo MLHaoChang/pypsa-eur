@@ -362,6 +362,17 @@ SIZING_COLUMNS = ["group", "units", "unit_rating_mva", "max_s_intact_mva", "max_
                   "unconverged_hours", "margin", "n_minus_1"]
 
 
+#: Another column, only when a group has units of different size: their ratings ("63 + 5"), "" for equal ones.
+UNIT_RATINGS = "unit_ratings_mva"
+
+
+def units_text(ratings) -> str:
+    """The units of a group in words: "2 × 40 MVA", or "63 + 5 MVA" when they differ."""
+    if len(set(ratings)) == 1:
+        return f"{len(ratings)} × {ratings[0]:g} MVA"
+    return f"{' + '.join(f'{r:g}' for r in ratings)} MVA"
+
+
 #: A last column of ``size_transformers``, only for a campus with switches: why a group has no verdict.
 SIZING_REASON = "not_judged"
 
@@ -402,7 +413,9 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
 
     ``unconverged_hours`` counts the hours in which the load flow has no
     solution, intact or with a unit of the group out. Such a group is not
-    adequate either and keeps at least its size."""
+    adequate either and is never recommended smaller than it is: as much in
+    all, and so also as much with its largest unit out. ``unit_rating_mva``
+    is the smallest unit's; where the units differ, ``UNIT_RATINGS`` has all."""
     switched = bool(getattr(campus, "switches", None))
     net = campus.net
     rating = dict(zip(net.trafo["name"].astype(str), net.trafo["sn_mva"].astype(float)))
@@ -451,12 +464,15 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
             max_intact, max_n1 = max(max_intact, total), max(max_n1, n1)
             if need > best["need"]:
                 best = {"need": need, "period": int(period), "hour": int(hour)}
-        unit_rating = min(rating[x] for x in members)
+        ratings = [rating[x] for x in members]
+        unit_rating = min(ratings)
         required = max(best["need"], 0.0) * (1.0 + m)
         reason = _supply_reason(members, flows) if switched else ""
         recommended = _standard_up(required)
         if (reason or unsolved) and not math.isnan(recommended):          # NaN: no standard size is large enough, which stays said
-            recommended = max(unit_rating, recommended)
+            mean = sum(ratings) / n
+            up = _standard_up(mean)
+            recommended = max(recommended, mean if len(set(ratings)) == 1 or math.isnan(up) else up)
         rows.append({
             "group": group, "units": n, "unit_rating_mva": unit_rating,
             "max_s_intact_mva": max_intact, "max_s_n1_mva": max_n1,
@@ -466,6 +482,8 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
             "worst_period": best["period"], "worst_hour": best["hour"],
             "unconverged_hours": len(unsolved), "margin": m,
             "n_minus_1": bool(criteria.n_minus_1 and n >= 2),
+            UNIT_RATINGS: units_text(ratings).removesuffix(" MVA") if len(set(ratings)) > 1 else "",
             SIZING_REASON: reason,
         })
-    return pd.DataFrame(rows, columns=SIZING_COLUMNS + [SIZING_REASON] * switched)
+    unequal = any(r[UNIT_RATINGS] for r in rows)
+    return pd.DataFrame(rows, columns=SIZING_COLUMNS + [UNIT_RATINGS] * unequal + [SIZING_REASON] * switched)

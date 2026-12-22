@@ -274,19 +274,12 @@ def switched_over(campus) -> list:
     takes a transformer out only beside another one. The interlocks are not
     asked, so one may be named for a position they forbid.
     """
-    normal = joined(campus.net)
-    ends = {
-        i: frozenset(normal[int(campus.net.trafo.at[i, c])] for c in ("hv_bus", "lv_bus"))
-        for i in campus.net.trafo.index
-    }
-    healthy = dead_buses(campus.net)
+    dead = dead_buses(campus.net)
     found = []
-    for i in ends:
-        if list(ends.values()).count(ends[i]) > 1:
-            continue
+    for i in campus.net.trafo.index:
         net = copy.deepcopy(campus.net)
         net.trafo.loc[i, "in_service"] = False
-        lost = dead_buses(net) - healthy
+        lost = dead_buses(net) - dead  # none beside a transformer in parallel
         net.switch["closed"] = True
         if lost - dead_buses(net):
             found.append(str(campus.net.trafo.at[i, "name"]))

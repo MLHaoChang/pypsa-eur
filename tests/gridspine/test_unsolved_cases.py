@@ -143,6 +143,7 @@ def test_an_overload_still_fails_beside_a_case_without_a_solution():
         ) in said
         assert also == "First one: period 2030, hour 0, with “TR1” out."
         assert rows.at[check, "status_with_measures"] != "pass"
+    assert "(now 22 + 5 MVA)" in rows.at["transformer_loading", "detail"]
 
 
 def test_a_study_in_which_everything_converged_says_nothing():
@@ -176,7 +177,7 @@ def test_another_groups_outage_does_not_count_against_a_group():
     }
 
 
-NO_SOLUTION_WITH = "the load flow with the present 2 × 5 MVA found no solution in"
+NO_SOLUTION_WITH = r"the load flow with the present 63 \+ 5 MVA found no solution in"
 
 
 @pytest.mark.parametrize(
@@ -185,7 +186,7 @@ NO_SOLUTION_WITH = "the load flow with the present 2 × 5 MVA found no solution 
         ([25.0], True, rf"{NO_SOLUTION_WITH} 1 hour"),
         ([25.0, 25.0], True, rf"{NO_SOLUTION_WITH} 2 hours"),
         ([25.0], False, "part of the group is not built yet, .*"),
-        ([63.0], True, "2 x 5 MVA as is, 68.17 MVA a unit needed .*"),
+        ([63.0], True, r"63 \+ 5 MVA as is, 68.17 MVA a unit needed .*"),
     ],
 )
 def test_the_purchase_says_why_the_present_units_do_not_do(loads, n_minus_1, want):
@@ -217,6 +218,27 @@ def test_no_smaller_transformers_are_bought_than_there_are():
             assert smallest >= floor and (smallest < 40.0) == (floor == 0.0)
 
 
+def test_units_that_differ_are_named_and_never_recommended_smaller_in_all():
+    got, rows = study(lopsided(), 25.0)
+    (row,) = got.sizing.to_dict("records")
+    # 68 MVA stand there: two of 31.5 are less, two of 40 are as much
+    assert row["unit_ratings_mva"] == "63 + 5" and row["recommended_unit_mva"] == 40.0
+    groups = [c.items[0] for c in transformer_needs(lopsided(), got)[0].candidates]
+    assert groups and all(RATING[lid] * n >= 68.0 for _, lid, n in groups)
+    # without such an hour the size follows from the load alone
+    got, _ = study(lopsided(63.0), 25.0)
+    assert "unit_ratings_mva" not in got.sizing
+    assert got.sizing["recommended_unit_mva"].tolist() == [31.5]
+
+
+@pytest.mark.parametrize(
+    "ratings, says",
+    [([40.0, 40.0], "2 × 40 MVA"), ([5.0], "1 × 5 MVA"), ([63.0, 5.0], "63 + 5 MVA")],
+)
+def test_the_units_of_a_group_in_words(ratings, says):
+    assert F.units_text(ratings) == says
+
+
 def test_two_units_in_place_of_three_carry_as_much_with_one_out():
     spec = lopsided(40.0)
     c = spec["campus"]["transformers"]
@@ -235,3 +257,87 @@ def test_only_a_campus_with_a_cable_has_one_that_is_not_judged():
     c["units"]["DC_LOAD"]["bus"] = "MV1"
     row = study(spec, 25.0)[1].loc["cable_loading"]
     assert (row["status_as_is"], row["detail"]) == ("pass", "no cable")
+
+
+def purchases(spec, *hours):
+    """
+    The whole investment step, every unit in place already: what it spends
+    on each transformer group, and what stays open.
+    """
+    for x in spec["campus"]["transformers"].values():
+        x["existing"] = True
+    hourly = pd.DataFrame(
+        [{"unit_id": u, "period": 2030, "hour": h, "p_mw": -p, "status": 1}
+         for h, loads in enumerate(hours) for u, p in loads.items()]
+    )  # fmt: skip
+    out = I.select_assets(spec, hourly, hourly[["period", "hour"]].drop_duplicates(), LIBRARY, REQ, PROFILE,
+                          F.SizingCriteria(margin=0.0))  # fmt: skip
+    rows = out["investment"]
+    rows = rows[rows["need"].str.startswith("transformer")]
+    return rows.groupby("need")["capex_eur"].sum().to_dict(), str(out["unresolved"])
+
+
+def test_an_hour_without_any_solution_buys_nothing_for_a_group_that_is_large_enough():
+    spent, left = purchases(lopsided(63.0), {"DC_LOAD": 25.0}, {"DC_LOAD": 5000.0})
+    assert spent == {"transformer TR1+TR2": 0.0}
+    assert "did not converge" in left
+
+
+def test_a_group_that_is_large_enough_does_not_pay_for_another_one():
+    spec = lopsided(63.0)
+    c = spec["campus"]
+    c["buses"]["SIDE"] = {"vn_kv": 20.0, "ik_rated_ka": t(63.0)}
+    c["transformers"]["TS"] = {
+        **c["transformers"]["TR1"],
+        "lv_bus": "SIDE",
+        "sn_mva": t(5.0),
+    }
+    c["units"]["SMALL"] = {**c["units"]["DC_LOAD"], "bus": "SIDE", "p_mw": t(30.0)}
+    hours = ({"DC_LOAD": 10.0, "SMALL": 1.0}, {"DC_LOAD": 10.0, "SMALL": 30.0})
+    spent, left = purchases(spec, *hours)
+    assert spent["transformer TR1+TR2"] == 0.0
+    # nobody can tell from this hour which group is at fault, so it stays open
+    assert "did not converge" in left
+
+
+def test_an_outage_of_its_own_without_a_solution_buys():
+    spent, left = purchases(lopsided(), {"DC_LOAD": 25.0})
+    assert spent["transformer TR1+TR2"] > 0.0
+    assert "did not converge" not in left
+
+
+def test_the_purchase_falls_in_the_period_of_its_own_outage():
+    """No solution at all in the first period, an outage without one in the second."""
+    spec = lopsided()
+    for x in spec["campus"]["transformers"].values():
+        x["existing"] = True
+    got, _ = study(spec, 5000.0, 25.0)
+    got.flows = {(2030 + 10 * h, h): v for (_, h), v in got.flows.items()}
+    got.trafo["period"] = 2030 + 10 * got.trafo["hour"]
+    fails = I._fail_period(
+        "TR1+TR2", ["TR1", "TR2"], got, F.SizingCriteria(margin=0.0), [2030, 2040]
+    )
+    assert fails == 2040
+
+
+@pytest.mark.parametrize("load, keeps", [(25.0, True), (80.0, False)])
+def test_a_group_that_is_too_small_is_not_kept_beside_an_hour_without_a_solution(
+    load, keeps
+):
+    spec = lopsided(63.0)
+    for x in spec["campus"]["transformers"].values():
+        x["existing"] = True
+    got, _ = study(spec, load, 5000.0)
+    (need,) = transformer_needs(spec, got)
+    assert any(c.existing for c in need.candidates) == keeps
+    # it can still be replaced when the re-check fails, and then not for the hour without a solution
+    assert (
+        need.target["failed"].startswith("keeping it failed the AC re-check") == keeps
+    )
+
+
+def test_equal_units_keep_their_own_size_when_it_is_no_standard_one():
+    spec = lopsided(45.0)
+    spec["campus"]["transformers"]["TR1"]["sn_mva"] = t(45.0)
+    got, _ = study(spec, 3.0, 5000.0)
+    assert got.sizing["recommended_unit_mva"].tolist() == [45.0]
