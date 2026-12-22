@@ -689,7 +689,7 @@ class UnitTrip:
 
 
 #: E3's ``trips`` where a genset's unit size is not stated.
-WHOLE_GENSET = "whole genset, unit size not stated"
+WHOLE_GENSET = "whole genset trips, unit size not stated"
 
 
 def unit_out(u, all_run):
@@ -704,13 +704,13 @@ def unit_out(u, all_run):
     if not u.unit_mw > 0:
         return UnitTrip(u.name, u.p0, u.p_n, trips=WHOLE_GENSET)
     if u.unit_mw >= u.p_n * (1.0 - 1e-9):
-        return UnitTrip(u.name, u.p0, u.p_n, trips="1 of 1 unit")
+        return UnitTrip(u.name, u.p0, u.p_n, trips="1 of 1 unit trips")
     n = min(_fewest(u.p_n if all_run else u.p0, u.unit_mw), _fewest(u.p_n, u.unit_mw))
     lost = u.p0 * u.unit_mw / min(u.p_n, n * u.unit_mw)
     left = dataclasses.replace(_scaled(u, 1.0 - u.unit_mw / u.p_n), p0=u.p0 - lost)
     joined = _fewest(u.p_n, u.unit_mw)
     return UnitTrip(u.name, lost, u.unit_mw, left, f"1 of {n} unit" + ("" if n == 1 else "s")
-                    + (f" carrying the output, {joined} joined" if joined > n else ""))
+                    + (f" carrying the output trips · {joined} units run in all" if joined > n else " trips"))
 
 
 def _after_trip(units, trip):
@@ -1473,7 +1473,7 @@ def _genset_set_trip(c, key, isl, tie_open, emt):
     u = max(several, key=lambda u: (abs(u.p0), u.p_n))
     n = _fewest(u.p_n, u.unit_mw)
     return [_event_row(key, "E3", u.p0, e3_unit_trip(isl, u.name, **kw), limits, c["req"]["values"]["rocof_window_ms"],
-                       eq, c["f0"], emt, unit=u.name, trips=f"whole genset, {n} units")]
+                       eq, c["f0"], emt, unit=u.name, trips=f"whole genset trips, {n} units")]
 
 
 def _min_load_mw(campus, uid, share=None):

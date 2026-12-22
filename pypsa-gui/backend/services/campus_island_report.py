@@ -56,7 +56,7 @@ _FREQ_TITLES = {
     "bridge": "Bridge energy of the UPS and grid-forming units",
     "planned": "Planned islanding",
     "ups": "UPS ride-through",
-    "whole_genset": "Loss of a whole genset at once (shown beside the unit trip; it decides nothing)",
+    "whole_genset": "Loss of a whole genset at once",
 }
 
 
@@ -181,13 +181,25 @@ def _hours_text(entries) -> str:
     return "; ".join(" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries)
 
 
-def _rule_text(rule) -> str:
+def _old_rule(rule) -> bool:
     from gridspine.static.frequency import RUNNING_RULE
 
-    if rule != RUNNING_RULE:
-        return "an earlier rule: run the campus study again"
-    return ("with the tie open, only the units of a genset that run in the hour count in the load step, unit trip and "
-            "PV loss; with the tie closed, every built unit counts")
+    return rule != RUNNING_RULE
+
+
+OLD_RULE_TEXT = "This run used an earlier rule for which gensets count. Run the campus study again."
+
+
+def _rule_text(rule) -> str:
+    return OLD_RULE_TEXT if _old_rule(rule) else (
+        "With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour. "
+        "With the tie closed, they count every built unit.")
+
+
+def _static_rule_text(rule) -> str:
+    return OLD_RULE_TEXT if _old_rule(rule) else (
+        "The moment the grid opens counts only the gensets that run in that hour. The steady state counts every built "
+        "unit.")
 
 
 def _not_viable_text(entries) -> str:
@@ -202,16 +214,30 @@ def _not_viable_text(entries) -> str:
 
 def _keep_text(entries) -> str:
     """``[period, hour, genset, units, MW, note]``: what would help at each failing hour with the tie open."""
+    from gridspine.static.frequency import KEEP_HELPS, KEEP_NONE
+
     said = []
     for period, hour, genset, units, mw, note in entries:
-        size = "" if units is None else f" with {units} unit{'' if units == 1 else 's'}"
-        what = note if genset is None else f"{genset}{size} at {mw:g} MW {note}"
+        if genset is None:
+            what = KEEP_NONE_TEXT if note == KEEP_NONE else note
+        else:
+            size = "running" if units is None else f"{units} unit{'' if units == 1 else 's'} running"
+            total = " in total" if units is not None and units > 1 else ""
+            what = f"this check passes if “{genset}” keeps {size} at {mw:g} MW{total}{note.removeprefix(KEEP_HELPS)}"
         said.append(f"hour {hour} of {period}: {what}")
     return "; ".join(said) or "none"
 
 
-#: The values of the frequency summary that need a sentence; every other list of hours reads as text.
-_SUMMARY_TEXT = {"running_rule": _rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text}
+KEEP_NONE_TEXT = "keeping a single genset running is not enough, whatever the number of its units"
+#: Muted, below the summary that names a genset to keep running.
+KEEP_NOTE = "Only this check was run again with these units."
+
+
+#: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
+_SUMMARY_TEXT = {
+    "frequency": {"running_rule": _rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
+    "static": {"running_rule": _static_rule_text},
+}
 
 
 def _summary_table(tid, title, summary, keys, group) -> dict:
@@ -222,8 +248,8 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         if key in ("label", "ledger", "models") or key not in summary:
             continue
         value = summary[key]
-        if group == "frequency" and key in _SUMMARY_TEXT:
-            value = _SUMMARY_TEXT[key](value)
+        if key in _SUMMARY_TEXT.get(group, ()):
+            value = _SUMMARY_TEXT[group][key](value)
         elif isinstance(value, list) and all(isinstance(e, list) for e in value):
             value = _hours_text(value)
         elif isinstance(value, list):
@@ -328,7 +354,8 @@ def _static_tables(run_dir, missing) -> list:
 
 
 #: An older run has no such table: never read as "the site holds it".
-WHOLE_GENSET_MISSING = "the loss of a whole genset at once was not calculated in this run: re-run the campus study"
+WHOLE_GENSET_MISSING = "Loss of a whole genset at once (not calculated in this run: run the campus study again)"
+WHOLE_GENSET_NOTE = "Shown for comparison with the unit trip. It does not change the verdict."
 
 #: The every-hour E1 table shows at most this many failing rows (grid-to-process 10).
 E1_ROWS_SHOWN = 200
@@ -350,6 +377,8 @@ def _freq_tables(run_dir, missing) -> list:
     model = summary.get("label") or F.LABEL
     tables = [_summary_table("freq_summary", "Island frequency: what fails", summary, cs.FREQ_SUMMARY_KEYS,
                              "frequency")]
+    if any(entry[2] is not None for entry in summary.get("keep_running") or ()):
+        tables[0]["note"] = KEEP_NOTE
     for fname, columns in ((cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS), (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
                            (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
                            (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS),
@@ -390,6 +419,8 @@ def _freq_tables(run_dir, missing) -> list:
             df = df.astype({"ok": object})
             df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
+        if fname == cs.FREQ_WHOLE_GENSET_CSV:
+            table["note"] = WHOLE_GENSET_NOTE
         # only then, so a run without a library cable keeps its payload (as the flow tables)
         if line := _basis_line(notes.get(BASIS_COLUMN), display_note):
             table[BASIS_COLUMN] = line

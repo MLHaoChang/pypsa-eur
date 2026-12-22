@@ -185,6 +185,27 @@ describe('island section: the report', () => {
     expect(screen.getAllByTestId('island-cable-r-basis')).toHaveLength(1)
   })
 
+  it("shows a table's note, and only where it has one", async () => {
+    const note = 'Shown for comparison with the unit trip. It does not change the verdict.'
+    renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === 'static_flow' ? { ...t, note } : t) })
+    expect(within(await screen.findByTestId('island-table-static_flow')).getByTestId('island-table-note').textContent).toBe(note)
+    expect(screen.getAllByTestId('island-table-note')).toHaveLength(1)
+  })
+
+  it('wraps the long sentences of a summary, and names the unit-trip column', async () => {
+    const long = 'With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour.'
+    const table = { ...REPORT.tables[1], assumed_rows: [] }
+    renderReport({ ...REPORT, tables: [
+      { ...table, id: 'freq_summary', columns: ['item', 'value'], rows: [['running_rule', long]] },
+      { ...table, id: 'freq_events', columns: ['event', 'trips'], rows: [['E3', long]] }] })
+    const summary = within(await screen.findByTestId('island-table-freq_summary')).getByText(long)
+    expect(summary.className).toContain('whitespace-normal')
+    expect(summary.className).not.toContain('truncate')
+    const events = screen.getByTestId('island-table-freq_events')
+    expect(within(events).getByText(long).className).toContain('truncate')
+    expect(events.textContent).toContain('What trips')
+  })
+
   it('says what ran, what has not, and links to Grid connection', async () => {
     renderReport()
     const note = await screen.findByTestId('island-missing')

@@ -43,7 +43,7 @@ ALL_JUDGED = "everything judged passes"
 NEXT_STEP = (
     "Change the site's units or the campus file, then run the campus study again."
 )
-NO_CUT_PROPOSED = f"no cut is proposed for what still fails. {NEXT_STEP}"
+NO_CUT_PROPOSED = f"no new cut is proposed for what still fails. {NEXT_STEP}"
 CALCULATION_FAILED = (
     "This is a problem of the calculation, not proof of a fault on the site."
 )
@@ -140,7 +140,7 @@ class Judgement:
         shown = self.no_cut[:FAILURES_SHOWN] + (
             [f"and {more} more"] if more > 0 else []
         )
-        return ["no cut is proposed for: " + " · ".join(shown)] if shown else []
+        return ["no new cut is proposed for: " + " · ".join(shown)] if shown else []
 
     @property
     def record(self) -> dict:
@@ -239,7 +239,7 @@ def _stopped_early(events, blocks) -> dict:
     }
 
 
-def _not_covered(scenarios, island_hours, events, sweep, planned, steps) -> list[str]:
+def _not_covered(scenarios, island_hours, events, sweep, planned, steps, losses) -> list[str]:
     """What the run should have checked and has no row for."""
     from services.adequacy.grid_readiness import SCENARIO_WORDS
 
@@ -259,6 +259,9 @@ def _not_covered(scenarios, island_hours, events, sweep, planned, steps) -> list
         gaps.append(
             f"{EVENT_WORDS['E1']} was not run in {_count(len(skipped))} where power crosses the grid connection"
         )
+    left = island_hours - {_hour(r) for r in losses}
+    if left:
+        gaps.append(f"the island load flow has no result {_at(left)}")
     for scenario in sorted(scenarios):
         rows = (
             planned
@@ -512,7 +515,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
                     _add(as_island, because, hour)
 
     if not unreadable:
-        gaps += _not_covered(scenarios, island_hours, events, sweep, planned, steps)
+        gaps += _not_covered(scenarios, island_hours, events, sweep, planned, steps, losses)
         if not results:
             gaps = [NO_EVENT]
         elif not island_hours:

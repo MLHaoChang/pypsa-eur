@@ -134,7 +134,7 @@ def test_without_uc_the_genset_must_run_to_cut_the_step():
     assert cold.objective - warm.objective == pytest.approx(4 * 1.875 * 990.0, abs=1e-3)
     hint = _infeasible_hint(case(), _seamless(_units(gensets={"g": _committed_genset()})), uc=False)
     assert "Island-e2-up: the largest load step is 10.00 MW" in hint
-    assert "at most 7.00 MW" in hint and "3.00 MW is missing" in hint
+    assert "only 7.00 MW" in hint and "charge at 3.00 MW or more" in hint
 
 
 def test_a_committed_gensets_headroom_is_scaled_by_its_availability():

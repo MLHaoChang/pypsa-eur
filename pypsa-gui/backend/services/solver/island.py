@@ -296,15 +296,22 @@ def shortfall_line(sh: dict) -> str:
     return f"{sh['row']}: {shortfall_sentence(sh)} {SHORTFALL_ADVICE}"
 
 
+def _mw_words(mw: float) -> str:
+    """Two decimals, or three significant digits below 1 MW, so a site of 100 kW does not read 0.00."""
+    return f"{mw:,.2f} MW" if mw >= 1 or mw <= 1e-9 else f"{mw:.3g} MW"
+
+
 def shortfall_sentence(sh: dict) -> str:
     """One short row in words, exactly as the infeasibility diagnostics print it after the row name."""
-    step = f"the largest load step is {sh['step_mw']:,.2f} MW, but the grid formers "
-    genset = f"the online gensets' load step {sh['genset_mw']:,.2f} MW): {sh['missing_mw']:,.2f} MW is missing"
+    step = f"the largest load step is {_mw_words(sh['step_mw'])}, but the units that can form the island "
+    batteries = f"grid-forming batteries {_mw_words(sh['gfm_mw'])}"
+    gensets = f"running gensets {_mw_words(sh['genset_mw'])}"
     if sh.get("idle"):
-        return (f"{step}pick up only {sh['reach_mw']:,.2f} MW at the instant while the GFM storage is idle "
-                f"(GFM storage {sh['gfm_mw']:,.2f} MW, {genset} in an hour when it is not charging.")
-    return (f"{step}can pick up at most {sh['reach_mw']:,.2f} MW at the instant "
-            f"(GFM storage from full charging to full output {sh['gfm_mw']:,.2f} MW, {genset}.")
+        return (f"{step}pick up only {_mw_words(sh['reach_mw'])} at once while the batteries are idle: {batteries}, "
+                f"{gensets}. The plan works only in hours when the batteries charge at {_mw_words(sh['missing_mw'])} "
+                "or more in total.")
+    return (f"{step}can pick up at most {_mw_words(sh['reach_mw'])} at once: {batteries} (from full charging to full "
+            f"output), {gensets}. {_mw_words(sh['missing_mw'])} is missing.")
 
 
 def _wrap_with_island(network, user_fn, cfg, island=_UNSET, log_queue=None,
@@ -1005,6 +1012,9 @@ def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None) -> bool:
 #: The I7 cut kinds (gridspine ``frequency.cuts``): the 0⁺ quantity each
 #: bounds, in the unit of the I2b row it tightens.
 CUT_KINDS = ("inertia", "headroom_up", "headroom_down", "droop_gain")
+#: Their names for the user, as the panel's (``CampusIslandCutsSection`` ``KIND_WORDS``).
+CUT_WORDS = {"inertia": "inertia", "headroom_up": "up headroom", "headroom_down": "down headroom",
+             "droop_gain": "droop gain"}
 
 
 def _cut_name(cut) -> str:
@@ -1127,8 +1137,8 @@ def cut_estimates(n, island, cuts) -> list[dict]:
                 if best is None or cost < best[2]:
                     best = (name, mw, cost)
             if best is None:
-                row["label"] = (f"no extendable unit that adds {cut['kind']} is active in {cut['period']}; no estimate"
-                                if candidates else f"no extendable unit adds {cut['kind']}; no estimate")
+                row["label"] = (f"no estimate: no unit that the solve can enlarge adds {CUT_WORDS[cut['kind']]}"
+                                + (f" in {cut['period']}" if candidates else ""))
             else:
                 row.update(candidate=best[0], added_mw=best[1], estimate=best[2])
         rows.append(row)
@@ -1668,9 +1678,10 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
       a constant ``p_set`` per hour, or a GFM battery's charging or an island
       process unit's draw ``p0`` (ticket 08), a variable (a row each); up
       headroom ≥ it. ``pickup_sequence`` reports the order by criticality tier;
-    * E3, a unit trips: I6 trips the largest |P| of its sources (every model
-      but ups/none, frequency.py:1284–1286); a row per source covers
-      whichever that is: the headroom without it ≥ p_u up, and for storage
+    * E3, a unit trips: I6 trips the source that loses the most power (every
+      model but ups/none, ``frequency.largest_trip``), of a genset of known
+      unit size one unit. Here a row per source loses the whole genset, the
+      harder case, so a plan that holds it holds the loss of one unit: the headroom without it ≥ p_u up, and for storage
       ≥ −p_u down (a charging battery's trip is surplus). A trip that leaves
       no grid-forming unit gets no row: no dispatch survives it (facts
       ``n1_no_former``);

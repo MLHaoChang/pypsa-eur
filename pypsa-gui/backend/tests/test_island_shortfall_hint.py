@@ -76,8 +76,9 @@ def test_one_mw_over_the_reach_fails_and_says_how_far_the_battery_reaches():
     assert out["state"] == FAILS
     (sh,) = out["shortfalls"]
     assert sh["sentence"] == (
-        "the largest load step is 15.00 MW, but the grid formers can pick up at most 14.00 MW at the instant (GFM "
-        "storage from full charging to full output 14.00 MW, the online gensets' load step 0.00 MW): 1.00 MW is missing.")
+        "the largest load step is 15.00 MW, but the units that can form the island can pick up at most 14.00 MW at "
+        "once: grid-forming batteries 14.00 MW (from full charging to full output), running gensets 0.00 MW. 1.00 MW is "
+        "missing.")
 
 
 def test_the_reach_takes_the_lowest_p_min_pu_of_the_period():
@@ -94,7 +95,7 @@ def test_an_infeasible_plan_between_idle_and_full_charging_names_the_hour_it_mis
     n.loads_t.p_set["load"] = pd.Series(10.0, index=n.snapshots)
     out = survival(_built(n), _seamless(_units()))
     assert out["state"] == FAILS
-    assert "3.00 MW is missing in an hour when it is not charging" in out["reason"]
+    assert "works only in hours when the batteries charge at 3.00 MW or more in total" in out["reason"]
 
 
 def test_the_log_line_comes_from_the_helper():
@@ -106,9 +107,10 @@ def test_the_log_line_comes_from_the_helper():
     log: queue.SimpleQueue = queue.SimpleQueue()
     _diagnose_infeasibility(n, None, log)
     text = " ".join(log.get() for _ in range(log.qsize()))
-    assert ("[INFEASIBLE]   • Island-e2-up: the largest load step is 10.00 MW, but the grid formers "
-            "pick up only 7.00 MW at the instant while the GFM storage is idle (GFM storage 7.00 MW, the online "
-            "gensets' load step 0.00 MW): 3.00 MW is missing in an hour when it is not charging. Raise a grid-forming battery's p_nom_max, "
+    assert ("[INFEASIBLE]   • Island-e2-up: the largest load step is 10.00 MW, but the units that can "
+            "form the island pick up only 7.00 MW at once while the batteries are idle: grid-forming batteries 7.00 MW, "
+            "running gensets 0.00 MW. The plan works only in hours when the batteries charge at 3.00 MW or more in "
+            "total. Raise a grid-forming battery's p_nom_max, "
             "or commit or add a genset.") in text
 
 
@@ -125,7 +127,7 @@ def test_a_failed_ens_solve_names_the_missing_mw_in_its_reason(monkeypatch):
     assert reason and "infeasible" in reason
     assert "the pack's ENS target cannot be met" in reason                       # the old wording stays
     assert "Island-e2-up: the largest load step is 10.00 MW" in reason
-    assert "only 7.00 MW" in reason and "3.00 MW is missing" in reason
+    assert "only 7.00 MW" in reason and "charge at 3.00 MW or more" in reason
 
 
 def test_without_island_facts_the_reason_is_unchanged_byte_for_byte():

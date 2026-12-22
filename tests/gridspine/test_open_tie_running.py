@@ -204,7 +204,7 @@ def test_the_fewest_units_more_come_first_whichever_genset_they_belong_to():
 def test_the_rebuilt_events_of_a_genset_of_several_units_reproduce_the_study(tie_open):
     s, rows = one_unit_holds()
     camp, st = study(s, rows, tie_open=tie_open)
-    assert base(st).at["E3", "trips"] == "1 of 3 units"
+    assert base(st).at["E3", "trips"] == ("1 of 3 units trips" if tie_open else "1 of 3 units carrying the output trips · 4 units run in all")
     hourly = rows.assign(period=HOUR[0], hour=HOUR[1])
     ctx = {}
     for event, r in base(st).iterrows():
@@ -230,7 +230,7 @@ def bess(p0, p_n=20.0, name="B"):
 def test_one_of_three_running_units_loses_a_third_of_the_output():
     """9 MW on 3 x 3 MW, the tie open: 3 MW lost, 6 MW on two units of 3 MW stay."""
     trip = F.unit_out(genset(p_n=9.0), True)
-    assert (trip.mw, trip.rating_mw, trip.trips) == (pytest.approx(3.0), 3.0, "1 of 3 units")
+    assert (trip.mw, trip.rating_mw, trip.trips) == (pytest.approx(3.0), 3.0, "1 of 3 units trips")
     left = trip.left
     assert [left.p0, left.p_n, left.s_n, left.step_mw, left.ramp_mw_per_s] == pytest.approx([6.0, 6.0, 7.5, 3.0, 1.2])
     assert left.h == 1.5 and left.k() == pytest.approx(6.0 / (0.04 * 50.0))
@@ -239,28 +239,28 @@ def test_one_of_three_running_units_loses_a_third_of_the_output():
 def test_with_the_tie_closed_the_loss_is_over_the_units_that_carry_the_output():
     """6 MW on 4 x 3 MW joined: two units carry it, so 3 MW go, not 1.5; three units stay."""
     trip = F.unit_out(genset(p0=6.0), False)
-    assert trip.mw == pytest.approx(3.0) and trip.trips == "1 of 2 units carrying the output, 4 joined"
+    assert trip.mw == pytest.approx(3.0) and trip.trips == "1 of 2 units carrying the output trips · 4 units run in all"
     assert (trip.left.p0, trip.left.p_n) == pytest.approx((3.0, 9.0))
 
 
 def test_one_unit_carrying_the_output_of_four_names_both_numbers():
-    """Beside "whole genset, 4 units" a bare "1 of 1 unit" would read as a genset of one unit."""
+    """Beside "whole genset trips, 4 units" a bare "1 of 1 unit trips" would read as a genset of one unit."""
     trip = F.unit_out(genset(p0=2.0), False)
-    assert (trip.mw, trip.trips) == (pytest.approx(2.0), "1 of 1 unit carrying the output, 4 joined")
+    assert (trip.mw, trip.trips) == (pytest.approx(2.0), "1 of 1 unit carrying the output trips · 4 units run in all")
     assert (trip.left.p0, trip.left.p_n) == pytest.approx((0.0, 9.0))
 
 
 def test_a_part_unit_leaves_the_largest_one_to_trip():
     """10 MW of 4 MW units is 4 + 4 + 2: at full output a 4 MW unit carries 4 MW."""
     trip = F.unit_out(genset(p0=10.0, p_n=10.0, unit_mw=4.0), True)
-    assert trip.mw == pytest.approx(4.0) and trip.trips == "1 of 3 units"
+    assert trip.mw == pytest.approx(4.0) and trip.trips == "1 of 3 units trips"
     assert (trip.left.p0, trip.left.p_n) == pytest.approx((6.0, 6.0))
 
 
 def test_a_genset_of_unknown_unit_size_goes_as_a_whole_and_says_so():
     trip = F.unit_out(genset(unit_mw=math.nan), True)
     assert (trip.mw, trip.left, trip.trips) == (9.0, None, F.WHOLE_GENSET)
-    assert F.unit_out(genset(p0=2.0, p_n=3.0), True).trips == "1 of 1 unit"
+    assert F.unit_out(genset(p0=2.0, p_n=3.0), True).trips == "1 of 1 unit trips"
     assert F.unit_out(bess(4.0), True) == F.UnitTrip("B", 4.0, 20.0)
 
 
@@ -283,13 +283,13 @@ def test_the_study_trips_one_unit_and_shows_the_whole_genset_beside_it():
     rows = rows_(load=16.5, pv=8.0, gen=7.4, bess=1.1)
     camp, st = study(several(), rows)
     row, whole = e3(st)
-    assert (row["unit"], row["trips"]) == ("GEN1", "1 of 3 units")
+    assert (row["unit"], row["trips"]) == ("GEN1", "1 of 3 units trips")
     i4, isl = F._island_start(camp, rows, F.units_from_campus(camp, rows, online=F.built(rows), cold=set()), set(), True)
     g, b = (next(u for u in isl if u.name == n) for n in ("GEN1", "BESS1"))
     assert row["dp_mw"] == pytest.approx(g.p0 / 3.0)
     m = 2.0 / 3.0 * g.h * g.s_n + b.tau_f * b.p_n / (2.0 * b.r)
     assert row["rocof0_hz_per_s"] == pytest.approx(-row["dp_mw"] * 50.0 / (2.0 * m), rel=1e-6)
-    assert whole["trips"].tolist() == ["whole genset, 3 units"] and whole["event"].tolist() == ["E3"]
+    assert whole["trips"].tolist() == ["whole genset trips, 3 units"] and whole["event"].tolist() == ["E3"]
     assert whole.at[0, "dp_mw"] == pytest.approx(g.p0)
     assert whole.at[0, "nadir_hz"] < row["nadir_hz"]
 
@@ -300,8 +300,8 @@ def test_with_the_tie_closed_one_unit_of_four_decides_and_the_whole_genset_stand
     s["campus"]["units"]["BESS1"].update(p_mw=t(1.0), s_mva=t(1.2))
     _, st = study(s, rows_(load=12.8, pv=10.0, gen=2.4, bess=0.4), tie_open=())
     row, whole = e3(st)
-    assert (row["unit"], row["trips"]) == ("GEN1", "1 of 1 unit carrying the output, 4 joined")
-    assert whole["trips"].tolist() == ["whole genset, 4 units"]
+    assert (row["unit"], row["trips"]) == ("GEN1", "1 of 1 unit carrying the output trips · 4 units run in all")
+    assert whole["trips"].tolist() == ["whole genset trips, 4 units"]
     assert F.passed(row["ok"]) and F.failed(whole.at[0, "ok"])
 
 
@@ -334,9 +334,9 @@ def test_the_loss_of_the_whole_genset_decides_nothing(tmp_path):
     out = D.island_frequency_campus(run, every_hour=False)
     events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
     unit = events[events["event"] == "E3"].iloc[0]
-    assert (unit["unit"], unit["trips"]) == ("GEN1", "1 of 3 units") and F.passed(unit["ok"])
+    assert (unit["unit"], unit["trips"]) == ("GEN1", "1 of 3 units trips") and F.passed(unit["ok"])
     whole = pd.read_csv(run / D.FREQ_WHOLE_GENSET_CSV)
-    assert whole["trips"].tolist() == ["whole genset, 3 units"] and F.failed(whole.at[0, "ok"])
+    assert whole["trips"].tolist() == ["whole genset trips, 3 units"] and F.failed(whole.at[0, "ok"])
     # the hour passes: no list, no cut and no "keep running" knows of the separate case
     assert out["failing_hours"] == [] and out["keep_running"] == [] and out["not_viable_hours"] == []
     (run / D.FREQ_E1_HOURLY_CSV).write_text(",".join(F.E1_HOURLY_COLUMNS) + "\n")

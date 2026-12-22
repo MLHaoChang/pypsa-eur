@@ -151,7 +151,7 @@ def test_a_cut_with_every_candidate_built_later_has_no_estimate_and_says_why():
     n.storage_units.at["bess", "build_year"] = 2040
     row = _estimate({**_cut("headroom_up", 12.0, period=2030), "current": 10.0}, n=n, units=units)
     assert row["candidate"] is None and row["estimate"] is None and row["added_mw"] is None
-    assert row["label"] == "no extendable unit that adds headroom_up is active in 2030; no estimate"
+    assert row["label"] == "no estimate: no unit that the solve can enlarge adds up headroom in 2030"
 
 
 def test_the_cheapest_candidate_wins():
@@ -201,7 +201,7 @@ def test_a_met_cut_costs_nothing_and_one_without_a_candidate_says_so():
     n.storage_units.at["bess", "p_nom_extendable"] = False
     row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n)
     assert row["candidate"] is None and row["estimate"] is None
-    assert "no extendable" in row["label"]
+    assert row["label"] == "no estimate: no unit that the solve can enlarge adds inertia"
 
 
 # ── the applied cuts ride on the sidecar the solve reads (owner QB) ─────────
@@ -297,3 +297,22 @@ def test_of_two_cuts_at_one_hour_and_kind_the_tighter_holds():
 def test_a_met_cut_names_no_candidate():
     row = _estimate({**_cut("inertia", 10.0), "current": 12.5})
     assert row["candidate"] is None and row["added_mw"] == 0.0
+
+
+def test_the_cut_kinds_have_the_panels_names():
+    import re
+    from pathlib import Path
+
+    from services.solver.island import CUT_KINDS, CUT_WORDS
+
+    panel = (Path(__file__).resolve().parents[2] / "frontend/src/pages/CampusIslandCutsSection.tsx").read_text()
+    block = re.search(r"KIND_WORDS: Record<string, string> = \{(.*?)\}", panel, re.S).group(1)
+    assert dict(re.findall(r"(\w+): '([^']+)'", block)) == CUT_WORDS and set(CUT_WORDS) == set(CUT_KINDS)
+
+
+@pytest.mark.parametrize("mw, words", [
+    (0.0, "0.00 MW"), (0.004, "0.004 MW"), (0.1, "0.1 MW"), (0.75, "0.75 MW"), (1.0, "1.00 MW"), (1234.5, "1,234.50 MW")])
+def test_a_small_site_reads_its_megawatts(mw, words):
+    from services.solver.island import _mw_words
+
+    assert _mw_words(mw) == words
