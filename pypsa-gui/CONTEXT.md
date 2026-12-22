@@ -573,6 +573,13 @@ figure is a delta.
 _Avoid_: reference case, counterfactual (that word is the engine's own,
 narrower: the bill the owner would pay without its assets)
 
+**Integrated design**:
+The least-cost equipment added to a site so that it reaches its reliability
+goal, with the grid compliance of exactly that design. It starts from a
+**design baseline**, the site before anything is added; always qualify that
+one, since "Baseline" alone is the Option above.
+_Avoid_: integrated study, optimal design
+
 **Option**:
 One candidate design in a Decision study, solved on its own fork of the
 Project.

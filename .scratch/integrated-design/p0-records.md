@@ -97,16 +97,16 @@ Earlier rules and where they are:
 |---|---|---|
 | 1a: a design run is invisible to the eight stages | `study_chain._without_design` | store: `a_design_run_is_invisible_to_the_eight_stages`; routes: `a_design_run_shows_in_no_study_step` |
 | 1b: a group as an argument, the eight by default | `record.StageGroup`, `STUDY`, `DESIGN` | group: `no_stage_is_in_both_groups`, `a_group_refuses_the_stages_of_the_other`; store: `each_group_writes_only_its_own_stages` |
-| 1c: the eight stages' records keep their bytes | `study_chain._write` | store: `the_records_of_the_eight_stages_keep_their_bytes` |
+| 1c: the eight stages' records keep their bytes | `study_chain._write` | store: `the_records_of_the_eight_stages_keep_their_bytes`; group: `the_eight_steps_records_have_the_bytes_that_were_stored_before_the_design` (the digest comes from master's code) |
 | 2a: a later run that failed | `store.store_result` (`made_from`), `store.read` | store: `a_later_run_that_failed_leaves_the_old_result_out_of_date`, `a_result_is_kept_only_beside_the_steps_it_was_made_from` |
-| 2b: one reader, unreadable by name | `store.read`, `Result.from_dict`, `project_meta` | store: `a_design_that_does_not_fit_its_schema_is_unreadable`, `a_file_nested_too_deep_…` |
+| 2b: one reader, unreadable by name | `store.read`, `Result.from_dict`, `project_meta` | store: `a_design_that_does_not_fit_its_schema_is_unreadable`, `a_file_that_python_refuses_…`, `a_number_that_is_not_finite_raises_nowhere` |
 | 2c: a cap, with the true numbers | `store.MOST_BYTES`, `contracts.cut` | store: `a_long_search_is_cut_and_keeps_its_true_numbers` |
 | 2d: save, Save As, copy, export, import, other writers | same key as the chain | routes: all |
 | 3a: outage inputs | `inputs.outage_inputs` | inputs: `each_outage_input_moves_the_digest` (one case per column) |
 | 3b: grid code, engine version | `inputs.grid_code`, `inputs.rules` | inputs: `the_grid_code_is_pinned_with_its_content`, `the_rules_…` |
-| 3c: what the run read | `inputs.take` | inputs: `an_edit_during_the_run_leaves_the_result_out_of_date`, `the_bytes_that_are_pinned_are_the_ones_copied` |
+| 3c: what the run read | `inputs.take` | inputs: `everything_is_taken_under_the_lock`, `a_run_has_the_settings_and_the_grid_code_that_are_pinned`, `an_edit_during_the_run_leaves_the_result_out_of_date`, `the_bytes_that_are_pinned_are_the_ones_copied` |
 | 3d: the goal | `basis.DESIGN_CRITERIA`, `judged` | store: `the_goal_is_pinned_and_one_changed_during_the_run_is_refused` |
-| 3e: unknown is never fresh, the read never waits | `record.evaluate`, `inputs.now` | store: `what_cannot_be_read_now_is_unknown_and_never_current`; inputs: `a_busy_project_starts_no_run_and_reads_unknown_at_once` |
+| 3e: unknown is never fresh, the read never waits | `record.evaluate`, `store._says_too_little`, `inputs.now` | store: `a_step_that_does_not_say_what_it_read_keeps_no_result`, `an_input_that_no_step_pinned_is_unknown`, `what_cannot_be_read_now_is_unknown_and_never_current`; inputs: `a_busy_project_starts_no_run_and_reads_unknown_at_once` |
 | #3098 note 1: a missing key | `contracts._build` | contracts: `a_stored_result_that_lacks_a_field_is_refused` |
 | note 2: another version first | `Result.from_dict`, `store.read` | contracts: `a_stored_result_of_another_schema_is_refused` |
 | note 3: blank or doubled texts | `contracts._texts` | contracts: `the_texts_of_a_list_are_neither_blank_nor_doubled` |
@@ -118,10 +118,10 @@ Earlier rules and where they are:
 - The settings are pinned from the open project, without those at their default, not as the file `solver_config.json`: a first save would create that file and change nothing.
 - A blank cell, NaN and False are no input, because saving a network fills columns with them. 0 is one.
 - An input that the result shows with another value than now makes it out of date, also when no pin moved.
-- The cap is 300 kB for the result as stored, not a number of sets: a row takes 2 to 7 kB.
+- The cap is 300 kB for the result as it stands in the file, not a number of sets: a row takes 2 to 7 kB. Only simulated sets are cut, never below four, so it is an aim and no hard limit.
 - A project that is not open reads "unknown", or "out of date" when a file or the grid code has changed.
 
-**For PR 2:** `Now.inputs` (what changed, with the old and the new value) is filled by the engine that chooses which inputs a result shows; `take` and `now` do not know them. The run reads its files from the folder of `take`; the grid code is read from the project.
+**For PR 2:** `Now.inputs` (what changed, with the old and the new value) is filled by the engine that chooses which inputs a result shows; `take` and `now` do not know them. A run reads the network, the settings, the grid code and the files of `take` and nothing else of the project. Until PR 2 fills `Now.inputs`, every stored design reads "unknown" at best.
 
 The same gap in today's reliability step is issue 84 of `.scratch/dc-template-study-chain/`.
 
