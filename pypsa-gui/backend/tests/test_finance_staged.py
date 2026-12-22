@@ -87,7 +87,8 @@ def test_stage_capex_is_its_own_array_escalated_and_one_lead_year_early():
     assert op.stage_items == (("bess", 2035, 2034, pytest.approx(STAGE)),)
     assert "staged_capex_equity_funded" in op.flags
     later = build_operating(c := _case(fin_over={"stage_capex_lead_years": 0}), build_timeline(c))
-    assert _at(tl, later.stage_capex, 2035) == pytest.approx(500.0 * 1.1 * 1.02 ** 4)
+    # Without lead time it is paid the year before too: never on the point of its first income (E5-12).
+    assert later.stage_capex == pytest.approx(expected)
 
 
 def test_without_staged_assets_nothing_changes():

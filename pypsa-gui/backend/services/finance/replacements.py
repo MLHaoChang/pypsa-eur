@@ -63,6 +63,7 @@ from typing import TYPE_CHECKING
 from services.finance.money_year import first_investment_factor
 from services.finance.case import (
     AssetFinance, AssetPart, FinanceCase, FinanceRefused, cod_year_of, effective_parts,
+    stage_capex_year,
 )
 
 if TYPE_CHECKING:
@@ -144,8 +145,8 @@ def _resumed(case: FinanceCase, tl: Timeline, e: ExtraOwnerAsset, a: AssetFinanc
 
 def _paid(case: FinanceCase, first_service_year: float) -> int:
     """The cash year of a purchase serving from `first_service_year` (half up):
-    that year less `stage_capex_lead_years`, the rule of a stage's capex (P5)."""
-    return math.floor(first_service_year + 0.5) - case.inputs.stage_capex_lead_years
+    the rule of a stage's capex (`stage_capex_year`)."""
+    return stage_capex_year(case.inputs, math.floor(first_service_year + 0.5))
 
 
 def _campus(case: FinanceCase, tl: Timeline) -> list[tuple[tuple, Replacement]]:
@@ -411,7 +412,7 @@ def remaining_life_terms(case: FinanceCase, tl: Timeline
                 # A later stage's first purchase is paid in its stage-capex
                 # year, escalated like the stage capex (P5; no contingency, as
                 # a replacement's base).
-                bought = (cod - fin.stage_capex_lead_years, p.overnight_cost)
+                bought = (stage_capex_year(fin, cod), p.overnight_cost)
             if e is not None:
                 mine = [r for r in e.renewals if r.part == p.name]
                 if e.renewals and not mine:

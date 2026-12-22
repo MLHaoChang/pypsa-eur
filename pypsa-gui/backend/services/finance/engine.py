@@ -55,7 +55,7 @@ from services.finance.packs.base import JurisdictionPack
 from services.finance.replacements import on_axis, schedule
 from services.finance.tax import DepreciationClass, TaxLayer, TaxResult, compute_tax
 from services.finance.tax_layers import OwnerAsset, resolve_tax_layers
-from services.finance.timeline import Timeline, build_timeline
+from services.finance.timeline import Timeline, axis_notes, build_timeline
 
 GATE_TOL = 1e-6
 
@@ -166,7 +166,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     flags: list[str] = list(case.flags)
     op = build_operating(case, tl)
     flags += op.flags
-    flags += _basis_flags(case)
+    flags += _basis_flags(case) + axis_notes(case, tl)
     n = tl.n
     last = n - 1
 

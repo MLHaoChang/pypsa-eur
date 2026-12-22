@@ -1,8 +1,10 @@
 """
 The finance year axis (IC P4 plan C2).
 
-Integer calendar years. `y0` = the year of financial close; construction years
-run `y0 … cod_year − 1` (none when COD falls in `y0`); operating years
+Integer calendar years, each amount at its year's end. `y0` = the year of financial
+close, at the latest the year before COD: the investment is paid a year before the
+first full year of income, also when both fall in one calendar year (engine check
+E5-12). Construction years run `y0 … cod_year − 1`; operating years
 `cod_year … cod_year + analysis_years − 1`. Index 0 of every engine array is
 `y0` (SAM's year 0 when there is one construction year).
 """
@@ -12,7 +14,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from services.finance.case import FinanceCase, FinanceRefused, cod_year_of, staged_assets
+from services.finance.case import (
+    FinanceCase, FinanceRefused, cod_year_of, stage_capex_year, staged_assets,
+)
 from services.finance.replacements import counts_as_replaced, schedule
 
 
@@ -107,15 +111,13 @@ def build_timeline(case: FinanceCase) -> Timeline:
                                  f"cod_by_asset {sorted(cods)} differs from the case COD {case.cod}")
     if any(x < 0 for x in fin.capex_phasing):
         raise FinanceRefused("capex_phasing_negative", f"{fin.capex_phasing}")
-    y0, cod_year = fin.financial_close.year, case.cod.year
+    cod_year = case.cod.year
+    y0 = min(fin.financial_close.year, cod_year - 1)
     phases = len(fin.capex_phasing)
     construction = cod_year - y0
-    if construction and phases != construction:
+    if phases != construction:
         raise FinanceRefused("capex_phasing_mismatch",
                              f"{phases} phasing entries for {construction} construction year(s)")
-    if not construction and phases != 1:
-        raise FinanceRefused("capex_phasing_mismatch",
-                             "no construction year: capex_phasing must be [1.0]")
     tl = Timeline(y0=y0, cod_year=cod_year, base_year=case.base_year,
                   analysis_years=int(fin.analysis_years))
     for asset in staged_assets(case, tl.cod_year):
@@ -124,9 +126,9 @@ def build_timeline(case: FinanceCase) -> Timeline:
             raise FinanceRefused(f"staged_cod_outside_axis:{asset}",
                                  f"{asset}: COD {year} is after the last operating year "
                                  f"{tl.cod_year + tl.analysis_years - 1}")
-        if year - fin.stage_capex_lead_years < tl.y0:
+        if stage_capex_year(fin, year) < tl.y0:
             raise FinanceRefused(f"staged_capex_before_close:{asset}",
-                                 f"{asset}: its capex year {year - fin.stage_capex_lead_years} "
+                                 f"{asset}: its capex year {stage_capex_year(fin, year)} "
                                  f"(COD {year} − {fin.stage_capex_lead_years} lead years) is before "
                                  f"financial close {tl.y0}")
         for r_year, r_asset, _amount in fin.replacement_capex:
@@ -149,3 +151,14 @@ def build_timeline(case: FinanceCase) -> Timeline:
                                      f"{a.name}: lifetime {a.lifetime_years:g} < its {years} "
                                      f"operating years in the case with no replacement")
     return tl
+
+
+def axis_notes(case: FinanceCase, tl: Timeline) -> list[str]:
+    """What whole years do to the typed dates (E5-12): the point the investment is at when the
+    close falls in the start year, and a start after 1 January, which counts a full first year."""
+    out = []
+    if case.inputs.financial_close.year == tl.cod_year:
+        out.append(f"close_in_start_year:{tl.y0}")
+    if (case.cod.month, case.cod.day) != (1, 1):
+        out.append(f"cod_mid_year_counts_full:{case.cod}")
+    return out

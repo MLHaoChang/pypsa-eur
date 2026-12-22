@@ -196,12 +196,13 @@ def test_a_negative_cfads_year_pays_nothing_under_sculpting():
     assert not any(f.startswith("sculpted_interest_capitalised") for f in d.flags)
 
 
-def test_cod_in_the_close_year_draws_at_point_zero_without_idc():
+def test_cod_in_the_close_year_draws_a_year_before_the_first_service():
     d, tl = _run(_case([_t(amount=500_000.0, dsra_months=3)], cod=date(2031, 6, 1),
                        phasing=(1.0,)))
+    # The axis starts the year before (E5-12), as with one construction year.
     assert d.idc_total == 0.0 and d.draws[0] == pytest.approx(500_000.0)
-    assert d.interest[0] == pytest.approx(40_000.0)                        # year-1 service at point 0
-    assert "dsra_first_service_unreserved:0" in d.flags and "first_service_at_draw_point" in d.flags
+    assert d.interest[0] == 0.0 and d.interest[1] == pytest.approx(40_000.0)
+    assert "dsra_first_service_unreserved:0" not in d.flags
 
 
 @pytest.mark.parametrize("tranche,reason", [
