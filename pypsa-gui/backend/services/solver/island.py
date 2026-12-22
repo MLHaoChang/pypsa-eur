@@ -1934,8 +1934,8 @@ def _battery_room(n, s, nom, soc, end) -> dict:
 
 def _ride_through_row(n, sns, sns_p, units, req, l_c, gen, out_mw, storage) -> dict:
     """The two sides of the ride-through row (a), solved, per hour: what the
-    critical load asks beyond the gensets with ``out_mw`` of them out, over
-    ``sustained_h`` from each hour, and what the grid-forming ``storage`` can
+    critical load asks beyond the gensets with ``out_mw`` of them out, in the
+    hour and over ``sustained_h`` from it, and what the grid-forming ``storage`` can
     deliver at e(t−1) above its floor. The window wraps or stops at the
     period's end as the row's does. Both empty where the row does not apply
     (an uneven step, or a window that is no whole number of steps)."""
@@ -1945,7 +1945,7 @@ def _ride_through_row(n, sns, sns_p, units, req, l_c, gen, out_mw, storage) -> d
         if abs(steps - round(steps)) > 1e-9 or round(steps) > len(sns_p):
             raise IslandRefusal("the ride-through window")
     except IslandRefusal:
-        return dict.fromkeys(("shortfall_mwh", "ride_through_mwh"), math.nan)
+        return dict.fromkeys(("shortfall_mw", "shortfall_mwh", "ride_through_mwh"), math.nan)
     held = np.zeros(len(sns_p))
     for s in storage:
         soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
@@ -1955,7 +1955,7 @@ def _ride_through_row(n, sns, sns_p, units, req, l_c, gen, out_mw, storage) -> d
     ahead = np.concatenate([lacks, lacks if all(bool(n.storage_units.at[s, "cyclic_state_of_charge"]) for s in storage)
                             else np.zeros(len(lacks))])
     window = np.array([ahead[i:i + round(steps)].sum() for i in range(len(lacks))]) * dt
-    return {"shortfall_mwh": window, "ride_through_mwh": held}
+    return {"shortfall_mw": lacks, "shortfall_mwh": window, "ride_through_mwh": held}
 
 
 def island_hourly(n, island, unit_ids=None):

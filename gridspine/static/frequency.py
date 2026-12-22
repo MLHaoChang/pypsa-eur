@@ -1121,7 +1121,7 @@ def _block_run(units, block, t_end, dt, f0, first_s=E4_FIRST_S, floor=None):
 
 def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_hz=0.1, settle_hz_per_s=0.05,
                    window_ms=500.0, t_end=600.0, dt=5e-3, f0=F0, steady_stop=True, cache=None,
-                   floor=None, load=None, batteries=(), shortfall_mwh=math.nan,
+                   floor=None, load=None, batteries=(), shortfall_mw=math.nan, shortfall_mwh=math.nan,
                    ride_through_mwh=math.nan) -> BridgedStart:
     """E4, the ``ups_bridged`` start (plan I6b): the bus is dead, the UPSs
     carry the IT load, the gensets start and, once every one is ready (the
@@ -1147,7 +1147,9 @@ def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_h
     **Batteries.** Where the gensets left cannot carry ``load``, the
     grid-forming ``batteries`` give what is missing, from the first block on,
     by their ratings, and answer each block by their droop on top, within the
-    same power limit. They must hold ``shortfall_mwh``, what the hours of
+    same power limit. ``shortfall_mw`` is what is missing in the hour by the
+    solve's count, which knows a genset that is not fully available. They
+    must hold ``shortfall_mwh``, what the hours of
     ``sustained_h`` ask of them (the solve's ride-through row), and what they
     give in the blocks, within ``ride_through_mwh``. Elsewhere the gensets
     are judged without their help, the harder case.
@@ -1158,31 +1160,41 @@ def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_h
     energy and the bridge are checked per call."""
     from gridspine.schema.contracts import ContractError
 
+    if not blocks:
+        raise ContractError("E4 needs the pickup blocks")
     gens, dropped = _remove_units([g for g in gensets if g.model == "genset"], redundancy_n)
-    if not gens or not blocks:
-        raise ContractError("E4 needs a genset left at N+k and the pickup blocks")
-    ready = max(g.start_s for g in gens) + sum(_engines(g) * g.sync_s for g in gens)
+    ready = max((g.start_s for g in gens), default=0.0) + sum(_engines(g) * g.sync_s for g in gens)
     listed, load = sum(float(b) for b in blocks), sum(float(b) for b in blocks) if load is None else float(load)
     steps = _load_steps(blocks, load)
     if load <= 1e-9:
         return BridgedStart(None, ready, [], [], True, _bridges(ups, bridge_s, ready), dropped)
-    left = sum(g.hi for g in gens)
-    lacks = load - left if load - left > LOAD_TOL * load else 0.0
+    if not gens:
+        return BridgedStart(None, math.inf, [], [], False, _bridges(ups, bridge_s, math.inf), dropped, steps,
+                            f"no genset is left to start with {', '.join(dropped)} out" if dropped
+                            else "there is no genset to start")
+    nameplate = sum(g.hi for g in gens)
+    # the solve's own shortfall of the hour counts too: it knows a genset that is not fully available
+    lacks = max(load - nameplate, shortfall_mw if shortfall_mw == shortfall_mw else 0.0)
+    lacks = min(lacks, load) if lacks > LOAD_TOL * load else 0.0
+    left = min(nameplate, load - lacks) if lacks else nameplate
+    if left < nameplate:
+        gens = [dataclasses.replace(g, p_max=g.hi * left / nameplate) for g in gens]
+    # what a battery can give is judged on its energy at e(t−1), below, not on the hour's lower end
+    batteries = [dataclasses.replace(b, p0=0.0, join_s=0.0, e_out=math.inf, e_in=math.inf) for b in batteries]
     room, reasons = sum(b.hi for b in batteries), []
     if load - listed > LOAD_TOL * load:
         reasons.append(f"the pickup blocks add up to {listed:g} MW, below the {load:.4g} MW of critical load")
     if lacks > room + LOAD_TOL * load:
         reasons.append(f"the gensets left{' and the batteries' if batteries else ''} carry {left + room:.4g} MW of the "
                        f"{load:.4g} MW of critical load")
-    elif lacks and not shortfall_mwh <= ride_through_mwh:       # NaN: not known, so not counted on
+    elif lacks and not (shortfall_mwh == shortfall_mwh and ride_through_mwh == ride_through_mwh):
         reasons.append(f"the gensets left carry {left:.4g} MW of the {load:.4g} MW of critical load, and the batteries' "
-                       + (f"{ride_through_mwh:.3g} MWh do not cover the {shortfall_mwh:.3g} MWh missing over the "
-                          "ride-through time" if shortfall_mwh == shortfall_mwh and ride_through_mwh == ride_through_mwh
-                          else "stored energy is not known"))
+                       "stored energy is not known")
+    elif shortfall_mwh > ride_through_mwh * (1.0 + LOAD_TOL) + 1e-9:
+        reasons.append(f"the gensets left lack {shortfall_mwh:.3g} MWh of the critical load over the ride-through time, and "
+                       f"the batteries hold {ride_through_mwh:.3g} MWh for it")
     share = lacks if not reasons else 0.0
-    units = [dataclasses.replace(g, p0=0.0, join_s=0.0) for g in gens]
-    if share:
-        units += [dataclasses.replace(b, p0=0.0, join_s=0.0, e_out=math.inf, e_in=math.inf) for b in batteries]
+    units = [dataclasses.replace(g, p0=0.0, join_s=0.0) for g in gens] + (batteries if share else [])
     trace, times, per, complete, given = _e4_pickup(units, steps, band_hz, settle_hz_per_s, window_ms, t_end, dt, f0,
                                                     steady_stop, floor, share, cache)
     if share and shortfall_mwh + given > ride_through_mwh:
@@ -2017,6 +2029,7 @@ def _ride_rows(ih) -> dict:
     if ih is None:
         return {}
     return {(int(r["period"]), int(r["hour"])): {"load": float(r["critical_load_mw"]),
+                                                 "shortfall_mw": float(r["shortfall_mw"]),
                                                  "shortfall_mwh": float(r["shortfall_mwh"]),
                                                  "ride_through_mwh": float(r["ride_through_mwh"])}
             for _, r in ih[ih["scenario"] == "ups_bridged"].iterrows()}
@@ -2118,6 +2131,9 @@ def _study_hour(c, hour_key):
                                  batteries=_ride_through(campus, req, units, urows), **ride)
             if not res.steps:
                 ev.append(_not_applicable(sk, "E4", EVENT_COLUMNS, NO_CRITICAL_LOAD, dp_mw=0.0))
+            elif not res.blocks:                          # no genset left to start
+                ev.append({**dict.fromkeys(EVENT_COLUMNS), **sk, "event": "E4", "block": 1, "blocks": len(res.steps),
+                           "dp_mw": res.steps[0], "pickup_complete": False, "ok": False, "binding": ""})
             paralleled = (f"takes every genset unit left as synchronised before the first block, {res.ready_s:g} s after "
                           "the grid is lost")
             for i, m in enumerate(res.blocks):

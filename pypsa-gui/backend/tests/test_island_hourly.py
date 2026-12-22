@@ -451,6 +451,15 @@ def test_the_shortfall_is_what_the_critical_load_asks_beyond_the_gensets_left_ov
     island["requirements"]["values"]["sustained_h"] = sustained_h
     _, hourly = island_hourly(_solved(cyclic=cyclic), island)
     assert _hrow(hourly, "ups_bridged")["shortfall_mwh"].tolist() == pytest.approx(lacks)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mw"].tolist() == pytest.approx([2.0, 0.0])
+
+
+def test_a_genset_that_is_half_available_is_counted_with_half():
+    """3 + 5 MW less the 10 out, which the solve's row counts whole: 2 MW more than the 8 and 6 MW are missing."""
+    n = _solved()
+    n.generators.loc[["g1", "g2"], "p_max_pu"] = 0.5
+    _, hourly = island_hourly(n, _sidecar())
+    assert _hrow(hourly, "ups_bridged")["shortfall_mw"].tolist() == pytest.approx([10.0, 8.0])
 
 
 def test_the_ride_through_energy_is_what_the_battery_can_deliver_from_the_hour_before():

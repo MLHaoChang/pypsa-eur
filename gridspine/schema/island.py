@@ -816,12 +816,13 @@ ISLAND_UNIT_HOURLY_COLUMNS = ("period", "hour", "unit_id", "soc_start_mwh", "onl
                               "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", *ISLAND_ENERGY_COLUMNS)
 #: One row per (period, hour, scenario): the steps ΔP⁺ and ΔP⁻ (MW, positive
 #: when there is a step that way), M (MW·s), ΣK (MW/Hz) and the critical load.
-#: ``shortfall_mwh`` is what the critical load asks beyond the gensets at N+k
-#: over ``sustained_h`` from this hour, ``ride_through_mwh`` what the
+#: ``shortfall_mw`` is what the critical load asks beyond the gensets at N+k,
+#: as available, in this hour, ``shortfall_mwh`` the same over ``sustained_h``
+#: from it, ``ride_through_mwh`` what the
 #: grid-forming ``ride_through_storage`` can deliver at e(t−1): the two sides
 #: of the solve's ride-through row, for the start from a dead bus. Empty in a
 #: table written before them, and where the solve's row does not apply.
-ISLAND_RIDE_COLUMNS = ("shortfall_mwh", "ride_through_mwh")
+ISLAND_RIDE_COLUMNS = ("shortfall_mw", "shortfall_mwh", "ride_through_mwh")
 ISLAND_HOURLY_COLUMNS = ("period", "hour", "scenario", "dp_up_mw", "dp_down_mw",
                          "inertia_mws", "k_mw_per_hz", "critical_load_mw", *ISLAND_RIDE_COLUMNS)
 ISLAND_UNIT_HOURLY_CSV = "island_unit_hourly.csv"

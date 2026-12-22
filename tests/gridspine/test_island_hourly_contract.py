@@ -48,6 +48,7 @@ def _hour_rows():
         "inertia_mws": [25.0, 25.0],
         "k_mw_per_hz": [5.0, 5.0],
         "critical_load_mw": [8.0, 8.0],
+        "shortfall_mw": [0.5, NAN],
         "shortfall_mwh": [2.0, NAN],
         "ride_through_mwh": [3.0, NAN],
     })
@@ -59,7 +60,7 @@ def test_the_column_sets_are_the_plans():
                                           "energy_out_mwh", "energy_in_mwh")
     assert ISLAND_HOURLY_COLUMNS == ("period", "hour", "scenario", "dp_up_mw", "dp_down_mw",
                                      "inertia_mws", "k_mw_per_hz", "critical_load_mw",
-                                     "shortfall_mwh", "ride_through_mwh")
+                                     "shortfall_mw", "shortfall_mwh", "ride_through_mwh")
     assert ISLAND_UNIT_HOURLY_CSV == "island_unit_hourly.csv"
     assert ISLAND_HOURLY_CSV == "island_hourly.csv"
 

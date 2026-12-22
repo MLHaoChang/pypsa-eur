@@ -101,8 +101,8 @@ def test_a_charged_battery_gives_what_the_gensets_lack_and_an_empty_one_does_not
     assert passes(start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=5.0))
     empty = start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=0.0)
     assert not empty.complete
-    assert empty.short == ("the gensets left carry 10 MW of the 11 MW of critical load, and the batteries' 0 MWh do not "
-                           "cover the 4 MWh missing over the ride-through time")
+    assert empty.short == ("the gensets left lack 4 MWh of the critical load over the ride-through time, and the batteries "
+                           "hold 0 MWh for it")
 
 
 def test_a_battery_good_for_one_hour_does_not_cover_four():
@@ -168,6 +168,40 @@ def test_an_unknown_energy_is_not_counted_on():
     assert not res.complete and res.short.endswith("the batteries' stored energy is not known")
 
 
+def test_a_genset_that_is_half_available_counts_with_half():
+    """The solve sees 5 of the 10 MW at this hour: 3 of the 8 MW are missing, which the nameplate does not show."""
+    kw = dict(shortfall_mw=3.0, shortfall_mwh=12.0)
+    assert start(8.0, **kw).short == "the gensets left carry 5 MW of the 8 MW of critical load"
+    assert start(8.0, [battery()], ride_through_mwh=0.0, **kw).short.startswith("the gensets left lack 12 MWh")
+    good = start(8.0, [battery()], ride_through_mwh=13.0, **kw)
+    assert passes(good) and good.leans == "rests on the battery B, with 7.0 MW to spare"
+
+
+def test_a_later_hour_of_the_ride_through_time_counts_as_well():
+    """The gensets carry this hour; what the next hours lack must be stored all the same."""
+    assert not start(8.0, shortfall_mw=0.0, shortfall_mwh=2.0, ride_through_mwh=1.0).complete
+    assert passes(start(8.0, shortfall_mw=0.0, shortfall_mwh=2.0, ride_through_mwh=2.0))
+
+
+def test_a_battery_empty_only_at_the_end_of_the_hour_still_counts_with_what_it_holds_at_the_start():
+    b = dataclasses.replace(battery(), e_out=0.0)
+    assert passes(start(11.0, [b], shortfall_mwh=1.0, ride_through_mwh=5.0))
+
+
+def test_with_no_genset_left_the_start_fails_and_the_study_goes_on(monkeypatch):
+    res = start(5.0, redundancy_n=1, ups=[("U", 1.0, 100.0)])
+    assert not res.complete and res.short == "no genset is left to start with G out" and not res.bridge[0].ok
+    assert start(0.0, redundancy_n=1).complete
+    # a period in which the only genset built is the one that fails: the file's check counts all periods together
+    monkeypatch.setattr(F, "_remove_units", lambda gens, k: ([], ["GEN1"]))
+    ih, iu = tables([5.0, 0.0])
+    st = F.campus_frequency_study(campus(), hourly(), [(2030, 0), (2030, 1)],
+                                  island_unit_hourly=iu, island_hourly=ih)
+    a, b = st.events[st.events["event"] == "E4"].to_dict("records")
+    assert F.failed(a["ok"]) and a["binding"].startswith(f"{F.NOT_CARRIED}: no genset is left") and a["blocks"] == 2
+    assert b["binding"] == F.NO_CRITICAL_LOAD
+
+
 def test_hours_that_share_blocks_keep_their_own_energy():
     cache = {}
     assert start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=5.0, cache=cache).complete
@@ -205,7 +239,7 @@ def campus(**req):
 
 def tables(load, shortfall=0.0, held=0.0):
     ih, iu = island_tables(online=(1.0, 1.0))
-    ih = ih[ih["scenario"] == "seamless"].assign(scenario="ups_bridged", critical_load_mw=load, shortfall_mwh=shortfall,
+    ih = ih[ih["scenario"] == "seamless"].assign(scenario="ups_bridged", critical_load_mw=load, shortfall_mw=0.0, shortfall_mwh=shortfall,
                                                  ride_through_mwh=held)
     return validate_island_hourly(ih[list(ISLAND_HOURLY_COLUMNS)]), iu
 
@@ -238,9 +272,9 @@ def test_the_studys_ride_through_battery_makes_up_for_the_gensets_with_the_energ
         st = F.campus_frequency_study(campus(), hourly(), [(2030, 0)], island_unit_hourly=iu, island_hourly=ih)
         return st.events[st.events["event"] == "E4"]
     assert e4(9.0)["pickup_complete"].all() and "rests on the battery BESS1" in e4(9.0).iloc[-1]["note"]
-    for rows, lacks in ((e4(1.0), "1 MWh do not cover the 4 MWh missing"), (e4(math.nan), "energy is not known")):
+    for rows, lacks in ((e4(1.0), "the batteries hold 1 MWh"), (e4(math.nan), "energy is not known")):
         assert not rows["pickup_complete"].any() and F.failed(rows.iloc[-1]["ok"])
-        assert f"{F.NOT_CARRIED}: the gensets left carry 10 MW of the 11 MW of critical load" in rows.iloc[-1]["binding"]
+        assert f"{F.NOT_CARRIED}: the gensets left" in rows.iloc[-1]["binding"]
         assert lacks in rows.iloc[-1]["binding"]
 
 

@@ -302,8 +302,8 @@ def test_n_plus_k_leaves_out_the_largest_genset_and_needs_one_left():
     res = F.e4_ups_bridged([small, large], [2.0], redundancy_n=1, dt=1e-3, t_end=30.0)
     assert res.dropped == ["L"] and res.ready_s == 35.0                  # the small one's 30 + 5 s
     assert F.e4_ups_bridged([small, large], [2.0], dt=1e-3, t_end=30.0).ready_s == 40.0   # 30 + 5 + 5
-    with pytest.raises(ContractError, match="N\\+k"):
-        F.e4_ups_bridged([large], [2.0], redundancy_n=1)
+    none = F.e4_ups_bridged([large], [2.0], redundancy_n=1)
+    assert not none.complete and none.blocks == [] and none.short == "no genset is left to start with L out"
 
 
 # ── E4 runs each block until its tail is steady, and once per fleet ────────
