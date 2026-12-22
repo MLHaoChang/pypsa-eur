@@ -927,10 +927,6 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   counterfactual_commodity_omitted: v => `The comparison omits the commodity line: ${v.replace(/_/g, ' ')}.`,
   counterfactual_keeps_contract: v => `The comparison keeps contract ${v}, which exists without the owner's assets.`,
   baseline_removed: v => `The site-today baseline removes ${assetLabel(v)}.`,
-  start_size_not_charged: v => {
-    const split = v.lastIndexOf(':')
-    return `${assetLabel(v.slice(0, split))}: ${v.slice(split + 1)} is already there and not charged; only the size added is bought. If the project buys it, type a start size of 0.`
-  },
   counterfactual_baseline_unserved: v => `The site-today baseline cannot serve ${assetLabel(v)}.`,
   counterfactual_baseline_shed_unknown: v => `Shed load in the site-today baseline is not established for ${assetLabel(v)}.`,
   counterfactual_shed_unpriced: v => `Shed load in the comparison is unpriced because no value of lost load is set${v.includes(':') ? ` (period ${v.slice(v.indexOf(':') + 1)})` : ''}.`,
@@ -1002,6 +998,9 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
   ['no_plant', 'counterfactual_no_plant'], ['existing_only', 'counterfactual_existing_only'],
 ])
 
+/** Flags with a value that `baseline_text.flag_text` words into the counterfactual notes. */
+const NOTE_FLAGS = ['start_size_not_charged']
+
 /** The flags the report's own sentences already state, so the list leaves them out:
  *  - the site-today basis, when the counterfactual sentence is the site-today one;
  *  - `counterfactual_no_plant` / `counterfactual_existing_only`, when the counterfactual
@@ -1017,6 +1016,7 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
     ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed'] : []),
+    ...(cf && cf.notes.length > 0 ? reportFlags(report, 'project').filter(f => NOTE_FLAGS.includes(f.split(':', 1)[0])) : []),
   ])
 }
 
