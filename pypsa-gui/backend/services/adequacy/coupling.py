@@ -672,8 +672,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         # See the module docstring, adjudication 2.
         verdict = ("met" if final is not None else "budget_exhausted"
                    if proof in (None, "undecided") else "unreachable")
-    if final is None and unsure is not None \
-            and verdict in ("budget_exhausted", "unreachable"):
+    if unsure is not None and verdict in ("budget_exhausted", "unreachable"):
         # A plan at or below the goal exists but more draws, not more
         # solves, would settle it: neither "unreachable" nor a spent budget.
         verdict = "not_confident"

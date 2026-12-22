@@ -445,9 +445,10 @@ def test_costs_that_differ_by_the_solvers_rounding_are_one_cost(extra, loosest_w
 
 def test_a_start_at_the_tightest_value_is_solved_once():
     """A11: the user's own margin is the ceiling, and it misses."""
-    world = World(NEVER)
-    res = search(world, start=50.0, tightest=50.0, after_start=lambda: 50.0)
+    world, asked = World(NEVER), []
+    res = search(world, start=50.0, tightest=50.0, after_start=lambda: asked.append(1) or 50.0)
     assert (res["status"], res["proof"], world.asked) == ("unreachable", "tightest_missed", [50.0])
+    assert not asked, "there is no next step to announce"
 
 
 def test_no_step_is_asked_for_after_an_infeasible_start():
@@ -476,6 +477,8 @@ def test_a_first_value_that_did_not_finish_does_not_hide_the_loosest_one():
 @pytest.mark.parametrize("kwargs, first", [
     ({"eps0": 500.0, "loosest": 200.0}, 200.0),
     ({"eps0": 0.0}, 0.01),
+    ({"eps0": None}, 0.01),
+    ({"eps0": 0.0, "tightest": -5.0}, 0.01),
     ({"eps0": 3.0, "tightest": -5.0}, 3.0),
     ({"eps0": 3.0, "tightest": 7.0}, 7.0),
     ({"start": 500.0, "eps0": 1.0, "loosest": 200.0}, 200.0),
@@ -527,3 +530,51 @@ def test_an_interval_that_touches_the_goal_is_not_decided():
 def test_a_search_with_no_known_side_has_no_bracket():
     res = search(Failing([(math.inf, 1.0)], low=0.0, high=1e9), eps0=100.0, max_solves=1)
     assert res["bracket"] is None and res["status"] == "budget_exhausted"
+
+
+def test_no_step_is_asked_for_after_a_start_that_met_the_goal_or_broke():
+    asked = []
+    met = search(World(STEP), start=50.0, loosest=50.0, after_start=lambda: asked.append(1) or 20.0)
+    assert met["status"] == "met" and not asked
+
+    def broken():
+        raise RuntimeError("the sampler broke")
+
+    world = World(STEP)
+    res = run_coupling_loop(world.solve_at, broken, target_lole_h=2.0, eps0=100.0, max_solves=8,
+                            start=100.0, after_start=lambda: asked.append(1) or 20.0)
+    assert res["status"] == "failed" and not asked
+
+
+def test_a_first_step_equal_to_the_start_is_not_solved_again():
+    world = World(STEP)
+    search(world, start=100.0, after_start=lambda: 100.0)
+    assert len(set(world.asked)) == len(world.asked), world.asked
+
+
+def test_one_plan_is_one_cost_however_far_apart_the_solver_puts_it():
+    """The same plan at 50 and 100, reported 1 % dearer at 100: 100 names it."""
+    world = World([(100.0, 1.0), (math.inf, 4.04)])
+    res = run_coupling_loop(
+        lambda eps: {**world.solve_at(eps), "cost_eur": 1000.0 + (10.0 if eps > 60.0 else 0.0)},
+        world.evaluate, target_lole_h=2.0, eps0=50.0, max_solves=8, loosest=100.0)
+    assert res["eps_star"] == 100.0
+
+
+@pytest.mark.parametrize("offered, stopped, calls", [(False, False, 1), (True, True, 1), (True, False, 2)])
+def test_an_unclear_solve_is_repeated_only_when_it_can_be(offered, stopped, calls):
+    import threading
+
+    stop, asked = threading.Event(), []
+
+    def solve(eps):
+        asked.append(eps)
+        if stopped:
+            stop.set()
+        return {"status": "warning", "condition": "infeasible_or_unbounded"}
+
+    if offered:
+        solve.without_presolve = solve
+    run_coupling_loop(solve, World(STEP).evaluate, target_lole_h=2.0, eps0=100.0, max_solves=calls,
+                      stop_event=stop)
+    assert asked == [100.0] * calls
