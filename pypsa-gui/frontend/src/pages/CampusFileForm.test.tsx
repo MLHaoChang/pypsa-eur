@@ -71,7 +71,9 @@ it.each([
   [{ value: 0.95, source: 'assumed' }, {}, 'The project now gives a power factor of 0.816 (9.9 Mvar at 14 MW). The study still uses 0.95 from this file. To use the new value, enter it above.'],
   [{ value: 1, source: 'user' }, { pf: -0.99, q_leading_mvar: 2 }, 'In the project this load supplies 2 Mvar (leading). This file can’t hold that, so the study counts no reactive power for it.'],
   [{ value: 0.95, source: 'assumed' }, { q_leading_mvar: 2 }, 'In the project this load supplies 2 Mvar (leading). This file can’t hold that, so the study uses a power factor of 0.95 for it.'],
-  [{ value: 0.9, source: 'datasheet' }, {}, null],
+  [{ value: 0.9, source: 'datasheet' }, {}, 'The project now gives a power factor of 0.816 (9.9 Mvar at 14 MW). The study still uses 0.9 from this file. To use the new value, enter it above.'],
+  [{ value: 0.9, source: 'measured' }, {}, null],
+  [{ value: 0.9, source: 'measured' }, { q_leading_mvar: 2 }, 'In the project this load supplies 2 Mvar (leading). This file can’t hold that, so the study uses a power factor of 0.9 for it.'],
 ])('says how a stated power factor was found, or that the project states another now: %j', (pf, over, want) => {
   const load = { kind: 'load', bus: 'MV', pypsa_name: 'cooling', p_mw: { value: 14, source: 'assumed' }, pf }
   const demand = { pf: 0.81649, p_mw: 14, q_mvar: 9.9, q_leading_mvar: 0, ...over }

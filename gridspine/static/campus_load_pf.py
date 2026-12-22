@@ -47,8 +47,9 @@ from gridspine.templates.grid_codes import band_for
 LOWER, UNITY = "lower", "unity"
 #: The checks a leading demand left out of the campus file could turn from pass to fail.
 LEADING_CHECKS = ("pcc_reactive", "pcc_q_band", "pcc_power_factor", "campus_voltage")
-#: A power factor with a document behind it in the campus file; the project's own demand does not replace it.
-DOCUMENTED = frozenset({"measured", "datasheet"})
+#: A power factor of this source stands on its own: the project's own demand does not vary it. Not yet ``datasheet``,
+#: which the app also writes by itself for an edited value.
+OWN = frozenset({"measured"})
 #: One row per campus load whose project states a reactive demand: the file's number and the project's now.
 DEMAND_TABLE = ("unit", "load", "pf", "source", "pf_project", "p_mw", "q_mvar", "pf_lowest", "q_leading_mvar")
 IT_LOWER_PF, ELECTROLYSIS_LOWER_PF, LOWER_PF = 0.95, 0.82, 0.90
@@ -84,10 +85,11 @@ def demand_table(spec, demands) -> pd.DataFrame:
 
 def withhold_leading(table, demands, columns=("status_as_is", "status_with_measures")) -> pd.DataFrame:
     """``table`` with a pass of ``LEADING_CHECKS`` turned into ``unknown`` in ``columns`` while a leading demand is
-    left out of the campus file, naming the loads and their Mvar in the detail. A fail stays a fail."""
+    left out of the campus file, naming the loads and their Mvar in the detail. A fail stays a fail. The power factor's
+    source does not matter: the file has no way to say "leading", so no number in it contradicts the demand."""
     if demands is None:
         return table
-    left = demands[(demands["q_leading_mvar"] > 0) & ~demands["source"].isin(DOCUMENTED)].drop_duplicates("load")
+    left = demands[demands["q_leading_mvar"] > 0].drop_duplicates("load")
     if left.empty:
         return table
     out = table.copy()
@@ -124,7 +126,7 @@ def with_load_pf(spec, case, active_front_ends=frozenset(), project_kinds=None, 
     lowest = {} if demands is None else dict(zip(demands["unit"].astype(str), demands["pf_lowest"].astype(float)))
     for uid, u in out["campus"]["units"].items():
         pf = u.get("pf")
-        if u.get("kind") != "load" or not isinstance(pf, dict) or pf.get("source") in DOCUMENTED:
+        if u.get("kind") != "load" or not isinstance(pf, dict) or pf.get("source") in OWN:
             continue
         value, basis = None, "default"
         now = (project_kinds or {}).get(str(uid))

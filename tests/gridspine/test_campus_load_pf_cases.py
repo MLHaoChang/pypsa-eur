@@ -262,8 +262,14 @@ def test_a_stated_load_takes_the_lowest_power_factor_of_its_own_hours_at_lower_o
     assert (row["pf"], row["pf_case"], row["basis"]) == (0.82, 0.58, "stated")
     assert with_load_pf(s, "unity", demands=demand()) == (s, [])
     assert with_load_pf(s, "lower", demands=demand(pf_lowest=0.82)) == (s, [])      # the Mvar follow the MW
-    doc = spec(pf=0.9, source="datasheet")
-    assert with_load_pf(doc, "lower", demands=demand()) == (doc, [])
+    (row,) = with_load_pf(spec(pf=0.9, source="datasheet"), "lower", demands=demand(0.9, "datasheet"))[1]
+    assert (row["pf_case"], row["basis"]) == (0.58, "stated")              # the app writes that mark by itself too
+    doc = spec(pf=0.9, source="measured")
+    assert with_load_pf(doc, "lower", demands=demand(0.9, "measured")) == (doc, [])
+    n = pd.DataFrame({"p_mw": [14.0], "q_mvar": [9.9], "pf": [0.82], "pf_lowest": [0.58], "q_leading_mvar": [0.0]},
+                     index=[doc["campus"]["units"]["DC_LOAD"]["pypsa_name"]])
+    (named,) = clp.demand_table(doc, n).to_dict("records")                 # but both values are in the result
+    assert (named["pf"], named["source"], named["pf_project"]) == (0.9, "measured", 0.82)
 
 
 def test_a_demand_changed_since_the_draft_is_tried_where_it_is_the_worse():
@@ -283,7 +289,9 @@ def test_a_pass_that_leaves_a_leading_demand_out_is_not_judged_and_a_fail_stays(
     assert list(out["status_with_measures"]) == ["unknown"] * 4 + ["pass"]
     said = "Not judged: a leading reactive demand is left out of the campus file: cooling (2 Mvar)."
     assert list(out["detail"]) == [f"worst GRID. {said}", f"x. {said}", said, f"y. {said}", "z"]
-    for same in (demand(), demand(source="datasheet", q_leading_mvar=2.0), None):
+    for source in ("datasheet", "measured", "assumed"):
+        pd.testing.assert_frame_equal(clp.withhold_leading(table, demand(source=source, q_leading_mvar=2.0)), out)
+    for same in (demand(), None):
         pd.testing.assert_frame_equal(clp.withhold_leading(table, same), table)
 
 

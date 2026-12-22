@@ -83,10 +83,10 @@ const SiteLoadKinds = createContext<Record<string, string>>({})
 /** What the project states of each load's reactive demand now, `{element name: demand}`. */
 const SiteLoadDemands = createContext<Record<string, SiteLoadDemand>>({})
 
-/** Where a load's stated power factor comes from, or that the project's own demand is another one now. A power factor
- *  with a document behind it stands on its own. */
+/** Where a load's stated power factor comes from, or that the project's own demand is another one now. A measured
+ *  power factor stands on its own, but no number in the file can say "leading". */
 function DemandNote({ pf, demand }: { pf: unknown; demand?: SiteLoadDemand }) {
-  if (!demand || !isTagged(pf) || pf.source === 'measured' || pf.source === 'datasheet') return null
+  if (!demand || !isTagged(pf)) return null
   const n = (v: number) => String(Number(v.toPrecision(3)))
   const inFile = Number(pf.value)
   const from = `${n(demand.q_mvar)} Mvar at ${n(demand.p_mw)} MW`
@@ -98,6 +98,7 @@ function DemandNote({ pf, demand }: { pf: unknown; demand?: SiteLoadDemand }) {
       </p>
     )
   }
+  if (pf.source === 'measured') return null
   if (Math.abs(inFile - demand.pf) < 5e-4) {
     return <p data-testid="load-demand-note">Power factor {n(demand.pf)}, from {from}.</p>
   }
