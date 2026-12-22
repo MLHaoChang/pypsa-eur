@@ -15,12 +15,13 @@ export function siteTakenText(rows: SiteAssumed[] | null | undefined): string {
 }
 
 /** Under a reliability figure: which side of a grid link was taken as the site because nothing in the network
- *  says so, and one button per side that settles it. The marks are the bus's ordinary critical field. */
-export function SiteAssumedNote({ rows }: { rows: SiteAssumed[] | null | undefined }) {
+ *  says so, and one button per side that settles it. The marks are the bus's ordinary critical field.
+ *  `marked`: a bus was marked since the study (`edited_cause`), so there is nothing left to choose. */
+export function SiteAssumedNote({ rows, marked }: { rows: SiteAssumed[] | null | undefined; marked: boolean }) {
   if (!rows?.length) return null
   return (
     <div className="flex flex-col gap-2" data-testid="site-assumed">
-      {rows.slice(0, MAX_SHOWN).map(row => <OneLink key={row.link} row={row} />)}
+      {rows.slice(0, MAX_SHOWN).map(row => <OneLink key={row.link} row={row} marked={marked} />)}
       {rows.length > MAX_SHOWN && (
         <p className="text-[11px] text-muted">and {rows.length - MAX_SHOWN} more links like these</p>
       )}
@@ -28,7 +29,7 @@ export function SiteAssumedNote({ rows }: { rows: SiteAssumed[] | null | undefin
   )
 }
 
-function OneLink({ row }: { row: SiteAssumed }) {
+function OneLink({ row, marked }: { row: SiteAssumed; marked: boolean }) {
   const qc = useQueryClient()
   const project = useUIStore(s => s.currentProject)
   const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
@@ -44,11 +45,11 @@ function OneLink({ row }: { row: SiteAssumed }) {
   const elsewhere = sides.filter(s => s.marks !== s.bus)
   return (
     <div className="rounded border border-border bg-panel px-3 py-2 text-[11px] text-text flex flex-col gap-1.5">
-      <p>{row.text} Which one is the site?</p>
+      <p>{row.text}{marked ? ' A bus is marked as critical now: run again to use it.' : ' Which one is the site?'}</p>
       {row.hub_study_differs && (
         <p className="text-warn">The hub study takes “{row.grid_bus}” as the site.</p>
       )}
-      <div className="flex flex-wrap gap-2">
+      {!marked && <><div className="flex flex-wrap gap-2">
         {sides.map(s => (
           <button key={s.bus} type="button" disabled={viewer || mark.isPending || mark.isSuccess}
             title={viewer ? readOnlyMessage('viewer') ?? undefined : undefined}
@@ -62,7 +63,7 @@ function OneLink({ row }: { row: SiteAssumed }) {
         This marks the bus as critical.
         {elsewhere.map(s => ` For “${s.bus}” it marks “${s.marks}”, the bus with the largest load on that side.`)}
         {' '}The hub study then also keeps the load on it supplied when the grid is lost. You can change the mark on the bus.
-      </p>
+      </p></>}
       {mark.isError && <p role="alert" className="text-danger">{blockerMessage(mark.error)}</p>}
     </div>
   )

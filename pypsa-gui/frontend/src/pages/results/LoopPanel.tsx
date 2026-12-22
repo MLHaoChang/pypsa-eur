@@ -564,7 +564,7 @@ export function LoopPanel() {
                     : notHeldWord(payload)}
                 </span>
               </div>
-              <SiteAssumedNote rows={payload.site_assumed} />
+              <SiteAssumedNote rows={payload.site_assumed} marked={!!payload.edited_cause} />
               {payload.status === 'not_confident' && (
                 <p className="text-[10px] text-warn" data-testid="loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}

@@ -21,10 +21,10 @@ const ROW: SiteAssumed = {
     + '“grid” to “hub”. If that is wrong, the figure is wrong too.',
 }
 
-function show(rows: SiteAssumed[] | undefined) {
+function show(rows: SiteAssumed[] | undefined, marked = false) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const invalidated = vi.spyOn(qc, 'invalidateQueries')
-  render(<QueryClientProvider client={qc}><SiteAssumedNote rows={rows} /></QueryClientProvider>)
+  render(<QueryClientProvider client={qc}><SiteAssumedNote rows={rows} marked={marked} /></QueryClientProvider>)
   return invalidated
 }
 
@@ -78,6 +78,12 @@ describe('SiteAssumedNote', () => {
     await userEvent.click(button('hub'))
     expect((await screen.findByRole('alert')).textContent).toContain('no room')
     expect(button('hub')).toHaveProperty('disabled', false)
+  })
+
+  it('offers no second mark once a bus is marked', () => {
+    show([ROW], true)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByText(`${ROW.text} A bus is marked as critical now: run again to use it.`)).toBeTruthy()
   })
 
   it('a viewer cannot click', () => {

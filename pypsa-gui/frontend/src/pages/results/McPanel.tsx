@@ -706,7 +706,7 @@ export function McPanel() {
               )}
             </div>
           )}
-          <SiteAssumedNote rows={m?.site_assumed} />
+          <SiteAssumedNote rows={m?.site_assumed} marked={!!payload?.edited_cause} />
 
           <div className="flex flex-col gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
