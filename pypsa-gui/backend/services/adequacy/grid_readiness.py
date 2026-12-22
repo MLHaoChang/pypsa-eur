@@ -2519,7 +2519,8 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         verdict, value = "pass", "enough"
         note = f"The fuel tank is large enough, when full, for the critical load's peak for {hours:g} h"
     elif not found:
-        reasons = list(dict.fromkeys(study_rules.refusal_words(v["reason"]) for v in variants if v.get("reason")))
+        reasons = list(dict.fromkeys(study_rules.refusal_words(v.get("reason") or study_rules.no_reason_words(v))
+                                     for v in variants))
         if variants and all((v.get("facts") or {}).get("skipped") for v in variants):
             # The ride-through line above gives the whole reason (UX (60) on #3078).
             note = ("Not checked: the island study applied no island limit. The \u201cIsland ride-through\u201d "

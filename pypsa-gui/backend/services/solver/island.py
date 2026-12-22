@@ -688,6 +688,13 @@ def _infeasible(variant) -> bool:
     return status in INFEASIBLE or (status != "ok" and str(variant.get("condition")) in INFEASIBLE)
 
 
+def no_reason_words(variant) -> str:
+    """What a variant that recorded no reason says about the fuel: an infeasible one never records any."""
+    if _infeasible(variant):
+        return "the island study found no plan that meets the island limits, so it says nothing about the fuel."
+    return "the study recorded no reason. Run the study again."
+
+
 def not_checked_reason(variant) -> str | None:
     """THE rule for whether a solved island variant checked the site (owner finding "False passes", GK A M1):
     None when it did, else why not, in words that name the units. Checked needs all of: status ``ok``,

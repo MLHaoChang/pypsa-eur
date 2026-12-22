@@ -516,6 +516,24 @@ def test_a_failed_case_gives_its_reason_else_how_it_ended(tmp_path, extra, words
     )
 
 
+def test_an_infeasible_study_does_not_read_as_no_study(tmp_path):
+    """The tank may grow to 100 MWh and 300 are needed: the study ran, and found no plan."""
+    n, config = _fuelled(
+        {"e_nom_extendable": True, "e_nom_max": 100.0, "capital_cost": 1.0}
+    )
+    variant = I.island_study(n, config)["variants"]["seamless"]
+    assert variant["condition"] in I.INFEASIBLE and not variant.get("reason")
+    ride, fuel = _card(tmp_path, variant)
+    assert (ride["verdict"], fuel["verdict"]) == ("fail", "unknown")
+    assert fuel["note"] == (
+        "Not checked: the island study found no plan that meets the island limits, so it says nothing about "
+        "the fuel."
+    )
+    (tmp_path / "refused").mkdir()
+    _, fuel = _card(tmp_path / "refused", {"status": "refused"})
+    assert "recorded no reason" in fuel["note"]
+
+
 def test_checked_facts_without_a_fuel_record_are_no_fuel_pass(tmp_path):
     ride, fuel = _card(tmp_path, _with(fuel=None))
     assert (ride["verdict"], fuel["verdict"]) == ("pass", "unknown")
