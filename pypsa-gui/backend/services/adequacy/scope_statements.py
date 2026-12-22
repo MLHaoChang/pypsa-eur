@@ -203,13 +203,19 @@ def _feeders(left_out: list[dict]) -> list[dict]:
     feed = (
         "it feeds" if len(left_out) == len(left_out[0]["feeders"]) == 1 else "they feed"
     )
-    # Hours that are a limit, or not known, may be none.
-    real = (
-        "The real shortfall is higher. The energy hub study counts them."
-        if all(e["known"] == "exact" for e in left_out)
-        else "The real shortfall can be higher. The energy hub study's verdict takes "
-        "them into account."
+    # Hours that are a limit, or not known, may be none; exact ones never are.
+    known = {e["known"] for e in left_out}
+    is_ = "is" if "exact" in known else "can be"
+    study = (
+        "does not certify the goal while they are not known"
+        if known == {"no"}
+        else "does not certify the goal while some of these hours are not known"
+        if "no" in known
+        else "counts them"
+        if known == {"exact"}
+        else "takes them into account in its verdict"
     )
+    real = f"The real shortfall {is_} higher. The energy hub study {study}."
     return [
         _statement(
             "feeder_not_counted",
