@@ -1,0 +1,83 @@
+== services/adequacy/rbd
+18 mutants on 67 changed lines of pypsa-gui/backend/services/adequacy/rbd.py
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:1032  if errors: → if not errors:
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:1032  if errors: → if False:
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:789  raise NoDiagram('critical_bus', f'template RBD needs exactly one bus tagged eh_critical, found {', '.join(sorted(critical)) or 'none'}', sorted(critical)) → pass
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:826  raise NoDiagram('feeder', f'no rated branch feeds the critical bus {crit}', [crit]) → pass
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:831  raise NoDiagram('source_buses', f'template RBD supports one source bus feeding the critical bus, found {', '.join(sorted(sources))}', sorted(sources)) → pass
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:975  raise NoDiagram('supply', f'nothing supplies the source bus {src}', [src]) → pass
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:1033  raise PeriodDiagramError(errors, out) → pass
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:1035  raise NoCriticalLoad('the critical bus carries no load in any period', out) → pass
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:1052  if not models and (not any(periods.values())): → if not (not models and (not any(periods.values()))):
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:1052  if not models and (not any(periods.values())): → if False:
+SURVIVED  pypsa-gui/backend/services/adequacy/rbd.py:1052  not models and (not any(periods.values())) → not models or not any(periods.values())
+SURVIVED  pypsa-gui/backend/services/adequacy/rbd.py:1052  not models and (not any(periods.values())) → not any(periods.values())
+SURVIVED  pypsa-gui/backend/services/adequacy/rbd.py:1052  not models and (not any(periods.values())) → not models
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:1053  raise → pass
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:1054  m is not None → m is None
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:792  ', '.join(sorted(critical)) or 'none' → ', '.join(sorted(critical)) and 'none'
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:792  ', '.join(sorted(critical)) or 'none' → 'none'
+KILLED    pypsa-gui/backend/services/adequacy/rbd.py:792  ', '.join(sorted(critical)) or 'none' → ', '.join(sorted(critical))
+
+killed 15, survived 3, timeout/error 0
+Survivors:
+pypsa-gui/backend/services/adequacy/rbd.py:1052  not models and (not any(periods.values())) → not models or not any(periods.values())
+pypsa-gui/backend/services/adequacy/rbd.py:1052  not models and (not any(periods.values())) → not any(periods.values())
+pypsa-gui/backend/services/adequacy/rbd.py:1052  not models and (not any(periods.values())) → not models
+== services/adequacy/common_cause
+10 mutants on 37 changed lines of pypsa-gui/backend/services/adequacy/common_cause.py
+KILLED    pypsa-gui/backend/services/adequacy/common_cause.py:264  k not in comps → k in comps
+KILLED    pypsa-gui/backend/services/adequacy/common_cause.py:278  len(g.members) < 2 → len(g.members) <= 2
+KILLED    pypsa-gui/backend/services/adequacy/common_cause.py:278  len(g.members) < 2 → len(g.members) >= 2
+KILLED    pypsa-gui/backend/services/adequacy/common_cause.py:282  2 <= len(h.members) < len(g.members) → 2 < len(h.members) < len(g.members)
+KILLED    pypsa-gui/backend/services/adequacy/common_cause.py:282  2 <= len(h.members) < len(g.members) → 2 > len(h.members) < len(g.members)
+KILLED    pypsa-gui/backend/services/adequacy/common_cause.py:282  2 <= len(h.members) < len(g.members) → 2 <= len(h.members) <= len(g.members)
+KILLED    pypsa-gui/backend/services/adequacy/common_cause.py:282  2 <= len(h.members) < len(g.members) → 2 <= len(h.members) >= len(g.members)
+KILLED    pypsa-gui/backend/services/adequacy/common_cause.py:277  len(g.members) >= 2 → len(g.members) > 2
+KILLED    pypsa-gui/backend/services/adequacy/common_cause.py:277  len(g.members) >= 2 → len(g.members) < 2
+KILLED    pypsa-gui/backend/services/adequacy/common_cause.py:275  m in here → m not in here
+
+killed 10, survived 0, timeout/error 0
+== services/adequacy/fmea_sweep_runner
+54 mutants on 217 changed lines of pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:304  if groups or windows: → if not (groups or windows):
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:321  if staged and windows: → if not (staged and windows):
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:391  if windows: → if not windows:
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:424  if view is None: → if not view is None:
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:424  if view is None: → if False:
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:480  if 'period' not in payload: → if not 'period' not in payload:
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:480  if 'period' not in payload: → if False:
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:483  if sum((r['availability'] is not None for r in payload['periods'])) == 1: → if not sum((r['availability'] is not None for r in payload['periods'])) == 1:
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:483  if sum((r['availability'] is not None for r in payload['periods'])) == 1: → if False:
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:485  if not payload['common_cause_counted']: → if not not payload['common_cause_counted']:
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:485  if not payload['common_cause_counted']: → if False:
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:526  if (groups := view.get('common_cause_not_applied')): → if not (groups := view.get('common_cause_not_applied')):
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:533  if (idle := (view.get('maintenance') or {}).get('not_applied')): → if not (idle := (view.get('maintenance') or {}).get('not_applied')):
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:598  if words: → if not words:
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:304  groups or windows → groups and windows
+KILLED    pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py:304  groups or windows → windows
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/685877740238/scratchpad/mut/scripts/coord/mutants.py", line 449, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/tmp/claude-0/s/685877740238/scratchpad/mut/scripts/coord/mutants.py", line 411, in main
+    status, first = run_target(
+                    ^^^^^^^^^^^
+  File "/tmp/claude-0/s/685877740238/scratchpad/mut/scripts/coord/mutants.py", line 332, in run_target
+    out, _ = proc.communicate(timeout=timeout)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2115, in _communicate
+    ready = selector.select(timeout)
+            ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/selectors.py", line 415, in select
+    fd_event_list = self._selector.poll(timeout)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/685877740238/scratchpad/mut/scripts/coord/mutants.py", line 401, in <lambda>
+    s: signal.signal(s, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/685877740238/scratchpad/mut/scripts/coord/mutants.py", line 401, in <genexpr>
+    s: signal.signal(s, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+KeyboardInterrupt
