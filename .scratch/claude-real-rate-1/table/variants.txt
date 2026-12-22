@@ -1,0 +1,90 @@
+
+## eh_ammonia_staged [2026, 2027, 2027, 18] cells [('bess_new_2027', 25.0, 25.0, 0)]
+  op keys ['revenue', 'costs', 'ebitda', 'capex', 'replacement', 'terminal', 'stage_capex']
+  as_is           post    40.95 ->    40.12 (-0.83)   pre    61.56 ->    61.22 (-0.35)
+  cells           post    40.95 ->    40.12 (-0.83)   pre    61.56 ->    61.22 (-0.35)
+  tv              post    42.63 ->    42.11 (-0.52)   pre    63.79 ->    63.85 (+0.06)
+  cells_tv        post    42.63 ->    42.11 (-0.52)   pre    63.79 ->    63.85 (+0.06)
+  cells_tv_noage  post    42.70 ->    42.21 (-0.49)   pre    63.87 ->    63.98 (+0.11)
+      pv revenue                    6.22 ->     8.44 (+2.22)
+      pv costs                     72.99 ->    72.35 (-0.64)
+      pv ebitda                   -54.80 ->   -49.63 (+5.17)
+      pv capex                      1.45 ->     2.12 (+0.67)
+      pv terminal                  11.97 ->    14.28 (+2.31)
+      pv stage_capex               42.76 ->    47.60 (+4.84)
+      pv terminal 11.97 -> 14.28 real 14.2 -> 16.91
+
+## eh_concentrator_staged [2026, 2027, 2027, 18] cells [('bess_new_2027', 10.0, 25.0, 784901), ('bess_new_2030', 11.0, 25.0, 13657493)]
+  op keys ['revenue', 'costs', 'ebitda', 'capex', 'replacement', 'terminal', 'stage_capex']
+  as_is           post    41.53 ->    38.80 (-2.72)   pre    63.43 ->    61.32 (-2.11)
+  cells           post    44.85 ->    43.77 (-1.08)   pre    67.54 ->    67.46 (-0.08)
+  tv              post    44.11 ->    41.76 (-2.35)   pre    66.86 ->    65.23 (-1.62)
+  cells_tv        post    47.61 ->    47.02 (-0.59)   pre    71.20 ->    71.76 (+0.57)
+  cells_tv_noage  post    50.39 ->    49.94 (-0.45)   pre    74.90 ->    75.65 (+0.75)
+      pv revenue                10931.20 -> 10833.84 (-97.37)
+      pv costs                  11048.25 -> 10942.08 (-106.17)
+      pv ebitda                  -101.35 ->   -88.00 (+13.35)
+      pv capex                     19.30 ->    20.31 (+1.01)
+      pv replacement                5.63 ->     9.49 (+3.86)
+      pv terminal                  15.69 ->    20.25 (+4.55)
+      pv stage_capex               32.55 ->    43.15 (+10.60)
+      pv terminal 15.69 -> 20.25 real 19.12 -> 24.16
+
+## eh_datacenter_staged [2026, 2027, 2027, 18] cells [('bess_smoothing_new', 25.0, 25.0, 0), ('bess_new_2027', 25.0, 25.0, 0), ('bess_new_2030', 12.0, 25.0, 541674), ('bess_new_2035', 12.0, 25.0, 270837)]
+  op keys ['revenue', 'costs', 'ebitda', 'capex', 'replacement', 'terminal', 'stage_capex']
+  as_is           post    -6.54 ->    -6.55 (-0.01)   pre    -7.49 ->    -7.50 (-0.02)
+  cells           post    -6.36 ->    -6.36 (-0.00)   pre    -7.27 ->    -7.26 (+0.00)
+  tv              post    -6.20 ->    -6.22 (-0.02)   pre    -7.03 ->    -7.05 (-0.02)
+  cells_tv        post    -6.01 ->    -6.01 (+0.00)   pre    -6.80 ->    -6.79 (+0.00)
+  cells_tv_noage  post    -6.00 ->    -6.00 (+0.00)   pre    -6.78 ->    -6.78 (+0.01)
+      pv revenue                    0.28 ->     0.33 (+0.05)
+      pv costs                    369.39 ->   369.38 (-0.02)
+      pv ebitda                  -366.08 ->  -365.97 (+0.11)
+      pv replacement                0.28 ->     0.34 (+0.06)
+      pv terminal                   3.04 ->     3.07 (+0.04)
+      pv stage_capex                7.26 ->     7.33 (+0.07)
+      pv terminal 3.04 -> 3.07 real 3.49 -> 3.52
+
+## eh_h2_hub [2029, 2030, 2030, 15] cells [('bess_new', 10.0, 25.0, 2437866)]
+  op keys ['revenue', 'costs', 'ebitda', 'capex', 'replacement', 'terminal', 'stage_capex']
+  as_is           post    -1.84 ->    -3.41 (-1.57)   pre     7.82 ->     6.49 (-1.34)
+  cells           post    -1.84 ->    -2.28 (-0.44)   pre     7.82 ->     7.88 (+0.06)
+  tv              post     1.40 ->    -0.08 (-1.48)   pre    12.11 ->    10.89 (-1.22)
+  cells_tv        post     1.40 ->     1.09 (-0.30)   pre    12.11 ->    12.36 (+0.25)
+  cells_tv_noage  post     1.48 ->     1.22 (-0.26)   pre    12.22 ->    12.52 (+0.30)
+      pv revenue                    8.38 ->    13.34 (+4.96)
+      pv costs                     37.19 ->    36.91 (-0.27)
+      pv ebitda                    -8.00 ->    -1.44 (+6.56)
+      pv capex                     73.43 ->    79.56 (+6.14)
+      pv replacement                4.46 ->     6.22 (+1.76)
+      pv terminal                  20.81 ->    22.13 (+1.32)
+      pv terminal 20.81 -> 22.13 real 25.09 -> 26.53
+
+## eh_h2_hub_staged [2026, 2027, 2027, 18] cells [('bess_new_2027', 25.0, 25.0, 0)]
+  op keys ['revenue', 'costs', 'ebitda', 'capex', 'replacement', 'terminal', 'stage_capex']
+  as_is           post    -7.28 ->    -9.96 (-2.68)   pre    -2.65 ->     0.31 (+2.95)
+  cells           post    -7.28 ->    -9.96 (-2.68)   pre    -2.65 ->     0.31 (+2.95)
+  tv              post    -4.71 ->    -5.29 (-0.59)   pre     0.76 ->     6.50 (+5.73)
+  cells_tv        post    -4.71 ->    -5.29 (-0.59)   pre     0.76 ->     6.50 (+5.73)
+  cells_tv_noage  post    -5.17 ->    -5.18 (-0.01)   pre     0.15 ->     6.65 (+6.50)
+      pv revenue                   37.48 ->     9.55 (-27.93)
+      pv costs                    112.16 ->    48.46 (-63.71)
+      pv ebitda                   -54.54 ->    -5.52 (+49.03)
+      pv terminal                  20.14 ->    33.39 (+13.25)
+      pv stage_capex               52.81 ->    98.88 (+46.07)
+      pv terminal 20.14 -> 33.39 real 23.55 -> 39.58
+
+## eh_ipp_hybrid [2028, 2030, 2030, 25] cells [('bess', 7.0, 25.0, 17769956)]
+  op keys ['revenue', 'costs', 'ebitda', 'capex', 'replacement', 'terminal', 'stage_capex']
+  as_is           post    12.89 ->     8.81 (-4.08)   pre    36.18 ->    32.23 (-3.95)
+  cells           post    29.33 ->    28.19 (-1.14)   pre    56.35 ->    55.95 (-0.40)
+  tv              post    14.98 ->    10.97 (-4.01)   pre    38.95 ->    35.09 (-3.86)
+  cells_tv        post    31.40 ->    30.28 (-1.12)   pre    59.09 ->    58.72 (-0.37)
+  cells_tv_noage  post    36.72 ->    35.91 (-0.81)   pre    66.14 ->    66.18 (+0.04)
+      pv revenue                  208.00 ->   220.58 (+12.58)
+      pv costs                     30.09 ->    31.95 (+1.86)
+      pv ebitda                   188.87 ->   199.41 (+10.54)
+      pv capex                    123.32 ->   132.03 (+8.72)
+      pv replacement               29.37 ->    35.15 (+5.77)
+      pv terminal                  10.96 ->    10.77 (-0.19)
+      pv terminal 10.96 -> 10.77 real 13.72 -> 13.63

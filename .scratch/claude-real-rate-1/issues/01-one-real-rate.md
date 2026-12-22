@@ -291,3 +291,23 @@ Tests beyond 2: round trip of a template, of a "nominal" project and of one with
 
 - Issue 24 (session_01G7qCuknoW1ccGz6VELiHve, `claude/one-connection-checks`, no PR yet) adds the field `physical_connection` to GRID_IMPORT and GRID_EXPORT in `eh_ipp.py`, no price or rate. Whoever lands second keeps both.
 - Second pass: the brief names (16), session_01G7qCumiRrvodJQyEsPM9MB, who has been told. session_01G7qCujY1EzBBQPj3X8o9ft wrote that it is (17), replaces (12) and will review PR B. Ask the coordinator which one reviews A.
+
+## Why the finance step's NPV falls (22 December, fourth session; replaces the guess under the table)
+
+The two steps agree on the savings: for the hydrogen hub both see EUR 0.516 m a year more. At equal assumptions the finance step also finds the new sizes better before tax, by EUR 0.30 m. It then counts three things the sizing does not count, or counts differently. `table/bridge_h2_hub.py` rebuilds both hub NPVs before tax by hand (7.823 and 6.486, equal to the report); `table/variants.py` recalculates each template's own case with one difference switched off at a time (`table/variants.txt`). Change of the NPV, after minus before, EUR m:
+
+| Template | NPV change after tax | sizing's view, before tax | battery cells wear out early | end value | solar ageing | tax |
+|---|---|---|---|---|---|---|
+| hydrogen hub | -1.57 | +0.30 | -1.40 | -0.19 | -0.05 | -0.23 |
+| hydrogen staged | -2.68 | +6.50 | +0.00 | -2.78 | -0.77 | -5.64 |
+| ammonia staged | -0.83 | +0.11 | +0.00 | -0.41 | -0.05 | -0.48 |
+| concentrator staged | -2.72 | +0.75 | -2.03 | -0.65 | -0.18 | -0.61 |
+| hybrid plant | -4.08 | +0.04 | -3.55 | -0.03 | -0.41 | -0.13 |
+| data centre staged | -0.01 | +0.01 | -0.02 | -0.00 | -0.00 | +0.00 |
+
+- Battery cells: the sizing gives them 25 years, the finance step the 7 to 12 years its wear count finds, and buys them again. Issue 05. A fault, older than this PR.
+- End value: nominal rate on a cost in base-year money (issue 02). It credits too little for what is left of the added investment. A fault, already filed.
+- Tax: the sizing's 7 % is before tax, the finance step's after tax (issue 06). No error, but nothing says so.
+- Solar ageing 0.5 % a year is in the finance step only; small.
+
+"Sizing's view" is the finance step's own cash with the first three aligned, before tax. It is not the "extra cost" column of the table: that one is the sizing's objective.
