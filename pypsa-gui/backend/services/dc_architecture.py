@@ -870,7 +870,9 @@ def _peak(n, island, facility, critical, unset, peak_check) -> dict[str, Any]:
             "note": f"the peak check could not be read ({exc})",
             "rows": [],
         }
-    waiting = sorted({l for r in rows if r["headroom_mw"] is None for l in r["unsized"]})
+    waiting = sorted(
+        {l for r in rows if r["headroom_mw"] is None for l in r["unsized"]}
+    )
     heads = [r["headroom_mw"] for r in rows if r.get("headroom_mw") is not None]
     note = None
     if not heads:

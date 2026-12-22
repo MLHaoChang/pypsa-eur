@@ -184,7 +184,9 @@ def poc_inputs(project_dir, n) -> dict:
         poc["sk_mva"] = G.poc_sk_mva(n)
         poc["vn_kv"] = G.poc_vn_kv(n)
         size = total_connection_mw(n, import_links(n))
-        if size is not None:  # the scorecard's TDD rule (grid_readiness _Inputs.connection_mw)
+        if (
+            size is not None
+        ):  # the scorecard's TDD rule (grid_readiness _Inputs.connection_mw)
             poc["i_l_mva"] = size
             poc["i_l_source"] = IL_IMPORT_PROXY
     poc["xr"] = poc_xr(project_dir)
