@@ -848,7 +848,7 @@ def test_a_case_without_a_solution_keeps_the_switches_from_passing(rated, status
     assert (
         "No load-flow solution in 1 case: period 2030 hour 0 N-1:TA." in row["detail"]
     )
-    assert row["detail"].startswith("worst “BC” (") == (status == "fail")
+    assert row["detail"].startswith("worst “BC” (")
 
 
 def test_an_overloaded_switch_fails_beside_one_that_is_not_judged():
