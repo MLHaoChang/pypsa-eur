@@ -44,7 +44,8 @@ import { CREATE_LABEL } from './newProjectVocabulary'
 
 export interface NewProjectWizardProps {
   existingProjects: ProjectInfo[]
-  onConfirm: (name: string) => void  // legacy "create blank" handler
+  // "Create blank". `overwrite` is true only when the overwrite warning was shown.
+  onConfirm: (name: string, overwrite: boolean) => void
   onClose: () => void
   isPending: boolean
   // Which tab to land on. The projects home surfaces the four tabs as four
@@ -184,8 +185,9 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
 
   const trimmed = name.trim()
   const existing = existingProjects.find(p => p.name === trimmed)
-  const willOverwrite = existing !== undefined && existing.bus_count > 0
-  const commit = () => { if (trimmed) onConfirm(trimmed) }
+  // Whatever its bus count: an empty project can still hold a chat history.
+  const willOverwrite = existing !== undefined
+  const commit = () => { if (trimmed) onConfirm(trimmed, willOverwrite) }
   // P30 (B6): the backend's own projects root (local mode). Hosted mode
   // (404 → null) and a failed read show no line rather than a wrong path.
   // The folder itself is never named (gate B6-1): the backend's allocator
@@ -250,7 +252,7 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
             A project named <strong>{trimmed}</strong> already exists with {existing.bus_count} buses.
-            Creating a new project here will <strong>overwrite it</strong>.
+            Creating a new project here will <strong>overwrite it</strong>, including its chat history.
           </span>
         </div>
       )}
@@ -584,7 +586,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
   const loadStage = useRef<'before' | 'loading' | 'loaded'>('before')
 
   const cloneMut = useMutation({
-    mutationFn: async ({ src, dest }: { src: string; dest: string }) => {
+    mutationFn: async ({ src, dest, overwrite }: { src: string; dest: string; overwrite: boolean }) => {
       // Load source into memory then save under destination. Two-step is
       // simpler than a backend clone endpoint and uses existing primitives.
       // After load(src) the backend is bound to `src`; save(dest, rebind=true)
@@ -592,6 +594,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       // to `dest` so the post-clone setCurrentProject(dest) below stays in sync
       // — otherwise saving the clone would 409 against the stale `src` binding.
       // expect is omitted: this is a deliberate save-under-a-new-name.
+      // force only after the overwrite warning: it also replaces the chat there.
       // Duplicating the open project: its unsaved edits belong in the copy, and
       // load(src) would drop them from memory, so save them first. In a
       // read-only tab they are someone else's: load(src) saves those itself,
@@ -618,7 +621,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       loadStage.current = 'loading'
       await projectsApi.load(src)
       loadStage.current = 'loaded'
-      const res = await projectsApi.save(dest, false, true, undefined, true)
+      const res = await projectsApi.save(dest, overwrite, true, undefined, true)
       return res
     },
     onSuccess: (res) => {
@@ -669,10 +672,10 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
 
   const trimmed = newName.trim()
   // Overwrite detection. Mirrors BlankTab's `willOverwrite` logic so users
-  // see the same yellow banner pattern across tabs. `bus_count > 0` filters
-  // out empty projects (which are safe to overwrite without warning).
+  // see the same yellow banner pattern across tabs. Empty projects count
+  // too: they can hold a chat history.
   const destExisting = freshList.find(p => p.name === trimmed)
-  const willOverwrite = destExisting !== undefined && destExisting.bus_count > 0
+  const willOverwrite = destExisting !== undefined
   // Will the load step lose unsaved edits to the current project? Only when
   // there's an active project AND it's different from both src/dest AND there
   // are unsaved edits or results. If src === currentProject, the clone saves them
@@ -728,7 +731,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
 
       {/* Warnings (yellow). Two cases worth flagging up-front so the user
           doesn't lose work:
-            1. Destination overwrites an existing non-empty project.
+            1. Destination overwrites an existing project.
             2. The current project has unsaved edits that the load step will
                discard (load replaces in-memory state).
           Both surface as the same banner style as BlankTab.willOverwrite. */}
@@ -737,7 +740,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
             A project named <strong>{trimmed}</strong> already exists with {destExisting!.bus_count} buses.
-            Cloning will <strong>overwrite it</strong>.
+            Cloning will <strong>overwrite it</strong>, including its chat history.
           </span>
         </div>
       )}
@@ -760,7 +763,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
           Cancel
         </button>
         <button
-          onClick={() => sourceId && canClone && cloneMut.mutate({ src: sourceId, dest: trimmed })}
+          onClick={() => sourceId && canClone && cloneMut.mutate({ src: sourceId, dest: trimmed, overwrite: willOverwrite })}
           disabled={!canClone || cloneMut.isPending}
           className={`px-4 py-1.5 rounded text-xs font-semibold transition-colors disabled:opacity-40 ${
             willOverwrite || willDropDirty
@@ -773,7 +776,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
             : willOverwrite
             ? 'Overwrite & Clone'
             : willDropDirty
-            ? 'Discard edits & Clone'
+            ? 'Discard changes & clone'
             : willSaveSource
             ? 'Save & clone'
             : 'Duplicate project'}
