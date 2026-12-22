@@ -1,4 +1,4 @@
-# affected-tests 2026-12-22 14:13:39 163 files, 3 jobs
-tests/test_bundle_campus.py  PASS  6p 0f  11s
-tests/test_bus_flag_truthy.py  PASS  118p 0f  21s
-tests/test_assistant_route_parity.py  PASS  48p 0f  40s
+# affected-tests 2026-12-22 14:16:50 164 files, 3 jobs
+tests/test_bundle_campus.py  PASS  6p 0f  12s
+tests/test_bus_flag_truthy.py  PASS  118p 0f  23s
+tests/test_assistant_route_parity.py  PASS  48p 0f  37s

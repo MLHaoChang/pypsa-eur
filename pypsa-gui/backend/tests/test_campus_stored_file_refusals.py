@@ -194,6 +194,36 @@ def test_the_other_readers_of_a_stored_file_do_not_fail(hub, text):
     assert tracker.UNREADABLE in str(exc.value.__dict__)
 
 
+@pytest.mark.parametrize("text", UNREADABLE.values(), ids=UNREADABLE)
+def test_an_upload_is_refused_when_the_stored_campus_cannot_be_read(client, hub, text):
+    _row, d = hub
+    (d / ce.CAMPUS_FILE).write_text(text)
+    for path, name, content, data, kind in [
+        (
+            "background-harmonics",
+            "m.csv",
+            "order,u_h_pct_p95\n5,1.0\n",
+            {"source": "survey", "measured_on": "2026-01-01"},
+            "campus_background_no_campus",
+        ),
+        (
+            "contingency-list",
+            "tso.csv",
+            "contingency_id,element\nC1,L1\n",
+            {},
+            "campus_contingency_list_no_campus",
+        ),
+    ]:
+        r = client.put(
+            f"/api/campus-electrical/Hub/{path}",
+            files={"file": (name, content)},
+            data=data,
+        )
+        assert r.status_code == 422, path
+        assert r.json()["detail"]["error_kind"] == kind
+        assert len(r.text) < 1000
+
+
 def nested():
     """A list of lists of lists."""
     v = ["0123456789"] * 10
