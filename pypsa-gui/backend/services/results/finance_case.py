@@ -2241,7 +2241,8 @@ def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYea
             v = sy.charge_import_cost * share
             common = dict(stream="energy_import", esc_class="tariff", source=DEGRADATION_SOURCE,
                           source_id=a, period=k, money_year=base_year)
-            out += [TemplateLine(key=f"battery_charging:{a}", amount=-v, degrades_with=a, **common),
+            out += [TemplateLine(key=f"battery_charging:{a}", amount=-v, degrades_with=a,
+                                 part_of=f"battery_charging_base:{a}", **common),
                     TemplateLine(key=f"battery_charging_base:{a}", amount=v, **common)]
     if not faded:
         return out
@@ -2252,7 +2253,7 @@ def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYea
             split.append(ln)
             continue
         split.append(ln.scaled(rest))
-        split += [dataclasses.replace(ln.scaled(share), key=f"{ln.key}:battery:{a}", degrades_with=a)
+        split += [dataclasses.replace(ln.scaled(share), key=f"{ln.key}:battery:{a}", degrades_with=a, part_of=ln.key)
                   for a, share in faded.items()]
     return split
 
@@ -2995,6 +2996,8 @@ def _canon(o):
         # A line that fades whole or not at all keeps its hash (E5-23).
         if isinstance(o, TemplateLine) and o.fading_share == 1.0:
             del out["fading_share"]
+        if isinstance(o, TemplateLine) and o.part_of is None:
+            del out["part_of"]
         # campus-IC 04 (GK point 5): an extra without a lineage keeps its hash.
         # DC chain 45: a storage year without cycling keeps its hash.
         if isinstance(o, StorageYear):

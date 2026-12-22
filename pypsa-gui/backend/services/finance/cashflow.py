@@ -76,6 +76,21 @@ def esc_class_for(stream: str) -> str:
         raise ValueError(f"no escalation class for stream {stream!r}") from None
 
 
+def whole_lines(lines: dict[str, np.ndarray | None], meta: dict[str, TemplateLine]) -> dict[str, np.ndarray | None]:
+    """`lines` with every part added to the line it was split from (`TemplateLine.part_of`); None when
+    a part is not known. For a reader that takes a negative amount as a cost."""
+    out: dict[str, np.ndarray | None] = {}
+    for key, arr in lines.items():
+        ln = meta.get(key)
+        whole = key if ln is None or ln.part_of is None else ln.part_of
+        if whole not in out:
+            out[whole] = arr
+        else:
+            had = out[whole]
+            out[whole] = None if had is None or arr is None else had + arr
+    return out
+
+
 @dataclass
 class Operating:
     tl: Timeline
@@ -290,7 +305,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     if reasons["operating"]:
         revenue = costs = None
     else:
-        vals = [v for v in lines.values() if v is not None]
+        vals = [v for v in whole_lines(lines, meta).values() if v is not None]
         revenue = np.sum([np.clip(v, 0, None) for v in vals], axis=0) if vals else np.zeros(tl.n)
         costs = np.sum([np.clip(-v, 0, None) for v in vals], axis=0) if vals else np.zeros(tl.n)
 

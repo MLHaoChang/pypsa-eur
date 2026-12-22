@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """A battery's earnings follow the capacity it has left (E5-23), each figure by hand."""
+
 from __future__ import annotations
 
 import dataclasses
@@ -18,7 +19,9 @@ from tests.test_finance_basis_and_lcos import LAYER
 
 
 def _applied(case: FinanceCase, rate=0.0, params=P) -> tuple[FinanceCase, list[str]]:
-    fin = case.inputs.model_copy(update={"degradation_by_asset": {} if rate is None else {"bess": rate}})
+    fin = case.inputs.model_copy(
+        update={"degradation_by_asset": {} if rate is None else {"bess": rate}}
+    )
     return dg.apply(dataclasses.replace(case, inputs=fin), params)
 
 
@@ -36,7 +39,9 @@ def test_each_year_is_the_mean_of_its_start_and_end_and_new_cells_are_full_again
     case, flags = _applied(_case(CYCLING))
     f = _fade()
     # The cycling life is 8 years: 2031-2038 on the first cells, 2039-2042 on the second.
-    by_hand = [1.0 - f * (k + 0.5) for k in range(8)] + [1.0 - f * (k + 0.5) for k in range(4)]
+    by_hand = [1.0 - f * (k + 0.5) for k in range(8)] + [
+        1.0 - f * (k + 0.5) for k in range(4)
+    ]
     assert _capacity(case) == pytest.approx(by_hand, rel=1e-12)
     # A stated 0 does not switch the curve off; the reader is told.
     assert "battery_fade_curve_over_zero:bess" in flags
@@ -49,7 +54,9 @@ def test_cells_nobody_buys_again_go_on_fading_to_nothing():
     case, _ = _applied(_case(CYCLING, rule="fixed"))
     f = _fade()
     got = _capacity(case)
-    assert got == pytest.approx([max(0.0, 1.0 - f * (k + 0.5)) for k in range(12)], rel=1e-12)
+    assert got == pytest.approx(
+        [max(0.0, 1.0 - f * (k + 0.5)) for k in range(12)], rel=1e-12
+    )
     assert got[8] < got[7]
     # So a life longer than the horizon ends at 0, never below it.
     steep = dataclasses.replace(P, calendar_fade=0.3, eol_fade=0.9)
@@ -59,7 +66,9 @@ def test_cells_nobody_buys_again_go_on_fading_to_nothing():
 
 def test_a_stated_rate_replaces_the_curve_and_starts_again_with_new_cells():
     case, _ = _applied(_case(CYCLING), 0.02)
-    assert _capacity(case) == pytest.approx([0.98**k for k in range(8)] + [0.98**k for k in range(4)])
+    assert _capacity(case) == pytest.approx(
+        [0.98**k for k in range(8)] + [0.98**k for k in range(4)]
+    )
     fixed, _ = _applied(_case(CYCLING, rule="fixed"), 0.02)
     assert _capacity(fixed) == pytest.approx([0.98**k for k in range(12)])
 
@@ -72,9 +81,17 @@ def test_a_list_of_zeros_says_that_no_capacity_is_lost():
 
 def _with_export(case: FinanceCase) -> FinanceCase:
     t = case.templates[0]
-    line = TemplateLine("x:battery:bess", "energy_export", 1_000.0, "export", degrades_with="bess",
-                        source="export_price")
-    return dataclasses.replace(case, templates=(dataclasses.replace(t, lines=(*t.lines, line)),))
+    line = TemplateLine(
+        "x:battery:bess",
+        "energy_export",
+        1_000.0,
+        "export",
+        degrades_with="bess",
+        source="export_price",
+    )
+    return dataclasses.replace(
+        case, templates=(dataclasses.replace(t, lines=(*t.lines, line)),)
+    )
 
 
 def test_the_cash_line_and_the_storage_cost_read_the_same_capacity():
@@ -82,15 +99,20 @@ def test_the_cash_line_and_the_storage_cost_read_the_same_capacity():
     r = run_case(case)
     op = np.array(r.tl.years) >= 2031
     left = _capacity(case)
-    assert list(r.op.lines["x:battery:bess"][op]) == pytest.approx([1_000.0 * c for c in left])
+    assert list(r.op.lines["x:battery:bess"][op]) == pytest.approx(
+        [1_000.0 * c for c in left]
+    )
     d = 1.07 ** -(np.array(r.tl.years)[op] - 2030.0)
     assert r.lcos["assets"]["bess"]["pv_discharge_mwh"] == pytest.approx(
-        float((1_000.0 * np.array(left) * d).sum()), rel=1e-9)
+        float((1_000.0 * np.array(left) * d).sum()), rel=1e-9
+    )
 
 
 def test_a_storage_with_no_rate_and_no_curve_does_not_fade():
     # No cycles counted (no solved state of charge): nothing says how fast it wears.
-    case, _ = _applied(_with_export(_case(StorageYear(1_000.0, 1_100.0, 0.0, 0.0))), None)
+    case, _ = _applied(
+        _with_export(_case(StorageYear(1_000.0, 1_100.0, 0.0, 0.0))), None
+    )
     r = run_case(case)
     op = np.array(r.tl.years) >= 2031
     assert list(r.op.lines["x:battery:bess"][op]) == [1_000.0] * 12
@@ -101,11 +123,26 @@ def test_a_storage_with_no_rate_and_no_curve_does_not_fade():
 
 def _lines():
     return [
-        TemplateLine("export_price:export_price:pv", "energy_export", 700.0, "export",
-                     degrades_with="pv", source="export_price"),
-        TemplateLine("bill:item:feed", "energy_export", 300.0, "export", source="bill", tariff_item="feed"),
+        TemplateLine(
+            "export_price:export_price:pv",
+            "energy_export",
+            700.0,
+            "export",
+            degrades_with="pv",
+            source="export_price",
+        ),
+        TemplateLine(
+            "bill:item:feed",
+            "energy_export",
+            300.0,
+            "export",
+            source="bill",
+            tariff_item="feed",
+        ),
         TemplateLine("bill:energy", "energy_import", -500.0, "tariff", source="bill"),
-        TemplateLine("asset:opex:StorageUnit:bess", "vom", -40.0, "opex", source="asset"),
+        TemplateLine(
+            "asset:opex:StorageUnit:bess", "vom", -40.0, "opex", source="asset"
+        ),
         TemplateLine("fom:bess", "fom", -20.0, "opex", source="asset"),
     ]
 
@@ -114,13 +151,27 @@ def _split(sy: StorageYear, lines=None, **over):
     from services.results.finance_case import _battery_fade_lines
 
     flags: list[str] = []
-    kw = {"shared": False, "avoided": False, "fees": set(), "k": "_", "base_year": 2030, **over}
+    kw = {
+        "shared": False,
+        "avoided": False,
+        "fees": set(),
+        "k": "_",
+        "base_year": 2030,
+        **over,
+    }
     got = _battery_fade_lines(lines or _lines(), {"bess": sy}, flags=flags, **kw)
     return {ln.key: ln for ln in got}, flags
 
 
-SY = StorageYear(100.0, 110.0, 60.0, 0.0, om_keys=("asset:opex:StorageUnit:bess", "fom:bess"),
-                 export_value=200.0, exported_share=0.5)
+SY = StorageYear(
+    100.0,
+    110.0,
+    60.0,
+    0.0,
+    om_keys=("asset:opex:StorageUnit:bess", "fom:bess"),
+    export_value=200.0,
+    exported_share=0.5,
+)
 
 
 def test_the_storage_part_of_every_export_line_fades_and_year_one_is_unchanged():
@@ -132,7 +183,11 @@ def test_the_storage_part_of_every_export_line_fades_and_year_one_is_unchanged()
     assert got["bill:item:feed"].amount == pytest.approx(240.0)
     assert got["bill:item:feed"].degrades_with is None
     feed = got["bill:item:feed:battery:bess"]
-    assert (feed.amount, feed.degrades_with, feed.tariff_item) == (pytest.approx(60.0), "bess", "feed")
+    assert (feed.amount, feed.degrades_with, feed.tariff_item) == (
+        pytest.approx(60.0),
+        "bess",
+        "feed",
+    )
     # Charging: half its discharge is exported, so half its import cost follows the capacity.
     assert got["battery_charging:bess"].amount == pytest.approx(-30.0)
     assert got["battery_charging:bess"].degrades_with == "bess"
@@ -144,8 +199,13 @@ def test_the_storage_part_of_every_export_line_fades_and_year_one_is_unchanged()
     assert (om.amount, om.degrades_with, om.fading_share) == (-40.0, "bess", 0.5)
     assert om.amount * om.faded(0.6) == pytest.approx(-32.0)
     # The fixed cost and the bill do not.
-    assert got["fom:bess"].degrades_with is None and got["bill:energy"].degrades_with is None
-    assert sum(ln.amount for ln in got.values()) == pytest.approx(sum(ln.amount for ln in _lines()))
+    assert (
+        got["fom:bess"].degrades_with is None
+        and got["bill:energy"].degrades_with is None
+    )
+    assert sum(ln.amount for ln in got.values()) == pytest.approx(
+        sum(ln.amount for ln in _lines())
+    )
     assert flags == []
 
 
@@ -155,8 +215,43 @@ def test_a_storage_that_lowers_the_export_revenue_keeps_its_sign():
     assert got["bill:item:feed:battery:bess"].amount == pytest.approx(-75.0)
 
 
-@pytest.mark.parametrize("sy, over", [(SY, {"shared": True}),
-                                      (dataclasses.replace(SY, export_value=None), {})])
+@pytest.mark.parametrize("value", [-250.0, 200.0])
+@pytest.mark.parametrize("compared", [False, True])
+def test_the_split_of_the_export_line_adds_no_cost_and_no_revenue(value, compared):
+    """The battery's part of the export is negative where it charges from what the site would have
+    sold. That is less income, not a cost: without a fade the split changes no figure."""
+
+    def result(lines):
+        case = _with_om(*lines)
+        rates = {"pv": 0.0, "bess": [0.0]}
+        case = dataclasses.replace(
+            case, inputs=case.inputs.model_copy(update={"degradation_by_asset": rates})
+        )
+        if (
+            compared
+        ):  # today's site exports as well: a line both have is no cost of the project
+            t = case.templates[0]
+            case = dataclasses.replace(
+                case, counterfactual=(dataclasses.replace(t, lines=(export,)),)
+            )
+        return run_case(case, layers=LAYER)
+
+    export = TemplateLine(
+        "sale", "energy_export", 1_000.0, "export", source="export_price"
+    )
+    got, _ = _split(dataclasses.replace(SY, export_value=value), [export])
+    whole, split = result([export]), result([got["sale"], got["sale:battery:bess"]])
+    for name in ("lcoe_nominal_per_mwh", "project_pre_tax_npv"):
+        assert whole.metrics[name] is not None
+        assert split.metrics[name] == pytest.approx(whole.metrics[name])
+    assert list(split.op.revenue) == pytest.approx(list(whole.op.revenue))
+    assert list(split.op.costs) == pytest.approx(list(whole.op.costs))
+
+
+@pytest.mark.parametrize(
+    "sy, over",
+    [(SY, {"shared": True}), (dataclasses.replace(SY, export_value=None), {})],
+)
 def test_an_export_part_that_is_not_known_is_not_faded_and_says_so(sy, over):
     got, flags = _split(sy, **over)
     assert got["export_price:export_price:pv"].amount == 700.0
@@ -167,10 +262,69 @@ def test_an_export_part_that_is_not_known_is_not_faded_and_says_so(sy, over):
     assert got["asset:opex:StorageUnit:bess"].fading_share == 0.0
 
 
+def test_only_what_the_split_can_know_is_split():
+    export, feed, bill, om, fom = _lines()
+    # One export line without a figure: which part of the rest is the storage's is not known.
+    got, flags = _split(SY, [export, dataclasses.replace(feed, amount=None), om])
+    assert (
+        set(got) == {export.key, feed.key, om.key} and got[om.key].fading_share == 0.0
+    )
+    assert flags == ["battery_fade_export_not_established:bess"]
+    # No export at all, an export of nothing, a storage that adds nothing: no split and no warning.
+    for sy, lines in (
+        (dataclasses.replace(SY, export_value=None), [bill, om]),
+        (SY, [dataclasses.replace(export, amount=0.0), om]),
+        (dataclasses.replace(SY, export_value=0.0), [export, om]),
+    ):
+        got, flags = _split(sy, lines)
+        assert not any(":battery:" in key for key in got) and flags == []
+    # A contract's income is not the export price's, and another asset's cost is not the storage's.
+    sale = TemplateLine(
+        "contract:ppa", "energy_export", 400.0, "export", source="contract"
+    )
+    other = dataclasses.replace(om, key="asset:opex:Generator:chp")
+    got, _ = _split(SY, [export, sale, om, other])
+    assert got["contract:ppa"] == sale and got[other.key] == other
+    # Nothing bought to charge: no line of 0.
+    got, _ = _split(dataclasses.replace(SY, charge_import_cost=0.0))
+    assert not any(key.startswith("battery_charging") for key in got)
+
+
+@pytest.mark.parametrize(
+    "discharge, share, told",
+    [(100.0, 0.5, True), (100.0, 1.0, False), (0.0, 0.0, False)],
+)
+def test_what_a_battery_saves_on_the_bill_is_named_only_where_it_saves(
+    discharge, share, told
+):
+    sy = dataclasses.replace(SY, discharge_mwh=discharge, exported_share=share)
+    assert ("battery_fade_bill_not_faded:bess" in _split(sy, avoided=True)[1]) is told
+    assert "battery_fade_bill_not_faded:bess" not in _split(sy, avoided=False)[1]
+
+
+def test_a_storage_without_an_export_part_keeps_the_hash_of_its_case():
+    from services.results.finance_case import _canon
+
+    assert not {"export_value", "exported_share"} & set(
+        _canon(StorageYear(1.0, 1.0, 0.0, 0.0))
+    )
+    for over in ({"export_value": 5.0}, {"exported_share": 0.5}):
+        assert {"export_value", "exported_share"} <= set(
+            _canon(StorageYear(1.0, 1.0, 0.0, 0.0, **over))
+        )
+    line = _lines()[0]
+    assert not {"fading_share", "part_of"} & set(_canon(line))
+    assert _canon(dataclasses.replace(line, part_of="x"))["part_of"] == "x"
+
+
 def test_a_battery_that_only_exports_fades_its_variable_cost_in_full():
     got, _ = _split(dataclasses.replace(SY, exported_share=1.0))
     om = got["asset:opex:StorageUnit:bess"]
-    assert (om.degrades_with, om.fading_share, om.faded(0.6)) == ("bess", 1.0, pytest.approx(0.6))
+    assert (om.degrades_with, om.fading_share, om.faded(0.6)) == (
+        "bess",
+        1.0,
+        pytest.approx(0.6),
+    )
 
 
 def _with_om(*lines) -> FinanceCase:
@@ -178,22 +332,41 @@ def _with_om(*lines) -> FinanceCase:
     sy = dataclasses.replace(CYCLING, om_keys=(lines[0].key,))
     case = _with_export(_case(sy))
     t = case.templates[0]
-    t = dataclasses.replace(t, lines=(*t.lines, *lines), energy_mwh={**t.energy_mwh, "pv": 2_000.0})
+    t = dataclasses.replace(
+        t, lines=(*t.lines, *lines), energy_mwh={**t.energy_mwh, "pv": 2_000.0}
+    )
     case, _ = _applied(dataclasses.replace(case, templates=(t,)))
     rates = {**case.inputs.degradation_by_asset, "pv": 0.0}
-    return dataclasses.replace(case, inputs=case.inputs.model_copy(update={"degradation_by_asset": rates}))
+    return dataclasses.replace(
+        case, inputs=case.inputs.model_copy(update={"degradation_by_asset": rates})
+    )
 
 
 def test_the_lcoe_counts_a_partly_fading_cost_once():
-    vom = TemplateLine("om", "vom", -40_000.0, "opex", degrades_with="bess", source="asset", fading_share=0.5)
+    vom = TemplateLine(
+        "om",
+        "vom",
+        -40_000.0,
+        "opex",
+        degrades_with="bess",
+        source="asset",
+        fading_share=0.5,
+    )
     half = dataclasses.replace(vom, amount=-20_000.0, fading_share=1.0)
-    one, two = _with_om(vom), _with_om(half, dataclasses.replace(half, key="rest", degrades_with=None))
+    one, two = (
+        _with_om(vom),
+        _with_om(half, dataclasses.replace(half, key="rest", degrades_with=None)),
+    )
     left = np.array(_capacity(one))
     assert 0.0 < left.min() < 0.95
     a, b = run_case(one, layers=LAYER), run_case(two, layers=LAYER)
     op = np.array(a.tl.years) >= 2031
-    assert list(a.op.lines["om"][op]) == pytest.approx(list(-40_000.0 * (0.5 * left + 0.5)))
-    assert list(a.op.lines["om"]) == pytest.approx(list(b.op.lines["om"] + b.op.lines["rest"]))
+    assert list(a.op.lines["om"][op]) == pytest.approx(
+        list(-40_000.0 * (0.5 * left + 0.5))
+    )
+    assert list(a.op.lines["om"]) == pytest.approx(
+        list(b.op.lines["om"] + b.op.lines["rest"])
+    )
     assert a.metrics["lcoe_nominal_per_mwh"] is not None
     for key in ("lcoe_nominal_per_mwh", "project_pre_tax_npv"):
         assert a.metrics[key] == pytest.approx(b.metrics[key])
@@ -201,12 +374,18 @@ def test_the_lcoe_counts_a_partly_fading_cost_once():
     from services.finance.engine import _asset_costs
 
     year = a.tl.index(2032)
-    assert _asset_costs(a.op, one)[year] == pytest.approx(1_000.0 + 40_000.0 * (0.5 * left[1] + 0.5))
+    assert _asset_costs(a.op, one)[year] == pytest.approx(
+        1_000.0 + 40_000.0 * (0.5 * left[1] + 0.5)
+    )
     # The storage cost divides by the whole discharge, which fades in full: so does the cost in it.
     full = run_case(_with_om(dataclasses.replace(vom, fading_share=1.0)), layers=LAYER)
     none = run_case(_with_om(dataclasses.replace(vom, fading_share=0.0)), layers=LAYER)
-    assert a.lcos["assets"]["bess"]["pv_om"] == pytest.approx(full.lcos["assets"]["bess"]["pv_om"])
-    assert none.lcos["assets"]["bess"]["pv_om"] == pytest.approx(full.lcos["assets"]["bess"]["pv_om"])
+    assert a.lcos["assets"]["bess"]["pv_om"] == pytest.approx(
+        full.lcos["assets"]["bess"]["pv_om"]
+    )
+    assert none.lcos["assets"]["bess"]["pv_om"] == pytest.approx(
+        full.lcos["assets"]["bess"]["pv_om"]
+    )
 
 
 # ── the export without the storage ──────────────────────────────────────────
@@ -221,7 +400,9 @@ def _site(export, imports, limit=10.0):
     n.add("Link", "out", bus0="site", bus1="grid", p_nom=limit)
     n.add("Link", "in", bus0="grid", bus1="site", p_nom=limit)
     n.links["p_nom_opt"] = limit
-    n.links_t.p0 = pd.DataFrame({"out": export, "in": imports}, index=n.snapshots, dtype=float)
+    n.links_t.p0 = pd.DataFrame(
+        {"out": export, "in": imports}, index=n.snapshots, dtype=float
+    )
     return n, CommercialConfig(poc_link="in", export_link="out")
 
 
@@ -237,6 +418,22 @@ def test_the_export_without_the_storage_nets_its_import_and_keeps_the_connection
     export, without = _export_without(n, parsed, ch, di, n.links_t.p0["in"].to_numpy())
     assert list(export) == [9.0, 5.0, 10.0, 0.0, 3.0]
     assert list(without) == [5.0, 8.0, 10.0, 3.0, 0.0]
+    # The limit is the size the solve built at its availability, else the size typed.
+    n.links_t.p_max_pu["out"] = [0.6] * 5
+    assert list(
+        _export_without(n, parsed, ch, di, n.links_t.p0["in"].to_numpy())[1]
+    ) == [5.0, 6.0, 6.0, 3.0, 0.0]
+    n.links["p_nom_opt"] = 5.0
+    assert (
+        max(_export_without(n, parsed, ch, di, n.links_t.p0["in"].to_numpy())[1]) == 3.0
+    )
+    n.links = n.links.drop(columns="p_nom_opt")
+    assert (
+        max(_export_without(n, parsed, ch, di, n.links_t.p0["in"].to_numpy())[1]) == 6.0
+    )
+    # An hour without a figure on either side leaves the whole split unknown.
+    gap = np.array([np.nan, 0.0, 0.0, 0.0, 0.0])
+    assert _export_without(n, parsed, gap, di, n.links_t.p0["in"].to_numpy()) is None
     n.links_t.p0 = n.links_t.p0.drop(columns="out")
     assert _export_without(n, parsed, ch, di, np.zeros(5)) is None
 
@@ -248,10 +445,14 @@ def test_a_sensitivity_step_leaves_a_battery_on_its_curve():
     from services.finance.sensitivity import StepRefused, degradation_step
 
     rates = {"pv": 0.005, "bess": 0.0, "list": [0.0]}
-    got, _ = degradation_step({"degradation_by_asset": rates}, 0.0025, storages={"bess", "list"})
+    got, _ = degradation_step(
+        {"degradation_by_asset": rates}, 0.0025, storages={"bess", "list"}
+    )
     assert got["degradation_by_asset"] == {"pv": 0.0075, "bess": 0.0, "list": [0.0025]}
     with pytest.raises(StepRefused):
-        degradation_step({"degradation_by_asset": {"bess": 0.0}}, 0.0025, storages={"bess"})
+        degradation_step(
+            {"degradation_by_asset": {"bess": 0.0}}, 0.0025, storages={"bess"}
+        )
 
 
 def test_a_case_with_a_battery_that_cycles_reads_out_of_date_once():

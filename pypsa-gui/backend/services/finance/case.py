@@ -74,6 +74,9 @@ class TemplateLine:
     #: The part of the line that `degrades_with` scales; the rest stays whole (E5-23: a battery's
     #: variable cost fades as far as its export). One line, so no reader sees a part given back.
     fading_share: float = 1.0
+    #: The key of the line this one was split from. A split writes no cost and no revenue: readers
+    #: that tell them apart by sign add the parts up first (`cashflow.whole_lines`).
+    part_of: str | None = None
     tariff_item: str | None = None
     counterparty: str = "external"
     source: str = "template"
