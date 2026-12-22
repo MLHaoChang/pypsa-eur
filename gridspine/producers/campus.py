@@ -32,6 +32,11 @@ Translation, in the order the draft is built:
     rounded **up** to the next size in ``STANDARD_MVA``, with typical
     impedance and losses for its size class (``_TRAFO_CLASS``).
   - At the same voltage, a link becomes a short **bus tie**.
+  - Links whose ``physical_connection`` holds the same text are **one**
+    connection: one cable or transformer, sized for its larger direction,
+    which names every link it stands for (``pypsa_names``). Links in
+    opposite directions between the same two buses that do not say so stay
+    one element each and are listed (``unstated_connections``).
   - A drafted transformer has **no tap block** (plans C13, C15): it sits at
     its rated ratio, and the investment study never moves its taps until
     the engineer adds the unit's tap data.
@@ -764,10 +769,115 @@ def pcc_tie_open(n, pcc) -> pd.Series:
     return out.astype(bool)
 
 
+#: The Link column that says which Links are one physical connection: the same
+#: text on each. Blank: the Link states nothing.
+PHYSICAL_CONNECTION = "physical_connection"
+
+
+def _connection_of(links, name) -> str:
+    """The Link's ``physical_connection`` text, "" when it states none."""
+    text = links.at[name, PHYSICAL_CONNECTION] if PHYSICAL_CONNECTION in links.columns else None
+    return str(text).strip() if isinstance(text, str) else ""
+
+
+def _connection_groups(n, ac) -> dict:
+    """``{link: [every link of its connection]}`` for each Link that shares
+    its ``physical_connection`` text with another. Refused by name unless all
+    links of a text join the same two of the buses ``ac``."""
+    links, by_text = n.links, {}
+    for x in links.index:
+        text = _connection_of(links, x)
+        if text:
+            by_text.setdefault(text, []).append(x)
+    out = {}
+    for text, members in by_text.items():
+        if len(members) < 2:
+            continue
+        ends = {frozenset((links.at[x, "bus0"], links.at[x, "bus1"])) for x in members}
+        if len(ends) != 1 or not next(iter(ends)) <= set(ac):
+            raise ContractError(f"links {members} state one {PHYSICAL_CONNECTION} {text!r}, but they do not all join "
+                                "the same two electrical buses; correct the text or the buses")
+        out.update(dict.fromkeys(members, members))
+    return out
+
+
+def _connection_rating(links, members) -> float:
+    """The rating of one connection drawn as the Links ``members``: per
+    direction the sum of what its links can carry, then the larger one. A
+    link that may run backwards counts there with its ``p_min_pu``."""
+    start, along, back = links.at[members[0], "bus0"], 0.0, 0.0
+    for x in members:
+        p = _rating(links, x)
+        reverse = p * max(0.0, -float(links.at[x, "p_min_pu"])) if "p_min_pu" in links.columns else 0.0
+        fwd, rev = (p, reverse) if links.at[x, "bus0"] == start else (reverse, p)
+        along, back = along + fwd, back + rev
+    return max(along, back)
+
+
+def links_of(element) -> tuple:
+    """The project Links a drafted cable or transformer stands for."""
+    names = element.get("pypsa_names") or [element.get("pypsa_name")]
+    return tuple(x for x in names if x)
+
+
+def _branches(campus) -> dict:
+    """``{id: links_of}`` of the campus file's cables and transformers."""
+    c = campus["campus"]
+    return {str(eid): links_of(e) for section in ("transformers", "cables") for eid, e in (c.get(section) or {}).items()}
+
+
+def check_connections(n, campus) -> None:
+    """Refuse a campus file whose cables and transformers disagree with the
+    ``physical_connection`` texts the project states now: one connection
+    drawn as two, or one cable for links that no longer are one."""
+    links = n.links
+    text = {x: _connection_of(links, x) for x in links.index}
+    drawn = {}
+    for eid, names in _branches(campus).items():
+        names = [x for x in names if x in text]
+        if len(names) > 1 and (len({text[x] for x in names}) > 1 or not text[names[0]]):
+            raise ContractError(f"the campus file draws links {names} as the one connection {eid}, but the project no "
+                                f"longer states them as one ({PHYSICAL_CONNECTION}); draft the campus again")
+        for x in names:
+            if text[x]:
+                drawn.setdefault(text[x], {}).setdefault(eid, []).append(x)
+    for t, elements in drawn.items():
+        if len(elements) > 1 and len({x for xs in elements.values() for x in xs}) > 1:
+            raise ContractError(f"the project states {sorted({x for xs in elements.values() for x in xs})} as one "
+                                f"connection ({PHYSICAL_CONNECTION} {t!r}), but the campus file draws it as "
+                                f"{sorted(elements)}; draft the campus again")
+
+
+def unstated_connections(n, campus) -> dict:
+    """``{element id: why}`` for each campus cable or transformer whose Link
+    has a counterpart in the opposite direction between the same two buses,
+    drawn as another element, while not both say which connection they are:
+    the two may be one, so the loss of either cannot be judged."""
+    links, out = n.links, {}
+    drawn = {x: eid for eid, names in _branches(campus).items() for x in names if x in links.index}
+    for x, eid in drawn.items():
+        for y, other in drawn.items():
+            if other == eid or (links.at[x, "bus0"], links.at[x, "bus1"]) != (links.at[y, "bus1"], links.at[y, "bus0"]):
+                continue
+            if _connection_of(links, x) and _connection_of(links, y):
+                continue
+            a, b = sorted((x, y))
+            out[eid] = UNSTATED_CONNECTION.format(a=a, b=b)
+            break
+    return out
+
+
+#: What a draft and an outage check say of a pair ``unstated_connections`` finds.
+UNSTATED_CONNECTION = (
+    "links {a} and {b} join the same two buses in opposite directions, and the project does not say whether they are "
+    "one connection; give both the same text in 'Physical connection' if they are, or a different text each if they "
+    "are two, then draft the campus again")
+
+
 def _open_tie_rating(n, pcc):
     """The summed rating of the Links at the PCC when they alone join it to
     the campus and every one is a normally open tie, else None (module
-    docstring)."""
+    docstring). Links that are one connection count once, at its rating."""
     for tbl in ("lines", "transformers"):
         df = getattr(n, tbl, pd.DataFrame())
         if any(not _switched_off(df, x) for x in df.index if pcc in (df.at[x, "bus0"], df.at[x, "bus1"])):
@@ -776,7 +886,11 @@ def _open_tie_rating(n, pcc):
     at_pcc = _links_at(n, pcc)
     if not at_pcc or not all(_never_conducts(n, x) for x in at_pcc):
         return None
-    return sum(_rating(links, x) for x in at_pcc) or None
+    groups = {}
+    for x in at_pcc:
+        text = _connection_of(links, x)
+        groups.setdefault((text, frozenset((links.at[x, "bus0"], links.at[x, "bus1"]))) if text else x, []).append(x)
+    return sum(_connection_rating(links, g) if len(g) > 1 else _rating(links, g[0]) for g in groups.values()) or None
 
 
 def _source_unit(links, lname, bus, p, carrier_in):
@@ -881,8 +995,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
 
     # Links: transformers, bus ties, and power drawn into other carriers
     links = n.links
+    groups = _connection_groups(n, all_ac)
+    drafted = set()                    # the links that an earlier link of their connection already stands for
     for lname in _in_service(links, "link", skipped):
-        if tree is not None and lname == tree.feeder:
+        if tree is not None and lname == tree.feeder or lname in drafted:
             continue
         b0, b1 = links.at[lname, "bus0"], links.at[lname, "bus1"]
         p = _rating(links, lname)
@@ -896,10 +1012,15 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             skipped.append(f"link {lname}: not drafted at its port {', '.join(extra)}")
         if in0 and in1:
             kv0, kv1 = float(buses.at[b0, "v_nom"]), float(buses.at[b1, "v_nom"])
-            (eid,) = ids([lname])
+            stands_for = {"pypsa_name": lname}
+            members = [x for x in groups.get(lname, ()) if not _switched_off(links, x) and _rating(links, x) > 0]
+            if len(members) > 1:
+                drafted.update(members)
+                p, stands_for = _connection_rating(links, members), {"pypsa_names": members}
+            (eid,) = ids([_connection_of(links, lname) if len(members) > 1 else lname])
             if kv0 == kv1:
                 i_ka = p / SIZING_PF / (math.sqrt(3) * kv0)
-                spec["cables"][eid] = {"from_bus": bus_ids[b0], "to_bus": bus_ids[b1], "pypsa_name": lname,
+                spec["cables"][eid] = {"from_bus": bus_ids[b0], "to_bus": bus_ids[b1], **stands_for,
                                        "length_km": _t(TIE_KM), "r_ohm_per_km": _t(TIE_R),
                                        "x_ohm_per_km": _t(TIE_X), "c_nf_per_km": _t(TIE_C),
                                        "max_i_ka": _t(i_ka)}
@@ -908,7 +1029,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             sn = _standard_mva(p / SIZING_PF)
             vk, vkr = _trafo_class(sn)
             spec["transformers"][eid] = {
-                "hv_bus": bus_ids[hv], "lv_bus": bus_ids[lv], "pypsa_name": lname,
+                "hv_bus": bus_ids[hv], "lv_bus": bus_ids[lv], **stands_for,
                 "sn_mva": _t(sn), "vn_hv_kv": _t(max(kv0, kv1)), "vn_lv_kv": _t(min(kv0, kv1)),
                 "vk_percent": _t(vk), "vkr_percent": _t(vkr),
                 "pfe_kw": _t(PFE_KW_PER_MVA * sn), "i0_percent": _t(I0_PERCENT),
@@ -1020,6 +1141,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         del spec["cables"]
     if island is not None:
         _attach_island(n, spec, island, pypsa_ids, skipped)
+    skipped += dict.fromkeys(unstated_connections(n, {"campus": spec}).values())
     skipped += _balance_note(n, {"campus": spec}, [b for b in all_ac if b not in cut])
     return CampusDraft(spec={"campus": spec}, skipped=skipped)
 

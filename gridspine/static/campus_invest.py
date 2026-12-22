@@ -891,8 +891,8 @@ def _apply(spec, needs, lib_by_id):
             names += _names(t["members"][0], n - len(names), _taken(c) | set(t["members"]))
             for i, name in enumerate(names):
                 tr = _from_library(e, t["hv_bus"], t["lv_bus"])
-                if i == 0 and first.get("pypsa_name"):
-                    tr["pypsa_name"] = first["pypsa_name"]
+                if i == 0:
+                    tr.update({k: first[k] for k in ("pypsa_name", "pypsa_names") if first.get(k)})
                 old[name] = tr
         elif need.kind == "reactive":
             comps = c.setdefault("compensation", [])

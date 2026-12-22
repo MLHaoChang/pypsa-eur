@@ -1,0 +1,269 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+Links that are one physical connection become one cable or transformer, and
+a site without a load gets its outage and strength checks (integrated design,
+issue 24). The plant has no load: 60 MW of wind at one hour, a 20 MW import
+and a 70 MW export link on the one cable to the grid.
+"""
+
+import json
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+import yaml
+
+from gridspine.drivers.campus_study import (
+    PLANNING_CSV,
+    STRENGTH_CSV,
+    draft_from_project,
+    planning_campus,
+    prepare_campus,
+    rank_campus,
+    size_campus,
+    strength_campus,
+)
+from gridspine.ingest.campus import build_campus
+from gridspine.producers.campus import (
+    PHYSICAL_CONNECTION,
+    SIZING_PF,
+    _open_tie_rating,
+    check_connections,
+    draft_campus,
+    links_of,
+    unstated_connections,
+)
+from gridspine.schema.contracts import ContractError
+
+ONE = "grid connection"
+
+
+def plant(texts=(ONE, ONE), site_kv=110.0, load=0.0):
+    """The plant; ``texts`` go on the import and the export link (None: no column)."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
+    n.add("Bus", "grid", v_nom=110.0)
+    n.add("Bus", "poi", v_nom=site_kv)
+    n.buses["eh_poc"] = [True, False]
+    n.add("Generator", "market", bus="grid", carrier="grid", p_nom=500.0, p_min_pu=-1.0)
+    n.add("Link", "grid_import", bus0="grid", bus1="poi", p_nom=20.0)
+    n.add("Link", "grid_export", bus0="poi", bus1="grid", p_nom=70.0)
+    if texts is not None:
+        n.links[PHYSICAL_CONNECTION] = list(texts)
+    n.add("Generator", "wind", bus="poi", carrier="wind", p_nom=70.0)
+    n.add("StorageUnit", "bess", bus="poi", carrier="battery", p_nom=20.0, max_hours=2.0)
+    wind = np.array([60.0, 10.0, 0.0])
+    bess = np.array([0.0, 0.0, -15.0])
+    if load:
+        n.add("Load", "own", bus="poi", p_set=load)
+        n.loads_t.p = pd.DataFrame({"own": np.full(3, load)}, index=n.snapshots)
+    net = wind + bess - load
+    n.generators_t.p = pd.DataFrame({"wind": wind, "market": -net}, index=n.snapshots)
+    n.storage_units_t.p = pd.DataFrame({"bess": bess}, index=n.snapshots)
+    imp, exp = np.maximum(-net, 0.0), np.maximum(net, 0.0)
+    n.links_t.p0 = pd.DataFrame({"grid_import": imp, "grid_export": exp}, index=n.snapshots)
+    n.links_t.p1 = -n.links_t.p0
+    return n
+
+
+def run(tmp_path, n, spec=None):
+    """Prepare, rank and size ``n``'s campus; the draft's own when ``spec`` is None."""
+    nc = tmp_path / "network.nc"
+    n.export_to_netcdf(str(nc))
+    spec = spec or draft_from_project(nc).spec
+    out = tmp_path / "run"
+    prepare_campus(out, spec, nc)
+    rank_campus(out, k=1)
+    size_campus(out)
+    return out
+
+
+def verdicts(out):
+    table = pd.read_csv(out / PLANNING_CSV)
+    return table.groupby("contingency_id")["verdict"].agg(lambda v: sorted(set(v))).to_dict()
+
+
+# ── the draft ──────────────────────────────────────────────────────────────
+
+
+def test_links_with_the_same_text_are_one_cable_for_the_larger_flow():
+    spec = draft_campus(plant()).spec
+    (eid, cable), = spec["campus"]["cables"].items()
+    assert eid == "GRID_CONNECT"
+    assert links_of(cable) == ("grid_import", "grid_export") and "pypsa_name" not in cable
+    assert cable["max_i_ka"]["value"] == pytest.approx(70.0 / SIZING_PF / (np.sqrt(3) * 110.0))
+    build_campus(spec)
+
+
+def test_links_with_the_same_text_are_one_transformer_between_voltages():
+    spec = draft_campus(plant(site_kv=20.0)).spec
+    (tr,) = spec["campus"]["transformers"].values()
+    assert links_of(tr) == ("grid_import", "grid_export")
+    assert tr["sn_mva"]["value"] == 80.0                  # 70 / 0.95 = 73.7, the next standard size
+    assert tr["lv_bus"] == "POI"
+
+
+def test_ratings_add_up_per_direction_before_the_larger_one_is_taken():
+    n = plant()
+    n.add("Link", "second_import", bus0="grid", bus1="poi", p_nom=60.0)
+    n.links.loc["second_import", PHYSICAL_CONNECTION] = ONE
+    (cable,) = draft_campus(n).spec["campus"]["cables"].values()
+    assert cable["max_i_ka"]["value"] == pytest.approx(80.0 / SIZING_PF / (np.sqrt(3) * 110.0))
+
+
+def test_a_link_that_runs_backwards_counts_in_that_direction():
+    n = plant()
+    n.links.loc["grid_import", "p_min_pu"] = -0.5         # 10 MW more towards the grid
+    (cable,) = draft_campus(n).spec["campus"]["cables"].values()
+    assert cable["max_i_ka"]["value"] == pytest.approx(80.0 / SIZING_PF / (np.sqrt(3) * 110.0))
+
+
+@pytest.mark.parametrize("off", ["active", "p_nom"])
+def test_a_link_out_of_service_or_never_built_is_not_part_of_the_cable(off):
+    n = plant()
+    n.links.loc["grid_import", off] = 0
+    (cable,) = draft_campus(n).spec["campus"]["cables"].values()
+    assert links_of(cable) == ("grid_export",) and cable["pypsa_name"] == "grid_export"
+
+
+def test_one_text_on_links_between_different_buses_is_refused_by_name():
+    n = plant()
+    n.add("Bus", "far", v_nom=110.0)
+    n.add("Link", "other", bus0="poi", bus1="far", p_nom=5.0)
+    n.links.loc["other", PHYSICAL_CONNECTION] = ONE
+    with pytest.raises(ContractError, match="grid_import.*grid_export.*other.*same two electrical buses"):
+        draft_campus(n)
+
+
+def test_one_text_on_a_link_to_another_carrier_is_refused():
+    n = plant()
+    n.add("Bus", "h2", carrier="H2")
+    for x in ("ely", "ely2"):
+        n.add("Link", x, bus0="poi", bus1="h2", p_nom=5.0)
+        n.links.loc[x, PHYSICAL_CONNECTION] = "x"
+    with pytest.raises(ContractError, match="same two electrical buses"):
+        draft_campus(n)
+
+
+@pytest.mark.parametrize("alone", ["", "a"])
+def test_a_text_no_other_link_shares_changes_nothing(alone):
+    n = plant(texts=None)
+    n.remove("Link", "grid_export")
+    before = draft_campus(n)
+    n.links[PHYSICAL_CONNECTION] = alone
+    after = draft_campus(n)
+    assert yaml.safe_dump(after.spec, sort_keys=False) == yaml.safe_dump(before.spec, sort_keys=False)
+    assert after.skipped == before.skipped
+
+
+def test_the_open_tie_rating_counts_one_connection_once():
+    n = plant()
+    n.links["p_max_pu"] = 0.0
+    assert _open_tie_rating(n, "grid") == 70.0
+    n.links[PHYSICAL_CONNECTION] = ["a", "b"]
+    assert _open_tie_rating(n, "grid") == 90.0
+    assert draft_campus(n).spec["campus"]["pcc"]["p_connection_mw"]["value"] == 90.0
+
+
+# ── what the project does not say, or says differently now ─────────────────
+
+
+@pytest.mark.parametrize("texts", [None, ("", ""), (ONE, "")])
+def test_opposite_links_that_do_not_say_are_listed_by_the_draft(texts):
+    d = draft_campus(plant(texts))
+    assert len(d.spec["campus"]["cables"]) == 2
+    (line,) = [s for s in d.skipped if "opposite directions" in s]
+    assert "grid_export" in line and "grid_import" in line and "Physical connection" in line
+
+
+def test_opposite_links_stated_as_two_connections_and_parallel_links_are_taken_as_drawn():
+    n = plant(("a", "b"))
+    assert unstated_connections(n, draft_campus(n).spec) == {}
+    n = plant(texts=None)
+    n.links.loc["grid_export", ["bus0", "bus1"]] = ["grid", "poi"]       # two in the same direction
+    assert unstated_connections(n, draft_campus(n).spec) == {}
+
+
+def test_a_campus_file_that_disagrees_with_the_project_must_be_drafted_again():
+    two, one = draft_campus(plant(("a", "b"))).spec, draft_campus(plant()).spec
+    check_connections(plant(("a", "b")), two)
+    check_connections(plant(), one)
+    check_connections(plant(texts=None), two)             # an old project and its old file
+    with pytest.raises(ContractError, match="as one connection.*draft the campus again"):
+        check_connections(plant(), two)
+    for texts in (("a", "b"), None):
+        with pytest.raises(ContractError, match="no longer states them as one.*draft the campus again"):
+            check_connections(plant(texts), one)
+
+
+def test_a_run_of_an_out_of_date_campus_file_is_refused(tmp_path):
+    with pytest.raises(ContractError, match="draft the campus again"):
+        run(tmp_path, plant(), spec=draft_campus(plant(("a", "b"))).spec)
+
+
+@pytest.mark.parametrize("bad", ["x", ["x"], ["x", "x"], ["x", 1], ["x", " "], {"a": 1, "b": 2}])
+def test_a_malformed_list_of_links_is_refused(bad):
+    spec = draft_campus(plant()).spec
+    spec["campus"]["cables"]["GRID_CONNECT"]["pypsa_names"] = bad
+    with pytest.raises(ContractError, match="pypsa_names must list"):
+        build_campus(spec)
+
+
+@pytest.mark.parametrize(("kv", "section"), [(110.0, "cables"), (20.0, "transformers")])
+def test_a_branch_gives_one_name_or_a_list_never_both(kv, section):
+    spec = draft_campus(plant(site_kv=kv)).spec
+    next(iter(spec["campus"][section].values()))["pypsa_name"] = "x"
+    with pytest.raises(ContractError, match="not both"):
+        build_campus(spec)
+
+
+# ── the checks of a site without a load ────────────────────────────────────
+
+
+@pytest.mark.parametrize("kv", [110.0, 20.0])
+def test_the_loss_of_the_one_connection_cuts_the_plant_off(tmp_path, kv):
+    out = run(tmp_path, plant(site_kv=kv))
+    s = planning_campus(out)
+    got = verdicts(out)
+    (branch,) = [c for c in got if c.startswith(("GRID-", "POI-"))]
+    assert got.pop(branch) == ["fail"]
+    assert got == {"BESS": ["pass"], "WIND": ["pass"]}
+    assert s["verdict"] == "fail" and "not_judged" not in s
+    table = pd.read_csv(out / PLANNING_CSV)
+    assert set(table.loc[table["contingency_id"] == branch, "stage2_verdict"]) == {"not_solved"}
+
+
+def test_a_site_without_a_load_gets_its_strength(tmp_path):
+    out = run(tmp_path, plant())
+    strength_campus(out)
+    table = pd.read_csv(out / STRENGTH_CSV)
+    assert len(table) and (table["scr_intact"] > 0).all()
+    assert table["islanding_outages"].astype(str).str.contains("GRID").all()     # its one connection
+
+
+@pytest.mark.parametrize("kv", [110.0, 20.0])
+@pytest.mark.parametrize("load", [0.0, 5.0])
+def test_a_connection_that_may_be_two_halves_is_not_judged(tmp_path, kv, load):
+    """The same two links without the field, as in every project saved before it."""
+    out = run(tmp_path, plant(texts=None, site_kv=kv, load=load))
+    s = planning_campus(out)
+    got = verdicts(out)
+    halves = [c for c in got if c.startswith(("GRID-", "POI-"))]
+    assert len(halves) == 2 and all(got[c] == ["not_judged"] for c in halves)
+    # As two cables the flow splits evenly and overloads the 20 MW one, whatever unit is out: a fail
+    # stays a fail. Two transformers of 25 and 80 MVA share it by rating.
+    assert s["verdict"] == ("fail" if s["failures"] else "incomplete")
+    assert bool(s["failures"]) == (kv == 110.0)
+    assert sorted(r["contingency_id"] for r in s["not_judged"]) == sorted(halves)
+    assert all("Physical connection" in r["reason"] for r in s["not_judged"])
+    json.dumps(s)
+    table = pd.read_csv(out / PLANNING_CSV)
+    assert table.loc[table["verdict"] == "not_judged", "note"].str.contains("opposite directions").all()
+
+
+def test_two_connections_stated_as_two_are_judged_as_drawn(tmp_path):
+    out = run(tmp_path, plant(("a", "b")))
+    s = planning_campus(out)
+    assert "not_judged" not in s and "not_judged" not in str(verdicts(out))

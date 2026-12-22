@@ -76,10 +76,15 @@ def _apply_loads(net, loads, hour) -> None:
     keeps its internal composition. When a bus's native P is zero there is no
     proportion to preserve and the split is equal — an arbitrary but harmless
     choice, since the rows sum to the same bus total either way.
+
+    An empty table is right for a net that has no load at all (a generating
+    plant), and only for that.
     """
     from gridspine.schema.dispatch import validate_loads
 
     tbl = validate_loads(loads)
+    if tbl.empty and net.load.empty:
+        return
     at_hour = tbl[tbl["hour"] == hour]
     if at_hour.empty:
         raise ContractError(
@@ -199,7 +204,7 @@ def check_net_carries_hour(net, dispatch, loads, hour, registry) -> None:
     hour = int(hour)
     at_hour = dispatch[dispatch["hour"] == hour].set_index("unit_id")
     load_rows = loads[loads["hour"] == hour]
-    if at_hour.empty or load_rows.empty:
+    if at_hour.empty or (load_rows.empty and not (loads.empty and net.load.empty)):
         raise ContractError(f"dispatch/loads tables have no rows for hour {hour}")
     net_load, table_load = float(net.load["p_mw"].sum()), float(load_rows["p_mw"].sum())
     if abs(net_load - table_load) > P_TOL_MW:

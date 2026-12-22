@@ -2771,19 +2771,21 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     with themselves or with its table is unreadable (verdict None)."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
-    if cases is None or failures is None or not all(isinstance(v, list) for v in lists.values()):
+    open_ = meta.get("not_judged", [])  # only written when a case was not judged
+    if cases is None or failures is None or not all(isinstance(v, list) for v in (*lists.values(), open_)):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
     if nc or failures:
         expect = "fail"
     elif cases == 0:
         expect = "not_evaluated"
-    elif un or ex:
+    elif un or ex or open_:
         expect = "incomplete"
     else:
         expect = "pass"
     table_ok = (frame is not None and "verdict" in frame.columns and len(frame) == cases
-                and int((frame["verdict"].astype(str) == "fail").sum()) == failures) if cases else True
+                and int((frame["verdict"].astype(str) == "fail").sum()) == failures
+                and bool((frame["verdict"].astype(str) == "not_judged").any()) == bool(open_)) if cases else True
     if meta.get("verdict") != expect or failures > cases or not table_ok:
         return None, "The run's planning record disagrees with its own counts"
     words = [f"{cases} case{'s' if cases != 1 else ''} screened at each period's maximum-import and "
@@ -2799,6 +2801,11 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
         words.append(f"{ex} contingenc{'ies' if ex != 1 else 'y'} of the list {'were' if ex != 1 else 'was'} "
                      f"left out, so the screen cannot pass "
                      f"({', '.join(map(str, lists['excluded'][:3]))}{', …' if ex > 3 else ''}).")
+    if open_:
+        named = [r for r in open_ if isinstance(r, dict)]
+        why = "; ".join(dict.fromkeys(str(r.get("reason")) for r in named))
+        words.append(f"Not judged: the loss of {', '.join(str(r.get('contingency_id')) for r in named[:3])}"
+                     f"{', …' if len(named) > 3 else ''}, because {why}.")
     return planning_verdict(expect), " ".join(words)
 
 
