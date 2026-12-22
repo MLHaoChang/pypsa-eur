@@ -20,6 +20,7 @@ import main
 from db.models import LiveFetchAudit, LiveFetchSettings, Organization
 from services import market_prices as M
 from services import market_prices_egress as E
+from services.library import live_fetch_admin as live_admin
 from services.library import live_fetch_ledger as ledger
 import tests.test_tenancy_api as _tenancy_tests
 from tests.test_market_prices import TOKEN, Replay, _fixture
@@ -504,6 +505,33 @@ def test_an_org_admin_of_one_org_leaves_another_org_s_switch_alone(
         assert E.read_switches(c.org.id, auth_session_local).org_enabled is False
         assert E.read_switches(other, auth_session_local).org_enabled is True
     assert _changed(auth_session_local, other) == []
+
+
+@pytest.mark.parametrize(
+    "exc, status",
+    [
+        (live_admin.NotSaved("x"), 503),  # a switch-off that could not be saved
+        (ledger.AuditFailed("x"), 503),  # a switch-on that could not be audited
+        (live_admin.NoOrg(), 409),  # the org vanished mid-request
+    ],
+)
+@pytest.mark.parametrize(
+    "path, body, setter",
+    [
+        ("/api/market-prices/org-switch", {"enabled": False}, "set_org_enabled"),
+        ("/api/market-prices/suspended", {"suspended": True}, "set_suspended"),
+    ],
+)
+def test_a_switch_write_that_fails_answers_in_words(
+    auth_session_local, auth_env, monkeypatch, exc, status, path, body, setter
+):
+    def boom(*_a, **_k):
+        raise exc
+
+    monkeypatch.setattr(E, setter, boom)
+    with _as(auth_session_local, role="admin", super_admin=True) as c:
+        r = c.put(path, json=body)
+        assert r.status_code == status and isinstance(r.json()["detail"], str)
 
 
 def test_the_org_switch_rejects_a_non_boolean(auth_session_local, auth_env):

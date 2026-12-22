@@ -394,6 +394,9 @@ SWITCH_TITLE = 'Turn the ENTSO-E day-ahead fetch on or off for an organization o
     'Fetch the ENTSOE day-ahead prices for DE-LU 2024',
     'Use the dayahead prices as my import tariff',
     'Get entsoe prices for Germany',
+    'switch my import tariff to ENTSO-E prices',
+    'stop using the ENTSOE prices',
+    'use ENTSO-E prices and turn off the battery',
 ])
 def test_a_price_ask_does_not_get_the_entsoe_switch_entry(discovery, goal):
     titles = [e['title'] for e in chat_tools.find_capabilities(goal).get('not_via_chat', [])]
@@ -408,6 +411,7 @@ def test_the_entsoe_fetch_ask_still_gets_the_library_entry(discovery):
 @pytest.mark.parametrize('goal', [
     'turn off the ENTSOE fetch for my organization',
     'disable ENTSO-E fetching for everyone',
+    'suspend ENTSOE for the whole instance',
 ])
 def test_a_switch_ask_gets_the_entsoe_switch_entry(discovery, goal):
     out = chat_tools.find_capabilities(goal)

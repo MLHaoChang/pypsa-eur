@@ -634,14 +634,19 @@ def _asks_to_import_a_model(words: set[str], goal: str) -> bool:
     return not (lead in _IMPORT_ASK_LEADS and words & _IMPORT_EXPLAINS)
 
 
-# The ENTSO-E switch entry answers only for a SWITCH ask about ENTSO-E (LG-22): a plain
-# "fetch the ENTSOE day-ahead prices" belongs to the Library entry, not to the security switches.
-_ENTSOE_SWITCH_ASKS = {'off', 'disable', 'disabled', 'suspend', 'suspended', 'suspension',
-                       'switch', 'switches', 'killswitch', 'stop', 'block', 'pause'}
+# The ENTSO-E switch entry answers only for a SWITCH ask about the ENTSO-E FETCH (LG-22): a plain
+# "fetch the ENTSOE day-ahead prices", "switch my tariff to ENTSO-E prices" or "stop using the ENTSOE
+# prices" is not one. The switch word must come with the fetch itself, or be a suspension word.
+_ENTSOE_SWITCH_ASKS = {'off', 'disable', 'disabled', 'stop', 'block', 'pause', 'switch', 'switches'}
+_ENTSOE_FETCH_WORDS = {'fetch', 'fetches', 'fetching', 'fetched'}
+_ENTSOE_SUSPEND_ASKS = {'suspend', 'suspended', 'suspension', 'killswitch'}
 
 
 def _asks_to_switch_entsoe(words: set[str]) -> bool:
-    return bool(words & {'entsoe', 'entso'}) and bool(words & _ENTSOE_SWITCH_ASKS)
+    if not words & {'entsoe', 'entso'}:
+        return False
+    return bool(words & _ENTSOE_SUSPEND_ASKS) or (
+        bool(words & _ENTSOE_SWITCH_ASKS) and bool(words & _ENTSOE_FETCH_WORDS))
 
 
 def _asks_for_a_report_variant(words: set[str]) -> bool:
