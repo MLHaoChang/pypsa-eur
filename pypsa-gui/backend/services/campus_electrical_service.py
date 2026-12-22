@@ -1412,7 +1412,7 @@ def _stale(project, d: Path) -> bool:
         return True                             # the study's run is served but its file is not readable
     m = json.loads(manifest.read_text())
     try:
-        text = yaml.safe_dump(load_yaml(campus.read_text()), sort_keys=False)
+        text = yaml.safe_dump(load_yaml(campus.read_bytes()), sort_keys=False)
     except yaml.YAMLError:
         return True                             # a file that cannot be read is not the one the run took
     return pin_stale(f"campus_study:{d}", [
@@ -1550,7 +1550,7 @@ def get_state(project) -> dict:
         "owner_assets_count": len(owner_assets),
         "owner_assets_unresolved": len(_owner_unresolved(source)),
         "owner_assets_method": method if owner_assets else None,
-        "campus_yaml": campus.read_text() if campus.is_file() else None,
+        "campus_yaml": campus.read_text(encoding="utf-8", errors="replace") if campus.is_file() else None,
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
@@ -1954,7 +1954,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
             f_hz = None
             if (d / CAMPUS_FILE).is_file():
                 try:
-                    stated = load_yaml((d / CAMPUS_FILE).read_text())["campus"]["f_hz"]
+                    stated = load_yaml((d / CAMPUS_FILE).read_bytes())["campus"]["f_hz"]
                     f_hz = campus_f_hz(project_registry.project_dir(project)) if stated is not None else None
                 except (yaml.YAMLError, KeyError, TypeError, IslandRefusal):
                     pass                      # no stated frequency: draft as a first draft
@@ -1996,7 +1996,7 @@ def save_campus(project, text: str) -> dict:
 def stored_campus(path: Path):
     """The stored campus file at ``path``, as read; one that cannot be read is refused (422)."""
     try:
-        return load_yaml(path.read_text())
+        return load_yaml(path.read_bytes())
     except yaml.YAMLError as exc:
         raise HTTPException(status_code=422, detail=clip(f"the campus file cannot be read: {exc}")) from exc
 
@@ -2040,7 +2040,7 @@ def _write_campus(project, text: str) -> None:
 def _library_text(d: Path) -> tuple:
     own = d / LIBRARY_FILE
     if own.is_file():
-        return own.read_text(), False
+        return own.read_text(encoding="utf-8", errors="replace"), False
     return Path(cs.ASSET_LIBRARY_PATH).read_text(), True
 
 
@@ -3593,7 +3593,7 @@ def _background_stored(d: Path) -> tuple:
 
 
 def _pcc_bus(campus_file: Path) -> str:
-    return str(load_yaml(campus_file.read_text())["campus"]["pcc"]["bus"])
+    return str(load_yaml(campus_file.read_bytes())["campus"]["pcc"]["bus"])
 
 
 def _campus_poc(project) -> str:
@@ -4051,7 +4051,7 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
     if not campus_file.is_file():
         raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "Save the campus first: the list is matched against its buses and branches.", "field": "file"})
     try:
-        net = cs.build_campus(load_yaml(campus_file.read_text())).net
+        net = cs.build_campus(load_yaml(campus_file.read_bytes())).net
     except (ContractError, yaml.YAMLError) as exc:
         raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "The saved campus does not load: open the campus, correct it and save it, "
                                    "then upload the list again.", "field": "file"}) from exc

@@ -174,16 +174,20 @@ def test_a_long_list_inside_a_mapping_is_shortened():
     assert short({"a": [2**256]}) == "{'a': [a whole number of about 78 digits]}"
 
 
-@pytest.mark.parametrize("text", ["a: 2030-02-31", "a: " + "9" * 5000, "a: &a [*a]"])
+@pytest.mark.parametrize(
+    "text", [b"a: 2030-02-31", b"a: " + b"9" * 5000, b"a: &a [*a]", b"a: \xff\xfe\xe9"]
+)
 def test_every_file_loader_refuses_a_file_that_cannot_be_read(tmp_path, text):
     file = tmp_path / "mine.yaml"
-    file.write_text(text)
+    file.write_bytes(text)
     for load in (
         lambda: load_campus(file),
         lambda: load_asset_library(file),
         lambda: load_grid_code("mine", extra_dirs=(tmp_path,)),
     ):
-        with pytest.raises(ContractError, match="cannot be read|digits|itself"):
+        with pytest.raises(
+            ContractError, match="cannot be read|digits|itself|not UTF-8 text"
+        ):
             load()
 
 
@@ -204,3 +208,9 @@ def test_long_texts_are_counted_at_the_last_accepted_number_of_values():
     texts = ["x" * 60] * 99
     assert len(short(texts)) <= 503
     assert len(short([{k: "x" * 60 for k in range(49)}])) <= 503
+
+
+def test_bytes_are_read_as_utf_8():
+    assert load_yaml("a: é".encode()) == {"a": "é"}
+    with pytest.raises(yaml.YAMLError, match="^the file is not UTF-8 text$"):
+        load_yaml("a: é".encode("latin-1"))

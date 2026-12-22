@@ -751,7 +751,7 @@ def _project_files(extra_dirs, shipped) -> dict:
 
 def _read_project(name, f) -> dict:
     try:
-        p = load_yaml(f.read_text())
+        p = load_yaml(f.read_bytes())
     except yaml.YAMLError as exc:
         raise ContractError(f"project grid-code profile {name!r} ({f}) is not valid YAML: {clip(exc)}") from exc
     if not isinstance(p, dict):

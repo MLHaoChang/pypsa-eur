@@ -1006,4 +1006,4 @@ def load_campus(path) -> Campus:
     path = Path(path)
     if not path.is_file():
         raise ContractError(f"campus file not found: {path}")
-    return build_campus(load_yaml(path.read_text()))
+    return build_campus(load_yaml(path.read_bytes()))

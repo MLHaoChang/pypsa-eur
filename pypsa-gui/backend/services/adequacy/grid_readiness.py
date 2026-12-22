@@ -1280,7 +1280,7 @@ def _poc_sk_min(inp: _Inputs):
     except ImportError:  # pragma: no cover - build-shape branch
         return None, None
     try:
-        campus = load_yaml((inp.dir / "campus_electrical" / "campus_input.yaml").read_text())
+        campus = load_yaml((inp.dir / "campus_electrical" / "campus_input.yaml").read_bytes())
         pcc = campus["campus"]["pcc"]
         bus = pcc.get("pypsa_name")
         if bus not in inp.n.buses.index or not _truthy(inp.n.buses.at[bus, "eh_poc"]):

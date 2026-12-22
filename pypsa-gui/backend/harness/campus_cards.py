@@ -139,7 +139,7 @@ def campus_text(project) -> str | None:
     from services import campus_electrical_service as ce
 
     f = ce.campus_dir(project) / ce.CAMPUS_FILE
-    return f.read_text() if f.is_file() else None
+    return f.read_text(encoding="utf-8", errors="replace") if f.is_file() else None
 
 
 def _save_campus_preview(args: dict) -> list[dict]:

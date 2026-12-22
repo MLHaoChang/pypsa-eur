@@ -68,7 +68,7 @@ def run_ratings(run_dir, rated_mva=None, mva_source="", rated_mw=None, mw_source
     if rated_mw is None:
         path = Path(run_dir) / CAMPUS_YAML
         if path.is_file():
-            pcc = (load_yaml(path.read_text(encoding="utf-8")) or {}).get("pcc") or {}
+            pcc = (load_yaml(path.read_bytes()) or {}).get("pcc") or {}
             if pcc.get("p_connection_mw") is not None:
                 rated_mw, mw_source = pcc["p_connection_mw"], RATED_MW_SOURCE
     return Ratings(rated_mw, mw_source, rated_mva, mva_source)
@@ -87,7 +87,7 @@ def run_data_hash(run_dir) -> str:
 
     path = Path(run_dir) / CAMPUS_YAML
     try:
-        spec = load_yaml(path.read_text(encoding="utf-8"))
+        spec = load_yaml(path.read_bytes())
         if not isinstance(spec, dict):
             raise ContractError(f"{CAMPUS_YAML} is not a mapping")
         return model_hash(spec)

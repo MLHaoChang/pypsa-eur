@@ -152,7 +152,7 @@ def _limit_lines(run: Path) -> list[str]:
     import yaml
 
     try:
-        island = (ce.load_yaml((run / ce.cs.CAMPUS_YAML).read_text()) or {})["campus"]["island"]
+        island = (ce.load_yaml((run / ce.cs.CAMPUS_YAML).read_bytes()) or {})["campus"]["island"]
         limits, window = island["frequency_limits"], island.get("rocof_window_ms")
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
         return []
@@ -366,7 +366,7 @@ def _plan_apply(project) -> dict:
     campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
     sidecar_path, study_path = ce._island_paths(project)
     old_sidecar = sidecar_path.read_text() if sidecar_path.is_file() else None
-    spec = ce.load_yaml(campus_path.read_text())
+    spec = ce.load_yaml(campus_path.read_bytes())
     units = spec["campus"]["units"]
     config = json.loads(old_sidecar) if old_sidecar is not None else None
     if config is None:
@@ -605,7 +605,7 @@ def card_readback(project, rows: list[dict]) -> list:
     import yaml
 
     try:
-        units = ce.load_yaml((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())["campus"]["units"]
+        units = ce.load_yaml((ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes())["campus"]["units"]
         sidecar = json.loads(ce._island_paths(project)[0].read_text())["units"]
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
         return [None] * len(rows)

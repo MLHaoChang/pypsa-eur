@@ -220,7 +220,7 @@ def campus_f_hz(project_dir) -> float:
             f"{CAMPUS_FILE} states the campus, but gridspine is not available in "
             f"this build, so its f_hz cannot be read") from exc
     try:
-        spec = load_yaml(path.read_text())
+        spec = load_yaml(path.read_bytes())
     except yaml.YAMLError as exc:
         raise IslandRefusal(f"{CAMPUS_FILE} is not valid YAML, so its f_hz cannot be read: {clip(exc)}") from exc
     campus = spec.get("campus") if isinstance(spec, dict) else None

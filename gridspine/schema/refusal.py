@@ -168,12 +168,17 @@ def _check_nodes(root) -> None:
             )
 
 
-def load_yaml(text: str):
+def load_yaml(text: str | bytes):
     """
-    ``yaml.safe_load`` for a user's text. Raises ``yaml.YAMLError`` as that
+    ``yaml.safe_load`` for a user's text, or a file's bytes (UTF-8). Raises ``yaml.YAMLError`` as that
     does, and ``UnreadableYaml`` for a document it could not build or that is
     past the bounds above. Aliases are read.
     """
+    if isinstance(text, bytes):
+        try:
+            text = text.decode("utf-8")
+        except UnicodeDecodeError:
+            raise UnreadableYaml("the file is not UTF-8 text") from None
     if len(text) > MAX_WRITTEN_CHARS:
         raise UnreadableYaml(f"the file is longer than {MAX_WRITTEN_CHARS} characters")
     loader = _Loader(text)

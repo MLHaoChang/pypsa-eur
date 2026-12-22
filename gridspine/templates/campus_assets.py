@@ -203,7 +203,7 @@ def load_asset_library(path=None) -> dict:
     path = Path(path or DEFAULT_PATH)
     if not path.is_file():
         raise ContractError(f"asset library file not found: {path}")
-    data = load_yaml(path.read_text())
+    data = load_yaml(path.read_bytes())
     if not isinstance(data, dict):
         raise ContractError("the asset library file must be a mapping")
     _check_library(data)

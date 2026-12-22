@@ -35,14 +35,21 @@ UNREADABLE = {
     "20,000 brackets": "a: " + "[" * 20_000 + "]" * 20_000,
     "surrogate": 'a: {"b\\ud800": 1}',
 }
+#: Stored files that are no UTF-8 text.
+NO_TEXT = {"bytes": b"a: \xff\xfe\xe9", "utf-16": "campus: {}".encode("utf-16")}
+STORED = {**UNREADABLE, **NO_TEXT}
 ODD = {
-    **UNREADABLE,
+    **STORED,
     "list": "[1, 2]",
     "no campus": "a: 1",
     "campus list": "campus: [1]",
 }
 BASE = "/api/campus-electrical/{name}"
 IDS = {"document_id": "0" * 64, "profile_id": "mine", "index": "0"}
+
+
+def raw(text) -> bytes:
+    return text if isinstance(text, bytes) else text.encode()
 
 
 @pytest.fixture
@@ -89,25 +96,25 @@ def test_every_read_answers_with_an_odd_stored_file(client, hub):
     good = (d / ce.CAMPUS_FILE).read_text()
     assert client.get("/api/campus-electrical/Hub").json()["stale"] is False
     for name, text in ODD.items():
-        (d / ce.CAMPUS_FILE).write_text(text)
+        (d / ce.CAMPUS_FILE).write_bytes(raw(text))
         assert_no_server_error(reads(client))
         state = client.get("/api/campus-electrical/Hub").json()
-        assert state["campus_yaml"] == text, name  # shown, so the user can correct it
+        assert state["campus_yaml"] == raw(text).decode(errors="replace"), (
+            name
+        )  # shown, so the user can correct it
         assert state["stale"] is True, name
     (d / ce.CAMPUS_FILE).write_text(good)
-    for name in ("digits", "syntax", "list"):
-        (d / ce.LIBRARY_FILE).write_text(ODD[name])
+    for name in ("digits", "syntax", "list", *NO_TEXT):
+        (d / ce.LIBRARY_FILE).write_bytes(raw(ODD[name]))
         assert_no_server_error(reads(client))
 
 
-@pytest.mark.parametrize(
-    "text", [*UNREADABLE.values(), "[1, 2]"], ids=[*UNREADABLE, "list"]
-)
+@pytest.mark.parametrize("text", [*STORED.values(), "[1, 2]"], ids=[*STORED, "list"])
 def test_a_stored_grid_code_that_cannot_be_read_is_refused(client, hub, text):
     row, _ = hub
     for f in (gc._drafts(row) / "mine.yaml", gc.codes_dir(row) / "mine.yaml"):
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(text)
+        f.write_bytes(raw(text))
     assert_no_server_error(reads(client))
     for method, path in [
         ("get", "drafts/mine"),
@@ -133,7 +140,7 @@ def test_a_stored_grid_code_that_cannot_be_read_is_refused(client, hub, text):
 def test_draft_again_replaces_a_stored_file_that_cannot_be_read(client, hub, text):
     _row, d = hub
     good = (d / ce.CAMPUS_FILE).read_text()
-    (d / ce.CAMPUS_FILE).write_text(text)
+    (d / ce.CAMPUS_FILE).write_bytes(raw(text))
     r = client.post("/api/campus-electrical/Hub/draft", json={"overwrite": True})
     assert r.status_code == 200, r.text
     assert (d / ce.CAMPUS_FILE).read_text() == good
@@ -144,10 +151,10 @@ def test_draft_again_replaces_a_stored_file_that_cannot_be_read(client, hub, tex
     [lambda row: ce.run(row, {"k": 1}), cuts.refresh_ratings],
     ids=["run", "refresh"],
 )
-@pytest.mark.parametrize("text", UNREADABLE.values(), ids=UNREADABLE)
+@pytest.mark.parametrize("text", STORED.values(), ids=STORED)
 def test_an_action_refuses_a_stored_file_that_cannot_be_read(hub, action, text):
     row, d = hub
-    (d / ce.CAMPUS_FILE).write_text(text)
+    (d / ce.CAMPUS_FILE).write_bytes(raw(text))
     with pytest.raises(HTTPException) as exc:
         action(row)
     assert exc.value.status_code == 422
@@ -155,10 +162,10 @@ def test_an_action_refuses_a_stored_file_that_cannot_be_read(hub, action, text):
     assert len(exc.value.detail) < 1000
 
 
-@pytest.mark.parametrize("text", UNREADABLE.values(), ids=UNREADABLE)
+@pytest.mark.parametrize("text", STORED.values(), ids=STORED)
 def test_the_frequency_of_a_stored_file_that_cannot_be_read_is_refused(hub, text):
     row, d = hub
-    (d / ce.CAMPUS_FILE).write_text(text)
+    (d / ce.CAMPUS_FILE).write_bytes(raw(text))
     with pytest.raises(island.IslandRefusal, match="so its f_hz cannot be read") as exc:
         island.campus_f_hz(project_registry.project_dir(row))
     assert len(str(exc.value)) < 1000
@@ -182,22 +189,24 @@ def test_a_bus_name_that_cannot_be_written_is_refused_over_http(client, hub):
     )
 
 
-@pytest.mark.parametrize("text", UNREADABLE.values(), ids=UNREADABLE)
+@pytest.mark.parametrize("text", STORED.values(), ids=STORED)
 def test_the_other_readers_of_a_stored_file_do_not_fail(hub, text):
     row, d = hub
-    (d / ce.CAMPUS_FILE).write_text(text)
-    assert campus_cards._load(text) == {}
+    (d / ce.CAMPUS_FILE).write_bytes(raw(text))
+    # A card shows the text it could read, with a mark for each other byte.
+    shown = {"a": "\ufffd" * 3} if text == NO_TEXT["bytes"] else {}
+    assert campus_cards._load(campus_cards.campus_text(row)) == shown
     assert edit_card_campus._stored_campus(row) is None
     assert tuning.card_readback(row, [{}]) == [None]
     with pytest.raises(tracker.GridComplianceError) as exc:
-        tracker._model_set(text.encode(), "network")
+        tracker._model_set(raw(text), "network")
     assert tracker.UNREADABLE in str(exc.value.__dict__)
 
 
-@pytest.mark.parametrize("text", UNREADABLE.values(), ids=UNREADABLE)
+@pytest.mark.parametrize("text", STORED.values(), ids=STORED)
 def test_an_upload_is_refused_when_the_stored_campus_cannot_be_read(client, hub, text):
     _row, d = hub
-    (d / ce.CAMPUS_FILE).write_text(text)
+    (d / ce.CAMPUS_FILE).write_bytes(raw(text))
     for path, name, content, data, kind in [
         (
             "background-harmonics",

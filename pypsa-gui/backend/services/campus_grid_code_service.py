@@ -778,15 +778,14 @@ def extract(project, document_id: str, profile_id: str | None = None, overwrite:
 def _read_profile(path: Path, what: str, profile_id: str) -> tuple:
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"no {what} grid-code profile {profile_id!r}")
-    text = path.read_text()
     try:
-        profile = ce.load_yaml(text)
+        profile = ce.load_yaml(path.read_bytes())
     except yaml.YAMLError as exc:
         raise HTTPException(status_code=422, detail=ce.clip(
             f"the {what} grid-code profile {profile_id} cannot be read: {exc}")) from exc
     if not isinstance(profile, dict):
         raise HTTPException(status_code=422, detail=f"the {what} grid-code profile {profile_id} is not a mapping")
-    return text, profile
+    return path.read_text(), profile
 
 
 def _shape(project, profile_id: str, text: str, profile: dict, review) -> dict:
@@ -965,7 +964,7 @@ def _summaries(directory: Path) -> list:
         if not ce.cs.PROFILE_ID.fullmatch(f.stem):
             continue
         try:
-            p = ce.load_yaml(f.read_text())
+            p = ce.load_yaml(f.read_bytes())
         except yaml.YAMLError:
             p = None
         if not isinstance(p, dict):
