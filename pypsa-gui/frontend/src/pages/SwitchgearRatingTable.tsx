@@ -10,6 +10,9 @@ import { showResultsTab } from '../layout/flowNavigation'
 import {
   ChipKey, FlagCell, ScheduleScroll, TH, cap, declaredText, ratingText, useEquipmentSchedule,
 } from './results/equipmentSchedule'
+import type { EquipmentSchedule } from '../api/campusElectrical'
+import type { ShownPart } from '../api/displayedResults'
+import ResultState from '../components/ResultState'
 
 /** "IT_BUS (11 kV)" -> bus and voltage; a location the backend wrote otherwise stays whole. */
 function busAndKv(location: string | null, asset: string): { bus: string; kv: string } {
@@ -19,15 +22,23 @@ function busAndKv(location: string | null, asset: string): { bus: string; kv: st
   return { bus: m[1], kv: /not evaluated/i.test(kv) ? 'Not stated' : kv }
 }
 
-export default function SwitchgearRatingTable() {
+/** `shown`: the Electrical design tab's bound equipment schedule (A5.2 S6d), rendered in place of this table's own
+ *  read; an unreadable one says so under the heading, never as an empty table. */
+export default function SwitchgearRatingTable({ shown }: { shown?: ShownPart<EquipmentSchedule> } = {}) {
   const project = useUIStore(s => s.currentProject)
-  const q = useEquipmentSchedule(project)
-  if (!q.isSuccess) return null
-  const rows = q.data.rows.filter(r => r.kind === 'switchgear')
+  const q = useEquipmentSchedule(shown ? null : project)
+  const data = shown ? shown.data : q.isSuccess ? q.data : null
+  const unreadable = shown?.state === 'unreadable'
+  if (!unreadable && !data) return null
+  const rows = (data?.rows ?? []).filter(r => r.kind === 'switchgear')
   return (
     <div className="mt-4" data-testid="switchgear-chosen">
       <h3 className="text-h3 font-semibold mb-1">Switchgear rating chosen</h3>
-      {rows.length === 0 ? (
+      {unreadable ? (
+        <div data-testid="switchgear-unreadable">
+          <ResultState state="unavailable" reason="The equipment schedule could not be read. Try again in a moment." />
+        </div>
+      ) : rows.length === 0 ? (
         <p className="text-[11px] text-muted" data-testid="switchgear-chosen-none">
           No switchgear rating is chosen yet: run the DC Grid study again.
         </p>
