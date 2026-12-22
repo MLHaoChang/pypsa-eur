@@ -1,0 +1,102 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""BATTERY-RELIEF-2 through the energy-hub study: the certificate, its figure beside, the review and the report.
+
+The hub: 60 MW of load, a 62 MW genset (5 %, 8 h) and a 60 MW battery of 8 h behind one 80 MW connection.
+"""
+
+import queue
+import threading
+
+import pandas as pd
+import pypsa
+import pytest
+
+from models.energy_hub import AvailabilityTarget, default_strong_grid_pack
+from services.adequacy import eh_study as S
+from services.adequacy.eh_review import review_report
+from services.reports.evidence import _t_certification
+from services.solver_service import SolverConfig
+
+HOURS = 336
+
+
+def _hub(link_data: bool, link_mw=80.0, **bess):
+    n = pypsa.Network(snapshots=pd.date_range("2030-01-01", periods=HOURS, freq="h"))
+    n.snapshot_weightings.loc[:, :] = 8760.0 / HOURS
+    n.add("Carrier", ["gas", "AC", "battery"])
+    n.add("Bus", ["grid", "site"], carrier="AC")
+    n.add("Load", "load", bus="site", p_set=60.0)
+    data = {"outage_rate_basis": "FOR", "mttr_hours": 8.0}
+    n.add("Generator", "genset", bus="site", carrier="gas", p_nom=62.0, marginal_cost=10.0,
+          outage_rate_value=0.05, **data)  # fmt: skip
+    n.add("Link", "grid_import", bus0="grid", bus1="site", carrier="AC", p_nom=link_mw, eh_role="grid_import",
+          outage_rate_value=0.05 if link_data else float("nan"), **(data if link_data else {}))  # fmt: skip
+    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=65.0, max_hours=8.0, **bess)
+    return n
+
+
+def _certificate(n, goal):
+    from services.pypsa_service import PyPSAService
+
+    base = default_strong_grid_pack()
+    pack = base.model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=2000.0, target_lole_h=goal, certification_metric="mc_lole"),
+        "levers": base.levers.model_copy(update={"storage_duration": False}), "mc_draws": 400,
+        "mc_cov_target": 10.0,  # one batch: two studies then share their draws
+    })  # fmt: skip
+    PyPSAService.set_network(n)
+    report = S.run_eh_study(
+        n, pack, SolverConfig(voll=150.0), lock=PyPSAService.get_lock(), stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(), stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
+    )  # fmt: skip
+    return report, report.sections["certification"].payload
+
+
+@pytest.fixture(scope="module")
+def unknown():
+    return _certificate(_hub(link_data=False), 350.0)
+
+
+def test_an_import_link_without_data_leaves_the_goal_undecided(unknown):
+    _report, cert = unknown
+    batteries = cert["batteries"]
+    assert batteries["connection_unknown"] == [{"cause": "no_outage_data", "names": ["grid_import"], "beside": None}]
+    beside = batteries["beside"]
+    assert beside["id"] == "battery_help" and beside["lole_h_per_year"] < 350.0 < cert["mc_lole_h"]
+    assert cert["lole_ci"][0] <= beside["lole_ci"][0] and cert["verdict"] == "inconclusive"
+    assert cert["undecided_by_battery"] is True and cert["met_on_mean"] is None
+
+
+def test_the_review_asks_for_the_data_not_for_draws(unknown):
+    report, _cert = unknown
+    (finding,) = [f for f in review_report(report.model_dump(mode="json"))["findings"] if f["id"] == "certification_inconclusive"]
+    assert "met by only one of the two results" in finding["title"]
+    assert "Enter the outage data of “grid_import”: it has none." in finding["recommendation"] and not finding["actions"]
+
+
+def test_the_report_says_how_the_batteries_count(unknown):
+    _report, cert = unknown
+    rows = {r[0]: r[1] for r in _t_certification(cert).rows}
+    assert "can't tell which connection limits this site" in rows["Batteries after a failure"]
+    assert any(k.endswith("with the batteries' help") for k in rows)
+    assert not any("atter" in r[0] for r in _t_certification({k: v for k, v in cert.items() if k != "batteries"}).rows)
+
+
+def test_both_results_over_the_goal_still_fail_it():
+    _report, cert = _certificate(_hub(link_data=False), 1e-3 + 8760.0 / HOURS / 400)
+    assert cert["verdict"] == "fail" and "undecided_by_battery" not in cert
+
+
+def test_a_stated_control_counts_and_the_figure_beside_is_without_it():
+    # The connection carries 30 of the 60 MW, so the site needs the genset or the battery beside it.
+    control = {"relief_control": "automatic", "relief_protects": "grid_import", "relief_response_s": 1.0,
+               "relief_failure_on_demand": 0.0}  # fmt: skip
+    _r, held = _certificate(_hub(True, 30.0), 3.0)
+    _r, cert = _certificate(_hub(True, 30.0, **control), 3.0)
+    assert held["batteries"]["uses"][0]["code"] == "no_control_stated"
+    assert cert["batteries"]["uses"][0]["use"] == "controlled"
+    assert cert["mc_lole_h"] == held["batteries"]["beside"]["lole_h_per_year"] < held["mc_lole_h"]
+    assert cert["batteries"]["beside"]["id"] == "without_control"
+    assert cert["batteries"]["beside"]["lole_h_per_year"] == held["mc_lole_h"]

@@ -717,11 +717,11 @@ def _stage_mc_certify(st: _Study) -> None:
         lole_ci=(lo, hi), target_h=target_h, resolution_floor_h=floor,
         n_samples=res.get("n_samples"), ens_met=st.ens_met,
         horizon_years=horizon_years)
-    other_h = either_h(res)
+    other_h, by_battery = either_h(res), False
     if (verdict == "inconclusive" and other_h is not None
             and not below_floor(target_h, floor)
             and (lole <= target_h) != (other_h <= target_h)):
-        met = None
+        met, by_battery = None, True
         note = ("the goal is met by only one of the two results, with and "
                 "without the batteries' help")
     # template-e2e 21: a target under the floor is not a straddle; the
@@ -771,6 +771,9 @@ def _stage_mc_certify(st: _Study) -> None:
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
         **({"batteries": batteries} if batteries is not None else {}),
+        # B5: only one of the two results meets the goal; no draw count and no
+        # tighter plan settles it, the connection's data does.
+        **({"undecided_by_battery": True} if by_battery else {}),
         "engine": "mc_zonal" if zonal is not None else "mc",
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),

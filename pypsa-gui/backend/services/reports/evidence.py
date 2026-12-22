@@ -506,6 +506,21 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
         source_path="/sections")
 
 
+def _battery_rows(payload: dict) -> list[tuple[str, str]]:
+    """BATTERY-RELIEF-2: how the study counts the batteries, and the figure the
+    other way where it differs; no row without a battery."""
+    batteries = payload.get("batteries")
+    if not isinstance(batteries, dict):
+        return []
+    rows = [("Batteries after a failure", F.fmt_text(" ".join(batteries.get("notes") or [])))]
+    beside = batteries.get("beside")
+    if isinstance(beside, dict):
+        name = {"battery_help": "with the batteries' help", "without_control": "without the control"}
+        rows.append((f"{FW.name('expected_shortfall')}, {name[beside['id']]}",
+                     F.fmt_number(beside.get("lole_h_per_year"), unit=FW.unit("expected_shortfall"), digits=2)))
+    return rows
+
+
 def _t_certification(payload: dict) -> EvidenceTable:
     rows = [
         ("Metric", F.fmt_text(payload.get("metric"))),
@@ -527,6 +542,7 @@ def _t_certification(payload: dict) -> EvidenceTable:
     clock = payload.get("clock")
     if isinstance(clock, dict):  # E4-03: only when a step is not one hour
         rows.append(("Time steps", F.fmt_text(" ".join(clock.get("notes") or []))))
+    rows += _battery_rows(payload)
     return _kv("certification", rows,
                "MC LOLE certification of the fixed plan (sampled: the "
                "interval travels with the mean)",
