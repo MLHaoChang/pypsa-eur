@@ -184,9 +184,9 @@ def _cuts_to_apply(project, applied) -> list[dict]:
     new = _new_cuts(proposed, applied)
     if not new:
         found = _judge(project, proposed, new)
+        why = "" if found.verdict == "pass" else f". {found.verdict[0].upper()}{found.verdict[1:]}"
         raise HTTPException(status_code=422, detail=(
-            "nothing to apply: the last campus run proposes no cut the hub can take"
-            + ("" if found.verdict == "pass" else f" ({found.verdict})")))
+            "nothing to apply: the last campus run proposes no cut the hub can take" + why))
     return new
 
 
