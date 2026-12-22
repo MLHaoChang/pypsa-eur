@@ -250,6 +250,8 @@ def check(number):
     for pr in members:
         n = pr["number"]
         print(f"\n== member #{n}")
+        if pr.get("draft"):
+            problems.append(f"#{n} is a draft")
         if not in_repo(pr):
             if str(n) not in allowed_forks:
                 problems.append(

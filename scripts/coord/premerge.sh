@@ -63,6 +63,8 @@ remote=${PREMERGE_REMOTE:-origin}
 base_branch=${PREMERGE_BASE:-master}
 gh_repo=${PREMERGE_REPO:-MLHaoChang/pypsa-eur}
 
+# The scripts of this check run with `python3 -I`: only their own code and the standard
+# library, whatever PYTHONPATH says.
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(git rev-parse --show-toplevel)
 cd "$root"
@@ -163,7 +165,7 @@ kind=member
 if ((!only_verdicts)); then # everything up to the reviewer verdicts
 echo
 echo "== kind"
-if kind=$(python3 "$script_dir/batch_check.py" --kind "$pr" 2>/dev/null); then
+if kind=$(python3 -I "$script_dir/batch_check.py" --kind "$pr" 2>/dev/null); then
   echo "$kind"
 else
   echo "not read"
@@ -249,9 +251,9 @@ else
   trap 'git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"' EXIT
   git worktree add -q --detach "$wt" "$trial"
 
-  # Cloud containers export a PYTHONPATH naming the main checkout; replace it
-  # so every import resolves inside the trial merge.
-  export PYTHONPATH="$wt/pypsa-gui/backend:$wt"
+  # Cloud containers export a PYTHONPATH naming the main checkout; replace it for the
+  # tests, so every import of theirs resolves inside the trial merge.
+  in_trial() { PYTHONPATH="$wt/pypsa-gui/backend:$wt" "$@"; }
   echo "trial merge $trial, python $py"
 
   # The tests that exercise each code-overlap file; a file with none still blocks.
@@ -262,13 +264,13 @@ else
         pytest) pytest_files+=("$t"); tested+=("$t") ;;
         vitest) vitest_files+=("$t"); tested+=("$t") ;;
       esac
-    done < <(python3 "$script_dir/overlap_tests.py" "$wt" "${code_files[@]}")
+    done < <(python3 -I "$script_dir/overlap_tests.py" "$wt" "${code_files[@]}")
   fi
   ((${#code_files[@]} && ${#unmapped[@]} == 0)) && need_sem=1
 
   if ((!need_sem)); then
     echo "not needed (no route, chat-tool, project-ACL or MCP-server change)"
-  elif (cd "$wt/pypsa-gui/backend" && "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${tests_to_run[@]}"); then
+  elif (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${tests_to_run[@]}"); then
     echo "semantic tests: pass"
     sem_ok=1
   else
@@ -282,7 +284,7 @@ else
     echo "== frontend tool-list tests"
     link_node_modules || true
     read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
-    if (cd "$wt/pypsa-gui/frontend" && "${vt_cmd[@]}" "${tool_list_vitests[@]}"); then
+    if (cd "$wt/pypsa-gui/frontend" && in_trial "${vt_cmd[@]}" "${tool_list_vitests[@]}"); then
       echo "frontend tool-list tests: pass"
     else
       echo "frontend tool-list tests: FAIL"
@@ -295,7 +297,7 @@ else
   if grep -Eq "$catalogue_re" <<<"$changed" || ((${#inv_overlap[@]})); then
     echo
     echo "== assistant inventory (harness/catalogue changed)"
-    if "$py" "$wt/pypsa-gui/backend/smoke/assistant_inventory.py" --check; then
+    if in_trial "$py" "$wt/pypsa-gui/backend/smoke/assistant_inventory.py" --check; then
       echo "inventory: pass"
       inv_ok=1
     else
@@ -309,11 +311,11 @@ else
     echo
     echo "== library-gap register (register files changed on both sides)"
     lg=.scratch/library-gap-implementation
-    reg_master=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["audited_master"])' \
+    reg_master=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["audited_master"])' \
       "$wt/$lg/register/source-consumer-register.json" 2>/dev/null || true)
-    if [[ -n $reg_master ]] && (cd "$wt" && "$py" "$lg/register/build_register.py" --root . \
+    if [[ -n $reg_master ]] && (cd "$wt" && in_trial "$py" "$lg/register/build_register.py" --root . \
       --master "$reg_master" --out "$lg/register" --inventory "$lg/baseline/native-inventory.json" --check) \
-      && (cd "$wt/pypsa-gui/backend" && "$py" -m pytest -q -p no:cacheprovider --disable-warnings \
+      && (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings \
         tests/test_library_source_register.py); then
       echo "register: pass (build_register.py --check, test_library_source_register.py)"
       reg_ok=1
@@ -340,13 +342,13 @@ if ((${#code_files[@]})); then
     unique_vt=$(printf '%s\n' "${vitest_files[@]}" | sort -u)
     if [[ -n $unique_py ]]; then
       mapfile -t pyfiles <<<"$unique_py"
-      (cd "$wt/pypsa-gui/backend" && "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${pyfiles[@]}") || ok=0
+      (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${pyfiles[@]}") || ok=0
     fi
     if [[ -n $unique_vt ]]; then
       mapfile -t vtfiles <<<"$unique_vt"
       link_node_modules || true
       read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
-      (cd "$wt/pypsa-gui/frontend" && "${vt_cmd[@]}" "${vtfiles[@]}") || ok=0
+      (cd "$wt/pypsa-gui/frontend" && in_trial "${vt_cmd[@]}" "${vtfiles[@]}") || ok=0
     fi
   fi
   if ((ok)); then
@@ -439,7 +441,7 @@ echo "== reviewer verdicts"
 # A batch PR needs no OK of its own: batch_check.py checks that all its files come
 # from fully reviewed member PRs. A NOT OK on the batch PR still blocks.
 need_rows=
-if [[ $kind != batch ]] && ! need_rows=$(python3 "$script_dir/gate_files.py" "$mbase" "$head"); then
+if [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "$mbase" "$head"); then
   echo "required reviews: not read"
   fail=1
   reasons+=("required reviews: not read")
@@ -483,7 +485,7 @@ verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean maste
 
 if verdicts=$(command -v gh >/dev/null &&
   gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' \
-    | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 "$(dirname "$0")/verdicts.py"); then
+    | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 -I "$(dirname "$0")/verdicts.py"); then
   for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
@@ -555,7 +557,7 @@ fi
 
 if [[ $kind == batch ]]; then
   echo
-  if ! PREMERGE_EXPECT_HEAD=$head python3 "$script_dir/batch_check.py" "$pr"; then
+  if ! PREMERGE_EXPECT_HEAD=$head python3 -I "$script_dir/batch_check.py" "$pr"; then
     fail=1
     reasons+=("batch check")
   fi
@@ -592,9 +594,9 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
-  elif [[ -z $bad && -n $(python3 "$script_dir/ci_required.py" <<<"$runs") ]]; then
+  elif [[ -z $bad && -n $(python3 -I "$script_dir/ci_required.py" <<<"$runs") ]]; then
     # Quick checks green, but the main Test workflow has not created its check runs.
-    echo "  not created yet: $(python3 "$script_dir/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
+    echo "  not created yet: $(python3 -I "$script_dir/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
     fail=1
     reasons+=("checks: Test workflow checks not created yet")
   elif [[ -n $bad ]]; then

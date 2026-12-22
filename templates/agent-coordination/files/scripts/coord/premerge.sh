@@ -46,6 +46,8 @@ remote=${PREMERGE_REMOTE:-origin}
 base_branch=${PREMERGE_BASE:-{{BASE_BRANCH}}}
 gh_repo=${PREMERGE_REPO:-{{REPO}}}
 
+# The scripts of this check run with `python3 -I`: only their own code and the standard
+# library, whatever PYTHONPATH says.
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(git rev-parse --show-toplevel)
 cd "$root"
@@ -129,7 +131,7 @@ if ((!only_verdicts)); then # everything up to the reviewer verdicts
 if ((batches_only)); then
 echo
 echo "== kind"
-if kind=$(python3 "$script_dir/batch_check.py" --kind "$pr" 2>/dev/null); then
+if kind=$(python3 -I "$script_dir/batch_check.py" --kind "$pr" 2>/dev/null); then
   echo "$kind"
 else
   echo "not read"
@@ -210,7 +212,7 @@ else
   if [[ -n $overlap_tests_script ]] && ((${#code_files[@]})); then
     while IFS=$'\t' read -r kind f t; do
       if [[ $kind == none ]]; then unmapped+=("$f"); else overlap_tests+=("$t"); fi
-    done < <("$script_dir/$overlap_tests_script" "$wt" "${code_files[@]}")
+    done < <(env -u PYTHONPATH "$script_dir/$overlap_tests_script" "$wt" "${code_files[@]}")
     ((${#unmapped[@]} == 0)) && need_sem=1
   fi
 
@@ -327,7 +329,7 @@ echo "== reviewer verdicts"
 # mutant survivors (below). Empty means every PR.
 gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || true; else cat; fi; }
 need_rows=
-if ((batches_only)) && [[ $kind != batch ]] && ! need_rows=$(python3 "$script_dir/gate_files.py" "$mbase" "$head"); then
+if ((batches_only)) && [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "$mbase" "$head"); then
   echo "required reviews: not read"
   fail=1
   reasons+=("required reviews: not read")
@@ -370,7 +372,7 @@ verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean maste
 }
 
 if verdicts=$(command -v gh >/dev/null &&
-  gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' | python3 "$(dirname "$0")/verdicts.py"); then
+  gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' | python3 -I "$(dirname "$0")/verdicts.py"); then
   for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
@@ -442,7 +444,7 @@ fi
 
 if [[ $kind == batch ]]; then
   echo
-  if ! PREMERGE_EXPECT_HEAD=$head python3 "$script_dir/batch_check.py" "$pr"; then
+  if ! PREMERGE_EXPECT_HEAD=$head python3 -I "$script_dir/batch_check.py" "$pr"; then
     fail=1
     reasons+=("batch check")
   fi
@@ -479,9 +481,9 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
-  elif [[ -z $bad && -n $(python3 "$(dirname "$0")/ci_required.py" <<<"$runs") ]]; then
+  elif [[ -z $bad && -n $(python3 -I "$(dirname "$0")/ci_required.py" <<<"$runs") ]]; then
     # Quick checks green, but the main Test workflow has not created its check runs.
-    echo "  not created yet: $(python3 "$(dirname "$0")/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
+    echo "  not created yet: $(python3 -I "$(dirname "$0")/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
     fail=1
     reasons+=("checks: Test workflow checks not created yet")
   elif [[ -n $bad ]]; then

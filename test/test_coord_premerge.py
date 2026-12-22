@@ -865,6 +865,14 @@ def test_a_backend_suite_that_did_not_run_is_no_pass(repos, rows, ok):
     assert ("not created yet: GUI backend" in res.stdout) is not ok
 
 
+def test_a_kind_that_cannot_be_read_blocks(repos):
+    remote, clone = repos
+    publish_pr(remote, {"docs/x.md": "x\n"})
+    res = run(clone, pr={"head": None})
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "batch or member: not read" in res.stdout.split("RESULT: blocked")[1]
+
+
 def test_a_head_other_than_the_expected_one_blocks(repos):
     remote, clone = repos
     head = publish_pr(remote, {"a.py": "a2\n"})

@@ -30,7 +30,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Answers `gh api <path> [--paginate] [--jq <filter>]` from api.json.
-FAKE_GH = f"""#!{sys.executable}
+FAKE_GH = f"""#!{sys.executable} -I
 import json, re, subprocess, sys
 from pathlib import Path
 args = [a for a in sys.argv[2:] if a != "--paginate"]
@@ -511,12 +511,79 @@ def test_a_batch_that_conflicts_with_master_blocks(hub):
     hub.blocked("BLOCKS: the batch does not merge cleanly with master")
 
 
+def test_a_draft_member_blocks(hub):
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.api["pulls/1"]["draft"] = True
+    hub.blocked("BLOCKS: #1 is a draft")
+
+
+def test_a_batch_whose_head_moves_during_the_check_blocks(hub):
+    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.premerge()  # writes GitHub's answers
+    res = subprocess.run(
+        [sys.executable, "scripts/coord/batch_check.py", str(BATCH)],
+        cwd=hub.clone,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "PATH": f"{hub.bin}:{os.environ['PATH']}",
+            "PREMERGE_EXPECT_HEAD": "a" * 40,
+        },
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert f"BLOCKS: the head moved to {head} during the check" in res.stdout
+
+
+EXIT_0 = "raise SystemExit(0)\n"
+
+
+@pytest.mark.parametrize("number", [1, BATCH])
+def test_the_check_imports_nothing_from_the_trial_merge(hub, number):
+    files = {
+        "pypsa-gui/backend/routers/x.py": "x\n",  # asks for the trial merge
+        "pypsa-gui/backend/json.py": EXIT_0,
+        "re.py": EXIT_0,
+    }
+    hub.batch(hub.member(1, files, ok=()))
+    res = hub.premerge(number, PREMERGE_PYTHON="/bin/true")
+    assert "trial merge" in res.stdout
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "GK required (e.g. pypsa-gui/backend/" in res.stdout
+    if number == BATCH:
+        assert "BLOCKS: #1 is not fully reviewed" in res.stdout
+
+
+@pytest.mark.parametrize("number", [1, BATCH])
+def test_the_check_ignores_the_caller_s_pythonpath(hub, tmp_path, number):
+    (tmp_path / "path").mkdir()
+    for name in ("json.py", "re.py", "subprocess.py"):
+        (tmp_path / "path" / name).write_text(EXIT_0)
+    env = {"PYTHONPATH": str(tmp_path / "path")}
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}, ok=()))
+    res = hub.premerge(number, **env)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "GK required (e.g. gridspine/x.py): no current" in res.stdout
+    if number == BATCH:
+        hub.batch(hub.member(1, {"gridspine/x.py": "y\n"}))
+        assert hub.premerge(**env).returncode == 0
+
+
 @pytest.mark.parametrize("change", ["closed", "another base"])
 def test_a_batch_pr_must_be_open_against_master(hub, change):
     hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
     pr = hub.api[f"pulls/{BATCH}"]
     pr |= {"state": "closed"} if change == "closed" else {"base": {"ref": "dev"}}
     hub.blocked(f"BLOCKS: #{BATCH} is not an open batch PR against master")
+
+
+@pytest.mark.parametrize("args", [[], ["x"], ["kind", "7"], ["--kind", "x"]])
+def test_other_arguments_only_print_the_usage(args):
+    script = ROOT / "scripts/coord/batch_check.py"
+    res = subprocess.run(
+        [sys.executable, str(script), *args], capture_output=True, text=True
+    )
+    assert res.returncode == 1 and "--kind <pr>" in res.stderr and not res.stdout
 
 
 def test_a_failing_git_command_stops_the_check():
@@ -578,6 +645,18 @@ def test_the_template_checks_a_batch_and_its_members(template):
     whos = ("GK", "SECOND PASS", "SECURITY")
     hub.comments(2, *(f"{who} OK @{two}: checked" for who in whos))
     assert hub.premerge().returncode == 0
+
+
+def test_the_template_ignores_the_caller_s_pythonpath(template, tmp_path):
+    hub = template(batches_only=True)
+    (tmp_path / "path").mkdir()
+    for name in ("json.py", "re.py", "subprocess.py"):
+        (tmp_path / "path" / name).write_text(EXIT_0)
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}, ok=()))
+    for number in (1, BATCH):
+        res = hub.premerge(number, PYTHONPATH=str(tmp_path / "path"))
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert "GK required (e.g. gridspine/x.py): no current" in res.stdout
 
 
 @pytest.mark.parametrize("batches_only", [True, False])
