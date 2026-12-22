@@ -438,6 +438,21 @@ def test_a_failure_beside_the_cut_met_in_vain_is_not_blamed_on_the_genset(saved,
     assert "start from a dead bus (E4)" in trial["verdict"] and "Enlarging “GEN1” from 3 to 6 MW" in trial["verdict"]
 
 
+def test_the_three_events_of_the_running_units_together_are_the_gensets(saved, monkeypatch):
+    _, stopped = _enlarging(saved, monkeypatch, {(2030, 5): {"GEN1": (0.0, 6.0)}}, [_grown(was=None)],
+                            events=[_event(e, hour=5) for e in ("E3", "E5")])
+    assert stopped.startswith("the solve met the cut by enlarging “GEN1”")
+
+
+def test_a_summary_that_is_no_record_says_nothing_of_the_rule(saved):
+    _propose(saved, [_row()])
+    run = ce.campus_dir(saved) / "run"
+    (run / D.FREQ_SUMMARY_JSON).write_text("[]")
+    from services import campus_island_verdict
+
+    assert campus_island_verdict.old_rule(run) is False
+
+
 def test_a_new_genset_that_does_not_run_counts_as_enlarged_from_zero(saved, monkeypatch):
     (trial,), stopped = _enlarging(saved, monkeypatch, {(2030, 5): {"GEN2": (0.0, 4.0)}}, [{"unit": "GEN2", "added": True}])
     assert "Enlarging “GEN2” from 0 to 4 MW did not help" in trial["verdict"] and "“GEN2”" in stopped

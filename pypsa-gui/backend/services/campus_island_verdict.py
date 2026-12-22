@@ -554,5 +554,5 @@ def judge(run, proposed=(), new=()) -> Judgement:
         ],
         results=results,
         no_result=[f"{words} {_at(hours)}" for words, hours in no_result.items()],
-        beyond_running=bool(no_result) or not no_cut.keys() <= {EVENT_WORDS[e] for e in FLOW_EVENTS},
+        beyond_running=not no_cut.keys() <= {EVENT_WORDS[e] for e in FLOW_EVENTS},
     )

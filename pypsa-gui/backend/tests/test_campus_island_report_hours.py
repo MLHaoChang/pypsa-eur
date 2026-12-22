@@ -451,6 +451,11 @@ def test_the_summary_says_which_gensets_count_what_fails_and_what_would_help(sav
     assert _tables(island_report(saved))["freq_summary"]["note"] == "Only this check was run again with these units."
 
 
+def test_nothing_not_viable_and_nothing_to_keep_reads_none(saved):
+    _freq(_run_dir(saved), summary={"not_viable_hours": [], "keep_running": []})
+    assert (_item(saved, "not_viable_hours"), _item(saved, "keep_running")) == ("none", "none")
+
+
 def test_the_note_on_the_check_stands_only_where_a_genset_is_named(saved):
     _freq(_run_dir(saved), summary={"keep_running": [[2030, 8, None, None, None, F.KEEP_NONE]]})
     assert "note" not in _tables(island_report(saved))["freq_summary"]
