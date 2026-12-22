@@ -224,3 +224,16 @@ def test_a_resonance_row_does_not_repeat_that_no_normal_case_was_given():
         {"note": "other"},
         {"note": None},
     ]
+
+
+@pytest.mark.parametrize("judged", [False, True])
+def test_the_filter_design_names_its_pairs_only_where_it_is_not_judged(
+    tmp_path, judged
+):
+    pair = ["grid_export", "grid_import"]
+    manifest = {ce.cs.UNSTATED: {"a": pair, "b": pair}}
+    (tmp_path / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps(manifest))
+    note = "designed for order 5" if judged else f"{ce.cs.UNJUDGED_NOTE}{REASON}"
+    results = {"harmonic_filter": {"rows": [{"note": note}]}}
+    design = ce._links_reason(tmp_path, results)["harmonic_filter"]
+    assert design.get("open_links") == (None if judged else [pair])
