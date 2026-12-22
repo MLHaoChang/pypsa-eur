@@ -7,9 +7,18 @@ peak, never a retired or future unit and never the horizon's highest peak.
 
 from __future__ import annotations
 
-import pytest
+import json
+import pathlib
 
+import pytest
+import pypsa
+
+from services.adequacy import ram_exchange as X
 from services.adequacy import rbd
+from services.study import option_ranking as OR
+from services.study_chain import availability as AV
+from services.study_chain import mix as M
+from services.study_chain import record as R
 from services.study_chain.availability import system_metric
 
 PERIODS = (2027, 2030, 2035)
@@ -29,13 +38,44 @@ def staged():
     return n
 
 
-def only(n, period):
-    """``n`` holding that one period: its assets and its hours, nothing else."""
-    for c in ("Generator", "StorageUnit", "Link", "Line", "Transformer", "Load"):
-        active = n.c[c].get_active_assets(period)
-        n.remove(c, list(active.index[~active]))
-    n.set_snapshots(n.snapshots[n.snapshots.get_level_values(0) == period])
+def varied():
+    """``staged`` with each period's figure depending on something else: the
+    2027 connection energized below the peak, and other outage rates for the
+    gensets of 2027 than for the one of 2035."""
+    n = staged()
+    n.links_t["eh_energization_mw"].loc[2027, "grid_import"] = 10.0
+    n.generators.loc[[f"genset_{k}" for k in range(1, 5)], "outage_rate_value"] = 0.08
+    n.generators.loc["genset_new_2035", "outage_rate_value"] = 0.15
     return n
+
+
+def only(n, period):
+    """A separately built flat network: that period's assets, hours and
+    energized import, added row by row, with no period anywhere."""
+    q = pypsa.Network()
+    q.set_snapshots(n.snapshots[n.snapshots.get_level_values(0) == period].droplevel(0))
+    energized = n.links_t["eh_energization_mw"].loc[period]
+    for cls in ("Carrier", "Bus", "Generator", "StorageUnit", "Link", "Load"):
+        df = n.c[cls].static
+        if cls not in ("Carrier", "Bus"):
+            df = df[n.c[cls].get_active_assets(period)]
+        for name, row in df.iterrows():
+            q.add(cls, name)
+            for col, v in row.items():
+                q.c[cls].static.loc[name, col] = v
+    for link in energized.columns:
+        q.links.loc[link, "p_nom"] = min(
+            q.links.at[link, "p_nom"], energized[link].min()
+        )
+    for comp, attr in (
+        ("loads", "p_set"),
+        ("generators", "p_max_pu"),
+        ("links", "p_max_pu"),
+    ):
+        ts = getattr(n, f"{comp}_t")[attr].loc[period]
+        ts = ts[[c for c in ts.columns if c in getattr(q, comp).index]]
+        getattr(q, f"{comp}_t")[attr] = ts
+    return q
 
 
 def hours(model) -> float:
@@ -52,17 +92,320 @@ def test_a_period_counts_its_own_assets_and_peak(period, peak, h_per_year):
     assert hours(m) == pytest.approx(h_per_year, abs=0.05)
 
 
+@pytest.mark.parametrize("build", [staged, varied])
 @pytest.mark.parametrize("period", PERIODS)
-def test_a_period_equals_a_network_holding_only_that_period(period):
-    got = rbd.template_rbd(staged(), period=period)
-    want = rbd.template_rbd(only(staged(), period))
-    assert rbd.availability(got.root) == rbd.availability(want.root)
-    assert [c.name for c in rbd.components(got.root)] == [
-        c.name for c in rbd.components(want.root)
+def test_a_period_equals_a_network_holding_only_that_period(build, period):
+    got = rbd.template_rbd(build(), period=period)
+    want = rbd.template_rbd(only(build(), period))
+    assert hours(got) == pytest.approx(hours(want), rel=1e-12)
+    assert got.assumptions["critical_peak_mw"] == want.assumptions["critical_peak_mw"]
+    assert [(c.name, c.capacity_mw, c.q) for c in rbd.components(got.root)] == [
+        (c.name, c.capacity_mw, c.q) for c in rbd.components(want.root)
     ]
+
+
+def _import_mw(m) -> float:
+    return next(
+        c.capacity_mw for c in rbd.components(m.root) if c.name == "grid_import"
+    )
+
+
+def test_an_import_counts_no_more_than_it_is_energized_for():
+    n = varied()
+    eff = n.links.at["grid_import", "efficiency"]
+    assert _import_mw(rbd.template_rbd(n, period=2027)) == pytest.approx(10.0 * eff)
+    # 55 MW energized from 2030: the 33 MW link is the limit.
+    assert _import_mw(rbd.template_rbd(n, period=2030)) == pytest.approx(33.0 * eff)
+    # Below the 12.5 MW peak the import alone no longer supplies the site.
+    capped = hours(rbd.template_rbd(n, period=2027))
+    n.links_t["eh_energization_mw"].loc[2027, "grid_import"] = 33.0
+    assert capped > hours(rbd.template_rbd(n, period=2027))
 
 
 def test_every_period_has_its_own_diagram():
     got = rbd.period_rbds(staged())
     assert tuple(got) == PERIODS
     assert [round(hours(m), 1) for m in got.values()] == [46.3, 62.0, 325.4]
+
+
+# ── what leaves the diagram ───────────────────────────────────────────────
+
+
+def _names(m) -> set:
+    return {c.name for c in rbd.components(m.root)}
+
+
+@pytest.mark.parametrize(
+    ("comp", "name"), [("generators", "genset_1"), ("links", "feeder_x")]
+)
+def test_an_inactive_unit_or_branch_leaves_a_flat_diagram(comp, name):
+    n = flat()
+    if comp == "links":
+        row = n.links[n.links.bus1 == "it_bus"].iloc[0]
+        n.add("Link", name, bus0=row.bus0, bus1="it_bus", p_nom=50.0, efficiency=1.0)
+    (m,) = rbd.period_rbds(n).values()
+    assert name in _names(m)
+    getattr(n, comp).loc[name, "active"] = False
+    (m,) = rbd.period_rbds(n).values()
+    assert name not in _names(m)
+
+
+def test_an_inactive_load_leaves_the_peak():
+    n = flat()
+    (before,) = rbd.period_rbds(n).values()
+    n.add("Load", "extra", bus="it_bus", p_set=5.0)
+    (more,) = rbd.period_rbds(n).values()
+    n.loads.loc["extra", "active"] = False
+    (after,) = rbd.period_rbds(n).values()
+    peaks = [m.assumptions["critical_peak_mw"] for m in (before, more, after)]
+    assert peaks == [peaks[0], pytest.approx(peaks[0] + 5.0), peaks[0]]
+
+
+def test_a_vintage_counts_from_its_own_year_on_units_and_branches():
+    n = staged()
+
+    def built(cls, name, attr, sizes):
+        df = n.c[cls].static
+        df.loc[name, [f"{attr}_opt", f"{attr}_extendable"]] = [
+            sum(sizes.values()),
+            True,
+        ]
+        n.meta.setdefault("vintage_results", {}).setdefault(cls, {})[name] = {
+            "initial_capacity": 0.0,
+            "periods": [
+                {"build_year": y, "p_nom_opt": mw, "lifetime": 25.0}
+                for y, mw in sizes.items()
+            ],
+        }
+
+    feeder = n.links.index[n.links.bus1 == "it_bus"][0]
+    n.generators.loc["genset_1", ["build_year", "lifetime"]] = [2027, 40]
+    built("Generator", "genset_1", "p_nom", {2027: 4.0, 2035: 6.0})
+    built("Link", feeder, "p_nom", {2027: 20.0, 2035: 30.0})
+    eff = n.links.at[feeder, "efficiency"]
+    for period, unit, branch in ((2027, 4.0, 20.0), (2030, 4.0, 20.0), (2035, 10, 50)):
+        caps = {
+            c.name: c.capacity_mw
+            for c in rbd.components(rbd.template_rbd(n, period=period).root)
+        }
+        assert caps["genset_1"] == pytest.approx(unit)
+        assert caps[feeder] == pytest.approx(branch * eff)
+
+
+# ── the headline ──────────────────────────────────────────────────────────
+
+
+def flat():
+    from project_templates import eh_templates as T
+
+    return T.BUILDERS["eh_datacenter"]()
+
+
+def test_the_headline_is_the_worst_period_and_lists_every_one():
+    m = AV.period_metric(rbd.period_rbds(staged()), target=0.99)
+    assert m["period"] == 2035 and not m["meets_target"]
+    assert m["lole_hours_per_year"] == pytest.approx(325.4, abs=0.05)
+    assert [
+        (p["period"], round(p["lole_hours_per_year"], 1), p["meets_target"])
+        for p in m["periods"]
+    ] == [(2027, 46.3, True), (2030, 62.0, True), (2035, 325.4, False)]
+    for p in m["periods"]:
+        assert p["eue_mwh_per_year"] == pytest.approx(
+            p["lole_hours_per_year"] * p["critical_load_mw"]
+        )
+
+
+def test_a_tie_goes_to_the_earliest_period():
+    assert AV.worst_period({2030: 0.9, 2027: 0.9, 2035: 0.95}) == 2027
+    assert AV.worst_period({2027: None, 2030: 0.9}) == 2030
+
+
+def test_the_mix_verdict_is_the_worst_periods():
+    # All periods' assets in one diagram gave 0.9861, which met 98 %.
+    fig = M._availability(staged(), 0.98)
+    assert fig["value"] == pytest.approx(0.962848, abs=1e-6)
+    assert fig["meets_target"] is False
+    assert fig["period"] == 2035 and len(fig["periods"]) == 3
+
+
+def _without_load(n, period):
+    n.loads_t.p_set.loc[period, "it_load"] = 0.0
+    return n
+
+
+def test_a_period_without_critical_load_is_listed_and_not_ranked():
+    fig = M._availability(_without_load(staged(), 2035), 0.98)
+    assert fig["period"] == 2030
+    assert fig["periods"][-1]["availability"] is None
+    assert fig["periods"][-1]["reason"] == AV.NO_LOAD_REASON
+
+
+def test_no_period_with_critical_load_is_no_figure():
+    n = staged()
+    n.loads_t.p_set["it_load"] = 0.0
+    fig = M._availability(n, 0.98)
+    assert fig["value"] is None and "no load in any period" in fig["reason"]
+
+
+def _unsupplied(n, *periods):
+    """No grid import and no genset in ``periods``: the load has no supply."""
+    n.links_t["eh_energization_mw"].loc[list(periods), "grid_import"] = 0.0
+    n.generators.loc["genset_new_2035", "p_nom_opt"] = 0.0
+    return n
+
+
+def test_a_period_with_load_and_no_diagram_refuses_the_whole_figure():
+    with pytest.raises(rbd.PeriodDiagramError) as exc:
+        rbd.period_rbds(_unsupplied(staged(), 2030, 2035))
+    assert list(exc.value.causes) == [2030, 2035]
+    fig = M._availability(_unsupplied(staged(), 2030), 0.98)
+    assert fig["value"] is None and "2030: nothing supplies" in fig["reason"]
+
+
+def test_the_all_periods_diagram_is_a_catalogue_never_a_figure():
+    n = staged()
+    m = rbd.template_rbd(n)
+    assert {"genset_1", "genset_new_2035"} <= _names(m)
+    with pytest.raises(AV.MetricInputError, match="every investment period"):
+        system_metric(m)
+    with pytest.raises(X.RamExchangeError, match="every investment period"):
+        X.constraints_out(m, n.generators.index, 0.99, "r1")
+
+
+# ── the RAM exchange ──────────────────────────────────────────────────────
+
+
+def exchange(n, target=0.99):
+    return X.constraints_out_by_period(n, rbd.period_rbds(n), target, "r1")
+
+
+def test_the_floor_takes_the_largest_cover_and_the_largest_k_apart(monkeypatch):
+    floors = {
+        2027: {"k": 3, "cover_mw": 30.0},
+        2030: {"k": 1, "cover_mw": 55.0},
+        2035: {"k": 3, "cover_mw": 55.0},
+    }
+    got = X._period_floor(
+        {
+            p: {"n_units": 4, "floor_mw": 60.0, "refused": None, **f}
+            for p, f in floors.items()
+        }
+    )
+    assert (got["k"], got["k_period"]) == (3, 2027)
+    assert (got["cover_mw"], got["cover_period"]) == (55.0, 2030)
+
+
+def test_the_exchange_carries_the_worst_period_and_each_values_period():
+    ex = exchange(staged())
+    kept = X.by_period(ex)
+    assert ex["check"]["period"] == kept["period"] == 2035
+    assert [p["period"] for p in kept["periods"]] == list(PERIODS)
+    # A retired unit keeps the derate of the period it served in.
+    assert set(ex["derates"]) == {
+        *(f"genset_{k}" for k in range(1, 5)),
+        "genset_new_2035",
+        "grid_supply",
+    }
+    assert kept["derate_periods"]["genset_1"] == 2027
+    assert kept["derate_periods"]["genset_new_2035"] == 2035
+    assert kept["not_derated"] == []
+    assert X.floor_row(ex["rows"])["value"] == ex["floor"]["cover_mw"]
+
+
+def test_a_derate_is_the_lowest_over_the_periods(monkeypatch):
+    real = X.constraints_out
+    lower = iter((0.9, 0.7, 0.8))
+
+    def out(*a):
+        ex = real(*a)
+        return {**ex, "derates": {**ex["derates"], "grid_supply": next(lower)}}
+
+    monkeypatch.setattr(X, "constraints_out", out)
+    ex = exchange(staged())
+    assert ex["derates"]["grid_supply"] == 0.7
+    assert ex["derate_periods"]["grid_supply"] == 2030
+
+
+def test_one_period_that_refuses_the_floor_refuses_it_for_all():
+    # 2030 holds the grid supply alone: at 99.9 % it would have to be out.
+    ex = exchange(staged(), 0.999)
+    assert X.floor_row(ex["rows"]) is None and ex["floor"]["cover_mw"] is None
+    assert list(ex["floor"]["refused_periods"]) == [2030]
+
+
+def test_a_unit_serving_only_without_critical_load_is_named():
+    ex = exchange(_without_load(staged(), 2035))
+    assert "genset_new_2035" not in ex["derates"]
+    assert X.by_period(ex)["not_derated"] == ["genset_new_2035"]
+
+
+# ── a flat network is unchanged ───────────────────────────────────────────
+
+
+def test_a_flat_network_keeps_every_byte():
+    pins = json.loads(
+        (
+            pathlib.Path(__file__).parent / "fixtures/flat_availability_pins.json"
+        ).read_text()
+    )
+    n = flat()
+    assert M._availability(n, 0.999) == pins["mix"]
+    ex = exchange(n, 0.999)
+    assert ex == pins["ram"]
+    assert X.by_period(ex) is None
+
+
+# ── records written before ────────────────────────────────────────────────
+
+
+def _ram_record(**kw):
+    return R.build_record(
+        "ram", status="done", ledger=None, records={}, network_fingerprint="fp", **kw
+    )
+
+
+def _ram_row(rec, staged):
+    rows = R.evaluate({"ram": rec}, None, network_fingerprint="fp", staged=staged)
+    return next(r for r in rows if r["stage"] == "ram")
+
+
+def test_a_ram_record_of_all_periods_at_once_is_out_of_date():
+    old = _ram_record()
+    assert "by_period" not in old
+    row = _ram_row(old, True)
+    assert R.ALL_PERIODS_CODE in row["stale_because"]
+    assert row["status"] == R.OUT_OF_DATE
+    # The same record on a flat network, and a new one, carry no such mark.
+    assert R.ALL_PERIODS_CODE not in _ram_row(old, False)["stale_because"]
+    new = _ram_record(by_period=X.by_period(exchange(staged())))
+    assert R.ALL_PERIODS_CODE not in _ram_row(new, True)["stale_because"]
+    assert R.validate(json.loads(json.dumps(new))) == new
+
+
+@pytest.mark.parametrize("raw", [{}, {"periods": []}, {"periods": [{"period": 1}]}, 3])
+def test_a_malformed_by_period_is_refused(raw):
+    with pytest.raises(R.StageRecordError):
+        _ram_record(by_period=raw)
+
+
+def test_a_mix_figure_of_all_periods_at_once_is_not_shown(monkeypatch):
+    monkeypatch.setattr(
+        OR,
+        "bundle_figures",
+        lambda forks: [{"cost": 1.0, "reason": None} for _ in forks],
+    )
+
+    def fork(fig, staged=True):
+        net = {"staged": True} if staged else {}
+        return {
+            "state": {"network": net},
+            "result": {"figures": {"availability": fig}},
+        }
+
+    old = {"value": 0.9861, "meets_target": True}
+    new = {"value": 0.9628, "meets_target": False, "period": 2035, "periods": [{}]}
+    a, b, c = OR.mix_figures([fork(old), fork(new), fork(old, staged=False)])
+    assert a["availability"] == {"value": None, "reason": M.ALL_PERIODS_FIGURE}
+    assert not a["meets_target"] and not a["judged_availability"]
+    assert b["availability"]["value"] == 0.9628
+    assert c["availability"]["value"] == 0.9861

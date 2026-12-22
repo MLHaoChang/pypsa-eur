@@ -868,6 +868,8 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return "an assumption it read has changed"
     if code.startswith("basis:"):
         return "a study-basis criterion it judged has changed"
+    if code == "all_periods":
+        return "its availability was not worked out for each investment period"
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
@@ -1197,6 +1199,12 @@ def ram_record_lines(src: dict | None) -> list[str]:
         return ["The study-chain RAM stage record (scenario_bundle_ram.json) could not be read."]
     out = [f"Study-chain RAM stage record, run {_stored(rec.get('run_id'))}, artefact "
            f"{_stored(rec.get('artefact_id'))}, as stored: not covered by the report's staleness check."]
+    per = rec.get("by_period")
+    if src.get("staged") and not isinstance(per, dict):
+        out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
+                   "stage again.")
+    elif isinstance(per, dict) and per.get("not_derated"):
+        out.append(f"No derate (in service only where there is no critical load): {_record_value(per['not_derated'])}")
     for key, label in _RAM_RECORD_KEYS:
         v = rec.get(key)
         form = "" if key == "target_availability" or v is None or isinstance(v, dict) \

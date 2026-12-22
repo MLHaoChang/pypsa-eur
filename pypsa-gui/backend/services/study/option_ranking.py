@@ -640,6 +640,13 @@ def _q(x: float | None) -> float | None:
     return float(f"{x:.{SIG_FIGS - 1}e}")
 
 
+def _all_periods(fork: dict, fig: dict) -> bool:
+    """A staged fork's availability stored before it was worked out per
+    investment period: it counts every period's assets, so it is not shown."""
+    staged = ((fork.get("state") or {}).get("network") or {}).get("staged")
+    return bool(staged) and fig.get("value") is not None and "periods" not in fig
+
+
 def mix_figures(forks: list[dict]) -> list[dict]:
     """Each mix fork's cost (``bundle_figures``' rule and reasons) and the
     planned design's availability, CO2 and CFE from the same planning table.
@@ -661,6 +668,8 @@ def mix_figures(forks: list[dict]) -> list[dict]:
                 got[key] = {"value": None, "reason": row["reason"]}
             elif not isinstance(fig, dict):
                 got[key] = {"value": None, "reason": M.NOT_RECORDED}
+            elif key == "availability" and _all_periods(f, fig):
+                got[key] = {"value": None, "reason": M.ALL_PERIODS_FIGURE}
             else:
                 v = _finite(fig.get("value"))
                 got[key] = {

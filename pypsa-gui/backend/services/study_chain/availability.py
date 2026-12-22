@@ -31,7 +31,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
-from services.adequacy import ram
+from services.adequacy import ram, rbd
 from services.adequacy.metrics import HOURS_PER_YEAR
 
 MINUTES_PER_YEAR = HOURS_PER_YEAR * 60.0
@@ -166,7 +166,12 @@ def system_metric(
 ) -> dict:
     """The agreed metric for an ``rbd.RBDModel``: one headline value with the
     target beside it (Guided) and its LOLE and EUE. The load is the model's
-    ``critical_peak_mw``; a model without one is refused."""
+    ``critical_peak_mw``; a model without one is refused, and so is a staged
+    network's all-periods diagram (``period_metric`` reads its periods)."""
+    try:
+        rbd.refuse_all_periods(model)
+    except ValueError as exc:
+        raise MetricInputError(str(exc)) from exc
     if target is not None:
         target = _availability(target)
     load = _load(model.assumptions.get("critical_peak_mw"))
@@ -189,4 +194,51 @@ def system_metric(
         "critical_load_mw": load,
         "inherent_availability": sys_row.inherent,
         "note": NO_SUPPORT_NOTE if _no_support(support) else None,
+    }
+
+
+NO_LOAD_REASON = "no critical load in this period"
+_PERIOD_KEYS = (
+    "availability",
+    "lole_hours_per_year",
+    "eue_mwh_per_year",
+    "critical_load_mw",
+    "meets_target",
+)
+
+
+def worst_period(availability: Mapping) -> object:
+    """The period with the lowest availability of ``{period: availability}``,
+    the earliest on a tie; a period without one (None) is not ranked. Owner
+    decision STAGED-OUTAGE-1: it is the headline."""
+    ranked = [(a, p) for p, a in availability.items() if a is not None]
+    if not ranked:
+        raise MetricInputError("no period has an availability")
+    return min(ranked)[1]
+
+
+def period_metric(models: Mapping, *, target: float | None = None) -> dict:
+    """The agreed metric of a network's ``rbd.period_rbds``: on a flat network
+    exactly ``system_metric``; on a staged one the worst period's, with
+    ``period`` naming it and ``periods`` listing every one."""
+    got = {
+        p: None if m is None else system_metric(m, target=target)
+        for p, m in models.items()
+    }
+    if list(got) == ["ALL"]:
+        return got["ALL"]
+    worst = worst_period(
+        {p: None if m is None else m["availability"] for p, m in got.items()}
+    )
+    return {
+        **got[worst],
+        "period": worst,
+        "periods": [
+            {
+                "period": p,
+                **{k: None if m is None else m[k] for k in _PERIOD_KEYS},
+                **({"reason": NO_LOAD_REASON} if m is None else {}),
+            }
+            for p, m in got.items()
+        ],
     }

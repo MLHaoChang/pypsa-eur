@@ -89,6 +89,29 @@ def _assumed(model) -> str:
     return f" (assumed {'; '.join(params)})" if params else ""
 
 
+def _periods(ex: Mapping) -> str:
+    """A staged network's worst period, every period's availability and the
+    period each handed-on value came from, or ""."""
+    from services.adequacy.ram_exchange import by_period
+
+    check, got = ex["check"], by_period(ex)
+    if got is None:
+        return ""
+    each = ", ".join(
+        f"{p['period']} {p.get('reason') or format(p['availability'], '.4%')}"
+        for p in check["periods"]
+    )
+    said = [f"worst period {check['period']} ({each})"]
+    if got["cover_period"] is not None:
+        said.append(f"firm cover from {got['cover_period']}, k from {got['k_period']}")
+    if got["derate_periods"]:
+        rows = ", ".join(f"{g} {p}" for g, p in got["derate_periods"].items())
+        said.append(f"derates from {rows}")
+    if got["not_derated"]:
+        said.append(f"no derate for {', '.join(got['not_derated'])}")
+    return ", " + "; ".join(said)
+
+
 def _skip_reason(check: Mapping) -> str:
     skipped = check.get("skipped")
     return (
@@ -186,12 +209,12 @@ class Template:
     # ── checks ──────────────────────────────────────────────────────────────
 
     def ram(self, plan: Mapping, state: Mapping) -> dict:
-        from services.adequacy.rbd import template_rbd
+        from services.adequacy.rbd import period_rbds
 
         n_fixed = fixed(self.network, self.caps)
         run = f"{self.run_id}/r{state['round']}/ram"
         try:
-            model = template_rbd(n_fixed)
+            models = period_rbds(n_fixed)
         except ValueError as exc:
             return {
                 "ok": False,
@@ -199,12 +222,14 @@ class Template:
                 "skipped": f"no reliability diagram ({exc})",
                 "source": run,
             }
-        ex = X.constraints_out(model, n_fixed.generators.index, self.target, run)
+        ex = X.constraints_out_by_period(n_fixed, models, self.target, run)
         check = ex["check"]
+        # The headline's own diagram: a staged network's worst period.
+        model = models[check.get("period", "ALL")]
         out = {
             "ok": bool(check.get("meets_target")),
             "evaluated": 1,
-            "source": f"RAM run {run}{_assumed(model)}",
+            "source": f"RAM run {run}{_periods(ex)}{_assumed(model)}",
             "derates": {
                 r["target"]: r["value"] for r in ex["rows"] if r["key"] == R.DERATE
             },

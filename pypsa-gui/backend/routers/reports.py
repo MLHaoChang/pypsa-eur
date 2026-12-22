@@ -515,11 +515,12 @@ def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
         return {"ram": {"state": "unreadable", "message": ""}}
 
 
-def _study_record_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str, Any]:
+def _study_record_sources(project: AuthorizedProject, d: pathlib.Path, *, staged: bool = False) -> dict[str, Any]:
     """The two stored records the study chapters print as stored (DC chain 33): the latest intent comparison's
     BESS requirement table (one locked read of the in-memory record, keyed on this project; nothing is started or
     recomputed) and the study-chain RAM stage record file. No file is no source; one that cannot be read is
-    ``{"record": None}``, which the chapter says in words."""
+    ``{"record": None}``, which the chapter says in words. ``staged``: the network has investment periods, so a RAM
+    record without them reads as out of date."""
     import json
 
     from services.compare import intent_jobs
@@ -532,7 +533,8 @@ def _study_record_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[s
         except (OSError, ValueError, RecursionError):   # UnicodeDecodeError is a ValueError; deep nesting recurses
             logger.warning("reports: RAM stage record not read", exc_info=True)
             record = None
-        out["ram_record"] = {"record": record if isinstance(record, dict) else None}
+        out["ram_record"] = {"record": record if isinstance(record, dict) else None,
+                             **({"staged": True} if staged else {})}
     return out
 
 
@@ -670,7 +672,8 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         out.update(_study_load_sources(project, d))
         out.update(_study_time_base_source(project))
         out.update(_study_ram_source(project))
-        out.update(_study_record_sources(project, d))
+        staged = bool((out["study_chain"].get("network") or {}).get("staged"))
+        out.update(_study_record_sources(project, d, staged=staged))
     if (d / "island_config.json").is_file() \
             or (d / "campus_electrical" / "run" / "campus_freq_events.csv").is_file():
         import importlib

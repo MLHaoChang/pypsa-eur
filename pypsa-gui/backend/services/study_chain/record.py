@@ -158,6 +158,11 @@ def ledger_index(ledger: Iterable[Any] | None) -> dict[str, Mapping]:
     return out
 
 
+#: ``stale_because`` code of a staged network's RAM record written before
+#: availability was worked out per investment period.
+ALL_PERIODS_CODE = "all_periods"
+
+
 def ledger_fingerprint(row: Mapping | None) -> str:
     """One ledger row's fingerprint over its value fields; an absent row has its own."""
     if row is None:
@@ -308,6 +313,22 @@ def _list(value: Any, what: str) -> list:
     return list(value)
 
 
+def _by_period(raw: Any) -> dict:
+    """A staged network's availability per investment period, as the RAM stage
+    worked it out (``ram_exchange.by_period``)."""
+    _need(isinstance(raw, Mapping), "by_period must be an object")
+    periods = _list(raw.get("periods"), "by_period.periods")
+    _need(bool(periods), "by_period must list the periods")
+    for row in periods:
+        _need(
+            isinstance(row, Mapping)
+            and isinstance(row.get("period"), int)
+            and "availability" in row,
+            "each period needs its year and its availability",
+        )
+    return {**raw, "periods": [dict(row) for row in periods]}
+
+
 def validate(raw: Any) -> dict:
     """The record in canonical form; StageRecordError when it breaks the schema."""
     _need(isinstance(raw, Mapping), "a stage record must be an object")
@@ -355,6 +376,12 @@ def validate(raw: Any) -> dict:
         "constraints_out": [
             _constraint(c) for c in _list(raw.get("constraints_out"), "constraints_out")
         ],
+        # Stored only when given, so older records keep their fingerprint.
+        **(
+            {"by_period": _by_period(raw["by_period"])}
+            if raw.get("by_period") is not None
+            else {}
+        ),
     }
 
 
@@ -400,6 +427,7 @@ def build_record(
     now: _dt.datetime | None = None,
     basis: Mapping | None = None,
     criteria: Iterable[str] = (),
+    by_period: Mapping | None = None,
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
@@ -433,6 +461,7 @@ def build_record(
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),
             "constraints_out": list(constraints_out),
+            "by_period": by_period,
         }
     )
 
@@ -467,6 +496,7 @@ def evaluate(
     attempts: Mapping[str, Any] | None = None,
     store_problem: str | None = None,
     basis: Mapping | None = None,
+    staged: bool = False,
 ) -> list[dict]:
     """Every stage, in order, with its effective status and freshness.
 
@@ -486,6 +516,10 @@ def evaluate(
       from the current one, an upstream record differs from the one it pinned,
       or an upstream stage is not settled (not run, running, failed, out of
       date or unreadable). A skipped upstream is settled.
+    - ``staged`` (the network has investment periods): a done RAM record without
+      ``by_period`` is out of date too (``ALL_PERIODS_CODE``). It was written
+      when one diagram counted every period's assets, and its network
+      fingerprint still matches.
     - Otherwise its own status, ``done`` or ``skipped``, with freshness
       ``fresh`` only when every compare was made: a pinned network with no
       current fingerprint, a pinned ledger row with no readable ledger, a
@@ -551,6 +585,9 @@ def evaluate(
                 network_match(pinned) if network_match else network_fingerprint
             ) != pinned:
                 because.append("network")
+        if staged and stage == "ram" and rec["status"] == DONE:
+            if "by_period" not in rec:
+                because.append(ALL_PERIODS_CODE)
         for up in UPSTREAM[stage]:
             if status_of[up] not in RECORD_STATUSES:
                 because.append(f"upstream:{up}:{status_of[up]}")

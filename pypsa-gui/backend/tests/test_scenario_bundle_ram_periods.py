@@ -1,0 +1,177 @@
+"""The bundle's RAM stage on a staged network (gridspine-coherence 04): what
+its record and file keep of every investment period, and how a record made
+before that reads."""
+
+# ruff: noqa: F811 -- imported shared fixtures.
+from __future__ import annotations
+
+import json
+import threading
+from types import SimpleNamespace
+
+import pytest
+
+from services import project_meta, study_chain
+from services.reports import chapters as C
+from services.study_chain import bundle as B
+from services.study_chain import bundle_chain as BC
+from services.study_chain import record as R
+from tests.test_adequacy_rbd_periods import (
+    PERIODS,
+    _unsupplied,
+    _without_load,
+    staged,
+)
+from tests.test_scenario_bundle_chain import made  # noqa: F401
+from tests.test_template_marker import (  # noqa: F401
+    baseline,
+    dc_marker,
+    eh_base,
+)
+
+
+def run_ram(made, monkeypatch, n, target):
+    """The RAM stage alone, on ``n``, in the first fork's folder."""
+    monkeypatch.setattr(BC, "_fork_network", lambda r, notes=True: (n, None))
+    r = BC.StageRun(
+        fork_dir=made.dirs[0],
+        fork_name=made.names[0],
+        run_id="r1",
+        ctx=None,
+        network_fingerprint="fp",
+        ledger_keys=[],
+        overrides={B.AVAILABILITY_TARGET: target},
+        stop_event=threading.Event(),
+    )
+    BC._run_ram(r)
+    return study_chain.stored_records(made.dirs[0])["ram"], r
+
+
+def test_the_record_and_the_file_keep_every_period(made, monkeypatch):
+    rec, _ = run_ram(made, monkeypatch, staged(), 0.99)
+    assert rec["status"] == R.DONE
+    assert rec["by_period"]["period"] == 2035
+    assert [p["period"] for p in rec["by_period"]["periods"]] == list(PERIODS)
+    stored = json.loads((made.dirs[0] / BC.RAM_FILE).read_text())
+    assert stored["check"]["period"] == 2035
+    assert stored["by_period"] == rec["by_period"]
+    assert not stored["check"]["meets_target"]
+
+
+def test_a_period_that_refuses_the_floor_skips_the_stage_by_name(made, monkeypatch):
+    rec, r = run_ram(made, monkeypatch, staged(), 0.999)
+    assert rec["status"] == R.SKIPPED and not rec["constraints_out"]
+    assert rec["reason"] == (
+        "No firm floor is held: in 2030, every unit in the diagram would have "
+        "to be assumed out to meet the target."
+    )
+    assert [p["period"] for p in rec["by_period"]["periods"]] == list(PERIODS)
+    # Planning repeats the reason and holds no floor.
+    assert BC._ram_rows(r) == ([], rec["reason"])
+
+
+def test_missing_outage_data_is_named_with_its_period(made, monkeypatch):
+    n = staged()
+    n.generators.loc["grid_supply", "carrier"] = "unknown"
+    n.generators.loc["grid_supply", "outage_rate_value"] = float("nan")
+    rec, _ = run_ram(made, monkeypatch, n, 0.99)
+    assert "in 2030 (no outage data for grid_supply)" in rec["reason"]
+
+
+def test_periods_without_a_diagram_skip_the_stage_by_name(made, monkeypatch):
+    rec, _ = run_ram(made, monkeypatch, _unsupplied(staged(), 2030, 2035), 0.99)
+    assert rec["reason"] == (
+        "No firm floor is held: there is no reliability diagram for 2030, 2035."
+    )
+
+
+def _probe(made):
+    ctx = SimpleNamespace(network=staged())
+    return ctx, study_chain.NetworkProbe("fp", None, frozenset({"fp"}), True)
+
+
+def test_a_stored_record_of_all_periods_at_once_hands_on_no_rows(made, monkeypatch):
+    run_ram(made, monkeypatch, staged(), 0.99)
+    _, probe = _probe(made)
+    study_chain.record_stage(made.dirs[0], "inputs")
+    run_ram(made, monkeypatch, staged(), 0.99)
+    assert study_chain.ram_exchange(made.dirs[0], probe)["state"] == R.FRESH
+
+    def old_form(stored):
+        del stored["records"]["ram"]["by_period"]
+        return stored
+
+    project_meta.update_key(made.dirs[0], study_chain.META_KEY, old_form)
+    got = study_chain.ram_exchange(made.dirs[0], probe)
+    assert got["state"] == R.STALE and got["rows"] == []
+    assert got["because"] == [R.ALL_PERIODS_CODE]
+    state = study_chain.chain_state(made.dirs[0], probe)
+    assert state["network"]["staged"] is True
+
+
+def test_the_live_and_the_saved_network_say_they_are_staged(monkeypatch):
+    from services.provenance_graph import runs
+
+    monkeypatch.setattr(
+        runs, "settled_digest_set", lambda ctx, quiet: (True, ("fp", frozenset()))
+    )
+    monkeypatch.setattr(
+        runs, "input_digest_set", lambda ctx, exact: ("fp", frozenset())
+    )
+    ctx = SimpleNamespace(network=staged())
+    assert study_chain.context_probe(ctx).staged is True
+    seen = {}
+    monkeypatch.setattr(
+        study_chain, "chain_state", lambda d, probe: seen.update(probe=probe)
+    )
+    monkeypatch.setattr(
+        "services.ic_sensitivity._load_saved", lambda directory, name: ctx
+    )
+    BC.comparison_state("d", "f")
+    assert seen["probe"].staged is True
+
+
+@pytest.mark.parametrize("staged_network", [True, False])
+def test_the_report_says_an_old_record_is_out_of_date(staged_network):
+    rec = {"run_id": "r1", "artefact_id": "a", "check": {}, "floor": {}}
+    src = {"record": rec, **({"staged": True} if staged_network else {})}
+    said = any(line.startswith("Out of date:") for line in C.ram_record_lines(src))
+    assert said is staged_network
+    new = {**rec, "by_period": {"periods": [{}], "not_derated": ["g9"]}}
+    lines = C.ram_record_lines({**src, "record": new})
+    assert not any(line.startswith("Out of date:") for line in lines)
+    assert any("g9" in line for line in lines)
+
+
+def test_the_report_words_name_the_cause():
+    assert C._because_words(R.ALL_PERIODS_CODE, {}) == (
+        "its availability was not worked out for each investment period"
+    )
+
+
+def test_the_report_source_carries_that_the_network_is_staged(tmp_path):
+    from routers import reports
+
+    (tmp_path / BC.RAM_FILE).write_text(json.dumps({"run_id": "r1"}))
+    project = SimpleNamespace(uuid="p")
+    src = reports._study_record_sources(project, tmp_path, staged=True)
+    assert src["ram_record"] == {"record": {"run_id": "r1"}, "staged": True}
+
+
+def test_the_chain_feedback_judges_the_worst_period():
+    from services.study_chain import feedback_template as FT
+
+    t = SimpleNamespace(
+        network=_without_load(staged(), 2027), caps={}, target=0.98, run_id="t"
+    )
+    got = FT.Template.ram(t, {}, {"round": 1})
+    assert got["ok"] is False
+    assert got["value"] == pytest.approx(0.962848, abs=1e-6)
+    for said in (
+        "worst period 2035 (2027 no critical load in this period, 2030 99.2926%, "
+        "2035 96.2848%)",
+        "firm cover from 2035, k from 2035",
+        "genset_new_2035 2035",
+        "no derate for genset_1, genset_2, genset_3, genset_4",
+    ):
+        assert said in got["source"], got["source"]
