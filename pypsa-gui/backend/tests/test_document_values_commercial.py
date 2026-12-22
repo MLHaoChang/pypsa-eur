@@ -7,6 +7,9 @@ section 7 adds:
   currency other than the project's;
 - CDV-02 /MWh into a per_kwh item is the one scale, ×1/1000, exact; the row keeps the raw
   value and unit; the apply writes it through the solver-config route and reads it back;
+- CDV-02b ct/kWh into a per_kwh item is the other declared scale, ×1/100 (owner
+  SCU05-CTKWH-1), recorded in the lineage; `ct` is a euro cent only; an unknown sub-unit
+  still refuses by name;
 - CDV-03 no other unit converts: /kWh or /kW/yr into a per_kw_month item refuses;
 - CDV-04 money is stated, never assumed: no currency is `money_basis_missing`; a project
   with no finance currency is disclosed on the card;
@@ -127,7 +130,8 @@ def test_cdv02_mwh_into_a_per_kwh_item_is_the_one_scale_and_the_apply_reads_it_b
     (card,) = cards
     (row,) = [r for r in card["edit_card"]["rows"] if r["role"] == "typed"]
     assert (row["old"], row["new"], row["field"]) == (0.2, 0.0725, "periods[peak].rate")
-    assert (row["source"]["page"], row["source"]["raw"], row["source"]["raw_unit"]) == (1, "72.50", "EUR/MWh")
+    assert (row["source"]["page"], row["source"]["raw"], row["source"]["raw_unit"], row["source"]["scale"]) == (
+        1, "72.50", "EUR/MWh", "1000")
     assert card["edit_card"]["says"] == "Import tariff › Energy, peak period: rate 0.2 → 0.0725 EUR/kWh"
     assert row["unit"] == "EUR/kWh" and row["label"] == "Energy, peak period: rate"
     assert len(row["basis"]) == 64  # the stored config's sha256 at preview (compare-and-set)
@@ -137,6 +141,59 @@ def test_cdv02_mwh_into_a_per_kwh_item_is_the_one_scale_and_the_apply_reads_it_b
     assert result["_edit_receipt"]["outcome"] == "verified"
     item = _stored()["import_tariff"]["items"][0]
     assert item["periods"][0]["rate"] == 0.0725 and item["periods"][1]["rate"] == 0.1
+
+
+CT_SHEET = [["Netzentgelt 2030", "Arbeitspreis Spitze 7.25 ct/kWh", "Arbeitspreis Nacht 9.5 Rp/kWh"]]
+CT_PEAK = {"target": "tariff", "entity": "energy", "field": "periods[peak].rate", "page": 1,
+           "quote": "Arbeitspreis Spitze 7.25 ct/kWh", "unit": "ct/kWh"}
+
+
+def test_cdv02b_ct_per_kwh_into_a_per_kwh_item_is_scaled_by_a_hundred_in_its_lineage(site):
+    uid = _pdf(CT_SHEET)
+    out, args = _preview(uid, [CT_PEAK], currency="EUR")
+    assert out["unmapped"] == [] and out["changed_cells"] == 1
+    (cell,) = out["cells"]
+    assert (cell["old"], cell["value"], cell["unit"], cell["currency"]) == (0.2, 0.0725, "/kWh", "EUR")
+    assert "Read as 7.25 ct/kWh and written as 0.0725 /kWh (÷100)." in cell["notes"]
+    cards, result, _ = _dispatch(site, "apply_commercial_document_values", args)
+    (row,) = [r for r in cards[0]["edit_card"]["rows"] if r["role"] == "typed"]
+    src = row["source"]
+    assert (src["raw"], src["raw_unit"], src["scale"]) == ("7.25", "ct/kWh", "100")
+    assert result["_edit_receipt"]["outcome"] == "verified"
+    assert _stored()["import_tariff"]["items"][0]["periods"][0]["rate"] == 0.0725
+    # The /MWh scale keeps its own lineage and note.
+    out, _ = _preview(_pdf(), [PEAK])
+    assert "Read as 72.50 /MWh and written as 0.0725 /kWh (÷1000)." in out["cells"][0]["notes"]
+
+
+def test_cdv02b_ct_is_a_euro_cent_and_an_unknown_sub_unit_refuses_by_name(site):
+    uid = _pdf(CT_SHEET)
+    # The cent names no currency: it is stated, never assumed.
+    out, _ = _preview(uid, [CT_PEAK])
+    assert [g["kind"] for g in out["unmapped"]] == ["money_basis_missing"]
+    # A cent of anything but EUR is not this scale.
+    out, _ = _preview(uid, [CT_PEAK], currency="GBP")
+    (gap,) = out["unmapped"]
+    assert gap["kind"] == "currency_mismatch" and "ct" in gap["message"] and "GBP" in gap["message"]
+    _finance()  # with no project currency, the cent alone refuses a non-EUR value
+    out, _ = _preview(uid, [CT_PEAK], currency="USD")
+    (gap,) = out["unmapped"]
+    assert gap["kind"] == "currency_mismatch" and "'ct/kWh' is a cent of EUR" in gap["message"]
+    _finance(currency="EUR")
+    # Another sub-unit is refused by its own name.
+    out, _ = _preview(uid, [{**CT_PEAK, "field": "periods[offpeak].rate", "quote": "Arbeitspreis Nacht 9.5 Rp/kWh",
+                             "unit": "Rp/kWh"}], currency="EUR")
+    (gap,) = out["unmapped"]
+    assert gap["kind"] == "unit_mismatch" and "'Rp/kWh'" in gap["message"] and "ct/kWh" in gap["message"]
+    # ct is a per_kwh scale only.
+    demand = {"target": "tariff", "entity": "demand", "field": "periods[all].rate", "page": 1,
+              "quote": "Arbeitspreis Spitze 7.25 ct/kWh", "unit": "ct/kW/month"}
+    out, _ = _preview(uid, [demand], currency="EUR")
+    assert [g["kind"] for g in out["unmapped"]] == ["unit_mismatch"]
+    assert _stored()["import_tariff"]["items"][0]["periods"][0]["rate"] == 0.2
+    # The finder offers the cent line under the unit the plan accepts.
+    found = DC.preview({"upload_id": uid, "find": True})["candidates"]["tariff:energy"]["candidates"]
+    assert [(c["quote"], c["unit"]) for c in found] == [("Arbeitspreis Spitze 7.25 ct/kWh", "ct/kWh")]
 
 
 def test_cdv03_no_other_unit_converts(site):

@@ -13,10 +13,11 @@ parties) is built in the Import tariff and Contracts blocks first.
   `periods[<name>].rate`, `periods[<name>].tier_rates[<j>]`, `tiers[<j>].rate`. `ppa`: the
   PPA contract `entity` (its id), `field` one of `PPA_FIELDS`. A tier threshold is not
   read here (its volume basis is the item's); it is set in the TariffBuilder.
-- **Units from the item, one declared scale.** A tariff value takes its item's own unit
-  (`TARIFF_UNITS`); a quote per MWh into a `per_kwh` item is the one extra scale, ×1/1000,
-  and the row shows the raw value and unit beside the converted one. Anything else
-  refuses (`unit_mismatch`): no /kW/yr into `per_kw_month`.
+- **Units from the item, two declared scales.** A tariff value takes its item's own unit
+  (`TARIFF_UNITS`); into a `per_kwh` item a quote per MWh is scaled ×1/1000 and one in
+  ct/kWh ×1/100 (owner SCU05-CTKWH-1; `ct` is a cent of EUR only, as the live parser's
+  `_SUBUNITS`), and the row shows the raw value, unit and scale beside the converted one.
+  Anything else refuses (`unit_mismatch`): no /kW/yr into `per_kw_month`, no ct/kW/month.
 - **Money stated, never assumed.** Every tariff rate and PPA price needs a currency (the
   stated one, or the one the quote or the unit names); a quote naming another, or a stated
   one other than the project's finance currency, is `currency_mismatch`; none at all is
@@ -49,6 +50,7 @@ from fastapi import HTTPException
 
 from services import document_values as D
 from services import equipment_table as T
+from services.library.live_parse import _SUBUNITS
 
 _refuse = T._refuse
 
@@ -61,7 +63,7 @@ BLOCKS = {"tariff": "Import tariff", "ppa": "Contracts"}
 
 # A unit as written, normalised (`_unit`), → the scale the number is divided by.
 TARIFF_UNITS: dict[str, dict[str, int]] = {
-    "per_kwh": {"kwh": 1, "mwh": 1000},
+    "per_kwh": {"kwh": 1, "mwh": 1000, "ct/kwh": 100},
     "per_kw_month": {"kw/month": 1, "kw/mo": 1, "kw-month": 1},
     "per_kw_year": {"kw/year": 1, "kw/yr": 1, "kw/a": 1, "kw-year": 1},
     "per_month": {"month": 1, "mo": 1},
@@ -70,6 +72,8 @@ TARIFF_UNITS: dict[str, dict[str, int]] = {
 }
 UNIT_LABELS = {"per_kwh": "/kWh", "per_kw_month": "/kW/month", "per_kw_year": "/kW/year",
                "per_month": "/month", "per_kva_year": "/kVA/year", "per_day": "/day"}
+# A minor currency unit a unit may be written in → the currency it is a part of ("ct" → "EUR").
+_MINOR = {minor: code for code, minor in _SUBUNITS.items()}
 
 _MWH = {"mwh": 1}
 # field → (label, units, money, any sign, whole number)
@@ -314,7 +318,7 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
             continue
         if per not in slot["units"]:
             unmapped.append(_gap("unit_mismatch", f"{c.get('unit')!r} is not {slot['unit_label']}"
-                                 + (" or /MWh" if "mwh" in slot["units"] and slot["unit_label"] != "/MWh" else "")
+                                 + "".join(f" or {_label(u)}" for u, k in slot["units"].items() if k != 1)
                                  + "; nothing else is converted.", c, accepted_units=[slot["unit_label"]]))
             continue
         scale = slot["units"][per]
@@ -331,6 +335,11 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
             if clash:
                 unmapped.append(_gap("currency_mismatch", f"The quote names {clash}; the value is stated as "
                                      f"{stated}. Nothing is converted.", c))
+                continue
+            minor = _MINOR.get(per.split("/")[0])
+            if minor and minor != stated:
+                unmapped.append(_gap("currency_mismatch", f"{c.get('unit')!r} is a cent of {minor}; the value is "
+                                     f"stated as {stated}. Nothing is converted.", c))
                 continue
             if project_currency and project_currency != stated:
                 unmapped.append(_gap("currency_mismatch", f"The project's finance inputs are in {project_currency}; "
@@ -381,7 +390,7 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
         if per not in D.normal(quote).lower().replace(" ", ""):
             notes.append(f"The quote does not state {slot['unit_label'].lstrip('/')}; it was named for it.")
         if scale != 1:
-            notes.append(f"Read as {number['text']} /MWh and written as {value} {slot['unit_label']} (÷{scale}).")
+            notes.append(f"Read as {number['text']} {_label(per)} and written as {value} {slot['unit_label']} (÷{scale}).")
         if money and not project_currency:
             notes.append(f"The project's finance inputs set no currency; recorded as {money['currency']}, as stated.")
         if money and money["money_year"] is not None:
@@ -860,6 +869,12 @@ def _cased(unit: str) -> str:
     return unit
 
 
+def _label(per: str) -> str:
+    """A tariff unit key as written: "mwh" → "/MWh"; one in a minor currency unit names it,
+    "ct/kwh" → "ct/kWh"."""
+    return _cased(per if per.split("/")[0] in _MINOR else f"/{per}")
+
+
 def wanted(commercial: dict | None) -> dict[str, dict]:
     """What the quote finder (`document_values.find`) looks for: `{"tariff:<item>": ...}`
     for each import-tariff item (every rate of an item takes the same units) and
@@ -869,7 +884,7 @@ def wanted(commercial: dict | None) -> dict[str, dict]:
     tariff = (commercial or {}).get("import_tariff")
     for item in (tariff.get("items") or []) if isinstance(tariff, dict) else []:
         out[f"tariff:{item['id']}"] = {"label": f"{item['id']} {item.get('kind', '')}",
-                                       "units": [_cased(f"/{u}") for u in TARIFF_UNITS.get(item.get("unit"), {})]}
+                                       "units": [_label(u) for u in TARIFF_UNITS.get(item.get("unit"), {})]}
     if any(c.get("type", "ppa") == "ppa" for c in (commercial or {}).get("contracts") or []):
         for f, (label, units, money, _, _) in PPA_FIELDS.items():
             out[f"ppa:{f}"] = {"label": label, "units": [_cased(f"/{u}" if money else u) for u in units]}
