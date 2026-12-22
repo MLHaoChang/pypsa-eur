@@ -90,13 +90,18 @@ def _compute_curtailment_summary(n, periods, is_multi, has_solve) -> Curtailment
         except Exception:
             period_lvl = None
 
+    standing = {} if period_lvl is None else {
+        period: n.get_active_assets("Generator", period) for period in period_lvl.unique()
+    }
+
     def _effective_capacity_series(g_name: str) -> pd.Series:
         """
         Per-snapshot effective capacity for generator ``g_name``. Walks
         vintage_results entries and accumulates ``initial + Σ vintages
         with build_year ≤ snapshot's period``. Falls back to a flat series
         at parent's p_nom_opt when no vintage data exists (single-period
-        networks or non-vintage-expanded assets).
+        networks or non-vintage-expanded assets), zero in the periods the
+        asset does not stand in.
         """
         try:
             parent_opt = float(gens.at[g_name, "p_nom_opt"]) if "p_nom_opt" in gens.columns else float(gens.at[g_name, "p_nom"])
@@ -106,7 +111,13 @@ def _compute_curtailment_summary(n, periods, is_multi, has_solve) -> Curtailment
             parent_opt = 0.0
         meta_entry = gen_vr.get(g_name) if isinstance(gen_vr, dict) else None
         if not meta_entry or period_lvl is None:
-            return pd.Series(parent_opt, index=sns, dtype=float)
+            flat = pd.Series(parent_opt, index=sns, dtype=float)
+            if period_lvl is not None:
+                # Not built yet, or already retired, in a period: nothing available there.
+                for period in period_lvl.unique():
+                    if not standing[period].get(g_name, False):
+                        flat[period_lvl == period] = 0.0
+            return flat
         try:
             initial = float(meta_entry.get("initial_capacity", 0.0) or 0.0)
         except (TypeError, ValueError):

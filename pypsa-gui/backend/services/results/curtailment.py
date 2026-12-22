@@ -55,6 +55,14 @@ def curtailment_frame(n):
         p_max_pu_full = p_max_pu.reindex(columns=p.columns, fill_value=1.0)
         p_max = p_max_pu_full.multiply(p_nom, axis=1)
 
+    # A plant that is not built yet, or already retired, in a period could
+    # not have run there: nothing of it is curtailed.
+    if isinstance(p.index, _pd.MultiIndex):
+        period_of = p.index.get_level_values(0)
+        for period in period_of.unique():
+            stands = n.get_active_assets("Generator", period).reindex(p.columns, fill_value=False)
+            p_max.loc[period_of == period, ~stands] = 0.0
+
     # ── Time-varying effective capacity (multi-period vintages) ─────
     # vintage_service aggregates vintage p_nom_opt into the parent
     # post-solve (parent's column = parent + Σ vintages). But each
