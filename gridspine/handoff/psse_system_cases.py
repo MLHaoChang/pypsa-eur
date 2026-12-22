@@ -79,6 +79,11 @@ from gridspine.handoff.psspy_scripts import (
     check_script,
 )
 from gridspine.handoff.raw_writer import ZX_PU, fault_bypasses, raw_elements
+from gridspine.handoff.test_battery import (
+    Thevenin,
+    thevenin_impedances_ohm,
+    voltage_factor,
+)
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
 
@@ -419,6 +424,56 @@ def _element(cid, label, kind, value):
 
 
 @dataclass(frozen=True)
+class GridSource:
+    """
+    One grid machine of a RAW and the source impedance each script sets on it:
+    the dispatch point's minimum short-circuit case (:func:`grid_source`).
+    """
+
+    bus: int
+    mid: str
+    mbase_mva: float
+    sk_mva: float
+    r_over_x: float
+    c: float
+    z1_pu: tuple  # (R, X) on ``mbase_mva``
+
+
+def grid_source(where, bus, mid, mbase, kv, sk_mva, r_over_x) -> GridSource:
+    """
+    The :class:`GridSource` at ``sk_mva`` and ``r_over_x`` with the battery's
+    c of its Sk-min corners and its Thevenin formula, or a ContractError.
+    """
+    for name, v in (("s_sc_min_mva", sk_mva), ("rx_min", r_over_x)):
+        if not (_number(v) and v > 0):
+            raise ContractError(f"{where}: {name} {v!r} is not a finite number > 0")
+    grid = Thevenin("skmin", float(sk_mva), 1.0 / float(r_over_x), c_kind="c_max")
+    z = thevenin_impedances_ohm(grid, kv)[0] * mbase / kv**2
+    c = voltage_factor(grid, kv)
+    return GridSource(
+        bus, mid, mbase, float(sk_mva), float(r_over_x), c, (z.real, z.imag)
+    )
+
+
+def _grid_sources(net, label, raw) -> tuple:
+    """Every in-service grid source of a dispatch point, from its own network."""
+    mbase = {(num, mid.strip()): mva for _, num, mid, mva, _ in machine_records(net)}
+    swings = [k for k, m in raw.machines.items() if m.kind == "swing"]
+    return tuple(
+        grid_source(
+            f"dispatch point {label}: grid source {e['name']!r}",
+            *k,
+            mbase[k],
+            float(net.bus.at[e["bus"], "vn_kv"]),
+            e.get("s_sc_min_mva"),
+            e.get("rx_min"),
+        )
+        for k, (_, e) in zip(swings, net.ext_grid.iterrows(), strict=True)
+        if raw.machines[k].on and raw.buses[k[0]][0]
+    )
+
+
+@dataclass(frozen=True)
 class RawIds:
     """
     What one RAW holds, in its own numbering (raw_writer's). The id sets carry
@@ -434,6 +489,7 @@ class RawIds:
     off: frozenset  # (kind, element) out of service, by its STAT or its bus
     bus_kv: Mapping  # bus -> BASKV
     load_mw: Mapping  # (bus, id) -> PL, the dispatch point's load
+    grids: tuple  # the GridSource of every grid machine in service
     #: the (I, J, CKT) bypass branches a fault closes (``raw_writer.fault_bypasses``)
     fault_bypasses: tuple = ()
 
@@ -558,7 +614,8 @@ def dispatch_ids(campus, label) -> RawIds:
     dispatch point's hour campus). Synchronous machines are its gensets and BESS
     its batteries; the grid equivalent and every other machine is neither.
     Refused: a switch state the RAW does not hold, a power or setpoint that is
-    not finite, and an in-service bus with no in-service grid source.
+    not finite, an in-service bus with no in-service grid source, and a grid
+    source without its minimum short-circuit power and R/X.
     """
     from pandapower.topology import unsupplied_buses
 
@@ -608,6 +665,7 @@ def dispatch_ids(campus, label) -> RawIds:
         off=frozenset(off),
         bus_kv={num: kv for num, (_on, kv) in raw.buses.items()},
         load_mw={k: pl for k, (_on, pl) in raw.loads.items()},
+        grids=_grid_sources(net, label, raw),
         fault_bypasses=tuple((i, j, ckt) for _, i, j, ckt in fault_bypasses(net)),
     )
 
@@ -615,25 +673,16 @@ def dispatch_ids(campus, label) -> RawIds:
 #: ``not_held`` handling: what PSS/E does with a value the RAW must fill
 SOLVED = "starting value, solved"
 ASSUMED = "assumed"
+SET = "replaced by each script"
 
 
-def _source_impedance(campus, name, kind, mbase) -> str:
+def _source_impedance(campus, name, mbase) -> str:
     """Why a machine's ZR, ZX are assumed, against what the campus states."""
-    net = campus.net
     why = f"assumed 0 and {ZX_PU:g} pu on {mbase:g} MVA, the RAW's one value for every machine"
-    if kind == "swing":
-        grid = net.ext_grid[net.ext_grid["name"] == name].iloc[0]
-        lo, hi = (float(grid.get(f"s_sc_{e}_mva", math.nan)) for e in ("min", "max"))
-        stated = (
-            f"the campus states {lo:g} to {hi:g} MVA"
-            if math.isfinite(lo) and math.isfinite(hi)
-            else "the campus states none"
-        )
-        return f"{why}: a short-circuit power of {mbase / ZX_PU:.0f} MVA; {stated}"
     if name in campus.units.index and campus.units.at[name, "kind"] == "genset":
         p = campus.params
         xd = p[(p["element"] == name) & (p["param"] == "xd_pp")]["value"].iloc[0]
-        return f"{why}; its X''d is {float(xd):g} pu"
+        return f"{why}; its X''d in the .dyr is {float(xd):g} pu"
     return why
 
 
@@ -664,8 +713,10 @@ def not_held(campus) -> list:
             {
                 "element": element,
                 "field": "ZR, ZX",
-                "handling": ASSUMED,
-                "reason": _source_impedance(campus, name, kind, mbase[bus, mid]),
+                "handling": SET if kind == "swing" else ASSUMED,
+                "reason": f"0 and {ZX_PU:g} pu; see the grid of each case"
+                if kind == "swing"
+                else _source_impedance(campus, name, mbase[bus, mid]),
             }
         )
         if kind == "fixed":
@@ -789,7 +840,7 @@ def _playback_helpers(case):
     ]
 
 
-def _script(case, files, csv, bypasses=()):
+def _script(case, files, csv, grids, bypasses=()):
     cid = case.case_id
     params = ", ".join(f"{k}={v!r}" for k, v in case.params.items()) or "none"
     names = [c.name for c in case.channels]
@@ -826,6 +877,8 @@ def _script(case, files, csv, bypasses=()):
     lines += [
         MAKEDIRS,
         f"T_EVENT, T_END = {case.t_event_s!r}, {case.t_end_s!r}",
+        "# bus, id, MBASE [MVA] and the minimum short-circuit Z1 (R, X) on it",
+        f"GRIDS = {[(g.bus, g.mid, g.mbase_mva, g.z1_pu) for g in grids]!r}",
         f"CHANNELS = {names!r}",
         *([f"FAULT_BYPASSES = {list(bypasses)!r}"] if bypasses else []),
         f"HEADER = {header!r}",
@@ -840,6 +893,13 @@ def _script(case, files, csv, bypasses=()):
         "",
         "psspy.psseinit()",
         "psspy.read(0, RAW)",
+        "_i, _f = psspy.getdefaultint(), psspy.getdefaultreal()",
+        "for g_bus, g_id, g_mbase, z1_pu in GRIDS:",
+        "    ierr, mbase = psspy.macdat(g_bus, g_id, 'MBASE')",
+        "    if ierr or abs(mbase - g_mbase) > 1e-6:",
+        "        raise SystemExit('grid machine MBASE differs from the generated base')",
+        "    psspy.machine_chng_2(g_bus, g_id, [_i] * 6, "
+        "[_f] * 7 + list(z1_pu) + [_f] * 8)",
         f"psspy.fnsl({list(FNSL_OPTIONS)!r})",
         "if psspy.solved() != 0:",
         "    raise SystemExit('power flow did not converge; dynamics not started')",
@@ -876,7 +936,6 @@ def _script(case, files, csv, bypasses=()):
             if case.kind == "bus_fault"
             else []
         ),
-        "_i, _f = psspy.getdefaultint(), psspy.getdefaultreal()",
         _run_call(False, "T_EVENT"),
         *_event_lines(case, bypasses),
         _run_call(False, "T_END"),
@@ -955,7 +1014,7 @@ def write_system_scripts(cases, pack_dir, *, dyr, ids) -> dict:
         out, csv = case_outputs(c)
         files = {"RAW": c.raw, "DYR": dyr, "OUT": out}
         bypasses = ids[c.raw].fault_bypasses if c.kind == "bus_fault" else ()
-        text = _script(c, files, csv, bypasses)
+        text = _script(c, files, csv, ids[c.raw].grids, bypasses)
         inputs = {c.playback_file} if c.playback_file else set()
         check_script(
             text, {*files.values(), csv}, [ch.name for ch in c.channels], inputs

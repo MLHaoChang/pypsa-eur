@@ -77,6 +77,7 @@ from gridspine.handoff.psspy_scripts import (
     write_scripts,
 )
 from gridspine.handoff.raw_writer import (
+    ZX_PU,
     _bus_numbers,
     fault_bypasses,
     raw_elements,
@@ -528,6 +529,9 @@ def _case_row(c, out, point, campus, ids) -> dict:
             for ch in c.channels
         ],
         "outputs": case_outputs(c),
+        "grid": [
+            dataclasses.asdict(g) | {"z1_pu": list(g.z1_pu)} for g in ids[c.raw].grids
+        ],
         "playback": None,
         "assumed": [
             f"{n['element']} {n['field']}: {n['reason']}"
@@ -893,6 +897,21 @@ def _system_readme(m) -> list:
         ),
         *(f"- **{cid}**: {n}" for cid, c in cases.items() for n in c["notes"]),
         "",
+        "### Grid",
+        "",
+        "The system cases run at the dispatch point's minimum short-circuit power Sk'' only: "
+        f"each script replaces the RAW's own grid impedance ({ZX_PU:g} pu) with the one below, "
+        "so behaviour that is worse on a strong grid (the stability of grid-forming "
+        "converters, fault current) is not covered.",
+        "",
+        *(
+            f"- `{raw}`, bus {g['bus']}, id '{g['mid']}': Sk'' {g['sk_mva']:g} MVA, R/X "
+            f"{g['r_over_x']:g}, c {g['c']:g}: Z1 = {g['z1_pu'][0]:.6g} + "
+            f"j{g['z1_pu'][1]:.6g} pu on {g['mbase_mva']:g} MVA"
+            for raw, grid in {c["raw"]: c["grid"] for c in cases.values()}.items()
+            for g in grid
+        ),
+        "",
         "### Loads",
         "",
         f"Every script converts the loads with conl: {split}. The constant-MVA part PL is "
@@ -913,12 +932,10 @@ def _system_readme(m) -> list:
         "PSS/E reads a blank RAW field as its own default, so each RAW states a value here. "
         "A starting value is solved by the power flow. An assumed value is an input: a "
         "machine with an assumed 0 Mvar gives no reactive support before the event, so the "
-        "voltages the case starts from can differ from the real plant's. Every machine's "
-        "source impedance ZR, ZX is assumed too, and these scripts do not change it: the "
-        "grid then has the short-circuit power listed below, not the campus's. A smaller "
-        "figure is a weaker grid: voltage changes come out larger, and fault currents "
-        "smaller, than on the campus's own connection. The battery's scripts set the grid's impedance themselves, so the two sets "
-        "of results do not compare.",
+        "voltages the case starts from can differ from the real plant's. A machine's "
+        "source impedance ZR, ZX is assumed too; PSS/E expects a synchronous machine's ZX "
+        "to equal the X''d of its .dyr record, so where the two differ below its case can "
+        "start from a wrong state.",
         "",
     ]
     for label, p in points.items():

@@ -104,12 +104,16 @@ REGFM_B1_EXAMPLE = {"wFlag": 0, "VdrpFlag": 0, "QVFlag": 1, "PQFlag": 1, "FFlag"
 SPEC = {"REGFM_A1": "PNNL-35110 example (assumed)", "REGFM_B1": "UNIFI VSM specification example (assumed)"}
 PENDING = ("REGFM_A1 / REGFM_B1 records await verification of their PSS/E CON order; their parameters are in "
            "gfm_models.csv by name, not in the .dyr")
+LEDGER_GRID = "campus bundle: the grid is a GENCLS with H = 0, an infinite bus, until the islanding trip"
+#: Replaces LEDGER_GRID when the PSS/E pack holds system cases (DC 47).
+LEDGER_GRID_CASES = (LEDGER_GRID + "; it sits behind the RAW's 0.15 pu source impedance, which each system case of the "
+                     "PSS/E pack replaces with the campus's minimum short-circuit impedance")
 LEDGER = (
     "campus bundle: every genset governor is DEGOV1, the PSS/E diesel-engine model; a gas engine is approximated "
     "by it (owner decision)",
     "campus bundle: a genset's GENSAL X_d is its saturated xd_sat; X'd, X_q, X_l, the time constants and the "
     "saturation points are typical values (assumed)",
-    "campus bundle: the grid is a GENCLS with H = 0, an infinite bus, until the islanding trip",
+    LEDGER_GRID,
     "campus bundle: GFM droops and limits are converted from P_n to the inverter's S_n base: "
     "mp = R S_n / P_n, mq = k_q S_n / P_n, Pmax = P_n / S_n",
 )
@@ -515,6 +519,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     assignment = model_assignment(raw_campus, net, drafted_df, gfm_df, omitted)
     assignment.to_csv(out / ASSIGNMENT, index=False)
     own_ledger = (LEDGER_GAS, *LEDGER[1:]) if records.get("GGOV1") else LEDGER
+    if system_cases:
+        own_ledger = tuple(LEDGER_GRID_CASES if e == LEDGER_GRID else e for e in own_ledger)
     if any(b.get("prime_mover") == "combined_cycle" for b in campus.island["units"].values()):  # gensets only
         own_ledger = (*own_ledger, LEDGER_CC, LEDGER_CC_LIMITS)
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,

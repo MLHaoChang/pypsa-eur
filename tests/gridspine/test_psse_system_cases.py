@@ -23,6 +23,7 @@ from gridspine.handoff.psse_system_cases import (
     SysChannel,
     SystemCase,
     check_targets,
+    grid_source,
     playback_csv,
     write_system_scripts,
 )
@@ -39,6 +40,7 @@ BP = SysChannel("bess_p_pu", 301, "B1")
 BQ = SysChannel("bess_q_pu", 301, "B1")
 FB = SysChannel("fdev_pu", 201)
 ALL = (ANG, SPD, PEL, PMC, EFD, BP, BQ, FB)
+GRID = grid_source("t", 1, "G", 250.0, 33.0, 500.0, 0.3)
 IDS = RawIds(
     buses=frozenset({1, 101, 201, 301}),
     machines=frozenset({(101, "1")}),
@@ -48,6 +50,7 @@ IDS = RawIds(
     off=frozenset(),
     bus_kv={1: 110.0, 101: 11.0, 201: 33.0, 301: 33.0},
     load_mw={(201, "1"): 10.0},
+    grids=(GRID,),
 )
 SERIES = ((0.0, 1.5), (0.02, 2.0), (0.04, -1.0))
 
@@ -84,8 +87,13 @@ def case(kind="unit_trip", /, **kw):
 
 
 class FakePsspy:
-    def __init__(self, delt=0.01):
+    def __init__(self, delt=0.01, macdat=(0, 250.0)):
         self.t, self.log, self.delt, self.channels = 0.0, [], delt, []
+        self._mbase = macdat
+
+    def macdat(self, bus, mid, name):
+        self.log.append(("macdat", self.t, bus, mid, name))
+        return self._mbase
 
     def run(self, _opt, t, *_a):
         self.t = t
@@ -140,8 +148,8 @@ class FakeDyntools:
         return C()
 
 
-def run_script(pack, cid, monkeypatch, delt=0.01):
-    fake = FakePsspy(delt)
+def run_script(pack, cid, monkeypatch, delt=0.01, macdat=(0, 250.0)):
+    fake = FakePsspy(delt, macdat)
     monkeypatch.setitem(sys.modules, "psspy", fake)
     monkeypatch.setitem(sys.modules, "dyntools", FakeDyntools(fake))
     path = pack / f"run_{cid}.py"
@@ -852,6 +860,56 @@ def test_the_script_spacing_guard_keeps_its_tolerance(
     assert [e[1] for e in sets] == [1.0 + t for t, _ in series]
 
 
+# --- the grid's source impedance (GK A (69) R1-R6) -----------------------------------------
+
+
+def test_the_grid_source_is_the_minimum_short_circuit_case_by_hand():
+    # |Z1| = 1.1 * 250 MVA / 500 MVA = 0.55 pu on MBASE; X = 0.55 / sqrt(1 + 0.3^2)
+    assert GRID.z1_pu == pytest.approx((0.15804133706148, 0.52680445687163), rel=1e-12)
+    assert (GRID.bus, GRID.mid, GRID.mbase_mva) == (1, "G", 250.0)
+    assert (GRID.sk_mva, GRID.r_over_x, GRID.c) == (500.0, 0.3, 1.1)
+
+
+@pytest.mark.parametrize("bad", [None, float("nan"), float("inf"), 0.0, -1.0, "5"])
+@pytest.mark.parametrize("name", ["s_sc_min_mva", "rx_min"])
+def test_a_grid_source_without_its_data_is_refused(name, bad):
+    sk, rx = (bad, 0.3) if name == "s_sc_min_mva" else (500.0, bad)
+    with pytest.raises(ContractError, match=f"^dp x: {name} .* is not a finite number"):
+        grid_source("dp x", 1, "G", 100.0, 33.0, sk, rx)
+
+
+def test_every_grid_machine_is_set_before_the_power_flow(tmp_path, monkeypatch):
+    second = grid_source("t", 201, "H", 250.0, 33.0, 800.0, 0.1)
+    ids = dataclasses.replace(IDS, grids=(GRID, second))
+    written(tmp_path, case(), ids={"dp_peak.raw": ids})
+    log = run_script(tmp_path, "unit_trip", monkeypatch).log
+    names = [e[0] for e in log]
+    assert names[2:7] == [*["macdat", "machine_chng_2"] * 2, "fnsl"]
+    default_i, default_f = -1, -9.9e9
+    assert [e[2:] for e in log if e[0] == "machine_chng_2"] == [
+        (
+            g.bus,
+            g.mid,
+            [default_i] * 6,
+            [default_f] * 7 + list(g.z1_pu) + [default_f] * 8,
+        )
+        for g in (GRID, second)
+    ]
+    assert [e[2:] for e in log if e[0] == "macdat"] == [
+        (1, "G", "MBASE"),
+        (201, "H", "MBASE"),
+    ]
+
+
+@pytest.mark.parametrize("macdat", [(1, 250.0), (0, 250.1), (0, 100.0)])
+def test_another_grid_mbase_stops_the_script(tmp_path, monkeypatch, macdat):
+    written(tmp_path, case())
+    with pytest.raises(SystemExit, match="grid machine MBASE differs"):
+        run_script(tmp_path, "unit_trip", monkeypatch, macdat=macdat)
+    names = [e[0] for e in sys.modules["psspy"].log]
+    assert "machine_chng_2" not in names and "fnsl" not in names
+
+
 # --- second pass S1-S3: each case on its own RAW; the preamble's order and paths ---------
 
 NIGHT = RawIds(
@@ -863,6 +921,7 @@ NIGHT = RawIds(
     off=IDS.off,
     bus_kv=IDS.bus_kv | {102: 11.0},
     load_mw=IDS.load_mw,
+    grids=IDS.grids,
 )
 
 
@@ -897,6 +956,8 @@ def test_the_preamble_order_and_paths(tmp_path, monkeypatch):
     assert upto == [
         "psseinit",
         "read",
+        "macdat",
+        "machine_chng_2",
         "fnsl",
         "cong",
         "conl",

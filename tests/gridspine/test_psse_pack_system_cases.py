@@ -310,7 +310,7 @@ def test_a_generator_beside_the_grid_takes_the_first_id():
 def test_the_one_branch_of_a_two_bus_network_is_in_service():
     net = pp.create_empty_network(f_hz=50.0)
     a, b = (pp.create_bus(net, 110.0, name=n) for n in "AB")
-    pp.create_ext_grid(net, a, name="GRID")
+    pp.create_ext_grid(net, a, name="GRID", s_sc_min_mva=1000.0, rx_min=0.1)
     pp.create_line_from_parameters(
         net, a, b, 1.0, 0.1, 0.4, 0.0, max_i_ka=1.0, name="L"
     )
@@ -438,10 +438,12 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     assert "zero-order hold" in text and "clears by tripping (2, 3, '1')" in text
     assert m["system_cases"]["sys_load_playback"]["playback"]["sha256"] in text
     assert "base unverified" in text
-    assert (
-        "a short-circuit power of 667 MVA; the campus states 2000 to 3000 MVA" in text
-    )
-    assert "A smaller figure is a weaker grid" in text
+    assert "minimum short-circuit power Sk'' only" in text
+    assert "replaces the RAW's own grid impedance (0.15 pu)" in text
+    z1 = "Sk'' 2000 MVA, R/X 0.12, c 1.1: Z1 = 0.00655299 + j0.0546082 pu on 100 MVA"
+    assert text.count(z1) == 2  # one line per dispatch point
+    top = (exported[0].path / "README.md").read_text()
+    assert "an infinite bus, until the islanding trip; it sits behind the RAW's" in top
     q = "assumed 0 Mvar: the dispatch point does not hold Q; the cases run without its"
     assert f"- GEN1 (bus 3, id '1') QG: {q} reactive support" in text
     assert "gives no reactive support before the event" in text
@@ -488,6 +490,7 @@ def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
         *((name, "ZR, ZX") for name in ("GRID", "BESS1", "PV1", "GEN1")),
     }
     solved = {k for k, n in held.items() if n["handling"] == "starting value, solved"}
+    assert held["GRID", "ZR, ZX"]["handling"] == "replaced by each script"
     assert solved == {("every bus", "VM, VA"), ("GRID", "PG, QG"), ("PV1", "QG")}
     assert held["GEN1", "QG"]["handling"] == "assumed"
     assert held["GEN1", "QG"]["reason"] == (
@@ -510,20 +513,18 @@ def test_the_source_impedance_is_assumed_against_what_the_campus_states(tmp_path
     assert {(float(f[10]), float(f[11])) for f in records} == {(0.0, 0.15)}
     mbase = {(int(f[0]), f[1]): float(f[9]) for f in records}
     held = {k[0]: n for k, n in _held(camp).items() if k[1] == "ZR, ZX"}
+    assert held.pop("GRID") == {
+        "element": "GRID (bus 1, id '1')",
+        "field": "ZR, ZX",
+        "handling": "replaced by each script",
+        "reason": "0 and 0.15 pu; see the grid of each case",
+    }
     assert {n["handling"] for n in held.values()} == {"assumed"}
     one = "pu on {:g} MVA, the RAW's one value for every machine"
-    sk = camp.net.ext_grid.iloc[0]
-    assert (sk["s_sc_min_mva"], sk["s_sc_max_mva"]) == (2000.0, 3000.0)
-    assert held["GRID"]["reason"] == (  # 100 MVA / 0.15 pu, by hand
-        f"assumed 0 and 0.15 {one.format(100)}: a short-circuit power of 667 MVA; the "
-        "campus states 2000 to 3000 MVA"
-    )
     assert held["GEN1"]["reason"] == (
-        f"assumed 0 and 0.15 {one.format(mbase[GEN])}; its X''d is 0.22 pu"
+        f"assumed 0 and 0.15 {one.format(mbase[GEN])}; its X''d in the .dyr is 0.22 pu"
     )
     assert held["PV1"]["reason"] == f"assumed 0 and 0.15 {one.format(mbase[PV])}"
-    camp.net.ext_grid["s_sc_max_mva"] = float("nan")
-    assert _held(camp)["GRID", "ZR, ZX"]["reason"].endswith("the campus states none")
 
 
 def test_a_pv_generator_regulates_to_its_own_setpoint():
@@ -546,7 +547,7 @@ def test_a_machine_out_of_service_assumes_nothing(exported):
     peak = m["system_cases"]["sys_load_step"]["assumed"]
     night = m["system_cases"]["sys_load_playback"]["assumed"]
     z = ["GRID", "BESS1", "PV1", "GEN1"]
-    for got, q, zs in ((peak, z[1:], z), (night, z[1:3], z[:3])):
+    for got, q, zs in ((peak, z[1:], z[1:]), (night, z[1:3], z[1:3])):
         assert [a.split(" ")[0] for a in got if " QG: " in a] == q
         assert [a.split(" ")[0] for a in got if " ZR, ZX: " in a] == zs
         assert len(got) == len(q) + len(zs)
@@ -861,6 +862,70 @@ def test_what_the_raw_writer_refuses_is_refused_before_the_first_file(tmp_path, 
     assert not out.exists()
 
 
+def _grid_campus(sk):
+    camp = campus_at()
+    camp.net.ext_grid["s_sc_min_mva"] = sk
+    return camp
+
+
+def test_each_case_runs_on_its_own_dispatch_points_minimum_grid(
+    tmp_path, direct, monkeypatch
+):
+    hc, case, lines, grid = direct
+    m = PP.write_psse_pack(
+        tmp_path / "p",
+        hc,
+        case,
+        lines,
+        grid,
+        system_cases=[sys_case(case_id="a"), sys_case(case_id="b", point="night")],
+        dispatch_points={"peak": _grid_campus(2000.0), "night": _grid_campus(800.0)},
+    )
+    # |Z| = 1.1 * 100 MVA / Sk''; X = |Z| / sqrt(1 + 0.12^2), R = 0.12 X, by hand
+    want = {
+        "a": (2000.0, (0.00655298713401, 0.05460822611678)),
+        "b": (800.0, (0.01638246783503, 0.13652056529195)),
+    }
+    for cid, (sk, z) in want.items():
+        (row,) = m["system_cases"][cid]["grid"]
+        assert row.pop("z1_pu") == pytest.approx(z, rel=1e-11)
+        assert row == {
+            "bus": 1,
+            "mid": "1",
+            "mbase_mva": 100.0,
+            "sk_mva": sk,
+            "r_over_x": 0.12,
+            "c": 1.1,
+        }
+        log = run_script(tmp_path / "p", cid, monkeypatch, macdat=(0, 100.0)).log
+        (call,) = [e for e in log if e[0] == "machine_chng_2"]
+        assert call[2:4] == (1, "1") and call[5][7:9] == pytest.approx(z, rel=1e-11)
+
+
+@pytest.mark.parametrize("col", ["s_sc_min_mva", "rx_min"])
+@pytest.mark.parametrize("bad", [float("nan"), 0.0, None])
+def test_a_grid_without_its_minimum_case_refuses_the_point(tmp_path, direct, col, bad):
+    camp = campus_at()
+    if bad is None:
+        camp.net.ext_grid = camp.net.ext_grid.drop(columns=col)
+    else:
+        camp.net.ext_grid[col] = bad
+    why = (
+        f"dispatch point peak: grid source 'GRID': {col} .* is not a finite number > 0"
+    )
+    assert not _refused(tmp_path, direct, why, points={"peak": camp}).exists()
+
+
+def test_every_grid_source_in_service_is_set_and_no_other():
+    camp = campus_at()
+    for bus, name in ((1, "G2"), (2, "G3")):
+        pp.create_ext_grid(camp.net, bus, name=name, s_sc_min_mva=500.0, rx_min=0.3)
+    camp.net.ext_grid.loc[2, "in_service"] = False
+    raw = raw_elements(camp.net).machines
+    got = {raw[g.bus, g.mid].name: g.sk_mva for g in dispatch_ids(camp, "x").grids}
+    assert got == {"GRID": 2000.0, "G2": 500.0}
+
+
 def test_the_dispatch_points_leave_the_callers_campus_alone(tmp_path):
     camp = build_campus(_gfl_bess())
     before = camp.net.sgen.copy()
@@ -919,7 +984,7 @@ def test_a_fault_closes_the_bypass_of_a_shorted_series_capacitor(tmp_path, monke
     s = cap_spec()  # MV1 2, MV2 3, MV1C 4: SC1 is 2-4 circuit 1, its bypass circuit 2
     fault = sys_case("bus_fault", clear_branch=None)
     pack, m = _bundle_cases(tmp_path, s, [fault, sys_case("load_step")])
-    log = run_script(pack, "sys_bus_fault", monkeypatch).log
+    log = run_script(pack, "sys_bus_fault", monkeypatch, macdat=(0, 100.0)).log
     ev = [e for e in log if e[0].startswith("dist_")]
     assert [e[:2] for e in ev] == [
         ("dist_branch_close", 1.0),
