@@ -51,7 +51,7 @@ export const STAGE_VIEW: Record<Mode, Record<string, { tab: string, label: strin
 export const BASIS_HOME: Record<Mode, string> = { guided: 'Goal', expert: 'Scenarios & optimisation' }
 
 const PILL: Partial<Record<StageRow['status'], NonValueState>> = {
-  not_run: 'not_run', running: 'running', out_of_date: 'stale', unreadable: 'unavailable',
+  not_run: 'not_run', running: 'running', out_of_date: 'stale', unreadable: 'read_failed',
 }
 
 /** How often a chain with a running stage is read again. */

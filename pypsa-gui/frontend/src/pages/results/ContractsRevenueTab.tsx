@@ -134,7 +134,7 @@ export default function ContractsRevenueTab() {
   if (!bill.isSuccess && !bill.isError) return null
   return (
     <div data-testid="results-view-contracts_revenue">
-      {bill.isError ? <NoFigures failed what="contracts" />
+      {bill.isError ? <NoFigures failed error={bill.error} what="contracts" />
         : bill.data ? <ContractsTable payload={bill.data} cfe={cfe.data ?? null} currency={currency} />
         : <NoFigures failed={false} what="contracts" />}
     </div>

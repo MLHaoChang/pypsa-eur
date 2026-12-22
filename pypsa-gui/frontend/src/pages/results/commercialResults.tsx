@@ -14,6 +14,7 @@ import { nk } from '../../utils/queryKeys'
 import { signedMoney } from '../../utils/money'
 import { openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { openPanel } from './openPanel'
+import { failedReadState } from '../../components/ResultState'
 
 /** The project's currency: the finance inputs' (blank reads EUR, as their form says). */
 export function useProjectCurrency(): string {
@@ -83,10 +84,11 @@ export function InputsLink({ block = 'prices', label = 'Tariffs and contracts â€
 }
 
 /** What a tab shows instead of figures: not run, out of date, or the read failed. */
-export function NoFigures({ failed, what }: { failed: boolean; what: string }) {
+export function NoFigures({ failed, error, what }:
+  ({ failed: true; error: unknown } | { failed: false; error?: undefined }) & { what: string }) {
   const stale = useResultsOutOfDate()
   if (failed) {
-    return <ResultState state="unavailable" reason={`The ${what} could not be read. Try again in a moment.`} />
+    return <ResultState state={failedReadState(error)} reason={`The ${what} could not be read. Try again in a moment.`} />
   }
   if (stale) return <ResultsOutOfDate />
   return <ResultState state="not_run" reason={`Run the optimisation to see the ${what}.`} />
