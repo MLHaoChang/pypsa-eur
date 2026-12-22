@@ -176,10 +176,10 @@ def test_the_state_reads_a_network_once_per_version_and_marker(hub, monkeypatch)
     )
     ce._read_site_kinds.cache_clear()
     for _ in range(3):
-        ce._site_kinds(hub)["x"] = "never kept"
-    assert ce._site_kinds(hub) == {"dc_load": "it"} and len(reads) == 1
+        ce.site_kinds(hub)["x"] = "never kept"
+    assert ce.site_kinds(hub) == {"dc_load": "it"} and len(reads) == 1
     _site(hub, ("Load", "dc_load", "cooling"))
-    assert ce._site_kinds(hub) == {"dc_load": "cooling"} and len(reads) == 2
+    assert ce.site_kinds(hub) == {"dc_load": "cooling"} and len(reads) == 2
 
 
 def test_a_network_that_cannot_be_read_never_fails_the_state(hub):
@@ -258,7 +258,7 @@ def test_the_files_own_kind_wins_for_a_name_that_is_a_load_and_a_link(hub):
     n.add("Link", "dc_load", bus0="mv", bus1="grid")
     n.export_to_netcdf(str(project_registry.project_dir(hub) / "network.nc"))
     _site(hub, ("Load", "dc_load", "it"), ("Link", "dc_load", "electrolysis"))
-    assert ce._site_kinds(hub) == {}
+    assert ce.site_kinds(hub) == {}
     from gridspine.handoff.campus_bundle import kinds_of_loads
     from gridspine.ingest.campus import build_campus
 
@@ -340,3 +340,22 @@ def test_a_case_from_before_load_kinds_lists_so(island):
     assert {r["kind_source"] for r in rows} == {"not_recorded"} and all(
         "load_kind" not in r for r in rows
     )
+
+
+def test_kinds_that_cannot_be_read_cost_the_run_its_psse_case_only(island, monkeypatch):
+    """The study's other results stand, and the case never falls back to loads of no stated kind."""
+
+    def broken(*a, **k):
+        raise RuntimeError("damaged file")
+
+    monkeypatch.setattr(ce, "_read_site_kinds", broken)
+    run = _run(island)
+    assert not (run / "psse").exists() and len(list(run.glob("*.csv"))) > 5
+    error = ce.psse_bundles(island)["error"]
+    assert error == "the load kinds of the project cannot be read: damaged file"
+
+
+def test_an_it_load_lists_the_assumed_share_as_a_field(island):
+    _run(island)
+    rows, _ = _load_rows(island)
+    assert {r["assumed_fel"] for r in rows} == {0.9}

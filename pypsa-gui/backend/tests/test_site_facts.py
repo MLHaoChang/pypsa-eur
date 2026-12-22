@@ -184,6 +184,7 @@ def test_the_generic_site_and_an_imported_network_state_nothing():
         {"id": "eh_datacenter", "site": None, "x": 1} | {"id": "gone"},
         {"id": "eh_datacenter", "site": []},
         {"id": "eh_datacenter", "site": {"loads": 1}},
+        {"site": {"loads": [{"component": ["Load"], "name": "it_load", "kind": "it"}]}},
         {
             "site": {
                 "loads": [
@@ -202,7 +203,6 @@ def test_a_marker_that_cannot_be_read_states_nothing(marker):
     )
 
 
-def test_only_the_site_facts_reader_reads_the_block():
-    """No engine reads ``site.loads`` by itself, and the reader names no template."""
+def test_the_reader_names_no_template():
     text = (HERE / "services" / "site_facts.py").read_text()
     assert not [tid for tid in KINDS if tid in text]

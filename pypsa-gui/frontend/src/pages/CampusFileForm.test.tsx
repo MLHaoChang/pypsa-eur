@@ -137,6 +137,15 @@ it('says when the project now gives another kind than the draft wrote, and keeps
   expect(onSet).toHaveBeenCalledExactlyOnceWith(['campus', 'units', 'HALL', 'load_kind'], { value: 'it', source: 'user' })
 })
 
+it('records "Not stated" as the user’s answer in one click, and then stops offering it', () => {
+  const onSet = showUnits()
+  fireEvent.click(screen.getByRole('button', { name: 'Keep Not stated for HALL' }))
+  expect(onSet).toHaveBeenCalledExactlyOnceWith(['campus', 'units', 'HALL', 'load_kind'], { value: 'not_stated', source: 'user' })
+  cleanup()
+  showUnits({ value: 'not_stated', source: 'user' })
+  expect(screen.queryByRole('button', { name: /^Keep/ })).toBeNull()
+})
+
 it('a project that no longer knows the load leaves the drafted kind as it is', () => {
   showUnits({ value: 'it', source: 'template' }, {})
   expect(screen.getByText('from the project')).toBeTruthy()

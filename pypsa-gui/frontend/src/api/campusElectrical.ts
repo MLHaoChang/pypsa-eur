@@ -189,6 +189,8 @@ export interface ModelAssignmentRow {
   kind_source?: string | null
   /** The template's kind in the campus file and the project's kind today, when they differ: neither was used. */
   contradicts?: { campus_file: string; site_facts: string }
+  /** An IT load: the assumed electronic share of its load model (`Fel`). */
+  assumed_fel?: number
 }
 
 export interface PsseBundle {

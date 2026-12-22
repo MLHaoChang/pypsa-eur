@@ -92,6 +92,8 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
   const shown = String(value)
   const fromProject = source === 'template'
   const moved = fromProject && typeof known === 'string' && known !== shown  // the study uses neither kind
+  const unanswered = inFile === undefined && !fromProject  // "Not stated" shows, but the user has not said it
+  const word = shown === OPEN ? NOT_STATED : kindOption(shown)
   const pick = (kind: string) => onSet([...path, 'load_kind'], { value: kind, source: 'user' })
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
@@ -108,9 +110,9 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
             {moved ? `the project now says ${kindOption(known)}` : 'from the project'}
           </span>
         )}
-        {moved && (
-          <button type="button" aria-label={`Keep ${kindOption(shown)} for ${path[path.length - 1]}`}
-                  className="text-link underline" onClick={() => pick(shown)}>Keep {kindOption(shown)}</button>
+        {(moved || unanswered) && (
+          <button type="button" aria-label={`Keep ${word} for ${path[path.length - 1]}`}
+                  className="text-link underline" onClick={() => pick(shown)}>Keep {word}</button>
         )}
       </div>
     </div>

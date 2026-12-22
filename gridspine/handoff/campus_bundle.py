@@ -583,6 +583,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if kinds:  # a campus without a load keeps its bytes
         manifest["load_models"] = {
             u: {"load_kind": k.kind, "kind_source": k.source, "model": DC_LOAD_MODEL if k.kind == IT_LOAD else None,
+                **({"assumed_fel": DC_LOAD_PARAMS["Fel"]} if k.kind == IT_LOAD else {}),
                 **({"contradicts": dict(zip(("campus_file", "site_facts"), k.contradicts))} if k.contradicts else {})}
             for u, k in kinds.items()}
     manifest["psse_pack"] = psse

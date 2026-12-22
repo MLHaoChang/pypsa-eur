@@ -40,6 +40,9 @@ const words = (s: string) => STATUS[s] ?? UNKNOWN_WORDS
 
 const NO_DIP = 'The case does not show how it rides through a voltage dip.'
 
+const shareNote = (fel: number) =>
+  `The electronic share of ${fel.toFixed(2)} is assumed for a whole data centre, fans included. If cooling is a load of its own here, part of it is counted twice.`
+
 /** What a static load's row says, from its kind. */
 function staticNote({ load_kind: kind, kind_source, contradicts: c }: ModelAssignmentRow): string {
   if (c) return `The campus file says ${kindOption(c.campus_file)}, but the project now says ${kindOption(c.site_facts)}. Neither is used, so the load stays static in the .raw. ${NO_DIP}`
@@ -84,8 +87,7 @@ export function noteWords(note: string): string | null {
     return 'Not in this .dyr. The PSS/E v35 pack gives it the generic WECC converter set, with assumed values.'
   if (note.startsWith('DC load model')) {
     const csv = /parameters by name in (\S+\.csv)/.exec(note)
-    const share = /; Fel (\S+) \(assumed\)/.exec(note)
-    return `${csv ? `Its DC load parameters are in ${csv[1]}. ` : ''}${share ? `The electronic share of ${share[1]} is assumed for a whole data centre, fans included. If cooling is a load of its own here, part of it is counted twice. ` : ''}No DC load model has a public PSS/E layout yet, so the load stays static in the .raw.`
+    return `${csv ? `Its DC load parameters are in ${csv[1]}. ` : ''}No DC load model has a public PSS/E layout yet, so the load stays static in the .raw.`
   }
   if (note.startsWith('a STATCOM')) return 'No dynamic model is drafted for a STATCOM.'
   if (note.startsWith('a genset without island data')) return 'The island data give it no inertia, droop or excitation to draft from.'
@@ -216,7 +218,7 @@ export function ModelAssignment({ rows, guided }: { rows: ModelAssignmentRow[] |
                   <td className="pr-3 whitespace-nowrap">{kindWords(r.kind)}</td>
                   <td className="pr-3 whitespace-nowrap font-mono">{r.records || '—'}</td>
                   <td className="pr-3 whitespace-nowrap"><StatusTag status={statusOf(r)} /></td>
-                  <td>{(isStatic(r) ? staticNote(r) : noteWords(r.note)) ?? '—'}</td>
+                  <td>{(isStatic(r) ? staticNote(r) : noteWords(r.note)) ?? '—'}{r.assumed_fel !== undefined && ` ${shareNote(r.assumed_fel)}`}</td>
                 </tr>
               ))}
             </tbody>

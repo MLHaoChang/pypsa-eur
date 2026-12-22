@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 """
-What a site is, for every engine (package G, owner decision GENERIC-1).
+What a site is, for every engine (package G).
 
 An engine asks here for a fact and never branches on a template. This module names no template either: a template
 states its facts in the ``site`` block of its ``eh_template.json``, and a project made before that block existed reads
@@ -59,7 +59,7 @@ def _stated_loads(marker: dict | None) -> list[dict]:
     for r in rows if isinstance(rows, list) else []:
         if (
             isinstance(r, dict)
-            and r.get("component") in _TABLES
+            and r.get("component") in tuple(_TABLES)
             and isinstance(r.get("name"), str)
             and r.get("kind") in LOAD_KINDS
         ):
@@ -111,3 +111,12 @@ def kinds_of_units(kinds: dict[str, str], units: dict) -> dict[str, str]:
         and isinstance(u.get("pypsa_name"), str)
         and u["pypsa_name"] in kinds
     }
+
+
+def state_kinds(kinds: dict[str, str], units: dict) -> None:
+    """Write ``kinds`` (``kinds_by_name``) into a draft's ``units``, in memory: ``load_kind`` with the source
+    ``template``, never ``user``, so a kind nobody chose never reads as chosen. A load the site does not know keeps no
+    key."""
+    for uid, u in units.items():
+        for kind in kinds_of_units(kinds, {uid: u}).values():
+            u["load_kind"] = {"value": kind, "source": "template"}

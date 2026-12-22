@@ -694,7 +694,7 @@ def test_the_callers_kinds_fill_in_and_the_campus_files_own_kind_wins(tmp_path):
     assert set(pd.read_csv(b.path / CB.DC_LOAD_CSV)["unit_id"]) == {"DC_LOAD"}
     # GK M3: the manifest says of every load what it is and who said so
     assert json.loads(read(b, "manifest.json"))["load_models"] == {
-        "DC_LOAD": {"load_kind": "it", "kind_source": "site_facts", "model": "CMLDBLU2"},
+        "DC_LOAD": {"load_kind": "it", "kind_source": "site_facts", "model": "CMLDBLU2", "assumed_fel": 0.9},
         "EL1": {"load_kind": "electrolysis", "kind_source": "user", "model": None},
         "OFF": {"load_kind": "offices", "kind_source": "template", "model": None},
         "NS": {"load_kind": None, "kind_source": "user", "model": None},
@@ -758,7 +758,7 @@ def test_a_stated_it_load_gets_the_model_whoever_stated_it(tmp_path, source):
     _, b = bundle(tmp_path, _kinds(DC_LOAD={"value": "it", "source": source}))
     assert _table(b).at["DC_LOAD", "status"] == "pending"
     assert json.loads(read(b, "manifest.json"))["load_models"] == {
-        "DC_LOAD": {"load_kind": "it", "kind_source": source, "model": "CMLDBLU2"}
+        "DC_LOAD": {"load_kind": "it", "kind_source": source, "model": "CMLDBLU2", "assumed_fel": 0.9}
     }
 
 

@@ -243,10 +243,10 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
 
   it('says that the assumed electronic share is a whole data centre’s', async () => {
     const it48 = { unit_id: 'HALL', kind: 'load', records: '', status: 'pending', load_kind: 'it', kind_source: 'user',
-      note: 'DC load model (constant-power electronic share): parameters by name in dc_load_models.csv, record pending (x); the load is static in the .raw; Fel 0.90 (assumed) is the source\'s share of a whole data centre' }
+      note: 'DC load model (constant-power electronic share): parameters by name in dc_load_models.csv, record pending (x); the load is static in the .raw', assumed_fel: 0.9 }
     api.psse.mockResolvedValue(withRows([it48]))
     renderSection()
-    expect((await screen.findByTestId('model-assignment-row-HALL')).textContent).toContain('Its DC load parameters are in dc_load_models.csv. The electronic share of 0.90 is assumed for a whole data centre, fans included. If cooling is a load of its own here, part of it is counted twice. No DC load model')
+    expect((await screen.findByTestId('model-assignment-row-HALL')).textContent).toMatch(/^HALL.*Its DC load parameters are in dc_load_models\.csv\. .* The electronic share of 0\.90 is assumed for a whole data centre, fans included\. If cooling is a load of its own here, part of it is counted twice\.$/)
   })
 
   it('says once that older cases give every load data-centre parameters', async () => {
