@@ -38,7 +38,7 @@ for (const [name,proj,c,theme,mock,tid] of J) {
   if (only ? !name.startsWith(only) : name.startsWith('5-')) continue
   await api('POST',`/projects/${ids[proj]}/activate`)
   if (name.startsWith('5-')) await api('GET',`/projects/${encodeURIComponent(proj)}`)  // read the file again
-  await p.unrouteAll()
+  await p.unrouteAll({behavior:'ignoreErrors'})
   if (mock) {
     await p.route(/\/api\/results\/(eh_study|eh_reference_design)(\?.*)?$/, async r=>{const x=await r.fetch();const j=await x.json(); noCost(j?.report??j); await r.fulfill({response:x,json:j})})
     await p.route(/\/api\/results\/frontier$/, r=>r.fulfill({json:{status:'done',points:pts,knee:null,voll_eur_per_mwh:5000,base_restored:true}}))
@@ -49,6 +49,7 @@ for (const [name,proj,c,theme,mock,tid] of J) {
   await p.goto(`http://127.0.0.1:5181/shots3060.tmp.html?c=${c}&theme=${theme}&project=${encodeURIComponent(proj)}`)
   if (['eh','frontier','front'].includes(c)) { await p.waitForTimeout(1500); const btn=p.getByTestId('harness').locator('button').first(); if (await btn.getAttribute('aria-expanded')!=='true') await btn.click() }
   if (c==='improve') { const w=p.getByTestId('harness').getByRole('button',{name:/Why/}).first(); await w.click({timeout:15000}).catch(()=>console.log('no Why')) }
+  if (c==='summary') await p.getByTestId('summary-study-cost-reason').waitFor({timeout:90000})  // the line the shot is for
   await p.waitForTimeout(3500)
   let el=p.getByTestId('harness')
   if (tid && await p.getByTestId(tid).count()) el=p.getByTestId(tid).first(); else if (tid) console.log('no',tid)
