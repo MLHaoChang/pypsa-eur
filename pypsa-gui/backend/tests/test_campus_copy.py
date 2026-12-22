@@ -362,6 +362,25 @@ def test_an_old_study_that_cannot_be_moved_stays_whole(
     _no_leftovers(b)
 
 
+def test_no_run_is_ever_there_without_its_campus_file(tmp_path, monkeypatch):
+    """A process that ends between two moves must not leave a run without the campus file: it reads current."""
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, FILES)
+    _write(b, {**FILES, "run.bak/campus_investment.csv": "older"})
+    d, seen, real = b / "campus_electrical", [], os.replace
+
+    def watched(src, dst):
+        real(src, dst)
+        runs = [n for n in ("run", "run_milp", "run.bak") if (d / n).exists()]
+        seen.append((bool(runs), (d / "campus_input.yaml").exists()))
+
+    monkeypatch.setattr(CC.os, "replace", watched)
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert _tree(b) == FILES
+    assert (False, True) in seen and (False, False) in seen
+    assert (True, False) not in seen
+
+
 def test_a_run_folder_that_is_a_link_is_removed_as_a_link(tmp_path):
     b, c = tmp_path / "b", tmp_path / "c"
     _write(b, {"campus_input.yaml": "own"})
@@ -591,6 +610,18 @@ def test_save_as_says_when_a_running_grid_study_was_not_copied(
     assert not _tree(project_storage_dir("grid study copy"))
     assert "grid_study_warning" not in _save(client, "grid study copy", rebind=False)
     assert _tree(project_storage_dir("grid study copy")) == FILES
+
+
+def test_save_as_over_a_project_with_a_running_grid_study_says_that_one_is_still_there(
+    client, studied, api_project, project_storage_dir
+):
+    other = api_project("grid study replaced")
+    _write(project_storage_dir(other), FILES)
+    _ok(client.get(f"/api/projects/{studied}"))
+    with ce._lock(project_storage_dir(other) / "campus_electrical" / "run"):
+        got = _save(client, other, rebind=False)
+    assert got["grid_study_warning"] == CC.NOT_COPIED_OLD_KEPT
+    assert _tree(project_storage_dir(other)) == FILES
 
 
 @pytest.mark.parametrize("how", ["replaced", "own", "busy"])

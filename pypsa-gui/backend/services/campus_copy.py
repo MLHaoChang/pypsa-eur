@@ -228,12 +228,16 @@ def _bind(src: Path, dst: Path, staged: Path) -> None:
 def _take_out(d: Path, aside: Path, op: str) -> None:
     """Move the carried files of ``d`` into ``aside``, and a run's backup, which the next grid run would put back.
     All or none: when one cannot be moved, the others go back and the error is raised. A run without its campus
-    file reads current (`campus_electrical_service._stale`), so half a study must not stay."""
+    file reads current (`campus_electrical_service._stale`), so half a study must not stay, and the runs go first:
+    a process that ends in between leaves the campus file, not a run without it."""
     from services import campus_electrical_service as ce
 
     moved: list[PurePosixPath] = []
+    parts = (*(rel for _, rel in _carried(op)), PurePosixPath(ce._RUN_BACKUP))
     try:
-        for rel in (*(rel for _, rel in _carried(op)), PurePosixPath(ce._RUN_BACKUP)):
+        for rel in sorted(
+            parts, key=lambda rel: str(rel) not in (*RUN_DIRS, ce._RUN_BACKUP)
+        ):
             if not os.path.lexists(d / rel):
                 continue
             (aside / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -246,7 +250,10 @@ def _take_out(d: Path, aside: Path, op: str) -> None:
 
 
 def _place(staged: Path, d: Path, op: str) -> None:
-    for _, rel in _carried(op):
+    # The runs last, for the same reason as in `_take_out`.
+    for rel in sorted(
+        (rel for _, rel in _carried(op)), key=lambda rel: str(rel) in RUN_DIRS
+    ):
         if (staged / rel).exists():
             (d / rel).parent.mkdir(parents=True, exist_ok=True)
             os.replace(staged / rel, d / rel)
