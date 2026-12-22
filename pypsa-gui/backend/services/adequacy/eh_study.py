@@ -655,12 +655,15 @@ def _stage_mc_certify(st: _Study) -> None:
         logger.exception("MC certification failed")
         return _not_established(f"MC certification failed: {exc}",
                                 dict(disclosure))
-    if st.stop_event.is_set():
+
+    def _stopped():
         st.aborted = True
         st.mark("mc_certify", "aborted", note="MC stopped by abort — no verdict")
         st.sections["certification"] = (
             "not_established", None, "MC aborted — no verdict")
-        return
+
+    if st.stop_event.is_set():
+        return _stopped()
 
     # Walkthrough 2026-11-17 issue 02: a must-stay-on bus whose only feeder
     # is out loses supply whatever the hub's fleet does; the copper-plate MC
@@ -692,18 +695,18 @@ def _stage_mc_certify(st: _Study) -> None:
         return _not_established(str(exc), dict(disclosure))
 
     # An outage drawn too rarely to have been seen goes on the upper end; a
-    # pass it alone takes away is tried once more with that outage in every
-    # draw (GK A2 (14)).
+    # simulation with that outage in every draw then sharpens it (GK A2 (14)).
     goal_h = None if target is None else float(target) * horizon_years
 
     def _again(hub, areas, draws):
-        kw = dict(draws=draws, max_draws=draws, seed=st.mc_seed,
-                  cov_target=st.mc_cov_target)
+        # A replay of the draws above, never cut short by the stop flag.
         if zonal is None:
-            again = mc_mod.mc_adequacy(hub, **kw)
+            again = mc_mod.mc_adequacy(hub, draws=draws, max_draws=draws,
+                                       seed=st.mc_seed, stop_event=None)
         else:
             again = zonal_mod.zonal_mc_adequacy(
-                dataclasses.replace(zonal, hub=hub, areas=areas), **kw)
+                dataclasses.replace(zonal, hub=hub, areas=areas),
+                draws=draws, max_draws=draws, seed=st.mc_seed, stop_event=None)
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
                                 years=horizon_years, expected=pocket_draws)
@@ -717,12 +720,15 @@ def _stage_mc_certify(st: _Study) -> None:
     drawn_ci = res["lole_ci"]
     try:
         res = with_rare_outages(
-            res, sampled_hub, areas=tuple(zonal.areas) if zonal is not None else (),
-            passes=_passes, run=_again)
+            res, sampled_hub, _again,
+            areas=tuple(zonal.areas) if zonal is not None else (),
+            passes=_passes, stop_event=st.stop_event)
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("the rare outages' upper end failed")
         return _not_established(f"MC certification failed: {exc}",
                                 dict(disclosure))
+    if st.stop_event.is_set():
+        return _stopped()
     lole = float(res["lole_hours"])
     lo, hi = (float(x) for x in res["lole_ci"])
     floor = res.get("resolution_floor_h")

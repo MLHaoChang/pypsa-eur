@@ -6,13 +6,19 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import threading
+
 import numpy as np
 import pytest
 
 from services.adequacy import mc
 from services.adequacy import rare_outages as R
 from services.adequacy.copt import CoptUnit
-from services.adequacy.lole_verdict import deciding_outages, lole_verdict
+from services.adequacy.lole_verdict import (
+    deciding_outages,
+    lole_verdict,
+    not_confident_copy,
+)
 
 Q, REPAIR = 0.002100973, 509.2
 
@@ -143,12 +149,19 @@ def test_common_events_and_the_grid_side_are_read_too():
     )
     grid = _inputs([_unit("supply", q=1e-5, mttr=1.0)])
     area = SimpleNamespace(
-        grid=grid, import_idx=(0,), common_mode=(event("x", link="import"),)
+        grid=grid,
+        import_idx=(0,),
+        firm_import_mw=np.zeros(168),
+        common_mode=(event("x", link="import"),),
     )
     lines = {r.name: r for r in R.rare_outages(hub, 500, areas=(area,))}
     assert lines["both"].place == ("common_cause", 0)
     assert lines["supply"].place == ("grid", 0, 0)
     assert lines["common-mode event of import"].place == ("common_mode", 0, 0)
+    # An import Link of the firm block has no unit behind the event.
+    area.import_idx, area.firm_import_mw = (), np.full(168, 100.0)
+    firm = R.rare_outages(hub, 500, areas=(area,))
+    assert "common-mode event of import" in {r.name for r in firm}
     assert len(lines) == 3
 
 
@@ -215,16 +228,18 @@ def _run(inputs, _areas, draws):
     return _simulate(inputs, draws)
 
 
+def _raw(res, inputs):
+    return R.raise_upper_end(res, R.rare_outages(inputs, res["n_samples"]), inputs)
+
+
 def test_a_rare_unit_that_cannot_matter_does_not_take_the_pass_away():
     # The site covers its 4 MW without the connection.
     units = [_unit(), _unit("own", cap=5.0, q=0.0)]
     inputs = _inputs(units, storage=(_store(), _store("other", e=9.0)))
     res = _simulate(inputs, 500)
     passes = lambda r: r["lole_ci"][1] <= 3.0  # noqa: E731
-    assert R.with_rare_outages(res, inputs)["lole_ci"][1] == pytest.approx(
-        24.4385, abs=1e-3
-    )
-    out = R.with_rare_outages(res, inputs, passes=passes, run=_run)
+    assert _raw(res, inputs)["lole_ci"][1] == pytest.approx(24.4385, abs=1e-3)
+    out = R.with_rare_outages(res, inputs, _run, passes=passes)
     assert out["lole_ci"] == pytest.approx([0.0, 0.0])
     assert out["rare_outages"][0]["upper_h_per_year"] == 0.0
 
@@ -234,21 +249,69 @@ def test_a_rare_unit_that_matters_takes_it_away_at_its_own_hours():
     res = _simulate(inputs, 200, seed=2)
     assert res["lole_hours"] == 0.0
     passes = lambda r: r["lole_ci"][1] <= 3.0  # noqa: E731
-    out = R.with_rare_outages(res, inputs, passes=passes, run=_run)
+    out = R.with_rare_outages(res, inputs, _run, passes=passes)
     # 18.40 h/yr out, less at most two hours of battery per outage.
     assert 17.5 < out["lole_ci"][1] < 20.0
 
 
-def test_the_sharper_run_counts_the_other_rare_units_first():
+def _goal(hours):
+    return lambda r: r["lole_ci"][1] <= hours
+
+
+def test_two_rare_units_that_only_matter_together_keep_their_joint_hours():
+    # Either unit alone carries the load. Out together: q squared of the year.
     inputs = _inputs([_unit("a", cap=5.0), _unit("b", cap=5.0)], storage=(_store(),))
     res = _simulate(inputs, 200, seed=2)
-    out = R.with_rare_outages(
-        res, inputs, passes=lambda r: r["lole_ci"][1] <= 3.0, run=_run
-    )
-    p = R.touch_probability(Q, REPAIR, 168)
-    # Either unit alone carries the load: what is left is one out while the other is.
-    assert out["lole_ci"][1] >= 2 * p * p * 8760 * 0.99
-    assert out["lole_ci"][1] < 3.0
+    assert res["lole_hours"] == 0.0
+    end = R.with_rare_outages(res, inputs, _run, passes=_goal(0.0))["lole_ci"][1]
+    assert Q * Q * 8760 * 0.95 < end < 1.0  # 0.039; the lines alone: 49
+
+
+def test_rare_units_that_cannot_matter_even_together_take_one_run():
+    own = _unit("own", cap=5.0, q=0.0)
+    units = [own, *(_unit(f"r{i}", cap=1.0) for i in range(4))]
+    inputs = _inputs(units, storage=(_store(),))
+    runs = []
+
+    def run(*a):
+        runs.append(a)
+        return _run(*a)
+
+    res = _simulate(inputs, 500)
+    out = R.with_rare_outages(res, inputs, run, passes=_goal(1.0))
+    assert out["lole_ci"][1] == 0.0 and len(runs) == 1
+
+
+def test_a_stop_starts_no_further_run():
+    inputs = _inputs([_unit("a"), _unit("b")], storage=(_store(),))
+    res = _simulate(inputs, 200, seed=2)
+    stop = threading.Event()
+
+    def run(*a):
+        stop.set()
+        return _run(*a)
+
+    runs = []
+    counted = lambda *a: runs.append(a) or run(*a)  # noqa: E731
+    R.with_rare_outages(res, inputs, counted, passes=_goal(0.0), stop_event=stop)
+    assert len(runs) == 1
+
+
+@pytest.mark.parametrize("step_h", [None, np.array([1.0, 6.0, 2.0, 3.0] * 6)])
+def test_the_chance_that_all_feeders_are_out_together(step_h):
+    feeders = (("a", 0.2, 8.0), ("b", 0.1, 20.0))
+    load = np.array([0.0] * 6 + [1.0] * 18)
+    [one] = [R._joint_chance(feeders[:1], np.ones(24), step_h)]
+    assert one == pytest.approx(R.touch_probability(0.2, 8.0, 24, step_h))
+    draws, paths = 400_000, []
+    for k, (name, q, mttr) in enumerate(feeders):
+        path = np.empty((24, draws), dtype=bool)
+        unit = _unit(name, q=q, mttr=mttr)
+        rng = np.random.default_rng(k)
+        mc._unit_chain(rng, unit, 24, draws, (("ALL", 0, 24),), path, step_h)
+        paths.append(~path)
+    seen = (paths[0] & paths[1])[load > 0].any(axis=0).mean()
+    assert R._joint_chance(feeders, load, step_h) == pytest.approx(seen, abs=0.003)
 
 
 def test_no_run_is_made_when_the_result_is_a_pass_anyway():
@@ -258,7 +321,7 @@ def test_no_run_is_made_when_the_result_is_a_pass_anyway():
     def never(*_a):
         raise AssertionError("simulated again")
 
-    R.with_rare_outages(res, inputs, passes=lambda r: True, run=never)
+    R.with_rare_outages(res, inputs, never, passes=lambda r: True)
 
 
 def test_the_range_is_sharp_without_a_pass_at_stake():
@@ -266,7 +329,7 @@ def test_the_range_is_sharp_without_a_pass_at_stake():
     inputs = _inputs(units, storage=(_store(),))
     res = _simulate(inputs, 500)
     for passes in (None, lambda r: False):
-        out = R.with_rare_outages(res, inputs, passes=passes, run=_run)
+        out = R.with_rare_outages(res, inputs, _run, passes=passes)
         assert out["lole_ci"] == pytest.approx([0.0, 0.0])
 
 
@@ -292,7 +355,7 @@ def test_a_loop_does_not_pass_on_an_outage_it_never_drew():
     heavy = {
         **res,
         "lole_ci": (0.0, 30.0),
-        "rare_outages": [{"upper_h": 18.4, "draws_needed": 1500}],
+        "rare_outages": [{"name": "grid", "upper_h": 18.4, "draws_needed": 1500}],
     }
     assert judge(heavy, 18.0)["verdict"] == "not_confident"
     assert judge(heavy, 18.6)["verdict"] == "pass"
@@ -318,7 +381,7 @@ def test_no_run_reports_less_than_the_connection_is_out():
     # 200 draws: more than half of the runs hold no outage at all.
     inputs = _inputs([_unit()])
     runs = [_simulate(inputs, 200, seed=s) for s in range(40)]
-    ends = [R.with_rare_outages(r, inputs)["lole_ci"][1] for r in runs]
+    ends = [_raw(r, inputs)["lole_ci"][1] for r in runs]
     assert sum(r["lole_ci"][1] < Q * 8760 for r in runs) > 10
     assert min(ends) >= Q * 8760
 
@@ -337,3 +400,20 @@ def test_a_plan_that_misses_the_goal_is_not_simulated_again(monkeypatch):
     assert R.rare_outages(inputs, 100) and res["lole_hours"] > 3.0
     monkeypatch.setattr(mc, "mc_adequacy", None)
     assert R.against_goal(res, inputs, 3.0, seed=0) is res
+
+
+def test_the_loops_text_blames_a_rare_outage_only_when_it_decides():
+    line = {"name": "grid", "upper_h": 5.0, "draws_needed": 3585}
+    mc_block = lambda hi, event: {  # noqa: E731
+        "lole_hours": 1.0,
+        "lole_ci": (0.0, hi),
+        "rare_outages": [line],
+        "goal": lole_verdict(1.0, (0.0, hi), 3.0, event, 500, 2000, [line]),
+    }
+    held = mc_block(7.0, None)
+    assert held["goal"]["held_by"] == ["grid"]
+    assert "too few outages of “grid”" in not_confident_copy(held, 3.0, "x")
+    # 15 h without the line, and one more draw adds 9 h: it fails to pass either way.
+    own = mc_block(20.0, 9.0)
+    assert "held_by" not in own["goal"]
+    assert "grid" not in not_confident_copy(own, 3.0, "x")

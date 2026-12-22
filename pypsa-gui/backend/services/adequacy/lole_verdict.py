@@ -121,9 +121,12 @@ def lole_verdict(lole_h, lole_ci, target_h, event_h, n_samples, max_draws,
     if rare_h > 0.0:
         # Below the goal on either arm once these are seen; all of them when
         # the simulation's own range is above it too.
-        held = deciding_outages(rare_outages, min(hi, lole + float(event_h or math.inf)
-                                                  + rare_h) - target)
-        need = max(int(r["draws_needed"]) for r in held or rare_outages)
+        arm = math.inf if event_h is None else lole + float(event_h) + rare_h
+        held = deciding_outages(rare_outages, min(hi, arm) - target)
+        need = max(int(r["draws_needed"]) for r in held)
+        if min(hi, arm) - rare_h <= target:
+            # The simulation alone would pass: these lines hold it back.
+            out["held_by"] = [r["name"] for r in held]
         if need > max_draws:
             out["settle_draws"], out["settle_reason"] = None, (
                 f"beyond the limit of {int(max_draws)} draws")
@@ -164,10 +167,9 @@ def not_confident_copy(
         if event is not None
         else "the study did not report how much one more sampled draw is worth"
     )
-    if mc.get("rare_outages"):
-        names = " and ".join(f"“{r['name']}”" for r in deciding_outages(
-            mc["rare_outages"], hi - target_h))
-        event_clause = f"the runs hold too few outages of {names} to rule them out"
+    if goal.get("held_by"):
+        names = " and ".join(f"“{x}”" for x in goal["held_by"])
+        event_clause = f"the draws hold too few outages of {names} to rule them out"
     settle = settle_text(goal)
     return (
         f"Not confident: no plan was confirmed to meet {target_h:g} h. The "

@@ -353,7 +353,8 @@ def start_mc(
             # judged with the outages it drew too rarely on the upper end.
             from services.adequacy.rare_outages import against_goal
 
-            metrics = against_goal(metrics, inputs, target_horizon, seed=seed)
+            metrics = against_goal(metrics, inputs, target_horizon, seed=seed,
+                                   stop_event=stop_event)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

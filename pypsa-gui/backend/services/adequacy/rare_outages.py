@@ -10,10 +10,12 @@ worst case goes on the upper end of the range as its own line; the estimate stay
 * A unit is **too rarely drawn** when draws x that chance is below ``MIN_DRAWN`` in a period.
 * Its line, per period: without any store every hour stands alone, so it adds at most its unavailability x the
   hours. With a store the hours after an outage can be short too, so the line is the chance x all hours.
-* ``with_rare_outages`` replaces such a line by a sharper one, unless the result is a pass with it: one more run in
-  which every draw holds an outage of the unit (``mc._certain_outage_chain``). The chance x the upper end of that
-  run's hours is an upper bound whatever the stores do. That run is as blind to the other rare units, so their own
-  lines go on its upper end first.
+* ``with_rare_outages`` sharpens such lines, unless the result is a pass with them: it simulates again with an outage
+  of the unit in every draw (``mc._certain_outage_chain``). The chance x the upper end of that run's hours is an
+  upper bound whatever the stores do.
+
+A unit's chance says nothing about when its outage matters, nor about two units out together: a unit drawn often
+enough can still have been out too rarely in the few hours that need it. This module does not see that.
 """
 
 from __future__ import annotations
@@ -95,7 +97,9 @@ def _chains(inputs, areas):
             for j, u in enumerate(a.grid.units):
                 yield u.name, "grid unit", u, ("grid", k, j), [u]
         for j, cm in enumerate(a.common_mode):
-            behind = [inputs.units[int(m)] for m in a.import_idx]
+            # A Link of the firm block has no unit: the event then always counts.
+            firm = bool(np.any(np.asarray(a.firm_import_mw) > 0.0))
+            behind = [] if firm else [inputs.units[int(m)] for m in a.import_idx]
             yield (
                 f"common-mode event of {cm.link}",
                 "common mode",
@@ -144,7 +148,7 @@ def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
             continue
         chance, hours, mwh = [], [], []
         for _label, start, end in inputs.periods:
-            if not any(_serves(u, start, end) for u in members):
+            if members and not any(_serves(u, start, end) for u in members):
                 p = 0.0
             else:
                 step_h = None if inputs.step_h is None else inputs.step_h[start:end]
@@ -219,51 +223,66 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
     return out
 
 
-def _sharper(
-    line: RareOutage, others: list[RareOutage], inputs, areas, run, n_samples: int
-) -> RareOutage:
-    """``line`` with, per period, the chance x the upper end of the hours short when every draw holds its outage."""
-    res = run(*_with_certain(inputs, areas, line.place), n_samples)
-    res = raise_upper_end(res, others, inputs)
-    ends = {
-        ci: [float(res["by_period"][lab][ci][1]) for lab, _s, _e in inputs.periods]
+def _upper_ends(res: dict, inputs) -> tuple:
+    """Per period, the upper ends of a run's hours and MWh short."""
+    return tuple(
+        [float(res["by_period"][lab][ci][1]) for lab, _s, _e in inputs.periods]
         for ci in ("lole_ci", "eue_ci")
-    }
-    return dataclasses.replace(
-        line,
-        hours=tuple(
-            min(h, p * end)
-            for h, p, end in zip(line.hours, line.chance, ends["lole_ci"])
-        ),
-        mwh=tuple(
-            min(m, p * end) for m, p, end in zip(line.mwh, line.chance, ends["eue_ci"])
-        ),
     )
 
 
-def with_rare_outages(res: dict, inputs, *, areas=(), passes=None, run=None) -> dict:
+def _at_most(line: RareOutage, ends: tuple) -> RareOutage:
+    """``line``, or the chance x ``ends`` where that is lower: per period, what a run may hold when it has an outage."""
+    hours, mwh = (
+        tuple(min(x, p * end) for x, p, end in zip(old, line.chance, new))
+        for old, new in zip((line.hours, line.mwh), ends)
+    )
+    return dataclasses.replace(line, hours=hours, mwh=mwh)
+
+
+def with_rare_outages(
+    res: dict, inputs, run, *, areas=(), passes=None, stop_event=None
+) -> dict:
     """``res`` with the lines of the outages it drew too rarely (``raise_upper_end``); ``res`` itself without any.
 
-    ``run(inputs, areas, draws)`` simulates again with an outage of the unit in every draw, largest line first, until
-    ``passes(res)`` says that the result is a pass or every line is sharp. A line on its own is a bound that no store
-    lowers, so without that run a range could reach over a hundred times too far."""
+    A line on its own is a bound that no store lowers, so a range could reach over a hundred times too far. Until
+    ``passes(res)`` says that the result is a pass, ``run(inputs, areas, draws)`` simulates again:
+
+    1. With several of them, once with an outage of every one in every draw. One more outage never shortens a
+       shortfall, so the chance x its upper end bounds each line, whichever others are out as well.
+    2. With each one alone, largest line first. That run hardly holds the others, so the lines of those still to come
+       go on its upper end; a draw with two of them counts in the line of the first.
+
+    ``stop_event``: set, no further run starts, and the lines stay as they are."""
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
     rare = rare_outages(inputs, n, areas=areas)
     if not rare:
         return res
-    out = raise_upper_end(res, rare, inputs)
-    if run is None:
-        return out
-    for i in sorted(range(len(rare)), key=lambda k: -sum(rare[k].hours)):
-        if passes is not None and passes(out):
+
+    def settled(lines):
+        if stop_event is not None and stop_event.is_set():
+            return True
+        return passes is not None and passes(raise_upper_end(res, lines, inputs))
+
+    everything = None
+    if len(rare) > 1 and not settled(rare):
+        hub, sides = inputs, areas
+        for line in rare:
+            hub, sides = _with_certain(hub, sides, line.place)
+        everything = _upper_ends(run(hub, sides, n), inputs)
+        rare = [_at_most(line, everything) for line in rare]
+    rare.sort(key=lambda line: -sum(line.hours))
+    for i in range(len(rare)):
+        if settled(rare):
             break
-        rare[i] = _sharper(rare[i], [r for j, r in enumerate(rare) if j != i], inputs, areas, run, n)
-        out = raise_upper_end(res, rare, inputs)
-    return out
+        alone = run(*_with_certain(inputs, areas, rare[i].place), n)
+        ends = _upper_ends(raise_upper_end(alone, rare[i + 1 :], inputs), inputs)
+        rare[i] = _at_most(rare[i], ends)
+    return raise_upper_end(res, rare, inputs)
 
 
-def against_goal(metrics: dict, inputs, target_h, *, seed) -> dict:
+def against_goal(metrics: dict, inputs, target_h, *, seed, stop_event=None) -> dict:
     """``with_rare_outages`` for the single-area simulation and ``lole_verdict``: what a loop's iterate and the
     project's own goal are judged on. ``target_h`` per horizon, None without a goal. A plan whose expected hours
     miss the goal stays as it is: no upper end changes that, and the loops pass through many such plans."""
@@ -286,31 +305,66 @@ def against_goal(metrics: dict, inputs, target_h, *, seed) -> dict:
         return goal["verdict"] == "pass"
 
     def run(hub, _areas, draws):
-        return mc_adequacy(hub, draws=draws, seed=seed, max_draws=draws)
+        return mc_adequacy(
+            hub, draws=draws, seed=seed, max_draws=draws, stop_event=None
+        )
 
     return with_rare_outages(
-        metrics, inputs, passes=None if target_h is None else passes, run=run
+        metrics,
+        inputs,
+        run,
+        passes=None if target_h is None else passes,
+        stop_event=stop_event,
     )
 
 
+def _joint_chance(feeders, load, step_h=None) -> float:
+    """The exact chance that every one of ``feeders`` (``(name, q, mttr)``) is out in one step with ``load``."""
+    from services.adequacy.mc import transition_probs
+
+    # One axis per feeder, 0 up and 1 down; what reaches the corner "all down" leaves the array.
+    state = np.ones(())
+    for _name, q, _mttr in feeders:
+        state = np.multiply.outer(state, [1.0 - float(q), float(q)])
+    corner = (1,) * len(feeders)
+    chains: dict = {}
+    out = 0.0
+    for h, mw in enumerate(load):
+        if h:
+            length = 1.0 if step_h is None else float(step_h[h - 1])
+            if length not in chains:
+                probs = [
+                    transition_probs(q, m, name=x, step_h=length) for x, q, m in feeders
+                ]
+                chains[length] = [
+                    np.array(
+                        [[1.0 - t.p_fail, t.p_fail], [t.p_repair, 1.0 - t.p_repair]]
+                    )
+                    for t in probs
+                ]
+            # Each product moves the axis it used to the end, so the order is back after all of them.
+            for chain in chains[length]:
+                state = np.tensordot(state, chain, axes=(0, 0))
+        if mw > 0.0:
+            out += float(state[corner])
+            state[corner] = 0.0
+    return out
+
+
 def expected_pocket_outages(inputs, n_samples: int) -> dict:
-    """Per pocket the number of draws, at most, in which all its feeders are out together, in the period with the
-    fewest: feeders fail independently, so both being out needs each to be out at some time."""
+    """Per pocket the expected number of draws in which it is cut off while it has load, in the period with the
+    fewest; periods that never cut it off do not count."""
     out = {}
     for p in inputs.pockets:
         chances = [
-            math.prod(
-                touch_probability(
-                    q,
-                    mttr,
-                    end - start,
-                    None if inputs.step_h is None else inputs.step_h[start:end],
-                )
-                for _name, q, mttr in p.feeders
+            _joint_chance(
+                p.feeders,
+                np.asarray(p.load, dtype=float)[start:end],
+                None if inputs.step_h is None else inputs.step_h[start:end],
             )
             for _label, start, end in inputs.periods
         ]
-        out[p.name] = int(n_samples) * min(chances, default=0.0)
+        out[p.name] = int(n_samples) * min((c for c in chances if c > 0.0), default=0.0)
     return out
 
 
@@ -319,7 +373,10 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
     whether more runs would settle it."""
     names = " and ".join(f"“{x['name']}”" for x in lines)
     one = len(lines) == 1
-    held = " and ".join(f"{x['expected_draws']:.2g}" for x in lines)
+    held = " and ".join(
+        f"{x['expected_draws']:.2g}" if x["expected_draws"] >= 0.01 else "0.01"
+        for x in lines
+    )
     need = max(int(x["draws_needed"]) for x in lines)
     more = (
         f"{need:,} runs would show enough of them."
