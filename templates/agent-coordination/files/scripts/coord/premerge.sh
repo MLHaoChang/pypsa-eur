@@ -37,6 +37,10 @@
 
 set -euo pipefail
 
+# All in one function, called on the last line: bash has read the whole script before
+# any of it runs.
+main() {
+
 usage() { echo "usage: $0 [--verdicts] <pr-number>" >&2; exit 2; }
 only_verdicts=0
 if [[ ${1:-} == --verdicts ]]; then only_verdicts=1; shift; fi
@@ -188,114 +192,6 @@ else
 fi
 
 echo
-echo "== semantic tests"
-sem_ok=0
-unmapped=() overlap_tests=()
-need_sem=0
-{ { [[ -n $semantic_re ]] && grep -Eq "$semantic_re" <<<"$changed"; } \
-  || ((${#waive_overlap[@]} || ${#append_overlap[@]})); } && need_sem=1
-if ((!need_sem)) && { [[ -z $overlap_tests_script ]] || ((${#code_files[@]} == 0)); }; then
-  echo "not needed (no path matches semantic_re)"
-elif ((conflict)); then
-  echo "skipped: no trial merge while the PR conflicts"
-else
-  trial=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
-    GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
-    git commit-tree "$tree" -p "$base_sha" -p "$head" -m "premerge trial #$pr")
-  wt=$(mktemp -d "${TMPDIR:-/tmp}/premerge-$pr.XXXXXX")
-  trap 'git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"' EXIT
-  git worktree add -q --detach "$wt" "$trial"
-
-  echo "trial merge $trial"
-
-  # The tests that exercise each code-overlap file; a file with none still blocks.
-  if [[ -n $overlap_tests_script ]] && ((${#code_files[@]})); then
-    while IFS=$'\t' read -r kind f t; do
-      if [[ $kind == none ]]; then unmapped+=("$f"); else overlap_tests+=("$t"); fi
-    done < <(env -u PYTHONPATH "$script_dir/$overlap_tests_script" "$wt" "${code_files[@]}")
-    ((${#unmapped[@]} == 0)) && need_sem=1
-  fi
-
-  if ((!need_sem)); then
-    echo "not needed (no path matches semantic_re)"
-  elif (cd "$wt" && "${semantic_cmd[@]}"); then
-    echo "semantic tests: pass"
-    sem_ok=1
-  else
-    echo "semantic tests: FAIL"
-    fail=1
-    reasons+=("semantic tests failed")
-  fi
-  if ((${#append_overlap[@]})) && ((${#append_only_test_cmd[@]})); then
-    if (cd "$wt" && "${append_only_test_cmd[@]}"); then
-      echo "append-only manifest test: pass"
-    else
-      echo "append-only manifest test: FAIL"
-      sem_ok=0
-      fail=1
-      reasons+=("append-only manifest test failed")
-    fi
-  fi
-fi
-
-if ((${#code_files[@]})); then
-  if [[ -z $overlap_tests_script ]]; then
-    ok=0
-  else
-    echo
-    echo "== code overlap tests"
-    ok=0
-    if ((conflict)); then
-      echo "  no trial merge while the PR conflicts"
-    elif ((${#unmapped[@]})); then
-      printf '  no test     %s\n' "${unmapped[@]}"
-      echo "  these files have no test, so the overlap blocks"
-    elif ((!sem_ok)); then
-      echo "  semantic tests did not pass on the trial merge, so the overlap blocks"
-    else
-      ok=1
-      mapfile -t uniq_tests < <(printf '%s\n' "${overlap_tests[@]}" | sort -u)
-      (cd "$wt" && "${overlap_test_cmd[@]}" "${uniq_tests[@]}") || ok=0
-      ((ok)) || echo "  the overlap tests failed on the trial merge, so the overlap blocks"
-    fi
-    ((ok)) && echo "  waived      code overlap (${#code_files[@]} file(s)): clean trial merge, semantic pass, ran: ${uniq_tests[*]}"
-  fi
-  if ((!ok)); then
-    fail=1
-    reasons+=("overlap: ${#code_files[@]} code file$([[ ${#code_files[@]} -eq 1 ]] || echo s)")
-  fi
-fi
-
-if ((${#waive_overlap[@]})); then
-  echo
-  echo "== waivable overlap"
-  if ((!conflict && sem_ok)); then
-    echo "  waived      overlap in waive_overlap_re: clean trial merge, semantic pass"
-  else
-    printf '  code        %s\n' "${waive_overlap[@]}"
-    fail=1
-    reasons+=("overlap: ${#waive_overlap[@]} code file$([[ ${#waive_overlap[@]} -eq 1 ]] || echo s)")
-  fi
-fi
-
-if ((${#append_overlap[@]})); then
-  echo
-  echo "== append-only overlap"
-  removed=0
-  for f in "${append_overlap[@]}"; do
-    removed=$(( removed + $(git diff -U0 "$mbase" "$base_sha" -- "$f" | grep -c '^-[^-]' || true) \
-      + $(git diff -U0 "$mbase" "$head" -- "$f" | grep -c '^-[^-]' || true) ))
-  done
-  if ((!conflict && sem_ok && removed == 0)); then
-    echo "  waived      append-only overlap: append-only, clean trial merge, manifest test pass"
-  else
-    printf '  code        %s\n' "${append_overlap[@]}"
-    fail=1
-    reasons+=("overlap: ${#append_overlap[@]} manifest file$([[ ${#append_overlap[@]} -eq 1 ]] || echo s) not append-only or not verified")
-  fi
-fi
-
-echo
 echo "== builder session"
 # Reviewers send NOT OK details straight to the builder named on the PR body's
 # "Session: <id>" line. Missing it is reported, not blocking.
@@ -307,6 +203,7 @@ else
 fi
 fi # only_verdicts
 
+open_before=${#reasons[@]}
 echo
 echo "== reviewer verdicts"
 # The gatekeeper (GK), UX, second-pass (SECOND PASS) and security (SECURITY) reviewers
@@ -320,7 +217,8 @@ echo "== reviewer verdicts"
 # newer than their last NOT OK and holds for the head. No verdict at all is reported,
 # not blocking: premerge cannot know whether this PR needs that review. With
 # batches_only=1 it blocks when the PR's files need it, unless PREMERGE_WAIVE waives it;
-# gate_files.py holds the rules. Gate files then need a GK and a
+# gate_files.py holds the rules, and a PR that changes only tests or pixi.lock needs a
+# GK OK too. Gate files then need a GK and a
 # SECURITY OK on the exact head, with no carrying over, and only the UX OK can be waived
 # on a PR that changes one. A batch PR needs no OK of its own: batch_check.py checks that
 # all its files come from fully reviewed member PRs.
@@ -449,6 +347,9 @@ if [[ $kind == batch ]]; then
     reasons+=("batch check")
   fi
 fi
+# Whether the reviews, a batch's own check included, are complete on this head.
+reviewed=0
+[[ -z $kind ]] || ((${#reasons[@]} > open_before)) || reviewed=1
 
 echo
 echo "== checks"
@@ -535,6 +436,121 @@ else
   reasons+=("workflows: not read")
 fi
 
+# From here on, code of the PR runs: the tests, on the trial merge. Everything above is
+# decided by now and only this shell's variables carry it on. Below, call no script of
+# this folder once a test has run.
+echo
+echo "== semantic tests"
+sem_ok=0
+unmapped=() overlap_tests=()
+removed=0 # lines taken out of an append-only file, on either side
+for f in "${append_overlap[@]}"; do
+  removed=$(( removed + $(git diff -U0 "$mbase" "$base_sha" -- "$f" | grep -c '^-[^-]' || true) \
+    + $(git diff -U0 "$mbase" "$head" -- "$f" | grep -c '^-[^-]' || true) ))
+done
+need_sem=0
+{ { [[ -n $semantic_re ]] && grep -Eq "$semantic_re" <<<"$changed"; } \
+  || ((${#waive_overlap[@]} || ${#append_overlap[@]})); } && need_sem=1
+if ((!need_sem)) && { [[ -z $overlap_tests_script ]] || ((${#code_files[@]} == 0)); }; then
+  echo "not needed (no path matches semantic_re)"
+elif ((conflict)); then
+  echo "skipped: no trial merge while the PR conflicts"
+elif ((!reviewed)); then
+  echo "not run: the reviews are not complete, so nothing of the PR runs"
+else
+  trial=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
+    GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
+    git commit-tree "$tree" -p "$base_sha" -p "$head" -m "premerge trial #$pr")
+  wt=$(mktemp -d "${TMPDIR:-/tmp}/premerge-$pr.XXXXXX")
+  trap 'git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"' EXIT
+  git worktree add -q --detach "$wt" "$trial"
+
+  echo "trial merge $trial"
+
+  # The tests that exercise each code-overlap file; a file with none still blocks.
+  if [[ -n $overlap_tests_script ]] && ((${#code_files[@]})); then
+    while IFS=$'\t' read -r runner f t; do
+      if [[ $runner == none ]]; then unmapped+=("$f"); else overlap_tests+=("$t"); fi
+    done < <(env -u PYTHONPATH "$script_dir/$overlap_tests_script" "$wt" "${code_files[@]}")
+    ((${#unmapped[@]} == 0)) && need_sem=1
+  fi
+
+  if ((!need_sem)); then
+    echo "not needed (no path matches semantic_re)"
+  elif (cd "$wt" && "${semantic_cmd[@]}"); then
+    echo "semantic tests: pass"
+    sem_ok=1
+  else
+    echo "semantic tests: FAIL"
+    fail=1
+    reasons+=("semantic tests failed")
+  fi
+  if ((${#append_overlap[@]})) && ((${#append_only_test_cmd[@]})); then
+    if (cd "$wt" && "${append_only_test_cmd[@]}"); then
+      echo "append-only manifest test: pass"
+    else
+      echo "append-only manifest test: FAIL"
+      sem_ok=0
+      fail=1
+      reasons+=("append-only manifest test failed")
+    fi
+  fi
+fi
+
+if ((${#code_files[@]})); then
+  if [[ -z $overlap_tests_script ]]; then
+    ok=0
+  else
+    echo
+    echo "== code overlap tests"
+    ok=0
+    if ((conflict)); then
+      echo "  no trial merge while the PR conflicts"
+    elif ((!reviewed)); then
+      echo "  not run: the reviews are not complete, so the overlap blocks"
+    elif ((${#unmapped[@]})); then
+      printf '  no test     %s\n' "${unmapped[@]}"
+      echo "  these files have no test, so the overlap blocks"
+    elif ((!sem_ok)); then
+      echo "  semantic tests did not pass on the trial merge, so the overlap blocks"
+    else
+      ok=1
+      mapfile -t uniq_tests < <(printf '%s\n' "${overlap_tests[@]}" | sort -u)
+      (cd "$wt" && "${overlap_test_cmd[@]}" "${uniq_tests[@]}") || ok=0
+      ((ok)) || echo "  the overlap tests failed on the trial merge, so the overlap blocks"
+    fi
+    ((ok)) && echo "  waived      code overlap (${#code_files[@]} file(s)): clean trial merge, semantic pass, ran: ${uniq_tests[*]}"
+  fi
+  if ((!ok)); then
+    fail=1
+    reasons+=("overlap: ${#code_files[@]} code file$([[ ${#code_files[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
+if ((${#waive_overlap[@]})); then
+  echo
+  echo "== waivable overlap"
+  if ((!conflict && sem_ok)); then
+    echo "  waived      overlap in waive_overlap_re: clean trial merge, semantic pass"
+  else
+    printf '  code        %s\n' "${waive_overlap[@]}"
+    fail=1
+    reasons+=("overlap: ${#waive_overlap[@]} code file$([[ ${#waive_overlap[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
+if ((${#append_overlap[@]})); then
+  echo
+  echo "== append-only overlap"
+  if ((!conflict && sem_ok && removed == 0)); then
+    echo "  waived      append-only overlap: append-only, clean trial merge, manifest test pass"
+  else
+    printf '  code        %s\n' "${append_overlap[@]}"
+    fail=1
+    reasons+=("overlap: ${#append_overlap[@]} manifest file$([[ ${#append_overlap[@]} -eq 1 ]] || echo s) not append-only or not verified")
+  fi
+fi
+
 echo
 if ((fail)); then
   echo "RESULT: blocked ($(IFS=';'; echo "${reasons[*]}" | sed 's/;/; /g'))"
@@ -546,3 +562,5 @@ else
   echo "merge with: gh api -X PUT repos/$gh_repo/pulls/$pr/merge -f merge_method=merge -f sha=$head"
 fi
 exit "$fail"
+}
+main "$@"; exit

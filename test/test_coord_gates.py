@@ -57,12 +57,26 @@ def test_code_without_a_security_verdict_is_never_ready():
     assert left == ["SECURITY: settle whether it is needed"]
 
 
-def test_screens_need_ux_and_tests_need_no_review():
+def test_screens_need_ux_and_tests_need_the_gatekeeper():
     none = review_states([], HEAD)
     screen = needs(["pypsa-gui/frontend/src/App.tsx"], none, "ok")
     assert "UX: first review" in screen and "GK: first review" in screen
-    assert needs(["pypsa-gui/frontend/src/App.test.tsx"], none, "ok") == []
-    assert needs(["pypsa-gui/backend/tests/data/a.json"], none, "ok") == []
+    for path in (  # owner decision TEST-REVIEW-1
+        "pypsa-gui/frontend/src/App.test.tsx",
+        "pypsa-gui/backend/tests/data/a.json",
+        "test/test_x.py",
+        "tests/gridspine/x.py",
+        "pixi.lock",
+    ):
+        assert needs([path], none, "ok") == ["GK: first review"]
+        assert needs(["docs/a.md", path], none, "ok") == ["GK: first review"]
+
+
+@pytest.mark.parametrize(
+    "path", ["docs/a/test_x.py", "doc/test/a.md", ".scratch/a/test_x.py", "README.md"]
+)
+def test_notes_need_no_review(path):
+    assert needs([path], review_states([], HEAD), "ok") == []
 
 
 def test_a_not_ok_blocks_a_docs_pr_too():

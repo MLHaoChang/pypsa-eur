@@ -11,7 +11,9 @@ Say which reviews the files changed between two commits need.
 Prints "<reviewer><TAB><a file that asks for it>", and "GATE<TAB><file>" for the first
 gate file. premerge.sh asks for these reviews and gates.py shows them.
 
-Non-test code needs GK and a SECOND PASS, and a screen UX as well. Gate files are the
+Non-test code needs GK and a SECOND PASS, and a screen UX as well. A test file or
+pixi.lock needs GK, also when nothing else changes (owner decision TEST-REVIEW-1); the
+notes under docs/, doc/ and .scratch/ need no review. Gate files are the
 workflows, the coordination scripts, the agent settings and hooks, the template copies
 of all these, and the parts of the test setup that could make a test run pass without
 running the tests. A PR that changes one needs a GK OK and a SECURITY OK on its exact
@@ -58,9 +60,17 @@ TEST = re.compile(
     r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$|\.test\.tsx?$"
 )
 
+NOTES = re.compile(r"(docs?|\.scratch)/")
+LOCK = "pixi.lock"
+
 
 def is_code(path):
     return bool(CODE.match(path)) and not TEST.search(path)
+
+
+def is_test(path):
+    """A test file, or the lock file that decides which versions the tests run with."""
+    return path == LOCK or (bool(TEST.search(path)) and not NOTES.match(path))
 
 
 def is_gate_file(path):
@@ -83,8 +93,9 @@ def required(files, gate=None):
     """
     gate = gate or next(filter(is_gate_file, files), None)
     code = next(filter(is_code, files), None)
+    test = next(filter(is_test, files), None)
     screen = next((f for f in files if is_code(f) and SCREEN.match(f)), None)
-    need = {"GK": gate or code, "SECOND PASS": code, "SECURITY": gate, "UX": screen}
+    need = {"GK": gate or code or test, "SECOND PASS": code, "SECURITY": gate, "UX": screen}
     return {who: file for who, file in need.items() if file}
 
 

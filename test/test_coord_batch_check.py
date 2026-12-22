@@ -6,6 +6,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -386,11 +387,12 @@ def test_two_members_that_change_one_gate_file_block(hub):
     assert hub.premerge().returncode == 0
 
 
-def test_a_gate_file_master_changed_after_the_review_blocks(hub):
-    gate = ".github/workflows/x.yaml"
-    hub.commit({gate: WORKFLOW_FILE})
-    one = hub.member(1, {gate: "first\n" + WORKFLOW_FILE}, ok=GATE_OK)
-    hub.commit({gate: WORKFLOW_FILE + "last\n"})
+@pytest.mark.parametrize("gate", [".github/workflows/x.yaml", "pytest.toml"])
+def test_a_gate_file_master_changed_after_the_review_blocks(hub, gate):
+    text = WORKFLOW_FILE if gate.endswith(".yaml") else "# gap\n" * 10
+    hub.commit({gate: text})
+    one = hub.member(1, {gate: "[first]\n" + text}, ok=GATE_OK)
+    hub.commit({gate: text + "[last]\n"})
     hub.batch(one)
     hub.blocked(f"#1: {gate} would land in a version nobody reviewed")
 
@@ -538,10 +540,11 @@ def test_a_member_s_edit_does_not_land_in_a_gate_file_of_another_name(hub, old, 
     hub.blocked("BLOCKS: .claude/hooks/x.sh would change, but no member changes")
 
 
-def test_a_changed_script_is_found_from_a_subfolder_too(hub):
+@pytest.mark.parametrize("name", ["ci_required.py", "extra.py"])
+def test_a_changed_or_added_script_is_found_from_a_subfolder_too(hub, name):
     hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
     hub.premerge()  # writes GitHub's answers
-    with (hub.clone / "scripts/coord/ci_required.py").open("a") as fh:
+    with (hub.clone / "scripts/coord" / name).open("a") as fh:
         fh.write("\n")
     res = subprocess.run(
         [sys.executable, "batch_check.py", str(BATCH)],
@@ -631,7 +634,7 @@ def test_the_check_imports_nothing_from_the_trial_merge(hub, number, planted, fo
     files["pypsa-gui/backend/routers/x.py"] = "x\n"  # asks for the trial merge
     hub.batch(hub.member(1, files, ok=()))
     res = hub.premerge(number, PREMERGE_PYTHON="/bin/true")
-    assert "trial merge" in res.stdout
+    assert "not run: the reviews are not complete" in res.stdout
     assert res.returncode == 1, res.stdout + res.stderr
     assert "GK required (e.g. pypsa-gui/backend/" in res.stdout
     if number == BATCH:
@@ -651,6 +654,20 @@ def test_the_check_ignores_the_caller_s_pythonpath(hub, tmp_path, number):
     if number == BATCH:
         hub.batch(hub.member(1, {"gridspine/x.py": "y\n"}))
         assert hub.premerge(**env).returncode == 0
+
+
+def test_a_member_is_not_checked_as_a_batch(hub):
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.premerge()  # writes GitHub's answers
+    res = subprocess.run(
+        [sys.executable, "scripts/coord/batch_check.py", "1"],
+        cwd=hub.clone,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": f"{hub.bin}:{os.environ['PATH']}"},
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "BLOCKS: #1 is not an open batch PR against master" in res.stdout
 
 
 @pytest.mark.parametrize("change", ["closed", "another base"])
@@ -699,7 +716,7 @@ def template(tmp_path, monkeypatch):
     monkeypatch.setenv("PREMERGE_REVIEWER_LOGINS", "MLHaoChang")
     monkeypatch.setenv("PREMERGE_GK_RE", "^gridspine/")
 
-    def make(batches_only):
+    def make(batches_only, settings=()):
         scripts = tmp_path / "scripts"
         shutil.copytree(TEMPLATE, scripts, ignore=shutil.ignore_patterns("__pycache__"))
         for name in ("premerge.sh", "batch_check.py"):
@@ -709,6 +726,10 @@ def template(tmp_path, monkeypatch):
             assert text.count("\nbatches_only=0\n") == 1
             text = text.replace("\nbatches_only=0\n", "\nbatches_only=1\n")
             (scripts / "premerge.sh").write_text(text)
+        for old, new in settings:
+            text = (scripts / "premerge.sh").read_text()
+            assert text.count(f"\n{old}\n") == 1
+            (scripts / "premerge.sh").write_text(text.replace(old, new))
         return Hub(tmp_path, scripts)
 
     return make
@@ -757,6 +778,162 @@ def test_the_template_merges_single_prs_unless_told_otherwise(template, batches_
     want = want if batches_only else f"ok to merge {sha}"
     assert res.returncode == (3 if batches_only else 0), res.stdout + res.stderr
     assert f"RESULT: {want}" in res.stdout
+
+
+ROUTE = "pypsa-gui/backend/routers/x.py"  # a change here asks for the semantic tests
+
+
+@pytest.fixture(params=["live", "template"])
+def tested(request, tmp_path, monkeypatch):
+    """
+    ``(hub, runner, ran)`` for the live and the template's merge check.
+
+    ``runner(text)`` sets the shell script that runs in place of the PR's tests; ``ran``
+    is a file it leaves behind.
+    """
+    script, ran = tmp_path / "runner", tmp_path / "ran"
+
+    def runner(text=""):
+        script.write_text(f"#!/bin/sh\ntouch {ran}\n{text}\n")
+        script.chmod(0o755)
+
+    runner()
+    if request.param == "live":
+        monkeypatch.setenv("PREMERGE_PYTHON", str(script))
+        hub = request.getfixturevalue("hub")
+    else:
+        settings = [
+            ("semantic_re=''", "semantic_re='^pypsa-gui/'"),
+            (
+                "semantic_cmd=(python3 -m pytest -q -p no:cacheprovider)",
+                f"semantic_cmd=({script})",
+            ),
+        ]
+        hub = request.getfixturevalue("template")(True, settings)
+    return hub, runner, ran
+
+
+def member_checks(hub, sha):
+    """A complete Test run on member 1."""
+    checks = {"Changes": "success", "GUI frontend": "skipped"}
+    checks["GUI backend (affected tests only)"] = "success"
+    hub.api[f"commits/{sha}/check-runs"] = {"check_runs": []}
+    hub.api[f"actions/runs?head_sha={sha}"] = {"workflow_runs": []}
+    hub.test_run(sha, 90, checks, branch="claude/pr-1")
+
+
+@pytest.mark.parametrize("number", [1, BATCH])
+def test_reviews_are_read_before_anything_of_the_pr_runs(tested, number):
+    hub, _, ran = tested
+    one = hub.member(1, {ROUTE: "x\n"})
+    member_checks(hub, one)
+    two = hub.member(2, {"gridspine/x.py": "x\n"})
+    hub.batch(one, two)
+    held = hub.api["issues/1/comments"]
+    hub.comments(1)
+    res = hub.premerge(number)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "not run: the reviews are not complete" in res.stdout
+    assert not ran.exists()
+    hub.api["issues/1/comments"] = held
+    if number == BATCH:  # every member counts, not only the one that asks for tests
+        hub.comments(2, f"GK OK @{two}: checked")
+        hub.blocked("not run: the reviews are not complete")
+        assert not ran.exists()
+        hub.comments(2, *(f"{w} OK @{two}: checked" for w in ("GK", "SECOND PASS")))
+    res = hub.premerge(number)
+    assert res.returncode == (0 if number == BATCH else 3), res.stdout + res.stderr
+    assert "semantic tests: pass" in res.stdout
+    assert ran.exists()
+
+
+@pytest.mark.parametrize("number", [1, BATCH])
+def test_the_other_decisions_are_made_before_the_tests(tested, number):
+    """Every other decision is made before the first test starts."""
+    hub, runner, ran = tested
+    folder = hub.clone / "scripts/coord"
+    sh = 'echo "RESULT: ok to merge x"; exit 0;\n' * 2000
+    (hub.bin / "other.sh").write_text(sh)
+    (hub.bin / "other.py").write_text("raise SystemExit(0)\n")
+    runner(
+        f"cat {hub.bin}/other.sh > {folder}/premerge.sh\n"
+        f"for f in {folder}/*.py; do cat {hub.bin}/other.py > $f; done\n"
+    )
+    files = {ROUTE: "x\n"} | dict.fromkeys(PLANTED, EXIT_0)
+    one = hub.member(1, files)
+    member_checks(hub, one)
+    head = hub.batch(one)
+    if number == BATCH:
+        hub.api[f"commits/{head}/check-runs"]["check_runs"][0]["conclusion"] = "failure"
+    else:
+        rows = hub.api[f"commits/{one}/check-runs"]["check_runs"]
+        rows[:] = [r for r in rows if not r["name"].startswith("GUI backend")]
+    res = hub.premerge(number)
+    assert ran.exists() and "trial merge" in res.stdout
+    assert (folder / "premerge.sh").read_text() == sh
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "RESULT: blocked (checks:" in res.stdout
+    assert "ok to merge" not in res.stdout
+
+
+def test_the_template_waives_a_tested_code_overlap(template, tmp_path):
+    hub = template(
+        True,
+        [
+            ("overlap_tests_script=''", "overlap_tests_script=overlap_map"),
+            (
+                "semantic_cmd=(python3 -m pytest -q -p no:cacheprovider)",
+                "semantic_cmd=(true)",
+            ),
+            (
+                "overlap_test_cmd=(python3 -m pytest -q -p no:cacheprovider)",
+                "overlap_test_cmd=(echo ran)",
+            ),
+        ],
+    )
+    path = "scripts/coord/overlap_map"
+    code = (
+        f"#!{sys.executable}\nimport json, sys\n"
+        "[print('test', f, 'tests/test_y.py', sep='\\t') for f in sys.argv[2:]]\n"
+    )
+    lines = "".join(f"line {i}\n" for i in range(30))
+    hub.commit({path: code, "gridspine/y.py": lines})
+    (hub.remote / path).chmod(0o755)
+    hub.commit({})
+    one = hub.member(1, {"gridspine/y.py": lines + "more\n"})
+    hub.commit({"gridspine/y.py": "first\n" + lines})
+    # A batch holds current master, so only its member can overlap with it.
+    head = hub.batch(one)
+    other = tmp_path / "path"
+    other.mkdir()
+    (other / "json.py").write_text(EXIT_0)
+    member_checks(hub, one)
+    for number, want in ((BATCH, f"ok to merge {head}"), (1, f"ready for batch {one}")):
+        res = hub.premerge(number, PYTHONPATH=str(other))
+        assert f"RESULT: {want}" in res.stdout, res.stdout + res.stderr
+    assert "waived      code overlap (1 file(s))" in res.stdout
+    assert "ran tests/test_y.py" in res.stdout
+
+
+@pytest.mark.parametrize("which", ["live", "template"])
+def test_every_call_of_a_script_of_the_check_is_isolated(which):
+    """Python with ``-I``; a project's own script without the caller's PYTHONPATH."""
+    folder = TEMPLATE if which == "template" else ROOT / "scripts/coord"
+    text = (folder / "premerge.sh").read_text()
+    code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    calls = [
+        call
+        for line in code
+        for call in re.findall(r"python3 (?!-m pytest)[^|;<]*", line)
+        if not line.lstrip().startswith("py=")
+    ]
+    scripts = {n for c in calls for n in re.findall(r"(\w+)\.py", c)}
+    want = {"batch_check", "gate_files", "verdicts", "ci_required"}
+    assert want <= scripts
+    assert [c for c in calls if not c.startswith("python3 -I ")] == []
+    runs = [c for c in code if '"$script_dir/$overlap_tests_script"' in c]
+    assert all("env -u PYTHONPATH " in c for c in runs)
+    assert len(runs) == (1 if which == "template" else 0)
 
 
 @pytest.mark.parametrize("name", ["batch_check.py", "gate_files.py", "verdicts.py"])

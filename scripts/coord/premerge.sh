@@ -54,6 +54,10 @@
 
 set -euo pipefail
 
+# All in one function, called on the last line: bash has read the whole script before
+# any of it runs.
+main() {
+
 usage() { echo "usage: $0 [--verdicts] <pr-number>" >&2; exit 2; }
 only_verdicts=0
 if [[ ${1:-} == --verdicts ]]; then only_verdicts=1; shift; fi
@@ -221,170 +225,6 @@ else
 fi
 
 echo
-echo "== semantic tests"
-sem_ok=0 inv_ok=0 reg_ok=0
-tests_to_run=("${semantic_tests[@]}")
-need_sem=0 need_vt=0
-grep -Eq "$tool_list_re" <<<"$changed" && need_vt=1
-grep -Eq "$kinds_re" <<<"$changed" && { tests_to_run+=("${kinds_tests[@]}"); need_vt=1; }
-grep -Eq "$decl_re" <<<"$changed" && { tests_to_run+=("${decl_tests[@]}"); need_sem=1; }
-{ grep -Eq "$semantic_re" <<<"$changed" || ((need_vt || ${#inv_overlap[@]})); } && need_sem=1
-unmapped=() pytest_files=() vitest_files=() tested=()
-if ((!need_sem && ${#code_files[@]} == 0 && ${#reg_overlap[@]} == 0)); then
-  echo "not needed (no route, chat-tool, project-ACL or MCP-server change)"
-elif ((conflict)); then
-  echo "skipped: no trial merge while the PR conflicts"
-else
-  py=${PREMERGE_PYTHON:-}
-  if [[ -z $py ]]; then
-    for cand in "$root/.pixi/envs/test/bin/python" "$root/.pixi/envs/default/bin/python" \
-      "$HOME/.venv-pypsa-gui/bin/python"; do
-      [[ -x $cand ]] && { py=$cand; break; }
-    done
-  fi
-  py=${py:-python3}
-
-  trial=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
-    GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
-    git commit-tree "$tree" -p "$master" -p "$head" -m "premerge trial #$pr")
-  wt=$(mktemp -d "${TMPDIR:-/tmp}/premerge-$pr.XXXXXX")
-  trap 'git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"' EXIT
-  git worktree add -q --detach "$wt" "$trial"
-
-  # Cloud containers export a PYTHONPATH naming the main checkout; replace it for the
-  # tests, so every import of theirs resolves inside the trial merge.
-  in_trial() { PYTHONPATH="$wt/pypsa-gui/backend:$wt" "$@"; }
-  echo "trial merge $trial, python $py"
-
-  # The tests that exercise each code-overlap file; a file with none still blocks.
-  if ((${#code_files[@]})); then
-    while IFS=$'\t' read -r runner f t; do
-      case $runner in
-        none) unmapped+=("$f") ;;
-        pytest) pytest_files+=("$t"); tested+=("$t") ;;
-        vitest) vitest_files+=("$t"); tested+=("$t") ;;
-      esac
-    done < <(python3 -I "$script_dir/overlap_tests.py" "$wt" "${code_files[@]}")
-  fi
-  ((${#code_files[@]} && ${#unmapped[@]} == 0)) && need_sem=1
-
-  if ((!need_sem)); then
-    echo "not needed (no route, chat-tool, project-ACL or MCP-server change)"
-  elif (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${tests_to_run[@]}"); then
-    echo "semantic tests: pass"
-    sem_ok=1
-  else
-    echo "semantic tests: FAIL"
-    fail=1
-    reasons+=("semantic tests failed")
-  fi
-
-  if ((need_vt)); then
-    echo
-    echo "== frontend tool-list tests"
-    link_node_modules || true
-    read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
-    if (cd "$wt/pypsa-gui/frontend" && in_trial "${vt_cmd[@]}" "${tool_list_vitests[@]}"); then
-      echo "frontend tool-list tests: pass"
-    else
-      echo "frontend tool-list tests: FAIL"
-      sem_ok=0
-      fail=1
-      reasons+=("frontend tool-list tests failed")
-    fi
-  fi
-
-  if grep -Eq "$catalogue_re" <<<"$changed" || ((${#inv_overlap[@]})); then
-    echo
-    echo "== assistant inventory (harness/catalogue changed)"
-    if in_trial "$py" "$wt/pypsa-gui/backend/smoke/assistant_inventory.py" --check; then
-      echo "inventory: pass"
-      inv_ok=1
-    else
-      echo "inventory: FAIL"
-      fail=1
-      reasons+=("inventory check failed")
-    fi
-  fi
-
-  if ((${#reg_overlap[@]})); then
-    echo
-    echo "== library-gap register (register files changed on both sides)"
-    lg=.scratch/library-gap-implementation
-    reg_master=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["audited_master"])' \
-      "$wt/$lg/register/source-consumer-register.json" 2>/dev/null || true)
-    if [[ -n $reg_master ]] && (cd "$wt" && in_trial "$py" "$lg/register/build_register.py" --root . \
-      --master "$reg_master" --out "$lg/register" --inventory "$lg/baseline/native-inventory.json" --check) \
-      && (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings \
-        tests/test_library_source_register.py); then
-      echo "register: pass (build_register.py --check, test_library_source_register.py)"
-      reg_ok=1
-    else
-      echo "register: FAIL"
-    fi
-  fi
-fi
-
-if ((${#code_files[@]})); then
-  echo
-  echo "== code overlap tests"
-  ok=0
-  if ((conflict)); then
-    echo "  no trial merge while the PR conflicts"
-  elif ((${#unmapped[@]})); then
-    printf '  no test     %s\n' "${unmapped[@]}"
-    echo "  these files have no test file (backend: tests/test_<mod>*.py; frontend: <Name>*.test.*), so the overlap blocks"
-  elif ((!sem_ok)); then
-    echo "  the semantic tests did not pass on the trial merge, so the overlap blocks"
-  else
-    ok=1
-    unique_py=$(printf '%s\n' "${pytest_files[@]}" | sort -u)
-    unique_vt=$(printf '%s\n' "${vitest_files[@]}" | sort -u)
-    if [[ -n $unique_py ]]; then
-      mapfile -t pyfiles <<<"$unique_py"
-      (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${pyfiles[@]}") || ok=0
-    fi
-    if [[ -n $unique_vt ]]; then
-      mapfile -t vtfiles <<<"$unique_vt"
-      link_node_modules || true
-      read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
-      (cd "$wt/pypsa-gui/frontend" && in_trial "${vt_cmd[@]}" "${vtfiles[@]}") || ok=0
-    fi
-  fi
-  if ((ok)); then
-    echo "  waived      code overlap (${#code_files[@]} file(s)): clean trial merge, semantic tests pass, ran: $(printf '%s\n' "${tested[@]}" | sort -u | paste -sd' ')"
-  else
-    ((conflict || ${#unmapped[@]} || !sem_ok)) || echo "  the overlap tests failed on the trial merge, so the overlap blocks"
-    fail=1
-    reasons+=("overlap: ${#code_files[@]} code file$([[ ${#code_files[@]} -eq 1 ]] || echo s)")
-  fi
-fi
-
-if ((${#inv_overlap[@]})); then
-  echo
-  echo "== catalogue/inventory overlap"
-  if ((!conflict && sem_ok && inv_ok)); then
-    echo "  waived      catalogue/inventory overlap: clean trial merge, inventory + semantic pass"
-  else
-    printf '  code        %s\n' "${inv_overlap[@]}"
-    fail=1
-    reasons+=("overlap: ${#inv_overlap[@]} code file$([[ ${#inv_overlap[@]} -eq 1 ]] || echo s)")
-  fi
-fi
-
-if ((${#reg_overlap[@]})); then
-  echo
-  echo "== library-gap register overlap"
-  if ((!conflict && reg_ok)); then
-    echo "  waived      register overlap (${#reg_overlap[@]} file(s)): clean trial merge, build_register.py --check + register tests pass"
-  else
-    printf '  code        %s\n' "${reg_overlap[@]}"
-    fail=1
-    reasons+=("overlap: ${#reg_overlap[@]} register file$([[ ${#reg_overlap[@]} -eq 1 ]] || echo s)")
-  fi
-fi
-
-echo
 echo "== template sync"
 # The live coordination files and templates/agent-coordination/ change
 # together; see that folder's README.md, "Keeping it current".
@@ -417,6 +257,7 @@ else
 fi
 fi # only_verdicts
 
+open_before=${#reasons[@]}
 echo
 echo "== reviewer verdicts"
 # The gatekeeper (GK), UX, second-pass (SECOND PASS) and security (SECURITY) reviewers
@@ -428,8 +269,9 @@ echo "== reviewer verdicts"
 #
 # Required reviews (owner decision STRUCTURE-1; gate_files.py holds the rules, and
 # gates.py shows the same): a missing or stale OK blocks when the PR's own files need
-# that reviewer. Non-test code needs GK and SECOND PASS, a screen UX as well.
-# Anything else (docs, .scratch, tests only) needs none. A reviewer of any of the four
+# that reviewer. Non-test code needs GK and SECOND PASS, a screen UX as well. A test
+# file or pixi.lock needs GK, also on its own (owner decision TEST-REVIEW-1).
+# Anything else (docs, .scratch) needs none. A reviewer of any of the four
 # kinds that has posted a verdict must have a current or carried OK, whatever the files.
 # PREMERGE_WAIVE="GK: <reason>" (or another kind, or "GK: ...; UX: ...") waives one,
 # and the waiver is printed.
@@ -562,6 +404,9 @@ if [[ $kind == batch ]]; then
     reasons+=("batch check")
   fi
 fi
+# Whether the reviews, a batch's own check included, are complete on this head.
+reviewed=0
+[[ -z $kind ]] || ((${#reasons[@]} > open_before)) || reviewed=1
 
 echo
 echo "== checks"
@@ -647,6 +492,177 @@ else
   reasons+=("workflows: not read")
 fi
 
+# From here on, code of the PR runs: the tests, on the trial merge. Everything above is
+# decided by now and only this shell's variables carry it on. Below, call no script of
+# this folder once a test has run.
+echo
+echo "== semantic tests"
+sem_ok=0 inv_ok=0 reg_ok=0
+tests_to_run=("${semantic_tests[@]}")
+need_sem=0 need_vt=0
+grep -Eq "$tool_list_re" <<<"$changed" && need_vt=1
+grep -Eq "$kinds_re" <<<"$changed" && { tests_to_run+=("${kinds_tests[@]}"); need_vt=1; }
+grep -Eq "$decl_re" <<<"$changed" && { tests_to_run+=("${decl_tests[@]}"); need_sem=1; }
+{ grep -Eq "$semantic_re" <<<"$changed" || ((need_vt || ${#inv_overlap[@]})); } && need_sem=1
+unmapped=() pytest_files=() vitest_files=() tested=()
+if ((!need_sem && ${#code_files[@]} == 0 && ${#reg_overlap[@]} == 0)); then
+  echo "not needed (no route, chat-tool, project-ACL or MCP-server change)"
+elif ((conflict)); then
+  echo "skipped: no trial merge while the PR conflicts"
+elif ((!reviewed)); then
+  echo "not run: the reviews are not complete, so nothing of the PR runs"
+else
+  py=${PREMERGE_PYTHON:-}
+  if [[ -z $py ]]; then
+    for cand in "$root/.pixi/envs/test/bin/python" "$root/.pixi/envs/default/bin/python" \
+      "$HOME/.venv-pypsa-gui/bin/python"; do
+      [[ -x $cand ]] && { py=$cand; break; }
+    done
+  fi
+  py=${py:-python3}
+
+  trial=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
+    GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
+    git commit-tree "$tree" -p "$master" -p "$head" -m "premerge trial #$pr")
+  wt=$(mktemp -d "${TMPDIR:-/tmp}/premerge-$pr.XXXXXX")
+  trap 'git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"' EXIT
+  git worktree add -q --detach "$wt" "$trial"
+
+  # Cloud containers export a PYTHONPATH naming the main checkout; replace it for the
+  # tests, so every import of theirs resolves inside the trial merge.
+  in_trial() { PYTHONPATH="$wt/pypsa-gui/backend:$wt" "$@"; }
+  echo "trial merge $trial, python $py"
+
+  # The tests that exercise each code-overlap file; a file with none still blocks.
+  if ((${#code_files[@]})); then
+    while IFS=$'\t' read -r runner f t; do
+      case $runner in
+        none) unmapped+=("$f") ;;
+        pytest) pytest_files+=("$t"); tested+=("$t") ;;
+        vitest) vitest_files+=("$t"); tested+=("$t") ;;
+      esac
+    done < <(python3 -I "$script_dir/overlap_tests.py" "$wt" "${code_files[@]}")
+  fi
+  ((${#code_files[@]} && ${#unmapped[@]} == 0)) && need_sem=1
+
+  if ((!need_sem)); then
+    echo "not needed (no route, chat-tool, project-ACL or MCP-server change)"
+  elif (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${tests_to_run[@]}"); then
+    echo "semantic tests: pass"
+    sem_ok=1
+  else
+    echo "semantic tests: FAIL"
+    fail=1
+    reasons+=("semantic tests failed")
+  fi
+
+  if ((need_vt)); then
+    echo
+    echo "== frontend tool-list tests"
+    link_node_modules || true
+    read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
+    if (cd "$wt/pypsa-gui/frontend" && in_trial "${vt_cmd[@]}" "${tool_list_vitests[@]}"); then
+      echo "frontend tool-list tests: pass"
+    else
+      echo "frontend tool-list tests: FAIL"
+      sem_ok=0
+      fail=1
+      reasons+=("frontend tool-list tests failed")
+    fi
+  fi
+
+  if grep -Eq "$catalogue_re" <<<"$changed" || ((${#inv_overlap[@]})); then
+    echo
+    echo "== assistant inventory (harness/catalogue changed)"
+    if in_trial "$py" "$wt/pypsa-gui/backend/smoke/assistant_inventory.py" --check; then
+      echo "inventory: pass"
+      inv_ok=1
+    else
+      echo "inventory: FAIL"
+      fail=1
+      reasons+=("inventory check failed")
+    fi
+  fi
+
+  if ((${#reg_overlap[@]})); then
+    echo
+    echo "== library-gap register (register files changed on both sides)"
+    lg=.scratch/library-gap-implementation
+    reg_master=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["audited_master"])' \
+      "$wt/$lg/register/source-consumer-register.json" 2>/dev/null || true)
+    if [[ -n $reg_master ]] && (cd "$wt" && in_trial "$py" "$lg/register/build_register.py" --root . \
+      --master "$reg_master" --out "$lg/register" --inventory "$lg/baseline/native-inventory.json" --check) \
+      && (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings \
+        tests/test_library_source_register.py); then
+      echo "register: pass (build_register.py --check, test_library_source_register.py)"
+      reg_ok=1
+    else
+      echo "register: FAIL"
+    fi
+  fi
+fi
+
+if ((${#code_files[@]})); then
+  echo
+  echo "== code overlap tests"
+  ok=0
+  if ((conflict)); then
+    echo "  no trial merge while the PR conflicts"
+  elif ((!reviewed)); then
+    echo "  not run: the reviews are not complete, so the overlap blocks"
+  elif ((${#unmapped[@]})); then
+    printf '  no test     %s\n' "${unmapped[@]}"
+    echo "  these files have no test file (backend: tests/test_<mod>*.py; frontend: <Name>*.test.*), so the overlap blocks"
+  elif ((!sem_ok)); then
+    echo "  the semantic tests did not pass on the trial merge, so the overlap blocks"
+  else
+    ok=1
+    unique_py=$(printf '%s\n' "${pytest_files[@]}" | sort -u)
+    unique_vt=$(printf '%s\n' "${vitest_files[@]}" | sort -u)
+    if [[ -n $unique_py ]]; then
+      mapfile -t pyfiles <<<"$unique_py"
+      (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${pyfiles[@]}") || ok=0
+    fi
+    if [[ -n $unique_vt ]]; then
+      mapfile -t vtfiles <<<"$unique_vt"
+      link_node_modules || true
+      read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
+      (cd "$wt/pypsa-gui/frontend" && in_trial "${vt_cmd[@]}" "${vtfiles[@]}") || ok=0
+    fi
+  fi
+  if ((ok)); then
+    echo "  waived      code overlap (${#code_files[@]} file(s)): clean trial merge, semantic tests pass, ran: $(printf '%s\n' "${tested[@]}" | sort -u | paste -sd' ')"
+  else
+    ((conflict || ${#unmapped[@]} || !sem_ok)) || echo "  the overlap tests failed on the trial merge, so the overlap blocks"
+    fail=1
+    reasons+=("overlap: ${#code_files[@]} code file$([[ ${#code_files[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
+if ((${#inv_overlap[@]})); then
+  echo
+  echo "== catalogue/inventory overlap"
+  if ((!conflict && sem_ok && inv_ok)); then
+    echo "  waived      catalogue/inventory overlap: clean trial merge, inventory + semantic pass"
+  else
+    printf '  code        %s\n' "${inv_overlap[@]}"
+    fail=1
+    reasons+=("overlap: ${#inv_overlap[@]} code file$([[ ${#inv_overlap[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
+if ((${#reg_overlap[@]})); then
+  echo
+  echo "== library-gap register overlap"
+  if ((!conflict && reg_ok)); then
+    echo "  waived      register overlap (${#reg_overlap[@]} file(s)): clean trial merge, build_register.py --check + register tests pass"
+  else
+    printf '  code        %s\n' "${reg_overlap[@]}"
+    fail=1
+    reasons+=("overlap: ${#reg_overlap[@]} register file$([[ ${#reg_overlap[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
 echo
 if ((fail)); then
   echo "RESULT: blocked ($(IFS=';'; echo "${reasons[*]}" | sed 's/;/; /g'))"
@@ -658,3 +674,5 @@ else
   echo "merge with: gh api -X PUT repos/$gh_repo/pulls/$pr/merge -f merge_method=merge -f sha=$head"
 fi
 exit "$fail"
+}
+main "$@"; exit

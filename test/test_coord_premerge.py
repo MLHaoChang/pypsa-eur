@@ -724,17 +724,43 @@ def test_a_waiver_is_printed_and_passes(repos):
 
 @pytest.mark.parametrize(
     "path",
-    [
-        "pypsa-gui/backend/tests/test_x.py",
-        "pypsa-gui/frontend/src/X.test.tsx",
-        "doc/x.md",
-    ],
+    ["doc/x.md", ".scratch/x/test_x.py"],
 )
-def test_tests_and_docs_need_no_review(repos, path):
+def test_docs_need_no_review(repos, path):
     remote, clone = repos
     publish_pr(remote, {path: "x\n"})
     res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "required (e.g." not in res.stdout, res.stdout
+
+
+@pytest.mark.parametrize("which", ["live", "template"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pypsa-gui/backend/tests/test_x.py",
+        "pypsa-gui/frontend/src/X.test.tsx",
+        "pixi.lock",
+    ],
+)
+def test_tests_alone_need_a_gk_ok(repos, request, path, which):
+    """Owner decision TEST-REVIEW-1."""
+    remote, clone = repos
+    script, env = SCRIPT, {"PREMERGE_WAIVE": ""}
+    if which == "template":
+        script = request.getfixturevalue("template_script")
+        env["PREMERGE_REVIEWER_LOGINS"] = "mlhaochang"
+        text = script.read_text()
+        assert text.count("\nbatches_only=0\n") == 1
+        script.write_text(text.replace("\nbatches_only=0\n", "\nbatches_only=1\n"))
+    head = publish_pr(remote, {path: "x\n"})
+    res = run(clone, comments=[], script=script, **env)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert f"GK required (e.g. {path}): no current" in res.stdout, res.stdout
+    assert "SECOND PASS required" not in res.stdout
+    ok = [f"GK OK @{head}: checked"]
+    res = run(clone, comments=ok, script=script, **env)
+    assert res.returncode == READY, res.stdout + res.stderr
 
 
 def test_an_ok_goes_stale_when_a_commit_changes_only_ungated_files(repos):
@@ -984,8 +1010,8 @@ def test_code_needs_a_second_pass(repos, path):
 )
 def test_tests_and_docs_need_no_second_pass(repos, path):
     remote, clone = repos
-    publish_pr(remote, {path: "x\n"})
-    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    head = publish_pr(remote, {path: "x\n"})
+    res = run(clone, comments=[f"GK OK @{head}: checked"], PREMERGE_WAIVE="")
     assert res.returncode == READY, res.stdout
 
 
@@ -1176,6 +1202,7 @@ def test_a_gate_list_that_cannot_be_read_blocks(
         ["pypsa-gui/backend/m.py", "docs/a.md"],
         ["pypsa-gui/frontend/src/A.tsx"],
         ["pypsa-gui/frontend/src/A.test.tsx"],
+        ["pixi.lock", "docs/a.md"],
         ["pypsa-gui/frontend/scripts/smoke-guided.mjs"],
         ["scripts/coord/x.py"],
         [".github/workflows/x.yaml", "gridspine/x.py"],

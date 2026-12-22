@@ -491,3 +491,6 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **The list of files that decide what may merge stood in two scripts, and they differed.**
   - Fix: one list, used by both. It covers the agent settings, the hooks and the template copies as well.
   - Lives in: `gate_files.py`.
+- **A PR that changed only tests needed no review, although its tests decide what later PRs pass** (TEST-REVIEW-1).
+  - Fix: a test file or `pixi.lock` needs the gatekeeper's OK, also on its own.
+  - Lives in: `gate_files.py`.
