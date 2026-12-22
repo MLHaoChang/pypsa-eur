@@ -26,7 +26,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from services.solver.contingency_dispatch import HOURS_PER_YEAR, META_KEY
+from services.solver import contingency_dispatch as _cd
+from services.solver.contingency_dispatch import DISPATCH_KINDS, HOURS_PER_YEAR, META_KEY
 
 TITLE = "Normal and emergency events"
 OFF = (
@@ -154,6 +155,57 @@ def _outaged(items: list) -> list[dict[str, str]]:
     return out
 
 
+def _dispatch(x: Any) -> dict[str, Any] | None:
+    """An event's stored dispatch series (DC 27 PR1), re-checked; None when there is none or it cannot be read.
+
+    ``shown`` is the number of stored snapshots and ``total`` the stored true count (never below ``shown``). A
+    malformed series is dropped; ``series_total`` counts every stored series, a dropped one included, so it
+    exceeds ``len(series)`` exactly when one was dropped. ``truncated`` is true when snapshots or series are
+    missing. A block over ``MAX_DISPATCH_POINTS`` is unreadable, never cut again; an unreadable value is None.
+    """
+    if not isinstance(x, dict):
+        return None
+    snaps, raw = x.get("snapshots"), x.get("series")
+    cap = _cd.MAX_DISPATCH_POINTS
+    if not isinstance(snaps, (list, tuple)) or not isinstance(raw, (list, tuple)):
+        return None
+    if len(snaps) > cap or len(raw) > cap or not all(isinstance(t, str) for t in snaps):
+        return None
+    shown = len(snaps)
+    series = []
+    for s in raw:
+        if not isinstance(s, dict):
+            continue
+        kind, carrier, mw = s.get("kind"), s.get("carrier"), s.get("mw")
+        if (
+            not isinstance(kind, str)
+            or kind not in DISPATCH_KINDS
+            or not isinstance(carrier, str)
+            or not isinstance(mw, (list, tuple))
+            or len(mw) != shown
+        ):
+            continue
+        series.append(
+            {"kind": kind, "carrier": carrier[:NAME_CAP], "mw": [_num(v) for v in mw]}
+        )
+    if len(series) * shown > cap:
+        return None
+    stored = x.get("total")
+    total = (
+        stored
+        if isinstance(stored, int) and not isinstance(stored, bool) and stored >= shown
+        else shown
+    )
+    return {
+        "snapshots": [t[:NAME_CAP] for t in snaps],
+        "series": series,
+        "total": total,
+        "shown": shown,
+        "truncated": shown < total or len(series) < len(raw),
+        "series_total": len(raw),
+    }
+
+
 def _event(spec: dict, res: Any, cut: _Cut) -> dict[str, Any]:
     res = res if isinstance(res, dict) else {}
     raw = spec.get("kind")
@@ -175,6 +227,7 @@ def _event(spec: dict, res: Any, cut: _Cut) -> dict[str, Any]:
         "covered": _flag(res.get("covered")),
         "served_share": _num(res.get("served_share")),
         "expected_shortfall_mwh_per_yr": _num(res.get("expected_shortfall_mwh_per_yr")),
+        "dispatch": _dispatch(res.get("dispatch")),
     }
 
 

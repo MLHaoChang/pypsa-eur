@@ -157,6 +157,37 @@ def hour_keys(sns, timezone) -> np.ndarray:
                                  - local.tz_localize(None).floor("h").asi8))
 
 
+# DC 27 PR1: the hourly rows behind each period's score, capped per period. Above the cap the contiguous window
+# with the most unmatched load is kept, the earliest on a tie, with the true hour count beside it (ruling #1353).
+MAX_HOURLY_ROWS = 8784
+
+
+def _hour_label(key: int, tz) -> str:
+    """A local hour key (`hour_keys`) as its local ISO time."""
+    t = pd.Timestamp(int(key))
+    return (t if tz is None else t.tz_localize("UTC").tz_convert(tz)).isoformat()
+
+
+def _hourly(hourly: pd.DataFrame, clean_h: pd.Series, tz) -> dict:
+    """Per local hour, the energy of the hour (its mean MW): load, clean supply and the matched part."""
+    load = hourly["load"].to_numpy(dtype=float)
+    clean = clean_h.to_numpy(dtype=float)
+    matched = np.minimum(load, clean)
+    total = len(load)
+    k = max(1, min(total, MAX_HOURLY_ROWS))
+    start = 0
+    if k < total:
+        start = int(np.argmax(np.convolve(load - matched, np.ones(k), "valid")))
+    keys = hourly.index[start:start + k]
+    return {
+        "rows": [{"snapshot": _hour_label(h, tz), "load_mw": float(a), "clean_mw": float(b),
+                  "matched_mw": float(m)}
+                 for h, a, b, m in zip(keys, load[start:start + k], clean[start:start + k],
+                                       matched[start:start + k])],
+        "total": total, "shown": len(keys), "truncated": len(keys) < total,
+    }
+
+
 def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
                       clean_carriers: list[str] | None = None) -> dict | None:
     commercial = getattr(cfg, "commercial", None)
@@ -228,6 +259,7 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
 
     # Energy per row, summed into local hours, per investment period.
     hour = hour_keys(sns, c.timezone)
+    tz = _lp._local_clock(sns, c.timezone).tz
     multi = isinstance(sns, pd.MultiIndex)
     period = np.asarray(sns.get_level_values(0)) if multi else np.full(len(sns), None)
     frame = pd.DataFrame({"p": period, "h": hour, "load": load_mw * w, "nan": load_nan,
@@ -251,6 +283,7 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
             "offsite_ppa_mwh": float(hourly["offsite"].sum()),
             "grid_clean_mwh": float(hourly["grid"].sum()),
             "hours": int(len(hourly)),
+            "hourly": _hourly(hourly, clean_h, tz),
         }
     return {"per_period": per_period, "flags": sorted(set(flags)), "notes": notes,
             "clean_carriers": sorted(clean), "site_buses": sorted(site_buses),

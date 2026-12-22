@@ -509,6 +509,74 @@ def _solution(n, name) -> pd.DataFrame | None:
     return m.variables[name].solution.to_pandas()
 
 
+# ── Dispatch series (DC 27 PR1) ───────────────────────────────────────────────
+# Each event's stage-2 dispatch by carrier per snapshot, for the "normal day, bad day" charts. Capped per event at
+# MAX_DISPATCH_POINTS values (series × snapshots); above it the contiguous window with the most shed is kept, with
+# the true snapshot count beside it (ruling #1353).
+MAX_DISPATCH_POINTS = 5000
+UNSPECIFIED_CARRIER = "unspecified"
+DISPATCH_KINDS = ("generator", "storage", "import", "shed")
+
+
+def snapshot_labels(sns) -> list[str]:
+    """Snapshot labels as text: ISO timestamps, and ``<period>|<timestamp>`` for a multi-period index."""
+
+    def one(x) -> str:
+        return x.isoformat() if isinstance(x, pd.Timestamp) else str(x)
+
+    if isinstance(sns, pd.MultiIndex):
+        return ["|".join(one(v) for v in t) for t in sns]
+    return [one(x) for x in sns]
+
+
+def worst_window(shed, cost, k: int) -> int:
+    """Start of the ``k`` contiguous snapshots with the most shed, then the most cost; the earliest on a tie."""
+    k = max(1, min(int(k), len(shed)))
+    ones = np.ones(k)
+    s = np.convolve(np.asarray(shed, dtype=float), ones, "valid")
+    c = np.convolve(np.asarray(cost, dtype=float), ones, "valid")
+    best = 0
+    for j in range(1, len(s)):
+        if s[j] > s[best] or (s[j] == s[best] and c[j] > c[best]):
+            best = j
+    return best
+
+
+def _by_carrier(n, comp: str, sol, sns) -> list[tuple[str, np.ndarray]]:
+    """A stage-2 solution summed by the units' carrier, carriers sorted; a blank carrier reads unspecified."""
+    if sol is None or not len(sol.columns):
+        return []
+    carriers = n.components[comp].static["carrier"]
+    labels = [str(carriers.get(c, "")).strip() or UNSPECIFIED_CARRIER for c in sol.columns]
+    grouped = sol.reindex(sns).astype(float).T.groupby(np.asarray(labels)).sum()
+    return [(str(c), grouped.loc[c].to_numpy(dtype=float)) for c in sorted(grouped.index)]
+
+
+def _dispatch(n, sns, w, cost, p, d, i, shed) -> dict[str, Any]:
+    series = [("generator", c, x) for c, x in _by_carrier(n, "Generator", p, sns)]
+    series += [("storage", c, x) for c, x in _by_carrier(n, "StorageUnit", d, sns)]
+    if i is not None and len(i.columns):
+        series.append(("import", "import", i.reindex(sns).astype(float).sum(axis=1).to_numpy()))
+    series.append(("shed", "shed", shed.to_numpy(dtype=float)))
+    total = len(sns)
+    k = total
+    if len(series) * total > MAX_DISPATCH_POINTS:
+        k = max(1, MAX_DISPATCH_POINTS // len(series))
+    start = 0
+    if k < total:
+        start = worst_window((w * shed).to_numpy(), (w * cost).to_numpy(), k)
+    cut = slice(start, start + k)
+    return {
+        "snapshots": snapshot_labels(sns)[cut],
+        "series": [
+            {"kind": kind, "carrier": c, "mw": [float(v) for v in x[cut]]} for kind, c, x in series
+        ],
+        "total": total,
+        "shown": k,
+        "truncated": k < total,
+    }
+
+
 def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
     """Per-mode cost, expected shortfall, coverage and availability of a solved network, with the scope."""
     sns = n.snapshots
@@ -543,6 +611,7 @@ def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
             "expected_shortfall_mwh_per_yr": s.weight * shed_mwh,
             "covered": covered(shed_mwh, annual_mwh),
             "served_share": (1.0 - shed_mwh / annual_mwh) if annual_mwh > 0 else 1.0,
+            "dispatch": _dispatch(n, sns, w, cost, p, d, i, shed),
         }
     emergency = sum(v["cost"] for v in per.values())
     normal = objective - emergency
