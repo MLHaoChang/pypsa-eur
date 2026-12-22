@@ -1,0 +1,76 @@
+{
+ "tid": "eh_ipp_hybrid",
+ "issues": [],
+ "solve_s": 7.612462520599365,
+ "status": {
+  "status": "completed",
+  "condition": "optimal",
+  "objective": -6604240.55396847
+ },
+ "cfg": {
+  "discount_rate": 0.07,
+  "inflation_rate": 0.02,
+  "annuity_rate_basis": "real",
+  "solver_options": {}
+ },
+ "objective": -6604240.55396847,
+ "sizes": {
+  "generators:wind_farm": 60.0,
+  "generators:pv_plant": 41.66666666666667,
+  "storage_units:bess": 46.79727687758668
+ },
+ "build_year": {
+  "generators:wind_farm": 0.0,
+  "generators:pv_plant": 0.0,
+  "storage_units:bess": 0.0
+ },
+ "overnight": {
+  "generators:wind_farm": 1383305.9000000001,
+  "generators:pv_plant": 482478.5,
+  "storage_units:bess": 593649.9
+ },
+ "unserved_mwh": 0.0,
+ "constant": 8002406.572048233,
+ "lost_load": null,
+ "ic_status": {
+  "status": "done",
+  "error": null
+ },
+ "npv": {
+  "project_pre_tax_npv": 32228827.387465004,
+  "project_post_tax_npv": 8810160.64822218,
+  "equity_post_tax_npv": -15818079.902912132,
+  "lifecycle_npv": -15818079.902912132
+ },
+ "gates": {
+  "wacc_vs_discount_rate_consistent": true,
+  "legs": {
+   "discount_rate": "ok",
+   "asset_rates": "ok",
+   "inflation": "ok",
+   "annuity_basis": "ok"
+  },
+  "assets_with_other_rates": [],
+  "values": {
+   "wacc_nominal": 0.07,
+   "lp_discount_rate": 0.07,
+   "inflation": 0.02,
+   "lp_inflation_rate": 0.02,
+   "asset_discount_rates": {
+    "wind_farm": 0.07,
+    "pv_plant": 0.07,
+    "bess": 0.07
+   }
+  },
+  "annuity_basis": "the LP annualised capex at the real rate of its discount rate and inflation",
+  "pv_basis": "not used (auto_discount_periods off)"
+ },
+ "kpis": {
+  "excludes_shed_cost": true,
+  "project_irr_pre_tax": 0.0918483511852967,
+  "project_irr_post_tax": 0.0764044600766446,
+  "npv_at_wacc": 8810160.64822218,
+  "lcoe_finance_consistent_eur_per_mwh": 97.91160723096804,
+  "ppa_price_for_target_irr_eur_per_mwh": 73.87126437276756
+ }
+}

@@ -112,10 +112,5 @@
   "project_irr_post_tax": 0.16807101364886956,
   "npv_at_wacc": 41525668.18827657,
   "lcoe_finance_consistent_eur_per_mwh": 0.6948596368172937
- },
- "gate_legs": {
-  "discount_rate": "ok",
-  "asset_rates": "ok",
-  "inflation": "differs"
  }
 }

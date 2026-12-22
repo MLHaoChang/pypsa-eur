@@ -1,0 +1,35 @@
+{
+ "tid": "eh_ipp_hybrid",
+ "issues": [],
+ "solve_s": 4.231346845626831,
+ "status": {
+  "status": "completed",
+  "condition": "optimal",
+  "objective": -6539760.38100906
+ },
+ "cfg": {
+  "discount_rate": 0.07,
+  "inflation_rate": 0.02,
+  "annuity_rate_basis": "real",
+  "solver_options": {}
+ },
+ "objective": -6539760.38100906,
+ "sizes": {
+  "generators:wind_farm": 60.0,
+  "generators:pv_plant": 41.66666666666667,
+  "storage_units:bess": 32.240543446739736
+ },
+ "build_year": {
+  "generators:wind_farm": 0.0,
+  "generators:pv_plant": 0.0,
+  "storage_units:bess": 0.0
+ },
+ "overnight": {
+  "generators:wind_farm": 1383305.9000000001,
+  "generators:pv_plant": 482478.5,
+  "storage_units:bess": 593649.9
+ },
+ "unserved_mwh": 0.0,
+ "constant": 8002406.572048233,
+ "lost_load": null
+}

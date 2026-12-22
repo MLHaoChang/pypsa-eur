@@ -225,7 +225,7 @@ Copies made inside a fill: a spy on `pypsa.Network.copy` saw none in the two rea
 2. Excel workbook: GK GridSpine's five conditions below. GK finance has not answered whether it belongs in A, nor whether A may merge without B. My proposal to GK finance was yes to A alone, with the birth mark.
 3. Measured notes and ledger figures in the templates (GK finance 9): `eh_staged_hubs.py` 256 and 791, `eh_ammonia.py` 301-307 and 334. The notes give sizes and gaps from 7 % real. Also check that ledger rows on the discount rate name the inflation.
 4. Release note, mutants (A2 condition 9; GK finance 1 to 4 and 6), `mp-code-review`, the rest of the affected files, prepush, pictures for UX, PR body.
-5. The table (below): concentrator after and keep, ammonia keep, hybrid plant whole. Solver tolerance (HiGHS default) and equity NPV beside it. Grid study before and after, template rules, limits and island rows (GK finance 9) not started.
+5. The table (below): only the ammonia template's extra cost is missing (its keep run). Solver tolerance (HiGHS default) and equity NPV beside it. Grid study before and after, template rules, limits and island rows (GK finance 9) not started.
 
 UX must still see one deviation: their sentence 4 says results from before are out of date. They are not: the project keeps the "nominal" basis, so its results match its settings (GK finance condition 5). The notes in `RatesForm` and the investment case say that instead. They asked to be told.
 
@@ -235,7 +235,7 @@ Run from a second worktree on `fdbe070b` (engine code of `10f17e10`), so without
 
 ### Table, measured on master `05ac647b` against engine code `10f17e10`
 
-`python table/table.py <template> ...` prints it; `before`, `after` and `keep` (old sizes at the real rate) hold the figures, with NPVs and the rate check's legs. EUR m, investment undiscounted, NPV after tax at 7 %. Objectives before and after are not comparable (other rate); "extra" is keep minus after. No unserved energy and no hours of shortfall in any finished run.
+`python table/table.py <template> ...` prints it; `before`, `after` and `keep` (old sizes at the real rate) hold the figures, with NPVs and the rate check's legs. EUR m, investment undiscounted, NPV after tax at 7 %. Objectives before and after are not comparable (other rate); "extra" is keep minus after. No unserved energy and no hours of shortfall in eight templates; the hybrid plant's run records neither.
 
 | Template | Investment before -> after | NPV before -> after | Extra cost of the old sizes |
 |---|---|---|---|
@@ -246,10 +246,10 @@ Run from a second worktree on `fdbe070b` (engine code of `10f17e10`), so without
 | data centre staged | 12.62 -> 12.71 | -6.54 -> -6.55 | 0.01 |
 | hydrogen staged | 74.45 -> 131.45 | -7.28 -> -9.96 | 8.22 |
 | ammonia staged | 56.01 -> 63.81 | 40.95 -> 40.12 | not measured: pre-flight refused the run, reason not read |
-| concentrator staged | 60.03 -> not measured | 41.53 -> not measured | not measured |
-| hybrid plant | not measured | not measured | not measured |
+| concentrator staged | 60.03 -> 74.90 | 41.53 -> 38.80 | 0.93 |
+| hybrid plant | 122.24 -> 130.88 | 12.89 -> 8.81 | 0.06 a year |
 
-The investments agree with GK finance's figures. For hydrogen the finance step's NPV falls although the sizing's own cost falls; the owner should see why (the two count different things: the terminal value still uses 7 %, issue 02). That explanation is a guess, not checked.
+The investments agree with GK finance's figures. The hybrid plant builds a 46.8 MW battery instead of 32.2 MW; wind and solar stay at 60 and 41.67 MW. For hydrogen the finance step's NPV falls although the sizing's own cost falls; the owner should see why (the two count different things: the terminal value still uses 7 %, issue 02). That explanation is a guess, not checked.
 
 Battery check for the PR body, `bess_new` of the microgrid: 213,927.9 EUR/MW over 10 years plus 4 h x 189,861 EUR/MWh over 25 years gives 95,626 EUR/MW a year at 7 % and 80,929 at 4.902 %, 15 % less; the template stores 80,929.06.
 
