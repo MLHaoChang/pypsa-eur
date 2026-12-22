@@ -384,7 +384,7 @@ def read(ctx=None, *, cached: bool = False) -> RunsRead:
         except Exception:  # noqa: BLE001
             ctx = None
     if ctx is None or getattr(ctx, "network", None) is None:
-        return RunsRead("none", None, None, False, None, False, None, 0)
+        return RunsRead("none", None, None, False, None, False, None, False, 0)
     for _attempt in range(2):
         network = ctx.network
         stamp = _stamp(ctx) if cached else None
