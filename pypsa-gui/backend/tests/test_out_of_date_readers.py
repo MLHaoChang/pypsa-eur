@@ -290,7 +290,7 @@ def test_a_loss_of_a_unit_record_with_no_run_and_no_verdict_has_no_figures(
 
 
 def test_a_solver_settings_edit_labels_the_loss_of_a_unit_record(client, solved_scuc):
-    """The other readers serve the live run with no header yet (coherence 27), and one header turns on the band
+    """The other readers serve the live run with no header yet (coherence 31), and one header turns on the band
     for the whole project: the body alone says it. The setting put back reads current."""
 
     def put(voll):
