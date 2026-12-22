@@ -360,7 +360,10 @@ def test_a_record_without_the_line_flows_keeps_the_load():
     n.optimize(solver_name="highs")
     for port in ("p0", "p1"):
         n.lines_t[port] = n.lines_t[port].iloc[:, :0]
-    out = _flow(n)
+    log = queue.Queue()
+    out = run_ac_pf_stage(n, SolverConfig(), log)
+    said = [str(x) for x in log.queue if "does not balance in 2 snapshots" in str(x)]
+    assert len(said) == 1
     assert out["ac_pf_notes"]["unserved"] is None
     assert out["ac_pf_notes"]["no_balance"] == 2
     assert out["ac_pf_results"]["loads_t.p"]["d"].tolist() == pytest.approx([60, 80])
@@ -443,8 +446,9 @@ def test_a_link_that_is_off_delivers_nothing_to_the_balancing_bus():
     n = _fed_by_a_link([60])
     n.add("Link", "off", bus0="grid", bus1="far", p_nom=500, active=False)
     n.links_t.p_set = pd.DataFrame({"poc": 60.0, "off": 400.0}, index=n.snapshots)
-    parts = pf_parts._delivered(n)
-    assert parts.to_dict() == {"grid": 0.0, "far": 0.0, "site": 60.0}
+    n.links.at["poc", "efficiency"] = 0.9
+    delivered = pf_parts._delivered(n)
+    assert delivered.to_dict() == pytest.approx({"grid": 0, "far": 0, "site": 54})
 
 
 def test_a_generator_that_the_optimisation_put_above_its_rating_is_not_named():

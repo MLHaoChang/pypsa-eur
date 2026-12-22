@@ -1141,7 +1141,7 @@ export default function LoadFlow() {
                       <td className="px-2 py-1 text-[11px] text-muted">{b.carrier}</td>
                       <td className="px-2 py-1 font-mono text-[11px] text-right">{b.v_nom}</td>
                       <td colSpan={3} className="px-2 py-1 font-mono text-[11px] text-right text-muted">
-                        {b.mean === 1 ? '1.0' : b.mean.toFixed(4)} (assumed)
+                        {b.mean === 1 ? '1.0' : Number(b.mean.toFixed(4))} (assumed)
                       </td>
                     </tr>
                   )
@@ -1532,7 +1532,7 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
     }] : []),
     ...(notes.no_balance ? [{
       key: 'no balance', tone: 'text-muted',
-      text: `In ${snapshotsText(notes.no_balance)} the optimisation's record is incomplete, so load that it left unserved cannot be told. The flow carries the whole load there. Solve the network again.`,
+      text: `In ${snapshotsText(notes.no_balance)} the optimisation's record is incomplete, so the app can't tell how much load it left unserved. The flow carries the whole load there. Solve the network again.`,
     }] : []),
     ...notes.balancing.filter(g => !above.has(g.generator)).map(g => ({
       key: `balancing ${g.generator}`, tone: 'text-muted',

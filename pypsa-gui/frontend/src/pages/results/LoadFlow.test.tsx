@@ -444,7 +444,7 @@ describe('AC PF figures that leave something out', () => {
     } as never)
     renderPage()
     expect(await screen.findByText('1.0 (assumed)')).toBeTruthy()
-    expect(screen.getByText('1.0200 (assumed)')).toBeTruthy()
+    expect(screen.getByText('1.02 (assumed)')).toBeTruthy()
     expect(screen.getAllByText('0.9800')).toHaveLength(3)
     const section = screen.getByText(/Bus voltage · AC PF \(3\)/).closest('section')!
     fireEvent.click(within(section).getAllByRole('button', { name: /CSV/ })[0])
@@ -461,7 +461,7 @@ describe('AC PF figures that leave something out', () => {
     renderPage()
     expect(await screen.findByText(/up to 20 MW\. The flow still carries up to 15 MW of it, because links take that power/)).toBeTruthy()
     expect(screen.queryByText(/only the load that was served/)).toBeNull()
-    expect(screen.getByText(/^In 2 snapshots the optimisation's record is incomplete/)).toBeTruthy()
+    expect(screen.getByText(/^In 2 snapshots the optimisation's record is incomplete, so the app can't tell how much load it left unserved\./)).toBeTruthy()
     expect(screen.getByText(/The flow balances them at “Site”\.$/)).toBeTruthy()
   })
 
