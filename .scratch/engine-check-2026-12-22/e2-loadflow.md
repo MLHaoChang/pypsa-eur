@@ -24,6 +24,7 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 | [E2-13](issues/e2-13-island-relay-check-adds-currents-that-cannot-flow-together.md) | The island relay check adds fault currents that cannot flow together, and says a relay sees the fault | A |
 | [E2-14](issues/e2-14-loads-without-reactive-power.md) | The AC power flow takes loads without a reactive value as drawing none, and does not say so | B |
 | [E2-15](issues/e2-15-cable-and-switchgear-assumptions-cannot-be-changed.md) | The assumptions behind cable and switchgear ratings are shown but cannot be changed | C |
+| [E2-16](issues/e2-16-site-without-load-no-screen.md) | A site without a load gets no planning screen and no grid strength | C |
 
 Known, not repeated: the chosen slack bus is ignored and a grown transformer keeps its old impedance (GridSpine coherence 11); an hour or outage without a solution read as a pass (#3118, #3125); capacitor banks and reactors missing from the PSS/E file (GC-01k: with a 16 Mvar bank the voltages differ by up to 0.029 pu); five decimals and one reactance for every machine in it (GridSpine coherence 14); the study's reactive setpoints missing from every pack (06); generators written to PowerFactory as converters (07).
 
