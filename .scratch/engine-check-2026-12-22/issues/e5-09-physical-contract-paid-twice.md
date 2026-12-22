@@ -63,3 +63,32 @@ New recommendation to the owner: option 3, with option 1 for what cannot be matc
 2. My count (share × export) was too low: 124 636 MWh against 128 506 by min(), of 158 119 contracted. The other 29 613 MWh did not leave in that hour (battery): such a case is refused.
 3. Baseload is out. Curtailed MWh are not paid. A note says that the dispatch follows the market.
 4. Test whoever receives the export revenue, and include export revenue items in the tariff.
+
+## Plan 2 (22 December, after the ruling). Not merged before the owner's answer
+
+Built on `claude/contract-lines` (E5-08, E5-10), whose two-part line carries it.
+
+**Rule.** The site sells its output on a physical contract and also exports at a price. Per hour:
+
+`replaced = min(settled contract MWh, export MWh) × export price of that hour`, with the price's sign.
+
+- Settled is after the share and the volume cap; contracts on one plant are added up.
+- The amount comes off the contract's own line as its market part. It grows with the market from the base year and ends with the contract. After that the plant earns the market price again.
+- Market plus premium: taken off in each yearly settlement, with the market price of that year.
+
+**Refused.** Contract MWh above the export of the same hour went into a battery or were used on site. The case cannot say what they earned. More than 1 MWh a year: `ppa_not_matched:<contract>:<MWh>`, in words: "Contract <id> sells <x> MWh that did not leave the site in the same hour." On the shipped plant with physical contracts this is 29 613 of 158 119 MWh, so that case is refused.
+
+**Left alone.** Baseload (settled against the market), `as_consumed_btm` (paid only for energy not exported), financial contracts, contracts the site buys under, plants without an export price, curtailed energy.
+
+**Changes.**
+
+1. `services/results/billing.py`: the hourly count beside `market_premium_years`, on the same settlement inputs. The export price is what the bill pays: the price series plus the tariff's export items.
+2. `finance_case.py`: the market part on the contract's line, for whoever receives the export revenue. If that is not the contract's seller, nothing is paid twice to one party and nothing comes off.
+3. `preflight.py`: the warning only for contracts this rule touches; its wrong advice goes. New words: "The case counts the contract price for this energy, not the market price as well. The optimisation still follows the market price."
+4. `case_rules`: `contract_paid_twice`.
+
+**Open point for the reviewer.** Two contracts on one plant can settle more than the export in an hour. Proposed: share the export between them by their settled MWh.
+
+**Tests, red first.** One hour by hand; negative export price; volume cap; two contracts on one plant; the contract ends in year 10 and the market price returns in year 11; the export revenue goes to another party; a tariff with an export item; battery case refused with 29 613 MWh; the same plant sold on a physical and on a financial contract with all output exported gives the same cash in every year.
+
+**Size.** 500 to 700 lines.
