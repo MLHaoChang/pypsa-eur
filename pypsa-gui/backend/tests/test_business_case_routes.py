@@ -1383,3 +1383,22 @@ def test_an_edit_that_keeps_the_run_adds_the_cases_reason_to_the_blocks_own(
     )
     assert now() == (True, ["business_case_inputs"], "no_solved_network")
     assert current[0] is not None  # the premise of the first three
+
+
+def test_the_check_reads_the_stored_report_only_when_none_is_given(
+    client, install_network, session_state, monkeypatch
+):
+    """The report job calls the check without a report, the run with the one it read (GK I4)."""
+    import routers.results as R
+
+    _with_ic(client, install_network, monkeypatch)
+    stored = session_state(client)["investment_case_report"]
+    reads = []
+    monkeypatch.setattr(R, "_ics_stored_report", lambda: reads.append(1) or stored)
+    monkeypatch.setattr(
+        R, "_ic_report_after_stale_run", lambda r: {**r, "stale": False}
+    )
+    given = R._bc_ic_check(stored)
+    assert given[0] and given[1] and reads == []
+    assert R._bc_ic_check() == given
+    assert reads == [1]
