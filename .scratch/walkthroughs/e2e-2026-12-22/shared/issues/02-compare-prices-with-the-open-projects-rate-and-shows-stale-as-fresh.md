@@ -15,3 +15,5 @@ Area: shared layer (e2e-2026-12-22)
 ## Evidence
 
 Both reproduced in-process by the code review.
+
+Seen in the browser: Compare reads diesel opex 4.58 M EUR where Results says 2.75 M EUR; the assistant's summary tool returns 4.58 too.

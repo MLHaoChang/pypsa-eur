@@ -4,7 +4,7 @@ Master f11b1555. API (uvicorn) and Vite from `/root/.venv-pypsa-gui`; an admin, 
 
 **Provider.** Steps 1 to 18 ran the real turn loop with a scripted provider (no network): tools, cards, guards and handlers are real, the model's choices are not. Step 19 is four live turns under KEY-1; nothing else says how the model itself behaves.
 
-"API" means driven over HTTP on the running app. The browser walk and the recheck of the 2026-12-09 issues were still running when this was written: nothing below claims them.
+"API" means driven over HTTP on the running app. "Browser" means Playwright at 1440x900 against an API process started **before** the backend fixes, so those steps show master's backend behaviour. The fixes were not walked again in the browser.
 
 ## Steps
 
@@ -15,7 +15,7 @@ Master f11b1555. API (uvicorn) and Vite from `/root/.venv-pypsa-gui`; an admin, 
 | 3 | Stale card: the value changed before Approve | API | `edit_preview_stale`, the other edit (77) kept | pass |
 | 4 | Card approved after switching project | API | applied to its own project; the open one unchanged | pass |
 | 5 | Viewer asks for 8 writes, runs and copies in chat | API | `project_view_only` each time; reads work | pass |
-| 6 | Role taken away while a card is open | API | refused `confirmation_revoked`; but see 13 | pass |
+| 6 | Role taken away while a card is open | API | refused `confirmation_revoked`; but see issue 13 | pass |
 | 7 | Stop, then send at once | API | the stopped turn finished | **fail**, fixed |
 | 8 | Text with U+2028, then restart | API | turn missing (`history_gap` 2), then the chat fails with `internal_error` | **fail**, fixed |
 | 9 | Solve from chat; run or queue again while busy; switch project | API | job handle; "already running"; `operation_pending`; the other project stays `idle` | pass |
@@ -30,6 +30,21 @@ Master f11b1555. API (uvicorn) and Vite from `/root/.venv-pypsa-gui`; an admin, 
 | 18 | Restore a project from its own bundle | files compared | 37 files, all byte-identical; same objective; second import 409; cut-off file 400 | pass |
 | 19 | Four live turns (Expert): list the generators; an edit denied, then approved; a run on a site with no location | API, live model | right answer; cost 260 after deny, 250 after approve, each reported correctly; the run refused `site_location_missing` and said so | pass |
 | 20 | Four clients creating projects from templates at once, 25 s | API, separate process per version | f11b1555: segfault, no create answered; with the fix: 25 created, API up | pass |
+| 21 | Approve and deny a card | browser, both modes | receipt 260 → 251; deny leaves 251 | pass |
+| 22 | Stop with a card open, then Approve | browser, both modes | card stays live, then "Working…"; nothing runs | **fail**, 05 |
+| 23 | Failed turn; reload during a slow answer | browser, both modes | clear error with Try again; partial text marked unfinished | pass |
+| 24 | Reload with a card open | browser, both modes | sends refused for about 5 minutes | **fail**, 14 |
+| 25 | Viewer asks for a write; opens Access and approvals | browser, both modes | "View only" and no card; the access view does not say so | pass; **fail**, 09 |
+| 26 | Viewer starts a blank project | browser, both modes | 403 | **fail**, 07 |
+| 27 | Two tabs on one project; two tabs on two projects | browser, both modes | old value kept; banner and write block work, but the other project's values show | **fail**, 16 and 15 |
+| 28 | Out-of-date mark after an edit | browser, both modes | on every results tab opened; missing in five other places | **fail**, 17 |
+| 29 | Duplicate the open project with an unsaved edit | browser, both modes, with the frontend fix | edit kept in both; chat history moved to the copy | pass; **fail**, 06 |
+
+Shots of steps 21 to 29 are in `shots/`.
+
+## Recheck of the 2026-12-09 issues
+
+Status lines are updated in place. Fixed: chat 01, 02; results 01; ux-general 01, 02. Not rechecked: chat 05, project 04, ux-general 08. Every other open one in those five areas is still present; six of them were confirmed by reading code, and say so.
 
 ## Fixed in this walk
 
@@ -52,7 +67,7 @@ Every fix has a test in `test_e2e_shared_layer.py`, `test_run_evidence_compare.p
 
 ## Filed
 
-`issues/01` to `issues/13`.
+`issues/01` to `issues/20`. Largest: 02, 04, 06, 14, 15 and 17.
 
 ## Not reached
 
@@ -60,5 +75,5 @@ Every fix has a test in `test_e2e_shared_layer.py`, `test_run_evidence_compare.p
 - Templated reports (upload, mapping, Word round trip, comments) and generated reports.
 - Card expiry (5 minutes), a queued run cancelled from the queue, a superseded run, AC power flow, and long studies started from chat.
 - Run comparison in the UI, and undo between two users.
-- Browser: see the note at the top.
+- Browser as editor or owner, and same-user tabs in two separate logins.
 - Review not done or partial: `job_adapters.py`, `effects.py`, `guards.py`, `job_hold_store.py`, `assistant_tasks.py`; partly `job_holds.py`, `continuation.py`, `attention.py`, `ChatPanel.tsx`.

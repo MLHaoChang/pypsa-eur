@@ -15,3 +15,5 @@ For a viewer `GET /api/chat/access` answers no blockers and lists write as needi
 ## Evidence
 
 Reproduced in-process by the code review; the refusals themselves were seen live.
+
+Seen in the browser for a viewer in both modes.

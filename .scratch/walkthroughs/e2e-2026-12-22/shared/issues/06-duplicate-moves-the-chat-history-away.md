@@ -15,3 +15,5 @@ Open a shared project as a viewer, then save it under a new name with `rebind`. 
 ## Evidence
 
 Reproduced in-process by the code review. On the live app the project had no chat file at that point, so it showed nothing there.
+
+Seen in the browser too: after Duplicate the source's chat is empty and the copy holds the conversation.

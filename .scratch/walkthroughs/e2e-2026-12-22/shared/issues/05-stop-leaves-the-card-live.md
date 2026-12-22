@@ -15,3 +15,5 @@ Card open, press Stop, press Approve. The approval answers 200 and the card clos
 ## Evidence
 
 Reproduced by the code review (vitest and pytest).
+
+Also seen in the browser, both modes: Approve removes the card and leaves "Working…" with no error; the value is unchanged.

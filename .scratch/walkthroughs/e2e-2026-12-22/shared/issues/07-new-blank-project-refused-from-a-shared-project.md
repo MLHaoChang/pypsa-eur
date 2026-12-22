@@ -15,3 +15,5 @@ Area: shared layer (e2e-2026-12-22)
 ## Evidence
 
 409 seen live for both roles; the 403 in-process by the code review.
+
+The 403 was also seen in the browser in both modes.

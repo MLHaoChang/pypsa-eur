@@ -1,0 +1,1 @@
+{"kinds": {"requeue_not_supported": {"surface": "inline", "why": "solve_queue_requeue on a job that belongs to a sensitivity study, scenario bundle or mix comparison: its record lives with that study, so nothing is queued and the model says to start it again from the study."}}}
