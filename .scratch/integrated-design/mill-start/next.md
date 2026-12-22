@@ -5,7 +5,7 @@
 
 22 December 2026, base master 0f35efbb1c. No product code is written and no PR is open. This branch, `claude/mill-start`, holds only this folder. The issue files are on `claude/reliability-network-spec` @47b2cfb9 (`.scratch/integrated-design/issues/27-*.md`, `28-*.md`); GK GridSpine (12) asks that the conditions below are copied into them.
 
-GK GridSpine (12), session_01G7qCujzn3gxLA6b6KvCYQb: PLAN GO for both PRs, 22 December, with the 14 conditions below. UX (68): GO on the words; UX (69) gives the verdict on the PR.
+GK GridSpine (12), session_01G7qCujzn3gxLA6b6KvCYQb: PLAN GO for both PRs, 22 December, with the 14 conditions below. UX (68), session_01G7qCujqkKtcD8jjoJiBoJm: GO on the words, and gives the verdict on the PR and its pictures.
 
 ## PR 1, issue 28: mill start
 
@@ -46,7 +46,7 @@ Words from UX (68), on a failed row only, directly after the result and before t
 - Ledger note: "Chosen because the grid connection is weak. Drives with a voltage source inverter are well suited to weak networks (ABB, SME 2007, Preprint 07-024, p. 4). The motor size is a demo value; use the maker's data."
 - The PR body and the release note say that the template's start method changed, with the voltage change before and after.
 - One picture of the failed row in Guided and one in Expert, one of them dark, at most 800 px wide.
-- Conditions 1 and 4 add words UX has not seen: the hint to clear the entered multiple, and the soft starter's restriction. Tell UX (69).
+- Conditions 1 and 4 add words UX has not seen: the hint to clear the entered multiple, and the soft starter's restriction. Tell UX (68).
 
 Sources, read on 22 December 2026:
 
