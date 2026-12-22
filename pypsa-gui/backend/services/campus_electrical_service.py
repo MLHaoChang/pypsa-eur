@@ -1418,6 +1418,8 @@ def _stale(project, d: Path) -> bool:
         *_background_pins(project, d),
         *_contingency_pins(project, d),
         _layout_pin(project, d),
+        Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
+            lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
     ])
 
 
@@ -1549,6 +1551,8 @@ def get_state(project) -> dict:
         "campus_yaml": campus.read_text() if campus.is_file() else None,
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "island_notes": campus_island_sync.notes(project),
+        # Why the run does not describe the island settings of now, in words; None when it does.
+        "island_out_of_date": campus_island_sync.out_of_date(d / "run", _island_paths(project)[0]) if results else None,
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
         "results": results,
@@ -2557,12 +2561,22 @@ def run_island_study(project, scenarios=None) -> dict:
     return out
 
 
-def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
+def _island_settings(project) -> str | None:
+    """The island sidecar's text; None without one."""
+    sidecar, _ = _island_paths(project)
+    return sidecar.read_text() if sidecar.is_file() else None
+
+
+def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path, settings: str | None, layout=None) -> list:
     """The I3a island hourly tables beside ``campus_hourly.csv`` (campus
     island plan; owner option A): gridspine's contracts, valued by
     ``services/solver/island.island_hourly`` from the saved project. Written
     only when the project has an island sidecar; otherwise an earlier run's
-    tables are removed, so nothing stale is read as this run's."""
+    tables are removed, so nothing stale is read as this run's.
+
+    ``settings``: the sidecar's text, read with the campus file; the run keeps
+    it (``_stale``), beside what the two files hold differently, which is
+    returned (``campus_island_sync``)."""
     from services.adequacy.island_config import (
         ISLAND_HOURLY_CSV,
         ISLAND_UNIT_HOURLY_CSV,
@@ -2572,19 +2586,27 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
     from services.solver.island import IslandRefusal, campus_f_hz, island_hourly
 
     paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV)
-    island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
-    if island is None:
-        for path in paths:
+    kept, differ = run_dir / SIDECAR_NAME, run_dir / campus_island_sync.DIFFERENCES_FILE
+    differ.unlink(missing_ok=True)
+    if settings is None:
+        for path in (*paths, kept):
             path.unlink(missing_ok=True)
-        return
+        return []
+    kept.write_text(settings)
+    island = load_island_config(kept)
     ids = cs.units_by_pypsa_name((spec.get("campus") or {}).get("units", {}))
     try:
+        n = cs.load_solved_network(nc)
+        differences = campus_island_sync.compare_at_run(n, load_island_config(kept), spec["campus"], layout)
         island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
-        tables = island_hourly(cs.load_solved_network(nc), island, unit_ids=ids)
+        tables = island_hourly(n, island, unit_ids=ids)
     except IslandRefusal as exc:
         raise ContractError(str(exc)) from exc
     for path, df in zip(paths, tables):
         path.write_text(df.to_csv(index=False))
+    if differences:
+        differ.write_text(json.dumps(differences, indent=2))
+    return differences
 
 
 def _island_hours_files() -> tuple:
@@ -2596,7 +2618,7 @@ def _island_hours_files() -> tuple:
             cs.WORKERS_JSON, cs.GFM_SETTINGS_JSON)
 
 
-def _run_island_hours(run_dir: Path, should_stop=None) -> bool:
+def _run_island_hours(run_dir: Path, should_stop=None, differences=()) -> bool:
     """The island-hours checks of a ranked run (campus island plan I9b;
     owner, 2026-10-14: inside the Run, whenever the campus has island data).
     The steady state and short circuit (I4, I5, I5b) run when a unit has an
@@ -2606,7 +2628,8 @@ def _run_island_hours(run_dir: Path, should_stop=None) -> bool:
     True when the frequency check ran, so its cuts are due (``_run_cuts``).
     The hours run over ``parallel.workers()`` processes; ``should_stop`` is
     asked between them, and a True ends the run there
-    (``CampusRunAborted``)."""
+    (``CampusRunAborted``). ``differences``: what the island settings and
+    the campus file hold differently; a check held to one is not judged."""
     from services.adequacy.island_config import ISLAND_UNIT_HOURLY_CSV
 
     for name in _island_hours_files():
@@ -2618,7 +2641,8 @@ def _run_island_hours(run_dir: Path, should_stop=None) -> bool:
     if island["requirements"] is None or not (run_dir / ISLAND_UNIT_HOURLY_CSV).is_file():
         return False
     with _aborted_on_stop("island_checks"):
-        cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop)
+        cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop,
+                                   differences=campus_island_sync.requirement_differences(differences))
     return True
 
 
@@ -2788,9 +2812,11 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     study_run = settings.pop(_STUDY_SOLVE_KEY, None)
     s = _settings(settings, profiles(project), project)
     nc = _job_network(project, study_run)
-    spec = yaml.safe_load(campus.read_text())
-    # Read with the campus file: the layout this campus was drafted from.
-    drafted = _layout_record(d / LAYOUT_DRAFTED_FILE)
+    with _lock(_island_paths(project)[0]):     # an edit of the island settings writes both files under it
+        spec = yaml.safe_load(campus.read_text())
+        island_settings = _island_settings(project)
+        # Read with the campus file: the layout this campus was drafted from.
+        drafted = _layout_record(d / LAYOUT_DRAFTED_FILE)
     published = d / "run"
     work = d / _RUN_PARTIAL
     criteria = SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"])
@@ -2812,13 +2838,14 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("prepare")
                 with _netcdf_lock():
                     cs.prepare_campus(work, spec, nc)
-                    _write_island_tables(project, work, spec, nc)
+                    differences = _write_island_tables(project, work, spec, nc, island_settings,
+                                                       project_layout(project))
                 if drafted != "none":
                     (work / LAYOUT_USED_FILE).write_text(json.dumps({"sha256": drafted}))
                 stage("rank")
                 cs.rank_campus(work, k=s["k"])
                 stage("island_checks")
-                frequency = _run_island_hours(work, should_stop)
+                frequency = _run_island_hours(work, should_stop, differences)
                 stage("cuts")
                 if frequency:
                     _run_cuts(work, should_stop)

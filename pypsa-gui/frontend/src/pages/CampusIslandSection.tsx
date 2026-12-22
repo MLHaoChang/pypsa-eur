@@ -36,7 +36,8 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
-import { ISLAND_REQUIREMENT_LABELS } from './islandWords'
+import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_LABELS } from './islandWords'
+import type { IslandNote } from '../api/campusElectrical'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
 export const ISLAND_REPORT_KEY = (name: string) => ['campusElectrical', 'islandReport', name] as const
@@ -58,7 +59,7 @@ const GROUP_TITLES: Record<IslandGroup, string> = {
 /** Column headers in the user's words. The report's columns are the engine's contract
  *  (kept as they are in the data); a column not listed reads as its name with spaces. */
 const COLUMN_WORDS: Record<string, string> = {
-  field: 'Setting', value: 'Value', source: 'Source', unit: 'Unit', kind: 'Kind', scenario: 'Scenario', row: 'Limit', 'cost of island capability': 'Cost of island capability (per year)',
+  field: 'Setting', island_settings: 'In the island settings', campus_file: 'In the campus file', value: 'Value', source: 'Source', unit: 'Unit', kind: 'Kind', scenario: 'Scenario', row: 'Limit', 'cost of island capability': 'Cost of island capability (per year)',
   'hours binding': 'Hours reached', 'sum of duals': 'Cost of the limit (per year)',
   status: 'Status', objective: 'Objective (per year)', period: 'Period', hour: 'Hour', event: 'Event', case: 'Case',
   viable: 'Viable', reason: 'Reason', assumed: 'Assumed inputs', ok: 'Passes', verdict: 'Verdict', detail: 'Detail',
@@ -108,10 +109,23 @@ const FIELD_WORDS: Record<string, string> = {
   rocof_hz_per_s: 'Rate of change (Hz/s)', rocof_hz_per_s_max: 'Rate of change (Hz/s)',
 }
 const fieldWords = (f: string) => {
-  const [head, ...rest] = f.split('.')
+  const control = CONTROL_FIELD_WORDS[f]
+  if (control) return control.unit ? `${control.label} (${control.unit})` : control.label
+  const [head, ...rest] = f.replace(/^frequency_limits\./, '').split('.')
   if (!rest.length) return FIELD_WORDS[f] ?? f.replace(/_/g, ' ')
   const field = rest.join('.')
   return `${head.replace(/_/g, ' ')}: ${(FIELD_WORDS[field] ?? field.replace(/_/g, ' ')).replace(/^./, c => c.toLowerCase())}`.replace(/^./, c => c.toUpperCase())
+}
+
+const valueWords = (v: IslandNote['settings']) =>
+  v === null || v === undefined ? 'nothing' : Array.isArray(v) ? v.join(' / ') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v)
+
+/** One note on what an edit of the island settings left in the campus file (`campus_island_sync`), as a sentence. */
+export function islandNoteText(note: IslandNote): string {
+  if (note.reason !== undefined) return note.reason
+  const what = note.unit === 'requirements' ? 'Island requirements' : displayName(note.unit ?? '')
+  if (!note.field) return `${what}: the campus file keeps its own control block, which was edited by hand.`
+  return `${what}, ${inSentence(fieldWords(note.field))}: ${valueWords(note.settings)} in the island settings, ${valueWords(note.campus)} in the campus file.`
 }
 
 /** The campus file's home, Grid connection. In Guided it replaces the drawer's content (the user
@@ -180,7 +194,7 @@ function ReportTable({ table }: { table: IslandTable }) {
               <tr key={i} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
                 {row.map((v, j) => {
                   const col = table.columns[j]
-                  const text = table.id === 'requirements' && j === 0 && typeof v === 'string' ? fieldWords(v)
+                  const text = ((table.id === 'requirements' && j === 0) || (table.id === 'differences' && col === 'field')) && typeof v === 'string' ? fieldWords(v)
                     : col === 'scenario' && typeof v === 'string' ? scenarioWords(v)
                     : col === 'status' && v === 'ok' ? 'OK'
                     : col === 'row' && typeof v === 'string' ? limitWords(v)

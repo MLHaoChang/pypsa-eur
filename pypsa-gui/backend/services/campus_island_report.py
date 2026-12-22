@@ -64,7 +64,7 @@ _FREQ_TITLES = {
 #: importing this module. The chat tool's `table` argument reads this list, and
 #: a test pins it to the builders' title maps.
 TABLE_IDS = (
-    "requirements", "units", "costs", "binding", "facts", "island_hours",
+    "requirements", "units", "differences", "costs", "binding", "facts", "island_hours",
     "static_summary", "static_flow", "static_flow_units", "static_flow_bus",
     "static_flow_branch", "static_sc", "static_relays", "static_relays_imax",
     "static_unbalanced", "static_earth", "static_earth_relays",
@@ -304,8 +304,8 @@ def _freq_tables(run_dir, missing) -> list:
         return []
     summary = json.loads(summary_path.read_text())
     model = summary.get("label") or F.LABEL
-    tables = [_summary_table("freq_summary", "Island frequency: what fails", summary, cs.FREQ_SUMMARY_KEYS,
-                             "frequency")]
+    tables = [_summary_table("freq_summary", "Island frequency: what fails", summary,
+                             (*cs.FREQ_SUMMARY_KEYS, *cs.FREQ_TWO_VALUES_KEYS), "frequency")]
     for fname, columns in ((cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS), (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
                            (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
                            (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS)):
@@ -328,6 +328,8 @@ def _freq_tables(run_dir, missing) -> list:
             total = len(df)
             na = df[_tie_open_rows(df, F)].head(E1_ROWS_SHOWN)
             n_na = int(_tie_open_rows(df, F).sum())
+            two = df[_two_value_rows(df, F)]
+            n_two = len(two)
             df = df[df["ok"].map(F.failed)]
             failing = len(df)
             title = f"{title} ({failing} of {total} rows"
@@ -339,11 +341,14 @@ def _freq_tables(run_dir, missing) -> list:
                           f"{fname}")
             if n_na:
                 title += f"; {n_na} {F.TIE_OPEN_NA}, not judged"
+            if n_two:
+                title += f"; {n_two} not judged, a limit has two values"
             title += ")"
-            df = pd.concat([df, na])
+            df = pd.concat([df, na, two.head(E1_ROWS_SHOWN)])
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
             df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
+            df.loc[_two_value_rows(df, F), "ok"] = F.NOT_JUDGED
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
         # only then, so a run without a library cable keeps its payload (as the flow tables)
         if line := _basis_line(notes.get(BASIS_COLUMN), display_note):
@@ -358,6 +363,32 @@ def _tie_open_rows(df, F):
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
     return (df["binding"] == F.TIE_OPEN_NA) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
+
+
+def _two_value_rows(df, F):
+    """The rows not judged because the limit has two values (``binding`` says which)."""
+    if "binding" not in df.columns:
+        return pd.Series(False, index=df.index)
+    return df["binding"].astype(str).str.startswith(F.NOT_JUDGED)
+
+
+def _differences(run_dir) -> list:
+    """What the island settings and the campus file held differently at the run, as one table; none when
+    they agreed."""
+    from services import campus_island_sync as sync
+
+    try:
+        rows = json.loads((run_dir / sync.DIFFERENCES_FILE).read_text())
+    except (OSError, ValueError):
+        return []
+    cells = [["Island requirements" if x["unit"] == sync.REQUIREMENTS else x["unit"] or "", x["field"] or "all of it" if "field" in x else x["reason"],
+              _cell(x.get("settings")), _cell(x.get("campus"))] for x in rows]
+    return [_table("differences", "Island settings and campus file: what differs", sync.WHO_USES_WHICH,
+                   ("unit", "field", "island_settings", "campus_file"), cells)]
+
+
+def _cell(value):
+    return " / ".join(str(v) for v in value) if isinstance(value, list) else value
 
 
 def _finite(value):
@@ -397,6 +428,7 @@ def island_report(project) -> dict:
     else:
         tables.append(hours)
     run_dir = ce.campus_dir(project) / "run"
+    tables += _differences(run_dir)
     tables += _static_tables(run_dir, missing)
     tables += _freq_tables(run_dir, missing)
     return _finite(json.loads(json.dumps({"caveat": CAVEAT, "tables": tables, "missing": missing},

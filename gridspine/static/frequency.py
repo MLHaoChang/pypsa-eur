@@ -498,6 +498,13 @@ def trip_floor(limits, equipment_=(), f0=F0) -> TripFloor:
     tr, st = limits["transition"], limits["steady_island"]
     lows = [(tr["f_min_hz"], "transition f_min"), (st["f_min_hz"], "steady-island f_min")]
     highs = [(tr["f_max_hz"], "transition f_max"), (st["f_max_hz"], "steady-island f_max")]
+    # A limit with two values is never judged, so a trip must lie beyond both.
+    for (set_, field), t in (limits.get(TWO_VALUES) or {}).items():
+        label = f"{LIMIT_SET_WORDS[set_]} {field.removesuffix('_hz')}"
+        if field == "f_min_hz":
+            lows.append((t.settings, label))
+        elif field == "f_max_hz":
+            highs.append((t.settings, label))
     for label, lo, hi in equipment_:
         if lo == lo:
             lows.append((lo, label))
@@ -539,9 +546,62 @@ def metrics(trace, window_ms=500.0, band_hz=0.1) -> Metrics:
                    t_ret, dict(trace.saturated), None, None, float(trace.df.min()), float(trace.df.max()))
 
 
+#: The key beside ``limits``' sets with the limits that have two values: ``{(set, field): TwoValues}``.
+TWO_VALUES = "two_values"
+LIMIT_SET_WORDS = {"transition": "transition", "steady_island": "steady-island"}
+#: What each requirement that may have two values is called, and its unit.
+_REQUIREMENT_WORDS = {
+    "rocof_hz_per_s": ("RoCoF limit", "Hz/s"), "f_min_hz": ("lowest frequency", "Hz"),
+    "f_max_hz": ("highest frequency", "Hz"), "qss_band_hz": ("settled deviation", "Hz"),
+    "rocof_window_ms": ("RoCoF window", "ms"), "pickup_blocks": ("load pickup blocks", "MW"),
+    "bridge_s": ("UPS bridge time", "s"), "genset_redundancy_n": ("genset redundancy", ""),
+}
+#: Requirements that shape E4's pickup and its UPS bridge: with two values, neither is judged.
+_PICKUP_REQUIREMENTS = ("pickup_blocks", "bridge_s", "genset_redundancy_n")
+#: The limits ``judge`` reads; the sets hold two more that nothing is held to.
+_JUDGED_LIMITS = {("transition", "rocof_hz_per_s"), ("transition", "f_min_hz"), ("transition", "f_max_hz"),
+                  ("steady_island", "f_min_hz"), ("steady_island", "f_max_hz"), ("steady_island", "qss_band_hz")}
+NOT_JUDGED = "not judged"
+
+
+@dataclasses.dataclass(frozen=True)
+class TwoValues:
+    """A requirement the island settings and the campus file hold differently: the check held to it is
+    not judged, since nobody knows which of the two is meant."""
+    name: str
+    unit: str
+    settings: object
+    campus: object
+
+    def __str__(self) -> str:
+        def words(v):
+            if v is None:
+                return "no value"
+            v = " / ".join(f"{x:g}" for x in v) if isinstance(v, (list, tuple)) else f"{v:g}"
+            return f"{v} {self.unit}".rstrip()
+        return (f"{NOT_JUDGED}: two values for the {self.name}, {words(self.settings)} in the island settings "
+                f"and {words(self.campus)} in the campus file")
+
+
+def two_values(differences) -> dict:
+    """``{requirement path: TwoValues}`` of the requirements in ``differences``, ``{path: (settings' value,
+    campus file's value)}``, that a check here is held to; a path is dotted, as the campus file nests it
+    (``frequency_limits.transition.rocof_hz_per_s``). The others are left out."""
+    out = {}
+    for path, (settings, campus) in differences.items():
+        *parents, field = path.split(".")
+        if field not in _REQUIREMENT_WORDS or parents and (parents[-1], field) not in _JUDGED_LIMITS:
+            continue
+        name, unit = _REQUIREMENT_WORDS[field]
+        if parents:
+            name = f"{LIMIT_SET_WORDS[parents[-1]]} {name}"
+        out[path] = TwoValues(name, unit, settings, campus)
+    return out
+
+
 @dataclasses.dataclass
 class Verdict:
-    ok: bool
+    ok: bool | None              # None: nothing broken, but a limit has two values and is not judged
     binding: str | None          # the most sensitive limit broken, named
     failures: list               # every limit broken, as text
     worst: float = 0.0           # the binding limit's relative exceedance (inf on collapse)
@@ -562,7 +622,10 @@ def judge(m, limits, f0=F0, equipment=()) -> Verdict:
     allows** (f0 − f_min, f_max − f0, the RoCoF limit, the band), so limits
     of different kinds compare. The low limits are read on the lowest Δf
     and the high ones on the highest, so a dip that recovers into an
-    overshoot is judged on both."""
+    overshoot is judged on both. A limit with two values (``limits``'
+    ``TWO_VALUES``) is not judged: the event still fails on another limit;
+    with none broken its ``ok`` is None and ``binding`` says why."""
+    unclear = limits.get(TWO_VALUES) or {}
     if m.collapse is not None:
         return Verdict(False, COLLAPSE, [COLLAPSE], math.inf)
     if m.trip is not None:
@@ -579,21 +642,28 @@ def judge(m, limits, f0=F0, equipment=()) -> Verdict:
     def high(label, limit, f):
         return label, (f - limit) / (limit - f0)
 
-    checks = [
+    checks = [] if ("transition", "rocof_hz_per_s") in unclear else [
         (f"transition RoCoF {abs(m.rocof_window_hz_per_s):.2f} Hz/s over {m.window_ms:g} ms against "
-         f"{tr['rocof_hz_per_s']:g} Hz/s", (abs(m.rocof_window_hz_per_s) - tr["rocof_hz_per_s"]) / tr["rocof_hz_per_s"]),
-        low(f"transition nadir {f_lo:.2f} Hz against {tr['f_min_hz']:g} Hz", tr["f_min_hz"], f_lo),
-        high(f"transition peak {f_hi:.2f} Hz against {tr['f_max_hz']:g} Hz", tr["f_max_hz"], f_hi),
-    ]
+         f"{tr['rocof_hz_per_s']:g} Hz/s", (abs(m.rocof_window_hz_per_s) - tr["rocof_hz_per_s"]) / tr["rocof_hz_per_s"])]
+    if ("transition", "f_min_hz") not in unclear:
+        checks.append(low(f"transition nadir {f_lo:.2f} Hz against {tr['f_min_hz']:g} Hz", tr["f_min_hz"], f_lo))
+    if ("transition", "f_max_hz") not in unclear:
+        checks.append(high(f"transition peak {f_hi:.2f} Hz against {tr['f_max_hz']:g} Hz", tr["f_max_hz"], f_hi))
     band = f"steady island {f_qss:.2f} Hz against {st['f_min_hz']:g}-{st['f_max_hz']:g} Hz"
-    checks.append(max(low(band, st["f_min_hz"], f_qss), high(band, st["f_max_hz"], f_qss), key=lambda c: c[1]))
-    checks.append((f"steady island deviation {abs(m.df_qss_hz):.2f} Hz against {st['qss_band_hz']:g} Hz",
-                   (abs(m.df_qss_hz) - st["qss_band_hz"]) / st["qss_band_hz"]))
+    sides = [side(band, st[field], f_qss) for field, side in (("f_min_hz", low), ("f_max_hz", high))
+             if ("steady_island", field) not in unclear]
+    if sides:
+        checks.append(max(sides, key=lambda c: c[1]))
+    if ("steady_island", "qss_band_hz") not in unclear:
+        checks.append((f"steady island deviation {abs(m.df_qss_hz):.2f} Hz against {st['qss_band_hz']:g} Hz",
+                       (abs(m.df_qss_hz) - st["qss_band_hz"]) / st["qss_band_hz"]))
     for label, lo, hi in equipment:
         checks.append(low(f"{label}, nadir {f_lo:.2f} Hz against {lo:g} Hz", lo, f_lo))
         if hi == hi:
             checks.append(high(f"{label}, peak {f_hi:.2f} Hz against {hi:g} Hz", hi, f_hi))
     broken = sorted(((over, label) for label, over in checks if over > 1e-12), reverse=True)
+    if unclear and not broken:
+        return Verdict(None, "; ".join(dict.fromkeys(str(t) for t in unclear.values())), [])
     return Verdict(not broken, broken[0][1] if broken else None, [label for _, label in broken],
                    broken[0][0] if broken else 0.0)
 
@@ -1034,12 +1104,18 @@ def emt_inputs(campus, rows):
             "gfm_share": s["gfm"] / total if total else 0.0}
 
 
-def _limits(campus):
+def _limits(campus, unclear=None):
+    """The frequency limits and the requirements. ``unclear`` (``two_values``) marks the limits that have
+    two values; a RoCoF window with two leaves the RoCoF limit without a figure to judge."""
     req = campus.island["requirements"]
     if req is None:
         from gridspine.schema.contracts import ContractError
         raise ContractError("the frequency check needs the campus island requirements (campus.island)")
-    return {k: v["values"] for k, v in req["frequency_limits"].items()}, req
+    limits = {k: v["values"] for k, v in req["frequency_limits"].items()}
+    marked = {tuple(path.split(".")[1:]): t for path, t in (unclear or {}).items() if "." in path}
+    if "rocof_window_ms" in (unclear or {}):
+        marked.setdefault(("transition", "rocof_hz_per_s"), unclear["rocof_window_ms"])
+    return ({**limits, TWO_VALUES: marked} if marked else limits), req
 
 
 def _hour_rows(hourly, period, hour):
@@ -1131,6 +1207,12 @@ def _not_applicable(key, event, columns, **extra):
     return {**dict.fromkeys(columns), **key, "event": event, **extra, "ok": None, "binding": TIE_OPEN_NA}
 
 
+def _unjudged(row, why):
+    """``row`` not judged because of ``why`` (a requirement with two values that shapes the event itself);
+    as it is when ``why`` is empty."""
+    return {**row, "ok": None, "binding": why, "worst": None} if why else row
+
+
 def _sweep_units(campus, rows, urows):
     """``e1_every_hour``'s units at one hour: the built ones, the cold
     gensets on their clock, a UPS that transfers left out; the rest on the
@@ -1140,7 +1222,7 @@ def _sweep_units(campus, rows, urows):
 
 
 def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenario="seamless",
-                  dt=5e-3, t_end=10.0, f0=F0, tie_open=()):
+                  dt=5e-3, t_end=10.0, f0=F0, tie_open=(), unclear=None):
     """E1 at every hour (plan I6b): the PCC opens on I3a's lossless 0⁺ steps,
     ``dp_up_mw`` (an import lost, under-frequency) and ``dp_down_mw`` (an
     export lost, over-frequency), each run where it is above 0, on the
@@ -1153,12 +1235,12 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
     run once. Returns one row per (period, hour, direction). At an hour in
     ``tie_open`` (``(period, hour)`` pairs whose solved tie is open) there
     is no islanding: each step is written ``TIE_OPEN_NA`` with ``ok`` None,
-    not run."""
+    not run. ``unclear``: the requirements with two values (``two_values``)."""
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
 
-    limits, req = _limits(campus)
+    limits, req = _limits(campus, unclear)
     window, eq = req["values"]["rocof_window_ms"], equipment(campus, f0)
     floor = trip_floor(limits, eq, f0)
     ih = validate_island_hourly(island_hourly)
@@ -1251,16 +1333,19 @@ def _island_units(units, i4):
     return [dataclasses.replace(u, p0=float(p_isl[u.name]), join_s=0.0) if u.model != "ups" else u for u in units]
 
 
-def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset()):
+def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset(), unclear=None):
     """What every island hour of ``campus_frequency_study`` shares; built
     once per worker (``parallel.ordered_map``)."""
-    limits, req = _limits(campus)
+    limits, req = _limits(campus, unclear)
     eq = equipment(campus, f0)
     floor = trip_floor(limits, eq, f0)               # beyond it every event is a trip, not a number
     return {"campus": campus, "hourly": hourly, "iu": iu, "load_step_mw": load_step_mw, "f0": f0,
             "limits": limits, "req": req, "eq": eq,
             "kw": {"t_end": t_end, "dt": dt, "f0": f0, "floor": floor},
             "tie_open": frozenset(tie_open),
+            "pickup_unclear": "; ".join(str((unclear or {})[f]) for f in _PICKUP_REQUIREMENTS if f in (unclear or {})),
+            "step_unclear": str(unclear["pickup_blocks"]) if load_step_mw is None and "pickup_blocks" in (unclear or {})
+            else "",
             "e4_cache": {}}                       # hours with the same fleet share one E4 pickup
 
 
@@ -1320,7 +1405,7 @@ def _study_hour(c, hour_key):
             def e2(us):
                 return e2_load_step(us, step_mw, **kw)
             tr = e2(isl)
-            ev.append(_event_row(sk, "E2", step_mw, tr, limits, window, eq, f0, emt))
+            ev.append(_unjudged(_event_row(sk, "E2", step_mw, tr, limits, window, eq, f0, emt), c["step_unclear"]))
             log_ups(sk, "E2", tr)
             sources = [u for u in isl if u.model not in ("ups", "none")]
             if sources:
@@ -1337,7 +1422,8 @@ def _study_hour(c, hour_key):
                 if name == "E1" and tie_open:
                     continue
                 for v, tr in i_max_sensitivity(base, run, rv["i_max_sensitivity_pu"]):
-                    ev.append(_event_row(sk, name, dp, tr, limits, window, eq, f0, emt, i_max_pu=v))
+                    ev.append(_unjudged(_event_row(sk, name, dp, tr, limits, window, eq, f0, emt, i_max_pu=v),
+                                        c["step_unclear"] if name == "E2" else ""))
         elif scenario == "ups_bridged":
             gens = [u for u in units if u.model == "genset"]
             feeds = [(u.name, u.ups["it_mw"], u.ups["e_mwh"]) for u in units if u.model == "ups"]
@@ -1345,17 +1431,17 @@ def _study_hour(c, hour_key):
                                  window_ms=window, f0=f0, cache=e4_cache, floor=floor)
             for i, m in enumerate(res.blocks):
                 v = judge(m, limits, f0, eq)
-                ev.append({**sk, "event": "E4", "block": i + 1, "dp_mw": rv["pickup_blocks"][i],
+                ev.append(_unjudged({**sk, "event": "E4", "block": i + 1, "dp_mw": rv["pickup_blocks"][i],
                            "t_block_s": res.ready_s + res.block_times_s[i],
                            "rocof_window_hz_per_s": m.rocof_window_hz_per_s, "nadir_hz": m.nadir_hz,
                            "t_nadir_s": m.t_nadir_s, "df_qss_hz": m.df_qss_hz, "t_return_s": m.t_return_s,
                            "trip_s": m.trip[0] if m.trip else None,
                            "ok": v.ok, "binding": v.binding, "worst": v.worst,
-                           "emt": "; ".join(emt_flags(m, limits, f0))})
+                           "emt": "; ".join(emt_flags(m, limits, f0))}, c["pickup_unclear"]))
             for b in res.bridge:
                 bridge.append({**sk, "unit": b.ups, "kind": "ups", "it_mw": b.it_mw, "e_mwh": b.e_mwh,
                                "autonomy_s": b.autonomy_s,
-                               "needed_s": b.needed_s, "ok": b.ok, "pickup_complete": res.complete,
+                               "needed_s": b.needed_s, "ok": None if c["pickup_unclear"] else b.ok, "pickup_complete": res.complete,
                                "ready_s": res.ready_s, "dropped": ", ".join(res.dropped)})
         elif scenario == "planned":
             res = e6_planned([u for u in units if u.model != "ups"], dp_e1, **kw)
@@ -1367,7 +1453,8 @@ def _study_hour(c, hour_key):
 
 
 def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_step_mw=None,
-                           dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=()) -> FrequencyStudy:
+                           dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=(),
+                           unclear=None) -> FrequencyStudy:
     """E1–E6 at the island critical ``hours``, ``[(period, hour)]`` (plan
     I6b; I3b chooses them), in each of the campus's island ``scenarios``:
 
@@ -1390,7 +1477,12 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     ``tie_open``: the ``(period, hour)`` pairs whose solved PCC tie is open
     (``campus_pcc.csv``): there E1 is written ``TIE_OPEN_NA`` with ``ok``
     None and not run (nor its Q8 reruns), and no GFM bridge row is judged;
-    E2, E3, E4, E5 and E6 run as at any hour."""
+    E2, E3, E4, E5 and E6 run as at any hour.
+
+    ``unclear`` (``two_values``): the requirements with two values. An event
+    that breaks no other limit then has ``ok`` None and says so in
+    ``binding``; E2, E4 and the UPS bridge, whose steps such a requirement
+    sets, are not judged at all."""
     import pandas as pd
 
     from gridspine.schema.island import validate_island_unit_hourly
@@ -1398,7 +1490,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
     parts = parallel.ordered_map(_study_hour, [(int(p), int(h)) for p, h in hours], _study_context,
                                  (campus, hourly, iu, load_step_mw, dt, t_end, f0,
-                                  frozenset((int(p), int(h)) for p, h in tie_open)),
+                                  frozenset((int(p), int(h)) for p, h in tie_open), unclear),
                                  n_workers=workers, should_stop=should_stop)
     ev, losses, bridge, planned, ups = ([row for part in parts for row in part[i]] for i in range(5))
     return FrequencyStudy(*(pd.DataFrame(t, columns=list(c)) for t, c in (

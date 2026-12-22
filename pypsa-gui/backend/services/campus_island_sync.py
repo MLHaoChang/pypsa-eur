@@ -18,6 +18,7 @@ Nothing here refuses a save: what cannot be carried over becomes a note.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 from collections.abc import Iterator
@@ -303,10 +304,89 @@ def draw(n, island: dict | None, layout: dict | None) -> tuple[dict, dict[str, s
         except ContractError as exc:
             refused[name] = str(exc)
     if not refused:
-        raise ContractError("the island settings draw no campus together, though each unit does alone")
-    ride_through = [x for x in island["requirements"]["ride_through_storage"] or [] if x not in refused]
-    kept = {name: block for name, block in island["units"].items() if name not in refused}
+        raise ContractError(
+            "the island settings draw no campus together, though each unit does alone"
+        )
+    ride_through = [
+        x
+        for x in island["requirements"]["ride_through_storage"] or []
+        if x not in refused
+    ]
+    kept = {
+        name: block for name, block in island["units"].items() if name not in refused
+    }
     return attempt(only(kept, ride_through)), refused
+
+
+# ── a run ───────────────────────────────────────────────────────────────────
+
+
+#: In a run directory: what the island settings and the campus file held differently when it started.
+DIFFERENCES_FILE = "island_differences.json"
+#: Which part of a run reads which of the two files.
+WHO_USES_WHICH = (
+    "The hourly island steps use the island settings; the load flow, short-circuit and frequency "
+    "checks use the campus file."
+)
+NOT_RECORDED = "This run does not say which island settings it used. Run the study again before using these numbers."
+CHANGED = "The island settings have changed since this run. Run the study again before using these numbers."
+
+
+def fingerprint(path) -> str:
+    """The values of the island settings at ``path``; "none" without the file."""
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return "none"
+    try:
+        # Without the source tags: an undone edit has the old values and its own source.
+        values = {
+            ".".join(path): plain(leaf) for path, leaf in _leaves(json.loads(text))
+        }
+        text = json.dumps(values, sort_keys=True)
+    except (ValueError, AttributeError, TypeError):
+        pass
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def used_by_run(run) -> str | None:
+    """The fingerprint of the settings the run at ``run`` read (its own copy); None when it has island
+    tables but no copy, a run from before the copy was kept."""
+    from services.adequacy.island_config import ISLAND_HOURLY_CSV, SIDECAR_NAME
+
+    used = fingerprint(run / SIDECAR_NAME)
+    return None if used == "none" and (run / ISLAND_HOURLY_CSV).is_file() else used
+
+
+def out_of_date(run, sidecar) -> str | None:
+    """Why the run at ``run`` does not describe the island settings of now, in words; None when it does."""
+    used = used_by_run(run)
+    if used is None:
+        return NOT_RECORDED
+    return None if used == fingerprint(sidecar) else CHANGED
+
+
+def compare_at_run(
+    n, island: dict | None, campus: dict, layout: dict | None
+) -> list[dict]:
+    """What ``island`` (validated) and the campus file hold differently, for a run on ``n``."""
+    if island is None:
+        return []
+    try:
+        drawn, refused = draw(n, island, layout)
+    except ContractError as exc:
+        return [reason(f"The two could not be compared: {exc}")]
+    out = campus_differences(drawn, campus, left_out=frozenset(refused))
+    return out + [reason(f"Not compared: {why}", name) for name, why in refused.items()]
+
+
+def requirement_differences(differences: list[dict]) -> dict[str, tuple]:
+    """``{requirement: (settings' value, campus file's value)}``, for the checks held to one."""
+    return {
+        x["field"]: (x["settings"], x["campus"])
+        for x in differences
+        if x["unit"] == REQUIREMENTS and x.get("field")
+    }
 
 
 # ── the project's files ─────────────────────────────────────────────────────

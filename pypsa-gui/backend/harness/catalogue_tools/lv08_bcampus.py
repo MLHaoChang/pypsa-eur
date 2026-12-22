@@ -17,6 +17,7 @@ from harness.catalogue_base import _t
 _ISLAND_TABLE_IDS = (
     "requirements",
     "units",
+    "differences",
     "costs",
     "binding",
     "facts",

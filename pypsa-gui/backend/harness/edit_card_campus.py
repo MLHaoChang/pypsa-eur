@@ -439,7 +439,7 @@ def _stored_island(project):
 
 def _island_preview(args: dict) -> list[dict]:
     from services import campus_electrical_service as ce
-    from services import project_registry
+    from services import campus_island_sync, project_registry
 
     from services.chat_tools import island_tool_args
 
@@ -475,6 +475,15 @@ def _island_preview(args: dict) -> list[dict]:
         rows = _capped(rows, _ISLAND_NAME)
         if (project_registry.project_dir(project) / ce.SUBDIR / ce.ISLAND_STUDY_FILE).is_file():
             rows.append(_note("Settings", _ISLAND_NAME, "study", "The island study made with the current data is discarded."))
+        # The write carries the change into the campus file (`campus_island_sync`), so the card names that file too.
+        campus_text, record = campus_island_sync.carry_over(project, old, config)
+        if campus_text is not None:
+            rows.append(_note("Settings", _CAMPUS_NAME, "follows", "The campus file takes the same change."))
+        left = [n["reason"] for n in (record or {}).get("notes", []) if n.get("reason")]
+        if left:
+            rows.append(_note("Settings", _CAMPUS_NAME, "not taken", left[0]))
+        if (ce.campus_dir(project) / "run" / ce.cs.COMPLIANCE_CSV).is_file():
+            rows.append(_note("Settings", _CAMPUS_NAME, "run", "The results of the last campus run become out of date."))
         return rows
 
     return _with_project(args, run, lock="campus")

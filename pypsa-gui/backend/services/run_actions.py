@@ -2146,6 +2146,9 @@ def mg_frequency(project, task, revision) -> dict:
         tie_open = sorted(
             {(int(p), int(h)) for p, h in summary.get(MG_FREQUENCY_TIE_OPEN, [])}
         )
+        # A limit with two values, one in the island settings and one in the campus file: the hours that
+        # fail cannot be counted.
+        two_values = [str(text) for text in summary.get("not_judged") or []]
         note = summary.get("e1_bridge_note")
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
@@ -2154,4 +2157,6 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
+    if two_values:
+        return {"state": "not_judged", "reason": "; ".join(two_values)}
     return {"hours": hours, "tie_open_hours": tie_open, "note": note}

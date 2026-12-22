@@ -298,6 +298,8 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "every_hour_e1", "failing_hours",
                      "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
                      "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note")
+#: Two more, only in a run where a requirement has two values (``island_frequency_campus``' ``differences``).
+FREQ_TWO_VALUES_KEYS = ("not_judged", "not_judged_hours")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
 METHODS = ("least_cost", "milp")
@@ -481,14 +483,17 @@ def _record_workers(run_dir, stage, n, fresh=False):
     _write_text_atomic(path, json.dumps(record, indent=2))
 
 
-def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_stop=None) -> dict:
+def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_stop=None, differences=None) -> dict:
     """The island frequency check of a ranked run (plan I6, see the module
     docstring). Needs the campus island requirements and the island tables
     (plan I3a). ``every_hour=False`` skips the every-hour E1. The island
     hours run over ``workers`` processes (default 1, this one; the count
     used is noted in ``WORKERS_JSON``); ``should_stop()`` is asked between
-    them (``parallel.Stopped``, nothing written). Returns the summary it
-    writes."""
+    them (``parallel.Stopped``, nothing written). ``differences``: the
+    requirements whose value in the project's island settings is another
+    than the campus file's, ``{path: (settings, campus)}``; the checks held
+    to one are not judged, and the summary names them (``not_judged``, only
+    then). Returns the summary it writes."""
     from gridspine.static import frequency as F
     from gridspine.static import parallel
 
@@ -507,10 +512,11 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     tie_open = {(int(p), int(h)) for p, h, o in zip(pcc["period"], pcc["hour"], pcc["tie_open"]) if o}
     scenarios = campus.island["requirements"]["scenarios"]
     f0 = float(campus.net.f_hz)
-    sweep = (F.e1_every_hour(campus, hourly, hourly_island, unit, f0=f0, tie_open=tie_open)
+    unclear = F.two_values(differences or {})
+    sweep = (F.e1_every_hour(campus, hourly, hourly_island, unit, f0=f0, tie_open=tie_open, unclear=unclear)
              if every_hour and "seamless" in scenarios else pd.DataFrame(columns=list(F.E1_HOURLY_COLUMNS)))
     study = F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
-                                     should_stop=should_stop, tie_open=tie_open)
+                                     should_stop=should_stop, tie_open=tie_open, unclear=unclear)
     _record_workers(run_dir, "island_frequency", parallel.used(workers, len(hours)), fresh=True)
     for name, df in ((FREQ_E1_HOURLY_CSV, sweep), (FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
                      (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups)):
@@ -541,6 +547,12 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
     }
+    if unclear:
+        rows = pd.concat([study.events, sweep])
+        rows = rows[rows["binding"].map(lambda b: str(b).startswith(F.NOT_JUDGED))]
+        summary["not_judged"] = [str(t) for t in unclear.values()]
+        summary["not_judged_hours"] = [list(h) for h in sorted({(int(r["period"]), int(r["hour"]))
+                                                                for _, r in rows.iterrows()})]
     _write_text_atomic(run_dir / FREQ_SUMMARY_JSON, json.dumps(summary, indent=2))
     return summary
 
@@ -624,6 +636,10 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     events_path = run_dir / FREQ_EVENTS_CSV
     if not events_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
+    not_judged = (json.loads((run_dir / FREQ_SUMMARY_JSON).read_text()).get("not_judged")
+                  if (run_dir / FREQ_SUMMARY_JSON).is_file() else None)
+    if not_judged:
+        raise ContractError("settings cannot be recommended while a limit has two values: " + "; ".join(not_judged))
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
     hourly, _ = campus_tables(run_dir)

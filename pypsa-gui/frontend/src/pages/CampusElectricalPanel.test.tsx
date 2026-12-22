@@ -537,6 +537,27 @@ describe('CampusElectricalPanel', () => {
     expect(await screen.findByText(/changed since this run/i)).toBeTruthy()
   })
 
+  it('names what the island settings and the campus file hold differently, and why a run is out of date', async () => {
+    const why = 'The island settings have changed since this run. Run the study again before using these numbers.'
+    api.state.mockResolvedValue({ ...sized(), stale: true, island_out_of_date: why, island_notes: [
+      { unit: 'bess', field: 'droop_pct', settings: 5, campus: 4 },
+      { unit: 'requirements', field: 'frequency_limits.transition.rocof_hz_per_s', settings: 0.5, campus: 1 },
+      { unit: 'requirements', field: 'pickup_blocks', settings: [2, 2], campus: null },
+      { unit: 'g', field: null, settings: null, campus: null },
+      { unit: null, reason: 'The campus file did not take the last change.' },
+    ] })
+    renderPanel()
+    const box = await screen.findByTestId('campus-island-notes')
+    expect([...box.querySelectorAll('li')].map(li => li.textContent)).toEqual([
+      'BESS, frequency droop (%): 5 in the island settings, 4 in the campus file.',
+      'Island requirements, transition: rate of change (Hz/s): 0.5 in the island settings, 1 in the campus file.',
+      'Island requirements, pickup blocks: 2 / 2 in the island settings, nothing in the campus file.',
+      'G: the campus file keeps its own control block, which was edited by hand.',
+      'The campus file did not take the last change.',
+    ])
+    expect(screen.getByTestId('campus-results-stale').textContent).toBe(why)
+  })
+
   it('says the grid code changed since the run in the results banner, once', async () => {
     api.state.mockResolvedValue({ ...sized(), grid_code_changed: true })
     renderPanel()

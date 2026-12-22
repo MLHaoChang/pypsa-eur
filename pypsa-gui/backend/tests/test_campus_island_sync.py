@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 
+import pandas as pd
 import pypsa
 import pytest
 import yaml
@@ -243,3 +244,130 @@ def test_a_follow_up_of_the_rating_is_no_hand_edit():
         "fw_ramp_mw_per_s",
         "fw_p_limit_mw",
     ]
+
+
+# ── a run ─────────────────────────────────────────────────────────────────
+
+
+def _run(project):
+    ce.run(project, {"k": 1, "invest": False})
+    return ce.campus_dir(project) / "run"
+
+
+def _report(project) -> dict:
+    from services.campus_island_report import island_report
+
+    return {t["id"]: t for t in island_report(project)["tables"]}
+
+
+ROCOF = "frequency_limits.transition.rocof_hz_per_s"
+TWO_ROCOFS = (
+    "not judged: two values for the transition RoCoF limit, 0.5 Hz/s in the island settings "
+    "and 1 Hz/s in the campus file"
+)
+
+
+def test_a_run_with_a_hand_edited_limit_does_not_judge_it_and_names_both_values(
+    project,
+):
+    from gridspine.static import frequency as F
+
+    def by_hand(campus):
+        campus["island"]["frequency_limits"]["transition"]["rocof_hz_per_s"] = _a(1.0)
+
+    _hand_edit(project, by_hand)
+    cfg = _settings()
+    cfg["requirements"]["frequency_limits"]["transition"]["rocof_hz_per_s"] = _a(0.5)
+    ce.save_island(project, cfg)
+    _hand_unit(project, "i_max_pu", 1.5)
+    run = _run(project)
+
+    summary = json.loads((run / ce.cs.FREQ_SUMMARY_JSON).read_text())
+    assert summary["not_judged"] == [TWO_ROCOFS]
+    events = pd.read_csv(run / ce.cs.FREQ_EVENTS_CSV)
+    assert len(events) and not events["ok"].map(F.passed).any()
+    tables = _report(project)
+    table = tables["differences"]
+    assert table["model"] == sync.WHO_USES_WHICH
+    held = {(u, f): (a, b) for u, f, a, b in table["rows"]}
+    assert held.pop(("Island requirements", ROCOF)) == (0.5, 1.0)
+    ((unit, field), (settings, campus)) = held.popitem()
+    assert (unit, field, campus) == ("bess", "i_max_pu", 1.5) and settings != 1.5
+    assert held == {}
+    assert ["not_judged", TWO_ROCOFS] in tables["freq_summary"]["rows"]
+
+
+def test_a_run_reads_out_of_date_after_an_edit_and_current_after_its_undo(project):
+    """Also where the campus file keeps its own value, so the file itself does not change."""
+    _hand_unit(project, "droop_pct", 7.0, name="g")
+    before = (ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes()
+    run = _run(project)
+    assert (
+        json.loads((run / "island_config.json").read_text())
+        == ce.get_island(project)["config"]
+    )
+    state = ce.get_state(project)
+    assert (state["stale"], state["island_out_of_date"]) == (False, None)
+    ce.patch_island(project, {"units": {"g": {"droop_pct": 5.0}}})
+    state = ce.get_state(project)
+    assert (state["stale"], state["island_out_of_date"]) == (True, sync.CHANGED)
+    assert (ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes() == before
+    ce.patch_island(project, {"units": {"g": {"droop_pct": 4.0}}})
+    state = ce.get_state(project)
+    assert (state["stale"], state["island_out_of_date"]) == (False, None)
+    # A run from before the copy was kept.
+    (run / "island_config.json").unlink()
+    state = ce.get_state(project)
+    assert (state["stale"], state["island_out_of_date"]) == (True, sync.NOT_RECORDED)
+
+
+def test_an_applied_recommendation_leaves_nothing_behind_for_the_next_edit(project):
+    """The tuning and the control strategy write both files themselves: the next edit is not a clash."""
+    from services.campus_island_tuning import write_island_files
+
+    sidecar, study = ce._island_paths(project)
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    config = json.loads(sidecar.read_text())
+    spec = yaml.safe_load(path.read_text())
+    config["units"]["bess"]["droop_pct"] = _a(3.0)
+    for unit in spec["campus"]["units"].values():
+        if unit.get("pypsa_name") == "bess":
+            unit["island"]["droop_pct"] = _a(3.0)
+    write_island_files(
+        sidecar,
+        path,
+        study,
+        sidecar.read_text(),
+        json.dumps(config),
+        yaml.safe_dump(spec, sort_keys=False),
+    )
+    ce.patch_island(project, {"units": {"bess": {"droop_pct": 6.0}}})
+    assert _unit(project)["island"]["droop_pct"]["value"] == 6.0
+    assert _notes(project) == []
+
+
+def test_the_edit_card_names_the_campus_file_and_the_run(project):
+    from harness import edit_card
+
+    def notes(change):
+        cfg = _settings(**change)
+        card = edit_card.preview(
+            "campus_set_island_config", {"project_id": project.name, "config": cfg}
+        )
+        return [r["note"] for r in card["rows"] if r["role"] == "note"]
+
+    before = (ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes()
+    change = {"bess": {"droop_pct": _a(6.0)}}
+    follows = "The campus file takes the same change."
+    outdated = "The results of the last campus run become out of date."
+    assert notes(change) == [follows]
+    # A preview writes nothing.
+    assert (ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes() == before
+    assert _notes(project) == []
+    run = ce.campus_dir(project) / "run"
+    run.mkdir(exist_ok=True)
+    (run / ce.cs.COMPLIANCE_CSV).write_text("check\n")
+    assert notes(change) == [follows, outdated]
+    (run / ce.cs.COMPLIANCE_CSV).unlink()
+    _hand_unit(project, "droop_pct", 7.0)
+    assert notes(change) == []
