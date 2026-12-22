@@ -38,9 +38,10 @@
 #                                  limit passed; a PR line already printed stays)
 # A head with no check run yet, or without the "Changes" or "GUI frontend" check run
 # (the main Test workflow has not created them yet), is not ready. Nor is one whose
-# backend suite is not accounted for: either "GUI backend", every "GUI backend shard
-# i/N" and the QA job ran, or the check is called "GUI backend (not run: no file in
-# its filter changed)" (ci_required.py).
+# backend tests are not accounted for (ci_required.py): on a batch PR "GUI backend",
+# every "GUI backend shard i/N" and the QA job, on any other PR "GUI backend (affected
+# tests only)". READY means CI is done, not that the PR can be merged: premerge.sh says
+# that, and only of a batch PR.
 #
 # Environment: PREMERGE_REMOTE (default origin), PREMERGE_REPO (default
 # MLHaoChang/pypsa-eur), CIWAIT_INTERVAL (seconds, default 240).

@@ -39,9 +39,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ci_required import backend_missing  # noqa: E402
 
-REPO = os.environ.get("PREMERGE_REPO", "MLHaoChang/pypsa-eur")
+REPO = os.environ.get("PREMERGE_REPO", "{{REPO}}")
 REMOTE = os.environ.get("PREMERGE_REMOTE", "origin")
-BASE = os.environ.get("PREMERGE_BASE", "master")
+BASE = os.environ.get("PREMERGE_BASE", "{{BASE_BRANCH}}")
 BATCH_PREFIX = "claude/batch-"
 WORKFLOW = ".github/workflows/test.yaml"
 JOURNEYS = ("GUI owner journeys (browser)", "GUI template journeys (browser)")
@@ -50,7 +50,10 @@ WAIVER = re.compile(r"#(\d+)\s+((?:GK|UX):.*\S)")
 
 def gh(path):
     out = subprocess.run(
-        ["gh", "api", f"repos/{REPO}/{path}"], check=True, capture_output=True, text=True
+        ["gh", "api", f"repos/{REPO}/{path}"],
+        check=True,
+        capture_output=True,
+        text=True,
     )
     return json.loads(out.stdout)
 
@@ -117,14 +120,23 @@ def read_history(head, master):
     for line in lines:
         commit, *parents = line.split()
         if len(parents) != 2:
-            problems.append(f"{commit[:10]} is a direct commit, not a merge of a member")
+            problems.append(
+                f"{commit[:10]} is a direct commit, not a merge of a member"
+            )
             continue
         clean = git("merge-tree", "--write-tree", *parents, check=False)
         tree = git("rev-parse", f"{commit}^{{tree}}").stdout.strip()
         if clean.returncode or clean.stdout.split("\n")[0] != tree:
-            problems.append(f"{commit[:10]} is not a clean merge: something was changed by hand")
+            problems.append(
+                f"{commit[:10]} is not a clean merge: something was changed by hand"
+            )
             continue
-        if git("merge-base", "--is-ancestor", parents[1], master, check=False).returncode == 0:
+        if (
+            git(
+                "merge-base", "--is-ancestor", parents[1], master, check=False
+            ).returncode
+            == 0
+        ):
             print(f"  {commit[:10]} merges {BASE}")
             continue
         pr, why = member_pr(parents[1])
@@ -144,7 +156,9 @@ def read_waivers(text, members):
     for entry in filter(None, (e.strip() for e in text.split(";"))):
         found = WAIVER.fullmatch(entry)
         if not found or int(found[1]) not in members:
-            problems.append(f"waiver {entry!r} does not name a member as '#<pr> GK: <reason>'")
+            problems.append(
+                f"waiver {entry!r} does not name a member as '#<pr> GK: <reason>'"
+            )
             continue
         out.setdefault(int(found[1]), []).append(found[2])
     return {n: "; ".join(entries) for n, entries in out.items()}, problems
@@ -152,7 +166,11 @@ def read_waivers(text, members):
 
 def reviewed(pr, waiver):
     """Whether premerge.sh finds the member's reviews complete on this exact head."""
-    env = {**os.environ, "PREMERGE_WAIVE": waiver, "PREMERGE_EXPECT_HEAD": pr["head"]["sha"]}
+    env = {
+        **os.environ,
+        "PREMERGE_WAIVE": waiver,
+        "PREMERGE_EXPECT_HEAD": pr["head"]["sha"],
+    }
     env.pop("PREMERGE_HEAD_REF", None)
     res = subprocess.run(
         ["bash", str(HERE / "premerge.sh"), "--verdicts", str(pr["number"])],
@@ -212,7 +230,9 @@ def check(number):
         print(f"\n== member #{n}")
         if not in_repo(pr):
             if str(n) not in allowed_forks:
-                problems.append(f"#{n} is from a fork (PREMERGE_ALLOW_FORK={n} accepts it)")
+                problems.append(
+                    f"#{n} is from a fork (PREMERGE_ALLOW_FORK={n} accepts it)"
+                )
             else:
                 print("  from a fork: accepted by PREMERGE_ALLOW_FORK")
         if not reviewed(pr, waivers.get(n, "")):

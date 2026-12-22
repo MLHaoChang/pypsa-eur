@@ -37,6 +37,7 @@ The coordinator skill holds the steps, under "Bootstrap" and "Taking on tasks".
 | `docs/agents/session-brief.md` | The first message the coordinator sends each new session |
 | `docs/agents/issue-tracker.md`, `triage-labels.md`, `domain.md` | Local markdown issues under `.scratch/`, triage roles, glossary layout |
 | `scripts/coord/premerge.sh` | The whole merge gate: conflicts, overlap, optional semantic tests, reviewer verdict comments, every check run, every workflow run on the head |
+| `scripts/coord/batch_check.py`, `gate_files.py` | Used by `premerge.sh` with `batches_only=1`: a batch PR (branch `claude/batch-*`) holds only clean merges of reviewed PRs and passed the full test run, and gate files need a GK and a SECURITY OK |
 | `scripts/coord/sessions.py` | One line per live session from a saved `list_sessions` result, with context used and a `ROTATE` flag past 200k |
 | `scripts/coord/mutants.py` | AST mutants on the lines a PR changed in one module, run against one targeted test; prints survivors. A project-specific pre-push script (lint, the fixed contract tests first, mapped tests under a wall-clock cap, a random-order rerun, a diff guard such as `scripts/coord/prepush.sh` here) is written per project, with an affected-tests runner like `scripts/coord/affected-tests.py` (parallel pytest processes in the background, one summary line per test file under `.scratch/<branch>/` for a successor to read) |
 | `scripts/coord/ciwait.sh` | Waits for CI on a PR that has no session; prints READY, FAIL, MACOS or TIMEOUT. `--board <board.json>` watches every `prs` row in one process and prints one line per PR head |
@@ -72,6 +73,7 @@ These stay in this folder and are not copied:
 - After it runs, set the project-specific parts:
   - `.claude/hooks/session-start.sh`: install the project's dependencies.
   - `scripts/coord/premerge.sh`: `docs_only_re`, `semantic_re` and `semantic_cmd`. Point `semantic_cmd` at the interpreter the hook builds. To waive code overlaps that tests cover, write a script that maps a file to its tests and set `overlap_tests_script` and `overlap_test_cmd` (the contract is in the script's comments; this repo's `scripts/coord/overlap_tests.py` is an example).
+  - To merge only batches that ran the full suite, set `batches_only=1` in `scripts/coord/premerge.sh`, make your CI run everything on `claude/batch-*` branches of the repository itself, and set your own check names, workflow and test setup files in `ci_required.py`, `batch_check.py` (`WORKFLOW`, `JOURNEYS`) and `gate_files.py`.
   - `.claude/skills/coordinator/SKILL.md`: the model table and the known environment failures.
   - `AGENTS.md`: "Project notes".
   - `.gitignore`: if it ignores `.claude/hooks/*`, add exceptions for `block-dangerous-git.sh`, `context-guard.sh` and their `test-*.sh` files, or the guardrail files are never committed.

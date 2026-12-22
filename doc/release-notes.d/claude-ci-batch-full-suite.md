@@ -1,0 +1,1 @@
+* CI: The full GUI backend suite and the browser journeys run on batch pull requests (branch `claude/batch-*`), on master and on the schedule. Every other pull request runs the backend tests its files affect, and a later merge no longer cancels a test run on master.

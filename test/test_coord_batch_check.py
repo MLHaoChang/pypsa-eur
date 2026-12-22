@@ -60,7 +60,7 @@ def git(cwd, *args):
 class Hub:
     """A repository with PRs, and GitHub's answers about them."""
 
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, scripts=ROOT / "scripts/coord"):
         self.remote, self.clone = tmp_path / "remote", tmp_path / "clone"
         self.bin = tmp_path / "bin"
         self.bin.mkdir()
@@ -72,7 +72,7 @@ class Hub:
         git(self.remote, "config", "user.email", "t@example.com")
         git(self.remote, "config", "user.name", "t")
         shutil.copytree(
-            ROOT / "scripts/coord",
+            scripts,
             self.remote / "scripts/coord",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
@@ -384,3 +384,72 @@ def test_it_runs_only_from_master_s_scripts(hub, where):
     with (hub.clone / "scripts/coord" / name).open("a") as fh:
         fh.write("\n")
     hub.blocked("run this from a clean checkout of current master")
+
+
+TEMPLATE = ROOT / "templates/agent-coordination/files/scripts/coord"
+
+
+def rendered(name):
+    """A template script with its placeholders filled in as for this repository."""
+    text = (TEMPLATE / name).read_text()
+    return text.replace("{{REPO}}", REPO).replace("{{BASE_BRANCH}}", "master")
+
+
+@pytest.fixture
+def template(tmp_path, monkeypatch):
+    """``template(batches_only)``: a Hub that runs the template's scripts."""
+    monkeypatch.setenv("PREMERGE_REVIEWER_LOGINS", "MLHaoChang")
+    monkeypatch.setenv("PREMERGE_GK_RE", "^gridspine/")
+    monkeypatch.setenv("PREMERGE_UX_RE", "^pypsa-gui/frontend/")
+
+    def make(batches_only):
+        scripts = tmp_path / "scripts"
+        shutil.copytree(
+            TEMPLATE, scripts, ignore=shutil.ignore_patterns("__pycache__")
+        )
+        for name in ("premerge.sh", "batch_check.py"):
+            (scripts / name).write_text(rendered(name))
+        if batches_only:
+            text = (scripts / "premerge.sh").read_text()
+            assert text.count("\nbatches_only=0\n") == 1
+            text = text.replace("\nbatches_only=0\n", "\nbatches_only=1\n")
+            (scripts / "premerge.sh").write_text(text)
+        return Hub(tmp_path, scripts)
+
+    return make
+
+
+def test_the_template_checks_a_batch_and_its_members(template):
+    hub = template(batches_only=True)
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    head = hub.batch(one)
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"RESULT: ok to merge {head}" in res.stdout
+    hub.comments(1)
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
+    assert hub.premerge(PREMERGE_WAIVE="#1 GK: owner said so").returncode == 0
+    two = hub.member(2, {"scripts/coord/whois.py": "x\n"}, ok=("GK",))
+    hub.batch(two)
+    hub.blocked("SECURITY required (e.g. scripts/coord/whois.py): no current")
+    hub.comments(2, f"GK OK @{two}: checked", f"SECURITY OK @{two}: checked")
+    assert hub.premerge().returncode == 0
+
+
+@pytest.mark.parametrize("batches_only", [True, False])
+def test_the_template_merges_single_prs_unless_told_otherwise(template, batches_only):
+    hub = template(batches_only)
+    sha = hub.member(1, {"gridspine/x.py": "x\n"})
+    hub.api[f"commits/{sha}/check-runs"] = {"check_runs": []}
+    hub.api[f"actions/runs?head_sha={sha}"] = {"workflow_runs": []}
+    hub.test_run(sha, 90, branch="claude/pr-1")
+    res = hub.premerge(1)
+    want = f"ready for batch {sha} (not mergeable alone)"
+    want = want if batches_only else f"ok to merge {sha}"
+    assert res.returncode == (3 if batches_only else 0), res.stdout + res.stderr
+    assert f"RESULT: {want}" in res.stdout
+
+
+@pytest.mark.parametrize("name", ["batch_check.py", "gate_files.py", "verdicts.py"])
+def test_the_template_copies_are_the_same_scripts(name):
+    assert rendered(name) == (ROOT / "scripts/coord" / name).read_text()
