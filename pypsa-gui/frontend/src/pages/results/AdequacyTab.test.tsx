@@ -12,12 +12,13 @@
 // the adequacy report (or on a solve existing) — the no-data tests below go
 // red while the data tests stay green, which is the exact regression.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 import AdequacyTab from './AdequacyTab'
+import { studyVerdictLine } from './studyVerdict'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -33,7 +34,7 @@ vi.mock('../../api/simulation', async (importOriginal) => {
       getMarginLoop: vi.fn(), startMarginLoop: vi.fn(),
       abortMarginLoop: vi.fn(),
       getEhStudy: vi.fn(), startEhStudy: vi.fn(), abortEhStudy: vi.fn(),
-      getEhReferenceDesign: vi.fn(),
+      getEhReferenceDesign: vi.fn(), getEhReview: vi.fn(),
       getEhRedundancy: vi.fn(), getEhLevers: vi.fn(),
       getEhDtc: vi.fn(), getEhDtcPlanning: vi.fn(),
     },
@@ -228,5 +229,89 @@ describe('AdequacyTab — Reports button (WP7b)', () => {
     expect(useUIStore.getState().reportGenerateRequest).toBe(true)
     useUIStore.getState().clearReportGenerateRequest()
     expect(useUIStore.getState().reportGenerateRequest).toBe(false)
+  })
+})
+
+// Microgrid walkthrough 17: the study's verdict leads the page, in the Summary's words (studyVerdictLine,
+// which SummaryTab.test.tsx pins on the Reliability row).
+describe('the study verdict row', () => {
+  const STUDY = { status: 'done', archetype: 'off_grid', edited_since_study: false, report: {
+    sections: { certification: { payload: {
+      verdict: 'fail', lole_h_per_year: 87.6, horizon_years: 18, lole_ci: [1121.4, 1947.6], target_lole_h: 3,
+    } } },
+  } }
+  const REVIEW = { status: 'ok', stale: false, findings: [], summary: { verdict: 'fail', mc_lole_h_per_year: 87.6, target_lole_h: 3 } }
+  const show = (study: object | null = STUDY, review: object | Promise<unknown> = REVIEW) => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study as never)
+    vi.mocked(resultsApi.getEhReview).mockReset().mockImplementation(() => Promise.resolve(review) as never)
+    vi.mocked(resultsApi.getCopt).mockResolvedValue(COPT as never)
+    renderTab()
+  }
+
+  it('shows the shared line, the yearly range and a next step above everything else', async () => {
+    show()
+    const line = await screen.findByText('Not certified: expected shortfall 87.6 h/yr, goal 3 h/yr, from the study')
+    expect(line.textContent).toBe(studyVerdictLine({ review: REVIEW as never, study: STUDY as never, reading: false, failed: false })?.text)
+    expect(line.className).toContain('text-danger')
+    const detail = screen.getByTestId('adequacy-study-verdict-detail').textContent
+    expect(detail).toContain('Likely range 62.3–108.2 h/yr.')
+    expect(detail).toContain('Next: tighten the energy target in the reliability goal')
+    const chips = await screen.findByTestId('copt-chips')
+    expect(line.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(chips.textContent).toContain('screening, thermal units only, without storage or network')
+    expect(chips.textContent).toContain("This is not the study's verdict.")
+  })
+
+  it.each([['pass', 'Certified', 'text-accent'], ['inconclusive', 'Not decided', 'text-warn']])(
+    'a %s verdict gets the row too', async (verdict, word, tone) => {
+      show(STUDY, { ...REVIEW, summary: { ...REVIEW.summary, verdict } })
+      expect((await screen.findByText(new RegExp(`^${word}: expected shortfall`))).className).toContain(tone)
+    })
+
+  it.each([
+    ['an edited network', { ...STUDY, edited_since_study: true }, { ...REVIEW, stale: true }, 'from the study (out of date)'],
+    ['a later dispatch solve', STUDY, { ...REVIEW, stale: true }, 'from the earlier solve'],
+  ])('%s is marked as on the Summary', async (_, study, review, words) => {
+    show(study, review)
+    await waitFor(() => expect(screen.getByTestId('adequacy-study-verdict-line').textContent?.endsWith(words)).toBe(true))
+  })
+
+  it('says so while the verdict is read, and when its read failed', async () => {
+    show(STUDY, new Promise(() => {}))
+    expect(await screen.findByText("Reading the study's verdict…")).toBeTruthy()
+    cleanup()
+    const boom = Promise.reject(new Error('boom')); boom.catch(() => {})
+    show(STUDY, boom)
+    expect(await screen.findByText("The study's verdict could not be read")).toBeTruthy()
+  })
+
+  it.each([['without a study', null, REVIEW],
+    ['with a study that gave no verdict', STUDY, { ...REVIEW, summary: { ...REVIEW.summary, verdict: null } }]])(
+    '%s there is no row and the page reads as before', async (_, study, review) => {
+      show(study, review)
+      const chips = await screen.findByTestId('copt-chips')
+      await waitFor(() => expect(screen.queryByTestId('adequacy-study-verdict')).toBeNull())
+      expect(chips.textContent).not.toContain('not the study')
+      expect(screen.getByTestId('adequacy-no-target').textContent).toContain('No reliability target was applied to the last solve')
+    })
+
+  it('does not say that no target was set under a verdict with a goal', async () => {
+    show()
+    await waitFor(() => expect(screen.getByTestId('adequacy-no-target').textContent)
+      .toContain('The last solve itself had no unserved-energy target, so there is no achieved-vs-target readout for it.'))
+    expect(screen.getByTestId('adequacy-no-target-goal')).toBeTruthy()
+  })
+
+  it('the link opens the study panel and focuses it, and the panel can be closed and opened again', async () => {
+    show()
+    const link = await screen.findByTestId('adequacy-study-verdict-open')
+    const toggle = screen.getByTestId('eh-reference-design-toggle')
+    for (let i = 0; i < 2; i++) {
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      await userEvent.click(link)
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      expect(document.activeElement).toBe(toggle)
+      await userEvent.click(toggle)
+    }
   })
 })

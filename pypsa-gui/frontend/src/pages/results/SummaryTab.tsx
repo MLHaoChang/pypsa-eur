@@ -55,9 +55,8 @@ import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { useProjectRun } from '../../hooks/useProjectRun'
 import { RUN_NAME } from '../../utils/runStatus'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
-import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
-import { verdictWord } from '../hubDesign/verdictWords'
-import { figureName } from '../../utils/figureWords'
+import { studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
+import { studyShortfall, studyVerdictLine } from './studyVerdict'
 import { headline as studyHeadline } from '../hubDesign/headline'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
@@ -249,26 +248,18 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const target = (adequacy ?? null) as AdequacyReportPayload | null
   // DC-02 (owner): a dispatch solve clears the adequacy payload but not the study; its figure stays, labelled.
   const earlierSolve = studyFromEarlierSolve(review, study)
-  const studyLole = review?.status === 'ok' ? review.summary?.mc_lole_h_per_year ?? null : null
-  const studyFigure = studyLole == null ? null
-    : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
-  const studyOrigin = earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
-    + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : '')
   // A study that certified (or refused to) leads the reliability row: the solve's unserved energy never hides it.
-  const studyVerdict = review?.status === 'ok' ? review.summary?.verdict : null
-  const studyGoal = review?.status === 'ok' ? review.summary?.target_lole_h : null
+  const shortfall = studyShortfall(review, study)
+  const verdictLine = studyVerdictLine({ review, study, reading: reviewReading, failed: reviewFailed })
   const solveReliability = target
     ? `${fmtEnergy(target.target.system.achieved_ens_mwh)} unserved of ${fmtEnergy(target.target.system.cap_mwh)} allowed`
     : rm ? `Reserve margin ${rm.text}` : null
   // The solve is named only once the read says which one answered: with no dispatch solve it is the study's.
   const solveName = decompositionRead?.served_from === 'study' ? "In the study's solve: "
     : decompositionRead?.served_from === 'live' ? 'In the dispatch solve: ' : ''
-  const reliabilityLine = studyFigure != null
-    && (studyVerdict === 'pass' || studyVerdict === 'fail' || studyVerdict === 'inconclusive')
-    ? [`${verdictWord(studyVerdict)}: ${studyFigure.charAt(0).toLowerCase()}${studyFigure.slice(1)}`
-        + `${studyGoal != null ? `, goal ${studyGoal} h/yr` : ''}, ${studyOrigin}`,
-      solveReliability && `${solveName}${solveReliability}`].filter(Boolean).join(' · ')
-    : solveReliability ?? (studyFigure == null ? null : `${studyFigure}, ${studyOrigin}`)
+  const reliabilityLine = verdictLine
+    ? [verdictLine.text, solveReliability && `${solveName}${solveReliability}`].filter(Boolean).join(' · ')
+    : solveReliability ?? (shortfall && `${shortfall.figure}, ${shortfall.origin}`)
 
   // A part that could not be read keeps the cards, which say so: never "No results yet" (GK B S1).
   if (!c && !e && !caps.length && !SUMMARY_GATES.some(unreadable)) {
@@ -363,11 +354,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               : [totalCostWords(c.total).value, totalCostBasis(multiPeriod && c.period == null), totalCostWords(c.total).note].filter(Boolean).join(' '),
               ll?.total_mwh != null && ll.total_mwh > 0 && !inStrip('unserved_energy') ? `${fmtEnergy(ll.total_mwh)} unserved` : null,
             ].filter(Boolean).join(' · '),
-          // A study whose verdict is not in hand is said so: the solve's line alone reads as a pass.
-          reliability: studyHasResults(study) && (reviewReading || reviewFailed)
-            ? [reviewFailed ? 'The study\'s verdict could not be read' : 'Reading the study\'s verdict…',
-              solveReliability && `${solveName}${solveReliability}`].filter(Boolean).join(' · ')
-            : reliabilityLine,
+          reliability: reliabilityLine,
           // The scorecard's own count (its one home is Readiness › Grid readiness).
           grid: readiness && readiness.rows.length > 0 ? readiness.count.text.headline
             : null,

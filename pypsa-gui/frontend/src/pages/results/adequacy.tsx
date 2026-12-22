@@ -335,9 +335,11 @@ export function basisSuffix(
   return hours && hours > 0 ? `h / ${hours} h horizon` : 'h / horizon'
 }
 
-export function CoptChips({ copt, proxyEnsMwh }: {
+export function CoptChips({ copt, proxyEnsMwh, besideVerdict = false }: {
   copt: CoptPayload | null
   proxyEnsMwh: number | null
+  /** A study's verdict is shown on the same page: say this is not it. */
+  besideVerdict?: boolean
 }) {
   if (!copt) return null
   const tip =
@@ -353,8 +355,13 @@ export function CoptChips({ copt, proxyEnsMwh }: {
         COPT screening
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted" title={tip}>
-        screening, thermal only
+        screening, thermal units only, without storage or network
       </span>
+      {besideVerdict && (
+        <span className="text-[10px] text-muted" data-testid="copt-not-verdict">
+          This is not the study's verdict.
+        </span>
+      )}
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
         LOLE {copt.metrics.lole_hours.toFixed(1)} {basisSuffix(copt.metrics)}
       </span>

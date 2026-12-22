@@ -20,7 +20,7 @@ const g = (v: number): string => String(Number(v.toPrecision(6)))
 /** The per-year interval: the report's certification block converts the
  *  horizon interval exactly as the Expert panel does; without a report the
  *  finding's evidence is converted by its own horizon. */
-function interval(review: OkReview, report: EhReferenceDesignReport | null): [number, number] | null {
+export function interval(review: OkReview, report: EhReferenceDesignReport | null): [number, number] | null {
   const ci = report ? certificationHeadline(report)?.ci ?? null : null
   if (ci) return ci
   for (const f of review.findings ?? []) {

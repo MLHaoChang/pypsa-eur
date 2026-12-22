@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
 import { FileText } from 'lucide-react'
@@ -16,7 +17,11 @@ import { ReserveMarginPanel } from './ReserveMarginPanel'
 import { McPanel } from './McPanel'
 import { LoopPanel } from './LoopPanel'
 import { MarginLoopPanel } from './MarginLoopPanel'
-import { EhReferenceDesignPanel } from './EhReferenceDesignPanel'
+import { certificationHeadline, EhReferenceDesignPanel, verdictTone } from './EhReferenceDesignPanel'
+import { studyVerdictLine } from './studyVerdict'
+import { interval } from '../hubDesign/headline'
+import { studyHasResults } from '../hubDesign/flow'
+import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
 // ── Results → Adequacy ──────────────────────────────────────────────────────
 //
@@ -48,6 +53,10 @@ import { EhReferenceDesignPanel } from './EhReferenceDesignPanel'
 // on, and reading a Monte-Carlo LOLE without knowing a margin forced 200 MW
 // of peaker into the fleet is reading half the answer.
 
+/** The failed verdict's next step, naming where each part of it is done. */
+const FAIL_NEXT = 'Next: tighten the energy target in the reliability goal and run the study again, '
+  + 'or open the study and press Ask the assistant to review.'
+
 export default function AdequacyTab() {
   const currentProject = useUIStore(s => s.currentProject)
   const setSlidePanel = useUIStore(s => s.setSlidePanel)
@@ -67,6 +76,17 @@ export default function AdequacyTab() {
     queryFn: () => resultsApi.getCopt(),
   })
   const report = (adequacy ?? null) as AdequacyReportPayload | null
+  // The reference design study's verdict leads the page (microgrid walkthrough 17): the screening's
+  // figure below answers another question, and alone it reads as a pass.
+  const { study, running } = useHubStudy()
+  const { review, reading, failed } = useHubReview(studyHasResults(study))
+  const studyReport = useHubReport(study, running)
+  const verdict = studyVerdictLine({ review, study, reading, failed })
+  const range = verdict?.state === 'verdict' && review?.status === 'ok' ? interval(review, studyReport) : null
+  const next = verdict?.state !== 'verdict' ? null
+    : verdict.verdict === 'fail' ? FAIL_NEXT
+      : studyReport ? certificationHeadline(studyReport)?.next ?? null : null
+  const [showStudy, setShowStudy] = useState(0)
 
   return (
     <div data-testid="results-view-adequacy" className="flex flex-col h-full overflow-auto p-4 gap-4">
@@ -97,6 +117,25 @@ export default function AdequacyTab() {
         </p>
       </header>
 
+      {verdict && (
+        <div data-testid="adequacy-study-verdict" className="flex flex-col gap-0.5">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <p data-testid="adequacy-study-verdict-line"
+              className={`text-[13px] font-semibold ${verdict.state === 'verdict' ? verdictTone(verdict.verdict) : 'text-muted'}`}>
+              {verdict.text}
+            </p>
+            <button type="button" data-testid="adequacy-study-verdict-open"
+              className="text-[11px] font-medium text-link underline underline-offset-2"
+              onClick={() => setShowStudy(n => n + 1)}>Reference design study ›</button>
+          </div>
+          {(range || next) && (
+            <p className="text-[11px] text-muted" data-testid="adequacy-study-verdict-detail">
+              {[range && `Likely range ${range[0].toFixed(1)}–${range[1].toFixed(1)} h/yr.`, next].filter(Boolean).join(' ')}
+            </p>
+          )}
+        </div>
+      )}
+
       <AssumptionsTable testId="adequacy-assumptions-table" />
 
       {report ? (
@@ -105,8 +144,10 @@ export default function AdequacyTab() {
         // Not an empty tab and not a stub: "no target" is an ANSWER, and the
         // next action differs by why. Everything below still runs.
         <p className="text-[11px] text-muted" data-testid="adequacy-no-target">
-          No reliability target was applied to the last solve, so there is no
-          achieved-vs-target readout yet. Set the ENS target in the{' '}
+          {verdict
+            ? 'The last solve itself had no unserved-energy target, so there is no achieved-vs-target readout for it.'
+            : 'No reliability target was applied to the last solve, so there is no achieved-vs-target readout yet.'}
+          {' '}Set the ENS target in the{' '}
           <button type="button" data-testid="adequacy-no-target-goal"
             className="font-medium text-link underline underline-offset-2"
             onClick={openReliabilityGoal}>reliability goal ›</button>{' '}
@@ -121,6 +162,7 @@ export default function AdequacyTab() {
       <CoptChips
         copt={(copt ?? null) as CoptPayload | null}
         proxyEnsMwh={report?.metrics?.ens_mwh ?? null}
+        besideVerdict={verdict != null}
       />
 
       <ReserveMarginPanel />
@@ -137,7 +179,7 @@ export default function AdequacyTab() {
       <MarginLoopPanel />
       {/* Energy Hub packaging study (P5 leftover): mounts last — consumes the
           standards and studies above into one ReferenceDesignReport. */}
-      <EhReferenceDesignPanel />
+      <EhReferenceDesignPanel showRequest={showStudy} />
     </div>
   )
 }

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Results > Reliability > Adequacy leads with the reference design study's verdict, its likely range and the next step, in the same words as the Summary. The screening's figure now says that it covers the thermal units only and is not the study's verdict.
