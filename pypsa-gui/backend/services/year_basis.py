@@ -19,35 +19,35 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from services.adequacy.activity import period_blocks
 from services.adequacy.mc import step_clock
-from services.commercial.lp_bindings import EXPORT_PRICE_ATTR, IMPORT_PRICE_ATTR
+from services.attribute_catalog import input_attributes
+from services.commercial.lp_bindings import EXPORT_PRICE_ATTR, IMPORT_PRICE_ATTR, PPA_PRICE_ATTR
+from services.integrated_design.contracts import HOURS_A_YEAR, TimeBasis
 
-HOURS_A_YEAR = 8760
 WEEK_H = 168
 
-WEATHER, PRICE, LOAD, LIMIT = "weather", "price", "load", "limit"
+WEATHER, PRICE, LOAD = "weather", "price", "load"
 
 #: How many of a year's 52 weeks must differ, by kind of series.
 DIFFERENT_WEEKS = {WEATHER: 50, PRICE: 50, LOAD: 12}
 
 CONSTANT, SCHEDULE, REPEATED, ONE_SHAPE, VARIES = (
-    "constant", "schedule", "repeated", "one weekly shape", "varies")
+    "constant", "schedule", "repeated", "one shape", "varies")
+_FROM_BEST = (CONSTANT, SCHEDULE, VARIES, ONE_SHAPE, REPEATED)
 
-#: Two weeks are equal when no hour differs by more than this share of the series' peak.
+#: Two hours are equal when they differ by at most this share of the series' peak.
 SAME = 1e-3
-#: Two weekly shapes are equal within this share of the week's mean (for a note only).
+#: Two weekly shapes are equal within this share of the week's mean.
 SAME_SHAPE = 0.02
-#: A copy of any length: this share of the hours that carry information is repeated exactly.
-COPIED = 0.99
-_EXACT = 1e-9
+#: A run of hours in copies: this share of the hours that carry information comes back. A changed week hides nothing.
+COPIED = 0.9
+#: A rate, a limit or a planned outage moves between a few levels and holds each; weather and a market do not.
+LEVELS, HELD_H = 12, 4
 
-_PRICES = {"marginal_cost", "marginal_cost_quadratic", "spill_cost", "marginal_cost_storage",
-           "stand_by_cost", IMPORT_PRICE_ATTR, EXPORT_PRICE_ATTR}
-#: A limit on a cable or an energy store is set by a contract or an operator; one on a line or a transformer follows
-#: the weather (dynamic rating), and so does what a generator can give.
-_LIMITED = {"Link", "Store", "StorageUnit"}
+_CUSTOM_PRICES = (IMPORT_PRICE_ATTR, EXPORT_PRICE_ATTR, PPA_PRICE_ATTR)
 
 
 @dataclass(frozen=True)
@@ -80,12 +80,13 @@ class YearBasis:
 
     @property
     def schedules(self) -> tuple[str, ...]:
-        """What repeats by contract: a delivery every so many hours, or the hourly limit of a cable or a store on a year.
-        On a part of the year only a delivery counts, since a limit there may have a season."""
+        """What repeats by contract or plan: deliveries, and on a year also rates, limits and planned outages. On a part
+        of the year only a delivery counts, since the others may have a season."""
         return self._with(SCHEDULE)
 
     @property
     def one_shape(self) -> tuple[str, ...]:
+        """Loads with one weekly shape whose level changes: enough for the word, with a note."""
         return self._with(ONE_SHAPE)
 
     @property
@@ -96,29 +97,40 @@ class YearBasis:
     @property
     def reason(self) -> str:
         if self.same_all_year:
-            named = f", except the fixed schedules: {'; '.join(self.schedules)}" if self.schedules else ""
-            return f"No input changes over the year{named}."
+            return "No input changes over the year" + (", except by fixed schedules." if self.schedules else ".")
         if self.repeated:
-            return (f"These series repeat the same weeks: {'; '.join(self.repeated)}. "
-                    "Load a full year for each of them.")
+            named = "; ".join(f"{s.name} ({s.different_weeks} different weeks)" for s in self.series
+                              if s.finding == REPEATED)
+            return f"These series do not hold a full year, but shorter runs in copies: {named}. " \
+                   "Load a full year for each of them."
         if self.scaled_to_year:
             changing = [s.name for s in self.series if s.finding not in (CONSTANT, SCHEDULE)] + list(self.dated)
             return (f"The model covers {self.hours:,} hours and stands for the whole year, but these change over the "
                     f"year: {'; '.join(changing)}. Run the full year.")
         return f"The model covers {self.hours:,} hours."
 
-    def time_basis(self):
-        """The record an integrated result keeps."""
-        from services.integrated_design.contracts import TimeBasis
+    @property
+    def notes(self) -> tuple[str, ...]:
+        """What stands beside a result that may have the word."""
+        out = []
+        if self.schedules:
+            out.append(f"These follow a fixed schedule, which repeats: {'; '.join(self.schedules)}.")
+        if self.one_shape:
+            out.append(f"These loads have the same weekly shape all year; only their level changes: "
+                       f"{'; '.join(self.one_shape)}.")
+        return tuple(out)
 
+    def time_basis(self) -> TimeBasis:
+        """The record an integrated result keeps."""
         same = self.same_all_year
         return TimeBasis(hours=self.hours, scaled_to_year=self.scaled_to_year, repeated_series=self.repeated,
                          same_all_year=same, reason=self.reason if same else None)
 
 
-def read(n, *, commercial: Mapping[str, Any] | None = None, maintenance_windows: int = 0) -> YearBasis:
-    """What the hours of ``n`` stand for. ``commercial``: the solver configuration's commercial block, for a tariff with
-    seasons. ``maintenance_windows``: how many the project stores."""
+def read(n, *, commercial: Mapping[str, Any] | None, maintenance_windows: int) -> YearBasis:
+    """What the hours of ``n`` stand for. ``commercial``: the solver configuration's commercial block, or None for a
+    project without one; ``maintenance_windows``: how many the project stores. Both without a default: a caller that did
+    not look must not read as a project that has none."""
     blocks = period_blocks(n.snapshots)
     stores_w = n.snapshot_weightings["stores"].to_numpy(float)
     step_h, _ = step_clock(n.snapshots, stores_w, blocks)
@@ -136,11 +148,8 @@ def read(n, *, commercial: Mapping[str, Any] | None = None, maintenance_windows:
     series = []
     for name, kind, values, interval in _inputs(n):
         found = [_finding(values[at], kind, interval) for at in hours]
-        series.append(Series(name, kind, *max(found, key=lambda f: _WORSE.index(f[0]))))
-    return YearBasis(modelled, scaled, tuple(series), _dated(commercial, maintenance_windows))
-
-
-_WORSE = (CONSTANT, SCHEDULE, VARIES, ONE_SHAPE, REPEATED)
+        series.append(Series(name, kind, *max(found, key=lambda f: _FROM_BEST.index(f[0]))))
+    return YearBasis(modelled, scaled, tuple(series), _dated(n, commercial, maintenance_windows))
 
 
 def _inputs(n):
@@ -150,52 +159,56 @@ def _inputs(n):
         given = n.stores[n.stores["delivery_interval_h"].fillna(0) > 0]
         intervals = dict(zip(given["bus"], given["delivery_interval_h"].astype(float)))
     for c in n.components:
+        inputs = input_attributes(n, c.name).union(_CUSTOM_PRICES)
         for attr, frame in c.dynamic.items():
-            custom = attr in (IMPORT_PRICE_ATTR, EXPORT_PRICE_ATTR)
-            if frame.empty or not (custom or attr in c.defaults.index
-                                   and str(c.defaults.at[attr, "status"]).startswith("Input")):
+            if attr not in inputs:
                 continue
-            for asset in frame.columns:
-                if asset not in c.static.index:
-                    continue
-                bus = c.static.at[asset, "bus"] if "bus" in c.static else None
-                yield f"{c.name} {asset}, {attr}", _kind(c.name, attr), frame[asset].to_numpy(float), intervals.get(bus)
+            for asset in frame.columns.intersection(c.static.index):
+                values = frame[asset].to_numpy(float)
+                if np.isnan(values).all():
+                    continue  # not given
+                # What a store ships: the load on its bus, and the slack that stands for a missed shipment.
+                role = c.static["process_role"].get(asset) if "process_role" in c.static else None
+                ships = c.name == "Load" or role == "shortfall"
+                interval = intervals.get(c.static.at[asset, "bus"]) if ships else None
+                yield f"{c.name} {asset}, {attr}", _kind(attr), np.nan_to_num(values), interval
 
 
-def _kind(component: str, attr: str) -> str:
-    if attr in _PRICES:
+def _kind(attr: str) -> str:
+    if attr in _CUSTOM_PRICES or "cost" in attr:
         return PRICE
-    if attr.endswith("_set"):
-        return LOAD
-    if component in _LIMITED and attr.endswith("_pu"):
-        return LIMIT
-    return WEATHER
+    return LOAD if attr.endswith("_set") else WEATHER
 
 
 def _finding(x: np.ndarray, kind: str, interval: float | None) -> tuple[str, int | None]:
-    peak = float(np.nanmax(np.abs(x)))
+    peak = float(np.abs(x).max())
     if np.ptp(x) <= SAME * peak:
         return CONSTANT, None
-    # A part of the year holds the schedule only in whole deliveries.
-    whole = len(x) >= HOURS_A_YEAR or not interval or len(x) % interval == 0
-    if interval and whole and interval < len(x) and np.abs(x[int(interval):] - x[:-int(interval)]).max() <= _EXACT * peak:
+    year = len(x) >= HOURS_A_YEAR
+    if interval and _delivers(x, int(interval), peak) and (year or len(x) % interval == 0):
         return SCHEDULE, None
-    if len(x) < HOURS_A_YEAR:
+    if not year:
         return VARIES, None
-    if kind == LIMIT:
-        return (SCHEDULE if _copied(x, peak) else VARIES), None
+    if kind != LOAD and len(np.unique(x)) <= LEVELS and np.count_nonzero(np.diff(x)) <= len(x) / HELD_H:
+        return SCHEDULE, None
     weeks = x[: len(x) // WEEK_H * WEEK_H].reshape(-1, WEEK_H)
     weeks = weeks[np.abs(weeks).max(axis=1) > SAME * peak]  # a week at zero is no copy
     different = _count(weeks, SAME * peak)
     # A real year may hold a few equal weeks, and a season with weeks at zero has fewer to compare.
     if different < min(DIFFERENT_WEEKS[kind], max(len(weeks) - 2, 2)) or _copied(x, peak):
         return REPEATED, different
-    if kind == LOAD:
-        shapes = weeks / weeks.mean(axis=1, keepdims=True) if (weeks.mean(axis=1) > 0).all() else weeks
-        # The weekday of a fixed shape moves once where 29 February was left out: two shapes.
-        if _count(shapes, SAME_SHAPE) <= 2:
-            return ONE_SHAPE, different
+    means = weeks.mean(axis=1, keepdims=True)
+    # The weekday of a fixed shape moves once where 29 February was left out: two shapes.
+    if (means > 0).all() and _count(weeks / means, SAME_SHAPE) <= 2:
+        # A load may keep its shape; weather and a market do not, so one week was scaled over the year.
+        return (ONE_SHAPE if kind == LOAD else REPEATED), different
     return VARIES, different
+
+
+def _delivers(x: np.ndarray, interval: int, peak: float) -> bool:
+    """Whether ``x`` is at zero for at least half of the time and comes back every ``interval`` hours."""
+    return (interval < len(x) and np.count_nonzero(x) <= len(x) / 2
+            and np.abs(x[interval:] - x[:-interval]).max() <= SAME * peak)
 
 
 def _count(weeks: np.ndarray, tolerance: float) -> int:
@@ -207,28 +220,39 @@ def _count(weeks: np.ndarray, tolerance: float) -> int:
 
 
 def _copied(x: np.ndarray, peak: float) -> bool:
-    """Whether the series is a shorter run of hours in copies, of any length from a day to half the series. Only hours
-    that carry information count: not those at the series' most common value, such as the nights of solar power."""
+    """Whether the series is a run of hours in copies that is no whole number of weeks, so that counting weeks does not
+    find it. Only hours that carry information count: not those at the series' most common value, such as the nights of
+    solar power. A run shorter than a week shows at a multiple of its length."""
     values, counts = np.unique(x, return_counts=True)
     informs = x != values[counts.argmax()]
     probe = np.linspace(0, len(x) // 2 - 1, 200).astype(int)
-    for shift in range(24, len(x) // 2 + 1):
+    for shift in range(WEEK_H + 1, len(x) // 2 + 1):
+        if shift % WEEK_H == 0:
+            continue
         tell = informs[probe + shift] | informs[probe]
-        if np.count_nonzero(np.abs(x[probe + shift] - x[probe])[tell] <= _EXACT * peak) < 0.9 * np.count_nonzero(tell):
+        if np.count_nonzero(np.abs(x[probe + shift] - x[probe])[tell] <= SAME * peak) < 0.7 * np.count_nonzero(tell):
             continue  # far from a copy on 200 hours: no need to compare them all
         either = informs[shift:] | informs[:-shift]
-        total = np.count_nonzero(either)
-        if total and np.count_nonzero(np.abs(x[shift:] - x[:-shift])[either] <= _EXACT * peak) >= COPIED * total:
+        same = np.abs(x[shift:] - x[:-shift])[either] <= SAME * peak
+        if np.count_nonzero(same) >= COPIED * len(same):
             return True
     return False
 
 
-def _dated(commercial: Mapping[str, Any] | None, maintenance_windows: int) -> tuple[str, ...]:
+def _dated(n, commercial: Mapping[str, Any] | None, maintenance_windows: int) -> tuple[str, ...]:
     out = []
-    items = ((commercial or {}).get("import_tariff") or {}).get("items") or []
-    seasonal = sorted({str(i.get("id")) for i in items if any(p.get("months") for p in i.get("periods") or [])})
+    commercial = commercial or {}
+    items = (commercial.get("import_tariff") or {}).get("items") or []
+    seasonal = sorted({str(i.get("id")) for i in items if (i.get("ratchet") or {}).get("months")
+                       or any(p.get("months") for p in i.get("periods") or [])})
     if seasonal:
         out.append(f"tariff items with seasons ({', '.join(seasonal)})")
+    connection = commercial.get("connection") or {}
+    if connection.get("envelope"):
+        out.append("the hourly limit of the grid connection")
+    first = pd.DatetimeIndex(n.snapshots.get_level_values(-1))[0]
+    if connection.get("available_from") and pd.Timestamp(connection["available_from"]) > pd.Timestamp(first.year, 1, 1):
+        out.append("the start date of the grid connection")
     if maintenance_windows:
         out.append(f"maintenance windows ({maintenance_windows})")
     return tuple(out)

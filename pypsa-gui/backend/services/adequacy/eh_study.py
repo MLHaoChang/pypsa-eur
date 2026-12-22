@@ -417,9 +417,10 @@ def _max_mttr(frozen) -> float:
     return max(mttrs) if mttrs else 0.0
 
 
-def repair_note(inputs, max_mttr: float) -> str | None:
+def repair_note(inputs, max_mttr: float, stores: bool) -> str | None:
     """What a repair longer than the hours one period models does to the figures, or None. The refusal above it compares
-    with the weighted horizon, so a week that stands for a year passes it (issue 32: a note, not a refusal)."""
+    with the weighted horizon, so a week that stands for a year passes it (issue 32: a note, not a refusal).
+    ``stores``: whether the draws hold a battery or a tank, in the hub or in the grid area."""
     n = np.asarray(inputs.residual).size
     step = np.ones(n) if inputs.step_h is None else np.asarray(inputs.step_h, dtype=float)
     blocks = inputs.periods or (("ALL", 0, n),)
@@ -428,9 +429,9 @@ def repair_note(inputs, max_mttr: float) -> str | None:
         return None
     note = (f"The longest repair ({max_mttr:,.0f} h) is longer than the {modelled:,.0f} h modelled at a time. "
             "It is cut off at the end")
-    if inputs.storage:
-        return (note + ", and batteries and tanks start full again. The hours without supply can come out too low; "
-                       "a full year avoids this.")
+    if stores:
+        return (note + ", and batteries and tanks start full again. The hours without supply can come out too low"
+                + ("; a full year avoids this." if max_mttr <= 8760 else "."))
     return note + ". The yearly hours stay right on average."
 
 
@@ -638,6 +639,8 @@ def _stage_mc_certify(st: _Study) -> None:
             mc_mod.transition_probs(q, mttr, name=name)
         except ValueError as exc:
             return _not_established(str(exc), dict(disclosure))
+    stores = bool(inputs.storage) or any(
+        area.grid is not None and area.grid.storage for area in (getattr(zonal, "areas", None) or ()))
     horizon_years = float(inputs.nyears)
     if not horizon_years > 0:
         return _not_established(
@@ -762,7 +765,7 @@ def _stage_mc_certify(st: _Study) -> None:
                      else "sequential_mc"),
         **disclosure,
         # Only when there is one: a study without it keeps the keys it had.
-        **({"repair_note": repairs} if (repairs := repair_note(inputs, max_mttr)) else {}),
+        **({"repair_note": repairs} if (repairs := repair_note(inputs, max_mttr, stores)) else {}),
         "verdict": verdict,
         "met_on_mean": met,
         "confident": confident,

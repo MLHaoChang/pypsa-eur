@@ -41,12 +41,28 @@ def site(load=5.0, wind=None, price=None, hours=8760, periods=None, freq="h"):
 
 @pytest.mark.parametrize("value", [0.0, 5.0])
 def test_a_constant_given_by_the_hour_is_constant(value):
-    b = Y.read(site(np.full(168, value), np.full(168, 0.4), hours=168))
+    b = read(site(np.full(168, value), np.full(168, 0.4), hours=168))
     assert {s.finding for s in b.series} == {Y.CONSTANT} and b.same_all_year
 
 
+def read(n, commercial=None, maintenance_windows=0):
+    return Y.read(n, commercial=commercial, maintenance_windows=maintenance_windows)
+
+
+def test_a_caller_that_did_not_look_cannot_pass_for_a_project_with_nothing():
+    with pytest.raises(TypeError):
+        Y.read(site(hours=168))
+
+
+def test_every_component_with_series_is_read():
+    n = site()
+    for c in n.components:
+        if len(c.dynamic) and c.name != "SubNetwork":
+            assert Y.input_attributes(n, c.name), c.name
+
+
 def test_a_real_year_has_no_repeats():
-    b = Y.read(site(REAL_LOAD, WIND, 60 + 40 * RNG.random(8760)))
+    b = read(site(REAL_LOAD, WIND, 60 + 40 * RNG.random(8760)))
     assert (b.hours, b.scaled_to_year, b.repeated, b.same_all_year) == (8760, False, (), False)
     assert {s.kind for s in b.series} == {Y.LOAD, Y.PRICE, Y.WEATHER}
     assert b.reason == "The model covers 8,760 hours."
@@ -56,7 +72,7 @@ def test_a_real_year_has_no_repeats():
 
 @pytest.mark.parametrize("weeks", [1, 4, 13])
 def test_copied_weeks_of_wind_and_price_are_found(weeks):
-    b = Y.read(site(REAL_LOAD, copies(WIND, 168 * weeks), 60 + 40 * copies(RNG.random(8760), 168 * weeks)))
+    b = read(site(REAL_LOAD, copies(WIND, 168 * weeks), 60 + 40 * copies(RNG.random(8760), 168 * weeks)))
     assert set(b.repeated) == {"Generator grid, marginal_cost", "Generator wind, p_max_pu"}
     assert b.time_basis().repeated_series == b.repeated
     assert "Load a full year" in b.reason
@@ -64,47 +80,126 @@ def test_copied_weeks_of_wind_and_price_are_found(weeks):
 
 @pytest.mark.parametrize("weeks", [1, 4])
 def test_copied_weeks_of_a_load_are_found(weeks):
-    assert Y.read(site(copies(REAL_LOAD, 168 * weeks))).repeated == ("Load site, p_set",)
+    assert read(site(copies(REAL_LOAD, 168 * weeks))).repeated == ("Load site, p_set",)
 
 
 def test_one_changed_holiday_week_hides_no_copies():
     load, wind = copies(REAL_LOAD, 168), copies(WIND, 168)
     load[168 * 20:168 * 21] *= 0.5
     wind[168 * 20:168 * 21] *= 0.5
-    assert len(Y.read(site(load, wind)).repeated) == 2
+    assert len(read(site(load, wind)).repeated) == 2
+
+
+def test_one_changed_week_hides_no_copies_of_a_longer_run():
+    load, wind = copies(REAL_LOAD, 1030), copies(WIND, 1030)
+    load[168 * 20:168 * 21] *= 0.5
+    wind[168 * 20:168 * 21] *= 0.5
+    assert len(read(site(load, wind)).repeated) == 2
+
+
+def test_one_week_of_wind_scaled_over_the_year_is_a_copy():
+    assert read(site(REAL_LOAD, copies(WIND, 168) * COURSE)).repeated == ("Generator wind, p_max_pu",)
+
+
+@pytest.mark.parametrize("weeks", [13, 26])
+def test_a_load_may_come_back_after_a_quarter(weeks):
+    assert read(site(copies(REAL_LOAD, 168 * weeks))).repeated == ()
+    assert len(read(site(REAL_LOAD, copies(WIND, 168 * weeks))).repeated) == 1
+
+
+def test_a_series_that_is_not_given_is_skipped_and_a_gap_hides_no_copy():
+    n = site(REAL_LOAD, copies(WIND, 168))
+    n.generators_t.p_set = pd.DataFrame({"grid": np.nan, "wind": np.where(H % 168 < 5, np.nan, copies(WIND, 168))},
+                                        index=n.snapshots)
+    assert set(read(n).repeated) == {"Generator wind, p_max_pu", "Generator wind, p_set"}
+
+
+HOUR = H % 24
+RATES = np.where((HOUR >= 8) & (HOUR < 20), 90.0, 50.0)
+
+
+def test_rates_limits_and_planned_outages_are_schedules_on_a_year():
+    """Two levels held for hours: a contract or a plan, wherever it is entered. A day of sun in copies is none."""
+    n = site(REAL_LOAD, price=RATES)
+    n.add("Generator", "import", bus="b", p_nom=5, p_max_pu=RATES / 90)
+    n.add("Generator", "overhauled", bus="b", p_nom=5, p_max_pu=np.where((H > 3000) & (H < 3336), 0.0, 1.0))
+    b = read(n)
+    assert (b.repeated, len(b.schedules)) == ((), 3)
+    assert "Generator import, p_max_pu" in b.notes[0] and "fixed schedule" in b.notes[0]
+    day = np.clip(np.sin(2 * np.pi * (HOUR - 6) / 24), 0, None).round(6)
+    assert read(site(REAL_LOAD, day)).repeated == ("Generator wind, p_max_pu",)
+    assert read(site(RATES)).repeated == ("Load site, p_set",)
+
+
+def test_a_rate_by_the_hour_does_not_let_a_week_stand_for_the_year():
+    assert not read(site(price=RATES[:168], hours=168)).same_all_year
 
 
 @pytest.mark.parametrize("hours", [1030, 240])
 def test_a_copied_run_that_is_no_whole_number_of_weeks_is_found(hours):
     """1,030 h in copies: every week of the year differs from every other."""
-    b = Y.read(site(copies(REAL_LOAD, hours), copies(SUN, hours)))
+    b = read(site(copies(REAL_LOAD, hours), copies(SUN, hours)))
     assert len(b.repeated) == 2
 
 
+def different(weeks):
+    """A year with exactly this many different weeks, in no order that repeats."""
+    order = np.concatenate([np.arange(weeks), RNG.integers(0, weeks, 53 - weeks)])
+    return REAL_LOAD[:168 * weeks].reshape(weeks, 168)[order].ravel()[:8760]
+
+
+@pytest.mark.parametrize("load, wind, repeated", [
+    (12, 50, 0), (11, 50, 1), (12, 49, 1), (11, 49, 2)])
+def test_the_least_number_of_different_weeks(load, wind, repeated):
+    assert len(read(site(different(load), different(wind) / 10)).repeated) == repeated
+
+
+def test_a_small_noise_on_a_large_load_hides_no_copies():
+    assert read(site(100 * copies(REAL_LOAD, 168) + 0.1 * RNG.random(8760))).repeated == ("Load site, p_set",)
+
+
+def test_a_run_in_copies_with_one_hour_in_five_changed_is_no_copy():
+    x = copies(REAL_LOAD, 1030)
+    x[RNG.random(8760) < 0.2] *= 1.5
+    assert not Y._copied(x, x.max())
+
+
+def test_a_wholesale_price_on_an_import_link_is_read():
+    n = site(REAL_LOAD)
+    n.add("Bus", "c")
+    n.add("Link", "import", bus0="c", bus1="b", p_nom=5)
+    n.links_t[Y.IMPORT_PRICE_ATTR] = pd.DataFrame({"import": copies(WIND, 168 * 13)}, index=n.snapshots)
+    assert read(n).repeated == ("Link import, ic_import_price",)
+
+
 def test_solar_nights_are_no_copies():
-    assert Y.read(site(REAL_LOAD, SUN)).repeated == ()
+    assert read(site(REAL_LOAD, SUN)).repeated == ()
 
 
 def test_weeks_at_zero_are_no_copies():
     campaign = np.where(H < 8760 // 2, WIND, 0.0)
-    assert Y.read(site(REAL_LOAD, campaign)).repeated == ()
+    assert read(site(REAL_LOAD, campaign)).repeated == ()
 
 
 def test_a_load_by_month_and_day_type_is_a_year():
     month = pd.date_range("2030-01-01", periods=8760, freq="h").month.to_numpy()
-    b = Y.read(site(WEEK_LOAD * (1 + 0.02 * month + 0.3 * (H % 24 > 12) * (month % 5))))
+    b = read(site(WEEK_LOAD * (1 + 0.02 * month + 0.3 * (H % 24 > 12) * (month % 5))))
     assert b.repeated == () and b.one_shape == ()
 
 
 def test_one_weekly_shape_with_a_course_is_named_not_refused():
-    b = Y.read(site(WEEK_LOAD * COURSE))
-    assert (b.repeated, b.one_shape) == ((), ("Load site, p_set",))
+    """Also where 29 February was left out, which moves the weekday once."""
+    moved = np.concatenate([WEEK_LOAD[:59 * 24], WEEK_LOAD[60 * 24:], WEEK_LOAD[:24]])
+    for shape in (WEEK_LOAD, moved):
+        b = read(site(shape * COURSE))
+        assert (b.repeated, b.one_shape) == ((), ("Load site, p_set",))
+        assert "same weekly shape" in b.notes[-1]
 
 
 def test_a_week_with_nothing_that_changes_stands_for_the_year():
     n = site(hours=168)
     n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
-    b = Y.read(n)
+    b = read(n)
     assert (b.hours, b.scaled_to_year, b.same_all_year) == (168, True, True)
     assert b.time_basis().reason == "No input changes over the year."
 
@@ -112,21 +207,28 @@ def test_a_week_with_nothing_that_changes_stands_for_the_year():
 @pytest.mark.parametrize("extra", [
     {"maintenance_windows": 1},
     {"commercial": {"import_tariff": {"items": [{"id": "energy", "periods": [{"months": [12, 1, 2], "rate": 9}]}]}}},
+    {"commercial": {"import_tariff": {"items": [{"id": "peak", "ratchet": {"months": [1]}, "periods": [{}]}]}}},
+    {"commercial": {"connection": {"envelope": {"id": "cap"}}}},
+    {"commercial": {"connection": {"available_from": "2030-06-01"}}},
 ])
 def test_a_week_with_a_date_in_the_year_does_not_stand_for_it(extra):
-    b = Y.read(site(hours=168), **extra)
+    b = read(site(hours=168), **extra)
     assert not b.same_all_year and "Run the full year" in b.reason
+
+
+def test_a_connection_in_service_before_the_year_has_no_date_in_it():
+    assert read(site(hours=168), commercial={"connection": {"available_from": "2030-01-01"}}).same_all_year
 
 
 def test_a_time_of_use_tariff_is_no_copy_and_has_no_season():
     tariff = {"import_tariff": {"items": [{"id": "energy", "periods": [
         {"weekdays": [0, 1, 2, 3, 4], "start_hour": 8, "end_hour": 20, "rate": 90}, {"rate": 50}]}]}}
-    assert Y.read(site(hours=168), commercial=tariff).same_all_year
-    assert Y.read(site(REAL_LOAD, WIND), commercial=tariff).repeated == ()
+    assert read(site(hours=168), commercial=tariff).same_all_year
+    assert read(site(REAL_LOAD, WIND), commercial=tariff).repeated == ()
 
 
 def test_a_week_whose_load_changes_does_not_stand_for_the_year():
-    b = Y.read(site(REAL_LOAD[:168], hours=168))
+    b = read(site(REAL_LOAD[:168], hours=168))
     assert b.scaled_to_year and not b.same_all_year and b.repeated == ()
     assert "Load site, p_set" in b.reason
 
@@ -137,13 +239,13 @@ def test_a_delivery_schedule_repeats_and_is_named():
     n.add("Store", "shed", bus="ore", e_nom=10)
     ship = np.where(H % 504 < 24, 1.0, 0.0)
     n.add("Load", "ship", bus="ore", p_set=ship)
-    assert Y.read(n).repeated == ("Load ship, p_set",)
+    assert read(n).repeated == ("Load ship, p_set",)
     n.stores["delivery_interval_h"] = 504.0
-    b = Y.read(n)
+    b = read(n)
     assert (b.repeated, b.schedules) == ((), ("Load ship, p_set",))
     n.loads_t.p_set["ship"] = np.where(H % 168 < 24, 1.0, 0.0) * (H % 504 < 400)  # not the stated interval's
     n.stores["delivery_interval_h"] = 500.0
-    assert Y.read(n).repeated == ("Load ship, p_set",)
+    assert read(n).repeated == ("Load ship, p_set",)
 
 
 def test_a_part_of_the_year_holds_a_delivery_schedule_in_whole_cycles_only():
@@ -153,35 +255,37 @@ def test_a_part_of_the_year_holds_a_delivery_schedule_in_whole_cycles_only():
         n.add("Store", "shed", bus="ore", e_nom=10)
         n.stores["delivery_interval_h"] = 504.0
         n.add("Load", "ship", bus="ore", p_set=np.where(np.arange(hours) % 504 < 24, 1.0, 0.0))
-        assert Y.read(n).same_all_year is stands
+        assert read(n).same_all_year is stands
 
 
-def test_the_hourly_limit_of_a_cable_is_a_schedule_on_a_year_only():
-    cap = np.where(np.arange(8760) % 24 < 12, 1.0, 0.5)
-    for hours, schedules in ((8760, ("Link cable, p_max_pu",)), (168, ())):
-        n = site(hours=hours)
-        n.add("Bus", "c")
-        n.add("Link", "cable", bus0="c", bus1="b", p_nom=5, p_max_pu=cap[:hours])
-        b = Y.read(n)
-        assert (b.repeated, b.schedules, b.same_all_year) == ((), schedules, bool(schedules))
+def test_a_delivery_interval_covers_the_shipments_only():
+    """It cannot declare a copied load, wind or price on the same bus away."""
+    n = site(copies(REAL_LOAD, 168), copies(WIND, 168), 60 + 40 * copies(WIND, 168))
+    n.add("Store", "tank", bus="b", e_nom=10)
+    n.stores["delivery_interval_h"] = 168.0
+    assert len(read(n).repeated) == 3
+    n.generators["process_role"] = ["shortfall", ""]
+    n.generators_t.p_max_pu["grid"] = np.where(H % 168 < 24, WIND[0], 0.0)
+    b = read(n)
+    assert "Generator grid, p_max_pu" in b.schedules and len(b.repeated) == 3
 
 
 def test_the_worst_period_decides():
     load = np.concatenate([REAL_LOAD, copies(REAL_LOAD, 168)])
-    b = Y.read(site(load, periods=[2030, 2035]))
+    b = read(site(load, periods=[2030, 2035]))
     assert (b.hours, b.repeated) == (8760, ("Load site, p_set",))
 
 
 def test_a_year_of_hours_that_are_weighted_is_scaled():
     n = site(REAL_LOAD, WIND)
     n.snapshot_weightings.loc[:, ["objective", "generators"]] = 2.0
-    assert Y.read(n).scaled_to_year
+    assert read(n).scaled_to_year
 
 
 def test_results_are_no_inputs():
     n = site(REAL_LOAD, WIND)
     n.generators_t.p["wind"] = copies(WIND, 168)
-    assert Y.read(n).repeated == ()
+    assert read(n).repeated == ()
 
 
 def test_each_kind_of_series_has_its_own_limit():
@@ -192,7 +296,7 @@ def test_each_kind_of_series_has_its_own_limit():
     n.add("Generator", "chp", bus="b", p_nom=5, p_set=table)
     n.add("Bus", "heat")
     n.add("Link", "pump", bus0="b", bus1="heat", p_nom=1, efficiency=table)
-    b = Y.read(n)
+    b = read(n)
     assert b.repeated == ("Link pump, efficiency",)
     assert {s.name: s.kind for s in b.series}["Generator chp, p_set"] == Y.LOAD
 
@@ -200,7 +304,7 @@ def test_each_kind_of_series_has_its_own_limit():
 def test_a_year_in_longer_steps_is_a_year():
     n = site(REAL_LOAD[::3], hours=2920, freq="3h")
     n.snapshot_weightings.loc[:] = 3.0
-    b = Y.read(n)
+    b = read(n)
     assert (b.hours, b.scaled_to_year, b.repeated) == (8760, False, ())
     n.loads_t.p_set["site"] = copies(REAL_LOAD, 168)[::3]
-    assert Y.read(n).repeated == ("Load site, p_set",)
+    assert read(n).repeated == ("Load site, p_set",)

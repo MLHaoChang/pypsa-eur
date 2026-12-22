@@ -260,13 +260,13 @@ def test_a_repair_longer_than_the_modelled_week_is_noted_not_refused():
 
 def test_the_repair_note_says_what_a_store_changes():
     from types import SimpleNamespace
-    inputs = SimpleNamespace(residual=np.zeros(336), step_h=None, storage=(), periods=(("a", 0, 168), ("b", 168, 336)))
-    assert S.repair_note(inputs, 168.0) is None
-    assert "right on average" in S.repair_note(inputs, 169.0)  # one period, not both
-    inputs.storage = ("battery",)
-    assert "too low" in S.repair_note(inputs, 169.0)
+    inputs = SimpleNamespace(residual=np.zeros(336), step_h=None, periods=(("a", 0, 168), ("b", 168, 336)))
+    assert S.repair_note(inputs, 168.0, False) is None
+    assert "right on average" in S.repair_note(inputs, 169.0, False)  # one period, not both
+    assert "too low; a full year avoids this" in S.repair_note(inputs, 169.0, True)
+    assert "full year" not in S.repair_note(inputs, 8761.0, True)
     inputs.step_h = np.full(336, 3.0)
-    assert S.repair_note(inputs, 504.0) is None and S.repair_note(inputs, 505.0)
+    assert S.repair_note(inputs, 504.0, False) is None and S.repair_note(inputs, 505.0, False)
 
 
 @pytest.mark.live_solve
