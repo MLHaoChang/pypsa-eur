@@ -700,6 +700,71 @@ def test_an_exact_figure_is_the_same_in_the_confirmation():
     result(up=R(up, confirmed=row(G, seen)), **done)
 
 
+def test_an_exact_figure_with_something_open_may_change_inside_its_range():
+    """The load flow of the answer judges what the search left open, and finds hours in it."""
+
+    def on(before, after, **kw):
+        sets = [
+            row(
+                u,
+                before if u == G else R(before, value=v, low=v, high=v + 1, causes=()),
+            )
+            for u, v in zip(SETS, (9, 9, 1, 1, 1, 1))
+        ]
+        up = upgrade(sets, C.PROVEN, 2, confirm=True)
+        done = dict(steps=steps(outage_load_flow=C.DONE), left_out=())
+        result(up=R(up, confirmed=row(G, after)), **done, **kw)
+
+    cause = C.Cause(("unit",), 1.0, 1.0, 1.0, False)
+    exact = dict(draws=None, proof="closed form")
+    open_ = index(1.0, 1.0, 2.0, unjudged=_unjudged(1.0), causes=(cause,), **exact)
+    later = R(cause, value=1.4, low=1.4, high=1.4)
+    done = dict(unjudged=(), covered=1)
+    found = R(open_, value=1.4, low=1.4, high=1.4, causes=(later,), **done)
+    on(open_, found)
+    whole = {k: 2.0 for k in ("value", "low", "high")}
+    on(open_, R(found, causes=(), **whole))
+    for value in (0.9, 2.1):
+        ends = {k: value for k in ("value", "low", "high")}
+        with refused("exact stays inside its range"):
+            on(open_, R(found, causes=(), **ends))
+    # What the figure is stays the same.
+    for change in (dict(proof="another formula"), dict(counted=("unit",))):
+        with refused("exact is the same"):
+            on(open_, R(found, **change))
+    # An end that differs only by rounding is the same end.
+    near = index(0.3, 0.3, 0.1 + 0.2 + 0.7, unjudged=_unjudged(0.7), **exact)
+    past = 1.0 + 1e-12
+    on(near, R(near, value=past, low=past, high=past, **done))
+
+
+def test_the_figure_beside_may_change_only_with_what_was_open():
+    def on(before, after):
+        def at(u, figure):
+            return row(u, figure, batteries=(old,))
+
+        old = R(HELD_B, battery="old")
+        nine = {k: 9.0 for k in ("value", "low")}
+        sets = [at(u, R(before, **nine, high=10.0)) for u in SETS[:2]]
+        sets += [at(u, before) for u in SETS[2:]]
+        up = upgrade(sets, C.PROVEN, 2, confirm=True)
+        base = baseline(C.FIRST_DIMENSIONED, "x", sets[0], batteries=("old",))
+        done = dict(steps=steps(outage_load_flow=C.DONE), left_out=())
+        result(up=R(up, confirmed=at(G, after)), baseline=base, **done)
+
+    matters = dict(battery_matters=True, beside=(HELP,))
+    exact = dict(draws=None, proof="closed form", **matters)
+    open_ = index(1.0, 1.0, 2.0, unjudged=_unjudged(1.0), covered=0.9, **exact)
+    other = (R(HELP, value=1.2),)
+    on(open_, R(open_, beside=other))
+    # An effect of known size is in the figure, not open.
+    closed = R(open_, covered=1, unjudged=(), sized=(BREAKER,))
+    on(closed, closed)
+    for change in (dict(beside=other), dict(value=1.01)):
+        with refused("exact is the same"):
+            on(closed, R(closed, **change))
+
+
 def test_the_confirmation_has_no_fewer_draws_and_no_less_confidence():
     up = upgrade(rows(MISS, MISS, HIT, HIT, HIT, HIT), C.PROVEN, 2)
 
@@ -1395,12 +1460,22 @@ def test_a_drawn_range_goes_beyond_its_value_on_the_good_side_too():
     ):
         with refused("on the good side"):
             index(value, low, high, **kw)
-    for value in (0.9, 1.0):
+    for value in (0.9, 1.1):
         with refused("on the good side"):
             of_reference(value, 0.8, value)
     # Nothing is better than no hour short, or all of a contract delivered.
     index(0.0, 0.0, 1.0)
     index(1.0, 0.9, 1.0, **SHARE_OF_CONTRACT)
+
+
+def test_a_share_of_1_with_no_failure_seen_is_the_best_of_every_share():
+    """What the baseline delivers without a failure is the most it can deliver."""
+    seen = of_reference(1.0, 0.99, 1.0)
+    target = _delivered(C.EXPORT, 0.97, C.OF_NO_FAILURES)
+    assert C.target_state(target, seen) == C.REACHED
+    index(1.0, 0.99, 1.0, **SHARE_OF_CONTRACT)
+    # An upgraded plant can deliver more, and its range too.
+    of_reference(1.0, 0.99, 1.05)
 
 
 def test_an_exact_figure_has_no_range_and_no_sampled_cause():
@@ -1691,7 +1766,7 @@ def test_a_figure_says_whether_a_battery_matters():
 def test_beside_stands_the_other_treatment_and_only_where_it_matters():
     for use, right, wrong in (
         (HELD_B, HELP, ALONE),
-        (UNKNOWN, HELP, ALONE),
+        (UNKNOWN, R(HELP, value=8.5, low=8.0, high=9.0), ALONE),
         (BY_CONTROL, ALONE, HELP),
     ):
         kw = dict(batteries=(use,), controls=(CONTROL,) if use is BY_CONTROL else ())
@@ -1702,6 +1777,45 @@ def test_beside_stands_the_other_treatment_and_only_where_it_matters():
             row(B, index(*MISS, battery_matters=False, beside=(right,)), **kw)
     with refused("the other treatment"):
         row(G, index(*MISS, beside=(HELP,)))
+
+
+def test_only_an_unknown_connection_gives_an_exact_figure_a_range():
+    spans = index(1.0, 0.5, 2.0, draws=None, proof="formula", battery_matters=True)
+    held = R(HELD_B, battery="old")
+    row(B, spans, batteries=(UNKNOWN,))
+    row(B, spans, batteries=(UNKNOWN, held))
+    row(B, R(spans, low=1.0, high=1.0), batteries=(HELD_B,))
+    row(B, R(spans, unjudged=REST), batteries=(HELD_B,))
+    row(B, R(spans, sized=(BREAKER,)), batteries=(HELD_B,))
+    row(B, index(*HIT, battery_matters=True), batteries=(HELD_B,))
+    by_control = dict(batteries=(BY_CONTROL,), controls=(CONTROL,))
+    for kw in (dict(batteries=(HELD_B,)), by_control):
+        with refused("only an unknown connection"):
+            row(B, spans, **kw)
+    # A size of 0 is a size, and adds nothing.
+    with refused("only an unknown connection"):
+        row(B, R(spans, sized=(R(BREAKER, adds=0.0),)), batteries=(HELD_B,))
+
+
+def test_where_the_connection_is_unknown_the_range_spans_both_figures():
+    def on(value, *uses, matters=True, **kw):
+        beside = (R(HELP, value=value, low=0.0, high=20.0, **kw),)
+        figure = index(9.0, 8.0, 10.0, battery_matters=matters, beside=beside)
+        return row(B, figure, batteries=uses)
+
+    held = R(HELD_B, battery="old")
+    for value in (8.0, 10.0):
+        on(value, UNKNOWN)
+    for value in (7.9, 10.1):
+        with refused("range spans"):
+            on(value, UNKNOWN)
+        # Another battery is held for sure: its help is beside and not in the range.
+        on(value, UNKNOWN, held)
+        on(value, HELD_B)
+    late = C.Beside(C.BATTERY_HELP, "With its help.", reason="stopped")
+    shifted = C.Beside("redispatch", "With shifted output.", 1.0, 0.5, 2.0)
+    figure = index(9.0, 8.0, 10.0, battery_matters=True, beside=(late, shifted))
+    row(B, figure, batteries=(UNKNOWN,))
 
 
 def test_the_baseline_and_the_answer_show_the_other_figure_where_it_matters():

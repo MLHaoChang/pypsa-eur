@@ -43,6 +43,10 @@ Branch `claude/integrated-design-records`. PR 1a is the records only. The plan, 
 | 6: figures of one row | `Evaluated._check_figures` | `long_and_short_interruptions_…`, `energy_is_missing_exactly_when_hours_are_short`, `the_critical_load_is_no_shorter_than_all_load`, `an_exact_figure_is_compared_with_the_range_of_all_load`, `one_outage_of_all_load_can_hold_two_of_the_critical_load` |
 | 7: small ones | `Check`, `Index._check_causes`, `Upgrade.of`, `Result._check_upgrade` | `a_check_does_not_fail_inside_its_limits`, `the_lowest_value_of_a_check_…`, `an_exact_figure_has_no_range_and_no_sampled_cause`, `every_field_refuses_…`, `a_baseline_without_figures_has_none_as_a_simulated_set` |
 | Number of outages not judged until issue 04 | `NOT_YET_JUDGED` | `the_number_of_outages_is_not_judged_yet` |
+| GK A2 (14) 1: a battery that is held gives no range | `Evaluated._check_batteries` | `only_an_unknown_connection_gives_an_exact_figure_a_range` |
+| 2: the range spans both figures | `Evaluated._check_batteries` | `where_the_connection_is_unknown_the_range_spans_both_figures` |
+| 3: an exact figure with something open | `Result._check_confirmed` | `an_exact_figure_with_something_open_may_change_inside_its_range`, `the_figure_beside_may_change_only_with_what_was_open` |
+| 4: a share of 1 with no failure seen | `Index._check_coverage` | `a_share_of_1_with_no_failure_seen_is_the_best_of_every_share` |
 | Beside, also for shifted output | `Beside`, `Index.beside` | `a_figure_beside_never_decides` |
 
 Earlier rules and where they are:
@@ -76,7 +80,8 @@ Earlier rules and where they are:
 - With a share below 1 judged and no `unjudged`, a target reads "not decided" even when the whole range misses (K8 word for word).
 - A lifetime-cost goal is "proven" only with every set simulated: the cost of a set left out is not known.
 - With the cost of outages counted, the confirmation has its own lifetime cost from the fresh draws; the higher of the two high ends is compared with the low end of every other set.
-- `connection_unknown`: the figure holds the battery and its range spans both figures, so an exact figure may have a range there.
+- `connection_unknown`: the figure holds the battery and its range spans both figures, so only there has an exact figure with nothing open a range.
+- Where an exact figure had something open, the load flow of the answer may change its value, its causes and the figures beside it, inside the range of the chosen row.
 - A baseline that could not be worked out still has its row among the simulated sets, with no figure judged.
 - A stated common cause: a figure of the goal counts it, or a unit of the answer has a common-cause group.
 - `chosen` and `without_limits` are places in `simulated`, not copies of a row.

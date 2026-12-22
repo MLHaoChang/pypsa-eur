@@ -238,7 +238,7 @@ NOT_MODELLED = {
     "operating_errors": "Operating errors",
     "outside_events": "Events that the failure data do not include, such as a flood or a storm",
     INDEPENDENT: "One cause that takes out several units at the same time: units are taken to fail independently",
-    OTHER_CAUSES: "Common causes other than the ones you entered",
+    OTHER_CAUSES: "Common causes other than the ones counted here",
 }
 #: The one type of the ``Cause`` that holds what was not split.
 NOT_SPLIT = "not_split"
@@ -826,7 +826,8 @@ class Index:
 
     ``state`` other than ``judged`` has a reason and no value. A judged one has either ``draws`` and a range that goes
     beyond its value on the bad side, or ``proof``: the words for why it is exact. ``counted`` names the outage types in it (``unit``, ``grid``,
-    ``feeder``, ``common_cause``, ``maintenance``, ``switch``), ``causes`` splits it by them. ``covered`` is the share
+    ``feeder``, ``common_cause``, ``maintenance``, ``switch``) as inputs of the run, also where one adds nothing to this
+    figure; ``causes`` splits it by them. ``covered`` is the share
     of the outage states a load flow judged, None without one. ``unjudged``, together, lies inside the range on the bad
     side, and so does ``sized``, the effects of known size that are not simulated. ``held_back``: what it does not count, so that it shows no goal reached, and a missed one only when all of
     that can only make it worse. ``reference``: what a share of a fixed amount is a share of. ``beside``: figures
@@ -931,13 +932,14 @@ class Index:
         adds = math.fsum(x.adds for x in (*self.unjudged, *self.sized))
         at_most = INDICES[self.index].rule == AT_MOST
         good = self.low if at_most else self.high
-        best = 0 if at_most else 1 if self.share_of == OF_CONTRACT else None
+        # A share can be above 1, but no failure seen is exactly 1.
+        best = 0 if at_most else 1
         _need(
             self.draws is None or good != self.value or self.value == best,
             "the range of a figure from draws goes beyond its value on the good side",
         )
         _need(
-            # With the connection not known, the range spans the figures with and without a battery.
+            # Where a battery's connection is not known, the range spans two figures (``Evaluated``).
             self.draws is not None
             or adds > 0
             or self.battery_matters
@@ -1122,6 +1124,25 @@ class Evaluated:
                 <= ({beside} if i.battery_matters else set()),
                 "beside a figure stands the other treatment of its batteries, and only where it matters",
             )
+            if i.state != JUDGED or not i.battery_matters:
+                continue
+            _need(
+                BATTERY_UNKNOWN in uses
+                or i.draws is not None
+                or i.unjudged
+                or any(x.adds for x in i.sized)
+                or i.low == i.high,
+                "only an unknown connection gives an exact figure with nothing open a range",
+            )
+            if BATTERY_UNKNOWN in uses and BATTERY_HELD not in uses:
+                _need(
+                    all(
+                        i.low <= x.value <= i.high
+                        for x in i.beside
+                        if x.id == BATTERY_HELP and x.reason is None
+                    ),
+                    "where a connection is unknown, the range spans both figures",
+                )
 
     def _check_figures(self) -> None:
         """The figures of one period against each other."""
@@ -2049,14 +2070,23 @@ class Result:
         for i in up.confirmed.indices:
             was = before.get((*i.scope, i.period))
             if was is not None and was.proof is not None:
-                # A load flow of the answer alone changes only what is left open.
+                # A load flow of the answer alone judges what was left open, and changes nothing else.
+                free = {"low", "high", "covered", "unjudged"}
+                if was.unjudged:
+                    free |= {"value", "causes", "beside"}
                 _need(
                     all(
                         getattr(i, f.name) == getattr(was, f.name)
                         for f in dataclasses.fields(Index)
-                        if f.name not in ("low", "high", "covered", "unjudged")
+                        if f.name not in free
                     ),
                     "a figure that is exact is the same in the confirmation",
+                )
+                _need(
+                    was.low <= i.value <= was.high
+                    or _same(i.value, was.low)
+                    or _same(i.value, was.high),
+                    "a figure that is exact stays inside its range in the confirmation",
                 )
             if was is not None and was.draws and i.draws:
                 _need(
