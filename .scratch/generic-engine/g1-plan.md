@@ -63,7 +63,7 @@ The order is: the network, then the template's `site` block, else None. A fact i
 **P0 (6), agreed.** `Product.contract_by_period: Mapping[str, float] | None = None`, keyed by the period's name, in `contract_unit`.
 
 - `Product` checks that each value is a number and the mapping is not empty. `Result` checks, once, that it names every period of the site, and that `contract` is the value of `site.periods[0]`.
-- A contract of 0 in a period is refused, or its share is not judged, with the reason.
+- A contract of 0 in a period is refused, with the reason (planning lead). A product that starts in a later period would be a change of its own.
 - `SCHEMA_VERSION` goes up. The JSON round trip is tested with the field set and with None.
 - Built on #3119, or after it has merged: it changes `contracts.py` too.
 
