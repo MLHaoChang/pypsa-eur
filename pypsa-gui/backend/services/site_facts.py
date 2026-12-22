@@ -85,8 +85,11 @@ def _stated_loads(marker: dict | None) -> tuple[list[dict], str]:
             and r.get("kind") in LOAD_KINDS
         ):
             out.append(r)
-        else:
-            _log.warning("site facts: a load row that cannot be read is left out")
+    if isinstance(rows, list) and len(out) < len(rows):
+        _log.warning(
+            "site facts: load rows that cannot be read are left out: %d",
+            len(rows) - len(out),
+        )
     return out, source
 
 

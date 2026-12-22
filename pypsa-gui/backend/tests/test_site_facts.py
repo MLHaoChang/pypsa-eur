@@ -215,6 +215,14 @@ def test_a_marker_that_cannot_be_read_states_nothing(marker):
     )
 
 
+def test_the_rows_that_cannot_be_read_are_one_line_in_the_log(caplog):
+    rows = [3, 4, {"component": "Load", "name": "it_load", "kind": "it"}]
+    (fact,) = S.load_facts({"site": {"loads": rows}}, _net(["it_load"]))
+    assert fact.kind == "it"
+    (record,) = [r for r in caplog.records if r.name == S.__name__]
+    assert record.getMessage().endswith("left out: 2")
+
+
 def test_the_reader_names_no_template():
     text = (HERE / "services" / "site_facts.py").read_text()
     assert not [tid for tid in KINDS if tid in text]
@@ -505,7 +513,9 @@ def test_a_load_on_the_grid_side_is_not_the_sites():
     assert _plant(n) == [True]
 
 
-@pytest.mark.parametrize("efficiency2, plant", [(-0.1, False), (0.1, True)])
+@pytest.mark.parametrize(
+    "efficiency2, plant", [(-0.1, False), (0.0, True), (0.1, True)]
+)
 def test_electricity_drawn_at_a_third_end_is_a_load(efficiency2, plant):
     """A compressor takes hydrogen at ``bus0`` and its electricity at ``bus2``."""
     n = _site(load=False)
@@ -600,6 +610,12 @@ def test_an_import_link_drawn_from_the_site():
     n.add("Link", "feeder", bus0="site", bus1="plant", p_nom=5)
     grid = S.read(None, n).periods["all"].grid
     assert (grid.state, grid.links) == ("connected", ("tie",))
+
+
+def test_an_import_link_of_both_directions_is_not_drawn_from_the_site():
+    n = _site(tag=False, p_min_pu=-1)
+    n.links["eh_role"] = "grid_import"
+    assert _grids(n) == ["connected_export"]
 
 
 def test_an_export_to_a_second_marked_bus_counts():

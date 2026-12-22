@@ -90,7 +90,7 @@ def own_path(project_dir) -> pathlib.Path:
 def _read_json(path: pathlib.Path):
     try:
         return json.loads(path.read_text("utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 

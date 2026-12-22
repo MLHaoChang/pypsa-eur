@@ -372,10 +372,73 @@ def test_kinds_that_cannot_be_read_cost_the_run_its_psse_case_only(island, monke
     run = _run(island)
     assert not (run / "psse").exists() and len(list(run.glob("*.csv"))) > 5
     error = ce.psse_bundles(island)["error"]
-    assert error == "the load kinds of the project cannot be read: damaged file"
+    assert error == ce.LOAD_KINDS_UNREADABLE
+
+
+def test_the_recorded_reason_never_holds_a_path_of_the_server(hub, tmp_path, caplog):
+    _site(hub, ("Load", "dc_load", "it"))
+    got = ce._run_load_kinds(hub, tmp_path / "no_such.nc", {})
+    assert (
+        str(got)
+        == "the load kinds of the project cannot be read; the log has the details"
+    )
+    assert "no_such.nc" in caplog.text
+
+
+def test_kinds_that_cannot_be_read_never_cost_a_draft_or_a_refresh(
+    hub, monkeypatch, caplog
+):
+    _site(hub, ("Load", "dc_load", "it"))
+    ce.draft(hub)
+    n = _ces.hub_network(priced=True)
+    n.add("Load", "chillers", bus="mv", p_set=4.0)
+    n.loads_t.p["chillers"] = 4.0
+    n.export_to_netcdf(str(project_registry.project_dir(hub) / "network.nc"))
+
+    def broken(*a, **k):
+        raise RuntimeError("damaged file")
+
+    monkeypatch.setattr(ce, "site_kinds", broken)
+    cic.refresh_ratings(hub)
+    loads = _loads(_units(hub))
+    assert sorted(u["pypsa_name"] for u in loads.values() if "load_kind" not in u) == [
+        "chillers"
+    ]
+    ce.draft(hub, overwrite=True)
+    loads = _loads(_units(hub))
+    assert len(loads) == 2 and all("load_kind" not in u for u in loads.values())
+    assert "damaged file" in caplog.text
+
+
+def test_a_declared_plants_case_gets_the_sites_kinds_too(island):
+    from tests.test_campus_psse_declared_plant import _declare, _status
+
+    _declare(island)
+    run = _run(island)
+    assert _status(run)["plant"] == "PV"
+    rows, _ = _load_rows(island)
+    assert {(r["load_kind"], r["kind_source"], r["status"]) for r in rows} == {
+        ("it", "site_facts", "pending")
+    }
 
 
 def test_an_it_load_lists_the_assumed_share_as_a_field(island):
     _run(island)
     rows, _ = _load_rows(island)
     assert {r["assumed_fel"] for r in rows} == {0.9}
+
+
+@pytest.mark.parametrize("error", [ValueError, RecursionError])
+def test_a_draft_stands_when_the_metadata_cannot_be_parsed(hub, error, monkeypatch):
+    from services import template_marker
+
+    plain = ce.planned_draft(hub)[0]
+    _site(hub, ("Load", "dc_load", "it"))
+
+    class Json:
+        @staticmethod
+        def loads(text):
+            raise error("not readable")
+
+    monkeypatch.setattr(template_marker, "json", Json)
+    assert ce.planned_draft(hub)[0] == plain
