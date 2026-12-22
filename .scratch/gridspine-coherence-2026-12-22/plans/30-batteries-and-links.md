@@ -3,7 +3,7 @@
 
 # Plan for issue 30: the planning study models batteries, stores and links
 
-Status: waits for the GO of GK GridSpine. No code before it. Read on 8666ab44 (PR 3077).
+Status: GO of GK GridSpine on 2026-12-22, option A for all five questions, with conditions E1 to E10 in issue 30. They hold where this plan differs. Slice 1 starts once PR 3077 is on master. Read on 8666ab44 (PR 3077).
 
 ## Result for the user
 
