@@ -9,6 +9,7 @@ run) and the planning study (source, run), through the routes, the solve queue
 and the real solver.
 """
 
+import json
 import time
 import uuid
 from dataclasses import replace
@@ -399,12 +400,10 @@ def test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker(
     resumed = replace(
         gs.read_config(study), from_network=None, from_dispatch=str(run_dir)
     )
-    found, _ = gs.check_dispatch_source(resumed, gs.gridspine_dir(study))
+    found, _ = gs.check_dispatch_source(resumed)
     assert (found.state, found.reason) == ("unknown", saved_solve.GONE)
     away.rename(nc)
-    assert (
-        gs.check_dispatch_source(resumed, gs.gridspine_dir(study))[0].state == "current"
-    )
+    assert gs.check_dispatch_source(resumed)[0].state == "current"
 
     derate(client)
     save(client, "Grid")
@@ -436,6 +435,47 @@ def test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker(
     )
 
 
+def test_a_taken_dispatch_answers_for_its_network_whatever_the_source_study_is_set_to(
+    client, grid, study, user_and_db
+):
+    db, user = user_and_db
+    gs.set_dispatch_source(db, study, {"from_project": "Grid"}, user=user)
+    assert gs.run_pipeline(db, study, user, queued=False)["status"] == "completed"
+    run_dir, folder = gs.run_dir(study), gs.gridspine_dir(study)
+    other = db.get(
+        Project, uuid.UUID(gs.create_study(db, user, "Second", config=CONFIG)["id"])
+    )
+    taken = replace(gs.read_config(other), from_dispatch=str(run_dir))
+
+    def found():
+        return gs.check_dispatch_source(taken)[0]
+
+    stored = (folder / "config.json").read_text()
+    own = {"from_network": None, "from_dispatch": str(run_dir)}
+    own = json.dumps({**json.loads(stored), **own})
+    unreadable = json.dumps({**json.loads(stored), "k": -1})
+    check = run_dir / saved_solve.CHECK_FILE
+    record = check.read_text()
+    for config in (stored, own, unreadable):
+        (folder / "config.json").write_text(config)
+        assert found().state == "current"
+
+    derate(client)
+    save(client, "Grid")
+    for config in (stored, own, unreadable):
+        (folder / "config.json").write_text(config)
+        assert "behind the chosen study" in refused(found)
+
+    # A run from before the check has only its study's settings to go by.
+    check.unlink()
+    for config in (own, unreadable):
+        (folder / "config.json").write_text(config)
+        assert (found().state, found().reason) == ("unknown", saved_solve.UNCHECKED)
+    (folder / "config.json").write_text(stored)
+    assert "behind the chosen study" in refused(found)
+    check.write_text(record)
+
+
 def test_an_unverified_source_is_accepted_and_the_mark_travels(
     user_and_db, study, solved, monkeypatch
 ):
@@ -461,24 +501,21 @@ def test_an_unverified_source_is_accepted_and_the_mark_travels(
 
     # A third study taking the second one's dispatch answers for the project behind both.
     third = replace(gs.read_config(other), from_dispatch=str(gs.run_dir(other)))
-    elsewhere = gs.gridspine_dir(study)
-    assert gs.check_dispatch_source(third, elsewhere)[0].state == "unknown"
+    assert gs.check_dispatch_source(third)[0].state == "unknown"
     saved = nc.read_bytes()
     shift(nc)
-    assert "behind the chosen study" in refused(
-        lambda: gs.check_dispatch_source(third, elsewhere)
-    )
+    assert "behind the chosen study" in refused(lambda: gs.check_dispatch_source(third))
     nc.write_bytes(saved)
 
     (
         gs.run_dir(study) / saved_solve.CHECK_FILE
     ).unlink()  # a study from before the check
-    found, _ = gs.check_dispatch_source(gs.read_config(other), gs.gridspine_dir(other))
+    found, _ = gs.check_dispatch_source(gs.read_config(other))
     assert (found.state, found.reason) == ("unknown", saved_solve.UNCHECKED)
     # Nothing to judge behind a study that solved its own dispatch; no readable record says nothing.
     for record, judged_too in (({"sources": {}}, False), (None, True)):
         monkeypatch.setattr(gs, "_read_run_record", lambda src, r=record: (r, None))
-        found = gs.check_dispatch_source(gs.read_config(other), gs.gridspine_dir(other))
+        found = gs.check_dispatch_source(gs.read_config(other))
         assert (found is not None) == judged_too
 
 

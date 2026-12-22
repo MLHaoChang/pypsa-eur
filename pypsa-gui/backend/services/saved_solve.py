@@ -28,6 +28,8 @@ CHECK_FILE = "solve_check.json"
 UNCHECKED = "its dispatch was taken before solves were checked"
 #: A study whose source network no longer exists, so its verdict cannot be checked again.
 GONE = "the project network its dispatch was made from is gone"
+#: A study that came in a project bundle: the network its check names is on another machine.
+IMPORTED = "it was imported, and the solve behind it is not in this app"
 
 
 def _whose(name: str) -> str:

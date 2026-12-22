@@ -211,7 +211,7 @@ def run_study_dir(gs_dir, progress=None, stop_event=None) -> dict:
 def _run_checked(config: StudyConfig, gs_dir: Path, progress, stop_event) -> None:
     """`run_study` on the saved solve judged here, where the run starts (coherence 01). The answer goes beside
     the run's artifacts (`saved_solve.CHECK_FILE`), so a study that takes this dispatch carries it on."""
-    found = check_dispatch_source(config, gs_dir)
+    found = check_dispatch_source(config)
     run = gs_dir / "run"
     if found is None:
         (run / saved_solve.CHECK_FILE).unlink(missing_ok=True)
@@ -227,13 +227,13 @@ def _run_checked(config: StudyConfig, gs_dir: Path, progress, stop_event) -> Non
         raise saved_solve.moved("") from exc
 
 
-def check_dispatch_source(config: StudyConfig, gs_dir, name: str = ""):
+def check_dispatch_source(config: StudyConfig, name: str = ""):
     """`(SavedRun, its network file)` behind the study's dispatch source, or None when the study solves its own
     dispatch or reads the client's tables. A 409 when that solve is out of date (`saved_solve.require`).
 
-    A finished study's dispatch (`from_dispatch`) answers for the network it was made from: refused when that
-    study reads stale on it. A study with no network of its own to compare (it resumed a dispatch) is refused
-    when the network its check recorded holds another solve now. Else its answer carries over."""
+    A finished study's dispatch (`from_dispatch`) answers for the network its check recorded, whatever that study
+    is set to now: refused when that network holds another solve, else its answer carries over. A run from before
+    the check is refused when its study reads stale on its network, else it is not verified."""
     if config.from_network is not None:
         nc = Path(config.from_network)
         if not nc.is_file():
@@ -245,12 +245,6 @@ def check_dispatch_source(config: StudyConfig, gs_dir, name: str = ""):
     changed = saved_solve.out_of_date(
         "", "the project network behind the chosen study changed after it ran",
         fix="Run that study again, then take its dispatch.")
-    record, _reason = _read_run_record(src)
-    sources = record["sources"] if record is not None else {}
-    # The study's own stale check compares its network, unless this is that study resuming from its own folder.
-    compared = "from_network" in sources and _normalized(src) != _normalized(Path(gs_dir) / "run")
-    if compared and "from_network" in stage_status_for_dir(src.parent).get("stale_inputs", []):
-        raise changed
     check = saved_solve.read_check(src)
     if check is not None:
         network = Path(str(check.get("network")))
@@ -258,14 +252,28 @@ def check_dispatch_source(config: StudyConfig, gs_dir, name: str = ""):
         found = SavedRun(check["state"], check.get("reason"), str(check.get("network_sha256")),
                          tuple(solved) if solved else None)
         if network.is_file():
-            if not compared and not saved_solve.same_solve(check, network):
+            if not saved_solve.same_solve(check, network):
                 raise changed
         elif found.state == "current":
             found = replace(found, state="unknown", reason=saved_solve.GONE)
         return found, network
+    record, _reason = _read_run_record(src)
+    sources = record["sources"] if record is not None else {}
     if record is not None and not {"from_network", "from_dispatch"} & set(sources):
         return None  # that study solved its own dispatch, or read a client's tables
+    if "from_network" in sources and _names_a_network(src.parent) and (
+            "from_network" in stage_status_for_dir(src.parent).get("stale_inputs", [])):
+        raise changed
     return SavedRun("unknown", saved_solve.UNCHECKED, ""), src
+
+
+def _names_a_network(gs_dir) -> bool:
+    """Whether the study in `gs_dir` still takes a network. One that does not (its source was switched, or cleared
+    by an import) reads stale on it without the network having changed."""
+    try:
+        return config_for_dir(gs_dir).from_network is not None
+    except (HTTPException, ValueError, OSError, TypeError):
+        return False
 
 
 def stage_status_for_dir(gs_dir) -> dict:
@@ -550,7 +558,7 @@ def update_config(project, patch: dict, *, db=None, user=None) -> dict:
     """
     _, config = planned_config_update(project, patch, db=db, user=user)
     if patch.get("from_dispatch"):
-        check_dispatch_source(config, gridspine_dir(project))
+        check_dispatch_source(config)
     return _write_config(project, config)
 
 
@@ -581,7 +589,7 @@ def checked_dispatch_source(db, project, source, user=None) -> tuple[StudyConfig
     call this; the card's read-back only needs the plan, and must not load the network again."""
     current, updated = planned_dispatch_source(db, project, source, user)
     name = str(source["from_project"]) if isinstance(source, dict) and source.get("from_project") else ""
-    found = check_dispatch_source(updated, _gridspine_dir_if_any(project), name)
+    found = check_dispatch_source(updated, name)
     if found is not None and found[0].state == "none":
         raise HTTPException(
             status_code=422,
@@ -681,7 +689,7 @@ def run_pipeline(db, project, user=None, *, queued: bool = True,
 
     # Validate before queueing: a job that cannot start is worse than an
     # error, because it fails on a worker thread minutes later.
-    check_dispatch_source(read_config(project), gridspine_dir(project))
+    check_dispatch_source(read_config(project))
     job, _created = sq.solve_queue.enqueue_unique(
         project.name,
         project_key=project_registry.registry_key(project),

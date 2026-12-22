@@ -199,7 +199,7 @@ def _config_preview(args: dict) -> list[dict]:
         with _as_card_refusal():
             old, new = gs.planned_config_update(project, patch, db=db, user=user)
             if patch.get("from_dispatch"):
-                gs.check_dispatch_source(new, gs._gridspine_dir_if_any(project))
+                gs.check_dispatch_source(new)
         before, after = old.to_json(), new.to_json()
         rows = []
         for key in patch:
