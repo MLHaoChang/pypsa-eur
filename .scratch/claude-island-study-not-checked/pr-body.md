@@ -42,14 +42,14 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 ### Known limits
 
 - Staleness after a network edit is the next PR (M9). The reactive range at solved size 0 is its own PR (M7).
-- The new "Fuel on site" row is also a warning gate of the data-centre run. Where no autonomy is asked for, that gate reads "no evidence", as "Grid-forming ability" does today.
+- "Fuel on site" is a scorecard line, not a gate of the data-centre run: `eh_datacenter@1` stays byte-equal for the runs started on it, so a gate needs a new profile version. The run's ride-through rules warn on every run.
 - A critical load that is switched off still counts at its full demand in the island limits, as on master: follow-up 02.
 - Only refusals that start with a limit's engine name are reworded. Other refusals keep the engine's sentence, some with a field name in it.
 
 ### Tests
 
 - Mutants on the changed lines of the five backend modules: 386 made on head 4a8ca193, 381 killed; one of the five survivors has a test now, and so does the generator efficiency of each period, which the script does not mutate. On the lines changed since: 40 made, 39 killed. Each of the five that are left is explained in the comment on the PR and makes no difference a user can meet.
-- Run locally on the final code: the island, scorecard, workbook, island report, run separability, energization and staged-project test files, the contract tests, `tsc` and the mapped frontend tests, all passing. The full affected set in random order is left to CI.
+- Run locally (on the final commit: the run profile, gate word and grid-readiness pilot tests; the rest up to a few small commits earlier): the island, scorecard, workbook, island report, run separability, energization and staged-project test files, the contract tests, `tsc` and the mapped frontend tests, all passing. The full affected set in random order is left to CI.
 
 ## Checklist
 

@@ -757,11 +757,12 @@ DC_SCORECARD = (
     ("frequency_support", "warn", "The campus offers the frequency support the code asks.", _ISLAND),
     ("grid_former", "warn", "A unit forms the island's voltage.", _ISLAND),
     ("ride_through:", "warn", "Ride-through needs the operator's study; it never passes here.", _ISLAND),
-    ("fuel_on_site", "warn", "The fuel on site lasts the hours the island requirements ask for.", _ISLAND),
     ("dynamic:", "warn", "Dynamic requirements need an RMS/EMT study; they never pass here.",
      "an RMS/EMT study outside the app (none)"),
 )
-DC_NOT_GATED = {"lole": "not gated: the reliability rule judges LOLE against the project's goal"}
+DC_NOT_GATED = {"lole": "not gated: the reliability rule judges LOLE against the project's goal",
+                # A new gate needs a new profile version: @1 stays byte-equal for the runs started on it (L8).
+                "fuel_on_site": "not gated: read on the scorecard; the ride-through rules warn on every run"}
 
 
 def _dc_scorecard_rules():
