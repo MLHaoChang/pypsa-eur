@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: CC0-1.0
+"""
+E6-09: a solver leaves an asset it does not build at 1e-14 MW rather than at 0.
+At or below 1 W (``P_TOL_MW``) an asset is not built: no unit in the draft, and
+no hour in service for a unit that the campus file already has.
+"""
+
+import pytest
+
+from gridspine.producers.campus import campus_hourly, draft_campus
+from gridspine.schema.campus import P_TOL_MW
+from tests.gridspine.test_campus_hourly import solved_hub
+
+DUST = 1.4e-14
+
+
+def hub(mw, periods=None):
+    """The solved hub with a second battery, PV plant and load Link, each at ``mw``."""
+    n = solved_hub(periods)
+    n.add("Bus", "h2", carrier="H2")
+    size = {"p_nom_extendable": True, "p_nom_opt": mw}
+    n.add("StorageUnit", "bess_new", bus="mv", carrier="battery", max_hours=2.0, **size)
+    n.add("Generator", "pv_new", bus="mv", carrier="solar", **size)
+    n.add("Link", "electrolyser", bus0="mv", bus1="h2", carrier="H2", **size)
+    n.add("Load", "office", bus="mv", p_set=mw)
+    return n
+
+
+@pytest.mark.parametrize("mw", [DUST, P_TOL_MW])
+def test_an_asset_at_or_below_the_limit_is_drafted_as_at_zero(mw):
+    zero, dust = draft_campus(hub(0.0)), draft_campus(hub(mw))
+    assert dust.spec == zero.spec
+    assert dust.skipped == zero.skipped
+    said = " ".join(dust.skipped)
+    for name in ("storage unit bess_new", "generator pv_new", "link electrolyser"):
+        assert f"{name}: built at 0 MW" in said
+    assert "load office: never draws power" in said
+
+
+def test_a_small_unit_is_drafted_and_named():
+    """0.3 kW may be meant or be what a solver left over: the user is asked."""
+    got = draft_campus(hub(3e-4))
+    names = {u["pypsa_name"] for u in got.spec["campus"]["units"].values()}
+    assert {"bess_new", "pv_new", "electrolyser", "office"} <= names
+    said = [s for s in got.skipped if "check whether it is meant" in s]
+    assert said == [
+        f"{x} is in the draft at 0.3 kW: check whether it is meant"
+        for x in (
+            "link electrolyser",
+            "generator pv_new",
+            "storage unit bess_new",
+            "load office",
+        )
+    ]
+
+
+def test_a_unit_of_one_kilowatt_is_not_named():
+    said = draft_campus(hub(1e-3)).skipped
+    assert not [s for s in said if "check whether it is meant" in s]
+
+
+@pytest.mark.parametrize(
+    "mw, on", [(0.0, 0), (DUST, 0), (P_TOL_MW, 0), (2e-6, 1), (5.0, 1)]
+)
+def test_a_unit_the_file_has_is_out_of_service_when_the_solve_does_not_build_it(mw, on):
+    campus = draft_campus(hub(5.0)).spec
+    hourly, _ = campus_hourly(hub(mw), {"campus": campus["campus"]})
+    names = {k: u["pypsa_name"] for k, u in campus["campus"]["units"].items()}
+    got = hourly.assign(name=hourly["unit_id"].map(names)).groupby("name")["status"]
+    for name in ("bess_new", "pv_new", "electrolyser"):
+        assert set(got.get_group(name)) == {on}, name
+    assert set(got.get_group("pv")) == {1}
+
+
+def test_the_power_a_solver_leaves_on_an_unbuilt_unit_is_not_carried_over():
+    campus = draft_campus(hub(5.0)).spec
+    n = hub(DUST)
+    n.storage_units_t.p["bess_new"] = DUST
+    hourly, _ = campus_hourly(n, campus)
+    row = hourly[
+        hourly["unit_id"].map(
+            lambda k: campus["campus"]["units"][k]["pypsa_name"] == "bess_new"
+        )
+    ]
+    assert (row["p_mw"] == 0.0).all()
+
+
+def test_a_staged_unit_counts_only_in_the_periods_it_is_built_in():
+    n = hub(5.0, periods=[2030, 2040])
+    n.storage_units.loc["bess_new", ["build_year", "lifetime"]] = [2040, 30.0]
+    campus = draft_campus(n).spec
+    hourly, _ = campus_hourly(n, campus)
+    uid = next(
+        k for k, u in campus["campus"]["units"].items() if u["pypsa_name"] == "bess_new"
+    )
+    status = hourly[hourly["unit_id"] == uid].groupby("period")["status"].agg(set)
+    assert status.to_dict() == {2030: {0}, 2040: {1}}

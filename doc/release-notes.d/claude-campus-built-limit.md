@@ -1,0 +1,2 @@
+* Fix(GridSpine): An asset that a solve builds at 1 W or less counts as not built. A solver can leave such a remainder instead of 0; the campus draft then listed it as equipment and bought a switchgear bay for it. An asset below 1 kW is still drafted, and named for the user to check.
+* Fix(GridSpine): A unit that is already in the campus file and that a new solve does not build is out of service in the grid study: it gives no fault current and no reactive power. Before, it counted with its old size.

@@ -193,9 +193,12 @@ def refresh_ratings(project) -> list[dict]:
     draft the campus again). Saved (validated) only when something
     changed. Returns what changed: ``{unit, field, from, to}`` per rating,
     ``{unit, added: True}`` per new unit, ``{unit, added: False, reason}``
-    for one that cannot be added."""
+    for one that cannot be added. A unit of the file that this solve does not
+    build is ``{unit, built: False, reason}``: the file keeps it, with what the
+    user entered, and the study counts it out of service (``campus_hourly``)."""
     import yaml
 
+    from gridspine.producers.campus import not_built
     from services import campus_electrical_service as ce
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
@@ -250,6 +253,13 @@ def refresh_ratings(project) -> list[dict]:
             changed.append({"unit": new_id, "added": True})
     if changed:
         ce.save_campus(project, yaml.safe_dump(spec, sort_keys=False))
+    gone = [name for name in mine if name not in drafted]
+    if gone:
+        with ce._netcdf_lock():
+            n = ce.cs.load_solved_network(ce._network(project))
+        changed += [{"unit": uid, "built": False,
+                     "reason": f"this solve does not build {name}, so the study counts it out of service"}
+                    for name in gone if not_built(n, name) for uid in mine[name]]
     return changed
 
 

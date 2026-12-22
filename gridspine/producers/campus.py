@@ -68,7 +68,8 @@ Translation, in the order the draft is built:
 * **A unit's MVA** is its MW over ``INVERTER_PF`` or ``GENSET_PF``; with
   island data, over the rated power factor its block states (``rated_mva``).
 * **Loads** are rated at their peak hour.
-* An asset the expansion built at 0 MW, or one that is switched off
+* An asset the expansion built at 0 MW (``P_TOL_MW`` or less: a solver
+  leaves a remainder), or one that is switched off
   (``active`` False), is skipped and listed in ``CampusDraft.skipped``. A bus
   that only switched-off branches reach is left out with its elements.
 * **Transformers, shunts, Stores and a Link's extra ports** are not drafted;
@@ -93,6 +94,7 @@ import pandas as pd
 from gridspine.ingest.campus import PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
 from gridspine.schema.campus import (
+    P_TOL_MW,
     PCC_TIE_OPEN,
     STANDARD_MVA,
     TIE_OPEN_TOL_MW,
@@ -274,6 +276,16 @@ def _rating(df, name, col="p_nom"):
             and pd.notna(df.at[name, opt]):
         return float(df.at[name, opt])
     return float(df.at[name, col])
+
+
+#: A drafted size below this (MW) is named, for the user to check.
+SMALL_MW = 1e-3
+
+
+def _name_small(p, what, skipped):
+    """Name an asset drafted below ``SMALL_MW``: meant, or left over by the solver."""
+    if p < SMALL_MW:
+        skipped.append(f"{what} is in the draft at {p * 1e3:g} kW: check whether it is meant")
 
 
 def _standard_mva(s):
@@ -588,9 +600,10 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
     peaks = {}
     for src, lname in tree.loads.items():
         peak = float(p_set_t[lname].max()) if lname in p_set_t.columns else float(n.loads.at[lname, "p_set"])
-        if peak <= 0:
+        if peak <= P_TOL_MW:
             skipped.append(f"load {lname}: never draws power")
         else:
+            _name_small(peak, f"load {lname}", skipped)
             peaks[src] = peak
     computes = []
     for unit, classes in layout["units"].items():
@@ -631,9 +644,10 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
     built = []
     for sname in tree.storage:
         p = _rating(su, sname)
-        if p <= 0:
+        if p <= P_TOL_MW:
             skipped.append(f"storage unit {sname}: built at 0 MW")
         else:
+            _name_small(p, f"storage unit {sname}", skipped)
             built.append((sname, p))
     # check_layout puts every it_load fraction (summing to 1) on a DU compute
     # class, so there is always a compute bus to split the storage over.
@@ -864,7 +878,7 @@ def _branches(n, campus) -> dict:
                 unplaced.setdefault(frozenset((str(a), str(b))), []).append(eid)
     placed = {x for names in out.values() for x in names}
     free = {x: _direction(n, x) for x in links.index
-            if x not in placed and not _switched_off(links, x) and _rating(links, x) > 0
+            if x not in placed and not _switched_off(links, x) and _rating(links, x) > P_TOL_MW
             and all(_is_ac(n, links.at[x, end]) for end in ("bus0", "bus1"))}
     opposite = [x for x, ends in free.items() if ends[::-1] in free.values()]
     for ends, eids in unplaced.items():
@@ -1075,9 +1089,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         b0, b1 = links.at[lname, "bus0"], links.at[lname, "bus1"]
         p = _rating(links, lname)
         in0, in1 = b0 in bus_ids, b1 in bus_ids
-        if p <= 0:
+        if p <= P_TOL_MW:
             skipped.append(f"link {lname}: built at 0 MW")
             continue
+        _name_small(p, f"link {lname}", skipped)
         extra = [f"bus{k} on {links.at[lname, f'bus{k}']} ({_port_peak(n, lname, k, p)})"
                  for k in _ports(links) if int(k) > 1 and links.at[lname, f"bus{k}"] in all_ac]
         if extra:
@@ -1085,7 +1100,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if in0 and in1:
             kv0, kv1 = float(buses.at[b0, "v_nom"]), float(buses.at[b1, "v_nom"])
             stands_for = {"pypsa_name": lname}
-            members = [x for x in groups.get(lname, ()) if not _switched_off(links, x) and _rating(links, x) > 0]
+            members = [x for x in groups.get(lname, ()) if not _switched_off(links, x) and _rating(links, x) > P_TOL_MW]
             if len(members) > 1:
                 drafted.update(members)
                 p, stands_for = _connection_rating(n, members), {"pypsa_names": members}
@@ -1127,7 +1142,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             continue
         length = float(ln.at[lname, "length"]) if float(ln.at[lname, "length"]) > 0 else 1.0
         kv, s_nom = float(buses.at[b0, "v_nom"]), _rating(ln, lname, col="s_nom")
-        if s_nom <= 0:
+        if s_nom <= P_TOL_MW:
             raise ContractError(f"line {lname} has no rating (s_nom); a cable needs one")
         (eid,) = ids([lname])
         spec["cables"][eid] = {
@@ -1153,9 +1168,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
                 f"are {sorted(CARRIER_KIND)} (add it there, or add the unit to the campus file)"
             )
         p = _rating(gens, gname)
-        if p <= 0:
+        if p <= P_TOL_MW:
             skipped.append(f"generator {gname}: built at 0 MW")
             continue
+        _name_small(p, f"generator {gname}", skipped)
         (eid,) = ids([gname])
         pypsa_ids[gname] = [eid]
         u = {"kind": kind, "bus": bus_ids[bus], "pypsa_name": gname, "p_mw": _t(p)}
@@ -1174,9 +1190,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if bus not in bus_ids:
             skipped.append(f"storage unit {sname}: {where(bus)}")
             continue
-        if p <= 0:
+        if p <= P_TOL_MW:
             skipped.append(f"storage unit {sname}: built at 0 MW")
             continue
+        _name_small(p, f"storage unit {sname}", skipped)
         (eid,) = ids([sname])
         pypsa_ids[sname] = [eid]
         spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
@@ -1191,9 +1208,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             skipped.append(f"load {lname}: {where(bus)}")
             continue
         peak = float(p_set_t[lname].max()) if lname in p_set_t.columns else float(loads.at[lname, "p_set"])
-        if peak <= 0:
+        if peak <= P_TOL_MW:
             skipped.append(f"load {lname}: never draws power")
             continue
+        _name_small(peak, f"load {lname}", skipped)
         (eid,) = ids([lname])
         pypsa_ids[lname] = [eid]
         spec["units"][eid] = {"kind": "load", "bus": bus_ids[bus], "pypsa_name": lname,
@@ -1384,8 +1402,19 @@ def _injection(n, tbl, ts, name, uid, solved, kind="load"):
     return -p if tbl == "links" else p
 
 
+def is_built(n, tbl, name) -> bool:
+    """Whether the solve built the element: more than ``P_TOL_MW``. A load is not built by a solve."""
+    return tbl == "loads" or not _rating(getattr(n, tbl), name) <= P_TOL_MW
+
+
+def not_built(n, name) -> bool:
+    """Whether the project has the generator, storage unit or link ``name`` and the solve did not build it."""
+    tables = [t for t in ("generators", "storage_units", "links") if name in getattr(n, t).index]
+    return bool(tables) and not any(is_built(n, t, name) for t in tables)
+
+
 def _active(n, tbl, name, period, multi):
-    if _switched_off(getattr(n, tbl), name):
+    if _switched_off(getattr(n, tbl), name) or not is_built(n, tbl, name):
         return False
     if not multi or "build_year" not in getattr(n, tbl).columns:
         return True
@@ -1395,7 +1424,9 @@ def _active(n, tbl, name, period, multi):
 def campus_hourly(n, campus):
     """``(hourly, pcc)`` for a solved hub network ``n`` and its campus
     description ``campus`` (the mapping), per investment period. See
-    ``gridspine.schema.campus`` for the two tables."""
+    ``gridspine.schema.campus`` for the two tables. A unit that is switched
+    off, not built in the period or not built by this solve (``is_built``) is
+    out of service (``status`` 0): no fault current and no reactive power."""
     c = campus["campus"]
     periods = _periods(n)
     multi = isinstance(n.snapshots, pd.MultiIndex)
