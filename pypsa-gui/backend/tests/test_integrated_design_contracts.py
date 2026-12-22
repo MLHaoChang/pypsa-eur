@@ -602,6 +602,9 @@ def test_the_baseline_has_no_lifetime_cost_as_a_difference():
     for first in ((100.0, 90.0, 110.0), (0.0, -1.0, 0.0), (0.0, 0.0, 1.0)):
         with refused("does not differ from itself"):
             of(first)
+    # Any other set with drawn outages needs its range as before.
+    with refused("beyond its value"):
+        living([(0.0, 0.0, 0.0)] * 2, ranges, annual_of=C.OF_DIFFERENCE)
 
 
 def test_the_range_of_a_lifetime_cost_decides_only_a_lifetime_goal():
@@ -707,6 +710,17 @@ def test_the_confirmation_has_no_fewer_draws_and_no_less_confidence():
     for kw in (dict(count=3999), dict(confidence=0.94), dict(count=1, confidence=0.01)):
         with refused("no fewer draws"):
             result(up=on(**kw))
+
+
+def test_the_confirmation_may_have_figures_the_search_did_not_work_out():
+    late = index(0.1, 0.05, 1, duration=C.LONG, draws=FRESH)
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    more = dict(short_interruption=C.Boundary(3.0, ASSUMED))
+    up = upgrade(sets, C.PROVEN, 2)
+    result(up=R(up, confirmed=row(G, *up.confirmed.indices, late)), **more)
+    sets = [R(r, indices=(*r.indices, not_judged(duration=C.LONG))) for r in sets]
+    up = upgrade(sets, C.PROVEN, 2)
+    result(up=R(up, confirmed=row(G, up.confirmed.indices[0], late)), **more)
 
 
 def test_exact_figures_need_no_confirmation():
@@ -1130,6 +1144,13 @@ def test_yearly_figures_from_a_part_of_the_year_are_scaled():
         with refused("part of the year"):
             C.TimeBasis(hours, False)
     C.TimeBasis(8760, False)
+
+
+def test_a_figure_that_is_no_goal_does_not_refuse_validated():
+    part = index(1.0, 0.5, 2.0, covered=0.9, unjudged=REST, subject=C.HEAT)
+    valid_with(index(1.0, 0.5, 2.0, covered=1), part)
+    with refused("validated only"):
+        valid_with(R(part, subject=C.CRITICAL_LOAD))
 
 
 def test_the_co2_of_the_site_needs_no_share_judged_to_be_validated():
@@ -1618,6 +1639,8 @@ def test_a_battery_that_does_not_count_for_sure_has_its_reason():
             R(use, code="x")
     with refused("why a battery is"):
         R(HELD_B, code="ups")
+    with refused("how a design treats a battery"):
+        R(BY_CONTROL, use="x")
     for use in (BY_CONTROL, OFF_GRID):
         with refused("needs no reason"):
             R(use, code="ups")
@@ -1761,6 +1784,9 @@ def test_long_and_short_interruptions_are_no_more_than_all():
         for v, d in ((0.97, C.ANY_LENGTH), (0.98, C.LONG), (0.99, C.SHORT))
     ]
     row(G, *share)
+    # Rounding: 0.1 and 0.2 are just above 0.3.
+    tenth, fifth = (index(v, 0.05, 1, duration=C.LONG) for v in (0.1, 0.2))
+    row(G, index(0.3, 0.05, 1), tenth, R(fifth, duration=C.SHORT))
     # In another period, or without the whole, nothing is compared.
     row(G, whole, index(50, 40, 60, duration=C.LONG, period="b"))
     row(G, long_, short)
@@ -1775,6 +1801,8 @@ def test_energy_is_missing_exactly_when_hours_are_short():
         with refused("energy is missing exactly"):
             row(G, index(*hours), index(*energy, **kw))
     row(G, index(*some), index(*none, subject=C.HEAT, **kw))
+    # The outage hours are not compared: they can be too short for the energy to show.
+    row(G, index(*some, name="outage_hours"), index(*none, **kw))
 
 
 def test_the_critical_load_is_no_shorter_than_all_load():
@@ -1784,6 +1812,13 @@ def test_the_critical_load_is_no_shorter_than_all_load():
         row(G, some, R(some, subject=C.ALL_LOAD, value=1.5))
         with refused("the critical load is no shorter"):
             row(G, some, R(some, subject=C.ALL_LOAD, value=0.9))
+        row(
+            G,
+            R(some, value=0.1 + 0.2, low=0.1),
+            index(0.3, 0.1, 2.0, subject=C.ALL_LOAD, **kw),
+        )
+        # Heat is no part of the electrical load.
+        row(G, R(some, subject=C.HEAT), R(some, subject=C.ALL_LOAD, value=0.9))
 
 
 def test_causes_add_up_and_name_only_what_is_counted():

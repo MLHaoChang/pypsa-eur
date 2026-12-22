@@ -26,9 +26,10 @@ neither can one be read from a file.
   figures (``Index.sized``), and the model covers the year. What no run counts (``not_modelled``) stands beside it.
 * ``Source``: where a figure comes from. The study chain's five provenances, plus ``calculated``.
 
-Not compared, so a contradiction there is accepted: the ranges (not the values) of related figures with each other, the
-hours below a contract with the amount not delivered, the yearly cost of a set with ``Candidate.annual_cost_eur``, the
-kind of a battery the baseline already has with how it is treated, and whether the engine ran what its words say.
+Not compared, so a contradiction there is accepted: the ranges (not the values) of related figures with each other,
+the hours below a contract with the amount not delivered, the outage hours of the critical load with its missing
+energy, the yearly cost of a set with ``Candidate.annual_cost_eur``, the kind of a battery the baseline already has
+with how it is treated, and whether the engine ran what its words say.
 
 Pure: no pypsa, no route, no file. ``to_dict`` gives JSON, ``from_dict`` checks and rebuilds it and fails only with
 ``ContractError``.
