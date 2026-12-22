@@ -713,6 +713,9 @@ export function CampusPsseSection({ name }: { name: string }) {
             : 'These cases were written before an app update. They give every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct them.'}
         </p>
       )}
+      <p data-testid="psse-uncorrected" className="text-[12px] text-muted mb-2">
+        Each case holds its hour before reactive correction: the capacitor banks and shunt reactors are switched off, and the converters give no reactive power.
+      </p>
       <ul className="space-y-1">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">
@@ -727,9 +730,6 @@ export function CampusPsseSection({ name }: { name: string }) {
           </li>
         ))}
       </ul>
-      <p data-testid="psse-uncorrected" className="text-[12px] text-muted mt-2">
-        Each case holds its hour before reactive correction: the capacitor banks and shunt reactors are switched off, and the converters give no reactive power.
-      </p>
       {d.run_at && <p className="text-[11px] text-muted mt-1">From the run of {d.run_at.slice(0, 16).replace('T', ' ')} UTC.</p>}
       {failure && <p data-testid="psse-download-error" className="text-[12px] text-warn mt-1">{failure}</p>}
     </>
