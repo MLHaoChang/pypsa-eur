@@ -64,6 +64,9 @@ _NAME_THE_PLANT = ("Name the plant's unit and its transformer under pcc.plant in
                    "again, then run the EMT cases of the new pack.")
 NO_CAPACITY = ("No rated power for the plant, and the campus file states no connection capacity, so the results "
                f"cannot be put in per unit. {_NAME_THE_PLANT}")
+#: A pack from before packs carried the named plant's ratings (GC-28).
+PACK_WITHOUT_RATINGS = ("No rated power for the plant. The campus file names the plant, but this pack was written "
+                        "without its ratings. Run the study again, then run the EMT cases of the new pack.")
 
 
 def _capacity_not_rated(campus: dict, capacity: float) -> str:
@@ -96,8 +99,9 @@ def run_ratings(run_dir, rated_mva=None, mva_source="", rated_mw=None, mw_source
     ``rated_mw`` is the one given with its source, else the run's connection
     capacity (``campus.pcc.p_connection_mw``, named with the source the file
     states), but only where that can be the rating of the generating site
-    (:func:`_capacity_not_rated`). Where it cannot, there is no rated power
-    and ``mw_missing`` says why. ``rated_mva`` only when given with its source.
+    (:func:`_capacity_not_rated`), and never when the file names the plant
+    (``pcc.plant``), whose rating it states. Where it cannot, there is no rated
+    power and ``mw_missing`` says why. ``rated_mva`` only when given with its source.
     """
     import yaml
 
@@ -109,8 +113,11 @@ def run_ratings(run_dir, rated_mva=None, mva_source="", rated_mw=None, mw_source
         path = Path(run_dir) / CAMPUS_YAML
         if path.is_file():
             campus = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("campus") or {}
-            capacity = (campus.get("pcc") or {}).get("p_connection_mw")
-            if capacity is None:
+            pcc = campus.get("pcc") or {}
+            capacity = pcc.get("p_connection_mw")
+            if pcc.get("plant"):
+                missing = PACK_WITHOUT_RATINGS
+            elif capacity is None:
                 missing = NO_CAPACITY
             else:
                 missing = _capacity_not_rated(campus, capacity["value"])

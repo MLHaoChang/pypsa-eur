@@ -511,6 +511,14 @@ def test_every_cause_is_named(tmp_path):
     )
 
 
+@pytest.mark.parametrize("kind", ["bess", "pv", "wind", "fuel_cell", "genset"])
+def test_every_kind_that_generates_counts_as_installed_power(kind):
+    from gridspine.drivers.readback import _capacity_not_rated
+
+    campus = {"pcc": {}, "units": {"U": {"kind": kind, "p_mw": t(15.0)}}}
+    assert _capacity_not_rated(campus, 15.0) == ""
+
+
 def test_a_ups_is_not_generation_of_the_site():
     from gridspine.drivers.readback import _capacity_not_rated
 
@@ -583,6 +591,26 @@ def test_a_droop_is_not_judged_on_a_capacity_above_the_plant(tmp_path):
     ] == pytest.approx(2.4)
 
 
+@pytest.mark.parametrize("change", [None, _with_a_load, _with_an_open_tie])
+def test_a_named_plant_is_never_judged_on_the_connection_capacity(tmp_path, change):
+    # the plant is the 60 MW of PV1: 2.4 % there, 4 % (the required one) on the 100 MW
+    spec = _site(100.0)
+    units = spec["campus"]["units"]
+    del units["GEN1"]
+    units["PV1"].update(p_mw=t(60.0), s_mva=t(66.0))
+    units["BESS1"].update(p_mw=t(60.0), s_mva=t(66.0))
+    spec["campus"]["pcc"]["plant"] = {"unit": "PV1", "transformer": "TR1"}
+    if change:
+        change(spec)
+    header, case = _droop_case(tmp_path, spec, -15.0)
+    assert case["status"] == "unknown" and header["ratings"]["rated_mw"] is None
+    assert case["detail"] == (
+        "No rated power for the plant. The campus file names the plant, but this pack "
+        "was written without its ratings. Run the study again, then run the EMT cases of "
+        "the new pack."
+    )
+
+
 def test_a_pass_on_an_assumed_capacity_says_assumed(tmp_path):
     spec = _site(45.0, "assumed")
     # (0.5 - 0.2) Hz / 50 Hz / 4 % = 0.15 of 45 MW
@@ -609,6 +637,15 @@ def test_a_fault_case_says_why_its_power_is_not_judged(tmp_path):
     row = _rows(c)["active_power_recovery"]
     assert row["status"] == "unknown" and "the site has loads" in row["detail"]
     assert "the site has loads" in c["detail"]  # the app shows the case's text only
+
+
+def test_a_power_step_says_why_it_has_no_rated_power_and_a_reactive_step_does_not(
+    tmp_path,
+):
+    why = "the site has loads"
+    cases = _by_id(judge_pack(_full_pack(tmp_path), PROFILE, Ratings(mw_missing=why)))
+    assert why in cases["p_step_skmin_xrmin_up"]["detail"]
+    assert why not in cases["q_step_skmin_xrmin_up"]["detail"]
 
 
 def test_a_reason_for_no_rated_power_beside_a_rated_power_is_refused():
