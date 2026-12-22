@@ -119,6 +119,13 @@ def test_a_plan_that_meets_the_goal_is_kept_whatever_start_is_typed(loop, url, o
     assert checked in out["verdict"]
 
 
+@pytest.mark.parametrize("typed, second", [(60.0, 60.0), (1e-6, 0.01)])
+def test_the_typed_start_is_the_first_cap_after_the_users_own_plan(loop, typed, second):
+    """A start below the search's floor is tried at the floor."""
+    out = loop(_network(), COUPLING, target_lole_h=2.0, eps0=typed, max_solves=2)
+    assert [cap for cap, *_ in _caps(out)] == [10_000.0, second]
+
+
 def test_a_typed_start_looser_than_the_users_own_cap_starts_at_that_cap(loop):
     out = loop(_network(**CHEAP), COUPLING, target_lole_h=10.0, eps0=500.0,
                config={"ens_cap_permyriad": 80.0})

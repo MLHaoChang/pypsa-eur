@@ -54,7 +54,7 @@ The gate's stored copies hold no rows, so it cannot tell whether an old `unreach
 
 **Overlap.** #3060 changes the same loop files. Whoever merges second runs the loop tests of both on the trial merge. Stacked on the time-limit PR.
 
-**Tests.** MUTANTS
+**Tests.** Mutation check of the changed loop code: 604 changes to single conditions and statements, 532 caught by a test. I read the 72 that were not: they are equal values that are never solved twice, conditions that another one already implies, or missing-value guards that the callers never reach. The first solve of the user's own plan was added later and checked by hand: 6 changes, all caught.
 
 SUITES
 
