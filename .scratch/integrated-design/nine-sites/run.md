@@ -7,7 +7,7 @@ Written 22 December 2026 for the next builder. Branch `claude/one-connection-che
 
 ## How to run
 
-1. `solve9.py <worktree> <template> <out>` per template. Eight took about 10 minutes together, three at a time. The concentrator was still running after 20 minutes at a gap of 0.11 % (time limit 3,000 s) and was stopped.
+1. `solve9.py <worktree> <template> <out>` per template, with `PYTHONPATH=<worktree>/pypsa-gui/backend:<worktree>`. The ids: `eh_datacenter`, `eh_h2_hub`, `eh_microgrid`, `eh_ipp_hybrid`, each of the first three also with `_staged`, `eh_ammonia_staged`, `eh_concentrator_staged`. `NINE_GAP=0.005` loosens the gap (0.5 %) for the concentrator: name it in the table. Eight took about 10 minutes together, three at a time. The concentrator was still running after 20 minutes at a gap of 0.11 % (time limit 3,000 s) and was stopped.
 2. Copy `nine_sites.py` to `pypsa-gui/backend/tests/test_zz_nine.py` in a "before" worktree and in the branch, set `NINE_IN` and `NINE_OUT`, run `pytest -k "<template>]"` with `PYTHONPATH=<worktree>/pypsa-gui/backend:<worktree>`, delete the copy. The hybrid plant's solved file already carries the field; the code before the change ignores it.
 3. `table.py <folder> after`, with the results in `<folder>/base` and `<folder>/after`.
 
@@ -26,37 +26,29 @@ Not run: the three staged data-centre, hydrogen and microgrid sites, ammonia, co
 
 ## Issue 24: state
 
-Done: the field in the API, the app, the chat attribute list and the guide; the campus form; the scorecard's words; the invested campus keeps `pypsa_names`; the hybrid plant's template sets the field.
+**PR 1, `claude/one-connection-checks`** (this branch), conditions 1 to 6, part B and the first half of 7. Built, no PR, no OKs:
 
-**Not as GK GridSpine (9) requires.** Its answer came after the build. It is in issue 24 on `claude/reliability-network-spec` @6fe50c17e7, conditions 6 to 10, and holds over this file. What the branch has today:
+- A case of the outage check that would pass reads `not_judged`, a fail stays a fail; both say why in `note`. Also for an imported list. The summary has `not_judged` (a count) and `unstated_connections` (`reason`, `links`), only with such a pair.
+- `transformer_loading`, `campus_voltage`, `pcc_reactive`, `pcc_q_band`, `pcc_power_factor`: a pass becomes unknown, a fail stays with the reason (`_compliance_not_judged`). `pcc_voltage` stays: the compliance table is always calculated with the grid source at that bus. `switchgear` stays, with a sentence.
+- `campus_study.run_unstated` is the one function every stage asks (condition 10). A run from before the field reads out of date (`unstated_not_recorded`, in `_stale`), and its outage check does not pass on the scorecard.
+- GK's case at 110 and 20 kV: not judged / fail / pass, as its conditions say.
+- UX's texts, the suggested texts of the field (datalist), the read-only line in the campus form, "Go to field" on the scorecard row (one link, Expert only; not "Links >" with Back). The shots are not made.
 
-- While two opposite links do not say whether they are one connection, **every** case of the outage check reads `not_judged`, not only the two halves. The flow splits over the two in every case, so a unit outage "fails" on a 20 MW half or "passes" on half the flow.
-- `transformer_loading` then reads `unknown`, as is and with measures, in both compliance tables (`_loading_not_judged` in `campus_study.py`; the reason travels in the run's manifest under `unstated_connections`, written only when there is one).
+The PR body must name what still passes wrongly until PR 2: grid strength, the sizing table's "adequate", purchases for a half.
 
-The chat attribute list has an owner-set limit of 5,200 characters. It stands at 5,199: I shortened its introduction instead of raising the limit.
+**PR 2, `claude/one-connection-sizing`**, stacked on PR 1, WIP, conditions 7 to 9. Code is there, its own tests are **not written**:
 
-Tests that passed: `test_one_connection.py` 38; `test_grid_readiness_gc03.py`, `test_eh_ipp.py`, `test_physical_connection_field.py`, `test_asset_schema_*`, `test_catalogue_*`, all of each file; frontend type check; 659 frontend tests, of which two timed out under load and passed when run alone.
+- sizing table: `adequate` empty and a `note`; neither investment method buys for the group or the cable (`not_judged` in `select_assets`, `select_assets_milp`), the reason is in `unresolved`;
+- strength: fault levels, ratios and bands empty, reason in the note and the summary.
+- Open: the reason in the control strategy's `incomplete` text; condition 9, a test per reader that unknown / not judged is no pass and no lost row (`run_actions.CONTINGENCY_CHECKS`, `grid_readiness` counts near line 3286, `results_workbook/views_grid.py` near 272, `AfterRunChecks.tsx`, `chapters.ts`, reports); a MILP run; release note.
+- To ask GK: do the voltage-stability margins and the voltage-control screen fall under condition 6? They use the campus with both halves; nothing is built for them.
 
-Left:
+## Tests
 
-1. GK's conditions 6 to 10. Against the branch:
-   - 6: only a case that would pass reads `not_judged`. **A fail stays a fail**, with the reason in its note; the branch turns it into `not_judged`, and `grid_readiness._planning_counts` and its tests expect all cases or none. Also for imported lists.
-   - 7: `transformer_loading`, `campus_voltage`, `pcc_reactive`, `pcc_q_band`, `pcc_power_factor`: a pass becomes unknown, a fail stays with the note; the branch changes only `transformer_loading`, and its fails too. `pcc_voltage` only behind a grid impedance. `switchgear` stays judged, with a sentence. The group is not "adequate" in the sizing table, and neither investment method buys for it.
-   - 8 strength, 9 every reader of "unknown" and "not_judged": nothing done. 10 one function: `unstated_connections` decides, but the outage check asks the project and the sizing stage the manifest.
-   - Tests: GK's case (load 140 MW, wind 60, import link 90, export link 100, import 80), at 110 and 20 kV.
-   - Allowed split: PR 1 = the field, one cable, conditions 1 to 6 and part B; PR 2 = 7 to 9.
-   UX (65)'s changes, GO otherwise, group General:
-   - Long help: "The cable or transformer that this link is part of. Links with the same text are one connection, for example the import and the export link of one grid connection. The campus is drafted with one cable for them, and an outage takes them all. Give links that are separate connections a different text each. This does not change the solve."
-   - Suggest the texts other links already use while typing (a datalist, as in `AssistantModelSettings.tsx`); if the panel cannot, a line under the field: "Same connection as: <links>" or "No other link has this text."
-   - Campus form: "Links of this connection" as one read-only line, names separated by commas.
-   - Reason: "Not judged: the project does not say whether the links “grid_export” and “grid_import” are one connection. They join the same two buses in opposite directions. If they are one, give both the same text in “Physical connection”. If they are two, give each a different text. Then select “Draft again” under Campus file." The draft note without "Not judged: ". One sentence per pair, five, then "and N more", tested at six. Once per pair in one list. On the row a link "Links >" that opens one of the two, with Back, if it can be made.
-   - Refusals, no lists in Python form: "The campus file draws the links “grid_import” and “grid_export” as one connection, “GRID_CONNECT”, but the project no longer gives them the same “Physical connection”. Select “Draft again” under Campus file." / "The project gives the links “grid_import” and “grid_export” the same “Physical connection”, but the campus file draws them as separate connections: “A” and “B”. Select “Draft again” under Campus file." / "The links “a” and “b” have the same “Physical connection”, “grid connection”, but do not join the same two electrical buses. Correct the text or the buses."
-   - Shots, crops of at most 800 px: field with help, campus form, the not-judged scorecard rows in Guided and Expert, one dark, one refusal.
-   GridSpine 02 (session_01G7qCunBzYyJzVrXyLNwniq) merges campus files by `pypsa_name`; whoever lands second teaches its merge the list `pypsa_names`.
-2. `scripts/coord/prepush.sh`: **not run**. `tests/gridspine/test_campus_run_pin.py`, `test_campus_invest.py` and `test_carries_hour.py`: not run since the last change.
-3. Mutants, not finished: `producers/campus.py`, `drivers/campus_study.py`, `ingest/campus.py` against `test_one_connection.py`; `static/loadflow.py` against `test_carries_hour.py`; `grid_readiness.py` against `test_grid_readiness_gc03.py`; `--base` the "before" commit.
-4. The other five templates.
-5. PR after #3074 and #3075 are on master.
+Passed on this branch: `test_one_connection.py` 50, frontend type check, `PropertiesPanel.linkEditRequest` and `CampusFileForm`, `test_grid_readiness_gc03.py`, `test_asset_schema_attrs_doc.py`, `test_asset_schema_fields.py`, `test_physical_connection_field.py`, `test_catalogue_model_names.py`, and the first 26 of 71 selected files of `tests/gridspine` (alphabetical, no failure).
+Not run, or not on the final code: `test_campus_electrical_service.py`, `test_campus_planning_strength_stage.py` (the tree changed under it), the rest of `tests/gridspine` including `test_campus_invest.py`, `prepush.sh`, `affected-tests.py`, mutants (`producers/campus.py`, `drivers/campus_study.py`, `ingest/campus.py`, `static/loadflow.py`, `grid_readiness.py`; `--base` a merge of #3074 and #3075).
+
+GridSpine 02 (session_01G7qCunBzYyJzVrXyLNwniq) merges campus files by `pypsa_name`; whoever lands second teaches its merge the list `pypsa_names`.
 
 ## Conditions of issue 24 compared with the branch
 
