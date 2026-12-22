@@ -32,7 +32,7 @@ GK GridSpine (11) confirmed the GO and the conditions. UX (68) gave the words of
 - The hybrid plant's 3 fails of 10 are the same on issue 24's branch. Neither microgrid has a transformer that is sized, so the follow-up below concerns no template.
 
 - `prepush.sh` passed on the reviewed code (two mapped backend steps cut off at 300 s without a failure; CI covers them). After the last merge of `claude/one-connection-checks` the closest files were run again.
-- Mutants of `campus_study.py`: 9 of 10 stopped; the survivor only indents an existing line. One survivor in `_planning_counts` is equivalent: without `failures` in the check of an open connection, `not_judged` == `cases` beside a fail still disagrees with the table's rows.
+- Mutants of `campus_study.py`: 9 of 10 stopped; the survivor only indents an existing line. Service modules: 61 of 65 in `grid_readiness.py` and 17 of 18 in `campus_electrical_service.py`; four of the five survivors now fail a test added afterwards. The last one, in `_planning_counts`, is equivalent: without `failures` in the check of an open connection, `not_judged` == `cases` beside a fail still disagrees with the table's rows.
 
 Left: the reviews of the PR (GK GridSpine (12), UX (68), then the second pass (18)).
 

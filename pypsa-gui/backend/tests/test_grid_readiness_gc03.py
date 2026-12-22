@@ -431,6 +431,7 @@ def test_off_grid_without_a_run_the_row_keeps_its_sentence(tmp_path, monkeypatch
 
 def test_the_state_serves_no_old_result_of_an_open_connection(tmp_path):
     run = _run_dir(tmp_path)
+    assert ce._planning_results(run) is None  # no outage check in this run
     _planning(tmp_path, verdict="fail", failures=2, tie_open=True)
     assert ce._planning_results(run) == {
         "verdict": "unknown",
