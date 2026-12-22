@@ -1497,7 +1497,8 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
                 if k not in _BLOCK_SECTIONS or k == section_id}
     own_path = f"/sections/{section_id}"
     own = section.payload or {}  # its own sentences name the section in words, not by id
-    own_notes = (own.get("solve_note"), (own.get("left_out") or {}).get("text"))
+    left_out = own.get("left_out")  # the findings chapter keeps a count under this name
+    own_notes = (own.get("solve_note"), left_out.get("text") if isinstance(left_out, dict) else None)
     table_ids = [t.table_id for t in evidence.tables.values()
                  if t.source_path == own_path
                  or t.source_path.startswith(own_path + "/")

@@ -527,7 +527,9 @@ def test_a_study_whose_solve_is_not_loaded_says_units_may_be_missing(
     assert study_solve.left_out(after_study) == line
 
 
-@pytest.mark.parametrize("why", ["no solve kept", "own solve", "running", "all sized"])
+@pytest.mark.parametrize(
+    "why", ["no solve kept", "own solve", "running", "none to size", "all sized"]
+)
 def test_nothing_is_said_when_no_unit_can_be_missing(after_study, template, why):
     after_study.solver_state.pop(study_solve.KEY)
     record = after_study.solver_state["eh_study"]
@@ -537,9 +539,14 @@ def test_nothing_is_said_when_no_unit_can_be_missing(after_study, template, why)
         after_study.network = _solved(template, built=0.0)
     elif why == "running":
         record["status"] = "running"
-    else:
+    elif why == "none to size":
         for table, nom, _unit in study_solve._SIZED:
             getattr(after_study.network, table)[f"{nom}_extendable"] = False
+    else:
+        for table, nom, _unit in study_solve._SIZED:
+            live = getattr(after_study.network, table)
+            live.loc[live[f"{nom}_extendable"], [nom, f"{nom}_opt"]] = 5.0
+        assert after_study.network.generators.p_nom_extendable.any()
     assert study_solve.left_out(after_study) is None
 
 
