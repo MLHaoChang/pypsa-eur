@@ -483,7 +483,7 @@ def merge_campus(
                 )
                 continue
             if target is None:
-                deleted = record is not None and eid in bases
+                deleted = eid in bases
                 if _counts_as_closed(section, el, out, open_ties):
                     note("left_open")
                     if not deleted:
@@ -825,9 +825,7 @@ def _app_grid(pcc) -> bool:
 def _app_fields(section, el, now) -> tuple:
     """The fields of one element that are the app's, before its island block."""
     if _app_rating(el):  # of a unit: nothing else has a p_mw
-        return tuple(
-            f for f in (*_RATING, "pf", "e_mwh") if f in el and _assumed(el, f)
-        )
+        return tuple(f for f in (*_RATING, "pf", "e_mwh") if _assumed(el, f))
     if _app_trafo(el):
         return _TRAFO
     if section == "cables":

@@ -459,6 +459,7 @@ def test_a_draft_without_a_record_gets_the_new_unit_and_leaves_out_what_hangs_on
         ("cables", "feeder2", None),
         ("units", "gen3", 7.0),
     }
+    assert what(out, "left_out") == {("new", None), ("feeder2", None), ("gen3", "p_mw")}
     assert out.names["left_out"] == {
         "buses": ["new"],
         "cables": ["feeder2"],
@@ -793,6 +794,14 @@ def test_an_added_battery_takes_its_block_and_joins_the_ride_through():
 
 
 @pytest.mark.parametrize("record", [True, False], ids=["record", "no record"])
+def test_an_added_battery_the_list_already_names_is_there_once(record):
+    old = draft(island=ride("bess"))
+    old["island"]["ride_through_storage"] = ["BESS", "BESS2"]
+    new = draft(island=ride("bess", "bess2"), extra=NEW_BESS)
+    assert merge_campus(old if record else None, old, new).campus == new
+
+
+@pytest.mark.parametrize("record", [True, False], ids=["record", "no record"])
 def test_a_removed_battery_leaves_the_ride_through(record):
     both = {"island": ride("bess", "bess2"), "extra": NEW_BESS}
     out = follow(both, {"island": ride("bess")}, record=record)
@@ -943,7 +952,9 @@ def test_a_hand_written_file_is_used_as_it_is_when_the_project_cannot_be_drafted
     n, mine = solved(gen=20.0), by_hand()
     break_it(n)
     for record in (None, draft()):
-        out = follow_solve(n, record, mine, by_hand=True)
+        names = record and {"left_out": {"units": ["gen"]}}
+        out = follow_solve(n, record, mine, by_hand=True, names=names)
+        assert out.names == (names or {})
         assert out.campus == mine and out.record == record and out.above == []
         (note,) = out.notes
         assert note["what"] == "not_compared" and note["to"]
@@ -1053,8 +1064,15 @@ def test_two_values_are_the_same(x, y, same):
         dict(sk_min_mva=a(2500.0)),
         dict(sk_max_mva=a(2500.0), sk_min_mva=a(2500.0)),
         dict(rx_min=a(0.2)),
+        dict(rx_max=a(0.2), rx_min=a(0.2)),
     ],
-    ids=["from a datasheet", "a lower minimum", "no typical level", "another R/X"],
+    ids=[
+        "from a datasheet",
+        "a lower minimum",
+        "no typical level",
+        "another R/X",
+        "no typical R/X",
+    ],
 )
 def test_a_typed_grid_level_is_not_the_apps_without_a_record(edit):
     out = follow({}, BIGGER, lambda c: c["pcc"].update(edit), record=False)
@@ -1126,6 +1144,18 @@ def test_elements_without_a_name_are_matched_by_their_ids():
     mine["cables"]["SPARE_1"]["max_i_ka"] = typed(9.0)
     with pytest.raises(CampusMergeRefused, match="builds the cable “SPARE_1”, but you"):
         merge_campus(old, mine, draft())
+
+
+def test_what_goes_without_a_record_is_what_the_app_drafted():
+    out = follow({"extra": COUPLER}, {}, record=False)
+    assert out.campus == draft()  # the bus too, which has no rating
+    words = refusal(
+        {},
+        {"bess": 0.0},
+        lambda c: c["units"]["BESS"].update(s_mva=a(99.0)),
+        record=False,
+    )
+    assert "“bess”, but you typed data" in words
 
 
 def test_a_tie_no_longer_built_goes_without_a_record():
