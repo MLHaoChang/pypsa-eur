@@ -478,13 +478,15 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
         out[detail] = out[detail].fillna("").astype(object)
         for i in out.index[judged | (out["check"] == "switchgear")]:
             was = set(compliance.loc[i, statuses])
-            # no size is recommended for a group that may be a half ("<group>: 2 x 40 MVA recommended ...")
+            # no size is recommended for a group that may be a half ("<group>: 2 x 40 MVA recommended ..."), and an
+            # unjudged row says no "passes within the solver tolerance ..."
             said = "; ".join(x for x in out.at[i, detail].split("; ")
-                             if not (" MVA recommended" in x and set(x.split(": ")[0].split("+")) & set(unstated)))
+                             if not (" MVA recommended" in x and set(x.split(": ")[0].split("+")) & set(unstated))
+                             and not (judged[i] and x.startswith("passes ")))
             if not judged[i]:
                 out.at[i, detail] = f"{said}; {SPLIT_FAULT_NOTE}" if said else SPLIT_FAULT_NOTE
             elif was & {"pass", "fail"}:
-                out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why} {said}".strip()
+                out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why}" + (f" As drawn: {said}" if said else "")
     out.loc[judged, both] = out.loc[judged, both].replace("pass", "unknown")
     return out
 

@@ -369,6 +369,9 @@ def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(t
     assert set(judged) == {"pcc_voltage", "switchgear"} and rest.at["pcc_voltage", "status_as_is"] == "pass"
     assert "pass" not in set(rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_as_is"])
     assert SPLIT_FAULT_NOTE in rest.at["switchgear", "detail"]
+    # the figures are marked as drawn, and no detail says that the check passes
+    unjudged = rest.loc[rest["status_as_is"] == "unknown", "detail"]
+    assert unjudged.str.contains("under Campus file. As drawn: ").any() and not unjudged.str.contains("passes").any()
     invest_campus(out)
     row, rest = loading(out, COMPLIANCE_INVESTED_CSV)
     assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
