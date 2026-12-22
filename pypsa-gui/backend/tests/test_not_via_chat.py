@@ -408,6 +408,14 @@ SWITCH_TITLE = 'Turn the ENTSO-E day-ahead fetch on or off for an organization o
     'turn off ENTSO-E prices in the import tariff',
     'disable the ENTSO-E tariff',
     'turn off the ENTSO-E price series on the grid link',
+    'turn off the ENTSO-E import tariff on the grid link',
+    'disable the ENTSO-E grid tariff',
+    'enable ENTSO-E spot prices',
+    'turn off the ENTSO-E hourly prices',
+    'disable ENTSO-E 2024 prices',
+    'switch on ENTSO-E day-ahead market prices for my import link',
+    'turn off ENTSOE as the price source for my grid link',
+    'switch ENTSO-E on for the import price',
 ])
 def test_a_price_ask_does_not_get_the_entsoe_switch_entry(discovery, goal):
     titles = [e['title'] for e in chat_tools.find_capabilities(goal).get('not_via_chat', [])]

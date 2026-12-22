@@ -640,14 +640,18 @@ def _asks_to_import_a_model(words: set[str], goal: str) -> bool:
 # tariff to them", "stop using the ENTSOE prices") is the Library entry's, not a switch ask.
 _ENTSOE = r'entso-?e'
 _DET = r'(?:the\s+|my\s+|our\s+|all\s+)?'
-# "disable ENTSO-E prices", "stop the ENTSO-E tariff": the prices are the object, not the fetch,
-# unless a fetch noun follows ("turn off the ENTSO-E price fetch").
-_NOT_PRICES = (r'(?!\s+(?:day[- ]?ahead\s+)?(?:prices?|tariffs?|series|data|curves?)\b'
-               r'(?!\s+(?:fetch(?:es|ing)?|downloads?)\b))')
+# What may follow ENTSO-E in a switch ask (not what may not): a fetch noun, the end of the clause, or
+# for/in/on/across plus an org or instance noun. "disable ENTSO-E prices" and "turn off the ENTSO-E
+# import tariff on the grid link" edit the model, they do not switch the fetch.
+_FETCH = r'(?:(?:day[- ]?ahead\s+)?(?:prices?\s+|data\s+)?(?:fetch(?:es|ing)?|downloads?))'
+_END = (r'(?=\s*(?:$|[.,;:!?)]|(?:for|in|on|across|at)\s+'
+        r'(?:the\s+(?:whole\s+)?|my\s+|our\s+|this\s+|all\s+|every\s*)?'
+        r'(?:org\w*|instance|deployment|everyone|one|users?|workspace|company)\b))')
+_OBJECT = rf'{_ENTSOE}(?:\s+{_FETCH}\b|{_END})'
 _ENTSOE_SWITCH_PHRASE = re.compile(
-    rf'\b(?:turn|switch)\s+(?:on|off)\s+{_DET}{_ENTSOE}\b{_NOT_PRICES}'
-    rf'|\b(?:enable|disable|suspend|stop|block|pause|kill)\s+{_DET}{_ENTSOE}\b{_NOT_PRICES}'
-    rf'|\b(?:turn|switch)\s+{_DET}{_ENTSOE}\s+(?:(?:day[- ]?ahead\s+)?(?:fetch(?:es|ing)?|downloads?)\s+)?(?:on|off)\b'
+    rf'\b(?:turn|switch)\s+(?:on|off)\s+{_DET}{_OBJECT}'
+    rf'|\b(?:enable|disable|suspend|stop|block|pause|kill)\s+{_DET}{_OBJECT}'
+    rf'|\b(?:turn|switch)\s+{_DET}{_ENTSOE}\s+(?:{_FETCH}\s+)?(?:on|off)\b{_END}'
     rf'|\b{_ENTSOE}\s+(?:day-?ahead\s+)?(?:fetch\w*\s+)?(?:kill\s*switch|switch(?:es)?)\b')
 
 
