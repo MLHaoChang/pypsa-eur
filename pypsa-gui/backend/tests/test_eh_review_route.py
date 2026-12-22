@@ -294,3 +294,30 @@ def test_the_workbook_about_carries_the_real_study_verdict(
     assert about()["Verdict"] == expected
     session_ctx(client).solver_state.pop(EH_REPORT_STORE_KEY, None)  # a later solve cleared the report
     assert "Verdict" not in about()
+
+
+def test_the_lever_table_survives_a_later_solve(client, install_network, session_ctx):
+    """Microgrid walkthrough issue 10: a solve clears the stored table; the kept study report
+    still holds it, so the route serves that copy and says so."""
+    _setup(client, install_network)
+    url = "/api/results/eh_levers"
+    state = session_ctx(client).solver_state
+    table = {"kind": "storage_duration", "options": [{"kind": "storage_duration", "value": 8.0}]}
+    record = {"status": "done", "report": {"sections": {
+        "levers": {"status": "ok", "payload": table, "note": None}}}}
+    try:
+        state["eh_lever_comparison"], state["eh_study"] = None, record
+        r = client.get(url)
+        assert r.status_code == 200, r.text
+        assert r.json() == {**table, "stale": True}
+        # The stored table wins and carries no mark.
+        state["eh_lever_comparison"] = {**table, "options": []}
+        assert client.get(url).json() == {**table, "options": []}
+        # A running study's record describes another run; a study without levers has none.
+        state["eh_lever_comparison"] = None
+        state["eh_study"] = {**record, "status": "running"}
+        assert client.get(url).status_code == 204
+        state["eh_study"] = {"status": "done", "report": {"sections": {}}}
+        assert client.get(url).status_code == 204
+    finally:
+        state["eh_lever_comparison"] = state["eh_study"] = None
