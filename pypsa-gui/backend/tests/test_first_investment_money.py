@@ -236,6 +236,58 @@ def test_the_lifecycle_cost_follows_the_money_paid():
     assert capital(0.02) / capital(0.0) == pytest.approx(PAID / 1000.0)
 
 
+SUNK = (AssetFinance("pv", "Generator", 0.0, 40.0, carrier="solar"),)
+
+
+@pytest.mark.parametrize(
+    "incentive",
+    [
+        Incentive(kind="grant", amount=50.0, grant_tax_treatment="taxable"),
+        Incentive(kind="ptc", rate=5.0, feoc_flag=False),
+        Incentive(kind="itc", rate=0.3),
+        Incentive(kind="grant", rate=0.1, grant_tax_treatment="reduces_basis"),
+    ],
+)
+def test_no_rate_drops_no_incentive_of_a_project_that_builds_nothing(incentive):
+    """Nothing is paid, so no rate is needed: the figures are those of a case that states one."""
+    # A production credit is a rule of the US tax pack.
+    ptc = incentive.kind == "ptc"
+    pack = load_pack("us_federal", as_of=date(2026, 1, 1)) if ptc else None
+
+    def run(capex, *incentives):
+        case = _case(
+            capex,
+            assets=SUNK,
+            incentives=list(incentives),
+            currency="USD" if ptc else "EUR",
+            construction_start=date(2026, 1, 1),
+            pwa_met=True,
+        )
+        return run_case(case, pack, layers=LAYER)
+
+    without, stated = (run(c, incentive) for c in (None, 0.02))
+    assert without.incentives.reasons == stated.incentives.reasons == []
+    assert without.incentives.status == stated.incentives.status == "ok"
+    npv = [r.metrics["project_post_tax_npv"] for r in (without, stated)]
+    assert npv[0] == pytest.approx(npv[1])
+    gained = npv[0] - run(None).metrics["project_post_tax_npv"]
+    counts = ptc or incentive.amount is not None
+    assert gained > 1.0 if counts else gained == pytest.approx(0.0)
+
+
+def test_a_share_of_an_investment_without_a_rate_says_what_is_missing():
+    for inc in (
+        Incentive(kind="itc", rate=0.3),
+        Incentive(kind="grant", rate=0.1, grant_tax_treatment="taxable"),
+        Incentive(kind="grant", amount=50.0, grant_tax_treatment="reduces_basis"),
+    ):
+        got = _run(capex=None, incentives=[inc]).incentives
+        assert (got.status, got.reasons) == (
+            "not_established",
+            ["escalation_missing:capex"],
+        )
+
+
 def test_a_first_and_a_later_stage_pay_the_same_real_price():
     assets = tuple(
         AssetFinance(a, "Generator", 1000.0, 40.0, carrier="solar")
