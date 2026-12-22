@@ -61,7 +61,7 @@ function Scalar({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
 function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: string; path: Path; value: { value: unknown; source: unknown } }) {
   // gridspine takes `user` for a load's power factor only
   const words: Record<string, string> = path[path.length - 1] === 'pf'
-    ? { ...ISLAND_SOURCE_WORDS, user: 'Stated in the project (typed or imported)' } : ISLAND_SOURCE_WORDS
+    ? { ...ISLAND_SOURCE_WORDS, user: 'From the project (entered or imported)' } : ISLAND_SOURCE_WORDS
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       {label}
@@ -88,16 +88,27 @@ const SiteLoadDemands = createContext<Record<string, SiteLoadDemand>>({})
 function DemandNote({ pf, demand }: { pf: unknown; demand?: SiteLoadDemand }) {
   if (!demand || !isTagged(pf) || pf.source === 'measured' || pf.source === 'datasheet') return null
   const n = (v: number) => String(Number(v.toPrecision(3)))
-  const text = demand.q_leading_mvar > 0
-    ? `The project states a leading demand of ${n(demand.q_leading_mvar)} Mvar on this load, which this file leaves out.`
-    : `${n(demand.pf)}, from ${n(demand.q_mvar)} Mvar at ${n(demand.p_mw)} MW`
-  const same = Math.abs(Number(pf.value) - demand.pf) < 5e-4
+  const inFile = Number(pf.value)
+  const from = `${n(demand.q_mvar)} Mvar at ${n(demand.p_mw)} MW`
+  if (demand.q_leading_mvar > 0) {
+    return (
+      <p data-testid="load-demand-note" className="text-warn">
+        In the project this load supplies {n(demand.q_leading_mvar)} Mvar (leading). This file can’t hold that, so the
+        study {inFile === 1 ? 'counts no reactive power for it' : `uses a power factor of ${n(inFile)} for it`}.
+      </p>
+    )
+  }
+  if (Math.abs(inFile - demand.pf) < 5e-4) {
+    return <p data-testid="load-demand-note">Power factor {n(demand.pf)}, from {from}.</p>
+  }
   return (
-    <p data-testid="load-demand-note" className={same ? undefined : 'text-warn'}>
-      {demand.q_leading_mvar > 0 ? text : same ? `Power factor ${text}.` : `The project now states power factor ${text}. The study keeps the number in this file.`}
+    <p data-testid="load-demand-note" className="text-warn">
+      The project now gives a power factor of {n(demand.pf)} ({from}). The study still uses {n(inFile)} from this file.
+      To use the new value, enter it above.
     </p>
   )
 }
+
 /** gridspine's word for a kind the user leaves open: an answer, which a file without the key is not. */
 const OPEN = 'not_stated'
 
