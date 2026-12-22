@@ -70,3 +70,7 @@ Order of work the coordinator asked for, none of it started:
 3. Write `.scratch/integrated-design/spec.md`, covering RELIABILITY-OPT-1, INTEGRATED-GOAL-1, GOAL-COST-CO2-1 and INTEGRATED-DESIGN-1, with the network plan as one part.
 
 Second pass for both plans: session_01G7qCuiRzZPSpyjL1PBgpeB. Step 1, the wording (`issues/01`), may go on now.
+
+## GK GridSpine (5) verdict, 22 December
+
+Plan GO for S2 and S3 with 15 conditions, copied into `issues/02-judge-one-outage-state.md`. They change section 3 of the spec (taps act, island band, dead buses, structured island reasons). It also corrected the measured table in the spec.
