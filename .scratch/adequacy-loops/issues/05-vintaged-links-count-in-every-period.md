@@ -15,7 +15,7 @@ Type: task
 
 The adequacy engines give an asset built in steps (vintages) only the capacity that exists in each investment period. `activity.vintage_breakdown` looks the steps up by component class through `_CLASS_OF_COMP`, which lists `generators` and `storage_units` only. `vintage_service.SUPPORTED_COMPONENTS` also writes them for `Link`, so for a Link the steps are never found and the plain rule applies: the final size in every period.
 
-A split battery's power is its charger and discharger Links (`split_power_by_period`). When those are built in steps, the Monte Carlo counts the last period's size from the first period on, so early periods look more reliable than they are.
+A split battery's power is its charger and discharger Links (`split_power_by_period`). When those are built in steps, the Monte Carlo counts the last period's size from the first period on, so early periods look more reliable than they are: a false pass, never a false fail. Reported to the coordinator on 2026-12-22.
 
 Checked on master 3ec1ec89 with one asset of each class, 10 MW built in 2030 and 20 MW in 2040, and the same `vintage_results` entry: `capacity_by_period` gives the Generator `[10, 30]` and the Link `[30, 30]`.
 

@@ -153,7 +153,7 @@ def test_every_row_cites_its_ram_run_and_fits_the_record():
         assert R._constraint(row) == row
 
 
-def test_an_exchange_without_a_run_id_is_refused():
+def test_an_exchange_with_an_empty_run_id_is_refused():
     with pytest.raises(X.RamExchangeError, match="needs the id of its run"):
         X.constraints_out(_model(THREE, 40.0), NAMES, 0.99, "")
 
