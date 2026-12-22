@@ -1,0 +1,3 @@
+import { defineConfig } from 'vitest/config'
+import react from '@vitejs/plugin-react'
+export default defineConfig({ root:'/tmp/claude-0/s/285990941961/scratchpad/rev-study/fe', cacheDir:'/tmp/claude-0/s/285990941961/scratchpad/rev-study/fe/.cache', plugins:[react()], resolve:{dedupe:['react','react-dom','@tanstack/react-query','zustand'], alias:[{find:/^(react|react-dom|@tanstack\/react-query|@testing-library\/react)$/,replacement:'/home/user/pypsa-eur/pypsa-gui/frontend/node_modules/$1'}]}, server:{fs:{strict:false}}, test:{environment:'jsdom',setupFiles:['/home/user/pypsa-eur/pypsa-gui/frontend/vitest.setup.ts'],include:['*.test.tsx']}})

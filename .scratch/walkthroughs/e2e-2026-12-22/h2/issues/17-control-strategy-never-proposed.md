@@ -11,3 +11,7 @@ Evidence: reproduced in-process by a code-review subagent; not seen live
 ## Where to look
 
 pypsa-gui/backend/services/control_strategy.py:118-150.
+
+## Repro
+
+`../repro/`: rev-grid/test_e.py

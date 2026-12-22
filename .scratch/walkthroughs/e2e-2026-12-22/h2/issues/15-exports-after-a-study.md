@@ -11,3 +11,7 @@ Evidence: seen live in the app for a; reproduced in-process by a code-review sub
 ## Where to look
 
 (b) reports/network_chapters.py:276, results/dispatch_digest.py:154 (c) routers/results.py:3332 (d) routers/io.py _write_excel (e) reports/evidence.py:459, network_chapters.py:305.
+
+## Repro
+
+`../repro/`: rev-export/drive.py, rev-export/stale.py

@@ -11,3 +11,7 @@ Study run, then an edit (load, electrolyser, tariff, CO2 price, VoLL, discount r
 ## Where to look
 
 pypsa-gui/frontend/src/pages/results/EhReferenceDesignPanel.tsx:1773 waits for `stale`; use edited_since_study.
+
+## Repro
+
+`../repro/`: rev-study/test_stale.py, rev-study/fe/repro.test.tsx

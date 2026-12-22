@@ -11,3 +11,7 @@ Staged projects: "Total new investment per year" gets an 18-year sum (88.4 M; th
 ## Where to look
 
 CapacityExpansion.tsx:1014, SummaryTab.tsx:358 with summary.ts:26.
+
+## Repro
+
+`../repro/`: rev-cost/last.py, rev-cost/econ.py

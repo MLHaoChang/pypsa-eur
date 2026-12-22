@@ -11,3 +11,7 @@ eh_h2_hub_staged with the electrolyser cut to 10 MW and new ones about 0: status
 ## Where to look
 
 pypsa-gui/backend/services/adequacy/report.py:464-473 subtracts undiscounted shed cost from the discounted objective.
+
+## Repro
+
+`../repro/`: rev-study/test_unmet.py

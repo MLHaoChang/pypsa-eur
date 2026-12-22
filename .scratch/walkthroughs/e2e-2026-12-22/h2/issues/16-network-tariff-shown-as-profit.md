@@ -11,3 +11,7 @@ grid_import shows the network tariff as net profit (H2 staged 19.80 M, hub 0.25 
 ## Where to look
 
 services/results/asset_economics.py:863,880; compare/economics.py; CompareView.tsx:1727.
+
+## Repro
+
+`../repro/`: rev-cost/more.py, rev-cost/econ.py

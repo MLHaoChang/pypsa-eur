@@ -67,3 +67,21 @@ Master f11b1555, uvicorn and Vite, Chromium 1440x900, dev admin, real HiGHS solv
 - Charts against their data; dark theme.
 - The three "applies or not" messages for control and grid stages on the staged hubs, live.
 - `tests/test_product_cost_active_years.py` is a draft: all 6 cases stop with StopIteration (no row named "new"), including the one that should pass today, so its fixture is wrong and it proves nothing yet.
+
+## Repro scripts
+
+`repro/rev-*` are the review subagents' scripts, `repro/walk` the browser driver, API client and network oracle. They were written in a session scratch directory and hold its absolute paths, so change those first. `rev-cost/env.sh` was left out.
+
+## GK B (113) plan verdict for 01 and 04: GO, with conditions
+
+- L1: use `period_utils.active_period_years` for a row's by_period capex and fom; the row total is the sum of its periods, the fleet the sum of its rows. No fixed cost keeps `total_years_factor`. VOM and electricity unchanged.
+- L2: `capex_eur_per_year` stays an annual rate. Check every reader that multiplies it by the horizon (frontend, reports, workbook, chat); name the result in the PR body.
+- L3: tests with literal values: built in period 2, retired after period 1, never active (no cost, no division by zero, LCOH null when it made nothing), `active=False`; unequal period lengths; flat networks byte-equal. Say whether vintage-expanded units (`n.meta["vintage_results"]`) reach this code; if so, test one.
+- L4: each electrolyser's horizon fixed cost equals asset_economics. Before and after template figures in the PR body (MONEY-YR-SEED-1). An LCOA test that gives the Haber-Bosch a fixed cost.
+- L5: `_quiet_read` waits only when `_quiet` returns None or the epoch moved: short sleeps, 1 s monotonic deadline in total, never while holding a lock. First check that every caller is a sync route. A read that raises while the epoch held still raises at once. A solve known to be running gets its 409 without the wait.
+- L6: tests: lock released within the bound gives 200; lock held gives 409 within the bound (fake clock); a write landing mid-read is retried, never served; the read's own error is raised without a retry.
+- At the trial merge run the lcoh, lcoa and asset_economics suites, test_report_chapters, the results-workbook tests and the smoothing route tests.
+
+## Assistant turns (KEY-1)
+
+For live turns the API may be started with ANTHROPIC_API_KEY set from PROBE_ANTHROPIC_KEY, for that process only; never print or commit the value. About one live turn per stage, the scripted provider for the rest. Not tried in this session.

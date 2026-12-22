@@ -11,3 +11,7 @@ eh_h2_hub, electrolyser 60 to 10 MW: 159,432 of 219,000 MWh H2 unmet, status don
 ## Where to look
 
 eh_review.py has no rule; pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsCard.tsx shows nothing.
+
+## Repro
+
+`../repro/`: rev-study/test_unmet.py, rev-study/fe/repro.test.tsx

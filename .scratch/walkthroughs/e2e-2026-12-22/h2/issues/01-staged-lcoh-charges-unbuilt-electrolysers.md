@@ -11,3 +11,7 @@ eh_h2_hub_staged headlines 2.594 EUR/kg. Charging electrolyser_new_2030 for 15 y
 ## Where to look
 
 services/results/lcoh.py multiplies fixed cost by all horizon years and books it in every period; use period_utils.active_period_years. Same in lcoa.py (latent: Haber-Bosch has no fixed cost today). Plan sent to GK B (113). Draft test: tests/test_product_cost_active_years.py (its fixture is not right yet, see README).
+
+## Repro
+
+`../repro/`: rev-cost/oracle.py

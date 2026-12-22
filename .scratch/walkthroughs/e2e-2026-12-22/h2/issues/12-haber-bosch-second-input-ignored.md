@@ -11,3 +11,7 @@ Expert Economics: Haber-Bosch energy -513,674 MWh (correct +3,473,351), no LCOE.
 ## Where to look
 
 services/results/asset_economics.py:820-845; services/asset_results/compute.py:1476,1526,774,1490.
+
+## Repro
+
+`../repro/`: rev-cost/econ.py, rev-export/drive.py
