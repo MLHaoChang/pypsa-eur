@@ -1027,14 +1027,22 @@ def test_member_cap_is_checked_again_while_reading(tmp_path, monkeypatch):
         opener()
 
 
+@pytest.mark.parametrize("name", ["gone.xml", "gone.zip"])
+def test_an_unreadable_model_is_named_without_its_folder(tmp_path, name):
+    with pytest.raises(ImportFormatError, match=f"^{name} ") as e:
+        _read_input([tmp_path / name])
+    assert str(tmp_path) not in str(e.value)
+
+
 def test_loose_csv_refusals(tmp_path):
     for d in ("a", "b"):
         (tmp_path / d).mkdir()
         (tmp_path / d / "x.csv").write_bytes(b"1")
     with pytest.raises(ImportFormatError, match="two data files are named x.csv"):
         _read_input([IRL, tmp_path / "a" / "x.csv", tmp_path / "b" / "x.csv"])
-    with pytest.raises(ImportFormatError, match="gone.csv cannot be read"):
+    with pytest.raises(ImportFormatError, match="gone.csv cannot be read") as e:
         _read_input([IRL, tmp_path / "gone.csv"])
+    assert str(tmp_path) not in str(e.value)
     path = _zip_of(tmp_path / "m.zip", {"m.xml": b"<a/>", "x.csv": b"2"})
     with pytest.raises(
         ImportFormatError, match="x.csv is both in m.zip and given separately"

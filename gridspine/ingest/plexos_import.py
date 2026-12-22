@@ -313,8 +313,10 @@ def _read_zip(path: Path) -> _Input:
     try:
         zf = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError) as exc:
+        # An OSError's own text holds the full path, a server folder for an upload.
+        why = exc.strerror if isinstance(exc, OSError) else exc
         raise ImportFormatError(
-            f"{path.name} is not a readable zip file: {exc}"
+            f"{path.name} is not a readable zip file: {why}"
         ) from exc
     with zf:
         infos = zf.infolist()
@@ -416,7 +418,7 @@ def _read_input(paths: Sequence[Path]) -> _Input:
         try:
             size = p.stat().st_size
         except OSError as exc:
-            raise ImportFormatError(f"{p.name} cannot be read: {exc}") from exc
+            raise ImportFormatError(f"{p.name} cannot be read: {exc.strerror}") from exc
         if p.name in loose:
             raise ImportFormatError(f"two data files are named {p.name}")
         if size > MAX_CSV_BYTES:
@@ -437,7 +439,7 @@ def _read_input(paths: Sequence[Path]) -> _Input:
     try:
         xml = path.read_bytes()
     except OSError as exc:
-        raise ImportFormatError(f"{path.name} cannot be read: {exc}") from exc
+        raise ImportFormatError(f"{path.name} cannot be read: {exc.strerror}") from exc
     return _Input(path.name, xml, loose, [path.name, *names])
 
 

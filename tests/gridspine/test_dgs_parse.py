@@ -408,7 +408,9 @@ def test_an_unreadable_file_is_refused_naming_it(tmp_path, content, words):
         path.write_bytes(content)
     with pytest.raises(ContractError) as e:
         parse_dgs(path)
-    assert str(path) in str(e.value) and words in str(e.value)
+    # The file only: an upload is read from a temporary folder on the server.
+    assert str(e.value).startswith("DGS bad.dgs") and words in str(e.value)
+    assert str(tmp_path) not in str(e.value)
 
 
 def test_a_file_with_a_byte_order_mark_is_read(tmp_path):
