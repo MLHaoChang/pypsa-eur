@@ -21,3 +21,15 @@ Status: needs-triage
 The sizing loop's rounds before the transformer is fixed have the same gap; from the freeze on, the schedule is read against the fixed size (E8-01).
 
 **Possible fix.** A row per hour in the solve, flow at most `E`, in place of the per-unit limit for an extendable link. "Links built in steps" touches the same area.
+
+## Comments
+
+Plan, 22 December 2026: one LP row per hour, the flow of the link plus the flows of its per-period steps (`<link>@<year>`, `vintage_service.apply_vintage_bounds`) at most `E`. `p_max_pu` stays as entered for a link that is extendable or has per-period bounds. A fixed link keeps the `p_max_pu` path.
+
+The gatekeeper's GO (22 December 2026), with conditions:
+
+1. Every reader after the solve that takes size x `p_max_pu` takes the smaller of the two limits: reliability simulation and table (import capacity), link sweep, reserve margin, campus draft and grid study, headroom and import KPIs, dual readers. Test for the reliability import: 30 MW schedule, larger solved size, never above 30 MW.
+2. Say what the schedule does to reverse flow (`p_min_pu` below 0); a test shows it unchanged.
+3. Fixed links: results bit for bit as before. A link is limited once, never by the row and `p_max_pu` at different values.
+4. Each solve outside the chain has its own test; a guard or list shows no solve call is missing.
+5. `E` in the row is in the unit of the flow, also under objective or unit scaling.

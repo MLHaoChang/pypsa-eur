@@ -19,3 +19,13 @@ The step from 40 to 80 MW reads as saving 10,512,000 EUR a year; it saves 8,512,
 **Network of the runs.** Buses `grid` and `site`; a market generator on `grid` at 60 EUR/MWh, an on-site one on `site` at 90 EUR/MWh; a 100 MW load on `site`; link `import` (`eh_role` grid_import, extendable, `p_nom_max` 100 MW, 50,000 EUR/MW a year); 24 hours weighted to a year.
 
 **Possible fix.** For an extendable link, hold the cap by equal bounds and keep `p_nom` as entered, as the sizing loop does since E8-01, or cap `p_nom_max` alone if the cap is a limit and not a size. Which of the two a rung means is a question for the gatekeeper.
+
+## Comments
+
+The gatekeeper's GO (22 December 2026): a rung is a limit, not a size. The link stays extendable with `p_nom_max` at the smaller of the entered maximum and the cap. Conditions:
+
+6. All rungs and the base run have one cost basis: the part already there counts the same way in every rung; test across that boundary.
+7. A minimum size above the cap is refused by name. The rung shows the solved size beside the cap when it is smaller.
+8. An entered size that is only a start value is not sunk: say how the code tells the two apart.
+
+With a reserve margin, the refusal of an extendable import link shows on the rung with its reason. The "above the current rating" note reads `p_nom_max` for an extendable link.
