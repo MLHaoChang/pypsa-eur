@@ -26,7 +26,7 @@ LCOE = PV(cost the investment adds) / PV(energy it adds), both at the cost of eq
 4. **Real LCOE**: the same two series, with today's guard on the discounted energy.
 5. **Lifecycle cost per MWh** divides an added cost by all energy too. It gets the same denominator and the same "not established".
 6. `lcoe_inputs` keeps its form (`value`, `energy_mwh`), now with the added energy, so the rebuilt figure in the checked results still equals the headline.
-7. The digest part `lcoe_rule` gets a new value and is then present for every case, because the rule moves for each case with a comparison site.
+7. The rule `lcoe` in the digest part `case_rules` goes up by one and is then present for every case with a comparison site, because the rule moves for each case with a comparison site.
 
 ## Prototype, as shipped
 
