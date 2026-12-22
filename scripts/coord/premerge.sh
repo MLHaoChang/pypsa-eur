@@ -19,7 +19,7 @@
 # test, frontend tool-list test or catalogue inventory check on the trial merge,
 # or any check run on the head that is not success or skipped (or that it could
 # not read), a workflow run on the head that has not completed (or no Test run
-# yet), a GK/UX/SECURITY "NOT OK" PR comment newer than that reviewer's last OK, an
+# yet), a "NOT OK" PR comment newer than that reviewer's last OK, an
 # OK missing or stale where the PR's files need it (see "Required reviews"), a batch
 # that batch_check.py refuses, or a live coordination-file change with no matching
 # template change. Docs-only
@@ -32,10 +32,11 @@
 #   PREMERGE_BASE    base branch (default: master)
 #   PREMERGE_MAIN_WORKFLOW  workflow that must have a run on the head
 #                    (default: Test; empty skips that check)
-#   PREMERGE_WAIVE   "GK: <reason>" and/or "UX: <reason>" (";"-separated) to
-#                    waive a required review; the waiver is printed. On a batch
-#                    each one names its member: "#<pr> GK: <reason>". The OKs a
-#                    gate file needs cannot be waived
+#   PREMERGE_WAIVE   "GK: <reason>", "UX: ..." or "SECOND PASS: ..."
+#                    (";"-separated) to waive a required review; the waiver is
+#                    printed. On a batch each one names its member: "#<pr> GK:
+#                    <reason>". On a PR that changes a gate file only UX can be
+#                    waived
 #   PREMERGE_ALLOW_FORK  member PRs from a fork that a batch may hold
 #   PREMERGE_EXPECT_HEAD  block unless this is the PR's head
 #   PREMERGE_REPO    GitHub repo whose check runs are read

@@ -10,6 +10,8 @@ Area rulings live in their own files: [`review-gk-a.md`](review-gk-a.md) for GK 
 
 ## Review setup
 
+- A PR that changes a gate file (the list is in `scripts/coord/gate_files.py`) needs your OK and a SECURITY OK on its exact head (owner decision GATE-FILES-1). A clean base-branch merge does not carry it, so expect to be asked again after one.
+- A batch PR (branch `claude/batch-*`) needs no OK: `scripts/coord/batch_check.py` reads yours from the member PRs. A NOT OK you post on the batch PR blocks it.
 - Read a PR with `git diff --stat` first, then one hunk or file at a time, each capped with `| head -c 6000`. Whole-file or cross-file reads go to an Explore subagent that returns file:line findings only.
 - Fetch `refs/pull/N/head:refs/gk/N`, `git worktree add --detach` under the scratchpad, and remove the worktree afterwards.
 - Backend tests: `PYTHONPATH=<wt>:<wt>/pypsa-gui/backend /root/.venv-pypsa-gui/bin/python -m pytest -p no:warnings -q -rfE <files>`, no xdist. Check the exit code. Keep each run under 590 s and split files (`test_pilot_evaluation` and broad finance sweeps time out).

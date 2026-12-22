@@ -6,6 +6,8 @@ Post each verdict as a PR comment, with the attribution footer: `GK OK @<full sh
 
 ## Rules
 
+- A PR that changes a gate file (the list is in `scripts/coord/gate_files.py`) needs your OK and a SECURITY OK on its exact head. A clean base-branch merge does not carry it, so expect to be asked again after one.
+- A batch PR (branch `claude/batch-*`) needs no OK: `scripts/coord/batch_check.py` reads yours from the member PRs. A NOT OK you post on the batch PR blocks it.
 - Read a PR with `git diff --stat` first, then one hunk or file at a time, each capped with `| head -c 6000`. Whole-file or cross-file reads go to an Explore subagent that returns file:line findings only.
 - <how to set up a review checkout and run the tests, with timeouts>
 - <how to review a delta after a base-branch merge>

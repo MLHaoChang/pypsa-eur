@@ -479,3 +479,15 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **An owner's answer in chat contradicted a written skill, and only the coordinator knew.** OKs carried over commits that touched no reviewed file, in the steward skill and in `premerge.sh`.
   - Fix: only a clean base-branch merge carries an OK. A decision that changes a rule is checked against the skills and scripts (`grep` the rule's words) before it is announced.
   - Lives in: steward "Report green", `premerge.sh` `verdict_carries`.
+
+## 22 Dec 2026: one full test run per batch (BATCH-TEST-1, CI-FULL-1, GATE-FILES-1)
+
+- **Every push ran the full suite, and most runs were cancelled by the next push.**
+  - Fix: a push runs the tests its files affect. Approved PRs are merged onto one batch branch, and the full suite runs once there.
+  - Lives in: `batches_only` in `premerge.sh`, `batch_check.py`, coordinator "Merging".
+- **The members of a batch were checked by hand, under one waiver for the whole batch.** Nothing would have caught a head that moved or an OK that was withdrawn.
+  - Fix: a script reads each member's verdicts on the exact SHA in the batch, and a waiver names one member.
+  - Lives in: `batch_check.py`.
+- **The list of files that decide what may merge stood in two scripts, and they differed.**
+  - Fix: one list, used by both. It covers the agent settings, the hooks and the template copies as well.
+  - Lives in: `gate_files.py`.

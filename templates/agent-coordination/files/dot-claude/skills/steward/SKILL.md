@@ -22,7 +22,7 @@ Many sessions work on this repo in parallel. One **coordinator** session relays 
 
 4. **Fix red CI.** See [CI failures](#ci-failures). Loop back to step 3 after each push.
    Done when every check run is success or skipped.
-5. **Report green.** Run `scripts/coord/premerge.sh <pr>` right before reporting, then `send_message` the coordinator, starting with `premerge ok <full sha>`. Premerge's "reviewer verdicts" section shows which gatekeeper and UX OKs are current on the head; ask a reviewer again only when its OK is missing or stale. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it. Nothing else does: after any other commit, also one that changes only tests, docs or release notes, ask every reviewer whose OK the PR needs (GK, UX, second pass, security) for a fresh one on the new head (owner decision OK-FRESH-1). A hand-resolved conflict needs a re-OK too. The message holds:
+5. **Report green.** Run `scripts/coord/premerge.sh <pr>` right before reporting, then `send_message` the coordinator, starting with `premerge ok <full sha>` (with `batches_only=1` in `premerge.sh`: `ready for batch <full sha>`, its exit 3). Premerge's "reviewer verdicts" section shows which gatekeeper and UX OKs are current on the head; ask a reviewer again only when its OK is missing or stale. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it. With `batches_only=1` the exception is a PR that changes a gate file (the list is in `scripts/coord/gate_files.py`): its GK and SECURITY OKs count on the exact head only. Nothing else carries an OK: after any other commit, also one that changes only tests, docs or release notes, ask every reviewer whose OK the PR needs (GK, UX, second pass, security) for a fresh one on the new head (owner decision OK-FRESH-1). A hand-resolved conflict needs a re-OK too. The message holds:
    - the PR number;
    - the full 40-character head SHA, copied from premerge.sh's `head:` line;
    - the premerge.sh output.
@@ -39,7 +39,7 @@ You and your reviewers message each other directly: you send plan messages and r
 
 ## Merge gate
 
-The coordinator merges a PR when `scripts/coord/premerge.sh <pr>` exits 0 and GitHub reports the PR mergeable. The script is the whole gate, and it is the one source for what gets checked:
+The coordinator merges a PR when `scripts/coord/premerge.sh <pr>` exits 0 and GitHub reports the PR mergeable. With `batches_only=1` only a batch PR (branch `claude/batch-*`) gets exit 0; `scripts/coord/batch_check.py` holds its rules. Premerge runs from a clean checkout of the current base branch, never from the PR's own branch. The script is the whole gate, and it is the one source for what gets checked:
 
 - every check run on the head SHA is success or skipped. A run in progress, an unreadable run or no runs yet all block;
 - no file **overlaps** what `{{BASE_BRANCH}}` changed since the PR's merge-base. Docs-only overlap is fine when the merge is clean, and so is a file identical on both sides. Where the project sets `overlap_tests_script`, a code overlap is waived too when the trial merge is clean, the semantic check passes and the tests that exercise each overlapping file pass; a file with no test, a conflict or a failing test still blocks;

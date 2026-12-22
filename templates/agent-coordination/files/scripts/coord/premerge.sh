@@ -25,10 +25,10 @@
 #   PREMERGE_MAIN_WORKFLOW  workflow that must have a run on the head
 #                    (default: none)
 #   PREMERGE_EXPECT_HEAD  block unless this is the PR's head
-#   PREMERGE_WAIVE   with batches_only: "GK: <reason>" and/or "UX: <reason>"
-#                    (";"-separated) to waive a required review; the waiver is
+#   PREMERGE_WAIVE   with batches_only: "GK: <reason>", "UX: ..." or
+#                    "SECOND PASS: ..." (";"-separated) to waive a required review; the waiver is
 #                    printed. On a batch each one names its member: "#<pr> GK:
-#                    <reason>". The OKs a gate file needs cannot be waived
+#                    <reason>". On a PR that changes a gate file only UX can be waived
 #   PREMERGE_ALLOW_FORK  member PRs from a fork that a batch may hold
 #   PREMERGE_REPO    GitHub repo whose check runs are read (default: {{REPO}})
 #   PREMERGE_REVIEWER_LOGINS  required: GitHub logins whose verdict comments
