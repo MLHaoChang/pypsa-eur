@@ -236,7 +236,9 @@ def test_a_stage_the_bound_could_not_reach_says_so():
         years=1.0,
     )
     assert out["lole_ci"] == pytest.approx([0.0, 88.6])
-    assert out["by_period"] == {2030: {**by[2030], "pocket_note": cf.NOT_PER_STAGE}}
+    assert out["by_period"] == {
+        2030: {**by[2030], "pocket_note": cf.BOUND_NOT_PER_STAGE}
+    }
 
 
 def test_a_period_the_network_does_not_have_is_refused():

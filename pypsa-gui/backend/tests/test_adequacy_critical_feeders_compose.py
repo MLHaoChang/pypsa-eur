@@ -472,3 +472,31 @@ def test_a_period_the_network_does_not_have_is_refused_by_name(keys, named):
         )
     assert f"period {named} does not match" in str(exc.value)
     assert "[2030, 2040]" in str(exc.value)
+
+
+def test_the_total_is_the_stages_sum_when_the_hub_is_short_in_one_stage():
+    # The hub is short in 2030 only, the pocket has load in 2040 only: they
+    # never overlap, so nothing is taken off. One union over the horizon took
+    # 10 · 5 / 20 = 2.5 h off a total no stage could explain.
+    by = {2030: {**_zero(), "lole_hours": 10.0, "lole_ci": [7.0, 10.0]}, 2040: _zero()}
+    out = compose(
+        _res(10.0, (8.0, 10.0), 0.0, by),
+        [Pocket(["h"], ["f"], 0.5, np.array([0.0] * 10 + [1.0] * 10))],
+        weights=np.ones(20),
+        periods=((2030, 0, 10), (2040, 10, 20)),
+    )
+    assert [v["lole_hours"] for v in out["by_period"].values()] == [10.0, 5.0]
+    assert out["lole_hours"] == pytest.approx(15.0)
+    # The interval is the sum of the stages' too: wider than the MC's own.
+    assert out["lole_ci"] == pytest.approx([12.0, 15.0])
+
+
+def test_stages_reported_without_the_networks_periods_are_noted_not_refused():
+    out = compose(
+        _res(0.0, (0.0, 0.0), 0.0, {2030: _zero()}),
+        [Pocket(["h"], ["f"], 0.5, np.ones(4))],
+        weights=np.ones(4),
+        periods=None,
+    )
+    assert out["lole_hours"] == pytest.approx(2.0)
+    assert out["by_period"][2030]["pocket_note"] == NOT_PER_STAGE

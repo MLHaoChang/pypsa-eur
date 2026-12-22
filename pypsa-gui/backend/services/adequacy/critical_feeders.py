@@ -590,6 +590,12 @@ NOT_PER_STAGE = (
     "pocket not composed per stage: the simulation did not report every "
     "stage, so only the total counts the hours a critical feeder is out"
 )
+#: The same for ``bound_undrawn``: the stage holds the sampled outages, and
+#: only the total's upper end holds the bound for an outage never drawn.
+BOUND_NOT_PER_STAGE = (
+    "pocket bound not added per stage: the simulation did not report every "
+    "stage, so only the total's upper end counts a feeder outage it never drew"
+)
 
 
 def _period_value(label):
@@ -625,8 +631,8 @@ def _paired_blocks(by_period: dict, periods) -> list | None:
     return [(keys[v], sl) for v, sl in blocks.items()]
 
 
-def _hub_only(by_period: dict) -> dict:
-    return {k: {**v, "pocket_note": NOT_PER_STAGE} for k, v in by_period.items()}
+def _noted(by_period: dict, note: str) -> dict:
+    return {k: {**v, "pocket_note": note} for k, v in by_period.items()}
 
 
 def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -> dict:
@@ -644,7 +650,7 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     # Every period the MC reports, a single one too, so it matches the total.
     blocks = _paired_blocks(by_period, periods)
     use_periods = blocks is not None
-    if blocks is None:
+    if not use_periods:
         blocks = [("_all", slice(None))]
         by_period_in = {
             "_all": {
@@ -687,7 +693,7 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     if res.get("eue_ci"):
         out["eue_ci"] = [float(x) + tot_pe for x in res["eue_ci"]]
     if by_period:
-        out["by_period"] = new_by if use_periods else _hub_only(by_period)
+        out["by_period"] = new_by if use_periods else _noted(by_period, NOT_PER_STAGE)
     out["critical_pocket_lole_hours"] = tot_p
     out["critical_pocket_eue_mwh"] = tot_pe
     # F3: hub shortfall in hours a pocket is cut off can count the pocket's
@@ -756,7 +762,7 @@ def bound_undrawn(
         hi = float(res["lole_ci"][1])
         tot_hi = min(hi + pocket_terms(undrawn, w)[0], float(np.sum(w)))
         if by_period:
-            out["by_period"] = _hub_only(by_period)
+            out["by_period"] = _noted(by_period, BOUND_NOT_PER_STAGE)
     out["lole_ci"] = [float(res["lole_ci"][0]), tot_hi]
     return out
 

@@ -162,6 +162,7 @@ def test_each_stage_of_a_staged_hub_carries_its_feeder_hours():
     assert stages[2030]["lole_ci"] == pytest.approx([438.0, 438.0])
     assert stages[2035]["lole_ci"] == pytest.approx([876.0, 876.0])
     assert pay["lole_h_per_horizon"] == pytest.approx(438.0 + 876.0)
+    assert pay["lole_ci"] == pytest.approx([438.0 + 876.0] * 2)
     assert pay["lole_h_per_year"] == pytest.approx(87.6)
     assert sum(v["eue_mwh"] for v in stages.values()) == pytest.approx(pay["eue_mwh"])
 
