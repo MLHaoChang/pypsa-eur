@@ -134,3 +134,19 @@ Passed on this code: test_adequacy_mc_step_and_rounding, test_reliability_engine
 5. **Verdicts.** `certification_verdict` keeps its rule on the new upper end. `lole_verdict` has a second way to pass, "one more draw like the heaviest would still meet the goal". It passes on less than 95 % certainty, so it would go.
 6. **Price.** The range gets wider. At 500 draws the mean upper end of the first fleet moves from 7.7 to 16 h/yr. A goal of 3 h/yr with h* = 900 h needs about 1,100 draws without any shortfall; the limit is 2,000.
 7. **Test.** The table above, 300 seeds each: at most 5 % wrong certificates.
+
+## PR 3, as agreed (GK A2 (14) GO, 22 December 17:08Z; replaces points 1 to 4 above)
+
+`z` is a draw's hours short without batteries, `x` with them, on the same outages. A battery can only take shortfall away, so `x <= z` in every draw.
+
+1. **Table form**, wherever a table is valid: upper end = LOLE without batteries from the table (its higher end when rounded) − the lower end of the mean of `z − x`. An event no draw shows stays in the figure in full. That lower end is Fay and Feuer's: tested, not proven for general values.
+2. **Split form**, everywhere else (two areas, must-stay-on pockets, a fleet the table cannot hold): GK's split at a limit `c`, from 100,000 further draws without batteries. It cannot fall below about `4.4 × the period / 100,000`, 0.38 h on a year.
+3. The form is chosen by the table's validity alone, before a figure is seen. Never the smaller of the two.
+4. The draws' mean without batteries is held against the table's in every run. More than 4 standard errors apart (for a rounded table: outside its two ends by more than that) gives no upper end, with the reason. One test for each input both must read: import, common-cause event, shared feeder, step length and weight, several periods, maintenance.
+5. Energy and every shown period get the same treatment. The lower end keeps its own method. The line for rare outages is replaced wherever either form gives the upper end.
+6. A run without a shortfall is not converged: it draws on until the goal is decided or a measured limit is reached. The limit of 2,000 draws is raised, with time and memory measured. The table may go to 4,000,000 sums when the goal lies between its two ends.
+7. Coverage with the real engine, 300 seeds, at most 13 too low on each side: the six fleets, the three mixes, one rare long outage, a rare unit never drawn, and cases A and B, in both forms.
+8. ELCC's replays read only the mean, so they skip the second run.
+9. "One more draw like the heaviest would still meet the goal" as a way to pass goes to the owner, in its own commit, with all nine templates and run profiles before and after.
+
+Checked on made-up distributions (`repro/e4/split_check.py`, `table_check.py`; 300 repeats, 13 may be too low): split 0; table form at most 10.
