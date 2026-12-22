@@ -26,6 +26,7 @@ import {
   gapLabel, gapReason, pqGapHome, pqRecordKey, marginPct, pqFigure, pqGapsSummary, pqIndicativeKey, pqMore, spectrumWords, unitWords,
   withUnit, worstLine,
 } from '../powerQualityWords'
+import { failedReadState } from '../../../components/ResultState'
 
 export function usePowerQuality(project: string | null | undefined) {
   return useQuery<PowerQualityCheck>({
@@ -273,7 +274,7 @@ export function PowerQualityBlock({ expert = false }: { expert?: boolean }) {
         <p className="text-[12px] leading-snug text-muted">{PQ_NOT_OPEN}</p>
       </div>
     )
-  } else if (q.isError) body = <ResultState state="read_failed" reason={PQ_UNAVAILABLE} />
+  } else if (q.isError) body = <ResultState state={failedReadState(q.error)} reason={PQ_UNAVAILABLE} />
   else if (!q.data) body = <p className="text-xs text-muted">{PQ_READING}</p>
   else {
     body = (

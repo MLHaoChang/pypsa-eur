@@ -26,6 +26,7 @@ import { useResultsOutOfDate } from '../../../hooks/useResultsOutOfDate'
 import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
+import { failedReadState } from '../../../components/ResultState'
 
 /** The chapter tiles whose figure the headline shows; the tiles below then leave the number out. */
 export const HEADLINED = ['reliability', 'investment'] as const
@@ -120,12 +121,12 @@ export const LCOE_OUT_OF_DATE = OUT_OF_DATE_REASON
 export const LCOE_UNREAD = 'The headline figures could not be read.'
 
 /** `read`: what the headline read gave: a response (with or without an LCOE card), none yet (204), or a failure. */
-function LcoeFigure({ read }: { read: { kind: 'card'; card: HeadlineCard | null } | { kind: 'none' } | { kind: 'failed' } }) {
+function LcoeFigure({ read }: { read: { kind: 'card'; card: HeadlineCard | null } | { kind: 'none' } | { kind: 'failed'; error: unknown } }) {
   const words = HEADLINE_WORDS.lcoe
   // A 204 after an edit that follows a run is "out of date", not "never solved" (UX ruling (ag)).
   const outOfDate = useResultsOutOfDate()
   if (read.kind !== 'card' || !read.card) {
-    const [state, reason]: [ResultStateKind, string] = read.kind === 'failed' ? ['read_failed', LCOE_UNREAD]
+    const [state, reason]: [ResultStateKind, string] = read.kind === 'failed' ? [failedReadState(read.error), LCOE_UNREAD]
       : read.kind === 'none' ? (outOfDate ? ['stale', LCOE_OUT_OF_DATE] : ['not_run', LCOE_NO_SOLVE]) : ['not_applicable', LCOE_NOT_APPLICABLE]
     return <Kpi headline testId="hub-results-lcoe" label={words.label} value="" state={state} reason={reason} />
   }
@@ -307,7 +308,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
             <Skeleton className="min-h-[96px]" />
           </div>
         ) : (
-          <LcoeFigure read={headline.isError ? { kind: 'failed' } : headline.data ? { kind: 'card', card: lcoe } : { kind: 'none' }} />
+          <LcoeFigure read={headline.isError ? { kind: 'failed', error: headline.error } : headline.data ? { kind: 'card', card: lcoe } : { kind: 'none' }} />
         )}
         {co2 && <Co2Figure card={co2} />}
         {h2Cards.map(c => <HydrogenFigure key={c.id} card={c} />)}

@@ -11,6 +11,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import { crossOverlap, sameElementOverlaps, type Span } from './maintenanceOverlap'
+import { failedReadState } from '../../components/ResultState'
 
 export const MW_NO_DIAGRAM_WORDS =
   'Maintenance windows need the diagram, and the diagram needs exactly one critical bus. Select the bus on the map and tick “Critical bus” in its properties.'
@@ -151,7 +152,7 @@ export default function MaintenanceSection() {
         {problem && <p role="alert" className="mt-1 text-danger">{problem}</p>}
       </div>)
   } else if (q.error || !q.data) {
-    body = <ResultState state="read_failed" reason="The windows could not be read. Try again in a moment." />
+    body = <ResultState state={failedReadState(q.error)} reason="The windows could not be read. Try again in a moment." />
   } else {
     const d = q.data
     const full = drafts.length >= d.max_windows

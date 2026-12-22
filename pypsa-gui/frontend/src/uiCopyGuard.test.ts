@@ -521,6 +521,32 @@ export function readFailedMisuse(file: string, text: string): string[] {
   return out
 }
 
+/** The only places that may name `read_failed` or `unavailable` for a read by hand: a server state that
+ *  says "unreadable" (never a 409), and the one declared exception (it waits for #3037). Every other
+ *  failed fetch takes `failedReadState(error)`, which keeps a 409 `unavailable`. */
+const STORED_UNREADABLE = new Set([
+  'pages/CampusControlStrategySection.tsx', 'pages/CampusIslandCutsSection.tsx', 'pages/CampusIslandGfmSection.tsx',
+  'pages/results/ControlStudyTabs.tsx',
+])
+export function failedReadByHand(file: string, text: string): string[] {
+  if (file === 'pages/CampusElectricalPanel.tsx') return []
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const out: string[] = []
+  const visit = (n: ts.Node) => {
+    if (ts.isJsxAttributes(n)) {
+      const value = (name: string) => n.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf) === name)
+        ?.initializer?.getText(sf) ?? ''
+      const state = value('state')
+      const unread = /[Cc]ould not be read|UNAVAILABLE|UNREAD/.test(value('reason'))
+      const byHand = state === '"unavailable"' || (state === '"read_failed"' && !STORED_UNREADABLE.has(file))
+      if (unread && byHand) out.push(`${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: take failedReadState(error)`)
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return out
+}
+
 /** (ao): the element holding "has not run" text, or its parent, holds no disabled control. */
 export function disabledBesideNotRun(file: string, text: string): string[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
@@ -563,6 +589,12 @@ describe('UI copy guard: copy rulings (review-ux.md aa, al, am, ao)', () => {
     expect(readFailedMisuse('a.tsx', jsx('<ResultState state="read_failed" reason="Not available for this run." />'))).toHaveLength(1)
     expect(readFailedMisuse('a.tsx', jsx('<ResultState state="read_failed" reason="The prices could not be read." />'))).toEqual([])
   })
+  it('a failed read takes its state from the error, never a literal', () => {
+    expect(failedReadByHand('a.tsx', jsx('<ResultState state="unavailable" reason="The prices could not be read." />'))).toHaveLength(1)
+    expect(failedReadByHand('a.tsx', jsx('<ResultState state="read_failed" reason={UNAVAILABLE_REASON} />'))).toHaveLength(1)
+    expect(failedReadByHand('a.tsx', jsx('<ResultState state={failedReadState(e)} reason="The prices could not be read." />'))).toEqual([])
+    expect(failedReadByHand('pages/results/ControlStudyTabs.tsx', jsx('<ResultState state="read_failed" reason="It could not be read." />'))).toEqual([])
+  })
   it('(ao) finds a disabled control beside "has not run"', () => {
     expect(disabledBesideNotRun('a.tsx', jsx('<p>The study has not run <button disabled>Run</button></p>'))).toHaveLength(1)
     expect(disabledBesideNotRun('a.tsx', jsx('<p>The study has not run <Btn disabled={busy}>Run</Btn></p>'))).toHaveLength(1)
@@ -570,7 +602,7 @@ describe('UI copy guard: copy rulings (review-ux.md aa, al, am, ao)', () => {
     expect(disabledBesideNotRun('a.tsx', jsx('<p>The optimisation is running… <button disabled>Run</button></p>'))).toEqual([])
   })
   it('the copy of every file follows the mechanical rulings', () => {
-    const hits = scannedFiles().flatMap((rel) => [...rulingFindings(rel, read(rel)), ...disabledBesideNotRun(rel, read(rel)), ...readFailedMisuse(rel, read(rel))])
+    const hits = scannedFiles().flatMap((rel) => [...rulingFindings(rel, read(rel)), ...disabledBesideNotRun(rel, read(rel)), ...readFailedMisuse(rel, read(rel)), ...failedReadByHand(rel, read(rel))])
     expect(hits).toEqual([])
   }, WHOLE_SCAN_TIMEOUT_MS)
 })

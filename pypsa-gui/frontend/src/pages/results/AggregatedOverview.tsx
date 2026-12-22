@@ -23,6 +23,7 @@ import NotSolved from './NotSolved'
 import ResultState from '../../components/ResultState'
 import { type LostLoadMeta, vollOf } from './summary'
 import { NOT_RECORDED_KPI, NotRecordedNote } from './NotRecorded'
+import { failedReadState } from '../../components/ResultState'
 
 // ── Aggregated overview ────────────────────────────────────────────────────
 // Shown when the user picks the "Aggregated" period sub-tab. Replaces the
@@ -80,7 +81,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
   // reads each route with no window (this tab must stay on whole-horizon
   // payloads, never pass a window). Results.tsx's aggregated body reads the
   // same query for its `periods` array, so it is one fetch.
-  const { data: displayed, isSuccess: lostLoadRead, isError } = useQuery({
+  const { data: displayed, isSuccess: lostLoadRead, isError, error: readError } = useQuery({
     queryKey: nk(currentProject, 'results', 'displayed', 'overview'),
     queryFn: displayedResultsApi.overview,
   })
@@ -480,7 +481,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
   if (isError && !displayed) {
     return (
       <div className="p-6" data-testid="overview-error">
-        <ResultState state="read_failed" reason="The aggregated overview could not be read. Try again in a moment." />
+        <ResultState state={failedReadState(readError)} reason="The aggregated overview could not be read. Try again in a moment." />
       </div>
     )
   }

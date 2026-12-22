@@ -10,6 +10,7 @@ import { KPI } from './shared'
 import { useResultsFilter } from './filterContext'
 import NotSolved from './NotSolved'
 import { NOT_RECORDED_KPI, NotRecordedDash, NotRecordedNote } from './NotRecorded'
+import { failedReadState } from '../../components/ResultState'
 
 // ── Emissions tab ───────────────────────────────────────────────────────────
 // Surfaces PyPSA's CO₂ totals from LP dispatch × per-carrier intensity /
@@ -36,7 +37,7 @@ const capName = (c: { name: string; goal?: boolean }) => (c.goal ? CO2_LIMIT_CAP
 export default function Emissions() {
   const currentProject = useUIStore(s => s.currentProject)
   // A5.2: the bound view, so a chat navigation can prove the figures shown.
-  const { data: displayed, isError } = useQuery({
+  const { data: displayed, isError, error: readError } = useQuery({
     queryKey: nk(currentProject, 'results', 'displayed', 'emissions'),
     queryFn: displayedResultsApi.emissions,
   })
@@ -96,7 +97,7 @@ export default function Emissions() {
   if (isError) {
     return (
       <div className="p-6" data-testid="emissions-error">
-        <ResultState state="read_failed" reason="The emissions could not be read. Try again in a moment." />
+        <ResultState state={failedReadState(readError)} reason="The emissions could not be read. Try again in a moment." />
       </div>
     )
   }

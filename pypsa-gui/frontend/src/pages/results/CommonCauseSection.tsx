@@ -11,6 +11,7 @@ import { resultsApi, type CommonCauseGroup, type CommonCausePayload } from '../.
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { assetLabel, sentenceStart } from './investment/financeModel'
+import { failedReadState } from '../../components/ResultState'
 
 export const CC_KIND_WORDS: Record<string, string> = {
   gas_supply: 'Gas supply', shared_switchgear: 'Shared switchgear', shared_cooling: 'Shared cooling',
@@ -172,7 +173,7 @@ export default function CommonCauseSection() {
   } else if (isAxiosError(q.error) && q.error.response?.status === 422) {
     body = <ResultState state="not_applicable" reason={NO_DIAGRAM_WORDS} />
   } else if (q.error || !q.data) {
-    body = <ResultState state="read_failed" reason="The groups could not be read. Try again in a moment." />
+    body = <ResultState state={failedReadState(q.error)} reason="The groups could not be read. Try again in a moment." />
   } else {
     const d = q.data
     const full = drafts.length >= d.max_groups

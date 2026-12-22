@@ -27,6 +27,13 @@ export type ResultStateKind =
   | 'ready' | 'zero' | 'not_run' | 'running' | 'not_modelled' | 'not_applicable' | 'stale' | 'unavailable'
   | 'study_only' | 'read_failed'
 
+/** The state of a fetch that failed. A 409 is the server refusing the read (a solve is running, the
+ *  model is being changed), not a failure, so it keeps `unavailable` (ruling (al)). */
+export function failedReadState(error: unknown): 'unavailable' | 'read_failed' {
+  const e = error as { status?: number; response?: { status?: number } } | null | undefined
+  return (e?.response?.status ?? e?.status) === 409 ? 'unavailable' : 'read_failed'
+}
+
 export type NonValueState = Exclude<ResultStateKind, 'ready' | 'zero'>
 
 export interface ResultAction {

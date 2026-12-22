@@ -17,6 +17,7 @@ import { RamSummary } from './RamSummary'
 import RbdSection from './RbdSection'
 import MaintenanceSection from './MaintenanceSection'
 import CommonCauseSection, { ccRefusal, ccFixAction } from './CommonCauseSection'
+import { failedReadState } from '../../components/ResultState'
 
 export interface FmecaRow {
   mode_id: string
@@ -209,7 +210,7 @@ export default function FmecaSection() {
     body = isAxiosError(error) && error.response?.status === 422
       ? <ResultState state="not_applicable"
           reason="The FMECA needs one bus marked as the critical load, and this network has none or several." />
-      : <ResultState state="read_failed" reason="The FMECA could not be read. Try again in a moment." />
+      : <ResultState state={failedReadState(error)} reason="The FMECA could not be read. Try again in a moment." />
   } else if (guided) {
     body = <GuidedSentences rows={rows} />
   } else {

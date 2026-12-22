@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import Kpi from './Kpi'
-import ResultState, { STATE_PILL } from './ResultState'
+import ResultState, { STATE_PILL, failedReadState } from './ResultState'
 
 afterEach(cleanup)
 
@@ -65,5 +65,15 @@ describe('Kpi with a result state', () => {
     render(<Kpi label="Total system cost" value="€39.75 M" testId="k" />)
     expect(screen.getByTestId('k').getAttribute('data-state')).toBe('ready')
     expect(screen.queryByText('Not run yet')).toBeNull()
+  })
+})
+
+describe('failedReadState', () => {
+  it('a 409 is a refused read, not a failed one; anything else is read_failed', () => {
+    expect(failedReadState({ response: { status: 409 } })).toBe('unavailable')
+    expect(failedReadState({ status: 409 })).toBe('unavailable')
+    expect(failedReadState({ response: { status: 500 } })).toBe('read_failed')
+    expect(failedReadState(new Error('Network Error'))).toBe('read_failed')
+    expect(failedReadState(null)).toBe('read_failed')
   })
 })

@@ -24,6 +24,7 @@ import { heatScale, hourDayGrid, spansPeriods, PICK_ONE_PERIOD } from './hourDay
 import { useResultsFilter, resolveRange } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import NotSolved from './NotSolved'
+import { failedReadState } from '../../components/ResultState'
 
 // ── Prices tab ───────────────────────────────────────────────────────────────
 // Extracted from LoadFlow. Three sections:
@@ -70,7 +71,7 @@ export default function Prices() {
   // binding), so a chat navigation can prove the figures shown. On a MIP both
   // parts come back withheld, with the reason, as the two routes answered.
   const pricesKey = nk(currentProject, 'results', 'displayed', 'prices', 'lopf', win.from, win.to, driverThreshold)
-  const { data: displayed, isError } = useQuery({
+  const { data: displayed, isError, error: readError } = useQuery({
     queryKey: pricesKey,
     queryFn: () => displayedResultsApi.prices(driverThreshold, 200, fetchRange),
     enabled: winValid,
@@ -227,7 +228,7 @@ export default function Prices() {
   if (isError && !priceRaw) {
     return (
       <div className="p-6" data-testid="prices-error">
-        <ResultState state="read_failed" reason="The prices could not be read. Try again in a moment." />
+        <ResultState state={failedReadState(readError)} reason="The prices could not be read. Try again in a moment." />
       </div>
     )
   }
