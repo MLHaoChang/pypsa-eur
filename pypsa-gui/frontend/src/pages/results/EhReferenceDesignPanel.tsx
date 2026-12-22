@@ -265,9 +265,11 @@ export function statusTone(status: EhSectionStatus): string {
 export function notEstablishedNotes(
   report: EhReferenceDesignReport,
 ): { name: string; note: string }[] {
+  // Without a cost there is no cost per MWh: the same reason, said once.
+  const noCost = report.completeness?.cost === 'not_established' && Boolean(report.sections?.cost?.note)
   return completenessRows(report.completeness)
     .filter(({ name, status }) =>
-      status === 'not_established'
+      status === 'not_established' && !(name === 'tea' && noCost)
       && name !== 'gates' && name !== 'multi_energy'
       && Boolean(report.sections?.[name]?.note))
     .map(({ name }) => ({ name, note: String(report.sections![name].note) }))
@@ -1745,7 +1747,7 @@ export function EhReferenceDesignPanel() {
               {/* Left out by rule (STUDY-LCOE-2). One that could not be established is in the section notes below. */}
               {report.tea?.lcoe_status === 'skipped' && report.tea.lcoe_note && (
                 <p className="text-[10px] text-muted" data-testid="eh-report-lcoe-left-out">
-                  {figureName('study_cost_per_mwh')}. {report.tea.lcoe_note}.
+                  {figureName('study_cost_per_mwh')} {report.tea.lcoe_note.charAt(0).toLowerCase() + report.tea.lcoe_note.slice(1)}.
                 </p>
               )}
 

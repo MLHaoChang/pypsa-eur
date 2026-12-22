@@ -142,7 +142,9 @@ describe('FrontierPanel — aborting a sweep', () => {
     vi.mocked(resultsApi.getFrontier).mockResolvedValue({ ...DONE, points: [...DONE.points,
       { target_permyriad: 5, status: 'cost_not_established', point: null, cost_reason: 'solved one period at a time' }] } as never)
     await openPanel()
-    expect(await screen.findByText('cost not established: solved one period at a time')).toBeTruthy()
+    expect(await screen.findByText('cost not established')).toBeTruthy()
+    expect(screen.getByTestId('frontier-cost-reason').textContent)
+      .toBe('Cost not established: solved one period at a time.')
     expect(screen.queryByText(/no plan meets this target/)).toBeNull()
   })
 

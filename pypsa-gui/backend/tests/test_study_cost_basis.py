@@ -10,6 +10,7 @@ from __future__ import annotations
 import queue
 import threading
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -684,3 +685,40 @@ def test_a_tenth_of_a_percent_is_shown_as_such():
         ]
     )
     assert "(0.1 % of demand)" in f["title"]
+
+
+# ── the front ────────────────────────────────────────────────────────────
+
+
+def test_a_front_point_without_a_cost_says_why(monkeypatch):
+    from services.adequacy import sweep as SW
+
+    n = _staged()
+
+    def solved(cost):
+        def fake(cfg, work, lock, log_queue, sink):
+            work._objective = 70.0
+            sink["_condition"] = "optimal"
+            sink["adequacy_report"] = {"cost": cost}
+
+        monkeypatch.setattr(SW, "_solve_once", fake)
+        monkeypatch.setattr(F, "_cfg_for", lambda cfg, lever, level: cfg)
+        rec, _work = F._solve_point(n, None, None, None, "ens_cap", 10.0, None)
+        return rec["point"]
+
+    got = solved({"total_system_cost_eur": None, "total_system_cost_reason": SB.MYOPIC})
+    assert got["total_eur_per_yr"] is None and MYOPIC_WORDS in got["cost_reason"]
+    got = solved({"total_system_cost_eur": 70.0, "total_system_cost_reason": SB.MYOPIC})
+    assert got["total_eur_per_yr"] == pytest.approx(10.0) and got["cost_reason"] is None
+    assert solved(None)["cost_reason"] is None
+
+
+def test_without_the_stamp_the_front_has_no_yearly_cost_and_no_co2_price():
+    n = _staged()
+    gc = pd.DataFrame({"investment_period": [2030.0]}, index=["cap"])
+    # 5 years counted, charged at 4.
+    assert F._period_shadow_factor(n, gc, "cap") == pytest.approx(1.25)
+    del n.meta[SOLVE_DISCOUNT_META]
+    n._objective = 70.0
+    assert np.isnan(F._period_shadow_factor(n, gc, "cap"))
+    assert F._annual_costs(n, {"cost": {"total_system_cost_eur": 70.0}}) == (None,) * 3

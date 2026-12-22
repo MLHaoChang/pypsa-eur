@@ -582,7 +582,7 @@ describe('EhReferenceDesignPanel', () => {
     } as never)
     await openPanel()
     expect((await screen.findByTestId('eh-report-lcoe-left-out')).textContent)
-      .toBe('Cost per MWh served (study). Left out: the site delivers another product.')
+      .toBe('Cost per MWh served (study) left out: the site delivers another product.')
     expect(screen.queryByTestId('eh-report-lcoe')).toBeNull()
     expect(screen.getByTestId('eh-report-lcoh').textContent).toContain('€3.21/kg')
   })

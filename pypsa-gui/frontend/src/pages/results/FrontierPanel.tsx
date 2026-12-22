@@ -11,6 +11,7 @@ import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvali
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { CHART_GRID, downloadCSV, refLine } from './shared'
+import { CostReasons } from './CostReasons'
 import { csvCost } from './sectionWords'
 import { signFirstEuro } from '../../utils/format'
 
@@ -324,7 +325,7 @@ export function FrontierPanel({ goalMwh }: {
                       ) : (
                         <td colSpan={4} className="pl-3 font-sans text-warn">
                           {r.status === 'cost_not_established'
-                            ? `cost not established${r.cost_reason ? `: ${r.cost_reason}` : ''}`
+                            ? 'cost not established'
                             : `no plan meets this target (${r.status})`}
                         </td>
                       )}
@@ -332,6 +333,7 @@ export function FrontierPanel({ goalMwh }: {
                   ))}
                 </tbody>
               </table>
+              <CostReasons rows={rows} testId="frontier-cost-reason" />
             </div>
           )}
 
