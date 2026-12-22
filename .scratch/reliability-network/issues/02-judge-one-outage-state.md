@@ -49,3 +49,11 @@ GK GridSpine (5), 22 December: PLAN GO for S2 and S3 (network side) @1997e0e2b6,
 
 - Does re-dispatching running units to relieve an overload count as normal operation or as a remedial action? GK GridSpine recommends remedial: off in the base figure, shown on request.
 - For owner answer 2: none of the three drafted templates GK GridSpine ran has island data, so every grid-out hour there is not judged and widens the upper end. Give that share per template.
+
+GK GridSpine (5), addition, 22 December: which definition LOLE uses. Default until the owner answers the re-dispatch question.
+
+- Units rise only to replace missing power, in the plan's order. That is part of the state, and LOLE uses it.
+- Moving running units to relieve an overload or a voltage is not. Such a state is not acceptable and counts in LOLE and EENS with its smallest cut, found without re-dispatch.
+- When load is cut, generation comes down by the same amount in the reverse of the plan's order: battery, started units, running units, then the grid. The result states this rule.
+- The figure with re-dispatch may be shown beside it on request (S6), never in its place.
+- It is the one switch of condition 15; the result stores which setting was used.

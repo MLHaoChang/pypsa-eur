@@ -74,3 +74,13 @@ Second pass for both plans: session_01G7qCuiRzZPSpyjL1PBgpeB. Step 1, the wordin
 ## GK GridSpine (5) verdict, 22 December
 
 Plan GO for S2 and S3 with 15 conditions, copied into `issues/02-judge-one-outage-state.md`. They change section 3 of the spec (taps act, island band, dead buses, structured island reasons). It also corrected the measured table in the spec.
+
+## Later additions, 22 December
+
+GK A2 (6), after GK GridSpine's verdict (no conflict seen with N1 to N12):
+
+- N8, extended: the new measurement also counts branch states and the pairs with the grid out.
+- N13. None of the data centre, hydrogen hub and microgrid drafts has island data, so all their grid-out hours would be not judged. Measure per template: not-judged hours a year against the goal, and the verdict today and after. If shipped templates lose their certificate, the owner question must say so. Offer a third choice: without island data, grid-out hours keep today's reading, with the sentence that they had no load flow.
+- N14. The result keeps the causes apart: power short, limit broken, no grid-forming source, unit that cannot start in time, over the limit only by losses, not judged, not checked. An hour with several causes counts once in the total.
+
+GK GridSpine (5), which definition LOLE uses (also in `issues/02`).
