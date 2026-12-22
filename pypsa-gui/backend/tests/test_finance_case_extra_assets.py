@@ -308,7 +308,7 @@ def test_extra_assets_are_owner_capex_with_their_fom_and_no_counterfactual(solve
     r0 = run_case(dataclasses.replace(base, inputs=_fin(contingency_share=0.1)))
     r = run_case(dataclasses.replace(case, inputs=_fin(contingency_share=0.1)))
     assert float(r.op.capex.sum()) == pytest.approx(float(r0.op.capex.sum())
-                                                    + 1.1 * (1_800_000.0 + 225_000.0))
+                                                    + 1.1 * (1_800_000.0 + 225_000.0) / 1.02)  # paid in 2029 (E5-24)
     tl = r.tl
     for y in (2030, 2035, 2044):
         assert r.op.lines["extra_asset_fom:trf"][tl.index(y)] == \
@@ -668,7 +668,7 @@ def test_the_campus_producer_shape_runs_through_the_case_and_the_report(solved):
     case = _build(n, cfg, fin, extras=extras)
     r = run_case(case)
     total = 1_800_000.0 + 2.5 * 90_000.0 + 3 * 450_000.0
-    assert float(r.op.capex.sum()) == pytest.approx(float(base.op.capex.sum()) + 1.1 * total)
+    assert float(r.op.capex.sum()) == pytest.approx(float(base.op.capex.sum()) + 1.1 * total / 1.02)
     by = {a.name: a for a in case.assets}
     assert by["campus:SG_132_31p5#1"].overnight_cost == pytest.approx(1_350_000.0)
     assert by["campus:CB_33_AL95#1"].component == "campus:cable"
@@ -701,7 +701,7 @@ def test_the_real_campus_producer_feeds_the_case(solved, hub):  # noqa: F811 (a 
     base = run_case(_build(n, cfg, fin))
     want = sum(e.quantity * e.parts[0].upfront_per_unit for e in extras)
     assert want == pytest.approx(1_453_600.0 + 2.5 * 123_700.0 + 3 * 343_600.0)
-    assert float(r.op.capex.sum()) == pytest.approx(float(base.op.capex.sum()) + want)
+    assert float(r.op.capex.sum()) == pytest.approx(float(base.op.capex.sum()) + want / 1.02)
 
 
 @pytest.mark.live_solve
