@@ -95,7 +95,12 @@ def required(files, gate=None):
     code = next(filter(is_code, files), None)
     test = next(filter(is_test, files), None)
     screen = next((f for f in files if is_code(f) and SCREEN.match(f)), None)
-    need = {"GK": gate or code or test, "SECOND PASS": code, "SECURITY": gate, "UX": screen}
+    need = {
+        "GK": gate or code or test,
+        "SECOND PASS": code,
+        "SECURITY": gate,
+        "UX": screen,
+    }
     return {who: file for who, file in need.items() if file}
 
 
