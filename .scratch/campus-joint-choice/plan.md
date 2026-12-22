@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# The joint optimisation chooses the campus's electrical assets (E8-21 to E8-24)
+# The joint optimisation chooses the campus's electrical assets (E8-21 to E8-24, E8-27)
 
 Status: plan, waits for GK GridSpine
 
@@ -26,7 +26,11 @@ It is a loop of linear models around the AC point, so it proves no global optimu
 - The loop ends when nothing fails, or when no failing need can move.
 - Whatever still fails at the end is marked unresolved with its last check, so the list of unmet needs is complete.
 
-**Tests first.** The 25.2 MW campus of E8-21 (one bank, on, in the band), and the same mirrored for a reactor. The two switchgear libraries of E8-22 give the same bank. Hours that pass today are unchanged. The three campuses of E8-23, and two of the six that wrongly read "could not meet", against the enumeration in the test, which uses neither module.
+**E8-27, `campus_milp`.** When the library has no candidate for one need, the joint optimisation refuses altogether today (`campus_milp.py:502`; hybrid plant and concentrator).
+- That need keeps what the site has, is named as not met with the pick's reason, and the rest is optimised.
+- Its own limits leave the linear model, but the AC check still reports them. The result then says "not complete": it never counts as a passing design, and its cost is the cost of the needs that are met.
+
+**Tests first.** The 25.2 MW campus of E8-21 (one bank, on, in the band), and the same mirrored for a reactor. The two switchgear libraries of E8-22 give the same bank. Hours that pass today are unchanged. The three campuses of E8-23, and two of the six that wrongly read "could not meet", against the enumeration in the test, which uses neither module. A library without a transformer for one group: the need is named, the bank is still the cheapest that passes, the result is not complete.
 
 ## Slice 2, app (service, page, chat texts; review GK B and UX, after slice 1)
 
@@ -42,7 +46,7 @@ It is a loop of linear models around the AC point, so it proves no global optimu
 
 1. **Margin on the banks.** The pick asks the banks for the gap plus 20 %; the joint optimisation asks them only to reach the band in the AC check. That is why one campus fails the first and passes the second. My proposal: the joint rule. The AC check already covers every selected hour and outage, and the owner's margin rule of 6 October is about transformers. If you see a reason for a reserve in Mvar, it belongs in both. This goes to the owner once you have answered.
 2. **While the joint result is missing or out of date:** (a) the pick's costs, marked "preliminary, not the cheapest", or (b) no electrical assets in the case, and the case says so. My proposal: (a), since (b) would show a cheaper project than either. Also for the owner.
-3. **Run time.** I measure the joint optimisation on the shipped templates before it becomes the default. Is there a site size at which you expect it to fail?
+3. **Run time and results on the templates.** I measure the joint run on each of the nine templates before it becomes the default. The finder saw the same purchases both ways on seven of them, with the staged data centre still running, so I expect no template result to change and list any that does. Is there a site size at which you expect it to fail?
 
 **For the planning lead**
 
