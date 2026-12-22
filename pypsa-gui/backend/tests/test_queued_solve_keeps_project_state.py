@@ -168,7 +168,7 @@ def test_the_pending_pin_is_written_with_the_config_it_belongs_to(eh, site, held
     job_id, _ = _enqueued(eh, site)
     _solved(job_id, held_queue)
     assert MP.read_pin(pathlib.Path(root))["pack_hash"] == pack.pack_hash
-    assert MP.PENDING_KEY not in ctx().solver_state
+    assert ctx().solver_state.get(MP.PENDING_KEY) is None
 
 
 def test_a_pin_that_cannot_be_written_stays_pending_and_the_result_is_applied(
@@ -222,7 +222,7 @@ def test_a_settings_change_while_the_job_waits_is_not_applied_and_keeps_the_pin(
     )
     job = _solved(job_id, held_queue, applied=False)
     assert job["capture"]["reason"] == "inputs_changed"
-    assert MP.PENDING_KEY in ctx().solver_state
+    assert ctx().solver_state.get(MP.PENDING_KEY) is not None
     assert not (pathlib.Path(root) / MP.PIN_FILE).exists()
 
 
@@ -521,7 +521,7 @@ def test_groups_saved_right_after_the_save_stop_the_result_only_with_a_rule(
     assert job.capture["applied"] is not rule, job.capture
     assert job.capture.get("reason") == ("inputs_changed" if rule else None)
     assert MP.read_pin(root)["pack_hash"] == pack.pack_hash
-    assert MP.PENDING_KEY not in target.solver_state
+    assert target.solver_state.get(MP.PENDING_KEY) is None
     assert target.solver_state["eh_study"] == KEPT
     assert _reloaded(root).solver_state["eh_study"] == KEPT
 
