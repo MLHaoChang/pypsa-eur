@@ -198,6 +198,7 @@ def system_metric(
 
 
 NO_LOAD_REASON = "no critical load in this period"
+NO_DIAGRAM_REASON = "no reliability diagram for this period"
 _PERIOD_KEYS = (
     "availability",
     "lole_hours_per_year",
@@ -217,14 +218,42 @@ def worst_period(availability: Mapping) -> object:
     return min(ranked)[1]
 
 
+def _metrics(models: Mapping, target: float | None) -> dict:
+    return {
+        p: None if m is None else system_metric(m, target=target)
+        for p, m in models.items()
+    }
+
+
+def _period_rows(metrics: Mapping, reasons: Mapping | None = None) -> list[dict]:
+    """One row per period of ``{period: system_metric or None}``; a period
+    without one says why, ``NO_LOAD_REASON`` unless ``reasons`` names it."""
+    return [
+        {
+            "period": p,
+            **{k: None if m is None else m[k] for k in _PERIOD_KEYS},
+            **({"reason": (reasons or {}).get(p, NO_LOAD_REASON)} if m is None else {}),
+        }
+        for p, m in metrics.items()
+    ]
+
+
+def undrawn_periods(
+    labels, models: Mapping, no_diagram, *, target: float | None = None
+) -> dict:
+    """What a staged network refused by ``rbd.period_rbds`` still knows of
+    each period in ``labels``: the availability of those in ``models``, and
+    why the others have none. No worst period: one that was refused could be
+    worse."""
+    got = _metrics({p: models.get(p) for p in labels}, target)
+    return {"periods": _period_rows(got, dict.fromkeys(no_diagram, NO_DIAGRAM_REASON))}
+
+
 def period_metric(models: Mapping, *, target: float | None = None) -> dict:
     """The agreed metric of a network's ``rbd.period_rbds``: on a flat network
     exactly ``system_metric``; on a staged one the worst period's, with
     ``period`` naming it and ``periods`` listing every one."""
-    got = {
-        p: None if m is None else system_metric(m, target=target)
-        for p, m in models.items()
-    }
+    got = _metrics(models, target)
     if list(got) == ["ALL"]:
         return got["ALL"]
     worst = worst_period(
@@ -233,12 +262,5 @@ def period_metric(models: Mapping, *, target: float | None = None) -> dict:
     return {
         **got[worst],
         "period": worst,
-        "periods": [
-            {
-                "period": p,
-                **{k: None if m is None else m[k] for k in _PERIOD_KEYS},
-                **({"reason": NO_LOAD_REASON} if m is None else {}),
-            }
-            for p, m in got.items()
-        ],
+        "periods": _period_rows(got),
     }

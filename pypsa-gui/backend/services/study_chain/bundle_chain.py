@@ -62,9 +62,7 @@ RAM_FILE = "scenario_bundle_ram.json"
 #: skipped stage's reason as its note, so each starts with NO_FLOOR_HELD
 #: (UX (48) on #2690).
 NO_FLOOR_HELD = "No firm floor is held"
-RAM_NO_TARGET = (
-    f"{NO_FLOOR_HELD}: the study basis and the scenario give no availability target."
-)
+RAM_NO_TARGET = R.RAM_NO_TARGET
 RAM_NO_DIAGRAM = f"{NO_FLOOR_HELD}: there is no reliability diagram for this network."
 RAM_NO_FLOOR = (
     f"{NO_FLOOR_HELD}: every unit in the diagram would have to be assumed out "
@@ -253,7 +251,9 @@ def _run_ram(r: StageRun) -> None:
         not_modelled_note,
         note_field,
     )
+    from services.adequacy.activity import period_blocks
     from services.adequacy.rbd import PeriodDiagramError, period_rbds
+    from services.study_chain import availability as AV
 
     target, judged = _ram_target(r)
 
@@ -273,16 +273,23 @@ def _run_ram(r: StageRun) -> None:
     if target is None:
         return skip(RAM_NO_TARGET)
     n, _member_unused = _fork_network(r, notes=False)
+    labels = [b[0] for b in period_blocks(n.snapshots)]
     try:
         models = period_rbds(n)
     except PeriodDiagramError as exc:
         logger.info("RAM stage skipped, no reliability diagram: %s", exc)
         years = ", ".join(str(p) for p in exc.causes)
-        return skip(f"{NO_FLOOR_HELD}: there is no reliability diagram for {years}.")
+        return skip(
+            f"{NO_FLOOR_HELD}: there is no reliability diagram for {years}.",
+            AV.undrawn_periods(labels, exc.models, exc.causes, target=target),
+        )
     except ValueError as exc:
         # The cause is for the log, never the note (UX (48) on #2690, 1).
         logger.info("RAM stage skipped, no reliability diagram: %s", exc)
-        return skip(RAM_NO_DIAGRAM)
+        listed = None
+        if labels != ["ALL"]:  # a staged network with no critical load at all
+            listed = AV.undrawn_periods(labels, {}, ())
+        return skip(RAM_NO_DIAGRAM, listed)
     artefact_id = f"{RAM_FILE}#{r.run_id}"
     try:
         ex = X.constraints_out_by_period(n, models, target, artefact_id)

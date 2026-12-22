@@ -113,11 +113,12 @@ def context_probe(ctx) -> NetworkProbe:
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
     settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
+    staged = is_multi_period(ctx.network)
     if not settled:
-        return NetworkProbe(None, BUSY)
+        return NetworkProbe(None, BUSY, staged=staged)
     if not fp:
-        return NetworkProbe(None, NO_FINGERPRINT)
-    return NetworkProbe(fp, None, digests, is_multi_period(ctx.network))
+        return NetworkProbe(None, NO_FINGERPRINT, staged=staged)
+    return NetworkProbe(fp, None, digests, staged)
 
 
 def _resident(name: str, registry_key: str):

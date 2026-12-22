@@ -236,25 +236,9 @@ def availability_check(model, target_availability) -> dict:
     return out
 
 
-def constraints_out(
-    model, generators: Iterable[str], target_availability, run_id: str
-) -> dict:
-    """The RAM stage's exchange: ``{"rows", "floor", "check", "derates"}``.
-
-    ``rows`` are ``constraints_out`` rows the stage record accepts, each
-    citing ``run_id``. A refused floor adds no floor row; its cause is in
-    ``floor["refused"]``. A staged network's all-periods diagram is refused:
-    ``constraints_out_by_period`` reads its periods."""
-    try:
-        rbd.refuse_all_periods(model)
-    except ValueError as exc:
-        raise RamExchangeError(str(exc)) from exc
-    run = str(run_id)
-    if not run:
-        raise RamExchangeError("a RAM exchange needs the id of its run")
-    gens = list(generators)
-    floor = firm_floor(model, gens, target_availability)
-    derates = block_derates(model, gens)
+def _rows(floor: Mapping, derates: Mapping, run: str) -> list[dict]:
+    """The ``constraints_out`` rows of one exchange, each checked against the
+    record's own schema before anything ships."""
     src = run_source(run)
     rows: list[dict] = []
     if floor["cover_mw"] is not None:
@@ -280,9 +264,31 @@ def constraints_out(
             }
         )
     for row in rows:
-        R._constraint(row)  # the record's own schema, before anything ships
+        R._constraint(row)
+    return rows
+
+
+def constraints_out(
+    model, generators: Iterable[str], target_availability, run_id: str
+) -> dict:
+    """The RAM stage's exchange: ``{"rows", "floor", "check", "derates"}``.
+
+    ``rows`` are ``constraints_out`` rows the stage record accepts, each
+    citing ``run_id``. A refused floor adds no floor row; its cause is in
+    ``floor["refused"]``. A staged network's all-periods diagram is refused:
+    ``constraints_out_by_period`` reads its periods."""
+    try:
+        rbd.refuse_all_periods(model)
+    except ValueError as exc:
+        raise RamExchangeError(str(exc)) from exc
+    run = str(run_id)
+    if not run:
+        raise RamExchangeError("a RAM exchange needs the id of its run")
+    gens = list(generators)
+    floor = firm_floor(model, gens, target_availability)
+    derates = block_derates(model, gens)
     return {
-        "rows": rows,
+        "rows": _rows(floor, derates, run),
         "floor": floor,
         "check": availability_check(model, target_availability),
         "derates": derates,
@@ -350,39 +356,14 @@ def constraints_out_by_period(
         for g, d in e["derates"].items():
             if g not in derates or d < derates[g]:
                 derates[g], derate_periods[g] = d, p
-    src, run = run_source(str(run_id)), str(run_id)
-    rows: list[dict] = []
-    if floor["cover_mw"] is not None:
-        rows.append(
-            {
-                "key": R.FIRM_FLOOR,
-                "direction": R.FIRM_FLOOR_DIRECTION,
-                "value": floor["cover_mw"],
-                "k": floor["k"],
-                "source": src,
-                "run": run,
-            }
-        )
-    rows += [
-        {
-            "key": R.DERATE,
-            "direction": "derate",
-            "target": g,
-            "value": d,
-            "source": src,
-            "run": run,
-        }
-        for g, d in sorted(derates.items())
-    ]
-    for row in rows:
-        R._constraint(row)  # the record's own schema, before anything ships
+    derates = dict(sorted(derates.items()))
     check = AV.period_metric(models, target=_target(target_availability))
     check["lever"] = R.FIRM_FLOOR
     return {
-        "rows": rows,
+        "rows": _rows(floor, derates, str(run_id)),
         "floor": floor,
         "check": check,
-        "derates": dict(sorted(derates.items())),
+        "derates": derates,
         "derate_periods": dict(sorted(derate_periods.items())),
         "not_derated": rbd.undrawn_generators(n, models),
     }

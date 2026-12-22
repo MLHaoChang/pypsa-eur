@@ -1192,6 +1192,8 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
+    from services.study_chain.record import lists_periods
+
     if not isinstance(src, dict):
         return []
     rec = src.get("record")
@@ -1200,10 +1202,14 @@ def ram_record_lines(src: dict | None) -> list[str]:
     out = [f"Study-chain RAM stage record, run {_stored(rec.get('run_id'))}, artefact "
            f"{_stored(rec.get('artefact_id'))}, as stored: not covered by the report's staleness check."]
     per = rec.get("by_period")
-    if src.get("staged") and not isinstance(per, dict):
+    listed = lists_periods(per)
+    if not listed and "staged" in src and src["staged"] is None:
+        out.append("Not checked for investment periods: the project is not open. If it has them, run the RAM "
+                   "stage again.")
+    elif not listed and src.get("staged"):
         out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
                    "stage again.")
-    elif isinstance(per, dict) and per.get("not_derated"):
+    elif listed and per.get("not_derated"):
         out.append(f"No derate (in service only where there is no critical load): {_record_value(per['not_derated'])}")
     for key, label in _RAM_RECORD_KEYS:
         v = rec.get(key)

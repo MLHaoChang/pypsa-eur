@@ -485,11 +485,15 @@ class NoCriticalLoad(ValueError):
 
 
 class PeriodDiagramError(ValueError):
-    """Periods with critical load that have no diagram, each with its cause."""
+    """Periods with critical load that have no diagram, each with its cause in
+    ``causes``. ``models`` holds the other periods, as ``period_rbds`` does."""
 
-    def __init__(self, causes: dict):
+    def __init__(self, causes: dict, models: dict):
         self.causes = dict(causes)
-        super().__init__("; ".join(f"{p}: {why}" for p, why in self.causes.items()))
+        self.models = dict(models)
+        super().__init__(
+            ", and ".join(f"in {p}, {why}" for p, why in self.causes.items())
+        )
 
 
 def refuse_all_periods(model) -> None:
@@ -540,12 +544,13 @@ class _PeriodView:
         if attr is None or not isinstance(label, int):
             return df[keep]
         caps = period_capacities(self._n, comp, cls, attr, label)
-        if comp == "links":
-            caps = self._energized(df, caps, label)
         # A vintage outlives its parent row, so a built one keeps the row.
         for name, mw in caps.items():
             keep[name] = keep[name] or mw > 0.0
         df = df[keep].copy()
+        # After the rows are settled: a schedule caps a link, never revives it.
+        if comp == "links":
+            caps = self._energized(df, caps, label)
         for name, mw in caps.items():
             if name in df.index:
                 # Read back as given by ``solved_capacity`` and the branch rule.
@@ -554,8 +559,8 @@ class _PeriodView:
         return df
 
     def _energized(self, df, caps: dict, label: int) -> dict:
-        """``caps`` with each scheduled link at no more than the least MW its
-        connection is energized for in the period."""
+        """``caps`` with each scheduled link of ``df`` at no more than the
+        least MW its connection is energized for in the period."""
         from services.adequacy.copt import solved_capacity
         from services.adequacy.energization import (
             energized_links,
@@ -563,7 +568,7 @@ class _PeriodView:
         )
 
         out = dict(caps)
-        for link in energized_links(self._n):
+        for link in df.index.intersection(energized_links(self._n)):
             mw = (energized_mw_by_period(self._n, link) or {}).get(str(label))
             cap = out.get(link, solved_capacity(df.loc[link]))
             if mw is not None and mw < cap:
@@ -994,7 +999,7 @@ def period_rbds(n, *, balance_of_plant: bool = True) -> dict:
         except ValueError as exc:
             causes[p] = str(exc)
     if causes:
-        raise PeriodDiagramError(causes)
+        raise PeriodDiagramError(causes, out)
     if all(m is None for m in out.values()):
         raise NoCriticalLoad("the critical bus carries no load in any period")
     return out

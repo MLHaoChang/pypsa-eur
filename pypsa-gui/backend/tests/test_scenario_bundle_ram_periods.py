@@ -13,6 +13,7 @@ import pytest
 
 from services import project_meta, study_chain
 from services.reports import chapters as C
+from services.study_chain import availability as AV
 from services.study_chain import bundle as B
 from services.study_chain import bundle_chain as BC
 from services.study_chain import record as R
@@ -20,6 +21,7 @@ from tests.test_adequacy_rbd_periods import (
     PERIODS,
     _unsupplied,
     _without_load,
+    flat,
     staged,
 )
 from tests.test_scenario_bundle_chain import made  # noqa: F401
@@ -83,6 +85,29 @@ def test_periods_without_a_diagram_skip_the_stage_by_name(made, monkeypatch):
     assert rec["reason"] == (
         "No firm floor is held: there is no reliability diagram for 2030, 2035."
     )
+    got = rec["by_period"]["periods"]
+    assert [p["period"] for p in got] == list(PERIODS)
+    assert got[0]["availability"] > 0.99 and "reason" not in got[0]
+    for p in got[1:]:
+        assert p["availability"] is None and p["reason"] == AV.NO_DIAGRAM_REASON
+
+
+def test_no_load_in_any_period_lists_them_and_reads_as_current(made, monkeypatch):
+    n = staged()
+    n.loads_t.p_set["it_load"] = 0.0
+    rec, _ = run_ram(made, monkeypatch, n, 0.99)
+    assert rec["reason"] == BC.RAM_NO_DIAGRAM
+    assert [(p["period"], p["reason"]) for p in rec["by_period"]["periods"]] == [
+        (p, AV.NO_LOAD_REASON) for p in PERIODS
+    ]
+
+
+def test_a_refused_flat_network_lists_no_periods(made, monkeypatch):
+    n = flat()
+    n.loads["p_set"] = 0.0
+    n.loads_t.p_set = n.loads_t.p_set * 0.0
+    rec, _ = run_ram(made, monkeypatch, n, 0.99)
+    assert rec["reason"] == BC.RAM_NO_DIAGRAM and "by_period" not in rec
 
 
 def _probe(made):
@@ -120,6 +145,14 @@ def test_the_live_and_the_saved_network_say_they_are_staged(monkeypatch):
     )
     ctx = SimpleNamespace(network=staged())
     assert study_chain.context_probe(ctx).staged is True
+    for settled, fp in ((False, "fp"), (True, None)):
+        monkeypatch.setattr(
+            runs,
+            "settled_digest_set",
+            lambda ctx, quiet, got=(settled, (fp, frozenset())): got,
+        )
+        probe = study_chain.context_probe(ctx)
+        assert probe.fingerprint is None and probe.staged is True
     seen = {}
     monkeypatch.setattr(
         study_chain, "chain_state", lambda d, probe: seen.update(probe=probe)
@@ -141,6 +174,38 @@ def test_the_report_says_an_old_record_is_out_of_date(staged_network):
     lines = C.ram_record_lines({**src, "record": new})
     assert not any(line.startswith("Out of date:") for line in lines)
     assert any("g9" in line for line in lines)
+
+
+@pytest.mark.parametrize("by_period", [{}, {"periods": None}, {"periods": []}, 3])
+def test_a_malformed_period_list_is_out_of_date(by_period):
+    rec = {"run_id": "r1", "check": {}, "floor": {}, "by_period": by_period}
+    lines = C.ram_record_lines({"record": rec, "staged": True})
+    assert any(line.startswith("Out of date:") for line in lines)
+
+
+def test_a_record_of_a_project_that_is_not_open_says_it_was_not_checked():
+    rec = {"run_id": "r1", "artefact_id": "a", "check": {}, "floor": {}}
+    lines = C.ram_record_lines({"record": rec, "staged": None})
+    assert any(line.startswith("Not checked for investment periods:") for line in lines)
+    new = {**rec, "by_period": {"periods": [{}]}}
+    for src in ({"record": rec}, {"record": new, "staged": None}):
+        assert not any("Not checked" in line for line in C.ram_record_lines(src))
+
+
+@pytest.mark.parametrize(
+    ("chain", "staged_network"),
+    [
+        ({}, None),
+        ({"network": {"compared": False, "note": study_chain.NOT_OPEN}}, None),
+        ({"network": {"compared": False, "note": study_chain.BUSY}}, False),
+        ({"network": {"compared": False, "staged": True}}, True),
+        ({"network": {"compared": True, "note": None}}, False),
+    ],
+)
+def test_the_report_knows_when_the_network_was_not_read(chain, staged_network):
+    from routers import reports
+
+    assert reports._staged(chain) is staged_network
 
 
 def test_the_report_words_name_the_cause():

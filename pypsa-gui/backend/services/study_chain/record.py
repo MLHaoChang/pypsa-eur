@@ -161,6 +161,19 @@ def ledger_index(ledger: Iterable[Any] | None) -> dict[str, Mapping]:
 #: ``stale_because`` code of a staged network's RAM record written before
 #: availability was worked out per investment period.
 ALL_PERIODS_CODE = "all_periods"
+#: The one RAM skip that reads no diagram, so it needs no periods.
+RAM_NO_TARGET = (
+    "No firm floor is held: the study basis and the scenario give no "
+    "availability target."
+)
+
+
+def lists_periods(raw: Any) -> bool:
+    """Whether ``raw`` (a record's or RAM file's ``by_period``, or a mix
+    figure) lists investment periods. On a staged network a stored
+    availability that does not was worked out for all of them at once."""
+    periods = raw.get("periods") if isinstance(raw, Mapping) else None
+    return isinstance(periods, list) and bool(periods)
 
 
 def ledger_fingerprint(row: Mapping | None) -> str:
@@ -516,10 +529,11 @@ def evaluate(
       from the current one, an upstream record differs from the one it pinned,
       or an upstream stage is not settled (not run, running, failed, out of
       date or unreadable). A skipped upstream is settled.
-    - ``staged`` (the network has investment periods): a done RAM record without
-      ``by_period`` is out of date too (``ALL_PERIODS_CODE``). It was written
-      when one diagram counted every period's assets, and its network
-      fingerprint still matches.
+    - ``staged`` (the network has investment periods): a RAM record without
+      ``by_period``, done or skipped, is out of date too
+      (``ALL_PERIODS_CODE``). It was written when one diagram counted every
+      period's assets, and its network fingerprint still matches. Only
+      ``RAM_NO_TARGET`` reads no diagram.
     - Otherwise its own status, ``done`` or ``skipped``, with freshness
       ``fresh`` only when every compare was made: a pinned network with no
       current fingerprint, a pinned ledger row with no readable ledger, a
@@ -585,8 +599,8 @@ def evaluate(
                 network_match(pinned) if network_match else network_fingerprint
             ) != pinned:
                 because.append("network")
-        if staged and stage == "ram" and rec["status"] == DONE:
-            if "by_period" not in rec:
+        if staged and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
+            if not lists_periods(rec.get("by_period")):
                 because.append(ALL_PERIODS_CODE)
         for up in UPSTREAM[stage]:
             if status_of[up] not in RECORD_STATUSES:

@@ -15,6 +15,7 @@ import pypsa
 
 from services.adequacy import ram_exchange as X
 from services.adequacy import rbd
+from services.adequacy.activity import period_blocks
 from services.study import option_ranking as OR
 from services.study_chain import availability as AV
 from services.study_chain import mix as M
@@ -120,6 +121,44 @@ def test_an_import_counts_no_more_than_it_is_energized_for():
     capped = hours(rbd.template_rbd(n, period=2027))
     n.links_t["eh_energization_mw"].loc[2027, "grid_import"] = 33.0
     assert capped > hours(rbd.template_rbd(n, period=2027))
+
+
+@pytest.mark.parametrize(
+    ("dates", "periods"),
+    [
+        ({"build_year": 2020, "lifetime": 8}, [2027]),
+        ({"build_year": 2030, "lifetime": 40}, [2030, 2035]),
+        ({"active": False}, []),
+    ],
+)
+def test_a_schedule_never_brings_back_an_import_out_of_service(dates, periods):
+    n = varied()  # its schedule caps the import in every period
+    n.links_t["eh_energization_mw"]["grid_import"] = 10.0
+    for col, v in dates.items():
+        n.links.loc["grid_import", col] = v
+    blocks = {b[0]: b for b in period_blocks(n.snapshots)}
+    held = [
+        p for p in PERIODS if "grid_import" in rbd._PeriodView(n, blocks[p]).links.index
+    ]
+    assert held == periods
+
+
+@pytest.mark.parametrize("comp", list(rbd._PeriodView._FRAMES))
+def test_a_period_holds_only_what_is_in_service_in_every_class(comp):
+    n = staged()
+    cls = rbd._PeriodView._FRAMES[comp][0]
+    ends = (
+        {"bus": "it_bus"}
+        if comp in ("generators", "storage_units", "loads")
+        else {"bus0": "grid_bus", "bus1": "it_bus"}
+    )
+    for name, year, life in (("old", 2010, 18), ("new", 2035, 40)):
+        n.add(cls, name, build_year=year, lifetime=life, **ends)
+    held = []
+    for block in period_blocks(n.snapshots):
+        index = getattr(rbd._PeriodView(n, block), comp).index
+        held.append((block[0], "old" in index, "new" in index))
+    assert held == [(2027, True, False), (2030, False, False), (2035, False, True)]
 
 
 def test_every_period_has_its_own_diagram():
@@ -259,7 +298,7 @@ def test_a_period_with_load_and_no_diagram_refuses_the_whole_figure():
         rbd.period_rbds(_unsupplied(staged(), 2030, 2035))
     assert list(exc.value.causes) == [2030, 2035]
     fig = M._availability(_unsupplied(staged(), 2030), 0.98)
-    assert fig["value"] is None and "2030: nothing supplies" in fig["reason"]
+    assert fig["value"] is None and "in 2030, nothing supplies" in fig["reason"]
 
 
 def test_the_all_periods_diagram_is_a_catalogue_never_a_figure():
@@ -279,7 +318,7 @@ def exchange(n, target=0.99):
     return X.constraints_out_by_period(n, rbd.period_rbds(n), target, "r1")
 
 
-def test_the_floor_takes_the_largest_cover_and_the_largest_k_apart(monkeypatch):
+def test_the_floor_takes_the_largest_cover_and_the_largest_k_apart():
     floors = {
         2027: {"k": 3, "cover_mw": 30.0},
         2030: {"k": 1, "cover_mw": 55.0},
@@ -382,6 +421,23 @@ def test_a_ram_record_of_all_periods_at_once_is_out_of_date():
     assert R.validate(json.loads(json.dumps(new))) == new
 
 
+@pytest.mark.parametrize(
+    ("reason", "marked"),
+    [("No firm floor is held: old verdict.", True), (R.RAM_NO_TARGET, False)],
+)
+def test_an_old_skip_read_from_all_periods_at_once_is_out_of_date(reason, marked):
+    old = R.build_record(
+        "ram",
+        status=R.SKIPPED,
+        reason=reason,
+        ledger=None,
+        records={},
+        network_fingerprint="fp",
+    )
+    assert (R.ALL_PERIODS_CODE in _ram_row(old, True)["stale_because"]) is marked
+    assert R.ALL_PERIODS_CODE not in _ram_row(old, False)["stale_because"]
+
+
 @pytest.mark.parametrize("raw", [{}, {"periods": []}, {"periods": [{"period": 1}]}, 3])
 def test_a_malformed_by_period_is_refused(raw):
     with pytest.raises(R.StageRecordError):
@@ -404,7 +460,15 @@ def test_a_mix_figure_of_all_periods_at_once_is_not_shown(monkeypatch):
 
     old = {"value": 0.9861, "meets_target": True}
     new = {"value": 0.9628, "meets_target": False, "period": 2035, "periods": [{}]}
-    a, b, c = OR.mix_figures([fork(old), fork(new), fork(old, staged=False)])
+    a, b, c, d = OR.mix_figures(
+        [
+            fork(old),
+            fork(new),
+            fork(old, staged=False),
+            fork({**old, "periods": None}),
+        ]
+    )
+    assert d["availability"] == a["availability"]
     assert a["availability"] == {"value": None, "reason": M.ALL_PERIODS_FIGURE}
     assert not a["meets_target"] and not a["judged_availability"]
     assert b["availability"]["value"] == 0.9628
