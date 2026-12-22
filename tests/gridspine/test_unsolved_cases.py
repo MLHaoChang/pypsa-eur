@@ -330,3 +330,14 @@ def test_a_group_that_is_too_small_is_not_kept_beside_an_hour_without_a_solution
     got, _ = study(spec, load, 5000.0)
     (need,) = transformer_needs(spec, got)
     assert any(c.existing for c in need.candidates) == keeps
+    # it can still be replaced when the re-check fails, and then not for the hour without a solution
+    assert (
+        need.target["failed"].startswith("keeping it failed the AC re-check") == keeps
+    )
+
+
+def test_equal_units_keep_their_own_size_when_it_is_no_standard_one():
+    spec = lopsided(45.0)
+    spec["campus"]["transformers"]["TR1"]["sn_mva"] = t(45.0)
+    got, _ = study(spec, 3.0, 5000.0)
+    assert got.sizing["recommended_unit_mva"].tolist() == [45.0]
