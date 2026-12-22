@@ -1,10 +1,11 @@
 """
 check_shards.py — fail unless the CI shards ran every test file exactly once.
 
-    python3 tools/check_shards.py <dir with the downloaded shard artifacts>
+    python3 tools/check_shards.py <dir with the downloaded shard artifacts> [<files.txt>]
 
 The "GUI backend" job in .github/workflows/test.yaml runs this after all shards
-passed. Each shard records what it collected and what it selected
+passed. With files.txt, the list from affected-tests.py, it checks that those files
+ran instead of every test file on disk. Each shard records what it collected and what it selected
 (`--shard-record`, tests/_shard.py), so this checks the split CI really used:
 a test file in no shard would read as green while never running.
 
@@ -114,11 +115,12 @@ def shard_minutes(artifacts: Path) -> dict[str, float]:
     return out
 
 
-def main(artifacts: Path) -> int:
+def main(artifacts: Path, selection: Path | None = None) -> int:
     records = [
         json.loads(p.read_text()) for p in sorted(artifacts.glob("*/shard-record.json"))
     ]
-    found = problems(records, test_files()) + not_reported(artifacts)
+    files = set(selection.read_text().split()) if selection else test_files()
+    found = problems(records, files) + not_reported(artifacts)
     for line in found:
         print(f"::error::{line}")
 
@@ -143,6 +145,6 @@ def main(artifacts: Path) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    sys.exit(main(Path(sys.argv[1])))
+    sys.exit(main(*map(Path, sys.argv[1:])))

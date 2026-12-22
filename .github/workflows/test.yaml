@@ -12,7 +12,12 @@ on:
   - cron: "0 5 * * 0"
   workflow_dispatch:
 
-# Cancel any in-progress runs when a new run is triggered
+permissions:
+  contents: read
+  pull-requests: read # dorny/paths-filter lists the changed files
+
+# Cancel any in-progress runs when a new run is triggered. This holds for master
+# too: after several merges in a row, only the last one has a finished run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -26,11 +31,14 @@ jobs:
     name: Changes
     runs-on: ubuntu-latest
     outputs:
+      # CI-FULL-1: the backend suite and the browser journeys run in full on a batch
+      # PR, on master, on the schedule and on a manual run; no paths filter can switch
+      # them off there. A batch PR's branch starts with `claude/batch-` and is in this
+      # repository. Every other PR runs the backend tests its files affect.
+      full: ${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'claude/batch-') && github.event.pull_request.head.repo.full_name == github.repository) }}
       unit: ${{ steps.filter.outputs.unit_inputs == 'true' || steps.not_docs.outputs.unit == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       gridspine: ${{ steps.filter.outputs.gridspine == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-      gui_backend: ${{ steps.filter.outputs.gui_backend == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       gui_frontend: ${{ steps.filter.outputs.gui_frontend == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-      gui_journeys: ${{ steps.filter.outputs.gui_journeys == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       integration: ${{ steps.filter.outputs.integration == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
     steps:
@@ -46,58 +54,10 @@ jobs:
             - 'pixi.toml'
             - 'pixi.lock'
             - '.github/workflows/test.yaml'
-          # Everything outside pypsa-gui/backend that the backend imports or its
-          # tests read. test/test_ci_backend_filter.py fails if one is missing,
-          # and names what is left out on purpose.
-          gui_backend:
-            - 'pypsa-gui/backend/**'
-            - 'gridspine/**'
-            - 'tests/gridspine/**'
-            - 'pypsa-gui/.gitignore'
-            - 'pypsa-gui/CHATBOT.md'
-            - 'pypsa-gui/CONTEXT.md'
-            - 'pypsa-gui/build-macos.sh'
-            - 'pypsa-gui/gui-requirements.txt'
-            - 'pypsa-gui/pypsa-gui.spec'
-            - 'docs/superpowers/notes/2026-09-28-mvp1-s2-seed-rows-technology-data-v0.14.0.csv'
-            - 'docs/superpowers/research/2026-10-12-campus-asset-reference-costs.yaml'
-            - '.scratch/assistant-assurance/issues/22-workbook-mean-price-unweighted.md'
-            - '.scratch/assistant-assurance/issues/23-emissions-route-static-efficiency.md'
-            - '.scratch/assistant-assurance/issues/60-store-asset-route-weighting-basis.md'
-            - '.scratch/business-case/issues/20a-sensitivities-in-chat.md'
-            - '.scratch/dc-template-study-chain/issues/31b-scenario-bundle-in-chat.md'
-            - '.scratch/expert-catalogue/issues/14-exp-cat-04-follow-ups.md'
-            - '.scratch/guided-results/issues/05-expert-results-parity.md'
-            - '.scratch/guided-results/issues/20-chat-reads-ammonia-cost.md'
-            - '.scratch/site-commercial-ux/issues/05-library-scope-and-live-lookup.md'
-            - '.scratch/walkthroughs/e2e-2026-12-09/grid/issues/04c-grid-code-setting-in-chat.md'
-            - '.scratch/gridspine-library-eu/build_dea_storage_battery.py'
-            - '.scratch/live-copilot/issues/08-release-evidence.md'
-            - '.scratch/live-copilot/issues/48-pending-delivery-report-undo-wire-rows.md'
-            - '.scratch/live-voice/application-coverage.md'
-            - '.scratch/live-voice/issues/05-workflow-validation.md'
-            - '.scratch/study-harness/issues/12c-readers.md'
-            - '.scratch/library-gap-implementation/register/**'
-            - '.scratch/library-gap-implementation/research/lg09_recipe.py'
-            - '.scratch/library-gap-implementation/baseline/native-inventory.json'
-            - '.scratch/gridspine-library-eu/source-register.json'
-            - '.scratch/gridspine-library-research/terms/clearances.json'
-            - 'pypsa-gui/tool-error-kinds.json'
-            - 'pypsa-gui/tool-error-kinds.d/**'
-            - 'pixi.toml'
-            - 'pixi.lock'
-            - '.github/workflows/test.yaml'
           gui_frontend:
             - 'pypsa-gui/frontend/**'
             - 'pypsa-gui/tool-error-kinds.json'
             - 'pypsa-gui/tool-error-kinds.d/**'
-            - '.github/workflows/test.yaml'
-          gui_journeys:
-            - 'pypsa-gui/backend/**'
-            - 'gridspine/**'
-            - 'pypsa-gui/frontend/**'
-            - 'pixi.toml'
-            - 'pixi.lock'
             - '.github/workflows/test.yaml'
           integration:
             - 'scripts/**'
@@ -199,8 +159,8 @@ jobs:
   # environment is the one carrying pywebview, without which the two
   # desktop-download tests SKIP and a green suite means nothing.
   #
-  # Four jobs, because one serial run of the ~14,000 tests took ~2 h:
-  #   changes              the paths filters, once (the job at the top)
+  # Several jobs, because one serial run of the ~14,000 tests took ~2 h:
+  #   changes              decides whether this is a full run (the job at the top)
   #   gui-backend-tests    the pytest suite, split by file into 8 shards, each run with
   #                        pytest-xdist across the runner's cores (`-n auto --dist
   #                        loadfile`: a file stays in one worker process)
@@ -208,15 +168,16 @@ jobs:
   #                        the times in tests/shard_times.json)
   #   gui-backend-qa       the pilot evaluation gate and the qa_*.py drivers,
   #                        once, beside the shards
-  #   gui-backend          "GUI backend", the check premerge.sh and the sessions
-  #                        look for: green only if every job above is. It has that
-  #                        name only when the suite ran. With no file in the
-  #                        `gui_backend` filter changed it says "not run" instead of passing as a run
-  #                        (#3038 merged that way and broke master).
+  #   gui-backend-select   on a PR that is not a batch: the tests its files affect
+  #   gui-backend-affected (scripts/coord/affected-tests.py), in 1 to 4 jobs
+  #   gui-backend          the check premerge.sh and the sessions look for. It is
+  #                        called "GUI backend" only on a full run, and is green only
+  #                        if every job of its kind is. Only that name, from a batch
+  #                        PR's own run, counts for a merge (batch_check.py).
   gui-backend-tests:
     name: GUI backend shard ${{ matrix.shard }}/8
     needs: changes
-    if: needs.changes.outputs.gui_backend == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     # Without a cap a hung shard held its runner for GitHub's 6 h limit. The 8
     # xdist shards took 19-62 min each (run 44899424122); 120 leaves headroom
@@ -285,7 +246,7 @@ jobs:
   gui-backend-qa:
     name: GUI backend pilot gate and QA drivers
     needs: changes
-    if: needs.changes.outputs.gui_backend == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
 
     defaults:
@@ -321,44 +282,149 @@ jobs:
       run: |
         pixi run gui-qa-drivers
 
+  gui-backend-select:
+    name: GUI backend affected tests, selection
+    needs: changes
+    if: needs.changes.outputs.full == 'false'
+    runs-on: ubuntu-latest
+    outputs:
+      count: ${{ steps.select.outputs.count }}
+      jobs: ${{ steps.select.outputs.jobs }}
+
+    steps:
+    # The merge commit GitHub tests, and its first parent, which is master.
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 2
+
+    - name: Select the tests
+      id: select
+      shell: bash
+      run: |
+        python3 scripts/coord/affected-tests.py --base HEAD^1 --ci "$RUNNER_TEMP/selection" | tee -a "$GITHUB_OUTPUT"
+        cat "$RUNNER_TEMP/selection/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: gui-backend-selection
+        path: ${{ runner.temp }}/selection/
+        if-no-files-found: error
+
+  gui-backend-affected:
+    name: GUI backend affected tests ${{ matrix.job }}/${{ needs.gui-backend-select.outputs.count }}
+    needs: gui-backend-select
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.gui-backend-select.outputs.jobs) }}
+
+    defaults:
+      run:
+        shell: bash -l {0}
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Setup Pixi
+      uses: prefix-dev/setup-pixi@v0.10.0
+      with:
+        pixi-version: v0.68.1
+        cache: true
+        cache-write: false
+
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: pypsa-gui/frontend/package-lock.json
+
+    - name: Install the frontend (the parity scanner uses its TypeScript)
+      working-directory: pypsa-gui/frontend
+      run: npm ci --no-audit --no-fund
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: gui-backend-selection
+        path: ${{ runner.temp }}/selection
+
+    # pytest reads the test files from files.txt, one per line, so no file name
+    # passes through the shell.
+    - name: Run the affected backend tests
+      env:
+        COUNT: ${{ needs.gui-backend-select.outputs.count }}
+        JOB: ${{ matrix.job }}
+      run: |
+        set -o pipefail
+        mkdir -p pypsa-gui/backend/test-results
+        pixi run gui-tests \
+          --num-shards="$COUNT" --shard-id=$((JOB - 1)) \
+          -n auto --dist loadfile --no-loadscope-reorder \
+          --shard-record=test-results/shard-record.json \
+          --junitxml=test-results/junit.xml --durations=30 -vv \
+          -- "@$RUNNER_TEMP/selection/files.txt" \
+          2>&1 | tee pypsa-gui/backend/test-results/pytest.log
+
+    - name: Upload test results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: gui-backend-affected-${{ matrix.job }}
+        path: pypsa-gui/backend/test-results/
+        if-no-files-found: warn
+
   gui-backend:
     name: >-
-      ${{ needs.changes.outputs.gui_backend == 'true' && 'GUI backend'
-      || needs.changes.outputs.gui_backend == 'false' && 'GUI backend (not run: no file in its filter changed)'
-      || 'GUI backend (not run: changes unknown)' }}
-    needs: [changes, gui-backend-tests, gui-backend-qa]
+      ${{ needs.changes.outputs.full == 'false' && 'GUI backend (affected tests only)'
+      || needs.changes.outputs.full != 'true' && 'GUI backend (not run: changes unknown)'
+      || github.event_name == 'workflow_dispatch' && 'GUI backend (manual run)'
+      || 'GUI backend' }}
+    needs: [changes, gui-backend-tests, gui-backend-qa, gui-backend-select, gui-backend-affected]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
 
     steps:
-    - name: Skip - no backend changes
-      if: needs.changes.result == 'success' && needs.changes.outputs.gui_backend != 'true'
-      run: echo "Not run - no file in the gui_backend filter changed"
-
-    - name: Require every shard and the QA job
-      if: needs.changes.result != 'success' || needs.changes.outputs.gui_backend == 'true'
+    - name: Require every job of this kind of run
       env:
+        FULL: ${{ needs.changes.outputs.full }}
         CHANGES: ${{ needs.changes.result }}
         TESTS: ${{ needs.gui-backend-tests.result }}
         QA: ${{ needs.gui-backend-qa.result }}
+        SELECT: ${{ needs.gui-backend-select.result }}
+        AFFECTED: ${{ needs.gui-backend-affected.result }}
       run: |
-        echo "changes=$CHANGES shards=$TESTS qa=$QA"
-        [ "$CHANGES" = success ] && [ "$TESTS" = success ] && [ "$QA" = success ]
+        echo "full=$FULL changes=$CHANGES shards=$TESTS qa=$QA selection=$SELECT affected=$AFFECTED"
+        [ "$CHANGES" = success ]
+        case $FULL in
+          true) [ "$TESTS" = success ] && [ "$QA" = success ] ;;
+          false) [ "$SELECT" = success ] && [ "$AFFECTED" = success ] ;;
+          *) exit 1 ;;
+        esac
 
     - uses: actions/checkout@v7
-      if: needs.changes.outputs.gui_backend == 'true'
 
-    - name: Download the shard reports
-      if: needs.changes.outputs.gui_backend == 'true'
+    - name: Download the test reports
       uses: actions/download-artifact@v4
       with:
-        pattern: gui-backend-shard-*
+        pattern: ${{ needs.changes.outputs.full == 'true' && 'gui-backend-shard-*' || 'gui-backend-affected-*' }}
         path: ${{ runner.temp }}/shards
 
     # A file in no shard would read as green while never running.
     - name: Every test file was in exactly one shard
-      if: needs.changes.outputs.gui_backend == 'true'
+      if: needs.changes.outputs.full == 'true'
       run: python3 pypsa-gui/backend/tools/check_shards.py "$RUNNER_TEMP/shards"
+
+    - uses: actions/download-artifact@v4
+      if: needs.changes.outputs.full == 'false'
+      with:
+        name: gui-backend-selection
+        path: ${{ runner.temp }}/selection
+
+    - name: Every selected test file ran
+      if: needs.changes.outputs.full == 'false'
+      run: python3 pypsa-gui/backend/tools/check_shards.py "$RUNNER_TEMP/shards" "$RUNNER_TEMP/selection/files.txt"
 
   # The pypsa-gui FRONTEND suite (vitest) and type-check. Until this job
   # existed no workflow ran `npm`/`vitest` at all, so the ~1,900 frontend tests
@@ -397,11 +463,12 @@ jobs:
   # Tier A owner journeys in a real browser (LC-13): the built app against the
   # authenticated native backend, with the scripted loopback wire for the model.
   # No network call to any paid model. Not part of "GUI backend": a browser
-  # flake must not hold the backend gate, and it has its own paths filter.
+  # flake must not hold the backend gate. Runs on full runs only, where
+  # batch_check.py requires it.
   gui-owner-journeys:
     name: GUI owner journeys (browser)
     needs: changes
-    if: needs.changes.outputs.gui_journeys == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -483,8 +550,8 @@ jobs:
         if-no-files-found: ignore
 
   # Template end-to-end journeys (E2E-TEMPLATES-1): one browser journey per
-  # workflow template through the built app, no model. Pull requests that touch
-  # the GUI run the short journey (default study budget, a few minutes per
+  # workflow template through the built app, no model. A batch PR and
+  # master run the short journey (default study budget, a few minutes per
   # template); the scheduled run and a manual dispatch run the full journey.
   # Open gaps from .scratch/template-e2e are expected failures keyed to their
   # issue and flip green when fixed. Not part of "GUI backend", like the owner
@@ -492,7 +559,7 @@ jobs:
   gui-template-journeys:
     name: GUI template journeys (browser)
     needs: changes
-    if: needs.changes.outputs.gui_journeys == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     # The full journey waits for the staged concentrator study (26,280 snapshots,
     # up to 30 steps), which took over 15 minutes locally.
