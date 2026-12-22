@@ -297,7 +297,8 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "every_hour_e1", "failing_hours",
                      "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
-                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note")
+                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "running_rule",
+                     "not_viable_hours", "keep_running")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
 METHODS = ("least_cost", "milp")
@@ -471,6 +472,25 @@ def island_hours(run_dir) -> list:
 
 
 
+def _tie_open_hours(pcc) -> set:
+    """The ``(period, hour)`` pairs whose solved tie is open (a run file
+    without the column reads closed)."""
+    return {(int(p), int(h)) for p, h, o in zip(pcc["period"], pcc["hour"], pcc["tie_open"]) if o}
+
+
+def _check_running_rule(run_dir):
+    """Refuse to build on a frequency check made under another rule for which
+    gensets count (``frequency.RUNNING_RULE``): its events are not the ones a
+    rebuild would run."""
+    from gridspine.static import frequency as F
+
+    path = run_dir / FREQ_SUMMARY_JSON
+    stored = json.loads(path.read_text()).get("running_rule") if path.is_file() else None
+    if stored != F.RUNNING_RULE:
+        raise ContractError("the run's frequency check was made under an earlier rule for which gensets count; "
+                            "run island_frequency_campus again")
+
+
 def _record_workers(run_dir, stage, n, fresh=False):
     """Note in ``WORKERS_JSON`` how many processes ``stage`` ran on
     (``parallel.used``); ``fresh`` starts the file over (the frequency
@@ -503,8 +523,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     unit, hourly_island = tables
     hourly, pcc = campus_tables(run_dir)
     hours = island_hours(run_dir)
-    # The solved tie state per hour (a run file without it reads closed).
-    tie_open = {(int(p), int(h)) for p, h, o in zip(pcc["period"], pcc["hour"], pcc["tie_open"]) if o}
+    tie_open = _tie_open_hours(pcc)
     scenarios = campus.island["requirements"]["scenarios"]
     f0 = float(campus.net.f_hz)
     sweep = (F.e1_every_hour(campus, hourly, hourly_island, unit, f0=f0, tie_open=tie_open)
@@ -540,6 +559,14 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         # E1 and the GFM bridge are not judged at these island hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
+        "running_rule": F.RUNNING_RULE,
+        # open-tie hours whose running units cannot form the island: failing, with the reason
+        "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
+            study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
+            if not ok and (p, h) in tie_open and "seamless" in scenarios],
+        "keep_running": [[int(k["period"]), int(k["hour"]), k["unit"],
+                          None if pd.isna(k["p_mw"]) else float(k["p_mw"]), k["note"]]
+                         for k in study.keep_running.astype(object).to_dict("records")],
     }
     _write_text_atomic(run_dir / FREQ_SUMMARY_JSON, json.dumps(summary, indent=2))
     return summary
@@ -588,14 +615,16 @@ def cuts_campus(run_dir, workers=1, should_stop=None) -> pd.DataFrame:
     events_path, sweep_path = run_dir / FREQ_EVENTS_CSV, run_dir / FREQ_E1_HOURLY_CSV
     if not events_path.is_file() or not sweep_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
+    _check_running_rule(run_dir)
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
-    hourly, _ = campus_tables(run_dir)
+    hourly, pcc = campus_tables(run_dir)
     events, sweep = pd.read_csv(events_path), pd.read_csv(sweep_path)
     cuts = F.propose_cuts(campus, hourly, events, sweep,
                           island_hourly=tables[1] if tables is not None else None,
                           island_unit_hourly=tables[0] if tables is not None else None,
-                          f0=float(campus.net.f_hz), workers=workers, should_stop=should_stop)
+                          f0=float(campus.net.f_hz), workers=workers, should_stop=should_stop,
+                          tie_open=_tie_open_hours(pcc))
     _record_workers(run_dir, "cuts", parallel.used(workers, len(F.cut_events(events, sweep))))
     _write_text_atomic(run_dir / FREQ_CUTS_CSV, cuts.to_csv(index=False))
     return cuts
@@ -624,9 +653,11 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     events_path = run_dir / FREQ_EVENTS_CSV
     if not events_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
+    _check_running_rule(run_dir)
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
-    hourly, _ = campus_tables(run_dir)
+    hourly, pcc = campus_tables(run_dir)
+    tie_open = _tie_open_hours(pcc)
     iu = tables[0] if tables is not None else None
     limits, req = F._limits(campus)
     values = req["values"]
@@ -639,19 +670,21 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     events = events[events["binding"] != F.TIE_OPEN_NA]          # not run (the tie open): no case
     if "i_max_pu" in events:
         events = events[events["i_max_pu"].isna()]              # Q8's reruns are sensitivities, not cases
-    ctx, cases, seen = {}, [], set()
+    ctx, cases, seen, not_viable = {}, [], set(), set()
     for _, r in events.iterrows():
         key = (int(r["period"]), int(r["hour"]), str(r["scenario"]), str(r["event"]),
                str(r.get("unit")), round(float(r["dp_mw"]), 9))
         if key in seen:
             continue
         seen.add(key)
-        built_ = F._event_run(campus, hourly, iu, r, ctx, (1e-3, 20.0), (5e-3, 10.0), f0=f0)
-        if built_ is None:
+        built_ = F._event_run(campus, hourly, iu, r, ctx, (1e-3, 20.0), (5e-3, 10.0), f0=f0, tie_open=tie_open)
+        if built_ is None:                                      # the running units cannot form the island
+            not_viable.add(f"{key[0]} h{key[1]}")
             continue
 
         def run(us, dt, t_end, r=r):
-            return F._event_run(campus, hourly, iu, r, ctx, (dt, t_end), (dt, t_end), f0=f0)[1](us, t_end)
+            return F._event_run(campus, hourly, iu, r, ctx, (dt, t_end), (dt, t_end), f0=f0,
+                                tie_open=tie_open)[1](us, t_end)
         cases.append(T.Case(f"{key[0]} h{key[1]} {key[2]} {key[3]}", built_[0], run))
     rec = T.recommend_gfm_settings(cases, limits, f0=f0, equipment_=eq, window_ms=window, margin=margin,
                                    allow_i_max=allow_i_max, max_sims=max_sims, should_stop=should_stop)
@@ -661,7 +694,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
            "simulations": rec.simulations, "max_simulations": max_sims, "margin": margin,
            "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
-                        "E6 (planned islanding is not rebuilt)", "the every-hour E1 sweep (see the cuts)"]}
+                        "E6 (planned islanding is not rebuilt)", "the every-hour E1 sweep (see the cuts)",
+                        *([f"{', '.join(sorted(not_viable))}: the running units cannot form the island, "
+                           "which no setting changes"] if not_viable else [])]}
     out = _json_ready(out)
     _write_text_atomic(run_dir / GFM_SETTINGS_JSON, json.dumps(out, indent=2, allow_nan=False))
     return out

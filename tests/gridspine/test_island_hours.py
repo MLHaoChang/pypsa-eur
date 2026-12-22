@@ -169,12 +169,12 @@ def test_the_summary_lands_each_failure_in_its_list():
     assert s["blind_earth_relay_hours"] == [[2030, 0, "steady", "RE"]]
     assert s["earth_lost_hours"] == [[2030, 0, "islanding", "PCC"]]
     assert s["not_determinable_hours"] == [[2030, 0, "islanding", "MV1"], [2030, 0, "steady", "RX"]]
-    assert s["label"] == IH.LABEL and s["ledger"] == [*SC.LEDGER, *SEQ.LEDGER, IH.CASE_NOTE]
+    assert s["label"] == IH.LABEL and s["ledger"] == [*SC.LEDGER, *SEQ.LEDGER, IH.CASE_NOTE, IH.STEADY_NOTE]
 
 
 def test_an_empty_study_summarises_to_empty_lists():
     s = IH.summary(frames(**{name: pd.DataFrame(columns=list(cols)) for name, cols in IH.TABLES}), [])
-    assert all(s[k] == [] for k in IH.SUMMARY_KEYS if k not in ("label", "ledger", "models"))
+    assert all(s[k] == [] for k in IH.SUMMARY_KEYS if k not in ("label", "ledger", "models", "running_rule"))
 
 
 # ── through the driver ───────────────────────────────────────────────────────

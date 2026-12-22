@@ -58,6 +58,10 @@ import numpy as np
 
 from gridspine.static import parallel
 
+#: Which gensets count in E2, E3 and E5 (owner, 2026-12-22: OFFGRID-DIESEL-1,
+#: GRID-DIESEL-RUNNING-1). A stored summary that does not name this rule was
+#: judged under an earlier one and is out of date.
+RUNNING_RULE = "running-gensets-1"
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
 COLLAPSE = "frequency collapse: no grid-forming headroom"
 F0 = 50.0
@@ -950,6 +954,12 @@ LEDGER += (
     "frequency: E6 takes a converter's ramp as instantaneous; gensets ramp at ramp_pu_per_s from their join",
     "frequency: E2, E3 and E5 start from I4's island dispatch at the nominal frequency (secondary control "
     "has restored it after the islanding)",
+    "frequency: at an hour with the tie open, E2, E3 and E5 count only the gensets that run in that hour; a "
+    "stopped one is out of the island and its start during the event is not credited. With the tie closed, "
+    "every built genset has joined before them",
+    "frequency: a genset runs when it is marked as always running or delivers more than 0.1 % of its rating (under "
+    "linearised unit commitment, from a share of 0.5); one that stands for several units (unit_mw) counts as a whole "
+    "once it runs",
 )
 
 
@@ -1109,6 +1119,13 @@ LOSSES_COLUMNS = ("period", "hour", "i4_viable", "i4_reason", "dp_ac_mw", "impor
 #: no e(t−1) to judge.
 BRIDGE_COLUMNS = ("period", "hour", "scenario", "unit", "kind", "e_mwh", "ok", "it_mw", "autonomy_s", "needed_s",
                   "pickup_complete", "ready_s", "dropped", "energy_mwh", "join_s", "until_s")
+#: What would help at an open-tie hour that fails: ``unit`` kept running at
+#: ``p_mw``, or empty with the reason in ``note`` (``_keep_running``).
+KEEP_COLUMNS = ("period", "hour", "unit", "p_mw", "note")
+KEEP_HELPS = "kept running, this check passes in this hour"
+KEEP_NO_MINIMUM = "; no minimum load is stated, so it was tried at 0 MW"
+KEEP_NONE = "no single genset kept running is enough"
+KEEP_NO_IDLE = "every genset already runs in this hour"
 PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw")
 UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_drop_s", "energy_mwh", "e_mwh",
                "t_online_s", "autonomy_ok")
@@ -1121,6 +1138,11 @@ UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_dro
 TIE_OPEN_NA = "not applicable: tie open"
 #: What E1 and the bridge read when every island hour is tie-open.
 TIE_OPEN_NOT_EVALUATED = "not evaluated (tie open on every island hour)"
+
+
+#: How the ``binding`` of an E2, E3 or E5 row starts at an open-tie hour whose
+#: running units have no viable island flow: the hour fails (``ok`` False).
+NOT_VIABLE = "the units running in this hour cannot form the island"
 
 
 def failed(ok) -> bool:
@@ -1207,12 +1229,14 @@ class FrequencyStudy:
     the Q8 reruns with their ``i_max_pu``); ``losses``: ΔP_AC against the
     lossless import; ``bridge``: E4's Q1 check per UPS and, under
     ``seamless``, each GFM's energy until the gensets join; ``planned``:
-    E6's ramp; ``ups``: what each UPS did in each event."""
+    E6's ramp; ``ups``: what each UPS did in each event; ``keep_running``:
+    per failing open-tie hour, the genset that would help (``KEEP_COLUMNS``)."""
     events: object
     losses: object
     bridge: object
     planned: object
     ups: object
+    keep_running: object
     label: str = LABEL
 
 
@@ -1243,6 +1267,12 @@ def _hour_units(campus, hourly, iu, period, hour):
     the built units, the cold gensets, I3a's e(t−1) and UPS IT load."""
     rows = _hour_rows(hourly, period, hour)
     urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
+    units, soc = _units_at(campus, rows, urows, cold_gensets(campus, rows, urows))
+    return rows, urows, units, soc
+
+
+def _units_at(campus, rows, urows, cold):
+    """``(units, soc)`` of ``_hour_units`` with the ``cold`` gensets given."""
     soc, it = {}, {}
     if urows is not None:
         for _, r in urows.iterrows():
@@ -1250,16 +1280,116 @@ def _hour_units(campus, hourly, iu, period, hour):
                 soc[r["unit_id"]] = r["soc_start_mwh"]
             if r["p_ups_it_mw"] == r["p_ups_it_mw"]:
                 it[r["unit_id"]] = r["p_ups_it_mw"]
-    units = units_from_campus(campus, rows, online=built(rows), cold=cold_gensets(campus, rows, urows), soc=soc)
+    units = units_from_campus(campus, rows, online=built(rows), cold=cold, soc=soc)
     units = [dataclasses.replace(u, ups={**u.ups, "it_mw": it[u.name]}) if u.name in it else u for u in units]
-    return rows, urows, units, soc
+    return units, soc
 
 
 def _island_units(units, i4):
-    """The units at I4's island dispatch, every genset joined: the start of
-    E2, E3 and E5."""
+    """``units`` at I4's island dispatch, its gensets joined: the start of
+    E2, E3 and E5 (``_island_start`` gives the units of the hour)."""
     p_isl = i4.units.set_index("unit_id")["p_mw"]
     return [dataclasses.replace(u, p0=float(p_isl[u.name]), join_s=0.0) if u.model != "ups" else u for u in units]
+
+
+def _island_start(campus, rows, units, cold, tie_open):
+    """``(I4's island flow, the units E2, E3 and E5 start from)``, the units
+    empty where the flow is not viable. With the tie closed: every built
+    unit, the ``cold`` gensets joined. With the tie open: the ``cold``
+    gensets are out (owner, OFFGRID-DIESEL-1)."""
+    from gridspine.static.island_flow import island_flow
+
+    online = built(rows) - set(cold) if tie_open else built(rows)
+    i4 = island_flow(campus, rows, online=online)
+    return i4, _island_units([u for u in units if u.name in online], i4) if i4.viable else []
+
+
+def _pv_mw(campus, p):
+    """The PV output of ``p``, ``{unit: MW}``."""
+    return float(sum(mw for uid, mw in p.items() if campus.units.at[uid, "kind"] == "pv"))
+
+
+def _start_events(c, key, campus, isl, i4, step_mw, emt):
+    """E2, E3 and E5 on ``isl`` (``_island_start``): ``(rows, E2's Q8 rerun
+    rows, [(event, trace)])``."""
+    limits, eq, kw, f0 = c["limits"], c["eq"], c["kw"], c["f0"]
+    rv = c["req"]["values"]
+    window = rv["rocof_window_ms"]
+    out, traces = [], []
+
+    def add(event, dp, tr, **extra):
+        out.append(_event_row(key, event, dp, tr, limits, window, eq, f0, emt, **extra))
+        traces.append((event, tr))
+
+    def e2(us):
+        return e2_load_step(us, step_mw, **kw)
+    add("E2", step_mw, e2(isl))
+    sources = [u for u in isl if u.model not in ("ups", "none")]
+    if sources:
+        lost = max(sources, key=lambda u: (abs(u.p0), u.p_n))
+        add("E3", lost.p0, e3_unit_trip(isl, lost.name, **kw), unit=lost.name)
+    pv = _pv_mw(campus, i4.units.set_index("unit_id")["p_mw"])
+    if pv > 1e-9:
+        add("E5", pv, e5_pv_loss(isl, pv, **kw))
+    reruns = [_event_row(key, "E2", step_mw, tr, limits, window, eq, f0, emt, i_max_pu=v)
+              for v, tr in i_max_sensitivity(isl, e2, rv["i_max_sensitivity_pu"])]
+    return out, reruns, traces
+
+
+def _min_load_mw(campus, uid):
+    """``(MW, stated)``: a genset's minimum load, 0 where none is stated."""
+    p_min = campus.island["units"][uid]["values"].get("p_min_pu")
+    return (0.0, False) if p_min is None else (float(p_min) * float(campus.units.at[uid, "p_mw"]), True)
+
+
+def _make_room(campus, rows, running, uid, mw):
+    """``rows`` with genset ``uid`` at ``mw`` and the ``running`` units giving
+    way by as much: the other gensets down to their minimum load, then the
+    batteries' discharge, then the rest down to 0; None where they cannot. A
+    battery is never asked to charge (more): the hour's room in it is not
+    known here."""
+    p = dict(zip(rows["unit_id"], rows["p_mw"].astype(float)))
+    order = {"genset": 0, "bess": 1}
+    kinds = campus.units["kind"]
+    left = mw - p[uid]
+    p[uid] = mw
+    for u in sorted((u for u in running if kinds[u] not in ("load", "ups")),
+                    key=lambda u: (order.get(kinds[u], 2), u)):
+        floor = _min_load_mw(campus, u)[0] if kinds[u] == "genset" and u in campus.island["units"] else 0.0
+        give = min(left, max(0.0, p[u] - floor))
+        p[u] -= give
+        left -= give
+    return rows.assign(p_mw=rows["unit_id"].map(p)) if left <= 1e-9 else None
+
+
+def _keep_running(c, key, rows, urows, cold, step_mw):
+    """What would help at a failing open-tie hour (``KEEP_COLUMNS``): the
+    first idle genset, the least minimum load first, with which E2, E3 and E5
+    (and E2's Q8 reruns) all pass, run at its minimum load with the running
+    units giving way (``_make_room``) and the island flow solved again. It
+    speaks of these checks only."""
+    campus = c["campus"]
+    at = {"period": key["period"], "hour": key["hour"], "unit": None, "p_mw": math.nan}
+    idle = sorted(set(cold) & built(rows), key=lambda g: (_min_load_mw(campus, g)[0], g))
+    if not idle:
+        return {**at, "note": KEEP_NO_IDLE}
+    for g in idle:
+        p_min, stated = _min_load_mw(campus, g)
+        trial = _make_room(campus, rows, built(rows) - set(cold), g, p_min)
+        if trial is None:
+            continue
+        rest = set(cold) - {g}
+        units, _ = _units_at(campus, trial, urows, rest)
+        i4, isl = _island_start(campus, trial, units, rest, True)
+        if not isl:
+            continue
+        p_g = next(u.p0 for u in isl if u.name == g)
+        if p_g < p_min - RUNNING_MIN_PU * float(campus.units.at[g, "p_mw"]):
+            continue                                 # the island flow pushes it below its minimum load
+        base, reruns, _ = _start_events(c, key, campus, isl, i4, step_mw, None)
+        if all(passed(r["ok"]) for r in base + reruns):
+            return {**at, "unit": g, "p_mw": p_min, "note": KEEP_HELPS + ("" if stated else KEEP_NO_MINIMUM)}
+    return {**at, "note": KEEP_NONE}
 
 
 def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset()):
@@ -1277,15 +1407,13 @@ def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=fro
 
 def _study_hour(c, hour_key):
     """One island hour of ``campus_frequency_study``: its rows of the
-    events, losses, bridge, planned and UPS tables."""
-    from gridspine.static.island_flow import island_flow
-
+    events, losses, bridge, planned, UPS and keep-running tables."""
     period, hour = hour_key
     campus, hourly, iu, load_step_mw, f0 = c["campus"], c["hourly"], c["iu"], c["load_step_mw"], c["f0"]
     limits, req, eq, kw, e4_cache = c["limits"], c["req"], c["eq"], c["kw"], c["e4_cache"]
     rv = req["values"]
     window, floor = rv["rocof_window_ms"], kw["floor"]
-    ev, losses, bridge, planned, ups = [], [], [], [], []
+    ev, losses, bridge, planned, ups, keep = [], [], [], [], [], []
 
     def log_ups(key, event, trace):
         for name, rec in trace.ups.items():
@@ -1296,15 +1424,17 @@ def _study_hour(c, hour_key):
     key = {"period": int(period), "hour": int(hour)}
     rows, urows, units, soc = _hour_units(campus, hourly, iu, period, hour)
     lossless = -float((rows["p_mw"] * (rows["status"] == 1)).sum())
-    i4 = island_flow(campus, rows, online=built(rows))
+    # The solved tie is open this hour: no import, so no islanding step. E1
+    # and the GFM bridge are not judged (TIE_OPEN_NA); E2, E3 and E5 are, on
+    # the gensets that run.
+    tie_open = (int(period), int(hour)) in c["tie_open"]
+    cold = cold_gensets(campus, rows, urows)
+    i4, isl = _island_start(campus, rows, units, cold, tie_open)
     dp_ac = i4.delta_p_ac_mw if i4.viable else math.nan
     losses.append({**key, "i4_viable": i4.viable, "i4_reason": i4.reason, "dp_ac_mw": dp_ac,
                    "import_lossless_mw": lossless, "losses_mw": dp_ac - lossless})
-    emt = emt_inputs(campus, rows)
+    emt = emt_inputs(campus, rows[~rows["unit_id"].isin(cold)] if tie_open else rows)
     dp_e1 = dp_ac if i4.viable else lossless
-    # The solved tie is open this hour: no import, so no islanding step. E1
-    # and the GFM bridge are not judged (TIE_OPEN_NA); E2, E3 and E5 are.
-    tie_open = (int(period), int(hour)) in c["tie_open"]
 
     for scenario in req["scenarios"]:
         sk = {**key, "scenario": scenario}
@@ -1319,36 +1449,29 @@ def _study_hour(c, hour_key):
                 ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt, dp_source=source))
                 log_ups(sk, "E1", tr)
                 bridge += _gfm_bridge(sk, units, tr, soc)
-            if not i4.viable:
-                continue
-            isl = _island_units(units, i4)
-            p_isl = i4.units.set_index("unit_id")["p_mw"]
             step_mw = load_step_mw
             if step_mw is None:
                 blocks = rv.get("pickup_blocks")
                 step_mw = max(blocks) if blocks else float((-rows["p_mw"].clip(upper=0.0)).max())
-
-            def e2(us):
-                return e2_load_step(us, step_mw, **kw)
-            tr = e2(isl)
-            ev.append(_event_row(sk, "E2", step_mw, tr, limits, window, eq, f0, emt))
-            log_ups(sk, "E2", tr)
-            sources = [u for u in isl if u.model not in ("ups", "none")]
-            if sources:
-                lost = max(sources, key=lambda u: (abs(u.p0), u.p_n))
-                tr = e3_unit_trip(isl, lost.name, **kw)
-                ev.append(_event_row(sk, "E3", lost.p0, tr, limits, window, eq, f0, emt, unit=lost.name))
-                log_ups(sk, "E3", tr)
-            pv = float(sum(p_isl[uid] for uid in p_isl.index if campus.units.at[uid, "kind"] == "pv"))
-            if pv > 1e-9:
-                tr = e5_pv_loss(isl, pv, **kw)
-                ev.append(_event_row(sk, "E5", pv, tr, limits, window, eq, f0, emt))
-                log_ups(sk, "E5", tr)
-            for name, run, base, dp in (("E1", e1, units, dp_e1), ("E2", e2, isl, step_mw)):
-                if name == "E1" and tie_open:
-                    continue
-                for v, tr in i_max_sensitivity(base, run, rv["i_max_sensitivity_pu"]):
-                    ev.append(_event_row(sk, name, dp, tr, limits, window, eq, f0, emt, i_max_pu=v))
+            started, reruns = [], []
+            if i4.viable:
+                started, reruns, traces = _start_events(c, sk, campus, isl, i4, step_mw, emt)
+                for event, tr in traces:
+                    log_ups(sk, event, tr)
+            elif tie_open:
+                # the hour cannot be judged on its running units: that is a failure, never a gap
+                p = dict(zip(rows["unit_id"], rows["p_mw"].where(rows["status"] == 1, 0.0)))
+                pv = _pv_mw(campus, p)
+                for event, dp in (("E2", step_mw), ("E3", math.nan), *([("E5", pv)] if pv > 1e-9 else [])):
+                    started.append({**dict.fromkeys(EVENT_COLUMNS), **sk, "event": event, "dp_mw": dp, "ok": False,
+                                    "binding": f"{NOT_VIABLE}: {i4.reason}"})
+            ev += started
+            if i4.viable and not tie_open:
+                for v, tr in i_max_sensitivity(units, e1, rv["i_max_sensitivity_pu"]):
+                    ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt, i_max_pu=v))
+            ev += reruns
+            if tie_open and any(failed(r["ok"]) for r in started + reruns):
+                keep.append(_keep_running(c, key, rows, urows, cold, step_mw))
         elif scenario == "ups_bridged":
             gens = [u for u in units if u.model == "genset"]
             feeds = [(u.name, u.ups["it_mw"], u.ups["e_mwh"]) for u in units if u.model == "ups"]
@@ -1374,7 +1497,7 @@ def _study_hour(c, hour_key):
                             "shortfall_mw": res.shortfall_mw})
             if res.trace is not None:
                 ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0, emt))
-    return ev, losses, bridge, planned, ups
+    return ev, losses, bridge, planned, ups, keep
 
 
 def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_step_mw=None,
@@ -1400,8 +1523,13 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
 
     ``tie_open``: the ``(period, hour)`` pairs whose solved PCC tie is open
     (``campus_pcc.csv``): there E1 is written ``TIE_OPEN_NA`` with ``ok``
-    None and not run (nor its Q8 reruns), and no GFM bridge row is judged;
-    E2, E3, E4, E5 and E6 run as at any hour."""
+    None and not run (nor its Q8 reruns), and no GFM bridge row is judged.
+    E2, E3 and E5 (and E2's reruns) count only the gensets that run in the
+    hour (``cold_gensets`` are out); where those units cannot form the
+    island, each is a failing row that says so (``NOT_VIABLE``); and
+    ``keep_running`` names, for each such hour that fails, a genset that
+    would help if kept running. E4 and E6 run as at any hour, E6 on the
+    running units' ΔP_AC."""
     import pandas as pd
 
     from gridspine.schema.island import validate_island_unit_hourly
@@ -1411,10 +1539,10 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
                                  (campus, hourly, iu, load_step_mw, dt, t_end, f0,
                                   frozenset((int(p), int(h)) for p, h in tie_open)),
                                  n_workers=workers, should_stop=should_stop)
-    ev, losses, bridge, planned, ups = ([row for part in parts for row in part[i]] for i in range(5))
+    ev, losses, bridge, planned, ups, keep = ([row for part in parts for row in part[i]] for i in range(6))
     return FrequencyStudy(*(pd.DataFrame(t, columns=list(c)) for t, c in (
         (ev, EVENT_COLUMNS), (losses, LOSSES_COLUMNS), (bridge, BRIDGE_COLUMNS), (planned, PLANNED_COLUMNS),
-        (ups, UPS_COLUMNS))))
+        (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS))))
 
 
 # ── I7: frequency cuts back into sizing ─────────────────────────────────────
@@ -1670,13 +1798,12 @@ def _i3a_current(kind, scenario, units, ih_row, urows, f0):
     return float(sel[col].fillna(0.0).sum()), ""
 
 
-def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0):
+def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozenset()):
     """``(units, run, (dt, t_end))`` of one failing event row, rebuilt as its
     table ran it: a ``sweep`` row (``e1_every_hour``) on ``_sweep_units``, a
     study row (``campus_frequency_study``) on ``_hour_units``, each at its
-    own ``(dt, t_end)``; None where the island has no dispatch."""
-    from gridspine.static.island_flow import island_flow
-
+    own ``(dt, t_end)``; None where the island has no dispatch.
+    ``tie_open``: the study's own open-tie hours."""
     period, hour, event = int(r["period"]), int(r["hour"]), str(r["event"])
     dp = float(r["dp_mw"])
     if event == "E1" and r.get("dp_source") == "I3a lossless":
@@ -1698,8 +1825,8 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0):
             return e1_islanding(us, dp, t_end=t, dt=dt, f0=f0)
         return c["units"], run, study
     if c["isl"] is None:
-        i4 = island_flow(campus, c["rows"], online=built(c["rows"]))
-        c["isl"] = _island_units(c["units"], i4) if i4.viable else []
+        _, c["isl"] = _island_start(campus, c["rows"], c["units"], cold_gensets(campus, c["rows"], c["urows"]),
+                                    (period, hour) in tie_open)
     units = c["isl"]
     if not units:
         return None
@@ -1713,12 +1840,12 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0):
     return units, run, study
 
 
-def _cuts_context(campus, hourly, ih, iu, f0, study, sweep_run):
+def _cuts_context(campus, hourly, ih, iu, f0, study, sweep_run, tie_open=frozenset()):
     """What every failing event of ``propose_cuts`` shares; built once per
     worker (``parallel.ordered_map``)."""
     limits, req = _limits(campus)
     return {"campus": campus, "hourly": hourly, "ih": ih, "iu": iu, "f0": f0, "study": study,
-            "sweep_run": sweep_run, "limits": limits, "window": req["values"]["rocof_window_ms"],
+            "sweep_run": sweep_run, "tie_open": tie_open, "limits": limits, "window": req["values"]["rocof_window_ms"],
             "eq": equipment(campus, f0), "ctx": {}}     # ctx: the hours' units, built once (``_event_run``)
 
 
@@ -1727,9 +1854,12 @@ def _event_cuts(c, r):
     campus, hourly, ih, iu, f0, ctx = c["campus"], c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
     limits, window, eq, study, sweep_run = c["limits"], c["window"], c["eq"], c["study"], c["sweep_run"]
     period, hour, scenario, event = int(r["period"]), int(r["hour"]), str(r["scenario"]), str(r["event"])
-    built_ = _event_run(campus, hourly, iu, r, ctx, study, sweep_run, f0)
+    built_ = _event_run(campus, hourly, iu, r, ctx, study, sweep_run, f0, c["tie_open"])
     if built_ is None:
-        return []
+        return [{"period": period, "hour": hour, "scenario": scenario, "event": event, "kind": "inertia",
+                 "required": math.inf, "current": math.nan, "delta": math.inf, "unit": CUT_KINDS["inertia"],
+                 "binding": r.get("binding"), "derivation": "island flow of the running units", "heuristic": True,
+                 "feasible": False, "note": "the running units need a grid former, not a cut"}]
     units, run, (dt, t_end) = built_
     urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
     ih_row = None
@@ -1778,7 +1908,7 @@ def cut_events(events, sweep=None) -> list:
 
 
 def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_unit_hourly=None, f0=F0,
-                 study=(1e-3, 20.0), sweep_run=(5e-3, 10.0), workers=1, should_stop=None):
+                 study=(1e-3, 20.0), sweep_run=(5e-3, 10.0), workers=1, should_stop=None, tie_open=()):
     """I7's cuts (``CUT_COLUMNS``) for the failing events of a frequency
     study: E1, E2, E3 and E5 in ``events`` (``FrequencyStudy.events``, Q8
     reruns aside) and E1 in ``sweep`` (``e1_every_hour``). Each event is
@@ -1788,7 +1918,8 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     ``island_unit_hourly``). No cut for E4 or E6. Per (period, hour,
     scenario, kind): the tightest feasible row, and an infeasible one where
     an event has no cut. The events run over ``workers`` processes and
-    ``should_stop`` is asked between them, as in ``campus_frequency_study``."""
+    ``should_stop`` is asked between them, as in ``campus_frequency_study``,
+    whose ``tie_open`` hours are given again here."""
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
@@ -1798,7 +1929,8 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
     failing = cut_events(events, sweep)
     parts = parallel.ordered_map(_event_cuts, failing, _cuts_context,
-                                 (campus, hourly, ih, iu, f0, study, sweep_run),
+                                 (campus, hourly, ih, iu, f0, study, sweep_run,
+                                  frozenset((int(p), int(h)) for p, h in tie_open)),
                                  n_workers=workers, should_stop=should_stop)
     rows_out = [row for part in parts for row in part]
     df = pd.DataFrame(rows_out, columns=list(CUT_COLUMNS))

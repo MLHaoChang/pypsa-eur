@@ -33,7 +33,7 @@ import pandas as pd
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
-from gridspine.static.frequency import built, cold_gensets
+from gridspine.static.frequency import RUNNING_RULE, built, cold_gensets
 
 CASES = ("islanding", "steady")
 _KEY = ("period", "hour")
@@ -61,7 +61,8 @@ EARTH_COLUMNS = (*_CASE_KEY, "bus", "earthed_grid", "earthed_island", "lost_on_i
 EARTH_RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "i_pickup_e_ka", "relay_e_ka", "fault_e_ka",
                        "grid_e_ka", "sensitivity", "verdict", "detail", "assumed")
 SUMMARY_KEYS = ("label", "ledger", "models", "island_hours", "not_viable_hours", "gate_failing_hours",
-                "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_determinable_hours")
+                "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_determinable_hours",
+                "running_rule")
 #: The model behind each table (the panel names it from this text).
 MODELS = {
     "flow": "steady-state island load flow (pandapower), droop-weighted distributed slack, P and current limits "
@@ -80,6 +81,8 @@ for _name, _same in (("flow_units", "flow"), ("flow_bus", "flow"), ("flow_branch
 CASE_NOTE = ("island_hours: the islanding case is the instant the PCC opens with the gensets that run at the hour "
              "(the seamless and planned scenarios); under ups_bridged the bus is dead at 0+ and the gensets start "
              "cold, so only the steady case applies there")
+STEADY_NOTE = ("island_hours: the steady case keeps every unit built in the period, stopped gensets included, also at an "
+               "hour whose tie is open; the frequency check there counts only the gensets that run")
 #: The inputs each model reads, by unit field (``campus.params`` names). A
 #: row's ``assumed`` names those of its island's units, branches and
 #: requirements whose source is ``assumed``, and the defaults the model
@@ -262,7 +265,7 @@ def summary(study: IslandStatic, hours) -> dict:
     f = study.flow
     return {
         "label": LABEL,
-        "ledger": [*SC.LEDGER, *SEQ.LEDGER, CASE_NOTE],
+        "ledger": [*SC.LEDGER, *SEQ.LEDGER, CASE_NOTE, STEADY_NOTE],
         "models": dict(MODELS),
         "island_hours": [[int(p), int(h)] for p, h in hours],
         "not_viable_hours": [list(x) for x in _pairs(f, ("period", "hour", "reason"), lambda d: ~d["viable"].astype(bool))],
@@ -278,4 +281,5 @@ def summary(study: IslandStatic, hours) -> dict:
                                      lambda d: d["verdict"] == NOT_DETERMINABLE)]
             + [list(x) for x in _pairs(study.unbalanced, (*_CASE_KEY, "bus"),
                                        lambda d: d["note"].fillna("").str.startswith(NOT_DETERMINABLE))]),
+        "running_rule": RUNNING_RULE,
     }
