@@ -63,7 +63,7 @@ Checked:
 
 Loops 1 to 3 are checked. Still open, in this order:
 
-4. **Campus loops.** Only `services/campus_island_cuts.py` was read; nothing was run. Table so far:
+4. **Campus loops.** Frequency cuts: run, see below.
 
    | Item | Frequency cuts (`apply_loop`) |
    |---|---|
@@ -71,11 +71,16 @@ Loops 1 to 3 are checked. Still open, in this order:
    | Stop | No proposals ("all pass"); no new cut; stop request; 3 trials ("N reached") |
    | State | `island_cuts.json` and the campus file; each trial is written before its solve as "not finished" |
 
-   To test first, **not confirmed**: "all pass" and the verdict "pass" are read from an empty list of proposed cuts, not from the events. `_proposed_rows` also returns an empty list when `campus_freq_cuts.csv` is missing, and the module says bridge-energy failures (E4) get no cut. So a loop may end "all pass" while an event still fails. Check whether `frequency.propose_cuts` and `cut_events` write a row for every failing event, E4 included, then run an hour that fails on E4 only.
+   Checked on a hub with two hours (`harness/e8_freq_cuts.py`):
 
-   Also to test: a cut is dropped when an equal or tighter one is already applied, so an hour that still fails under its own cut ends as "no cut can fix what still fails"; and the last trial's cuts stay on disk when the loop ends "N reached".
+   - **Stops for the right reason:** no. "All pass" is read from an empty list of cuts: E8-18.
+   - **Refusals.** A pickup block too large for the gensets, and too little genset inertia, are refused by the solve with the cause named. The trial then stays in the history as "not finished", with its cuts on disk.
+   - **Every round uses the last round.** The re-solved battery (10 to 23.2 MW) reaches the campus file and the next check, in MW, MVA and MWh.
+   - **Second route** for the genset start: `harness/e8_exact_e4.py`; E8-19.
 
-   The session building GridSpine 02 and 03 changes this loop, so read its branch first.
+   Still to test: a cut is dropped when an equal or tighter one is already applied, so an hour that still fails under its own cut ends as "no cut can fix what still fails"; the last trial's cuts stay on disk when the loop ends "N reached"; least cost against brute force.
+
+   The session building GridSpine 02 and 03 changes this loop (`claude/gridspine-coherence-02-03-campus-follows-solve`): the refresh of ratings moves into the run, typed ratings stay and are named. The stop rule is unchanged there.
 
    Not started: island tuning, unit scheduling (`campus_milp.py`), reinforcement (`campus_invest.py`), reactive power and voltage.
 5. Chain feedback (`study_chain/feedback.py`, #3059): not started. It reads the sizing loop's `cost_eur`, so E8-01 reaches its cost comparison and its "cost fell" warning.
