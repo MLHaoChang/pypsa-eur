@@ -55,7 +55,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from overlap_tests import BACKEND, tests_for  # noqa: E402
 
-
 GRIDSPINE_LEVELS = 3  # with 2, the test that #3038 broke is not found
 # The backend part of prepush.sh's fixed contract set (contract_py).
 CONTRACT_TESTS = (
