@@ -16,11 +16,15 @@ import pytest
 from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_flow as F
 from gridspine.static.campus_compliance import (
+    NO_RESULT,
     READS,
     Supply,
+    Unsolved,
+    _reactive_row,
     _switch_row,
     _voltage,
     campus_compliance,
+    unsolved_cases,
 )
 from gridspine.static.campus_reactive import (
     ReactiveRequirement,
@@ -1005,3 +1009,25 @@ def test_the_plant_controller_refuses_a_campus_with_switches():
     campus = _campus(mill())
     with pytest.raises(ContractError, match="does not support switches yet"):
         F.solve_cases(campus, hour(campus), control=object())
+
+
+def test_an_hour_cut_off_is_not_counted_as_one_without_a_solution():
+    """The reactive table has a failed row for an hour that a switch cuts off, too."""
+    hours = pd.DataFrame(
+        [
+            {"period": 2030, "hour": h, "converged": False, "q0_mvar": float("nan")}
+            for h in (0, 1)
+        ]
+    )
+    pcc = hours.assign(case="intact")
+    found = unsolved_cases(hours, pcc, cut=[(2030, 0, "intact")])
+    assert found.cases == found.as_is == found.after == ((2030, 1, "intact"),)
+    every = [(2030, 0, "intact"), (2030, 1, "intact")]
+    assert unsolved_cases(hours, pcc, cut=every) == ((), (), ())
+
+
+def test_with_every_hour_cut_off_the_reactive_row_names_no_failed_load_flow():
+    hours = pd.DataFrame([{"converged": False, "q0_mvar": float("nan")}])
+    limit = {"q_limit_mvar": 1.0, "clause": "c", "source": "assumed"}
+    row = _reactive_row(hours, None, limit, Unsolved())
+    assert row["status_as_is"] == "unknown" and row["detail"] == NO_RESULT
