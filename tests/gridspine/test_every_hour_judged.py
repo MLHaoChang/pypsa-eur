@@ -17,7 +17,7 @@ from tests.gridspine.test_open_tie_running import rows_, several
 GOOD = rows_(load=11.0, pv=5.0, gen=5.0, bess=1.0)
 #: hour 2, which no criterion picks: one running genset unit, and
 UNSEEN = {
-    "E2": rows_(load=12.0, pv=0.0, gen=1.2, bess=10.8),
+    "E2": rows_(load=16.7, pv=0.0, gen=1.2, bess=15.5),
     "E5": rows_(load=21.2, pv=20.0, gen=1.2, bess=0.0),
     "charging battery": rows_(load=2.0, pv=19.2, gen=1.2, bess=-18.4),
 }
@@ -42,7 +42,7 @@ def failing(events):
 
 @pytest.mark.parametrize("case", list(UNSEEN))
 def test_an_hour_no_criterion_picks_still_fails_the_check(tmp_path, case):
-    blocks = 12.0 if case == "E2" else 2.0  # MW, the load that comes back at once
+    blocks = 6.0 if case == "E2" else 2.0  # MW, the load that comes back at once
     run = run_of(tmp_path / "run", [GOOD, GOOD, UNSEEN[case]], blocks)
     summary = D.island_frequency_campus(run)
     assert D.island_hours(run) == [(2030, 0)]  # the ranking's choice is unchanged
