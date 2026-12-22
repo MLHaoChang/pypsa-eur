@@ -273,6 +273,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 _LATER_COLUMNS = {
     "trip_s": "trip times",
     "trips": "how much of a genset the unit trip takes out",
+    "note": "what the simulated time does not show",
     "rating_mw": "the ratings of the UPSs",
     "it_mw": "the loads of the UPSs",
     "pickup_complete": "whether the start from a dead bus settled after its last block",

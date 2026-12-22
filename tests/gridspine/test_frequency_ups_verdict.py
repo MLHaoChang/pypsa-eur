@@ -3,11 +3,16 @@
 # SPDX-License-Identifier: MIT
 """E3-03, E3-04, E3-08: an event is judged on its settled frequency and on
 what its UPSs were asked for. Every number below is worked by hand."""
+import json
 import math
 
+import numpy as np
+import pandas as pd
 import pytest
 
+from gridspine.drivers import campus_study as D
 from gridspine.static import frequency as F
+from tests.gridspine.test_open_tie_running import driver_run, rows_, spec_
 
 LIMITS = {
     "transition": {"rocof_hz_per_s": 4.0, "f_min_hz": 47.5, "f_max_hz": 52.0},
@@ -73,6 +78,14 @@ def test_the_run_doubles_on_a_5_ms_step_until_it_settles():
 def test_a_genset_still_to_join_is_waited_for():
     cold = F.dataclasses.replace(genset(p0=0.0), name="C", join_s=50.0)
     assert opening([battery(), cold], 2.0).t[-1] == 80.0
+
+
+def test_a_genset_that_joins_after_the_longest_run_is_named_and_the_event_keeps_its_verdict():
+    cold = F.dataclasses.replace(genset(p0=0.0), name="C", join_s=700.0)
+    r = row([battery(), cold], 2.0, t_end=300.0)
+    assert r["ok"] is True
+    assert r["note"] == "judged for the first 300 s: C joins after 700 s, which was not simulated"
+    assert row([battery(), genset()], 2.0)["note"] == ""
 
 
 def test_an_event_that_never_settles_is_not_checked_and_stops_at_600_s():
@@ -149,3 +162,37 @@ def test_a_broken_limit_and_a_failing_ups_are_both_named():
 def test_a_lost_island_says_only_that():
     r = row([ups(e=0.001)], 12.0)
     assert r["ok"] is False and "UPS" not in r["binding"]
+
+
+# ── the whole study: the hours lists and the cuts ──────────────────────────
+
+
+def test_the_study_and_its_summary_name_the_ups_and_the_hours_not_checked(tmp_path, monkeypatch):
+    run = driver_run(tmp_path / "run", spec_(), rows_())
+    real = F.e2_load_step
+
+    def never_steady(units, mw, **kw):
+        tr = real(units, mw, **kw)
+        tr.df = tr.df + 0.01 * np.sin(tr.t)             # swings for ever, inside every limit
+        return tr
+
+    monkeypatch.setattr(F, "EVENT_T_MAX", 40.0)
+    monkeypatch.setattr(F, "e2_load_step", never_steady)
+    D.island_frequency_campus(run)
+    summary = json.loads((run / D.FREQ_SUMMARY_JSON).read_text())
+    e2 = pd.read_csv(run / D.FREQ_EVENTS_CSV).query("event == 'E2'")
+    assert e2["ok"].isna().any() and e2["binding"].str.startswith("not checked: the frequency is not steady after 40 s").any()
+    left = {(int(p), int(h)) for p, h in zip(e2["period"], e2["hour"])}
+    assert {tuple(h) for h in summary["not_checked_hours"]} == left
+
+
+def test_a_ups_failure_gets_a_row_that_says_no_cut_fixes_it(monkeypatch):
+    units = [battery(p_n=100.0), ups(e=0.001)]
+    monkeypatch.setattr(F, "_event_run", lambda *a: (units, lambda us, t: opening(us, 11.0, t_end=t), (1e-3, 20.0)))
+    r = row(units, 11.0)
+    c = dict.fromkeys(("campus", "hourly", "ih", "iu", "ctx"), None) | {
+        "f0": F.F0, "limits": LIMITS, "window": 500.0, "eq": [], "study": (1e-3, 20.0), "sweep_run": (5e-3, 10.0),
+        "tie_open": frozenset()}
+    (cut,) = F._event_cuts(c, {**r, "period": 2030, "hour": 5, "scenario": "seamless"})
+    assert (cut["outcome"], cut["feasible"], cut["required"]) == ("not_fixable", False, math.inf)
+    assert cut["binding"] == r["binding"] and cut["binding"].startswith("UPS U: its battery runs out")

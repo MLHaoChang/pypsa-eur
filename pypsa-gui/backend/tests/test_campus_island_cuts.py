@@ -368,7 +368,7 @@ def test_a_last_block_that_never_settles_fails_without_a_ups(saved):
 # ── a run made under an earlier rule ────────────────────────────────────────
 
 
-RULES = [("running_rule", "which gensets count"), ("event_rule", "how fast the frequency changes")]
+RULES = [("running_rule", "which gensets count"), ("event_rule", "how an event is judged")]
 
 
 def _under_an_earlier_rule(project, rule="running_rule"):
@@ -610,6 +610,58 @@ def test_a_failure_of_the_every_hour_check_does_not_hide_a_ups_that_runs_empty(s
                         sweep=[{"hour": 5, "ok": False, "direction": "export"}])
     assert verdict == ("fails in 1 hour. No new cut is proposed for: grid opens (E1) at hour 5 of 2030 · "
                        "UPS “UPS1” runs empty during grid opens (E1) at hour 5 of 2030")
+
+
+# ── E3-03, E3-08: a UPS that cannot carry its load, or runs out, is never "all pass" ──
+
+
+def _ups_event(why, hour=5, **kw):
+    """The opening of the grid, failed (or left open) by what the UPS did, as gridspine words it."""
+    return {**_event("E1", hour=hour, **kw), "binding": why}
+
+
+@pytest.mark.parametrize("why, ups, named", [
+    ("UPS UPS1: rated 8 MW, below its IT load of 20 MW", {"it_mw": 20.0, "rating_mw": 8.0},
+     "UPS “UPS1” is rated 8 MW, below its IT load of 20 MW, during grid opens (E1) at hour 5 of 2030"),
+    ("UPS UPS1: its battery runs out (1.2 MWh needed, 1 MWh stored)", {"energy": 1.2},
+     "UPS “UPS1” runs empty during grid opens (E1) at hour 5 of 2030")])
+def test_the_loop_never_ends_all_pass_on_a_ups_failure_without_a_cut(saved, why, ups, named):
+    """The hour's cut is applied and solves nothing: the UPS fails the same hour after it."""
+    kw = {k: ups.pop(k) for k in ("energy",) if k in ups}
+    verdict, stopped = _after(saved, events=[_ups_event(why)], ups=[_ups(hour=5, event="E1", **kw, **ups)])
+    assert stopped == NO_CUT_PROPOSED
+    assert verdict == f"fails in 1 hour. No new cut is proposed for: grid opens (E1) at hour 5 of 2030 · {named}"
+
+
+def test_a_cut_for_the_same_event_does_not_hide_its_ups_failure(saved):
+    _propose(saved, [_row()])
+    script = Script(saved, proposals=[[_row(required=30.0, hour=5)]])
+    real = script.rerun
+    script.rerun = lambda project: (real(project), _propose(
+        project, [_row(required=30.0, hour=5)], events=[_ups_event("UPS UPS1: its battery runs out", ok=False)],
+        ups=[_ups(energy=1.2, hour=5, event="E1")])) and None
+    out = _loop(saved, script)
+    assert out["stopped"] != "all pass" and "UPS “UPS1” runs empty" in out["trials"][0]["verdict"]
+
+
+def test_an_event_that_had_not_settled_is_named_with_its_reason_and_is_no_pass(saved):
+    why = "UPS UPS1: its IT load is not back after 600 s"
+    verdict, stopped = _after(saved, events=[_ups_event(f"{F.NOT_CHECKED}: {why}", ok=None)],
+                              ups=[_ups(online=None, hour=5, event="E1")])
+    left = f"Grid opens (E1) not judged at hour 5 of 2030 because {why}"
+    assert (verdict, stopped) == (f"everything judged passes. {left}",) * 2
+
+
+def test_a_pass_that_covers_only_the_first_minutes_says_so(saved):
+    note = "judged for the first 600 s: GEN1 joins after 700 s, which was not simulated"
+    verdict, stopped = _after(saved, events=[{**_event("E1", hour=5, ok=True), "note": note}])
+    assert (verdict, stopped) == (f"everything judged passes. Grid opens (E1) at hour 5 of 2030 {note}",) * 2
+
+
+def test_the_bridge_names_a_ups_rated_below_its_load(saved):
+    verdict, _ = _after(saved, bridge=[{"hour": 5, "ok": False, "pickup_complete": True, "it_mw": 20.0, "rating_mw": 8.0}])
+    assert verdict == ("fails in 1 hour. No new cut is proposed for: UPS “UPS1” is rated 8 MW, below its IT load of 20 MW "
+                       "at hour 5 of 2030")
 
 
 def test_a_ups_that_never_dropped_passes():

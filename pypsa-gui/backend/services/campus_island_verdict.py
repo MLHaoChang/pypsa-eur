@@ -430,7 +430,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
         read(hour, False, words)
     # What fails here explains its own UPS and bridge rows (the every-hour E1 is another run).
     failed_events = {
-        (*_hour(r), r["scenario"], r["event"])
+        (*_hour(r), r["scenario"], r["event"]): str(r["binding"])
         for r in events
         if F.failed(r["ok"]) and r["i_max_pu"] != r["i_max_pu"]
     }
@@ -441,9 +441,12 @@ def judge(run, proposed=(), new=()) -> Judgement:
         if str(r["binding"]).startswith(F.NOT_CHECKED) and r["i_max_pu"] != r["i_max_pu"]
     }
 
+    beyond: dict = {}
     for row in [*events, *sweep]:
         hour, event = _hour(row), row["event"]
         words = EVENT_WORDS.get(event, event)
+        if isinstance(row["note"], str) and row["note"] and F.passed(row["ok"]):
+            _add(beyond, (words, row["note"]), hour)
         limit = row.get("i_max_pu")
         if limit is not None and limit == limit:  # a Q8 rerun
             if F.failed(row["ok"]):
@@ -497,10 +500,10 @@ def judge(run, proposed=(), new=()) -> Judgement:
         key = (*hour, row["scenario"], event)
         name, during = f"UPS “{row['ups']}”", f"during {EVENT_WORDS.get(event, event)}"
         energy, stored = row["energy_mwh"], row["e_mwh"]
+        if key in open_events or f"UPS {row['ups']}:" not in failed_events.get(key, f"UPS {row['ups']}:"):
+            continue  # the event says why itself, or failed for another reason that the UPS follows from
         if energy > 0 and (small := too_small(row)):
             read(hour, False, f"{name} {small},")
-        if key in open_events or key in failed_events and not energy > stored + 1e-12:
-            continue
         if F.passed(row["autonomy_ok"]):
             results += 1
         elif energy != energy or stored != stored:
@@ -573,6 +576,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
         notes.append(
             f"{what} not judged {_at(hours)}" + (f" because {why}" if why else "")
         )
+    notes += [f"{words} {_at(hours)} {why}" for (words, why), hours in beyond.items()]
     notes += [
         f"operation as an island was not judged {_at(hours)}, because {why}"
         for why, hours in as_island.items()

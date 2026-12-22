@@ -470,8 +470,9 @@ def test_a_summary_of_an_earlier_rule_says_so(saved, summary):
 
 
 @pytest.mark.parametrize("rule, words", [
-    (F.EVENT_RULE, "The rate of change is the steepest one over the window anywhere in the event."),
-    (None, "This run used an earlier rule for how fast the frequency changes. Run the campus study again.")])
+    (F.EVENT_RULE, "The rate of change is the steepest one over the window anywhere in the event. Each event runs until it "
+     "has settled, and fails when a UPS on its battery is rated below its load or runs out of energy."),
+    (None, "This run used an earlier rule for how an event is judged. Run the campus study again.")])
 def test_the_summary_says_how_the_rate_of_change_is_read(saved, rule, words):
     _freq(_run_dir(saved), summary={"event_rule": rule} if rule else {})
     assert _item(saved, "event_rule") == words

@@ -157,6 +157,7 @@ class Trace:
     label: str = LABEL
     trip: tuple | None = None    # (t, what): Δf crossed the trip floor or ceiling at t (``TripFloor``)
     settled: bool = True         # False: still moving at the longest run (``settled_run``)
+    note: str = ""               # what the run does not show, though it judged the event
 
 
 @dataclasses.dataclass
@@ -464,11 +465,12 @@ EVENT_LONG_DT = 5e-3
 
 def _settled(trace, units):
     """Whether nothing in the event is left to happen: a collapse or a trip,
-    or every UPS load back, every genset joined and a steady tail."""
+    or every UPS load back, every genset joined and a steady tail. A genset
+    that joins after ``EVENT_T_MAX`` is not waited for."""
     if trace.collapse is not None or trace.trip is not None:
         return True
     return (all(rec.t_online_s is not None for rec in trace.ups.values())
-            and all(u.join_s <= trace.t[-1] for u in units if u.model == "genset")
+            and all(u.join_s <= trace.t[-1] for u in units if u.model == "genset" and u.join_s <= EVENT_T_MAX)
             and _steady_tail(trace, tol=EVENT_STEADY_HZ_PER_S))
 
 
@@ -481,6 +483,9 @@ def settled_run(units, run, t_end=20.0, dt=1e-3) -> Trace:
         t_end, dt = min(2.0 * t_end, EVENT_T_MAX), max(dt, EVENT_LONG_DT)
         trace = run(t_end, dt)
     trace.settled = done
+    late = [f"{u.name} joins after {u.join_s:g} s" for u in units if u.model == "genset" and u.join_s > EVENT_T_MAX]
+    if late:
+        trace.note = f"judged for the first {t_end:g} s: {', '.join(late)}, which was not simulated"
     return trace
 
 
@@ -1302,13 +1307,13 @@ def _event_row(key, event, dp_mw, trace, limits, window_ms, eq, f0, emt=None, **
             "rocof_window_hz_per_s": m.rocof_window_hz_per_s, "nadir_hz": m.nadir_hz, "t_nadir_s": m.t_nadir_s,
             "df_qss_hz": m.df_qss_hz, "t_return_s": m.t_return_s, "saturated": ", ".join(sorted(m.saturated)),
             "collapse_s": m.collapse, "trip_s": m.trip[0] if m.trip else None, "ok": ok, "binding": binding,
-            "worst": worst, "emt": "; ".join(flags)}
+            "worst": worst, "emt": "; ".join(flags), "note": trace.note}
 
 
 #: The fixed columns of the sweep and the study tables (plan I6c): a table
 #: carries every column whatever events ran, empty where one does not apply.
 _METRIC_COLUMNS = ("dp_mw", "rocof0_hz_per_s", "rocof_window_hz_per_s", "nadir_hz", "t_nadir_s", "df_qss_hz",
-                   "t_return_s", "saturated", "collapse_s", "trip_s", "ok", "binding", "worst", "emt")
+                   "t_return_s", "saturated", "collapse_s", "trip_s", "ok", "binding", "worst", "emt", "note")
 E1_HOURLY_COLUMNS = ("period", "hour", "scenario", "event", "direction", "dp_source", "ups_drops", *_METRIC_COLUMNS)
 #: ``unit``: the source E3 trips, ``trips``: how much of a genset (``UnitTrip``);
 #: ``i_max_pu``: a Q8 rerun; ``block``, ``t_block_s``: an E4 block.
