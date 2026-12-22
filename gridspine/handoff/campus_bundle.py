@@ -87,7 +87,9 @@ GENSAL_TYPICAL = {"d": 0.0, "xd_p": 0.25, "t_do_p": 2.0, "t_do_pp": 0.03, "t_qo_
 XQ_SHARE, XL_SHARE, XDP_OVER_XDPP = 0.6, 0.5, 1.5
 #: DEGOV1 values a campus genset does not state (assumed). M = 1: droop on
 #: electrical power; K = 1 / DROOP; an isochronous governor has DROOP = 0
-#: and K = 1 / ISO_DROOP.
+#: and K = 1 / ISO_DROOP, on P_n. DEGOV1 and TGOV1 read the droop, K and the
+#: limits on MBASE (NERC governor guide, June 2019, Table 1.4), so what a
+#: genset states on P_n is converted (``_per_mbase``).
 DEGOV1_TYPICAL = {"m": 1, "t1": 0.2, "t2": 0.1, "t3": 0.5, "t4": 1.0, "t5": 0.1, "t6": 0.2, "td": 0.024,
                   "tmin": 0.0, "te": 0.1}
 ISO_DROOP = 0.04
@@ -118,6 +120,10 @@ LEDGER = (
     LEDGER_GRID,
     "campus bundle: GFM droops and limits are converted from P_n to the inverter's S_n base: "
     "mp = R S_n / P_n, mq = k_q S_n / P_n, Pmax = P_n / S_n",
+    "campus bundle: the droop, gain and power limits of a genset's DEGOV1 and TGOV1 are converted from P_n to the "
+    "machine's MBASE: DROOP = R MBASE / P_n, K = P_n / (R MBASE), Pmax = P_n / MBASE. Both models read them on MBASE "
+    "(NERC, Application Guide for Modeling Turbine-Governor and Active Power-Frequency Controls in Stability Studies, "
+    "June 2019, Table 1.4); not run in PSS/E",
 )
 #: Replaces LEDGER's first entry when a gas-turbine or combined-cycle genset is in the pack (DC 48).
 LEDGER_GAS = ("campus bundle: a reciprocating genset's governor is DEGOV1, the PSS/E diesel-engine model; a gas "
@@ -134,7 +140,8 @@ LEDGER_CC = ("campus bundle: a combined-cycle unit is two machines at its bus, i
              "GENROU, for which no generic set exists (assumed). The EMT pack keeps the unit as one machine")
 #: Added with ``LEDGER_CC`` (GK A (57) N4).
 LEDGER_CC_LIMITS = ("campus bundle: a steam turbine's TGOV1 VMAX and VMIN are its gas turbine's GGOV1 limits, which "
-                    "are per unit of the gas turbine's Trate, applied per unit of the steam turbine's MBASE (assumed)")
+                    "are per unit of the gas turbine's Trate, taken per unit of the steam turbine's own rating (assumed) "
+                    "and converted to its MBASE")
 #: The steam turbine of combined-cycle unit ``u`` is machine ``u + ST_SUFFIX``.
 ST_SUFFIX = "_ST"
 #: The gas turbine's GGOV1 Trate once its steam turbine is split off.
@@ -308,10 +315,15 @@ def _split_combined_cycle(campus):
     return dataclasses.replace(campus, net=net, units=units, params=params, island=island)
 
 
+def _per_mbase(campus, uid, mbase) -> float:
+    """P_n / MBASE: a power on P_n times this is on MBASE; a droop is divided by it."""
+    return float(campus.units.at[uid, "p_mw"]) / mbase
+
+
 def _steam_governor(campus, uid, gt, iso, droop, mbase):
     """The steam turbine's TGOV1 fields the gas turbine sets (GK A D4): no
     droop of its own. Behind a droop gas turbine it takes that droop and the
-    GGOV1 valve limits, so its change is the gas turbine's, scaled by the
+    GGOV1 valve limits, each on its own MBASE, so its change is the gas turbine's, scaled by the
     split and lagged by T1. Behind an isochronous one it is blocked at its
     dispatch (VMAX = VMIN); R is then inactive and set to ``ISO_DROOP``."""
     if iso:
@@ -320,10 +332,11 @@ def _steam_governor(campus, uid, gt, iso, droop, mbase):
         why = f"blocked at its dispatch behind isochronous {gt} (assumed)"
         return {"r": (ISO_DROOP, f"inactive while blocked, 1 / {ISO_DROOP} (assumed)"),
                 "vmax": (pm0, why), "vmin": (pm0, why)}
-    ggov1 = control_set("GGOV1")
-    return {"r": (droop, f"{gt}'s GGOV1 droop: the steam turbine follows its gas turbine (assumed)"),
-            "vmax": (ggov1["vmax"][0], f"{gt}'s GGOV1 vmax (assumed)"),
-            "vmin": (ggov1["vmin"][0], f"{gt}'s GGOV1 vmin (assumed)")}
+    ggov1, share = control_set("GGOV1"), _per_mbase(campus, uid, mbase)
+    return {"r": (droop / share, f"{gt}'s GGOV1 droop x MBASE / P_n: the steam turbine follows its gas turbine "
+                                 "(assumed)"),
+            "vmax": (ggov1["vmax"][0] * share, f"{gt}'s GGOV1 vmax x P_n / MBASE (assumed)"),
+            "vmin": (ggov1["vmin"][0] * share, f"{gt}'s GGOV1 vmin x P_n / MBASE (assumed)")}
 
 
 def _sourced_record(uid, num, mid, model, campus_values):
@@ -335,12 +348,11 @@ def _sourced_record(uid, num, mid, model, campus_values):
 
 
 def _degov1(campus, uid, iso, droop, mbase, num, mid, drafted):
-    """The reciprocating genset's DEGOV1 line (unchanged since I8)."""
-    gov = dict(DEGOV1_TYPICAL)
-    gov.update(droop=droop, k=1.0 / (ISO_DROOP if iso else droop),
-               tmax=float(campus.units.at[uid, "p_mw"]) / mbase)
-    gsrc = {"droop": "campus (isochronous)" if iso else _source(campus, uid, "droop_pct"),
-            "k": "1 / DROOP" if not iso else f"1 / {ISO_DROOP} (assumed)", "tmax": "P_n / MBASE"}
+    """The reciprocating genset's DEGOV1 line, its droop, K and TMAX on MBASE."""
+    gov, share = dict(DEGOV1_TYPICAL), _per_mbase(campus, uid, mbase)
+    gov.update(droop=droop / share, k=share / (ISO_DROOP if iso else droop), tmax=share)
+    gsrc = {"droop": "campus (isochronous)" if iso else f"{_source(campus, uid, 'droop_pct')} x MBASE / P_n",
+            "k": "1 / DROOP" if not iso else f"P_n / ({ISO_DROOP} MBASE) (assumed)", "tmax": "P_n / MBASE"}
     drafted += [(uid, "DEGOV1", k, gov[k], gsrc.get(k, TYPICAL)) for k in ("m", "t1", "t2", "t3", "k", "t4", "t5",
                                                                            "t6", "td", "tmax", "tmin", "droop", "te")]
     return format_record(num, mid, "DEGOV1", gov)

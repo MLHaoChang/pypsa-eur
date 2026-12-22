@@ -40,14 +40,14 @@ Every value below was drafted, not given by a datasheet for this unit; replace t
 | GEN1 | DEGOV1 | t1 | 0.2 | typical (assumed) |
 | GEN1 | DEGOV1 | t2 | 0.1 | typical (assumed) |
 | GEN1 | DEGOV1 | t3 | 0.5 | typical (assumed) |
-| GEN1 | DEGOV1 | k | 25 | 1 / DROOP |
+| GEN1 | DEGOV1 | k | 20 | 1 / DROOP |
 | GEN1 | DEGOV1 | t4 | 1 | typical (assumed) |
 | GEN1 | DEGOV1 | t5 | 0.1 | typical (assumed) |
 | GEN1 | DEGOV1 | t6 | 0.2 | typical (assumed) |
 | GEN1 | DEGOV1 | td | 0.024 | typical (assumed) |
 | GEN1 | DEGOV1 | tmax | 0.8 | P_n / MBASE |
 | GEN1 | DEGOV1 | tmin | 0 | typical (assumed) |
-| GEN1 | DEGOV1 | droop | 0.04 | campus (assumed) |
+| GEN1 | DEGOV1 | droop | 0.05 | campus (assumed) x MBASE / P_n |
 | GEN1 | DEGOV1 | te | 0.1 | typical (assumed) |
 | GEN1 | SEXS | ta_tb | 0.1 | typical (assumed) |
 | GEN1 | SEXS | tb | 10 | typical (assumed) |
@@ -72,3 +72,4 @@ PSCAD: emt/converter_controls.csv; PowerFactory: the same table with dgs_name, i
 - campus bundle: a genset's GENSAL X_d is its saturated xd_sat; X'd, X_q, X_l, the time constants and the saturation points are typical values (assumed)
 - campus bundle: the grid is a GENCLS with H = 0, an infinite bus, until the islanding trip
 - campus bundle: GFM droops and limits are converted from P_n to the inverter's S_n base: mp = R S_n / P_n, mq = k_q S_n / P_n, Pmax = P_n / S_n
+- campus bundle: the droop, gain and power limits of a genset's DEGOV1 and TGOV1 are converted from P_n to the machine's MBASE: DROOP = R MBASE / P_n, K = P_n / (R MBASE), Pmax = P_n / MBASE. Both models read them on MBASE (NERC, Application Guide for Modeling Turbine-Governor and Active Power-Frequency Controls in Stability Studies, June 2019, Table 1.4); not run in PSS/E
