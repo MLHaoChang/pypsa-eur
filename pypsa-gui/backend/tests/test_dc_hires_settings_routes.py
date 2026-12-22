@@ -349,6 +349,33 @@ def test_a_ramp_that_cannot_be_read_refuses_the_run_by_name_and_writes_nothing(
     assert _marker(path) == before and not (path / "dc_hires").exists()
 
 
+def test_a_ramp_changed_during_the_wait_is_the_one_stored(client, ready, monkeypatch):
+    """The first try finds the network busy and the ramp is edited meanwhile."""
+    from services import study_chain
+    from services.adequacy import grid_readiness as G
+
+    ramp = [RAMP]
+    monkeypatch.setattr(G, "connection_ramp", lambda row: ramp[0])
+    looks = []
+
+    def quiet(ctx):
+        looks.append(1)
+        if len(looks) == 1:
+            ramp[0] = RAMP + 1.0
+            return None
+        return 0
+
+    monkeypatch.setattr(study_chain, "_quiet", quiet)
+    used = []
+    monkeypatch.setattr(
+        RUN,
+        "generate_and_store",
+        lambda *a, **k: used.append(k["ramp_mw_per_min"]) or "d",
+    )
+    client.post(RUN_URL)
+    assert used == [RAMP + 1.0]
+
+
 def test_a_second_run_while_one_is_running_is_409_and_writes_nothing(client, ready):
     path, _ = ready
     with RUN.single_flight(path):

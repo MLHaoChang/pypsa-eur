@@ -53,6 +53,14 @@ def _by_id(out, fid):
 # ── rules ───────────────────────────────────────────────────────────────────
 
 
+def test_the_evidence_carries_the_horizon_its_interval_covers():
+    """The headline divides ``lole_ci_per_horizon`` by it when no report is loaded."""
+    report = _report()
+    report["sections"]["certification"]["payload"]["horizon_years"] = 18.0
+    ev = _by_id(review_report(report, RECORD), "certification_fail")["evidence"]
+    assert ev["horizon_years"] == 18.0 and ev["lole_ci_per_horizon"] == [0.2, 0.3]
+
+
 def test_a_failed_energy_limited_plan_is_high_with_a_tighter_replan():
     out = review_report(_report(achieved_ens_permyriad=9.5), RECORD)
     f = _by_id(out, "certification_fail")
