@@ -298,6 +298,9 @@ storage asset's fade by year and the life it set. Cases without cycling storage 
 `InvestmentCaseReport` the field `network_fingerprint: str | None = None`: the input fingerprint
 (`provenance_graph.runs.input_fingerprint`) of the network the case was built on. A caller that does not pass it
 builds the same report as before; the key is left out of the dump while None, so stored reports keep their bytes.
+**Additions (2026-12-22, CAMPUS-DEPR-1):** `ExtraOwnerAsset` gains the trailing keyword
+`voltage_kv: float | None = None`, a cable's rated voltage, from which the German pack takes its default useful life.
+None leaves the asset as before.
 
 ## 7. Coordination protocol
 
