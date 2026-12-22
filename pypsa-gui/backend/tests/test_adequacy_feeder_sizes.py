@@ -152,6 +152,13 @@ def test_an_unsolved_candidates_size_is_not_known_and_keeps_todays_figure():
     assert _terms(n)[0] == pytest.approx(0.876)
 
 
+def test_an_unsolved_candidate_that_is_out_for_hours_carries_nothing_then():
+    """Its size is not known (no limit), and no limit times 0 is still 0 MW."""
+    n = _second(_hub_with_one_critical_feeder(), p_nom_extendable=True, p_nom=0.0)
+    n.links_t.p_max_pu["crit_feeder_2"] = np.where(np.arange(168) < 84, 1.0, 0.0)
+    assert _terms(n)[0] == pytest.approx(4380.0 * (0.01 + 1e-4))
+
+
 def _staged(n):
     """The hub on two periods, 84 hours each."""
     m = n.copy()
