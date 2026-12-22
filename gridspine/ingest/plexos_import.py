@@ -310,8 +310,10 @@ def _bad_member(name: str) -> str | None:
 
 
 def _os_reason(exc: OSError) -> str:
-    """Why a file could not be read, without the full path ``str(exc)`` holds:
-    an upload is read from a temporary folder on the server."""
+    """
+    Why a file could not be read, without the full path ``str(exc)`` holds: an
+    upload is read from a temporary folder on the server.
+    """
     return exc.strerror or "the file could not be opened"
 
 
