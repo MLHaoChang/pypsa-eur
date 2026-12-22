@@ -84,6 +84,8 @@ describe('headline (§5.5)', () => {
         clock: { step_hours: [3], stores_weight_hours: [3], notes: [] }, ...over }) }))
     expect(at({ target_lole_h: 3, min_draws: 18 })).toBe(
       'Not decided: with 1 simulation run, one full time step without supply already counts as 52.1 h/yr, more than your 3 h/yr goal. Set at least 18 runs per check (section 8, Scenarios & optimisation) to decide it.')
+    expect(at({ target_lole_h: 3, min_draws: 18, n_samples: 2 }))
+      .toMatch(/with 2 simulation runs, one full time step without supply already counts as/)
     expect(at({ target_lole_h: 0, min_draws: null })).toBe(
       'Not decided: with 1 simulation run, one full time step without supply counts as 52.1 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
     expect(at({ target_lole_h: 3, min_draws: 18, clock: { step_hours: [1], stores_weight_hours: [52], notes: [] } }))
