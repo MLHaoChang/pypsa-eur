@@ -82,6 +82,38 @@ def test_without_a_solved_hour_there_is_no_figure(client, site):
     assert _scalars(client, "Bus", "b", *ids) == [None] * len(ids)
 
 
+def test_no_sum_of_energy_hours_or_money_without_a_solved_hour():
+    from services.asset_results import compute
+
+    n = _two_buses([60, 60, 60], 3)
+    s = pd.Series([1.0, 2.0, 4.0], index=n.snapshots)
+
+    def sums(solved, values=s, mask=s > 1):
+        hours = pd.Series(solved, index=n.snapshots)
+        weights = pd.Series(1.0, index=n.snapshots).where(hours, 0.0)
+        ctx = compute.Ctx(
+            n=n,
+            component_class="Bus",
+            name="b",
+            source="ac_pf",
+            sns=n.snapshots,
+            weights=weights,
+            is_multi=False,
+            params={},
+            solver_config=None,
+            solved=hours,
+        )
+        return [
+            compute._wsum(ctx, values),
+            compute._whours(ctx, mask),
+            compute._cost_wsum(ctx, values),
+        ]
+
+    assert sums([True, True, False]) == [3.0, 1.0, 3.0]
+    assert sums([False] * 3) == [None] * 3
+    assert sums([True] * 3, None, None) == [None] * 3
+
+
 def test_a_flow_that_solved_every_hour_says_nothing(client, site):
     _solved_in(client, _two_buses([60, 60], 2), "allok", site)
     client.post("/api/simulation/run_ac_pf")
