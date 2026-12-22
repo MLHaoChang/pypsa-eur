@@ -626,9 +626,7 @@ def test_the_sweep_rows_carry_the_cause_beside_the_flag(
     assert modes.get("edited_since_sweep_cause") == cause
     assert "edited_since_study_cause" not in modes
     state, swept = F._sweep_reference(record)
-    assert state == (
-        "rule_changed" if cause else "stale" if flag else "current"
-    )
+    assert state == ("rule_changed" if cause else "stale" if flag else "current")
     assert bool(swept) is not flag
     assert F.SWEEP_REFERENCE_WORDS["rule_changed"] == (
         "the link-outage check has changed since the last sweep, so its "
