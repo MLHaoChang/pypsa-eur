@@ -498,6 +498,13 @@ def test_a_master_study_without_a_link_sweep_keeps_its_reading():
         assert _edited(record, network=_records_net(grid=False)) is None
 
 
+def test_a_record_of_another_study_keeps_its_reading():
+    # Frontier and coupling-loop records: rows, but no link sweep.
+    for record in ({"rows": []}, {"base_restore_status": None}):
+        record |= {"status": "done", "network_revision": 1}
+        assert _edited(record, network=_records_net()) is False
+
+
 @pytest.mark.parametrize("study", ["fmea_sweep", "eh_study"])
 def test_the_readers_show_a_master_record_as_out_of_date(study, reset_backend):
     import routers.results as R
