@@ -268,7 +268,7 @@ def test_a_flat_network_refuses_in_its_own_words():
     n.storage_units.loc[n.storage_units.bus == "it_bus", "active"] = False
     with pytest.raises(ValueError) as exc:
         rbd.period_rbds(n)
-    assert type(exc.value) is ValueError and "ALL" not in str(exc.value)
+    assert type(exc.value) is rbd.NoDiagram and "ALL" not in str(exc.value)
 
 
 # ── the headline ──────────────────────────────────────────────────────────

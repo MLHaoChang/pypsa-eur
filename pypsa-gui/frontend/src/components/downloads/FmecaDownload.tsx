@@ -21,11 +21,12 @@ export function useFmeca(enabled = true) {
   })
 }
 
-export function FmecaDownload({ rowCount, loading }: { rowCount: number, loading: boolean }) {
+/** `period`: the investment period the rows are of, on a project that has them; the file name carries it. */
+export function FmecaDownload({ rowCount, loading, period }: { rowCount: number, loading: boolean, period?: number }) {
   const [busy, setBusy] = useState(false)
   const download = async () => {
     setBusy(true)
-    try { downloadBlob('fmeca.xlsx', await resultsApi.getFmecaXlsx()) }
+    try { downloadBlob(period == null ? 'fmeca.xlsx' : `fmeca-${period}.xlsx`, await resultsApi.getFmecaXlsx()) }
     catch { toast.error('The FMECA workbook could not be downloaded. Try again in a moment.') }
     finally { setBusy(false) }
   }
@@ -35,7 +36,7 @@ export function FmecaDownload({ rowCount, loading }: { rowCount: number, loading
         <span className="text-[9.5px] text-muted" data-testid="fmeca-download-reason">No rows to download yet</span>
       )}
       <Btn type="button" onClick={download} disabled={rowCount === 0 || busy}>
-        <Download size={11} /> Download FMECA (.xlsx)
+        <Download size={11} /> Download FMECA{period != null && ` of ${period}`} (.xlsx)
       </Btn>
     </div>
   )

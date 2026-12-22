@@ -11,6 +11,7 @@ import { resultsApi, type CommonCauseGroup, type CommonCausePayload } from '../.
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { assetLabel, sentenceStart } from './investment/financeModel'
+import { NoDiagramState } from './FmecaPeriods'
 import { failedReadState } from '../../components/ResultState'
 
 export const CC_KIND_WORDS: Record<string, string> = {
@@ -145,8 +146,10 @@ export default function CommonCauseSection() {
   let body
   if (q.isLoading) body = <SkeletonLines what="the groups" testId="cc-loading" />
   else if (refusal && CC_DIAGRAM.has(refusal.kind)) {
-    body = <ResultState state="not_applicable"
-      reason={refusal.kind === 'cc_no_diagram' ? NO_DIAGRAM_WORDS : refusal.message} />
+    body = refusal.kind === 'cc_no_diagram'
+      ? <NoDiagramState error={q.error} otherwise={NO_DIAGRAM_WORDS}
+          lead="Groups need the reliability diagram of at least one investment period." />
+      : <ResultState state="not_applicable" reason={refusal.message} />
   } else if (refusal && !CC_REPLACEABLE.has(refusal.kind)) {
     // A folder refusal (lock link, no folder): the message names it; nothing here clears it.
     body = <p role="alert" className="text-[10.5px]" data-testid="cc-refused">{refusal.message}</p>

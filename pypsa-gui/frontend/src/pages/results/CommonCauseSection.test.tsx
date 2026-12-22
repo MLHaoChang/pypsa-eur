@@ -166,6 +166,16 @@ describe('CommonCauseSection', () => {
     expect(await screen.findByText(words)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Replace with no groups' })).toBeNull()
   })
+  it('names each investment period without a diagram instead of the critical-bus words', async () => {
+    const err = refusal(422, 'cc_no_diagram', 'engine words')
+    ;(err.response!.data as { detail: Record<string, unknown> }).detail.periods =
+      [{ period: 2030, cause: 'supply', names: ['campus_bus'] }]
+    vi.mocked(resultsApi.getCommonCause).mockRejectedValue(err)
+    renderIt(); await openIt()
+    expect(await screen.findByText('Groups need the reliability diagram of at least one investment period. '
+      + 'In 2030, nothing supplies the source bus “Campus bus”.')).toBeTruthy()
+    expect(screen.queryByText(NO_DIAGRAM_WORDS)).toBeNull()
+  })
   it.each(['cc_lock_unsafe', 'cc_no_project_folder'])('a %s read shows its message and offers no replace', async kind => {
     vi.mocked(resultsApi.getCommonCause).mockRejectedValue(refusal(409, kind, 'The lock file links outside the folder.'))
     renderIt(); await openIt()

@@ -51,7 +51,7 @@ function RamDownloads({ row }: { row: StageRow }) {
   if (count === 0) return null
   return (
     <DownloadsRow row={row} testId="stage-ram-downloads">
-      <FmecaDownload rowCount={count} loading={fmeca.isLoading} />
+      <FmecaDownload rowCount={count} loading={fmeca.isLoading} period={fmeca.data?.period} />
     </DownloadsRow>
   )
 }

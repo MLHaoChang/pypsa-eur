@@ -37,6 +37,9 @@ from tests.test_adequacy_rbd_periods import (
 )
 
 GENSETS = ("genset_1", "genset_2")
+STAGED_KEYS = {
+    "period", "periods", "availability_basis", "common_cause_counted", "assumed_values",
+}  # fmt: skip
 
 
 def group(name, *members, beta=0.1):
@@ -149,6 +152,52 @@ def test_a_period_with_load_and_no_diagram_refuses_the_worksheet_by_name():
         payload(_unsupplied(staged(), 2030))
 
 
+def _no_feeder(n):
+    n.links.loc[n.links.bus1 == "it_bus", "p_nom"] = 0.0
+    n.links.loc[n.links.bus1 == "it_bus", "p_nom_extendable"] = False
+
+
+def _two_sources(n):
+    n.add("Bus", "other")
+    n.add("Link", "second_feed", bus0="other", bus1="it_bus", p_nom=10.0)
+
+
+def _two_critical(n):
+    n.buses.loc["dc_mv", "eh_critical"] = True
+
+
+@pytest.mark.parametrize(
+    ("edit", "cause", "names"),
+    [
+        (_no_feeder, "feeder", ["it_bus"]),
+        (_two_sources, "source_buses", ["dc_mv", "other"]),
+        (_two_critical, "critical_bus", ["dc_mv", "it_bus"]),
+    ],
+)
+def test_every_cause_reaches_the_refusal_as_data(edit, cause, names):
+    n = staged()
+    edit(n)
+    with pytest.raises(F.FmecaRefusal) as exc:
+        payload(n)
+    assert exc.value.periods == [
+        {"period": p, "cause": cause, "names": names} for p in PERIODS
+    ]
+
+
+def test_a_cause_without_a_code_and_a_flat_refusal_name_no_more_than_they_know():
+    exc = rbd.PeriodDiagramError({2030: ValueError("odd")}, {})
+    assert exc.periods == [{"period": 2030, "cause": None, "names": []}]
+    assert str(exc) == "in 2030, odd"
+    n = flat()
+    n.buses["eh_critical"] = False
+    with pytest.raises(F.FmecaRefusal) as flat_exc:
+        payload(n)
+    assert flat_exc.value.periods == []
+
+
+REFUSED_2030 = [{"period": 2030, "cause": "supply", "names": ["dc_mv"]}]
+
+
 # ── S8: groups and windows as they stand in a period ──────────────────────
 
 
@@ -166,10 +215,61 @@ def test_a_group_counts_its_members_in_service_and_no_other():
     n = varied()
     three = by_period(payload(n, (group("G", *GENSETS, "genset_new_2035"),)))
     two = by_period(payload(n, (group("G", *GENSETS),)))
+    partial = three[2027].pop("common_cause_partial")
+    assert partial == [{"group": "G", "out_of_service": ["genset_new_2035"]}]
     assert three == two
     assert "common_cause_not_applied" not in three[2027]
     assert three[2030]["common_cause_not_applied"] == ["G"]
     assert three[2027]["availability"] < by_period(payload(n))[2027]["availability"]
+
+
+def test_a_group_short_of_a_member_says_which_one_everywhere():
+    n = flat()
+    n.generators.loc["genset_3", "active"] = False
+    p = payload(n, (group("G", *GENSETS, "genset_3"),))
+    line = "Common-cause group G counts only its members in service. Not in service: genset_3."
+    assert F.not_applied_lines(p) == [line]
+    assert line in _cells(F.fmeca_workbook(p), "About")
+    from services.reports import chapters as C
+
+    src = {"state": "current", "figures": p, "network_revision": 1, "digests": {}}
+    for kind in C.RAM_CHAPTERS:
+        assert line in C.study_ram_disclosures(C.study_ram_payload(kind, src))
+
+
+def test_the_payload_says_whether_groups_and_assumed_values_count(monkeypatch):
+    in_2027 = group("Gensets", *GENSETS, beta=0.5)
+    p = payload(staged(), (in_2027,))
+    assert p["period"] == 2035 and p["common_cause_counted"] == []
+    assert F.period_words(p).endswith("the one with the lowest availability.")
+    strong = group("Gensets", *(f"genset_{k}" for k in range(1, 5)), beta=0.9)
+    p = payload(_close_call(), (strong,))
+    assert p["period"] == 2027 and p["common_cause_counted"] == ["Gensets"]
+    assert "common-cause groups are counted" in F.period_words(p)
+    p = payload(_without_load(_without_load(staged(), 2030), 2035), (in_2027,))
+    assert F.period_words(p).endswith("the only one with critical load.")
+    # Assumed values: from the diagrams, of any period that has one.
+    assert p["assumed_values"] is True
+    real = rbd.period_rbds
+
+    def bare(n):
+        models = real(n, balance_of_plant=False)
+        for m in models.values():
+            if m is not None:
+                m.assumptions["assumed_failed"] = []
+        return models
+
+    monkeypatch.setattr(rbd, "period_rbds", bare)
+    n = _without_load(staged(), 2035)
+    assert payload(n)["assumed_values"] is False
+
+    def one_failed(n):
+        models = bare(n)
+        models[2030].assumptions["assumed_failed"] = ["genset_1"]
+        return models
+
+    monkeypatch.setattr(rbd, "period_rbds", one_failed)
+    assert payload(n)["assumed_values"] is True
 
 
 def test_a_window_on_an_element_out_of_service_is_named_not_applied():
@@ -237,7 +337,7 @@ def test_stored_inputs_naming_an_inactive_unit_are_named_not_refused():
     assert p["common_cause_not_applied"] == ["Gensets"]
     assert p["maintenance"]["not_applied"] == ["genset_1"]
     assert p["system_availability"] == payload(n)["system_availability"]
-    assert not {"period", "periods", "availability_basis"} & set(p)
+    assert not STAGED_KEYS & set(p)
     assert F.not_applied_lines(p) == [
         "Common-cause groups not applied, with fewer than two members in service: Gensets.",
         "Maintenance windows not applied, on elements not in service: genset_1.",
@@ -312,6 +412,44 @@ def test_the_editors_offer_and_save_elements_of_every_period(
     windows = RI.window_dicts((window("gone"),))
     r = client.put(MW_URL, json={"expected_version": 1, "windows": windows})
     assert r.json()["detail"]["error_kind"] == "mw_component_not_in_diagram"
+
+
+def test_the_routes_give_the_refused_periods_as_data(
+    client, install_network, ram_dir
+):
+    install_network(_unsupplied(staged(), 2030))
+    for url in ("/api/results/fmeca", "/api/results/fmeca.xlsx"):
+        r = client.get(url)
+        assert r.status_code == 422
+        d = r.json()["detail"]
+        assert d["error_kind"] == "fmeca_period_no_diagram"
+        assert d["message"].startswith("in 2030, ") and d["periods"] == REFUSED_2030
+    # The editors still have the other periods' elements; with no diagram at
+    # all, they name every period.
+    assert client.get(CC_URL).status_code == client.get(MW_URL).status_code == 200
+    n = staged()
+    _two_critical(n)
+    install_network(n)
+    for url, kind, key in (
+        (CC_URL, "cc_no_diagram", "groups"),
+        (MW_URL, "mw_no_diagram", "windows"),
+    ):
+        got = [
+            client.get(url),
+            client.put(url, json={"expected_version": 0, key: []}),
+        ]
+        for r in got:
+            assert r.status_code == 422, r.text
+            d = r.json()["detail"]
+            assert d["error_kind"] == kind
+            assert [(x["period"], x["cause"]) for x in d["periods"]] == [
+                (p, "critical_bus") for p in PERIODS
+            ]
+    n = flat()
+    n.buses["eh_critical"] = False
+    install_network(n)
+    assert "periods" not in client.get(CC_URL).json()["detail"]
+    assert isinstance(client.get("/api/results/fmeca").json()["detail"], str)
 
 
 def test_the_window_check_runs_on_every_period(client, install_network, ram_dir):
@@ -424,7 +562,7 @@ def test_the_report_chapters_name_the_period_and_list_every_one():
     flat_src = {**src, "figures": payload(flat())}
     for kind in C.RAM_CHAPTERS:
         got = C.study_ram_payload(kind, flat_src)
-        assert not {"period", "periods", "availability_basis"} & set(got)
+        assert not STAGED_KEYS & set(got)
 
 
 def test_chat_gets_every_period_with_its_list_capped_and_counted(monkeypatch):
@@ -443,6 +581,31 @@ def test_chat_gets_every_period_with_its_list_capped_and_counted(monkeypatch):
     assert got["periods"][1]["spofs"] is None
     monkeypatch.setattr(chat_tools, "_route", lambda _h: payload(flat()))
     assert "periods" not in D.get_fmeca()
+
+
+def test_chat_and_report_read_a_refused_period_as_no_diagram(monkeypatch):
+    from fastapi import HTTPException
+
+    from services import chat_tools
+    from services.chat_dispatchers import study_chain_reads as D
+    from services.study_chain import chat_scope
+
+    detail = {
+        "error_kind": "fmeca_period_no_diagram",
+        "message": "in 2030, nothing supplies the source bus dc_mv",
+        "periods": REFUSED_2030,
+    }
+
+    def refuse(_h=None):
+        raise HTTPException(422, detail)
+
+    monkeypatch.setattr(chat_scope, "active_project", lambda: None)
+    monkeypatch.setattr(chat_tools, "_route", refuse)
+    with pytest.raises(HTTPException) as exc:
+        D.get_fmeca()
+    got = exc.value.detail
+    assert got["error_kind"] == "fmeca_unavailable"
+    assert detail["message"] in got["message"] and got["periods"] == REFUSED_2030
 
 
 def test_a_monte_carlo_knows_the_elements_of_every_period():

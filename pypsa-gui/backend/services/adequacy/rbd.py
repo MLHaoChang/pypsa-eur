@@ -484,13 +484,34 @@ class NoCriticalLoad(ValueError):
     """The critical bus carries no load: there is nothing to supply."""
 
 
-class PeriodDiagramError(ValueError):
-    """Periods with critical load that have no diagram, each with its cause in
-    ``causes``. ``models`` holds the other periods, as ``period_rbds`` does."""
+class NoDiagram(ValueError):
+    """Why a network has no diagram, as data: ``cause`` is one of
+    ``critical_bus``, ``feeder``, ``source_buses`` and ``supply``, ``names``
+    the buses it is about. A reader words it itself, never from the message."""
 
-    def __init__(self, causes: dict, models: dict):
-        self.causes = dict(causes)
+    def __init__(self, cause: str, message: str, names=()):
+        super().__init__(message)
+        self.cause = cause
+        self.names = [str(x) for x in names]
+
+
+class PeriodDiagramError(ValueError):
+    """Periods with critical load that have no diagram, from the error of
+    each: its text in ``causes``, and in ``periods`` one ``{period, cause,
+    names}`` each (``NoDiagram``; ``cause`` None for any other error).
+    ``models`` holds the other periods, as ``period_rbds`` does."""
+
+    def __init__(self, errors: dict, models: dict):
+        self.causes = {p: str(e) for p, e in errors.items()}
         self.models = dict(models)
+        self.periods = [
+            {
+                "period": p,
+                "cause": getattr(e, "cause", None),
+                "names": getattr(e, "names", []),
+            }
+            for p, e in errors.items()
+        ]
         super().__init__(
             ", and ".join(f"in {p}, {why}" for p, why in self.causes.items())
         )
@@ -759,9 +780,11 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
         n = _PeriodView(n, blocks[period])
     critical = critical_buses(n)
     if len(critical) != 1:
-        raise ValueError(
+        raise NoDiagram(
+            "critical_bus",
             "template RBD needs exactly one bus tagged "
-            f"eh_critical, found {sorted(critical)}"
+            f"eh_critical, found {sorted(critical)}",
+            sorted(critical),
         )
     crit = critical[0]
     peak = _critical_peak(n, {crit})
@@ -794,12 +817,16 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     ]
     feeders = [f for f in feeders if f[3] > 0.0 and f[2] != crit]
     if not feeders:
-        raise ValueError(f"no rated branch feeds the critical bus {crit}")
+        raise NoDiagram(
+            "feeder", f"no rated branch feeds the critical bus {crit}", [crit]
+        )
     sources = {f[2] for f in feeders}
     if len(sources) != 1:
-        raise ValueError(
+        raise NoDiagram(
+            "source_buses",
             "template RBD supports one source bus feeding the "
-            f"critical bus, found {sorted(sources)}"
+            f"critical bus, found {sorted(sources)}",
+            sorted(sources),
         )
     src = next(iter(sources))
     feeder_block = KofN(
@@ -939,7 +966,7 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
         )
         not_credited.append(_not_credited(s, "StorageUnit", cap, note))
     if not supply:
-        raise ValueError(f"nothing supplies the source bus {src}")
+        raise NoDiagram("supply", f"nothing supplies the source bus {src}", [src])
 
     root = Series(
         "System",
@@ -988,16 +1015,16 @@ def period_rbds(n, *, balance_of_plant: bool = True) -> dict:
     if labels == ["ALL"]:
         return {"ALL": template_rbd(n, balance_of_plant=balance_of_plant, period="ALL")}
     out: dict = {}
-    causes: dict = {}
+    errors: dict = {}
     for p in labels:
         try:
             out[p] = template_rbd(n, balance_of_plant=balance_of_plant, period=p)
         except NoCriticalLoad:
             out[p] = None
         except ValueError as exc:
-            causes[p] = str(exc)
-    if causes:
-        raise PeriodDiagramError(causes, out)
+            errors[p] = exc
+    if errors:
+        raise PeriodDiagramError(errors, out)
     if all(m is None for m in out.values()):
         raise NoCriticalLoad("the critical bus carries no load in any period")
     return out

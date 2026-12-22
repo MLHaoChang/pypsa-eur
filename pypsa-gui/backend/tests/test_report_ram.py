@@ -491,6 +491,22 @@ def test_a_fmeca_refusal_reads_refused_with_its_message_not_unreadable(route):
     }
 
 
+def test_a_period_without_a_diagram_reads_refused(route):
+    message = "in 2030, nothing supplies the source bus dc_mv"
+
+    def refuse():
+        raise HTTPException(
+            422,
+            {"error_kind": "fmeca_period_no_diagram", "message": message, "periods": []},
+        )
+
+    route.calls["fn"] = refuse
+    assert R._study_ram_source(PROJECT)["ram"] == {
+        "state": "refused",
+        "message": message,
+    }
+
+
 def test_the_routes_own_422_refusal_reads_refused(route):
     def refuse():
         raise HTTPException(422, "no critical bus")

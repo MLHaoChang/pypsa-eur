@@ -1350,13 +1350,12 @@ def _ram_identity(src: dict) -> dict:
 
 
 #: What every RAM chapter keeps of a staged project's worksheet; a flat one's has none of them.
-_RAM_PERIOD_KEYS = ("period", "periods", "availability_basis", "max_cut_order")
+_RAM_PERIOD_KEYS = ("period", "periods", "availability_basis", "common_cause_counted", "max_cut_order")
 
 
 def _ram_periods(figs: dict) -> dict:
     out = {k: figs[k] for k in _RAM_PERIOD_KEYS if k in figs} if "period" in figs else {}
-    if "common_cause_not_applied" in figs:
-        out["common_cause_not_applied"] = figs["common_cause_not_applied"]
+    out.update({k: figs[k] for k in ("common_cause_not_applied", "common_cause_partial") if k in figs})
     return out
 
 

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { AxiosError, AxiosHeaders } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FmecaSection, { FMECA_HEADERS, FMECA_KEY, spofSentences, type FmecaRow } from './FmecaSection'
-import { periodSpofWords } from './FmecaPeriods'
+import { groupLines, refusedSentence } from './FmecaPeriods'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
@@ -231,66 +231,140 @@ describe('a project with investment periods', () => {
     period: 2027, availability: 0.994718, lole_hours_per_year: 46.274, spofs: ['site_transformer'],
     truncated: true, capped: false, ...over,
   })
+  const noLoad = (year: number) => period({ period: year, availability: null, lole_hours_per_year: null, spofs: null,
+    truncated: null, capped: null, reason: 'no critical load in this period' })
+  const worst = (over = {}) => period({ period: 2035, availability: 0.962848, lole_hours_per_year: 325.449,
+    spofs: ['site_transformer', 'grid_import'], ...over })
   const staged = (over = {}) => payload(ROWS, {
-    period: 2035,
-    periods: [
-      period(),
-      period({ period: 2030, availability: null, lole_hours_per_year: null, spofs: null, truncated: null,
-        capped: null, reason: 'no critical load in this period' }),
-      period({ period: 2035, availability: 0.962848, lole_hours_per_year: 325.449,
-        spofs: ['site_transformer', 'grid_import'] }),
-    ],
-    ...over,
+    period: 2035, common_cause_counted: ['Gensets'], assumed_values: false,
+    periods: [period(), noLoad(2030), worst()], ...over,
   })
+  const refusal = (periods: unknown[], kind = 'fmeca_period_no_diagram') =>
+    new AxiosError('x', 'ERR', undefined, undefined, {
+      status: 422, statusText: '', headers: {}, config: { headers: new AxiosHeaders() },
+      data: { detail: { error_kind: kind, message: 'engine words', periods } },
+    })
+  const show = (over = {}, mode: 'guided' | 'expert' = 'guided') => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged(over) as never)
+    renderIt(mode)
+    return screen.findByTestId('fmeca-period')
+  }
+  const cells = () => within(screen.getByTestId('fmeca-periods')).getAllByRole('row')
+    .map(r => [...r.children].map(c => c.textContent))
 
   it.each(['guided', 'expert'] as const)('names the period shown and lists every one in %s', async (mode) => {
-    vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged() as never)
-    renderIt(mode)
-    expect((await screen.findByTestId('fmeca-period')).textContent)
+    expect((await show({}, mode)).textContent)
       .toBe('Investment period 2035 is shown. It has the lowest availability, with the saved common-cause groups counted.')
     expect(screen.getByTestId('ram-summary-spof').textContent).toBe('1 single point of failure in 2035')
-    const cells = within(screen.getByTestId('fmeca-periods')).getAllByRole('row')
-      .map(r => [...r.children].map(c => c.textContent))
-    expect(cells).toEqual([
-      ['Period', 'Availability (%)', 'Without supply (h per year)', 'Single points of failure'],
-      ['2027', '99.472', '46.3', 'Site transformer'],
-      ['2030', '', '', 'No critical load'],
-      ['2035', '96.285', '325.4', 'Site transformer, Grid import'],
+    expect(cells()).toEqual([
+      ['Period', 'Availability (%)', 'Downtime (h per year)', 'Single points of failure'],
+      ['2027', '99.472', '46.27', 'Site transformer'],
+      ['2030', 'No critical load'],
+      ['2035Shown', '96.285', '325.4', 'Site transformer, Grid import'],
     ])
+    expect(screen.getByText('From the reliability diagram. The study’s expected shortfall is a separate figure.')).toBeTruthy()
   })
 
-  it('never says none for a period whose search was cut short', () => {
-    expect(periodSpofWords(period({ spofs: [] }))).toBe('None')
-    expect(periodSpofWords(period({ spofs: [], capped: true }))).toBe('Not established')
-    expect(spofSentences([row({})], 2035)).toEqual(['No single element can cut supply to the critical load in 2035.'])
+  it('mentions the groups only when the period counts one, and assumed values only when there are any', async () => {
+    expect((await show({ common_cause_counted: [], assumed_values: true })).textContent)
+      .toBe('Investment period 2035 is shown. It has the lowest availability.')
+    expect(screen.getByText(/separate figure\. Some outage values are assumed\.$/)).toBeTruthy()
   })
 
-  it('names the period in the diagram table', async () => {
-    vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged({ rbd_rows: [], not_credited: [] }) as never)
-    renderIt('expert')
-    fireEvent.click(await screen.findByRole('button', { name: /reliability block diagram/i }))
-    expect(screen.getByTestId('rbd-follows').textContent).toMatch(/^The diagram is that of investment period 2035\. Blocks follow/)
-  })
-
-  it('gives the refused period, not the one-critical-bus reason', async () => {
-    vi.mocked(resultsApi.getFmeca).mockRejectedValue(new AxiosError('x', 'ERR', undefined, undefined, {
-      status: 422, statusText: '', headers: {}, config: { headers: new AxiosHeaders() },
-      data: { detail: 'in 2030, nothing supplies the source bus campus_bus' },
-    }))
-    renderIt('expert')
-    expect(await screen.findByText(/in every investment period with critical load: in 2030, nothing supplies the source bus Campus bus\./)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /reliability block diagram/i }))
-    expect(screen.getByText(/^Every investment period with critical load needs a diagram: in 2030, /)).toBeTruthy()
-    expect(screen.queryByText(/none or several/)).toBeNull()
-  })
-
-  it('shows none of it on a project without periods, and names a group that is not applied', async () => {
-    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS, { common_cause_not_applied: ['Gensets'] }) as never)
-    renderIt('guided')
-    expect((await screen.findByTestId('fmeca-groups-idle')).textContent)
-      .toBe('Common-cause groups not applied, with fewer than two members in service: Gensets.')
-    expect(screen.queryByTestId('fmeca-period')).toBeNull()
+  it('leaves the table out when only one period has critical load', async () => {
+    expect((await show({ periods: [noLoad(2027), noLoad(2030), worst()] })).textContent)
+      .toBe('Investment period 2035 is shown. It is the only one with critical load.')
     expect(screen.queryByTestId('fmeca-periods')).toBeNull()
-    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('1 single point of failure')
+  })
+
+  it('folds a period’s single points of failure after 5', async () => {
+    await show({ periods: [period(), worst({ spofs: ['a_1', 'a_2', 'a_3', 'a_4', 'a_5', 'a_6', 'a_7'] })] })
+    const more = screen.getByRole('button', { name: 'Show all single points of failure in 2035' })
+    expect(more.textContent).toBe('(2 more) Show all')
+    expect(cells()[2][3]).not.toContain('6')
+    fireEvent.click(more)
+    expect(cells()[2][3]!.split(', ')).toHaveLength(7)
+  })
+
+  it('says none only when the search was complete, in the count, the sentence and the table alike', async () => {
+    const none = { rows: [row({})], periods: [period({ spofs: [] }), worst({ spofs: [] })] }
+    await show(none)
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('No single points of failure in 2035')
+    expect(screen.getByTestId('fmeca-guided').textContent).toBe('No single element can cut supply to the critical load in 2035.')
+    expect(cells()[2][3]).toBe('None')
+    cleanup()
+    await show({ ...none, capped: true, periods: [period({ spofs: [] }), worst({ spofs: [], capped: true })] })
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('Single points of failure not established in 2035')
+    expect(screen.getByTestId('fmeca-guided').textContent).toBe(
+      'It is not established whether a single element can cut supply to the critical load in 2035: the search was cut short.')
+    expect(cells().map(r => r[3])).toEqual(['Single points of failure', 'None', 'Not established'])
+  })
+
+  it('names the period in the diagram table and in the download', async () => {
+    const saved = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download)
+    })
+    const names: string[] = []
+    vi.mocked(resultsApi.getFmecaXlsx).mockResolvedValue(new Blob(['x']))
+    await show({ rbd_rows: [], not_credited: [] }, 'expert')
+    fireEvent.click(screen.getByRole('button', { name: /reliability block diagram/i }))
+    expect(screen.getByTestId('rbd-follows').textContent).toMatch(/^This is the diagram of investment period 2035\. Blocks follow/)
+    fireEvent.click(screen.getByRole('button', { name: 'Download FMECA of 2035 (.xlsx)' }))
+    await vi.waitFor(() => expect(names).toEqual(['fmeca-2035.xlsx']))
+    saved.mockRestore()
+  })
+
+  it('gives each refused period its cause from the data, in both sections, never the engine words', async () => {
+    vi.mocked(resultsApi.getFmeca).mockRejectedValue(refusal([
+      { period: 2030, cause: 'supply', names: ['campus_bus'] }, { period: 2035, cause: null, names: [] }]))
+    renderIt('expert')
+    const causes = 'In 2030, nothing supplies the source bus “Campus bus”. In 2035, the diagram could not be built.'
+    expect(await screen.findByText(
+      `The FMECA needs a reliability diagram in every investment period with critical load. ${causes}`)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /reliability block diagram/i }))
+    expect(screen.getByText(
+      `This table needs a reliability diagram in every investment period with critical load. ${causes}`)).toBeTruthy()
+    expect(screen.queryByText(/none or several|engine words/)).toBeNull()
+  })
+
+  it('folds the refused periods after 5, and keeps the critical-bus wording when that is the cause', async () => {
+    const years = [1, 2, 3, 4, 5, 6].map(i => ({ period: 2020 + i, cause: 'feeder', names: ['it_bus'] }))
+    vi.mocked(resultsApi.getFmeca).mockRejectedValue(refusal(years))
+    renderIt('guided')
+    const more = await screen.findByRole('button', { name: '(1 more) Show all' })
+    expect(screen.queryByText(/In 2026,/)).toBeNull()
+    fireEvent.click(more)
+    expect(screen.getByText(/In 2026, no connection with a rating feeds the critical bus/)).toBeTruthy()
+    cleanup()
+    vi.mocked(resultsApi.getFmeca).mockRejectedValue(refusal(years.map(y => ({ ...y, cause: 'critical_bus' }))))
+    renderIt('guided')
+    expect(await screen.findByText(/one bus marked as the critical load, and this network has none or several\./)).toBeTruthy()
+  })
+
+  it('words two source buses', () => {
+    expect(refusedSentence({ period: 2030, cause: 'source_buses', names: ['mv_a', 'mv_b'] }))
+      .toBe('In 2030, more than one source bus feeds the critical bus: “Mv a”, “Mv b”.')
+  })
+
+  it('says which groups are not counted and which are counted without a member', () => {
+    const partial = [{ group: 'Gensets', out_of_service: ['genset_3'] }]
+    expect(groupLines({ period: 2035, common_cause_not_applied: ['Group 1', 'Group 2'], common_cause_partial: partial })).toEqual([
+      'Not counted in 2035, because fewer than two members are in service: “Group 1”, “Group 2”.',
+      'In 2035, common-cause group “Gensets” is counted without “Genset 3”, which is not in service.',
+    ])
+    expect(groupLines({ common_cause_not_applied: ['Group 1'], common_cause_partial: partial })).toEqual([
+      'Common-cause groups not counted, because fewer than two members are in service: “Group 1”.',
+      'Common-cause group “Gensets” is counted without “Genset 3”, which is not in service.',
+    ])
+    expect(groupLines({})).toEqual([])
+  })
+
+  it.each(['guided', 'expert'] as const)('shows none of it on a project without periods in %s', async (mode) => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    renderIt(mode)
+    expect((await screen.findByTestId('ram-summary-spof')).textContent).toBe('1 single point of failure')
+    for (const id of ['fmeca-period', 'fmeca-periods', 'fmeca-groups-idle']) expect(screen.queryByTestId(id)).toBeNull()
+    if (mode === 'expert') expect(screen.getByRole('button', { name: 'Download FMECA (.xlsx)' })).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/investment period/i)
   })
 })

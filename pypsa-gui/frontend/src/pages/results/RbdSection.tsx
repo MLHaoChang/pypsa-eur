@@ -12,7 +12,8 @@ import { nk } from '../../utils/queryKeys'
 import { ISLAND_SOURCE_WORDS } from '../islandWords'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import type { FmecaPayload } from './FmecaSection'
-import { periodRefusal } from './FmecaPeriods'
+import { NoDiagramState } from './FmecaPeriods'
+import { NOT_ESTABLISHED, num } from './rbdWords'
 import { ccRefusal, ccFixAction } from './CommonCauseSection'
 import { failedReadState } from '../../components/ResultState'
 
@@ -37,7 +38,6 @@ const KIND_WORDS: Record<string, string> = {
 }
 const FIGURE_HEADERS = new Set<string>(['Capacity (MW)', 'Availability (%)', 'Downtime (h per year)', 'Repair time (h)'])
 const FIG = 'pr-3 text-right font-mono tabular-nums'
-const NOT_ESTABLISHED = 'Not established'
 // UX (50): a figure cell's "Not established" reads in the text font, not mono.
 const figClass = (text: string) => (text === NOT_ESTABLISHED ? 'pr-3 text-right' : FIG)
 const FOLD_AFTER = 5
@@ -72,9 +72,6 @@ export function ruleWords(rule: string): string {
   return sentenceStart(rule)
 }
 
-const num = (v: number | null, digits = 2) =>
-  v == null || !Number.isFinite(v) ? NOT_ESTABLISHED : String(Number(v.toPrecision(digits + 2)))
-
 export function summaryWords(d: RbdPayload | undefined): string {
   if (!d) return 'Reliability block diagram'
   const blocks = d.rows.filter(r => r.kind !== 'not credited').length
@@ -99,7 +96,6 @@ export default function RbdSection() {
   const rows = data?.rows ?? []
   const tree = rows.filter(r => r.kind !== 'not credited')
   const nc = data?.not_credited ?? []
-  const refusedPeriod = periodRefusal(error)
   const shownNc = all ? nc : nc.slice(0, FOLD_AFTER)
 
   let body
@@ -107,17 +103,16 @@ export default function RbdSection() {
   else if (groupRefusal) {
     body = <ResultState state="not_applicable" reason={groupRefusal.message} action={ccFixAction(groupRefusal)} />
   } else if (refused) {
-    body = <ResultState state="not_applicable"
-      reason={refusedPeriod
-        ? `Every investment period with critical load needs a diagram: ${refusedPeriod}.`
-        : 'The diagram needs exactly one bus marked as the critical load, and this network has none or several.'} />
+    body = <NoDiagramState error={error}
+      lead="This table needs a reliability diagram in every investment period with critical load."
+      otherwise="The diagram needs exactly one bus marked as the critical load, and this network has none or several." />
   } else if (error) {
     body = <ResultState state={failedReadState(error)} reason="The diagram could not be read. Try again in a moment." />
   } else {
     body = (
       <>
         <p className="mb-1 text-[10.5px] text-muted" data-testid="rbd-follows">
-          {q.data?.period != null && `The diagram is that of investment period ${q.data.period}. `}
+          {q.data?.period != null && `This is the diagram of investment period ${q.data.period}. `}
           Blocks follow the network. Change them in{' '}
           <button type="button" data-testid="rbd-assets-link"
             onClick={() => withReturnFrom(() => openSectionInExpert('assets'), 'FMEA')}

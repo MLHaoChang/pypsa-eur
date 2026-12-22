@@ -11,6 +11,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import { crossOverlap, sameElementOverlaps, type Span } from './maintenanceOverlap'
+import { NoDiagramState } from './FmecaPeriods'
 import { failedReadState } from '../../components/ResultState'
 
 export const MW_NO_DIAGRAM_WORDS =
@@ -132,7 +133,8 @@ export default function MaintenanceSection() {
   let body
   if (q.isLoading) body = <SkeletonLines what="the windows" testId="mw-loading" />
   else if (refusal?.kind === 'mw_no_diagram') {
-    body = <ResultState state="not_applicable" reason={MW_NO_DIAGRAM_WORDS} />
+    body = <NoDiagramState error={q.error} otherwise={MW_NO_DIAGRAM_WORDS}
+      lead="Maintenance windows need the reliability diagram of at least one investment period." />
   } else if (refusal && !MW_REPLACEABLE.has(refusal.kind)) {
     body = <p role="alert" className="text-[10.5px]" data-testid="mw-refused">{refusal.message}</p>
   } else if (refusal) {

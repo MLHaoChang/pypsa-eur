@@ -326,3 +326,14 @@ def test_the_chain_feedback_names_a_unit_assumed_failed_in_any_period(unknown, c
     assert f"firm cover from {cover}" in source
     for name, period in unknown.items():
         assert f"{name} failed in {period} for want of outage data" in source
+
+
+def test_the_chain_feedback_names_library_values_when_the_last_period_has_no_load():
+    from services.study_chain import feedback_template as FT
+
+    t = SimpleNamespace(
+        network=_without_load(staged(), 2035), caps={}, target=0.9, run_id="t"
+    )
+    source = FT.Template.ram(t, {}, {"round": 1})["source"]
+    assert "2035 no critical load in this period" in source
+    assert source.endswith("balance-of-plant and protection library values)")

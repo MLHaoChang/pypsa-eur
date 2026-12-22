@@ -17,7 +17,7 @@ import { RamSummary } from './RamSummary'
 import RbdSection from './RbdSection'
 import MaintenanceSection from './MaintenanceSection'
 import CommonCauseSection, { ccRefusal, ccFixAction } from './CommonCauseSection'
-import { PeriodLine, PeriodTable, periodRefusal, type FmecaPeriod } from './FmecaPeriods'
+import { NoDiagramState, PeriodLine, PeriodTable, type FmecaPeriod } from './FmecaPeriods'
 import { failedReadState } from '../../components/ResultState'
 
 export interface FmecaRow {
@@ -54,6 +54,11 @@ export interface FmecaPayload {
   periods?: FmecaPeriod[]
   /** Saved groups with fewer than two members in service. */
   common_cause_not_applied?: string[]
+  /** Saved groups counted without the members that are not in service. */
+  common_cause_partial?: { group: string; out_of_service: string[] }[]
+  /** Only with investment periods: the groups the shown period counts, and whether any period rests on assumed values. */
+  common_cause_counted?: string[]
+  assumed_values?: boolean
 }
 
 /** The table's headers, in the xlsx's order (UX 40, condition 3). */
@@ -95,11 +100,14 @@ const SWEEP_MISSING: Record<FmecaPayload['sweep_reference'], string> = {
   none: 'No contingency sweep run',
 }
 
-/** Guided (UX 40, condition 2): two sentences per single point of failure. */
-export function spofSentences(rows: FmecaRow[], period?: number): string[] {
+/** Guided (UX 40, condition 2): two sentences per single point of failure. A capped search never claims there are none. */
+export function spofSentences(rows: FmecaRow[], period?: number, capped = false): string[] {
   const spofs = rows.filter(r => r.spof)
   if (spofs.length === 0) {
-    return [`No single element can cut supply to the critical load${period == null ? '' : ` in ${period}`}.`]
+    const where = `cut supply to the critical load${period == null ? '' : ` in ${period}`}`
+    return [capped
+      ? `It is not established whether a single element can ${where}: the search was cut short.`
+      : `No single element can ${where}.`]
   }
   return spofs.map(r => {
     const rec = (r.recommendation ?? '').replace(/\.$/, '')
@@ -183,9 +191,9 @@ function ExpertTable({ data }: { data: FmecaPayload }) {
   )
 }
 
-function GuidedSentences({ rows, period }: { rows: FmecaRow[]; period?: number }) {
+function GuidedSentences({ rows, period, capped }: { rows: FmecaRow[]; period?: number; capped?: boolean }) {
   const [all, setAll] = useState(false)
-  const lines = spofSentences(rows, period)
+  const lines = spofSentences(rows, period, capped)
   const shown = all ? lines : lines.slice(0, FOLD_AFTER)
   return (
     <div data-testid="fmeca-guided">
@@ -208,7 +216,6 @@ export default function FmecaSection() {
   const groupRefusal = ccRefusal(error)
 
   const rows = data?.rows ?? []
-  const refusedPeriod = periodRefusal(error)
   let body
   if (isLoading) {
     body = <SkeletonLines what="the FMECA" testId="fmeca-loading" />
@@ -217,17 +224,16 @@ export default function FmecaSection() {
     body = <ResultState state="not_applicable" reason={groupRefusal.message} action={ccFixAction(groupRefusal)} />
   } else if (error) {
     body = isAxiosError(error) && error.response?.status === 422
-      ? <ResultState state="not_applicable"
-          reason={refusedPeriod
-            ? `The FMECA needs a reliability diagram in every investment period with critical load: ${refusedPeriod}.`
-            : 'The FMECA needs one bus marked as the critical load, and this network has none or several.'} />
+      ? <NoDiagramState error={error}
+          lead="The FMECA needs a reliability diagram in every investment period with critical load."
+          otherwise="The FMECA needs one bus marked as the critical load, and this network has none or several." />
       : <ResultState state={failedReadState(error)} reason="The FMECA could not be read. Try again in a moment." />
   } else {
     // Expert shows everything Guided does (the sentences, each with its recommendation), then the table.
     body = (
       <>
-        <GuidedSentences rows={rows} period={data?.period} />
-        {data?.periods && <PeriodTable periods={data.periods} />}
+        <GuidedSentences rows={rows} period={data?.period} capped={data?.capped} />
+        {data?.periods && <PeriodTable data={data} />}
         {!guided && <div className="mt-2"><ExpertTable data={data as FmecaPayload} /></div>}
       </>
     )
@@ -240,11 +246,11 @@ export default function FmecaSection() {
           {guided ? 'What can cut supply on its own' : 'FMECA'}
         </h3>
         {!guided && (
-          <FmecaDownload rowCount={rows.length} loading={isLoading} />
+          <FmecaDownload rowCount={rows.length} loading={isLoading} period={data?.period} />
         )}
       </div>
       {data && !error && <PeriodLine data={data} />}
-      {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} period={data?.period} />}
+      {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} period={data?.period} capped={data?.capped} />}
       {body}
       {!guided && <RbdSection />}
       {!guided && <CommonCauseSection />}

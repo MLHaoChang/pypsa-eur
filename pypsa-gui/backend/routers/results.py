@@ -1341,6 +1341,19 @@ def _ram_error(exc) -> HTTPException:
     return HTTPException(422, {"error_kind": exc.kind, "message": str(exc)})
 
 
+def _refused_periods(exc) -> dict:
+    """The investment periods an ``rbd.PeriodDiagramError`` refuses, each with
+    its cause as data; nothing for any other refusal."""
+    periods = getattr(exc, "periods", None)
+    return {"periods": periods} if periods else {}
+
+
+def _no_diagram(kind: str, exc: ValueError) -> HTTPException:
+    return HTTPException(
+        422, {"error_kind": kind, "message": str(exc), **_refused_periods(exc)}
+    )
+
+
 def _fmeca_payload() -> dict:
     # AA 39: read through the context's write epoch (409 network_busy during
     # a gated write) and under the mutation lock, like /fmea_modes: a solve
@@ -1370,6 +1383,9 @@ def _fmeca_payload() -> dict:
     try:
         return ctx_read(PyPSAService.get_active_context(), read)
     except FmecaRefusal as exc:
+        if exc.periods:
+            raise HTTPException(422, {"error_kind": "fmeca_period_no_diagram", "message": str(exc),
+                                      "periods": exc.periods}) from exc
         raise HTTPException(422, str(exc)) from exc
     except (CommonCauseError, MaintenanceError) as exc:
         raise _ram_error(exc) from exc
@@ -1409,7 +1425,7 @@ def get_common_cause():
         candidates = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         # As the PUT: the network has no RBD to name members in.
-        raise HTTPException(422, {"error_kind": "cc_no_diagram", "message": str(exc)}) from exc
+        raise _no_diagram("cc_no_diagram", exc) from exc
     known = {c["name"] for c in candidates}
     groups = stored.groups if stored else ()
     return {
@@ -1454,7 +1470,7 @@ def put_common_cause(body: CommonCausePut):
                 except ValueError as exc:
                     # The network has no RBD to name members in. Only this
                     # call's refusal is cc_no_diagram (GK B (98)).
-                    raise RamInputError("cc_no_diagram", str(exc)) from exc
+                    raise RamInputError("cc_no_diagram", str(exc), **_refused_periods(exc)) from exc
                 try:
                     common_cause.check_groups(groups, models)
                 except common_cause.CommonCauseError:
@@ -1517,9 +1533,7 @@ def get_maintenance():
     try:
         candidates = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
-        raise HTTPException(
-            422, {"error_kind": "mw_no_diagram", "message": str(exc)}
-        ) from exc
+        raise _no_diagram("mw_no_diagram", exc) from exc
     known = {c["name"] for c in candidates}
     windows = stored.windows if stored else ()
     return {
@@ -1577,7 +1591,7 @@ def put_maintenance(body: MaintenancePut):
                 try:
                     models = rbd.naming_models(n)
                 except ValueError as exc:
-                    raise RamInputError("mw_no_diagram", str(exc)) from exc
+                    raise RamInputError("mw_no_diagram", str(exc), **_refused_periods(exc)) from exc
                 try:
                     missing_components(windows, common_cause.check_groups(groups, models))
                     for m in models:

@@ -267,14 +267,20 @@ def check_groups(groups, models) -> set:
 
 
 def in_service(groups, b) -> tuple:
-    """``(groups, names)``: ``check_groups``ed ``groups`` with only the
-    members ``b``, one period's diagram, holds, and the names of those with
-    fewer than two there, which are not applied."""
+    """``(groups, names, partial)``: ``check_groups``ed ``groups`` with only
+    the members ``b``, one period's diagram, holds; the names of those with
+    fewer than two there, which are not applied; and for each applied one that
+    lost a member, ``{group, out_of_service}``."""
     here = {c.name for c in rbd.components(diagram_root(b)[0])}
     held = [replace(g, members=tuple(m for m in g.members if m in here)) for g in groups]
     return (
         tuple(g for g in held if len(g.members) >= 2),
         [g.name for g in held if len(g.members) < 2],
+        [
+            {"group": g.name, "out_of_service": sorted(set(g.members) - here)}
+            for g, h in zip(groups, held)
+            if 2 <= len(h.members) < len(g.members)
+        ],
     )
 
 

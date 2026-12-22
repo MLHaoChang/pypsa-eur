@@ -201,7 +201,13 @@ def fmeca_roles(n, model) -> dict:
 
 class FmecaRefusal(ValueError):
     """The network has no RBD to analyse (no critical bus, or not one, in some
-    period with critical load): the route's 422. Any other error is a bug, never a 422."""
+    period with critical load): the route's 422. Any other error is a bug, never a 422.
+    ``periods``: on a staged network, each refused period with its cause as data
+    (``rbd.PeriodDiagramError``)."""
+
+    def __init__(self, message: str, periods=()):
+        super().__init__(message)
+        self.periods = list(periods)
 
 
 # What the About sheet says about the sweep cross-reference.
@@ -253,7 +259,9 @@ def build_fmeca_payload(
     causes (owner decision STAGED-OUTAGE-1; ``availability_basis`` says so),
     ``period`` names it, and ``periods`` lists every one with its own single
     points of failure, ``truncated`` and ``capped``. A flat network has none
-    of the three keys.
+    of these keys. ``common_cause_counted`` names the groups its figures
+    count, and ``assumed_values`` says whether any period's rest on assumed
+    outage or library values.
 
     A finished (or aborted) contingency sweep's measured class-B criticality
     is attached to the row of the branch it outaged, on its own basis, as a
@@ -266,8 +274,9 @@ def build_fmeca_payload(
     ``common_cause.CommonCauseError`` with its kind (the route's 422), never
     dropped in silence. In a period, a group holds its members in service;
     one with fewer than two is not applied and is named in
-    ``common_cause_not_applied``. An inactive unit on a flat network counts
-    the same way.
+    ``common_cause_not_applied``, and one that lost a member but still counts
+    is in ``common_cause_partial`` with the members left out. An inactive unit
+    on a flat network counts the same way.
 
     ``windows`` are the project's maintenance windows (``ram_inputs.
     load_windows``, DC chain 72 PR 2a). With any, the payload carries a
@@ -291,7 +300,7 @@ def build_fmeca_payload(
     try:
         models = rbd.period_rbds(n)
     except ValueError as exc:
-        raise FmecaRefusal(str(exc)) from exc
+        raise FmecaRefusal(str(exc), getattr(exc, "periods", ())) from exc
     if groups or windows:
         # Validated once, on the models (not their roots), so a not-credited
         # member is refused by name before any row is built (GK A (54) 2).
@@ -347,6 +356,10 @@ def build_fmeca_payload(
         **_not_applied(view),
         **({"maintenance": calendar} if calendar is not None else {}),
         **({"period": period, "availability_basis": PERIOD_BASIS_TEXT,
+            "common_cause_counted": view["counted"],
+            "assumed_values": any(
+                m.assumptions.get("assumed_failed") or m.assumptions.get("balance_of_plant")
+                for m in models.values() if m is not None),
             "periods": [_period_row(p, v) for p, v in views.items()]}
            if staged else {}),
     }
@@ -367,7 +380,7 @@ def _period_view(n, model, voll, groups, windows) -> dict:
     from services.adequacy.ram_inputs import windows_in_service
 
     peak = float(model.assumptions["critical_peak_mw"])
-    groups, idle_groups = common_cause.in_service(groups, model)
+    groups, idle_groups, partial = common_cause.in_service(groups, model)
     calendar = None
     if windows:
         held, idle = windows_in_service(windows, model)
@@ -381,13 +394,20 @@ def _period_view(n, model, voll, groups, windows) -> dict:
             model, critical_peak_mw=peak, voll_eur_per_mwh=voll,
             roles=fmeca_roles(n, model), groups=groups,
         ),
+        "counted": [g.name for g in groups],
         "not_applied": idle_groups,
+        "partial": partial,
         "maintenance": calendar,
     }
 
 
 def _not_applied(view: dict) -> dict:
-    return {"common_cause_not_applied": view["not_applied"]} if view["not_applied"] else {}
+    """The groups a view does not apply, or applies without every member; no
+    key when there is none."""
+    return {
+        **({"common_cause_not_applied": view["not_applied"]} if view["not_applied"] else {}),
+        **({"common_cause_partial": view["partial"]} if view["partial"] else {}),
+    }
 
 
 def _period_row(period, view: dict | None) -> dict:
@@ -453,9 +473,13 @@ def period_words(payload: dict) -> str | None:
     """Which investment period a staged payload's rows are; None on a flat one."""
     if "period" not in payload:
         return None
+    rows = f"The rows are those of investment period {payload['period']}, the "
+    if sum(r["availability"] is not None for r in payload["periods"]) == 1:
+        return rows + "only one with critical load."
+    if not payload["common_cause_counted"]:
+        return rows + "one with the lowest availability."
     return (
-        f"The rows are those of investment period {payload['period']}, the one with the "
-        "lowest availability when the saved common-cause groups are counted."
+        rows + "one with the lowest availability when the saved common-cause groups are counted."
     )
 
 
@@ -495,6 +519,8 @@ def not_applied_lines(view: dict) -> list[str]:
     if groups := view.get("common_cause_not_applied"):
         out.append("Common-cause groups not applied, with fewer than two members in service: "
                    + ", ".join(groups) + ".")
+    out += [f"Common-cause group {g['group']} counts only its members in service. Not in service: "
+            + ", ".join(g["out_of_service"]) + "." for g in view.get("common_cause_partial") or ()]
     if idle := (view.get("maintenance") or {}).get("not_applied"):
         out.append("Maintenance windows not applied, on elements not in service: "
                    + ", ".join(idle) + ".")

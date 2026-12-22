@@ -504,9 +504,10 @@ def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
         logger.warning("reports: reliability model not read: %s", exc.detail)
         if d.get("error_kind") == "network_busy":
             return busy
-        if exc.status_code == 422 and isinstance(exc.detail, str):
-            # The route's refusal for a network with no reliability diagram.
-            return {"ram": {"state": "refused", "message": exc.detail}}
+        if exc.status_code == 422 and (isinstance(exc.detail, str)
+                                       or d.get("error_kind") == "fmeca_period_no_diagram"):
+            # The route's refusal for a network, or an investment period, with no reliability diagram.
+            return {"ram": {"state": "refused", "message": str(d.get("message") or exc.detail)}}
         if d:
             return {"ram": {"state": "unreadable", "message": str(d.get("message") or "")}}
         return {"ram": {"state": "unknown", "message": ""}}
