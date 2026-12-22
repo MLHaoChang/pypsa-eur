@@ -186,7 +186,7 @@ from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import refuse_built, refuse_switches
+from gridspine.schema.switches import refuse_beside_island, refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
@@ -347,8 +347,8 @@ def draft_from_project(network_path, island=None, f_hz=None, layout=None) -> Cam
 
 
 def check_campus(spec: dict) -> None:
-    """Refuse a campus description that does not build (ContractError)."""
-    build_campus(spec)
+    """Refuse a campus description that does not build, or that no run can study (ContractError)."""
+    refuse_beside_island(build_campus(spec, _reader(check_campus)))
 
 
 def grid_code_profiles(extra_dirs=()) -> dict:
@@ -362,7 +362,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     the run (see the module docstring). Returns a summary: ``periods``,
     ``units``, ``hours_per_period``."""
     network_path = Path(network_path)
-    build_campus(campus)                                   # refuse before writing
+    refuse_beside_island(build_campus(campus, _reader(prepare_campus)))  # refuse before writing
     n = load_solved_network(network_path)
     hourly, pcc = campus_hourly(n, campus)
     periods = sorted(int(p) for p in pcc["period"].unique())
@@ -980,7 +980,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     campus = load_run_campus(run_dir, rate_campus)
     net = campus.net
     f_hz = int(round(float(net.f_hz)))
-    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
+    short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})  # a name may be digits only
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith: dict[str, float] = {}   # per bus, the largest Ith over the clearing time; a bus with none is absent

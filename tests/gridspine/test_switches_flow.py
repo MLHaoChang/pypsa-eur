@@ -962,5 +962,5 @@ def test_what_stands_on_a_dead_bus_gives_the_connection_point_nothing():
 
 def test_the_plant_controller_refuses_a_campus_with_switches():
     campus = _campus(mill())
-    with pytest.raises(ContractError, match="switches are not supported yet"):
+    with pytest.raises(ContractError, match="does not support switches yet"):
         F.solve_cases(campus, hour(campus), control=object())

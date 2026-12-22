@@ -321,8 +321,6 @@ def test_every_other_way_in_still_refuses_switches(tmp_path, monkeypatch):
     for closed in CLOSED:
         with pytest.raises(ContractError, match="switches"):
             closed(run)
-    with pytest.raises(ContractError, match="switches"):
-        cs.check_campus(spec)
 
 
 def test_a_study_opens_a_run_with_switches_only_under_its_own_name():
@@ -339,7 +337,9 @@ def test_a_study_opens_a_run_with_switches_only_under_its_own_name():
     assert named == {(n, n) for n in ("rank_campus", "size_campus", "rate_campus")}
     mine = f"{cs.__name__}."
     assert {r.removeprefix(mine) for r in SWITCH_READERS if r.startswith(mine)} == {
-        n for n, _ in named
+        *(n for n, _ in named),
+        "check_campus",  # these two build the file itself, under their own name
+        "prepare_campus",
     }
 
 

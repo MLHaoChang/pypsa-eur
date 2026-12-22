@@ -124,7 +124,7 @@ def test_a_bus_without_supply_has_no_figure_even_with_a_machine_on_it():
 
 
 def test_the_island_calculation_still_refuses_switches():
-    with pytest.raises(ContractError, match="switches are not supported yet"):
+    with pytest.raises(ContractError, match="does not support switches yet"):
         campus_fault_levels(_campus(boards()), set(), island=True)
 
 

@@ -45,7 +45,7 @@ import pandapower.shortcircuit as sc
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import allowed_positions, contacts, refuse_built
+from gridspine.schema.switches import positions_with_one_out, contacts, refuse_built
 from gridspine.static.island_sc import machine_net
 from gridspine.static.series_caps import PROTECTION, series_caps
 from gridspine.static.switches import dead_buses, joined, with_position
@@ -155,22 +155,14 @@ def fault_positions(campus) -> tuple:
     interlocks forbid otherwise: any other one has one source more without it.
     ``total`` is None when there are too many to list.
     """
-    others = sorted({m for k in campus.interlocks.values() for m in k["members"]} - set(campus.switches))
-
-    def ways(most):
-        found = [(p, None) for p, _ in allowed_positions(campus, max_operations=most)]
-        intact = [p for p, _ in found]
-        for x in others:
-            found += [(p, x) for p, _ in allowed_positions(campus, out=[x], max_operations=most) if p not in intact]
-        return found
-
     try:
-        full = ways(None)
-    except ContractError:                              # more than allowed_positions lists
-        full = None
-    if full is not None and len(full) <= MAX_FAULT_POSITIONS:
-        return full, len(full)
-    return ways(1)[:MAX_FAULT_POSITIONS], None if full is None else len(full)
+        full, total = positions_with_one_out(campus, MAX_FAULT_POSITIONS)
+    except ContractError:                              # more combinations than are tried
+        full, total = [], None
+    if full:
+        return full, total
+    some, _ = positions_with_one_out(campus, math.inf, max_operations=1)
+    return some[:MAX_FAULT_POSITIONS], total
 
 
 def _elements(net) -> list:

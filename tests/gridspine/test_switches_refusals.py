@@ -27,7 +27,13 @@ ROOT = Path(__file__).resolve().parents[2] / "gridspine"
 
 #: They read the switches, or hand the campus only to functions that do.
 KNOWS = {
-    "schema/switches.py": {"refuse_built", "interlocks_hold", "allowed_positions"},
+    "schema/switches.py": {
+        "refuse_beside_island",
+        "refuse_built",
+        "interlocks_hold",
+        "allowed_positions",
+        "positions_with_one_out",
+    },
     "static/switches.py": {
         "at_connection_point",
         "rated_currents",
@@ -378,10 +384,10 @@ def test_who_is_named_as_refusing_does():
 
 
 @pytest.mark.parametrize("named", S.BLOCKS)
-def test_a_built_campus_is_refused_by_name_in_the_words_of_the_file(named):
+def test_a_built_campus_is_refused_in_the_words_of_the_file(named):
     campus = _campus(one_bar(two_bars()))
     setattr(campus, named, {"X": {}})  # interlocks without switches too
-    with pytest.raises(ContractError, match=f"{named} are not supported") as built:
+    with pytest.raises(ContractError, match=S.NOT_CALCULATED) as built:
         ppc_units(campus.net, campus)
     with pytest.raises(ContractError) as file:
         S.refuse_switches({"campus": {named: {"X": {}}}}, "some.reader")
