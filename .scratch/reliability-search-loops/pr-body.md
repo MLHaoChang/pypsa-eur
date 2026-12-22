@@ -16,8 +16,9 @@ The two reliability loops look for the loosest energy cap, or the lowest reserve
 - The user's own cap or margin is the start and is never loosened. If it passes, the search stops there.
 - When the plan without a cap or margin meets the goal, the loop says that none is needed and writes nothing.
 - "Unreachable" needs a proof from solved plans: the strictest value misses (`tightest_missed`), nothing is left between a miss and an infeasible value (`bracket_closed`), or no plan is feasible at all (`none_feasible`). If the sampled range of the last miss still reaches the goal, the loop reads "Not decided".
+- A slack plan holds down to its tightest cap, per period and zone; no value in that range is solved again.
 - `infeasible_or_unbounded` proves nothing. The value is solved once more without presolve, as its own row, inside the solve budget and with the same time limit.
-- New record fields: `search_version` (2), `start`, `standard_needed`, `proof`, `bracket`, and `presolve_off` on a row.
+- New record fields: `search_version` (2), `start`, `own_margin`, `standard_needed`, `proof`, `bracket`, and `presolve_off` on a row.
 
 **Readers of the loop status**
 
@@ -34,7 +35,13 @@ The gate's stored copies hold no rows, so it cannot tell whether an old `unreach
 **Pictures** (`.scratch/reliability-search-loops/shots/`) show stored answers of real loops. Filled in by hand: the unclear first answer in `cap-again-*`; its second solve is real.
 
 **Changed tests**
-EXPECTATIONS
+- `test_adequacy_coupling.py`: the first infeasible solve bounds the search; a miss under 1 MWh is tightened; the search goes on after a repeated plan; three clamp tests became `tightest` tests in the new `test_adequacy_search.py`; the result has the keys `start`, `proof`, `bracket`.
+- `test_adequacy_coupling_endpoint.py`: six fakes that passed at every cap now miss at a looser one, with assertions unchanged except solve counts; the three-mechanisms test uses plans that miss; the end-to-end test allows no cap when none is needed; the plateau test samples 400 draws.
+- `test_adequacy_margin_loop.py`: the ceiling is a solved value, not a refused row. Six fakes that passed at every margin now miss at the start. The two clamp tests became `test_the_ceiling_as_the_answer_is_the_margin_that_was_solved`. The live test samples 400 draws, was 32.
+- `test_time_limited_solves.py`: controller tests give the outcome by the value asked for. "Never unreachable after a failed solve" became two tests: a failed value outside the proof takes nothing from it.
+- `test_studies_off_shared_lock.py`: the cap loop runs on a network that needs a cap; the figures of the old network are updated with a comment.
+- `test_run_profile_microgrid.py`: the hand-off run's loop takes 2 solves, was 1 (the stated cap, then no cap), and finds that no cap is needed.
+- `MarginLoopPanel.test.tsx`: the number of solves counts the start.
 
 **Overlap.** #3060 changes the same loop files. Whoever merges second runs the loop tests of both on the trial merge. Stacked on the time-limit PR.
 

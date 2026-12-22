@@ -2155,7 +2155,7 @@ def post_margin_loop(body: MarginLoopRequest | None = None):
     all, and the lever that buys firm capacity the LP sees no deterministic
     reason to build is the margin.
 
-    ASYNCHRONOUS BY CONSTRUCTION: one starting solve plus up to ``max_solves``
+    ASYNCHRONOUS BY CONSTRUCTION: one probing solve plus up to ``max_solves``
     full capacity expansions with an MC evaluation each, plus the closing
     restore.
 
