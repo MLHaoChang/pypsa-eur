@@ -54,7 +54,7 @@ export interface ChapterInputs {
   /** `notHub`: the campus route answered that this project has no campus (409). */
   grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null }
   reliability: { /** The period of a staged plan the hours are for, and all of them (E4-11). */
-                 period?: string | null; stages?: EhStage[] | null
+                 period?: string | null; stages?: EhStage[] | null; worstStage?: EhStage | null
                  hasResults: boolean; running: boolean; lole: number | null; target: number | null
                  verdict: 'pass' | 'fail' | 'inconclusive' | null
                  /** The project has its own solve; `false` marks the figure as the study's alone (G5). */
