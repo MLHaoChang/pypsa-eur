@@ -10,6 +10,8 @@ section 7 adds:
 - CDV-02b ct/kWh into a per_kwh item is the other declared scale, ×1/100 (owner
   SCU05-CTKWH-1), recorded in the lineage; `ct` is a euro cent only; an unknown sub-unit
   still refuses by name;
+- CDV-02c a quote stating ct/kWh is never written in a unit it does not state; the note
+  names the cited unit; the ÷100 is exact;
 - CDV-03 no other unit converts: /kWh or /kW/yr into a per_kw_month item refuses;
 - CDV-04 money is stated, never assumed: no currency is `money_basis_missing`; a project
   with no finance currency is disclosed on the card;
@@ -194,6 +196,34 @@ def test_cdv02b_ct_is_a_euro_cent_and_an_unknown_sub_unit_refuses_by_name(site):
     # The finder offers the cent line under the unit the plan accepts.
     found = DC.preview({"upload_id": uid, "find": True})["candidates"]["tariff:energy"]["candidates"]
     assert [(c["quote"], c["unit"]) for c in found] == [("Arbeitspreis Spitze 7.25 ct/kWh", "ct/kWh")]
+
+
+def test_cdv02c_a_quote_in_ct_per_kwh_is_never_written_as_another_unit(site):
+    # GK B (113) at #3045: the unit the quote states wins over a cited one it does not state.
+    sheet = [["Arbeitspreis Spitze 7.25 ct/kWh", "Arbeitspreis 7.25 ct/kWh (72.50 EUR/MWh)",
+              "Arbeitspreis Nacht 8.21 ct per kWh", "Arbeitspreis Tag 0.07 ct/kWh", "Arbeitspreis 9.5"]]
+    uid = _pdf(sheet)
+    for unit in ("EUR/kWh", "/kWh", "EUR/MWh"):
+        out, _ = _preview(uid, [{**CT_PEAK, "unit": unit}], currency="EUR")
+        assert out["cells"] == [], unit
+        (gap,) = out["unmapped"]
+        assert gap["kind"] == "unit_mismatch" and "ct/kWh" in gap["message"], unit
+    # A quote stating both applies in the cited unit that belongs to its number.
+    both = {**CT_PEAK, "quote": "Arbeitspreis 7.25 ct/kWh (72.50 EUR/MWh)"}
+    for unit, text in (("EUR/MWh", "72.50"), ("ct/kWh", "7.25")):
+        out, _ = _preview(uid, [{**both, "unit": unit, "value_text": text}], currency="EUR")
+        assert out["unmapped"] == [] and out["cells"][0]["value"] == 0.0725, unit
+    # "ct per kWh" states ct/kWh: no note says it does not.
+    out, _ = _preview(uid, [{**CT_PEAK, "quote": "Arbeitspreis Nacht 8.21 ct per kWh"}], currency="EUR")
+    assert out["cells"][0]["value"] == 0.0821
+    assert not any("does not state" in n for n in out["cells"][0]["notes"])
+    # A quote with no unit: the note names the unit cited.
+    out, _ = _preview(uid, [{**CT_PEAK, "quote": "Arbeitspreis 9.5"}], currency="EUR")
+    assert out["cells"][0]["value"] == 0.095
+    assert "The quote does not state ct/kWh; it was named for it." in out["cells"][0]["notes"]
+    # The ÷100 is exact (0.07 / 100 is not 0.0007 in float).
+    out, _ = _preview(uid, [{**CT_PEAK, "quote": "Arbeitspreis Tag 0.07 ct/kWh"}], currency="EUR")
+    assert out["cells"][0]["value"] == 0.0007
 
 
 def test_cdv03_no_other_unit_converts(site):

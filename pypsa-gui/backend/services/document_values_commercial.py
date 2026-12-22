@@ -321,6 +321,13 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
                                  + "".join(f" or {_label(u)}" for u, k in slot["units"].items() if k != 1)
                                  + "; nothing else is converted.", c, accepted_units=[slot["unit_label"]]))
             continue
+        stated_units = _quote_units(quote)
+        minor_units = [u for u in slot["units"] if u != per and u.split("/")[0] in _MINOR and _states(stated_units, u)]
+        if minor_units and not _states(stated_units, per):
+            unmapped.append(_gap("unit_mismatch", f"The quote states {_label(minor_units[0])}, not "
+                                 f"{_label(per)}; cite it as {_label(minor_units[0])}.", c,
+                                 accepted_units=[_label(minor_units[0])]))
+            continue
         scale = slot["units"][per]
         money = None
         if slot["money"]:
@@ -387,8 +394,8 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
             unmapped.append(_gap("invalid_edit_value", f"{slot['label']}: {reason}", c))
             continue
         notes = []
-        if per not in D.normal(quote).lower().replace(" ", ""):
-            notes.append(f"The quote does not state {slot['unit_label'].lstrip('/')}; it was named for it.")
+        if not _states(stated_units, per):
+            notes.append(f"The quote does not state {_label(per).lstrip('/')}; it was named for it.")
         if scale != 1:
             notes.append(f"Read as {number['text']} {_label(per)} and written as {value} {slot['unit_label']} (÷{scale}).")
         if money and not project_currency:
@@ -873,6 +880,18 @@ def _label(per: str) -> str:
     """A tariff unit key as written: "mwh" → "/MWh"; one in a minor currency unit names it,
     "ct/kwh" → "ct/kWh"."""
     return _cased(per if per.split("/")[0] in _MINOR else f"/{per}")
+
+
+def _quote_units(quote: str) -> str:
+    """A quote as its units are compared: lower case, " per " read as "/", no spaces."""
+    return D.normal(quote).lower().replace(" per ", "/").replace(" ", "")
+
+
+def _states(quote_units: str, per: str) -> bool:
+    """Whether a quote (`_quote_units`) states a unit: "kwh" inside "ct/kwh" is not /kWh."""
+    if per.split("/")[0] not in _MINOR:
+        quote_units = re.sub(rf"(?<![a-z])(?:{'|'.join(map(re.escape, _MINOR))})/[a-z/]+", " ", quote_units)
+    return per in quote_units
 
 
 def wanted(commercial: dict | None) -> dict[str, dict]:
