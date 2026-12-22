@@ -336,6 +336,8 @@ def _old_pick(row, *, same_network=True, **link):
         {"overnight_cost": 1e6, "discount_rate": 0.07, "lifetime": 40.0},
         {"fom_cost": 5.0},
         {"p_nom_extendable": False, "p_nom": 110.0},
+        # Below the need: the old loop resized a transformer the user fixed.
+        {"p_nom_extendable": False, "p_nom": 90.0},
         {"p_nom_set": 110.0},
         {"p_nom_max": 110.0},
         {"p_nom": 130.0, "p_nom_max": 200.0},
