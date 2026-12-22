@@ -978,6 +978,18 @@ def test_a_fault_base_kv_is_the_raws_baskv():
         check_targets(fault(33.0 * (1 + 1.2e-9)), IDS)
 
 
+def test_the_shortest_fault_accepted_is_one_millisecond():
+    c = case("bus_fault", params={"duration_s": 0.001, "base_kv": 33.0})
+    assert c.params["duration_s"] == 0.001
+
+
+def test_a_load_change_may_undershoot_by_the_raws_rounding():
+    none = _ids(load_mw={(201, "1"): 0.0})  # PL has three decimals: 5e-4 MW is its half
+    check_targets(case("load_step", params={"step_mw": -5e-4}), none)
+    with pytest.raises(ContractError, match="below 0 MW"):
+        check_targets(case("load_step", params={"step_mw": -5.1e-4}), none)
+
+
 def test_a_load_change_never_takes_the_load_below_zero():
     check_targets(case("load_step", params={"step_mw": -10.0}), IDS)  # to exactly 0 MW
     with pytest.raises(

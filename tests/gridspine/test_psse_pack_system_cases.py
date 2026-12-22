@@ -14,8 +14,10 @@ import copy
 import dataclasses
 import hashlib
 import json
+from types import SimpleNamespace
 
 import pandapower as pp
+import pandas as pd
 import pytest
 
 from gridspine.handoff import campus_bundle as CB
@@ -254,6 +256,30 @@ def test_raw_ids_name_the_fixtures_elements_by_hand():
     assert dead.bus_kv[4] == 11.547  # BASKV as the RAW writes it, four decimals
 
 
+def test_a_load_off_on_a_live_bus_is_off_and_no_case_may_step_it(tmp_path, direct):
+    r = rows()
+    r.loc[r["unit_id"] == "DC_LOAD", "status"] = 0
+    camp = campus_at(r)
+    ids = dispatch_ids(camp, "peak")
+    assert ids.off == {("load", LOAD)}
+    why = r"sys_load_step: target: load \(3, '1'\) is out of service"
+    _refused(
+        tmp_path, direct, why, cases=[sys_case("load_step")], points={"peak": camp}
+    )
+
+
+def test_the_one_branch_of_a_two_bus_network_is_in_service():
+    net = pp.create_empty_network(f_hz=50.0)
+    a, b = (pp.create_bus(net, 110.0, name=n) for n in "AB")
+    pp.create_ext_grid(net, a, name="GRID")
+    pp.create_line_from_parameters(
+        net, a, b, 1.0, 0.1, 0.4, 0.0, max_i_ka=1.0, name="L"
+    )
+    camp = SimpleNamespace(net=net, units=pd.DataFrame({"kind": []}))
+    ids = dispatch_ids(camp, "x")
+    assert ids.branches == {(1, 2, "1")} and ids.off == set()
+
+
 def test_a_bypass_breaker_follows_its_switch():
     closed, opened = (dispatch_ids(_cap_campus(c), "x") for c in (True, False))
     (bypass,) = opened.off - closed.off
@@ -481,6 +507,14 @@ def test_a_switch_the_raw_does_not_hold_refuses_the_dispatch_point(
         tmp_path, direct, f"dispatch point peak: {why}", points={"peak": camp}
     )
     assert not out.exists()
+
+
+def test_an_open_switch_of_a_kind_the_raw_has_no_branch_for_is_refused():
+    camp = campus_at()
+    pp.create_switch(camp.net, 1, 0, et="l", closed=False)
+    camp.net.switch.loc[0, "et"] = "t3"
+    with pytest.raises(ContractError, match=r"switch 0 opens element \(t3\) 0"):
+        dispatch_ids(camp, "x")
 
 
 def test_a_switch_the_raw_agrees_with_is_accepted():
@@ -807,10 +841,55 @@ def test_a_fault_closes_the_bypass_of_a_shorted_series_capacitor(tmp_path, monke
     assert ev[0][2:] == ev[3][2:] == (2, 4, "2")
     assert "(2, 4, '2') are closed" in m["system_cases"]["sys_bus_fault"]["notes"][0]
     assert "BYPASS" not in (pack / "run_sys_load_step.py").read_text()
+    assert m["system_cases"]["sys_load_step"]["notes"] == []
     # protection none: the fault levels keep the capacitor in, so the script does too
     pack, m = _bundle_cases(tmp_path / "none", cap_spec(protection="none"), [fault])
     assert "BYPASS" not in (pack / "run_sys_bus_fault.py").read_text()
     assert m["system_cases"]["sys_bus_fault"]["notes"] == []
+
+
+def test_a_dispatch_points_unequal_plant_dispatch_is_listed_on_that_point(tmp_path):
+    from tests.gridspine import test_psse_pack_detailed_plant as DP
+
+    b = CB.export_campus_bundle(
+        tmp_path,
+        build_campus(DP._spec()),
+        DP._rows(),
+        "h18",
+        plant=DP.DETAILED,
+        system_cases=[
+            sys_case("load_step"),
+            sys_case("islanding", point="cloudy"),
+        ],
+        dispatch_rows={"peak": DP._rows(), "cloudy": DP._rows((10.0, 20.0, 40.0))},
+    )
+    pack = b.path / PP.SUBDIR
+    m = json.loads((pack / "manifest.json").read_text())
+    assert (
+        "plant_assumed" not in m and "plant_assumed" not in m["dispatch_points"]["peak"]
+    )
+    (note,) = m["dispatch_points"]["cloudy"]["plant_assumed"]
+    assert "plant 'PV'" in note and "unequal pu P" in note
+    assert f"- {note}" in (pack / "README.md").read_text()
+
+
+def test_a_dispatch_raw_states_the_networks_own_frequency(tmp_path, direct):
+    hc, case, lines, grid = direct
+    hc = dataclasses.replace(hc, net=copy.deepcopy(hc.net))
+    point = campus_at()
+    hc.net.f_hz = point.net.f_hz = 60.0
+    PP.write_psse_pack(
+        tmp_path / "p",
+        hc,
+        case,
+        lines,
+        grid,
+        system_cases=[sys_case()],
+        dispatch_points={"peak": point},
+    )
+    for raw in ("dp_peak.raw", f"{case}.raw"):  # IC, SBASE, REV, XFRRAT, NXFRAT, BASFRQ
+        head = (tmp_path / "p" / raw).read_text().splitlines()[0]
+        assert float(head.split("/")[0].split(",")[5]) == 60.0
 
 
 def test_opening_one_of_two_parallel_paths_is_said_to_form_no_island(tmp_path, direct):
