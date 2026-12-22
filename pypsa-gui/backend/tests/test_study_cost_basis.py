@@ -571,6 +571,14 @@ def test_levers_and_redundancy_say_why_their_options_have_no_cost():
     }
     status, note = L.levers_section_status({"options": [row, dict(row)]})
     assert status == "not_established" and MYOPIC_WORDS in note
+    # One option has a cost: the reason is not the whole table's.
+    _, note = L.levers_section_status(
+        {"options": [row, {**row, "cost_at_target_eur": 1.0}]}
+    )
+    assert "did not differentiate" in note
+    bare = {**row, "cost_reason": None}
+    _, note = L.levers_section_status({"options": [bare, dict(bare)]})
+    assert "did not differentiate" in note
     with pytest.raises(RD.RedundancyScenarioError, match=MYOPIC_WORDS):
         RD.select_redundancy_option({"options": [row]})
     with pytest.raises(RD.RedundancyScenarioError, match="no feasible"):
@@ -599,3 +607,58 @@ def test_a_report_saved_before_keeps_only_a_cost_per_mwh_that_was_right(
     assert got.get("lcoe_status") == status
     assert got["lcoe_eur_per_mwh"] == (500.6 if status in (None, "ok") else None)
     assert bool(got.get("lcoe_note")) is (status in ("skipped", "not_established"))
+
+
+def test_a_missing_cost_is_one_finding_and_hides_no_other_section():
+    def findings(note):
+        return {
+            f["id"]: f
+            for f in review_report(
+                {
+                    "completeness": {
+                        "cost": "not_established",
+                        "tea": "not_established",
+                        "levers": "not_established",
+                    },
+                    "sections": {
+                        "cost": {
+                            "status": "not_established",
+                            "note": note,
+                            "payload": {"reason": SB.MYOPIC},
+                        },
+                        "tea": {
+                            "status": "not_established",
+                            "note": "x",
+                            "payload": {},
+                        },
+                        "levers": {
+                            "status": "not_established",
+                            "note": "x",
+                            "payload": {},
+                        },
+                    },
+                }
+            )["findings"]
+        }
+
+    got = findings(None)
+    assert got["cost_not_established"]["title"] == "Total system cost not established"
+    others = [i for i in got if "levers" in i]
+    assert others and not [i for i in got if "tea" in i]
+    assert findings("Why.")["cost_not_established"]["title"] == "Why"
+
+
+def test_a_tenth_of_a_percent_is_shown_as_such():
+    (f,) = _review(
+        [
+            {
+                "product": "H2",
+                "loads": ["offtake"],
+                "unmet": 1e3,
+                "demand": 1e6,
+                "share": 0.001,
+                "unit": "MWh",
+            }
+        ]
+    )
+    assert "(0.1 % of demand)" in f["title"]
