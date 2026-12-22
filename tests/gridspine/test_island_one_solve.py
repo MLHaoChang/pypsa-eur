@@ -209,6 +209,27 @@ def test_the_whole_current_named_beside_a_blind_transformer_relay_is_at_the_rela
     assert r.verdict == BLIND and f"drives only {whole:.3f} kA into the fault (at the relay's 20 kV)" in r.detail
 
 
+@pytest.mark.parametrize("hv_kv,lv_kv", [(20.0, 6.3), (22.0, 6.3), (20.0, 6.0)])
+@pytest.mark.parametrize("branch", ["T", "UP"])
+def test_an_off_nominal_transformer_makes_no_bypass_of_its_own(hv_kv, lv_kv, branch):
+    """Everything passes the relay, on the transformer or on the cable before it; the whole current is moved to the
+    relay's voltage with the transformer's own ratio."""
+    spec = with_a_transformer(hv_kv)
+    del spec["units"]["BM"], spec["relays"][1]
+    spec["buses"]["A0"] = {"vn_kv": 20.0}
+    spec["cables"]["UP"] = cable("A0", "A", 1.0)
+    for u in spec["units"].values():
+        u["bus"] = "A0"
+    spec["transformers"]["T"]["vn_lv_kv"] = t(lv_kv)
+    spec["relays"][0]["branch"] = branch
+    seen = the_relay(build_campus({"campus": copy.deepcopy(spec)}))
+    assert seen.bypass_ka == pytest.approx(0.0, abs=1e-9)
+    assert seen.relay_ka == pytest.approx(seen.fault_total_ka * lv_kv / hv_kv, rel=1e-9)
+    spec["relays"][0]["i_pickup_ka"] = t(1.05 * seen.relay_ka / 1.5, "datasheet")
+    blind = the_relay(build_campus({"campus": spec}))
+    assert blind.verdict == BLIND and f"drives only {seen.relay_ka:.3f} kA" in blind.detail
+
+
 # ── converters, the sensitivity and the largest source out ──────────────────
 
 def test_converters_alone_all_reach_the_fault():

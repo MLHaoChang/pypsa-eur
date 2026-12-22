@@ -184,7 +184,7 @@ class RelayFault:
     """A 3-phase fault as the relay on one branch sees it (``relay_fault``)."""
     relay_ka: float              # at the branch's from / HV side; negative: away from the fault
     total_ka: float              # the fault current, at the fault bus's voltage
-    total_at_relay_ka: float     # the same current at the relay's voltage
+    total_at_relay_ka: float     # the same current brought to the relay's voltage by the transformers' ratios
     bypass_ka: float             # the part of it that does not pass the relay, at the fault bus's voltage
     vn_relay_kv: float           # the nominal voltage at the relay
     in_loop: bool                # the branch is in a loop, so no side of it is the fault's: direction not judged
@@ -704,18 +704,22 @@ def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
     i_side = _component(sn, br.i, without=br)
     in_loop = br.j in i_side
     if f_all in i_side and not in_loop:                                    # the fault is on the relay's own side
-        seen, leaves = -into_i, -into_i
+        seen, leaves, end, ratio = -into_i, -into_i, br.i, 1.0
     else:
-        seen, leaves = into_i, out_of_j
+        seen, leaves, end, ratio = into_i, out_of_j, br.j, br.t
     toward = (seen * total.conjugate()).real
     if in_loop and toward < 0:
         seen, leaves, toward = -seen, -leaves, -toward
+    # what 1 pu leaving the relay's branch is at the fault: 1, but for transformers off their nominal ratio
+    one = np.zeros(n, dtype=complex)
+    one[pos[end]] = 1.0
+    at_fault = solve(y_no_machines, 0.0, one)[1]
     if abs(seen) <= 1e-9 * whole:                                          # rounding, not a current with a direction
         relay = 0.0
     else:
         relay = float(math.copysign(abs(seen), toward)) * ibase_r
-    return RelayFault(relay, whole * ibase_f, whole * ibase_r, float(abs(total - leaves)) * ibase_f, vn_r,
-                      in_loop)
+    return RelayFault(relay, whole * ibase_f, float(abs(total / at_fault)) / ratio * ibase_r,
+                      float(abs(total - leaves * at_fault)) * ibase_f, vn_r, in_loop)
 
 
 # ── the studies ─────────────────────────────────────────────────────────────
