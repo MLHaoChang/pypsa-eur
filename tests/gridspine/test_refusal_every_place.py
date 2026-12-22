@@ -19,7 +19,11 @@ from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import validate_canonical
 from gridspine.templates import campus_assets
 from gridspine.templates.campus_assets import DEFAULT_PATH, KINDS, load_asset_library
-from gridspine.templates.grid_codes import load_grid_code, validate_profile
+from gridspine.templates.grid_codes import (
+    PROCESSES,
+    load_grid_code,
+    validate_profile,
+)
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_campus_island import island_campus
 
@@ -375,6 +379,196 @@ def test_each_check_of_a_campus_names_the_place_and_the_value(path, value, text)
     with pytest.raises(ContractError) as exc:
         build_campus(s)
     assert text in str(exc.value)
+
+
+def limit(**k):
+    return {"clause": "demo", "source": "assumed", **k}
+
+
+def requirement(**k):
+    row = dict(id="a", requirement="r", value="1", clause="c", source="code")
+    return {**row, "applies_to": "facility", **k}
+
+
+BIG = 10**400
+CITED = dict(source="code", page=1, quote="q")
+
+
+@pytest.mark.parametrize(
+    ("key", "good", "wrongs", "text"),
+    [
+        (
+            "rvc_limit_pct",
+            [limit(value=0.5)],
+            [limit(value=v) for v in (0, -1, BIG, "3")],
+            "rvc_limit_pct value must be a positive number, got ",
+        ),
+        (
+            "rvc_limit_pct",
+            [limit(value=3.0)],
+            [limit(value=3.0, source=s) for s in ("guess", ["code"])],
+            "rvc_limit_pct has unknown source ",
+        ),
+        (
+            "rvc_limit_pct",
+            [],
+            [limit(value=3.0, **{**CITED, "page": v}) for v in (0, True, 1.5)],
+            "rvc_limit_pct.page must be a whole page number from 1, got ",
+        ),
+        (
+            "rvc_limit_pct",
+            [],
+            [limit(value=3.0, **{**CITED, "quote": v}) for v in (" ", 5)],
+            "rvc_limit_pct.quote must be non-empty text, got ",
+        ),
+        (
+            "qv_margin_min_mvar",
+            [limit(value=0), limit(value=5.0)],
+            [limit(value=v) for v in (-1, BIG, "3")],
+            "qv_margin_min_mvar value must be a number >= 0, got ",
+        ),
+        (
+            "pf_min_lagging",
+            [limit(value=0.9), limit(value=1)],
+            [limit(value=v) for v in (0, 1.1, BIG, "1", True)],
+            "pf_min_lagging value must be a power factor in (0, 1], got ",
+        ),
+        (
+            "q_capability_pq",
+            [limit(points=[[0, -1, 1], [1, -1, 1]])],
+            [
+                limit(points=[[0, -1, 1], v])
+                for v in ("123", [1, 0], [1, 0, BIG], {1: 0, 2: 0, 3: 0}, 5)
+            ],
+            "q_capability_pq.points[1] must be three finite numbers ",
+        ),
+        (
+            "harmonic_limits_pct",
+            [limit(orders={5: 0.5, "7": 1})],
+            [limit(orders={5: v}) for v in (0, -1, BIG, "3")],
+            "harmonic_limits_pct.orders[5] must be a positive number, got ",
+        ),
+        (
+            "harmonic_limits_pct",
+            [],
+            [limit(orders={h: 1.0}) for h in (1, 51, 5.0, "9" * 100, None)],
+            "harmonic_limits_pct.orders has order ",
+        ),
+        (
+            "q_v_slope_pct",
+            [limit(value=0.5)],
+            [limit(value=v) for v in (0, -1, BIG, "3")],
+            "q_v_slope_pct value must be a finite number > 0, got ",
+        ),
+        (
+            "voltage_control_modes",
+            [limit(value=["q_fixed"])],
+            [limit(value=v) for v in ([], "q_fixed")],
+            "voltage_control_modes value must be a non-empty list, got ",
+        ),
+        (
+            "voltage_control_modes",
+            [],
+            [limit(value=["x"])],
+            "voltage_control_modes names unknown mode(s) ['x']; allowed ",
+        ),
+        (
+            "voltage_control_modes",
+            [],
+            [limit(value=["q_fixed"] * 2)],
+            "voltage_control_modes repeats a mode: ",
+        ),
+        (
+            "q_band_v_range_pu",
+            [limit(min=0.5, max=1.1)],
+            [
+                limit(min=a, max=b)
+                for a, b in ((0, 1), (1.1, 1), (1, 1), ("0", 1), (0.9, "1"), (0.9, BIG))
+            ],
+            "q_band_v_range_pu needs finite 0 < min < max, got min=",
+        ),
+        (
+            "dynamic_requirements",
+            [[requirement(kind="vrt", unit="s"), requirement(id="b")]],
+            [[requirement(), requirement()]],
+            "dynamic_requirements[1] has duplicate id 'a'",
+        ),
+        (
+            "dynamic_requirements",
+            [],
+            [[requirement(source="extracted")]],
+            "dynamic_requirements[0] has source 'extracted'; a dynamic ",
+        ),
+        (
+            "dynamic_requirements",
+            [],
+            [[requirement(applies_to="x")]],
+            "dynamic_requirements[0] applies_to 'x'; allowed ",
+        ),
+        (
+            "dynamic_requirements",
+            [],
+            [[requirement(kind="x")]],
+            "dynamic_requirements[0] has kind 'x'; allowed ",
+        ),
+        (
+            "dynamic_requirements",
+            [],
+            [[requirement(unit=v)] for v in (" ", 5)],
+            "dynamic_requirements[0].unit must be non-empty text, got ",
+        ),
+        ("process", list(PROCESSES), ["x", ["x"]], "process must be one of "),
+    ],
+)
+def test_each_check_of_a_grid_code_names_the_place_and_the_value(
+    key, good, wrongs, text
+):
+    p = load_grid_code("eu_rfg_dcc_ce")
+    p.pop("rvc_limit_infrequent_pct", None)
+    for value in good:
+        assert validate_profile("mine", {**p, key: value})[key] == value
+    for value in wrongs:
+        with pytest.raises(ContractError) as exc:
+            validate_profile("mine", {**p, key: value})
+        assert text in str(exc.value)
+
+
+def test_each_check_of_a_voltage_curve_names_the_place_and_the_value():
+    p = load_grid_code("sagc_assumed")
+    key = "lvrt_curve"
+    ok = limit(points=[[0, 0.0], [0, 0.5], [1.5, 0.9]])
+    validate_profile("mine", {**p, key: ok})
+    for points, text in [
+        *(
+            ([[0, 0.5], v], "points[1] must be [t_s, v_pu], both finite numbers ")
+            for v in ("12", 5, [1], [1, 1, 1], [1, BIG], [-1, 1], [1, -1], {1: 0, 2: 0})
+        ),
+        ([[0.1, 0.5]], "points must start at t = 0 s (fault inception), got 0.1"),
+        ([[0, 0.1], [2, 0.5], [1, 0.9]], "points[2] is at 1 s, before the point "),
+    ]:
+        with pytest.raises(ContractError) as exc:
+            validate_profile("mine", {**p, key: {**ok, "points": points}})
+        assert text in str(exc.value)
+
+
+@pytest.mark.parametrize("value", [BIG, "1", -0.1, 100.1])
+def test_a_field_of_a_dynamic_envelope_outside_its_range_is_refused(value):
+    p = load_grid_code("sagc_assumed")
+    ok = limit(recovery_pct=100, time_s=0)
+    validate_profile("mine", {**p, "active_power_recovery": ok})
+    with pytest.raises(ContractError) as exc:
+        lim = {**ok, "recovery_pct": value}
+        validate_profile("mine", {**p, "active_power_recovery": lim})
+    assert "active_power_recovery.recovery_pct must be a finite number in (0, " in str(
+        exc.value
+    )
+
+
+def test_a_tagged_text_with_an_unknown_key_is_refused_by_name():
+    spec = {"vector_group": {**t("YNyn0"), "extra": 1}}
+    with pytest.raises(ContractError) as exc:
+        campus_assets._tagged_text("transformer X", "vector_group", spec)
+    assert "transformer X.vector_group: unknown key(s) ['extra']; " in str(exc.value)
 
 
 def test_the_name_of_a_campus_is_kept_and_has_a_default():
