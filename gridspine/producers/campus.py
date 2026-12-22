@@ -1412,8 +1412,9 @@ def is_built(n, tbl, name) -> bool:
 
 
 def not_built(n, name) -> bool:
-    """Whether the project has the generator, storage unit or link ``name`` and the solve did not build it."""
-    tables = [t for t in ("generators", "storage_units", "links") if name in getattr(n, t).index]
+    """Whether the project has the generator, storage unit or link ``name``, in use, and the solve did not build it."""
+    tables = [t for t in ("generators", "storage_units", "links")
+              if name in getattr(n, t).index and not _switched_off(getattr(n, t), name)]
     return bool(tables) and not any(is_built(n, t, name) for t in tables)
 
 

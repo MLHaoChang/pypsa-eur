@@ -151,6 +151,9 @@ def test_a_name_the_project_has_not_as_a_unit_is_not_called_unbuilt():
     n = hub(0.0)
     assert not_built(n, "bess_new")
     assert not not_built(n, "office") and not not_built(n, "gone")
+    # switched off by the user: the solve had no say in it
+    n.storage_units["active"] = n.storage_units.index != "bess_new"
+    assert not not_built(n, "bess_new") and not_built(n, "pv_new")
 
 
 def test_a_line_built_at_the_limit_has_no_rating():

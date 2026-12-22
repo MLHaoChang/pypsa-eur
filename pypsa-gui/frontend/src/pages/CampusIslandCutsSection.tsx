@@ -36,7 +36,8 @@ const cost = (v: number | null) => (v === null ? '' : v.toLocaleString('en-US', 
 /** One line per refreshed rating or added unit (owner: each trial lists them). */
 const refreshedText = (r: RefreshedRating) =>
   'field' in r ? `${r.unit} ${r.field} ${num(r.from)} → ${num(r.to)}`
-    : r.added ? `${r.unit} added` : `${r.unit} not added: ${r.reason}`
+    : 'built' in r ? `${r.unit} not built: ${r.reason}`
+      : r.added ? `${r.unit} added` : `${r.unit} not added: ${r.reason}`
 /** Scenario ids in the user's words, as the island Scenarios checkboxes name them. */
 export const scenarioWords = islandScenarioLabel
 

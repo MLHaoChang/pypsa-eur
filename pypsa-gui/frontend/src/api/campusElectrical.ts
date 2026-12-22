@@ -1001,6 +1001,7 @@ export type RefreshedRating =
   | { unit: string; field: 'p_mw' | 's_mva' | 'e_mwh'; from: number | null; to: number }
   | { unit: string; added: true }
   | { unit: string; added: false; reason: string }
+  | { unit: string; built: false; reason: string }
 
 export interface CutTrial {
   trial: number
