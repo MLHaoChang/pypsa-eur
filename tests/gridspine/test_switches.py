@@ -24,6 +24,7 @@ from gridspine.schema.contracts import ContractError
 
 BUSES = {
     "PCC": 110.0,
+    "PCC-M": 20.0,
     "MV-A": 20.0,
     "MV-B": 20.0,
     "LV-1": 0.4,
@@ -130,6 +131,16 @@ def test_the_assumed_remote_time_says_what_it_stands_for_and_an_entered_one_does
     }
 
 
+def test_a_sync_check_and_a_control_group_are_kept_as_entered():
+    row = one(tie(sync_check=True, control_group="SCHEME-1-AB"))
+    assert row["sync_check"] is True and row["control_group"] == "SCHEME-1-AB"
+    assert one(tie(sync_check=False))["sync_check"] is False
+
+
+def test_a_name_may_have_twelve_characters():
+    assert set(check({"COUPLER-20-A": tie()}).switches) == {"COUPLER-20-A"}
+
+
 def test_an_entered_control_is_not_marked_as_assumed():
     assert one(tie(control="remote"))["control_assumed"] is False
 
@@ -154,6 +165,12 @@ def test_a_manual_and_a_remote_switch_with_the_same_time_give_the_same_hours():
     [
         (tie(), False),
         (transfer(), True),
+        (
+            transfer(
+                load_bus="PCC-M", source_buses=["MV-A", "MV-B"], normal_position="MV-A"
+            ),
+            True,
+        ),
         (tie(kind="tie", from_bus="LV-A", to_bus="LV-B"), True),
     ],
 )
@@ -209,6 +226,15 @@ def test_a_bus_written_as_a_number_is_read_like_everywhere_else_in_the_file():
     buses = {"1": 20.0, "2": 20.0}
     row = check({"BC": tie(from_bus=1, to_bus=2)}, buses=buses).switches["BC"]
     assert (row["from_bus"], row["to_bus"]) == ("1", "2")
+
+
+def test_a_bus_written_as_true_is_refused_even_when_a_bus_has_that_name():
+    refused(
+        "BC-20",
+        "to_bus",
+        buses={**BUSES, "True": 20.0},
+        switches={"BC-20": tie(to_bus=True)},
+    )
 
 
 # --------------------------------------------------------------------------
@@ -290,6 +316,7 @@ def test_a_missing_required_field_is_refused(missing):
         (dict(source_buses=["LV-A", "LV-1"]), "source_buses"),
         (dict(source_buses=["LV-A", "LV-B", "MV-A"]), "source_buses"),
         (dict(source_buses="LV-A"), "source_buses"),
+        (dict(source_buses={"LV-A": 1, "LV-B": 1}), "source_buses"),
         (dict(source_buses=["LV-A", "NOPE"]), "source_buses"),
         (dict(source_buses=["LV-A", ["LV-B"]]), "source_buses"),
         (dict(source_buses=["LV-A", "MV-B"]), "voltage"),
@@ -420,7 +447,8 @@ def test_the_counts_are_limited_before_the_entries_are_read():
         ({"members": ["T1", "BC-20"], "max_closed": 1, "why": 1}, "why"),
         ({"members": "T1", "max_closed": 1}, "members"),
         ({"members": ["T1"], "max_closed": 1}, "members"),
-        ({"members": ["T1", "T1"], "max_closed": 1}, "T1"),
+        ({"members": ["T1", "T1"], "max_closed": 1}, "twice"),
+        ({"members": {"T1": 1, "T2": 1}, "max_closed": 1}, "members"),
         ({"members": ["T1", "NOPE"], "max_closed": 1}, "NOPE"),
         ({"members": ["T1", "LOAD1"], "max_closed": 1}, "LOAD1"),
         ({"members": ["T1", True], "max_closed": 1}, "True"),

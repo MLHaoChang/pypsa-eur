@@ -202,7 +202,7 @@ def _fields(where, spec, allowed, required):
 
 
 def _choice(where, v, allowed):
-    if not isinstance(v, str) or v not in allowed:
+    if v not in allowed:
         raise ContractError(
             f"{where} must be one of {', '.join(allowed)} (as text), got {_short(v)}"
         )
