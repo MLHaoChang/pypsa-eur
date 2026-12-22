@@ -280,6 +280,9 @@ A. List every reader of these source words, with a test per reader that an unkno
    - `campus_study._gc03_source`: a word it does not know becomes "datasheet", so `user` would read STRONGER than it is.
    `connection.SOURCES` and `campus.SOURCES` also refuse `user` today.
 B. "datasheet" in a stored campus file does not prove a datasheet: `EDITED_SOURCE = "datasheet"` in `campus_electrical_service.py` is what the app itself writes for an edited value, as far as I read it. So an old "datasheet" without a reference reads "source not recorded", not "given". From now on an edit in the app writes `user`.
+
+   Added to PR 1a's list (GK, seventh message): once the app no longer writes "datasheet" by itself, add `datasheet` to `campus_load_pf.OWN`, so that it stands against the project's reactive demand as `measured` does. Whichever of PR 1a and PR 2 lands second does it, with a test; a "datasheet" without a reference still does not count.
+
 C. Mvar: finite and above 0, power factor above 0 and at most 1; each refused by its label. A power factor of exactly 1 gives 0 Mvar: allow it, and say that it means no exchange. If both are stored, refuse the file; never pick one.
 D. A typed Mvar does not move with the connection capacity, a typed power factor does. Say so in the row, and show both numbers when the capacity changes afterwards.
 E. "All loads that the user has not set": a load typed equal to the default counts as set. The load's power factor changes transformer sizing, compensation and voltage, so the run reads out of date after it.
@@ -408,3 +411,16 @@ State: all built on the local PR 2 branch. Issues 01 and 02 in `issues/`.
 4. Warning colour: "In the project this load supplies 2 Mvar (leading). This file can't hold that, so the study uses a power factor of 0.95 for it." With the figure the study really uses; if it uses no reactive power at all: "so the study counts no reactive power for it."
 5. Help of "Reactive demand": "Reactive-power demand. Used by the AC power flow, to size converters, and by the campus study, which takes its value in the load's peak hour."
 6. The lines come from fields, not from comparing texts. Pictures with the PR, agreed later the same day: both in Expert, line 2 in light and line 3 in dark; line 4 can be a test only. Guided gets the power factor and its source beside the load with PR 1b, in the same words; PR 2's text says so.
+
+### GK GridSpine (12), seventh message, 22 December, 20:43Z: marks in the campus file, and the split of PR 2 (word for word)
+
+`datasheet` and `measured` in the campus file:
+- `measured` stands on its own. But if the project's demand gives another power factor, the result has the row with both values, so the contradiction is seen.
+- `datasheet` does NOT stand on its own while the app writes that mark by itself (condition B on PR 1a). Until then the project's demand counts there as for `user`: it lowers the lower case. Once the mark can only come from the user, it stands like `measured`. Put this in the spec and in PR 1a's list, so that it is not forgotten.
+- A LEADING demand counts with every mark, `measured` too: the campus file has no way to say "leading", so its power factor cannot contradict it. A pass in the four rows stays "not judged".
+
+Tests: `datasheet` with a lower stated demand; `measured` with another one: the row is there, the case unchanged; `measured` with a leading demand.
+
+Splitting into two PRs: no objection. The first alone must hold no result that only the second makes right: if the lower case is in the second, the first says at the affected rows that part-load hours are not covered. Both merge together; I review them as one, with the second's difference to the first.
+
+State: built on the local PR 2 branch.
