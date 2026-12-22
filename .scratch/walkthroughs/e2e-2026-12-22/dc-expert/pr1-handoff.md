@@ -4,19 +4,31 @@
 
 Built and pushed: see `pr1-body-draft.md`. Reviewer answers are verbatim under `## Comments` in issues 02 and 08.
 
-### Left to do, in order
+### Left to do, in order (2026-12-22, second hand-off)
 
-1. **The contingency sweep (GK A blocks on it; not started).** A sweep run after a study copies the live network, where the built unit has no size, so `/results/fmea_modes` ranks its link outages beside generator outages from the study's solve. GK A's preferred fix (a): when `study_solve.fallback()` answers, the sweep copies the study's network, through the same helper and freshness check as the other readers. Its option (b): withhold the live-network rows with one named reason from the V1 helper, and a test that asserts no mixed ranking. The PR body must name the option taken.
-   - The reads are `n` and `cfg` in `services/adequacy/fmea_sweep_runner.py` `start_fmea_sweep`; the worker copies `n` in `private_study.enter_private_study`.
-   - Take the network and the config from the same `fallback()` answer (V2).
-   - Not checked: whether the held study network still carries value-of-lost-load slack units (`__voll_…`), which the sweep's own solves add again.
-   - Then update the "Known limits" and the `start_fmea_sweep` row in the PR body, and take the sweep out of issue 32.
-2. **Checks that did not finish on the head:**
-   - `scripts/coord/prepush.sh`: only ruff passed on the head. `tsc` passed when run by hand on the same frontend code. The mapped tests never completed.
-   - `scripts/coord/mutants.py ... --budget` on `study_solve`, `copt_endpoint`, `ram_inputs`, `fmea_sweep_runner`, `views_adequacy`, `copt_calculations`, `routers/results` and `reports/chapters`, against `tests/test_adequacy_reads_study_solve.py`. An earlier partial run left four survivors; each now has a test, but the mutants were not rerun: `copt_endpoint` sweep status, `copt_endpoint` second operand of the `SERVED_KEY` check, `study_solve` record status in `_token`, `study_solve` `dispatch_status` in `left_out`. Put the result where the body says `@@MUTANTS@@`.
-   - `test_tool_error_kind_manifest.py` and `ChatPanel.manifest.test.tsx` on a trial merge with master (GK A). Both pass on the branch.
-   - The live-solve test passed before the last code changes; run it again. `test_results_workbook_experiments` and `test_tool_fragments` passed (153), also before them.
-3. Refresh the line numbers in the body's reader table, open the PR, then ask for the reviews: GK A (engine), the app gatekeeper session_01G7qCuj58xxitCv2Lmqf1Hd (wants the PR number and the full SHA), UX 58 (the line). Send the coordinator `review <pr>: second pass`. `premerge ok <sha>` goes to the merge lead, session_01G7qCumuWMef6M2NmvCC2mN.
+1. **The Monte Carlo run reads the study's solve too (blocks; not started, no code written).** The app gatekeeper's P1; GK A (68) gave a GO for option (a) with conditions M1 to M6, verbatim at the end of issue 02.
+   - Code read so far: the whole snapshot sits in one `with PyPSAService.get_lock():` block of `start_mc` (`services/adequacy/mc_loop_runner.py`), which reads `n`, `solver_state["solver_config"]` and `solver_state["last_reserve_margin"]`. The mutation lock is an RLock. `start_fmea_sweep` shows the pattern: `read_pair` with a callback that also returns `study_solve.solve_name(...)`.
+   - The study's own side results are in `fallback()["state"]`, so its `last_reserve_margin`, if it has one, is there. `portfolio_block` already compares the margin's fingerprint with the network's.
+   - `sweep_of_another_solve` reads a record with no `solve_source` as matching; M4 wants "not known" for the MC.
+   - `elcc.elcc_candidates(n, cfg)` builds its own fleet through the same `link_supply` calls as the run.
+   - Consumers found by search: `routers/results.py` `get_mc`, `services/chat_tools.py` (`"mc": "get_mc"`), `services/reports/evidence.py`, `services/run_evidence.py`, `McPanel.tsx` `EngineComparison`. Not checked: whether the workbook shows the MC.
+   - Take the MC and the candidates out of issue 32 and out of the body's reader table when done.
+2. **Size.** `pypsa-gui` is at 1,545 added lines before this part. GK A wants to hear, with the coordinator, before a split; if split, the MC part merges first or together.
+3. **`scripts/coord/prepush.sh` in full on the final head.** Not finished on any head: ruff, tsc and every contract step passed at the commit before `7da5417c`; the mapped backend tests were stopped each time because the code changed. Do not edit while it runs.
+4. **Mutants** on the MC part, and the trial merge with master again: `test_tool_error_kind_manifest.py`, `ChatPanel.manifest.test.tsx`, `test_report_chapters`, `LeftOutLine.test.tsx`, `tsc` (the app gatekeeper's P5; the first two passed on a trial merge before the last commits). P5 also asks for a check that a report saved on master for a project without a study stays current. List them in the body.
+5. **Open the PR** from `pr1-body-draft.md` (set the `Session:` line to your own id, refresh line numbers), then ask for the reviews.
+
+### Done since the first hand-off
+
+- The contingency sweep, GK A (66)'s option (a): `start_fmea_sweep` reads through `read_pair`; the record carries `solve_source`; rows of another solve are set aside with a sentence (`SWEEP_SET_ASIDE`). The live test compares the sweep's link outages with the study's, and was red without the fix.
+- The app gatekeeper's P2 (every figure compared), P3 (`asset_label` and a shared case table) and P4 (issue 33).
+- The Expert failure-mode table had no height on a long page (also on master); fixed with `shrink-0`.
+- Pictures `sweep-set-aside-*`. `SWEEP=1` on `shoot.mjs` makes them. A fresh container needs an admin with a workspace: `tools/bootstrap_super_admin.py`, then `tenancy_service.ensure_personal_org`.
+- No file overlaps with #3056 or with master as of 2026-12-22 06:01Z.
+
+### Reviewers and ids now
+
+GK A (68) session_01G7qCujgWwziEJA7eXPLJ1h; app gatekeeper session_01G7qCuj58xxitCv2Lmqf1Hd; UX (59) session_01G7qCunjy9oL7wbeRWj5SV8 (replaces 58; its 8 plan points stand, and it wants the pictures); Merge lead (2) session_01G7qCuixbp3yC9TzrepRJZs. No OK has been given on any head yet.
 
 ### Settled
 

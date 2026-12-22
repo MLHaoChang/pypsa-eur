@@ -42,13 +42,13 @@ Readers that go through `_results_run()` already serve the study's solve and are
 
 - **Reopening a project** does not restore the study's solve (`.scratch/template-e2e/issues/71`), so the risk tables read the live network and cannot name the unit left out.
 - Editing the network after a sweep of the study's solve sets that sweep's rows aside; before, a sweep's rows stayed on screen with an out-of-date line. A sweep of the live network keeps that behaviour.
-- When no unit is left to screen, `/copt` and `/fmea_modes` still answer 204, with no line.
+- (Issue 33) When no unit is left to screen, `/copt` and `/fmea_modes` still answer 204, with no line.
 
 ## Tests
 
 `tests/test_adequacy_reads_study_solve.py` drives the real routes, including a real study on the data-centre template and a real sweep after it, whose link outages equal the study's (red before the sweep read the study's solve). `LeftOutLine.test.tsx` covers the line in each place, Guided and Expert, with nothing left out, and "Show all".
 
-@@MUTANTS@@
+`mutants.py` on the eight changed modules (run before the Monte Carlo part): 21 survivors. Tests were added and 12 mutants covering most of them were applied again by hand; all 12 were killed. Not rerun: near-duplicate variants on the same lines (`or {}` operands, `held is not None`). Accepted: two on `now < _SHOWN_SIZE <= was` that differ only for a size of exactly 0.005.
 
 ## Pictures
 
