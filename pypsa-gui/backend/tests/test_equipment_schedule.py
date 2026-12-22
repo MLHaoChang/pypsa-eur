@@ -430,21 +430,6 @@ def _sizing(run, **kw):
 
 
 @pytest.mark.parametrize(
-    "lost, said",
-    [
-        (0, None),
-        (1, "found no solution in 1 hour, so"),
-        (3, "found no solution in 3 hours, so"),
-    ],
-)
-def test_the_transformer_criterion_names_the_hours_without_a_solution(
-    tmp_path, lost, said
-):
-    got = _sizing(_run(tmp_path, rated=False), unconverged_hours=lost)["governing"]
-    assert (said in got) if said else ("solution" not in got)
-
-
-@pytest.mark.parametrize(
     "kw, flow",
     [
         ({}, "Loading with one transformer out 52.0 MVA"),
@@ -462,6 +447,26 @@ def test_the_transformer_criterion_names_the_case_that_set_it(tmp_path, kw, flow
     assert _sizing(_run(tmp_path, rated=False), **kw)["governing"].startswith(
         flow + " + 20% margin"
     )
+
+
+@pytest.mark.parametrize(
+    "kw, said",
+    [
+        ({}, None),
+        ({"unconverged_hours": math.nan}, None),
+        ({"unconverged_hours": 1}, "1 hour without a load-flow solution is left out."),
+        (
+            {"unconverged_hours": 2},
+            "2 hours without a load-flow solution are left out.",
+        ),
+    ],
+)
+def test_a_size_that_leaves_out_unsolved_hours_says_so(tmp_path, kw, said):
+    governing = _sizing(_run(tmp_path, rated=False), **kw)["governing"]
+    if said is None:
+        assert "not confirmed" not in governing.lower()
+    else:
+        assert governing.endswith(f". Not confirmed: {said}")
 
 
 @pytest.mark.parametrize(
