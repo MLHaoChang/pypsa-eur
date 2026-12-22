@@ -254,7 +254,9 @@ def test_cdv02d_the_unit_checks_refuse_only_another_scale_wherever_the_unit_is_w
               "Spitze 72.50 EUR netto je MWh, ab 2030",
               "Preis je kWh: 72.50 EUR netto je MWh",
               "EUR/kWh oder EUR/MWh 72.50",
-              "EUR-Tarif: 7.25 je kWh in Cent", "Arbeitspreis 0.25 je kWh"]]
+              "EUR-Tarif: 7.25 je kWh in Cent", "Arbeitspreis 0.25 je kWh",
+              "Preise in Cent: Grundpreis 120 EUR, Arbeitspreis 7.25 je kWh",
+              "Umlage 0.5 ct/kWh, Arbeitspreis 0.25 je kWh", "Preis in Euro: 0.25 je kWh"]]
     uid = _pdf(sheet)
     # A synonym of the same unit is the same scale: it applies.
     demand = {"target": "tariff", "entity": "demand", "field": "periods[all].rate", "page": 1,
@@ -337,7 +339,8 @@ def test_cdv02d_the_unit_checks_refuse_only_another_scale_wherever_the_unit_is_w
     assert out["unmapped"] == [] and out["cells"][0]["value"] == 0.0725
     # The cent word that heads a price counts wherever other numbers are (second pass @6a0afb14).
     for quote in ("Preise 2027 in Cent: 7.25 je kWh", "Grundpreis 120 EUR/Jahr, Arbeitspreis in Cent: 7.25 je kWh",
-                  "7.25 /kWh, Preise in ct", "7.25 je kWh (Cent)", "EUR-Tarif: 7.25 je kWh in Cent"):
+                  "7.25 /kWh, Preise in ct", "7.25 je kWh (Cent)", "EUR-Tarif: 7.25 je kWh in Cent",
+                  "Preise in Cent: Grundpreis 120 EUR, Arbeitspreis 7.25 je kWh"):
         cents = {**label, "quote": quote, "value_text": "7.25"}
         out, _ = _preview(uid, [cents], currency="EUR")
         assert out["unmapped"] == [] and out["cells"][0]["value"] == 0.0725, quote
@@ -348,7 +351,9 @@ def test_cdv02d_the_unit_checks_refuse_only_another_scale_wherever_the_unit_is_w
                                      ("Preise in Cent: 1.2 je kWh; Boerse 72.50 je MWh", "72.50", "EUR/MWh", 0.0725),
                                      ("Preis je kWh: 72.50 EUR netto je MWh", "72.50", "EUR/MWh", 0.0725),
                                      ("EUR/kWh oder EUR/MWh 72.50", "72.50", "EUR/MWh", 0.0725),
-                                     ("Arbeitspreis 0.25 je kWh", "0.25", "EUR/kWh", 0.25)):
+                                     ("Arbeitspreis 0.25 je kWh", "0.25", "EUR/kWh", 0.25),
+                                     ("Umlage 0.5 ct/kWh, Arbeitspreis 0.25 je kWh", "0.25", "EUR/kWh", 0.25),
+                                     ("Preis in Euro: 0.25 je kWh", "0.25", "EUR/kWh", 0.25)):
         out, _ = _preview(uid, [{**label, "quote": quote, "unit": unit, "value_text": text}], currency="EUR")
         assert out["unmapped"] == [] and out["cells"][0]["value"] == value, quote
     out, _ = _preview(uid, [{**label, "quote": "Spitze 72.50 EUR netto je MWh, ab 2030", "unit": "EUR/kWh",
