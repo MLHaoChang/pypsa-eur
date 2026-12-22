@@ -14,11 +14,13 @@ neither can one be read from a file.
 * ``Index``: one figure with its range, per period. It comes from draws (``Draws``) or is exact and says why
   (``proof``). One that was not judged, not run or does not apply has a reason and no value, so it never reads as 0.
 * ``target_state``: reached when the whole range is on the right side of the limit, not reached when none of it is,
-  else not decided. Outage states that were not judged have to be inside the range (``unjudged``).
+  else not decided. What was not judged has to be inside the range (``unjudged``), and what the figure is held back by
+  can keep both states from being shown (``held_back``).
 * ``SiteVersion`` and ``DesignVersion``: one id for the site's inputs, the same in every row, and one per row from
-  the site, the baseline it starts from and its own units.
+  the site, the baseline it starts from with its sizes, and its own units.
 * ``Upgrade``: every set simulated, cheapest first. What it found (``outcome``), the curves and the goal states are
-  worked out again from the rows; a stored one that differs is refused.
+  worked out again from the rows; a stored one that differs is refused. A unit without a price is never free: a sum
+  names it (``unpriced``), and nothing is proven while a set that may cost less is open.
 * ``Source``: where a figure comes from. The study chain's five provenances, plus ``calculated``.
 
 Pure: no pypsa, no route, no file. ``to_dict`` gives JSON, ``from_dict`` checks and rebuilds it and fails only with
@@ -100,8 +102,10 @@ INDICES: dict[str, IndexKind] = {
     "share_delivered": IndexKind(_GOODS, SHARE, AT_LEAST),
     "co2": IndexKind((WHOLE_SITE,), "t/yr"),
 }
-#: What a delivered share is a share of: the contracted yearly amount, or what the same plant delivers when nothing
-#: fails.
+#: The most hours a yearly figure can count.
+HOURS_A_YEAR = 8760
+#: What a delivered share is a share of: the contracted yearly amount, or a fixed amount (``Reference``), what the
+#: baseline as first dimensioned delivers when nothing fails. An upgraded plant can deliver more than that.
 OF_CONTRACT, OF_NO_FAILURES = "contract", "no_failures"
 SHARES_OF = (OF_CONTRACT, OF_NO_FAILURES)
 
@@ -114,9 +118,14 @@ SINGLE_PERIOD = "all"
 
 CAPEX, LIFETIME_COST = "capex", "lifetime_cost"
 MINIMISE = (CAPEX, LIFETIME_COST)
+#: What a yearly cost contains: the investment in the row's units spread over their life, their fixed O&M, the running
+#: cost of the whole site (fuel, energy bought, CO2) and its income from sales, which is negative.
+CAPITAL, FIXED_OM, OPERATION, SALES = ("capital", "fixed_om", "operation", "sales")
+COST_PARTS = (CAPITAL, FIXED_OM, OPERATION, SALES)
 
-DONE, STOPPED, FAILED, NOT_RUN = "done", "stopped", "failed", "not_run"
-STEP_STATUSES = (DONE, STOPPED, FAILED, NOT_RUN)
+#: A run that was cancelled or failed stores no result, so a step knows only these.
+DONE, NOT_RUN = "done", "not_run"
+STEP_STATUSES = (DONE, NOT_RUN)
 #: The steps of a run, all of them in every result, in this order.
 BASELINE, UPGRADE, OUTAGE_LOAD_FLOW, COMPLIANCE = STEPS = (
     "baseline",
@@ -164,7 +173,9 @@ CHECK_STATUSES = (PASS, FAIL, OPEN, NOT_RUN, DOES_NOT_APPLY)
 #: Which way something left out can move the figures.
 WORSE, BETTER, EITHER = "worse", "better", "either"
 EFFECTS = (WORSE, BETTER, EITHER)
-#: The ``LeftOut.id`` a result needs when a figure does not say which share of the outage states was judged.
+#: The one type of the ``Cause`` that holds what was not split.
+NOT_SPLIT = "not_split"
+#: The ``LeftOut.id`` a result needs when no load flow says which share of the outage states was judged.
 COVERAGE = "covered_share"
 
 #: What a site version names. ``NONE`` is a value of the optional ones only.
@@ -173,7 +184,6 @@ SITE_INPUTS = (
     "settings",
     "goal",
     "outage_data",
-    "baseline_sizes",
     "reliability_rules",
     "island_file",
     "grid_code",
@@ -359,8 +369,8 @@ class Target:
         rule = INDICES[self.index].rule
         _need(self.rule == rule, f"a target on {self.index} is a limit with {rule}")
         _number(self.limit, "a target's limit")
-        if self.unit == SHARE:
-            _share(self.limit, "a target on a share")
+        if self.share_of == OF_CONTRACT:
+            _share(self.limit, "a target on a share of a contract")
         if self.subject == PRODUCT and self.make_up is None:
             object.__setattr__(self, "make_up", MakeUp())
         _need(
@@ -397,15 +407,13 @@ class Goal:
             )
 
 
-_PER_UNIT = ("unit_size", "capex_eur", "annual_cost_eur")
-
-
 @dataclass(frozen=True)
 class Candidate:
     """One kind of unit on offer. Costs, size and outage data are per unit; ``sources`` has the source of every one
     that is set, by field name. Outages are either ``failures_per_year`` or ``unavailability`` (the share of the time
     a unit is out), with the repair time; ``common_cause_share`` is the share of its failures that take the whole
-    ``common_cause_group``. A unit offered in several purchase years is one candidate per year (``stage``)."""
+    ``common_cause_group``. One without a price has neither cost. One without outage data is not one that never fails:
+    every set with it is held back (``Result``). A unit offered in several purchase years is one candidate per year (``stage``)."""
 
     id: str
     label: str
@@ -414,8 +422,8 @@ class Candidate:
     unit_size: float
     unit: str
     max_units: int
-    capex_eur: float
-    annual_cost_eur: float
+    capex_eur: float | None
+    annual_cost_eur: float | None
     sources: Mapping[str, Source]
     failures_per_year: float | None = None
     unavailability: float | None = None
@@ -432,7 +440,9 @@ class Candidate:
         figures = {
             k: getattr(self, k)
             for k in (
-                *_PER_UNIT,
+                "unit_size",
+                "capex_eur",
+                "annual_cost_eur",
                 "failures_per_year",
                 "unavailability",
                 "repair_h",
@@ -440,12 +450,16 @@ class Candidate:
             )
         }
         for what, value in figures.items():
-            if value is not None or what in _PER_UNIT:
+            if value is not None or what == "unit_size":
                 _number(value, f"a candidate's {what}")
         _need(self.unit_size > 0, "a candidate's unit_size must be above 0")
         for what in ("unavailability", "common_cause_share"):
             if figures[what] is not None:
                 _share(figures[what], f"a candidate's {what}")
+        _need(
+            (self.capex_eur is None) == (self.annual_cost_eur is None),
+            "a candidate has both its prices or neither",
+        )
         rates = [self.failures_per_year, self.unavailability]
         _need(None in rates, "a candidate has one failure rate, not two")
         _need(
@@ -510,33 +524,43 @@ def site_version(inputs: Mapping[str, str]) -> SiteVersion:
     return SiteVersion(fingerprint(dict(inputs)), dict(inputs))
 
 
-def _design_id(site_id: str, baseline: str, units: UnitSet) -> str:
+def _design_id(site_id: str, baseline: str, sizes: str, units: UnitSet) -> str:
     return fingerprint(
-        {"site": site_id, "baseline": baseline, "units": dict(units.counts)}
+        {
+            "site": site_id,
+            "baseline": baseline,
+            "sizes": sizes,
+            "units": dict(units.counts),
+        }
     )
 
 
 @dataclass(frozen=True)
 class DesignVersion:
-    """One design: the site, the baseline it starts from and the units added to that. ``id`` is made from the three
-    and checked."""
+    """One design: the site, the baseline it starts from with its ``sizes`` (``sizes_id``) and the units added to that.
+    ``id`` is made from the four and checked."""
 
     id: str
     site_id: str
     baseline: str
+    sizes: str
     units: UnitSet
 
     def __post_init__(self):
         _text(self.site_id, "a design's site id")
         _one_of(self.baseline, BASELINES, "a design's baseline")
+        _text(self.sizes, "the sizes a design starts from")
         _need(
-            self.id == _design_id(self.site_id, self.baseline, self.units),
+            self.id == _design_id(self.site_id, self.baseline, self.sizes, self.units),
             "the design version's id does not match its content",
         )
 
 
-def design_version(site: SiteVersion, baseline: str, units: UnitSet) -> DesignVersion:
-    return DesignVersion(_design_id(site.id, baseline, units), site.id, baseline, units)
+def design_version(
+    site: SiteVersion, baseline: str, units: UnitSet, sizes: str = NONE
+) -> DesignVersion:
+    made = _design_id(site.id, baseline, sizes, units)
+    return DesignVersion(made, site.id, baseline, sizes, units)
 
 
 @dataclass(frozen=True)
@@ -566,7 +590,8 @@ def _check_range(x: Any, what: str) -> None:
 @dataclass(frozen=True)
 class Cause:
     """The part of a figure during which exactly these outage types were present together. One type alone is a cause
-    of its own; two at once are a third, so nothing is counted twice. ``sampled``: from draws, else from a formula."""
+    of its own; two at once are a third, so nothing is counted twice. What was not split is one of its own too, with
+    ``NOT_SPLIT`` as its only type. ``sampled``: from draws, else from a formula."""
 
     types: tuple[str, ...]
     value: float
@@ -577,19 +602,80 @@ class Cause:
     def __post_init__(self):
         _need(bool(self.types), "a cause needs its outage types")
         _once(self.types, "each outage type of a cause")
+        _need(
+            NOT_SPLIT not in self.types or len(self.types) == 1,
+            "what was not split is a line of its own",
+        )
         _check_range(self, "a cause")
+
+
+@dataclass(frozen=True)
+class Reference:
+    """The fixed amount per period that a share is a share of."""
+
+    value: float
+    unit: str
+
+    def __post_init__(self):
+        _number(self.value, "a reference")
+        _need(self.value > 0, "a reference is above 0")
+        _text(self.unit, "a reference's unit")
+
+
+@dataclass(frozen=True)
+class Unjudged:
+    """Something that could not be judged, and the most it can make the figure worse by, in the figure's unit."""
+
+    reason: str
+    adds: float
+
+    def __post_init__(self):
+        _text(self.reason, "the reason something was not judged")
+        _number(self.adds, "what was not judged")
+
+
+@dataclass(frozen=True)
+class Beside:
+    """A second figure shown beside the one that counts, in its unit: what it would be with a help that the project
+    does not state as certain. Nothing is decided on it."""
+
+    id: str
+    text: str
+    value: float
+    low: float
+    high: float
+
+    def __post_init__(self):
+        _text(self.id, "a figure beside")
+        _text(self.text, "the text of a figure beside")
+        _check_range(self, "a figure beside")
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    """Something not counted, in words the user reads, and which way it can move the figures."""
+
+    id: str
+    text: str
+    effect: str
+
+    def __post_init__(self):
+        _text(self.id, "what is left out")
+        _text(self.text, "the words for what is left out")
+        _one_of(self.effect, EFFECTS, "the effect of what is left out")
 
 
 @dataclass(frozen=True)
 class Index:
     """One figure of one design in one period.
 
-    ``state`` other than ``judged`` has a reason and no value. A judged one has either ``draws`` and a range with a
-    width, or ``proof``: the words for why it is exact. ``counted`` names the outage types in it (``unit``, ``grid``,
+    ``state`` other than ``judged`` has a reason and no value. A judged one has either ``draws`` and a range that goes
+    beyond its value on the bad side, or ``proof``: the words for why it is exact. ``counted`` names the outage types in it (``unit``, ``grid``,
     ``feeder``, ``common_cause``, ``maintenance``, ``switch``), ``causes`` splits it by them. ``covered`` is the share
-    of the outage states that were judged, None when not worked out. ``unjudged`` is the most that the others can
-    still make it worse by, in its own unit, and lies inside the range. ``held_back``: why it cannot show a goal
-    reached although its range does. ``assumed``: the inputs behind it that are assumed."""
+    of the outage states a load flow judged, None without one. ``unjudged``, together, lies inside the range on the bad
+    side. ``held_back``: what it does not count, so that it shows no goal reached, and a missed one only when all of
+    that can only make it worse. ``reference``: what a share of a fixed amount is a share of. ``beside``: figures
+    shown beside it. ``assumed``: the inputs behind it that are assumed."""
 
     index: str
     subject: str
@@ -609,9 +695,11 @@ class Index:
     counted: tuple[str, ...] = ()
     causes: tuple[Cause, ...] = ()
     covered: float | None = None
-    unjudged: float | None = None
-    held_back: tuple[str, ...] = ()
+    unjudged: tuple[Unjudged, ...] = ()
+    held_back: tuple[LeftOut, ...] = ()
     assumed: tuple[str, ...] = ()
+    reference: Reference | None = None
+    beside: tuple[Beside, ...] = ()
 
     def __post_init__(self):
         _check_index("a figure", self)
@@ -623,13 +711,18 @@ class Index:
                 self.value is None
                 and self.low is None
                 and self.high is None
-                and not self.causes,
+                and not self.causes
+                and not self.beside,
                 f"a figure that is {self.state} has no value",
             )
             return
         _check_range(self, "a figure")
-        if self.unit == SHARE:
-            _share(self.high, "a share")
+        if self.share_of == OF_CONTRACT:
+            _share(self.high, "a share of a contract")
+        _need(
+            (self.reference is not None) == (self.share_of == OF_NO_FAILURES),
+            "a figure names its reference exactly when it is a share of a fixed amount",
+        )
         _need(
             (self.draws is None) != (self.proof is None),
             "a figure has its draws, or the proof that it is exact",
@@ -637,31 +730,40 @@ class Index:
         if self.draws is None:
             _text(self.proof, "why a figure is exact")
         else:
-            _need(self.low < self.high, "a figure from draws has a range with a width")
-        for why in self.held_back:
-            _text(why, "why a figure is held back")
+            _need(
+                self._room() > 0 or self._at_worst(self.value),
+                "the range of a figure from draws goes beyond its value on the bad side",
+            )
+        _once((x.id for x in self.held_back), "each thing a figure is held back by")
+        _once((x.id for x in self.beside), "each figure beside")
         self._check_coverage()
         self._check_causes()
+
+    def _room(self) -> float:
+        """How far the range goes beyond the value on the bad side."""
+        if INDICES[self.index].rule == AT_MOST:
+            return self.high - self.value
+        return self.value - self.low
+
+    def _at_worst(self, value: float) -> bool:
+        """Whether ``value`` cannot be worse: nothing delivered, or every hour short. The worst amount in another unit
+        is not known here."""
+        if INDICES[self.index].rule == AT_LEAST:
+            return value <= 0
+        return self.unit == "h/yr" and value >= HOURS_A_YEAR
 
     def _check_coverage(self) -> None:
         if self.covered is not None:
             _share(self.covered, "the covered share")
-        if self.unjudged is None:
-            return
-        _number(self.unjudged, "what was not judged")
+        _once((x.reason for x in self.unjudged), "each reason of what was not judged")
+        adds = math.fsum(x.adds for x in self.unjudged)
         _need(
-            self.covered != 1 or self.unjudged == 0,
+            self.covered != 1 or adds == 0,
             "nothing is left unjudged when every outage state was",
         )
-        if INDICES[self.index].rule == AT_MOST:
-            room = self.high - self.value
-        else:
-            room = self.value - self.low
+        end = self.high if INDICES[self.index].rule == AT_MOST else self.low
         _need(
-            room >= self.unjudged
-            or _same(room, self.unjudged)
-            # A share cannot fall below 0, however much was not judged.
-            or (self.unit == SHARE and self.low == 0),
+            self._room() >= adds or _same(self._room(), adds) or self._at_worst(end),
             "the range must hold what was not judged",
         )
 
@@ -670,7 +772,8 @@ class Index:
             return
         _need(self.unit != SHARE, "a delivered share has no causes")
         _once((frozenset(c.types) for c in self.causes), "each cause")
-        unknown = {t for c in self.causes for t in c.types} - set(self.counted)
+        named = {t for c in self.causes for t in c.types}
+        unknown = named - {*self.counted, NOT_SPLIT}
         _need(not unknown, "a cause names an outage type the figure does not count")
         _need(
             _same(math.fsum(c.value for c in self.causes), self.value),
@@ -693,13 +796,14 @@ def target_state(target: Target, figure: Index) -> str:
     """The state of ``target`` by ``figure`` alone (module docstring)."""
     if figure.state != JUDGED:
         return NOT_DECIDED
-    if figure.covered not in (None, 1) and figure.unjudged is None:
+    if figure.covered not in (None, 1) and not figure.unjudged:
         return NOT_DECIDED
     if target.rule == AT_MOST:
         good, bad = figure.high <= target.limit, figure.low > target.limit
     else:
         good, bad = figure.low >= target.limit, figure.high < target.limit
-    if good and figure.held_back:
+    # Held back: never reached, and missed only when the rest can only make it worse.
+    if figure.held_back and (good or {x.effect for x in figure.held_back} != {WORSE}):
         return NOT_DECIDED
     return REACHED if good else NOT_REACHED if bad else NOT_DECIDED
 
@@ -746,12 +850,15 @@ class LimitCheck:
 
 @dataclass(frozen=True)
 class Evaluated:
-    """One set of units with its cost and its figures. The states are worked out (``evaluated``) and checked. A yearly
-    or lifetime cost is negative on a site that earns more from sales."""
+    """One set of units with its cost and its figures. The states are worked out (``evaluated``) and checked.
+    ``annual_parts`` says what the yearly cost contains (``COST_PARTS``). It and the lifetime cost are negative on a
+    site that earns more from sales. ``unpriced`` names the units without a price, by candidate: with one, every cost
+    of this set is only the part that is known, and the set costs more than that."""
 
     design: DesignVersion
     capex_eur: float
     annual_cost_eur: float
+    annual_parts: tuple[str, ...]
     indices: tuple[Index, ...]
     target_states: tuple[str, ...]
     goal_state: str
@@ -759,10 +866,19 @@ class Evaluated:
     dispatch: str = SERVED
     dispatch_reason: str | None = None
     limits: tuple[LimitCheck, ...] = ()
+    unpriced: tuple[str, ...] = ()
 
     def __post_init__(self):
         _number(self.capex_eur, "a set's capex")
         _finite(self.annual_cost_eur, "a set's annual cost")
+        _need(bool(self.annual_parts), "a yearly cost says what it contains")
+        _once(self.annual_parts, "each part of a yearly cost")
+        for part in self.annual_parts:
+            _one_of(part, COST_PARTS, "a part of a yearly cost")
+        _need(
+            self.annual_cost_eur >= 0 or SALES in self.annual_parts,
+            "a yearly cost is negative only with sales in it",
+        )
         if self.lifetime_cost_eur is not None:
             _finite(self.lifetime_cost_eur, "a set's lifetime cost")
         _one_of(self.dispatch, DISPATCHES, "a set's dispatch")
@@ -802,6 +918,7 @@ def evaluated(
     goal: Goal,
     capex_eur: float,
     annual_cost_eur: float,
+    annual_parts: tuple[str, ...],
     indices: Iterable[Index],
     **more: Any,
 ) -> Evaluated:
@@ -811,6 +928,7 @@ def evaluated(
         design,
         capex_eur,
         annual_cost_eur,
+        annual_parts,
         rows,
         states,
         _worst(states) if states else NO_GOAL,
@@ -825,14 +943,22 @@ class Dimensioned:
     asset: str
     amount: float
     unit: str
-    capex_eur: float
+    capex_eur: float | None
     source: Source
 
     def __post_init__(self):
         _text(self.asset, "a dimensioned asset")
         _text(self.unit, "a dimensioned asset's unit")
         _number(self.amount, "a dimensioned asset's amount")
-        _number(self.capex_eur, "a dimensioned asset's capex")
+        if self.capex_eur is not None:
+            _number(self.capex_eur, "a dimensioned asset's capex")
+
+
+def sizes_id(dimensioned: Iterable[Dimensioned]) -> str:
+    """The sizes a design starts from: ``NONE``, or the fingerprint of what first dimensioning adds. What the site has
+    already is in its network."""
+    sizes = {x.asset: [x.amount, x.unit] for x in dimensioned}
+    return fingerprint(sizes) if sizes else NONE
 
 
 @dataclass(frozen=True)
@@ -849,12 +975,17 @@ class Baseline:
     def __post_init__(self):
         _one_of(self.kind, BASELINES, "a baseline's kind")
         _text(self.note, "a baseline's note")
+        _once((x.asset for x in self.dimensioned), "each dimensioned asset")
         if self.result is None:
             _text(self.reason, "why a baseline has no figures")
             return
         _need(
             self.result.design.baseline == self.kind,
             "a baseline's figures are of its own kind",
+        )
+        _need(
+            self.result.design.sizes == sizes_id(self.dimensioned),
+            "a baseline's figures are of its own sizes",
         )
         _need(not self.result.units.counts, "a baseline adds no unit")
 
@@ -873,8 +1004,8 @@ class SearchLimit:
 
 @dataclass(frozen=True)
 class Cut:
-    """The stored rows are not all: ``simulated`` sets were simulated, ``cheaper`` of them come before the chosen
-    one."""
+    """The stored rows are not all: ``simulated`` sets were simulated, ``cheaper`` of them may cost less than the
+    chosen one."""
 
     simulated: int
     cheaper: int
@@ -889,7 +1020,7 @@ class Upgrade:
     """What the search found. ``simulated`` is every set simulated, in the order of ``cost_key``; ``chosen`` and
     ``without_limits`` are places in it. ``chosen``: the cheapest set that is an answer, or the nearest one when none
     is known to be. ``without_limits``: the cheapest one when the project's own limits are ignored. ``confirmed``: the
-    chosen set again on fresh draws; the answer is this one's. ``curves``: per target, the places of the sets no other
+    chosen set again on fresh draws, needed when it is an answer; the goal state is then this one's. ``curves``: per target, the places of the sets no other
     beats on both cost and that target. ``of``: how many sets are on offer."""
 
     chosen: int
@@ -937,41 +1068,86 @@ class Upgrade:
         return self.confirmed or self.row
 
 
-def _capex(units: UnitSet, prices: Mapping[str, float]) -> float:
-    return math.fsum(k * prices[c] for c, k in units.counts.items())
+def _prices(candidates: Iterable[Candidate]) -> dict[str, float | None]:
+    return {c.id: c.capex_eur for c in candidates}
 
 
-def cost_key(units: UnitSet, cost: float) -> tuple:
-    """The order of the sets: by cost to the cent, then by the number of units, then by their names."""
-    return round(cost, 2), sum(units.counts.values()), tuple(units.counts.items())
+def _missing(units: UnitSet, prices: Mapping[str, float | None]) -> dict[str, int]:
+    """The units of a set that have no price."""
+    return {c: k for c, k in units.counts.items() if prices[c] is None}
 
 
-def _keys(goal: Goal, candidates: Iterable[Candidate], rows: Iterable[Evaluated]):
-    prices = {c.id: c.capex_eur for c in candidates}
-    for r in rows:
-        if goal.minimise == CAPEX:
-            yield cost_key(r.units, _capex(r.units, prices))
-        else:
-            _need(r.lifetime_cost_eur is not None, "a set has no lifetime cost")
-            yield cost_key(r.units, r.lifetime_cost_eur)
+def _capex(units: UnitSet, prices: Mapping[str, float | None]) -> float:
+    """The part of a set's capex that is known."""
+    return math.fsum(k * (prices[c] or 0.0) for c, k in units.counts.items())
 
 
-def _offered_before(candidates: Iterable[Candidate], key: tuple) -> set[UnitSet] | None:
-    """Every offered set that comes before ``key`` by capex; None when there are too many to walk through."""
-    prices, found = {}, [({}, 0.0)]
+def cost_key(units: UnitSet, cost: float, missing: int = 0) -> tuple:
+    """The order of the sets: by the number of units without a price (``missing``), by cost to the cent, then by the
+    number of units, then by their names."""
+    counts = units.counts
+    return missing, round(cost, 2), sum(counts.values()), tuple(counts.items())
+
+
+def _key(goal: Goal, prices: Mapping[str, float | None], row: Evaluated) -> tuple:
+    if goal.minimise == CAPEX:
+        cost = _capex(row.units, prices)
+    else:
+        _need(row.lifetime_cost_eur is not None, "a set has no lifetime cost")
+        cost = row.lifetime_cost_eur
+    return cost_key(row.units, cost, sum(_missing(row.units, prices).values()))
+
+
+def _may_cost_less(key: tuple, units: UnitSet, than: tuple, needs: dict) -> bool:
+    """Whether a set (``key``, ``units``) comes before another (its key ``than``, its units without a price ``needs``)
+    for some value of the missing prices."""
+    return (
+        key < than
+        or key[1] < than[1]
+        or any(units.counts.get(c, 0) < k for c, k in needs.items())
+    )
+
+
+def _offered_before(
+    candidates: tuple[Candidate, ...], chosen: UnitSet
+) -> set[UnitSet] | None:
+    """Every offered set that may cost less than ``chosen`` by capex; None when there are too many to walk through."""
+    prices = _prices(candidates)
+    needs = _missing(chosen, prices)
+    than = cost_key(chosen, _capex(chosen, prices), sum(needs.values()))
+    # With a price missing in the chosen set, a set without that unit may cost less whatever its own cost is.
+    most = math.inf if needs else than[1] + 0.01
+    found = [({}, 0.0)]
     for c in candidates:
-        prices[c.id], grown = c.capex_eur, []
+        grown = []
         for counts, cost in found:
             for k in range(c.max_units + 1):
-                total = cost + k * c.capex_eur
-                if total > key[0] + 0.01:
+                total = cost + k * (c.capex_eur or 0.0)
+                if total > most:
                     break
                 grown.append(({**counts, c.id: k}, total))
                 if len(grown) > MAX_SETS:
                     return None
         found = grown
-    sets = (UnitSet(counts) for counts, _ in found)
-    return {u for u in sets if cost_key(u, _capex(u, prices)) < key}
+    out = set()
+    for counts, _ in found:
+        u = UnitSet(counts)
+        key = cost_key(u, _capex(u, prices), sum(_missing(u, prices).values()))
+        if _may_cost_less(key, u, than, needs):
+            out.add(u)
+    return out
+
+
+def _before(goal: Goal, candidates: Iterable[Candidate], upgrade: Upgrade) -> list[int]:
+    """The places of the simulated sets that may cost less than the chosen one."""
+    prices = _prices(candidates)
+    than = _key(goal, prices, upgrade.row)
+    needs = _missing(upgrade.row.units, prices)
+    return [
+        k
+        for k, r in enumerate(upgrade.simulated)
+        if _may_cost_less(_key(goal, prices, r), r.units, than, needs)
+    ]
 
 
 def search_outcome(
@@ -980,33 +1156,32 @@ def search_outcome(
     """What the rows of ``upgrade`` show, whatever it says itself."""
     if not goal.targets:
         return NO_GOAL
-    rows, place = upgrade.simulated, upgrade.chosen
-    fits = [r.fits() for r in rows]
-    sampled = any(i.draws for i in upgrade.row.indices)
-    if (sampled and upgrade.confirmed is None) or (
-        upgrade.answer.goal_state != upgrade.row.goal_state
-    ):
+    row, fresh = upgrade.row, upgrade.confirmed
+    if fresh is not None and fresh.goal_state != row.goal_state:
         return UNDECIDED
+    fits = [r.fits() for r in upgrade.simulated]
     if True not in fits:
         done = None not in fits and upgrade.count == upgrade.of
         return UNREACHABLE if done else UNDECIDED
-    if None in fits[: fits.index(True)]:
+    if fresh is None and any(i.draws for i in row.indices):
         return UNDECIDED
-    if upgrade.count < upgrade.of:
-        if goal.minimise != CAPEX:
-            # Only the simulation gives a lifetime cost, so a set left out could be cheaper.
+    before = _before(goal, candidates, upgrade)
+    if any(fits[k] is not False for k in before):
+        return UNDECIDED
+    if goal.minimise != CAPEX:
+        # Only the simulation gives a lifetime cost, so a set left out could be cheaper.
+        if upgrade.count < upgrade.of:
             return UNDECIDED
-        before = _offered_before(
-            candidates, next(_keys(goal, candidates, [upgrade.row]))
-        )
-        if before is None:
+    elif upgrade.cut is not None or upgrade.count < upgrade.of:
+        offered = _offered_before(candidates, row.units)
+        if offered is None:
             return UNDECIDED
         if upgrade.cut is not None:
-            if len(before) != upgrade.cut.cheaper:
+            if len(offered) != upgrade.cut.cheaper:
                 return UNDECIDED
-        elif before != {r.units for r in rows[:place]}:
+        elif offered != {upgrade.simulated[k].units for k in before}:
             return UNDECIDED
-    return PROVEN if upgrade.row.units.counts else NOT_NEEDED
+    return PROVEN if row.units.counts else NOT_NEEDED
 
 
 @dataclass(frozen=True)
@@ -1111,20 +1286,6 @@ class Step:
 
 
 @dataclass(frozen=True)
-class LeftOut:
-    """Something the result does not count, in words the user reads, and which way it can move the figures."""
-
-    id: str
-    text: str
-    effect: str
-
-    def __post_init__(self):
-        _text(self.id, "what is left out")
-        _text(self.text, "the words for what is left out")
-        _one_of(self.effect, EFFECTS, "the effect of what is left out")
-
-
-@dataclass(frozen=True)
 class Verdict:
     state: str
     reasons: tuple[str, ...]
@@ -1191,7 +1352,8 @@ class ProjectLimit:
 @dataclass(frozen=True)
 class Result:
     """One integrated design run (module docstring). ``other_baselines`` holds the two other meanings of "without
-    upgrades", each with its figures or the reason it has none. Amounts are in ``currency`` of ``money_year``."""
+    upgrades", each with its figures or the reason it has none. Amounts are in ``currency`` of ``money_year``. A run
+    that was cancelled or failed has no result; a search that ended at its limit is done, with the outcome undecided."""
 
     site_version: SiteVersion
     site: Site
@@ -1230,10 +1392,12 @@ class Result:
             tuple(s.name for s in self.steps) == STEPS,
             f"a result has its steps in order: {', '.join(STEPS)}",
         )
+        self._check_steps()
         baselines = (self.baseline, *self.other_baselines)
         _once((b.kind for b in baselines), "each kind of baseline")
         for row in self._rows():
             self._check_row(row)
+        self._check_together()
         self._check_upgrade()
         self._check_compliance()
         self._check_validated()
@@ -1243,8 +1407,55 @@ class Result:
         found += [*self.upgrade.simulated, self.upgrade.confirmed]
         return [r for r in found if r is not None]
 
-    def _done(self, *names: str) -> bool:
-        return all(s.status == DONE for s in self.steps if s.name in names)
+    def _ran(self, name: str) -> bool:
+        return self.steps[STEPS.index(name)].status == DONE
+
+    def _check_steps(self) -> None:
+        no_model = "electrical_model" in {a.part for a in self.site.absent}
+        for name in (BASELINE, UPGRADE, COMPLIANCE):
+            _need(
+                self._ran(name) or (name == COMPLIANCE and no_model),
+                f"a stored result has its {name} step done",
+            )
+        _need(
+            self._ran(COMPLIANCE) == (self.compliance.status != NOT_RUN),
+            "compliance was run exactly when its step is done",
+        )
+
+    def _check_together(self) -> None:
+        """What has to be the same in every row, and what the load flow of the outage states has to have judged."""
+        rows = self._rows()
+        _need(
+            len({frozenset(r.annual_parts) for r in rows}) == 1,
+            "the yearly cost contains the same parts in every row",
+        )
+        references: dict[tuple, Reference] = {}
+        for i in (i for r in rows for i in r.indices if i.reference is not None):
+            first = references.setdefault((*i.scope, i.period), i.reference)
+            _need(
+                i.reference == first,
+                "a share has the same reference in every row of a period",
+            )
+
+        def shares(some: Iterable[Evaluated]) -> set[float | None]:
+            return {
+                i.covered
+                for r in some
+                for i in r.indices
+                if i.state == JUDGED and i.subject != WHOLE_SITE
+            }
+
+        if self._ran(OUTAGE_LOAD_FLOW):
+            _need(
+                None not in shares([self.upgrade.answer]),
+                "after a load flow the answer says which share it judged",
+            )
+            return
+        _need(shares(rows) <= {None}, "without a load flow no share was judged")
+        _need(
+            COVERAGE in {x.id for x in self.left_out},
+            "without a load flow the share judged is named as left out",
+        )
 
     def _check_row(self, row: Evaluated) -> None:
         _need(
@@ -1255,8 +1466,16 @@ class Result:
         for cid, k in row.units.counts.items():
             _need(cid in offered, f"{cid} is not a candidate of this result")
             _need(k <= offered[cid].max_units, f"more of {cid} than are offered")
-        capex = _capex(row.units, {c.id: c.capex_eur for c in self.candidates})
-        _need(_same(row.capex_eur, capex), "a set costs the sum of its units")
+        prices = _prices(self.candidates)
+        _need(
+            _same(row.capex_eur, _capex(row.units, prices)),
+            "a set costs the sum of its units",
+        )
+        _need(
+            row.unpriced == tuple(_missing(row.units, prices)),
+            "a set names the units without a price",
+        )
+        no_data = {c for c in row.units.counts if offered[c].repair_h is None}
         periods = {p.name for p in self.site.periods}
         products = {p.id for p in self.goal.products}
         for i in row.indices:
@@ -1265,13 +1484,12 @@ class Result:
                 i.product is None or i.product in products,
                 f"{i.product} is not a product of this goal",
             )
-            _need(
-                i.state != JUDGED
-                or i.subject == WHOLE_SITE
-                or i.covered is not None
-                or COVERAGE in {x.id for x in self.left_out},
-                "a figure that does not say which share was judged is named as left out",
-            )
+            if i.state == JUDGED and i.subject != WHOLE_SITE:
+                open_ = no_data - {x.id for x in i.held_back}
+                _need(
+                    not open_,
+                    f"{', '.join(sorted(open_))} has no outage data, so the figure is held back by it",
+                )
         for t in self.goal.targets:
             have = {i.period for i in row.indices if i.answers(t)}
             _need(have == periods, "a figure is missing for a target in a period")
@@ -1297,15 +1515,17 @@ class Result:
             up.of == math.prod(c.max_units + 1 for c in self.candidates),
             "the number of sets on offer does not match the candidates",
         )
-        keys = list(_keys(self.goal, self.candidates, up.simulated))
+        prices = _prices(self.candidates)
+        keys = [_key(self.goal, prices, r) for r in up.simulated]
         _need(
             all(a < b for a, b in zip(keys, keys[1:])),
             "the simulated sets are cheapest first, each once",
         )
         known = {x.id for x in self.limits}
+        start = self.baseline.kind, sizes_id(self.baseline.dimensioned)
         for row in up.simulated:
             _need(
-                row.design.baseline == self.baseline.kind,
+                (row.design.baseline, row.design.sizes) == start,
                 "every set starts from the result's baseline",
             )
             _need(
@@ -1338,7 +1558,7 @@ class Result:
             "the cheapest set without the project's limits does not match the rows",
         )
         found = search_outcome(self.goal, self.candidates, up)
-        if base is None or not self._done(BASELINE, UPGRADE):
+        if base is None:
             found = UNDECIDED
         _need(up.outcome == found, f"the simulated sets show {found}, not {up.outcome}")
         _need(
@@ -1353,6 +1573,16 @@ class Result:
         _need(
             up.confirmed.design == up.row.design,
             "the confirmation is of the chosen set",
+        )
+        _need(
+            dataclasses.replace(
+                up.confirmed,
+                indices=up.row.indices,
+                target_states=up.row.target_states,
+                goal_state=up.row.goal_state,
+            )
+            == up.row,
+            "the confirmation differs from the chosen set only in its figures",
         )
         used = {i.draws.seed for r in up.simulated for i in r.indices if i.draws}
         fresh = {i.draws.seed for i in up.confirmed.indices if i.draws}
@@ -1386,11 +1616,11 @@ class Result:
         _need(
             self.upgrade.outcome in (PROVEN, NOT_NEEDED)
             and self.compliance.status == PASS
-            and self._done(*STEPS)
+            and self._ran(OUTAGE_LOAD_FLOW)
             and all(i.covered == 1 for i in judged)
             and all(x.effect == BETTER for x in self.left_out),
-            "a design is validated only when it reaches its goal, passes every check, every step is done, every "
-            "outage state is judged and nothing left out can make it worse",
+            "a design is validated only when it reaches its goal, passes every check, the load flow is run, "
+            "every outage state is judged and nothing left out can make it worse",
         )
 
     def to_dict(self) -> dict:
@@ -1404,29 +1634,35 @@ class Result:
 def curve_of(sets: Iterable[Evaluated], target: Target) -> tuple[int, ...]:
     """The places of the sets no other beats on both cost and the target's index, in the order given (cheapest
     first). The worst period counts. A set without a judged figure in it, or that does not serve its load when nothing
-    fails, is left out."""
+    fails, is left out. A set is compared only with those that lack the same prices."""
     sign = 1 if target.rule == AT_MOST else -1
-    out, best = [], math.inf
+    out: list[int] = []
+    best: dict[tuple, float] = {}
     for k, s in enumerate(sets):
         rows = [i for i in s.indices if i.answers(target)]
         if not rows or s.dispatch != SERVED or any(i.state != JUDGED for i in rows):
             continue
         worst = max(sign * i.value for i in rows)
-        if worst < best:
-            best = worst
+        lacks = tuple((c, s.units.counts[c]) for c in s.unpriced)
+        if worst < best.get(lacks, math.inf):
+            best[lacks] = worst
             out.append(k)
     return tuple(out)
 
 
 def cut(result: Result, most: int) -> Result:
     """``result`` with at most ``most`` simulated sets, and the true numbers beside them. The chosen one, the one
-    without limits, the first undecided one and the baseline stay, then the curves, then the sets with one unit fewer
+    without limits, the first that keeps the outcome open and the baseline stay, then the curves, then the sets with one unit fewer
     than the chosen one, then the cheapest."""
     up, most = result.upgrade, max(most, 4)
     rows = up.simulated
     if len(rows) <= most:
         return result
-    fits, mine = [r.fits() for r in rows], up.row.units.counts
+    mine, before = up.row.units.counts, _before(result.goal, result.candidates, up)
+    # What decides the outcome: a set that may cost less and is no miss, or any that is not decided.
+    fits = [r.fits() for r in rows]
+    open_ = [k for k in before if fits[k] is not False]
+    open_ += [k for k, fit in enumerate(fits) if fit is None]
     fewer = [
         k
         for k, r in enumerate(rows)
@@ -1435,7 +1671,7 @@ def cut(result: Result, most: int) -> Result:
     ]
     wanted = [up.chosen]
     wanted += [] if up.without_limits is None else [up.without_limits]
-    wanted += [fits.index(None)] if None in fits else []
+    wanted += open_[:1]
     wanted += [k for k, r in enumerate(rows) if not r.units.counts]
     wanted += [*(k for c in up.curves for k in c), *fewer, *range(len(rows))]
     keep = sorted(list(dict.fromkeys(wanted))[:most])
@@ -1450,7 +1686,7 @@ def cut(result: Result, most: int) -> Result:
             else keep.index(up.without_limits),
             simulated=kept,
             curves=tuple(curve_of(kept, t) for t in result.goal.targets),
-            cut=Cut(up.count, up.cut.cheaper if up.cut else up.chosen),
+            cut=Cut(up.count, up.cut.cheaper if up.cut else len(before)),
         ),
     )
 
