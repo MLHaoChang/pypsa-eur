@@ -213,11 +213,10 @@ def _write_pid(path: str) -> None:
 
 
 def _take_file(path: str, store: str) -> bool:
-    """Hold the lock file at ``path`` until this process ends, or raise
-    ``StoreRefused``. False when this process already holds it."""
+    """Hold the lock file at ``path``, in a resolved folder, until this process
+    ends, or raise ``StoreRefused``. False when this process already holds it."""
     from harness import durable
 
-    path = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
     with _TAKE_LOCK:
         if path in _HELD:
             return False

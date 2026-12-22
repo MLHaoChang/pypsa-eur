@@ -31,16 +31,16 @@ IN_USE = "Another PyPSA Studio server"
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
     """Each test starts with no lock held and a plain one-worker command line."""
-    held = dict(app_workers._HELD)
     declared = app_workers._DECLARED
-    app_workers._HELD.clear()
-    app_workers._DECLARED = None
+    # Released, not only forgotten: an earlier test may have started the app, and
+    # its locks would refuse the next start in this same process.
+    app_workers._reset_for_tests()
     monkeypatch.delenv("WEB_CONCURRENCY", raising=False)
+    monkeypatch.delenv("UVICORN_WORKERS", raising=False)
     monkeypatch.delenv("UVICORN_RELOAD", raising=False)
     monkeypatch.setattr(app_workers.sys, "argv", ["uvicorn", "main:app"])
     yield
     app_workers._reset_for_tests()
-    app_workers._HELD.update(held)
     app_workers._DECLARED = declared
 
 

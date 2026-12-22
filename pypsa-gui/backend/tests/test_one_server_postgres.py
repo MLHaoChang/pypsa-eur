@@ -107,8 +107,8 @@ def cluster():
 
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
-    held = dict(app_workers._HELD)
-    app_workers._HELD.clear()
+    declared = app_workers._DECLARED
+    app_workers._reset_for_tests()  # released, not only forgotten
     monkeypatch.setattr(postgres_store_lock, "CHECK_S", 0.2)
     monkeypatch.setattr(postgres_store_lock, "RETRY_S", 0.2)
     monkeypatch.setattr(app_workers, "BUSY_WAIT_S", 1.0)
@@ -116,7 +116,7 @@ def _fresh(monkeypatch):
     monkeypatch.delenv("WEB_CONCURRENCY", raising=False)
     yield
     app_workers._reset_for_tests()
-    app_workers._HELD.update(held)
+    app_workers._DECLARED = declared
 
 
 _HOLDER = """
@@ -189,6 +189,31 @@ def test_second_server_is_refused_until_the_first_one_dies(
     app_workers.hold_project_store(
         cluster.url(), tmp_path / "p"
     )  # a second lifespan entry
+
+
+def test_a_server_that_is_still_stopping_is_waited_for(
+    cluster, tmp_path, hold_elsewhere, monkeypatch
+):
+    monkeypatch.setattr(app_workers, "BUSY_WAIT_S", 20.0)
+    other = hold_elsewhere(cluster.url())
+    timer = threading.Timer(0.8, other.kill)
+    timer.start()
+    try:
+        app_workers.hold_project_store(cluster.url(), tmp_path / "p")
+    finally:
+        timer.join()
+
+
+def test_a_healthy_lock_is_left_alone(cluster, tmp_path, caplog):
+    app_workers.hold_project_store(cluster.url(), tmp_path / "p")
+    lock = next(v for k, v in app_workers._HELD.items() if k.startswith("postgresql"))
+    backend, checks = _lock_backend(cluster), []
+    real = lock._still_held
+    lock._still_held = lambda: checks.append(real()) or checks[-1]
+    _wait_for(lambda: len(checks) >= 3)
+    assert set(checks) == {True}
+    assert _lock_backend(cluster) == backend
+    assert "server lock" not in caplog.text
 
 
 def test_real_servers_on_postgres(cluster, tmp_path):

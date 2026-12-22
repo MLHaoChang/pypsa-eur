@@ -30,6 +30,7 @@ def environment(tmp_path, *, data="data", projects="projects", **extra) -> dict:
         not in (
             "DATABASE_URL",
             "WEB_CONCURRENCY",
+            "UVICORN_WORKERS",
             "UVICORN_RELOAD",
             "PYTEST_CURRENT_TEST",
         )
