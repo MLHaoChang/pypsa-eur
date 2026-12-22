@@ -331,6 +331,9 @@ ALLOWED = {
     ("routers/compare.py", "_read_network_nowait", "_network_from_bytes"): (
         "takes the lock with acquire(blocking=False), never waiting"
     ),
+    ("services/campus_electrical_service.py", "_saved_link", "open_dataset"): (
+        "takes the lock with acquire(blocking=False), never waiting"
+    ),
     ("services/profile_gen/atlite_source.py", "generate_frame", "Cutout"): (
         "given data already in memory, it opens no file"
     ),
