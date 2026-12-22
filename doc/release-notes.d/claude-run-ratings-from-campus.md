@@ -1,0 +1,1 @@
+* Fix(gridspine): The judgment of an EMT pack without ratings of its own takes the rated power from the connection capacity in the run's campus file. It looked in the wrong place of the file, so it never found one and left every check on active power undecided.

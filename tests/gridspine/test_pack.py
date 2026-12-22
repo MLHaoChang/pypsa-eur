@@ -7,6 +7,7 @@ import json
 
 import numpy as np
 import pytest
+import yaml
 
 from gridspine.drivers.readback import (
     RATED_MW_SOURCE,
@@ -21,6 +22,7 @@ from gridspine.handoff.test_battery import (
     Thevenin,
     battery_json,
 )
+from gridspine.ingest.campus import load_campus
 from gridspine.readback.pack import (
     KNOWN_CONTRACT_VERSIONS,
     KNOWN_PACKS,
@@ -32,6 +34,7 @@ from gridspine.readback.pack import (
     status_counts,
 )
 from gridspine.schema.contracts import ContractError
+from tests.gridspine.test_campus import campus_spec, t
 
 CITE = {"clause": "synthetic test clause", "source": "assumed"}
 PROFILE = {
@@ -384,7 +387,10 @@ def test_tiny_positive_rating_is_accepted():
 
 
 def test_run_ratings_reads_the_campus_connection(tmp_path):
-    (tmp_path / "campus.yaml").write_text("pcc:\n  p_connection_mw: 80.0\n")
+    # as a run stores it: under "campus", with the source beside the value
+    (tmp_path / "campus.yaml").write_text(
+        "campus:\n  pcc:\n    p_connection_mw: {value: 80.0, source: datasheet}\n"
+    )
     r = run_ratings(tmp_path)
     assert r.rated_mw == 80.0 and r.mw_source == RATED_MW_SOURCE
     assert r.rated_mva is None
@@ -399,9 +405,24 @@ def test_run_ratings_reads_the_campus_connection(tmp_path):
     with pytest.raises(ContractError, match="rated_mw needs a stated source"):
         run_ratings(tmp_path, rated_mw=90.0)
     assert run_ratings(tmp_path / "none").rated_mw is None
-    for text in ("", "name: x\n", "pcc:\n", "pcc:\n  vn_kv: 33\n"):
+    for text in (
+        "",
+        "campus:\n",
+        "campus:\n  pcc:\n",
+        "campus:\n  pcc:\n    vn_kv: 33\n",
+    ):
         (tmp_path / "campus.yaml").write_text(text)
         assert run_ratings(tmp_path).rated_mw is None
+
+
+def test_run_ratings_reads_the_file_the_campus_study_reads(tmp_path):
+    spec = campus_spec()
+    spec["campus"]["pcc"]["p_connection_mw"] = t(37.5, "datasheet")
+    (tmp_path / "campus.yaml").write_text(yaml.safe_dump(spec))
+    params = load_campus(tmp_path / "campus.yaml").params
+    (want,) = params.loc[params["param"] == "p_connection_mw", "value"]
+    r = run_ratings(tmp_path)
+    assert want == 37.5 and (r.rated_mw, r.mw_source) == (want, RATED_MW_SOURCE)
 
 
 # --- pack binding ---------------------------------------------------------------------------------------------
