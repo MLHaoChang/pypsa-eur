@@ -1,0 +1,18 @@
+# affected-tests 2026-12-22 09:47:05 238 files, 3 jobs
+tests/test_aa06_displayed_families.py  PASS  41p 0f  70s
+tests/test_aa06_displayed_s3a.py  PASS  113p 0f  209s
+tests/test_aa06_displayed_s3b1.py  PASS  131p 0f  264s
+tests/test_aa06_displayed_s3b2.py  PASS  104p 0f  266s
+tests/test_aa36_card_text.py  PASS  110p 0f  46s
+tests/test_aa06_displayed_s6b.py  PASS  86p 0f  131s
+tests/test_aa06_displayed_s6a.py  PASS  85p 0f  208s
+tests/test_ac_pf_link_dispatch.py  PASS  8p 0f  38s
+tests/test_adequacy_abort.py  PASS  28p 0f  30s
+tests/test_adequacy_common_cause.py  PASS  41p 0f  29s
+tests/test_adequacy_bop.py  PASS  53p 0f  36s
+tests/test_adequacy_activity.py  PASS  26p 0f  51s
+tests/test_adequacy_copt_endpoint.py  PASS  5p 0f  16s
+tests/test_adequacy_demand_basis.py  PASS  11p 0f  19s
+tests/test_adequacy_fmeca.py  PASS  48p 0f  19s
+tests/test_adequacy_coupling_endpoint.py  PASS  44p 0f  38s
+tests/test_adequacy_fmeca_http.py  PASS  21p 0f  15s
