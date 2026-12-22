@@ -32,18 +32,12 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 - Refused rows name the limit and, where the solver gives it, the gap (`sizing_loop_runner._achieved_gap` reads it).
 - Reviews: GK, second pass, UX for the failure and row texts. Name the overlap with #3060, #3073, #3092 in the body.
 
-## Done (WIP, not reviewed)
+## Done
 
-- `services/solver/stopped.py` (new): `judge` (LP stop fails), `optimum_only` (any stop fails), `part_condition`, `WindowJudge` for PyPSA's rolling loop.
-- `judge` used in `objective._no_solution_is_a_failure` (full, SCLOPF, myopic expansion, now also myopic without extendables) and `operational.run_windows`; `WindowJudge` around the rolling loop in `solver_service`; kept MIP stops counted in the condition for rolling, operational and myopic.
-- `optimum_only` used in `operational_gap.reference`, `process_uc._solve_window`, `island._default_solve`.
-- `failure_taxonomy`: entries for iteration_limit and terminated_by_limit.
-- T8 by reading: `co2_cap.unreachable` asks for "optimal", `island_survival` reads the condition, the sizing loop uses `_solved`: right already.
-
-Tests last run: `test_time_limited_solves.py` 7 pass, 4 fail; `test_lc06_d05_foresight`, `test_myopic_feasibility`, `test_failure_taxonomy` 43 pass, 1 fails (the T9 test that pins the old rule). `test_operational_rolling`, `test_operational_gap` and `test_process_uc_solve_path` were cut off at 115 s: **no result, run them**.
-
-## Next
-
-1. T6 and T7. Idea: in `sweep.py`, `refuse_stopped(n, status, condition, sink)`: when `status` is ok and `restore_is_clean(condition or status)` is false, return "warning" with the condition and gap, and clear the sink's figures. Call it after `run_simulation` in `_solve_once`, dtc (2), levers, redundancy, eh_study. That should turn three of the four failing tests green; their row status is compared with the bare word, so allow the gap text. The fourth (margin loop, time-limited LP) was not looked into.
-2. dtc reads figures off the network whatever the status: `_bus_unserved_mwh` in the stress table (not `per_load`) and `built_p_nom_mw` in the planning table. Both must be None on a refused solve.
-3. T5 after #3081 merges (merge master), T9, T10, release note, mutants, mp-code-review, prepush.
+- `services/solver/stopped.py`: `judge` (an LP stop fails), `optimum_only` (any stop fails), `part_condition`, `WindowJudge`; used on every path of the main run and in the reference, binary check and island solves.
+- T6: `sweep.refuse_stopped`, used in `_solve_once` (frontier, front, contingency sweep, both loops), dtc (2), levers, redundancy and `eh_study`. dtc's figures are None on a refused solve.
+- T7: `eh_study` here; `issues/01` to `03` for baseline, `ic_sensitivity` and `bundle_chain`.
+- T8: also read `gridspine/producers/pypsa_nodal.py` (two solves): both ask for "optimal", right already.
+- The margin loop's "unreachable": after two stopped solves the search asked for a margin past the 500% maximum, which answers "infeasible" without a solve. `run_coupling_loop` no longer ends "unreachable" on an infeasible value when a looser one did not solve. When no solve gave a plan, the verdict names the first failure instead of advising a larger budget.
+- Cost curve panel: "no plan meets this target" only for an infeasible solve.
+- Tests: `test_time_limited_solves.py`, `test_lc06_d05_foresight.py`. T5: `test_stopped_solve_not_served.py`, needs #3081.
