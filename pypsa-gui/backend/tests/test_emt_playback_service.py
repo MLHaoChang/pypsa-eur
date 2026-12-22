@@ -10,7 +10,10 @@ from __future__ import annotations
 import csv
 import io
 import json
+import pathlib
 import shutil
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pandas as pd
@@ -857,6 +860,21 @@ def test_any_error_while_the_project_is_read_is_a_logged_reason(
     if not (where == "runs" and type(error) is TypeError):  # named by the reader itself
         logged = [r.exc_info[1] for r in caplog.records if r.exc_info]
         assert error in logged
+
+
+def test_the_service_loads_in_a_build_without_gridspine():
+    code = (
+        "import sys; sys.modules['gridspine'] = None; "
+        "from services import emt_playback as E; assert E.Playback is None and E.EMPTY.kwargs == {}"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=pathlib.Path(E.__file__).parents[1],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
 
 
 # -- a run replaced while it is read (W8) --------------------------------------------------------------------------

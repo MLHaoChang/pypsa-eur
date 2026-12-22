@@ -28,8 +28,6 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from gridspine.handoff.emt_playback import SERIES, Playback, PlaybackWindow
-from gridspine.schema.contracts import ContractError
 from services import dc_hires_settings, project_registry, study_chain
 from services.dc_cooling_plant import CoolingPlantUnreadable
 from services.dc_hires_load import HIRES_DIR, MANIFEST, inputs_digest, load_windows
@@ -37,6 +35,20 @@ from services.dc_load_profile import META_KEY
 from services.solver import load_smoothing_view as view
 from services.solver.load_smoothing_store import _root
 from services.study_chain import record as R
+
+# Guarded as in `campus_electrical_service`, for the same reason: a build without gridspine still starts. Nothing
+# here runs there, since only a campus run calls `read`.
+try:
+    from gridspine.drivers import campus_study as cs
+    from gridspine.handoff.emt_playback import SERIES, Playback, PlaybackWindow
+    from gridspine.schema.contracts import ContractError
+except ImportError:
+    cs = Playback = PlaybackWindow = None
+    SERIES = ()
+
+    class ContractError(Exception):
+        """Stand-in so the classes and ``except`` clauses below still parse."""
+
 
 logger = logging.getLogger(__name__)
 
@@ -179,19 +191,18 @@ def _campus_context(d: pathlib.Path, name: str, run_dir: pathlib.Path):
     """The saved project as a private context on the network the campus run read: the file its manifest names (the
     saved ``network.nc``, or the Guided study's solve). A file outside the project folder is never opened, and one
     that is no longer the file the run digested is refused before it is loaded, and again after."""
-    from gridspine.drivers.campus_study import CAMPUS_MANIFEST, _sha256_file
     from services.ic_sensitivity import StepStale, _load_saved
     from services.pypsa_service import PyPSAService
 
     try:
-        manifest = json.loads((run_dir / CAMPUS_MANIFEST).read_text())
+        manifest = json.loads((run_dir / cs.CAMPUS_MANIFEST).read_text())
         path, digest = (
             pathlib.Path(manifest["network_path"]).resolve(),
             manifest["network_sha256"],
         )
         if not path.is_relative_to(d.resolve()):
             raise EmtInputsUnreadable(NETWORK_UNREADABLE)
-        if _sha256_file(path) != digest:
+        if cs._sha256_file(path) != digest:
             raise EmtInputsUnreadable(NETWORK_CHANGED)
         ctx = _load_saved(str(d), name)
         if path != (d / "network.nc").resolve():
@@ -201,7 +212,7 @@ def _campus_context(d: pathlib.Path, name: str, run_dir: pathlib.Path):
             with PyPSAService.get_netcdf_io_lock():
                 PyPSAService.import_network_from_netcdf(solved, path)
             ctx.network = solved
-        read_now = _sha256_file(path)
+        read_now = cs._sha256_file(path)
     except StepStale as exc:
         raise EmtInputsUnreadable(BEING_SAVED) from exc
     if read_now != digest:
