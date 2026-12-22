@@ -10,18 +10,18 @@ Plan, 22 December 2026, master 05ac647b. No product code yet. **Run** = I ran it
 1. **One simulation can serve every site type.** A prototype with no template name in it dispatches electricity, hydrogen and ammonia, with stores, through drawn outages (Run). It takes about 1 s per simulated year on one core. Today's simulation covers electricity only.
 2. **Lost product is a real figure, not a detail.** On the least-cost plans the site's electricity is served to 99.99 % or better, but only about 98.7 % of the hydrogen and 97 % of the ammonia is delivered (Run, prototype, 20 to 40 draws).
 3. **The microgrid cannot reach its goal by adding diesels or batteries.** Its hospital hangs on one feeder: 87.6 h/yr against a goal of 3 (Run, today's certificate). A second feeder must be among the offered upgrades.
-4. **The reserve-margin search and the cost-reliability front refuse all five site types tried,** because the grid behind the connection has no outage data (Run).
-5. **One question for the owner:** the default goal of a site that sells a product. See the end.
+4. **The reserve-margin search and the cost-reliability front refuse all five site types,** because the grid behind the connection has no outage data (Run).
+5. **Decided by the owner:** a site that sells a product aims for 99 % of its contracted yearly amount by default. See the end.
 
 ## What the goal means per site type
 
 | Site type | Goal and unit | Proposed default | Source |
 |---|---|---|---|
 | Microgrid, single and staged | Hours per year in which load is not served, for all load and for the hospital by itself. Energy not served beside it | **3 h/yr**, as the app proposes today | Reliability standard of Great Britain and France, 3 h/yr ([EPRI table](https://msites.epri.com/resource-adequacy/metrics/practices-and-standards), 2021-2022). The same page lists Spain's island grids at one day in ten years, which is stricter and counts days, not hours |
-| Hydrogen, single and staged | Share of the contracted hydrogen delivered per year, in % and t. Beside it: hours below the contract, and hours of process load not served | **99 %**, assumed (owner question) | No public figure for industrial hydrogen delivery found. Nearest: 99 % availability target for hydrogen refuelling stations ([Clean Hydrogen JU](https://www.clean-hydrogen.europa.eu/knowledge-management/strategy-map-and-key-performance-indicators/clean-hydrogen-ju-sria-key-performance-indicators-kpis_en); the values 96, 98, 99 are read as 2020, 2024, 2030). That counts hours open, not yearly amounts |
-| Ammonia, staged | Share of the contracted ammonia delivered from own production per year, in % and t. Bought-in ammonia is shown beside it with its cost, and does not count: with it every plan reaches 100 % | **99 %**, assumed (owner question) | None found for ammonia. A yearly contracted amount is the usual form: H2Global sets penalties for missing it, no percentage published ([Slaughter and May, 2023](https://slaughterandmay.com/media/zt0j3y22/h2global__the_emergence_of_a_new_standard_offtake_agreement_for_synthetic_fuels__4265pdf.pdf)) |
+| Hydrogen, single and staged | Share of the contracted hydrogen delivered per year, in % and t. Beside it: hours below the contract, and hours of process load not served | **99 %**, assumed (PRODUCT-GOAL-1) | No public figure for industrial hydrogen delivery found. Nearest: 99 % availability target for hydrogen refuelling stations ([Clean Hydrogen JU](https://www.clean-hydrogen.europa.eu/knowledge-management/strategy-map-and-key-performance-indicators/clean-hydrogen-ju-sria-key-performance-indicators-kpis_en); the values 96, 98, 99 are read as 2020, 2024, 2030). That counts hours open, not yearly amounts |
+| Ammonia, staged | Share of the contracted ammonia delivered from own production per year, in % and t. Bought-in ammonia is shown beside it with its cost, and does not count: with it every plan reaches 100 % | **99 %**, assumed (PRODUCT-GOAL-1) | None found for ammonia. A yearly contracted amount is the usual form: H2Global sets penalties for missing it, no percentage published ([Slaughter and May, 2023](https://slaughterandmay.com/media/zt0j3y22/h2global__the_emergence_of_a_new_standard_offtake_agreement_for_synthetic_fuels__4265pdf.pdf)) |
 | Hybrid plant | Export delivered, in % of what the same plant would deliver with no failure. Beside it: hours per year with the export connection out, and MWh lost | **97 %** | Wind: 97.6 % operational availability and 96.9 % average contract guarantee (Sandia, [SAND2013-7288](https://www.osti.gov/servlets/purl/1096478)). Solar: median 99 % ([OSTI 2318550](https://www.osti.gov/biblio/2318550)). These count time, not energy |
-| Concentrator, staged | Share of the planned concentrate shipped per year, in % and t. Beside it: hours of site load not served | Site load **3 h/yr**; concentrate **99 %**, assumed (owner question) | No primary source found. A 92 % concentrator availability appears in a press summary of one project; it is a design figure for the plant, not for deliveries |
+| Concentrator, staged | Share of the planned concentrate shipped per year, in % and t. Beside it: hours of site load not served | Site load **3 h/yr**; concentrate **99 %**, assumed (PRODUCT-GOAL-1) | No primary source found. A 92 % concentrator availability appears in a press summary of one project; it is a design figure for the plant, not for deliveries |
 | Heat | Share of heat served and hours below the demand | none yet | - |
 
 The European hydrogen auction ends a grant below 30 % of the yearly volume over three years ([draft terms, IF26](https://climate.ec.europa.eu/document/download/83a8b8a1-e85e-4702-bddb-7743bb58410b_en?filename=if_hydrogen_auction_tnc_en.pdf)). That is a subsidy rule, far too low for a design goal.
@@ -36,24 +36,25 @@ Run once each on the templates as shipped (the concentrator on its first period 
 |---|---|---|---|---|---|
 | Goal shown | 3 h/yr, assumed | none | none | none | 3 h/yr, assumed |
 | Baseline, electricity, as shipped, all candidates at zero | 6.2 ± 2.4 h/yr; staged 486 | 1.6 ± 0.9 h/yr | **refused**: nothing to sample | 5.6 ± 2.6 h over three periods | **293 ± 43 h, about 8.5 times too high** (note 1) |
-| Least-cost solve | 4 s; staged 35 s | 4 s; staged 8 s | 13 s | 60 s | 43 s for one period; three periods not finished |
+| Least-cost solve | 4 s; staged 35 s | 4 s; staged 8 s | 13 s | 60 s | 43 s for one period, 142 s for all three |
 | Simulation on that plan | 0 h; staged 0 h (note 2) | 2.0 h/yr; staged 9 to 23 h/yr by period | **refused** | 6.6 h over three periods | 151 h/yr, wrong (note 1) |
-| Search by energy cap | "met" at 3 h (note 2) | "met"; staged **unreachable**: the cap never binds | **refused**: no value of lost load | not finished | not run |
-| Search by reserve margin; front | **refused** (note 3) | **refused** | **refused** | margin **refused** | margin **refused** |
-| Reliability study | runs; certificate **fails at 87.6 h/yr** | runs, but no certificate: no goal | **refused**: no value of lost load | not finished | not run |
-| Campus draft and grid study | run (50 s; staged 123 s) | run (60 s; staged 167 s); reactive power needs the added measures | runs (19 s); **no cable in the library** for the connection | not finished | not run |
-| Grid checks | N-1 fails in 4 of 18 cases (staged 12 of 84) | N-1 fails in 2 of 14 (staged 6 of 54) | nearly all "unknown" | not finished | not run |
-| Control strategy | **"Run the campus study first"** after a finished study (note 4) | **incomplete**: no fault level at the hub bus | as microgrid | not finished | not run |
-| Study chain | every stage "not run"; closed to this template | same | same | not finished | not run |
-| Investment case | runs | runs | **refused after the grid study** (note 5) | not finished | not run |
+| Search by energy cap | "met" at 3 h (note 2) | "met"; staged **unreachable**: the cap never binds | **refused**: no value of lost load | **unreachable**: the cap never binds | **unreachable**: the cap never binds |
+| Search by reserve margin; front | **refused** (note 3) | **refused** | **refused** | **refused** | **refused** |
+| Reliability study | runs; certificate **fails at 87.6 h/yr** | runs, but no certificate: no goal | **refused**: no value of lost load | runs (306 s), no certificate: no goal | runs (339 s); certificate **fails at 8.4 h/yr** (note 1) |
+| Campus draft and grid study | run (50 s; staged 123 s) | run (60 s; staged 167 s); reactive power needs the added measures | runs (19 s); **no cable in the library** for the connection | run (60 s) | run (20 s); **no transformer in the library** for the connection |
+| Grid checks | N-1 fails in 4 of 18 cases (staged 12 of 84) | N-1 fails in 2 of 14 (staged 6 of 54) | nearly all "unknown" | N-1 fails in 6 of 24 | N-1 fails in 2 of 4; each mill start dips the voltage by 30 % against a limit of 3 %; weak grid flagged |
+| Control strategy | **"Run the campus study first"** after a finished study (note 4) | **incomplete**: no fault level at the hub bus | as microgrid | **incomplete**, as hydrogen | **incomplete**, no fault level at the site bus |
+| Study chain | every stage "not run"; closed to this template | same | same | same | same |
+| Investment case | runs | runs | **refused after the grid study** (note 5) | runs | **refused** (note 6) |
 
-1. One period, as the two concentrator figures here are: with the connection out 0.2 % of the time, about 17.5 h are expected; the plan gives 151 h. Each hour of this template stands for 8.5 hours of the year, and the figure is too high by about that factor. Likely the step-length fault E4-03; the code was not checked.
+1. One period, as the two concentrator figures here are: with the connection out 0.2 % of the time, about 17.5 h are expected; the plan gives 151 h. Each hour of this template stands for 8.5 hours of the year, and the figure is too high by about that factor. Likely the step-length fault E4-03; the code was not checked. The certificate of the reliability study gives 8.4 h/yr on its own plan, so the two views of this site do not agree.
 2. These two views leave out the hospital feeder and say so in a note, yet the headline reads "met". The same site then fails its certificate. The integrated result must use the certificate's scope only.
 3. The refusal names the source behind the grid connection (`mainland_supply`, `grid_supply`): it has no outage data. The connection itself does have them.
 4. The study had finished without error, so the message is wrong or its strength table is missing on these sites. Cause not looked at.
 5. The campus library is priced in 2025 money and the plant in 2030, with no conversion. So choosing electrical assets blocks the finance step on this site.
+6. `value_flows_not_configured`. The walk built this template on one period only, so this may come from the walk and not from the app. Not looked at.
 
-**Concentrator.** One period solves in 43 s, with other runs beside it. The solve of all three periods was still running when this was written, so its time is not known. The walk had not yet reached the steps marked "not run", nor those marked "not finished" for ammonia.
+**Concentrator.** It does solve: 43 s for one period and 142 s for all three, with other runs beside it. The earlier 85 s in `state.md` was a limit set too short.
 
 **Not run at all:** the frequency loop, the joint electrical optimisation, the sizing loop (it needs power-quality tags that no template here carries), chat and reports.
 
@@ -141,15 +142,12 @@ Found while running, for the inventory in `generic.md`:
 | 5. Ammonia | two stores in a row, minimum load | slice 4 |
 | 6. Concentrator | tonnes, stockpile, mills | slice 5, and a solve that finishes |
 
-This puts the hybrid plant before hydrogen, unlike `packages.md`: its goal needs the least new simulation. For the planning lead to confirm.
+The hybrid plant comes before hydrogen, because its goal needs the least new simulation. Confirmed by the planning lead: T2 and T3 in `packages.md` swap.
 
 **"As first dimensioned" needs a solve on three templates.** Ammonia ships with no store and no tank, the hydrogen hub's staged plan and the staged microgrid grow beyond what they ship with. Their baseline is the least-cost plan with no outages, not the shipped sizes: the staged microgrid's 486 h above is mostly missing capacity, not failures.
 
-## For the owner
+## Decided on 22 December
 
-**What should a site that sells hydrogen, ammonia or concentrate aim for by default?** The user can always change it.
-
-1. **Deliver 99 % of the contracted yearly amount (recommended).** Fits yearly contracts and lets tanks do their work. The figure is assumed: the nearest public one is for hydrogen filling stations. On their least-cost plans the single hydrogen hub (98.7 %) and the ammonia plant (97 %) miss it, the staged hydrogen hub (99.4 %) passes.
-2. **Deliver 95 %.** Cheaper. All product sites tried already pass on average, so the study would often propose nothing.
-3. **No percentage: the cheapest plan including the contract penalty.** Needs a penalty the user trusts. The template's own is a demo value.
-4. **No default: ask the user before the first run.** Nothing assumed, but no result until the question is answered.
+- **PRODUCT-GOAL-1 (owner, relayed by the coordinator).** Default goal of a site that sells a product: 99 % of the contracted yearly amount, marked assumed, changeable. Offered and not chosen: 95 %; the cheapest plan including the contract penalty; no default.
+- **Hospital feeder.** The 87.6 h/yr rests on one template value without a source beside it (1 % unavailable, 8 h repair). It gets a published source from its own builder (coordinator).
+- **Planning lead.** The facts above go into `site_facts.py`; package G builds it and needs the list. A feeder or connection can be an offered unit (C19 of the contracts review). Every figure and verdict uses the certificate's scope, feeders included; the "met" of the energy-cap search is never shown as the verdict.
