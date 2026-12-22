@@ -37,10 +37,9 @@ def judged_every_hour(summary: Mapping) -> bool:
 
 def _whole(hours) -> list[Hour]:
     """``hours`` as pairs of ``int``; refused where one is not a whole number."""
-    hours = [tuple(h) for h in hours]
     out = []
     for p, h in hours:
-        if any(isinstance(x, str) or pd.isna(x) or int(x) != x for x in (p, h)):
+        if any(pd.isna(x) or int(x) != x for x in (p, h)):
             raise ValueError(f"(period, hour) must be whole numbers, got {(p, h)!r}")
         out.append((int(p), int(h)))
     return out
@@ -51,11 +50,7 @@ def _rows_of_hours(table) -> dict[Hour, tuple]:
     ``{hour: its rows, each cell as its exact text}``. Refused where a row
     could be lost or compared without all it holds.
     """
-    if (
-        table.index.nlevels > 1
-        or table.index.name
-        or table.index.dtype.kind not in "iu"
-    ):
+    if table.index.name or table.index.dtype.kind not in "iu":
         raise ValueError(
             "the table's index holds data that would not be compared; reset it into columns"
         )

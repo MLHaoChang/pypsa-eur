@@ -45,6 +45,7 @@ def test_every_hour_has_its_own_result_at_any_worker_count(workers):
         (LOAD,),
         n_workers=workers,
         progress=lambda *a: told.append(a),
+        should_stop=lambda: False,
     )
     assert list(ran) == HOURS
     assert {h: r["loading"] for h, r in ran.items()} == LOAD
@@ -173,8 +174,16 @@ def test_cells_that_only_look_the_same_are_not_the_same(a, b):
 def test_a_table_that_could_lose_a_difference_is_refused():
     named = tables().set_index("unit")
     many = tables().set_index(["period", "hour", "unit"], drop=False)
+    numbered = tables().rename_axis("position")
+    texts = tables().set_index(pd.Index(list("abcdefgh")))
     lists = tables().assign(curve=[[1.0]] * 8)
-    for t, why in ((named, "index"), (many, "index"), (lists, "curve")):
+    for t, why in (
+        (named, "index"),
+        (many, "index"),
+        (numbered, "index"),
+        (texts, "index"),
+        (lists, "curve"),
+    ):
         with pytest.raises(ValueError, match=why):
             E.alike_hours(HOURS, [t])
     for bad in (0.5, math.nan):
