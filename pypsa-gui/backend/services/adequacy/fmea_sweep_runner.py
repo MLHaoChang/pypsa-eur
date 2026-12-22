@@ -59,7 +59,12 @@ def start_fmea_sweep(
         StressValidationError,
         run_class_c_sweep,
     )
-    from services.adequacy.sweep import SweepBudgetError, run_class_b_sweep
+    from services.adequacy.sweep import (
+        CLASS_B_RULE,
+        CLASS_B_RULE_KEY,
+        SweepBudgetError,
+        run_class_b_sweep,
+    )
 
     # GK A (53) 2: the edit counter the preflight reads against, read before
     # any of them (`dirty_state.capture`, the one capture path). The study's
@@ -82,6 +87,7 @@ def start_fmea_sweep(
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
                     "network_revision": preflight_revision,
+                    CLASS_B_RULE_KEY: CLASS_B_RULE,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
@@ -130,8 +136,9 @@ def start_fmea_sweep(
                     rows = rows + rows_c
             # LG-13c: the Links class B did not evaluate (a refused outage
             # basis), named on the record; the key only when there is one.
-            named = ({"basis_refused": _restore_b["basis_refused"]}
-                     if _restore_b.get("basis_refused") else {})
+            # The same for the Links that are not in service (``left_out``).
+            named = {k: _restore_b[k] for k in ("basis_refused", "left_out")
+                     if _restore_b.get(k)}
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

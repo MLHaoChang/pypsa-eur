@@ -181,7 +181,8 @@ def _storage_dir(ctx=None):
     return getattr(ctx, "storage_dir", None)
 
 
-def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:
+def edited_since(record, *, revision: int | None = None, ctx=None,
+                 network=None) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
     The record carries the project's `network_revision`, stored by
@@ -220,6 +221,11 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     ``ctx`` names the context the record belongs to, for a caller that reads
     another project's records (with its ``revision``): a record without a
     folder reads that context's groups, never the active project's.
+
+    A record that holds a class-B link sweep from before it read solved sizes
+    (coherence issue 15) reads True when that sweep could have picked other
+    links on the project's ``network`` (the named one, else ``ctx``'s), and
+    None when there is no network to tell by.
     """
     if not isinstance(record, dict):
         return None
@@ -228,12 +234,16 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     captured = record.get("network_revision")
     if not isinstance(captured, int) or isinstance(captured, bool):
         return None
+    named = revision is not None
     if revision is None:
         from services import dirty_state
 
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
+    moved = _class_b_rule_moved(record, network, ctx, named)
+    if moved is not False:
+        return moved
     # The study record itself, not a campaign log entry of the same study
     # (`campaign.record_entry`), which carries no report and no basis.
     if record.get("study") == "eh_study":
@@ -261,6 +271,34 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
             return True
         return None if ram is None else changed
     return False
+
+
+def _class_b_rule_moved(record: dict, network, ctx, named: bool) -> bool | None:
+    """Whether ``record`` holds a class-B sweep made before
+    ``sweep.CLASS_B_RULE`` that could have picked other links. ``named``: the
+    caller gave the revision of a project that need not be the active one."""
+    from services.adequacy import sweep
+
+    if record.get(sweep.CLASS_B_RULE_KEY) == sweep.CLASS_B_RULE:
+        return False
+    if record.get("study") == "eh_study":
+        report = record.get("report")
+        sections = report.get("sections") if isinstance(report, dict) else None
+        section = sections.get("fmea_top") if isinstance(sections, dict) else None
+        if not (isinstance(section, dict) and section.get("payload")):
+            return False
+    elif not ("rows" in record and "base_restore_status" in record):
+        return False  # not the FMEA sweep's record
+    if network is None:
+        if ctx is None and not named:
+            ctx = PyPSAService.get_active_context()
+        network = getattr(ctx, "network", None)
+    if network is None:
+        return None
+    try:
+        return sweep.class_b_rule_moved(network)
+    except Exception:  # noqa: BLE001 - an unreadable network cannot vouch for it
+        return None
 
 
 def _ram_record_changed(record: dict) -> bool | None:

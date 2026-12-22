@@ -722,7 +722,10 @@ def _evidence(bases):
 
 
 def test_the_run_evidence_of_a_for_only_sweep_is_masters(solved):
-    assert _digest(_evidence({"good": "FOR", "other": "FOR"})) == EVIDENCE_MASTER
+    evidence = _evidence({"good": "FOR", "other": "FOR"})
+    # Coherence issue 15 stamps the rule the links were picked by.
+    assert evidence.pop("class_b_rule") == "solved_size"
+    assert _digest(evidence) == EVIDENCE_MASTER
 
 
 def test_the_run_evidence_keeps_the_refused_links_verbatim(solved):

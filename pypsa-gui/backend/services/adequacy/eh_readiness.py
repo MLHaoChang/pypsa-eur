@@ -78,12 +78,23 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
         k = ctx["class_b"]["k"]
         if ctx["class_b"].get("error"):
             return 0, "exact", ctx["class_b"]["error"]
+        # The study sizes the plan before it sweeps, so a link the current
+        # plan has no size for may be swept after all.
+        unsized = ctx["class_b"].get("unsized", 0)
+        if unsized:
+            return S.fmea_solve_cost(k + unsized), "upper_bound", None
+        named = []
         if not k and ctx["class_b"].get("basis_refused"):
             # LG-13c: the Links are there, on a basis no study reads as forced.
             from services.adequacy.occurrence import refused_list_text
 
-            return 0, "exact", "no Class-B Link evaluated; " + refused_list_text(
-                ctx["class_b"]["basis_refused"])
+            named.append(refused_list_text(ctx["class_b"]["basis_refused"]))
+        if not k and ctx["class_b"].get("left_out"):
+            from services.adequacy.sweep import left_out_text
+
+            named.append(left_out_text(ctx["class_b"]["left_out"]))
+        if named:
+            return 0, "exact", "; ".join(["no Class-B Link evaluated", *named])
         if not k:
             return 0, "exact", "no Class-B-eligible Links (no outage data)"
         return S.fmea_solve_cost(k), "exact", None
@@ -383,6 +394,10 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
         class_b["k"] = len(contingencies)
         if refused:  # LG-13c: named, the key only when there is one
             class_b["basis_refused"] = refused
+        if left_out := sw.class_b_left_out(fcopy):
+            class_b["left_out"] = left_out
+        if unsized := sum(e["reason"] == sw.LEFT_OUT_NOT_BUILT for e in left_out):
+            class_b["unsized"] = unsized
     except sw.SweepBudgetError as exc:
         class_b["error"] = str(exc)
 
@@ -442,6 +457,8 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
             pred = skip_budget if "budget" in reason else "not_established"
             solves = 0
         elif stage == "fmea_top" and solves > ctx["remaining"]:
+            if basis == "upper_bound":
+                skip_budget = "may_skip_budget"
             pred, reason = skip_budget, (
                 f"needs {solves} solves, {ctx['remaining']} left")
             solves = 0
