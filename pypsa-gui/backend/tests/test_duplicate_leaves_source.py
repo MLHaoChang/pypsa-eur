@@ -139,7 +139,8 @@ def test_saving_the_open_project_keeps_its_chat(world, client, params):
         params = {**params, "expect": name}
     url = f"/api/projects/{name}"
     assert client.get(url).status_code == 200
-    assert client.post(url).status_code == 200
+    # Still bound, forced without `expect`: closing a project tab saves so.
+    assert client.post(url, params={"force": True}).status_code == 200
     assert client.post("/api/network/reset").status_code == 200
     bus = client.post("/api/network/buses", json={"name": "B1"})
     assert bus.status_code in (200, 201), bus.text
