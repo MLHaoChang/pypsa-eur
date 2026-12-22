@@ -34,8 +34,8 @@ GK GridSpine (11) confirmed the GO and the conditions. UX (68) gave the words of
 - `prepush.sh` passed on the reviewed code (two mapped backend steps cut off at 300 s without a failure; CI covers them). After the last merge of `claude/one-connection-checks` the closest files were run again.
 - Mutants of `campus_study.py`: 9 of 10 stopped; the survivor only indents an existing line. Service modules: 61 of 65 in `grid_readiness.py` and 17 of 18 in `campus_electrical_service.py`; four of the five survivors now fail a test added afterwards. The last one, in `_planning_counts`, is equivalent: without `failures` in the check of an open connection, `not_judged` == `cases` beside a fail still disagrees with the table's rows.
 
-Left: the reviews of the PR (GK GridSpine (12), UX (68), then the second pass (18)).
+PR #3115: GK GridSpine (12) and UX (68) gave their OK on 00e1c81f. Left: the second pass (18). UX's ask is in `issue-report-reason.md`.
 
-## Follow-up: transformer sizing on an open connection (answered from the code, no template shows it)
+## Follow-up: transformer sizing on an open connection
 
-Yes, it can decide a rating. `campus_flow.held_groups` leaves out only the groups at the connection point. Every other group of two or more transformers on such a site is still sized by `size_transformers` from `solve_cases`, whose N-1 cases keep the grid connected and holding the balance at the connection point. No template has such a group: the sizing table of both microgrids is empty. A site that has one gets `adequate` and `recommended_unit_mva` from a state it does not run in. To decide by the gatekeeper: mark such a group "not judged" too, or wait for the island load flow (issue 25, second part).
+Yes, it can decide a rating. The gatekeeper decided: mark such groups "not judged" in a small follow-up. See `issue-open-connection-sizing.md`.
