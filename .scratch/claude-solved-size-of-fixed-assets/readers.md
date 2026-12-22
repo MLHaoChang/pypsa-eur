@@ -29,3 +29,11 @@ The rule (`copt.solved_capacity`): a fixed asset counts at its own size, an asse
 
 These read `*_nom_opt` for fixed assets as well: `commercial/connection.py`, `billing.py`, `gap.py`, `cost_rows.py`; `results/lcoh.py`, `load_frames.py`, `cost_breakdown.py`, `lcoa.py`, `reserves.py`, `asset_economics.py`, `curtailment.py`, `lcoe_caveat.py`, `finance_case.py`, `load_shape.py`, `physical_quantities.py`; `business_case/linked_outputs.py`; `economics.py`; `asset_results/compute.py`; `compare/*`.
 After a joint edit of a size they now find 0, as after a single edit; before, the old size.
+
+Checked for GK A2's condition 5: a small network solved, then the size limit of an asset the solve sized edited.
+All 114 GET routes without path parameters whose name has to do with results, costs, assets, studies or reports
+were read before and after. None shows a cost or a size of 0 after the edit: the results routes serve the solve's
+own copy, and the workbook answers "Out of date". What changed: the screening and the failure modes (with the
+warning), the Monte Carlo asset list, the asset list's order, and the business-case options, which lose that run's
+outputs. Not covered: routes for one asset, and a network with a connection or supply contract. Their size
+readers were traced by reading the code: the routes reach them only through the same solve-time copy.
