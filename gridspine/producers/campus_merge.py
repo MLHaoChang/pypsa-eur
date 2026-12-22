@@ -159,13 +159,9 @@ def _tagged(v) -> bool:
     return isinstance(v, dict) and set(v) == {"value", "source"}
 
 
-def _num(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
 def _same(a, b) -> bool:
     """Equal, numbers to 1e-9 relative. A changed source tag is a change."""
-    if _num(a) and _num(b):
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         try:
             return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
         except OverflowError:  # an integer no float holds
@@ -285,8 +281,6 @@ def _merge_fields(mine, base, new, groups, note):
     singles = [(f,) for f in dict.fromkeys([*new, *base]) if f not in grouped]
     for group in [*groups, *singles]:
         moved = [f for f in group if not _same(_get(mine, f), _get(new, f))]
-        if not moved:
-            continue
         if any(not _same(_get(mine, f), _get(base, f)) for f in moved):
             for f in moved:
                 if _same(_plain(_get(mine, f)), _plain(_get(new, f))):
@@ -398,10 +392,6 @@ def _refuse_kind(name, mine, now, why) -> str:
         f"The kind of “{name}” is {kind_word(mine)} in the campus file and {kind_word(now)} in the solved project, "
         f"and {why}. Change its kind in the campus file."
     )
-
-
-def _rated(el) -> bool:
-    return "s_mva" in el and "p_mw" in el
 
 
 def merge_campus(
@@ -541,7 +531,7 @@ def merge_campus(
                     continue
                 note("kept", "kind", *kinds)
                 was, el = _under_kind(target, was, el)
-            if section == "units" and _rated(el):
+            if section == "units" and "s_mva" in el:
                 # the new MW over the power factor the file's unit states
                 mva = rated_mva({**target, "p_mw": el["p_mw"]})
                 el["s_mva"] = {**el["s_mva"], "value": mva}

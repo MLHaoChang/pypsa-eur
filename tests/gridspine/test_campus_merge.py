@@ -11,8 +11,17 @@ import pypsa
 import pytest
 
 from gridspine.ingest.campus import build_campus
-from gridspine.producers.campus import _default_block, campus_hourly, draft_campus
+from gridspine.producers.campus import (
+    I0_PERCENT,
+    PFE_KW_PER_MVA,
+    TIE_KM,
+    _default_block,
+    _trafo_class,
+    campus_hourly,
+    draft_campus,
+)
 from gridspine.producers.campus_merge import (
+    _TRAFO,
     CampusMergeRefused,
     SplitMoved,
     _same,
@@ -55,7 +64,9 @@ def settings(**bess):
     )  # fmt: skip
 
 
-def hub(gen=10.0, bess=10.0, trafo=40.0, pv=0.0, line=50.0, sk=None, extra=()):
+def hub(
+    gen=10.0, bess=10.0, trafo=40.0, pv=0.0, line=50.0, sk=None, load=5.0, extra=()
+):
     """Grid 110 kV, transformer link, MV bus, a line to a second MV bus."""
     n = pypsa.Network()
     n.set_snapshots(range(2))
@@ -70,7 +81,7 @@ def hub(gen=10.0, bess=10.0, trafo=40.0, pv=0.0, line=50.0, sk=None, extra=()):
     n.add("Generator", "gen", bus="mv", carrier="diesel", p_nom=gen)
     n.add("StorageUnit", "bess", bus="mv", p_nom=bess, max_hours=2.0)
     n.add("Generator", "pv", bus="far", carrier="solar", p_nom=pv)
-    n.add("Load", "it", bus="far", p_set=5.0)
+    n.add("Load", "it", bus="far", p_set=load)
     for cls, name, kw in extra:
         n.add(cls, name, **kw)
     return n
@@ -319,6 +330,14 @@ def test_a_second_open_tie_at_an_open_connection_goes_in_as_drafted():
     assert out.campus == draft_campus(n, f_hz=50).spec["campus"]
     assert what(out, "added") == {("tie2", None)} and not what(out, "left_open")
     assert out.record == out.campus
+
+
+def test_a_unit_with_the_name_of_an_open_tie_is_added():
+    unit = ("Generator", "tie2", dict(bus="mv", carrier="diesel", p_nom=9.0))
+    n = opened({"extra": [*TIE2, unit]}, "tie2")
+    out = follow_solve(n, draft(), draft())
+    assert what(out, "added") == {("tie2", "p_mw")}
+    assert what(out, "left_open") == {("tie2", None)}
 
 
 def test_an_open_tie_elsewhere_counts_as_closed_at_an_open_connection():
@@ -650,13 +669,14 @@ def test_a_new_ups_protects_only_the_loads_of_the_file():
     new = with_ups(draft(**second), "IT2")
     with pytest.raises(
         CampusMergeRefused, match="UPS “UPS”, which protects only loads that are not"
-    ):
+    ) as err:
         merge_campus(
             draft(),
             draft(),
             new,
             names={"left_out": {**alone.names["left_out"], "units": ["gen3", "it2"]}},
         )
+    assert "no longer in the solved project" not in str(err.value)
 
 
 def test_an_element_the_user_added_stays():
@@ -968,8 +988,12 @@ def test_two_values_are_the_same(x, y, same):
 
 @pytest.mark.parametrize(
     "edit",
-    [dict(sk_max_mva=typed(3000.0)), dict(sk_min_mva=a(2500.0))],
-    ids=["from a datasheet", "a lower minimum"],
+    [
+        dict(sk_max_mva=typed(3000.0)),
+        dict(sk_min_mva=a(2500.0)),
+        dict(sk_max_mva=a(2500.0), sk_min_mva=a(2500.0)),
+    ],
+    ids=["from a datasheet", "a lower minimum", "no typical level"],
 )
 def test_a_typed_grid_level_is_not_the_apps_without_a_record(edit):
     out = follow({}, BIGGER, lambda c: c["pcc"].update(edit), record=False)
@@ -979,29 +1003,78 @@ def test_a_typed_grid_level_is_not_the_apps_without_a_record(edit):
     assert ("poc", "sk_max_mva") in what(out, "kept")
 
 
-def test_a_transformer_of_no_standard_size_is_not_the_apps_without_a_record():
-    size = dict(sn_mva=a(45.0), pfe_kw=a(draft()["transformers"]["TIE"]["pfe_kw"]["value"] * 45 / 40))  # fmt: skip
+def trafo(sn, tag=a):
+    """The drafted data of a transformer of ``sn`` MVA, whatever its size."""
+    vk, vkr = _trafo_class(sn)
+    data = (sn, vk, vkr, PFE_KW_PER_MVA * sn, I0_PERCENT)
+    return dict(zip(_TRAFO, map(tag, data)))
+
+
+@pytest.mark.parametrize(
+    "data, follows",
+    [(trafo(40.0), True), (trafo(45.0), False), (trafo(40.0, typed), False)],
+    ids=["as drafted", "no standard size", "from a datasheet"],
+)
+def test_a_transformer_is_the_apps_by_its_size_and_its_tags(data, follows):
     out = follow(
-        {}, BIGGER, lambda c: c["transformers"]["TIE"].update(size), record=False
+        {}, BIGGER, lambda c: c["transformers"]["TIE"].update(data), record=False
     )
     tie = out.campus["transformers"]["TIE"]
-    assert {f: tie[f] for f in size} == size and ("tie", "sn_mva") in what(out, "kept")
+    want = draft(**BIGGER)["transformers"]["TIE"] if follows else data
+    assert {f: tie[f] for f in _TRAFO} == {f: want[f] for f in _TRAFO}
+    assert (("tie", "sn_mva") in what(out, "kept")) is not follows
 
 
-def test_a_tie_of_another_length_is_not_the_apps_without_a_record():
+@pytest.mark.parametrize("length", [a(3.0), typed(TIE_KM)], ids=["another", "typed"])
+def test_a_tie_with_a_length_of_its_own_is_not_the_apps_without_a_record(length):
     def tie(p_nom):
         return {"extra": [("Link", "tie2", dict(bus0="mv", bus1="far", p_nom=p_nom))]}
 
     out = follow(
         tie(9.0),
         tie(15.0),
-        lambda c: c["cables"]["TIE2"].update(length_km=a(3.0)),
+        lambda c: c["cables"]["TIE2"].update(length_km=length),
         record=False,
     )
-    assert out.campus["cables"]["TIE2"]["length_km"] == a(3.0)
-    assert ("tie2", "length_km") in what(out, "kept")
+    assert out.campus["cables"]["TIE2"]["length_km"] == length
+    assert ("tie2", "max_i_ka") in what(out, "kept")
     plain = follow(tie(9.0), tie(15.0), record=False)
     assert plain.campus == draft(**tie(15.0))
+
+
+@pytest.mark.parametrize("pf, follows", [(None, True), (typed(0.9), False)])
+def test_a_load_is_the_apps_while_its_power_factor_is(pf, follows):
+    out = follow(
+        {},
+        {"load": 8.0},
+        lambda c: c["units"]["IT"].update({"pf": pf} if pf else {}),
+        record=False,
+    )
+    assert out.campus["units"]["IT"]["p_mw"] == a(8.0 if follows else 5.0)
+
+
+def test_elements_without_a_name_are_matched_by_their_ids():
+    old = draft()
+    line = old["cables"]["FEEDER"]
+    for eid in ("SPARE_1", "SPARE_2"):
+        old["cables"][eid] = {f: v for f, v in line.items() if f != "pypsa_name"}
+    new = copy.deepcopy(old)
+    new["cables"]["SPARE_2"]["max_i_ka"] = a(9.0)
+    assert merge_campus(old, old, new).campus == new
+
+
+@pytest.mark.parametrize("value", [a(2.0), typed(2.0)], ids=["assumed", "typed"])
+def test_island_data_typed_after_the_first_run_without_a_record_is_typed(value):
+    first = follow({"island": settings()}, {"island": settings()}, record=False)
+    assert "island" not in first.record["units"]["BESS"]
+    mine = copy.deepcopy(first.campus)
+    mine["units"]["BESS"]["island"]["droop_pct"] = value
+    gone = draft(island=settings(), bess=0.0)
+    if value["source"] == "assumed":
+        assert merge_campus(first.record, mine, gone).campus == gone
+        return
+    with pytest.raises(CampusMergeRefused, match="“bess”, but you typed data"):
+        merge_campus(first.record, mine, gone)
 
 
 def with_block(pf):
