@@ -756,7 +756,7 @@ def check_balance(n: pypsa.Network, net, dispatch: pd.DataFrame, loads: pd.DataF
             "causes: the project was edited after the solve, or the solve did not serve "
             "all demand (load shedding, demand response)."
         )
-    return {"checked": True, "largest_gap_mw": round(abs(float(gap[hour])), 6), "hour": hour}
+    return {"checked": True, "largest_gap_mw": round(float(gap[hour]), 6), "hour": hour}
 
 
 def tables_from_network(n: pypsa.Network, net, registry):

@@ -185,7 +185,7 @@ def test_the_balance_tolerance_holds_on_both_sides(grid, plain):
     net, _ = grid
     record = check_balance(n, net, dispatch, _short_by(loads, 1, 0.099))
     assert record["checked"] is True and record["hour"] == 1
-    assert record["largest_gap_mw"] == pytest.approx(0.099, abs=1e-5)
+    assert record["largest_gap_mw"] == pytest.approx(-0.099, abs=1e-5)
     for mw in (0.101, -0.101):
         with pytest.raises(ContractError, match="1 of 3 hours"):
             check_balance(n, net, dispatch, _short_by(loads, 1, mw))
@@ -345,9 +345,19 @@ def test_a_run_made_before_the_record_says_what_may_be_missing(tmp_path):
     the code before this check: its tables are short by what the battery gave."""
     source = _study(tmp_path / "reuse", from_dispatch=OLD_RUN)["dispatch_source"]
     assert source["balance"]["checked"] is False
-    assert source["balance"]["largest_gap_mw"] == pytest.approx(800.0, abs=1.0)
+    assert source["balance"]["largest_gap_mw"] == pytest.approx(-800.0, abs=1.0)
     (note,) = source["notes"]
-    assert "batteries, stores and process links" in note and "800.0 MW" in note
+    assert "batteries, stores and process links" in note and "800.0 MW below load, so something that supplied power is missing" in note
+
+
+def test_an_old_run_with_a_surplus_says_it_may_be_losses(tmp_path):
+    old = tmp_path / "old"
+    shutil.copytree(OLD_RUN, old)
+    loads = pd.read_csv(old / "loads.csv")
+    loads["p_mw"] *= 0.8
+    loads.to_csv(old / "loads.csv", index=False)
+    (note,) = _study(tmp_path / "reuse", from_dispatch=old)["dispatch_source"]["notes"]
+    assert "MW above load, which may be grid losses" in note
 
 
 @pytest.mark.parametrize("source", [None, {"external": "client.csv"}])

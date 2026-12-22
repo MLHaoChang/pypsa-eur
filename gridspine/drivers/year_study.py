@@ -282,9 +282,10 @@ BALANCE_JSON = "dispatch_balance.json"
 
 def _table_gap(dispatch, loads) -> dict:
     """The largest hourly gap between two tables, without any allowance for
-    losses, which the tables do not record."""
-    gap = (dispatch.groupby("hour")["p_mw"].sum() - loads.groupby("hour")["p_mw"].sum()).abs()
-    return {"checked": False, "largest_gap_mw": round(float(gap.max()), 6), "hour": int(gap.idxmax())}
+    losses, which the tables do not record. Negative: less generation than load."""
+    gap = dispatch.groupby("hour")["p_mw"].sum() - loads.groupby("hour")["p_mw"].sum()
+    hour = int(gap.abs().idxmax())
+    return {"checked": False, "largest_gap_mw": round(float(gap[hour]), 6), "hour": hour}
 
 
 def _write_balance(outdir: Path, balance: dict, notes: list) -> dict:
@@ -318,11 +319,17 @@ def _source_balance(src: Path, dispatch, loads) -> tuple:
             return gap, []
     except (OSError, ValueError, KeyError, TypeError):
         pass
+    mw = gap["largest_gap_mw"]
+    meaning = (
+        "above load, which may be grid losses, or power that a missing element drew"
+        if mw >= 0
+        else "below load, so something that supplied power is missing"
+    )
     return gap, [
         "The run this dispatch comes from has no balance record: it was made before the "
         "study checked for batteries, stores and process links, so some may be missing "
-        f"from it. The largest gap between generation and load is {gap['largest_gap_mw']:.1f} MW, "
-        f"at hour {gap['hour']}, which may be grid losses. Run the source study again to check it."
+        f"from it. At hour {gap['hour']}, where the two differ most, generation is {abs(mw):.1f} MW "
+        f"{meaning}. Run the source study again to check it."
     ]
 
 
