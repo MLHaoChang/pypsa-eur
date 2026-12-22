@@ -27,6 +27,7 @@ import { retiredSize } from './retired'
 import { totalCostWords } from './headlineWords'
 import { totalCostBasis } from './costBasis'
 import { withheldCell } from './sectionWords'
+import { failedReadState } from '../../components/ResultState'
 
 // ── Capacity Expansion tab ────────────────────────────────────────────────────
 // Cost summary (KPIs + CAPEX-by-class chart) sits at the top. Below it, one
@@ -127,7 +128,7 @@ export default function CapacityExpansion() {
   // The economics carry the market-accounting storage charge cost (bus_price ×
   // |charge|) — not in PyPSA statistics OPEX. Same source as Dispatch's
   // "Storage charge cost" so the two tabs can be reconciled without merging definitions.
-  const { data: displayed, isLoading, isError } = useQuery({
+  const { data: displayed, isLoading, isError, error: readError } = useQuery({
     queryKey: nk(currentProject, 'results', 'displayed', 'capex'),
     queryFn: displayedResultsApi.capex,
   })
@@ -855,7 +856,7 @@ export default function CapacityExpansion() {
   // A failed read is not "not run yet" (rulings ai, aa): the error toast says why.
   if (isError && !cost) return (
     <div className="p-6" data-testid="capex-error">
-      <ResultState state="unavailable" reason="The capacity expansion could not be read. Try again in a moment." />
+      <ResultState state={failedReadState(readError)} reason="The capacity expansion could not be read. Try again in a moment." />
     </div>
   )
   if (!cost) return (
