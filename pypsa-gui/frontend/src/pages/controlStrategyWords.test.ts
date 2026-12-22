@@ -88,6 +88,11 @@ describe('controlStrategyStateWords', () => {
     expect(controlStrategyStateWords({ state: 'incomplete', missing: ['MV1'] })).toContain('at bus MV1,')
     expect(controlStrategyStateWords({ state: 'ready', missing: [] })).toBeNull()
   })
+  it('names the open question when the grid strength was not judged, not the missing fault level', () => {
+    const why = 'the project does not say whether the links “a” and “b” are one connection.'
+    expect(controlStrategyStateWords({ state: 'incomplete', missing: ['MV1'], not_judged: why }))
+      .toBe(`Not judged: ${why}`)
+  })
 })
 
 describe('rowForUnit', () => {
