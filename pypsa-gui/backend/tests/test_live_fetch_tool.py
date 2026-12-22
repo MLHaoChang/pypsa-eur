@@ -25,7 +25,7 @@ from services.library import live_fetch_tool as T
 from services.library.live_fetch_policy import Refused
 from tests import _live_fetch_fixture as _fx
 from tests import _live_parse_docs as D
-from tests._live_fetch_fixture import response, rows
+from tests._live_fetch_fixture import redirect, response, rows
 from tests.test_live_fetch_policy import REG
 
 pki, server, net, live = _fx.pki, _fx.server, _fx.net, _fx.live
@@ -1883,3 +1883,20 @@ def test_a_final_host_off_the_list_has_no_operator(held_tool, monkeypatch):
     _card, out = _run(held_tool.tool)
     assert out["source"]["final_operator"] is None
     assert _held_entry(held_tool, out).source["operator"] is None
+
+
+def test_a_real_redirect_to_another_listed_operator_end_to_end(held_tool):
+    """Second pass at #3043, through the fixture server: the regulator's page
+    redirects to the TSO's host; the result and the held entry name the TSO."""
+    tool = held_tool.tool
+    tso = "data.tso.fixture.test"
+    tool.server.route(REG, COUNTRY_PATH, redirect(f"https://{tso}/files/x.html"))
+    tool.server.route(tso, "/files/x.html", response(page(), "text/html"))
+    card = T.card(COUNTRY)
+    T.require_current(COUNTRY, card)
+    out = T.run(**COUNTRY)
+    src = out["source"]
+    assert (src["host"], src["operator"]) == (REG, "Fixture regulator")
+    assert (src["final_host"], src["final_operator"]) == (tso, "Fixture TSO")
+    entry = _held_entry(held_tool, out)
+    assert (entry.source["host"], entry.source["operator"]) == (tso, "Fixture TSO")
