@@ -143,7 +143,7 @@ def test_without_a_refusal_the_loop_asks_before_every_write_and_solve(saved):
         stop_event=threading.Event(),
         may_write=lambda: calls.append(1),
     )
-    assert out["stopped"] == "N reached" and len(out["trials"]) == cic.MAX_TRIALS
+    assert out["stopped"] == "all 3 trials were used" and len(out["trials"]) == cic.MAX_TRIALS
     assert len(calls) == CALLS_PER_TRIAL * cic.MAX_TRIALS
 
 
