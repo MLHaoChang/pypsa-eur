@@ -16,6 +16,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import anyio
 import pytest
 from sqlalchemy import event
 from starlette.testclient import TestClient
@@ -238,8 +239,12 @@ def test_a_limit_of_one_chat_reads_as_one_chat(monkeypatch):
     monkeypatch.setattr(turn_pool, "MAX_TURNS_PER_USER", 1)
     place = turn_pool.take("u")
     try:
-        with pytest.raises(turn_pool.NoPlace, match="already have a chat running"):
+        with pytest.raises(turn_pool.NoPlace) as refused:
             turn_pool.take("u")
+        assert str(refused.value) == (
+            "You already have a chat running, the most one user can have at once. "
+            "Wait for it to finish, or stop it, then try again."
+        )
     finally:
         place.release()
 
@@ -423,8 +428,20 @@ def _scope(spec: str) -> dict:
     }
 
 
-@pytest.mark.parametrize("how", ["disconnect", "send_fails", "task_cancelled"])
-def test_the_place_is_held_until_the_step_has_ended(how):
+@pytest.mark.parametrize(
+    ("how", "spec"),
+    [
+        ("disconnect", "2.3"),
+        ("send_fails", "2.4"),
+        # Up to 2.3 Starlette's task group waits for the step; from 2.4 it has none.
+        ("task_cancelled", "2.3"),
+        ("task_cancelled", "2.4"),
+        # As under an `http` middleware, which runs the app inside a scope.
+        ("scope_cancelled", "2.3"),
+        ("scope_cancelled", "2.4"),
+    ],
+)
+def test_the_place_is_held_until_the_step_has_ended(how, spec):
     """The client leaves while a step of the turn (a tool call, say) still runs."""
     running, go, log = threading.Event(), threading.Event(), []
 
@@ -455,14 +472,20 @@ def test_the_place_is_held_until_the_step_has_ended(how):
             if gone.is_set() and how == "send_fails":
                 raise OSError("client left")
 
-        task = asyncio.create_task(
-            response(_scope("2.4" if how == "send_fails" else "2.3"), receive, send_)
-        )
+        around = anyio.CancelScope()
+
+        async def serve():
+            with around:
+                await response(_scope(spec), receive, send_)
+
+        task = asyncio.create_task(serve())
         while not running.is_set():
             await asyncio.sleep(0.01)
         gone.set()
         if how == "task_cancelled":
             task.cancel()
+        elif how == "scope_cancelled":
+            around.cancel()
         await asyncio.sleep(0.2)
         assert turn_pool.in_use() == {"u": 1} and log == []
         go.set()

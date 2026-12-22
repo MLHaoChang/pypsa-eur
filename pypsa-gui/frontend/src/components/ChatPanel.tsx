@@ -3495,7 +3495,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     }
     if (idx < 0) return
     const question = msgs[idx]
-    if (refused?.opts?.resend?.checked && !checksAvailable) {
+    if ((refused?.opts?.resend?.checked || requiredChecks) && !checksAvailable) {
       // Said before the message is taken out of the transcript, so it is not lost.
       setError({ error_kind: 'assurance_unavailable',
         message: requiredChecks ? 'Your message was not sent again. Try again when checked answers are available.'
