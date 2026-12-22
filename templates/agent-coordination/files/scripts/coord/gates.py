@@ -18,6 +18,7 @@ code PR with no security verdict says "security: settle", never "ready".
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -109,7 +110,10 @@ def read(pr):
     ]
     runs = pages(f"{base}/commits/{head}/check-runs", "check_runs")
     runs.sort(key=lambda r: r["id"])
-    states = review_states(verdicts(comments), head)
+    configured = os.environ.get("PREMERGE_REVIEWER_LOGINS")
+    # Without a list, only the repository owner's comments count as verdicts.
+    logins = set(configured.split()) if configured else {pr["base"]["repo"]["owner"]["login"]}
+    states = review_states(verdicts(comments, logins), head)
     ci = ci_state((r["status"], r["conclusion"], r["name"]) for r in runs)
     return head, states, ci, needs(files, states, ci)
 
