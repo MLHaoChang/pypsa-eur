@@ -240,13 +240,71 @@ def test_a_new_branch_beside_one_the_project_does_not_know_is_refused(name):
     assert "SPARE" in follow({}, BIGGER, edit).campus["transformers"]  # alone, it is the user's
 
 
-def test_a_new_open_tie_does_not_become_a_closed_path():
-    never = [("Link", "tie2", {**TIE2[0][2], "p_max_pu": 0.0})]
-    old = draft()
-    with pytest.raises(CampusMergeRefused, match="“tie2”, a normally open tie beside the transformer “tie”"):
-        follow_solve(hub(extra=never), old, old)
-    out = follow_solve(hub(extra=TIE2), old, old)
-    assert out.campus == draft(extra=TIE2)
+def opened(kw, *names):
+    """The network of ``kw`` with these Links normally open."""
+    n = hub(**kw)
+    n.links["p_max_pu"] = [0.0 if x in names else 1.0 for x in n.links.index]
+    return n
+
+
+COUPLER = [
+    ("Bus", "mv2", dict(v_nom=20.0, carrier="AC", eh_poc=False)),
+    ("Link", "tie_b", dict(bus0="poc", bus1="mv2", p_nom=40.0)),
+]
+OPEN_COUPLER = [*COUPLER, ("Link", "coupler", dict(bus0="mv", bus1="mv2", p_nom=30.0))]
+
+
+@pytest.mark.parametrize(
+    "first, second, tie", [({}, TIE2, "tie2"), ({"extra": COUPLER}, OPEN_COUPLER, "coupler")],
+    ids=["beside a branch", "closing a ring"],
+)  # fmt: skip
+def test_a_new_open_tie_is_left_out_and_named_until_it_conducts(first, second, tie):
+    old = draft(**first)
+    n = opened({"extra": second}, tie)
+    out = follow_solve(n, old, old)
+    assert out.campus == old and out.record == old
+    assert what(out, "left_open") == {(tie, None)} and len(out.notes) == 1
+    again = follow_solve(n, out.record, out.campus)
+    assert again.campus == old and again.record == old and again.notes == out.notes
+    shut = follow_solve(hub(extra=second), out.record, out.campus)
+    assert shut.campus == draft(extra=second) and what(shut, "added") == {(tie, None)}
+
+
+def test_a_second_open_tie_at_an_open_connection_goes_in_as_drafted():
+    old = follow_solve(opened({}, "tie"), draft(), draft()).campus
+    assert old["pcc"]["tie_normally_open"] is True
+    n = opened({"extra": TIE2}, "tie", "tie2")
+    out = follow_solve(n, old, old)
+    assert out.campus == draft_campus(n, f_hz=50).spec["campus"]
+    assert what(out, "added") == {("tie2", None)} and not what(out, "left_open")
+    assert out.record == out.campus
+
+
+def test_an_open_tie_the_user_deleted_stays_deleted_when_it_conducts_again():
+    old = draft(extra=TIE2)
+    mine = copy.deepcopy(old)
+    del mine["transformers"]["TIE2"]
+    out = follow_solve(opened({"extra": TIE2}, "tie2"), old, mine)
+    assert out.campus == mine and what(out, "left_open") == {("tie2", None)}
+    with pytest.raises(CampusMergeRefused, match="“tie2”, but it was removed"):
+        follow_solve(hub(extra=TIE2), out.record, out.campus)
+
+
+def test_a_branch_of_the_file_that_the_new_solve_opens_stays_and_is_named():
+    old = draft(extra=TIE2)
+    out = follow_solve(opened({"extra": TIE2}, "tie2"), old, old)
+    assert out.campus == old and what(out, "counted_closed") == {("tie2", None)}
+    # the whole connection open: the file says so, and no branch is counted as closed
+    both = follow_solve(opened({"extra": TIE2}, "tie", "tie2"), old, old)
+    assert both.campus["pcc"]["tie_normally_open"] is True and not what(both, "counted_closed")
+
+
+def test_a_bus_that_only_an_open_tie_still_reaches_is_refused_by_name():
+    old = draft(extra=COUPLER)
+    n = opened({"extra": OPEN_COUPLER}, "coupler")
+    n.remove("Link", "tie_b")
+    with pytest.raises(CampusMergeRefused, match="only the normally open tie “coupler” joins “mv2”"):
+        follow_solve(n, old, old)
 
 
 def test_a_tie_the_new_solve_opens_is_open_beside_a_typed_connection():
@@ -335,6 +393,34 @@ def test_a_removed_battery_leaves_the_ride_through(record):
     words = refusal(both, {"island": ride("bess")},
                     lambda c: c["units"]["BESS2"]["island"].update(droop_pct=typed(2.0)), record)  # fmt: skip
     assert "bess2" in words and "you typed" in words
+
+
+def test_the_last_battery_takes_the_ride_through_list_with_it():
+    one = {"island": ride("bess")}
+    raw = ride("bess")
+    raw["requirements"]["ride_through_storage"] = []
+    out = follow(one, {"island": raw, "bess": 0.0})
+    assert out.campus == draft(island=raw, bess=0.0) and out.record == out.campus
+    assert "ride_through_storage" not in out.campus["island"]
+
+
+def test_the_last_battery_of_the_list_is_refused_while_others_remain():
+    """Without the list every battery would ride through."""
+    one = {"island": ride("bess"), "extra": NEW_BESS}
+    words = refusal(one, {**one, "island": ride("bess2"), "bess": 0.0},
+                    lambda c: c["island"].update(ride_through_storage=["BESS"]))  # fmt: skip
+    assert "“BESS”" in words and "“BESS2”" in words and "ride_through_storage" in words
+
+
+def test_a_battery_that_becomes_a_ups_leaves_the_ride_through():
+    raw = ride("bess2")
+    raw["units"]["bess"] = validate_unit_island("bess", "ups", {
+        "it_load": ["it"], "walk_in_s": a(10.0), "f_window_hz": a(2.0),
+    })  # fmt: skip
+    out = follow({"island": ride("bess", "bess2"), "extra": NEW_BESS}, {"island": raw, "extra": NEW_BESS})
+    assert out.campus["units"]["BESS"]["kind"] == "ups"
+    assert out.campus["island"]["ride_through_storage"] == ["BESS2"]
+    assert out.campus == draft(island=raw, extra=NEW_BESS)
 
 
 def test_a_ups_follows_the_loads_it_protects():

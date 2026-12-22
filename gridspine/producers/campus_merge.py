@@ -19,10 +19,12 @@ Rules beyond that:
   keeps the group.
 * A unit's MVA is its MW over the power factor the merged unit states.
 * An element the solve newly built is added. Refused by name: one whose bus
-  the file does not have, one the user deleted, a branch beside one of the
-  file that the project does not know (the path would count twice), and a
-  branch that never conducts beside one of the file (the file cannot say
-  "open").
+  the file does not have, one the user deleted, and a branch beside one of
+  the file that the project does not know (the path would count twice).
+* The file cannot say that a branch is open, except for the whole connection
+  (``pcc.tie_normally_open``). A new branch that never conducts is left out,
+  of the record too, so it is added once it conducts; one of the file that
+  the solve opens stays and counts as closed. Both are named at every run.
 * An element the draft no longer has goes when nothing in it was typed, else
   the merge is refused.
 * The island blocks of units the file already has, and the island
@@ -288,6 +290,17 @@ def _follow_lists(campus, drafted, added, removed, refusals):
                 f"The UPS “{owner}” protects only loads that are no longer in the solved project. Remove it from "
                 "the campus file, or name the loads it protects."
             )
+        if f == "ride_through_storage" and not have:
+            left = [f"“{uid}”" for uid, u in _elements(campus, "units").items() if u.get("kind") == "bess"]
+            if not left:
+                del block[f]  # as a draft without a battery
+                continue
+            gone = ", ".join(f"“{i}”" for i in block[f])
+            refusals.append(
+                f"The latest solve no longer builds {gone}, the only storage of ride_through_storage in the campus "
+                f"file. Without that list {' and '.join(left)} would ride through too. Name there the storage that does."
+            )
+            continue
         block[f] = have
 
 
@@ -310,7 +323,7 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
     )
     drafted = {(owner, f): block[f] for owner, block, f in _unit_lists(new)}
     notes, refusals = [], []
-    added, removed = set(), set()
+    added, removed, left_open = set(), set(), []
     known = {b.get("pypsa_name") for s in ("transformers", "cables") for b in _elements(new, s).values()} - {None}
 
     def noter(section, eid, name):
@@ -360,9 +373,17 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
             note = noter(section, eid, _name(eid, el))
             target = _elements(out, section).get(eid)
             if target is None:
-                _add(section, eid, el, record is not None and eid in bases, open_ties, known, out, note, refusals)
+                deleted = record is not None and eid in bases
+                if _counts_as_closed(section, el, out, open_ties):
+                    note("left_open")
+                    if not deleted:
+                        left_open.append((section, eid))
+                    continue
+                _add(section, eid, el, deleted, known, out, note, refusals)
                 added.add((section, eid))
                 continue
+            if _counts_as_closed(section, el, out, open_ties):
+                note("counted_closed")
             if eid in shared:  # the user drew one element as several
                 note("kept", None, _MISSING, _MISSING)
                 continue
@@ -377,6 +398,7 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                 note("updated", "kind", target["kind"], el["kind"])
                 out[section][eid] = copy.deepcopy(el)
                 added.add((section, eid))
+                removed.add((section, eid))  # of the lists that named the old kind
                 continue
             before = _get(target, "s_mva")
             if section == "units":
@@ -396,6 +418,18 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
     _follow_lists(out, drafted, *units, refusals)
     _put(new, "island", _get(base, "island"))
     _follow_lists(new, drafted, *units, [])
+    lost = (_reached(mine) - _reached(out)) & set(_elements(out, "buses"))
+    if lost:
+        opens = [_elements(new, s)[eid] for s, eid in left_open]
+        ties = " and ".join(f"“{x['pypsa_name']}”" for x in opens if _ends(x) & lost)
+        buses = " and ".join(f"“{_name(b, out['buses'][b])}”" for b in sorted(lost))
+        refusals.append(
+            f"In the latest solve {f'only the normally open tie {ties}' if ties else 'no branch'} joins {buses} to the "
+            "rest of the campus. The campus file cannot state an open branch, so the checks cannot cover "
+            f"{buses}. Remove it from the campus file with everything on it."
+        )
+    for section, eid in left_open:
+        del new[section][eid]
     if refusals:
         raise CampusMergeRefused(" ".join(refusals))
     for section in ("cables", "transformers"):
@@ -406,7 +440,24 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
     return CampusMerge(campus=out, record=new, notes=notes)
 
 
-def _add(section, eid, el, deleted, open_ties, known, out, note, refusals):
+def _counts_as_closed(section, el, out, open_ties) -> bool:
+    """The branch never conducts, and the file ``out`` cannot say so."""
+    if section not in ("transformers", "cables") or el.get("pypsa_name") not in open_ties:
+        return False
+    return not (out["pcc"].get("tie_normally_open") and out["pcc"]["bus"] in _ends(el))
+
+
+def _reached(campus) -> set:
+    """The buses the branches of ``campus`` join to its connection point."""
+    branches = [_ends(b) for s in ("transformers", "cables") for b in _elements(campus, s).values()]
+    seen, more = set(), {campus["pcc"]["bus"]}
+    while more:
+        seen |= more
+        more = {x for ends in branches if ends & seen for x in ends} - seen
+    return seen
+
+
+def _add(section, eid, el, deleted, known, out, note, refusals):
     """A drafted element the campus file does not have."""
     name = _name(eid, el)
     word = f"“{name}” ({_plain(el['p_mw']):.4g} MW)" if section == "units" else f"the {WORD[section]} “{name}”"
@@ -431,14 +482,6 @@ def _add(section, eid, el, deleted, open_ties, known, out, note, refusals):
             for i, b in _elements(out, s).items()
             if _ends(b) == _ends(el)
         ]
-        if beside and el.get("pypsa_name") in open_ties:
-            s, i, b = beside[0]
-            refusals.append(
-                f"The project has {word}, a normally open tie beside the {WORD[s]} “{_name(i, b)}”. The campus "
-                "file cannot state an open branch, so the checks would count it as closed. Add it to the campus "
-                "file if you want that."
-            )
-            return
         for s, i, b in beside:
             if b.get("pypsa_name") not in known:
                 refusals.append(
