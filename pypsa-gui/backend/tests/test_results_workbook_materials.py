@@ -77,3 +77,21 @@ def test_the_dispatch_and_price_sheets_name_the_tonnes(solved):
     prices = wb["Prices"]
     assert _key(prices, "Mean price — ore_bus", HORIZON, col=2) == "EUR/t"
     assert _key(prices, "Mean price — A", HORIZON, col=2) == "EUR/MWh"
+
+
+@pytest.mark.parametrize("static_only", [False, True])
+def test_the_comparisons_total_load_leaves_the_tonnes_out(
+    solved, static_only, monkeypatch
+):
+    from services.compare import dispatch
+    from tests.test_results_workbook_views import SolverConfig
+
+    n, scale = solved
+    if static_only:  # no load series at all: the figure comes from the static column
+        monkeypatch.setattr(
+            dispatch, "lp_scaled_load_frame", lambda *a, **k: pd.DataFrame()
+        )
+    out = dispatch._compute_dispatch_summary(n, [], False, True, cfg=SolverConfig())
+    assert out.total_load_gwh.total == pytest.approx(
+        50.0 * scale * HOURS * WEIGHT / 1e3
+    )
