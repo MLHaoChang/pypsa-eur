@@ -732,8 +732,9 @@ const STALE_PART_LABELS: Record<string, string> = {
   extra_assets: "the grid checks' equipment",
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',
-  tax_schedules: 'the rule for the tax write-off of later purchases',
   owner_assets: "the owner assets' investment columns",
+  // The app's own rules, not an input (`case_rules` in investment_case_runner.py).
+  case_rules: 'how the app works out this case',
 }
 
 /** A `changed` part of the report's staleness block, in words. */
@@ -892,6 +893,13 @@ function exportTargetWords(v: string): string {
   return kind === 'bill' ? `the ${assetLabel(id)} bill item` : kind === 'export_price' ? 'the export price' : assetLabel(id)
 }
 
+/** "2039", "2039 and 2051"; at most five years, then "and N more". */
+function yearsWords(when: string): string {
+  const years = when.split(',')
+  if (years.length > 5) return `${years.slice(0, 5).join(', ')} and ${years.length - 5} more`
+  return years.length > 1 ? `${years.slice(0, -1).join(', ')} and ${years[years.length - 1]}` : when
+}
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   project_pre_tax: STREAM_FLAG('project cash flow before tax'),
   project_post_tax: STREAM_FLAG('project cash flow after tax'),
@@ -972,18 +980,21 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
-  // A write-off closed in a purchase's own year (backend tax_layers.write_off_words says the same).
+  // A write-off closed for a purchase (backend tax_layers.write_off_words says the same).
   depreciation_class_closed: v => {
     const segs = v.split(':')      // an asset name may contain ':'
-    const cls = segs.pop() ?? '', year = segs.pop() ?? ''
+    const cls = segs.pop() ?? '', when = segs.pop() ?? ''
     const tail = cls.slice(cls.indexOf('_') + 1)
-    return `The tax write-off set for ${assetLabel(segs.join(':'))} is closed for what is bought in ${year}: `
-      + `${cls.startsWith('afa_') ? `straight-line over ${tail} years` : `Class ${tail}`} applies.`
+    const bought = when.includes('-')
+      ? `a purchase on ${new Date(when).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`
+      : `purchases in ${yearsWords(when)}`
+    return `The tax write-off set for “${assetLabel(segs.join(':'))}” is not available for ${bought}: `
+      + `${cls.startsWith('afa_') ? `straight-line over ${tail} years` : `Class ${tail}`} is used instead.`
   },
   first_year_allowance_closed: v => {
     const at = v.lastIndexOf(':')
-    return `The first-year tax allowance is closed for ${assetLabel(v.slice(0, at))} bought in ${v.slice(at + 1)}: `
-      + 'the ordinary half-year rule applies.'
+    return `The first-year tax allowance is not available for “${assetLabel(v.slice(0, at))}” in ${yearsWords(v.slice(at + 1))}: `
+      + 'the ordinary half-year rule is used instead.'
   },
   remaining_basis_written_off: v => `${taxLayerLabel(v)}: the tax value not yet depreciated is deducted in the last year of the case.`,
 }

@@ -22,10 +22,11 @@ Each purchase takes the write-off open in its OWN year (engine check E5-07). The
 resolver gets the years in which an asset is bought again or, for a later stage,
 bought at all, and works out one schedule per asset and year, dated the COD's month
 of that year. A dated class that is closed then takes the pack's ordinary one, and a
-flag says so: `depreciation_class_closed:<asset>:<year>:<class used>` (German `db_`
+flag says so: `depreciation_class_closed:<asset>:<when>:<class used>` (German `db_`
 outside the pack's §7 Abs. 2 window: `afa_` over the same years, also for the first
 build; Canadian Class 43.2 for a later purchase: Class 43.1), or
-`first_year_allowance_closed:<asset>:<year>` (Canada, the class stays).
+`first_year_allowance_closed:<asset>:<when>` (Canada, the class stays). `<when>` is the
+purchase years, joined by commas, or for the first build its acquisition date.
 
 Whenever anything is MISSING the resolver returns NO layers (review B3): a
 partial set (a missing asset's share undepreciated, a missing state layer,
@@ -63,6 +64,8 @@ class ResolvedTax:
     flags: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
     sources: dict[str, str] = field(default_factory=dict)
+    # A write-off closed for a purchase: (flag, asset, class used or "") -> its years or date.
+    closed: dict[tuple[str, str, str], set[str]] = field(default_factory=dict)
 
 
 def _sched_dict(v) -> float | dict[int, float]:
@@ -149,19 +152,32 @@ def _open_class(cls: str, pack: JurisdictionPack, acquired: date | None, *, late
 
 
 def write_off_words(flag: str) -> str | None:
-    """A flag of a write-off that is closed in a purchase's year, in words; None for any other flag.
+    """A flag of a write-off that is closed for a purchase, in words; None for any other flag.
     The finance page says the same (`financeModel.ts` PROJECT_FLAG_WORDS)."""
     code, _, rest = flag.partition(":")
     if code == "first_year_allowance_closed":
-        asset, _, year = rest.rpartition(":")
-        return (f"The first-year tax allowance is closed for {asset} bought in {year}: "
-                "the ordinary half-year rule applies.")
+        asset, _, when = rest.rpartition(":")
+        return (f"The first-year tax allowance is not available for “{asset}” in {_years_words(when)}: "
+                "the ordinary half-year rule is used instead.")
     if code != "depreciation_class_closed":
         return None
-    asset, year, cls = rest.rsplit(":", 2)
+    asset, when, cls = rest.rsplit(":", 2)
+    if "-" in when:
+        day = date.fromisoformat(when)
+        bought = f"a purchase on {day.day} {day:%B %Y}"
+    else:
+        bought = f"purchases in {_years_words(when)}"
     kind, _, tail = cls.partition("_")
     used = f"straight-line over {tail} years" if kind == "afa" else f"Class {tail}"
-    return f"The tax write-off set for {asset} is closed for what is bought in {year}: {used} applies."
+    return f"The tax write-off set for “{asset}” is not available for {bought}: {used} is used instead."
+
+
+def _years_words(when: str) -> str:
+    """"2039", "2039 and 2051"; at most five years, then "and N more"."""
+    years = when.split(",")
+    if len(years) > 5:
+        return f"{', '.join(years[:5])} and {len(years) - 5} more"
+    return " and ".join([", ".join(years[:-1]), years[-1]] if len(years) > 1 else years)
 
 
 def _in_window(rule: dict, acquired: date) -> bool:
@@ -232,13 +248,13 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
     except (KeyError, ValueError, ZeroDivisionError) as e:
         res.missing.append(f"depreciation_class:{a.name}:{e}")
         return None
-    year = in_service.year if later else acquired.year if acquired else in_service.year
     if cls != wanted and wanted.startswith(("db_", "cca_")):
-        res.flags.append(f"depreciation_class_closed:{a.name}:{year}:{cls}")
+        when = str(in_service.year) if later else acquired.isoformat()
+        res.closed.setdefault(("depreciation_class_closed", a.name, cls), set()).add(when)
     elif cls.startswith("cca_") and first is not None:
         rate = float(pack.rule("cca_classes").value[cls.partition("_")[2]]["rate"])
         if sched[0] <= 0.5 * rate + 1e-12 < first.schedule[0]:
-            res.flags.append(f"first_year_allowance_closed:{a.name}:{year}")
+            res.closed.setdefault(("first_year_allowance_closed", a.name, ""), set()).add(str(in_service.year))
     share = bonus(acquired, in_service) if bonus and cls.startswith("macrs_") else 0.0
     return DepreciationClass(name=f"{a.name}:{cls}", share=1.0, schedule=sched, bonus=share)
 
@@ -270,6 +286,11 @@ def _classes(pack, fin, assets, buys: _Purchases, res: ResolvedTax, *, bonus=Non
                               first=first[a.name])
                 if c is not None:
                     later.append((name, year, replace(c, share=share)))
+    for (flag, name, cls), dates in res.closed.items():
+        # The first build has a line of its own, by its date; the later purchases share one by year.
+        for when in (sorted(d for d in dates if "-" in d), sorted(d for d in dates if "-" not in d)):
+            if when:
+                res.flags.append(":".join([flag, name, ",".join(when), *([cls] if cls else [])]))
     return {"depreciation": tuple(first.values()), "later": tuple(later)}
 
 
