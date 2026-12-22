@@ -46,5 +46,6 @@
   "terminal_not_established",
   "terminal_part_unknown",
   "terminal_value_missing",
-  "upfront_only_from_capital_cost"
+  "upfront_only_from_capital_cost",
+  "year_not_priced"
 ]

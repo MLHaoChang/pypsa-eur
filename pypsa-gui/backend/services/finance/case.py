@@ -108,7 +108,7 @@ class TemplateLine:
     # hour, so no growth rate turns one year's sum into another's. Empty = `amount` grows.
     amount_by_year: tuple[tuple[int, float], ...] = ()
 
-    def scaled(self, f: float | None) -> "TemplateLine":
+    def scaled(self, f: float | None) -> TemplateLine:
         """The line × `f` in all its parts; None = not established."""
         if f is None or self.amount is None:
             return dataclasses.replace(self, amount=None, amount_by_year=(), price_qty_mwh=None)
