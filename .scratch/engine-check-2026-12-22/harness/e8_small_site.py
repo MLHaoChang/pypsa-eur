@@ -12,9 +12,9 @@ os.environ.setdefault("E8_OUT", os.devnull)
 from e8_adequacy_loops import net, poll, setup
 
 
-def network(s):
+def network(s, spare=2):
     n = net(npk=6, firm=60., scale=s)
-    for k in ("firm2", "firm3"):
+    for k in ("firm2", "firm3")[:spare]:
         n.add("Generator", k, bus="b", carrier="gas", p_nom=60. * s, marginal_cost=12., outage_rate_value=.05,
               outage_rate_basis="EFORd", mttr_hours=4.)
     return n
@@ -27,7 +27,7 @@ def r6(x, s=1.):
 @pytest.mark.parametrize("study", ["margin", "coupling", "mc", "front", "frontier"])
 @pytest.mark.parametrize("s", [1., .001], ids=["100MW", "100kW"])
 def test_it(client, install_network, session_ctx, study, s):
-    setup(client, install_network, network(s))
+    setup(client, install_network, network(s, 0 if study in ("front", "frontier") else 2))
     tag = f"RESULT {study:8} {'100 MW' if s == 1 else '100 kW'}:"
     if study in ("margin", "coupling"):
         r = client.post(f"/api/results/{study}_loop", json={"target_lole_h": 1.0, "draws": 2000, "seed": 5})
@@ -54,10 +54,10 @@ def test_it(client, install_network, session_ctx, study, s):
         print(tag, "analytical: hours", r6(m.get("lole_hours")), "energy", r6(m.get("eue_mwh"), s))
         return
     if study == "front":
-        body = {"levels": [0., 20., 50., 100.], "lever": "ens_cap", "mc_draws": 500}
+        body = {"levels": [5., 100., 1000., 3000.], "lever": "ens_cap", "mc_draws": 500}
         url = "/api/results/front"
     else:
-        body = {"eps_permyriad": [0., 20., 50., 100.]}
+        body = {"targets_permyriad": [5., 100., 1000., 3000.]}
         url = "/api/results/frontier"
     r = client.post(url, json=body)
     if r.status_code not in (200, 202):

@@ -5,6 +5,8 @@
 
 Status: needs-triage
 
+Duplicate of E4-01. The fix is built on `claude/reliability-small-units`. The tables below stay as the reference.
+
 **What is wrong.** The analytical outage table (COPT) counts capacity in steps of 1 MW. Capacity between two steps is split over both. On a site near or below 1 MW this gives shortfall hours that do not exist, or hides real ones.
 
 **Numbers** (`harness/e8_copt_step.py`). Three units of 60 % of the average load each, 24 hours. Only the scale changes, so the hours must stay the same:

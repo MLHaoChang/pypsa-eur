@@ -5,6 +5,8 @@
 
 Status: needs-triage
 
+Taken by: value sources, PR 7a
+
 **What is wrong.** The intent comparison lists its inputs with their source, and marks the assumed X/R. Three more values steer the loop's checks and cuts and appear nowhere. The request has no field for them.
 
 | Value | Where it acts | Set in |

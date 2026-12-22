@@ -166,7 +166,7 @@ Harness: `harness/e8_adequacy_loops.py` (cases c1, c2, m1, m2, t1, t2, f1) and `
 - **Inputs of each loop**: done from the code, see "Inputs of each loop" at the end. Not checked: that a typed value survives every round.
 - **The E8-01 pattern** in the margin, Monte Carlo, coupling and frontier loops: a size fixed by switching extendable off, and with it its cost, budget share or outage data. Start with `front_runner._apply_rows` and `sweep.freeze_capacities`.
 - **ELCC**: done, E8-36.
-- **Small network**: one 100 kW case through every loop. Done so far for the coupling loop only (E8-07).
+- **Small network**: done, see "A 100 kW site" at the end.
 - **Campus loops**: a solve stopped by the limit, infeasible or cancelled in the middle of a loop, and what the loop then reports and keeps.
 - **Re-run the cases on the builders' heads** when they ask: "Sizing loop fixes" (E8-01 to E8-04) and "Reliability search loops" (E8-06 to E8-10 without E8-05).
 
@@ -243,3 +243,27 @@ Read from the code. "Fixed" means a constant that the user can neither see as a 
 | Tap positions | who controls the tap at the connection | 3 rounds | flagged when not settled |
 | Voltage collapse | none | step 20 %, 0.1 MW, 5 outages | |
 | Debt | tranches, rates, target cover | 50 rounds, one millionth | |
+
+## A 100 kW site
+
+The same site at full size and at a thousandth (the cuts loop: a hundredth, 200 kW). Sizes and costs must scale, hours and verdicts must stay.
+
+| Loop or study | Result |
+|---|---|
+| Margin loop | same |
+| Unserved-energy loop, target met at the first cap | same |
+| Unserved-energy loop, first cap missed | **E8-07**: gives up after one solve |
+| Monte Carlo | same, 0.161 h |
+| Analytical hours | **E8-37** (E4-01): 20.06 h, 0.158 h at full size |
+| Firm credit | **E8-36**: 100 %, exact 69.5 % |
+| Trade-off study and frontier study, 4 points each | same |
+| Frequency cuts, 200 kW | same cuts, battery 383.5 for 382.9 MW |
+| Voltage collapse, connection capacity | **E8-38** |
+| Campus purchase, islanded flow, tuning | not run at 100 kW |
+
+Fixed limits searched for by name and by pattern in the services and in `gridspine/`. Those left are small even at 100 kW (0.01 kW or less), or are these:
+
+- Unserved load counts from 1 kW, 1 % of a 100 kW load. The plausibility panel reports the limit.
+- The solver log calls storage "uneconomic" when no unit exceeds 10 kW.
+- The report prints "none built" below 5 kW.
+- Several result pages print MW with one decimal, so 40 kW reads 0.0. Seen in the code, not counted page by page.
