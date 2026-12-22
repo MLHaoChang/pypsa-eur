@@ -621,7 +621,8 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
                                  "load on another one. The app does not calculate a load flow for that yet."))
         _not_supplied(rows, supply, trafo)
     hold_back_unsolved(rows, pcc, reactive, [c[:3] for c in supply.cut()] if supply else ())
-    return no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))
+    more = ["no_result"] if any("no_result" in r for r in rows) else []
+    return no_pass_without_limit(pd.DataFrame(rows, columns=[*COLUMNS, *more]))
 
 
 #: What a row reads when it would pass without a limit to pass against.

@@ -154,6 +154,9 @@ describe('chapterTiles', () => {
     let t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({}) } })
     expect(t.grid_plan).toMatchObject({ state: 'ready', value: '2 of 3', unit: 'checks pass',
       basis: 'Grid checks, with the proposed measures', open: { panel: 'campusResults' } })
+    const closed = { results: { compliance: [{}], not_calculated: 'This campus has switches.' }, stale: false } as never
+    t = byId({ ...NONE, grid: { campus: closed, notHub: false, count: count({}) } })
+    expect(t.grid_plan.basis).toBe('Grid checks only. Some studies do not support switches yet.')
     // an unknown check is neither passed nor counted; the tile says how many were left out and why
     t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({ pass: 1, judged: 1, without_limit: 1, not_checked: 1 }) } })
     expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass · 1 without a limit · 1 not checked' })

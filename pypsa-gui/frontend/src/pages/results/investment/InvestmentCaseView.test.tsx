@@ -548,6 +548,13 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     expect(within(screen.getByTestId('ic-campus')).queryByText(/stale|changed|since/i)).toBeNull()
   })
 
+  it('says that the purchases of a campus with switches are not in the case', async () => {
+    await renderCampus({ campus_study: null }, ['campus_study_purchases_not_calculated'])
+    const line = screen.getByTestId('ic-campus-refusal')
+    expect(line.textContent).toContain('The purchases are not calculated, so the case does not include their cost.')
+    expect(within(line).queryAllByRole('button')).toHaveLength(0)
+  })
+
   it('a stale grid study points to running it again in Grid study', async () => {
     // A summary in the report is not read by the line (GK condition 5).
     await renderCampus({ campus_study: { study_method: 'milp', unresolved: [] } }, ['campus_study_stale'])

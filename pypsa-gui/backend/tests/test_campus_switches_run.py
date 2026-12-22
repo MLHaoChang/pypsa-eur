@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from gridspine.schema.switches import NOT_CALCULATED
 from services import campus_electrical_service as ce
+from services.results.grid_risk_production import campus_run_of
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401  (fixtures)
 
 
@@ -42,6 +43,13 @@ def test_a_campus_with_switches_runs_and_says_what_is_not_calculated(hub, positi
         assert "pass" not in {r["status_as_is"] for r in rows.values()}
         assert out["unsolved"] is None
     assert rows["switch_fault_level"]["status_as_is"] == "unknown"
+    # the same reason in every row, so that the page says it once
+    whole = {r.get("no_result") for r in rows.values() if r.get("no_result")}
+    assert len(whole) == (position == "open") and all(rows["campus_voltage"]["detail"].startswith(w) for w in whole)
+    levels = {r["bus"]: r for r in out["short_circuit"]}
+    assert levels["MV"]["position"] == ""
+    if position == "open":  # the board has supply with the coupler closed only
+        assert levels["BOARD"]["position"] == "with “BC” closed" and levels["BOARD"]["ikss_max_ka"] > 0
 
 
 def test_nothing_of_the_run_before_the_switches_is_left(hub):
@@ -49,6 +57,8 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
     before = ce.run(hub, {"k": 1})["results"]
     assert before["harmonic_scan"].get("error") is None and before["investment"] is not None
     assert before["not_calculated"] is None and before["purchases"] is None
+    assert campus_run_of(hub).needs[1] == "campus_run"
+    assert not {"position", "no_result"} & {k for t in ("short_circuit", "compliance") for r in before[t] for k in r}
     ce.save_campus(hub, with_a_coupler(hub))
     state = ce.get_state(hub)   # not run again yet: outdated, and nothing of a closed study or a purchase counts
     assert state["stale"] and state["owner_assets_count"] == 0 and state["owner_assets_not_calculated"]
@@ -58,6 +68,7 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
     assert owner_assets_flags(hub) == ("campus_study_purchases_not_calculated",)
     after = ce.run(hub, {"k": 1})["results"]
     assert after["harmonic_scan"] == {"error": NOT_CALCULATED} and after["investment"] is None
+    assert campus_run_of(hub).needs[1] == "campus_closed"
     # and back again
     ce.save_campus(hub, plain)
     again = ce.run(hub, {"k": 1})["results"]
