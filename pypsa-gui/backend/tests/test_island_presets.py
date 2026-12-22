@@ -52,11 +52,23 @@ def test_selecting_grid_forming_support_is_written_and_the_study_reads_it(projec
     assert study["cost_of_seamless"] == pytest.approx(1000.0, abs=1e-4)
 
 
-def test_under_grid_following_the_bess_is_not_credited_and_the_genset_runs(project):  # noqa: F811
+def test_under_grid_following_the_bess_is_not_credited_and_the_genset_runs(project, monkeypatch):  # noqa: F811
     ce.save_island(project, _config())
     out = ce.select_island_preset(project, "grid_following")
     assert out["services"]["services"] == []
     assert out["warnings"] == []                       # the genset still forms the island
+    # 1 MW of critical load: nothing forms the grid at the instant, so seamless is refused.
+    refused = ce.run_island_study(project)["variants"]["seamless"]
+    assert refused["status"] == "refused" and "grid-forming MVA" in refused["reason"]
+    # With no critical load the rows still make the genset run. The study reads that as Not checked, so the
+    # objective is read before that rule.
+    from services import project_registry
+    from services.solver import island as island_mod
+    from tests.test_island_rows import _hub
+
+    nc = project_registry.project_dir(project) / "network.nc"
+    _hub(load=10.0, gensets=[("g", 20.0)]).export_to_netcdf(str(nc))
+    monkeypatch.setattr(island_mod, "settled_study", lambda study, **_: study)
     study = ce.run_island_study(project)
     assert study["variants"]["seamless"]["objective"] == pytest.approx(10.0 * 4 * 1000.0, rel=1e-6)
     assert study["cost_of_seamless"] == pytest.approx(40000.0 - 400.0, rel=1e-6)

@@ -99,10 +99,13 @@ def test_the_shipped_plan_survives_with_the_facts_of_its_own_rows(solved, tid):
     assert (
         out["critical_loads"] == ["hospital_load"] and out["seamless_bridge"] == "held"
     )
+    unfed = out["fuel"].pop("unchecked")
+    assert unfed and set(unfed) <= set(n.generators.index)
     assert out["fuel"] == {
         "status": "not checked",
         "reason": "the gensets have no fuel bus",
     }
+    out["fuel"]["unchecked"] = unfed
     assert sorted(out["fixed"]) == sorted(left) and left
     periods = [str(int(p)) for p in n.investment_periods] or ["None"]
     assert list(out["periods"]) == periods
@@ -677,6 +680,25 @@ def test_an_objective_that_is_not_a_finite_number_is_not_solved(objective):
         "the network has no solved plan",
     )
     assert out["fixed"] == [] and out["periods"] == {} and out["missing"] == {}
+
+
+@pytest.mark.parametrize(
+    "facts, words",
+    [
+        ({"missing": {"genset": ["ghost"]}}, "which the network does not have"),
+        ({"critical_loads": []}, "no critical load"),
+        ({"periods": {"None": {"critical_peak_mw": 0.0}}}, "ask for 0 MW"),
+    ],
+)
+def test_a_check_that_left_a_limit_out_does_not_survive(solved, facts, words):
+    """Each clause of the shared rule on its own, not only skipped or empty facts."""
+
+    def solve(c, fn, **kw):
+        c._island_facts = {"critical_loads": ["hospital_load"], **facts}
+        return ("ok", "optimal")
+
+    out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
+    assert out["state"] == S.NOT_EVALUATED and words in out["reason"]
 
 
 def test_rows_the_solve_skipped_are_not_a_pass_and_missing_units_are_reported(solved):

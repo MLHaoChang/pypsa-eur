@@ -58,7 +58,7 @@ def _config(scenarios=("ups_bridged", "seamless")):
 def project(user_and_db):
     db, user = user_and_db
     row = project_registry.create_root(db, user, "Island Hub")
-    n = _hub(load=10.0, gensets=[("g", 20.0)])
+    n = _hub(load=9.0, crit=1.0, gensets=[("g", 20.0)])
     n.export_to_netcdf(str(project_registry.ensure_project_dir(row) / "network.nc"))
     return row
 

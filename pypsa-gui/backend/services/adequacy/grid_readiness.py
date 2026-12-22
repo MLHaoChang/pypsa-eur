@@ -2451,7 +2451,9 @@ def _island_rows(inp: _Inputs) -> list[dict]:
         elif v.get("status") == study_rules.NOT_CHECKED:
             verdict, note = "unknown", f"Not checked: {v.get('reason')}"
             if short := study_rules.fuel_shortfall(v.get("facts")):
-                note += f" {study_rules.capital(short)}."
+                # A tank that is too small is arithmetic: it fails however the solve ended (GK A on #3078).
+                verdict, value = "fail", "fuel too small"
+                note = f"{study_rules.capital(short)}. The rest was not checked: {v.get('reason')}"
         else:
             short = study_rules.fuel_shortfall(v.get("facts")) if v.get("status") == "ok" else None
             if short:
@@ -2459,7 +2461,7 @@ def _island_rows(inp: _Inputs) -> list[dict]:
             elif v.get("status") == "ok":
                 verdict, value, note = "pass", "feasible", "The plan, sized with the island rows, is feasible"
                 if fuel and fuel["verdict"] == "unknown":
-                    note += f"; the study did not check the fuel, see the \u201c{FUEL_ROW_TITLE}\u201d line"
+                    note += f"; it does not confirm the fuel, see the \u201c{FUEL_ROW_TITLE}\u201d line"
             else:
                 verdict, value = "fail", str(v.get("status"))
                 note = (f"The island study's {SCENARIO_WORDS.get(sc, sc)} case: "
@@ -2491,9 +2493,10 @@ def _no_island_study(inp: _Inputs) -> str | None:
 
 
 def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dict) -> dict | None:
-    """The fuel autonomy the island requirements ask for, as its own line (GK A M3): pass or fail from what a
-    checked study found (``facts["fuel"]``), unknown with the reason when none checked it, and no line when
-    no autonomy is asked for. The fuel does not depend on the scenario, so any checked one answers."""
+    """The fuel autonomy the island requirements ask for, as its own line (GK A M3): fail on a shortfall any
+    scenario of the study found, pass from a checked one (``facts["fuel"]``), unknown with the reason when
+    none checked it or the study does not apply (``unrun``), and no line when no autonomy is asked for. The
+    fuel does not depend on the scenario, so any one answers."""
     from services.solver import island as study_rules
 
     req = inp.island["requirements"]
@@ -2503,16 +2506,15 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
     found = [v["facts"] for v in variants if v.get("status") == "ok"]
     fuels = {(f.get("fuel") or {}).get("status"): f for f in found}
     verdict, value = "unknown", None
-    if "fail" in fuels:
-        short = study_rules.fuel_shortfall(fuels["fail"])
-        verdict, value, note = "fail", "too small", study_rules.capital(short)
-    elif unfed := next((f["fuel"]["unchecked"] for f in found if (f.get("fuel") or {}).get("unchecked")), None):
-        note = (f"Not checked: {_asset_names(unfed)} {'has' if len(unfed) == 1 else 'have'} no fuel tank in the "
-                "model, so the study checked the other generators' fuel only")
-    elif "row" in fuels:
-        verdict, value, note = "pass", "enough", f"The fuel tank holds the critical load's peak for {hours:g} h"
-    elif unrun:
+    if unrun:
         note = unrun
+    elif short := next(filter(None, (study_rules.fuel_shortfall(v.get("facts")) for v in variants)), None):
+        verdict, value, note = "fail", "too small", study_rules.capital(short)
+    elif why := next(filter(None, map(study_rules.fuel_not_held, found)), None):
+        note = f"Not checked: {why}"
+    elif "row" in fuels:
+        verdict, value = "pass", "enough"
+        note = f"The fuel tank is large enough, when full, for the critical load's peak for {hours:g} h"
     elif not found:
         reasons = list(dict.fromkeys(study_rules.refusal_words(v["reason"]) for v in variants if v.get("reason")))
         if variants and all((v.get("facts") or {}).get("skipped") for v in variants):
@@ -2522,7 +2524,7 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         else:
             note = f"Not checked: {' '.join(reasons)}" if reasons else NO_ISLAND_STUDY
     elif any((f.get("fuel") or {}).get("reason") == study_rules.NO_GENSETS for f in found):
-        note = "Not checked: the network has none of the island's generators, so there is no fuel to check"
+        note = "Not checked: the network has none of the island's generators in service, so there is no fuel to check"
     else:
         note = "Not checked: the generators have no fuel tank in the model, so the study could not check it"
     return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h at the critical load's peak", unit=None,

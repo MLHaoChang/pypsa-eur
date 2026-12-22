@@ -152,6 +152,7 @@ def test_a_variant_that_holds_every_clause_is_checked():
 @pytest.mark.parametrize(
     "variant, words",
     [
+        (_with(periods={"None": {"critical_peak_mw": 0.0}}), "ask for 0 MW"),
         ({**CHECKED, "status": "warning"}, "did not finish"),
         ({**CHECKED, "condition": "suboptimal"}, "did not converge"),
         ({**CHECKED, "condition": None}, "did not record how its solve ended"),
@@ -339,19 +340,65 @@ def test_a_known_fuel_shortfall_fails_both_lines(tmp_path, fuel, words):
         )
 
 
-def test_an_unchecked_study_with_a_known_shortfall_gives_both_reasons(tmp_path):
-    ride, _ = _card(tmp_path, _with(critical_loads=[], fuel=FAIL))
-    assert ride["verdict"] == "unknown"
-    assert "no critical load" in ride["note"] and "holds 100 MWh" in ride["note"]
+@pytest.mark.parametrize(
+    "variant, why",
+    [
+        (_with(critical_loads=[], fuel=FAIL), "no critical load"),
+        ({**_with(fuel=FAIL), "condition": "time_limit"}, "hit the time limit"),
+    ],
+)
+def test_an_unchecked_study_with_a_known_shortfall_fails_both_lines(
+    tmp_path, variant, why
+):
+    """A tank that is too small is arithmetic, however the solve ended (GK A on #3078)."""
+    ride, fuel = _card(tmp_path, variant)
+    assert (ride["verdict"], ride["project_value"]) == ("fail", "fuel too small")
+    short, _, rest = ride["note"].partition(". The rest was not checked: ")
+    assert "holds 100 MWh" in short and why in rest
+    assert fuel["verdict"] == "fail" and "holds 100 MWh" in fuel["note"]
+    out = I.settled_study({"variants": {"ups_bridged": variant}})
+    assert out["variants"]["ups_bridged"]["objective"] is None
 
 
 @pytest.mark.parametrize(
     "fuel, verdict, words",
     [
         (
-            {"status": "row", "buses": {"f": {"status": "pass"}}},
+            {"status": "row", "buses": {"f": {"status": "pass"}}, "unchecked": []},
             "pass",
-            "holds the critical load's peak",
+            "The fuel tank is large enough, when full, for the critical load's peak for ",
+        ),
+        (  # stored before the list was written: which generators have a tank is not known
+            {"status": "row", "buses": {"f": {"status": "pass"}}},
+            "unknown",
+            "Run the study again",
+        ),
+        (  # the study sized the tank; the project's own one covers the need
+            {
+                "status": "row",
+                "buses": {"f": {"status": "row", "need_mwh": 300, "have_mwh": 300}},
+                "unchecked": [],
+            },
+            "pass",
+            "large enough, when full",
+        ),
+        (
+            {
+                "status": "row",
+                "buses": {"f": {"status": "row", "need_mwh": 300, "have_mwh": 0}},
+                "unchecked": [],
+            },
+            "unknown",
+            "needs 300 MWh and the project's own tank is sized for 0 MWh",
+        ),
+        (
+            {
+                "status": "row",
+                "buses": {"f": {"status": "row", "need_mwh": 300}},
+                "unchecked": [],
+            },
+            "unknown",
+            "sized for 0 MWh",
         ),
         (
             {
@@ -439,6 +486,32 @@ def test_a_staged_project_reads_its_stages_on_the_scorecard(tmp_path):
         == f"Not checked: {I.multi_period_reason(years)}"
     )
     assert rows["ride_through:ups_bridged"]["verdict"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "fuel",
+    [FAIL, {"status": "row", "buses": {"f": {"status": "pass"}}, "unchecked": []}],
+)
+def test_a_staged_project_reads_no_result_of_an_older_study(tmp_path, fuel):
+    d, n = _project(tmp_path, "eh_datacenter_staged")
+    (d / "campus_electrical").mkdir()
+    (d / "campus_electrical" / "island_study.json").write_text(
+        json.dumps({"variants": {"ups_bridged": _with(fuel=fuel)}})
+    )
+    rows = _rows(G.grid_readiness(d, n, PROFILE))
+    why = (
+        f"Not checked: {I.multi_period_reason([int(y) for y in n.investment_periods])}"
+    )
+    for row in (rows["ride_through:ups_bridged"], rows["fuel_on_site"]):
+        assert (row["verdict"], row["project_value"], row["note"]) == (
+            "unknown",
+            None,
+            why,
+        )
+    settled = I.settled_study(
+        {"variants": {"ups_bridged": _with(fuel=fuel)}}, refused="Staged."
+    )
+    assert settled["variants"]["ups_bridged"]["facts"] is None
 
 
 def test_the_staged_sentence():
@@ -535,7 +608,7 @@ def test_the_report_says_not_checked_with_its_reason_and_no_cost(project):
                 "reason": "Island-e5-up: short by 1 with nothing this solve can size",
             },
             "Refused",
-            "The limit \u201cIsland: loss of the PV output, upward reserve\u201d is short by 1, and this study can size "
+            "The limit \u201cIsland: loss of the PV output, upward reserve\u201d is short by 1 MW, and this study can size "
             "nothing that would close it.",
         ),
         (
@@ -635,6 +708,20 @@ ODD = {
     "missing names a list": {"facts": {"missing": {"genset": [["x"]]}}},
     "fixed is a number": {"facts": {"skipped": "nothing", "fixed": 4}},
     "skipped is a list": {"facts": {"skipped": ["x"]}},
+    "periods is a list": {"facts": {"periods": ["x"]}},
+    "a period is text": {"facts": {"periods": {"None": "x"}}},
+    "a peak is text": {"facts": {"periods": {"None": {"critical_peak_mw": "x"}}}},
+    "a sized bus has no need": {
+        "facts": {"fuel": {"status": "row", "buses": {"gas": {"status": "row"}}}}
+    },
+    "a tank size is text": {
+        "facts": {
+            "fuel": {
+                "status": "row",
+                "buses": {"gas": {"status": "row", "need_mwh": 5, "have_mwh": "x"}},
+            }
+        }
+    },
     "fuel is text": {"facts": {"fuel": "x"}},
     "fuel status is a list": {"facts": {"fuel": {"status": ["fail"]}}},
     "fuel reason is a list": {"facts": {"fuel": {"reason": ["x"]}}},
@@ -862,6 +949,104 @@ def test_a_real_study_finds_the_fuel_shortfall(tank, words):
     assert "needs 300 MWh" in I.fuel_shortfall(
         v["facts"]
     ) and words in I.fuel_shortfall(v["facts"])
+
+
+def _fuelled(*tanks, gensets=("g",), crit=5.0):
+    """The hand network with gensets (0.4) on a fuel bus and ``tanks``: ``Store`` arguments each."""
+    n = _hub(load=5.0, crit=crit)
+    n.add("Bus", "fuel")
+    for g in gensets:
+        n.add("Link", g, bus0="fuel", bus1="site", p_nom=25.0, efficiency=0.4)
+        n.links.at[g, "marginal_cost"] = 1000.0
+    for i, tank in enumerate(tanks):
+        n.add("Store", f"tank_{i}", bus="fuel", **tank)
+    config = _seamless(_units(gensets={g: _genset() for g in gensets}), fuel_h=24.0)
+    return n, config
+
+
+def _fuel_facts(n, config):
+    v = I.island_study(n, config)["variants"]["seamless"]
+    return v, v["facts"]["fuel"]
+
+
+def test_a_tank_out_of_service_holds_nothing():
+    """300 MWh switched off beside 1 MWh in service: 1 MWh."""
+    n, config = _fuelled({"e_nom": 300.0, "active": False}, {"e_nom": 1.0})
+    v, fuel = _fuel_facts(n, config)
+    assert fuel["status"] == "fail" and fuel["buses"]["fuel"]["have_mwh"] == 1.0
+    assert "holds 1 MWh" in I.fuel_shortfall(v["facts"])
+
+
+def test_a_generator_out_of_service_needs_no_fuel():
+    n, config = _fuelled()
+    n.links.at["g", "active"] = False
+    v, fuel = _fuel_facts(n, config)
+    assert fuel == {
+        "status": "not checked",
+        "reason": I.NO_GENSETS,
+        "unchecked": [],
+    }
+    assert I.fuel_shortfall(v["facts"]) is None
+
+
+def test_the_unfed_list_is_always_written_and_leaves_out_what_is_off():
+    n, config = _fuelled({"e_nom": 300.0})
+    assert _fuel_facts(n, config)[1]["unchecked"] == []
+    n.add("Generator", "g2", bus="site", p_nom=25.0, marginal_cost=1000.0)
+    config = _seamless(_units(gensets={"g": _genset(), "g2": _genset()}), fuel_h=24.0)
+    assert _fuel_facts(n, config)[1]["unchecked"] == ["g2"]
+    n.generators.at["g2", "active"] = False
+    assert _fuel_facts(n, config)[1]["unchecked"] == []
+
+
+def test_a_tank_the_study_had_to_enlarge_is_no_pass():
+    n, config = _fuelled({"e_nom_extendable": True, "capital_cost": 1.0})
+    v, fuel = _fuel_facts(n, config)
+    assert v["status"] == "ok" and fuel["buses"]["fuel"] == {
+        "need_mwh": pytest.approx(300.0),
+        "have_mwh": 0.0,
+        "status": "row",
+    }
+    assert "the study sized a larger one" in I.fuel_not_held(v["facts"])
+    n.stores["e_nom_opt"] = 320.0  # the project's own solve holds it
+    v, fuel = _fuel_facts(n, config)
+    assert fuel["buses"]["fuel"]["have_mwh"] == 320.0
+    assert I.fuel_not_held(v["facts"]) is None
+
+
+def test_the_fuel_of_a_staged_plan_is_counted_per_period():
+    """A tank built in the second period holds nothing in the first."""
+    from types import SimpleNamespace
+
+    n, config = _fuelled({"e_nom": 400.0, "build_year": 2035, "lifetime": 30})
+    day = n.snapshots
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], day]))
+    n.investment_periods = [2030, 2035]
+    units = config["units"]
+    vals = {"fuel_autonomy_h": 24.0}
+    fuel = I._fuel(n, SimpleNamespace(), n.snapshots, units, ["g"], vals, ["crit"])
+    assert fuel["status"] == "fail"
+    assert fuel["buses"]["fuel"] == {
+        "need_mwh": pytest.approx(300.0),
+        "status": "no store",
+    }
+
+
+def test_a_critical_load_of_zero_checked_nothing():
+    """The load is there and asks for nothing: ``critical_loads`` is not empty, the study held 0 MW."""
+    out = I.island_study(_hub(load=5.0, crit=0.0), _seamless(_units()))
+    _assert_nothing_claimed(out)
+    assert "ask for 0 MW" in out["variants"]["seamless"]["reason"]
+
+
+def test_a_critical_load_of_zero_in_one_period_only_is_checked():
+    def peaks(*mw):
+        return _with(
+            periods={str(i): {"critical_peak_mw": x} for i, x in enumerate(mw)}
+        )
+
+    assert I.not_checked_reason(peaks(0.0, 2.0)) is None
+    assert "ask for 0 MW" in I.not_checked_reason(peaks(0.0, 0.0))
 
 
 def test_a_real_fixed_check_that_fails_is_named_in_words():

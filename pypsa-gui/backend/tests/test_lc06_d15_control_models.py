@@ -97,7 +97,7 @@ def hub(_auth_db, seeded_identity):
         user = db.get(User, seeded_identity["user_id"])
         project = project_registry.create_root(db, user, P)
         folder = project_registry.ensure_project_dir(project)
-        _hub(load=10.0, gensets=[("g", 20.0)]).export_to_netcdf(str(folder / "network.nc"))
+        _hub(load=9.0, crit=1.0, gensets=[("g", 20.0)]).export_to_netcdf(str(folder / "network.nc"))
         yield folder
 
 

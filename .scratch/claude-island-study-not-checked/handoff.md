@@ -1,29 +1,44 @@
-# Hand-off: False passes PR 2a (session 3 of the package)
+# Hand-off: False passes, PR 2a (#3078) and 2b
 
-Branch `claude/island-study-not-checked`. All code, tests, shots, tables, release note and follow-up issue are built and pushed. **No PR is open yet.**
+PR #3078: head `a6d1d7a07a438cd71c579210c6c56ba359f5e1df` on `claude/island-study-not-checked`. All four reviewers said NOT OK on it, each with a complete list. The fixes are on the holding branch `claude/island-study-not-checked-fixes` (it starts at the PR head, so the PR branch fast-forwards to it). Keep it off the PR until finished: one push.
 
-## Verified
-- At 26c1b7c0: `test_island_not_checked`, `test_campus_island_service`, `test_campus_island_report`; ControlChapter vitest.
-- Before the last fixes (59617e2c or earlier): `test_grid_readiness`, `test_island_survival` (its three pins updated since, not re-run), `test_run_action_island_survival`, `test_energization`, `test_island_presets`, `test_results_workbook_views_grid`; CampusIslandSection and StudyChainStepper vitest; `tsc` had no output but its exit code was not read.
-- `mp-code-review` ran on 59617e2c. Fixed: old study on a staged project, `ok` beside an infeasible condition, infeasible baseline's reason, "not established" in the Word costs table, malformed studies, solver endings in words, word parity test, no "No island limit was reached" beside a failed scenario.
-- `test_island_study` and `test_island_rows` never finished.
+## Asks and state (verdict comments on the PR)
+- Security (8) 7942732268: done. One shape check in `settled_study` (`_variant_readable`), odd shapes tested, one through the route.
+- UX (60) 7942919735: asks 1-3 done, 4 fixed-plan scorecard shots retaken. Lists of units name five, then "and N more" (UX and Security suggested it; tell the engine gatekeeper, M1 asks for the names).
+- GK A (71) 7942946030:
+  1. known shortfall fails both lines: done.
+  2. `_fuel` counts only parts in service, per period: done.
+  3. 0 MW critical load is not checked: done (`_no_demand`).
+  4. `unchecked` always written, a stored study without it reads "run the study again": done.
+  5. "large enough, when full": done.
+  6. mutant results on the PR: NOT done, see below.
+- Second pass 7943016906:
+  1. 13 failing tests: my mistake (I removed `IslandMultiPeriodRefusal.error_kind`). Restored; `test_energization` and `test_island_presets` pass.
+  2. staged project with a stored study: `unrun` is read first, facts dropped when refused, test added.
+  3. a tank the study had to enlarge: reads `unknown` with both sizes (`fuel_not_held`, `have_mwh` = e_nom_opt or e_nom). The second pass leaves fail or unknown to the engine gatekeeper: ASK, I chose unknown because the project can still size the tank.
+  4. 0 MW: as GK 3.
+  5. guards: staged test and three `survival` clauses added.
 
 ## Left for 2a
-1. `scripts/coord/affected-tests.py` on the head (206 files). It was stopped early; `affected-tests.txt` lists only what had finished. Then `test_island_study`, `test_island_rows`, `test_island_survival`.
-2. `scripts/coord/mutants.py` on `solver/island.py` (106 mutants), `campus_island_report.py`, `adequacy/grid_readiness.py` against `tests/test_island_not_checked.py`. Stopped before a result. M8: each M1 clause dropped must fail a named test (`test_each_clause_alone_makes_a_variant_not_checked`). Use a separate git worktree: it edits the source in place.
-3. `scripts/coord/prepush.sh`. It has not been run on this branch.
-4. Open the PR with `pr-body.md` here (put in your session id, tick what is true, add the mutant result and the attribution lines).
-5. Ask GK A, UX and security (a route's answer changed: `GET /island` has `study_refusal`, `POST /island/study` has a dict 422). The two questions are in the PR body.
-6. Shots were taken before the last review fixes; those changed no wording shown in them.
+1. `tests/test_lc06_d15_control_models.py::test_a_grid_following_bess_does_not_enter_the_gfm_rows` FAILS (4 cases). I gave its hub `load=9.0, crit=1.0` because 0 MW critical now reads Not checked; a grid-following BESS with a critical load is rightly refused at the instant (no grid-forming MVA). `test_island_presets::test_under_grid_following...` had the same and shows one fix: assert the refusal, then read the old numbers with crit=0 and `settled_study` patched out. No test may get weaker.
+2. The ride-through note on an ok study beside unknown fuel now ends "it does not confirm the fuel, see the ... line". UX has not seen that sentence, nor the "project's own tank is sized for" one.
+3. The before/after table in pr-body.md and the raw rows in `tables/` were made before these fixes. Re-run `tables/tables.sh`; shipped templates have no fuel tank, so I expect no change. Not verified.
+4. Update pr-body.md (the two questions are answered; the fuel lines; the 0 MW rule; the tests run) and the release note (0 MW, parts out of service). PATCH the PR body.
+5. Tests not finished on the last code: see below. Then `prepush.sh`.
+6. Mutants on the final code, then post on the PR with each clause of the rule named with the test that catches it.
+7. Remove this note, `par.sh` and `mutshard.py`, fast-forward the PR branch, push once, send the full sha to all four reviewers. Then `ready for batch <sha>` to Merge lead (3) session_01G7qCuiejXLJ1vjkHp5zzjq when all are current.
 
-## Not fixed, stated in the PR body
-- Refusals that do not start with a limit's engine name keep the engine's sentence ("needs unit_mw in the island sidecar").
-- `dc.fuel_on_site` is a warning gate; with no fuel autonomy asked it reads "no evidence", as `grid_former` does.
-- Reviewer's judgement calls left: `ControlChapter.UNCHECKED` matches display words (pinned by the parity test), `refusal_words` parses the message because stored studies hold only text.
+## Tests on the holding branch's last code
+Passed: `test_energization`, `test_island_rows` (90), `test_campus_island_service` + `_report` (32, before its hub got crit=1), `test_island_survival` (50, plus 5 re-run with the 3 new cases), the re-run failures of `test_island_study` and `test_island_presets`, `test_island_not_checked` without the odd-shape cases (82 of 84; the 2 failures were fixed after and not re-run).
+Not finished: `test_grid_readiness`, `_rules`, `test_results_workbook_views_grid`, `test_run_action_island_survival`, `test_campus_island_controls`, `_report_hours`, `_tables`, `test_chat_tools_campus_island`, the odd-shape cases, `test_run_separability` (hub changed after its failure), `test_lc06_d17`.
+Earlier, before the engine fixes: 224 island tests and 417 in the wider set passed.
 
-## Facts
-- `_multi_invest` in a saved file is 0 until a multi-period solve; the stage check reads `snapshots_period`.
-- Reviewers: UX (60) session_01G7qCukjttFaB8nNhbF5H8w (from the coordinator). GK A (70) session_01G7qCujuKtYkpsvjzAaDyB6 wrote that it replaces (69) and that the GO with M1-M8 stands; the coordinator has not confirmed it to me.
+## Mutants (on a6d1d7a0, the code before the fixes)
+island.py 97 of 106 killed; campus_island_report.py 27 of 29; grid_readiness.py stopped at 19 of 53 with 3 survivors, all at `unrun or v is None`. Survivors: island.py 677, 700, 713, 769, 782 (3), 803, 815; report 130, 131. A test for each is written on the holding branch, not yet confirmed by a re-run.
+`mutshard.py <worktree> <k> <n> <src> <target>` runs one shard of `mutants.py`; `par.sh <new dir> "<pytest args>"...` runs suites 3 at a time.
+
+## Reviewers
+Engine: GK A (71) session_01G7qCujGUayzidE5U6zNLU7 is at its limit, the coordinator names the next. UX (60) session_01G7qCukjttFaB8nNhbF5H8w. Security (8) session_01G7qCuie9J3WcVfaYdG4GyB. Second pass session_01G7qCukEmfmJhZSqxTxcg5z.
 
 ## 2b
-Answered by session_01G7qCumJqnAwfJ1q8rcANjW ("Microgrid fixes", PR #3072): it adds no record of what the island study ran on and plans none, so 2b adds its own in `run_island_study`. That PR does not touch the island study files; in `routers/campus_electrical.py` it changes only `_quiet_read`. Nothing built. Plan to GK A first (M9).
+Plan GO by GK A (70) with F1-F9, recorded on `claude/island-study-freshness` (pushed, no code) with a design note in `.scratch/claude-island-study-freshness/handoff.md`. That branch starts at the old PR head: merge 2a's new head into it. New for F2: `_fuel` now reads the project's `e_nom_opt` (`have_mwh`), a solver output, so a re-solve can change the fuel line and it must go into the record.

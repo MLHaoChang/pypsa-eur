@@ -132,7 +132,8 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
             "no plan within the allowed sizes meets the island limits" if limits else
             "no plan within the allowed sizes serves the site, even without the island limits")
     if short := fuel_shortfall(v.get("facts")):
-        reason = f"{reason} {capital(short)}" if reason else short
+        # Only an unchecked variant has a reason beside its shortfall.
+        reason = f"{short}. The rest was not checked: {reason}" if reason else short
         status = "Fuel too small" if status == "ok" else status
     if reason:
         reason = capital(reason)

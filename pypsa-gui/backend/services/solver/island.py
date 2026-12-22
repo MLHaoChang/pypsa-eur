@@ -178,6 +178,8 @@ def multi_period_reason(years) -> str:
 class IslandMultiPeriodRefusal(IslandRefusal):
     """The cost-of-islanding study on a network with investment periods."""
 
+    error_kind = "island_study_multi_period_unsupported"
+
     def __init__(self, years):
         self.years = list(years)
         super().__init__(f"Not checked: {multi_period_reason(self.years)}")
@@ -689,7 +691,7 @@ def _infeasible(variant) -> bool:
 def not_checked_reason(variant) -> str | None:
     """THE rule for whether a solved island variant checked the site (owner finding "False passes", GK A M1):
     None when it did, else why not, in words that name the units. Checked needs all of: status ``ok``,
-    condition ``optimal``, facts, rows not skipped, a critical load, and no unit of the sidecar missing from
+    condition ``optimal``, facts, rows not skipped, a critical load that asks for power, and no unit of the sidecar missing from
     the network (one the mix removed is ``not_built``, not missing).
 
     ``variant`` is ``{status, condition, facts}``. A refused or infeasible variant has its own verdict and
@@ -720,8 +722,16 @@ def not_checked_reason(variant) -> str | None:
         if not facts.get("critical_loads"):
             reasons.append("the network has no critical load for the island to carry, so the study had no "
                            "load to hold.")
+        elif _no_demand(facts):
+            reasons.append("the critical loads ask for 0 MW in every hour, so the study had no load to hold.")
     reasons = [r for r in reasons if r]
     return " ".join([reasons[0], *map(capital, reasons[1:])]) if reasons else None
+
+
+def _no_demand(facts) -> bool:
+    """Whether the critical load's peak is 0 in every period the study recorded."""
+    peaks = [p.get("critical_peak_mw") for p in (facts.get("periods") or {}).values()]
+    return bool(peaks) and all(peak is not None and peak <= 0 for peak in peaks)
 
 
 def _skipped_reason(facts) -> str:
@@ -783,6 +793,29 @@ def fuel_shortfall(facts) -> str | None:
     return ". ".join([out[0], *map(capital, out[1:])]) if out else "the fuel on site is too small"
 
 
+def fuel_not_held(facts) -> str | None:
+    """Why the fuel a study found no shortfall in is still no pass, in words, or None: a generator with no
+    tank, a study stored before those were recorded, or a tank that is large enough only as the study sized
+    it (``have_mwh`` is the network's own size)."""
+    fuel = (facts or {}).get("fuel") or {}
+    if fuel.get("status") != "row":
+        return None
+    unfed = fuel.get("unchecked")
+    if unfed is None:
+        return ("this study was stored before it recorded which generators have a fuel tank. "
+                "Run the study again")
+    if unfed:
+        return (f"{_named(unfed)} {'has' if len(unfed) == 1 else 'have'} no fuel tank in the model, so the study "
+                "checked the other generators' fuel only")
+    small = []
+    for bus, b in (fuel.get("buses") or {}).items():
+        if b.get("status") == "row" and b.get("have_mwh", 0.0) + 1e-6 < b["need_mwh"]:
+            need, have = _mwh(b["need_mwh"], b.get("have_mwh", 0.0))
+            small.append(f"the fuel bus {_named([bus])} needs {need} MWh and the project's own tank is sized for {have} MWh; "
+                         "the study sized a larger one")
+    return ". ".join([small[0], *map(capital, small[1:])]) if small else None
+
+
 def _mwh(*values) -> list[str]:
     """Energies as text, with the decimals that keep different values apart."""
     for digits in range(1, 7):
@@ -817,9 +850,9 @@ def _fuel_readable(fuel) -> bool:
             and _optional(fuel, "unchecked", _texts)):
         return False
     buses = fuel.get("buses") or {}
-    needs = {"no store": ("need_mwh",), "fail": ("need_mwh", "have_mwh")}
+    needs = {"no store": ("need_mwh",), "fail": ("need_mwh", "have_mwh"), "row": ("need_mwh",)}
     return isinstance(buses, dict) and all(
-        isinstance(b, dict) and _optional(b, "status", _is_text)
+        isinstance(b, dict) and _optional(b, "status", _is_text) and _optional(b, "have_mwh", _number)
         and all(_number(b.get(key)) for key in needs.get(b.get("status"), ())) for b in buses.values())
 
 
@@ -827,6 +860,8 @@ def _facts_readable(facts) -> bool:
     return (isinstance(facts, dict)
             and _optional(facts, "skipped", _is_text) and _optional(facts, "fixed", _texts)
             and _optional(facts, "missing", lambda m: isinstance(m, dict) and all(map(_texts, m.values())))
+            and _optional(facts, "periods", lambda ps: isinstance(ps, dict) and all(
+                isinstance(p, dict) and _optional(p, "critical_peak_mw", _number) for p in ps.values()))
             and _optional(facts, "fuel", _fuel_readable)
             and _optional(facts, "uc", lambda u: isinstance(u, dict) and _optional(u, "committed", _texts))
             and _optional(facts, "surplus", lambda x: isinstance(x, dict)))
@@ -871,7 +906,8 @@ def settled_study(study, *, refused: str | None = None):
         why = refused or why
         variants[name] = variant if why is None else {
             **variant, "status": NOT_CHECKED, "reason": why, "objective": None,
-            **({"binding": None} if "binding" in variant else {})}
+            **({"binding": None} if "binding" in variant else {}),
+            **({"facts": None} if refused else {})}
 
     def checked(name):
         return (variants.get(name) or {}).get("status") == "ok"
@@ -2048,41 +2084,62 @@ NO_GENSETS = "no gensets"
 
 
 def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
-    """(c): a fuel Store's e_nom covers the critical peak for fuel_autonomy_h."""
+    """(c): a fuel Store's e_nom covers the critical peak for fuel_autonomy_h, counting only the gensets and
+    the Stores in service in each period (``active_mask``, as the rows above). ``have_mwh`` is the network's
+    own size, also beside a Store this solve sizes (``status: row``)."""
+    from services.adequacy.activity import active_mask
+
     hours = vals.get("fuel_autonomy_h")
-    fed = [g for g in gensets if g in n.links.index]
+
+    def on(comp, names, period):
+        mask = active_mask(n, comp, "ALL" if period is None else period)
+        return [x for x in names if bool(mask.get(x, True))]
+
+    in_service = {period: on("Generator", [g for g in gensets if g in n.generators.index], period)
+                  + on("Link", [g for g in gensets if g in n.links.index], period)
+                  for period, _ in _periods(sns)}
+    running = [g for g in gensets if any(g in names for names in in_service.values())]
+    fed = [g for g in running if g in n.links.index]
     if not fed:
-        return {"status": "not checked",
-                "reason": "the gensets have no fuel bus" if gensets else NO_GENSETS}
+        return {"status": "not checked", "unchecked": running,
+                "reason": "the gensets have no fuel bus" if running else NO_GENSETS}
     if hours is None:
-        return {"status": "not requested"}
+        return {"status": "not requested", "unchecked": []}
     peak = (_dense(n, "Load", "p_set", sns, critical).sum(axis=1).max() if critical else 0.0)
-    out = {"status": "row", "buses": {}}
-    if unfed := [g for g in gensets if g not in fed]:       # their fuel is in no tank of the model
-        out["unchecked"] = unfed
-    for bus in sorted({n.links.at[g, "bus0"] for g in fed}):
-        eta = min(float(n.links.at[g, "efficiency"]) for g in fed if n.links.at[g, "bus0"] == bus)
-        need = float(peak) * float(hours) / eta
-        stores = n.stores.index[n.stores.bus == bus].tolist()
-        if not stores:
-            out["buses"][bus] = {"need_mwh": need, "status": "no store"}
-            out["status"] = "fail"
-            continue
-        lhs, fixed = None, 0.0
-        for s in stores:
-            var, val = _nominal(n, "Store", s, attr="e_nom")
-            fixed += val
-            if var is not None:
-                lhs = var if lhs is None else lhs + var
-        if lhs is None:
-            ok = fixed + 1e-9 >= need
-            out["buses"][bus] = {"need_mwh": need, "have_mwh": fixed,
-                                 "status": "pass" if ok else "fail"}
-            if not ok:
-                out["status"] = "fail"
-            continue
-        m.add_constraints(lhs >= need - fixed, name=f"Island-fuel-{bus}")
-        out["buses"][bus] = {"need_mwh": need, "status": "row"}
+    # ``unchecked``: the gensets whose fuel is in no tank of the model. Always written: a stored study
+    # without it does not say.
+    out = {"status": "row", "buses": {}, "unchecked": [g for g in running if g not in fed]}
+
+    def keep(bus, entry):
+        """One entry a bus: its worst period (a shortfall, then the greater need)."""
+        rank = lambda e: (e["status"] in ("fail", "no store"), e["status"] == "row", e["need_mwh"])   # noqa: E731
+        if bus not in out["buses"] or rank(entry) > rank(out["buses"][bus]):
+            out["buses"][bus] = entry
+
+    for period, _ in _periods(sns):
+        tag = "" if period is None else f"-{period}"
+        fed_p = [g for g in fed if g in in_service[period]]
+        for bus in sorted({n.links.at[g, "bus0"] for g in fed_p}):
+            eta = min(float(n.links.at[g, "efficiency"]) for g in fed_p if n.links.at[g, "bus0"] == bus)
+            need = float(peak) * float(hours) / eta
+            stores = on("Store", n.stores.index[n.stores.bus == bus].tolist(), period)
+            if not stores:
+                keep(bus, {"need_mwh": need, "status": "no store"})
+                continue
+            lhs, fixed = None, 0.0
+            for s in stores:
+                var, val = _nominal(n, "Store", s, attr="e_nom")
+                fixed += val
+                if var is not None:
+                    lhs = var if lhs is None else lhs + var
+            have = sum(_solved_nom(n, "Store", s, attr="e_nom") for s in stores)
+            if lhs is None:
+                keep(bus, {"need_mwh": need, "have_mwh": have, "status": "pass" if have + 1e-9 >= need else "fail"})
+                continue
+            m.add_constraints(lhs >= need - fixed, name=f"Island-fuel-{bus}{tag}")
+            keep(bus, {"need_mwh": need, "have_mwh": have, "status": "row"})
+    if any(b["status"] in ("fail", "no store") for b in out["buses"].values()):
+        out["status"] = "fail"
     return out
 
 
@@ -2097,13 +2154,13 @@ def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
 # does not bind, so it is taken at its physical value min(L_it, p_nom_u).
 
 
-def _solved_nom(n, comp, name) -> float:
+def _solved_nom(n, comp, name, attr="p_nom") -> float:
     frame = getattr(n, _LIST_NAMES[comp])
-    if bool(frame.at[name, "p_nom_extendable"]) and "p_nom_opt" in frame.columns:
-        v = float(frame.at[name, "p_nom_opt"])
+    if bool(frame.at[name, f"{attr}_extendable"]) and f"{attr}_opt" in frame.columns:
+        v = float(frame.at[name, f"{attr}_opt"])
         if np.isfinite(v):
             return v
-    return float(frame.at[name, "p_nom"])
+    return float(frame.at[name, attr])
 
 
 def _series(frame, name, index, default):

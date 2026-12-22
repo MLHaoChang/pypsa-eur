@@ -13,3 +13,5 @@ When every size is fixed, "Run cost-of-islanding study" runs the survival check 
 ## Until then
 
 The "Not checked" reason must not send the user to the survival check, because the app does not offer it (GK A M6 on the "False passes" package). Update that sentence in `solver/island.py` (`_skipped_reason`) with this issue.
+
+A fully fixed plan also leaves the "Fuel on site" line Not checked, although a tank's size can be checked without a solve (GK A on #3078). Check it here too.
