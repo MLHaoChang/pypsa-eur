@@ -331,9 +331,10 @@ def _unrelated(project):
     (project_registry.project_dir(project) / "notes.txt").write_text("a note")
 
 
-def _build(project, package):
-    """The pack of a deliverable ``package`` feeds: its manifest, its document's text and its tables."""
-    code = next(
+def _build(project, package, code=None):
+    """The pack of deliverable ``code`` (default: the first that ``package`` feeds): its manifest, its
+    document's text and its tables."""
+    code = code or next(
         d["code"]
         for d in tracker.state(project)["deliverables"]
         if package in [f["package"] for f in d["feeds"]]
@@ -627,6 +628,12 @@ def test_a_judgment_of_another_pack_is_out_of_date_and_not_printed(
     label = cat.PACKAGE_LABELS["GC-07"]
     section = _results_section(text)
     said = f"{label[:1].upper()}{label[1:]}. {judgment_source.WITHHELD}"
+    assert f"Not established: {said}" in section
+    assert "Note: Some feeding results" not in section
+    # TRGC 08 has this source alone: the withheld judgment, not a pending source, leaves it not established
+    manifest, text, _tables = _build(project, "GC-07", "08")
+    assert [s["state"] for s in manifest["sources"]] == ["out_of_date"]
+    section = _results_section(text)
     assert f"Not established: {said}" in section
     assert "Note: Some feeding results" not in section
     assert f"The {label} is not in yet." not in section
