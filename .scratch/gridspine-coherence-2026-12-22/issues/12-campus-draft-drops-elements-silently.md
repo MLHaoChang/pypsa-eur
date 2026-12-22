@@ -26,3 +26,23 @@ Slice 1: honour `active`, count every branch at the connection point, list every
 Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` or `.scratch/`.
 
 `gridspine/producers/campus.py:724-911, 1046-1053`
+
+## Comments
+
+Slice 1 plan as sent to the gatekeeper, 2026-12-22 (all in `gridspine/producers/campus.py`): a component with `active` False is not drafted, and is listed. Transformers (until slice 2), shunts, Stores, and a Link port (bus2 and up) on an AC bus with its peak MW are listed by name. A bus that only switched-off branches connect is left out with its elements, and listed; a bus nothing connects is still refused by `build_campus`. Import at the connection point is the flow of every Link port, Line and Transformer there plus the units on that bus. On a solved network the draft checks each hour that units + import - losses of the drafted branches close, and otherwise notes the largest gap.
+
+Plan GO, GridSpine gatekeeper, 2026-12-22. Conditions, verbatim:
+
+1. State the import formula with signs: net grid import = flow from the connection-point bus into its branches + loads there - generation and storage there, leaving out the `GRID_CARRIERS` generators, which are the grid. Use the port at that bus, so line and link losses are not counted twice. Cross-check it in a test against the grid generator's own dispatch.
+2. This changes `campus_hourly`, not only the draft. So "templates unchanged" covers `campus_hourly.csv` and `campus_pcc.csv` of a solved template too, not only the YAML. If any import figure moves, list it before and after, and say what it does to peak import (P_ref) and the compliance rows.
+3. `campus_hourly` on an existing campus file whose element was switched off after the draft: it never reports that unit as in service. `_active` returns True for every single-period network today. Test single- and multi-period.
+4. Keep `pcc_tie_open` fail-closed. Only `active` False makes a branch non-conducting; anything it cannot read conducts, and so does a branch outside its build window unless you judge it per period, with a test. `_open_tie_rating` leaves out switched-off ties.
+5. Balance note: state the tolerance, name the period, hour and signed MW, and count a Link's losses from its ports. An unsolved network says the balance was not checked. A NaN in any flow reads "not checked", never "closes".
+6. The draft's note goes out of date after a re-solve, because the run calls `campus_hourly` again. Name that as open and point to issue 02, whose acceptance asks for the run-time balance.
+7. A switched-off connection-point bus is refused by name. A bus is left out only when every branch to it is switched off; elements that go with it are listed one by one.
+8. With a DC 14 layout, `_unit_tree` also honours `active` (a switched-off feeder or storage unit), with a test.
+9. Q2: yes, list Stores on non-AC buses too. Generators and loads on such buses are already listed, so silence would be the exception. "Byte-identical" then applies to the campus file; list each template whose notes gain a line. Word it so a hydrogen Store does not read as a fault.
+
+Slice 2 (Transformers), early view: agreed. Name three-winding star legs and phase shift, do not approximate them. If leaving a transformer out cuts off part of the campus, the draft says so by name. "Matches its source load flow" needs the loads' own Q and the shunts, so the plan either carries them or states a narrower test that is honest about the difference. Its plan goes to the gatekeeper first.
+
+For all: each condition has a test that fails on master or when its guard is reverted, and the PR body names what is skipped.
