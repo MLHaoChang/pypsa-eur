@@ -3,7 +3,7 @@
 
 # E7 — The chain
 
-State: **started.** Master 0f35efbb. Harness: `harness/e7_lib.py` (client), `e7_order.py` (steps started too early), `e7_chain.py` (all steps in order, every reader dumped), `e7_lole.py` (enumeration).
+State: **done, reported.** Master 0f35efbb. Harness: `harness/e7_lib.py` (client), `e7_order.py` (steps started too early), `e7_chain.py` (all steps in order, every reader dumped), `e7_lole.py` (enumeration), `e7_ledger.py` (element by element), `e7_change.py`, `e7_diff.py`, `e7_stuck.py` (change test), `e7_copies.py`, `e7_loop.py`, `e7_back.py`, `e7_grid_money.py` (the way back), `e7_sources.py`.
 
 Projects: `eh_ipp_hybrid` (ipp), `eh_datacenter` (dc), `eh_microgrid` (mg), as shipped, site at 52 N 8 E.
 
