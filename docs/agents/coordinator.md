@@ -20,7 +20,7 @@ Engine gatekeeper B4 (area routed to GK B2 (5) from 2026-11-24 00:41Z, GK B2 (6)
 
 UX reviewer 3 (area routed to UX (28) from 2026-11-24 00:48Z, UX (29) from 18:44Z, UX (30) from 2026-11-25 06:17Z, UX (31) from 2026-11-26 13:04Z, UX (32) from 2026-11-27 00:24Z, UX (33) from 16:47Z, UX (34) from 2026-11-28 08:28Z, UX (35) from 2026-11-28 15:27Z, UX (36) from 2026-11-30 19:45Z, UX (37) from 2026-12-01 10:12Z, UX (38) from 2026-12-02 02:58Z, UX (39) from 21:42Z, UX (40) from 2026-12-03 23:08Z, UX (41) from 2026-12-04 12:53Z, UX (42) from 2026-12-06, UX (43) from 2026-12-09, UX (44) from 2026-12-10 11:30Z, UX (45) from 21:11Z, UX (46) from 2026-12-11 21:41Z, UX (47) from 2026-12-12 07:39Z, UX (48) from 2026-12-12 17:56Z, UX (49) from 2026-12-13 03:45Z, UX (50) from 2026-12-15 06:02Z, UX (51) from 14:18Z, UX (52) from 2026-12-16 03:33Z, UX (53) from 2026-12-17 10:38Z, UX (54) from 2026-12-18 01:08Z, UX (55) from 2026-12-18 07:17Z, UX (56) from 2026-12-19 03:34Z, UX (57) from 16:22Z, UX (58) from 2026-12-21 03:02Z, after UX 3 (3) rotated out; UI reviews from 2026-11-20 11:30Z and template walkthroughs; owner decisions SCALE-4, WALK-CADENCE-1, UX (59) from 2026-12-22): `session_01G7qCunjy9oL7wbeRWj5SV8`
 
-Security reviewer (Security (5), from 2026-12-22 05:51Z; posts `SECURITY OK @<sha>` on PRs that touch a trust boundary): `session_01G7qCujRMPnpDaVTQz9K2rR`
+Security reviewer (Security (6), from 2026-12-22 06:09Z; posts `SECURITY OK @<sha>` on PRs that touch a trust boundary): `session_01G7qCukYUHVvS9GqxDw63J6`
 
 Second-pass reviewer (posts `SECOND PASS OK @<sha>` on code PRs after the gatekeeper; one reviewer per PR, assigned by the coordinator when you send it `review <pr>: second pass`): `session_01G7qCume5QucSBEEycvVWxS`
 
