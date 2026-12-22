@@ -15,7 +15,7 @@ directory. The first call prints the candidates as ``CHECK``: ``list_sessions``
 says nothing about git. Save each candidate's ``get_session`` result as one
 file under ``details/`` and call again: a session whose record says
 ``unpushed_work: false`` prints as ``ARCHIVE``. Anything unknown stays ``CHECK``
-with its reason, so a missing record never reads as safe. The flag covers the
+with its reason, so a missing record or board row never reads as safe. The flag covers the
 session's main checkout only, not other worktrees: the session's "DONE, safe to
 archive" covers those.
 
@@ -76,8 +76,11 @@ def candidates(sessions, kept):
     return out
 
 
-def reason_to_check(detail):
+def reason_to_check(detail, has_row):
     """Why the session is not known to be safe, or None when it is."""
+    if not has_row:
+        # An idle reviewer waiting for a new head looks finished (ARCHIVE-AUTO-1).
+        return "no board row: check that nobody still needs it"
     if detail is None:
         return "no get_session record yet"
     status, bucket = state(detail)
@@ -107,7 +110,9 @@ def main(argv=None):
     p.add_argument("--details", type=Path, help="directory of saved get_session JSON")
     args = p.parse_args(argv)
     rows = {s["id"]: s for page in read(args.list) for s in sessions_from(page)}
-    kept = live_rows(json.loads(args.board.read_text()))
+    board = json.loads(args.board.read_text())
+    kept = live_rows(board)
+    on_board = {r.get("session") for r in board.get("rows", [])}
     details = {}
     for d in read(args.details) if args.details else []:
         d = d.get("ccr", d)
@@ -115,7 +120,7 @@ def main(argv=None):
     safe = 0
     found = candidates(rows.values(), kept)
     for s in found:
-        why = reason_to_check(details.get(s["id"]))
+        why = reason_to_check(details.get(s["id"]), s["id"] in on_board)
         safe += why is None
         print(
             f"{'ARCHIVE' if why is None else 'CHECK'}\t{s['id']}\t{s.get('title')}"

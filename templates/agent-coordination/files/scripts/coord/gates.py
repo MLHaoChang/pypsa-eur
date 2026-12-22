@@ -31,6 +31,10 @@ from verdicts import verdicts
 REPO = "{{REPO}}"
 REVIEWS = ("GK", "SECOND PASS", "SECURITY", "UX")
 CODE = re.compile(r"^(gridspine/|pypsa-gui/|scripts/(?!coord/))")
+# Merge-rule files, their tests included, always need a GK OK (owner decision GATE-FILES-1).
+GATE = re.compile(
+    r"^(templates/agent-coordination/files/)?(\.github/workflows/|scripts/coord/)"
+)
 SCREEN = re.compile(r"^pypsa-gui/frontend/src/")
 TEST = re.compile(
     r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$|\.test\.tsx?$"
@@ -63,6 +67,9 @@ def needs(files, states, ci):
     """What still stands between this head and premerge, as short phrases."""
     code = [f for f in files if CODE.match(f) and not TEST.search(f)]
     required = {"GK", "SECOND PASS"} if code else set()
+    gate = any(GATE.match(f) for f in files)
+    if gate:
+        required.add("GK")
     if any(SCREEN.match(f) for f in code):
         required.add("UX")
     out = []
@@ -74,7 +81,7 @@ def needs(files, states, ci):
             out.append(f"{who}: re-check this head")
         elif state == "-" and who in required:
             out.append(f"{who}: first review")
-    if code and states["SECURITY"] == "-":
+    if (code or gate) and states["SECURITY"] == "-":
         out.append("SECURITY: settle whether it is needed")
     if ci != "ok":
         out.append(f"CI {ci}")

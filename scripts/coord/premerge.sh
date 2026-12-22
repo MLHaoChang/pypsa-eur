@@ -386,11 +386,11 @@ fi
 echo
 echo "== reviewer verdicts"
 # The gatekeeper (GK) and UX reviewer post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..."
-# (and UX) as PR comments. A NOT OK newer than the reviewer's last OK blocks.
-# An OK carries to the head when every commit after it is a clean merge of
-# $base_branch, or when its tree merged with the current $base_branch equals
-# the head tree, or when every other commit after it changes no file in that
-# reviewer's required set (below); a hand-resolved merge still needs a re-OK.
+# (and UX) as PR comments; the second pass (SECOND PASS) and the security reviewer
+# (SECURITY) do the same. A NOT OK newer than that reviewer's last OK blocks, for
+# all four. An OK carries to the head only when every commit after it is a clean
+# merge of $base_branch, or when its tree merged with the current $base_branch
+# equals the head tree; any other commit needs a fresh OK.
 #
 # Required reviews (owner decision STRUCTURE-1): a missing or stale OK blocks
 # when the PR's own files need that reviewer. GK is needed for non-test code
@@ -408,7 +408,7 @@ ux_gated() { # file names on stdin -> those that need the UX reviewer
 needs_gk=$(gk_gated <<<"$changed" | sed -n 1p)
 needs_ux=$(ux_gated <<<"$changed" | sed -n 1p)
 waive=${PREMERGE_WAIVE:-}
-declare -A ok_held=([GK]=0 [UX]=0)
+declare -A ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0)
 carry_why=
 verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean master merges came after the OK
   local x=$1 c p1 p2 extra mt ok=1
@@ -432,7 +432,7 @@ if verdicts=$(command -v gh >/dev/null &&
   gh api "repos/$gh_repo/issues/$pr/comments" --paginate \
     --jq '.[] | {login: .user.login, body: .body}' \
     | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 "$(dirname "$0")/verdicts.py"); then
-  for who in GK UX; do
+  for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
       echo "$who: no verdict posted (blocks only when required below)"

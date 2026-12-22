@@ -599,6 +599,18 @@ def test_a_current_ok_holds_the_required_review(repos):
     assert "GK required (e.g. gridspine/x.py): held" in res.stdout
 
 
+@pytest.mark.parametrize("who", ["SECOND PASS", "SECURITY"])
+def test_a_not_ok_from_the_other_two_reviewers_blocks(repos, who):
+    remote, clone = repos
+    head = publish_pr(remote, {"docs/x.md": "x\n"})
+    no, ok = f"{who} NOT OK @{head}: fix it", f"{who} OK @{head}: fine"
+    res = run(clone, comments=[ok, no])
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert f"{who} NOT OK" in res.stdout.split("RESULT: blocked")[1]
+    res = run(clone, comments=[no, ok])
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
 def test_a_waiver_is_printed_and_passes(repos):
     remote, clone = repos
     publish_pr(remote, {"pypsa-gui/backend/services/x.py": "x\n"})

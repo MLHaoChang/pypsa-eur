@@ -268,18 +268,15 @@ fi
 echo
 echo "== reviewer verdicts"
 # The gatekeeper (GK) and UX reviewer post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..."
-# (and UX) as PR comments. A missing or stale OK is reported, not blocking:
-# premerge cannot know whether this PR needs that review. A NOT OK newer than
-# the reviewer's last OK blocks. An OK carries to the head when every commit
-# after it is a clean merge of $base_branch, or when its tree merged with the
-# current $base_branch equals the head tree, or when every other commit after it
-# changes no file that reviewer gates; a hand-resolved merge needs a re-OK.
-# Paths each reviewer gates: PREMERGE_GK_RE / PREMERGE_UX_RE, extended regexes
-# over changed file names. Empty means every file is gated, so an OK then carries
-# only across clean $base_branch merges. A project that prints "UX required (e.g. ...)"
-# should set both to the same rules it prints that line from.
+# (and UX) as PR comments; the second pass (SECOND PASS) and the security reviewer
+# (SECURITY) do the same. A missing or stale OK is reported, not blocking: premerge
+# cannot know whether this PR needs that review. A NOT OK newer than that reviewer's
+# last OK blocks, for all four. An OK carries to the head only when every commit after
+# it is a clean merge of $base_branch, or when its tree merged with the current
+# $base_branch equals the head tree; any other commit needs a fresh OK.
+# PREMERGE_GK_RE: extended regex over changed file names; the PRs whose body must list
+# mutant survivors (below). Empty means every PR.
 gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || true; else cat; fi; }
-ux_gated() { if [[ -n ${PREMERGE_UX_RE:-} ]]; then grep -E "$PREMERGE_UX_RE" || true; else cat; fi; }
 carry_why=
 verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean master merges came after the OK
   local x=$1 c p1 p2 extra mt ok=1
@@ -302,7 +299,7 @@ verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean maste
 if verdicts=$(command -v gh >/dev/null &&
   gh api "repos/$gh_repo/issues/$pr/comments" --paginate \
     --jq '.[] | {login: .user.login, body: .body}' | python3 "$(dirname "$0")/verdicts.py"); then
-  for who in GK UX; do
+  for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
       echo "$who: no verdict posted (not blocking: premerge cannot tell whether this PR needs it)"

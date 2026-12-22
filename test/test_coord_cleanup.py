@@ -76,16 +76,22 @@ def test_a_live_board_row_keeps_a_session_and_an_archive_row_does_not():
     ],
 )
 def test_only_a_session_known_to_be_pushed_is_safe(record, why):
-    assert cleanup.reason_to_check(record) == why
+    assert cleanup.reason_to_check(record, has_row=True) == why
 
 
 def test_main_prints_check_until_the_details_are_saved(tmp_path, capsys):
     (tmp_path / "list.json").write_text(json.dumps({"ccr": {"data": [session()]}}))
     (tmp_path / "board.json").write_text('{"rows": []}')
+    board = tmp_path / "board.json"
     args = [str(tmp_path / "list.json"), "--board", str(tmp_path / "board.json")]
     cleanup.main(args)
     assert capsys.readouterr().out.startswith("CHECK\ts1")
     (tmp_path / "d").mkdir()
     (tmp_path / "d" / "s1.json").write_text(json.dumps({"ccr": detail(False)}))
+    cleanup.main([*args, "--details", str(tmp_path / "d")])
+    out = capsys.readouterr().out
+    assert out.startswith("CHECK\ts1") and "no board row" in out
+    row = {"board": "sessions", "session": "s1", "doing": "Build · DC 1; to archive"}
+    board.write_text(json.dumps({"rows": [row]}))
     cleanup.main([*args, "--details", str(tmp_path / "d")])
     assert "ARCHIVE\ts1" in capsys.readouterr().out

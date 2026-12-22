@@ -69,6 +69,18 @@ def test_a_not_ok_blocks_a_docs_pr_too():
     assert needs(["docs/a.md"], states, "ok") == ["GK: builder fixes"]
 
 
+def test_merge_rule_files_need_a_gatekeeper_even_when_only_tests_change():
+    none = review_states([], HEAD)
+    for path in (
+        "scripts/coord/premerge.sh",
+        "scripts/coord/test_x.py",
+        ".github/workflows/test.yaml",
+        "templates/agent-coordination/files/scripts/coord/premerge.sh",
+    ):
+        left = needs([path], none, "ok")
+        assert left == ["GK: first review", "SECURITY: settle whether it is needed"]
+
+
 def test_ci():
     assert ci_state(GREEN) == "ok"
     assert ci_state([]) == "running"
