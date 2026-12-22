@@ -177,7 +177,7 @@ def quoted(names) -> str:
 _HOURS = {
     "exact": "{:,.3g} h/yr",
     "at_most": "at most {:,.3g} h/yr",
-    "no": "size not known here",
+    "no": "hours not known here",
 }
 
 
@@ -190,7 +190,7 @@ def _feeders(left_out: list[dict]) -> list[dict]:
     for e in left_out[:_LINKS_NAMED]:
         many = len(e["feeders"]) > 1
         hours = _HOURS[e["known"]].format(e["h_per_year"])
-        parts.append(f"{quoted(e['feeders'])}{' together' * many} ({hours})")
+        parts.append(f"{quoted(e['feeders'])}{' at the same time' * many} ({hours})")
         names += e["feeders"][:_LINKS_NAMED]
     if (k := len(left_out) - _LINKS_NAMED) > 0:
         parts.append(f"{k} more")

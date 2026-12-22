@@ -470,13 +470,13 @@ def test_left_out_feeders_are_named_with_their_hours():
         ]
     )
     assert said["text"] == (
-        "Outages of “t1” (43.8 h/yr), “a” and “b” together (at most 0.25 h/yr) and “c” "
-        "(size not known here) are not counted here, although they feed loads that must "
+        "Outages of “t1” (43.8 h/yr), “a” and “b” at the same time (at most 0.25 h/yr) and “c” "
+        "(hours not known here) are not counted here, although they feed loads that must "
         "stay on. The real shortfall is higher. The energy hub study counts them."
     )
     assert said["names"] == ["t1", "a", "b", "c"]
     (many,) = _feeders([pocket(f"f{i}") for i in range(7)])
-    assert "“f4” (size not known here) and 2 more are not" in many["text"]
+    assert "“f4” (hours not known here) and 2 more are not" in many["text"]
     assert _feeders([]) == []
 
 
