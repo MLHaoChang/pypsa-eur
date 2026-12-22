@@ -25,6 +25,7 @@ from services.finance.investment_case_runner import (
     finance_digest,
     finance_inputs_or_422,
     finance_needs,
+    json_digest,
     public_record,
     staleness,
     start_investment_case,
@@ -262,7 +263,7 @@ def test_assumptions_digest_moves_with_each_part():
     h0, parts = assumptions_digest(**base)
     # IC G3 (R-4, F-2): `owner_assets` and `extra_assets` are always present (None unstated).
     assert set(parts) == {"finance", "value_flows", "commercial", "solver_config",
-                          "dispatch", "packs", "owner_assets", "extra_assets", "tax_schedules"}
+                          "dispatch", "packs", "owner_assets", "extra_assets"}
     assert parts["owner_assets"] is None and parts["extra_assets"] is None
     assert assumptions_digest(**base)[0] == h0                       # deterministic
     for key, val in (("finance", {"a": 2}), ("dispatch", "d1"), ("packs", {"us_federal": "h2"}),
@@ -297,6 +298,24 @@ def test_a_case_on_another_study_run_is_another_key():
     stored = refused_finance_report("x", assumptions_hash=h_a).model_dump(mode="json")
     stored["sections"]["project"]["payload"] = {"provenance": {"inputs": p_a}}
     assert staleness(stored, (h_b, p_b))["changed"] == ["run_source"]
+
+
+@pytest.mark.parametrize("contract", [{"type": "ppa"}, {"type": "cfd"},
+                                      {"id": "old", "price": 50.0}, {"id": "old", "strike": 50.0}],
+                         ids=["ppa", "cfd", "untagged ppa", "untagged cfd"])
+def test_a_case_with_a_sales_contract_stored_under_the_old_case_rules_is_out_of_date(contract):
+    """E5-01: the LCOE's rule changed for a losing PPA or CfD. A report stored before it reads out
+    of date and names the rule; a project without such a contract keeps its key."""
+    base = dict(finance={"a": 1}, dispatch="d0", packs={})
+    h, parts = assumptions_digest(**base, commercial={"contracts": [{"type": "lease"}, contract]})
+    before = {k: v for k, v in parts.items() if k != "case_rules"}
+    stored = refused_finance_report("x", assumptions_hash=json_digest(before)).model_dump(mode="json")
+    stored["sections"]["project"]["payload"] = {"provenance": {"inputs": before}}
+    s = staleness(stored, (h, parts))
+    assert s["stale"] is True and s["changed"] == ["case_rules"]
+    for commercial in (None, {}, {"contracts": None}, {"contracts": [{"type": "lease"}]},
+                       {"contracts": [{"id": "old", "annual_payment": 1.0}]}):
+        assert "case_rules" not in assumptions_digest(**base, commercial=commercial)[1]
 
 
 def test_staleness_is_never_silently_current():

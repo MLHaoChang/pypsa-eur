@@ -121,7 +121,7 @@ def test_a_case_with_campus_equipment_establishes_its_tax():
     assert first == pytest.approx(1100.0 / 20 + 220.0 / 35)
     words = [w for w in map(write_off_words, r.flags) if w]
     assert words == [
-        "The tax write-off of campus:CB#1 is assumed from the German table for public energy supply, "
+        "The tax write-off of “campus:CB#1” is assumed from the German table for public energy supply, "
         "by analogy: set its depreciation class to replace it."
     ]
 
