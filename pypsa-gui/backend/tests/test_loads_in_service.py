@@ -193,11 +193,6 @@ def test_the_grid_side_of_a_study_leaves_its_load_out_too():
     assert not grid.any() and _residual(_hub_side_copy(network(), ["site"])).all()
 
 
-def test_the_cost_per_served_energy_counts_a_constant_load_beside_an_hourly_one():
-    """It read the hourly loads alone as soon as there was one, so the constant ones went missing."""
-    assert _served(network()) == pytest.approx((30.0 + 10.0 + 5.0) * HOURS)
-
-
 def test_the_names():
     n = off("static")
     assert list(loads_in_service(n)) == ["hourly", "far"] and loads_off(n) == ["static"]

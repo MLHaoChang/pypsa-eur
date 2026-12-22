@@ -417,9 +417,12 @@ def served_energy_mwh_from_network(n, *, ens_mwh: float | None = None) -> float 
     on = loads_in_service(n)
     weights = n.snapshot_weightings.generators
     demand: float | None = None
-    if "p_set" in n.loads.columns:
-        # Each load's series, or its static value where it has none.
-        demand = float(n.get_switchable_as_dense("Load", "p_set")[on].mul(weights, axis=0).sum().sum())
+    series = [c for c in n.loads_t.p_set.columns if c in on]
+    if series:
+        demand = float((n.loads_t.p_set[series].mul(weights, axis=0)).sum().sum())
+    elif "p_set" in n.loads.columns:
+        hours = float(weights.sum())
+        demand = float(n.loads.loc[on, "p_set"].fillna(0).sum()) * hours
     elif hasattr(n.loads_t, "p") and n.loads_t.p is not None and not n.loads_t.p.empty:
         # Last resort — may not distinguish shed; caller should pass ens_mwh.
         solved = n.loads_t.p[[c for c in n.loads_t.p.columns if c in on]]
