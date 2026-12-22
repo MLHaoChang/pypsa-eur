@@ -413,14 +413,53 @@ def screens(monkeypatch):
     return gate
 
 
-def test_the_shipped_dol_mills_fail_the_motor_start_with_their_dip_and_only_warn(
+def _dol_mills(n0):
+    n = n0.copy()
+    n.links.loc[list(C.MILLS), "start_method"] = "dol"
+    return n
+
+
+def test_the_shipped_mills_start_is_not_evaluated_for_lack_of_other_motor_data(
     n0, screens
 ):
+    """Issue 28: the shipped drives are within the limit, but the crusher and flotation carry no motor data."""
     r = screens("conc.motor_start", n0.copy())
+    assert r["verdict"] == "not_evaluated"
+    for unit in ("crusher", "flotation", "flotation_2035"):
+        assert (
+            f"{unit}: No input" in r["reason"] or f"{unit}: no input" in r["reason"]
+        ), r["reason"]
+    r = screens("conc.restart", n0.copy())
+    assert r["verdict"] == "not_evaluated" and "restart time not set" in r["reason"]
+
+
+def test_the_shipped_mills_pass_on_assumed_data_and_leave_harmonics_unknown(n0):
+    from services.adequacy import grid_readiness as gr
+
+    inp = _inputs(n0)
+    rows = {r["id"]: r for r in gr._motor_start_rows(inp)}
+    for mill in C.MILLS:
+        row = rows[f"motor_start:{mill}"]
+        assert row["project_value"] == pytest.approx(1.6164, abs=1e-4)
+        assert row["verdict"] == "pass" and row["assumed"] is True
+    harmonic = gr._harmonic_row(inp)
+    assert harmonic["verdict"] == "unknown"
+    assert all(m in harmonic["note"] for m in C.MILLS), harmonic["note"]
+
+
+def test_dol_mills_fail_the_motor_start_with_their_dip_and_only_warn(n0, screens):
+    r = screens("conc.motor_start", _dol_mills(n0))
     assert (r["verdict"], r["severity"]) == ("fail", "warn")
     detail = r["facts"][0]["detail"]
     for mill in C.MILLS:
         assert f"{mill}: ΔU 29.63 % > 3 % (dol): FAIL" in detail, detail
+        assert any(
+            d.startswith(
+                f"{mill}: Another start method would meet the limit of 3 %. "
+                "Estimated voltage change: variable-speed drive 1.6 %"
+            )
+            for d in detail
+        ), detail
 
 
 def _all_vfd(n0):
@@ -474,8 +513,8 @@ def test_the_motor_start_reads_the_scorecards_own_rows(n0, monkeypatch):
     assert RC.motor_start_of(_inputs(n0)).value == "fail"
 
 
-def test_the_shipped_mills_fail_to_restart_after_a_trip_and_only_warn(n0, screens):
-    r = screens("conc.restart", n0.copy())
+def test_dol_mills_fail_to_restart_after_a_trip_and_only_warn(n0, screens):
+    r = screens("conc.restart", _dol_mills(n0))
     assert (r["verdict"], r["severity"]) == ("fail", "warn")
     assert r["facts"][0]["value"] == len(C.MILLS)
     assert any(d.startswith("lost while restarting") for d in r["facts"][0]["detail"])

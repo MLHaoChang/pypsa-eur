@@ -54,7 +54,7 @@ Sources, read on 22 December 2026:
 |---|---|---|---|
 | Ahrens, Gonser (ABB), SME Annual Meeting 2007, Preprint 07-024, <https://library.e.abb.com/public/d234c3b342838f38c12572d400257ddd/SME_07-024_11.pdf> | p. 4 | synchronous motors: "high inrush starting current of 400 to 600 % of nominal current"; soft starter: "only possible if the motor is clutched and started unloaded"; voltage source inverter drives: "very smooth starting behavior and are well suited for weak networks" | 925b818d461ab8face1ac8b3a71f8bbdbd39b5fcb8e3c65701f62930f62f03ed |
 | ABB, "Ring-geared mill drives RMD Plus", 2018, <https://library.e.abb.com/public/25ce82cc89a14c85a862dd840abcdff8/Ring_geared_mill_drives_LR_web.pdf> | p. 6 | "Suitable for weak networks, the system has low starting current seen by the network and power factor to the network higher than 0.95 lagging under all conditions" | c536a3aa37eef6ecb65e93495ae958740b489d459749fbdca4d34e0a0ef5514e |
-| von Ow, Gerhard (ABB), SME Annual Meeting 2010, Preprint 10-136, <https://library.e.abb.com/public/5b606fbcfd3d9f83c12576e200535242/Paper_SME_2010_Ravani_vonOw10-136.pdf> | page not noted, look it up | "Presently SAG mills are mainly driven with variable speed drives" | 18a3658de616141373abc1f1757618ce56e21d6a67a2d8a12173e1381b41673d |
+| von Ow, Gerhard (ABB), SME Annual Meeting 2010, Preprint 10-136, <https://library.e.abb.com/public/5b606fbcfd3d9f83c12576e200535242/Paper_SME_2010_Ravani_vonOw10-136.pdf> | p. 2 | "Presently SAG mills are mainly driven with variable speed drives" | 18a3658de616141373abc1f1757618ce56e21d6a67a2d8a12173e1381b41673d |
 
 ## PR 2, issue 27, first part: 110/33 kV transformers
 
@@ -93,3 +93,7 @@ Second part, the 110 kV cable for the hybrid plant: only after issue 24 is on ma
 Master 0f35efbb1c, all nine solved and studied; the concentrator at a gap of 0.5 %, the others at 0.01 %. `before-campus.txt` is the campus study, `before-mill-rows.txt` the motor-start rows, the harmonic row and the two gates (from `mill_rows.py <folder of solved .nc>`). The concentrator before: three mills at 29.6282 %, warn; motor gate fail; restart gate 3 units fail; harmonics unknown. No other template has a motor rating.
 
 The solved networks are not kept. `solve9.py`, `nine_sites.py` and `table.py` are on `claude/one-connection-checks`, `.scratch/integrated-design/nine-sites/`. Three at a time, all nine solve in about 10 minutes, the concentrator in 6 of them. For PR 1 the start method is not read by the solve, so one set of solved files serves both sides once `links.start_method` is set to the template's new value in the "after" copy.
+
+## After (22 Dec 2026)
+
+Concentrator mills 1 to 3: 29.6282 % warn, now 1.6164 % pass (assumed data). Motor-start gate: fail, now not evaluated (`motor_start_unknown`). Restart gate: 3 units fail, now not evaluated (`restart_unknown`). Campus studies of all nine templates and the motor rows of the other eight: no change. The limit issue is filed as issue 33.

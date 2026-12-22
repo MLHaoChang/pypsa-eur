@@ -287,6 +287,8 @@ def motor_start_of(inp):
             detail.append(
                 f"{name}: ΔU {r['project_value']:.2f} % > {r['limit']:g} % ({ms.get('start_method')}): FAIL"
             )
+            if ms.get("remedy"):
+                detail.append(f"{name}: {ms['remedy']}")
         else:
             unknown.append(f"{name}: {r.get('note') or 'not computed'}")
     if fails:

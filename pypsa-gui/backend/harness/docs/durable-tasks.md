@@ -819,7 +819,8 @@ this network.
   - `process.motor_start` (warn, `eq pass`): the scorecard's own rows
     (`grid_readiness._motor_start_rows`) on the live network and the project's
     campus grid code (settings or a grid code it cannot read are no evidence,
-    `grid_code_unreadable`, never the default); a FAIL names the unit, its ΔU and the limit; an unknown
+    `grid_code_unreadable`, never the default); a FAIL names the unit, its ΔU, the limit and the ΔU of
+    each start method the screen knows; an unknown
     row with no fail is no evidence;
   - `process.restart` (warn, `eq 0`): the units that fail to restart after a
     grid trip (`gridspine` restart sequence on the units the dip classes trip,

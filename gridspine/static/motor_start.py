@@ -198,3 +198,74 @@ def motor_start_table(units: pd.DataFrame, sources: dict, q_gfm_mvar_by_poc: dic
         row["note"] = "; ".join([head, sk_note, *notes])
         rows.append(row)
     return pd.DataFrame(rows, columns=list(UNIT_COLUMNS))
+
+
+#: What a start method needs beyond the screen, said beside its figure (SME 2007, Preprint 07-024, p. 4).
+METHOD_NEEDS = {"soft": "only for a motor that is clutched and started unloaded"}
+
+
+def start_method_options(unit: dict, source: Source | None, q_gfm_mvar: float | None,
+                         limit_pct: float | None) -> list[dict]:
+    """The voltage change of one unit's start for every method of ``START_METHODS``, each from
+    ``motor_start_table``. ``unit``: a record as the table reads it. The method in use keeps the unit's own
+    ``i_start_pu``; for any other method it is cleared, since it describes the start in use."""
+    used = str(unit["start_method"]).strip()
+    out = []
+    for method in START_METHODS:
+        in_use = method == used
+        rec = {**unit, "poc": "PoC", "start_method": method,
+               "i_start_pu": unit.get("i_start_pu") if in_use else None}
+        r = motor_start_table(pd.DataFrame([rec]), {"PoC": source}, {"PoC": q_gfm_mvar}, limit_pct).iloc[0]
+        out.append({"method": method, "in_use": in_use, "start_multiple": _num(r["start_multiple"]),
+                    "du_pct": _num(r["du_pct"]), "verdict": r["verdict"]})
+    return out
+
+
+def _pct(value: float, limit: float) -> str:
+    """``value`` with one decimal, or with as many as it takes to show on which side of ``limit`` it lies."""
+    above = value > limit + TOLERANCE
+    for digits in range(1, 10):
+        if (round(value, digits) > limit) == above:
+            return f"{value:.{digits}f} %"
+    return f"{value!r} %"
+
+
+def remedy_text(options: list[dict], limit_pct: float | None, own_multiple: float | None = None) -> str | None:
+    """What would help a failed start, in sentences: each method's voltage change against the limit, the ones
+    within it first. None unless the method in use fails. ``own_multiple``: the unit's entered ``i_start_pu``."""
+    used = next((o for o in options if o["in_use"]), None)
+    if limit_pct is None or used is None or used["verdict"] != "fail":
+        return None
+    known = sorted((o for o in options if o["du_pct"] is not None),
+                   key=lambda o: (o["verdict"] != "pass", o["du_pct"]))
+    missing = [o for o in options if o["du_pct"] is None]
+    fits = any(o["verdict"] == "pass" for o in known)
+    parts = []
+    for o in known:
+        words = ["in use"] if o["in_use"] else []
+        words.append("within the limit" if o["verdict"] == "pass" else "above")
+        said = ", ".join(words)
+        need = METHOD_NEEDS.get(o["method"])
+        parts.append(f"{METHOD_NAMES[o['method']]} {_pct(o['du_pct'], limit_pct)} ({said}{f', {need}' if need else ''})")
+    parts += [f"{METHOD_NAMES[o['method']]} not estimated" for o in missing]
+    out = []
+    if fits:
+        out.append(f"Another start method would meet the limit of {limit_pct:g} %.")
+    elif not missing:
+        out.append(f"No start method meets the limit of {limit_pct:g} %.")
+    out.append(f"Estimated voltage change: {', '.join(parts)}.")
+    if not fits and not missing:
+        out.append("A smaller motor or a stronger grid connection would lower it.")
+    if own_multiple is not None:
+        name = METHOD_NAMES[used["method"]]
+        out.append(f"{name[0].upper()}{name[1:]} uses the entered {own_multiple:g} × rated current, the others use "
+                   "default values.")
+        out.append("If you change the start method, also clear or replace the entered start current multiple: it "
+                   "applies to every method.")
+    return " ".join(out)
+
+
+def assumed_inputs(own_multiple: float | None, limit_assumed: bool, fault_level_assumed: bool) -> list[str]:
+    """The assumed data behind a calculated start: the method's current and power factor, the limit, the fault level."""
+    return (["start power factor" if own_multiple is not None else "start current and power factor"]
+            + (["the limit"] if limit_assumed else []) + (["the fault level"] if fault_level_assumed else []))
