@@ -206,6 +206,13 @@ def test_the_assurance_check_reads_the_run_the_copt_shows(
     assert seen["mw"] == BUILT_MW
 
 
+def test_the_assurance_check_refuses_a_part_of_the_network(after_study):
+    from harness import copt_calculations
+
+    with pytest.raises(ValueError, match="network_scope_required"):
+        copt_calculations.source(BUILT, None)
+
+
 @pytest.mark.parametrize(
     "url, builder",
     [
@@ -571,6 +578,54 @@ def test_the_report_chapters_name_the_solve_and_what_is_left_out(client, after_s
     for kind in kinds:
         assert "Read live from the project's open network" in said(kind)
         assert "Left out: Genset new (36.5 MW)." in said(kind)
+
+
+def test_a_live_read_is_taken_once_whatever_is_edited_meanwhile(after_study):
+    after_study.solver_state.pop("eh_study")
+    calls = []
+
+    def editing(pair):
+        dirty_state.bump_revision(after_study)
+        calls.append(pair.source)
+        return "read"
+
+    assert study_solve.read_pair(after_study, editing) == "read"
+    assert calls == ["live"]
+
+
+def test_a_unit_added_after_the_study_is_not_called_left_out(after_study):
+    after_study.network.add(
+        "Generator",
+        "genset_later",
+        bus=after_study.network.generators.at[BUILT, "bus"],
+        p_nom_extendable=True,
+    )
+    dirty_state.bump_revision(after_study)
+    units = study_solve.left_out(after_study)["units"]
+    assert [u["name"] for u in units] == [BUILT]
+
+
+def test_the_studys_own_rows_name_what_it_built_and_carry_no_line(client, after_study):
+    dirty_state.bump_revision(after_study)
+    tab = _get(client, "/api/results/fmea_modes").json()
+    assert tab["source"] == "eh_study" and BUILT in _names(tab)
+    assert "left_out" not in tab
+
+
+def test_no_failure_mode_from_any_source_is_a_204(client, after_study, monkeypatch):
+    from services.adequacy import copt_endpoint as E
+
+    dirty_state.bump_revision(after_study)
+    monkeypatch.setattr(E, "build_fmea_modes_payload", lambda *a, **kw: None)
+    assert client.get("/api/results/fmea_modes").status_code == 204
+
+
+def test_the_solves_side_results_travel_with_its_records(after_study):
+    after_study.solver_state[study_solve.KEY]["state"] = {"last_lost_load": "its own"}
+    state = study_solve.fallback(after_study)["state"]
+    assert (
+        state["last_lost_load"] == "its own" and state["eh_study"]["status"] == "done"
+    )
 
 
 # ── finding 08 ──────────────────────────────────────────────────────────────
