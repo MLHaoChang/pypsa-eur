@@ -203,6 +203,49 @@ def test_the_note_goes_once_the_site_is_marked():
     assert _hours(n) == _hours(_net(towards_grid=1.0))
 
 
+@pytest.mark.parametrize("tagged_column", [False, True])
+@pytest.mark.parametrize("turned", [False, True])
+def test_a_link_known_by_its_poc_bus_compares_with_the_side_without_it(
+    turned, tagged_column
+):
+    """The hub study then takes the side without the PoC, whatever the loads."""
+    from models.energy_hub import ArchetypePack
+
+    n = _net(turned, towards_grid=1.0)
+    n.links["eh_role"] = "import"
+    if not tagged_column:
+        n.links = n.links.drop(columns="eh_role")
+    n.buses["eh_poc"] = [b == "grid" for b in n.buses.index]
+    _copy, info = hub_boundary_copy(
+        n, ArchetypePack.model_construct(import_overlay=_overlay())
+    )
+    assert info["hub_buses"] == ["site"]
+    (row,) = loop_scope(n).site_assumed
+    assert row["hub_study_differs"] is (row["site_bus"] != "site")
+
+
+def test_the_mark_goes_to_the_links_own_bus_when_it_has_load():
+    """Also when another bus of that side has more, and when the side has none."""
+    n = _net(towards_grid=1.0)
+    n.add("Bus", "hall", carrier="AC")
+    n.add("Line", "feeder", bus0="site", bus1="hall", s_nom=99.0, x=0.1, r=0.01)
+    n.add("Load", "works2", bus="hall", p_set=90.0)
+    (row,) = loop_scope(n).site_assumed
+    assert (row["site_mark"], row["grid_mark"]) == ("site", "grid")
+    bare = _net(site=False, town=0.0, towards_grid=1.0)
+    (row,) = loop_scope(bare).site_assumed
+    assert (row["site_mark"], row["grid_mark"]) == ("site", "grid")
+
+
+def test_the_scope_note_names_the_side_and_an_idle_load_does_not_count():
+    scope = loop_scope(_net(towards_grid=1.0))
+    assert scope.site_assumed[0]["text"] in scope.note
+    # a load that never draws is no load
+    idle = _net(town=0.0, towards_grid=1.0)
+    idle.add("Load", "spare", bus="grid", p_set=0.0)
+    assert loop_scope(idle).site_assumed is None
+
+
 @pytest.mark.parametrize("turned", [False, True])
 def test_the_note_says_when_the_hub_study_takes_the_other_side(turned):
     """The hub study takes the side with the largest load, here the town."""
