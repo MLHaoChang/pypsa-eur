@@ -169,6 +169,27 @@ def test_each_period_adds_on_its_own_weights_and_the_total_is_their_sum():
     assert out["lole_ci"] == pytest.approx([0.0, 43.8 + 132.4])
 
 
+def test_whole_number_period_labels_carry_the_bound_too():
+    # e2e 2026-12-22 microgrid 01: a staged project's periods are integers.
+    p = _sampled(u=0.01, load=np.ones(8760))
+    by = {
+        2030: {"lole_hours": 0.0, "lole_ci": [0.0, 0.0]},
+        2040: {"lole_hours": 0.0, "lole_ci": [0.0, 1.0]},
+    }
+    out = cf.bound_undrawn(
+        _res({"crit": 0}, ci=(0.0, 1.5), by_period=by),
+        [p],
+        _rows(p),
+        weights=np.ones(8760),
+        periods=((2030, 0, 4380), (2040, 4380, 8760)),
+        years=1.0,
+    )
+    assert set(out["by_period"]) == {2030, 2040}
+    assert out["by_period"][2030]["lole_ci"] == pytest.approx([0.0, 43.8])
+    assert out["by_period"][2040]["lole_ci"] == pytest.approx([0.0, 44.8])
+    assert out["lole_ci"] == pytest.approx([0.0, 43.8 + 44.8])
+
+
 def test_the_note_says_no_outage_was_drawn_only_then():
     p = _sampled()
     rows = _rows(p)
@@ -188,22 +209,49 @@ def test_the_note_says_no_outage_was_drawn_only_then():
     )
 
 
-def test_periods_the_mc_did_not_report_bound_the_whole_horizon():
+def test_a_result_with_no_periods_bounds_the_whole_horizon():
     p = _sampled(u=0.01)
-    for res in (
+    out = cf.bound_undrawn(
         _res({"crit": 0}, ci=(0.0, 1.0)),
-        _res({"crit": 0}, ci=(0.0, 1.0), by_period={"x": {}}),
-    ):
-        out = cf.bound_undrawn(
-            res,
+        [p],
+        _rows(p),
+        weights=np.ones(8760),
+        periods=(("a", 0, 8760),),
+        years=1.0,
+    )
+    assert out["lole_ci"] == pytest.approx([0.0, 88.6])
+    assert "by_period" not in out
+
+
+def test_a_stage_the_bound_could_not_reach_says_so():
+    # GK A K2: only the total carries the bound, so the stage is hub-only.
+    p = _sampled(u=0.01)
+    by = {2030: {"lole_hours": 0.0, "lole_ci": [0.0, 1.0]}}
+    out = cf.bound_undrawn(
+        _res({"crit": 0}, ci=(0.0, 1.0), by_period=by),
+        [p],
+        _rows(p),
+        weights=np.ones(8760),
+        periods=((2030, 0, 4380), (2040, 4380, 8760)),
+        years=1.0,
+    )
+    assert out["lole_ci"] == pytest.approx([0.0, 88.6])
+    assert out["by_period"] == {
+        2030: {**by[2030], "pocket_note": cf.BOUND_NOT_PER_STAGE}
+    }
+
+
+def test_a_period_the_network_does_not_have_is_refused():
+    p = _sampled(u=0.01)
+    with pytest.raises(cf.PeriodMismatch, match="period x does not match"):
+        cf.bound_undrawn(
+            _res({"crit": 0}, ci=(0.0, 1.0), by_period={"x": {}}),
             [p],
             _rows(p),
             weights=np.ones(8760),
             periods=(("a", 0, 8760),),
             years=1.0,
         )
-        assert out["lole_ci"] == pytest.approx([0.0, 88.6])
-        assert "a" not in (out.get("by_period") or {})
 
 
 def test_no_periods_given_is_the_whole_horizon():

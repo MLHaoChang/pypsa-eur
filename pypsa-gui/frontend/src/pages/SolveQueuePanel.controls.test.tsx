@@ -170,6 +170,14 @@ describe('per-row Requeue', () => {
     expect(requeueMutate.mock.calls[0][0]).toBe(job().id)
   })
 
+  it.each(['ic_sensitivity', 'scenario_bundle', 'mix_comparison'])(
+    'is disabled on a %s step, with the reason on the row', kind => {
+      queueData = { jobs: [job({ status: 'completed', kind: kind as SolveJob['kind'] })], running: [], paused: false }
+      renderPanel()
+      expect(btn(/run again/i).disabled).toBe(true)
+      expect(screen.getByText('Start it again from its study')).toBeTruthy()
+    })
+
   it('is offered on an INTERRUPTED row', () => {
     // R25 bars only AUTOMATIC re-enqueue at boot — the crash-loop guard. A
     // user clicking "run it again" is not that, and an interrupted job is
