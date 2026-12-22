@@ -91,11 +91,25 @@ Loops 1 to 3 are checked. Still open, in this order:
    | State | `campus_gfm_settings.json`; the project changes only with "apply" |
    | Ends shown | unchanged, recommended, not achievable, incomplete |
 
-   - **Right answer.** `harness/e8_gfm_tuning.py` compares the search with a grid of 48 settings on random islands (one genset, one battery, islanding and a load step): 48 islands, 21 of them "not achievable", no disagreement. A larger sweep is running.
+   - **Right answer.** `harness/e8_gfm_tuning.py` compares the search with a grid of 48 settings on random islands (one genset, one battery, islanding and a load step): 48 islands, then 330 more (186 recommended, 106 "not achievable", 38 unchanged): no disagreement.
    - **Stops.** No case at all reads as a pass: E8-20.
    - Not covered: several converters with different settings, a rise of the current limit, a real multi-hour run.
 
-   Not started: unit scheduling (`campus_milp.py`), reinforcement (`campus_invest.py`), reactive power and voltage.
+   **Electrical assets.** `campus_milp.py` is the joint choice of the electrical assets, not unit scheduling as I wrote before; I found no loop in `gridspine/static/campus_*.py` that schedules units.
+
+   | | Least-cost loop (`campus_invest.py`) | Joint optimisation (`campus_milp.py`) | Reactive dispatch (`campus_reactive.py`) | Taps (`campus_taps.py`) | Voltage control (`voltage_control.py`) |
+   |---|---|---|---|---|---|
+   | Each round | One need moves to its next candidate, then a full AC check | Linear model around the AC point, solved, then a full AC check | Sources, then capacitor steps, onto the band edge | Dispatch, then taps with it held | One command to all units |
+   | Stop | No failure, or one need has no candidate left | Point stays, cost moves less than the tolerance, or the step falls below its floor | Within 0.01 Mvar | Taps stay | Root found |
+   | Limit | 25, named in the reason | 20, "stopped at the iteration cap" | 30, no message; the band check afterwards still judges the result | 3 rounds, then flagged | none needed |
+   | Start | Cheapest of each need | The least-cost result | Nothing dispatched | The file's taps | Both ends first |
+   | On no result | Need "unresolved" | Least-cost result, with its reason | Nearest to the band | Smallest excursion | "not converged" or at its limit |
+
+   - **Joint optimisation: right answer.** `harness/e8_campus_joint.py` against every combination solved directly: 55 random campuses, 48 the same cost, 6 where neither finds a design, 1 where a design only passes inside the 0.01 Mvar tolerance (not a fault).
+   - **Least-cost loop:** E8-23 (not the least cost), E8-22 (stops with other needs open), E8-24 (the comparison).
+   - **Reactive dispatch:** E8-21, 4 of 120 random hours. It never passes an hour that fails.
+   - **Taps and voltage control:** read, not run again. The suite already compares the taps with every position, for one and two groups, and tests the control loop on both grids and at its limits.
+   - Not covered: several hours at once, cables and switchgear in the brute force, a job cancelled while it runs (there is a test for it in the suite).
 5. Chain feedback (`study_chain/feedback.py`, #3059): not started. It reads the sizing loop's `cost_eur`, so E8-01 reaches its cost comparison and its "cost fell" warning.
 6. Numerical iterations and debt sculpting: not started.
 7. Loops after each other on one project: not started.
