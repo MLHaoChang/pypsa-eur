@@ -187,7 +187,7 @@ class _Island:
                 self.plain.append(("genset", u.name, 2.0 * u.h * u.s_n / f0, u.join_s))
                 k = u.p_n / ((u.r if u.r == u.r and u.r else ISO_DROOP) * f0)
                 self.gensets.append((u, u.name, f"{u.name}~i" if u.isochronous else None, k, u.t_g, u.join_s,
-                                     (u.step_mw, u.ramp_mw_per_s, 0.0 - u.p0, u.p_n - u.p0)))
+                                     (u.step_mw, u.ramp_mw_per_s, 0.0 - u.p0, max(0.0, u.p_n - u.p0))))
             elif u.model == "inertia":
                 self.plain.append(("inertia", u.name, 2.0 * u.h * u.s_n / f0, 0.0))
             elif u.model in ("gfl_fw", "ups"):
@@ -286,7 +286,7 @@ def _genset_bounds(u, t):
     moves (the ramp while it binds, else 0)."""
     elapsed = t - u.join_s
     room = u.step_mw + (u.ramp_mw_per_s * elapsed if elapsed > 0.0 else 0.0)
-    lo, hi = max(-room, 0.0 - u.p0), min(room, u.p_n - u.p0)
+    lo, hi = max(-room, 0.0 - u.p0), min(room, max(0.0, u.p_n - u.p0))   # P0 may round above the running units
     ramp = u.ramp_mw_per_s
     return lo, hi, -ramp if -room > 0.0 - u.p0 else 0.0, ramp if room < u.p_n - u.p0 else 0.0
 
@@ -1070,16 +1070,38 @@ def built(rows):
     return {str(u) for u, st in zip(rows["unit_id"], rows["status"]) if int(st) == 1}
 
 
-#: A genset delivers power in an hour from this share of its rating up: a
-#: solved dispatch's zero is not exactly 0.
+#: A genset delivers power in an hour from this share of one of its units'
+#: rating up: a solved dispatch's zero is not exactly 0.
 RUNNING_MIN_PU = 1e-3
+
+
+def _unit_size(campus, uid):
+    """``(MW of one unit of genset uid, how many it has)``: its ``unit_mw``,
+    the last unit the smaller one where the rating is no multiple of it;
+    its rating and 1 where no size is stated."""
+    rating = float(campus.units.at[uid, "p_mw"])
+    unit = campus.island["units"][uid]["values"].get("unit_mw", math.nan)
+    return (unit, _fewest(rating, unit)) if 0 < unit < rating else (rating, 1)
+
+
+def _size_stated(campus, uid):
+    return campus.island["units"][uid]["values"].get("unit_mw", 0.0) > 0
+
+
+def _fewest(p_mw, unit_mw):
+    """The fewest units of ``unit_mw`` that carry ``p_mw``, at least one;
+    ``RUNNING_MIN_PU`` of a unit is left out as rounding. Taking the fewest is
+    the safe side for the running rating and for the power one unit loses
+    only while a genset may go down to 0 MW in the solve: look again if a
+    minimum load binds there."""
+    return max(1, math.ceil(p_mw / unit_mw - RUNNING_MIN_PU))
 
 
 def cold_gensets(campus, rows, unit_rows=None):
     """The gensets with island data that are not running at the hour (owner,
     2026-12-22, GRID-DIESEL-RUNNING-1). A genset runs when I3a's ``online``
     marks it as always running (1), or when it is built and delivers more
-    than ``RUNNING_MIN_PU`` of its rating. An ``online`` strictly between 0
+    than ``RUNNING_MIN_PU`` of one unit's rating (``_unit_size``). An ``online`` strictly between 0
     and 1 is a share under linearised unit commitment: it runs from 0.5,
     whatever it delivers (committed off, 0, it delivers nothing)."""
     online = {}
@@ -1093,7 +1115,7 @@ def cold_gensets(campus, rows, unit_rows=None):
         share = online.get(uid, 0.0)
         running = (share >= 0.5 if share > 0.0
                    else int(hour.at[uid, "status"]) == 1
-                   and float(hour.at[uid, "p_mw"]) > RUNNING_MIN_PU * float(campus.units.at[uid, "p_mw"]))
+                   and float(hour.at[uid, "p_mw"]) > RUNNING_MIN_PU * _unit_size(campus, uid)[0])
         if not running:
             out.add(uid)
     return out
@@ -1126,14 +1148,16 @@ LOSSES_COLUMNS = ("period", "hour", "i4_viable", "i4_reason", "dp_ac_mw", "impor
 #: no e(t−1) to judge.
 BRIDGE_COLUMNS = ("period", "hour", "scenario", "unit", "kind", "e_mwh", "ok", "it_mw", "autonomy_s", "needed_s",
                   "pickup_complete", "ready_s", "dropped", "energy_mwh", "join_s", "until_s")
-#: What would help at an open-tie hour that fails: ``unit`` kept running at
-#: ``p_mw``, or empty with the reason in ``note`` (``_keep_running``).
-KEEP_COLUMNS = ("period", "hour", "unit", "p_mw", "note")
+#: What would help at an open-tie hour that fails: ``units`` of the genset
+#: ``unit`` running, ``p_mw`` in all (``units`` empty where its unit size is
+#: not stated: the whole genset), or empty with the reason in ``note``
+#: (``_keep_running``).
+KEEP_COLUMNS = ("period", "hour", "unit", "units", "p_mw", "note")
 KEEP_HELPS = "kept running, this check passes in this hour"
-KEEP_ONE_UNIT = "; one of its units is enough"
+KEEP_RUNNING_ALREADY = "; {} of them run already"
 KEEP_NO_MINIMUM = "; no minimum load is stated, so it was tried at 0 MW"
-KEEP_NONE = "no single genset kept running is enough"
-KEEP_NO_IDLE = "every genset already runs in this hour"
+KEEP_NONE = "no single genset kept running is enough, whatever the number of its units"
+KEEP_NO_IDLE = "every unit of every genset already runs in this hour"
 PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw")
 UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_drop_s", "energy_mwh", "e_mwh",
                "t_online_s", "autonomy_ok")
@@ -1300,15 +1324,16 @@ def _island_units(units, i4):
     return [dataclasses.replace(u, p0=float(p_isl[u.name]), join_s=0.0) if u.model != "ups" else u for u in units]
 
 
+def _share_of(campus, uid, n):
+    """The share of genset ``uid`` that ``n`` of its units are."""
+    unit, count = _unit_size(campus, uid)
+    return 1.0 if n >= count else n * unit / float(campus.units.at[uid, "p_mw"])
+
+
 def _running_share(campus, uid, p_mw):
     """The share of genset ``uid`` that runs at ``p_mw``: the fewest of its
-    ``unit_mw`` units that carry it (at least one, ``RUNNING_MIN_PU`` of a
-    unit left out as rounding), at most all; 1 for a genset of one unit."""
-    rating = float(campus.units.at[uid, "p_mw"])
-    unit = campus.island["units"][uid]["values"].get("unit_mw", math.nan)
-    if not 0 < unit < rating:
-        return 1.0
-    return min(1.0, max(1, math.ceil(p_mw / unit - RUNNING_MIN_PU)) * unit / rating)
+    units that carry it (``_fewest``), at most all."""
+    return _share_of(campus, uid, _fewest(p_mw, _unit_size(campus, uid)[0]))
 
 
 def _running_shares(campus, rows, cold):
@@ -1408,22 +1433,34 @@ def _make_room(campus, rows, running, uid, mw, shares):
     return rows.assign(p_mw=rows["unit_id"].map(p)) if left <= 1e-9 else None
 
 
+def _keep_options(campus, rows, cold):
+    """The gensets with idle units at the hour, ``[(units more, MW, genset,
+    units that run then)]``, the fewest units more first, then the least MW:
+    the minimum load of the units that run then, or the dispatch if larger."""
+    p = dict(zip(rows["unit_id"], rows["p_mw"].astype(float)))
+    out = []
+    for g in built(rows) & {uid for uid, b in campus.island["units"].items() if b["kind"] == "genset"}:
+        size, count = _unit_size(campus, g)
+        run = 0 if g in cold else min(count, _fewest(p[g], size))
+        for n in range(run + 1, count + 1):
+            out.append((n - run, max(p[g], _min_load_mw(campus, g, _share_of(campus, g, n))[0]), g, n))
+    return sorted(out)
+
+
 def _keep_running(c, key, rows, urows, cold, step_mw):
     """What would help at a failing open-tie hour (``KEEP_COLUMNS``): the
-    first idle genset, the least minimum load first, with which E2, E3 and E5
-    (and E2's Q8 reruns) all pass, one of its units run at its minimum load
-    with the running units giving way (``_make_room``) and the island flow solved again. It
-    speaks of these checks only."""
+    first of ``_keep_options`` with which E2, E3 and E5 (and E2's Q8 reruns)
+    all pass, the running units giving way (``_make_room``) and the island
+    flow solved again. It speaks of these checks only."""
     campus = c["campus"]
-    at = {"period": key["period"], "hour": key["hour"], "unit": None, "p_mw": math.nan}
-    idle = sorted(set(cold) & built(rows), key=lambda g: (_min_load_mw(campus, g)[0], g))
-    if not idle:
-        return {**at, "note": KEEP_NO_IDLE}
+    at = {"period": key["period"], "hour": key["hour"], "unit": None, "units": math.nan, "p_mw": math.nan}
     running = _running_shares(campus, rows, cold)
-    for g in idle:
-        p_min, stated = _min_load_mw(campus, g)
-        shares = {**running, g: _running_share(campus, g, 0.0)}
-        trial = _make_room(campus, rows, built(rows) - set(cold), g, p_min, shares)
+    options = _keep_options(campus, rows, cold)
+    if not options:
+        return {**at, "note": KEEP_NO_IDLE}
+    for more, mw, g, n in options:
+        shares = {**running, g: _share_of(campus, g, n)}
+        trial = _make_room(campus, rows, built(rows) - set(cold), g, mw, shares)
         if trial is None:
             continue
         rest = set(cold) - {g}
@@ -1432,11 +1469,14 @@ def _keep_running(c, key, rows, urows, cold, step_mw):
         if not isl:
             continue
         p_g = next(u.p0 for u in isl if u.name == g)
-        if p_g < p_min - RUNNING_MIN_PU * float(campus.units.at[g, "p_mw"]):
+        p_min, stated = _min_load_mw(campus, g, shares[g])
+        size, count = _unit_size(campus, g)
+        if p_g < p_min - RUNNING_MIN_PU * size:
             continue                                 # the island flow pushes it below its minimum load
         base, reruns, _ = _start_events(c, key, campus, isl, i4, step_mw, None)
         if all(passed(r["ok"]) for r in base + reruns):
-            return {**at, "unit": g, "p_mw": p_min, "note": KEEP_HELPS + (KEEP_ONE_UNIT if shares[g] < 1.0 else "")
+            return {**at, "unit": g, "units": n if _size_stated(campus, g) else math.nan, "p_mw": mw,
+                    "note": KEEP_HELPS + (KEEP_RUNNING_ALREADY.format(n - more) if n > more else "")
                     + ("" if stated else KEEP_NO_MINIMUM)}
     return {**at, "note": KEEP_NONE}
 

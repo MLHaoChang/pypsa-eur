@@ -172,7 +172,32 @@ def test_one_unit_of_an_idle_genset_is_what_is_kept_running():
     _, st = study(several(5.0), rows_(load=10.0, pv=8.0, bess=2.0))
     (h,) = st.keep_running.to_dict("records")
     assert h["unit"] == "GEN1" and h["p_mw"] == pytest.approx(1.5)
-    assert h["note"] == F.KEEP_HELPS + F.KEEP_ONE_UNIT
+    assert h["units"] == 1 and h["note"] == F.KEEP_HELPS
+
+
+def test_the_first_number_of_units_that_passes_is_named():
+    """A 12 MW block is beyond the battery's room and one 2.5 MW unit's load step."""
+    s = several(blocks=2.0)
+    camp = build_campus(s)
+    rows = rows_(gen=0.0)
+    got = F._keep_options(camp, rows, {"GEN1"})
+    # 1, 2, 3 and 4 units, each at its own minimum load of 30 %
+    assert [(more, g, n) for more, _, g, n in got] == [(n, "GEN1", n) for n in (1, 2, 3, 4)]
+    assert [mw for _, mw, _, _ in got] == pytest.approx([0.75, 1.5, 2.25, 3.0])
+
+
+def test_the_idle_units_of_a_running_genset_are_tried_at_its_dispatch_or_their_minimum_load():
+    camp = build_campus(several())
+    got = F._keep_options(camp, rows_(gen=2.0), set())
+    assert [(more, n) for more, _, _, n in got] == [(1, 2), (2, 3), (3, 4)]
+    assert [mw for _, mw, _, _ in got] == pytest.approx([2.0, 2.25, 3.0])
+
+
+def test_the_fewest_units_more_come_first_whichever_genset_they_belong_to():
+    s = several(gen2=True)
+    s["campus"]["units"]["GEN2"]["island"]["unit_mw"] = t(5.0)
+    got = F._keep_options(build_campus(s), rows_(gen=0.0, gen2=0.0), {"GEN1", "GEN2"})
+    assert [(more, g) for more, _, g, _ in got][:4] == [(1, "GEN1"), (1, "GEN2"), (2, "GEN1"), (2, "GEN2")]
 
 
 def test_the_rebuilt_events_of_a_genset_of_several_units_reproduce_the_study():
@@ -382,7 +407,7 @@ def test_the_summary_names_the_rule_the_failing_hours_and_the_help(tmp_path):
     assert tuple(s) == D.FREQ_SUMMARY_KEYS
     assert s["running_rule"] == F.RUNNING_RULE
     assert [2030, 0] in s["failing_hours"] and s["not_viable_hours"] == []
-    assert s["keep_running"] == [[2030, 0, "GEN1", 3.0, F.KEEP_HELPS]]
+    assert s["keep_running"] == [[2030, 0, "GEN1", None, 3.0, F.KEEP_HELPS]]
     assert json.loads((run / D.FREQ_SUMMARY_JSON).read_text()) == s
     ledger = " ".join(s["ledger"])
     for words in (

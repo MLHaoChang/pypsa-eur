@@ -565,6 +565,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
             study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
             if not ok and (p, h) in tie_open and "seamless" in scenarios],
         "keep_running": [[int(k["period"]), int(k["hour"]), k["unit"],
+                          None if pd.isna(k["units"]) else int(k["units"]),
                           None if pd.isna(k["p_mw"]) else float(k["p_mw"]), k["note"]]
                          for k in study.keep_running.astype(object).to_dict("records")],
     }

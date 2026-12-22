@@ -63,3 +63,21 @@ def test_the_islanding_short_circuit_case_keeps_a_delivering_genset():
     assert (
         "GEN1" not in IH.island_cases(camp, rows(gen=0.0), unit_rows(0.0))["islanding"]
     )
+
+
+@pytest.mark.parametrize("p_mw, runs", [(0.0026, True), (0.0024, False)])
+def test_a_genset_of_several_units_runs_from_a_share_of_one_unit(p_mw, runs):
+    """0.1 % of one 2.5 MW unit, not of the 10 MW genset."""
+    s = spec()
+    s["campus"]["units"]["GEN1"]["island"]["unit_mw"] = {"value": 2.5, "source": "assumed"}
+    got = F.cold_gensets(build_campus(s), rows(gen=p_mw), unit_rows(0.0))
+    assert got == (set() if runs else {"GEN1"})
+
+
+def test_an_output_rounded_above_the_running_units_leaves_no_room_up_and_none_below_zero():
+    """2.0005 units' output on 2 units: held at 0 MW up, never forced down."""
+    g = F.Unit("G", "genset", 5.00125, 5.0, r=0.04, h=1.5, step_mw=2.5, ramp_mw_per_s=1.0, unit_mw=2.5)
+    assert F._genset_bounds(g, 1.0)[1] == 0.0
+    big = F.Unit("H", "genset", 1.0, 5.0, s_n=6.0, r=0.04, h=1.5, step_mw=2.5, ramp_mw_per_s=1.0)
+    tr = F.simulate([F.dataclasses.replace(g, s_n=6.0), big], F.step(1.0), t_end=2.0)
+    assert abs(tr.dp["G"]).max() == 0.0
