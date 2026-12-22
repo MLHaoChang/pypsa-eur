@@ -122,6 +122,7 @@ def test_a_run_another_process_still_leases_refuses_the_start(
     r = client.post(_url(name), json=BODY)
     assert r.status_code == 409 and _kind(r) == "chain_feedback_running"
     assert _jobs(paused) == []
+    assert "try again in a few minutes" in r.json()["detail"]["message"]
     assert S.read(sd)["run_id"] == "run-far" and S.read(sd)["status"] == "running"
 
 
@@ -175,8 +176,8 @@ def test_an_open_project_that_differs_from_its_save_is_refused(
 ):
     name = api_project("cf-unsaved")
     monkeypatch.setattr(
-        study_chain,
-        "network_probe",
+        FR,
+        "_probe",
         lambda n, k: study_chain.NetworkProbe(
             "fp-edited", None, frozenset({"fp-edited"})
         ),
@@ -189,8 +190,8 @@ def test_an_open_project_that_differs_from_its_save_is_refused(
 def test_an_edit_in_flight_is_refused_as_busy(client, api_project, paused, monkeypatch):
     name = api_project("cf-inflight")
     monkeypatch.setattr(
-        study_chain,
-        "network_probe",
+        FR,
+        "_probe",
         lambda n, k: study_chain.NetworkProbe(None, study_chain.BUSY),
     )
     r = client.post(_url(name), json=BODY)
@@ -781,3 +782,60 @@ def test_a_job_gone_from_the_queue_at_once_is_still_named(
     job = client.post(_url(name), json=BODY).json()["job"]
     assert job["id"] == _jobs(paused, "chain_feedback")[0]["id"]
     assert job["status"] == "queued"
+
+
+def test_a_project_deleted_since_it_was_resolved_is_not_found():
+    import uuid
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from routers import chain_feedback
+
+    with pytest.raises(HTTPException) as got:
+        chain_feedback._row(
+            SimpleNamespace(get=lambda *a: None),
+            SimpleNamespace(uuid=str(uuid.uuid4()), name="p"),
+        )
+    assert got.value.status_code == 404
+
+
+def test_a_start_beside_this_processes_own_run_says_to_wait_or_stop_it(
+    client, api_project, paused, project_row, monkeypatch
+):
+    from services import project_registry
+
+    name = api_project("cf-own")
+    sd = project_registry.project_dir(project_row(name))
+    S.start(sd, "run-own", settings={"owner_replica_id": FR._replica(), "job_id": "j"})
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: "running")
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_running"
+    assert "stop it" in r.json()["detail"]["message"]
+
+
+def test_reading_the_study_chain_ends_a_dead_runs_planning_attempt(
+    client, api_project, project_row
+):
+    from services import project_registry
+
+    name = api_project("cf-dead")
+    sd = project_registry.project_dir(project_row(name))
+    S.start(sd, "run-dead", settings={"owner_replica_id": "far", "lease_until": 1.0})
+    S.begin_attempt(sd, "run-dead")
+    got = client.get(f"/api/projects/{name}/study-chain").json()
+    stage = next(x for x in got["stages"] if x["stage"] == "planning")
+    assert stage["attempt"]["status"] == "failed"
+    assert S.read(sd)["status"] == "interrupted"
+
+
+def test_the_study_chain_is_still_read_when_its_run_cannot_be_settled(
+    client, api_project, monkeypatch
+):
+    name = api_project("cf-unsettled")
+
+    def unreadable(*a, **kw):
+        raise study_chain.StudyChainStoreError("not readable")
+
+    monkeypatch.setattr(FR, "settle", unreadable)
+    assert client.get(f"/api/projects/{name}/study-chain").status_code == 200

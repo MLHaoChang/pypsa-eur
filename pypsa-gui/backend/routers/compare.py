@@ -758,8 +758,8 @@ def _fingerprint_request(request: dict, used_values: dict) -> dict:
 
 
 def project_sizing_inputs(row, project, network, config, req: dict, grid_code: str | None = None):
-    """(inputs, resolved, sources): the request's `SizingInputs` fields resolved on the project, as the preference
-    comparison runs them (DC 32 PR2 shares it): the project's link, ramp, envelope and PoC values, its smoothing
+    """(inputs, resolved, sources, stage-4 digest): the request's `SizingInputs` fields resolved on the
+    project, as the preference comparison runs them (DC 32 PR2 shares it): the project's link, ramp, envelope and PoC values, its smoothing
     floors, torsional bands and stage-4 inputs, then checked (`_check_inputs`). Raises the resolver's refusals."""
     from services.adequacy.bess_stage4_inputs import sources_sha256, stage4_inputs
     from services.adequacy.sizing_loop_runner import SizingInputs, _check_inputs, project_inputs

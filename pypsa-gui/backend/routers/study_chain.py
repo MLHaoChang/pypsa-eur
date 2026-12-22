@@ -27,6 +27,7 @@ from deps import optional_user
 from routers import chain_feedback, scenario_bundle
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import study_chain
+from services.study_chain import feedback_run
 from services.upload_guard import read_capped
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,11 @@ router.include_router(chain_feedback.router)
 
 @router.get("/{name}/study-chain")
 def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    try:
+        # A feedback run whose worker is gone, or a copied project's: its planning attempt is not running.
+        feedback_run.settle(proj.directory, wait=False)
+    except study_chain.StudyChainStoreError:
+        pass  # the state below names what cannot be read
     probe = study_chain.network_probe(proj.name, proj.registry_key)
     return study_chain.chain_state(proj.directory, probe)
 

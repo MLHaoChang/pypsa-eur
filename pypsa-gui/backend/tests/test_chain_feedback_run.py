@@ -321,12 +321,10 @@ def test_the_probe_never_counts_busy_as_unchanged(monkeypatch, tmp_path):
         study_chain.NetworkProbe(None, study_chain.NOT_OPEN): None,
     }
     for probe, want in cases.items():
-        monkeypatch.setattr(study_chain, "network_probe", lambda name, key, p=probe: p)
+        monkeypatch.setattr(FR, "_probe", lambda name, key, p=probe: p)
         assert FR.inputs_now("p", "o:p", FP, str(tmp_path), stamp) == want, probe
     (tmp_path / "network.nc").write_bytes(b"saved again")
-    monkeypatch.setattr(
-        study_chain, "network_probe", lambda name, key: study_chain.NetworkProbe()
-    )
+    monkeypatch.setattr(FR, "_probe", lambda name, key: study_chain.NetworkProbe())
     assert FR.inputs_now("p", "o:p", FP, str(tmp_path), stamp) == "inputs_changed"
 
 
@@ -584,8 +582,8 @@ def test_a_sidecar_change_between_rounds_is_a_change(tmp_path, monkeypatch):
     from services import ic_sensitivity as ics
 
     monkeypatch.setattr(
-        study_chain,
-        "network_probe",
+        FR,
+        "_probe",
         lambda n, k: study_chain.NetworkProbe(FP, None, frozenset({FP})),
     )
     side0 = FR._sidecars(str(tmp_path))
@@ -1165,9 +1163,7 @@ def test_a_copied_running_log_ends_in_the_copy_only(env, tmp_path_factory):
     assert status == "completed" and S.read(env.dir)["status"] == "converged"
 
 
-def test_the_folder_name_is_the_same_under_another_projects_root(
-    tmp_path, monkeypatch
-):
+def test_the_folder_name_is_the_same_under_another_projects_root(tmp_path, monkeypatch):
     import settings
 
     names = set()
@@ -1460,3 +1456,81 @@ def test_the_good_parts_of_a_malformed_log_are_kept(tmp_path):
     )
     log = S.read(tmp_path)
     assert log["rounds"] == [ROW] and log["settings"] == {"max_rounds": 4}
+
+
+@pytest.mark.parametrize("lock_held", [True, False])
+def test_an_edit_the_pollers_cache_has_not_seen_is_never_unchanged(
+    monkeypatch, tmp_path, lock_held
+):
+    """K4: the cache is warm (`start` and the polls fill it), then a REST edit writes under the lock; its revision
+    moves only after its response. Held, the probe is unverified; let go, it reads the edit."""
+    from services import ic_sensitivity as ics
+    from services.pypsa_service import PyPSAService
+    from tests.conftest import build_network
+
+    ctx = PyPSAService.build_context()
+    ctx.network, ctx.loaded_project = build_network(), "p"
+    monkeypatch.setattr(study_chain, "_resident", lambda name, key: ctx)
+    bound = study_chain.network_probe("p", "o:p").fingerprint
+    stamp = ics._saved_stamp(str(tmp_path))
+
+    def now():
+        return FR.inputs_now("p", "o:p", bound, str(tmp_path), stamp)
+
+    assert bound and now() is None
+    wrote, let_go = threading.Event(), threading.Event()
+
+    def edit():
+        with ctx.mutation_lock:
+            ctx.network.generators.loc[ctx.network.generators.index[0], "p_nom"] = 517.0
+            wrote.set()
+            if lock_held:
+                let_go.wait(10)
+
+    editor = threading.Thread(target=edit)
+    editor.start()
+    try:
+        assert wrote.wait(10)
+        if not lock_held:
+            editor.join(10)
+        assert study_chain.network_probe("p", "o:p").fingerprint == bound
+        assert now() == ("inputs_unverified" if lock_held else "inputs_changed")
+    finally:
+        let_go.set()
+        editor.join(10)
+    assert ctx.mutation_lock.acquire(blocking=False)  # the probe let it go
+    ctx.mutation_lock.release()
+
+
+def test_a_project_whose_inputs_cannot_be_hashed_is_unverified(monkeypatch, tmp_path):
+    ctx = SimpleNamespace(
+        mutation_lock=threading.Lock(), write_epoch=SimpleNamespace(value=0)
+    )
+    monkeypatch.setattr(study_chain, "_resident", lambda name, key: ctx)
+    monkeypatch.setattr(FR, "_fingerprint", lambda c: (None, frozenset()))
+    assert FR._probe("p", "o:p").note == study_chain.NO_FINGERPRINT
+    assert not ctx.mutation_lock.locked()
+
+
+@pytest.mark.parametrize("what", ["begin_attempt", "finish"])
+def test_the_attempt_and_a_failed_end_wait_out_a_slow_writer_too(
+    env, monkeypatch, what
+):
+    left = [2]
+    real = getattr(S, what)
+
+    def slow(*a, **kw):
+        if left[0]:
+            left[0] -= 1
+            raise TimeoutError("metadata lock busy")
+        return real(*a, **kw)
+
+    def boom(s):
+        raise RuntimeError("solver crashed")
+
+    monkeypatch.setattr(S, what, slow)
+    FakeTemplate.during_plan = boom
+    env.run()
+    log = S.read(env.dir)
+    assert log["status"] == "failed" and "solver crashed" in log["verdict"]
+    assert _attempt(env.dir)["status"] == R.FAILED

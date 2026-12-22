@@ -22,8 +22,8 @@ wall-clock budget ran out), ``inputs_changed`` (the project changed during the r
 inputs at start), ``inputs_unverified`` (the project's inputs could not be read to compare) and ``interrupted``
 (its worker is gone). None of those is converged, so each leaves the planning record as it was (GK B (112) a).
 
-THE LEASE (PR2; GK B (112) K1). ``save_round``, ``finish`` and ``renew`` take ``lease(log)``, called on the log
-inside the same locked change before anything is written; it raises ``FeedbackSuperseded`` when the run's
+THE LEASE (PR2; GK B (112) K1). ``begin_attempt``, ``save_round``, ``finish`` and ``renew`` take
+``lease(log)``, called on the log inside the same locked change before anything is written; it raises ``FeedbackSuperseded`` when the run's
 worker no longer holds it, and nothing is written.
 """
 
@@ -439,7 +439,7 @@ def interrupt(
     return out
 
 
-def _patiently(write):
+def patiently(write):
     """``write()``, tried again while the metadata lock is busy: a long run is not lost to one slow writer."""
     for _ in range(WRITE_TRIES - 1):
         try:
@@ -465,24 +465,21 @@ def run_and_persist(
     start(project_dir, run_id, settings=settings, may_replace=may_replace)
     try:
         out = driver(
-            lambda row: _patiently(
+            lambda row: patiently(
                 lambda: save_round(project_dir, run_id, row, lease=lease)
             )
         )
     except BaseException as exc:
         try:
-            finish(
-                project_dir,
-                run_id,
-                "failed",
-                f"failed: {type(exc).__name__}: {exc}",
-                lease=lease,
+            reason = f"failed: {type(exc).__name__}: {exc}"
+            patiently(
+                lambda: finish(project_dir, run_id, "failed", reason, lease=lease)
             )
         except (study_chain.StudyChainStoreError, TimeoutError):
             pass  # superseded, unreadable or busy: the log is left as it is, for ``interrupt``
         raise
     try:
-        logged = _patiently(
+        logged = patiently(
             lambda: finish(
                 project_dir,
                 run_id,

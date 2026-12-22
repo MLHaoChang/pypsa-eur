@@ -15,8 +15,8 @@ planning record).
 project differs from its save; the job binds a digest of everything ``resolve_inputs`` read (the solver settings
 with their reliability goal, the PoC X/R, the ramp limit, the envelope, the availability target) and of the study
 basis, which the fingerprint does not cover, and resolves again to compare it at each check below. After each
-finished round (that round saved first) the live project is probed without waiting (``study_chain.network_probe``): a different fingerprint, or a changed save of a project that is
-not open, stops the run ``inputs_changed``; a probe that cannot read (busy, no fingerprint) stops it
+finished round (that round saved first) the live project is hashed afresh under its writer lock, which is only tried
+(``_probe``, never the pollers' cache): a different fingerprint, or a changed save of a project that is not open, stops the run ``inputs_changed``; a probe that cannot read (lock held, no fingerprint) stops it
 ``inputs_unverified``. A converged end needs one more fresh probe equal to the bound fingerprint, else it ends the
 same way and writes no planning record. Either way the finished rounds stay, from the inputs at start.
 
@@ -30,8 +30,8 @@ an import carries the log of a run that never writes there, so in any other fold
 
 **Admission (F7, K3).** One job per project (``enqueue_unique``) is the exclusion within this process, whose queue it
 reads; ``_LOCK`` orders its start, settle and abort. Across processes the log is: a job never replaces a log that is
-running under another process's live lease (``_refuse_live``, inside ``FS.start``'s locked change), and fails. A #3008 sensitivity chain between its steps holds no job, so its
-record is read too (``ic_sensitivity.settle``); a sensitivity start meets this job through ``enqueue_unique``.
+running under another process's live lease (``_refuse_live``, inside ``FS.start``'s locked change), and fails. A
+#3008 sensitivity chain between its steps holds no job, so its record is read too (``ic_sensitivity.settle``); a sensitivity start meets this job through ``enqueue_unique``.
 
 **Every end settles (F8, K6).** The planning attempt is marked running at the start and failed, with the run's
 end named, on every end but converged (whose record replaces it), a raise included: in the same locked write as the
@@ -343,6 +343,27 @@ def _fingerprint(ctx) -> tuple[str | None, frozenset]:
     return runs.input_digest_set(ctx, exact=False)
 
 
+def _probe(name: str, project_key: str):
+    """The open project's input fingerprint hashed now, under its writer lock, which is tried and never waited on
+    (K4). ``study_chain.network_probe`` answers from its cache first, so an edit in flight, or one whose revision has
+    not moved yet, would read as unchanged there."""
+    from services import study_chain
+
+    ctx = study_chain._resident(name, project_key)
+    if ctx is None:
+        return study_chain.NetworkProbe()
+    # `_quiet` also sees a write of this very thread, which could take the lock again.
+    if study_chain._quiet(ctx) is None or not ctx.mutation_lock.acquire(blocking=False):
+        return study_chain.NetworkProbe(None, study_chain.BUSY)
+    try:
+        fp, digests = _fingerprint(ctx)
+    finally:
+        ctx.mutation_lock.release()
+    if fp is None:
+        return study_chain.NetworkProbe(None, study_chain.NO_FINGERPRINT)
+    return study_chain.NetworkProbe(fp, None, digests)
+
+
 def _load(storage_dir: str, name: str):
     """The saved project as a private context; FeedbackRunError ``chain_feedback_unsaved`` when it has none."""
     from services import ic_sensitivity as ics
@@ -371,8 +392,6 @@ def resolve_inputs(
     row, storage_dir: str, network, request: Mapping, grid_code=None
 ) -> tuple[Any, dict]:
     """(solver config, ``SizingInputs`` fields) for the project, as the preference comparison resolves them."""
-    import pathlib
-
     from routers import compare as C
 
     directory = pathlib.Path(storage_dir)
@@ -420,7 +439,10 @@ def start(
             raise FeedbackRunError(
                 {
                     "error_kind": "chain_feedback_running",
-                    "message": "the chain feedback loop is already running; wait for it or stop it",
+                    "message": "the chain feedback loop is already running; wait for it or stop it"
+                    if _settings(log).get("owner_replica_id") == _replica()
+                    else "a chain feedback run of another process of the app, or one from before a restart, still "
+                    "holds this project; try again in a few minutes",
                 }
             )
         if (ics.settle(sd) or {}).get("status") == "running":
@@ -439,7 +461,7 @@ def start(
                     "message": "the saved network's inputs cannot be read",
                 }
             )
-        probe = study_chain.network_probe(row.name, project_key)
+        probe = _probe(row.name, project_key)
         if probe.fingerprint is None and probe.note != study_chain.NOT_OPEN:
             raise FeedbackRunError(
                 {
@@ -529,14 +551,14 @@ def inputs_now(
     name: str, project_key: str, bound: str, storage_dir: str, stamp0, sidecars0=None
 ) -> str | None:
     """None while the project's inputs are the bound ones, else the end status (K4): ``inputs_changed`` or
-    ``inputs_unverified``. Never waits on the project's writer lock (``network_probe``). A solve sidecar that
+    ``inputs_unverified``. Never waits on the project's writer lock (``_probe``). A solve sidecar that
     changed since the snapshot (an island save moves no edit counter) is a change too."""
     from services import ic_sensitivity as ics
     from services import study_chain
 
     if sidecars0 is not None and _sidecars(storage_dir) != sidecars0:
         return "inputs_changed"
-    probe = study_chain.network_probe(name, project_key)
+    probe = _probe(name, project_key)
     if probe.fingerprint is not None:
         return None if probe.matching(bound) == bound else "inputs_changed"
     if probe.note == study_chain.NOT_OPEN:
@@ -664,7 +686,7 @@ def run_queued(
                     "verdict": _ENDS["inputs_changed"],
                     "rounds": [],
                 }
-            FS.begin_attempt(sd, run_id, lease=lease)
+            FS.patiently(lambda: FS.begin_attempt(sd, run_id, lease=lease))
             beat = threading.Thread(
                 target=_heartbeat,
                 args=(sd, run_id, lease, beat_stop, stop_event, clock),
