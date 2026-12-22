@@ -838,6 +838,28 @@ def test_an_effect_of_known_size_that_the_site_has_is_also_in_the_answer():
         result(more)
 
 
+def test_an_effect_of_the_site_is_also_in_a_figure_only_the_confirmation_has():
+    late = dict(name="eens", unit="MWh/yr")
+    ranges = (MISS, MISS, HIT, HIT, HIT, HIT)
+    sets = [
+        row(
+            u,
+            index(*r),
+            index(*r, sized=(BREAKER,), **late) if u == NOTHING else not_judged(**late),
+        )
+        for u, r in zip(SETS, ranges)
+    ]
+    up = upgrade(sets, C.PROVEN, 2)
+
+    def confirm(*sized):
+        found = index(*HIT, sized=sized, draws=FRESH, **late)
+        result(up=R(up, confirmed=row(G, up.confirmed.indices[0], found)))
+
+    confirm(BREAKER)
+    with refused("that the site has"):
+        confirm()
+
+
 def test_a_drawn_figure_has_one_confidence_in_every_row():
     sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
     weak = index(*MISS, draws=R(DRAWS, count=1, confidence=0.01))
