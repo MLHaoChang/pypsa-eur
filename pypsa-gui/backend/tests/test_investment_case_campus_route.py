@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import shutil
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -34,6 +35,18 @@ from tests.test_campus_electrical_service import fake_investment, inv_row
 FIN_URL = "/api/simulation/finance"
 STUDY_URL = "/api/results/investment_case"
 REPORT_URL = "/api/results/investment_case/report"
+
+
+@pytest.fixture(autouse=True)
+def _finished_watchers():
+    """A study's `run-evidence-*` watcher reads the study once more up to 0.25 s after it ends, in its own
+    test's context: left running, it calls the seam the next test patched, with this test's finance inputs."""
+    before = set(threading.enumerate())
+    yield
+    for t in set(threading.enumerate()) - before:
+        if t.name.startswith("run-evidence-"):
+            t.join(10.0)
+            assert not t.is_alive(), t.name
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
