@@ -479,3 +479,6 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **An owner's answer in chat contradicted a written skill, and only the coordinator knew.** OKs carried over commits that touched no reviewed file, in the steward skill and in `premerge.sh`.
   - Fix: only a clean base-branch merge carries an OK. A decision that changes a rule is checked against the skills and scripts (`grep` the rule's words) before it is announced.
   - Lives in: steward "Report green", `premerge.sh` `verdict_carries`.
+- **Sessions handed over at 300k after 5 to 30 minutes of work.** Each successor needed a new brief, a place on a full platform and new ids in every message; on one day about half of all sessions opened were successors.
+  - Fix: a session stays open for its package and compacts by itself. It keeps a notes file and checks it against GitHub before any push or verdict. The context-guard hook now asks for the notes file, not a hand-off.
+  - Lives in: steward "Compaction", coordinator "Sweep" step 2, `.claude/hooks/context-guard.sh`, `sessions.py`, `brief.py`, `session-brief.md`.

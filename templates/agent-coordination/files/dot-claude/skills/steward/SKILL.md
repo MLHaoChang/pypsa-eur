@@ -28,12 +28,12 @@ Many sessions work on this repo in parallel. One **coordinator** session relays 
    - the premerge.sh output.
 
    Done when the message is sent and premerge.sh exited 0, or the message names what blocks it.
-6. **Hand off early when only CI is left.** When everything left on your PR is CI and premerge (every reviewer OK current, no open threads) and your context is above 150k, send the coordinator `ci-only <pr> <full head sha>` with your hand-off note and stop. Do not idle near 300k re-reading context on each CI event.
+6. **When only CI is left**, end your turn or go on with the package's next PR: the PR's events wake you.
 7. **Hold.** The coordinator merges, and runs premerge once more at merge, so leave the merge button alone. Act again only on a new CI or review event, a conflict, or a coordinator request.
 
 ## Messages to the coordinator
 
-Send the coordinator only: `premerge ok <full sha>`, questions that need the owner (as options), a disagreement a reviewer holds its position on, PERMISSION requests, `review <pr>: <kinds>` when a PR opens and still needs a reviewer (UX, security, second pass), and hand-off notes (`ci-only` included). End your final report with "DONE, safe to archive" once nothing is unpushed in any worktree. No progress or status messages: no "ready", FYI, resend or "PR open, CI pending". A new session reports ready by doing its first piece of work.
+Send the coordinator only: `premerge ok <full sha>`, questions that need the owner (as options), a disagreement a reviewer holds its position on, PERMISSION requests, `review <pr>: <kinds>` when a PR opens and still needs a reviewer (UX, security, second pass), and the final note of a finished package. End your final report with "DONE, safe to archive" once nothing is unpushed in any worktree. No progress or status messages: no "ready", FYI, resend or "PR open, CI pending". A new session reports ready by doing its first piece of work.
 
 You and your reviewers message each other directly: you send plan messages and re-review requests to the reviewer (your PR has its own, titled `Review · <kind> — <package>`; your brief names it, and the title lookup gives its id), and it sends its plan GO, NOT OK asks and OK to you (the id on your PR body's `Session:` line). Each verdict is also a PR comment, which is the one premerge reads.
 
@@ -80,18 +80,17 @@ Merge `{{BASE_BRANCH}}` into a PR only when one of these holds:
 
 Run read-only helper agents (log reading, file sweeps, summaries of saved tool output) on the smallest model. Give each one the exact question and the answer shape you expect back.
 
-## Rotation
+## Compaction
 
-A long context is a session's largest cost: every tool call re-reads it. Rotate when either holds:
-- the context-guard hook says "Context at <N>k (limit 300k)" (it repeats every +20k, so don't poll `get_session`);
-- a package's PR has merged and more slices remain.
+You stay in one session for the whole package, however long it gets (owner decision STAY-OPEN-1). Your context compacts by itself, and the summary loses detail, so your memory is a notes file in your scratchpad:
 
-A package of Size M or larger, or with 2+ PRs, is briefed one PR per session (`brief.py --prs N`, owner decision RETRO-1215-1): hand off at a PR boundary. When your PR merges and more PRs remain, send the coordinator the hand-off note with the next PR's plan and stop; the coordinator opens the next session.
+- It holds live state only: ids and full SHAs, verdicts received, conditions and rulings to meet, open items, what you wait on, and work that exists only in this container. Rewrite it with each event.
+- The context-guard hook says at 300k, and every +20k after that, when to bring it up to date.
+- After a compaction, check it against GitHub before any push, verdict or message: the sources win.
 
-Past 300k, first finish a tail you can do in a few turns within the hour (a master merge, or a small fix you have already diagnosed); if only CI is left, send `ci-only` (step 6). Anything bigger rotates now (owner decision ROTATE-TAIL-1).
+When your PR merges and the package has more PRs, go on with the next one here.
 
-Write the hand-off note as under [Finishing a package](#finishing-a-package), `send_message` it to the coordinator, ask for a fresh session for the rest, then stop.
-Done when the coordinator has the note and the request.
+Done when a reader with only that file could go on with your work.
 
 ## Finishing a package
 
