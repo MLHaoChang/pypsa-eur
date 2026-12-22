@@ -417,7 +417,7 @@ def test_the_compensation_says_that_an_hour_has_no_solution():
     size = I.size_compensation(needs)
     assert (
         size[F.SIZING_REASON]
-        == "Not judged: the load flow found no solution in 1 of 2 hours. First one: period 2030, hour 1, intact."
+        == "The size is for the other hours only: the load flow found no solution in 1 of 2 hours. First one: period 2030, hour 1, intact."
     ).all()
     del needs[(2030, 1)]
     assert F.SIZING_REASON not in I.size_compensation(needs)

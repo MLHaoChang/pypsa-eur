@@ -522,7 +522,7 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
             row[SIZING_REASON] = hours_without_result(len(cut), len(results), *cut[0])
     lost = [(*key, "intact") for key, r in results.items() if not r.converged and not r.no_supply]
     if lost:
-        why = f"Not judged: the load flow {no_solution(len(lost), len(results), lost[0], 'hours')}"
+        why = f"The size is for the other hours only: the load flow {no_solution(len(lost), len(results), lost[0], 'hours')}"
         for row in rows:
             row[SIZING_REASON] = " ".join(x for x in (row.get(SIZING_REASON), why) if x)
     return pd.DataFrame(rows)
